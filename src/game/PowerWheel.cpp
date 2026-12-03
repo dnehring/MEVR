@@ -15,7 +15,9 @@
 #include "core/vr/TestRequest.hpp"
 #include "engine/GameAdapter.hpp"
 #include "engine/ProcessEvent.hpp"
+#include "core/vr/VfxDash.hpp"
 #include "engine/SettingsFile.hpp"
+#include "game/ArmFxProbe.hpp"
 #include "game/BioticCharge.hpp"
 #include "game/ConsoleRequest.hpp"
 #include "game/HeadTracking.hpp"
@@ -232,11 +234,15 @@ constexpr char kBlock[] =
     "techFistPush = auto\n"
     "techFistPull = auto\n"
     "techFistSlam = auto\n"
-    "; armOverlay 1 (on by default): with Biotics or Tech equipped, look at your left forearm: a badge per gesture's power on the arm (its icon,\n"
-    "; the seconds still to run, an arc filling as it recharges), the open hand's motions along the forearm, the fist's on the\n"
-    "; hand, and the arm wrapped in its energy (research/88 section 16). armLookDeg: how near the gaze must come to the arm\n"
-    "; (it stays to 10 more); the forearm must lie across the view, so a hand pointed at an enemy brings nothing up.\n"
+    "; armOverlay 1 (on by default): your left arm with Biotics or Tech equipped. armEmblems: new (a badge per gesture's power in a\n"
+    "; line down the arm, on its armour: its icon, the seconds still to run, an arc filling as it recharges; research/106), old\n"
+    "; (the first ones, floating over the arm while you look at it), off. armEnergy: new (strands of energy round the arm), old\n"
+    "; (the first energy round the arm while you look at it), both, off. The new ones show while the tile is equipped, the old by\n"
+    "; looking (armLookDeg: how near the gaze must come to the arm; it stays to 10 more). Where your armour has no shell (ME3 for\n"
+    "; now), the old ones stand in.\n"
     "armOverlay = 1\n"
+    "armEmblems = new\n"
+    "armEnergy = new\n"
     "armLookDeg = 22\n"
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     "; individualCooldowns 1: each of your powers recharges on its own, its own length as the game computes it, as in Mass\n"
@@ -269,6 +275,14 @@ int gTechOverride = -1;  // `mevr powerwheel tech on|off|auto` (tests, this sess
 namespace arm = vr::arm_overlay;
 bool gArmOn = true;  // on by default (the owner, 2026-12-02: "We need to turn them on by default"); off 12-01 to 12-02 after his look
 arm::Settings gArmSettings;
+// Which arm (core/vr/ArmOverlay Choose; the owner, 2026-12-02: "keep everything about the new design", and both energies to test):
+// [PowerWheel] armEmblems, armEnergy; `mevr powerwheel arm emblems|energy <x>` overrides them for the session.
+arm::Emblems gArmEmblems = arm::Emblems::New;
+arm::Energy gArmEnergy = arm::Energy::New;
+std::optional<arm::Emblems> gArmEmblemsOverride;
+std::optional<arm::Energy> gArmEnergyOverride;
+std::uint8_t gArmShellLayers = 0;  // what game/ArmFxProbe draws this tick (ArmMeters::shellLayers): 0 unless TickBiotics asks
+arm::Choice gArmChoice;            // the last tick's
 static_assert(bio::kGestures == pw::kCoachGestures, "the how-to card's rows are the gestures");
 bool gBioMoveTried = false;         // biotics 0 -> 1 moved once (the owner's default of 2026-11-23)
 #if defined(MEVR_GAME_LE3)
@@ -439,6 +453,16 @@ void RefreshSettings() {
     armSettings.hideDeg = armSettings.showDeg + 10.0f;
     gArmOn = armOn;
     gArmSettings = armSettings;
+    arm::Emblems armEmblems = arm::Emblems::New;  // the new design by default (the owner, 2026-12-02)
+    arm::Energy armEnergy = arm::Energy::New;
+    if (auto const v = ini::Get(loaded.file, "PowerWheel", "armEmblems"); v && !v->empty() && !arm::ParseEmblems(*v, armEmblems)) {
+        log::Warn("power wheel: armEmblems = {} isn't new, old or off: new", *v);
+    }
+    if (auto const v = ini::Get(loaded.file, "PowerWheel", "armEnergy"); v && !v->empty() && !arm::ParseEnergy(*v, armEnergy)) {
+        log::Warn("power wheel: armEnergy = {} isn't new, old, both or off: new", *v);
+    }
+    gArmEmblems = armEmblems;
+    gArmEnergy = armEnergy;
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     bool individualCooldowns = true;  // research/107: the owner's decision of 2026-12-02, on by default
     flag("individualCooldowns", individualCooldowns);
@@ -2296,6 +2320,15 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         gBioPowers = AssignBiotics(ReadRoster(pawn, false), gBioKind);
         gBioReadAt = gClock;
     }
+    // Which arm (core/vr/ArmOverlay Choose; the owner, 2026-12-02): the new design (game/ArmFxProbe draws the shell's emblems and
+    // strands) the whole time the tile is equipped and Shepard is on foot with the left hand tracked, whatever the lock is doing
+    // (the wheel open, the gun in both hands); none with no tile (this function isn't reached: the arm as it is). The first overlay's
+    // badges and energy below, by the gaze, where chosen or where no shell fits what Shepard wears.
+    gArmChoice = arm::Choose(gArmEmblemsOverride.value_or(gArmEmblems), gArmEnergyOverride.value_or(gArmEnergy), arm_fx_probe::PlayerArmReady());
+    if (gArmOn && onFoot && controllers.active && controllers.left.gripValid) {
+        gArmShellLayers = static_cast<std::uint8_t>((gArmChoice.shellEmblems ? vr::vfx::kSkinBands : 0u) |
+                                                    (gArmChoice.shellEnergy ? vr::vfx::kSkinSwirl : 0u));
+    }
     std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
     bool const hand = controllers.active && controllers.left.aimValid;
     char const* why = nullptr;
@@ -2518,7 +2551,9 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         // The arm's cooldown overlay (research/88 section 16): looking at the left arm brings a badge per gesture's power onto
         // it and wraps it in the energy; the focus (the trigger) brings the energy alone, at the hand's glow.
         shownHand.arm = shown.glow;
-        if (gArmOn && in.tracked) {
+        // The first overlay's (the gaze's) only where chosen, or standing in where no shell fits (gArmChoice, set above); the new
+        // design's emblems and strands come from game/ArmFxProbe (gArmShellLayers).
+        if (gArmOn && in.tracked && (gArmChoice.floatingBadges || gArmChoice.gazeEnergy)) {
             XrVector3f wrist{}, elbow{}, fingers{};
             power_vfx::LeftArm(controllers.left.grip, wrist, elbow, fingers);
             XrVector3f const grip = controllers.left.grip.position;
@@ -2551,18 +2586,12 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
             }
             gArmShown = gArmLook.on;
             if (alpha > 0.0f) {
-                gArm.alpha = alpha;
-                gArm.tech = gBioKind == bio::Kind::Tech ? 1 : 0;
-                gArm.elbow = elbow;
-                gArm.wrist = wrist;
-                gArm.fingers = fingers;
                 int n = 0;
                 float ready = 0.0f;
                 for (int g = 0; g < bio::kGestures && n < arm::kBadges; ++g) {
                     auto const& p = gBioPowers[static_cast<std::size_t>(g)];
                     if (!p) continue;
-                    arm::Badge& b = gArm.badges[n++];
-                    b = {};
+                    arm::Badge b;
                     std::snprintf(b.label, sizeof(b.label), "%s", p->info->name);
                     b.icon = IconOf(*p);
                     b.gesture = static_cast<std::uint8_t>(g);
@@ -2570,11 +2599,19 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
                     b.cooldown = std::clamp(p->cooldown, 0.0f, 1.0f);
                     b.seconds = std::max(0.0f, p->cooldownS);
                     ready += 1.0f - b.cooldown;
+                    gArm.badges[n++] = b;
                 }
-                gArm.count = static_cast<std::uint8_t>(n);
+                if (gArmChoice.floatingBadges) {
+                    gArm.alpha = alpha;
+                    gArm.tech = gBioKind == bio::Kind::Tech ? 1 : 0;
+                    gArm.elbow = elbow;
+                    gArm.wrist = wrist;
+                    gArm.fingers = fingers;
+                    gArm.count = static_cast<std::uint8_t>(n);
+                }
                 // Brighter as the powers recharge; at least what the focus gives.
                 float const share = n > 0 ? ready / static_cast<float>(n) : 1.0f;
-                shownHand.arm = std::max(shownHand.arm, alpha * (0.55f + 0.45f * share));
+                if (gArmChoice.gazeEnergy) shownHand.arm = std::max(shownHand.arm, alpha * (0.55f + 0.45f * share));
             }
         } else {
             gArmLook = {};
@@ -3341,6 +3378,7 @@ bool TryStartup() {
 void Tick(double deltaSeconds, Link const& link) {
     gClock += std::max(deltaSeconds, 0.0);
     RefreshSettings();
+    gArmShellLayers = 0;  // the new arm: only what TickBiotics asks for this tick (no tile, no arm)
     TickBolt();
     TickUnarmedRelease();
     pw::Settings const& s = gSettings;
@@ -3792,6 +3830,31 @@ std::string Console(std::string_view args) {
         std::getline(words, rest);
         return biotic_charge::Command(rest);  // ME2's Biotic Charge: its check's verdicts, `impact on|off`
     }
+    if (verb == "arm") {
+        // `mevr powerwheel arm [emblems new|old|off|default] [energy new|old|both|off|default]`: which arm, for the session.
+        std::string what, value;
+        while (words >> what >> value) {
+            if (what == "emblems") {
+                arm::Emblems e{};
+                if (value == "default") gArmEmblemsOverride.reset();
+                else if (arm::ParseEmblems(value, e)) gArmEmblemsOverride = e;
+                else return "power wheel: arm emblems new|old|off|default";
+            } else if (what == "energy") {
+                arm::Energy g{};
+                if (value == "default") gArmEnergyOverride.reset();
+                else if (arm::ParseEnergy(value, g)) gArmEnergyOverride = g;
+                else return "power wheel: arm energy new|old|both|off|default";
+            } else {
+                return "power wheel: arm [emblems new|old|off|default] [energy new|old|both|off|default]";
+            }
+        }
+        return std::format("power wheel: arm {}: emblems {}{}, energy {}{}; drawn: {}{}{}{}; the shell {}; the look {}", gArmOn ? "on" : "off (armOverlay = 0)",
+            arm::Name(gArmEmblemsOverride.value_or(gArmEmblems)), gArmEmblemsOverride ? " (this session)" : "",
+            arm::Name(gArmEnergyOverride.value_or(gArmEnergy)), gArmEnergyOverride ? " (this session)" : "",
+            gArmChoice.shellEmblems ? "the shell's emblems " : "", gArmChoice.shellEnergy ? "the shell's strands " : "",
+            gArmChoice.floatingBadges ? "the floating badges " : "", gArmChoice.gazeEnergy ? "the energy by the gaze" : "",
+            arm_fx_probe::PlayerArmReady() ? "ready for what Shepard wears" : "missing for what Shepard wears (the old ones stand in)", gArmDiag);
+    }
     if (verb == "anyplace") {
         std::string state;
         words >> state;
@@ -4221,6 +4284,7 @@ ArmMeters ArmMetersNow() {
     ArmMeters out;
     if (!gBiotics) return out;
     out.tech = gBioKind == bio::Kind::Tech;
+    out.shellLayers = gArmShellLayers;
     // A badge per gesture power on every game (the biotic arm v2's line, research/106): each shows its power's own cooldown as the
     // game reports it; on ME2 and ME3 each recharges on its own since research/107 (game/SequelCooldowns; the owner, 2026-12-02:
     // "fully adopt the idea of individual cooldowns like Mass Effect 1 has"), the one they share with individualCooldowns = 0.

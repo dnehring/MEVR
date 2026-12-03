@@ -10,8 +10,9 @@ asset ... we have multiple pieces of armor, so if we can't actually cut into the
 have a better integration with the biotics, just so it doesn't feel like it's a floating video game asset, but it's actually a
 part of the character."
 
-Status: the first overlay is in the code, on by default again since the owner's ask of 2026-12-02 (`[PowerWheel] armOverlay = 1`,
-off from 2026-12-01). The engine route's spike (section 8)
+Status: **the new design (v2, round 5, the Tech tile's) is the player's arm by default since 2026-12-02** ("The new design by
+default" at the end); the first overlay stays behind `armEmblems = old` / `armEnergy = old|both` and stands in where no shell fits.
+The engine route's spike (section 8)
 found nothing of the game's to reuse: its biotics on a body are a whole-body sheen, so the device is ours (section 3). Section 9:
 each armour's forearm surface is cut from the game files and posed on the live skeleton; it sits on the drawn armour on ME1 and
 ME2 (checked by snapshots and numbers). The biotic look on it is next.
@@ -623,3 +624,30 @@ bright instead of the arm's zones. Icons, arcs, the game's seconds and the flash
   To compare them offline you need a frame of the gauntlet with nothing of ours drawn: the Tech look forced on with layers 0
   (`mevr armfx shell tech on`, then `shell on 1 0.3 skin 0`). With the skin off, the world screens' tick puts the gauntlet away
   ("the screen closed").
+
+## The new design by default (2026-12-02, the owner in the headset)
+
+The owner's "We need to turn them on by default" (2026-12-02) meant this arm, but the change (500b2c42) turned on the first
+overlay (`armOverlay`), so his left arm showed the floating badges of 2026-12-01 while the new design stayed behind the console's
+`armfx shell on`. Turned on live in his game (`mevr armfx shell on 1 0.3 skin 24`, `armOverlay = 0` in his settings for the
+session): "keep everything about the new design. It looks great. The only thing is when we turn off biotic, we should not be seeing
+the biotic left arm. It should go back to its default state." Also: "the biotic ability that it looks like is on my arm right now
+looks kind of cool, so I'd like to be able to test both" (the first overlay's energy by the gaze).
+
+- **The player's arm** (`game/ArmFxProbe` `Tick`): game/PowerWheel asks for the skin's layers each tick (`ArmMeters::shellLayers`),
+  only from `TickBiotics`, so only while a gesture tile is equipped, Shepard on foot, the left grip tracked and `armOverlay` on;
+  whatever the lock is doing (the wheel open, the gun in both hands), the arm stays. The probe draws the shell of what Shepard
+  wears with those layers at strength 1, 3 mm out (as judged), the Tech tile's look as before; the console's `shell on` test
+  wins. No tile: nothing sent, the host forgets the dots (the arm as it is).
+- **Which arm** (`core/vr/ArmOverlay` `Choose`, tests `TestChoose`): `[PowerWheel] armEmblems = new|old|off` (new: kSkinBands on
+  the shell; old: the floating badges by the gaze), `armEnergy = new|old|both|off` (new: kSkinSwirl; old: `EvaluateHand`'s
+  `arm` by the gaze; both). Defaults new and new. `mevr powerwheel arm emblems|energy <x>|default` for the session.
+- **No shell** (`arm_fx_probe::PlayerArmReady`: false once a load found none for the worn mesh; ME3 has no shells built yet, an
+  armour outside `shell-all`'s packages): the first overlay stands in for whatever was asked of the new design. The probe checks
+  the worn mesh once a second meanwhile, so another armour gets its try.
+- **Cost** (from sections 9-10's numbers, not measured again): posing 800-1,400 points 0.07-0.14 ms of the game thread a tick, the
+  skin 0.16-0.26 ms of the render thread an eye for the dots alone, more with the strands; the probe's own status read 0.38 ms a
+  tick in the owner's game with the strands and an emblem. Shown the whole time a tile is equipped, so worth a perf capture
+  (skill perf-measurement) before release.
+- **Not yet:** the shells for players (MEVR Setup building them as it builds the body spheres, section 9's "Next"); ME3's shells;
+  a fade in and out with the tile (the arm appears and goes at once).

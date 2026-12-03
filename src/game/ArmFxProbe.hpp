@@ -30,7 +30,13 @@ namespace mevr::game::arm_fx_probe {
 
 std::string Command(std::string const& rest);
 // The shell, while on (game thread, each mod tick): the game's lines, or `publishShell`'s dots (null on a host without v52).
+// Also the player's arm, the new design (the owner, 2026-12-02: "keep everything about the new design"): while game/PowerWheel's
+// ArmMetersNow asks for layers (a gesture tile equipped, on foot), the shell of what Shepard wears drawn as the biotic skin with
+// them; the console's `shell on` wins for its test.
 using ShellPublish = void (*)(vr::vfx::ArmShellHeader const* header, vr::vfx::ShellPoint const* points, std::uint32_t count);
 void Tick(ShellPublish publishShell);
+// A shell fits what Shepard wears, as far as known (true before the first try: the first overlay doesn't flash up while the shell
+// loads); false where none was found (ME3 for now, an armour `mevr-rig shell-all` didn't reach). Game thread.
+bool PlayerArmReady();
 
 }  // namespace mevr::game::arm_fx_probe

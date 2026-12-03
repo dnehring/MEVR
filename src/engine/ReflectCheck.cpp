@@ -3384,6 +3384,8 @@ void CheckLe2BioticCharge() {
     CheckElement("SFXGame.SFXGame", "TimeDilationCurves", sizeof(FTimeDilationStruct));
     CheckPath("SFXGame.SFXGame", {"TimeDilationCurves", "TotalTime"}, SDK_AT(offsetof(FTimeDilationStruct, TotalTime), 4));
     CheckPath("SFXGame.SFXGame", {"TimeDilationCurves", "Time"}, SDK_AT(offsetof(FTimeDilationStruct, Time), 4));
+    // game/ArmFxProbe's player arm (the new design, research/106): ME2's N7 armour is a composite; its pieces name the shells.
+    CheckField("SFXGame.SFXCompositeSkeletalMesh", "SourceMeshNames", SDK_FIELD(USFXCompositeSkeletalMesh, SourceMeshNames));
     CheckFunction("SFXGame.BioPawn.CanBeBioticCharged");
     CheckFunction("Engine.Pawn.IsHumanControlled");
     CheckFunction("Engine.Actor.SetTimer");

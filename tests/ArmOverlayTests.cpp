@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 namespace {
@@ -211,7 +212,34 @@ void TestText() {
 
 }  // namespace
 
+// Which arm (the owner, 2026-12-02): the new design's emblems and strands on a shell, the first overlay where there is none.
+void TestChoose() {
+    using arm::Emblems;
+    using arm::Energy;
+    arm::Choice c = arm::Choose(Emblems::New, Energy::New, true);
+    CHECK(c.shellEmblems && c.shellEnergy && !c.floatingBadges && !c.gazeEnergy);
+    c = arm::Choose(Emblems::New, Energy::Both, true);
+    CHECK(c.shellEmblems && c.shellEnergy && !c.floatingBadges && c.gazeEnergy);
+    c = arm::Choose(Emblems::Old, Energy::Old, true);
+    CHECK(!c.shellEmblems && !c.shellEnergy && c.floatingBadges && c.gazeEnergy);
+    c = arm::Choose(Emblems::New, Energy::Old, true);
+    CHECK(c.shellEmblems && !c.shellEnergy && !c.floatingBadges && c.gazeEnergy);
+    // No shell for what Shepard wears (ME3, an armour without one): the first overlay stands in.
+    c = arm::Choose(Emblems::New, Energy::New, false);
+    CHECK(!c.shellEmblems && !c.shellEnergy && c.floatingBadges && c.gazeEnergy);
+    c = arm::Choose(Emblems::Off, Energy::Off, false);
+    CHECK(!c.shellEmblems && !c.shellEnergy && !c.floatingBadges && !c.gazeEnergy);
+    Emblems e = Emblems::New;
+    CHECK(arm::ParseEmblems("old", e) && e == Emblems::Old);
+    CHECK(!arm::ParseEmblems("both", e) && e == Emblems::Old);
+    Energy g = Energy::New;
+    CHECK(arm::ParseEnergy("both", g) && g == Energy::Both);
+    CHECK(!arm::ParseEnergy("", g) && g == Energy::Both);
+    CHECK(std::string(arm::Name(Energy::Both)) == "both" && std::string(arm::Name(Emblems::New)) == "new");
+}
+
 int RunArmOverlayTests() {
+    TestChoose();
     TestGaze();
     TestLook();
     TestSlots();

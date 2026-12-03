@@ -1158,8 +1158,11 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   to your chest" and casts nothing (the game's own trigger shortcut no longer casts it); on the chest it casts at once. Then
   Shredder Ammo (and Incendiary): the card shows the slap onto the gun, and a slap casts it.
 - [ ] ME2 with the Biotics tile: the energy on the forearm fades in from the elbow instead of stopping at it.
-- [ ] Any game, Biotics or Tech equipped: look down at the left forearm: a badge per gesture's power (its icon, the seconds to
-  run, an arc filling) shows without any setting (`armOverlay` on by default since 2026-12-02, the owner's ask).
+- [ ] ME1 or ME2, Biotics equipped: the new arm (research/106, on by default since 2026-12-02 at the owner's "keep everything about
+  the new design"): the emblems in a line down the armour and the strands round it the whole time the tile is equipped; unequip
+  it (or pick No power) and the arm goes back to plain armour at once. With Tech: the omni-tool on the forearm with orange
+  emblems. To compare the first energy: `armEnergy = both` (or `old`) under `[PowerWheel]`, then look at the forearm. Does the
+  arm popping in and out with the tile want a fade?
 
 ### ME2's Biotic Charge: the hit as you land, and why it refused (the owner, 2026-12-02; docs/systems/powers.md "ME2's Biotic Charge")
 - [ ] Charge at targets near and far (6 m, 20 m, past 25 m). Every Charge that Shepard refuses now buzzes the refusal and the log

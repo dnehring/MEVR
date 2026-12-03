@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // The arm's cooldown overlay (the owner's concept art, 2026-12-01; research/88 section 16): with a gesture tile equipped
@@ -110,5 +111,28 @@ std::optional<Point2> Project(XrVector3f point, XrVector3f eye, XrPosef const& p
 void Separate(std::vector<Point2>& centres, float w, float h, int passes = 6);
 // The badge's timer: "3.8s" (one decimal under a minute), "75s", "READY" when it has nothing to run.
 std::string SecondsText(float seconds, float cooldown);
+
+// ---- Which arm: the new design or the first overlay ---------------------------------------------------------------------
+// The owner, 2026-12-02, after the arm as part of the armour (research/106 v2) in the headset: "keep everything about the new
+// design. It looks great", and "the biotic ability that it looks like is on my arm right now looks kind of cool, so I'd like to be
+// able to test both": [PowerWheel] armEmblems (new: the emblems in a line on the armour, game/ArmFxProbe's shell; old: this file's
+// floating badges, by the gaze) and armEnergy (new: the shell's strands round the arm; old: the effect kit's energy round the arm
+// by the gaze; both). The new design shows while a gesture tile is equipped, the old by the gaze on the arm, neither with no tile.
+enum class Emblems : std::uint8_t { New, Old, Off };
+enum class Energy : std::uint8_t { New, Old, Both, Off };
+struct Choice {
+    bool shellEmblems = false;    // the shell's emblems (vr::vfx kSkinBands)
+    bool shellEnergy = false;     // the shell's strands (vr::vfx kSkinSwirl)
+    bool floatingBadges = false;  // this file's badges, by the gaze (View::count)
+    bool gazeEnergy = false;      // the effect kit's energy round the arm, by the gaze (EvaluateHand's `arm`)
+};
+// `shellReady`: a shell for what Shepard wears (none on ME3 yet, or for an armour `mevr-rig shell-all` didn't reach): without one
+// the first overlay stands in for whatever the settings ask of the new design.
+Choice Choose(Emblems emblems, Energy energy, bool shellReady);
+// "new", "old", "off" (and "both" for the energy); false for anything else (the setting keeps its default).
+bool ParseEmblems(std::string_view text, Emblems& out);
+bool ParseEnergy(std::string_view text, Energy& out);
+char const* Name(Emblems emblems);
+char const* Name(Energy energy);
 
 }  // namespace mevr::vr::arm_overlay

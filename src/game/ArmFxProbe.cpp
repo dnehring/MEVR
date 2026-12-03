@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The biotic arm spike (game/ArmFxProbe.hpp, research/106 section 7). Test only: every lookup is by name at the call, as the other
-// probes' (game/HoloProbe), so nothing here is a feature's handle.
+// The biotic arm spike (game/ArmFxProbe.hpp, research/106 section 7). Its console verbs are test only: every lookup is by name at the
+// call, as the other probes' (game/HoloProbe). Since 2026-12-02 the shell also draws the player's arm (Tick, the new design): what that
+// reads (Pawn.Mesh, SkeletalMeshComponent.SkeletalMesh, ME2's SFXCompositeSkeletalMesh.SourceMeshNames) has rows in engine/ReflectCheck.
 #include "game/ArmFxProbe.hpp"
 
 #include "core/Ini.hpp"
@@ -438,6 +439,8 @@ struct ShellState {
     double ms = 0.0;
     std::string why = "off";
     std::chrono::steady_clock::time_point logged{};
+    bool player = false;                                 // the player's arm drawn (game/PowerWheel asks), not the console's test
+    std::chrono::steady_clock::time_point checkedWorn{};  // no shell: when the worn mesh was last checked for a change
 };
 ShellState gShell;
 
@@ -745,12 +748,35 @@ std::string ShellCommand(std::istringstream& words) {
 
 }  // namespace
 
+bool PlayerArmReady() { return gShell.asset == nullptr || !gShell.pieces.empty(); }
+
 void Tick(ShellPublish publishShell) {
-    if (!gShell.on || !gShell.vfx) {
+    // The player's arm (the new design; the owner, 2026-12-02): the layers game/PowerWheel asks for this tick (none with no gesture
+    // tile equipped: the arm as it is), the biotic skin at full strength, 3 mm out, as the owner judged it; the console's test wins.
+    std::uint8_t const playerLayers = gShell.on ? std::uint8_t{0} : power_wheel::ArmMetersNow().shellLayers;
+    bool const player = playerLayers != 0;
+    bool const active = gShell.on || player;
+    bool const vfx = gShell.on ? gShell.vfx : true;
+    bool const skin = gShell.on ? gShell.skin : true;
+    float const offsetCm = gShell.on ? gShell.offsetCm : 0.3f;
+    if (!active || !vfx) {
         if (gShell.sentVfx && publishShell != nullptr) publishShell(nullptr, nullptr, 0);  // the host forgets the dots
         gShell.sentVfx = false;
     }
-    if (!gShell.on) return;
+    if (player != gShell.player) {
+        gShell.player = player;
+        log::Info("armfx shell: the player's arm {}", player ? std::format("drawn (layers {})", playerLayers) : std::string("put away"));
+    }
+    if (!active) {
+        // No shell for the armour last tried (the first overlay stands in): once a second, whether Shepard wears another now, so
+        // the next tick that wants the arm tries its shell.
+        auto const now = std::chrono::steady_clock::now();
+        if (gShell.asset != nullptr && gShell.pieces.empty() && now - gShell.checkedWorn > std::chrono::seconds(1)) {
+            gShell.checkedWorn = now;
+            if (ObjectField(ObjectField(Pawn(), "Mesh"), "SkeletalMesh") != gShell.asset) gShell.asset = nullptr;
+        }
+        return;
+    }
     auto const started = std::chrono::steady_clock::now();
     gShell.lines = 0;
     ue3::Object* const pawn = Pawn();
@@ -766,7 +792,7 @@ void Tick(ShellPublish publishShell) {
     gShell.pose.resize(bases.size());
     for (std::size_t i = 0; i < bases.size(); ++i) gShell.pose[i] = engine::skeleton::ToTransform(bases[i]);
     ik::Affine const toWorld = engine::skeleton::LocalToWorld(component);
-    if (gShell.vfx) {
+    if (vfx) {
         // Our renderer's dots: every point and its normal in tracking space, as the biotic hand's bones are sent (game/PowerVfx).
         std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
         if (publishShell == nullptr || !frame) {
@@ -775,7 +801,7 @@ void Tick(ShellPublish publishShell) {
         }
         gShell.dots.clear();
         auto toPoint = [&](ik::Vec3 p, ik::Vec3 n, std::uint8_t kind, float along, float lineDistUnits, std::int8_t dorsal) {
-            ik::Vec3 const at = ik::TransformPoint(toWorld, p + n * static_cast<double>(gShell.offsetCm));
+            ik::Vec3 const at = ik::TransformPoint(toWorld, p + n * static_cast<double>(offsetCm));
             ik::Vec3 const dir = ik::TransformDirection(toWorld, n);
             vr::vfx::ShellPoint dot;
             dot.pos = engine::ToTracking(*frame, engine::UnrealVector{at.x, at.y, at.z});
@@ -795,7 +821,7 @@ void Tick(ShellPublish publishShell) {
                 toPoint(gShell.posed.points[i], gShell.posed.normals[i], i < piece.pointKind.size() ? piece.pointKind[i] : 3,
                     i < s.along.size() ? s.along[i] : 0.0f, i < s.lineDist.size() ? s.lineDist[i] : 1e3f, dorsalOf(i));
             }
-            if (!gShell.skin) continue;
+            if (!skin) continue;
             // The channels, then the plate lines (core/vr/ArmShell LineVertices; the preview's --shell builds the same).
             gShell.lineVertices.clear();
             vr::arm_shell::LineVertices(s, gShell.posed, true, gShell.lineVertices);
@@ -832,14 +858,14 @@ void Tick(ShellPublish publishShell) {
             }
         }
         vr::vfx::ArmShellHeader header;
-        header.mode = gShell.skin ? 1 : 0;
-        header.layers = gShell.layers;
-        header.strength = gShell.strength;
+        header.mode = skin ? 1 : 0;
+        header.layers = gShell.on ? gShell.layers : playerLayers;
+        header.strength = gShell.on ? gShell.strength : 1.0f;
         if (gShell.dorsalKnown) header.flags = static_cast<std::uint8_t>(header.flags | vr::vfx::kShellDorsal);
         power_wheel::ArmMeters const m = power_wheel::ArmMetersNow();
         // The Tech tile's powers: the game's own omni-tool on the forearm while the skin shows (it ticks with the world screens, after
         // this), the host drawing only the badges, in its orange (the owner, 2026-12-02).
-        bool const tech = gShell.skin && (gShell.tech >= 0 ? gShell.tech != 0 : m.tech);
+        bool const tech = skin && (gShell.tech >= 0 ? gShell.tech != 0 : m.tech);
         if (tech) {
             header.flags = static_cast<std::uint8_t>(header.flags | vr::vfx::kShellTech);
             omni_tool::Request();
@@ -883,7 +909,8 @@ void Tick(ShellPublish publishShell) {
         publishShell(&header, gShell.dots.data(), static_cast<std::uint32_t>(gShell.dots.size()));
         gShell.sentVfx = true;
         gShell.lines = static_cast<int>(gShell.dots.size());
-        gShell.why = tech ? "on, the Tech tile's look" : gShell.skin ? "on, the biotic skin" : "on, our renderer's dots";
+        gShell.why = std::string(tech ? "on, the Tech tile's look" : skin ? "on, the biotic skin" : "on, our renderer's dots") +
+                     (player ? " (the player's arm)" : "");
         if (!gShell.dumpTo.empty()) {
             // The frozen frame's other half: exactly what the host was sent ("MEVRSK01", u32 header size, the header, u32 point size,
             // u32 count, the points), beside a snapshot of the same held pose (research/106 section 10).
@@ -897,7 +924,7 @@ void Tick(ShellPublish publishShell) {
             put(&pointSize, 4);
             put(&count, 4);
             put(gShell.dots.data(), gShell.dots.size() * sizeof(vr::vfx::ShellPoint));
-            log::Info("armfx shell: dumped {} points ({} skin) to {}", count, gShell.skin ? "the" : "no", gShell.dumpTo);
+            log::Info("armfx shell: dumped {} points ({} skin) to {}", count, skin ? "the" : "no", gShell.dumpTo);
             gShell.dumpTo.clear();
         }
     } else {
@@ -905,7 +932,7 @@ void Tick(ShellPublish publishShell) {
     }
     ++gShell.ticks;
     gShell.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
-    if (started - gShell.logged > std::chrono::seconds(5)) {
+    if (gShell.on && started - gShell.logged > std::chrono::seconds(5)) {  // the test's status; the player's arm logs its changes only
         gShell.logged = started;
         log::Info("{}", ShellStatus());
     }

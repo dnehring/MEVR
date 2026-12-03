@@ -122,12 +122,20 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   punch Incinerate or ME1's Sabotage, pull Energy Drain or ME1's AI Hacking, yank AI Hacking or ME3's Sabotage, lift a Combat
   Drone, fist lift Cryo Blast, slam a Sentry Turret, Decoy or ME1's Damping, the chest Tech Armor, Defense Matrix or Shield
   Boost; `techLift` ... `techFistSlam`, `vr::biotics::Kind::Tech`); one tile equipped at a time (`gBioKind`), the card says TECH,
-  the hand glows the omni-tool's orange (`vfx::TechPalette`); `mevr powerwheel tech`. **The arm's cooldown overlay** (the owner's
-  concept art, 2026-12-01; research/88 section 16; `[PowerWheel] armOverlay`, on by default for Biotics and Tech since the
-  owner's "We need to turn them on by default" of 2026-12-02, after a day off for his look on 12-01 (it floated); the redesign as
-  part of the arm is research/106, still a probe: `mevr armfx shell on 1 0.3 skin 24`, the biotic
-  strands and the badges, or with the Tech tile the game's omni-tool on the forearm and the same badges in its orange, `kShellTech`,
-  `mevr armfx shell tech on|off|auto`; `armLookDeg`): with a gesture tile equipped, looking
+  the hand glows the omni-tool's orange (`vfx::TechPalette`); `mevr powerwheel tech`. **The arm, the new design** (research/106
+  v2; the owner, 2026-12-02, in the headset: "keep everything about the new design. It looks great", and "when we turn off biotic,
+  we should not be seeing the biotic left arm"): while a gesture tile is equipped and Shepard is on foot with the left hand
+  tracked, `game/ArmFxProbe` draws the shell of what Shepard wears (`%LOCALAPPDATA%\MEVR\rig\<GAME>\shells`, `mevr-rig shell-all`;
+  ME1 and ME2, not ME3 yet) as the biotic skin: the emblems in a line down the arm (`[PowerWheel] armEmblems = new`, kSkinBands) and
+  the strands round it (`armEnergy = new`, kSkinSwirl), or with the Tech tile the game's omni-tool on the forearm and the same
+  emblems in its orange; no tile, the arm as it is. game/PowerWheel asks for the layers each tick (`ArmMeters::shellLayers`, 0
+  unless `TickBiotics` asks; `arm::Choose` in core/vr/ArmOverlay, unit-tested). `armEmblems = old` and `armEnergy = old|both` bring
+  back the first overlay's floating badges and its energy by the gaze (below); where no shell fits what Shepard wears
+  (`arm_fx_probe::PlayerArmReady`), the first overlay stands in. `mevr powerwheel arm [emblems new|old|off|default] [energy
+  new|old|both|off|default]` (the session's; the status says what draws). Log `armfx shell: the player's arm drawn (layers N)` /
+  `put away`. The console's `mevr armfx shell on ...` test still wins over it. **The first overlay** (the owner's
+  concept art, 2026-12-01; research/88 section 16; `[PowerWheel] armOverlay`, the master switch of both, on by default since the
+  owner's "We need to turn them on by default" of 2026-12-02, which meant the new design; `armLookDeg`): with a gesture tile equipped, looking
   at the left forearm brings a badge per gesture's power onto the arm (icon, the game's seconds to run, an arc filling; the open
   hand's motions on the forearm, the fist's on the hand; each counts down on its own on every game, ME2 and ME3 since their
 individual cooldowns below) and wraps the arm in its energy (points

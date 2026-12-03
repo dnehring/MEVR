@@ -152,4 +152,43 @@ std::string SecondsText(float seconds, float cooldown) {
     return seconds < 59.95f ? std::format("{:.1f}s", seconds) : std::format("{:.0f}s", seconds);
 }
 
+Choice Choose(Emblems emblems, Energy energy, bool shellReady) {
+    Choice c;
+    if (!shellReady) {
+        c.floatingBadges = emblems != Emblems::Off;
+        c.gazeEnergy = energy != Energy::Off;
+        return c;
+    }
+    c.shellEmblems = emblems == Emblems::New;
+    c.floatingBadges = emblems == Emblems::Old;
+    c.shellEnergy = energy == Energy::New || energy == Energy::Both;
+    c.gazeEnergy = energy == Energy::Old || energy == Energy::Both;
+    return c;
+}
+
+bool ParseEmblems(std::string_view text, Emblems& out) {
+    if (text == "new") out = Emblems::New;
+    else if (text == "old") out = Emblems::Old;
+    else if (text == "off") out = Emblems::Off;
+    else return false;
+    return true;
+}
+
+bool ParseEnergy(std::string_view text, Energy& out) {
+    if (text == "new") out = Energy::New;
+    else if (text == "old") out = Energy::Old;
+    else if (text == "both") out = Energy::Both;
+    else if (text == "off") out = Energy::Off;
+    else return false;
+    return true;
+}
+
+char const* Name(Emblems emblems) {
+    return emblems == Emblems::New ? "new" : emblems == Emblems::Old ? "old" : "off";
+}
+
+char const* Name(Energy energy) {
+    return energy == Energy::New ? "new" : energy == Energy::Old ? "old" : energy == Energy::Both ? "both" : "off";
+}
+
 }  // namespace mevr::vr::arm_overlay
