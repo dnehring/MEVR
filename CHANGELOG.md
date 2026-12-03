@@ -9,6 +9,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## 0.5.0 (2026-12-03)
 
+- **Mass Effect 2 and 3: Biotic Charge has its own effect in the headset.** The Vanguard's charge now winds up around you, streaks
+  across to the target and bursts where you land, drawn for your eyes instead of on a body you no longer see. `[Vfx] dash = 0`
+  turns it off.
 - **Fixed (Mass Effect 3): grabbing a ladder's bars did nothing; only the sides worked.** A grip anywhere on the ladder now
   climbs it, bars or sides, and the label at the ladder says "Grip ladder" (A doesn't climb ladders in VR). Your drawn hand no
   longer stops on bars that aren't there.

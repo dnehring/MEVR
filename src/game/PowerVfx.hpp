@@ -35,7 +35,7 @@ struct Object;
 //   - each tick: B from the script's CachedTeleportLocation (the floor under it), the arms from the drawn first-person skeleton,
 //     all in tracking space (view_anchor), sent to the host (HostServices v45 setVfx); when the kit has ended (or the script lets
 //     go of the caster), one last event with active = 0.
-// The pawn's jump at the teleport is logged against TeleportDelay (the clock's [verify]). Settings: [Vfx] dash (0: off until the headset check and the depth capture apart from the depth layer). Logs
+// The pawn's jump at the teleport is logged against TeleportDelay (the clock's [verify]). Settings: [Vfx] dash (1 by default since 2026-12-03, the owner; 0 turns it off). Logs
 // `power vfx:`; snapshot `"mod"."powerVfx"`; `mevr vfx [dash [metres] [at <s> [holdS]] | off | status]` (a dash in front of the player without
 // the power: the host's layer on any save); `mevr vfx bolt <throw|pull|warp> [metres] [at <s> [holdS]] | bolt feed on|off`
 // (a bolt from the palm to a point ahead, without a power). Game thread.

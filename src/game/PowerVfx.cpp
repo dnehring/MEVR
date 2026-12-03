@@ -553,7 +553,7 @@ void LoadSettings() {
     }
     loaded = true;
     std::wstring const path = engine::SettingsFile().wstring();
-    gOn = vr::settings_file::Int(L"Vfx", L"dash", 0, path.c_str()) != 0;  // off until the headset and the depth capture (research/86 9.7)
+    gOn = vr::settings_file::Int(L"Vfx", L"dash", 1, path.c_str()) != 0;  // on by default since 2026-12-03 (the owner; research/86 9.7)
     gBoltFeed = vr::settings_file::Int(L"Vfx", L"bolt", 1, path.c_str()) != 0;  // on by default (the owner, 2026-11-24; research/86 10.7)
     wchar_t kinds[128] = {};
     vr::settings_file::String(L"Vfx", L"boltPowers", L"throw", kinds, 128, path.c_str());

@@ -310,7 +310,7 @@ but three; and the blast landing a moment after the dash, not as it lands.
   research/86 section 9.12; never the 3D or a head-locked screen; with the pose and FOV the eye is submitted with; its own device
   context state; shaders compiled on a worker), fed by `game/PowerVfx` (HostServices v45 `setVfx`, the charge
   script seen through `BioPowerScript.StartPhase`, its clock the caster's: the world's `TimeSeconds` times its `CustomTimeDilation`;
-  `[Vfx] dash = 0` by default until the headset check, `mevr vfx feed on|off` live). `mevr vfx dash <m> [at <game s> [holdS]]
+  `[Vfx] dash = 1` by default since 2026-12-03 (the owner: "turn it on by default"), `mevr vfx feed on|off` live). `mevr vfx dash <m> [at <game s> [holdS]]
   [stay]` tests it without the power (the pawn moved to B at TeleportDelay unless held or `stay`); `[Vfx] on`, `bloom`, `distortUv`,
   `roomLight`. The eyes' depth comes from the depth layer's capture, which runs capture-only for the VFX where the layer is off (the
   taps copy only while a dash is fresh; hooked at attach only with `[Vfx] dash = 1` or `[Stereo] submitDepth = 1`; not on ME1). The landing is a partial burst at the game's ImpactDelay on the

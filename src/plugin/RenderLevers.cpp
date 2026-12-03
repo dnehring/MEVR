@@ -2847,13 +2847,13 @@ bool Install(hook::Context& init) {
     }
     // The depth layer's taps where sharePass stands down (research/80 section 3.1): the foreground pass and the scene render's
     // finish, tapped for every eye render. Only with [Stereo] submitDepth = 1 or the power VFX's feed on ([Vfx] on and dash = 1
-    // or bolt = 1, their capture-only depth: research/86 section 9.8; the bolt's is on by default since 2026-11-24, so the
+    // or bolt = 1, their capture-only depth: research/86 section 9.8; the bolt's is on by default since 2026-11-24 and the dash's since 2026-12-03, so the
     // sequels' players get these hooks), read here at attach, before the XR instance exists. The taps copy only while the depth layer or a running dash wants the depth. LE1's
     // taps come through sharePass's pass hooks above.
     if (!gSharePassReady && haveRender &&
         (vr::settings_file::Int(L"Stereo", L"submitDepth", 0, mevr::host::SettingsPath().c_str()) != 0 ||
          (vr::settings_file::Int(L"Vfx", L"on", 1, mevr::host::SettingsPath().c_str()) != 0 &&
-          (vr::settings_file::Int(L"Vfx", L"dash", 0, mevr::host::SettingsPath().c_str()) != 0 ||
+          (vr::settings_file::Int(L"Vfx", L"dash", 1, mevr::host::SettingsPath().c_str()) != 0 ||
            vr::settings_file::Int(L"Vfx", L"bolt", 1, mevr::host::SettingsPath().c_str()) != 0))) &&
         LeverReady("the depth layer's taps", {{row::kForeground, kForegroundRva}, {row::kFinish, kFinishRva}},
             kLayout.sceneRendererVerified && kLayout.depthTapsVerified)) {
