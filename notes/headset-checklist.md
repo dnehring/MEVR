@@ -361,15 +361,15 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   person dialogue fine-tuning; research/le2-conversations-in-world.md section 24): as Shepard crouches, one fade to black puts you
   crouched behind the cover beside Jacob, at a natural crouched height, facing as Shepard faces; no crouch where you stood.
   Within a step and a half of the spot nothing changes. A/B: `mevr convo seatmark off`.
+- [ ] 2026-12-03 ME2, Jacob on Lazarus, first person (session: First person dialogue fine-tuning; research/le2-conversations-
+  in-world.md section 20.1a): does Jacob keep the light he had on foot all through the talk, no cyan cast and no bright rim that
+  jumps at each new line? A/B: `[Cinematics] worldLighting = 1` (the director's). Claude checks a snapshot pair across a cut first.
+  ME1 (Liara on Eden Prime) is only measured so far: the log's `convo: Liara's light:` lines say what changes there.
 - [ ] 2026-12-02 ME1, the romance ride (session: First person dialogue fine-tuning; docs/systems/conversations-world.md "The romance
   ride"; `mevr convo ride on` or `[Cinematics] romanceRide = 1`, with conversations = world): Ashley's culmination
   (tools/plot-beats/README.md). At her touch line the view goes into Shepard's head under one dip and his body plays the scene;
   through the lead-in, the finale (a stand-in body) and the morning after the view stays in his head, the horizon level, your
   head still looking around. Is it comfortable lying down? Does the stand-in's own head show from inside?
-- [ ] 2026-12-02 every game, the colour in first-person conversations (session: First person dialogue fine-tuning;
-  docs/systems/conversations-world.md, `game/DirectorGrade`): the room keeps the colours it has in gameplay through the whole
-  conversation, no change at the camera cuts and none when the scene ends (the owner's Eden Prime look at Liara). The log says
-  `the director's colour grade (weight ...) left out` where a shot had one. A/B: `[Cinematics] worldGrade = 1` (the director's).
 - [ ] 2026-12-02 ME1, Ashley's (or Liara's, Kaidan's) squad chat on the Normandy, first person (session: First person dialogue
   fine-tuning; docs/systems/conversations-world.md "First person until the acted-on line"): the chat is first person; a romance
   line where she touches Shepard fades once to the 3D screen, and the rest stays there with Shepard and her together on their

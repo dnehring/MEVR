@@ -1404,6 +1404,13 @@ lighting track instance's `InitialLightingData` written back to its actor's ligh
 speaker's environment (key, fill, rim, control, weights) at each cut, which is the measurement; ME1 measured the same way before any
 change there. Checked by a snapshot pair across a cut on the fake headset (Jacob on ME2; an Eden Prime conversation on ME1).
 
+**Built 2026-12-03 (not run):** `game/SceneLighting` `Hold` from the sequels' first tick of a conversation begun in the world
+(`SequelConversationWorld`, before the placement), each person's first-seen `InitialLightingData` written back while it differs
+(`Keep`, the environment's key, fill, rim fields, `bLockEnvironment`, ME3's `CinematicLightRig`, then
+`bHasDirtyInterpProperties`); `Watch` logs each person's light on change (sequels: `conversation world: X's light: ...`, ME1:
+`convo: X's light: ...`), measure-only on ME1. `game/DirectorGrade` removed. ReflectCheck: `CheckSceneLighting` (the track
+instance, its group actor, `InitialLightingData`'s members), `CheckLightEnvironment` (all games).
+
 ### 20.2 Jacob walking backward and back
 
 **Symptom** (the owner, the same session): "Jacob was standing still, and then a next animation frame where it's as if he was

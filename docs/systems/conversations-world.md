@@ -20,17 +20,15 @@ a lane brief. This file is the long form behind it.
   HUD panel; its subtitle band goes on a quad under the speaker's face, the game's own wheel on a quad above the left hand (the
   stage centred top to bottom on the frame, unlike the HUD's: `DefaultSubtitleCrop`/`DefaultWheelCrop`). The conversation camera's
   depth of field blurs the room: `scale set DepthOfField False` while it lasts, back to BIOEngine.ini's value **read before** (the
-  game writes the live value there). On ME2 and ME3 the director's per-shot lighting track (`BioEvtSysTrackLighting`, the speaker
-  relit for each camera angle) is switched off while a conversation is held (`game/SceneLighting`, `[Cinematics] worldLighting = 1`
-  keeps it; research/le2-conversations-in-world.md section 20). On all three games the director's **colour grade** is left out
-  of the held view (`game/DirectorGrade`, 2026-12-02, the owner: "the color grading almost goes completely wild", back to normal
-  when the scene ended): each camera actor carries its own post-process (`CameraActor.CamOverridePostProcess`: highlights,
-  mid-tones, shadows, desaturation, a colour lookup table, bloom, depth of field, animated per shot), which the game's camera copies
-  with a weight (`Camera.CamPostProcessSettings`, `CamOverridePostProcessAlpha`) and the view blends over the room's post-process
-  volume. The weight is written 0 after each camera update while the view is held (conversations, moments, the romance ride), so
-  the room keeps the grade of the place the player stands in; the game writes it again each update, nothing to put back. Log
-  `the director's colour grade (weight W: desaturation, highlights, shadows) left out` once per new grade; `[Cinematics]
-  worldGrade = 1` keeps the director's. Measured whatever the mode (logs `convo:`: moves, jumps at cuts, gaze, each shot against
+  game writes the live value there). On ME2 and ME3 the director's lighting track (`BioEvtSysTrackLighting`: a key at the start of each
+  line that relights the person for the director's camera, a tinted key light and a rim light aimed from a camera that cuts) is
+  switched off from the conversation's **first tick** while it is shown in the world, and each person it had already lit gets back
+  the light from before its key (the track instance's `InitialLightingData`, written into the person's
+  `BioDynamicLightEnvironmentComponent`) (`game/SceneLighting`, `[Cinematics] worldLighting = 1` keeps the director's; research/
+  le2-conversations-in-world.md sections 20 and 20.1a). No game grades the picture per camera (20.1a): the look is the light on the
+  person. Logs `scene lighting:` (the tracks withheld, each person's light before, `relit by the director` when written back) and
+  `conversation world: X's light:` / ME1's `convo: X's light:` (key, fill, rim, locked, the cinematic and exploration weights,
+  whenever they change): ME1 has no lighting track, so there it only measures the Eden Prime report's "colour grading" for now. Measured whatever the mode (logs `convo:`: moves, jumps at cuts, gaze, each shot against
   Shepard's place): conversations teleport actors onto marks at camera cuts and half the shots are Shepard's own face. **People
   are kept where they stand** (`worldStay = 1`; research/59 "Keeping people in place"): the placements are native, so a jump past
   30 units in a frame (under 6 m) is undone with `Actor.SetLocation` in the `Camera.UpdateCamera` post-handler (before the draw: 0 of

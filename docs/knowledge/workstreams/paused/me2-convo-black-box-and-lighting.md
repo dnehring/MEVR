@@ -28,6 +28,10 @@ and then stood up back to his position". Fix in the shared system, not per scene
   block, `Release` in `End`). Setting `[Cinematics] worldLighting` (0 default = withheld, 1 = the director's lighting).
   ReflectCheck rows `CheckSceneLighting`; docs/systems/conversations-world.md; parity ledger regenerated, G36 row noted.
   Research section 20.
+- **2026-12-03** (the owner saw no change on Jacob, 2026-12-02): the hold came too late, after the first line's key had lit him
+  (research 20.1a). Now `Hold` from the conversation's first tick, each person's light from before the key written back
+  (`InitialLightingData` into the `BioDynamicLightEnvironmentComponent`), and `Watch` logging each person's light (ME1 too,
+  measure-only). The camera colour grade tried in 58e7ee86 (`game/DirectorGrade`) removed: no game's cameras carry one.
 - Installed: the owner's play-latest install (0.5.0+aab58ab44f) has aaa02837, **not** 76d063b1.
 - Nothing uncommitted from this work in the shared checkout.
 
@@ -42,10 +46,8 @@ and then stood up back to his position". Fix in the shared system, not per scene
 - The black-box fix not yet seen in the headset (expected: a held ME2 conversation's snapshot `stereo.submitted` FOV equals the
   eyes', no `[FOVEXIT] reason=narrowNoWeapon` in `MELE2VR_Log.txt` while held).
 - The lighting cause is inferred from the game's data, not seen: the track's existence and the cut cadence in report
-  `2026-11-29-203333-LE2`. If the relight remains, the next candidate is the director's camera post-process
-  (`Engine.Camera.CamPostProcessSettings` / `CamOverridePostProcessAlpha`, zeroed during the held view's build like the POV swap).
-  **Built 2026-12-02** on all three games (`game/DirectorGrade`: the weight written 0 after each camera update while held,
-  `[Cinematics] worldGrade = 1` keeps it), after the owner's ME1 report that the grading "goes completely wild"; not seen yet.
+  `2026-11-29-203333-LE2`. Not the camera's post-process: no camera in any game stores a grade (research 20.1a); the
+  key's light is (a cyan key, a 4x rim aimed from the camera).
 - `SceneLighting` walks GObjects (~155k objects) once a second while held: cost not measured.
 - **Jacob turning away (not fixed):** report `2026-11-29-204118-LE2`, conversation `procer_techpwrs_tutor_a_d`: the circle walked
   Jacob to his place facing the player (-74 deg), then the stage's facing for his mark turned him 158 deg away (audit
@@ -57,8 +59,9 @@ and then stood up back to his position". Fix in the shared system, not per scene
 2. Install latest for a check: `tools/play-latest.ps1` (or the skill `sequel-run` on the fake headset; one game run at a time,
    `tools/le2-halcyon-run/run-lock.ps1`; back up saves first).
 3. Black box check: a held ME2 conversation (Lazarus, Jacob), snapshot JSON `stereo.submitted` FOV = eye FOV.
-4. Lighting check: log `scene lighting: ... N of the director's lighting tracks switched off`; snapshots of the speaker across a
-   cut, A/B with `[Cinematics] worldLighting = 1`. If it still changes, try the camera post-process alpha (above).
+4. Lighting check: log `scene lighting:` (tracks withheld, `X's light before the director's`, `relit by the director`) and
+   `conversation world: Jacob's light:`; snapshots of the speaker across a cut, A/B with `[Cinematics] worldLighting = 1`. If the
+   rim still swings, A/B `[Cinematics] worldCamera = 1` (research 20.1a). No camera post-process grade exists (20.1a).
 5. Re-face (when the owner says yes): port ME1's eased body re-face (`worldTurn`, `cw::MayReface`, `StageFacingForPlayer`,
    `cw::StepAttention`) into `game/SequelConversationWorld` as the shared core plus the sequel adapter; check with the audit
    (`speaker-behind` gone) on `tools/sequel-conversation-audit.ps1 -Game LE2`.
