@@ -153,6 +153,10 @@ struct Sprite {
     std::uint8_t nearOk = 0;
     // 1: light only: a wisp's dark smoke hides nothing behind it (the judge, round 9: the arm's wisps darkened the snow past its edge).
     std::uint8_t glowOnly = 0;
+    // Points: 1 a light on the surface under it, not a glow in the air: it lights the game's own colour there (its plates and seams
+    // catching it), a little of its own colour kept for what is near black (the owner, 2026-12-02: the arm's energy "act as a type of
+    // light source and partially illuminate the armor underneath").
+    std::uint8_t lights = 0;
     // The share of its light that blooms: 1 all (the default), 0 none (drawn after the bloom), between both drawn twice, its opacity
     // split (research/106, round 5: the bloom adds about four and a half times an effect's light spread round it, right for a streak in
     // the air, but the arm's dense weave at full bloom painted ME2's dark forearm one flat violet, and at none lost the soft diffusion

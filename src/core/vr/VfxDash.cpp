@@ -2444,6 +2444,9 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
     // which at full bloom smothered the strands' soft diffusion (the owner, 2026-12-02: keep ME1's look as before round 5). The rest of
     // the skin blooms fully, as before.
     constexpr float kMistBloom = 0.30f;
+    // The light falling on the armour (Sprite `lights`): light it reflects, not a glow, so little of it blooms (all of it blurred the
+    // plates and seams it lights away).
+    constexpr float kSurfaceBloom = 0.20f;
     auto unit = [](XrVector3f v, XrVector3f fallback) {
         float const l = Length(v);
         return l > 1e-5f ? Mul(v, 1.0f / l) : fallback;
@@ -2610,15 +2613,20 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
             shade[static_cast<std::size_t>(k)] = sh;
             hot[static_cast<std::size_t>(k)] = std::min(1.6f, (pulse * own * breath + 0.7f * surge) * rim) * ends * Ss(-0.15f, 0.20f, facing);
             dist[static_cast<std::size_t>(k)] = s;
-            // The armour lit under it, every few centimetres, as much as the light passing (as before round 5: the owner, 2026-12-02,
-            // keep ME1's look; round 5 lit it only under the pulses, for ME2's dark forearm, and lost the strands' soft diffusion).
-            if (k % 4 == 0 && sh > 0.05f) {
+            // The armour lit under it, every few centimetres, as much as the light passing: a light on the armour, lighting its own
+            // colour (`lights`; the owner, 2026-12-02: "act as a type of light source and partially illuminate the armor underneath"),
+            // 6.5 cm wide every 1.6 cm, without the strand's rim brightening and only where the arm faces the eye (ME1 gives no depth to keep a
+            // light at the arm's edge off the ground past it).
+            float const onArmour = std::min(1.6f, (glimmer + pulse) * own * breath + 0.7f * surge) * ends * Ss(0.25f, 0.70f, facing);
+            if (k % 2 == 0 && onArmour > 0.03f) {
                 Sprite glowOn;
                 glowOn.kind = SpriteKind::Point;
                 glowOn.pos = Sub(p, Mul(radial, lift - 0.001f));
-                glowOn.size = 0.028f;
-                glowOn.colour = Scaled(pal.biotic, 0.020f * strength * sh, 1.0f);
+                glowOn.size = 0.065f;
+                glowOn.colour = Scaled(pal.biotic, 0.090f * strength * onArmour, 1.0f);
                 glowOn.nearOk = 1;
+                glowOn.lights = 1;
+                glowOn.bloom = kSurfaceBloom;
                 out.sprites.push_back(glowOn);
             }
             // Where wisps may lift off and arcs strike from.
@@ -2765,16 +2773,18 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
                 fork.nearOk = 1;
                 out.trails.push_back(fork);
             }
-            // The armour flashing under it.
+            // The armour flashing under it: a light on it (`lights`), lighting its plates and seams.
             XrVector3f mid{}, radial{};
             around(std::clamp(a.s + ds * 0.5f, 0.0f, length), a.angle + da * 0.5f, 0.0f, mid, radial);
             if (facingAt(mid, radial) > 0.0f) {
                 Sprite under;
                 under.kind = SpriteKind::Point;
                 under.pos = mid;
-                under.size = 0.035f;
-                under.colour = Scaled(pal.biotic, 0.05f * bright, 1.0f);
+                under.size = 0.050f;
+                under.colour = Scaled(pal.biotic, 0.10f * bright, 1.0f);
                 under.nearOk = 1;
+                under.lights = 1;
+                under.bloom = kSurfaceBloom;
                 out.sprites.push_back(under);
             }
         }

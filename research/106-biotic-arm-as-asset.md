@@ -584,6 +584,13 @@ as flat violet paint).
   `r5.sh`); ME2 in game in a bright scene, Lazarus' shuttle bay (`tools\le2-halcyon-run\load.ps1 -Fixture lazarus-90`, the Vanguard's
   Biotics tile; session `20261202-191351-442-LE2-armfx-bright`): the strands keep their diffusion and the armour's plates and weave show
   through, no flat violet. **Judge ME2's look in a lit scene**, not at Freedom's Progress's spot.
-- **Next, asked**: the skin as a light on the armour (the owner, 2026-12-02: "act as a type of light source and partially illuminate
-  the armor underneath"): first the armour's glow dots multiplying the game's own colour under them instead of adding violet, then the
-  arm's shell (its normals) lit by the pulses, the surge and the arcs.
+- **The armour lit by it** (the owner, 2026-12-02: "act as a type of light source and partially illuminate the armor underneath"; "This
+  looks good"): `Sprite::lights` (Points): the dot lights the game's own colour under it, `colour * (kLitFloor + kLitGain *
+  sqrt(scene))` (0.10, 7; `plugin/VfxDraw` SpritePS, the square root reading the linear colour about as the eye sees it), and where the
+  game gives depth only on what lies within 5 cm of the dot's own depth (the armour, not the floor past its edge). The strands' light on
+  the armour (`AppendSwirl`'s `glowOn`: 6.5 cm every 1.6 cm, `0.090` of the strand's light without its rim, only where the arm faces
+  the eye, as ME1 gives no depth to keep it off the ground) and the arcs' flash under them (5 cm, `0.10`) are lights, blooming 0.2
+  (`kSurfaceBloom`: fully bloomed, the blur took the plates and seams they light away). Alone it lights ME2's plates, edges and weave and
+  ME1's folds violet; under the strands and mist it reads as a lit sheen. `vfx-preview --only lit`, `--flat-light` (the old glow, to
+  compare), `--lit-size k`, `--lit-gain k`.
+- **Next, possible**: the arm's shell (its normals) lit by the pulses, the surge and the arcs, with a sheen on glossy black.

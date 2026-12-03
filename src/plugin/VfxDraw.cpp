@@ -159,6 +159,10 @@ float StreamNearFade(float depth) { return smoothstep(0.40, 1.60, depth); }
 // The hand's and the arm's own (palette bit 8, vr::vfx `nearOk`): only what nearly touches the eyes fades.
 float CloseFade(float depth) { return smoothstep(0.06, 0.16, depth); }
 
+// A light on a surface (vr::vfx Sprite `lights`): its colour times kLitFloor + kLitGain * sqrt(the game's colour there).
+static const float kLitFloor = 0.10;
+static const float kLitGain = 7.0;
+
 struct Out2 {
     float4 light : SV_Target0;   // premultiplied: rgb light, a what it hides
     float2 offset : SV_Target1;  // the picture's move (uv), added
@@ -234,6 +238,7 @@ Out2 SpritePS(SpriteOut i) {
     // What streams away from the player fades out further from the eyes than what sits on the arms.
     const bool close = (i.palette & 8u) != 0u;  // HLSL: `const` before the type (`bool const` failed every shader, b8014700)
     const bool glowOnly = (i.palette & 16u) != 0u;  // vr::vfx Sprite `glowOnly`: light only, nothing hidden
+    const bool lights = (i.palette & 32u) != 0u;    // vr::vfx Sprite `lights`: a light on the surface under it
     // What lies on the arm (nearOk) a few millimetres off the armour is hidden only by what is really in front of it: the soft
     // fade over 6 cm (25 for wisps) left the biotic skin 5% of its light on ME2 (research/106 section 10, round 9).
     float soft = (kind == 3 || kind == 4) ? 0.25 : params.w;
@@ -253,9 +258,19 @@ Out2 SpritePS(SpriteOut i) {
         return o;
     }
     if (kind == 5) {
-        // A point of the projection's body: a soft dot of its own colour.
+        // A point of the projection's body: a soft dot of its own colour. One that lights the surface under it (`lights`: the arm's
+        // energy on the armour) lights the game's own colour there instead, so its plates, edges and seams catch the light (the
+        // owner, 2026-12-02); the square root reads the linear colour about as the eye sees it, the floor keeps a little light on
+        // near-black armour.
         float glow = exp(-r2 * 3.5) * saturate(1.0 - r2);
-        o.light = float4(i.colour.rgb * glow * a, 0.0);
+        float3 c = i.colour.rgb;
+        if (lights && params.z > 0.5) {
+            float2 uv = (float2(Pixel(i.pos.xy)) + 0.5) / viewport.zw;
+            c *= kLitFloor + kLitGain * sqrt(saturate(sceneColour.SampleLevel(linearClamp, uv, 0).rgb));
+            // Where the game gives depth, only on what lies at the light's own depth (the armour, not the floor past its edge).
+            if (params.y > 0.5) c *= saturate(1.0 - abs(SceneDepthAt(Pixel(i.pos.xy)) - i.depth) / 0.05);
+        }
+        o.light = float4(c * glow * a, 0.0);
         return o;
     }
     if (kind == 1 || kind == 2) {
@@ -1411,7 +1426,8 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
                 g.seed = s.seed;
                 g.heat = s.heat;
                 g.distort = s.distort;
-                g.palette = (s.palette < vr::vfx::kPalettes ? s.palette : 0u) | (s.nearOk != 0 ? 8u : 0u) | (s.glowOnly != 0 ? 16u : 0u);
+                g.palette = (s.palette < vr::vfx::kPalettes ? s.palette : 0u) | (s.nearOk != 0 ? 8u : 0u) | (s.glowOnly != 0 ? 16u : 0u) |
+                            (s.lights != 0 ? 32u : 0u);
             }
             if (late == 0) spritesBloomed = slot;
         }

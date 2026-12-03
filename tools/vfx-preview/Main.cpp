@@ -614,13 +614,13 @@ int ArmFrozen(int argc, char** argv) {
     bool dots = false;
     for (int i = 2; i < argc; ++i) dots = dots || std::string(argv[i]) == "--dots";
     if (dots) vfx::AppendShell(points.data(), points.size(), eye.pose.position, frame);
-    // `--only <kinds>`: draw only these of the frame (a comma list of point, wisp, haze, spark, line, soft, mist (billowing soft ribbons), badge), to find which
+    // `--only <kinds>`: draw only these of the frame (a comma list of point, lit (the lights on the armour), wisp, haze, spark, line, soft, mist (billowing soft ribbons), badge), to find which
     // piece of the skin makes what a render shows (round 5: what painted ME2's forearm violet).
     if (std::string const only = "," + arg("--only") + ","; only != ",,") {
         auto wants = [&](char const* k) { return only.find("," + std::string(k) + ",") != std::string::npos; };
         std::erase_if(frame.sprites, [&](vfx::Sprite const& sp) {
             switch (sp.kind) {
-            case vfx::SpriteKind::Point: return !wants("point");
+            case vfx::SpriteKind::Point: return sp.lights != 0 ? !wants("lit") : !wants("point");
             case vfx::SpriteKind::Wisp: return !wants("wisp");
             case vfx::SpriteKind::Haze: return !wants("haze");
             default: return !wants("spark");
@@ -634,6 +634,23 @@ int ArmFrozen(int argc, char** argv) {
         float const share = std::strtof(arg("--skin-bloom").c_str(), nullptr);
         for (vfx::Sprite& sp : frame.sprites) sp.bloom = sp.bloom < 1.0f ? share : sp.bloom;
         for (vfx::Trail& tr : frame.trails) tr.bloom = tr.bloom < 1.0f ? share : tr.bloom;
+    }
+    // `--lit-size k` / `--lit-gain k`: the lights on the armour (Sprite `lights`) k times as wide / as bright, to tune them.
+    for (auto [flag, size] : {std::pair{"--lit-size", true}, std::pair{"--lit-gain", false}}) {
+        if (arg(flag).empty()) continue;
+        float const k = std::strtof(arg(flag).c_str(), nullptr);
+        for (vfx::Sprite& sp : frame.sprites) {
+            if (sp.lights == 0) continue;
+            if (size) {
+                sp.size *= k;
+            } else {
+                sp.colour.r *= k, sp.colour.g *= k, sp.colour.b *= k;
+            }
+        }
+    }
+    // `--flat-light`: the lights on the armour (Sprite `lights`) laid over it as plain glows again, to compare.
+    if (std::find_if(argv + 2, argv + argc, [](char const* a) { return std::string(a) == "--flat-light"; }) != argv + argc) {
+        for (vfx::Sprite& sp : frame.sprites) sp.lights = 0;
     }
     vd::Inputs inputs;
     inputs.sceneColour = t.copySrv.Get();
