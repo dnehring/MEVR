@@ -177,7 +177,7 @@ The migration in the list above for the reticle moved `duplex` to `game`; the bl
 | Arms | `armLengthM`, `measureRequest` | absent (off), 0 | mod / host | classic menu's VR hands tab |
 | Controls | `supportGrip`, `supportZone` | 1, `capsule` | mod | file |
 | Controls | `supportAcquireM`, `supportReleaseM`, `supportFrontM`, `supportPastMuzzleM` | 0.18, 0.26, 0.10, 0.10 | mod | file |
-| Controls | `sniperAims`, `aimAtShoulder` | 0, 1 | mod | file |
+| Controls | `sniperAims`, `aimAtShoulder`, `shoulderStock` | 0, 1, 1 | mod | file |
 | Controls | `leftTrigger` | `lb` | mod | Controls: left trigger |
 | Controls | `leftGripAway` | `none` | mod | file |
 | Holsters | `enabled`, `gripHolds` | 1, 1 | mod | Controls: holsters, grip holds |

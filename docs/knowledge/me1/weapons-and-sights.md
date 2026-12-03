@@ -133,7 +133,7 @@ ads::DistanceWeight`, 0..1.
 | Sights | `zoomStick`, `reticle`, `aimedFire`, `replaceRing`, `source` | 1, duplex, 1, 1, other | mod | file |
 | Sights | `scopeCapture`, `scopeCaptureSize`, `scopeCaptureRate`, `scopeCapturePost` | 1, 1024, 150, 1 | mod | file |
 | Controls | `supportGrip`, `supportZone`, `supportAcquireM`, `supportReleaseM`, `supportFrontM`, `supportPastMuzzleM` | 1, capsule, 0.18, 0.26, 0.10, 0.10 | mod | file |
-| Controls | `sniperAims`, `aimAtShoulder` | 0, 1 | mod | file |
+| Controls | `sniperAims`, `aimAtShoulder`, `shoulderStock` | 0, 1, 1 | mod | file |
 | Hands | `levelCamera`, `recoilHaptic`, `aimAssist`, `gunKick`, `gunKickScale` | 1, 0.5, 0, 1, 1 | mod | Controls > Weapon drawn (gun kick) |
 | Vent | `enabled`, `ventCooldownS`, `ventMinHeat`, `ventMaxHeat`, `ventSpeedMS`, `ventTravelM`, `animate` | 1, 4, 0.3, 1.0, 1, 0.05, 1 | mod | file |
 

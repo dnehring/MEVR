@@ -361,6 +361,17 @@ std::optional<ik::ShoulderZone> ShoulderZone() {
     return ik::ShoulderZoneAround({s.x, s.y, s.z});
 }
 
+std::optional<ik::Vec3> StockPoint() {
+    if (!Usable() || !gValues.rifle) {
+        return std::nullopt;
+    }
+    XrVector3f const s = gValues.rifle->stock;
+    if (s.x == 0.0f && s.y == 0.0f && s.z == 0.0f) {
+        return std::nullopt;
+    }
+    return ik::Vec3{s.x, s.y, s.z};
+}
+
 std::string StatusJson() {
     namespace json = vr::test_request;
     return std::format("{{\"calibrating\": {}, \"use\": {}, \"key\": {}, \"position\": \"{}\", \"loaded\": {}, \"time\": {}, \"pistol\": {}, \"rifle\": {}, "

@@ -2,7 +2,10 @@
 #pragma once
 
 #include "core/ik/Rigid.hpp"
+#include "core/ik/TwoHand.hpp"
 #include "game/GamepadMapping.hpp"
+
+#include <openxr/openxr.h>
 
 #include <cstdint>
 #include <optional>
@@ -86,6 +89,20 @@ bool Held();
 double Blend();
 // For the pad mapping (any thread): the left trigger setting and the support grip's input.
 gamepad::Options PadOptions();
+
+// The frame the shoulder is measured in (ik::ShoulderFrameOf; the owner, 2026-12-02): the torso's facing while arm IK
+// turns the torso (arm_ik::TorsoYaw), else the head's; `head` in tracking space. Every "at the shoulder" test uses it
+// (aimed fire here, the sight in game/Sights), so turning the head with the body still keeps the shoulder where it is.
+ik::ShoulderFrame ShoulderFrameAt(XrPosef const& head);
+// The shouldered stock ([Controls] shoulderStock, the owner, 2026-12-02: "the buttstock would almost go to my chest"):
+// while a two-handed gun (ik::MayShoulder) is held with both hands and the gun hand's grip is at the calibrated shoulder,
+// the gun hand's grip (tracking meters) is moved onto the calibrated stock point in the shoulder's frame, blended in and
+// out over kStockBlendSeconds, so the gun pivots at the shoulder and points from it toward the support hand; else `grip`
+// as it is. hand_targets places Shepard's gun hand from it.
+inline constexpr double kStockBlendSeconds = 0.15;
+XrVector3f StockGrip(XrPosef const& head, XrVector3f grip);
+// 0 off .. 1 the grip fully on the shoulder point.
+double StockWeight();
 
 void LogStats();
 void Shutdown();

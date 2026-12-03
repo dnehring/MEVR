@@ -80,6 +80,10 @@ double TrackingScale() { return trackingScale; }
 namespace mevr::vr::controllers {
 State Latest(std::uint64_t) { return sampleControllers; }
 }
+namespace mevr::game::support_grip {
+// Not shouldered: the gun hand's grip as the controller has it.
+XrVector3f StockGrip(XrPosef const&, XrVector3f grip) { return grip; }
+}
 namespace mevr::vr::host_view {
 // Latest's production expiry contract is represented by valid=false below.
 // These tests exercise the adapter, not a second implementation of the clock.

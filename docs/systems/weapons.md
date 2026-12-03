@@ -182,7 +182,7 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   eyepiece stays the relief ahead, the lens part hides whenever the gun is raised, a red dot shows to an eye up to 8 cm past its window, and
   Halcyon's crosshair hide acts through the kept handler on any game-thread event; section 20: a rifle or shotgun with the
   right grip in the calibrated shoulder zone and the head along the barrel, `vr::ads::AtShoulder`, `[Sights] shoulderAds`,
-  is ADS and fully raised at once, flag `kShouldered` widens the host's dot box to 0.10 m; section 21: raised (`kRaised`) the
+  is ADS and fully raised at once (the zone in the torso's frame since 2026-12-02, see "The shouldered stock" below), flag `kShouldered` widens the host's dot box to 0.10 m; section 21: raised (`kRaised`) the
   same box, and the dot is kept inside its window, `vr::sights::ReticleInWindow`; section 22: raised, the nearer eye gets the
   dot however far off the line, `vr::sights::NearestEye`, and the ring shows only raised or with a dot), all on the gun WITHOUT the assist's move; below ADS the mod publishes no scope (kind None: no picture, the
   model's own lens, no scope capture), `scopeMaxM` only with `ads = 0`. The assist's 10-degree cone is gone: Overlord's
@@ -224,6 +224,22 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   `sights: the dot's window was up`; snapshot `sights.window`. **The sight takes one swapchain** (research/21 section 18; SteamVR
   holds 16 a session, `mevr-swapchain-probe`): the picture at the image's origin, the reticle and ring beside it, each quad by
   `imageRect` (the three of them refused on 2026-11-06 left the player with no dot or scope all session).
+
+## The shouldered stock
+
+- **The shoulder is the torso's, not the head's** (the owner, 2026-12-02, ME1's sniper rifle: aiming from the right to the
+  left with the body still, "the buttstock would almost go to my chest, and it made aiming the sniper rifle almost completely
+  useless"). Every "at the shoulder" test (aimed fire, `support_grip::AtShoulder`; the shouldered sight, game/Sights) measures
+  the calibrated zone in `support_grip::ShoulderFrameAt`: the torso's level facing from arm IK (`arm_ik::TorsoYaw`, the head's
+  when arm IK isn't turning the torso) from the eyes turned back about a neck 8 cm behind them (`ik::ShoulderFrameOf`). Before,
+  the zone turned with the head: 45 degrees of head turn carried it off a grip that stayed on the shoulder and toward the chest.
+- **The gun pivots at the shoulder** (`[Controls] shoulderStock = 1`, on, the owner's yes 2026-12-02 to try): with both hands
+  on a two-handed gun (assault rifle, shotgun, sniper rifle) and the gun hand's grip in that zone, `support_grip::StockGrip`
+  moves the grip hand_targets gives Shepard's gun hand onto the guided calibration's stock point (`rifleStock`) in the same
+  frame (mirrored for a gun in the left hand), eased over 0.15 s (`kStockBlendSeconds`, smoothstep). The two-hand aim then
+  points the barrel from the shoulder toward the left hand; the right controller only fires. The zone test still reads the real
+  controller, so the anchor can't hold itself on. No stock point measured: nothing changes. Log `support grip: the stock on
+  the shoulder` / `off the shoulder`. Every game (shared module). Tests: `ShoulderFrameOf` / `ShoulderGrip` in mevr-tests.
 
 ## The scope capture
 

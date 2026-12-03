@@ -172,6 +172,7 @@ struct Controls {
     double pastMeters = 0.10;     // supportPastMuzzleM
     bool sniperAims = false;      // sniperAims: the grip holds LT with a sniper rifle too
     bool aimAtShoulder = true;    // aimAtShoulder: aimed fire (LT) needs the gun at the shoulder too
+    bool shoulderStock = true;    // shoulderStock: a shouldered two-handed gun pivots at the calibrated shoulder (support_grip)
 };
 Controls GetControls();
 // [Holsters] (appended to an older file that lacks it; keys added later are appended to the section

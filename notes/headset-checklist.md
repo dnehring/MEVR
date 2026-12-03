@@ -1128,6 +1128,14 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   size 2288x2448; both eyes had it). Pitch the head down and look for any other straight-edged dark band.
 - [ ] ME2's title sequence flickers in the left eye only (the owner, 2026-11-30): not looked at; say whether it still does.
 
+### The stock on the shoulder (the owner, 2026-12-02: ME1's sniper rifle "would almost go to my chest" aiming left; docs/systems/weapons.md "The shouldered stock")
+- [ ] ME1, the sniper rifle, then the assault rifle and shotgun: shoulder it with both hands, keep the body still and sweep
+  slowly from the right to the far left and back. The stock stays on the right shoulder and the gun pivots there toward the
+  left hand; the scope stays on (the log's `sights: at the calibrated shoulder` doesn't flip off mid-sweep). Entering and
+  leaving should ease in about 0.15 s (`support grip: the stock on the shoulder` / `off the shoulder`), not pop. Say if the
+  right hand looks pulled off the controller too far, or if `[Controls] shoulderStock = 0` feels better. Needs the guided
+  calibration's rifle step (no stock point: nothing changes). ME2/ME3 share it (built, not run there).
+
 ### The pistol in the hand from the grab (report 2026-11-29-172408-LE2; 2026-12-02; docs/systems/weapons.md "Body holsters")
 - [ ] ME2: draw the pistol from the right hip a few times, watching the hand: the gun is in it from the grab, with no
   empty-hand frames before the draw animation catches up. On the fake headset the log's attachment moved from 46-56 ms after

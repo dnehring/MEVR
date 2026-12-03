@@ -658,10 +658,12 @@ void StepAssist(sv::Settings const& settings, sv::Sight const& drawn, vr::aim_ra
     } else if (settings.shoulderAds) {
         auto const zone = body_calibration::ShoulderZone();
         vr::controllers::State const controllers = vr::controllers::Latest();
-        if (zone && controllers.active && controllers.right.gripValid) {
+        // In the torso's frame (support_grip::ShoulderFrameAt; the owner, 2026-12-02): turning the head with the body still
+        // kept the zone with the head, in front of the chest, and the sight went off while aiming across.
+        ik::ShoulderFrame const shoulder = support_grip::ShoulderFrameAt(head);
+        if (zone && shoulder.valid && controllers.active && controllers.right.gripValid) {
             XrVector3f const& g = controllers.right.grip.position;
-            gInZone = ik::Shouldered({head.position.x, head.position.y, head.position.z}, {forward.x, forward.y, forward.z},
-                {0.0, 1.0, 0.0}, {g.x, g.y, g.z}, gInZone, *zone);
+            gInZone = ik::Shouldered(shoulder.origin, shoulder.forward, {0.0, 1.0, 0.0}, {g.x, g.y, g.z}, gInZone, *zone);
             gAtShoulder = ads::AtShoulder(gInZone, gAdsSample.facingDeg, wasShoulder);
         } else {
             gInZone = false;

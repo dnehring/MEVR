@@ -95,6 +95,39 @@ ShoulderZone ShoulderZoneAround(Vec3 stock, double tolerance) {
     return zone;
 }
 
+ShoulderFrame ShoulderFrameOf(Vec3 eye, Vec3 headForward, Vec3 up, std::optional<Vec3> torsoForward, double neckBack) {
+    ShoulderFrame frame;
+    Vec3 const u = Normalize(up, {0.0, 1.0, 0.0});
+    auto const level = [&u](Vec3 v) -> std::optional<Vec3> {
+        if (!Finite(v)) {
+            return std::nullopt;
+        }
+        Vec3 const flat = v - u * Dot(v, u);
+        if (!(Length(flat) > 1e-6)) {
+            return std::nullopt;
+        }
+        return Normalize(flat, flat);
+    };
+    std::optional<Vec3> const head = level(headForward);
+    std::optional<Vec3> const torso = torsoForward ? level(*torsoForward) : std::nullopt;
+    if (!Finite(eye) || (!head && !torso)) {
+        return frame;
+    }
+    frame.forward = torso ? *torso : *head;
+    frame.right = Cross(frame.forward, u);
+    double const back = std::isfinite(neckBack) && neckBack > 0.0 ? neckBack : 0.0;
+    // The eyes about the neck: back to the pivot along the head's facing, out again along the torso's.
+    frame.origin = head && torso ? eye - *head * back + *torso * back : eye;
+    frame.valid = true;
+    return frame;
+}
+
+Vec3 ShoulderGrip(ShoulderFrame const& frame, Vec3 up, Vec3 stock, bool mirror) {
+    Vec3 const u = Normalize(up, {0.0, 1.0, 0.0});
+    double const x = mirror ? -stock.x : stock.x;
+    return frame.origin + frame.right * x + u * stock.y - frame.forward * stock.z;
+}
+
 bool OnGun(Vec3 point, Vec3 barrelInHand, Vec3 muzzleInHand) {
     if (!Finite(point) || !Finite(barrelInHand) || !Finite(muzzleInHand) || Length(barrelInHand) < 1e-9 ||
         Length(point) < kForegripMinSpan) {

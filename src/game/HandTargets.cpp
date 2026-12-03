@@ -4,6 +4,7 @@
 #include "core/ik/BodyFollow.hpp"
 #include "core/vr/Controllers.hpp"
 #include "game/HandCalibration.hpp"
+#include "game/SupportGrip.hpp"
 #include "game/ViewAnchor.hpp"
 
 #include <cmath>
@@ -97,7 +98,13 @@ Targets Current(std::optional<engine::UnrealVector> const& animatedHead, bool in
         // The grip's -Z, +X, +Y in the world are the images of UE's X, Y, Z.
         out.hasRotation = true;
         out.rotation = WorldRotation(targets.body, hand.grip.orientation);
-        out.position = WristFromGrip(targets.body, hand.grip);
+        // The gun hand on a shouldered two-handed gun: its grip on the calibrated shoulder (support_grip::StockGrip), so the
+        // gun pivots there instead of following the controller across the chest (the owner, 2026-12-02).
+        XrPosef grip = hand.grip;
+        if (side == 1) {
+            grip.position = support_grip::StockGrip(anchor->head, grip.position);
+        }
+        out.position = WristFromGrip(targets.body, grip);
         // The aim pose (where the controller points: a held gun's barrel follows it).
         if (hand.aimValid) {
             out.hasAim = true;

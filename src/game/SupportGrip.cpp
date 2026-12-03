@@ -4,9 +4,13 @@
 #include "core/Log.hpp"
 #include "core/ik/TwoHand.hpp"
 #include "core/vr/Calibration.hpp"
+#include "core/ik/BodySlots.hpp"
+#include "core/vr/Ads.hpp"
 #include "core/vr/Controllers.hpp"
 #include "engine/BonePose.hpp"
+#include "game/ArmIk.hpp"
 #include "game/BodyCalibration.hpp"
+#include "game/GunHand.hpp"
 #include "game/CockpitPanel.hpp"
 #include "game/CockpitProbe.hpp"
 #include "game/Comfort.hpp"
@@ -215,15 +219,30 @@ bool AtShoulder() {
         gShouldered = false;
         return false;
     }
-    XrQuaternionf const& q = anchor->head.orientation;
-    // The headset's forward, -Z rotated by q.
-    ik::Vec3 const forward{-2.0 * (q.x * q.z + q.w * q.y), -2.0 * (q.y * q.z - q.w * q.x), -(1.0 - 2.0 * (q.x * q.x + q.y * q.y))};
-    XrVector3f const& h = anchor->head.position;
+    // In the torso's frame (the owner, 2026-12-02): turning the head with the body still no longer carries the zone off the
+    // shoulder and in front of the chest.
+    ik::ShoulderFrame const frame = ShoulderFrameAt(anchor->head);
+    if (!frame.valid) {
+        gShouldered = false;
+        return false;
+    }
     XrVector3f const& g = controllers.right.grip.position;
     // Calibrated (research/25): around where the player's right hand sat with the rifle shouldered.
     ik::ShoulderZone const zone = body_calibration::ShoulderZone().value_or(ik::ShoulderZone{});
-    gShouldered = ik::Shouldered({h.x, h.y, h.z}, forward, {0.0, 1.0, 0.0}, {g.x, g.y, g.z}, gShouldered, zone);
+    gShouldered = ik::Shouldered(frame.origin, frame.forward, {0.0, 1.0, 0.0}, {g.x, g.y, g.z}, gShouldered, zone);
     return gShouldered;
+}
+
+// The shouldered stock (StockGrip): its weight, eased each Tick toward its goal.
+double gStockWeight = 0.0;
+bool gStockGoal = false;
+bool gLoggedStock = false;
+
+// A two-handed gun (assault rifle, shotgun, sniper rifle; ads::MayShoulder's rule).
+bool TwoHandedGun() {
+    weapon::RangedType const family = weapon::Type();
+    return family == weapon::RangedType::AssaultRifle || family == weapon::RangedType::Shotgun ||
+           family == weapon::RangedType::Sniper;
 }
 
 // The guided calibration's own foregrip point (research/25): where the player's left hand sat on the rifle when
@@ -281,6 +300,17 @@ void Tick(double deltaSeconds, bool requested) {
     options.gripShoulder = controls.gripLB || !controls.supportGrip;
     // Aimed fire: both hands on the gun and, unless turned off, the gun at the shoulder.
     bool const shouldered = AtShoulder();
+    // The shouldered stock: both hands on a two-handed gun at the calibrated shoulder (a stock point measured).
+    gStockGoal = controls.shoulderStock && requested && shouldered && gHeld.load(std::memory_order_relaxed) && TwoHandedGun() &&
+                 body_calibration::StockPoint().has_value();
+    double const stockStep = std::isfinite(deltaSeconds) && deltaSeconds > 0.0 ? deltaSeconds / kStockBlendSeconds : 0.0;
+    gStockWeight = std::clamp(gStockWeight + (gStockGoal ? stockStep : -stockStep), 0.0, 1.0);
+    if (gStockGoal != gLoggedStock) {
+        gLoggedStock = gStockGoal;
+        log::Info("support grip: the stock {} ({})", gStockGoal ? "on the shoulder" : "off the shoulder",
+            gStockGoal ? "the gun hand's grip at the calibrated stock point in the torso's frame: the gun pivots there"
+                       : "the gun hand's grip is the controller's again");
+    }
 #if defined(MEVR_GAME_LE1)
     options.supportAims = (controls.sniperAims || weapon::Type() != weapon::RangedType::Sniper) &&
                           (!controls.aimAtShoulder || shouldered);
@@ -393,6 +423,34 @@ double Blend() {
 gamepad::Options PadOptions() {
     return gamepad::FromFlags(gDistance.load(std::memory_order_relaxed), gAcquire.load(std::memory_order_relaxed),
         gRelease.load(std::memory_order_relaxed), gFlags.load(std::memory_order_relaxed));
+}
+
+ik::ShoulderFrame ShoulderFrameAt(XrPosef const& head) {
+    XrQuaternionf const& q = head.orientation;
+    // The headset's forward, -Z rotated by q.
+    ik::Vec3 const forward{-2.0 * (q.x * q.z + q.w * q.y), -2.0 * (q.y * q.z - q.w * q.x), -(1.0 - 2.0 * (q.x * q.x + q.y * q.y))};
+    std::optional<double> const torso = arm_ik::TorsoYaw();
+    std::optional<ik::Vec3> const torsoForward = torso ? std::optional<ik::Vec3>(ik::body_slots::YawForward(*torso)) : std::nullopt;
+    return ik::ShoulderFrameOf({head.position.x, head.position.y, head.position.z}, forward, {0.0, 1.0, 0.0}, torsoForward);
+}
+
+XrVector3f StockGrip(XrPosef const& head, XrVector3f grip) {
+    if (gStockWeight <= 0.0) {
+        return grip;
+    }
+    std::optional<ik::Vec3> const stock = body_calibration::StockPoint();
+    ik::ShoulderFrame const frame = ShoulderFrameAt(head);
+    if (!stock || !frame.valid) {
+        return grip;
+    }
+    ik::Vec3 const at = ik::ShoulderGrip(frame, {0.0, 1.0, 0.0}, *stock, gun_hand::GunInLeft());
+    double const w = vr::ads::Smooth(static_cast<float>(gStockWeight));
+    return {static_cast<float>(grip.x + (at.x - grip.x) * w), static_cast<float>(grip.y + (at.y - grip.y) * w),
+        static_cast<float>(grip.z + (at.z - grip.z) * w)};
+}
+
+double StockWeight() {
+    return gStockWeight;
 }
 
 void LogStats() {

@@ -10783,6 +10783,31 @@ void TestCalibration() {
     CHECK(!mevr::ik::Shouldered(eyes, ahead, up, eyes + Vec3{0.35, -0.12, 0.05}, false, zone));  // off to the side
     CHECK(!mevr::ik::Shouldered(eyes, ahead, up, eyes + Vec3{0.06, -0.12, -0.45}, false, zone));  // held out ahead
     CHECK(mevr::ik::Shouldered(eyes, ahead, up, eyes + Vec3{0.06, -0.12, -0.15}, true, zone));    // inside with the margin
+
+    // ---- The shoulder in the torso's frame (the owner, 2026-12-02: the sniper's stock went to the chest aiming left) ----
+    // The torso faces ahead; the head turns 45 degrees left about a neck 8 cm behind the eyes; the grip stays on the shoulder.
+    Vec3 const shoulderStock{0.18, -0.20, 0.05};
+    mevr::ik::ShoulderZone const shoulderZone = mevr::ik::ShoulderZoneAround(shoulderStock);
+    double const halfTurn = std::sqrt(0.5);
+    Vec3 const headTurned{-halfTurn, 0.0, -halfTurn};
+    Vec3 const neckPivot = eyes + Vec3{0.0, 0.0, 0.08};
+    Vec3 const headTurnedEyes = neckPivot + headTurned * 0.08;
+    Vec3 const onShoulder = eyes + shoulderStock;
+    CHECK(!mevr::ik::Shouldered(headTurnedEyes, headTurned, up, onShoulder, false, shoulderZone));  // the head's frame: off the shoulder
+    mevr::ik::ShoulderFrame const torsoFrame = mevr::ik::ShoulderFrameOf(headTurnedEyes, headTurned, up, ahead);
+    CHECK(torsoFrame.valid && mevr::ik::Length(torsoFrame.origin - eyes) < 1e-9);  // the eyes put back over the neck
+    CHECK(mevr::ik::Length(torsoFrame.right - Vec3{1.0, 0.0, 0.0}) < 1e-9);
+    CHECK(mevr::ik::Shouldered(torsoFrame.origin, torsoFrame.forward, up, onShoulder, false, shoulderZone));
+    CHECK(mevr::ik::Length(mevr::ik::ShoulderGrip(torsoFrame, up, shoulderStock) - onShoulder) < 1e-9);
+    CHECK(mevr::ik::Length(mevr::ik::ShoulderGrip(torsoFrame, up, shoulderStock, true) - (eyes + Vec3{-0.18, -0.20, 0.05})) < 1e-9);
+    // Turned with the torso too: the frame and the shoulder point turn with it.
+    mevr::ik::ShoulderFrame const allTurned = mevr::ik::ShoulderFrameOf(eyes, headTurned, up, headTurned);
+    CHECK(allTurned.valid && mevr::ik::Length(allTurned.origin - eyes) < 1e-9 && mevr::ik::Length(allTurned.forward - headTurned) < 1e-9);
+    // No torso facing: the head's, as before; looking straight down without one: no frame.
+    mevr::ik::ShoulderFrame const headOnly = mevr::ik::ShoulderFrameOf(headTurnedEyes, headTurned, up, std::nullopt);
+    CHECK(headOnly.valid && mevr::ik::Length(headOnly.origin - headTurnedEyes) < 1e-9 && mevr::ik::Length(headOnly.forward - headTurned) < 1e-9);
+    CHECK(!mevr::ik::ShoulderFrameOf(eyes, Vec3{0.0, -1.0, 0.0}, up, std::nullopt).valid);
+    CHECK(mevr::ik::ShoulderFrameOf(eyes, Vec3{0.0, -1.0, 0.0}, up, ahead).valid);  // the torso's facing is enough
 }
 
 // The main menu's settings (core/vr/MenuSettings, research/28): the schema, what a slider reads, the conversions

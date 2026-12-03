@@ -76,6 +76,9 @@ std::optional<ik::posture::CrouchParams> CrouchParams(ik::posture::CrouchParams 
 std::optional<double> CrouchedEyeFraction();
 // "At the shoulder" around the measured stock point (ik::ShoulderZoneAround); nullopt: the fixed zone.
 std::optional<ik::ShoulderZone> ShoulderZone();
+// The measured stock point itself (the right grip from the eyes with the rifle shouldered: x right, y up, z back, meters, in
+// the head's level frame at calibration); nullopt: not calibrated.
+std::optional<ik::Vec3> StockPoint();
 
 std::string StatusJson();
 void LogStats();

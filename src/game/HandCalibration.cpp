@@ -90,6 +90,7 @@ struct Values {
     double supportPast = 0.10;
     bool sniperAims = false;
     bool aimAtShoulder = true;
+    bool shoulderStock = true;
     bool operator==(Values const&) const = default;
 };
 
@@ -266,6 +267,10 @@ constexpr char const* kControlsBlock =
     "; aimAtShoulder: 1 = aimed fire (LT) needs the gun at the shoulder as well (the right hand\n"
     "; close under the eyes, near the cheek); 0 = both hands on the gun is enough.\n"
     "aimAtShoulder = 1\n"
+    "; shoulderStock: 1 = with both hands on a rifle, shotgun or sniper rifle at the calibrated shoulder, the gun's grip\n"
+    "; stays on your shoulder (turning with your torso, not your head) and the gun pivots there toward your left hand;\n"
+    "; 0 = the gun always hangs from the right controller.\n"
+    "shoulderStock = 1\n"
     "; leftTrigger: lb = the weapon wheel (the default; with [Squad] on, the trigger opens the game's wheel at\n"
     "; your left hand at once, and letting go gives the highlighted weapon); lt = the game's LT (aim, zoom), as\n"
     "; before; none = the game doesn't see it. Aimed fire comes from holding the gun with both hands at the shoulder.\n"
@@ -1146,6 +1151,9 @@ Values ReadValues(Ini const& ini) {
     }
     if (Number(ini, "Controls", "aimAtShoulder", flag)) {
         values.aimAtShoulder = flag != 0.0;
+    }
+    if (Number(ini, "Controls", "shoulderStock", flag)) {
+        values.shoulderStock = flag != 0.0;
     }
     if (Number(ini, "Controls", "supportGrip", flag)) {
         values.supportGrip = flag != 0.0;
@@ -2916,6 +2924,7 @@ Controls GetControls() {
     controls.pastMeters = gValues.supportPast;
     controls.sniperAims = gValues.sniperAims;
     controls.aimAtShoulder = gValues.aimAtShoulder;
+    controls.shoulderStock = gValues.shoulderStock;
     return controls;
 }
 

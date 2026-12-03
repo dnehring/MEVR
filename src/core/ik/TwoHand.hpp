@@ -56,6 +56,23 @@ bool Shouldered(Vec3 head, Vec3 headForward, Vec3 up, Vec3 grip, bool wasShoulde
 // limit 0.05 more: arms push out), and sideways at least 0.20 m (a canted head moves the grip across).
 ShoulderZone ShoulderZoneAround(Vec3 stock, double tolerance = 0.12);
 
+// The frame the shoulder is measured in (the owner, 2026-12-02, ME1's sniper rifle: "aiming slowly to the left, keeping my
+// body stationary, the buttstock would almost go to my chest"): the torso's level facing, not the head's, since the shoulder
+// stays with the torso when the head turns. `origin` is the eyes put back where they would be with the head facing the
+// torso: they turn about a neck pivot `neckBack` meters behind them. Without a torso facing (`torsoForward` nullopt or
+// level-less) the head's own facing and the eyes, as before. `valid` false: no level facing at all (looking straight up or
+// down with no torso facing).
+struct ShoulderFrame {
+    Vec3 origin;
+    Vec3 forward;  // unit, level
+    Vec3 right;    // unit, level: forward x up
+    bool valid = false;
+};
+ShoulderFrame ShoulderFrameOf(Vec3 eye, Vec3 headForward, Vec3 up, std::optional<Vec3> torsoForward, double neckBack = 0.08);
+// The right grip at the shoulder: the calibrated stock point (`stock`: x right, y up, z back, meters, as ShoulderZoneAround)
+// placed in `frame`. A gun in the left hand mirrors it (`mirror`: x left).
+Vec3 ShoulderGrip(ShoulderFrame const& frame, Vec3 up, Vec3 stock, bool mirror = false);
+
 // Along the barrel from the rear hand, and how far off the barrel's line (units), for logs and for
 // deciding whether two hands define the gun's axis.
 struct GunOffsets {
