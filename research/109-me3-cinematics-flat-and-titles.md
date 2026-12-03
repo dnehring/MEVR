@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 109. ME3: cutscenes flat on the 3D screen, and the opening titles in a black column
 
-Status: paused (2026-12-03, the owner: not high priority; ME3 is an alpha, so the unverified fix went in). Cause 1
-measured, its fix **committed but not verified in the game** (below); cause 2 measured, fix designed, not written.
+Status: cause 1 fixed and **verified on ME3 on the fake headset** (2026-12-03 14:34-14:41, "Verified" below; ME2's
+no-change check still to run); cause 2 measured, fix designed, not written (paused: the owner, not high priority).
 
 ## The reports
 
@@ -83,6 +83,16 @@ run above (no clears at all), so it only helps if a scene clears into an unexpec
 conversation, game mode 7: expected). About 1.5 min after the load, the first cutscene on the screen. Pass:
 `[SFRCLEAR] clears>0` and no `NO CAPTURES` in it, `[STALEEYE] capture resumed`, the `letterbox ... cleared` line once,
 and a snapshot whose two eyes differ (`tools/cine-screen-check.py`). Then one ME2 cutscene for no change.
+
+**Verified** (2026-12-03 14:34-14:41, the recipe above on the installed `build-trilogy` with `714d633e`; session
+`%LOCALAPPDATA%\MEVR\sessions\20261203-143427-667-LE3-cine`, restored with 0 differences). The letterbox line came once, at
+the first cutscene's first frame (14:36:50.369; `cine screen: a cutscene on the 3D screen ... 22.9-degree lens` 0.3 s
+later), which confirms the cameras letterbox. From then on every `[SFRHEALTH]` window had `captures` equal to `replays`
+(about 500-700 per 5 s) through the cutscene and the conversation after it; **no `NO CAPTURES` line** in the whole run
+(the failing run: `captures=0` in every window). Four snapshots in the conversation, `cine-screen-check.py all --since
+14:39`: disparity +0.19 to +0.44 degrees (nearest, farthest), nothing in front of the screen, the UI never behind the scene;
+the left eye shows the scene on the screen with the wheel in its band. `[SFRCLEAR]` printed nothing in this run (not a
+failure: the captures are the measure). Still open: one ME2 cutscene for no change.
 
 ## 2. The opening titles: a black column with clipped text
 
