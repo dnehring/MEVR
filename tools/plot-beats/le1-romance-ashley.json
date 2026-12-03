@@ -1,0 +1,9 @@
+{
+  "format": "mevr-le1-rewind 1",
+  "comment": "ME1: Ashley's romance culmination (cha00_humanfemale_ashley, its starting reply's E326, conditional F931) on any male career: Normandy_Escape_Over, her romance_active and tolerates_aliens (E342 on the way), Romance_Buddy_dialog_count 5, Active_World 120101; Liara's romance off. tools/plot-beats/README.md",
+  "booleans": {"4393": true, "4281": true, "4283": true, "4169": false},
+  "integers": {"17": 5, "13": 120101},
+  "floats": {},
+  "maps": {},
+  "mapLevels": {}
+}

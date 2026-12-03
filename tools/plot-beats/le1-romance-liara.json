@@ -1,0 +1,9 @@
+{
+  "format": "mevr-le1-rewind 1",
+  "comment": "ME1: Liara's romance culmination (cha00_asari_liara, starting entry E42, conditional F934) on a career that rescued her: Normandy_Escape_Over, her Romance_active and told_she_is_first (E55 on the way), Romance_Buddy_dialog_count 5, Active_World 120101; Grounded on and Swoon_True/rejection_talk_pending off so no earlier start passes; Ashley's romance off. tools/plot-beats/README.md",
+  "booleans": {"4393": true, "4169": true, "4281": false, "4388": true, "4516": false, "4570": false, "4527": true},
+  "integers": {"16": 5, "13": 120101},
+  "floats": {},
+  "maps": {},
+  "mapLevels": {}
+}

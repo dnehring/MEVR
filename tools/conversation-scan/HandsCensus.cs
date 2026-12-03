@@ -857,9 +857,24 @@ internal static class HandsCensus
             var replyIds = replyNodes.Select(r => r.GetProp<IntProperty>("nExportID")?.Value).ToList();  // by m_ReplyList index
             var replyEntries = replyNodes.Select(r => (r.GetProp<ArrayProperty<IntProperty>>("EntryList") ?? new ArrayProperty<IntProperty>("EntryList"))
                 .Select(i => i.Value).ToList()).ToList();  // each reply's next entries (m_EntryList indices)
+            // Each node's gate and what it fires (tools/plot-beats/dialogue-path.py): bFireConditional true checks the plot conditional
+            // nConditionalFunc with nConditionalParam, false the plot bool nConditionalFunc (param 1: true, 0: false; -1: no
+            // check); nStateTransition (-1: none) fires when the node plays. By list index, as entryIds and replyIds.
+            static Dictionary<string, object> Gate(StructProperty node) => new()
+            {
+                ["cond"] = node.GetProp<IntProperty>("nConditionalFunc")?.Value ?? -1,
+                ["param"] = node.GetProp<IntProperty>("nConditionalParam")?.Value ?? 0,
+                ["fn"] = node.GetProp<BoolProperty>("bFireConditional")?.Value ?? false,
+                ["transition"] = node.GetProp<IntProperty>("nStateTransition")?.Value ?? -1,
+            };
+            var entryGates = (props?.GetProp<ArrayProperty<StructProperty>>("m_EntryList") ?? new ArrayProperty<StructProperty>("m_EntryList"))
+                .Select(Gate).ToList();
+            var replyGates = replyNodes.Select(Gate).ToList();
+            var starting = (props?.GetProp<ArrayProperty<IntProperty>>("m_StartingList") ?? new ArrayProperty<IntProperty>("m_StartingList"))
+                .Select(i => i.Value).ToList();
             return new Dictionary<string, object> { ["kind"] = "conversation", ["path"] = conversation.InstancedFullPath, ["entries"] = entries,
                 ["replies"] = replies, ["entryIds"] = entryIds, ["replyIds"] = replyIds, ["entryReplies"] = entryReplies,
-                ["replyEntries"] = replyEntries };
+                ["replyEntries"] = replyEntries, ["entryGates"] = entryGates, ["replyGates"] = replyGates, ["starting"] = starting };
         }
 
         // A use: the used object, and the matinees within 12 actions downstream (into sub-sequences by their SequenceActivated
