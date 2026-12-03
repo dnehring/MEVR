@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -255,6 +256,85 @@ void TestPickNearest() {
     CHECK(spw::Step(m, in, two.angles, spw::Settings{}, &c2) == spw::Event::Picked && m.selected == 3 && two.row[3] == 2);
 }
 
+// The weapons' band (2026-12-03): after the powers, each side's weapons on its own side, beyond the powers with room between (the
+// powers' rings scaled down and the wheel as much wider, so the powers keep their size in the room); the stick picks only powers,
+// the hand reaching out picks a weapon; no weapons: the layout as before.
+void TestWeapons() {
+    spw::LayoutSettings const s;
+    pw::TileSettings const tile;
+    spw::Layout const plain = spw::MakeLayout(4, 3, tile, s);
+    spw::Layout const same = spw::MakeLayout(4, 3, {}, {}, tile, s);
+    CHECK(same.angles == plain.angles && same.outerRadii == plain.outerRadii && Close(same.widthM, plain.widthM) && same.scale == 1.0f);
+    CHECK(same.powers == 7 && same.weapon.size() == 7 && same.weapon[0] == -1);
+
+    std::vector<int> const leftWeapons{0, 2, 3};
+    std::vector<int> const rightWeapons{1, 2};
+    spw::Layout const l = spw::MakeLayout(4, 3, leftWeapons, rightWeapons, tile, s);
+    CHECK(l.angles.size() == 12 && l.side.size() == 12 && l.halfWidths.size() == 12 && l.innerRadii.size() == 12 &&
+          l.outerRadii.size() == 12 && l.row.size() == 12 && l.weapon.size() == 12);
+    CHECK(l.powers == 7 && Close(l.scale, s.weaponsScale));
+    CHECK(Close(l.widthM, plain.widthM / s.weaponsScale));
+    float powersOuter = 0.0f;
+    for (int i = 0; i < l.powers; ++i) {
+        // The powers in the room as before: their radius in pixels times metres per pixel unchanged.
+        CHECK(Close(l.outerRadii[static_cast<std::size_t>(i)] * l.widthM, plain.outerRadii[static_cast<std::size_t>(i)] * plain.widthM, 1e-2f));
+        CHECK(l.weapon[static_cast<std::size_t>(i)] == -1 && l.angles[static_cast<std::size_t>(i)] == plain.angles[static_cast<std::size_t>(i)]);
+        powersOuter = std::max(powersOuter, l.outerRadii[static_cast<std::size_t>(i)]);
+    }
+    for (std::size_t i = 7; i < 12; ++i) {
+        CHECK(l.row[i] == 3);
+        // Beyond where a lit power grows to (10% of its depth about its middle and 16 px out, at the wheel's scale) with room to
+        // spare, inside the canvas's half.
+        float const grown = powersOuter + 0.05f * (tile.outerRadius - tile.innerRadius) * l.scale + 16.0f * l.scale;
+        CHECK(l.innerRadii[i] > grown + 15.0f && l.outerRadii[i] < spw::kCanvasPx * 0.5f - 20.0f);
+        CHECK(l.halfWidths[i] <= s.weaponMaxHalfDeg + 1e-4f);
+    }
+    // The left side's weapons on the left half, top to bottom, in its order; the right side's on the right half.
+    CHECK(l.weapon[7] == 0 && l.weapon[8] == 2 && l.weapon[9] == 3 && l.weapon[10] == 1 && l.weapon[11] == 2);
+    for (std::size_t i = 7; i < 10; ++i) {
+        CHECK(l.side[i] == 0 && Positive(l.angles[i]) > 90.0f && Positive(l.angles[i]) < 270.0f);
+    }
+    CHECK(Positive(l.angles[7]) < Positive(l.angles[8]) && Positive(l.angles[8]) < Positive(l.angles[9]));
+    for (std::size_t i = 10; i < 12; ++i) {
+        CHECK(l.side[i] == 1 && (Positive(l.angles[i]) < 90.0f || Positive(l.angles[i]) > 270.0f));
+    }
+    // Neighbouring weapons don't overlap.
+    CHECK(std::abs(l.angles[8] - l.angles[7]) >= l.halfWidths[7] + l.halfWidths[8]);
+
+    // The hand on a weapon's centre lights it; the stick only ever lights a power.
+    std::vector<pw::Vec2> const centres = spw::Centres(l, l.widthM);
+    for (std::size_t i = 0; i < centres.size(); ++i) {
+        CHECK(spw::PickNearest(centres[i], centres, -1, 0.025f, 0.012f) == static_cast<int>(i));
+    }
+    spw::Machine m;
+    spw::Input in;
+    in.allowed = true;
+    in.openAsked = true;
+    in.stickTiles = l.powers;
+    CHECK(spw::Step(m, in, l.angles, spw::Settings{}, &centres) == spw::Event::Opened);
+    in.openAsked = false;
+    in.handValid = true;
+    in.hand = centres[8];
+    CHECK(spw::Step(m, in, l.angles, spw::Settings{}, &centres) == spw::Event::Picked && m.selected == 8);
+    for (std::size_t i = 7; i < 12; ++i) {
+        pw::Vec2 const d{std::cos(l.angles[i] * 3.14159265f / 180.0f), std::sin(l.angles[i] * 3.14159265f / 180.0f)};
+        in.stickX = d.x;
+        in.stickY = d.y;
+        spw::Step(m, in, l.angles, spw::Settings{}, &centres);
+        CHECK(m.selected >= 0 && m.selected < l.powers);
+    }
+
+    // One squadmate: the powers round the wheel, the weapons centred at the top; weapons on both sides with powers on one: split.
+    spw::Layout const one = spw::MakeLayout(5, 0, {0, 1}, {}, tile, s);
+    CHECK(one.angles.size() == 7 && one.side[5] == 0 && Close((one.angles[5] + one.angles[6]) * 0.5f, 90.0f, 0.5f));
+    spw::Layout const split = spw::MakeLayout(5, 0, {0}, {3}, tile, s);
+    CHECK(split.angles.size() == 7 && Positive(split.angles[5]) > 90.0f && Positive(split.angles[6]) < 90.0f);
+    // At most kMaxWeaponsPerSide a side.
+    CHECK(spw::MakeLayout(2, 2, {0, 1, 2, 3, 4, 0, 1}, {}, tile, s).angles.size() == static_cast<std::size_t>(4 + spw::kMaxWeaponsPerSide));
+    CHECK(std::string_view(spw::WeaponLabel(4)) == "SMG" && std::string_view(spw::WeaponLabel(9)) == "Weapon");
+    CHECK(std::string_view(spw::WeaponShortLabel(2)) == "Assault" && std::string_view(spw::WeaponShortLabel(0)) == "Pistol");
+}
+
 void TestLatest() {
     spw::View v;
     v.open = 1;
@@ -272,6 +352,7 @@ int RunSquadPowerWheelTests() {
     TestWidth();
     TestOpening();
     TestPickNearest();
+    TestWeapons();
     TestLatest();
     return gFailures;
 }

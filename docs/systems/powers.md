@@ -264,7 +264,34 @@ but three; and the blast landing a moment after the dash, not as it lands.
   has a direction of its own (the stick picks by direction); the hand picks the tile it is over, the nearest centre past the
   dead zone, kept until another is 1.2 cm nearer (`PickNearest`; in one row the same as by direction). The wheel is 0.42 m wide up
   to four tiles a row and 0.045 m wider for each more (`WidthFor` on the fuller row). Offline look: `mevr-power-wheel-preview`'s
-  `squad-*.png` (4 and 3, 7 and 5, 8 and 8, 4 and 8, a refusal, one squadmate). The roster is each game's own (`power_wheel::SquadRoster`: ME1's behaviour's `m_powers`, trained, the power table's
+  `squad-*.png` (4 and 3, 7 and 5, 8 and 8, 4 and 8, a refusal, one squadmate).
+  **The squadmates' weapons on the same wheel** (the owner, 2026-12-03: "add the weapons selection to the squad power wheel ...
+  give it a bit of space so that it doesn't look too compact and for it to be visually a little different"): each side's carried
+  weapons (`MemberView.carried`: ME1's quick slots, the sequels' inventory; 0 pistol .. 3 sniper rifle, the sequels' 4 SMG) in a
+  band of their own beyond its powers (`MakeLayout(left, right, leftWeapons, rightWeapons)`: the powers' rings drawn at
+  `weaponsScale` 0.8 of their canvas pixels on a wheel 1/0.8 as wide, so the powers keep their size in the room; the band 40 px
+  past the powers' outer edge, 84 px deep, chips at most 13 degrees a half, centred on their side, top to bottom; one squadmate's
+  across the top). The look is apart from the powers': dark smoked glass, thin steel lines, bright corner ticks, our gun
+  silhouette (`power_icons` Pistol .. Smg, `pw::WeaponIcon`) over a short name, a steel rail with end dots just inside each
+  side's band, no light cone; the weapon in hand edged in the omni-tool's orange with a bar on its outer edge; lit, the powers'
+  cyan (`DrawWeaponTile`). The hand reaching out to a weapon lights it (`PickNearest`); the stick picks only powers
+  (`Input::stickTiles`). **A on a weapon** switches the squadmate to it by the game's own order (`squad_weapons::GiveWeapon` with
+  its new `ok`: ME1's `SquadOrderEquipWeapon` then `ApplyTacticalOrders` or `ChangeToQuickSlot`, the sequels'
+  `OrderWeaponSwitch`), the pause given back first, one order per opening as with powers; the weapon in hand refuses ("already
+  holds it") with the red flash. The left trigger stays the game's own weapon wheel. Console `mevr squadpowers pick n` reaches a
+  weapon too (the roster names them `weapon`); log `squad power wheel: ordered the squad's power wheel's Shotgun for Garrus: ...`;
+  snapshot tiles with `"weapon"`, `"type"`, `"inHand"`. Offline: `squad-weapons*.png`.
+  **Its light comes from an omni-tool watch on the right wrist** (the owner, 2026-12-03: "the power source where the light
+  emanates (like the omni tool) needs to look like it's coming from an omni wrist watch to have the same UX"): the host draws a
+  watch (`draw::DrawWatch`, its own 256 px canvas and swapchain `squadwatch`, 7.5 cm wide) while the wheel is up: hard-light
+  strap ends along the forearm, a cut-cornered housing, a round face of the omni-tool's orange with a turning bezel of ticks,
+  rings of arcs and a breathing core, powering up with the wheel and flaring cyan at each pick. It sits where the HUD's wrist
+  piece sits on the left ([Hud] wristOffset's default mirrored: 3 cm over the back of the right wrist, 6 cm up the forearm, 5 cm
+  down the handle), its face out of the back of the wrist turned 45% toward the eyes (`WatchPose`); the wheel's light is drawn
+  from where the eyes see it on the wheel (`SeenInPlane`, the left wheel's way with the omni-tool's display), else the console's
+  hand, else the gap. Logs `squad power wheel: its light comes from the omni-tool watch on the right wrist`, `... the omni-tool
+  watch drawn on the right wrist at ...`. Offline: `watch*.png`. Not yet seen in the game or the headset
+  (notes/headset-checklist.md). The roster is each game's own (`power_wheel::SquadRoster`: ME1's behaviour's `m_powers`, trained, the power table's
   under a henchman suffix too, else left off with a log line; ME2's power manager with its evolved instances, an ammo power not
   dimmed for Shepard's gun; ME3's native powers), read every 0.25 s while open; the look is the power wheel's (dim when the game
   won't let it be used, each power's cooldown filling its tile from the bottom; the game is paused under the wheel, so it shows

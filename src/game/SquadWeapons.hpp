@@ -83,7 +83,7 @@ std::vector<MemberView> Members(bool refresh = false);
 // A weapon object's quick-slot type (0 pistol .. 3 sniper rifle, the sequels' 4 the SMG; -1 not a ranged weapon).
 int WeaponTypeOf(ue3::Object* weapon);
 // A squadmate's weapon switched by the game's own order (the squad orders' "switch to your sniper"; ME1 the weapon wheel's
-// close, the sequels OrderWeaponSwitch): the outcome in words.
-std::string GiveWeapon(ue3::Object* pawn, int weapon);
+// close, the sequels OrderWeaponSwitch): the outcome in words; `ok` (optional) true when the game took the order.
+std::string GiveWeapon(ue3::Object* pawn, int weapon, bool* ok = nullptr);
 
 } // namespace mevr::game::squad_weapons

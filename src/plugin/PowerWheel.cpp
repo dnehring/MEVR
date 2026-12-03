@@ -8,6 +8,7 @@
 #include "core/vr/Controllers.hpp"
 #include "core/vr/ArmOverlay.hpp"
 #include "core/vr/InteractLabel.hpp"
+#include "core/vr/OverlayPlacement.hpp"
 #include "core/vr/PowerWheel.hpp"
 #include "core/vr/SquadPlace.hpp"
 #include "core/vr/SquadPowerWheel.hpp"
@@ -42,6 +43,7 @@
 #include <format>
 #include <chrono>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -88,6 +90,9 @@ Canvas gHint{draw::kHintWidth, draw::kHintHeight};
 Canvas gLock{draw::kLockCanvas, draw::kLockCanvas};
 Canvas gSquad{draw::kCanvas, draw::kCanvas};  // squad placement's wheel at the right hand (game/SquadPlace, 2026-11-05)
 Canvas gArmCanvas{draw::kArmWidth, draw::kArmHeight};  // the arm's cooldown overlay (core/vr/ArmOverlay, research/88 section 16)
+Canvas gWatch{draw::kWatchCanvas, draw::kWatchCanvas};  // the omni-tool watch on the right wrist under the squad's wheel (2026-12-03)
+std::uint64_t gWatchDrawMs = 0;
+std::uint32_t gWatchLogged = 0;  // the opening whose watch was logged
 bool gArmLogged = false;
 std::uint64_t gSquadDrawMs = 0;
 bool gSquadLogged = false;
@@ -132,7 +137,7 @@ bool EnsureGpu(ID3D11Device* device, ID3D11DeviceContext* context) {
         return gGpu.device.Get() == device;
     }
     if (!MakeCanvas(device, gWheel) || !MakeCanvas(device, gHint) || !MakeCanvas(device, gLock) || !MakeCanvas(device, gSquad) ||
-        !MakeCanvas(device, gArmCanvas)) {
+        !MakeCanvas(device, gArmCanvas) || !MakeCanvas(device, gWatch)) {
         log::Error("power wheel: canvas textures failed; no power wheel in the headset");
         gGpu.failed = true;
         return false;
@@ -410,13 +415,72 @@ int LockLayer(Frame const& frame, XrCompositionLayerQuad const** out, int capaci
     return 1;
 }
 
+// The omni-tool watch's place on the right wrist: where the HUD's wrist piece sits on the left ([Hud] wristOffset's default,
+// HudPieces: 6 cm up the forearm, 5 cm down the handle, 3 cm out over the back of the wrist, in the grip's axes) mirrored for the
+// right hand (OpenXR's grip +X is the user's right for both hands: the back of the right hand is +X). Its face looks out of the
+// back of the wrist, turned part way to the eyes so it reads, the strap along the forearm (+Y toward the elbow).
+constexpr XrVector3f kWatchOffset{0.03f, 0.06f, 0.05f};
+constexpr float kWatchTowardEyes = 0.45f;
+XrPosef WatchPose(XrPosef const& grip, XrVector3f head, bool headValid) {
+    XrVector3f const shift = Rotate(grip.orientation, kWatchOffset);
+    XrPosef pose;
+    pose.position = {grip.position.x + shift.x, grip.position.y + shift.y, grip.position.z + shift.z};
+    XrVector3f const back = Rotate(grip.orientation, {1.0f, 0.0f, 0.0f});
+    XrVector3f const along = Rotate(grip.orientation, {0.0f, 1.0f, 0.0f});
+    XrVector3f normal = back;
+    if (headValid) {
+        XrVector3f eye{head.x - pose.position.x, head.y - pose.position.y, head.z - pose.position.z};
+        float const length = std::sqrt(eye.x * eye.x + eye.y * eye.y + eye.z * eye.z);
+        if (length > 1e-3f) {
+            float const k = kWatchTowardEyes / length;
+            normal = {back.x * (1.0f - kWatchTowardEyes) + eye.x * k, back.y * (1.0f - kWatchTowardEyes) + eye.y * k,
+                back.z * (1.0f - kWatchTowardEyes) + eye.z * k};
+        }
+    }
+    float const n = std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
+    normal = n > 1e-4f ? XrVector3f{normal.x / n, normal.y / n, normal.z / n} : back;
+    pose.orientation = vr::overlay::Facing(normal, along);
+    return pose;
+}
+
+// The watch's quad (draw::DrawWatch): 0 or 1. It powers up with the wheel and flares at a new pick.
+int WatchLayer(Frame const& frame, XrPosef const& pose, vr::squad_power_wheel::View const& view, XrCompositionLayerQuad const** out,
+    int capacity) {
+    gWatch.name = "squadwatch";
+    if (capacity <= 0 || !EnsureSwapchain(frame.session, gWatch)) {
+        return 0;
+    }
+    std::uint64_t const now = GetTickCount64();
+    float const dt = gWatchDrawMs == 0 ? 1.0f / 72.0f : static_cast<float>(now - gWatchDrawMs) / 1000.0f;
+    gWatchDrawMs = now;
+    draw::WatchView watch;
+    watch.open = std::clamp(view.openFor / 0.18f, 0.0f, 1.0f);
+    watch.time = view.openFor;
+    watch.sincePick = view.selected >= 0 ? view.selectedFor : 10.0f;
+    watch.chosen = view.selected >= 0;
+    Render(frame.context, gWatch, dt, [&](ImDrawList* dl) { draw::DrawWatch(dl, watch); });
+    if (!Submit(frame.context, gWatch)) {
+        return 0;
+    }
+    gWatch.quad = Quad(frame, gWatch, pose, 0.0f, 0.0f, draw::kWatchWidthM);
+    out[0] = &gWatch.quad;
+    if (gWatchLogged != view.serial) {
+        gWatchLogged = view.serial;  // each opening's first
+        log::Info("squad power wheel: the omni-tool watch drawn on the right wrist at ({:.2f}, {:.2f}, {:.2f}) m, {:.3f} m wide",
+            pose.position.x, pose.position.y, pose.position.z, draw::kWatchWidthM);
+    }
+    return 1;
+}
+
 // The squad's power wheel at the right hand (core/vr/SquadPowerWheel's View, HostServices v51; the owner, 2026-12-01): the power
 // wheel's look, the first squadmate's powers down the left side and the second's down the right, each side named at its top
-// corner, the lit one pulled out, its light from the gap at the bottom (the right forearm wears no omni-tool). It shares squad
-// placement's canvas: the two are never up together (game/SquadPowerWheel and game/SquadPlace stand down for each other). 0 or 1
-// quads.
+// corner, the lit one pulled out; each side's weapons in their own band beyond (2026-12-03); its light from the omni-tool watch
+// on the right wrist (WatchLayer, the owner, 2026-12-03: "like the omni tool ... coming from an omni wrist watch"), else the gap
+// at the bottom. It shares squad placement's canvas: the two are never up together (game/SquadPowerWheel and game/SquadPlace
+// stand down for each other). 0 to 2 quads (the wheel, the watch).
 std::uint32_t gSquadPowersLogged = 0;  // the opening whose drawing was logged
 bool gSquadPowersSizeLogged = false;
+char const* gSquadSource = "";         // where its light came from at the last log of it
 int SquadPowersLayer(Frame const& frame, XrCompositionLayerQuad const** out, int capacity) {
     namespace spw = vr::squad_power_wheel;
     spw::View const view = spw::Latest();
@@ -452,6 +516,8 @@ int SquadPowersLayer(Frame const& frame, XrCompositionLayerQuad const** out, int
         entry.discipline = e.discipline == 1 ? draw::Discipline::Tech : e.discipline == 2 ? draw::Discipline::Combat : draw::Discipline::Biotic;
         entry.cooldown = std::clamp(e.cooldown, 0.0f, 1.0f);
         entry.enabled = e.enabled != 0;
+        entry.weapon = e.kind == 1;
+        entry.inHand = e.inHand != 0;
         wheel.entries.push_back(std::move(entry));
         wheel.angles.push_back(e.angleDeg);
         wheel.halfWidths.push_back(e.halfWidthDeg);
@@ -463,7 +529,8 @@ int SquadPowersLayer(Frame const& frame, XrCompositionLayerQuad const** out, int
         wheel.sideNames[static_cast<std::size_t>(s)].assign(view.names[s], strnlen(view.names[s], sizeof(view.names[s])));
     }
     wheel.halfWidthDeg = view.halfWidthDeg;
-    wheel.layout.gapCentreDeg = -90.0f;  // the light from the bottom, where the forearm comes in
+    wheel.scale = std::clamp(view.scale, 0.3f, 1.0f);
+    wheel.layout.gapCentreDeg = -90.0f;  // without a tracked right hand, the light from the bottom, where the forearm comes in
     wheel.selected = view.selected;
     wheel.selectedFor = view.selectedFor;
     wheel.refusedFor = view.refusedFor;
@@ -471,6 +538,26 @@ int SquadPowersLayer(Frame const& frame, XrCompositionLayerQuad const** out, int
     wheel.time = view.openFor;
     wheel.emblem = draw::Emblem::N7;
     wheel.hand = {};
+    // The light's source: the omni-tool watch on the right wrist, as it is this frame, where the eyes see it on the wheel (the left
+    // wheel's way with the omni-tool's display); the console's hand without controllers; else the gap.
+    char const* sourceFrom = "the gap";
+    std::optional<XrPosef> watchPose;
+    mevr::vr::controllers::State const controllers = mevr::vr::controllers::Latest();
+    if (controllers.active && controllers.right.gripValid) {
+        watchPose = WatchPose(controllers.right.grip, frame.head, frame.headValid);
+        pw::Vec2 const seen =
+            frame.headValid ? pw::SeenInPlane(view.pose, frame.head, watchPose->position) : pw::InPlane(view.pose, watchPose->position);
+        wheel.source = pw::Vec2{seen.x * pixelsPerM, seen.y * pixelsPerM};
+        sourceFrom = "the omni-tool watch on the right wrist";
+    } else if (view.hand.x != 0.0f || view.hand.y != 0.0f) {
+        wheel.source = pw::Vec2{view.hand.x * pixelsPerM, view.hand.y * pixelsPerM};
+        sourceFrom = "the console's hand";
+    }
+    if (std::string_view(sourceFrom) != gSquadSource) {
+        gSquadSource = sourceFrom;
+        log::Info("squad power wheel: its light comes from {}{}", sourceFrom,
+            wheel.source ? std::format(" ({:.0f}, {:.0f}) px from the centre", wheel.source->x, wheel.source->y) : std::string());
+    }
     Render(frame.context, gSquad, dt, [&](ImDrawList* dl) { draw::DrawWheel(dl, gGpu.fonts, wheel); });
     if (!Submit(frame.context, gSquad)) {
         return 0;
@@ -478,12 +565,16 @@ int SquadPowersLayer(Frame const& frame, XrCompositionLayerQuad const** out, int
     float const up = (draw::kCentreY - static_cast<float>(draw::kCanvas) * 0.5f) / pixelsPerM;
     gSquad.quad = Quad(frame, gSquad, view.pose, 0.0f, up, widthM);
     out[0] = &gSquad.quad;
+    int n = 1;
+    if (watchPose) {
+        n += WatchLayer(frame, *watchPose, view, out + n, capacity - n);
+    }
     if (gSquadPowersLogged != view.serial) {
         gSquadPowersLogged = view.serial;
         log::Info("squad power wheel: #{} drawn, {} tiles ({} | {}), {:.2f} m wide at ({:.2f}, {:.2f}, {:.2f}) m", view.serial, count,
             wheel.sideNames[0], wheel.sideNames[1], widthM, view.pose.position.x, view.pose.position.y, view.pose.position.z);
     }
-    return 1;
+    return n;
 }
 
 // Squad placement's wheel (core/vr/SquadPlace's View while picking, HostServices v32): the power wheel's look at the right hand,
@@ -687,7 +778,7 @@ namespace {
 
 int PowerLayers(Frame const& frame, XrCompositionLayerQuad const** out, int capacity) {
     if (frame.session != gSession) {
-        for (Canvas* c : {&gWheel, &gHint, &gLock, &gSquad, &gArmCanvas}) {
+        for (Canvas* c : {&gWheel, &gHint, &gLock, &gSquad, &gArmCanvas, &gWatch}) {
             swapchains::Forget(c->swapchain);
             c->swapchain = XR_NULL_HANDLE;  // the old session's swapchains died with it
             c->images.clear();

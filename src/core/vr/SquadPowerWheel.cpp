@@ -45,6 +45,8 @@ Layout MakeLayout(int left, int right, pw::TileSettings const& tile, LayoutSetti
         out.outerRadii.assign(static_cast<std::size_t>(count), tile.outerRadius);
         out.row.assign(static_cast<std::size_t>(count), 0);
         out.widthM = WidthFor(count, 0);
+        out.weapon.assign(static_cast<std::size_t>(count), -1);
+        out.powers = count;
         return out;
     }
     // The gaps: roomy up to roomyPerSide tiles on the fuller side, crowded from crowdedPerSide, in proportion between.
@@ -94,6 +96,84 @@ Layout MakeLayout(int left, int right, pw::TileSettings const& tile, LayoutSetti
     side(left, leftCentre, 1.0f, 0);
     side(right, rightCentre, -1.0f, 1);
     out.widthM = WidthFor(perRow[0], perRow[1]);
+    out.weapon.assign(out.angles.size(), -1);
+    out.powers = static_cast<int>(out.angles.size());
+    return out;
+}
+
+char const* WeaponLabel(int type) {
+    switch (type) {
+    case 0: return "Pistol";
+    case 1: return "Shotgun";
+    case 2: return "Assault Rifle";
+    case 3: return "Sniper Rifle";
+    case 4: return "SMG";
+    default: return "Weapon";
+    }
+}
+
+char const* WeaponShortLabel(int type) {
+    switch (type) {
+    case 2: return "Assault";
+    case 3: return "Sniper";
+    default: return WeaponLabel(type);
+    }
+}
+
+Layout MakeLayout(int left, int right, std::vector<int> const& leftWeapons, std::vector<int> const& rightWeapons,
+    pw::TileSettings const& tile, LayoutSettings const& settings) {
+    Layout out = MakeLayout(left, right, tile, settings);
+    out.powers = static_cast<int>(out.angles.size());
+    out.weapon.assign(out.angles.size(), -1);
+    int const leftCount = std::min(static_cast<int>(leftWeapons.size()), kMaxWeaponsPerSide);
+    int const rightCount = std::min(static_cast<int>(rightWeapons.size()), kMaxWeaponsPerSide);
+    if (leftCount + rightCount == 0) {
+        return out;
+    }
+    // The powers' rings shrink in canvas pixels and the wheel widens by as much: the powers keep their size in the room, the
+    // weapons' band gets the canvas's outer part.
+    float const k = std::clamp(settings.weaponsScale, 0.5f, 1.0f);
+    out.scale = k;
+    float powersOuter = 0.0f;
+    for (std::size_t i = 0; i < out.angles.size(); ++i) {
+        out.innerRadii[i] *= k;
+        out.outerRadii[i] *= k;
+        powersOuter = std::max(powersOuter, out.outerRadii[i]);
+    }
+    if (powersOuter <= 0.0f) {
+        powersOuter = tile.outerRadius * k;
+    }
+    out.widthM /= k;
+    float const inner = powersOuter + settings.weaponGapPx;
+    float const outer = inner + settings.weaponDepthPx;
+    // Each side's weapons centred on its side (the powers' sides: the gaps as MakeLayout left them); one squadmate's (the powers
+    // round the whole wheel) centred at the top.
+    // (Powers on one side only but weapons on both: the top split between them.)
+    bool const twoSides = left > 0 && right > 0;
+    bool const split = !twoSides && leftCount > 0 && rightCount > 0;
+    float const arc = twoSides ? 180.0f - (out.topGapDeg + out.bottomGapDeg) * 0.5f : split ? 80.0f : 150.0f;
+    float const leftCentre = twoSides ? 90.0f + out.topGapDeg * 0.5f + arc * 0.5f : split ? 135.0f : 90.0f;
+    float const rightCentre = twoSides ? 180.0f - leftCentre : split ? 45.0f : 90.0f;
+    auto side = [&](std::vector<int> const& weapons, int count, float centre, float direction, int index) {
+        if (count <= 0) {
+            return;
+        }
+        float const step = std::min(2.0f * settings.weaponMaxHalfDeg + settings.weaponSpacingDeg, arc / static_cast<float>(count));
+        float const half = std::max(1.0f, std::min(settings.weaponMaxHalfDeg, (step - settings.weaponSpacingDeg) * 0.5f));
+        for (int i = 0; i < count; ++i) {
+            float const offset = (static_cast<float>(i) - static_cast<float>(count - 1) * 0.5f) * step;
+            out.angles.push_back(Normalized(centre + direction * offset));
+            out.side.push_back(index);
+            out.halfWidths.push_back(half);
+            out.innerRadii.push_back(inner);
+            out.outerRadii.push_back(outer);
+            out.row.push_back(3);
+            out.weapon.push_back(weapons[static_cast<std::size_t>(i)]);
+        }
+    };
+    // Two sides: each top to bottom, as the powers. Across the top (one squadmate, or split): left to right.
+    side(leftWeapons, leftCount, leftCentre, twoSides ? 1.0f : -1.0f, 0);
+    side(rightWeapons, rightCount, rightCentre, -1.0f, 1);
     return out;
 }
 
@@ -205,7 +285,13 @@ Event Step(Machine& m, Input const& in, std::vector<float> const& angles, Settin
     pw::PickSettings const byStick{0.0f, settings.keepDeg};
     pw::PickSettings const byHand{settings.deadZoneM, settings.keepDeg};
     if (std::hypot(in.stickX, in.stickY) > settings.stickPick) {
-        pick = pw::Pick({in.stickX, in.stickY}, angles, m.selected, byStick);
+        // The stick by direction among the powers (the weapons share their sides' directions: the hand reaches out to those).
+        std::size_t const stickable =
+            in.stickTiles < 0 ? angles.size() : std::min(angles.size(), static_cast<std::size_t>(in.stickTiles));
+        std::vector<float> const stickAngles(angles.begin(), angles.begin() + static_cast<std::ptrdiff_t>(stickable));
+        int const current = m.selected < static_cast<int>(stickable) ? m.selected : -1;
+        int const byDirection = stickAngles.empty() ? -1 : pw::Pick({in.stickX, in.stickY}, stickAngles, current, byStick);
+        pick = byDirection >= 0 ? byDirection : m.selected;
         m.stickPicked = true;
         m.stickHand = in.hand;
     } else if (in.handValid) {

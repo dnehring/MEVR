@@ -725,6 +725,66 @@ void PaintNoPower(Painter& paint) {
     paint.Line([&](V p) { return Capsule(p, a, b, 0.0f, 0.0f); }, 0.024f, c.core, c.glow, 0.06f, 0.6f);
 }
 
+// ---- The squad power wheel's weapons (2026-12-03): each a gun's profile, muzzle to the right, a slot cut along it ------------
+
+// A rectangle's distance (axis-aligned, corners x0 y0 to x1 y1).
+float Box(V p, float x0, float y0, float x1, float y1) {
+    V const c{(x0 + x1) * 0.5f, (y0 + y1) * 0.5f};
+    V const h{(x1 - x0) * 0.5f, (y1 - y0) * 0.5f};
+    V const d{std::abs(p.x - c.x) - h.x, std::abs(p.y - c.y) - h.y};
+    V const outside{std::max(d.x, 0.0f), std::max(d.y, 0.0f)};
+    return Len(outside) + std::min(std::max(d.x, d.y), 0.0f);
+}
+// The gun: its profile glowing, the trigger guard's ring, a dark slot along the receiver (the hologram keeps the edges).
+template <class D>
+void Gun(Painter& paint, D const& profile, V guard, float guardR, float slotY, float slotX0, float slotX1) {
+    Palette const c = Combat();
+    Silhouette(paint, [&](V p) { return std::max(profile(p), -Circle(p, guard, guardR)); }, c, 0.4f, -0.5f);
+    paint.Line([&](V p) { return std::abs(Circle(p, guard, guardR)); }, 0.012f, c.light, c.glow, 0.03f, 0.3f, 0.8f);
+    paint.Layer([&](V p) { return 0.85f * Clamp01(0.5f - Capsule(p, {slotX0, slotY}, {slotX1, slotY}, 0.012f, 0.012f) / kPx); },
+        [&](V) { return Srgb(20, 10, 4); });
+}
+
+void PaintPistol(Painter& paint) {
+    std::array<V, 12> const profile{V{-0.52f, 0.36f}, V{0.56f, 0.36f}, V{0.56f, 0.1f}, V{-0.02f, 0.1f}, V{-0.08f, -0.06f},
+        V{-0.18f, -0.06f}, V{-0.24f, -0.58f}, V{-0.56f, -0.58f}, V{-0.48f, -0.04f}, V{-0.58f, 0.08f}, V{-0.58f, 0.3f}, V{-0.52f, 0.36f}};
+    Gun(paint, [&](V p) { return Polygon(p, profile); }, {-0.02f, -0.02f}, 0.09f, 0.24f, -0.42f, 0.44f);
+}
+
+void PaintShotgun(Painter& paint) {
+    std::array<V, 16> const profile{V{-0.96f, 0.14f}, V{-0.5f, 0.2f}, V{-0.3f, 0.24f}, V{0.94f, 0.24f}, V{0.94f, 0.1f}, V{0.6f, 0.1f},
+        V{0.6f, 0.0f}, V{0.14f, 0.0f}, V{0.14f, 0.08f}, V{-0.06f, 0.08f}, V{-0.18f, -0.06f}, V{-0.3f, -0.06f}, V{-0.36f, -0.4f},
+        V{-0.56f, -0.4f}, V{-0.5f, 0.02f}, V{-0.96f, -0.14f}};
+    Gun(paint, [&](V p) { return Polygon(p, profile); }, {-0.12f, 0.02f}, 0.08f, 0.17f, -0.26f, 0.86f);
+}
+
+void PaintAssaultRifle(Painter& paint) {
+    std::array<V, 20> const profile{V{-0.94f, 0.16f}, V{-0.44f, 0.22f}, V{-0.36f, 0.32f}, V{0.08f, 0.32f}, V{0.14f, 0.24f},
+        V{0.62f, 0.24f}, V{0.62f, 0.18f}, V{0.94f, 0.18f}, V{0.94f, 0.1f}, V{0.62f, 0.1f}, V{0.5f, 0.02f}, V{0.18f, 0.02f},
+        V{0.2f, -0.4f}, V{0.04f, -0.42f}, V{0.02f, 0.02f}, V{-0.2f, 0.02f}, V{-0.3f, -0.36f}, V{-0.48f, -0.36f}, V{-0.44f, 0.04f},
+        V{-0.94f, -0.12f}};
+    Gun(paint, [&](V p) { return Polygon(p, profile); }, {-0.24f, 0.06f}, 0.07f, 0.17f, -0.3f, 0.5f);
+}
+
+void PaintSniperRifle(Painter& paint) {
+    std::array<V, 16> const profile{V{-0.96f, 0.06f}, V{-0.6f, 0.14f}, V{-0.4f, 0.14f}, V{-0.36f, 0.08f}, V{0.2f, 0.08f}, V{0.2f, 0.1f},
+        V{0.97f, 0.1f}, V{0.97f, 0.04f}, V{0.2f, 0.04f}, V{0.2f, -0.04f}, V{-0.16f, -0.04f}, V{-0.26f, -0.38f}, V{-0.42f, -0.38f},
+        V{-0.38f, -0.06f}, V{-0.56f, -0.06f}, V{-0.96f, -0.18f}};
+    Palette const c = Combat();
+    Gun(paint, [&](V p) { return Polygon(p, profile); }, {-0.22f, -0.04f}, 0.06f, 0.02f, -0.32f, 0.14f);
+    // The scope over the receiver, on two mounts.
+    Silhouette(paint, [&](V p) { return std::min({Capsule(p, {-0.3f, 0.3f}, {0.18f, 0.3f}, 0.065f, 0.065f), Box(p, -0.2f, 0.08f, -0.14f, 0.26f),
+                                                 Box(p, 0.04f, 0.08f, 0.1f, 0.26f), Capsule(p, {0.16f, 0.3f}, {0.26f, 0.3f}, 0.09f, 0.09f)}); },
+        c, 0.42f, 0.2f);
+}
+
+void PaintSmg(Painter& paint) {
+    std::array<V, 14> const profile{V{-0.5f, 0.3f}, V{0.44f, 0.3f}, V{0.44f, 0.22f}, V{0.66f, 0.22f}, V{0.66f, 0.12f}, V{0.44f, 0.12f},
+        V{0.36f, 0.02f}, V{0.14f, 0.02f}, V{0.16f, -0.62f}, V{0.0f, -0.62f}, V{-0.02f, 0.02f}, V{-0.18f, 0.02f}, V{-0.28f, -0.4f},
+        V{-0.5f, -0.4f}};
+    Gun(paint, [&](V p) { return Polygon(p, profile); }, {-0.1f, -0.06f}, 0.07f, 0.2f, -0.4f, 0.36f);
+}
+
 }  // namespace
 
 char const* Name(Icon icon) {
@@ -750,6 +810,11 @@ char const* Name(Icon icon) {
     case Icon::Carnage: return "carnage";
     case Icon::Assassination: return "assassination";
     case Icon::NoPower: return "no-power";
+    case Icon::Pistol: return "pistol";
+    case Icon::Shotgun: return "shotgun";
+    case Icon::AssaultRifle: return "assault-rifle";
+    case Icon::SniperRifle: return "sniper-rifle";
+    case Icon::Smg: return "smg";
     case Icon::Count: break;
     }
     return "?";
@@ -762,8 +827,10 @@ Icon ForPower(std::string_view label) {
 }
 static_assert(static_cast<int>(Icon::Throw) == 1 && static_cast<int>(Icon::Barrier) == 6 && static_cast<int>(Icon::Overload) == 7 &&
                   static_cast<int>(Icon::ShieldBoost) == 12 && static_cast<int>(Icon::Assassination) == 19 &&
-                  static_cast<int>(Icon::NoPower) == vr::power_wheel::kNoPowerIcon,
-    "core/vr/PowerWheel's FindPower numbers the icons in this order");
+                  static_cast<int>(Icon::NoPower) == vr::power_wheel::kNoPowerIcon &&
+                  static_cast<int>(Icon::Pistol) == vr::power_wheel::WeaponIcon(0) &&
+                  static_cast<int>(Icon::Smg) == vr::power_wheel::WeaponIcon(4),
+    "core/vr/PowerWheel's FindPower and WeaponIcon number the icons in this order");
 
 std::vector<std::uint32_t> Picture(Icon icon) {
     Painter paint;
@@ -788,6 +855,11 @@ std::vector<std::uint32_t> Picture(Icon icon) {
     case Icon::Carnage: PaintCarnage(paint); break;
     case Icon::Assassination: PaintAssassination(paint); break;
     case Icon::NoPower: PaintNoPower(paint); break;
+    case Icon::Pistol: PaintPistol(paint); break;
+    case Icon::Shotgun: PaintShotgun(paint); break;
+    case Icon::AssaultRifle: PaintAssaultRifle(paint); break;
+    case Icon::SniperRifle: PaintSniperRifle(paint); break;
+    case Icon::Smg: PaintSmg(paint); break;
     case Icon::Generic:
     case Icon::Count: PaintGeneric(paint); break;
     }

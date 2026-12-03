@@ -1460,7 +1460,14 @@ std::vector<MemberView> Members(bool refresh) {
     return out;
 }
 
-std::string GiveWeapon(ue3::Object* pawn, int weapon) {
+std::string GiveWeapon(ue3::Object* pawn, int weapon, bool* ok) {
+    if (ok != nullptr) *ok = false;
+    // Both games' order paths end by following the switch (gPending, a fresh entry for this pawn and weapon): that is the
+    // game having taken it.
+    auto const taken = [&] {
+        bool const yes = gPending.key == reinterpret_cast<std::uintptr_t>(pawn) && gPending.weapon == weapon && gPending.age == 0.0;
+        if (ok != nullptr) *ok = yes;
+    };
 #if defined(MEVR_GAME_LE1)
     std::string why;
     std::optional<Game> const game = ReadGame(why);
@@ -1469,7 +1476,11 @@ std::string GiveWeapon(ue3::Object* pawn, int weapon) {
     for (int i = 0; i < game->count && i < gCount; ++i) {
         if (game->pawns[i] != pawn || gMembers[i].key != reinterpret_cast<std::uintptr_t>(pawn)) continue;
         gLastResult.clear();
+        Pending const before = gPending;
+        gPending = {};
         Equip(*game, i, weapon);
+        taken();
+        if (gPending.key == 0) gPending = before;  // not taken: an earlier switch is still followed
         return gLastResult.empty() ? std::string("switched") : gLastResult;
     }
     return "not a squadmate the menu knows";
@@ -1481,13 +1492,18 @@ std::string GiveWeapon(ue3::Object* pawn, int weapon) {
         auto const& inventory = gMembers[i].inventory;
         auto const found = std::find_if(inventory.begin(), inventory.end(), [&](auto* item) { return le2_squad::WeaponType(item) == weapon; });
         if (found == inventory.end()) continue;
+        Pending const before = gPending;
+        gPending = {};
         EquipLe2(i, *found);
+        taken();
+        if (gPending.key == 0) gPending = before;
         return gLastResult;
     }
     return "recipient does not carry that weapon";
 #else
     (void)pawn;
     (void)weapon;
+    (void)taken;
     return "no squad weapons on this game yet";
 #endif
 }

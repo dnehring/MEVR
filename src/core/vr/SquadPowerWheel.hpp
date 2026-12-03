@@ -17,7 +17,10 @@
 // wheel); the right hand's travel toward a tile, or the right stick's direction, picks it; Shepard's targeting (game/PowerWheel's
 // lock, seek and place, the owner's answer of the same day: "the same as shepards targetting") marks where it would go; A orders
 // that power and closes the wheel (one order per opening, the owner's choice); the click again, or leaving the state that allows
-// it, closes it with nothing ordered. The look is the power wheel's (the omni-tool's projection), drawn by the host.
+// it, closes it with nothing ordered. The look is the power wheel's (the omni-tool's projection), drawn by the host. Each
+// squadmate's weapons sit in a band of their own beyond their powers (2026-12-03): the hand reaching out to one and A switches
+// the squadmate to it. The light comes from an omni-tool watch the host draws on the right wrist (the owner, 2026-12-03: "needs
+// to look like it's coming from an omni wrist watch to have the same UX").
 //
 // Game-independent rules here (unit-tested, tests/SquadPowerWheelTests.cpp); game/SquadPowerWheel runs it in each game, and the
 // host draws its View (plugin/PowerWheel, on the canvas squad placement's wheel uses: the two are never up together).
@@ -27,7 +30,17 @@ namespace pw = power_wheel;
 
 inline constexpr int kSides = 2;
 inline constexpr int kMaxPerSide = 8;
-inline constexpr int kMaxEntries = kSides * kMaxPerSide;
+// The squadmates' weapons on the same wheel (the owner, 2026-12-03: "add the weapons selection to the squad power wheel ... give
+// it a bit of space so that it doesn't look too compact and for it to be visually a little different"): each side's carried
+// weapons in a band of their own beyond its powers (the game's weapon types: 0 pistol, 1 shotgun, 2 assault rifle, 3 sniper
+// rifle, the sequels' 4 SMG).
+inline constexpr int kWeaponTypes = 5;
+inline constexpr int kMaxWeaponsPerSide = kWeaponTypes;
+inline constexpr int kMaxEntries = kSides * (kMaxPerSide + kMaxWeaponsPerSide);
+// "Pistol", "Shotgun", "Assault Rifle", "Sniper Rifle", "SMG"; "Weapon" for anything else.
+char const* WeaponLabel(int type);
+// The tile's name, short enough for the band's depth: "Pistol", "Shotgun", "Assault", "Sniper", "SMG".
+char const* WeaponShortLabel(int type);
 inline constexpr float kCanvasPx = 1024.0f;  // the wheel's canvas width (plugin/PowerWheelDraw's kCanvas): pixels to metres
 
 // ---- Where the tiles go ------------------------------------------------------------------------------------------------
@@ -50,6 +63,14 @@ struct LayoutSettings {
     float twoRowsBelowHalfDeg = 12.0f;
     float twoRowInnerPx = 150.0f;
     float rowGapPx = 12.0f;
+    // The weapons' band (only when a side has weapons): the powers' rings shrink to weaponsScale of their canvas pixels and the
+    // wheel widens by as much (the powers keep their size in the room), and the weapons go in a band weaponGapPx beyond the
+    // powers' outer edge (past where a lit power grows to), weaponDepthPx deep: smaller tiles, centred on their side.
+    float weaponsScale = 0.80f;
+    float weaponGapPx = 40.0f;
+    float weaponDepthPx = 84.0f;
+    float weaponMaxHalfDeg = 13.0f;
+    float weaponSpacingDeg = 3.0f;
 };
 struct Layout {
     std::vector<float> angles;      // each entry's centre: the left side's, top to bottom, then the right side's, top to bottom
@@ -57,7 +78,10 @@ struct Layout {
     std::vector<float> halfWidths;  // each entry's half-width: its side's own (a side with fewer tiles keeps them wider)
     std::vector<float> innerRadii;  // each entry's ring, canvas pixels: the tile's own in one row, a row's in two
     std::vector<float> outerRadii;
-    std::vector<int> row;           // 0 one row; two rows: 1 the outer, 2 the inner (alternating along the side)
+    std::vector<int> row;           // 0 one row; two rows: 1 the outer, 2 the inner (alternating along the side); 3 a weapon
+    std::vector<int> weapon;        // each entry's weapon type, -1 for a power (the powers first, then the weapons: left, right)
+    int powers = 0;                 // the powers' entries (the first ones): the stick picks among these
+    float scale = 1.0f;             // the powers' rings' share of their usual canvas pixels (weaponsScale with weapons)
     bool twoRows = false;           // either side in two rows
     float halfWidthDeg = 22.0f;     // the narrowest
     float topGapDeg = 0.0f;         // the gaps this layout left (two sides only)
@@ -67,6 +91,12 @@ struct Layout {
 // `left`, `right`: the entries on each side (clamped to 0..kMaxPerSide). One side empty: the other's go round the wheel, as the
 // power wheel lays its tiles out, the gap at the bottom.
 Layout MakeLayout(int left, int right, pw::TileSettings const& tile = {}, LayoutSettings const& settings = {});
+// With each side's weapons (`leftWeapons`, `rightWeapons`: their types, at most kMaxWeaponsPerSide each) in the band beyond the
+// powers: their entries follow the powers' (the left side's top to bottom, then the right side's), the powers' rings scaled by
+// weaponsScale and the wheel as much wider. No weapons: MakeLayout(left, right) exactly. One side's powers round the whole wheel
+// (one squadmate): its weapons centred at the top.
+Layout MakeLayout(int left, int right, std::vector<int> const& leftWeapons, std::vector<int> const& rightWeapons,
+    pw::TileSettings const& tile = {}, LayoutSettings const& settings = {});
 // The wheel's width in the room: the power wheel's 0.42 m up to four tiles a row, then 0.045 m wider for each more on the fuller
 // side's row (0.60 m at kMaxPerSide), so a crowded row's tiles keep some of their width.
 float WidthFor(int left, int right);
@@ -93,6 +123,7 @@ struct Input {
     pw::Vec2 hand;           // the right palm's offset from the wheel's centre in its plane (metres)
     float stickX = 0.0f;     // the right stick (+ right, + forward)
     float stickY = 0.0f;
+    int stickTiles = -1;     // the stick picks among the first this many entries (Layout::powers); -1 every one
 };
 enum class Event : std::uint8_t {
     None,
@@ -131,7 +162,10 @@ struct ViewEntry {
     std::uint8_t discipline = 0;       // 0 biotic, 1 tech, 2 combat
     std::uint8_t enabled = 1;          // 0: the game won't cast it now (drawn dim)
     std::uint8_t side = 0;             // 0 left, 1 right
-    std::uint8_t padding = 0;
+    std::uint8_t kind = 0;             // 0 a power, 1 a weapon (drawn in the weapons' own look)
+    std::uint8_t weaponType = 0;       // a weapon's type (WeaponLabel)
+    std::uint8_t inHand = 0;           // a weapon the squadmate holds now
+    std::uint8_t padding[2] = {};
     float cooldown = 0.0f;             // the part of its cooldown still to run, 0..1
     float angleDeg = 0.0f;             // its centre (Layout::angles)
     float halfWidthDeg = 22.0f;        // its half-width (Layout::halfWidths)
@@ -154,6 +188,7 @@ struct View {
     XrPosef pose{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};  // the wheel's centre in tracking space, +Z toward the eyes
     float widthM = 0.42f;
     pw::Vec2 hand;              // the palm's offset from the centre in the wheel's plane, metres, y up
+    float scale = 1.0f;         // Layout::scale: the powers' text and light at this share of their canvas pixels
 };
 // Any thread: the host keeps the latest; Latest says closed when it's older than `maxAgeMs` (the mod stopped sending).
 void Publish(View const& view);

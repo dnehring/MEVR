@@ -403,6 +403,56 @@ int main(int argc, char** argv) {
         wheel(squad(wrexEight, kaidanEight, "Wrex", "Kaidan", 11), "squad-eight-eight");
         wheel(squad(liara, kaidanEight, "Liara", "Kaidan", 5), "squad-four-eight");
         wheel(squad(liara, {}, "Liara", "", 1), "squad-one");
+
+        // The weapons' band (2026-12-03): each side's carried weapons beyond its powers, the powers' rings scaled into the wider
+        // quad, the one in hand edged orange; the light from the omni-tool watch on the right wrist (below and right of the centre,
+        // where the eyes see it on the wheel), as plugin/PowerWheel's SquadPowersLayer sets it up.
+        auto armed = [&](std::vector<draw::Entry> const& left, std::vector<draw::Entry> const& right, std::vector<int> const& leftWeapons,
+                         int leftHeld, std::vector<int> const& rightWeapons, int rightHeld, char const* leftName, char const* rightName,
+                         int selected) {
+            spw::Layout const layout =
+                spw::MakeLayout(static_cast<int>(left.size()), static_cast<int>(right.size()), leftWeapons, rightWeapons);
+            draw::WheelView v;
+            v.entries = left;
+            v.entries.insert(v.entries.end(), right.begin(), right.end());
+            auto weapon = [&](int type, bool held) {
+                draw::Entry e = Make(gpu, spw::WeaponShortLabel(type), static_cast<icons::Icon>(mevr::vr::power_wheel::WeaponIcon(type)), D::Combat);
+                e.weapon = true;
+                e.inHand = held;
+                return e;
+            };
+            for (int type : leftWeapons) v.entries.push_back(weapon(type, type == leftHeld));
+            for (int type : rightWeapons) v.entries.push_back(weapon(type, type == rightHeld));
+            v.angles = layout.angles;
+            v.halfWidthDeg = layout.halfWidthDeg;
+            v.halfWidths = layout.halfWidths;
+            v.innerRadii = layout.innerRadii;
+            v.outerRadii = layout.outerRadii;
+            v.scale = layout.scale;
+            v.sideNames = {leftName, rightName};
+            v.layout.gapCentreDeg = -90.0f;
+            v.selected = selected;
+            v.source = mevr::vr::power_wheel::Vec2{70.0f, -330.0f};
+            return v;
+        };
+        wheel(armed(liara, kaidan, {0, 1, 2, 3}, 0, {0, 2, 3}, 2, "Liara", "Kaidan", 2), "squad-weapons");
+        wheel(armed(liara, kaidan, {0, 1, 2, 3}, 0, {0, 2, 3}, 2, "Liara", "Kaidan", 8), "squad-weapons-lit");
+        wheel(armed(wrex, tali, {0, 1}, 1, {0, 1, 4}, 0, "Garrus", "Tali", 12), "squad-weapons-seven-five");
+        wheel(armed(wrexEight, kaidanEight, {0, 1, 2, 3}, 2, {0, 1, 2, 3}, 3, "Wrex", "Kaidan", 1), "squad-weapons-eight-eight");
+        wheel(armed(liara, {}, {0, 4}, 4, {}, -1, "Miranda", "", 5), "squad-weapons-one");
+
+        // The omni-tool watch on the right wrist (draw::DrawWatch): powering up, steady, a tile just lit.
+        for (auto const& [name, open, sincePick, lit] : {std::tuple{"watch-opening", 0.5f, 10.0f, false},
+                 std::tuple{"watch", 1.0f, 10.0f, false}, std::tuple{"watch-pick", 1.0f, 0.08f, true}}) {
+            draw::WatchView w;
+            w.open = open;
+            w.time = 1.3f;
+            w.sincePick = sincePick;
+            w.chosen = lit;
+            Picture const picture =
+                Render(gpu, draw::kWatchCanvas, draw::kWatchCanvas, [&](ImDrawList* dl) { draw::DrawWatch(dl, w); }, true);
+            Save(out / (std::string(name) + ".png"), draw::kWatchCanvas, draw::kWatchCanvas, OverBackdrop(picture));
+        }
     }
 
     // The hint card.

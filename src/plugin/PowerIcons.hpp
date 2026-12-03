@@ -37,6 +37,12 @@ enum class Icon : int {
     Carnage,
     Assassination,
     NoPower,  // the wheel's way back to neutral (vr::power_wheel::kNoPowerIcon)
+    // The squad power wheel's weapons (vr::power_wheel::WeaponIcon, the game's weapon type order)
+    Pistol,
+    Shotgun,
+    AssaultRifle,
+    SniperRifle,
+    Smg,
     Count,
 };
 char const* Name(Icon icon);

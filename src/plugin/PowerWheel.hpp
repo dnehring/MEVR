@@ -25,8 +25,8 @@ struct Frame {
     bool headValid = false;
 };
 
-// Present thread (OverlayLayers), every frame: up to four quads (the wheel, its hint, the lock's marker, the arm's cooldown
-// overlay), as many as are up.
+// Present thread (OverlayLayers), every frame: up to five quads (the wheel, its hint, the lock's marker, the arm's cooldown
+// overlay; the squad's wheel and its omni-tool watch on the right wrist), as many as are up.
 int Layers(Frame const& frame, XrCompositionLayerQuad const** out, int capacity);
 
 }  // namespace mevr::host::power_wheel

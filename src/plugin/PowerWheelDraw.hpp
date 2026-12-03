@@ -45,6 +45,10 @@ struct Entry {
     Discipline discipline = Discipline::Biotic;
     float cooldown = 0.0f;      // the part of its cooldown still to run, 0..1 (0: ready)
     bool enabled = true;        // false: the game won't cast it now (shown dim)
+    // The squad's wheel's weapons (2026-12-03): a smaller tile in the weapons' own look (dark glass, steel lines, corner ticks,
+    // the name under the gun), no light cone; the one the squadmate holds marked in the omni-tool's orange.
+    bool weapon = false;
+    bool inHand = false;
 };
 
 // What sits on the palm inside the orange ring: our N7 mark, or nothing (the user, 2026-11-04: the concept's glyph was generic).
@@ -77,8 +81,26 @@ struct WheelView {
     std::vector<float> outerRadii;
     std::array<std::string, 2> sideNames{};
     float refusedFor = 10.0f;
+    // The squad's wheel with weapons: the powers' rings drawn at this share of their usual pixels (the quad as much wider), so
+    // their text, the light's source and the names are drawn as much smaller: the same size in the room.
+    float scale = 1.0f;
 };
 void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view);
+
+// The omni-tool watch on the right wrist while the squad's wheel is up (the owner, 2026-12-03: the light "needs to look like it's
+// coming from an omni wrist watch to have the same UX"): the squad wheel's light source as a device of its own, on a small square
+// canvas the host lays on the back of the right wrist (plugin/PowerWheel): the strap's two ends running off along the forearm,
+// a cut-cornered housing, a round face of the omni-tool's orange light with a turning bezel of ticks, rings of arcs, a hot core,
+// and a flare at each new pick, as the left hand's omni-tool display projects the power wheel.
+inline constexpr unsigned kWatchCanvas = 256;
+inline constexpr float kWatchWidthM = 0.075f;  // its width in the room (the strap's ends included)
+struct WatchView {
+    float open = 1.0f;          // 0..1: powering up as the wheel opens
+    float time = 0.0f;          // seconds (the turning rings, the breathing core)
+    float sincePick = 10.0f;    // seconds since the lit tile changed (a flare)
+    bool chosen = false;        // a tile is lit: the core takes the chosen colour's tint
+};
+void DrawWatch(ImDrawList* dl, WatchView const& view);
 
 struct HintView {
     std::string title = "Powers";

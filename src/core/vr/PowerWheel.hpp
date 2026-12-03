@@ -121,6 +121,13 @@ PowerInfo const* FindLe2Power(char const* label);
 // (the game itself does nothing for an unmapped power, research/55 section 1). Its label is the engine's "None"; FindPower
 // doesn't know it. Its icon is plugin/PowerIcons' NoPower.
 inline constexpr std::int32_t kNoPowerIcon = 20;
+// The squad power wheel's weapons (core/vr/SquadPowerWheel, 2026-12-03): plugin/PowerIcons' Pistol, Shotgun, AssaultRifle,
+// SniperRifle and Smg, in the game's weapon type order (0 pistol .. 4 the sequels' SMG), right after NoPower.
+inline constexpr std::int32_t kWeaponIconBase = 21;
+inline constexpr int kWeaponIcons = 5;
+constexpr std::int32_t WeaponIcon(int type) {
+    return kWeaponIconBase + (type >= 0 && type < kWeaponIcons ? type : 2);
+}
 // The game's own icon (the owner, 2026-12-01: "using the games own icons would be best"): an icon at or past kGameIconBase is a
 // frame of the game's own power icons with ours behind it, GameIcon(frame, ours) (LE1: GUI_SF_InGameGui.PC_MainWheel's sprite
 // IconFiller, frame BioPower.GetPowerIcon - 1; LE2: GUI_SF_ME2_PowerWheel.ME2_PowerWheel's icon sprite, frame SFXPower.Icon - 1),

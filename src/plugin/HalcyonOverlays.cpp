@@ -1370,8 +1370,8 @@ unsigned OverlayLayers(OverlayFrame const& frame, void const** layersOut, unsign
         wheel.menuOpen = frame.menuOpen;
         wheel.head = ToVec(frame.headPosition);
         wheel.headValid = frame.headValid;
-        XrCompositionLayerQuad const* wheelLayers[4] = {};
-        int const n = mevr::host::power_wheel::Layers(wheel, wheelLayers, static_cast<int>(std::min<unsigned>(4u, capacity - count)));
+        XrCompositionLayerQuad const* wheelLayers[5] = {};  // the squad's wheel adds its omni-tool watch (2026-12-03)
+        int const n = mevr::host::power_wheel::Layers(wheel, wheelLayers, static_cast<int>(std::min<unsigned>(5u, capacity - count)));
         for (int i = 0; i < n; ++i) {
             layersOut[count++] = wheelLayers[i];
         }

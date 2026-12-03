@@ -6,7 +6,8 @@ Squad weapons, squad context and orders, placement by the B arc. Moved verbatim 
 ## Squad weapons and the left trigger
 
 - Squad weapons, every game ([docs/squad-weapons-design.md](../../docs/squad-weapons-design.md), research/19
-  sections 9-11 and 13): **the left trigger is only ever the game's own weapon wheel**, whatever the left hand does
+  sections 9-11 and 13; since 2026-12-03 also the squad's power wheel on the right stick click, its weapons' band:
+  docs/systems/powers.md): **the left trigger is only ever the game's own weapon wheel**, whatever the left hand does
   (the owner, 2026-11-18: "just remove the custom menu and just always default to the classic menu"; our drawn menu,
   `[Squad] style = custom`, `plugin/SquadPanel`, `gamepad::kFlagSquadMenu` and the sequels' paged menu are gone; an old
   file's `style = custom` moves to native once, logged `hands: [Squad] style custom -> native (moved once)`). Who a pull

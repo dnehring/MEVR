@@ -48,11 +48,17 @@ constexpr double kViewGraceS = 0.75;    // the head-tracked view may be missing 
 ue3::FieldRef gPlayerInput{"Engine.PlayerController", "PlayerInput", ue3::kEveryGame};
 ue3::FunctionRef gIsCombatEnabledFn{"SFXGame.BioPlayerInput.IsCombatEnabled", ue3::kEveryGame};
 
-// One tile: whose power it is (the squad's own index, for the order), the squadmate's name and the power.
+// One tile: whose it is (the squad's own index, for the order; the pawn, for a weapon's), the squadmate's name and the power, or
+// a weapon the squadmate carries (2026-12-03: the weapons' band beyond the powers).
 struct Tile {
     int squadIndex = -1;
+    ue3::Object* pawn = nullptr;
     std::string member;
-    power_wheel::SquadPower power;
+    power_wheel::SquadPower power;  // a power's (info null for a weapon)
+    int weapon = -1;                // a weapon's type (spw::WeaponLabel), -1 for a power
+    bool inHand = false;            // the weapon the squadmate holds now
+    bool IsWeapon() const { return weapon >= 0; }
+    char const* Name() const { return IsWeapon() ? spw::WeaponLabel(weapon) : power.info != nullptr ? power.info->name : "?"; }
 };
 
 spw::Machine gMachine;
@@ -109,11 +115,15 @@ bool Living(squad_weapons::MemberView const& member) {
 }
 
 // The two squadmates' powers, the first down the left side and the second down the right (the squad's order: ME1's d-pad left
-// and right, the sequels' first and second henchman).
+// and right, the sequels' first and second henchman); then each one's carried weapons, in the band beyond their powers (the
+// layout's order: the powers left then right, the weapons left then right).
 void RefreshRoster() {
     gTiles.clear();
     gNames = {};
     gSideCounts[0] = gSideCounts[1] = 0;
+    std::array<std::vector<Tile>, spw::kSides> weapons;
+    std::array<std::vector<int>, spw::kSides> weaponTypes;
+    std::vector<Tile> right;
     int side = 0;
     for (squad_weapons::MemberView const& member : squad_weapons::Members(true)) {
         if (side >= spw::kSides) {
@@ -123,20 +133,48 @@ void RefreshRoster() {
             continue;
         }
         std::vector<power_wheel::SquadPower> powers = power_wheel::SquadRoster(member.pawn);
-        if (powers.empty()) {
-            continue;
-        }
         if (static_cast<int>(powers.size()) > spw::kMaxPerSide) {
             powers.resize(static_cast<std::size_t>(spw::kMaxPerSide));
+        }
+        std::vector<Tile> own;
+        std::vector<int> types;
+        for (int type = 0; type < spw::kWeaponTypes; ++type) {
+            if ((member.carried & (1u << type)) != 0) {
+                Tile t;
+                t.squadIndex = member.squadIndex;
+                t.pawn = member.pawn;
+                t.member = member.name;
+                t.weapon = type;
+                t.inHand = member.current == type;
+                own.push_back(std::move(t));
+                types.push_back(type);
+            }
+        }
+        if (powers.empty() && own.empty()) {
+            continue;
         }
         gNames[static_cast<std::size_t>(side)] = member.name;
         gSideCounts[side] = static_cast<int>(powers.size());
         for (power_wheel::SquadPower& power : powers) {
-            gTiles.push_back({member.squadIndex, member.name, std::move(power)});
+            Tile t;
+            t.squadIndex = member.squadIndex;
+            t.pawn = member.pawn;
+            t.member = member.name;
+            t.power = std::move(power);
+            (side == 0 ? gTiles : right).push_back(std::move(t));
         }
+        weapons[static_cast<std::size_t>(side)] = std::move(own);
+        weaponTypes[static_cast<std::size_t>(side)] = std::move(types);
         ++side;
     }
-    gLayout = spw::MakeLayout(gSideCounts[0], gSideCounts[1]);
+    gTiles.insert(gTiles.end(), right.begin(), right.end());
+    for (std::vector<Tile>& own : weapons) {
+        gTiles.insert(gTiles.end(), own.begin(), own.end());
+    }
+    gLayout = spw::MakeLayout(gSideCounts[0], gSideCounts[1], weaponTypes[0], weaponTypes[1]);
+    if (gLayout.angles.size() < gTiles.size()) {
+        gTiles.resize(gLayout.angles.size());  // never (a side has at most kMaxWeaponsPerSide types): the layout's count wins
+    }
     gWidthM = gLayout.widthM;
     gCentres = spw::Centres(gLayout, gWidthM);
 }
@@ -155,10 +193,14 @@ std::string RosterText() {
     std::string out;
     for (std::size_t i = 0; i < gTiles.size(); ++i) {
         Tile const& t = gTiles[i];
-        out += std::format("{}{}: {}'s {} ({}{}{})", out.empty() ? "" : "; ", i, t.member, t.power.info->name, t.power.label,
+        if (t.IsWeapon()) {
+            out += std::format("{}{}: {}'s {} (weapon{})", out.empty() ? "" : "; ", i, t.member, t.Name(), t.inHand ? ", in hand" : "");
+            continue;
+        }
+        out += std::format("{}{}: {}'s {} ({}{}{})", out.empty() ? "" : "; ", i, t.member, t.Name(), t.power.label,
             t.power.enabled ? "" : ", unavailable", t.power.cooldown > 0.0f ? std::format(", cooling {:.0f}%", t.power.cooldown * 100.0f) : "");
     }
-    return out.empty() ? std::string("nobody with a power") : out;
+    return out.empty() ? std::string("nobody with a power or a weapon") : out;
 }
 
 void Haptic(Link const& link, float seconds, float amplitude) {
@@ -180,12 +222,21 @@ void Publish(Link const& link, bool open) {
         for (int i = 0; i < count; ++i) {
             Tile const& t = gTiles[static_cast<std::size_t>(i)];
             spw::ViewEntry& e = view.entries[i];
-            std::snprintf(e.label, sizeof(e.label), "%s", t.power.info->name);
-            e.icon = t.power.icon;  // the game's own where it has one
-            e.discipline = t.power.info->discipline;
-            e.enabled = t.power.enabled ? 1 : 0;
+            std::snprintf(e.label, sizeof(e.label), "%s", t.IsWeapon() ? spw::WeaponShortLabel(t.weapon) : t.Name());
             e.side = static_cast<std::uint8_t>(gLayout.side[static_cast<std::size_t>(i)]);
-            e.cooldown = t.power.cooldown;
+            if (t.IsWeapon()) {
+                e.kind = 1;
+                e.weaponType = static_cast<std::uint8_t>(t.weapon);
+                e.inHand = t.inHand ? 1 : 0;
+                e.icon = pw::WeaponIcon(t.weapon);  // ours: the host's weapon silhouettes
+                e.discipline = 2;
+                e.enabled = 1;
+            } else {
+                e.icon = t.power.icon;  // the game's own where it has one
+                e.discipline = t.power.info->discipline;
+                e.enabled = t.power.enabled ? 1 : 0;
+                e.cooldown = t.power.cooldown;
+            }
             e.angleDeg = gLayout.angles[static_cast<std::size_t>(i)];
             e.halfWidthDeg = gLayout.halfWidths[static_cast<std::size_t>(i)];
             e.innerRadius = gLayout.innerRadii[static_cast<std::size_t>(i)];
@@ -202,6 +253,7 @@ void Publish(Link const& link, bool open) {
         view.pose = gPose;
         view.widthM = gWidthM;
         view.hand = gHand;
+        view.scale = gLayout.scale;
     }
     if (open || gPublished) {
         link.publish(&view);
@@ -230,9 +282,48 @@ void Closed(Link const& link, char const* why) {
     Publish(link, false);
 }
 
+// A on a lit weapon: the squadmate switched to it by the game's own order (squad_weapons::GiveWeapon: ME1's SquadOrderEquipWeapon,
+// the sequels' OrderWeaponSwitch), the game running again first; the wheel closes if the game took it (one order per opening).
+void OrderWeapon(Link const& link, Tile const& tile) {
+    std::string const what = std::format("the squad's power wheel's {} for {}", tile.Name(), tile.member);
+    auto refuse = [&](std::string const& why) {
+        ++gRefusedOrders;
+        gRefusedAt = gClock;
+        gLast = std::format("{}: refused: {}", what, why);
+        log::Info("squad power wheel: {}", gLast);
+        Haptic(link, 0.12f, kHaptic * 0.5f);
+    };
+    if (tile.inHand) {
+        refuse(std::format("{} already holds it", tile.member));
+        return;
+    }
+    if (!ue3::runtime::IsAlive(tile.pawn)) {
+        refuse("the squadmate is gone");
+        return;
+    }
+    HoldPause(false, "the squad's power wheel ordered a weapon");
+    bool ok = false;
+    std::string const result = squad_weapons::GiveWeapon(tile.pawn, tile.weapon, &ok);
+    if (!ok) {
+        HoldPause(true, "the squad's power wheel is open");
+        refuse(result);
+        return;
+    }
+    ++gOrdered;
+    gLast = std::format("{}: {}", what, result);
+    log::Info("squad power wheel: ordered {}", gLast);
+    Haptic(link, 0.08f, kHaptic * 1.6f);
+    spw::Close(gMachine);
+    Closed(link, "the squad's power wheel ordered a weapon");
+}
+
 // A on the lit tile: the power ordered at what the marker shows; the wheel closes if the game took it.
 void Order(Link const& link) {
     Tile const& tile = gTiles[static_cast<std::size_t>(gMachine.selected)];
+    if (tile.IsWeapon()) {
+        OrderWeapon(link, tile);
+        return;
+    }
     pw::PowerInfo const& info = *tile.power.info;
     std::string const what = std::format("the squad's power wheel's {} for {}", info.name, tile.member);
     auto refuse = [&](std::string const& why) {
@@ -346,7 +437,7 @@ void Tick(double deltaSeconds, Link const& link) {
         why = "powers can't be used here (combat is disabled)";
     }
     bool const allowed = why.empty();
-    gWhy = allowed ? (gTiles.empty() ? std::string("no squadmate with a power") : std::string("ready")) : why;
+    gWhy = allowed ? (gTiles.empty() ? std::string("no squadmate with a power or a weapon") : std::string("ready")) : why;
 
     // The palm: the right grip's position (the aim pose's without a grip), tracking space; the console's 0.40 m ahead.
     XrVector3f palm = right.gripValid ? right.grip.position : right.aim.position;
@@ -380,6 +471,7 @@ void Tick(double deltaSeconds, Link const& link) {
         in.stickY = controllers.active ? right.stickY : 0.0f;
         in.a = controllers.active && right.primary;
     }
+    in.stickTiles = gLayout.powers;
     gHand = in.hand;
     bool const wasOpen = gMachine.open;
     spw::Event const event = spw::Step(gMachine, in, gLayout.angles, spw::Settings{}, &gCentres);
@@ -410,7 +502,7 @@ void Tick(double deltaSeconds, Link const& link) {
         break;
     case spw::Event::Unpicked:
         gRefusedAt = gClock;
-        log::Info("squad power wheel: A with no power lit: move the right hand (or the stick) toward one");
+        log::Info("squad power wheel: A with nothing lit: move the right hand (or the stick) toward a power, or reach out to a weapon");
         Haptic(link, 0.12f, kHaptic * 0.5f);
         break;
     case spw::Event::Order:
@@ -431,8 +523,9 @@ void Tick(double deltaSeconds, Link const& link) {
         }
         return;
     }
-    // Shepard's targeting for the lit power (its marker), or given back with nothing lit.
-    if (gMachine.selected >= 0 && gMachine.selected < static_cast<int>(gTiles.size())) {
+    // Shepard's targeting for the lit power (its marker), or given back with nothing (or a weapon) lit.
+    if (gMachine.selected >= 0 && gMachine.selected < static_cast<int>(gTiles.size()) &&
+        !gTiles[static_cast<std::size_t>(gMachine.selected)].IsWeapon()) {
         power_wheel::SquadPower const& power = gTiles[static_cast<std::size_t>(gMachine.selected)].power;
         power_wheel::Lend(power_wheel::Lent{power.info, power.object, power.cooldown, power.enabled});
     } else {
@@ -482,9 +575,10 @@ std::string Console(std::string_view args) {
             return std::format("usage: mevr squadpowers pick <0..{}> ({})", static_cast<int>(gLayout.angles.size()) - 1, RosterText());
         }
         gSim.hand = static_cast<std::size_t>(n) < gCentres.size() ? gCentres[static_cast<std::size_t>(n)] : pw::Vec2{};
-        return std::format("the console's hand on tile {} ({}'s {}, {} row)", n, gTiles[static_cast<std::size_t>(n)].member,
-            gTiles[static_cast<std::size_t>(n)].power.info->name,
-            gLayout.row[static_cast<std::size_t>(n)] == 0 ? "the one" : gLayout.row[static_cast<std::size_t>(n)] == 1 ? "the outer" : "the inner");
+        int const row = gLayout.row[static_cast<std::size_t>(n)];
+        return std::format("the console's hand on tile {} ({}'s {}, {})", n, gTiles[static_cast<std::size_t>(n)].member,
+            gTiles[static_cast<std::size_t>(n)].Name(),
+            row == 0 ? "the one row" : row == 1 ? "the outer row" : row == 2 ? "the inner row" : "the weapons' band");
     }
     if (verb == "a") {
         gSim.aTicks = 2;
@@ -501,11 +595,18 @@ std::string StatusJson() {
     std::string tiles;
     for (std::size_t i = 0; i < gTiles.size(); ++i) {
         Tile const& t = gTiles[i];
+        std::string const angle = i < gLayout.angles.size() ? json::JsonNumber(gLayout.angles[i]) : std::string("null");
+        if (t.IsWeapon()) {
+            tiles += std::format("{}{{\"member\": {}, \"squadIndex\": {}, \"weapon\": {}, \"type\": {}, \"inHand\": {}, \"angle\": {}}}",
+                tiles.empty() ? "" : ", ", json::JsonString(t.member), t.squadIndex, json::JsonString(t.Name()), t.weapon,
+                t.inHand ? "true" : "false", angle);
+            continue;
+        }
         tiles += std::format("{}{{\"member\": {}, \"squadIndex\": {}, \"power\": {}, \"label\": {}, \"aim\": {}, \"enabled\": {}, "
                              "\"cooldown\": {}, \"angle\": {}}}",
-            tiles.empty() ? "" : ", ", json::JsonString(t.member), t.squadIndex, json::JsonString(t.power.info->name),
+            tiles.empty() ? "" : ", ", json::JsonString(t.member), t.squadIndex, json::JsonString(t.Name()),
             json::JsonString(t.power.label), static_cast<int>(t.power.info->aim), t.power.enabled ? "true" : "false",
-            json::JsonNumber(t.power.cooldown), i < gLayout.angles.size() ? json::JsonNumber(gLayout.angles[i]) : std::string("null"));
+            json::JsonNumber(t.power.cooldown), angle);
     }
     return std::format("{{\"why\": {}, \"open\": {}, \"serial\": {}, \"selected\": {}, \"hand\": [{}, {}], \"widthM\": {}, "
                        "\"paused\": {}, \"tiles\": [{}], \"opened\": {}, \"ordered\": {}, \"refusedOrders\": {}, \"cancelled\": {}, "

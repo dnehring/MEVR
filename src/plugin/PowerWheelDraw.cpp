@@ -348,6 +348,14 @@ void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry c
         float const iconShare = depthShare >= 0.99f ? 0.70f : 0.62f;  // a row of two leaves the name more of its depth
         iconSize = std::min(iconShare * t.depth * t.scale, 1.6f * t.centre * std::tan(t.halfWidthDeg * kPi / 180.0f));
         labelSize *= std::max(0.72f, depthShare);
+        // With the weapons' band the rings are drawn smaller on a wider quad: the depth share is the ring's own (depth over the
+        // scaled tile), the text as much smaller.
+        float const k = std::clamp(view.scale, 0.3f, 1.0f);
+        if (k < 1.0f) {
+            float const share = std::clamp(t.depth / ((view.tile.outerRadius - view.tile.innerRadius) * k), 0.0f, 1.0f);
+            iconSize = std::min((share >= 0.99f ? 0.70f : 0.62f) * t.depth * t.scale, 1.6f * t.centre * std::tan(t.halfWidthDeg * kPi / 180.0f));
+            labelSize = (fonts.gameFont ? 34.0f : 42.0f) * (t.chosen ? 1.06f : 1.0f) * std::max(0.72f, share) * k;
+        }
     }
     float const iconTop = c.y - iconSize * 0.66f;
     float const labelTop = iconTop + iconSize * 0.94f;
@@ -401,6 +409,93 @@ void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry c
         size = std::max(size * room / width, size * 0.6f);
     }
     TrackedCentred(dl, fonts.label, size, centreX, labelTop + (labelSize - size) * 0.5f, colour, text, tracking);
+}
+
+// A squadmate's weapon on the squad's wheel (2026-12-03, the owner: "visually a little different"): not the powers' lit glass but
+// dark smoked glass with thin steel lines, bright ticks at its four corners, the gun's silhouette in steel white over its name;
+// the one the squadmate holds edged in the omni-tool's orange with a bar along its outer edge; lit, ME1's cyan as the powers.
+void DrawWeaponTile(ImDrawList* dl, Fonts const& fonts, Entry const& entry, TileDraw const& t, float alpha) {
+    constexpr ImU32 kSteel = Rgba(186, 212, 232, 215);
+    constexpr ImU32 kSteelCore = Rgba(236, 246, 255, 200);
+    constexpr ImU32 kHeld = Rgba(255, 166, 92, 235);
+    ImU32 const line = t.chosen ? Chosen().border : entry.inHand ? kHeld : kSteel;
+    std::vector<ImVec2> const outline = ToCanvas(pw::Outline(t.strip));
+    FillStrip(dl, t.strip, WithAlpha(t.chosen ? Rgba(22, 66, 104, 170) : Rgba(10, 18, 28, 150), alpha),
+        WithAlpha(t.chosen ? Rgba(12, 40, 70, 150) : Rgba(6, 10, 16, 120), alpha));
+    dl->AddPolyline(outline.data(), static_cast<int>(outline.size()), WithAlpha(line, alpha * (t.chosen ? 1.0f : 0.75f)), ImDrawFlags_Closed,
+        t.chosen ? 2.2f : 1.2f);
+    // Corner ticks: short bright strokes along the edges from each corner of the strip.
+    auto tick = [&](pw::Vec2 corner, pw::Vec2 toward) {
+        pw::Vec2 const d{toward.x - corner.x, toward.y - corner.y};
+        float const length = std::hypot(d.x, d.y);
+        if (length < 1e-3f) {
+            return;
+        }
+        float const k = std::min(14.0f, length * 0.3f) / length;
+        dl->AddLine(ToCanvas(corner), ToCanvas({corner.x + d.x * k, corner.y + d.y * k}), WithAlpha(t.chosen ? Chosen().borderCore : kSteelCore, alpha),
+            2.4f);
+    };
+    std::vector<pw::Vec2> const& inner = t.strip.inner;
+    std::vector<pw::Vec2> const& outer = t.strip.outer;
+    if (inner.size() >= 2 && outer.size() >= 2) {
+        tick(inner.front(), inner[1]);
+        tick(inner.front(), outer.front());
+        tick(inner.back(), inner[inner.size() - 2]);
+        tick(inner.back(), outer.back());
+        tick(outer.front(), outer[1]);
+        tick(outer.front(), inner.front());
+        tick(outer.back(), outer[outer.size() - 2]);
+        tick(outer.back(), inner.back());
+    }
+    if (entry.inHand && outer.size() >= 2) {
+        // The weapon in hand: a bar along its outer edge, inset from the corners.
+        std::vector<ImVec2> bar;
+        std::size_t const from = outer.size() / 5;
+        for (std::size_t i = from; i + from < outer.size(); ++i) {
+            pw::Vec2 const p = outer[i];
+            float const r = std::hypot(p.x, p.y);
+            float const k = r > 1.0f ? (r - 4.0f) / r : 1.0f;
+            bar.push_back(ToCanvas({p.x * k, p.y * k}));
+        }
+        if (bar.size() >= 2) {
+            dl->AddPolyline(bar.data(), static_cast<int>(bar.size()), WithAlpha(kHeld, alpha), 0, 3.5f);
+        }
+    }
+    // The gun over its name, upright: the icon as wide as the tile is across at its middle (on a side the band's depth, at the
+    // top its length), the gun's silhouette filling about the middle half of the icon's square.
+    ImVec2 const c = ToCanvas(Mul(Dir(t.angle), t.centre));
+    float spanLeft = c.x - t.depth * 0.5f;
+    float spanRight = c.x + t.depth * 0.5f;
+    if (float l = 0.0f, r = 0.0f; SpanAt(outline, c.y - 4.0f, l, r)) {
+        spanLeft = l;
+        spanRight = r;
+    }
+    float const iconSize = std::clamp(std::min(spanRight - spanLeft - 8.0f, 1.25f * t.depth * t.scale), 24.0f, 120.0f);
+    float const iconCentreX = (spanLeft + spanRight) * 0.5f;
+    float const iconTop = c.y - 4.0f - iconSize * 0.5f - iconSize * 0.08f;
+    if (entry.icon != 0) {
+        ImU32 const tint = WithAlpha(t.chosen ? Rgba(235, 250, 255) : entry.inHand ? Rgba(255, 200, 150) : Rgba(214, 230, 245), alpha);
+        dl->AddImage(ImTextureRef(entry.icon), {iconCentreX - iconSize * 0.5f, iconTop}, {iconCentreX + iconSize * 0.5f, iconTop + iconSize},
+            {0.0f, 0.0f}, {1.0f, 1.0f}, tint);
+    }
+    std::string const text = Upper(entry.label);
+    float size = (fonts.gameFont ? 19.0f : 22.0f) * (t.chosen ? 1.06f : 1.0f);
+    float const tracking = fonts.gameFont ? 1.0f : 1.6f;
+    float left = 0.0f;
+    float right = 0.0f;
+    float centreX = c.x;
+    float room = 150.0f;
+    float const labelTop = iconTop + iconSize * 0.80f;
+    if (SpanAt(outline, labelTop + size * 0.5f, left, right)) {
+        centreX = (left + right) * 0.5f;
+        room = right - left - 10.0f;
+    }
+    float const width = TrackedWidth(fonts.label, size, text, tracking);
+    if (width > room && width > 0.0f) {
+        size = std::max(size * room / width, size * 0.6f);
+    }
+    TrackedCentred(dl, fonts.label, size, centreX, labelTop, WithAlpha(t.chosen ? Chosen().label : entry.inHand ? kHeld : kSteelCore, alpha),
+        text, tracking);
 }
 
 // An open left hand's outline, palm toward the viewer, fingers up: four rounded fingers, the palm, the thumb out to the left.
@@ -792,9 +887,10 @@ void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view) {
         t.index = i;
         t.angle = angles[static_cast<std::size_t>(i)];
         t.chosen = i == view.selected;
+        bool const weapon = view.entries[static_cast<std::size_t>(i)].weapon;
         float const grow = t.chosen ? Ease(view.selectedFor / 0.18f) : 0.0f;
-        t.scale = 1.0f + 0.10f * grow;
-        t.push = 16.0f * grow;
+        t.scale = 1.0f + (weapon ? 0.06f : 0.10f) * grow;  // a weapon grows less: it sits nearer the canvas's edge
+        t.push = (weapon ? 6.0f : 16.0f * std::clamp(view.scale, 0.3f, 1.0f)) * grow;
         t.middle = middle;
         pw::TileSettings own = tile;  // the squad's wheel: each side's own width, each row's own ring
         auto const at = static_cast<std::size_t>(i);
@@ -823,7 +919,9 @@ void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view) {
     // breathes and flickers inside two slowly turning rings of arcs (the omni-tool's hologram), flaring when the pick changes.
     ImVec2 const uv = ImGui::GetFontTexUvWhitePixel();
     float const time = view.time;
-    ImVec2 emitter = ToCanvas(view.source ? *view.source : Mul(Dir(view.layout.gapCentreDeg), tile.outerRadius * spread + 30.0f));
+    float const ringScale = std::clamp(view.scale, 0.3f, 1.0f);
+    ImVec2 emitter =
+        ToCanvas(view.source ? *view.source : Mul(Dir(view.layout.gapCentreDeg), (tile.outerRadius * spread + 30.0f) * ringScale));
     emitter.x = std::clamp(emitter.x, 24.0f, static_cast<float>(kCanvas) - 24.0f);
     emitter.y = std::clamp(emitter.y, 24.0f, static_cast<float>(kCanvas) - 24.0f);
     float const flicker = 0.90f + 0.10f * std::sin(time * 23.0f) * std::sin(time * 7.3f + 1.1f);
@@ -842,6 +940,9 @@ void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view) {
         triangle(a, c, d, inner, outer, outer);
     };
     for (TileDraw const& t : tiles) {
+        if (view.entries[static_cast<std::size_t>(t.index)].weapon) {
+            continue;  // the light reaches the powers; the weapons sit on their rail beyond
+        }
         ImU32 const light = t.chosen ? kLightChosen : kLight;
         bool const enabled = view.entries[static_cast<std::size_t>(t.index)].enabled;
         float const strength = (t.chosen ? 0.30f : 0.20f) * alpha * (enabled ? 1.0f : 0.5f) * flicker;
@@ -884,12 +985,14 @@ void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view) {
         }
     }
     // The source: a hot core that breathes, in a soft halo, two rings of arcs turning opposite ways, and a flare at each new pick.
+    // (Drawn at the wheel's scale: the same size in the room on the squad's wider wheel with weapons.)
+    float const es = ringScale;
     float const breathe = 0.5f + 0.5f * std::sin(time * 3.1f);
-    dl->AddCircleFilled(emitter, 30.0f + 5.0f * breathe, WithAlpha(kEmitter, alpha * (0.08f + 0.05f * breathe)), 32);
-    dl->AddCircleFilled(emitter, 14.0f, WithAlpha(kEmitter, alpha * 0.35f * flicker), 24);
-    dl->AddCircleFilled(emitter, 4.5f + 1.0f * breathe, WithAlpha(Rgba(255, 240, 220), alpha), 16);
+    dl->AddCircleFilled(emitter, (30.0f + 5.0f * breathe) * es, WithAlpha(kEmitter, alpha * (0.08f + 0.05f * breathe)), 32);
+    dl->AddCircleFilled(emitter, 14.0f * es, WithAlpha(kEmitter, alpha * 0.35f * flicker), 24);
+    dl->AddCircleFilled(emitter, (4.5f + 1.0f * breathe) * es, WithAlpha(Rgba(255, 240, 220), alpha), 16);
     for (int ring = 0; ring < 2; ++ring) {
-        float const radius = ring == 0 ? 21.0f : 33.0f;
+        float const radius = (ring == 0 ? 21.0f : 33.0f) * es;
         int const arcs = ring == 0 ? 3 : 6;
         float const turn = time * (ring == 0 ? 0.9f : -0.55f);
         float const length = (ring == 0 ? 0.55f : 0.30f) * 2.0f * kPi / static_cast<float>(arcs);
@@ -901,18 +1004,64 @@ void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view) {
     }
     if (view.selected >= 0 && view.selectedFor < 0.30f) {
         float const k = std::clamp(view.selectedFor / 0.30f, 0.0f, 1.0f);
-        dl->AddCircle(emitter, 8.0f + 46.0f * Ease(k), WithAlpha(kLightChosen, alpha * (1.0f - k) * 0.8f), 40, 2.0f);
+        dl->AddCircle(emitter, (8.0f + 46.0f * Ease(k)) * es, WithAlpha(kLightChosen, alpha * (1.0f - k) * 0.8f), 40, 2.0f);
+    }
+
+    // The weapons' rail (the squad's wheel, 2026-12-03): a thin steel arc just inside each side's weapons, with a dot at each end,
+    // so the band reads as its own rack apart from the powers' light.
+    {
+        struct Run {
+            float from = 0.0f, to = 0.0f, radius = 0.0f;
+        };
+        std::vector<Run> runs;
+        float last = 0.0f;
+        float lastHalf = 0.0f;
+        for (TileDraw const& t : tiles) {
+            if (!view.entries[static_cast<std::size_t>(t.index)].weapon) {
+                continue;
+            }
+            float const r = t.middle * spread - t.depth * 0.5f * spread - 9.0f;
+            float a = t.angle;
+            if (!runs.empty()) {
+                while (a - last > 180.0f) a -= 360.0f;  // unwrapped against the run's last
+                while (a - last < -180.0f) a += 360.0f;
+            }
+            if (runs.empty() || std::abs(a - last) > lastHalf + t.halfWidthDeg + 10.0f) {
+                runs.push_back({a - t.halfWidthDeg - 3.0f, a + t.halfWidthDeg + 3.0f, r});
+            } else {
+                runs.back().from = std::min(runs.back().from, a - t.halfWidthDeg - 3.0f);
+                runs.back().to = std::max(runs.back().to, a + t.halfWidthDeg + 3.0f);
+            }
+            last = a;
+            lastHalf = t.halfWidthDeg;
+        }
+        ImU32 const rail = WithAlpha(Rgba(186, 212, 232, 150), alpha);
+        for (Run const& run : runs) {
+            // Canvas y is down: the arc's angles negated.
+            dl->PathArcTo(kCentre, run.radius, -run.to * kPi / 180.0f, -run.from * kPi / 180.0f, 48);
+            dl->PathStroke(rail, 0, 1.4f);
+            dl->AddCircleFilled(ToCanvas(Mul(Dir(run.from), run.radius)), 3.0f, rail, 10);
+            dl->AddCircleFilled(ToCanvas(Mul(Dir(run.to), run.radius)), 3.0f, rail, 10);
+        }
     }
 
     // The tiles, the chosen one last (on top).
+    auto tileOf = [&](TileDraw const& t) {
+        Entry const& entry = view.entries[static_cast<std::size_t>(t.index)];
+        if (entry.weapon) {
+            DrawWeaponTile(dl, fonts, entry, t, alpha);
+        } else {
+            DrawTile(dl, fonts, view, entry, t, alpha);
+        }
+    };
     for (TileDraw const& t : tiles) {
         if (!t.chosen) {
-            DrawTile(dl, fonts, view, view.entries[static_cast<std::size_t>(t.index)], t, alpha);
+            tileOf(t);
         }
     }
     for (TileDraw const& t : tiles) {
         if (t.chosen) {
-            DrawTile(dl, fonts, view, view.entries[static_cast<std::size_t>(t.index)], t, alpha);
+            tileOf(t);
             // An order refused (cooling down, no target): the chosen tile's outline flashes red.
             if (view.refusedFor < 0.5f) {
                 std::vector<pw::Vec2> const outline = pw::Outline(t.strip);
@@ -935,13 +1084,85 @@ void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view) {
                 continue;
             }
             std::string const text = Upper(name);
-            float constexpr kSize = 46.0f;
+            float const kSize = 46.0f * ringScale;  // the same size in the room on the wider wheel with weapons
             float const width = fonts.title->CalcTextSizeA(kSize, FLT_MAX, 0.0f, text.c_str()).x;
             float const x = s == 0 ? 44.0f : static_cast<float>(kCanvas) - 44.0f - width;
             dl->AddText(fonts.title, kSize, {x, 30.0f}, WithAlpha(Rgba(255, 157, 90), alpha), text.c_str());
-            float const ruleFrom = s == 0 ? x : x + width - 160.0f;
-            dl->AddLine({ruleFrom, 84.0f}, {ruleFrom + 160.0f, 84.0f}, WithAlpha(kLine, alpha * 0.8f), 2.0f);
+            float const rule = 160.0f * ringScale;
+            float const ruleFrom = s == 0 ? x : x + width - rule;
+            dl->AddLine({ruleFrom, 30.0f + 54.0f * ringScale}, {ruleFrom + rule, 30.0f + 54.0f * ringScale}, WithAlpha(kLine, alpha * 0.8f), 2.0f);
         }
+    }
+}
+
+void DrawWatch(ImDrawList* dl, WatchView const& view) {
+    float const s = static_cast<float>(kWatchCanvas);
+    ImVec2 const c{s * 0.5f, s * 0.5f};
+    float const open = Ease(view.open);
+    float const alpha = std::clamp(view.open * 1.6f, 0.0f, 1.0f);
+    float const time = view.time;
+    float const flicker = 0.90f + 0.10f * std::sin(time * 23.0f) * std::sin(time * 7.3f + 1.1f);
+    float const breathe = 0.5f + 0.5f * std::sin(time * 3.1f);
+    ImU32 const amber = kLine;  // the omni-tool's hologram
+
+    // The strap: two bands of hard light running off up and down the canvas (along the forearm), scanned, fading to the edges.
+    float const strapHalf = s * 0.17f;
+    for (int end = 0; end < 2; ++end) {
+        float const y0 = end == 0 ? 0.0f : c.y + s * 0.26f;
+        float const y1 = end == 0 ? c.y - s * 0.26f : s;
+        ImU32 const solid = WithAlpha(Rgba(120, 56, 18, 150), alpha);  // by the housing
+        ImU32 const faded = WithAlpha(Rgba(120, 56, 18, 0), alpha);    // at the canvas's edge
+        dl->AddRectFilledMultiColor({c.x - strapHalf, y0}, {c.x + strapHalf, y1}, end == 0 ? faded : solid, end == 0 ? faded : solid,
+            end == 0 ? solid : faded, end == 0 ? solid : faded);
+        for (float x : {c.x - strapHalf, c.x + strapHalf}) {
+            dl->AddLine({x, y0 + (end == 0 ? 12.0f : 0.0f)}, {x, y1 - (end == 0 ? 0.0f : 12.0f)}, WithAlpha(amber, alpha * 0.55f), 1.4f);
+        }
+        for (float y = y0 + 6.0f; y < y1 - 4.0f; y += 9.0f) {
+            float const fade = end == 0 ? (y - y0) / (y1 - y0) : 1.0f - (y - y0) / (y1 - y0);
+            dl->AddLine({c.x - strapHalf + 4.0f, y}, {c.x + strapHalf - 4.0f, y}, WithAlpha(amber, alpha * 0.25f * fade), 1.0f);
+        }
+    }
+    // The housing: a cut-cornered square of dark glass, a double edge, the omni-tool's orange.
+    float const h = s * 0.30f * (0.7f + 0.3f * open);
+    float const cut = h * 0.32f;
+    std::array<ImVec2, 8> const housing{ImVec2{c.x - h + cut, c.y - h}, ImVec2{c.x + h - cut, c.y - h}, ImVec2{c.x + h, c.y - h + cut},
+        ImVec2{c.x + h, c.y + h - cut}, ImVec2{c.x + h - cut, c.y + h}, ImVec2{c.x - h + cut, c.y + h}, ImVec2{c.x - h, c.y + h - cut},
+        ImVec2{c.x - h, c.y - h + cut}};
+    dl->AddConvexPolyFilled(housing.data(), static_cast<int>(housing.size()), WithAlpha(Rgba(24, 12, 6, 200), alpha));
+    dl->AddPolyline(housing.data(), static_cast<int>(housing.size()), WithAlpha(amber, alpha * 0.9f), ImDrawFlags_Closed, 2.2f);
+    std::array<ImVec2, 8> inset{};
+    for (std::size_t i = 0; i < housing.size(); ++i) {
+        inset[i] = {c.x + (housing[i].x - c.x) * 0.88f, c.y + (housing[i].y - c.y) * 0.88f};
+    }
+    dl->AddPolyline(inset.data(), static_cast<int>(inset.size()), WithAlpha(amber, alpha * 0.35f), ImDrawFlags_Closed, 1.0f);
+
+    // The face: a soft disc of light, a bezel of ticks turning slowly, two rings of arcs turning opposite ways, a hot core.
+    float const face = h * 0.78f;
+    ImU32 const core = view.chosen ? Mix(kEmitter, kLightChosen, 0.45f) : kEmitter;
+    dl->AddCircleFilled(c, face, WithAlpha(Rgba(255, 150, 70), alpha * (0.10f + 0.05f * breathe)), 48);
+    for (int i = 0; i < 24; ++i) {
+        float const a = time * 0.35f + static_cast<float>(i) * 2.0f * kPi / 24.0f;
+        float const inner = face * (i % 6 == 0 ? 0.80f : 0.88f);
+        ImVec2 const d{std::cos(a), std::sin(a)};
+        dl->AddLine({c.x + d.x * inner, c.y + d.y * inner}, {c.x + d.x * face, c.y + d.y * face},
+            WithAlpha(amber, alpha * (i % 6 == 0 ? 0.9f : 0.5f)), i % 6 == 0 ? 2.0f : 1.2f);
+    }
+    for (int ring = 0; ring < 2; ++ring) {
+        float const radius = face * (ring == 0 ? 0.42f : 0.62f) * (0.6f + 0.4f * open);
+        int const arcs = ring == 0 ? 3 : 6;
+        float const turn = time * (ring == 0 ? 0.9f : -0.55f);
+        float const length = (ring == 0 ? 0.55f : 0.30f) * 2.0f * kPi / static_cast<float>(arcs);
+        for (int a = 0; a < arcs; ++a) {
+            float const start = turn + static_cast<float>(a) * 2.0f * kPi / static_cast<float>(arcs);
+            dl->PathArcTo(c, radius, start, start + length, 12);
+            dl->PathStroke(WithAlpha(core, alpha * (ring == 0 ? 0.75f : 0.45f) * flicker), 0, ring == 0 ? 2.4f : 1.6f);
+        }
+    }
+    dl->AddCircleFilled(c, face * 0.26f, WithAlpha(core, alpha * 0.40f * flicker), 24);
+    dl->AddCircleFilled(c, face * (0.10f + 0.02f * breathe), WithAlpha(Rgba(255, 244, 228), alpha), 16);
+    if (view.sincePick < 0.30f) {
+        float const k = std::clamp(view.sincePick / 0.30f, 0.0f, 1.0f);
+        dl->AddCircle(c, face * (0.2f + 0.9f * Ease(k)), WithAlpha(kLightChosen, alpha * (1.0f - k) * 0.9f), 40, 2.4f);
     }
 }
 
