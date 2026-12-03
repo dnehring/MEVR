@@ -31,6 +31,7 @@ ik::inertial::Settings gSettings;
 ik::inertial::RootLockLimits gRootLock;
 bool gWalkInHold = false;  // Request::walkInHold (lane STAGE1)
 bool gWalkInChoose = false;  // Request::walkInChoose (research/110)
+bool gStepOnSpot = false;    // Request::stepOnSpot (research/110 section 12: the lock A/B only)
 std::uint64_t gPublishedMs = 0;
 std::uint64_t gFirstPublishMs = 0;
 std::uint64_t gRejected = 0;
@@ -72,6 +73,17 @@ struct Entry {
     double walkS = 0.0;
     std::uint64_t chosenFor = 0;
     WalkIn chosen = WalkIn::Lock;
+    // The on-the-spot guard (research/110 section 12, ik::inertial::StepSpotGuard), and the drawn pose from just before the legs
+    // began stepping in place (what the guard holds: no step shown); whether this hold was counted.
+    ik::inertial::SpotGuard guard;
+    bool wasInPlace = false;
+    std::vector<ik::Transform> beforeWalk;
+    bool guardCounted = false;
+    bool haveRawFeet = false;      // the animation's own feet last call (before the lock): a step or a sway
+    ik::Vec3 rawLeftFoot, rawRightFoot;
+    double guardHeldS = 0.0;       // the guard's hold under way: how long, the pelvis's path, the fastest foot (its log line)
+    double guardPelvisUnits = 0.0;
+    double guardFootMax = 0.0;
 };
 
 // The way the walk under the lock takes now: the adapter's for this walk, else the request's default.
@@ -167,6 +179,11 @@ bool Bind(ue3::Object* mesh, Entry& e) {
     e.held.clear();
     e.holding = false;
     e.holdDone = false;
+    e.guard = {};
+    e.wasInPlace = false;
+    e.beforeWalk.clear();
+    e.guardCounted = false;
+    e.haveRawFeet = false;
     int face = 0;
     if (head >= 0) {
         std::vector<std::uint8_t> under(static_cast<std::size_t>(count), 0);
@@ -203,6 +220,7 @@ void Publish(Request request) {
     gRootLock = request.rootLock;
     gWalkInHold = request.walkInHold;
     gWalkInChoose = request.walkInChoose;
+    gStepOnSpot = request.stepOnSpot;
     gPublishedMs = GetTickCount64();
     if (gFirstPublishMs == 0) gFirstPublishMs = gPublishedMs;
     if (request.meshes.size() > static_cast<std::size_t>(kMaxPeople)) request.meshes.resize(kMaxPeople);
@@ -286,6 +304,18 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
         e.rawPelvis = raw;
         e.haveRaw = true;
     }
+    double rawFootSpeed = 0.0;  // the animation's faster foot (flat, component space): a step, where a sway keeps both planted
+    if (e.leftFoot >= 0 && e.rightFoot >= 0 && e.leftFoot < count && e.rightFoot < count) {
+        ik::Vec3 const l = pose[static_cast<std::size_t>(e.leftFoot)].translation;
+        ik::Vec3 const r = pose[static_cast<std::size_t>(e.rightFoot)].translation;
+        if (e.haveRawFeet && stepS > 0.0) {
+            rawFootSpeed = std::max(std::hypot(l.x - e.rawLeftFoot.x, l.y - e.rawLeftFoot.y),
+                               std::hypot(r.x - e.rawRightFoot.x, r.y - e.rawRightFoot.y)) / stepS;
+        }
+        e.rawLeftFoot = l;
+        e.rawRightFoot = r;
+        e.haveRawFeet = true;
+    }
     constexpr double kWalkingUnitsPerS = 15.0;
     WalkIn way = WalkIn::Lock;
     if (e.pelvis >= 0 && e.pelvis < count) {
@@ -332,40 +362,79 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
         }
         if (e.lock.locked && stepS > 0.0) {
             e.stats.lockedS += stepS;
-            bool const walking = rawFlatSpeed >= kWalkingUnitsPerS;
-            if (way == WalkIn::Lock && walking) e.stats.onSpotS += stepS;  // the legs stepping where the person stands
             if (way == WalkIn::Carry) e.stats.carryS += stepS;
         }
     }
-    // The walk-in held (Request::walkInHold, lane STAGE1; WalkIn::Stand, research/110): while the lock holds and the animation's pelvis
-    // still walks, the body drawn as it was when the lock began (the face's bones the animation's on it); then the blend carries it into
-    // the animation's pose. Hold: at most kHoldMaxS, or once the pelvis stands still. Stand: until the walk has arrived (most of the
-    // way and still), at most kStandMaxS.
+    // The guard (research/110 section 12, ik::inertial::StepSpotGuard): legs never step on the spot. A body under the lock whose
+    // animation steps (a foot moving, the pelvis walking) while it goes nowhere in the world (the component's origin: a carry or the
+    // game moving the pawn is travel) is held still, from the pose drawn just before it began stepping in place, until it travels with
+    // its walk, the steps stop, the lock lets go or a way that holds takes over. A sway (the feet planted) is not held. Every way but
+    // Release; off only for the lock A/B (Request::stepOnSpot).
+    bool const guard = ik::inertial::StepSpotGuard(e.guard, rawFlatSpeed, rawFootSpeed,
+        ik::TransformPoint(skeleton::LocalToWorld(component), ik::Vec3{}), stepS, e.lock.locked, !gStepOnSpot && way != WalkIn::Release);
+    if (e.guard.inPlace && !e.wasInPlace && e.lastDrawn.size() == static_cast<std::size_t>(count)) e.beforeWalk = e.lastDrawn;
+    e.wasInPlace = e.guard.inPlace;
+    // The walk-in held (Request::walkInHold, lane STAGE1; WalkIn::Stand, research/110; the guard): while the lock holds and the
+    // animation's pelvis still walks, the body drawn as it was when the lock began (the face's bones the animation's on it); then the
+    // blend carries it into the animation's pose. Hold: at most kHoldMaxS, or once the pelvis stands still. Stand: until the walk has
+    // arrived (most of the way and still), at most kStandMaxS. The guard: as above, as long as it lasts.
     constexpr double kHoldMaxS = 2.0;
     constexpr double kStandMaxS = 20.0;
     bool releasedHold = false;
-    bool const holdWay = way == WalkIn::Hold || way == WalkIn::Stand;
-    if (holdWay && e.lock.locked && !e.holdDone && e.lastDrawn.size() == static_cast<std::size_t>(count)) {
+    bool const wayHolds = (way == WalkIn::Hold || way == WalkIn::Stand) && !e.holdDone;
+    if ((wayHolds || guard) && e.lock.locked && e.lastDrawn.size() == static_cast<std::size_t>(count)) {
         if (!e.holding) {
             e.holding = true;
-            e.held = e.lastDrawn;
+            // The guard's hold from the pose just before the animation began walking (no step shown); a way's from the last drawn.
+            e.held = !wayHolds && e.beforeWalk.size() == static_cast<std::size_t>(count) ? e.beforeWalk : e.lastDrawn;
             e.holdS = 0.0;
             e.holdStillS = 0.0;
         }
         e.holdS += stepS;
         e.holdStillS = rawFlatSpeed < kWalkingUnitsPerS ? e.holdStillS + stepS : 0.0;
         if (way == WalkIn::Stand) e.stats.standS += stepS;
-        bool const arrived = way == WalkIn::Stand ? e.walkProgress >= 0.85 && e.holdStillS >= 0.25 : e.holdStillS >= 0.25;
-        if (e.holdS > (way == WalkIn::Stand ? kStandMaxS : kHoldMaxS) || arrived) {
-            e.holding = false;  // the walk-in arrived where it stops (or it is too long to hold): the lock's shifted pose from now
-            e.holdDone = true;  // (once per lock)
-            releasedHold = true;
+        if (guard && !wayHolds) e.stats.guardS += stepS;
+        if (wayHolds) {
+            bool const arrived = way == WalkIn::Stand ? e.walkProgress >= 0.85 && e.holdStillS >= 0.25 : e.holdStillS >= 0.25;
+            if (e.holdS > (way == WalkIn::Stand ? kStandMaxS : kHoldMaxS) || arrived) {
+                e.holdDone = true;  // (once per lock)
+                if (!guard) {
+                    e.holding = false;  // the walk-in arrived where it stops (or it is too long to hold): the lock's shifted pose from now
+                    releasedHold = true;
+                }
+            }
         }
     } else if (e.holding) {
         e.holding = false;
         releasedHold = true;
     }
+    if (guard && !wayHolds) {
+        if (!e.guardCounted) {
+            ++e.stats.guards;  // (a hold the guard keeps past a way's: counted once it is the guard's)
+            e.guardCounted = true;
+            e.guardHeldS = 0.0;
+            e.guardPelvisUnits = 0.0;
+            e.guardFootMax = 0.0;
+        }
+        e.guardHeldS += stepS;
+        if (rawJump <= gRootLock.jumpUnits) e.guardPelvisUnits += rawFlatSpeed * stepS;
+        e.guardFootMax = std::max(e.guardFootMax, rawFootSpeed * stepS <= gRootLock.jumpUnits ? rawFootSpeed : 0.0);
+    }
+    if (!guard && e.guardCounted) {
+        // Each of the guard's holds (the first 20 a body): what it held, so a hold of something that is no walk can be found.
+        if (e.stats.guards <= 20) {
+            log::Info("scene pose: {:#x}: the guard held {:.2f} s (the pelvis {:.0f} cm/s, a foot at most {:.0f} cm/s); the walk under the "
+                      "lock {}: {:.0f}% of {:.0f} cm, {}, {}", reinterpret_cast<std::uintptr_t>(component), e.guardHeldS,
+                e.guardHeldS > 0.0 ? e.guardPelvisUnits / e.guardHeldS : 0.0, e.guardFootMax, e.walkSerial, e.walkProgress * 100.0,
+                e.walkStartUnits, Name(way), e.lock.locked ? "still locked" : "the lock let go");
+        }
+        e.guardCounted = false;
+    }
     if (!e.lock.locked) e.holdDone = false;
+    // On the spot (the audit's walk-on-spot): the legs drawn stepping while the body goes nowhere: never under the guard but for the
+    // lock A/B (Request::stepOnSpot).
+    bool const onSpot = e.guard.inPlace && !e.holding;
+    if (onSpot) e.stats.onSpotS += stepS;
     if (e.holding) {
         static std::vector<ik::Transform> animated;
         animated.assign(pose.begin(), pose.end());
@@ -440,7 +509,7 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
         if (e.haveFeet && e.lock.locked && stepS > 0.0) {
             double const feet = std::hypot(l.x - e.lastLeftFoot.x, l.y - e.lastLeftFoot.y) + std::hypot(r.x - e.lastRightFoot.x, r.y - e.lastRightFoot.y);
             e.stats.lockFootUnits += feet;
-            if (way == WalkIn::Lock && !e.holding) e.stats.onSpotFootUnits += feet;
+            if (onSpot) e.stats.onSpotFootUnits += feet;
         }
         e.lastLeftFoot = l;
         e.lastRightFoot = r;
@@ -496,6 +565,20 @@ Stats GetStats() {
     s.rejected = gRejected;
     for (auto const& [mesh, e] : Entries()) s.people.push_back(e.stats);
     return s;
+}
+
+WalkInTotals WalkInSums() {
+    WalkInTotals w;
+    for (auto const& [mesh, e] : Entries()) {
+        w.onSpotS += e.stats.onSpotS;
+        w.onSpotFootUnits += e.stats.onSpotFootUnits;
+        w.standS += e.stats.standS;
+        w.carryS += e.stats.carryS;
+        w.releases += e.stats.walkReleases;
+        w.guards += e.stats.guards;
+        w.guardS += e.stats.guardS;
+    }
+    return w;
 }
 
 void ResetPeriod() {

@@ -196,10 +196,8 @@ not. Not seen: a player who keeps her in view the whole time sees her stay at th
 - ME3 in the game (no stage nodes offline; its live placements should give marks as ME2's do): a sample is still owed. Two
   Citadel scenes started on 2026-12-03, but both played on the 3D screen (section 11.2).
 - ME1 carries nothing: its walk-ins stand. A carry on ME1 needs a mark the adapter doesn't have (its re-stages are AI walks).
-- **A slow-starting walk steps on the spot until it is judged** (section 11.4: Miranda's E5, 0.60 s, reproducible). Under
-  `walk` the walk is judged at 3% of its way; before that it stands under `WalkIn::Lock` (from 0.3 s), whose legs keep
-  stepping. Possible fixes: judge on the feet starting to move rather than the root's progress, or hold the pre-judgement pose
-  still (`Stand`), which would freeze a pose off the pawn that never walks.
+- ~~A slow-starting walk steps on the spot until it is judged~~ (section 11.4: Miranda's E5, 0.60 s): fixed by one general rule,
+  the on-the-spot guard (section 12), not by a change to the 3% wait.
 - No canary for `walk-in-off-mark` until a scene that carries in the game is in a set (section 11.4).
 - The over-long walk-ins on ME2 (ratio 1.6 to 3, 102 of them): they stand and the re-stage rule moves them later. A carry at a
   faster pace (a jog where the game has one) is the possible next step; the owner asked "if it feels natural", so it needs his eye.
@@ -388,3 +386,100 @@ What happened:
 - **`timeline`** on run A's trail showed the flow from E4 (E4 E5 E7 E8 E9 E10, E8's wheel answered R8). Its first version filed
   Jacob's E7 walk-in (44.1 s) under E5, whose window ends at 44.1 s, and so flagged his root lock as a walk on the spot. Walk-ins
   now go to the line of the entry the log names.
+
+## 12. The on-the-spot guard: one rule for legs that step in place (2026-12-03, the owner's "more general fixes instead of one-offs")
+
+Section 11.4 found Miranda's E5 stepping on the spot for 0.60 s before its walk was judged. Shortening the 3% wait would have fixed
+that one case. The same symptom has other causes: a carry that stalls, a stand past its 20 s cap, a lock the adapter leaves
+unchosen. So the fix is one rule over the body's motion, below every way: **under the root lock, a body whose animation steps while
+it goes nowhere in the world is held still.**
+
+### 12.1 How widespread it was (offline, the pose census)
+
+`guard-census` (scratch; it wraps `tools/pose-census.py`'s `walk_in` and runs the guard's rule over each root lock's pelvis track,
+the body still in the world as under `WalkIn::Lock`) measured the walk-ins stepping on the spot between 0.3 s (when the adapters
+choose Lock) and the 3% judgement:
+
+| game | locks | walk-ins | on the spot before the judgement | with the guard (0.1 s engage, the pelvis only) |
+|---|---|---|---|---|
+| LE1 | 424 | 182 | 25 (8.0 s, longest 1.13 s) | 8 (0.6 s, longest 0.10 s) |
+| LE2 | 2,622 | 1,063 | 161 (132.9 s, longest 3.60 s) | 71 (5.1 s, longest 0.17 s) |
+| LE3 | 3,142 | 1,036 | 218 (167.7 s, longest 4.63 s) | 80 (6.1 s, longest 0.40 s) |
+
+So a slow start like E5's is common (15% to 21% of all walk-ins), not a one-off.
+
+The same run showed that the first rule was too broad. It judged a walk by the pelvis alone (15 units/s), and so it also held many
+locks that are no walk-in:
+
+| game | locks that are no walk-in | held | seconds held | longest |
+|---|---|---|---|---|
+| LE1 | 242 | 87 | 125.5 s of 875.2 s locked | 4.57 s |
+| LE2 | 1,559 | 824 | 1,742.1 s of 6,902.5 s | 15.00 s |
+| LE3 | 2,106 | 1,135 | 2,497.0 s of 8,699.4 s | 15.17 s |
+
+On LE1 the pelvis moved at a median 30 cm/s while those bodies were held (69 of the 87 under 40 cm/s), against 109 cm/s for the
+walk-ins. That speed is a weight shift or a gesture, not a walk. **The feet tell a step from a sway:** a sway moves the pelvis with
+both feet planted. The rule now needs a foot to move as well. The census has no foot tracks, so this part is checked in the game
+(12.3). **[verify]** How many of the census's no-walk-in holds the foot test leaves; it needs foot tracks in the scanner.
+
+### 12.2 The rule (`core/ik/Inertial`: `StepSpotGuard`, `SpotGuardLimits`; tests `TestSpotGuard` in `tests/InertialTests.cpp`)
+
+Each call, per body, in the animation's component space (before the lock's shift):
+
+1. **It steps**: the pelvis's flat speed is at least `walkUnitsPerS` 15, and a foot (the ankle bones) moved at least
+   `stepUnitsPerS` 25 within the last `stepGapS` 0.35 s (a walk's double support between steps keeps it stepping).
+2. **It goes nowhere**: the component origin's flat speed in the world, smoothed over `travelTauS` 0.1 s, is under `travelShare`
+   0.35 of the walk's smoothed speed. A carry moves the pawn, so it is travel. A move past `teleportUnits` 150 in one call is a
+   placement, not travel.
+3. **Not counted as a step**: a call where the pelvis or a foot moved more than `jumpUnits` 30 (the line's start pose, the lock's own
+   jump, a pop). It leaves the walk as it was.
+4. **Held** from the first call that steps in place (`engageS` 0): the pose drawn the call before, so no step is shown.
+5. **Let go** when the body travels, when it has not stepped for `settleS` 0.25 s, or when the lock lets go. Then the blend carries it
+   into the animation's pose.
+
+`engine/ScenePose` runs the guard for every published body under every way but Release (as made). It is off only for the lock A/B,
+`Request::stepOnSpot`, set by both adapters when `worldPoseWalkIn = lock`, so the `walkin-on-spot` canary still sees the legs step.
+It holds the face as the hold of Hold and Stand does: the animation's own face bones on the held body. A way that holds (Hold,
+Stand) and the guard share one hold. The guard keeps it past the way's end (Stand's 20 s cap, its arrival at 85% while the walk
+still steps).
+
+The measure changed with it. "On the spot" (`onSpotS`, the audit's `walkInOnSpotS`) is now the guard's own test: steps in place, not
+held. It was the pelvis walking under Lock, which counted a sway as a walk.
+
+Logs:
+- `scene pose: <mesh>: the guard held N s (the pelvis N cm/s, a foot at most N cm/s); the walk under the lock N: N% of N cm, <way>,
+  still locked|the lock let go`: each hold, the first 20 a body.
+- The sequels' pose blend line per person: `on the spot N s, held by the guard N times, N s`.
+- The walk-ins' end line (both adapters): `held by the guard N times (N s)`.
+- The audit's fields: `walkInGuards`, `walkInGuardS`.
+
+### 12.3 In the game: ME2, Lazarus from E4 (fake headset, 2026-12-03)
+
+Each run: `sequel-conversation-audit.ps1 -Only LE2:procer_vixen_intro_d -Before 'mevr convo startat procer_vixen_intro_d_dlg 4'`.
+
+| build | on the spot (the scene) | the guard's holds |
+|---|---|---|
+| before (section 11.4) | 0.60 s at 26.7 s (Miranda's E5) | - |
+| pelvis only, 0.1 s engage | 0.52 s at 48.0 s; E5's gone | 5 (5.25 s) |
+| feet, 0.1 s engage | 0.53 s: Wilson 0.19 s, Jacob 0.19 s, Miranda 0.14 s | Wilson 3 (4.05 s), Jacob 2 (0.31 s), Miranda 1 (0.34 s) |
+| feet, at once (the rule above) | **0.00 s** (Wilson, Jacob and Miranda 0.00 s each) | Jacob 2 (0.52 s), Miranda 1 (0.61 s) |
+
+- With the feet test, every hold was a real step: a foot moved at 66 to 286 cm/s.
+- Wilson's first hold (0.90 s) was the window before his 0.74 m walk was judged; his later ones were steps in his 53 s lock.
+- Miranda's E5 was held at the end of its walk (99%), where the stand had let go and the steps went on.
+- The 0.53 s left was the engage time, the first 0.1 s of each hold's step, summed over the scene. Hence `engageS` 0: the foot test
+  is the filter against noise, and a false hold costs a still body 0.25 s.
+- With the rule above, Miranda's E5 was held 0.61 s at its walk's end (99% of 641 cm, a foot at 153 cm/s), Jacob's E7 0.40 s and
+  0.12 s at 97% to 98% of 237 cm; nothing stepped on the spot. Wilson's walk-in was 1.02 m this run and never stepped in place.
+- The lock canary (`walkin-on-spot`, the guard off) was caught both times: 3.81 s on the spot with the pelvis-only build, 3.47 s
+  with the rule above (the feet 611 cm meanwhile). The feet test still sees the walk the owner reported.
+- A second run of the rule above, with the audit's records (`mevr convo stances on`): on the spot 0.00 s, the guard 6 holds (4.68 s
+  in all): Miranda's E5 0.61 s at 99% of 641 cm, Wilson 0.61, 0.25 and 2.70 s at 41% to 50% of a 102 cm walk-in that was still
+  locked (a foot at 70 to 284 cm/s), Jacob 0.38 and 0.12 s at 97% to 98% of 249 cm. The audit found no `walk-on-spot`.
+- That run's audit also flagged "faces off the eyes, median 38 -> 75 deg" (Miranda 75 deg off the eyes at 55.9 s). The guard did not
+  cause it; the circle did. The stance records of all four runs show which side of the circle the squad took. Before the guard
+  and with the feet at 0.1 s, Wilson stood at y -16807 and Jacob at -16984, and Miranda was 38 deg off. With the pelvis-only
+  build and the rule above, the two had swapped (Wilson at -17000, Jacob at -16821), and she was 75 deg off. Her place, her
+  yaw and the player's eyes were the same in all four. She turns from Jacob to the player at about 53 s, and at 55.9 s her face
+  still lags toward his side. Wilson (89 to 93 deg) and Jacob (36 to 39 deg) moved with the swap. The guard's last hold ended about
+  8 s before. The baseline's 38 deg holds only when Wilson takes the north side.

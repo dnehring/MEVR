@@ -121,7 +121,9 @@ taken, a reply that ends the conversation.
 - **ME1:** `tools\conversation-from-save.ps1 ... -Picks cover [-FlowPlan <plan.json>]` (cards taken by the stick, `mevr thespian
   stick`; `scene-flow.py plan --scans scratch\scn1\le1`).
 - **The walk-in rules** in `scene_audit.py`: `walk-on-spot` (legs on the spot 0.5 s+), `walk-in-off-mark` (a carry 50 cm+ off its
-  mark); canary `walkin-on-spot` in ME2's set (none yet for the mark: no scene the set reaches carries in the game).
+  mark); canary `walkin-on-spot` in ME2's set (none yet for the mark: no scene the set reaches carries in the game). Under any way
+  but `lock`, ScenePose's on-the-spot guard holds legs that would step in place (research/110 section 12): a `walk-on-spot` there
+  is the guard missing a case; the canary's `walkin lock` turns the guard off so the legs step.
 - **The scene line by line:** `python -I tools/scene-flow.py timeline --trail <ring file> --scans <scans> --log <LE2MEVR.log>
   [--json [<out>]]`: each line's start, length, speaker, the wheel's reply; each person's place, walk, jumps, walk-ins, re-stages,
   facings; `!` flags (a jump over 1 m across a line's start, a walk-in's body still over 1 s, 3 s with no spoken line). The trail

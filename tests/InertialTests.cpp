@@ -341,6 +341,128 @@ void TestGlideAndRootLock() {
     CHECK(mevr::ik::Length(in::StepRootLock(off, {-240.0, 0, 0}, dt, none)) == 0.0);
 }
 
+// The on-the-spot guard (research/110 section 12): a body under the lock whose animation steps (the pelvis walking, a foot moving)
+// while it goes nowhere in the world is held after engageS; a body that travels with its walk (a carry) never is; the hold ends when it
+// travels, the steps stop or the lock lets go; a sway (the pelvis moving, the feet planted) is never held; a walk's double support
+// between steps keeps the hold; the lock A/B (not allowed) never holds but still reads as on the spot; the lock's own jump is no
+// step; a teleport no travel.
+void TestSpotGuard() {
+    double const dt = 1.0 / 32.0;
+    double const walk = 120.0;  // a walk-in's pelvis, units/s
+    double const foot = 240.0;  // its swinging foot
+    in::SpotGuardLimits const limits;
+    auto step = [dt](in::SpotGuard& g, double pelvis, double feet, Vec3 at, bool locked = true, bool allowed = true) {
+        return in::StepSpotGuard(g, pelvis, feet, at, dt, locked, allowed);
+    };
+    // Pinned (the walk not judged yet): held at the first call that steps (no step shown).
+    {
+        in::SpotGuard g;
+        Vec3 const still{100.0, 50.0, 0.0};
+        step(g, 0.0, 0.0, still);
+        step(g, 240.0 / dt, 240.0 / dt, still);  // the line's start: a 240-unit jump, no step
+        CHECK(!g.walks && !g.steps && !g.holding);
+        CHECK(step(g, walk, foot, still) && g.inPlace);
+        // The walk stops: let go after settleS, not at once.
+        bool kept = true;
+        double t = 0.0;
+        while (t < limits.settleS - dt - 1e-9) {
+            kept = kept && step(g, 0.0, 0.0, still);
+            t += dt;
+        }
+        CHECK(kept);
+        step(g, 0.0, 0.0, still);
+        step(g, 0.0, 0.0, still);
+        CHECK(!g.holding && !g.inPlace);
+    }
+    // A sway: the pelvis moving at a walk's pace with both feet planted (a weight shift, a gesture) is no step: never held, never on
+    // the spot.
+    {
+        in::SpotGuard g;
+        Vec3 const still{};
+        bool ever = false;
+        bool onSpot = false;
+        for (int i = 0; i < 96; ++i) {
+            ever = step(g, i % 16 < 8 ? 40.0 : 25.0, 3.0, still) || ever;
+            onSpot = onSpot || g.inPlace;
+        }
+        CHECK(!ever && !onSpot && g.walks && !g.steps);
+    }
+    // A slow start (Miranda's E5: the pelvis at 18 units/s, a foot lifting): held all the same.
+    {
+        in::SpotGuard g;
+        Vec3 const still{};
+        step(g, 0.0, 0.0, still);
+        for (int i = 0; i < 6; ++i) step(g, 18.0, 60.0, still);
+        CHECK(g.holding);
+    }
+    // A walk's steps: a foot swings 0.3 s, then both stand 0.15 s (double support): the hold never lets go between steps.
+    {
+        in::SpotGuard g;
+        Vec3 const still{};
+        step(g, 0.0, 0.0, still);
+        bool kept = true;
+        for (int i = 0; i < 96; ++i) {
+            bool const held = step(g, walk, (i % 15) < 10 ? foot : 0.0, still);
+            if (i >= 8) kept = kept && held;
+        }
+        CHECK(kept);
+    }
+    // A carry (the body travels with its walk): never held, never on the spot. Then it stalls: held soon after. Then it moves again:
+    // let go.
+    {
+        in::SpotGuard g;
+        Vec3 at{0.0, 0.0, 0.0};
+        bool ever = false;
+        bool onSpot = false;
+        for (int i = 0; i < 64; ++i) {
+            at.x += walk * dt;
+            ever = step(g, walk, foot, at) || ever;
+            onSpot = onSpot || g.inPlace;
+        }
+        CHECK(!ever && !onSpot);
+        int stalled = 0;
+        while (!step(g, walk, foot, at) && stalled < 64) ++stalled;
+        CHECK(stalled > 0 && stalled * dt < 0.4);
+        int moving = 0;
+        bool held = true;
+        while (held && moving < 64) {
+            at.x += walk * dt;
+            held = step(g, walk, foot, at);
+            ++moving;
+        }
+        CHECK(!held && moving * dt < 0.3);
+    }
+    // The lock lets go: the hold ends with it, and nothing reads as on the spot after.
+    {
+        in::SpotGuard g;
+        Vec3 const still{};
+        bool ever = false;
+        for (int i = 0; i < 32; ++i) {
+            bool const held = step(g, walk, foot, still, i < 16);
+            ever = ever || held;
+        }
+        CHECK(!g.holding && !g.inPlace && ever);  // held while locked, let go with the lock
+        for (int i = 0; i < 32; ++i) CHECK(!step(g, walk, foot, still, false));
+    }
+    // The lock A/B (not allowed): never held, the legs read as on the spot.
+    {
+        in::SpotGuard g;
+        Vec3 const still{};
+        bool ever = false;
+        for (int i = 0; i < 32; ++i) ever = step(g, walk, foot, still, true, false) || ever;
+        CHECK(!ever && g.inPlace);
+    }
+    // A teleport (the mesh placed metres away in one call) is no travel: the walk still reads as on the spot and is held.
+    {
+        in::SpotGuard g;
+        Vec3 at{};
+        for (int i = 0; i < 8; ++i) step(g, walk, foot, at);
+        CHECK(g.holding);
+        at.x += 400.0;
+        CHECK(step(g, walk, foot, at) && g.worldSpeed < 1.0);
+    }
+}
+
 // The shared continuity vector (tests/continuity-vector.json, lane CENSUS2; research/103 section 9): tools/pose-census.py's port of
 // the layer drew these pelvises, one bone through StepRootLock then Advance at the defaults, tick by tick (the first call dt 0).
 // The C++ it ports must draw the same within 0.01 units, with the same events ("lock", "blend", "refused", "lock+blend"), as
@@ -422,6 +544,7 @@ int RunInertialTests() {
     TestVelocityCarried();
     TestDeadBlend();
     TestGlideAndRootLock();
+    TestSpotGuard();
     TestSharedVector();
     return gFailures;
 }

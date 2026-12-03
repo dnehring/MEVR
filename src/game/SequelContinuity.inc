@@ -654,7 +654,8 @@ bool WalkInStep(ue3::Object* actor, PersonMotion& pm, ue3::Vector const& place, 
         }
         if (view->progress < 0.03) {
             // Not walking (yet): the body stands held (ScenePose's default); a pose off the pawn that stays put is drawn where the
-            // person stands, as before the walk-ins' rule, and judged again if it starts walking.
+            // person stands, as before the walk-ins' rule, and judged again if it starts walking (until then a walking one is held
+            // still by ScenePose's guard, never stepping on the spot: research/110 section 12).
             if (!w.still && view->walkS >= 0.3) {
                 engine::scene_pose::Choose(mesh, view->serial, engine::scene_pose::WalkIn::Lock);
                 w.still = true;
@@ -1280,6 +1281,7 @@ void ContinuityTick(std::vector<ue3::Object*> const& people, ue3::Object* pawn) 
     if (gRootLockOverride) request.rootLock.on = *gRootLockOverride;
     request.walkInHold = gContinuity.walkInHold;
     request.walkInChoose = WalkInOn();  // research/110: each walk-in's way is WalkInStep's
+    request.stepOnSpot = std::string_view(WalkInModeName()) == "lock";  // the guard off only for the lock A/B (research/110 section 12)
     for (ue3::Object* const actor : people) {
         if (actor == nullptr || actor == pawn || !ue3::runtime::IsAlive(actor) || !IsPerson(actor) ||
             gActorHiddenRead.ReadBool(actor).value_or(false)) {
@@ -1311,14 +1313,15 @@ std::string PoseBlendText() {
         }
         out += std::format("{}{}: {} pops ({}), blended in {} of {} poses (the longest blend {:.2f} s), offsets at most {:.0f} cm / {:.0f} "
                            "deg ({}); {} too wide to blend (at most {:.0f} cm); root locks {} (at most {:.0f} cm back, {} poses, {:.2f} s, the "
-                           "feet moving {:.0f} cm meanwhile; walk-ins held {} poses, {} ends, the widest blended in {:.0f} cm); {:.0f} us a pose "
-                           "(at most {:.0f}), {} bones ({} the face's){}",
+                           "feet moving {:.0f} cm meanwhile; walk-ins held {} poses, {} ends, the widest blended in {:.0f} cm; on the spot "
+                           "{:.2f} s, held by the guard {} times, {:.2f} s); {:.0f} us a pose (at most {:.0f}), {} bones ({} the face's){}",
             out.empty() ? "" : "; ", who, p.pops,
             p.pops > 0 ? std::format("the last {} {:.0f} cm / {:.0f} deg at {:.1f} s", p.lastPopName, p.lastPopUnits, p.lastPopDeg, p.lastPopAtS)
                        : std::string("none"),
             p.written, p.calls, p.maxBlendS, p.maxOffsetUnits, p.maxOffsetDeg, p.maxOffsetBone.empty() ? std::string("-") : p.maxOffsetBone,
             p.refused, p.maxRefusedUnits, p.locks, p.maxLockUnits, p.lockedPoses, p.lockedS, p.lockFootUnits, p.heldPoses, p.holdReleases,
-            p.maxHoldGapUnits, p.calls > 0 ? p.microsTotal / static_cast<double>(p.calls) : 0.0, p.microsMax, p.bones, p.face,
+            p.maxHoldGapUnits, p.onSpotS, p.guards, p.guardS, p.calls > 0 ? p.microsTotal / static_cast<double>(p.calls) : 0.0, p.microsMax,
+            p.bones, p.face,
             p.lastReject != nullptr ? std::string(", ") + p.lastReject : std::string());
     }
     if (s.broken) out += "; the stage stopped (an access violation)";
@@ -1328,25 +1331,11 @@ std::string PoseBlendText() {
 std::string WriteTrail(char const* why, std::uint32_t ended = 0);  // (below; `ended`: the scene that just ended, kept in the ring)
 
 // The walk-ins' line for a scene (research/110: the end, `mevr convo walkin`): how each was judged, the carries' ends, and the pose's
-// seconds per way (engine/ScenePose): `on the spot` is the bug the owner saw (0 under worldPoseWalkIn = walk).
-struct WalkInPose {
-    double onSpotS = 0.0, onSpotFootUnits = 0.0, standS = 0.0, carryS = 0.0;
-    std::uint64_t releases = 0;
-};
-WalkInPose WalkInPoseSums() {
-    WalkInPose w;
-    for (engine::scene_pose::PersonStats const& p : engine::scene_pose::GetStats().people) {
-        w.onSpotS += p.onSpotS;
-        w.onSpotFootUnits += p.onSpotFootUnits;
-        w.standS += p.standS;
-        w.carryS += p.carryS;
-        w.releases += p.walkReleases;
-    }
-    return w;
-}
+// seconds per way (engine/ScenePose): `on the spot` is the bug the owner saw (0 under worldPoseWalkIn = walk: the guard holds those,
+// research/110 section 12).
 std::string WalkInText() {
     cw::LineWalkInTally const& t = gMotion.walkIns;
-    WalkInPose const w = WalkInPoseSums();
+    engine::scene_pose::WalkInTotals const w = engine::scene_pose::WalkInSums();
     std::string people;
     for (auto const& [actor, pm] : gMotion.people) {
         if (pm.walkIns == 0) continue;
@@ -1357,21 +1346,23 @@ std::string WalkInText() {
                        "to their marks {} ({:.1f} m in all, the way over the walk {:.2f} to {:.2f}; on the mark {}, cut short {}, SetLocation "
                        "refused {}, at most {:.0f} cm left when a walk ended), stood {}, as made out of sight {} (of them from a stand {}); "
                        "not carried: no mark {}, no pawn {}, a wall {}, past the player {}, the mark much nearer {}, much farther {}; the pose: "
-                       "on the spot {:.2f} s (the feet {:.0f} cm), stood {:.2f} s, carried {:.2f} s, let go {}{}{}",
+                       "on the spot {:.2f} s (the feet {:.0f} cm), stood {:.2f} s, carried {:.2f} s, let go {}, held by the guard {} times "
+                       "({:.2f} s){}{}",
         WalkInModeName(), gContinuity.walkIn.minRatio, gContinuity.walkIn.maxRatio, gContinuity.walkIn.authored ? "on" : "off", t.walks, t.carried,
         t.carriedUnits / 100.0, t.carried > 0 ? t.minRatio : 0.0, t.carried > 0 ? t.maxRatio : 0.0, t.arrived, t.cutShort, t.refused,
         t.maxArrivalUnits, t.stood, t.authored, t.standToAuthored, t.noMark, t.notPawn, t.blocked, t.pastPlayer, t.wayShort, t.wayLong,
-        w.onSpotS, w.onSpotFootUnits, w.standS, w.carryS, w.releases, people.empty() ? "" : "; ", people);
+        w.onSpotS, w.onSpotFootUnits, w.standS, w.carryS, w.releases, w.guards, w.guardS, people.empty() ? "" : "; ", people);
 }
 std::string WalkInAuditFields(bool mine) {
     cw::LineWalkInTally const t = mine ? gMotion.walkIns : cw::LineWalkInTally{};
-    WalkInPose const w = mine ? WalkInPoseSums() : WalkInPose{};
+    engine::scene_pose::WalkInTotals const w = mine ? engine::scene_pose::WalkInSums() : engine::scene_pose::WalkInTotals{};
     return std::format(", \"walkInMode\": \"{}\", \"walkIns\": {}, \"walkInsCarried\": {}, \"walkInsArrived\": {}, \"walkInsCutShort\": {}, "
                        "\"walkInsRefused\": {}, \"walkInMaxArrivalCm\": {:.0f}, \"walkInsStood\": {}, \"walkInsAsMade\": {}, "
                        "\"walkInsNoMark\": {}, \"walkInsBlocked\": {}, \"walkInsPastPlayer\": {}, \"walkInsWayShort\": {}, \"walkInsWayLong\": {}, "
-                       "\"walkInOnSpotS\": {:.2f}, \"walkInOnSpotFootCm\": {:.0f}, \"walkInStandS\": {:.2f}, \"walkInCarryS\": {:.2f}",
+                       "\"walkInOnSpotS\": {:.2f}, \"walkInOnSpotFootCm\": {:.0f}, \"walkInStandS\": {:.2f}, \"walkInCarryS\": {:.2f}, "
+                       "\"walkInGuards\": {}, \"walkInGuardS\": {:.2f}",
         WalkInModeName(), t.walks, t.carried, t.arrived, t.cutShort, t.refused, t.maxArrivalUnits, t.stood, t.authored, t.noMark, t.blocked,
-        t.pastPlayer, t.wayShort, t.wayLong, w.onSpotS, w.onSpotFootUnits, w.standS, w.carryS);
+        t.pastPlayer, t.wayShort, t.wayLong, w.onSpotS, w.onSpotFootUnits, w.standS, w.carryS, w.guards, w.guardS);
 }
 
 // Stage once's line for a scene (the end, `mevr convo stageonce`).

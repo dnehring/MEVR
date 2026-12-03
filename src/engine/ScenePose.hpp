@@ -39,12 +39,17 @@ struct Request {
     // chooses (its next tick), or for a body it never chooses for, the body stands held until the walk arrives (WalkIn::Stand).
     // Overrides walkInHold.
     bool walkInChoose = false;
+    // The guard (research/110 section 12): under the lock, a body whose animation walks while the body goes nowhere in the world (the
+    // pawn not carried with the walk) is held still, whatever the way (but Release) and whoever chose it, so the legs never step on
+    // the spot. True only for the lock A/B (worldPoseWalkIn = lock, the canary walkin-on-spot): the legs step there as before.
+    bool stepOnSpot = false;
 };
 
-// What the pose does with a walk-in (the root lock's span): Lock draws it on the spot (the legs stepping where the person stands);
-// Hold holds the body as drawn at its start for at most 2 s (walkInHold); Stand holds it until the walk arrives; Release lets the
-// lock go (the walk plays as the game made it, its jump absorbed by the blend); Carry is Lock while the adapter moves the pawn along
-// the way in step with the walk (the legs step, the pawn travels).
+// What the pose does with a walk-in (the root lock's span): Lock pins the body where the person stands (a pose off the pawn that
+// stays put; a walking one is held by the guard unless Request::stepOnSpot); Hold holds the body as drawn at its start for at most
+// 2 s (walkInHold); Stand holds it until the walk arrives; Release lets the lock go (the walk plays as the game made it, its jump
+// absorbed by the blend); Carry is Lock while the adapter moves the pawn along the way in step with the walk (the legs step, the
+// pawn travels; a carry that stalls is held by the guard).
 enum class WalkIn : std::uint8_t { Lock, Hold, Stand, Release, Carry };
 char const* Name(WalkIn way);
 
@@ -107,11 +112,17 @@ struct PersonStats {
     // The walk-in's ways (research/110): the seconds the legs stepped on the spot (Lock with the animation's pelvis walking: the bug
     // the owner saw, 2026-12-03), and the drawn feet's travel meanwhile; the seconds stood (Stand) and carried (Carry); the locks let go
     // (Release).
+    // On the spot: the lock held, the animation's pelvis walking and the body not travelling with it in the world, drawn so (not held),
+    // whatever the way; 0 under the guard but for Request::stepOnSpot.
     double onSpotS = 0.0;
     double onSpotFootUnits = 0.0;
     double standS = 0.0;
     double carryS = 0.0;
     std::uint64_t walkReleases = 0;
+    // The guard (Request::stepOnSpot false): the times it held a body whose legs would have stepped on the spot, and the seconds it held
+    // one that no way held (Lock: a walk not yet judged; Carry: a carry that stalled; Stand past its 20 s).
+    std::uint64_t guards = 0;
+    double guardS = 0.0;
 };
 struct Stats {
     std::vector<PersonStats> people;
@@ -120,6 +131,18 @@ struct Stats {
 };
 Stats GetStats();
 void ResetPeriod();
+// The walk-ins' pose over every published person (both adapters' end lines and audit fields, research/110): seconds and the feet's
+// travel on the spot, seconds stood and carried, locks let go, and the guard's holds.
+struct WalkInTotals {
+    double onSpotS = 0.0;
+    double onSpotFootUnits = 0.0;
+    double standS = 0.0;
+    double carryS = 0.0;
+    std::uint64_t releases = 0;
+    std::uint64_t guards = 0;
+    double guardS = 0.0;
+};
+WalkInTotals WalkInSums();
 
 // What the stage absorbed (lane CENSUS1, research/103: the raw offsets tools/pose-census.py's `calibrate` compares with the census,
 // through the trail ring): each root lock's start (the pelvis's horizontal jump it held back), each blend's start (its pop: the bone,

@@ -74,6 +74,47 @@ struct RootLock {
 // The shift (component space, horizontal) to add to every bone this call: zero unless locked.
 Vec3 StepRootLock(RootLock& state, Vec3 pelvis, double dtS, RootLockLimits const& limits = {});
 
+// The on-the-spot guard (research/110 section 12): legs never step on the spot. Under the root lock, a body whose animation steps (a
+// foot moving at least `stepUnitsPerS`, flat, component space, within the last `stepGapS`: a walk's double support between steps)
+// while its pelvis walks (at least `walkUnitsPerS`) and the body goes nowhere in the world (its origin's flat speed under
+// `travelShare` of the walk's, both smoothed over `travelTauS`; a move past `teleportUnits` in one call is a placement, not travel)
+// is held still once it has done so for `engageS` (0: at once), until it travels with its walk (a carry, the game moving the pawn),
+// the steps stop (`settleS`), or the lock lets go. One rule whatever made the legs step in place: a walk not judged yet, a carry that stalled, a stand past its cap.
+// The feet tell a step from a sway: a weight shift moves the pelvis with the feet planted, and is not held (the census: research/110
+// section 12). A call whose pelvis or a foot moved more than `jumpUnits` (the line's start pose, the lock's own jump, a pop) is no
+// step: it leaves the walk as it was.
+struct SpotGuardLimits {
+    double walkUnitsPerS = 15.0;
+    double stepUnitsPerS = 25.0;
+    double stepGapS = 0.35;
+    double jumpUnits = 30.0;
+    double travelTauS = 0.1;
+    double travelShare = 0.35;
+    double teleportUnits = 150.0;
+    // 0: held at the first call that steps in place (the pose drawn the call before: no step shown). 0.1 s showed each hold's first
+    // step, 0.14 to 0.19 s a person in ME2's Lazarus (research/110 section 12.3); the feet's test is the filter against noise.
+    double engageS = 0.0;
+    double settleS = 0.25;
+};
+struct SpotGuard {
+    bool haveWorld = false;
+    Vec3 lastWorld;
+    double worldSpeed = 0.0;  // the body's flat speed in the world, smoothed (units/s)
+    double walkSpeed = 0.0;   // the animation's pelvis's, smoothed
+    double inPlaceS = 0.0;    // the animation stepping with the body going nowhere, so far
+    double stillS = 0.0;      // the animation not stepping, so far
+    double sinceStepS = 1e9;  // since a foot last moved as a step does
+    bool walks = false;       // this call: the animation's pelvis walks
+    bool steps = false;       // this call: its feet step (a foot moved within stepGapS)
+    bool inPlace = false;     // this call: it steps and the body goes nowhere, under the lock (drawn on the spot unless held)
+    bool holding = false;     // this call: hold the body still
+};
+// One call: `rawWalkUnitsPerS` the animation's pelvis's flat speed this call, `rawFootUnitsPerS` its faster foot's, `world` the
+// body's origin in the world, `locked` the root lock holds, `allowed` the guard may hold (not the lock A/B, nor a lock the adapter
+// let go). Returns whether to hold.
+bool StepSpotGuard(SpotGuard& guard, double rawWalkUnitsPerS, double rawFootUnitsPerS, Vec3 world, double dtS, bool locked,
+    bool allowed, SpotGuardLimits const& limits = {});
+
 // One bone's offset (parent space): its translation and its rotation (an axis times an angle, radians), with their rates.
 struct BoneOffset {
     Vec3 move;

@@ -714,8 +714,16 @@ the sequels' adapter in `game/SequelContinuity.inc`, `StageOnceStep`; ME1 has no
   sight (`KeepForUnseen` / `TakeUnseenMark`, `worldRestageMoves`, the conversation's owner included; never a move in view).
   Ashley's culmination: the AI refuses her 7 m walk, a static mesh stands 1.3 m along it, and she is put on her mark unseen). `lock` (POSE1's, on the spot) and `hold` (still at most 2 s, then blended; `engine/ScenePose`'s
   `Request::walkInHold`) remain as A/Bs: `mevr convo walkin walk|lock|hold|auto`; `mevr convo walkin canary on` (sequels) aims each
-  carry 2 m off, so the arrival check must fire. Logs `conversation world: walk-in: ...` / `convo: walk-in: ...` and the end line
-  `walk-ins: conversation N: ...` (the seconds on the spot: 0 under `walk`); the audit's `walkIn*` fields. The pose blend's line
+  carry 2 m off, so the arrival check must fire. **Legs never step on the spot, whatever the way** (the guard, research/110 section
+  12; `engine/ScenePose`, rule `ik::inertial::StepSpotGuard`, tests in `tests/InertialTests.cpp`): under the root lock, a body whose
+  animation steps (a foot moving 25 units/s within the last 0.35 s, the pelvis 15 units/s) while its origin goes nowhere in the
+  world (under 0.35 of the walk's speed, smoothed over 0.1 s) is held still at once, from the pose drawn the call before, until it
+  travels with its walk (a carry), the steps stop (0.25 s) or the lock lets go; then the blend takes it into the animation's pose.
+  A sway (the pelvis moving, the feet planted) is not held. It covers a walk not judged yet (the 3% wait), a carry that stalls, a
+  stand past its 20 s cap and steps late in a long lock; every way but as made; off only under `lock` (`Request::stepOnSpot`, so
+  the canary still sees the legs step). Each hold logs `scene pose: <mesh>: the guard held ...` (the first 20 a body). Logs `conversation world: walk-in: ...` / `convo: walk-in: ...` and the end line
+  `walk-ins: conversation N: ...` (the seconds on the spot: 0 under `walk`; `held by the guard N times (N s)`); the audit's
+  `walkIn*` fields (`walkInGuards`, `walkInGuardS`). The pose blend's line
   says how long the locks held and how far the drawn feet moved meanwhile (`root locks N (..., N s, the feet moving N cm meanwhile;
   walk-ins held N poses, N ends, the widest blended in N cm)`). `tools/scene_audit.py` judges the records' tally: `walk-on-spot`
   (legs on the spot 0.5 s or more; canary `walkin-on-spot` in ME2's set) and `walk-in-off-mark` (a carry arriving over 50 cm off;

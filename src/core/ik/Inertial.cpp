@@ -54,6 +54,38 @@ Vec3 StepRootLock(RootLock& state, Vec3 pelvis, double dtS, RootLockLimits const
     return shift;
 }
 
+bool StepSpotGuard(SpotGuard& g, double rawWalkUnitsPerS, double rawFootUnitsPerS, Vec3 world, double dtS, bool locked, bool allowed,
+    SpotGuardLimits const& l) {
+    double speed = 0.0;
+    bool const known = g.haveWorld;  // (the first call has no travel to compare: never on the spot)
+    if (g.haveWorld && dtS > 0.0) {
+        double const moved = std::hypot(world.x - g.lastWorld.x, world.y - g.lastWorld.y);
+        speed = moved > l.teleportUnits ? 0.0 : moved / dtS;
+    }
+    g.lastWorld = world;
+    g.haveWorld = true;
+    // The line's start pose (the lock's own jump) or a pop: not a step.
+    bool const jumped = dtS > 0.0 && std::max(rawWalkUnitsPerS, rawFootUnitsPerS) * dtS > l.jumpUnits;
+    if (dtS > 0.0) {
+        double const a = 1.0 - std::exp(-dtS / std::max(l.travelTauS, 1e-3));
+        g.worldSpeed += (speed - g.worldSpeed) * a;
+        if (!jumped) g.walkSpeed += (rawWalkUnitsPerS - g.walkSpeed) * a;
+    }
+    if (!jumped) {
+        g.walks = rawWalkUnitsPerS >= l.walkUnitsPerS;
+        g.sinceStepS = rawFootUnitsPerS >= l.stepUnitsPerS ? 0.0 : g.sinceStepS + std::max(dtS, 0.0);
+    }
+    g.steps = g.sinceStepS < l.stepGapS;
+    bool const stepping = g.walks && g.steps;  // a walk (the feet stepping), not a sway (the feet planted)
+    bool const travels = g.worldSpeed >= l.travelShare * std::max(g.walkSpeed, l.walkUnitsPerS);
+    g.inPlace = known && locked && stepping && !travels;
+    g.inPlaceS = g.inPlace ? g.inPlaceS + dtS : 0.0;
+    g.stillS = stepping ? 0.0 : g.stillS + dtS;
+    bool const may = allowed && locked;
+    g.holding = may && (g.holding ? !travels && g.stillS < l.settleS : g.inPlace && g.inPlaceS >= l.engageS);
+    return g.holding;
+}
+
 double OmegaFor(double blendS) {
     return kSettle / std::max(blendS, 0.02);
 }

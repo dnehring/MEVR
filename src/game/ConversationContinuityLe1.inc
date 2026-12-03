@@ -509,7 +509,8 @@ void WalkInStep(Stay const* st, ue3::Object* actor, PersonMotion& pm, ik::Vec3 c
     namespace sp = engine::scene_pose;
     if (!w.decided) {
         if (view->progress < 0.03) {
-            // Not walking (yet): stood (ScenePose's default); a pose off the pawn that stays put is drawn where the person stands.
+            // Not walking (yet): stood (ScenePose's default); a pose off the pawn that stays put is drawn where the person stands (a
+            // walking one is held still by ScenePose's guard until judged, research/110 section 12).
             if (!w.still && view->walkS >= 0.3) {
                 sp::Choose(mesh, view->serial, sp::WalkIn::Lock);
                 w.still = true;
@@ -731,6 +732,7 @@ void ContinuityPublish() {
     if (gRootLockOverride) request.rootLock.on = *gRootLockOverride;
     request.walkInHold = WalkInMode() == "hold";
     request.walkInChoose = WalkInOn();  // research/110: each walk-in's way is WalkInStep's
+    request.stepOnSpot = WalkInMode() == "lock";  // the guard off only for the lock A/B (research/110 section 12)
     for (Tracked const& t : gC.actors) {
         ue3::Object* const actor = t.actor;
         if (actor == nullptr || IsShepardPawn(actor) || actor == gC.playerPawn || !ue3::runtime::IsAlive(actor) || !player::IsBioPawn(actor) ||
@@ -777,24 +779,11 @@ std::string PoseBlendText() {
 }
 
 // The walk-ins' line for a scene (research/110; the sequels' WalkInText): how each was judged, and the pose's seconds per way
-// (engine/ScenePose): `on the spot` is the bug the owner saw (0 under worldPoseWalkIn = walk).
-struct WalkInPose {
-    double onSpotS = 0.0, onSpotFootUnits = 0.0, standS = 0.0;
-    std::uint64_t releases = 0;
-};
-WalkInPose WalkInPoseSums() {
-    WalkInPose w;
-    for (engine::scene_pose::PersonStats const& p : engine::scene_pose::GetStats().people) {
-        w.onSpotS += p.onSpotS;
-        w.onSpotFootUnits += p.onSpotFootUnits;
-        w.standS += p.standS;
-        w.releases += p.walkReleases;
-    }
-    return w;
-}
+// (engine/ScenePose): `on the spot` is the bug the owner saw (0 under worldPoseWalkIn = walk: the guard holds those, research/110
+// section 12).
 std::string WalkInText() {
     cw::LineWalkInTally const& t = gMotion.walkIns;
-    WalkInPose const w = WalkInPoseSums();
+    engine::scene_pose::WalkInTotals const w = engine::scene_pose::WalkInSums();
     std::string people;
     for (auto const& [actor, pm] : gMotion.people) {
         if (pm.walkIns == 0) continue;
@@ -802,9 +791,9 @@ std::string WalkInText() {
     }
     return std::format("worldPoseWalkIn {} (worldWalkInAuthored {}); {} walk-ins: stood {} (with a mark ME1's walk takes after: {}, of them "
                        "much nearer {} or farther {}; no mark {}), as made out of sight {} (of them from a stand {}); the pose: on the spot "
-                       "{:.2f} s (the feet {:.0f} cm), stood {:.2f} s, let go {}{}{}",
+                       "{:.2f} s (the feet {:.0f} cm), stood {:.2f} s, let go {}, held by the guard {} times ({:.2f} s){}{}",
         WalkInMode(), gCont.walkIn.authored ? "on" : "off", t.walks, t.stood, t.noCarry, t.wayShort, t.wayLong, t.noMark, t.authored,
-        t.standToAuthored, w.onSpotS, w.onSpotFootUnits, w.standS, w.releases, people.empty() ? "" : "; ", people);
+        t.standToAuthored, w.onSpotS, w.onSpotFootUnits, w.standS, w.releases, w.guards, w.guardS, people.empty() ? "" : "; ", people);
 }
 
 // The scene's end (End, before the conversation's state is cleared).
@@ -847,12 +836,13 @@ void ContinuityEnd() {
 // The walk-ins' audit fields (the sequels' names; research/110).
 std::string WalkInAuditFields(bool mine) {
     cw::LineWalkInTally const t = mine ? gMotion.walkIns : cw::LineWalkInTally{};
-    WalkInPose const w = mine ? WalkInPoseSums() : WalkInPose{};
+    engine::scene_pose::WalkInTotals const w = mine ? engine::scene_pose::WalkInSums() : engine::scene_pose::WalkInTotals{};
     return std::format(", \"walkInMode\": \"{}\", \"walkIns\": {}, \"walkInsCarried\": {}, \"walkInsStood\": {}, \"walkInsAsMade\": {}, "
                        "\"walkInsNoMark\": {}, \"walkInsWayShort\": {}, \"walkInsWayLong\": {}, \"walkInsNoCarry\": {}, "
-                       "\"walkInOnSpotS\": {:.2f}, \"walkInOnSpotFootCm\": {:.0f}, \"walkInStandS\": {:.2f}",
+                       "\"walkInOnSpotS\": {:.2f}, \"walkInOnSpotFootCm\": {:.0f}, \"walkInStandS\": {:.2f}, \"walkInGuards\": {}, "
+                       "\"walkInGuardS\": {:.2f}",
         WalkInMode(), t.walks, t.carried, t.stood, t.authored, t.noMark, t.wayShort, t.wayLong, t.noCarry, w.onSpotS, w.onSpotFootUnits,
-        w.standS);
+        w.standS, w.guards, w.guardS);
 }
 
 // The summary's audit fields (AuditJson) and the records' `motion` (tools/scene_audit.py's pose-jump rule): the sequels' names.
