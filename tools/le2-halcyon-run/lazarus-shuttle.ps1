@@ -5,11 +5,12 @@
 # -CalibrationKey owner, launch.ps1), replayed tracked hands; Shepard walked by tools/steer-common.ps1.
 #
 #   tools\le2-halcyon-run\lazarus-shuttle.ps1 -Holder <you> [-Phases fixture,ls90,ls95,ls100,ls110] [-Base <career>\Save_0001.pcsav]
-#       [-Slot 95] [-God] [-Tag what]
+#       [-Slot 95] [-State 90|100] [-God] [-Tag what]
 #
 # Phases (each answer in steer.txt, the console's in it too, the mod's lines since the start in log.txt):
-#   fixture  tools/le2-halcyon-run/lazarus-fixture.py --state 90 of the base save, written as <career>\Save_00<Slot>.pcsav (never
-#            over a file; restore.ps1 moves it aside at the end), loaded with load.ps1, the drawn world awaited (game-watch.ps1).
+#   fixture  tools/le2-halcyon-run/lazarus-fixture.py --state <State> of the base save (90 by default; 100: Shepard by Miranda's
+#            SFXPointOfInterest_3, for ls100 and ls110 alone), written as <career>\Save_00<Slot>.pcsav (never over a file;
+#            restore.ps1 moves it aside at the end), loaded with load.ps1, the drawn world awaited (game-watch.ps1).
 #   ls90     the view north, Shepard walked up to the door (the corridor's end), A with the door selected (interact's line names
 #            SFXDoor_13). Pass: `mevr plot int 477` 95 (the door's Opened set it).
 #   ls95     the pistol drawn by the holsters' own draw and held by the replayed right grip, Shepard walked into the bay, the
@@ -25,6 +26,7 @@ param(
     [string[]]$Phases = @('fixture', 'ls90', 'ls95', 'ls100', 'ls110'),
     [string]$Base = 'John_32_Vanguard_261126_4c6fa39\Save_0001.pcsav',
     [ValidateRange(90, 99)][int]$Slot = 95,
+    [ValidateSet(90, 100)][int]$State = 90,
     [int]$FightS = 240,
     [switch]$God,
     [ValidatePattern('^[A-Za-z0-9_-]*$')][string]$Tag = 'beta9'
@@ -96,7 +98,7 @@ try {
         $name = 'Save_{0:0000}.pcsav' -f $Slot
         $target = Join-Path (Join-Path $saves $career) $name
         if (Test-Path -LiteralPath $target) { throw "$target is there: pick another -Slot (never over a save)" }
-        $made = & python -I (Join-Path $W 'tools\le2-halcyon-run\lazarus-fixture.py') (Join-Path $saves $Base) $target --state 90 2>&1
+        $made = & python -I (Join-Path $W 'tools\le2-halcyon-run\lazarus-fixture.py') (Join-Path $saves $Base) $target --state $State 2>&1
         Steer-Note ("fixture: " + ($made -join ' '))
         if ($LASTEXITCODE -ne 0) { throw 'the fixture was not written' }
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'load.ps1') -Holder $Holder -Save (Join-Path $career $name) 2>&1 |

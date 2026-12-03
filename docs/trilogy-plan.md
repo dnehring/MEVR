@@ -1758,6 +1758,11 @@ These unblock the most: almost every other entry gets smaller once they land.
   no stop, the audit clean); the ledge itself only synthetic so far (Wrex at Fist's read Shepard as seated in both launches, ME2's
   path had no drop). Left: a ledge in the game (ME3's Avina platform next), Anoleis's step under ME1's trailing eyes (the eyes'
   height, an owner's question), the headset.
+- **Done since (2026-12-03, the owner's report 2026-11-29-204442):** a conversation the load guard left on the 3D screen goes into
+  the world once the world is settled (core `cw::DecideAfterLoad`; `[Cinematics] worldAfterLoad`), ME2 and ME3 alike; a seat cut
+  that moves the view under 2 cm makes no dip. V on ME2 by script: Lazarus's shuttle after Miranda's talk and its movie, seated in
+  first person 2 s in (docs/systems/conversations-world.md "The screen to the world after a movie"). ME3's rides after a movie not
+  run; the headset check owed.
 
 #### T50 Audio: two ears, and sounds placed where they are [G37, G38]
 - **State:** LE1 done · LE2 n/a (two ears) / build (placement) · LE3 n/a / build (audit 2026-11-27)

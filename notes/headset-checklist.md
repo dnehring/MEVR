@@ -371,6 +371,10 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   in-world.md section 20.1a): does Jacob keep the light he had on foot all through the talk, no cyan cast and no bright rim that
   jumps at each new line? A/B: `[Cinematics] worldLighting = 1` (the director's). Claude checks a snapshot pair across a cut first.
   ME1 (Liara on Eden Prime) is only measured so far: the log's `convo: Liara's light:` lines say what changes there.
+- [ ] 2026-12-03 ME2, Lazarus's shuttle after Miranda's talk and its movie, first person (session: First person dialogue
+  fine-tuning; docs/systems/conversations-world.md "The screen to the world after a movie"): the conversation starts on the 3D
+  screen and about 2 s in goes into the shuttle under one fade, you in Shepard's seat facing Miranda and Jacob. Is 2 s on the
+  screen too long, is your seated height right, and is there only the one fade? Seen on the fake headset 2026-12-03.
 - [ ] 2026-12-02 ME1, Ashley's (or Liara's, Kaidan's) squad chat on the Normandy, first person (session: First person dialogue
   fine-tuning; docs/systems/conversations-world.md "First person until the acted-on line"): the chat is first person; a romance
   line where she touches Shepard fades once to the 3D screen, and the rest stays there with Shepard and her together on their

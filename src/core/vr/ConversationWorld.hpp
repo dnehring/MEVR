@@ -1301,6 +1301,28 @@ struct SeatPlaceFacts {
     double riseUnits = 0.0;    // and up or down
 };
 bool SeatAtScenePlace(SeatPlaceFacts const& facts, OpeningLimits const& limits = {});
+
+// The screen to the world after a movie (the sequels; the owner's report 2026-11-29-204442, ME2's Lazarus shuttle: "when I'm in
+// the actual shuttle it should go into first person"). A conversation the game opens with under 3 s on foot before it, or with a
+// movie, a load or a GUI between, is left on the 3D screen by the load guard: holding one the game opened around a load stopped
+// the load after it (the docking officer's, ME3, 2026-11-19 and -20). It goes into the world once that can't be so: only one the
+// load guard alone left there (not the presence or acted-on rules), in the world the player last stood in on foot (a save's load
+// or a level change makes another: never), once no streamed level is still loading or being shown and the world has been drawn
+// without a break for `drawnS`, `sinceOpenS` into the conversation. Not finite: wait.
+struct AfterLoadFacts {
+    bool guardOnly = false;   // on the 3D screen by the load guard alone
+    bool sameWorld = false;   // the world of the last stretch on foot
+    bool streaming = false;   // a streamed level wanted loaded and not loaded, or wanted shown and not shown
+    double drawnS = 0.0;      // the world drawn without a break this long (game/WorldDrawn)
+    double sinceOpenS = 0.0;  // the conversation's age
+};
+struct AfterLoadLimits {
+    double drawnS = 2.0;
+    double sinceOpenS = 2.0;
+};
+enum class AfterLoad { Never, Wait, Hand };
+AfterLoad DecideAfterLoad(AfterLoadFacts const& facts, AfterLoadLimits const& limits = {});
+char const* Name(AfterLoad verdict);
 // The view's scale for a seat's move: the player's standing eye (metres) over his standing head above the floor (units, his
 // place's `headAbovePlace` plus the cylinder's half height), in units of the drawn world; 1 when either is unknown; 0.7..1.4.
 double SeatScale(double eyeM, double unitsPerMeter, double standAboveFloorUnits);

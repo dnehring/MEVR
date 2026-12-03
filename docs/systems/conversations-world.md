@@ -849,9 +849,40 @@ was elsewhere left him crouched 8 m from Jacob, unable to walk there.
 - **The rule**: while a wheel (`engine::adapter::IsFootOrWheelMode`) is open over a stretch on foot, the stretch goes on
   (`gOnFootSinceMs` kept, `gLastFootRunMs` growing); a wheel opened with no stretch on foot before it starts none. The things that
   need the player truly on foot (the armed publish, the foot's place and eyes) still ask for game mode 0.
-- **Not changed**: a real movie before a conversation (the shuttle, report 204442) still leaves it on the screen; the handover from
-  the screen to the world after the movie is not built. Our own wheels (the left hand's, the squad's at the right hand) keep game
-  mode 0 and never broke the stretch.
+- **Not changed**: a real movie before a conversation (the shuttle, report 204442) still opens it on the screen; since 2026-12-03 it
+  goes into the world once the world is settled (the next section). Our own wheels (the left hand's, the squad's at the right hand)
+  keep game mode 0 and never broke the stretch.
+
+## The screen to the world after a movie (the sequels; 2026-12-03, report 2026-11-29-204442)
+
+- **The report**: ME2's Lazarus shuttle, "when I'm in the actual shuttle it should go into first person". The log: Miranda's
+  conversation in the shuttle bay ended, 0.1 s on foot, a 14 s movie (game mode 8), then `procer_vixen_shuttle_d` opened in the
+  same world with no load: the guard above left it on the 3D screen to its end, so the seat and ride rules never ran.
+- **The rule** (core `cw::DecideAfterLoad`, unit-tested; `StepAfterLoad` in game/SequelConversationWorld): a conversation the
+  guard alone left on the screen (not the presence or acted-on rules, not one held by hand) goes into the world under the host's
+  dip once the world is the one of the last tick on foot (WorldInfo and its index: a save's load or a level change makes another,
+  and then never), no streamed level is still loading or being shown (`WorldInfo.StreamingLevels`: `bShouldBeLoaded` without a
+  `LoadedLevel`, or `bShouldBeVisible` without `bIsVisible`), the world has been drawn without a 1.5 s break for 2 s
+  (game/WorldDrawn) and the conversation is 2 s old. The opening then runs as any other's, as a Cut (the place on foot is from
+  before the movie): his place, the eyes from his head facing the conversation's owner, the seat rule (`worldSeatAtMark`) and what
+  he stands on (RideBase) from there; the director's depth of field off as for a conversation begun on foot (DepthOfFieldHold sends
+  it only while the world is drawn). The opening's held view on foot is never shown for it (it is from before the movie).
+- **Why the waits**: holding a conversation the game opened around a load stopped the load after it (the docking officer's, ME3,
+  2026-11-19 and -20, mechanism [verify]: the held view while the hub still streamed). Another world is a load; a level still
+  streaming and a world not drawn are a load in progress.
+- **Key** `[Cinematics] worldAfterLoad` (1; 0: on the screen to its end, the rule before). Logs `conversation world: conversation
+  N: on the 3D screen at N s, the world to follow when settled: waits for <a streamed level: X (loading) | the world not drawn for
+  2 s yet | ...>`, `... the world is settled N s into it (...): from the 3D screen into the world, first person (worldAfterLoad)`,
+  `... stays on the 3D screen: another world than the last one on foot`; the summary's `"afterLoad": true`; `mevr convo`'s count.
+- **The seat's dip when the view is there already**: a seat cut whose view move is under 2 cm makes no dip (`SeatDip`; log `the
+  seat's view move is N m (the view at his seat already): no dip`) unless the seat also takes the player to the scene's place. The
+  shuttle's opening is taken while Shepard sits, so its seat cut moved the view 0.00 m and dipped again 0.45 s after the opening's.
+- **Check** (fake headset, 2026-12-03): a state-100 fixture of a Lazarus save (`lazarus-fixture.py <save> <Save_0095> --state 100`),
+  loaded by `mevr load <career> Save_0095 95 0` (load.ps1's identity check timed out on it though the load had finished), `mevr
+  convo world on`, then `lazarus-shuttle.ps1 -Phases ls100,ls110`. Seen: `procer_vixen_shuttle_d` began on the screen, went into
+  the world 2.0 s in (the same world, nothing streaming), an opening Cut 13.2 m and 42 m down from the shuttle bay, seated, held
+  56.5 s, the summary's `"afterLoad": true`; the snapshots show the shuttle's cabin, Miranda and Jacob seated across, the wheel.
+- **Not covered**: ME1 (its guard is its own; no ME1 scene is known to open after a movie in the same world).
 
 ## First person until the acted-on line (all three games; 2026-12-02, the owner's choice, report 2026-11-29-173718)
 

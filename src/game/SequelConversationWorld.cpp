@@ -222,6 +222,10 @@ struct Settings {
     // player's place, the seat's dip takes the player there, the view at Shepard's seated eyes facing as he faces. 0: he sits where
     // the player stands (the rule of 2026-11-21 for every seat). [Cinematics] worldSeatAtMark.
     bool seatAtMark = true;
+    // The load guard's conversation into the world once the world is settled after a movie (cw::DecideAfterLoad; the owner's report
+    // 2026-11-29-204442, ME2's Lazarus shuttle). 0: it stays on the 3D screen to its end (the rule before 2026-12-03).
+    // [Cinematics] worldAfterLoad.
+    bool afterLoad = true;
 };
 std::optional<bool> gStartPlaceOverride;  // `mevr convo startplace player|scene|auto` over [Cinematics] worldStartPlace
 std::optional<bool> gSeatAtMarkOverride;  // `mevr convo seatmark on|off|auto` over [Cinematics] worldSeatAtMark
@@ -249,6 +253,13 @@ bool gFootSettledAtStart = false;
 // conversation follows a 13 s cutscene and was left on the 3D screen as if a load had opened it).
 bool gOnlyScenesSinceFoot = false;
 bool gDofBackOwed = false;
+// The world of the last tick on foot and its index (a save's load or a level change makes another: cw::DecideAfterLoad's sameWorld),
+// and since when the world has been drawn without a break of 1.5 s (game/WorldDrawn: a director's shot without Shepard in it
+// draws no part of him; a loading screen draws nothing).
+ue3::Object* gFootWorld = nullptr;
+int gFootWorldIndex = -1;
+std::uint64_t gDrawnSinceMs = 0;
+unsigned gAfterLoadHandovers = 0;
 
 // The session's override from the console: -1 the file's, 0 off, 1 on.
 int gOverride = -1;
@@ -297,6 +308,11 @@ struct Conversation {
     // Citadel's load never finished (2026-11-19, two runs of two). Held: none of the below is published.
     bool skipped = false;
     bool byHand = false;  // held in the world by `mevr convo world on` (the presence rules then only log)
+    // On the 3D screen by the load guard alone (not the presence or acted-on rules): cw::DecideAfterLoad may hand it to the world
+    // (`handedOver`: under a dip, the opening a Cut to his place); `afterLoadWhy` the last wait's reason (logged when it changes).
+    bool guardOnly = false;
+    bool handedOver = false;
+    std::string afterLoadWhy;
     bool placed = false;         // the player's place taken
     bool early = false;          // held at the view on foot while the opening settles (published, not placed yet)
     bool headWait = false;       // the opening waits for his mesh to follow the stage's teleport (logged once)
@@ -583,6 +599,7 @@ void RefreshSettings() {
         gSettings.startPlaceScene = gStartPlaceOverride.value_or(std::wstring_view(place) != L"player");
     }
     gSettings.seatAtMark = gSeatAtMarkOverride.value_or(metres(L"worldSeatAtMark", 1.0, 0.0, 1.0) != 0.0);
+    gSettings.afterLoad = metres(L"worldAfterLoad", 1.0, 0.0, 1.0) != 0.0;
     // ME1's walking keys and limits (game/ConversationWorld's LoadSettings: worldMove 0..1, worldMoveLeashM 0..20, worldMoveSpeedMS
     // 0.2..4, worldMoveClearM 0..3, worldMoveTriggers 0..1); hard-coded on the sequels until research/97.
     gSettings.move = metres(L"worldMove", 1.0, 0.0, 1.0) != 0.0;
@@ -1531,9 +1548,10 @@ void End(conversation_world::Link const& link, char const* why) {
         // ME1's per-scene summary with the live audit (research/98): tools/conversation-session.py reads it as ME1's `convo: summary`.
         ue3::Object* const data = gC.controller != nullptr && ue3::runtime::IsAlive(gC.controller) ? ConversationData(gC.controller) : nullptr;
         log::Info("conversation world: summary {{\"name\": \"{}\", \"why\": \"{}\", \"seconds\": {:.1f}, \"world\": true, \"opening\": \"{}\", "
-                  "\"markM\": {:.2f}, \"cuts\": {}, \"playerWalkedM\": {:.2f}, \"audit\": {}}}",
+                  "\"afterLoad\": {}, \"markM\": {:.2f}, \"cuts\": {}, \"playerWalkedM\": {:.2f}, \"audit\": {}}}",
             JsonText(data != nullptr ? ue3::runtime::FullName(data) : std::string()), JsonText(why),
-            static_cast<double>(GetTickCount64() - gC.startMs) / 1000.0, cw::Name(gC.opening), gC.markUnits / 100.0,
+            static_cast<double>(GetTickCount64() - gC.startMs) / 1000.0, cw::Name(gC.opening), gC.handedOver ? "true" : "false",
+            gC.markUnits / 100.0,
             AuditSerial() == gC.serial ? AuditCuts() : 0u, gC.walkedUnits / 100.0, AuditSerial() == gC.serial ? AuditJson() : std::string("null"));
     }
     {
@@ -1622,6 +1640,17 @@ ue3::FieldRef gPawnCrouched{"Engine.Pawn", "bIsCrouched", ue3::kEveryGame};
 // frame (game/BodyBase); getting up the same way back. `what` and `serial` name the scene for the log; the move goes to `offset`.
 std::uint32_t SeatPlaceTick(cw::SeatPlaceState& seat, ue3::Object* pawn, ik::Vec3 const& head, double h, double dt, ue3::Vector& offset,
     char const* what, std::uint32_t serial);
+// The last seat cut's move of the view (units), and the move below which it needs no dip: the view is at his seat already (an
+// opening taken while he sat: the shuttle after its movie, 2026-12-03, where a 0.00 m move dipped 0.45 s after the opening's own
+// dip). No dip within one space; a seat that also takes the player to the scene's place (SeatToScenePlace) keeps its dip.
+double gSeatViewMoveUnits = 0.0;
+constexpr double kSeatNoDipUnits = 2.0;
+std::uint32_t SeatDip(std::uint32_t cut, bool placeMoved, char const* what, std::uint32_t serial) {
+    if (cut == 0 || placeMoved || gSeatViewMoveUnits >= kSeatNoDipUnits) return cut;
+    log::Info("conversation world: {} {}: the seat's view move is {:.2f} m (the view at his seat already): no dip", what, serial,
+        gSeatViewMoveUnits / 100.0);
+    return 0;
+}
 
 // The seat is the scene's (core cw::SeatAtScenePlace; the owner, 2026-12-01, Jacob's meeting on Lazarus: "a fade to black transition
 // so that we can be placed exactly where Jacob needs us to be placed"). Called at the seat's cut down, whose dip covers it: when the
@@ -1705,9 +1734,10 @@ void StepSeatTick(ue3::Object* pawn, std::uint64_t now) {
     if (!gSeatFollow) {
         ik::Vec3 const headRel{head->x - at->x, head->y - at->y, head->z - at->z};
         std::uint32_t const seatsBefore = gC.seatPlace.seats;
+        unsigned const movesBefore = gC.seatMoves;
         std::uint32_t const cut = SeatPlaceTick(gC.seatPlace, pawn, headRel, h, dt, gC.eyeOffset, "conversation", gC.serial);
         if (cut != 0 && gC.seatPlace.seats > seatsBefore) SeatToScenePlace(pawn, headRel);  // the seat's dip covers the move
-        gCutSerial += cut;
+        gCutSerial += SeatDip(cut, gC.seatMoves != movesBefore, "conversation", gC.serial);
         return;
     }
     cw::SeatStep const step = cw::StepSeat(gC.seat, cw::Vec3{head->x, head->y, head->z}, h,
@@ -1751,6 +1781,7 @@ std::uint32_t SeatPlaceTick(cw::SeatPlaceState& seat, ue3::Object* pawn, ik::Vec
     offset.y += static_cast<float>(step.move.y);
     offset.z += static_cast<float>(step.move.z);
     double const len = std::sqrt(step.move.x * step.move.x + step.move.y * step.move.y + step.move.z * step.move.z);
+    gSeatViewMoveUnits = len;
     log::Info("conversation world: {} {}: Shepard is {} (his head {:.2f} m above his place): the view goes {} in one move under a dip "
               "({:.2f} m, {:.2f} m {}, scale {:.2f}){}", what, serial, down ? "in his seat" : "up", h / 100.0, down ? "down" : "up", len / 100.0,
         std::abs(step.move.z) / 100.0, step.move.z < 0 ? "down" : "up", scale,
@@ -3114,7 +3145,9 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
         gM.seatMs = now;
         if (apart < 40.0 || SeatHolding(gM.seat, gM.seatPlace)) {
             if (std::optional<ik::Vec3> const head = ShepardSceneHead(pawn); head && !gSeatFollow) {
-                gCutSerial += SeatPlaceTick(gM.seatPlace, pawn, ik::Vec3{head->x - at->x, head->y - at->y, head->z - at->z}, head->z - at->z, seatDt, gM.eyeOffset, "moment", gM.serial);
+                gCutSerial += SeatDip(SeatPlaceTick(gM.seatPlace, pawn, ik::Vec3{head->x - at->x, head->y - at->y, head->z - at->z},
+                                          head->z - at->z, seatDt, gM.eyeOffset, "moment", gM.serial),
+                    false, "moment", gM.serial);
             } else if (head) {
                 double const h = head->z - at->z;
                 cw::SeatStep const step = cw::StepSeat(gM.seat, cw::Vec3{head->x, head->y, head->z}, h,
@@ -3394,6 +3427,79 @@ void ActedOnToScreen(conversation_world::Link const& link, ue3::Object* conversa
     }
 }
 
+// The streamed levels of the player's world that are still loading or being shown (cw::AfterLoadFacts::streaming); ReflectCheck's
+// rows: CheckLe2CaptureRig (ME2), CheckLe3MountedGun (ME3).
+ue3::FieldRef gStreamingLevels{"Engine.WorldInfo", "StreamingLevels", ue3::kEveryGame};
+ue3::ClassRef gLevelStreamingClass{"Engine.LevelStreaming", ue3::kEveryGame};
+ue3::FieldRef gStreamPackage{"Engine.LevelStreaming", "PackageName", ue3::kEveryGame};
+ue3::FieldRef gStreamLoaded{"Engine.LevelStreaming", "LoadedLevel", ue3::kEveryGame};
+ue3::FieldRef gStreamShouldLoad{"Engine.LevelStreaming", "bShouldBeLoaded", ue3::kEveryGame};
+ue3::FieldRef gStreamShouldShow{"Engine.LevelStreaming", "bShouldBeVisible", ue3::kEveryGame};
+ue3::FieldRef gStreamVisible{"Engine.LevelStreaming", "bIsVisible", ue3::kEveryGame};
+
+// The first streamed level still loading or being shown ("" none); nullopt when the list can't be read (then: wait).
+std::optional<std::string> StreamingNow(ue3::Object* world) {
+    auto const list = world != nullptr ? gStreamingLevels.ElementsOf(world, 4096) : std::nullopt;
+    if (!list || list->stride != sizeof(ue3::Object*)) return std::nullopt;
+    ue3::Reflection& r = ue3::runtime::Get();
+    for (int i = 0; i < list->count; ++i) {
+        ue3::Object* const level = *static_cast<ue3::Object**>(list->At(i));
+        if (level == nullptr || !r.IsAlive(level) || !ue3::IsA(level, gLevelStreamingClass)) continue;
+        auto const shouldLoad = gStreamShouldLoad.ReadBool(level);
+        auto const shouldShow = gStreamShouldShow.ReadBool(level);
+        auto const visible = gStreamVisible.ReadBool(level);
+        auto const loadedAt = gStreamLoaded.Read<ue3::Object*>(level);
+        if (!shouldLoad || !shouldShow || !visible || !loadedAt) return std::nullopt;
+        bool const loaded = *loadedAt != nullptr && r.IsAlive(*loadedAt);
+        if ((*shouldLoad && !loaded) || (*shouldShow && !*visible)) {
+            auto const name = gStreamPackage.Read<ue3::Name>(level);
+            return std::format("{} ({})", name ? r.ToString(*name) : std::string("a level"), *shouldLoad && !loaded ? "loading" : "being shown");
+        }
+    }
+    return std::string();
+}
+
+// A conversation the load guard alone left on the 3D screen goes into the world once the world is settled (cw::DecideAfterLoad; the
+// owner's report 2026-11-29-204442: ME2's Lazarus shuttle opens 0.1 s after a 14 s movie, in the same world, with no load). The
+// opening then runs as any other's from here, a Cut (the place on foot is from before the movie): his place under the host's dip
+// from the screen, his seat by the seat rule.
+void StepAfterLoad(ue3::Object* controller, std::uint64_t now) {
+    if (!gSettings.afterLoad || controller == nullptr) return;
+    ue3::Object* const world = gActorWorldInfo.Read<ue3::Object*>(controller).value_or(nullptr);
+    cw::AfterLoadFacts facts;
+    facts.guardOnly = true;
+    facts.sameWorld = world != nullptr && world == gFootWorld && ue3::runtime::Get().IndexOf(world) == gFootWorldIndex;
+    std::optional<std::string> const streaming = StreamingNow(world);
+    facts.streaming = !streaming || !streaming->empty();
+    facts.drawnS = gDrawnSinceMs != 0 ? static_cast<double>(now - gDrawnSinceMs) / 1000.0 : 0.0;
+    facts.sinceOpenS = static_cast<double>(now - gC.startMs) / 1000.0;
+    cw::AfterLoad const verdict = cw::DecideAfterLoad(facts);
+    if (verdict == cw::AfterLoad::Never) {
+        gC.guardOnly = false;
+        log::Info("conversation world: conversation {}: stays on the 3D screen: {}", gC.serial,
+            world == nullptr ? "the world isn't known" : "another world than the last one on foot (a save's load or a level change)");
+        return;
+    }
+    if (verdict == cw::AfterLoad::Wait) {
+        std::string const why = !streaming ? std::string("the streamed levels can't be read")
+                                : !streaming->empty() ? "a streamed level: " + *streaming
+                                : facts.drawnS < cw::AfterLoadLimits{}.drawnS ? std::string("the world not drawn for 2 s yet")
+                                                                              : std::string("not 2 s into it yet");
+        if (why != gC.afterLoadWhy) {
+            gC.afterLoadWhy = why;
+            log::Info("conversation world: conversation {}: on the 3D screen at {:.1f} s, the world to follow when settled: waits for {}",
+                gC.serial, facts.sinceOpenS, why);
+        }
+        return;
+    }
+    gC.skipped = false;
+    gC.handedOver = true;
+    ++gAfterLoadHandovers;
+    log::Info("conversation world: conversation {}: the world is settled {:.1f} s into it (the same world as on foot, nothing streaming, "
+              "drawn {:.1f} s): from the 3D screen into the world, first person (worldAfterLoad); the opening a Cut to his place",
+        gC.serial, facts.sinceOpenS, facts.drawnS);
+}
+
 void Tick(conversation_world::Link const& link) {
     // A tick that holds no view in the world says so to the host's floor lock (StepHeldHeight says the word when one is held).
     struct HeldWordEnd {
@@ -3415,8 +3521,15 @@ void Tick(conversation_world::Link const& link) {
     engine::conversation_hooks::SetMoveTrackProvider(WorldWanted() && gSourceOn ? &OnMoveTrack : nullptr);
     auto const mode = controller != nullptr ? player::GameMode(controller) : std::nullopt;
     bool const conversationMode = mode && engine::adapter::IsConversationMode(*mode);
+    if (world_drawn::Now(1500)) {
+        if (gDrawnSinceMs == 0) gDrawnSinceMs = GetTickCount64();
+    } else {
+        gDrawnSinceMs = 0;
+    }
     if (mode && *mode == 0) {
         if (auto const at = player::Location(player::Pawn(controller))) gFoot = {true, *at, GetTickCount64()};
+        gFootWorld = gActorWorldInfo.Read<ue3::Object*>(controller).value_or(nullptr);
+        gFootWorldIndex = gFootWorld != nullptr ? ue3::runtime::Get().IndexOf(gFootWorld) : -1;
         if (ue3::Object* const local = gLocalPlayer.Read<ue3::Object*>(controller).value_or(nullptr)) {
             if (auto const plane = gNearClip.Read<float>(local); plane && std::isfinite(*plane) && *plane > 0.0f && *plane < 50.0f) {
                 gFootNear = *plane;  // the player's plane on foot (a conversation's is a metre or more)
@@ -3520,6 +3633,7 @@ void Tick(conversation_world::Link const& link) {
             gC.skipped = true;
             ++gNoPlaceScreens;
         }
+        gC.guardOnly = gC.skipped && !noPlace && !actedOn;
         if (actedOn) {
             if (!gC.skipped) ++gActedOnConversations;  // counted where it would have been held
             gC.skipped = true;
@@ -3528,9 +3642,12 @@ void Tick(conversation_world::Link const& link) {
             noPlace      ? "none of its lines acts on the player (the presence table): no place for the player, on the 3D screen"
             : actedOn    ? "someone acts on Shepard in one of its lines (the acted-on table, the census's other-actor kind: a kiss, a "
                            "hug, a blow, a grab, a fall): on the 3D screen, the whole conversation"
-            : gC.skipped ? "the game opened it around a load (not 3 s on foot before it): left on the 3D screen"
+            : gC.skipped ? (gSettings.afterLoad ? "the game opened it around a load (not 3 s on foot before it): on the 3D screen until "
+                                                   "the world is settled (worldAfterLoad)"
+                                                 : "the game opened it around a load (not 3 s on foot before it): left on the 3D screen")
                          : "shown in the world, first person");
     }
+    if (gC.skipped && gC.guardOnly && !gC.byHand) StepAfterLoad(controller, now);
     if (gC.skipped) return;
     // The director's lighting withheld from the conversation's first tick (game/SceneLighting): each line's lighting key falls at
     // its start, and switched off once the player was placed (1.7 s in) the first line's light had been set and stayed.
@@ -3569,7 +3686,7 @@ void Tick(conversation_world::Link const& link) {
                     log::Info("conversation world: conversation {}: his head bone stands {:.0f} units from his pawn (the stage's teleport, "
                               "the mesh not posed there yet): the opening waits for it", gC.serial, headOff);
                 }
-                if (gFootPov.valid) {
+                if (gFootPov.valid && !gC.handedOver) {  // after a movie the view on foot is from before it
                     gC.held = gFootPov.location;
                     gC.facing = ue3::Rotator{0, gFootPov.rotation.yaw, 0};
                     gC.fov = gFootPov.fov;
@@ -3589,7 +3706,7 @@ void Tick(conversation_world::Link const& link) {
         if (static_cast<double>(now - gC.startMs) < settleMs) {
             // The stage's first placements settle; meanwhile the view on foot is held (ME1's armed opening: no frame of the
             // director's first shot, no 3D screen).
-            if (gFootPov.valid) {
+            if (gFootPov.valid && !gC.handedOver) {
                 gC.held = gFootPov.location;
                 gC.facing = ue3::Rotator{0, gFootPov.rotation.yaw, 0};
                 gC.fov = gFootPov.fov;
@@ -3656,7 +3773,7 @@ void Tick(conversation_world::Link const& link) {
         }
         // ME1's opening rule: where the player stood against where the stage put Shepard.
         cw::OpeningFacts facts;
-        facts.known = gFoot.valid && now - gFoot.ms < 10000;
+        facts.known = gFoot.valid && now - gFoot.ms < 10000 && !gC.handedOver;  // after a movie: another space (a Cut)
         double const dx = pawnAt->x - gFoot.pawn.x, dy = pawnAt->y - gFoot.pawn.y;
         facts.markUnits = std::sqrt(dx * dx + dy * dy);
         facts.riseUnits = pawnAt->z - gFoot.pawn.z;
@@ -3726,7 +3843,7 @@ void Tick(conversation_world::Link const& link) {
         if (gC.opening == cw::Opening::Cut) ++gCutSerial;  // another space: the player is put at his mark under a dip (ME1's)
         gC.stepMs = now;
         // Only for a conversation begun after 3 s on foot (not one the game opens around a load, the docking officer's).
-        if (gSettings.dofOff && gFootSettledAtStart) {
+        if (gSettings.dofOff && (gFootSettledAtStart || gC.handedOver)) {  // handed over: the world drawn (DepthOfFieldHold waits for it too)
             gDofBackOwed = false;
             gDof.Off("a conversation held in the world (the director's depth of field blurs the room)");
         }
@@ -4302,7 +4419,7 @@ std::string Console(std::string_view args) {
     return refused + std::format("conversations in the world (the sequels' module, " MEVR_GAME_NAME_A "): {} ({}); people kept {}; near plane kept {} "
                        "({} writes); source hooks: placement {} ({} calls, {} withheld), move track {} ({} calls, {} withheld); this "
                        "session: {} conversations with no place for the player on the 3D screen ({} by the presence rules at the "
-                       "opening), {} where someone acts on Shepard; moments {} held, {} without a "
+                       "opening), {} where someone acts on Shepard, {} from the screen into the world after a movie (worldAfterLoad); moments {} held, {} without a "
                        "track of Shepard's, {} with his pawn hidden, {} not from the player's view, {} where someone acts on him, {} remote shots on "
                        "the 3D screen{}; now: "
                        "{}; last: {}",
@@ -4310,7 +4427,7 @@ std::string Console(std::string_view args) {
         gSettings.stay ? "on" : "off", gSettings.nearPlane ? "on" : "off", gNearWrites,
         engine::conversation_hooks::Installed() ? "in" : "not in", hooks.placements, hooks.kept,
         engine::conversation_hooks::MoveTrackInstalled() ? "in" : "not in", hooks.trackMoves, hooks.trackKept,
-        gNoPlaceScreens + gPresenceScreens, gPresenceScreens, gActedOnConversations,
+        gNoPlaceScreens + gPresenceScreens, gPresenceScreens, gActedOnConversations, gAfterLoadHandovers,
         gMomentsHeld, gMomentsNoTrack, gMomentsHidden, gMomentsNotFromView, gActedOnMoments, gMomentsRemote,
         gM.on ? std::format(" (moment {} {}, {:.2f} m walked)", gM.serial, gM.provisional ? "waiting for a track" : "held",
                     gM.walkedUnits / 100.0)

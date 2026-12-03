@@ -2689,6 +2689,21 @@ bool SeatAtScenePlace(SeatPlaceFacts const& facts, OpeningLimits const& limits) 
     return facts.flatUnits > limits.stayUnits && std::abs(facts.riseUnits) <= limits.riseMaxUnits;
 }
 
+AfterLoad DecideAfterLoad(AfterLoadFacts const& facts, AfterLoadLimits const& limits) {
+    if (!facts.guardOnly || !facts.sameWorld) return AfterLoad::Never;
+    if (facts.streaming || !std::isfinite(facts.drawnS) || !std::isfinite(facts.sinceOpenS)) return AfterLoad::Wait;
+    return facts.drawnS >= limits.drawnS && facts.sinceOpenS >= limits.sinceOpenS ? AfterLoad::Hand : AfterLoad::Wait;
+}
+
+char const* Name(AfterLoad verdict) {
+    switch (verdict) {
+    case AfterLoad::Never: return "never";
+    case AfterLoad::Wait: return "wait";
+    case AfterLoad::Hand: return "hand over";
+    }
+    return "?";
+}
+
 double SeatScale(double eyeM, double unitsPerMeter, double standAboveFloorUnits) {
     if (!(std::isfinite(eyeM) && eyeM > 0.5 && eyeM < 2.6 && std::isfinite(unitsPerMeter) && unitsPerMeter > 0.0 &&
             std::isfinite(standAboveFloorUnits) && standAboveFloorUnits > 50.0)) {

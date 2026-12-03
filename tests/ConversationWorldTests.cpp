@@ -1481,6 +1481,25 @@ void TestEyes() {
         CHECK(!cw::SeatAtScenePlace(cw::SeatPlaceFacts{true, 800.0, 0.0}, wide));  // the limits are the opening's
     }
 
+    // The screen to the world after a movie (report 2026-11-29-204442, ME2's Lazarus shuttle): only a conversation the load guard
+    // alone left on the screen, in the same world, once nothing streams and the world has been drawn 2 s, 2 s into it.
+    {
+        auto decide = [](bool guardOnly, bool sameWorld, bool streaming, double drawnS, double sinceS) {
+            return cw::DecideAfterLoad(cw::AfterLoadFacts{guardOnly, sameWorld, streaming, drawnS, sinceS});
+        };
+        CHECK(decide(true, true, false, 2.0, 2.0) == cw::AfterLoad::Hand);     // the shuttle after its movie
+        CHECK(decide(true, true, false, 1.9, 9.0) == cw::AfterLoad::Wait);     // the world not drawn long enough
+        CHECK(decide(true, true, false, 9.0, 1.0) == cw::AfterLoad::Wait);     // too early in the conversation
+        CHECK(decide(true, true, true, 9.0, 9.0) == cw::AfterLoad::Wait);      // a streamed level still loading
+        CHECK(decide(true, false, false, 9.0, 9.0) == cw::AfterLoad::Never);   // another world: a save's load (the docking officer)
+        CHECK(decide(false, true, false, 9.0, 9.0) == cw::AfterLoad::Never);   // the presence or acted-on rules put it there
+        CHECK(decide(true, true, false, std::nan(""), 9.0) == cw::AfterLoad::Wait);
+        cw::AfterLoadLimits slow;
+        slow.drawnS = 5.0;
+        CHECK(cw::DecideAfterLoad(cw::AfterLoadFacts{true, true, false, 4.0, 9.0}, slow) == cw::AfterLoad::Wait);
+        CHECK(std::string(cw::Name(cw::AfterLoad::Hand)) == "hand over");
+    }
+
     // A seat is a place (research/76 Q2 (a)): nothing moves while he sits down; once his head holds still the view goes there in
     // one move (scaled to the player's size), and back the same way once he stands again.
     {

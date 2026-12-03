@@ -7,6 +7,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 2 and 3, first-person conversations: a conversation that starts right after a movie now continues in first
+  person.** It used to stay on the 3D screen to its end (Lazarus's shuttle ride with Miranda and Jacob). It now starts on the
+  screen and moves into first person under one fade once the world is drawn and nothing is still loading. You sit in Shepard's
+  seat. `[Cinematics] worldAfterLoad = 0` keeps the old behaviour.
+
 ## 0.5.0 (2026-12-03)
 
 - **Fixed (Mass Effect 2): the galaxy map in the CIC.** Its disc is now Mass Effect 1's size (it was a small circle), objects
