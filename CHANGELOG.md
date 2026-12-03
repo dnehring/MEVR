@@ -7,6 +7,8 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+## 0.5.0 (2026-12-03)
+
 - **Fixed (Mass Effect 3): grabbing a ladder's bars did nothing; only the sides worked.** A grip anywhere on the ladder now
   climbs it, bars or sides, and the label at the ladder says "Grip ladder" (A doesn't climb ladders in VR). Your drawn hand no
   longer stops on bars that aren't there.
@@ -114,8 +116,6 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   included, is walked into a circle around you any more; they stay where the scene put them, as in Mass Effect 1. And a video
   call with someone far away (the Illusive Man after Freedom's Progress) now plays on the 3D screen instead of leaving you facing
   an empty room. Not yet checked in the game.
-
-## 0.5.0 (2026-11-28)
 
 - **Mass Effect 2 and 3, as a beta.** The sequels now play much more like Mass Effect 1: casting a power no longer moves the
   body you see, Mass Effect 3's melee and hit cameras stay in first person, your shields and ammo ride on your wrist and gun in
