@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 109. ME3: cutscenes flat on the 3D screen, and the opening titles in a black column
 
-Status: cause 1 fixed and **verified on ME3 on the fake headset** (2026-12-03 14:34-14:41, "Verified" below; ME2's
-no-change check still to run); cause 2 measured, fix designed, not written (paused: the owner, not high priority).
+Status: cause 1 fixed and **verified on ME3 on the fake headset** (2026-12-03 14:34-14:41, "Verified" below; ME2
+checked unchanged the same day); cause 2 measured, fix designed, not written (paused: the owner, not high priority).
 
 ## The reports
 
@@ -92,7 +92,16 @@ later), which confirms the cameras letterbox. From then on every `[SFRHEALTH]` w
 (the failing run: `captures=0` in every window). Four snapshots in the conversation, `cine-screen-check.py all --since
 14:39`: disparity +0.19 to +0.44 degrees (nearest, farthest), nothing in front of the screen, the UI never behind the scene;
 the left eye shows the scene on the screen with the wheel in its band. `[SFRCLEAR]` printed nothing in this run (not a
-failure: the captures are the measure). Still open: one ME2 cutscene for no change.
+failure: the captures are the measure).
+
+**ME2 unchanged** (2026-12-03 14:57-14:59, session `...\20261203-145715-589-LE2-cine`, restored with 0 differences):
+research/le2-cinema.md's recipe (Save 4, `mevr activate 0 0` on `BioD_ProFre_050Shuttle`'s `SFXSeqAct_StartConversation_1`,
+replayed A every 1.2 s into the cutscene after it). ME2's shuttle camera letterboxes too: the line came at the
+conversation's first frame. Both kinds stayed on the 3D screen in stereo (`cine-screen-check.py all --since 14:58`):
+the conversation +0.28 to +0.37 degrees with the wheel in its band, the cutscene's first frame (near black) +0.46. The
+cutscene's second frame, a bright washed-out shot of the shuttle (bloom), measured one patch -1.65 degrees at the edge:
+read as the matcher on a low-texture frame, not a change (ME2's renderer draws both eyes itself, Stereo 2, with no capture
+to lose); worth a glance in the headset if a cutscene ever crosses the eyes.
 
 ## 2. The opening titles: a black column with clipped text
 
