@@ -54,6 +54,10 @@ struct Pieces {
     XrVector3f leftElbow{};
     XrVector3f rightIndex1{};
     XrVector3f rightIndex2{};
+    // Shepard's drawn right forearm (the same frame): the squad wheel's omni-tool watch sits on it (plugin/PowerWheel, 2026-12-03).
+    bool rightArmValid = false;
+    XrVector3f rightWrist{};
+    XrVector3f rightElbow{};
     std::uint64_t sequence = 0;  // set by Publish
     std::uint64_t timeMs = 0;    // GetTickCount64 when published
 };

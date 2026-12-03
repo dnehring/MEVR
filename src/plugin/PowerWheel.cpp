@@ -6,6 +6,7 @@
 
 #include "core/Log.hpp"
 #include "core/vr/Controllers.hpp"
+#include "core/vr/HudPieces.hpp"
 #include "core/vr/ArmOverlay.hpp"
 #include "core/vr/InteractLabel.hpp"
 #include "core/vr/OverlayPlacement.hpp"
@@ -415,18 +416,43 @@ int LockLayer(Frame const& frame, XrCompositionLayerQuad const** out, int capaci
     return 1;
 }
 
-// The omni-tool watch's place on the right wrist: where the HUD's wrist piece sits on the left ([Hud] wristOffset's default,
-// HudPieces: 6 cm up the forearm, 5 cm down the handle, 3 cm out over the back of the wrist, in the grip's axes) mirrored for the
-// right hand (OpenXR's grip +X is the user's right for both hands: the back of the right hand is +X). Its face looks out of the
-// back of the wrist, turned part way to the eyes so it reads, the strap along the forearm (+Y toward the elbow).
-constexpr XrVector3f kWatchOffset{0.03f, 0.06f, 0.05f};
+// The omni-tool watch's place on the right wrist (OpenXR's grip +X is the user's right for both hands: the back of the right hand
+// is +X). Its face looks out of the back of the wrist, turned part way to the eyes so it reads, the forearm its up.
+// The owner (2026-12-03): the left wrist's power selector's design language, "tied to the wrist and the wrist locations". The
+// left wheel's light leaves from the game's omni-tool display at the back of the left hand (game/PowerWheel measures it about
+// (-1.8, 0, 1.6) cm from the left grip in its frame); the watch is its mirror on the right: on Shepard's drawn right wrist when
+// the mod sends it (hud_pieces::Pieces::rightArmValid; the first in-game shots had it at the controller, beside the drawn hand),
+// kWatchUpArmM from the wrist bone toward the elbow and kWatchOutM out over the back of the wrist (the grip's +X, square to the
+// forearm), the forearm its up; else that mirrored offset at the right grip, lifted out of the hand.
+constexpr XrVector3f kWatchOffset{0.03f, 0.0f, 0.016f};
 constexpr float kWatchTowardEyes = 0.45f;
-XrPosef WatchPose(XrPosef const& grip, XrVector3f head, bool headValid) {
-    XrVector3f const shift = Rotate(grip.orientation, kWatchOffset);
+constexpr float kWatchUpArmM = 0.01f;
+constexpr float kWatchOutM = 0.035f;
+struct DrawnForearm {
+    XrVector3f wrist{};
+    XrVector3f elbow{};
+};
+XrPosef WatchPose(XrPosef const& grip, XrVector3f head, bool headValid, std::optional<DrawnForearm> const& arm) {
     XrPosef pose;
-    pose.position = {grip.position.x + shift.x, grip.position.y + shift.y, grip.position.z + shift.z};
-    XrVector3f const back = Rotate(grip.orientation, {1.0f, 0.0f, 0.0f});
-    XrVector3f const along = Rotate(grip.orientation, {0.0f, 1.0f, 0.0f});
+    XrVector3f back = Rotate(grip.orientation, {1.0f, 0.0f, 0.0f});
+    XrVector3f along = Rotate(grip.orientation, {0.0f, 1.0f, 0.0f});
+    if (arm) {
+        XrVector3f a{arm->elbow.x - arm->wrist.x, arm->elbow.y - arm->wrist.y, arm->elbow.z - arm->wrist.z};
+        float const length = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+        a = {a.x / length, a.y / length, a.z / length};
+        float const d = back.x * a.x + back.y * a.y + back.z * a.z;
+        XrVector3f b{back.x - a.x * d, back.y - a.y * d, back.z - a.z * d};
+        float const bn = std::sqrt(b.x * b.x + b.y * b.y + b.z * b.z);
+        if (bn > 1e-3f) {
+            back = {b.x / bn, b.y / bn, b.z / bn};
+        }
+        along = a;
+        pose.position = {arm->wrist.x + a.x * kWatchUpArmM + back.x * kWatchOutM, arm->wrist.y + a.y * kWatchUpArmM + back.y * kWatchOutM,
+            arm->wrist.z + a.z * kWatchUpArmM + back.z * kWatchOutM};
+    } else {
+        XrVector3f const shift = Rotate(grip.orientation, kWatchOffset);
+        pose.position = {grip.position.x + shift.x, grip.position.y + shift.y, grip.position.z + shift.z};
+    }
     XrVector3f normal = back;
     if (headValid) {
         XrVector3f eye{head.x - pose.position.x, head.y - pose.position.y, head.z - pose.position.z};
@@ -544,11 +570,22 @@ int SquadPowersLayer(Frame const& frame, XrCompositionLayerQuad const** out, int
     std::optional<XrPosef> watchPose;
     mevr::vr::controllers::State const controllers = mevr::vr::controllers::Latest();
     if (controllers.active && controllers.right.gripValid) {
-        watchPose = WatchPose(controllers.right.grip, frame.head, frame.headValid);
+        std::optional<DrawnForearm> arm;
+        if (vr::hud_pieces::Pieces const pieces = vr::hud_pieces::Latest();
+            pieces.size == sizeof(vr::hud_pieces::Pieces) && pieces.rightArmValid) {
+            float const dx = pieces.rightElbow.x - pieces.rightWrist.x;
+            float const dy = pieces.rightElbow.y - pieces.rightWrist.y;
+            float const dz = pieces.rightElbow.z - pieces.rightWrist.z;
+            float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (std::isfinite(length) && length > 0.12f && length < 0.50f) {  // a forearm, not a stale or broken pose
+                arm = DrawnForearm{pieces.rightWrist, pieces.rightElbow};
+            }
+        }
+        watchPose = WatchPose(controllers.right.grip, frame.head, frame.headValid, arm);
         pw::Vec2 const seen =
             frame.headValid ? pw::SeenInPlane(view.pose, frame.head, watchPose->position) : pw::InPlane(view.pose, watchPose->position);
         wheel.source = pw::Vec2{seen.x * pixelsPerM, seen.y * pixelsPerM};
-        sourceFrom = "the omni-tool watch on the right wrist";
+        sourceFrom = arm ? "the omni-tool watch on Shepard's drawn right forearm" : "the omni-tool watch at the right controller";
     } else if (view.hand.x != 0.0f || view.hand.y != 0.0f) {
         wheel.source = pw::Vec2{view.hand.x * pixelsPerM, view.hand.y * pixelsPerM};
         sourceFrom = "the console's hand";

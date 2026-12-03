@@ -257,8 +257,8 @@ void TestPickNearest() {
 }
 
 // The weapons' band (2026-12-03): after the powers, each side's weapons on its own side, beyond the powers with room between (the
-// powers' rings scaled down and the wheel as much wider, so the powers keep their size in the room); the stick picks only powers,
-// the hand reaching out picks a weapon; no weapons: the layout as before.
+// powers' rings scaled down and the wheel as much wider, so the powers keep their size in the room); the stick part way picks a
+// power and held at the rim a weapon, the hand reaching out picks a weapon; no weapons: the layout as before.
 void TestWeapons() {
     spw::LayoutSettings const s;
     pw::TileSettings const tile;
@@ -321,7 +321,47 @@ void TestWeapons() {
         in.stickX = d.x;
         in.stickY = d.y;
         spw::Step(m, in, l.angles, spw::Settings{}, &centres);
-        CHECK(m.selected >= 0 && m.selected < l.powers);
+        CHECK(m.selected >= 0 && m.selected < l.powers);  // at the rim, but not held there yet: a power
+    }
+
+    // The stick's push depth (2026-12-03): part way a power, at the rim held stickRimHoldS a weapon in that direction, kept down
+    // to stickRim - stickRimRelease; a quick flick to the rim stays on the powers.
+    spw::Settings const st;
+    auto push = [&](std::size_t tile, float depth, double time) {
+        pw::Vec2 const d{std::cos(l.angles[tile] * 3.14159265f / 180.0f), std::sin(l.angles[tile] * 3.14159265f / 180.0f)};
+        in.time = time;
+        in.stickX = d.x * depth;
+        in.stickY = d.y * depth;
+        spw::Step(m, in, l.angles, st, &centres);
+        return m.selected;
+    };
+    for (std::size_t w = 7; w < 12; ++w) {
+        double const t0 = 10.0 * static_cast<double>(w);
+        in.stickX = in.stickY = 0.0f;
+        in.time = t0;
+        spw::Step(m, in, l.angles, st, &centres);
+        CHECK(push(w, 0.7f, t0 + 0.1) < l.powers);
+        CHECK(l.side[static_cast<std::size_t>(m.selected)] == l.side[w]);  // the power on the weapon's side
+        CHECK(push(w, 1.0f, t0 + 0.2) < l.powers);                         // a flick to the rim: still the power
+        CHECK(push(w, 1.0f, t0 + 0.2 + st.stickRimHoldS) == static_cast<int>(w));
+        CHECK(push(w, 0.85f, t0 + 0.6) == static_cast<int>(w));            // eased back a little: still out there
+        CHECK(push(w, 0.7f, t0 + 0.7) < l.powers);                         // part way again: the powers
+    }
+    // No weapons: the rim is just the powers.
+    {
+        spw::Machine pm;
+        spw::Input pin;
+        pin.allowed = true;
+        pin.openAsked = true;
+        pin.stickTiles = plain.powers;
+        spw::Step(pm, pin, plain.angles, st);
+        pin.openAsked = false;
+        pin.stickX = 1.0f;
+        for (double t = 0.0; t < 1.0; t += 0.1) {
+            pin.time = t;
+            spw::Step(pm, pin, plain.angles, st);
+            CHECK(pm.selected >= 0 && pm.selected < plain.powers && !pm.stickOuter);
+        }
     }
 
     // One squadmate: the powers round the wheel, the weapons centred at the top; weapons on both sides with powers on one: split.

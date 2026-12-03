@@ -88,12 +88,13 @@ struct WheelView {
 void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view);
 
 // The omni-tool watch on the right wrist while the squad's wheel is up (the owner, 2026-12-03: the light "needs to look like it's
-// coming from an omni wrist watch to have the same UX"): the squad wheel's light source as a device of its own, on a small square
-// canvas the host lays on the back of the right wrist (plugin/PowerWheel): the strap's two ends running off along the forearm,
-// a cut-cornered housing, a round face of the omni-tool's orange light with a turning bezel of ticks, rings of arcs, a hot core,
-// and a flare at each new pick, as the left hand's omni-tool display projects the power wheel.
+// coming from an omni wrist watch to have the same UX"; "borrow the design language from the Omni tool and just do like almost the
+// wrist segment"): the squad wheel's light source as the omni-tool gauntlet's wrist segment, drawn from ME1's own gauntlet, on a
+// small square canvas the host lays on Shepard's drawn right forearm (plugin/PowerWheel): gold hard-light slabs along the arm,
+// the upright oval ring across the wrist with its panelled band, circuit cells and sparks inside, a hot core the light leaves
+// from, and a flare at each new pick, as the left hand's omni-tool display projects the power wheel.
 inline constexpr unsigned kWatchCanvas = 256;
-inline constexpr float kWatchWidthM = 0.075f;  // its width in the room (the strap's ends included)
+inline constexpr float kWatchWidthM = 0.075f;  // its width in the room (the slabs' ends included)
 struct WatchView {
     float open = 1.0f;          // 0..1: powering up as the wheel opens
     float time = 0.0f;          // seconds (the turning rings, the breathing core)

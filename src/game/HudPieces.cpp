@@ -78,6 +78,7 @@ std::string gBodyWhy = "not looked for yet";
 // A cross-check for snapshots: the right wrist from SpaceBases, and the engine's own GetBoneLocation of the index's second
 // joint, in tracking space.
 int gRightWristBone = -1;
+int gRightElbowBone = -1;  // with the right wrist: the squad wheel's watch on the drawn right forearm
 std::uint64_t gIndex2Key = 0;
 XrVector3f gRightWrist{};
 std::optional<XrVector3f> gIndex2Native;
@@ -117,6 +118,7 @@ void FillBody(hp::Pieces& pieces, bool onFoot) {
                 gBody.rightIndex1 = BoneNamed(*skeleton, "RightIndexFinger1");
                 gBody.rightIndex2 = BoneNamed(*skeleton, "RightIndexFinger2");
                 gRightWristBone = BoneNamed(*skeleton, "RightWrist");
+                gRightElbowBone = BoneNamed(*skeleton, "RightElbow");
                 gIndex2Key = gBody.rightIndex2 >= 0 ? skeleton->keys[static_cast<std::size_t>(gBody.rightIndex2)] : 0;
             }
             log::Info("hud pieces: the omni-tool tap's bones: LeftWrist {}, LeftElbow {}, RightIndexFinger1 {}, RightIndexFinger2 {}{}",
@@ -139,6 +141,11 @@ void FillBody(hp::Pieces& pieces, bool onFoot) {
                 pieces.bodyValid = true;
                 if (auto const rw = gRightWristBone >= 0 ? sk::BoneLocation(mesh, gRightWristBone, sk::Space::World) : std::nullopt) {
                     gRightWrist = engine::ToTracking(*frame, *rw);
+                    if (auto const re = gRightElbowBone >= 0 ? sk::BoneLocation(mesh, gRightElbowBone, sk::Space::World) : std::nullopt) {
+                        pieces.rightWrist = gRightWrist;
+                        pieces.rightElbow = engine::ToTracking(*frame, *re);
+                        pieces.rightArmValid = true;
+                    }
                 }
                 // The engine's own answer once a second (two ProcessEvents): it agreed to 0.01 mm on the fake headset (2026-11-05).
                 static std::uint64_t nativeMs = 0;

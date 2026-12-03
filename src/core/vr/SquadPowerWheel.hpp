@@ -112,6 +112,14 @@ struct Settings {
     float keepDeg = 6.0f;      // a pick changes only when another tile is nearer by this (the stick's direction)...
     float keepM = 0.012f;      // ...or by this (the hand over the tiles' centres)
     float stickPick = 0.5f;    // the right stick pushed past this picks by its direction
+    // The stick's push depth reaches the weapons' band (the owner, 2026-12-03: "the weapons could also be selected via right
+    // analog stick ... so we don't have to physically move our hands all the way over"): part way picks a power, pushed to the
+    // rim (past stickRim) and held there stickRimHoldS it reaches out into the weapons beyond, by direction; it stays out
+    // there until the push drops below stickRim - stickRimRelease. The hold keeps a thumb that slams to the rim on the powers
+    // for a moment, so a quick flick still picks a power.
+    float stickRim = 0.92f;
+    float stickRimRelease = 0.10f;
+    float stickRimHoldS = 0.25f;
 };
 struct Input {
     double time = 0.0;
@@ -123,7 +131,8 @@ struct Input {
     pw::Vec2 hand;           // the right palm's offset from the wheel's centre in its plane (metres)
     float stickX = 0.0f;     // the right stick (+ right, + forward)
     float stickY = 0.0f;
-    int stickTiles = -1;     // the stick picks among the first this many entries (Layout::powers); -1 every one
+    int stickTiles = -1;     // part way the stick picks among the first this many entries (Layout::powers), at the rim among
+                             // the rest (the weapons); -1: every one by direction, no rim
 };
 enum class Event : std::uint8_t {
     None,
@@ -144,6 +153,8 @@ struct Machine {
     bool aArmed = false;       // A let go since it opened: the next press is this wheel's (a press held from before isn't)
     bool stickPicked = false;  // the current pick came from the stick...
     pw::Vec2 stickHand;        // ...with the hand here: the hand picks again only once it moves on from there
+    double stickRimSince = -1.0;  // the stick has been at the rim since (-1: not at the rim)
+    bool stickOuter = false;      // the stick reaches the weapons' band (Settings::stickRim)
     std::uint32_t serial = 0;  // + 1 at each opening
     char const* why = "";      // the last Refused's or Cancelled's reason
 };

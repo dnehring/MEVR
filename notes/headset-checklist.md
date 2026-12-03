@@ -284,11 +284,13 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
 - [ ] 2026-12-03 **The squad's weapons on that wheel, and its omni-tool watch** (docs/systems/powers.md "The squadmates' weapons
   on the same wheel"), every game. Open the squad's wheel: (1) each squadmate's weapons in a band beyond their powers: roomy
   enough, and different enough from the powers? Is the one they hold (orange edge and bar) clear? (2) Reach out to a weapon:
-  does it light without passing a power on the way? The stick should only light powers. (3) A on a weapon: does the squadmate
+  does it light without passing a power on the way? The right stick: part way lights a power, pushed to the rim and held a
+  quarter second lights the weapon beyond it; does the depth feel right, and does a quick flick still land on a power? (3) A on a weapon: does the squadmate
   switch (ME1 with Shepard's gun out and away; ME2; ME3), the game run again, the wheel close? A on the one in hand: a red flash.
-  (4) The watch on the right wrist: does it sit on the back of the wrist (not inside it, not floating), turn readably toward
-  you, and does the light read as coming from it as the hand moves? Its place is [Hud] wristOffset's default mirrored, untuned
-  on the right hand. Claude alone, not yet: no game run (offline previews and unit tests only).
+  (4) The watch, now the omni-tool's wrist segment (gold slabs, the upright ring): does it read as part of the gauntlet, sit on
+  Shepard's drawn right forearm (not inside it, not floating), turn readably toward you, and does the light read as coming from
+  it as the hand moves? Claude alone (2026-12-03, ME2 fake headset): the wheel, the weapons' band and the watch drawn; the first
+  watch sat at the controller beside the drawn hand, moved onto the drawn forearm since.
 - [ ] 2026-12-02 **ME2: individual cooldowns** (docs/systems/powers.md "Individual cooldowns on ME2 and ME3", research/107; on by
   default, `[PowerWheel] individualCooldowns`): in a fight with a biotic or tech class, cast one power and at once another: does
   the second cast, each recharging on its own (the wheel's tiles, the wrist's ring per gesture)? Does combat feel too generous

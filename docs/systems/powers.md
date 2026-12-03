@@ -274,24 +274,34 @@ but three; and the blast landing a moment after the dash, not as it lands.
   across the top). The look is apart from the powers': dark smoked glass, thin steel lines, bright corner ticks, our gun
   silhouette (`power_icons` Pistol .. Smg, `pw::WeaponIcon`) over a short name, a steel rail with end dots just inside each
   side's band, no light cone; the weapon in hand edged in the omni-tool's orange with a bar on its outer edge; lit, the powers'
-  cyan (`DrawWeaponTile`). The hand reaching out to a weapon lights it (`PickNearest`); the stick picks only powers
-  (`Input::stickTiles`). **A on a weapon** switches the squadmate to it by the game's own order (`squad_weapons::GiveWeapon` with
+  cyan (`DrawWeaponTile`). The hand reaching out to a weapon lights it (`PickNearest`); **the right stick reaches them by its
+  push depth** (the owner, 2026-12-03: "the weapons could also be selected via right analog stick ... so we don't have to
+  physically move our hands all the way over"; he chose depth over a trigger toggle or a relayout): part way it picks a power by
+  direction, pushed past `stickRim` 0.92 and held there `stickRimHoldS` 0.25 s it reaches out into the weapons beyond, by
+  direction among them, and stays there down to 0.82 (`stickRimRelease`); a quick flick to the rim stays on the powers
+  (`Input::stickTiles` = the powers' count, `Machine::stickOuter`; `TestWeapons`). **A on a weapon** switches the squadmate to it by the game's own order (`squad_weapons::GiveWeapon` with
   its new `ok`: ME1's `SquadOrderEquipWeapon` then `ApplyTacticalOrders` or `ChangeToQuickSlot`, the sequels'
   `OrderWeaponSwitch`), the pause given back first, one order per opening as with powers; the weapon in hand refuses ("already
   holds it") with the red flash. The left trigger stays the game's own weapon wheel. Console `mevr squadpowers pick n` reaches a
   weapon too (the roster names them `weapon`); log `squad power wheel: ordered the squad's power wheel's Shotgun for Garrus: ...`;
   snapshot tiles with `"weapon"`, `"type"`, `"inHand"`. Offline: `squad-weapons*.png`.
   **Its light comes from an omni-tool watch on the right wrist** (the owner, 2026-12-03: "the power source where the light
-  emanates (like the omni tool) needs to look like it's coming from an omni wrist watch to have the same UX"): the host draws a
-  watch (`draw::DrawWatch`, its own 256 px canvas and swapchain `squadwatch`, 7.5 cm wide) while the wheel is up: hard-light
-  strap ends along the forearm, a cut-cornered housing, a round face of the omni-tool's orange with a turning bezel of ticks,
-  rings of arcs and a breathing core, powering up with the wheel and flaring cyan at each pick. It sits where the HUD's wrist
-  piece sits on the left ([Hud] wristOffset's default mirrored: 3 cm over the back of the right wrist, 6 cm up the forearm, 5 cm
-  down the handle), its face out of the back of the wrist turned 45% toward the eyes (`WatchPose`); the wheel's light is drawn
+  emanates (like the omni tool) needs to look like it's coming from an omni wrist watch to have the same UX"; then "borrow the
+  design language from the Omni tool and just do like almost the wrist segment"): the host draws the omni-tool gauntlet's wrist
+  segment (`draw::DrawWatch`, its own 256 px canvas and swapchain `squadwatch`, 7.5 cm wide) while the wheel is up, drawn from
+  ME1's own gauntlet (`mevr omnitool on` on the fake headset; ME2's draws nothing, research/106): two gold hard-light slabs along
+  the forearm with hot edges and grooves, the upright oval ring across the wrist, its band panelled with sparks, its inside dark
+  glass with circuit cells lighting in turn, and a hot core the light leaves from, powering up with the wheel and flaring cyan at
+  each pick. It sits on Shepard's drawn right forearm when the mod sends it (`hud_pieces::Pieces::rightArmValid`, the RightWrist
+  and RightElbow bones after arm IK: 1 cm up from the wrist, 3.5 cm out over the back of the wrist, the forearm its up: the mirror of
+  where the left wheel's light leaves the game's omni-tool display, the owner: "tied to the wrist and the wrist locations"; the first
+  in-game shots had it at the controller, beside the drawn hand), else that mirrored offset at the right grip (3 cm out of the
+  back of the hand, 1.6 cm down the handle); its face out of the back of the wrist turned 45% toward the eyes
+  (`WatchPose`); the wheel's light is drawn
   from where the eyes see it on the wheel (`SeenInPlane`, the left wheel's way with the omni-tool's display), else the console's
-  hand, else the gap. Logs `squad power wheel: its light comes from the omni-tool watch on the right wrist`, `... the omni-tool
-  watch drawn on the right wrist at ...`. Offline: `watch*.png`. Not yet seen in the game or the headset
-  (notes/headset-checklist.md). The roster is each game's own (`power_wheel::SquadRoster`: ME1's behaviour's `m_powers`, trained, the power table's
+  hand, else the gap. Logs `squad power wheel: its light comes from the omni-tool watch on Shepard's drawn right forearm` (or `at
+  the right controller`), `... the omni-tool watch drawn on the right wrist at ...`. Offline: `watch*.png`. Seen in ME2 on the
+  fake headset (2026-12-03); not yet in the headset (notes/headset-checklist.md). The roster is each game's own (`power_wheel::SquadRoster`: ME1's behaviour's `m_powers`, trained, the power table's
   under a henchman suffix too, else left off with a log line; ME2's power manager with its evolved instances, an ammo power not
   dimmed for Shepard's gun; ME3's native powers), read every 0.25 s while open; the look is the power wheel's (dim when the game
   won't let it be used, each power's cooldown filling its tile from the bottom; the game is paused under the wheel, so it shows

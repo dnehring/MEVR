@@ -253,6 +253,8 @@ Event Step(Machine& m, Input const& in, std::vector<float> const& angles, Settin
         m.aArmed = !in.a;  // A already held when it opened orders nothing
         m.stickPicked = false;
         m.stickHand = {};
+        m.stickRimSince = -1.0;
+        m.stickOuter = false;
         m.why = "";
         ++m.serial;
         return Event::Opened;
@@ -284,14 +286,27 @@ Event Step(Machine& m, Input const& in, std::vector<float> const& angles, Settin
     int pick = m.selected;
     pw::PickSettings const byStick{0.0f, settings.keepDeg};
     pw::PickSettings const byHand{settings.deadZoneM, settings.keepDeg};
-    if (std::hypot(in.stickX, in.stickY) > settings.stickPick) {
-        // The stick by direction among the powers (the weapons share their sides' directions: the hand reaches out to those).
-        std::size_t const stickable =
-            in.stickTiles < 0 ? angles.size() : std::min(angles.size(), static_cast<std::size_t>(in.stickTiles));
-        std::vector<float> const stickAngles(angles.begin(), angles.begin() + static_cast<std::ptrdiff_t>(stickable));
-        int const current = m.selected < static_cast<int>(stickable) ? m.selected : -1;
+    float const push = std::hypot(in.stickX, in.stickY);
+    // The rim: pushed all the way and held there, the stick reaches out into the weapons' band (Settings::stickRim).
+    std::size_t const powers = in.stickTiles < 0 ? angles.size() : std::min(angles.size(), static_cast<std::size_t>(in.stickTiles));
+    bool const weapons = powers < angles.size();
+    if (!weapons || push < settings.stickRim - (m.stickOuter ? settings.stickRimRelease : 0.0f)) {
+        m.stickRimSince = -1.0;
+        m.stickOuter = false;
+    } else if (!m.stickOuter) {
+        if (m.stickRimSince < 0.0) {
+            m.stickRimSince = in.time;
+        }
+        m.stickOuter = in.time - m.stickRimSince >= settings.stickRimHoldS;
+    }
+    if (push > settings.stickPick) {
+        // The stick by direction: part way among the powers, at the rim among the weapons beyond them.
+        std::size_t const from = m.stickOuter ? powers : 0;
+        std::size_t const to = m.stickOuter ? angles.size() : powers;
+        std::vector<float> const stickAngles(angles.begin() + static_cast<std::ptrdiff_t>(from), angles.begin() + static_cast<std::ptrdiff_t>(to));
+        int const current = m.selected >= static_cast<int>(from) && m.selected < static_cast<int>(to) ? m.selected - static_cast<int>(from) : -1;
         int const byDirection = stickAngles.empty() ? -1 : pw::Pick({in.stickX, in.stickY}, stickAngles, current, byStick);
-        pick = byDirection >= 0 ? byDirection : m.selected;
+        pick = byDirection >= 0 ? byDirection + static_cast<int>(from) : m.selected;
         m.stickPicked = true;
         m.stickHand = in.hand;
     } else if (in.handValid) {
