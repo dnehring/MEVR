@@ -44,9 +44,31 @@ Status: open (2026-12-02). Not reproduced on the fake headset; a counter for the
   nothing (left eye on its last capture, the pair's tag held by `SourceTag`), at most ~1 s. Off until (1)-(3) are settled.
 - `[STEREODEAD] recovered` now says how many burst frames were held.
 
+## The owner's headset (2026-12-02 23:36-23:54, build 0.5.0+e9ae72043f, Virtual Desktop, a Quest 3)
+
+The owner saw the flicker on the start screen (3D screen, gm 7, mode 0) in both sessions below.
+- `[MEVR-LEFTEYE]`, the first session (23:36-23:37, about a minute of the start screen): 2 fallback frames in the first
+  second after the screen came up, then none; in gameplay 1 frame at the level's start. **Mechanism (1) is ruled out**, and
+  the gameplay NO-OP bursts don't take the fallback either (their captures still land).
+- `[CLEARMAP]` with `MELE2VR.ini [VR] Diagnostics = 1` (the second session, 23:52-23:54): the start screen's frame is 6 clears
+  every present (`@0 @0 @1 @64~ @65`: pass 0's pair and a single, pass 1's pair with the capture `~` at its second clear, a
+  single), never `CHANGED` after the first second. **Mechanism (2) is ruled out**: the capture lands on pass 0's composite.
+- Six snapshots of the live session over 21 s: the eyes' sources, the screen's two quads and the UI layer unchanged from
+  shot to shot (sources and quads 0.3-0.6 of 255, the UI layer byte-identical); the full eye views moved together with the
+  head. **No picture we produce jumps in one eye.**
+
+What is left is the presentation, frame by frame, of the start screen: `plugin/SequelCinema.cpp` submits it as two quads,
+`XR_EYE_VISIBILITY_LEFT` and `_RIGHT`, with the same pose and size and a crop rect per eye (`cine_screen::QuadsNow`), plus the
+UI's own quad 0.5 m in front (`uiForwardM`), over the backdrop's projection layer. Candidates: the left quad's rect or the
+layer set changing between frames (no log says), or the runtime's handling of a left-eye-only quad (Virtual Desktop; the
+fake headset's SteamVR never shows it). The dialogue wheel case fits only if its presentation shares the cause (its quad is
+`XR_EYE_VISIBILITY_BOTH`).
+
 ## Next
 
-1. The owner, with this build: the start screen for 30 s and the dialogue wheel once; read `[MEVR-LEFTEYE]`. Many
-   fallback frames in short runs on those screens and none in gameplay = cause (1) through (2): fix the capture point for
-   UI frames (or ME3's tolerance), then A/B. No fallback frames = the flicker is elsewhere (the 3D screen's left quad, its
-   crop or pose with the Quest 3's eyes): look there.
+1. Done (above): no fallback frames, a steady capture point.
+2. A per-second record of the screen's submission on ME2 (each eye's rect and pose, the layer count and kinds, frames the
+   screen was not drawn) and one more look at the start screen; or an A/B that draws the screen's two eyes as one stereo
+   projection layer instead of two eye-only quads, which separates our submission from the runtime's handling.
+3. `MELE2VR.ini [VR] Diagnostics` was turned on for this (backup `%LOCALAPPDATA%\MEVR\MELE2VR.ini.before-diagnostics`): put
+   it back to 0 when the investigation is done.
