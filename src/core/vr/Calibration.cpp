@@ -454,6 +454,22 @@ XrQuaternionf GunOrientation(XrQuaternionf const& grip, Stance const& stance) {
     return Normalize(Multiply(Normalize(grip), stance.trim));
 }
 
+Stance BlendHold(Stance const& oneHand, Stance const& twoHands, float t) {
+    float const w = std::isfinite(t) ? std::clamp(t, 0.0f, 1.0f) : 1.0f;
+    Stance out = twoHands;
+    XrQuaternionf const a = Normalize(oneHand.trim);
+    XrQuaternionf b = Normalize(twoHands.trim);
+    if (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0.0f) {
+        b = {-b.x, -b.y, -b.z, -b.w};  // the short way round
+    }
+    // Normalized lerp: the two holds are tens of degrees apart at most.
+    out.trim = Normalize({a.x + (b.x - a.x) * w, a.y + (b.y - a.y) * w, a.z + (b.z - a.z) * w, a.w + (b.w - a.w) * w});
+    out.line = {oneHand.line.x + (twoHands.line.x - oneHand.line.x) * w, oneHand.line.y + (twoHands.line.y - oneHand.line.y) * w,
+        oneHand.line.z + (twoHands.line.z - oneHand.line.z) * w};
+    out.eyeRelief = oneHand.eyeRelief + (twoHands.eyeRelief - oneHand.eyeRelief) * w;
+    return out;
+}
+
 Line SightLine(XrPosef const& grip, Stance const& stance) {
     Line line;
     XrVector3f const offset = Rotate(Normalize(grip.orientation), stance.line);

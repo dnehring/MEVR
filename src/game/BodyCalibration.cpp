@@ -9,6 +9,8 @@
 
 #include "engine/GameAdapter.hpp"
 #include "engine/SettingsFile.hpp"
+#include "game/HandCalibration.hpp"
+#include "game/SupportGrip.hpp"
 
 #include <Windows.h>
 
@@ -298,6 +300,12 @@ std::optional<cal::Stance> StanceFor(int weaponType) {
     }
     if (weaponType == 0) {
         return gValues.pistol;
+    }
+    // A shotgun one-handed (the owner, 2026-12-02: "necessary for biotic builds"): the pistol's hold, eased onto the rifle's as
+    // the left hand takes it (support_grip::Blend). The rifle's was measured shouldered with both hands, its wrist cocked: held
+    // out one-handed it pitched the barrel down. [Controls] shotgunOneHanded = 0: the rifle's always.
+    if (weaponType == 1 && gValues.rifle && gValues.pistol && hand_calibration::GetControls().shotgunOneHanded) {
+        return cal::BlendHold(*gValues.pistol, *gValues.rifle, static_cast<float>(support_grip::Blend()));
     }
     // No rifle stance (the rifle step not finished, 2026-10-22): the pistol's grip frame, so a long gun points where
     // this controller's grip points for the player rather than along the runtime's aim pose (9 degrees apart on the

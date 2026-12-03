@@ -155,6 +155,11 @@ struct Line {
 Line SightLine(XrPosef const& grip, Stance const& stance);
 // The gun's orientation for a grip orientation: grip * trim.
 XrQuaternionf GunOrientation(XrQuaternionf const& grip, Stance const& stance);
+// A gun held one-handed or with both hands (the owner, 2026-12-02: the shotgun one-handed for biotic builds pitched down,
+// held on the rifle's both-hands wrist): `twoHands` with its grip frame (`trim`), sight line (`line`) and eye relief taken
+// `t` of the way from `oneHand`'s (0: the one-handed hold, 1: the two-handed; clamped, the short way round). Everything
+// else (the eye, the foregrip, the hands line, the stock) is `twoHands`'.
+Stance BlendHold(Stance const& oneHand, Stance const& twoHands, float t);
 // The move (perpendicular to the line) that puts `point` on `line`, at most `maxLength` long.
 XrVector3f ShiftOntoLine(XrVector3f const& point, Line const& line, float maxLength);
 // Where `line` meets the plane through `planePoint` with normal `planeNormal`, if at least `minDistance`

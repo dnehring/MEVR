@@ -240,6 +240,13 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   points the barrel from the shoulder toward the left hand; the right controller only fires. The zone test still reads the real
   controller, so the anchor can't hold itself on. No stock point measured: nothing changes. Log `support grip: the stock on
   the shoulder` / `off the shoulder`. Every game (shared module). Tests: `ShoulderFrameOf` / `ShoulderGrip` in mevr-tests.
+- **A shotgun in one hand is held like the pistol** (`[Controls] shotgunOneHanded = 1`; the owner, 2026-12-02: one-handed
+  it pitched down, "necessary for biotic builds"). The long guns take the guided calibration's rifle stance, measured
+  shouldered with both hands, the right wrist cocked: held out alone, that frame pointed the barrel down. For a shotgun
+  `body_calibration::StanceFor` now gives `cal::BlendHold(pistol, rifle, support_grip::Blend())`: the pistol's grip frame,
+  sight line and eye relief one-handed, eased onto the rifle's over the support grip's 0.1 s blend as the left hand takes it.
+  The gun as drawn, the shot's ray (game/HandAim) and the sight's move all follow it. Needs both stances calibrated (without the
+  rifle's the long guns already borrow the pistol's). Assault and sniper rifles keep the rifle's hold. Test: `BlendHold`.
 
 ## The scope capture
 

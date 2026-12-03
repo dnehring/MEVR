@@ -10410,6 +10410,26 @@ void TestCalibration() {
         XrQuaternionf const gun = cal::GunOrientation(a.right.orientation, s);
         CHECK(cal::DirectionAngleDeg(cal::Rotate(gun, {0, 0, -1}), d) < 0.8f);
     }
+    // ---- A shotgun one-handed or with both hands (cal::BlendHold; the owner, 2026-12-02) ----
+    {
+        cal::Stance oneHand = s;
+        cal::Stance twoHands = s;
+        twoHands.trim = cal::Normalize(cal::Multiply(AxisAngle(1, 0, 0, 30.0), s.trim));  // the rifle's cocked wrist
+        twoHands.trim = {-twoHands.trim.x, -twoHands.trim.y, -twoHands.trim.z, -twoHands.trim.w};  // the same, the long way
+        twoHands.line = {0.0f, 0.10f, 0.0f};
+        twoHands.eyeRelief = 0.25f;
+        twoHands.hasLeft = true;
+        twoHands.stock = {0.18f, -0.20f, 0.05f};
+        oneHand.line = {0.0f, 0.06f, 0.0f};
+        cal::Stance const atOne = cal::BlendHold(oneHand, twoHands, 0.0f);
+        CHECK(cal::AngleDeg(atOne.trim, oneHand.trim) < 0.1f && std::abs(atOne.line.y - 0.06f) < 1e-6f);
+        CHECK(std::abs(atOne.eyeRelief - oneHand.eyeRelief) < 1e-6f && atOne.hasLeft && atOne.stock.x == 0.18f);
+        cal::Stance const atTwo = cal::BlendHold(oneHand, twoHands, 1.0f);
+        CHECK(cal::AngleDeg(atTwo.trim, twoHands.trim) < 0.1f && std::abs(atTwo.line.y - 0.10f) < 1e-6f);
+        cal::Stance const half = cal::BlendHold(oneHand, twoHands, 0.5f);  // halfway, the short way round
+        CHECK(std::abs(cal::AngleDeg(half.trim, oneHand.trim) - 15.0f) < 0.5f && std::abs(half.line.y - 0.08f) < 1e-6f);
+        CHECK(cal::AngleDeg(cal::BlendHold(oneHand, twoHands, 7.0f).trim, twoHands.trim) < 0.1f);  // clamped
+    }
     // The eye forced: the other one, flagged.
     cal::Stance const forced = cal::Solve(pistol, 0);
     CHECK(forced.valid && forced.eye == 0 && !forced.eyeMeasured);

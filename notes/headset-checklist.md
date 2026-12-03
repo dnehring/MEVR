@@ -1139,6 +1139,10 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   leaving should ease in about 0.15 s (`support grip: the stock on the shoulder` / `off the shoulder`), not pop. Say if the
   right hand looks pulled off the controller too far, or if `[Controls] shoulderStock = 0` feels better. Needs the guided
   calibration's rifle step (no stock point: nothing changes). ME2/ME3 share it (built, not run there).
+- [ ] The shotgun one-handed (the owner, 2026-12-02, biotic builds): hold it out in the right hand alone, pointed like the
+  pistol: the barrel is level with where the controller points, not pitched down, and shots land under the reticle. Take it
+  with the left hand: it eases onto the rifle's hold in about 0.1 s with no jump; let go and it eases back. Cast a power with
+  the left hand while it's held. `[Controls] shotgunOneHanded = 0` brings back the old hold. ME2/ME3 share it.
 
 ### The pistol in the hand from the grab (report 2026-11-29-172408-LE2; 2026-12-02; docs/systems/weapons.md "Body holsters")
 - [ ] ME2: draw the pistol from the right hip a few times, watching the hand: the gun is in it from the grab, with no
