@@ -582,6 +582,15 @@ void TestHand() {
             within = within && s.pos.z < -0.1f && s.pos.z > -0.6f && std::fabs(s.pos.x + 0.2f) < 0.12f && std::fabs(s.pos.y - 1.2f) < 0.12f;
         }
         CHECK(within);
+        // Faded in from the elbow, not cut there (the owner, 2026-12-02: "it stops at my elbow pretty harshly"): the light on the
+        // forearm's first 2.5 cm (z -0.12 to -0.145) is under a tenth of the same length's halfway down it (z -0.275 to -0.30).
+        float nearElbow = 0.0f, halfway = 0.0f;
+        for (vfx::Sprite const& s : lit.sprites) {
+            if (s.kind != vfx::SpriteKind::Point && s.kind != vfx::SpriteKind::Spark) continue;
+            if (s.pos.z <= -0.12f && s.pos.z > -0.145f) nearElbow += s.colour.a;
+            if (s.pos.z <= -0.275f && s.pos.z > -0.30f) halfway += s.colour.a;
+        }
+        CHECK(halfway > 1.0f && nearElbow < 0.1f * halfway);
     }
 }
 

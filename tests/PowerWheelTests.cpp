@@ -1293,6 +1293,103 @@ void TestLe2PowerType() {
         auto const* p = pw::FindLe2Power(label);
         CHECK(p != nullptr && p->aim == pw::Le2AimOfPowerType(pw::kLe2PowerTypeParty));
     }
+    // The owner's ME2 session, 2026-12-02: Shredder Ammo (ME2's AntiOrganicAmmo) and First Aid coached the push. The ammo is
+    // slapped onto the gun, First Aid held to the chest with the trigger; only what aims is pushed.
+    auto const* shredder = pw::FindLe2Power("AntiOrganicAmmo");
+    CHECK(shredder != nullptr && std::string(shredder->name) == "Shredder Ammo" && shredder->aim == pw::Aim::None);
+    CHECK(pw::SelfGestureByRule("AntiOrganicAmmo", true) == pw::SelfGesture::Gun);
+    auto const* aid = pw::FindLe2Power("FirstAid");
+    CHECK(aid != nullptr && aid->aim == pw::Aim::None && pw::SelfGestureByRule(aid->label, true) == pw::SelfGesture::ChestPress);
+    CHECK(pw::CoachFor(aid->aim, pw::SelfGestureByRule(aid->label, true)) == pw::Coach::ChestPress);
+    // The rule for what the table doesn't name: any ammo the gun, a party power the chest, an aimed power nothing (pushed).
+    CHECK(pw::SelfGestureByRule("InfernoAmmo", true) == pw::SelfGesture::Gun);
+    CHECK(pw::SelfGestureByRule("SomeDlcBuff", true) == pw::SelfGesture::Chest);
+    CHECK(pw::SelfGestureByRule("Shockwave", false) == pw::SelfGesture::None && pw::SelfGestureByRule(nullptr, false) == pw::SelfGesture::None);
+    CHECK(pw::SelfGestureByRule("Ammo", true) == pw::SelfGesture::Chest);  // the word alone isn't an ammo power's name
+    CHECK(pw::SelfGestureByRule("KF_Barrier", false) == pw::SelfGesture::Chest);  // the table wins
+}
+
+// First Aid's chest press (the owner, 2026-12-02: "hold it to our chest and then click like the trigger or grip button"): the hand
+// in the chest's zone, then the trigger's press casts at once, each press its own; a press off the chest is answered, never cast;
+// the grip closes the hand (never casts), the trigger doesn't.
+void TestChestPress() {
+    pw::SelfCastSettings const s;
+    pw::SelfCastInput in;
+    in.tracked = true;
+    in.open = true;
+    in.head.orientation = {0.0f, 0.0f, 0.0f, 1.0f};
+    in.head.position = {0.0f, 1.7f, 0.0f};
+    pw::SelfCastState st;
+    in.hand = {0.0f, 1.42f, -0.14f};  // on the chest
+    in.time = 0.0;
+    pw::SelfCastStep step = pw::StepSelfCast(st, pw::SelfGesture::ChestPress, in, s);
+    CHECK(step.entered && !step.cast && step.progress == 0.0f);
+    in.time = 1.0;  // held a second: no dwell cast
+    CHECK(!pw::StepSelfCast(st, pw::SelfGesture::ChestPress, in, s).cast);
+    CHECK(pw::LookFor(pw::SelfGesture::ChestPress, in, pw::ZoneFor(pw::SelfGesture::ChestPress, in)) == pw::SelfLook::InRange);
+    in.pressed = true;
+    in.time = 1.1;
+    step = pw::StepSelfCast(st, pw::SelfGesture::ChestPress, in, s);
+    CHECK(step.cast && !step.pressedAway && step.progress == 1.0f);
+    in.pressed = false;
+    in.time = 1.2;
+    CHECK(!pw::StepSelfCast(st, pw::SelfGesture::ChestPress, in, s).cast);
+    in.pressed = true;  // another press in the same stay: its own cast (cooling down, the caller refuses it)
+    in.time = 1.3;
+    CHECK(pw::StepSelfCast(st, pw::SelfGesture::ChestPress, in, s).cast);
+    // Not ready: no tick on the way in, but the press is still answered.
+    pw::SelfCastState cooling;
+    in.ready = false;
+    in.pressed = false;
+    in.time = 2.0;
+    CHECK(!pw::StepSelfCast(cooling, pw::SelfGesture::ChestPress, in, s).entered);
+    in.pressed = true;
+    in.time = 2.1;
+    CHECK(pw::StepSelfCast(cooling, pw::SelfGesture::ChestPress, in, s).cast);
+    in.ready = true;
+    // A press off the chest: answered (pressedAway), not cast.
+    pw::SelfCastState away;
+    in.hand = {0.25f, 1.1f, -0.45f};
+    in.time = 3.0;
+    step = pw::StepSelfCast(away, pw::SelfGesture::ChestPress, in, s);
+    CHECK(!step.cast && step.pressedAway);
+    // A press as the hand arrives counts (the zone is entered before the press is read).
+    in.hand = {0.0f, 1.42f, -0.14f};
+    in.time = 3.1;
+    CHECK(pw::StepSelfCast(away, pw::SelfGesture::ChestPress, in, s).cast);
+    // The grip in the zone closes the hand: no cast until it leaves and comes back.
+    pw::SelfCastState gripped;
+    in.pressed = false;
+    in.open = false;
+    in.time = 4.0;
+    pw::StepSelfCast(gripped, pw::SelfGesture::ChestPress, in, s);
+    in.open = true;
+    in.pressed = true;
+    in.time = 4.1;
+    CHECK(!pw::StepSelfCast(gripped, pw::SelfGesture::ChestPress, in, s).cast);
+    in.pressed = false;
+    in.hand = {0.0f, 1.0f, -0.5f};
+    in.time = 4.2;
+    pw::StepSelfCast(gripped, pw::SelfGesture::ChestPress, in, s);
+    in.hand = {0.0f, 1.42f, -0.14f};
+    in.time = 4.3;
+    pw::StepSelfCast(gripped, pw::SelfGesture::ChestPress, in, s);
+    in.pressed = true;
+    in.time = 4.4;
+    CHECK(pw::StepSelfCast(gripped, pw::SelfGesture::ChestPress, in, s).cast);
+    // An untracked hand never casts or answers.
+    pw::SelfCastState lost;
+    in.tracked = false;
+    in.time = 5.0;
+    step = pw::StepSelfCast(lost, pw::SelfGesture::ChestPress, in, s);
+    CHECK(!step.cast && !step.pressedAway);
+    // The chest's dwell gesture ignores a press (it's the chest press's only).
+    pw::SelfCastState dwell;
+    in.tracked = true;
+    in.time = 6.0;
+    CHECK(!pw::StepSelfCast(dwell, pw::SelfGesture::Chest, in, s).cast);
+    CHECK(pw::CoachLines(pw::Coach::ChestPress).line1[0] != '\0' && std::string(pw::Name(pw::Coach::ChestPress)) != "none");
+    CHECK(std::string(pw::Name(pw::SelfGesture::ChestPress)) != "none");
 }
 
 void TestXOwnership() {
@@ -1488,6 +1585,7 @@ int RunPowerWheelTests() {
     TestNoPowerAndGuns();
     TestSelfHolding();
     TestLe2PowerType();
+    TestChestPress();
     auto const* ammo = pw::FindLe2Power("DisruptorAmmo");
     CHECK(ammo != nullptr && ammo->aim == pw::Aim::None && pw::SelfGestureFor(ammo->label) == pw::SelfGesture::Gun);
     CHECK(pw::RequiredWeapon("DisruptorAmmo") == -1);

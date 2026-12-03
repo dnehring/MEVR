@@ -487,22 +487,35 @@ void DrawGesture(ImDrawList* dl, pw::Coach coach, ImVec2 c, float time, float al
         break;
     }
     case pw::Coach::Chest:
+    case pw::Coach::ChestPress:
     case pw::Coach::Raise: {
-        // The hand comes in to the chest (or up over the head), stays, and a ring fills while it's held.
+        // The hand comes in to the chest (or up over the head), stays, and a ring fills while it's held; for the chest press no
+        // hold: a trigger by the hand clicks (filled) and the ring is whole at once.
+        bool const press = coach == pw::Coach::ChestPress;
         ImVec2 const bustCentre{c.x + 10.0f, c.y + (coach == pw::Coach::Raise ? 36.0f : 20.0f)};
         Bust(dl, bustCentre, omni, 2.0f);
         ImVec2 const start{c.x - 52.0f, c.y + 64.0f};
-        ImVec2 const at = coach == pw::Coach::Chest ? ImVec2{bustCentre.x + 6.0f, bustCentre.y + 18.0f} : ImVec2{bustCentre.x + 6.0f, bustCentre.y - 88.0f};
+        ImVec2 const at = coach != pw::Coach::Raise ? ImVec2{bustCentre.x + 6.0f, bustCentre.y + 18.0f} : ImVec2{bustCentre.x + 6.0f, bustCentre.y - 88.0f};
         float const come = ease(t / 0.35f);
         ImVec2 const palm = Lerp(start, at, come);
         HandOutline(dl, palm, 0.42f, line, thick);
+        float const pressAt = 0.50f;
+        if (press && t > 0.35f) {
+            ImVec2 const trigger{palm.x - 24.0f, palm.y + 22.0f};
+            bool const clicked = t >= pressAt && t < pressAt + 0.14f;
+            if (clicked) {
+                dl->AddCircleFilled(trigger, 6.0f, cyan, 20);
+            } else {
+                dl->AddCircle(trigger, 6.0f, omni, 20, 2.0f);
+            }
+        }
         if (t > 0.35f) {
-            float const hold = std::clamp((t - 0.40f) / 0.30f, 0.0f, 1.0f);
+            float const hold = press ? (t >= pressAt ? 1.0f : 0.0f) : std::clamp((t - 0.40f) / 0.30f, 0.0f, 1.0f);
             float const r = 30.0f;
             dl->PathArcTo(palm, r, -kPi * 0.5f, -kPi * 0.5f + 2.0f * kPi * hold, 40);
             dl->PathStroke(hold >= 1.0f ? cyan : omni, 0, 3.0f);
             if (hold >= 1.0f) {
-                float const k = std::clamp((t - 0.70f) / 0.25f, 0.0f, 1.0f);
+                float const k = std::clamp((t - (press ? pressAt : 0.70f)) / 0.25f, 0.0f, 1.0f);
                 dl->AddCircle(palm, r + 22.0f * k, WithAlpha(kLightChosen, alpha * (1.0f - k)), 40, 2.0f);
             }
         } else {

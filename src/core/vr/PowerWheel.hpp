@@ -391,9 +391,16 @@ LockView LatestLock(std::uint64_t maxAgeMs = 250);
 // hold the gun; the left trigger and grip stay the squad's), no buttons:
 //   Chest  the palm on the chest, held (Barrier, Shield Boost, Immunity, Adrenaline Burst: a shield or a buff on yourself);
 //   Gun    the palm slapped onto the top of the gun in the right hand (Marksman, Overkill, Carnage, Assassination: the gun's modes);
-//   Raise  the hand raised above the head, held (Unity: a rally to the squad).
-enum class SelfGesture : std::uint8_t { None, Chest, Gun, Raise };
+//   Raise  the hand raised above the head, held (Unity: a rally to the squad);
+//   ChestPress  the hand held to the chest and the left trigger pressed (First Aid: the owner, 2026-12-02, "hold it to our chest
+//          and then click like the trigger or grip button"; the trigger is claimed from the game while it's equipped, so the
+//          game's own shortcut on it doesn't cast it anywhere else: game/PowerWheel).
+enum class SelfGesture : std::uint8_t { None, Chest, Gun, Raise, ChestPress };
 SelfGesture SelfGestureFor(char const* label);  // by the 2DA label; None for a power that aims
+// The sequels' rule for a power the table above doesn't name (the owner, 2026-12-02: only the biotic and tech attacks are pushed;
+// ammo is slapped onto the gun, First Aid held to the chest): the table first, then any "...Ammo" the gun, then a power that aims
+// at nothing (ME2's PowerType 3, the party's) the chest; None for a power that aims.
+SelfGesture SelfGestureByRule(char const* label, bool aimsAtNothing);
 char const* Name(SelfGesture gesture);
 enum class SelfRefusal : std::uint8_t { None, DrawWeapon, WrongWeapon, CoolingDown, Unavailable };
 // `rightWeapon`: the gun in hand is the one the power works with (RequiredWeapon, and the game's IsRequiredWeaponEquipped).
@@ -435,6 +442,9 @@ struct SelfCastInput {
     // The left hand holds the gun (the support grip on the foregrip): the gun's target is hidden (the user, 2026-11-09: "only show
     // it when my left hand isn't holding the weapon"). The hand is closed then, so it never casts either.
     bool holding = false;
+    // ChestPress: the left trigger was pressed this tick (its rising edge, claimed from the game). `open` then ignores the trigger
+    // (the grip still closes the hand).
+    bool pressed = false;
 };
 SelfZone ZoneFor(SelfGesture gesture, SelfCastInput const& input, SelfCastSettings const& settings = {});
 SelfLook LookFor(SelfGesture gesture, SelfCastInput const& input, SelfZone const& zone);
@@ -463,6 +473,7 @@ struct SelfCastStep {
     float entrySpeedMS = 0.0f;
     bool weaponMissing = false;
     bool missed = false;
+    bool pressedAway = false;  // ChestPress: the trigger pressed with the tracked hand off the chest (answered: "hold it to your chest")
     GestureAttempt attempt;
 };
 SelfCastStep StepSelfCast(SelfCastState& state, SelfGesture gesture, SelfCastInput const& input, SelfCastSettings const& settings);
@@ -496,7 +507,8 @@ ConfirmationStep StepConfirmation(ConfirmationState& state, double time);
 //   Forward  push the open left hand forward (a power that aims at nothing, when its gesture is off)
 //   Chest, Gun, Raise   the self-cast gestures above
 //   Biotics  the Biotics tile (research/88): every gesture with its power, each drawn in turn, for longer (CoachSeconds)
-enum class Coach : std::uint8_t { None, Target, Place, Forward, Chest, Gun, Raise, Biotics };
+//   ChestPress  the hand to the chest, then the left trigger (after Biotics: the host clamps to the last it knows)
+enum class Coach : std::uint8_t { None, Target, Place, Forward, Chest, Gun, Raise, Biotics, ChestPress };
 // The gesture when the power has one (and the gestures are on), else by how it aims.
 Coach CoachFor(Aim aim, SelfGesture gesture);
 struct CoachText {

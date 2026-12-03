@@ -1128,6 +1128,15 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   empty-hand frames before the draw animation catches up. On the fake headset the log's attachment moved from 46-56 ms after
   the grab (8 draws before) to 6-8 ms (`holsters: the pistol put in the hand ... (SwapDrawAnim ...)`). Then the rifle
   from the shoulder with the pistol out (a switch), and ME3 the same (built, not run there). `[Holsters] swapAtGrab = 0` brings back the old timing.
+- [ ] ME2 again after the owner's "the pistol didn't seem to work like you described" (2026-12-02): the hidden gun was Halcyon's
+  ME2 `hideWeapon` in the unarmed camera states, held through the ~0.5 s blend into Combat; now off in every state. Unarmed, the
+  holstered guns on the body now show too (as on ME1 and ME3): say if one sits in the view.
+
+### First Aid at the chest, ammo on the gun, the arm's energy from the elbow (the owner, 2026-12-02; docs/systems/powers.md)
+- [ ] ME2: equip First Aid: the card says hand to the chest, then the left trigger. The trigger away from the chest says "Hold it
+  to your chest" and casts nothing (the game's own trigger shortcut no longer casts it); on the chest it casts at once. Then
+  Shredder Ammo (and Incendiary): the card shows the slap onto the gun, and a slap casts it.
+- [ ] ME2 with the Biotics tile: the energy on the forearm fades in from the elbow instead of stopping at it.
 
 ### Walking in the sequels' first-person scenes (lane AUD3, 2026-11-28; the owner's rule since lane WALK1; research/97 5.6, T49)
 - [ ] ME3 with first-person conversations on, at the Citadel (Avina at the Refugee Camp, Sommers at the Presidium): walk with the

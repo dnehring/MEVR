@@ -1149,6 +1149,9 @@ void EvaluateHand(HandEvent const& h, float t, Settings const& base, Frame& out)
         auto axisAt = [&](float sv) {
             return sv <= atWrist ? Add(h.elbow, Mul(Sub(h.wrist, h.elbow), sv / atWrist)) : Add(h.wrist, Mul(fingers, (sv - atWrist) * totalM));
         };
+        // Faded in from the elbow over the forearm's first half (the owner, 2026-12-02: "it stops at my elbow pretty harshly";
+        // the arm shell's own end had the same note the day before, EndFade): nothing of it full-strength at the elbow's cut.
+        auto elbowFade = [&](float sv) { return Ss(0.02f, 0.5f * atWrist, sv); };
         auto radiusAt = [&](float sv) {
             // The armoured arm as drawn (ME2's fake-headset snapshot, 2026-12-01: the first radii, 4.4 to 2.9 cm, sat inside it).
             if (sv <= atWrist) return 0.062f + (0.047f - 0.062f) * (sv / atWrist);
@@ -1175,7 +1178,7 @@ void EvaluateHand(HandEvent const& h, float t, Settings const& base, Frame& out)
                 float const a = 2.0f * kPi * (static_cast<float>(k) + Hash(id, 302)) / static_cast<float>(kAround) + 0.37f * static_cast<float>(i);
                 float const band = 0.5f + 0.5f * std::sin(2.0f * kPi * (sv * 3.0f - t * 0.9f) + a);
                 float const flicker = 0.75f + 0.25f * std::sin(t * (9.0f + 7.0f * Hash(id, 303)) + 2.0f * kPi * Hash(id, 304));
-                float const bright = armE * (0.32f + 0.68f * band * band * band) * flicker;
+                float const bright = armE * (0.32f + 0.68f * band * band * band) * flicker * elbowFade(sv);
                 Sprite sp;
                 sp.kind = (id % 3u == 0u) ? SpriteKind::Spark : SpriteKind::Point;  // every third a glowing spark
                 sp.pos = surface(sv, a, 0.12f);
@@ -1199,7 +1202,7 @@ void EvaluateHand(HandEvent const& h, float t, Settings const& base, Frame& out)
                 Trail tr;
                 tr.width = 0.0055f;
                 tr.heat = 0.95f;
-                tr.opacity = armE * Ss(0.0f, 0.1f, head) * (1.0f - Ss(0.85f, 1.0f, head));
+                tr.opacity = armE * Ss(0.0f, 0.1f, head) * (1.0f - Ss(0.85f, 1.0f, head)) * elbowFade(head);
                 for (int j = 0; j < kTrailPoints; ++j) {
                     float const sv = std::max(0.0f, head - 0.04f * static_cast<float>(j));
                     float const a = a0 + twist * sv + 0.35f * std::sin(9.0f * sv + 2.0f * kPi * Hash(vv, 315) + t * 1.3f);
@@ -1221,7 +1224,7 @@ void EvaluateHand(HandEvent const& h, float t, Settings const& base, Frame& out)
             Trail tr;
             tr.width = 0.003f;
             tr.heat = 1.0f;
-            tr.opacity = armE * (0.6f + 0.4f * Hash(id, 327));
+            tr.opacity = armE * (0.6f + 0.4f * Hash(id, 327)) * elbowFade(0.5f * (s0 + s1));
             for (int j = 0; j < kTrailPoints; ++j) {
                 float const f = static_cast<float>(j) / static_cast<float>(kTrailPoints - 1);
                 float const jitter = (j == 0 || j == kTrailPoints - 1) ? 0.0f : (Hash(id * 13u + static_cast<std::uint32_t>(j), 328) - 0.5f) * 0.6f;
@@ -1239,7 +1242,8 @@ void EvaluateHand(HandEvent const& h, float t, Settings const& base, Frame& out)
             std::uint32_t const id = kk * 541u + c;
             Sprite sp;
             sp.kind = SpriteKind::Wisp;
-            XrVector3f const anchor = surface(Hash(id, 333), 2.0f * kPi * Hash(id, 334), 0.1f);
+            float const wispAt = Hash(id, 333);
+            XrVector3f const anchor = surface(wispAt, 2.0f * kPi * Hash(id, 334), 0.1f);
             sp.pos = Add(anchor, Mul(kUp, 0.01f + 0.05f * age));
             sp.velocity = Mul(kUp, 0.25f);
             sp.stretch = 1.6f;
@@ -1247,7 +1251,7 @@ void EvaluateHand(HandEvent const& h, float t, Settings const& base, Frame& out)
             sp.life = age;
             sp.seed = Hash(id, 335);
             sp.heat = 0.85f - 0.4f * age;
-            sp.colour = {1.0f, 1.0f, 1.0f, 0.6f * armE * Ss(0.0f, 0.15f, age) * (1.0f - Ss(0.6f, 1.0f, age))};
+            sp.colour = {1.0f, 1.0f, 1.0f, 0.6f * armE * Ss(0.0f, 0.15f, age) * (1.0f - Ss(0.6f, 1.0f, age)) * elbowFade(wispAt)};
             sp.distort = 0.15f;
             if (sp.colour.a > 0.01f) out.sprites.push_back(sp);
         }
@@ -1269,7 +1273,7 @@ void EvaluateHand(HandEvent const& h, float t, Settings const& base, Frame& out)
             sp.life = age;
             sp.seed = Hash(id, 346);
             sp.heat = 0.8f - 0.3f * age;
-            sp.colour = {1.0f, 1.0f, 1.0f, 0.45f * armE * Ss(0.0f, 0.2f, age) * (1.0f - Ss(0.55f, 1.0f, age))};
+            sp.colour = {1.0f, 1.0f, 1.0f, 0.45f * armE * Ss(0.0f, 0.2f, age) * (1.0f - Ss(0.55f, 1.0f, age)) * elbowFade(sv)};
             sp.distort = 0.1f;
             if (sp.colour.a > 0.01f) out.sprites.push_back(sp);
         }

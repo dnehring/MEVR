@@ -548,7 +548,8 @@ std::optional<Power> Le3Power(ue3::Object* object, bool includeUnlearned) {
         }
     }
     bool const ammo = ue3::IsA(object, le3_powers::ammoClass);
-    auto const gesture = pw::NativeSelfGesture(ammo, revive, *type == 3, ue3::IsA(object, le3_powers::weaponBuffClass));
+    auto gesture = pw::NativeSelfGesture(ammo, revive, *type == 3, ue3::IsA(object, le3_powers::weaponBuffClass));
+    if (pw::SelfGestureFor(label.c_str()) == pw::SelfGesture::ChestPress) gesture = pw::SelfGesture::ChestPress;  // First Aid, as on ME2
     bool const self = gesture != pw::SelfGesture::None;  // installed EPowerType: Buff = 3
     text.info = {text.label.c_str(), text.name.c_str(), known != nullptr ? known->discipline : std::uint8_t{2},
         known != nullptr ? known->icon : 0, self ? pw::Aim::None : ChargeLike(text.label) ? pw::Aim::Target : pw::Aim::Place};
@@ -673,7 +674,10 @@ std::optional<Power> Le2Power(ue3::Object* object, bool includeUnlearned) {
     p.gameFrame = GameFrameOf(object, name, info->name);
     p.enabledCount = learned ? 1 : 0;
     p.gameEnabled = CallBool(object, gLe2IsEnabled);
-    if (pw::SelfGestureFor(info->label) == pw::SelfGesture::Gun) p.requiredWeapon = Le2AmmoWeaponHeld();
+    // Its gesture by the sequels' rule (the owner, 2026-12-02): an ammo power the gun's slap, a party power the chest, First Aid
+    // the chest and the trigger; only what aims is pushed.
+    p.nativeGesture = pw::SelfGestureByRule(info->label, info->aim == pw::Aim::None);
+    if (p.nativeGesture == pw::SelfGesture::Gun) p.requiredWeapon = Le2AmmoWeaponHeld();
     p.enabled = learned && *p.gameEnabled && p.requiredWeapon.value_or(true);
     // A cooldown the game won't state shows as none (the squad's roster leaves such a power out: Le2Squad.hpp). Recharging on its
     // own (research/107), its total is the one its BioPower stored at the cast, not SFXPower's unadjusted base (section 4.2).
@@ -824,6 +828,12 @@ std::array<std::uint64_t, bio::kGestures> gBioCasts{}, gBioRefused{};
 bool gBioTriggerDown = false;
 bool gBioTriggerOwned = false;
 bool gBioTriggerArmed = false;  // a pull now would be the biotics' (the hand free, Biotics equipped, on foot): no LB or LT yet
+// First Aid's chest press (pw::SelfGesture::ChestPress, the owner 2026-12-02): with it equipped and the hand off the foregrip the
+// left trigger is the gesture's, not the game's (ME2's LB shortcut casts the mapped power wherever the hand is): armed by TickLock,
+// owned from the press to the release, the press handed to TickLock's self-cast step once.
+bool gChestTriggerArmed = false;
+bool gChestTriggerOwned = false;
+bool gChestPressed = false;
 double gBioUnfocusedAt = -1e9;     // the last "a motion without the trigger" line
 // The biotic hand's haptics (core/vr/BioticHaptics, research/88 section 13).
 bh::State gBioFeel;
@@ -2798,6 +2808,9 @@ void TickLent(Link const& link, vr::host_view::State const& view, vr::controller
 
 void TickLock(Link const& link, vr::host_view::State const& view, vr::controllers::State const& controllers, ue3::Object* controller,
     ue3::Object* pawn, bool onFoot) {
+    // First Aid's press: this tick's, spent here whatever happens; the trigger stays the game's unless the step below arms it again.
+    bool const chestPressed = std::exchange(gChestPressed, false);
+    gChestTriggerArmed = false;
     if (squad_power_wheel::IsOpen()) {
         // The squad's power wheel is open (the game paused under it): Shepard's targeting is its, lent to the lit power, or
         // stood down with nothing lit; nothing of Shepard's is pushed, gestured or cast by biotics meanwhile.
@@ -3073,7 +3086,11 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
     self.time = gClock;
     self.tracked = hand && controllers.left.gripValid;
     self.holding = support_grip::Held();  // the left hand on the foregrip: no target on the gun (the user, 2026-11-09)
-    self.open = !self.holding && controllers.left.squeeze < 0.3f && controllers.left.trigger < 0.3f;
+    // First Aid's chest press pulls the trigger with the hand in place: only the grip closes the hand for it.
+    bool const chestPress = gesture == pw::SelfGesture::ChestPress;
+    self.open = !self.holding && controllers.left.squeeze < 0.3f && (chestPress || controllers.left.trigger < 0.3f);
+    self.pressed = chestPress && chestPressed;
+    gChestTriggerArmed = chestPress && !self.holding;  // the next pull is the gesture's (AdjustPad withholds it from the game)
     self.hand = controllers.left.grip.position;
     self.head = view.head;
     self.gunDrawn = WeaponOut(pawn);
@@ -3127,6 +3144,12 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
     gSelfView.progress = selfStep.progress;
     if (selfStep.missed) {
         LogGesture(selfStep.attempt, ready->label, gesture, "missed");
+    }
+    if (selfStep.pressedAway) {
+        XrVector3f const off{self.hand.x - zone.start.x, self.hand.y - zone.start.y, self.hand.z - zone.start.z};
+        log::Info("power wheel: {}: the left trigger pressed with the hand {:.2f} m from the chest (it casts within {:.2f} m): not cast",
+            ready->info->name, std::sqrt(off.x * off.x + off.y * off.y + off.z * off.z), zone.radiusM);
+        ConfirmGesture(link, false, "Hold it to your chest");
     }
     if (selfStep.entered && !selfStep.cast && !selfStep.weaponMissing && link.haptic != nullptr && gSettings.haptic > 0.0f) {
         link.haptic(0, 0.03f, gSettings.haptic * 0.6f);  // a tick: the hand is in place
@@ -3328,6 +3351,8 @@ void Tick(double deltaSeconds, Link const& link) {
         gBioTriggerArmed = gBiotics && KindOn(gBioKind) && gBioSettings.requireTrigger && onFoot && !link.menuOpen && !gMachine.open &&
                            !gHeldAfter && !support_grip::Held() && !squad_weapons::IsOpen() && !squad_power_wheel::IsOpen();
         if (down && !gBioTriggerDown) {
+            gChestTriggerOwned = gChestTriggerArmed;
+            gChestPressed = gChestTriggerOwned;
             gBioTriggerOwned = gBioTriggerArmed;
             if (gBioTriggerOwned) {
                 log::Info("power wheel: biotics: the left trigger is the focus (the hand free; on the foregrip it would be the weapon wheel's)");
@@ -3339,6 +3364,7 @@ void Tick(double deltaSeconds, Link const& link) {
             }
         } else if (!down) {
             gBioTriggerOwned = false;
+            gChestTriggerOwned = false;
         }
         gBioTriggerDown = down;
     }
@@ -3629,6 +3655,12 @@ void AdjustPad(gamepad::Options& options) {
         options.leftTriggerShoulder = false;
         options.leftTrigger = false;
     }
+    if (gChestTriggerOwned || (gChestTriggerArmed && !gBioTriggerDown)) {
+        // First Aid's press: the game sees neither from this pull (withheld before it too, as the biotics' focus above), so its LB
+        // shortcut can't cast the mapped First Aid with the hand anywhere but on the chest.
+        options.leftTriggerShoulder = false;
+        options.leftTrigger = false;
+    }
 }
 
 bool IsOpen() {
@@ -3636,7 +3668,7 @@ bool IsOpen() {
 }
 
 bool OwnsLeftHand() {
-    return gMachine.open || gHeldAfter || gBioTriggerOwned;
+    return gMachine.open || gHeldAfter || gBioTriggerOwned || gChestTriggerOwned;
 }
 
 std::string Console(std::string_view args) {

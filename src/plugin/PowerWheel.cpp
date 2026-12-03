@@ -553,7 +553,7 @@ int CoachLayer(Frame const& frame, pw::View const& view, XrCompositionLayerQuad 
         return 0;
     }
     draw::CoachView coach;
-    coach.coach = static_cast<pw::Coach>(std::min<std::uint8_t>(view.coach, static_cast<std::uint8_t>(pw::Coach::Biotics)));
+    coach.coach = static_cast<pw::Coach>(std::min<std::uint8_t>(view.coach, static_cast<std::uint8_t>(pw::Coach::ChestPress)));
     coach.name.assign(view.coachName, strnlen(view.coachName, sizeof(view.coachName)));
     coach.time = view.coachFor;
     coach.open = std::clamp(view.coachFor / 0.2f, 0.0f, 1.0f) *

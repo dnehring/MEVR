@@ -421,7 +421,7 @@ int main(int argc, char** argv) {
         };
         for (Case const c : {Case{pwc::Coach::Target, "Throw"}, Case{pwc::Coach::Place, "Singularity"}, Case{pwc::Coach::Forward, "Barrier"},
                  Case{pwc::Coach::Chest, "Barrier"}, Case{pwc::Coach::Gun, "Marksman"}, Case{pwc::Coach::Raise, "Unity"},
-                 Case{pwc::Coach::Biotics, "Biotics"}}) {
+                 Case{pwc::Coach::Biotics, "Biotics"}, Case{pwc::Coach::ChestPress, "First Aid"}}) {
             for (int f = 0; f < 3; ++f) {
                 draw::CoachView v;
                 v.coach = c.coach;

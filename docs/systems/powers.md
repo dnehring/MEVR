@@ -39,6 +39,17 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   dwell is answered ("Assault rifle only", "Cooling down N%"); log `power wheel: <power>'s gesture target ready|hidden: ...`.
   Never while the left hand holds the gun (the support grip, `SelfCastInput::holding`), nor after letting go in the capsule until
   the hand leaves it (`LookAfterStep`).
+  **Only what aims is pushed** (the owner, 2026-12-02, after Shredder Ammo and First Aid coached the push on ME2: "we only be doing
+  the gesture-based attacks for things like biotics and tech attacks"): ME2's adapter takes each power's gesture by
+  `SelfGestureByRule` (the table, then any `...Ammo` the gun's slap, then a power that aims at nothing, ME2's PowerType 3, the
+  chest); the table knows ME2's `AntiOrganicAmmo` (Shredder Ammo) and `FirstAid`. **First Aid is the chest press**
+  (`SelfGesture::ChestPress`, `Coach::ChestPress`; ME3's `FirstAid` too if its wheel shows one): the hand held to the chest (the
+  chest's zone) and the left trigger pressed casts at once, each press its own; a press off the chest is answered "Hold it to your
+  chest" (log `power wheel: First Aid: the left trigger pressed with the hand N m from the chest`). The grip still closes the hand
+  (a closed hand in the zone never casts). While it's equipped and the left hand is off the foregrip, the trigger is the
+  gesture's: `AdjustPad` withholds LB and LT from the game (ME2's LB shortcut would cast the mapped First Aid wherever the hand
+  is) and `OwnsLeftHand` is true while a press is held. The trigger rather than the grip: the owner offered either; the grip
+  closing the hand is how every gesture zone ignores a grab.
   **No power**, the wheel's last tile, writes the engine's None into `MappedPower` (back to neutral: nothing aimed or gestured);
   `kMaxEntries` 12, the View grew (host and mod together).
   One `power wheel: gesture attempt:` line records the closest approach, entry speed, hand/weapon state and outcome
@@ -119,7 +130,8 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   at the left forearm brings a badge per gesture's power onto the arm (icon, the game's seconds to run, an arc filling; the open
   hand's motions on the forearm, the fist's on the hand; each counts down on its own on every game, ME2 and ME3 since their
 individual cooldowns below) and wraps the arm in its energy (points
-  of light, veins flowing to the fingertips, crackling arcs, wisps: `vfx::EvaluateHand`'s `arm`); the focus brings the energy
+  of light, veins flowing to the fingertips, crackling arcs, wisps: `vfx::EvaluateHand`'s `arm`; faded in over the forearm's
+  first half since the owner's 2026-12-02 "it stops at my elbow pretty harshly", nothing full-strength at the elbow); the focus brings the energy
   alone (`core/vr/ArmOverlay`, host `ArmLayer`/`DrawArm` on the `powerarm` canvas, `pw::View::arm`). **The hand glows with the focus, the
   wrist's ring is the timer** (the owner, 2026-11-23; research/88 section 8): an ember while the powers cool, full when ready, a
   flare and a left-hand tick when ready again (`biotics::StepLook`), a ring of light round the wrist (a segment per gesture; one

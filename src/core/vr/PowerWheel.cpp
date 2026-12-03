@@ -7,6 +7,7 @@
 #include <cstring>
 #include <mutex>
 #include <numbers>
+#include <string_view>
 
 namespace mevr::vr::power_wheel {
 namespace {
@@ -317,6 +318,10 @@ PowerInfo const* FindLe2Power(char const* label) {
         {"AdrenalineRush", "Adrenaline Rush", 2, 13, Aim::None},
         {"ConcussiveShot", "Concussive Shot", 2, 18, Aim::Target},
         {"ArmorPiercingAmmo", "Armor-Piercing Ammo", 2, 19, Aim::None},
+        // ME2's BaseName for its Shredder Ammo (a bonus power), and First Aid (every class's medi-gel on the wheel): until
+        // 2026-12-02 both were "unknown" party powers, pushed (the owner: "it said the gesture was that kind of like push motion").
+        {"AntiOrganicAmmo", "Shredder Ammo", 2, 17, Aim::None},
+        {"FirstAid", "First Aid", 2, 15, Aim::None},
         {"CryoAmmo", "Cryo Ammo", 2, 16, Aim::None},
         {"DisruptorAmmo", "Disruptor Ammo", 2, 17, Aim::None},
         {"IncendiaryAmmo", "Incendiary Ammo", 2, 18, Aim::None},
@@ -823,6 +828,8 @@ SelfGesture SelfGestureFor(char const* label) {
         {"PowerArmor", SelfGesture::Chest},     {"Cloak", SelfGesture::Chest},  // ME2's Tech Armor, both sequels' cloak
         {"ArmorPiercingAmmo", SelfGesture::Gun}, {"CryoAmmo", SelfGesture::Gun}, {"DisruptorAmmo", SelfGesture::Gun},
         {"IncendiaryAmmo", SelfGesture::Gun}, {"WarpAmmo", SelfGesture::Gun}, {"ShredderAmmo", SelfGesture::Gun},
+        {"AntiOrganicAmmo", SelfGesture::Gun},  // ME2's Shredder Ammo
+        {"FirstAid", SelfGesture::ChestPress},
     };
     for (auto const& s : kSelf) {
         if (std::strcmp(s.label, label) == 0) {
@@ -832,11 +839,23 @@ SelfGesture SelfGestureFor(char const* label) {
     return SelfGesture::None;
 }
 
+SelfGesture SelfGestureByRule(char const* label, bool aimsAtNothing) {
+    if (SelfGesture const known = SelfGestureFor(label); known != SelfGesture::None) {
+        return known;
+    }
+    std::string_view const text = label != nullptr ? std::string_view(label) : std::string_view();
+    if (text.size() > 4 && text.ends_with("Ammo")) {
+        return SelfGesture::Gun;
+    }
+    return aimsAtNothing ? SelfGesture::Chest : SelfGesture::None;
+}
+
 char const* Name(SelfGesture gesture) {
     switch (gesture) {
     case SelfGesture::Chest: return "the open hand on the chest";
     case SelfGesture::Gun: return "the open hand slapped onto the gun";
     case SelfGesture::Raise: return "the open hand raised above the head";
+    case SelfGesture::ChestPress: return "the hand on the chest and the left trigger";
     case SelfGesture::None: break;
     }
     return "none";
@@ -888,7 +907,8 @@ SelfZone ZoneFor(SelfGesture gesture, SelfCastInput const& in, SelfCastSettings 
     if (gesture == SelfGesture::Raise) {
         point = {in.hand.x, in.head.position.y + settings.raiseAboveM, in.hand.z};
     }
-    return {point, point, gesture == SelfGesture::Chest ? settings.chestRadiusM : 0.0f};
+    bool const chest = gesture == SelfGesture::Chest || gesture == SelfGesture::ChestPress;
+    return {point, point, chest ? settings.chestRadiusM : 0.0f};
 }
 
 SelfLook LookFor(SelfGesture gesture, SelfCastInput const& in, SelfZone const& zone) {
@@ -949,6 +969,9 @@ SelfCastStep StepSelfCast(SelfCastState& s, SelfGesture gesture, SelfCastInput c
     s.last = in.hand;
     s.lastTime = in.time;
     s.hasLast = valid;
+    if (gesture == SelfGesture::ChestPress && in.pressed && valid && !inside) {
+        step.pressedAway = true;
+    }
     if (!inside) {
         s.inZone = false;
         s.spent = false;
@@ -967,6 +990,24 @@ SelfCastStep StepSelfCast(SelfCastState& s, SelfGesture gesture, SelfCastInput c
     if (!in.open) {
         s.since = in.time;
         s.closedInStay = true;
+        return step;
+    }
+    if (gesture == SelfGesture::ChestPress) {
+        // No dwell: the press is the cast, each press its own (a deliberate act: cooling down or unavailable, the caller refuses
+        // it), the hand in place first (a press as it arrives counts: the zone is entered before the press is read).
+        if (s.closedInStay) {
+            return step;
+        }
+        if (!in.ready) {
+            step.entered = false;  // no tick for a power that wouldn't cast
+        }
+        if (in.pressed) {
+            s.reported = true;
+            step.cast = true;
+            step.progress = 1.0f;
+            s.attempt.open = in.open;
+            step.attempt = s.attempt;
+        }
         return step;
     }
     if (s.spent) {
@@ -1035,6 +1076,7 @@ Coach CoachFor(Aim aim, SelfGesture gesture) {
     case SelfGesture::Chest: return Coach::Chest;
     case SelfGesture::Gun: return Coach::Gun;
     case SelfGesture::Raise: return Coach::Raise;
+    case SelfGesture::ChestPress: return Coach::ChestPress;
     case SelfGesture::None: break;
     }
     switch (aim) {
@@ -1054,6 +1096,7 @@ CoachText CoachLines(Coach coach) {
     case Coach::Gun: return {"Slap your open left hand onto the top", "of the gun in your right hand."};
     case Coach::Raise: return {"Raise your open left hand above your head", "and hold it there for a moment."};
     case Coach::Biotics: return {"Hold the left trigger, then move your open left hand:", "your hand on your chest and the grip: the shield."};
+    case Coach::ChestPress: return {"Hold your left hand to your chest,", "then pull the left trigger to cast it."};
     case Coach::None: break;
     }
     return {"", ""};
@@ -1068,6 +1111,7 @@ char const* Name(Coach coach) {
     case Coach::Gun: return "gun";
     case Coach::Raise: return "raise";
     case Coach::Biotics: return "biotics";
+    case Coach::ChestPress: return "chest-press";
     case Coach::None: break;
     }
     return "none";
