@@ -237,6 +237,22 @@ the quiet time under an exclusive writer, a file that never stands still, lost o
 wrong-build and truncated dump metadata, and rejecting hosts without the dump-only gate. They do not replace the
 first protected native launch and hash-verified restoration acceptance.
 
+## The skycab chase without a save: `skycar-chase.ps1`
+
+```powershell
+tools\le2-halcyon-run\skycar-chase.ps1 [-Holder <session name>] [-Squad1 5] [-Squad2 -1] [-NoOpen]
+```
+
+Opens Lair of the Shadow Broker's taxi chase (`BioP_Exp1Lvl2`) in the running ME2 and stops once Shepard drives the taxi
+(`mevr state`: pawn `SFXVehicleHover_TaxiCab`, exit 0): `open BioP_Exp1Lvl2`, `game-watch.ps1 -UntilWorld`, the squad set on
+the selection's handler and confirmed (`mevr omni party`), the loadout left with B (`mevr omni close`), the world awaited
+again, then `mevr skycarliara status`. It is the route the skycar lane typed by hand with fixed sleeps (2026-12-03). The map
+opened bare has no story state; the chapter save in the lane's `local-tools\lair-skycar-source\le2-game-v002\` has it. It says
+whether `[Experimental] SkycarFirstPerson=1` is set in `%LOCALAPPDATA%\MEVR\settings.ini` (the first-person cabin, read at
+launch) and changes nothing. It refuses while `game-run.lock` is held by anyone but `-Holder`. The owner playing with no lock
+held runs it with no arguments. Then `skycar-liara.ps1` replays Liara's warnings in the taxi. Transcript in
+`%LOCALAPPDATA%\MEVR\skycar-chase\`.
+
 ## Loads that never finish: `tools\game-watch.ps1`
 
 The console answers on a loading screen, so a stuck load looks like a working game to every script that only asks the
