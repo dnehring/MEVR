@@ -832,3 +832,17 @@ was elsewhere left him crouched 8 m from Jacob, unable to walk there.
   `start.seatMoves`.
 - **Not covered**: moments (a level cutscene's seat keeps the old rule); ME1 (not ported: its game seats set the eye at the seat
   through `StepSeat`, research/76 section 12.4; whether an ME1 scene seats Shepard away from a walk-in is not checked).
+
+## The wheels are on foot for the around-a-load guard (the sequels; 2026-12-02, report 2026-11-29-203801)
+
+- **The guard**: a conversation the game opens with less than 3 s on foot before it (or with a movie, a load or a GUI between) is
+  left on the 3D screen, as opened around a load (`gC.skipped`, `gFootSettledAtStart`; the Citadel's docking officer, 2026-11-19).
+- **The fault**: the power and weapon wheels (ME2's game modes 1 and 2) ended the stretch on foot. Wilson's second conversation on
+  Lazarus follows the medi-gel tutorial's First Aid, chosen on the game's power wheel: 16 s of wheels, 0.7 s on foot, and the
+  conversation went to the screen with no load anywhere.
+- **The rule**: while a wheel (`engine::adapter::IsFootOrWheelMode`) is open over a stretch on foot, the stretch goes on
+  (`gOnFootSinceMs` kept, `gLastFootRunMs` growing); a wheel opened with no stretch on foot before it starts none. The things that
+  need the player truly on foot (the armed publish, the foot's place and eyes) still ask for game mode 0.
+- **Not changed**: a real movie before a conversation (the shuttle, report 204442) still leaves it on the screen; the handover from
+  the screen to the world after the movie is not built. Our own wheels (the left hand's, the squad's at the right hand) keep game
+  mode 0 and never broke the stretch.

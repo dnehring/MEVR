@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 2, first-person conversations: a conversation right after a wheel stays first person.** Opening the power or
+  weapon wheel just before a conversation (First Aid on Wilson after the medi-gel tutorial on Lazarus) left that conversation on
+  the 3D screen, as if a load had opened it. The wheels now count as time on foot. Built; not yet checked in a game or headset.
+
 - **Mass Effect 2 and 3, first-person conversations: a scene that sits or crouches Shepard puts you there.** When a conversation
   has Shepard crouch or sit somewhere other than where you are standing (meeting Jacob behind cover on Lazarus), the fade into the
   seat now also takes you to that place, at Shepard's eyes beside the people of the scene. Before, you crouched where you stood,

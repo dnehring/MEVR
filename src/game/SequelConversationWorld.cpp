@@ -240,7 +240,7 @@ Foot gFoot;
 // hands a conversation over to a load in game mode 0 (the cab ride's loading screen draws no scene), and the switch back 3 s
 // into it left the load spinning (2026-11-20, the docking officer's ride held by hand): game/WorldDrawn. A conversation opened
 // around a load and held by hand (`mevr convo world on`) never switches it.
-std::uint64_t gOnFootSinceMs = 0;  // 0: not on foot now
+std::uint64_t gOnFootSinceMs = 0;  // 0: not on foot now (the power and weapon wheels count as on foot: no load behind them)
 std::uint64_t gLastFootRunMs = 0;  // how long the last stretch on foot lasted (kept when it ends)
 bool gFootSettledAtStart = false;
 // Only the game's cinematic and conversation modes since the last stretch on foot (no load, no movie between): a conversation
@@ -3356,6 +3356,11 @@ void Tick(conversation_world::Link const& link) {
                     animated ? std::optional<engine::UnrealVector>(engine::UnrealVector{animated->x, animated->y, animated->z}) : std::nullopt);
             }
         }
+    } else if (mode && engine::adapter::IsFootOrWheelMode(*mode) && gOnFootSinceMs != 0) {
+        // The power or weapon wheel is open over the world on foot (no load can sit behind it): the stretch on foot goes on.
+        // Wilson's second conversation (report 2026-11-29-203801, 2026-12-02): both wheels open for 16 s, then 0.7 s on foot
+        // before the medi-gel tutorial's conversation, which was left on the 3D screen as if a load had opened it.
+        gLastFootRunMs = GetTickCount64() - gOnFootSinceMs;
     } else {
         gOnFootSinceMs = 0;
         if (mode) {
