@@ -2076,6 +2076,21 @@ Vec3 RideHold(Vec3 const& eye, Vec3 const& eyesLocal, double yawDeg) {
     return {eye.x - off.x, eye.y - off.y, eye.z - off.z};
 }
 
+std::optional<double> RideFaceYawDeg(Vec3 const& face, double steepDeg) {
+    double const level = std::hypot(face.x, face.y);
+    double const length = std::hypot(level, face.z);
+    if (!(length > 1e-9)) return std::nullopt;
+    double const pitchDeg = std::atan2(std::abs(face.z), level) * 180.0 / 3.14159265358979323846;
+    if (pitchDeg > steepDeg) return std::nullopt;
+    return std::atan2(face.y, face.x) * 180.0 / 3.14159265358979323846;
+}
+
+Vec3 RideEyeAlong(Vec3 const& headBone, Vec3 const& face, double aheadUnits, double upUnits) {
+    double const length = std::sqrt(face.x * face.x + face.y * face.y + face.z * face.z);
+    double const k = length > 1e-9 ? aheadUnits / length : 0.0;
+    return {headBone.x + face.x * k, headBone.y + face.y * k, headBone.z + face.z * k + upUnits};
+}
+
 NewcomerRule ParseNewcomerRule(std::string_view text, NewcomerRule fallback) {
     std::string lower;
     for (char const c : text) {

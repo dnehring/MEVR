@@ -743,6 +743,14 @@ Vec3 ToYawFrame(Vec3 const& world, double yawDeg);
 Vec3 FromYawFrame(Vec3 const& local, double yawDeg);
 // Where the held place goes so the drawn eyes, `eyesLocal` from it in the yaw's frame, land on `eye`.
 Vec3 RideHold(Vec3 const& eye, Vec3 const& eyesLocal, double yawDeg);
+// The ride's facing from the face (the head bone's forward axis, `face`, world): its yaw in degrees, or nothing when the face
+// points more than `steepDeg` up or down (lying on his back: its level direction means nothing; keep the facing there was). The
+// cutscenes leave the body's own rotation at 0 while the animation turns him (the owner's first ride, 2026-12-03: "the angle
+// was always a little strange", facing 0 logged at 4 of 6 cuts).
+std::optional<double> RideFaceYawDeg(Vec3 const& face, double steepDeg = 60.0);
+// The ride's eye along the face itself: `aheadUnits` in front of the head bone along `face` (lying down too: the eye in front of
+// his face, not inside his head), `upUnits` above. A zero `face` falls back to the head bone.
+Vec3 RideEyeAlong(Vec3 const& headBone, Vec3 const& face, double aheadUnits, double upUnits);
 
 // A walk-in nobody walks (research/69 "The guided walk-in", 2026-11-10): the opening left the player where he stood and
 // wants him at Shepard's mark; a player who does not use the stick for `patienceS` is walked there at the walk's own pace,

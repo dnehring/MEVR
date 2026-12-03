@@ -892,18 +892,27 @@ session; only with `conversations = world`.
   `acted_on::PlayingRomanceMatinee`, looked for twice a second in the cinematic mode). It lasts while its conversation plays, a love
   scene's cutscene plays, or for 2.5 s between them out of the on-foot mode; then the game's own presentation again under a dip.
 - **What**: the view rides Shepard's head (`TickRide` in `game/ConversationWorld`): the held place follows his head bone each tick,
-  the eye 0.10 m ahead of it (`cw::RideEye`), the yaw his body's facing, never his head's tilt, so the horizon stays level and the
+  the eye 0.10 m in front of his face along the face itself (`cw::RideEyeAlong`, the head bone's forward axis: lying down too),
+  the yaw his face's level direction (`cw::RideFaceYawDeg`; the body's own rotation stays 0 in these cutscenes while the
+  animation turns him, the owner's first ride 2026-12-03; a face pointing more than 60 deg up or down keeps the yaw there was),
+  never his head's tilt, so the horizon stays level and the
   player's head supplies pitch and roll; the player's drawn eyes keep the offset they had at the start or the last cut
   (`cw::RideHold`), so the player's head still moves the view (6DOF). A cut (a new cutscene, another body, a 1 m jump of the head)
   takes the yaw and the player's head afresh under a dip. Nothing of ours drives his body (not `InWorld`: arm IK stands down), so
   the game's animation plays on it; the stick does nothing. The cutscene's Shepard may be a stand-in pawn (`cw::IsRideStandIn`:
   `Human_Male_Naked`, `Human_Female_Naked` in the finales, from the census): the ride follows Shepard's pawn while it is shown, else
-  the nearest shown stand-in.
+  the nearest shown stand-in, whose head meshes (head, hair, headgear, visor, face plate) are hidden while ridden and shown again at
+  the next body or the ride's end (the renderer hides only the player pawn's head; the owner saw clipping, 2026-12-03).
 - **Logs**: `convo: at N s an acted-on line of a romance (...): the view rides Shepard's head (the romance ride)`, `convo: ride
-  N: a love scene's cutscene (...)`, `convo: ride: <why>: the view on <who>'s head, facing N deg, under a dip`, `convo: ride N
-  ends (...)`; the status line's `"ride"`.
+  N: a love scene's cutscene (...)`, `convo: ride: <why>: the view on <who>'s head, facing N deg from <his face | the facing there
+  was | his body> (his body's rotation N), under a dip`, `convo: ride N: <who>'s head hidden (N meshes)`, `convo: ride N ends
+  (...)`; the status line's `"ride"` with `"eye"` (where the drawn eyes are meant to be: a snapshot's eyes against it).
 - **The sequels**: none yet (`IsRomanceConversation` answers false for 2 and 3); their romance scenes and stand-ins come from the
   census as ME1's did (docs/trilogy-plan.md).
-- **Not checked in the game** (2026-12-02): built and unit-tested. Open: whether a stand-in's own head shows from inside (Halcyon
-  hides only the player pawn's), whether the body's yaw follows a lying pose well enough, and the stand-in search's tag rule for
-  Liara's finale (its census binding is empty).
+- **The owner's first ride** (2026-12-03, Ashley's): the conversation part went to the 3D screen (the romance check compared the
+  bare name, the game hands the full one: fixed d7d67ea9); from the love scene's cutscenes it rode, but "the angle was always a
+  little strange" (the facing from the body's rotation: 0 at 4 of 6 cuts), at the kiss "looking down on them instead of being
+  where Shepard's head was" (not explained by the code: the status line's `"eye"` against a snapshot's eyes is the check), lying
+  down "close, but we were clipping" (the eye beside the head, the stand-in's head shown), and the closing lines were on the 3D
+  screen. Built since: the facing and eye from the face, the stand-in's head hidden. Open: Liara's finale's stand-in (its census
+  binding is empty).

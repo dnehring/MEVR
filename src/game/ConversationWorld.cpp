@@ -8982,8 +8982,44 @@ struct RideView {
     std::uint64_t matineeMs = 0;       // the last tick one played
     std::uint64_t convMs = 0;          // the last tick its conversation played
     int cuts = 0;
+    std::vector<ue3::Object*> hiddenHead;  // a stand-in's head meshes this ride hid (the eye is inside that head; shown at the end)
 };
 RideView gRomance;
+std::array<ue3::FieldRef, 5> gRideHeadMeshes{ue3::FieldRef{"SFXGame.BioPawn", "m_oHeadMesh"},
+    ue3::FieldRef{"SFXGame.BioPawn", "m_oHairMesh"}, ue3::FieldRef{"SFXGame.BioPawn", "m_oHeadGearMesh"},
+    ue3::FieldRef{"SFXGame.BioPawn", "m_oVisorMesh"}, ue3::FieldRef{"SFXGame.BioPawn", "m_oFacePlateMesh"}};
+
+void SetMeshHidden(ue3::Object* mesh, bool hide) {
+    if (mesh == nullptr || !ue3::runtime::IsAlive(mesh) || gPrimitiveSetHidden.Get() == nullptr) return;
+    ue3::Params p(ue3::runtime::Get(), gPrimitiveSetHidden.Get());
+    p.SetBool("NewHidden", hide);
+    ue3::runtime::Call(mesh, gPrimitiveSetHidden.Get(), p);
+}
+
+// The ridden body's head shown again (the meshes the ride hid, those still alive).
+void ShowRideHead() {
+    for (ue3::Object* const mesh : gRomance.hiddenHead) SetMeshHidden(mesh, false);
+    gRomance.hiddenHead.clear();
+}
+
+// A stand-in's head hidden while the view is inside it (the owner, 2026-12-03: "we were clipping"): the renderer hides only the
+// player's own pawn's head (Halcyon's first person), so a cutscene's stand-in showed its head from inside. Shepard's pawn: left
+// to the renderer. Only meshes shown now are hidden, and only those are shown again.
+void HideRideHead(ue3::Object* body, ue3::Object* pawn) {
+    ShowRideHead();
+    if (body == nullptr || body == pawn || !ue3::runtime::IsAlive(body)) return;
+    for (ue3::FieldRef& field : gRideHeadMeshes) {
+        ue3::Object* const mesh = field.Read<ue3::Object*>(body).value_or(nullptr);
+        if (mesh == nullptr || !ue3::runtime::IsAlive(mesh) || gCompHiddenGame.ReadBool(mesh).value_or(true)) continue;
+        if (std::find(gRomance.hiddenHead.begin(), gRomance.hiddenHead.end(), mesh) != gRomance.hiddenHead.end()) continue;
+        SetMeshHidden(mesh, true);
+        gRomance.hiddenHead.push_back(mesh);
+    }
+    if (!gRomance.hiddenHead.empty()) {
+        log::Info("convo: ride {}: {}'s head hidden ({} meshes): the view is inside it", gRomance.number, ShortName(body),
+            gRomance.hiddenHead.size());
+    }
+}
 std::optional<bool> gRomanceOverride;  // `mevr convo ride on|off`
 int gRomanceCount = 0;
 
@@ -9018,13 +9054,29 @@ double BodyYawDeg(ue3::Object* body) {
     return rot ? static_cast<double>(rot->yaw) * 360.0 / 65536.0 : YawDeg(gC.holdRotation);
 }
 
-// A cut of the ride: the yaw from the body's facing, the player's head taken afresh, under a dip.
+// A cut of the ride: the yaw from his face (the head bone's forward axis; the body's own rotation stays 0 in these cutscenes
+// while the animation turns him), else the yaw there was when the face points up or down (lying), else the body's; the player's
+// head taken afresh, under a dip.
 void RideCut(ue3::Object* body, char const* why) {
-    gRomance.yawDeg = BodyYawDeg(body);
+    auto const head = HeadOf(body);
+    auto const faceYaw = head ? cw::RideFaceYawDeg({head->axis[0].x, head->axis[0].y, head->axis[0].z}) : std::nullopt;
+    double const bodyYaw = BodyYawDeg(body);
+    char const* from = "his face";
+    if (faceYaw) {
+        gRomance.yawDeg = *faceYaw;
+    } else if (gRomance.cuts > 0) {
+        from = "the facing there was (his face points up or down)";
+    } else {
+        gRomance.yawDeg = bodyYaw;
+        from = "his body (no face to read)";
+    }
     gRomance.eyesKnown = false;
     ++gC.cut;
     ++gRomance.cuts;
-    log::Info("convo: ride: {}: the view on {}'s head, facing {:.0f} deg, under a dip", why, ShortName(body), gRomance.yawDeg);
+    log::Info("convo: ride: {}: the view on {}'s head, facing {:.0f} deg from {} (his body's rotation {:.0f}), under a dip", why,
+        ShortName(body), gRomance.yawDeg, from, bodyYaw);
+    ue3::Object* const controller = player::Controller();
+    HideRideHead(body, controller != nullptr ? player::Pawn(controller) : nullptr);
 }
 
 void StartRide(ue3::Object* pawn, ue3::Object* conv, std::string const& matinee, char const* why) {
@@ -9049,6 +9101,7 @@ void EndRide(Link const& link, char const* why) {
         static_cast<double>(GetTickCount64() - gRomance.startMs) / 1000.0, gRomance.cuts,
         gC.on && gC.object == gRomance.conv ? "the rest of the conversation on the 3D screen" : "the game's own presentation again");
     gRomance.on = false;
+    ShowRideHead();
     gCameraHold.on = false;
     gNearHold = false;
     ++gC.cut;  // the dip over the hand-over (the host's FootCut: no scene held)
@@ -9123,7 +9176,8 @@ bool TickRide(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t> m
     }
     ue3::Object* const body = gRomance.body != nullptr && ue3::runtime::IsAlive(gRomance.body) ? gRomance.body : pawn;
     if (auto const head = HeadOf(body)) {
-        cw::Vec3 const e = cw::RideEye({head->at.x, head->at.y, head->at.z}, gRomance.yawDeg,
+        // The eye in front of his face along the face itself (lying down too: level along the facing it sat inside his head).
+        cw::Vec3 const e = cw::RideEyeAlong({head->at.x, head->at.y, head->at.z}, {head->axis[0].x, head->axis[0].y, head->axis[0].z},
             ik::seated_body::kHeadBoneBehindEyeM * kUnitsPerMeter, 0.0);
         ik::Vec3 const eye{e.x, e.y, e.z};
         if (gRomance.eyesKnown && Dist(eye, gRomance.lastEye) > 100.0) RideCut(body, "the script moved Shepard's head a metre at once");
@@ -9153,8 +9207,11 @@ bool TickRide(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t> m
     state.conversation = 0x40000000u + gRomance.number;
     link.publish(&state);
     gPublished = true;
-    SetStatus(std::format("{{\"on\": true, \"ride\": {}, \"body\": \"{}\", \"matinee\": \"{}\", \"yaw\": {:.0f}, \"held\": [{:.1f}, {:.1f}, {:.1f}]}}",
-        gRomance.number, gRomance.bodyName, gRomance.matinee, gRomance.yawDeg, gC.hold.x, gC.hold.y, gC.hold.z));
+    // "eye": where the drawn eyes are meant to be (the snapshot's eyes against it say whether the view sits in his head).
+    SetStatus(std::format("{{\"on\": true, \"ride\": {}, \"body\": \"{}\", \"matinee\": \"{}\", \"yaw\": {:.0f}, \"held\": [{:.1f}, {:.1f}, {:.1f}], "
+                          "\"eye\": [{:.1f}, {:.1f}, {:.1f}], \"eyesKnown\": {}, \"headHidden\": {}}}",
+        gRomance.number, gRomance.bodyName, gRomance.matinee, gRomance.yawDeg, gC.hold.x, gC.hold.y, gC.hold.z, gRomance.lastEye.x,
+        gRomance.lastEye.y, gRomance.lastEye.z, gRomance.eyesKnown ? "true" : "false", gRomance.hiddenHead.size()));
     return true;
 }
 

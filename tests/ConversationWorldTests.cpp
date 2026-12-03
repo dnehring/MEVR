@@ -294,6 +294,15 @@ void TestRomanceRide() {
     CHECK(Close(hold.x, 470.0, 1e-9) && Close(hold.y, 500.0, 1e-9) && Close(hold.z, 30.0, 1e-9));
     cw::Vec3 const turned = cw::RideHold({500.0, 500.0, 200.0}, {30.0, 0.0, 170.0}, 90.0);
     CHECK(Close(turned.x, 500.0, 1e-9) && Close(turned.y, 470.0, 1e-9));
+    // The facing from the face: level (+Y), a little down (still +Y), lying on his back (straight up: none), nothing.
+    CHECK(cw::RideFaceYawDeg({0.0, 1.0, 0.0}).has_value() && Close(*cw::RideFaceYawDeg({0.0, 1.0, 0.0}), 90.0, 1e-9));
+    CHECK(cw::RideFaceYawDeg({0.0, 1.0, -0.5}).has_value() && Close(*cw::RideFaceYawDeg({0.0, 1.0, -0.5}), 90.0, 1e-9));
+    CHECK(!cw::RideFaceYawDeg({0.1, 0.0, 1.0}).has_value() && !cw::RideFaceYawDeg({0.0, 0.0, 0.0}).has_value());
+    // The eye along the face: lying on his back, 10 in front of the face is above the head bone, not beside it.
+    cw::Vec3 const lying = cw::RideEyeAlong({100.0, 200.0, 50.0}, {0.0, 0.0, 2.0}, 10.0, 0.0);
+    CHECK(Close(lying.x, 100.0, 1e-9) && Close(lying.y, 200.0, 1e-9) && Close(lying.z, 60.0, 1e-9));
+    cw::Vec3 const none = cw::RideEyeAlong({100.0, 200.0, 50.0}, {0.0, 0.0, 0.0}, 10.0, 0.0);
+    CHECK(Close(none.x, 100.0, 1e-9) && Close(none.z, 50.0, 1e-9));
 }
 
 void TestStepPlayer() {
