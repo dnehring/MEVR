@@ -622,8 +622,9 @@ not caught (the hand out of the eye at the snapshot). Restored: saves, settings 
 
 ## 16. The arm's cooldown overlay: badges on the arm, the arm in its energy (2026-12-01, the owner's concept art)
 
-**Off by default** (`armOverlay = 0`) since the owner saw it the same day: the badges hover over the arm as menus and the energy
-is unconvincing. The redesign, as part of the character on any armour: research/106 (a plan). What follows is the first version.
+**On by default again** (`armOverlay = 1`, Biotics and Tech) since the owner's "We need to turn them on by default" of 2026-12-02.
+It was off from 2026-12-01, when he saw it the first time: the badges hover over the arm as menus and the energy is unconvincing.
+The redesign, as part of the character on any armour: research/106 (a plan). What follows is the first version.
 
 The owner, 2026-12-01, with concept art (the left forearm held out, wrapped in violet biotic energy, six dark pill badges on the
 forearm and hand, each a power's icon, seconds such as "3.8s" and an arc): "This is concept art for how I want the biotic cool

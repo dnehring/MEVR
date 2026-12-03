@@ -231,11 +231,11 @@ constexpr char kBlock[] =
     "techFistPush = auto\n"
     "techFistPull = auto\n"
     "techFistSlam = auto\n"
-    "; armOverlay 1 (off by default: a redesign as part of the arm, research/106): with Biotics or Tech equipped, look at your left forearm: a badge per gesture's power on the arm (its icon,\n"
+    "; armOverlay 1 (on by default): with Biotics or Tech equipped, look at your left forearm: a badge per gesture's power on the arm (its icon,\n"
     "; the seconds still to run, an arc filling as it recharges), the open hand's motions along the forearm, the fist's on the\n"
     "; hand, and the arm wrapped in its energy (research/88 section 16). armLookDeg: how near the gaze must come to the arm\n"
     "; (it stays to 10 more); the forearm must lie across the view, so a hand pointed at an enemy brings nothing up.\n"
-    "armOverlay = 0\n"
+    "armOverlay = 1\n"
     "armLookDeg = 22\n"
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     "; individualCooldowns 1: each of your powers recharges on its own, its own length as the game computes it, as in Mass\n"
@@ -261,7 +261,7 @@ std::array<std::string, bio::kGestures> gTechKeys{"auto", "auto", "auto", "auto"
 int gTechOverride = -1;  // `mevr powerwheel tech on|off|auto` (tests, this session only)
 // The arm's cooldown overlay's settings (research/88 section 16): [PowerWheel] armOverlay, armLookDeg.
 namespace arm = vr::arm_overlay;
-bool gArmOn = false;  // off by default since the owner's look, 2026-12-01: floating, not part of the arm (research/106)
+bool gArmOn = true;  // on by default (the owner, 2026-12-02: "We need to turn them on by default"); off 12-01 to 12-02 after his look
 arm::Settings gArmSettings;
 static_assert(bio::kGestures == pw::kCoachGestures, "the how-to card's rows are the gestures");
 bool gBioMoveTried = false;         // biotics 0 -> 1 moved once (the owner's default of 2026-11-23)
@@ -426,7 +426,7 @@ void RefreshSettings() {
     }
     gTechOn = techOn;
     gTechKeys = techKeys;
-    bool armOn = false;
+    bool armOn = true;  // on by default: the owner, 2026-12-02 (Biotics and Tech)
     flag("armOverlay", armOn);
     arm::Settings armSettings;
     number("armLookDeg", armSettings.showDeg, 5.0f, 45.0f);

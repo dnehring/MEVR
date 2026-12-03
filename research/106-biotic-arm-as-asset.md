@@ -10,7 +10,8 @@ asset ... we have multiple pieces of armor, so if we can't actually cut into the
 have a better integration with the biotics, just so it doesn't feel like it's a floating video game asset, but it's actually a
 part of the character."
 
-Status: the first overlay is in the code, off by default (`[PowerWheel] armOverlay = 0`). The engine route's spike (section 8)
+Status: the first overlay is in the code, on by default again since the owner's ask of 2026-12-02 (`[PowerWheel] armOverlay = 1`,
+off from 2026-12-01). The engine route's spike (section 8)
 found nothing of the game's to reuse: its biotics on a body are a whole-body sheen, so the device is ours (section 3). Section 9:
 each armour's forearm surface is cut from the game files and posed on the live skeleton; it sits on the drawn armour on ME1 and
 ME2 (checked by snapshots and numbers). The biotic look on it is next.

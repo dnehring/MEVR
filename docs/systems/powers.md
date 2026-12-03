@@ -123,8 +123,9 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   Drone, fist lift Cryo Blast, slam a Sentry Turret, Decoy or ME1's Damping, the chest Tech Armor, Defense Matrix or Shield
   Boost; `techLift` ... `techFistSlam`, `vr::biotics::Kind::Tech`); one tile equipped at a time (`gBioKind`), the card says TECH,
   the hand glows the omni-tool's orange (`vfx::TechPalette`); `mevr powerwheel tech`. **The arm's cooldown overlay** (the owner's
-  concept art, 2026-12-01; research/88 section 16; `[PowerWheel] armOverlay`, off by default since the owner's look the same
-  day: it floated; the redesign as part of the arm is research/106, still a probe: `mevr armfx shell on 1 0.3 skin 24`, the biotic
+  concept art, 2026-12-01; research/88 section 16; `[PowerWheel] armOverlay`, on by default for Biotics and Tech since the
+  owner's "We need to turn them on by default" of 2026-12-02, after a day off for his look on 12-01 (it floated); the redesign as
+  part of the arm is research/106, still a probe: `mevr armfx shell on 1 0.3 skin 24`, the biotic
   strands and the badges, or with the Tech tile the game's omni-tool on the forearm and the same badges in its orange, `kShellTech`,
   `mevr armfx shell tech on|off|auto`; `armLookDeg`): with a gesture tile equipped, looking
   at the left forearm brings a badge per gesture's power onto the arm (icon, the game's seconds to run, an arc filling; the open

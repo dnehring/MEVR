@@ -1137,6 +1137,8 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   to your chest" and casts nothing (the game's own trigger shortcut no longer casts it); on the chest it casts at once. Then
   Shredder Ammo (and Incendiary): the card shows the slap onto the gun, and a slap casts it.
 - [ ] ME2 with the Biotics tile: the energy on the forearm fades in from the elbow instead of stopping at it.
+- [ ] Any game, Biotics or Tech equipped: look down at the left forearm: a badge per gesture's power (its icon, the seconds to
+  run, an arc filling) shows without any setting (`armOverlay` on by default since 2026-12-02, the owner's ask).
 
 ### Walking in the sequels' first-person scenes (lane AUD3, 2026-11-28; the owner's rule since lane WALK1; research/97 5.6, T49)
 - [ ] ME3 with first-person conversations on, at the Citadel (Avina at the Refugee Camp, Sommers at the Presidium): walk with the
