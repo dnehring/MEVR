@@ -558,3 +558,32 @@ spiralling round the arm from the elbow to the fingers, crossing, looping round 
   the drawn palm (237 of the hand's points)`, the sleeve `HMM_ARM_SHPa_Slv_MDL`), the test poses solved straight on ME2's arm in two
   steps (under 1 degree; the reach's twist 24), the line down the back of the hand and wrist with ME2's own icons, and ME2's drawn left
   hand is open: in the palm pose the line is on the palm and the inside of the wrist, as the owner's palm photo has it.
+
+## Round 5: motion, arcs and mist, with ME1's diffusion kept (2026-12-02)
+
+The owner, on the strands: "do these 'wisps' animate at all? behave like something like clouds/energy lightning while on the arm?",
+then yes to crackling arcs, rolling mist and a livelier flow; then, on the first try: "I do like the diffusion on the strands in the
+original gif you sent me for me1 ... make sure that will still be retained", and "Me1 looked pretty okay before ... Maybe me2 is too
+dark so it's not helpful" (ME2's capture spot at Freedom's Progress keeps the arm in shadow: any light on its near-black armour read
+as flat violet paint).
+
+- **Kept from before round 5** (`AppendSwirl`): each strand's steady glimmer along its whole length (`0.16 + 0.22 noise`, swelling a
+  little in patches flowing toward the hand), its halo `0.24` of its light (`+ 0.08` of its pulses), its core `0.36`, the armour lit
+  under it every fourth point (`0.020` of its light, 2.8 cm), the 44 fog glows round the arm (`0.016`, 4.5-10 cm), the wisps lifting
+  off it: all fully bloomed. That bloom and halo are the diffusion the owner likes; round 5's first try (patchy glimmer, the halo round
+  the pulses only, none of the weave bloomed, 20 dimmer aura glows) lost it.
+- **Added**: the weave turns about twice as fast and its light runs faster; a surge (a band of light from the shoulder's end to the
+  hand, every 2.6 s at 0.85 m/s); arcs (15-point fractal bolts jumping across the weave in flurries, a fork off some, a flash on the
+  armour under them, never across the badges' line); round 5's rolling mist (14 billowing bands, opacity `0.35`, and 16 wisp puffs,
+  `0.40`) as a thin layer on top.
+- **A partial bloom** (`Sprite::bloom` / `Trail::bloom`, 1 by default): the share of an element's light that blooms. `plugin/VfxDraw`
+  packs an element between 0 and 1 twice, once in the bloomed range at that share of its opacity and once in a range drawn into the
+  effect after the bloom (pass 2b) with the rest (the effect's blend is premultiplied, so the halves add to the whole). Only round 5's
+  mist uses it (`kMistBloom = 0.30`): at full bloom its bands smothered the strands' diffusion.
+- **Judged**: ME1 offline over `concept/biotic-arm-v1` beside the clip the owner liked (same pose, times and crop; the scratchpad's
+  `r5.sh`); ME2 in game in a bright scene, Lazarus' shuttle bay (`tools\le2-halcyon-run\load.ps1 -Fixture lazarus-90`, the Vanguard's
+  Biotics tile; session `20261202-191351-442-LE2-armfx-bright`): the strands keep their diffusion and the armour's plates and weave show
+  through, no flat violet. **Judge ME2's look in a lit scene**, not at Freedom's Progress's spot.
+- **Next, asked**: the skin as a light on the armour (the owner, 2026-12-02: "act as a type of light source and partially illuminate
+  the armor underneath"): first the armour's glow dots multiplying the game's own colour under them instead of adding violet, then the
+  arm's shell (its normals) lit by the pulses, the surge and the arcs.

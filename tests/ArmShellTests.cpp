@@ -393,20 +393,38 @@ void TestChannels() {
         kit::Frame f;
         kit::AppendArmSkin(swirl, points.data(), points.size(), {0.0f, 1.1f, 0.0f}, 1.0f, settings, f);
         CHECK(f.trails.size() >= 8);
-        bool hugs = !f.trails.empty(), farDark = true;
+        // The strands and arcs hug the armour; the mist (round 5: billowing bands) rolls a few centimetres further out and keeps a
+        // faint far side (its volume); the weave blooms fully (its soft diffusion, the owner 2026-12-02), the mist only in part (so
+        // it doesn't smother that).
+        bool hugs = !f.trails.empty(), farDark = true, mistNear = true, mist = false, bloomRight = true;
         float rmin = 1e9f, rmax = 0.0f;
         for (auto const& tr : f.trails) {
+            mist = mist || tr.billow != 0;
+            if (tr.billow == 0 && tr.width > 0.0015f && tr.width < 0.004f) bloomRight = bloomRight && tr.bloom >= 1.0f;  // strand halos
+            if (tr.billow != 0) bloomRight = bloomRight && tr.bloom > 0.1f && tr.bloom < 0.75f;  // the mist
             for (int q = 0; q < kit::kTrailPoints; ++q) {
                 XrVector3f const p = tr.points[static_cast<std::size_t>(q)];
                 float const r = std::sqrt(p.x * p.x + (p.z + 0.4f) * (p.z + 0.4f));
+                float const seen = tr.opacity * tr.shade[static_cast<std::size_t>(q)];
+                if (tr.billow != 0) {
+                    mistNear = mistNear && r > 0.045f && r < 0.08f;
+                    if (p.z < -0.43f) farDark = farDark && seen < 0.12f;
+                    continue;
+                }
                 rmin = std::min(rmin, r), rmax = std::max(rmax, r);
                 hugs = hugs && r > 0.0405f && r < 0.065f;  // off the armour, never more than a couple of centimetres
-                if (p.z < -0.43f) farDark = farDark && tr.opacity * tr.shade[static_cast<std::size_t>(q)] < 0.02f;
+                if (p.z < -0.43f) farDark = farDark && seen < 0.02f;
             }
         }
         CHECK(hugs);
         if (!hugs) std::printf("  the strands from %.4f to %.4f m off the axis (the arm 0.04)\n", rmin, rmax);
         CHECK(farDark);
+        CHECK(mist && mistNear);
+        CHECK(bloomRight);
+        // The mist rolls: the same band a third of a second later has moved round the arm.
+        kit::Frame later;
+        kit::AppendArmSkin(swirl, points.data(), points.size(), {0.0f, 1.1f, 0.0f}, 1.33f, settings, later);
+        CHECK(later.trails.size() != f.trails.size() || std::memcmp(&later.trails[0].points[0], &f.trails[0].points[0], sizeof(XrVector3f)) != 0);
     }
     kit::Frame none;
     header.mode = 0;

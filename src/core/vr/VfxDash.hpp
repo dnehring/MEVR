@@ -153,6 +153,11 @@ struct Sprite {
     std::uint8_t nearOk = 0;
     // 1: light only: a wisp's dark smoke hides nothing behind it (the judge, round 9: the arm's wisps darkened the snow past its edge).
     std::uint8_t glowOnly = 0;
+    // The share of its light that blooms: 1 all (the default), 0 none (drawn after the bloom), between both drawn twice, its opacity
+    // split (research/106, round 5: the bloom adds about four and a half times an effect's light spread round it, right for a streak in
+    // the air, but the arm's dense weave at full bloom painted ME2's dark forearm one flat violet, and at none lost the soft diffusion
+    // round ME1's strands the owner likes).
+    float bloom = 1.0f;
 };
 
 // A ribbon: a particle's path sampled back in time (the kit is stateless: its places are functions of time), points[0] the head.
@@ -165,7 +170,8 @@ struct Trail {
     float opacity = 0.0f;
     std::uint8_t palette = 0;   // as Sprite's
     std::uint8_t nearOk = 0;    // as Sprite's
-    std::uint8_t even = 0;      // 1: a channel on the arm (research/106 section 10): as wide and as hot head to tail, no taper
+    float bloom = 1.0f;         // as Sprite's
+    std::uint8_t even = 0;     // 1: a channel on the arm (research/106 section 10): as wide and as hot head to tail, no taper
     std::uint8_t soft = 0;      // 1: only a soft glow across it, no core line (the light a vein gives off, the owner 2026-12-01)
     // With `soft`, 1: the glow billows, a cloud of noise drifting along `along` toward its larger end, its edge wandering (the owner,
     // 2026-12-01: the light "far too uniform and makes it look very flat"); `seed` keeps each vein's cloud its own.

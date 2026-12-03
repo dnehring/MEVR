@@ -1367,56 +1367,81 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
     std::memcpy(mapped.pData, &c, sizeof(c));
     context->Unmap(constants_.Get(), 0);
 
-    std::size_t const spriteCount = frame.sprites.size();
+    // The sprites and ribbons that bloom first, then those drawn after the bloom: two ranges of one buffer each. An element's `bloom`
+    // is the share of its light in the first; the rest goes into the second, so one between both is packed twice, its opacity split
+    // (the effect's blend is premultiplied: the two halves add to the whole light).
+    auto share = [](float bloom, int late) {
+        float const w = std::clamp(bloom, 0.0f, 1.0f);
+        return late == 0 ? w : 1.0f - w;
+    };
+    constexpr float kNoShare = 0.002f;
+    std::size_t spriteCount = 0, trailCount = 0;
+    for (vr::vfx::Sprite const& s : frame.sprites) {
+        spriteCount += (share(s.bloom, 0) > kNoShare ? 1u : 0u) + (share(s.bloom, 1) > kNoShare ? 1u : 0u);
+    }
+    for (vr::vfx::Trail const& t : frame.trails) {
+        trailCount += (share(t.bloom, 0) > kNoShare ? 1u : 0u) + (share(t.bloom, 1) > kNoShare ? 1u : 0u);
+    }
     bool const haveSprites = spriteCount > 0 && EnsureSprites(spriteCount) &&
                              SUCCEEDED(context->Map(sprites_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+    std::size_t spritesBloomed = spriteCount, trailsBloomed = 0;
     if (haveSprites) {
         auto* gpu = static_cast<SpriteGpu*>(mapped.pData);
-        for (std::size_t i = 0; i < spriteCount; ++i) {
-            vr::vfx::Sprite const& s = frame.sprites[i];
-            SpriteGpu& g = gpu[i];
-            g = {};
-            g.pos[0] = s.pos.x;
-            g.pos[1] = s.pos.y;
-            g.pos[2] = s.pos.z;
-            g.size = s.size;
-            g.vel[0] = s.velocity.x;
-            g.vel[1] = s.velocity.y;
-            g.vel[2] = s.velocity.z;
-            g.stretch = s.stretch;
-            g.colour[0] = s.colour.r;
-            g.colour[1] = s.colour.g;
-            g.colour[2] = s.colour.b;
-            g.colour[3] = s.colour.a;
-            g.kind = static_cast<std::uint32_t>(s.kind);
-            g.life = s.life;
-            g.seed = s.seed;
-            g.heat = s.heat;
-            g.distort = s.distort;
-            g.palette = (s.palette < vr::vfx::kPalettes ? s.palette : 0u) | (s.nearOk != 0 ? 8u : 0u) | (s.glowOnly != 0 ? 16u : 0u);
+        std::size_t slot = 0;
+        for (int late = 0; late < 2; ++late) {
+            for (vr::vfx::Sprite const& s : frame.sprites) {
+                float const part = share(s.bloom, late);
+                if (part <= kNoShare || slot >= spriteCount) continue;
+                SpriteGpu& g = gpu[slot++];
+                g = {};
+                g.pos[0] = s.pos.x;
+                g.pos[1] = s.pos.y;
+                g.pos[2] = s.pos.z;
+                g.size = s.size;
+                g.vel[0] = s.velocity.x;
+                g.vel[1] = s.velocity.y;
+                g.vel[2] = s.velocity.z;
+                g.stretch = s.stretch;
+                g.colour[0] = s.colour.r;
+                g.colour[1] = s.colour.g;
+                g.colour[2] = s.colour.b;
+                g.colour[3] = s.colour.a * part;
+                g.kind = static_cast<std::uint32_t>(s.kind);
+                g.life = s.life;
+                g.seed = s.seed;
+                g.heat = s.heat;
+                g.distort = s.distort;
+                g.palette = (s.palette < vr::vfx::kPalettes ? s.palette : 0u) | (s.nearOk != 0 ? 8u : 0u) | (s.glowOnly != 0 ? 16u : 0u);
+            }
+            if (late == 0) spritesBloomed = slot;
         }
         context->Unmap(sprites_.Get(), 0);
     }
-    std::size_t const trailCount = frame.trails.size();
     bool const haveTrails = trailCount > 0 && EnsureTrails(trailCount) &&
                             SUCCEEDED(context->Map(trails_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+    trailsBloomed = trailCount;
     if (haveTrails) {
         auto* gpu = static_cast<TrailGpu*>(mapped.pData);
-        for (std::size_t i = 0; i < trailCount; ++i) {
-            vr::vfx::Trail const& t = frame.trails[i];
-            TrailGpu& g = gpu[i];
-            g = {};
-            for (int k = 0; k < vr::vfx::kTrailPoints; ++k) {
-                XrVector3f const p = t.points[static_cast<std::size_t>(k)];
-                // w: millimetres along the line (whole) and the point's share of the opacity (the fraction, halved).
-                std::size_t const kk = static_cast<std::size_t>(k);
-                float const mm = std::floor(std::clamp(t.along[kk], 0.0f, 60.0f) * 1000.0f);
-                Set4(g.pts[k], p.x, p.y, p.z, mm + std::clamp(t.shade[kk], 0.0f, 1.998f) * 0.5f);
+        std::size_t slot = 0;
+        for (int late = 0; late < 2; ++late) {
+            for (vr::vfx::Trail const& t : frame.trails) {
+                float const part = share(t.bloom, late);
+                if (part <= kNoShare || slot >= trailCount) continue;
+                TrailGpu& g = gpu[slot++];
+                g = {};
+                for (int k = 0; k < vr::vfx::kTrailPoints; ++k) {
+                    XrVector3f const p = t.points[static_cast<std::size_t>(k)];
+                    // w: millimetres along the line (whole) and the point's share of the opacity (the fraction, halved).
+                    std::size_t const kk = static_cast<std::size_t>(k);
+                    float const mm = std::floor(std::clamp(t.along[kk], 0.0f, 60.0f) * 1000.0f);
+                    Set4(g.pts[k], p.x, p.y, p.z, mm + std::clamp(t.shade[kk], 0.0f, 1.998f) * 0.5f);
+                }
+                Set4(g.info, t.width, t.heat, t.opacity * part,
+                    static_cast<float>((t.palette < vr::vfx::kPalettes ? t.palette : 0) | (t.nearOk != 0 ? 8 : 0) | (t.even != 0 ? 16 : 0) |
+                                       (t.soft != 0 ? 32 : 0) | (t.billow != 0 ? 64 : 0) | ((t.seed & 1023) << 7) | (t.zoned != 0 ? 131072 : 0)));
+                for (int k = 0; k < vr::vfx::kTrailPoints; ++k) g.zone[k >> 2][k & 3] = t.zone[static_cast<std::size_t>(k)];
             }
-            Set4(g.info, t.width, t.heat, t.opacity,
-                static_cast<float>((t.palette < vr::vfx::kPalettes ? t.palette : 0) | (t.nearOk != 0 ? 8 : 0) | (t.even != 0 ? 16 : 0) |
-                                   (t.soft != 0 ? 32 : 0) | (t.billow != 0 ? 64 : 0) | ((t.seed & 1023) << 7) | (t.zoned != 0 ? 131072 : 0)));
-            for (int k = 0; k < vr::vfx::kTrailPoints; ++k) g.zone[k >> 2][k & 3] = t.zone[static_cast<std::size_t>(k)];
+            if (late == 0) trailsBloomed = slot;
         }
         context->Unmap(trails_.Get(), 0);
     }
@@ -1485,12 +1510,12 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
     if (haveTrails) {
         context->VSSetShader(trailVs_.Get(), nullptr, 0);
         context->PSSetShader(trailPs_.Get(), nullptr, 0);
-        context->Draw(static_cast<UINT>(trailCount * 42), 0);
+        context->Draw(static_cast<UINT>(trailsBloomed * 42), 0);
     }
     if (haveSprites) {
         context->VSSetShader(spriteVs_.Get(), nullptr, 0);
         context->PSSetShader(spritePs_.Get(), nullptr, 0);
-        context->Draw(static_cast<UINT>(spriteCount * 6), 0);
+        context->Draw(static_cast<UINT>(spritesBloomed * 6), 0);
     }
     if (haveEmblems) {
         // Last: the plates sit on the armour over the energy round them.
@@ -1530,6 +1555,36 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
         context->Draw(3, 0);
         ID3D11ShaderResourceView* unbind[] = {nullptr};
         context->PSSetShaderResources(5, 1, unbind);
+    }
+
+    // 2b. The light that adds no glow round itself (the share of each element's beyond its `bloom`: the arm's skin), into the effect
+    // after its bloom, as in 1.
+    bool const lateTrails = haveTrails && trailsBloomed < trailCount, lateSprites = haveSprites && spritesBloomed < spriteCount;
+    if (lateTrails || lateSprites) {
+        Constants origin = c;
+        Set4(origin.viewport, 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
+        if (SUCCEEDED(context->Map(constants_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+            std::memcpy(mapped.pData, &origin, sizeof(origin));
+            context->Unmap(constants_.Get(), 0);
+        }
+        context->RSSetViewports(1, &ev);
+        context->OMSetRenderTargets(2, mrt, nullptr);
+        context->OMSetBlendState(effectBlend_.Get(), blendFactor, 0xFFFFFFFF);
+        context->VSSetShaderResources(0, 5, drawInputs);
+        context->PSSetShaderResources(0, 5, drawInputs);
+        if (lateTrails) {
+            context->VSSetShader(trailVs_.Get(), nullptr, 0);
+            context->PSSetShader(trailPs_.Get(), nullptr, 0);
+            context->Draw(static_cast<UINT>((trailCount - trailsBloomed) * 42), static_cast<UINT>(trailsBloomed * 42));
+        }
+        if (lateSprites) {
+            context->VSSetShader(spriteVs_.Get(), nullptr, 0);
+            context->PSSetShader(spritePs_.Get(), nullptr, 0);
+            context->Draw(static_cast<UINT>((spriteCount - spritesBloomed) * 6), static_cast<UINT>(spritesBloomed * 6));
+        }
+        context->VSSetShaderResources(0, 8, none);
+        context->PSSetShaderResources(0, 8, none);
+        context->VSSetShader(fullVs_.Get(), nullptr, 0);
     }
 
     // 3. The composite into the eye's image, at the caller's viewport.

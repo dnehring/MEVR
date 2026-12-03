@@ -614,10 +614,33 @@ int ArmFrozen(int argc, char** argv) {
     bool dots = false;
     for (int i = 2; i < argc; ++i) dots = dots || std::string(argv[i]) == "--dots";
     if (dots) vfx::AppendShell(points.data(), points.size(), eye.pose.position, frame);
+    // `--only <kinds>`: draw only these of the frame (a comma list of point, wisp, haze, spark, line, soft, mist (billowing soft ribbons), badge), to find which
+    // piece of the skin makes what a render shows (round 5: what painted ME2's forearm violet).
+    if (std::string const only = "," + arg("--only") + ","; only != ",,") {
+        auto wants = [&](char const* k) { return only.find("," + std::string(k) + ",") != std::string::npos; };
+        std::erase_if(frame.sprites, [&](vfx::Sprite const& sp) {
+            switch (sp.kind) {
+            case vfx::SpriteKind::Point: return !wants("point");
+            case vfx::SpriteKind::Wisp: return !wants("wisp");
+            case vfx::SpriteKind::Haze: return !wants("haze");
+            default: return !wants("spark");
+            }
+        });
+        std::erase_if(frame.trails, [&](vfx::Trail const& tr) { return tr.billow != 0 ? !wants("mist") : tr.soft != 0 ? !wants("soft") : !wants("line"); });
+        if (!wants("badge")) frame.emblemCount = 0;
+    }
+    // `--skin-bloom w`: every element that blooms only in part (the skin's weave and mist) blooms by w instead (`share`), to tune its share.
+    if (!arg("--skin-bloom").empty()) {
+        float const share = std::strtof(arg("--skin-bloom").c_str(), nullptr);
+        for (vfx::Sprite& sp : frame.sprites) sp.bloom = sp.bloom < 1.0f ? share : sp.bloom;
+        for (vfx::Trail& tr : frame.trails) tr.bloom = tr.bloom < 1.0f ? share : tr.bloom;
+    }
     vd::Inputs inputs;
     inputs.sceneColour = t.copySrv.Get();
     inputs.timeS = time;
-    renderer.Draw(context.Get(), t.colourRtv.Get(), 0, 0, w, h, eye, inputs, frame, settings, vd::Look{});
+    vd::Look look;  // `--bloom k`: the bloom added to the effect (the host's [Vfx] bloom, 0.9)
+    if (!arg("--bloom").empty()) look.bloom = std::strtof(arg("--bloom").c_str(), nullptr);
+    renderer.Draw(context.Get(), t.colourRtv.Get(), 0, 0, w, h, eye, inputs, frame, settings, look);
     context->CopyResource(t.staging.Get(), t.colour.Get());
     std::vector<std::uint32_t> pixels(static_cast<std::size_t>(w) * h);
     D3D11_MAPPED_SUBRESOURCE mapped{};

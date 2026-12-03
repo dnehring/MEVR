@@ -2440,6 +2440,10 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
     constexpr float kStrandStep = 0.008f;  // metres between a strand's points
     constexpr float kHalo = 0.0022f;       // a filament's soft glow (its ribbon three times it)
     constexpr float kCore = 0.0007f;       // its hot core
+    // The share of round 5's rolling mist's light that blooms (its bands and puffs; Sprite `bloom`): clouds with their own soft glow,
+    // which at full bloom smothered the strands' soft diffusion (the owner, 2026-12-02: keep ME1's look as before round 5). The rest of
+    // the skin blooms fully, as before.
+    constexpr float kMistBloom = 0.30f;
     auto unit = [](XrVector3f v, XrVector3f fallback) {
         float const l = Length(v);
         return l > 1e-5f ? Mul(v, 1.0f / l) : fallback;
@@ -2554,23 +2558,32 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
     constexpr int kPiece = kTrailPoints - 1;
     Palette const pal = PaletteOf(settings);
     std::vector<XrVector3f> wispAt, wispOut;  // where wisps may start: points of the filaments in view, and their way out from the arm
+    struct ArcFrom {
+        float s = 0.0f, angle = 0.0f, lift = 0.0f;
+    };
+    std::vector<ArcFrom> arcFrom;  // where arcs may strike from: points of the filaments in view (round 5, below)
+    // Round 5 (the owner, 2026-12-02: "do these 'wisps' animate at all? behave like something like clouds/energy lightning while on
+    // the arm?", then yes to crackling arcs, rolling mist and a livelier flow): the weave turns about twice as fast, the light runs
+    // faster, and a surge runs up the whole arm every few seconds (a band of light from the shoulder's end to the hand).
+    constexpr float kSurgePeriod = 2.6f, kSurgeSpeed = 0.85f;
+    float const surgeHead = std::fmod(t, kSurgePeriod) * kSurgeSpeed - 0.15f;
     for (int j = 0; j < kStrands; ++j) {
         std::uint32_t const id = static_cast<std::uint32_t>(j) * 7919u + 17u;
         float const way = (j % 2 == 0) ? 1.0f : -1.0f;
         float const turns = way * (0.95f + 0.35f * Hash(id, 1)) * 6.2831853f / 0.26f;  // radians a metre: a turn or so a forearm
-        float const phase = Hash(id, 2) * 6.2831853f + t * 0.25f * (0.6f + 0.8f * Hash(id, 3)) * way;
+        float const phase = Hash(id, 2) * 6.2831853f + t * 0.55f * (0.6f + 0.8f * Hash(id, 3)) * way;
         // A third of them only part of the arm; the rest from the shoulder's end to the knuckles.
         bool const part = Hash(id, 22) < 0.35f;
         float const begin = part ? length * 0.65f * Hash(id, 4) : 0.03f * Hash(id, 4) * length;
         float const end = part ? std::min(length, begin + length * (0.25f + 0.25f * Hash(id, 5))) : length * (0.93f + 0.07f * Hash(id, 5));
         float const baseLift = 0.003f + 0.009f * Hash(id, 6);  // each its own layer of the weave
-        float const speed = 0.22f + 0.18f * Hash(id, 7);        // metres a second the light runs toward the hand
+        float const speed = 0.38f + 0.30f * Hash(id, 7);        // metres a second the light runs toward the hand
         float const own = 0.25f + 0.75f * Hash(id, 20) * Hash(id, 20);  // its own brightness: most faint, a few bright
         float const thick = 0.6f + 0.8f * Hash(id, 21);                  // and thickness
         float const breath = 0.3f + 0.7f * Ss(0.2f, 0.8f, Noise1(t * 0.22f + Hash(id, 23) * 30.0f, id + 24u));  // waxing and waning
         int const samples = std::max(2, static_cast<int>((end - begin) / kStrandStep));
         std::vector<XrVector3f> pos(static_cast<std::size_t>(samples));
-        std::vector<float> shade(static_cast<std::size_t>(samples)), dist(static_cast<std::size_t>(samples));
+        std::vector<float> shade(static_cast<std::size_t>(samples)), dist(static_cast<std::size_t>(samples)), hot(static_cast<std::size_t>(samples));
         for (int k = 0; k < samples; ++k) {
             float const s = begin + (end - begin) * static_cast<float>(k) / static_cast<float>(samples - 1);
             float const lift = baseLift + 0.004f * Noise1(s * 2.5f + t * 0.3f, id + 11u);
@@ -2582,14 +2595,23 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
             // flow); brighter where the filament turns round the arm's edge (seen along it); faint at its ends; gone behind the arm.
             float pulse = std::fmod(s - t * speed + 10.0f * Hash(id, 8), 0.11f + 0.05f * Hash(id, 9));
             pulse = std::exp(-((pulse - 0.04f) / 0.022f) * ((pulse - 0.04f) / 0.022f));
-            float const glimmer = 0.18f + 0.22f * Noise1(s * 11.0f - t * 2.0f, id + 13u);
+            // Its steady light along the whole strand, as before round 5 (the owner, 2026-12-02: keep the soft diffusion of the strands),
+            // swelling a little in patches flowing toward the hand with its pulses (the judge, round 5: whole strands read as wire), a
+            // little fainter toward the shoulder's end.
+            float const patch = Ss(0.30f, 0.70f, Noise1(s * 5.0f - t * speed * 5.0f + Hash(id, 26) * 40.0f, id + 31u));
+            float const glimmer = (0.16f + 0.22f * Noise1(s * 11.0f - t * 2.6f, id + 13u)) * (0.65f + 0.35f * patch) *
+                                  (0.70f + 0.30f * Ss(0.0f, 0.35f * length, s));
+            float const sd = (s - surgeHead - 0.06f * Hash(id, 25)) / 0.05f;
+            float const surge = std::exp(-sd * sd);
             float const rim = 1.0f + 1.3f * (1.0f - Ss(0.0f, 0.6f, std::fabs(facing)));
             float const ends = Ss(begin, begin + (part ? 0.05f : 0.10f), s) * (1.0f - Ss(end - 0.04f, end, s));
-            float const sh = std::min(1.5f, (glimmer + pulse) * rim) * ends * Ss(-0.15f, 0.20f, facing) * own * breath;
+            float const sh = std::min(1.6f, ((glimmer + pulse) * own * breath + 0.7f * surge) * rim) * ends * Ss(-0.15f, 0.20f, facing);
             pos[static_cast<std::size_t>(k)] = p;
             shade[static_cast<std::size_t>(k)] = sh;
+            hot[static_cast<std::size_t>(k)] = std::min(1.6f, (pulse * own * breath + 0.7f * surge) * rim) * ends * Ss(-0.15f, 0.20f, facing);
             dist[static_cast<std::size_t>(k)] = s;
-            // The armour lit under it, every few centimetres, as much as the light passing; and where wisps may lift off.
+            // The armour lit under it, every few centimetres, as much as the light passing (as before round 5: the owner, 2026-12-02,
+            // keep ME1's look; round 5 lit it only under the pulses, for ME2's dark forearm, and lost the strands' soft diffusion).
             if (k % 4 == 0 && sh > 0.05f) {
                 Sprite glowOn;
                 glowOn.kind = SpriteKind::Point;
@@ -2598,11 +2620,13 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
                 glowOn.colour = Scaled(pal.biotic, 0.020f * strength * sh, 1.0f);
                 glowOn.nearOk = 1;
                 out.sprites.push_back(glowOn);
-                if (facing > 0.15f && k % 8 == 0) {
-                    wispAt.push_back(p);
-                    wispOut.push_back(radial);
-                }
             }
+            // Where wisps may lift off and arcs strike from.
+            if (facing > 0.15f && k % 8 == 0 && sh > 0.05f) {
+                wispAt.push_back(p);
+                wispOut.push_back(radial);
+            }
+            if (facing > 0.05f && k % 3 == 0 && ends > 0.5f) arcFrom.push_back({s, angle, lift});
         }
         // Smoothed along its length (the cross-sections' corners every few centimetres kinked it).
         for (int pass = 0; pass < 3; ++pass) {
@@ -2626,8 +2650,11 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
                 std::size_t const qq = static_cast<std::size_t>(q);
                 glow.points[qq] = core.points[qq] = Lerp(pos[static_cast<std::size_t>(a)], pos[static_cast<std::size_t>(b)], f);
                 float const sh = shade[static_cast<std::size_t>(a)] + (shade[static_cast<std::size_t>(b)] - shade[static_cast<std::size_t>(a)]) * f;
-                glow.shade[qq] = 0.24f * sh;
-                core.shade[qq] = 0.34f * sh;
+                float const ht = hot[static_cast<std::size_t>(a)] + (hot[static_cast<std::size_t>(b)] - hot[static_cast<std::size_t>(a)]) * f;
+                // Its halo along all of it, a little stronger round the pulses and the surge: the strands' soft diffusion (the owner,
+                // 2026-12-02; round 5 had it round the pulses only and lost it).
+                glow.shade[qq] = 0.24f * sh + 0.08f * ht;
+                core.shade[qq] = 0.36f * sh;
                 glow.along[qq] = core.along[qq] = dist[static_cast<std::size_t>(a)] + 0.05f;
             }
             glow.width = kHalo * thick;
@@ -2645,10 +2672,186 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
             out.trails.push_back(core);
         }
     }
-    // The biotic mist (round 4): soft clouds a few centimetres round the arm, drifting toward the hand and round it as they swell and
-    // fade, each reborn elsewhere every few seconds; thinner on the arm's far side (seen through the arm on ME1, which gives no depth),
-    // the arm's ends fading out; and a little shimmer of what is behind them.
     XrVector3f const toward = unit(Sub(st.back().centre, st.front().centre), XrVector3f{0.0f, 1.0f, 0.0f});
+    auto facingAt = [&](XrVector3f p, XrVector3f radial) { return Dot(radial, unit(Sub(eye, p), radial)); };
+    auto endsAt = [&](float s) { return Ss(0.0f, 0.10f, s) * (1.0f - Ss(length - 0.06f, length, s)); };
+    // The crackle (round 5): arcs jumping from a filament across the weave, a new strike in each slot eighteen to twenty-six times a
+    // second (a few frames each), in flurries with calmer moments between; each a jagged white-hot line bowed off the armour in a
+    // soft violet glow, dim at both ends, a fork off some, the armour flashing under it; gone behind the arm (ME1 gives no depth);
+    // never across the badges' line. The judge, round 5: seven straight pieces turning near square read as glyphs, not lightning:
+    // fifteen points of a fractal kink (three octaves, each half the last), turns of a few tens of degrees.
+    if (!arcFrom.empty()) {
+        constexpr int kArcSlots = 6;
+        constexpr int kBoltPoints = 2 * kTrailPoints - 1;  // two ribbons sharing a point
+        float const flurry = Ss(0.30f, 0.75f, Noise1(t * 0.9f, 4242u));
+        auto kink = [](float x, std::uint32_t id) {  // a piecewise-straight noise, -0.5..0.5, kinked at whole x
+            float const i = std::floor(x), f = x - i;
+            std::uint32_t const k = static_cast<std::uint32_t>(static_cast<int>(i) + 4096);
+            return Hash(id + k * 2654435761u, 71) * (1.0f - f) + Hash(id + (k + 1u) * 2654435761u, 71) * f - 0.5f;
+        };
+        // The bolt from (s0, a0) to (s0 + ds, a0 + da), `lift` off the armour bowed by `bow`, into one or two ribbons.
+        auto bolt = [&](Trail& first, Trail* second, int points, float s0, float a0, float ds, float da, float lift, float bow,
+                        std::uint32_t id) {
+            float const r = 0.045f;  // about the forearm's: the bolt's sideways in metres to radians round
+            float const len = std::sqrt(ds * ds + da * r * da * r);
+            float const ps = len > 1e-5f ? -da * r / len : 0.0f, pa = len > 1e-5f ? ds / len : 1.0f;  // across it, (along, round)
+            for (int q = 0; q < points; ++q) {
+                float const f = static_cast<float>(q) / static_cast<float>(points - 1);
+                float const env = std::sin(f * 3.14159f);
+                float const off = len * env * (0.22f * kink(f * 3.0f, id) + 0.11f * kink(f * 6.0f, id + 5u) + 0.06f * kink(f * 12.0f, id + 9u));
+                float const sq = s0 + ds * f + ps * off, aq = a0 + da * f + pa * off / r;
+                float const lq = lift + bow * env + 0.002f * env * kink(f * 8.0f, id + 13u);
+                XrVector3f p{}, radial{};
+                around(std::clamp(sq, 0.0f, length), aq, lq, p, radial);
+                float const shade = Ss(-0.15f, 0.20f, facingAt(p, radial)) * endsAt(sq) * (0.25f + 0.75f * Ss(0.0f, 0.25f, f) * (1.0f - Ss(0.75f, 1.0f, f)));
+                Trail& tr = (second != nullptr && q >= kTrailPoints) ? *second : first;
+                int const at = (second != nullptr && q >= kTrailPoints) ? q - (kTrailPoints - 1) : q;
+                auto put = [&](Trail& into, int slot) {
+                    std::size_t const qq = static_cast<std::size_t>(slot);
+                    into.points[qq] = p;
+                    into.shade[qq] = shade;
+                    into.along[qq] = len * f;
+                };
+                put(tr, at);
+                if (second != nullptr && q == kTrailPoints - 1) put(*second, 0);  // the shared point in both
+            }
+        };
+        auto wrapped = [](float a) { return std::remainder(a, 6.2831853f); };
+        for (int k = 0; k < kArcSlots; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k) + 4300u;
+            float const rate = 18.0f + 8.0f * Hash(kk, 1);
+            float const cycle = t * rate + Hash(kk, 2);
+            std::uint32_t const c = static_cast<std::uint32_t>(std::floor(cycle));
+            float const age = cycle - std::floor(cycle);
+            std::uint32_t const id = kk * 977u + c;
+            if (Hash(id, 3) > 0.20f + 0.65f * flurry) continue;
+            ArcFrom const& a = arcFrom[static_cast<std::size_t>(Hash(id, 4) * static_cast<float>(arcFrom.size())) % arcFrom.size()];
+            float const ds = (Hash(id, 5) < 0.5f ? -1.0f : 1.0f) * (0.012f + 0.030f * Hash(id, 6));
+            float const da = (Hash(id, 7) - 0.5f) * 1.8f;
+            // Not across the badges: their line runs along the top of the last 30 cm.
+            if (a.s > length - 0.32f && std::fabs(wrapped(a.angle + 0.5f * da)) < 0.45f) continue;
+            float const lift = a.lift + 0.002f;
+            float const bow = 0.002f + 0.005f * Hash(id, 8);
+            // A flash that dies over the strike, with a second stroke in it now and then.
+            float const flash = std::pow(1.0f - age, 1.3f) * (Hash(id, 9) < 0.4f ? (0.6f + 0.4f * (std::fmod(age * 3.0f, 1.0f) < 0.5f ? 1.0f : 0.0f)) : 1.0f);
+            float const bright = strength * flash * (0.55f + 0.45f * Hash(id, 10));
+            if (bright < 0.03f) continue;
+            Trail core, core2;
+            bolt(core, &core2, kBoltPoints, a.s, a.angle, ds, da, lift, bow, id);
+            for (Trail* tr : {&core, &core2}) {
+                tr->width = 0.0010f;
+                tr->heat = 1.0f;
+                tr->opacity = bright;
+                tr->even = 1;
+                tr->nearOk = 1;
+                Trail glow = *tr;
+                glow.width = 0.0045f;
+                glow.heat = 0.55f;
+                glow.opacity = 0.55f * bright;
+                glow.soft = 1;
+                out.trails.push_back(*tr);
+                out.trails.push_back(glow);
+            }
+            // A fork off some, from the bolt's middle third, shorter and fainter.
+            if (Hash(id, 11) < 0.45f) {
+                float const f = 0.33f + 0.34f * Hash(id, 12);
+                Trail fork;
+                bolt(fork, nullptr, kTrailPoints, a.s + ds * f, a.angle + da * f, (Hash(id, 13) - 0.5f) * 0.03f, (Hash(id, 14) - 0.5f) * 1.0f,
+                     lift + bow * std::sin(f * 3.14159f), 0.001f, id + 7u);
+                fork.width = 0.0007f;
+                fork.heat = 0.95f;
+                fork.opacity = 0.65f * bright;
+                fork.even = 1;
+                fork.nearOk = 1;
+                out.trails.push_back(fork);
+            }
+            // The armour flashing under it.
+            XrVector3f mid{}, radial{};
+            around(std::clamp(a.s + ds * 0.5f, 0.0f, length), a.angle + da * 0.5f, 0.0f, mid, radial);
+            if (facingAt(mid, radial) > 0.0f) {
+                Sprite under;
+                under.kind = SpriteKind::Point;
+                under.pos = mid;
+                under.size = 0.035f;
+                under.colour = Scaled(pal.biotic, 0.05f * bright, 1.0f);
+                under.nearOk = 1;
+                out.sprites.push_back(under);
+            }
+        }
+    }
+    // The mist (round 5, in place of round 4's soft round glows, which only faded: "behave like something like clouds"): bands of
+    // billowing cloud wrapped part way round the arm, rolling round it and drifting toward the hand as they swell outward, each its
+    // own way round and reborn elsewhere every few seconds; and puffs of churning smoke riding round it; thinner on the far side,
+    // the arm's ends fading out; and a little shimmer of what is behind them.
+    for (int k = 0; k < 14; ++k) {
+        std::uint32_t const kk = static_cast<std::uint32_t>(k) + 9100u;
+        float const period = 2.8f + 2.0f * Hash(kk, 1);
+        float const cycle = t / period + Hash(kk, 2);
+        std::uint32_t const c = static_cast<std::uint32_t>(std::floor(cycle));
+        float const age = cycle - std::floor(cycle);
+        std::uint32_t const id = kk * 131u + c;
+        float const way = Hash(id, 3) < 0.5f ? 1.0f : -1.0f;
+        float const s0 = Hash(id, 4) * length * 0.9f + age * (0.04f + 0.04f * Hash(id, 5));
+        float const a0 = Hash(id, 6) * 6.2831853f + way * age * (1.2f + 1.2f * Hash(id, 7));
+        float const sweep = way * (1.6f + 1.6f * Hash(id, 8));
+        float const reach = 0.03f + 0.06f * Hash(id, 9);
+        float const lift = 0.010f + 0.012f * Hash(id, 10) + 0.008f * age;
+        Trail cloud;
+        for (int q = 0; q < kTrailPoints; ++q) {
+            float const f = static_cast<float>(q) / static_cast<float>(kTrailPoints - 1);
+            XrVector3f p{}, radial{};
+            float const s = std::min(length, s0 + reach * f);
+            around(s, a0 + sweep * f, lift + 0.003f * std::sin(f * 3.14159f), p, radial);
+            std::size_t const qq = static_cast<std::size_t>(q);
+            cloud.points[qq] = p;
+            cloud.shade[qq] = (0.15f + 0.85f * Ss(-0.4f, 0.2f, facingAt(p, radial))) * endsAt(s) * Ss(0.0f, 0.2f, f) * (1.0f - Ss(0.8f, 1.0f, f));
+            cloud.along[qq] = 20.0f * Hash(id, 11) + (std::fabs(sweep) * (0.045f + lift)) * f;
+        }
+        cloud.width = 0.006f + 0.004f * Hash(id, 12);
+        cloud.heat = 0.42f;
+        cloud.opacity = 0.35f * strength * std::sin(age * 3.14159f);  // (0.55 until the fog came back: heavy violet blobs)
+        cloud.soft = 1;
+        cloud.billow = 1;
+        cloud.even = 1;
+        cloud.nearOk = 1;
+        cloud.bloom = kMistBloom;
+        cloud.seed = static_cast<std::uint16_t>(id % 1024u);
+        if (cloud.opacity > 0.01f) out.trails.push_back(cloud);
+    }
+    for (int k = 0; k < 16; ++k) {
+        std::uint32_t const kk = static_cast<std::uint32_t>(k) + 9300u;
+        float const period = 1.8f + 1.4f * Hash(kk, 1);
+        float const cycle = t / period + Hash(kk, 2);
+        std::uint32_t const c = static_cast<std::uint32_t>(std::floor(cycle));
+        float const age = cycle - std::floor(cycle);
+        std::uint32_t const id = kk * 151u + c;
+        float const way = Hash(id, 3) < 0.5f ? 1.0f : -1.0f;
+        float const s = std::min(length, Hash(id, 4) * length + age * 0.06f);
+        float const angle = Hash(id, 5) * 6.2831853f + way * age * (1.0f + 1.5f * Hash(id, 6));
+        float const lift = 0.010f + 0.012f * Hash(id, 7) + 0.010f * age;
+        XrVector3f p{}, radial{}, ahead{}, unused{};
+        around(s, angle, lift, p, radial);
+        around(std::min(length, s + 0.01f), angle + way * 0.15f, lift, ahead, unused);
+        Sprite puff;
+        puff.kind = SpriteKind::Wisp;
+        puff.pos = p;
+        puff.velocity = Mul(unit(Sub(ahead, p), toward), 0.12f);
+        puff.stretch = 1.8f;
+        puff.size = 0.030f + 0.030f * Hash(id, 8) + 0.020f * age;
+        puff.life = 0.20f + 0.70f * age;
+        puff.seed = Hash(id, 9);
+        puff.heat = 0.40f - 0.12f * age;
+        float const seen = 0.2f + 0.8f * Ss(-0.4f, 0.2f, facingAt(p, radial));
+        puff.colour = {1.0f, 1.0f, 1.0f, 0.40f * strength * Ss(0.0f, 0.2f, age) * (1.0f - Ss(0.55f, 1.0f, age)) * seen * endsAt(s)};
+        puff.distort = 0.03f;
+        puff.nearOk = 1;
+        puff.glowOnly = 1;
+        puff.bloom = kMistBloom;
+        if (puff.colour.a > 0.01f) out.sprites.push_back(puff);
+    }
+    // The fog round it all, as before round 5 (the owner, 2026-12-02: keep the soft diffusion of the strands; round 5's 20 aura glows
+    // at half its light lost it): soft clouds a few centimetres round the arm, drifting toward the hand and round it as they swell and
+    // fade, each reborn elsewhere every few seconds; thinner on the arm's far side, the arm's ends fading out.
     for (int k = 0; k < 44; ++k) {
         std::uint32_t const kk = static_cast<std::uint32_t>(k) + 9000u;
         float const period = 3.0f + 3.0f * Hash(kk, 90);
@@ -2661,15 +2864,12 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
         float const lift = 0.010f + 0.030f * Hash(id, 96);
         XrVector3f p{}, radial{};
         around(s, angle, lift, p, radial);
-        float const facing = Dot(radial, unit(Sub(eye, p), radial));
-        float const seen = 0.25f + 0.75f * Ss(-0.4f, 0.2f, facing);
-        float const ends = Ss(0.0f, 0.10f, s) * (1.0f - Ss(length - 0.06f, length, s));
+        float const seen = 0.25f + 0.75f * Ss(-0.4f, 0.2f, facingAt(p, radial));
         Sprite fog;
         fog.kind = SpriteKind::Point;
         fog.pos = p;
         fog.size = 0.045f + 0.055f * Hash(id, 97) + 0.02f * age;
-        Colour const tint = Hash(id, 98) < 0.5f ? pal.deep : pal.biotic;
-        fog.colour = Scaled(tint, 0.016f * strength * std::sin(age * 3.14159f) * seen * ends, 1.0f);
+        fog.colour = Scaled(Hash(id, 98) < 0.5f ? pal.deep : pal.biotic, 0.016f * strength * std::sin(age * 3.14159f) * seen * endsAt(s), 1.0f);
         fog.nearOk = 1;
         if (fog.colour.r + fog.colour.g + fog.colour.b > 1e-4f) out.sprites.push_back(fog);
     }
