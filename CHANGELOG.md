@@ -9,6 +9,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## 0.5.0 (2026-12-03)
 
+- **Fixed (Mass Effect 2): the galaxy map in the CIC.** Its disc is now Mass Effect 1's size (it was a small circle), objects
+  near the map's camera (a mass relay) no longer go cross-eyed, and the CIC around the galaxy map is no longer washed out: the
+  depth of field stays on throughout.
 - **Mass Effect 2 and 3: Biotic Charge has its own effect in the headset.** The Vanguard's charge now winds up around you, streaks
   across to the target and bursts where you land, drawn for your eyes instead of on a body you no longer see. `[Vfx] dash = 0`
   turns it off.
