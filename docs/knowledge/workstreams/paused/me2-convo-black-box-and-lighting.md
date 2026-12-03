@@ -44,6 +44,8 @@ and then stood up back to his position". Fix in the shared system, not per scene
 - The lighting cause is inferred from the game's data, not seen: the track's existence and the cut cadence in report
   `2026-11-29-203333-LE2`. If the relight remains, the next candidate is the director's camera post-process
   (`Engine.Camera.CamPostProcessSettings` / `CamOverridePostProcessAlpha`, zeroed during the held view's build like the POV swap).
+  **Built 2026-12-02** on all three games (`game/DirectorGrade`: the weight written 0 after each camera update while held,
+  `[Cinematics] worldGrade = 1` keeps it), after the owner's ME1 report that the grading "goes completely wild"; not seen yet.
 - `SceneLighting` walks GObjects (~155k objects) once a second while held: cost not measured.
 - **Jacob turning away (not fixed):** report `2026-11-29-204118-LE2`, conversation `procer_techpwrs_tutor_a_d`: the circle walked
   Jacob to his place facing the player (-74 deg), then the stage's facing for his mark turned him 158 deg away (audit

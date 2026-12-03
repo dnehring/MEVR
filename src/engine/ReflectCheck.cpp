@@ -5313,6 +5313,19 @@ void Write(int agree, int mismatches, int notReflected) {
     std::filesystem::rename(temp, path, ec);
 }
 
+// game/DirectorGrade: the director's colour grade (the camera's copy of its camera actor's post-process and its weight), left out
+// of a conversation held in the world on all three games.
+void CheckDirectorGrade() {
+    CheckField("Engine.Camera", "CamOverridePostProcessAlpha", SDK_FIELD(ACamera, CamOverridePostProcessAlpha));
+    CheckField("Engine.Camera", "CamPostProcessSettings", SDK_FIELD(ACamera, CamPostProcessSettings));
+    CheckPath("Engine.Camera", {"CamPostProcessSettings", "Scene_Desaturation"},
+        SDK_AT(offsetof(ACamera, CamPostProcessSettings) + offsetof(FPostProcessSettings, Scene_Desaturation), sizeof(float)));
+    CheckPath("Engine.Camera", {"CamPostProcessSettings", "Scene_HighLights"},
+        SDK_AT(offsetof(ACamera, CamPostProcessSettings) + offsetof(FPostProcessSettings, Scene_HighLights), sizeof(FVector)));
+    CheckPath("Engine.Camera", {"CamPostProcessSettings", "Scene_Shadows"},
+        SDK_AT(offsetof(ACamera, CamPostProcessSettings) + offsetof(FPostProcessSettings, Scene_Shadows), sizeof(FVector)));
+}
+
 } // namespace
 
 bool Run(hook::Context& context) {
@@ -5347,6 +5360,7 @@ bool Run(hook::Context& context) {
     CheckSkeleton();
     CheckFunctions();
     CheckParams();
+    CheckDirectorGrade();
 #if defined(MEVR_GAME_LE3)
     CheckLe3PhysicalCover();
     CheckLe3EngineAccess();

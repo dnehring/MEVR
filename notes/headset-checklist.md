@@ -366,6 +366,10 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   (tools/plot-beats/README.md). At her touch line the view goes into Shepard's head under one dip and his body plays the scene;
   through the lead-in, the finale (a stand-in body) and the morning after the view stays in his head, the horizon level, your
   head still looking around. Is it comfortable lying down? Does the stand-in's own head show from inside?
+- [ ] 2026-12-02 every game, the colour in first-person conversations (session: First person dialogue fine-tuning;
+  docs/systems/conversations-world.md, `game/DirectorGrade`): the room keeps the colours it has in gameplay through the whole
+  conversation, no change at the camera cuts and none when the scene ends (the owner's Eden Prime look at Liara). The log says
+  `the director's colour grade (weight ...) left out` where a shot had one. A/B: `[Cinematics] worldGrade = 1` (the director's).
 - [ ] 2026-12-02 ME1, Ashley's (or Liara's, Kaidan's) squad chat on the Normandy, first person (session: First person dialogue
   fine-tuning; docs/systems/conversations-world.md "First person until the acted-on line"): the chat is first person; a romance
   line where she touches Shepard fades once to the 3D screen, and the rest stays there with Shepard and her together on their

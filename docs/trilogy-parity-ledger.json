@@ -140,6 +140,7 @@
     "game/ConversationWorld",
     "game/DanceStage",
     "game/DepthOfFieldHold",
+    "game/DirectorGrade",
     "game/Fingers",
     "game/FirewalkerCrewPose",
     "game/FocusPause",
@@ -456,6 +457,7 @@
     "game/ConversationWorld",
     "game/DanceStage",
     "game/DepthOfFieldHold",
+    "game/DirectorGrade",
     "game/Fingers",
     "game/FirewalkerCrewPose",
     "game/FocusPause",
@@ -775,6 +777,7 @@
     "game/ConversationWorld",
     "game/DanceStage",
     "game/DepthOfFieldHold",
+    "game/DirectorGrade",
     "game/Fingers",
     "game/FirewalkerCrewPose",
     "game/FocusPause",
@@ -2181,6 +2184,29 @@
     }
    },
    "namespace": "game::depth_of_field"
+  },
+  "game/DirectorGrade": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::director_grade"
   },
   "game/Fingers": {
    "games": {

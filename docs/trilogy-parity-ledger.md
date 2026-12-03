@@ -659,9 +659,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 78 | 78 | 65 | run 93, out 6, ungated 32, unreferenced 11, unbuilt 4 | 29 of 77 | 90 |
-| LE2 | halcyon-le2 | 81 | 72 | 63 | run 87, ready 8, out 11, ungated 32, unreferenced 4, unbuilt 4 | 69 of 77 | 4 |
-| LE3 | halcyon-le3 | 82 | 70 | 64 | run 85, ready 8, out 13, ungated 32, unreferenced 5, unbuilt 3 | 70 of 77 | 2 |
+| LE1 | halcyon-le1 | 78 | 78 | 65 | run 94, out 6, ungated 32, unreferenced 11, unbuilt 4 | 29 of 77 | 90 |
+| LE2 | halcyon-le2 | 81 | 72 | 63 | run 88, ready 8, out 11, ungated 32, unreferenced 4, unbuilt 4 | 69 of 77 | 4 |
+| LE3 | halcyon-le3 | 82 | 70 | 64 | run 86, ready 8, out 13, ungated 32, unreferenced 5, unbuilt 3 | 70 of 77 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -942,6 +942,7 @@ Helpers applied, in order:
 | `game/ConversationWorld` | run | ready | ready |
 | `game/DanceStage` | run | run | run |
 | `game/DepthOfFieldHold` | unreferenced | ungated | ungated |
+| `game/DirectorGrade` | run | run | run |
 | `game/Fingers` | ungated | ungated | ungated |
 | `game/FirewalkerCrewPose` | unreferenced | ungated | unreferenced |
 | `game/FocusPause` | run (part) | run | run |

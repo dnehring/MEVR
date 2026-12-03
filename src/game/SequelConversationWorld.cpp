@@ -28,6 +28,7 @@
 #include "game/BodyScale.hpp"
 #include "game/ConversationWalk.hpp"
 #include "game/DepthOfFieldHold.hpp"
+#include "game/DirectorGrade.hpp"
 #include "game/SceneLighting.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/SquadWeapons.hpp"
@@ -182,6 +183,9 @@ struct Settings {
     // [Cinematics] worldLighting = 0 (the default): the director's per-shot lighting track withheld while the conversation is held
     // in the world (game/SceneLighting; 1 keeps it: the speaker relit for each camera angle).
     bool lightingOff = true;
+    // [Cinematics] worldGrade = 0 (the default): the director's colour grade (the camera actor's post-process) left out of the held
+    // view (game/DirectorGrade; 1 keeps it: the room regraded at every shot for a lens the player never looks through).
+    bool gradeOff = true;
     bool nearPlane = true;       // [Cinematics] worldNearPlane (ME1's key): the on-foot near plane kept through the director's shots
     // ME1's walking during a conversation (research/59, worldMove): the left stick moves Shepard and the view inside the
     // boundary around where the conversation began, never into people (worldMoveLeashM 4, worldMoveSpeedMS 1.4,
@@ -552,6 +556,7 @@ void RefreshSettings() {
     gSettings.shepardStays = vr::settings_file::Int(L"Cinematics", L"worldShepardStays", 1, path.c_str()) != 0;
     gSettings.dofOff = vr::settings_file::Int(L"Cinematics", L"worldDof", 0, path.c_str()) == 0;
     gSettings.lightingOff = vr::settings_file::Int(L"Cinematics", L"worldLighting", 0, path.c_str()) == 0;
+    gSettings.gradeOff = vr::settings_file::Int(L"Cinematics", L"worldGrade", 0, path.c_str()) == 0;
     gSettings.nearPlane = vr::settings_file::Int(L"Cinematics", L"worldNearPlane", 1, path.c_str()) != 0;
     gSettings.blackMoves = vr::settings_file::Int(L"Cinematics", L"worldBlackMoves", 1, path.c_str()) != 0;
     {
@@ -1800,6 +1805,8 @@ void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*pa
                       "update while the conversation is held: the full frame, in stereo");
         }
     }
+    // The director's colour grade (game/DirectorGrade): the room keeps its own while the view is held ([Cinematics] worldGrade).
+    if (gSettings.gradeOff) director_grade::LeaveOut(camera, "conversation world");
     // ME1's worldNearPlane: the director's near plane never cuts the player's view (the body, the floor, the people near).
     {
         ue3::Object* const local = gLocalPlayer.Read<ue3::Object*>(controller).value_or(nullptr);

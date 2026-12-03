@@ -22,7 +22,15 @@ a lane brief. This file is the long form behind it.
   depth of field blurs the room: `scale set DepthOfField False` while it lasts, back to BIOEngine.ini's value **read before** (the
   game writes the live value there). On ME2 and ME3 the director's per-shot lighting track (`BioEvtSysTrackLighting`, the speaker
   relit for each camera angle) is switched off while a conversation is held (`game/SceneLighting`, `[Cinematics] worldLighting = 1`
-  keeps it; research/le2-conversations-in-world.md section 20). Measured whatever the mode (logs `convo:`: moves, jumps at cuts, gaze, each shot against
+  keeps it; research/le2-conversations-in-world.md section 20). On all three games the director's **colour grade** is left out
+  of the held view (`game/DirectorGrade`, 2026-12-02, the owner: "the color grading almost goes completely wild", back to normal
+  when the scene ended): each camera actor carries its own post-process (`CameraActor.CamOverridePostProcess`: highlights,
+  mid-tones, shadows, desaturation, a colour lookup table, bloom, depth of field, animated per shot), which the game's camera copies
+  with a weight (`Camera.CamPostProcessSettings`, `CamOverridePostProcessAlpha`) and the view blends over the room's post-process
+  volume. The weight is written 0 after each camera update while the view is held (conversations, moments, the romance ride), so
+  the room keeps the grade of the place the player stands in; the game writes it again each update, nothing to put back. Log
+  `the director's colour grade (weight W: desaturation, highlights, shadows) left out` once per new grade; `[Cinematics]
+  worldGrade = 1` keeps the director's. Measured whatever the mode (logs `convo:`: moves, jumps at cuts, gaze, each shot against
   Shepard's place): conversations teleport actors onto marks at camera cuts and half the shots are Shepard's own face. **People
   are kept where they stand** (`worldStay = 1`; research/59 "Keeping people in place"): the placements are native, so a jump past
   30 units in a frame (under 6 m) is undone with `Actor.SetLocation` in the `Camera.UpdateCamera` post-handler (before the draw: 0 of
