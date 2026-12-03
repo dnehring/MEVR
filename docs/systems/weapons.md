@@ -152,7 +152,9 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   plan: clear `bTossOnWeaponSwitch` on the player's heavy weapon (the back grab then draws it on ME3 too, a let-go puts it on
   the back); the drop calls `DropFrom` from the hand (traced from the eyes so it never starts inside a wall) with the hand's
   velocity; the pickup's `LifeSpan` cleared; once it settles, a check that it lies on a floor the player can reach, else it is
-  set down at the nearest one. Open for the owner: which motion drops it, and how a found one is picked up.
+  set down at the nearest one. **The owner's choices (same day):** the drop is a let-go away from the back (the grip opened
+  with the hand in its shoulder's back zone puts it on the back; opened anywhere else, it falls from the hand); a heavy weapon
+  in the world is picked up by the hand (reach to it, squeeze the grip) or by the game's own Pick up prompt (A).
 
 ## The vent
 
