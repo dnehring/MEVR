@@ -23,6 +23,8 @@ ue3::FunctionRef gManager{"SFXGame.BioPlayerController.GetSFXUIController", ue3:
 ue3::FunctionRef gFocus{"SFXGame.SFXGUIInteraction.GetFocusMovieForPlayerController", ue3::kEveryGame};
 ue3::FunctionRef gBrowser{"SFXGame.SFXGUIInteraction.GetBrowserHandler", ue3::kEveryGame};
 ue3::FieldRef gTag{"SFXGame.SFXGUIMovie", "nmTag", ue3::kEveryGame};
+ue3::FunctionRef gMovie{"SFXGame.SFXGUIInteraction.GetMovie", ue3::kEveryGame};
+ue3::FieldRef gIntroTag{"SFXGame.SFXGUIInteraction", "MovieTag_IntroText", ue3::kEveryGame};
 ue3::FieldRef gWorld{"SFXGame.SFXGUIMovie", "oWorldInfo", ue3::kEveryGame};
 ue3::FieldRef gAlerts{"SFXGame.BioWorldInfo", "m_lstBrowserAlerts", ue3::kEveryGame};
 ue3::FieldRef gOverrides{"SFXGame.BioWorldInfo", "SubPageStateOverrides", ue3::kEveryGame};
@@ -60,6 +62,19 @@ std::string Tag(ue3::Object* movie) {
     if (!ue3::runtime::IsAlive(movie)) return {};
     auto const tag = gTag.Read<ue3::Name>(movie);
     return tag ? ue3::runtime::Get().ToString(*tag) : std::string{};
+}
+ue3::Object* IntroText() {
+    ue3::Object* const manager = Manager();
+    ue3::Object* const pc = player::Controller();
+    auto* fn = gMovie.Get();
+    if (manager == nullptr || pc == nullptr || fn == nullptr) return nullptr;
+    auto const tag = gIntroTag.Read<ue3::Name>(manager);
+    if (!tag) return nullptr;
+    ue3::Params p(ue3::runtime::Get(), fn);
+    if (!p.Valid() || !p.Set("i_pOwningPlayer", pc) || !p.Set("nmMovieTag", *tag) || !ue3::runtime::Call(manager, fn, p))
+        return nullptr;
+    auto* movie = p.Return<ue3::Object*>().value_or(nullptr);
+    return ue3::runtime::IsAlive(movie) ? movie : nullptr;
 }
 bool PageAllowed(ue3::Object* browser, std::uint8_t type) {
     // InitializeBrowser has already calculated game/story restrictions before the browser takes focus.

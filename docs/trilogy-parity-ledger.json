@@ -5096,12 +5096,14 @@
    "commonUsedUndeclared": [],
    "declared": [
     "CineScreenHalfSeparationUU",
-    "OnPresent"
+    "OnPresent",
+    "TitlesOnScreen"
    ],
    "forwarders": [],
    "used": [
     "CineScreenHalfSeparationUU",
-    "OnPresent"
+    "OnPresent",
+    "TitlesOnScreen"
    ],
    "usedUndeclared": []
   }

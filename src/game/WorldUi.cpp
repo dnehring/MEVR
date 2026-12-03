@@ -220,6 +220,21 @@ struct Status {
     bool loggedMissing = false;
 };
 Status gS;
+#if defined(MEVR_GAME_LE3)
+// The game's opening titles are up (research/109 section 2): ME3's prologue opens the OpeningTitles movie (cinematic text) over a
+// live scene that keeps a gameplay camera, mostly in the cinematic mode, so the renderer took it for gameplay and drew the titles
+// into each eye. The state's titles byte (sent with or without a screen of ours) puts the frame on the 3D cinema screen instead.
+// The intro's text crawl (BioSFHandler_IntroText, open but never focused) counts too. Read from the focused movie and the
+// open intro text at most every kTitlesEveryMs outside the play modes; game thread.
+constexpr std::string_view kOpeningTitles = "OpeningTitles";
+constexpr std::uint64_t kTitlesEveryMs = 200;
+bool gTitles = false;
+bool gTitlesCrawl = false;  // gTitles is the intro's text crawl (for the log)
+std::uint64_t gTitlesReadMs = 0;
+std::string gTitlesFocusTag;  // the last focused movie's tag read there (logged as it changes)
+#else
+constexpr bool gTitles = false;
+#endif
 std::mutex gStatusMutex;
 std::string gStatusJson = "{\"open\": false}";
 
@@ -561,9 +576,10 @@ void Down(Link const& link, char const* why) {
     // ... and stands at its display, as the screens are projected from it (the rendered arm can fall short of the controller):
     // an inactive state carrying only the emitter (the host shows no screen for it).
     std::optional<ue3::Vector> const display = gRailOmniTool && link.setState != nullptr ? omni_tool::DisplayWorld() : std::nullopt;
-    if (link.setState != nullptr && (omni_tool::OnMs() != 0 || (display && gHold.footFrame))) {
+    if (link.setState != nullptr && (omni_tool::OnMs() != 0 || (display && gHold.footFrame) || gTitles)) {
         wu::State state;
         state.omniOnMs = omni_tool::OnMs();
+        state.titles = gTitles ? 1 : 0;
         if (display && gHold.footFrame) {
             XrVector3f const p = engine::ToTracking(*gHold.footFrame, engine::UnrealVector{display->x, display->y, display->z});
             state.emitter[0] = p.x;
@@ -650,6 +666,35 @@ void Tick(Link const& link) {
         gRoomChanged = false;
     }
     auto const mode = controller != nullptr ? player::GameMode(controller) : std::nullopt;
+#if defined(MEVR_GAME_LE3)
+    if (!mode || wu::PlayMode(*mode)) {
+        gTitlesReadMs = 0;
+        if (gTitles) {
+            gTitles = false;
+            log::Info("world ui: the game's opening titles are gone ({}): the renderer decides again", mode ? "a play mode" : "no player");
+        }
+    } else if (std::uint64_t const now = GetTickCount64(); now - gTitlesReadMs >= kTitlesEveryMs) {
+        gTitlesReadMs = now;
+        ue3::Object* const focus = le3_gui::FocusMovie();
+        std::string const tag = focus != nullptr ? le3_gui::Tag(focus) : std::string{};
+        if (tag != gTitlesFocusTag) {  // which movie has the focus outside the play modes (one line per change)
+            log::Info("world ui: the focused movie outside play (game mode {}): {}", *mode, tag.empty() ? "none" : tag);
+            gTitlesFocusTag = tag;
+        }
+        // The text crawl after the intro's loading screen ("In 2157, humanity discovered...") is BioSFHandler_IntroText, open
+        // but never focused, in the cinematic mode: asked of the game by its tag (2026-12-03, research/109 section 2).
+        bool const crawl = tag != kOpeningTitles && le3_gui::IntroText() != nullptr;
+        bool const titles = tag == kOpeningTitles || crawl;
+        if (titles != gTitles || (titles && crawl != gTitlesCrawl)) {
+            bool const named = titles ? crawl : gTitlesCrawl;  // a "gone" line names what went
+            gTitles = titles;
+            gTitlesCrawl = crawl;
+            log::Info("world ui: the game's {} {} (game mode {}){}", named ? "intro text crawl is" : "opening titles are",
+                      titles ? "up" : "gone", *mode,
+                      titles ? ": the frame goes on the 3D cinema screen (research/109 section 2)" : "");
+        }
+    }
+#endif
     if (mode && wu::PlayMode(*mode)) {
         bool const footViewMode = wu::FootViewMode(*mode);
         if (footViewMode != gFootViewMode) {
@@ -977,6 +1022,7 @@ void Tick(Link const& link) {
     ui_world_figure::Tick(settings, screen, gameRendersUiWorld, state);
     omni_tool::Tick(onWrist && settings.omniTool);
     state.omniOnMs = omni_tool::OnMs();
+    state.titles = gTitles ? 1 : 0;
     link.setState(&state);
     if (matched) gOpening.Cancel(0);  // synchronous matching publication released the host reservation
     gEmitterOnly = false;  // the screen's state took its place

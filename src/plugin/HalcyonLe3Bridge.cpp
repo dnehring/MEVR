@@ -317,6 +317,20 @@ void OnPresent() noexcept {
 #endif
     mevr::host::menus_le2::OnPresent();
 }
+bool TitlesOnScreen() noexcept {
+    // The mod's game/WorldUi says the game's opening titles are up (vr::world_ui::State::titles, sent with or without a screen
+    // of ours; 250 ms: a load stops the mod's ticks, and then the renderer decides as before). Cutscenes on the 3D screen only:
+    // with [Cinematics] cutscenes flat or in VR the titles stay where Halcyon puts them.
+    bool const on = mevr::vr::world_ui::LatestTitles(250) && CineScreenWanted(false);
+    static bool was = false;  // Present thread
+    if (on != was) {
+        was = on;
+        mevr::log::Info("cine screen: {}", on ? "the game's opening titles are up: the frame goes on the 3D screen as the title's does "
+                                                "(research/109 section 2)"
+                                              : "the opening titles are gone (or the screen isn't wanted): the renderer decides again");
+    }
+    return on;
+}
 } // namespace ME2VR::MevrBridge
 // ---- ME3's PlacePanel: every native panel in the room (capability panelsInRoom), the native map on ME1's table -----------
 namespace MevrSeams {

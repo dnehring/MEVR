@@ -199,7 +199,11 @@ struct State {
     // Where it stands (the State grew 2026-11-04: the mod sends only to a host whose worldUiSize is this size).
     std::uint8_t placement = 0;   // Placement
     std::uint8_t beam = 0;        // the wrist's fan of light
-    std::uint8_t placementPad[2] = {};
+    // The game's opening titles are up (ME3's OpenGUI screen OpeningTitles, 2026-12-03, research/109 section 2): the renderer
+    // shows the frame on the 3D cinema screen as it shows the title's (cinematic text over a scene, never drawn into each eye
+    // of the world). In what was a pad byte (the size is unchanged; an older host ignores it); also sent without a screen.
+    std::uint8_t titles = 0;
+    std::uint8_t placementPad[1] = {};
     float wristWidthM = 0.0f;
     float wristAboveM = 0.0f;
     float wristTowardM = 0.0f;
@@ -271,6 +275,8 @@ std::optional<State> Latest(std::uint64_t maxAgeMs);
 std::optional<XrVector3f> LatestEmitter(std::uint64_t maxAgeMs);
 // Includes emitter-only publications. Zero means the gauntlet is off or unavailable.
 std::uint64_t LatestOmniOnMs(std::uint64_t maxAgeMs);
+// State::titles if published within maxAgeMs, active or not (the mod sends it in the inactive state too).
+bool LatestTitles(std::uint64_t maxAgeMs);
 
 // ---- The math ---------------------------------------------------------------------------------------------------------
 struct Rect {

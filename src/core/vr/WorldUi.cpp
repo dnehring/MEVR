@@ -194,6 +194,11 @@ std::uint64_t LatestOmniOnMs(std::uint64_t maxAgeMs) {
     return gHave && GetTickCount64() - gLatest.timeMs <= maxAgeMs ? gLatest.omniOnMs : 0;
 }
 
+bool LatestTitles(std::uint64_t maxAgeMs) {
+    std::lock_guard<std::mutex> const lock(gMutex);
+    return gHave && gLatest.titles != 0 && GetTickCount64() - gLatest.timeMs <= maxAgeMs;
+}
+
 Rect Stage(float windowWidth, float windowHeight, float aspect) {
     if (!(windowWidth > 0.0f) || !(windowHeight > 0.0f) || !(aspect > 0.0f)) {
         return {};

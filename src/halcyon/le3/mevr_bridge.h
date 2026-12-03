@@ -20,4 +20,8 @@ float CineScreenHalfSeparationUU(float halfH) noexcept;
 // Present thread, every Present (also when XR frames stopped): the host's per-Present work (the test loop, voice, our
 // menu closing itself when nobody can see it).
 void OnPresent() noexcept;
+// Present thread, d3d_capture.cpp's presentation decision: the game's opening titles (its OpeningTitles screen, cinematic
+// text over a live scene) are up and the 3D cinema screen is wanted for cutscenes: the frame goes on the screen as the
+// title's does (the front end's state 2), never drawn into each eye of the world (research/109 section 2).
+bool TitlesOnScreen() noexcept;
 }

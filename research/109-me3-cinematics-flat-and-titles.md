@@ -113,17 +113,34 @@ camera (`[PRESENTATION] GAMEPLAY_STEREO enter: no owner (gameplayCam 1, inputOwn
 and the titles' movie drawn into each eye's near-square image. Its black backdrop covers a centre column and the lines
 run off both sides of it (the owner's snapshot).
 
-**Fix designed (not written).** The titles are cinematic content: put them on the 3D cinema screen, the UI layer in
-front, as ME3's title screen already is (the front-end path `GetMevrFrontEnd() == 2 && sfrMode` in `me2_xr.cpp`, which
-needs no live cinematic camera). The renderer needs to know the screen is open: the mod sees it (`game/WorldUi.cpp`,
-the panel census), the host does not. Options, smallest first:
+**Two screens, not one** (fake headset, 2026-12-03, career `John_12_Vanguard_021226_523860a`, its ChapterSave):
 
-1. A name the mod's world UI already publishes to the host (check `world_ui::State` / `Ownership`): if the open panel's
-   tag reaches the host without a HostServices change, a seam `MevrSeams::TitlesOnScreen()` (plugin/Seams.cpp, every
-   game) that `me2_xr.cpp` ORs into `mevrScreen` the way the front end does.
-2. Otherwise a HostServices field (a version bump: host and mod must match, memory "host-mod-match").
+- `OpeningTitles` ("A BioWare Production", the credits over the Vancouver shot): ME3 mode 9, about 11 s right after the
+  new-game load, the focused movie (`SFXGUIInteraction.GetFocusMovieForPlayerController`, tag `OpeningTitles`).
+- **The text crawl** the owner reported ("In 2157, humanity discovered it was not alone in the universe.", a black 16:9 box
+  hanging in the world, snapshot 2026-12-03_15-54-17-016): after the intro's loading screen (about 38 s of the flat front
+  end), ME3 mode 8 (cinematic), presented `GAMEPLAY_STEREO`. Its movie is `BioSFHandler_IntroText` (`mevr instances
+  SFXGame.SFXGUIMovie` in that window: `...SFXGUIInteraction_0.BioSFHandler_IntroText_0`), open but **never the focused
+  movie** (the focus reads none), so a focus test misses it. It stays about 25 s; the prologue's cutscene follows.
 
-Check `OpeningTitles` exists only at the prologue (game-data-census) and whether ME2 has the same screen.
+**The fix** (both screens on the 3D cinema screen as the title screen is, the UI layer in front):
+
+1. The mod (`game/WorldUi.cpp`, ME3 only, outside the play modes, every 200 ms on the game thread): the focused movie's tag
+   is `OpeningTitles`, or the game's own lookup finds an open intro text (`le3_gui::IntroText()`:
+   `SFXGUIInteraction.GetMovie(player, MovieTag_IntroText)`, the call ScreenReticle already makes for the reticle;
+   ReflectCheck row for the tag field). Logs `world ui: the game's opening titles are up|gone`, `... intro text crawl is
+   up|gone`, and `world ui: the focused movie outside play (game mode N): <tag>` as the focus changes.
+2. It reaches the host in `vr::world_ui::State::titles`, a byte that was padding (no HostServices bump: an older host ignores
+   it), sent in the inactive state too; the host reads it with `world_ui::LatestTitles(250 ms)`.
+3. The renderer (`d3d_capture.cpp`'s `UpdatePresentationState`, `[MEVR]`): `MevrBridge::TitlesOnScreen()` (LE3's own seam,
+   `plugin/HalcyonLe3Bridge.cpp`: the titles byte and the cinema screen wanted for cutscenes) makes the front end's state 2 (the
+   frame on the 3D screen), in stereo (SFR mode 4) only and only once the start-up's front end has let go. Log `cine screen:
+   the game's opening titles are up: the frame goes on the 3D screen as the title's does`.
+
+**Verified on the fake headset (2026-12-03):** the titles 15:57:14 to 15:57:26 and the crawl 15:58:04 to 15:58:29 on the
+3D screen (snapshot 2026-12-03_15-58-09-067: the crawl on the screen in the cinema's room, nothing in the world), the cutscene
+after it on the screen as before, then the conversation. Not checked: the owner's headset; whether ME2's prologue has text over a
+live scene of its own (the mod's test is ME3's only).
 
 ## Also seen: the owner's crash at 00:08 (not investigated)
 

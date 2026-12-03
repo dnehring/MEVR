@@ -30,3 +30,9 @@ Conversations and cutscenes on a stereo screen in the room. Moved verbatim from 
   `mevr-cinema-preview`; log `cinema backdrop:`, swapchain `backdrop`. **A dip from black** when the view changes between the world,
   the screen and a cinematic's flat movie (`fadeS` 0.35 s, 0 off; `core/vr/TransitionFade`, host `plugin/TransitionFade`: the frame's
   last layer, a head-locked black quad; log `transition fade:`).
+- **ME3's prologue titles and text crawl go on the screen too** ([research/109](../../research/109-me3-cinematics-flat-and-titles.md)
+  section 2, 2026-12-03): the `OpeningTitles` movie (focused) and `BioSFHandler_IntroText` (the "In 2157..." crawl, open but never
+  focused) play over a live scene with a gameplay camera, which Halcyon's LE3 renderer drew into each eye of the world. The mod
+  sends `world_ui::State::titles` (`game/WorldUi.cpp`, `le3_gui::IntroText`), the renderer puts the frame on the 3D screen as
+  the title screen's (`MevrBridge::TitlesOnScreen`, `d3d_capture.cpp`). Logs `world ui: the game's opening titles|intro text
+  crawl`, `cine screen: the game's opening titles are up`.

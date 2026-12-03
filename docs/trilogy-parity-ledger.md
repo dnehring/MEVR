@@ -661,7 +661,7 @@ defined in the tool's header:
 |---|---|---|---|---|---|---|---|
 | LE1 | halcyon-le1 | 78 | 78 | 65 | run 94, out 7, ungated 32, unreferenced 11, unbuilt 4 | 29 of 77 | 90 |
 | LE2 | halcyon-le2 | 81 | 72 | 63 | run 88, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 69 of 77 | 5 |
-| LE3 | halcyon-le3 | 82 | 70 | 64 | run 86, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 70 of 77 | 2 |
+| LE3 | halcyon-le3 | 82 | 70 | 64 | run 86, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 70 of 77 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -1223,6 +1223,7 @@ Each renderer's own seams (`MevrBridge`, its tree's `mevr_bridge.h`): the per-re
 | `SpectatorMirror` | yes | - | - |
 | `SpectatorPresent` | yes | - | - |
 | `StereoFrameActive` | declared | - | - |
+| `TitlesOnScreen` | - | - | yes |
 | `WorldUiActive` | yes | - | - |
 | `WorldUiHoldFrame` | yes | - | - |
 | `WorldUiOwnership` | yes | - | - |

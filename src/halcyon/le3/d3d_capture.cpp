@@ -5926,11 +5926,18 @@ void UpdatePresentationState() noexcept
     if (const uint64_t seq = ME2VR::CalcViewHook::GetP1CalcSeq(); seq != s_mevrCalcSeq) { s_mevrCalcSeq = seq; s_mevrCalcStale = 0; }
     else if (s_mevrCalcStale < 1000) ++s_mevrCalcStale;
     const int mevrModeRead = ME2VR::EngineProbe::ReadGameMode();
+    static bool s_mevrFrontEndHeld = false;   // the front end's own hold, last Present (the opening titles' don't count)
     const int mevrFrontEndMode = mevrModeRead != 10 ? mevrModeRead : s_mevrCalcStale <= 4 ? 9 :
-        g_mevrFrontEnd.load(std::memory_order_acquire) != 0 ? -1 : 10;
-    const bool mevrFrontEnd = ::MevrSeams::FrontEndHold(mevrFrontEndMode);
-    const bool mevrFrontEndScreen = mevrFrontEnd && ME2VR::CalcViewHook::GetVrMode() == 4 &&
-                                    ::MevrSeams::FrontEndOnScreen() && !::MevrSeams::FrontEndBeforeTitle();
+        s_mevrFrontEndHeld ? -1 : 10;
+    const bool mevrFrontEndHold = ::MevrSeams::FrontEndHold(mevrFrontEndMode);
+    s_mevrFrontEndHeld = mevrFrontEndHold;
+    // [MEVR] research/109 section 2: the game's opening titles (its OpeningTitles screen: cinematic text over a live scene with
+    // a gameplay camera, which read as gameplay stereo and drew the titles into each eye) are the front end's 3D screen too,
+    // in stereo (SFR mode 4) only, after the start-up's front end has let go (a new game from the main menu).
+    const bool mevrTitles = !mevrFrontEndHold && ME2VR::CalcViewHook::GetVrMode() == 4 && ME2VR::MevrBridge::TitlesOnScreen();
+    const bool mevrFrontEnd = mevrFrontEndHold || mevrTitles;
+    const bool mevrFrontEndScreen = mevrTitles || (mevrFrontEndHold && ME2VR::CalcViewHook::GetVrMode() == 4 &&
+                                    ::MevrSeams::FrontEndOnScreen() && !::MevrSeams::FrontEndBeforeTitle());
     g_mevrFrontEnd.store(mevrFrontEnd ? (mevrFrontEndScreen ? 2 : 1) : 0, std::memory_order_release);
 
     const bool manual = g_manualFlat.load(std::memory_order_acquire);

@@ -3658,6 +3658,9 @@ void CheckLe3WorldUi() {
     CheckClass<USFXGUIMovie>("SFXGame.SFXGUIMovie");
     CheckField("SFXGame.SFXGUIMovie", "nmTag", SDK_FIELD(USFXGUIMovie, nmTag));
     CheckField("SFXGame.SFXGUIMovie", "m_bRequiresUIWorld", SDK_BOOL(USFXGUIMovie, m_bRequiresUIWorld));
+    // The intro's text crawl, asked of the game by its tag (le3_gui::IntroText, research/109 section 2; GetMovie's rows are
+    // CheckLe3ScreenReticle's).
+    CheckField("SFXGame.SFXGUIInteraction", "MovieTag_IntroText", SDK_FIELD(USFXGUIInteraction, MovieTag_IntroText));
     CheckFunction("SFXGame.SFXGUIMovie.SetRequiresUIWorld");
     PARAM(USFXGUIMovie_execSetRequiresUIWorld_Parms, "SFXGame.SFXGUIMovie.SetRequiresUIWorld", bUIWorldRequired);
     PARMS(USFXGUIMovie_execSetRequiresUIWorld_Parms, "SFXGame.SFXGUIMovie.SetRequiresUIWorld");
