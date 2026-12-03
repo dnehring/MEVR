@@ -146,6 +146,14 @@ The owner (Quest 3 over Virtual Desktop, build `3e77579c`), snapshots `2026-12-0
   and it toggled every few seconds at the 9 m edge. Now the depth of field goes off only at the map's opening (its cinematic
   after the use at the projector, or the map's mode) and back once on foot and settled 3 s; the CIC keeps the game's grade on
   foot. In the map the room around the window is ungraded (the backdrop covers most of it).
+- **The depth of field on through the map too** (the owner: "fix ... so that depth of field doesn't crash the game", then "use
+  ghidra"). The opening's fault (`+0x98C25D`, lane GX2, 2026-11-17) was the post-process blur body (`0x3A9FE0`) binding the
+  velocity buffer (`GSceneRenderTargets` entry 18), which `MotionBlur False` never allocates; ME2's motion-blur guard (2026-11-18,
+  research/le2-motion-blur-guard.md) runs the no-blur body for every known proxy instead. So while the host's guard protects
+  (`HostServices::motionBlurProtected`), the flow leaves the depth of field on (`flow::SetPostProcessGuarded`, log `galaxy
+  projector: the host's motion-blur guard protects`); without it, the old switch at the opening. The whole trace:
+  gotchas/depth-of-field-off-drops-tonemapping "What the opening's fault was". [verify] on the fake headset: Save 36, the map
+  opened and closed with the depth of field on, no fault, `0 unknown proxies`.
 
 ### Retired: the opt-in flat table
 

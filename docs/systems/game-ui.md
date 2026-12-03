@@ -145,8 +145,9 @@ inside ShowHint only (`hints: a hint the game was about to show was hidden`). Th
   kept 0.6 m ahead of Shepard's place) and, round on a wide game window, the window `aspect` x the diameter wide so the inscribed
   disc is that diameter (`WindowWidthForDisc`; ME2's 16:9 window had shown a 1.51 m disc). The stereo converges on the nearest
   of the map's centre and its objects in view (`ConvergeAlong`: the relay, the selected one, the selectors), so a relay the
-  camera passes never comes out crossed. ME2's depth of field goes off only at the map's opening, never near the projector on
-  foot: there `DepthOfField False` also drops the tonemapping (Halcyon's `[DOFWASH]`) and the CIC was flat and overlit.
+  camera passes never comes out crossed. ME2's depth of field stays on: `DepthOfField False` also drops the
+  tonemapping (Halcyon's `[DOFWASH]`; the CIC was flat and overlit), and the map opening's fault with it on was the blur body's
+  null velocity buffer, which the host's motion-blur guard never runs. Only without the guard does it go off at the map's opening.
 
 ## Game screens in the room
 

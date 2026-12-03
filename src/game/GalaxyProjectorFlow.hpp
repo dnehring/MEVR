@@ -49,7 +49,8 @@ struct Adapter {
     // The engine's depth of field off near the projector (on foot, 3 s into gameplay, never during a load) and back away from
     // it (game/DepthOfFieldHold): ME2's map entry with it on faulted the rendering thread in the first held frame
     // (MassEffect2.exe+0x98C25D, gotchas/me2-scale-set-during-load's signature; research/le2-galaxy-table.md). The owner
-    // accepted it (2026-11-17).
+    // accepted it (2026-11-17). Since 2026-12-03 only at the map's opening and only without the host's motion-blur guard
+    // (SetPostProcessGuarded): the fault was the blur body's null velocity buffer.
     bool depthOfFieldOff = false;
     // The map's orbit mode (ME2's 10): the ray aims the planet scanner's reticle there (game/GalaxyRay); -1: none (ME3's orbit
     // has no reticle of its own). The ray's picks in the map's other modes need no per-game fact beyond game/GalaxyRay's.
@@ -61,6 +62,9 @@ void TryStartup(Adapter const& adapter);
 void Tick(Publish publish, std::optional<vr::floor::State> const& floor);
 // The host's haptic pulse (HostServices::hapticPulse) for the ray's hover and pick (game/GalaxyRay), or null.
 void SetHaptic(void (*haptic)(int hand, float seconds, float amplitude));
+// The host's motion-blur guard protects gameplay (HostServices::motionBlurProtected): the adapter's depth of field then stays on
+// through the map (its fault was the blur body's velocity bind, which the guard never runs).
+void SetPostProcessGuarded(bool guarded);
 // `mevr galaxy ray ...` (game/GalaxyRay's Command, with the map as the flow sees it now).
 std::string RayCommand(ue3::Object* pc, std::string const& args);
 void Shutdown(bool exiting);

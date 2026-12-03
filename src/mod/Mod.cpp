@@ -2319,6 +2319,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::spectator::Tick(deltaSeconds, SpectatorLink());
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
         game::galaxy_projector::flow::SetHaptic(gHostOwnsVr ? gHost->hapticPulse : nullptr);  // the ray's hover and pick
+        game::galaxy_projector::flow::SetPostProcessGuarded(HasMotionBlurProtection(gHost));  // ME2's depth of field kept
 #endif
 #if defined(MEVR_GAME_LE3)
         game::le3_galaxy_capture::Tick(GalaxyMapLink().setScene, HostFloor());

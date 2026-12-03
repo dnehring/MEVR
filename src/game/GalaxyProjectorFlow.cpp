@@ -345,7 +345,12 @@ std::string lastMeasure = "not measured";
 unsigned frames = 0, openings = 0, interludes = 0, recentersKept = 0, reopenedAfterLoad = 0;
 std::uint64_t onFootSinceMs = 0;
 depth_of_field::Hold dof{"galaxy projector"};
-int lastMode = -2;            // the mode log's last game mode (-1: unreadable)
+// The host's motion-blur guard converts every post-process proxy to its no-blur body (plugin/MotionBlurGuard): the blur body
+// (ME2's 0x3A9FE0) bound the velocity buffer, which the mod's MotionBlur False never allocates, so the map's first held frames
+// faulted with the depth of field on (MassEffect2.exe+0x98C25D, 2026-11-17, before the guard of 2026-11-18). While it protects,
+// the depth of field stays on through the map; without it the old switch is the fallback.
+bool postProcessGuarded = false;
+int lastMode = -2;           // the mode log's last game mode (-1: unreadable)
 Bridge bridge = Bridge::None;
 bool closingFromMap = false;  // the closing began in the map's mode (map -> cinematic): an interlude if it outlasts its bound
 std::uint64_t bridgeFromMs = 0, bridgeUntilMs = 0;
@@ -1062,10 +1067,12 @@ void Tick(Publish publish, std::optional<vr::floor::State> const& floor) {
                 bridge == Bridge::Opening ? "opening" : "closing");
         }
     }
-    // The map's opening (its cinematic after the use at the projector, or the map's mode itself): the depth of field off, the map's
-    // first held frames with it on fault this game's rendering thread (gotchas/me2-scale-set-during-load, lane GX2).
-    if (adapter.depthOfFieldOff && enabled && disc.valid && (map || bridge == Bridge::Opening || (cinematic && reservedOnFoot))) {
-        dof.Off("the map's opening: its first held frames with it on fault this game's rendering thread");
+    // The map's opening (its cinematic after the use at the projector, or the map's mode itself) without the host's motion-blur
+    // guard: the depth of field off, the map's first held frames with it on fault this game's rendering thread in the blur body's
+    // velocity bind (gotchas/me2-scale-set-during-load, lane GX2). With the guard the depth of field stays on (the grade kept).
+    if (adapter.depthOfFieldOff && !postProcessGuarded && enabled && disc.valid &&
+        (map || bridge == Bridge::Opening || (cinematic && reservedOnFoot))) {
+        dof.Off("the map's opening without the motion-blur guard: its first held frames with it on fault this game's rendering thread");
     }
     bool const wasReserved = reservedOnFoot;
     reservedOnFoot = false;
@@ -1161,6 +1168,14 @@ void Tick(Publish publish, std::optional<vr::floor::State> const& floor) {
 
 void SetHaptic(void (*haptic)(int hand, float seconds, float amplitude)) {
     hapticPulse = haptic;
+}
+
+void SetPostProcessGuarded(bool guarded) {
+    if (guarded != postProcessGuarded) {
+        log::Info("galaxy projector: the host's motion-blur guard {}: the depth of field {} through the map", guarded ? "protects" :
+                  "does not protect", guarded ? "stays on" : "goes off");
+    }
+    postProcessGuarded = guarded;
 }
 
 std::string RayCommand(ue3::Object* pc, std::string const& args) {

@@ -30,9 +30,18 @@ the grade back at once.
 
 # Fix in place
 
-ME2's galaxy flow (`game/GalaxyProjectorFlow`, 2026-12-03) turns it off only at the map's opening (needed: the map's first held
-frames with it on fault the render thread, [me2-scale-set-during-load](me2-scale-set-during-load.md)) and back on foot after 3 s;
-never in an area on foot. Any new use of `depth_of_field::Hold` on the sequels must keep it to moments whose picture isn't the
+ME2's galaxy flow (`game/GalaxyProjectorFlow`, 2026-12-03) never turns it off on foot, and keeps it on through the map while
+the host's motion-blur guard protects (`HostServices::motionBlurProtected`, `flow::SetPostProcessGuarded`): the map opening's
+fault with it on was the blur body's velocity bind (below), which the guard never runs. Only without the guard does it still
+go off at the map's opening and back on foot after 3 s.
+
+**What the opening's fault was** (Ghidra, 2026-12-03): `MassEffect2.exe+0x98C25D` is the D3D11 RHI's texture-parameter set,
+handed a null texture. Its caller (return `0x3D262C`) binds `GSceneRenderTargets`' entry 18 (`0x161DFA8`, the array at
+`0x161DE40`, 0x14 bytes an entry), the **velocity buffer**. The render targets' `InitDynamicRHI` (`0x35A350`) creates that buffer
+only when motion blur is allowed, and the mod sets `MotionBlur False`, so it is null. The bind is in the post-process proxy's
+blur body `0x3A9FE0` (return `0x3AA564`), which is `le2::kMotionBlurProxyRender`. ME2's motion-blur guard (2026-11-18, the day
+after lane GX2 saw the fault) sends every known proxy to the no-blur body `0x3AAE40` instead. [verify] in the game: the map
+opened with the depth of field on and the guard's `0 unknown proxies`. Any new use of `depth_of_field::Hold` on the sequels must keep it to moments whose picture isn't the
 game's graded world. Conversation DoF (`BioPlayerController.DisableDOF`) is a different route and doesn't touch the tonemap.
 
 # Citations
