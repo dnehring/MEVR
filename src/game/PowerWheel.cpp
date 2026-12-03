@@ -4161,6 +4161,7 @@ AimTaken TakeLentAim(std::string const& what) {
 ArmMeters ArmMetersNow() {
     ArmMeters out;
     if (!gBiotics) return out;
+    out.tech = gBioKind == bio::Kind::Tech;
     // A badge per gesture power on every game (the biotic arm v2's line, research/106): each shows its power's own cooldown as the
     // game reports it; on ME2 and ME3 each recharges on its own since research/107 (game/SequelCooldowns; the owner, 2026-12-02:
     // "fully adopt the idea of individual cooldowns like Mass Effect 1 has"), the one they share with individualCooldowns = 0.

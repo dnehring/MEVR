@@ -373,6 +373,19 @@ void TestChannels() {
         kit::Frame g;
         kit::AppendArmSkin(alone, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, g);
         CHECK(g.emblemCount == 2 && g.trails.empty() && g.sprites.empty());
+        CHECK(f.emblemCount < 1 || f.emblems[0].palette == 0);  // the biotic badges: the arm's zones
+        // The Tech tile's powers (kShellTech): the game's omni-tool is on the arm, so the same badges alone, in its orange
+        // (kTechPalette), whatever the layers ask for (no strands, no mist).
+        kit::ArmShellHeader tech = bands;
+        tech.layers = static_cast<std::uint8_t>(kit::kSkinSwirl | kit::kSkinBands);
+        tech.flags = static_cast<std::uint8_t>(tech.flags | kit::kShellTech);
+        kit::Frame o;
+        kit::AppendArmSkin(tech, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, o);
+        CHECK(o.emblemCount == 2 && o.trails.empty() && o.sprites.empty());
+        CHECK(o.emblemCount < 2 || (o.emblems[0].palette == kit::kTechPalette && o.emblems[1].palette == kit::kTechPalette &&
+                                    o.emblems[0].seconds > 3.4f && o.emblems[1].icon == 1024));
+        kit::Palette const& orange = o.palettes[static_cast<std::size_t>(kit::kTechPalette)];
+        CHECK((o.palettesSet & (1u << kit::kTechPalette)) != 0 && orange.bright.r > 2.0f * orange.bright.b);
     }
     // v2's energy (kSkinSwirl): strands round a round arm (4 cm across, running up +y in front of the eye), just off its surface, the
     // far side dark (no depth on ME1).

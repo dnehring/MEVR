@@ -409,6 +409,10 @@ struct ShellState {
     bool skin = false;
     std::uint8_t layers = vr::vfx::kSkinSwirl | vr::vfx::kSkinBands;  // v2 (research/106); v1's veins: kSkinChannels
     float strength = 1.0f;
+    // The Tech tile's look (kShellTech: the game's omni-tool and the badges in its orange): -1 as the power wheel's equipped tile says,
+    // 0 or 1 forced (`shell tech off|on|auto`, for a test without a tech class).
+    int tech = -1;
+    bool techSent = false;
     // Stage 4's meters: the power wheel's gesture powers (game/PowerWheel ArmMetersNow), or `shell meters <a,b,..>` for a test
     // (`meters off`: the game's again); each band's last fill and when it was ready again (its surge).
     std::vector<float> metersForced;
@@ -596,6 +600,8 @@ std::string ShellStatus() {
         out += std::format("\n  meters (the power wheel's): {}", m.count);
         for (int i = 0; i < m.count && i < 9; ++i) out += std::format(" {:.2f}", m.fill[i]);
     }
+    out += std::format("\n  look: {} ({})", gShell.techSent ? "tech (the omni-tool, orange badges)" : "biotic",
+        gShell.tech < 0 ? "the equipped tile" : gShell.tech != 0 ? "forced on" : "forced off");
     return out;
 }
 
@@ -726,6 +732,11 @@ std::string ShellCommand(std::istringstream& words) {
         gShell.dumpTo.erase(0, gShell.dumpTo.find_first_not_of(' '));
         if (gShell.dumpTo.empty()) return "armfx shell dump <file>";
         return std::format("armfx shell: what the host is sent next tick goes to {}", gShell.dumpTo);
+    } else if (sub == "tech") {
+        // `tech on|off|auto`: the Tech tile's look forced on or off for a test, or as the power wheel's equipped tile says.
+        std::string what;
+        words >> what;
+        gShell.tech = what == "on" ? 1 : what == "off" ? 0 : -1;
     }
     std::string const report = ShellStatus();
     log::Info("{}", report);
@@ -825,6 +836,18 @@ void Tick(ShellPublish publishShell) {
         header.layers = gShell.layers;
         header.strength = gShell.strength;
         if (gShell.dorsalKnown) header.flags = static_cast<std::uint8_t>(header.flags | vr::vfx::kShellDorsal);
+        power_wheel::ArmMeters const m = power_wheel::ArmMetersNow();
+        // The Tech tile's powers: the game's own omni-tool on the forearm while the skin shows (it ticks with the world screens, after
+        // this), the host drawing only the badges, in its orange (the owner, 2026-12-02).
+        bool const tech = gShell.skin && (gShell.tech >= 0 ? gShell.tech != 0 : m.tech);
+        if (tech) {
+            header.flags = static_cast<std::uint8_t>(header.flags | vr::vfx::kShellTech);
+            omni_tool::Request();
+        }
+        if (tech != gShell.techSent) {
+            log::Info("armfx shell: {}", tech ? "the Tech tile's look: the omni-tool and the badges in its orange" : "the biotic skin");
+            gShell.techSent = tech;
+        }
         // How open the player's left hand is (the badges' palm side): its grip and trigger let go, its thumb lifted where the
         // controller can tell (a thumb on the stick or a button is a hand at rest, not held open).
         if (vr::controllers::State const controllers = vr::controllers::Latest(); controllers.active) {
@@ -836,7 +859,6 @@ void Tick(ShellPublish publishShell) {
         {
             int count = 0;
             float fills[vr::vfx::kArmMeters]{};
-            power_wheel::ArmMeters const m = power_wheel::ArmMetersNow();
             if (gShell.metersForcedOn) {
                 for (float const f : gShell.metersForced) fills[count++] = f;
             } else {
@@ -861,7 +883,7 @@ void Tick(ShellPublish publishShell) {
         publishShell(&header, gShell.dots.data(), static_cast<std::uint32_t>(gShell.dots.size()));
         gShell.sentVfx = true;
         gShell.lines = static_cast<int>(gShell.dots.size());
-        gShell.why = gShell.skin ? "on, the biotic skin" : "on, our renderer's dots";
+        gShell.why = tech ? "on, the Tech tile's look" : gShell.skin ? "on, the biotic skin" : "on, our renderer's dots";
         if (!gShell.dumpTo.empty()) {
             // The frozen frame's other half: exactly what the host was sent ("MEVRSK01", u32 header size, the header, u32 point size,
             // u32 count, the points), beside a snapshot of the same held pose (research/106 section 10).

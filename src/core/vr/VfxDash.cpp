@@ -2331,6 +2331,7 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
         // Seen edge on it thins to a line and goes; from behind the arm's surface, gone (ME1 gives no depth to hide it).
         e.alpha = Ss(0.0f, 0.25f, facing) * fadeIn;
         e.zone = kLineZone[power];
+        e.palette = (header.flags & kShellTech) != 0 ? static_cast<std::uint8_t>(kTechPalette) : std::uint8_t{0};  // the omni-tool's orange
         e.icon = header.icon[power];
         if (e.alpha <= 0.01f || out.emblemCount >= kMaxEmblems) continue;
         out.emblems[static_cast<std::size_t>(out.emblemCount++)] = e;
@@ -2936,6 +2937,15 @@ std::size_t AppendArmSkin(ArmShellHeader const& header, ShellPoint const* points
     if (points == nullptr || count == 0 || header.size != sizeof(ArmShellHeader) || header.mode != 1) return 0;
     std::size_t const before = out.sprites.size() + out.trails.size() + static_cast<std::size_t>(out.emblemCount);
     float const strength = Clamp01(header.strength);
+    // The Tech tile's powers (kShellTech; the owner, 2026-12-02: the tech powers show the omni-tool with the same countdown badges): the
+    // game's own gauntlet is on the arm (the mod asks for it), so of the skin only the badges, in its orange; whatever the layers.
+    if ((header.flags & kShellTech) != 0) {
+        out.palettes[static_cast<std::size_t>(kTechPalette)] = TechPalette();
+        out.palettesSet |= 1u << kTechPalette;
+        ArmLayout const arm = LayoutOf(header, points, count);
+        if (arm.meters > 0) AppendEmblems(header, points, count, arm, eye, timeS, settings, out);
+        return out.sprites.size() + out.trails.size() + static_cast<std::size_t>(out.emblemCount) - before;
+    }
     // The badges alone (layers kSkinBands without kSkinChannels; the owner, 2026-12-02: "Maybe temporarily disable the veins so you
     // can better judge the placement"): nothing else of the skin.
     // v2: the spiralling strands (kSkinSwirl) and the badges, without stage 1's veins.

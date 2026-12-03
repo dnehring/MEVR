@@ -210,6 +210,7 @@ struct Emblem {
     float seconds = 0.0f;       // the seconds still to run (the game's own count; 0 ready)
     float alpha = 1.0f;         // how much of it shows: facing the eye, the shell's end
     float zone = 0.0f;          // the arm's zone coordinate there (its colour: ZoneAt)
+    std::uint8_t palette = 0;   // 0: its colour by `zone`; else this palette's bright (kTechPalette: the Tech tile's orange)
     std::int32_t icon = 0;      // the power's icon: vr::power_wheel's ids (plugin/PowerIcons' Icon, or GameIcon(the game's frame, ours))
 };
 
@@ -384,6 +385,9 @@ struct ShellPoint {
     float lineDist = 1e3f;      // metres to the nearest plate line (surface points)
 };
 inline constexpr std::uint8_t kShellDorsal = 1u;  // ArmShellHeader::flags
+// ArmShellHeader::flags: the Tech tile's powers on the arm (the owner, 2026-12-02: the tech powers show the omni-tool, with the same
+// countdown badges): the game's own omni-tool on it (the mod asks for it), the same badges in its orange, none of the biotic energy.
+inline constexpr std::uint8_t kShellTech = 2u;
 inline constexpr std::uint8_t kShellPart = 7u;
 inline constexpr std::uint8_t kShellStream = 32u;  // with kShellLine: a channel's vertex (the shell's streams), not a plate line's
 inline constexpr std::uint8_t kShellLine = 64u;
@@ -407,7 +411,7 @@ struct ArmShellHeader {
     std::uint8_t mode = 0;      // 0 a dot per point (the fit check), 1 the biotic skin
     std::uint8_t layers = 0;    // the skin's layers (kSkin...)
     std::uint8_t meters = 0;    // the bands (kSkinBands), 0..kArmMeters; 0: no meters (all full)
-    std::uint8_t flags = 0;     // kShellDorsal: the points carry `dorsal` (before 2026-12-02 this byte was padding, always 0)
+    std::uint8_t flags = 0;     // kShellDorsal: the points carry `dorsal`; kShellTech (before 2026-12-02 this byte was padding, always 0)
     float strength = 1.0f;      // 0..1 how charged the arm is
     float fill[kArmMeters]{};   // each band's recharge: 0 just cast .. 1 ready
     float since[kArmMeters]{};  // seconds since it was ready again (its band's surge), large when long ago

@@ -1351,7 +1351,9 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
         auto bright = [&](int slot) {
             return slot == 0 || (frame.palettesSet & (1u << slot)) == 0 ? settings.bright : frame.palettes[static_cast<std::size_t>(slot)].bright;
         };
-        vr::vfx::Colour const a = bright(kSlots[lo]), b = bright(kSlots[lo + 1]);
+        // Or its own palette's (the Tech tile's badges: the omni-tool's orange).
+        bool const own = e.palette != 0 && e.palette < vr::vfx::kPalettes && (frame.palettesSet & (1u << e.palette)) != 0;
+        vr::vfx::Colour const a = own ? bright(e.palette) : bright(kSlots[lo]), b = own ? a : bright(kSlots[lo + 1]);
         float const f = z - static_cast<float>(lo);
         Set4(c.emblemTint[k], a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f, std::clamp(e.hover, 0.0f, 0.1f));
     }

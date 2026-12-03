@@ -594,3 +594,24 @@ as flat violet paint).
   ME1's folds violet; under the strands and mist it reads as a lit sheen. `vfx-preview --only lit`, `--flat-light` (the old glow, to
   compare), `--lit-size k`, `--lit-gain k`.
 - **Next, possible**: the arm's shell (its normals) lit by the pulses, the surge and the arcs, with a sheen on glossy black.
+
+## The Tech tile's arm: the omni-tool with the same badges (2026-12-02)
+
+The owner, 2026-12-02, on the tech powers: the Tech tile shows the omni-tool on the arm, with the same countdown timers as the
+biotics. With the Tech tile equipped (`power_wheel::ArmMetersNow().tech`, from `gBioKind`), `game/ArmFxProbe` sets `kShellTech` in
+`ArmShellHeader::flags` (a spare bit; no ABI change) and calls `omni_tool::Request()` each tick while the skin shows (ArmFxProbe ticks
+before the world screens, which tick `game/OmniTool`): the game's own gauntlet on the forearm, on every game. The host's
+`AppendArmSkin` then draws only the badges, whatever the layers ask for: no strands, mist, arcs or lit armour. Each badge gets
+`Emblem::palette = kTechPalette` (the frame's palette set to `TechPalette()`), and `plugin/VfxDraw` tints it with that palette's
+bright instead of the arm's zones. Icons, arcs, the game's seconds and the flash when a power is ready again are unchanged.
+
+- **Test without a tech class**: `mevr armfx shell tech on|off|auto` (the status's `look:` line says which, and why);
+  `vfx-preview --arm ... --tech` offline. ctest `mevr-tests` (ArmShellTests): tech gives the badges alone, all on `kTechPalette`.
+- **Checked on ME2** (fake headset, session tag `armfx-tech`): a scratch qa-combos spec, le2-engineer-tech on the lit
+  `lazarus-90-shuttle-bay` fixture, then `mevr powerwheel tech on` and the Tech tile picked and equipped. In the replayed top and palm
+  poses the gauntlet was on (`mevr omnitool state`: on, 2 then 3 made), and five badges (Overload, Incinerate, Cryo Blast, AI Hacking,
+  Combat Drone) read on it, the dark disc behind each keeping the icons legible on the bright orange. With the look forced off, the
+  biotic strands came back and the gauntlet faded by its own lifetime. ME1's gauntlet goes through the same `omni_tool::Request`
+  (already used by the power wheel) and was not run for this.
+- **Open**: the arcs are weaker against the gauntlet's orange than against the dark armour. Whether to lighten the tech badges'
+  tint is for the owner, in the headset.

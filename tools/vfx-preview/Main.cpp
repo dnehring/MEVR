@@ -435,7 +435,7 @@ int ArmFrozen(int argc, char** argv) {
     std::string const dumpPath = arg("--arm"), framePath = arg("--frame"), jsonPath = arg("--json"), outPath = arg("--out");
     if (dumpPath.empty() || framePath.empty() || jsonPath.empty() || outPath.empty()) {
         std::fprintf(stderr, "mevr-vfx-preview --arm <dump> --frame <png> --json <snapshot json> --out <png> [--time s] [--layers n] "
-                             "[--strength k] [--crop x0,y0,x1,y1] [--eye left|right] [--shell file] [--meters a,b,..] [--since a,b,..]\n");
+                             "[--strength k] [--crop x0,y0,x1,y1] [--eye left|right] [--shell file] [--meters a,b,..] [--since a,b,..] [--tech]\n");
         return 2;
     }
     // The dump: "MEVRSK01", u32 header size, the header, u32 point size, u32 count, the points.
@@ -500,6 +500,10 @@ int ArmFrozen(int argc, char** argv) {
     header.mode = 1;
     if (!arg("--layers").empty()) header.layers = static_cast<std::uint8_t>(std::atoi(arg("--layers").c_str()));
     if (!arg("--strength").empty()) header.strength = std::strtof(arg("--strength").c_str(), nullptr);
+    // `--tech`: the Tech tile's look (kShellTech: the badges alone, in the omni-tool's orange; the gauntlet itself is the game's).
+    if (std::find_if(argv + 2, argv + argc, [](char const* a) { return std::string(a) == "--tech"; }) != argv + argc) {
+        header.flags = static_cast<std::uint8_t>(header.flags | vfx::kShellTech);
+    }
     // `--open k`: how open the player's left hand is (0 a fist .. 1 open; the badges' palm side with the palm toward the eye).
     if (!arg("--open").empty()) header.open = std::strtof(arg("--open").c_str(), nullptr);
     // `--meters a,b,..`: stage 4's bands and their fills (0 just cast .. 1 ready), the layers then with kSkinBands; `--since a,b,..`:
