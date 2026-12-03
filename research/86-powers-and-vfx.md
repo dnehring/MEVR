@@ -815,7 +815,12 @@ game (its own session; this section is the ME2 power grant it builds on).
      sets the newest curve entry's `TotalTime` to the new length over the counter, so the slow motion ends with the hit. The damage
      immunity keeps the game's length (a little longer than needed). Logged `biotic charge: the hit on arrival: ...` and `the hit
      came X s after the casting phase began`.
-   - **To verify** (not yet in the game): Save 4 with a Vanguard (`tools/qa-combos/specs/le2-vanguard-charge.json`) at the drones,
+   - **Seen in the headset** (the owner, 2026-12-02 23:37-23:38, build e9ae7204, the sabotaged mechs at Freedom's Progress; "this
+     looks a lot better now"): three fist-push Charges, all admitted inside the cast's call (the hooks found the class 27 s
+     before the first); `the hit on arrival: at 0.917 s, 0.05 s after the move (the game's 1.444 / 1.315 / 1.359 s)` and `the hit
+     came 0.872 / 0.878 / 0.879 s after the casting phase began`: about half a second sooner than the game's. No refusal that
+     session, so the night's cause is still unnamed; the verdict lines will name it when it comes back.
+   - **Still to verify:** Save 4 with a Vanguard (`tools/qa-combos/specs/le2-vanguard-charge.json`) at the drones,
      `mevr vfx chargedrones off`: the verdict "can't be charged"; `on`: admitted, and `the hit came` about 0.92 s (0.867 + 0.05)
      with the drone killed at the landing; `mevr powerwheel charge impact off` puts the game's time back. Then the owner's next
      tries: the verdict lines name the failing part, and the next fix follows from it.

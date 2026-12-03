@@ -225,9 +225,12 @@ but three; and the blast landing a moment after the dash, not as it lands.
   (the game's Y s ...)` and `biotic charge: the hit came X s after the casting phase began (asked ...; the game's own ...)`.
 - **Console:** `mevr powerwheel charge` (hooks, checks, refusals by reason, the last verdict), `mevr powerwheel charge impact
   on|off` (the session's override). `mevr powerwheel stats` adds the counts.
-- **Not yet seen:** in the game. The fake headset's check: Save 4's drones at Freedom's Progress with a Vanguard
-  (`tools/qa-combos/specs/le2-vanguard-charge.json`) refuse as "can't be charged" with `mevr vfx chargedrones off`, charge with it
-  on, the hit about 0.92 s into the casting phase. The feel is the owner's (notes/headset-checklist.md).
+- **Seen in the headset** (the owner, 2026-12-02 23:37-23:38, Freedom's Progress's sabotaged mechs; "this looks a lot better
+  now"): three Charges by the fist push, each admitted inside the cast's call, the hit 0.872-0.879 s into the casting phase (asked
+  0.917 on the caster's clock) where the game's own would have come at 1.315-1.444 s. No refusal came up in that session, so a
+  refusal's reason is still to be read from the next one (notes/headset-checklist.md). The fake headset's check: Save 4's drones
+  with a Vanguard (`tools/qa-combos/specs/le2-vanguard-charge.json`) refuse as "can't be charged" with `mevr vfx chargedrones off`,
+  charge with it on.
 
 ## The squad's power wheel at the right hand
 
