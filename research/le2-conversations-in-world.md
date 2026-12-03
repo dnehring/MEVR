@@ -1371,6 +1371,39 @@ ReflectCheck rows `CheckSceneLighting`.
 **Check:** in a held ME2 conversation the log names the tracks switched off, and a pair of snapshots of the speaker taken
 across a cut shows the same light on his face (A/B with `worldLighting = 1`).
 
+### 20.1a The fix acted too late; the three games compared (2026-12-02)
+
+The owner, on the build with 76d063b1 and 58e7ee86: "I didn't see any change with how Jacob looks". The log (23:42:42-44):
+`scene lighting: ... 8 of the director's lighting tracks switched off` 1.7 s after `conversation 1 ... begins`, and no
+`director's colour grade` line at all. Read offline with `tools/conversation-scan` (`--class-dump BioEvtSysTrackLighting --only
+BioD_ProCer_200Catwalk_LOC_INT`, `--class-census` and `--class-dump CameraActor` / `InterpTrack*Prop` on every game):
+
+- **Each lighting track has one key at time 0** of its line (`m_aTrackKeys = [{fTime=0}]`), `bLockEnvironment=true`, so the
+  first line's light is set before the hold switches the tracks off and stays. Jacob's (`hench_leading`): key light scaled
+  R1 G2 B2 (a cyan cast), a rim light at 4x, `RimLightControl=RLCT_Camera` (aimed from the camera: the game's camera is still
+  the director's, so the rim swings at every cut), `LightingType=ConvLighting_Cinematic`. The player's: key R2.5 G4 B4, rim 2x.
+  Switching the tracks off stops new keys only; the track instance keeps the light from before (`BioEvtSysTrackLightingInst.
+  InitialLightingData`, `ResetLightingData`). The cinematic/exploration blend is native (`BioDynamicLightEnvironmentComponent.
+  BioState`, `LastFrameWeight_Cinematic` / `_Exploration`) [verify where it is set: Ghidra].
+- **No camera in any game carries a colour grade**: 0 `bOverride_*` set in the stored `CamOverridePostProcess` of 654 (ME1),
+  1,240 (ME2) and 1,402 (ME3) camera actors, and no matinee track drives one (the float/vector/colour property tracks drive
+  `FOVAngle`, `DrawScale(3D)`, light brightness, radius and colour, fog, ME3's radial blur). `game/DirectorGrade` (58e7ee86) is
+  a no-op on all three games.
+- **Per game** (exports in all packages): ME1 has **no** lighting track; its characters have the same light environment (key and
+  fill scales, a rim light that can follow the camera, the cinematic/exploration weights), so what puts them in cinematic
+  lighting there is native [verify]. ME2: 32,685 `BioEvtSysTrackLighting` in 1,223 packages. ME3: 80,226 in 1,368 packages, and
+  its key adds a real light rig (`FBioConvLightingData.LightRig`, the environment's `CinematicLightRig`; 4,789 `SFXLightRig` in
+  1,168 packages). Matinee-animated level lights (ME1 96, ME2 ~450, ME3 ~270 distinct brightness and colour tracks) are lights in
+  the world, right from any eye: left alone. ME1's Normandy romance rooms insert a post-process by script
+  (`BioSeqAct_InsertPostProcess` in `BIOA_NOR10_09{ashley,kaidan,liara}_DS2`): world-wide, the same in any view.
+- **A lever that exists:** `[Cinematics] worldCamera = 1` holds the game's camera at the player's place after its update (all
+  three games), so a rim light aimed "from the camera" comes from the player's eyes: the A/B for the swinging part.
+
+**Next (one shared module, a per-game adapter):** the tracks off from the conversation's first tick; at the hold, each live
+lighting track instance's `InitialLightingData` written back to its actor's light environment (ME3: its rig too); a log of the
+speaker's environment (key, fill, rim, control, weights) at each cut, which is the measurement; ME1 measured the same way before any
+change there. Checked by a snapshot pair across a cut on the fake headset (Jacob on ME2; an Eden Prime conversation on ME1).
+
 ### 20.2 Jacob walking backward and back
 
 **Symptom** (the owner, the same session): "Jacob was standing still, and then a next animation frame where it's as if he was
