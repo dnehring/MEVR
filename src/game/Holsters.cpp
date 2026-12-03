@@ -18,7 +18,7 @@
 #include "game/Throwables.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Runtime.hpp"
-#if defined(MEVR_GAME_LE2)
+#if !defined(MEVR_GAME_LE1)
 #include "core/Ini.hpp"
 #include "engine/SettingsFile.hpp"
 #endif
@@ -154,6 +154,25 @@ bool gToldNoPutAway = false;    // said once: a let-go gun stays in the hand
 ue3::Function* gSwitchWeapon = nullptr;
 ue3::Function* gTryHolster = nullptr;
 ue3::Function* gGetStateName = nullptr;
+// The holster draw's gun in the hand from the grab (the owner's report 2026-11-29-172408-LE2: "the model doesn't show up until it
+// reappears with the animation state"). The draw animation moves the gun from its holster socket to the right hand only at its
+// SwapDrawAnim notify, 0.04-0.06 s into the draw, so the hand that grabbed it held nothing for those frames. The pawn's own
+// SwapDrawAnim (ME2's BioPawn, ME3's SFXPawn_PlayerParty) makes that move only while the weapon is in its WeaponEquipping state:
+// called once, on the first tick of a holster draw that finds the grabbed gun there, the gun is in the hand at once; the notify's
+// own call later attaches it to the same socket again. [Holsters] swapAtGrab = 1 (the default; 0: the animation's own time).
+ue3::FunctionRef gSwapDrawAnimFn{engine::adapter::kSwapDrawAnim, ue3::kEveryGame};
+ue3::Function* gSwapDrawAnim = nullptr;
+struct SwapAtGrab {
+    bool armed = false;
+    double age = 0.0;               // seconds since the draw was asked (the grab, or the draw-follow's last try)
+    Weapon weapon = Weapon::None;   // the family drawn
+};
+SwapAtGrab gSwapAtGrab;
+constexpr double kSwapAtGrabS = 1.0;  // a switch puts the other gun down first (WeaponPuttingDown); past this the draw went otherwise
+bool gSwapAtGrabOn = true;            // [Holsters] swapAtGrab
+std::uint64_t gSwapAtGrabReadMs = 0;
+bool gToldSwapAtGrab = false;
+unsigned gSwapsAtGrab = 0;            // this heartbeat period
 // Only holsters draw, the sequels' hook (the owner, 2026-11-16: "trigger draw a holstered weapon? No, none of the games
 // should do that"). ME2 has no DrawPrimaryWeapon: each button's exec function draws by itself with the weapon away
 // (`m_oBehavior.SetActionState(1)`): SFXGameModeBase.FireWeapon (the trigger), SFXGameModeDefault.TightAim (the aim trigger),
@@ -685,6 +704,27 @@ bool CombatHolster() {
 }
 #endif
 
+// [Holsters] swapAtGrab (above, gSwapDrawAnim): 1 (the default) the drawn gun into the hand at once, 0 at the draw animation's own
+// notify. Read from the settings file at most every 2 s.
+bool SwapAtGrabOn() {
+    std::uint64_t const now = GetTickCount64();
+    if (gSwapAtGrabReadMs == 0 || now - gSwapAtGrabReadMs >= 2000) {
+        gSwapAtGrabReadMs = now;
+        ini::Loaded const loaded = vr::settings_file::Load(engine::SettingsFile());
+        bool const value = ini::GetNumber(loaded.file, "Holsters", "swapAtGrab").value_or(1.0) != 0.0;
+        if (value != gSwapAtGrabOn || !gToldSwapAtGrab) {
+            gToldSwapAtGrab = true;
+            log::Info("holsters: a holster draw's gun is in the hand {}", value
+                ? (gSwapDrawAnim != nullptr ? "from the grab (the pawn's own SwapDrawAnim once the weapon is equipping; [Holsters] "
+                                              "swapAtGrab = 1)"
+                                            : "at the draw animation's notify: SwapDrawAnim wasn't found")
+                : "at the draw animation's notify, 0.04-0.06 s in ([Holsters] swapAtGrab = 0)");
+        }
+        gSwapAtGrabOn = value;
+    }
+    return gSwapAtGrabOn && gSwapDrawAnim != nullptr;
+}
+
 void ReadCarried(Game const& game) {
     std::array<std::uintptr_t, slots::kSlots> weapons{};
     std::string text;
@@ -853,6 +893,7 @@ bool Draw(Game const& game, Weapon weapon, char const* slot, std::string const& 
     ++gDraws;
 #if !defined(MEVR_GAME_LE1)
     gPendingSinceGrab = 0.0;
+    gSwapAtGrab = {true, 0.0, weapon};
     if (!gDrawFollow) {
         Pulse(link, slots::DrawClick(strength));  // the follow's comes once the game takes the draw (FollowDrawWait)
     }
@@ -980,6 +1021,7 @@ void FollowDrawWait(Game const& game, Link const& link, double strength, double 
         AskSequelDraw(game, item, PlanSequelDraw(game, item));
         gSinceDraw = 0.0;      // a gun that comes out now is the grab's, not one nobody asked for
         gPending.age = 0.0;    // its "in hand after" counts from this try
+        gSwapAtGrab = {true, 0.0, gDrawWait.weapon};
     }
 #endif
 }
@@ -1209,6 +1251,42 @@ void AgeUndo(double deltaSeconds) {
 }
 #endif
 
+#if !defined(MEVR_GAME_LE1)
+// A holster draw's gun into the hand at once (gSwapDrawAnim, above): once, on the first tick the grabbed gun is the pawn's weapon
+// and in its WeaponEquipping state; the same tick as the grab when the draw's call put it there. Game thread.
+void StepSwapAtGrab(Game const& game, double deltaSeconds) {
+    if (!gSwapAtGrab.armed) {
+        return;
+    }
+    gSwapAtGrab.age += std::max(deltaSeconds, 0.0);
+    if (!SwapAtGrabOn()) {
+        gSwapAtGrab = {};
+        return;
+    }
+    ue3::Object* const held = le2_squad::equippedWeapon.Read<ue3::Object*>(game.pawn).value_or(nullptr);
+    bool const grabbed = ue3::runtime::IsAlive(held) && le2_squad::WeaponType(held) == static_cast<int>(gSwapAtGrab.weapon);
+    if (grabbed && WeaponState(held) == "WeaponEquipping") {
+        ue3::Reflection& reflection = ue3::runtime::Get();
+        ue3::Object* const owner = reflection.OuterOf(gSwapDrawAnim);  // the class that declares it
+        if (owner != nullptr && reflection.IsA(game.pawn, static_cast<ue3::Class const*>(owner))) {
+            ue3::Params parms(ue3::runtime::Get(), gSwapDrawAnim);
+            ue3::runtime::Call(game.pawn, gSwapDrawAnim, parms);
+            ++gSwapsAtGrab;
+            log::Info("holsters: the {} put in the hand {:.3f} s after the draw was asked (SwapDrawAnim; the draw animation's notify "
+                      "comes 0.04-0.06 s in)", slots::Name(gSwapAtGrab.weapon), gSwapAtGrab.age);
+        } else {
+            log::Warn("holsters: the pawn isn't a {}: the {} comes to the hand at the draw animation's notify",
+                owner != nullptr ? ue3::runtime::FullName(owner) : std::string("(SwapDrawAnim's class)"), slots::Name(gSwapAtGrab.weapon));
+        }
+        gSwapAtGrab = {};
+    } else if (gSwapAtGrab.age > kSwapAtGrabS) {
+        log::Info("holsters: the {} wasn't equipping within {:.1f} s of the draw: it comes to the hand by the game's own time",
+            slots::Name(gSwapAtGrab.weapon), kSwapAtGrabS);
+        gSwapAtGrab = {};
+    }
+}
+#endif
+
 // What the game did with our last request, once.
 void FollowPending(double deltaSeconds) {
     if (gPending.action == slots::Action::None) {
@@ -1252,6 +1330,9 @@ void Inactive(std::string why, Link const& link) {
         gDeferred = {};
     }
     gTryHolsterWatch = {};
+#endif
+#if !defined(MEVR_GAME_LE1)
+    gSwapAtGrab = {};
 #endif
     gMachine.Reset();
     gAnchor.Reset();
@@ -1581,6 +1662,12 @@ bool TryStartup() {
     gSwitchWeapon = gSwitchWeaponFn.Get();
     gTryHolster = gTryHolsterFn.Get();
     gGetStateName = gGetStateNameFn.Get();
+    gSwapDrawAnim = gSwapDrawAnimFn.Get();
+    if (gSwapDrawAnim == nullptr || gGetStateName == nullptr) {
+        gSwapDrawAnim = nullptr;
+        log::Warn("holsters: {} not found: a holster draw's gun comes to the hand at the draw animation's notify, 0.04-0.06 s in",
+            gGetStateName == nullptr ? "Object.GetStateName" : gSwapDrawAnimFn.Path());
+    }
     bool const classes = le2_squad::weaponClass.Get() != nullptr && le2_squad::inventoryManager.Get() != nullptr &&
         le2_squad::inventoryChain.Get() != nullptr && le2_squad::equippedWeapon.Get() != nullptr && gGameModeDefault.Get() != nullptr &&
         gGameModeManager.Get() != nullptr && gGameModes.Get() != nullptr;
@@ -2021,6 +2108,9 @@ void Tick(double deltaSeconds, Link const& link) {
     } else {
         Contact(link, {});
     }
+#if !defined(MEVR_GAME_LE1)
+    StepSwapAtGrab(*game, deltaSeconds);
+#endif
     FollowPending(deltaSeconds);
 }
 
@@ -2187,6 +2277,12 @@ void LogStats() {
     }
     gCombatHolsters = gDeferredDone = gUndone = gUndoLeft = gUndoDeliberate = gTryHolsterFallbacks = 0;
 #endif
+#if !defined(MEVR_GAME_LE1)
+    if (gSwapsAtGrab > 0) {
+        log::Info("    holsters: this period {} drawn guns put in the hand at the grab (SwapDrawAnim)", gSwapsAtGrab);
+    }
+    gSwapsAtGrab = 0;
+#endif
     gLostHolds = gLostDraws = 0;
     gLostLongest = 0.0;
     gEntries = gDraws = gHolsters = gRefusals = gRefusedDraws = 0;
@@ -2262,6 +2358,12 @@ void Shutdown() {
     gSeatedWheelCallers.fill(nullptr);
 #else
     gSwitchWeapon = gTryHolster = gGetStateName = nullptr;
+    gSwapDrawAnim = nullptr;
+    gSwapAtGrab = {};
+    gSwapAtGrabOn = true;
+    gSwapAtGrabReadMs = 0;
+    gToldSwapAtGrab = false;
+    gSwapsAtGrab = 0;
     gDrawRoutes.fill(nullptr);
 #if defined(MEVR_GAME_LE2)
     gSetActionState = nullptr;

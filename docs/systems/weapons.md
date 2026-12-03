@@ -98,6 +98,14 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   `TryHolster`, drawn `BioPawn.ActionState == 1`); only holsters draw on every game (the owner, 2026-11-16): on ME2
   `BioPlayerInput.IsCombatEnabled` is answered false inside FireWeapon, TightAim, TryReload and Next/PrevWeapon while the
   weapon is away (one rule, `RefuseGameDraw`); ME3 keeps no holstered state. The module asks `ue3::runtime::Up()`.
+  **The gun in the hand from the grab** (the owner's report 2026-11-29-172408-LE2, 2026-12-02): the draw animation moves the gun
+  from its holster socket to the right hand only at its `SwapDrawAnim` notify, 0.04-0.06 s in, so the grabbing hand held
+  nothing for a few frames. The pawn's own `SwapDrawAnim` (ME2 `BioPawn`, ME3 `SFXPawn_PlayerParty`: `engine::adapter::
+  kSwapDrawAnim`) makes that move only while the weapon is in `WeaponEquipping`; `StepSwapAtGrab` calls it once, on the first
+  tick of a holster draw (or a draw-follow try) that finds the grabbed family the pawn's weapon and equipping, at most 1 s on.
+  The notify's own call later attaches it to the same socket again. `[Holsters] swapAtGrab = 0` gives the animation's time back;
+  logs `holsters: the <gun> put in the hand N s after the draw was asked (SwapDrawAnim ...)`. ME1's notify forwards to a native
+  (`BioActiveSelectWeapon`, research/38 "Fallback") and isn't called.
   **ME2 in a fight** (the owner, 2026-11-18; research/le2-vrik.md "A gun let go in a fight"): TryHolster refuses in combat, so a
   let-go there calls its own last step, `BioPawnBehavior.SetActionState(0)` (`[Holsters] combatHolster = 0`: the refusal); a let-go
   mid-reload, mid-power or mid-transition waits up to 4 s; a draw nobody asked for (the wheels' `Deactivated`, `OnCombatStart`,

@@ -2558,6 +2558,7 @@ void CheckFunctions() {
         "SFXGame.SFXInventoryManager.UpdatePlayerAccuracy",  // game/ZoomedShots: the shouldered shot's calls made as zoomed
         "SFXGame.SFXWeapon.GetWeaponAimErrorRange",
         "SFXGame.BioPlayerController.SwitchWeapon",       // game/Holsters' sequel draw (a holster grab, `mevr weapon <family>`)
+        "SFXGame.BioPawn.SwapDrawAnim",                   // ... the drawn gun into the hand at once ([Holsters] swapAtGrab)
         "SFXGame.SFXWeapon.CanReload",                    // game/Reload: whether the game would reload (the gesture's eligibility)
         "SFXGame.SFXWeapon.GetAmmoCountInMagazine",       // ... the magazine's count, before and after
         "SFXGame.BioPlayerController.IsReloading",        // ... the game took the request (accepted) and finished it
@@ -4320,6 +4321,7 @@ void CheckFunctions() {
         ReturnValue);
     CheckFunction("SFXGame.BioPlayerController.SwitchWeapon");  // game/Holsters' sequel draw (a holster grab, `mevr weapon <family>`)
     PARAM(ABioPlayerController_eventSwitchWeapon_Parms, "SFXGame.BioPlayerController.SwitchWeapon", oWpn);
+    CheckFunction("SFXGame.SFXPawn_PlayerParty.SwapDrawAnim");  // ... the drawn gun into the hand at once ([Holsters] swapAtGrab)
     CheckFunction("SFXGame.SFXGameModeDefault.TryHolster");     // ... resolved, never called on ME3 (it only leaves cover)
     CheckFunction("SFXGame.SFXInventoryManager.SetCurrentWeapon");  // ... ME3's holster: the put-down into no weapon (le3PutAway)
     CheckParam("SFXGame.SFXInventoryManager.SetCurrentWeapon", "DesiredWeapon", SDK_AT(0, 8));

@@ -1119,6 +1119,12 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   size 2288x2448; both eyes had it). Pitch the head down and look for any other straight-edged dark band.
 - [ ] ME2's title sequence flickers in the left eye only (the owner, 2026-11-30): not looked at; say whether it still does.
 
+### The pistol in the hand from the grab (report 2026-11-29-172408-LE2; 2026-12-02; docs/systems/weapons.md "Body holsters")
+- [ ] ME2: draw the pistol from the right hip a few times, watching the hand: the gun is in it from the grab, with no
+  empty-hand frames before the draw animation catches up. On the fake headset the log's attachment moved from 46-56 ms after
+  the grab (8 draws before) to 6-8 ms (`holsters: the pistol put in the hand ... (SwapDrawAnim ...)`). Then the rifle
+  from the shoulder with the pistol out (a switch), and ME3 the same (built, not run there). `[Holsters] swapAtGrab = 0` brings back the old timing.
+
 ### Walking in the sequels' first-person scenes (lane AUD3, 2026-11-28; the owner's rule since lane WALK1; research/97 5.6, T49)
 - [ ] ME3 with first-person conversations on, at the Citadel (Avina at the Refugee Camp, Sommers at the Presidium): walk with the
   left stick while people talk (the wheel down): you stop at ledges and walls, a step away from people (not in their faces), never

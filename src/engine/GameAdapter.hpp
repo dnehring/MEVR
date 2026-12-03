@@ -103,6 +103,14 @@ inline constexpr char const* kGameModeManager = "GameModeManager";
 inline constexpr char const* kGameModeManager = "GameModeManager2";
 #endif
 
+// The draw animation's SwapDrawAnim notify: the gun from its holster socket into the right hand, only while the weapon is in
+// its WeaponEquipping state (the sequels' script; ME1's forwards to the native BioActiveSelectWeapon instead, not used).
+#if defined(MEVR_GAME_LE3)
+inline constexpr char const* kSwapDrawAnim = "SFXGame.SFXPawn_PlayerParty.SwapDrawAnim";
+#else
+inline constexpr char const* kSwapDrawAnim = "SFXGame.BioPawn.SwapDrawAnim";
+#endif
+
 // FFrame, the script VM's frame: FOutputDevice's vtable pointer and three DWORDs (four on LE3), then Node, Object, Code,
 // Locals, PreviousFrame, packed on 4 bytes (LExSDKv2's Frame.hpp, `#pragma pack(push, 4)`), so Node is at 0x14 in LE1 and
 // LE2 and at 0x18 in LE3. Measured 2026-11-04 (research/19 "The trigger's draw"): at 0x18, LE1's frames hold Node's high
