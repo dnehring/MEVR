@@ -395,6 +395,31 @@ check('pose-jump' not in rules(smooth), 'a scene whose counts stay 0 has no pose
 check('pose-jump' not in rules(clean), "records without `motion` (ME1's) are not judged for pose jumps")
 check(sa.RULES['pose-jump'][0] == 2 and 'pose-jump' not in sa.ABSOLUTE, 'pose-jump: severity 2, a baseline may hold it')
 
+# The walk-in rules (research/110 section 11): `motion` carries the walk-ins' tally; legs on the spot past 0.5 s is walk-on-spot,
+# a carried walk-in arriving over 50 cm from its mark is walk-in-off-mark; the first record that reaches a limit is the finding.
+def with_walk_ins(records, on_spot, arrival, mode='walk'):
+    for st, s, cm in zip(records, on_spot, arrival):
+        st['motion'] = {'walkInMode': mode, 'walkIns': 2, 'walkInsCarried': 1, 'walkInsArrived': 1, 'walkInsCutShort': 0,
+                        'walkInMaxArrivalCm': cm, 'walkInOnSpotS': s, 'walkInOnSpotFootCm': 3.0 if s else 0.0}
+    return records
+
+
+held = with_walk_ins([record(0.0, 'begin', 0.08, [ahead(10)]), record(2.0, 'opening', 0.08, [ahead(8)]),
+                      record(5.0, 'line-3', 0.07, [ahead(12)])], [0.0, 1.2, 3.85], [0.0, 0.0, 12.0], mode='lock')
+spot = [f for f in sa.findings(held) if f['rule'] == 'walk-on-spot']
+check(len(spot) == 1 and spot[0]['tag'] == 'opening' and '3.85 s' in spot[0]['detail'] and 'lock' in spot[0]['detail'],
+      f'legs on the spot in the records are one walk-on-spot finding with the totals: {spot}')
+check('walk-in-off-mark' not in rules(held), 'an arrival 12 cm from its mark is no finding')
+aimed_off = with_walk_ins([record(0.0, 'begin', 0.08, [ahead(10)]), record(4.0, 'line-2', 0.08, [ahead(8)])], [0.0, 0.0], [0.0, 204.0])
+off = [f for f in sa.findings(aimed_off) if f['rule'] == 'walk-in-off-mark']
+check(len(off) == 1 and '204 cm' in off[0]['detail'] and '1 carried' in off[0]['detail'],
+      f'an arrival 2 m off its mark is walk-in-off-mark: {off}')
+check('walk-on-spot' not in rules(aimed_off), 'walks that moved are no walk-on-spot')
+walked = with_walk_ins([record(0.0, 'begin', 0.08, [ahead(10)]), record(2.0, 'opening', 0.08, [ahead(8)])], [0.0, 0.3], [0.0, 30.0])
+check(not {'walk-on-spot', 'walk-in-off-mark'} & rules(walked), 'under both limits (0.3 s, 30 cm) is no finding')
+check(not {'walk-on-spot', 'walk-in-off-mark'} & rules(clean), 'records without the walk-in tally are not judged for walk-ins')
+check(sa.RULES['walk-on-spot'][0] == 3 and sa.RULES['walk-in-off-mark'][0] == 2, 'walk-on-spot severity 3, walk-in-off-mark 2')
+
 # Set entries (lane RUNS2): two entries of one conversation keep their own baseline keys by the runner's windows, a moment and
 # another conversation keep theirs, a broken run's window is marked, and a set entry the baseline lacks regresses on its findings.
 import datetime

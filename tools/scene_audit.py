@@ -90,9 +90,18 @@ RULES = {
     # could in one tick, a real walk excused (the sequels' records' `motion`, the live audit's counts so far: game/SequelContinuity.inc,
     # cw::JudgeMotion): the facing at once, the place, the pelvis or the head against the pawn. ME1's records have no `motion` yet.
     'pose-jump': (2, "someone of the scene was drawn moving faster than a body could (a snap at a cut or a line's start)"),
+    # How a scene flows from line to line (research/110 sections 9 and 11; the owner, 2026-12-03: "people do the walking animation
+    # but stay in place"): the records' `motion` walk-in tally (cw::JudgeLineWalkIn, game/SequelContinuity.inc and ME1's
+    # ConversationContinuityLe1.inc WalkInAuditFields). A walk-in's legs drawn walking while its place stays (the root lock held it)
+    # is the owner's bug back; a walk-in carried to the scene's mark and arriving away from it walks somewhere else than the scene.
+    'walk-on-spot': (3, "someone's legs walked on the spot: a walk-in held at its place while its walk played"),
+    'walk-in-off-mark': (2, "a walk-in carried to the scene's mark arrived away from it"),
 }
 
 POSE_JUMPS = 1  # pose jumps in a scene (the records' motion.poseJumps, the scene's total so far): a finding from this many
+WALK_ON_SPOT_S = 0.5      # a walk-in's legs on the spot this long (motion.walkInOnSpotS: under `walk` 0 by construction; under `lock`
+                          # Lazarus's two walk-ins 3.85 s, research/110 section 7)
+WALK_IN_OFF_MARK_CM = 50  # a carried walk-in's arrival this far from its mark (motion.walkInMaxArrivalCm; the canary aims 2 m off)
 
 WALK_AUDIT = {  # rule: (the audit's count, the name it gives, when, what it says)
     'walk-through-wall': ('throughWall', 'wallBy', 'wallAtS', 'through {by}'),
@@ -144,6 +153,31 @@ def motion_findings(records):
                   f"the first {motion.get('poseJumpWhat') or '?'} at {motion.get('poseJumpAtS', -1):.1f} s")
         return [(st, detail, motion.get('poseJumpWho') or '?')]
     return []
+
+
+def walk_in_findings(records):
+    """[(rule, record, detail)] of the walk-in rules: the first record whose `motion` (a scene's totals so far) reaches each limit,
+    told with the last record's totals; none for records without the walk-in tally (builds before 2026-12-03)."""
+    out = []
+    last = records[-1].get('motion') if records and isinstance(records[-1].get('motion'), dict) else {}
+    mode = last.get('walkInMode') or '?'
+    for rule, field, limit in (('walk-on-spot', 'walkInOnSpotS', WALK_ON_SPOT_S), ('walk-in-off-mark', 'walkInMaxArrivalCm', WALK_IN_OFF_MARK_CM)):
+        for st in records:
+            motion = st.get('motion')
+            if not isinstance(motion, dict) or (motion.get(field) or 0) < limit:
+                continue
+            if rule == 'walk-on-spot':
+                judged = last.get('walkIns', 0)   # 0 under `lock`, which judges none
+                detail = (f"{max(motion.get(field, 0), last.get(field, 0)):.2f} s of legs on the spot (the feet "
+                          f"{last.get('walkInOnSpotFootCm', 0):.0f} cm meanwhile)" + (f" of {judged} walk-ins" if judged else '') +
+                          f"; worldPoseWalkIn {mode}")
+            else:
+                detail = (f"the widest arrival {max(motion.get(field, 0), last.get(field, 0)):.0f} cm from its mark, "
+                          f"{last.get('walkInsCarried', 0)} carried ({last.get('walkInsArrived', 0)} arrived, "
+                          f"{last.get('walkInsCutShort', 0)} cut short); worldPoseWalkIn {mode}")
+            out.append((rule, st, detail))
+            break
+    return out
 
 
 STILL_GRIP_M = 0.02      # the controllers count as still within 2 cm in the head's axes
@@ -690,6 +724,8 @@ def findings(records):
         add(rule, st, 'the walk', detail)
     for st, detail, who in motion_findings(records):
         add('pose-jump', st, who, detail)
+    for rule, st, detail in walk_in_findings(records):
+        add(rule, st, 'a walk-in', detail)
     last_walk = records[-1].get('walkAlong') or {}
     if moment and last_walk.get('pauses', 0) >= WALK_PAUSES:
         add('walk-pauses', records[-1], 'the walk', f"{last_walk['pauses']} pauses, {last_walk.get('pausedS', 0):.0f} s in all")

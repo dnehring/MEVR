@@ -717,7 +717,13 @@ the sequels' adapter in `game/SequelContinuity.inc`, `StageOnceStep`; ME1 has no
   carry 2 m off, so the arrival check must fire. Logs `conversation world: walk-in: ...` / `convo: walk-in: ...` and the end line
   `walk-ins: conversation N: ...` (the seconds on the spot: 0 under `walk`); the audit's `walkIn*` fields. The pose blend's line
   says how long the locks held and how far the drawn feet moved meanwhile (`root locks N (..., N s, the feet moving N cm meanwhile;
-  walk-ins held N poses, N ends, the widest blended in N cm)`).
+  walk-ins held N poses, N ends, the widest blended in N cm)`). `tools/scene_audit.py` judges the records' tally: `walk-on-spot`
+  (legs on the spot 0.5 s or more; canary `walkin-on-spot` in ME2's set) and `walk-in-off-mark` (a carry arriving over 50 cm off;
+  no canary yet: no scene the set reaches carries in the game, research/110 section 11.4).
+- **A test's start: `mevr convo startat <conversation name or part> <entry> | off`** (ME2/ME3, research/110 section 11.3): before a
+  conversation starts, its `m_StartingList` gets that start first (the others' order kept), so the game plays it if its condition
+  holds; put back as the conversation ends, at `off`, or never once the object is gone (logged). Refused while a conversation runs.
+  Logs `conversation world: startat: ...`; runners `-StartAt` (scene-reach, conversation-walk).
 - **Keys** (`[Cinematics]`, read only while a conversation is held in the world, on by default there): `worldStageOnce` (1),
   `worldStageOnceSimilarM` (2), `worldStageOnceMarginM` (1.5), `worldStageOnceSpaceMinM` (2), `worldStageOnceTargetDeg` (30),
   `worldPoseWalkIn` (walk), `worldWalkInRatioMin` (0.6), `worldWalkInRatioMax` (1.6), `worldWalkInAuthored` (1); and POSE1's

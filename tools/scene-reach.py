@@ -58,6 +58,8 @@ USE_EVENTS = {'SeqEvent_Used', 'BioSeqEvt_OnPlayerActivate', 'SFXSeqEvt_SFXDoorI
 TOUCH_EVENTS = {'SeqEvent_Touch', 'SFXSeqEvt_Touch'}
 STAND_USE = 120.0       # the player stands this far from a point of interest or a door he uses
 STAND_TALK = 150.0      # ... or from a pawn he talks to (the interact line's reach is larger; the game's talk range)
+ABSENT_M = 15.0         # the presence rules' worldAbsentM: Shepard farther than this from the owner (and out of its sight) at the
+                        # opening, and the scene plays on the 3D screen (research/110 section 11.2: ME3's Batarian hacker, 59 m)
 APPROACH = (600.0, 1000.0, 2000.0)   # the walk up: at least, ideally, at most (units along the floor)
 NEAR_NODE = 400.0       # a floor node this near the stand point (flat) starts the walk's last leg
 NODE_RISE = 150.0
@@ -447,7 +449,10 @@ def fires_of(start):
     return out
 
 
-def route_of(game, row, found, opens, levels, nav_dir, scanner, navs, use_nav=True, prediction=None, live=None):
+def route_of(game, row, found, opens, levels, nav_dir, scanner, navs, use_nav=True, prediction=None, live=None, near_scene=False):
+    """One scene's route. near_scene (a test that needs the scene held in the world, not the player's way in): the player walks up to
+    the scene's people (the stage, else the owner) and the start is fired there, so the presence rules' absence (ABSENT_M) can't send
+    it to the 3D screen; the route says so (`nearScene`)."""
     st = reach_start(row['starts'])
     out = {'id': f"{game}:{row['key']}", 'key': row['key'], 'name': row['name'], 'game': game, 'kind': row['kind'],
            'hold': row.get('hold', []), 'startFlags': row.get('start', []), 'world': row.get('world', False)}
@@ -469,6 +474,10 @@ def route_of(game, row, found, opens, levels, nav_dir, scanner, navs, use_nav=Tr
         out.update({'reach': 'refused', 'why': 'a romance scene: never reached by this tool (the standing rule)'})
         return out
     at = via.get('originatorAt') if ev in USE_EVENTS | TOUCH_EVENTS else None
+    people = st.get('stageAt') or owner
+    if near_scene and people:
+        at = None   # the use point is not walked to: the scene's people are, and the start fired before them
+        out['nearScene'] = True
     if at and ev in USE_EVENTS:
         method = 'use'
     elif at and ev in TOUCH_EVENTS:
@@ -476,7 +485,7 @@ def route_of(game, row, found, opens, levels, nav_dir, scanner, navs, use_nav=Tr
     else:
         method = 'fire'
     out['method'] = method
-    focus = at or owner or st.get('stageAt')
+    focus = (people if near_scene and people else None) or at or owner or st.get('stageAt')
     arrival, reach = choose_arrival(package, focus, found, open_map, opens)
     out['reach'] = reach
     if arrival:
@@ -534,6 +543,14 @@ def route_of(game, row, found, opens, levels, nav_dir, scanner, navs, use_nav=Tr
         else:
             appr = {'from': 'line', 'fromClass': None, 'path': [ahead(focus, yaw, max(dist, 80.0) + 600.0), stand], 'lengthM': 6.0}
     out['stand'] = [round(v, 1) for v in stand]
+    # The presence rules at the opening (worldAbsentM): from where he stands, is the scene's owner within reach? Offline only the
+    # distance is known (not the sight), so "3d-screen?" is a likely 3D screen, not a sure one.
+    if people:  # the owner as the stage places him by the opening (the stage's place, else where the owner stands in the level)
+        owner_m = flat(people, stand) / 100.0
+        out['ownerM'] = round(owner_m, 1)
+        out['presence'] = 'world' if owner_m < ABSENT_M else (
+            f'3d-screen? Shepard {owner_m:.0f} m from the owner (over worldAbsentM {ABSENT_M:.0f} m: the 3D screen unless the owner '
+            f'sees him; -NearScene walks to the scene instead)')
     out['face'] = round(yaw_to(stand, focus), 1) if flat(stand, focus) > 1.0 else round(st.get('stageYaw') or 0.0, 1)
     eye = stand[2] + 60.0
     out['pitch'] = round(max(-40.0, min(30.0, math.degrees(math.atan2((focus[2] - eye), max(50.0, flat(stand, focus)))))), 1)
@@ -616,7 +633,8 @@ def build_routes(argv, only=None):
         if not only and not row.get('world'):
             continue
         routes.append(route_of(game, row, found, opens, levels, os.path.join(folder, 'nav'), scanner, navs,
-                               use_nav='--no-nav' not in argv, prediction=preds.get(f'{game}:{key}'), live=live))
+                               use_nav='--no-nav' not in argv, prediction=preds.get(f'{game}:{key}'), live=live,
+                               near_scene='--near-scene' in argv))
     return game, folder, routes
 
 

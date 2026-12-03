@@ -31,6 +31,9 @@
 #               run took the fewest times, then -FlowPlan's rank, then the wheel's order, and once every card was taken a reply that
 #               ends the conversation (research/110 section 11). -FlowPlan <json>: tools/scene-flow.py plan --out (its rank: the
 #               fewest lines to the lines it targets; its ends). After the run: python -I tools/scene-flow.py report.
+# -StartAt <entry>  the conversation (-Expect) begins at that start of its starting list, not the game's first whose condition
+#               holds (`mevr convo startat`, a test: put back as it ends): the lines only another start reaches (research/110
+#               section 11.1; tools/scene-flow.py plan names them, `plan --start <entry>` plans from there).
 # Results: the stretch's session folder, conversation-walk-<tag>-<time>\ (console.txt, steer.txt, walk.txt: the mod's walk lines,
 # the end lines and `mevr convo walking`; findings.txt with -Stances).
 param(
@@ -53,7 +56,8 @@ param(
     [double]$BeginWaitS = 10,
     [double]$StandEye = 0.0,
     [ValidateSet('first', 'cover')][string]$Picks = 'first',
-    [string]$FlowPlan = ''
+    [string]$FlowPlan = '',
+    [int]$StartAt = -1
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\common.ps1"
@@ -175,6 +179,10 @@ try {
         Start-Sleep -Milliseconds 1500
     }
     if (-not [double]::IsNaN($FaceYaw)) { Steer-Face -Yaw $FaceYaw -NoCheck; Start-Sleep -Milliseconds 800 }
+    if ($StartAt -ge 0) {   # the conversation's other start (`mevr convo startat`; put back by the module as it ends)
+        if (-not $Expect) { throw '-StartAt needs -Expect (the conversation whose start moves)' }
+        Steer-Note ('startat: ' + (Steer-Ask "mevr convo startat $Expect $StartAt").Trim())
+    }
     # Each start in turn until a conversation begins (the module's begin line in the mod's log since this run began).
     $attempts = @()
     $began = $null
@@ -215,7 +223,8 @@ try {
         $attempts += $attempt
         if ($began -or $one -eq 'wait') { break }
     }
-    $reach = @{ attempts = $attempts; walks = $walks; began = $null -ne $began; expect = $Expect }
+    if ($StartAt -ge 0 -and -not $began) { Steer-Note ('startat: ' + (Steer-Ask 'mevr convo startat off').Trim()) }
+    $reach = @{ attempts = $attempts; walks = $walks; began = $null -ne $began; expect = $Expect; startAt = $StartAt }
     if ($began) {
         $reach.conversation = $began.conversation
         $reach.mode = $began.mode

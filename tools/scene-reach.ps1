@@ -19,6 +19,11 @@
 # -Picks cover|first  the wheel's replies (conversation-walk.ps1): `cover` (the default since 2026-12-03) the reply taken the fewest
 #            times, so a hub wheel's replies are each played; -FlowPlans <folder>: `<key>.json` from tools/scene-flow.py plan --out,
 #            its rank steering toward the lines it targets (research/110 section 11). Judge the flow after: scene-flow.py report.
+# -StartAt <entry>  the conversation begins at that start of its starting list (`mevr convo startat`, conversation-walk.ps1's): a
+#            line only another start reaches (Lazarus's E4: Miranda's walk-in; scene-flow.py plan names them).
+# -NearScene  for a test that needs the scene held in the world: the player walks up to the scene's people (the stage, else the owner)
+#            and its start is fired there, not at its point of use; each route prints its `presence at the opening` (the owner farther
+#            than worldAbsentM, 15 m, plays it on the 3D screen: research/110 section 11.2).
 # After a route's `open`: the squad screen finalized, its loadout left with B and a landing conversation answered until the
 #            player is on foot (Reach-OnFoot; research/110 section 11.1); not on foot in 180 s is `load-failed`.
 # -Learn [-Open BioP_A,BioP_B]  no scene: each ride of tools/scene-reach-arrivals.json (and each map named, loaded by the game's own
@@ -40,7 +45,9 @@ param(
     [switch]$Learn,
     [string[]]$Open = @(),
     [ValidateSet('first', 'cover')][string]$Picks = 'cover',
-    [string]$FlowPlans = ''
+    [string]$FlowPlans = '',
+    [int]$StartAt = -1,
+    [switch]$NearScene
 )
 $ErrorActionPreference = 'Continue'   # a native command's stderr under Stop ends the run (sequel-conversation-audit.ps1's note)
 $tools = $PSScriptRoot
@@ -69,6 +76,7 @@ function Wait-World {
 }
 
 function Get-Route([string]$name, [string[]]$live = @()) {
+    if ($NearScene) { $live += '--near-scene' }
     $json = & python -I (Join-Path $tools 'scene-reach.py') route --game $Game --scene $name @live 2>&1 | Select-Object -Last 1
     try { return ($json | ConvertFrom-Json) } catch { return [pscustomobject]@{ id = "${Game}:$name"; reach = 'none'; why = "scene-reach.py: $json" } }
 }
@@ -242,8 +250,9 @@ function Play-Route($r) {
         $(if ($r.approach.from -eq 'here') { ', no teleport' } else { '' }))
     $since = Get-Date
     $tag = 'reach'
+    if ($r.presence) { Write-Host ("presence at the opening: {0}{1}" -f $r.presence, $(if ($r.nearScene) { ' (-NearScene: walked to the scene, the start fired there; not the player''s way in)' } else { '' })) }
     $cw = @{ Holder = $Holder; Game = $Game; Start = $startText; Stances = $true; Tag = $tag; Seconds = $Seconds; Before = [string[]]$before;
-        Expect = ($r.name -split '\.')[-1]; Pitch = [double]$r.pitch; BeginWaitS = 10; Picks = $Picks }
+        Expect = ($r.name -split '\.')[-1]; Pitch = [double]$r.pitch; BeginWaitS = 10; Picks = $Picks; StartAt = $StartAt }
     if ($FlowPlans) {
         $flowPlan = Join-Path $FlowPlans ("{0}.json" -f $r.key)
         if (Test-Path -LiteralPath $flowPlan) { $cw.FlowPlan = $flowPlan; Write-Host "flow plan: $flowPlan" }

@@ -166,6 +166,14 @@
    "switch": ["mevr convo walktriggers off", "mevr convo walkguard walls off", "mevr convo walkguard floor off", "mevr convo startplace player", "mevr convo walk toward 90 20"],
    "restore": ["mevr convo walk off", "mevr convo startplace auto", "mevr convo walkguard floor on", "mevr convo walkguard walls on", "mevr convo walktriggers auto"],
    "mustFind": ["walk-through-wall", "walk-off-ledge"]
+  },
+  {
+   "name": "walkin-on-spot",
+   "key": "LE2:procer_vixen_intro_d",
+   "breaks": "the walk-ins held at their place while their walks play (worldPoseWalkIn lock: the owner's report of people walking on the spot, research/110 section 7)",
+   "switch": "mevr convo walkin lock",
+   "restore": "mevr convo walkin auto",
+   "mustFind": ["walk-on-spot"]
   }
  ],
  "orderAbout": "The two Tali entries play one conversation: each has its `id` (reintroduction, walk-up), and the judge keys that conversation by it (LE2:profre_tali_intro_d_dlg#reintroduction, #walk-up; lane RUNS2, research/98 section 12). Until 2026-11-29 both shared one key and the later play (the walk-up) won, so the conversation after the reintroduction never reached the comparison. The reintroduction's own moment keeps its matinee's key."

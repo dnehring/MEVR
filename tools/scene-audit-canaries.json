@@ -253,6 +253,28 @@
    "LE3": {
     "none": "no ME3 scene of the set was played with the rule yet (lane POSE1 built and unit-tested ME3, no ME3 run)"
    }
+  },
+  "walk-on-spot": {
+   "LE1": {
+    "none": "no scene of ME1's set has a walk-in: Ashley's culmination (research/110 section 8) is the one played, from its save; a row with `mevr convo walkin lock` once a walk-in scene is in the set"
+   },
+   "LE2": {
+    "canary": "walkin-on-spot"
+   },
+   "LE3": {
+    "none": "no ME3 scene with a walk-in has been held in the world by script yet (research/110 section 11.2: both Citadel samples went to the 3D screen); scene-reach -NearScene is the way to one"
+   }
+  },
+  "walk-in-off-mark": {
+   "LE1": {
+    "none": "ME1 carries no walk-in (its walk-ins stand: research/110 section 10), so nothing arrives at a mark"
+   },
+   "LE2": {
+    "none": "no scene of ME2's set carries a walk-in in the game: Lazarus's E5 (Miranda, from its second start by `mevr convo startat procer_vixen_intro_d_dlg 4`) was predicted a carry offline but the stage had already put her pawn on her node, so the game judged it `no mark` and stood her; the canary (`mevr convo walkin canary on`, each carry aimed 2 m off) then had nothing to aim and passed (BLIND, 2026-12-03, research/110 section 11.4). A row once a scene that carries in the game is in the set"
+   },
+   "LE3": {
+    "none": "no ME3 scene with a carried walk-in has been held in the world by script yet (research/110 section 11.2)"
+   }
   }
  }
 }

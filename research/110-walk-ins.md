@@ -196,6 +196,11 @@ not. Not seen: a player who keeps her in view the whole time sees her stay at th
 - ME3 in the game (no stage nodes offline; its live placements should give marks as ME2's do): a sample is still owed. Two
   Citadel scenes started on 2026-12-03, but both played on the 3D screen (section 11.2).
 - ME1 carries nothing: its walk-ins stand. A carry on ME1 needs a mark the adapter doesn't have (its re-stages are AI walks).
+- **A slow-starting walk steps on the spot until it is judged** (section 11.4: Miranda's E5, 0.60 s, reproducible). Under
+  `walk` the walk is judged at 3% of its way; before that it stands under `WalkIn::Lock` (from 0.3 s), whose legs keep
+  stepping. Possible fixes: judge on the feet starting to move rather than the root's progress, or hold the pre-judgement pose
+  still (`Stand`), which would freeze a pose off the pawn that never walks.
+- No canary for `walk-in-off-mark` until a scene that carries in the game is in a set (section 11.4).
 - The over-long walk-ins on ME2 (ratio 1.6 to 3, 102 of them): they stand and the re-stage rule moves them later. A carry at a
   faster pace (a jog where the game has one) is the possible next step; the owner asked "if it feels natural", so it needs his eye.
 - The quit-time fault, twice during the ME1 runs (`SFXGameModeManager.DisableMode` reading null after PreExit,
@@ -292,3 +297,94 @@ ME3's walk-ins are therefore still unseen in the game. The scenes to sample next
 - 15 with a predicted stand, for example `cithub_doctor_recruit_d` and `citprs_prop_director_d`.
 
 Each needs a route that puts the player inside the presence rules, i.e. near the owner and in its sight when the scene opens.
+
+### 11.3 The audit tools for the flow (2026-12-03, the owner's "build out these tools")
+
+Five tools, each for a gap sections 11.1 and 11.2 found.
+
+1. **A conversation started at a chosen start: `mevr convo startat <conversation name or part> <entry> | off`** (ME2 and ME3,
+   `game/SequelConversationWorld`; a test's verb, never in a player's scene).
+   - The game plays the first entry of `BioConversation.m_StartingList` whose condition holds. The verb moves the named start to
+     the front of that list (the starts before it keep their order) on the one loaded conversation whose full name holds the
+     text, and puts the list back as the conversation ends (`ContinuityEnd`'s caller), at `startat off`, or not at all if the
+     object is gone by then (a level change: it logs `not put back ... the conversation is gone`).
+   - It refuses while a conversation runs, when no loaded conversation or more than one matches, and when the entry is not one of
+     the list's starts (it names them).
+   - The field has a ReflectCheck row on LE2 and LE3 (`SFXGame.BioConversation.m_StartingList`); every write is journalled
+     (`SequelConversationWorld.startat`, `...startat(put back)`).
+   - Runners: `conversation-walk.ps1 -StartAt <entry>` (needs `-Expect`; the verb runs before the start loop, `startat off` if
+     the scene never began), `scene-reach.ps1 -StartAt <entry>`; the plan for it: `scene-flow.py plan --start <entry>`.
+   - A start still has its own condition: a start whose condition fails is skipped as before, so the verb plays the start only
+     where the save's plot allows it.
+2. **Routes inside the presence rules: `scene-reach.py` / `scene-reach.ps1 -NearScene`.**
+   - Each route now says what the presence rules will make of the opening: `ownerM` (Shepard's stand to the scene's people, the
+     stage's mark or else the owner) and `presence`: `world`, or `3d-screen? Shepard N m from the owner (over worldAbsentM 15 m:
+     the 3D screen unless the owner sees him ...)`. scene-reach.ps1 prints it as `presence at the opening: ...` before the scene.
+   - `-NearScene` (`--near-scene` in the planner) walks the player to the scene's people instead of to where the start fires.
+     On the Batarian hacker (11.2) the ordinary route stood 57.6 m from the owner (3d-screen?); `-NearScene` stands 1.5 m from it
+     (world).
+3. **Flow rules in the live audit, with canaries.** `tools/scene_audit.py` judges the records' `motion` block (the walk-ins'
+   tally, all three games' records since section 9):
+   - `walk-on-spot` (severity 3): someone's legs walked on the spot 0.5 s or more (`walkInOnSpotS`), the owner's report.
+   - `walk-in-off-mark` (severity 2): a carried walk-in arrived over 50 cm from its mark (`walkInMaxArrivalCm`).
+   - Canary in ME2's set (`tools/conversation-audit-set-le2.json`), rows in `tools/scene-audit-canaries.json`:
+     `walkin-on-spot` (`mevr convo walkin lock`: the walks held at their place). `walk-in-off-mark` has none yet: the canary
+     built for it (`mevr convo startat procer_vixen_intro_d_dlg 4`, then `mevr convo walkin canary on`) passed blind in the game
+     because nothing was carried (11.4), so it was dropped. ME1 has no walk-in scene in its set and carries none; ME3 has no
+     walk-in scene held in the world by script yet (the rows say so).
+   - Tests: `tests/SceneAuditTests.py` (the two rules, each limit, records without the tally).
+4. **ME1's runner picks by cover too: `conversation-from-save.ps1 -Picks first|cover -FlowPlan <file>`** (default `first`, which
+   the audit's baselines were recorded with). ME1's `mevr convo pick` takes a wheel location, and a location holds a category,
+   not a reply, so a card is taken as the stick takes it (`mevr thespian stick <card>`: SelectConversationEntry on the location
+   holding its category). An investigate topic, or any card while the investigate sub-menu is open, goes through `mevr thespian
+   pick <card>` (QueueReply: the plot comes out the same, research/70 section 8, but Shepard's reply line is skipped as it
+   starts). A wheel with no card taken on two passes falls back to location 0. `scene-flow.py plan` works on ME1's scans too.
+5. **The scene line by line: `scene-flow.py timeline --trail <ring file> [--scans <folder>] [--log <log>] [--json [<out>]]`.**
+   - Each line shows:
+     - its entry, its start on the scene's clock (the log's `at T s`) and its length;
+     - the speaker, and at a wheel the reply taken;
+     - for each person: the place at the line's start and end, the metres walked, the top speed and any jumps;
+     - from the trail: pose jumps, root locks, facing decisions and pose blends;
+     - with `--log`: the walk-ins and re-stages, each on the line of the entry its log line names (a walk-in logged a hair
+       before its line starts is still that line's).
+   - Flags (`!`): a jump over 1 m across a line's start, a walk-in whose body stood over 1 s after it began (a `stand` verdict
+     excepted), 3 s with no spoken line.
+   - Limit: the trail keeps positions only for its people's last 30 s (lines and absorbed events for the whole scene), so an
+     early walk-in's motion is not sampled. The live audit's tally (item 3) covers the whole scene.
+   - `report --runner <conversation-walk folder>` is the fallback for a scene with no trail (the 3D screen): it reads the log's
+     begin, the no-place reason, the picks and the end, takes the runner's picks from its `steer.txt`, and infers the lines by
+     walking the graph through them (a reply with several entries shows `E6|E7`). It takes the runner's `startAt` when there is
+     one.
+   - On 11.2's Batarian hacker it infers `E0 ... E12 [R11, card 0] E13 E14 E19 (the end)`.
+   - Tests: `tests/SceneFlowTests.py` (synthetic trails and logs).
+
+### 11.4 In the game: start-at and the canaries, ME2 (fake headset, 2026-12-03, 15 min)
+
+One stretch under the run lock:
+
+- **A:** Lazarus (`lazarus-90` fixture, state 100) with `-Before 'mevr convo startat procer_vixen_intro_d_dlg 4'`.
+- **B:** the two walk-in canaries.
+
+What happened:
+
+- **`startat` works.** The verb found `procer_vixen_intro_d_D.procer_vixen_intro_d_dlg` (starts `0 4 36 37`) and moved E4 to the
+  front. Pressing A played E4, E5, E7, E8, ... (the walk-ins logged at entries 4, 5, 7, 8). As the conversation ended the list
+  was put back (`starting list put back (the conversation ended)`). Run B's second canary did the same.
+- **Miranda's E5 walk-in is not a carry in the game.** It is a 6.41 m walk. At 24.8 s stage once had asked her onto a node
+  4.35 m off and found its node 0.00 m from where she stood, so the walk-in rule judged `no mark: the walk ends where it stands`
+  and stood her. All 4 walk-ins of the run were judged so: carried 0, stood 4. The offline prediction (`plan.jsonl`'s carry for
+  E5) disagrees with the game, so the prediction must learn this case before E5 can serve as a carry fixture. **[verify]** Which
+  input the offline judgement lacks; it looks like the stage's own placement before the line.
+- **The new rule found a real on-the-spot walk under the default (`walk`).** `walk-on-spot`: 0.60 s of legs on the spot, the
+  feet moving 68 cm meanwhile, at 26.7 s, in both runs that played E5 (A and B's second canary), so it is deterministic. The
+  cause is in `SequelContinuity.inc`: a walk-in is judged only once its root has covered 3% of the way
+  (`view->progress < 0.03`). From 0.3 s until then, the body is under `WalkIn::Lock` (POSE1's: the root pinned while the pose
+  plays). Miranda's walk starts slowly: it was 1.0 s old when it reached 3% (`a 6.41 m walk (1.0 s, 3% in)`), so for about
+  0.6 s her legs stepped where she stood. Not fixed here (see section 10).
+- **The canaries:**
+  - `walkin-on-spot` was caught: 3.83 s on the spot under `lock` (section 7's run measured 3.85 s).
+  - `walkin-off-mark` passed **BLIND**: nothing was carried, so aiming carries 2 m off changed nothing. It was dropped from the
+    set; the table's LE2 row says why. That rule keeps only its unit test until a scene that carries in the game is in a set.
+- **`timeline`** on run A's trail showed the flow from E4 (E4 E5 E7 E8 E9 E10, E8's wheel answered R8). Its first version filed
+  Jacob's E7 walk-in (44.1 s) under E5, whose window ends at 44.1 s, and so flagged his root lock as a walk on the spot. Walk-ins
+  now go to the line of the entry the log names.

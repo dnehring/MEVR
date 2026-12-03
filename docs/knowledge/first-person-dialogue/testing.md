@@ -4,7 +4,7 @@ title: First-person dialogue - how to check a change
 description: The ladder for checking a first-person dialogue change from cheapest to dearest - unit tests and the offline predictors, then the fake headset (reach a scene, the regression sets, the canaries, the walk runner, records), then one owner confirmation - with the tools, the proofs a landing needs and the traps that bit.
 tags: [conversations, first-person, testing, audit, fake-headset]
 status: living
-timestamp: 2026-12-03T14:00:00Z
+timestamp: 2026-12-03T15:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-12-01T18:30:00Z }
 ---
 
@@ -29,7 +29,9 @@ Climb only as far as the question needs; say what question a game run answers be
      runner can reach from their first start; `plan --scene <key> --out <file>` the pick plan toward them (and the lines a `cover`
      runner should play; a line only another start reaches is named); after a run, `report --scene <key> --log <LE2MEVR.log>`
      the lines shown (the scene trails), the loops, the replies offered and never taken, and each predicted walk-in and re-stage
-     against what the log says happened.
+     against what the log says happened. `timeline --trail <ring file> --scans ... --log ...` the scene line by line (each
+     person's place, walk, jumps, walk-ins, facings; `!` flags), positions for the trail's last 30 s only; a scene on the 3D
+     screen (no trail): `report ... --runner <conversation-walk folder>` infers its lines from the log and the runner's picks.
 3. **ME1 unchanged** (minutes): for a sequels-only change, compare ME1's compiled objects before and after (both built in the
    same tree, COFF sections without the debug ones, COMDATs by symbol; the lanes' private comparer is gone, so no tool exists
    yet); for a core change, ME1's regression set below.
@@ -39,7 +41,14 @@ Climb only as far as the question needs; say what question a game run answers be
      <career> [-Rewind beat.json]` from the career's plot through `tools/le1-save.py`); ME2/ME3 `tools/scene-reach.ps1 -Holder
      <you> -Game LE2|LE3 -Scene <ledger key>` (research/99). Its wheels are answered `-Picks cover` (since 2026-12-03: the reply
      taken the fewest times, so a hub wheel's replies each play instead of the first one looping), steered by `-FlowPlans
-     <folder>` (`<key>.json` from `scene-flow.py plan`); `conversation-walk.ps1` keeps `-Picks first` unless asked.
+     <folder>` (`<key>.json` from `scene-flow.py plan`); `conversation-walk.ps1` keeps `-Picks first` unless asked, and ME1's
+     `conversation-from-save.ps1 -Picks cover [-FlowPlan <file>]` takes cards by the stick (`mevr thespian stick`).
+     - **A line only another start reaches:** `-StartAt <entry>` (scene-reach, conversation-walk) or the console's `mevr convo
+       startat <conversation> <entry>` before the start (ME2/ME3): that start plays first if its own condition holds; the list is
+       put back as the conversation ends. The plan for it: `scene-flow.py plan --start <entry>`.
+     - **The 3D screen instead of the world:** scene-reach prints `presence at the opening: world | 3d-screen? ...` before the
+       scene (Shepard over worldAbsentM 15 m from the owner and out of its sight plays on the screen); `-NearScene` walks the
+       player to the scene's people instead of where the start fires.
    - **Regression sets:** ME1 `tools/conversation-audit.ps1` (set `tools/conversation-audit-set.json`, baseline
      `conversation-audit-baseline.json`); ME2/ME3 `tools/sequel-conversation-audit.ps1 -Game LE2|LE3 [-StandEye 1.869]`
      (sets `conversation-audit-set-le2.json`, `-le3.json`, their baselines).

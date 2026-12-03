@@ -114,6 +114,20 @@ each predicted event against the log's verdict at its entry (`as predicted`, `NO
 (`-Picks cover`) and `choose()` are one rule: the fewest taken, then the plan's rank, then the wheel's order; once every card was
 taken, a reply that ends the conversation.
 
+- **A target only another start reaches** (`plan` names it): `scene-reach.ps1 ... -StartAt <entry>` with the plan from `plan
+  --start <entry>`; the verb is `mevr convo startat <conversation> <entry>` (ME2/ME3, before the start; put back as it ends).
+- **A scene that went to the 3D screen** (no trails, no records): scene-reach prints `presence at the opening: ...` before it; a
+  `3d-screen?` there means Shepard stands over 15 m from the owner. `-NearScene` walks the player to the scene's people instead.
+- **ME1:** `tools\conversation-from-save.ps1 ... -Picks cover [-FlowPlan <plan.json>]` (cards taken by the stick, `mevr thespian
+  stick`; `scene-flow.py plan --scans scratch\scn1\le1`).
+- **The walk-in rules** in `scene_audit.py`: `walk-on-spot` (legs on the spot 0.5 s+), `walk-in-off-mark` (a carry 50 cm+ off its
+  mark); canary `walkin-on-spot` in ME2's set (none yet for the mark: no scene the set reaches carries in the game).
+- **The scene line by line:** `python -I tools/scene-flow.py timeline --trail <ring file> --scans <scans> --log <LE2MEVR.log>
+  [--json [<out>]]`: each line's start, length, speaker, the wheel's reply; each person's place, walk, jumps, walk-ins, re-stages,
+  facings; `!` flags (a jump over 1 m across a line's start, a walk-in's body still over 1 s, 3 s with no spoken line). The trail
+  keeps positions for its last 30 s only. A scene with no trail (the 3D screen): `report ... --runner <conversation-walk folder>`
+  infers its lines from the log and the runner's picks.
+
 ## 0. The quick way: the regression set and the rules
 
 1. After a change to game/ConversationWorld (or anything near conversations): `tools\conversation-audit.ps1 -IgnoreSlot` (about

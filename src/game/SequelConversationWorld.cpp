@@ -1466,6 +1466,7 @@ std::string AuditJson();
 // The walk audit's live line (SequelWalk.inc AuditWalkStep): a conversation's rule trips once in the live audit, a moment's logs.
 void AuditWalkTrip(bool moment, std::uint32_t serial, char const* rule, std::string const& detail, double atS);
 std::string JsonText(std::string_view s);
+void StartAtPutBack(char const* why);         // (below, `mevr convo startat`: a test's start of a conversation's other start)
 void CircleEnd(char const* why);              // (game/SequelCircle.inc)
 void ContinuityAfterCamera(ue3::Object* controller);  // (game/SequelContinuity.inc)
 void ContinuityEnd(char const* why);
@@ -1564,6 +1565,7 @@ void End(conversation_world::Link const& link, char const* why) {
             gEndFacing ? "on" : "off", gSourceOn ? "on" : "off");
     }
     ContinuityEnd(why);  // the scene's pose jumps and facings, the pose blend's numbers, the blend let go
+    StartAtPutBack("the conversation ended");
     if (gC.placed) view_anchor::Hold(std::nullopt);
     if (gC.placed || gC.early) gEndedShownMs = GetTickCount64();
     if (gC.placed && !gC.skipped) FaceOnFoot(gC.facing, gC.serial);
@@ -4076,6 +4078,93 @@ std::string SlotOf(char const* what, void const* object, std::size_t slot) {
 }
 } // namespace
 
+namespace {
+// A test's start of a conversation's other start (research/110 section 11.1, `mevr convo startat <name> <entry>`): the game takes
+// the first entry of BioConversation.m_StartingList whose condition holds, so a line only another start reaches (Lazarus's E4,
+// Miranda's walk-in) is played by moving that start to the list's front; the list is put back as the conversation ends, by
+// `startat off`, or when the object is gone (a level change). Never in a player's scene: a console verb only.
+ue3::FieldRef gStartList{"SFXGame.BioConversation", "m_StartingList", ue3::kEveryGame};
+struct StartAt {
+    ue3::Kept conversation;
+    std::vector<std::int32_t> original;
+    std::int32_t entry = -1;
+};
+std::optional<StartAt> gStartAt;
+
+void StartAtPutBack(char const* why) {
+    if (!gStartAt) return;
+    StartAt const s = *gStartAt;
+    gStartAt.reset();
+    ue3::Object* const conv = s.conversation.Live();
+    auto const list = conv != nullptr ? gStartList.ElementsOf(conv, 512) : std::nullopt;
+    if (!list || list->count != static_cast<std::int32_t>(s.original.size())) {
+        log::Info("conversation world: startat: E{}'s start not put back ({}): the conversation is gone or its list changed", s.entry, why);
+        return;
+    }
+    for (std::int32_t i = 0; i < list->count; ++i) {
+        auto* const slot = static_cast<std::int32_t*>(list->At(i));
+        *slot = s.original[static_cast<std::size_t>(i)];
+        write_journal::Wrote("SequelConversationWorld.startat(put back)", slot, sizeof(std::int32_t));
+    }
+    log::Info("conversation world: startat: {}'s starting list put back ({})", ue3::runtime::FullName(conv), why);
+}
+
+std::string StartAtConsole(std::string_view rest) {
+    std::istringstream words{std::string(rest)};
+    std::string name;
+    std::int32_t entry = -1;
+    words >> name;
+    if (name == "off") {
+        bool const was = gStartAt.has_value();
+        StartAtPutBack("startat off");
+        return was ? "conversation world: startat: put back" : "conversation world: startat: nothing to put back";
+    }
+    words >> entry;
+    if (name.empty() || entry < 0) {
+        return "usage: mevr convo startat <conversation name or part> <entry> | off (a test: the conversation's next start plays from that "
+               "start of its m_StartingList; put back as it ends)";
+    }
+    if (gC.on) return "conversation world: startat: a conversation runs now (ask before its start)";
+    StartAtPutBack("another startat");
+    ue3::Reflection& r = ue3::runtime::Get();
+    ue3::Class* const cls = r.FindClass("SFXGame.BioConversation");
+    if (cls == nullptr || gStartList.Get() == nullptr) return "conversation world: startat: BioConversation.m_StartingList not found";
+    ue3::Object* found = nullptr;
+    int matches = 0;
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+        ue3::Object* const o = r.ObjectAt(i);
+        if (o == nullptr || !r.IsAlive(o) || !r.IsA(o, cls)) continue;
+        std::string const full = r.FullName(o);
+        if (full.find("Default__") != std::string::npos || full.find(name) == std::string::npos) continue;
+        ++matches;
+        if (found == nullptr) found = o;
+    }
+    if (found == nullptr) return std::format("conversation world: startat: no loaded BioConversation's name holds '{}'", name);
+    if (matches > 1) return std::format("conversation world: startat: {} loaded conversations' names hold '{}' (name it fully)", matches, name);
+    auto const list = gStartList.ElementsOf(found, 512);
+    if (!list || list->count <= 0) return std::format("conversation world: startat: {} has no starting list", r.FullName(found));
+    StartAt s{ue3::Kept(found), {}, entry};
+    std::int32_t at = -1;
+    std::string starts;
+    for (std::int32_t i = 0; i < list->count; ++i) {
+        std::int32_t const v = *static_cast<std::int32_t const*>(list->At(i));
+        s.original.push_back(v);
+        starts += std::format(" {}", v);
+        if (v == entry && at < 0) at = i;
+    }
+    if (at < 0) return std::format("conversation world: startat: E{} is not one of {}'s starts (they are:{})", entry, r.FullName(found), starts);
+    if (at > 0) {  // the start moved to the front, the ones before it one place on (their order kept)
+        for (std::int32_t i = at; i > 0; --i) *static_cast<std::int32_t*>(list->At(i)) = s.original[static_cast<std::size_t>(i - 1)];
+        *static_cast<std::int32_t*>(list->At(0)) = entry;
+        write_journal::Wrote("SequelConversationWorld.startat", list->At(0), sizeof(std::int32_t) * static_cast<std::size_t>(at + 1));
+    }
+    gStartAt = std::move(s);
+    log::Info("conversation world: startat: {}'s next start plays E{} (its starts were:{}; put back as it ends)", r.FullName(found), entry, starts);
+    return std::format("conversation world: startat: {} starts at E{} next (its starts were:{}; put back as it ends or by `startat off`)",
+        r.FullName(found), entry, starts);
+}
+} // namespace
+
 std::string Console(std::string_view args) {
     std::string a(args);
     a.erase(0, a.find_first_not_of(' '));
@@ -4350,6 +4439,7 @@ std::string Console(std::string_view args) {
         }
         return out + std::format("\n  {} people in the world (pawns, ME3's stunt actors)", n);
     }
+    if (a.rfind("startat", 0) == 0) return StartAtConsole(std::string_view(a).substr(7));
     if (a.rfind("pick", 0) == 0) {
         // A test aid (ME1's `mevr convo pick`): the reply at a position taken as the stick and A take it, the wheel's own
         // SelectConversationEntry on the location that holds it (m_nSlotsUsed[location] == position); only with the wheel up.

@@ -8,9 +8,22 @@
 #   tools/conversation-from-save.ps1 -Save John02_81 -Action PlayerBecomesSpectre.BioSeqAct_PMCheckState_2
 #       [-Class BioSeqAct_PMCheckState] [-ActionInput 0] [-Seconds 300] [-EndAfter 0] [-Pace skip|full] [-Snapshots 20,45]
 #       [-Walk 18] [-Replay rec.mevrrec] [-Before "mevr calltrace 20 hidden"] [-NoLoad] [-Stances] [-Chunk STA30_02A]
-#       [-Probe '3:mevr stream chunks','7:mevr instances BioPawn STA70']
+#       [-Probe '3:mevr stream chunks','7:mevr instances BioPawn STA70'] [-Picks first|cover] [-FlowPlan plan.json]
 #   tools/conversation-from-save.ps1 -All -Career John02 [-FirstSlot 80] [-List tools/conversation-headset-sample.json]
 #       [-Plans a.json,b.json] [-Only 80,81] [-EndAfter 25] [-Seconds 150] [-SaveDir <folder of the list's saves>]
+#
+# -Picks first|cover: each wheel's reply. `first` (the default: the audit's baselines were recorded with it) the wheel's location
+# 0 (`mevr convo pick 0`), as ever: a hub wheel then loops on that reply and most of a conversation never plays. `cover` (research/110
+# section 11; tools/le2-halcyon-run/conversation-walk.ps1's rule on ME2 and ME3, tools/scene-flow.py's choose()): of the wheel's
+# cards (`mevr thespian cards`: each with its reply's index in the conversation's reply list; shadowed and unavailable replies are no
+# cards) the one whose reply this scene took the fewest times, ties to -FlowPlan's rank, then the wheel's order; once every card of
+# the wheel was taken, a reply that ends the conversation. ME1's `mevr convo pick` takes a wheel location, and a location holds a
+# category, not a reply, so a card is taken as the player's stick takes it: `mevr thespian stick <card>` (SelectConversationEntry on
+# the location that holds its category). An investigate topic (the wheel's sub-menu, whose locations the runner can't read), or any
+# card while that sub-menu is open, goes through `mevr thespian pick <card>` (QueueReply, what every wheel pick ends in; research/70
+# section 8 step 1 (c), step 2 (j): the plot is the same), whose commit skips Shepard's reply line as it starts. A wheel whose cards weren't read
+# on two passes: location 0, as `first`. -FlowPlan <json>: tools/scene-flow.py plan --out (its rank: the fewest lines to the lines
+# it targets; its ends), used only in its own conversation (another conversation of the scene, or of -All's other scenes, has no rank).
 #
 # -EndAfter N: a conversation is ended N seconds in (only the opening matters). -Walk N: the left stick held forward for N
 # seconds from the start (a player who walks along; `mevr convo walk`). -WanderAt N: N seconds into a conversation (the wheel
@@ -80,7 +93,10 @@ param(
     [switch]$HoldThroughPick,
     [int]$StickTurnAt = 0,
     # Play each conversation to its own end: no early end once nothing moves (-Stances' shortcut), no -EndAfter.
-    [switch]$PlayOut
+    [switch]$PlayOut,
+    # Each wheel's reply (the header): the first location, or cover by the cards, ranked by a scene-flow plan.
+    [ValidateSet('first', 'cover')] [string]$Picks = 'first',
+    [string]$FlowPlan = ''
 )
 $ErrorActionPreference = 'Stop'
 $tools = $PSScriptRoot
@@ -118,6 +134,66 @@ function Conversation-Key([string]$name) {
     $k
 }
 
+# -Picks cover (the header): the replies this scene took (conversation|reply -> count; Play-Scene starts each scene afresh), the
+# flow plan and the conversation it was made for.
+$script:taken = @{}
+$script:flow = $(if ($FlowPlan) { Get-Content -LiteralPath $FlowPlan -Raw | ConvertFrom-Json } else { $null })
+$script:flowKey = $(if ($null -ne $script:flow) { Conversation-Key $(if ($script:flow.conversation) { $script:flow.conversation } else { [string]$script:flow.scene }) } else { '' })
+function Flow-Plan([string]$conversation) {
+    if ($null -eq $script:flow -or ($script:flowKey -and (Conversation-Key $conversation) -ne $script:flowKey)) { return $null }
+    $script:flow
+}
+function Flow-Rank($plan, [int]$reply) {
+    if ($null -eq $plan) { return $null }
+    $p = $plan.rank.PSObject.Properties[[string]$reply]
+    if ($null -eq $p) { return $null }
+    [int]$p.Value
+}
+# The wheel's cards (game/Thespian's `[position] reply R category C style S( unskippable)( NOT A CARD: why)`), and whether the
+# investigate sub-menu is open ($script:subMenu): there SelectConversationEntry reads a location as a topic, not a category.
+function Get-Cards {
+    $text = Console 'mevr thespian cards'
+    $script:subMenu = $text -match 'investigate sub-menu shown'
+    if ($text -notmatch 'wheel up') { return @() }
+    foreach ($m in [regex]::Matches($text, '\[(\d+)\] reply (\d+) category (-?\d+) style \d+( unskippable)?( NOT A CARD)?')) {
+        if ($m.Groups[5].Success) { continue }
+        [pscustomobject]@{ position = [int]$m.Groups[1].Value; reply = [int]$m.Groups[2].Value; category = [int]$m.Groups[3].Value }
+    }
+}
+# One wheel answered by the cover rule (tools/scene-flow.py's choose(): the same keys in the same order); $script:picked says
+# whether a card was taken. Its lines are the caller's output (Say), so it returns nothing.
+function Pick-Card([string]$conversation) {
+    $script:picked = $false
+    $cards = @(Get-Cards)
+    if ($cards.Count -eq 0) { Say 'reply (cover): no card read on this wheel (mevr thespian cards)'; return }
+    $plan = Flow-Plan $conversation
+    $ends = $(if ($null -ne $plan) { @($plan.ends | ForEach-Object { [int]$_ }) } else { @() })
+    $allTaken = @($cards | Where-Object { -not $script:taken.ContainsKey("$conversation|$($_.reply)") }).Count -eq 0
+    $order = @($cards | Sort-Object @{ Expression = { if ($allTaken -and ($ends -contains $_.reply)) { 0 } else { 1 } } },
+        @{ Expression = { [int]$script:taken["$conversation|$($_.reply)"] } },
+        @{ Expression = { if ($null -eq (Flow-Rank $plan $_.reply)) { 1 } else { 0 } } },
+        @{ Expression = { $r = Flow-Rank $plan $_.reply; if ($null -eq $r) { 0 } else { $r } } },
+        @{ Expression = { $_.position } })
+    $offered = ($cards | ForEach-Object { "$($_.position):R$($_.reply)$(if ($_.category -eq 5) { 'i' })" }) -join ' '
+    foreach ($c in $order) {
+        # Category 5 is an investigate topic (game/Thespian's kCategoryInvestigate): `thespian stick` refuses it.
+        $how = $(if ($c.category -eq 5 -or $script:subMenu) { 'pick' } else { 'stick' })
+        $answer = (Console "mevr thespian $how $($c.position)").Trim()
+        $took = $(if ($how -eq 'stick') { $answer -match 'SelectConversationEntry\(\d+\) called true' } else { $answer -match '-> position \d+ \(reply \d+\) .*queued' })
+        if ($took) {
+            $k = "$conversation|$($c.reply)"
+            $script:taken[$k] = 1 + [int]$script:taken[$k]
+            Say ("reply (cover, {0}): card {1}, reply {2} (taken {3}x, rank {4}; the cards: {5}): {6}" -f $how, $c.position, $c.reply,
+                $script:taken[$k], (Flow-Rank $plan $c.reply), $offered, ($answer -replace '^thespian: ', ''))
+            $script:picked = $true
+            return
+        }
+        Say ("reply (cover, {0}): card {1} (reply {2}) not taken: {3}" -f $how, $c.position, $c.reply, $answer)
+        # Not this card's own refusal: the wheel or the conversation changed under the pick; the next pass reads it again.
+        if ($answer -match "no conversation|isn't up|changed|ended|pending|owns input") { return }
+    }
+}
+
 # The mod's log (the lines since a time): a scene that plays as barks is told by its voice there (the census below).
 function Log-Since([datetime]$since) {
     $game = Get-Process MassEffect1 -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -133,6 +209,7 @@ function Log-Since([datetime]$since) {
 # game plays as barks (ambient, or flowed by the mod), with no conversation mode to wait for: its voice is the sign it played.
 function Play-Scene([string]$save, [string]$class, [string]$action, [int]$actionInput, [string]$title, [string[]]$states = @(), [bool]$barks = $false) {
     $script:byItself = $false
+    $script:taken = @{}; $coverMisses = 0   # -Picks cover: each scene afresh
     Clear-Boxes
     if (-not $NoLoad) {
         $source = $save
@@ -393,7 +470,16 @@ function Play-Scene([string]$save, [string]$class, [string]$action, [int]$action
                 [void]$stickTests.Add("a reply picked with the left stick held at $([int]$elapsed) s")
                 Say 'a reply picked with the left stick held through the pick (it must not walk until let go)'
             }
-            if ($wheelUp) {
+            if ($wheelUp -and $Picks -eq 'cover') {
+                Pick-Card $convName
+                if ($script:picked) { $coverMisses = 0 }
+                elseif (++$coverMisses -ge 2) {
+                    # A wheel game/Thespian doesn't read (its lists changing) or none of whose cards was taken: as -Picks first.
+                    Say 'reply (cover): no card taken on two passes: the wheel location 0, as -Picks first'
+                    Console 'mevr convo pick 0' | Out-Null
+                    $coverMisses = 0
+                }
+            } elseif ($wheelUp) {
                 Console 'mevr convo pick 0' | Out-Null
             } elseif ($Pace -eq 'skip' -and $key -eq $lastKey) {
                 Console 'mevr convo skip' | Out-Null   # a line two seconds in is skipped; a new line gets its two seconds first
@@ -402,6 +488,9 @@ function Play-Scene([string]$save, [string]$class, [string]$action, [int]$action
         } else { $convoSince = $null }
     }
     if ($Replay) { & (Join-Path $tools 'replay.ps1') -Stop *> $null }
+    if ($Picks -eq 'cover') {
+        Say ('replies taken (cover; conversation|reply x times): ' + $(if ($script:taken.Count) { @($script:taken.Keys | Sort-Object | ForEach-Object { "$_ x$($script:taken[$_])" }) -join ', ' } else { 'none' }))
+    }
     # A conversation still playing as the runner stops wrote no summary yet: its live audit so far (`mevr convo audit`).
     $auditNow = $(if ($Report) { Console 'mevr convo audit' } else { '' })
     if ($After) { Console $After | Out-Null }
