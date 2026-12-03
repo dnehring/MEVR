@@ -2017,6 +2017,17 @@ PlayerStep StepPlayer(Vec3 const& place, Vec3 const& anchor, double leashUnits, 
     return out;
 }
 
+double LeashReaching(double leashUnits, Vec3 const& anchor, std::span<Vec3 const> people, double nearUnits, double maxUnits) {
+    if (leashUnits <= 0.0) {
+        return leashUnits;
+    }
+    double reach = leashUnits;
+    for (Vec3 const& p : people) {
+        reach = std::max(reach, std::hypot(p.x - anchor.x, p.y - anchor.y) - nearUnits);
+    }
+    return std::max(leashUnits, std::min(reach, maxUnits));
+}
+
 NewcomerRule ParseNewcomerRule(std::string_view text, NewcomerRule fallback) {
     std::string lower;
     for (char const c : text) {

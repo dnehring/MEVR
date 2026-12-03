@@ -1353,6 +1353,7 @@ struct Convo {
     double movedUnits = 0.0;    // walked, summed
     int moveSteps = 0;          // ticks that moved
     int leashHits = 0;          // ticks the leash held the step back
+    bool leashReachLogged = false;  // the boundary grew to reach the conversation's people (cw::LeashReaching), logged once
     int clearHits = 0;          // ticks a person in the way held the step (worldMoveClearM)
     int triggerHits = 0;        // steps refused because they would begin or end a trigger's touch (worldMoveTriggers)
     std::string triggerName;    // the last such trigger
@@ -5746,7 +5747,22 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
             stickY = static_cast<float>(std::cos(a) * mag);
         }
     }
-    cw::PlayerStep const step = cw::StepPlayer(WalkPoint(V(*at)), WalkPoint(anchor), gSettings.moveLeashM * kUnitsPerMeter,
+    // The boundary reaches the conversation's people (cw::LeashReaching): someone the stage's placement left out of reach (Ashley
+    // at the door, 6.9 m off, her walk refused by the game's AI, 2026-12-02) can still be walked up to.
+    std::vector<cw::Vec3> speakers;
+    for (Tracked const& t : gC.actors) {
+        if (t.actor != nullptr && t.actor != pawn && ue3::runtime::IsAlive(t.actor)) {
+            if (auto const where = player::Location(t.actor)) speakers.push_back(WalkPoint(V(*where)));
+        }
+    }
+    double const leashUnits = cw::LeashReaching(gSettings.moveLeashM * kUnitsPerMeter, WalkPoint(anchor), speakers,
+        1.2 * kUnitsPerMeter, 12.0 * kUnitsPerMeter);
+    if (leashUnits > gSettings.moveLeashM * kUnitsPerMeter + 1.0 && !gC.leashReachLogged) {
+        gC.leashReachLogged = true;
+        log::Info("convo: at {:.1f} s the boundary reaches the conversation's people: {:.1f} m (worldMoveLeashM {:.1f})", Seconds(),
+            leashUnits / kUnitsPerMeter, gSettings.moveLeashM);
+    }
+    cw::PlayerStep const step = cw::StepPlayer(WalkPoint(V(*at)), WalkPoint(anchor), leashUnits,
         stickX, stickY, headYaw, gSettings.moveSpeedMS * kUnitsPerMeter, std::clamp(dt, 0.0, 0.1));
     if (gC.steerTo && step.moved) {
         gC.steerWalkedUnits += std::hypot(step.place.x - at->x, step.place.y - at->y);
@@ -5756,7 +5772,7 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
     }
     if (!step.moved) {
         // (on the edge, StepPlayer's slide can leave him a hair outside it: a step outward is then refused without atLeash)
-        if (measured && pushedNow && (step.atLeash || std::hypot(at->x - anchor.x, at->y - anchor.y) >= gSettings.moveLeashM * kUnitsPerMeter - 1.0)) {
+        if (measured && pushedNow && (step.atLeash || std::hypot(at->x - anchor.x, at->y - anchor.y) >= leashUnits - 1.0)) {
             WalkNow().leashS += dtS;
         }
         stop();

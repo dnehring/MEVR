@@ -298,6 +298,15 @@ void TestStepPlayer() {
     CHECK(!cw::StepPlayer(outside, anchor, 300.0, 0.0, 1.0, 0.0, 140.0, 0.1).moved);
     // No leash: free.
     CHECK(cw::StepPlayer(outside, anchor, 0.0, 0.0, 1.0, 0.0, 140.0, 0.1).moved);
+    // The boundary reaches the conversation's people: Ashley at the door 690 units off, 120 short of her; nobody outside keeps
+    // the leash; past the cap it stops at the cap; no leash stays none.
+    std::vector<cw::Vec3> const ashley{{690.0, 0.0, 100.0}};
+    CHECK(Close(cw::LeashReaching(400.0, anchor, ashley, 120.0, 1200.0), 570.0, 1e-6));
+    std::vector<cw::Vec3> const near{{200.0, 0.0, 100.0}};
+    CHECK(Close(cw::LeashReaching(400.0, anchor, near, 120.0, 1200.0), 400.0, 1e-6));
+    std::vector<cw::Vec3> const far{{3000.0, 0.0, 100.0}};
+    CHECK(Close(cw::LeashReaching(400.0, anchor, far, 120.0, 1200.0), 1200.0, 1e-6));
+    CHECK(Close(cw::LeashReaching(0.0, anchor, ashley, 120.0, 1200.0), 0.0, 1e-6));
 }
 
 void TestKeepClear() {

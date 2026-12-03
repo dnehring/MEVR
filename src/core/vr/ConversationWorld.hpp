@@ -716,6 +716,12 @@ struct PlayerStep {
 PlayerStep StepPlayer(Vec3 const& place, Vec3 const& anchor, double leashUnits, double stickX, double stickY, double headYawDeg,
     double speedUnitsPerS, double dtS);
 
+// The boundary reaches the conversation's people (the owner, 2026-12-02, Ashley's culmination: she stood at the door 6.9 m off,
+// her walk to her mark refused by the game's AI, and the 4 m boundary stopped the player short of her): the leash, at least
+// `leashUnits`, reaches within `nearUnits` of each of `people` from `anchor` (horizontally), at most `maxUnits`. No leash (0)
+// stays none.
+double LeashReaching(double leashUnits, Vec3 const& anchor, std::span<Vec3 const> people, double nearUnits, double maxUnits);
+
 // A walk-in nobody walks (research/69 "The guided walk-in", 2026-11-10): the opening left the player where he stood and
 // wants him at Shepard's mark; a player who does not use the stick for `patienceS` is walked there at the walk's own pace,
 // by the same step as the stick's (floor, walls, people, triggers). The stick takes the walk back at once and starts the

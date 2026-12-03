@@ -214,7 +214,7 @@ a lane brief. This file is the long form behind it.
   shot on the 3D screen plays at half the game's rate in every game, `[Cinematics] remoteRate = half | full`, the mods'
   `StepFootage`, `plugin/FootageHold`, research/85; `mevr convo footage on|off|auto`), whoever takes part within 4 lines sets
   off early (`cw::UpcomingPeople` over the dialogue's graph, `worldCircleLookahead`), non-walkers (not PHYS_Walking, seated) never
-  walk, the boundary `worldMoveLeashM` 4 m is around where the conversation began, the right stick turns (`[Comfort] turn`);
+  walk, the boundary `worldMoveLeashM` 4 m is around where the conversation began and reaches within 1.2 m of each of the conversation's people up to 12 m (`cw::LeashReaching`, all three games, 2026-12-02: Ashley's culmination left her at the door 6.9 m off, her walk refused by the game's AI, and the 4 m stopped the player short of her; log `convo: ... the boundary reaches the conversation's people`), the right stick turns (`[Comfort] turn`);
   **the squad's formation** (`cw::SquadFormation`, `worldSquadGather`, on since 2026-11-12, research/69 "The squad's formation,
   held"): the conversation's start moves the squad onto the stage's marks, so a squadmate that stood with the player (within 10 m
   of Shepard, at his height, on a floor) is put back before anything is drawn; each takes the spot on its own side
