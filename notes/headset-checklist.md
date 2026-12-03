@@ -1227,6 +1227,8 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
 - [ ] ME2, the grenade launcher in hand (LS36-LS37): it sits in your right hand, grenades leave its barrel along it (not your
   chest), the left hand takes its front, and the four mechs can be fought; is the muzzle's place (the front of its model's
   box, an estimate) right? (research/le2-tutorial-gates.md "The cause", report 2026-11-29-193625-LE2)
+  **The let-go, seen 2026-12-03 (the owner):** letting go of the launcher put it away and the wheel equipped it again: ME2
+  keeps its heavy weapon, so ME3's keep-in-hand rule (switchLosesHeld) stays ME3's.
 - [ ] ME2, the catwalk's Pull tutorial (LS65): the fight starts with Shepard standing where the scene put him, never in the game's
   cover (seen by script, also loading a save made there); then Jacob's Pull by order: by voice ("Jacob, pull") or on the game's
   power wheel (the right stick click held, the left stick toward Jacob's Pull, A). Both cast by script (lane BETA6); is the

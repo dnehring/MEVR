@@ -49,7 +49,8 @@ All landed on main, nothing uncommitted from this work:
 ## Not verified / known problems
 - f49612ae not seen in the game: the flip (`weapon: ...: the box's front points N degrees from the forearm`), the left hand on
   the front handle (expected: the LHIK spot is now +14.9 along the barrel), grenades leaving the barrel
-  (`hand aim: projectile start at the muzzle ...`), the let-go putting it away (`holsters: heavy weapon let go ... goes back`).
+  (`hand aim: projectile start at the muzzle ...`). The let-go was seen by the owner on 2026-12-03: it put the launcher away
+  and the wheel equipped it again (ME2 keeps it; ME3's keep-in-hand rule is not needed on ME2).
 - The box end is an estimate of the barrel's end (the box can be loose); the grenade may spawn a little off the real muzzle.
 - The flip test assumes the hand bone's parent lies along the forearm and the wrist is not bent past 90 degrees at the first
   held tick; skipped while the gun is in the left hand (`gunInLeft`).
