@@ -3818,6 +3818,7 @@ void CheckLe3ViewLevel() {
 // native discovery is complete. These rows use the LE3 SDK as an independent comparison side.
 void CheckClasses() {
     CheckClass<USFXGameModeBase>("SFXGame.SFXGameModeBase");
+    CheckClass<UWwiseEvent>("WwiseAudio.WwiseEvent");  // game/Melee: the omni-blade's sounds
     CheckClass<USFXGameModePowerWheel>("SFXGame.SFXGameModePowerWheel");  // game/Holsters: the right stick click's hold
     CheckClass<USFXGameModeGalaxy>("SFXGame.SFXGameModeGalaxy");
     CheckClass<USFXGameModeOrbital>("SFXGame.SFXGameModeOrbital");
@@ -4281,6 +4282,10 @@ void CheckFunctions() {
     CheckFunction("SFXGame.SFXCustomAction_PlayerHeavyMeleeBase.MeleeImpact");
     CheckFunction("SFXGame.SFXCustomAction_PlayerMeleeBase.MeleeImpact");  // the weapon's light melee, instant too
     CheckFunction("SFXGame.BioPawn.InterruptCustomAction");
+    // ... the omni-blade's sounds: the game's own Wwise events, found by name, played at the hand
+    CheckFunction("Engine.Actor.PlaySound");
+    PARAM(AActor_execPlaySound_Parms, "Engine.Actor.PlaySound", InSoundCue);
+    PARAM(AActor_execPlaySound_Parms, "Engine.Actor.PlaySound", SoundLocation);
     CheckField("SFXGame.BioPawn", "bHACKStopCustomActionInstantly", SDK_BOOL(ABioPawn, bHACKStopCustomActionInstantly));
     CheckFunction("SFXGame.BioPlayerController.SwitchWeapon");  // game/Holsters' sequel draw (a holster grab, `mevr weapon <family>`)
     PARAM(ABioPlayerController_eventSwitchWeapon_Parms, "SFXGame.BioPlayerController.SwitchWeapon", oWpn);

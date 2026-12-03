@@ -440,6 +440,8 @@ constexpr char const* kThrowablesBlock =
     "meleeInstant = 1\n"
     "; meleeHandLook (ME3): 1 = the fist shows biotics (Adept, Vanguard) or the omni-blade (the other classes).\n"
     "meleeHandLook = 1\n"
+    "; meleeBladeSound (ME3): 1 = the omni-blade sounds as it arms, strikes and goes back in (the game's own sounds).\n"
+    "meleeBladeSound = 1\n"
     "; hapticAmplitude: 0..1 (0.5 as designed, 0 = none). holdBuzz: 1 = a faint buzz while a grenade is held.\n"
     "hapticAmplitude = 0.5\n"
     "holdBuzz = 1\n";
@@ -1509,6 +1511,7 @@ Throwables ReadThrowables(Ini const& ini) {
     flag("meleeFist", t.meleeFist);
     flag("meleeInstant", t.meleeInstant);
     flag("meleeHandLook", t.meleeHandLook);
+    flag("meleeBladeSound", t.meleeBladeSound);
     number("hapticAmplitude", t.hapticAmplitude, 0.0, 1.0);
     flag("holdBuzz", t.holdBuzz);
     auto const s = ini.find("Throwables");

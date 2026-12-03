@@ -1140,6 +1140,9 @@ reads them) and the game's `Logs\LE2MEVR.log` / `LE3MEVR.log`.
 - [ ] The same with the left hand's Biotics focus (left trigger) held at once: both hands show their own look.
 - [ ] The gun drawn, a trooper within about 2 m: swing either hand (trigger released). The trooper is hit as the swing lands,
       with no lunge and no gun-butt animation; several quick swings each hit (the cooldown permitting).
+- [ ] A Soldier (then an Engineer, Infiltrator or Sentinel), the gun away: closing the right fist sounds the omni-tool arming at
+      the hand (the Soldier; the others may have none: the log says which were loaded), a punch sounds the class's own blade
+      swing, opening the hand the omni-tool closing. Say whether they sound right and come from the hand.
 - [ ] Every landed strike (fist or gun) gives one heavy, low thump in the striking hand at the moment of the stroke; a swing with
       no enemy in reach only the short light tick. Say whether the thump's strength and length feel right.
 

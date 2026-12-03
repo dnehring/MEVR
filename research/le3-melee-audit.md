@@ -424,6 +424,25 @@ points standing 3 cm off the back of the forearm, from 6 cm behind the wrist to 
 up toward the point, scan lines running out along it, hot needles on its edge and back, motes off the edge, the omni-tool's
 glow at its root, sparks off the tip at the strike, a light on the room; its own orange palette (frame palette 4, `kPalettes` 5).
 
+### The omni-blade's sounds (2026-12-03)
+
+Found offline in the installed packages (`tools/conversation-scan --game LE3 --class-dump WwiseEvent --only <package>`, output in
+scratch): each omni-blade class package (`SFXCharacterClass_Soldier`, `_Engineer`, `_Infiltrator`, `_Sentinel`) carries its own
+heavy-melee bank `Wwise_Power_<Sol|Eng|Inf|Sen>_Heavy_Melee` with a player swing (`Play_pwr_sold_heavy_melee`,
+`Play_pwr_engineer_flameswipe`, `Play_pwr_infiltrator_heavy_melee`, `Play_pwr_sent_heavy_melee`), a non-player `_np` twin and the
+impacts; every one also carries the Soldier bank's `Play_pwr_sold_over_cover`. The omni-tool's arming
+`Wwise_VFX_Tech.Play_vfx_techpowers_omni_arm` is in the Soldier's package only; its end `Wwise_VFX_Tech.Play_vfx_omni_tool_end`
+in `SFXGame` (always loaded). No looping omni-blade hum was found among these.
+
+`game/Melee` (`FindBladeSounds`, once per pawn and level) walks the loaded `WwiseAudio.WwiseEvent` objects by those rules (the
+class tag from the pawn's class word's first three letters; `_np` and `over_cover` excluded) and plays them through
+`Engine.Actor.PlaySound` on the pawn at the right grip's world place (`bNotReplicated`): the arming as the right fist closes with
+the omni-blade look, the class's swing at an instant strike that dealt its impact (the cut animation would have sounded it), the
+end as the fist opens. `[Throwables] meleeBladeSound` (1). Log `melee: the omni-blade's sounds for <pawn>: arm ..., swing ...,
+end ...` ("not loaded" for one a class lacks: the Engineer, Infiltrator and Sentinel have no arming sound unless something else
+loaded it). **[verify]** that `PlaySound` with a Wwise event sounds on ME3 at the given place, and whether `MeleeImpact` already
+plays the impact sound (else the class's `Play_impact_...` is the next to add).
+
 ### Still to see in the game
 
 - The impact deals damage and the interrupt leaves no action current (`mevr weapon away`, `mevr melee punch` near a trooper on the

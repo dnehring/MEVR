@@ -704,6 +704,7 @@ char const* Refusal(Link const& link, int hand) {
     return nullptr;
 }
 std::string InstantStrike(Intent intent);  // below
+void PlayBladeSwing();                      // below: the omni-blade's strike sound
 
 void Observe() {
     if (!gAwaiting && gObserved == nullptr) {
@@ -869,6 +870,7 @@ std::string InstantStrike(Intent intent) {
     gAwaiting = false;
     gObserved = ended ? nullptr : action;  // still running: watched as any action, the game ends it
     if (heavy) gStrikeAt = Now();  // the fist's look flares (the weapon's melee has no hand look)
+    if (heavy && gBioticClass == 0 && impact) PlayBladeSwing();  // the swing the cut animation would have sounded
     gLandedNow = impact;
     SetStatus(std::format("instant strike: {} ({}), impact {}, {}", name,
         !heavy ? "the weapon's light melee" : gBioticClass == 1 ? "biotic" : "omni-blade",
@@ -1229,6 +1231,107 @@ void Le2Tick(double deltaSeconds, Link const& link) {
 // Drawn by the host (game/PowerVfx publishes the right hand's event).
 double gLookAt = -1.0;
 float gLookGlow = 0.0f;
+
+// The omni-blade's sounds (the owner, 2026-12-03): the game's own Wwise events, played at the right hand through
+// Engine.Actor.PlaySound on the pawn. Found by rule among the loaded events (research/le3-melee-audit.md "The omni-blade's
+// sounds"): the fist closing plays the omni-tool's arming (Wwise_VFX_Tech.Play_vfx_techpowers_omni_arm, in the Soldier's class
+// package and wherever else it is loaded), the strike the class's own heavy-melee swing (Wwise_Power_<Sol|Eng|Inf|Sen>_
+// Heavy_Melee.Play_pwr_..., the player's, not the _np one: the swing the cut animation would have played), the hand opening the
+// omni-tool's end (Wwise_VFX_Tech.Play_vfx_omni_tool_end, in SFXGame). One a class doesn't load is skipped (logged once).
+ue3::ClassRef gWwiseEventClass{"WwiseAudio.WwiseEvent", ue3::kEveryGame};
+ue3::FunctionRef gPlaySoundFn{"Engine.Actor.PlaySound", ue3::kEveryGame};
+struct BladeSounds {
+    ue3::Kept arm, swing, end;
+    ue3::Object* pawn = nullptr;  // the pawn they were found for (searched again for another, or after a level change)
+    ue3::Object* world = nullptr;
+    bool searched = false;
+};
+BladeSounds gBladeSounds;
+bool gFistWas = false;
+double gBladeSoundAt = -1e9;
+
+// The class's three-letter tag in its heavy-melee sound package (Wwise_Power_Sol_Heavy_Melee...): the pawn's class word's first
+// three letters, for the omni-blade classes; empty for others.
+std::string ClassTag(ue3::Object* pawn) {
+    std::string const name = ue3::runtime::FullName(pawn);
+    for (char const* word : {"Soldier", "Engineer", "Infiltrator", "Sentinel"})
+        if (name.find(word) != std::string::npos) return std::string(word, 3);
+    return {};
+}
+
+bool EndsWithNoCase(std::string_view text, std::string_view tail) {
+    return text.size() >= tail.size() && ue3::names::EqualsNoCase(text.substr(text.size() - tail.size()), tail);
+}
+
+// One walk of the loaded objects for the three events, once per pawn and level. Game thread.
+void FindBladeSounds(ue3::Object* pawn, ue3::Object* world) {
+    gBladeSounds = {};
+    gBladeSounds.pawn = pawn;
+    gBladeSounds.world = world;
+    gBladeSounds.searched = true;
+    ue3::Class* const cls = gWwiseEventClass.Get();
+    if (cls == nullptr || pawn == nullptr) return;
+    ue3::Reflection& r = ue3::runtime::Get();
+    std::string const tag = ClassTag(pawn);
+    std::string const swingPackage = tag.empty() ? std::string() : std::format("Wwise_Power_{}_Heavy_Melee.", tag);
+    ue3::Object* swingAny = nullptr;
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+        ue3::Object* const o = r.ObjectAt(i);
+        if (o == nullptr || !r.IsAlive(o) || !r.IsA(o, cls)) continue;
+        if (!gBladeSounds.arm && r.NameIs(o, "Play_vfx_techpowers_omni_arm")) gBladeSounds.arm = ue3::Kept(o);
+        else if (!gBladeSounds.end && r.NameIs(o, "Play_vfx_omni_tool_end")) gBladeSounds.end = ue3::Kept(o);
+        else if (!swingPackage.empty() && !gBladeSounds.swing) {
+            std::string const path = r.PathName(o);  // Package.Event
+            std::string_view const event = std::string_view(path).substr(std::min(path.find('.') + 1, path.size()));
+            bool const player = event.starts_with("Play_pwr_") && !EndsWithNoCase(event, "_np") &&
+                event.find("over_cover") == std::string_view::npos;
+            if (player && path.starts_with(swingPackage)) gBladeSounds.swing = ue3::Kept(o);
+            else if (player && swingAny == nullptr && path.find("_Heavy_Melee.") != std::string::npos &&
+                path.find(std::format("_{}_", tag)) != std::string::npos)
+                swingAny = o;
+        }
+    }
+    if (!gBladeSounds.swing && swingAny != nullptr) gBladeSounds.swing = ue3::Kept(swingAny);
+    auto const which = [&](ue3::Kept const& k) { return k ? ue3::runtime::FullName(k.Live()) : std::string("not loaded"); };
+    log::Info("melee: the omni-blade's sounds for {}: arm {}, swing {}, end {}", ue3::runtime::FullName(pawn), which(gBladeSounds.arm),
+        which(gBladeSounds.swing), which(gBladeSounds.end));
+}
+
+// One of them at the right hand (the pawn's place without a tracking frame). Game thread.
+void PlayBladeSound(ue3::Kept const& sound) {
+    ue3::Object* const pawn = gBladeSounds.pawn;
+    ue3::Object* const event = sound.Live();
+    ue3::Function* const fn = gPlaySoundFn.Get();
+    if (event == nullptr || fn == nullptr || !ue3::runtime::IsAlive(pawn)) return;
+    ue3::Params params(ue3::runtime::Get(), fn);
+    if (!params.Valid() || !params.Set("InSoundCue", event)) return;
+    params.SetBool("bNotReplicated", true);
+    vr::controllers::Hand const& right = vr::controllers::Latest().right;
+    if (std::optional<engine::TrackingFrame> const frame = view_anchor::Current(); frame && right.gripValid) {
+        engine::UnrealVector const at = engine::ToWorld(*frame, right.grip.position);
+        struct { float x, y, z; } const where{static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z)};
+        params.Set("SoundLocation", where);  // zero (unset): the pawn's place
+    }
+    ue3::runtime::Call(pawn, fn, params);
+}
+
+void PlayBladeSwing() {
+    if (hand_calibration::GetThrowables().meleeBladeSound) PlayBladeSound(gBladeSounds.swing);
+}
+
+// The fist's edges for the omni-blade: closing arms it, opening ends it (not more than one every 0.25 s).
+void BladeSoundEdges(bool fist, bool omniBlade, ue3::Object* pawn) {
+    if (pawn != gBladeSounds.pawn || (pawn != nullptr && gContext.world != gBladeSounds.world && gContext.world != nullptr) ||
+        !gBladeSounds.searched) {
+        if (pawn != nullptr && gContext.world != nullptr) FindBladeSounds(pawn, gContext.world);
+    }
+    bool const was = gFistWas;
+    gFistWas = fist;
+    if (!omniBlade || fist == was || Now() - gBladeSoundAt < 0.25) return;
+    gBladeSoundAt = Now();
+    PlayBladeSound(fist ? gBladeSounds.arm : gBladeSounds.end);
+}
+
 void PublishHandLook(bool allowed) {
     double const now = Now();
     double const dt = gLookAt < 0.0 ? 0.0 : std::clamp(now - gLookAt, 0.0, 0.1);
@@ -1241,12 +1344,13 @@ void PublishHandLook(bool allowed) {
     double const since = now - gStrikeAt;
     float const flare = since >= 0.0 && since < 0.4 ? static_cast<float>(1.0 - since / 0.4) : 0.0f;
     power_vfx::MeleeHand look;
+    ue3::Object* const pawn = player::BioPawn(player::Controller());
     if (gBioticClass >= 0) {
         look.omniBlade = gBioticClass == 0;
     } else {
-        ue3::Object* const pawn = player::BioPawn(player::Controller());
         look.omniBlade = pawn == nullptr || !BioticName(ue3::runtime::FullName(pawn));  // SFXPawn_PlayerVanguard, _PlayerAdept
     }
+    BladeSoundEdges(fist && settings.meleeBladeSound, look.omniBlade, ue3::runtime::IsAlive(pawn) ? pawn : nullptr);
     look.glow = settings.meleeHandLook ? gLookGlow : 0.0f;
     look.flare = settings.meleeHandLook ? flare : 0.0f;
     vr::controllers::Hand const& right = vr::controllers::Latest().right;
