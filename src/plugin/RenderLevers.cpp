@@ -122,6 +122,10 @@ std::atomic<int> gPerEyeViewState{kLayout.perEyeViewStateDefault};
 // ME2 only: Halcyon's same-frame retry of a pass 1 that returned in under 100 us ([Performance] sfrReplayRetry, 1 upstream's;
 // the default is the game's, RenderLeversTable)
 std::atomic<int> gSfrReplayRetry{kLayout.sfrReplayRetryDefault};
+// ME2 only (research/108): a [STEREODEAD] burst in which the engine rendered nothing shows the last real pair again
+// ([Performance] sfrHoldPair = 1) instead of the backbuffer in both eyes (0, the default: Halcyon's [STALEEYE] fallback).
+// Off until the owner's left-eye flicker is shown to come from these frames (the renderer's [MEVR-LEFTEYE] lines).
+std::atomic<int> gSfrHoldPair{0};
 #endif
 
 // ---- The second eye's own occlusion history (research/35, attempts 34-35) ------------------------------------------
@@ -2963,6 +2967,17 @@ void Tick() {
                                    : "a pass 1 Draw is never drawn again in the same frame",
                     retryRead);
             }
+            static int hold = -1;
+            int const holdRead = readInt(L"sfrHoldPair", 0) != 0 ? 1 : 0;
+            if (holdRead != hold) {
+                hold = holdRead;
+                gSfrHoldPair.store(holdRead, std::memory_order_relaxed);
+                log::Info("render levers: {} ([Performance] sfrHoldPair = {})",
+                    holdRead != 0 ? "a frame the engine rendered nothing in shows the last real stereo pair again (research/108)"
+                                  : "a frame the engine rendered nothing in shows the backbuffer in both eyes (Halcyon's [STALEEYE] "
+                                    "fallback: the left eye jumps to the right eye's image)",
+                    holdRead);
+            }
         }
 #endif
         static int umbraEyeMatrix = -1;
@@ -3348,6 +3363,10 @@ bool EyeScissorRects(float vpX, float vpY, float vpW, float vpH, unsigned count,
 namespace ME2VR::MevrBridge {
 bool SfrReplayRetry() noexcept {
     return mevr::host::render_levers::gSfrReplayRetry.load(std::memory_order_relaxed) != 0;
+}
+// research/108: the SFR submit's hold of the last real pair through a burst the engine rendered nothing in.
+bool SfrHoldPair() noexcept {
+    return mevr::host::render_levers::gSfrHoldPair.load(std::memory_order_relaxed) != 0;
 }
 } // namespace ME2VR::MevrBridge
 #endif

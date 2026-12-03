@@ -47,6 +47,11 @@ inline bool WorldUiOwnsGui(int mode) noexcept
 // Defined by plugin/RenderLevers in the LE2 host.
 bool SfrReplayRetry() noexcept;
 
+// Present thread, me2_xr.cpp's SFR submit (research/108): whether a [STEREODEAD] burst in which the engine rendered
+// nothing shows the last real stereo pair again (1) or the backbuffer in both eyes (0, the default: Halcyon's [STALEEYE]
+// fallback, the left eye showing the right eye's image). [Performance] sfrHoldPair; defined by plugin/RenderLevers.
+bool SfrHoldPair() noexcept;
+
 // Halcyon's hotkey polls go through this: MevrSeams::KeyDown in our ASI, the plain poll in an upstream build.
 inline bool HotkeyDown(int vk) noexcept
 {

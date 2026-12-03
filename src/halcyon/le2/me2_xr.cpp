@@ -741,6 +741,7 @@ st::EyeHistory<XrVector3f, 4> g_eyeTagRing;
 std::array<XrVector3f, 2> g_delayedEyePositions{};
 struct SfrPoseTag { XrPosef head{}; std::array<XrVector3f, 2> eyes{}; XrFovf fov[2]{}; bool stereo = false; };
 st::SourceTag<SfrPoseTag> g_sfrSourceTag;
+std::atomic<unsigned> g_mevrHeldPairFrames{0};   // [MEVR] research/108: burst frames that showed the last real pair again
 st::CaptureEpoch g_sfrEpoch;
 void ResetSfrPoseTags() noexcept {
     g_sfrSourceTag.Reset();
@@ -2486,7 +2487,53 @@ void RunFrame() noexcept
                 const unsigned long long capSeq = ME2VR::D3DCapture::GetSfrPass0CaptureSeq();
                 const bool freshPass0 = (capSeq != s_lastCapSeq);
                 bool const captureInEpoch = g_sfrEpoch.Advance(capSeq);
+#if defined(MEVR_ASI)
+                // [MEVR] research/108: a [STEREODEAD] burst where the engine rendered NOTHING (pass 0's Draw under 1 ms as
+                // well as pass 1's) captures no pass 0, so the fallback above put the backbuffer - the right eye's last
+                // image - in the left eye: for ~21 frames about once a second the left eye jumped sideways (by the eyes'
+                // disparity and, in mode 2, to the other eye's frustum) while the right eye stayed still (the owner's
+                // reports of 2026-11-30 and 2026-12-02: the title, the 3D screen, the dialogue wheel). Nothing new exists
+                // for either eye then, so the last real pair is shown again: the left eye keeps its last capture and the
+                // pair's tag is held (SourceTag holds a repeated capture), so the runtime reprojects both. Not while
+                // anything rendered (the frozen-left-beside-live-right case above), at most ~1 s, [Performance] sfrHoldPair.
+                static bool s_mevrLastPair = false;
+                static unsigned s_mevrHeld = 0;
+                long long mevrPass0Us = 0; unsigned mevrNoops = 0, mevrTries = 0, mevrRescued = 0;
+                ME2VR::CalcViewHook::GetSfrNoopDiag(&mevrPass0Us, &mevrNoops, &mevrTries, &mevrRescued);
+                const bool mevrHoldPair = ::ME2VR::MevrBridge::SfrHoldPair() && pass0 != nullptr && !freshPass0 &&
+                    captureInEpoch && s_mevrLastPair && !sfrLockedCine && mevrPass0Us >= 0 && mevrPass0Us < 1000 &&
+                    s_mevrHeld < 90;
+                s_mevrHeld = mevrHoldPair ? s_mevrHeld + 1 : 0;
+                if (mevrHoldPair) g_mevrHeldPairFrames.fetch_add(1, std::memory_order_relaxed);
+                const bool stereoSource = pass0 != nullptr && ((freshPass0 && captureInEpoch) || mevrHoldPair);
+                s_mevrLastPair = stereoSource;
+                {   // [MEVR] research/108: every SFR frame whose left eye took the fallback (the backbuffer, pass 1's angles),
+                    // counted per second, with the screen/mode it happened in: single missed captures never reach [STEREODEAD]
+                    static unsigned long long s_mevrWindowMs = 0;
+                    static unsigned s_mevrFrames = 0, s_mevrFallback = 0, s_mevrHeldNow = 0, s_mevrRuns = 0;
+                    static bool s_mevrPrevFallback = false;
+                    const bool fallback = !stereoSource;
+                    ++s_mevrFrames;
+                    if (fallback) { ++s_mevrFallback; if (!s_mevrPrevFallback) ++s_mevrRuns; }
+                    if (mevrHoldPair) ++s_mevrHeldNow;
+                    s_mevrPrevFallback = fallback;
+                    const unsigned long long nowMs = GetTickCount64();
+                    if (s_mevrWindowMs == 0) s_mevrWindowMs = nowMs;
+                    if (nowMs - s_mevrWindowMs >= 1000)
+                    {
+                        if (s_mevrFallback != 0 || s_mevrHeldNow != 0)
+                            XLog("[MEVR-LEFTEYE] last " + std::to_string(nowMs - s_mevrWindowMs) + " ms: " +
+                                 std::to_string(s_mevrFallback) + " of " + std::to_string(s_mevrFrames) +
+                                 " SFR frames showed the backbuffer in the left eye (in " + std::to_string(s_mevrRuns) +
+                                 " runs), " + std::to_string(s_mevrHeldNow) + " held the last pair; screen " +
+                                 (mevrScreenNow ? "3D" : "world") + ", mode " + std::to_string(mevrLife ? mevrPair.mode : 0) +
+                                 ", gm " + std::to_string(ME2VR::D3DCapture::GetAutoGameMode()));
+                        s_mevrWindowMs = nowMs; s_mevrFrames = s_mevrFallback = s_mevrHeldNow = s_mevrRuns = 0;
+                    }
+                }
+#else
                 const bool stereoSource = pass0 != nullptr && freshPass0 && captureInEpoch;
+#endif
                 s_lastCapSeq = capSeq;
                 ID3D11Texture2D* leftSrc  = stereoSource ? pass0 : backbuffer;  // fall back to mono until 1st capture
                 ID3D11Texture2D* rightSrc = backbuffer;                                // right (+halfEye) = pass 1 (now)
@@ -2681,7 +2728,10 @@ void RunFrame() noexcept
                                      "/" + std::to_string(rAtt) + " -> both eyes same image");
                             }
                             else
-                                XLog("[STEREODEAD] recovered - second eye rendering again");
+                                XLog(std::string("[STEREODEAD] recovered - second eye rendering again") +
+                                     " (the last real pair held for " +   // [MEVR] research/108
+                                     std::to_string(g_mevrHeldPairFrames.exchange(0, std::memory_order_relaxed)) +
+                                     " frames of it, [Performance] sfrHoldPair)");
                         }
                     }
                 }
