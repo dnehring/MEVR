@@ -2398,6 +2398,35 @@ void TestBodies() {
         ICHECK(recipe.size() == 64);
         { std::ofstream(rig / L"contact" / L"contact-packages-LE1.txt") << "a.pcc\nb.pcc\n"; }
         ICHECK(bodies::ContactRecipe(rig, GameId::LE1) != recipe);  // another list, another recipe
+        // ---- The arm shells (research/106): the command line per arm, the file's check, the count per arm, the recipe.
+        ICHECK(bodies::ShellCommandLine(L"C:\\a b\\mevr-rig.exe", GameId::LE2, L"D:\\Mass Effect", L"O\\shells.build", false) ==
+               L"\"C:\\a b\\mevr-rig.exe\" shell-all \"D:\\Mass Effect\\Game\\ME2\\BioGame\" --game LE2 --game-root \"D:\\Mass Effect\" --out \"O\\shells.build\"");
+        ICHECK(bodies::ShellCommandLine(L"r.exe", GameId::LE1, L"G", L"O", true).ends_with(L" --side right"));
+        fs::path const shells = dir / L"shells";
+        fs::create_directories(shells, ce);
+        auto shell = [&](wchar_t const* name, std::string const& magic, std::uint32_t version) {
+            std::ofstream out(shells / name, std::ios::binary);
+            out.write(magic.data(), static_cast<std::streamsize>(magic.size()));
+            out.write(reinterpret_cast<char const*>(&version), 4);
+            std::uint32_t const vertices = 1234;
+            out.write(reinterpret_cast<char const*>(&vertices), 4);
+        };
+        shell(L"HMM_ARM_A.shell.bin", "MEVRSH01", 4);
+        shell(L"HMM_ARM_B.shell.bin", "MEVRSH01", 3);
+        shell(L"HMM_ARM_A.right.shell.bin", "MEVRSH01", 4);
+        shell(L"HMM_ARM_C.shell.bin", "MEVRSH01", 5);           // a version the mod doesn't read
+        shell(L"HMM_ARM_D.right.shell.bin", "MEVRCS01", 1);     // not a shell
+        shell(L"HMM_ARM_E.shell.txt", "MEVRSH01", 4);           // not the name
+        ICHECK(bodies::ShellFileValid(shells / L"HMM_ARM_A.shell.bin") && !bodies::ShellFileValid(shells / L"HMM_ARM_C.shell.bin") &&
+               !bodies::ShellFileValid(shells / L"HMM_ARM_D.right.shell.bin") && !bodies::ShellFileValid(shells / L"missing.shell.bin"));
+        bodies::ShellCount const count = bodies::CountShells(shells);
+        ICHECK(count.left == 2 && count.right == 1);
+        ICHECK(bodies::CountShells(dir / L"nowhere").left == 0);
+        std::string const shellRecipe = bodies::ShellRecipe(rig);
+        ICHECK(shellRecipe.size() == 64 && shellRecipe != recipe);
+        ICHECK(bodies::ShellRecipe(dir / L"norig").empty());
+        { std::ofstream(rig / L"mevr-rig.dll") << "another builder"; }
+        ICHECK(bodies::ShellRecipe(rig) != shellRecipe);  // another builder, another recipe
         fs::remove_all(dir, ce);
     }
 
@@ -2556,6 +2585,31 @@ void TestBodies() {
     }
     ICHECK(Ok(noToc) && tocWarned && calls() == 7 && !bodies::ReadState(le1).Built());
     ICHECK(Ok(Uninstall(le1, false, {})));
+    // The arm shells (research/106): a builder with its dll (a payload as package-release.ps1 makes it) cuts both arms after the
+    // bodies, into rig\<GAME>\shells; kept by a second install; a failed or empty build keeps the earlier shells; removed with the bodies.
+    Write(payloadDir / L"rig" / L"mevr-rig.dll", "the builder");  // a new recipe for the bodies too: built again
+    auto logHas = [](Outcome const& o, std::string const& start) {
+        return std::any_of(o.log.begin(), o.log.end(), [&](std::string const& line) { return line.rfind(start, 0) == 0; });
+    };
+    fs::path const shellDir = dir / L"shells";
+    ICHECK(Ok(Install(layout, payload, options)) && calls() == 10);
+    {
+        bodies::ShellCount const n = bodies::CountShells(shellDir);
+        ICHECK(n.left == 2 && n.right == 2 && fs::exists(dir / L"shells-setup.json") && !fs::exists(dir / L"shells.build") &&
+               Read(payloadDir / L"rig" / L"fake-rig.log").find("shell-all | " + detect::Utf8((root / L"Game" / L"ME2" / L"BioGame").wstring()) +
+                   " | --game | LE2") != std::string::npos);
+    }
+    ICHECK(Ok(Install(layout, payload, options)) && calls() == 10);  // kept
+    SetEnvironmentVariableW(L"MEVR_FAKE_RIG_SHELL", L"fail");
+    Outcome const shellFail = bodies::Build(layout, payload, {}, nullptr);
+    ICHECK(Ok(shellFail) && calls() == 13 && logHas(shellFail, "warning: the arm-shell builder failed") &&
+           bodies::CountShells(shellDir).right == 2 && !fs::exists(dir / L"shells.build"));
+    SetEnvironmentVariableW(L"MEVR_FAKE_RIG_SHELL", L"none");
+    Outcome const shellNone = bodies::Build(layout, payload, {}, nullptr);
+    ICHECK(Ok(shellNone) && calls() == 16 && logHas(shellNone, "no armour with an arm") && bodies::CountShells(shellDir).left == 2);
+    SetEnvironmentVariableW(L"MEVR_FAKE_RIG_SHELL", nullptr);
+    ICHECK(Ok(bodies::Remove(layout)) && !fs::exists(shellDir) && !fs::exists(dir / L"shells-setup.json"));
+    ICHECK(Ok(Uninstall(layout, false, {})));
     fs::remove_all(base, ec);
     fs::remove_all(bodies::RigDir(), ec);
 }

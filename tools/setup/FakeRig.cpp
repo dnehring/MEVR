@@ -8,9 +8,14 @@
 //       the root must hold Game\ME<n>\Binaries\Win64; prints "progress <percent> <text>" lines and writes into <folder> the
 //       packages MEVR_Bodies_<GAME>.pcc (and MEVR_Miranda.pcc for LE2 and LE3: 4 KB each, the same bytes every run), their
 //       index MEVR_Bodies_<GAME>.json, colliders\HMF_ARM_NKDa_MDL_MEVR.json and bodies.json (`mevr-rig-bodies` version 1)
+//   shell-all <BioGame folder> --game LE1|LE2|LE3 --game-root <root> --out <folder> [--side right]
+//       the arm shells (research/106): the BioGame folder must exist; prints progress lines and writes HMM_ARM_A and HMM_ARM_B's
+//       <mesh>.shell.bin (or .right.shell.bin with --side right) into <folder>: `MEVRSH01`, version 4, then filler
 //   every call appends "call: <arg> | <arg> ..." to fake-rig.log next to itself
 //   MEVR_FAKE_RIG_FAIL=1        prints progress, then exits 1 with nothing written
 //   MEVR_FAKE_RIG_FAIL=nothing  writes a bodies.json without packages, exits 3 (nothing could be built)
+//   MEVR_FAKE_RIG_SHELL=fail    shell-all --side right exits 1 with nothing written (the left's run went well); =none: exits 0
+//                               with nothing written
 
 #include <Windows.h>
 
@@ -79,8 +84,36 @@ int wmain(int argc, wchar_t** argv) {
         }
         std::ofstream(Self().parent_path() / L"fake-rig.log", std::ios::binary | std::ios::app) << line << "\n";
     }
+    if (!args.empty() && args[0] == L"shell-all") {
+        fs::path const out = Arg(args, L"--out");
+        std::error_code ec;
+        if (args.size() < 2 || !fs::is_directory(args[1], ec) || out.empty()) {
+            Say("mevr-rig shell-all <BioGame folder> --out <folder>");
+            return 2;
+        }
+        bool const right = Arg(args, L"--side") == L"right";
+        wchar_t mode[32]{};
+        GetEnvironmentVariableW(L"MEVR_FAKE_RIG_SHELL", mode, 32);
+        fs::create_directories(out, ec);
+        Say("progress 0 BIOG_HMM_ARM_SHP_R");
+        if (std::wstring(mode) == L"fail" && right) {
+            Say("shell-all: FAILED on purpose (MEVR_FAKE_RIG_SHELL=fail)");
+            return 1;
+        }
+        if (std::wstring(mode) != L"none") {
+            for (wchar_t const* mesh : {L"HMM_ARM_A", L"HMM_ARM_B"}) {
+                std::string bytes = "MEVRSH01";
+                bytes += std::string("\x04\x00\x00\x00", 4);
+                bytes.resize(64, '\x07');
+                WriteText(out / (std::wstring(mesh) + (right ? L".right.shell.bin" : L".shell.bin")), bytes);
+            }
+        }
+        Say("progress 50 BIOG_HMM_ARM_SHP_R");
+        Say(std::string(std::wstring(mode) == L"none" ? "0" : "2") + " shells, 0 meshes without an arm, 0 failed -> " + Utf8(out.wstring()));
+        return 0;
+    }
     if (args.empty() || args[0] != L"bodies") {
-        Say("fake mevr-rig: only `bodies` is here");
+        Say("fake mevr-rig: only `bodies` and `shell-all` are here");
         return 2;
     }
     std::wstring const game = Arg(args, L"--game");

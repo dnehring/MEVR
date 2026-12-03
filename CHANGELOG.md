@@ -19,6 +19,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   Reach out to one, or push the right stick all the way toward it and hold a moment, and press A. The wheel's light now comes
   from an omni-tool watch lit on the armour of Shepard's right wrist, the same light as the left arm's tech powers, as the
   left hand's wheel comes from the omni-tool.
+- **MEVR Setup now fits the arm effects to your armour.** After the moving bodies it cuts both arms of Shepard's armour out of
+  your own game files, so the biotic arm is drawn on the armour you wear and the squad wheel's omni-tool watch on your right
+  wrist. It takes about 2 minutes for Mass Effect 1, 5 for Mass Effect 2 and 8 for Mass Effect 3 and changes nothing in the game folder; if it fails, the
+  install still finishes and the biotic arm keeps its old overlay. Optional content's Build runs it again.
 - **Mass Effect 2 and 3, first-person conversations: a conversation that starts right after a movie now continues in first
   person.** It used to stay on the 3D screen to its end (Lazarus's shuttle ride with Miranda and Jacob). It now starts on the
   screen and moves into first person under one fade once the world is drawn and nothing is still loading. You sit in Shepard's

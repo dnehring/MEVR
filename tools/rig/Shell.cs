@@ -103,9 +103,13 @@ internal static class Shell
         var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var cache = new PackageCache();
         int built = 0, skipped = 0, failed = 0;
-        foreach (string file in Directory.EnumerateFiles(root, "*.pcc", SearchOption.AllDirectories)
-                     .Where(f => packages.IsMatch(Path.GetFileName(f))).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+        var files = Directory.EnumerateFiles(root, "*.pcc", SearchOption.AllDirectories)
+            .Where(f => packages.IsMatch(Path.GetFileName(f))).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+        for (int n = 0; n < files.Count; ++n)
         {
+            string file = files[n];
+            // MEVR Setup's bar (src/install/Bodies.cpp BuildShells reads `progress <percent> <text>` as the bodies' build does).
+            Console.WriteLine($"progress {n * 100 / files.Count} {Path.GetFileNameWithoutExtension(file)}");
             using var package = MEPackageHandler.OpenMEPackage(file, forceLoadFromDisk: true);
             foreach (var e in package.Exports.Where(e => e.ClassName == "SkeletalMesh" && names.IsMatch(e.ObjectName.Instanced)))
             {

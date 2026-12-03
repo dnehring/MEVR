@@ -71,6 +71,19 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   or bone capsules). About 8 s on ME1, 80 s on ME2, 27 s on ME3 (a mesh over 12 m across, a ship, is skipped); 3, 7 and 8 MB.
   The release script copies the lists to `payload\rig\contact`; tested on a fake game only (`mevr-tests`: the command line,
   the file check, the recipe).
+  **The arm shells** (research/106, `install/Bodies` `BuildShells`, 2026-12-03): after the collision shapes the same builder runs
+  `mevr-rig shell-all <BioGame> --game <G> --game-root <root> --out ...\shells.build` twice, the left arm (`<mesh>.shell.bin`: the
+  biotic arm drawn on the armour) and `--side right` (`<mesh>.right.shell.bin`: the squad wheel's omni-tool watch), and swaps the
+  folder into `%LOCALAPPDATA%\MEVR\rig\<G>\shells` only when both runs exit 0 and at least one left shell came out (recipe in
+  `shells-setup.json`: the builder's dll, and the counts per arm; kept when both match). Optional content's Build cuts them again;
+  a bodies rebuild for another reason doesn't. Nothing in the game folder; a failure only warns (the biotic arm keeps its overlay,
+  the wheel's light the drawn wrist); removed with the bodies. Its log `rig\shells-<G>.log`, its bar the builder's `progress` lines
+  (each arm half). On this PC (24 threads, the published tool), per arm: ME1 45-65 s (73 shells), ME2 2-3 min (105), ME3 about
+  4 min (134), nearly all of it tracing the normal maps: both arms of ME3 about 8.5 min, the longest step Setup has. The players' builder decodes those itself
+  (`tools/rig/BlockDecode.cs`: Legendary Explorer's decoder needs `CompressionWrappers.dll` and ImageSharp, which `payload\rig`
+  doesn't carry); its pixels are Legendary Explorer's exactly on every arm texture of the three games (`MEVR_RIG_DECODE_CHECK=1`,
+  2026-12-03), and its shells byte for byte the development build's. Tested on a fake game with the stand-in builder (`mevr-tests`
+  TestBodies: built at install, kept, a failed or empty build keeps the earlier shells, removed).
 
 ## Report a problem
 

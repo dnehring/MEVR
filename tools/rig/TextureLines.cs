@@ -57,6 +57,27 @@ internal static class TextureLines
         return null;
     }
 
+    // Legendary Explorer's conversion, kept out of Find (never inlined): compiling it loads its image libraries, which only a
+    // development build has.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static byte[] LexDecode(byte[] raw, ref int w, ref int h, string format) =>
+        Image.convertRawToARGB(raw, ref w, ref h, Image.getPixelFormatType(format));
+
+    // MEVR_RIG_DECODE_CHECK=1: BlockDecode's pixels against Legendary Explorer's for the same mip, the largest channel difference.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void DecodeCheck(string name, string format, byte[] raw, int w, int h, byte[] ours)
+    {
+        byte[] theirs = LexDecode(raw, ref w, ref h, format);
+        int worst = 0, differ = 0;
+        for (int i = 0; i < Math.Min(theirs.Length, ours.Length); ++i)
+        {
+            int d = Math.Abs(theirs[i] - ours[i]);
+            worst = Math.Max(worst, d);
+            differ += d != 0 ? 1 : 0;
+        }
+        Console.WriteLine($"decode check {name} {format} {w}x{h}: {(theirs.Length == ours.Length ? "" : "LENGTHS DIFFER, ")}largest difference {worst}, {differ} bytes differ");
+    }
+
     // `faces`: the arm's faces (GPU vertex corners) with each one's index in the result's numbering.
     public static Result Find(ExportEntry meshExport, SkeletalMesh mesh, IReadOnlyList<(int a, int b, int c, int id)> faces, PackageCache cache)
     {
@@ -93,13 +114,28 @@ internal static class TextureLines
             byte[] px;
             try
             {
-                // The top mip decoded to 32-bit pixels (B, G, R, A), as the PNG export does it (Texture2D.ToImage's conversion refused these).
+                // The top mip decoded to 32-bit pixels (B, G, R, A), as the PNG export does it (Texture2D.ToImage's conversion refused
+                // these): by BlockDecode for the block formats (the players' build has no Legendary Explorer image code), else by
+                // Legendary Explorer's conversion (a development build; the players' notes the section and goes on).
                 var t2d = new LegendaryExplorerCore.Unreal.Classes.Texture2D(tex);
                 var top = t2d.GetTopMip();
                 w = top.width;
                 h = top.height;
-                px = Image.convertRawToARGB(LegendaryExplorerCore.Unreal.Classes.Texture2D.GetTextureData(top, tex.Game), ref w, ref h,
-                    Image.getPixelFormatType(t2d.TextureFormat));
+                byte[] raw = LegendaryExplorerCore.Unreal.Classes.Texture2D.GetTextureData(top, tex.Game);
+                string format = t2d.TextureFormat;
+                if (BlockDecode.Handles(format))
+                {
+                    int lw = w, lh = h;
+                    px = BlockDecode.ToBgra(raw, ref w, ref h, format) ?? new byte[w * h * 4];
+                    if (Environment.GetEnvironmentVariable("MEVR_RIG_DECODE_CHECK") == "1")
+                    {
+                        DecodeCheck(tex.InstancedFullPath, format, raw, lw, lh, px);
+                    }
+                }
+                else
+                {
+                    px = LexDecode(raw, ref w, ref h, format);
+                }
             }
             catch (Exception ex)
             {

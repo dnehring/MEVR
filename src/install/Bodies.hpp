@@ -86,6 +86,28 @@ std::string ContactRecipe(std::filesystem::path const& rigDir, GameId game);
 // The file is the builder's (`MEVRCS01`, version 1, at least one mesh): what Setup checks before it keeps one.
 bool ContactFileValid(std::filesystem::path const& file, int* meshes = nullptr);
 
+// ---- The arm shells (research/106 sections 9 and 10): `mevr-rig shell-all`, both arms ------------------------------------------
+// Built with the bodies, from the same builder: each of Shepard's armour meshes' arms cut out of the player's own game files, into
+// %LOCALAPPDATA%\MEVR\rig\<GAME>\shells: <mesh>.shell.bin (the left arm: the biotic arm drawn on the armour, game/ArmFxProbe) and
+// <mesh>.right.shell.bin (the right: the squad wheel's omni-tool watch). Seconds a game. Built into shells.build and put in place
+// only when the builder made at least one; it touches nothing in the game folder, and a failure only warns: the biotic arm falls
+// back to its overlay and the wheel's light to the drawn wrist. Removed with the bodies.
+inline constexpr char kShellDir[] = "shells";
+inline constexpr char kShellSetupFile[] = "shells-setup.json";  // in rig\<GAME>: the recipe that made the folder, its counts
+// The builder's command line for one arm (every path quoted): the game's BioGame folder, its default armour packages.
+std::wstring ShellCommandLine(std::filesystem::path const& exe, GameId game, std::filesystem::path const& gameRoot,
+    std::filesystem::path const& out, bool right);
+// A hash of the builder: the same builder makes the same shells. "" without it.
+std::string ShellRecipe(std::filesystem::path const& rigDir);
+// The file is a shell the mod reads (`MEVRSH01`, version 1..4: core/vr/ArmShell).
+bool ShellFileValid(std::filesystem::path const& file);
+// The shells in a folder that pass ShellFileValid: the left arms' (<mesh>.shell.bin) and the right's (<mesh>.right.shell.bin).
+struct ShellCount {
+    int left = 0;
+    int right = 0;
+};
+ShellCount CountShells(std::filesystem::path const& dir);
+
 // ---- What's installed --------------------------------------------------------------------------------------------------
 struct State {
     std::vector<std::string> packages;  // the files on record (bare names)

@@ -125,8 +125,8 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   the hand glows the omni-tool's orange (`vfx::TechPalette`); `mevr powerwheel tech`. **The arm, the new design** (research/106
   v2; the owner, 2026-12-02, in the headset: "keep everything about the new design. It looks great", and "when we turn off biotic,
   we should not be seeing the biotic left arm"): while a gesture tile is equipped and Shepard is on foot with the left hand
-  tracked, `game/ArmFxProbe` draws the shell of what Shepard wears (`%LOCALAPPDATA%\MEVR\rig\<GAME>\shells`, `mevr-rig shell-all`;
-  ME1 and ME2, not ME3 yet) as the biotic skin: the emblems in a line down the arm (`[PowerWheel] armEmblems = new`, kSkinBands) and
+  tracked, `game/ArmFxProbe` draws the shell of what Shepard wears (`%LOCALAPPDATA%\MEVR\rig\<GAME>\shells`, `mevr-rig shell-all`,
+  built for players by MEVR Setup since 2026-12-03, docs/systems/installer-and-release.md; ME1 and ME2, not ME3 yet) as the biotic skin: the emblems in a line down the arm (`[PowerWheel] armEmblems = new`, kSkinBands) and
   the strands round it (`armEnergy = new`, kSkinSwirl), or with the Tech tile the game's omni-tool on the forearm and the same
   emblems in its orange; no tile, the arm as it is. game/PowerWheel asks for the layers each tick (`ArmMeters::shellLayers`, 0
   unless `TickBiotics` asks; `arm::Choose` in core/vr/ArmOverlay, unit-tested). `armEmblems = old` and `armEnergy = old|both` bring

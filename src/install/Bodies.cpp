@@ -347,6 +347,46 @@ bool ContactFileValid(fs::path const& file, int* meshes) {
     return true;
 }
 
+std::wstring ShellCommandLine(fs::path const& exe, GameId game, fs::path const& gameRoot, fs::path const& out, bool right) {
+    std::wstring const key = detect::Wide(Spec(game).key);  // "LE1": the game's folder is "ME1"
+    fs::path const bioGame = gameRoot / L"Game" / (L"ME" + key.substr(2)) / L"BioGame";
+    return packs::QuoteArg(exe.wstring()) + L" shell-all " + packs::QuoteArg(bioGame.wstring()) + L" --game " + key + L" --game-root " +
+        packs::QuoteArg(gameRoot.wstring()) + L" --out " + packs::QuoteArg(out.wstring()) + (right ? L" --side right" : L"");
+}
+
+std::string ShellRecipe(fs::path const& rigDir) {
+    std::error_code ec;
+    fs::path const dll = rigDir / L"mevr-rig.dll";
+    if (!fs::exists(dll, ec)) {
+        return {};
+    }
+    return Sha256("arm-shells 1\n" + Sha256File(dll) + "\n");
+}
+
+bool ShellFileValid(fs::path const& file) {
+    std::ifstream in(file, std::ios::binary);
+    char head[12] = {};
+    if (!in.read(head, sizeof head) || std::string_view(head, 8) != "MEVRSH01") {
+        return false;
+    }
+    std::uint32_t version = 0;
+    std::memcpy(&version, head + 8, 4);
+    return version >= 1 && version <= 4;  // core/vr/ArmShell reads these
+}
+
+ShellCount CountShells(fs::path const& dir) {
+    ShellCount n;
+    std::error_code ec;
+    for (auto const& e : fs::directory_iterator(dir, ec)) {
+        std::wstring const name = e.path().filename().wstring();
+        if (!e.is_regular_file(ec) || !name.ends_with(L".shell.bin") || !ShellFileValid(e.path())) {
+            continue;
+        }
+        ++(name.ends_with(L".right.shell.bin") ? n.right : n.left);
+    }
+    return n;
+}
+
 State ReadState(Layout const& layout) {
     Transaction tx(layout);
     tx.Load();
@@ -414,6 +454,85 @@ void BuildContact(Transaction& tx, Payload const& payload, bool force, ProgressF
     WriteFileAtomic(setup, json::Write(record));
     tx.Note(std::format("fitted collision shapes to {} models for {} in {} s", meshes, name, seconds));
 }
+
+// The arm shells (kShellDir): both arms of each armour mesh, best effort like the collision shapes (without them the biotic arm
+// falls back to its overlay and the squad wheel's light to the drawn wrist). Built into shells.build; it replaces the folder only
+// when the builder made at least one shell of an arm and exited cleanly.
+void BuildShells(Transaction& tx, Payload const& payload, bool force, ProgressFn const& progress, std::atomic<bool> const* cancel) {
+    Layout const& layout = tx.Where();
+    std::string const name = layout.Game().name;
+    fs::path const dir = GameDir(layout.game);
+    std::string const recipe = ShellRecipe(payload.RigDir());
+    if (dir.empty() || recipe.empty()) {
+        return;  // no builder: BuildIn said so already
+    }
+    fs::path const shells = dir / detect::Wide(kShellDir);
+    fs::path const setup = dir / detect::Wide(kShellSetupFile);
+    if (!force) {
+        auto const text = ReadFile(setup);
+        auto const v = text ? json::Parse(*text) : std::nullopt;
+        ShellCount const there = CountShells(shells);
+        if (v && v->IsObject() && v->String("recipe") == recipe && there.left > 0 && there.left == static_cast<int>(v->Number("left", -1.0)) &&
+            there.right == static_cast<int>(v->Number("right", -1.0))) {
+            tx.Note("the arm shells for " + name + " are built already from this release's recipe: kept");
+            return;
+        }
+    }
+    fs::path const stage = dir / (detect::Wide(kShellDir) + L".build");
+    fs::path const log = RigDir() / (L"shells-" + detect::Wide(layout.Game().key) + L".log");
+    RemoveTree(stage);
+    std::error_code ec;
+    fs::create_directories(stage, ec);
+    {
+        std::ofstream head(log, std::ios::binary | std::ios::trunc);
+        head << "MEVR Setup " << NowIso() << ": cutting " << layout.Game().key << "'s arm shells from " << detect::Utf8(layout.root.wstring()) << "\n";
+    }
+    tx.Note("cutting the armour's arms for the biotic arm and the omni-tool watch from your " + name + " files (below-normal priority; log " +
+        detect::Utf8(log.wstring()) + ")");
+    auto const started = std::chrono::steady_clock::now();
+    int code = 0;
+    for (bool const right : {false, true}) {
+        std::string const arm = right ? "right" : "left";
+        if (progress) {
+            progress(Step{"Fitting the effects to your armour's " + arm + " arm (" + name + ")", right ? 50 : 0});
+        }
+        // The builder's percent within its arm's half of the bar.
+        ProgressFn const half = [&](Step const& s) {
+            if (progress) {
+                progress(Step{"Fitting the effects to your armour's " + arm + " arm: " + s.text, (right ? 50 : 0) + s.percent / 2});
+            }
+        };
+        code = RunBuilder(ShellCommandLine(payload.RigExe(), layout.game, layout.root, stage, right), payload.RigDir(), log, half, cancel);
+        if (code != 0) {
+            break;
+        }
+    }
+    int const seconds = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count());
+    ShellCount const built = CountShells(stage);
+    if (code != 0 || built.left == 0) {
+        RemoveTree(stage);
+        tx.Note(code == -2 ? "warning: the arm shells' build was stopped: the biotic arm keeps its overlay until Optional content builds them"
+                : code == 0 ? "no armour with an arm in " + name + "'s files: the biotic arm keeps its overlay"
+                            : std::format("warning: the arm-shell builder failed (exit {}): the biotic arm keeps its overlay; see {}", code, detect::Utf8(log.wstring())));
+        return;
+    }
+    RemoveTree(shells);
+    fs::rename(stage, shells, ec);
+    if (ec) {
+        RemoveTree(stage);
+        tx.Note("warning: couldn't move the arm shells into " + detect::Utf8(shells.wstring()) + ": " + ec.message());
+        return;
+    }
+    json::Value record = json::Value::Object();
+    record["recipe"] = json::Value(recipe);
+    record["game"] = json::Value(layout.Game().key);
+    record["builtAt"] = json::Value(NowIso());
+    record["seconds"] = json::Value(seconds);
+    record["left"] = json::Value(built.left);
+    record["right"] = json::Value(built.right);
+    WriteFileAtomic(setup, json::Write(record));
+    tx.Note(std::format("cut {} left and {} right arm shells from {}'s armour in {} s", built.left, built.right, name, seconds));
+}
 } // namespace
 
 bool BuildIn(Transaction& tx, Payload const& payload, bool force, ProgressFn const& progress, std::atomic<bool> const* cancel) {
@@ -433,6 +552,7 @@ bool BuildIn(Transaction& tx, Payload const& payload, bool force, ProgressFn con
     if (!force && before.Built() && before.damaged.empty() && before.indexThere && before.recipe == recipe) {
         tx.Note("the moving bodies for " + name + " are built already from this release's game-file recipe: kept");
         BuildContact(tx, payload, false, progress, cancel);
+        BuildShells(tx, payload, false, progress, cancel);
         return true;
     }
     std::string why;
@@ -535,6 +655,9 @@ bool BuildIn(Transaction& tx, Payload const& payload, bool force, ProgressFn con
     if (ok) {
         // Always again here: the bodies were just rebuilt, and their rigged meshes (new names) are among what the shapes cover.
         BuildContact(tx, payload, true, progress, cancel);
+        // The shells come from the armour, not the rigged bodies: built again only when asked to (Optional content's Build) or
+        // when this release's builder is another.
+        BuildShells(tx, payload, force, progress, cancel);
     }
     return ok;
 }
@@ -578,8 +701,9 @@ bool RemoveIn(Transaction& tx) {
     fs::path const dir = GameDir(layout.game);
     if (!dir.empty()) {
         RemoveTree(dir / L"colliders");
+        RemoveTree(dir / detect::Wide(kShellDir));
         for (std::string const& f : {IndexName(layout.game), std::string("MEVR_Miranda.json"), std::string(kResultFile), std::string(kRecipeFile),
-                                     std::string(kContactFile), std::string(kContactSetupFile)}) {
+                                     std::string(kContactFile), std::string(kContactSetupFile), std::string(kShellSetupFile)}) {
             RemoveFileRetrying(dir / detect::Wide(f));
         }
     }
