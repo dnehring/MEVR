@@ -272,6 +272,8 @@ void TestRomanceRide() {
     // The romance ride (the owner, 2026-12-02): ME1's three romance conversations, the love scenes' cutscenes and stand-ins only.
     CHECK(cw::IsRomanceConversation("cha00_humanfemale_ashley", 1) && cw::IsRomanceConversation("cha00_asari_liara_dlg", 1));
     CHECK(cw::IsRomanceConversation("CHA00_HumanMale_Kaidan", 1));
+    CHECK(cw::IsRomanceConversation("cha00_humanfemale_ashley_d.cha00_humanfemale_ashley_dlg", 1));  // the game's full name
+    CHECK(cw::IsRomanceConversation("BioConversation cha00_asari_liara_d.cha00_asari_liara_dlg", 1));
     CHECK(!cw::IsRomanceConversation("cha00_humanfemale_ashley", 2) && !cw::IsRomanceConversation("nor10_comm_room", 1));
     CHECK(cw::IsRomanceMatinee("SeqAct_Interp BIOA_NOR10_09ashley_DS2.TheWorld.PersistentLevel.Main_Sequence.LoveSceneAshley."
                                "ANIMCUTSCENE_ROM_03_X_Finale.SeqAct_Interp_1", 1));

@@ -2038,8 +2038,9 @@ std::string LowerAscii(std::string_view s) {
 
 bool IsRomanceConversation(std::string_view name, int game) {
     if (game != 1) return false;
-    std::string n = LowerAscii(name);
-    if (n.size() > 4 && n.ends_with("_dlg")) n.resize(n.size() - 4);
+    // Any form ConversationKey takes: the game hands the full name ("cha00_humanfemale_ashley_d.cha00_humanfemale_ashley_dlg";
+    // the bare one never matched in the game, 2026-12-03, the owner's first ride went to the screen).
+    std::string const n = ConversationKey(name);
     return n == "cha00_humanfemale_ashley" || n == "cha00_asari_liara" || n == "cha00_humanmale_kaidan";
 }
 
