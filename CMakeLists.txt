@@ -49,7 +49,15 @@ target_compile_definitions(mevr-nr-transport PRIVATE NOMINMAX WIN32_LEAN_AND_MEA
 target_link_libraries(mevr-nr-transport PRIVATE d3d11 d3d12 dxgi)
 set(MEVR_NGX_SDK "" CACHE PATH "Local NVIDIA DLSS SDK checkout for the experimental D3D11 SR path")
 set(MEVR_CHEEKY_SOURCE "" CACHE PATH "Optional CheekyFoveatedDLSS v0.7.0 checkout for fixed foveation")
+set(MEVR_NR_SDK "" CACHE PATH "Optional local NVIDIA Remix DLSS-NR headers for offline D3D12 eye replay")
 if (MEVR_NGX_SDK)
+    if (MEVR_NR_SDK)
+        add_executable(mevr-nr-eye EXCLUDE_FROM_ALL tools/nr-probe/Replay.cpp)
+        target_compile_definitions(mevr-nr-eye PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+        target_include_directories(mevr-nr-eye PRIVATE "${MEVR_NGX_SDK}/include" "${MEVR_NR_SDK}/include")
+        target_link_libraries(mevr-nr-eye PRIVATE dxgi d3d12
+            "${MEVR_NGX_SDK}/lib/Windows_x86_64/x64/nvsdk_ngx_d$<$<CONFIG:Debug>:_dbg>.lib")
+    endif ()
     add_executable(mevr-nr-requirements EXCLUDE_FROM_ALL tools/nr-probe/Requirements.cpp)
     target_include_directories(mevr-nr-requirements PRIVATE "${MEVR_NGX_SDK}/include")
     target_link_libraries(mevr-nr-requirements PRIVATE dxgi
