@@ -122,7 +122,9 @@ so only round 1 compares cleanly:
 
 Rounds 2 and 3 rose together for both values (4.08 / 6.78, then 7.27 / 7.11): the load, not the lever. The wedge's own line:
 1.8 query passes a frame, about 24 query draws (42-53 boxes) tested, 0.1-0.3 queries a frame answered visible. It changes
-what a handful of occlusion queries say and costs nothing measurable; it is not the jitter.
+what a handful of occlusion queries say and costs nothing measurable; it is not the jitter. (Overturned for busy places by
+the owner's headset in the Presidium, "The wedge in the owner's headset" below: the fake headset at 30 fps and Chora's Den's
+0.1-0.3 forced boxes a frame hid it.)
 
 `[MEVR-TAGDEPTH]` in the same run: 92-97% of pairs drawn one present back, so the dialled tag (2.0) was off the drawn pose by
 1.1-2.0 deg mean (max 3.8-20) on nearly every frame, with the head at 1.2-2 deg a present. With `gameplayExactTag = 1` the tag
@@ -216,7 +218,54 @@ ME1's frame loop is unchanged from 0.4.0 to 0.5.0. Its one pacing commit, `7b320
 
 None of them obviously touches ordinary gameplay frames.
 
+## The wedge in the owner's headset: 0.4.0 against 0.5.0, then otherEyeWedge 1/0/1 (2026-12-04, 16:30-16:52)
+
+**0.4.0 against 0.5.0.** The owner played 0.4.0 in the Presidium, on Quest 3 through Virtual Desktop with SteamVR as the
+OpenXR runtime, with the same reader as above. On 0.5.0 (`00b5ba79`), 5.7% of the frames during head turns were
+mispresented. On 0.4.0 it was 0.8%, and the prediction horizon held steady. The owner felt it too: there was still some
+jitter in the Presidium, but much less of it, and the CPU frame time kept up. `otherEyeWedge` (`8b424c27`) is the only
+render-path lever ME1 gained between the two versions.
+
+**What the wedge does in the Presidium.** Its 10 s levers line read about 180 query draws a frame tested. Of those boxes,
+14-15 objects a frame were answered visible. That means 14-15 objects drawn in the first eye and replayed in the second that
+the GPU would have culled. At Chora's Den the same figure was 0.1-0.3.
+
+**The switch in one game.** The game was installed at 0.5.0+`00b5ba79` with `[Stereo.LE1] submitDepth = 0`. The owner stood in
+one place in the Presidium and kept turning their head while the key changed. There were three phases of
+40 s: wedge on, off, then on again. The mod's log confirmed each switch within 3 s. The scratch script was `ab-wedge.ps1`
+(the reader `vr_timing2.py`, the set-wedge helper), and its CSVs stay local.
+
+| Head turning > 30 deg/s | Frames | App frame shown twice+ | Mispresented | Client interval median / p90 ms | Prediction changes (> 60 deg/s) |
+|---|---|---|---|---|---|
+| wedge 1 | 1341 | 27 (2.0%) | 28 (2.1%) | 10.32 / 13.11 | 4.7% |
+| wedge 0 | 764 | 2 (0.3%) | 12 (1.6%) | 9.53 / 11.56 | 0.8% |
+| wedge 1 | 1390 | 30 (2.2%) | 42 (3.0%) | 11.66 / 13.70 | 5.2% |
+
+With the head still, frames shown twice or more were 1.2%, 0.4% and 1.1%. The client interval was 10.10 / 13.01,
+9.30 / 10.68 and 9.00 / 11.39 ms (median / p90).
+
+**Reading it.** With the wedge off:
+- the app missed its slot about seven times less often during turns;
+- the client interval's p90 dropped about 2 ms, back under the 11.1 ms period;
+- SteamVR's prediction stopped hopping.
+
+Both wedge-on phases agree with each other. A caveat: the owner turned fast (> 60 deg/s) less in the off phase (243 frames
+against 932 and 866). Even so, at 30-60 deg/s, where all three phases have about 400-520 frames, frames shown twice or more
+were 0.7%, 0.4% and 2.1%. So the wedge is the 0.5.0 regression in busy places. Its forced-visible objects lengthen the
+frame past the period at the moments the second eye's wedge is full, which is exactly while the head turns. The residual
+jitter with the wedge off matches 0.4.0's: smaller, and still there.
+
 ## Next
+
+0. **The wedge without its cost** (the owner, 2026-12-04: keep its benefit, lose the frame time). Instead of answering every
+   wedge-only box as visible, test those boxes for real against the second eye:
+   - draw the marked boxes again with the replayed eye's matrix against the replayed eye's own depth, as GPU occlusion
+     queries;
+   - read the results on the next frame. A box with no result yet stays visible, so nothing appears late at the right eye's
+     edge.
+
+   This costs a few dozen box draws instead of 14-15 objects. Until then, `[Performance.LE1] otherEyeWedge = 0` is the
+   owner's switch; a default change needs the owner's yes.
 
 1. The owner's headset (notes/headset-checklist.md section 6): head turns at Chora's Den and on the Normandy with
    `gameplayExactTag` 1, then 0 and back; and `Select-String MEVR-TAGDEPTH` in `%LOCALAPPDATA%\MELEVR\MELEVR_Log.txt` for the
