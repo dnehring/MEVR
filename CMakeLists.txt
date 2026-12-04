@@ -2173,6 +2173,8 @@ if (MEVR_BUILD_TESTS)
         add_test(NAME mevr-scene-sweep COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneSweepTests.py)
         # Which scene checks a change calls for (tools/scene-select.py, research/114 section 9): each path's class, a game's checks.
         add_test(NAME mevr-scene-select COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneSelectTests.py)
+        # How much dialogue is seen in first person (tools/scene-coverage.py, research/114 section 10) over made-up log lines.
+        add_test(NAME mevr-scene-coverage COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneCoverageTests.py)
         # The headset tour's stop list and summary (tools/headset-tour.py, research/113) over made-up routes, results and verdicts.
         add_test(NAME mevr-headset-tour COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/headset-tour.py self-test)
         # The known bad signs in a play session's log (tools/session-judge.py, lane SMOKE), over synthetic lines in the mod's wording.

@@ -51,6 +51,17 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
 8. **The true walk-in skip** is not built (`worldPoseWalkIn = hold` is only an A/B).
 9. **ME1's audit baseline**: the two standing "regressions" ([Testing](testing.md) "Traps").
 
+10. **Coverage, 2026-12-04** (research/114 section 10, `tools/scene-coverage.py`). (a) ME3's prologue (`proear_walk2trial_m`,
+    `proear_elevator_v`, `proear_trial_m`) was flat in the owner's 2026-12-02 play as "opened around a load", before
+    `worldAfterLoad`; no save or arrival reaches it by script, so whether the handover now takes it is the owner's headset's.
+    (b) Balak's soldier (`citprs_batmil_balak_d`) goes to the screen 0.35 s in because both its stunt actors are hidden at the
+    opening; Donnelly's and the engineers' recruit scenes did the same and stayed hidden at 3.4 s and 8.4 s with nobody in the
+    game's shot (the route fired them without their people set up): a scene whose people the fixture's plot shows is needed. (c) The partial
+    acted-on path (first person until the line) is unit-tested and its whole-scene path seen (Khalisah), but no run has reached a
+    partial one: ME2's next candidates with the touch on the first line are `twrmwa_addict_d`, `arvlvl1_kenson_d`,
+    `omggra_garrus_finale_d`, `endgm2_huddle_02a_d`. (d) `worldWatch` has never fired in a logged run (no cutscene reached the
+    no-track step); its first in-game sight needs a no-track cutscene on a route.
+
 # Never seen in the headset
 
 All of continuity (POSE1), stage once (STAGE1), ME1 on the continuity core and the walking rule (ME1CONT, WALK2), the held
@@ -60,7 +71,8 @@ results had reached the coordinator by 2026-12-01. `notes/headset-checklist.md` 
 # Decisions waiting on the owner
 
 See [Settings](settings.md) "Waiting on the owner": ratifying the continuity and stage-once keys on by default, ME1's walking
-rule's triggers, and the two options left off.
+rule's triggers, and the two options left off. Since 2026-12-04 also `worldWatch` (cutscenes with no track for Shepard watched
+in first person) and `worldNoPlace = presence` (the presence table overheard when near and in sight), both off.
 
 # Citations
 

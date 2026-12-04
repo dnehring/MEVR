@@ -37,6 +37,8 @@ rg -o --no-filename "\"world[A-Za-z]+\"[^)]{0,40}" src/game src/core src/plugin 
 | `worldStartPlace` (sequels) | `scene` | start where the drawn scene has Shepard; `player` where the player stood |
 | `worldSeatAtMark` (sequels) | 1 | a seat or crouch whose scene place is past 1.5 m: the seat's dip takes the player there (2026-12-01); 0 sits where he stands. Console `mevr convo seatmark on\|off\|auto` |
 | `worldMoments` | `view` | a level cutscene that walks Shepard is held in first person from the player's place |
+| `worldWatch` | 0 | 1: a cutscene from the player's view with no track for Shepard (an entrance, a landing) watched in first person where the player stands instead of the 3D screen (2026-12-04, off until the owner's yes). Sequels' console `mevr convo watch on\|off\|auto` |
+| `worldNoPlace` (sequels) | `screen` | `presence`: the presence table's conversations (Shepard never placed) overheard in first person when one of their people is shown within `worldAbsentM` and in sight, else the screen (2026-12-04, off until the owner's yes). Console `mevr convo noplace screen\|presence\|auto` |
 | `worldExit` | `walk` | people leaving walk away with the AI out of sight; `hold`, `off` |
 | `worldFlow` (ME1) | `all` | walk-up chains played as barks on foot |
 | `worldLighting` (sequels) | 0 | 0 = the director's per-shot lighting off while held; 1 keeps it |

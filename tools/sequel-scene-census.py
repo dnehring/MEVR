@@ -263,6 +263,18 @@ def read_table(file, game):
     return set(re.findall(r'"([a-z0-9_]+)"', block))
 
 
+def acted_on_whole(game):
+    """The acted-on conversations shown on the 3D screen whole (cw::ActedOnWhole): a line whose node is not known (-1, -1 in
+    ActedOnTable.inc's kActedOnLines). Every other acted-on conversation is held in the world until its first acted-on line since
+    2026-12-02 (docs/systems/conversations-world.md "First person until the acted-on line")."""
+    path = os.path.join(INC_DIR, 'ActedOnTable.inc')
+    if not os.path.exists(path):
+        return set()
+    n = {'LE1': 1, 'LE2': 2, 'LE3': 3}.get(game)
+    text = open(path, encoding='utf-8').read()
+    return {k for g, k in re.findall(r'\{(\d), "([a-z0-9_]+)", -1, -1\}', text) if int(g) == n}
+
+
 def scene_action_keys(game):
     """The conversations with a scene action's row (SceneActionTable.inc: a line where the player performs a hand action at a place)."""
     path = os.path.join(INC_DIR, 'SceneActionTable.inc')
@@ -335,6 +347,7 @@ def classify(convs, lines, starts, game, teleports=None, doors=None):
     doors = doors or {}
     noplace = read_table('ConversationPresence.inc', game)
     actedon = read_table('ActedOnTable.inc', game)
+    actedon_whole = acted_on_whole(game)
     actions = scene_action_keys(game)
     presence_kinds = presence.classify(convs, {k: [m for _, m in v] for k, v in lines.items()})
     out = {}
@@ -391,7 +404,10 @@ def classify(convs, lines, starts, game, teleports=None, doors=None):
             c['verdict'] = 'check'
         else:
             c['verdict'] = 'world'
-        c['sequel'] = 'noplace' if k in noplace else 'actedon' if k in actedon else 'world'
+        # An acted-on conversation is on the 3D screen whole only when a line's node is not known; the others are held in the world
+        # until their first acted-on line (2026-12-02), so they count as shown in the world, `actedOnLine` saying they switch.
+        c['sequel'] = 'noplace' if k in noplace else 'actedon' if k in actedon_whole else 'world'
+        c['actedOnLine'] = c['sequel'] == 'world' and k in actedon
         # What holds the player still (or would), for a scene shown in the world.
         hold = []
         if m['shepSeat']:

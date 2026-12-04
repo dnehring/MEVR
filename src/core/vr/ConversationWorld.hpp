@@ -246,6 +246,12 @@ std::vector<ArcSeat> SquadSeats(Vec3 const& player, double facingYawDeg, Vec3 co
 // or another composition, cw::DecideOpening).
 bool IsRideStep(double stepUnits, double previousStepUnits, double jumpUnits, double maxRideUnits = 200.0);
 enum class Provisional { Wait, Moment, NotOne };
+// A cutscene watched where the player stands ([Cinematics] worldWatch, the three games; 2026-12-04, the owner's goal "total
+// immersion": cinematics the player is in). A provisional moment that turns out not to be one (no track walks Shepard: a ship
+// lands, an enemy walks in, the others act) went to the 3D screen; with the key on it is held in first person instead: the view
+// the player's where they stood, the stick walking, the scene's camera ignored. Never with Shepard's pawn hidden (no place for
+// the player) nor while a matinee of the acted-on table plays; a camera filming far off is the remote-shot rule's (the screen).
+bool WatchCutscene(bool watchOn, bool shepardHidden, bool actedOn);
 Provisional StepProvisional(bool trackMoved, bool cameraOfItsOwn, double sinceSwitchS, double graceS = 0.25, double maxS = 6.0);
 
 // Seats for the pairs (research/69 item 7, "Seats for the pairs", 2026-11-11). Who talks to whom: a line's two ends as the
@@ -319,6 +325,8 @@ struct PresenceFacts {
     bool ownerInSight = true;    // a clear line between them
     int others = 0;              // the conversation's people but Shepard (the owner, speakers, listeners, found actors)
     int othersHidden = 0;        // of them, those hidden (the actor or its body)
+    double nearestShownUnits = -1.0;  // Shepard to the nearest of them shown (flat); below 0: none shown or not measured
+    bool nearestShownInSight = false; // a clear line to that one
 };
 enum class Presence : std::uint8_t {
     Here,           // a place for the player: first person
@@ -333,6 +341,11 @@ enum class Presence : std::uint8_t {
 // and was held in first person, its twin `procer_illusive_intro_d` out of sight and on the 3D screen (lane FIX2, research/96
 // section 8).
 Presence PresenceAtOpening(PresenceFacts const& facts, double absentUnits, double sightUnits = 0.0);
+// A conversation none of whose lines acts on the player (the presence table), left to the presence rules (the sequels'
+// worldNoPlace = presence, 2026-12-04): overheard in first person only when the rules above find a place for the player and one of
+// its people is shown within `absentUnits` (worldAbsentM, above 0) with a clear line to it. Nobody shown, or everyone far or out of
+// sight (a call, a hologram elsewhere, a scene the game's camera shows in another place): the 3D screen.
+bool OverheardHere(PresenceFacts const& facts, double absentUnits, double sightUnits = 0.0);
 char const* Name(Presence presence);
 // The conversation's key in the tables above: the object's own name, lower case, without its "_dlg"/"_d" suffix
 // ("BioConversation sta70_garrus_D.sta70_garrus_dlg" -> "sta70_garrus").

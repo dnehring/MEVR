@@ -227,7 +227,15 @@ struct Settings {
     // 2026-11-29-204442, ME2's Lazarus shuttle). 0: it stays on the 3D screen to its end (the rule before 2026-12-03).
     // [Cinematics] worldAfterLoad.
     bool afterLoad = true;
+    // A conversation in the presence table (none of its lines acts on the player: cw::NoPlaceForPlayer) is decided by the presence
+    // rules at the opening instead of the table (2026-12-04, the owner's goal "total immersion"): one whose people stand near and in
+    // sight is overheard where the player stands, first person; a call, a hologram or a scene elsewhere still goes to the 3D screen.
+    // [Cinematics] worldNoPlace = screen (the table, the rule before) | presence. `mevr convo noplace screen|presence|auto`.
+    bool noPlacePresence = false;
+    bool watch = false;  // [Cinematics] worldWatch: a cutscene with no track for Shepard watched in first person (cw::WatchCutscene)
 };
+std::optional<bool> gWatchOverride;       // `mevr convo watch on|off|auto` over [Cinematics] worldWatch
+std::optional<bool> gNoPlaceOverride;     // `mevr convo noplace screen|presence|auto` over [Cinematics] worldNoPlace
 std::optional<bool> gStartPlaceOverride;  // `mevr convo startplace player|scene|auto` over [Cinematics] worldStartPlace
 std::optional<bool> gSeatAtMarkOverride;  // `mevr convo seatmark on|off|auto` over [Cinematics] worldSeatAtMark
 std::optional<double> gAbsentSightOverride;  // `mevr convo absentsight <m>|auto` over [Cinematics] worldAbsentSightM (units)
@@ -314,6 +322,13 @@ struct Conversation {
     // (`handedOver`: under a dip, the opening a Cut to his place); `afterLoadWhy` the last wait's reason (logged when it changes).
     bool guardOnly = false;
     bool handedOver = false;
+    // In the presence table but left to the presence rules (worldNoPlace = presence): held only when one of its people is shown
+    // within worldAbsentM and in sight at the opening (cw::OverheardHere).
+    bool noPlaceStrict = false;
+    // Sent to the screen with its people hidden at the opening (ME3's stunt actors: Balak's soldier, Donnelly, 2026-12-04): their
+    // hidden state read again 3 s and 8 s in, to learn whether the line matinees show them later (a false screen). A measure only.
+    std::uint64_t hiddenRecheckMs = 0;
+    int hiddenRechecks = 0;
     std::string afterLoadWhy;
     bool placed = false;         // the player's place taken
     bool early = false;          // held at the view on foot while the opening settles (published, not placed yet)
@@ -602,6 +617,12 @@ void RefreshSettings() {
     }
     gSettings.seatAtMark = gSeatAtMarkOverride.value_or(metres(L"worldSeatAtMark", 1.0, 0.0, 1.0) != 0.0);
     gSettings.afterLoad = metres(L"worldAfterLoad", 1.0, 0.0, 1.0) != 0.0;
+    gSettings.watch = gWatchOverride.value_or(metres(L"worldWatch", 0.0, 0.0, 1.0) != 0.0);
+    {
+        wchar_t word[16] = {};
+        vr::settings_file::String(L"Cinematics", L"worldNoPlace", L"screen", word, static_cast<DWORD>(std::size(word)), path.c_str());
+        gSettings.noPlacePresence = gNoPlaceOverride.value_or(std::wstring_view(word) == L"presence");
+    }
     // ME1's walking keys and limits (game/ConversationWorld's LoadSettings: worldMove 0..1, worldMoveLeashM 0..20, worldMoveSpeedMS
     // 0.2..4, worldMoveClearM 0..3, worldMoveTriggers 0..1); hard-coded on the sequels until research/97.
     gSettings.move = metres(L"worldMove", 1.0, 0.0, 1.0) != 0.0;
@@ -2627,6 +2648,7 @@ std::optional<ue3::Vector> TrackEnd(void const* track, void const* instance) {
 // The counts of this session (the lane's report): held in first person, left on the 3D screen and why.
 unsigned gMomentsHeld = 0;
 unsigned gMomentsNoTrack = 0;
+unsigned gMomentsWatched = 0;  // ... of them watched in first person (worldWatch)
 unsigned gMomentsHidden = 0;
 unsigned gMomentsNotFromView = 0;
 unsigned gMomentsRemote = 0;  // remote shots sent to the 3D screen (ME1's DeclineRemote)
@@ -3009,6 +3031,20 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
             if (gSettings.dofOff) gDof.Off("a moment held in the world (the matinee's camera focuses for its own shot)");
             break;
         case cw::Provisional::NotOne:
+            if (std::string const acted = acted_on::PlayingMatinee(kGameNumber);
+                cw::WatchCutscene(gSettings.watch, gHiddenField.ReadBool(pawn).value_or(false), !acted.empty())) {
+                // A cutscene with no track for Shepard, watched where the player stands (worldWatch, 2026-12-04): the view stays the
+                // player's, the stick walks; a camera filming far off goes to the screen by the remote-shot rule below.
+                gM.provisional = false;
+                gM.actedOnMs = now;
+                ++gMomentsHeld;
+                ++gMomentsWatched;
+                log::Info("conversation world: moment {}: no track walks Shepard ({}): watched in first person where the player stands "
+                          "(worldWatch = on; the scene's camera ignored, the stick walks)", gM.serial,
+                    cameraOfItsOwn ? "the scene's camera has the view" : "6 s");
+                if (gSettings.dofOff) gDof.Off("a cutscene watched in the world (the matinee's camera focuses for its own shot)");
+                break;
+            }
             ++gMomentsNoTrack;
             log::Info("conversation world: moment {}: no track walks Shepard ({}): a cutscene for the 3D screen", gM.serial,
                 cameraOfItsOwn ? "the scene's camera has the view" : "6 s");
@@ -3518,6 +3554,20 @@ void StepAfterLoad(ue3::Object* controller, std::uint64_t now) {
         gC.serial, facts.sinceOpenS, facts.drawnS);
 }
 
+// The scene's people but Shepard, each shown or hidden (the actor's bHidden or its mesh's HiddenGame), as the presence rules see
+// them; `hidden` counts the hidden ones.
+std::string PeopleShown(ue3::Object* conversation, ue3::Object* pawn, int* hidden = nullptr) {
+    std::string people;
+    for (ue3::Object* const actor : Speakers(conversation, ConversationPlayer(conversation))) {
+        if (actor == nullptr || actor == pawn || !ue3::runtime::IsAlive(actor) || !IsPerson(actor)) continue;
+        ue3::Object* const mesh = PersonMesh(actor);
+        bool const h = gActorHiddenRead.ReadBool(actor).value_or(false) || (mesh != nullptr && gMeshHiddenGame.ReadBool(mesh).value_or(false));
+        if (h && hidden != nullptr) ++*hidden;
+        people += std::format("{}{} {}", people.empty() ? "" : ", ", ShortName(actor), h ? "hidden" : "shown");
+    }
+    return people.empty() ? std::string("none but Shepard") : people;
+}
+
 void Tick(conversation_world::Link const& link) {
     // A tick that holds no view in the world says so to the host's floor lock (StepHeldHeight says the word when one is held).
     struct HeldWordEnd {
@@ -3639,7 +3689,9 @@ void Tick(conversation_world::Link const& link) {
         gC.skipped = !gFootSettledAtStart;
         // No place for the player in it (the generated presence table, cw::NoPlaceForPlayer): the 3D screen, by rule.
         std::string const name = ue3::runtime::FullName(ConversationData(conversation));
-        bool const noPlace = cw::NoPlaceForPlayer(name, kGameNumber);
+        bool const inTable = cw::NoPlaceForPlayer(name, kGameNumber);
+        bool const noPlace = inTable && !gSettings.noPlacePresence;
+        gC.noPlaceStrict = inTable && !noPlace;
         // Someone acts on him in one of its lines (the census's other-actor kind): held in the world until that line (ActedOnToScreen,
         // the owner 2026-12-02); the whole conversation on the 3D screen only when a line's node is not known (research/76 10.1).
         bool const actedOnAny = !noPlace && acted_on::On() && cw::OthersActOnPlayer(name, kGameNumber);
@@ -3658,6 +3710,9 @@ void Tick(conversation_world::Link const& link) {
         }
         log::Info("conversation world: conversation {} ({}) begins: {}", gC.serial, name,
             noPlace      ? "none of its lines acts on the player (the presence table): no place for the player, on the 3D screen"
+            : gC.noPlaceStrict && !gC.skipped
+                ? "none of its lines acts on the player (the presence table): held for the presence rules at the opening "
+                  "(worldNoPlace = presence: overheard where the player stands when one of its people is near and in sight)"
             : actedOn    ? "someone acts on Shepard in one of its lines (the acted-on table, the census's other-actor kind: a kiss, a "
                            "hug, a blow, a grab, a fall): on the 3D screen, the whole conversation"
             : gC.skipped ? (gSettings.afterLoad ? "the game opened it around a load (not 3 s on foot before it): on the 3D screen until "
@@ -3666,6 +3721,13 @@ void Tick(conversation_world::Link const& link) {
                          : "shown in the world, first person");
     }
     if (gC.skipped && gC.guardOnly && !gC.byHand) StepAfterLoad(controller, now);
+    if (gC.skipped && gC.hiddenRecheckMs != 0 && now >= gC.hiddenRecheckMs) {
+        int hidden = 0;
+        std::string const people = PeopleShown(conversation, gShepardPawn, &hidden);
+        log::Info("conversation world: conversation {}: its people {:.1f} s in, after a screen for hidden people: {} ({})", gC.serial,
+            static_cast<double>(now - gC.startMs) / 1000.0, people, hidden == 0 ? "everyone shown now: the screen was early" : "still hidden");
+        gC.hiddenRecheckMs = ++gC.hiddenRechecks < 2 ? now + 5000 : 0;
+    }
     if (gC.skipped) return;
     // The director's lighting withheld from the conversation's first tick (game/SceneLighting): each line's lighting key falls at
     // its start, and switched off once the player was placed (1.7 s in) the first line's light had been set and stayed.
@@ -3741,7 +3803,7 @@ void Tick(conversation_world::Link const& link) {
         // The run-time presence rules, once the stage has placed everyone (cw::PresenceAtOpening: ME1's two from its Begin, and
         // the owner's rule (a) of 2026-11-20: every one of the scene's people but Shepard hidden, ME3's Khalisah interview and the
         // video calls): no place for the player, the 3D screen ([Cinematics] worldAutoScreen = on, ME1's key; log: logged only).
-        if (gSettings.autoScreen != 0) {
+        if (gSettings.autoScreen != 0 || gC.noPlaceStrict) {
             cw::PresenceFacts presence;
             presence.shepardHidden = gActorHiddenRead.ReadBool(pawn).value_or(false);
             ue3::Object* const owner = gOwner.Read<ue3::Object*>(conversation).value_or(nullptr);
@@ -3760,9 +3822,45 @@ void Tick(conversation_world::Link const& link) {
                 ++presence.others;
                 if (hidden) ++presence.othersHidden;
                 people += std::format("{}{} {}", people.empty() ? "" : ", ", ShortName(actor), hidden ? "hidden" : "shown");
+                // The nearest shown one, for a conversation of the presence table (worldNoPlace = presence: overheard or the screen).
+                if (!hidden && gC.noPlaceStrict) {
+                    if (auto const at = player::Location(actor)) {
+                        double const units = Distance(*pawnAt, *at);
+                        if (presence.nearestShownUnits < 0.0 || units < presence.nearestShownUnits) {
+                            presence.nearestShownUnits = units;
+                            presence.nearestShownInSight = LineOfSight(pawn, ue3::Vector{pawnAt->x, pawnAt->y, pawnAt->z + 60.0f},
+                                ue3::Vector{at->x, at->y, at->z + 60.0f});
+                        }
+                    }
+                }
             }
             cw::Presence const verdict = cw::PresenceAtOpening(presence, gSettings.absentUnits, gSettings.absentSightUnits);
-            if (verdict == cw::Presence::Here) {
+            // A conversation that never places Shepard (the presence table), let into the world by worldNoPlace = presence: the player
+            // overhears it where they stand only with one of its people shown near and in sight; else the 3D screen, as the table's.
+            if (gC.noPlaceStrict && !gC.byHand && !cw::OverheardHere(presence, gSettings.absentUnits, gSettings.absentSightUnits)) {
+                log::Info("conversation world: conversation {}: no place for the player in this scene (a conversation that never places "
+                          "Shepard, nobody of it near and in sight: worldNoPlace = presence; its people: {}; the nearest shown {}): on the "
+                          "3D screen",
+                    gC.serial, people.empty() ? std::string("none but Shepard") : people,
+                    presence.nearestShownUnits < 0.0 ? std::string("none")
+                                                     : std::format("{:.1f} m away, {}", presence.nearestShownUnits / 100.0,
+                                                           presence.nearestShownInSight ? "in sight" : "out of sight"));
+                gC.skipped = true;
+                gC.guardOnly = false;
+                gC.early = false;
+                if (presence.othersHidden > 0) gC.hiddenRecheckMs = now + 3000;
+                ++gPresenceScreens;
+                PublishOff(link);
+                return;
+            }
+            if (gC.noPlaceStrict) {
+                log::Info("conversation world: conversation {}: overheard where the player stands (a conversation that never places "
+                          "Shepard, worldNoPlace = presence; the nearest shown {:.1f} m away, in sight)",
+                    gC.serial, presence.nearestShownUnits / 100.0);
+            }
+            if (gSettings.autoScreen == 0) {
+                // worldAutoScreen = off: the presence rules' own verdict is not asked
+            } else if (verdict == cw::Presence::Here) {
                 log::Info("conversation world: conversation {}: the presence rules at the opening: {} (its people: {})", gC.serial,
                     cw::Name(verdict), people.empty() ? std::string("none but Shepard") : people);
             } else {
@@ -3782,7 +3880,11 @@ void Tick(conversation_world::Link const& link) {
                                 : "logged only, held in the world (worldAutoScreen = log)");
                 if (screen) {
                     gC.skipped = true;
+                    // The presence rules' screen, not the load guard's: worldAfterLoad never hands it back (2026-12-04: a handed-over
+                    // call 284 m off went world, screen, world... every tick, 470 times in the headset tour's ME2 runs of 2026-12-03).
+                    gC.guardOnly = false;
                     gC.early = false;  // the 3D screen's: no handover into a GUI screen after it
+                    if (verdict == cw::Presence::OthersHidden) gC.hiddenRecheckMs = now + 3000;
                     ++gPresenceScreens;
                     PublishOff(link);
                     return;
@@ -4249,6 +4351,33 @@ std::string Console(std::string_view args) {
             gSettings.absentSightUnits > 0.0 ? std::format("{:.0f} m", gSettings.absentSightUnits / 100.0) : std::string("none (the trace alone)"),
             gAbsentSightOverride ? "mevr convo absentsight" : "[Cinematics] worldAbsentSightM", gSettings.absentUnits / 100.0,
             gPresenceScreens);
+    }
+    if (a.rfind("watch", 0) == 0) {
+        // `mevr convo watch on|off|auto`: a cutscene with no track for Shepard watched in first person ([Cinematics] worldWatch).
+        std::string v = a.substr(5);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "on" || v == "off") gWatchOverride = v == "on";
+        if (v == "auto") gWatchOverride.reset();
+        gSettingsMs = 0;
+        RefreshSettings();
+        return std::format("conversation world: worldWatch {} ({}): a cutscene with no track for Shepard {} ({} watched, {} to the screen "
+                           "this session)",
+            gSettings.watch ? "on" : "off", gWatchOverride ? "mevr convo watch" : "[Cinematics] worldWatch",
+            gSettings.watch ? "watched in first person where the player stands" : "on the 3D screen", gMomentsWatched, gMomentsNoTrack);
+    }
+    if (a.rfind("noplace", 0) == 0) {
+        // `mevr convo noplace screen|presence|auto`: the presence table's conversations (Shepard never placed) on the 3D screen, or
+        // overheard in first person when one of their people is shown near and in sight ([Cinematics] worldNoPlace, 2026-12-04).
+        std::string v = a.substr(7);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "screen" || v == "presence") gNoPlaceOverride = v == "presence";
+        if (v == "auto") gNoPlaceOverride.reset();
+        gSettingsMs = 0;
+        RefreshSettings();
+        return std::format("conversation world: worldNoPlace {} ({}): the conversations that never place Shepard {}",
+            gSettings.noPlacePresence ? "presence" : "screen", gNoPlaceOverride ? "mevr convo noplace" : "[Cinematics] worldNoPlace",
+            gSettings.noPlacePresence ? "overheard where the player stands when one of their people is near and in sight, else the 3D screen"
+                                      : "on the 3D screen");
     }
     if (a.rfind("circle", 0) == 0 || a.rfind("squad", 0) == 0) {
         bool const circle = a.rfind("circle", 0) == 0;

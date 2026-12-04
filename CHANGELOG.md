@@ -7,6 +7,14 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **First-person conversations, Mass Effect 2 and 3: a call from someone far away no longer flickers between the 3D screen and
+  first person.** A conversation the game opened right after a cutscene or load, whose speaker turned out to be far away (the
+  Illusive Man's call after Veetor), was handed into first person and sent back to the screen on every frame for as long as it
+  played. It now stays on the screen.
+- **First-person scenes: two experiments, off by default.** `[Cinematics] worldWatch = 1` (all three games) lets a cutscene in
+  which Shepard doesn't move (an enemy's entrance, a ship landing, the others acting) play around the player where they stand
+  instead of on the 3D screen. `[Cinematics] worldNoPlace = presence` (Mass Effect 2 and 3) lets a conversation the game never
+  places Shepard in be overheard in first person when one of its people stands near and in sight.
 - **First-person conversations, all three games: people who walk into a scene now really walk, never on the spot.** A character
   whose line starts with a walk is moved to where the scene sends them in step with their own walk, turning onto the way and
   ending facing as the scene has them. One with nowhere to go stands still until the walk is over instead of stepping in place,

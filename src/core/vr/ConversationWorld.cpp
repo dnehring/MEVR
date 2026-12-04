@@ -213,6 +213,10 @@ Provisional StepProvisional(bool trackMoved, bool cameraOfItsOwn, double sinceSw
     return cameraOfItsOwn || sinceSwitchS > maxS ? Provisional::NotOne : Provisional::Wait;
 }
 
+bool WatchCutscene(bool watchOn, bool shepardHidden, bool actedOn) {
+    return watchOn && !shepardHidden && !actedOn;
+}
+
 std::vector<TalkPair> CountPairs(std::vector<LineEnds> const& lines) {
     std::vector<TalkPair> pairs;
     for (LineEnds const& line : lines) {
@@ -1784,6 +1788,11 @@ Presence PresenceAtOpening(PresenceFacts const& facts, double absentUnits, doubl
     if (absentUnits > 0.0 && facts.ownerUnits > absentUnits && !inSight) return Presence::ShepardAbsent;
     if (facts.others > 0 && facts.othersHidden >= facts.others) return Presence::OthersHidden;
     return Presence::Here;
+}
+
+bool OverheardHere(PresenceFacts const& facts, double absentUnits, double sightUnits) {
+    if (PresenceAtOpening(facts, absentUnits, sightUnits) != Presence::Here) return false;
+    return absentUnits > 0.0 && facts.nearestShownUnits >= 0.0 && facts.nearestShownUnits <= absentUnits && facts.nearestShownInSight;
 }
 
 char const* Name(Presence presence) {

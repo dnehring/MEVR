@@ -254,6 +254,7 @@ ue3::FieldRef gConvCameraFov{"SFXGame.BioCameraBehaviorConversation", "CAMERA_FO
 // this session's counts, and a cutscene declined for the screen until its cinematic mode ends.
 unsigned gActedOnConversations = 0;
 unsigned gActedOnMoments = 0;
+unsigned gMomentsWatched = 0;  // cutscenes with no track for Shepard held in first person (worldWatch)
 bool gActedOnDeclined = false;
 // A remote shot (research/69 item 46): a cutscene filmed somewhere the player is not stays on the 3D screen until it ends.
 bool gRemoteDeclined = false;
@@ -401,6 +402,9 @@ struct Settings {
     // withheld (walk) the ceremony never began for a player who had not walked far enough: the track carries Shepard
     // through the trigger that streams the council's chunk in, and the event that starts the ceremony is fired once.
     bool momentView = true;
+    // A cutscene with no track for Shepard, watched where the player stands (worldWatch = 1, cw::WatchCutscene; off by default
+    // until the owner's yes, 2026-12-04): held in first person instead of the 3D screen.
+    bool watch = false;
     // While the view is away from Shepard's pawn (a scripted walk, a walk-in by the view) his body is drawn where the player
     // stands, not hidden (worldBody = player | hidden): the body follower slides his bones there (BodyAway). The owner,
     // 2026-11-10: no body for a whole walk "will be very immersion breaking".
@@ -607,6 +611,7 @@ void RefreshSettings() {
         s.momentCarry = w == "carry";
         s.momentView = w == "view";
     }
+    s.watch = number("worldWatch", 0.0f, 0.0f, 1.0f) != 0.0f;
     if (auto const text = ini::Get(loaded.file, "Cinematics", "worldBody")) {
         s.bodyWithPlayer = ini::Lower(ini::Trim(*text)) != "hidden";
     }
@@ -7820,8 +7825,21 @@ bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t>
                 : gSettings.momentView ? "the track moves his pawn, hidden; the view is the player's and walks to him"
                 : "its move of him is withheld, the stick walks him");
         } else if (step == cw::Provisional::NotOne) {
-            EndMomentView(link, gOwnCamera ? "a camera of the scene's own took the view" : "6 s without one", true);
-            return false;
+            std::string const acted = acted_on::PlayingMatinee(1);
+            bool const hidden = gActorHidden.ReadBool(pawn).value_or(false);
+            if (!cw::WatchCutscene(gSettings.watch, hidden, !acted.empty())) {
+                if (gSettings.watch) {
+                    log::Info("moment: no track walks Shepard, and the cutscene is not watched in first person ({}): the 3D screen",
+                        hidden ? "Shepard's pawn is hidden" : "someone acts on him: " + acted);
+                }
+                EndMomentView(link, gOwnCamera ? "a camera of the scene's own took the view" : "6 s without one", true);
+                return false;
+            }
+            gMoment.provisional = false;
+            gMoment.actedOnMs = now;
+            ++gMomentsWatched;
+            log::Info("moment: no track walks Shepard ({}): watched in first person where the player stands (worldWatch = 1; the scene's "
+                      "camera ignored, the stick walks)", gOwnCamera ? "a camera of the scene's own has the view" : "6 s");
         }
     }
     // Held: a matinee where someone acts on him that starts later in the cutscene ends the hold for the 3D screen.

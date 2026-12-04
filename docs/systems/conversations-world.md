@@ -1032,3 +1032,51 @@ keep "first person until the acted-on line", then the 3D screen.
   down "close, but we were clipping" (the eye beside the head, the stand-in's head shown), and the closing lines were on the 3D
   screen. Built since: the facing and eye from the face, the stand-in's head hidden. Open: Liara's finale's stand-in (its census
   binding is empty).
+
+## The presence rules end the after-load handover (the sequels; 2026-12-04)
+
+- **The fault**: a conversation the load guard left on the 3D screen and `worldAfterLoad` handed into the world ran the opening's
+  presence rules, which sent it back to the screen (`gC.skipped`) without clearing `gC.guardOnly`, so `StepAfterLoad` handed it
+  over again on the next tick: world, screen, world... every tick while it played. Seen as 470 pairs of `the world is settled ...:
+  from the 3D screen into the world` and `no place for the player in this scene (...the owner 284.4 m away...)` in the headset
+  tour's ME2 runs of 2026-12-03 (`profre_illusive_d`, the Illusive Man's call after Veetor's door), found by
+  `tools/scene-coverage.py`'s first read of the logs.
+- **The rule**: the presence rules' screen clears `gC.guardOnly` (game/SequelConversationWorld, the opening): a conversation they
+  send to the screen stays there, as one they send at the begin always did.
+- **Check**: `python -I tools/scene-coverage.py --log <LE2MEVR.log> --game LE2` counts such a conversation `flat` once; the log has
+  one `the world is settled` line and one `no place for the player` line for it.
+
+## Overheard where the player stands: the presence table to the presence rules (the sequels; 2026-12-04, `worldNoPlace`)
+
+- **What**: the sequels' presence table (`cw::NoPlaceForPlayer`, `core/vr/ConversationPresence.inc`: conversations none of whose
+  line matinees has a Player actor, so Shepard is never placed; ME2 109 of 581, ME3 156 of 757 by the census) went to the 3D
+  screen by rule. `[Cinematics] worldNoPlace = screen | presence` (default `screen`; `mevr convo noplace screen|presence|auto`):
+  `presence` holds them for the run-time rules at the opening instead, where the player stands (nothing places Shepard), first
+  person only when `cw::OverheardHere` agrees: the presence rules find a place for the player (`cw::PresenceAtOpening` is `Here`)
+  and the nearest of the scene's people shown (flat) stands within `worldAbsentM` (15 m) with a clear line to it (the trace at
+  0.6 m above both). Else the 3D screen: nobody shown, everyone far or behind a wall (a call, a hologram elsewhere, a scene the
+  game's camera films in another place). Not the player's default until the owner's yes.
+- **Logs**: the begin line `held for the presence rules at the opening (worldNoPlace = presence ...)`; then `overheard where the
+  player stands (... the nearest shown N m away, in sight)` or `no place for the player in this scene (a conversation that never
+  places Shepard, nobody of it near and in sight: worldNoPlace = presence; its people: ...; the nearest shown ...): on the 3D
+  screen`. Counted with the presence rules' screens (`gPresenceScreens`). A screen for hidden people (this one, or the presence
+  rules' everyone hidden) reads the scene's people again 3 s and 8 s in: `its people N s in, after a screen for hidden people:
+  ... (still hidden | everyone shown now: the screen was early)`, a measure only.
+- **Tests**: `tests/ConversationWorldTests.cpp` (`OverheardHere`: nobody measured, no clear line, worldAbsentM 0, past it,
+  everyone hidden). The game: research/114 section 10.
+
+## Cutscenes watched where the player stands (all three games; 2026-12-04, `worldWatch`)
+
+- **What**: a cutscene that begins from the player's own view is held as a provisional moment until a track moves Shepard
+  (`cw::StepProvisional`); when none does (6 s, or a camera of the scene's own takes the view after 0.25 s: an enemy's entrance,
+  a ship landing, the others acting) it went to the 3D screen. `[Cinematics] worldWatch = 0 | 1` (default 0; the sequels' `mevr
+  convo watch on|off|auto`): 1 holds it in first person instead (`cw::WatchCutscene`): the view stays the player's where they
+  stood, the stick walks and turns as in any moment, the scene's camera is ignored. Never with Shepard's pawn hidden or while a
+  matinee of the acted-on table plays; a camera filming past `worldRemoteShotM` goes to the screen by the remote-shot rule as in
+  any held moment. `game/ConversationWorld` (ME1, `moment: no track walks Shepard (...): watched in first person`) and
+  `game/SequelConversationWorld` (`moment N: no track walks Shepard (...): watched in first person where the player stands`).
+- **Reach, by the game files** (`tools/cutscene-census.py` over the hands census, research/85's rules; flavour and story kinds,
+  near shots, no player track): ME1 58 cutscenes (14 min), ME2 166 (27 min), ME3 546 (148 min; the sequels' Shepard binding is
+  undercounted, so these are upper bounds). In every log on the dev machine on 2026-12-04 no cutscene reached the no-track step
+  (the sequels' 53 cutscenes not from the player's view were load transitions), so it is unit-tested and built, not yet seen in
+  the game.

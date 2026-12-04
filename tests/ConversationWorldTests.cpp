@@ -228,7 +228,28 @@ void TestSetPieces() {
         f.ownerInSight = true;  // far but in sight: ME1 keeps it in the world
         CHECK(cw::PresenceAtOpening(f, 1500.0) == cw::Presence::Here);
         CHECK(std::string(cw::Name(cw::Presence::OthersHidden)).find("hidden") != std::string::npos);
+        // A conversation of the presence table left to the presence rules (worldNoPlace = presence, 2026-12-04): overheard only
+        // with one of its people shown near and in sight.
+        f = {};
+        f.ownerUnits = 300.0;
+        f.others = 2;
+        CHECK(!cw::OverheardHere(f, 1500.0, 4000.0));  // nobody measured
+        f.nearestShownUnits = 400.0;
+        CHECK(!cw::OverheardHere(f, 1500.0, 4000.0));  // near, no clear line (a wall, another room)
+        f.nearestShownInSight = true;
+        CHECK(cw::OverheardHere(f, 1500.0, 4000.0));
+        CHECK(!cw::OverheardHere(f, 0.0, 4000.0));     // worldAbsentM 0: no distance to judge by, the screen
+        f.nearestShownUnits = 2500.0;                  // in sight but past worldAbsentM (a hologram across a hall)
+        CHECK(!cw::OverheardHere(f, 1500.0, 4000.0));
+        f.nearestShownUnits = 400.0;
+        f.othersHidden = 2;                            // everyone hidden: the presence rules' screen wins
+        CHECK(!cw::OverheardHere(f, 1500.0, 4000.0));
     }
+    // A cutscene with no track for Shepard watched where the player stands (worldWatch, 2026-12-04).
+    CHECK(cw::WatchCutscene(true, false, false));
+    CHECK(!cw::WatchCutscene(false, false, false));  // the key off: the 3D screen, as before
+    CHECK(!cw::WatchCutscene(true, true, false));    // Shepard hidden: no place for the player
+    CHECK(!cw::WatchCutscene(true, false, true));    // someone acts on him: the screen
     CHECK(cw::IsStagedScene("sta90_council_saren") && cw::IsStagedScene("sta90_council_spectre_induction"));
     // The council shown as the walk with Anderson begins (research/69 item 36): by the moment's move track, its own matinee only.
     {

@@ -288,3 +288,85 @@ What it says:
    his head with the controllers still, at 41.7 s and 47.6 s, on a line), where research/98 section 11.3 had the scene clean 3 of
    3 on 2026-11-29. Not yet known whether the seat's work since (research/76 section 11) or the 5 s pace's cuts brought it; an
    A/B of the scene at the two commits (or at full pace) answers it. Open.
+
+## 10. Coverage: how much of the game is first person (2026-12-04)
+
+The owner's goal of 2026-12-04 ("as many first person experiences possible ... I would rather have an 85% good first person than
+100% quality in flat"; then "total immersion") needs a number, so every change can say what it moved.
+
+### 10.1 The measure (`tools/scene-coverage.py`, ctest `mevr-scene-coverage`)
+
+Each conversation's outcome from the mod's own log lines (ME1's `convo:`, the sequels' `conversation world:`): **first person**
+throughout, **flat, then first** (the after-load handover), **first, then flat** (an acted-on line), **flat** with its reason;
+seconds split at the switch; the presence rules within 3 s of the begin count as flat; a world/screen loop counted once.
+`harvest()` files every ended conversation once into `%LOCALAPPDATA%\MEVR\coverage\outcomes.jsonl` (keyed by the log's first line
+and the serial), the script runs' session copies first; the game folder's log is skipped while a run holds the lock (it is that
+run's: a script run's Khalisah was filed as the owner's play once before this rule). `report()` splits the owner's play from the
+script runs:
+
+    python -I tools/scene-coverage.py --games LE1,LE2,LE3 [--source play|runs|all] [--since <date>] [--top N] [--json]
+    python -I tools/scene-coverage.py --log <LEnMEVR.log> --game LEn          one log, not filed
+
+| Game | The owner's play | Script runs |
+|---|---|---|
+| ME1 | 37 of 37 first person (one until an acted-on line), 100% of 14 min | 35 of 36, 97% of 19 min |
+| ME2 | 1 of 1 | 48 of 50 (2 after the load handover), 99% of 40 min |
+| ME3 | 0 of 3 (the prologue's `proear_*` on 2026-12-02, "opened around a load", before `worldAfterLoad`) | 16 of 24, 61% of 15 min |
+
+**By rule** (the census's verdicts, every scene the game plays in its conversation mode): ME1 296 of 309 first person; ME2 468 of
+581 (109 the presence table, 4 acted on as a whole); ME3 599 of 757 (156 the presence table, 2 acted on as a whole).
+`tools/sequel-scene-census.py` gained the `actedon` verdict for the table's whole-scene rows (`{n, "key", -1, -1}`: a line whose
+node isn't known) and `actedOnLine` for the rest, which stay `world` (first person until the line).
+
+### 10.2 What the first read found and fixed
+
+**The after-load ping-pong** (ME2, 470 pairs in the headset tour's runs of 2026-12-03): the presence rules sent a handed-over
+conversation back to the screen without clearing the load guard's flag, so the handover took it again every tick (the Illusive
+Man's call after Veetor's door). Fixed: the presence rules' screen ends the handover (docs/systems/conversations-world.md "The
+presence rules end the after-load handover").
+
+### 10.3 The acted-on scenes in the game (`tools/scene-reach.ps1`, 2026-12-04 00:51-01:09)
+
+- ME3 `citprs_khalisah2_d` (a whole-scene row): `someone acts on Shepard in one of its lines ...: on the 3D screen, the whole
+  conversation`, as built.
+- ME3 `citprs_batmil_balak_d` (the line toward entry 2): never reached its line; the presence rules sent it to the screen 0.35 s
+  in, both its stunt actors hidden (`SFXStuntActor_3 hidden, SFXStuntActor_0 hidden`), the owner 1.8 m away in sight.
+- ME2 `omghub_watchingthug_d`: started in the world, first person; the save's plot took another path before the touch.
+  `omghub_shisk_d`: the approach stuck at a door. Next candidates with the touch on the first line: `twrmwa_addict_d`,
+  `arvlvl1_kenson_d` (E0), `omggra_garrus_finale_d` (R0, R1), `endgm2_huddle_02a_d` (R1).
+
+### 10.4 Two levers built behind keys (off until the owner's yes)
+
+**`[Cinematics] worldNoPlace = presence`** (the sequels): the presence table's conversations held for the run-time rules instead
+of the screen by rule, first person only when `cw::OverheardHere` agrees (a place for the player and one of the scene's people
+shown within `worldAbsentM`, in sight). **`[Cinematics] worldWatch = 1`** (all three games): a cutscene from the player's view
+with no track for Shepard watched in first person instead of the screen (`cw::WatchCutscene`). Their reach by the game files:
+the presence table is ME2 109 and ME3 156 conversations; the no-track cutscenes (`tools/cutscene-census.py`, research/85's rules,
+flavour and story, near shots) ME1 58 (14 min), ME2 166 (27 min), ME3 546 (148 min; upper bounds on the sequels, whose Shepard
+binding the census undercounts). In every log on the machine no cutscene reached the no-track step yet (the sequels' 53
+cutscenes "not from the player's own view" were all load transitions), so `worldWatch` is unit-tested, not seen.
+
+**`worldNoPlace = presence` in the game** (ME3, citadel-ride arrivals, `mevr convo noplace presence` after launch: the preview's
+ini is checked at launch, so a run can't add the key to it): `cithub_donnelly_recruit_d` (`SFXStuntActor_1 hidden`) and
+`cithub_engineers_recruit_d` (`SFXStuntActor_2 hidden, SFXStuntActor_1 hidden`) went to the screen 0.35 s in, nobody shown;
+`citprs_prop_director_end_a` never started (the approach blocked 1.3 m short). With Balak's soldier that is three ME3 Citadel
+scenes in a row whose every person is hidden at the opening.
+
+**Are those people shown later?** (a measure added for it, `game/SequelConversationWorld`: after a screen for hidden people the
+scene's people are read again 3 s and 8 s in, `its people N s in, after a screen for hidden people: ... (still hidden | everyone
+shown now: the screen was early)`). Rerun 01:31-01:39: Donnelly's and the engineers' stunt actors were **still hidden at 3.4 s and
+8.4 s**, and the 3D screen's picture at their first wheel (`-EyeBurst`) framed a ceiling and an empty corner: nobody in shot.
+So the presence rules read those scenes right. What the runs show is that the route fired these recruit conversations without
+their people set up (the citadel-ride fixture's plot likely doesn't show them), so they are no test of `worldNoPlace = presence`.
+Its first fair sight needs a presence-table scene whose people the level shows on the fixture's plot (ME2's `cithub_*_amb_a`
+ambient conversations on the Citadel are the next candidates). Balak's soldier is the same open question (open issues 10b).
+
+### 10.5 Where the coverage stands, and what is left
+
+Conversations are first person almost everywhere the player engages one on foot: ME1 100% of the owner's play, ME2 99% and ME3
+61% of the script runs' time (ME3's flat time is the docking ride loaded from a save straight onto its wheel, kept on the screen
+by design: holding it once stopped the load after it; the presence rules; one acted-on scene). By rule the screens left are the
+presence table (ME2 109, ME3 156: Shepard never placed, now `worldNoPlace = presence`), the acted-on lines (first person until
+the line), ME1's 13 set pieces and remote shots (the owner's), and cutscenes with no track for Shepard (now `worldWatch`).
+The owner's headset decides the two new keys; ME3's prologue (`proear_*`) under `worldAfterLoad` is the owner's to see (no
+script reaches it).
