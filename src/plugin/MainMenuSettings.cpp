@@ -19,7 +19,6 @@
 #include "plugin/OpenAlSoft.hpp"
 #include "plugin/PerfProbe.hpp"
 #include "plugin/ReportRequest.hpp"
-#include "plugin/SetupRequest.hpp"
 #include "plugin/SteamVrSmoothingRequest.hpp"
 #include "plugin/Voice.hpp"
 #else
@@ -50,6 +49,11 @@
 #include "mevr/BuildInfo.hpp"  // MEVR_GIT_COMMIT, About (generated: tools/cmake/BuildInfo.cmake)
 #include "mevr/Version.hpp"    // MEVR_VERSION, About (generated from CMake's project(VERSION))
 #include "core/vr/SettingsFile.hpp"
+#if defined(MEVR_STEREO_NGX)
+#include "core/d3d11/StereoDlss.hpp"
+#include "plugin/DepthLayer.hpp"
+#endif
+#include "plugin/SetupRequest.hpp"
 #include "engine/SettingsFile.hpp"
 
 #include <Windows.h>
@@ -296,6 +300,34 @@ void Settings::Read(menu::Values& v) {
         }
     }
     auto flag = [&](char const* key, bool value) { v.numbers[key] = value ? 1.0f : 0.0f; };
+#if defined(MEVR_STEREO_NGX)
+    auto readDlss = [&](bool ready, int width, int height, int liveW, int liveH) {
+        flag("dlss_available", true);
+        flag("dlss_ready", ready);
+        flag("dlss_foveated", dlss::FixedFoveaSupported());
+        v.texts["dlss_mode"] = ini.Text("Stereo", "dlssSr", "0");
+        v.texts["dlss_quality"] = ini.Text("Stereo", "dlssSrQuality", "0");
+        auto const session = depth_layer::SessionDlssStatus();
+        int const nextMode = std::atoi(v.texts["dlss_mode"].c_str());
+        int const nextQuality = std::atoi(v.texts["dlss_quality"].c_str());
+        auto const describe = [](int mode, int quality) -> std::string {
+            if (!mode) return "Off";
+            constexpr char const* tiers[] = {"Quality", "Performance", "Ultra Performance", "DLAA"};
+            return std::format("{} / {}", mode == 2 ? "Fixed foveated" : "Full eye", tiers[std::clamp(quality, 0, 3)]);
+        };
+        bool const differentSize = liveW && liveH && (liveW != width || liveH != height);
+        bool const pending = nextMode != session.mode || (nextMode && (nextQuality != session.quality || differentSize));
+        flag("dlss_pending", pending);
+        if (!pending) dlssConfirmRestart_ = false;
+        flag("dlss_confirm_restart", dlssConfirmRestart_);
+        v.texts["dlss_session"] = session.failed ? "This session: DLSS failed. Using the spatial renderer."
+            : !session.mode ? "This session: Off"
+            : session.producedEyes ? "Last DLSS gameplay output: " + describe(session.mode, session.quality)
+            : "This session: " + describe(session.mode, session.quality) + " selected. Waiting for a reconstructed gameplay frame.";
+        v.texts["dlss_next"] = "After restart: " + describe(nextMode, nextQuality) + " at " + ms::SizeText(width, height);
+        v.texts["dlss_restart_note"] = dlssRestartMsg_;
+    };
+#endif
     // The top bar's Leave (ME2 and ME3, research/28 "Leave"): only while the mod says the level's way out would act here.
     flag("can_leave", (GameMenuOffers() & vr::game_menu::kOfferLeave) != 0);
     // A renderer without ME1's 3D cinema screen offers only the flat screen (renderer::Caps::cineScreen; every game's has it).
@@ -536,6 +568,10 @@ void Settings::Read(menu::Values& v) {
     MELEVR::XrSession::GetResolutionStats(&resolution);
     int const recommendedW = static_cast<int>(resolution.recommendedEyeWidth);
     int const recommendedH = static_cast<int>(resolution.recommendedEyeHeight);
+#if defined(MEVR_STEREO_NGX)
+    readDlss(c.sfr2Enabled && c.applyModeResolution && !noSave_ && recommendedW > 0 && recommendedH > 0,
+        c.sfr2ResX, c.sfr2ResY, static_cast<int>(resolution.renderWidth), static_cast<int>(resolution.renderHeight));
+#endif
     v.texts["quality"] = ms::ResolutionChoice(c.sfr2ResX, c.sfr2ResY, recommendedW, recommendedH);
     v.texts["quality_text"] = ms::SizeText(c.sfr2ResX, c.sfr2ResY);
     v.texts["quality_note"] = noSave_ ? "not saved: the VR settings were reset this session (Advanced > Profiles > Save keeps it)"
@@ -579,6 +615,10 @@ void Settings::Read(menu::Values& v) {
     {
         namespace pm = vr::perf_modes;
         renderer::RenderTarget const target = renderer::GetRenderTarget();
+#if defined(MEVR_STEREO_NGX)
+        readDlss(target.settable && target.dlssStereo && target.recommendedWidth > 0 && target.recommendedHeight > 0,
+            target.width, target.height, target.liveWidth, target.liveHeight);
+#endif
         rt::Shape const shape{target.multiple, target.minAspect};
         v.texts["quality"] = rt::ResolutionChoice(shape, target.width, target.height, target.recommendedWidth,
             target.recommendedHeight);
@@ -1210,6 +1250,26 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
 #endif
     } else if (key == "upscale") {
         Put("Upscale", "method", v.Text("upscale") == "fsr" ? "fsr" : "off", true);  // plugin/Upscale re-reads it within a second
+#if defined(MEVR_STEREO_NGX)
+    } else if (key == "dlss_mode" || key == "dlss_quality") {
+        dlssConfirmRestart_ = false;
+        dlssRestartMsg_.clear();
+        std::string const mode = v.Text("dlss_mode");
+        std::string const tier = v.Text("dlss_quality");
+        if (mode != "0" && mode != "1" && !(mode == "2" && v.Flag("dlss_foveated"))) return;
+        if (mode != "0") {
+            static constexpr char const* sizes[] = {"dlss-quality", "dlss-performance", "dlss-ultra", "dlss-dlaa"};
+            if (tier.size() != 1 || tier[0] < '0' || tier[0] > '3' || !v.Flag("dlss_ready") ||
+                !SetResolution(sizes[tier[0] - '0'])) return;
+        } else if (key == "dlss_mode") {
+            // An earlier diagnostic install also enabled standalone projection jitter and guides.
+            // Clear those when returning to the spatial eye copy. SR enables both itself on startup.
+            Put("Stereo", "temporalJitter", "0", false);
+            Put("Stereo", "temporalGuides", "0", false);
+        }
+        Put("Stereo", key == "dlss_mode" ? "dlssSr" : "dlssSrQuality", key == "dlss_mode" ? mode : tier, false);
+        Flush(true);
+#endif
     } else if (key == "fsr_sharpness") {
         Put("Upscale", "sharpness", fixed(v.Number("fsr_sharpness") / 100.0f, 2), final);
     } else if (key == "fsr_denoise") {
@@ -1492,6 +1552,17 @@ void Settings::Command(std::string const& name, std::string const& argument, men
         }
     } else if (name == "manual_live") {
         if (v.Flag("manual_ready")) after_ = After::LiveAdjust;
+#if defined(MEVR_STEREO_NGX)
+    } else if (name == "dlss_restart" && v.Flag("dlss_pending")) {
+        if (dlssConfirmRestart_) {
+            Flush(true);
+            dlssRestartMsg_ = saveFailed_ ? "Couldn't save the settings. Check write access before restarting."
+                                         : setup_request::RestartGame(renderer::GameWindow());
+        }
+        dlssConfirmRestart_ = !dlssConfirmRestart_;
+    } else if (name == "dlss_cancel_restart") {
+        dlssConfirmRestart_ = false;
+#endif
 #if defined(MEVR_MENU_LE1)
     } else if (name == "steamvr_smoothing") {
         // Clicking a selected chip retries a failed request or restores a choice changed in SteamVR's dashboard.
@@ -1779,6 +1850,8 @@ void Settings::Closed() {
     MELEVR::Menu::CancelKeyCapture();
 #endif
     resetArmedMs_ = 0;
+    dlssConfirmRestart_ = false;
+    dlssRestartMsg_.clear();
     diagMsg_.clear();
     Flush(true);
 }

@@ -7,6 +7,7 @@
 
 namespace mevr::dlss {
 enum class Quality { Quality, Performance, UltraPerformance, DLAA };
+bool FixedFoveaSupported();
 struct Grid {
     UINT width, height, targetWidth, targetHeight;
     bool fixedFovea;

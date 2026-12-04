@@ -56,6 +56,9 @@ struct Payload {
     std::filesystem::path RigDir() const { return dir / L"rig"; }
     std::filesystem::path RigExe() const { return RigDir() / L"mevr-rig.exe"; }
     bool HasRig() const;
+    std::filesystem::path Dlss() const { return dir / L"dlss"; }
+    std::filesystem::path DlssAsi(GameId game) const { return Dlss() / Asi(game).filename(); }
+    bool HasDlss(GameId game) const;
 };
 
 // Install or repair the optional LE2 mission patch from the release payload.
@@ -78,6 +81,7 @@ struct Status {
     bool installed = false;      // the mod is: the manifest has a mod version or the ASI (not only settings or a pack)
     bool hasRecord = false;      // a manifest exists (perhaps only for the game settings or a pack)
     std::string installedVersion;
+    bool dlss = false;
     std::string loader;          // the manifest's
     bool gameSettings = false;
     bool texturesMarked = false;
@@ -125,6 +129,7 @@ struct InstallOptions {
     // there already from this release's recipe. A failed or stopped build never fails the install. An update
     // (preserveSettings) builds them only where they were built before.
     bool bodies = true;
+    std::optional<bool> dlss;  // Unspecified preserves the recorded choice, off on a fresh install.
     // The long steps' progress (the bodies' build: its text and percent) and the way to stop them; may be empty.
     std::function<void(std::string const&, int)> progress;
     std::atomic<bool> const* cancel = nullptr;
@@ -136,6 +141,8 @@ struct Outcome {
     std::vector<std::string> errors;
 };
 
+// Add the component to an existing matching installation without rewriting unrelated game assets.
+Outcome InstallDlssComponent(Layout const& layout, Payload const& payload, std::filesystem::path const& setup);
 Outcome Install(Layout const& layout, Payload const& payload, InstallOptions const& options);
 // `keepUserData`: MELEVR.ini, LE1MEVR.ini and the mod's logs (the renderer profiles, calibration and settings) stay for
 // a reinstall; otherwise they're deleted. `runningExe`: this setup's own path; if it's the copy in the ASI folder it's

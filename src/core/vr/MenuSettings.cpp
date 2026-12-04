@@ -246,6 +246,16 @@ std::vector<Field> const& Schema() {
         {"headset_known", Type::Flag, 0},
         {"headset_text", Type::Text, 0, "Your headset's own eye size, known once VR starts"},
         {"upscale", Type::Choice, 0, "fsr"},  // FSR 1 by default (2026-11-05): it acts only when the target is below the eye
+        {"dlss_available", Type::Flag, 0},
+        {"dlss_pending", Type::Flag, 0},
+        {"dlss_confirm_restart", Type::Flag, 0},
+        {"dlss_session", Type::Text, 0, ""},
+        {"dlss_next", Type::Text, 0, ""},
+        {"dlss_restart_note", Type::Text, 0, ""},
+        {"dlss_ready", Type::Flag, 0},
+        {"dlss_foveated", Type::Flag, 0},
+        {"dlss_mode", Type::Choice, 0, "0"},
+        {"dlss_quality", Type::Choice, 0, "0"},
         {"steamvr_runtime", Type::Flag, 0, "", 0, 1, Format::None, true},
         {"steamvr_smoothing", Type::Choice, 0, "steamvr"},
         {"steamvr_smoothing_note", Type::Text, 0, ""},
@@ -490,6 +500,13 @@ int RoundEven(float value) {
 Size HeadsetSize(std::string_view key, int recommendedWidth, int recommendedHeight) {
     if (recommendedWidth <= 0 || recommendedHeight <= 0) {
         return {};
+    }
+    if (key == "dlss-dlaa") {
+        return {recommendedWidth, recommendedHeight};
+    }
+    float const divisor = key == "dlss-quality" ? 1.5f : key == "dlss-performance" ? 2.0f : key == "dlss-ultra" ? 3.0f : 0.0f;
+    if (divisor > 0.0f) {
+        return {RoundEven(recommendedWidth / divisor), RoundEven(recommendedHeight / divisor)};
     }
     for (HeadsetChoice const& choice : HeadsetChoices()) {
         if (key == choice.key) {

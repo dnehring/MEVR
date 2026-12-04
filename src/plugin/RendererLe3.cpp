@@ -118,6 +118,8 @@ void SaveOwnSettings(char const* why) noexcept {
 RenderTarget GetRenderTarget() noexcept {
     RenderTarget t;
     t.settable = true;
+    t.dlssStereo = ME2VR::CalcViewHook::GetVrEnabled() && ME2VR::CalcViewHook::GetVrMode() == 4 &&
+                   ME2VR::CalcViewHook::GetMevrLifeSize() && ME2VR::Me2Xr::GetMevrEyeFrustum();
     unsigned fileW = 0, fileH = 0, liveW = 0, liveH = 0, recW = 0, recH = 0;
     ME2VR::D3DCapture::MevrRenderTarget(&fileW, &fileH, &liveW, &liveH);
     ME2VR::Me2Xr::MevrRecommendedEyeSize(&recW, &recH);

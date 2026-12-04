@@ -27,7 +27,7 @@ if ((Test-Path -LiteralPath $capture) -or (Test-Path -LiteralPath $OutputDirecto
 }
 $out=New-Item -ItemType Directory -Path $OutputDirectory
 $route=Join-Path $out.FullName 'route.mevrrec'
-& $Python "$toolsDir/make-walk-recording.py" $route 2 90 --plan 'stand:2,forward:3,strafe right:2,back+sweep:3,strafe left+sweep:2,stand:3' --hands view --stick 0.65 --sweep '0.55:0.14' --eye-height 1.65
+& $Python "$toolsDir/make-walk-recording.py" $route 2 90 --plan 'stand:2,forward:3,strafe right:2,back+sweep:3,strafe left+sweep:2,stand:3' --hands view --stick 0.65 --sweep '0.55:0.14' --eye-height 0 --stand-eye 1.65
 if ($LASTEXITCODE) {throw 'Could not generate the walk.'}
 $timer=[Diagnostics.Stopwatch]::new()
 $positions=@(Get-LocationSample)

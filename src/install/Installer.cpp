@@ -60,7 +60,7 @@ Outcome Error(std::string message) {
 }
 
 // Copies every file under `from` to `relativeDir` (recursively).
-bool CopyTree(Transaction& tx, fs::path const& from, std::string const& relativeDir) {
+bool CopyTree(Transaction& tx, fs::path const& from, std::string const& relativeDir, fs::path const& mainMenu = {}) {
     std::error_code ec;
     bool ok = true;
     std::vector<fs::path> files;
@@ -72,9 +72,29 @@ bool CopyTree(Transaction& tx, fs::path const& from, std::string const& relative
     std::sort(files.begin(), files.end());
     for (fs::path const& file : files) {
         std::string const rel = detect::Utf8(file.lexically_relative(from).generic_wstring());
-        ok = tx.CopyIn(file, relativeDir + "/" + rel) && ok;
+        ok = tx.CopyIn(rel == "main.rml" && !mainMenu.empty() ? mainMenu : file, relativeDir + "/" + rel) && ok;
     }
     return ok;
+}
+
+constexpr char kDlssTarget[] = "/ngx/nvngx_dlss.dll";
+constexpr char kMissingDlss[] = "The selected game's DLSS component requires the complete DLSS-enabled setup package.";
+
+bool InstallDlssRuntime(Transaction& tx, Payload const& payload) {
+    return tx.Data().dlss
+        ? tx.CopyIn(payload.Dlss() / "nvngx_dlss.dll", tx.Where().Paths().asi + kDlssTarget, false, "dlss")
+        : tx.RemoveContent("dlss");
+}
+
+bool FinishDlssSwitch(Transaction& tx, Payload const& payload) {
+    auto const& p = tx.Where().Paths();
+    bool const enabled = tx.Data().dlss;
+    auto const host = enabled ? payload.DlssAsi(tx.Where().game) : payload.Asi(tx.Where().game);
+    auto const menu = (enabled ? payload.Dlss() : payload.Menu()) / "main.rml";
+    if (!tx.CopyIn(host, p.modAsi) || !tx.CopyIn(menu, p.asi + "/menu/main.rml") || !InstallDlssRuntime(tx, payload))
+        return false;
+    tx.Data().dlssChangePending = false;
+    return tx.Save();
 }
 
 constexpr char kAside[] = ".mevr-off";  // Halcyon's upstream DLLs moved aside: dxgi.dll.mevr-off
@@ -508,6 +528,12 @@ bool Payload::HasAudio() const {
     return fs::exists(Audio() / L"soft_oal.dll", ec);
 }
 
+bool Payload::HasDlss(GameId game) const {
+    std::error_code ec;
+    return fs::is_regular_file(DlssAsi(game), ec) && fs::is_regular_file(Dlss() / "nvngx_dlss.dll", ec) &&
+           fs::is_regular_file(Dlss() / "main.rml", ec);
+}
+
 bool Payload::HasRig() const {
     std::error_code ec;
     return fs::exists(RigExe(), ec) && fs::exists(RigDir() / L"plans" / L"players.jsonc", ec);
@@ -597,6 +623,7 @@ Status ReadStatus(fs::path const& root, std::string const& source, GameId game) 
         s.hasRecord = true;
         s.installed = Installed(tx);  // not when only the game settings or a pack were recorded
         s.installedVersion = tx.Data().modVersion;
+        s.dlss = tx.Data().dlss;
         s.loader = tx.Data().loader;
         s.gameSettings = tx.Data().gameSettings;
         s.pendingSettings = tx.Data().pendingSettings;
@@ -605,6 +632,7 @@ Status ReadStatus(fs::path const& root, std::string const& source, GameId game) 
         if (s.installed) {
             // What Repair would put back: a loader another tool installed since stays (Repair leaves it).
             s.needsRepair = tx.Verify();
+            if (tx.Data().dlssChangePending) s.needsRepair.emplace_back("Incomplete DLSS component change");
             if (CheckLoader(layout, tx.Data(), p.bink) == LoaderNow::Foreign) {
                 std::erase(s.needsRepair, std::string(p.bink));
             }
@@ -677,6 +705,10 @@ Outcome Install(Layout const& layout, Payload const& payload, InstallOptions con
         tx.RecordDir(p.logs);
     }
     Manifest& m = tx.Data();
+    bool const dlss = options.dlss.value_or(m.dlss);
+    if (dlss && !payload.HasDlss(layout.game)) return Error(kMissingDlss);
+    m.dlssChangePending = m.dlssChangePending || dlss != m.dlss;
+    m.dlss = dlss;
     bool const settingsAlreadyApplied = m.gameSettings;  // an update over an install whose game settings are on
     if (!options.preserveSettings) {
         m.modVersion = updates::kVersion;
@@ -694,9 +726,16 @@ Outcome Install(Layout const& layout, Payload const& payload, InstallOptions con
     bool ok = InstallLoader(tx, payload, bink);
     ok = ok && InstallLauncherLoader(tx, layout, payload);
     ok = ok && MoveUpstreamAside(tx, upstream);
-    ok = ok && tx.CopyIn(payload.Asi(layout.game), p.modAsi);
+    ok = ok && tx.CopyIn(dlss ? payload.DlssAsi(layout.game) : payload.Asi(layout.game), p.modAsi);
     ok = ok && CopyTree(tx, payload.Fonts(), p.asi + "/fonts");
-    ok = ok && CopyTree(tx, payload.Menu(), p.asi + "/menu");
+    ok = ok && CopyTree(tx, payload.Menu(), p.asi + "/menu", dlss ? payload.Dlss() / "main.rml" : fs::path{});
+    if (ok && (dlss || m.dlssChangePending)) {
+        ok = InstallDlssRuntime(tx, payload);
+        if (ok && m.dlssChangePending) {
+            m.dlssChangePending = false;
+            ok = tx.Save();
+        }
+    }
     // OpenAL Soft (research/69 "Real 3D audio"): only into our ASI folder; the host points the game's imports at it.
     if (spec.audio && payload.HasAudio()) {
         ok = ok && CopyTree(tx, payload.Audio(), p.asi + "/audio");
@@ -894,6 +933,25 @@ Outcome Uninstall(Layout const& layout, bool keepUserData, fs::path const& runni
     return Finish(tx, ok);
 }
 
+Outcome InstallDlssComponent(Layout const& layout, Payload const& payload, fs::path const& setup) {
+    Outcome out;
+    if (!Preflight(layout, out)) return out;
+    if (!payload.Has(layout.game) || !payload.HasDlss(layout.game)) return Error(kMissingDlss);
+    Transaction tx(layout);
+    if (!tx.Load()) return Finish(tx, false);
+    auto const& p = layout.Paths();
+    auto const current = detect::FileVersion(layout.Full(p.modAsi));
+    auto const candidate = detect::FileVersion(payload.DlssAsi(layout.game));
+    if (!Installed(tx) || !current || !candidate || current->ToString() != candidate->ToString())
+        return Error("Use Install to update this game to the matching MEVR host version first.");
+    if (!tx.CopyIn(setup, p.setupExe) || !tx.CopyIn(payload.Menu() / "setup.rml", p.asi + "/menu/setup.rml"))
+        return Finish(tx, false);
+    tx.Data().dlss = true;
+    tx.Data().dlssChangePending = true;
+    bool const ok = tx.Save() && FinishDlssSwitch(tx, payload);
+    return Finish(tx, ok);
+}
+
 Outcome Repair(Layout const& layout, Payload const& payload, std::function<void(std::string const&, int)> const& progress,
     std::atomic<bool> const* cancel) {
     Outcome out;
@@ -912,6 +970,11 @@ Outcome Repair(Layout const& layout, Payload const& payload, std::function<void(
     if (!Installed(tx)) {
         return Error("Not installed yet: use Install");
     }
+    bool const dlss = tx.Data().dlss;
+    if (dlss && !payload.HasDlss(layout.game)) return Error(kMissingDlss);
+    fs::path const host = dlss ? payload.DlssAsi(layout.game) : payload.Asi(layout.game);
+    fs::path const menu = (dlss ? payload.Dlss() : payload.Menu()) / "main.rml";
+    if (tx.Data().dlssChangePending && !FinishDlssSwitch(tx, payload)) return Finish(tx, false);
     std::error_code ec;
     bool ok = true;
     // The loader, only where it's still ours, RAD's (Steam's "verify files" put it back over ours) or missing; one
@@ -962,7 +1025,12 @@ Outcome Repair(Layout const& layout, Payload const& payload, std::function<void(
     for (std::string const& path : tx.Verify()) {
         fs::path source;
         if (path == p.modAsi) {
-            source = payload.Asi(layout.game);
+            source = host;
+        } else if (path == p.asi + "/menu/main.rml") {
+            source = menu;
+        } else if (dlss && path == p.asi + kDlssTarget) {
+            ok = InstallDlssRuntime(tx, payload) && ok;
+            continue;
         } else if (path == p.bink) {
             if (loaderOurs) {  // an older or changed build of ours: the payload's
                 source = payload.Loader();
@@ -991,7 +1059,7 @@ Outcome Repair(Layout const& layout, Payload const& payload, std::function<void(
     // saved, so it counts as installed), which the loop above never sees (Codex review 2026-11-06, install#11).
     if (tx.Data().Find(p.modAsi) == nullptr) {
         tx.Note("the mod's ASI isn't on record (an install that didn't finish): installing it");
-        ok = tx.CopyIn(payload.Asi(layout.game), p.modAsi) && ok;
+        ok = tx.CopyIn(host, p.modAsi) && ok;
     }
     auto const missingFromTree = [&](fs::path const& from, std::string const& relativeDir) {
         bool done = true;
@@ -1001,13 +1069,14 @@ Outcome Repair(Layout const& layout, Payload const& payload, std::function<void(
             }
             std::string const rel = relativeDir + "/" + detect::Utf8(entry.path().lexically_relative(from).generic_wstring());
             if (tx.Data().Find(rel) == nullptr) {
-                done = tx.CopyIn(entry.path(), rel) && done;
+                done = tx.CopyIn(rel == p.asi + "/menu/main.rml" ? menu : entry.path(), rel) && done;
             }
         }
         return done;
     };
     ok = missingFromTree(payload.Fonts(), p.asi + "/fonts") && ok;
     ok = missingFromTree(payload.Menu(), p.asi + "/menu") && ok;
+    if (dlss && !tx.Data().Find(p.asi + kDlssTarget)) ok = InstallDlssRuntime(tx, payload) && ok;
     if (spec.audio && payload.HasAudio()) {  // an install from before OpenAL Soft gets it now
         ok = missingFromTree(payload.Audio(), p.asi + "/audio") && ok;
     }

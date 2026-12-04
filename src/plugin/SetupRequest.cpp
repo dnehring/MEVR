@@ -116,6 +116,28 @@ bool Request(std::string& message) {
     return true;
 }
 
+std::string RestartGame(void* gameWindow) {
+    std::error_code ec;
+    fs::path const asi = AsiDir();
+    fs::path const setup = asi / L"MEVR-Setup.exe";
+    if (!fs::is_regular_file(setup, ec) || !gameWindow) return "Exit and relaunch the game manually.";
+    static ULONGLONG lastRequest = 0;
+    auto const now = GetTickCount64();
+    if (lastRequest && now - lastRequest < 60000) return "A restart is already pending.";
+    std::wstring command = L"\"" + setup.wstring() + L"\" --restart-game --game \"" + asi.wstring() +
+        L"\" --wait-pid " + std::to_wstring(GetCurrentProcessId()) + L" --game-window " +
+        std::to_wstring(reinterpret_cast<std::uintptr_t>(gameWindow));
+    STARTUPINFOW startup{};
+    startup.cb = sizeof startup;
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(setup.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, asi.c_str(), &startup, &process))
+        return "Couldn't start MEVR Setup. Exit and relaunch the game manually.";
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    lastRequest = now;
+    return "Restart requested. MEVR Setup will relaunch the game after it exits.";
+}
+
 void LaunchIfRequested() {
     std::error_code ec;
     if (!fs::exists(RequestFile(), ec)) {

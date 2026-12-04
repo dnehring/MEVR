@@ -21,6 +21,20 @@ Size HeadsetSize(Shape shape, std::string_view key, int recommendedWidth, int re
     if (recommendedWidth <= 0 || recommendedHeight <= 0) {
         return {};
     }
+    if (key.starts_with("dlss-")) {
+        Size const output = DlssOutputSize(shape, recommendedWidth, recommendedHeight);
+        Size const input = ms::HeadsetSize(key, output.width, output.height);
+        if (!input.width || !input.height) return {};
+        // ArmResolutionSpoof rejects smaller backbuffers. Raise both dimensions together at the floor.
+        int const minW = shape.minAspect > 0 ? 1024 : 640;
+        int const minH = shape.minAspect > 0 ? 576 : 360;
+        if (output.width < minW || output.height < minH) return {};
+        float const scale = std::max({1.f, static_cast<float>(minW) / input.width, static_cast<float>(minH) / input.height});
+        int const width = RoundToMultiple(input.width * scale, shape.multiple);
+        int height = RoundToMultiple(input.height * scale, shape.multiple);
+        if (shape.minAspect > 0) height = DlssOutputSize(shape, width, height).height;
+        return {width, height};
+    }
     for (ms::HeadsetChoice const& choice : ms::HeadsetChoices()) {
         if (key != choice.key) {
             continue;

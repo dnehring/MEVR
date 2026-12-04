@@ -2,6 +2,7 @@
 #pragma once
 
 #include "install/Http.hpp"
+#include "install/Game.hpp"
 
 #include <atomic>
 #include <filesystem>
@@ -101,7 +102,7 @@ struct InstallStep {
 // count, detect::GameRunningIn) to exit, calling `waiting` once if it has to wait. False if it still runs, or `cancel`
 // was set.
 bool WaitForGameExit(std::filesystem::path const& gameRoot, unsigned timeoutMs, std::atomic<bool> const* cancel,
-    std::function<void()> const& waiting);
+    std::function<void()> const& waiting, GameId game = GameId::LE1);
 // Installs a downloaded pack (refused while the game runs or is still exiting): unpacks the archive (MEM's
 // --unpack-archive, into %LOCALAPPDATA%\MEVR\packs\<id>, emptied first so an earlier version's files never go along), or
 // takes a .mem file as it is, writes the .mfl, points MEM at the game (--set-game-data-path) and runs --install-mods

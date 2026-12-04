@@ -10,7 +10,7 @@
 //   MEVR-Setup.exe --game <folder>         a game folder of your choice (e.g. a fake one for testing)
 //   MEVR-Setup.exe --preview <folder>      every page to PNGs, offline (no game, no window)
 //   Command line (no window; --out <file> also writes the output there):
-//     --status | --install [--quality headset|auto|performance|balanced|sharp|max|keep] [--no-settings] [--ignore-version]
+//     --status | --install [--quality headset|auto|performance|balanced|sharp|max|keep] [--dlss|--no-dlss] [--no-settings] [--ignore-version]
 //     [--source Steam] [--keep-upstream (refuse instead of moving Halcyon's MELE-VR aside)] [--no-bodies (the moving bodies
 //     aren't built)] | --uninstall [--keep-settings] [--remove-local-data] | --repair | --launch (the Launch button: SteamVR first when it's the runtime, then the game; for a
 //     desktop shortcut) | --apply-settings [--quality q] | --restore-settings
@@ -422,6 +422,19 @@ int Preview(fs::path const& output, bool warp, mevr::setup::Options const& real,
         app.Sample(shot.state);
         app.SetPage(shot.page);
         capture(shot.file, shot.bottom, false);
+        if (std::string_view(shot.file) == "install-games") {
+            mevr::install::Payload const payload{L"payload"};
+            for (auto game : mevr::install::kAllGames) {
+                if (!payload.HasDlss(game)) continue;
+                auto id = "install-dlss" + std::to_string(mevr::install::Spec(game).number);
+                auto* toggle = ui.Document()->GetElementById(id);
+                if (!toggle || !toggle->IsVisible() || toggle->IsClassSet("on")) return 1;
+                toggle->Click();
+                ui.Context()->Update();
+                if (!toggle->IsClassSet("on")) return 1;
+                // Leave it selected: the next game's checkbox must still start off.
+            }
+        }
     }
     ui.Shutdown();
     return 0;
@@ -430,6 +443,8 @@ int Preview(fs::path const& output, bool warp, mevr::setup::Options const& real,
 // ---- The command line --------------------------------------------------------------------------------------------
 struct Cli {
     std::string command;
+    DWORD restartPid = 0;
+    HWND gameWindow = nullptr;
     std::optional<fs::path> game;
     std::optional<mevr::install::GameId> forGame;  // --for
     std::optional<fs::path> payload;
@@ -456,6 +471,7 @@ struct Cli {
     mevr::install::voice::Choices voice;
     bool deep = false;
     bool noBodies = false;  // --install --no-bodies: the moving bodies aren't built (install/Bodies)
+    std::optional<bool> dlss;  // --install --dlss / --no-dlss, per game
 };
 
 // The moving bodies' build as lines: one per new stage of its text's first word, and per quarter of the whole.
@@ -654,6 +670,23 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
     return result.ok ? 0 : 1;
 }
 
+// Only close the requesting game process and its own window. A refused close or a lingering launcher
+// times out without starting a second instance. The launch then uses the ordinary Setup launch path.
+bool CloseForRestart(Cli const& cli, mevr::install::Layout const& layout) {
+    DWORD owner = 0;
+    if (!cli.restartPid || !GetWindowThreadProcessId(cli.gameWindow, &owner) || owner != cli.restartPid) return false;
+    HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, owner);
+    if (!process) return false;
+    wchar_t path[32768]{};
+    DWORD count = static_cast<DWORD>(std::size(path));
+    std::error_code ec;
+    bool const ours = QueryFullProcessImageNameW(process, 0, path, &count) &&
+        fs::equivalent(path, layout.Win64() / layout.Game().exeW, ec);
+    bool const closed = ours && PostMessageW(cli.gameWindow, WM_CLOSE, 0, 0) && WaitForSingleObject(process, 60000) == WAIT_OBJECT_0;
+    CloseHandle(process);
+    return closed && mevr::install::packs::WaitForGameExit(layout.root, 30000, nullptr, {}, layout.game);
+}
+
 int RunCli(Cli const& given) {
     Cli cli = given;
     std::string text;
@@ -749,9 +782,14 @@ int RunCli(Cli const& given) {
                 options.ignoreVersion = cli.ignoreVersion;
                 options.moveUpstreamAside = !cli.keepUpstream;
                 options.bodies = !cli.noBodies;
+                options.dlss = cli.dlss;
                 options.progress = BodiesLines(say);
                 report(mevr::install::Install(layout, *payload, options));
             }
+        } else if (cli.command == "install-dlss-component") {
+            auto payload = mevr::install::FindPayload(ExePath().parent_path());
+            if (payload) report(mevr::install::InstallDlssComponent(layout, *payload, ExePath()));
+            else { say("Run the downloaded DLSS-enabled Setup."); code = 1; }
         } else if (cli.command == "uninstall") {
             report(mevr::install::Uninstall(layout, cli.keepSettings, ExePath(), cli.removeLocalData));
         } else if (cli.command == "repair") {
@@ -775,9 +813,13 @@ int RunCli(Cli const& given) {
             }
         } else if (cli.command == "remove-bodies") {
             report(mevr::install::bodies::Remove(layout));
-        } else if (cli.command == "launch") {
+        } else if (cli.command == "launch" || cli.command == "restart-game" || cli.command == "restart-le1") {
             // The Launch button's start (SteamVR first when it's the runtime, then the game): for a desktop shortcut, and to test it.
-            if (detect::GameRunningIn(*root, game)) {
+            bool const restart = cli.command != "launch";
+            if (restart && ((cli.command == "restart-le1" && game != mevr::install::GameId::LE1) || !CloseForRestart(cli, layout))) {
+                say("Restart cancelled. Close the game and its launcher, then launch again.");
+                code = 1;
+            } else if (detect::GameRunningIn(*root, game)) {
                 say("Mass Effect is already running.");
             } else {
                 std::wstring lower = root->wstring();
@@ -793,7 +835,10 @@ int RunCli(Cli const& given) {
                     }
                 };
                 hooks.post = [&](std::string const& line, bool warning) { say(std::string(warning ? "  ! " : "  ") + line); };
-                mevr::install::launch::Result const r = mevr::install::launch::StartGameWithVr(*root, game, steam, xr.kind, xr.manifest, hooks);
+                // On restart the headset runtime is already up. Only relaunch the game.
+                mevr::install::launch::Result const r = restart
+                    ? mevr::install::launch::StartGame(*root, game, steam)
+                    : mevr::install::launch::StartGameWithVr(*root, game, steam, xr.kind, xr.manifest, hooks);
                 // Through Steam there's no pid of ours: Steam starts the launcher, which starts the game.
                 say(!r.started ? std::string("FAILED") : r.pid != 0 ? std::format("started (pid {})", r.pid) : std::string("started (through Steam)"));
                 code = r.started ? 0 : 1;
@@ -893,6 +938,9 @@ int RunCli(Cli const& given) {
             say(std::string("voice orders: ") + (v.parts.empty() ? "not installed" : parts) + (v.recorded ? "" : v.parts.empty() ? "" : " (not recorded as complete)") +
                 (v.damaged.empty() ? "" : std::format(", {} files missing or changed", v.damaged.size())) +
                 (v.dll ? "; MEVR-Voice.dll present" : "; no MEVR-Voice.dll"));
+        }
+        if (s.installed) {
+            say(std::string("DLSS Super Resolution component: ") + (s.dlss ? "installed" : "off"));
         }
         if (spec.bodies && s.installed) {
             namespace bodies = mevr::install::bodies;
@@ -1329,6 +1377,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             options.finishUpdate = true;
         } else if (a == L"--wait-pid") {
             options.waitPid = std::wcstoul(next().c_str(), nullptr, 10);
+            cli.restartPid = options.waitPid;
+        } else if (a == L"--game-window") {
+            cli.gameWindow = reinterpret_cast<HWND>(std::wcstoull(next().c_str(), nullptr, 10));
         } else if (a == L"--snapshot") {
             cli.snapshot = true;
         } else if (a == L"--perf") {
@@ -1350,6 +1401,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             cli.voice.llm = false;
         } else if (a == L"--deep") {
             cli.deep = true;
+        } else if (a == L"--dlss" || a == L"--no-dlss") {
+            cli.dlss = a == L"--dlss";
         } else if (a == L"--no-bodies") {
             cli.noBodies = true;
         } else if (a == L"--install-pack") {
@@ -1370,7 +1423,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             }
         } else if (a.rfind(L"--", 0) == 0) {
             std::wstring const name = a.substr(2);
-            if (name == L"status" || name == L"install" || name == L"uninstall" || name == L"repair" || name == L"launch" || name == L"apply-settings" ||
+            if (name == L"status" || name == L"install" || name == L"install-dlss-component" || name == L"uninstall" || name == L"repair" || name == L"launch" || name == L"restart-game" || name == L"restart-le1" || name == L"apply-settings" ||
                 name == L"restore-settings" || name == L"report" || name == L"check-update" || name == L"get-mem" || name == L"install-voice" ||
                 name == L"remove-voice" || name == L"check-voice" || name == L"download-update" || name == L"apply-update" ||
                 name == L"build-bodies" || name == L"remove-bodies") {
@@ -1392,6 +1445,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         int const code = preview ? Preview(*preview, warp, options, cli.out) : RunCli(cli);
+        if (code && (cli.command == "restart-le1" || cli.command == "restart-game") && !cli.out) {
+            MessageBoxW(nullptr, L"MEVR couldn't complete the restart. Save any open game, close Mass Effect and its launcher, then launch the game again. Your saved DLSS choice applies on the next launch.",
+                L"MEVR Setup", MB_OK | MB_ICONINFORMATION);
+        }
         std::fflush(stdout);
         return code;
     }

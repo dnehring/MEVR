@@ -109,6 +109,8 @@ private:
     std::string modeNote_;
     std::string perfMsg_;
     std::string contentMsg_;
+    std::string dlssRestartMsg_;
+    bool dlssConfirmRestart_ = false;
     std::string reportMsg_;
     std::string bugMsg_;        // Report a bug (research/100): set by Save; the request's outcome follows it
     bool bugAsked_ = false;

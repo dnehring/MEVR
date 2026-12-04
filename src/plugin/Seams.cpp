@@ -6,6 +6,10 @@
 // merged; research/trilogy-seams.md lists where each one is.
 
 #include "halcyon/MevrSeams.h"
+#if defined(MEVR_STEREO_NGX) && (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))
+#include "core/vr/RenderTarget.hpp"
+#include "plugin/DepthLayer.hpp"
+#endif
 
 #include "core/Window.hpp"
 #include "plugin/CineScreen.hpp"
@@ -49,6 +53,19 @@ bool KeyDown(int vk) noexcept {
 // upscale has something to scale to (plugin/Upscale, [Upscale] method; research/27 "One eye-image pipeline").
 void EyeImageSize(std::uint32_t sourceWidth, std::uint32_t sourceHeight, std::uint32_t recommendedWidth,
     std::uint32_t recommendedHeight, std::uint32_t* width, std::uint32_t* height) noexcept {
+#if defined(MEVR_STEREO_NGX) && (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))
+    if (mevr::host::depth_layer::SessionDlssStatus().mode && recommendedWidth && recommendedHeight) {
+#if defined(MEVR_WITH_HALCYON_LE2)
+        constexpr float minAspect = 16.f / 9.f;
+#else
+        constexpr float minAspect = 0.f;
+#endif
+        auto output = mevr::vr::render_target::DlssOutputSize({8, minAspect}, recommendedWidth, recommendedHeight);
+        if (width) *width = output.width;
+        if (height) *height = output.height;
+        return;
+    }
+#endif
     mevr::vr::upscale::Size const size =
         mevr::host::upscale::EyeImageSize(sourceWidth, sourceHeight, recommendedWidth, recommendedHeight);
     if (width != nullptr) {

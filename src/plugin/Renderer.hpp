@@ -124,6 +124,7 @@ void SaveOwnSettings(char const* why) noexcept;
 // calls these (MainMenuSettings' LE1 part has its own rule), and an unused definition would still grow its binary.
 struct RenderTarget {
     bool settable = false;
+    bool dlssStereo = false;  // VR with life-size stereo and per-eye frusta
     int width = 0;                  // the renderer's file now: the next launch's size (its code default when the keys are
     int height = 0;                 // missing; 0: the game's own resolution)
     int liveWidth = 0;              // this launch's backbuffer, 0 until the renderer has seen it

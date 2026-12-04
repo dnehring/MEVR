@@ -159,6 +159,7 @@ std::string const kMe2 =
 void TestRule() {
     CHECK(sf::PerGame("Performance", "sharePass") && sf::PerGame("performance", "anything") && sf::PerGame("SystemSettings", "MotionBlur"));
     CHECK(sf::PerGame("Upscale", "method") && sf::PerGame("Debug", "openxrRuntime"));
+    CHECK(sf::PerGame("Stereo", "dlssSr") && sf::PerGame("stereo", "DLSSSRQUALITY"));
     CHECK(sf::PerGame("Display", "eyeSizeSet") && !sf::PerGame("Display", "steamvrSmoothing"));
     CHECK(sf::PerGame("Menu", "controlsShown") && sf::PerGame("Menu", "assets") && !sf::PerGame("Menu", "pause"));
     CHECK(sf::PerGame("Body.Shepard", "some.mesh") && sf::PerGame("Calibration", "use") && sf::PerGame("Calibration", "grabOffset"));

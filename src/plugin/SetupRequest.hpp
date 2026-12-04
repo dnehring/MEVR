@@ -15,6 +15,8 @@ std::string InstalledPacksText();
 bool EyeSizeAtFirstStart();
 // Writes the request. The message for the menu either way.
 bool Request(std::string& message);
+// Ask the installed Setup to close the requesting game's window and relaunch after exit.
+std::string RestartGame(void* gameWindow);
 // At exit: starts the setup if a request is waiting and the setup is in the ASI folder. Never blocks.
 void LaunchIfRequested();
 

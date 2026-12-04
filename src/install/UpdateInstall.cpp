@@ -155,6 +155,13 @@ Outcome Apply(Layout const& layout, Payload const& payload, fs::path const& inst
         if (progress) progress("Waiting for Mass Effect to close. Your settings will be kept.",0);
     }) || (cancel && cancel->load())) return error("Update cancelled or Mass Effect is still running. Nothing was installed.");
     if (!tx.Load() || CompareVersions(tx.Data().modVersion,kVersion) > 0) return error("The installed version changed while waiting. Check for updates again.");
+    for (GameId candidate : kAllGames) {
+        if (!payload.Has(candidate)) continue;
+        Transaction installed(Layout{layout.root, candidate});
+        if (!installed.Load()) return error(std::string("Couldn't read the install record for ") + Spec(candidate).name);
+        if (installed.Data().dlss && (!payload.HasDlss(candidate) || !MatchesVersion(payload.DlssAsi(candidate), kVersion)))
+            return error(std::string("This update needs a matching DLSS component for ") + Spec(candidate).name);
+    }
     // Install repeats its process/write checks immediately before changing any files.
     if (progress) progress("Installing the update and preserving your settings",90);
     InstallOptions options;

@@ -447,10 +447,10 @@ std::string UnpackMem(fs::path const& archive, std::vector<Unpacker> const& tool
     return fs::exists(MemExe(), ec) ? std::string() : std::string("MassEffectModderNoGui.exe isn't in the archive");
 }
 
-bool WaitForGameExit(fs::path const& gameRoot, unsigned timeoutMs, std::atomic<bool> const* cancel, std::function<void()> const& waiting) {
+bool WaitForGameExit(fs::path const& gameRoot, unsigned timeoutMs, std::atomic<bool> const* cancel, std::function<void()> const& waiting, GameId game) {
     ULONGLONG const start = GetTickCount64();
     bool told = false;
-    while (detect::GameRunningIn(gameRoot)) {
+    while (detect::GameRunningIn(gameRoot, game)) {
         if ((cancel != nullptr && *cancel) || GetTickCount64() - start > timeoutMs) {
             return false;
         }

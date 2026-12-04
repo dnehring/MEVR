@@ -27,4 +27,13 @@ namespace mevr::host::depth_layer {
 // {"enabled": ..., "extension": ..., "format": ..., "submitted": N, "why": {...}, "range": {...}, ...}, or "null" when off.
 std::string StatusJson();
 
+#if defined(MEVR_STEREO_NGX)
+struct DlssStatus {
+    int mode, quality;
+    bool producedEyes, failed;
+};
+// Called by the in-game menu on the render thread.
+DlssStatus SessionDlssStatus() noexcept;
+#endif
+
 } // namespace mevr::host::depth_layer

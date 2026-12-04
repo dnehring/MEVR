@@ -271,6 +271,8 @@ json::Value Manifest::ToJson() const {
     v["installedAt"] = installedAt;
     v["loader"] = loader;
     v["gameSettings"] = gameSettings;
+    if (dlss) v["dlss"] = true;
+    if (dlssChangePending) v["dlssChangePending"] = true;
     v["eyeSizeAtFirstStart"] = eyeSizeAtFirstStart;
     if (pendingSettings) {
         json::Value p = json::Value::Object();
@@ -355,6 +357,8 @@ std::optional<Manifest> Manifest::FromJson(json::Value const& v) {
     m.installedAt = v.String("installedAt");
     m.loader = v.String("loader");
     m.gameSettings = v.Bool("gameSettings");
+    m.dlss = v.Bool("dlss");
+    m.dlssChangePending = v.Bool("dlssChangePending");
     m.eyeSizeAtFirstStart = v.Bool("eyeSizeAtFirstStart");
     if (json::Value const& p = v.Get("pendingSettings"); p.IsObject()) {
         PendingSettings s;
@@ -539,7 +543,7 @@ bool Transaction::Backup(std::string_view relative, std::string& backupRelative)
     return true;
 }
 
-bool Transaction::WriteIn(std::string_view relative, std::string_view bytes, bool userData) {
+bool Transaction::WriteIn(std::string_view relative, std::string_view bytes, bool userData, std::string_view content) {
     fs::path const target = layout_.Full(relative);
     std::error_code ec;
     FileEntry* entry = manifest_.Find(relative);
@@ -579,16 +583,20 @@ bool Transaction::WriteIn(std::string_view relative, std::string_view bytes, boo
         entry->edits.clear();  // the whole file is ours now: key edits recorded on an earlier one no longer apply
     }
     entry->sha256 = Sha256(bytes);
+    if (!content.empty()) {
+        entry->content = content;
+        entry->size = bytes.size();
+    }
     return Save();
 }
 
-bool Transaction::CopyIn(fs::path const& source, std::string_view relative, bool userData) {
+bool Transaction::CopyIn(fs::path const& source, std::string_view relative, bool userData, std::string_view content) {
     auto const bytes = ReadFile(source);
     if (!bytes) {
         Fail("missing from the download: " + ToUtf8(source.wstring()));
         return false;
     }
-    return WriteIn(relative, *bytes, userData);
+    return WriteIn(relative, *bytes, userData, content);
 }
 
 bool Transaction::PlaceIn(fs::path const& source, std::string_view relative, std::string const& sha256, std::string_view content) {
@@ -1156,7 +1164,8 @@ std::vector<std::string> Transaction::Verify() const {
                     break;
                 }
             }
-        } else if ((f.action == "added" || f.action == "replaced") && !f.userData && !f.sha256.empty() && f.content.empty()) {
+        } else if ((f.action == "added" || f.action == "replaced") && !f.userData && !f.sha256.empty() &&
+                   (f.content.empty() || f.content == "dlss")) {
             if (Sha256File(target) != f.sha256) {
                 bad.push_back(f.path);
             }

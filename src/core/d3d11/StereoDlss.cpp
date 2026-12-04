@@ -136,6 +136,13 @@ struct Stereo::Impl {
 Stereo::Stereo() : impl_(std::make_unique<Impl>()) {}
 Stereo::~Stereo() = default;
 std::array<UINT, 2> Stereo::RecommendedInput() const { return impl_->recommended; }
+bool FixedFoveaSupported() {
+#ifdef MEVR_WITH_CHEEKY
+    return true;
+#else
+    return false;
+#endif
+}
 void Stereo::Open(ID3D11Device *d, Grid grid, const std::filesystem::path &runtimeDir,
                   const std::filesystem::path &cacheDir) {
     auto &s = *impl_;

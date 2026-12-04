@@ -21,6 +21,7 @@
 #include "plugin/TemporalGuides.hpp"
 #if defined(MEVR_STEREO_NGX)
 #include "core/d3d11/StereoDlss.hpp"
+#include "engine/SettingsFile.hpp"
 #include "plugin/StereoWalkCapture.hpp"
 #endif
 #include "plugin/MetricStereo.hpp"
@@ -80,6 +81,7 @@ bool gGuidesDrawn = false;
 int gDlssMode = 0;
 dlss::Quality gSrQuality = dlss::Quality::Quality;
 StereoWalkCapture gWalkCapture;
+bool gWalkFullView{};
 std::filesystem::path gWalkFolder;
 bool gSrTiming = false;
 bool gDlssFailed = false;
@@ -116,7 +118,10 @@ void PrepareSr(ID3D11Device* device, void* session, dlss::Grid grid, char const*
     auto candidate = std::make_unique<dlss::Stereo>();
     auto dir = std::filesystem::path(host::SettingsPath()).parent_path();
     const auto started = GetTickCount64();
-    candidate->Open(device, grid, dir / L"ngx", dir / L"ngx-cache");
+    auto const packaged = engine::AsiDir() / L"ngx";
+    std::error_code ec;
+    auto const runtime = std::filesystem::is_regular_file(packaged / L"nvngx_dlss.dll", ec) ? packaged : dir / L"ngx";
+    candidate->Open(device, grid, runtime, dir / L"ngx-cache");
     auto rec = candidate->RecommendedInput();
     gSr = std::move(candidate);
     gSrGrid = grid;
@@ -144,7 +149,9 @@ void LoadSettings() {
     gSettings.temporalJitter = vr::settings_file::Int(L"Stereo", L"temporalJitter", 0, path.c_str()) != 0;
 #if defined(MEVR_STEREO_NGX)
     gDlssMode = vr::settings_file::Int(L"Stereo", L"dlssSr", 0, path.c_str());
-    if (vr::settings_file::Int(L"Stereo", L"dlssSrWalkCapture", 0, path.c_str()))
+    const auto walkCapture = vr::settings_file::Int(L"Stereo", L"dlssSrWalkCapture", 0, path.c_str());
+    gWalkFullView = walkCapture == 2;
+    if (walkCapture)
         gWalkFolder = std::filesystem::path(path).parent_path() / L"sr-walk" / std::to_wstring(GetCurrentProcessId());
     const auto quality = vr::settings_file::Int(L"Stereo", L"dlssSrQuality", 0, path.c_str());
     if (quality >= 0 && quality <= static_cast<int>(dlss::Quality::DLAA))
@@ -1681,6 +1688,11 @@ void CaptureOnly(MevrSeams::DepthLayerFrame const& frame) {
 }
 
 } // namespace
+#if defined(MEVR_STEREO_NGX)
+DlssStatus SessionDlssStatus() noexcept {
+    return {gDlssMode, static_cast<int>(gSrQuality), gLastSrPair != 0, gDlssFailed};
+}
+#endif
 } // namespace mevr::host::depth_layer
 
 // ---- The seams (src/halcyon/MevrSeams.h, group 4) ----------------------------------------------------------------------
@@ -1844,7 +1856,7 @@ bool StereoDlssPair(const DepthLayerFrame& frame, ID3D11Texture2D* output[2]) no
         StereoDlssTiming(ctx, 2);
         if (!gWalkFolder.empty()) {
             try {
-                gWalkCapture.Sample(ctx, pair, gWalkFolder, mevr::host::testloop::ReplayDrivesInputs(), frame.captureSequence);
+                gWalkCapture.Sample(ctx, pair, gWalkFolder, mevr::host::testloop::ReplayDrivesInputs(), frame.captureSequence, gWalkFullView);
             } catch (const std::exception& error) {
                 mevr::log::Warn("stereo walk capture stopped: {}", error.what());
                 gWalkCapture.Abort();

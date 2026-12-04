@@ -206,6 +206,7 @@ private:
     std::string voiceState_, voiceSize_, voiceSources_, voiceLicences_, voiceButton_ = "Install", voiceModelText_, voiceParts_;
     // ---- The moving bodies and hair (install/Bodies): the Install page's switch, the Optional content page's card.
     bool optBodies_ = true, hasRig_ = false, bodiesBuilt_ = false, bodiesWarn_ = false;
+    std::array<bool, 3> optDlss_{}, hasDlss_{};
     std::string bodiesPlan_, bodiesState_, bodiesButton_ = "Build";
     std::string cancelText_ = "Stop waiting";  // the progress row's stop button
     std::vector<LogLine> log_;

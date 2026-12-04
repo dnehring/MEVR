@@ -160,6 +160,9 @@ bool App::Bind(Rml::Context* context) {
              Flag{"voice_llm", &voiceLlm_}, Flag{"voice_ready", &voiceReady_}, Flag{"voice_warn", &voiceWarn_},
              Flag{"voice_up_to_date", &voiceUpToDate_}, Flag{"multi_game", &multiGame_}, Flag{"has_target", &hasTarget_},
              Flag{"has_content", &hasContent_}, Flag{"opt_bodies", &optBodies_}, Flag{"has_rig", &hasRig_},
+             Flag{"opt_dlss1", &optDlss_[0]}, Flag{"has_dlss1", &hasDlss_[0]},
+             Flag{"opt_dlss2", &optDlss_[1]}, Flag{"has_dlss2", &hasDlss_[1]},
+             Flag{"opt_dlss3", &optDlss_[2]}, Flag{"has_dlss3", &hasDlss_[2]},
              Flag{"bodies_built", &bodiesBuilt_}, Flag{"bodies_warn", &bodiesWarn_}}) {
         c.Bind(f.name, f.value);
     }
@@ -274,10 +277,15 @@ void App::UpdateGames() {
     if (!chosenRead_) {
         chosenRead_ = true;
         for (install::GameId const game : install::kAllGames) {
+            optDlss_[install::Index(game)] = statuses_[install::Index(game)].dlss;
             chosen_[install::Index(game)] = shown_[install::Index(game)] && (sample_ || CanInstallGame(game));
         }
     }
     multiGame_ = std::count(shown_.begin(), shown_.end(), true) > 1;
+    for (auto game : install::kAllGames) {
+        auto i = install::Index(game);
+        hasDlss_[i] = payload_ && payload_->HasDlss(game) && (multiGame_ ? chosen_[i] : game_ == game);
+    }
     games_.clear();
     gamesText_.clear();
     for (install::GameId const game : install::kAllGames) {
@@ -1140,19 +1148,22 @@ void App::Act(std::string const& name, std::string const& arg) {
         options.source = SteamGame() ? "Steam" : status_.source;
         // The moving bodies' build, last in each game's install: its progress on the bar, and the stop button skips it.
         options.bodies = optBodies_;
+        auto const dlssChoices = optDlss_;
         options.progress = [this](std::string const& text, int percent) { Progress(text, percent); };
         options.cancel = &cancel_;
         canCancel_ = optBodies_ && hasRig_;
         cancelText_ = "Skip the bodies' build";
         auto const payload = *payload_;
         fs::path const root = status_.root;
-        RunJob("Installing", [this, root, payload, options, targets] {
+        RunJob("Installing", [this, root, payload, options, targets, dlssChoices] {
             for (install::GameId const game : targets) {
                 std::string const title = install::Spec(game).name;
                 if (targets.size() > 1) {
                     Post(title + ":");
                 }
-                Apply(install::Install(install::Layout{root, game}, payload, options));
+                auto perGame = options;
+                if (payload.HasDlss(game)) perGame.dlss = dlssChoices[install::Index(game)];
+                Apply(install::Install(install::Layout{root, game}, payload, perGame));
                 if (!install::ReadStatus(root, "", game).hasGamerSettings && options.gameSettings) {
                     Post("One step left: " + title + " hasn't been started on this PC, so the VR game settings wait for its settings file. Press "
                          "\"Start the game once\" above (or on the Welcome page).",

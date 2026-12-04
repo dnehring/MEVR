@@ -64,6 +64,12 @@ void TestModes() {
     // The menu's schema starts on the same mode.
     ms::Field const* field = ms::Find("perf_mode");
     CHECK(field != nullptr && std::string_view(field->text) == pm::kDefault);
+    CHECK(ms::Find("dlss_mode") && ms::Find("dlss_quality"));
+    CHECK((ms::HeadsetSize("dlss-quality", 2688, 2880) == ms::Size{1792, 1920}));
+    CHECK((ms::HeadsetSize("dlss-performance", 2688, 2880) == ms::Size{1344, 1440}));
+    CHECK((ms::HeadsetSize("dlss-ultra", 2688, 2880) == ms::Size{896, 960}));
+    CHECK((ms::HeadsetSize("dlss-dlaa", 2687, 2881) == ms::Size{2687, 2881}));
+    CHECK((ms::HeadsetSize("dlss-quality", 0, 0) == ms::Size{}));
     CHECK(ms::Find("cull_px") != nullptr && ms::Find("grass") != nullptr && ms::Find("dyn_shadows") != nullptr &&
           ms::Find("ambient_occl") != nullptr && ms::Find("fsr_sharpness") != nullptr && ms::Find("perf_desc") != nullptr &&
           ms::Find("perf_note") != nullptr);

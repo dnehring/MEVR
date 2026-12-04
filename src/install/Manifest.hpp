@@ -84,6 +84,8 @@ struct Manifest {
     std::vector<std::string> dirs;  // folders we created (removed on uninstall when empty), in creation order
     std::vector<PackRecord> packs;
     bool gameSettings = false;  // the VR game settings are applied
+    bool dlss = false;
+    bool dlssChangePending = false;  // Repair can finish switching the host, menu and runtime together.
     std::optional<PendingSettings> pendingSettings;  // chosen but not applied yet: the game hasn't made GamerSettings.ini
     // The resolution chosen was the setup's "auto": the host sets the headset's own eye size at the first VR start
     // (plugin/MainMenuSettings FirstStartEyeSize, once: [Display] eyeSizeSet in LE1MEVR.ini).
@@ -171,9 +173,9 @@ public:
     Layout const& Where() const { return layout_; }
 
     // Copies `source` to `relative`. A file we didn't put there is backed up first (replaced); one we did is overwritten.
-    bool CopyIn(std::filesystem::path const& source, std::string_view relative, bool userData = false);
+    bool CopyIn(std::filesystem::path const& source, std::string_view relative, bool userData = false, std::string_view content = {});
     // Writes `bytes` to `relative`, the same way.
-    bool WriteIn(std::string_view relative, std::string_view bytes, bool userData = false);
+    bool WriteIn(std::string_view relative, std::string_view bytes, bool userData = false, std::string_view content = {});
     // Moves the downloaded `source` (any drive; copied if it must be) to `relative`, recorded as `content`'s with the SHA-256
     // and size the caller already checked. An occupant we didn't put there is backed up first (replaced). Never reads it
     // into memory (the voice model is 600 MB).

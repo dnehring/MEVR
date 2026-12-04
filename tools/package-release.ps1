@@ -87,6 +87,8 @@ param(
     [switch]$NoVoice,
     [switch]$NoAudio,
     [switch]$NoRig,
+    # A separate monolithic NGX build, including MEVR-Setup; adds optional DLSS hosts for the games in the release.
+    [string]$DlssBuild = '',
     # The games the package carries and MEVR Setup offers. Mass Effect 1 always; a sequel only when named.
     [string[]]$Games = @('LE1')
 )
@@ -485,6 +487,9 @@ if ($sequels.Count -gt 0) {
     Write-Warning "This package offers $($sequels -join ' and ') to players (MEVR-Setup.ini [Setup] games): the owner decides when a sequel ships."
 }
 [IO.File]::WriteAllText((Join-Path $dist 'MEVR-Setup.ini'), $ini)
+if ($DlssBuild) {
+    & (Join-Path $PSScriptRoot 'stage-dlss.ps1') -ReleaseDir $dist -Build $DlssBuild
+}
 
 # The symbols: the PDBs and the exact binaries they belong to, next to the players' folder.
 $symbols = Join-Path $repo "dist\MEVR-$Version-symbols"
@@ -492,6 +497,17 @@ if (Test-Path $symbols) { Remove-Item -Recurse -Force $symbols }
 New-Item -ItemType Directory -Force $symbols | Out-Null
 foreach ($f in $pdbs + $binaries) {
     Copy-Item (Join-Path $out $f) $symbols
+}
+if ($DlssBuild) {
+    $dlssSymbols = New-Item -ItemType Directory -Path (Join-Path $symbols 'dlss')
+    foreach ($game in (@('LE1') + $sequels)) {
+        foreach ($ext in 'asi','pdb') {
+            Copy-Item -LiteralPath (Join-Path $DlssBuild "Release/${game}MEVR.$ext") -Destination $dlssSymbols.FullName
+        }
+    }
+    foreach ($name in 'MEVR-Setup.exe','MEVR-Setup.pdb') {
+        Copy-Item -LiteralPath (Join-Path $DlssBuild "Release/$name") -Destination $symbols -Force
+    }
 }
 $symbolsNote = "MEVR $Version (commit $head): the PDBs of the release's binaries, and the binaries they match.`r`n" +
     "For symbolising the stacks in players' crash reports (crash-breadcrumbs.txt, minidumps): point the debugger's symbol`r`n" +

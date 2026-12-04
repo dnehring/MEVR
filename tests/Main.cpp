@@ -10969,6 +10969,15 @@ void TestMenuSettings() {
     // The sequels' target at their own shape (the owner, 2026-11-18: "Follows headset like me1"): sides in multiples of 8
     // (ME3's scene targets), 0.85 of the eye at the first VR start.
     rt::Shape const eights{8, 0.0f};
+    rt::Shape const wideHud{8, 16.f / 9.f};
+    CHECK((rt::DlssOutputSize(wideHud, 2688, 2880) == ms::Size{2688, 1512}));
+    CHECK((rt::HeadsetSize(wideHud, "dlss-quality", 2688, 2880) == ms::Size{1792, 1008}));
+    CHECK((rt::HeadsetSize(wideHud, "dlss-quality", 1820, 1952) == ms::Size{1208, 672}));
+    CHECK((rt::HeadsetSize(eights, "dlss-quality", 1820, 1952) == ms::Size{1208, 1304}));
+    CHECK((rt::HeadsetSize(wideHud, "dlss-ultra", 2688, 2880) == ms::Size{1024, 576}));
+    CHECK((rt::HeadsetSize(wideHud, "dlss-performance", 2688, 2880) == ms::Size{1344, 752}));
+    CHECK((rt::HeadsetSize(eights, "dlss-quality", 2688, 2880) == ms::Size{1792, 1920}));
+    CHECK((rt::HeadsetSize(eights, "dlss-dlaa", 2689, 2883) == ms::Size{2688, 2880}));
     CHECK(rt::RoundToMultiple(2400.4f, 8) == 2400 && rt::RoundToMultiple(1754.4f, 8) == 1752 && rt::RoundToMultiple(3.0f, 8) == 8);
     CHECK(rt::RoundToMultiple(2401.2f, 2) == ms::RoundEven(2401.2f));
     CHECK((rt::HeadsetSize(eights, "headset85", 2824, 2880) == ms::Size{2400, 2448}));  // the PS VR2: ME1's size

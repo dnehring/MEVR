@@ -12,6 +12,7 @@
 
 #include "core/vr/MenuSettings.hpp"
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 
@@ -33,6 +34,15 @@ int RoundToMultiple(float value, int multiple);
 // A headset chip ("headset", "headset85", "headset75": menu_settings::HeadsetChoices) at that shape; {0, 0} for an unknown
 // key or no recommendation yet.
 Size HeadsetSize(Shape shape, std::string_view key, int recommendedWidth, int recommendedHeight);
+// Largest game-shaped DLSS output within the recommended eye, aligned for scene depth capture.
+inline Size DlssOutputSize(Shape shape, int recommendedWidth, int recommendedHeight) {
+    if (recommendedWidth <= 0 || recommendedHeight <= 0) return {};
+    int const m = std::max(shape.multiple, 1);
+    int const width = recommendedWidth / m * m;
+    int height = recommendedHeight;
+    if (shape.minAspect > 0) height = std::min(height, static_cast<int>(width / shape.minAspect));
+    return {width, height / m * m};
+}
 // The chip a target shows as selected (a headset chip only: the sequels have no ladder), else "".
 std::string ResolutionChoice(Shape shape, int width, int height, int recommendedWidth, int recommendedHeight);
 // The headset row's line, as menu_settings::HeadsetSizesText, with this shape's sizes.

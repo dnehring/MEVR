@@ -146,6 +146,8 @@ public:
         std::printf("  command %s %s\n", name.c_str(), argument.c_str());
         if (name == "steamvr_smoothing") {
             v.texts["steamvr_smoothing"] = argument;
+        } else if (name == "dlss_restart" || name == "dlss_cancel_restart") {
+            v.numbers["dlss_confirm_restart"] = name == "dlss_restart" && !v.Flag("dlss_confirm_restart") ? 1.f : 0.f;
         } else if (name == "reset") {
             v.numbers["reset_armed"] = v.Flag("reset_armed") ? 0.0f : 1.0f;
         }
@@ -295,6 +297,7 @@ fs::path Find(fs::path const& start, fs::path const& relative) {
 int main(int argc, char** argv) {
     fs::path output = "menu-preview";
     bool warp = false;
+    bool dlss = false;
     fs::path assets;
     fs::path fonts;
     fs::path gameArt;
@@ -304,6 +307,8 @@ int main(int argc, char** argv) {
         std::string const a = argv[i];
         if (a == "--warp") {
             warp = true;
+        } else if (a == "--dlss") {
+            dlss = true;
         } else if (a == "--le2") {
             le2 = true;
         } else if (a == "--le3") {
@@ -461,6 +466,47 @@ int main(int argc, char** argv) {
     };
 
     rml->ProcessMouseMove(-50, -50, 0);
+    if (dlss) {
+        model.SetText("section", "display");
+        model.SetNumber("le2", le2 || le3);
+        model.SetNumber("le3", le3);
+        model.SetText("game_title", le3 ? "Mass Effect 3" : le2 ? "Mass Effect 2" : "Mass Effect 1");
+        model.SetNumber("dlss_available", 1);
+        model.SetNumber("dlss_ready", 1);
+        model.SetNumber("dlss_foveated", 1);
+        model.SetNumber("headset_known", 1);
+        model.SetText("headset_text", ms::HeadsetSizesText(2688, 2880));
+        frames(4);
+        auto* full = element("dlss-full-eye");
+        if (!full || !full->IsVisible()) return 1;
+        full->ScrollIntoView(true);
+        full->Click();
+        frames(4);
+        auto* performance = element("dlss-performance");
+        if (!performance || !performance->IsVisible()) return 1;
+        performance->Click();
+        auto const input = (le2 || le3) ? mevr::vr::render_target::HeadsetSize({8, le3 ? 0.f : 16.f/9.f}, "dlss-performance", 2688, 2880)
+                                         : ms::HeadsetSize("dlss-performance", 2688, 2880);
+        auto const size = ms::SizeText(input.width, input.height);
+        model.SetText("quality_text", size);
+        model.SetText("quality", "");
+        model.SetText("dlss_session", "This session: Off");
+        model.SetText("dlss_next", "After restart: Full eye / Performance at " + size);
+        model.SetNumber("dlss_pending", 1);
+        frames(4);
+        bool const selected = model.Get().Text("dlss_mode") == "1" && model.Get().Text("dlss_quality") == "1";
+        auto* restart = element("dlss-restart");
+        if (!restart || !restart->IsVisible()) return 1;
+        restart->ScrollIntoView(true);
+        restart->Click();
+        frames(4);
+        bool const armed = model.Get().Flag("dlss_confirm_restart");
+        if (auto* perf = element("perf-row")) perf->ScrollIntoView(true);
+        frames(4);
+        save("dlss-display");
+        ui.Shutdown();
+        return selected && armed ? 0 : 1;
+    }
     model.SetText("audio_now", "OpenAL Soft, HRTF on (\"Built-In HRTF\")");  // what plugin/OpenAlSoft says once the game's device is open
     model.SetText("audio_note", ms::AudioNote("hrtf", 3.0f, "hrtf", 3.0f, true));
     for (char const* section : {"guide", "comfort", "controls", "voice", "sound", "body", "display", "hud"}) {
