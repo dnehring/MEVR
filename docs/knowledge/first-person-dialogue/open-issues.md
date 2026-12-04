@@ -60,9 +60,15 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     a floor and not a wall): the player ends 0 m from the scene's place (was 64 m), the body hidden 13.4 s (was 18.5 s). The people-as-floor
     run (05:33): the hall's 8 dips became 7 walk-ins and 1 dip (a door between); the walk to the hearing 3 walk-ins, no dip.
     A scripted player following the markers (`mevr convo walk mark`, 06:15): 47 m through the hall and 7 m to the hearing
-    with no dip, ending in the authored formation round Anderson; but Shepard's drawn head is over 0.3 m from the eyes for
-    about 43 s of each, so his body is hidden for most of the walk (research/114 section 10.6: what carries it, next).
-    Left: that body; the owner's walk after the markers in the headset, and the facing at each Cut.
+    with no dip, ending in the authored formation round Anderson. Its hidden body (43 s of each walk) was the test's: no
+    controllers, so arm IK and the body follower never ran; with replayed hands (06:38) the same walks hid him 0 times, his head
+    within 0.3 m of the eyes all but 0.1 s (research/114 section 10.6). Judge Shepard's body in sequel runs only with a replay.
+    The chain after the load (2026-12-04, three fixes): the cutscenes between the conversations are held in first person now
+    (a stale decline, a place with no world), and a conversation straight after a held scene is no longer guarded as "around a
+    load" (the hearing walk opens in the world, no screen, no cut). Left: moment 2's cutscene walks a stand-in for Shepard (his
+    pawn parked at the origin) and goes to the screen as a remote shot after 13 s, so the elevator still opens with a cut from
+    the screen: follow the stand-in (ME2's cutscenes do the same). Then the owner's walk after the markers in the headset, and
+    the facing at each Cut.
     (b) Balak's soldier (`citprs_batmil_balak_d`) goes to the screen 0.35 s in because both its stunt actors are hidden at the
     opening; Donnelly's and the engineers' recruit scenes did the same and stayed hidden at 3.4 s and 8.4 s with nobody in the
     game's shot (the route fired them without their people set up): a scene whose people the fixture's plot shows is needed. (c) The partial

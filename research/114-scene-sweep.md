@@ -501,7 +501,8 @@ So the hall's 8 short-step dips are gone: people standing at the mark's height s
 places with a stunt actor between (`SFXStuntActor_17`, `_14`) were walk-ins. The 30-34 m distances are the fake headset's: the
 player never walks, so every later place is measured from where he still stands; walking after the markers, each would be a few
 metres. Each conversation still opens with a cut ("where he stood isn't known": a loaded save, `worldAfterLoad`), and Shepard's
-body is hidden while his drawn head is 0.7 to 4.3 m from the eyes, which again is the player not walking.
+body is hidden while his drawn head is 0.7 to 4.3 m from the eyes, which is the test's lack of controllers (see "What carries
+the head" below).
 
 **A player who follows the markers** (06:15 run, stretch `*-LE3-follow`; a new test verb, `mevr convo walk mark [s]`: the test
 stick aimed each tick at the scene's current place, `gC.scenePlace`, sent every 6 s by `follow-le3.ps1`, the wheels answered
@@ -522,5 +523,51 @@ one of his asks while the scene is placed (his 1,659; the hook's 63,221 calls ar
 head (an animation's root motion, the pin's lag behind a walk, the head bone's pose) **[verify]**: the scene trail records the
 scene's people, not Shepard, so the next step is his head bone, pawn and pin in the trail per tick, then withhold what moves it.
 
-**Left:** in the headset, whether walking after the markers through this hall reads as walking with Anderson (the owner's);
-the body hidden through the scene's walk (above).
+**What carries the head** (06:27 run, a trace added to `StepHeadDriveTick`: every 2 s while the head drive hides him, `hidden
+body: pawn (..), pin (..), head (..), eyes (..); head from pawn, pawn from pin, eyes from pin`): the pawn sits on the pin (0.00 to
+0.07 m) and the eyes 0.34 m from it, while the drawn head bone is 0.6 to 5.4 m from the pawn (at the elevator's end the pawn
+held still and the head went 1.21, 3.52, 5.39 m away). So it is the scene's animation carrying the mesh's bones (root motion
+on the mesh), not the pawn or the track. And it is the test's, not the player's: `arm IK writeback: idle` for all 95 of the
+run's status lines. The fake headset has no controllers unless a recording is replayed, so arm IK and the body follower,
+which slide the whole body under the view in a held scene (`BodyAway().on`: no slide limit), never ran. The run below replays
+tracked hands (`make-walk-recording.py --plan stand:600 --hands chest`, `replay.ps1 -Loop -Inputs`).
+
+**With tracked hands** (06:38 run, stretch `*-LE3-follow-hands`, the same follow script with the replay; the mod as the 06:27 run's):
+
+| Conversation | Walked | Cuts | Head drive | Hidden | `gapOverS` (was) |
+|---|---|---|---|---|---|
+| `proear_walk2trial_m` | 0 m | 0 | 17.4 s | 0 | 0.1 s |
+| `proear_elevator_v` | 47.1 m | 0 | 63.8 s | 0 | 0.1 s (42.7 s) |
+| `proear_trial_m` | 7.1 m | 0 | 58.3 s | 0 | 0.0 s (44.4 s) |
+
+The body follower kept his drawn head at the eyes through both walks (the log's mode: `the player's head drives the whole body,
+away from the pawn`); the largest gaps (`at most 12.31 m`, `8.60 m`) are single ticks at the stage's jumps, a tenth of a second in
+all. So the hidden body was the test's, and a sequel run judging Shepard's body needs a replayed recording with hands, as the
+LE1 runner's notes already say. The trace stays: it names what moved apart whenever the fallback hides him again.
+
+**The chain after a load: conversation, cutscene, conversation** (07:01 to 07:19 runs, the same script). The cutscenes between
+ME3's opening conversations all went to the 3D screen, and every conversation after them was guarded as "around a load" (2 s
+on the screen, then a Cut). Three causes, each fixed in `game/SequelConversationWorld` and checked by a rerun:
+
+1. **The moment rule's decline outlived the conversation after it.** `gM.declined` (one decision per cutscene) is cleared only
+   when `TickMoment` sees a mode that is not cinematic, and `TickMoment` never runs in the conversation mode. The intro crawl's
+   decline (06:40) kept the walk to the elevator (after `proear_walk2trial_m`) off the moment rule, with no log line. Fixed: a
+   conversation's start clears it (`a conversation began: the next cutscene is judged afresh`).
+2. **A held scene's place had no world.** `End` handed the conversation's place on as the place on foot (`gFoot`,
+   `gFootPov`) but not `gFootWorld`, and the moment rule takes a place only in the same world. After a load the player was never
+   on foot there, so every cutscene was "not from the player's own view". Fixed: `NoteFootWorld()` from `End` and `EndMoment`.
+   Then the walk to the elevator was `held in first person (the script's Shepard walks, the view is the player's)` (moment 2),
+   and so was the elevator's exit (moment 4: under the game's black the view went with him 107 m, facing his way).
+3. **The load guard took only a stretch on foot.** `gFootSettledAtStart` needed 3 s on foot, which a chain of held scenes never
+   has. Fixed: straight after a scene held in this world (`gEndedShownMs` and the place under 1.5 s old, the same world) the
+   conversation is from the player's own view, as the moment rule already said. `proear_trial_m` (after moment 4) then began
+   `shown in the world, first person`, opening stay, `afterLoad: false` (was: the screen 2 s, then a Cut).
+
+What is left in the chain: moment 2's cutscene parks Shepard's pawn at the world's origin (753 m in a tick) and walks a stand-in
+for him; the view stays where the player stood for 13.4 s, then the camera films 30 m away and the rest goes to the screen as a
+remote shot, so `proear_elevator_v` after it still opens from the screen with a Cut. Following the stand-in (the actor the
+matinee walks in Shepard's place) is the next piece: ME2's cutscenes do the same (research/le2-conversations-in-world.md 6.2).
+The first conversation after the load opens with a Cut, as it should (nothing before it in the world).
+
+**Left:** in the headset, whether walking after the markers through this hall reads as walking with Anderson (the owner's).
+The hidden body through the scene's walk was the controller-less test's (above).

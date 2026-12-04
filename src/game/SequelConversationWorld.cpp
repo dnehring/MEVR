@@ -1518,9 +1518,19 @@ struct HeadDrive {
     double hiddenS = 0.0;
     unsigned hides = 0;
     bool driveLogged = false;
+    std::uint64_t traceMs = 0;  // the last `where the hidden body is` line (every 2 s while hidden)
 };
 HeadDrive gHead;
 void ReleaseHeadDrive(char const* why);  // (below: the player's head drives Shepard)
+
+// The world the place on foot is in, noted with it: a scene held in the world hands its place on as the player's (End, EndMoment),
+// and the same-world checks (the moment rule, the load guard) take only a place in this world (a load makes another).
+void NoteFootWorld() {
+    if (ue3::Object* const controller = player::Controller()) {
+        gFootWorld = gActorWorldInfo.Read<ue3::Object*>(controller).value_or(nullptr);
+        gFootWorldIndex = gFootWorld != nullptr ? ue3::runtime::Get().IndexOf(gFootWorld) : -1;
+    }
+}
 
 void End(conversation_world::Link const& link, char const* why) {
     if (!gC.on) return;
@@ -1599,6 +1609,10 @@ void End(conversation_world::Link const& link, char const* why) {
         // Its held place is the place on foot for what follows (a moment straight after it, the next conversation's opening).
         gFoot = {true, gC.pin, GetTickCount64()};
         gFootPov = {true, gC.held, gC.facing, gC.fov};
+        // ... in this world: the moment rule's same-world check (a load makes another) took only a stretch on foot, so after a load
+        // whose scenes chain conversation, cutscene, conversation (ME3's opening, 2026-12-04) every cutscene was "not from the
+        // player's own view" and went to the 3D screen, and each conversation after it opened with a cut from the screen.
+        NoteFootWorld();
     }
     if (gDof.IsOff()) gDofBackOwed = true;  // put back after 3 s on foot (Tick)
     PublishOff(link);
@@ -2740,7 +2754,21 @@ void StepHeadDriveTick(char const* kind, std::uint32_t serial, ue3::Object* pawn
                 std::isfinite(facts.headFromEyesM) ? std::format(", his drawn head {:.2f} m from the eyes", facts.headFromEyesM) : std::string());
         }
     }
-    if (gHead.hid) gHead.hiddenS += dt;
+    if (gHead.hid) {
+        gHead.hiddenS += dt;
+        // Where the hidden body is, every 2 s (research/114 section 10.6: what carries his drawn head from the eyes): his pawn, the
+        // conversation's pin, his drawn head and the eyes, flat, so a run's log says which of them moved apart.
+        if (now - gHead.traceMs >= 2000 && head && eyes) {
+            gHead.traceMs = now;
+            std::optional<ue3::Vector> const at = player::Location(pawn);
+            auto const flat = [](double ax, double ay, double bx, double by) { return std::hypot(ax - bx, ay - by) / 100.0; };
+            log::Info("conversation world: {} {}: hidden body: pawn ({:.0f}, {:.0f}), pin ({:.0f}, {:.0f}), head ({:.0f}, {:.0f}), eyes "
+                      "({:.0f}, {:.0f}); head from pawn {:.2f} m, pawn from pin {:.2f} m, eyes from pin {:.2f} m", kind, serial,
+                at ? at->x : 0.0, at ? at->y : 0.0, gC.pin.x, gC.pin.y, head->at.x, head->at.y, eyes->x, eyes->y,
+                at ? flat(head->at.x, head->at.y, at->x, at->y) : -1.0, at ? flat(at->x, at->y, gC.pin.x, gC.pin.y) : -1.0,
+                flat(eyes->x, eyes->y, gC.pin.x, gC.pin.y));
+        }
+    }
     if (step.change == cw::HeadDriveChange::Hid) {
         // Never over a hide of the script's own (its bHidden): a pawn the scene hides stays the scene's.
         if (!gHiddenField.ReadBool(pawn).value_or(true) && HideShepard(pawn, true)) {
@@ -2936,6 +2964,7 @@ void EndMoment(conversation_world::Link const& link, char const* why, bool publi
         gFoot = {true, *at, now};
         gFootPov = {true, ue3::Vector{at->x + gM.eyeOffset.x, at->y + gM.eyeOffset.y, at->z + gM.eyeOffset.z}, gM.facing, gM.fov};
         gEndedShownMs = now;
+        NoteFootWorld();  // ... in this world (End's note)
     }
     view_anchor::Hold(std::nullopt);
     if (gDof.IsOff()) gDofBackOwed = true;
@@ -3703,6 +3732,14 @@ void Tick(conversation_world::Link const& link) {
         return;
     }
     EndMoment(link, "a conversation began", false);  // the conversation's opening holds the view from the moment's place
+    // A cutscene declined for the 3D screen stays declined until the cinematic mode ends, and TickMoment never sees the
+    // conversation mode: without this the decline outlived the conversation after it, and the next cutscene went to the screen
+    // unjudged (ME3's opening, 2026-12-04: the intro crawl's decline kept the walk to the elevator after proear_walk2trial_m
+    // off the moment rule, so the elevator's conversation opened with a cut from the screen).
+    if (gM.declined) {
+        gM.declined = false;
+        log::Info("conversation world: a conversation began: the next cutscene is judged afresh (the last one's 3D screen let go)");
+    }
     ue3::Object* const conversation = LiveConversation(controller);
     if (conversation == nullptr) {
         End(link, "no live conversation");
@@ -3717,8 +3754,14 @@ void Tick(conversation_world::Link const& link) {
         // another world (WorldInfo and its index), so the old stretch doesn't count (worldAfterLoad decides once it settles).
         ue3::Object* const worldNow = gActorWorldInfo.Read<ue3::Object*>(controller).value_or(nullptr);
         bool const footHere = worldNow != nullptr && worldNow == gFootWorld && ue3::runtime::Get().IndexOf(worldNow) == gFootWorldIndex;
-        gFootSettledAtStart = footHere && gLastFootRunMs >= 3000 && gFoot.valid &&
-                              (GetTickCount64() - gFoot.ms < 2000 || gOnlyScenesSinceFoot);
+        // Or straight after a scene held in this world (a conversation or a moment, the moment rule's "a conversation shown in the
+        // world just before"): its end is the player's own view. ME3's opening after a load chains conversation, held cutscene,
+        // conversation with no stretch on foot, and each conversation went to the screen for the guard's 2 s and opened with a cut
+        // (2026-12-04).
+        bool const afterHeld = footHere && gFoot.valid && gEndedShownMs != 0 && GetTickCount64() - gEndedShownMs < 1500 &&
+                               GetTickCount64() - gFoot.ms < 1500;
+        gFootSettledAtStart = afterHeld || (footHere && gLastFootRunMs >= 3000 && gFoot.valid &&
+                                            (GetTickCount64() - gFoot.ms < 2000 || gOnlyScenesSinceFoot));
         if (!footHere && gLastFootRunMs >= 3000 && gFoot.valid && GetTickCount64() - gFoot.ms < 2000) {
             log::Info("conversation world: a conversation opens in another world than the stretch on foot {:.1f} s ago (a save's load "
                       "from gameplay): the load guard's, not a stretch on foot before it", (GetTickCount64() - gFoot.ms) / 1000.0);
