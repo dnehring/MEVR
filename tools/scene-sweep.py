@@ -49,6 +49,7 @@ SWEEPS = os.path.join(LOCAL, 'MEVR', 'scene-sweep')
 STANCES = os.path.join(LOCAL, 'MEVR', 'stances')
 SESSIONS = os.path.join(LOCAL, 'MEVR', 'sessions')
 ME1_PLAN = os.path.join(LOCAL, 'MEVR', 'sweep', 'plan.json')
+ME1_RESULTS = (os.path.join(LOCAL, 'MEVR', 'sweep', '*', 'results.jsonl'), os.path.join(SWEEPS, '*', 'le1-p*', 'results.jsonl'))
 
 HOLD_STRATA = ('seat', 'ride', 'black', 'pace', 'far')   # what holds the player (the census's); every sweep has some of each
 # ME1's ledger has no holds: its seated scenes by name (research/76 B5 and section 11: the dancer's seat at Chora's Den, which the
@@ -62,6 +63,9 @@ PLAY_MIN = {'LE1': 2.0, 'LE2': 4.5, 'LE3': 4.5}
 LEVEL_MIN = 1.5
 STRETCH_MIN = 5.0
 STRETCH_BUDGET_MIN = 48.0   # what one stretch plays at most (the run lock's hard cap is an hour from the take; prep, launch, restore)
+# The share of first plays that call for another (the adaptive replay, research/114 section 9: a severity-2 finding without a
+# baseline): a planning figure until sweeps measure it (the report's "plays that called for another").
+REPLAY_SHARE = 0.4
 
 
 def _load(name, file):
@@ -113,10 +117,38 @@ def last_outcomes(game, results=None):
     return last
 
 
-def candidates(game, routes=None, ledger=None, results=None, me1_plan=None, retry=False):
-    """[{key, kind, hold, strata, risk, plays, predicted, map?, why}] the scenes a runner can start, and the population per kind
-    (the ledger's world scenes)."""
+def proven(game, results=None, me1_results=None):
+    """{bare key: starts} the scenes a runner has proven it starts and shows in the world (research/114 section 9: a sweep of scenes
+    that never started judged nothing): started at least once, the last attempt not a failure, the last start shown in the world (not
+    on the 3D screen, where nothing is judged from above). ME2 and ME3 from scene-reach's results (outcome `started`, its `world`); ME1
+    from the conversation sweeps' (outcome `played`, its summary's `world`; every %LOCALAPPDATA%/MEVR/sweep/*/results.jsonl and the
+    scene sweeps' le1-p*/results.jsonl, oldest file first)."""
+    rows = []
+    if game == 'LE1':
+        files = sorted({f for pattern in (me1_results or ME1_RESULTS) for f in glob.glob(pattern)}, key=os.path.getmtime)
+        for f in files:
+            for r in read_jsonl(f):
+                rows.append((bare(r.get('conversation')), r.get('outcome') == 'played', bool((r.get('summary') or {}).get('world')),
+                             r.get('outcome') != 'played'))
+    else:
+        path = results or os.path.join(ROOT, 'scratch', 'scene-reach', game.lower(), 'results.jsonl')
+        for r in read_jsonl(path):
+            rows.append((bare(r.get('key')), r.get('outcome') == 'started', bool(r.get('world')), r.get('outcome') in REACH_FAILED))
+    state = {}
+    for key, started, world, failed in rows:
+        s = state.setdefault(key, {'starts': 0, 'world': False, 'failed': False})
+        s['failed'] = failed
+        if started:
+            s['starts'] += 1
+            s['world'] = world
+    return {k: s['starts'] for k, s in state.items() if s['starts'] and s['world'] and not s['failed']}
+
+
+def candidates(game, routes=None, ledger=None, results=None, me1_plan=None, retry=False, me1_results=None):
+    """[{key, kind, hold, strata, risk, plays, predicted, proven, map?, why}] the scenes a runner can start (`proven`: one it has
+    started and shown in the world, proven()), and the population per kind (the ledger's world scenes)."""
     rows = ledger_rows(game, ledger)
+    shown = proven(game, results, me1_results)
     population = collections.Counter(r.get('kind', '?') for r in rows.values() if r.get('world'))
     for h in HOLD_STRATA:
         n = sum(1 for r in rows.values() if r.get('world') and h in (r.get('hold') or []))
@@ -150,7 +182,14 @@ def candidates(game, routes=None, ledger=None, results=None, me1_plan=None, retr
                         'reach': r.get('reach'), 'method': r.get('method'), 'lastOutcome': last.get(bare(r['key']))})
     for c in out:
         c['strata'] = [f"kind:{c['kind']}"] + [f'hold:{h}' for h in HOLD_STRATA if h in c['hold']]
+        c['proven'] = bare(c['key']) in shown
     return out, dict(population)
+
+
+def expected_plays(plays, all_plays=False):
+    """The plays a scene costs on average: every one with --all-plays, else the first and the rest only as often as a play calls for
+    another (REPLAY_SHARE)."""
+    return plays if all_plays or plays <= 1 else 1 + (plays - 1) * REPLAY_SHARE
 
 
 def estimate_min(game, scenes, plays):
@@ -256,15 +295,52 @@ def cut_plan(plan, keys):
     return {'scenes': sum(len(c['scenes']) for m in maps for c in m['chunks']), 'maps': maps, 'unreachable': []}
 
 
+def explore(cands, taken, n, seed, game):
+    """`n` scenes not proven yet (startable, never started and shown in the world): the sweep's way of growing the proven pool,
+    reported apart from the sample (stratum `explore`). Weighted like the sample: toward risk and scenes never played."""
+    pool = [c for c in cands if not c.get('proven') and bare(c['key']) not in taken]
+    rng = random.Random(seed * 31 + 7)
+    out = []
+    while pool and len(out) < n:
+        weights = [1.0 + float(c.get('risk') or 0) + (2.0 if not c.get('plays') else 0.0) for c in pool]
+        pick = rng.choices(pool, weights=weights, k=1)[0]
+        pool.remove(pick)
+        out.append(dict(pick, stratum='explore'))
+    return out
+
+
+def map_order(cands, chosen):
+    """ME1's sample in the plan's level order (each level opens once)."""
+    maps = []
+    for c in cands:
+        if c.get('map') not in maps:
+            maps.append(c.get('map'))
+    return sorted(chosen, key=lambda c: maps.index(c.get('map')) if c.get('map') in maps else len(maps))
+
+
 def sample_cmd(a):
-    cands, population = candidates(a.game, a.routes, a.ledger, a.results, a.me1_plan, a.retry)
+    cands, population = candidates(a.game, a.routes, a.ledger, a.results, a.me1_plan, a.retry, a.me1_results)
     seed = a.seed if a.seed is not None else int(datetime.date.today().strftime('%Y%m%d'))
-    chosen, sizes, quota = choose(cands, a.percent, seed, a.min, a.hours * 60.0, a.game, a.plays,
-                                  [k for k in (a.include or '').split(',') if k], [k for k in (a.exclude or '').split(',') if k])
-    minutes = estimate_min(a.game, chosen, a.plays)
-    stretches = stretches_of(a.game, chosen, a.plays)
-    doc = {'game': a.game, 'percent': a.percent, 'seed': seed, 'plays': a.plays, 'candidates': len(cands), 'population': population,
-           'strata': {s: {'candidates': sizes[s], 'quota': quota[s], 'sampled': sum(1 for c in chosen if s in c['strata'])} for s in sorted(sizes)},
+    plays = expected_plays(a.plays, a.all_plays)
+    include = [k for k in (a.include or '').split(',') if k]
+    # The sample is drawn from the scenes proven to start in the world (research/114 section 9), --unproven from every startable
+    # one; an included scene is played either way, and --explore unproven ones are added and reported apart.
+    wanted = {bare(k) for k in include}
+    pool = cands if a.unproven else [c for c in cands if c['proven'] or bare(c['key']) in wanted]
+    chosen, sizes, quota = choose(pool, a.percent, seed, a.min, a.hours * 60.0, a.game, plays,
+                                  include, [k for k in (a.exclude or '').split(',') if k])
+    if not a.unproven and a.explore > 0:
+        chosen += explore(cands, {bare(c['key']) for c in chosen} | {bare(k) for k in (a.exclude or '').split(',') if k},
+                          a.explore, seed, a.game)
+        if a.game == 'LE1':
+            chosen = map_order(cands, chosen)
+    minutes = estimate_min(a.game, chosen, plays)
+    stretches = stretches_of(a.game, chosen, plays)
+    doc = {'game': a.game, 'percent': a.percent, 'seed': seed, 'plays': a.plays, 'adaptive': not a.all_plays and a.plays > 1,
+           'candidates': len(cands), 'proven': sum(1 for c in cands if c['proven']), 'unproven': bool(a.unproven),
+           'explore': sum(1 for c in chosen if c.get('stratum') == 'explore'), 'population': population,
+           'strata': {s: {'candidates': sizes[s], 'quota': quota[s],
+                          'sampled': sum(1 for c in chosen if s in c['strata'] and c.get('stratum') != 'explore')} for s in sorted(sizes)},
            'scenes': chosen, 'estimateMin': round(minutes + STRETCH_MIN * len(stretches)), 'stretches': stretches}
     if a.game == 'LE1' and a.plan_out:
         plan = json.load(open(a.me1_plan or ME1_PLAN, encoding='utf-8'))
@@ -275,8 +351,12 @@ def sample_cmd(a):
     if a.out:
         with open(a.out, 'w', encoding='utf-8', newline='\n') as f:
             f.write(text + '\n')
-    print(f"{a.game}: {len(chosen)} of {len(cands)} startable scenes ({a.percent:g}% a stratum, at least {a.min}; seed {seed}), "
-          f"{a.plays} play(s) each: about {doc['estimateMin']} min in {len(stretches)} stretch(es)")
+    print(f"{a.game}: {len(chosen) - doc['explore']} scenes sampled from the "
+          + (f"{len(cands)} startable" if a.unproven else f"{doc['proven']} proven to start in the world ({len(cands)} startable)")
+          + (f" and {doc['explore']} to explore" if doc['explore'] else '')
+          + f" ({a.percent:g}% a stratum, at least {a.min}; seed {seed}), "
+          + (f"up to {a.plays} plays each (another only when a play found something)" if doc['adaptive'] else f"{a.plays} play(s) each")
+          + f": about {doc['estimateMin']} min in {len(stretches)} stretch(es)")
     for s, v in doc['strata'].items():
         print(f"  {s:14} {v['sampled']:3} of {v['candidates']:3} (quota {v['quota']})")
     return 0
@@ -363,7 +443,7 @@ def plays_of(run, game, audit, stances_dir):
                     eyes = eyes_of_doc(r['eyes'])
                 if eyes is None:
                     eyes = eyes_of(os.path.join(os.path.dirname(path), 'eyes', f"{r.get('conversation')}.json"))
-                plays.append({'key': s['key'], 'kind': s['kind'], 'hold': s.get('hold', []), 'play': play,
+                plays.append({'key': s['key'], 'kind': s['kind'], 'hold': s.get('hold', []), 'play': play, 'explore': s.get('stratum') == 'explore',
                               'outcome': 'started' if r.get('outcome') == 'played' else (r.get('outcome') or '?'),
                               'world': bool(summary.get('world')), 'eyes': eyes, '_bare': k})
         # Each play's records: the groups of its conversation, in the order played.
@@ -391,7 +471,7 @@ def plays_of(run, game, audit, stances_dir):
             eyes = None
             if r.get('folder') and r.get('session'):
                 eyes = eyes_of(os.path.join(SESSIONS, r['session'], r['folder'], 'eyes.json'))
-            plays.append({'key': s['key'], 'kind': s.get('kind', '?'), 'hold': s.get('hold', []), 'play': r.get('play', 1),
+            plays.append({'key': s['key'], 'kind': s.get('kind', '?'), 'hold': s.get('hold', []), 'play': r.get('play', 1), 'explore': s.get('stratum') == 'explore',
                           'outcome': r.get('outcome', '?'), 'world': bool(r.get('world')), 'eyes': eyes, 'records': recs,
                           'detail': r.get('detail', '')})
     for p in plays:
@@ -443,11 +523,17 @@ def report_cmd(a):
     for game in [g for g in GAMES if g in run.get('games', {})]:
         plays, sample = plays_of(run, game, audit, a.stances or STANCES)
         meta = run['games'][game]
+        # The scenes explored (not proven to start in the world yet: research/114 section 9) are reported apart, out of the shares.
+        explored = [p for p in plays if p.get('explore')]
+        plays = [p for p in plays if not p.get('explore')]
         began = [p for p in plays if p['outcome'] == 'started']
         started = [p for p in began if p['judged']]
         screen = [p for p in began if not p['judged'] and not p['world']]
+        sampled = [s for s in sample['scenes'] if s.get('stratum') != 'explore']
+        pool = (f"{sample['candidates']} startable scenes" if sample.get('unproven') or 'proven' not in sample
+                else f"{sample['proven']} scenes proven to start in the world ({sample['candidates']} startable)")
         lines += [f"## {game}", '',
-                  f"Sampled {len(sample['scenes'])} of {sample['candidates']} startable scenes; played {len(plays)} time(s): "
+                  f"Sampled {len(sampled)} of the {pool}; played {len(plays)} time(s): "
                   f"{len(began)} started, {len(started)} of them judged from the overhead records"
                   + (f", {len(screen)} shown on the 3D screen by the mod's rules (nothing to judge from above)" if screen else '')
                   + f". Not played (the stretch at its cap or the game gone): {len(meta.get('notPlayed', []))}.", '']
@@ -491,6 +577,12 @@ def report_cmd(a):
                 flaky.append(f"- `{bare(key)}`: " + '; '.join(f"play {p['play']}: {', '.join(p['rules']) or 'clean'}" for p in ps))
         if flaky:
             lines += ['', 'Findings that varied from play to play:'] + flaky
+        # The adaptive replay's share (REPLAY_SHARE is its planning figure): scenes whose first play called for another.
+        firsts = {p['key'] for p in started}
+        again = {p['key'] for p in started if p['play'] and p['play'] > 1}
+        if run.get('plays', 1) > 1 and firsts:
+            lines += ['', f"Played again: {len(again)} of {len(firsts)} scenes judged ({round(len(again) * 100 / len(firsts))}%; "
+                      f"the estimate assumes {round(REPLAY_SHARE * 100)}%)"]
         failed = collections.Counter(p['outcome'] for p in plays if p['outcome'] != 'started')
         if failed:
             lines += ['', 'Not started (the runner\'s reach, not the mod\'s scene): ' + ', '.join(f'{o} {n}' for o, n in failed.most_common())]
@@ -509,8 +601,18 @@ def report_cmd(a):
         seats = [p for p in plays if 'seat' in p['hold']]
         lines += ['', f"Seated scenes: {len(seats)} play(s), {sum(1 for p in seats if p['outcome'] == 'started')} started"
                   + (': ' + ', '.join(sorted({f'`{bare(p["key"])}`' for p in seats})) if seats else ' (none sampled)'), '']
-        worst = max([worst] + [p['severity'] for p in started])
+        if explored:
+            # A scene that starts in the world here joins the proven pool for the next sweep (proven() reads the same results).
+            lines += [f"Explored ({len({p['key'] for p in explored})} scene(s) not proven to start in the world, out of the shares above):"]
+            for p in explored:
+                state = ('started in the world' if p['world'] else 'started on the 3D screen') if p['outcome'] == 'started' else p['outcome']
+                lines.append(f"- `{bare(p['key'])}` ({p['kind']}) play {p['play']}: {state}"
+                             + (f"; {', '.join(p['rules']) or 'clean'}" if p['judged'] else '')
+                             + (f": {p['detail']}" if p.get('detail') and p['outcome'] != 'started' else ''))
+            lines.append('')
+        worst = max([worst] + [p['severity'] for p in started] + [p['severity'] for p in explored if p['judged']])
         summary['games'][game] = {'kinds': kinds, 'plays': len(plays), 'started': sum(1 for p in plays if p['outcome'] == 'started'),
+                                  'explored': len(explored), 'exploredInWorld': sum(1 for p in explored if p['outcome'] == 'started' and p['world']),
                                   'rules': {r: len(v) for r, v in rules.items()}, 'flaky': len(flaky),
                                   'notStarted': dict(failed), 'eyes': {'run': len(eyes), 'off': sum(1 for p in eyes if p['eyes'] != 'clean')}}
         # For the headset tour: per kind one clean scene the owner can confirm, and the scenes whose findings he should judge.
@@ -534,6 +636,35 @@ def report_cmd(a):
     return 1 if worst >= 3 else 0
 
 
+def replays_cmd(a):
+    """ME1's adaptive replay (ME2 and ME3 decide theirs scene by scene in tools/scene-reach.ps1): the sampled scenes of a level whose
+    plays so far call for another (scene_audit.replay_reason without a baseline: a severity-2 finding, or plays that disagree), as
+    `replay:` lines and one `only: a,b` line for tools/conversation-sweep.ps1 -Only; exit 3 when there are any, 0 when none."""
+    audit = _load('scene_audit', 'scene_audit.py')
+    folder = os.path.abspath(a.run)
+    run = json.load(open(os.path.join(folder, 'run.json'), encoding='utf-8'))
+    run['_folder'] = folder
+    plays, sample = plays_of(run, a.game, audit, a.stances or STANCES)
+    maps = {bare(s['key']): s.get('map') for s in sample['scenes']}
+    by_key = collections.defaultdict(list)
+    for p in plays:
+        if a.map and maps.get(bare(p['key'])) != a.map:
+            continue
+        if p['outcome'] == 'started' and p['judged']:
+            by_key[p['key']].append(p)
+    again = []
+    for key, ps in sorted(by_key.items()):
+        why = audit.replay_reason([{'findings': p['rules']} for p in sorted(ps, key=lambda p: p['play'])], have_baseline=False)
+        if why:
+            again.append(key)
+            print(f"replay: {bare(key)}: {why}")
+    if again:
+        print('only: ' + ','.join(again))
+        return 3
+    print(f"enough: {len(by_key)} scene(s) of {a.map or 'the run'} judged, nothing calls for another play")
+    return 0
+
+
 def estimate_cmd(a):
     folder = os.path.abspath(a.run)
     total = 0
@@ -553,6 +684,10 @@ def main(argv):
     s.add_argument('--percent', type=float, default=10.0)
     s.add_argument('--seed', type=int)
     s.add_argument('--plays', type=int, default=1)
+    s.add_argument('--all-plays', action='store_true')
+    s.add_argument('--unproven', action='store_true')
+    s.add_argument('--explore', type=int, default=1)
+    s.add_argument('--me1-results', nargs='*')
     s.add_argument('--hours', type=float, default=0.0)
     s.add_argument('--min', type=int, default=1)
     s.add_argument('--include', default='')
@@ -570,11 +705,18 @@ def main(argv):
     r.add_argument('--stances')
     e = sub.add_parser('estimate')
     e.add_argument('--run', required=True)
+    p = sub.add_parser('replays')
+    p.add_argument('--run', required=True)
+    p.add_argument('--game', default='LE1', choices=GAMES)
+    p.add_argument('--map')
+    p.add_argument('--stances')
     a = ap.parse_args(argv)
     if a.cmd == 'sample':
         return sample_cmd(a)
     if a.cmd == 'report':
         return report_cmd(a)
+    if a.cmd == 'replays':
+        return replays_cmd(a)
     if a.cmd == 'estimate':
         return estimate_cmd(a)
     ap.print_help()

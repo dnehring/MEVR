@@ -6,6 +6,7 @@ them: findings per scene, a scene's numbers, and a baseline to compare a later r
 
 "You" is where the player's eyes are drawn (`player.eyes`); records without it (before 2026-11-12 19:00) are not judged.
 """
+import collections
 import datetime
 import json
 import math
@@ -989,3 +990,33 @@ def compare(base, now, played=None):
         for line, k in seen.values():
             out.append((key, line + (f" (in {k} of {len(plays)} plays)" if len(plays) > 1 else '')))
     return out
+
+
+def replay_reason(plays, base=None, have_baseline=True):
+    """Whether a scene's plays so far call for another one (the adaptive replay, research/114 section 9; the owner's yes on
+    2026-12-03): the reason, or '' when they are enough. `plays`: the scene's plays in order, each its numbers (numbers(); only
+    `findings` is needed without a baseline); `base`: its baseline record, or None.
+    After one play, with a baseline (the regression sets): a regression against it, a finding the baseline's own plays split on
+    (some showed it, some not), or no record of the scene in it (nothing to trust one play against). Without a baseline (the scene
+    sweep): a finding of severity 2 or more. After two plays or more: only plays that disagree (a finding some showed, some not)."""
+    plays = [p for p in (plays or []) if p]
+    if not plays:
+        return ''
+    if len(plays) >= 2:
+        counts = collections.Counter(r for p in plays for r in set(p.get('findings') or []))
+        split = sorted(r for r, k in counts.items() if k < len(plays))
+        return f"the plays disagree on {', '.join(split)}" if split else ''
+    p = plays[0]
+    if not have_baseline:
+        heavy = sorted(r for r in p.get('findings') or [] if RULES.get(r, (0,))[0] >= 2)
+        return f"found {', '.join(heavy)}" if heavy else ''
+    if base is None:
+        return 'not in the baseline yet'
+    regressed = [line for _kind, line in _compare_play(base, p)]
+    if regressed:
+        return 'regressed: ' + regressed[0]
+    counts = base.get('findingPlays') or {}
+    split = sorted(r for r, k in counts.items() if k < (base.get('plays') or 1))
+    if split:
+        return f"the baseline's plays split on {', '.join(split)}"
+    return ''

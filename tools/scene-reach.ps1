@@ -21,8 +21,11 @@
 #            its rank steering toward the lines it targets (research/110 section 11). Judge the flow after: scene-flow.py report.
 # -StartAt <entry>  the conversation begins at that start of its starting list (`mevr convo startat`, conversation-walk.ps1's): a
 #            line only another start reaches (Lazarus's E4: Miranda's walk-in; scene-flow.py plan names them).
-# -Plays N    each scene played N times, its arrival loaded again each time (no relaunch): the plays' findings side by side show
-#            what varies from play to play (the squad's sides, the AI's arrivals); each result line carries `play`.
+# -Plays N    each scene played up to N times, its arrival loaded again each time (no relaunch): the plays' findings side by side
+#            show what varies from play to play (the squad's sides, the AI's arrivals); each result line carries `play`. The next
+#            play only when one found something of severity 2+ or the plays disagree (conversation-stance.py --replay-check none);
+#            -AllPlays plays every one.
+# -LineSeconds 5  each line moves on after 5 s (conversation-walk.ps1's; 0: every line its length).
 # -ApproachM <m>  a shorter walk up (the scene sweep's, 2026-12-03): a route that already starts by putting the player at its first
 #            point (a door marker, a node) puts him this many metres before the place he uses it from instead, on the same path, and
 #            walks the rest; a walk from where the arrival left him (`from: here`) is walked whole (the level streams on the way).
@@ -57,6 +60,8 @@ param(
     [int]$StartAt = -1,
     [switch]$NearScene,
     [ValidateRange(1, 10)][int]$Plays = 1,
+    [switch]$AllPlays,
+    [double]$LineSeconds = 5,
     [double]$ApproachM = 0,
     [string]$RunId = '',
     [switch]$EyeBurst
@@ -65,6 +70,7 @@ $ErrorActionPreference = 'Continue'   # a native command's stderr under Stop end
 $tools = $PSScriptRoot
 $top = Split-Path $tools -Parent
 $runner = Join-Path $tools 'le2-halcyon-run'
+. (Join-Path $runner 'lock-budget.ps1')
 $Scene = @($Scene | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $Open = @($Open | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($Scene.Count -eq 0 -and -not $Learn) { throw '-Scene <key or conversation name> (python -I tools/scene-reach.py sample --game <game> lists candidates), or -Learn' }
@@ -289,7 +295,7 @@ function Play-Route($r) {
     $tag = 'reach'
     if ($r.presence) { Write-Host ("presence at the opening: {0}{1}" -f $r.presence, $(if ($r.nearScene) { ' (-NearScene: walked to the scene, the start fired there; not the player''s way in)' } else { '' })) }
     $cw = @{ Holder = $Holder; Game = $Game; Start = $startText; Stances = $true; Tag = $tag; Seconds = $Seconds; Before = [string[]]$before;
-        Expect = ($r.name -split '\.')[-1]; Pitch = [double]$r.pitch; BeginWaitS = 10; Picks = $Picks; StartAt = $StartAt }
+        Expect = ($r.name -split '\.')[-1]; Pitch = [double]$r.pitch; BeginWaitS = 10; Picks = $Picks; StartAt = $StartAt; LineSeconds = $LineSeconds }
     if ($EyeBurst) { $cw.EyeBurst = $true }
     if ($FlowPlans) {
         $flowPlan = Join-Path $FlowPlans ("{0}.json" -f $r.key)
@@ -362,7 +368,21 @@ try {
     }
     foreach ($name in $Scene) {
         $r = Get-Route $name
+        $sceneFrom = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'
         for ($play = 1; $play -le $Plays; $play++) {
+            if ($play -gt 1 -and -not $Plan) {
+                if (-not $AllPlays) {
+                    # The adaptive replay (research/114 section 9; no baseline here): another play only when a play found something
+                    # of severity 2 or more, or the plays so far disagree. A scene that did not start is not played again.
+                    $why = @(& python -I (Join-Path $tools 'conversation-stance.py') --replay-check none --since $sceneFrom --game $Game 2>&1)
+                    $again = $LASTEXITCODE -eq 3
+                    Write-Host ("play $play of ${Plays}: " + $(if ($again) { 'again: ' } else { 'not needed: ' }) + ($why -join ' | '))
+                    if (-not $again) { break }
+                }
+                # (the stretch's room for it, the deadline pushed: the caller budgets one play a scene)
+                if (-not (Lock-Room $Holder 7)) { Write-Host "play $play of ${Plays}: no room before the run lock's cap"; break }
+                Lock-Progress $Holder
+            }
             $script:PlayIndex = if ($Plays -gt 1) { $play } else { 0 }
             $script:PlayFrom = Get-Date -Format 's'
             if ($Plays -gt 1) { Write-Host "play $play of $Plays" }

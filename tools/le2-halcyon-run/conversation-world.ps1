@@ -7,8 +7,10 @@
 #   tools\le2-halcyon-run\conversation-world.ps1 -Holder <you> [-Game LE2|LE3] [-World on|off] [-Start a|fire:<Class>:<text>]
 #       [-FaceYaw <deg>] [-Seconds 40] [-Every 6] [-Walk 0] [-Tag what] [-Stances] [-Hide body|person] [-Hands view|chest]
 #       [-StartInput 0] [-Before 'console line', ...] [-Finally 'console line', ...] [-Pick <position>] [-Replies] [-Skip]
-#       [-Pitch <deg>] [-Yaw <deg>] [-StandEye <m>]
+#       [-Pitch <deg>] [-Yaw <deg>] [-StandEye <m>] [-LineSeconds 5]
 #
+# -LineSeconds <s>         each line moves on after that long and the run ends once the conversation is over (line-pace.ps1;
+#                          0, the default: every line its length, the run its whole -Seconds).
 # -Start a                 the tracked hands stand still and A is pressed (the game's use of what the head looks at: the
 #                          mod's interact line names it first); -FaceYaw turns the view there before (Steer-Face).
 # -Start fire:<Class>:<t>  `mevr instances <Class> <t>`, then `mevr activate 0 0`: the level's own start action fired
@@ -61,11 +63,13 @@ param(
     [double]$Pitch = 0.0,
     [double]$Yaw = 0.0,
     [string[]]$During = @(),
-    [double]$StandEye = 0.0
+    [double]$StandEye = 0.0,
+    [double]$LineSeconds = 0
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\common.ps1"
 . "$PSScriptRoot\..\steer-common.ps1"
+. "$PSScriptRoot\line-pace.ps1"
 $name = if ($Game -eq 'LE3') { 'ME3' } else { 'ME2' }
 $current = Join-Path $env:LOCALAPPDATA ("MEVR\sessions\{0}-current.json" -f $Game.ToLowerInvariant())
 if (-not (Test-Path -LiteralPath $current)) { throw "no $name stretch is open: prep.ps1, launch.ps1, load.ps1 first" }
@@ -115,15 +119,19 @@ try {
     $n = 0
     $walked = $Walk -le 0
     $nextShot = (Get-Date).AddSeconds($Every)
+    Pace-Init -LineSeconds $LineSeconds
     while ((Get-Date) -lt $deadline) {
-        if ($Replies) {
-            # A second at a time: the wheel's first card picked (a line skipped with -Skip); a snapshot every -Every seconds.
+        if ($Replies -or $LineSeconds -gt 0) {
+            # A second at a time: the wheel's first card picked (a line skipped with -Skip, or once it played -LineSeconds); a
+            # snapshot every -Every seconds; the scene over once its conversation is (-LineSeconds).
             Start-Sleep -Milliseconds 1000
             $cards = (Steer-Ask 'mevr thespian cards').Trim()
-            if ($cards -match 'wheel up' -and $cards -match '\[(\d+)\] reply \d+ category \d+ style \d+( unskippable)?:') {
+            if ($Replies -and $cards -match 'wheel up' -and $cards -match '\[(\d+)\] reply \d+ category \d+ style \d+( unskippable)?:') {
                 Steer-Note ('reply: ' + (Steer-Ask ('mevr convo pick ' + $Matches[1])).Trim())
-            } elseif ($Skip -and $cards -notmatch 'no conversation') {
+            } elseif ($Replies -and $Skip -and $cards -notmatch 'no conversation') {
                 Steer-Note ('skip: ' + (Steer-Ask 'mevr convo exit skip').Trim())
+            } elseif ((Pace-Poll -Cards $cards) -eq 'ended') {
+                break
             }
             if ((Get-Date) -lt $nextShot) { continue }
             $nextShot = (Get-Date).AddSeconds($Every)

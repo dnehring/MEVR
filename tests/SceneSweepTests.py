@@ -68,6 +68,52 @@ try:
           f'a budget of four plays still covers the rare strata first: {[c["stratum"] for c in small]}')
     inc, _, _ = sw.choose(cands, 1, seed=3, game='LE2', include=['scene30_d'], exclude=['scene45_d'])
     check(inc[0]['key'] == 'scene30_d' and 'scene45_d' not in {c['key'] for c in inc}, '--include first, --exclude never')
+    # ---- the proven pool (research/114 section 9): started before, the last attempt no failure, the last start in the world
+    write_jsonl(os.path.join(folder, 'proven.jsonl'), [
+        {'key': 'scene01_d', 'outcome': 'started', 'world': True},
+        {'key': 'scene02_d', 'outcome': 'started', 'world': False},                              # on the 3D screen
+        {'key': 'scene03_d', 'outcome': 'started', 'world': True}, {'key': 'scene03_d', 'outcome': 'not-streamed'},
+        {'key': 'scene04_d', 'outcome': 'not-streamed'}, {'key': 'scene04_d', 'outcome': 'started', 'world': True},
+        {'key': 'scene05_d', 'outcome': 'started', 'world': True}, {'key': 'scene05_d', 'outcome': 'started', 'world': True}])
+    shown = sw.proven('LE2', results=os.path.join(folder, 'proven.jsonl'))
+    check(shown == {'scene01': 1, 'scene04': 1, 'scene05': 2}, f'proven: in the world, the last attempt no failure: {shown}')
+    pc, _ = sw.candidates('LE2', routes=paths['routes'], ledger=paths['ledger'], results=os.path.join(folder, 'proven.jsonl'))
+    check(sorted(c['key'] for c in pc if c['proven']) == ['scene01_d', 'scene04_d', 'scene05_d'], 'each candidate marked proven or not')
+    me1_old, me1_new = os.path.join(folder, 'me1-old.jsonl'), os.path.join(folder, 'me1-new.jsonl')
+    write_jsonl(me1_old, [{'conversation': 'x_one', 'outcome': 'played', 'summary': {'world': True}},
+                          {'conversation': 'z_three', 'outcome': 'played', 'summary': {'world': True}},
+                          {'conversation': 'y_two', 'outcome': 'played', 'summary': {'world': False}}])
+    write_jsonl(me1_new, [{'conversation': 'z_three', 'outcome': 'not reached'}])
+    os.utime(me1_old, (1_000_000, 1_000_000))
+    check(sw.proven('LE1', me1_results=[os.path.join(folder, 'me1-*.jsonl')]) == {'x_one': 1},
+          "ME1: played in the world, not since failed (the newer file last), not on the screen")
+
+    class Args:
+        pass
+
+    def sample_args(**kw):
+        s = Args()
+        s.game, s.percent, s.seed, s.plays, s.all_plays, s.hours, s.min = 'LE2', 100.0, 5, 2, False, 0.0, 1
+        s.include, s.exclude, s.retry, s.out, s.plan_out, s.me1_plan, s.me1_results = '', '', False, None, None, None, None
+        s.routes, s.ledger, s.results = paths['routes'], paths['ledger'], os.path.join(folder, 'proven.jsonl')
+        s.unproven, s.explore = False, 1
+        s.__dict__.update(kw)
+        return s
+    out = os.path.join(folder, 'sample-proven.json')
+    sw.sample_cmd(sample_args(out=out))
+    doc = json.load(open(out, encoding='utf-8'))
+    drawn = [s for s in doc['scenes'] if s['stratum'] != 'explore']
+    check(sorted(s['key'] for s in drawn) == ['scene01_d', 'scene04_d', 'scene05_d'] and doc['proven'] == 3,
+          f"the sample only from the proven scenes: {[s['key'] for s in drawn]}")
+    check(doc['explore'] == 1 and not next(s for s in doc['scenes'] if s['stratum'] == 'explore').get('proven'), 'one unproven scene to explore')
+    sw.sample_cmd(sample_args(out=out, include='scene30_d', explore=0))
+    check('scene30_d' in [s['key'] for s in json.load(open(out, encoding='utf-8'))['scenes']], 'an included scene is played proven or not')
+    sw.sample_cmd(sample_args(out=out, unproven=True, percent=10.0))
+    check(json.load(open(out, encoding='utf-8'))['explore'] == 0 and len(json.load(open(out, encoding='utf-8'))['scenes']) > 3,
+          '--unproven: every startable scene, nothing apart')
+    check(sw.expected_plays(2) == 1 + sw.REPLAY_SHARE and sw.expected_plays(2, True) == 2 and sw.expected_plays(1) == 1,
+          'the adaptive estimate: the first play and a share of the second')
+
     many = [dict(c, key=f'k{i}') for i, c in enumerate(cands)]
     st = sw.stretches_of('LE2', many[:25], 1)
     check(len(st) == 3 and sum(len(s) for s in st) == 25 and all(len(s) * sw.PLAY_MIN['LE2'] <= sw.STRETCH_BUDGET_MIN for s in st),
@@ -100,7 +146,8 @@ try:
     sample = {'game': 'LE2', 'candidates': 50, 'population': {'framed': 40, 'stage': 10}, 'scenes': [
         {'key': 'scene01_d', 'kind': 'framed', 'hold': ['wheel'], 'strata': ['kind:framed']},
         {'key': 'scene45_d', 'kind': 'stage', 'hold': ['wheel', 'seat'], 'strata': ['kind:stage', 'hold:seat']},
-        {'key': 'scene20_d', 'kind': 'framed', 'hold': ['wheel'], 'strata': ['kind:framed']}]}
+        {'key': 'scene20_d', 'kind': 'framed', 'hold': ['wheel'], 'strata': ['kind:framed']},
+        {'key': 'scene33_d', 'kind': 'framed', 'hold': ['wheel'], 'strata': ['kind:framed'], 'stratum': 'explore'}]}
     with open(os.path.join(run_dir, 'sample-le2.json'), 'w', encoding='utf-8') as f:
         json.dump(sample, f)
     run = {'id': 'sweep-20261203-100000', 'percent': 10, 'plays': 2, 'seed': 3, 'started': '2026-12-03T10:00:00',
@@ -109,10 +156,10 @@ try:
     with open(os.path.join(run_dir, 'run.json'), 'w', encoding='utf-8') as f:
         json.dump(run, f)
 
-    def rec(t, conv, gap, toyou=10):
+    def rec(t, conv, gap, toyou=10, game='LE2'):
         at = datetime.datetime(2026, 12, 3, 10, 0, 0) + datetime.timedelta(seconds=t)
         name = at.strftime('%Y-%m-%d_%H-%M-%S-') + '000'
-        st = {'game': 'LE2', 'conversation': f'BioConversation {conv}.{conv}lg', 'number': int(t), 'tag': 'tick', 'seconds': 0.0,
+        st = {'game': game, 'conversation': f'BioConversation {conv}.{conv}lg', 'number': int(t), 'tag': 'tick', 'seconds': 0.0,
               'opening': 'walk in', 'staged': False,
               'player': {'at': [0, 0, 178], 'yaw': 0.0, 'eyes': [0.0, 0.0, 160.0], 'bodyFromEyesM': gap, 'detached': False, 'turnedDeg': 0},
               'people': [{'name': 'Shepard', 'at': [-gap * 100, 0, 0], 'head': [-gap * 100, 0, 165], 'yaw': 0, 'shepard': True,
@@ -124,13 +171,13 @@ try:
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(st, f)
 
-    def play_records(t0, conv, gap):
+    def play_records(t0, conv, gap, game='LE2'):
         # the same number for the scene's records (one conversation), several seconds apart
         for i, dt in enumerate((0, 2, 4, 6)):
             at = datetime.datetime(2026, 12, 3, 10, 0, 0) + datetime.timedelta(seconds=t0 + dt)
             name = at.strftime('%Y-%m-%d_%H-%M-%S-') + '000'
             rec_doc = None
-            rec(t0 + dt, conv, gap)
+            rec(t0 + dt, conv, gap, game=game)
             # renumber: every record of this play the play's number
             path = os.path.join(stances, f'{name}-{int(t0 + dt)}.json')
             rec_doc = json.load(open(path, encoding='utf-8'))
@@ -160,7 +207,9 @@ try:
          'since': t(1090), 'when': t(1300)},
         {'key': 'scene20_d', 'kind': 'framed', 'hold': ['wheel'], 'outcome': 'not-streamed', 'play': 1, 'run': run['id'],
          'since': t(1400), 'when': t(1420), 'detail': 'its chunk not loaded'},
-        {'key': 'scene20_d', 'outcome': 'started', 'run': 'another-run', 'since': t(1500), 'when': t(1600)}]
+        {'key': 'scene20_d', 'outcome': 'started', 'run': 'another-run', 'since': t(1500), 'when': t(1600)},
+        {'key': 'scene33_d', 'outcome': 'not-started', 'play': 1, 'run': run['id'], 'since': t(1700), 'when': t(1750),
+         'detail': 'no start began it'}]
     scratch_results = os.path.join(sw.ROOT, 'scratch', 'scene-reach', 'le2', 'results.jsonl')
     # (the report reads the reach results from the repository's scratch folder: point it at ours for the test)
     sw_root = sw.ROOT
@@ -169,8 +218,6 @@ try:
     os.makedirs(os.path.join(folder, 'scratch', 'scene-reach', 'le2'))
     write_jsonl(os.path.join(folder, 'scratch', 'scene-reach', 'le2', 'results.jsonl'), reach_rows)
 
-    class Args:
-        pass
     a = Args()
     a.run, a.previous, a.stances = run_dir, 'none', stances
     code = sw.report_cmd(a)
@@ -191,6 +238,34 @@ try:
     check(code == 1, 'a severity-3 finding (look-at-body): exit 1')
     check(any(x['key'] == 'scene45_d' and 'clean' in x['why'] for x in tour) and any('eyes-off-body' in x['why'] for x in tour),
           f'tour candidates: a clean scene per kind and the scenes with findings: {tour}')
+    check(g['explored'] == 1 and 'Explored (1 scene(s)' in text and 'no start began it' in text,
+          f"the explored scene apart, out of the plays and shares: {g.get('explored')}")
+    check('Played again: 2 of 2 scenes judged' in text, "the adaptive replay's share")
+
+    # ---- ME1's adaptive replay (scene-sweep.py replays): a level's scenes whose plays so far call for another
+    me1_dir = os.path.join(folder, 'sweep-20261203-120000')
+    os.makedirs(os.path.join(me1_dir, 'le1-p1'))
+    with open(os.path.join(me1_dir, 'sample-le1.json'), 'w', encoding='utf-8') as f:
+        json.dump({'game': 'LE1', 'candidates': 2, 'population': {}, 'scenes': [
+            {'key': 'a_one', 'kind': 'stage', 'hold': [], 'strata': ['kind:stage'], 'map': 'BIOA_A'},
+            {'key': 'b_two', 'kind': 'stage', 'hold': [], 'strata': ['kind:stage'], 'map': 'BIOA_A'}]}, f)
+    with open(os.path.join(me1_dir, 'run.json'), 'w', encoding='utf-8') as f:
+        json.dump({'id': 'sweep-20261203-120000', 'plays': 2, 'games': {'LE1': {'since': '2026-12-03T12:00:00', 'until': None}}}, f)
+    write_jsonl(os.path.join(me1_dir, 'le1-p1', 'results.jsonl'), [
+        {'conversation': 'a_one', 'outcome': 'played', 'summary': {'world': True}},
+        {'conversation': 'b_two', 'outcome': 'played', 'summary': {'world': True}}])
+    play_records(7300, 'a_one_d', 0.9, game='LE1')   # severity 2 and 3: another play
+    play_records(7600, 'b_two_d', 0.05, game='LE1')  # clean: enough
+    r = Args()
+    r.run, r.game, r.map, r.stances = me1_dir, 'LE1', 'BIOA_A', stances
+    check(sw.replays_cmd(r) == 3, 'a finding of severity 2+: play the level again for it')
+    os.makedirs(os.path.join(me1_dir, 'le1-p2'))
+    write_jsonl(os.path.join(me1_dir, 'le1-p2', 'results.jsonl'), [{'conversation': 'a_one', 'outcome': 'played', 'summary': {'world': True}}])
+    play_records(7900, 'a_one_d', 0.9, game='LE1')   # the second play agrees
+    check(sw.replays_cmd(r) == 0, 'two plays that agree: enough')
+    r.map = 'BIOA_B'
+    check(sw.replays_cmd(r) == 0, "another level's scenes are not this one's")
+
     lo, hi = sw.wilson(1, 2)
     check(0.0 < lo < 0.5 < hi < 1.0 and sw.wilson(0, 0) == (0.0, 1.0), f"Wilson's interval: {lo}, {hi}")
 finally:

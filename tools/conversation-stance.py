@@ -17,7 +17,10 @@ Shepard's own body left on a mark away from the player):
   python tools/conversation-stance.py --baseline-write <file> [--since ...]   # each scene's numbers, kept to compare with
   python tools/conversation-stance.py --baseline-compare <file> [--since ...] # regressions against them (exit code 1 if any)
       (both read the set entries' windows, %LOCALAPPDATA%\\MEVR\\audit-entries.jsonl or --entries <file>: an entry with an `id`
-      keeps its conversation as <key>#<id>, and a broken run's scenes are left out; lane RUNS2)
+      keeps its conversation as <key>#<id>, and a broken run's scenes are left out; lane RUNS2; --pace <text>: the lines' pace,
+      written into the baseline with the run's --since, and a note when a compared baseline was played at another)
+  python tools/conversation-stance.py --replay-check <baseline|none> --since <the scene's first play> [--key <name>]
+      # whether to play the scene again (exit 3) or not (0): scene_audit.replay_reason (research/114 section 9)
   ... [--until <time>] [--game LE1|LE2|LE3]   # any of them: only records written by then, only that game's (the three games'
       records share one folder: a set judged while the next game's set runs; research/114)
 
@@ -476,10 +479,9 @@ def print_findings(groups, entries=None):
     return 0
 
 
-def baseline(groups, write, compare, entries=None):
-    """Each scene's numbers (every play of it in the window: a runner's -Plays N; a set entry's conversation under its own key,
-    scene_audit.baseline_key), written as a baseline (several plays merged: scene_audit.merge_plays) or compared with one (each play;
-    a regression with the plays that showed it). A broken run's scenes (`canary` in their entry window) are never baselined."""
+def scene_plays(groups, entries=None):
+    """Each scene's plays in the window ({key: [numbers, ...]} in play order, scene_audit.baseline_key) and the keys a set entry
+    played. A broken run's scenes (`canary` in their entry window) are left out."""
     now = {}
     played = set()
     for (day, number, name, _part), stances in sorted(groups.items(), key=lambda kv: kv[1][0]['_file']):
@@ -491,6 +493,51 @@ def baseline(groups, write, compare, entries=None):
             now.setdefault(key, []).append(scene_audit.numbers(stances))
             if entry:
                 played.add(key)
+    return now, played
+
+
+def replay_check(groups, base_file, entries=None, want=None):
+    """Whether the scene played since --since should be played again (the adaptive replay, research/114 section 9): exit 3 and a
+    `replay:` line per scene and reason, else 0 and `enough:`. `base_file` a baseline (the regression sets) or 'none' (the scene
+    sweep: no baseline, a severity-2 finding calls for another play). With a baseline only the scenes it can judge count: those in it,
+    a set entry's, and --key's (a prefix of the conversation's name, the game left out); nothing judged in the window calls for
+    another play too (the scene did not start, or ended before a record)."""
+    now, played = scene_plays(groups, entries)
+    base = None
+    if base_file and base_file.lower() != 'none' and os.path.exists(base_file):
+        with open(base_file, encoding='utf-8') as fh:
+            base = json.load(fh)['scenes']
+    have = base is not None
+    want = (want or '').split(':', 1)[-1].lower()
+    reasons = []
+    counted = 0
+    for key, plays in sorted(now.items()):
+        bare = key.split(':', 1)[-1].split('#')[0].lower()
+        mine = bool(want) and bare.startswith(want)
+        if have and key not in base and key not in played and not mine:
+            continue
+        counted += 1
+        why = scene_audit.replay_reason(plays, base.get(key) if have else None, have)
+        if why:
+            reasons.append((key, len(plays), why))
+    if have and counted == 0:
+        print('replay: nothing judged in the window (the scene did not start, or ended before a record)')
+        return 3
+    for key, n, why in reasons:
+        print(f"replay: {key} ({n} play{'s' if n != 1 else ''} so far): {why}")
+    if reasons:
+        return 3
+    print(f"enough: {counted} scene{'s' if counted != 1 else ''} judged, nothing calls for another play")
+    return 0
+
+
+def baseline(groups, write, compare, entries=None, pace=None, since=None):
+    """Each scene's numbers (every play of it in the window: a runner's -Plays N; a set entry's conversation under its own key,
+    scene_audit.baseline_key), written as a baseline (several plays merged: scene_audit.merge_plays) or compared with one (each play;
+    a regression with the plays that showed it). A broken run's scenes (`canary` in their entry window) are never baselined.
+    A written baseline records the run's window (`since`: tools/scene-check.ps1 judges those records again after a change to the
+    rules alone) and the lines' pace (`pace`: a baseline played at another pace is not compared as if alike)."""
+    now, played = scene_plays(groups, entries)
     if write:
         merged = {key: scene_audit.merge_plays(plays) for key, plays in now.items()}
         # A run the lock's cap stopped partway (research/114 section 5) leaves scenes unplayed: they keep their old entries.
@@ -501,13 +548,21 @@ def baseline(groups, write, compare, entries=None):
             kept = sorted(k for k in old if k not in merged)
             for key in kept:
                 merged[key] = old[key]
+        doc = {'written': datetime.datetime.now().isoformat(timespec='seconds'), 'scenes': merged}
+        if since is not None:
+            doc['since'] = since.isoformat(timespec='seconds')
+        if pace:
+            doc['pace'] = pace
         with open(write, 'w', encoding='utf-8', newline='\n') as fh:
-            json.dump({'written': datetime.datetime.now().isoformat(timespec='seconds'), 'scenes': merged}, fh, indent=1, sort_keys=True)
+            json.dump(doc, fh, indent=1, sort_keys=True)
             fh.write('\n')
         print(f"baseline: {len(now)} scenes -> {write}" + (f" ({len(kept)} not played kept as they were: {', '.join(kept)})" if kept else ''))
         return 0
     with open(compare, encoding='utf-8') as fh:
-        base = json.load(fh)['scenes']
+        doc = json.load(fh)
+    base = doc['scenes']
+    if pace and doc.get('pace') and doc['pace'] != pace:
+        print(f"note: the baseline was played at pace {doc['pace']}, this run at {pace}: a finding the pace hides or shows differs")
     found = scene_audit.compare(base, now, played)
     regressions = [r for r in found if not scene_audit.is_note(r[1])]
     for key, what in found:
@@ -526,10 +581,20 @@ def main(argv):
     show_findings = '--findings' in argv
     argv = [a for a in argv if a not in ('--heads', '--audit', '--findings')]
     baseline_write = baseline_compare = None
+    replay_base = want_key = pace = None
     entries_file = None  # the set entries' windows (scene_audit.ENTRIES, written by tools/sequel-conversation-audit.ps1)
     i = 1
     while i < len(argv):
         a = argv[i]
+        if a in ('--replay-check', '--key', '--pace'):
+            if a == '--replay-check':
+                replay_base = argv[i + 1]
+            elif a == '--key':
+                want_key = argv[i + 1]
+            else:
+                pace = argv[i + 1]
+            i += 2
+            continue
         if a == '--since':
             since = datetime.datetime.fromisoformat(argv[i + 1])
             i += 2
@@ -572,6 +637,8 @@ def main(argv):
     if until is not None:
         files = [f for f in files if datetime.datetime.fromtimestamp(os.path.getmtime(f)) <= until]
     if not files:
+        if replay_base is not None:
+            return replay_check({}, replay_base, scene_audit.load_entries(entries_file), want_key)
         print('no stances to draw (mevr convo stance, or worldStances = 1)')
         return 1
     stances = []
@@ -589,8 +656,10 @@ def main(argv):
     groups = scene_audit.group(stances)
     if show_findings:
         return print_findings(groups, scene_audit.load_entries(entries_file))
+    if replay_base is not None:
+        return replay_check(groups, replay_base, scene_audit.load_entries(entries_file), want_key)
     if baseline_write or baseline_compare:
-        return baseline(groups, baseline_write, baseline_compare, scene_audit.load_entries(entries_file))
+        return baseline(groups, baseline_write, baseline_compare, scene_audit.load_entries(entries_file), pace, since)
     if audit:
         return print_audit(groups)
     if heads:

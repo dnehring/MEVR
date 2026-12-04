@@ -95,10 +95,11 @@ stopped partway: ME3's seven scenes at two plays are about 70 minutes). Tests: t
 ```powershell
 tools\scene-sweep.ps1 -Plan                                   # samples and cost, no game
 tools\scene-sweep.ps1                                         # the default sweep of the trilogy, in the background
-tools\scene-sweep.ps1 -Games LE3 -Percent 10 -Hours 0 -Plays 2 -Eyes
+tools\scene-sweep.ps1 -Games LE3 -Percent 10 -Hours 0 -Plays 3 -AllPlays -Eyes
 tools\scene-sweep.ps1 -Report $env:LOCALAPPDATA\MEVR\scene-sweep\<sweep>
 python -I tools\scene-sweep.py sample --game LE2 --percent 5 --hours 1 --out sample.json
 tools\sequel-conversation-audit.ps1 -Holder <h> -Game LE2 -Plays 3 -WriteBaseline
+tools\scene-check.ps1 [-Plan]                                 # after a change: only what it calls for (section 9)
 ```
 
 Everything a sweep writes is game data (scene names, places): `%LOCALAPPDATA%\MEVR\scene-sweep`, never the repository.
@@ -166,4 +167,62 @@ runner prints `UNREADABLE` instead (docs/knowledge/gotchas/powershell-json-keys-
 **What else would cut a run** (each a trade, for the owner): a second play only where the first found something or the baseline
 records a split (most scenes agreed in both plays: about 40% of a set); a pace that lets each line play about 5 s and then skips
 (the look judge needs about 3 s a turn; a drift later in a long line goes unseen); and, between landings, only the scenes a change
-can move (the scene ledger's diff) and the canaries instead of every set.
+can move (the scene ledger's diff) and the canaries instead of every set. The owner said yes to all three (2026-12-03: "Please
+proceed with your recommendations"): section 9.
+
+## 9. The fast defaults (2026-12-03): adaptive plays, paced lines, checks by change, proven samples
+
+Four changes, each the default now, each with a switch back.
+
+**A second play only when the first calls for it.** `scene_audit.replay_reason(plays, base, have_baseline)` decides after each
+play; `conversation-stance.py --replay-check <baseline|none> --since <the scene's first play> [--key <name>]` asks it (exit 3:
+play again; 0: enough; it prints the reason). After one play, against a baseline (the regression sets): a regression
+(`_compare_play`, the same as the comparison), a finding the baseline's own plays split on (`findingPlays` below `plays`), a scene
+the baseline has no record of, or nothing judged in the window (the scene did not start). Without a baseline (the sweep): a finding
+of severity 2 or more. After two plays or more: only plays that disagree. With a baseline only the scenes it can judge count (those
+in it, a set entry's, `--key`'s), so a conversation that happens to play alongside doesn't call for a replay. Wired into
+`conversation-audit.ps1` (the generated run script asks between plays), `sequel-conversation-audit.ps1`, `scene-reach.ps1`
+(`none`: the sweep; the run lock's room checked and its deadline pushed before a replay) and the sweep (ME2/ME3 through
+scene-reach; ME1 a level at a time: `scene-sweep.py replays --run <sweep> --map <level>` prints `only: a,b` for
+`conversation-sweep.ps1 -Only`). `-Plays` defaults to 2 in the sets and the sweep (the most a scene plays); `-AllPlays` plays every
+one (the variance study of section 5). The sweep's estimate counts a second play for `REPLAY_SHARE` (40%) of the scenes, and its
+report says how many scenes were played again.
+
+**Lines paced at 5 s.** A line that has played `-LineSeconds` (default 5 in the sets, scene-reach and the sweep; 0 in the
+low-level runners, so other callers are unchanged) moves on by the game's own skip. ME1 (`conversation-from-save.ps1 -Pace full
+-LineSeconds 5`): `mevr convo skip`, not while `mevr convo ahead` says someone walks now, never in a conversation's first 8 s;
+its existing early end (nothing moves ahead: the stance written, the scene ended) stays. ME2/ME3
+(`tools/le2-halcyon-run/line-pace.ps1`, used by `conversation-world.ps1` and `conversation-walk.ps1`): a new line is seen when
+`mevr thespian cards`' "the current line's recording has X s left" jumps up; `mevr convo exit skip` after 5 s, never in the first
+8 s, with the wheel up or with a second or less left; the run ends after 4 polls of "no conversation" once one was seen (a
+`-Moment` never ends early). A set entry that needs its lines played out sets `lineSeconds: 0`. The pace is written into a baseline
+(`pace`, `--pace` on `--baseline-write`) with the run's window (`since`), and a comparison against a baseline of another pace says
+so in a note. The trade: a look that drifts off the player after 5 s into a long line, or an authored walk late in a line, is no
+longer seen; the walks a scene has now are kept (ME1's `ahead`), the sequels' are not checked yet.
+
+**Checks by what changed** (`tools/scene-select.py`, `tools/scene-check.ps1`). Each game's changes since its baseline was last
+committed (`git log -1 -- <baseline>`; `-Since <commit>` for all; the working tree's changes and untracked code count), each path
+classed by the first rule it matches:
+
+| Changed | The game's check |
+|---|---|
+| `tools/scene_audit.py`, `tools/conversation-stance.py` (the judge) | the baseline's own run judged again, no game (`-Judge <since> -JudgeUntil <written>`); a baseline without `since` (written before this): the whole set |
+| that game's runners (ME1: `conversation-audit`, `conversation-from-save`, the fake-headset session, recordings, replay, snapshot; ME2/ME3: `sequel-conversation-audit`, `steer-common`, the le2-halcyon-run scene scripts and loads) | a smoke: the set's first scene |
+| that game's set, or the scene code it runs (`src/halcyon/le<n>/`, ME1's `game/ConversationWorld` and `*Le1.inc`, the sequels' `game/Sequel*`, and the shared scene, body and eye code: `core/vr/ConversationWorld`, `SceneAction`, `Floor`..., `game/Thespian`, `Body*`, `ArmIk`, `HeadTracking`..., `engine/BonePose`, `Skeleton`..., `plugin/ConversationWorld`, `CineScreen`...) | the whole set |
+| other mod code, the build, the submodules | a smoke on every game |
+| words (docs, research, notes, tests, `*.md`), other tools, the baselines, the installer, the loader, the voice DLL | nothing |
+
+`scene-check.ps1` takes the run lock per game (`-Take -Wait`), runs the set's runner with the fast defaults, and puts the lock back;
+`-Plan` prints the picks, `-Full` plays every set whole. The rules are `scene-select.py`'s `RULES` and `SCENE_SHARED` (tests:
+`tests/SceneSelectTests.py`, ctest `mevr-scene-select`). The trade: a change outside the scene code is smoked, not played whole;
+`-Full` (and the regular sweep) is the backstop.
+
+**The sweep samples proven scenes** (section 7.1: 0 of 4 sequel scenes began). `scene-sweep.py proven(game)`: started at least
+once, the last attempt no failure, the last start shown in the world. ME2/ME3 read scene-reach's `results.jsonl` (`started` and
+its `world`; the failures are `REACH_FAILED`); ME1 the conversation sweeps' results (`%LOCALAPPDATA%\MEVR\sweep\*\results.jsonl`
+and the scene sweeps' `le1-p*`, oldest file first: `played` and the summary's `world`; anything else a failure). The pool on
+2026-12-03: ME1 83 of 257 startable, ME2 9 of 316, ME3 6 of 426. The strata are drawn from it; `--explore N` (`-Explore`, default
+1 a game) adds scenes not proven yet, reported apart ("Explored": out of the shares, a severity-3 finding there still sets the exit
+code); one that starts in the world joins the pool, since `proven()` reads the same results. `-Unproven` samples every startable
+scene, as before. The trade: a sample of proven scenes says nothing about the scenes no route reaches; the report says which pool
+it drew from, and its "scenes that stands for" column still scales by the ledger's whole kind.

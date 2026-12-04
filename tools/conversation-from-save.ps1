@@ -99,7 +99,10 @@ param(
     [string]$FlowPlan = '',
     # The headset tour (research/113): load and start the scene, then leave it to the player in the headset (no line skipped,
     # no reply picked, nothing judged): returns once it has begun.
-    [switch]$StartOnly
+    [switch]$StartOnly,
+    # With -Pace full: a line moves on (`mevr convo skip`) once it has played this long, unless someone is walking now (`mevr convo
+    # ahead`), never in a conversation's first 8 s (research/114 section 9: the audits were too slow). 0: every line its length.
+    [double]$LineSeconds = 0
 )
 $ErrorActionPreference = 'Stop'
 $tools = $PSScriptRoot
@@ -363,6 +366,7 @@ function Play-Scene([string]$save, [string]$class, [string]$action, [int]$action
     }
     $probes = @($Probe | ForEach-Object { $i = $_.IndexOf(':'); [pscustomobject]@{ At = [double]$_.Substring(0, $i); Line = $_.Substring($i + 1) } } | Sort-Object At)
     $quiet = 0; $seen = $false; $lastKey = ''; $convoSince = $null; $ok = $true; $wandered = $false; $judged = @{}; $turnStep = 0; $linesSeen = 0
+    $lineFrom = $null; $lineSkips = 0
     $convsSeen = [ordered]@{}   # each conversation that played: the first entry it showed (which scene, and which part of it)
     $wheelShot = @{}; $stickTurned = @{}; $pickHeld = @{}; $stickTests = New-Object System.Collections.ArrayList
     while (((Get-Date) - $started).TotalSeconds -lt $Seconds) {
@@ -411,6 +415,7 @@ function Play-Scene([string]$save, [string]$class, [string]$action, [int]$action
             $key = "$($Matches[1])/$($Matches[4])"
             $wheelUp = $Matches[5] -eq 'up'
             $number = $Matches[1]; $convName = $Matches[2]; $entry = $Matches[4]
+            if ($key -ne $lastKey) { $lineFrom = Get-Date }   # (-LineSeconds: a line's time from its first pass)
             if ($entry -ne '-1' -and -not $convsSeen.Contains($convName)) { $convsSeen[$convName] = [int]$entry }
             if ($SnapshotEvery -gt 0 -and -not $convoShots.ContainsKey($number) -and ((Get-Date) - $convoSince).TotalSeconds -ge 4) {
                 $convoShots[$number] = $true
@@ -487,11 +492,23 @@ function Play-Scene([string]$save, [string]$class, [string]$action, [int]$action
                 Console 'mevr convo pick 0' | Out-Null
             } elseif ($Pace -eq 'skip' -and $key -eq $lastKey) {
                 Console 'mevr convo skip' | Out-Null   # a line two seconds in is skipped; a new line gets its two seconds first
+            } elseif ($LineSeconds -gt 0 -and -not $StartOnly -and $key -eq $lastKey -and $entry -ne '-1' -and $null -ne $lineFrom -and
+                      ((Get-Date) - $lineFrom).TotalSeconds -ge $LineSeconds -and ((Get-Date) - $convoSince).TotalSeconds -ge 8) {
+                # A line that has played -LineSeconds moves on, unless someone walks now (a walk-in, a walk the line plays): the
+                # stances of a walk are what the audit judges.
+                if ((Console 'mevr convo ahead') -match ' now ') {
+                    $lineFrom = Get-Date
+                } else {
+                    Console 'mevr convo skip' | Out-Null
+                    $lineSkips++
+                    $lineFrom = Get-Date
+                }
             }
             $lastKey = $key
         } else { $convoSince = $null }
     }
     if ($Replay) { & (Join-Path $tools 'replay.ps1') -Stop *> $null }
+    if ($LineSeconds -gt 0 -and $Pace -eq 'full') { Say ("lines moved on after {0} s: {1}" -f $LineSeconds, $lineSkips) }
     if ($Picks -eq 'cover') {
         Say ('replies taken (cover; conversation|reply x times): ' + $(if ($script:taken.Count) { @($script:taken.Keys | Sort-Object | ForEach-Object { "$_ x$($script:taken[$_])" }) -join ', ' } else { 'none' }))
     }

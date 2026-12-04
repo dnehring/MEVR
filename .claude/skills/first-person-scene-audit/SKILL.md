@@ -18,11 +18,25 @@ holds the player (a seat, a ride, a black screen, a walk-and-talk, a far scene: 
 headset stretch by stretch under the run lock, then judged as a sample.
 
 ```powershell
+tools\scene-check.ps1 [-Plan]                                # after a change: only what it calls for, game by game (below)
 tools\scene-sweep.ps1 -Plan                                  # the samples and their cost, no game (default: 5% a stratum, 1 h a game)
 tools\scene-sweep.ps1                                        # ME1, ME2, ME3 (about 3 h of the game, plus the waits for the lock)
-tools\scene-sweep.ps1 -Games LE2 -Percent 10 -Hours 0 -Plays 2 -Eyes
+tools\scene-sweep.ps1 -Games LE2 -Percent 10 -Hours 0 -Plays 3 -AllPlays -Eyes
 tools\scene-sweep.ps1 -Report %LOCALAPPDATA%\MEVR\scene-sweep\<sweep>   # judge again, no game
 ```
+
+**The fast defaults** (research/114 section 9, the owner's yes 2026-12-03), in the sets, scene-reach and the sweep alike:
+- **A second play only when the first calls for it** (`-Plays` 2 is the most; `conversation-stance.py --replay-check`: a regression,
+  a finding the baseline's plays split on, no baseline record, nothing judged; in the sweep a severity-2 finding; after two, plays
+  that disagree). `-AllPlays` plays every one.
+- **Lines move on after 5 s** (`-LineSeconds 5`; 0 every line its length; a set entry's `lineSeconds: 0` for a scene whose finding
+  needs its lines). ME1 never skips while someone walks; the sequels end a scene once its conversation is over. The pace goes into
+  a written baseline; a baseline of another pace is noted in the comparison.
+- **After a change, `tools\scene-check.ps1`**: `tools/scene-select.py` classes what changed since each game's baseline: the judge
+  alone, its baseline's run judged again (no game); a game's runner, a smoke (its set's first scene); its set or scene code, the
+  whole set; other mod code, a smoke everywhere; words and other tools, nothing. `-Full` plays every set whole.
+- **The sweep samples scenes proven to start in the world** (`scene-sweep.py proven()`), plus `-Explore 1` unproven a game reported
+  apart; `-Unproven` samples every startable scene.
 
 Run it in the background (`run_in_background`) and wait for its notification; it waits for the lock itself (`run-lock.ps1 -Take
 -Wait`), keeps the cap (no scene starts unless it fits before the hard cap; the deadline pushed after each scene) and restores in a

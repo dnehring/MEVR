@@ -808,6 +808,15 @@ scene N times in one launch; the regression sets' runners take `-Plays N` too, a
 several plays of one scene (a baseline from several plays excuses what any showed; a regression says in how many plays).
 ctest `mevr-scene-sweep` (`tests/SceneSweepTests.py`).
 
+**The fast defaults** (research/114 section 9, the owner's yes 2026-12-03): the sets, scene-reach and the sweep play a scene a
+second time only when its first play calls for it (`scene_audit.replay_reason`, `conversation-stance.py --replay-check`; `-Plays`
+2 the most, `-AllPlays` every one); lines move on after 5 s (`-LineSeconds`; ME1 `conversation-from-save.ps1`, ME2/ME3
+`tools/le2-halcyon-run/line-pace.ps1` in `conversation-world.ps1` and `conversation-walk.ps1`; the pace and the run's window written
+into a baseline); `tools/scene-check.ps1` runs only what a change calls for (`tools/scene-select.py`: the judge alone judged again
+with no game, a runner a smoke, a set or the scene code the whole set, other mod code a smoke everywhere; ctest `mevr-scene-select`);
+and the sweep samples the scenes proven to start in the world (`scene-sweep.py proven()`, `-Explore N` unproven ones apart,
+`-Unproven` the old pool).
+
 ## The scene ledger: every scene's error rate without playing it (lane SCN1)
 
 [research/98](../../research/98-scene-ledger.md) (2026-11-28) answers the owner's "which scenes are troublesome, without playing

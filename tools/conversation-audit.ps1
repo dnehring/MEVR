@@ -8,13 +8,18 @@
 #   tools/conversation-audit.ps1 [-Long] [-Only sta20_chorban_dlg,ice20_opold_dlg] [-IgnoreSlot] [-NoDeploy]
 #   tools/conversation-audit.ps1 -Canaries [-Canary empty-chamber,no-hands]   the broken runs, each in a game of its own: each must
 #                                                     be caught (research/69 "Broken runs the audit must catch")
-#   tools/conversation-audit.ps1 -Plays 3 [-Holder <you>]   each scene played 3 times in the one game (its save loaded again each
-#                                                     time): a regression says how many plays showed it; -WriteBaseline merges the
+#   tools/conversation-audit.ps1 -Plays 3 [-Holder <you>]   each scene played up to 3 times in the one game (its save loaded again
+#                                                     each time; default 2): the next play only when the plays so far call for it
+#                                                     (conversation-stance.py --replay-check; -AllPlays plays every one); a
+#                                                     regression says how many plays showed it; -WriteBaseline merges the
 #                                                     plays (scene_audit.merge_plays). -Holder: the run lock's holder (taken by the
 #                                                     caller: this script does not take it): its deadline is pushed after each
 #                                                     scene and no scene starts within 6 minutes of its hard cap
+#   tools/conversation-audit.ps1 [-LineSeconds 5]    each line moves on after 5 s unless someone is walking (0: -Pace full, every
+#                                                     line its length); the pace goes into a written baseline
 #   tools/conversation-audit.ps1 -WriteBaseline      the run's numbers become the baseline (after a change judged good)
-#   tools/conversation-audit.ps1 -Judge <yyyy-MM-ddTHH:mm:ss> [-Session <folder>]   judge an earlier run again, no game
+#   tools/conversation-audit.ps1 -Judge <yyyy-MM-ddTHH:mm:ss> [-JudgeUntil <time>] [-Session <folder>]   judge an earlier run
+#                                                     again, no game (-JudgeUntil: only its records, not later runs')
 #   tools/conversation-audit.ps1 -Plan [-Long] [-Canaries]   print the run scripts it would play, no game
 #
 # Exit code 1 when the comparison finds a regression, a scene's body was not measured, an expectation failed, or a broken run
@@ -28,11 +33,14 @@ param(
     [switch]$IgnoreSlot,
     [switch]$NoDeploy,
     [string]$Judge = '',
+    [string]$JudgeUntil = '',
     [string]$Session = '',
     [switch]$Plan,
     [switch]$Canaries,
     [string[]]$Canary = @(),
-    [ValidateRange(1, 10)][int]$Plays = 1,
+    [ValidateRange(1, 10)][int]$Plays = 2,
+    [switch]$AllPlays,
+    [double]$LineSeconds = 5,
     [string]$Holder = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -70,7 +78,9 @@ function Scene-Lines($s, [string]$before, [string]$after, [string]$handsPlan, [s
     # With -Long a scene may play longer (`longSeconds`, `longEndAfter`: the council hearing to its own end and its fade to black).
     $seconds = if ($Long -and $s.longSeconds) { [int]$s.longSeconds } elseif ($s.seconds) { [int]$s.seconds } else { 75 }
     $endAfter = if ($Long -and $null -ne $s.longEndAfter) { [int]$s.longEndAfter } else { $s.endAfter }
-    $common = "-Pace full -Seconds $seconds -Stances -Lines 4 -Key $($s.key)"
+    # (a scene's own `lineSeconds`: one whose finding needs its lines played out; 0 every line its length)
+    $lineS = if ($null -ne $s.lineSeconds) { [double]$s.lineSeconds } else { $LineSeconds }
+    $common = "-Pace full -LineSeconds $lineS -Seconds $seconds -Stances -Lines 4 -Key $($s.key)"
     if ($endAfter) { $common += " -EndAfter $endAfter" }
     if ($Long -and $s.longPlayOut) { $common += ' -PlayOut' }
     if ($s.turnAt) { $common += " -TurnAt $($s.turnAt)" }
@@ -130,14 +140,23 @@ function Report-Session([string]$folder) {
     return $LASTEXITCODE
 }
 
+# The lines' pace, written into a baseline and checked against a compared one (an earlier run judged again with -Judge has none
+# unless -LineSeconds is given: its pace was the run's).
+$pace = @()
+if (-not $Judge -or $PSBoundParameters.ContainsKey('LineSeconds')) {
+    $pace = @('--pace', $(if ($LineSeconds -gt 0) { 'lines {0:0.#} s' -f $LineSeconds } else { 'full' }))
+}
+
 function Judge-Run([string]$since) {
     # Printed to the host (Write-Host, which `*>&1` and Tee-Object also catch; Out-Host bypasses every stream): a function's
     # output is its return value, and only the exit code is returned.
     $stance = Join-Path $tools 'conversation-stance.py'
+    $window = @('--since', $since, '--game', 'LE1')
+    if ($JudgeUntil) { $window += @('--until', $JudgeUntil) }   # (tools/scene-check.ps1: the baseline's own run, judged again)
     Write-Host "##### findings since $since"
-    & python -I $stance --findings --since $since --game LE1 | ForEach-Object { Write-Host $_ }
+    & python -I $stance --findings @window | ForEach-Object { Write-Host $_ }
     if ($WriteBaseline) {
-        & python -I $stance --baseline-write $Baseline --since $since --game LE1 | ForEach-Object { Write-Host $_ }
+        & python -I $stance --baseline-write $Baseline @window @pace | ForEach-Object { Write-Host $_ }
         return 0
     }
     if (-not (Test-Path $Baseline)) {
@@ -145,7 +164,7 @@ function Judge-Run([string]$since) {
         return 0
     }
     Write-Host "##### against the baseline ($Baseline)"
-    & python -I $stance --baseline-compare $Baseline --since $since --game LE1 | ForEach-Object { Write-Host $_ }
+    & python -I $stance --baseline-compare $Baseline @window @pace | ForEach-Object { Write-Host $_ }
     return $LASTEXITCODE
 }
 
@@ -202,10 +221,20 @@ if ($Canaries) {
 
 $lines = @('# Written by tools/conversation-audit.ps1 (dot-sourced by tools/fake-headset-session.ps1).')
 if ($Holder) { $lines += @('. (Join-Path $PWD ''tools\le2-halcyon-run\lock-budget.ps1'')', '$auditRoom = $true') }
+# The adaptive replay (research/114 section 9): the next play of a scene only when its plays so far call for it
+# (tools/conversation-stance.py --replay-check against the baseline: a regression, a finding the baseline's plays split on, no
+# baseline record, nothing judged; after two plays, only plays that disagree). -AllPlays plays every one.
+$replayBase = if (Test-Path $Baseline) { $Baseline } else { 'none' }
 foreach ($s in $data.scenes) {
     if ($Only.Count -gt 0 -and $Only -notcontains $s.key) { continue }
     if ($s.long -and -not $Long) { continue }
+    $lines += "`$sceneFrom = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'; `$again = `$true"
     for ($play = 1; $play -le $Plays; $play++) {
+        $adaptive = $play -gt 1 -and -not $AllPlays
+        if ($adaptive) {
+            $lines += "if (`$again) { `$why = @(& python -I tools\conversation-stance.py --replay-check '$(Q $replayBase)' --since `$sceneFrom --game LE1 --key '$(Q $s.key)' 2>&1); `$again = (`$LASTEXITCODE -eq 3); Say ('play $play of ${Plays}: ' + `$(if (`$again) { 'again: ' } else { 'not needed: ' }) + (`$why -join ' | ')) }"
+            $lines += 'if ($again) {'
+        }
         # (with -Holder: each scene only while the stretch has room, the deadline pushed after it)
         if ($Holder) {
             $lines += "if (`$auditRoom -and -not (Lock-Room '$(Q $Holder)' 6)) { Say 'stretch at its cap: the rest not played'; `$auditRoom = `$false }"
@@ -214,6 +243,7 @@ foreach ($s in $data.scenes) {
         if ($Plays -gt 1) { $lines += "Say 'play $play of $Plays'" }
         $lines += @(Scene-Lines $s (Default-Before $s) '' (Default-Hands $s) @() '')
         if ($Holder) { $lines += "Lock-Progress '$(Q $Holder)'"; $lines += '}' }
+        if ($adaptive) { $lines += '}' }
     }
 }
 if ($Plan) { $lines; exit 0 }

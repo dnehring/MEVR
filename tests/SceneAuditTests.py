@@ -135,6 +135,21 @@ check(any('never reached his eyes' in w and '(in 1 of 3 plays)' in w for _, w in
 check(len([w for _, w in twice if 'face-slow' in w]) == 1, 'one line per regression, whatever the plays')
 check(sa.compare({'LE2:laz': base_numbers}, {'LE2:laz': [base_numbers]}) == [], 'one play in a list: as before')
 
+# The adaptive replay (research/114 section 9): one play is enough unless it regressed, its baseline's plays split, the scene has no
+# baseline record, or (no baseline: the sweep) it found something of severity 2+; after two plays, only when they disagree.
+check(sa.replay_reason([base_numbers], base_numbers) == '', 'a play like its baseline: enough')
+check(sa.replay_reason([worse], base_numbers).startswith('regressed: '), f'a regression: {sa.replay_reason([worse], base_numbers)}')
+check(sa.replay_reason([base_numbers], merged).startswith("the baseline's plays split on face-slow"), "a finding the baseline's plays split on")
+check(sa.replay_reason([base_numbers], None) == 'not in the baseline yet', 'no record of the scene: play again')
+check(sa.replay_reason([], base_numbers) == '' and sa.replay_reason([None], None) == '', 'nothing played: nothing to decide here')
+heavy = dict(base_numbers, findings=['speaker-hidden'])
+minor = dict(base_numbers, findings=['face-slow'])
+check(sa.replay_reason([heavy], have_baseline=False) == 'found speaker-hidden', 'the sweep: a severity-2 finding calls for another play')
+check(sa.replay_reason([minor], have_baseline=False) == '', 'the sweep: a minor finding does not')
+check(sa.replay_reason([heavy, heavy], have_baseline=False) == '' and sa.replay_reason([heavy, minor], base_numbers) != '',
+      'two plays: another only when they disagree')
+check('face-slow' in sa.replay_reason([heavy, minor], have_baseline=False), 'the disagreement named')
+
 # The speaker behind the player (he would turn round); someone in his face; a squadmate right behind.
 behind = person('Zabaleta', (-150.0, 0.0), 10)
 check('speaker-behind' in rules([record(0.0, 'begin', 0.08, [behind]), record(2.0, 'opening', 0.08, [behind]), record(4.0, 'line', 0.08, [behind])]),

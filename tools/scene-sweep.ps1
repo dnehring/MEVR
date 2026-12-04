@@ -8,7 +8,7 @@
 #
 #   tools\scene-sweep.ps1                                         ME1, ME2, ME3: 5% of each stratum, an hour of the game each at most
 #   tools\scene-sweep.ps1 -Games LE2 -Percent 10 -Hours 0         ME2 alone, 10%, no time budget (several stretches)
-#   tools\scene-sweep.ps1 -Plays 2 -Eyes                          each scene twice (what varies), an eye burst at each first wheel
+#   tools\scene-sweep.ps1 -Plays 3 -AllPlays -Eyes                each scene three times (what varies), an eye burst at each first wheel
 #   tools\scene-sweep.ps1 -Plan                                   the samples and their cost, no game
 #   tools\scene-sweep.ps1 -Report <sweep folder>                  judge a sweep again (no game)
 #
@@ -16,12 +16,17 @@
 # -Percent    of each stratum's startable scenes, rounded up, at least one a stratum
 # -Hours      the game time each game may take (0: none); the strata are filled round by round so a budget that runs out still
 #             leaves each its first scenes
-# -Plays N    each scene N times in a row in the same launch (its save loaded again): findings that come and go are named
+# -Plays N    each scene up to N times in a row in the same launch (its save loaded again; default 2): the next play only when a
+#             play found something of severity 2+ or the plays disagree (research/114 section 9); findings that come and go are named
+# -AllPlays   every scene all N times (the variance study)
 # -Seed       the sample's (default: today's date, so a day's reruns pick the same scenes)
 # -ApproachM  ME2/ME3: the walk up starts this far before the place a player starts the scene from (scene-reach.ps1 -ApproachM;
 #             0 the whole route); the walk-in and the opening are the same, the minute of walking across the level is not
 # -Eyes       an eye burst at each scene's first wheel (tools/eye-pair-check.py: one eye unstable, the eyes swapped, a thing in one
 #             eye only)
+# -Explore N  the sample is drawn from the scenes proven to start in the world (scene-sweep.py's proven(): started before, the last
+#             attempt no failure, shown in the world), and N more not proven yet are played to grow that pool, reported apart
+#             (default 1 a game); -Unproven draws from every startable scene instead (the sweep before 2026-12-03)
 # -Retry      scenes whose last reach run failed are sampled too
 # -Include    scene keys always played (a scene under investigation)
 # -NoDeploy   ME1: play the installed build instead of build-mono (the fake-headset session deploys build-mono by default)
@@ -39,7 +44,10 @@ param(
     [string[]]$Games = @('LE1', 'LE2', 'LE3'),
     [double]$Percent = 5,
     [double]$Hours = 1,
-    [ValidateRange(1, 5)][int]$Plays = 1,
+    [ValidateRange(1, 5)][int]$Plays = 2,
+    [switch]$AllPlays,
+    [int]$Explore = 1,
+    [switch]$Unproven,
     [int]$Seed = 0,
     [double]$ApproachM = 10,
     [switch]$Eyes,
@@ -75,7 +83,7 @@ $id = 'sweep-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
 if (-not $Out) { $Out = Join-Path $env:LOCALAPPDATA ("MEVR\scene-sweep\{0}" -f $id) }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $runFile = Join-Path $Out 'run.json'
-$run = [ordered]@{ id = $id; started = (Get-Date -Format 's'); finished = $null; percent = $Percent; hours = $Hours; plays = $Plays;
+$run = [ordered]@{ id = $id; started = (Get-Date -Format 's'); finished = $null; percent = $Percent; hours = $Hours; plays = $Plays; allPlays = [bool]$AllPlays;
     seed = $Seed; approachM = $ApproachM; eyes = [bool]$Eyes; games = [ordered]@{} }
 function Save-Run { [IO.File]::WriteAllText($runFile, ($run | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding $false)) }
 function Sample-File([string]$g) { Join-Path $Out ("sample-{0}.json" -f $g.ToLowerInvariant()) }
@@ -85,6 +93,8 @@ $sampled = @()
 foreach ($g in $Games) {
     $a = @('sample', '--game', $g, '--percent', $Percent, '--seed', $Seed, '--plays', $Plays, '--hours', $Hours, '--out', (Sample-File $g))
     if ($Retry) { $a += '--retry' }
+    if ($AllPlays) { $a += '--all-plays' }
+    if ($Unproven) { $a += '--unproven' } else { $a += @('--explore', $Explore) }
     if ($Include.Count -gt 0) { $a += @('--include', ($Include -join ',')) }
     if ($g -eq 'LE1') { $a += @('--plan-out', (Join-Path $Out 'plan-le1.json')) }
     & python -I $sweepPy @a | ForEach-Object { Write-Host $_ }
@@ -129,12 +139,14 @@ function Play-Sequel([string]$g) {
             if ($LASTEXITCODE -ne 0) { throw 'launch failed' }
             while ($todo.Count -gt 0) {
                 if ($null -eq (Lock-MinutesLeft $Holder)) { Say "${g}: the run lock is no longer ours (the watchdog ended the run?)"; break }
-                if (-not (Lock-Room $Holder ($perPlay * $Plays + 2))) { Say "${g}: the stretch is at its cap"; break }
+                # (room for one play: scene-reach.ps1 checks the room again before each replay)
+                if (-not (Lock-Room $Holder ($perPlay + 2))) { Say "${g}: the stretch is at its cap"; break }
                 if (-not (Get-Process $process -ErrorAction SilentlyContinue)) { Say "${g}: the game is gone"; break }
                 $key = $todo[0]
                 Say ("{0}: {1} ({2} left)" -f $g, $key, $todo.Count)
                 $sr = @{ Holder = $Holder; Game = $g; Scene = @($key); NoPrep = $true; Plays = $Plays; ApproachM = $ApproachM; RunId = $id }
                 if ($Eyes) { $sr.EyeBurst = $true }
+                if ($AllPlays) { $sr.AllPlays = $true }
                 try { & (Join-Path $tools 'scene-reach.ps1') @sr 2>&1 | ForEach-Object { Write-Host $_ } } catch { Say "${g}: ${key}: $($_.Exception.Message)" }
                 $todo.RemoveAt(0)
                 $meta.played += $key
@@ -180,7 +192,14 @@ function Play-Me1 {
             for ($p = 1; $p -le $Plays; $p++) {
                 $o = Join-Path $Out "le1-p$p"
                 $eb = if ($Eyes) { ' -EyeBurst' } else { '' }
-                $lines += "if (Lock-Room '$Holder' 10) { Say 'level $m, play $p'; & tools\conversation-sweep.ps1 -Plan '$planFile' -Maps $m -Out '$o' -Seed $p$eb 2>&1 | ForEach-Object { Write-Host `$_ }; Lock-Progress '$Holder' }"
+                if ($p -gt 1 -and -not $AllPlays) {
+                    # The adaptive replay (research/114 section 9): play p only for the level's scenes whose plays so far call for it
+                    # (scene-sweep.py replays: a severity-2 finding, or plays that disagree).
+                    $lines += "if (Lock-Room '$Holder' 10) { `$why = @(& python -I tools\scene-sweep.py replays --run '$Out' --game LE1 --map $m 2>&1); `$rc = `$LASTEXITCODE; `$why | Where-Object { `$_ -notlike 'only: *' } | ForEach-Object { Say `$_ }; `$only = @(`$why | Where-Object { `$_ -like 'only: *' }) | Select-Object -First 1"
+                    $lines += "    if (`$rc -eq 3 -and `$only) { Say 'level $m, play $p'; & tools\conversation-sweep.ps1 -Plan '$planFile' -Maps $m -Only (`$only.Substring(6)) -Out '$o' -Seed $p$eb 2>&1 | ForEach-Object { Write-Host `$_ }; Lock-Progress '$Holder' } }"
+                } else {
+                    $lines += "if (Lock-Room '$Holder' 10) { Say 'level $m, play $p'; & tools\conversation-sweep.ps1 -Plan '$planFile' -Maps $m -Out '$o' -Seed $p$eb 2>&1 | ForEach-Object { Write-Host `$_ }; Lock-Progress '$Holder' }"
+                }
                 $lines += "else { Say 'stretch at its cap: level $m play $p not played'; Add-Content -LiteralPath '$skipped' -Value '$m' }"
             }
         }

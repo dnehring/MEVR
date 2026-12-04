@@ -39,6 +39,8 @@
 #               run's folder, and an `eyes: <verdict> (...)` line at the end of findings.txt (written without -Stances too);
 #               the scene's time is lengthened by the burst's. No wheel (a -Moment, a scene that never shows one): no eyes.json,
 #               and findings.txt says `eyes: not taken (...)`.
+# -LineSeconds <s>  a line without a wheel moves on after that long and the run ends once the conversation is over (line-pace.ps1;
+#               0, the default: every line its length, the run its whole -Seconds; a -Moment never ends early).
 # Results: the stretch's session folder, conversation-walk-<tag>-<time>\ (console.txt, steer.txt, walk.txt: the mod's walk lines,
 # the end lines and `mevr convo walking`; findings.txt with -Stances or -EyeBurst; eyes.json with -EyeBurst).
 param(
@@ -63,11 +65,13 @@ param(
     [ValidateSet('first', 'cover')][string]$Picks = 'first',
     [string]$FlowPlan = '',
     [int]$StartAt = -1,
-    [switch]$EyeBurst
+    [switch]$EyeBurst,
+    [double]$LineSeconds = 0
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\common.ps1"
 . "$PSScriptRoot\..\steer-common.ps1"
+. "$PSScriptRoot\line-pace.ps1"
 $name = if ($Game -eq 'LE3') { 'ME3' } else { 'ME2' }
 $current = Join-Path $env:LOCALAPPDATA ("MEVR\sessions\{0}-current.json" -f $Game.ToLowerInvariant())
 if (-not (Test-Path -LiteralPath $current)) { throw "no $name stretch is open: prep.ps1, launch.ps1, load.ps1 first" }
@@ -85,6 +89,7 @@ function ReadLines([string]$path) {
 }
 function WheelCard {
     $cards = (Steer-Ask 'mevr thespian cards').Trim()
+    $script:lastCards = $cards   # (the lines' pace reads the same answer: line-pace.ps1)
     if ($cards -match 'wheel up' -and $cards -match '\[(\d+)\] reply \d+ category \d+ style \d+( unskippable)?:') { return [int]$Matches[1] }
     return -1
 }
@@ -266,6 +271,7 @@ try {
     $walked = 0
     $pushes = @(@(0, 1), @(1, 0), @(0, -1), @(-1, 0))
     $k = 0
+    Pace-Init -LineSeconds $LineSeconds -Moment:$Moment
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 800
         if ($Moment) {
@@ -276,7 +282,10 @@ try {
             continue
         }
         $card = WheelCard
-        if ($card -lt 0) { continue }
+        if ($card -lt 0) {
+            if ((Pace-Poll -Cards $script:lastCards) -eq 'ended') { break }
+            continue
+        }
         if ($EyeBurst -and -not $script:eyesLine) {
             # The first wheel: nothing pushed or picked yet, the head held still by the replay; the scene's time grows by the burst's.
             $deadline = $deadline.AddSeconds((Take-EyeBurst 'the first wheel'))
