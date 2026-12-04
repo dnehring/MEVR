@@ -533,7 +533,14 @@ opening puts the walk's boundary around Shepard's mark and the floor marker (a p
 `player` the sequels' walk-in keeps the player where he engaged, the boundary there), and the stage's later placements
 of Shepard (withheld at the source) or a walk the pin undid are judged where they rest by `cw::DecideOpening` (in the same space a
 walk-in there, in another the player goes there under a dip, facing the owner); logs `the scene's place for Shepard rests ...`,
-the end line's `the scene's place: N walk-ins, N moves under a dip`.
+the end line's `the scene's place: N walk-ins, N moves under a dip`. **At rest** means the wanted place has stayed within 25
+units for a second (`cw::StepWantRest`), not a second without asks: a move track asks every tick even while it holds him at
+one point (until 2026-12-04 a track's place was never judged while the track played). **A parked place stays**: over no floor
+with none of the scene's people within 10 m (a storey up or down), it is where the scene puts Shepard out of its camera, and
+the player stays (`parked out of the scene's camera`; ME3's elevator, research/114 section 10.6). The scene's people standing
+there count as a floor for a walk-in (that hall is a set no trace meets), and a stunt actor between the eyes and the place is
+a person, not a wall. The floor is `FastTrace`'s, else the actor trace's (logged by name). "Decided already" compares
+in three dimensions (a shaft's foot lies straight under its top).
 
 ## The circle's walkers out of the way (the sequels; lane CIRC1, 2026-11-28)
 

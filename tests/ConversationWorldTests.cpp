@@ -466,6 +466,46 @@ void TestSceneRules() {
         cw::OpeningFacts nearFaded = near;
         nearFaded.coveredByBlack = true;
         CHECK(cw::DecideOpening(nearFaded, OR::Auto) == O::Stay);
+        // ME3's elevator (proear_elevator_v, 2026-12-04): the scene parks Shepard 51 m down a shaft, 39 m from everyone, over no
+        // floor: the player stays. A floor there, or someone near, and it is a place again; unknown people keep the old rule.
+        cw::OpeningFacts parked = hall;
+        parked.markUnits = 4128.0;
+        parked.riseUnits = -5128.0;
+        parked.sightToMark = false;
+        parked.floorAtMark = false;
+        parked.peopleNearMark = 0;
+        CHECK(cw::DecideOpening(parked, OR::Auto) == O::Stay);
+        parked.peopleNearMark = -1;
+        CHECK(cw::DecideOpening(parked, OR::Auto) == O::Cut);
+        parked.peopleNearMark = 2;
+        CHECK(cw::DecideOpening(parked, OR::Auto) == O::Cut);
+        // The same hall's short steps: no floor a trace meets, the scene's people there, in sight: a walk-in (people stand on
+        // something), not a dip every few metres (8 dips in 65 s, 2026-12-04).
+        cw::OpeningFacts step = parked;
+        step.markUnits = 324.0;
+        step.riseUnits = 0.0;
+        step.sightToMark = true;
+        step.peopleNearMark = 8;
+        CHECK(cw::DecideOpening(step, OR::Auto) == O::WalkIn);
+        step.peopleNearMark = -1;  // unknown people and no floor: as before, a dip
+        CHECK(cw::DecideOpening(step, OR::Auto) == O::Cut);
+        parked.peopleNearMark = 0;
+        parked.floorAtMark = true;
+        CHECK(cw::DecideOpening(parked, OR::Auto) == O::Cut);
+        CHECK(cw::DecideOpening(parked, OR::Accept) == O::Cut);  // the setting's old way still cuts
+        // The wanted place at rest: a track asking every tick at one point rests; a walk (5 units a tick) never does until it stops.
+        cw::WantRest rest;
+        std::uint64_t restMs = 0;
+        for (int tick = 0; tick <= 40; ++tick) restMs = cw::StepWantRest(rest, cw::Vec3{100.0, 200.0, 15522.0}, 1000u + tick * 33u);
+        CHECK(restMs == 1320);
+        CHECK(cw::StepWantRest(rest, cw::Vec3{110.0, 200.0, 15522.0}, 2400) == 1400);  // within 25 units: the same place
+        CHECK(cw::StepWantRest(rest, cw::Vec3{100.0, 200.0, 10394.0}, 2433) == 0);     // straight down the shaft: moved
+        cw::WantRest walk;
+        std::uint64_t walkMs = 0;
+        for (int tick = 0; tick <= 60; ++tick) walkMs = cw::StepWantRest(walk, cw::Vec3{tick * 5.0, 0.0, 0.0}, tick * 33u);
+        CHECK(walkMs < 200);
+        for (int tick = 61; tick <= 100; ++tick) walkMs = cw::StepWantRest(walk, cw::Vec3{300.0, 0.0, 0.0}, tick * 33u);
+        CHECK(walkMs >= 1000);
         // A placement the game repeats every tick (a walk's last step onto its goal): undone once, accepted when it comes back.
         cw::Insistence snap;
         cw::Vec3 const goal{100.0, 200.0, 0.0};

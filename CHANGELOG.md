@@ -7,6 +7,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **First-person conversations, Mass Effect 2 and 3: you follow a scene that walks Shepard elsewhere, and are not sent where it
+  hides him.** Mass Effect 3's elevator scene walks Shepard through the halls to Anderson, Kaidan and James: you stayed 39 m
+  away for its last 15 seconds and were dropped once 51 m down a shaft. You now end beside them; a place with no floor and
+  nobody near (where a scene parks Shepard out of its camera) keeps you where you are, and a short step where the scene's
+  people stand is a walk-in (the floor marker) rather than a fade.
 - **First-person conversations, Mass Effect 2 and 3: a conversation that opens right after a load now moves into first person
   in a new place too.** Mass Effect 3's opening on Earth (the walk to the hearing, the elevator, the hearing) stayed on the 3D
   screen because a new game has no place you walked in before it; it now goes into first person once the world has loaded and

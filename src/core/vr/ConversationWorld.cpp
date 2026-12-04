@@ -2175,14 +2175,30 @@ Opening DecideOpening(OpeningFacts const& facts, OpeningRule rule, OpeningLimits
     if (facts.markUnits <= limits.stayUnits && std::abs(facts.riseUnits) <= limits.stayUnits) {
         return Opening::Stay;
     }
+    // Over no floor with nobody of the scene near: where the scene parks him out of its camera, no place for the player.
+    // The scene's people standing there at that height stand on something: a floor (ME3's elevator halls are a set no trace meets).
+    bool const floor = facts.floorAtMark || facts.peopleNearMark > 0;
+    if (!floor && facts.peopleNearMark == 0) {
+        return Opening::Stay;
+    }
     // The game's own fade to black moved him: the player goes with him under it (the owner, 2026-11-13).
     if (facts.coveredByBlack) {
         return Opening::Cut;
     }
-    if (facts.markUnits <= limits.walkMaxUnits && std::abs(facts.riseUnits) <= limits.riseMaxUnits && facts.sightToMark && facts.floorAtMark) {
+    if (facts.markUnits <= limits.walkMaxUnits && std::abs(facts.riseUnits) <= limits.riseMaxUnits && facts.sightToMark && floor) {
         return Opening::WalkIn;
     }
     return Opening::Cut;
+}
+
+std::uint64_t StepWantRest(WantRest& rest, Vec3 const& want, std::uint64_t nowMs, double sameUnits) {
+    double const dx = want.x - rest.anchor.x, dy = want.y - rest.anchor.y, dz = want.z - rest.anchor.z;
+    if (!rest.have || std::sqrt(dx * dx + dy * dy + dz * dz) > sameUnits) {
+        rest.have = true;
+        rest.anchor = want;
+        rest.sinceMs = nowMs;
+    }
+    return nowMs >= rest.sinceMs ? nowMs - rest.sinceMs : 0;
 }
 
 AttentionStep StepAttention(AttentionState& state, double bodyYawDeg, std::optional<double> bearingDeg, double dtS, AttentionLimits const& limits) {

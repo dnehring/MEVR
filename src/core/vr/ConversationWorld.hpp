@@ -1058,6 +1058,11 @@ struct OpeningFacts {
     // 2026-11-13, "If we do a fade to black, I don't think it's unreasonable to teleport Shepard" (the council hearing's end,
     // Shepard moved 12.5 m to Anderson and Udina under its black screen, the player left on the podium to walk there).
     bool coveredByBlack = false;
+    // The scene's people within reach of the mark (within 10 m, a storey up or down), -1 unknown: a place over no floor with
+    // nobody there is where the scene parks Shepard out of its camera (ME3's elevator ride, proear_elevator_v, 2026-12-04: 51 m
+    // down a shaft, 39 m from everyone): no place for the player, who stays (research/114 section 10.6).
+    // People standing there count as a floor for a walk-in (they stand on something; the elevator's halls are a set no trace meets).
+    int peopleNearMark = -1;
 };
 struct OpeningLimits {
     double stayUnits = 150.0;        // a mark this near is "where he stands"
@@ -1066,6 +1071,17 @@ struct OpeningLimits {
     double peopleMaxUnits = 300.0;   // people in view put farther than this: another composition
 };
 Opening DecideOpening(OpeningFacts const& facts, OpeningRule rule, OpeningLimits const& limits = {});
+
+// Where the scene wants Shepard, at rest: the time it has stayed within `sameUnits` of where it last settled. A move track asks
+// every tick even while it holds him at one point, so "a second without an ask" never comes while a track plays (the elevator's
+// last 15 s: the track held him beside the people and the player stayed 64 m away, 2026-12-04); a walk moves the place on and
+// starts the count again.
+struct WantRest {
+    bool have = false;
+    Vec3 anchor{};
+    std::uint64_t sinceMs = 0;
+};
+std::uint64_t StepWantRest(WantRest& rest, Vec3 const& want, std::uint64_t nowMs, double sameUnits = 25.0);
 
 // A placement the game repeats: undone, it is back at the same place the next tick (a walk's last step snapping onto its
 // goal: 0.33 m for Lieutenant Durand, undone 512 times in 22 s, 2026-11-10; a floor the engine settles a pawn onto). Asked

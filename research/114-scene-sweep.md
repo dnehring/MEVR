@@ -447,3 +447,39 @@ the moment's "from the player's view". Rerun (03:53-03:54): both rides `the game
 conversation opens in another world than the stretch on foot 1.3 s ago`, both loads finished. (A first rerun collided with
 another session's launcher test, `MassEffectLauncher` from a temporary `mevr-updates` folder: launch.ps1 never adopted the real
 game, and finish.ps1 refused to stop it; quit by the console and finished by hand.)
+
+### 10.6 ME3's elevator: a walk the rest rule never judged (2026-12-04)
+
+**What the scene does** (`proear_elevator_v`, `BioD_ProEar_125Elevator`; the first run, 03:36-03:38, its scene trail and log):
+there is no ride. The hall is a set: Kaidan, James and Anderson stand at z 15522 throughout, the walkers at 15520-15926, and
+neither `FastTrace` nor the actor trace (`Actor.Trace`, `bTraceActors`) meets a floor anywhere in it. Shepard is walked through
+it by his move track (1,625 placements withheld at the source, each the next point of the walk, the last beside Anderson at
+(-63592, 20377, 15522)), and the stage once puts him 51 m straight down (-63811, 24225, ~10500): over no floor, 39 m from anyone,
+where the scene parks him out of its camera.
+
+**Why the player stayed 64 m from the group.** `StepScenePlace` judged the scene's place for Shepard after "a second without an
+ask". A track asks every tick, even when it holds him still, so while a track played nothing was judged: only the stage's two
+single placements were, and the second of them was the parking place. Three faults, three changes:
+
+1. At rest now means the wanted place has stayed within 25 units for a second (`cw::StepWantRest`, fed by every ask from the
+   stage and the track). A walk moves the place on and starts the count again.
+2. A place over no floor with none of the scene's people within 10 m (and 3 m up or down) is parked: the player stays
+   (`OpeningFacts::peopleNearMark`, `cw::DecideOpening`). Unknown people (-1) keep the old rule.
+3. "Decided already" compares in three dimensions: a shaft's foot lies straight under its top.
+
+**Runs** (the owner's chapter save of 2026-12-03, `proear-le3.ps1`, ME3 renderer preview):
+
+| Run | Build | Dips | Where the player ends | Body hidden |
+|---|---|---|---|---|
+| 03:36 | before | 2 (41 m; 51 m down) | 64 m from the group, 51 m below it | 18.5 s of 65 s |
+| 04:06 | 1-3 | 0 | 39 m away: every place read "no floor, 0 people" | 18.0 s |
+| 04:18 | 1-3, people counted by the player's controller (the count had been handed the conversation object and found nobody), the actor trace for the floor | 8 | 0 m from the scene's last place | 13.4 s of 66 s |
+
+The 04:18 run's 8 dips were short steps (1.6 m to 6.7 m and one of 32.5 m, in sight, the same height) that could not be walk-ins
+because no floor was found, and one with Anderson between (a stunt actor read as a wall). The last change: the scene's people
+standing there at that height count as a floor for a walk-in, and a stunt actor between the eyes and the place doesn't break
+the sight line (people are walked round). Unit-tested; not yet run: the game would not launch twice after it (04:30 and 04:35;
+no launcher process at all after Steam's request), and the EA app could not be restarted from here.
+
+**Left:** a run of this build (expect the short steps as floor markers and a few dips for the long moves); in the headset, whether
+walking after Shepard through this hall reads as walking with Anderson, the owner's.

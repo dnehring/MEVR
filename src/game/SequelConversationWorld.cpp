@@ -373,7 +373,8 @@ struct Conversation {
     bool sceneWantsShepard = false;
     unsigned sceneAsks = 0;      // Shepard's placements and track moves withheld (the black-move rule's "a new ask")
     unsigned sceneAsksTaken = 0; // ... the asks the black-move rule has looked at
-    std::uint64_t sceneAskMs = 0; // the last ask (the scene's place rule waits a second after it: the stage's placement at rest)
+    std::uint64_t sceneAskMs = 0; // the last ask
+    cw::WantRest sceneRest;       // how long the wanted place has stayed put (the scene's place rule waits a second of it)
     unsigned blackMoves = 0;     // the player moved with Shepard under the game's fade to black
     bool curated = false;        // a curated walk: the player walks on to him (cw::IsCuratedWalk)
     ue3::Vector sceneWants{};    // where the stage or a track last wanted Shepard (withheld)
@@ -525,6 +526,7 @@ bool KeepAtSource(void const* conversation, void const* actor, float const* loca
         gC.sceneWants = {location[0], location[1], location[2]};
         ++gC.sceneAsks;
         gC.sceneAskMs = GetTickCount64();
+        cw::StepWantRest(gC.sceneRest, cw::Vec3{location[0], location[1], location[2]}, gC.sceneAskMs);
         return true;
     }
     if (!gSettings.stay) return false;
@@ -568,6 +570,7 @@ bool OnMoveTrack(void const* actor, void const* track, void const* instance, flo
         gC.sceneWants = {place[0], place[1], place[2]};
         ++gC.sceneAsks;
         gC.sceneAskMs = now;
+        cw::StepWantRest(gC.sceneRest, cw::Vec3{place[0], place[1], place[2]}, now);
     }
     return true;
 }
@@ -3349,7 +3352,8 @@ void StepScenePlace(ue3::Object* pawn, std::uint64_t now) {
     // walk the pin undid, once that has rested a second. The stage's place is a floor point: his centre stands his half height
     // above it.
     std::optional<ue3::Vector> want;
-    if (gC.sceneWantsShepard && gC.sceneAskMs != 0 && now - gC.sceneAskMs >= 1000) {
+    if (gC.sceneWantsShepard && gC.sceneAskMs != 0 &&
+        cw::StepWantRest(gC.sceneRest, cw::Vec3{gC.sceneWants.x, gC.sceneWants.y, gC.sceneWants.z}, now) >= 1000) {
         want = gC.sceneWants;
         auto const half = player::CollisionHalfHeight(pawn);
         if (half && gC.pin.z - want->z > *half * 0.5) want->z += static_cast<float>(*half);
@@ -3358,7 +3362,8 @@ void StepScenePlace(ue3::Object* pawn, std::uint64_t now) {
     }
     if (!want) return;
     ue3::Vector const at = *want;
-    if (std::hypot(at.x - gC.sceneDecidedAt.x, at.y - gC.sceneDecidedAt.y) <= cw::OpeningLimits{}.stayUnits) return;  // decided
+    // Decided already (in three dimensions: a shaft's foot lies straight under its top).
+    if (std::hypot(at.x - gC.sceneDecidedAt.x, at.y - gC.sceneDecidedAt.y, at.z - gC.sceneDecidedAt.z) <= cw::OpeningLimits{}.stayUnits) return;
     gC.sceneDecidedAt = at;
     cw::OpeningFacts facts;
     facts.known = true;
@@ -3368,13 +3373,30 @@ void StepScenePlace(ue3::Object* pawn, std::uint64_t now) {
                                         : ue3::Vector{gC.pin.x, gC.pin.y, gC.pin.z + 64.0f};
     ue3::Vector const head{at.x, at.y, at.z + 64.0f};
     Blocker const between = BlockerBetween(pawn, eyes, head);
-    facts.sightToMark = InSight(pawn, eyes, head) && between.name.empty();
-    facts.floorAtMark = FloorUnder(pawn, pawn, at);
+    // Nothing but people between (BlockerBetween walks past pawns; ME3's stunt actors are people too, not pawns).
+    bool const personBetween = between.name.starts_with("SFXStuntActor");
+    facts.sightToMark = InSight(pawn, eyes, head) && (between.name.empty() || personBetween);
+    // The floor: the world's static geometry (FastTrace), else anything a trace with actors meets (ME3's elevator halls: FastTrace
+    // found no floor at a place 6 m on at the player's own height, 2026-12-04), from 60 units over the place (a floor point or a
+    // centre) to past the feet.
+    float const halfUnits = static_cast<float>(player::CollisionHalfHeight(pawn).value_or(90.0));
+    Blocker const floorHit =
+        BlockerBetween(pawn, ue3::Vector{at.x, at.y, at.z + 60.0f}, ue3::Vector{at.x, at.y, at.z - halfUnits - 60.0f});
+    bool const floorStatic = FloorUnder(pawn, pawn, at);
+    facts.floorAtMark = floorStatic || !floorHit.name.empty();
+    facts.peopleNearMark = 0;
+    for (ue3::Object* const o : NearPawns(player::Controller(), ik::Vec3{at.x, at.y, at.z}, 1000.0, 24)) {
+        if (auto const p = player::Location(o); p && std::abs(p->z - at.z) <= 300.0) ++facts.peopleNearMark;
+    }
     cw::Opening const place = cw::DecideOpening(facts, cw::OpeningRule::Auto);
     log::Info("conversation world: conversation {}: the scene's place for Shepard rests {:.2f} m from the player ({:+.2f} m up, {}, "
-              "between: {}): {} (worldStartPlace = scene)", gC.serial, facts.markUnits / 100.0, facts.riseUnits / 100.0,
-        facts.sightToMark ? "in sight" : "out of sight", between.name.empty() ? std::string("nothing") : between.name,
-        place == cw::Opening::Stay ? "where he stands" : place == cw::Opening::WalkIn ? "a walk-in: the boundary and the floor marker there"
+              "between: {}, {}, {} of the scene's people within 10 m): {} (worldStartPlace = scene)", gC.serial, facts.markUnits / 100.0,
+        facts.riseUnits / 100.0, facts.sightToMark ? "in sight" : "out of sight", between.name.empty() ? std::string("nothing") : between.name,
+        floorStatic ? std::string("a floor there") : !floorHit.name.empty() ? std::format("a floor there ({})", floorHit.name) : std::string("no floor there"),
+        facts.peopleNearMark,
+        place == cw::Opening::Stay ? (facts.markUnits > cw::OpeningLimits{}.stayUnits || std::abs(facts.riseUnits) > cw::OpeningLimits{}.stayUnits
+                                          ? "parked out of the scene's camera (no floor, nobody near): the player stays"
+                                          : "where he stands") : place == cw::Opening::WalkIn ? "a walk-in: the boundary and the floor marker there"
                                                                                        : "another space: the player goes there under a dip");
     if (place == cw::Opening::Stay) return;
     gC.scenePlace = at;
