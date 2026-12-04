@@ -103,6 +103,38 @@ the shares and the tag errors are:
   dialled (0.47 mean, max 2.3). Under this load nearly every pair was drawn one present back, so the dialled tag was off
   on almost every frame.
 
+## Issue #3: the same jitter on 0.5.0, and the wedge ruled out (2026-12-04)
+
+GitHub issue #3 (a player's report from the menu on 0.5.0 = `79078d45`, a Windows Mixed Reality headset through SteamVR, an
+RTX 4080; a +1 from a second player who says 0.4.0 was smooth): on the Normandy turning with the stick is smooth, turning the
+head jitters. 0.5.0 has `otherEyeWedge` (`8b424c27`) and the dialled tag; it does not have `gameplayExactTag` (`219b68ba`).
+The owner suspected the wedge.
+
+A/B on the fake headset, the installed `219b68ba` with `gameplayExactTag = 0` (0.5.0's tag), Chora's Den, the 10 s head
+turn looped, `otherEyeWedge` 0/1 in three rounds of 20 s probes (session `2026-12-04_12-15-34-issue3wedge`, local). The fake
+headset ran at about 30 fps (gotchas/fake-headset-thirty-fps-gpu-idle-clock) and the machine grew busier after round 1,
+so only round 1 compares cleanly:
+
+| Round 1 | Render thread busy, median / p90 ms | Frame interval median |
+|---|---|---|
+| `otherEyeWedge = 0` | 3.51 / 4.54 | 33.54 |
+| `otherEyeWedge = 1` | 3.45 / 4.44 | 33.49 |
+
+Rounds 2 and 3 rose together for both values (4.08 / 6.78, then 7.27 / 7.11): the load, not the lever. The wedge's own line:
+1.8 query passes a frame, about 24 query draws (42-53 boxes) tested, 0.1-0.3 queries a frame answered visible. It changes
+what a handful of occlusion queries say and costs nothing measurable; it is not the jitter.
+
+`[MEVR-TAGDEPTH]` in the same run: 92-97% of pairs drawn one present back, so the dialled tag (2.0) was off the drawn pose by
+1.1-2.0 deg mean (max 3.8-20) on nearly every frame, with the head at 1.2-2 deg a present. With `gameplayExactTag = 1` the tag
+sent was 0.00 deg off (max 0.04; one window 0.15 / 3.95 at the switch). So the issue's gameplay jitter is research/111's tag
+mismatch, fixed on main by `219b68ba` and not in 0.5.0. Why 0.4.0 felt smoother to the second player isn't measured (0.4.0
+has no `[MEVR-TAGDEPTH]`): any change in the render thread's timing moves the split between one and two presents back.
+
+Not explained by the tag: the reporter also sees the stars of the 3D screen's backdrop jitter in conversations. The backdrop
+(`plugin/CinemaBackdrop`) is drawn and declared with the frame's own located views, so a tag can't shake it; on the screen the
+cause would be frame pacing on that runtime (WMR through SteamVR). The report's zip (`reports/2026-12/2026-12-04-e1a34308...`)
+wasn't readable from this machine: the relay's Blob store takes OIDC only in production, and the development credentials get 403.
+
 ## Next
 
 1. The owner's headset (notes/headset-checklist.md section 6): head turns at Chora's Den and on the Normandy with
