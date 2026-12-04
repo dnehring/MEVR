@@ -32,7 +32,7 @@ constexpr int kTapLogFrames = 3;                 // the first frames' clear sequ
 struct Settings {
     bool loaded = false;
     bool on = false;
-    bool motionSnapshot = false;      // [Stereo] motionSnapshot on LE1, alongside submitDepth
+    bool motionSnapshot = false;      // [Stereo] motionSnapshot, alongside submitDepth
     bool temporalGuides = false, temporalJitter = false;
     double infiniteM = 10000.0;       // [Stereo] depthInfiniteM: the stand-in for an infinite plane; 0 submits +inf
     core::Source source = core::Source::Compose;   // [Stereo] depthSource = auto | final | world

@@ -3297,6 +3297,27 @@ void SetRenderDepthTap(RenderDepthTap tap) {
     gRenderDepthTap.store(tap, std::memory_order_relaxed);
 }
 
+bool ReadRenderMotionView(void* renderer, vr::motion_capture::View& out) noexcept {
+    __try {
+        auto* const base = static_cast<std::uint8_t*>(renderer);
+        auto* const view = Field<std::uint8_t*>(base, kRendererViews);
+        if (view == nullptr || Field<int>(base, kRendererViews + 8) != 1) {
+            return false;
+        }
+        std::memcpy(out.tvp.data(), view + kViewTranslatedViewProj, sizeof(out.tvp));
+        std::memcpy(out.preViewTranslation.data(), view + kViewPreViewTranslation, sizeof(out.preViewTranslation));
+        for (float value : out.tvp) {
+            if (!std::isfinite(value)) return false;
+        }
+        for (float value : out.preViewTranslation) {
+            if (!std::isfinite(value)) return false;
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 bool DepthTapsHooked() {
     return gDepthTapsHooked;
 }

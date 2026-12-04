@@ -61,6 +61,7 @@ struct Slot {
     ComPtr<ID3D11Texture2D> source;          // what the world copy came from
     int clears = 0;                          // scene-sized depth clears in this render
     core::Terms terms;
+    std::optional<vr::motion_capture::View> renderView;
     bool haveTerms = false;
 };
 Slot gSlots[core::PairLatch::kSlots];
@@ -189,6 +190,7 @@ void OnBegin(int renderIndex, void* renderer) {
     s.source.Reset();
     s.clears = 0;
     s.haveTerms = false;
+    s.renderView.reset();
     ++gWindow.renders;
     if (!gRecord && RecordSequence()) {
         gRecord = true;
@@ -236,6 +238,12 @@ void OnEnd(void* renderer, float const* projection) {
     }
     Settings const& settings = CurrentSettings();
     if (MayCaptureNow()) {
+        if (settings.motionSnapshot && s.haveTerms) {
+            vr::motion_capture::View view;
+            if (render_levers::ReadRenderMotionView(renderer, view)) {
+                s.renderView = view;
+            }
+        }
         if (core::FinalCopyNeeded(settings.source, s.foregroundCleared, s.foregroundDraws)) {
             ComPtr<ID3D11Texture2D> const source = s.foregroundTexture != nullptr ? s.foregroundTexture
                                                  : s.source != nullptr           ? s.source
@@ -403,6 +411,10 @@ FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC co
     for (int pass = 0; pass < 2; ++pass) {
         Slot const& s = *slots[pass];
         EyeDepth& e = fd.pass[pass];
+        if (s.haveTerms) {
+            e.projection = s.terms;
+            e.renderView = s.renderView;
+        }
         e.world = s.worldOk;
         e.final = s.finalOk;
         e.worldCopy = &s.world;

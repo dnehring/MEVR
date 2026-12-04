@@ -108,6 +108,8 @@ enum class RenderPhase : int { Begin = 0, ForegroundBegins = 1, ForegroundEnds =
 using RenderDepthTap = void (*)(RenderPhase phase, int renderIndex, void* renderer, float const* projection,
                                 std::uint32_t foregroundDraws);
 void SetRenderDepthTap(RenderDepthTap tap);
+// During the sequel render's end tap, capture the sole rendered camera for a motion snapshot.
+bool ReadRenderMotionView(void* renderer, vr::motion_capture::View& out) noexcept;
 // Whether the depth taps are hooked on this game (the group's rows, layout and the setting).
 bool DepthTapsHooked();
 // This thread is inside an eye render (not a capture), and that render's index. Render thread.
