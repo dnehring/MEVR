@@ -178,6 +178,12 @@ squad in 68, with other speakers in 58; the owner is where the scene has them (m
 173 people, median 1.85 m off, 29% near, 47% far**. **ME3** measures the owner alone in all 260: the ledger predicts no squad
 for ME3 (its speaker lists hold no squadmate, research/98's input takes the squad from them) and its other speakers have no
 placed pawn, so ME3's 83% near is the owner's, and the squad, who move most (643 matinee person-moves), is not measured yet.
+**Measured since 2026-12-03 (finding 6's tracks):** with the squad taken from the lines' tracks too, ME3 measures 303 scenes
+(260 before): near 63% (84%), off 14%, **far 23% (7%)**, bearing off 26%; framed 250 scenes, near 60%, far 27%. The squad is most
+of the far: 11 of the top 15 farthest are a squadmate. Two are off by a kilometre (`gth002_turret_thrown_m` 1,435 m,
+`cit003_end_rescued_c` 1,010 m): the matinee parks the squadmate off the stage, which the circle would not follow (a person
+parked out of the scene is a case for the composition to leave out, not for the staging). ME2 with the same rule: 264 measured
+(252), near 51% (54%), far 34% (33%).
 **ME1** 219 scenes, the owner alone in 168, other speakers in 51: 84 people, median 0.00 m, 75% near, 20% far.
 
 **The farthest scenes** (worst person, metres; the five per sequel; `composition.txt` lists 15):
@@ -261,6 +267,11 @@ walks in their order, not a jump to the end.
    composition distance moved in 20, far 74 -> 83 scenes, the median 0.61 -> 0.74 m (Joker and EDI measured as people). ME3's
    squad is still missing: it speaks through tracks, which the predictor's input doesn't read yet (the pose census's lines would
    give it, as `party_tags` does).
+   **Done for the tracks (2026-12-03, late):** with `--pose-census` the ledger takes the composition's own party
+   (`scene-composition.py party_tags`: speakers and tracks) and each scene's squad from its lines' gestures and facings
+   (`scene-ledger.py squad_from_tracks`, a tag counted once; ctest `mevr-scene-predict`'s track case), so the predictor stands
+   the squad the composition measures. ME3: 303 scenes measured (260), near 63% (84%), far 23% (7%); ME2: 264 (252), near 51%
+   (54%), far 34% (33%) (section 3, "Who the distance measures"; runs `scratch/composition115/ledger-le{2,3}-squadtracks`).
 7. **Remote people inside framed scenes.** Some framed scenes keep a person far away (Vido 57 m and 28 m in `zyavtl_vido_*`,
    the Illusive Man's room 237 m from Shepard's mark in `norcr1_begin_d`): the circle draws them in. They are remote by their
    place, not by their kind.

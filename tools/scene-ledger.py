@@ -223,10 +223,25 @@ def party_from_speakers(scenes, party_maps, slots):
     return {t for t, m in maps.items() if len(m) >= party_maps}
 
 
-def scene_input(game, row, pawns, doors, party=None, slots=None):
+def squad_from_tracks(lines, party, slots, norm, scene_key):
+    """{scene key: the squadmates' tags} from its lines' tracks (gestures and facings): ME3's squad acts through them while its
+    speaker lists hold none (research/115 finding 6). lines: the pose census's {(conversation, export): line}; party: the
+    squadmates' tags (scene-composition.py party_tags: speakers and tracks), with the slot tags (slots); norm and scene_key the
+    pose census's."""
+    out = collections.defaultdict(set)
+    for (conv, _export), line in lines.items():
+        for t in (line.get('gestures') or []) + (line.get('facings') or []):
+            a = norm(t.get('actor'))
+            if a and not t.get('disabled') and (a in party or slots.match(a)):
+                out[scene_key(conv)].add(a)
+    return dict(out)
+
+
+def scene_input(game, row, pawns, doors, party=None, slots=None, track_squad=None):
     """The predictor's input for one scene (tools/scene-predict/Main.cpp's header), or None without a place to judge from.
     party: the squadmates' tags (party_from_speakers), counted and not placed, with the squad's slot tags (slots); any other speaker
-    is a person of the scene. None: every tag with 'hench' in it is the squad (the rule before research/115)."""
+    is a person of the scene. None: every tag with 'hench' in it is the squad (the rule before research/115). track_squad: the
+    squadmates the scene's tracks name (squad_from_tracks), counted with the speakers' (each tag once)."""
     st = best_start(row['starts'])
     if st is None:
         return None
@@ -264,11 +279,11 @@ def scene_input(game, row, pawns, doors, party=None, slots=None):
     else:
         engage, how = list(mark), 'at the mark'
     speakers = [s.lower() for s in conv.get('speakers') or []]
-    squad = 0
+    squad_tags = set(track_squad or ())
     people = []
     for i, tag in enumerate(speakers):
         if ('hench' in tag) if party is None else (tag in party or bool(slots and slots.match(tag))):
-            squad += 1
+            squad_tags.add(tag)
             continue
         if tag == owner_tag:
             continue
@@ -310,7 +325,7 @@ def scene_input(game, row, pawns, doors, party=None, slots=None):
              'replyEntries': [r.get('entries') or [] for r in conv.get('replyNodes') or []]}
     return {'id': f"{game}:{row['key']}", 'game': game, 'package': package, 'start': engage, 'engageHow': how,
             'mark': mark if mark_from else None, 'markFrom': mark_from,
-            'sightToMark': not door_between, 'owner': owner, 'people': people, 'squad': min(2, squad),
+            'sightToMark': not door_between, 'owner': owner, 'people': people, 'squad': min(2, len(squad_tags)),
             'doors': [[x, y, z] for (_n, x, y, z) in near_doors], 'startPlace': 'scene', 'graph': graph,
             'entry': (conv.get('starting') or [0])[0]}
 
@@ -792,7 +807,16 @@ def run(argv):
     # Who is the squad: a hench_ tag in many maps or a slot tag (research/115 "Surprises" 1), not every hench_ tag.
     comp_rules = _load('scene_composition', 'scene-composition.py')
     party = party_from_speakers(scenes, comp_rules.PARTY_MAPS, comp_rules.SQUAD_SLOTS)
-    inputs = [i for i in (scene_input(game, row, pawns, doors, party, comp_rules.SQUAD_SLOTS) for row in scenes.values()) if i is not None]
+    track_squad = {}
+    if option(argv, '--pose-census'):
+        # With the lines' tracks: the composition's own party rule (speakers and tracks), and each scene's squad from its tracks
+        # too, so the predictor stands the squad the composition measures (ME3's squad speaks through tracks alone).
+        pc = _load('pose_census', 'pose-census.py')
+        pc_convs, pc_lines, _anims, _ = pc.load(option(argv, '--pose-census'))
+        party = comp_rules.party_tags(pc_convs, pc_lines)
+        track_squad = squad_from_tracks(pc_lines, party, comp_rules.SQUAD_SLOTS, pc.norm, pc.scene_key)
+    inputs = [i for i in (scene_input(game, row, pawns, doors, party, comp_rules.SQUAD_SLOTS, track_squad.get(row['key']))
+                          for row in scenes.values()) if i is not None]
     preds = predict(inputs, predictor_exe(option(argv, '--exe')), folder)
     by_id = {i['id']: i for i in inputs}
     logs = options(argv, '--logs') or default_logs()

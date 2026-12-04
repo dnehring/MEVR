@@ -124,6 +124,25 @@ def test_input_rule():
           f"the squad's tag and slot counted, Wilson a person: squad {s['squad']}, people {s['people']}")
     s = ledger.scene_input('LE2', roww, pawnsw, {})
     check(s['squad'] == 2 and s['people'] == [], f"without a party every hench tag is the squad (the rule before): {s['squad']}")
+    # ME3's squad acts through tracks, not its speaker lists (research/115 finding 6): a squadmate's or a slot's gesture or facing
+    # counts it for the scene, once however many tracks; a disabled track, a person of the scene and Shepard do not.
+    lines = {('BioD_Cit_200.cit_garrus_d', 1): {'gestures': [{'actor': 'hench_garrus'}, {'actor': 'Hench_Garrus'}],
+                                               'facings': [{'actor': 'hench_liara', 'disabled': True}]},
+             ('BioD_Cit_200.cit_garrus_d', 2): {'gestures': [{'actor': 'hench1'}, {'actor': 'hench_aria'}, {'actor': 'player'}],
+                                               'facings': [{'actor': 'hench_liara'}]},
+             ('BioD_Nor_100.nor_joker_d', 3): {'gestures': [{'actor': 'hench_aria'}]}}
+    norm = lambda a: (a or '').lower()
+    key = lambda c: c[c.rfind('.') + 1:].lower().removesuffix('_d')
+    by_scene = ledger.squad_from_tracks(lines, {'hench_garrus', 'hench_liara'}, slots, norm, key)
+    check(by_scene == {'cit_garrus': {'hench_garrus', 'hench_liara', 'hench1'}},
+          f"the squad by the tracks: its tags and slots once each, none from a person of the scene: {by_scene}")
+    row3s = {'key': 'cit_garrus', 'conv': {'speakers': ['hench_garrus'], 'starting': [0], 'nodes': [], 'replyNodes': []},
+             'starts': [dict(row['starts'][0])]}
+    row3s['starts'][0].pop('via', None)
+    s = ledger.scene_input('LE3', row3s, {}, {}, {'hench_garrus'}, slots)
+    check(s['squad'] == 1, f"a squadmate speaking: one: {s['squad']}")
+    s = ledger.scene_input('LE3', row3s, {}, {}, {'hench_garrus'}, slots, {'hench_garrus', 'hench_liara'})
+    check(s['squad'] == 2, f"the speaker and the tracks counted once each, at most two: {s['squad']}")
 
 
 def test_rows_calibration_diff():
