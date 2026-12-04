@@ -118,6 +118,20 @@ Case 'a save landing on a wheel is answered after the wait, then gameplay decide
     Check (-not (ConvertFrom-LoadPickReply '' 0).picked)
     Check (-not (ConvertFrom-LoadPickReply 'conversation world: picked position 0 at wheel location 2: not called' 0).picked)
 }
+Case 'a save that writes its own save as it loads: its descriptor taken only with -AutosaveAtLoad, same career, unnamed' {
+    $expected = [pscustomobject]@{ career = 'John_12_Vanguard_021024_46e6e39'; name = 'Save_0090'; index = 90; type = 0 }
+    $exact = ConvertFrom-LoadDescriptor "mevr savedesc: career 'John_12_Vanguard_021024_46e6e39' save 'Save_0090' index 90 type 0"
+    $auto = ConvertFrom-LoadDescriptor "mevr savedesc: career 'John_12_Vanguard_021024_46e6e39' save '' index -1 type 3"
+    $other = ConvertFrom-LoadDescriptor "mevr savedesc: career 'John_32_Vanguard_261126_4c6fa39' save '' index -1 type 2"
+    $named = ConvertFrom-LoadDescriptor "mevr savedesc: career 'John_12_Vanguard_021024_46e6e39' save 'Save_0031' index 31 type 0"
+    Check ((Test-LoadDescriptorAccepted $expected $exact $false) -ceq 'exact')
+    Check ((Test-LoadDescriptorAccepted $expected $exact $true) -ceq 'exact')
+    Check ($null -eq (Test-LoadDescriptorAccepted $expected $auto $false))   # never by default (the guard as it was)
+    Check ((Test-LoadDescriptorAccepted $expected $auto $true) -ceq 'autosave at load')
+    Check ($null -eq (Test-LoadDescriptorAccepted $expected $other $true))   # another career's save: refused
+    Check ($null -eq (Test-LoadDescriptorAccepted $expected $named $true))   # another named save of the career: refused
+    Check ($null -eq (Test-LoadDescriptorAccepted $expected $null $true))
+}
 Case 'a fixture by id: its runner slot, the career token checked, the committed table names ME3 citadel-gameplay' {
     $base = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\build-runner-tests'))
     $dir = Join-Path $base ([Guid]::NewGuid().ToString('N'))

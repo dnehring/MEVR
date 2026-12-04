@@ -14,7 +14,13 @@ param(
     # (`mevr convo pick <n>`; the first one the wheel has when it hasn't this one) once the wheel has stood -WheelAfterSeconds,
     # then the load waits for gameplay and the drawn world. -WheelPick -1: never pick (the load then fails at a wheel).
     [ValidateRange(-1, 5)][int]$WheelPick = 0,
-    [ValidateRange(0, 120)][double]$WheelAfterSeconds = 6
+    [ValidateRange(0, 120)][double]$WheelAfterSeconds = 6,
+    # The save writes the game's own save as it loads (load-common Test-LoadDescriptorAccepted): its descriptor, the same
+    # career's unnamed save, is accepted after the transition; the receipt's descriptorAccepted says which was taken.
+    [switch]$AutosaveAtLoad,
+    # The save lands in a conversation the caller answers itself (an audit's or an arrival's route picks the ride's reply): the
+    # conversation standing two polls after the transition is the arrival, and no reply is picked here (-WheelPick -1).
+    [switch]$ArriveAtWheel
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\session-common.ps1"
@@ -90,9 +96,18 @@ $receipt = [ordered]@{ schemaVersion = 1; operation = 'normal-save-load'; game =
     rendererPreview = [bool]$RendererPreview; startedUtc = [DateTime]::UtcNow.ToString('o'); session = $sessionPath; sessionMetadataSha256 = $sessionHash;
     process = $processIdentity; artifacts = $artifactIdentity; save = $Save; saveSha256Before = $hash; expected = $expected;
     passed = $false; transitionObserved = $false; gameplayObserved = $false; descriptorMatched = $false;
+    descriptorAccepted = $null; autosaveAtLoad = [bool]$AutosaveAtLoad; arriveAtWheel = [bool]$ArriveAtWheel; arrivedAtWheel = $false;
     saveUnchanged = $false; artifactsUnchanged = $false; error = $null }
 $console = Join-Path $PSScriptRoot '..\console.ps1'
+if ($ArriveAtWheel) { $WheelPick = -1 }   # the caller answers the wheel
 $wheel = New-LoadWheel $WheelPick   # a wheel the save lands on and the replies picked there
+function Read-LoadDescriptor {
+    # The save the game would resume, judged: exact, or (with -AutosaveAtLoad) the game's own save written as this one loaded.
+    $observed = ConvertFrom-LoadDescriptor (Ask 'mevr savedesc')
+    $receipt.descriptorAfter = $observed
+    $receipt.descriptorAccepted = Test-LoadDescriptorAccepted $expected $observed ([bool]$AutosaveAtLoad)
+    $receipt.descriptorMatched = $receipt.descriptorAccepted -eq 'exact'
+}
 function Ask([string]$Command) {
     Assert-LoadOwner  # immediately before every request, including polling
     if (Test-Path -LiteralPath (Join-Path $MevrDataDir 'console.request')) { throw 'A console request is already pending; refusing overlap' }
@@ -130,24 +145,31 @@ try {
         $receipt.after = $state
         $receipt.transitionObserved = $transition
         $receipt.gameplayObserved = Test-LoadGameplay $state
+        if ($ArriveAtWheel -and $transition -and (Test-LoadWheel $state)) {
+            # -ArriveAtWheel: the conversation the save lands in is the arrival once its descriptor is accepted and it still
+            # stands at the next poll with the same identities (no reply picked here: the caller's route answers it).
+            if (-not $receipt.descriptorAccepted) { Read-LoadDescriptor }
+            if (-not $receipt.descriptorAccepted) { continue }
+            $stable = ConvertFrom-LoadState (Ask 'mevr state') $Game
+            if ($stable) { $receipt.after = $stable }
+            $done = (Test-LoadWheel $stable) -and -not (Test-LoadTransition $state $stable $Game)
+            $receipt.arrivedAtWheel = $done
+            continue
+        }
         # The save landed on a wheel (load-common Get-LoadWheelAction): the loaded save's descriptor, then a reply.
-        $action = Get-LoadWheelAction $wheel $state $transition ([DateTime]::UtcNow) $WheelAfterSeconds ([bool]$receipt.descriptorMatched)
+        $action = Get-LoadWheelAction $wheel $state $transition ([DateTime]::UtcNow) $WheelAfterSeconds ([bool]$receipt.descriptorAccepted)
         if ($action -eq 'descriptor') {
-            $observed = ConvertFrom-LoadDescriptor (Ask 'mevr savedesc')
-            $receipt.descriptorAfter = $observed
-            $receipt.descriptorMatched = Test-LoadDescriptor $expected $observed
+            Read-LoadDescriptor
         } elseif ($action -eq 'pick') {
             Update-LoadWheel $wheel ("" + (Ask "mevr convo pick $($wheel.position)")) ([DateTime]::UtcNow) $WheelAfterSeconds | Out-Null
         }
         if ($action -ne 'none') { continue }
         if (-not $transition -or -not $receipt.gameplayObserved) { continue }
-        if (-not (Test-LoadWheelAnswered $wheel) -or -not $receipt.descriptorMatched) {
+        if (-not (Test-LoadWheelAnswered $wheel) -or -not $receipt.descriptorAccepted) {
             # After a reply the descriptor was matched at the wheel, before the ride could autosave or travel.
-            $observed = ConvertFrom-LoadDescriptor (Ask 'mevr savedesc')
-            $receipt.descriptorAfter = $observed
-            $receipt.descriptorMatched = Test-LoadDescriptor $expected $observed
+            Read-LoadDescriptor
         }
-        if (-not $receipt.descriptorMatched) { continue }
+        if (-not $receipt.descriptorAccepted) { continue }
         # Recheck gameplay after the descriptor request, not an earlier title/loading sample.
         $stable = ConvertFrom-LoadState (Ask 'mevr state') $Game
         $done = (Test-LoadGameplay $stable) -and -not (Test-LoadTransition $state $stable $Game)
@@ -185,4 +207,6 @@ try {
 "Private load receipt: $receiptDir\receipt.json"
 if (-not $receipt.passed) { throw $receipt.error }
 $pickNote = if (@($receipt.wheelPicks | Where-Object { $_.picked }).Count) { "; the save's wheel answered ($(@($receipt.wheelPicks | Where-Object { $_.picked } | ForEach-Object { $_.command }) -join ', ')), the world drawn after" } else { '' }
-"$Game normal save loaded: $($file.Name); observed transition, exact descriptor, gameplay and unchanged source hash$pickNote"
+$descriptorNote = if ($receipt.descriptorAccepted -eq 'exact') { 'exact descriptor' } else { 'the game''s own save written at the load (-AutosaveAtLoad)' }
+$arrivalNote = if ($receipt.arrivedAtWheel) { 'its conversation standing (-ArriveAtWheel, unanswered)' } else { 'gameplay' }
+"$Game normal save loaded: $($file.Name); observed transition, $descriptorNote, $arrivalNote and unchanged source hash$pickNote"

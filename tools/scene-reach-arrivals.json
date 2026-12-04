@@ -1,21 +1,21 @@
 {
- "about": "The ways into a level tools/scene-reach.py routes a scene through (research/99-scene-reach.md; docs/scene-confidence-plan.md step 1). Every save in the machine's career folders is one by itself (loaded only, never written; the runner's slots 990-999 left out); these entries add what a save alone doesn't say: a fixture written into the run's own slot (tools/le2-halcyon-run/lazarus-fixture.py with `state`, else copied as it is), console lines after the load (`route`: a ride's `mevr convo pick <n>` from the save's open wheel; the world waited for after each), and `open`: the game's own load of a persistent level from that save's career (`open <BioP_...>`), for a map no save stands on. What a ride or an `open` streams is the game's: tools/scene-reach.ps1 records it after each arrival (`mevr stream chunks`) into scratch/scene-reach/<game>/arrivals-seen.json, and the routes use it from then on. Never `streamlevelin`, never a romance level (the standing rule).",
+ "about": "The ways into a level tools/scene-reach.py routes a scene through (research/99-scene-reach.md; docs/scene-confidence-plan.md step 1). Every save in the machine's career folders is one by itself (loaded only, never written; the runner's slots 990-999 left out); these entries add what a save alone doesn't say: a fixture written into the run's own slot (tools/le2-halcyon-run/lazarus-fixture.py with `state`, else copied as it is), console lines after the load (`route`: a ride's `mevr convo pick <n>` from the save's open wheel; the world waited for after each), and `open`: the game's own load of a persistent level from that save's career (`open <BioP_...>`), for a map no save stands on. What a ride or an `open` streams is the game's: tools/scene-reach.ps1 records it after each arrival (`mevr stream chunks`) into scratch/scene-reach/<game>/arrivals-seen.json, and the routes use it from then on. `loadArgs`: load.ps1's own options for that save (ME3's rides: -AutosaveAtLoad -ArriveAtWheel, the ride's autosave accepted and its wheel left for the route; research/114 section 8). Never `streamlevelin`, never a romance level (the standing rule).",
  "LE2": [
   {"id": "lazarus-35", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\lazarus-35-server-room.pcsav", "career": "John_32_Vanguard_261126_4c6fa39", "slot": 992}},
   {"id": "lazarus-65", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\lazarus-65-catwalk.pcsav", "career": "John_32_Vanguard_261126_4c6fa39", "slot": 993}},
   {"id": "lazarus-82", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\lazarus-82-control-room.pcsav", "career": "John_32_Vanguard_261126_4c6fa39", "slot": 994}},
   {"id": "lazarus-90", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\lazarus-90-shuttle-bay.pcsav", "career": "John_32_Vanguard_261126_4c6fa39", "slot": 995}},
-  {"id": "lazarus-100", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\lazarus-90-shuttle-bay.pcsav", "state": 100, "career": "John_32_Vanguard_261126_4c6fa39", "slot": 991}},
+  {"id": "lazarus-100", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\lazarus-90-shuttle-bay.pcsav", "state": 100, "career": "John_32_Vanguard_261126_4c6fa39", "slot": 991}, "loadArgs": ["-AutosaveAtLoad", "-WheelPick", "-1"]},
   {"id": "lazarus-120", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\lazarus-120-minuteman-station.pcsav", "career": "John_32_Vanguard_261126_4c6fa39", "slot": 996}},
   {"id": "freedom-veetor", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\freedoms-progress-before-veetor.pcsav", "career": "VR_31_Soldier_141126_336072f", "slot": 997}},
   {"id": "open-late", "save": "John_12_Soldier_190924_4ee650d\\Save_0036.pcsav", "open": true}
  ],
  "LE3": [
   {"id": "citadel-gameplay", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME3\\citadel-gameplay.pcsav", "career": "John_12_Vanguard_021024_46e6e39", "slot": 990}},
-  {"id": "citadel-ride-0", "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav", "route": ["mevr convo pick 0"]},
-  {"id": "citadel-ride-1", "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav", "route": ["mevr convo pick 1"]},
-  {"id": "citadel-ride-2", "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav", "route": ["mevr convo pick 2"]},
-  {"id": "citadel-ride-3", "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav", "route": ["mevr convo pick 3"]},
+  {"id": "citadel-ride-0", "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav", "route": ["mevr convo pick 0"], "loadArgs": ["-AutosaveAtLoad", "-ArriveAtWheel"]},
+  {"id": "citadel-ride-1", "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav", "route": ["mevr convo pick 1"], "loadArgs": ["-AutosaveAtLoad", "-ArriveAtWheel"]},
+  {"id": "citadel-ride-2", "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav", "route": ["mevr convo pick 2"], "loadArgs": ["-AutosaveAtLoad", "-ArriveAtWheel"]},
+  {"id": "citadel-ride-3", "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav", "route": ["mevr convo pick 3"], "loadArgs": ["-AutosaveAtLoad", "-ArriveAtWheel"]},
   {"id": "open-normandy", "save": "John_12_Vanguard_021024_46e6e39\\Save_0031.pcsav", "open": true}
  ]
 }

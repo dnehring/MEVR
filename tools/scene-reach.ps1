@@ -21,6 +21,14 @@
 #            its rank steering toward the lines it targets (research/110 section 11). Judge the flow after: scene-flow.py report.
 # -StartAt <entry>  the conversation begins at that start of its starting list (`mevr convo startat`, conversation-walk.ps1's): a
 #            line only another start reaches (Lazarus's E4: Miranda's walk-in; scene-flow.py plan names them).
+# -Plays N    each scene played N times, its arrival loaded again each time (no relaunch): the plays' findings side by side show
+#            what varies from play to play (the squad's sides, the AI's arrivals); each result line carries `play`.
+# -ApproachM <m>  a shorter walk up (the scene sweep's, 2026-12-03): a route that already starts by putting the player at its first
+#            point (a door marker, a node) puts him this many metres before the place he uses it from instead, on the same path, and
+#            walks the rest; a walk from where the arrival left him (`from: here`) is walked whole (the level streams on the way).
+#            0 (the default): the whole route.
+# -RunId <id> written as `run` on each result line (the scene sweep's run: tools/scene-sweep.py report picks its lines by it).
+# -EyeBurst   passed to conversation-walk.ps1: a burst of eye snapshots at the scene's first wheel, judged by tools/eye-pair-check.py.
 # -NearScene  for a test that needs the scene held in the world: the player walks up to the scene's people (the stage, else the owner)
 #            and its start is fired there, not at its point of use; each route prints its `presence at the opening` (the owner farther
 #            than worldAbsentM, 15 m, plays it on the 3D screen: research/110 section 11.2).
@@ -47,7 +55,11 @@ param(
     [ValidateSet('first', 'cover')][string]$Picks = 'cover',
     [string]$FlowPlans = '',
     [int]$StartAt = -1,
-    [switch]$NearScene
+    [switch]$NearScene,
+    [ValidateRange(1, 10)][int]$Plays = 1,
+    [double]$ApproachM = 0,
+    [string]$RunId = '',
+    [switch]$EyeBurst
 )
 $ErrorActionPreference = 'Continue'   # a native command's stderr under Stop ends the run (sequel-conversation-audit.ps1's note)
 $tools = $PSScriptRoot
@@ -176,10 +188,29 @@ function Learn-Arrival($a, $chunks) {
 function Write-Result($r, [hashtable]$extra) {
     $line = [ordered]@{ key = $r.key; id = $r.id; kind = $r.kind; hold = @($r.hold); method = $r.method; reach = $r.reach;
         arrival = $(if ($r.arrival) { $r.arrival.id } else { $null }); when = (Get-Date -Format 's') }
+    if ($script:PlayIndex -gt 0) { $line.play = $script:PlayIndex }
+    if ($RunId) { $line.run = $RunId }
+    if ($script:PlayFrom) { $line.since = $script:PlayFrom }
     foreach ($k in $extra.Keys) { $line[$k] = $extra[$k] }
     $text = ($line | ConvertTo-Json -Compress -Depth 5)
     [IO.File]::AppendAllText($results, $text + "`n", (New-Object Text.UTF8Encoding $false))
     Write-Host "result: $text"
+}
+
+# The path's last `units` (along the floor, flat): its first point moved up to that far before the end, the points before it dropped.
+function Shorten-Path($path, [double]$units) {
+    $left = $units
+    for ($i = $path.Count - 1; $i -ge 1; $i--) {
+        $a = $path[$i - 1]; $b = $path[$i]
+        $leg = [math]::Sqrt([math]::Pow($b[0] - $a[0], 2) + [math]::Pow($b[1] - $a[1], 2))
+        if ($leg -ge $left) {
+            $t = if ($leg -gt 0) { $left / $leg } else { 0 }
+            $start = @(($b[0] + ($a[0] - $b[0]) * $t), ($b[1] + ($a[1] - $b[1]) * $t), ($b[2] + ($a[2] - $b[2]) * $t))
+            return @(, $start) + @($path[$i..($path.Count - 1)])
+        }
+        $left -= $leg
+    }
+    return $path
 }
 
 function Play-Route($r) {
@@ -203,7 +234,12 @@ function Play-Route($r) {
         return
     }
     Write-Host "##### $($r.id) ($($r.kind); holds $($r.hold -join ', ')): $($r.reach) via $($r.arrival.id), $($r.method)"
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'load.ps1') @mode -Save $save 2>&1 | Select-Object -Last 2 | ForEach-Object { Write-Host $_ }
+    # The arrival's `loadArgs` (load.ps1 -AutosaveAtLoad, -ArriveAtWheel): ME3's rides land on the docking wheel their route answers.
+    # (A plan written before the arrival had them: the committed table's, by the arrival's id.)
+    $listed = @((Get-Content -Raw (Join-Path $tools 'scene-reach-arrivals.json') | ConvertFrom-Json).$Game | Where-Object { $_.id -eq $r.arrival.id })
+    $loadArgs = @($(if ($r.arrival.loadArgs) { $r.arrival.loadArgs } elseif ($listed.Count) { $listed[0].loadArgs }) |
+        Where-Object { $_ } | ForEach-Object { [string]$_ })
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'load.ps1') @mode -Save $save @loadArgs 2>&1 | Select-Object -Last 2 | ForEach-Object { Write-Host $_ }
     if ((Wait-World) -ne 0) { Write-Result $r @{ outcome = 'load-failed'; detail = "the world was not drawn after loading $save" }; return }
     foreach ($line in @($r.arrival.route) | Where-Object { $_ }) {
         Write-Host ("route: {0} -> {1}" -f $line, (Console-Line $line))
@@ -236,6 +272,7 @@ function Play-Route($r) {
         return
     }
     $path = @($r.approach.path)
+    if ($ApproachM -gt 0 -and $r.approach.from -ne 'here' -and $path.Count -ge 2) { $path = @(Shorten-Path $path ($ApproachM * 100.0)) }
     $first = $path[0]
     $before = @()
     if ($r.approach.from -ne 'here') {
@@ -253,6 +290,7 @@ function Play-Route($r) {
     if ($r.presence) { Write-Host ("presence at the opening: {0}{1}" -f $r.presence, $(if ($r.nearScene) { ' (-NearScene: walked to the scene, the start fired there; not the player''s way in)' } else { '' })) }
     $cw = @{ Holder = $Holder; Game = $Game; Start = $startText; Stances = $true; Tag = $tag; Seconds = $Seconds; Before = [string[]]$before;
         Expect = ($r.name -split '\.')[-1]; Pitch = [double]$r.pitch; BeginWaitS = 10; Picks = $Picks; StartAt = $StartAt }
+    if ($EyeBurst) { $cw.EyeBurst = $true }
     if ($FlowPlans) {
         $flowPlan = Join-Path $FlowPlans ("{0}.json" -f $r.key)
         if (Test-Path -LiteralPath $flowPlan) { $cw.FlowPlan = $flowPlan; Write-Host "flow plan: $flowPlan" }
@@ -277,7 +315,9 @@ function Play-Route($r) {
         $extra.detail = "began $($reach.conversation) instead"
     } elseif ($stuck.Count -gt 0) {
         $extra.outcome = 'approach-blocked'
-        $extra.detail = ("the walk stopped {0:0} units short of a waypoint" -f $stuck[-1].distance)
+        # (A distance below 0: the walk measured none, as Omega's second boss did on 2026-12-03's sweep.)
+        $extra.detail = $(if ([double]$stuck[-1].distance -ge 0) { "the walk stopped {0:0} units short of a waypoint" -f $stuck[-1].distance }
+            else { 'the walk stopped short of a waypoint (no distance measured)' })
     } else {
         $extra.outcome = 'not-started'
         $extra.detail = 'no start began it (the level state, the owner absent, a gate)'
@@ -322,7 +362,13 @@ try {
     }
     foreach ($name in $Scene) {
         $r = Get-Route $name
-        try { Play-Route $r } catch { Write-Host "scene $name not played: $($_.Exception.Message)"; if (-not $Plan) { Write-Result $r @{ outcome = 'not-started'; detail = "runner: $($_.Exception.Message)" } } }
+        for ($play = 1; $play -le $Plays; $play++) {
+            $script:PlayIndex = if ($Plays -gt 1) { $play } else { 0 }
+            $script:PlayFrom = Get-Date -Format 's'
+            if ($Plays -gt 1) { Write-Host "play $play of $Plays" }
+            try { Play-Route $r } catch { Write-Host "scene $name not played: $($_.Exception.Message)"; if (-not $Plan) { Write-Result $r @{ outcome = 'not-started'; detail = "runner: $($_.Exception.Message)" } } }
+            if ($Plan) { break }
+        }
     }
 } finally {
     if ($opened) {

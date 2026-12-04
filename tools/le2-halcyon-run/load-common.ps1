@@ -51,6 +51,17 @@ function Test-LoadDescriptor($Expected, $Observed) {
     return $null -ne $Observed -and $Expected.career -ceq $Observed.career -and $Expected.name -ceq $Observed.name -and
         $Expected.index -eq $Observed.index -and $Expected.type -eq $Observed.type
 }
+function Test-LoadDescriptorAccepted($Expected, $Observed, [bool]$AutosaveAtLoad) {
+    # 'exact', 'autosave at load' or $null. A save that writes the game's own save as it loads (ME3's Save_0090 on the docking
+    # ride, ME2's Lazarus fixture in slot 991) leaves that one as the save the game would resume: the same career, no name,
+    # index -1. The exact descriptor never comes for it, and each such load waited out its whole timeout (38 loads of 180 s in
+    # the week to 2026-12-03, research/114 section 8). Only the caller that knows its save does that says -AutosaveAtLoad, and
+    # the descriptor is only read after the identity transition this load caused.
+    if (Test-LoadDescriptor $Expected $Observed) { return 'exact' }
+    if ($AutosaveAtLoad -and $null -ne $Observed -and $Expected.career -ceq $Observed.career -and $Observed.name -eq '' -and
+        $Observed.index -eq -1) { return 'autosave at load' }
+    return $null
+}
 function Test-LoadGameplay($State) {
     if (-not $State -or $State.mode -ne '0' -or $State.world -eq 'None' -or $State.pawn -eq 'None') { return $false }
     if ($State.worldId -and ([Convert]::ToUInt64($State.worldId.Substring(2), 16) -eq 0 -or
