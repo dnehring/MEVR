@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 113. The headset tour: the owner judges first-person scenes in the headset, one click a scene
 
-Status: built (lane tour, 2026-12-03); checked offline (section 7). The driver's run in the game on the fake headset is
-still to do (section 8: the run lock was another lane's all afternoon); the first real run is the owner's
+Status: built (lane tour, 2026-12-03); checked offline (section 7) and in the game on the fake headset, ME1 and ME2
+(section 8, 2026-12-03: two driver bugs fixed there); the first real run is the owner's
 (notes/headset-checklist.md section 1, "The headset tour's first real run").
 
 ## 1. Why
@@ -154,14 +154,37 @@ is not hot-reloaded, so the owner needs an installed build that has it.
   `section-tour-loading.png`, `section-tour-answered.png`, `section-report-tour.png` looked at.
 - `tools\headset-tour.ps1 -Tour <plan> -Plan` on a real plan (15 stops): every stop's save, route, place and starts as
   planned; the stops grouped by game in the plan's order.
-- On the fake headset: not yet (section 8).
+- On the fake headset (section 8): ME1's three stops and ME2's two, every answer through our menu, the report, the put-back.
 - Not checkable without the owner: the real headset's path (SteamVR or Link as the owner runs it, the owner's A, the
   owner's eyes on the scenes, the menu read in the headset). notes/headset-checklist.md section 1.
 
-## 8. The fake-headset check (to do)
+## 8. The fake-headset check (done 2026-12-03)
 
-Not run yet: the run lock was held by another lane (look-audit) from before both build trees were ready until the lane's
-report was due. The check, step by step, for whoever runs it (no person needed):
+Run on 2026-12-03 after the rebase onto main (5d9016b3), this branch's `build-mono` and `build-trilogy` built and ctest 105/105:
+
+| Part | Run | What it showed |
+|---|---|---|
+| ME1, 3 stops | `tour\20261203-213530` | Stop 1 (the council, slot 80) began 2 s after its action; `menu:good` pressed Good in our menu (mod log `main menu: request file: pressed tour-good`). Stop 2 (Opold, slot 82): `again` played it a second time, then Problem / Only mark it. Stop 3 (Wrex, slot 84) did not start (`nothing came of the action in 25 s`: the save's plot, not the driver), was shown as not-started with "Nothing began...", and `menu:report` sent a report tagged `[tour:LE1:jug20_wrex]` into the inbox (moved into the run folder after). No "the menu gave no answer"; `stop.json` gone; 3 saves restored, the installed build put back (0.5.0+219b68ba28 again), the lock released. |
+| ME2, 2 stops | `tour\20261203-214455` | Veetor's door (fixture slot 997) and the Normandy's starter (Save_0036) loaded with exact descriptors, A offered 8 s, then the level's start fired: both began in the world, first person. Good, then End; `finish.ps1`: 0 differences, the lock released. |
+
+Two driver bugs found and fixed in the same landing:
+
+1. **The ME1 segment never started**: the command for `fake-headset-session.ps1` was assigned to `$inner`, which PowerShell
+   reads as the parameter `$Inner` (names ignore case), whose `ValidateSet('', 'LE1')` refused the text. Renamed
+   `$innerCommand`. A tour that stops on an error now exits 1 (it said 0).
+2. **The player was never put at the scene's place on ME2**: `mevr setloc` at the route's stand point plus 40 units answered
+   `SetLocation ... returned false` on both stops (the pawn's cylinder touched the floor or something standing there), so
+   the owner would have started where the save left Shepard (2.5 m and 20 m off). `Put-Player` now tries the spot 50 and
+   110 units higher, then steps toward where the pawn stands (15, 30, 50 % of the way); the rerun put Shepard 0.8 m short
+   at Veetor's door and 3.0 m short on the Normandy. When every try fails and the player is 1.5 m or more off, the stop's
+   message tells the owner how far ("You start N m from the scene's place: walk up to it..."). The Normandy's stand point
+   refused at every height: something stands on it. Better stand points come from the route's walk (scene-reach), not the
+   tour.
+
+For a real tour, plan ME1 with stops a save is known to start (stop 3's sample was not): `--only-started` for the sequels'
+routes, and for ME1 the scenes the audit set or a sweep has played.
+
+The check as it was run, step by step (no person needed):
 
 1. `tools\mevr-status.ps1`: no game, the lock free. Take it in the background:
    `tools\le2-halcyon-run\run-lock.ps1 -Take -Wait -Holder tour-lane -Note "headset tour driver check"`.
@@ -178,7 +201,7 @@ report was due. The check, step by step, for whoever runs it (no person needed):
 5. ME2: `-Games LE2 -Test -Holder tour-lane -AutoAnswer 'menu:good,end' -PressASeconds 8`: stop 1 (Veetor's door) shows
    `press-a` for 8 s, then fires its starts until the begin line; stop 2 ends the tour; `finish.ps1` restores (its lines in
    the driver's output).
-6. Write the results here and close this section.
+6. The results: the table above.
 
 ## 9. What the tour does not use, and what it would want
 

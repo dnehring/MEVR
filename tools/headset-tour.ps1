@@ -210,6 +210,37 @@ function Player-At {
     return $null
 }
 
+# The player put at the scene's place. SetLocation refuses a spot where the pawn's cylinder would touch the floor or a wall
+# (2026-12-03, both ME2 test stops: the Normandy's stand point 10 units under a standing pawn's centre, Veetor's by the closed
+# door), so the spot is tried higher (the pawn falls onto the floor), then stepped toward where the pawn stands. Returns '' when
+# put there, else the line the owner reads: how far from the scene's place they start.
+function Put-Player([double]$x, [double]$y, [double]$z) {
+    $here = Player-At
+    $tries = @(, @($x, $y, $z))
+    $tries += , @($x, $y, ($z + 50))
+    $tries += , @($x, $y, ($z + 110))
+    if ($here) {
+        foreach ($f in 0.15, 0.3, 0.5) {
+            $tries += , @(($x + ($here[0] - $x) * $f), ($y + ($here[1] - $y) * $f), ([Math]::Max($z, $here[2]) + 20))
+        }
+    }
+    foreach ($p in $tries) {
+        $line = 'mevr setloc 0 {0:0} {1:0} {2:0}' -f $p[0], $p[1], $p[2]
+        $answer = Console-Line $line
+        if ($answer -match 'returned true') {
+            $off = [Math]::Sqrt([Math]::Pow($p[0] - $x, 2) + [Math]::Pow($p[1] - $y, 2)) / 100.0
+            Say ('before: {0} -> put there{1}' -f $line, $(if ($off -ge 0.05) { (' ({0:0.0} m short of the stand point)' -f $off) } else { '' }))
+            return ''
+        }
+    }
+    $now = Player-At
+    if (-not $now) { Say 'before: the player could not be put at the scene''s place (and is not found)'; return '' }
+    $far = [Math]::Sqrt([Math]::Pow($now[0] - $x, 2) + [Math]::Pow($now[1] - $y, 2)) / 100.0
+    Say ('before: the player could not be put at the scene''s place: {0:0.0} m from it, where the save left him' -f $far)
+    if ($far -lt 1.5) { return '' }
+    return ('You start {0:0} m from the scene''s place: walk up to it if the scene waits for you.' -f $far)
+}
+
 # A conversation still playing from the stop before (the owner answered during it): the world's own end where the game has
 # one (ME1, ME2), so the next load or quicksave isn't refused.
 function End-Conversation([string]$game) {
@@ -226,7 +257,7 @@ function End-Conversation([string]$game) {
 # ---- reaching a stop ------------------------------------------------------------------------------------------------------
 function New-Reach([string]$state, [string]$message) {
     return @{ state = $state; message = $message; pending = @(); began = $null; current = $null; until = $null; log = $null;
-        offset = 0; expect = ''; exhausted = $false; settled = $null }
+        offset = 0; expect = ''; exhausted = $false; settled = $null; placeNote = '' }
 }
 
 # ME1: the numbered save of the headset sample (John02_<slot>) loaded through the career's quicksave and its first action
@@ -296,6 +327,7 @@ function Reach-Sequel($stop, [string]$game, [string[]]$mode) {
             }
             Start-Sleep -Milliseconds 1500
         }
+        $placeNote = ''
         foreach ($line in @($r.before) | Where-Object { $_ }) {
             if ($line -match '^sleep:(\d+)$') { Start-Sleep -Seconds ([int]$Matches[1]); continue }
             if ($line -match '^face:(-?[\d.]+)$') { Face-Yaw ([double]$Matches[1]); continue }
@@ -306,11 +338,17 @@ function Reach-Sequel($stop, [string]$game, [string[]]$mode) {
                 continue
             }
             if ($line -match '^walk:') { Say "before: $line skipped (a walk needs the stick: the owner walks)"; continue }
+            if ($line -match '^mevr setloc 0 (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)$') {
+                $placeNote = Put-Player ([double]$Matches[1]) ([double]$Matches[2]) ([double]$Matches[3])
+                Start-Sleep -Milliseconds 1500
+                continue
+            }
             Say ('before: {0} -> {1}' -f $line, (Console-Line $line))
             Start-Sleep -Milliseconds 1500
         }
         if ($null -ne $r.face) { Face-Yaw ([double]$r.face) }
-        $x = New-Reach 'starting' ''
+        $x = New-Reach 'starting' $placeNote
+        $x.placeNote = $placeNote
         $x.pending = @($r.starts | Where-Object { $_ })
         $x.log = Mod-Log $game
         $x.offset = Log-Length $x.log
@@ -334,7 +372,7 @@ function Step-Starts($x, $stop) {
     if ($x.began) {
         $other = $x.expect -and $x.began -notlike "*$($x.expect)*" -and $x.began -notlike 'moment *'
         $x.state = 'ready'
-        $x.message = $(if ($other) { 'Another scene began than the one planned.' } else { '' })
+        $x.message = $(if ($other) { 'Another scene began than the one planned.' } else { "$($x.placeNote)" })
         $x.settled = Get-Date
         Say ("began: {0}{1}" -f $x.began, $(if ($other) { " (not $($x.expect))" } else { '' }))
         Set-Stop $stop $x.state $x.message
@@ -624,9 +662,10 @@ try {
                 "& '$(Quote (Join-Path $runner 'run-lock.ps1'))' -Release -Holder '$Holder'"
             try { & (Join-Path $runner 'run-lock.ps1') @lockArgs -Note 'LE1: the headset tour' -Restore $restore 2>&1 | ForEach-Object { Say "run lock: $_" } }
             catch { throw "the run lock isn't ours: $($_.Exception.Message)" }
-            $inner = "& '$(Quote $PSCommandPath)' -Inner LE1 -Holder '$Holder' -From $From -PressASeconds $PressASeconds -AutoAfterSeconds $AutoAfterSeconds " +
+            # Not $inner: PowerShell's names ignore case, so that is -Inner, whose ValidateSet refuses this text (2026-12-03).
+            $innerCommand = "& '$(Quote $PSCommandPath)' -Inner LE1 -Holder '$Holder' -From $From -PressASeconds $PressASeconds -AutoAfterSeconds $AutoAfterSeconds " +
                 "-BeginWaitSeconds $BeginWaitSeconds -ReportWaitSeconds $ReportWaitSeconds"
-            $session = @{ Tag = 'tour'; Command = $inner }
+            $session = @{ Tag = 'tour'; Command = $innerCommand }
             if (-not $Test) { $session.RealHeadset = $true }
             & (Join-Path $tools 'fake-headset-session.ps1') @session 2>&1 | ForEach-Object { Write-Host "  $_" }
             Set-Location $repo
@@ -654,6 +693,7 @@ try {
     }
 } catch {
     Say "stopped: $($_.Exception.Message)"
+    $tourStopped = $true
 } finally {
     Stop-Heartbeat
     if (Test-Path -LiteralPath $answerFile) { Remove-Item -LiteralPath $answerFile -Force -ErrorAction SilentlyContinue }
@@ -668,3 +708,4 @@ try {
     & python -I (Join-Path $tools 'headset-tour.py') summary $runDir 2>&1 | ForEach-Object { Write-Host "  $_" }
     $global:MevrTour = $null
 }
+if ($tourStopped) { exit 1 }   # a tour that stopped on an error says so to its caller (it said 0 until 2026-12-03)
