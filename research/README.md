@@ -5,7 +5,7 @@ and what is still unverified. The [docs/](../docs) folder holds the conclusions.
 
 | File | Topic | Date |
 |------|-------|------|
-| [116-dlss-super-resolution-and-foveation.md](116-dlss-super-resolution-and-foveation.md) | DLSS SR and Cheeky's DLSS 5 modes, with LE1 GPU guides, stereo jitter, arm and weapon history rejection, and measured two-eye GPU cost on Ilos | 2026-12-04 |
+| [116-dlss-super-resolution-and-foveation.md](116-dlss-super-resolution-and-foveation.md) | Native stereo DLSS SR and Cheeky fixed foveation running in LE1, FSR 1 comparison on Ilos, hardware jitter validation and the separate DLSS 5 neural-rendering requirements | 2026-12-04 |
 | [78-metric-stereo-multiview.md](78-metric-stereo-multiview.md) | Life-size stereo beyond One Draw, D3D11 instancing and the cost of a multiview Halcyon backend | 2026-11-21 |
 | [le3-combat-fixtures.md](le3-combat-fixtures.md) | Existing-save reuse, native Citadel range entry and checkpoint acquisition gates | 2026-11-15 |
 | [le3-interaction-gaze.md](le3-interaction-gaze.md) | ME3 selection ABI and camera/controller split; reuse of ME1's scoped gaze hook | 2026-11-15 |

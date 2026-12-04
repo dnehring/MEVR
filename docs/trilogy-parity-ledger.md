@@ -659,12 +659,16 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 79 | 79 | 65 | run 94, out 7, ungated 32, unreferenced 11, unbuilt 4 | 29 of 77 | 91 |
-| LE2 | halcyon-le2 | 82 | 73 | 63 | run 88, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 69 of 77 | 5 |
-| LE3 | halcyon-le3 | 83 | 71 | 64 | run 86, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 70 of 77 | 3 |
+| LE1 | halcyon-le1 | 80 | 79 | 65 | run 94, out 7, ungated 32, unreferenced 11, unbuilt 4 | 36 of 84 | 91 |
+| LE2 | halcyon-le2 | 83 | 73 | 63 | run 88, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 69 of 84 | 5 |
+| LE3 | halcyon-le3 | 84 | 71 | 64 | run 86, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 70 of 84 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
+
+The optional DLSS research build evaluates NVIDIA SR on LE1's on-foot pair. The fixed-foveation mode also uses
+Cheeky's D3D11 compositor. The shared depth module compiles on both sequels. Each still needs its render-pair
+adapter and in-game verification. [LE1 measurements and sequel requirements](../research/116-dlss-super-resolution-and-foveation.md#native-stereo-sr-on-le1)
 
 <!-- parity:hosts -->
 | src/plugin | LE1 | LE2 | LE3 |
@@ -752,6 +756,7 @@ defined in the tool's header:
 | `SquadPlaceDraw` | yes | yes | yes |
 | `SteamVrSmoothingRequest` | yes | - | - |
 | `Swapchains` | yes | yes | yes |
+| `TemporalGuides` | yes | yes | yes |
 | `TestLoop` | yes | yes | yes |
 | `Thespian` | yes | yes | yes |
 | `TransitionFade` | yes | yes | yes |
@@ -1113,6 +1118,13 @@ The common vocabulary (`namespace MevrSeams`, `src/halcyon/MevrSeams.h`): `yes` 
 | `SpectatorMirror` | - | yes | yes |
 | `SpectatorPresent` | - | yes | yes |
 | `StaticXrGetInstanceProcAddr` | yes | yes | yes |
+| `StereoDlssPair` | yes | - | - |
+| `StereoDlssPrewarm` | yes | - | - |
+| `StereoDlssStopped` | yes | - | - |
+| `StereoDlssTiming` | yes | - | - |
+| `StereoDlssWanted` | yes | - | - |
+| `TemporalGuidesWanted` | yes | - | - |
+| `TemporalRasterOffset` | yes | - | - |
 | `TransitionFadeLayer` | yes | yes | yes |
 | `ViewMoveOffset` | - | yes | - |
 | `WorldUiFigure` | - | yes | yes |

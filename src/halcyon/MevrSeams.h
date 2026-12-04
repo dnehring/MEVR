@@ -417,8 +417,17 @@ struct DepthLayerFrame
     // LE1 temporal diagnostic: verify the published colour pair and the metric latch used for submission.
     std::uint64_t worldIdentity = 0;
     bool exactMetricLatch = false;
+    float forwardUv[2][2] = {{.5f,.5f},{.5f,.5f}}; // fixed fovea centre, indexed by render pass
 };
 bool TemporalGuidesWanted() noexcept;
+#if defined(MEVR_LE1_NGX)
+bool StereoDlssWanted() noexcept;
+void StereoDlssStopped() noexcept;
+void StereoDlssPrewarm(ID3D11DeviceContext* context, void* session, ID3D11Texture2D* source,
+                       unsigned eyeWidth, unsigned eyeHeight) noexcept;
+void StereoDlssTiming(ID3D11DeviceContext* context, unsigned point) noexcept;
+bool StereoDlssPair(const DepthLayerFrame& frame, ID3D11Texture2D* outputByPass[2]) noexcept;
+#endif
 void TemporalRasterOffset(float ndc[2]) noexcept;
 // Present thread, every Present before xrEndFrame: `views` the projection layer's two XrCompositionLayerProjectionView.
 // On a frame core/vr/DepthLayer allows, each gets an XrCompositionLayerDepthInfoKHR chained on its next (the structures

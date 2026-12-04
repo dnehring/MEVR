@@ -64,7 +64,7 @@ bool TemporalGuides::Prepare(ID3D11Device *device, UINT width, UINT height) {
                (!input || SUCCEEDED(device->CreateShaderResourceView(surface.texture.Get(), nullptr, &surface.input)));
     };
     ready_ = make(history_[0], DXGI_FORMAT_R32G32_FLOAT, true) && make(history_[1], DXGI_FORMAT_R32G32_FLOAT, true) &&
-             make(guide_, DXGI_FORMAT_R16G16B16A16_FLOAT, false);
+             make(guide_, DXGI_FORMAT_R16G16B16A16_FLOAT, true);
     if (!ready_)
         log::Warn("temporal guides: failed to allocate {} x {} targets", width, height);
     return ready_;
@@ -152,6 +152,9 @@ GuideSample TemporalGuides::Draw(ID3D11Device *device, MevrSeams::DepthLayerFram
     c->PSSetShaderResources(0, 4, none);
     c->OMSetRenderTargets(0, nullptr, nullptr);
     GuideSample result{guide_.texture.Get(), k.valid ? pair_ : 0, frame.captureSequence, jitter_, jitter};
+    result.colour = colour;
+    result.depthLuma = history_[bank_ ^ 1].input.Get();
+    result.motion = guide_.input.Get();
     bank_ ^= 1;
     view_ = now;
     jitter_ = jitter;

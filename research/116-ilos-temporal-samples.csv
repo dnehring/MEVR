@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 run,stamp,pose,eye,previousPair,pair,previousJitterX,previousJitterY,jitterX,jitterY,pixels,camera_pixels,camera_coverage,camera_fixedMAE,camera_warpedMAE,camera_meanMotionPx,world_pixels,world_coverage,world_fixedMAE,world_warpedMAE,world_meanMotionPx,excludedForeground_pixels,excludedForeground_coverage,excludedForeground_fixedMAE,excludedForeground_warpedMAE,excludedForeground_meanMotionPx
 jitter-on,2026-12-04_10-50-11-545,base-0,left,2199,2200,-0.25,0.16666669,0.25,-0.3888889,5591232,5457553,0.9760913,3.0862626,2.5315432,8.33e-05,4860306,0.8692728,3.1132025,2.534092,8.07e-05,597247,0.1068185,2.8670299,2.5108021,0.0001046
 jitter-on,2026-12-04_10-50-11-545,base-0,right,2199,2200,-0.25,0.16666669,0.25,-0.3888889,5591232,5425984,0.9704452,3.4558875,2.7059934,8.71e-05,4889498,0.8744939,3.4760188,2.7162487,8.41e-05,536486,0.0959513,3.2724121,2.6125272,0.0001139

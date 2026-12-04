@@ -19,6 +19,9 @@
 #include "halcyon/MevrSeams.h"
 #include "plugin/DepthCapture.hpp"
 #include "plugin/TemporalGuides.hpp"
+#if defined(MEVR_LE1_NGX)
+#include "core/d3d11/StereoDlss.hpp"
+#endif
 #include "plugin/MetricStereo.hpp"
 #include "plugin/Renderer.hpp"
 #include "plugin/Swapchains.hpp"
@@ -72,6 +75,54 @@ constexpr std::uint64_t kLogEveryMs = 10000;
 Settings gSettings;
 TemporalGuides gTemporal[2];
 bool gGuidesDrawn = false;
+#if defined(MEVR_LE1_NGX)
+int gDlssMode = 0;
+bool gSrTiming = false;
+bool gDlssFailed = false;
+bool gWarmupTried = false;
+std::unique_ptr<dlss::Stereo> gSr;
+dlss::Grid gSrGrid{};
+ID3D11Device* gSrDevice = nullptr;
+void* gSrSession = nullptr;
+std::array<GuideSample, 2> gEarlyGuides{};
+std::uint64_t gLastSrPair = 0;
+std::uint64_t gLastSrSubmit = 0;
+struct SrTimer {
+    ComPtr<ID3D11Query> disjoint;
+    std::array<ComPtr<ID3D11Query>, 4> stamp;
+    unsigned mask{};
+    bool pending{};
+};
+std::array<SrTimer, 4> gSrTimers{};
+SrTimer* gActiveTimer{};
+unsigned gSrTicks{}, gSrSamples{};
+std::array<double, 3> gSrMs{};
+
+bool SrColour(DXGI_FORMAT format) {
+    return format == DXGI_FORMAT_R8G8B8A8_UNORM || format == DXGI_FORMAT_R8G8B8A8_TYPELESS ||
+           format == DXGI_FORMAT_B8G8R8A8_UNORM || format == DXGI_FORMAT_B8G8R8A8_TYPELESS ||
+           format == DXGI_FORMAT_R10G10B10A2_UNORM;
+}
+
+void PrepareSr(ID3D11Device* device, void* session, dlss::Grid grid, char const* where) {
+    if (gSr && grid == gSrGrid && device == gSrDevice && session == gSrSession)
+        return;
+    gSr.reset();
+    auto candidate = std::make_unique<dlss::Stereo>();
+    auto dir = std::filesystem::path(host::SettingsPath()).parent_path();
+    const auto started = GetTickCount64();
+    candidate->Open(device, grid, dir / L"ngx", dir / L"ngx-cache");
+    auto rec = candidate->RecommendedInput();
+    gSr = std::move(candidate);
+    gSrGrid = grid;
+    gSrDevice = device;
+    gSrSession = session;
+    gLastSrPair = 0;
+    log::Info("stereo DLSS: mode {} {}x{} to {}x{} per eye, driver recommended model input {}x{}, {} setup {} ms",
+              gDlssMode, grid.width, grid.height, grid.targetWidth, grid.targetHeight, rec[0], rec[1], where,
+              GetTickCount64() - started);
+}
+#endif
 
 void LoadSettings() {
     if (gSettings.loaded) {
@@ -87,6 +138,15 @@ void LoadSettings() {
 #if !defined(MEVR_WITH_HALCYON_LE2) && !defined(MEVR_WITH_HALCYON_LE3)
     gSettings.temporalGuides = vr::settings_file::Int(L"Stereo", L"temporalGuides", 0, path.c_str()) != 0;
     gSettings.temporalJitter = vr::settings_file::Int(L"Stereo", L"temporalJitter", 0, path.c_str()) != 0;
+#if defined(MEVR_LE1_NGX)
+    gDlssMode = vr::settings_file::Int(L"Stereo", L"dlssSr", 0, path.c_str());
+    gSrTiming = vr::settings_file::Int(L"Stereo", L"dlssSrTiming", 0, path.c_str()) != 0;
+    if (gDlssMode == 1 || gDlssMode == 2) {
+        gSettings.on = gSettings.temporalGuides = gSettings.temporalJitter = true;
+    } else {
+        gDlssMode = 0;
+    }
+#endif
 #endif
     gSettings.infiniteM = static_cast<double>(vr::settings_file::Int(L"Stereo", L"depthInfiniteM", 10000, path.c_str()));
     wchar_t text[32]{};
@@ -908,8 +968,8 @@ void FinishShot(ID3D11DeviceContext* c) {
                 bool const written = WriteGuide(dir / name, (*job)[4+e]);
                 if (!written) errors += std::format("{}\"{} guide readback or write failed\"", errors.empty() ? "" : ", ", names[e]);
                 guideJson = std::format(", \"guide\": {{\"file\": {}, \"previousPair\": {}, \"pair\": {}, "
-                    "\"previousJitterPx\": [{},{}], \"jitterPx\": [{},{}]}}", written ? "\"" + name + "\"" : "null",
-                    g.previousPair,g.pair,g.previousJitter[0],g.previousJitter[1],g.jitter[0],g.jitter[1]);
+                    "\"previousJitterPx\": [{},{}], \"jitterPx\": [{},{}], \"dlssSr\": {}}}", written ? "\"" + name + "\"" : "null",
+                    g.previousPair,g.pair,g.previousJitter[0],g.previousJitter[1],g.jitter[0],g.jitter[1],g.dlssMode);
             }
             eyes += std::format("{}{{\"eye\": \"{}\", \"file\": {}, \"colourSource\": [{}, {}], \"alignment\": {}{}{}}}", e == 0 ? "" : ", ",
                 names[e], r.file.empty() ? "null" : "\"" + r.file + "\"", r.sourceWidth, r.sourceHeight, AlignmentJson(r.alignment),
@@ -1104,6 +1164,7 @@ void StartShot(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* im
             Stage(device,c,guides[e].texture,0,shot->guide[e],DXGI_FORMAT_UNKNOWN);
             shot->guideSample[e] = guides[e];
             shot->guideSample[e].texture = nullptr;
+            shot->guideSample[e].colour = shot->guideSample[e].depthLuma = shot->guideSample[e].motion = nullptr;
         }
         int const pass = e == frame.pass0Eye ? 0 : 1;
         if (frame.colour[pass] != nullptr) {
@@ -1436,6 +1497,11 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
                     if (drawn && gSettings.temporalGuides && frame.gameMode == 0 && frame.metricMode == 2 &&
                         frame.exactMetricLatch && frame.worldIdentity && frame.captureSequence &&
                         (frame.pass0Eye == 0 || frame.pass0Eye == 1)) {
+#if defined(MEVR_LE1_NGX)
+                        if (gEarlyGuides[0].pair == frame.captureSequence && gEarlyGuides[1].pair == frame.captureSequence)
+                            guides = gEarlyGuides;
+                        else
+#endif
                         for (int e = 0; e < 2; ++e) {
                             int pass = e == frame.pass0Eye ? 0 : 1;
                             guides[e] = gTemporal[e].Draw(device.Get(),frame,pass,depth.pass[pass],gFrames,gMotionEpoch,scale);
@@ -1443,7 +1509,7 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
                         gGuidesDrawn = guides[0].texture && guides[1].texture;
                     }
                     if (timed) {
-                        timing.measuredGuides = gGuidesDrawn && timing.guideEnd;
+                        timing.measuredGuides = gGuidesDrawn && !guides[0].dlssMode && timing.guideEnd;
                         if (timing.measuredGuides) c->End(timing.guideEnd.Get());
                         c->End(timing.disjoint.Get());
                         timing.pending = true;
@@ -1598,6 +1664,175 @@ namespace MevrSeams {
 
 namespace dl = mevr::host::depth_layer;
 
+#if defined(MEVR_LE1_NGX)
+bool StereoDlssWanted() noexcept { return dl::gDlssMode && !dl::gDlssFailed && TemporalGuidesWanted(); }
+void StereoDlssStopped() noexcept {
+    dl::gSr.reset();
+    dl::gLastSrPair = 0;
+    dl::gLastSrSubmit = 0;
+    dl::gEarlyGuides = {};
+    dl::gDlssFailed = false;
+    dl::gWarmupTried = false;
+    dl::gActiveTimer = nullptr;
+    dl::gSrTimers = {};
+    dl::gSrMs = {};
+    dl::gSrSamples = dl::gSrTicks = 0;
+}
+void StereoDlssPrewarm(ID3D11DeviceContext* ctx, void* session, ID3D11Texture2D* source, unsigned width,
+                       unsigned height) noexcept {
+    if (!StereoDlssWanted() || dl::gWarmupTried || dl::gSr || !width || !height)
+        return;
+    D3D11_TEXTURE2D_DESC desc{};
+    source->GetDesc(&desc);
+    if (!dl::SrColour(desc.Format))
+        return;
+    dl::gWarmupTried = true;
+    try {
+        Microsoft::WRL::ComPtr<ID3D11Device> device;
+        ctx->GetDevice(&device);
+        dl::PrepareSr(device.Get(), session, {desc.Width, desc.Height, width, height, dl::gDlssMode == 2}, "front-end");
+    } catch (const std::exception& error) {
+        mevr::log::Warn("stereo DLSS: front-end preparation skipped: {}; retrying with gameplay dimensions",
+                        error.what());
+    }
+}
+void StereoDlssTiming(ID3D11DeviceContext* ctx, unsigned point) noexcept {
+    using namespace dl;
+    if (!gSrTiming || !ctx || point > 3)
+        return;
+    if (point == 0) {
+        gActiveTimer = nullptr;
+        if (++gSrTicks % 8 != 0)
+            return;
+        auto& t = gSrTimers[(gSrTicks / 8) % gSrTimers.size()];
+        if (!t.disjoint) {
+            ComPtr<ID3D11Device> device;
+            ctx->GetDevice(&device);
+            D3D11_QUERY_DESC q{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+            if (FAILED(device->CreateQuery(&q, &t.disjoint)))
+                return;
+            q.Query = D3D11_QUERY_TIMESTAMP;
+            for (auto& stamp : t.stamp)
+                if (FAILED(device->CreateQuery(&q, &stamp))) {
+                    t = {};
+                    return;
+                }
+        }
+        if (t.pending) {
+            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT freq{};
+            UINT64 v[4]{};
+            constexpr UINT flags = D3D11_ASYNC_GETDATA_DONOTFLUSH;
+            if (ctx->GetData(t.disjoint.Get(), &freq, sizeof(freq), flags) != S_OK)
+                return;
+            for (unsigned i = 0; i < 4; ++i)
+                if ((t.mask & (1u << i)) && ctx->GetData(t.stamp[i].Get(), v + i, sizeof(v[i]), flags) != S_OK)
+                    return;
+            if (!freq.Disjoint && freq.Frequency && t.mask == (gDlssMode ? 15u : 9u)) {
+                const double ms = 1000.0 / freq.Frequency;
+                if (gDlssMode) {
+                    gSrMs[0] += (v[1] - v[0]) * ms;
+                    gSrMs[1] += (v[2] - v[1]) * ms;
+                }
+                gSrMs[2] += (v[3] - v[0]) * ms;
+                if (++gSrSamples == 32) {
+                    mevr::log::Info("stereo SR timing: mode {} guide {:.3f} reconstruct {:.3f} through eye copies "
+                                    "{:.3f} ms (32 stereo pairs)",
+                                    gDlssMode, gSrMs[0] / 32, gSrMs[1] / 32, gSrMs[2] / 32);
+                    gSrSamples = 0;
+                    gSrMs = {};
+                }
+            }
+        }
+        ctx->Begin(t.disjoint.Get());
+        t.mask = 0;
+        gActiveTimer = &t;
+    }
+    if (!gActiveTimer)
+        return;
+    ctx->End(gActiveTimer->stamp[point].Get());
+    gActiveTimer->mask |= 1u << point;
+    if (point == 3) {
+        ctx->End(gActiveTimer->disjoint.Get());
+        gActiveTimer->pending = true;
+        gActiveTimer = nullptr;
+    }
+}
+bool StereoDlssPair(const DepthLayerFrame& frame, ID3D11Texture2D* output[2]) noexcept {
+    using namespace mevr;
+    using namespace dl;
+    auto* ctx = frame.context;
+    if (!StereoDlssWanted() || !frame.worldIdentity || !gMayCapture || gThreads.mixed ||
+        gThreads.present != GetCurrentThreadId() || gThreads.frame != gThreads.present ||
+        (frame.pass0Eye != 0 && frame.pass0Eye != 1) || capture::HeldView(0))
+        return false;
+#if defined(MEVR_WITH_MAIN_MENU)
+    if (host::main_menu::IsOpen())
+        return false;
+#endif
+    try {
+        D3D11_TEXTURE2D_DESC desc{};
+        frame.colour[0]->GetDesc(&desc);
+        // SDR scene colour only. Float/scRGB and sRGB-decoding views need a different colour contract.
+        D3D11_TEXTURE2D_DESC second{};
+        frame.colour[1]->GetDesc(&second);
+        if (!SrColour(desc.Format) || second.Format != desc.Format)
+            return false;
+        const auto depth = capture::Take(frame, desc, GetTickCount64());
+        float scale{};
+        if (!depth.both || !depth.worldBoth || !depth.sizesMatch || !depth.haveTerms ||
+            !host::metric_stereo::RenderScale(&scale))
+            return false;
+        const auto range = core::FromProjection(depth.terms, scale);
+        if (!range.valid || range.reversed)
+            return false;
+        ComPtr<ID3D11Device> device;
+        ctx->GetDevice(&device);
+        if (!EnsurePipeline(device.Get()))
+            return false;
+        const dlss::Grid grid{desc.Width, desc.Height, frame.eyeWidth[0], frame.eyeHeight[0], gDlssMode == 2};
+        PrepareSr(device.Get(), frame.session, grid, "gameplay");
+        std::array<dlss::Input, 2> inputs{};
+        bool reset = !gLastSrPair;
+        {
+            SavedState saved(ctx);
+            ctx->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+            ctx->OMSetDepthStencilState(nullptr, 0);
+            ctx->RSSetState(gPipe.raster.Get());
+            ctx->IASetInputLayout(nullptr);
+            ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            ctx->VSSetShader(gPipe.vs.Get(), nullptr, 0);
+            for (int e = 0; e < 2; ++e) {
+                int pass = e == frame.pass0Eye ? 0 : 1;
+                auto& g = gEarlyGuides[e];
+                g = gTemporal[e].Draw(device.Get(), frame, pass, depth.pass[pass], gFrames, gMotionEpoch, scale);
+                if (!g.motion)
+                    return false;
+                inputs[e] = {g.colour, g.depthLuma, g.motion, g.jitter};
+                inputs[e].forwardUv = {frame.forwardUv[pass][0], frame.forwardUv[pass][1]};
+                reset = reset || g.previousPair != gLastSrPair;
+            }
+        }
+        StereoDlssTiming(ctx, 1);
+        auto pair = gSr->Evaluate(inputs, reset);
+        StereoDlssTiming(ctx, 2);
+        for (int e = 0; e < 2; ++e) {
+            output[e == frame.pass0Eye ? 0 : 1] = pair[e];
+            gEarlyGuides[e].dlssMode = gDlssMode;
+        }
+        if (!gLastSrPair)
+            log::Info("stereo DLSS: both model outputs supplied to the eye copy, pair {}", frame.captureSequence);
+        gLastSrPair = frame.captureSequence;
+        gLastSrSubmit = gFrames;
+        return true;
+    } catch (const std::exception& error) {
+        gSr.reset();
+        gDlssFailed = true;
+        log::Warn("stereo DLSS: using spatial eye copies for this session: {}", error.what());
+        return false;
+    }
+}
+#endif
+
 bool TemporalGuidesWanted() noexcept {
     return dl::gSettings.temporalGuides && dl::gSettings.on && dl::gInstanceHas && !dl::gFaulted;
 }
@@ -1605,6 +1840,9 @@ bool TemporalGuidesWanted() noexcept {
 void TemporalRasterOffset(float ndc[2]) noexcept {
     ndc[0] = ndc[1] = 0;
     if (!TemporalGuidesWanted() || !dl::gSettings.temporalJitter || !dl::gGuidesDrawn || !dl::gExpectW || !dl::gExpectH) return;
+#if defined(MEVR_LE1_NGX)
+    if (dl::gDlssMode && (dl::gDlssFailed || !dl::gLastSrPair || dl::gFrames - dl::gLastSrSubmit > 1)) return;
+#endif
     // First eight Halton(2,3) samples, centred on a render pixel. Both eyes share one phase.
     constexpr float x[] = {0,-.25f,.25f,-.375f,.125f,-.125f,.375f,-.4375f};
     constexpr float y[] = {-1.f/6,1.f/6,-7.f/18,-1.f/18,5.f/18,-5.f/18,1.f/18,7.f/18};

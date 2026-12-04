@@ -2055,6 +2055,10 @@ These unblock the most: almost every other entry gets smaller once they land.
   added to the game's own Charge (the owner, 2026-11-24); the frame cost is measured. **Who:** this session (2026-11-23).
 
 #### T60 Temporal upscaling (the FSR 3 family) and faster picture verification
+- **DLSS experiment, LE1.** The optional NGX D3D11 backend reconstructs the on-foot world for each logical eye.
+  Its second mode uses Cheeky's fixed crop and compositor. Render-pair receipts, the hardware jitter check and
+  the FSR 1 comparison are in [research/116](../research/116-dlss-super-resolution-and-foveation.md#native-stereo-sr-on-le1).
+  LE2 and LE3 still need a verified per-eye render matrix and jitter at their own eye-copy seam.
 - **State:** LE1 plan · LE2 plan · LE3 plan. Research done (research/83, its section 9 FSR 4; research/87 the shimmer measure);
   the plan is [docs/temporal-upscale-plan.md](temporal-upscale-plan.md). Development key `[Upscale] denoise` (RCAS's
   FSR_RCAS_DENOISE) built for research/87's sweep.

@@ -88,6 +88,12 @@ Runtime dependencies that are not distributed with ME VR Attempt: the user's Ope
 Windows' `d3dcompiler_47.dll`. The ASI loader is our own `bink2w64.dll` (`src/loader`, installed by
 MEVR-Setup), or ME3Tweaks' LEBinkProxy if Mod Manager installed it (used, never shipped).
 
+The optional LE1 SR research build links the NGX client from a local copy of the
+[NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS/tree/v310.9.16) under NVIDIA's RTX SDK licence.
+Its fixed-foveation option compiles the crop geometry and D3D11 compositor supplied by
+[ClarkCheekyKent's CheekyFoveatedDLSS](https://github.com/ClarkCheekyKent/CheekyFoveatedDLSS/tree/v0.7.0)
+under GPLv3. The ordinary build has both options off. The research build and SDK runtime are for local testing.
+
 ## The release package and the setup (research/33)
 
 `MEVR-Setup.exe` (`tools/setup`), the install library (`src/install`) and the ASI loader (`src/loader`) are this

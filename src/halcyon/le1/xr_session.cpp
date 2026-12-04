@@ -823,6 +823,9 @@ void PollEvents()
             else if (g_sessionState == XR_SESSION_STATE_STOPPING_VALUE)
             {
                 MELEVR::MevrBridge::QuestPacingStopped(); // [MEVR] restore temporary refresh before ending session
+#if defined(MEVR_LE1_NGX)
+                MevrSeams::StereoDlssStopped();
+#endif
                 g_fn.endSession(g_session);
                 g_sessionRunning = false;
                 g_mevrFrameSlot.Clear();   // [MEVR] the waited/begun ticket dies with the session
@@ -833,6 +836,9 @@ void PollEvents()
             {
                 MELEVR::MevrBridge::QuestPacingStopped(); // [MEVR]
                 g_mevrFrameSlot.Clear(); // [MEVR]
+#if defined(MEVR_LE1_NGX)
+                MevrSeams::StereoDlssStopped();
+#endif
                 g_shutdown.store(true);
                 MevrStandDown();                // [MEVR]
             }
@@ -2376,7 +2382,7 @@ void CopyGameFrameToEye(int eye, ID3D11Texture2D* backBuffer) noexcept
 // [MEVR] research/30 "A flat screen's pair": set by CopyStereoPassCaptureToEyes when it refused the captured pair as no world pair.
 bool g_mevrFlatPairRefused = false;
 
-bool CopyStereoPassCaptureToEyes(bool mevrEffects = false, bool mevrRefuseFlatPair = false) noexcept   // [MEVR] research/86 9.12: hold the pair for an effect
+bool CopyStereoPassCaptureToEyes(bool mevrEffects, bool mevrRefuseFlatPair, [[maybe_unused]] bool onFootWorld) noexcept
 {
     g_mevrFlatPairRefused = false;   // [MEVR]
     ID3D11Texture2D* left = nullptr;
@@ -2491,6 +2497,32 @@ bool CopyStereoPassCaptureToEyes(bool mevrEffects = false, bool mevrRefuseFlatPa
         ID3D11Texture2D* mevrLeft = left;
         ID3D11Texture2D* mevrRight = right;
         MevrSeams::FootageSources(g_context, &mevrLeft, &mevrRight, pairCount, g_mevrScreenThisFrame);
+#if defined(MEVR_LE1_NGX)
+        const bool timeWorld = onFootWorld && !sfrRelief && g_sfrPairFreshThisFrame && mevrMetricPair;
+        if (timeWorld) MevrSeams::StereoDlssTiming(g_context,0);
+        if (onFootWorld && !sfrRelief && g_sfrPairFreshThisFrame && mevrMetricPair && g_mevrPairRecord.mode == 2 &&
+            pairArm && g_mevrPairRecord.arm == pairArm && left == mevrLeft && right == mevrRight && MevrSeams::StereoDlssWanted())
+        {
+            MevrSeams::DepthLayerFrame frame{};
+            frame.session = g_session;
+            frame.context = g_context;
+            frame.gameMode = 0;
+            frame.pass0Eye = eyeForPass0;
+            frame.colour[0] = left;
+            frame.colour[1] = right;
+            frame.captureSequence = pairCount;
+            for (int pass = 0; pass < 2; ++pass) {
+                const auto& p = g_mevrPairRecord.passes[pass];
+                frame.forwardUv[pass][0] = .5f + .5f * (p.p8 - p.jitterNdc[0]);
+                frame.forwardUv[pass][1] = .5f - .5f * (p.p9 - p.jitterNdc[1]);
+            }
+            MELEVR::HeadAim::WorldTelemetry world{};
+            if (MELEVR::HeadAim::ReadWorldTelemetrySEH(&world)) frame.worldIdentity = world.worldIdentity;
+            for (int e = 0; e < 2; ++e) { frame.eyeWidth[e] = g_eyes[e].width; frame.eyeHeight[e] = g_eyes[e].height; }
+            ID3D11Texture2D* output[2]{};
+            if (MevrSeams::StereoDlssPair(frame, output)) { mevrLeft = output[0]; mevrRight = output[1]; }
+        }
+#endif
         ID3D11Texture2D* src0 = mevrLeft;
         MevrEyeEffectsSubmit(nullptr, nullptr);   // [MEVR] research/86 9.12: nothing held from before; this pair's two held while
         g_mevrEffectsHold = mevrEffects;          // an effect runs, for MevrEyeEffectsSubmit at the submit
@@ -2507,6 +2539,9 @@ bool CopyStereoPassCaptureToEyes(bool mevrEffects = false, bool mevrRefuseFlatPa
             if (warped != nullptr) src1 = warped;
         }
         CopyTextureToEyeFullFrame(eyeForPass1, src1, +convHalfU);   // pass1 = right-signed conv (ME2 pass-fixed)
+#if defined(MEVR_LE1_NGX)
+        if (timeWorld) MevrSeams::StereoDlssTiming(g_context,3);
+#endif
         g_mevrEffectsHold = false;   // [MEVR]
     }
     --s_holdFramesRemaining;
@@ -5050,6 +5085,10 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
         {
             D3D11_TEXTURE2D_DESC bbDesc = {};
             backBuffer->GetDesc(&bbDesc);
+#if defined(MEVR_LE1_NGX)
+            if (frontEndHold)
+                MevrSeams::StereoDlssPrewarm(g_context, g_session, backBuffer, g_eyes[0].width, g_eyes[0].height);
+#endif
             g_lastBackbufferWidth.store(bbDesc.Width, std::memory_order_relaxed);
             g_lastBackbufferHeight.store(bbDesc.Height, std::memory_order_relaxed);
             // HDR watch: a float backbuffer (R16G16B16A16_FLOAT) means Windows/game HDR is ON. [MEVR] The eye
@@ -5181,7 +5220,8 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
                 submitted = true;
             }
             else if (sfr2Active && CopyStereoPassCaptureToEyes(!mevrCineScreen && !(vrCineActive && !cfg.cineHeadTracking) &&
-                                                               MevrSeams::EyeEffectsWanted(), headValid))   // [MEVR] research/86 9.12
+                                                               MevrSeams::EyeEffectsWanted(), headValid,
+                                headValid && gameMode == 0 && !menuOpen && !frontEndHold && !cinematicContext && !mevrCineScreen))
             {
                 // Stereo 2 (SFR): pass0 -> left eye, pass1 -> right eye. Only in mode 4, so plain Mono
                 // can never pick up a stale captured pair.

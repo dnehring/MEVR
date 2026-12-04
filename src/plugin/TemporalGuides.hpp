@@ -8,6 +8,8 @@ struct GuideSample {
     ID3D11Texture2D *texture{};
     std::uint64_t previousPair{}, pair{};
     std::array<float, 2> previousJitter{}, jitter{}; // render pixels, positive down
+    ID3D11ShaderResourceView *colour{}, *depthLuma{}, *motion{}; // borrowed until next Draw
+    int dlssMode{}; // nonzero when this pair supplied the SR eye copy
 };
 
 // Runs inside the depth pass's saved graphics state, using its fullscreen VS, raster and topology.
