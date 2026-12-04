@@ -113,25 +113,26 @@ GuideSample TemporalGuides::Draw(ID3D11Device *device, MevrSeams::DepthLayerFram
     if (!colour)
         return {};
     auto const &now = *eye.renderView;
-    auto const projection = vr::screen_matrix::ScreenToClip(now.tvp);
-    if (!projection || !eye.jitterNdc || scale <= 0)
+    // A translated view can retain a small translation at Ilos world coordinates.
+    // Its TVP[15] is then nonzero even though the captured projection is perspective.
+    auto const& p = eye.projection;
+    if (!eye.jitterNdc || !core::FromProjection(p, scale).valid)
         return {};
     std::array<float, 2> jitter{(*eye.jitterNdc)[0] * width_ * .5f, -(*eye.jitterNdc)[1] * height_ * .5f};
     Constants k{};
     k.width = width_;
     k.height = height_;
     k.clear = eye.foregroundClear;
-    k.currentInfinity = (*projection)[10];
-    k.nearInverseDistance = std::abs((*projection)[14]) / (.60f * scale);
+    k.currentInfinity = p.p10 / p.p11;
+    k.nearInverseDistance = std::abs(p.p14 / p.p11) / (.60f * scale);
     if (pair_ && submit == submit_ + 1 && epoch == epoch_ && frame.captureSequence == pair_ + 1 &&
         frame.worldIdentity == world_ && CameraContinuous(now, view_, scale)) {
         auto m =
             vr::screen_matrix::ClipToPrevious(now.tvp, now.preViewTranslation, view_.tvp, view_.preViewTranslation);
-        auto old = vr::screen_matrix::ScreenToClip(view_.tvp);
-        if (m && old) {
+        if (m) {
             k.valid = 1;
             k.transform = *m;
-            k.infinity = (*old)[10];
+            k.infinity = infinity_;
             k.jitterDifference = {jitter_[0] - jitter[0], jitter_[1] - jitter[1]};
         }
     }
@@ -157,6 +158,7 @@ GuideSample TemporalGuides::Draw(ID3D11Device *device, MevrSeams::DepthLayerFram
     result.motion = guide_.input.Get();
     bank_ ^= 1;
     view_ = now;
+    infinity_ = k.currentInfinity;
     jitter_ = jitter;
     world_ = frame.worldIdentity;
     pair_ = frame.captureSequence;

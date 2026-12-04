@@ -43,6 +43,7 @@ class TemporalGuides {
     std::uint64_t retryAtMs_{};
     std::uint64_t submit_{}, epoch_{}, pair_{}, world_{};
     vr::motion_capture::View view_{};
+    float infinity_{};
     std::array<float, 2> jitter_{};
 };
 } // namespace mevr::host::depth_layer

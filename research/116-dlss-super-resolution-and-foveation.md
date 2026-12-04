@@ -204,3 +204,47 @@ foreach ($mode in 'full','fixed','jitter') {
 ```
 
 For a protected LE1 run, put the verified `nvngx_dlss.dll` in the `ngx` directory beside the active MEVR `settings.ini`. Use `sharePass=5` under `[Performance.LE1]`, the ordinary mode-2 on-foot view, and `depthSource=auto` under `[Stereo.LE1]`. Read `dlssSr=1` as full-eye, `2` as fixed foveation and `0` as the existing renderer. Enabling SR requests depth submission, the per-eye guides and raster jitter at startup. The runtime must expose the depth extension. `dlssSrTiming=1` samples GPU timestamps every eighth eligible stereo pair, including the spatial baseline. An armed snapshot’s depth receipt records each eye’s actual model mode, previous pair, current pair and raster shift. In a control run with depth disabled, use the FSR draw log and the eye snapshots. [Snapshot command](../tools/snapshot.ps1) · [Whole-frame profiler](../tools/perf-probe.ps1)
+
+## DLSS 5 neural rendering on squadmates
+
+**Status on December 4, 2026.** We have two reproducible NR-off scenes, verified stereo inputs and a tested D3D11 → D3D12 → D3D11 transfer. We also have a near-maximum appearance preset for the first NR-on comparison. Model evaluation remains open. The capture machine has an RTX 4090 with driver 591.86. Its driver store, local DLSS SDK and installed Steam game directories checked contained no NR runtime. NVIDIA's public Vulkan sample now shows how it binds NR after tonemapping and supplies depth, motion and optional material controls. Its NR build still requires a beta NGX SDK. NVIDIA documents local GeForce execution on RTX 50 series. [NVIDIA sample and SDK requirement](https://github.com/nvpro-samples/vk_gltf_renderer/releases) · [Sample input contract](https://github.com/nvpro-samples/vk_gltf_renderer/blob/main/docs/denoising.md) · [NVIDIA research](https://research.nvidia.com/labs/adlr/DLSS5/)
+
+### A lossless reference for Liara and Garrus
+
+Liara's cheeks, eyes and shadowed forehead give us exposed skin under a strong light. Garrus gives us facial plates alongside an illuminated visor and an armour edge. The game rendered **4236 × 4320 per eye** on Ilos. The depth receipt, actual source PNG header and OpenXR eye extents agree. The image below is a reduced preview. The archived source PNGs are lossless SDR from before eye scaling, colour grading for the headset, and HUD layers. We also captured 2824 × 2880 source images. The 4236 grid samples **2.25×** as many scene pixels. It is an offline visual reference, with no frame-rate target or assumption that an NR model accepts this extent.
+
+![Original Liara and Garrus face crops from both logical eyes, with neural rendering off](img/116-ilos-squadmate-nr-off.png)
+
+| Subject | Snapshot on December 4 | Previous → current render pair | Pose in tracking space (metres), yaw / pitch | 900 × 1040 crop centres, left / right |
+|---|---|---|---|---|
+| Liara | `2026-12-04_11-55-24-478` | 639 → 640 | (−0.50, −0.32, +0.18), −163° / 0° | (2450, 1160) / (1160, 1160) |
+| Garrus | `2026-12-04_11-55-37-760` | 1023 → 1024 | (+0.18, −0.10, +0.17), +141° / +2° | (2580, 1480) / (1350, 1480) |
+
+On the capture workstation, `scratch/nr-liara/reference/Ilos-full-resolution-PNGs.zip` contains the four original full-resolution eye images. `Ilos-native-face-crops.png` contains the four 1:1 crops. `Ilos-NR-input-fixtures.zip` preserves the original receipt layout, source PNGs, matrices, source-grid device depth, luma and temporal guides for replay. These are isolated frames of animated characters. A future test of flicker or temporal convergence needs a continuous run.
+
+**Reproduce.** Use the Ilos save on foot, pistol holstered, mode 2 and One Draw. Set `dlssSr=0`, `submitDepth=1`, `depthSource=auto`, `motionSnapshot=1`, `temporalGuides=1` and `temporalJitter=0` under `[Stereo.LE1]`. For the large stills set the game render size and both null-headset eyes to 4236 × 4320, with fixed SteamVR scale at 100% for LE1. Replay the poses below with `tools/replay.ps1 -Path <recording> -Loop -Fovs`, allow the view to settle, then take a snapshot. Verify the actual subject in each eye. One trial placed the camera so close to Garrus that his face disappeared.
+
+```powershell
+$fovs = '-54,40,44,-55,-40,54,44,-55'
+python tools/make-look-recording.py liara.mevrrec 2 90 --yaw -163 --pitch 0 --head-offset '-0.50,-0.32,0.18' --eye-fovs $fovs
+python tools/make-look-recording.py garrus.mevrrec 2 90 --yaw 141 --pitch 2 --head-offset '0.18,-0.10,0.17' --eye-fovs $fovs
+cmake --build build-mono --config Release --target mevr-nr-transport
+python tools/nr-probe/capture.py "<extracted-fixture>/depth/2026-12-04_11-55-24-478.json" build-mono/Release/mevr-nr-transport.exe
+```
+
+**What the transport test establishes.** For each subject, both rendered eye images reproduce their own recorded luma to within 0.000002 on a 0–1 scale. The test rejects mismatched processes, epochs, frames, eye identifiers, grids and nonconsecutive guides. D3D11 supplied RGBA8 colour, R32F device depth and RG16F camera motion for both eyes. D3D12 opened the six textures on the same adapter and copied them to separate outputs. A shared fence ordered the transfers. Every byte returned through D3D11 matched its original. On this driver, creating the UAV textures in D3D12 and importing them in D3D11 returned `E_INVALIDARG`. Creating them in D3D11 and exporting NT handles to D3D12 succeeded. This is an offline copy-queue test. In-game queue scheduling, model dispatch, output conversion, presentation and frame cost remain unmeasured. The guides contain camera motion only, so they cannot account for an animated expression. [Capture verifier](../tools/nr-probe/capture.py) · [Hardware transport](../tools/nr-probe/Transport.cpp)
+
+The holstered portraits also exposed a defect in the SR input path. At Ilos coordinates the translated view-projection retained a small translation. In one left eye its bottom-right value was 0.00976. Inferring the depth mapping from a matrix that assumed this value was zero dropped the guide. We now take the depth coefficients from the projection captured for that exact eye, while retaining the full translated matrix for reprojection. The software-D3D11 regression and both final holstered portraits produced consecutive guides. [Per-eye guide calculation](../src/plugin/TemporalGuides.cpp) · [Regression fixture](../tools/motion-probe/TemporalGuideCheck.cpp)
+
+### First NR-on comparison: push the appearance controls
+
+Use the [squadmate upper-bound preset](../tools/nr-probe/squadmate-upper-bound.ini) with a compatible Cheeky standalone runtime. Cheeky v0.7.0's own settings reader successfully loaded this file. MEVR's built-in SR does not read it. For this experiment the external Universal NR route operates on the submitted stereo projection. The saved native engine guides above are for the native backend experiment. The external layer obtains guides through its own route.
+
+| Control | First comparison |
+|---|---|
+| Model and style | Preset A (Original), Cinematic. These are artistic/model choices. Neither has a documented strength ranking. |
+| Coverage and passes | Both entire eyes, working scale 1.0, three passes with identical settings. SR foveation and frame generation off. |
+| Model edit | Intensity 1.0 (full), local tone 1.9/2, local structure 1.9/2, skin structure 1.9/2 with automatic masking. Whether the mask classifies asari or turian skin is untested. |
+| Final SDR blend | Transfer strength 1.9, colour strength 1.9. Cheeky's SDR shader multiplies these controls, giving 3.61× the difference between the input and the model result before output clamping. Both at 1.0 show the unamplified model result. |
+
+Take **NR off → three-pass near-maximum** as the first A/B. Save the unprocessed and processed views of the same submitted frame when available, after both eye histories have warmed. Confirm successful evaluation and three active passes per eye in diagnostics, plus actual replacement of the submitted scene. Cheeky can use fewer passes or return the original frame. A settings readback alone cannot establish an NR-on result. For interpretation, repeat at unit transfer/colour strength, then at one pass. Watch the contour of Liara’s eyelids, facial markings, Garrus’s mandibles and visor, and whether the two eyes acquire conflicting highlights. Start at the largest full-eye extent the model explicitly accepts, capture a matched off control at that extent and retain the larger original for close inspection. The result would measure this preset on these frames. A universal maximum across styles, models and scenes is unknown. [Cheeky parameter ranges and multipass behaviour](https://github.com/ClarkCheekyKent/CheekyFoveatedDLSS/blob/v0.7.0/USAGE.md#experimental-dlss-nr-support) · [SDR blend](https://github.com/ClarkCheekyKent/CheekyFoveatedDLSS/blob/v0.7.0/src/nr_codec_shader.hpp) · [Active-pass calculation](https://github.com/ClarkCheekyKent/CheekyFoveatedDLSS/blob/v0.7.0/src/dlss_nr.cpp)

@@ -85,6 +85,7 @@ extern char const* const kWorldAtForeground;
 void Install(bool on);
 
 struct EyeDepth {
+    core::Terms projection{}; // actual projection before multiplication by the translated view
     std::optional<std::array<float,2>> jitterNdc;
     std::optional<vr::motion_capture::View> renderView;
     bool world = false, final = false;           // this frame's copies exist

@@ -785,6 +785,7 @@ float DepthTexel(Image const& im, int x, int y) {
 struct ShotResult {
     std::string file;
     std::string motionFile;
+    std::string sourceColourFile;
     core::Alignment alignment;
     int sourceWidth = 0, sourceHeight = 0;
     std::string error;
@@ -811,6 +812,7 @@ ShotResult WriteEye(std::filesystem::path const& dir, std::string const& stamp, 
     }
     // The alignment on the colour source's grid: each source texel's depth is the submitted pixel that reads it back.
     int const sw = colour.width, sh = colour.height;
+    bool const saveSource = motion != nullptr;
     if (sw <= 0 || sh <= 0 || colour.bytes.empty()) {
         if (motion) r.error += " motion snapshot missing source colour";
         return r;
@@ -828,6 +830,9 @@ ShotResult WriteEye(std::filesystem::path const& dir, std::string const& stamp, 
     r.sourceHeight = sh;
     std::vector<float> distance(static_cast<std::size_t>(sw) * sh), luma(static_cast<std::size_t>(sw) * sh);
     std::vector<float> deviceDepth(motion ? distance.size() : 0);
+    // The submitted-depth PNG is already on disk. Reuse its allocation for the source-grid
+    // colour that produced the motion capture's luma, before eye scaling or headset UI.
+    if (saveSource) pixels.resize(luma.size());
     std::vector<std::uint32_t> row(static_cast<std::size_t>(sw));
     vr::image::Options options;
     options.opaque = true;
@@ -848,6 +853,7 @@ ShotResult WriteEye(std::filesystem::path const& dir, std::string const& stamp, 
             r.error += (r.error.empty() ? "" : "; ") + std::format("colour format {} not converted", colour.format);
             return r;
         }
+        if (saveSource) std::copy(row.begin(), row.end(), pixels.begin() + static_cast<std::size_t>(y) * sw);
         for (int x = 0; x < sw; ++x) {
             std::uint32_t const p = row[static_cast<std::size_t>(x)];
             luma[static_cast<std::size_t>(y) * sw + x] =
@@ -856,6 +862,11 @@ ShotResult WriteEye(std::filesystem::path const& dir, std::string const& stamp, 
         }
     }
     r.alignment = core::EdgeAlignment(distance, luma, sw, sh, 3);
+    if (saveSource) {
+        auto const name = stamp + "-" + eyeName + "-source.png";
+        if (png::Write(dir / name, sw, sh, pixels.data(), &error)) r.sourceColourFile = name;
+        else r.error += " source colour snapshot write failed: " + error;
+    }
     if (motion) {
         auto const path = dir / (stamp + "-" + eyeName + ".mevrmotion");
         auto const tmp = dir / (path.filename().string() + ".tmp");
@@ -971,9 +982,10 @@ void FinishShot(ID3D11DeviceContext* c) {
                     "\"previousJitterPx\": [{},{}], \"jitterPx\": [{},{}], \"dlssSr\": {}}}", written ? "\"" + name + "\"" : "null",
                     g.previousPair,g.pair,g.previousJitter[0],g.previousJitter[1],g.jitter[0],g.jitter[1],g.dlssMode);
             }
-            eyes += std::format("{}{{\"eye\": \"{}\", \"file\": {}, \"colourSource\": [{}, {}], \"alignment\": {}{}{}}}", e == 0 ? "" : ", ",
+            eyes += std::format("{}{{\"eye\": \"{}\", \"file\": {}, \"colourSource\": [{}, {}], \"alignment\": {}{}{}{}}}", e == 0 ? "" : ", ",
                 names[e], r.file.empty() ? "null" : "\"" + r.file + "\"", r.sourceWidth, r.sourceHeight, AlignmentJson(r.alignment),
-                r.motionFile.empty() ? "" : std::format(", \"motionFile\": \"{}\"", r.motionFile), guideJson);
+                r.motionFile.empty() ? "" : std::format(", \"motionFile\": \"{}\"", r.motionFile),
+                r.sourceColourFile.empty() ? "" : std::format(", \"sourceColourFile\": \"{}\"", r.sourceColourFile), guideJson);
             if (!r.error.empty()) {
                 errors += std::format("{}\"{}\"", errors.empty() ? "" : ", ", r.error);
             }
@@ -1133,6 +1145,11 @@ void StartShot(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* im
         return;
     }
     gLastShotStamp = stamp;
+    if (gSettings.temporalGuides && (!guides[0].pair || !guides[1].pair)) {
+        log::Info("temporal guide snapshot {} unavailable: game mode {} metric {} exact latch {} world {} pair {} "
+                  "matched raster offsets by pass {} / {}", stamp, frame.gameMode, frame.metricMode, frame.exactMetricLatch,
+                  frame.worldIdentity, frame.captureSequence, depth.pass[0].jitterNdc.has_value(), depth.pass[1].jitterNdc.has_value());
+    }
     auto shot = std::make_unique<Shot>();
     shot->stamp = stamp;
     shot->wide = gChain.layout == Layout::Wide;

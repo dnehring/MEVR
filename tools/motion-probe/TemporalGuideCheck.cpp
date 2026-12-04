@@ -62,6 +62,7 @@ void CheckTemporalGuides() {
     eye.srcHeight = h;
     eye.choice.source = core::Source::Compose;
     eye.renderView.emplace();
+    eye.projection = {1, 1, -1, 0};
     eye.jitterNdc.emplace();
     eye.renderView->tvp = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, -1, 0};
     MevrSeams::DepthLayerFrame frame{};
@@ -121,4 +122,13 @@ void CheckTemporalGuides() {
     TemporalGuides otherEye;
     auto other = otherEye.Draw(device.Get(), frame, 0, eye, 29, 1, 2);
     Check(other.texture && !other.previousPair, "new eye inherited another eye's history");
+    // Perspective itself is unchanged. A tiny residual camera translation (measured
+    // on Ilos with a holstered pistol) moves the TVP's fourth row, including W.
+    eye.renderView->tvp[14] += .01f;
+    eye.renderView->tvp[15] = .01f;
+    auto previous = frame.captureSequence++;
+    Check(draw(30).previousPair == previous, "translated camera lost its motion guide");
+    frame.captureSequence++;
+    eye.projection = {};
+    Check(!draw(31).texture, "missing projection produced a guide");
 }

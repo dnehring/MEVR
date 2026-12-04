@@ -39,6 +39,7 @@ int gGameplayFramesLogged = 0;
 
 // ---- The frame's captures (taps) --------------------------------------------------------------------------------
 struct Pass {
+    core::Terms projection{};
     std::optional<std::array<float,2>> jitterNdc;
     std::optional<vr::motion_capture::View> renderView;
     ComPtr<ID3D11Resource> scene;   // the first depth clear's texture this frame (the scene's)
@@ -373,6 +374,7 @@ void EyeRenderTap(int phase, float const* projection, vr::motion_capture::View c
             Pass& p = gPass[pass];
             if ((settings.motionSnapshot || settings.temporalGuides) && view != nullptr) {
                 p.renderView = *view;
+                p.projection = projection ? core::TermsOf(projection) : core::Terms{};
                 if (jitterNdc) p.jitterNdc = std::array{jitterNdc[0],jitterNdc[1]};
                 else p.jitterNdc.reset();
             }
@@ -423,6 +425,7 @@ FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC co
     fd.worldBoth = gPass[0].world && gPass[1].world;
     for (int pass = 0; pass < 2; ++pass) {
         EyeDepth& e = fd.pass[pass];
+        e.projection = gPass[pass].projection;
         e.renderView = gPass[pass].renderView;
         e.jitterNdc = gPass[pass].jitterNdc;
         e.world = gPass[pass].world;
