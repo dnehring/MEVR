@@ -12,7 +12,7 @@
 //    circle moved 3 m.
 // Each game's adapter (game/SequelWalk.inc for ME2 and ME3, game/ConversationWalkLe1.inc for ME1) says where the pawn, the drawn
 // eyes, the circle and the people are, when the stick walks (cw::DecideWalk) and how a scene is named in its logs. The test switches
-// are one set for the three games (one game runs): `mevr convo walkguard [floor|walls|doors|ahead] on|off`, `mevr convo walktriggers
+// are one set for the three games (one game runs): `mevr convo walkguard [floor|walls|doors|ahead|stepup] on|off`, `mevr convo walktriggers
 // all|script|off|auto`. Game thread only; nothing here writes engine memory.
 
 #include "core/vr/WalkGuard.hpp"
@@ -35,6 +35,7 @@ struct Switches {
     bool walls = true;   // `walkguard walls on|off`: the walls' line, both kinds (walk-through-wall)
     bool doors = true;   // `walkguard doors on|off`: the walls' line takes actors (a closed door), or level geometry only
     bool ahead = true;   // `walkguard ahead on|off`: the drop just ahead (lane WALK2's ledge fix; off: the guard before it)
+    bool stepUp = true;  // `walkguard stepup on|off`: a rise past 35 units refused (furniture; off: rises judged as drops, 60)
     std::optional<int> triggers;  // `walktriggers all|script|off|auto`: the trigger mode over the game's setting
 };
 Switches& Test();

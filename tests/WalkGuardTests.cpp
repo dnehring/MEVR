@@ -313,6 +313,7 @@ void TestGuardEquivalence() {
             rules.walls = s.walls;
             rules.doors = s.doors;
             rules.triggers = triggers && mode != 0;
+            rules.stepUpUnits = 60.0;  // (the old copies' rule: a rise judged as a drop; TestStepUp has the step-up rule)
             // The sequels' and ME1's rule with the drop ahead off: the same verdict, reason, name and height as each copy.
             cw::Vec3 toOldSequel = target, toOldMe1 = target, toNew = target;
             std::string whichSequel, whichMe1;
@@ -550,6 +551,46 @@ void TestLedge() {
     }
 }
 
+// The step-up rule (lane HEIGHT2): stairs up are walked, a bench's or a kiosk's top is not climbed.
+void TestStepUp() {
+    cw::GuardRules now;
+    auto const walkUp = [&](FakeWorld& w) {
+        cw::Vec3 at{-100.0, 0.0, 90.0};
+        for (int tick = 0; tick < 120; ++tick) {
+            cw::Vec3 to{at.x + 140.0 / 30.0, at.y, at.z};
+            if (cw::GuardVerdict const v = cw::GuardStep(w, now, at, to, std::nullopt); v.refused) return std::pair{at, v};
+            at = to;
+        }
+        return std::pair{at, cw::GuardVerdict{}};
+    };
+    // Stairs up (a 20-unit riser, a 30-unit tread) for 2 m: walked to the top, his height with them.
+    {
+        FakeWorld w;
+        w.floors.push_back({-1000.0, -1000.0, 0.0, 1000.0, 0.0});
+        for (int i = 0; i < 10; ++i) w.floors.push_back({i * 30.0, -1000.0, i * 30.0 + 30.0, 1000.0, 20.0 * (i + 1)});
+        w.floors.push_back({300.0, -1000.0, 2000.0, 1000.0, 200.0});
+        auto const [at, v] = walkUp(w);
+        CHECK(!v.refused && at.x > 300.0 && std::abs(at.z - 290.0) < 1e-6);
+    }
+    // A bench (45 units) and a kiosk's counter (99 units): stopped at the edge, never on top.
+    for (double const top : {45.0, 54.0, 99.0}) {
+        FakeWorld w = Ledge(0.0);
+        w.floors.push_back({0.0, -1000.0, 1000.0, 1000.0, top});
+        auto const [at, v] = walkUp(w);
+        CHECK(v.refused == cw::WalkRefusal::Ledge && at.x <= 0.0 && std::abs(at.z - 90.0) < 1e-6);
+        CHECK(v.which == (top > 60.0 ? std::string() : std::string("a rise")));
+    }
+    // Off it again (a drop of 45): walked, as a step down within the ledge.
+    {
+        FakeWorld w = Ledge(45.0);
+        cw::Vec3 at{-10.0, 0.0, 90.0};
+        cw::Vec3 to{10.0, 0.0, 90.0};
+        cw::GuardRules plain = now;
+        plain.dropAhead = false;
+        CHECK(!cw::GuardStep(w, plain, at, to, std::nullopt).refused && std::abs(to.z - 45.0) < 1e-6);
+    }
+}
+
 void TestDropAlong() {
     FakeWorld w = Ledge(190.0);
     CHECK(!cw::DropAlong(w, true, {-100.0, 0.0, 90.0}, {-10.0, 0.0, 90.0}, 0.0, 60.0, 25.0));
@@ -618,6 +659,7 @@ int RunWalkGuardTests() {
     TestAuditEquivalence();
     TestClearAtEyesEquivalence();
     TestLedge();
+    TestStepUp();
     TestDropAlong();
     TestEyesOverDropAudit();
     TestStickToward();

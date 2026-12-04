@@ -380,7 +380,9 @@ a lane brief. This file is the long form behind it.
   (a conversation) or the view alone (a moment) along the head's facing at `worldMoveSpeedMS` inside `worldMoveLeashM` of the
   circle's centre (`cw::StepPlayer`), clear of the scene's people, the squad and the owner by `worldMoveClearM` (`cw::KeepClear`; in
   a moment the people shown within 4 m; from the drawn eyes, which ME3 draws 0.3 m ahead of his pawn), on the floor (`Actor.Trace` 1 m
-  above to 3 m below, level geometry first, then actors: a lift's floor is an InterpActor; a drop or rise past 60 units refused; no
+  above to 3 m below, level geometry first, then actors: a lift's floor is an InterpActor; a drop or rise past 60 units refused, and a rise past 35 in
+  one step since 2026-12-04, UE3's step height: a stair's riser is walked, a bench's or a kiosk's top is not, where ME3's walk had
+  lifted Shepard 0.45 to 0.99 m onto furniture; `mevr convo walkguard stepup off` is the rule before it; no
   floor found under his own place either, ME2's Normandy deck: the step keeps its height), not
   through a wall nor a closed door (since research/96 the step's line is `Actor.Trace` with actors from his centre to 35 units past
   the step, people passed; `mevr convo walkguard doors off` is the world-only `Actor.FastTrace`, which walked through a closed door),

@@ -303,6 +303,7 @@ cw::GuardVerdict GuardStep(Step const& step, cw::Vec3 const& from, cw::Vec3& to)
     rules.walls = t.walls;
     rules.doors = t.doors;
     rules.dropAhead = t.ahead;
+    if (!t.stepUp) rules.stepUpUnits = rules.ledgeUnits;
     rules.triggers = step.movesPawn && step.triggerMode != 0;
     if (step.before) {
         rules.floorActors = false;
@@ -360,15 +361,16 @@ void NoteHeld(cw::WalkStats& w, cw::WalkHold hold, double dt, std::string_view w
 std::string GuardText() {
     Switches const& t = gSwitches;
     if (!t.guard) return "off";
-    if (t.floor && t.walls && t.doors && t.ahead) return "on";
-    return std::format("on, but {}{}{}{}off", t.floor ? "" : "the floor ", t.walls ? "" : "the walls ", t.doors ? "" : "the doors ",
-        t.ahead ? "" : "the drop ahead ");
+    if (t.floor && t.walls && t.doors && t.ahead && t.stepUp) return "on";
+    return std::format("on, but {}{}{}{}{}off", t.floor ? "" : "the floor ", t.walls ? "" : "the walls ", t.doors ? "" : "the doors ",
+        t.ahead ? "" : "the drop ahead ", t.stepUp ? "" : "the step up ");
 }
 
 std::string GuardJson(int triggerMode) {
     Switches const& t = gSwitches;
-    return std::format("\"guard\": {}, \"guardChecks\": {{\"floor\": {}, \"walls\": {}, \"doors\": {}, \"ahead\": {}, \"triggers\": {}}}",
-        OnOff(t.guard), OnOff(t.floor), OnOff(t.walls), OnOff(t.doors), OnOff(t.ahead), triggerMode);
+    return std::format("\"guard\": {}, \"guardChecks\": {{\"floor\": {}, \"walls\": {}, \"doors\": {}, \"ahead\": {}, \"stepUp\": {}, "
+                       "\"triggers\": {}}}",
+        OnOff(t.guard), OnOff(t.floor), OnOff(t.walls), OnOff(t.doors), OnOff(t.ahead), OnOff(t.stepUp), triggerMode);
 }
 
 std::string WalkJson(cw::WalkStats const& w, std::optional<bool> ruleOn, int triggerMode, std::string const& circle, double followedUnits) {
@@ -400,10 +402,13 @@ std::optional<std::string> Console(std::string_view verb, std::string_view value
         if (value == "walls on" || value == "walls off") t.walls = value == "walls on";
         // `walkguard ahead on|off` (lane WALK2): the drop just ahead (the ledge fix) off, the guard before it (walk-eyes-over-drop).
         if (value == "ahead on" || value == "ahead off") t.ahead = value == "ahead on";
-        return std::format("{} the walk's guard {} (floor {}, walls {}, the drop just ahead {}, triggers {})", prefix, t.guard ? "on" : "off",
-            t.floor ? "judged" : "not judged (walkguard floor off)",
+        // `walkguard stepup on|off` (lane HEIGHT2): a rise past 35 units (furniture) refused, or judged as a drop (60) as before.
+        if (value == "stepup on" || value == "stepup off") t.stepUp = value == "stepup on";
+        return std::format("{} the walk's guard {} (floor {}, walls {}, the drop just ahead {}, the step up {}, triggers {})", prefix,
+            t.guard ? "on" : "off", t.floor ? "judged" : "not judged (walkguard floor off)",
             !t.walls ? "not judged (walkguard walls off)" : t.doors ? "and closed doors" : "of level geometry only (walkguard doors off)",
-            t.ahead ? "judged" : "not judged (walkguard ahead off)", TriggerMode(settingMode) == 0 ? "free" : "kept");
+            t.ahead ? "judged" : "not judged (walkguard ahead off)", t.stepUp ? "35 units" : "60 units (walkguard stepup off)",
+            TriggerMode(settingMode) == 0 ? "free" : "kept");
     }
     return std::nullopt;
 }

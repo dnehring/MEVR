@@ -31,7 +31,8 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
 1. **ME3's walk lifts Shepard onto furniture** (HEIGHT2): +0.45 then +0.54 m over four frames at Aria's booth, +0.99 m in one
    frame at Avina's kiosk; the walk's audit counted no ledge. Fix in the shared guard (`core/vr/WalkGuard`,
    `game/ConversationWalk`): refuse a rise past a step height like a ledge. Check: `tools/sequel-conversation-audit.ps1 -Game
-   LE3 -StandEye 1.869` on Aria and Avina, the `eye-height` rule quiet.
+   LE3 -StandEye 1.869` on Aria and Avina, the `eye-height` rule quiet. **2026-12-04:** built (`GuardRules::stepUpUnits` 35,
+   tests/WalkGuardTests `TestStepUp`; `walkguard stepup off` the A/B).
 2. **The sequels' seated held view was never reached** (HEIGHT2): Aria's seated lines not reached; the old seat detection
    flickered 18 times. Needs a seat fixture per game. ME1's Chora's Den seat: the shared `SeatedBody` with `StepSeat` setting
    the eye (f5781ea5), never seen; the seat may face about 175 degrees off; a few-cm `cw::SeatScale` against `BodyScaleNow`

@@ -119,6 +119,11 @@ GuardVerdict GuardStep(WalkWorld& world, GuardRules const& rules, Vec3 const& fr
                 out.refused = WalkRefusal::Ledge;
                 return out;
             }
+            if (*there - *here > rules.stepUpUnits) {  // up onto furniture (a bench, a kiosk's top): not a stair's riser
+                out.refused = WalkRefusal::Ledge;
+                out.which = "a rise";
+                return out;
+            }
             to.z = from.z + (*there - *here);
         } else {
             out.noFloorHere = true;

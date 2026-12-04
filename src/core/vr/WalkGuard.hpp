@@ -19,7 +19,8 @@
 //
 // A step from `from` to `to` (a pawn's places, the centre of its cylinder) is refused, in this order:
 //  1. no floor under `to` where there is one under `from` (a trace 100 units above to 300 below, level geometry first, then actors:
-//     a lift's floor is an InterpActor); a rise or drop past 60 units (ME1's); no floor under `from` either keeps the step's height
+//     a lift's floor is an InterpActor); a rise or drop past 60 units (ME1's), or a rise past 35 in one step (furniture: UE3's
+//     step height, `stepUpUnits`); no floor under `from` either keeps the step's height
 //     (ME2's Normandy deck answered no hit anywhere: the walls judge it);
 //  2. a wall or a closed door on the line from `from` to 35 units past `to` (actors too, people passed: cw::KeepClear walks round
 //     them), or level geometry alone from `from` to `to` (`walkguard doors off`);
@@ -70,6 +71,9 @@ struct GuardRules {
     bool triggers = false;           // a trigger's edge refuses the step (it moves his pawn, and the trigger mode isn't 0)
     bool dropAhead = true;           // 4. above (`walkguard ahead`)
     double ledgeUnits = 60.0;        // a rise or drop past this is a ledge (ME1's)
+    // A rise past this in one step is a ledge too (UE3's pawn MaxStepHeight, 35): a stair's riser (about 20) is walked, a bench's
+    // or a kiosk's top is not (ME3's walk lifted Shepard +0.45 and +0.54 m onto Aria's booth, lane HEIGHT2). 60: before the rule.
+    double stepUpUnits = 35.0;
     double aheadUnits = 35.0;        // the walls' line and the drop's probe reach this far past the step
     double probeUnits = 25.0;        // the drop's probes stand at most this far apart (a stair's tread)
     double eyesNearUnits = 5.0;      // eyes nearer the pawn than this: the pawn's own lead covers them
