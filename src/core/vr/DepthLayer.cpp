@@ -448,6 +448,8 @@ float4 VSMain(uint id : SV_VertexID) : SV_Position {
 }
 float PSMain(float4 pos : SV_Position) : SV_Depth {
     uint2 d = uint2(pos.xy);
+    // SV_Position includes the viewport origin in the packed right eye.
+    if (d.x >= gDst.x) d.x -= gDst.x;
     uint2 s = min(((2 * d + 1) * gSrc) / (2 * gDst), gSrc - 1);
     float f = gFinal.Load(int3(s, 0));
     float w = gWorld.Load(int3(s, 0));

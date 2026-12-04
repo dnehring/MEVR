@@ -11,6 +11,7 @@
 // Render thread throughout (the taps, the clears and the submit all run on the game's rendering thread).
 
 #include "core/vr/DepthLayer.hpp"
+#include "core/vr/MotionCapture.hpp"
 #include "halcyon/MevrSeams.h"
 
 #include <Windows.h>
@@ -31,6 +32,7 @@ constexpr int kTapLogFrames = 3;                 // the first frames' clear sequ
 struct Settings {
     bool loaded = false;
     bool on = false;
+    bool motionSnapshot = false;      // [Stereo] motionSnapshot on LE1, alongside submitDepth
     double infiniteM = 10000.0;       // [Stereo] depthInfiniteM: the stand-in for an infinite plane; 0 submits +inf
     core::Source source = core::Source::Compose;   // [Stereo] depthSource = auto | final | world
     int worldClear = 2;               // [Stereo] depthWorldClear: the scene depth's clear the world is copied before (1-based)
@@ -82,6 +84,7 @@ extern char const* const kWorldAtForeground;
 void Install(bool on);
 
 struct EyeDepth {
+    std::optional<vr::motion_capture::View> renderView;
     bool world = false, final = false;           // this frame's copies exist
     Copy const* worldCopy = nullptr;             // where they are (may hold another frame's when the flags are false)
     Copy const* finalCopy = nullptr;

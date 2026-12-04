@@ -2423,6 +2423,13 @@ if (MEVR_BUILD_TESTS)
     target_compile_options(mevr-upscale-preview PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
     add_test(NAME mevr-upscale-shader COMMAND mevr-upscale-preview --check)
 
+    add_executable(mevr-motion-probe tools/motion-probe/Main.cpp src/core/vr/ScreenMatrix.cpp)
+    target_include_directories(mevr-motion-probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(mevr-motion-probe PRIVATE d3d11 d3dcompiler)
+    target_compile_definitions(mevr-motion-probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(mevr-motion-probe PRIVATE /W4 /WX /permissive- /utf-8)
+    add_test(NAME mevr-camera-motion COMMAND mevr-motion-probe --check)
+
     # The voice orders' recognizer (research/54): MEVR-Voice.dll, our C interface (src/voice/VoiceApi.h) over Moonshine
     # Voice's prebuilt static libraries (MIT; external/moonshine-voice, fetched by tools/fetch-voice.ps1; /MD release, MSVC
     # 14.40) and ONNX Runtime (MIT, its DLL copied next to ours). The host loads the DLL from ASIoice at run time, so a
@@ -2524,6 +2531,7 @@ if (MEVR_BUILD_TESTS)
     # Every program ctest runs, as one target: CI (.github/workflows) and tools/package-release.ps1 build it before ctest.
     # The loader too: mevr-tests installs the bink2w64.dll built next to it into its fake game.
     add_custom_target(mevr-test-programs)
+    add_dependencies(mevr-test-programs mevr-motion-probe)
     add_dependencies(mevr-test-programs mevr-context-LE1-tests mevr-context-LE2-tests mevr-context-LE3-tests)
     add_dependencies(mevr-test-programs mevr-tests mevr-colour-preview mevr-upscale-preview MEVR-Loader mevr-fake-game mevr-fake-mem mevr-fake-rig)
     # The LE2 tests' programs (above): CI and package-release build only this target, so a test whose program isn't

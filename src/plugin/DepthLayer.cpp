@@ -51,6 +51,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <format>
 #include <memory>
 #include <mutex>
@@ -79,6 +80,7 @@ void LoadSettings() {
         return;
     }
     gSettings.on = vr::settings_file::Int(L"Stereo", L"submitDepth", 0, path.c_str()) != 0;
+    gSettings.motionSnapshot = vr::settings_file::Int(L"Stereo", L"motionSnapshot", 0, path.c_str()) != 0;
     gSettings.infiniteM = static_cast<double>(vr::settings_file::Int(L"Stereo", L"depthInfiniteM", 10000, path.c_str()));
     wchar_t text[32]{};
     vr::settings_file::String(L"Stereo", L"depthSource", L"auto", text, 32, path.c_str());
@@ -121,6 +123,7 @@ int gCensusLogged = 0;                // gameplay census frames logged (the firs
 std::string gCensusLabel;
 UINT gExpectW = 0, gExpectH = 0;    // the colour source's size, from the last submit (the scene depth's)
 std::uint64_t gFrames = 0;
+std::uint64_t gMotionEpoch = GetTickCount64();
 core::SourceChoice gLastChoice[2];
 bool gHaveChoice = false;
 std::uint64_t gCopies = 0, gCopyBytes = 0;
@@ -383,6 +386,7 @@ bool EnsureChain(XrSession session, std::uint32_t width, std::uint32_t height) {
         }
         gChain = Chain{};
         gChain.session = session;
+        ++gMotionEpoch;
     }
     if (gChain.handle != XR_NULL_HANDLE && gChain.width == width && gChain.height == height) {
         return true;
@@ -609,6 +613,11 @@ struct Staged {
     ComPtr<ID3D11Texture2D> texture;
     D3D11_TEXTURE2D_DESC desc{};
 };
+struct Image {
+    int width = 0, height = 0, format = 0;
+    std::vector<std::uint8_t> bytes;
+    std::size_t pitch = 0;
+};
 struct Shot {
     std::string stamp;
     int presents = 0;
@@ -617,16 +626,12 @@ struct Shot {
     bool wide = false;
     std::uint32_t eyeWidth = 0, eyeHeight = 0;
     core::Range submitted;
+    std::optional<std::array<vr::motion_capture::Header, 2>> motion;
+    std::array<Image, 4> readback;  // retain successful maps when another eye is still pending
     DXGI_FORMAT depthFormat = DXGI_FORMAT_UNKNOWN;
 };
 std::unique_ptr<Shot> gShot;
 std::string gLastShotStamp;
-
-struct Image {
-    int width = 0, height = 0, format = 0;
-    std::vector<std::uint8_t> bytes;
-    std::size_t pitch = 0;
-};
 
 bool Stage(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* source, UINT subresource, Staged& out,
            DXGI_FORMAT stagingFormat) {
@@ -651,6 +656,9 @@ bool Stage(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* source
 }
 
 bool MapInto(ID3D11DeviceContext* c, Staged& s, Image& out) {
+    if (!out.bytes.empty()) {
+        return true;
+    }
     if (s.texture == nullptr) {
         return false;
     }
@@ -698,6 +706,7 @@ float DepthTexel(Image const& im, int x, int y) {
 
 struct ShotResult {
     std::string file;
+    std::string motionFile;
     core::Alignment alignment;
     int sourceWidth = 0, sourceHeight = 0;
     std::string error;
@@ -705,7 +714,8 @@ struct ShotResult {
 
 // Worker thread: one eye's PNG and its alignment against the colour source.
 ShotResult WriteEye(std::filesystem::path const& dir, std::string const& stamp, char const* eyeName, Image const& depth, int xOffset,
-                    int eyeWidth, int eyeHeight, Image const& colour, core::Range const& range) {
+                    int eyeWidth, int eyeHeight, Image const& colour, core::Range const& range,
+                    vr::motion_capture::Header const* motion) {
     ShotResult r;
     r.file = std::format("{}-{}-depth.png", stamp, eyeName);
     std::vector<std::uint32_t> pixels(static_cast<std::size_t>(eyeWidth) * eyeHeight);
@@ -724,11 +734,22 @@ ShotResult WriteEye(std::filesystem::path const& dir, std::string const& stamp, 
     // The alignment on the colour source's grid: each source texel's depth is the submitted pixel that reads it back.
     int const sw = colour.width, sh = colour.height;
     if (sw <= 0 || sh <= 0 || colour.bytes.empty()) {
+        if (motion) r.error += " motion snapshot missing source colour";
         return r;
+    }
+    if (motion && (motion->width != static_cast<UINT>(sw) || motion->height != static_cast<UINT>(sh))) {
+        r.error += " motion snapshot skipped: depth and colour source grids differ";
+        motion = nullptr;
+    }
+    // The depth submit used point resampling. Every source pixel is recoverable only at equal or larger output size.
+    if (motion && (eyeWidth < sw || eyeHeight < sh)) {
+        r.error += " motion snapshot skipped: submitted depth smaller than the colour source";
+        motion = nullptr;
     }
     r.sourceWidth = sw;
     r.sourceHeight = sh;
     std::vector<float> distance(static_cast<std::size_t>(sw) * sh), luma(static_cast<std::size_t>(sw) * sh);
+    std::vector<float> deviceDepth(motion ? distance.size() : 0);
     std::vector<std::uint32_t> row(static_cast<std::size_t>(sw));
     vr::image::Options options;
     options.opaque = true;
@@ -737,7 +758,12 @@ ShotResult WriteEye(std::filesystem::path const& dir, std::string const& stamp, 
         int const dy = std::min(eyeHeight - 1, static_cast<int>((static_cast<long long>(2 * y + 1) * eyeHeight) / (2LL * sh)));
         for (int x = 0; x < sw; ++x) {
             int const dx = std::min(eyeWidth - 1, static_cast<int>((static_cast<long long>(2 * x + 1) * eyeWidth) / (2LL * sw)));
-            distance[static_cast<std::size_t>(y) * sw + x] = static_cast<float>(core::DistanceOfDepth(range, DepthTexel(depth, dx + xOffset, dy)));
+            auto const at = static_cast<std::size_t>(y) * sw + x;
+            float const sample = DepthTexel(depth, dx + xOffset, dy);
+            distance[at] = static_cast<float>(core::DistanceOfDepth(range, sample));
+            if (motion) {
+                deviceDepth[at] = range.rawMin + sample * (range.rawMax - range.rawMin);
+            }
         }
         if (bpp == 0 || !vr::image::ConvertRow(colour.format, colour.bytes.data() + static_cast<std::size_t>(y) * colour.pitch, sw, options,
                             row.data())) {
@@ -752,6 +778,26 @@ ShotResult WriteEye(std::filesystem::path const& dir, std::string const& stamp, 
         }
     }
     r.alignment = core::EdgeAlignment(distance, luma, sw, sh, 3);
+    if (motion) {
+        auto const path = dir / (stamp + "-" + eyeName + ".mevrmotion");
+        auto const tmp = dir / (path.filename().string() + ".tmp");
+        std::ofstream out(tmp, std::ios::binary);
+        auto const bytes = static_cast<std::streamsize>(luma.size() * sizeof(float));
+        out.write(reinterpret_cast<char const*>(motion), sizeof(*motion));
+        out.write(reinterpret_cast<char const*>(deviceDepth.data()), bytes);
+        out.write(reinterpret_cast<char const*>(luma.data()), bytes);
+        out.close();
+        std::error_code ec;
+        if (out) {
+            std::filesystem::rename(tmp, path, ec);
+        }
+        if (!out || ec) {
+            r.error += " motion snapshot write failed";
+            std::filesystem::remove(tmp, ec);
+        } else {
+            r.motionFile = path.filename().string();
+        }
+    }
     return r;
 }
 
@@ -777,14 +823,17 @@ void FinishShot(ID3D11DeviceContext* c) {
     if (gShot == nullptr || ++gShot->presents < 3) {
         return;
     }
-    auto job = std::make_shared<std::array<Image, 4>>();
+    auto& pending = gShot->readback;
     bool ok = true;
     int const depthImages = gShot->wide ? 1 : 2;
     for (int e = 0; e < depthImages; ++e) {
-        ok = MapInto(c, gShot->depth[e], (*job)[e]) && ok;
+        ok = MapInto(c, gShot->depth[e], pending[e]) && ok;
     }
     for (int e = 0; e < 2; ++e) {
-        MapInto(c, gShot->colour[e], (*job)[2 + e]);   // optional
+        bool const colourReady = MapInto(c, gShot->colour[e], pending[2 + e]);
+        if (gShot->motion && !colourReady && gShot->presents < 30) {
+            return;
+        }
     }
     if (!ok && gShot->presents < 30) {
         return;   // not ready yet: the next Present tries again
@@ -793,21 +842,25 @@ void FinishShot(ID3D11DeviceContext* c) {
     bool const wide = gShot->wide;
     int const ew = static_cast<int>(gShot->eyeWidth), eh = static_cast<int>(gShot->eyeHeight);
     core::Range const range = gShot->submitted;
+    auto const motion = gShot->motion;
+    auto job = std::make_shared<std::array<Image, 4>>(std::move(pending));
     gShot.reset();
     if (!ok) {
         log::Warn("depth layer: snapshot {}: the depth copies couldn't be read", stamp);
         return;
     }
     std::filesystem::path const dir(testloop::SnapshotFolder());
-    std::thread([job, stamp, wide, ew, eh, range, dir] {
+    std::thread([job, stamp, wide, ew, eh, range, dir, motion] {
         (void)CoInitializeEx(nullptr, COINIT_MULTITHREADED);   // WIC
         char const* const names[2] = {"left", "right"};
         std::string eyes, errors;
         for (int e = 0; e < 2; ++e) {
             Image const& depth = wide ? (*job)[0] : (*job)[e];
-            ShotResult const r = WriteEye(dir, stamp, names[e], depth, wide ? e * ew : 0, ew, eh, (*job)[2 + e], range);
-            eyes += std::format("{}{{\"eye\": \"{}\", \"file\": {}, \"colourSource\": [{}, {}], \"alignment\": {}}}", e == 0 ? "" : ", ",
-                names[e], r.file.empty() ? "null" : "\"" + r.file + "\"", r.sourceWidth, r.sourceHeight, AlignmentJson(r.alignment));
+            ShotResult const r = WriteEye(dir, stamp, names[e], depth, wide ? e * ew : 0, ew, eh, (*job)[2 + e], range,
+                                         motion ? &(*motion)[e] : nullptr);
+            eyes += std::format("{}{{\"eye\": \"{}\", \"file\": {}, \"colourSource\": [{}, {}], \"alignment\": {}{}}}", e == 0 ? "" : ", ",
+                names[e], r.file.empty() ? "null" : "\"" + r.file + "\"", r.sourceWidth, r.sourceHeight, AlignmentJson(r.alignment),
+                r.motionFile.empty() ? "" : std::format(", \"motionFile\": \"{}\"", r.motionFile));
             if (!r.error.empty()) {
                 errors += std::format("{}\"{}\"", errors.empty() ? "" : ", ", r.error);
             }
@@ -961,7 +1014,7 @@ void StartSample(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* 
 }
 
 void StartShot(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* image, MevrSeams::DepthLayerFrame const& frame,
-               core::Range const& submitted) {
+               core::Range const& submitted, capture::FrameDepth const& depth) {
     std::string const stamp = testloop::ArmedSnapshotStamp();
     if (stamp.empty() || stamp == gLastShotStamp || gShot != nullptr) {
         return;
@@ -973,6 +1026,21 @@ void StartShot(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* im
     shot->eyeWidth = gChain.width;
     shot->eyeHeight = gChain.height;
     shot->submitted = submitted;
+    if (gSettings.motionSnapshot && frame.metricMode == 2 && (frame.pass0Eye == 0 || frame.pass0Eye == 1) &&
+        depth.pass[0].renderView && depth.pass[1].renderView) {
+        shot->motion.emplace();
+        for (int e = 0; e < 2; ++e) {
+            auto& header = (*shot->motion)[e];
+            auto const& pass = depth.pass[e == frame.pass0Eye ? 0 : 1];
+            header.width = pass.srcWidth;
+            header.height = pass.srcHeight;
+            header.eye = static_cast<std::uint32_t>(e);
+            header.process = GetCurrentProcessId();
+            header.epoch = gMotionEpoch;
+            header.frame = gFrames;
+            header.view = *pass.renderView;
+        }
+    }
     DXGI_FORMAT const staging = FamilyOf(gChain.format).copy;
     for (int e = 0; e < (shot->wide ? 1 : 2); ++e) {
         Stage(device, c, image, D3D11CalcSubresource(0, static_cast<UINT>(e), 1), shot->depth[e], staging);
@@ -1131,6 +1199,7 @@ namespace {
 bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectionView* views) {
     ID3D11DeviceContext* const c = frame.context;
     if (c == nullptr || views == nullptr) {
+        ++gMotionEpoch;
         gMayCapture = false;
         return false;
     }
@@ -1301,7 +1370,7 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
                     timing.pending = true;
                 }
                 if (drawn) {
-                    StartShot(device.Get(), c, image, frame, submitted);
+                    StartShot(device.Get(), c, image, frame, submitted, depth);
                     if (gCensus) {
                         StartSample(device.Get(), c, image, frame, depth);
                     }
@@ -1338,6 +1407,10 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
         int worldBoth = depth.worldBoth ? 1 : 0;
         std::lock_guard lock(gStatusMutex);
         gStatus.worldFrames += worldBoth;
+    }
+    if (gSettings.motionSnapshot && (why != core::Why::Submitted || frame.metricMode != 2 ||
+        !depth.pass[0].renderView || !depth.pass[1].renderView)) {
+        ++gMotionEpoch;
     }
     {
         std::lock_guard lock(gStatusMutex);

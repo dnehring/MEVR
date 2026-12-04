@@ -630,7 +630,7 @@ void TestShaderOnWarp(int textureHeight) {
     CHECK(makeSource(world, &worldTex, &worldSrv) && makeSource(fin, &finalTex, &finalSrv));
 
     D3D11_TEXTURE2D_DESC dd{};
-    dd.Width = dw;
+    dd.Width = 2 * dw;  // also exercise the packed right eye's nonzero viewport origin
     dd.Height = dh;
     dd.MipLevels = 1;
     dd.ArraySize = 2;
@@ -679,9 +679,10 @@ void TestShaderOnWarp(int textureHeight) {
         finalSrv == nullptr) {
         CHECK(false);
     } else {
-        for (std::uint32_t pass = 0; pass < 4; ++pass) {
+        for (std::uint32_t pass = 0; pass < 5; ++pass) {
             // Modes 0-2 as written; pass 3 is compose with UE3's epsilon rescale (0..0.999 onto 0..1).
-            std::uint32_t const mode = pass == 3 ? 0u : pass;
+            std::uint32_t const mode = pass >= 3 ? 0u : pass;
+            int const origin = pass == 4 ? dw : 0;
             float const depthMin = 0.0f, depthScale = pass == 3 ? 1.0f / 0.999f : 1.0f;
             dl::ResampleConstants k;
             k.depthMin = depthMin;
@@ -697,7 +698,7 @@ void TestShaderOnWarp(int textureHeight) {
             context->OMSetRenderTargets(0, nullptr, dsv);
             context->OMSetDepthStencilState(dss, 0);
             context->RSSetState(rs);
-            D3D11_VIEWPORT vp{0.0f, 0.0f, static_cast<float>(dw), static_cast<float>(dh), 0.0f, 1.0f};
+            D3D11_VIEWPORT vp{static_cast<float>(origin), 0.0f, static_cast<float>(dw), static_cast<float>(dh), 0.0f, 1.0f};
             context->RSSetViewports(1, &vp);
             context->IASetInputLayout(nullptr);
             context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -720,9 +721,10 @@ void TestShaderOnWarp(int textureHeight) {
                     float const raw = mode == 1 ? fin[i] : mode == 2 ? world[i] : dl::Compose(world[i], fin[i], fgClear);
                     float const want = dl::Rescale(raw, depthMin, depthScale);
                     // Exact for the identity; within a float's rounding where the compiler may fuse the rescale.
-                    bool const same = pass < 3 ? row[x] == want : std::fabs(row[x] - want) <= 2e-7f;
+                    float const actual = row[origin + x];
+                    bool const same = pass != 3 ? actual == want : std::fabs(actual - want) <= 2e-7f;
                     if (!same) {
-                        std::printf("depth layer shader: mode %u pixel (%d, %d) = %g, want %g\n", mode, x, y, row[x], want);
+                        std::printf("depth layer shader: mode %u pixel (%d, %d) = %g, want %g\n", mode, x, y, actual, want);
                         all = false;
                     }
                 }

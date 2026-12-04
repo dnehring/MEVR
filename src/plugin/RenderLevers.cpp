@@ -1417,19 +1417,24 @@ void TellForeground() {
         return;
     }
     draw_replay::CaptureSuspend const suspended = draw_replay::SuspendForCapture();   // the tap's copies are never recorded
-    tap(3, nullptr);
+    tap(3, nullptr, nullptr);
     draw_replay::ResumeAfterCapture(suspended);
 }
 
-void TellEyeRender(int phase, draw_replay::ViewFields const& first) {
+void TellEyeRender(int phase, draw_replay::ViewFields const& fields) {
     EyeRenderTap const tap = gEyeRenderTap.load(std::memory_order_relaxed);
     constexpr std::size_t kP = CapturedOffset(0xD0);   // the view's projection matrix, as the first eye rendered it
-    if (tap == nullptr || first.views < 1 || first.perView < kP + 64) {
+    constexpr std::size_t kTVP = CapturedOffset(0x1D0), kPvt = CapturedOffset(0x250);
+    static_assert(kP != SIZE_MAX && kTVP != SIZE_MAX && kPvt != SIZE_MAX);
+    if (tap == nullptr || fields.views < 1 || fields.perView < kPvt + 12) {
         return;
     }
     float projection[16];
-    std::memcpy(projection, first.bytes.data() + kP, sizeof(projection));
-    tap(phase, projection);
+    std::memcpy(projection, fields.bytes.data() + kP, sizeof(projection));
+    vr::motion_capture::View view;
+    std::memcpy(view.tvp.data(), fields.bytes.data() + kTVP, sizeof(view.tvp));
+    std::memcpy(view.preViewTranslation.data(), fields.bytes.data() + kPvt, sizeof(view.preViewTranslation));
+    tap(phase, projection, phase == 2 ? nullptr : &view);
 }
 
 void Mul4(float const* a, float const* b, float* out) {  // row-major, row vectors: out = a x b
@@ -1721,7 +1726,7 @@ void OneDrawSecondEye(std::uint8_t* renderer) {
     BeginEyeScissor(1);
     int const rc = ReplayDrawsSEH(renderer, first, second);
     EndEyeScissor();
-    TellEyeRender(rc == 0 ? 1 : 2, first);
+    TellEyeRender(rc == 0 ? 1 : 2, second);
     if (rc == 0) {
         gMode5Replays.fetch_add(1, std::memory_order_relaxed);
         NoteOneDrawMatch(true);

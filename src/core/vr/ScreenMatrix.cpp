@@ -147,6 +147,24 @@ std::optional<Mat4> ScreenToClip(Mat4 const& tvp) {
     return f;
 }
 
+std::optional<Mat4> ClipToPrevious(Mat4 const& current, std::array<float, 3> const& currentOriginOffset,
+                                  Mat4 const& previous, std::array<float, 3> const& previousOriginOffset) {
+    auto const inverse = InvD(ToDouble(current));
+    if (!inverse || !InvD(ToDouble(previous))) return std::nullopt;
+    Mat4d shifted = ToDouble(previous);
+    for (int axis = 0; axis < 3; ++axis) {
+        double const delta = static_cast<double>(previousOriginOffset[axis]) - currentOriginOffset[axis];
+        for (int col = 0; col < 4; ++col) shifted[12 + col] += delta * previous[axis * 4 + col];
+    }
+    Mat4d const transform = MulD(*inverse, shifted);
+    Mat4 result{};
+    for (int i = 0; i < 16; ++i) {
+        result[i] = static_cast<float>(transform[i]);
+        if (!std::isfinite(result[i])) return std::nullopt;
+    }
+    return result;
+}
+
 std::optional<Mat4> SecondEyeCorrection(Mat4 const& tvp1, Mat4 const& tvp2, float const pvt1[3], float const pvt2[3]) {
     auto const s1 = ScreenToClipD(tvp1);
     auto const s2 = ScreenToClipD(tvp2);

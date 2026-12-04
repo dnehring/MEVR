@@ -39,4 +39,8 @@ void Apply(Mat4 const& c, float* m, bool rows);
 Mat4 Multiply(Mat4 const& a, Mat4 const& b);
 std::optional<Mat4> Inverse(Mat4 const& m);
 
+// Current device clip -> previous device clip of the same eye, including UE3's changed translated-world origin.
+std::optional<Mat4> ClipToPrevious(Mat4 const& current, std::array<float, 3> const& currentOriginOffset,
+                                  Mat4 const& previous, std::array<float, 3> const& previousOriginOffset);
+
 } // namespace mevr::vr::screen_matrix
