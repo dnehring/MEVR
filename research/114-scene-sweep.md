@@ -228,3 +228,63 @@ and the scene sweeps' `le1-p*`, oldest file first: `played` and the summary's `w
 code); one that starts in the world joins the pool, since `proven()` reads the same results. `-Unproven` samples every startable
 scene, as before. The trade: a sample of proven scenes says nothing about the scenes no route reaches; the report says which pool
 it drew from, and its "scenes that stands for" column still scales by the ledger's whole kind.
+
+### 9.1 Measured (2026-12-03 23:01 to 2026-12-04 00:35, fake headset)
+
+**The baselines rewritten** (`tools\scene-check.ps1 -WriteBaseline`, every scene played twice, one stretch a game; commit
+`c6f52d63`):
+
+| Game | Before (full pace, 2026-12-03) | Now (5 s pace) | Where the difference is |
+|---|---|---|---|
+| ME1 | 26 min | 25.9 min | none: the pace moved 0-2 lines a scene, the runner already ends a scene once nothing moves ahead; a play is its load (11 s) and setup |
+| ME2 | 21 min | 13.4 min | about 6 min were the loads' wait on an autosave (fixed before this, section 8), the rest the pace |
+| ME3 | 56 min | 21.2 min | the autosave wait (about 36 min before) and the pace on its longer scenes |
+
+So the pace buys little on the sets: their scenes are short, and each play's fixed cost (load, setup, the stance tools) is most
+of it. The lever there is the adaptive play (a routine run plays each scene once unless the first play calls for another).
+
+**What the pace changed in the findings** (against the full-pace baselines, the same scenes): ME1's Council hearing gained a
+`face-off-you` in both plays (a look starting 139 degrees off cut short 3.6 s in by the next line; staged: severity 1); ME2's
+Miranda scene a `face-slow` in both plays (severity 1); ME3's refugee leader `too-close` in both plays (one of two before) and a
+`hands-off-controllers` in one of two. Everything else read the same. The last is not the pace's: after that scene's dips the
+drawn hands drift off the controllers (0.15-0.30 m at full pace, under the threshold; 0.26 m and 0.73 m in the two plays here),
+ME3's arm IK after a cut; a rule no baseline excuses, so every check that plays the scene may show it until it is fixed.
+
+**The judge path, used once** (2026-12-04 00:03): Opold's `face-off-you` in every ME1 play was the judge's: the live audit's
+per-look list names the pawn's id (`BioPawn_2`), the records the person's name, so the hanar exemption (`face_axis_unknown`) and
+the lying rule never matched a look (`scene_audit.same_person`, commit `aa52418e`). After that change `tools\scene-check.ps1`
+picked "judge" on all three games and judged their baselines' runs again in 5 s with no game (ME1 and ME2 no regression, ME3
+the hands above); `conversation-audit.ps1 -Judge <since> -JudgeUntil <until> -WriteBaseline -LineSeconds 5` rewrote ME1's
+baseline from its run (a baseline written so records `until`, which `scene-select.py` reads as the run's end). Girard's and
+Benezia's `face-off-you` stay: their lines' own gestures turn the head 86-89 degrees off while the game's look target stays on
+the player (research/69, 2026-11-12: "authored").
+
+**The sweep on the proven pool** (`tools\scene-sweep.ps1 -Games LE1,LE2`, 2026-12-04 00:05 to 00:35, run
+`sweep-20261204-000516`; the report is local, `%LOCALAPPDATA%\MEVR\scene-sweep\<run>\report.md`): 30 minutes for both games,
+ME1 17 (00:05-00:22) and ME2 13 (00:22-00:35), each stretch inside its 30 min cap, saves and the installed build put back.
+
+| Game | Proven pool (startable) | Sampled + explored | Plays | Started | Played again | Findings (severity 2+) |
+|---|---|---|---|---|---|---|
+| ME1 | 83 (257) | 6 + 1 | 7 | 6 (`cha00_quarian_tali` and the explored `sta20_receptionist`: no conversation) | 1 of 5 judged (20%) | `cha00_trig_garrus_left_behind` `face-off-you` in play 1, clean in play 2 (flaky) |
+| ME2 | 9 (316) | 2 + 1 | 5 | 5 (the explored `omghub_grizz_d` started in the world, clean) | 2 of 2 (100%) | `procer_vixen_intro_d` `in-a-line`, `speaker-hidden`, `authored-motion`; `procer_vixen_shuttle_d` `authored-motion`; every one in both plays |
+
+What it says:
+
+1. **The adaptive play did its job on ME1** (one scene in five played again, and that one's finding did not repeat: flaky, the
+   case the second play is for). **On ME2 it cost about 4 minutes for nothing new**: both scenes' findings repeated exactly.
+   A rule worth having later: no second play when every finding of the first is one the scene's baseline already holds in every
+   play (stable by record); not built.
+2. **A proven scene can still fail to start**: `cha00_quarian_tali` (proven by an earlier reach run) gave "no conversation";
+   one in six. The pool is a better bet, not a promise; the report lists such plays under "Not started".
+3. **ME2's proven pool is small** (9 of 316 startable scenes), so 5% is 2 scenes, and the kind table's "scenes that stands for"
+   (210 framed, 130 stage) is not an estimate worth reading: two scenes from one level (Lazarus) stand for every kind they belong
+   to. Widening ME2's pool (scene-reach on more ME2 levels, section 8) is what would make its sweep mean something.
+4. **Lazarus's shuttle bay door stops the walk-in** every time (4 of 4 walks: "the approach is stuck", A once, then the rest of
+   the way skipped); both Miranda scenes then start by their level's own event. `procer_vixen_intro_d` from there shows
+   `in-a-line`, `speaker-hidden` and `squad-behind` (the player stands behind Jacob and Wilson, 163-166 degrees off at the
+   opening, and Jacob between Miranda and the player at 50 s): the reach route's known findings (research/98 section 11.3: "the
+   start decides"; the set's own start is clean past its baseline).
+5. **New: `procer_vixen_shuttle_d` shows `authored-motion` in both plays** (Shepard seated; his chest moves 14.1 units against
+   his head with the controllers still, at 41.7 s and 47.6 s, on a line), where research/98 section 11.3 had the scene clean 3 of
+   3 on 2026-11-29. Not yet known whether the seat's work since (research/76 section 11) or the 5 s pace's cuts brought it; an
+   A/B of the scene at the two commits (or at full pace) answers it. Open.
