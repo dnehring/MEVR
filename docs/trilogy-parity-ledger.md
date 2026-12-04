@@ -659,9 +659,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 78 | 78 | 65 | run 94, out 7, ungated 32, unreferenced 11, unbuilt 4 | 29 of 77 | 91 |
-| LE2 | halcyon-le2 | 81 | 72 | 63 | run 88, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 69 of 77 | 5 |
-| LE3 | halcyon-le3 | 82 | 70 | 64 | run 86, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 70 of 77 | 3 |
+| LE1 | halcyon-le1 | 79 | 79 | 65 | run 94, out 7, ungated 32, unreferenced 11, unbuilt 4 | 29 of 77 | 91 |
+| LE2 | halcyon-le2 | 82 | 73 | 63 | run 88, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 69 of 77 | 5 |
+| LE3 | halcyon-le3 | 83 | 71 | 64 | run 86, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 70 of 77 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
