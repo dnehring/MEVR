@@ -474,6 +474,7 @@ single placements were, and the second of them was the parking place. Three faul
 | 03:36 | before | 2 (41 m; 51 m down) | 64 m from the group, 51 m below it | 18.5 s of 65 s |
 | 04:06 | 1-3 | 0 | 39 m away: every place read "no floor, 0 people" | 18.0 s |
 | 04:18 | 1-3, people counted by the player's controller (the count had been handed the conversation object and found nobody), the actor trace for the floor | 8 | 0 m from the scene's last place | 13.4 s of 66 s |
+| 05:33 | the people as floor, stunt actors not a wall (5dc8884a) | 1 (a door between) | walk-ins shown up to the scene's last place | see below |
 
 The 04:18 run's 8 dips were short steps (1.6 m to 6.7 m and one of 32.5 m, in sight, the same height) that could not be walk-ins
 because no floor was found, and one with Anderson between (a stunt actor read as a wall). The last change: the scene's people
@@ -487,5 +488,20 @@ between becomes one if `InSight` alone passes (the log kept only the combined ve
 stays parked; 0.36 m stays. So 0 to 1 dips instead of 8. On the fake headset nobody walks, so the later places are measured
 from where the player still stands and may differ from these.  
 
-**Left:** a run of this build (expect the short steps as floor markers and a few dips for the long moves); in the headset, whether
-walking after Shepard through this hall reads as walking with Anderson, the owner's.
+**The 05:33 run of this build** (stretch `%LOCALAPPDATA%\MEVR\sessions\20261204-053243-916-LE3-proear`; three tries before it
+never launched: the EA app's cloud sync stuck from a launch while it was offline, gotchas/ea-cloud-sync-stuck-after-offline-launch):
+
+| Conversation | Length | Places judged at rest | Walk-ins | Dips |
+|---|---|---|---|---|
+| `proear_walk2trial_m` | 14.2 s | none (the stage only) | 0 | 0 |
+| `proear_elevator_v` (the hall) | 67.9 s | 8 | 7 (6.2, 32.5, 34.1, 32.5, 31.4, 33.2, 30.5 m; "no floor there", 4 to 10 of the scene's people within 10 m) | 1 (11.3 m with `SFXDoor_2` between: another space, as it should be) |
+| `proear_trial_m` (the walk to the hearing) | 74.9 s | 3 | 3 (4.1, 8.3, 6.1 m, a real floor) | 0, then the rest on the 3D screen at an acted-on line |
+
+So the hall's 8 short-step dips are gone: people standing at the mark's height stood in for the set's missing floor, and two
+places with a stunt actor between (`SFXStuntActor_17`, `_14`) were walk-ins. The 30-34 m distances are the fake headset's: the
+player never walks, so every later place is measured from where he still stands; walking after the markers, each would be a few
+metres. Each conversation still opens with a cut ("where he stood isn't known": a loaded save, `worldAfterLoad`), and Shepard's
+body is hidden while his drawn head is 0.7 to 4.3 m from the eyes, which again is the player not walking.
+
+**Left:** in the headset, whether walking after the markers through this hall reads as walking with Anderson (the owner's); a
+run with a replayed walk to the markers (`make-walk-recording.py`) would measure the distances a player walks.

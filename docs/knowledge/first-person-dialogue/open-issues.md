@@ -57,9 +57,9 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     save, loaded only: 2.0 s, 2.0 s and 16.6 s in, the last after `BioD_ProEar_140Invasion` streamed). The elevator
     (research/114 section 10.6): no ride; the scene walks Shepard through its halls by a move track whose place was never judged
     (it asks every tick) and once parks him 51 m down a shaft. Fixed 2026-12-04 (`cw::StepWantRest`, the parked place, people as
-    a floor and not a wall): the player ends 0 m from the scene's place (was 64 m), the body hidden 13.4 s (was 18.5 s). Left:
-    the third run took 8 dips in 65 s; the walk-in change that should turn most into floor markers is unit-tested, not yet run
-    (the game would not launch, 04:30-04:40). The facing at each Cut is the owner's to see (the fake headset doesn't turn).
+    a floor and not a wall): the player ends 0 m from the scene's place (was 64 m), the body hidden 13.4 s (was 18.5 s). The people-as-floor
+    run (05:33): the hall's 8 dips became 7 walk-ins and 1 dip (a door between); the walk to the hearing 3 walk-ins, no dip.
+    Left: the owner's walk after the markers in the headset, and the facing at each Cut (the fake headset doesn't walk or turn).
     (b) Balak's soldier (`citprs_batmil_balak_d`) goes to the screen 0.35 s in because both its stunt actors are hidden at the
     opening; Donnelly's and the engineers' recruit scenes did the same and stayed hidden at 3.4 s and 8.4 s with nobody in the
     game's shot (the route fired them without their people set up): a scene whose people the fixture's plot shows is needed. (c) The partial
@@ -76,9 +76,10 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     (`cw::OverheardHere`, no people but Shepard). A scene with people on stage near the player is still unseen (Serrice's and
     Tali and Garrus's never began on the `open-late` save's plot). The next candidates (2026-12-04, from the presence table):
     Lazarus's radio tutorials (`procer_powers_tutorial_a`, `procer_shooting_tutorial_a`, `procer_grenades_tutorial_a`,
-    `procer_deadsci_a`) never place Shepard and play with Jacob beside him; the fixtures `lazarus-35` and `lazarus-65`
-    (tools/scene-reach-arrivals.json) stand in that level, so `tools/scene-reach.ps1` can route them with `mevr convo noplace
-    presence`. Expect `overheard where the player stands (... the nearest shown N m away, in sight)` with Jacob the nearest.
+    `procer_deadsci_a`) never place Shepard and play with Jacob beside him, but `tools/scene-reach.ps1 -Plan` finds no start for
+    any of them in the scans. Routed ones with people near: the engineers' poker game (`nor_engineers_a`) and the Citadel's
+    vendor ambients (`cithub_zakcafe_amb_a`, `cithub_citsouv_amb_a`), run with `mevr convo noplace presence`. Expect
+    `overheard where the player stands (... the nearest shown N m away, in sight)`.
 
 # Never seen in the headset
 
