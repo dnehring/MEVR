@@ -254,6 +254,13 @@ walks in their order, not a jump to the end.
    the speaker list, which on ME3 holds none, so ME3's predictions have no squad and ME3's distance measures the owner only.
    This note's rule (a `hench_` tag in 15 maps or more, or a slot tag) is the fix for the ledger's input (a follow-up: it
    changes the predictor's input, so its numbers move).
+   **Done for the speakers (2026-12-03):** `scene-ledger.py party_from_speakers` and `scene_input(..., party, slots)`: a
+   `hench_` speaker in `PARTY_MAPS` maps or more, or a slot tag, is the squad; any other is a person of the scene (ctest
+   `mevr-scene-predict`'s Wilson case). ME2's ledger rerun: 7 scenes' predictions changed (`norcvc_conflict_h` gains
+   `speaker-hidden`, `norpra_debrief_d` and `procer_techpwrs_tutor_a` lose `in-a-line`, `norgt_starter_h` gains `too-close`), the
+   composition distance moved in 20, far 74 -> 83 scenes, the median 0.61 -> 0.74 m (Joker and EDI measured as people). ME3's
+   squad is still missing: it speaks through tracks, which the predictor's input doesn't read yet (the pose census's lines would
+   give it, as `party_tags` does).
 7. **Remote people inside framed scenes.** Some framed scenes keep a person far away (Vido 57 m and 28 m in `zyavtl_vido_*`,
    the Illusive Man's room 237 m from Shepard's mark in `norcr1_begin_d`): the circle draws them in. They are remote by their
    place, not by their kind.

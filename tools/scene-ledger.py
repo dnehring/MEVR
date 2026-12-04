@@ -208,8 +208,25 @@ def find_pawn(pawns, package, tag, near):
     return min(found, key=lambda p: flat(p[2], near) if near is not None else 0.0)
 
 
-def scene_input(game, row, pawns, doors):
-    """The predictor's input for one scene (tools/scene-predict/Main.cpp's header), or None without a place to judge from."""
+def party_from_speakers(scenes, party_maps, slots):
+    """The squadmates' tags by rule from the data (research/115's rule, tools/scene-composition.py party_tags, from the speakers
+    alone): a hench_ tag speaking in party_maps maps or more. ME2's Wilson (1 map), Joker (9) and EDI (8) speak with hench_ tags
+    and are people of their scenes, not the squad; ME3's speaker lists hold no squadmate at all."""
+    maps = collections.defaultdict(set)
+    for row in scenes.values():
+        conv = row.get('conv') or {}
+        packages = {s.get('package') for s in row.get('starts') or []} | {conv.get('package')}
+        for tag in conv.get('speakers') or []:
+            t = (tag or '').lower()
+            if t.startswith('hench_') and not slots.match(t):
+                maps[t].update(census.map_token(p) for p in packages if p)
+    return {t for t, m in maps.items() if len(m) >= party_maps}
+
+
+def scene_input(game, row, pawns, doors, party=None, slots=None):
+    """The predictor's input for one scene (tools/scene-predict/Main.cpp's header), or None without a place to judge from.
+    party: the squadmates' tags (party_from_speakers), counted and not placed, with the squad's slot tags (slots); any other speaker
+    is a person of the scene. None: every tag with 'hench' in it is the squad (the rule before research/115)."""
     st = best_start(row['starts'])
     if st is None:
         return None
@@ -250,7 +267,7 @@ def scene_input(game, row, pawns, doors):
     squad = 0
     people = []
     for i, tag in enumerate(speakers):
-        if 'hench' in tag:
+        if ('hench' in tag) if party is None else (tag in party or bool(slots and slots.match(tag))):
             squad += 1
             continue
         if tag == owner_tag:
@@ -772,7 +789,10 @@ def run(argv):
     doors = load_doors(game, option(argv, '--doors'))
     scenes = me1_census(paths, doors) if game == 'LE1' else sequel_census(game, paths, doors)
     pawns = load_pawns(paths)
-    inputs = [i for i in (scene_input(game, row, pawns, doors) for row in scenes.values()) if i is not None]
+    # Who is the squad: a hench_ tag in many maps or a slot tag (research/115 "Surprises" 1), not every hench_ tag.
+    comp_rules = _load('scene_composition', 'scene-composition.py')
+    party = party_from_speakers(scenes, comp_rules.PARTY_MAPS, comp_rules.SQUAD_SLOTS)
+    inputs = [i for i in (scene_input(game, row, pawns, doors, party, comp_rules.SQUAD_SLOTS) for row in scenes.values()) if i is not None]
     preds = predict(inputs, predictor_exe(option(argv, '--exe')), folder)
     by_id = {i['id']: i for i in inputs}
     logs = options(argv, '--logs') or default_logs()
@@ -795,7 +815,7 @@ def run(argv):
         # distance of the predictions from it, as columns and a report section.
         if not option(argv, '--pose-census'):
             sys.exit('--composition needs --pose-census (the lines\' facing keys and gestures)')
-        comp = _load('scene_composition', 'scene-composition.py')
+        comp = comp_rules
         results = comp.compose_game(game, option(argv, '--pose-census'), paths, doors, by_id, preds, scenes, pawns)
         comp.add_columns(rows, results)
         comp.write_jsonl(results, folder)

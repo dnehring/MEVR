@@ -9,6 +9,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -107,6 +108,22 @@ def test_input_rule():
     s = ledger.scene_input('LE3', row3, {}, {})
     check(s['markFrom'] == 'before the stage' and abs(s['mark'][1] - 100) < 1, f"ME3's mark before its stage: {s['mark']}")
     check(ledger.scene_input('LE3', {'key': 'x', 'conv': {}, 'starts': []}, {}, {}) is None, 'no start: no input')
+    # The squad by rule (research/115): a hench_ tag in many maps or a slot tag is the squad; ME2's Wilson, a hench_ tag in one
+    # map, is a person of his scene (placed on a node), not a squadmate.
+    slots = re.compile(r'^hench(man)?_?[12]?$')
+    scenes = {f'k{i}': {'conv': {'speakers': ['hench_a'], 'package': f'BioD_M{i:02d}_100'}, 'starts': []} for i in range(15)}
+    scenes['w'] = {'conv': {'speakers': ['hench_wilson'], 'package': 'BioD_ProCer_300'}, 'starts': []}
+    party = ledger.party_from_speakers(scenes, 15, slots)
+    check(party == {'hench_a'}, f'a hench_ tag in 15 maps is the squad, in one not: {party}')
+    roww = {'key': 'tst_wilson', 'conv': {'speakers': ['hench_a', 'hench_wilson', 'hench1'], 'starting': [0], 'nodes': [], 'replyNodes': []},
+            'starts': [dict(row['starts'][0])]}
+    roww['starts'][0].pop('via', None)
+    pawnsw = {'BioD_Tst_100Room': [('BioPawn_9', 'hench_wilson', [800, 800, 0], 0.0)]}
+    s = ledger.scene_input('LE2', roww, pawnsw, {}, party, slots)
+    check(s['squad'] == 2 and [p['tag'] for p in s['people']] == ['hench_wilson'],
+          f"the squad's tag and slot counted, Wilson a person: squad {s['squad']}, people {s['people']}")
+    s = ledger.scene_input('LE2', roww, pawnsw, {})
+    check(s['squad'] == 2 and s['people'] == [], f"without a party every hench tag is the squad (the rule before): {s['squad']}")
 
 
 def test_rows_calibration_diff():
