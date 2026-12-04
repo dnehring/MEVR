@@ -420,8 +420,9 @@ struct DepthLayerFrame
     float forwardUv[2][2] = {{.5f,.5f},{.5f,.5f}}; // fixed fovea centre, indexed by render pass
 };
 bool TemporalGuidesWanted() noexcept;
-#if defined(MEVR_LE1_NGX)
+#if defined(MEVR_STEREO_NGX)
 bool StereoDlssWanted() noexcept;
+bool StereoDlssNeedsPrewarm() noexcept;
 void StereoDlssStopped() noexcept;
 void StereoDlssPrewarm(ID3D11DeviceContext* context, void* session, ID3D11Texture2D* source,
                        unsigned eyeWidth, unsigned eyeHeight) noexcept;

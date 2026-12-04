@@ -34,6 +34,8 @@ class TemporalGuides {
     };
     std::array<ColourBank, 3> colours_{}; // LE1 rotates between three published texture banks
     std::size_t nextColour_{};
+    Ptr<ID3D11Texture2D> colourCopy_;
+    DXGI_FORMAT colourCopyFormat_ = DXGI_FORMAT_UNKNOWN;
     Ptr<ID3D11Device> device_;
     Ptr<ID3D11PixelShader> shader_;
     Ptr<ID3D11Buffer> constants_;

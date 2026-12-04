@@ -384,8 +384,12 @@ void TestPairLatch() {
         int const p1 = l.Begin();
         CHECK(p1 != p0);
         l.Completed(p1);
+        CHECK(!l.PeekPair(6).valid);
+        auto const early = l.PeekPair(7);
+        CHECK(early.valid && early.left == p0 && early.right == p1);
         L::Pair const p = l.Submit(7);
         CHECK(p.valid && p.left == p0 && p.right == p1 && p.why == L::Pair::Why::Valid);
+        CHECK(!l.PeekPair(7).valid);
     }
     {   // (b) ME2's party pass: pass 0, the extra pass begins, the left taken during it, it completes, pass 1 completes
         L l;

@@ -17,6 +17,7 @@
 // context, which is where the scene's clears arrive (logged once; a deferred context stands the copies down).
 
 #include "plugin/DepthCapture.hpp"
+#include "halcyon/MevrMetricView.h"
 
 #include "core/Log.hpp"
 #include "engine/GameAdapter.hpp"
@@ -238,7 +239,7 @@ void OnEnd(void* renderer, float const* projection) {
     }
     Settings const& settings = CurrentSettings();
     if (MayCaptureNow()) {
-        if (settings.motionSnapshot && s.haveTerms) {
+        if ((settings.motionSnapshot || settings.temporalGuides) && s.haveTerms) {
             vr::motion_capture::View view;
             if (render_levers::ReadRenderMotionView(renderer, view)) {
                 s.renderView = view;
@@ -378,15 +379,18 @@ void Install(bool on) {
     }
 }
 
-FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC const& colour, std::uint64_t nowMs) {
+FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC const& colour, std::uint64_t nowMs,
+                bool beforeEyeCopy) {
     Settings const& settings = CurrentSettings();
     FrameDepth fd;
-    core::PairLatch::Pair const pair = gLatch.Submit(frame.captureSequence);
-    switch (pair.why) {
-    case core::PairLatch::Pair::Why::Valid: ++gWindow.pairs; break;
-    case core::PairLatch::Pair::Why::NoLeft: ++gWindow.noLeft; break;
-    case core::PairLatch::Pair::Why::NoRight: ++gWindow.noRight; break;
-    case core::PairLatch::Pair::Why::SequenceMismatch: ++gWindow.mismatch; break;
+    auto const pair = beforeEyeCopy ? gLatch.PeekPair(frame.captureSequence) : gLatch.Submit(frame.captureSequence);
+    if (!beforeEyeCopy) {
+        switch (pair.why) {
+        case core::PairLatch::Pair::Why::Valid: ++gWindow.pairs; break;
+        case core::PairLatch::Pair::Why::NoLeft: ++gWindow.noLeft; break;
+        case core::PairLatch::Pair::Why::NoRight: ++gWindow.noRight; break;
+        case core::PairLatch::Pair::Why::SequenceMismatch: ++gWindow.mismatch; break;
+        }
     }
     fd.haveTerms = gHaveLastTerms;
     fd.terms = gLastTerms;
@@ -394,6 +398,21 @@ FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC co
         return fd;
     }
     Slot const* const slots[2] = {&gSlots[pair.left], &gSlots[pair.right]};
+    if (settings.temporalGuides && frame.worldIdentity && slots[0]->renderView && slots[1]->renderView) {
+        MevrMetricView::RasterView views[2];
+        for (int pass = 0; pass < 2; ++pass) {
+            auto const& v = *slots[pass]->renderView;
+            views[pass] = {v.tvp, v.preViewTranslation};
+        }
+        MevrMetricView::RasterPair raster;
+        fd.matchedRasterPair = MevrMetricView::MatchRaster(frame.worldIdentity, frame.pass0Eye, views, raster);
+        if (fd.matchedRasterPair) {
+            for (int pass = 0; pass < 2; ++pass) {
+                fd.pass[pass].jitterNdc = raster.jitter;
+                fd.forwardUv[pass] = raster.forwardUv[pass];
+            }
+        }
+    }
     if (slots[0]->renderIndex != gLastLeftRender || slots[1]->renderIndex != gLastRightRender) {
         gLastLeftRender = slots[0]->renderIndex;
         gLastRightRender = slots[1]->renderIndex;
@@ -411,6 +430,7 @@ FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC co
     for (int pass = 0; pass < 2; ++pass) {
         Slot const& s = *slots[pass];
         EyeDepth& e = fd.pass[pass];
+        e.copyColour = true;
         if (s.haveTerms) {
             e.projection = s.terms;
             e.renderView = s.renderView;
@@ -421,6 +441,9 @@ FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC co
         e.finalCopy = &s.final;
         core::SequelChoice const c = core::ChooseSequelSource(settings.source, s.worldOk, s.finalOk, s.foregroundCleared);
         e.choice = c.choice;
+        e.singleDepthComplete = settings.source == core::Source::Compose &&
+            ((c.choice.source == core::Source::FinalOnly && s.finalOk && !s.foregroundCleared) ||
+             (c.choice.source == core::Source::WorldOnly && s.worldOk && s.foregroundCleared && s.foregroundDraws == 0));
         e.foregroundClear = s.foregroundClear;
         e.srcWidth = colour.Width;
         e.srcHeight = colour.Height;
@@ -446,7 +469,7 @@ FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC co
         core::Terms const& b = slots[1]->terms;
         if (std::fabs(a.p10 - b.p10) > 1e-6f || std::fabs(a.p14 - b.p14) > 1e-6f * std::fmax(1.0f, std::fabs(a.p14)) ||
             a.p11 != b.p11 || a.p15 != b.p15) {
-            ++gWindow.termsDiffer;
+            if (!beforeEyeCopy) ++gWindow.termsDiffer;
             fd.haveTerms = false;
             if (Allow(gPairLog, 4)) {
                 log::Info("depth layer: the eyes' depth terms differ (P[10] {:.7f} / {:.7f}, P[14] {:.7f} / {:.7f}): no depth",
@@ -490,6 +513,7 @@ void EndFrame() {
 }
 
 void Drop() {
+    MevrMetricView::ClearRasterPairs();
     for (Slot& s : gSlots) {
         s = Slot{};
     }

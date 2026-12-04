@@ -131,4 +131,42 @@ void CheckTemporalGuides() {
     frame.captureSequence++;
     eye.projection = {};
     Check(!draw(31).texture, "missing projection produced a guide");
+
+    // ME2's left capture has only RENDER_TARGET binding. Its other source is
+    // the backbuffer, which must not be retained. Read back the guide history
+    // to check the actual colour copy and the single complete depth surface.
+    D3D11_TEXTURE2D_DESC rt{};
+    colour->GetDesc(&rt);
+    rt.BindFlags = D3D11_BIND_RENDER_TARGET;
+    ComPtr<ID3D11Texture2D> backbuffer;
+    Ok(device->CreateTexture2D(&rt, nullptr, &backbuffer));
+    c->CopyResource(backbuffer.Get(), colour.Get());
+    frame.colour[0] = backbuffer.Get();
+    eye.copyColour = true;
+    eye.singleDepthComplete = true;
+    eye.projection = {1,1,-1,0};
+    eye.final = false;
+    eye.choice = {core::Source::WorldOnly, core::SourceWhy::ForegroundDrewNothing};
+    frame.captureSequence++;
+    auto whole = draw(32);
+    Check(whole.depthLuma && whole.colour, "render-target-only colour or the complete world depth was lost");
+    ComPtr<ID3D11Resource> history;
+    whole.depthLuma->GetResource(&history);
+    desc.Format = DXGI_FORMAT_R32G32_FLOAT;
+    ComPtr<ID3D11Texture2D> readable;
+    Ok(device->CreateTexture2D(&desc, nullptr, &readable));
+    c->CopyResource(readable.Get(), history.Get());
+    Ok(c->Map(readable.Get(), 0, D3D11_MAP_READ, 0, &map));
+    auto const* row = reinterpret_cast<float const*>(static_cast<unsigned char const*>(map.pData) + 8 * map.RowPitch);
+    bool const wholeOk = row[24] == .5f && std::fabs(row[25]-1.f) < .001f && std::fabs(row[36]+.1f) < .001f;
+    c->Unmap(readable.Get(), 0);
+    Check(wholeOk, "single-surface device depth, near-field mask or source luma differed");
+    eye.world = false;
+    eye.final = true;
+    eye.choice = {core::Source::FinalOnly, core::SourceWhy::NoForegroundClear};
+    frame.captureSequence++;
+    Check(draw(33).previousPair == whole.pair, "complete final depth lost the previous frame");
+    eye.choice.why = core::SourceWhy::NoWorldCopy;
+    eye.singleDepthComplete = false;
+    Check(!draw(34).texture, "partial final depth supplied a guide");
 }

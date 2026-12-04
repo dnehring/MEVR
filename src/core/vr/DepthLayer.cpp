@@ -369,7 +369,7 @@ void PairLatch::LeftTaken(std::uint64_t sequence) {
     right = -1;
 }
 
-PairLatch::Pair PairLatch::Submit(std::uint64_t sequence) {
+PairLatch::Pair PairLatch::PeekPair(std::uint64_t sequence) const {
     Pair p;
     p.left = left;
     p.right = right;
@@ -383,6 +383,11 @@ PairLatch::Pair PairLatch::Submit(std::uint64_t sequence) {
         p.valid = true;
         p.why = Pair::Why::Valid;
     }
+    return p;
+}
+
+PairLatch::Pair PairLatch::Submit(std::uint64_t sequence) {
+    Pair const p = PeekPair(sequence);
     left = -1;
     right = -1;
     lastCompleted = -1;

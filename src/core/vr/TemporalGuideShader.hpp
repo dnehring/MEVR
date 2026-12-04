@@ -14,7 +14,7 @@ cbuffer Constants : register(b0) {
     uint2 size;
     float foregroundClear, infinityZ;
     float2 previousMinusCurrentJitter;
-    uint canReuse, padding;
+    uint canReuse, compose;
     float currentInfinity, nearInverseDistance;
     float2 reserved;
 };
@@ -22,7 +22,7 @@ struct Output { float2 history : SV_Target0; float4 guide : SV_Target1; };
 Output main(float4 position : SV_Position) {
     int2 xy = int2(position.xy);
     float f = finalZ.Load(int3(xy,0));
-    bool foreground = f != foregroundClear;
+    bool foreground = compose != 0 && f != foregroundClear;
     float z = foreground ? f : worldZ.Load(int3(xy,0));
     // LE1 can draw Shepard's arms in world depth. Treat the nearest 60 cm
     // conservatively as well. This also rejects nearby stationary geometry.

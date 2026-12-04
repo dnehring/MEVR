@@ -13,7 +13,7 @@ struct Constants {
     UINT width, height;
     float clear, infinity;
     std::array<float, 2> jitterDifference;
-    UINT valid, padding;
+    UINT valid, compose;
     float currentInfinity, nearInverseDistance;
     float reserved[2];
 };
@@ -101,16 +101,19 @@ ID3D11ShaderResourceView *TemporalGuides::ColourView(ID3D11Texture2D *texture, D
 
 GuideSample TemporalGuides::Draw(ID3D11Device *device, MevrSeams::DepthLayerFrame const &frame, int pass,
                                  capture::EyeDepth const &eye, std::uint64_t submit, std::uint64_t epoch, float scale) {
-    if (!eye.renderView || !eye.world || !eye.final || eye.choice.source != core::Source::Compose || !eye.worldCopy ||
-        !eye.finalCopy || !eye.worldCopy->view || !eye.finalCopy->view || !frame.colour[pass])
+    if (!eye.renderView || !frame.colour[pass])
         return {};
+    bool const compose = eye.choice.source == core::Source::Compose;
+    auto* world = eye.world && eye.worldCopy ? eye.worldCopy->view.Get() : nullptr;
+    auto* final = eye.final && eye.finalCopy ? eye.finalCopy->view.Get() : nullptr;
+    // In automatic mode ME2 may have a single complete surface. A failed world
+    // copy or an explicitly selected partial depth is unsuitable for SR.
+    auto* whole = eye.choice.source == core::Source::WorldOnly ? world : final;
+    if (compose ? (!world || !final) : (!eye.singleDepthComplete || !whole)) return {};
     D3D11_TEXTURE2D_DESC desc{};
     frame.colour[pass]->GetDesc(&desc);
     if (desc.Width != eye.srcWidth || desc.Height != eye.srcHeight || desc.SampleDesc.Count != 1 ||
         !Prepare(device, desc.Width, desc.Height))
-        return {};
-    auto *colour = ColourView(frame.colour[pass], desc.Format);
-    if (!colour)
         return {};
     auto const &now = *eye.renderView;
     // A translated view can retain a small translation at Ilos world coordinates.
@@ -118,8 +121,29 @@ GuideSample TemporalGuides::Draw(ID3D11Device *device, MevrSeams::DepthLayerFram
     auto const& p = eye.projection;
     if (!eye.jitterNdc || !core::FromProjection(p, scale).valid)
         return {};
+    auto* source = frame.colour[pass];
+    if (eye.copyColour) {
+        // Keep both eyes readable until NGX evaluates the pair. Caching an SRV
+        // on the game's backbuffer would also hold it across a DXGI resize.
+        if (!colourCopy_ || colourCopyFormat_ != desc.Format) {
+            D3D11_TEXTURE2D_DESC copy{};
+            copy.Width = desc.Width;
+            copy.Height = desc.Height;
+            copy.Format = desc.Format;
+            copy.ArraySize = copy.MipLevels = copy.SampleDesc.Count = 1;
+            copy.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            if (FAILED(device->CreateTexture2D(&copy, nullptr, colourCopy_.ReleaseAndGetAddressOf())))
+                return {};
+            colourCopyFormat_ = desc.Format;
+        }
+        frame.context->CopySubresourceRegion(colourCopy_.Get(), 0, 0, 0, 0, source, 0, nullptr);
+        source = colourCopy_.Get();
+    }
+    auto *colour = ColourView(source, desc.Format);
+    if (!colour) return {};
     std::array<float, 2> jitter{(*eye.jitterNdc)[0] * width_ * .5f, -(*eye.jitterNdc)[1] * height_ * .5f};
     Constants k{};
+    k.compose = compose;
     k.width = width_;
     k.height = height_;
     k.clear = eye.foregroundClear;
@@ -145,7 +169,7 @@ GuideSample TemporalGuides::Draw(ID3D11Device *device, MevrSeams::DepthLayerFram
     c->UpdateSubresource(constants_.Get(), 0, nullptr, &k, 0, 0);
     auto *cb = constants_.Get();
     c->PSSetConstantBuffers(0, 1, &cb);
-    ID3D11ShaderResourceView *inputs[]{eye.worldCopy->view.Get(), eye.finalCopy->view.Get(),
+    ID3D11ShaderResourceView *inputs[]{compose ? world : whole, compose ? final : nullptr,
                                        history_[bank_].input.Get(), colour};
     c->PSSetShaderResources(0, 4, inputs);
     c->Draw(3, 0);

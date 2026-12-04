@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 82. A native DLSS 5 neural rendering (DLSS-NR) stage: is there a legitimate path? (blocker list and groundwork)
 
+**December 4 follow-up.** The signed Remix NR model is available locally. MEVR’s D3D12 discovery probe returned `0xBAD0000C` on the RTX 4090 with driver 591.86. The two native Miranda reference captures and the remaining visual gates are in [research 116](116-dlss-super-resolution-and-foveation.md#miranda-in-me2-and-me3--dlss-5-appearance-comparison).
+
 2026-11-21, lane NR1. Desk research only: public web pages, NVIDIA's public GitHub repositories read file by file through
 GitHub's web API (nothing cloned, no SDK, package, DLL or model downloaded), and our own code. Nothing run, nothing built.
 Follows [research/77](77-dlss5-neural-rendering.md) (what DLSS-NR is, the community projects, section 5's design sketch,

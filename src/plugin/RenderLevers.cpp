@@ -2865,6 +2865,9 @@ bool Install(hook::Context& init) {
     // taps come through sharePass's pass hooks above.
     if (!gSharePassReady && haveRender &&
         (vr::settings_file::Int(L"Stereo", L"submitDepth", 0, mevr::host::SettingsPath().c_str()) != 0 ||
+#if defined(MEVR_STEREO_NGX) && (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))
+         MevrSeams::DepthLayerWanted() ||
+#endif
          (vr::settings_file::Int(L"Vfx", L"on", 1, mevr::host::SettingsPath().c_str()) != 0 &&
           (vr::settings_file::Int(L"Vfx", L"dash", 1, mevr::host::SettingsPath().c_str()) != 0 ||
            vr::settings_file::Int(L"Vfx", L"bolt", 1, mevr::host::SettingsPath().c_str()) != 0))) &&

@@ -823,7 +823,7 @@ void PollEvents()
             else if (g_sessionState == XR_SESSION_STATE_STOPPING_VALUE)
             {
                 MELEVR::MevrBridge::QuestPacingStopped(); // [MEVR] restore temporary refresh before ending session
-#if defined(MEVR_LE1_NGX)
+#if defined(MEVR_STEREO_NGX)
                 MevrSeams::StereoDlssStopped();
 #endif
                 g_fn.endSession(g_session);
@@ -836,7 +836,7 @@ void PollEvents()
             {
                 MELEVR::MevrBridge::QuestPacingStopped(); // [MEVR]
                 g_mevrFrameSlot.Clear(); // [MEVR]
-#if defined(MEVR_LE1_NGX)
+#if defined(MEVR_STEREO_NGX)
                 MevrSeams::StereoDlssStopped();
 #endif
                 g_shutdown.store(true);
@@ -2497,7 +2497,7 @@ bool CopyStereoPassCaptureToEyes(bool mevrEffects, bool mevrRefuseFlatPair, [[ma
         ID3D11Texture2D* mevrLeft = left;
         ID3D11Texture2D* mevrRight = right;
         MevrSeams::FootageSources(g_context, &mevrLeft, &mevrRight, pairCount, g_mevrScreenThisFrame);
-#if defined(MEVR_LE1_NGX)
+#if defined(MEVR_STEREO_NGX)
         const bool timeWorld = onFootWorld && !sfrRelief && g_sfrPairFreshThisFrame && mevrMetricPair;
         if (timeWorld) MevrSeams::StereoDlssTiming(g_context,0);
         if (onFootWorld && !sfrRelief && g_sfrPairFreshThisFrame && mevrMetricPair && g_mevrPairRecord.mode == 2 &&
@@ -2511,6 +2511,7 @@ bool CopyStereoPassCaptureToEyes(bool mevrEffects, bool mevrRefuseFlatPair, [[ma
             frame.colour[0] = left;
             frame.colour[1] = right;
             frame.captureSequence = pairCount;
+            frame.exactMetricLatch = true;  // arm and source textures matched above
             for (int pass = 0; pass < 2; ++pass) {
                 const auto& p = g_mevrPairRecord.passes[pass];
                 frame.forwardUv[pass][0] = .5f + .5f * (p.p8 - p.jitterNdc[0]);
@@ -2539,7 +2540,7 @@ bool CopyStereoPassCaptureToEyes(bool mevrEffects, bool mevrRefuseFlatPair, [[ma
             if (warped != nullptr) src1 = warped;
         }
         CopyTextureToEyeFullFrame(eyeForPass1, src1, +convHalfU);   // pass1 = right-signed conv (ME2 pass-fixed)
-#if defined(MEVR_LE1_NGX)
+#if defined(MEVR_STEREO_NGX)
         if (timeWorld) MevrSeams::StereoDlssTiming(g_context,3);
 #endif
         g_mevrEffectsHold = false;   // [MEVR]
@@ -5085,7 +5086,7 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
         {
             D3D11_TEXTURE2D_DESC bbDesc = {};
             backBuffer->GetDesc(&bbDesc);
-#if defined(MEVR_LE1_NGX)
+#if defined(MEVR_STEREO_NGX)
             if (frontEndHold)
                 MevrSeams::StereoDlssPrewarm(g_context, g_session, backBuffer, g_eyes[0].width, g_eyes[0].height);
 #endif

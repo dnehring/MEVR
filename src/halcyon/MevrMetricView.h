@@ -29,7 +29,9 @@
 #include <Windows.h>
 
 #include <atomic>
+#include <array>
 #include <cmath>
+#include <cstring>
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
@@ -60,7 +62,63 @@ struct Plan
                          // symmetric window, 2 life-size with each eye's own frustum on the GPU matrix
     int pass0Eye = 0;    // the eye pass 0 renders (pass 1: the other)
     Pass passes[2];
+    std::uint64_t guideWorld = 0, guideDraw = 0;
+    std::array<float, 2> jitterNdc{};
 };
+
+// The game thread can be several views ahead of Present. Join the actual pair of
+// FViewInfo copies with the two raster writes from one Draw, including the eye origins.
+struct RasterView {
+    std::array<float,16> tvp{};
+    std::array<float,3> originOffset{};
+};
+struct RasterPair {
+    std::uint64_t draw = 0, world = 0;
+    int pass0Eye = 0;
+    unsigned mask = 0;
+    RasterView views[2];
+    std::array<float,2> jitter{}, forwardUv[2]{};
+};
+inline std::array<RasterPair,8> g_rasterPairs;
+inline std::mutex g_rasterMutex;
+inline std::uint64_t g_nextGuideDraw = 0; // under g_planMutex
+
+inline void RecordRaster(Plan const& plan, int pass, RasterView const& view) noexcept
+{
+    std::lock_guard<std::mutex> lock(g_rasterMutex);
+    auto& pair = g_rasterPairs[plan.guideDraw % g_rasterPairs.size()];
+    if (pair.draw != plan.guideDraw) pair = {};
+    pair.draw = plan.guideDraw;
+    pair.world = plan.guideWorld;
+    pair.pass0Eye = plan.pass0Eye;
+    pair.mask |= 1u << pass;
+    pair.views[pass] = view;
+    pair.jitter = plan.jitterNdc;
+    pair.forwardUv[pass] = {.5f + .5f * plan.passes[pass].p8, .5f - .5f * plan.passes[pass].p9};
+}
+
+inline bool MatchRaster(std::uint64_t world, int pass0Eye, RasterView const (&views)[2], RasterPair& out) noexcept
+{
+    std::lock_guard<std::mutex> lock(g_rasterMutex);
+    bool found = false;
+    for (auto const& pair : g_rasterPairs) {
+        if (!world || pair.mask != 3 || pair.world != world || pair.pass0Eye != pass0Eye) continue;
+        if (pair.views[0].tvp != views[0].tvp || pair.views[1].tvp != views[1].tvp ||
+            pair.views[0].originOffset != views[0].originOffset || pair.views[1].originOffset != views[1].originOffset) continue;
+        // Identical stationary renders may repeat. Their guide metadata must agree.
+        if (found && (pair.jitter != out.jitter || pair.forwardUv[0] != out.forwardUv[0] ||
+                      pair.forwardUv[1] != out.forwardUv[1])) return false;
+        out = pair;
+        found = true;
+    }
+    return found;
+}
+
+inline void ClearRasterPairs() noexcept
+{
+    std::lock_guard<std::mutex> lock(g_rasterMutex);
+    g_rasterPairs = {};
+}
 
 // What the Draw renders, as the renderer's own flags say at pass 0.
 enum class Frame : int
@@ -232,6 +290,12 @@ Plan const& Latch(bool replay, Frame frame, bool lifeSize, LogFn log) noexcept
         in.lifeSize = lifeSize;
         choice = ChooseLatch(in);
         t_latched = choice.plan;
+        if (t_latched.guideWorld && choice.source == Source::Published && t_latched.mode == 2) {
+            t_latched.guideDraw = ++g_nextGuideDraw;
+        } else {
+            t_latched.guideWorld = 0;
+            t_latched.jitterNdc = {};
+        }
         g_planLatched = t_latched;
         g_planLatchedAny = true;
     }
@@ -383,7 +447,8 @@ inline int ReadCpuWindow(std::uintptr_t sv, ViewFields const& f, float* tanH, fl
 // not zoomed). The CPU's projection and ViewProjection keep the renderer's symmetric window (culling, the HUD's projected
 // markers). After the last edit that rebuilds the products (the renderer's FOV fill) and before its [INVMAT] refresh.
 // Returns 1 written, 0 orthographic or not mode 2 (untouched), -1 fault. `orig`: the game's p8, p9, p11, p0, p5.
-inline int WriteEyeFrustum(std::uintptr_t sv, ViewFields const& f, Pass const& p, float zoom, float orig[5]) noexcept
+inline int WriteEyeFrustum(std::uintptr_t sv, ViewFields const& f, Pass const& p, float zoom, float orig[5],
+                           std::array<float,2> const& jitter, RasterView* raster) noexcept
 {
     __try
     {
@@ -399,9 +464,14 @@ inline int WriteEyeFrustum(std::uintptr_t sv, ViewFields const& f, Pass const& p
         // A frustum's tangents scaled by z: p0 and p5 divide by z, the off-centre terms (ratios of tangents) stay.
         P[0] = p.p0 / z * w;
         P[5] = p.p5 / z * w;
-        P[8] = p.p8 * w;
-        P[9] = p.p9 * w;
+        P[8] = (p.p8 + jitter[0]) * w;
+        P[9] = (p.p9 + jitter[1]) * w;
         Mul4x4(TVPM, TVM, P);
+        if (raster) {
+            std::memcpy(raster->tvp.data(), TVPM, sizeof(raster->tvp));
+            std::memcpy(raster->originOffset.data(), reinterpret_cast<void const*>(sv + f.preViewTranslation),
+                        sizeof(raster->originOffset));
+        }
         return 1;
     }
     __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
@@ -452,12 +522,14 @@ void ApplyEyeFrustum(std::uintptr_t sv, ViewFields const& f, Plan const& plan, b
             log("[MEVR-STEREO] the CPU window holds the eyes' frusta again: each eye's own frustum (mode 2)");
     }
     float orig[5] = {};
-    const int wrote = WriteEyeFrustum(sv, f, p, zoom, orig);
+    RasterView raster;
+    const int wrote = WriteEyeFrustum(sv, f, p, zoom, orig, plan.jitterNdc, plan.guideDraw ? &raster : nullptr);
     if (wrote <= 0)
     {
         if (wrote < 0) log("[MEVR-STEREO] eye frustum failed: SEH caught a fault");
         return;
     }
+    if (plan.guideDraw) RecordRaster(plan, pass, raster);
     const float w = (std::fabs(orig[2]) > 0.01f) ? orig[2] : 1.0f;
     const float cpuTanH = (std::fabs(orig[3]) > 1e-6f) ? w / orig[3] : 0.0f;
     const float cpuTanV = (std::fabs(orig[4]) > 1e-6f) ? w / orig[4] : 0.0f;

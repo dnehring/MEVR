@@ -227,6 +227,7 @@ struct PairLatch {
         // Why not, when not valid: 0 valid, 1 no left latched, 2 no render completed after it, 3 another snapshot's
         enum class Why : int { Valid = 0, NoLeft, NoRight, SequenceMismatch } why = Why::NoLeft;
     };
+    Pair PeekPair(std::uint64_t sequence) const;  // SR reads the pair before the eye copies
     // The frame's submit, its left colour from snapshot `sequence`: the pair, and the latch cleared for the next frame.
     Pair Submit(std::uint64_t sequence);
 };

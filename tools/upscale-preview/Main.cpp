@@ -9,6 +9,8 @@
 //                                          sharper than bilinear and not far from it (the mapping is right)
 //   mevr-upscale-preview --bench           also time one eye on this GPU: 2118x2160 -> 2824x2880 (0.75 of the
 //                                          PS VR2's eye), FSR against bilinear
+//   mevr-upscale-preview --fsr-reference input.png width height output.png
+//                                          apply the default FSR1 eye settings to a captured source frame
 //
 // PNGs: upscale-source.png (600x600), upscale-fsr.png and upscale-bilinear.png (800x800).
 
@@ -23,6 +25,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -357,6 +360,41 @@ double Bench(Gpu& gpu, bool fsr, int iterations) {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string_view(argv[1]) == "--fsr-reference") {
+        auto dimension = [](std::string_view text) {
+            int value = 0;
+            auto const end = text.data() + text.size();
+            auto const r = std::from_chars(text.data(), end, value);
+            return r.ec == std::errc{} && r.ptr == end && value > 0 && value <= 16384 ? value : 0;
+        };
+        if (argc != 6 || !dimension(argv[3]) || !dimension(argv[4])) {
+            std::fprintf(stderr, "usage: --fsr-reference input.png width height output.png\n");
+            return EXIT_FAILURE;
+        }
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        Image source;
+        std::string error;
+        if (!mevr::png::Read(argv[2], source.width, source.height, source.pixels, &error)) {
+            std::fprintf(stderr, "input PNG: %s\n", error.c_str());
+            return EXIT_FAILURE;
+        }
+        int const w = dimension(argv[3]), h = dimension(argv[4]);
+        Gpu gpu;
+        ComPtr<ID3D11ShaderResourceView> srv;
+        Target intermediate, output;
+        if (!Start(gpu) || !Upload(gpu, source, srv) || !MakeTarget(gpu, w, h, intermediate) || !MakeTarget(gpu, w, h, output)) {
+            std::fprintf(stderr, "could not prepare D3D11 reference targets\n");
+            return EXIT_FAILURE;
+        }
+        SetConstants(gpu, source.width, source.height, w, h, 0.5f);
+        RunFsr(gpu, srv.Get(), intermediate, output);
+        Image const result = Readback(gpu, output);
+        if (result.pixels.empty() || !mevr::png::Write(argv[5], w, h, result.pixels.data(), &error)) {
+            std::fprintf(stderr, "reference readback or PNG write failed: %s\n", error.c_str());
+            return EXIT_FAILURE;
+        }
+        return EXIT_SUCCESS;
+    }
     bool checkOnly = false, bench = false;
     fs::path folder = "upscale-preview";
     for (int i = 1; i < argc; ++i) {

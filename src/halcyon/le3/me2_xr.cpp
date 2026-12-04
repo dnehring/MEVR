@@ -4,6 +4,7 @@
 #include "../../core/vr/EyePublication.hpp" // [MEVR] image/pose publication receipts
 #include "../../core/vr/MetricStereo.hpp"   // [MEVR] life-size stereo's containment rule (research/30 section 9)
 #include "../../core/vr/QuestPacing.hpp"    // [MEVR] research/22 (T10): the waited/begun frame's ownership, ME1's
+#include "../MevrSequelUpscale.h"
 #include "../MevrMetricView.h"              // [MEVR] the plan published to calcview_hook.cpp, the latched routing
 #include "me2_xr.h"
 
@@ -626,6 +627,9 @@ void PumpEvents() noexcept
                 g_fn.endSession(g_session);
                 g_mevrFrameSlot.Clear();             // [MEVR] research/22: the waited/begun frame dies with the session
                 ResetAerHistory();
+#if defined(MEVR_STEREO_NGX)
+                ::MevrSeams::StereoDlssStopped();
+#endif
                 ::MevrSeams::OnSessionStopped(); // [MEVR] discard stale controller/view state
                 ME2VR::CalcViewHook::SetMevrCineScreen(false);
                 g_begun = false;
@@ -922,7 +926,7 @@ void MevrPublishView(const XrView& view) noexcept
 // MetricEyeFrustum asks for it (1, ME3's default since the owner's answer to question 17, 2026-11-17; the lamps' lens flares,
 // placed through the CPU's symmetric window, are kept on their lamps by the host's plugin/FlareWindow: research/
 // le3-flares-and-window.md). The same function as ME2's me2_xr.cpp (the trees' names agree) but for that choice.
-void MevrPlanStereo(const XrView views[2], bool trackingValid) noexcept
+std::uint64_t MevrPlanStereo(const XrView views[2], bool trackingValid, int gameMode) noexcept
 {
     ::MevrSeams::StereoPlanInput in;
     const bool screen = ME2VR::CalcViewHook::GetMevrCineScreen();
@@ -963,6 +967,7 @@ void MevrPlanStereo(const XrView views[2], bool trackingValid) noexcept
     ::MevrMetricView::Plan out;
     out.mode = plan.mode;
     out.pass0Eye = plan.pass0Eye;
+    MevrSequelUpscale::SetGuideWorld(out, gameMode, ME2VR::EngineProbe::ReadWorldIdentitySEH);
     for (int p = 0; p < 2; ++p)
     {
         for (int k = 0; k < 3; ++k) out.passes[p].offsetUU[k] = plan.passOffsetUU[p][k];
@@ -971,6 +976,7 @@ void MevrPlanStereo(const XrView views[2], bool trackingValid) noexcept
         for (int k = 0; k < 4; ++k) out.passes[p].tan[k] = plan.passTan[p][k];
     }
     ::MevrMetricView::Publish(out);
+    return out.guideWorld;
 }
 #endif
 
@@ -1576,6 +1582,7 @@ void RunFrame() noexcept
     int mevrDepthMode = 0, mevrDepthPass0Eye = 0;
     ID3D11Texture2D* mevrDepthColour[2] = {};   // AddRef'd there, released after the depth submit
     unsigned long long mevrDepthSeq = 0;
+    std::uint64_t mevrGuideWorld = 0;
 #endif
 
     // SBS this frame? The split bumps a counter each gameplay frame, but it can skip the odd present
@@ -2057,6 +2064,9 @@ void RunFrame() noexcept
         if (sc) sc->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&backbuffer));
         if (g_monoSwap != nullptr && backbuffer != nullptr && g_monoOwnership.MayAcquire())
         {
+#if defined(MEVR_STEREO_NGX)
+            if (ME2VR::D3DCapture::GetMevrFrontEnd()) MevrSequelUpscale::Prewarm(g_ctx, g_session, backbuffer, g_bbW, g_swapH, g_mevrRecommendedW, g_mevrRecommendedH);
+#endif
             uint32_t idx = 0;
             XrSwapchainImageAcquireInfo ai = {}; ai.type = XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO_VALUE;
             if (XrSucceeded(g_fn.acquireSwapchainImage(g_monoSwap, &ai, &idx)))
@@ -2318,7 +2328,8 @@ void RunFrame() noexcept
         {
             // FOV-FILL: widen the gameplay view to fill the headset (identical to AER/DIBR/stereo).
             ApplyFovFill(views);
-            MevrPlanStereo(views, sfrTrackingValid);   // [MEVR] life-size stereo: the next game frame's two passes
+            const int mevrGameMode = ME2VR::EngineProbe::ReadGameMode();
+            mevrGuideWorld = MevrPlanStereo(views, sfrTrackingValid, mevrGameMode);   // [MEVR] life-size stereo: the next game frame's two passes
             // What was RENDERED is what the mod declares - never reshape the submit FOV (ME2's regression).
             const float gh = ME2VR::CalcViewHook::GetGameHalfFovH();
             const float gv = ME2VR::CalcViewHook::GetGameHalfFovV();
@@ -2436,8 +2447,19 @@ void RunFrame() noexcept
                 // [MEVR] research/85: a remote shot on the 3D screen at half the game's rate (held copies; plugin/FootageHold)
                 ::MevrSeams::FootageSources(g_ctx, &leftSrc, &rightSrc, capSeq, mevrScreenNow);
                 const bool mevrEffects = !mevrScreenNow && !sfrLockedCine;   // [MEVR] research/86 9.12: not the 3D or a head-locked screen
-                CopyTextureToEyeFullFrame(swap ? 1 : 0, leftSrc,  +convPx, &uploadTag[swap ? 1 : 0], mevrEffects);
-                CopyTextureToEyeFullFrame(swap ? 0 : 1, rightSrc, -convPx, &uploadTag[swap ? 0 : 1], mevrEffects);
+                ID3D11Texture2D* eyeSources[2] = {leftSrc, rightSrc};
+#if defined(MEVR_STEREO_NGX)
+                bool const srWorld = mevrEffects && mevrLife && mevrPair.mode == 2 && stereoSource &&
+                    !g_sfrSourceTag.Held() && sfrTrackingValid && mevrGameMode == 0 && !ME2VR::Menu::IsOpen() &&
+                    leftSrc == pass0 && rightSrc == backbuffer;
+                if (srWorld) MevrSequelUpscale::PrepareEyeCopies(g_ctx, g_session, mevrGuideWorld, capSeq, swap ? 1 : 0,
+                                                               g_aerSwapW, g_aerSwapH, eyeSources);
+#endif
+                CopyTextureToEyeFullFrame(swap ? 1 : 0, eyeSources[0], +convPx, &uploadTag[swap ? 1 : 0], mevrEffects);
+                CopyTextureToEyeFullFrame(swap ? 0 : 1, eyeSources[1], -convPx, &uploadTag[swap ? 0 : 1], mevrEffects);
+#if defined(MEVR_STEREO_NGX)
+                if (srWorld) ::MevrSeams::StereoDlssTiming(g_ctx, 3);
+#endif
             }
 
             // [MEVR] Actual pass-zero/pass-one images on the shared stereo cinema screen.
@@ -3028,6 +3050,7 @@ void RunFrame() noexcept
         mevrDepth.colour[1] = mevrDepthColour[1];
         for (int e = 0; e < 2; ++e) { mevrDepth.eyeWidth[e] = g_aerSwapW; mevrDepth.eyeHeight[e] = g_aerSwapH; }
         mevrDepth.captureSequence = mevrDepthSeq;
+        mevrDepth.worldIdentity = mevrGuideWorld;
         ::MevrSeams::DepthLayerSubmit(mevrDepth, projViews);
         for (ID3D11Texture2D* t : mevrDepthColour) if (t) t->Release();
     }

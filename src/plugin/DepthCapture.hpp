@@ -85,6 +85,8 @@ extern char const* const kWorldAtForeground;
 void Install(bool on);
 
 struct EyeDepth {
+    bool copyColour = false; // sequels submit a render-target-only left capture and a live backbuffer
+    bool singleDepthComplete = false; // automatic depth selection proved one copy contains the whole eye
     core::Terms projection{}; // actual projection before multiplication by the translated view
     std::optional<std::array<float,2>> jitterNdc;
     std::optional<vr::motion_capture::View> renderView;
@@ -97,6 +99,8 @@ struct EyeDepth {
     int sceneClears = 0;                         // for the source line
 };
 struct FrameDepth {
+    bool matchedRasterPair = false;
+    std::array<std::array<float,2>,2> forwardUv{{{.5f,.5f},{.5f,.5f}}};
     bool both = false;          // both eyes' depth captured in this frame's render(s), fresh (core Facts::depthBothEyes)
     bool sizesMatch = false;    // core Facts::sizesMatch
     bool worldBoth = false;     // both eyes had a world copy (the 10 s line's count)
@@ -105,7 +109,8 @@ struct FrameDepth {
     core::Terms terms;
 };
 // The submit, before the gate: this frame's depth. `colour` the frame's colour[0]'s description (zero if none).
-FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC const& colour, std::uint64_t nowMs);
+FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC const& colour, std::uint64_t nowMs,
+                bool beforeEyeCopy = false);
 // The gate's per-game facts.
 bool HeldView(int gameMode);
 bool Gameplay(int gameMode);

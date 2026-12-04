@@ -415,9 +415,10 @@ void Install(bool on) {
     }
 }
 
-FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC const& colour, std::uint64_t nowMs) {
+FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC const& colour, std::uint64_t nowMs, bool) {
     Settings const& settings = CurrentSettings();
     FrameDepth fd;
+    fd.matchedRasterPair = frame.exactMetricLatch;
     fd.both = gPass[0].final && gPass[1].final && !gReplayFailed && nowMs - gCapturedMs <= kCaptureFreshMs;
     fd.sizesMatch = fd.both && gFinal[0].desc.Width == gFinal[1].desc.Width && gFinal[0].desc.Height == gFinal[1].desc.Height &&
                     (frame.colour[0] == nullptr || (colour.Width == gFinal[0].desc.Width && colour.Height == gFinal[0].desc.Height)) &&
@@ -425,6 +426,7 @@ FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC co
     fd.worldBoth = gPass[0].world && gPass[1].world;
     for (int pass = 0; pass < 2; ++pass) {
         EyeDepth& e = fd.pass[pass];
+        fd.forwardUv[pass] = {frame.forwardUv[pass][0], frame.forwardUv[pass][1]};
         e.projection = gPass[pass].projection;
         e.renderView = gPass[pass].renderView;
         e.jitterNdc = gPass[pass].jitterNdc;

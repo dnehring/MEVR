@@ -255,9 +255,43 @@ void TestEyeOffset() {
     }
 }
 
+void TestRasterPairMatch() {
+    mv::ClearRasterPairs();
+    auto p = Mode2Plan();
+    p.guideWorld = 421;
+    p.pass0Eye = 1;
+    p.jitterNdc = {.0004f, -.0006f};
+    mv::Publish(p);
+    mv::ViewFields f;
+    mv::RasterView actual[2];
+    mv::RasterPair found;
+    for (int pass = 0; pass < 2; ++pass) {
+        FakeView rendered(4, 4);
+        rendered.At(f.preViewTranslation)[0] = 30.f + pass;
+        auto const& plan = mv::Latch(pass != 0, mv::Frame::World, true, Log);
+        mv::ApplyEyeFrustum(rendered.Address(), f, plan, pass != 0, 1.f, Log);
+        std::memcpy(actual[pass].tvp.data(), rendered.At(f.translatedViewProj), sizeof(actual[pass].tvp));
+        std::memcpy(actual[pass].originOffset.data(), rendered.At(f.preViewTranslation), sizeof(actual[pass].originOffset));
+        CHECK(Near(actual[pass].tvp[8], p.passes[pass].p8 + p.jitterNdc[0]));
+        CHECK(Near(actual[pass].tvp[9], p.passes[pass].p9 + p.jitterNdc[1]));
+        if (!pass) CHECK(!mv::MatchRaster(421, 1, actual, found));
+    }
+    CHECK(mv::MatchRaster(421, 1, actual, found) && found.jitter == p.jitterNdc);
+    CHECK(Near(found.forwardUv[0][0], .5f + .5f * p.passes[0].p8));
+    CHECK(!mv::MatchRaster(422, 1, actual, found));
+    CHECK(!mv::MatchRaster(421, 0, actual, found));
+    actual[1].originOffset[0] += 1;
+    CHECK(!mv::MatchRaster(421, 1, actual, found));
+    actual[1].originOffset[0] -= 1;
+    mv::ClearRasterPairs();
+    CHECK(!mv::MatchRaster(421, 1, actual, found));
+}
+
 } // namespace
 
 int main() {
+    TestRasterPairMatch();
+
     TestChooseLatch();
     TestPublishAndLatch();
     TestEyeFrustum();
