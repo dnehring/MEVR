@@ -38,6 +38,9 @@ struct WalkOverride {
     // goes that world way, or straight at that place, whatever the head faces.
     std::optional<double> worldYawDeg;
     std::optional<std::pair<double, double>> worldTo;
+    // `mevr convo walk mark [s]`: straight at the scene's current place for Shepard (the walk-in's floor marker, gC.scenePlace),
+    // aimed again each tick as the scene moves it: a player following the markers, so a run measures what a player walks.
+    bool toMark = false;
 };
 WalkOverride gWalkOverride;  // `mevr convo walk <x> <y> [seconds] | off`: ME1's test aid, the stick without controllers
 bool WalkOverrideOn() {
@@ -88,7 +91,12 @@ cwalk::Trip WalkTrip(bool moment, std::uint32_t serial, double atS) {
 std::pair<double, double> WalkStick(vr::controllers::State const& pads, double headYawDeg, ue3::Vector const& from) {
     if (WalkOverrideOn()) {
         std::optional<double> world = gWalkOverride.worldYawDeg;
-        if (gWalkOverride.worldTo) {
+        if (gWalkOverride.toMark) {
+            if (!gC.scenePlace) return {0.0, 0.0};  // no marker (none yet, or he is there): stand
+            double const dx = gC.scenePlace->x - from.x, dy = gC.scenePlace->y - from.y;
+            if (std::hypot(dx, dy) < 30.0) return {0.0, 0.0};  // on the marker
+            world = std::atan2(dy, dx) * (180.0 / 3.14159265358979323846);
+        } else if (gWalkOverride.worldTo) {
             double const dx = gWalkOverride.worldTo->first - from.x, dy = gWalkOverride.worldTo->second - from.y;
             if (std::hypot(dx, dy) < 10.0) return {0.0, 0.0};  // there
             world = std::atan2(dy, dx) * (180.0 / 3.14159265358979323846);
@@ -335,6 +343,16 @@ std::optional<std::string> WalkConsole(std::string const& a) {
         if (first == "off") {
             gWalkOverride = {};
             return std::string("conversation world: the test stick let go");
+        }
+        if (first == "mark") {
+            float seconds = 30.0f;
+            in >> seconds;
+            seconds = std::clamp(seconds, 0.1f, 600.0f);
+            gWalkOverride = {};
+            gWalkOverride.toMark = true;
+            gWalkOverride.untilMs = GetTickCount64() + static_cast<std::uint64_t>(seconds * 1000.0f);
+            log::Info("conversation world: the test stick follows the scene's place for Shepard for {:.1f} s (mevr convo walk mark)", seconds);
+            return std::format("conversation world: the stick follows the scene's place for Shepard (the floor marker) for {:.1f} s", seconds);
         }
         if (first == "toward" || first == "to") {
             // A world-aimed push (lane RULES1's broken runs: the walk sent at a wall, a door, a ledge or a trigger by the set).

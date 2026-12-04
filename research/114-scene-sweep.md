@@ -503,5 +503,24 @@ player never walks, so every later place is measured from where he still stands;
 metres. Each conversation still opens with a cut ("where he stood isn't known": a loaded save, `worldAfterLoad`), and Shepard's
 body is hidden while his drawn head is 0.7 to 4.3 m from the eyes, which again is the player not walking.
 
-**Left:** in the headset, whether walking after the markers through this hall reads as walking with Anderson (the owner's); a
-run with a replayed walk to the markers (`make-walk-recording.py`) would measure the distances a player walks.
+**A player who follows the markers** (06:15 run, stretch `*-LE3-follow`; a new test verb, `mevr convo walk mark [s]`: the test
+stick aimed each tick at the scene's current place, `gC.scenePlace`, sent every 6 s by `follow-le3.ps1`, the wheels answered
+as before):
+
+| Conversation | Walked | Dips | Places judged at rest |
+|---|---|---|---|
+| `proear_elevator_v` | 47.2 m | 0 | 6.2, 8.0, 34.3, 22.3, 12.8 m walk-ins, then 1.4 and 0.9 m "where he stands" (caught up), 3.1 m |
+| `proear_trial_m` | 7.1 m | 0 | 4.1, 7.7, 5.8, 2.1 m walk-ins |
+
+The door's dip of the standing run is gone (a player who keeps up never has a door between him and the next place), the
+walk audit found no wall, ledge, trigger or drop on the 47 m (`walkThroughWall 0`, `walkOffLedge 0`), and the hall ended in
+its authored formation round Anderson ("an audience facing SFXStuntActor_1 ... nobody moved"). What is still off: Shepard's
+drawn head is more than 0.3 m from the player's eyes for 42.7 s of 66.7 (the elevator) and 44.4 s of 74.9 (the trial walk;
+`gapOverS`), so his body is hidden for the player most of the walk (the head drive's fallback). The view itself stays on the
+body the mod keeps (`eyeOffS 0.0`); the drawn head is elsewhere. Not his move track: `OnMoveTrack` withholds every
+one of his asks while the scene is placed (his 1,659; the hook's 63,221 calls are every actor's). Unknown what carries the
+head (an animation's root motion, the pin's lag behind a walk, the head bone's pose) **[verify]**: the scene trail records the
+scene's people, not Shepard, so the next step is his head bone, pawn and pin in the trail per tick, then withhold what moves it.
+
+**Left:** in the headset, whether walking after the markers through this hall reads as walking with Anderson (the owner's);
+the body hidden through the scene's walk (above).
