@@ -1079,4 +1079,7 @@ keep "first person until the acted-on line", then the 3D screen.
   near shots, no player track): ME1 58 cutscenes (14 min), ME2 166 (27 min), ME3 546 (148 min; the sequels' Shepard binding is
   undercounted, so these are upper bounds). In every log on the dev machine on 2026-12-04 no cutscene reached the no-track step
   (the sequels' 53 cutscenes not from the player's view were load transitions), so it is unit-tested and built, not yet seen in
-  the game.
+  the game. The census's "no track" is wider than the run time's: Feros's geth intro (ME1, `John02_93`) is on its list, but the
+  script teleports Shepard as it starts, which the moment rule counts as his move, so it was held in first person with the key
+  off and on alike (research/114 section 10.4). The counts are upper bounds on every game. ME1's console: `mevr convo watch
+  on|off|auto`.

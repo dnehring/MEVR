@@ -370,3 +370,11 @@ presence table (ME2 109, ME3 156: Shepard never placed, now `worldNoPlace = pres
 the line), ME1's 13 set pieces and remote shots (the owner's), and cutscenes with no track for Shepard (now `worldWatch`).
 The owner's headset decides the two new keys; ME3's prologue (`proear_*`) under `worldAfterLoad` is the owner's to see (no
 script reaches it).
+
+**`worldWatch` in the game, ME1** (2026-12-04 01:50-01:54, fake headset, `John02_93`: Feros's geth intro, a no-track flavour
+cutscene by the census; `mevr convo watch off`, then `on`, one launch): the same both times, `moment: a walk of Shepard's, 10 s;
+walked 0.0 m, carried 5.0 m, 1 dips` (`a dip from black ...: the script moved Shepard to another place`). The script teleports
+Shepard as the cutscene starts, and the moment rule counts a teleport as his move, so ME1 already held it in first person and
+`worldWatch` never came into it. The census's "no track" (no move track and no animation keys for the player's group) is not
+the run-time rule's (no track moved him, no teleport, before 6 s or the scene's own camera), so the counts above are an upper
+bound on ME1 too; the cutscenes `worldWatch` reaches are those where nothing at all moves Shepard.

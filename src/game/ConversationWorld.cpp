@@ -258,6 +258,7 @@ unsigned gMomentsWatched = 0;  // cutscenes with no track for Shepard held in fi
 bool gActedOnDeclined = false;
 // A remote shot (research/69 item 46): a cutscene filmed somewhere the player is not stays on the 3D screen until it ends.
 bool gRemoteDeclined = false;
+std::optional<bool> gWatchOverride;   // `mevr convo watch on|off|auto` over [Cinematics] worldWatch
 std::optional<bool> gRemoteOverride;  // `mevr convo remote screen|follow|auto` over [Cinematics] worldRemoteShots
 unsigned gRemoteMoments = 0;
 
@@ -611,7 +612,7 @@ void RefreshSettings() {
         s.momentCarry = w == "carry";
         s.momentView = w == "view";
     }
-    s.watch = number("worldWatch", 0.0f, 0.0f, 1.0f) != 0.0f;
+    s.watch = gWatchOverride.value_or(number("worldWatch", 0.0f, 0.0f, 1.0f) != 0.0f);
     if (auto const text = ini::Get(loaded.file, "Cinematics", "worldBody")) {
         s.bodyWithPlayer = ini::Lower(ini::Trim(*text)) != "hidden";
     }
@@ -9923,6 +9924,23 @@ std::string Command(std::string const& rest) {
         }
         return std::format("convo: audit {{\"name\": \"{}\", \"seconds\": {:.1f}, \"world\": {}, \"audit\": {}}}", JsonText(gC.name),
             Seconds(), gC.world ? "true" : "false", gC.world ? AuditJson() : std::string("null"));
+    }
+    if (verb == "watch") {
+        // `mevr convo watch on|off|auto`: a cutscene with no track for Shepard watched in first person ([Cinematics] worldWatch).
+        std::string w;
+        words >> w;
+        if (w == "on" || w == "off") {
+            gWatchOverride = w == "on";
+        } else if (w == "auto") {
+            gWatchOverride.reset();
+        } else if (!w.empty()) {
+            return "usage: mevr convo watch [on | off | auto]";
+        }
+        gSettingsMs = 0;
+        RefreshSettings();
+        return std::format("convo: worldWatch {} ({}): a cutscene with no track for Shepard {} ({} watched so far)",
+            gSettings.watch ? "on" : "off", gWatchOverride ? "mevr convo watch" : "[Cinematics] worldWatch",
+            gSettings.watch ? "watched in first person where the player stands" : "on the 3D screen", gMomentsWatched);
     }
     if (verb == "remote") {
         // A remote shot (research/69 item 46): `mevr convo remote screen|follow|auto` (auto: [Cinematics] worldRemoteShots).
