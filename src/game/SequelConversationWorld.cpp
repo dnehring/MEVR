@@ -301,6 +301,7 @@ bool TrackMovedLately(void const* actor, std::uint64_t withinMs) {
 // audit (lane RULES1). One measure for the three games since lane WALK2 (core/vr/WalkGuard).
 using WalkStats = cw::WalkStats;
 std::string WalkSummary(WalkStats const& w, char const* what, std::uint32_t serial);  // (SequelWalk.inc)
+std::string LooksJson(std::uint32_t serial);  // the live audit's looks meant for the player (below)
 
 struct Conversation {
     bool on = false;             // in the conversation mode with the world asked for
@@ -2272,7 +2273,7 @@ std::string WriteStance(std::string const& tag, bool moment) {
         "\"player\": {{\"at\": {}, \"yaw\": {:.0f}, \"eyes\": {}, \"eyesDrawn\": {}, \"bodyFromEyesM\": {}, \"detached\": {}, "
         "\"bodyHiddenBy\": {}, \"headDrive\": {}, \"armsScene\": {}, \"sceneHands\": {}, \"sceneAction\": {}, \"turnedDeg\": {:.0f}, \"boundary\": {}, \"boundaryM\": {:.2f}, \"floor\": {:.0f}, \"eyesTarget\": {}, \"sceneWants\": {}, "
         "\"steering\": false, \"armIk\": \"{}\", \"hands\": {}, \"bodyDrawnAgoS\": {}, \"nearPlane\": {:.0f}, \"walk\": {}}},\n"
-        "\"people\": [{}],\n\"others\": [{}],\n\"circle\": {},\n\"motion\": {},\n\"ahead\": {{\"now\": [], \"later\": []}}}}\n",
+        "\"people\": [{}],\n\"others\": [{}],\n\"circle\": {},\n\"motion\": {},\n\"looks\": {},\n\"ahead\": {{\"now\": [], \"later\": []}}}}\n",
         JsonText(name), moment ? gM.serial : gC.serial, JsonText(tag), seconds, moment ? std::string("null") : CircleAuthoredJson(),
         moment ? "moment" : cw::Name(gC.opening), start, entry, gCutSerial,
         P3(held), YawDeg(facing), P3(eyes), gDrawnEyes ? "true" : "false",
@@ -2283,7 +2284,7 @@ std::string WriteStance(std::string const& tag, bool moment) {
         !moment && gC.sceneWantsShepard ? P3(V(gC.sceneWants)) : std::string("null"), JsonText(arm_ik::Status().substr(0, 40)),
         arm_ik::HandsJson(), bodyDrawnAgo ? std::format("{:.2f}", std::min(*bodyDrawnAgo, 600.0)) : std::string("null"),
         moment ? -1.0f : gDrawnNear, WalkJson(moment), people, others, moment ? std::string("null") : CircleJson(pawn),
-        moment ? std::string("null") : ContinuityRecordJson());
+        moment ? std::string("null") : ContinuityRecordJson(), moment ? std::string("null") : LooksJson(gC.serial));
     wchar_t buffer[MAX_PATH] = {};
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH) == 0) return "stance: no LOCALAPPDATA";
     std::filesystem::path const folder = std::filesystem::path(buffer) / L"MEVR" / L"stances";
@@ -2390,7 +2391,8 @@ struct SceneAudit {
         bool AxisUnknown() const { return n >= 10 && band * 5 >= n * 4; }
     };
     std::map<void const*, Face> faces;
-    cw::EyeHeightAudit eye;      // the eyes over the floor traced under them against the player's (ME1's eye-height rule)
+    cw::LookAudit looks;         // the looks meant for the player, judged per look (cw::LookAuditSample, research/110 section 13)
+    cw::EyeHeightAudit eye;     // the eyes over the floor traced under them against the player's (ME1's eye-height rule)
     bool eyeUnmeasuredLogged = false;  // (why the rule could not measure: logged once a scene)
     std::string tripped;
 };
@@ -2469,6 +2471,7 @@ void AuditStep(ue3::Object* controller, ue3::Object* pawn, std::vector<ue3::Obje
     ue3::Object* const conversationPlayer = ConversationPlayer(gC.controller);
     ue3::Object* const eyesTarget = gEyesState.target.Live();
     double const holdYaw = YawDeg(gC.facing) - gC.turnedDeg;
+    std::vector<cw::LookSample> looks;
     for (ue3::Object* const actor : people) {
         if (actor == nullptr || actor == pawn || actor == conversationPlayer || !ue3::runtime::IsAlive(actor) || !IsPerson(actor) ||
             gActorHiddenRead.ReadBool(actor).value_or(false)) {
@@ -2503,13 +2506,16 @@ void AuditStep(ue3::Object* controller, ue3::Object* pawn, std::vector<ue3::Obje
         }
         LookNow const look = LookOf(actor);
         bool const atShepard = look.target != nullptr && (look.target == pawn || look.target == conversationPlayer);
-        if (!atShepard && !(look.target != nullptr && look.target == eyesTarget)) continue;
+        bool const meant = atShepard || (look.target != nullptr && look.target == eyesTarget);
+        looks.push_back({reinterpret_cast<std::uintptr_t>(actor), name, meant,
+            pose ? std::optional<double>(AngleDeg(pose->axis[kFaceAxis], eyes - pose->at)) : std::nullopt});
+        if (!meant) continue;
         if (atShepard && gap >= 50.0) {
             gAudit.lookAtBodyS += dt;
             if (gAudit.lookAtBodyS >= 0.3) trip("look-at-body", std::format("{}'s look target is Shepard with his head {:.2f} m from the player's eyes", name, gap / 100.0));
         }
         if (pose) {
-            double const off = AngleDeg(pose->axis[kFaceAxis], eyes - pose->at);
+            double const off = *looks.back().offDeg;
             SceneAudit::Face& f = gAudit.faces[actor];
             f.sum += off;
             ++f.n;
@@ -2518,6 +2524,12 @@ void AuditStep(ue3::Object* controller, ue3::Object* pawn, std::vector<ue3::Obje
             f.band += off >= 80.0 && off <= 100.0 ? 1 : 0;
         }
     }
+    cw::LookAuditSample(gAudit.looks, at, looks);
+}
+
+// The looks so far of the scene `serial` (the stance records' and the summary's `looks`), else null.
+std::string LooksJson(std::uint32_t serial) {
+    return gAudit.serial == serial && serial != 0 ? cw::LookAuditJson(gAudit.looks) : std::string("null");
 }
 
 void AuditWalkTrip(bool moment, std::uint32_t serial, char const* rule, std::string const& detail, double atS) {
@@ -2560,13 +2572,14 @@ std::string AuditJson() {
                        "\"sampledS\": {:.1f}, \"sightCheckedS\": {:.1f}, \"personUndrawnS\": {:.1f}, \"personUndrawn\": \"{}\", "
                        "\"nearOverS\": {:.1f}, \"nearMax\": {:.0f}, \"walkAuditedM\": {:.2f}, \"walkThroughWall\": {}, \"walkWallBy\": \"{}\", "
                        "\"walkOffLedge\": {}, \"walkLedgeM\": {:.2f}, \"walkAcrossTrigger\": {}, \"walkTriggerBy\": \"{}\", \"walkEyesOverDrop\": {}, "
-                       "\"walkEyesDropM\": {:.2f}, \"eyeCheckedS\": {:.1f}, \"eyeOffS\": {:.1f}, \"eyeOffMaxM\": {:.2f}, {}, \"tripped\": \"{}\"}}",
+                       "\"walkEyesDropM\": {:.2f}, \"eyeCheckedS\": {:.1f}, \"eyeOffS\": {:.1f}, \"eyeOffMaxM\": {:.2f}, {}, \"looks\": {}, "
+                       "\"tripped\": \"{}\"}}",
         gAudit.gapMaxM, gAudit.gapOverS, gAudit.lookAtBodyS, total.n != 0 ? total.sum / total.n : 0.0, total.maxDeg, total.over35, total.n,
         unknown, gAudit.speakerBehindS, gAudit.closeMinM, gAudit.sampledS, gAudit.sightCheckedS, gAudit.personUndrawnS,
         JsonText(gAudit.personUndrawn), gAudit.nearOverS, gAudit.nearMax, gC.walk.audit.auditedUnits / 100.0, gC.walk.audit.wall,
         JsonText(gC.walk.audit.wallBy), gC.walk.audit.ledge, gC.walk.audit.ledgeUnits / 100.0, gC.walk.audit.trigger,
         JsonText(gC.walk.audit.triggerBy), gC.walk.audit.eyesDrop, gC.walk.audit.eyesDropUnits / 100.0, gAudit.eye.checkedS, gAudit.eye.offS,
-        gAudit.eye.offMaxM, ContinuityAuditFields(), gAudit.tripped);
+        gAudit.eye.offMaxM, ContinuityAuditFields(), cw::LookAuditJson(gAudit.looks), gAudit.tripped);
 }
 
 // The test hides (`mevr convo hide`), each tick of a held scene: hidden while switched on, shown again when off.

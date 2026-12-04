@@ -1088,6 +1088,23 @@ void TestCircle() {
         std::vector<int> const kept = cw::AssignSpots({{-50.0, 160.0, 0.0}, {-50.0, -160.0, 0.0}}, squad);
         CHECK(kept.size() == 2 && kept[0] == 0 && kept[1] == 1);
     }
+    // The squad's step-up (Tali's re-introduction, ME2 2026-12-03): the player at the origin, the focus 3 m along +X; Jacob 161 deg
+    // and Miranda 146 deg round step up past 120; one at the shoulder (90) and the formation's own spots (about 106) do not, so a
+    // squadmate the step-up walked never asks again.
+    {
+        cw::Vec3 const me{0.0, 0.0, 0.0}, focus{300.0, 0.0, 0.0};
+        auto const at = [](double deg, double m) {
+            return cw::Vec3{std::cos(deg / 57.29577951308232) * m * 100.0, std::sin(deg / 57.29577951308232) * m * 100.0, 0.0};
+        };
+        CHECK(cw::SquadStepsUp(me, focus, at(-161.0, 1.3), 120.0));
+        CHECK(cw::SquadStepsUp(me, focus, at(146.0, 1.1), 120.0));
+        CHECK(!cw::SquadStepsUp(me, focus, at(90.0, 1.5), 120.0));
+        CHECK(std::abs(cw::OffFocusDeg(me, focus, at(-161.0, 1.3)) - 161.0) < 0.01);
+        for (cw::FormationSpot const& spot : cw::SquadFormation(me, focus, 2, 170.0, 50.0, 7u)) {  // a squad is two in every game
+            CHECK(!cw::SquadStepsUp(me, focus, spot.at, 120.0));
+        }
+        CHECK(!cw::SquadStepsUp(me, focus, me, 120.0));  // on the player's own place: no bearing, no step
+    }
     CHECK(cw::AssignSpots({}, squad).empty());
     // Walkers set off one after another.
     CHECK(cw::StaggerSeconds(0, s) == 0.0 && Close(cw::StaggerSeconds(2, s), 1.2));
@@ -2108,6 +2125,121 @@ void TestClearOfWay() {
     }
     CHECK(std::string_view(cw::Name(cw::InWay::Between)) == "between you and a speaker");
 }
+
+// The looks at the player judged per look (research/110 section 13): a turn is judged by whether and when it arrives, not by where a
+// sample happened to catch it.
+void TestLookAudit() {
+    double const dt = 0.1;
+    // One person's look from `from` s to `to` s, its face's angle off the eyes by the time since the look began; then not meant.
+    auto play = [&](cw::LookAudit& a, double from, double to, auto offAt, std::uintptr_t who = 1) {
+        for (double t = from; t < to - 1e-9; t += dt) {
+            cw::LookSample const s{who, "Miranda", true, offAt(t - from)};
+            cw::LookAuditSample(a, t, std::span<cw::LookSample const>(&s, 1));
+        }
+        cw::LookSample const end{who, "Miranda", false, 10.0};
+        cw::LookAuditSample(a, to, std::span<cw::LookSample const>(&end, 1));
+    };
+    auto turning = [](double fromDeg, double degPerS) { return [=](double t) { return std::max(5.0, fromDeg - degPerS * t); }; };
+    auto one = [](cw::LookAudit const& a) { return cw::LookAuditLooks(a); };
+
+    // Lazarus's two stagings: the same quick turn from 75 or from 38 degrees is the same verdict (the snapshots read 75 and 38).
+    for (double const from : {75.0, 38.0}) {
+        cw::LookAudit a;
+        play(a, 53.0, 57.0, turning(from, 90.0));
+        auto const looks = one(a);
+        CHECK(looks.size() == 1 && looks[0].verdict == cw::LookVerdict::Settled && !looks[0].open);
+        CHECK(std::abs(looks[0].fromDeg - from) < 1e-9 && looks[0].settleS > 0.0 && looks[0].settleS <= looks[0].allowedS);
+        CHECK(looks[0].who == "Miranda" && std::abs(looks[0].startS - 53.0) < 1e-9 && std::abs(looks[0].durationS - 3.9) < 1e-6);
+    }
+    // A slow turn: 110 degrees at 30 deg/s reaches the eyes after 3 s, its turn allows 0.5 + 90 / 45 = 2.5 s.
+    {
+        cw::LookAudit a;
+        play(a, 10.0, 15.0, turning(110.0, 30.0));
+        auto const looks = one(a);
+        CHECK(looks.size() == 1 && looks[0].verdict == cw::LookVerdict::Slow);
+        CHECK(std::abs(looks[0].allowedS - 2.5) < 1e-9 && looks[0].settleS > 2.9 && looks[0].settleS < 3.15);
+    }
+    // ME2's audit set (2026-12-03): Tali's face 22 degrees off came on in 0.7 s (its turn allows 0.54): no turn to make, settled.
+    // Jacob's from 109 degrees still turning (at 41) when the 2.7 s look ended: short, not off. Wilson's held at 114 (his gun pose)
+    // for 3 s: it never turned toward the player, off.
+    {
+        cw::LookAudit tali, jacob, wilson;
+        play(tali, 0.0, 2.0, [](double t) { return t < 0.7 ? 22.0 : 10.0; });
+        play(jacob, 0.0, 2.7, turning(109.0, 26.0));
+        play(wilson, 0.0, 3.0, [](double) { return 114.0; });
+        CHECK(one(tali).size() == 1 && one(tali)[0].verdict == cw::LookVerdict::Settled && one(tali)[0].settleS > one(tali)[0].allowedS);
+        CHECK(one(jacob).size() == 1 && one(jacob)[0].verdict == cw::LookVerdict::Short && one(jacob)[0].nearestDeg > 35.0);
+        CHECK(one(wilson).size() == 1 && one(wilson)[0].verdict == cw::LookVerdict::Off && one(wilson)[0].awayS < 1.0);
+    }
+    // Never on the eyes: 60 degrees for 3 s is off; 28 degrees is near (no finding, the snapshots' 35); ended in 0.5 s at 70: short.
+    {
+        cw::LookAudit off, near, cut;
+        play(off, 0.0, 3.0, [](double) { return 60.0; });
+        play(near, 0.0, 3.0, [](double) { return 28.0; });
+        play(cut, 0.0, 0.5, [](double t) { return 100.0 - 60.0 * t; });
+        CHECK(one(off).size() == 1 && one(off)[0].verdict == cw::LookVerdict::Off && std::abs(one(off)[0].nearestDeg - 60.0) < 1e-9);
+        CHECK(one(off)[0].awayS >= 1.0);  // 1.5 s past 35 degrees after its 1.39 s turn's time
+        CHECK(one(near).size() == 1 && one(near)[0].verdict == cw::LookVerdict::Near);
+        CHECK(one(cut).size() == 1 && one(cut)[0].verdict == cw::LookVerdict::Short);
+    }
+    // Settled, then the face turned away while the look still held: 1.2 s past 35 degrees drifted; 0.6 s did not.
+    for (double const away : {1.2, 0.6}) {
+        cw::LookAudit a;
+        play(a, 0.0, 4.0, [&](double t) { return t < 1.0 ? 5.0 : t < 1.0 + away ? 50.0 : 5.0; });
+        auto const looks = one(a);
+        CHECK(looks.size() == 1 && looks[0].settleS == 0.0);
+        CHECK(looks[0].verdict == (away > 1.0 ? cw::LookVerdict::Drifted : cw::LookVerdict::Settled));
+        CHECK(away < 1.0 || std::abs(looks[0].driftMaxDeg - 50.0) < 1e-9);
+    }
+    // A gap (a cut's settle) ends the look at its last sample; the next sample begins another.
+    {
+        cw::LookAudit a;
+        for (double t = 0.0; t < 1.0 - 1e-9; t += dt) {
+            cw::LookSample const s{7, "Jacob", true, 5.0};
+            cw::LookAuditSample(a, t, std::span<cw::LookSample const>(&s, 1));
+        }
+        cw::LookSample const after{7, "Jacob", true, 80.0};
+        cw::LookAuditSample(a, 2.5, std::span<cw::LookSample const>(&after, 1));
+        auto const looks = one(a);
+        CHECK(looks.size() == 2 && !looks[0].open && looks[1].open && std::abs(looks[0].durationS - 0.9) < 1e-6);
+        CHECK(looks[0].verdict == cw::LookVerdict::Settled && looks[1].verdict == cw::LookVerdict::Short);  // just begun
+    }
+    // Two people; one missing from a sample (hidden, gone): only theirs ends. Open looks are judged as if they ended now.
+    {
+        cw::LookAudit a;
+        cw::LookSample both[2] = {{1, "Wilson", true, 90.0}, {2, "Jacob", true, 90.0}};
+        for (double t = 0.0; t < 3.0 - 1e-9; t += dt) cw::LookAuditSample(a, t, both);
+        cw::LookAuditSample(a, 3.0, std::span<cw::LookSample const>(&both[1], 1));
+        auto const looks = one(a);
+        CHECK(looks.size() == 2);
+        auto const wilson = std::find_if(looks.begin(), looks.end(), [](cw::LookResult const& l) { return l.who == "Wilson"; });
+        auto const jacob = std::find_if(looks.begin(), looks.end(), [](cw::LookResult const& l) { return l.who == "Jacob"; });
+        CHECK(wilson != looks.end() && !wilson->open && wilson->verdict == cw::LookVerdict::Off);
+        CHECK(jacob != looks.end() && jacob->open && jacob->verdict == cw::LookVerdict::Off);
+        std::string const json = cw::LookAuditJson(a);
+        CHECK(json.find("\"judged\": 2") != std::string::npos && json.find("\"off\": 2") != std::string::npos);
+        CHECK(json.find("\"who\": \"Wilson\"") != std::string::npos && json.find("\"verdict\": \"off\"") != std::string::npos);
+    }
+    // No face at a look's first sample: it begins at the first sample with one. Past maxLooks: counted, not kept.
+    {
+        cw::LookAudit a;
+        cw::LookSample const faceless{3, "Hanar", true, std::nullopt};
+        cw::LookAuditSample(a, 0.0, std::span<cw::LookSample const>(&faceless, 1));
+        CHECK(cw::LookAuditLooks(a).empty());
+        cw::LookAuditLimits few;
+        few.maxLooks = 2;
+        cw::LookAudit many;
+        for (int i = 0; i < 4; ++i) {
+            cw::LookSample const on{3, "Kaidan", true, 5.0};
+            cw::LookSample const offLook{3, "Kaidan", false, 5.0};
+            cw::LookAuditSample(many, i * 1.0, std::span<cw::LookSample const>(&on, 1), few);
+            cw::LookAuditSample(many, i * 1.0 + 0.1, std::span<cw::LookSample const>(&offLook, 1), few);
+        }
+        CHECK(many.done.size() == 2 && many.dropped == 2);
+        CHECK(cw::LookAuditJson(many, few).find("\"dropped\": 2") != std::string::npos);
+    }
+    CHECK(std::string_view(cw::Name(cw::LookVerdict::Drifted)) == "drifted");
+}
 } // namespace
 
 int RunConversationWorldTests() {
@@ -2138,6 +2270,7 @@ int RunConversationWorldTests() {
     TestLatest();
     TestSequelWalk();
     TestClearOfWay();
+    TestLookAudit();
     std::printf("conversation world tests: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }

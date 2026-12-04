@@ -18,7 +18,8 @@ each held conversation's end (`conversation world: summary {...}`), so their ses
   body-strayed Shepard's head bone more than 0.8 m from the player's view (the summary's "eyeToViewM")
   audit:<rule> the mod's own audit of the scene tripped a rule (research/69 "Auditing scenes by rule", the summary's "audit":
                eyes-off-body, look-at-body, too-close, speaker-behind), and faces of looks meant for the player 35 degrees
-               or more off the eyes in more than a quarter of the samples (audit:face-off-you)
+               or more off the eyes in more than a quarter of the samples (audit:face-off-you; since 2026-12-03 judged per
+               look: a look that never reached the eyes or turned off them, and audit:face-slow, one that came late)
   walk-paused  a scripted walk paused for the player (worldWalkAlong), how often and how long
 
 The owner's notes after a headset session name these in his own words; this names them from the logs, the same way for
@@ -200,7 +201,19 @@ def judge(mod, halcyon=()):
                              f"{audit.get('poseJumpPlace', 0)}, the pose {audit.get('poseJumpPose', 0)}; the first {audit.get('poseJumpWho', '?')} "
                              f"{audit.get('poseJumpWhat', '?')} at {audit.get('poseJumpAtS', -1):.1f} s)",
             }.get(rule, rule)))
-        if audit.get('faceSamples', 0) >= 10 and audit.get('faceOver35', 0) * 4 > audit['faceSamples']:
+        looks = audit.get('looks') if isinstance(audit.get('looks'), dict) else None
+        if looks is not None:  # judged per look (since 2026-12-03, research/110 section 13): a turn judged by whether it arrives
+            gone = [lk for lk in looks.get('list', []) if lk.get('verdict') in ('off', 'drifted')]
+            slow = [lk for lk in looks.get('list', []) if lk.get('verdict') == 'slow']
+            if gone:
+                found.append(('audit:face-off-you', f"{len(gone)} of {looks.get('judged', 0)} looks meant for you never reached your eyes "
+                              f"or turned off them (" + ', '.join(f"{lk.get('who', '?')} at {lk.get('startS', 0):.1f} s {lk.get('verdict')}"
+                                                                  for lk in gone[:4]) + ")"))
+            if slow:
+                found.append(('audit:face-slow', f"{len(slow)} of {looks.get('judged', 0)} looks meant for you came onto your eyes later "
+                              f"than their turn allows (" + ', '.join(f"{lk.get('who', '?')} {lk.get('settleS', 0):.1f} s for "
+                                                                      f"{lk.get('fromDeg', 0):.0f} deg" for lk in slow[:4]) + ")"))
+        elif audit.get('faceSamples', 0) >= 10 and audit.get('faceOver35', 0) * 4 > audit['faceSamples']:
             found.append(('audit:face-off-you', f"faces of looks meant for you 35 degrees or more off your eyes in {audit['faceOver35']} of "
                           f"{audit['faceSamples']} samples (mean {audit.get('faceOffMeanDeg', 0):.0f}, at most {audit.get('faceOffMaxDeg', 0):.0f})"))
         if s['kind'] == 'moment' and s.get('walkPauses'):

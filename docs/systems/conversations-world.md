@@ -264,7 +264,15 @@ a lane brief. This file is the long form behind it.
   (`conversation-stance.py --findings`, `--baseline-write|--baseline-compare <file>`; ctest `mevr-scene-audit`), the regression
   set `tools/conversation-audit.ps1` (`conversation-audit-set.json`, baseline `conversation-audit-baseline.json`), and the same
   rules live in every scene (`StepAudit`: `convo: audit: <rule>` once, the summary's `audit`; faces per person, a head
-  whose axis is no face, a hanar's, left out as `faceAxisUnknown`; "behind" against the facing the scene gave, without the
+  whose axis is no face, a hanar's, left out as `faceAxisUnknown`; **faces judged per look** since 2026-12-03 (research/110
+  section 13: a record caught a turn wherever it was, Miranda 38 or 75 degrees by the staging): one core for the three games,
+  `cw::LookAuditSample` at the audit's 10 Hz follows each look meant for the player from its first sample to its last and judges
+  it settled, slow (from past 35 degrees, on the eyes later than its turn's time: 0.5 s plus the turn at 45 deg/s), drifted (on,
+  then past 35 degrees for a second while it held), off (never on: past 35 degrees for a second after its turn's time, or less
+  than half its turn made in that time), near (within 35, never within 20) or short (ended in its turn's time, or still turning);
+  the records' and the summary's `looks`,
+  `scene_audit`'s `face-off-you` (off, drifted) and `face-slow` (minor), the baseline's `looksOff` count, and a staging note beside a
+  regression whose people stood elsewhere than in the baseline's play; "behind" against the facing the scene gave, without the
   right stick's turns; `conversation-session.py` lists them); the records carry
   `player.eyes`, `bodyFromEyesM`, and `conversation-stance.py --audit` tabulates looks at the player against looks at his body;
   `conversation-from-save.ps1 -Lines N` (a stance per line), `-TurnAt N` (`mevr convo turn <deg>`); **a staged scene's
@@ -582,6 +590,18 @@ player (`cw::SquadFormation`, 1.7 m out, 0.5 m back, facing the owner) when the 
 instead of staying behind the player; log `conversation world: squad: <who>'s walk into the ring was refused by the AI at once: it
 walks N m to its side beside you instead (worldSquadFallback ...)`, the squad's console line counts them.
 
+**The squad's step-up, an option off by default** (the owner, 2026-12-03, research/110 section 13.5: Tali's re-introduction, an
+authored formation kept because "this wasn't a friendly encounter", left Jacob and Miranda 161 and 146 degrees behind the player for
+the scene's minute, Miranda speaking from there): `[Cinematics] worldSquadStepUp` (0), `worldSquadStepUpDeg` (120); `mevr convo squad
+stepup on|off|auto` (the sequels), `mevr convo stepup on|off|auto` (ME1). Where an authored formation is kept and nobody of ours moves
+the scene's people, a squadmate standing more than 120 degrees off the bearing from the player to the owner (core
+`cw::SquadStepsUp`, `cw::OffFocusDeg`; squadmates are never part of an authored formation) still walks, in view, to its side of the
+relaxed formation (`cw::SquadFormation`, 1.7 m out, 0.5 m back, facing the owner; every squadmate takes a spot so each keeps its
+side, only those behind walk). One rule in the core, each game's squad gather in step-up mode (`game/SequelCircle.inc` GatherSquad,
+`game/ConversationWorld.cpp` GatherSquad and `StepUpOn`). Logs `squad: an authored formation is kept; <who> stands N deg off the
+owner's bearing, behind you: it steps up ...` or `: it stays where the scene has it`. The owner's headset decides the default; the
+broader plan (each scene's authored composition as the target, research/115) builds on it.
+
 ## Continuity: no drawn body pops (the sequels; lane POSE1, 2026-11-29)
 
 [research/le2-conversations-in-world.md section 21](../../research/le2-conversations-in-world.md) is the record (the owner, of
@@ -773,6 +793,20 @@ with the jumps measured with the layer off and the trail ring's absorbed events 
 10 cm, median 0.5 cm; 10 of 11 facings exact; the misses the sabotaged mech, a human set on a mech skeleton, and a turn our squad
 formation made). The scene ledger takes it as the rule `pose-jump` (`scene-ledger.py run ... --pose-census <facts>`). Tests
 `tests/PoseCensusTests.py` (ctest `mevr-pose-census`), `tests/SceneTrailRingTests.cpp`.
+
+## The scene sweep: a sampled audit, unattended (2026-12-03)
+
+[research/114](../../research/114-scene-sweep.md): `tools/scene-sweep.ps1` samples a percentage of each game's startable scenes per
+kind and per hold (`tools/scene-sweep.py sample`: ME2/ME3 the scene-reach routes, ME1 the conversation sweep's plan; a seat, a ride,
+a black screen, a walk-and-talk and a far scene in every sweep; ME1's seats named in `SEATS`), plays them on the fake headset
+(ME2/ME3 `tools/scene-reach.ps1 -NoPrep -RunId -ApproachM 10` a scene at a time in stretches it opens and closes; ME1
+`tools/conversation-sweep.ps1 -Maps` a level at a time inside `tools/fake-headset-session.ps1`, the stance records on), under the run
+lock with its cap (`tools/le2-halcyon-run/lock-budget.ps1`: `Lock-Room` before each scene, `Lock-Progress` after), and judges the
+plays as a sample (`tools/scene-sweep.py report`: per kind the share with a severity 2+ finding, its Wilson interval, what it stands
+for in the game, the trend, what varied between plays, the reach failures apart, the eye checks, the seats). `-Plays N` plays each
+scene N times in one launch; the regression sets' runners take `-Plays N` too, and `scene_audit.merge_plays` / `compare` judge
+several plays of one scene (a baseline from several plays excuses what any showed; a regression says in how many plays).
+ctest `mevr-scene-sweep` (`tests/SceneSweepTests.py`).
 
 ## The scene ledger: every scene's error rate without playing it (lane SCN1)
 

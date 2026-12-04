@@ -374,6 +374,10 @@ struct Settings {
     bool squadGather = true;
     float squadGatherSideM = 1.7f;
     float squadGatherBackM = 0.5f;
+    // The step-up (the owner, 2026-12-03; cw::SquadStepsUp): an authored formation kept, a squadmate standing past squadStepUpDeg
+    // off the owner's bearing still walks to its side beside the player; the scene's own people stay (worldSquadStepUp, an option).
+    bool squadStepUp = false;
+    float squadStepUpDeg = 120.0f;
     bool stickTurns = true;            // the right stick turns the player in a conversation, as [Comfort] turn says (worldStickTurns)
     bool faceMiddle = true;            // ... the seated facing the group's middle, not the player (worldFaceMiddle; item 7)
     bool squadBeside = true;           // ... the squad seated beside the player rather than on the arc (worldSquadBeside)
@@ -581,6 +585,8 @@ void RefreshSettings() {
     s.squadGather = number("worldSquadGather", 1.0f, 0.0f, 1.0f) != 0.0f;  // on since 2026-11-12 (held by the HOLD formation)
     s.squadGatherSideM = number("worldSquadGatherSideM", s.squadGatherSideM, 0.5f, 5.0f);
     s.squadGatherBackM = number("worldSquadGatherBackM", s.squadGatherBackM, -2.0f, 5.0f);
+    s.squadStepUp = number("worldSquadStepUp", 0.0f, 0.0f, 1.0f) != 0.0f;
+    s.squadStepUpDeg = number("worldSquadStepUpDeg", s.squadStepUpDeg, 60.0f, 180.0f);
     s.stickTurns = number("worldStickTurns", 1.0f, 0.0f, 1.0f) != 0.0f;
     if (auto const text = ini::Get(loaded.file, "Cinematics", "worldStaged")) {
         s.staged = *text;
@@ -1212,6 +1218,7 @@ struct Convo {
             bool AxisUnknown() const { return n >= 10 && band * 5 >= n * 4; }
         };
         std::map<ue3::Object*, Face> faces;
+        cw::LookAudit looks;         // the looks meant for the player, judged per look (cw::LookAuditSample, research/110 section 13)
         Face FaceTotals(int* unknown = nullptr) const {
             Face t;
             for (auto const& [who, f] : faces) {
@@ -1284,6 +1291,7 @@ struct Convo {
     int squadPutBack = 0;       // squadmates the conversation's start had moved, put back where they stood
     int squadPlaced = 0;        // ... put straight into the formation under the opening's dip
     int squadHeld = 0;          // squadmates held at their places by the squad's HOLD formation
+    int squadSteppedUp = 0;     // squadmates behind the player stepped up beside him, an authored formation kept (worldSquadStepUp)
     struct SquadHold {
         ue3::Object* pawn = nullptr;
         std::uint8_t formation = 0;  // what the squad's member data had before
@@ -3074,6 +3082,17 @@ bool CircleOn() {
            gSettings.stay;
 }
 
+// `mevr convo stepup on|off|auto` over [Cinematics] worldSquadStepUp.
+std::optional<bool> gStepUpForce;
+bool StepUpWanted() {
+    return gStepUpForce.value_or(gSettings.squadStepUp);
+}
+// The squad's step-up (cw::SquadStepsUp): where CircleOn is false only because an authored formation is kept.
+bool StepUpOn() {
+    return StepUpWanted() && gSettings.squadGather && gSettings.circle && gC.on && gC.world && !gC.staged && gC.authoredKept &&
+           gC.openingDone && gSettings.walk == 1 && gSettings.stay;
+}
+
 int CircleId(ue3::Object* actor) {
     auto const it = std::find(gC.circleActors.begin(), gC.circleActors.end(), actor);
     if (it != gC.circleActors.end()) {
@@ -3498,12 +3517,13 @@ void PutBackSquad(ue3::Object* pawn, ue3::Object* owner) {
 // not already within a metre of its place walks there with the game's AI, one after another, and faces the conversation; the
 // squad's HOLD formation at that place keeps its own follow logic from taking it elsewhere (Shepard's pawn, hidden at his mark
 // in a view walk-in). After a cut (the opening's dip) they are put there at once. In every conversation in the world but the
-// staged ones, the ones the player only watches too (the owner: "the squad should have a relaxed formation").
-void GatherSquad(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listener, double nowS) {
+// staged ones, the ones the player only watches too (the owner: "the squad should have a relaxed formation"). `stepUp` (StepUpOn: an
+// authored formation kept): only a squadmate behind the player (cw::SquadStepsUp) walks, never into the ring nor under a dip.
+void GatherSquad(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listener, double nowS, bool stepUp = false) {
     if (gC.squadGathered || !gSettings.squadGather) {
         return;
     }
-    bool const formation = gSettings.circleSettings.formation;
+    bool const formation = !stepUp && gSettings.circleSettings.formation;
     if (formation && !gC.circle.made && !FormCircle(pawn, speakerNow, listener)) {
         return;  // the owner's place with the next tick of ours
     }
@@ -3529,7 +3549,24 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listen
     ik::Vec3 const look = ownerAt ? V(*ownerAt) : gC.hold + YawForward(YawDeg(gC.holdRotation)) * 300.0;
     std::vector<cw::FormationSpot> const spots = cw::SquadFormation(player, {look.x, look.y, look.z}, static_cast<int>(members.size()),
         gSettings.squadGatherSideM * kUnitsPerMeter, gSettings.squadGatherBackM * kUnitsPerMeter, gC.number);
-    bool const underDip = gC.opening == cw::Opening::Cut;  // the opening put the player at Shepard's mark under a dip, just now
+    // The step-up: everyone takes a spot (each keeps its own side), only those behind the player walk to theirs.
+    std::vector<bool> steps(members.size(), true);
+    if (stepUp) {
+        for (std::size_t i = 0; i < members.size(); ++i) {
+            cw::Vec3 const here{members[i]->place.x, members[i]->place.y, members[i]->place.z};
+            double const off = cw::OffFocusDeg(player, {look.x, look.y, look.z}, here);
+            steps[i] = cw::SquadStepsUp(player, {look.x, look.y, look.z}, here, gSettings.squadStepUpDeg);
+            if (steps[i]) ++gC.squadSteppedUp;
+            log::Info("convo: squad: an authored formation is kept; {} stands {:.0f} deg off the owner's bearing{}", members[i]->name, off,
+                steps[i] ? std::format(", behind you: it steps up to its side beside you (worldSquadStepUp, past {:.0f} deg)",
+                               gSettings.squadStepUpDeg)
+                         : std::string(": it stays where the scene has it"));
+        }
+        if (std::find(steps.begin(), steps.end(), true) == steps.end()) {
+            return;
+        }
+    }
+    bool const underDip = !stepUp && gC.opening == cw::Opening::Cut;  // the opening put the player at Shepard's mark under a dip, just now
     std::vector<cw::Vec3> from;
     for (Stay const* st : members) {
         from.push_back({st->place.x, st->place.y, st->place.z});
@@ -3569,6 +3606,9 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listen
     }
     std::vector<cw::FormationSpot> const& placesFor = ringSpots.empty() ? spots : ringSpots;
     for (std::size_t i = 0; i < members.size() && i < assigned.size(); ++i) {
+        if (!steps[i]) {
+            continue;  // the step-up: it keeps the place the scene gave it
+        }
         Stay& st = *members[i];
         if (assigned[i] < 0) {
             log::Info("convo: squad: {} has no place in the formation (too far, or already in it): it stays where it is", st.name);
@@ -3846,6 +3886,9 @@ void StepEyes() {
 
 void StepCircle(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listener, double nowS, double dt) {
     if (!CircleOn()) {
+        if (StepUpOn()) {
+            GatherSquad(pawn, speakerNow, listener, nowS, true);  // an authored formation kept: only the squad behind the player
+        }
         return;
     }
     GatherSquad(pawn, speakerNow, listener, nowS);
@@ -4220,6 +4263,7 @@ void StepAudit(ue3::Object* speaker, ue3::Object* listener) {
     // The facing the scene gave the player: the held yaw without his own turns (the right stick's; a speaker behind a player who
     // turned away is his choice, not the composition's).
     double const holdYaw = YawDeg(gC.holdRotation) - gC.turnedDeg;
+    std::vector<cw::LookSample> looks;
     for (Stay const& st : gStay) {
         ue3::Object* const actor = st.actor;
         if (actor == nullptr || IsShepardPawn(actor) || !ue3::runtime::IsAlive(actor) || gActorHidden.ReadBool(actor).value_or(false)) {
@@ -4262,7 +4306,11 @@ void StepAudit(ue3::Object* speaker, ue3::Object* listener) {
         }
         ue3::Object* const target = RawLookTarget(actor);
         bool const atShepard = IsShepardPawn(target);
-        if (!atShepard && !(target != nullptr && target == gEyes)) {
+        bool const meant = atShepard || (target != nullptr && target == gEyes);
+        auto const head = HeadOf(actor);
+        looks.push_back({reinterpret_cast<std::uintptr_t>(actor), st.name, meant,
+            head ? std::optional<double>(AngleDeg(head->axis[0], eyes - head->at)) : std::nullopt});
+        if (!meant) {
             continue;
         }
         if (atShepard && gap >= 50.0) {
@@ -4272,8 +4320,8 @@ void StepAudit(ue3::Object* speaker, ue3::Object* listener) {
                     gap / kUnitsPerMeter));
             }
         }
-        if (auto const head = HeadOf(actor)) {
-            double const off = AngleDeg(head->axis[0], eyes - head->at);
+        if (head) {
+            double const off = *looks.back().offDeg;
             Convo::Audit::Face& f = a.faces[actor];
             f.sum += off;
             ++f.n;
@@ -4282,6 +4330,7 @@ void StepAudit(ue3::Object* speaker, ue3::Object* listener) {
             f.band += off >= 80.0 && off <= 100.0 ? 1 : 0;
         }
     }
+    cw::LookAuditSample(a.looks, now, looks);
 }
 
 // Continuity: no visible body pops (lane ME1CONT; the shared core through ME1's adapter).
@@ -6211,14 +6260,15 @@ std::string AuditJson() {
                        "\"handsInViewS\": {:.1f}, \"bodyCheckedS\": {:.1f}, \"bodyUndrawnS\": {:.1f}, \"bodyUndrawnMaxS\": {:.1f}, "
                        "\"sightCheckedS\": {:.1f}, \"personUndrawnS\": {:.1f}, \"personUndrawn\": \"{}\", \"nearOverS\": {:.1f}, "
                        "\"nearMax\": {:.0f}, \"picksHeld\": {}, \"movedByPickM\": {:.2f}, \"turnsTested\": {}, \"turnMaxDeg\": {:.0f}, "
-                       "\"eyeCheckedS\": {:.1f}, \"eyeOffS\": {:.1f}, \"eyeOffMaxM\": {:.2f}, {}, \"walk\": {}, \"tripped\": \"{}\"}}",
+                       "\"eyeCheckedS\": {:.1f}, \"eyeOffS\": {:.1f}, \"eyeOffMaxM\": {:.2f}, {}, \"walk\": {}, \"looks\": {}, "
+                       "\"tripped\": \"{}\"}}",
         gC.audit.gapMaxM, gC.audit.gapOverS, gC.audit.lookAtBodyS, faces.n != 0 ? faces.sum / faces.n : 0.0, faces.maxDeg,
         faces.over35, faces.n, unknown, gC.audit.speakerBehindS, gC.audit.closeMinM, gC.audit.sampledS, gC.audit.thirdPersonS,
         gC.audit.armDrivenS, gC.audit.handsSampledS, gC.audit.handsOffS, gC.audit.handsOffMaxM, gC.audit.handsInViewS,
         gC.audit.bodyCheckedS, gC.audit.bodyUndrawnS, gC.audit.bodyUndrawnMaxS, gC.audit.sightCheckedS, gC.audit.personUndrawnS,
         JsonText(gC.audit.personUndrawn), gC.audit.nearOverS, gC.audit.nearMax, gC.audit.picksHeld, gC.audit.movedByPickM,
         gC.audit.turnsTested, gC.audit.turnMaxDeg, gC.audit.eyeCheckedS, gC.audit.eyeOffS, gC.audit.eyeOffMaxM,
-        ContinuityAuditFields(), WalkJson(), gC.audit.tripped);
+        ContinuityAuditFields(), WalkJson(), cw::LookAuditJson(gC.audit.looks), gC.audit.tripped);
 }
 
 void End(char const* why) {
@@ -8428,7 +8478,7 @@ std::string WriteStance(std::string const& tag) {
         "\"player\": {{\"at\": {}, \"yaw\": {:.0f}, \"eyes\": {}, \"eyesDrawn\": {}, \"bodyFromEyesM\": {}, \"detached\": {}, \"bodyHiddenBy\": {}, \"headDrive\": {}, \"turnedDeg\": {:.0f}, "
         "\"boundary\": {}, \"boundaryM\": {:.2f}, \"floor\": {:.0f}, \"eyesTarget\": {}, \"sceneWants\": {}, \"steering\": {}, "
         "\"armIk\": \"{}\", \"hands\": {}, \"bodyDrawnAgoS\": {}, \"nearPlane\": {:.0f}, \"walk\": {}}},\n"
-        "\"motion\": {},\n"
+        "\"motion\": {},\n\"looks\": {},\n"
         "\"people\": [{}],\n\"others\": [{}],\n\"circle\": {},\n\"walls\": {{\"from\": {}, \"floor\": {:.0f}, \"reach\": {:.0f}, \"scans\": [{}]}},\n"
         "\"ahead\": {{\"now\": [{}], \"later\": [{}]}}}}\n",
         JsonText(name), gC.number, JsonText(tag), Seconds(), gC.staged ? "true" : "false",
@@ -8448,7 +8498,7 @@ std::string WriteStance(std::string const& tag) {
         JsonText(arm_ik::Status().substr(0, 40)), arm_ik::HandsJson(),
         bodyDrawnAgo ? std::format("{:.2f}", std::min(*bodyDrawnAgo, 600.0)) : std::string("null"), moment ? -1.0f : gDrawnNear,
         moment ? std::string("null") : WalkJson(), moment ? std::string("null") : ContinuityRecordJson(),
-        people, others, circle, P3(middle), floor, kReach, walls, aheadNow, aheadLater);
+        moment || !gC.on ? std::string("null") : cw::LookAuditJson(gC.audit.looks), people, others, circle, P3(middle), floor, kReach, walls, aheadNow, aheadLater);
     wchar_t buffer[MAX_PATH] = {};
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH) == 0) {
         return "stance: no LOCALAPPDATA";
@@ -9888,6 +9938,21 @@ std::string Command(std::string const& rest) {
             : *gFootageForce ? "forced on in the cinematic mode" : "forced off", "the host shows it at half rate with [Cinematics] remoteRate = half",
             gFootage.shots, gFootage.on ? "on" : "off");
     }
+    if (verb == "stepup") {
+        // The squad's step-up (cw::SquadStepsUp; [Cinematics] worldSquadStepUp): an A/B within one run.
+        std::string w;
+        words >> w;
+        if (w == "on" || w == "off") {
+            gStepUpForce = w == "on";
+        } else if (w == "auto") {
+            gStepUpForce.reset();
+        } else if (!w.empty()) {
+            return "usage: mevr convo stepup [on | off | auto]";
+        }
+        return std::format("convo: an authored formation kept, the squad behind you steps up: {} ({}, past {:.0f} deg); this scene: {} stepped up",
+            StepUpWanted() ? "on" : "off", gStepUpForce ? "mevr convo stepup" : "[Cinematics] worldSquadStepUp", gSettings.squadStepUpDeg,
+            gC.squadSteppedUp);
+    }
     if (verb == "bodyaway" || verb == "showearly") {
         // Broken runs (tools/conversation-audit.ps1 -Canaries): a fixed bug brought back, so the audit shows it can catch it.
         std::string w;
@@ -10141,7 +10206,7 @@ std::string Command(std::string const& rest) {
         return out;
     }
     return "usage: mevr convo [dump | world on|off|screen|vr | pick <0..5> | skip | end | stance [tag] | stances on|off|file | ahead | "
-           "goto [x y] | turn <deg> | eyes [on|off] | follow [on|off] | bodyaway|showearly [on|off] | audit]";
+           "goto [x y] | turn <deg> | eyes [on|off] | follow [on|off] | bodyaway|showearly [on|off] | stepup [on|off|auto] | audit]";
 }
 
 std::string StatusJson() {

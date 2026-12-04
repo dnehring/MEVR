@@ -377,6 +377,12 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   person dialogue fine-tuning; research/le2-conversations-in-world.md section 24): as Shepard crouches, one fade to black puts you
   crouched behind the cover beside Jacob, at a natural crouched height, facing as Shepard faces; no crouch where you stood.
   Within a step and a half of the spot nothing changes. A/B: `mevr convo seatmark off`.
+- [ ] 2026-12-03 The squad's step-up, an option off by default (session: First person dialogue fine-tuning; docs/systems/
+  conversations-world.md "The squad's step-up"; research/110 section 13.5): ME2, Tali's re-introduction on Haestrom (the audit
+  set's entry), `[Cinematics] worldSquadStepUp = 1` or `mevr convo squad stepup on`. The scene keeps its authored line-up; does a
+  squadmate who was behind you walk up beside you (to your left or right, a little back) once the opening has settled, and does
+  that read as natural or as the squad being moved? ME1: `mevr convo stepup on` in any scene whose arranged group we keep. Its
+  default needs your yes.
 - [ ] 2026-12-03 ME2, Jacob on Lazarus, first person (session: First person dialogue fine-tuning; research/le2-conversations-
   in-world.md section 20.1a): does Jacob keep the light he had on foot all through the talk, no cyan cast and no bright rim that
   jumps at each new line? A/B: `[Cinematics] worldLighting = 1` (the director's). Claude checks a snapshot pair across a cut first.

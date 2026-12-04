@@ -1547,6 +1547,15 @@ std::vector<std::pair<int, int>> LinesAhead(DialogGraph const& graph, int entry,
     return out;
 }
 
+double OffFocusDeg(Vec3 const& player, Vec3 const& focus, Vec3 const& at) {
+    if (std::hypot(at.x - player.x, at.y - player.y) < 1.0 || std::hypot(focus.x - player.x, focus.y - player.y) < 1.0) return 0.0;
+    return std::abs(std::remainder(BearingDeg(player, at) - BearingDeg(player, focus), 360.0));
+}
+
+bool SquadStepsUp(Vec3 const& player, Vec3 const& focus, Vec3 const& at, double behindDeg) {
+    return OffFocusDeg(player, focus, at) > behindDeg;
+}
+
 std::vector<FormationSpot> SquadFormation(Vec3 const& player, Vec3 const& lookAt, int count, double sideUnits, double backUnits,
     std::uint32_t seed) {
     std::vector<FormationSpot> out;
@@ -2602,6 +2611,148 @@ std::optional<EyeHeightVerdict> EyeHeightAuditStep(EyeHeightAudit& audit, double
         v.trip = audit.offS >= tripS;
     }
     return v;
+}
+
+char const* Name(LookVerdict verdict) {
+    switch (verdict) {
+        case LookVerdict::Short: return "short";
+        case LookVerdict::Settled: return "settled";
+        case LookVerdict::Near: return "near";
+        case LookVerdict::Slow: return "slow";
+        case LookVerdict::Off: return "off";
+        case LookVerdict::Drifted: return "drifted";
+    }
+    return "?";
+}
+
+LookVerdict JudgeLook(LookResult const& look, LookAuditLimits const& limits) {
+    if (look.settleS >= 0.0) {
+        if (look.driftS >= limits.driftS) return LookVerdict::Drifted;
+        bool const turned = look.fromDeg > limits.offDeg;  // (a start within offDeg had no turn to make)
+        return turned && look.settleS > look.allowedS ? LookVerdict::Slow : LookVerdict::Settled;
+    }
+    if (look.durationS < look.allowedS) return LookVerdict::Short;
+    if (look.awayS >= limits.driftS) return LookVerdict::Off;
+    if (look.nearestDeg <= limits.offDeg) return LookVerdict::Near;
+    double const progress = (look.fromDeg - look.nearestDeg) / std::max(look.fromDeg - limits.onDeg, 1e-3);
+    return progress < limits.minProgress ? LookVerdict::Off : LookVerdict::Short;
+}
+
+namespace {
+
+void EndLook(LookAudit& audit, LookAudit::Track& track, LookAuditLimits const& limits) {
+    track.look.durationS = std::max(0.0, track.lastS - track.look.startS);
+    track.look.open = false;
+    track.look.verdict = JudgeLook(track.look, limits);
+    if (audit.done.size() < limits.maxLooks) {
+        audit.done.push_back(std::move(track.look));
+    } else {
+        ++audit.dropped;
+    }
+}
+
+}  // namespace
+
+void LookAuditSample(LookAudit& audit, double atS, std::span<LookSample const> people, LookAuditLimits const& limits) {
+    // A gap (a cut's settle, a pause): every look ends at its last sample.
+    if (audit.lastS >= 0.0 && atS - audit.lastS > limits.gapS) {
+        for (LookAudit::Track& t : audit.open) EndLook(audit, t, limits);
+        audit.open.clear();
+    }
+    std::vector<LookAudit::Track> kept;
+    kept.reserve(audit.open.size());
+    for (LookSample const& s : people) {
+        auto const it = std::find_if(audit.open.begin(), audit.open.end(), [&](LookAudit::Track const& t) { return t.who == s.who; });
+        if (!s.meant) {
+            if (it != audit.open.end()) {
+                EndLook(audit, *it, limits);
+                audit.open.erase(it);
+            }
+            continue;
+        }
+        LookAudit::Track track;
+        if (it != audit.open.end()) {
+            track = std::move(*it);
+            audit.open.erase(it);
+        } else {
+            if (!s.offDeg) continue;  // a look begins at its first sample with a face
+            track.who = s.who;
+            track.look.who = s.name;
+            track.look.startS = atS;
+            track.look.fromDeg = *s.offDeg;
+            track.look.allowedS = limits.graceS + std::max(0.0, *s.offDeg - limits.onDeg) / std::max(limits.turnDegPerS, 1e-3);
+            track.lastS = atS;
+        }
+        double const step = std::max(0.0, atS - track.lastS);
+        if (s.offDeg) {
+            double const off = *s.offDeg;
+            track.look.nearestDeg = std::min(track.look.nearestDeg, off);
+            if (off <= limits.onDeg) {
+                if (track.onSinceS < 0.0) track.onSinceS = atS;
+                if (track.look.settleS < 0.0 && atS - track.onSinceS >= limits.settleHoldS - 1e-9) {
+                    track.look.settleS = track.onSinceS - track.look.startS;
+                }
+            } else {
+                track.onSinceS = -1.0;
+            }
+            if (track.look.settleS >= 0.0) {
+                if (off > limits.offDeg) {
+                    track.driftRunS += step;
+                    track.look.driftS = std::max(track.look.driftS, track.driftRunS);
+                    track.look.driftMaxDeg = std::max(track.look.driftMaxDeg, off);
+                } else {
+                    track.driftRunS = 0.0;
+                }
+            } else if (atS - track.look.startS > track.look.allowedS) {  // past its turn's time, not on the eyes
+                track.awayRunS = off > limits.offDeg ? track.awayRunS + step : 0.0;
+                track.look.awayS = std::max(track.look.awayS, track.awayRunS);
+            }
+        }
+        track.lastS = atS;
+        kept.push_back(std::move(track));
+    }
+    // Anyone not in this sample (hidden, gone, left the scene's people): their look ends.
+    for (LookAudit::Track& t : audit.open) EndLook(audit, t, limits);
+    audit.open = std::move(kept);
+    audit.lastS = atS;
+}
+
+std::vector<LookResult> LookAuditLooks(LookAudit const& audit, LookAuditLimits const& limits) {
+    std::vector<LookResult> out = audit.done;
+    for (LookAudit::Track const& t : audit.open) {
+        LookResult r = t.look;
+        r.durationS = std::max(0.0, t.lastS - r.startS);
+        r.open = true;
+        r.verdict = JudgeLook(r, limits);
+        out.push_back(std::move(r));
+    }
+    std::stable_sort(out.begin(), out.end(), [](LookResult const& a, LookResult const& b) { return a.startS < b.startS; });
+    return out;
+}
+
+std::string LookAuditJson(LookAudit const& audit, LookAuditLimits const& limits) {
+    std::vector<LookResult> const looks = LookAuditLooks(audit, limits);
+    int count[6] = {};
+    std::string list;
+    for (LookResult const& l : looks) {
+        ++count[static_cast<int>(l.verdict)];
+        std::string who;
+        for (char const c : l.who) {
+            if (c == '"' || c == '\\') who += '\\';
+            if (static_cast<unsigned char>(c) >= 0x20) who += c;
+        }
+        list += std::format("{}{{\"who\": \"{}\", \"startS\": {:.1f}, \"durationS\": {:.1f}, \"fromDeg\": {:.0f}, \"allowedS\": {:.1f}, "
+                            "\"settleS\": {:.1f}, \"nearestDeg\": {:.0f}, \"driftS\": {:.1f}, \"driftMaxDeg\": {:.0f}, \"awayS\": {:.1f}, "
+                            "\"open\": {}, \"verdict\": \"{}\"}}",
+            list.empty() ? "" : ", ", who, l.startS, l.durationS, l.fromDeg, l.allowedS, l.settleS, l.nearestDeg, l.driftS, l.driftMaxDeg,
+            l.awayS, l.open ? "true" : "false", Name(l.verdict));
+    }
+    int const judged = static_cast<int>(looks.size()) - count[static_cast<int>(LookVerdict::Short)];
+    return std::format("{{\"judged\": {}, \"settled\": {}, \"near\": {}, \"slow\": {}, \"off\": {}, \"drifted\": {}, \"short\": {}, "
+                       "\"dropped\": {}, \"list\": [{}]}}",
+        judged, count[static_cast<int>(LookVerdict::Settled)], count[static_cast<int>(LookVerdict::Near)],
+        count[static_cast<int>(LookVerdict::Slow)], count[static_cast<int>(LookVerdict::Off)], count[static_cast<int>(LookVerdict::Drifted)],
+        count[static_cast<int>(LookVerdict::Short)], audit.dropped, list);
 }
 
 bool NoteEyeFromHead(EyeFromHead& state, Vec3 const& sample, double leanUnits, EyeFromHeadLimits const& limits) {

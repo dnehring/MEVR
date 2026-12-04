@@ -28,10 +28,21 @@
     "none": "no ME1 switch turns a face meant for the player away from his eyes; ME1's look rules are ConversationWorld's own (an ME1 batch switch, step 5)"
    },
    "LE2": {
-    "none": "no switch turns a face away from the eyes on the sequels (the head drive off in a conversation changed nothing), and Miranda's, the one scene where faces turn, holds face-off-you in its baseline"
+    "none": "no switch turns a face away from the eyes on the sequels (the head drive off in a conversation changed nothing); Miranda's scene's face-off-you was Wilson shot and lying on the floor, a judge's error (scene_audit.lying, 2026-12-03), and no ME2 scene of the set holds one now"
    },
    "LE3": {
     "none": "every ME3 scene of the set that a canary can play holds face-off-you in its baseline already (Sommers, Avina): a canary there proves nothing"
+   }
+  },
+  "face-slow": {
+   "LE1": {
+    "none": "no switch slows a look's turn: the game turns the heads (its look-at chain's own rate), the mod only picks the target; judged per look since 2026-12-03 (research/110 section 13)"
+   },
+   "LE2": {
+    "none": "no switch slows a look's turn: the game turns the heads (its look-at chain's own rate), the mod only picks the target; judged per look since 2026-12-03 (research/110 section 13)"
+   },
+   "LE3": {
+    "none": "no switch slows a look's turn: the game turns the heads (its look-at chain's own rate), the mod only picks the target; judged per look since 2026-12-03 (research/110 section 13)"
    }
   },
   "speaker-behind": {

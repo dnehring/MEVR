@@ -40,7 +40,11 @@ ABSOLUTE = ('eyes-off-body', 'hands-off-controllers', 'body-not-drawn', 'near-pl
 RULES = {
     'look-at-body': (3, "a look meant for the player lands on Shepard's hidden body"),
     'eyes-off-body': (2, "Shepard's head bone stays away from the player's eyes after the scene settled"),
+    # Judged per look since 2026-12-03 (research/110 section 13; the records' `looks`, cw::LookAuditSample on the three games): a look
+    # meant for the player whose face never came within 35 degrees of his eyes in the time its turn allows, or settled and then
+    # turned off them for a second while the look held. Records without `looks`: a face 35 degrees off in two records running.
     'face-off-you': (2, "a face meant for the player points past him"),
+    'face-slow': (1, "a face meant for the player took longer than its turn allows to come onto his eyes"),
     'speaker-behind': (2, 'someone speaking to the player stands behind him'),
     'too-close': (2, "someone stands within half a metre of the player's eyes"),
     'squad-behind': (1, 'a squadmate stands right behind the player'),
@@ -441,7 +445,7 @@ def speaker_hidden(st):
     eyes = st['player'].get('eyes')
     if not eyes:
         return None
-    shown = [p for p in st['people'] if not p.get('shepard') and not p.get('hidden') and p.get('at')
+    shown = [p for p in st['people'] if not p.get('shepard') and not p.get('hidden') and p.get('at') and not lying(p)
              and math.dist(p['at'][:2], eyes[:2]) <= LINE_NEAR_M * 100]
     names = ['you'] + [p['name'] for p in shown]
     points = [eyes] + [p['at'] for p in shown]
@@ -561,7 +565,7 @@ def group_line(st):
         return None
     names, points = ['you'], [eyes]
     for p in st['people']:
-        if p.get('shepard') or p.get('hidden') or not p.get('at') or math.dist(p['at'][:2], eyes[:2]) > LINE_NEAR_M * 100:
+        if p.get('shepard') or p.get('hidden') or not p.get('at') or lying(p) or math.dist(p['at'][:2], eyes[:2]) > LINE_NEAR_M * 100:
             continue
         if (p.get('walk') or {}).get('phase') in ('walking', 'waiting'):
             return None  # the group is still forming (Tali on her way round the player at Girard's, 2026-11-22)
@@ -592,6 +596,69 @@ def face_axis_unknown(name, records):
     return len(offs) >= 3 and sum(1 for o in offs if 80 <= o <= 100) >= 0.8 * len(offs)
 
 
+LYING_HEAD_UNITS = -30.0  # a head this far below its pawn's origin lies on the floor (a standing head is ~76 above it, a seated
+# one above it too): dead or knocked down, a look the game still gives it turns nothing. Wilson in Miranda's scene (ME2,
+# procer_vixen_intro_d, 2026-12-03): shot at 21 s, his head 75 units below his origin, three looks "never turned" from 105-113 deg.
+
+
+def lying(p):
+    """A person lying on the floor in this record (its head well below its pawn's origin)."""
+    head, at = p.get('head'), p.get('at')
+    return bool(head and at and len(head) == 3 and len(at) == 3 and head[2] - at[2] < LYING_HEAD_UNITS)
+
+
+def lying_at(name, records, seconds):
+    """Whether `name` lies on the floor in the record nearest that scene time."""
+    st = record_at(records, seconds)
+    return any(lying(p) for p in st['people'] if p['name'] == name)
+
+
+def scene_looks(records):
+    """The live audit's looks meant for the player, judged per look (the last record's `looks`: {judged, settled, near, slow, off,
+    drifted, short, dropped, list}), else None (records before 2026-12-03)."""
+    for st in reversed(records):
+        looks = st.get('looks')
+        if isinstance(looks, dict) and isinstance(looks.get('list'), list):
+            return looks
+    return None
+
+
+def record_at(records, seconds):
+    """The record nearest a scene time."""
+    return min(records, key=lambda st: abs(st.get('seconds', 0.0) - seconds))
+
+
+def look_findings(records):
+    """[(rule, record, who, detail)] of the looks judged per look: off and drifted (face-off-you), slow (face-slow); a person whose
+    head bone's axis is no face (face_axis_unknown) left out."""
+    looks = scene_looks(records)
+    if not looks:
+        return []
+    out = []
+    for look in looks['list']:
+        verdict, who = look.get('verdict'), look.get('who') or '?'
+        if verdict not in ('off', 'drifted', 'slow') or face_axis_unknown(who, records) \
+                or lying_at(who, records, look.get('startS', 0.0) + look.get('durationS', 0.0) / 2):
+            continue
+        st = record_at(records, look.get('startS', 0.0))
+        span = f"a look at {look.get('startS', 0):.1f} s from {look.get('fromDeg', 0):.0f} deg off the eyes"
+        if verdict == 'off' and look.get('awayS', 0) >= 1.0:
+            out.append(('face-off-you', st, who, f"{span}: past 35 deg for {look.get('awayS', 0):.1f} s after its turn's "
+                        f"{look.get('allowedS', 0):.1f} s, never on the eyes (the nearest {look.get('nearestDeg', 0):.0f} deg)"))
+        elif verdict == 'off':
+            need = max(look.get('fromDeg', 0) - 20.0, 1e-3)
+            made = (look.get('fromDeg', 0) - look.get('nearestDeg', 0)) / need
+            out.append(('face-off-you', st, who, f"{span}: never turned toward the player ({made:.0%} of its turn in its "
+                        f"{look.get('durationS', 0):.1f} s; the nearest {look.get('nearestDeg', 0):.0f} deg)"))
+        elif verdict == 'drifted':
+            out.append(('face-off-you', st, who, f"{span}: on the eyes, then {look.get('driftS', 0):.1f} s off them (at most "
+                        f"{look.get('driftMaxDeg', 0):.0f} deg) while the look held"))
+        else:
+            out.append(('face-slow', st, who, f"{span}: on the eyes after {look.get('settleS', 0):.1f} s, its turn allows "
+                        f"{look.get('allowedS', 0):.1f} s"))
+    return out
+
+
 def findings(records):
     """The findings of one scene: [{rule, severity, what, at, tag, who, detail}], most severe first."""
     out = []
@@ -605,13 +672,14 @@ def findings(records):
 
     def add(rule, st, who, detail):
         sev, what = RULES[rule]
-        if rule in ('face-off-you', 'speaker-behind', 'in-a-line', 'speaker-hidden') and staged:
+        if rule in ('face-off-you', 'face-slow', 'speaker-behind', 'in-a-line', 'speaker-hidden') and staged:
             sev = 1  # a staged scene's facings and marks are its own (the re-face rule leaves them): Udina beside the player, facing
             # the Council; Ashley speaking from 140 degrees behind at Kirrahe's camp (her mark)
         if not any(f['rule'] == rule and f['who'] == who for f in out):
             out.append({'rule': rule, 'severity': sev, 'what': what, 'at': round(st.get('seconds', 0.0), 1), 'tag': st.get('tag', '?'),
                         'who': who, 'detail': detail})
 
+    per_look = scene_looks(records) is not None  # the faces judged per look, not by the records' samples
     off_run = {}
     behind_run = {}
     gap_records = []
@@ -647,11 +715,16 @@ def findings(records):
         for p in st['people']:
             if p.get('shepard') or p.get('hidden'):
                 continue
+            if lying(p):  # a body on the floor has no look, facing or place in the staging to judge (LYING_HEAD_UNITS); a pop
+                if live and p.get('inSight') and (p.get('drawnAgoS') or 0) >= UNDRAWN_S:  # in view is still one
+                    add('person-not-drawn', st, p['name'], f"in sight, not drawn for {p['drawnAgoS']:.1f} s")
+                off_run[p['name']] = behind_run[p['name']] = 0
+                continue
             face = p.get('face') or {}
             target = (p.get('gameLook') or {}).get('target')
             if ok and target == 'Shepard' and gap is not None and gap >= LOOK_AWAY_M:
                 add('look-at-body', st, p['name'], f"its look target is Shepard with his head {gap:.2f} m from the eyes")
-            if ok and meant_for_you(p) and face.get('toYouDeg') is not None and face['toYouDeg'] > FACE_OFF_DEG \
+            if not per_look and ok and meant_for_you(p) and face.get('toYouDeg') is not None and face['toYouDeg'] > FACE_OFF_DEG \
                     and not face_axis_unknown(p['name'], records):
                 off_run[p['name']] = off_run.get(p['name'], 0) + 1
                 if off_run[p['name']] >= 2:
@@ -726,6 +799,8 @@ def findings(records):
         add('pose-jump', st, who, detail)
     for rule, st, detail in walk_in_findings(records):
         add(rule, st, 'a walk-in', detail)
+    for rule, st, who, detail in look_findings(records):
+        add(rule, st, who, detail)
     last_walk = records[-1].get('walkAlong') or {}
     if moment and last_walk.get('pauses', 0) >= WALK_PAUSES:
         add('walk-pauses', records[-1], 'the walk', f"{last_walk['pauses']} pauses, {last_walk.get('pausedS', 0):.0f} s in all")
@@ -753,15 +828,72 @@ def numbers(records):
             if p['face'].get('toYouDeg') is not None and not face_axis_unknown(p['name'], records):
                 offs.append(p['face']['toYouDeg'])
     offs.sort()
-    return {
+    looks = scene_looks(records)
+    judged = [look for look in (looks or {}).get('list', []) if look.get('verdict') != 'short'
+              and not face_axis_unknown(look.get('who') or '?', records)]
+    out = {
         'opening': records[-1].get('opening', '-'), 'staged': bool(records[-1].get('staged')), 'moment': moment,
         'records': len(records),
         'gapP90M': round(gaps[int(0.9 * (len(gaps) - 1))], 2) if gaps else None,
         'looksMeant': meant, 'atYou': at_you, 'atBody': at_body,
-        'faceOffMedianDeg': offs[len(offs) // 2] if offs else None,
         'handsOffMaxM': max((o for st, ok in zip(records, settled) if ok and (o := hands_off(st)) is not None), default=None),
         'findings': sorted({f['rule'] for f in findings(records)}),
+        'staging': staging(records),
     }
+    if looks is None:  # records before the looks were judged per look: the samples' median (staging-dependent)
+        out['faceOffMedianDeg'] = offs[len(offs) // 2] if offs else None
+    else:
+        out['looksJudged'] = len(judged)
+        out['looksOff'] = sum(1 for look in judged if look.get('verdict') in ('off', 'drifted'))
+        out['looksSlow'] = sum(1 for look in judged if look.get('verdict') == 'slow')
+    return out
+
+
+STAGING_NEAR_M = 6.0      # the people this near the player's eyes at the scene's end are its staging
+STAGING_MOVED_DEG = 45.0  # someone this far round the player from the baseline's bearing ...
+STAGING_MOVED_M = 1.0     # ... or this much nearer or further: the staging differs
+# Findings that depend on where people stand: a run that staged the scene otherwise than the baseline says so beside them (Lazarus,
+# 2026-12-03: Wilson and Jacob swap sides from play to play, and Miranda's face read 38 or 75 degrees off by which side Jacob took).
+STAGING_RULES = ('face-off-you', 'face-slow', 'speaker-behind', 'speaker-hidden', 'in-a-line', 'too-close', 'squad-behind',
+                 'owner-walked')
+
+
+def staging(records):
+    """Where the scene's people stood at its end, seen from the player's eyes: {name: [bearing in degrees from the facing the scene
+    gave him (+ left), metres]}, the people within STAGING_NEAR_M; None without eyes."""
+    st = records[-1]
+    eyes = st['player'].get('eyes')
+    if not eyes:
+        return None
+    facing = st['player'].get('yaw', 0.0) - (st['player'].get('turnedDeg') or 0.0)
+    out = {}
+    for p in st['people']:
+        if p.get('shepard') or p.get('hidden') or not p.get('at'):
+            continue
+        d = math.dist(p['at'][:2], eyes[:2]) / 100.0
+        if d > STAGING_NEAR_M:
+            continue
+        bearing = math.degrees(math.atan2(p['at'][1] - eyes[1], p['at'][0] - eyes[0]))
+        out[p['name']] = [round((bearing - facing + 180.0) % 360.0 - 180.0), round(d, 1)]
+    return out
+
+
+def staging_moved(base, now):
+    """Who stood elsewhere than in the baseline's staging: ["Wilson (84 deg round, 0.3 m)", ...]. `base` may be a list of stagings
+    (a baseline written from several plays): the play's staging differs only when it differs from every one of them (the closest
+    one's movers are named)."""
+    if isinstance(base, list):
+        moved = [staging_moved(b, now) for b in base if b]
+        return min(moved, key=len) if moved else []
+    if not base or not now:
+        return []
+    out = []
+    for name in sorted(set(base) & set(now)):
+        turn = abs((now[name][0] - base[name][0] + 180.0) % 360.0 - 180.0)
+        moved = abs(now[name][1] - base[name][1])
+        if turn >= STAGING_MOVED_DEG or moved >= STAGING_MOVED_M:
+            out.append(f"{name} ({turn:.0f} deg round, {moved:.1f} m)")
+    return out
 
 
 NOTES = ('not played in this run', 'not in the baseline, clean', 'not in the baseline: ')
@@ -772,15 +904,70 @@ def is_note(what):
     return what.startswith(NOTES)
 
 
+def merge_plays(plays):
+    """Several plays of one scene (a runner's -Plays N, the scene sweep's repeats; 2026-12-03) as one baseline record: whatever any
+    play showed is excused (the findings' union, `findingPlays` how many plays showed each), each number at its worst play (the gap,
+    looks at his body, hands off, looks off or slow, the faces' median; the fewest looks meant), every play's staging (`stagings`).
+    One play is returned as it is, so a baseline of single plays reads as before."""
+    plays = [p for p in (plays if isinstance(plays, list) else [plays]) if p]
+    if len(plays) <= 1:
+        return plays[0] if plays else None
+    out = dict(plays[-1])
+    counts = {}
+    for p in plays:
+        for rule in p['findings']:
+            counts[rule] = counts.get(rule, 0) + 1
+    out['plays'] = len(plays)
+    out['findings'] = sorted(counts)
+    out['findingPlays'] = dict(sorted(counts.items()))
+    for name, pick in (('gapP90M', max), ('atBody', max), ('handsOffMaxM', max), ('looksOff', max), ('looksSlow', max),
+                       ('faceOffMedianDeg', max), ('looksMeant', min)):
+        values = [p[name] for p in plays if p.get(name) is not None]
+        if values:
+            out[name] = pick(values)
+    out['stagings'] = [p['staging'] for p in plays if p.get('staging')]
+    return out
+
+
+def _compare_play(b, n):
+    """One play against a scene's baseline record: [(what kind, line)] (the kind joins one regression across plays)."""
+    out = []
+    moved = staging_moved(b.get('stagings') or b.get('staging'), n.get('staging'))
+    aside = f" (the staging differs from the baseline's: {', '.join(moved)})" if moved else ''
+    for rule in n['findings']:
+        if rule not in b['findings']:
+            out.append((('new', rule), f"new finding: {rule} ({RULES[rule][1]})" + (aside if rule in STAGING_RULES else '')))
+        elif rule in ABSOLUTE:
+            out.append((('again', rule), f"{rule} again ({RULES[rule][1]}): never excused by a baseline"))
+    if n['gapP90M'] is not None and (b['gapP90M'] is None or n['gapP90M'] > b['gapP90M'] + 0.1):
+        out.append(('gap', f"Shepard's head from the eyes {b['gapP90M']} -> {n['gapP90M']} m"))
+    elif n['gapP90M'] is not None and n['gapP90M'] >= BODY_AWAY_M:
+        out.append(('gap', f"Shepard's head from the eyes {n['gapP90M']} m (90th percentile), {BODY_AWAY_M} m or more whatever the baseline"))
+    if n['atBody'] > b['atBody']:
+        out.append(('atBody', f"looks at his body {b['atBody']} -> {n['atBody']}"))
+    if n.get('looksOff') is not None and b.get('looksOff') is not None and n['looksOff'] > b['looksOff']:
+        out.append(('looksOff', f"looks meant for the player that never reached his eyes or turned off them {b['looksOff']} -> "
+                    f"{n['looksOff']} (of {n.get('looksJudged', 0)})" + aside))
+    elif n.get('faceOffMedianDeg') is not None and b.get('faceOffMedianDeg') is not None \
+            and n['faceOffMedianDeg'] > b['faceOffMedianDeg'] + 6:
+        # (records without `looks` on both sides: the samples' median, which moves with the staging)
+        out.append(('faceOff', f"faces off the eyes, median {b['faceOffMedianDeg']} -> {n['faceOffMedianDeg']} deg" + aside))
+    if b['looksMeant'] > 0 and n['looksMeant'] == 0:
+        out.append(('noLooks', 'no look meant for the player any more (did the scene play the same way?)'))
+    return out
+
+
 def compare(base, now, played=None):
     """Regressions of a run against a baseline: [(scene, what)]; scenes missing from the run as notes. A scene played that the
     baseline lacks: when it is in `played` (keys the sequels' runner played as a set entry, lane RUNS2) each finding is a regression,
     since nothing excuses it (an entry the set plays twice was hidden behind the other's key until 2026-11-29); else a note naming
-    its findings."""
+    its findings. A scene of `now` may be a list of plays (in play order): each play is compared, and a regression some plays showed
+    is reported once, with "(in k of N plays)"."""
     out = []
     for key, n in sorted(now.items()):
         if key in base:
             continue
+        n = merge_plays(n)
         rules = ', '.join(n['findings'])
         if not n['findings']:
             out.append((key, 'not in the baseline, clean'))
@@ -793,19 +980,12 @@ def compare(base, now, played=None):
         if n is None:
             out.append((key, 'not played in this run'))
             continue
-        for rule in n['findings']:
-            if rule not in b['findings']:
-                out.append((key, f"new finding: {rule} ({RULES[rule][1]})"))
-            elif rule in ABSOLUTE:
-                out.append((key, f"{rule} again ({RULES[rule][1]}): never excused by a baseline"))
-        if n['gapP90M'] is not None and (b['gapP90M'] is None or n['gapP90M'] > b['gapP90M'] + 0.1):
-            out.append((key, f"Shepard's head from the eyes {b['gapP90M']} -> {n['gapP90M']} m"))
-        elif n['gapP90M'] is not None and n['gapP90M'] >= BODY_AWAY_M:
-            out.append((key, f"Shepard's head from the eyes {n['gapP90M']} m (90th percentile), {BODY_AWAY_M} m or more whatever the baseline"))
-        if n['atBody'] > b['atBody']:
-            out.append((key, f"looks at his body {b['atBody']} -> {n['atBody']}"))
-        if n['faceOffMedianDeg'] is not None and b['faceOffMedianDeg'] is not None and n['faceOffMedianDeg'] > b['faceOffMedianDeg'] + 6:
-            out.append((key, f"faces off the eyes, median {b['faceOffMedianDeg']} -> {n['faceOffMedianDeg']} deg"))
-        if b['looksMeant'] > 0 and n['looksMeant'] == 0:
-            out.append((key, 'no look meant for the player any more (did the scene play the same way?)'))
+        plays = n if isinstance(n, list) else [n]
+        seen = {}   # what kind -> [first line, plays that showed it]
+        for p in plays:
+            for kind, line in _compare_play(b, p):
+                hit = seen.setdefault(kind, [line, 0])
+                hit[1] += 1
+        for line, k in seen.values():
+            out.append((key, line + (f" (in {k} of {len(plays)} plays)" if len(plays) > 1 else '')))
     return out

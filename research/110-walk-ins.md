@@ -483,3 +483,73 @@ Each run: `sequel-conversation-audit.ps1 -Only LE2:procer_vixen_intro_d -Before 
   yaw and the player's eyes were the same in all four. She turns from Jacob to the player at about 53 s, and at 55.9 s her face
   still lags toward his side. Wilson (89 to 93 deg) and Jacob (36 to 39 deg) moved with the swap. The guard's last hold ended about
   8 s before. The baseline's 38 deg holds only when Wilson takes the north side.
+
+## 13. Faces judged per look, not per record (2026-12-03, the owner's "what would be the more robust solution?")
+
+### 13.1 Why
+
+The audit judged faces by sampling: each stance record (one every 1 to 2 s) caught a head wherever its turn was, and the baseline
+compared the samples' median angle off the player's eyes. That median moved with where people stood, not with whether their faces
+reached the player. Section 12.3's "faces off the eyes, median 38 -> 75 deg" was Miranda's turn caught at 55.9 s with the squad on
+the other side; the same alarm without a fault: the asari scientist's "median 13 -> 20/21/22/23 deg" (research/76 sections 9 and 11,
+research/84, research/conversation-exits.md, research/le2-conversations-in-world.md), Miranda's "38 -> 45" (research/69), ME2's
+"33 -> 55" (research/96: the circle's AI arrivals vary). A rule that fires on a staging change trains everyone to ignore it.
+
+### 13.2 The rule (`core/vr/ConversationWorld`: `cw::LookAuditSample`, `JudgeLook`, `LookAuditLooks`, `LookAuditJson`; tests
+`TestLookAudit` in tests/ConversationWorldTests.cpp)
+
+Every look meant for the player (its game look-at target Shepard or the eyes' stand-in) is followed from its first sample to its
+last at the live audit's 10 Hz, on the three games (game/ConversationWorld's `StepAudit`, game/SequelConversationWorld's `AuditStep`),
+and judged as a whole:
+
+| Verdict | When |
+|---|---|
+| settled | within `onDeg` 20 of the eyes for `settleHoldS` 0.2 s |
+| slow | settled, but from a start past `offDeg` 35 later than its turn's time |
+| drifted | settled, then past 35 for `driftS` 1 s or more |
+| off | never settled, and past 35 for 1 s after its turn's time, or never within 35 with under half its turn (`minProgress` 0.5) made |
+| near | within 35, never within 20 |
+| short | ended within its turn's time, or still turning |
+
+The turn's time: `allowedS = graceS 0.5 + max(0, fromDeg - onDeg) / turnDegPerS 45`. A gap over `gapS` 0.5 between samples ends every
+open look; a person missing from a sample ends theirs; at most `maxLooks` 64 a scene (the rest counted as `dropped`). The records
+carry the scene's `looks` (`{judged, settled, near, slow, off, drifted, short, dropped, list}`); ME1's summary line too.
+
+The Python rules (tools/scene_audit.py): with `looks` present, `face-off-you` comes from the off and drifted looks (the snapshot
+two-records rule is off) and the new `face-slow` (severity 1) from the slow ones; `numbers()` gives `looksJudged`, `looksOff` (off
+plus drifted) and `looksSlow`, and `compare()` regresses on more looks off; without `looks` (older records) the median rule stays.
+tools/conversation-session.py judges the summary's `looks` the same way. The staging note: each run's staging signature (each
+person's bearing from the player's held facing and distance, within 6 m, at the scene's end); a staging-dependent regression
+(`STAGING_RULES`) says "(the staging differs from the baseline's: Wilson (84 deg round, 0.3 m))" when someone moved 45 degrees round
+or 1 m.
+
+### 13.3 The thresholds, from ME2's plays (the audit set, records since 2026-12-03 17:50)
+
+- Lazarus: Miranda's 106-degree turn settled in 3.8 s (23 deg/s): slow. Jacob's looks end at 37 to 39 degrees (his head turns only so
+  far). Wilson stays at 114 to 118 degrees (his authored pose holding the gun): off, the one real fault the per-look rule keeps.
+- Tali's turns ran 85 to 116 deg/s; the 45 deg/s of `turnDegPerS` sits between those and Miranda's 23.
+- The first judge's noise, fixed before the baseline: Tali from 22 degrees (settled at 0.7 s, allowed 0.54) and a bystander from 13
+  were "slow" (now slow only from past 35); Jacob 109 -> 37 degrees in 2.7 s (allowed 2.5) was "off" (now a look still turning is
+  short; off needs under half its turn made or a second past 35 after its time).
+
+### 13.4 Baselines
+
+The three audit sets' baselines are written again with the per-look numbers (tools/conversation-audit-baseline.json, -le2.json,
+-le3.json: `sequel-conversation-audit.ps1 -Judge <since> -WriteBaseline`, ME1 `conversation-audit.ps1 -Judge <since>
+-WriteBaseline`); since research/114 a baseline may merge several plays (`-Plays N`: what any play showed is excused, every play's
+staging kept).
+
+### 13.5 A body on the floor has no look (the first two-play baseline, ME2, 2026-12-03 19:00)
+
+ME2's set played twice per scene agreed play for play: every finding in both plays, Wilson's looks 105 and 106 degrees off. Those
+were the judge's: Miranda shoots Wilson about 21 s into `procer_vixen_intro_d`; from there his head lies 75 units below his pawn's
+origin (Jacob's stands 76 above his), the game still gives the body a look target (Shepard), and three looks "never turned toward
+the player" from 105-113 degrees. `scene_audit.lying` (a head more than 30 units below its origin) leaves a body on the floor out
+of the look, facing and staging rules (face-off-you, face-slow, look-at-body, speaker-behind, squad-behind, too-close, in-a-line,
+speaker-hidden); person-not-drawn still counts it. Miranda's scene keeps one finding, `authored-motion` (Shepard's chest 5 units
+against the head, research/76). The ME2 baseline holds no face-off-you since.
+
+Tali's re-introduction (`profre_tali_intro_d#reintroduction`, a stay after the level cutscene) is a real staging gap, kept in the
+baseline as minor (staged): nobody moves for the scene's minute; Jacob stands 161 degrees behind the player and Miranda 146 at
+1.1-1.3 m, Miranda speaking from there. A walk of the squad into the circle after a moment would change what the player sees: an
+owner's question, not a default.

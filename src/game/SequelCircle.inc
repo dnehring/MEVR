@@ -46,6 +46,8 @@ struct CircleSettingsNow {
     bool clearOfWay = true;        // worldCircleClear: a walk that ends in the way walks on (lane CIRC1)
     bool authoredHold = true;      // worldAuthoredHold: an authored formation kept moves nobody, circle nor squad (lane FIX2)
     bool squadFallback = false;    // worldSquadFallback: a squadmate whose ring walk stalls at once walks beside the player (an option)
+    bool squadStepUp = false;      // worldSquadStepUp: an authored formation kept, a squadmate far behind steps up beside the player
+    double stepUpDeg = 120.0;      // worldSquadStepUpDeg: how far off the bearing to the owner counts as behind (cw::SquadStepsUp)
     std::uint64_t ms = 0;
 };
 CircleSettingsNow gCircleSettings;
@@ -54,6 +56,7 @@ std::optional<bool> gSquadOverride;   // `mevr convo squad on|off|auto`
 std::optional<bool> gClearOfWayOverride;  // `mevr convo circle clear on|off|auto`
 std::optional<bool> gAuthoredHoldOverride;  // `mevr convo circle authored on|off|auto`
 std::optional<bool> gSquadFallbackOverride;  // `mevr convo squad fallback on|off|auto`
+std::optional<bool> gSquadStepUpOverride;    // `mevr convo squad stepup on|off|auto`
 bool gCircleOwnerWalksTest = false;   // the broken run: the owner walks too
 bool gCircleInWayTest = false;        // the broken run (lane CIRC1): each walk's first leg ends between the player and the owner
 bool gCircleInWayFace = false;        // ... `circle inway face` (lane RULES1): 0.35 m in front of the eyes on that line (too-close)
@@ -95,6 +98,8 @@ void ReadCircleSettings() {
     c.clearOfWay = number(L"worldCircleClear", 1.0, 0.0, 1.0) != 0.0;
     c.authoredHold = number(L"worldAuthoredHold", 1.0, 0.0, 1.0) != 0.0;
     c.squadFallback = number(L"worldSquadFallback", 0.0, 0.0, 1.0) != 0.0;
+    c.squadStepUp = number(L"worldSquadStepUp", 0.0, 0.0, 1.0) != 0.0;
+    c.stepUpDeg = number(L"worldSquadStepUpDeg", 120.0, 60.0, 180.0);
 }
 
 bool CircleWanted() {
@@ -111,6 +116,9 @@ bool AuthoredHoldWanted() {
 }
 bool SquadFallbackWanted() {
     return gSquadFallbackOverride.value_or(gCircleSettings.squadFallback);
+}
+bool SquadStepUpWanted() {
+    return gSquadStepUpOverride.value_or(gCircleSettings.squadStepUp);
 }
 
 // ---- What the game gives (each game's names) ------------------------------------------------------------------------------------
@@ -226,6 +234,7 @@ struct CircleScene {
     unsigned squadWalked = 0, squadPlaced = 0, squadPutBack = 0, squadStayed = 0;
     unsigned inWay = 0, onToPlace = 0, aside = 0, leftInWay = 0;  // walks that ended in the way and what came of them (lane CIRC1)
     unsigned besideFallbacks = 0;   // squadmates walked beside the player after their ring walk stalled at once (lane FIX2)
+    unsigned squadSteppedUp = 0;    // squadmates behind the player that stepped up beside him, an authored formation kept
 };
 CircleScene gCircle;
 
@@ -945,26 +954,42 @@ bool FormSequelCircle(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 con
 }
 
 // ME1's GatherSquad: once a conversation, after its opening, each squadmate walks to its own side of a relaxed formation beside the
-// player, facing the owner; under a Cut's dip it is put there at once.
-void GatherSquad(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& player, std::uint64_t now) {
+// player, facing the owner; under a Cut's dip it is put there at once. `stepUp` (worldSquadStepUp, an authored formation kept): only
+// the squadmates standing behind the player (cw::SquadStepsUp) walk, never into the ring and never under a dip; the rest stay.
+void GatherSquad(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& player, std::uint64_t now, bool stepUp = false) {
     // A second after the opening (ME1's: once the opening is done): a cutscene's tracks just before have let go of the squad.
     if (gCircle.squadDone || !SquadWanted() || now < gC.placedMs + 1000) return;
     gCircle.squadDone = true;
     ue3::Object* const owner = gOwner.Read<ue3::Object*>(conversation).value_or(nullptr);
-    std::vector<ue3::Object*> const squad = SquadPawns();
-    std::vector<ue3::Object*> members;
-    for (ue3::Object* const m : squad) {
-        if (m == nullptr || m == pawn || m == owner || !ue3::runtime::IsAlive(m) || gActorHiddenRead.ReadBool(m).value_or(false)) {
-            continue;
-        }
-        members.push_back(m);
-    }
-    if (members.empty()) log::Info("conversation world: squad: no squadmate with the player: no formation");
-    if (members.empty()) return;
     auto const ownerAt = owner != nullptr && owner != pawn && ue3::runtime::IsAlive(owner) ? player::Location(owner) : std::nullopt;
     engine::Basis const ahead = engine::ToBasis(engine::UnrealRotation{0, gC.facing.yaw, 0});
     cw::Vec3 const look = ownerAt ? cw::Vec3{ownerAt->x, ownerAt->y, ownerAt->z}
                                   : cw::Vec3{player.x + ahead.forward.x * 300.0, player.y + ahead.forward.y * 300.0, player.z};
+    std::vector<ue3::Object*> const squad = SquadPawns();
+    std::vector<ue3::Object*> members;
+    std::vector<bool> steps;  // stepUp: whether each member walks (all of them take a spot, so each keeps its own side)
+    for (ue3::Object* const m : squad) {
+        if (m == nullptr || m == pawn || m == owner || !ue3::runtime::IsAlive(m) || gActorHiddenRead.ReadBool(m).value_or(false)) {
+            continue;
+        }
+        bool walks = true;
+        if (stepUp) {
+            auto const at = player::Location(m);
+            if (!at) continue;
+            cw::Vec3 const here{at->x, at->y, at->z};
+            double const off = cw::OffFocusDeg(player, look, here);
+            walks = cw::SquadStepsUp(player, look, here, gCircleSettings.stepUpDeg);
+            if (walks) ++gCircle.squadSteppedUp;
+            log::Info("conversation world: squad: an authored formation is kept; {} stands {:.0f} deg off the owner's bearing{}",
+                DisplayName(m, pawn), off, walks ? std::format(", behind you: it steps up to its side beside you (worldSquadStepUp, past "
+                                                               "{:.0f} deg)", gCircleSettings.stepUpDeg)
+                                                 : std::string(": it stays where the scene has it"));
+        }
+        members.push_back(m);
+        steps.push_back(walks);
+    }
+    if (members.empty()) log::Info("conversation world: squad: no squadmate with the player: no formation");
+    if (members.empty() || (stepUp && std::find(steps.begin(), steps.end(), true) == steps.end())) return;
     std::vector<cw::FormationSpot> spots = cw::SquadFormation(player, look, static_cast<int>(members.size()), gCircleSettings.sideUnits,
         gCircleSettings.backUnits, gC.serial);
     if (gSquadBehindTest) {
@@ -983,10 +1008,16 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& p
     }
     std::vector<int> assigned = cw::AssignSpots(from, spots);
     // ME1's formation (research/69 item 46): the squad's places are the ring's, each the free one nearest its bearing.
-    bool const toRing = gCircleSettings.s.formation && !gSquadBehindTest &&
+    bool const toRing = !stepUp && gCircleSettings.s.formation && !gSquadBehindTest &&
         (gCircle.circle.made || FormSequelCircle(pawn, conversation, player, now)) && gCircle.circle.formation;
-    if (gCircle.authoredKept && AuthoredHoldWanted()) {
-        // The judgement in FormSequelCircle found a group the scene arranged: the squad stays as the scene has it (ME1's CircleOn).
+    if (!stepUp && gCircle.authoredKept && AuthoredHoldWanted()) {
+        // The judgement in FormSequelCircle found a group the scene arranged: the squad stays as the scene has it (ME1's CircleOn),
+        // but for those behind the player with the step-up (worldSquadStepUp).
+        if (SquadStepUpWanted()) {
+            gCircle.squadDone = false;
+            GatherSquad(pawn, conversation, player, now, true);
+            return;
+        }
         log::Info("conversation world: squad: an authored formation is kept: the squad stays where the scene has it");
         return;
     }
@@ -1015,8 +1046,9 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& p
         }
         spots = ring;
     }
-    bool const underDip = gC.opening == cw::Opening::Cut;
+    bool const underDip = !stepUp && gC.opening == cw::Opening::Cut;  // a step-up walks in view, never under a dip
     for (std::size_t i = 0; i < members.size() && i < assigned.size(); ++i) {
+        if (stepUp && !steps[i]) continue;  // it keeps the place the scene gave it (its spot only kept the sides apart)
         ue3::Object* const m = members[i];
         std::string const name = DisplayName(m, pawn);
         if (assigned[i] < 0) {
@@ -1085,8 +1117,13 @@ void StepCircle(ue3::Object* controller, ue3::Object* pawn, std::uint64_t now) {
     }
     if (gCircle.authoredKept && AuthoredHoldWanted()) {
         // An authored formation kept (lane FIX2): nobody of ours moves anyone from now on, the circle nor the squad (ME1's CircleOn
-        // is false once gC.authoredKept). The squad counts as composed, so the records' opening does not wait for it.
-        gCircle.squadDone = true;
+        // is false once gC.authoredKept). The squad counts as composed, so the records' opening does not wait for it; with the
+        // step-up (worldSquadStepUp, an option) a squadmate behind the player walks to its side beside him, the scene's people stay.
+        if (SquadStepUpWanted() && SquadWanted()) {
+            GatherSquad(pawn, conversation, player, now, true);
+        } else {
+            gCircle.squadDone = true;
+        }
         StepWalkers(pawn, now);
         return;
     }
@@ -1200,6 +1237,10 @@ void CircleEnd(char const* why) {
         log::Info("conversation world: circle: conversation {} ({}): an authored formation kept ({}: {}), nobody moved (worldAuthoredHold {})",
             gCircle.serial, why, gCircle.authoredKind, gCircle.authoredWho, AuthoredHoldWanted() ? "on" : "off");
     }
+    if (gCircle.authoredKept && gCircle.squadSteppedUp > 0) {
+        log::Info("conversation world: circle: conversation {}: the squad behind you stepped up: {} (worldSquadStepUp)", gCircle.serial,
+            gCircle.squadSteppedUp);
+    }
     gCircle = {};
 }
 
@@ -1311,10 +1352,20 @@ std::string CircleConsole(std::string const& what, std::string v) {
         if (rest == "on" || rest == "off") gSquadFallbackOverride = rest == "on";
         if (rest == "auto") gSquadFallbackOverride.reset();
     }
-    return std::format("conversation world: squad formation {} ({}){}; a ring walk refused at once walks beside you: {} ({}); this scene: "
-                       "{} put back, {} walked, {} placed, {} stayed, {} beside you after a refused ring walk",
+    if (v.rfind("stepup", 0) == 0) {
+        // The owner's step-up (2026-12-03): an authored formation kept, a squadmate behind the player walks to its side beside him
+        std::string rest = v.substr(6);
+        rest.erase(0, rest.find_first_not_of(' '));
+        if (rest == "on" || rest == "off") gSquadStepUpOverride = rest == "on";
+        if (rest == "auto") gSquadStepUpOverride.reset();
+    }
+    return std::format("conversation world: squad formation {} ({}){}; a ring walk refused at once walks beside you: {} ({}); an authored "
+                       "formation kept, the squad behind you steps up: {} ({}, past {:.0f} deg); this scene: {} put back, {} walked, {} "
+                       "placed, {} stayed, {} beside you after a refused ring walk, {} stepped up",
         SquadWanted() ? "on" : "off", gSquadOverride ? "mevr convo squad" : "[Cinematics] worldSquadGather",
         gSquadBehindTest ? "; the broken run: the places behind the player" : "", SquadFallbackWanted() ? "on" : "off",
-        gSquadFallbackOverride ? "mevr convo squad fallback" : "[Cinematics] worldSquadFallback", gCircle.squadPutBack,
-        gCircle.squadWalked, gCircle.squadPlaced, gCircle.squadStayed, gCircle.besideFallbacks);
+        gSquadFallbackOverride ? "mevr convo squad fallback" : "[Cinematics] worldSquadFallback", SquadStepUpWanted() ? "on" : "off",
+        gSquadStepUpOverride ? "mevr convo squad stepup" : "[Cinematics] worldSquadStepUp", gCircleSettings.stepUpDeg,
+        gCircle.squadPutBack, gCircle.squadWalked, gCircle.squadPlaced, gCircle.squadStayed, gCircle.besideFallbacks,
+        gCircle.squadSteppedUp);
 }

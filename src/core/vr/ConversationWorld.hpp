@@ -666,6 +666,14 @@ std::vector<FormationSpot> SquadFormation(Vec3 const& player, Vec3 const& lookAt
 // Up to 6 people by trying every order; beyond that in the order given. More spots than people (up to 7): the n of them with the
 // least walking in all.
 std::vector<int> AssignSpots(std::vector<Vec3> const& from, std::vector<FormationSpot> const& spots);
+// The squad's step-up (the owner, 2026-12-03, Tali's re-introduction on ME2: an authored formation kept, the quarians' rank, "this
+// wasn't a friendly encounter"; Jacob and Miranda left 161 and 146 degrees behind the player, Miranda speaking from there): where a
+// scene's own arrangement is kept and nobody of ours moves its people, a squadmate standing more than `behindDeg` off the bearing
+// from the player to the scene's focus (the owner) still walks to its side of the relaxed formation (SquadFormation). Squadmates
+// are never part of an authored formation (AuthoredFormation), so the scene's composition stays as it is. `[Cinematics]
+// worldSquadStepUp` (an option, off by default), `worldSquadStepUpDeg`.
+double OffFocusDeg(Vec3 const& player, Vec3 const& focus, Vec3 const& at);
+bool SquadStepsUp(Vec3 const& player, Vec3 const& focus, Vec3 const& at, double behindDeg);
 
 // ---- Walking along (research/69 "Walking along", 2026-11-12; the owner: "ideally we would know that Shepard should be walking
 // alongside some of the other characters. If we fall too behind the conversation should likely pause") ---------------------------
@@ -1163,6 +1171,77 @@ struct EyeHeightVerdict {
 std::optional<double> AuditEyeM(std::optional<double> headsetEyeM, std::optional<double> shepardEyeM, double bodyScale);
 std::optional<EyeHeightVerdict> EyeHeightAuditStep(EyeHeightAudit& audit, double eyesZ, double floorZ, std::optional<double> expectedM,
     double unitsPerMeter, double dtS, double tripM = 0.3, double tripS = 1.0);
+// The live audit's looks at the player, judged per look on the three games (research/110 section 13, 2026-12-03). A face sampled
+// now and then measures where a turn happens to be, not whether it arrives: Miranda read 38 or 75 degrees off the eyes in Lazarus
+// depending on which side of her Jacob stood, the look she was turning from. So each look meant for the player (its target his
+// eyes or Shepard) is followed from the sample it begins to the one it ends: the angle it had to turn (`fromDeg`), when the face came
+// within `onDeg` of the eyes and stayed `settleHoldS` (settled), the nearest it came, and how long it strayed past `offDeg` once
+// settled. Its turn's time (`allowedS`) is `graceS` plus the turn from `onDeg` at `turnDegPerS`. Judged at its end (the open ones as
+// if they ended now):
+//  - settled: on the eyes, within its turn's time or from a start within `offDeg` (no turn to make: Tali at 22 degrees);
+//  - slow: on the eyes after its turn's time, from a start past `offDeg` (a real turn, slowly);
+//  - drifted: settled, then off the eyes `driftS` or more while the look still held (the face meant for the player pointing past);
+//  - off: never settled, and past `offDeg` for `driftS` or more after its turn's time, or never within `offDeg` and less than
+//    `minProgress` of its turn made in its time (it never turned toward the player: Wilson's 114 degrees held by his gun pose);
+//  - near: within `offDeg` at some point, never settled (no finding, as the snapshots' 35 degrees had it);
+//  - short: ended before its turn's time, or after it still turning (Jacob from 109 to 37 degrees in 2.7 s): not judged.
+// Samples further apart than `gapS` (a cut's settle, a pause) end a look at the last one seen; a person missing from a sample ends
+// theirs. One call per audit sample with everyone the audit looks at.
+struct LookSample {
+    std::uintptr_t who = 0;
+    std::string name;
+    bool meant = false;              // the look is meant for the player
+    std::optional<double> offDeg;    // the face's angle off the eyes (nullopt: no head pose this sample)
+};
+struct LookAuditLimits {
+    double onDeg = 20.0;             // scene_audit's looks_at: a face within 20 degrees looks at the player
+    double offDeg = 35.0;            // the snapshots' FACE_OFF_DEG
+    double settleHoldS = 0.2;
+    double turnDegPerS = 45.0;
+    double graceS = 0.5;
+    double driftS = 1.0;
+    double minProgress = 0.5;
+    double gapS = 0.5;
+    std::size_t maxLooks = 64;
+};
+enum class LookVerdict : std::uint8_t { Short, Settled, Near, Slow, Off, Drifted };
+char const* Name(LookVerdict verdict);
+struct LookResult {
+    std::string who;
+    double startS = 0.0;
+    double durationS = 0.0;
+    double fromDeg = 0.0;            // the angle off the eyes at its first sample
+    double allowedS = 0.0;           // graceS plus its turn at turnDegPerS
+    double settleS = -1.0;           // from its start to the face settled on the eyes (-1: never)
+    double nearestDeg = 180.0;
+    double driftS = 0.0;             // the longest stretch past offDeg once settled
+    double driftMaxDeg = 0.0;
+    double awayS = 0.0;              // the longest stretch past offDeg after its turn's time, not settled
+    bool open = false;               // still held at the last sample (judged as if it ended there)
+    LookVerdict verdict = LookVerdict::Short;
+};
+struct LookAudit {
+    struct Track {
+        std::uintptr_t who = 0;
+        LookResult look;
+        double lastS = 0.0;
+        double onSinceS = -1.0;
+        double driftRunS = 0.0;
+        double awayRunS = 0.0;
+    };
+    std::vector<Track> open;
+    std::vector<LookResult> done;
+    double lastS = -1.0;
+    unsigned dropped = 0;            // looks past maxLooks, not kept
+};
+void LookAuditSample(LookAudit& audit, double atS, std::span<LookSample const> people, LookAuditLimits const& limits = {});
+LookVerdict JudgeLook(LookResult const& look, LookAuditLimits const& limits = {});
+// Every look so far in start order, the open ones judged as if they ended at the last sample.
+std::vector<LookResult> LookAuditLooks(LookAudit const& audit, LookAuditLimits const& limits = {});
+// The looks as JSON, the same on the three games (the stance records' and the summary's `looks`): {"judged", "settled", "near",
+// "slow", "off", "drifted", "short", "dropped", "list": [{"who", "startS", "durationS", "fromDeg", "allowedS", "settleS", "nearestDeg",
+// "driftS", "driftMaxDeg", "awayS", "open", "verdict"}]}.
+std::string LookAuditJson(LookAudit const& audit, LookAuditLimits const& limits = {});
 // Where the first-person eyes are drawn from Shepard's head bone (forward, right, up in the view's yaw; Unreal units), learned on
 // foot from the game's own first-person camera (its POV: the renderer's lean comes after it) against his animated head bone,
 // for a scene held at his mark when no view on foot is fresh (ME1's eyeFromHead, a constant measured the same way: forward 8.9,

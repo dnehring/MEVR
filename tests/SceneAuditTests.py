@@ -66,6 +66,75 @@ check('face-off-you' not in rules(hanar), "a hanar's head axis (90 deg throughou
 staged_off = [dict(r, staged=True) for r in off]
 check(next(f for f in sa.findings(staged_off) if f['rule'] == 'face-off-you')['severity'] == 1, "a staged scene's own facing is minor")
 
+# Faces judged per look (research/110 section 13): with the records' `looks` (the live audit's, cw::LookAuditSample) a turn is
+# judged by whether and when it arrives, not by where a record caught it (Miranda in Lazarus read 38 or 75 deg by the staging).
+def with_looks(records, *looks):
+    return [dict(r, looks={'judged': len(looks), 'list': list(looks)}) for r in records]
+
+
+def a_look(verdict, who='Chorban', **kw):
+    return dict({'who': who, 'startS': 2.0, 'durationS': 3.0, 'fromDeg': 75, 'allowedS': 1.7, 'settleS': 0.8, 'nearestDeg': 5,
+                 'driftS': 0.0, 'driftMaxDeg': 0, 'open': False, 'verdict': verdict}, **kw)
+
+
+check('face-off-you' not in rules(with_looks(off, a_look('settled'))), 'records caught a turn that arrived in time: no finding')
+never = with_looks(clean, a_look('off', settleS=-1.0, nearestDeg=75))
+check('face-off-you' in rules(never), 'a look that never reached the eyes is face-off-you')
+check('never turned toward the player (0% of its turn' in next(f for f in sa.findings(never) if f['rule'] == 'face-off-you')['detail'],
+      'told as never turning')
+away = with_looks(clean, a_look('off', settleS=-1.0, nearestDeg=40, awayS=1.5))
+check('past 35 deg for 1.5 s' in next(f for f in sa.findings(away) if f['rule'] == 'face-off-you')['detail'], 'told as staying away')
+check('face-off-you' in rules(with_looks(clean, a_look('drifted', driftS=1.4, driftMaxDeg=55))), 'a face that turned off the eyes')
+late = with_looks(clean, a_look('slow', settleS=3.1))
+check(rules(late) == {'face-slow'} and next(f for f in sa.findings(late) if f['rule'] == 'face-slow')['severity'] == 1,
+      f'a slow turn is face-slow, minor: {rules(late)}')
+check(rules(with_looks(clean, a_look('near', settleS=-1.0, nearestDeg=28), a_look('short', settleS=-1.0))) == set(),
+      'near (within 35, never 20) and short looks are no finding')
+check('face-off-you' not in rules(with_looks(hanar, a_look('off', who='Opold', settleS=-1.0, nearestDeg=90))),
+      "a hanar's look (its head axis no face) is no finding")
+# A body on the floor (Wilson shot in Miranda's scene, ME2 2026-12-03: his head 75 units below his origin) still has a look target
+# from the game; it turns nothing and is no finding: no face, no look on Shepard's body, no place in a line.
+down = lambda t: person('Wilson', (150.0, 40.0), 110, role='bystander', head_z=-75.0)
+dead = with_looks([record(t, tag, 0.7, [ahead(10), down(t)]) for t, tag in ((0.0, 'begin'), (2.0, 'opening'), (5.0, 'line-3'))],
+                  a_look('off', who='Wilson', settleS=-1.0, fromDeg=110, nearestDeg=110))
+check(not any(f['who'] == 'Wilson' for f in sa.findings(dead)), f"a body lying on the floor has no look to judge: {sa.findings(dead)}")
+check(any(f['rule'] == 'look-at-body' and f['who'] == 'Chorban' for f in sa.findings(dead)), 'the standing speaker is still judged')
+n_off = sa.numbers(never)
+check(n_off.get('looksOff') == 1 and n_off.get('looksJudged') == 1 and 'faceOffMedianDeg' not in n_off,
+      f'the numbers count looks, not the samples median: {n_off}')
+check(sa.numbers(off).get('faceOffMedianDeg') == 50, 'records without looks keep the samples median')
+
+# The staging (who stood where round the player at the end): Lazarus's squad swaps sides between plays; a staging-dependent
+# regression says so, the looks' count regresses on its own.
+def lazarus_run(wilson_y, verdict):
+    people = [ahead(10), person('Wilson', (100.0, wilson_y), 10, role='bystander', squad=True),
+              person('Jacob', (100.0, -wilson_y), 10, role='bystander', squad=True)]
+    return with_looks([record(0.0, 'begin', 0.05, people), record(2.0, 'line', 0.05, people)], a_look(verdict, settleS=3.1))
+
+
+base_numbers, swapped = sa.numbers(lazarus_run(170.0, 'settled')), sa.numbers(lazarus_run(-170.0, 'slow'))
+check(base_numbers['staging']['Wilson'][0] == 60 and swapped['staging']['Wilson'][0] == -60, f"the bearings: {swapped['staging']}")
+lines = [w for _, w in sa.compare({'LE2:laz': base_numbers}, {'LE2:laz': swapped})]
+check(any('face-slow' in w and 'the staging differs' in w and 'Wilson' in w for w in lines), f'a staging note beside face-slow: {lines}')
+same = [w for _, w in sa.compare({'LE2:laz': base_numbers}, {'LE2:laz': sa.numbers(lazarus_run(170.0, 'slow'))})]
+check(any('face-slow' in w for w in same) and not any('staging' in w for w in same), f'the same staging: no note: {same}')
+worse = sa.numbers(lazarus_run(170.0, 'off'))
+check(any('never reached his eyes' in w for _, w in sa.compare({'LE2:laz': base_numbers}, {'LE2:laz': worse})), 'more looks off regress')
+
+# Several plays of one scene (a runner's -Plays N): a baseline written from them excuses what any play showed, keeps every play's
+# staging and the worst numbers; a run's plays compared one by one, a regression said once with the plays that showed it.
+merged = sa.merge_plays([base_numbers, swapped])
+check(merged['plays'] == 2 and merged['findings'] == ['face-slow'] and merged['findingPlays'] == {'face-slow': 1},
+      f"the merged plays: {merged['findings']}, {merged.get('findingPlays')}")
+check(len(merged['stagings']) == 2 and sa.merge_plays([base_numbers]) is base_numbers, 'every staging kept; one play as it is')
+check(sa.compare({'LE2:laz': merged}, {'LE2:laz': [swapped, base_numbers]}) == [], "a merged baseline excuses either play's finding")
+check(sa.staging_moved(merged['stagings'], swapped['staging']) == [], "a staging some baseline play had is no move")
+twice = sa.compare({'LE2:laz': base_numbers}, {'LE2:laz': [swapped, worse, base_numbers]})
+check(any('face-slow' in w and '(in 1 of 3 plays)' in w for _, w in twice), f'a finding with its plays: {twice}')
+check(any('never reached his eyes' in w and '(in 1 of 3 plays)' in w for _, w in twice), f'a number with its plays: {twice}')
+check(len([w for _, w in twice if 'face-slow' in w]) == 1, 'one line per regression, whatever the plays')
+check(sa.compare({'LE2:laz': base_numbers}, {'LE2:laz': [base_numbers]}) == [], 'one play in a list: as before')
+
 # The speaker behind the player (he would turn round); someone in his face; a squadmate right behind.
 behind = person('Zabaleta', (-150.0, 0.0), 10)
 check('speaker-behind' in rules([record(0.0, 'begin', 0.08, [behind]), record(2.0, 'opening', 0.08, [behind]), record(4.0, 'line', 0.08, [behind])]),
