@@ -135,6 +135,21 @@ Not explained by the tag: the reporter also sees the stars of the 3D screen's ba
 cause would be frame pacing on that runtime (WMR through SteamVR). The report's zip (`reports/2026-12/2026-12-04-e1a34308...`)
 wasn't readable from this machine: the relay's Blob store takes OIDC only in production, and the development credentials get 403.
 
+## The owner's headset with the fix: the jitter is still there (2026-12-04)
+
+The owner reproduced the issue's pattern (stick turns clear, head turns "incredibly jittery") at 14:33-14:41 on the installed
+`a9c27c72`-dirty build, which contains `219b68ba`: Virtual Desktop's OpenXR runtime, a Quest 3, 90 Hz. The log says
+`gameplayExactTag = 1`, and every `[MEVR-TAGDEPTH]` window has the sent tag **0.00-0.01 deg off the drawn pose (max 0.05)**,
+while the dialled tag would have been 0.27-1.5 deg off (max up to 27). Outside the drop below, `[PRESENTHZ]` was 89.5-90 fps with
+a fresh pair every present. So **the tag mismatch is not the (whole) cause on this setup**: the frames are paced and tagged
+correctly and the head-turn jitter remains. The section above stands for what it measured (0.5.0's tag is wrong on most
+frames), not as the explanation of the jitter. Not yet known: whether the whole world or near things (the gun, hands, the HUD
+panel) jitter, and whether it differs on Steam Link.
+
+Separately, the same session dropped to 9-35 fps from 14:36:59 to 14:37:48 after drawing and holstering a weapon at
+`BIOA_STA00` (the owner's in-game report `2026-12-04-143745-LE1`, its 30 s recording included), and to about 15-55 fps from
+14:39:13 to 14:40:33; it recovered to 90 by itself both times.
+
 ## Next
 
 1. The owner's headset (notes/headset-checklist.md section 6): head turns at Chora's Den and on the Normandy with
