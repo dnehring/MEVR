@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 113. The headset tour: the owner judges first-person scenes in the headset, one click a scene
 
-Status: built (lane tour, 2026-12-03); the driver checked on the fake headset with scripted answers (section 7); the first
-real run is the owner's (notes/headset-checklist.md section 1, "The headset tour's first real run").
+Status: built (lane tour, 2026-12-03); checked offline (section 7). The driver's run in the game on the fake headset is
+still to do (section 8: the run lock was another lane's all afternoon); the first real run is the owner's
+(notes/headset-checklist.md section 1, "The headset tour's first real run").
 
 ## 1. Why
 
@@ -151,13 +152,33 @@ is not hot-reloaded, so the owner needs an installed build that has it.
   runners' own tests (`test-session.ps1`, `test-load.ps1`: a real-headset stretch is its own mode on either game; a
   real-headset session loads only with `-RealHeadset`). `mevr-menu-preview`: `section-tour.png`,
   `section-tour-loading.png`, `section-tour-answered.png`, `section-report-tour.png` looked at.
-- On the fake headset: see section 8.
+- `tools\headset-tour.ps1 -Tour <plan> -Plan` on a real plan (15 stops): every stop's save, route, place and starts as
+  planned; the stops grouped by game in the plan's order.
+- On the fake headset: not yet (section 8).
 - Not checkable without the owner: the real headset's path (SteamVR or Link as the owner runs it, the owner's A, the
   owner's eyes on the scenes, the menu read in the headset). notes/headset-checklist.md section 1.
 
-## 8. The fake-headset check
+## 8. The fake-headset check (to do)
 
-(Filled in by the run: see the lane's report.)
+Not run yet: the run lock was held by another lane (look-audit) from before both build trees were ready until the lane's
+report was due. The check, step by step, for whoever runs it (no person needed):
+
+1. `tools\mevr-status.ps1`: no game, the lock free. Take it in the background:
+   `tools\le2-halcyon-run\run-lock.ps1 -Take -Wait -Holder tour-lane -Note "headset tour driver check"`.
+2. Builds of this branch in the checkout that runs it: `build-mono` (ME1 is deployed from it) and `build-trilogy` (ME2).
+3. The test tour: `python -I tools\headset-tour.py plan --keys LE1:moment_sta70_02captain_dsg_sarencouncil,LE1:ice20_opold,LE1:jug20_wrex,LE2:profre_veetor_door_d,LE2:noras_starter_h --out <scratch>\tour-test.json`
+   (the ME1 saves John02_80, 82, 84 and the ME2 fixture `freedoms-progress-before-veetor.pcsav` were on the machine).
+4. ME1, in the background: `tools\headset-tour.ps1 -Tour <scratch>\tour-test.json -Games LE1 -Test -Holder tour-lane
+   -AutoAnswer 'menu:good,again,menu:problem,menu:report'`. Expect in `tour\<time>\verdicts.jsonl`: stop 1 good (pressed in
+   the menu), stop 2 again then problem (Problem, Only mark it), stop 3 problem with `report: reports\inbox\<stamp>-LE1`
+   whose description starts `[tour:LE1:jug20_wrex]`; no "the menu gave no answer" in `driver.log`; the mod log's
+   `headset tour:` and `main menu: request file: pressed tour-...` lines; after the run the saves and the installed build put
+   back (the session folder's lines), `stop.json` gone, the lock released. Move the test's report folder out of the inbox
+   into the run folder afterwards (it is the test's, not the owner's).
+5. ME2: `-Games LE2 -Test -Holder tour-lane -AutoAnswer 'menu:good,end' -PressASeconds 8`: stop 1 (Veetor's door) shows
+   `press-a` for 8 s, then fires its starts until the begin line; stop 2 ends the tour; `finish.ps1` restores (its lines in
+   the driver's output).
+6. Write the results here and close this section.
 
 ## 9. What the tour does not use, and what it would want
 
