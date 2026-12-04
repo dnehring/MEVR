@@ -107,7 +107,7 @@ def first_scene(game, root=ROOT):
 
 
 def baseline_run(game, root=ROOT):
-    """The baseline's own run (since, written) or None (a baseline written before they were kept, or no baseline)."""
+    """The baseline's own run (since, and until or written) or None (a baseline written before they were kept, or no baseline)."""
     path = os.path.join(root, BASELINE[game])
     if not os.path.exists(path):
         return None
@@ -115,7 +115,8 @@ def baseline_run(game, root=ROOT):
         doc = json.load(f)
     if not doc.get('since') or not doc.get('written'):
         return None
-    return {'since': doc['since'], 'until': doc['written'], 'pace': doc.get('pace')}
+    # `until`: a baseline written from an earlier run judged again ends its window there, not at the time it was written.
+    return {'since': doc['since'], 'until': doc.get('until') or doc['written'], 'pace': doc.get('pace')}
 
 
 def select(game, changed, run=None, smoke=None, full=False):

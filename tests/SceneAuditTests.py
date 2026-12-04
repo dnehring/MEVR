@@ -92,6 +92,14 @@ check(rules(with_looks(clean, a_look('near', settleS=-1.0, nearestDeg=28), a_loo
       'near (within 35, never 20) and short looks are no finding')
 check('face-off-you' not in rules(with_looks(hanar, a_look('off', who='Opold', settleS=-1.0, nearestDeg=90))),
       "a hanar's look (its head axis no face) is no finding")
+# The live audit's per-look list names the pawn's id (BioPawn_2), the records name and id it: matched by either (2026-12-03: by
+# name alone Opold's looks were face-off-you in every play of the ME1 set), and a finding told by the records' name.
+with_id = lambda recs, name, pawn: [dict(r, people=[dict(p, id=pawn) if p['name'] == name else p for p in r['people']]) for r in recs]
+check('face-off-you' not in rules(with_looks(with_id(hanar, 'Opold', 'BioPawn_2'),
+                                             a_look('off', who='BioPawn_2', settleS=-1.0, nearestDeg=89, awayS=15.5))),
+      "a hanar's look named by its pawn's id is no finding")
+named = sa.findings(with_looks(with_id(clean, 'Chorban', 'BioPawn_7'), a_look('drifted', who='BioPawn_7', driftS=1.4, driftMaxDeg=55)))
+check([f['who'] for f in named if f['rule'] == 'face-off-you'] == ['Chorban'], f'a look found by id is told by name: {named}')
 # A body on the floor (Wilson shot in Miranda's scene, ME2 2026-12-03: his head 75 units below his origin) still has a look target
 # from the game; it turns nothing and is no finding: no face, no look on Shepard's body, no place in a line.
 down = lambda t: person('Wilson', (150.0, 40.0), 110, role='bystander', head_z=-75.0)

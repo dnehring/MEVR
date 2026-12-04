@@ -531,12 +531,13 @@ def replay_check(groups, base_file, entries=None, want=None):
     return 0
 
 
-def baseline(groups, write, compare, entries=None, pace=None, since=None):
+def baseline(groups, write, compare, entries=None, pace=None, since=None, until=None):
     """Each scene's numbers (every play of it in the window: a runner's -Plays N; a set entry's conversation under its own key,
     scene_audit.baseline_key), written as a baseline (several plays merged: scene_audit.merge_plays) or compared with one (each play;
     a regression with the plays that showed it). A broken run's scenes (`canary` in their entry window) are never baselined.
     A written baseline records the run's window (`since`: tools/scene-check.ps1 judges those records again after a change to the
-    rules alone) and the lines' pace (`pace`: a baseline played at another pace is not compared as if alike)."""
+    rules alone; `until` when the window was given an end, as when an earlier run is judged again: else `written` ends it) and
+    the lines' pace (`pace`: a baseline played at another pace is not compared as if alike)."""
     now, played = scene_plays(groups, entries)
     if write:
         merged = {key: scene_audit.merge_plays(plays) for key, plays in now.items()}
@@ -551,6 +552,8 @@ def baseline(groups, write, compare, entries=None, pace=None, since=None):
         doc = {'written': datetime.datetime.now().isoformat(timespec='seconds'), 'scenes': merged}
         if since is not None:
             doc['since'] = since.isoformat(timespec='seconds')
+        if until is not None:
+            doc['until'] = until.isoformat(timespec='seconds')
         if pace:
             doc['pace'] = pace
         with open(write, 'w', encoding='utf-8', newline='\n') as fh:
@@ -659,7 +662,7 @@ def main(argv):
     if replay_base is not None:
         return replay_check(groups, replay_base, scene_audit.load_entries(entries_file), want_key)
     if baseline_write or baseline_compare:
-        return baseline(groups, baseline_write, baseline_compare, scene_audit.load_entries(entries_file), pace, since)
+        return baseline(groups, baseline_write, baseline_compare, scene_audit.load_entries(entries_file), pace, since, until)
     if audit:
         return print_audit(groups)
     if heads:

@@ -589,11 +589,23 @@ def settled_flags(records):
     return out
 
 
+def same_person(p, who):
+    """Whether a record's person is `who`: by the name the records give (Merchant Opold) or the pawn's id the live audit's per-look
+    list gives (BioPawn_2). By name alone the per-look findings never matched a person (2026-12-03: Opold's hanar exemption and
+    the lying rule were skipped for every look)."""
+    return p.get('name') == who or (p.get('id') is not None and p.get('id') == who)
+
+
+def person_name(who, records):
+    """A person's name in the records for a pawn's id (the per-look list's `who`), else `who` as given."""
+    return next((p['name'] for st in records for p in st['people'] if p.get('id') == who and p.get('name')), who)
+
+
 def face_axis_unknown(name, records):
     """A person whose face reads 80-100 degrees off the player in nearly every record: its head bone's axis is no face (a
-    hanar: Opold, 2026-11-12)."""
+    hanar: Opold, 2026-11-12). `name`: the records' name or the pawn's id."""
     offs = [p['face']['toYouDeg'] for st in records for p in st['people']
-            if p['name'] == name and p.get('face') and p['face'].get('toYouDeg') is not None]
+            if same_person(p, name) and p.get('face') and p['face'].get('toYouDeg') is not None]
     return len(offs) >= 3 and sum(1 for o in offs if 80 <= o <= 100) >= 0.8 * len(offs)
 
 
@@ -609,9 +621,9 @@ def lying(p):
 
 
 def lying_at(name, records, seconds):
-    """Whether `name` lies on the floor in the record nearest that scene time."""
+    """Whether `name` (the records' name or the pawn's id) lies on the floor in the record nearest that scene time."""
     st = record_at(records, seconds)
-    return any(lying(p) for p in st['people'] if p['name'] == name)
+    return any(lying(p) for p in st['people'] if same_person(p, name))
 
 
 def scene_looks(records):
@@ -641,6 +653,7 @@ def look_findings(records):
         if verdict not in ('off', 'drifted', 'slow') or face_axis_unknown(who, records) \
                 or lying_at(who, records, look.get('startS', 0.0) + look.get('durationS', 0.0) / 2):
             continue
+        who = person_name(who, records)   # the name the records' own findings give, so the two kinds read alike
         st = record_at(records, look.get('startS', 0.0))
         span = f"a look at {look.get('startS', 0):.1f} s from {look.get('fromDeg', 0):.0f} deg off the eyes"
         if verdict == 'off' and look.get('awayS', 0) >= 1.0:

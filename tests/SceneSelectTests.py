@@ -87,6 +87,11 @@ try:
     check(sel.baseline_run('LE3', folder) is None and sel.baseline_run('LE1', folder) is None,
           'a baseline written before its run was kept, or none: no run')
     check(sel.first_scene('LE2', folder) == 'LE2:tali_d#reintroduction', "the set's first scene with its id")
+    with open(os.path.join(folder, sel.BASELINE['LE1']), 'w', encoding='utf-8') as f:
+        json.dump({'written': '2026-12-04T00:20:00', 'since': '2026-12-03T23:01:31', 'until': '2026-12-03T23:27:24',
+                   'pace': 'lines 5 s', 'scenes': {}}, f)
+    check(sel.baseline_run('LE1', folder)['until'] == '2026-12-03T23:27:24',
+          'a baseline written from an earlier run judged again: its window ends at its until, not when it was written')
 finally:
     shutil.rmtree(folder, ignore_errors=True)
 
