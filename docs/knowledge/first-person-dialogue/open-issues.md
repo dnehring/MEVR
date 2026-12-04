@@ -67,7 +67,11 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     screen under a dip) and the whole-scene path on ME3 (Khalisah); ME1's and ME3's partial path not yet run. (d) `worldWatch` has never fired: on ME1 the census's no-track cutscenes tried (Feros's geth intro, Benezia's phase 2)
     are moments already (a teleport or a track moves Shepard); the sequels, whose provisional rule asks for a track only, are
     where it can matter, and no sequel route reaches such a cutscene yet. Illium's taxi (`ANIMCUTSCENE_TwrHub_MassTransit`) fired from inside its
-    sequence never entered the cinematic mode, so it tested nothing (research/114 section 10.4). (e) `worldNoPlace = presence`
+    sequence never entered the cinematic mode, so it tested nothing (research/114 section 10.4). The fair route found in the census
+    (2026-12-04): ME2's CIC galaxy map, `GalaxyMap.SeqAct_Interp_1` in `BioD_Nor_103CIC` (8 s, no track for Shepard, started by
+    `Used`): `tools/le2-halcyon-run/galaxy.ps1` already walks to the projector and uses it; run it with `mevr convo watch on`.
+    Others started by the player's use or touch: Joker's ladder cutscenes (`BioD_Nor_CR3_100`/`200`, 6-7 s), Illium's taxi by
+    its terminal's use. (e) `worldNoPlace = presence`
     met its first scene with something to decide on ME2: Omega's gang log, voices only; it now holds such a scene in first person
     (`cw::OverheardHere`, no people but Shepard). A scene with people on stage near the player is still unseen (Serrice's and
     Tali and Garrus's never began on the `open-late` save's plot).
