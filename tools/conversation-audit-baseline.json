@@ -41,17 +41,13 @@
   "ice20_opold_dlg": {
    "atBody": 0,
    "atYou": 0,
-   "findingPlays": {
-    "face-off-you": 2
-   },
-   "findings": [
-    "face-off-you"
-   ],
+   "findingPlays": {},
+   "findings": [],
    "gapP90M": 0.1,
    "handsOffMaxM": 5.49,
-   "looksJudged": 1,
+   "looksJudged": 0,
    "looksMeant": 3,
-   "looksOff": 1,
+   "looksOff": 0,
    "looksSlow": 0,
    "moment": false,
    "opening": "stay",
@@ -599,5 +595,6 @@
   }
  },
  "since": "2026-12-03T23:01:31",
- "written": "2026-12-03T23:27:24"
+ "until": "2026-12-03T23:27:24",
+ "written": "2026-12-04T00:05:06"
 }
