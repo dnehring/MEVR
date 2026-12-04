@@ -9,6 +9,9 @@
 #   tools\scene-check.ps1 -Since <commit>       since that commit, for every game
 #   tools\scene-check.ps1 -Games LE2 -Full      ME2's whole set whatever changed
 #   tools\scene-check.ps1 -Plan                 what it would run, no game
+#   tools\scene-check.ps1 -WriteBaseline [-Games LE2]   each game's whole set played (every play) and its baseline written: after
+#                                               a change judged good, or a new pace; commit the baselines after (scene-select
+#                                               counts changes from each baseline's last commit)
 #
 # The rules it keeps: one game run at a time across sessions (run-lock.ps1 -Take -Wait before each game: it waits for another
 # session's run to end), the cap (the sets' runners check the room before each scene and push the deadline after it), the stretch
@@ -21,7 +24,8 @@ param(
     [switch]$Plan,
     [string]$Holder = 'scene-check',
     [switch]$NoDeploy,
-    [string]$BuildDir = ''
+    [string]$BuildDir = '',
+    [switch]$WriteBaseline
 )
 $ErrorActionPreference = 'Continue'   # a native command's stderr under Stop ends the run (sequel-conversation-audit.ps1's note)
 $tools = $PSScriptRoot
@@ -29,6 +33,7 @@ $runner = Join-Path $tools 'le2-halcyon-run'
 $Games = @($Games | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToUpperInvariant() } | Where-Object { $_ })
 
 function Say([string]$text) { Write-Host ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $text) }
+if ($WriteBaseline) { $Full = [switch]$true }
 
 $a = @('--games', ($Games -join ','), '--json')
 if ($Since) { $a += @('--since', $Since) }
@@ -53,6 +58,7 @@ foreach ($g in @('LE1', 'LE2', 'LE3' | Where-Object { $Games -contains $_ })) {
     if ($pick.what -notmatch 'smoke|full') { continue }
     $run = @{ Holder = $Holder } + $gameArgs
     if ($pick.only) { $run.Only = @([string]$pick.only) }
+    if ($WriteBaseline) { $run.WriteBaseline = $true }
     if ($g -eq 'LE1') {
         $run.IgnoreSlot = $true
         if ($NoDeploy) { $run.NoDeploy = $true }
@@ -63,9 +69,11 @@ foreach ($g in @('LE1', 'LE2', 'LE3' | Where-Object { $Games -contains $_ })) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'run-lock.ps1') -Take -Wait -Holder $Holder -Note "scene check ($g)" 2>&1 |
         ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { Say "${g}: the run lock was not taken: not checked"; $code = [math]::Max($code, 2); continue }
+    $began = Get-Date
     try {
         & $audit @run 2>&1 | ForEach-Object { Write-Host $_ }
         $code = [math]::Max($code, $LASTEXITCODE)
+        Say ("{0}: ran {1:0.0} min (exit {2})" -f $g, ((Get-Date) - $began).TotalMinutes, $LASTEXITCODE)
     } finally {
         # ME2's and ME3's finish.ps1 released it already ("already free"); ME1's fake-headset session never does. A lock someone
         # else took since is refused, not released.

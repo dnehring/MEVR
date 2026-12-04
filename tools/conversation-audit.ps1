@@ -50,6 +50,8 @@ $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() 
 $Canary = @($Canary | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if (-not $Set) { $Set = Join-Path $tools 'conversation-audit-set.json' }
 if (-not $Baseline) { $Baseline = Join-Path $tools 'conversation-audit-baseline.json' }
+# A baseline plays every play: its findingPlays are what a later run's one play is trusted against ("the baseline's plays split on").
+if ($WriteBaseline -and -not $Judge) { $AllPlays = [switch]$true }
 
 function Expand([string]$path) { [Environment]::ExpandEnvironmentVariables($path) }
 function Q([string]$text) { $text -replace "'", "''" }

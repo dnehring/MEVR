@@ -74,6 +74,8 @@ $Canary = @($Canary | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Tri
 if (-not $Set) { $Set = Join-Path $tools ('conversation-audit-set-{0}.json' -f $Game.ToLowerInvariant()) }
 if (-not $Baseline) { $Baseline = Join-Path $tools ('conversation-audit-baseline-{0}.json' -f $Game.ToLowerInvariant()) }
 if (-not $BuildDir) { $BuildDir = Join-Path $top 'build-trilogy' }
+# A baseline plays every play: its findingPlays are what a later run's one play is trusted against ("the baseline's plays split on").
+if ($WriteBaseline -and -not $Judge) { $AllPlays = [switch]$true }
 $stance = Join-Path $tools 'conversation-stance.py'
 $data = Get-Content -Raw $Set | ConvertFrom-Json
 $game = if ($data.game) { $data.game } else { $Game }
