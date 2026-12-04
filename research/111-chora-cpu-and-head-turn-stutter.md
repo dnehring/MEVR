@@ -150,6 +150,42 @@ Separately, the same session dropped to 9-35 fps from 14:36:59 to 14:37:48 after
 `BIOA_STA00` (the owner's in-game report `2026-12-04-143745-LE1`, its 30 s recording included), and to about 15-55 fps from
 14:39:13 to 14:40:33; it recovered to 90 by itself both times.
 
+## The drawn camera against the declared pose, and what is left (2026-12-04, afternoon)
+
+**`[MEVR-DRAWNCAM]`** (xr_session.cpp, uncommitted at the time of writing) checks every fresh gameplay pair end to end:
+- it takes the camera eye 0 was drawn with after every view edit (render_hook.cpp `MevrDrawnCamera`, recorded per pair arm);
+- it takes the pose eye 0 is declared with (`projViews[0]`);
+- it computes world-from-tracking W = declaredᵀ · drawn.
+
+W must hold still while only the head moves: any step moves the whole world in the headset.
+
+| Condition | W's step per pair (mean, max) |
+|---|---|
+| Fake headset, replayed head turn, 138 fps | 0.006-0.007 deg, 0.04 deg; origin 0 cm |
+| Fake headset, game capped at 45 fps by `mevr fpscap 45` (the runtime reprojects) | 0.007-0.008 deg, 0.04 deg |
+| The owner's own 30 s of shuttle-bay head motion, replayed | 0.01-0.025 deg |
+| A stick turn (the check's control) | 0.13-0.19 deg, as it should |
+| The owner's Virtual Desktop sessions (15:45, 15:50, 15:55, 16:02), most windows | 0.007-0.02 deg, max 0.04 deg |
+
+Rare windows on the owner's sessions show steps of up to 2-9 deg and 10-20 cm. These probably come from stick turns and walking: the check didn't yet know the sticks' state. A per-jump log with the sticks' state (`[MEVR-DRAWNCAM-JUMP]`, `pad_merge::StickActiveMs`) is written but not yet built. **The mod's own camera agrees with the pose it declares** to within a few hundredths of a degree while the head turns.
+
+**Ruled out on the owner's setup:**
+- **The per-eye depth layer.** All of the owner's repro sessions on 2026-12-04 ran with `[Stereo.LE1] submitDepth = 1`, left in the settings by the DLSS lane (research/116). Depth went with only part of the frames. With it set back to 0 (16:09 launch), the owner still saw the jitter.
+- **Frame rate as such.** The 35-50 fps stretches that afternoon matched builds of other sessions running beside the game: 90 fps until 15:54:54, then a `build-trilogy` build started and the game dropped to about 48 within 8 s. A 30 s probe on a quiet machine (16:02:48, `2026-12-04_16-02-48-owner-headturn`) gave:
+  - frame interval 11.12 ms median (89.9 fps), p90 11.50;
+  - CPU frametime (poses to submit) 1.55 ms, p90 4.07;
+  - render thread work 3.0 ms; game thread 2.5 ms;
+  - **GPU 10.77 ms: the pace setter, at 97% of the 11.11 ms period.**
+
+  Frame drops alone would make stick turns judder and leave head turns smooth (the runtime re-aims late frames to the head), the opposite of the report.
+
+**The issue's own evidence points at the compositor, not the pose tag.**
+- Issue #3's report (`2026-12-04-e1a34308`, 0.5.0 `79078d45`, RTX 4080) ran on **SteamVR** with a WMR headset. In a conversation on the cinema screen, the reporter saw **the stars of SteamVR's own background** jitter on head turns. The app does not draw that background: there the compositor itself is missing frames.
+- The second reporter on the issue sees it on a Bigscreen Beyond with SteamVR, and not on a Quest 3 with VDXR.
+- The owner sees it on a Quest 3 with VDXR.
+
+So the next oracle is the compositor's own frame timing (OpenVR `IVRCompositor::GetFrameTimings`: dropped and mispresented frames, reprojection, the compositor's GPU time), read on the fake headset (SteamVR's null driver) with 0.4.0 against 0.5.0. If 0.5.0 makes SteamVR's compositor miss frames that 0.4.0 doesn't, that difference can be bisected on the fake headset without a person. A cheap check in the headset: open the SteamVR dashboard (or Virtual Desktop's own overlay) over the game and turn the head. If the runtime's own panels judder too, the compositor is starved.
+
 ## Next
 
 1. The owner's headset (notes/headset-checklist.md section 6): head turns at Chora's Den and on the Normandy with
