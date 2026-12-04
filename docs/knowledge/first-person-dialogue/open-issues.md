@@ -74,7 +74,11 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     its terminal's use. (e) `worldNoPlace = presence`
     met its first scene with something to decide on ME2: Omega's gang log, voices only; it now holds such a scene in first person
     (`cw::OverheardHere`, no people but Shepard). A scene with people on stage near the player is still unseen (Serrice's and
-    Tali and Garrus's never began on the `open-late` save's plot).
+    Tali and Garrus's never began on the `open-late` save's plot). The next candidates (2026-12-04, from the presence table):
+    Lazarus's radio tutorials (`procer_powers_tutorial_a`, `procer_shooting_tutorial_a`, `procer_grenades_tutorial_a`,
+    `procer_deadsci_a`) never place Shepard and play with Jacob beside him; the fixtures `lazarus-35` and `lazarus-65`
+    (tools/scene-reach-arrivals.json) stand in that level, so `tools/scene-reach.ps1` can route them with `mevr convo noplace
+    presence`. Expect `overheard where the player stands (... the nearest shown N m away, in sight)` with Jacob the nearest.
 
 # Never seen in the headset
 
