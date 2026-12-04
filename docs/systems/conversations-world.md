@@ -929,6 +929,12 @@ was elsewhere left him crouched 8 m from Jacob, unable to walk there.
 - **The rule**: while a wheel (`engine::adapter::IsFootOrWheelMode`) is open over a stretch on foot, the stretch goes on
   (`gOnFootSinceMs` kept, `gLastFootRunMs` growing); a wheel opened with no stretch on foot before it starts none. The things that
   need the player truly on foot (the armed publish, the foot's place and eyes) still ask for game mode 0.
+- **The same world** (2026-12-04): the stretch on foot counts only in the world the conversation or cutscene opens in
+  (WorldInfo and its index). ME3's docking ride loaded from a save while on foot in the Citadel opened 1.4 s after the player
+  stood in the old world; the guard took those minutes on foot for a stretch before it, held the ride in the world (and a moment
+  over its movie), and the load after it never finished (game-watch: no world drawn in 250 s). Now `a conversation opens in
+  another world than the stretch on foot N s ago (a save's load from gameplay): the load guard's`, and `worldAfterLoad` decides
+  once the world settles; checked twice the same way: both loads finished.
 - **Not changed**: a real movie before a conversation (the shuttle, report 204442) still opens it on the screen; since 2026-12-03 it
   goes into the world once the world is settled (the next section). Our own wheels (the left hand's, the squad's at the right hand)
   keep game mode 0 and never broke the stretch.

@@ -2964,7 +2964,10 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
     ue3::Object* const pawn = gShepardPawn;
     if (!gM.on) {
         // Begun from the player's own view: on foot a moment ago, or a conversation shown in the world just before.
-        bool const fromView = gFootPov.valid && gFoot.valid && now - gFoot.ms < 1500 &&
+        // In the same world: a save's load from gameplay begins its cutscene in another (the conversation guard's rule, 2026-12-04).
+        ue3::Object* const worldNow = gActorWorldInfo.Read<ue3::Object*>(controller).value_or(nullptr);
+        bool const footHere = worldNow != nullptr && worldNow == gFootWorld && ue3::runtime::Get().IndexOf(worldNow) == gFootWorldIndex;
+        bool const fromView = footHere && gFootPov.valid && gFoot.valid && now - gFoot.ms < 1500 &&
             (gLastFootRunMs >= 3000 || (gEndedShownMs != 0 && now - gEndedShownMs < 1500));
         if (!fromView || pawn == nullptr) {
             gM.declined = true;
@@ -3686,7 +3689,18 @@ void Tick(conversation_world::Link const& link) {
     std::uint64_t const now = GetTickCount64();
     if (!gC.on || conversation != gC.controller) {
         End(link, "another conversation began");
-        gFootSettledAtStart = gLastFootRunMs >= 3000 && gFoot.valid && (GetTickCount64() - gFoot.ms < 2000 || gOnlyScenesSinceFoot);
+        // On foot in this same world: a save's load from gameplay (ME3's docking ride, Save_0090 loaded from the Citadel,
+        // 2026-12-04) opened its conversation 1.4 s after the player stood in the old world, and the guard took those minutes on
+        // foot for a stretch before it: the ride was held in the world and the load after it never finished. A load makes
+        // another world (WorldInfo and its index), so the old stretch doesn't count (worldAfterLoad decides once it settles).
+        ue3::Object* const worldNow = gActorWorldInfo.Read<ue3::Object*>(controller).value_or(nullptr);
+        bool const footHere = worldNow != nullptr && worldNow == gFootWorld && ue3::runtime::Get().IndexOf(worldNow) == gFootWorldIndex;
+        gFootSettledAtStart = footHere && gLastFootRunMs >= 3000 && gFoot.valid &&
+                              (GetTickCount64() - gFoot.ms < 2000 || gOnlyScenesSinceFoot);
+        if (!footHere && gLastFootRunMs >= 3000 && gFoot.valid && GetTickCount64() - gFoot.ms < 2000) {
+            log::Info("conversation world: a conversation opens in another world than the stretch on foot {:.1f} s ago (a save's load "
+                      "from gameplay): the load guard's, not a stretch on foot before it", (GetTickCount64() - gFoot.ms) / 1000.0);
+        }
         gC.on = true;
         gC.serial = ++gSerial;
         gC.walkCutSeen = gCutSerial;  // a Cut opening's dip is a cut for the walk's latch; a Stay or WalkIn's isn't (SequelWalk.inc)

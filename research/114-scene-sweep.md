@@ -435,3 +435,15 @@ of the prologue move from the screen to first person. What the run shows is left
 carries Shepard 41 m and 51 m down while the view stays, two dips catch up (`the scene's place for Shepard rests 41.28 m from the
 player ... another space: the player goes there under a dip`), his body hidden 18.5 s of 65 s; the eye snapshots (taken every
 36 s at the fake headset's fixed yaw) show the corridor and the hall drawn, the speakers out of that fixed view.
+
+**A hole in the load guard, found checking `worldAfterLoad = 2` against the docking ride** (ME3, 03:42-03:55, Save_0090 loaded
+twice in one launch, reply 0 then 1, `load.ps1 -AutosaveAtLoad -WheelPick n`): the first load (from the start menu) kept the ride
+on the screen (the world never drawn 3 s in its 13.7 s) and the Citadel loaded. The second, loaded from gameplay in the Citadel,
+opened the ride 1.4 s after the player last stood on foot, in the old world: the guard (3 s on foot, the last tick on foot under
+2 s ago) took it for a conversation begun on foot, `shown in the world, first person`, a moment held the view over its movie,
+and the load after it stuck (game-watch: no world drawn in 250 s). That was the rule before today's change too. Fixed: the stretch
+on foot counts only in the world the conversation or cutscene opens in (`footHere`, WorldInfo and its index), in the guard and
+the moment's "from the player's view". Rerun (03:53-03:54): both rides `the game opened it around a load`, the second logged `a
+conversation opens in another world than the stretch on foot 1.3 s ago`, both loads finished. (A first rerun collided with
+another session's launcher test, `MassEffectLauncher` from a temporary `mevr-updates` folder: launch.ps1 never adopted the real
+game, and finish.ps1 refused to stop it; quit by the console and finished by hand.)

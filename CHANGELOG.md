@@ -13,6 +13,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   been on screen for 3 seconds, as conversations after a cutscene already did. `[Cinematics] worldAfterLoad = 1` brings back the
   old rule. With `worldNoPlace = presence`, a recording or a voice with nobody to see (a log, an intercom) is heard where you
   stand.
+- **Mass Effect 2 and 3: loading a save while playing no longer holds its opening scene in first person.** A save that starts
+  in a conversation or cutscene (Mass Effect 3's shuttle ride to the Citadel), loaded while you walked around, was taken for a
+  scene you had walked into: it was held in first person and the load after it never finished. It now goes on the 3D screen
+  until the new place has loaded, then into first person.
 - **First-person conversations, Mass Effect 2 and 3: a call from someone far away no longer flickers between the 3D screen and
   first person.** A conversation the game opened right after a cutscene or load, whose speaker turned out to be far away (the
   Illusive Man's call after Veetor), was handed into first person and sent back to the screen on every frame for as long as it
