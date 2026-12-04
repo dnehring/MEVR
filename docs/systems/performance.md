@@ -76,7 +76,13 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   degrees right on a Quest 3, rasterises nothing against the left eye's depth, so objects entering the right edge while the
   head turns right appeared late; the engine's query boxes (`FD3D11DynamicRHI::EndDrawIndexedPrimitiveUP` inside the
   before-lights pass and Umbra's `IssueOcclusionQueries`) are tested against both eyes' frusta, `core/vr/OtherEyeWedge`, and
-  a query whose box only the other eye holds reads "visible"; the levers line's `the other eye's wedge` counts); `eyeScissor = 1` (2026-10-26, off by default) scissors each eye's scene draws to the columns it shows with
+  a query whose box only the other eye holds reads "visible"; the levers line's `the other eye's wedge` counts);
+  **`gameplayExactTag`** (ME1, default 1 since 2026-12-03, research/111: a player's microstutter on head turns, stick turns
+  smooth): a gameplay frame goes to the headset tagged with the head pose it was drawn with (its pair's own arm, as
+  conversations' `[POSEEXACT]`), not Halcyon's dialled `poseTagDelayFrames` (2), which is a present of head motion off on every
+  frame drawn one present back instead (most of them on the fake headset, more under CPU load); 0 gives the dialled delay
+  back, live; `[MEVR-TAGDEPTH]` in `MELEVR_Log.txt` every 10 s: how many presents back the pairs were drawn and how far each
+  tag is off while the head turns; `eyeScissor = 1` (2026-10-26, off by default) scissors each eye's scene draws to the columns it shows with
   the occlusion queries exempt, through scissor-on clones of the engine's rasterizer states, which keep scissoring off:
   worth 1% of GPU at the heavy cell, since the one render's visibility needs depth over the whole window and the cell
   is draw-bound; research/37's 2026-10-26 section, with the vtable re-entrancy lesson); while no record of

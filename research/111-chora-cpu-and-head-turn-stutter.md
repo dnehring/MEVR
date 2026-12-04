@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 111. ME1's Chora's Den: high CPU, and microstutter on head turns but not stick turns
 
-Status: measured on the fake headset (2026-12-03); two fixes proposed, neither landed.
+Status: both fixes landed (2026-12-03, "The fixes" below), measured on the fake headset; the headset check is on
+notes/headset-checklist.md section 6.
 
 ## The report
 
@@ -81,8 +82,31 @@ how many presents back its own arm is, and how far the dialled tag is from that 
 in the ring, the dialled delay only as the fallback; a switch to A/B it in the headset. With it the tag error is zero by
 construction; the headset decides whether it looks smooth (the 2026-08-11 failure was the race, now gone).
 
+## The fixes (2026-12-03)
+
+1. **`game/Hair`**: `SoftTissueOrRigged` and `HasHairBones` answer from a map per skeletal mesh asset, cleared with the
+   settings' re-read (once a second) and at a level change. And `Club()`, which walked every object (about 180,000 in the
+   Citadel) once a second while a club level was loaded, now walks them only when the loaded levels' signature changes (a
+   level streamed in or out). Nothing the player sees changes.
+2. **The gameplay pose tag** (`xr_session.cpp`, `[MEVR]`): a gameplay pair is tagged with its own arm's pose, as conversations
+   are, unless the cinema screen is up (its head-locked anchor needs the delayed path). `[Performance] gameplayExactTag`
+   (default 1, read live; `mevr_bridge.h` `GameplayExactTag`, `plugin/RenderLevers`): 0 gives Halcyon's dialled delay back.
+   `[MEVR-TAGDEPTH]` now reports both the dialled tag's error and the sent tag's.
+
+Measured the same way (same save, spot, recordings; run `2026-12-03_18-38-49-chorafix`). **Other sessions' builds were
+compiling throughout** (the game ran at 35-78 fps, its game thread 11.2 ms), so this run's millisecond figures are no timing;
+the shares and the tag errors are:
+
+- `hair::Tick`: **0.5% of the game thread's samples** (10.4% before); the mod's whole tick 14.9% (21.5%).
+- `[MEVR-TAGDEPTH]`, head turn, `gameplayExactTag` 1 / 0 / 1 in 23 s steps: with 1 the sent tag is **0.00 deg off the drawn
+  pose (max 0.04)** in every window; the dialled tag in the same windows 0.47-1.03 deg mean, max 1.4-4.4. With 0, sent =
+  dialled (0.47 mean, max 2.3). Under this load nearly every pair was drawn one present back, so the dialled tag was off
+  on almost every frame.
+
 ## Next
 
-1. The owner's headset: any ME1 session with this build, then `Select-String MEVR-TAGDEPTH` in
-   `%LOCALAPPDATA%\MELEVR\MELEVR_Log.txt` (the real depth mix at 90 Hz, at a quiet place and at Chora's Den).
-2. The two fixes above, each measured the same way (the stacks; `[MEVR-TAGDEPTH]` error 0 with the exact tag).
+1. The owner's headset (notes/headset-checklist.md section 6): head turns at Chora's Den and on the Normandy with
+   `gameplayExactTag` 1, then 0 and back; and `Select-String MEVR-TAGDEPTH` in `%LOCALAPPDATA%\MELEVR\MELEVR_Log.txt` for the
+   headset's real split at 90 Hz. If 1 shakes where 0 doesn't, the arm is not the drawn pose in some case the fake headset
+   doesn't reach: the log's lines from that session say which.
+2. A quiet-machine timing of the hair cache at the club (the game thread against 4.54 ms).

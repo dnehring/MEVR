@@ -122,6 +122,11 @@ void NoteHudPanelTint() noexcept;
 // (src/plugin/ScopeCaptureSource.cpp) notes which of the mod's capture poses that Draw renders.
 void NoteDrawArm(std::uint64_t arm) noexcept;
 
+// [MEVR] research/111: Present thread, xr_session.cpp's pose tag. True: a gameplay pair is tagged with the pose its own arm
+// (above) was armed with, as conversations are ([POSEEXACT]); false: Halcyon's dialled delay (poseTagDelayFrames) as
+// upstream. [Performance] gameplayExactTag (default 1); defined by plugin/RenderLevers.
+bool GameplayExactTag() noexcept;
+
 // [MEVR] research/49: Present thread, in PresentHook right before the window's Present (after the XR frame): the
 // spectator camera's picture (src/plugin/Spectator.cpp) into the backbuffer in place of the eye mirror, when on.
 void SpectatorMirror(IDXGISwapChain* swapChain) noexcept;

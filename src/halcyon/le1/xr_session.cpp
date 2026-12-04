@@ -5481,7 +5481,13 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
                                      "gameplay delayed lock"));
         }
     }
-    if (useDelayedTag && cfg.poseTagExact && s_armPrimed && exactEligible)
+    // [MEVR] research/111: gameplay pairs too. Their arm travels with their textures since [CAPTUREPOSE] (the 2026-08-11
+    // gameplay shake was the live read's race, gone the next day), and the real depth flips between one and two presents
+    // with the CPU's load, so the dialled delay is a present of head motion off on part of the frames (a head-turn
+    // microstutter, stick turns smooth). [Performance] gameplayExactTag = 0 gives Halcyon's dialled delay back.
+    // Not while the cinema screen is up ([VRCINE]'s head-locked anchor below needs the delayed path).
+    const bool mevrGameplayExact = !s_laneCine && !vrCineActive && sfrPairSubmitted && MELEVR::MevrBridge::GameplayExactTag();
+    if (useDelayedTag && cfg.poseTagExact && s_armPrimed && (exactEligible || mevrGameplayExact))
     {
         // [CAPTUREPOSE 2026-08-12] The arm travels with the texture bank from pass-0 capture to
         // pair publication to this exact submit. The old live GetPairArmSeq() read could observe a
@@ -5557,13 +5563,14 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
     // gameplay tags each pair with the pose poseTagDelayFrames presents back, a depth dialled in-headset at one frame
     // rate. Each fresh gameplay pair's own arm (the Draw's, captured with its textures) says how many presents back it
     // was really drawn: where that isn't the dialled depth, the tag is off the pixels by that many presents of head
-    // motion and the compositor's correction jumps. Logged every 10 s; a diagnostic only, the tag is unchanged.
-    if (useDelayedTag && !usedExactTag && !s_laneCine && sfrPairSubmitted && g_sfrPairFreshThisFrame &&
+    // motion and the compositor's correction jumps. Logged every 10 s, with the tag actually sent ([Performance]
+    // gameplayExactTag above: the pair's own arm, so 0 while its arm is in the ring).
+    if (useDelayedTag && !s_laneCine && !vrCineActive && sfrPairSubmitted && g_sfrPairFreshThisFrame &&
         g_sfrPairArmThisFrame != 0ull && s_mevrLastArm != 0ull)
     {
         static uint32_t s_tdHist[5] = {};   // drawn 1, 2, 3 presents back, 4+, ahead (or a ring miss)
         static uint32_t s_tdFresh = 0, s_tdTurning = 0;
-        static double s_tdErrSum = 0.0, s_tdErrMax = 0.0, s_tdStepSum = 0.0;
+        static double s_tdErrSum = 0.0, s_tdErrMax = 0.0, s_tdStepSum = 0.0, s_tdSentSum = 0.0, s_tdSentMax = 0.0;
         static uint64_t s_tdStartMs = 0;
         auto angleDeg = [](const XrQuaternionf& a, const XrQuaternionf& b) noexcept -> double {
             double dot = std::fabs(static_cast<double>(a.x) * b.x + static_cast<double>(a.y) * b.y +
@@ -5581,28 +5588,41 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
         const double step = s_tagHistCount > 1 ? angleDeg(s_tagHistPose[0].orientation, s_tagHistPose[1].orientation) : 0.0;
         if (inRing && step > 0.2)
         {
-            const double err = angleDeg(delayedTagPose.orientation, s_armPose[slot].orientation);
+            // The dialled delay's tag (what upstream submits) and the tag actually submitted (the arm's with
+            // gameplayExactTag), each against the pose the pair was drawn with.
+            float d = cfg.poseTagDelayFrames;
+            if (d < 0.0f) d = 0.0f;
+            if (d > 3.0f) d = 3.0f;
+            const int k0 = static_cast<int>(d);
+            const XrQuaternionf dialled = nlerpQuat(tagPoseAt(k0).orientation, tagPoseAt(k0 + 1).orientation,
+                                                    d - static_cast<float>(k0));
+            const double err = angleDeg(dialled, s_armPose[slot].orientation);
+            const double sent = angleDeg(delayedTagPose.orientation, s_armPose[slot].orientation);
             ++s_tdTurning;
             s_tdErrSum += err;
+            s_tdSentSum += sent;
             s_tdStepSum += step;
             if (err > s_tdErrMax) s_tdErrMax = err;
+            if (sent > s_tdSentMax) s_tdSentMax = sent;
         }
         const uint64_t nowMs = GetTickCount64();
         if (s_tdStartMs == 0) s_tdStartMs = nowMs;
         if (nowMs - s_tdStartMs >= 10000)
         {
-            char line[400];
+            char line[512];
             std::snprintf(line, sizeof(line),
                 "[MEVR-TAGDEPTH] gameplay, %u fresh pairs in %.1f s: drawn 1/2/3/4+ presents back %u/%u/%u/%u, ahead or "
-                "missed %u; the dialled tag (%.2f) off the drawn pose while turning (%u pairs, head %.2f deg a present): "
-                "mean %.2f deg, max %.2f",
+                "missed %u; off the drawn pose while turning (%u pairs, head %.2f deg a present): the dialled tag (%.2f) "
+                "mean %.2f deg, max %.2f; the tag sent (%s) mean %.2f, max %.2f",
                 s_tdFresh, (nowMs - s_tdStartMs) / 1000.0, s_tdHist[0], s_tdHist[1], s_tdHist[2], s_tdHist[3],
-                s_tdHist[4], cfg.poseTagDelayFrames, s_tdTurning,
-                s_tdTurning ? s_tdStepSum / s_tdTurning : 0.0, s_tdTurning ? s_tdErrSum / s_tdTurning : 0.0, s_tdErrMax);
+                s_tdHist[4], s_tdTurning, s_tdTurning ? s_tdStepSum / s_tdTurning : 0.0, cfg.poseTagDelayFrames,
+                s_tdTurning ? s_tdErrSum / s_tdTurning : 0.0, s_tdErrMax,
+                MELEVR::MevrBridge::GameplayExactTag() ? "the pair's own arm, gameplayExactTag 1" : "the dialled delay",
+                s_tdTurning ? s_tdSentSum / s_tdTurning : 0.0, s_tdSentMax);
             LogLine(line);
             for (uint32_t& h : s_tdHist) h = 0;
             s_tdFresh = s_tdTurning = 0;
-            s_tdErrSum = s_tdErrMax = s_tdStepSum = 0.0;
+            s_tdErrSum = s_tdErrMax = s_tdStepSum = s_tdSentSum = s_tdSentMax = 0.0;
             s_tdStartMs = nowMs;
         }
     }

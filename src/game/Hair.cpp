@@ -190,6 +190,11 @@ std::optional<bool> gOverride;          // `mevr hair on|off`
 std::optional<bool> gStandInOverride;   // `mevr hair standins on|off`
 std::uint64_t gSettingsAtMs = 0;
 bool gTriedAppend = false;
+// Per skeletal mesh asset (research/111: at Chora's Den, re-reading every hairless dancer's skeleton and paths each tick was
+// a tenth of the game thread): whether a body can jiggle (its share, its soft-tissue bones or a rigged stand-in) and whether a
+// mesh has hair bones. Forgotten with the settings' re-read (a second) and at a level change, so nothing goes stale.
+std::unordered_map<ue3::Object const*, bool> gSoftTissueByAsset;
+std::unordered_map<ue3::Object const*, bool> gHairBonesByAsset;
 
 void RefreshSettings() {
     std::uint64_t const now = GetTickCount64();
@@ -197,6 +202,8 @@ void RefreshSettings() {
         return;
     }
     gSettingsAtMs = now;
+    gSoftTissueByAsset.clear();
+    gHairBonesByAsset.clear();
     std::filesystem::path const path = engine::SettingsFile();
     ini::Loaded const loaded = vr::settings_file::Load(path);
     if (loaded.exists && loaded.file.find("Hair") == loaded.file.end() && !gTriedAppend) {
@@ -821,6 +828,8 @@ struct ClubScan {
     std::uint64_t at = 0;
     bool loaded = false;                 // a club level is loaded (the persistent one or a streamed one)
     std::vector<ue3::Object*> actors;    // its skeletal mesh actors with a female body
+    std::uint64_t levels = 0;            // the loaded levels' signature when the actors were found (research/111)
+    bool scanned = false;                // the actors were looked for with these levels
 };
 ClubScan gClub;
 std::unordered_set<ue3::Object*> gClubLogged;  // the club's people logged this level
@@ -838,29 +847,50 @@ ClubScan const& Club(ue3::Object* world) {
     if (world == gClub.world && now < gClub.at) {
         return gClub;
     }
+    bool const sameWorld = world == gClub.world;
     gClub.world = world;
     gClub.at = now + 1000;
-    gClub.loaded = false;
-    gClub.actors.clear();
     if (world == nullptr || gSettings.clubLevels.empty() || (gSettings.clubJiggle == 1.0 && !gSettings.clubSize)) {
+        gClub.loaded = false;
+        gClub.actors.clear();
+        gClub.levels = 0;
         return gClub;
     }
-    gClub.loaded = InClubPath(Lower(PathOf(world)));
+    // The loaded levels, as one signature: the club's actors come and go only with them, so the walk over every object
+    // below (about 180,000 in the Citadel: a spike of the game thread once a second while in a club, research/111) runs
+    // only when the loaded set changed.
+    bool loaded = InClubPath(Lower(PathOf(world)));
+    std::uint64_t signature = 0;
     if (auto const levels = gWorldStreaming.ElementsOf(world)) {
-        for (std::int32_t i = 0; i < levels->count && !gClub.loaded; ++i) {
+        for (std::int32_t i = 0; i < levels->count; ++i) {
             ue3::Object* const level = *static_cast<ue3::Object**>(levels->At(i));
-            if (level == nullptr || !ue3::runtime::IsAlive(level) || gStreamLoaded.Read<ue3::Object*>(level).value_or(nullptr) == nullptr) {
+            if (level == nullptr || !ue3::runtime::IsAlive(level)) {
                 continue;
             }
-            if (auto const name = gStreamPackage.Read<ue3::Name>(level)) {
-                gClub.loaded = InClubPath(Lower(ue3::runtime::NameText(*name)));
+            ue3::Object* const loadedLevel = gStreamLoaded.Read<ue3::Object*>(level).value_or(nullptr);
+            if (loadedLevel == nullptr) {
+                continue;
+            }
+            signature = signature * 1099511628211ull ^ reinterpret_cast<std::uintptr_t>(loadedLevel);
+            if (!loaded) {
+                if (auto const name = gStreamPackage.Read<ue3::Name>(level)) {
+                    loaded = InClubPath(Lower(ue3::runtime::NameText(*name)));
+                }
             }
         }
     }
+    if (sameWorld && loaded == gClub.loaded && signature == gClub.levels && gClub.scanned) {
+        return gClub;  // nothing streamed in or out: the same actors (each checked alive where it is used)
+    }
+    gClub.loaded = loaded;
+    gClub.levels = signature;
+    gClub.scanned = false;
+    gClub.actors.clear();
     ue3::Class* const cls = gSkelActorClass.Get();
     if (!gClub.loaded || cls == nullptr) {
         return gClub;
     }
+    gClub.scanned = true;
     ue3::Reflection& r = ue3::runtime::Get();
     for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
@@ -883,10 +913,19 @@ bool HasSoftTissueBones(ue3::Object* mesh);
 
 // A body we can make jiggle: rigged already, or with a rigged body named after its mesh (asked once a level).
 bool SoftTissueOrRigged(ue3::Object* body) {
-    if (body == nullptr || !ue3::runtime::IsAlive(body) || ShareForPath(Lower(PathOf(player::SkeletalMesh(body)))) <= 0.0) {
+    if (body == nullptr || !ue3::runtime::IsAlive(body)) {
         return false;
     }
-    return HasSoftTissueBones(body) || BodyStandInFor(player::SkeletalMesh(body)) != nullptr;
+    ue3::Object* const asset = player::SkeletalMesh(body);
+    if (asset == nullptr) {
+        return false;
+    }
+    if (auto const known = gSoftTissueByAsset.find(asset); known != gSoftTissueByAsset.end()) {
+        return known->second;
+    }
+    bool const can = ShareForPath(Lower(PathOf(asset))) > 0.0 && (HasSoftTissueBones(body) || BodyStandInFor(asset) != nullptr);
+    gSoftTissueByAsset.emplace(asset, can);
+    return can;
 }
 
 // The soft tissue's share for a body's outfit (the owner, 2026-11-19): a character's bodyJiggle entry first (EDI none, Samara
@@ -983,14 +1022,25 @@ std::vector<Person> FindPeople(ue3::Object* playerPawn, ue3::Vector at, ue3::Obj
 }
 
 bool HasHairBones(ue3::Object* mesh) {
+    ue3::Object* const asset = mesh != nullptr ? player::SkeletalMesh(mesh) : nullptr;
+    if (asset != nullptr) {
+        if (auto const known = gHairBonesByAsset.find(asset); known != gHairBonesByAsset.end()) {
+            return known->second;
+        }
+    }
+    bool has = false;
     if (auto const skel = engine::skeleton::ReadRefSkeleton(mesh)) {
         for (std::string const& name : skel->names) {
             if (Lower(name).find("hair") != std::string::npos) {
-                return true;
+                has = true;
+                break;
             }
         }
     }
-    return false;
+    if (asset != nullptr) {
+        gHairBonesByAsset.emplace(asset, has);
+    }
+    return has;
 }
 
 // A body rigged by tools/rig with soft-tissue bones (Breast*, Glute*).
@@ -1409,6 +1459,8 @@ void Tick(double /*deltaSeconds*/) {
         ForgetBodies();
         gClubLogged.clear();
         gClub = {};
+        gSoftTissueByAsset.clear();
+        gHairBonesByAsset.clear();
         hair_look::Forget();
         hp::Clear();
         gPublished = 0;

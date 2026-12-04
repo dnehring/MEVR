@@ -127,6 +127,11 @@ std::atomic<int> gSfrReplayRetry{kLayout.sfrReplayRetryDefault};
 // Off until the owner's left-eye flicker is shown to come from these frames (the renderer's [MEVR-LEFTEYE] lines).
 std::atomic<int> gSfrHoldPair{0};
 #endif
+#if defined(MEVR_WITH_HALCYON)
+// ME1 (research/111): gameplay pairs tagged with their own arm's pose ([Performance] gameplayExactTag = 1, the default) or
+// with Halcyon's dialled delay (0).
+std::atomic<int> gGameplayExactTag{1};
+#endif
 
 // ---- The second eye's own occlusion history (research/35, attempts 34-35) ------------------------------------------
 // FSceneViewState keeps the engine's per-primitive occlusion history as a TSet<FPrimitiveOcclusionHistory> at +0xD10:
@@ -2954,6 +2959,21 @@ void Tick() {
                 perEyeRead, perEyeRead == kLayout.perEyeViewStateDefault ? ", this game's default" : "");
 #endif
         }
+#if defined(MEVR_WITH_HALCYON)
+        {
+            static int exact = -1;
+            int const exactRead = readInt(L"gameplayExactTag", 1) != 0 ? 1 : 0;
+            if (exactRead != exact) {
+                exact = exactRead;
+                gGameplayExactTag.store(exactRead, std::memory_order_relaxed);
+                log::Info("render levers: {} ([Performance] gameplayExactTag = {}, research/111)",
+                    exactRead != 0 ? "gameplay frames are tagged with the head pose they were drawn with (their pair's own arm)"
+                                   : "gameplay frames are tagged with the pose poseTagDelayFrames presents back (Halcyon's dialled "
+                                     "delay: a present of head motion off whenever the real depth differs)",
+                    exactRead);
+            }
+        }
+#endif
 #if defined(MEVR_WITH_HALCYON_LE2)
         {
             static int retry = -1;
@@ -3369,6 +3389,14 @@ bool SfrHoldPair() noexcept {
     return mevr::host::render_levers::gSfrHoldPair.load(std::memory_order_relaxed) != 0;
 }
 } // namespace ME2VR::MevrBridge
+#endif
+#if defined(MEVR_WITH_HALCYON)
+namespace MELEVR::MevrBridge {
+// research/111: xr_session.cpp's gameplay pose tag, the pair's own arm or the dialled delay.
+bool GameplayExactTag() noexcept {
+    return mevr::host::render_levers::gGameplayExactTag.load(std::memory_order_relaxed) != 0;
+}
+} // namespace MELEVR::MevrBridge
 #endif
 
 namespace mevr::host::render_levers {
