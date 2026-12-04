@@ -70,6 +70,7 @@ int gSideCounts[spw::kSides] = {0, 0};
 double gRosterAt = -1e9;
 double gClock = 0.0;
 XrPosef gPose{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
+float gTiltDeg = spw::kMinTiltDeg;    // the wheel leans back at least this (spw::Place; `mevr squadpowers tilt`)
 float gWidthM = 0.42f;
 double gRefusedAt = -1e9;
 double gViewSeenAt = -1e9;         // the head-tracked view last seen (kViewGraceS)
@@ -479,13 +480,18 @@ void Tick(double deltaSeconds, Link const& link) {
     case spw::Event::Opened:
         ++gOpened;
         gSim.on = console;
-        gPose = pw::Place(palm, frame ? frame->head.position : view.head.position, kTowardM);
+        gPose = spw::Place(palm, frame ? frame->head.position : view.head.position, kTowardM, gTiltDeg);
         gRefusedAt = -1e9;
         HoldPause(true, "the squad's power wheel is open");
         Haptic(link, 0.04f, kHaptic);
         gLast = std::format("#{} opened: {}", gMachine.serial, RosterText());
-        log::Info("squad power wheel: #{} opened at the right hand{} ({} | {}): {}", gMachine.serial, console ? " (the console's)" : "",
-            gNames[0].empty() ? "-" : gNames[0], gNames[1].empty() ? "-" : gNames[1], RosterText());
+        {
+            XrVector3f const face = pw::FromFrame(gPose, {0.0f, 0.0f, 1.0f});
+            float const leans = std::asin(std::clamp(face.y - gPose.position.y, -1.0f, 1.0f)) * 57.29578f;
+            log::Info("squad power wheel: #{} opened at the right hand{}, leaning back {:.0f} deg (at least {:.0f}) ({} | {}): {}",
+                gMachine.serial, console ? " (the console's)" : "", leans, gTiltDeg, gNames[0].empty() ? "-" : gNames[0],
+                gNames[1].empty() ? "-" : gNames[1], RosterText());
+        }
         break;
     case spw::Event::Refused:
         ++gRefusedOpens;
@@ -579,6 +585,14 @@ std::string Console(std::string_view args) {
         return std::format("the console's hand on tile {} ({}'s {}, {})", n, gTiles[static_cast<std::size_t>(n)].member,
             gTiles[static_cast<std::size_t>(n)].Name(),
             row == 0 ? "the one row" : row == 1 ? "the outer row" : row == 2 ? "the inner row" : "the weapons' band");
+    }
+    if (verb == "tilt") {
+        float deg = -1.0f;
+        if (!(words >> deg) || deg < 0.0f || deg > 80.0f) {
+            return std::format("usage: mevr squadpowers tilt <0..80> (now {:.0f}: the least the wheel leans back, degrees; 0 faces the eye)", gTiltDeg);
+        }
+        gTiltDeg = deg;
+        return std::format("the wheel leans back at least {:.0f} degrees from its next opening", deg);
     }
     if (verb == "a") {
         gSim.aTicks = 2;

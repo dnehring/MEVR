@@ -299,6 +299,11 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   it read as an omni-tool wrist watch on the armour, power up round the arm as the wheel opens, flash at a pick, and does the
   wheel's light read as leaving its emitter as the hand moves? Claude alone (2026-12-03, ME2 fake headset): the wheel opened by
   the right stick click at the right hand, picked by the stick into the weapons' band; the overlay watch replaced the same day.
+- [ ] 2026-12-04 **The squad's wheel leans back, and a stick-picked weapon stays lit** (docs/systems/powers.md; the owner's two
+  notes of the same day). (1) Open it with the gun up: does it now lean back like the left hand's wheel (at least 45 degrees,
+  `mevr squadpowers tilt <deg>` tries another from the next opening), and does sweeping the right hand left and right over it
+  feel natural? (2) Push the right stick to the rim toward a weapon, hold, let go: does the weapon stay lit, and A switch to
+  it? Once the stick is back in the centre, does pushing it part way pick powers again? Claude alone: the rules' unit tests only.
 - [ ] 2026-12-02 **ME2: individual cooldowns** (docs/systems/powers.md "Individual cooldowns on ME2 and ME3", research/107; on by
   default, `[PowerWheel] individualCooldowns`): in a fight with a biotic or tech class, cast one power and at once another: does
   the second cast, each recharging on its own (the wheel's tiles, the wrist's ring per gesture)? Does combat feel too generous

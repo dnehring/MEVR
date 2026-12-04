@@ -345,7 +345,31 @@ void TestWeapons() {
         CHECK(push(w, 1.0f, t0 + 0.2) < l.powers);                         // a flick to the rim: still the power
         CHECK(push(w, 1.0f, t0 + 0.2 + st.stickRimHoldS) == static_cast<int>(w));
         CHECK(push(w, 0.85f, t0 + 0.6) == static_cast<int>(w));            // eased back a little: still out there
-        CHECK(push(w, 0.7f, t0 + 0.7) < l.powers);                         // part way again: the powers
+        // On its way in (2026-12-04: a let-go stick springs back through the powers' depth) the weapon stays lit...
+        CHECK(push(w, 0.7f, t0 + 0.65) == static_cast<int>(w) && m.stickOuter);
+        CHECK(push(w, 0.4f, t0 + 0.66) == static_cast<int>(w) && m.stickOuter);
+        // ...back in, the latch lets go and the weapon is still lit for A...
+        CHECK(push(w, 0.0f, t0 + 0.67) == static_cast<int>(w) && !m.stickOuter);
+        // ...and part way again picks the powers.
+        CHECK(push(w, 0.7f, t0 + 0.7) < l.powers);
+    }
+    // Out among the weapons, round the rim to another without the hold; let go and A orders it.
+    {
+        double const t0 = 200.0;
+        in.stickX = in.stickY = 0.0f;
+        in.time = t0;
+        spw::Step(m, in, l.angles, st, &centres);
+        push(7, 1.0f, t0 + 0.1);
+        CHECK(push(7, 1.0f, t0 + 0.1 + st.stickRimHoldS) == 7);
+        CHECK(push(11, 1.0f, t0 + 0.5) == 11);
+        CHECK(push(11, 0.0f, t0 + 0.55) == 11);
+        in.stickX = in.stickY = 0.0f;
+        in.time = t0 + 0.6;
+        spw::Step(m, in, l.angles, st, &centres);  // A let go since the opening
+        in.a = true;
+        in.time = t0 + 0.65;
+        CHECK(spw::Step(m, in, l.angles, st, &centres) == spw::Event::Order && m.selected == 11);
+        in.a = false;
     }
     // No weapons: the rim is just the powers.
     {
@@ -385,6 +409,29 @@ void TestLatest() {
     CHECK(got.open == 1 && got.count == 4 && got.selected == 2 && got.size == sizeof(spw::View));
 }
 
+// The wheel leans back at least kMinTiltDeg (2026-12-04): from the gun's height it no longer stands upright; from low it faces
+// the eye as before; its centre stays towardM from the palm.
+float Leans(XrPosef const& pose) {
+    XrVector3f const face = pw::FromFrame(pose, {0.0f, 0.0f, 1.0f});
+    return std::asin(std::clamp(face.y - pose.position.y, -1.0f, 1.0f)) * 57.29578f;
+}
+
+void TestTilt() {
+    XrVector3f const eye{0.0f, 1.6f, 0.0f};
+    XrPosef const level = spw::Place({0.1f, 1.55f, -0.4f}, eye, 0.04f);
+    CHECK(Close(Leans(level), spw::kMinTiltDeg, 0.5f));
+    CHECK(Close(Leans(spw::Place({0.1f, 1.55f, -0.4f}, eye, 0.04f, 0.0f)), Leans(pw::Place({0.1f, 1.55f, -0.4f}, eye, 0.04f)), 0.01f));
+    XrVector3f const lowPalm{-0.1f, 1.0f, -0.3f};
+    XrPosef const low = spw::Place(lowPalm, eye, 0.04f);
+    XrPosef const facing = pw::Place(lowPalm, eye, 0.04f);
+    CHECK(Close(Leans(low), Leans(facing), 0.01f) && Leans(low) > spw::kMinTiltDeg);
+    XrVector3f const d{level.position.x - 0.1f, level.position.y - 1.55f, level.position.z + 0.4f};
+    CHECK(Close(std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z), 0.04f, 1e-4f));
+    // Still upright: its right edge level.
+    XrVector3f const right = pw::FromFrame(level, {1.0f, 0.0f, 0.0f});
+    CHECK(Close(right.y, level.position.y, 1e-4f));
+}
+
 }  // namespace
 
 int RunSquadPowerWheelTests() {
@@ -394,5 +441,6 @@ int RunSquadPowerWheelTests() {
     TestPickNearest();
     TestWeapons();
     TestLatest();
+    TestTilt();
     return gFailures;
 }

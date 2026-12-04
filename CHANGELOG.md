@@ -50,7 +50,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   behaviour.
 - **The squad's power wheel (the right stick click) now switches your squadmates' weapons too.** Each squadmate's weapons sit
   in a band of their own beyond their powers, marked differently from the powers, with the one they hold edged in orange.
-  Reach out to one, or push the right stick all the way toward it and hold a moment, and press A. The wheel's light now comes
+  Reach out to one, or push the right stick all the way toward it and hold a moment, and press A: the weapon stays lit when you
+  let the stick go, and the stick picks powers again once it has been back to the centre. The wheel now leans back like the
+  left hand's instead of standing upright in front of you. The wheel's light now comes
   from an omni-tool watch lit on the armour of Shepard's right wrist, the same light as the left arm's tech powers, as the
   left hand's wheel comes from the omni-tool.
 - **MEVR Setup now fits the arm effects to your armour.** After the moving bodies it cuts both arms of Shepard's armour out of

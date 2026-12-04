@@ -287,26 +287,39 @@ Event Step(Machine& m, Input const& in, std::vector<float> const& angles, Settin
     pw::PickSettings const byStick{0.0f, settings.keepDeg};
     pw::PickSettings const byHand{settings.deadZoneM, settings.keepDeg};
     float const push = std::hypot(in.stickX, in.stickY);
-    // The rim: pushed all the way and held there, the stick reaches out into the weapons' band (Settings::stickRim).
+    // The rim: pushed all the way and held there, the stick reaches out into the weapons' band (Settings::stickRim), and stays
+    // out there until it comes back in (Settings::stickCentre).
     std::size_t const powers = in.stickTiles < 0 ? angles.size() : std::min(angles.size(), static_cast<std::size_t>(in.stickTiles));
     bool const weapons = powers < angles.size();
-    if (!weapons || push < settings.stickRim - (m.stickOuter ? settings.stickRimRelease : 0.0f)) {
+    if (!weapons || (m.stickOuter && push < settings.stickCentre)) {
         m.stickRimSince = -1.0;
         m.stickOuter = false;
     } else if (!m.stickOuter) {
-        if (m.stickRimSince < 0.0) {
-            m.stickRimSince = in.time;
+        if (push < settings.stickRim) {
+            m.stickRimSince = -1.0;
+        } else {
+            if (m.stickRimSince < 0.0) {
+                m.stickRimSince = in.time;
+            }
+            m.stickOuter = in.time - m.stickRimSince >= settings.stickRimHoldS;
         }
-        m.stickOuter = in.time - m.stickRimSince >= settings.stickRimHoldS;
     }
-    if (push > settings.stickPick) {
-        // The stick by direction: part way among the powers, at the rim among the weapons beyond them.
-        std::size_t const from = m.stickOuter ? powers : 0;
-        std::size_t const to = m.stickOuter ? angles.size() : powers;
+    // The stick by direction: part way among the powers, at the rim among the weapons beyond them.
+    auto byDirection = [&](std::size_t from, std::size_t to) {
         std::vector<float> const stickAngles(angles.begin() + static_cast<std::ptrdiff_t>(from), angles.begin() + static_cast<std::ptrdiff_t>(to));
         int const current = m.selected >= static_cast<int>(from) && m.selected < static_cast<int>(to) ? m.selected - static_cast<int>(from) : -1;
-        int const byDirection = stickAngles.empty() ? -1 : pw::Pick({in.stickX, in.stickY}, stickAngles, current, byStick);
-        pick = byDirection >= 0 ? byDirection + static_cast<int>(from) : m.selected;
+        int const picked = stickAngles.empty() ? -1 : pw::Pick({in.stickX, in.stickY}, stickAngles, current, byStick);
+        return picked >= 0 ? picked + static_cast<int>(from) : m.selected;
+    };
+    if (m.stickOuter) {
+        // Out among the weapons: steered near the rim, held on the way in.
+        if (push >= settings.stickRim - settings.stickRimRelease) {
+            pick = byDirection(powers, angles.size());
+        }
+        m.stickPicked = true;
+        m.stickHand = in.hand;
+    } else if (push > settings.stickPick) {
+        pick = byDirection(0, powers);
         m.stickPicked = true;
         m.stickHand = in.hand;
     } else if (in.handValid) {
@@ -334,6 +347,18 @@ void Close(Machine& m) {
     m.open = false;
     m.selected = -1;
     m.why = "ordered";
+}
+
+XrPosef Place(XrVector3f palm, XrVector3f eye, float towardM, float minTiltDeg) {
+    // Raise the point it faces until the line from the palm climbs at least minTiltDeg; power_wheel::Place keeps it upright.
+    float const dx = eye.x - palm.x;
+    float const dz = eye.z - palm.z;
+    float const level = std::hypot(dx, dz);
+    float const climb = level * std::tan(std::clamp(minTiltDeg, 0.0f, 80.0f) * 3.14159265f / 180.0f);
+    if (level > 1e-3f && eye.y - palm.y < climb) {
+        eye.y = palm.y + climb;
+    }
+    return pw::Place(palm, eye, towardM);
 }
 
 void Publish(View const& view) {

@@ -114,12 +114,16 @@ struct Settings {
     float stickPick = 0.5f;    // the right stick pushed past this picks by its direction
     // The stick's push depth reaches the weapons' band (the owner, 2026-12-03: "the weapons could also be selected via right
     // analog stick ... so we don't have to physically move our hands all the way over"): part way picks a power, pushed to the
-    // rim (past stickRim) and held there stickRimHoldS it reaches out into the weapons beyond, by direction; it stays out
-    // there until the push drops below stickRim - stickRimRelease. The hold keeps a thumb that slams to the rim on the powers
-    // for a moment, so a quick flick still picks a power.
+    // rim (past stickRim) and held there stickRimHoldS it reaches out into the weapons beyond, by direction. The hold keeps a
+    // thumb that slams to the rim on the powers for a moment, so a quick flick still picks a power. Once out there it stays out
+    // until the stick comes back in (the owner, 2026-12-04: "if we let go of the right analog stick it will default back ... we
+    // should require them to move the analog stick 'in' to reset it to allow power selection"): it steers among the weapons
+    // while pushed past stickRim - stickRimRelease, holds the weapon lit on its way in (a let-go stick springs back through the
+    // powers' depth), and only inside stickCentre goes back to the powers, the weapon still lit for A.
     float stickRim = 0.92f;
     float stickRimRelease = 0.10f;
     float stickRimHoldS = 0.25f;
+    float stickCentre = 0.25f;
 };
 struct Input {
     double time = 0.0;
@@ -164,6 +168,14 @@ Event Step(Machine& machine, Input const& input, std::vector<float> const& angle
     std::vector<pw::Vec2> const* centres = nullptr);
 // After an Order went out: closed, nothing lit.
 void Close(Machine& machine);
+
+// Where the wheel stands when it opens: power_wheel::Place's (its centre towardM from the palm toward the eye, upright, facing
+// the eye), leaned back so its face looks up at the eye at least minTiltDeg above level (the owner, 2026-12-04: "the angle
+// ... is pretty flat, it should be ... slight tilted [as the left hand's is] so the left and right hand movement feels more
+// natural"). The left hand opens its wheel low (52-62 degrees in the owner's ME2 session of 2026-12-03); the right hand opens
+// this one from the gun's height, where facing the eye stood it nearly upright.
+inline constexpr float kMinTiltDeg = 45.0f;
+XrPosef Place(XrVector3f palm, XrVector3f eye, float towardM, float minTiltDeg = kMinTiltDeg);
 
 // ---- What the host draws ---------------------------------------------------------------------------------------------------
 inline constexpr int kNameBytes = 24;

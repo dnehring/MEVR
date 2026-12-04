@@ -251,7 +251,11 @@ but three; and the blast landing a moment after the dash, not as it lands.
   **Opening:** `game/Holsters`' toggle (`gamepad::PowerHoldFromStickClick`: a tap or a hold opens, the next press closes, a double
   click stays the recenter) asks it open; on foot in VR, a squadmate with a power, combat enabled, nothing else holding the hands
   (the left-hand wheel, the squad's weapon wheel, Y's placement, our menu) it opens at the right palm, fixed in the room, facing
-  the eyes, `power_wheel::Place`'s way; else a buzz and a log line why. **The game pauses** as under the game's own wheel (ME1's
+  the eyes, `power_wheel::Place`'s way, but leaning back at least 45 degrees (`squad_power_wheel::Place`, `kMinTiltDeg`; the
+  owner, 2026-12-04: "the angle ... is pretty flat, it should be ... slight tilted [as the left hand's is] so the left and right
+  hand movement feels more natural": the left hand opens its wheel low, 52-62 degrees in his ME2 session, the right from the
+  gun's height, where facing the eyes stood it nearly upright; `mevr squadpowers tilt <deg>` tries another; the opening's log
+  says how far it leans); else a buzz and a log line why. **The game pauses** as under the game's own wheel (ME1's
   `SFXGameModePowerWheel.Activated` paused the world: research/55 section 2): `menu_pause::HoldFor`, the main menu's pause (ME1
   `WorldInfo.PauseGame`, ME2 `bPlayersOnly`, ME3 `BioWorldInfo.PauseGame` with its admission), held while it's open.
   **The layout:** the first squadmate's powers down the left side, the second's down the right, each side's name at its top
@@ -278,8 +282,11 @@ but three; and the blast landing a moment after the dash, not as it lands.
   push depth** (the owner, 2026-12-03: "the weapons could also be selected via right analog stick ... so we don't have to
   physically move our hands all the way over"; he chose depth over a trigger toggle or a relayout): part way it picks a power by
   direction, pushed past `stickRim` 0.92 and held there `stickRimHoldS` 0.25 s it reaches out into the weapons beyond, by
-  direction among them, and stays there down to 0.82 (`stickRimRelease`); a quick flick to the rim stays on the powers
-  (`Input::stickTiles` = the powers' count, `Machine::stickOuter`; `TestWeapons`). **A on a weapon** switches the squadmate to it by the game's own order (`squad_weapons::GiveWeapon` with
+  direction among them while pushed past 0.82 (`stickRimRelease`); a quick flick to the rim stays on the powers. Out there it
+  stays until the stick comes back in (the owner, 2026-12-04: "if we let go of the right analog stick it will default back ...
+  we should require them to move the analog stick 'in' to reset it to allow power selection"): on its way in, a let-go stick
+  springing back through the powers' depth, the weapon stays lit, and only inside `stickCentre` 0.25 does the stick go back to
+  the powers, the weapon still lit for A (`Input::stickTiles` = the powers' count, `Machine::stickOuter`; `TestWeapons`). **A on a weapon** switches the squadmate to it by the game's own order (`squad_weapons::GiveWeapon` with
   its new `ok`: ME1's `SquadOrderEquipWeapon` then `ApplyTacticalOrders` or `ChangeToQuickSlot`, the sequels'
   `OrderWeaponSwitch`), the pause given back first, one order per opening as with powers; the weapon in hand refuses ("already
   holds it") with the red flash. The left trigger stays the game's own weapon wheel. Console `mevr squadpowers pick n` reaches a
@@ -323,7 +330,7 @@ but three; and the blast landing a moment after the dash, not as it lands.
   ME2: `HenchmanOrderUsePower` then `OnPowerOrdered`; ME3: `SquadOrderUsePower` with the target), a pulse, the wheel closes. A
   refusal keeps it open: the lit tile's outline flashes red, a soft buzz, the log says why. The click again, our menu, a
   conversation or leaving foot closes it with nothing ordered. Console: `mevr squadpowers [open|close|hand x y|pick n|stick x
-  y|a|roster|status]` (no controllers needed; `roster` names every power on each squadmate and why it is on the wheel or not,
+  y|a|tilt deg|roster|status]` (no controllers needed; `roster` names every power on each squadmate and why it is on the wheel or not,
   and the log carries it when the wheel finds nobody); logs `squad power wheel:`, `power wheel: Shepard's targeting lent to the
   squad's ...`, `squad orders: ... by the squad's power wheel`; snapshot `"mod"."squadPowerWheel"`, `"mod"."powerWheel"."lent"`,
   `"mod"."menuPause"."heldBySquadPowerWheel"`. A moment without the head-tracked view (up to 0.75 s) doesn't close it: the host's
