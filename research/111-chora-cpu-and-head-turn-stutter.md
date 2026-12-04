@@ -186,6 +186,36 @@ Rare windows on the owner's sessions show steps of up to 2-9 deg and 10-20 cm. T
 
 So the next oracle is the compositor's own frame timing (OpenVR `IVRCompositor::GetFrameTimings`: dropped and mispresented frames, reprojection, the compositor's GPU time), read on the fake headset (SteamVR's null driver) with 0.4.0 against 0.5.0. If 0.5.0 makes SteamVR's compositor miss frames that 0.4.0 doesn't, that difference can be bisected on the fake headset without a person. A cheap check in the headset: open the SteamVR dashboard (or Virtual Desktop's own overlay) over the game and turn the head. If the runtime's own panels judder too, the compositor is starved.
 
+## SteamVR's own frame timing in the owner's headset, and why the fake headset can't show it (2026-12-04, 16:13-16:28)
+
+A background OpenVR client read SteamVR's per-frame compositor timing (`IVRCompositor::GetFrameTimings`, interface `_027`, through SteamVR's installed `openvr_api.dll`) while the owner turned their head. The setup was a Quest 3 through Virtual Desktop with SteamVR as the OpenXR runtime, at the Presidium. The frame wait was late ("auto: a streamed Meta headset").
+
+**30 s, 2,690 compositor frames at 90 Hz:**
+- **The compositor dropped 0 frames.** Its GPU time was 1.1 ms median, 1.9 p90. The compositor itself is not starved.
+- **Mispresented frames** (an app frame shown on a refresh other than the one it was predicted for):
+
+  | Head | Frames | Mispresented |
+  |---|---|---|
+  | Turning (over 30 deg/s, the compositor's HMD angular velocity) | 333 | 19 (5.7%) |
+  | Still (under 10 deg/s) | 2,137 | 14 (0.7%) |
+
+- **SteamVR's prediction horizon** (`VRCompositor_PredictionMask`) moved between 0, 2 and 3 frames. In the two seconds with the most turning it changed 9-22 times a second, and there were 13 mispresents a second. With the head still it rarely changed. (The 0xF00 bits overlap the motion-smoothing flags in this header and were not read as throttle.)
+- The app's frame calls were irregular: `m_flClientFrameIntervalMs` was 9.5 ms median, 0-17 ms, against an 11.1 ms period.
+- In the owner's in-game report `2026-12-04-161738-LE1`, fpsVR read about 12 ms CPU frametime and 1-1.2 ms GPU.
+
+**A frame shown one refresh off its prediction carries a head pose 11 ms out of date.** Unevenly during a head turn, that reads as jitter. With the head still, or during a stick turn, a late frame shows nothing wrong. This matches the report.
+
+**The fake headset can't reproduce this measure.** The same reader on the null driver (session `2026-12-04_16-23-44-mispresent`, Chora's Den, the same four phases) found the null compositor running about 139 frames a second. It reports nearly every frame as dropped and mispresented in every phase, still and stick turn alike, and its prediction never moves. Its counters mean nothing, and its HMD never moves. The comparison needs the real headset.
+
+ME1's frame loop is unchanged from 0.4.0 to 0.5.0. Its one pacing commit, `7b3204fe`, was a refactor whose ME1 compiled code was checked identical. The renderer's other changes in that span are:
+- the depth layer;
+- the power-effect hold;
+- the streamer view;
+- the cinema screen's half-rate footage;
+- the flat-screen pair refusal.
+
+None of them obviously touches ordinary gameplay frames.
+
 ## Next
 
 1. The owner's headset (notes/headset-checklist.md section 6): head turns at Chora's Den and on the Normandy with
