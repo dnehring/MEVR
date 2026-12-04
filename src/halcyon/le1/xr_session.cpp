@@ -5389,6 +5389,7 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
     static XrPosef   s_armPose[kArmRing] = {};
     static XrVector3f s_armEye[kArmRing][2] = {};
     static bool      s_armPrimed = false;
+    static uint64_t  s_mevrLastArm = 0;   // [MEVR] research/111: the arm the last present recorded (tagPoseAt(1)'s)
     if (g_tagHistReset) { s_tagHistCount = 0; g_tagHistReset = false; }   // recenter: old-space poses invalid
     const bool useDelayedTag = cfg.poseTagDelay && !aerActive && headValid && s_tagHistCount > 0;
 
@@ -5549,6 +5550,60 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
             delayedTagPose = renderTagPose;
             delayedEyePos[0] = g_subViews[0].pose.position;
             delayedEyePos[1] = g_subViews[1].pose.position;
+        }
+    }
+
+    // [MEVR] research/111 (a player's report, 2026-12-03: head turns microstutter in a busy place, stick turns don't):
+    // gameplay tags each pair with the pose poseTagDelayFrames presents back, a depth dialled in-headset at one frame
+    // rate. Each fresh gameplay pair's own arm (the Draw's, captured with its textures) says how many presents back it
+    // was really drawn: where that isn't the dialled depth, the tag is off the pixels by that many presents of head
+    // motion and the compositor's correction jumps. Logged every 10 s; a diagnostic only, the tag is unchanged.
+    if (useDelayedTag && !usedExactTag && !s_laneCine && sfrPairSubmitted && g_sfrPairFreshThisFrame &&
+        g_sfrPairArmThisFrame != 0ull && s_mevrLastArm != 0ull)
+    {
+        static uint32_t s_tdHist[5] = {};   // drawn 1, 2, 3 presents back, 4+, ahead (or a ring miss)
+        static uint32_t s_tdFresh = 0, s_tdTurning = 0;
+        static double s_tdErrSum = 0.0, s_tdErrMax = 0.0, s_tdStepSum = 0.0;
+        static uint64_t s_tdStartMs = 0;
+        auto angleDeg = [](const XrQuaternionf& a, const XrQuaternionf& b) noexcept -> double {
+            double dot = std::fabs(static_cast<double>(a.x) * b.x + static_cast<double>(a.y) * b.y +
+                                   static_cast<double>(a.z) * b.z + static_cast<double>(a.w) * b.w);
+            if (dot > 1.0) dot = 1.0;
+            return 2.0 * std::acos(dot) * 57.29577951308232;
+        };
+        const uint64_t pairArm = g_sfrPairArmThisFrame;
+        const int slot = static_cast<int>(pairArm % static_cast<uint64_t>(kArmRing));
+        const long long k = static_cast<long long>(s_mevrLastArm) - static_cast<long long>(pairArm) + 1;
+        const bool inRing = s_armSeq[slot] == pairArm;
+        ++s_tdHist[!inRing || k <= 0 ? 4 : (k >= 4 ? 3 : static_cast<int>(k) - 1)];
+        ++s_tdFresh;
+        // Only while the head turns (over 0.2 degrees a present): a still head hides any depth error.
+        const double step = s_tagHistCount > 1 ? angleDeg(s_tagHistPose[0].orientation, s_tagHistPose[1].orientation) : 0.0;
+        if (inRing && step > 0.2)
+        {
+            const double err = angleDeg(delayedTagPose.orientation, s_armPose[slot].orientation);
+            ++s_tdTurning;
+            s_tdErrSum += err;
+            s_tdStepSum += step;
+            if (err > s_tdErrMax) s_tdErrMax = err;
+        }
+        const uint64_t nowMs = GetTickCount64();
+        if (s_tdStartMs == 0) s_tdStartMs = nowMs;
+        if (nowMs - s_tdStartMs >= 10000)
+        {
+            char line[400];
+            std::snprintf(line, sizeof(line),
+                "[MEVR-TAGDEPTH] gameplay, %u fresh pairs in %.1f s: drawn 1/2/3/4+ presents back %u/%u/%u/%u, ahead or "
+                "missed %u; the dialled tag (%.2f) off the drawn pose while turning (%u pairs, head %.2f deg a present): "
+                "mean %.2f deg, max %.2f",
+                s_tdFresh, (nowMs - s_tdStartMs) / 1000.0, s_tdHist[0], s_tdHist[1], s_tdHist[2], s_tdHist[3],
+                s_tdHist[4], cfg.poseTagDelayFrames, s_tdTurning,
+                s_tdTurning ? s_tdStepSum / s_tdTurning : 0.0, s_tdTurning ? s_tdErrSum / s_tdTurning : 0.0, s_tdErrMax);
+            LogLine(line);
+            for (uint32_t& h : s_tdHist) h = 0;
+            s_tdFresh = s_tdTurning = 0;
+            s_tdErrSum = s_tdErrMax = s_tdStepSum = 0.0;
+            s_tdStartMs = nowMs;
         }
     }
 
@@ -6033,6 +6088,7 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
             const uint64_t arm = MELEVR::RenderHook::GetHeadArmSeq();
             const int slot = static_cast<int>(arm % static_cast<uint64_t>(kArmRing));
             s_armSeq[slot] = arm;
+            s_mevrLastArm = arm;   // [MEVR] research/111
             s_armPose[slot] = renderTagPose;
             s_armEye[slot][0] = g_subViews[0].pose.position;
             s_armEye[slot][1] = g_subViews[1].pose.position;
