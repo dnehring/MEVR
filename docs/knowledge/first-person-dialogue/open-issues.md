@@ -102,6 +102,12 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     (`cithub_first_time_d`: this save has never been there); Kelly's `nor_yeoman_a` at the CIC (streamed by the elevator
     arrival): its gate and its `BioSeqAct_StartConversation_1` force-activated (`called true`) and nothing began in 10 s each.
     Still unseen with people near: it needs a save at a plot where such a scene plays (a later Normandy or a Citadel visit).
+11. **The circle's near tie on Lazarus (2026-12-04, research/114 section 10.6 item 6).** `procer_vixen_intro_d` (Miranda,
+    Wilson, Jacob) scores its square 2.2-2.7 depending on where the game has walked Wilson by the scene's start (put back 3.2 to
+    4.3 m). Above about 2.5 Wilson takes place 0, below it place 1, and that staging adds a 9 cm head jump in his walk-in and two
+    looks that miss the player; scene-check flags it as a regression whenever the run lands on the other side. Make the
+    assignment stable (judge it from where the squad is put back, not where Wilson happened to be) or accept both stagings in
+    the baseline.
 
 # Never seen in the headset
 

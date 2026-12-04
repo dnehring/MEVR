@@ -576,11 +576,29 @@ screen after 13.4 s, so `proear_elevator_v` opened from the screen with a Cut.
    origin, Shepard drawn where the cutscene's animation puts him ... 0.33 m from the player`, 9 floor markers, the scripted
    player walked 53.2 m after them (audited: 0 walls, ledges, triggers or drops), no remote shot, and `proear_elevator_v`
    began `shown in the world, first person` with a walk-in (its one dip later is the door rule, `SFXDoor_2` between). ME2's
-   stand-in is a separate `PC_` actor: his parked head stays at the origin, the helper gives nothing, and ME2 is as before.
+   stand-ins are mostly a separate `PC_` actor (his parked head stays at the origin, the helper gives nothing), but Freedom's
+   Progress's Tali reintroduction (`ANIMCUTSCENE_ProFre_200_TaliReIntro`) parks the pawn and draws it: the scene-check run of
+   2026-12-04 08:03 followed him there (`Shepard drawn ... (-9396, 15625, -12082), 4.27 m from the player`, 5 floor markers).
 5. **A conversation straight after a moment** (07:35 and 07:46 runs): handing the player's own place to the conversation's
    opening (no dip to Shepard first) left him on the floor below when Shepard ended on the elevator's lift (6 m up: the lift
-   carries only one standing on it; two dips caught him up). Kept only on the world's own floor at the player's height and not
-   under the game's black; here Shepard's place was neither, so the moment joins him under a dip as before (2.54 m).
+   carries only one standing on it; two dips caught him up). Kept only at the player's height, on a floor that did not carry
+   Shepard during the moment (`RideBase`'s distance, not whether he has a base: the first gate, "the world's own floor", took
+   the Tali reintroduction's static `BlockingVolume_2` for a lift and dipped 4.06 m) and not under the game's black; at the
+   elevator Shepard's place was 6 m up, so the moment joins him under a dip as before (2.54 m).
+6. **The scene set after these changes** (ME2, `tools/scene-check.ps1 -Games LE2,LE3`, 2026-12-04 07:57): three flags, none
+   from them. `procer_vixen_intro_d` (Miranda, no moment before it) opened alike in both runs; only where the game had walked
+   Wilson by then differed (put back 4.3 and 4.1 m in the baseline's plays, 3.9 and 3.2 m in today's), which swaps Wilson's
+   and Jacob's circle places (score 2.7/2.6 against 2.3/2.2). The swapped staging gives the pose jumps (Wilson's head 9 cm in
+   a tick during his walk-in) and two more looks that miss the player: the circle's near tie is fragile, the code it runs is
+   the baseline's. `profre_tali_intro_d#reintroduction`'s one look at his body came in one of two plays, both opened `stay`
+   after the moment's dip as in the baseline.
+7. **Tali's reintroduction without the dip** (08:37 run, after item 5's gate went to `RideBase`'s distance): `moment 1: a
+   conversation began after 13.3 s: the view stays where the player stands, 2.97 m from Shepard`, then `opening walk in` (no
+   black). The set's entry now follows the markers as a player would (`during: mevr convo walk mark 25`: 1.1 m in the moment,
+   1.5 m in the walk-in); standing still 4 m off, the looks were judged from the wrong place (3 of 5 missed). Walked: gone are
+   the baseline's speaker-behind and squad-behind; new are the walk-in's authored-motion (Shepard's idle chest 4.8 cm while the
+   player stands short of the mark, as in Miranda's walk-in baseline), Miranda's one face 113 deg off at 5.9 s and a face 0.2 s
+   over its turn. Accepted as the entry's baseline (both Tali entries written from this run; the others kept).
 
 The whole opening after the load is now first person: conversation (a Cut, nothing before it in the world), the walk to the
 elevator (held, followed), the elevator's conversation (a walk-in, one door dip), its exit under the game's black (held), the

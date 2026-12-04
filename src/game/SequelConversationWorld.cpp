@@ -2966,18 +2966,20 @@ void EndMoment(conversation_world::Link const& link, char const* why, bool publi
     // A conversation straight after it, not under the game's black: the player stays where he stands, and the conversation's
     // opening judges from there (Stay, WalkIn or Cut, once). Joined to Shepard first, ME3's walk to the elevator dipped 2.5 m and
     // then walked in 7.5 m (2026-12-04). Under the game's black the black's move stands (worldBlackMoves).
-    // Only on the world's own floor at the player's height: on what moves (a lift, a shuttle: RideBase carries only one standing on
-    // it) or a floor apart, he joins Shepard as before (the same walk's lift rose 6 m with Shepard on it while the player, left on
-    // the floor below, caught up by two dips).
+    // Only on a floor that stayed still, at the player's height: on what moved under Shepard this moment (a lift, a shuttle: RideBase
+    // carries only one standing on it) or a floor apart, he joins Shepard as before (the same walk's lift rose 6 m with Shepard on it
+    // while the player, left on the floor below, caught up by two dips). A base that never moved is floor (ME2's Tali reintroduction
+    // ends with Shepard on a BlockingVolume: judged a lift by its being a base, it dipped 4 m, 2026-12-04).
     bool const black = gBlackMs != 0 && now - gBlackMs < 1500;
     ue3::Object* const base = at ? gActorBase.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
-    bool const worldFloor = base == nullptr || !ue3::runtime::IsAlive(base) || base == gActorWorldInfo.Read<ue3::Object*>(pawn).value_or(nullptr);
+    bool const carried = gRide.units > 1.0;
     bool const sameFloor = at && std::abs(at->z - gM.feet.z) < 50.0;
-    if (!gM.provisional && at && !worldFloor) {
-        log::Info("conversation world: moment {}: Shepard stands on {} as it ends: the view joins him (it carries only one standing on it)",
-            gM.serial, ue3::runtime::FullName(base));
+    if (!gM.provisional && at && carried) {
+        log::Info("conversation world: moment {}: what Shepard stands on ({}) carried him {:.2f} m: the view joins him (it carries only one "
+                  "standing on it)", gM.serial, base != nullptr && ue3::runtime::IsAlive(base) ? ue3::runtime::FullName(base) : std::string("gone"),
+            gRide.units / 100.0);
     }
-    if (!gM.provisional && at && std::string_view(why) == "a conversation began" && !black && worldFloor && sameFloor) {
+    if (!gM.provisional && at && std::string_view(why) == "a conversation began" && !black && !carried && sameFloor) {
         double const apart = std::hypot(at->x - gM.feet.x, at->y - gM.feet.y);
         log::Info("conversation world: moment {}: {} after {:.1f} s: the view stays where the player stands, {:.2f} m from Shepard (the "
                   "conversation's opening judges from there; walked {:.2f} m, {} floor marker{})", gM.serial, why,

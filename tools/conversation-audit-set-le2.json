@@ -37,7 +37,7 @@
   {
    "key": "LE2:profre_tali_intro_d",
    "id": "reintroduction",
-   "kind": "a moment (the level cutscene that walks Shepard's stand-in) then a walk-up conversation with the squad (the circle, the formation)",
+   "kind": "a moment (the level cutscene that walks Shepard's stand-in) then a walk-up conversation with the squad (the circle, the formation); the player follows the floor markers as a player would (the moment's, then the conversation's walk-in: since 2026-12-04 the moment hands over where the player stands, no dip)",
    "save": "VR_31_Soldier_141126_336072f\\Save_0004.pcsav",
    "before": [
     "mevr god on",
@@ -46,6 +46,9 @@
     "sleep:12",
     "mevr setloc 0 -9600 15250 -12060",
     "sleep:3"
+   ],
+   "during": [
+    "mevr convo walk mark 25"
    ],
    "start": "fire:Engine.SequenceAction:Tali_Conversation.BioSeqAct_CancelHint_0",
    "seconds": 70,
