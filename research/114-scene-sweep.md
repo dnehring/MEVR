@@ -378,3 +378,19 @@ Shepard as the cutscene starts, and the moment rule counts a teleport as his mov
 `worldWatch` never came into it. The census's "no track" (no move track and no animation keys for the player's group) is not
 the run-time rule's (no track moved him, no teleport, before 6 s or the scene's own camera), so the counts above are an upper
 bound on ME1 too; the cutscenes `worldWatch` reaches are those where nothing at all moves Shepard.
+The same A/B on Benezia's phase 2 (`John02_91`, Noveria, 02:21-02:25): `Benezia_Intro.SeqAct_Interp_0`'s move track walks Shepard
+3.37 m, so it is a moment (held in first person, his pawn hidden, the view the player's) with the key off and on alike; 9.9 s in
+its camera films a place 32 m from both and the remote-shot rule sends the rest to the 3D screen (the owner's rule of
+2026-11-22). On ME1 the run-time moment rule (a track or a teleport of Shepard) already covers these cutscenes; `worldWatch`'s
+reach is the cutscenes where nothing moves him (the sequels' provisional rule asks for a track only, so a teleport there still
+ends as "no track": the sequels are where the key can matter).
+
+**The partial acted-on path in the game, ME2** (2026-12-04 02:26-02:32, `tools/scene-reach.ps1 -Scene
+twrhub_liara_first_intro_d`, the flow plan toward E3/E4: the acted-on line is the conversation's fourth with no reply before
+it): `shown in the world, first person`; Liara's opening put Shepard 55 m away out of sight (a cut to his mark), he sat when the
+scene sat him, and at 19.8 s `an acted-on line at 19.8 s (entry 4): the rest on the 3D screen under a dip; Shepard to the
+stage's latest placement of him (1.00 m from the player's place)`. The chained `twrhub_main_contact_d` began in the world, first
+person. The owner's choice of 2026-12-02 ("first person until that line") works on ME2 as built. It also showed a bug in the
+measure: the mod logs the held part's end at that line as `conversation 1 ends (an acted-on line: ...)`, and
+`tools/scene-coverage.py` took it for the conversation's end (first person throughout, 19.8 s); fixed (an acted-on "ends" is the
+switch; the test has Liara's lines), the run's rows filed again: ME2's script runs 47 first person throughout, 1 first then flat.

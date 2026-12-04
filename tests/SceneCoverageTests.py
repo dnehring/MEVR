@@ -57,6 +57,19 @@ check(got['f']['outcome'] == 'flat' and got['f']['why'] == 'stays on the 3D scre
       f"another world: flat with its reason (the 3D kept): {got['f']}")
 check(not got['g']['ended'], 'a conversation with no end line is not ended')
 
+# Liara's first meeting (ME2, 2026-12-04): the held part's end at the acted-on line is logged as an "ends", the conversation's
+# own end 31 s later; "ends: the held facing" in between is neither.
+LIARA = f"""[02:30:19.929] {I} 1 (BioConversation twrhub_liara_first_intro_d_d.twrhub_liara_first_intro_d_dlg) begins: shown in the world, first person
+[02:30:39.770] {I} 1: an acted-on line: the rest on the 3D screen after 19.8 s; opening cut, walked 96 units
+[02:30:39.770] {I} 1 ends (an acted-on line: the rest on the 3D screen): source hooks so far placement 19 calls 9 withheld
+[02:30:39.774] {I} 1 ends: the held facing 1.0 deg, the controller's 95.4, the pawn's 0.0
+[02:30:39.774] {I} 1: an acted-on line at 19.8 s (entry 4): the rest on the 3D screen under a dip
+[02:31:11.255] {I} 1 ends (another conversation began): source hooks so far placement 30 calls 9 withheld
+""".splitlines()
+c = {c['key']: c for c in cov.parse(LIARA, 'LE2')}['twrhub_liara_first_intro_d']
+check(c['outcome'] == 'first, then flat' and c['firstSeconds'] == 19.8 and c['seconds'] == 51.3,
+      f"an acted-on line's end is the switch, not the end: {c}")
+
 M = '[info] convo:'
 ME1 = f"""[23:59:00.000] {M} conversation 9 began: BioConversation x_d.x_dlg (owner BioPawn_0, player P, stage S at (1, 2, 3)); shown in the world (first person)
 [23:59:20.000] {M} at 20.0 s an acted-on line (entry 4): the rest on the 3D screen under a dip; Shepard at (1, 2)

@@ -57,10 +57,10 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     (b) Balak's soldier (`citprs_batmil_balak_d`) goes to the screen 0.35 s in because both its stunt actors are hidden at the
     opening; Donnelly's and the engineers' recruit scenes did the same and stayed hidden at 3.4 s and 8.4 s with nobody in the
     game's shot (the route fired them without their people set up): a scene whose people the fixture's plot shows is needed. (c) The partial
-    acted-on path (first person until the line) is unit-tested and its whole-scene path seen (Khalisah), but no run has reached a
-    partial one: ME2's next candidates with the touch on the first line are `twrmwa_addict_d`, `arvlvl1_kenson_d`,
-    `omggra_garrus_finale_d`, `endgm2_huddle_02a_d`. (d) `worldWatch` has never fired in a logged run (no cutscene reached the
-    no-track step); its first in-game sight needs a no-track cutscene on a route.
+    acted-on path (first person until the line) was seen on ME2 (Liara's first meeting: 19.8 s in the world, entry 4 on the
+    screen under a dip) and the whole-scene path on ME3 (Khalisah); ME1's and ME3's partial path not yet run. (d) `worldWatch` has never fired: on ME1 the census's no-track cutscenes tried (Feros's geth intro, Benezia's phase 2)
+    are moments already (a teleport or a track moves Shepard); the sequels, whose provisional rule asks for a track only, are
+    where it can matter, and no sequel route reaches such a cutscene yet.
 
 # Never seen in the headset
 

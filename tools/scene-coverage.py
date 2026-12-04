@@ -41,7 +41,10 @@ SEQ_SCREEN = re.compile(r'conversation world: conversation (\d+): (.*?): (?:on t
 SEQ_STAYS = re.compile(r'conversation world: conversation (\d+): stays on the 3D screen: (.+)$')
 SEQ_INTO = re.compile(r'conversation world: conversation (\d+): the world is settled .*from the 3D screen into the world')
 SEQ_ACTED = re.compile(r'conversation world: conversation (\d+): an acted-on line at')
-SEQ_END = re.compile(r'conversation world: conversation (\d+) ends')
+# The held part's end at an acted-on line is logged as an end too ("ends (an acted-on line: ...)"), the conversation's own end
+# later ("ends (another conversation began)", "ends (the game left its conversation mode)"); "ends: the held facing" is neither.
+SEQ_END = re.compile(r'conversation world: conversation (\d+) ends \((?!an acted-on line)')
+SEQ_END_ACTED = re.compile(r'conversation world: conversation (\d+) ends \(an acted-on line')
 # ME1 (game/ConversationWorld).
 ME1_BEGIN = re.compile(r'convo: conversation (\d+) began: BioConversation (\S+) \(.*?\); (.+)$')
 ME1_ACTED = re.compile(r'convo: at [\d.]+ s an acted-on line')
@@ -121,7 +124,7 @@ def parse(lines, game):
             if c['outcome'] == 'flat' and c['switch'] is None:  # the first handover only (a world/screen loop logs it every tick)
                 c['outcome'], c['switch'] = 'flat, then first', t
             continue
-        m = SEQ_ACTED.search(line)
+        m = SEQ_ACTED.search(line) or SEQ_END_ACTED.search(line)
         if m and m.group(1) in open_:
             c = open_[m.group(1)]
             if c['outcome'] == 'first person':
