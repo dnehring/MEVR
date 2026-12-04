@@ -92,7 +92,7 @@ WorldDrawnClock WorldDrawn();
 // suspended for the tap; `projection` null). `projection`: the first eye's FSceneView projection matrix (16 floats, row-major,
 // row vectors, as the engine holds it; both eyes share its depth terms). One tap; null removes it.
 // view is the actual first or synthesized replay transform for a successful finish (phases 0 and 1).
-using EyeRenderTap = void (*)(int phase, float const* projection, vr::motion_capture::View const* view);
+using EyeRenderTap = void (*)(int phase, float const* projection, vr::motion_capture::View const* view, float const* jitterNdc);
 void SetEyeRenderTap(EyeRenderTap tap);
 
 // research/80 (the depth layer on the sequels, which render each eye with the engine's own scene render, no replay): the

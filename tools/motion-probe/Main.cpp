@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+void CheckTemporalGuides();
+
 namespace {
 namespace mc = mevr::vr::motion_capture;
 namespace sm = mevr::vr::screen_matrix;
@@ -217,6 +219,7 @@ int main(int argc, char **argv) {
         if (argc == 2 && std::string(argv[1]) == "--check") {
             Probe probe;
             SelfTest(probe);
+            CheckTemporalGuides();
             return 0;
         }
         Require(argc == 3 || argc == 7,

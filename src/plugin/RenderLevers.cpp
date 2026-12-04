@@ -1417,11 +1417,11 @@ void TellForeground() {
         return;
     }
     draw_replay::CaptureSuspend const suspended = draw_replay::SuspendForCapture();   // the tap's copies are never recorded
-    tap(3, nullptr, nullptr);
+    tap(3, nullptr, nullptr, nullptr);
     draw_replay::ResumeAfterCapture(suspended);
 }
 
-void TellEyeRender(int phase, draw_replay::ViewFields const& fields) {
+void TellEyeRender(int phase, draw_replay::ViewFields const& fields, float const* jitterNdc) {
     EyeRenderTap const tap = gEyeRenderTap.load(std::memory_order_relaxed);
     constexpr std::size_t kP = CapturedOffset(0xD0);   // the view's projection matrix, as the first eye rendered it
     constexpr std::size_t kTVP = CapturedOffset(0x1D0), kPvt = CapturedOffset(0x250);
@@ -1434,7 +1434,7 @@ void TellEyeRender(int phase, draw_replay::ViewFields const& fields) {
     vr::motion_capture::View view;
     std::memcpy(view.tvp.data(), fields.bytes.data() + kTVP, sizeof(view.tvp));
     std::memcpy(view.preViewTranslation.data(), fields.bytes.data() + kPvt, sizeof(view.preViewTranslation));
-    tap(phase, projection, phase == 2 ? nullptr : &view);
+    tap(phase, projection, phase == 2 ? nullptr : &view, jitterNdc);
 }
 
 void Mul4(float const* a, float const* b, float* out) {  // row-major, row vectors: out = a x b
@@ -1485,7 +1485,8 @@ bool Invert4(float const* m, float* out) {  // Gauss-Jordan in double
 // camera moved by the recorded delta (view origin + d, pre-view translation - d, the view and world
 // view-projection moved to match), the GPU matrix rebuilt from the translated view and pass 1's own frustum terms
 // (mode 2) or kept (symmetric), its inverse recomputed. False when pass 0 recorded nothing this frame.
-bool SynthesiseSecondView(std::uint8_t* renderer, draw_replay::ViewFields const& first, draw_replay::ViewFields& second) {
+bool SynthesiseSecondView(std::uint8_t* renderer, draw_replay::ViewFields const& first, draw_replay::ViewFields& second,
+                         seam::Pass1View& p) {
     constexpr std::size_t kV = CapturedOffset(0x90), kP = CapturedOffset(0xD0), kTV = CapturedOffset(0x190),
         kTVP = CapturedOffset(0x1D0), kInv = CapturedOffset(0x210), kPvt = CapturedOffset(0x250),
         kVP = CapturedOffset(0x260), kVo = CapturedOffset(0x320);
@@ -1497,8 +1498,8 @@ bool SynthesiseSecondView(std::uint8_t* renderer, draw_replay::ViewFields const&
     auto const* const vo0 = reinterpret_cast<float const*>(View(renderer, 0) + 0x320);
     auto const* const vm0 = reinterpret_cast<float const*>(View(renderer, 0) + 0x90);
     float const fwd0[3] = {vm0[2], vm0[6], vm0[10]};   // the view matrix's third column, as pass 0 recorded it
-    seam::Pass1View p{};
-    if (!seam::FindPass1View(vo0, fwd0, &p)) {
+    auto const* firstTVP = reinterpret_cast<float const*>(first.bytes.data() + kTVP);
+    if (!seam::FindPass1View(vo0, fwd0, &p, firstTVP)) {
         return false;
     }
     second = first;
@@ -1681,7 +1682,8 @@ void OneDrawSecondEye(std::uint8_t* renderer) {
         NoteOneDrawNotReplayable(why);
         return;
     }
-    bool const synthesised = SynthesiseSecondView(renderer, first, second);
+    seam::Pass1View replayView{};
+    bool const synthesised = SynthesiseSecondView(renderer, first, second, replayView);
     if (!synthesised) {
         NoteOneDrawMatch(false);
         gMode5NoRecord.fetch_add(1, std::memory_order_relaxed);
@@ -1722,11 +1724,12 @@ void OneDrawSecondEye(std::uint8_t* renderer) {
         }
     }
     t_replayToRightHalf = false;
-    TellEyeRender(0, first);   // research/78: the first eye's depth is final here
+    auto const* jitter = replayView.hasRasterKey ? replayView.jitterNdc : nullptr;
+    TellEyeRender(0, first, jitter);   // research/78: the first eye's depth is final here
     BeginEyeScissor(1);
     int const rc = ReplayDrawsSEH(renderer, first, second);
     EndEyeScissor();
-    TellEyeRender(rc == 0 ? 1 : 2, second);
+    TellEyeRender(rc == 0 ? 1 : 2, second, jitter);
     if (rc == 0) {
         gMode5Replays.fetch_add(1, std::memory_order_relaxed);
         NoteOneDrawMatch(true);

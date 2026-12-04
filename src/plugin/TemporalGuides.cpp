@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: MIT
+#include "plugin/TemporalGuides.hpp"
+#include "core/Log.hpp"
+#include "core/vr/TemporalGuideShader.hpp"
+#include <cmath>
+#include <d3dcompiler.h>
+
+namespace mevr::host::depth_layer {
+namespace {
+using vr::screen_matrix::Mat4;
+struct Constants {
+    Mat4 transform;
+    UINT width, height;
+    float clear, infinity;
+    std::array<float, 2> jitterDifference;
+    UINT valid, padding;
+    float currentInfinity, nearInverseDistance;
+    float reserved[2];
+};
+static_assert(sizeof(Constants) == 112);
+
+bool CameraContinuous(vr::motion_capture::View const &a, vr::motion_capture::View const &b, float scale) {
+    float square = 0, forwardDot = 0;
+    for (int i = 0; i < 3; ++i) {
+        float delta = a.preViewTranslation[i] - b.preViewTranslation[i];
+        square += delta * delta;
+        forwardDot += a.tvp[i * 4 + 3] * b.tvp[i * 4 + 3];
+    }
+    return scale > 0 && square < scale * scale && forwardDot > 0.8660254f;
+}
+} // namespace
+
+bool TemporalGuides::Prepare(ID3D11Device *device, UINT width, UINT height) {
+    if (device == device_.Get() && width == width_ && height == height_ && (ready_ || GetTickCount64() < retryAtMs_))
+        return ready_;
+    *this = {};
+    device_ = device;
+    width_ = width;
+    height_ = height;
+    retryAtMs_ = GetTickCount64() + 5000;
+    Ptr<ID3DBlob> code, error;
+    auto const &source = vr::motion_capture::kTemporalGuideShader;
+    if (FAILED(D3DCompile(source, sizeof(source) - 1, "temporal guide", nullptr, nullptr, "main", "ps_5_0", 0, 0, &code,
+                          &error))) {
+        log::Warn("temporal guide shader: {}",
+                  error ? static_cast<char const *>(error->GetBufferPointer()) : "compile failed");
+        return false;
+    }
+    D3D11_BUFFER_DESC cb{};
+    cb.ByteWidth = sizeof(Constants);
+    cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    if (FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &shader_)) ||
+        FAILED(device->CreateBuffer(&cb, nullptr, &constants_)))
+        return false;
+    auto make = [&](Surface &surface, DXGI_FORMAT format, bool input) {
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = width;
+        d.Height = height;
+        d.Format = format;
+        d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+        d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        return SUCCEEDED(device->CreateTexture2D(&d, nullptr, &surface.texture)) &&
+               SUCCEEDED(device->CreateRenderTargetView(surface.texture.Get(), nullptr, &surface.target)) &&
+               (!input || SUCCEEDED(device->CreateShaderResourceView(surface.texture.Get(), nullptr, &surface.input)));
+    };
+    ready_ = make(history_[0], DXGI_FORMAT_R32G32_FLOAT, true) && make(history_[1], DXGI_FORMAT_R32G32_FLOAT, true) &&
+             make(guide_, DXGI_FORMAT_R16G16B16A16_FLOAT, false);
+    if (!ready_)
+        log::Warn("temporal guides: failed to allocate {} x {} targets", width, height);
+    return ready_;
+}
+
+ID3D11ShaderResourceView *TemporalGuides::ColourView(ID3D11Texture2D *texture, DXGI_FORMAT format) {
+    for (auto const &bank : colours_)
+        if (bank.texture == texture)
+            return bank.view.Get();
+    D3D11_SHADER_RESOURCE_VIEW_DESC srv{};
+    srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    srv.Texture2D.MipLevels = 1;
+    switch (format) {
+    case DXGI_FORMAT_R8G8B8A8_TYPELESS:
+        srv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        break;
+    case DXGI_FORMAT_B8G8R8A8_TYPELESS:
+        srv.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        break;
+    case DXGI_FORMAT_R10G10B10A2_TYPELESS:
+        srv.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
+        break;
+    default:
+        srv.Format = format;
+        break;
+    }
+    Ptr<ID3D11ShaderResourceView> colour;
+    if (FAILED(device_->CreateShaderResourceView(texture, &srv, &colour)))
+        return nullptr;
+    auto &bank = colours_[nextColour_++ % colours_.size()];
+    bank = {texture, std::move(colour)};
+    return bank.view.Get();
+}
+
+GuideSample TemporalGuides::Draw(ID3D11Device *device, MevrSeams::DepthLayerFrame const &frame, int pass,
+                                 capture::EyeDepth const &eye, std::uint64_t submit, std::uint64_t epoch, float scale) {
+    if (!eye.renderView || !eye.world || !eye.final || eye.choice.source != core::Source::Compose || !eye.worldCopy ||
+        !eye.finalCopy || !eye.worldCopy->view || !eye.finalCopy->view || !frame.colour[pass])
+        return {};
+    D3D11_TEXTURE2D_DESC desc{};
+    frame.colour[pass]->GetDesc(&desc);
+    if (desc.Width != eye.srcWidth || desc.Height != eye.srcHeight || desc.SampleDesc.Count != 1 ||
+        !Prepare(device, desc.Width, desc.Height))
+        return {};
+    auto *colour = ColourView(frame.colour[pass], desc.Format);
+    if (!colour)
+        return {};
+    auto const &now = *eye.renderView;
+    auto const projection = vr::screen_matrix::ScreenToClip(now.tvp);
+    if (!projection || !eye.jitterNdc || scale <= 0)
+        return {};
+    std::array<float, 2> jitter{(*eye.jitterNdc)[0] * width_ * .5f, -(*eye.jitterNdc)[1] * height_ * .5f};
+    Constants k{};
+    k.width = width_;
+    k.height = height_;
+    k.clear = eye.foregroundClear;
+    k.currentInfinity = (*projection)[10];
+    k.nearInverseDistance = std::abs((*projection)[14]) / (.60f * scale);
+    if (pair_ && submit == submit_ + 1 && epoch == epoch_ && frame.captureSequence == pair_ + 1 &&
+        frame.worldIdentity == world_ && CameraContinuous(now, view_, scale)) {
+        auto m =
+            vr::screen_matrix::ClipToPrevious(now.tvp, now.preViewTranslation, view_.tvp, view_.preViewTranslation);
+        auto old = vr::screen_matrix::ScreenToClip(view_.tvp);
+        if (m && old) {
+            k.valid = 1;
+            k.transform = *m;
+            k.infinity = (*old)[10];
+            k.jitterDifference = {jitter_[0] - jitter[0], jitter_[1] - jitter[1]};
+        }
+    }
+    auto *c = frame.context;
+    ID3D11RenderTargetView *outputs[]{history_[bank_ ^ 1].target.Get(), guide_.target.Get()};
+    c->OMSetRenderTargets(2, outputs, nullptr);
+    D3D11_VIEWPORT vp{0, 0, static_cast<float>(width_), static_cast<float>(height_), 0, 1};
+    c->RSSetViewports(1, &vp);
+    c->PSSetShader(shader_.Get(), nullptr, 0);
+    c->UpdateSubresource(constants_.Get(), 0, nullptr, &k, 0, 0);
+    auto *cb = constants_.Get();
+    c->PSSetConstantBuffers(0, 1, &cb);
+    ID3D11ShaderResourceView *inputs[]{eye.worldCopy->view.Get(), eye.finalCopy->view.Get(),
+                                       history_[bank_].input.Get(), colour};
+    c->PSSetShaderResources(0, 4, inputs);
+    c->Draw(3, 0);
+    ID3D11ShaderResourceView *none[4]{};
+    c->PSSetShaderResources(0, 4, none);
+    c->OMSetRenderTargets(0, nullptr, nullptr);
+    GuideSample result{guide_.texture.Get(), k.valid ? pair_ : 0, frame.captureSequence, jitter_, jitter};
+    bank_ ^= 1;
+    view_ = now;
+    jitter_ = jitter;
+    world_ = frame.worldIdentity;
+    pair_ = frame.captureSequence;
+    submit_ = submit;
+    epoch_ = epoch;
+    return result;
+}
+} // namespace mevr::host::depth_layer

@@ -39,8 +39,10 @@ struct Pass1View {
     float delta[3] = {};
     int mode = 0;
     float p0 = 1.0f, p5 = 1.0f, p8 = 0.0f, p9 = 0.0f;
+    bool hasRasterKey = false;
+    float jitterNdc[2]{};
 };
-inline bool FindPass1View(float const*, float const*, Pass1View*) noexcept {
+inline bool FindPass1View(float const*, float const*, Pass1View*, float const* = nullptr) noexcept {
     return false;
 }
 inline bool NewestPass1View(Pass1View*) noexcept {

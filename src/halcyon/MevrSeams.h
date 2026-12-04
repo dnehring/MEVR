@@ -411,10 +411,15 @@ struct DepthLayerFrame
     bool declarationRepaired = false;       // [XRVALIDATE] replaced a declared view (LE1)
     ID3D11Texture2D* colour[2] = {};        // the pair's pass 0 and pass 1 images (what the eye copy took), may be null
     unsigned eyeWidth[2] = {}, eyeHeight[2] = {};   // the colour swapchains' images
-    // The sequels: the left-eye snapshot this frame's pass-0 colour came from (Halcyon's g_sfrPass0Caps, the number
-    // FirstEyeColourCaptured was given); the depth's pair latch takes it. LE1 leaves 0.
+    // The sequels use the left-eye snapshot sequence for the depth pair latch. LE1 uses the published
+    // stereo pair sequence only while collecting temporal guides.
     std::uint64_t captureSequence = 0;
+    // LE1 temporal diagnostic: verify the published colour pair and the metric latch used for submission.
+    std::uint64_t worldIdentity = 0;
+    bool exactMetricLatch = false;
 };
+bool TemporalGuidesWanted() noexcept;
+void TemporalRasterOffset(float ndc[2]) noexcept;
 // Present thread, every Present before xrEndFrame: `views` the projection layer's two XrCompositionLayerProjectionView.
 // On a frame core/vr/DepthLayer allows, each gets an XrCompositionLayerDepthInfoKHR chained on its next (the structures
 // live until the next call). It also ends the frame's depth capture.

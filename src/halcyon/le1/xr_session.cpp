@@ -79,6 +79,7 @@ ID3D11Texture2D* g_mevrEffectsImage[2] = {};   // that eye's filled image, still
 // [CAPTUREPOSE] Arm metadata carried by the exact captured pair selected for this submit. Unlike
 // RenderHook::GetPairArmSeq(), this cannot race ahead to a later render after the pixels were copied.
 uint64_t g_sfrPairArmThisFrame = 0;
+uint64_t g_sfrFreshPairSequence = 0;
 // [MEVR] life-size stereo (research/30): what the pair submitted this present was rendered with (RenderHook's
 // record for its arm, else the newest), read by the projection views' declared FOV.
 MELEVR::RenderHook::MetricRecord g_mevrPairRecord;
@@ -2424,6 +2425,7 @@ bool CopyStereoPassCaptureToEyes(bool mevrEffects = false, bool mevrRefuseFlatPa
     {
         g_sfrPairFreshThisFrame = true;    // [FREEZETAG] new pair this present
         g_sfrPairArmThisFrame = static_cast<uint64_t>(pairArm);
+        g_sfrFreshPairSequence = pairCount;
         s_lastSubmittedPairCount = pairCount;
         s_holdFramesRemaining = kStereoHoldFrames;
         ++s_streamedPairs;
@@ -5325,13 +5327,19 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
             MevrSeams::StereoPlan mevrPlan;
             MevrSeams::PlanStereo(mevrIn, &mevrPlan);
             MELEVR::RenderHook::MetricPass mevrPasses[2];
+            float jitterNdc[2]{};
+            if (mevrPlan.mode == 2 && gameMode == 0 && !menuOpen && !frontEndHold && !cinematicContext)
+                MevrSeams::TemporalRasterOffset(jitterNdc);
             for (int p = 0; p < 2; ++p)
             {
                 for (int k = 0; k < 3; ++k) mevrPasses[p].offsetUU[k] = mevrPlan.passOffsetUU[p][k];
                 mevrPasses[p].p0 = mevrPlan.passTerms[p][0];
                 mevrPasses[p].p5 = mevrPlan.passTerms[p][1];
-                mevrPasses[p].p8 = mevrPlan.passTerms[p][2];
-                mevrPasses[p].p9 = mevrPlan.passTerms[p][3];
+                mevrPasses[p].p8 = mevrPlan.passTerms[p][2] + jitterNdc[0];
+                mevrPasses[p].p9 = mevrPlan.passTerms[p][3] + jitterNdc[1];
+                mevrPasses[p].jitterNdc[0] = jitterNdc[0];
+                mevrPasses[p].jitterNdc[1] = jitterNdc[1];
+                mevrPasses[p].temporalGuide = mevrPlan.mode == 2 && MevrSeams::TemporalGuidesWanted();
                 for (int k = 0; k < 4; ++k) mevrPasses[p].tan[k] = mevrPlan.passTan[p][k];
                 mevrPasses[p].lensTan = mevrPlan.lensTan;         // [MEVR] the 3D screen: rescaled to the drawn lens
                 mevrPasses[p].lensTanMax = mevrPlan.lensTanMax;
@@ -6589,6 +6597,13 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
             MELEVR::D3DCapture::GetStereoPassPair(&mevrPass[0], &mevrPass[1], &mevrPairCount, &mevrPairArm);
         mevrDepth.colour[0] = mevrPass[0];
         mevrDepth.colour[1] = mevrPass[1];
+        if (::MevrSeams::TemporalGuidesWanted()) {
+            MELEVR::HeadAim::WorldTelemetry world{};
+            if (MELEVR::HeadAim::ReadWorldTelemetrySEH(&world)) mevrDepth.worldIdentity = world.worldIdentity;
+            mevrDepth.captureSequence = mevrPairCount;
+            mevrDepth.exactMetricLatch = mevrPairCount == g_sfrFreshPairSequence && mevrPairArm &&
+                mevrPairArm == g_sfrPairArmThisFrame && g_mevrPairRecordValid && g_mevrPairRecord.arm == mevrPairArm;
+        }
         ::MevrSeams::DepthLayerSubmit(mevrDepth, projViews);
         if (mevrPass[0]) mevrPass[0]->Release();
         if (mevrPass[1]) mevrPass[1]->Release();

@@ -295,9 +295,11 @@ struct Pass1View
     float delta[3] = {};        // pass 1's camera minus pass 0's, world units
     int mode = 0;               // the metric plan's mode (2: pass 1's own frustum terms below)
     float p0 = 1.0f, p5 = 1.0f, p8 = 0.0f, p9 = 0.0f;   // pass 1's off-centre projection terms (mode 2), for w = z
+    bool hasRasterKey = false;
+    float firstTVP[16]{}, jitterNdc[2]{};
 };
 void RecordPass1View(Pass1View const& v);                        // game thread, the end of pass 0's view edits
-bool FindPass1View(float const viewOrigin[3], float const forward[3], Pass1View* out);  // render thread: the closest in origin (within 50 uu) and forward
+bool FindPass1View(float const viewOrigin[3], float const forward[3], Pass1View* out, float const* firstTVP = nullptr);
 std::uint64_t Pass1Records();                                   // records made so far
 bool NewestPass1View(Pass1View* out);
 

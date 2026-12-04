@@ -124,6 +124,8 @@ struct MetricPass
 {
     float offsetUU[3] = {0.0f, 0.0f, 0.0f};   // camera right, up, forward (game units), from the lean's eye centre
     float p0 = 1.0f, p5 = 1.0f, p8 = 0.0f, p9 = 0.0f;   // off-centre projection terms (mode 2), for w = z
+    float jitterNdc[2]{};   // included in p8,p9, kept with the actual pair's latch
+    bool temporalGuide = false;
     float tan[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // that frustum's left, right, up, down tangents (mode 2)
     // [MEVR] the 3D cinema screen (mode 1): the lens the offset was planned for, as tan(half angle), and the largest
     // one planned; the pass scales its offset to the lens it renders with (research/52 "Cross-eyed"). 0: as given.

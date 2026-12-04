@@ -39,6 +39,7 @@ int gGameplayFramesLogged = 0;
 
 // ---- The frame's captures (taps) --------------------------------------------------------------------------------
 struct Pass {
+    std::optional<std::array<float,2>> jitterNdc;
     std::optional<vr::motion_capture::View> renderView;
     ComPtr<ID3D11Resource> scene;   // the first depth clear's texture this frame (the scene's)
     D3D11_TEXTURE2D_DESC sceneDesc{};
@@ -335,7 +336,7 @@ void DepthDrawTap(ID3D11DeviceContext* context, int pass) {
     }
 }
 
-void EyeRenderTap(int phase, float const* projection, vr::motion_capture::View const* view) {
+void EyeRenderTap(int phase, float const* projection, vr::motion_capture::View const* view, float const* jitterNdc) {
     if (Faulted() || !TapThread()) {
         return;
     }
@@ -370,8 +371,10 @@ void EyeRenderTap(int phase, float const* projection, vr::motion_capture::View c
             }
             // The replay clears the same scene depth; if its clears weren't seen, the first eye's texture is the one.
             Pass& p = gPass[pass];
-            if (settings.motionSnapshot && view != nullptr) {
+            if ((settings.motionSnapshot || settings.temporalGuides) && view != nullptr) {
                 p.renderView = *view;
+                if (jitterNdc) p.jitterNdc = std::array{jitterNdc[0],jitterNdc[1]};
+                else p.jitterNdc.reset();
             }
             // A replay with no draw after the foreground's mark: its world is its end.
             if (phase == 1 && mayCapture && settings.worldAtForeground && settings.source != core::Source::FinalOnly &&
@@ -421,6 +424,7 @@ FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC co
     for (int pass = 0; pass < 2; ++pass) {
         EyeDepth& e = fd.pass[pass];
         e.renderView = gPass[pass].renderView;
+        e.jitterNdc = gPass[pass].jitterNdc;
         e.world = gPass[pass].world;
         e.final = gPass[pass].final;
         e.worldCopy = &gWorld[pass];

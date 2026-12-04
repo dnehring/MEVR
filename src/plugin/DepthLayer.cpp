@@ -18,6 +18,7 @@
 #include "core/vr/SettingsFile.hpp"
 #include "halcyon/MevrSeams.h"
 #include "plugin/DepthCapture.hpp"
+#include "plugin/TemporalGuides.hpp"
 #include "plugin/MetricStereo.hpp"
 #include "plugin/Renderer.hpp"
 #include "plugin/Swapchains.hpp"
@@ -69,6 +70,8 @@ constexpr char const* kExtension = "XR_KHR_composition_layer_depth";
 constexpr std::uint64_t kLogEveryMs = 10000;
 
 Settings gSettings;
+TemporalGuides gTemporal[2];
+bool gGuidesDrawn = false;
 
 void LoadSettings() {
     if (gSettings.loaded) {
@@ -81,6 +84,10 @@ void LoadSettings() {
     }
     gSettings.on = vr::settings_file::Int(L"Stereo", L"submitDepth", 0, path.c_str()) != 0;
     gSettings.motionSnapshot = vr::settings_file::Int(L"Stereo", L"motionSnapshot", 0, path.c_str()) != 0;
+#if !defined(MEVR_WITH_HALCYON_LE2) && !defined(MEVR_WITH_HALCYON_LE3)
+    gSettings.temporalGuides = vr::settings_file::Int(L"Stereo", L"temporalGuides", 0, path.c_str()) != 0;
+    gSettings.temporalJitter = vr::settings_file::Int(L"Stereo", L"temporalJitter", 0, path.c_str()) != 0;
+#endif
     gSettings.infiniteM = static_cast<double>(vr::settings_file::Int(L"Stereo", L"depthInfiniteM", 10000, path.c_str()));
     wchar_t text[32]{};
     vr::settings_file::String(L"Stereo", L"depthSource", L"auto", text, 32, path.c_str());
@@ -473,8 +480,8 @@ struct Pipeline {
     ComPtr<ID3D11Buffer> constants;
     // GPU time of the pass: a ring of disjoint + two timestamps, read when ready.
     struct Timing {
-        ComPtr<ID3D11Query> disjoint, begin, end;
-        bool pending = false;
+        ComPtr<ID3D11Query> disjoint, begin, end, guideEnd;
+        bool pending = false, measuredGuides = false;
     };
     std::array<Timing, 4> timings;
     unsigned next = 0;
@@ -519,6 +526,8 @@ bool EnsurePipeline(ID3D11Device* device) {
         if (FAILED(device->CreateQuery(&q, &t.disjoint)) || FAILED(device->CreateQuery(&s, &t.begin)) ||
             FAILED(device->CreateQuery(&s, &t.end))) {
             t = {};
+        } else if (gSettings.temporalGuides) {
+            device->CreateQuery(&s, &t.guideEnd);
         }
     }
     gPipe.ready = true;
@@ -542,7 +551,8 @@ struct SavedState {
     ComPtr<ID3D11InputLayout> layout;
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
-    ComPtr<ID3D11ShaderResourceView> srv[2];
+    ComPtr<ID3D11ShaderResourceView> srv[4];
+    UINT srvCount = gSettings.temporalGuides ? 4 : 2;
     ComPtr<ID3D11Buffer> cb;
     explicit SavedState(ID3D11DeviceContext* context) : c(context) {
         ID3D11RenderTargetView* r[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
@@ -558,10 +568,9 @@ struct SavedState {
         c->IAGetInputLayout(&layout);
         c->VSGetShader(&vs, nullptr, nullptr);
         c->PSGetShader(&ps, nullptr, nullptr);
-        ID3D11ShaderResourceView* s[2]{};
-        c->PSGetShaderResources(0, 2, s);
-        srv[0].Attach(s[0]);
-        srv[1].Attach(s[1]);
+        ID3D11ShaderResourceView* s[4]{};
+        c->PSGetShaderResources(0, srvCount, s);
+        for (UINT i = 0; i < srvCount; ++i) srv[i].Attach(s[i]);
         c->PSGetConstantBuffers(0, 1, &cb);
     }
     ~SavedState() {
@@ -578,8 +587,8 @@ struct SavedState {
         c->IASetInputLayout(layout.Get());
         c->VSSetShader(vs.Get(), nullptr, 0);
         c->PSSetShader(ps.Get(), nullptr, 0);
-        ID3D11ShaderResourceView* s[2] = {srv[0].Get(), srv[1].Get()};
-        c->PSSetShaderResources(0, 2, s);
+        ID3D11ShaderResourceView* s[4] = {srv[0].Get(), srv[1].Get(), srv[2].Get(), srv[3].Get()};
+        c->PSSetShaderResources(0, srvCount, s);
         ID3D11Buffer* b = cb.Get();
         c->PSSetConstantBuffers(0, 1, &b);
     }
@@ -587,6 +596,8 @@ struct SavedState {
 
 double gGpuMsSum = 0.0;
 unsigned gGpuSamples = 0;
+double gGuideMsSum = 0;
+unsigned gGuideSamples = 0;
 
 void ReadTimings(ID3D11DeviceContext* c) {
     for (auto& t : gPipe.timings) {
@@ -594,16 +605,21 @@ void ReadTimings(ID3D11DeviceContext* c) {
             continue;
         }
         D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
-        UINT64 b = 0, e = 0;
+        UINT64 b = 0, e = 0, guideEnd = 0;
         if (c->GetData(t.disjoint.Get(), &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
             c->GetData(t.begin.Get(), &b, sizeof(b), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
-            c->GetData(t.end.Get(), &e, sizeof(e), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) {
+            c->GetData(t.end.Get(), &e, sizeof(e), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+            (t.measuredGuides && c->GetData(t.guideEnd.Get(), &guideEnd, sizeof(guideEnd), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK)) {
             continue;
         }
         t.pending = false;
         if (!dj.Disjoint && dj.Frequency != 0 && e >= b) {
             gGpuMsSum += static_cast<double>(e - b) * 1000.0 / static_cast<double>(dj.Frequency);
             ++gGpuSamples;
+            if (t.measuredGuides && guideEnd >= e) {
+                gGuideMsSum += static_cast<double>(guideEnd-e)*1000.0/static_cast<double>(dj.Frequency);
+                ++gGuideSamples;
+            }
         }
     }
 }
@@ -627,7 +643,9 @@ struct Shot {
     std::uint32_t eyeWidth = 0, eyeHeight = 0;
     core::Range submitted;
     std::optional<std::array<vr::motion_capture::Header, 2>> motion;
-    std::array<Image, 4> readback;  // retain successful maps when another eye is still pending
+    Staged guide[2];
+    std::array<GuideSample,2> guideSample{};
+    std::array<Image, 6> readback;  // depth, colour, temporal guides; retain successful maps across Presents
     DXGI_FORMAT depthFormat = DXGI_FORMAT_UNKNOWN;
 };
 std::unique_ptr<Shot> gShot;
@@ -819,6 +837,29 @@ std::string AlignmentJson(core::Alignment const& a) {
         a.dx, a.dy, a.scoreAtZero, a.bestScore, a.depthEdges);
 }
 
+// NumPy v1, native little-endian float16. MapInto retained the D3D row pitch.
+bool WriteGuide(std::filesystem::path const& path, Image const& im) {
+    if (im.format != DXGI_FORMAT_R16G16B16A16_FLOAT || im.bytes.empty()) return false;
+    auto header = std::format("{{'descr': '<f2', 'fortran_order': False, 'shape': ({}, {}, 4), }}",im.height,im.width);
+    header.append((64 - (10 + header.size() + 1) % 64) % 64,' ');
+    header += '\n';
+    auto tmp = path;
+    tmp += ".tmp";
+    std::ofstream out(tmp,std::ios::binary);
+    out.write("\x93NUMPY\x01\x00",8);
+    auto const len = static_cast<std::uint16_t>(header.size());
+    out.write(reinterpret_cast<char const*>(&len),2);
+    out.write(header.data(),static_cast<std::streamsize>(header.size()));
+    for (int y = 0; y < im.height; ++y)
+        out.write(reinterpret_cast<char const*>(im.bytes.data() + y * im.pitch),im.width * 8);
+    out.close();
+    std::error_code ec;
+    if (out) std::filesystem::rename(tmp,path,ec);
+    if (out && !ec) return true;
+    std::filesystem::remove(tmp,ec);
+    return false;
+}
+
 void FinishShot(ID3D11DeviceContext* c) {
     if (gShot == nullptr || ++gShot->presents < 3) {
         return;
@@ -830,8 +871,9 @@ void FinishShot(ID3D11DeviceContext* c) {
         ok = MapInto(c, gShot->depth[e], pending[e]) && ok;
     }
     for (int e = 0; e < 2; ++e) {
+        if (gShot->guideSample[e].pair && !MapInto(c,gShot->guide[e],pending[4+e]) && gShot->presents < 30) return;
         bool const colourReady = MapInto(c, gShot->colour[e], pending[2 + e]);
-        if (gShot->motion && !colourReady && gShot->presents < 30) {
+        if ((gShot->motion || gShot->guideSample[e].pair) && !colourReady && gShot->presents < 30) {
             return;
         }
     }
@@ -843,14 +885,15 @@ void FinishShot(ID3D11DeviceContext* c) {
     int const ew = static_cast<int>(gShot->eyeWidth), eh = static_cast<int>(gShot->eyeHeight);
     core::Range const range = gShot->submitted;
     auto const motion = gShot->motion;
-    auto job = std::make_shared<std::array<Image, 4>>(std::move(pending));
+    auto const guides = gShot->guideSample;
+    auto job = std::make_shared<std::array<Image, 6>>(std::move(pending));
     gShot.reset();
     if (!ok) {
         log::Warn("depth layer: snapshot {}: the depth copies couldn't be read", stamp);
         return;
     }
     std::filesystem::path const dir(testloop::SnapshotFolder());
-    std::thread([job, stamp, wide, ew, eh, range, dir, motion] {
+    std::thread([job, stamp, wide, ew, eh, range, dir, motion, guides] {
         (void)CoInitializeEx(nullptr, COINIT_MULTITHREADED);   // WIC
         char const* const names[2] = {"left", "right"};
         std::string eyes, errors;
@@ -858,9 +901,19 @@ void FinishShot(ID3D11DeviceContext* c) {
             Image const& depth = wide ? (*job)[0] : (*job)[e];
             ShotResult const r = WriteEye(dir, stamp, names[e], depth, wide ? e * ew : 0, ew, eh, (*job)[2 + e], range,
                                          motion ? &(*motion)[e] : nullptr);
-            eyes += std::format("{}{{\"eye\": \"{}\", \"file\": {}, \"colourSource\": [{}, {}], \"alignment\": {}{}}}", e == 0 ? "" : ", ",
+            std::string guideJson;
+            if (guides[e].pair) {
+                auto const& g = guides[e];
+                auto const name = stamp + "-" + names[e] + "-guide.npy";
+                bool const written = WriteGuide(dir / name, (*job)[4+e]);
+                if (!written) errors += std::format("{}\"{} guide readback or write failed\"", errors.empty() ? "" : ", ", names[e]);
+                guideJson = std::format(", \"guide\": {{\"file\": {}, \"previousPair\": {}, \"pair\": {}, "
+                    "\"previousJitterPx\": [{},{}], \"jitterPx\": [{},{}]}}", written ? "\"" + name + "\"" : "null",
+                    g.previousPair,g.pair,g.previousJitter[0],g.previousJitter[1],g.jitter[0],g.jitter[1]);
+            }
+            eyes += std::format("{}{{\"eye\": \"{}\", \"file\": {}, \"colourSource\": [{}, {}], \"alignment\": {}{}{}}}", e == 0 ? "" : ", ",
                 names[e], r.file.empty() ? "null" : "\"" + r.file + "\"", r.sourceWidth, r.sourceHeight, AlignmentJson(r.alignment),
-                r.motionFile.empty() ? "" : std::format(", \"motionFile\": \"{}\"", r.motionFile));
+                r.motionFile.empty() ? "" : std::format(", \"motionFile\": \"{}\"", r.motionFile), guideJson);
             if (!r.error.empty()) {
                 errors += std::format("{}\"{}\"", errors.empty() ? "" : ", ", r.error);
             }
@@ -1014,7 +1067,7 @@ void StartSample(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* 
 }
 
 void StartShot(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* image, MevrSeams::DepthLayerFrame const& frame,
-               core::Range const& submitted, capture::FrameDepth const& depth) {
+               core::Range const& submitted, capture::FrameDepth const& depth, std::array<GuideSample,2> const& guides) {
     std::string const stamp = testloop::ArmedSnapshotStamp();
     if (stamp.empty() || stamp == gLastShotStamp || gShot != nullptr) {
         return;
@@ -1026,7 +1079,8 @@ void StartShot(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* im
     shot->eyeWidth = gChain.width;
     shot->eyeHeight = gChain.height;
     shot->submitted = submitted;
-    if (gSettings.motionSnapshot && frame.metricMode == 2 && (frame.pass0Eye == 0 || frame.pass0Eye == 1) &&
+    if (gSettings.motionSnapshot && !(gSettings.temporalGuides && gSettings.temporalJitter) &&
+        frame.metricMode == 2 && (frame.pass0Eye == 0 || frame.pass0Eye == 1) &&
         depth.pass[0].renderView && depth.pass[1].renderView) {
         shot->motion.emplace();
         for (int e = 0; e < 2; ++e) {
@@ -1046,6 +1100,11 @@ void StartShot(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* im
         Stage(device, c, image, D3D11CalcSubresource(0, static_cast<UINT>(e), 1), shot->depth[e], staging);
     }
     for (int e = 0; e < 2; ++e) {
+        if (guides[e].texture) {
+            Stage(device,c,guides[e].texture,0,shot->guide[e],DXGI_FORMAT_UNKNOWN);
+            shot->guideSample[e] = guides[e];
+            shot->guideSample[e].texture = nullptr;
+        }
         int const pass = e == frame.pass0Eye ? 0 : 1;
         if (frame.colour[pass] != nullptr) {
             Stage(device, c, frame.colour[pass], 0, shot->colour[e], DXGI_FORMAT_UNKNOWN);
@@ -1131,6 +1190,12 @@ void LogWindow() {
     gCensusDue = true;   // the next frame that may carry depth counts its depth targets and samples its depth values
     gGpuMsSum = 0.0;
     gGpuSamples = 0;
+    if (gGuideSamples) {
+        log::Info("temporal guides: {:.3f} ms GPU for both render-grid passes, mean over {} timestamp samples",
+                  gGuideMsSum / gGuideSamples,gGuideSamples);
+        gGuideMsSum = 0;
+        gGuideSamples = 0;
+    }
     gCopyMsSum = 0.0;
     gCopyMsFrames = 0;
     gCopies = 0;
@@ -1197,6 +1262,7 @@ std::string StatusJson() {
 namespace {
 
 bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectionView* views) {
+    gGuidesDrawn = false;
     ID3D11DeviceContext* const c = frame.context;
     if (c == nullptr || views == nullptr) {
         ++gMotionEpoch;
@@ -1299,6 +1365,7 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
                 ID3D11Texture2D* const image = gChain.images[index];
                 Pipeline::Timing& timing = gPipe.timings[gPipe.next++ % gPipe.timings.size()];
                 bool const timed = timing.disjoint != nullptr && !timing.pending;
+                std::array<GuideSample,2> guides{};
                 if (timed) {
                     c->Begin(timing.disjoint.Get());
                     c->End(timing.begin.Get());
@@ -1363,14 +1430,27 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
                         ID3D11ShaderResourceView* const none[2] = {};
                         c->PSSetShaderResources(0, 2, none);
                     }
-                }
-                if (timed) {
-                    c->End(timing.end.Get());
-                    c->End(timing.disjoint.Get());
-                    timing.pending = true;
+                    if (timed) {
+                        c->End(timing.end.Get());
+                    }
+                    if (drawn && gSettings.temporalGuides && frame.gameMode == 0 && frame.metricMode == 2 &&
+                        frame.exactMetricLatch && frame.worldIdentity && frame.captureSequence &&
+                        (frame.pass0Eye == 0 || frame.pass0Eye == 1)) {
+                        for (int e = 0; e < 2; ++e) {
+                            int pass = e == frame.pass0Eye ? 0 : 1;
+                            guides[e] = gTemporal[e].Draw(device.Get(),frame,pass,depth.pass[pass],gFrames,gMotionEpoch,scale);
+                        }
+                        gGuidesDrawn = guides[0].texture && guides[1].texture;
+                    }
+                    if (timed) {
+                        timing.measuredGuides = gGuidesDrawn && timing.guideEnd;
+                        if (timing.measuredGuides) c->End(timing.guideEnd.Get());
+                        c->End(timing.disjoint.Get());
+                        timing.pending = true;
+                    }
                 }
                 if (drawn) {
-                    StartShot(device.Get(), c, image, frame, submitted, depth);
+                    StartShot(device.Get(), c, image, frame, submitted, depth, guides);
                     if (gCensus) {
                         StartSample(device.Get(), c, image, frame, depth);
                     }
@@ -1517,6 +1597,21 @@ void CaptureOnly(MevrSeams::DepthLayerFrame const& frame) {
 namespace MevrSeams {
 
 namespace dl = mevr::host::depth_layer;
+
+bool TemporalGuidesWanted() noexcept {
+    return dl::gSettings.temporalGuides && dl::gSettings.on && dl::gInstanceHas && !dl::gFaulted;
+}
+
+void TemporalRasterOffset(float ndc[2]) noexcept {
+    ndc[0] = ndc[1] = 0;
+    if (!TemporalGuidesWanted() || !dl::gSettings.temporalJitter || !dl::gGuidesDrawn || !dl::gExpectW || !dl::gExpectH) return;
+    // First eight Halton(2,3) samples, centred on a render pixel. Both eyes share one phase.
+    constexpr float x[] = {0,-.25f,.25f,-.375f,.125f,-.125f,.375f,-.4375f};
+    constexpr float y[] = {-1.f/6,1.f/6,-7.f/18,-1.f/18,5.f/18,-5.f/18,1.f/18,7.f/18};
+    unsigned phase = static_cast<unsigned>(dl::gFrames % 8);
+    ndc[0] = 2*x[phase]/dl::gExpectW;
+    ndc[1] = -2*y[phase]/dl::gExpectH;
+}
 
 bool DepthLayerWanted() noexcept {
     dl::LoadSettings();
