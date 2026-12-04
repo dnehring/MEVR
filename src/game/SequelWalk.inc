@@ -92,8 +92,11 @@ std::pair<double, double> WalkStick(vr::controllers::State const& pads, double h
     if (WalkOverrideOn()) {
         std::optional<double> world = gWalkOverride.worldYawDeg;
         if (gWalkOverride.toMark) {
-            if (!gC.scenePlace) return {0.0, 0.0};  // no marker (none yet, or he is there): stand
-            double const dx = gC.scenePlace->x - from.x, dy = gC.scenePlace->y - from.y;
+            // A conversation's scene place, else a held moment's walk end (its floor marker).
+            std::optional<ue3::Vector> const mark = gC.on && gC.scenePlace ? gC.scenePlace
+                                                    : gM.on && !gM.provisional ? gM.walkEnd : std::nullopt;
+            if (!mark) return {0.0, 0.0};  // no marker (none yet, or he is there): stand
+            double const dx = mark->x - from.x, dy = mark->y - from.y;
             if (std::hypot(dx, dy) < 30.0) return {0.0, 0.0};  // on the marker
             world = std::atan2(dy, dx) * (180.0 / 3.14159265358979323846);
         } else if (gWalkOverride.worldTo) {

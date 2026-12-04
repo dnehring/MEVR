@@ -563,11 +563,28 @@ on the screen, then a Cut). Three causes, each fixed in `game/SequelConversation
    conversation is from the player's own view, as the moment rule already said. `proear_trial_m` (after moment 4) then began
    `shown in the world, first person`, opening stay, `afterLoad: false` (was: the screen 2 s, then a Cut).
 
-What is left in the chain: moment 2's cutscene parks Shepard's pawn at the world's origin (753 m in a tick) and walks a stand-in
-for him; the view stays where the player stood for 13.4 s, then the camera films 30 m away and the rest goes to the screen as a
-remote shot, so `proear_elevator_v` after it still opens from the screen with a Cut. Following the stand-in (the actor the
-matinee walks in Shepard's place) is the next piece: ME2's cutscenes do the same (research/le2-conversations-in-world.md 6.2).
-The first conversation after the load opens with a Cut, as it should (nothing before it in the world).
+Moment 2's cutscene parks Shepard's pawn at the world's origin (753 m in a tick). On ME3 no other actor stands in for him: his
+own mesh is drawn where the cutscene's animation puts it (research/85 "Why the root positions": an imported cutscene carries each
+actor's place in its root bone). By the parked pawn the walk's circle was 700 m off (the stick could not walk), no marker was
+drawn (`no walk's end`), and once the scene walked on, the camera was 30 m from the player standing behind: a remote shot to the
+screen after 13.4 s, so `proear_elevator_v` opened from the screen with a Cut.
+
+4. **The parked cutscene's place** (07:24 run): `ScenePlaceOfShepard` takes his animated head (`ShepardSceneHead`: arm IK's,
+   before the body follower slides the body to the player) as his place while the pawn is parked, at a pawn's height (the head
+   0.76 m over it). The walk's circle, the remote-shot distance and a WalkEnd floor marker that follows him go by it; `mevr
+   convo walk mark` follows a moment's marker too. Moment 2 was then held for all its 51.5 s: `his pawn parked at the world's
+   origin, Shepard drawn where the cutscene's animation puts him ... 0.33 m from the player`, 9 floor markers, the scripted
+   player walked 53.2 m after them (audited: 0 walls, ledges, triggers or drops), no remote shot, and `proear_elevator_v`
+   began `shown in the world, first person` with a walk-in (its one dip later is the door rule, `SFXDoor_2` between). ME2's
+   stand-in is a separate `PC_` actor: his parked head stays at the origin, the helper gives nothing, and ME2 is as before.
+5. **A conversation straight after a moment** (07:35 and 07:46 runs): handing the player's own place to the conversation's
+   opening (no dip to Shepard first) left him on the floor below when Shepard ended on the elevator's lift (6 m up: the lift
+   carries only one standing on it; two dips caught him up). Kept only on the world's own floor at the player's height and not
+   under the game's black; here Shepard's place was neither, so the moment joins him under a dip as before (2.54 m).
+
+The whole opening after the load is now first person: conversation (a Cut, nothing before it in the world), the walk to the
+elevator (held, followed), the elevator's conversation (a walk-in, one door dip), its exit under the game's black (held), the
+walk to the hearing (stay), and the hearing until its acted-on line (the screen, by the owner's rule).
 
 **Left:** in the headset, whether walking after the markers through this hall reads as walking with Anderson (the owner's).
 The hidden body through the scene's walk was the controller-less test's (above).

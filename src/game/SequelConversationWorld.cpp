@@ -921,6 +921,18 @@ std::optional<ik::Vec3> ShepardSceneHead(ue3::Object* pawn) {
     return std::nullopt;
 }
 
+// Shepard's place in a held scene, at a pawn's Location height: his pawn's; with his pawn parked at the world's origin (an imported
+// cutscene keeps every move track at the origin and carries each actor's place in its animation's root bone: research/85 "Why the
+// root positions"), his animated head's place over the floor (the sequels' standing head bone about 0.76 m over his pawn's place).
+// Nothing while parked with no animated head, or with one still at the origin.
+std::optional<ue3::Vector> ScenePlaceOfShepard(ue3::Object* pawn, ue3::Vector const& at) {
+    if (std::abs(at.x) + std::abs(at.y) + std::abs(at.z) >= 1.0f) return at;
+    std::optional<ik::Vec3> const head = ShepardSceneHead(pawn);
+    if (!head || std::abs(head->x) + std::abs(head->y) < 100.0) return std::nullopt;
+    constexpr double kHeadOverPlaceUnits = 76.0;
+    return ue3::Vector{static_cast<float>(head->x), static_cast<float>(head->y), static_cast<float>(head->z - kHeadOverPlaceUnits)};
+}
+
 // The face's axis of a head bone (ME1's is the bone's X). [verify] on ME2's and ME3's skeletons: the records also give each
 // axis's angle to where the game's look-at chain aims (`faceAxesToAimDeg`), the measure that names the face.
 constexpr int kFaceAxis = 0;
@@ -2082,6 +2094,7 @@ struct Moment {
     engine::TrackingFrame frame{};
     std::uint64_t blackFollowMs = 0;  // the last follow under the game's black (one dip for a walk under one black)
     bool headOnlyFrameLogged = false;
+    bool parkedLogged = false;   // "his pawn parked ..., Shepard drawn where the cutscene's animation puts him" once
     std::uint64_t actedOnMs = 0;  // the last look for a playing matinee where someone acts on him (each second while held)
     double remoteS = 0.0;         // how long the game's camera has filmed far from the player (ME1's remote shot, research/69 item 46)
 };
@@ -2950,7 +2963,31 @@ void EndMoment(conversation_world::Link const& link, char const* why, bool publi
     auto const at = pawn != nullptr && ue3::runtime::IsAlive(pawn) ? player::Location(pawn) : std::nullopt;
     ReleaseHeadDrive("the moment ended");
     if (gM.hid) HideShepard(pawn, false);
-    if (!gM.provisional && at) {
+    // A conversation straight after it, not under the game's black: the player stays where he stands, and the conversation's
+    // opening judges from there (Stay, WalkIn or Cut, once). Joined to Shepard first, ME3's walk to the elevator dipped 2.5 m and
+    // then walked in 7.5 m (2026-12-04). Under the game's black the black's move stands (worldBlackMoves).
+    // Only on the world's own floor at the player's height: on what moves (a lift, a shuttle: RideBase carries only one standing on
+    // it) or a floor apart, he joins Shepard as before (the same walk's lift rose 6 m with Shepard on it while the player, left on
+    // the floor below, caught up by two dips).
+    bool const black = gBlackMs != 0 && now - gBlackMs < 1500;
+    ue3::Object* const base = at ? gActorBase.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
+    bool const worldFloor = base == nullptr || !ue3::runtime::IsAlive(base) || base == gActorWorldInfo.Read<ue3::Object*>(pawn).value_or(nullptr);
+    bool const sameFloor = at && std::abs(at->z - gM.feet.z) < 50.0;
+    if (!gM.provisional && at && !worldFloor) {
+        log::Info("conversation world: moment {}: Shepard stands on {} as it ends: the view joins him (it carries only one standing on it)",
+            gM.serial, ue3::runtime::FullName(base));
+    }
+    if (!gM.provisional && at && std::string_view(why) == "a conversation began" && !black && worldFloor && sameFloor) {
+        double const apart = std::hypot(at->x - gM.feet.x, at->y - gM.feet.y);
+        log::Info("conversation world: moment {}: {} after {:.1f} s: the view stays where the player stands, {:.2f} m from Shepard (the "
+                  "conversation's opening judges from there; walked {:.2f} m, {} floor marker{})", gM.serial, why,
+            static_cast<double>(now - gM.startMs) / 1000.0, apart / 100.0, gM.walkedUnits / 100.0, gM.markers, gM.markers == 1 ? "" : "s");
+        log::Info("conversation world: {}", WalkSummary(gM.walk, "moment", gM.serial));
+        gFoot = {true, gM.feet, now};
+        gFootPov = {true, ue3::Vector{gM.feet.x + gM.eyeOffset.x, gM.feet.y + gM.eyeOffset.y, gM.feet.z + gM.eyeOffset.z}, gM.facing, gM.fov};
+        gEndedShownMs = now;
+        NoteFootWorld();
+    } else if (!gM.provisional && at) {
         double const apart = std::hypot(at->x - gM.feet.x, at->y - gM.feet.y);
         bool const cut = apart > cw::OpeningLimits{}.stayUnits;
         if (cut) ++gCutSerial;  // the next scene's state (the conversation that follows) dips from black
@@ -3153,15 +3190,27 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
             }
         }
         gM.lastAt = *at;
+        // Shepard's place in the scene: his pawn's, or in an imported cutscene (his pawn parked at the world's origin) where its
+        // animation draws him (research/85 "Why the root positions"; ParkedScenePlace). The walk's circle, the remote-shot rule and
+        // the floor marker go by it: by the parked pawn the player could never walk (the circle 700 m off) and every shot was
+        // remote once the scene walked on (ME3's walk to the elevator, 2026-12-04: to the screen after 13.4 s).
+        std::optional<ue3::Vector> const scenePlace = ScenePlaceOfShepard(pawn, *at);
+        ue3::Vector const place = scenePlace.value_or(*at);
+        if (scenePlace && !gM.parkedLogged && (std::abs(at->x) + std::abs(at->y) + std::abs(at->z) < 1.0f)) {
+            gM.parkedLogged = true;
+            log::Info("conversation world: moment {}: his pawn parked at the world's origin, Shepard drawn where the cutscene's animation "
+                      "puts him ({:.0f}, {:.0f}, {:.0f}), {:.2f} m from the player: the walk, the marker and the remote-shot rule go by "
+                      "it", gM.serial, place.x, place.y, place.z, std::hypot(place.x - gM.feet.x, place.y - gM.feet.y) / 100.0);
+        }
         if (gSettings.remoteScreen && !gM.provisional) {
             ue3::Object* const camera = player::Camera(controller);
             auto const pov = camera != nullptr ? player::CameraPov(camera) : std::nullopt;
             if (pov && pov->location != nullptr) {
                 ue3::Vector const cam = *pov->location;
                 ue3::Vector const eyes{gM.feet.x + gM.eyeOffset.x, gM.feet.y + gM.eyeOffset.y, gM.feet.z + gM.eyeOffset.z};
-                bool const parkedNow = std::abs(at->x) + std::abs(at->y) + std::abs(at->z) < 1.0f;
+                bool const parkedNow = !scenePlace;  // (parked with no drawn place: nothing to measure from)
                 double const toPlayer = Distance(cam, eyes) / 100.0;
-                double const toShepard = parkedNow ? 1e9 : Distance(cam, *at) / 100.0;
+                double const toShepard = parkedNow ? 1e9 : Distance(cam, place) / 100.0;
                 gM.remoteS = std::min(toPlayer, toShepard) > gSettings.remoteShotM ? gM.remoteS + dt : 0.0;
                 if (gM.remoteS >= 0.3) {
                     // ME1's DeclineRemote (research/69 item 46): the 3D screen until the cutscene ends; what follows opens from the
@@ -3194,7 +3243,7 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
             double const yawDeg = std::atan2(forward.y, forward.x) * (180.0 / 3.14159265358979323846);
             // The walk (SequelWalk.inc): ME1's step inside the circle round Shepard's place, the seat and (under the owner's
             // direction) the imperative holds, the floor and walls (the view walks alone: no trigger is touched).
-            WalkMomentTick(pawn, *at, pads, yawDeg, dt);
+            WalkMomentTick(pawn, place, pads, yawDeg, dt);
         }
         // His body goes with the player (ME1's worldBody = player, research/69 "The body stays with the player"; research/76
         // section 2 B's note; the owner's ME2 prologue, 2026-11-26: the walk with Joker had no body at all): arm IK keeps the
@@ -3286,8 +3335,16 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
     MarkerOut marker;
     if (!gM.provisional && at) {
         vr::floor_lock::PawnSample const sample = player::FloorLockSample();
-        double const half = sample.floorValid && sample.floorZ < at->z ? at->z - sample.floorZ : 90.0;
-        if (gShepardTrack != nullptr && gShepardTrack != gM.endTrack && TrackMovedLately(pawn, 500)) {
+        bool const parkedPawn = std::abs(at->x) + std::abs(at->y) + std::abs(at->z) < 1.0f;
+        double const half = parkedPawn ? player::CollisionHalfHeight(pawn).value_or(90.0)
+                            : sample.floorValid && sample.floorZ < at->z ? at->z - sample.floorZ : 90.0;
+        if (parkedPawn) {
+            // An imported cutscene: no track says where his walk ends, so the marker follows where the animation draws him (it
+            // follows small moves; a jump makes a new marker).
+            if (std::optional<ue3::Vector> const drawnAt = ScenePlaceOfShepard(pawn, *at)) {
+                gM.walkEnd = ue3::Vector{drawnAt->x, drawnAt->y, static_cast<float>(drawnAt->z - half)};
+            }
+        } else if (gShepardTrack != nullptr && gShepardTrack != gM.endTrack && TrackMovedLately(pawn, 500)) {
             gM.endTrack = gShepardTrack;
             auto const end = TrackEnd(gShepardTrack, gShepardTrackInstance);
             // A place the track can't have meant (the origin, or far from where it walks him now) is no walk's end: logged, no marker.

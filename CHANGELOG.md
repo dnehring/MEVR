@@ -16,7 +16,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 - **First-person scenes, Mass Effect 2 and 3: a cutscene between two conversations stays in first person.** After a load,
   Mass Effect 3's opening chains conversations and cutscenes with no walking on foot in between. Each cutscene went to the 3D
   screen, and each conversation after one opened from the screen with a fade. Now the walk to the elevator and the elevator's
-  exit play in first person, and the walk to the hearing goes on in the world with no screen and no fade.
+  exit play in first person, and the walk to the hearing goes on in the world with no screen and no fade. In the walk to the
+  elevator a floor marker shows where Shepard walks, so you can walk with Anderson, and the elevator's conversation starts
+  where you are.
 - **First-person conversations, Mass Effect 2 and 3: a conversation that opens right after a load now moves into first person
   in a new place too.** Mass Effect 3's opening on Earth (the walk to the hearing, the elevator, the hearing) stayed on the 3D
   screen because a new game has no place you walked in before it; it now goes into first person once the world has loaded and

@@ -213,7 +213,10 @@ a lane brief. This file is the long form behind it.
   seven), the most lines ahead across from the player (`cw::LinesAhead`), the silent in a second ring, `cw::FormationScore`
   (nobody in a line of sight, no lines, 1.2-2.0 m, the least walking), `worldCircleClusters`; authored formations kept by rule,
   `cw::AuthoredFormation`: an audience, a rank with a speaker, a group facing you keeps its people, `worldAuthored = keep`;
-  `scene_audit`'s `speaker-hidden`; a cutscene that parks Shepard at the level's origin is never followed, and
+  `scene_audit`'s `speaker-hidden`; a cutscene that parks Shepard at the level's origin is never followed (ME1; on the sequels,
+  since 2026-12-04, where its animation draws him is his place when his own mesh plays him, as on ME3: `ScenePlaceOfShepard`, the
+  walk's circle, a WalkEnd floor marker that follows him and the remote-shot distance go by it; ME2's separate `PC_` stand-in
+  leaves his parked head at the origin, so nothing changes there), and
   `worldRemoteShots = screen` sends a remote shot to the 3D screen, the default since the owner's yes 2026-11-22, `follow` off; the comm room's transmission is filmed in the comm room (its Eden Prime footage is video on the room's screens) and plays in
   first person, Ashley's introduction goes to the screen at its first far shot; a moment's authored Shepard standing over 1 m from
   the player's eyes is hidden until it ends (`StepAwayBody`, research/76), and a parked Shepard is no walk to wait for; a remote
@@ -401,7 +404,7 @@ a lane brief. This file is the long form behind it.
   floor on|off` (the floor rule), `walkguard walls on|off` (the walls' line, both kinds), `walkguard ahead on|off` (the drop just
   ahead, lane WALK2), `mevr convo walk toward <yaw> [s]` and
   `walk to <x> <y> [s]` (the test stick turned each tick so the walk goes that world way or at that place), `mevr convo walk mark
-  [s]` (the sequels: the test stick aimed each tick at the scene's current place for Shepard, the walk-in's floor marker, standing
+  [s]` (the sequels: the test stick aimed each tick at the scene's current place for Shepard, the walk-in's floor marker, or a held moment's WalkEnd marker, standing
   within 0.3 m of it or with none: a player following the markers), `mevr convo nearplane
   on|off` (ME1's: off draws the director's near plane in the held view), `mevr convo circle inway face` (each circle or squad walk's
   first leg aimed 0.35 m in front of the eyes on the line to the owner: the too-close broken run; `inway off` ends both),

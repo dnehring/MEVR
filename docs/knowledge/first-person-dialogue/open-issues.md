@@ -65,10 +65,11 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     within 0.3 m of the eyes all but 0.1 s (research/114 section 10.6). Judge Shepard's body in sequel runs only with a replay.
     The chain after the load (2026-12-04, three fixes): the cutscenes between the conversations are held in first person now
     (a stale decline, a place with no world), and a conversation straight after a held scene is no longer guarded as "around a
-    load" (the hearing walk opens in the world, no screen, no cut). Left: moment 2's cutscene walks a stand-in for Shepard (his
-    pawn parked at the origin) and goes to the screen as a remote shot after 13 s, so the elevator still opens with a cut from
-    the screen: follow the stand-in (ME2's cutscenes do the same). Then the owner's walk after the markers in the headset, and
-    the facing at each Cut.
+    load" (the hearing walk opens in the world, no screen, no cut). The walk to the elevator parks his pawn at the origin and
+    draws his own mesh where the animation puts it: that place is followed now (walk circle, a following marker, the remote-shot
+    distance), so it is held 51.5 s and the elevator opens with a walk-in (research/114 section 10.6 items 4, 5). Left: the
+    owner's walk after the markers in the headset, and the facing at each Cut; ME2's parked cutscenes (a separate `PC_`
+    stand-in) still stand the view where the player stood.
     (b) Balak's soldier (`citprs_batmil_balak_d`) goes to the screen 0.35 s in because both its stunt actors are hidden at the
     opening; Donnelly's and the engineers' recruit scenes did the same and stayed hidden at 3.4 s and 8.4 s with nobody in the
     game's shot (the route fired them without their people set up): a scene whose people the fixture's plot shows is needed. (c) The partial
