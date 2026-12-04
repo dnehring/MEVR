@@ -2310,6 +2310,9 @@ if (MEVR_BUILD_TESTS)
         # The predictor on synthetic scenes, and the ledger's joins, rates and diff (tools/scene-ledger.py) on synthetic records.
         add_test(NAME mevr-scene-predict COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/ScenePredictTests.py
             $<TARGET_FILE:mevr-scene-predict>)
+        # The composition timeline (tools/scene-composition.py, research/115, the ledger's --composition): a re-stage, a walk, a
+        # scene change, a matinee move, a join, an anchored rank and seat, the composition distance with and without the turn.
+        add_test(NAME mevr-scene-composition COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneCompositionTests.py)
     endif ()
 
     # The power VFX, offline (tools/vfx-preview, research/86 section 9): the Biotic Charge dash drawn by the host's own renderer.

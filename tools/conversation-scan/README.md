@@ -23,9 +23,13 @@ python -I tests/ConversationSweepTests.py
 The plain scan also writes a `pawn` record for every placed pawn or stunt actor (`name`, `class`, `package`, `tag`, `at`, `yaw`)
 and gives each `start` with a stage its `stageYaw` and `stageNodes`: the bones of the stage type's mesh (`BioStageType.m_Mesh`, a
 skeletal mesh in the level's package), each `{name, at}` in the world (rest pose, turned by the stage's yaw, scaled by its
-DrawScale, moved to its place). `Node1` is Shepard's mark (ME2: 30 of 30 measured to the unit); ME3's stage types have no mesh
-in the level's package (no nodes). `tools/scene-ledger.py` reads both (the scene ledger's predictor). Since research/103 each node
-also has its `yaw` (the bone's X axis, flat, turned by the stage's yaw: a facing key's `fOrientation` is taken from it).
+DrawScale, moved to its place). `Node1` is Shepard's mark (ME2: 30 of 30 measured to the unit). ME3's stages have no stage type:
+since research/115 the skeleton is the stage's own mesh component's (`BioStage.m_pMeshComp`'s `SkeletalMesh`, on the instance or
+its archetypes, cooked into the level's file), so ME3's starts have nodes too (918 of 918 staged starts). A talk-to stage on its
+owner's place has its `Node2` there and `Node1` 1 m before it (48 of 49: Avina's measured 1 m in research/98), so the ledger's mark
+is now the node, not its "1 m before the stage" estimate. `tools/scene-ledger.py` reads both (the scene ledger's predictor).
+Since research/103 each node also has its `yaw` (the bone's X axis, flat, turned by the stage's yaw: a facing key's
+`fOrientation` is taken from it).
 
 ## Pose census (all three games; research/103)
 

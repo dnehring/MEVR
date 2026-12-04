@@ -338,6 +338,9 @@ internal static class Scan
         {
             var type = pcc.GetEntry(stageProps.GetProp<ObjectProperty>("Type")?.Value ?? 0) as ExportEntry;
             var mesh = type == null ? null : pcc.GetEntry(type.GetProperties().GetProp<ObjectProperty>("m_Mesh")?.Value ?? 0) as ExportEntry;
+            // ME3's stages have no stage type (research/115): the stage's own mesh component (m_pMeshComp) names the skeleton, on the
+            // instance or on its archetype (the stage's archetype package, cooked into the level's file).
+            mesh ??= ComponentMesh(pcc, stage, stageProps);
             if (mesh == null || mesh.ClassName != "SkeletalMesh")
             {
                 return nodes;
@@ -379,6 +382,29 @@ internal static class Scan
             nodes.Clear();  // a mesh the binary reader can't read: no nodes (the start keeps its stage's place)
         }
         return nodes;
+    }
+
+    // The skeletal mesh of a stage's own mesh component (ME3: BioStage.m_pMeshComp), from the component or its archetypes, then
+    // from the stage's archetypes' components; null when none names one in this package (an import is not read).
+    private static ExportEntry ComponentMesh(IMEPackage pcc, ExportEntry stage, PropertyCollection stageProps)
+    {
+        IEntry owner = stage;
+        PropertyCollection ownerProps = stageProps;
+        for (int up = 0; up < 4 && owner is ExportEntry; ++up)
+        {
+            IEntry comp = pcc.GetEntry(ownerProps?.GetProp<ObjectProperty>("m_pMeshComp")?.Value ?? 0);
+            for (int depth = 0; depth < 4 && comp is ExportEntry c; ++depth)
+            {
+                if (pcc.GetEntry(c.GetProperties().GetProp<ObjectProperty>("SkeletalMesh")?.Value ?? 0) is ExportEntry found)
+                {
+                    return found;
+                }
+                comp = c.Archetype;
+            }
+            owner = ((ExportEntry)owner).Archetype;
+            ownerProps = (owner as ExportEntry)?.GetProperties();
+        }
+        return null;
     }
 
     // A streaming volume and its states (BioTriggerStream.StreamingStates): from every scanned package (the persistent one and

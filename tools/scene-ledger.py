@@ -7,7 +7,7 @@ and what to play next. The owner's question: "which scenes are troublesome, with
     python -I tools/scene-ledger.py run --game LE1|LE2|LE3 --scans <folder or .jsonl ...> [--doors <class dump>] [--out <folder>]
                                         [--exe <mevr-scene-predict.exe>] [--stances <dir>] [--logs <log> ...] [--top N] [--keep-canaries]
                                         [--pose-census <conversation-scan --pose-census .jsonl> [--trails <ring folder>]
-                                         [--rigs <conversation-scan --rig-census .jsonl ...>]]
+                                         [--rigs <conversation-scan --rig-census .jsonl ...>] [--composition]]
 
 The broken runs' plays (the canaries: tools/scene-audit-canaries.ps1, sequel-conversation-audit.ps1 -Canaries) are left out of the
 observed plays, records and logs alike, by the windows the canary runner writes (canary_windows; lane RUNS2); --keep-canaries keeps
@@ -45,6 +45,11 @@ and the opening (cw::DecideOpening: stay, walk in, cut; a cut is a dip). With --
                   calibrated per play over the lines it showed against raw plays (the layer off, or the trail ring)
 Every other audit rule (faces, looks, drawing, vanishing, the body) needs the game: the report gives its observed frequency per
 scene instead.
+With --composition (needs --pose-census; research/115, tools/scene-composition.py): each scene's composition timeline from its
+lines' stage-node keys and matinee moves, as columns (compositions, dominantShare, openingIsDominant, finalIsDominant,
+compChanges by cause, shepardMoves, anchor, and the composition distance compDistM, compDistMedianM, compBearingDeg, compClass:
+the predictions against the dominant composition; compPlayerM, compWorldM: the player's place and the people's apart), its report
+section, and compositions.jsonl.
 Tests: tests/ScenePredictTests.py (ctest mevr-scene-predict).
 """
 import collections
@@ -670,14 +675,14 @@ def play_next(rows, top):
     return [f'  {i + 1:2d}. {c[1]} ({c[2]}; predicted: {c[3]}; played {c[4]}x; score {c[0]})' for i, c in enumerate(cand[:top])]
 
 
-def write(rows, folder, report):
+def write(rows, folder, report, extra_cols=()):
     with open(os.path.join(folder, 'ledger.jsonl'), 'w', encoding='utf-8', newline='\n') as f:
         for r in rows:
             f.write(json.dumps(r) + '\n')
     with open(os.path.join(folder, 'ledger.csv'), 'w', encoding='utf-8', newline='') as f:
         w = csv.writer(f)
         cols = ('id', 'kind', 'verdict', 'sequel', 'world', 'hold', 'start', 'geometry', 'opening', 'markM', 'shape', 'authored',
-                'predicted', 'risk', 'plays', 'judged', 'observed', 'observedOpenings')
+                'predicted', 'risk', 'plays', 'judged', 'observed', 'observedOpenings') + tuple(extra_cols)
         w.writerow(cols)
         for r in rows:
             w.writerow(['|'.join(r[c]) if isinstance(r[c], list) else r[c] for c in cols])
@@ -784,9 +789,22 @@ def run(argv):
     report += calibration(rows, by_id, preds, plays, game, pose_plays)
     report.append(f'play next (the riskiest scenes shown in the world, the unplayed first):')
     report += play_next(rows, int(option(argv, '--top', '15')))
-    write(rows, folder, report)
+    extra = ()
+    if '--composition' in argv:
+        # The composition timeline (research/115): the lines' stage-node keys and matinee moves, the dominant composition and the
+        # distance of the predictions from it, as columns and a report section.
+        if not option(argv, '--pose-census'):
+            sys.exit('--composition needs --pose-census (the lines\' facing keys and gestures)')
+        comp = _load('scene_composition', 'scene-composition.py')
+        results = comp.compose_game(game, option(argv, '--pose-census'), paths, doors, by_id, preds, scenes, pawns)
+        comp.add_columns(rows, results)
+        comp.write_jsonl(results, folder)
+        report += comp.report(game, results, int(option(argv, '--top', '15')))
+        extra = comp.COLUMNS
+    write(rows, folder, report, extra)
     print('\n'.join(report))
-    print(f'-> {folder} (ledger.csv, ledger.jsonl, report.txt, scenes.jsonl, predictions.jsonl: game data, keep it in scratch)')
+    print(f'-> {folder} (ledger.csv, ledger.jsonl, report.txt, scenes.jsonl, predictions.jsonl'
+          f'{", compositions.jsonl" if extra else ""}: game data, keep it in scratch)')
     return 0
 
 

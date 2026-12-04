@@ -786,13 +786,23 @@ core's rules); `inventory` counts what was ever played and judged. **The predict
 `tools/scene-predict` (`mevr-scene-predict`, every tree) runs `cw::DecideOpening`, `cw::SquadFormation`, `cw::AuthoredFormation`,
 `cw::LinesAhead`, `cw::PlanFormation`, `cw::JoinCircle(Place)`, `cw::LineOfSightBlocked` and `cw::SeeEachOther` over the scene's
 places from the files: Shepard's mark is the stage's `Node1` (the scanner's `stageNodes`: a stage type's mesh bones in the world;
-ME3's stage place, or 1 m before it when its owner stands on it), the people their speaker tags' pawns (the scanner's `pawn`
+ME3's from the stage's own mesh component since research/115, before which its mark was the stage place or 1 m before it when
+its owner stood on it), the people their speaker tags' pawns (the scanner's `pawn`
 records) on the stage's nodes in the list's order (ME2, ME3) or where the level stands them (ME1), the squad beside the player.
 It predicts `too-close`, `speaker-hidden`, `in-a-line`, `doorway`, `unreachable`, the census's `walk-out` and the opening's `cut`;
 ctest `mevr-scene-predict` (`tests/ScenePredictTests.py`). **The sequels' live audit** (`AuditStep` in `game/SequelConversationWorld`,
 ME1's `StepAudit` rules and thresholds, records on or off): `conversation world: audit: <rule>: ...` as a rule trips, and at each
 held conversation's end `conversation world: summary {..., "opening", "markM", "cuts", "playerWalkedM", "audit": {...}}` with ME1's
 field names; `tools/conversation-session.py --game LE2|LE3` reads the sequels' sessions as ME1's. A log only: no behaviour changed.
+
+**Where each scene ends up** ([research/115](../../research/115-scene-composition.md), 2026-12-03): `tools/scene-composition.py`
+(or the ledger's `--composition`, which needs `--pose-census`) follows every line's facing keys, matinee moves and gesture walks
+and writes each scene's compositions (who stands where, about Shepard's mark), the dominant one (most line time), the opening
+and the final, every change with its cause (re-stage, walk, scene change, matinee move), whether the dominant composition is
+anchored to the world (seat, low pose, world interaction, door, authored formation) and the **composition distance**: the
+predictor's circle and squad against the dominant composition, fitted about the player. Columns `compositions` ...
+`compWorldM` in the ledger, `compositions.jsonl` and the report's distribution per kind; ctest `mevr-scene-composition`
+(`tests/SceneCompositionTests.py`). Data and a metric: no behaviour changed.
 
 ## Continuity and the walking rule on ME1 (lane ME1CONT, 2026-11-30)
 
