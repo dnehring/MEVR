@@ -95,8 +95,10 @@ the flat panel: set `[Pointer] setCursor = 0` for such runs.
 
 - `tools\conversation-launch.ps1 <name> [-World on] [-Party] [-Snapshot]`: any conversation without a save (opens its level,
   streams its chunk, stands Shepard before the owner, fires it); `-List <text>` searches the catalogue. It resets the plot.
-- `tools\conversation-audit.ps1 [-Only a,b] [-Canaries]`: the regression set and the broken runs, each through this session tool
-  (skill `first-person-scene-audit`); `conversation-sweep.ps1 -Plan <plan>`: a sampled pass over many scenes.
+- First-person scenes: after a change, `tools\scene-check.ps1` (only the checks the change calls for, the three games; skill
+  `first-person-scene-audit`, "The loop for a dialogue change"); `tools\scene-sweep.ps1` a sampled pass over the scenes proven to
+  start. By hand: `tools\conversation-audit.ps1 [-Only a,b] [-Canaries]` (ME1's regression set and broken runs, each through
+  this session tool); `conversation-sweep.ps1 -Plan <plan>` (the older hand-planned pass).
 - `tools\mako-start.ps1 [-Map BIOA_UNC21]`: into the Mako without a save.
 - `tools\power-arena.ps1`: soldiers to fight at UNC20. Alone it launches the game itself (run it outside this session tool, with
   the game closed); `-Here` when the game already stands at UNC20. It autosaves into the career: `-Restore` once the game is closed.

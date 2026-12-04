@@ -1,6 +1,6 @@
 ---
 name: first-person-scene-audit
-description: Audits the first-person conversations and scripted walks (moments) of ME1, ME2 and ME3 - offline first, with the scene ledger (every scene's predicted findings by the mod's own rules from the game files, the predicted error rate per kind and rule, its calibration against every scene played, a play-next list, a diff before and after a change), then from above in the game - plays one scene of each kind from validation saves on the fake headset with overhead stance records, and judges where people stand, face and look against the player's drawn eyes (who looks at the player, who at Shepard's hidden body, where the squad stands, who walks), then A/Bs a fix in one run. Use when the owner asks which scenes are troublesome, when the owner reports odd heads, facing, composition or movement in a first-person scene, when a change to game/ConversationWorld, game/SequelConversationWorld or core/vr/ConversationWorld could move people or their looks, or to check every kind of scene for a regression.
+description: Checks and audits first-person conversations and scripted walks on ME1, ME2 and ME3. After any dialogue, judge or runner change, tools/scene-check.ps1 runs only what the change calls for (the judge alone re-judged in seconds with no game, a smoke, or a game's whole set), -WriteBaseline re-records accepted baselines, and tools/scene-sweep.ps1 samples many scenes unattended. Offline, the scene ledger predicts every scene's findings and a play-next list. In the game, scenes play on the fake headset with overhead stance records, judged for where people stand, face and look against the player's eyes; a fix is A/B'd in one run. Use before landing any first-person dialogue change, when the owner asks which scenes are troublesome or reports odd heads, facing, composition or movement, when a change to the conversation-world code could move people or looks, or to check every kind of scene for a regression.
 ---
 
 # Auditing first-person scenes from above
@@ -10,6 +10,51 @@ The audits of 2026-11-12 (research/69 "Stances from above", "Heads that look pas
 this skill is what to run and how to read it. **Start offline with the scene ledger (section 00)**: it says which scenes to play.
 Context first: `docs/knowledge/first-person-dialogue/start-here.md` (who owns dialogue tuning, the owner's rules, the code map,
 the settings and the open issues); a fix found here goes to the dialogue tuning owner.
+
+## The loop for a dialogue change (2026-12-04; research/114 section 9)
+
+Every check below is a script: no agent drives the game. Run each in the background (`run_in_background`) and wait for its
+notification; each takes the run lock itself (one game run at a time across sessions, the 30 min cap) and restores the saves and
+the installed build in a `finally`.
+
+1. **Offline first** (seconds to minutes): the unit tests (`tools/build.ps1 -Tree build-mono -Target @('mevr-tests') -Test`), and for
+   a change to where people stand or the opening, the ledger diff (section 00).
+2. **Ask what the change calls for:** `tools\scene-check.ps1 -Plan` (no game). Per game it prints `none`, `judge`, `smoke`, `full`
+   or `judge+smoke` and the changed paths behind it (`tools/scene-select.py`, rules in its head; tests/SceneSelectTests.py).
+3. **Run it:** `tools\scene-check.ps1` (`-Games LE2` to narrow; `-Full` every set whole). What each costs (2026-12-03, the 5 s
+   pace, one play a scene unless the first calls for a second):
+
+   | What changed | What runs | Time |
+   |---|---|---|
+   | docs, research, tests, other tools, the baselines | nothing | 0 |
+   | `tools/scene_audit.py` or `tools/conversation-stance.py` alone | the baseline's own run judged again, no game | about 5 s |
+   | a game's runner scripts | a smoke: its set's first scene | one launch, load and play a game (not timed yet) |
+   | a game's set, or the scene code it runs | its whole set | ME1 about 26 min, ME2 13, ME3 21 |
+   | other mod code (src/ outside the scene code, CMake) | a smoke on every game | three of the above |
+
+4. **Read a regression before acting on it.** A finding in one play of two is flaky (the replay rule played it again for that);
+   one in every play is the change's or the scene's. A staging rule (`in-a-line`, `speaker-hidden`, `squad-behind`...) that says
+   `the staging differs from the baseline's` is about where the run started, not the change: **the start decides** (research/98
+   section 11.3; 2026-12-04: Lazarus's door stopped the sweep's walk-in, and `procer_vixen_intro_d` from there shows three findings
+   its set start never has). `hands-off-controllers` (severity 3) is never excused by a baseline.
+5. **Accept a change:** `tools\scene-check.ps1 -WriteBaseline [-Games LE2]` plays the sets whole, every play, and writes the
+   baselines with their run (`since`, `until`, `pace`); commit the baseline files in the change's commit, since the next check
+   counts its changes from the baseline's last commit. A baseline from a run already played: `conversation-audit.ps1` /
+   `sequel-conversation-audit.ps1 -Judge <since> -JudgeUntil <until> -WriteBaseline -LineSeconds 5`.
+6. **A wider look, when a change could move many scenes:** `tools\scene-sweep.ps1 -Games LE1,LE2` (section 000; ME1 about 17 min
+   and ME2 about 13 for a 5% sample of the scenes proven to start). Not after every change: it is a sample, not a regression check.
+7. **Hand back** the check's verdict per game, its time, and any finding left open (with the scene, the rule, the plays it showed
+   in). A judge change also needs its case in tests/SceneAuditTests.py.
+
+**Traps that bit (2026-12-03/04):**
+- The live audit's per-look list names a person by the **pawn's id** (`BioPawn_2`), the records by name: a rule that matches a
+  person uses `scene_audit.same_person`, and a finding is reported through `person_name` (Opold's hanar exemption never matched
+  until `aa52418e`).
+- A scene proven to start can still fail (`cha00_quarian_tali`, "no conversation", 1 in 6 on 2026-12-04): the report keeps those
+  apart as the runner's, not the mod's.
+- **ME2's proven pool is 9 scenes, all on Lazarus** (2026-12-04): its sweep shares say little until scene-reach proves more.
+- The second play costs a whole play when the first's findings are stable ones (ME2's two Miranda scenes, 4 min for nothing new);
+  not yet skipped by rule.
 
 ## 000. The unattended way: the scene sweep (research/114)
 
@@ -170,8 +215,8 @@ taken, a reply that ends the conversation.
 
 ## 0. The quick way: the regression set and the rules
 
-1. After a change to game/ConversationWorld (or anything near conversations): `tools\conversation-audit.ps1 -IgnoreSlot` (about
-   12 minutes; `-Long` adds Virmire's 3-minute scene; `-Only <keys>` a few; `-Plan` prints what it would play). It plays the ten
+1. After a change, start with `tools\scene-check.ps1` (the loop above): it runs the sets below only when the change calls for
+   them. By hand, ME1's set: `tools\conversation-audit.ps1 -IgnoreSlot` (about 26 minutes at the 5 s pace; `-Long` adds Virmire's 3-minute scene; `-Only <keys>` a few; `-Plan` prints what it would play). It plays the ten
    scenes of `tools/conversation-audit-set.json`, prints the rules' findings and compares with `tools/conversation-audit-baseline.json`
    (exit code 1 on a regression). A change judged good: `-WriteBaseline` makes its numbers the baseline (commit it); or
    `-Judge <since> -WriteBaseline` from a pass already played. A set entry's `before` is a console line before its scene (the
@@ -221,7 +266,8 @@ taken, a reply that ends the conversation.
    median. A regression of a rule that depends on where people stand (`STAGING_RULES`) carries `the staging differs from the
    baseline's: <who>` when the run's people stood 45 degrees or a metre from the baseline's.
 2. Any records, any time, no game: `python tools/conversation-stance.py --findings --since <time>` (rules: `tools/scene_audit.py`),
-   `--baseline-compare <file>`; `tools\conversation-audit.ps1 -Judge <time>` judges an earlier run again.
+   `--baseline-compare <file>`; `tools\conversation-audit.ps1 -Judge <time> [-JudgeUntil <time>]` judges an earlier run again
+   (the sequels: `sequel-conversation-audit.ps1 -Game LE2|LE3 -Judge ...`).
 3. A headset session: `python tools/conversation-session.py` lists, per scene, the mod's live audit (`audit:<rule>`: the same rules,
    measured ten times a second in every scene in the world; the summary's `audit`; `convo: audit:` lines).
 4. Only when a rule finds something new, read on: `--heads` for that scene, then its sheet, then (below) the by-eye procedure. A
@@ -317,6 +363,8 @@ taken, a reply that ends the conversation.
   baseline (2026-11-12): Benezia's `face-off-you` (her dying animation, mean 46), the hearing's `eyes-off-body` (0.70 m for
   1.3 s, 2.5 s in), Ashley's `speaker-behind` at Kirrahe's camp (her stage mark, minor), Tali's `squad-behind` at Zabaleta's
   (at the rule's edge), Girard's `face-off-you` near the quarter line (his line 38's gesture); `faceAxisUnknown` 1 for Opold.
+  Since the per-look judge (2026-12-04): Opold clean (the hanar exemption matched by the pawn's id); Girard's and Benezia's
+  `face-off-you` stay (their lines' gestures turn the head 86-89 degrees off while the game's look stays on the player).
 - A crash during a load after a scene: read `crash-breadcrumbs.txt` and symbolize it with the deployed PDB (`ASI\LE1MEVR.pdb`,
   copied before the next deploy overwrites it) by `python tools/resolve-native-symbols.py <copy of the ASI> <rva...>`.
 - A gap of 0.3 m or more that stays after a cut is a placement fault: check the log for `the opening's eyes were drawn` and the

@@ -4,7 +4,7 @@ title: First-person dialogue - briefing a lane or subagent
 description: A brief template for spinning up a session, lane or subagent on first-person dialogue - the context it must read, the constraints, the caps, the checks and the hand-back the owner of dialogue tuning needs - so a new process is useful in its first ten minutes.
 tags: [conversations, first-person, lanes, onboarding, template]
 status: living
-timestamp: 2026-12-01T18:30:00Z
+timestamp: 2026-12-04T01:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-12-01T18:30:00Z }
 ---
 
@@ -41,6 +41,9 @@ Game runs (only if needed; say what question each answers):
 - tools/le2-halcyon-run/run-lock.ps1 -Take -Wait in the background; 30 min a take, -Extend +15, 1 h max; stop when it refuses.
 - Back up saves first; restore once at the end. Request files reach any running game: check tools/mevr-status.ps1 first.
 - Sampled: one scene of each kind plus the canaries; move with the stick as a player would.
+- Regression check before landing: tools\scene-check.ps1 -Plan, then tools\scene-check.ps1 (it picks per game what the change calls
+  for, takes the lock and restores by itself; run it in the background). Rewrite a baseline (-WriteBaseline) only for a change
+  the owner or the dialogue tuning owner accepted, and commit it with the change.
 
 Build and land:
 - Worktree: tools/worktree-init.ps1; tools/build.ps1 -Tree build-trilogy -Test and -Tree build-mono -Test, both green.

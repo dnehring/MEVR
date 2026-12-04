@@ -4,7 +4,7 @@ title: First-person dialogue - how to check a change
 description: The ladder for checking a first-person dialogue change from cheapest to dearest - unit tests and the offline predictors, then the fake headset (reach a scene, the regression sets, the canaries, the walk runner, records), then one owner confirmation - with the tools, the proofs a landing needs and the traps that bit.
 tags: [conversations, first-person, testing, audit, fake-headset]
 status: living
-timestamp: 2026-12-03T15:00:00Z
+timestamp: 2026-12-04T01:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-12-01T18:30:00Z }
 ---
 
@@ -49,9 +49,16 @@ Climb only as far as the question needs; say what question a game run answers be
      - **The 3D screen instead of the world:** scene-reach prints `presence at the opening: world | 3d-screen? ...` before the
        scene (Shepard over worldAbsentM 15 m from the owner and out of its sight plays on the screen); `-NearScene` walks the
        player to the scene's people instead of where the start fires.
-   - **Regression sets:** ME1 `tools/conversation-audit.ps1` (set `tools/conversation-audit-set.json`, baseline
-     `conversation-audit-baseline.json`); ME2/ME3 `tools/sequel-conversation-audit.ps1 -Game LE2|LE3 [-StandEye 1.869]`
-     (sets `conversation-audit-set-le2.json`, `-le3.json`, their baselines).
+   - **Regression sets, through `tools\scene-check.ps1`** (2026-12-04, research/114 section 9): `-Plan` says per game what the
+     change since its baseline calls for (nothing; the judge alone judged again from the baseline's run in about 5 s with no
+     game; a smoke of the set's first scene; the whole set: ME1 about 26 min, ME2 13, ME3 21 at the 5 s pace), then it runs
+     just that, one game at a time under the lock. `-WriteBaseline` re-records the baselines once a change is accepted (commit
+     them with it). The skill `first-person-scene-audit`, "The loop for a dialogue change", is the step-by-step. By hand: ME1
+     `tools/conversation-audit.ps1` (set `tools/conversation-audit-set.json`, baseline `conversation-audit-baseline.json`);
+     ME2/ME3 `tools/sequel-conversation-audit.ps1 -Game LE2|LE3 [-StandEye 1.869]` (sets `conversation-audit-set-le2.json`,
+     `-le3.json`, their baselines).
+   - **A sampled look across many scenes:** `tools\scene-sweep.ps1 [-Games LE1,LE2]` (5% of the scenes proven to start, plus one
+     unproven a game; ME1 about 17 min, ME2 13): for a change that could move many scenes, not after every change.
    - **Canaries:** `tools/scene-audit-canaries.ps1 -Game LE1|LE2|LE3`: each audit rule's broken run must fire; a rule that
      stays quiet on its canary is blind.
    - **The walk:** `tools/le2-halcyon-run/conversation-walk.ps1 -Holder <you> -Game LE2|LE3 -Start ... -Stances` pushes the
@@ -74,7 +81,8 @@ Climb only as far as the question needs; say what question a game run answers be
 
 # What a landing needs
 
-Both trees `-Test` green; the scene ledger diff or the audit set re-judged; ME1 unchanged proven (or its set played); the system
+Both trees `-Test` green; `tools\scene-check.ps1` green for what the change calls for (and the baselines rewritten and
+committed when the change moves them on purpose); the scene ledger diff where placement moved; ME1 unchanged proven (or its set played); the system
 doc section appended, T49 appended, CHANGELOG appended, [Settings](settings.md) and [Open issues](open-issues.md) updated;
 `python tools/check-okf.py docs/knowledge`; `python tools/parity-ledger.py --write` if a gate or seam moved; land with
 `python tools/land-on-main.py <old-main> <commit>` (worktree lanes) or commit on main by path (shared checkout: never `git add
@@ -100,8 +108,11 @@ doc section appended, T49 appended, CHANGELOG appended, [Settings](settings.md) 
 - **Before HEIGHT2 the runner stopped replays early**: frame counts in older records are short.
 - **The census**: two refits were fitted on the same plays; rule 8 (dialogue gestures) is [verify], seen on one scene;
   non-human rigs (the mech) miss.
-- **ME1's audit baseline** shows two "regressions" every run since 2026-11-21 (the asari scientist's faces 13 -> 22 degrees,
-  Liara's intro "Shepard's head from the eyes"): not any lane's; rewrite with the owner's agreement.
+- **ME1's audit baseline** showed two "regressions" every run from 2026-11-21 (the asari scientist's faces, Liara's intro):
+  gone since the three baselines were rewritten at the 5 s pace with every play (2026-12-03, `c6f52d63`). A regression now is new.
+- **Where a scene starts decides its staging findings** (research/98 section 11.3): a sweep or reach run whose walk-in a door
+  stopped (Lazarus's shuttle bay, 4 of 4 walks on 2026-12-04) starts the scene from elsewhere, and `in-a-line`,
+  `speaker-hidden`, `squad-behind` follow from that, not from the change.
 - **Never** `streamlevelin` (froze the game); `mevr convo pick` only with the wheel up (a pick between lines crashed).
 - **ME2's `open BioP_X` lands on the squad screen** (2026-12-03: five open-late routes, the player frozen in game mode 7, every
   approach "moved 0 units"). After it come the loadout and, on a mission, its landing conversation. scene-reach's `Reach-OnFoot`

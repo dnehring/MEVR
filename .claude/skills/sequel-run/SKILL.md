@@ -119,6 +119,8 @@ replayed B (`tools/owner-calibration.ps1` `Close-FirstRunMenuLe2`) or your check
 - `hands.ps1 [-Game LE2|LE3]`, `steps.ps1` - drawn hands and stepping legs while walking (camera traces).
 - `place.ps1` - squad placement by the B arc; `leave.ps1` - the top bar's Leave.
 - `conversation-world.ps1`, `conversation-exit.ps1`, `scene-action.ps1` - first-person conversations, exits, scene actions.
+  Their regression check is `tools\scene-check.ps1 [-Games LE2]` (it preps, takes the lock and restores by itself: not inside an
+  open stretch; skill `first-person-scene-audit`, "The loop for a dialogue change").
 - `galaxy.ps1` / `galaxy-steps.ps1` - the galaxy map over the CIC's projector; `vfx-dash.ps1` - the Biotic Charge dash.
 - `me3-combat.ps1` - ME3's fight fixture: BioP_SPDish by console, god mode, Cerberus troopers (Save 31 first).
 - `smoke-owner-save.ps1 -Holder <you> [-God] [-Phases ...]` - the owner's Freedom's Progress path, judged at the end.
