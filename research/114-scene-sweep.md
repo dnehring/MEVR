@@ -481,5 +481,11 @@ standing there at that height count as a floor for a walk-in, and a stunt actor 
 the sight line (people are walked round). Unit-tested; not yet run: the game would not launch twice after it (04:30 and 04:35;
 no launcher process at all after Steam's request), and the EA app could not be restarted from here.
 
+**Predicted from the 04:18 run's log** (each logged place run through the new `cw::DecideOpening`): 6.20, 6.69, 32.53, 1.59,
+6.00, 2.27 and 3.24 m (in sight, the same height, 3 to 9 of the scene's people there) become walk-ins; 1.60 m with Anderson
+between becomes one if `InSight` alone passes (the log kept only the combined verdict); 42.20 m 8.46 m up with nobody there
+stays parked; 0.36 m stays. So 0 to 1 dips instead of 8. On the fake headset nobody walks, so the later places are measured
+from where the player still stands and may differ from these.  
+
 **Left:** a run of this build (expect the short steps as floor markers and a few dips for the long moves); in the headset, whether
 walking after Shepard through this hall reads as walking with Anderson, the owner's.
