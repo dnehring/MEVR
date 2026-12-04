@@ -839,7 +839,7 @@ std::string WalkInAuditFields(bool mine) {
     engine::scene_pose::WalkInTotals const w = mine ? engine::scene_pose::WalkInSums() : engine::scene_pose::WalkInTotals{};
     return std::format(", \"walkInMode\": \"{}\", \"walkIns\": {}, \"walkInsCarried\": {}, \"walkInsStood\": {}, \"walkInsAsMade\": {}, "
                        "\"walkInsNoMark\": {}, \"walkInsWayShort\": {}, \"walkInsWayLong\": {}, \"walkInsNoCarry\": {}, "
-                       "\"walkInOnSpotS\": {:.2f}, \"walkInOnSpotFootCm\": {:.0f}, \"walkInStandS\": {:.2f}, \"walkInGuards\": {}, "
+                       "\"walkInOnSpotS\": {:.2f}, \"walkInOnSpotFootCm\": {:.0f}, \"walkInStandS\": {:.2f}, \"walkInGuardCount\": {}, "
                        "\"walkInGuardS\": {:.2f}",
         WalkInMode(), t.walks, t.carried, t.stood, t.authored, t.noMark, t.wayShort, t.wayLong, t.noCarry, w.onSpotS, w.onSpotFootUnits,
         w.standS, w.guards, w.guardS);

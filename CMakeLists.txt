@@ -2177,6 +2177,9 @@ if (MEVR_BUILD_TESTS)
         # The one-eye picture check (tools/eye-pair-check.py, research/112) on made-up eye snapshots: a stable pair, one eye
         # alternating, a swapped frame, a patch in one eye only, a dark eye, a head move dropped, a moving one-eye quad.
         add_test(NAME mevr-eye-pair-check COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/EyePairCheckTests.py)
+        # No log line's JSON keys that differ only in case (tools/check-json-key-case.py): PowerShell 5.1 can't read such a line
+        # (2026-12-03: every ME1 scene's live audit dropped by walkInGuards/walkInGuardS).
+        add_test(NAME mevr-json-key-case COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-json-key-case.py)
         add_test(NAME mevr-rva-table COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-rva-table.py
             ${CMAKE_CURRENT_SOURCE_DIR})
         # The knowledge bundle (docs/knowledge, Open Knowledge Format): a typed frontmatter on every concept, complete

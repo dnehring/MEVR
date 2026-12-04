@@ -1360,7 +1360,7 @@ std::string WalkInAuditFields(bool mine) {
                        "\"walkInsRefused\": {}, \"walkInMaxArrivalCm\": {:.0f}, \"walkInsStood\": {}, \"walkInsAsMade\": {}, "
                        "\"walkInsNoMark\": {}, \"walkInsBlocked\": {}, \"walkInsPastPlayer\": {}, \"walkInsWayShort\": {}, \"walkInsWayLong\": {}, "
                        "\"walkInOnSpotS\": {:.2f}, \"walkInOnSpotFootCm\": {:.0f}, \"walkInStandS\": {:.2f}, \"walkInCarryS\": {:.2f}, "
-                       "\"walkInGuards\": {}, \"walkInGuardS\": {:.2f}",
+                       "\"walkInGuardCount\": {}, \"walkInGuardS\": {:.2f}",
         WalkInModeName(), t.walks, t.carried, t.arrived, t.cutShort, t.refused, t.maxArrivalUnits, t.stood, t.authored, t.noMark, t.blocked,
         t.pastPlayer, t.wayShort, t.wayLong, w.onSpotS, w.onSpotFootUnits, w.standS, w.carryS, w.guards, w.guardS);
 }

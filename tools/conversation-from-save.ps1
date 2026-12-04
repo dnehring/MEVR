@@ -503,7 +503,10 @@ function Play-Scene([string]$save, [string]$class, [string]$action, [int]$action
         $tripped = @($logLines | ForEach-Object { if ($_ -match 'convo: audit: ([a-z-]+): (.*)$') { [pscustomobject]@{ rule = $Matches[1]; detail = $Matches[2].Trim() } } })
         $summaries = @($logLines | ForEach-Object {
             if ($_ -match 'convo: summary (\{.*\})\s*$') {
-                try { $j = $Matches[1] | ConvertFrom-Json; [pscustomobject]@{ name = $j.name; seconds = $j.seconds; world = $j.world; opening = $j.opening; audit = $j.audit } } catch { }
+                # A line PowerShell can't read is said, never dropped silently (keys differing only in case dropped every scene's
+                # live audit on 2026-12-03: tools/check-json-key-case.py).
+                try { $j = $Matches[1] | ConvertFrom-Json; [pscustomobject]@{ name = $j.name; seconds = $j.seconds; world = $j.world; opening = $j.opening; audit = $j.audit } }
+                catch { Write-Host ("{0} UNREADABLE: a conversation's summary line ({1})" -f (Get-Date -Format HH:mm:ss), $_.Exception.Message) }
             } })
         if ($auditNow -match 'convo: audit (\{.*\})\s*$') {
             try { $j = $Matches[1] | ConvertFrom-Json; $summaries += [pscustomobject]@{ name = $j.name; seconds = $j.seconds; world = $j.world; opening = 'still playing'; audit = $j.audit } } catch { }
