@@ -70,6 +70,9 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     sequence never entered the cinematic mode, so it tested nothing (research/114 section 10.4). The fair route found in the census
     (2026-12-04): ME2's CIC galaxy map, `GalaxyMap.SeqAct_Interp_1` in `BioD_Nor_103CIC` (8 s, no track for Shepard, started by
     `Used`): `tools/le2-halcyon-run/galaxy.ps1` already walks to the projector and uses it; run it with `mevr convo watch on`.
+    Run 2026-12-04 05:43 (Save_0036): not a test either: the galaxy projector holds the view at Shepard's through the map's
+    opening itself (game modes 0 -> 6 -> 9 in 0.12 s, "the map's opening cinematic held at Shepard's for 0.1 s"), so the
+    conversation module never saw a cutscene to judge (`0 watched, 0 to the screen`). That opening is first person already.
     Others started by the player's use or touch: Joker's ladder cutscenes (`BioD_Nor_CR3_100`/`200`, 6-7 s), Illium's taxi by
     its terminal's use. (e) `worldNoPlace = presence`
     met its first scene with something to decide on ME2: Omega's gang log, voices only; it now holds such a scene in first person
@@ -79,7 +82,12 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     `procer_deadsci_a`) never place Shepard and play with Jacob beside him, but `tools/scene-reach.ps1 -Plan` finds no start for
     any of them in the scans. Routed ones with people near: the engineers' poker game (`nor_engineers_a`) and the Citadel's
     vendor ambients (`cithub_zakcafe_amb_a`, `cithub_citsouv_amb_a`), run with `mevr convo noplace presence`. Expect
-    `overheard where the player stands (... the nearest shown N m away, in sight)`.
+    `overheard where the player stands (... the nearest shown N m away, in sight)`. Run 2026-12-04 05:45-05:54 (Save_0036, the
+    only ME2 save near them): none began. The engineers' level `BioD_Nor_350Henchmen` never streamed (`not-streamed`); the
+    café's start fired and nothing began; the souvenir vendor's walk began the Citadel's first visit instead
+    (`cithub_first_time_d`: this save has never been there); Kelly's `nor_yeoman_a` at the CIC (streamed by the elevator
+    arrival): its gate and its `BioSeqAct_StartConversation_1` force-activated (`called true`) and nothing began in 10 s each.
+    Still unseen with people near: it needs a save at a plot where such a scene plays (a later Normandy or a Citadel visit).
 
 # Never seen in the headset
 
