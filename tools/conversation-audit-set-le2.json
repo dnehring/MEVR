@@ -13,6 +13,7 @@
     "career": "John_32_Vanguard_261126_4c6fa39",
     "slot": 991
    },
+   "loadArgs": ["-AutosaveAtLoad", "-WheelPick", "-1"],
    "before": [
     "mevr instances SFXGame.SFXPawn_PlayerVanguard",
     "mevr setloc 0 5290 -16896 1331",

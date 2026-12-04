@@ -35,13 +35,16 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
 2. **The sequels' seated held view was never reached** (HEIGHT2): Aria's seated lines not reached; the old seat detection
    flickered 18 times. Needs a seat fixture per game. ME1's Chora's Den seat: the shared `SeatedBody` with `StepSeat` setting
    the eye (f5781ea5), never seen; the seat may face about 175 degrees off; a few-cm `cw::SeatScale` against `BodyScaleNow`
-   mismatch possible; ME2/ME3 seats have no `StepSeat` yet.
+   mismatch possible; ME2/ME3 seats have no `StepSeat` yet. **2026-12-03:** seats are a stratum of every scene sweep
+   (`tools/scene-sweep.ps1`, research/114 section 2: ME2's 17 and ME3's 33 seated routes, ME1's two seats by name), so each
+   sweep plays at least one per game instead of a fixture per scene; the report lists the seated plays.
 3. **ME3's moments have no live audit**; the Purgatory drink said its stand but the host drew no held frame. Replay once and
    read `floor lock: a held view stands` / `the held view ended` in the host log.
 4. **ME3's Avina route is a bad fixture** (0.95 m above the floor): a new route from the ride's arrival and a new baseline.
 5. **RUNS2 partial**: ME3 19 plays of 6 scenes, 53% with a finding no baseline excuses (Oraka's too-close and speaker-behind,
    the wounded batarian's in-a-line and face-off-you, Aria's seat in-a-line); ME2's set rerun with per-entry keys not played
-   (research/98 section 12.3).
+   (research/98 section 12.3). **2026-12-03:** faces are judged per look (research/110 section 13) and every audit runner takes
+   `-Plays N` (findings "in k of N plays", the baseline merged over the plays: research/114 section 5).
 6. **What reset ME2's DesiredRange to Auto** (not dialogue, but ME2's float swap chain follows it).
 7. **The pose census**: rule 8 seen on one scene only (confirm on `noras_starter_h`); the mech's rig misses; ME3 never checked
    in the game.

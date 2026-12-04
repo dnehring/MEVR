@@ -2163,6 +2163,9 @@ if (MEVR_BUILD_TESTS)
         add_test(NAME mevr-sequel-scene-census COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SequelSceneCensusTests.py)
         # Any scene on demand (tools/scene-reach.py, research/99): the nav graph's walk up, the start a player reaches, the arrival.
         add_test(NAME mevr-scene-reach COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneReachTests.py)
+        # The scene sweep's sample and report (tools/scene-sweep.py, research/114): the strata and the budget, ME1's plan cut to the
+        # sample, a made-up run's plays judged per kind, what varied from play to play, the reach failures apart, the eye check.
+        add_test(NAME mevr-scene-sweep COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneSweepTests.py)
         # The known bad signs in a play session's log (tools/session-judge.py, lane SMOKE), over synthetic lines in the mod's wording.
         add_test(NAME mevr-session-judge COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SessionJudgeTests.py)
         # tools/land-on-main.py (deletions, renames, the main checkout's own edits, the roll-back) in scratch repositories.

@@ -11,6 +11,29 @@ this skill is what to run and how to read it. **Start offline with the scene led
 Context first: `docs/knowledge/first-person-dialogue/start-here.md` (who owns dialogue tuning, the owner's rules, the code map,
 the settings and the open issues); a fix found here goes to the dialogue tuning owner.
 
+## 000. The unattended way: the scene sweep (research/114)
+
+One command, no agent needed while it runs: a sampled percentage of each game's first-person scenes, chosen per kind and per what
+holds the player (a seat, a ride, a black screen, a walk-and-talk, a far scene: every sweep has some of each), played on the fake
+headset stretch by stretch under the run lock, then judged as a sample.
+
+```powershell
+tools\scene-sweep.ps1 -Plan                                  # the samples and their cost, no game (default: 5% a stratum, 1 h a game)
+tools\scene-sweep.ps1                                        # ME1, ME2, ME3 (about 3 h of the game, plus the waits for the lock)
+tools\scene-sweep.ps1 -Games LE2 -Percent 10 -Hours 0 -Plays 2 -Eyes
+tools\scene-sweep.ps1 -Report %LOCALAPPDATA%\MEVR\scene-sweep\<sweep>   # judge again, no game
+```
+
+Run it in the background (`run_in_background`) and wait for its notification; it waits for the lock itself (`run-lock.ps1 -Take
+-Wait`), keeps the cap (no scene starts unless it fits before the hard cap; the deadline pushed after each scene) and restores in a
+`finally`. Read `report.md` in the sweep folder: per kind the share of plays with a finding of severity 2 or more, its 95% interval
+and the scenes in the whole game it stands for (the trend against the previous sweep beside it); per rule the plays and scenes; the
+scenes whose findings varied from play to play (`-Plays 2`); the scenes the runner did not reach (the runner's failure, not the
+mod's: kept apart); the eye checks (`-Eyes`, tools/eye-pair-check.py); the seated scenes. `tour-candidates.json` feeds the headset
+tour (tools/headset-tour.py plan --from-sweep). Exit code 1 when a play had a severity-3 finding. The regression sets (section 0)
+gained `-Plays N` too: a regression then says how many plays showed it, and `-WriteBaseline` merges the plays (what any play showed
+is excused: `scene_audit.merge_plays`).
+
 ## 00. Offline first: the scene ledger (research/98)
 
 The owner's question "which scenes are troublesome, without playing them" has one command per game:
@@ -172,6 +195,16 @@ taken, a reply that ends the conversation.
    Two set entries of one conversation each carry an `id`: the judge keys that conversation `<key>#<id>` from the runner's windows
    (`%LOCALAPPDATA%\MEVR\audit-entries.jsonl`), and an entry the baseline lacks regresses on its findings. Canary plays are left out
    of the ledger by those windows; `python -I tools/scene-ledger.py plays --game <g> --since <t>` gives step 3's tables.
+1d. **Faces are judged per look, not per record** (2026-12-03, research/110 section 13). A record catches a head wherever its turn
+   happens to be: Lazarus's Miranda read 38 or 75 degrees off the eyes by which side Jacob, the look she turned from, stood on, and
+   the old median compare called that a regression. The mod follows each look meant for the player at 10 Hz (`cw::LookAuditSample`,
+   the three games) and writes `looks` into every record and the summary: per look `fromDeg`, `settleS`, `allowedS` (0.5 s plus the
+   turn at 45 deg/s), `nearestDeg`, `driftS`, `awayS` and a verdict (settled, slow, drifted, off, near, short). `face-off-you` is
+   now a look that never turned toward the player (less than half its turn in its time: Wilson's gun pose), stayed past 35 degrees
+   for a second after its turn's time, or turned off the eyes for a second once on; `face-slow` (minor) one from past 35 degrees
+   that arrived late (Miranda's 106 degrees in 3.8 s). A look that ends still turning is `short`, not judged. The baseline counts `looksOff`; records without `looks` (older builds) keep the old two-records rule and the
+   median. A regression of a rule that depends on where people stand (`STAGING_RULES`) carries `the staging differs from the
+   baseline's: <who>` when the run's people stood 45 degrees or a metre from the baseline's.
 2. Any records, any time, no game: `python tools/conversation-stance.py --findings --since <time>` (rules: `tools/scene_audit.py`),
    `--baseline-compare <file>`; `tools\conversation-audit.ps1 -Judge <time>` judges an earlier run again.
 3. A headset session: `python tools/conversation-session.py` lists, per scene, the mod's live audit (`audit:<rule>`: the same rules,

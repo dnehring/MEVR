@@ -8,6 +8,11 @@
 #   tools/conversation-audit.ps1 [-Long] [-Only sta20_chorban_dlg,ice20_opold_dlg] [-IgnoreSlot] [-NoDeploy]
 #   tools/conversation-audit.ps1 -Canaries [-Canary empty-chamber,no-hands]   the broken runs, each in a game of its own: each must
 #                                                     be caught (research/69 "Broken runs the audit must catch")
+#   tools/conversation-audit.ps1 -Plays 3 [-Holder <you>]   each scene played 3 times in the one game (its save loaded again each
+#                                                     time): a regression says how many plays showed it; -WriteBaseline merges the
+#                                                     plays (scene_audit.merge_plays). -Holder: the run lock's holder (taken by the
+#                                                     caller: this script does not take it): its deadline is pushed after each
+#                                                     scene and no scene starts within 6 minutes of its hard cap
 #   tools/conversation-audit.ps1 -WriteBaseline      the run's numbers become the baseline (after a change judged good)
 #   tools/conversation-audit.ps1 -Judge <yyyy-MM-ddTHH:mm:ss> [-Session <folder>]   judge an earlier run again, no game
 #   tools/conversation-audit.ps1 -Plan [-Long] [-Canaries]   print the run scripts it would play, no game
@@ -26,7 +31,9 @@ param(
     [string]$Session = '',
     [switch]$Plan,
     [switch]$Canaries,
-    [string[]]$Canary = @()
+    [string[]]$Canary = @(),
+    [ValidateRange(1, 10)][int]$Plays = 1,
+    [string]$Holder = ''
 )
 $ErrorActionPreference = 'Stop'
 $tools = $PSScriptRoot
@@ -128,9 +135,9 @@ function Judge-Run([string]$since) {
     # output is its return value, and only the exit code is returned.
     $stance = Join-Path $tools 'conversation-stance.py'
     Write-Host "##### findings since $since"
-    & python -I $stance --findings --since $since | ForEach-Object { Write-Host $_ }
+    & python -I $stance --findings --since $since --game LE1 | ForEach-Object { Write-Host $_ }
     if ($WriteBaseline) {
-        & python -I $stance --baseline-write $Baseline --since $since | ForEach-Object { Write-Host $_ }
+        & python -I $stance --baseline-write $Baseline --since $since --game LE1 | ForEach-Object { Write-Host $_ }
         return 0
     }
     if (-not (Test-Path $Baseline)) {
@@ -138,7 +145,7 @@ function Judge-Run([string]$since) {
         return 0
     }
     Write-Host "##### against the baseline ($Baseline)"
-    & python -I $stance --baseline-compare $Baseline --since $since | ForEach-Object { Write-Host $_ }
+    & python -I $stance --baseline-compare $Baseline --since $since --game LE1 | ForEach-Object { Write-Host $_ }
     return $LASTEXITCODE
 }
 
@@ -194,10 +201,20 @@ if ($Canaries) {
 }
 
 $lines = @('# Written by tools/conversation-audit.ps1 (dot-sourced by tools/fake-headset-session.ps1).')
+if ($Holder) { $lines += @('. (Join-Path $PWD ''tools\le2-halcyon-run\lock-budget.ps1'')', '$auditRoom = $true') }
 foreach ($s in $data.scenes) {
     if ($Only.Count -gt 0 -and $Only -notcontains $s.key) { continue }
     if ($s.long -and -not $Long) { continue }
-    $lines += @(Scene-Lines $s (Default-Before $s) '' (Default-Hands $s) @() '')
+    for ($play = 1; $play -le $Plays; $play++) {
+        # (with -Holder: each scene only while the stretch has room, the deadline pushed after it)
+        if ($Holder) {
+            $lines += "if (`$auditRoom -and -not (Lock-Room '$(Q $Holder)' 6)) { Say 'stretch at its cap: the rest not played'; `$auditRoom = `$false }"
+            $lines += 'if ($auditRoom) {'
+        }
+        if ($Plays -gt 1) { $lines += "Say 'play $play of $Plays'" }
+        $lines += @(Scene-Lines $s (Default-Before $s) '' (Default-Hands $s) @() '')
+        if ($Holder) { $lines += "Lock-Progress '$(Q $Holder)'"; $lines += '}' }
+    }
 }
 if ($Plan) { $lines; exit 0 }
 $began = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'

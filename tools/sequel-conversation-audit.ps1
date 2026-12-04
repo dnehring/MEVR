@@ -14,6 +14,10 @@
 #   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game ...] -Canaries [-Canary person-vanished] [-Results <file.jsonl>]
 #                                       broken runs: each caught (a canary's `entry` picks among entries of one key, `set` overrides
 #                                       the entry's fields; -Results appends a line per run: tools/scene-audit-canaries.ps1 reads it)
+#   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game ...] -Plays 3   each entry played 3 times in the stretch (the save loaded
+#                                       again each time, no relaunch): a regression says how many plays showed it, and -WriteBaseline
+#                                       merges the plays (scene_audit.merge_plays: what any play showed is excused). The lock's
+#                                       deadline is pushed after each play, and no play starts within 6 minutes of its hard cap.
 #   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game ...] -WriteBaseline   the run's numbers become the baseline
 #   tools\sequel-conversation-audit.ps1 [-Game ...] -Judge <yyyy-MM-ddTHH:mm:ss> [-WriteBaseline]   judge records already written
 #   tools\sequel-conversation-audit.ps1 [-Game ...] -Plan                          what it would play, no game
@@ -46,7 +50,8 @@ param(
     [string[]]$Canary = @(),
     [string]$Results = '',
     [double]$StandEye = 0.0,
-    [string[]]$Before = @()
+    [string[]]$Before = @(),
+    [ValidateRange(1, 10)][int]$Plays = 1
 )
 # Continue: under Stop, PowerShell 5.1 turns a native command's stderr into a terminating error (a load whose receipt failed only
 # because the level's own autosave changed the save descriptor stopped a whole run, 2026-11-28); exit codes are checked instead.
@@ -54,7 +59,8 @@ $ErrorActionPreference = 'Continue'
 $tools = $PSScriptRoot
 $top = Split-Path $tools -Parent
 $runner = Join-Path $tools 'le2-halcyon-run'
-$Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+. (Join-Path $runner 'lock-budget.ps1')
+$Only =@($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $Canary = @($Canary | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if (-not $Set) { $Set = Join-Path $tools ('conversation-audit-set-{0}.json' -f $Game.ToLowerInvariant()) }
 if (-not $Baseline) { $Baseline = Join-Path $tools ('conversation-audit-baseline-{0}.json' -f $Game.ToLowerInvariant()) }
@@ -82,9 +88,9 @@ function Note-Entry($s, [string]$since, [string]$canary) {
 
 function Judge-Run([string]$since) {
     Write-Host "##### findings since $since"
-    & python -I $stance --findings --since $since | ForEach-Object { Write-Host $_ }
+    & python -I $stance --findings --since $since --game $Game | ForEach-Object { Write-Host $_ }
     if ($WriteBaseline) {
-        & python -I $stance --baseline-write $Baseline --since $since | ForEach-Object { Write-Host $_ }
+        & python -I $stance --baseline-write $Baseline --since $since --game $Game | ForEach-Object { Write-Host $_ }
         return 0
     }
     if (-not (Test-Path $Baseline)) {
@@ -92,7 +98,7 @@ function Judge-Run([string]$since) {
         return 0
     }
     Write-Host "##### against the baseline ($Baseline)"
-    & python -I $stance --baseline-compare $Baseline --since $since | ForEach-Object { Write-Host $_ }
+    & python -I $stance --baseline-compare $Baseline --since $since --game $Game | ForEach-Object { Write-Host $_ }
     return $LASTEXITCODE
 }
 
@@ -157,7 +163,10 @@ function Play-Scene($s, [string[]]$extraBefore, [string[]]$finally) {
         return
     }
     Write-Host "##### $($s.key): $($s.kind)"
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'load.ps1') @mode -Save $save 2>&1 | Select-Object -Last 2 | ForEach-Object { Write-Host $_ }
+    # An entry's `loadArgs` (load.ps1's -AutosaveAtLoad, -ArriveAtWheel, -WheelPick -1): a save that writes its own save as it
+    # loads, or one landing in the conversation the route answers, arrives in seconds instead of the load's whole timeout.
+    $loadArgs = @($s.loadArgs | Where-Object { $_ } | ForEach-Object { [string]$_ })
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'load.ps1') @mode -Save $save @loadArgs 2>&1 | Select-Object -Last 2 | ForEach-Object { Write-Host $_ }
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tools 'game-watch.ps1') -UntilWorld -TimeoutS 120 2>&1 | Select-Object -Last 1 | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { throw "$($s.key): the world was not drawn after the load (game-watch exit $LASTEXITCODE)" }
     foreach ($line in @($s.route) | Where-Object { $_ }) {
@@ -205,7 +214,7 @@ try {
                 & (Join-Path $tools 'console.ps1') $line 2>&1 | Select-Object -Last 1 | Out-Null
             }
             Note-Entry $s $from $c.name
-            $found = @(& python -I $stance --findings --since $from 2>&1)
+            $found = @(& python -I $stance --findings --since $from --game $Game 2>&1)
             $found | Where-Object { $_ -match '^\s*\[!+\] ' } | ForEach-Object { Write-Host "  $($c.name): $($_.Trim())" }
             $hit = @($c.mustFind | Where-Object { $rule = $_; $found | Where-Object { $_ -match ("\] {0}:" -f [regex]::Escape($rule)) } })
             $all = @($found | ForEach-Object { if ($_ -match '\] ([a-z-]+):') { $Matches[1] } } | Sort-Object -Unique)
@@ -222,11 +231,21 @@ try {
             }
         }
     } else {
-        foreach ($s in $data.scenes) {
-            if ($Only.Count -gt 0 -and $Only -notcontains $s.key -and -not ($s.id -and $Only -contains "$($s.key)#$($s.id)")) { continue }
-            $from = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'
-            try { Play-Scene $s @() @() } catch { Write-Host "scene $($s.key) not played: $($_.Exception.Message)"; $code = 1 }
-            Note-Entry $s $from ''
+        $left = @($data.scenes | Where-Object { $Only.Count -eq 0 -or $Only -contains $_.key -or ($_.id -and $Only -contains "$($_.key)#$($_.id)") })
+        $stopped = $false
+        foreach ($s in $left) {
+            for ($play = 1; $play -le $Plays -and -not $stopped; $play++) {
+                if (-not $Plan -and -not (Lock-Room $Holder 6)) {
+                    Write-Host "stretch at its cap: stopped before $($s.key) play $play (run again with -Only for the rest)"; $stopped = $true; $code = 1; break
+                }
+                if ($Plays -gt 1) { Write-Host "play $play of $Plays" }
+                $from = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'
+                $ok = $true
+                try { Play-Scene $s @() @() } catch { Write-Host "scene $($s.key) not played: $($_.Exception.Message)"; $code = 1; $ok = $false }
+                Note-Entry $s $from ''
+                if ($ok -and -not $Plan) { Lock-Progress $Holder }
+            }
+            if ($stopped) { break }
         }
     }
 } finally {

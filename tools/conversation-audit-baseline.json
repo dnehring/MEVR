@@ -3,40 +3,121 @@
   "ice20_anoleis_dlg": {
    "atBody": 0,
    "atYou": 8,
-   "faceOffMedianDeg": 6,
+   "findingPlays": {},
    "findings": [],
-   "gapP90M": 0.09,
+   "gapP90M": 0.11,
+   "handsOffMaxM": 0.08,
+   "looksJudged": 1,
    "looksMeant": 8,
+   "looksOff": 0,
+   "looksSlow": 0,
    "moment": false,
    "opening": "walk in",
+   "plays": 2,
    "records": 9,
-   "staged": false
+   "staged": false,
+   "staging": {
+    "Anoleis": [
+     6,
+     5.8
+    ]
+   },
+   "stagings": [
+    {
+     "Anoleis": [
+      6,
+      5.8
+     ]
+    },
+    {
+     "Anoleis": [
+      6,
+      5.8
+     ]
+    }
+   ]
   },
   "ice20_opold_dlg": {
    "atBody": 0,
    "atYou": 0,
-   "faceOffMedianDeg": null,
-   "findings": [],
-   "gapP90M": 0.09,
+   "findingPlays": {
+    "face-off-you": 2
+   },
+   "findings": [
+    "face-off-you"
+   ],
+   "gapP90M": 0.1,
+   "handsOffMaxM": 5.49,
+   "looksJudged": 1,
    "looksMeant": 3,
+   "looksOff": 1,
+   "looksSlow": 0,
    "moment": false,
    "opening": "stay",
+   "plays": 2,
    "records": 5,
-   "staged": false
+   "staged": false,
+   "staging": {
+    "Merchant Opold": [
+     0,
+     3.8
+    ]
+   },
+   "stagings": [
+    {
+     "Merchant Opold": [
+      1,
+      3.8
+     ]
+    },
+    {
+     "Merchant Opold": [
+      0,
+      3.8
+     ]
+    }
+   ]
   },
   "ice60_matriarch_dlg": {
    "atBody": 0,
    "atYou": 1,
-   "faceOffMedianDeg": 71,
+   "findingPlays": {
+    "face-off-you": 2
+   },
    "findings": [
     "face-off-you"
    ],
-   "gapP90M": 0.09,
+   "gapP90M": 0.1,
+   "handsOffMaxM": 0.08,
+   "looksJudged": 1,
    "looksMeant": 3,
+   "looksOff": 1,
+   "looksSlow": 0,
    "moment": false,
    "opening": "walk in",
-   "records": 10,
-   "staged": false
+   "plays": 2,
+   "records": 11,
+   "staged": false,
+   "staging": {
+    "Matriarch Benezia": [
+     53,
+     4.0
+    ]
+   },
+   "stagings": [
+    {
+     "Matriarch Benezia": [
+      53,
+      4.0
+     ]
+    },
+    {
+     "Matriarch Benezia": [
+      53,
+      4.0
+     ]
+    }
+   ]
   },
   "jug20_sal_captainkirrahe_dlg": {
    "atBody": 0,
@@ -54,100 +135,463 @@
   },
   "lav70_asariscientist_dlg": {
    "atBody": 0,
-   "atYou": 3,
-   "faceOffMedianDeg": 13,
+   "atYou": 2,
+   "findingPlays": {},
    "findings": [],
    "gapP90M": null,
-   "looksMeant": 3,
+   "handsOffMaxM": 0.08,
+   "looksJudged": 1,
+   "looksMeant": 2,
+   "looksOff": 0,
+   "looksSlow": 0,
    "moment": false,
    "opening": "walk in",
-   "records": 5,
-   "staged": false
+   "plays": 2,
+   "records": 4,
+   "staged": false,
+   "staging": {},
+   "stagings": []
   },
   "moment_CD_LAV70_06_Liara_Intro_SeqAct_Interp_0": {
    "atBody": 0,
    "atYou": 0,
    "faceOffMedianDeg": null,
+   "findingPlays": {},
    "findings": [],
-   "gapP90M": null,
+   "gapP90M": 0.1,
+   "handsOffMaxM": 4.09,
    "looksMeant": 0,
    "moment": true,
    "opening": "moment",
-   "records": 7,
-   "staged": false
+   "plays": 2,
+   "records": 8,
+   "staged": false,
+   "staging": {},
+   "stagings": []
+  },
+  "moment_PlayerBecomesSpectre_SeqAct_Interp_2": {
+   "atBody": 0,
+   "atYou": 0,
+   "faceOffMedianDeg": null,
+   "findingPlays": {},
+   "findings": [],
+   "gapP90M": null,
+   "handsOffMaxM": 0.57,
+   "looksMeant": 0,
+   "moment": true,
+   "opening": "moment",
+   "plays": 2,
+   "records": 21,
+   "staged": false,
+   "staging": {
+    "BioPawn_7": [
+     21,
+     1.7
+    ],
+    "BioPawn_9": [
+     71,
+     1.4
+    ]
+   },
+   "stagings": [
+    {
+     "BioPawn_7": [
+      20,
+      1.7
+     ],
+     "BioPawn_9": [
+      71,
+      1.4
+     ]
+    },
+    {
+     "BioPawn_7": [
+      21,
+      1.7
+     ],
+     "BioPawn_9": [
+      71,
+      1.4
+     ]
+    }
+   ]
   },
   "moment_SarenCouncil_SeqAct_Interp_0": {
    "atBody": 0,
    "atYou": 0,
    "faceOffMedianDeg": null,
+   "findingPlays": {},
    "findings": [],
    "gapP90M": null,
+   "handsOffMaxM": 21.09,
    "looksMeant": 0,
    "moment": true,
    "opening": "moment",
+   "plays": 2,
+   "records": 6,
+   "staged": false,
+   "staging": {},
+   "stagings": []
+  },
+  "sta20_avina_keeper_dlg": {
+   "atBody": 0,
+   "atYou": 5,
+   "findingPlays": {},
+   "findings": [],
+   "gapP90M": 0.11,
+   "handsOffMaxM": 0.08,
+   "looksJudged": 1,
+   "looksMeant": 6,
+   "looksOff": 0,
+   "looksSlow": 0,
+   "moment": false,
+   "opening": "walk in",
+   "plays": 2,
    "records": 7,
-   "staged": false
+   "staged": false,
+   "staging": {
+    "Avina": [
+     1,
+     3.9
+    ]
+   },
+   "stagings": [
+    {
+     "Avina": [
+      1,
+      3.9
+     ]
+    },
+    {
+     "Avina": [
+      1,
+      3.9
+     ]
+    }
+   ]
+  },
+  "sta20_captain_dlg": {
+   "atBody": 0,
+   "atYou": 0,
+   "findingPlays": {},
+   "findings": [],
+   "gapP90M": 0.1,
+   "handsOffMaxM": 0.08,
+   "looksJudged": 1,
+   "looksMeant": 0,
+   "looksOff": 0,
+   "looksSlow": 0,
+   "moment": false,
+   "opening": "walk in",
+   "plays": 2,
+   "records": 4,
+   "staged": false,
+   "staging": {},
+   "stagings": []
   },
   "sta20_chorban_dlg": {
    "atBody": 0,
-   "atYou": 3,
-   "faceOffMedianDeg": 9,
+   "atYou": 2,
+   "findingPlays": {},
    "findings": [],
-   "gapP90M": 0.09,
+   "gapP90M": 0.1,
+   "handsOffMaxM": 0.08,
+   "looksJudged": 1,
    "looksMeant": 3,
+   "looksOff": 0,
+   "looksSlow": 0,
    "moment": false,
    "opening": "walk in",
-   "records": 3,
-   "staged": false
+   "plays": 2,
+   "records": 4,
+   "staged": false,
+   "staging": {
+    "Chorban": [
+     -16,
+     2.6
+    ]
+   },
+   "stagings": [
+    {
+     "Chorban": [
+      -16,
+      2.6
+     ]
+    },
+    {
+     "Chorban": [
+      -16,
+      2.6
+     ]
+    }
+   ]
   },
   "sta20_zabaleta_dlg": {
    "atBody": 0,
-   "atYou": 8,
-   "faceOffMedianDeg": 7,
+   "atYou": 10,
+   "findingPlays": {},
    "findings": [],
-   "gapP90M": 0.09,
-   "looksMeant": 9,
+   "gapP90M": 0.1,
+   "handsOffMaxM": 0.08,
+   "looksJudged": 3,
+   "looksMeant": 11,
+   "looksOff": 0,
+   "looksSlow": 0,
    "moment": false,
    "opening": "walk in",
-   "records": 9,
-   "staged": false
+   "plays": 2,
+   "records": 11,
+   "staged": false,
+   "staging": {
+    "GARRUS": [
+     -39,
+     2.2
+    ],
+    "TALI": [
+     27,
+     1.9
+    ],
+    "Zabaleta": [
+     -3,
+     3.9
+    ]
+   },
+   "stagings": [
+    {
+     "GARRUS": [
+      -39,
+      2.2
+     ],
+     "TALI": [
+      28,
+      1.9
+     ],
+     "Zabaleta": [
+      -3,
+      3.9
+     ]
+    },
+    {
+     "GARRUS": [
+      -39,
+      2.2
+     ],
+     "TALI": [
+      27,
+      1.9
+     ],
+     "Zabaleta": [
+      -3,
+      3.9
+     ]
+    }
+   ]
   },
   "sta30_girard_dlg": {
-   "atBody": 0,
-   "atYou": 8,
-   "faceOffMedianDeg": 11,
-   "findings": [],
+   "atBody": 1,
+   "atYou": 11,
+   "findingPlays": {
+    "face-off-you": 2
+   },
+   "findings": [
+    "face-off-you"
+   ],
    "gapP90M": null,
-   "looksMeant": 9,
+   "handsOffMaxM": 0.08,
+   "looksJudged": 4,
+   "looksMeant": 13,
+   "looksOff": 1,
+   "looksSlow": 0,
    "moment": false,
    "opening": "walk in",
-   "records": 8,
-   "staged": false
+   "plays": 2,
+   "records": 11,
+   "staged": false,
+   "staging": {
+    "GARRUS": [
+     -33,
+     2.0
+    ],
+    "Lieutenant Girard": [
+     0,
+     3.9
+    ],
+    "TALI": [
+     33,
+     2.1
+    ]
+   },
+   "stagings": [
+    {
+     "GARRUS": [
+      -33,
+      2.1
+     ],
+     "Lieutenant Girard": [
+      0,
+      3.9
+     ],
+     "TALI": [
+      33,
+      2.1
+     ]
+    },
+    {
+     "GARRUS": [
+      -33,
+      2.0
+     ],
+     "Lieutenant Girard": [
+      0,
+      3.9
+     ],
+     "TALI": [
+      33,
+      2.1
+     ]
+    }
+   ]
   },
   "sta60_wrex_at_fists_dlg": {
    "atBody": 0,
    "atYou": 0,
-   "faceOffMedianDeg": null,
+   "findingPlays": {},
    "findings": [],
    "gapP90M": 0.1,
+   "handsOffMaxM": 0.08,
+   "looksJudged": 0,
    "looksMeant": 0,
+   "looksOff": 0,
+   "looksSlow": 0,
    "moment": false,
-   "opening": "cut",
-   "records": 5,
-   "staged": false
+   "opening": "stay",
+   "plays": 2,
+   "records": 6,
+   "staged": false,
+   "staging": {},
+   "stagings": []
+  },
+  "sta90_captain_dlg": {
+   "atBody": 0,
+   "atYou": 0,
+   "findingPlays": {},
+   "findings": [],
+   "gapP90M": 0.1,
+   "handsOffMaxM": 0.08,
+   "looksJudged": 0,
+   "looksMeant": 0,
+   "looksOff": 0,
+   "looksSlow": 0,
+   "moment": false,
+   "opening": "walk in",
+   "plays": 2,
+   "records": 6,
+   "staged": false,
+   "staging": {},
+   "stagings": []
   },
   "sta90_council_saren_dlg": {
    "atBody": 0,
    "atYou": 3,
-   "faceOffMedianDeg": 13,
+   "findingPlays": {},
    "findings": [],
    "gapP90M": 0.1,
-   "looksMeant": 3,
+   "handsOffMaxM": 0.08,
+   "looksJudged": 2,
+   "looksMeant": 4,
+   "looksOff": 0,
+   "looksSlow": 0,
    "moment": false,
    "opening": "cut",
-   "records": 5,
-   "staged": true
+   "plays": 2,
+   "records": 6,
+   "staged": true,
+   "staging": {
+    "Ambassador Udina": [
+     11,
+     1.5
+    ],
+    "BioPawn_9": [
+     63,
+     1.6
+    ]
+   },
+   "stagings": [
+    {
+     "Ambassador Udina": [
+      11,
+      1.5
+     ],
+     "BioPawn_9": [
+      63,
+      1.6
+     ]
+    },
+    {
+     "Ambassador Udina": [
+      11,
+      1.5
+     ],
+     "BioPawn_9": [
+      63,
+      1.6
+     ]
+    }
+   ]
+  },
+  "sta90_council_spectre_induction_dlg": {
+   "atBody": 0,
+   "atYou": 1,
+   "findingPlays": {
+    "face-off-you": 2
+   },
+   "findings": [
+    "face-off-you"
+   ],
+   "gapP90M": 0.11,
+   "handsOffMaxM": 0.1,
+   "looksJudged": 3,
+   "looksMeant": 4,
+   "looksOff": 1,
+   "looksSlow": 0,
+   "moment": false,
+   "opening": "cut",
+   "plays": 2,
+   "records": 6,
+   "staged": true,
+   "staging": {
+    "Ambassador Udina": [
+     0,
+     1.5
+    ],
+    "BioPawn_9": [
+     50,
+     1.7
+    ]
+   },
+   "stagings": [
+    {
+     "Ambassador Udina": [
+      0,
+      1.5
+     ],
+     "BioPawn_9": [
+      50,
+      1.7
+     ]
+    },
+    {
+     "Ambassador Udina": [
+      0,
+      1.5
+     ],
+     "BioPawn_9": [
+      50,
+      1.7
+     ]
+    }
+   ]
   }
  },
- "written": "2026-11-13T11:56:07"
+ "written": "2026-12-03T20:50:36"
 }

@@ -4,63 +4,277 @@
    "atBody": 0,
    "atYou": 0,
    "faceOffMedianDeg": 87,
+   "findingPlays": {
+    "look-at-body": 2,
+    "person-not-drawn": 1
+   },
    "findings": [
     "look-at-body",
     "person-not-drawn"
    ],
-   "gapP90M": 0.1,
+   "gapP90M": 0.11,
    "handsOffMaxM": 216.13,
    "looksMeant": 1,
    "moment": true,
    "opening": "moment",
+   "plays": 2,
    "records": 10,
-   "staged": false
+   "staged": false,
+   "staging": {
+    "Jacob": [
+     -15,
+     2.9
+    ],
+    "Miranda": [
+     6,
+     3.1
+    ],
+    "SFXPawn_Tali_1": [
+     -10,
+     5.4
+    ]
+   },
+   "stagings": [
+    {
+     "Jacob": [
+      -15,
+      2.9
+     ],
+     "Miranda": [
+      6,
+      3.1
+     ],
+     "SFXPawn_Tali_1": [
+      -10,
+      5.4
+     ]
+    },
+    {
+     "Jacob": [
+      -15,
+      2.9
+     ],
+     "Miranda": [
+      6,
+      3.1
+     ],
+     "SFXPawn_Tali_1": [
+      -10,
+      5.4
+     ]
+    }
+   ]
   },
   "LE2:normw_starter_h_dlg": {
    "atBody": 0,
    "atYou": 0,
-   "faceOffMedianDeg": null,
+   "findingPlays": {},
    "findings": [],
-   "gapP90M": 0.13,
+   "gapP90M": 0.14,
    "handsOffMaxM": 0.07,
+   "looksJudged": 0,
    "looksMeant": 0,
+   "looksOff": 0,
+   "looksSlow": 0,
    "moment": false,
    "opening": "cut",
-   "records": 24,
-   "staged": false
+   "plays": 2,
+   "records": 25,
+   "staged": false,
+   "staging": {
+    "SFXPawn_Samara_01_0": [
+     0,
+     2.9
+    ]
+   },
+   "stagings": [
+    {
+     "SFXPawn_Samara_01_0": [
+      0,
+      2.8
+     ]
+    },
+    {
+     "SFXPawn_Samara_01_0": [
+      0,
+      2.9
+     ]
+    }
+   ]
   },
   "LE2:procer_vixen_intro_d_dlg": {
    "atBody": 0,
    "atYou": 9,
-   "faceOffMedianDeg": 38,
+   "findingPlays": {
+    "authored-motion": 2
+   },
    "findings": [
-    "authored-motion",
-    "face-off-you"
+    "authored-motion"
    ],
    "gapP90M": 0.13,
-   "handsOffMaxM": 0.09,
-   "looksMeant": 20,
+   "handsOffMaxM": 0.06,
+   "looksJudged": 5,
+   "looksMeant": 21,
+   "looksOff": 1,
+   "looksSlow": 0,
    "moment": false,
    "opening": "walk in",
-   "records": 32,
-   "staged": false
+   "plays": 2,
+   "records": 34,
+   "staged": false,
+   "staging": {
+    "Jacob": [
+     59,
+     1.0
+    ],
+    "SFXPawn_Miranda_1": [
+     5,
+     2.4
+    ],
+    "Wilson": [
+     -40,
+     1.0
+    ]
+   },
+   "stagings": [
+    {
+     "Jacob": [
+      59,
+      1.0
+     ],
+     "SFXPawn_Miranda_1": [
+      5,
+      2.4
+     ],
+     "Wilson": [
+      -41,
+      1.0
+     ]
+    },
+    {
+     "Jacob": [
+      59,
+      1.0
+     ],
+     "SFXPawn_Miranda_1": [
+      5,
+      2.4
+     ],
+     "Wilson": [
+      -40,
+      1.0
+     ]
+    }
+   ]
+  },
+  "LE2:profre_tali_intro_d_dlg#reintroduction": {
+   "atBody": 0,
+   "atYou": 39,
+   "findingPlays": {
+    "in-a-line": 2,
+    "speaker-behind": 2,
+    "speaker-hidden": 2,
+    "squad-behind": 2
+   },
+   "findings": [
+    "in-a-line",
+    "speaker-behind",
+    "speaker-hidden",
+    "squad-behind"
+   ],
+   "gapP90M": 0.11,
+   "handsOffMaxM": 0.06,
+   "looksJudged": 12,
+   "looksMeant": 46,
+   "looksOff": 0,
+   "looksSlow": 0,
+   "moment": false,
+   "opening": "stay",
+   "plays": 2,
+   "records": 35,
+   "staged": false,
+   "staging": {
+    "BioPawn_1": [
+     -11,
+     2.9
+    ],
+    "Jacob": [
+     -161,
+     1.3
+    ],
+    "Miranda": [
+     146,
+     1.1
+    ],
+    "SFXPawn_Tali_1": [
+     -26,
+     1.5
+    ]
+   },
+   "stagings": [
+    {
+     "BioPawn_1": [
+      -11,
+      2.9
+     ],
+     "Jacob": [
+      -161,
+      1.3
+     ],
+     "Miranda": [
+      146,
+      1.1
+     ],
+     "SFXPawn_Tali_1": [
+      -26,
+      1.5
+     ]
+    },
+    {
+     "BioPawn_1": [
+      -11,
+      2.9
+     ],
+     "Jacob": [
+      -161,
+      1.3
+     ],
+     "Miranda": [
+      146,
+      1.1
+     ],
+     "SFXPawn_Tali_1": [
+      -26,
+      1.5
+     ]
+    }
+   ]
   },
   "LE2:profre_tali_intro_d_dlg#walk-up": {
    "atBody": 0,
-   "atYou": 0,
-   "faceOffMedianDeg": null,
+   "atYou": 1,
+   "findingPlays": {
+    "in-a-line": 2,
+    "squad-behind": 2
+   },
    "findings": [
     "in-a-line",
     "squad-behind"
    ],
-   "gapP90M": 0.1,
+   "gapP90M": 0.11,
    "handsOffMaxM": 0.07,
-   "looksMeant": 0,
+   "looksJudged": 1,
+   "looksMeant": 1,
+   "looksOff": 0,
+   "looksSlow": 0,
    "moment": false,
    "opening": "walk in",
-   "records": 6,
-   "staged": false
+   "plays": 2,
+   "records": 7,
+   "staged": false,
+   "staging": {},
+   "stagings": []
   }
  },
- "written": "2026-11-28T18:42:54"
+ "written": "2026-12-03T19:59:18"
 }

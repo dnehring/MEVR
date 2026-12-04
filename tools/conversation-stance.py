@@ -18,6 +18,8 @@ Shepard's own body left on a mark away from the player):
   python tools/conversation-stance.py --baseline-compare <file> [--since ...] # regressions against them (exit code 1 if any)
       (both read the set entries' windows, %LOCALAPPDATA%\\MEVR\\audit-entries.jsonl or --entries <file>: an entry with an `id`
       keeps its conversation as <key>#<id>, and a broken run's scenes are left out; lane RUNS2)
+  ... [--until <time>] [--game LE1|LE2|LE3]   # any of them: only records written by then, only that game's (the three games'
+      records share one folder: a set judged while the next game's set runs; research/114)
 
 "You" is where the player's eyes are drawn (the record's `player.eyes`: the held place moved by the host's render-side view
 offset, 0.43 m behind and 0.18 m below it with the shipped settings, and the head's tracking); records written before
@@ -475,8 +477,9 @@ def print_findings(groups, entries=None):
 
 
 def baseline(groups, write, compare, entries=None):
-    """Each scene's numbers (the latest run of each; a set entry's conversation under its own key, scene_audit.baseline_key),
-    written as a baseline or compared with one. A broken run's scenes (`canary` in their entry window) are never baselined."""
+    """Each scene's numbers (every play of it in the window: a runner's -Plays N; a set entry's conversation under its own key,
+    scene_audit.baseline_key), written as a baseline (several plays merged: scene_audit.merge_plays) or compared with one (each play;
+    a regression with the plays that showed it). A broken run's scenes (`canary` in their entry window) are never baselined."""
     now = {}
     played = set()
     for (day, number, name, _part), stances in sorted(groups.items(), key=lambda kv: kv[1][0]['_file']):
@@ -485,14 +488,23 @@ def baseline(groups, write, compare, entries=None):
             if entry and entry.get('canary'):
                 continue
             key = scene_audit.baseline_key(stances, entries)
-            now[key] = scene_audit.numbers(stances)
+            now.setdefault(key, []).append(scene_audit.numbers(stances))
             if entry:
                 played.add(key)
     if write:
+        merged = {key: scene_audit.merge_plays(plays) for key, plays in now.items()}
+        # A run the lock's cap stopped partway (research/114 section 5) leaves scenes unplayed: they keep their old entries.
+        kept = []
+        if os.path.exists(write):
+            with open(write, encoding='utf-8') as fh:
+                old = json.load(fh).get('scenes', {})
+            kept = sorted(k for k in old if k not in merged)
+            for key in kept:
+                merged[key] = old[key]
         with open(write, 'w', encoding='utf-8', newline='\n') as fh:
-            json.dump({'written': datetime.datetime.now().isoformat(timespec='seconds'), 'scenes': now}, fh, indent=1, sort_keys=True)
+            json.dump({'written': datetime.datetime.now().isoformat(timespec='seconds'), 'scenes': merged}, fh, indent=1, sort_keys=True)
             fh.write('\n')
-        print(f"baseline: {len(now)} scenes -> {write}")
+        print(f"baseline: {len(now)} scenes -> {write}" + (f" ({len(kept)} not played kept as they were: {', '.join(kept)})" if kept else ''))
         return 0
     with open(compare, encoding='utf-8') as fh:
         base = json.load(fh)['scenes']
@@ -507,7 +519,7 @@ def baseline(groups, write, compare, entries=None):
 def main(argv):
     folder = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'MEVR', 'stances')
     out = folder
-    since = None
+    since = until = game = None
     files = []
     heads = '--heads' in argv
     audit = '--audit' in argv
@@ -520,6 +532,14 @@ def main(argv):
         a = argv[i]
         if a == '--since':
             since = datetime.datetime.fromisoformat(argv[i + 1])
+            i += 2
+            continue
+        if a == '--until':
+            until = datetime.datetime.fromisoformat(argv[i + 1])
+            i += 2
+            continue
+        if a == '--game':
+            game = argv[i + 1].upper()
             i += 2
             continue
         if a == '--out':
@@ -549,6 +569,8 @@ def main(argv):
             since = datetime.datetime.now() - datetime.timedelta(hours=1)
     if since is not None:
         files = [f for f in files if datetime.datetime.fromtimestamp(os.path.getmtime(f)) >= since]
+    if until is not None:
+        files = [f for f in files if datetime.datetime.fromtimestamp(os.path.getmtime(f)) <= until]
     if not files:
         print('no stances to draw (mevr convo stance, or worldStances = 1)')
         return 1
@@ -560,6 +582,8 @@ def main(argv):
         except (OSError, ValueError) as e:
             print(f'skipped {f}: {e}')
             continue
+        if game and isinstance(st, dict) and st.get('game', 'LE1') != game:
+            continue  # --game: another game's run in the same window (the stance records of the three games share a folder)
         st['_file'] = f
         stances.append(st)
     groups = scene_audit.group(stances)
