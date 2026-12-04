@@ -201,7 +201,13 @@ void Stereo::Open(ID3D11Device *d, Grid grid, const std::filesystem::path &runti
         throw std::runtime_error("fixed foveation requires MEVR_CHEEKY_SOURCE");
 #endif
     }
-    const auto quality = NVSDK_NGX_PerfQuality_Value_MaxQuality;
+    auto quality = NVSDK_NGX_PerfQuality_Value_MaxQuality;
+    switch (grid.quality) {
+    case Quality::Performance: quality = NVSDK_NGX_PerfQuality_Value_MaxPerf; break;
+    case Quality::UltraPerformance: quality = NVSDK_NGX_PerfQuality_Value_UltraPerformance; break;
+    case Quality::DLAA: quality = NVSDK_NGX_PerfQuality_Value_DLAA; break;
+    case Quality::Quality: break;
+    }
     UINT maxW{}, maxH{}, minW{}, minH{};
     float sharpness{};
     Ngx(NGX_DLSS_GET_OPTIMAL_SETTINGS(s.caps, s.ow, s.oh, quality, &s.recommended[0], &s.recommended[1], &maxW, &maxH,

@@ -144,12 +144,24 @@ void JitterCheck(mevr::dlss::Stereo &sr, ID3D11Device *device, ID3D11DeviceConte
 }
 } // namespace
 int wmain(int argc, wchar_t **argv) try {
-    if (argc != 3)
-        throw std::runtime_error("usage: mevr-ngx-probe <runtime-directory> <full|fixed|jitter>");
+    if (argc != 3 && argc != 4)
+        throw std::runtime_error("usage: mevr-ngx-probe <runtime-directory> <full|fixed|jitter> [quality|performance|ultra|dlaa]");
     std::wstring mode = argv[2];
     if (mode != L"full" && mode != L"fixed" && mode != L"jitter")
         throw std::runtime_error("invalid SR mode");
     mevr::dlss::Grid grid{640, 480, 960, 720, mode == L"fixed"};
+    if (argc == 4) {
+        const std::wstring tier = argv[3];
+        if (tier == L"performance" || tier == L"ultra" || tier == L"dlaa") {
+            grid.quality = tier == L"performance" ? mevr::dlss::Quality::Performance :
+                           tier == L"ultra" ? mevr::dlss::Quality::UltraPerformance : mevr::dlss::Quality::DLAA;
+            const UINT ratio = tier == L"performance" ? 2 : tier == L"ultra" ? 3 : 1;
+            grid.targetWidth = grid.width * ratio;
+            grid.targetHeight = grid.height * ratio;
+        } else if (tier != L"quality") {
+            throw std::runtime_error("invalid quality tier");
+        }
+    }
     ComPtr<ID3D11Device> d;
     ComPtr<ID3D11DeviceContext> ctx;
     Check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &d, nullptr,
@@ -158,7 +170,8 @@ int wmain(int argc, wchar_t **argv) try {
     sr.Open(d.Get(), grid, std::filesystem::absolute(argv[1]),
             std::filesystem::temp_directory_path() / L"MEVR-ngx-probe");
     auto rec = sr.RecommendedInput();
-    std::printf("Quality recommended model input %ux%u\n", rec[0], rec[1]);
+    std::printf("Input %ux%u, output %ux%u, recommended model input %ux%u\n",
+                grid.width, grid.height, grid.targetWidth, grid.targetHeight, rec[0], rec[1]);
     UINT n = grid.width * grid.height;
     std::vector<float> z(n * 2, .5f), mv(n * 4, 0.f);
     auto depth = Input(d.Get(), grid.width, grid.height, DXGI_FORMAT_R32G32_FLOAT, 8, z.data());

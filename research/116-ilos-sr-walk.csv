@@ -1,0 +1,7 @@
+arm,input,output,mode,eye_pairs,duration_s,max_excursion_uu,max_sample_gap_ms,prewalk_timing_batches,eye_copy_ms,stationary_change_left,stationary_change_right
+quality,1440,2160,Quality,240,14.937,667.6,63,5,1.817,0.248,0.249
+performance,1080,2160,Performance,240,14.937,694.9,63,5,1.997,0.52,0.525
+ultra,720,2160,Ultra Performance,240,14.937,666.3,63,5,1.583,0.368,0.333
+dlaa,2160,2160,DLAA,240,14.938,694.0,63,5,2.171,0.144,0.144
+high,1800,2700,Quality,240,14.937,693.4,63,5,2.703,0.245,0.245
+low,810,1620,Performance,239,14.938,693.6,79,4,1.224,0.5,0.51

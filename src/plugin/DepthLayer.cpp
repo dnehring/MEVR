@@ -21,6 +21,7 @@
 #include "plugin/TemporalGuides.hpp"
 #if defined(MEVR_STEREO_NGX)
 #include "core/d3d11/StereoDlss.hpp"
+#include "plugin/StereoWalkCapture.hpp"
 #endif
 #include "plugin/MetricStereo.hpp"
 #include "plugin/Renderer.hpp"
@@ -77,6 +78,9 @@ TemporalGuides gTemporal[2];
 bool gGuidesDrawn = false;
 #if defined(MEVR_STEREO_NGX)
 int gDlssMode = 0;
+dlss::Quality gSrQuality = dlss::Quality::Quality;
+StereoWalkCapture gWalkCapture;
+std::filesystem::path gWalkFolder;
 bool gSrTiming = false;
 bool gDlssFailed = false;
 bool gWarmupTried = false;
@@ -105,6 +109,7 @@ bool SrColour(DXGI_FORMAT format) {
 }
 
 void PrepareSr(ID3D11Device* device, void* session, dlss::Grid grid, char const* where) {
+    grid.quality = gSrQuality;
     if (gSr && grid == gSrGrid && device == gSrDevice && session == gSrSession)
         return;
     gSr.reset();
@@ -139,6 +144,11 @@ void LoadSettings() {
     gSettings.temporalJitter = vr::settings_file::Int(L"Stereo", L"temporalJitter", 0, path.c_str()) != 0;
 #if defined(MEVR_STEREO_NGX)
     gDlssMode = vr::settings_file::Int(L"Stereo", L"dlssSr", 0, path.c_str());
+    if (vr::settings_file::Int(L"Stereo", L"dlssSrWalkCapture", 0, path.c_str()))
+        gWalkFolder = std::filesystem::path(path).parent_path() / L"sr-walk" / std::to_wstring(GetCurrentProcessId());
+    const auto quality = vr::settings_file::Int(L"Stereo", L"dlssSrQuality", 0, path.c_str());
+    if (quality >= 0 && quality <= static_cast<int>(dlss::Quality::DLAA))
+        gSrQuality = static_cast<dlss::Quality>(quality);
     gSrTiming = vr::settings_file::Int(L"Stereo", L"dlssSrTiming", 0, path.c_str()) != 0;
     if (gDlssMode == 1 || gDlssMode == 2) {
         gSettings.on = gSettings.temporalGuides = gSettings.temporalJitter = true;
@@ -1682,6 +1692,7 @@ namespace dl = mevr::host::depth_layer;
 bool StereoDlssWanted() noexcept { return dl::gDlssMode && !dl::gDlssFailed && TemporalGuidesWanted(); }
 bool StereoDlssNeedsPrewarm() noexcept { return StereoDlssWanted() && !dl::gWarmupTried && !dl::gSr; }
 void StereoDlssStopped() noexcept {
+    dl::gWalkCapture.SessionEnded();
     dl::gSr.reset();
     dl::gLastSrPair = 0;
     dl::gLastSrSubmit = 0;
@@ -1831,6 +1842,15 @@ bool StereoDlssPair(const DepthLayerFrame& frame, ID3D11Texture2D* output[2]) no
         StereoDlssTiming(ctx, 1);
         auto pair = gSr->Evaluate(inputs, reset);
         StereoDlssTiming(ctx, 2);
+        if (!gWalkFolder.empty()) {
+            try {
+                gWalkCapture.Sample(ctx, pair, gWalkFolder, mevr::host::testloop::ReplayDrivesInputs(), frame.captureSequence);
+            } catch (const std::exception& error) {
+                mevr::log::Warn("stereo walk capture stopped: {}", error.what());
+                gWalkCapture.Abort();
+                gWalkFolder.clear();
+            }
+        }
         for (int e = 0; e < 2; ++e) {
             output[e == frame.pass0Eye ? 0 : 1] = pair[e];
             gEarlyGuides[e].dlssMode = gDlssMode;

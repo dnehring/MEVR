@@ -6,9 +6,11 @@
 #include <memory>
 
 namespace mevr::dlss {
+enum class Quality { Quality, Performance, UltraPerformance, DLAA };
 struct Grid {
     UINT width, height, targetWidth, targetHeight;
     bool fixedFovea;
+    Quality quality = Quality::Quality;
     bool operator==(const Grid &) const = default;
 };
 struct Input {
