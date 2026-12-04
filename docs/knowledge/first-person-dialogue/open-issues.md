@@ -73,6 +73,10 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     Run 2026-12-04 05:43 (Save_0036): not a test either: the galaxy projector holds the view at Shepard's through the map's
     opening itself (game modes 0 -> 6 -> 9 in 0.12 s, "the map's opening cinematic held at Shepard's for 0.1 s"), so the
     conversation module never saw a cutscene to judge (`0 watched, 0 to the screen`). That opening is first person already.
+    Next, on ME3 (the census, `scratch/cutscene/le3/cutscenes.jsonl`: started by `Used`, Shepard bound but not animated or
+    moved): Flux's `Dancing.SeqAct_Interp_3` (`BioD_CitHub_WardsFlux`, 7 s), Khalisah's `SeqAct_Interp_22`
+    (`BioD_CitHub_Embassy`, 2 s), Miranda's `SeqAct_Interp_0` (`BioD_CitHub_DockP2`, 5.5 s). scene-reach routes conversations,
+    not cutscenes: reaching one needs a walk to its use from the `citadel-gameplay` fixture and the plot that shows it.
     Others started by the player's use or touch: Joker's ladder cutscenes (`BioD_Nor_CR3_100`/`200`, 6-7 s), Illium's taxi by
     its terminal's use. (e) `worldNoPlace = presence`
     met its first scene with something to decide on ME2: Omega's gang log, voices only; it now holds such a scene in first person
