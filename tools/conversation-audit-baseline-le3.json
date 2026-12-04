@@ -1,4 +1,5 @@
 {
+ "pace": "lines 5 s",
  "scenes": {
   "LE3:SeqAct_Interp BioD_CitHub_WardsFlux.TheWorld.PersistentLevel.Main_Sequence.Drinking.SeqAct_Interp_0": {
    "atBody": 0,
@@ -23,7 +24,7 @@
     "face-off-you"
    ],
    "gapP90M": 0.1,
-   "handsOffMaxM": 0.08,
+   "handsOffMaxM": 0.09,
    "looksJudged": 1,
    "looksMeant": 5,
    "looksOff": 1,
@@ -66,33 +67,33 @@
     "speaker-behind"
    ],
    "gapP90M": 0.1,
-   "handsOffMaxM": 0.47,
+   "handsOffMaxM": 0.08,
    "looksJudged": 1,
-   "looksMeant": 15,
+   "looksMeant": 14,
    "looksOff": 1,
    "looksSlow": 0,
    "moment": false,
    "opening": "stay",
    "plays": 2,
-   "records": 16,
+   "records": 15,
    "staged": false,
    "staging": {
     "SFXStuntActor_14": [
-     -27,
-     2.8
+     -26,
+     3.0
     ]
    },
    "stagings": [
     {
      "SFXStuntActor_14": [
       -26,
-      2.9
+      3.0
      ]
     },
     {
      "SFXStuntActor_14": [
-      -27,
-      2.8
+      -26,
+      3.0
      ]
     }
    ]
@@ -102,47 +103,29 @@
    "atYou": 3,
    "findingPlays": {
     "face-off-you": 2,
+    "hands-off-controllers": 1,
     "in-a-line": 2,
-    "too-close": 1
+    "too-close": 2
    },
    "findings": [
     "face-off-you",
+    "hands-off-controllers",
     "in-a-line",
     "too-close"
    ],
-   "gapP90M": 0.1,
-   "handsOffMaxM": 0.3,
-   "looksJudged": 1,
+   "gapP90M": 0.11,
+   "handsOffMaxM": 1.15,
+   "looksJudged": 2,
    "looksMeant": 5,
-   "looksOff": 1,
+   "looksOff": 2,
    "looksSlow": 0,
    "moment": false,
    "opening": "cut",
    "plays": 2,
-   "records": 15,
+   "records": 16,
    "staged": false,
-   "staging": {
-    "SFXStuntActor_5": [
-     -96,
-     5.5
-    ],
-    "SFXStuntActor_9": [
-     92,
-     0.5
-    ]
-   },
-   "stagings": [
-    {
-     "SFXStuntActor_5": [
-      -96,
-      5.5
-     ],
-     "SFXStuntActor_9": [
-      92,
-      0.5
-     ]
-    }
-   ]
+   "staging": {},
+   "stagings": []
   },
   "LE3:citwrd_aria2_oraka_d_dlg": {
    "atBody": 0,
@@ -162,25 +145,26 @@
    "staged": false,
    "staging": {
     "SFXStuntActor_1": [
-     -22,
+     5,
      0.7
     ]
    },
    "stagings": [
     {
      "SFXStuntActor_1": [
-      -15,
+      10,
       0.7
      ]
     },
     {
      "SFXStuntActor_1": [
-      -22,
+      5,
       0.7
      ]
     }
    ]
   }
  },
- "written": "2026-12-03T20:16:20"
+ "since": "2026-12-03T23:40:48",
+ "written": "2026-12-04T00:01:57"
 }

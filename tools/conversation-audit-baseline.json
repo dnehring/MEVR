@@ -1,4 +1,5 @@
 {
+ "pace": "lines 5 s",
  "scenes": {
   "ice20_anoleis_dlg": {
    "atBody": 0,
@@ -96,7 +97,7 @@
    "moment": false,
    "opening": "walk in",
    "plays": 2,
-   "records": 11,
+   "records": 10,
    "staged": false,
    "staging": {
     "Matriarch Benezia": [
@@ -139,7 +140,7 @@
    "findingPlays": {},
    "findings": [],
    "gapP90M": null,
-   "handsOffMaxM": 0.08,
+   "handsOffMaxM": 0.07,
    "looksJudged": 1,
    "looksMeant": 2,
    "looksOff": 0,
@@ -159,7 +160,7 @@
    "findingPlays": {},
    "findings": [],
    "gapP90M": 0.1,
-   "handsOffMaxM": 4.09,
+   "handsOffMaxM": 4.07,
    "looksMeant": 0,
    "moment": true,
    "opening": "moment",
@@ -181,11 +182,11 @@
    "moment": true,
    "opening": "moment",
    "plays": 2,
-   "records": 21,
+   "records": 20,
    "staged": false,
    "staging": {
     "BioPawn_7": [
-     21,
+     20,
      1.7
     ],
     "BioPawn_9": [
@@ -196,7 +197,7 @@
    "stagings": [
     {
      "BioPawn_7": [
-      20,
+      21,
       1.7
      ],
      "BioPawn_9": [
@@ -206,7 +207,7 @@
     },
     {
      "BioPawn_7": [
-      21,
+      20,
       1.7
      ],
      "BioPawn_9": [
@@ -223,7 +224,7 @@
    "findingPlays": {},
    "findings": [],
    "gapP90M": null,
-   "handsOffMaxM": 21.09,
+   "handsOffMaxM": 21.8,
    "looksMeant": 0,
    "moment": true,
    "opening": "moment",
@@ -272,13 +273,13 @@
   },
   "sta20_captain_dlg": {
    "atBody": 0,
-   "atYou": 0,
+   "atYou": 2,
    "findingPlays": {},
    "findings": [],
    "gapP90M": 0.1,
-   "handsOffMaxM": 0.08,
+   "handsOffMaxM": 0.1,
    "looksJudged": 1,
-   "looksMeant": 0,
+   "looksMeant": 2,
    "looksOff": 0,
    "looksSlow": 0,
    "moment": false,
@@ -333,7 +334,7 @@
    "findings": [],
    "gapP90M": 0.1,
    "handsOffMaxM": 0.08,
-   "looksJudged": 3,
+   "looksJudged": 2,
    "looksMeant": 11,
    "looksOff": 0,
    "looksSlow": 0,
@@ -348,7 +349,7 @@
      2.2
     ],
     "TALI": [
-     27,
+     28,
      1.9
     ],
     "Zabaleta": [
@@ -363,7 +364,7 @@
       2.2
      ],
      "TALI": [
-      28,
+      27,
       1.9
      ],
      "Zabaleta": [
@@ -377,7 +378,7 @@
       2.2
      ],
      "TALI": [
-      27,
+      28,
       1.9
      ],
      "Zabaleta": [
@@ -410,7 +411,7 @@
    "staging": {
     "GARRUS": [
      -33,
-     2.0
+     2.1
     ],
     "Lieutenant Girard": [
      0,
@@ -439,7 +440,7 @@
     {
      "GARRUS": [
       -33,
-      2.0
+      2.1
      ],
      "Lieutenant Girard": [
       0,
@@ -477,7 +478,7 @@
    "findingPlays": {},
    "findings": [],
    "gapP90M": 0.1,
-   "handsOffMaxM": 0.08,
+   "handsOffMaxM": 0.1,
    "looksJudged": 0,
    "looksMeant": 0,
    "looksOff": 0,
@@ -492,19 +493,23 @@
   },
   "sta90_council_saren_dlg": {
    "atBody": 0,
-   "atYou": 3,
-   "findingPlays": {},
-   "findings": [],
+   "atYou": 6,
+   "findingPlays": {
+    "face-off-you": 2
+   },
+   "findings": [
+    "face-off-you"
+   ],
    "gapP90M": 0.1,
-   "handsOffMaxM": 0.08,
-   "looksJudged": 2,
-   "looksMeant": 4,
-   "looksOff": 0,
+   "handsOffMaxM": 0.1,
+   "looksJudged": 4,
+   "looksMeant": 6,
+   "looksOff": 1,
    "looksSlow": 0,
    "moment": false,
    "opening": "cut",
    "plays": 2,
-   "records": 6,
+   "records": 8,
    "staged": true,
    "staging": {
     "Ambassador Udina": [
@@ -541,7 +546,7 @@
   },
   "sta90_council_spectre_induction_dlg": {
    "atBody": 0,
-   "atYou": 1,
+   "atYou": 2,
    "findingPlays": {
     "face-off-you": 2
    },
@@ -593,5 +598,6 @@
    ]
   }
  },
- "written": "2026-12-03T20:50:36"
+ "since": "2026-12-03T23:01:31",
+ "written": "2026-12-03T23:27:24"
 }

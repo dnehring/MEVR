@@ -213,7 +213,9 @@ classed by the first rule it matches:
 | words (docs, research, notes, tests, `*.md`), other tools, the baselines, the installer, the loader, the voice DLL | nothing |
 
 `scene-check.ps1` takes the run lock per game (`-Take -Wait`), runs the set's runner with the fast defaults, and puts the lock back;
-`-Plan` prints the picks, `-Full` plays every set whole. The rules are `scene-select.py`'s `RULES` and `SCENE_SHARED` (tests:
+`-Plan` prints the picks, `-Full` plays every set whole, `-WriteBaseline` plays every set whole and writes its baseline (commit
+them after: the next check counts changes from there). A baseline plays every play (`-WriteBaseline` implies `-AllPlays` in both
+audits): its `findingPlays` are what a later run's single play is trusted against. The rules are `scene-select.py`'s `RULES` and `SCENE_SHARED` (tests:
 `tests/SceneSelectTests.py`, ctest `mevr-scene-select`). The trade: a change outside the scene code is smoked, not played whole;
 `-Full` (and the regular sweep) is the backstop.
 

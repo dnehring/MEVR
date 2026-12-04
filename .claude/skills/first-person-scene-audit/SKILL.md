@@ -34,7 +34,8 @@ tools\scene-sweep.ps1 -Report %LOCALAPPDATA%\MEVR\scene-sweep\<sweep>   # judge 
   a written baseline; a baseline of another pace is noted in the comparison.
 - **After a change, `tools\scene-check.ps1`**: `tools/scene-select.py` classes what changed since each game's baseline: the judge
   alone, its baseline's run judged again (no game); a game's runner, a smoke (its set's first scene); its set or scene code, the
-  whole set; other mod code, a smoke everywhere; words and other tools, nothing. `-Full` plays every set whole.
+  whole set; other mod code, a smoke everywhere; words and other tools, nothing. `-Full` plays every set whole;
+  `-WriteBaseline` plays them whole, every play, and writes the baselines (commit them: the next check counts from there).
 - **The sweep samples scenes proven to start in the world** (`scene-sweep.py proven()`), plus `-Explore 1` unproven a game reported
   apart; `-Unproven` samples every startable scene.
 

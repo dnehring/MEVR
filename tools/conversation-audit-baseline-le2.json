@@ -1,4 +1,5 @@
 {
+ "pace": "lines 5 s",
  "scenes": {
   "LE2:SeqAct_Interp BioD_ProFre_201Tali.TheWorld.PersistentLevel.Main_Sequence.Tali_Conversation.ANIMCUTSCENE_ProFre_200_TaliReIntro.SeqAct_Interp_0": {
    "atBody": 0,
@@ -70,7 +71,7 @@
    "atYou": 0,
    "findingPlays": {},
    "findings": [],
-   "gapP90M": 0.14,
+   "gapP90M": 0.15,
    "handsOffMaxM": 0.07,
    "looksJudged": 0,
    "looksMeant": 0,
@@ -79,7 +80,7 @@
    "moment": false,
    "opening": "cut",
    "plays": 2,
-   "records": 25,
+   "records": 23,
    "staged": false,
    "staging": {
     "SFXPawn_Samara_01_0": [
@@ -90,8 +91,8 @@
    "stagings": [
     {
      "SFXPawn_Samara_01_0": [
-      0,
-      2.8
+      -1,
+      2.9
      ]
     },
     {
@@ -104,72 +105,74 @@
   },
   "LE2:procer_vixen_intro_d_dlg": {
    "atBody": 0,
-   "atYou": 9,
+   "atYou": 10,
    "findingPlays": {
-    "authored-motion": 2
+    "authored-motion": 2,
+    "face-slow": 2
    },
    "findings": [
-    "authored-motion"
+    "authored-motion",
+    "face-slow"
    ],
    "gapP90M": 0.13,
-   "handsOffMaxM": 0.06,
-   "looksJudged": 5,
+   "handsOffMaxM": 0.09,
+   "looksJudged": 4,
    "looksMeant": 21,
    "looksOff": 1,
-   "looksSlow": 0,
+   "looksSlow": 1,
    "moment": false,
    "opening": "walk in",
    "plays": 2,
-   "records": 34,
+   "records": 33,
    "staged": false,
    "staging": {
     "Jacob": [
-     59,
-     1.0
+     -53,
+     0.9
     ],
     "SFXPawn_Miranda_1": [
      5,
      2.4
     ],
     "Wilson": [
-     -40,
-     1.0
+     69,
+     1.1
     ]
    },
    "stagings": [
     {
      "Jacob": [
-      59,
-      1.0
+      -52,
+      0.9
      ],
      "SFXPawn_Miranda_1": [
       5,
       2.4
      ],
      "Wilson": [
-      -41,
-      1.0
+      67,
+      1.1
      ]
     },
     {
      "Jacob": [
-      59,
-      1.0
+      -53,
+      0.9
      ],
      "SFXPawn_Miranda_1": [
       5,
       2.4
      ],
      "Wilson": [
-      -40,
-      1.0
+      69,
+      1.1
      ]
     }
    ]
   },
   "LE2:profre_tali_intro_d_dlg#reintroduction": {
    "atBody": 0,
-   "atYou": 39,
+   "atYou": 40,
    "findingPlays": {
     "in-a-line": 2,
     "speaker-behind": 2,
@@ -185,13 +188,13 @@
    "gapP90M": 0.11,
    "handsOffMaxM": 0.06,
    "looksJudged": 12,
-   "looksMeant": 46,
+   "looksMeant": 45,
    "looksOff": 0,
    "looksSlow": 0,
    "moment": false,
    "opening": "stay",
    "plays": 2,
-   "records": 35,
+   "records": 33,
    "staged": false,
    "staging": {
     "BioPawn_1": [
@@ -276,5 +279,6 @@
    "stagings": []
   }
  },
- "written": "2026-12-03T19:59:18"
+ "since": "2026-12-03T23:27:25",
+ "written": "2026-12-03T23:40:47"
 }
