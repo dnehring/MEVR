@@ -345,6 +345,18 @@ std::vector<Field> const& Schema() {
         {"bug_accepted", Type::Flag, 0},    // [Report] sendAccepted: no consent line before Send
         {"bug_send_armed", Type::Flag, 0},  // the consent line shows; Send again sends
         {"bug_local", Type::Flag, 0},       // development mode ([Report] mode = local): Send keeps it for the agents
+        // The headset tour (research/113, plugin/HeadsetTour): the stop tools/headset-tour.ps1 shows, while one runs. Read only.
+        {"tour_on", Type::Flag, 0, "", 0, 1, F::None, true},        // a fresh stop.json: the rail's Tour and its section
+        {"tour_answered", Type::Flag, 0, "", 0, 1, F::None, true},  // this stop's answer is written; the next one is on its way
+        {"tour_report", Type::Flag, 0, "", 0, 1, F::None, true},    // Problem pressed: the next Send or Save carries the stop's tag
+        {"tour_progress", Type::Text, 0, ""},
+        {"tour_title", Type::Text, 0, ""},
+        {"tour_game", Type::Text, 0, ""},
+        {"tour_check", Type::Text, 0, ""},
+        {"tour_how", Type::Text, 0, ""},
+        {"tour_state", Type::Text, 0, ""},
+        {"tour_tag", Type::Text, 0, ""},
+        {"tour_msg", Type::Text, 0, ""},
         // Status and per-machine texts (2026-10-26).
         {"save_msg", Type::Text, 0, ""},            // the top bar: the settings file couldn't be written
         {"throwables_note", Type::Text, 0, ""},     // grenades and melee set apart in the file

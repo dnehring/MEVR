@@ -96,7 +96,10 @@ param(
     [switch]$PlayOut,
     # Each wheel's reply (the header): the first location, or cover by the cards, ranked by a scene-flow plan.
     [ValidateSet('first', 'cover')] [string]$Picks = 'first',
-    [string]$FlowPlan = ''
+    [string]$FlowPlan = '',
+    # The headset tour (research/113): load and start the scene, then leave it to the player in the headset (no line skipped,
+    # no reply picked, nothing judged): returns once it has begun.
+    [switch]$StartOnly
 )
 $ErrorActionPreference = 'Stop'
 $tools = $PSScriptRoot
@@ -394,6 +397,7 @@ function Play-Scene([string]$save, [string]$class, [string]$action, [int]$action
         }
         $playing = ($state -match 'conversation \d+ \(') -or $mode -eq '6' -or $mode -eq '5'
         if ($playing) { $seen = $true; $quiet = 0 } else { $quiet++ }
+        if ($StartOnly -and $seen) { Say ("the scene began {0:0} s in: the player plays it (-StartOnly)" -f $elapsed); break }
         if ($seen -and $quiet -ge 5) { Say ("nothing has played for 7 s: done after {0:0} s" -f $elapsed); break }
         if (-not $seen -and $elapsed -gt 25) { Say 'nothing came of the action in 25 s (a plot check on the way?)'; $ok = $false; break }
         if ($state -match 'conversation (\d+) \(BioConversation ([^)]+)\), ([\d.]+) s, .*entry (-?\d+), wheel (up|down)') {
@@ -495,6 +499,7 @@ function Play-Scene([string]$save, [string]$class, [string]$action, [int]$action
     $auditNow = $(if ($Report) { Console 'mevr convo audit' } else { '' })
     if ($After) { Console $After | Out-Null }
     foreach ($e in $expects) { $expectResults += [pscustomobject]@{ at = $null; line = $e.Line; want = $e.Want; met = $null } }
+    if ($StartOnly) { return $ok }   # the player plays the rest: nothing to judge yet
     # What the player would have noticed, per scene (tools/conversation-session.py: flash, dip, screen, body-strayed...).
     $noticedLines = @(& python -I (Join-Path $tools 'conversation-session.py') --since $began | Select-Object -Skip 1)
     if ($Report) {

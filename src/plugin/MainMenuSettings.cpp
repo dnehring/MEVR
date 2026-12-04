@@ -41,6 +41,7 @@
 #include "core/vr/PerformanceModes.hpp"
 #include "core/vr/WorldUi.hpp"
 #include "plugin/Calibration.hpp"
+#include "plugin/HeadsetTour.hpp"
 #include "plugin/MainMenu.hpp"  // the top bar's Leave: the mod's word (research/28 "Leave")
 #include "plugin/Renderer.hpp"
 #include "plugin/TestLoop.hpp"
@@ -716,6 +717,7 @@ void Settings::Read(menu::Values& v) {
     flag("bug_accepted", sendAccepted_ || localReports_);  // development mode sends nothing: no consent
     flag("bug_local", localReports_);
     flag("bug_send_armed", sendArmed_);
+    ReadTour(v);
     if (bug.listening && v.Text("section") != "report") {
         voice::SetDictation(false);  // the page was left while listening
     }
@@ -1437,6 +1439,33 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
 #endif
 }
 
+// The headset tour (research/113): the stop tools/headset-tour.ps1 shows while one runs (plugin/HeadsetTour), for the Tour section
+// and the report page's tour line.
+void Settings::ReadTour(menu::Values& v) {
+    namespace ht = vr::headset_tour;
+    headset_tour::View const tour = headset_tour::Current();
+    if (tour.on && tour.stop.seq != tourSeenSeq_) {
+        tourSeenSeq_ = tour.stop.seq;
+        tourMsg_.clear();  // a new stop (or the same one played again)
+    }
+    if (tourReport_ && (!tour.on || tour.stop.seq != tourReportSeq_ || tour.stop.id != tourReportId_)) {
+        tourReport_ = false;  // the stop moved on, or the tour ended, before the report was saved
+    }
+    v.numbers["tour_on"] = tour.on ? 1.0f : 0.0f;
+    v.numbers["tour_answered"] = tour.answered ? 1.0f : 0.0f;
+    v.numbers["tour_report"] = tourReport_ ? 1.0f : 0.0f;
+    if (tour.on) {
+        v.texts["tour_progress"] = ht::Progress(tour.stop);
+        v.texts["tour_title"] = tour.stop.title.empty() ? tour.stop.key : tour.stop.title;
+        v.texts["tour_game"] = ht::GameTitle(tour.stop.game) + (tour.stop.kind.empty() ? std::string() : " \xC2\xB7 " + tour.stop.kind);
+        v.texts["tour_check"] = tour.stop.check;
+        v.texts["tour_how"] = tour.stop.how;
+        v.texts["tour_state"] = ht::StateText(tour.stop);
+        v.texts["tour_tag"] = ht::ReportTag(tour.stop);
+    }
+    v.texts["tour_msg"] = tourMsg_;
+}
+
 void Settings::Command(std::string const& name, std::string const& argument, menu::Values& v) {
     log::Info("main menu: {}{}{}", name, argument.empty() ? "" : " ", argument);
     if (name == "manual_reset") {
@@ -1485,6 +1514,29 @@ void Settings::Command(std::string const& name, std::string const& argument, men
         voice::Restart("the menu's Restart");
     } else if (name == "resume") {
         after_ = After::Close;
+    } else if (name == "tour") {
+        // The Tour section's Looks right, Play again, Next and End tour (research/113): the answer for the driver, the menu closed.
+        if (auto const answer = vr::headset_tour::AnswerFromName(argument); answer && *answer != vr::headset_tour::Answer::Problem) {
+            tourReport_ = false;
+            if (headset_tour::Answer(*answer, false, tourMsg_)) {
+                after_ = After::Close;
+            }
+        }
+    } else if (name == "tour_problem") {
+        // Problem: the report page, armed with the stop's tag; its Send or Save answers the stop (bug_save / bug_send below).
+        headset_tour::View const tour = headset_tour::Current();
+        if (tour.on && !tour.answered) {
+            tourReport_ = true;
+            tourReportSeq_ = tour.stop.seq;
+            tourReportId_ = tour.stop.id;
+            v.texts["section"] = "report";
+        }
+    } else if (name == "tour_problem_only") {
+        // The report page's "Only mark it": the problem recorded without a report.
+        tourReport_ = false;
+        if (headset_tour::Answer(vr::headset_tour::Answer::Problem, false, tourMsg_)) {
+            after_ = After::Close;
+        }
     } else if (name == "game_menu") {
         after_ = After::GameStart;
     } else if (name == "game_back") {
@@ -1535,6 +1587,12 @@ void Settings::Command(std::string const& name, std::string const& argument, men
         report.description = voice::GetDictation().text;  // what was heard by now; the last partial counts
         report.snapshot = v.Flag("bug_snapshot");
         report.recent = v.Flag("bug_recent");
+        // The headset tour's Problem (research/113): the report carries the stop's tag, so the driver finds its folder.
+        headset_tour::View const tour = tourReport_ ? headset_tour::Current() : headset_tour::View{};
+        bool const tagged = tour.on && tour.stop.seq == tourReportSeq_ && tour.stop.id == tourReportId_;
+        if (tagged) {
+            report.description = vr::headset_tour::TaggedDescription(tour.stop, report.description);
+        }
         if (local) {
             report.local = true;
             report.issueAfterGame = false;
@@ -1546,6 +1604,12 @@ void Settings::Command(std::string const& name, std::string const& argument, men
         report_request::Request(report, bugMsg_);
         voice::ClearDictation();  // the next report starts with a fresh description
         bugAsked_ = true;
+        if (tagged) {
+            // The menu stays open while the report is written (its snapshot is of the paused game); the driver closes it
+            // once the report is in reports\inbox.
+            tourReport_ = false;
+            headset_tour::Answer(vr::headset_tour::Answer::Problem, true, tourMsg_);
+        }
         log::Info("main menu: report a bug: {} ({} characters described, snapshot {}, recent movements {})", send ? "sent" : "saved",
             report.description.size(), report.snapshot, report.recent);
     } else if (name == "bug_send_cancel") {

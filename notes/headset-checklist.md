@@ -164,6 +164,14 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
 
 ## 1. Newest (2026-11-03 to 11-05)
 
+### The headset tour's first real run (lane tour, built 2026-12-03; research/113)
+- [ ] With a build that has the Tour section installed (`tools\play-latest.ps1`), Claude runs
+  `tools\headset-tour.ps1 -Tour tools\headset-tour-example.json` (or a fresh `headset-tour.py plan`) while you wear the
+  headset: each stop loads by itself; the menu (both sticks) opens on Tour with "Stop N of M", the question and the five
+  buttons. Say whether: the stops come up within a minute each; an `a` stop asks for your A and starts on it; Looks right,
+  Next and Play again each move on (or replay) at once; Problem opens Report a bug with the stop's tag and the tour goes on
+  once Send has written it; End tour closes the game and puts the saves back. Claude reads `tour\<time>\verdicts.md`.
+
 ### ME3 Miranda's re-rigged hair, body and look (session: hair-miranda, built 2026-11-19; tools/rig/README.md)
 - [ ] With `MEVR_Miranda.pcc` installed (`tools/rig/install.ps1 -Game LE3`), at her Citadel apartment: her hair at rest
   looks like the game's (no stray cards, the side locks forward to the jaw), and bends and swings as she or the head moves

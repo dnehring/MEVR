@@ -3,11 +3,12 @@
 # their manifests (changed files copied back, files the runs added moved aside into the session folder, never deleted),
 # every file checked hash for hash, the run lock released. Once per task, not after every run.
 param([Parameter(Mandatory)][string]$Holder,
-    [ValidateSet('LE2', 'LE3')][string]$Game = 'LE2', [switch]$DesktopDump, [switch]$EngineProbe, [switch]$EngineRequests, [switch]$RendererPreview)
+    [ValidateSet('LE2', 'LE3')][string]$Game = 'LE2', [switch]$DesktopDump, [switch]$EngineProbe, [switch]$EngineRequests, [switch]$RendererPreview,
+    [switch]$RealHeadset)   # the headset tour's stretch (prep.ps1 -RealHeadset): no fake headset to turn off
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\session-common.ps1"
-Assert-RunMode $Game ([bool]$DesktopDump) ([bool]$EngineProbe) ([bool]$EngineRequests) ([bool]$RendererPreview)
-$open = Read-RunSession $Holder $Game ([bool]$DesktopDump) ([bool]$EngineProbe) ([bool]$EngineRequests) ([bool]$RendererPreview)
+Assert-RunMode $Game ([bool]$DesktopDump) ([bool]$EngineProbe) ([bool]$EngineRequests) ([bool]$RendererPreview) ([bool]$RealHeadset)
+$open = Read-RunSession $Holder $Game ([bool]$DesktopDump) ([bool]$EngineProbe) ([bool]$EngineRequests) ([bool]$RendererPreview) ([bool]$RealHeadset)
 . "$PSScriptRoot\..\common.ps1"
 $W = (Resolve-Path "$PSScriptRoot\..\..").Path
 $names = Get-RunNames $Game
@@ -53,7 +54,7 @@ if ($RendererPreview) {
         throw 'VR appeared before preview setup; not ours to stop or restore beneath'
     }
     Restore-PreviewEnvironment $open (Get-PreviewPaths)
-} elseif (-not $DesktopDump) {
+} elseif (-not $DesktopDump -and -not $RealHeadset) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$W\tools\fake-headset.ps1" -Off
     if ($LASTEXITCODE -ne 0) { throw 'Fake-headset restore failed; session stays open' }
 }

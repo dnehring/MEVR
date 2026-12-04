@@ -117,6 +117,13 @@ private:
     bool sendArmed_ = false;     // the consent line shows
     bool localReports_ = false;  // development mode: Send keeps it on this PC for the agents
     std::uint64_t nextRelayReadMs_ = 0;
+    // The headset tour (research/113): Problem armed the report page for this stop; the next Send or Save carries its tag.
+    bool tourReport_ = false;
+    std::int64_t tourReportSeq_ = -1;
+    std::string tourReportId_;
+    std::string tourMsg_;
+    std::int64_t tourSeenSeq_ = -1;  // the stop tourMsg_ is about
+    void ReadTour(menu::Values& v);
     bool wasAligning_ = false;
     // A write of the settings file failed (a read-only ASI folder or file): the menu's status line says so.
     bool saveFailed_ = false;

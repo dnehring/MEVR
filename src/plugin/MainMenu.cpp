@@ -32,6 +32,7 @@
 #include "core/vr/LiveCalibration.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "plugin/Calibration.hpp"
+#include "plugin/HeadsetTour.hpp"
 #include "plugin/Renderer.hpp"
 #include "plugin/TestLoop.hpp"
 #include "plugin/Swapchains.hpp"
@@ -299,6 +300,7 @@ struct FirstRun {
 };
 FirstRun gFirstRun;
 bool gOpenOnGuide = false;  // the opening lands on the controller guide (applied once the model exists)
+bool gOpenOnTour = false;   // an opening: on the Tour section if a headset tour runs (research/113)
 std::string gOpenSection;   // a request's section, applied with the next frame drawn (Present thread)
 
 // %LOCALAPPDATA%\MEVR\mainmenu.request (a development build's request file, core/DevChannels; read once a second on the
@@ -1047,6 +1049,7 @@ void SetOpen(bool open, char const* why) {
         FirstRunShown(why != nullptr ? why : "?");  // by itself or the player's own first opening: the guide either way
     }
     if (open) {
+        gOpenOnTour = true;
         gLastDrawnMs = GetTickCount64();
         g.placed = false;
         g.needRender = true;
@@ -1178,6 +1181,12 @@ XrCompositionLayerQuad const* Layer(Frame const& frame) {
             if (Rml::Element* const content = doc->GetElementById("content")) {
                 content->SetScrollTop(0.0f);
             }
+        }
+    }
+    if (gOpenOnTour) {
+        gOpenOnTour = false;
+        if (gOpenSection.empty() && headset_tour::Current().on) {
+            g.model->SetText("section", "tour");  // the headset tour's stop first (research/113)
         }
     }
     if (!gOpenSection.empty()) {

@@ -12612,6 +12612,8 @@ int RunGunGripsTests();
 int RunMetricStereoSequelTests();
 // tests/VoiceMenuTests.cpp: the main menu's Voice page (research/54 "The menu's Voice page").
 int RunVoiceMenuTests();
+// tests/HeadsetTourTests.cpp: the headset tour's stop and answer files and the menu's Tour rows (research/113).
+int RunHeadsetTourTests();
 int RunSquadPlaceTests();
 // tests/SquadPowerWheelTests.cpp: the squad's power wheel at the right hand (core/vr/SquadPowerWheel).
 int RunSquadPowerWheelTests();
@@ -12928,6 +12930,7 @@ int main() {
     gFailures += RunGunGripsTests();
     gFailures += RunMetricStereoSequelTests();
     gFailures += RunVoiceMenuTests();
+    gFailures += RunHeadsetTourTests();
     gFailures += RunSquadPlaceTests();
     gFailures += RunSquadPowerWheelTests();
     gFailures += RunArmOverlayTests();

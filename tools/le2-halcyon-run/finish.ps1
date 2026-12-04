@@ -14,11 +14,12 @@ param(
     [switch]$EngineProbe,
     [switch]$EngineRequests,
     [switch]$RendererPreview,
+    [switch]$RealHeadset,   # the headset tour's stretch (prep.ps1 -RealHeadset, research/113)
     [ValidateRange(1, 5)][int]$StopTries = 2
 )
 $ErrorActionPreference = 'Stop'
 $mode = @{ Holder = $Holder; Game = $Game }
-foreach ($name in 'DesktopDump', 'EngineProbe', 'EngineRequests', 'RendererPreview') {
+foreach ($name in 'DesktopDump', 'EngineProbe', 'EngineRequests', 'RendererPreview', 'RealHeadset') {
     if ((Get-Variable $name -ValueOnly).IsPresent) { $mode[$name] = $true }
 }
 $failures = New-Object Collections.Generic.List[string]

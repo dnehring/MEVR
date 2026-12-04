@@ -1,0 +1,334 @@
+{
+ "about": "SPDX-License-Identifier: MIT. A headset tour (research/113): tools/headset-tour.ps1 -Tour <this file>. Identifiers only.",
+ "created": "2026-12-03T19:03:58",
+ "games": [
+  "LE1",
+  "LE2",
+  "LE3"
+ ],
+ "missing": [],
+ "stops": [
+  {
+   "id": "LE1:moment_sta70_02captain_dsg_sarencouncil",
+   "game": "LE1",
+   "key": "moment_sta70_02captain_dsg_sarencouncil",
+   "kind": "moment",
+   "holds": [],
+   "source": "sample",
+   "title": "Council: Anderson's walk, then the hearing (a walk-in from a moment)",
+   "check": "Does the scripted walk carry you smoothly, without a jump, a dip or your body left behind?",
+   "how": "",
+   "lastOutcome": null,
+   "reach": {
+    "career": "John02",
+    "slot": 80,
+    "list": "tools/conversation-headset-sample.json",
+    "firstSlot": 80
+   }
+  },
+  {
+   "id": "LE1:moment_sta70_02captain_dsg_playerbecomesspectre",
+   "game": "LE1",
+   "key": "moment_sta70_02captain_dsg_playerbecomesspectre",
+   "kind": "moment",
+   "holds": [],
+   "source": "sample",
+   "title": "Council: becoming a Spectre (a walk-in with a teleport up the stairs)",
+   "check": "Does the scripted walk carry you smoothly, without a jump, a dip or your body left behind?",
+   "how": "",
+   "lastOutcome": null,
+   "reach": {
+    "career": "John02",
+    "slot": 81,
+    "list": "tools/conversation-headset-sample.json",
+    "firstSlot": 80
+   }
+  },
+  {
+   "id": "LE1:ice20_opold",
+   "game": "LE1",
+   "key": "ice20_opold",
+   "kind": "framed",
+   "holds": [],
+   "source": "sample",
+   "title": "Noveria: Opold (a plain stage, the mark a step away)",
+   "check": "Does the scene open around you where you stand, and do the people face and look at you, not past you?",
+   "how": "",
+   "lastOutcome": null,
+   "reach": {
+    "career": "John02",
+    "slot": 82,
+    "list": "tools/conversation-headset-sample.json",
+    "firstSlot": 80
+   }
+  },
+  {
+   "id": "LE1:jug20_sal_captainkirrahe",
+   "game": "LE1",
+   "key": "jug20_sal_captainkirrahe",
+   "kind": "screen",
+   "holds": [],
+   "source": "sample",
+   "title": "Virmire: Kirrahe's camp (a set piece: the 3D screen)",
+   "check": "It plays on the 3D cinema screen: is the screen well placed and steady, and does it close cleanly?",
+   "how": "",
+   "lastOutcome": null,
+   "reach": {
+    "career": "John02",
+    "slot": 88,
+    "list": "tools/conversation-headset-sample.json",
+    "firstSlot": 80
+   }
+  },
+  {
+   "id": "LE2:procer_illusive_intro_d",
+   "game": "LE2",
+   "key": "procer_illusive_intro_d",
+   "kind": "framed",
+   "holds": [],
+   "source": "route",
+   "title": "procer_illusive_intro_d",
+   "check": "Does the scene open around you where you stand, and do the people face and look at you, not past you?",
+   "how": "walk a step forward into the scene's trigger.",
+   "lastOutcome": "started",
+   "reach": {
+    "save": null,
+    "fixture": {
+     "from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\lazarus-120-minuteman-station.pcsav",
+     "career": "John_32_Vanguard_261126_4c6fa39",
+     "slot": 996
+    },
+    "route": [],
+    "before": [
+     "mevr instances SFXGame.SFXPawn_Player TheWorld",
+     "mevr setloc 0 -22832 22594 520",
+     "sleep:2"
+    ],
+    "face": 90.0,
+    "starts": [
+     "fire:Engine.SequenceOp:BioD_Procer_350BriefRoom.TheWorld.PersistentLevel.Main_Sequence.LS120_Illusive_Man_Talk.SeqAct_Toggle_2@1",
+     "fire:Engine.SequenceOp:BioD_Procer_350BriefRoom.TheWorld.PersistentLevel.Main_Sequence.LS120_Illusive_Man_Talk.SFXSeqAct_StartConversation_0@0"
+    ],
+    "expect": "procer_illusive_intro_d_dlg",
+    "package": "BioD_Procer_350BriefRoom"
+   }
+  },
+  {
+   "id": "LE2:noras_starter_h",
+   "game": "LE2",
+   "key": "noras_starter_h",
+   "kind": "stage",
+   "holds": [],
+   "source": "route",
+   "title": "noras_starter_h",
+   "check": "Do the people stand where the stage puts them, with you in the circle at a natural distance?",
+   "how": "",
+   "lastOutcome": "started",
+   "reach": {
+    "save": "John_12_Soldier_190924_4ee650d\\Save_0036.pcsav",
+    "fixture": null,
+    "route": [],
+    "before": [
+     "mevr instances SFXGame.SFXPawn_Player TheWorld",
+     "mevr setloc 0 -259 6900 -469",
+     "sleep:2"
+    ],
+    "face": -92.8,
+    "starts": [
+     "fire:Engine.SequenceOp:BioD_Nor_250Henchmen.TheWorld.PersistentLevel.Main_Sequence.Dialog_Assassin.BioSeqAct_PMExecuteTransition_0@0",
+     "fire:Engine.SequenceOp:BioD_Nor_250Henchmen.TheWorld.PersistentLevel.Main_Sequence.Dialog_Assassin.SFXSeqAct_StartConversation_2@0"
+    ],
+    "expect": "noras_starter_h_dlg",
+    "package": "BioD_Nor_250Henchmen"
+   }
+  },
+  {
+   "id": "LE2:procer_vixen_shuttle_d",
+   "game": "LE2",
+   "key": "procer_vixen_shuttle_d",
+   "kind": "framed",
+   "holds": [
+    "seat",
+    "black"
+   ],
+   "source": "route",
+   "title": "procer_vixen_shuttle_d",
+   "check": "Does the scene open around you where you stand, and do the people face and look at you, not past you? You are seated in it: the view stays at the seat with your head free, and the stick does not walk you. It opens from black: the picture comes back on the scene, with no flash or wrong frame.",
+   "how": "",
+   "lastOutcome": "started",
+   "reach": {
+    "save": null,
+    "fixture": {
+     "from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\lazarus-90-shuttle-bay.pcsav",
+     "state": 100,
+     "career": "John_32_Vanguard_261126_4c6fa39",
+     "slot": 991
+    },
+    "route": [],
+    "before": [
+     "mevr instances SFXGame.SFXPawn_Player TheWorld",
+     "mevr setloc 0 4914 -16876 1370",
+     "sleep:2"
+    ],
+    "face": 170.5,
+    "starts": [
+     "fire:Engine.SequenceOp:BioD_ProCer_300ShuttleBay.TheWorld.PersistentLevel.Main_Sequence.LS110End_Shuttle_Conversation.SFXSeqAct_StartConversation_0@0"
+    ],
+    "expect": "procer_vixen_shuttle_d_dlg",
+    "package": "BioD_ProCer_300ShuttleBay"
+   }
+  },
+  {
+   "id": "LE2:profre_tali_intro_d#reintroduction",
+   "game": "LE2",
+   "key": "profre_tali_intro_d",
+   "kind": "moment",
+   "holds": [],
+   "source": "audit",
+   "title": "profre_tali_intro_d (reintroduction)",
+   "check": "A moment (the level cutscene that walks Shepard's stand-in) then a walk-up conversation with the squad (the circle, the formation). Does the scripted walk carry you smoothly, without a jump, a dip or your body left behind?",
+   "how": "",
+   "lastOutcome": null,
+   "reach": {
+    "save": "VR_31_Soldier_141126_336072f\\Save_0004.pcsav",
+    "fixture": null,
+    "route": [],
+    "before": [
+     "mevr god on",
+     "mevr instances SFXGame.SFXPawn_PlayerSoldier",
+     "mevr setloc 0 -9600 16600 -12060",
+     "sleep:12",
+     "mevr setloc 0 -9600 15250 -12060",
+     "sleep:3"
+    ],
+    "face": null,
+    "starts": [
+     "fire:Engine.SequenceAction:Tali_Conversation.BioSeqAct_CancelHint_0"
+    ],
+    "expect": "",
+    "package": null
+   }
+  },
+  {
+   "id": "LE3:cithub_avina_camps_d",
+   "game": "LE3",
+   "key": "cithub_avina_camps_d",
+   "kind": "framed",
+   "holds": [],
+   "source": "route",
+   "title": "cithub_avina_camps_d",
+   "check": "Does the scene open around you where you stand, and do the people face and look at you, not past you?",
+   "how": "face the person or the terminal in front of you and press A.",
+   "lastOutcome": "started",
+   "reach": {
+    "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav",
+    "fixture": null,
+    "route": [
+     "mevr convo pick 1"
+    ],
+    "before": [
+     "mevr instances SFXGame.SFXPawn_Player TheWorld",
+     "mevr setloc 0 -13939 7684 -171534",
+     "sleep:2"
+    ],
+    "face": -90.0,
+    "starts": [
+     "fire:Engine.SequenceOp:BioD_CitHub_Underbelly.TheWorld.PersistentLevel.Main_Sequence.Avina.SFXSeqAct_StartConversation_1@0"
+    ],
+    "expect": "cithub_avina_camps_d_dlg",
+    "package": "BioD_CitHub_Underbelly"
+   }
+  },
+  {
+   "id": "LE3:citdoc_vengeance_sommers_d",
+   "game": "LE3",
+   "key": "citdoc_vengeance_sommers_d",
+   "kind": "stage",
+   "holds": [],
+   "source": "route",
+   "title": "citdoc_vengeance_sommers_d",
+   "check": "Do the people stand where the stage puts them, with you in the circle at a natural distance?",
+   "how": "face the person or the terminal in front of you and press A.",
+   "lastOutcome": "started",
+   "reach": {
+    "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav",
+    "fixture": null,
+    "route": [
+     "mevr convo pick 0"
+    ],
+    "before": [
+     "mevr instances SFXGame.SFXPawn_Player TheWorld",
+     "mevr setloc 0 -8793 18059 -184922",
+     "sleep:2"
+    ],
+    "face": 180.0,
+    "starts": [
+     "fire:Engine.SequenceOp:BioD_CitHub_PresidiumP3.TheWorld.PersistentLevel.Main_Sequence.SEQ_Vengence_Sommers.SFXSeqAct_SetTargetable_3@0",
+     "fire:Engine.SequenceOp:BioD_CitHub_PresidiumP3.TheWorld.PersistentLevel.Main_Sequence.SEQ_Vengence_Sommers.SFXSeqAct_StartConversation_0@0"
+    ],
+    "expect": "citdoc_vengeance_sommers_d_dlg",
+    "package": "BioD_CitHub_PresidiumP3"
+   }
+  },
+  {
+   "id": "LE3:citwrd_aria2_oraka_d",
+   "game": "LE3",
+   "key": "citwrd_aria2_oraka_d",
+   "kind": "framed",
+   "holds": [
+    "seat"
+   ],
+   "source": "route",
+   "title": "citwrd_aria2_oraka_d",
+   "check": "Does the scene open around you where you stand, and do the people face and look at you, not past you? You are seated in it: the view stays at the seat with your head free, and the stick does not walk you.",
+   "how": "face the person or the terminal in front of you and press A.",
+   "lastOutcome": "started",
+   "reach": {
+    "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav",
+    "fixture": null,
+    "route": [
+     "mevr convo pick 0"
+    ],
+    "before": [
+     "mevr instances SFXGame.SFXPawn_Player TheWorld",
+     "mevr setloc 0 -8823 13572 -184920",
+     "sleep:2"
+    ],
+    "face": -0.0,
+    "starts": [
+     "fire:Engine.SequenceOp:BioD_CitHub_Presidium.TheWorld.PersistentLevel.Main_Sequence.Aria2.SFXSeqAct_StartConversation_1@0"
+    ],
+    "expect": "citwrd_aria2_oraka_d_dlg",
+    "package": "BioD_CitHub_Presidium"
+   }
+  },
+  {
+   "id": "LE3:Drinking.SeqAct_Interp_0",
+   "game": "LE3",
+   "key": "SeqAct_Interp BioD_CitHub_WardsFlux.TheWorld.PersistentLevel.Main_Sequence.Drinking.SeqAct_Interp_0",
+   "kind": "moment",
+   "holds": [],
+   "source": "audit",
+   "title": "Drinking.SeqAct_Interp_0",
+   "check": "A moment: the level's drink at Purgatory's bar (a scene action's matinee; the head drive). Does the scripted walk carry you smoothly, without a jump, a dip or your body left behind?",
+   "how": "",
+   "lastOutcome": null,
+   "reach": {
+    "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav",
+    "fixture": null,
+    "route": [
+     "mevr convo pick 3",
+     "mevr instances SFXGame.SFXPawn_Player TheWorld",
+     "mevr setloc 0 -17549 -2078 -176700"
+    ],
+    "before": [],
+    "face": null,
+    "starts": [
+     "fire:Engine.SequenceOp:Drinking.SeqAct_Teleport_0"
+    ],
+    "expect": "",
+    "package": null
+   }
+  }
+ ]
+}

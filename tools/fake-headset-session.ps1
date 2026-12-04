@@ -10,6 +10,8 @@
 #   tools/fake-headset-session.ps1 -Tag heads -Run my-run.ps1 [-BuildDir build-mono] [-NoDeploy] [-IgnoreSlot] [-Audit]
 #   tools/fake-headset-session.ps1 -Tag heads -Command "tools\conversation-from-save.ps1 -All -Career John02 -Only 85 -Stances"
 #   tools/fake-headset-session.ps1 -Restore <session folder>     the putting back alone (a run that was stopped half way)
+#   tools/fake-headset-session.ps1 -RealHeadset -Tag tour -Command ...   the owner in the real headset (the headset tour):
+#                                         the installed build, no fake headset, only the saves put back
 #
 # The run script is dot-sourced from the repository's root, with $Session (the session folder) and $Began (its start,
 # yyyy-MM-ddTHH:mm:ss, for `--since`) set. -Audit prints `tools/conversation-stance.py --audit --since $Began` at the end.
@@ -33,7 +35,12 @@ param(
     # SteamVR's per-app resolution scale for ME1 during the run (percent of pixels; 0 leaves the player's): 100 gives the
     # null driver's full 2824x2880 eye, larger than the game's render, so the eye image takes the upscale path a Quest's does
     # (the shimmer A/B, 2026-11-23). fake-headset.ps1 -Off puts the player's value back.
-    [int]$AppResolutionScale = 0
+    [int]$AppResolutionScale = 0,
+    # The owner in the real headset (the headset tour, research/113, tools/headset-tour.ps1): the build ME1 has installed (no
+    # deploy), no fake headset, and the owner's settings and inis left as they are (what the owner changes in the menu stays);
+    # only the saves are backed up and put back after. The request files must already be read ([Debug.LE1] requests = 1 in
+    # settings.ini): the script refuses rather than write it. -Restore of such a session knows it (real-headset.txt).
+    [switch]$RealHeadset
 )
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -49,6 +56,7 @@ function Say([string]$text) { Write-Output ("{0} {1}" -f (Get-Date -Format HH:mm
 . (Join-Path $PSScriptRoot 'installed-build.ps1')
 
 function Put-Back([string]$session) {
+    $real = Test-Path -LiteralPath (Join-Path $session 'real-headset.txt')
     # The game closed first: its quit through the console, then by force after 40 s.
     if (Get-Process MassEffect1 -ErrorAction SilentlyContinue) {
         & (Join-Path $PSScriptRoot 'launch-game.ps1') -Quit *> (Join-Path $session 'quit.log')
@@ -60,8 +68,10 @@ function Put-Back([string]$session) {
             Say 'the game did not quit by itself: stopped'
         }
     }
-    & (Join-Path $PSScriptRoot 'fake-headset.ps1') -Off *> (Join-Path $session 'fake-off.log')
-    Say ('fake headset: ' + ((Get-Content (Join-Path $session 'fake-off.log') | Where-Object { "$_" -match '\S' } | Select-Object -Last 1) -join ' '))
+    if (-not $real) {
+        & (Join-Path $PSScriptRoot 'fake-headset.ps1') -Off *> (Join-Path $session 'fake-off.log')
+        Say ('fake headset: ' + ((Get-Content (Join-Path $session 'fake-off.log') | Where-Object { "$_" -match '\S' } | Select-Object -Last 1) -join ' '))
+    }
     # The saves: changed files back from the backup, files the run made moved aside (a file the game just wrote can be busy
     # for a moment: docs/knowledge/gotchas/fresh-file-busy-for-a-moment).
     $kept = Join-Path $session 'backup\Save'
@@ -87,6 +97,12 @@ function Put-Back([string]$session) {
         if ($done) { $moved++; Say "save made by the run, moved aside: $rel" } else { Say "STILL BUSY, left in place: $rel" }
     }
     Say "saves: $same unchanged, $restored restored, $moved moved aside to $aside"
+    if ($real) {
+        # The owner's own session: the inis, settings.ini and the installed build stay as the owner left them.
+        if (Test-Path $log) { Copy-Item $log (Join-Path $session 'LE1MEVR.log') -Force }
+        Say 'real headset: the settings and the installed build left as they are (only the saves put back)'
+        return
+    }
     foreach ($f in Get-ChildItem (Join-Path $session 'backup\ASI') -File -ErrorAction SilentlyContinue) {
         $live = Join-Path $asi $f.Name
         if (-not (Test-Path $live) -or (Get-FileHash $live).Hash -ne (Get-FileHash $f.FullName).Hash) {
@@ -139,9 +155,27 @@ if (Get-Process MassEffect1 -ErrorAction SilentlyContinue) { throw 'the game is 
 # Old runs' folders, snapshots and perf captures go first (nothing else deleted them: 156 GB in a week, 2026-11-23).
 try { & python (Join-Path $PSScriptRoot 'prune-run-data.py') --apply 2>&1 | ForEach-Object { Say "$_" } } catch { Say "prune: skipped ($($_.Exception.Message))" }
 
+if ($RealHeadset -and ($CalibrationKey -or $AppResolutionScale -or $PSBoundParameters.ContainsKey('BuildDir'))) {
+    throw '-RealHeadset plays the installed build as the owner has it: no -BuildDir, -CalibrationKey or -AppResolutionScale'
+}
+if ($RealHeadset) {
+    $NoDeploy = $true
+    $settingsFile = Join-Path $env:LOCALAPPDATA 'MEVR\settings.ini'
+    $reads = $false
+    if (Test-Path -LiteralPath $settingsFile) {
+        $section = ''
+        foreach ($line in [IO.File]::ReadAllLines($settingsFile)) {
+            if ($line -match '^\s*\[([^\]]+)\]') { $section = $Matches[1].Trim() }
+            elseif (($section -eq 'Debug' -or $section -eq 'Debug.LE1') -and $line -match '^\s*requests\s*=\s*1\s*$') { $reads = $true }
+        }
+    }
+    $dev = Test-Path (Join-Path $script:SessionGameDir 'Binaries\Win64\ASI\LE1MEVR.modpath')
+    if (-not $reads -and -not $dev) { throw 'the installed build reads no request files: add [Debug.LE1] requests = 1 to settings.ini first (the tour asks; it never writes the owner''s settings)' }
+}
 $Session = Join-Path $env:LOCALAPPDATA ("MEVR\sessions\{0}-{1}" -f (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'), $Tag)
 New-Item -ItemType Directory -Force (Join-Path $Session 'backup\Save'), (Join-Path $Session 'backup\ASI') | Out-Null
 Say "session: $Session"
+if ($RealHeadset) { Set-Content -LiteralPath (Join-Path $Session 'real-headset.txt') -Value 'the owner in the real headset: only the saves are put back' }
 if (-not $NoDeploy) {
     # What is installed now, kept before the deploy replaces it (Put-Back puts it back).
     Say ('the ASI before the deploy: ' + (Get-Item (Join-Path $asi 'LE1MEVR.asi') -ErrorAction SilentlyContinue).VersionInfo.ProductVersion)
@@ -220,7 +254,7 @@ public static extern bool WritePrivateProfileString(string section, string key, 
 $Began = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'
 Say "began: $Began (backups in the session folder)"
 try {
-    & (Join-Path $PSScriptRoot 'fake-headset.ps1') -On -AppResolutionScale $AppResolutionScale *> (Join-Path $Session 'fake-on.log')
+    if (-not $RealHeadset) { & (Join-Path $PSScriptRoot 'fake-headset.ps1') -On -AppResolutionScale $AppResolutionScale *> (Join-Path $Session 'fake-on.log') }
     & (Join-Path $PSScriptRoot 'launch-game.ps1') -Steam *> (Join-Path $Session 'launch.log')
     $d = (Get-Date).AddSeconds($WaitSeconds); $state = ''
     while ((Get-Date) -lt $d) {

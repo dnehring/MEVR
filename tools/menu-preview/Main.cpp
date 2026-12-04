@@ -17,7 +17,9 @@
 //                            other settings) and its lower screenfuls (-2, -3, -4: the guide, Comfort, Controls, HUD);
 //                            section-display-perf-<mode>.png: the Performance row in each mode and Custom (research/60);
 //                            section-voice-<state>.png: the Voice page speaking, quiet, restarting, not installed (research/54)
-//   advanced-<tab>.png       each of Advanced's tabs (-2: the lower half of Stereo, Performance, Game UI and Diagnostics;
+//                            section-tour[-loading|-answered].png, section-report-tour.png: the headset tour's stop, and the
+//                            report page its Problem opens (research/113)
+//   advanced-<tab>.png      each of Advanced's tabs (-2: the lower half of Stereo, Performance, Game UI and Diagnostics;
 //                            advanced-stereo-expert.png: the original stereo's rows)
 //   advanced-diag-about.png  Diagnostics scrolled to its end: About, with this build's version and commit
 //   state-hover.png          the pointer resting on Resume (its light sweep part-way) and a row hovered
@@ -769,6 +771,35 @@ int main(int argc, char** argv) {
     frames(30);
     save("state-crash-offer");
     model.SetNumber("crash_offer", 0.0f);
+    // The headset tour (research/113): the Tour section while tools/headset-tour.ps1 runs (the rail's Tour first), loading, its
+    // answer written, and the report page armed with the stop's tag (Problem).
+    model.SetNumber("tour_on", 1.0f);
+    model.SetText("tour_progress", "Stop 3 of 12");
+    model.SetText("tour_title", "Hackett on the Normandy's comm");
+    model.SetText("tour_game", "Mass Effect 2 \xC2\xB7 framed");
+    model.SetText("tour_check", "Do you stand where the scene puts you, and does Hackett look at you, not past you?");
+    model.SetText("tour_how", "Walk up to the comm and press A.");
+    model.SetText("tour_state", "The scene is playing: watch it, then answer.");
+    model.SetText("tour_tag", "tour:LE2:arvend_hackett_d");
+    model.SetText("section", "tour");
+    frames(30);
+    save("section-tour");
+    model.SetText("tour_state", "Loading the scene's save and starting it...");
+    model.SetText("tour_how", "");
+    frames(10);
+    save("section-tour-loading");
+    model.SetNumber("tour_answered", 1.0f);
+    model.SetText("tour_msg", "Stop 3 of 12: Looks right. The tour goes on in a moment.");
+    frames(10);
+    save("section-tour-answered");
+    model.SetNumber("tour_answered", 0.0f);
+    model.SetText("tour_msg", "");
+    model.SetNumber("tour_report", 1.0f);
+    model.SetText("section", "report");
+    frames(30);
+    save("section-report-tour");
+    model.SetNumber("tour_report", 0.0f);
+    model.SetNumber("tour_on", 0.0f);
     model.SetText("section", "advanced");
 
     // Hover: the pointer on Resume, part-way through its sweep; then on a row's toggle. From here on, the player's input

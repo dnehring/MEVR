@@ -322,6 +322,18 @@ ownership, and the artifact freeze after launch's settings wait (an appended blo
 rewrite or another artifact changed during the load each refuse it). They do not call the request channel or touch a game/profile.
 
 
+## The real headset (the headset tour)
+
+`-RealHeadset` (2026-12-03, research/113, `tools/headset-tour.ps1`) is the owner in his own headset on the build the game
+has installed, on either sequel. `prep.ps1 -RealHeadset` takes no other mode, build or setting: it refuses while a game runs
+or without `ASI\<Game>MEVR.asi`, takes the lock with `restore.ps1 -RealHeadset` as its restore, backs up the profile, Config and
+Win64 as any stretch does and records `realHeadset: true`; nothing is deployed, no loader copied, no setting written, no fake
+headset turned on. `launch.ps1 -RealHeadset` waits for no SteamVR (the owner's runtime) and takes ME3's renderer's own ready
+line; `load.ps1 -RealHeadset` loads only in such a stretch, and such a stretch only with it; `restore.ps1` / `finish.ps1
+-RealHeadset` put back hash for hash with no fake headset to turn off. Every call of the stretch passes the flag, as the other
+modes do. The console needs the installed build to read request files (`[Debug.LEn] requests = 1` in settings.ini; the
+tour checks it, nothing here writes it).
+
 ## Explicit ME3 renderer preview
 
 `-RendererPreview` is a separate, opt-in candidate mode. LE3 without an explicit mode

@@ -44,6 +44,8 @@
 
 <div class="main">
 	<div class="rail">
+		<!-- The headset tour (research/113): only while tools/headset-tour.ps1 runs (a developer tool; nothing shows otherwise). -->
+		<button class="navb" id="nav-tour" data-if="tour_on" data-class-on="section == 'tour'" data-event-click="section = 'tour'"><div class="nico i-target"/><div><div class="navl">Tour</div><div class="navs">{{tour_progress}}</div></div></button>
 		<button class="navb" id="nav-guide" data-class-on="section == 'guide'" data-event-click="section = 'guide'"><div class="nico i-guide"/><div><div class="navl">Controller guide</div><div class="navs">Every button and gesture</div></div></button>
 		<button class="navb" id="nav-comfort" data-class-on="section == 'comfort'" data-event-click="section = 'comfort'"><div class="nico i-turn"/><div><div class="navl">Comfort</div><div class="navs">Turning, movement</div></div></button>
 		<button class="navb" id="nav-controls" data-class-on="section == 'controls'" data-event-click="section = 'controls'"><div class="nico i-controls"/><div><div class="navl">Controls</div><div class="navs">Guns, holsters, grenades</div></div></button>
@@ -75,6 +77,38 @@
 			</div></div>
 	</div>
 
+	<!-- ===================================================================================== Headset tour -->
+	<!-- The headset tour (research/113, plugin/HeadsetTour): the stop tools/headset-tour.ps1 shows, and the owner's verdict in one
+	     click, which writes tour\answer.json for the driver. Problem opens Report a bug with the stop's tag. -->
+	<div data-if="section == 'tour'">
+		<div class="stitle">Headset tour</div>
+		<div class="sdesc" data-if="!tour_on">No tour is running (tools\headset-tour.ps1 starts one).</div>
+		<div data-if="tour_on">
+			<div class="sdesc">{{tour_progress}}: {{tour_game}}</div>
+			<div class="group">
+				<div class="gtitle"><span>{{tour_title}}</span><div class="gline"/></div>
+				<div class="info" id="tour-state"><div class="ico i-info"/><span>{{tour_state}}</span></div>
+				<div class="row"><div class="rl"><div class="rlab">What to look at</div><div class="rdesc">{{tour_check}}</div></div></div>
+				<div class="note" data-if="tour_how != ''">To start it by hand: {{tour_how}}</div>
+			</div>
+			<div class="group" data-if="!tour_answered">
+				<div class="gtitle"><span>Your verdict</span><div class="gline"/></div>
+				<div class="row"><div class="rl"><div class="rlab">How was it?</div><div class="rdesc">One click: the tour records it and goes on to the next stop.</div></div>
+					<div class="actions">
+						<button class="btn danger" id="tour-problem" data-event-click="cmd('tour_problem')"><div class="sweep"/><div class="bi i-report"/><span>Problem</span><div class="tick"/></button>
+						<button class="btn primary" id="tour-good" data-event-click="cmd('tour', 'good')"><div class="sweep"/><div class="bi i-check"/><span>Looks right</span><div class="tick"/></button>
+					</div></div>
+				<div class="row"><div class="rl"><div class="rlab">Or</div><div class="rdesc">Play this stop again, go on without a verdict, or end the tour (the game closes and your saves are put back).</div></div>
+					<div class="actions">
+						<button class="btn" id="tour-again" data-event-click="cmd('tour', 'again')"><div class="sweep"/><div class="bi i-recenter"/><span>Play again</span><div class="tick"/></button>
+						<button class="btn" id="tour-skip" data-event-click="cmd('tour', 'skip')"><div class="sweep"/><div class="bi i-play"/><span>Next</span><div class="tick"/></button>
+						<button class="btn" id="tour-end" data-event-click="cmd('tour', 'end')"><div class="sweep"/><div class="bi i-leave"/><span>End tour</span><div class="tick"/></button>
+					</div></div>
+			</div>
+			<div class="info" data-if="tour_answered"><div class="ico i-check"/><span>{{tour_msg}}</span></div>
+		</div>
+	</div>
+
 	<!-- ===================================================================================== Report a bug -->
 	<!-- The top bar's Report a bug (research/100): the player says what happened (the recognizer, plugin/Voice's dictation),
 	     and Save writes the report with a snapshot of the paused game and the movements before the menu opened. After the
@@ -82,6 +116,12 @@
 	<div data-if="section == 'report'">
 		<div class="stitle">Report a bug</div>
 		<div class="sdesc">Say what went wrong while it's fresh. The game is paused just as it was when you opened this menu.</div>
+		<!-- The headset tour's Problem (research/113): the report carries the stop's tag; Send or Save answers the stop. -->
+		<div class="group" data-if="tour_report">
+			<div class="info"><div class="ico i-info"/><span>For the tour's {{tour_progress}} ({{tour_tag}}): say what's wrong, then Send or Save. The tour goes on once the report is written.</span></div>
+			<div class="row"><div class="rl"><div class="rlab">No report</div><div class="rdesc">Only mark the stop as a problem and go on.</div></div>
+				<button class="btn" id="tour-mark" data-event-click="cmd('tour_problem_only')"><div class="sweep"/><span>Only mark it</span><div class="tick"/></button></div>
+		</div>
 		<div class="group">
 			<div class="gtitle"><span>What happened</span><div class="gline"/></div>
 			<div class="row" data-if="bug_voice"><div class="rl"><div class="rlab">Describe it</div><div class="rdesc">Press Speak, say what you did and what went wrong, then press Stop. Speak again to add more.</div>
@@ -105,10 +145,10 @@
 				<div class="info" data-if="bug_send_armed"><div class="ico i-info"/><span>Press Send again to agree and send it. This is asked once.</span></div><div class="note" data-if="bug_msg != ''">{{bug_msg}}</div></div>
 				<div class="actions">
 					<button class="btn" data-if="bug_send_armed" data-event-click="cmd('bug_send_cancel')"><div class="sweep"/><span>Not now</span><div class="tick"/></button>
-					<button class="btn primary" data-class-armed="bug_send_armed" data-event-click="cmd('bug_send')"><div class="sweep"/><div class="bi i-report"/><span>Send</span><div class="tick"/></button>
+					<button class="btn primary" id="bug-send" data-class-armed="bug_send_armed" data-event-click="cmd('bug_send')"><div class="sweep"/><div class="bi i-report"/><span>Send</span><div class="tick"/></button>
 				</div></div>
 			<div class="row"><div class="rl"><div class="rlab" data-if="!bug_can_send">Save the report</div><div class="rlab" data-if="bug_can_send">Or only save it</div><div class="rdesc">The logs, settings and a summary go into a zip in AppData\Local\MEVR\reports, which keeps the newest 5. After the game the GitHub issue page opens, filled in, with the zip's folder beside it to attach it. Nothing is sent.</div><div class="note" data-if="bug_msg != '' &amp;&amp; !bug_can_send">{{bug_msg}}</div></div>
-				<button class="btn" data-class-primary="!bug_can_send" data-event-click="cmd('bug_save')"><div class="sweep"/><div class="bi i-report"/><span>Save</span><div class="tick"/></button></div>
+				<button class="btn" id="bug-save" data-class-primary="!bug_can_send" data-event-click="cmd('bug_save')"><div class="sweep"/><div class="bi i-report"/><span>Save</span><div class="tick"/></button></div>
 		</div>
 	</div>
 

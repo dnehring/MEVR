@@ -52,3 +52,23 @@ The player's menu: the glass board in RmlUi, in the host. Moved verbatim from CL
   Closed it costs nothing. Offline look: `mevr-menu-preview` (PNGs of every section and state, and the
   frame time). Log `main menu:` (its cost every 10 s while open), `menu:`/`rmlui:`; snapshots `"mainMenu"`
   and a `mainmenu` layer.
+
+## The headset tour's Tour section
+
+- **A developer's tool, invisible otherwise** (2026-12-03, [research/113](../../research/113-headset-tour.md)): while
+  `tools/headset-tour.ps1` walks the owner through first-person scenes of the three games in the real headset, the menu has a
+  Tour section, first on the rail ("Stop 3 of 12"), and opens on it. It shows the stop (its title, game and kind, what to look
+  at, how to start it by hand, whether it is loading, waiting for A or playing) and takes the verdict in one click: Looks right,
+  Problem, Play again, Next, End tour. No setting, default or gesture is added; with no tour running nothing of it shows.
+- The driver writes `%LOCALAPPDATA%\MEVR\tour\stop.json` (`{id, game, key, kind, title, check, how, state, message, index,
+  count, seq, pid, heartbeat}`; `state` loading, press-a, not-started or ready); the host (`plugin/HeadsetTour`, its rules in
+  `core/vr/HeadsetTour`, unit-tested) reads it at most once a second, only where the request files are read
+  (`dev_channels::Allowed`: `[Debug.LEn] requests = 1`), and shows it while its heartbeat is under 90 s old and the driver's
+  process lives. A button writes `tour\answer.json` (`{answer, at, id, report, seq}`) through a temporary file renamed over it,
+  and the menu closes; the driver accepts only the answer for the stop and `seq` it showed.
+- Problem opens Report a bug with the stop's tag: Send or Save puts `[tour:<id>]` at the start of the report's description and
+  answers `problem` with `report: true` (the menu stays open while the report is written; the driver closes it once the report
+  is in `reports\inbox`); "Only mark it" answers `problem` without a report. Log `headset tour:`. Ids for scripts
+  (`mainmenu.request` `press <id>`): `tour-good`, `tour-problem`, `tour-again`, `tour-skip`, `tour-end`, `tour-mark`,
+  `bug-send`, `bug-save`. Offline look: `mevr-menu-preview` writes `section-tour[-loading|-answered].png` and
+  `section-report-tour.png`.

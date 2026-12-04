@@ -168,6 +168,16 @@ Case 'LE3 mode flags must be actual true booleans' {
     Reject { Assert-LoadMode ([pscustomobject]@{}) LE3 }
     Assert-LoadMode ([pscustomobject]@{}) LE2
 }
+Case 'the real headset loads only a stretch recorded so (the headset tour)' {
+    $real = [pscustomobject]@{ desktopDump = $false; engineProbe = $false; engineRequests = $false; rendererPreview = $false; realHeadset = $true }
+    Assert-LoadMode $real LE2 $false $true
+    Assert-LoadMode $real LE3 $false $true
+    Reject { Assert-LoadMode $real LE2 }                 # a fake-headset load on the owner's stretch
+    Reject { Assert-LoadMode $real LE3 $true $true }     # with the preview
+    Reject { Assert-LoadMode ([pscustomobject]@{}) LE2 $false $true }
+    $real.desktopDump = $true; Reject { Assert-LoadMode $real LE3 $false $true }; $real.desktopDump = $false
+    $real.realHeadset = 'true'; Reject { Assert-LoadMode $real LE2 $false $true }
+}
 Case 'wrong game reused PID wrong path and changed start refused' {
     $when = [DateTime]::Parse('2026-01-01T00:00:00Z').ToUniversalTime()
     $record = [pscustomobject]@{ pid = 42; path = 'C:\synthetic\MassEffect3.exe'; startedUtc = $when.ToString('o') }

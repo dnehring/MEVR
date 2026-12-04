@@ -15,8 +15,14 @@ function Get-RunNames([string]$Game) {
     [pscustomobject]@{ game = $Game; number = $n; folder = "ME$n"; process = "MassEffect$n";
         current = (Join-Path $env:LOCALAPPDATA "MEVR\sessions\$($Game.ToLower())-current.json") }
 }
-function Assert-RunMode([string]$Game, [bool]$DesktopDump, [bool]$EngineProbe = $false, [bool]$EngineRequests = $false, [bool]$RendererPreview = $false) {
+function Assert-RunMode([string]$Game, [bool]$DesktopDump, [bool]$EngineProbe = $false, [bool]$EngineRequests = $false, [bool]$RendererPreview = $false, [bool]$RealHeadset = $false) {
     if ($Game -notin @('LE2', 'LE3')) { throw 'Unsupported game mode' }
+    # -RealHeadset (the headset tour, research/113): the owner in the real headset on the installed build; the stretch backs
+    # up and restores as any other, but deploys nothing and turns no fake headset on. Either game, no other mode.
+    if ($RealHeadset) {
+        if ($DesktopDump -or $EngineProbe -or $EngineRequests -or $RendererPreview) { throw 'RealHeadset cannot be combined with desktop/probe/request/preview modes' }
+        return
+    }
     if ($RendererPreview -and ($Game -ne 'LE3' -or $DesktopDump -or $EngineProbe -or $EngineRequests)) {
         throw 'RendererPreview is LE3 only and cannot be combined with desktop/probe/request modes'
     }
@@ -25,9 +31,11 @@ function Assert-RunMode([string]$Game, [bool]$DesktopDump, [bool]$EngineProbe = 
     if ($EngineRequests -and -not $EngineProbe) { throw 'EngineRequests requires EngineProbe' }
     if ($EngineProbe -and ($Game -ne 'LE3' -or -not $DesktopDump)) { throw 'EngineProbe requires LE3 DesktopDump protection' }
 }
-function Assert-RunSession($Open, [string]$Holder, [string]$Game, [bool]$DesktopDump, [bool]$EngineProbe = $false, [bool]$EngineRequests = $false, [bool]$RendererPreview = $false) {
-    Assert-RunMode $Game $DesktopDump $EngineProbe $EngineRequests $RendererPreview
+function Assert-RunSession($Open, [string]$Holder, [string]$Game, [bool]$DesktopDump, [bool]$EngineProbe = $false, [bool]$EngineRequests = $false, [bool]$RendererPreview = $false, [bool]$RealHeadset = $false) {
+    Assert-RunMode $Game $DesktopDump $EngineProbe $EngineRequests $RendererPreview $RealHeadset
     if (-not $Holder -or $Open.holder -ne $Holder) { throw 'Session holder does not match -Holder' }
+    $recordedReal = if ($Open.PSObject.Properties['realHeadset']) { $Open.realHeadset } else { $false }
+    if ($recordedReal -isnot [bool] -or $recordedReal -ne $RealHeadset) { throw 'Session real-headset mode differs from request' }
     $recordedGame = if ($Open.PSObject.Properties['game']) { $Open.game } else { 'LE2' }
     $recordedDump = if ($Open.PSObject.Properties['desktopDump']) { $Open.desktopDump } else { $false }
     if ($recordedDump -isnot [bool]) { throw 'desktopDump metadata must be a JSON boolean' }
@@ -56,11 +64,11 @@ function Resolve-RunChild([string]$Root, [string]$Relative) {
     if (-not $path.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Run path escapes its intended root' }
     return $path
 }
-function Read-RunSession([string]$Holder, [string]$Game, [bool]$DesktopDump, [bool]$EngineProbe = $false, [bool]$EngineRequests = $false, [bool]$RendererPreview = $false) {
+function Read-RunSession([string]$Holder, [string]$Game, [bool]$DesktopDump, [bool]$EngineProbe = $false, [bool]$EngineRequests = $false, [bool]$RendererPreview = $false, [bool]$RealHeadset = $false) {
     $names = Get-RunNames $Game
     if (-not (Test-Path -LiteralPath $names.current)) { throw "No $Game stretch is open" }
     $open = Get-Content -LiteralPath $names.current -Raw | ConvertFrom-Json
-    Assert-RunSession $open $Holder $Game $DesktopDump $EngineProbe $EngineRequests $RendererPreview
+    Assert-RunSession $open $Holder $Game $DesktopDump $EngineProbe $EngineRequests $RendererPreview $RealHeadset
     Assert-RunLock $Holder
     $sessions = Join-Path $env:LOCALAPPDATA 'MEVR\sessions'
     $safe = Resolve-RunChild $sessions $open.session

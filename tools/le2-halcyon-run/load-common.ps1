@@ -121,7 +121,20 @@ function Test-LoadTransition($Before, $Current, [string]$Game) {
     # autosave in the level it was written in names the pawn SFXPawn_PlayerSoldier_1 where it was _0; lane SMOKE, 2026-11-19).
     return $Game -eq 'LE2' -and ($Before.world -ne $Current.world -or $Before.pawn -ne $Current.pawn)
 }
-function Assert-LoadMode($Session, [string]$Game, [bool]$RendererPreview = $false) {
+function Assert-LoadMode($Session, [string]$Game, [bool]$RendererPreview = $false, [bool]$RealHeadset = $false) {
+    # The headset tour's stretch (prep.ps1 -RealHeadset, research/113): either game, recorded so, every other mode false.
+    $recordedReal = $Session.PSObject.Properties['realHeadset'] -and $Session.realHeadset -is [bool] -and $Session.realHeadset
+    if ($RealHeadset) {
+        if ($RendererPreview) { throw 'RealHeadset loading cannot be combined with RendererPreview' }
+        if (-not $recordedReal) { throw 'RealHeadset loading requires explicit true realHeadset session metadata' }
+        foreach ($flag in @('desktopDump', 'engineProbe', 'engineRequests', 'rendererPreview')) {
+            if ($Session.PSObject.Properties[$flag] -and ($Session.$flag -isnot [bool] -or $Session.$flag)) { throw 'RealHeadset load mode metadata mismatch' }
+        }
+        return
+    }
+    if ($Session.PSObject.Properties['realHeadset'] -and ($Session.realHeadset -isnot [bool] -or $Session.realHeadset)) {
+        throw 'Real-headset session requires explicit RealHeadset load flag'
+    }
     if ($RendererPreview) {
         if ($Game -ne 'LE3') { throw 'RendererPreview loading is LE3 only' }
         foreach ($flag in @('desktopDump', 'engineProbe', 'engineRequests', 'rendererPreview')) {

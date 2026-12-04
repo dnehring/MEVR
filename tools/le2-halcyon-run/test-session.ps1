@@ -97,6 +97,22 @@ try {
             Reject { & "$PSScriptRoot\$script.ps1" -Holder synthetic -Game LE3 -DesktopDump:$false }
         }
     }
+    Case 'the real headset is its own mode on either game (the headset tour)' {
+        Assert-RunMode LE2 $false $false $false $false $true; Assert-RunMode LE3 $false $false $false $false $true
+        Reject { Assert-RunMode LE3 $true $false $false $false $true }; Reject { Assert-RunMode LE3 $false $false $false $true $true }
+        $real = [pscustomobject]@{ holder = 'owner'; game = 'LE3'; desktopDump = $false; engineProbe = $false; engineRequests = $false;
+            rendererPreview = $false; realHeadset = $true }
+        Assert-RunSession $real owner LE3 $false $false $false $false $true
+        Reject { Assert-RunSession $real owner LE3 $false $false $false $true }   # a preview's commands on it
+        Reject { Assert-RunSession $real owner LE3 $true $true $true }            # a dump's
+        $real.game = 'LE2'
+        Reject { Assert-RunSession $real owner LE2 $false }                       # the fake headset's own commands
+        $real.realHeadset = 'true'
+        Reject { Assert-RunSession $real owner LE2 $false $false $false $false $true }
+        $legacy = [pscustomobject]@{ holder = 'owner' }
+        Reject { Assert-RunSession $legacy owner LE2 $false $false $false $false $true }   # an older stretch isn't one
+        Reject { & "$PSScriptRoot\prep.ps1" -Holder synthetic -Game LE2 -RealHeadset -SubmitDepth }
+    }
     Case 'legacy LE2 ownership only' {
         $legacy = [pscustomobject]@{ holder = 'owner' }
         Assert-RunSession $legacy owner LE2 $false

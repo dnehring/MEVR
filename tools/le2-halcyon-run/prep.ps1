@@ -18,10 +18,56 @@ param(
     [switch]$FirstVrStart,                                   # LE2: let the host's first-VR-start rule size the render target
     [switch]$SubmitDepth,                                    # LE2 VR, LE3 -RendererPreview: [Stereo] submitDepth = 1, per-eye depth on the world layer (research/80)
     [ValidateSet('', '-1', '0')][string]$PreviewHdrDisplay = '',   # LE3 -RendererPreview: [Colour] hdrDisplay from the first frame ('0': the display's own HDR answer, the float frame on an HDR desktop)
-    [string]$CalibrationKey = ''                             # LE2: [Debug] calibrationKey (a controller type, or 'owner':
+    [string]$CalibrationKey = '',                            # LE2: [Debug] calibrationKey (a controller type, or 'owner':
                                                              # calibration.ini's [Calibration] last, read only; tools/owner-calibration.ps1)
+    # The headset tour (research/113, tools/headset-tour.ps1): the owner in the real headset on the build the game has installed.
+    # The stretch backs up the profile (the saves), the game's Config and Win64 as any other, and restore.ps1 -RealHeadset puts
+    # them back hash for hash; nothing is deployed, no loader copied, no settings written, no fake headset turned on. Either game.
+    [switch]$RealHeadset
 )
 $ErrorActionPreference = 'Stop'
+if ($RealHeadset) {
+    if ($DesktopDump -or $EngineProbe -or $EngineRequests -or $RendererPreview -or $Diagnostics -or $FirstVrStart -or $SubmitDepth -or $CalibrationKey -or $BuildDir) {
+        throw '-RealHeadset takes no other mode, build or setting: the installed build runs as the owner has it'
+    }
+    . "$PSScriptRoot\session-common.ps1"
+    Assert-RunMode $Game $false $false $false $false $true
+    . "$PSScriptRoot\..\common.ps1"
+    $names = Get-RunNames $Game
+    $install = (Find-MELEInstall).Root
+    $G = Join-Path $install 'Game'
+    $b = Get-MELEBinDir $install $Game
+    $docs = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BioWare\Mass Effect Legendary Edition'
+    $current = $names.current
+    if (Get-Process MassEffect1, MassEffect2, MassEffect3, MassEffectLauncher -ErrorAction SilentlyContinue) { throw 'A game or launcher runs: close it first' }
+    if (-not (Test-Path -LiteralPath "$b\ASI\${Game}MEVR.asi")) { throw "MEVR isn't installed for $Game (no ASI\${Game}MEVR.asi): the tour plays the installed build" }
+    if (Test-Path -LiteralPath $current) {
+        $open = Get-Content -LiteralPath $current -Raw | ConvertFrom-Json
+        Assert-RunSession $open $Holder $Game $false $false $false $false $true
+        Assert-RunLock $Holder
+        "The real-headset stretch in $($open.session) is open: nothing to prepare"
+        exit 0
+    }
+    $other = Get-RunNames $(if ($Game -eq 'LE2') { 'LE3' } else { 'LE2' })
+    if (Test-Path -LiteralPath $other.current) { throw 'Another game stretch remains open; restore it first' }
+    $restoreLine = "& '$PSScriptRoot\restore.ps1' -Holder '$($Holder -replace "'", "''")' -Game $Game -RealHeadset"
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-lock.ps1" -Take -Holder $Holder -Note "$Game in the real headset ($Tag)" -Restore $restoreLine
+    if ($LASTEXITCODE -ne 0) { throw 'The run lock is not ours' }
+    try { & python (Join-Path (Split-Path $PSScriptRoot) 'prune-run-data.py') --apply 2>&1 | ForEach-Object { "$_" } } catch { "prune: skipped ($($_.Exception.Message))" }
+    $S = Resolve-RunChild (Join-Path $env:LOCALAPPDATA 'MEVR\sessions') ((Get-Date -Format 'yyyyMMdd-HHmmss-fff') + "-$Game-$Tag")
+    if (Test-Path -LiteralPath $S) { throw 'Session directory already exists' }
+    New-Item -ItemType Directory "$S\backup" | Out-Null
+    foreach ($r in @(@($docs, 'profile'), @("$G\$($names.folder)\BioGame\Config", "$($names.folder)Config"), @($b, "$($names.folder)Win64"))) {
+        Backup-RunRoot $r[0] "$S\backup\$($r[1])" "$S\before-$($r[1]).json"
+    }
+    $open = [pscustomobject]@{ holder = $Holder; game = $Game; desktopDump = $false; engineProbe = $false; engineRequests = $false;
+        rendererPreview = $false; realHeadset = $true; session = $S; since = (Get-Date -Format 's'); install = $install; profile = $docs }
+    Assert-RunLock $Holder
+    if (Get-Process MassEffect1, MassEffect2, MassEffect3, MassEffectLauncher -ErrorAction SilentlyContinue) { throw 'A game started during backup; the stretch is not opened' }
+    Write-RunSession $open $current
+    "Verified backups in $S (real headset: nothing deployed, no fake headset, the installed build as it is)"
+    exit 0
+}
 if ($PreviewEyeFrustum -and $PreviewSharedWindow) { throw 'Give -PreviewEyeFrustum (the default) or -PreviewSharedWindow, not both' }
 if ($FirstVrStart -and $Game -ne 'LE2') { throw '-FirstVrStart is for LE2 runs (the LE3 preview fixes its size with -PreviewRenderSize)' }
 if ($SubmitDepth -and ($DesktopDump -or ($Game -eq 'LE3' -and -not $RendererPreview))) { throw '-SubmitDepth is for LE2 VR runs and LE3 -RendererPreview runs (research/80)' }

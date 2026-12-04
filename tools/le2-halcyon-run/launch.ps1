@@ -7,6 +7,9 @@ param(
     [switch]$EngineProbe,
     [switch]$EngineRequests,
     [switch]$RendererPreview,
+    # The headset tour's stretch (prep.ps1 -RealHeadset, research/113): the owner's runtime (SteamVR or the headset's own) and
+    # the installed build; no SteamVR wait, the renderer's own ready line.
+    [switch]$RealHeadset,
     [ValidateRange(10, 600)][int]$LaunchTimeoutSeconds = 240,
     [ValidateRange(10, 300)][int]$ReadyTimeoutSeconds = 80,
     [switch]$Kill,
@@ -14,8 +17,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\session-common.ps1"
-Assert-RunMode $Game ([bool]$DesktopDump) ([bool]$EngineProbe) ([bool]$EngineRequests) ([bool]$RendererPreview)
-$open = Read-RunSession $Holder $Game ([bool]$DesktopDump) ([bool]$EngineProbe) ([bool]$EngineRequests) ([bool]$RendererPreview)
+Assert-RunMode $Game ([bool]$DesktopDump) ([bool]$EngineProbe) ([bool]$EngineRequests) ([bool]$RendererPreview) ([bool]$RealHeadset)
+$open = Read-RunSession $Holder $Game ([bool]$DesktopDump) ([bool]$EngineProbe) ([bool]$EngineRequests) ([bool]$RendererPreview) ([bool]$RealHeadset)
 . "$PSScriptRoot\..\common.ps1"
 $names = Get-RunNames $Game
 $install = (Find-MELEInstall).Root
@@ -72,7 +75,7 @@ if ($RendererPreview) {
     Backup-RunConsole $open $names.current (Join-Path $env:LOCALAPPDATA 'MEVR')
     Backup-RunConsole $open $names.current (Join-Path $env:LOCALAPPDATA 'MEVR') -Names (Get-PreviewChannels) -Metadata 'previewChannelsBefore' -Directory 'preview-channels-before'
 }
-if (-not $DesktopDump) {
+if (-not $DesktopDump -and -not $RealHeadset) {
     $vr = $null
     for ($i = 0; $i -lt 30 -and -not $vr; $i++) { $vr = Get-Process vrserver -ErrorAction SilentlyContinue; if (-not $vr) { Start-Sleep 1 } }
     if (-not $vr) { throw 'SteamVR is not running (VR prep turns the owned fake headset on)' }
@@ -81,6 +84,7 @@ if (-not $DesktopDump) {
 }
 $log = if ($DesktopDump) { Join-Path $bin "Logs\${Game}MEVR.log" } else { Get-RunRendererLog $Game }
 $logs = @($log)
+if ($RealHeadset -and $Game -eq 'LE3') { $logs += Join-Path $bin 'ME3PassiveDxgiProbe.log' }  # ME3's renderer log, as the preview's
 if ($RendererPreview) {
     $logs += Join-Path $bin 'ME3PassiveDxgiProbe.log' # actual logger fallback
     $settingsLogs = @((Join-Path $bin 'Logs\LE3MEVR.log'), (Join-Path $env:LOCALAPPDATA 'MEVR\LE3MEVR.log'))
@@ -88,7 +92,7 @@ if ($RendererPreview) {
 }
 # ME2's VR mode: the mod's first-run settings appends are waited out after the XR marker (Wait-RunModSettings).
 # Kept apart from $logs, which the readiness loop searches for the renderer's marker.
-$modLogs = if (-not $DesktopDump -and -not $RendererPreview) { @(Get-RunModLogs $bin $Game) } else { @() }
+$modLogs = if (-not $DesktopDump -and -not $RendererPreview -and $Game -eq 'LE2') { @(Get-RunModLogs $bin $Game) } else { @() }
 $oldLogs = @{}
 foreach ($path in @($logs + $modLogs)) { $oldLogs[$path] = if (Test-Path -LiteralPath $path) { Read-RunLog $path } else { '' } }
 # The launch before this one in the stretch: its logs and crash reports, before this start truncates them (lane BETA4).
@@ -160,7 +164,7 @@ try {
     }
 } finally { Write-LaunchCandidateLog }
 "$($names.process) pid $($p.pid) startedUtc $($p.startedUtc)"
-$marker = if ($EngineProbe) { 'engine-probe: reflection checks finished' } elseif ($DesktopDump) { 'dump-only: code dump attempted; renderer and hooks disabled' } elseif ($RendererPreview) { '[ME3XR] VR session ready; starting frame submission.' } else { 'VR session ready' }
+$marker = if ($EngineProbe) { 'engine-probe: reflection checks finished' } elseif ($DesktopDump) { 'dump-only: code dump attempted; renderer and hooks disabled' } elseif ($RendererPreview -or ($RealHeadset -and $Game -eq 'LE3')) { '[ME3XR] VR session ready; starting frame submission.' } else { 'VR session ready' }
 $seen = $false
 for ($i = 0; $i -lt [math]::Ceiling($ReadyTimeoutSeconds / 2); $i++) {
     Assert-RunLock $Holder
