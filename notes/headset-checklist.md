@@ -1156,6 +1156,14 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   size 2288x2448; both eyes had it). Pitch the head down and look for any other straight-edged dark band.
 - [ ] ME2's title sequence flickers in the left eye only (the owner, 2026-11-30): not looked at; say whether it still does.
 
+### ME2's left eye shimmering at the dialogue wheel (report 2026-12-02-221705-LE2; research/108, research/112)
+- [ ] On the fake headset the eye-pair check found the Procer wheel (in the world), the start screen and the 3D screen clean:
+  nothing we submit moves in one eye (research/112 section 5). In the headset, at the Procer intro's first wheel with the
+  shimmer showing, hold the head still for a minute while an agent runs `tools\eye-burst.ps1 -Count 16 -HeadDeg 1 -HeadMm 10
+  -Tag owner-wheel -Holder <agent>`: clean says the shimmer comes from the runtime's side (Virtual Desktop), a finding names
+  the eye and the frames. Say also whether the shimmer is there with the scene on the 3D screen (the shipped default; the
+  world is `[Cinematics] conversations = world`).
+
 ### The stock on the shoulder (the owner, 2026-12-02: ME1's sniper rifle "would almost go to my chest" aiming left; docs/systems/weapons.md "The shouldered stock")
 - [ ] ME1, the sniper rifle, then the assault rifle and shotgun: shoulder it with both hands, keep the body still and sweep
   slowly from the right to the far left and back. The stock stays on the right shoulder and the gun pivots there toward the

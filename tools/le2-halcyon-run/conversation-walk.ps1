@@ -8,7 +8,7 @@
 #
 #   tools\le2-halcyon-run\conversation-walk.ps1 -Holder <you> [-Game LE2|LE3] -Start a|fire:<Class>:<text>[@<input>]|wait [-StartInput 0]
 #       [-Guard on|off] [-Triggers auto|all|script|off] [-Wheels 2] [-PushS 3] [-Seconds 60] [-Tag walk] [-Stances] [-Before 'line', ...]
-#       [-Moment] [-Pitch <deg>] [-FaceYaw <deg>] [-Expect <conversation name>] [-BeginWaitS 10] [-StandEye <m>]
+#       [-Moment] [-Pitch <deg>] [-FaceYaw <deg>] [-Expect <conversation name>] [-BeginWaitS 10] [-StandEye <m>] [-EyeBurst]
 #       (through powershell -File: -Before 'line one | line two | sleep:3')
 #
 # -Start a      A pressed with the tracked hands still (the game's use of what the head looks at; the interact line names it).
@@ -34,8 +34,13 @@
 # -StartAt <entry>  the conversation (-Expect) begins at that start of its starting list, not the game's first whose condition
 #               holds (`mevr convo startat`, a test: put back as it ends): the lines only another start reaches (research/110
 #               section 11.1; tools/scene-flow.py plan names them, `plan --start <entry>` plans from there).
+# -EyeBurst     at the scene's first wheel, before anything is pushed or picked, the pick is held for a burst of eye snapshots
+#               judged for a picture problem in one eye only (tools/eye-burst.ps1, research/112): eyes.json and eyes.txt in the
+#               run's folder, and an `eyes: <verdict> (...)` line at the end of findings.txt (written without -Stances too);
+#               the scene's time is lengthened by the burst's. No wheel (a -Moment, a scene that never shows one): no eyes.json,
+#               and findings.txt says `eyes: not taken (...)`.
 # Results: the stretch's session folder, conversation-walk-<tag>-<time>\ (console.txt, steer.txt, walk.txt: the mod's walk lines,
-# the end lines and `mevr convo walking`; findings.txt with -Stances).
+# the end lines and `mevr convo walking`; findings.txt with -Stances or -EyeBurst; eyes.json with -EyeBurst).
 param(
     [Parameter(Mandatory)][string]$Holder,
     [ValidateSet('LE2', 'LE3')][string]$Game = 'LE3',
@@ -57,7 +62,8 @@ param(
     [double]$StandEye = 0.0,
     [ValidateSet('first', 'cover')][string]$Picks = 'first',
     [string]$FlowPlan = '',
-    [int]$StartAt = -1
+    [int]$StartAt = -1,
+    [switch]$EyeBurst
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\common.ps1"
@@ -129,6 +135,20 @@ function Pick-Card {
         if ($answer -match "no wheel up") { return $false }
     }
     return $false
+}
+# -EyeBurst: the burst and its check in a process of its own (eyes.json, eyes.txt in the run's folder); its line kept for findings.txt.
+$script:eyesLine = ''
+function Take-EyeBurst([string]$at) {
+    Steer-Note "eye burst at $at (the pick held)"
+    $t0 = Get-Date
+    $said = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $script:SteerRoot 'tools\eye-burst.ps1') -Tag $Tag -Out $out -Holder $Holder 2>&1 |
+        ForEach-Object { "$_" })
+    $code = $LASTEXITCODE
+    $line = $said | Where-Object { $_ -like 'eyes:*' } | Select-Object -Last 1
+    if (-not $line) { $line = "eyes: unusable (eye-burst.ps1 said nothing; exit $code)" }
+    $script:eyesLine = $line
+    Steer-Note ("{0} [{1:0} s]" -f $line, ((Get-Date) - $t0).TotalSeconds)
+    return ((Get-Date) - $t0).TotalSeconds
 }
 $from = (ReadLines $log).Count
 $started = Get-Date
@@ -257,6 +277,12 @@ try {
         }
         $card = WheelCard
         if ($card -lt 0) { continue }
+        if ($EyeBurst -and -not $script:eyesLine) {
+            # The first wheel: nothing pushed or picked yet, the head held still by the replay; the scene's time grows by the burst's.
+            $deadline = $deadline.AddSeconds((Take-EyeBurst 'the first wheel'))
+            $card = WheelCard
+            if ($card -lt 0) { continue }
+        }
         if ($walked -lt $Wheels) {
             ++$walked
             Steer-Note ("wheel {0} up: push forward with the wheel up: {1}" -f $walked, (Steer-Ask ("mevr convo walk 0 1 {0}" -f $PushS)).Trim())
@@ -306,5 +332,10 @@ try {
         $judged = @(& python -I $stance --findings --since $since 2>&1) + '--- audit' + @(& python -I $stance --audit --since $since 2>&1)
         Set-Content -LiteralPath (Join-Path $out 'findings.txt') -Value $judged -Encoding utf8
         Steer-Note ("findings: {0}" -f (($judged | Select-String 'findings$' | Select-Object -Last 1) -join ''))
+    }
+    if ($EyeBurst) {
+        $eyes = if ($script:eyesLine) { $script:eyesLine } elseif ($Moment) { 'eyes: not taken (a moment: no wheel)' } else { 'eyes: not taken (no wheel came up)' }
+        Add-Content -LiteralPath (Join-Path $out 'findings.txt') -Value $eyes -Encoding utf8
+        Steer-Note $eyes
     }
 }

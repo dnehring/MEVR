@@ -2174,6 +2174,9 @@ if (MEVR_BUILD_TESTS)
             ${CMAKE_CURRENT_SOURCE_DIR})
         # The audit report's picture checks (tools/audit-report.py, research/69 "Obvious bugs, measured"), on made-up snapshots.
         add_test(NAME mevr-audit-report COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/AuditReportTests.py)
+        # The one-eye picture check (tools/eye-pair-check.py, research/112) on made-up eye snapshots: a stable pair, one eye
+        # alternating, a swapped frame, a patch in one eye only, a dark eye, a head move dropped, a moving one-eye quad.
+        add_test(NAME mevr-eye-pair-check COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/EyePairCheckTests.py)
         add_test(NAME mevr-rva-table COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-rva-table.py
             ${CMAKE_CURRENT_SOURCE_DIR})
         # The knowledge bundle (docs/knowledge, Open Knowledge Format): a typed frontmatter on every concept, complete

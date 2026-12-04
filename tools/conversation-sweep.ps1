@@ -9,6 +9,11 @@
 #   tools/conversation-sweep.ps1 -Plan plan.json -Resume             go on where the last run in the same folder stopped
 #   tools/conversation-sweep.ps1 -Plan plan.json -Maps BIOA_STA00 -Only sta20_chorban,sta70_garrus
 #   tools/conversation-sweep.ps1 -Plan plan.json -Out <folder> -Seed 2    another choice of replies (the branch pass)
+#   tools/conversation-sweep.ps1 -Plan plan.json -EyeBurst          also, at each scene's first wheel, the pick held for a burst
+#                                                                    of eye snapshots judged for a problem in one eye only
+#                                                                    (tools/eye-burst.ps1, research/112): <Out>\eyes\<conversation>.json
+#                                                                    and .txt, and the record's `eyes` field (verdict, verdicts,
+#                                                                    exit, file; verdict `not-taken` when no wheel came up)
 #
 # Per level: `disconnect`, `open <level>`, wait for gameplay (a level waiting in the party screen is sent on with the squad
 # screen's own FinalizeParty; a conversation that starts by itself is played and recorded as "(by itself)"). Per chunk: the
@@ -50,7 +55,9 @@ param(
     # its plot checks, teleports and matinees; if no conversation follows, the bare start is fired after all.
     [ValidateSet('action', 'event')] [string]$Fire = 'action',
     # A conversation that starts by itself and is not a scene of the plan is ended instead of played (a targeted run).
-    [switch]$EndUnplanned
+    [switch]$EndUnplanned,
+    # At each scene's first wheel: a burst of eye snapshots and the one-eye check before the pick (research/112).
+    [switch]$EyeBurst
 )
 $ErrorActionPreference = 'Stop'
 $tools = $PSScriptRoot
@@ -132,6 +139,24 @@ function Key([string]$name) {
     return (($tail -split '\.')[0] -replace '_[Dd]$', '').ToLower()
 }
 
+# -EyeBurst: the burst at a scene's first wheel and its check (tools/eye-burst.ps1 in a process of its own), into
+# <Out>\eyes\<conversation>.json and .txt; what the record's `eyes` field holds.
+function Take-EyeBurst([string]$name) {
+    $k = Key $name
+    $dir = Join-Path $Out 'eyes'
+    $json = Join-Path $dir "$k.json"
+    $said = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tools 'eye-burst.ps1') -Tag ($k -replace '[^A-Za-z0-9_-]', '-') `
+        -Out $dir -Json $json 2>&1 | ForEach-Object { "$_" })
+    $code = $LASTEXITCODE
+    $line = $said | Where-Object { $_ -like 'eyes:*' } | Select-Object -Last 1
+    if (-not $line) { $line = "eyes: unusable (eye-burst.ps1 said nothing; exit $code)" }
+    Say "   $line"
+    $verdict = 'unusable'; $kinds = @()
+    if (Test-Path -LiteralPath $json) { try { $j = Get-Content -Raw -LiteralPath $json | ConvertFrom-Json; $verdict = $j.verdict; $kinds = @($j.verdicts) } catch { } }
+    return [ordered]@{ verdict = $verdict; verdicts = $kinds; exit = $code; file = "eyes\$k.json"; line = $line }
+}
+function NoEyes() { return [ordered]@{ verdict = 'not-taken'; why = 'no wheel came up while the runner drove the scene' } }
+
 # A stable seed per conversation and -Seed, so a re-run takes the same replies.
 function SceneSeed([string]$name) { $h = $Seed * 7919; foreach ($ch in $name.ToCharArray()) { $h = ($h * 31 + [int]$ch) % 1000003 }; return [int]$h }
 
@@ -139,6 +164,7 @@ function SceneSeed([string]$name) { $h = $Seed * 7919; foreach ($ch in $name.ToC
 function Drive([string]$name, [datetime]$deadline, $walk = $null) {
     $rng = New-Object System.Random (SceneSeed $name)
     $picks = 0; $skips = 0; $quiet = 0; $forced = $false
+    $eyes = $null
     $began = Get-Date
     # -Pace opening (the owner, 2026-11-10: "we just care about the transition"): the scene is ended by the runner once its
     # opening has settled: a stay or a cut 6 s in; a walk-in when the player has arrived (walked, guided, or the guide gave
@@ -174,6 +200,13 @@ function Drive([string]$name, [datetime]$deadline, $walk = $null) {
             continue
         }
         if ($s.wheel) {
+            if ($EyeBurst -and $null -eq $eyes) {
+                # The first wheel: the pick held for the burst; the scene's limit grows by the burst's time.
+                $t0 = Get-Date
+                $eyes = Take-EyeBurst $name
+                $deadline = $deadline.AddSeconds(((Get-Date) - $t0).TotalSeconds)
+                continue
+            }
             foreach ($slot in (0..5 | Sort-Object { $rng.Next() })) {
                 $r = Console "mevr convo pick $slot"
                 if ($r -match 'called true') { $picks++; break }
@@ -185,7 +218,7 @@ function Drive([string]$name, [datetime]$deadline, $walk = $null) {
         }
         Start-Sleep -Milliseconds 900
     }
-    return [pscustomobject]@{ picks = $picks; skips = $skips; forced = $forced }
+    return [pscustomobject]@{ picks = $picks; skips = $skips; forced = $forced; eyes = $eyes }
 }
 
 # Plays whatever conversation is running now to its end and records it (a scene that started by itself).
@@ -201,8 +234,10 @@ function PlayByItself([string]$map) {
     if ($sum) { $k = Key $sum.name }
     Set-Content -LiteralPath (Join-Path $Out "logs\$k.log") -Value $window -Encoding utf8
     $script:done[$k] = $true  # the plan's own scene of it is not fired again
-    Append $resultsFile ([ordered]@{ conversation = $k; map = $map; action = '(by itself)'; route = 'open'; outcome = 'played'
-        ended = $(if ($drive.forced) { 'forced' } else { 'itself' }); summary = $sum; driver = [ordered]@{ picks = $drive.picks; skips = $drive.skips } })
+    $record = [ordered]@{ conversation = $k; map = $map; action = '(by itself)'; route = 'open'; outcome = 'played'
+        ended = $(if ($drive.forced) { 'forced' } else { 'itself' }); summary = $sum; driver = [ordered]@{ picks = $drive.picks; skips = $drive.skips } }
+    if ($EyeBurst) { $record.eyes = $(if ($drive.eyes) { $drive.eyes } else { NoEyes }) }
+    Append $resultsFile $record
     Say ("   (by itself) {0}: {1}" -f $k, $(if ($drive.forced) { 'forced end' } else { 'played' }))
     $script:byItself += $k
 }
@@ -558,6 +593,7 @@ function RunScene([string]$map, $scene, $streamed) {
     $record.placed = $placed
     $record.ended = $(if ($drive.forced) { 'forced' } elseif ($drive.opening) { 'opening' } else { 'itself' })
     $record.driver = [ordered]@{ picks = $drive.picks; skips = $drive.skips }
+    if ($EyeBurst) { $record.eyes = $(if ($drive.eyes) { $drive.eyes } else { NoEyes }) }
     if ($mine) { $record.summary = $mine }
     if ($sums.Count -gt 1) { $record.summaries = @($sums | ForEach-Object { [ordered]@{ name = (Key $_.name); why = $_.why; seconds = $_.seconds; lines = $_.lines; world = $_.world } }) }
     $flow = @($flows | Where-Object { $_.name -eq $scene.conversation }) | Select-Object -Last 1

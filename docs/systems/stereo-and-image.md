@@ -89,3 +89,17 @@ How each eye is rendered and what is done to its image before it is submitted. M
   snapshot's pair latch), the seams `MevrSeams::DepthLayer*`; `[Stereo.LE2] submitDepth = 1`, a run `prep.ps1 -SubmitDepth`.
   **ME3 on the same capture** (lane DEP5, research/80 section 13; built, not run): le3's tree calls the four seams (`[MEVR]
   research/80`), `[Stereo.LE3] submitDepth = 1`, a run `prep.ps1 -Game LE3 -RendererPreview -SubmitDepth`.
+
+## One eye against the other (the eye-pair check)
+
+- **A picture problem in one eye only, judged by script** (2026-12-03, [research/112](../../research/112-eye-pair-check.md), after
+  the owner's ME2 wheel report and [research/108](../../research/108-me2-left-eye-flicker.md)): `tools/eye-burst.ps1 [-Count 8]
+  [-Interval 0.25] [-Tag x] [-Holder <you>]` takes a burst of eye snapshots on any of the three games and runs
+  `tools/eye-pair-check.py` on it: one eye changing while the other holds (`one-eye-unstable`), a frame with the other eye's
+  picture or view (`eye-swap`), content in one eye only (`one-eye-only`), a dark eye, and from the snapshots' JSON a submitted
+  eye pose or one-eye quad (the cinema screen's pair) that moves while its partner holds (`eye-pose-unstable`,
+  `quad-pose-unstable`). Frames where the head moved are dropped. `eyes.json` (top-level `verdict`, `clean` when nothing,
+  `findings[]` each with `verdict`), one line `eyes: <verdict> ...`, exit 0 clean, 1 a finding, 2 unusable. In the scene
+  runners: `conversation-walk.ps1 -EyeBurst` (ME2/ME3, `scene-reach.ps1 -EyeBurst`) and `conversation-sweep.ps1 -EyeBurst`
+  (ME1) take it at each scene's first wheel. It judges what the mod submits, not what the runtime composes from it
+  (research/112 section 6). ctest `mevr-eye-pair-check` on synthetic eyes.
