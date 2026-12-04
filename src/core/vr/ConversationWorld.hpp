@@ -343,8 +343,10 @@ enum class Presence : std::uint8_t {
 Presence PresenceAtOpening(PresenceFacts const& facts, double absentUnits, double sightUnits = 0.0);
 // A conversation none of whose lines acts on the player (the presence table), left to the presence rules (the sequels'
 // worldNoPlace = presence, 2026-12-04): overheard in first person only when the rules above find a place for the player and one of
-// its people is shown within `absentUnits` (worldAbsentM, above 0) with a clear line to it. Nobody shown, or everyone far or out of
-// sight (a call, a hologram elsewhere, a scene the game's camera shows in another place): the 3D screen.
+// its people is shown within `absentUnits` (worldAbsentM, above 0) with a clear line to it, or it has no people but Shepard at all
+// (voices only: ME2's Omega gang log, EDI over the ship's speakers; 2026-12-04, the first in-game run: its log played on the screen
+// with "its people: none but Shepard"). Its people all hidden, or everyone far or out of sight (a call, a hologram elsewhere, a
+// scene the game's camera shows in another place): the 3D screen.
 bool OverheardHere(PresenceFacts const& facts, double absentUnits, double sightUnits = 0.0);
 char const* Name(Presence presence);
 // The conversation's key in the tables above: the object's own name, lower case, without its "_dlg"/"_d" suffix
@@ -1398,12 +1400,15 @@ bool SeatAtScenePlace(SeatPlaceFacts const& facts, OpeningLimits const& limits =
 // the actual shuttle it should go into first person"). A conversation the game opens with under 3 s on foot before it, or with a
 // movie, a load or a GUI between, is left on the 3D screen by the load guard: holding one the game opened around a load stopped
 // the load after it (the docking officer's, ME3, 2026-11-19 and -20). It goes into the world once that can't be so: only one the
-// load guard alone left there (not the presence or acted-on rules), in the world the player last stood in on foot (a save's load
-// or a level change makes another: never), once no streamed level is still loading or being shown and the world has been drawn
-// without a break for `drawnS`, `sinceOpenS` into the conversation. Not finite: wait.
+// load guard alone left there (not the presence or acted-on rules), in the world the player last stood in on foot, once no
+// streamed level is still loading or being shown and the world has been drawn without a break for `drawnS`, `sinceOpenS` into
+// the conversation. Not finite: wait. Another world (a save's load, a level change, a new game: ME3's opening on Earth, the
+// owner's play 2026-12-03) is never handed over with `otherWorlds` off; with it on (worldAfterLoad = 2, 2026-12-04), once the
+// world is known and drawn `otherWorldDrawnS` (the opening is a Cut to his place under the host's dip, as a load's own fade).
 struct AfterLoadFacts {
     bool guardOnly = false;   // on the 3D screen by the load guard alone
     bool sameWorld = false;   // the world of the last stretch on foot
+    bool worldKnown = false;  // the world now is read (WorldInfo)
     bool streaming = false;   // a streamed level wanted loaded and not loaded, or wanted shown and not shown
     double drawnS = 0.0;      // the world drawn without a break this long (game/WorldDrawn)
     double sinceOpenS = 0.0;  // the conversation's age
@@ -1411,6 +1416,8 @@ struct AfterLoadFacts {
 struct AfterLoadLimits {
     double drawnS = 2.0;
     double sinceOpenS = 2.0;
+    bool otherWorlds = false;       // hand over in another world than the last one on foot too
+    double otherWorldDrawnS = 3.0;  // and then after the world drawn this long
 };
 enum class AfterLoad { Never, Wait, Hand };
 AfterLoad DecideAfterLoad(AfterLoadFacts const& facts, AfterLoadLimits const& limits = {});

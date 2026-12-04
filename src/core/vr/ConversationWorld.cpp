@@ -1792,6 +1792,7 @@ Presence PresenceAtOpening(PresenceFacts const& facts, double absentUnits, doubl
 
 bool OverheardHere(PresenceFacts const& facts, double absentUnits, double sightUnits) {
     if (PresenceAtOpening(facts, absentUnits, sightUnits) != Presence::Here) return false;
+    if (facts.others == 0) return true;  // voices only: a recording, an intercom, an announcer (nobody to see elsewhere)
     return absentUnits > 0.0 && facts.nearestShownUnits >= 0.0 && facts.nearestShownUnits <= absentUnits && facts.nearestShownInSight;
 }
 
@@ -2850,9 +2851,11 @@ bool SeatAtScenePlace(SeatPlaceFacts const& facts, OpeningLimits const& limits) 
 }
 
 AfterLoad DecideAfterLoad(AfterLoadFacts const& facts, AfterLoadLimits const& limits) {
-    if (!facts.guardOnly || !facts.sameWorld) return AfterLoad::Never;
+    if (!facts.guardOnly) return AfterLoad::Never;
+    if (!facts.sameWorld && !(limits.otherWorlds && facts.worldKnown)) return AfterLoad::Never;
     if (facts.streaming || !std::isfinite(facts.drawnS) || !std::isfinite(facts.sinceOpenS)) return AfterLoad::Wait;
-    return facts.drawnS >= limits.drawnS && facts.sinceOpenS >= limits.sinceOpenS ? AfterLoad::Hand : AfterLoad::Wait;
+    double const drawn = facts.sameWorld ? limits.drawnS : std::max(limits.drawnS, limits.otherWorldDrawnS);
+    return facts.drawnS >= drawn && facts.sinceOpenS >= limits.sinceOpenS ? AfterLoad::Hand : AfterLoad::Wait;
 }
 
 char const* Name(AfterLoad verdict) {

@@ -7,6 +7,12 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **First-person conversations, Mass Effect 2 and 3: a conversation that opens right after a load now moves into first person
+  in a new place too.** Mass Effect 3's opening on Earth (the walk to the hearing, the elevator, the hearing) stayed on the 3D
+  screen because a new game has no place you walked in before it; it now goes into first person once the world has loaded and
+  been on screen for 3 seconds, as conversations after a cutscene already did. `[Cinematics] worldAfterLoad = 1` brings back the
+  old rule. With `worldNoPlace = presence`, a recording or a voice with nobody to see (a log, an intercom) is heard where you
+  stand.
 - **First-person conversations, Mass Effect 2 and 3: a call from someone far away no longer flickers between the 3D screen and
   first person.** A conversation the game opened right after a cutscene or load, whose speaker turned out to be far away (the
   Illusive Man's call after Veetor), was handed into first person and sent back to the screen on every frame for as long as it

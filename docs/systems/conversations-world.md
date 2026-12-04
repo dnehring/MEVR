@@ -950,7 +950,14 @@ was elsewhere left him crouched 8 m from Jacob, unable to walk there.
 - **Why the waits**: holding a conversation the game opened around a load stopped the load after it (the docking officer's, ME3,
   2026-11-19 and -20, mechanism [verify]: the held view while the hub still streamed). Another world is a load; a level still
   streaming and a world not drawn are a load in progress.
-- **Key** `[Cinematics] worldAfterLoad` (1; 0: on the screen to its end, the rule before). Logs `conversation world: conversation
+- **Another world too** (`worldAfterLoad = 2`, the default since 2026-12-04, the goal "total immersion"): ME3's opening on Earth
+  (`proear_walk2trial_m`, `proear_elevator_v`, `proear_trial_m`) opened right after a new game's load and stayed on the screen in
+  the owner's play of 2026-12-03 (no world on foot before it). With 2 a conversation the guard alone put on the screen goes into
+  the world in another world as well (a save's load, a level change, a new game), once the world is read, nothing streams and it
+  has been drawn 3 s (not 2): the opening is the same Cut to his place under the host's dip as a load's own fade. Log `... the
+  world is settled N s into it (a world new since the last stretch on foot: a load, a level change or a new game, ...)`.
+- **Key** `[Cinematics] worldAfterLoad` (2; 1: the same world only, the rule of 2026-12-03; 0: on the screen to its end, the rule
+  before). Logs `conversation world: conversation
   N: on the 3D screen at N s, the world to follow when settled: waits for <a streamed level: X (loading) | the world not drawn for
   2 s yet | ...>`, `... the world is settled N s into it (...): from the 3D screen into the world, first person (worldAfterLoad)`,
   `... stays on the 3D screen: another world than the last one on foot`; the summary's `"afterLoad": true`; `mevr convo`'s count.

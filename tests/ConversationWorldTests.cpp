@@ -244,6 +244,10 @@ void TestSetPieces() {
         f.nearestShownUnits = 400.0;
         f.othersHidden = 2;                            // everyone hidden: the presence rules' screen wins
         CHECK(!cw::OverheardHere(f, 1500.0, 4000.0));
+        f = {};                                        // voices only (ME2's Omega gang log, EDI): heard where the player stands
+        CHECK(cw::OverheardHere(f, 1500.0, 4000.0));
+        f.shepardHidden = true;                        // but not with his pawn hidden by the script
+        CHECK(!cw::OverheardHere(f, 1500.0, 4000.0));
     }
     // A cutscene with no track for Shepard watched where the player stands (worldWatch, 2026-12-04).
     CHECK(cw::WatchCutscene(true, false, false));
@@ -1522,8 +1526,18 @@ void TestEyes() {
     // The screen to the world after a movie (report 2026-11-29-204442, ME2's Lazarus shuttle): only a conversation the load guard
     // alone left on the screen, in the same world, once nothing streams and the world has been drawn 2 s, 2 s into it.
     {
-        auto decide = [](bool guardOnly, bool sameWorld, bool streaming, double drawnS, double sinceS) {
-            return cw::DecideAfterLoad(cw::AfterLoadFacts{guardOnly, sameWorld, streaming, drawnS, sinceS});
+        auto facts = [](bool guardOnly, bool sameWorld, bool streaming, double drawnS, double sinceS) {
+            cw::AfterLoadFacts f;
+            f.guardOnly = guardOnly;
+            f.sameWorld = sameWorld;
+            f.worldKnown = true;
+            f.streaming = streaming;
+            f.drawnS = drawnS;
+            f.sinceOpenS = sinceS;
+            return f;
+        };
+        auto decide = [&](bool guardOnly, bool sameWorld, bool streaming, double drawnS, double sinceS) {
+            return cw::DecideAfterLoad(facts(guardOnly, sameWorld, streaming, drawnS, sinceS));
         };
         CHECK(decide(true, true, false, 2.0, 2.0) == cw::AfterLoad::Hand);     // the shuttle after its movie
         CHECK(decide(true, true, false, 1.9, 9.0) == cw::AfterLoad::Wait);     // the world not drawn long enough
@@ -1534,8 +1548,20 @@ void TestEyes() {
         CHECK(decide(true, true, false, std::nan(""), 9.0) == cw::AfterLoad::Wait);
         cw::AfterLoadLimits slow;
         slow.drawnS = 5.0;
-        CHECK(cw::DecideAfterLoad(cw::AfterLoadFacts{true, true, false, 4.0, 9.0}, slow) == cw::AfterLoad::Wait);
+        CHECK(cw::DecideAfterLoad(facts(true, true, false, 4.0, 9.0), slow) == cw::AfterLoad::Wait);
         CHECK(std::string(cw::Name(cw::AfterLoad::Hand)) == "hand over");
+
+        // worldAfterLoad = 2 (2026-12-04): another world too (ME3's opening on Earth, a new game), once known and drawn 3 s.
+        cw::AfterLoadLimits any;
+        any.otherWorlds = true;
+        CHECK(cw::DecideAfterLoad(facts(true, false, false, 3.0, 2.0), any) == cw::AfterLoad::Hand);
+        CHECK(cw::DecideAfterLoad(facts(true, false, false, 2.5, 9.0), any) == cw::AfterLoad::Wait);   // drawn 3 s, not 2
+        CHECK(cw::DecideAfterLoad(facts(true, true, false, 2.5, 9.0), any) == cw::AfterLoad::Hand);    // the same world: 2 s
+        CHECK(cw::DecideAfterLoad(facts(true, false, true, 9.0, 9.0), any) == cw::AfterLoad::Wait);    // still streaming
+        CHECK(cw::DecideAfterLoad(facts(false, false, false, 9.0, 9.0), any) == cw::AfterLoad::Never); // not the guard's
+        cw::AfterLoadFacts unknown = facts(true, false, false, 9.0, 9.0);
+        unknown.worldKnown = false;
+        CHECK(cw::DecideAfterLoad(unknown, any) == cw::AfterLoad::Never);                              // the world not read
     }
 
     // A seat is a place (research/76 Q2 (a)): nothing moves while he sits down; once his head holds still the view goes there in

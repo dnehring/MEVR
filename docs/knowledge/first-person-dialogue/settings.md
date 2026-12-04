@@ -36,6 +36,7 @@ rg -o --no-filename "\"world[A-Za-z]+\"[^)]{0,40}" src/game src/core src/plugin 
 | `worldOpening` (ME1) | `accept` | the stage's first placements stand until the first drawn frame; `keep` |
 | `worldStartPlace` (sequels) | `scene` | start where the drawn scene has Shepard; `player` where the player stood |
 | `worldSeatAtMark` (sequels) | 1 | a seat or crouch whose scene place is past 1.5 m: the seat's dip takes the player there (2026-12-01); 0 sits where he stands. Console `mevr convo seatmark on\|off\|auto` |
+| `worldAfterLoad` (sequels) | 2 | a conversation the load guard put on the 3D screen goes into the world once the world is settled (nothing streaming, drawn 2 s), in another world than the last on foot too (a load, a new game: ME3's opening; drawn 3 s; 2026-12-04); 1 the same world only; 0 the screen to its end |
 | `worldMoments` | `view` | a level cutscene that walks Shepard is held in first person from the player's place |
 | `worldWatch` | 0 | 1: a cutscene from the player's view with no track for Shepard (an entrance, a landing) watched in first person where the player stands instead of the 3D screen (2026-12-04, off until the owner's yes). Sequels' console `mevr convo watch on\|off\|auto` |
 | `worldNoPlace` (sequels) | `screen` | `presence`: the presence table's conversations (Shepard never placed) overheard in first person when one of their people is shown within `worldAbsentM` and in sight, else the screen (2026-12-04, off until the owner's yes). Console `mevr convo noplace screen\|presence\|auto` |

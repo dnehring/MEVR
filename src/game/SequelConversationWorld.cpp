@@ -224,9 +224,10 @@ struct Settings {
     // the player stands (the rule of 2026-11-21 for every seat). [Cinematics] worldSeatAtMark.
     bool seatAtMark = true;
     // The load guard's conversation into the world once the world is settled after a movie (cw::DecideAfterLoad; the owner's report
-    // 2026-11-29-204442, ME2's Lazarus shuttle). 0: it stays on the 3D screen to its end (the rule before 2026-12-03).
-    // [Cinematics] worldAfterLoad.
-    bool afterLoad = true;
+    // 2026-11-29-204442, ME2's Lazarus shuttle). 0: it stays on the 3D screen to its end (the rule before 2026-12-03); 1: only in
+    // the world of the last stretch on foot (the rule to 2026-12-04); 2: in another world too (a save's load, a level change, a new
+    // game: ME3's opening on Earth), drawn 3 s first. [Cinematics] worldAfterLoad.
+    int afterLoad = 2;
     // A conversation in the presence table (none of its lines acts on the player: cw::NoPlaceForPlayer) is decided by the presence
     // rules at the opening instead of the table (2026-12-04, the owner's goal "total immersion"): one whose people stand near and in
     // sight is overheard where the player stands, first person; a call, a hologram or a scene elsewhere still goes to the 3D screen.
@@ -616,7 +617,7 @@ void RefreshSettings() {
         gSettings.startPlaceScene = gStartPlaceOverride.value_or(std::wstring_view(place) != L"player");
     }
     gSettings.seatAtMark = gSeatAtMarkOverride.value_or(metres(L"worldSeatAtMark", 1.0, 0.0, 1.0) != 0.0);
-    gSettings.afterLoad = metres(L"worldAfterLoad", 1.0, 0.0, 1.0) != 0.0;
+    gSettings.afterLoad = static_cast<int>(metres(L"worldAfterLoad", 2.0, 0.0, 2.0) + 0.5);
     gSettings.watch = gWatchOverride.value_or(metres(L"worldWatch", 0.0, 0.0, 1.0) != 0.0);
     {
         wchar_t word[16] = {};
@@ -3523,22 +3524,27 @@ void StepAfterLoad(ue3::Object* controller, std::uint64_t now) {
     cw::AfterLoadFacts facts;
     facts.guardOnly = true;
     facts.sameWorld = world != nullptr && world == gFootWorld && ue3::runtime::Get().IndexOf(world) == gFootWorldIndex;
+    facts.worldKnown = world != nullptr && ue3::runtime::IsAlive(world);
     std::optional<std::string> const streaming = StreamingNow(world);
     facts.streaming = !streaming || !streaming->empty();
     facts.drawnS = gDrawnSinceMs != 0 ? static_cast<double>(now - gDrawnSinceMs) / 1000.0 : 0.0;
     facts.sinceOpenS = static_cast<double>(now - gC.startMs) / 1000.0;
-    cw::AfterLoad const verdict = cw::DecideAfterLoad(facts);
+    cw::AfterLoadLimits limits;
+    limits.otherWorlds = gSettings.afterLoad >= 2;
+    cw::AfterLoad const verdict = cw::DecideAfterLoad(facts, limits);
     if (verdict == cw::AfterLoad::Never) {
         gC.guardOnly = false;
         log::Info("conversation world: conversation {}: stays on the 3D screen: {}", gC.serial,
-            world == nullptr ? "the world isn't known" : "another world than the last one on foot (a save's load or a level change)");
+            world == nullptr ? "the world isn't known"
+                             : "another world than the last one on foot (a save's load or a level change; worldAfterLoad = 1)");
         return;
     }
     if (verdict == cw::AfterLoad::Wait) {
+        double const drawnNeeded = facts.sameWorld ? limits.drawnS : std::max(limits.drawnS, limits.otherWorldDrawnS);
         std::string const why = !streaming ? std::string("the streamed levels can't be read")
                                 : !streaming->empty() ? "a streamed level: " + *streaming
-                                : facts.drawnS < cw::AfterLoadLimits{}.drawnS ? std::string("the world not drawn for 2 s yet")
-                                                                              : std::string("not 2 s into it yet");
+                                : facts.drawnS < drawnNeeded ? std::format("the world not drawn for {:.0f} s yet", drawnNeeded)
+                                                             : std::string("not 2 s into it yet");
         if (why != gC.afterLoadWhy) {
             gC.afterLoadWhy = why;
             log::Info("conversation world: conversation {}: on the 3D screen at {:.1f} s, the world to follow when settled: waits for {}",
@@ -3549,9 +3555,11 @@ void StepAfterLoad(ue3::Object* controller, std::uint64_t now) {
     gC.skipped = false;
     gC.handedOver = true;
     ++gAfterLoadHandovers;
-    log::Info("conversation world: conversation {}: the world is settled {:.1f} s into it (the same world as on foot, nothing streaming, "
+    log::Info("conversation world: conversation {}: the world is settled {:.1f} s into it ({}, nothing streaming, "
               "drawn {:.1f} s): from the 3D screen into the world, first person (worldAfterLoad); the opening a Cut to his place",
-        gC.serial, facts.sinceOpenS, facts.drawnS);
+        gC.serial, facts.sinceOpenS,
+        facts.sameWorld ? "the same world as on foot" : "a world new since the last stretch on foot: a load, a level change or a new game",
+        facts.drawnS);
 }
 
 // The scene's people but Shepard, each shown or hidden (the actor's bHidden or its mesh's HiddenGame), as the presence rules see

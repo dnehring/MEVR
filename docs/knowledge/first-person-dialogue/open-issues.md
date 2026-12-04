@@ -52,15 +52,23 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
 9. **ME1's audit baseline**: the two standing "regressions" ([Testing](testing.md) "Traps").
 
 10. **Coverage, 2026-12-04** (research/114 section 10, `tools/scene-coverage.py`). (a) ME3's prologue (`proear_walk2trial_m`,
-    `proear_elevator_v`, `proear_trial_m`) was flat in the owner's 2026-12-02 play as "opened around a load", before
-    `worldAfterLoad`; no save or arrival reaches it by script, so whether the handover now takes it is the owner's headset's.
+    `proear_elevator_v`, `proear_trial_m`) was flat in the owner's 2026-12-02 play as "opened around a load" (a new game: no world
+    on foot before it). `worldAfterLoad = 2` (the default since 2026-12-04) hands all three over in the game (the owner's chapter
+    save, loaded only: 2.0 s, 2.0 s and 16.6 s in, the last after `BioD_ProEar_140Invasion` streamed). Left: the elevator moves
+    Shepard 41 m and 51 m down while the player stays, caught up by two dips (`another space: the player goes there under a dip`),
+    and his body was hidden 18.5 s of 65 s (his drawn head up to 5.9 m from the eyes): a ride the scene's base doesn't carry. The
+    facing at each Cut is the owner's to see (the fake headset doesn't turn).
     (b) Balak's soldier (`citprs_batmil_balak_d`) goes to the screen 0.35 s in because both its stunt actors are hidden at the
     opening; Donnelly's and the engineers' recruit scenes did the same and stayed hidden at 3.4 s and 8.4 s with nobody in the
     game's shot (the route fired them without their people set up): a scene whose people the fixture's plot shows is needed. (c) The partial
     acted-on path (first person until the line) was seen on ME2 (Liara's first meeting: 19.8 s in the world, entry 4 on the
     screen under a dip) and the whole-scene path on ME3 (Khalisah); ME1's and ME3's partial path not yet run. (d) `worldWatch` has never fired: on ME1 the census's no-track cutscenes tried (Feros's geth intro, Benezia's phase 2)
     are moments already (a teleport or a track moves Shepard); the sequels, whose provisional rule asks for a track only, are
-    where it can matter, and no sequel route reaches such a cutscene yet.
+    where it can matter, and no sequel route reaches such a cutscene yet. Illium's taxi (`ANIMCUTSCENE_TwrHub_MassTransit`) fired from inside its
+    sequence never entered the cinematic mode, so it tested nothing (research/114 section 10.4). (e) `worldNoPlace = presence`
+    met its first scene with something to decide on ME2: Omega's gang log, voices only; it now holds such a scene in first person
+    (`cw::OverheardHere`, no people but Shepard). A scene with people on stage near the player is still unseen (Serrice's and
+    Tali and Garrus's never began on the `open-late` save's plot).
 
 # Never seen in the headset
 

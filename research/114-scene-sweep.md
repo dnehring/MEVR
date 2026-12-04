@@ -368,8 +368,8 @@ Conversations are first person almost everywhere the player engages one on foot:
 by design: holding it once stopped the load after it; the presence rules; one acted-on scene). By rule the screens left are the
 presence table (ME2 109, ME3 156: Shepard never placed, now `worldNoPlace = presence`), the acted-on lines (first person until
 the line), ME1's 13 set pieces and remote shots (the owner's), and cutscenes with no track for Shepard (now `worldWatch`).
-The owner's headset decides the two new keys; ME3's prologue (`proear_*`) under `worldAfterLoad` is the owner's to see (no
-script reaches it).
+The owner's headset decides the two new keys; ME3's prologue (`proear_*`) is reached by the owner's own chapter save of
+2026-12-03 (loaded only), below.
 
 **`worldWatch` in the game, ME1** (2026-12-04 01:50-01:54, fake headset, `John02_93`: Feros's geth intro, a no-track flavour
 cutscene by the census; `mevr convo watch off`, then `on`, one launch): the same both times, `moment: a walk of Shepard's, 10 s;
@@ -394,3 +394,44 @@ person. The owner's choice of 2026-12-02 ("first person until that line") works 
 measure: the mod logs the held part's end at that line as `conversation 1 ends (an acted-on line: ...)`, and
 `tools/scene-coverage.py` took it for the conversation's end (first person throughout, 19.8 s); fixed (an acted-on "ends" is the
 switch; the test has Liara's lines), the run's rows filed again: ME2's script runs 47 first person throughout, 1 first then flat.
+
+**`worldNoPlace = presence` on ME2** (2026-12-04 02:58-03:08, `open-late` arrivals, `mevr convo noplace presence`): Serrice's
+ambient conversation (`twrhub_serrice_amb_a`) and Tali and Garrus on the Citadel (`cithub_taligarrus_h`) never began (the trigger
+walked into and the level's start fired: nothing in 10 s; their plot doesn't hold on that save). Omega's gang log
+(`omgpra_gang_log_a`, fired from `Quarantined_Turians`) began and went to the screen 0.36 s in: `nobody of it near and in sight
+... its people: none but Shepard; the nearest shown none`. It is a recording: voices with nobody to see anywhere, which the rule
+had sent to the screen for want of a person near. **Changed**: `cw::OverheardHere` holds for a conversation with no people but
+Shepard at all (voices only: a log, EDI over the ship's speakers, an announcer), unless his pawn is hidden; unit-tested.
+
+**`worldAfterLoad = 2`** (the default since this date): the owner's ME3 play of 2026-12-03 left the Earth opening
+(`proear_walk2trial_m`, `proear_elevator_v`, `proear_trial_m`, 134 s together) on the screen as `opened around a load`: a new
+game has no world on foot before it, so the rule of 2026-12-03 (the same world only) never handed it over. The rule now hands
+over in another world too once it is read, nothing streams and it has been drawn 3 s (`cw::AfterLoadLimits::otherWorlds`,
+unit-tested); `worldAfterLoad = 1` is the old rule.
+
+**The voice-only change in the game** (ME2, 03:11-03:21, same arrival): `omgpra_gang_log_a` now `overheard where the player stands
+... a place for the player (its people: none but Shepard)`: an opening stay, the view the player's, the stick walking him.
+`nor_ai_edi_remind_h` has no route (its start names no originator, owner or stage). The same stretch replayed Liara's first meeting
+(the route's fallback fired `Talk_to_Liara`): first person to its acted-on line at 19.8 s, as before; `twrhub_main_contact_d`
+after it in the world, seated by the seat rule.
+
+**`worldWatch` on ME2, not yet a fair test**: the census's no-track candidates near a reachable arrival are few (Kasumi's bar
+interps play a gesture on the player: a scene action, not a watch; Illium's taxi `ANIMCUTSCENE_TwrHub_MassTransit`, a car landing
+4.9 m away). Shepard put beside the cab terminal (`mevr setloc`) and the cutscene's sequence fired directly
+(`mevr instances Engine.Sequence ANIMCUTSCENE_TwrHub_MassTransit`, `mevr activate 0 0`): the matinee ran 9 s and its black screen
+followed, but the game stayed in game mode 0 (explore camera) throughout, so no moment began and the key never came into it;
+the eye's picture 4 s in framed the car close (the matinee's director moving the game's camera on foot). Fired from inside, the
+cutscene skipped what the terminal's own chain does before it (the cinematic mode, the taxi's GUI), so this says nothing about
+the cab as played. A fair test needs the player's own use of a no-track cutscene's start (`-Scene`-style routes for cutscenes),
+which tools/scene-reach.ps1 does not have.
+
+**ME3's opening on Earth in the game** (2026-12-04 03:31-03:41, ME3 renderer preview, the owner's career of 2026-12-03, its
+`ChapterSave` loaded only with `-AutosaveAtLoad -ArriveAtWheel`; `mevr convo world on` after launch, as the preview's ini has
+the world mode off): the walk to the hearing, the elevator and the hearing each opened `around a load` and were handed over by
+`worldAfterLoad = 2` (`a world new since the last stretch on foot`): 2.0 s, 2.0 s and 16.6 s in (the hearing waited for
+`BioD_ProEar_000` and `BioD_ProEar_140Invasion` to stream, then 3 s drawn). Each: a place for the player by the presence rules,
+the opening a Cut to his mark, the head drove the body (10.8 s, 52.5 s, 58.3 s). Against the owner's play the day before, 134 s
+of the prologue move from the screen to first person. What the run shows is left: the elevator (`BioD_ProEar_125Elevator`)
+carries Shepard 41 m and 51 m down while the view stays, two dips catch up (`the scene's place for Shepard rests 41.28 m from the
+player ... another space: the player goes there under a dip`), his body hidden 18.5 s of 65 s; the eye snapshots (taken every
+36 s at the fake headset's fixed yaw) show the corridor and the hall drawn, the speakers out of that fixed view.
