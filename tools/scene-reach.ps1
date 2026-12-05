@@ -32,6 +32,8 @@
 #            0 (the default): the whole route.
 # -RunId <id> written as `run` on each result line (the scene sweep's run: tools/scene-sweep.py report picks its lines by it).
 # -EyeBurst   passed to conversation-walk.ps1: a burst of eye snapshots at the scene's first wheel, judged by tools/eye-pair-check.py.
+# -Setup <console lines>  sent before each scene's walk up (a lever measured in this run only: 'mevr convo noplace presence',
+#            'mevr convo watch on'); the overrides are the game process's, so the stretch's restart drops them. Recorded as `setup`.
 # -NearScene  for a test that needs the scene held in the world: the player walks up to the scene's people (the stage, else the owner)
 #            and its start is fired there, not at its point of use; each route prints its `presence at the opening` (the owner farther
 #            than worldAbsentM, 15 m, plays it on the 3D screen: research/110 section 11.2).
@@ -67,7 +69,8 @@ param(
     [double]$LineSeconds = 5,
     [double]$ApproachM = 0,
     [string]$RunId = '',
-    [switch]$EyeBurst
+    [switch]$EyeBurst,
+    [string[]]$Setup = @()
 )
 $ErrorActionPreference = 'Continue'   # a native command's stderr under Stop ends the run (sequel-conversation-audit.ps1's note)
 $tools = $PSScriptRoot
@@ -287,6 +290,7 @@ function Write-Result($r, [hashtable]$extra) {
     if ($RunId) { $line.run = $RunId }
     if ($script:PlayFrom) { $line.since = $script:PlayFrom }
     if ($script:Streamed) { $line.streamed = $true }   # its level streamed in by the runner (Stream-In), not by the player's walk
+    if ($Setup.Count) { $line.setup = @($Setup) }
     foreach ($k in $extra.Keys) { $line[$k] = $extra[$k] }
     $text = ($line | ConvertTo-Json -Compress -Depth 5)
     Invoke-FileRetry { [IO.File]::AppendAllText($results, $text + "`n", (New-Object Text.UTF8Encoding $false)) }
@@ -384,7 +388,7 @@ function Play-Route($r) {
     $path = @($r.approach.path)
     if ($ApproachM -gt 0 -and $r.approach.from -ne 'here' -and $path.Count -ge 2) { $path = @(Shorten-Path $path ($ApproachM * 100.0)) }
     $first = $path[0]
-    $before = @()
+    $before = @($Setup)
     if ($r.approach.from -ne 'here') {
         $before += @('mevr instances SFXGame.SFXPawn_Player TheWorld', ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $first[0], $first[1], ($first[2] + 40)), 'sleep:2')
     }
