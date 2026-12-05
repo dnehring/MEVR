@@ -287,6 +287,10 @@ struct PersonMotion {
     std::optional<double> lastDroppedYaw;  // the stage's last facing dropped (it repeats a word for a few ticks)
     unsigned shuffles = 0, real = 0, facingsDropped = 0, facingsRetargeted = 0, facingsLogged = 0, restagesLogged = 0;
     std::optional<double> markYaw;  // the facing the stage gave with its last ask (the facing for its node)
+    // The scene's own facing for the person (its first drawn facing, then each facing the stage sets: for its node `stageAt`), never
+    // ours: whom the scene composed it to address (AddressesAnotherNow).
+    std::optional<double> sceneYaw;
+    bool addresseeLogged = false;
     // The walk-in under way (research/110): engine/ScenePose's walk number, its verdict, a carry's way, turn and progress.
     struct WalkInRun {
         std::uint64_t serial = 0;
@@ -521,6 +525,7 @@ bool StageOnceStep(ue3::Object* actor, PersonMotion& pm, ue3::Vector const& plac
         gMotion.stageOnce.Count(v);
         pm.stageAt = to;
         pm.markYaw = YawDeg(rot);  // (the withheld placement applies its facing this tick: the facing for that node; a walk-in's end)
+        pm.sceneYaw = pm.markYaw;
         if (v.kind == cw::Restage::Same) return cw::FacingForAnotherPlace(Cw(k->at), Cw(*pm.stageAt), limits) || pm.pendingReal;
         std::string const detail = std::format("the stage asks it onto a node {:.2f} m from its last, {:.2f} m from its home{}: {} ({}{})",
             v.stageMoveUnits / 100.0, v.homeUnits / 100.0,
@@ -574,6 +579,30 @@ std::optional<ue3::Vector> WalkInMark(ue3::Object* actor, PersonMotion const& pm
     if (!pm.stageAt || IsSquad(actor) || CircleTouched(actor)) return std::nullopt;
     if (FlatUnits(*pm.stageAt, place) <= gContinuity.walkIn.markUnits) return std::nullopt;
     return pm.stageAt;
+}
+
+// Whether the scene composed this person to address another of its people, not the player (cw::AddressesAnother; the owner,
+// 2026-12-04: Udina before the Council "is supposed to talk to the council instead of me"): the scene's own facing for it (its stage
+// node's, else where it stands) points at another of the scene's people and away from the player (his drawn eyes, Shepard's mark),
+// whatever the game names the line's listener. Never for the squad nor someone the circle placed (their facings are the player's
+// formation's). Its look is then not the player's: no re-face for him, and the audit doesn't owe it to him.
+bool AddressesAnotherNow(ue3::Object* actor, ue3::Vector const& place, ue3::Object* pawn, ue3::Object* player) {
+    auto const it = gMotion.people.find(actor);
+    if (it == gMotion.people.end() || !it->second.sceneYaw || !gDrawnEyes || IsSquad(actor) || CircleTouched(actor)) return false;
+    PersonMotion const& pm = it->second;
+    std::vector<cw::Vec3> playerAt{cw::Vec3{gDrawnEyes->x, gDrawnEyes->y, gDrawnEyes->z}};
+    if (gC.markAt.x != 0.0f || gC.markAt.y != 0.0f) playerAt.push_back(Cw(gC.markAt));
+    std::vector<cw::Vec3> others;
+    for (ue3::Object* const other : Speakers(gC.controller, player)) {
+        if (other == actor || other == pawn || other == player || other == nullptr || !ue3::runtime::IsAlive(other) || !IsPerson(other)) continue;
+        auto const om = gMotion.people.find(other);
+        if (om != gMotion.people.end() && om->second.stageAt) {
+            others.push_back(Cw(*om->second.stageAt));
+        } else if (auto const there = player::Location(other)) {
+            others.push_back(Cw(*there));
+        }
+    }
+    return cw::AddressesAnother(Cw(pm.stageAt.value_or(place)), *pm.sceneYaw, playerAt, others, gContinuity.stageOnce.targetDeg);
 }
 
 void LogWalkIn(PersonMotion const& pm, double atS, std::int32_t entry, std::uint64_t nowMs, char const* what, std::string const& detail) {
@@ -863,10 +892,12 @@ void ContinuityAfterCamera(ue3::Object* controller) {
         bool const carrying = WalkInStep(actor, pm, *place, *rot, at, entry, nowMs);
         bool const walking = CircleWalking(actor) || TrackMovedLately(actor, 500) || carrying;
         // The facing (BioPawns: ME3's stunt actors keep their authored composition).
+        if (!(facingOn && player::IsBioPawn(actor))) pm.sceneYaw = YawDeg(*rot);  // (the drawn facing is the scene's own)
         if (facingOn && player::IsBioPawn(actor)) {
             cw::FacingFacts facts;
             facts.actualYawDeg = YawDeg(*rot);
             facts.dtS = std::clamp(dt, 0.0, 0.1);
+            if (!pm.sceneYaw && !walking) pm.sceneYaw = facts.actualYawDeg;  // (the scene's composition as first drawn)
             // Stage once: a facing the stage sets at once while its node for the person is not where the person stands (a dropped
             // re-stage, the circle's or the squad's place, a real move still waiting) is that other place's facing: dropped, the body
             // keeps the facing drawn (the look-at chain and ME1's re-face for the player below still turn it).
@@ -915,6 +946,7 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                     // (The stage repeats its word each tick for a while: one decision per word, within a degree.)
                     bool const news = !pm.lastDroppedYaw || std::abs(std::remainder(facts.actualYawDeg - *pm.lastDroppedYaw, 360.0)) > 1.0;
                     pm.lastDroppedYaw = facts.actualYawDeg;
+                    pm.sceneYaw = facts.actualYawDeg;  // (the stage's word for its node: whom it addresses from there)
                     if (news) {
                         ++(toward ? pm.facingsRetargeted : pm.facingsDropped);
                         ++(toward ? gMotion.stageOnce.facingsRetargeted : gMotion.stageOnce.facingsDropped);
@@ -943,7 +975,14 @@ void ContinuityAfterCamera(ue3::Object* controller) {
             bool const lookAtPlayer = look.target != nullptr && (look.target == pawn || look.target == player || look.target == eyesTarget);
             bool const partnerPlayer = look.target == nullptr && cw::PartnerOf(id(actor), id(speakerNow), id(listener)) == id(pawn);
             constexpr double kDegPerRad = 180.0 / 3.14159265358979323846;
-            if (role != cw::Role::Bystander && (lookAtPlayer || partnerPlayer) && gDrawnEyes) {
+            // (Not one the scene faces to another of its people: Udina's lines to the Council stay the Council's, AddressesAnotherNow.)
+            bool const toAnother = role != cw::Role::Bystander && (lookAtPlayer || partnerPlayer) && AddressesAnotherNow(actor, *place, pawn, player);
+            if (toAnother && !pm.addresseeLogged) {
+                pm.addresseeLogged = true;
+                log::Info("conversation world: facing: {} at {:.1f} s: the scene faces it to another of its people, away from the player: its "
+                          "body keeps the scene's facing for him (the line is the other's)", pm.name, at);
+            }
+            if (role != cw::Role::Bystander && (lookAtPlayer || partnerPlayer) && gDrawnEyes && !toAnother) {
                 double const dx = gDrawnEyes->x - place->x, dy = gDrawnEyes->y - place->y;
                 std::optional<HeadPose> const head = HeadPoseOf(actor);
                 double const headAbove = head ? head->at.z - place->z : 1e9;
@@ -1030,6 +1069,7 @@ void ContinuityAfterCamera(ue3::Object* controller) {
             if (sceneWord) {
                 pm.lastSceneYaw = facts.actualYawDeg;
                 pm.haveSceneYaw = true;
+                pm.sceneYaw = facts.actualYawDeg;
             }
             char const* what = nullptr;
             if (news) {

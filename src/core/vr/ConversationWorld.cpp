@@ -2653,7 +2653,7 @@ char const* Name(LookVerdict verdict) {
 
 LookVerdict JudgeLook(LookResult const& look, LookAuditLimits const& limits) {
     if (look.settleS >= 0.0) {
-        if (look.driftS >= limits.driftS) return LookVerdict::Drifted;
+        if (look.driftS >= limits.aversionS) return LookVerdict::Drifted;
         bool const turned = look.fromDeg > limits.offDeg;  // (a start within offDeg had no turn to make)
         return turned && look.settleS > look.allowedS ? LookVerdict::Slow : LookVerdict::Settled;
     }

@@ -104,16 +104,20 @@ python -I tools/scene-ledger.py run --game LE2 --scans scratch\scn1\le2 --doors 
 
 It needs the plain scans with `pawn` records and `stageNodes` (the scanner since research/98: build it privately, skill
 `game-data-census`; base and each DLC, one file each, research/98 section 2), the doors' class dump (`SFXDoor`; ME1 `BioDoor`) and
-`mevr-scene-predict` (`tools/build.ps1 -Tree build-trilogy -Target mevr-scene-predict`). It prints, and writes into
+`mevr-scene-predict` (`tools/build.ps1 -Tree build -Target mevr-scene-predict`; the ledger runs the newest of build, build-mono,
+build-trilogy). It prints, and writes into
 `scratch\scene-ledger\<game>` (game data):
 1. **the predicted error rate** per kind and rule over the scenes shown in the world (`too-close`, `speaker-hidden`, `in-a-line`,
-   `doorway`, `unreachable`, `walk-out`, the opening's `cut`): the mod's own `cw::` functions over the scene's places from the files;
+   `doorway`, `unreachable`, `walk-out`, the opening's `cut`, and the scene-intent model's `face-off-you` and `speaker-behind`:
+   `core/vr/SceneIntent`, research/117 section 5): the mod's own `cw::` functions over the scene's places from the files;
 2. **the calibration**: per rule, hit and false-alarm rates over the scenes that were played (the stance records through
    `scene_audit.py`, the logs through `conversation-session.py`; a scene has a rule when it shows in half its plays), the places'
    errors (Shepard's mark, the people, where the player engages), and each rule only the game shows with its per-scene frequency;
 3. **play next**: the riskiest scenes shown in the world, the unplayed first; `ledger.csv` one row per scene.
 
-Read the calibration before believing a rate: on 2026-11-28 the places were trustworthy (Shepard's mark exact on ME2 and ME3, the
+Read the calibration before believing a rate (and research/117 for why each miss happens: `tools/offline-gap.py --ledger <run>`
+reruns the predictor on the records' places and splits the misses into the player's place, the people's, who moves and the rules'
+definitions; on 2026-12-04 the player's engage place was the largest, and the face forecast caught nothing until it is known): on 2026-11-28 the places were trustworthy (Shepard's mark exact on ME2 and ME3, the
 people 83-95% within 1.5 m) and the composition rules were not (their findings come from the AI's arrivals, the squad's and the
 player's walks; research/98 section 5). **Before and after a change** to the circle, the opening or the walk: run into two folders
 (rebuild `mevr-scene-predict` between) and `python -I tools/scene-ledger.py diff <before>\ledger.jsonl <after>\ledger.jsonl`
@@ -261,7 +265,11 @@ taken, a reply that ends the conversation.
    the three games) and writes `looks` into every record and the summary: per look `fromDeg`, `settleS`, `allowedS` (0.5 s plus the
    turn at 45 deg/s), `nearestDeg`, `driftS`, `awayS` and a verdict (settled, slow, drifted, off, near, short). `face-off-you` is
    now a look that never turned toward the player (less than half its turn in its time: Wilson's gun pose), stayed past 35 degrees
-   for a second after its turn's time, or turned off the eyes for a second once on; `face-slow` (minor) one from past 35 degrees
+   for a second after its turn's time, or turned off the eyes for 5 s once on (`aversionS` since 2026-12-04: shorter is gaze
+   aversion, part of speaking; older records' `drifted` under 5 s is re-judged as settled). Only looks owed to the player count
+   (`cw::LookOwedToPlayer` / `scene_audit.owed_look`, the owner's 2026-12-04 "don't go too wild with the ruleset"): the speaker's
+   and the one spoken to, a bystander's within 70 degrees of its body, never one the scene faces to another of its people
+   (`cw::AddressesAnother`: Udina speaking to the Council though the game names the player his listener); `face-slow` (minor) one from past 35 degrees
    that arrived late (Miranda's 106 degrees in 3.8 s). A look that ends still turning is `short`, not judged. The baseline counts `looksOff`; records without `looks` (older builds) keep the old two-records rule and the
    median. A regression of a rule that depends on where people stand (`STAGING_RULES`) carries `the staging differs from the
    baseline's: <who>` when the run's people stood 45 degrees or a metre from the baseline's.

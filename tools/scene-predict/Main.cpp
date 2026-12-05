@@ -12,20 +12,27 @@
 //   mark        [x, y, z] Shepard's mark at the opening (a stage's node), or null: no stage, he stays where he stands
 //   sightToMark the census's guess of a clear line from where he engages to the mark (no door between, the same walking region)
 //   owner       {id, at, yaw?} the conversation's owner (the one the player talks to), or null
-//   people      [{id, at, yaw?, lines, squad, walks, speaker}] the conversation's other people where the opening has them (not
+//   people      [{id, at, yaw?, lines, squad, walks, speaker, fixed?}] the conversation's other people where the opening has them (not
 //               Shepard, not the owner); `lines` their lines on the graph, `walks` false for one that can't walk (seated)
 //   graph       {entries: [{speaker, listener, replies}], replyEntries: [[entry, ...]]} the conversation's graph, and `entry` its
 //               first start entry: each person's `speakerIndex` (-1 the owner) then counts its lines ahead (cw::LinesAhead, depth 40)
 //   squad       how many squadmates the opening brings beside the player (cw::SquadFormation), 0 none
 //   doors       [[x, y, z], ...] placed doors near the scene
 //   startPlace  "scene" (the sequels' default, worldStartPlace: a walk-in's place is Shepard's mark) or "player"
+//   playerYaw   optional: the facing the stage gives Shepard (the composition census); else he faces the one he talks to
+//   playerAt    optional: where the stage composes Shepard (the composition census): the eyes of the look forecast on his mark
+// A person's `stageYaw` true: its `yaw` is the stage's facing for it; else one on a stage node (`node`) faces Shepard's mark.
 // Out: `opening` (stay, walk in, cut), `markM`, `place` (the player's place once the opening is done: where the audit's eyes are),
 // `shape`, `authored`, `spots` (everyone's place once the circle formed: id, at, walk, walkM), and `findings`: the audit rules the
-// geometry trips (rule, who, detail): too-close, speaker-hidden, in-a-line, doorway, unreachable.
+// geometry trips (rule, who, detail): too-close, speaker-hidden, in-a-line, doorway, unreachable, and by the scene-intent model
+// (core/vr/SceneIntent: who can turn, whom a look is owed to, the neck's reach) face-off-you and speaker-behind, with `looks`: per
+// speaker its mobility, whether a look at the player is owed and turns its body, and where its face ends up. `fixed` (owner or
+// person): the scene keeps its facing (an ME3 stunt actor); the owner takes `walks` too.
 // The thresholds are tools/scene_audit.py's (TOO_CLOSE_M 0.5, LINE_NEAR_M 6, CLEAR_M 0.4) and the mod's (CircleSettings,
 // OpeningLimits, worldMoveLeashM 4); the eyes are the player's place (the view offset is a few centimetres flat).
 #include "core/Json.hpp"
 #include "core/vr/ConversationWorld.hpp"
+#include "core/vr/SceneIntent.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -74,10 +81,18 @@ struct Person {
     bool walks = true;
     bool speaker = false;
     bool owner = false;
+    bool fixed = false;  // the scene keeps its facing (an ME3 stunt actor, an actor that is not a pawn): cw::Mobility::Fixed
+    bool onNode = false; // the opening put it on one of the stage's nodes (`node`): the stage faces it, not the level
+    bool stageYaw = false;  // `yaw` is the stage's own facing for it (the composition census, scene-ledger --intent)
     cw::Vec3 final;   // its place once the circle formed
     bool walked = false;
     double walkUnits = 0.0;
 };
+
+// Whether the circle may walk this person (cw::JoinsCircle over its mobility: seated `walks` false, `fixed` a stunt actor).
+bool Moves(Person const& p) {
+    return cw::JoinsCircle(cw::MobilityOf(std::nullopt, p.fixed, p.walks));
+}
 
 json::Value Finding(char const* rule, int who, std::string detail) {
     json::Value f = json::Value::Object();
@@ -149,6 +164,10 @@ json::Value Predict(json::Value const& in) {
             if (o.Get("yaw").GetKind() == json::Value::Kind::Number) p.yaw = o.Number("yaw");
             p.owner = true;
             p.speaker = true;
+            p.walks = o.Bool("walks", true);
+            p.fixed = o.Bool("fixed");
+            p.onNode = o.Get("node").GetKind() == json::Value::Kind::Number;
+            p.stageYaw = o.Bool("stageYaw");
             p.lines = linesOf(o, static_cast<int>(o.Number("lines", 1)));
             p.final = p.at;
             owner = p;
@@ -165,6 +184,9 @@ json::Value Predict(json::Value const& in) {
         p.squad = v.Bool("squad");
         p.walks = v.Bool("walks", true);
         p.speaker = v.Bool("speaker", p.lines > 0);
+        p.fixed = v.Bool("fixed");
+        p.onNode = v.Get("node").GetKind() == json::Value::Kind::Number;
+        p.stageYaw = v.Bool("stageYaw");
         p.final = p.at;
         people.push_back(p);
     }
@@ -209,7 +231,7 @@ json::Value Predict(json::Value const& in) {
         for (Person const& p : people) {
             if (Flat(p.at, place) > cs.maxWalkUnits) continue;
             if (p.lines == 0 && !p.squad && Flat(p.at, place) > cs.silentNearUnits && Flat(p.at, owner->at) > cs.silentNearUnits) continue;
-            members.push_back({p.id, p.at, p.lines == 0 ? cw::FormationRole::Silent : cw::FormationRole::Speaker, p.lines, p.walks});
+            members.push_back({p.id, p.at, p.lines == 0 ? cw::FormationRole::Silent : cw::FormationRole::Speaker, p.lines, Moves(p)});
         }
         int primary = -1;
         int most = 0;
@@ -225,7 +247,7 @@ json::Value Predict(json::Value const& in) {
         cw::JoinCircle(circle, owner->id, owner->at, true, cs);
         for (Person& p : people) {
             if (std::none_of(members.begin(), members.end(), [&](cw::FormationPerson const& m) { return m.id == p.id; })) continue;
-            if (!p.walks) continue;
+            if (!Moves(p)) continue;  // (cw::JoinsCircle)
             int const planned = cw::PlannedPlace(circle, p.id);
             cw::CircleSpot const spot = planned >= 0 ? cw::JoinCirclePlace(circle, p.id, p.at, planned, cs)
                                                      : cw::JoinCircle(circle, p.id, p.at, false, cs);
@@ -293,6 +315,54 @@ json::Value Predict(json::Value const& in) {
             }
         }
     }
+    // The scene-intent model (core/vr/SceneIntent, research/117): each speaker's look at the player, from who can turn (seated:
+    // `walks` false; `fixed`: the scene keeps its facing), whom the scene faces it to (AddressesAnother) and the neck's reach. The
+    // player faces the one he talks to (he engaged it); on Shepard's mark the composition is the stage's (no re-face, cw::MayReface).
+    // The eyes: where the stage composes Shepard (`playerAt`, the composition census: the frame its facings are in) when the
+    // player stands on its mark, else his place.
+    bool const onMark = mark && Flat(place, *mark) <= 100.0;
+    std::optional<cw::Vec3> const staged = Point(in.Get("playerAt"));
+    cw::Vec3 const eyes = onMark && staged ? *staged : place;
+    cw::Vec3 const facing = owner ? owner->final : mark ? *mark : cw::Vec3{place.x + 100.0, place.y, place.z};
+    double const playerYaw = in.Get("playerYaw").GetKind() == json::Value::Kind::Number ? in.Number("playerYaw")  // the stage's
+                           : std::atan2(facing.y - place.y, facing.x - place.x) * 180.0 / 3.14159265358979323846;
+    std::vector<cw::Vec3> playerAt{eyes};
+    if (mark) playerAt.push_back(*mark);
+    json::Value looks = json::Value::Array();
+    for (Person const* p : group) {
+        if (!p->speaker || p->squad || (!p->yaw && !p->walked && !(p->onNode && mark))) continue;
+        std::vector<cw::Vec3> others;
+        for (Person const* o : group) {
+            if (o != p) others.push_back(o->final);
+        }
+        cw::IntentPerson ip;
+        ip.at = p->final;
+        // One the circle walked faces its middle (the player's side); one the opening put on a stage node faces Shepard's mark (the
+        // stage's two-shot: the scan has the nodes' places, not their facings, and the level's yaw is where it stood before the stage
+        // took it: 2026-12-04, every false alarm of the first forecast was an owner on its node with its level yaw ~178 degrees
+        // off the mark); otherwise the facing the level gave it.
+        cw::Vec3 const toward = p->walked ? place : p->onNode && mark && !p->stageYaw ? *mark : p->final;
+        ip.sceneYawDeg = Flat(toward, p->final) > 1.0 ? std::atan2(toward.y - p->final.y, toward.x - p->final.x) * 180.0 / 3.14159265358979323846
+                                                        : p->yaw.value_or(0.0);
+        ip.mobility = cw::MobilityOf(std::nullopt, p->fixed, p->walks);
+        cw::LookForecast const f = cw::ForecastLook(ip, eyes, playerAt, others, onMark);
+        json::Value l = json::Value::Object();
+        l["id"] = p->id;
+        l["mobility"] = cw::Name(ip.mobility);
+        l["owed"] = f.owed;
+        if (f.addressesAnother) l["addressesAnother"] = true;
+        l["turns"] = f.turns;
+        l["faceOffDeg"] = std::round(f.faceOffDeg);
+        looks.Push(std::move(l));
+        if (f.faceOff) {
+            findings.Push(Finding("face-off-you", p->id, std::format("{} {}, its face {:.0f} deg off the eyes{}", cw::Name(ip.mobility),
+                f.turns ? "and turning" : "and not turning", f.faceOffDeg, onMark ? " (the player on Shepard's mark)" : "")));
+        }
+        if (f.owed && !p->owner && cw::SpeakerBehind(eyes, playerYaw, p->final)) {
+            findings.Push(Finding("speaker-behind", p->id, "behind the player facing the one he talks to"));
+        }
+    }
+    out["looks"] = std::move(looks);
     if (mark && facts.markUnits > cw::OpeningLimits{}.stayUnits && (facts.markUnits > kLeashUnits || !facts.sightToMark)) {
         findings.Push(Finding("unreachable", 0, std::format("Shepard's mark {:.2f} m from where he engages{}", facts.markUnits / 100.0,
             facts.sightToMark ? "" : ", no clear way")));

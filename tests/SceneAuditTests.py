@@ -63,6 +63,10 @@ check('face-off-you' in rules(off), 'a face 50 deg off twice running is face-off
 check('face-off-you' not in rules(off[:2]), 'once is not enough')
 hanar = [record(t, tag, 0.07, [person('Opold', (150.0, 0.0), 90)]) for t, tag in ((0.0, 'begin'), (2.0, 'opening'), (4.0, 'line'), (6.0, 'end'))]
 check('face-off-you' not in rules(hanar), "a hanar's head axis (90 deg throughout) is no finding")
+# A face 283 m from the eyes is in no exchange with the player (the Illusive Man's pawn in his own set, the player before his
+# hologram: profre_illusive_d, 2026-12-04): FACE_REACH_UNITS.
+remote = [dict(r, people=[dict(p, at=[28300.0, 0.0, 0.0]) for p in r['people']]) for r in off]
+check('face-off-you' not in rules(remote), 'a face past the face-to-face reach owes no look')
 staged_off = [dict(r, staged=True) for r in off]
 check(next(f for f in sa.findings(staged_off) if f['rule'] == 'face-off-you')['severity'] == 1, "a staged scene's own facing is minor")
 
@@ -84,7 +88,10 @@ check('never turned toward the player (0% of its turn' in next(f for f in sa.fin
       'told as never turning')
 away = with_looks(clean, a_look('off', settleS=-1.0, nearestDeg=40, awayS=1.5))
 check('past 35 deg for 1.5 s' in next(f for f in sa.findings(away) if f['rule'] == 'face-off-you')['detail'], 'told as staying away')
-check('face-off-you' in rules(with_looks(clean, a_look('drifted', driftS=1.4, driftMaxDeg=55))), 'a face that turned off the eyes')
+check('face-off-you' in rules(with_looks(clean, a_look('drifted', driftS=5.4, driftMaxDeg=55))), 'a face that turned off the eyes')
+# Gaze aversion (the owner, 2026-12-04: not too wild): on the eyes, then turned away by the person's own performance for less than
+# AVERSION_S (Benezia's 4.4 s, Girard's 3.3 s, Joker back at his console 2.4 s): no finding, though older records call it drifted.
+check('face-off-you' not in rules(with_looks(clean, a_look('drifted', driftS=4.4, driftMaxDeg=89))), 'gaze aversion is no finding')
 late = with_looks(clean, a_look('slow', settleS=3.1))
 check(rules(late) == {'face-slow'} and next(f for f in sa.findings(late) if f['rule'] == 'face-slow')['severity'] == 1,
       f'a slow turn is face-slow, minor: {rules(late)}')
@@ -98,8 +105,40 @@ with_id = lambda recs, name, pawn: [dict(r, people=[dict(p, id=pawn) if p['name'
 check('face-off-you' not in rules(with_looks(with_id(hanar, 'Opold', 'BioPawn_2'),
                                              a_look('off', who='BioPawn_2', settleS=-1.0, nearestDeg=89, awayS=15.5))),
       "a hanar's look named by its pawn's id is no finding")
-named = sa.findings(with_looks(with_id(clean, 'Chorban', 'BioPawn_7'), a_look('drifted', who='BioPawn_7', driftS=1.4, driftMaxDeg=55)))
+named = sa.findings(with_looks(with_id(clean, 'Chorban', 'BioPawn_7'), a_look('drifted', who='BioPawn_7', driftS=5.4, driftMaxDeg=55)))
 check([f['who'] for f in named if f['rule'] == 'face-off-you'] == ['Chorban'], f'a look found by id is told by name: {named}')
+# Whom a look is owed to (cw::LookOwedToPlayer's twin, the owner's 2026-12-04 caution). A bystander looking at Shepard from 95 degrees
+# off its body (Jacob in Miranda's scene) can't reach the player without its body turning, which a bystander's never does: no
+# finding; within a glance (40 degrees) it is judged as before.
+def bystander(off_body, face):
+    b = person('Jacob', (150.0, 0.0), face, role='bystander')
+    b['yaw'] = 180.0 - off_body  # (the player's eyes are at the origin: 180 faces them)
+    return b
+
+
+far = [record(t, tag, 0.08, [ahead(10), bystander(95, 60)]) for t, tag in ((0.0, 'begin'), (2.0, 'opening'), (5.0, 'line-3'))]
+check(not any(f['who'] == 'Jacob' for f in sa.findings(far)), f'a bystander past a glance owes no look: {sa.findings(far)}')
+near_b = [record(t, tag, 0.08, [ahead(10), bystander(40, 60)]) for t, tag in ((0.0, 'begin'), (2.0, 'opening'), (5.0, 'line-3'))]
+check(any(f['rule'] == 'face-off-you' and f['who'] == 'Jacob' for f in sa.findings(near_b)), 'a bystander within a glance does')
+
+
+# Udina before the Council (the owner's example): the game names the player his listener, but the staged scene faces him to the
+# Council 16.5 m ahead and away from the player: his look is the Council's (no face-off-you, no speaker-behind); faced toward the
+# player, it is the player's; an unstaged record without the mod's word is judged as before.
+def udina(yaw):
+    u = person('Udina', (150.0, 200.0), 140)
+    u['yaw'] = yaw
+    return u
+
+
+council = person('Sparatus', (1800.0, 200.0), 170, target='', role='bystander')
+hearing = lambda yaw, staged=True: [record(t, tag, 0.08, [udina(yaw), council], staged=staged)
+                                    for t, tag in ((0.0, 'begin'), (2.0, 'opening'), (5.0, 'line-3'))]
+check(not any(f['who'] == 'Udina' for f in sa.findings(hearing(0.0))), f"a speaker faced to the Council owes no look: {sa.findings(hearing(0.0))}")
+check(sa.addresses_another(hearing(0.0)[1], hearing(0.0)[1]['people'][1]), 'Udina faced to the Council addresses another')
+check(not sa.addresses_another(hearing(-125.0)[1], hearing(-125.0)[1]['people'][1]), 'faced to the player he does not')
+check(not sa.addresses_another(hearing(0.0, False)[1], hearing(0.0, False)[1]['people'][1]), 'unstaged, no word of the mod: not another')
+check(sa.addresses_another(hearing(-125.0)[1], dict(hearing(-125.0)[1]['people'][1], addressesAnother=True)), "the mod's word wins")
 # A body on the floor (Wilson shot in Miranda's scene, ME2 2026-12-03: his head 75 units below his origin) still has a look target
 # from the game; it turns nothing and is no finding: no face, no look on Shepard's body, no place in a line.
 down = lambda t: person('Wilson', (150.0, 40.0), 110, role='bystander', head_z=-75.0)

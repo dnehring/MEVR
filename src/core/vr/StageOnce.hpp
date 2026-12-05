@@ -77,9 +77,26 @@ RestageVerdict JudgeRestage(RestageFacts const& facts, StageOnceLimits const& li
 bool FacingForAnotherPlace(Vec3 const& standsAt, Vec3 const& stageAt, StageOnceLimits const& limits = {});
 
 // Whom a facing the stage sets on its node points at: the index of the candidate (the scene's people, the player) nearest its ray
-// from `from` at `yawDeg`, within `maxDeg` and between 0.3 and 15 m (flat), else -1. Stage once faces that one from where the person
+// from `from` at `yawDeg`, within `maxDeg` and between 0.3 m and `reachUnits` (15 m; flat), else -1. Stage once faces that one from where the person
 // stands (a dropped re-stage keeps its intent: Miranda turned to Shepard's mark from a node she never went to, faced to the player).
-int PointedAt(Vec3 const& from, double yawDeg, std::span<Vec3 const> candidates, double maxDeg);
+int PointedAt(Vec3 const& from, double yawDeg, std::span<Vec3 const> candidates, double maxDeg, double reachUnits = 1500.0);
+
+// Whom the scene composed someone to address (the owner, 2026-12-04: Udina before the Council "is supposed to talk to the council
+// instead of me"). The game names the player the listener of most lines (ME1's default), so the stage's own facing decides: true when
+// `sceneYawDeg` from `from` points at one of `others` (PointedAt within `maxDeg`, up to `reachUnits`: the Council on its
+// platforms 16.5 m from Udina) and every place of the player (`playerAt`: Shepard's
+// mark, the drawn eyes) lies more than `awayDeg` off it. Such a person's look is not the player's: no re-face for him, and the audit's
+// face-off-you leaves it (tools/scene_audit.py addresses_another, its twin).
+bool AddressesAnother(Vec3 const& from, double sceneYawDeg, std::span<Vec3 const> playerAt, std::span<Vec3 const> others,
+    double maxDeg = 30.0, double awayDeg = 60.0, double reachUnits = 3000.0);
+
+// Whether a look at the player is owed to him (the audit's `meant`, judged by face-off-you): the speaker's or the one spoken to, a
+// bystander's only where its head reaches him with its body as the scene composed it (within `glanceDeg` of the body's facing: its
+// body never turns, ME1's worldGlanceDeg), never one whose stage faces it to another (AddressesAnother), and never one past
+// `reachUnits` from the player's eyes (`distanceUnits`, flat; 2026-12-04: the Illusive Man's pawn in his own set 283 m from the
+// player, who sees his hologram in the QEC room, profre_illusive_d). (scene_audit.py owed_look.)
+bool LookOwedToPlayer(bool bystander, double playerOffBodyDeg, bool addressesAnother, double distanceUnits = 0.0, double glanceDeg = 70.0,
+    double reachUnits = 3000.0);
 
 // Whether a walk straight from `from` to `to` passes the player: within `clearUnits` (flat) of the drawn eyes or of where the player's
 // own walk takes him in `aheadS` (`walkVelocity` units/s; zero standing). A real move never walks that way.

@@ -108,7 +108,18 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     4.3 m). Above about 2.5 Wilson takes place 0, below it place 1, and that staging adds a 9 cm head jump in his walk-in and two
     looks that miss the player; scene-check flags it as a regression whenever the run lands on the other side. Make the
     assignment stable (judge it from where the squad is put back, not where Wilson happened to be) or accept both stagings in
-    the baseline.
+    the baseline. **Tried 2026-12-04 and reverted:** planning from where `PutBackSquad` put each squadmate (`stagedAt`) made the
+    staging the same in both plays, but on the worse side (Jacob and Wilson 106-109 degrees round from the baseline's): Wilson's
+    9-13 cm pose jump and 2 looks off in 2 of 2 plays. A stable fix must pick the baseline's side, not just any side.
+12. **Faces after the owed-look rule (2026-12-04).** `face-off-you` was the commonest finding in the ledger (ME1 11 scenes, ME2
+    and ME3 7 each). Re-judged with only the looks owed to the player (`cw::LookOwedToPlayer`, `cw::AddressesAnother`) and 5 s of
+    gaze aversion, the records since 2026-12-03 keep five: (a) `nor10_oculon_approach` BioPawn_2 never turned toward the player
+    (from 71-76 degrees, nearest 21); (b) `twrhub_main_contact_d` BioPawn_1, seated, a listener 18 degrees off its body whose face
+    stays 96 degrees off (the look-at chain, not the body); (c) Avina, an ME3 stunt actor that keeps its facing, 5.6-5.8 s at 38
+    degrees; (d) Tali's re-introduction, Miranda's look from 156 degrees reaching 54; (e) older: Lazarus's Miranda (5 of 22 on
+    2026-12-03, none on 2026-12-04). A "where the player stands" class stays in the older records: speakers who cannot turn (seated:
+    Thane at the bar, the Illusive Man; stunt actors: Avina at 141 degrees) with the player behind them. Not changed: whether such a
+    speaker should turn (a swivel, a stunt actor's facing) or the player engage in front of them is the owner's call.
 
 # Never seen in the headset
 

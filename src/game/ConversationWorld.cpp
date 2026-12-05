@@ -13,6 +13,8 @@
 #include "core/vr/Controllers.hpp"
 #include "core/vr/HostView.hpp"
 #include "core/vr/SceneContinuity.hpp"
+#include "core/vr/SceneIntent.hpp"
+#include "core/vr/StageOnce.hpp"
 #include "core/vr/WalkIn.hpp"
 #include "engine/BonePose.hpp"
 #include "engine/CallFunction.hpp"
@@ -4269,6 +4271,22 @@ void StepAudit(ue3::Object* speaker, ue3::Object* listener) {
     // The facing the scene gave the player: the held yaw without his own turns (the right stick's; a speaker behind a player who
     // turned away is his choice, not the composition's).
     double const holdYaw = YawDeg(gC.holdRotation) - gC.turnedDeg;
+    // Whom a staged scene composed someone to address when that is another of its people (cw::AddressesAnother; the owner, 2026-12-04:
+    // Udina before the Council "is supposed to talk to the council instead of me"): a staged scene's bodies keep its facings (no re-face
+    // for the player there), so the body's facing is the scene's. Its look is then not owed to the player.
+    auto const addressesAnother = [&](ue3::Object* actor, ue3::Vector const& place) {
+        if (!gC.staged) return false;
+        auto const rot = player::Rotation(actor);
+        if (!rot) return false;
+        std::vector<cw::Vec3> playerAt{cw::Vec3{eyes.x, eyes.y, eyes.z}};
+        if (gC.composedAt) playerAt.push_back(cw::Vec3{gC.composedAt->x, gC.composedAt->y, gC.composedAt->z});
+        std::vector<cw::Vec3> others;
+        for (Stay const& o : gStay) {
+            if (o.actor == actor || o.actor == nullptr || IsShepardPawn(o.actor) || !ue3::runtime::IsAlive(o.actor)) continue;
+            if (auto const there = player::Location(o.actor)) others.push_back(cw::Vec3{there->x, there->y, there->z});
+        }
+        return cw::AddressesAnother(cw::Vec3{place.x, place.y, place.z}, YawDeg(*rot), playerAt, others);
+    };
     std::vector<cw::LookSample> looks;
     for (Stay const& st : gStay) {
         ue3::Object* const actor = st.actor;
@@ -4299,9 +4317,9 @@ void StepAudit(ue3::Object* speaker, ue3::Object* listener) {
                     }
                 }
             }
-            if (actor == speaker && (listener == shep || listener == gC.playerPawn)) {
+            if (actor == speaker && (listener == shep || listener == gC.playerPawn) && !addressesAnother(actor, *at)) {
                 double const bearing = std::atan2(at->y - eyes.y, at->x - eyes.x) * kRadToDeg;
-                if (std::abs(YawDiffDeg(bearing, holdYaw)) >= 120.0) {
+                if (cw::SpeakerBehind({eyes.x, eyes.y, eyes.z}, holdYaw, {at->x, at->y, at->z})) {  // (research/117: not within 1.5 m)
                     a.speakerBehindS += dt;
                     if (a.speakerBehindS >= 1.0) {
                         trip("speaker-behind", std::format("{} speaks to the player {:.0f} deg from where his body faces", st.name,
@@ -4312,11 +4330,22 @@ void StepAudit(ue3::Object* speaker, ue3::Object* listener) {
         }
         ue3::Object* const target = RawLookTarget(actor);
         bool const atShepard = IsShepardPawn(target);
-        bool const meant = atShepard || (target != nullptr && target == gEyes);
+        bool const atPlayer = atShepard || (target != nullptr && target == gEyes);
+        // Owed to the player (cw::LookOwedToPlayer, the owner's 2026-12-04 caution): the speaker's or the one spoken to, a bystander's
+        // only within a glance of its body's facing, never one a staged scene faces to another of its people.
+        bool meant = false;
+        if (atPlayer) {
+            auto const at = player::Location(actor);
+            auto const rot = player::Rotation(actor);
+            bool const pair = actor == speaker || actor == listener;
+            double const offBody = at && rot ? std::abs(YawDiffDeg(std::atan2(eyes.y - at->y, eyes.x - at->x) * kRadToDeg, YawDeg(*rot))) : 0.0;
+            meant = cw::LookOwedToPlayer(!pair, offBody, pair && at ? addressesAnother(actor, *at) : false,
+                at ? std::hypot(eyes.x - at->x, eyes.y - at->y) : 0.0);
+        }
         auto const head = HeadOf(actor);
         looks.push_back({reinterpret_cast<std::uintptr_t>(actor), st.name, meant,
             head ? std::optional<double>(AngleDeg(head->axis[0], eyes - head->at)) : std::nullopt});
-        if (!meant) {
+        if (!atPlayer) {
             continue;
         }
         if (atShepard && gap >= 50.0) {
@@ -4326,7 +4355,7 @@ void StepAudit(ue3::Object* speaker, ue3::Object* listener) {
                     gap / kUnitsPerMeter));
             }
         }
-        if (head) {
+        if (head && meant) {
             double const off = *looks.back().offDeg;
             Convo::Audit::Face& f = a.faces[actor];
             f.sum += off;

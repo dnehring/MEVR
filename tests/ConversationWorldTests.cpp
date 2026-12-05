@@ -2269,13 +2269,14 @@ void TestLookAudit() {
         CHECK(one(near).size() == 1 && one(near)[0].verdict == cw::LookVerdict::Near);
         CHECK(one(cut).size() == 1 && one(cut)[0].verdict == cw::LookVerdict::Short);
     }
-    // Settled, then the face turned away while the look still held: 1.2 s past 35 degrees drifted; 0.6 s did not.
-    for (double const away : {1.2, 0.6}) {
+    // Settled, then the face turned away while the look still held: 5.5 s past 35 degrees drifted; 4.5 s (gaze aversion: Benezia's,
+    // 2026-12-03) and 0.6 s did not.
+    for (double const away : {5.5, 4.5, 0.6}) {
         cw::LookAudit a;
-        play(a, 0.0, 4.0, [&](double t) { return t < 1.0 ? 5.0 : t < 1.0 + away ? 50.0 : 5.0; });
+        play(a, 0.0, 8.0, [&](double t) { return t < 1.0 ? 5.0 : t < 1.0 + away ? 50.0 : 5.0; });
         auto const looks = one(a);
         CHECK(looks.size() == 1 && looks[0].settleS == 0.0);
-        CHECK(looks[0].verdict == (away > 1.0 ? cw::LookVerdict::Drifted : cw::LookVerdict::Settled));
+        CHECK(looks[0].verdict == (away > 5.0 ? cw::LookVerdict::Drifted : cw::LookVerdict::Settled));
         CHECK(away < 1.0 || std::abs(looks[0].driftMaxDeg - 50.0) < 1e-9);
     }
     // A gap (a cut's settle) ends the look at its last sample; the next sample begins another.

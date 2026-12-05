@@ -144,6 +144,38 @@ void TestFacingAndWay() {
     CHECK(cw::PointedAt(node, 180.0, who, 30.0) == -1);  // behind: nobody
 }
 
+// Whom the scene composed someone to address (the owner, 2026-12-04): Udina at the hearing, the Council 4 m ahead of him, the player
+// 2 m to his right and Shepard's mark behind him. Faced to the Council, his lines are the Council's even though the game names the
+// player their listener; faced toward the player (or toward someone beside him), they are the player's.
+void TestAddressee() {
+    cw::Vec3 const udina{0.0, 0.0, 0.0};
+    std::vector<cw::Vec3> const council{{400.0, 0.0, 0.0}, {380.0, 120.0, 0.0}};
+    std::vector<cw::Vec3> const player{{-150.0, -20.0, 0.0}, {0.0, -200.0, 0.0}};  // Shepard's mark, the drawn eyes
+    CHECK(cw::AddressesAnother(udina, 0.0, player, council));             // to the Council: another's
+    CHECK(cw::AddressesAnother(udina, 15.0, player, council));            // to the councillor beside: another's
+    CHECK(!cw::AddressesAnother(udina, -90.0, player, council));          // to the player's eyes: his (nobody else on that ray)
+    CHECK(!cw::AddressesAnother(udina, 180.0, player, council));          // to Shepard's mark: his
+    CHECK(!cw::AddressesAnother(udina, -110.0, player, council));         // facing nobody: not another's
+    // The hearing's real distances: the Council on its platforms 16.5 m from Udina (past PointedAt's 15 m for a stage's node).
+    std::vector<cw::Vec3> const platforms{{1650.0, 30.0, 0.0}};
+    CHECK(cw::AddressesAnother(udina, 0.0, player, platforms));
+    CHECK(cw::PointedAt(udina, 0.0, platforms, 30.0) == -1);
+    // Someone standing right beside the player on the ray: the player is within the limit, so the look is still his.
+    std::vector<cw::Vec3> const beside{{30.0, -250.0, 0.0}};
+    CHECK(!cw::AddressesAnother(udina, -85.0, player, beside));
+    // The same composition with the player in front of the Council's line (the owner: "he's in front of me due to composition").
+    std::vector<cw::Vec3> const before{{150.0, 60.0, 0.0}};
+    CHECK(!cw::AddressesAnother(udina, 0.0, before, council));           // the player stands within 60 degrees of his facing
+    // A look owed to the player: the pair's always (unless their stage faces them to another), a bystander's only within a glance.
+    CHECK(cw::LookOwedToPlayer(false, 150.0, false));
+    CHECK(!cw::LookOwedToPlayer(false, 10.0, true));
+    CHECK(cw::LookOwedToPlayer(true, 40.0, false));
+    CHECK(cw::LookOwedToPlayer(true, -69.0, false));
+    CHECK(!cw::LookOwedToPlayer(true, 95.0, false));                       // Jacob looking at Shepard from 95 degrees off his body
+    CHECK(cw::LookOwedToPlayer(false, 10.0, false, 1650.0));               // the Council's platforms are within reach
+    CHECK(!cw::LookOwedToPlayer(false, 10.0, false, 28300.0));             // the Illusive Man's pawn in his own set: no exchange
+}
+
 // The census's pose pops "over 3 m" (research/103's "as is" class) as engine/ScenePose draws them: the root lock runs before the blend
 // and has no upper limit, so a line that starts the pelvis 6.41 m off the pawn (Miranda's E5 walk-in, procer_vixen_intro_d) is held
 // where the body stood, the blend's maxGapUnits (3 m) never seeing it (research/le2-conversations-in-world.md 22.3).
@@ -166,6 +198,7 @@ int RunStageOnceTests() {
     TestSpace();
     TestJudge();
     TestFacingAndWay();
+    TestAddressee();
     TestRootLockHasNoUpperLimit();
     return gFailures;
 }

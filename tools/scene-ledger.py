@@ -37,6 +37,10 @@ tools/conversation-session.py (ME1's summary `audit`; the sequels' since researc
   doorway         the circle walks someone to within 1 m of a placed door
   unreachable     Shepard's mark more than 4 m (the walking area) from where the player engages, or a door between
   walk-out        a line walks Shepard past the 4 m circle (the census's `far`)
+  face-off-you    a speaker's face ends past 35 degrees off the player's eyes: by the scene-intent model (core/vr/SceneIntent,
+                  research/117), it can't turn (seated: `walks` false; `fixed`) or the player stands on Shepard's mark, and its
+                  facing is past the neck's reach (85 degrees, fitted to the stance records); never one the scene faces to another
+  speaker-behind  a speaker owed a look more than 120 degrees from where the player faces (toward the one he talks to)
 and the opening (cw::DecideOpening: stay, walk in, cut; a cut is a dip). With --pose-census (research/103, tools/pose-census.py):
   pose-jump       after the continuity layer at its defaults (research/103 section 9), a line after the first where the player still
                   sees its limits: a pop drawn as is, a blend over 1 s, or a facing eased in view past 15 degrees; calibrated per play
@@ -81,11 +85,11 @@ audit = _load('scene_audit', 'scene_audit.py')
 session = _load('conversation_session', 'conversation-session.py')
 presence = census.presence
 
-SEVERITY = {'too-close': 2, 'speaker-hidden': 2, 'in-a-line': 2, 'doorway': 2, 'unreachable': 2, 'walk-out': 1, 'cut': 1, 'pose-jump': 1,
+SEVERITY = {'face-off-you': 2, 'speaker-behind': 2, 'too-close': 2, 'speaker-hidden': 2, 'in-a-line': 2, 'doorway': 2, 'unreachable': 2, 'walk-out': 1, 'cut': 1, 'pose-jump': 1,
             'pose-raw': 0}
-PREDICTED = ('too-close', 'speaker-hidden', 'in-a-line', 'doorway', 'unreachable', 'walk-out', 'cut')
+PREDICTED = ('too-close', 'speaker-hidden', 'in-a-line', 'doorway', 'unreachable', 'walk-out', 'cut', 'face-off-you', 'speaker-behind')
 # Rules the records observe that the geometry predicts (the calibration's rows); the rest are observed only.
-CALIBRATED = ('too-close', 'speaker-hidden', 'in-a-line', 'unreachable', 'walk-out', 'cut')
+CALIBRATED = ('too-close', 'speaker-hidden', 'in-a-line', 'unreachable', 'walk-out', 'cut', 'face-off-you', 'speaker-behind')
 # With --pose-census (research/103, the continuity census: tools/pose-census.py), two rules on the lines after the first:
 # `pose-jump`, what the player still sees with the continuity layer at its defaults (lane CENSUS2, research/103 section 9: a pop drawn
 # as is, a blend over 1 s, a facing eased in view past 15 degrees), calibrated against plays with the layer on (the trail ring's
@@ -333,11 +337,62 @@ def scene_input(game, row, pawns, doors, party=None, slots=None, track_squad=Non
 def predictor_exe(arg):
     if arg:
         return os.path.abspath(arg)
-    for tree in ('build-trilogy', 'build-mono', 'build'):
-        exe = os.path.join(ROOT, tree, 'Release', 'mevr-scene-predict.exe')
-        if os.path.exists(exe):
-            return exe
-    sys.exit('mevr-scene-predict.exe not found: build it (tools/build.ps1 -Tree build-trilogy -Target mevr-scene-predict) or pass --exe')
+    # The newest build of it (a tree not rebuilt since a rule changed predicts with the old rule: 2026-12-04, build-mono's
+    # predictor stood first and was a day old).
+    exes = [os.path.join(ROOT, tree, 'Release', 'mevr-scene-predict.exe') for tree in ('build', 'build-mono', 'build-trilogy')]
+    exes = [e for e in exes if os.path.exists(e)]
+    if exes:
+        return max(exes, key=os.path.getmtime)
+    sys.exit('mevr-scene-predict.exe not found: build it (tools/build.ps1 -Tree build -Target mevr-scene-predict) or pass --exe')
+
+
+SEATED_EVIDENCE = re.compile(r'sit|seat|chair|bench|couch|_pilot|kneel|\(pelvis \d+ cm\)', re.IGNORECASE)  # scene-composition seat_of
+
+
+def mark_fixed(inputs):
+    """ME3's stunt actors keep their place and facing (the mod: "no pawn to move (a stunt actor): the authored composition stays"):
+    `fixed`, so the predictor's circle leaves them (cw::JoinsCircle, research/117 "who moves")."""
+    for i in inputs:
+        for p in [i.get('owner')] + i.get('people', []):
+            if p and str(p.get('name', '')).startswith('SFXStuntActor'):
+                p['fixed'] = True
+
+
+def add_intent(inputs, path):
+    """The scene-intent model's inputs from the composition census (research/115's compositions.jsonl, `--intent`; research/117):
+    each person's place and facing in the scene's dominant composition (the stage's facing keys, not where the level stood it),
+    who sits (its anchor evidence: a seat pose by name, a pose with a low pelvis: `walks` false), and the facing the stage gives
+    Shepard (`playerYaw`, `playerAt`). Returns how many scenes it changed. (2026-12-04: no gain in the calibration yet; the player's
+    place is the input it waits for, research/117.)"""
+    comps = {}
+    for t in open(path, encoding='utf-8'):
+        c = json.loads(t)
+        comps[c['key']] = c
+    changed = 0
+    for i in inputs:
+        c = comps.get(i['id'].split(':', 1)[1])
+        if not c:
+            continue
+        dom = next((x for x in c.get('comps') or [] if x.get('id') == c.get('dominant')), None)
+        if not dom:
+            continue
+        seated = {e.split(':', 1)[0].strip().lower() for e in c.get('anchorEvidence') or [] if SEATED_EVIDENCE.search(e)}
+        for who, p in [('owner', i.get('owner'))] + [(q.get('tag'), q) for q in i.get('people', [])]:
+            if not p:
+                continue
+            d = (dom.get('people') or {}).get(who)
+            if d and d.get('yaw') is not None:
+                p['yaw'], p['stageYaw'] = d['yaw'], True
+                if d.get('at'):
+                    p['at'] = d['at']
+            if who in seated:
+                p['walks'] = False
+        if dom.get('shepardYaw') is not None:
+            i['playerYaw'] = dom['shepardYaw']
+        if dom.get('shepard'):
+            i['playerAt'] = dom['shepard']
+        changed += 1
+    return changed
 
 
 def predict(inputs, exe, folder):
@@ -817,6 +872,9 @@ def run(argv):
         track_squad = squad_from_tracks(pc_lines, party, comp_rules.SQUAD_SLOTS, pc.norm, pc.scene_key)
     inputs = [i for i in (scene_input(game, row, pawns, doors, party, comp_rules.SQUAD_SLOTS, track_squad.get(row['key']))
                           for row in scenes.values()) if i is not None]
+    mark_fixed(inputs)
+    if option(argv, '--intent'):
+        print(f'intent: {add_intent(inputs, option(argv, "--intent"))} scenes with their dominant composition\'s facings and seats')
     preds = predict(inputs, predictor_exe(option(argv, '--exe')), folder)
     by_id = {i['id']: i for i in inputs}
     logs = options(argv, '--logs') or default_logs()

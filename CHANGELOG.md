@@ -20,6 +20,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   elevator a floor marker shows where Shepard walks, so you can walk with Anderson, and the elevator's conversation starts
   where you are. A conversation that follows a cutscene starts where you stand, with no fade, unless a lift carried Shepard
   away from you during it or he ended on another floor.
+- **First-person conversations, Mass Effect 2 and 3: someone the scene faces toward another person keeps talking to them.** A
+  speaker staged facing someone else (Udina addressing the Council) no longer turns his body to you just because the game names
+  you the listener; people speaking to you still turn to face you.
 - **First-person conversations, all three games: walking in a conversation no longer climbs onto furniture.** A step up past a
   stair's height (a bench, a booth, a kiosk's counter) stops you at its edge; in Mass Effect 3 the walk had lifted Shepard half a
   metre to a metre onto them.

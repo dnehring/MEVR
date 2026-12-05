@@ -12719,6 +12719,8 @@ int RunContinuityLe1Tests();
 int RunSceneTrailRingTests();
 // tests/StageOnceTests.cpp: one place per person for a first-person conversation (lane STAGE1; core/vr/StageOnce).
 int RunStageOnceTests();
+// tests/SceneIntentTests.cpp: who can turn, whom a look is owed to, where a face ends up (core/vr/SceneIntent, research/117).
+int RunSceneIntentTests();
 // tests/WalkInTests.cpp: a line's walk-in carried to the scene's mark, stood, or played as made out of sight (research/110).
 int RunWalkInTests();
 // tests/WalkGuardTests.cpp: the walk's guard and audit, one for the three games, and the ledge fix (lane WALK2; core/vr/WalkGuard).
@@ -13003,6 +13005,7 @@ int main() {
     gFailures += RunContinuityLe1Tests();
     gFailures += RunSceneTrailRingTests();
     gFailures += RunStageOnceTests();
+    gFailures += RunSceneIntentTests();
     gFailures += RunWalkInTests();
     gFailures += RunWalkGuardTests();
     gFailures += RunSoundPlaceTests();

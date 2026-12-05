@@ -1230,7 +1230,11 @@ struct LookAuditLimits {
     double settleHoldS = 0.2;
     double turnDegPerS = 45.0;
     double graceS = 0.5;
-    double driftS = 1.0;
+    double driftS = 1.0;             // a look never on the eyes, past offDeg this long after its turn's time: off
+    // A face on the eyes that the person's own performance then turns away while the look holds: gaze aversion, part of how people
+    // speak (a glance at a console, a turn in thought), drifted only when it stays away this long (the owner, 2026-12-04: "make sure
+    // we don't go too wild with the ruleset"; the five such findings of 2026-12-03/04 lasted 1.1 to 4.5 s).
+    double aversionS = 5.0;
     double minProgress = 0.5;
     double gapS = 0.5;
     std::size_t maxLooks = 64;

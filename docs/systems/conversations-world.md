@@ -271,8 +271,19 @@ a lane brief. This file is the long form behind it.
   section 13: a record caught a turn wherever it was, Miranda 38 or 75 degrees by the staging): one core for the three games,
   `cw::LookAuditSample` at the audit's 10 Hz follows each look meant for the player from its first sample to its last and judges
   it settled, slow (from past 35 degrees, on the eyes later than its turn's time: 0.5 s plus the turn at 45 deg/s), drifted (on,
-  then past 35 degrees for a second while it held), off (never on: past 35 degrees for a second after its turn's time, or less
+  then past 35 degrees for `aversionS` 5 s while it held: shorter is the person's own gaze aversion, a glance at a console or a turn
+  in thought, since 2026-12-04; it was a second), off (never on: past 35 degrees for a second after its turn's time, or less
   than half its turn made in that time), near (within 35, never within 20) or short (ended in its turn's time, or still turning);
+  **only looks owed to the player** (`cw::LookOwedToPlayer`, the owner's 2026-12-04 caution "make sure we don't go too wild with
+  the ruleset"): the speaker's and the one spoken to, a bystander's only within `worldGlanceDeg`'s 70 degrees of its body's facing
+  (its body never turns: Jacob looking at Shepard from 95 degrees off his), never one **the scene faces to another of its people**
+  (`cw::AddressesAnother`: the scene's own facing for the person points within 30 degrees at another of the scene's people, up to
+  30 m, and the player's drawn eyes and Shepard's mark both lie more than 60 degrees off it; Udina before the Council, whose lines
+  the game gives the player as their listener: the sequels by the stage's last facing for the person, `AddressesAnotherNow`, which
+  also holds the re-face for the player and the speaker-behind rule for him; ME1 in staged scenes, whose bodies keep the stage's
+  facings; the records' `addressesAnother`, `scene_audit.addresses_another` its twin), and never one past 30 m from the eyes (the
+  Illusive Man's pawn in his own set while the player sees his hologram); `speaker-behind` is `cw::SpeakerBehind` (120 degrees
+  from where the player faces, not within 1.5 m of the eyes, where ME3's owners stood in all 29 of its plays: research/117);
   the records' and the summary's `looks`,
   `scene_audit`'s `face-off-you` (off, drifted) and `face-slow` (minor), the baseline's `looksOff` count, and a staging note beside a
   regression whose people stood elsewhere than in the baseline's play; "behind" against the facing the scene gave, without the
@@ -846,7 +857,15 @@ places from the files: Shepard's mark is the stage's `Node1` (the scanner's `sta
 ME3's from the stage's own mesh component since research/115, before which its mark was the stage place or 1 m before it when
 its owner stood on it), the people their speaker tags' pawns (the scanner's `pawn`
 records) on the stage's nodes in the list's order (ME2, ME3) or where the level stands them (ME1), the squad beside the player.
-It predicts `too-close`, `speaker-hidden`, `in-a-line`, `doorway`, `unreachable`, the census's `walk-out` and the opening's `cut`;
+It predicts `too-close`, `speaker-hidden`, `in-a-line`, `doorway`, `unreachable`, the census's `walk-out` and the opening's `cut`,
+and since 2026-12-04 `face-off-you` and `speaker-behind` by **the scene-intent model** (`core/vr/SceneIntent`,
+[research/117](../../research/117-offline-gap.md) section 5): who can turn and who the circle walks (`cw::MobilityOf`, `TurnsBody`,
+`JoinsCircle`: standing, seated, lying, fixed), whom a look is owed to (`cw::LookOwedToPlayer`, `cw::AddressesAnother`, within 30 m),
+where a face ends up (`cw::ExpectedFaceOffDeg`: the attention rule, then the neck's 85 degrees, fitted to the stance records) and
+`cw::SpeakerBehind` (not within 1.5 m), the same functions the live audits use. `--intent <compositions.jsonl>` feeds it the
+composition census's facings and seats (opt-in: it raised false alarms while the player's place is guessed). Research/117 is why
+the ledger misses what the game shows, by cause (`tools/offline-gap.py`): the player's engage place first. The ledger runs the
+newest `mevr-scene-predict` of `build`, `build-mono`, `build-trilogy`;
 ctest `mevr-scene-predict` (`tests/ScenePredictTests.py`). **The sequels' live audit** (`AuditStep` in `game/SequelConversationWorld`,
 ME1's `StepAudit` rules and thresholds, records on or off): `conversation world: audit: <rule>: ...` as a rule trips, and at each
 held conversation's end `conversation world: summary {..., "opening", "markM", "cuts", "playerWalkedM", "audit": {...}}` with ME1's

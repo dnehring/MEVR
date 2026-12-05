@@ -105,13 +105,13 @@ bool FacingForAnotherPlace(Vec3 const& standsAt, Vec3 const& stageAt, StageOnceL
     return limits.on && Flat(standsAt, stageAt) > limits.keepUnits;
 }
 
-int PointedAt(Vec3 const& from, double yawDeg, std::span<Vec3 const> candidates, double maxDeg) {
+int PointedAt(Vec3 const& from, double yawDeg, std::span<Vec3 const> candidates, double maxDeg, double reachUnits) {
     constexpr double kDegPerRad = 180.0 / 3.14159265358979323846;
     int best = -1;
     double bestOff = maxDeg;
     for (std::size_t i = 0; i < candidates.size(); ++i) {
         double const d = Flat(candidates[i], from);
-        if (d < 30.0 || d > 1500.0) continue;
+        if (d < 30.0 || d > reachUnits) continue;
         double const bearing = std::atan2(candidates[i].y - from.y, candidates[i].x - from.x) * kDegPerRad;
         double const off = std::abs(std::remainder(bearing - yawDeg, 360.0));
         if (off < bestOff) {
@@ -120,6 +120,24 @@ int PointedAt(Vec3 const& from, double yawDeg, std::span<Vec3 const> candidates,
         }
     }
     return best;
+}
+
+bool AddressesAnother(Vec3 const& from, double sceneYawDeg, std::span<Vec3 const> playerAt, std::span<Vec3 const> others,
+    double maxDeg, double awayDeg, double reachUnits) {
+    if (PointedAt(from, sceneYawDeg, others, maxDeg, reachUnits) < 0) return false;
+    constexpr double kDegPerRad = 180.0 / 3.14159265358979323846;
+    for (Vec3 const& p : playerAt) {
+        if (Flat(p, from) < 30.0) continue;  // (standing on the person: no bearing)
+        double const bearing = std::atan2(p.y - from.y, p.x - from.x) * kDegPerRad;
+        if (std::abs(std::remainder(bearing - sceneYawDeg, 360.0)) <= awayDeg) return false;
+    }
+    return true;
+}
+
+bool LookOwedToPlayer(bool bystander, double playerOffBodyDeg, bool addressesAnother, double distanceUnits, double glanceDeg,
+    double reachUnits) {
+    if (addressesAnother || distanceUnits > reachUnits) return false;
+    return !bystander || std::abs(playerOffBodyDeg) <= glanceDeg;
 }
 
 bool WalkPassesPlayer(Vec3 const& from, Vec3 const& to, Vec3 const& eyes, Vec3 const& walkVelocity, double clearUnits, double aheadS) {

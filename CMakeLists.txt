@@ -517,6 +517,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/SceneContinuity.hpp
     src/core/vr/SceneTrailRing.cpp
     src/core/vr/SceneTrailRing.hpp
+    src/core/vr/SceneIntent.cpp
+    src/core/vr/SceneIntent.hpp
     src/core/vr/StageOnce.cpp
     src/core/vr/StageOnce.hpp
     src/core/vr/WalkIn.cpp
@@ -1802,6 +1804,8 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/SceneTrailRing.cpp
         tests/StageOnceTests.cpp
         src/core/vr/StageOnce.cpp
+        tests/SceneIntentTests.cpp
+        src/core/vr/SceneIntent.cpp
         tests/WalkInTests.cpp
         src/core/vr/WalkIn.cpp
         tests/WalkGuardTests.cpp
@@ -2360,6 +2364,8 @@ if (MEVR_BUILD_TESTS)
         tools/scene-predict/Main.cpp
         src/core/Json.cpp
         src/core/vr/ConversationWorld.cpp
+        src/core/vr/SceneIntent.cpp
+        src/core/vr/StageOnce.cpp
     )
     target_include_directories(mevr-scene-predict PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(mevr-scene-predict PRIVATE OpenXR::headers)

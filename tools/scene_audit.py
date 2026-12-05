@@ -17,6 +17,8 @@ LOOK_AWAY_M = 0.5      # ... this far: the eyes stand-in should have taken the l
 SETTLE_S = 1.5         # after a scene's start or a dip, the view and Shepard's mesh settle this long before the gap counts
 FACE_OFF_DEG = 35.0    # a face meant for the player this far off his eyes, two records running: a finding
 BEHIND_DEG = 120.0     # someone speaking to the player this far from where his body faces: he has to turn round
+BEHIND_NEAR_UNITS = 150.0  # ... unless this near the eyes, where a bearing means nothing (cw::FaceLimits::behindNearUnits; research/117:
+                          # all 29 of ME3's plays with it were the owner 0.4-1.4 m away)
 TOO_CLOSE_M = 0.5      # a person's centre this near the eyes
 SQUAD_BEHIND_DEG = 150.0
 WALK_PAUSES = 4        # a scripted walk that paused this often: the player's pace and the walk's do not match
@@ -401,6 +403,59 @@ def meant_for_you(p):
     return target in ('Shepard', 'you') or target.startswith('BioLookAtTarget')
 
 
+GLANCE_DEG = 70.0          # cw::LookOwedToPlayer's glanceDeg (ME1's worldGlanceDeg): a bystander's head reaches this far, its body never turns
+ADDRESS_TARGET_DEG = 30.0  # cw::AddressesAnother's maxDeg (worldStageOnceTargetDeg): the facing points at whoever is within this of its ray
+ADDRESS_AWAY_DEG = 60.0    # ... and the player (his eyes, Shepard's mark) lies further than this off it
+ADDRESS_REACH_UNITS = 3000.0  # ... up to this far (the Council on its platforms 16.5 m from Udina)
+FACE_REACH_UNITS = 3000.0  # cw::LookOwedToPlayer's reachUnits: a person farther from the eyes is in no face-to-face exchange (the
+                          # Illusive Man's pawn 283 m away in his own set while the player sees his hologram: profre_illusive_d)
+AVERSION_S = 5.0          # cw::LookAuditLimits::aversionS: a face on the eyes, then turned away by the person's own performance for
+                          # less than this, is gaze aversion, not drifted (records before 2026-12-04 judged it at 1 s)
+
+
+def _yaw_off(frm, to, yaw):
+    return abs((math.degrees(math.atan2(to[1] - frm[1], to[0] - frm[0])) - yaw + 180) % 360 - 180)
+
+
+def addresses_another(st, p):
+    """cw::AddressesAnother's twin (the owner, 2026-12-04: Udina before the Council "is supposed to talk to the council instead of me"):
+    the scene faces p to another of its people, away from the player, whatever the game names the line's listener. The mod's own word
+    when the record has it (`addressesAnother`, the sequels since 2026-12-04); else, in a staged scene (whose bodies keep its facings: no
+    re-face for the player there), by p's body facing."""
+    if 'addressesAnother' in p:
+        return bool(p['addressesAnother'])
+    if not st.get('staged') or p.get('yaw') is None or not p.get('at'):
+        return False
+    frm = p['at']
+    others = [o['at'] for o in st['people'] if o is not p and not o.get('shepard') and not o.get('hidden') and o.get('at')]
+    best = None
+    for o in others:
+        d = math.dist(o[:2], frm[:2])
+        if 30.0 <= d <= ADDRESS_REACH_UNITS and _yaw_off(frm, o, p['yaw']) < (best if best is not None else ADDRESS_TARGET_DEG):
+            best = _yaw_off(frm, o, p['yaw'])
+    if best is None:
+        return False
+    player = [st['player'].get('eyes') or st['player']['at']]
+    player += [s.get('start') or s.get('at') for s in st['people'] if s.get('shepard') and (s.get('start') or s.get('at'))]
+    return all(math.dist(q[:2], frm[:2]) < 30.0 or _yaw_off(frm, q, p['yaw']) > ADDRESS_AWAY_DEG for q in player)
+
+
+def owed_look(st, p, at_player=None):
+    """cw::LookOwedToPlayer's twin: a look at the player (meant_for_you, or `at_player`: the mod's per-look list says so) owed to him:
+    the speaker's or the one spoken to (unless the scene faces it to another, addresses_another), a bystander's only within GLANCE_DEG
+    of its body's facing (its body never turns). face-off-you judges these only."""
+    if not (meant_for_you(p) if at_player is None else at_player):
+        return False
+    eyes = st['player'].get('eyes') or st['player']['at']
+    if p.get('at') and math.dist(p['at'][:2], eyes[:2]) > FACE_REACH_UNITS:
+        return False
+    if p.get('role') in ('speaker', 'listener'):
+        return not addresses_another(st, p)
+    if p.get('yaw') is None or not p.get('at'):
+        return True
+    return _yaw_off(p['at'], eyes, p['yaw']) <= GLANCE_DEG
+
+
 def bearing_off(st, p):
     """Degrees between the facing the scene gave the player (the held yaw without his own right-stick turns, `turnedDeg`: a
     speaker behind a player who turned away is his choice, not the composition's) and the bearing from his eyes to p."""
@@ -650,11 +705,19 @@ def look_findings(records):
     out = []
     for look in looks['list']:
         verdict, who = look.get('verdict'), look.get('who') or '?'
+        if verdict == 'drifted' and look.get('driftS', 0.0) < AVERSION_S:
+            continue  # (gaze aversion: records before 2026-12-04 called it drifted)
         if verdict not in ('off', 'drifted', 'slow') or face_axis_unknown(who, records) \
                 or lying_at(who, records, look.get('startS', 0.0) + look.get('durationS', 0.0) / 2):
             continue
-        who = person_name(who, records)   # the name the records' own findings give, so the two kinds read alike
         st = record_at(records, look.get('startS', 0.0))
+        # (Records before 2026-12-04 listed every look at the player: one not owed to him, a bystander's past a glance or one the scene
+        # faces to another, is left out, owed_look.)
+        named = person_name(who, records)   # the name the records' own findings give, so the two kinds read alike
+        p = next((q for q in st['people'] if q.get('name') in (who, named) or q.get('id') == who), None)
+        if p is not None and not owed_look(st, p, at_player=True):
+            continue
+        who = named
         span = f"a look at {look.get('startS', 0):.1f} s from {look.get('fromDeg', 0):.0f} deg off the eyes"
         if verdict == 'off' and look.get('awayS', 0) >= 1.0:
             out.append(('face-off-you', st, who, f"{span}: past 35 deg for {look.get('awayS', 0):.1f} s after its turn's "
@@ -738,14 +801,15 @@ def findings(records):
             target = (p.get('gameLook') or {}).get('target')
             if ok and target == 'Shepard' and gap is not None and gap >= LOOK_AWAY_M:
                 add('look-at-body', st, p['name'], f"its look target is Shepard with his head {gap:.2f} m from the eyes")
-            if not per_look and ok and meant_for_you(p) and face.get('toYouDeg') is not None and face['toYouDeg'] > FACE_OFF_DEG \
+            if not per_look and ok and owed_look(st, p) and face.get('toYouDeg') is not None and face['toYouDeg'] > FACE_OFF_DEG \
                     and not face_axis_unknown(p['name'], records):
                 off_run[p['name']] = off_run.get(p['name'], 0) + 1
                 if off_run[p['name']] >= 2:
                     add('face-off-you', st, p['name'], f"{face['toYouDeg']:.0f} deg off the eyes")
             else:
                 off_run[p['name']] = 0
-            if ok and p.get('role') == 'speaker' and meant_for_you(p) and bearing_off(st, p) > BEHIND_DEG:
+            if ok and p.get('role') == 'speaker' and meant_for_you(p) and not addresses_another(st, p) and bearing_off(st, p) > BEHIND_DEG \
+                    and math.dist(p['at'][:2], (player.get('eyes') or player['at'])[:2]) >= BEHIND_NEAR_UNITS:
                 behind_run[p['name']] = behind_run.get(p['name'], 0) + 1
                 if behind_run[p['name']] >= 2:
                     add('speaker-behind', st, p['name'], f"{bearing_off(st, p):.0f} deg from where the player faces")
@@ -858,7 +922,8 @@ def numbers(records):
         out['faceOffMedianDeg'] = offs[len(offs) // 2] if offs else None
     else:
         out['looksJudged'] = len(judged)
-        out['looksOff'] = sum(1 for look in judged if look.get('verdict') in ('off', 'drifted'))
+        out['looksOff'] = sum(1 for look in judged if look.get('verdict') == 'off' or
+                              (look.get('verdict') == 'drifted' and look.get('driftS', 0.0) >= AVERSION_S))
         out['looksSlow'] = sum(1 for look in judged if look.get('verdict') == 'slow')
     return out
 

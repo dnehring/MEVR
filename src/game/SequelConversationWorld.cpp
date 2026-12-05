@@ -17,6 +17,7 @@
 #include "core/vr/ConversationWorld.hpp"
 #include "core/vr/HostView.hpp"
 #include "core/vr/SceneContinuity.hpp"
+#include "core/vr/SceneIntent.hpp"
 #include "core/vr/SceneTrailRing.hpp"
 #include "core/vr/StageOnce.hpp"
 #include "core/vr/WalkIn.hpp"
@@ -2233,6 +2234,8 @@ std::string WriteStance(std::string const& tag, bool moment) {
         std::optional<ik::Vec3> const head = isShepard ? shepHead : pose ? std::optional<ik::Vec3>(pose->at) : std::nullopt;
         std::string const role = actor == speaker ? "speaker" : actor == listener ? "listener" : "bystander";
         LookNow const look = isShepard ? LookNow{} : LookOf(actor);
+        // Whom the scene composed it to address when that is another of its people (AddressesAnotherNow; scene_audit's `addresses`).
+        bool const toAnother = !isShepard && !moment && AddressesAnotherNow(actor, *at, pawn, ConversationPlayer(conversation));
         std::string heading = "null";
         if (pose && !isShepard) {
             ik::Vec3 const f = pose->axis[kFaceAxis];
@@ -2265,12 +2268,13 @@ std::string WriteStance(std::string const& tag, bool moment) {
         people += std::format("{}\n  {{\"name\": \"{}\", \"id\": \"{}\", \"at\": {}, \"yaw\": {:.0f}, \"head\": {}, \"start\": {}, "
                               "\"role\": \"{}\", \"owner\": {}, \"squad\": {}, \"shepard\": {}, \"hidden\": {}, \"walks\": {}, "
                               "\"walk\": {}, \"held\": null, \"looksAt\": \"\", \"face\": {}, \"gameLook\": {}, \"inSight\": {}, "
-                              "\"drawnAgoS\": {}}}",
+                              "\"drawnAgoS\": {}, \"addressesAnother\": {}}}",
             people.empty() ? "" : ",", JsonText(DisplayName(actor, pawn)), JsonText(ShortName(actor)), P3(V(*at)), YawDeg(*rot),
             head ? P3(*head) : std::string("null"), P3(V(*at)), role, actor == owner ? "true" : "false", IsSquad(actor) ? "true" : "false",
             isShepard ? "true" : "false", gActorHiddenRead.ReadBool(actor).value_or(false) ? "true" : "false",
             !isShepard && CircleCanWalk(actor) ? "true" : "false", isShepard ? std::string("null") : CircleWalkJson(actor), heading, gameLook,
-            inSight ? "true" : "false", drawnAgo ? std::format("{:.2f}", std::min(*drawnAgo, 600.0)) : std::string("null"));
+            inSight ? "true" : "false", drawnAgo ? std::format("{:.2f}", std::min(*drawnAgo, 600.0)) : std::string("null"),
+            toAnother ? "true" : "false");
     }
     std::string others;
     int listed = 0;
@@ -2549,24 +2553,36 @@ void AuditStep(ue3::Object* controller, ue3::Object* pawn, std::vector<ue3::Obje
                 }
             }
         }
-        if (actor == speaker && (listener == pawn || listener == conversationPlayer || listener == nullptr)) {
+        if (actor == speaker && (listener == pawn || listener == conversationPlayer || listener == nullptr) &&
+            !AddressesAnotherNow(actor, *place, pawn, conversationPlayer)) {
             double const off = std::abs(std::remainder(std::atan2(place->y - eyes.y, place->x - eyes.x) * (180.0 / 3.14159265358979323846) - holdYaw, 360.0));
-            if (off >= 120.0) {
+            if (cw::SpeakerBehind({eyes.x, eyes.y, eyes.z}, holdYaw, {place->x, place->y, place->z})) {  // (research/117: not within 1.5 m)
                 gAudit.speakerBehindS += dt;
                 if (gAudit.speakerBehindS >= 1.0) trip("speaker-behind", std::format("{} speaks to the player {:.0f} deg from where his body faces", name, off));
             }
         }
         LookNow const look = LookOf(actor);
         bool const atShepard = look.target != nullptr && (look.target == pawn || look.target == conversationPlayer);
-        bool const meant = atShepard || (look.target != nullptr && look.target == eyesTarget);
+        bool const atPlayer = atShepard || (look.target != nullptr && look.target == eyesTarget);
+        // Owed to the player (cw::LookOwedToPlayer, the owner's 2026-12-04 caution): the speaker's or the one spoken to, a bystander's
+        // only within a glance of its body's facing, never one the scene faces to another of its people (AddressesAnotherNow).
+        bool meant = false;
+        if (atPlayer) {
+            auto const rot = player::Rotation(actor);
+            double const offBody = rot ? std::abs(std::remainder(std::atan2(eyes.y - place->y, eyes.x - place->x) * (180.0 / 3.14159265358979323846) -
+                YawDeg(*rot), 360.0)) : 0.0;
+            meant = cw::LookOwedToPlayer(actor != speaker && actor != listener, offBody,
+                actor == speaker || actor == listener ? AddressesAnotherNow(actor, *place, pawn, conversationPlayer) : false,
+                std::hypot(eyes.x - place->x, eyes.y - place->y));
+        }
         looks.push_back({reinterpret_cast<std::uintptr_t>(actor), name, meant,
             pose ? std::optional<double>(AngleDeg(pose->axis[kFaceAxis], eyes - pose->at)) : std::nullopt});
-        if (!meant) continue;
+        if (!atPlayer) continue;
         if (atShepard && gap >= 50.0) {
             gAudit.lookAtBodyS += dt;
             if (gAudit.lookAtBodyS >= 0.3) trip("look-at-body", std::format("{}'s look target is Shepard with his head {:.2f} m from the player's eyes", name, gap / 100.0));
         }
-        if (pose) {
+        if (pose && meant) {
             double const off = *looks.back().offDeg;
             SceneAudit::Face& f = gAudit.faces[actor];
             f.sum += off;
