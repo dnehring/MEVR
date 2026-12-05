@@ -322,7 +322,7 @@ try {
     & $back { Steer-Note ('triggers back: ' + (Steer-Ask 'mevr convo walktriggers auto').Trim()) }
     & $back { Steer-Note ('world back: ' + (Steer-Ask 'mevr convo world auto').Trim()) }
     if ($StandEye -gt 0) { Start-Sleep -Milliseconds 500; & $back { Steer-Stop } }
-    $lines = @(ReadLines $log | Select-Object -Skip $from | Select-String 'conversation world: (walk:|conversation \d+ \(|conversation \d+: (opening|the stick|the walk)|moment \d+: (the stick|the walk|a matinee)|scene \d+: the walk|the test stick|conversation \d+: .*after|conversation \d+: .*: on the 3D screen|moment \d+: .* after)') |
+    $lines = @(ReadLines $log | Select-Object -Skip $from | Select-String 'conversation world: (walk:|conversation \d+ \(|conversation \d+: (opening|the stick|the walk|overheard)|moment \d+: (the stick|the walk|a matinee)|scene \d+: the walk|the test stick|conversation \d+: .*after|conversation \d+: .*: on the 3D screen|moment \d+: .* after)') |
         ForEach-Object { $_.Line }
     Set-Content -LiteralPath (Join-Path $out 'walk.txt') -Value $lines -Encoding utf8
     # The scene's final mode (lane RUNS2): the begin line says `shown in the world` before the presence rules at the opening ran,

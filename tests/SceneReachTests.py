@@ -149,6 +149,12 @@ check(loaded and not loaded['world'], 'a load\'s 3D screen at the begin')
 pick = reach.final_mode(['conversation world: conversation 2 (BioConversation z_d.z_dlg) begins: shown in the world, first person'] + log, 'tst_a')
 check(pick and pick['serial'] == '7' and not pick['world'], f'the named conversation: {pick}')
 check(reach.final_mode(['nothing here']) is None, 'nothing began: None')
+held_for = ('conversation world: conversation 2 (BioConversation g_a_D.g_a_dlg) begins: none of its lines acts on the player (the '
+            'presence table): held for the presence rules at the opening (worldNoPlace = presence: ...)')
+over = reach.final_mode([held_for, 'conversation world: conversation 2: overheard where the player stands (a conversation that never '
+                         'places Shepard, worldNoPlace = presence; the nearest shown 2.0 m away, in sight)'])
+check(over and over['world'], f'a presence-table scene overheard: in the world: {over}')
+check(not reach.final_mode([held_for])['world'], 'a presence-table scene not overheard: not in the world')
 
 print('scene-reach tests:', 'FAILED %d' % len(failures) if failures else 'all passed')
 sys.exit(1 if failures else 0)

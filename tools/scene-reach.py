@@ -779,6 +779,8 @@ def tally_cmd(argv):
 
 BEGINS = re.compile(r'conversation world: conversation (\d+) \((.+?)\) begins: (.+)$')
 SCREEN_AFTER = re.compile(r'conversation world: conversation (\d+): (.*): (on the 3D screen.*)$')
+# A presence-table scene held for the presence rules (worldNoPlace = presence) that they keep in the world.
+OVERHEARD = re.compile(r'conversation world: conversation (\d+): overheard where the player stands')
 LOG_CLOCK = re.compile(r'^\[(\d\d):(\d\d):(\d\d)\.\d+\]')
 
 
@@ -802,6 +804,9 @@ def final_mode(lines, conversation=''):
         if began and s and s.group(1) == began['serial'] and 'shown in the world' in began['mode']:
             why = s.group(2).split(' (')[0]
             began['mode'] = f'on the 3D screen after its begin ({why})'
+        o = OVERHEARD.search(line)
+        if began and o and o.group(1) == began['serial'] and 'held for the presence rules' in began['mode']:
+            began['mode'] = 'shown in the world (overheard where the player stands: worldNoPlace = presence)'
     if began:
         began['world'] = 'shown in the world' in began['mode']
     return began
