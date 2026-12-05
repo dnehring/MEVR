@@ -108,23 +108,74 @@ def to_wsl(path: Path) -> str:
 ARDY_FPS = 20.0  # Core's frame rate (its npz says so; the path constraint is written per frame before there is one)
 
 
-def path_constraint(speed, duration, ramp, fps=ARDY_FPS):
-    """ARDY's root path constraint (its constraints.py 'root2d'): the root on the ground (x, z in metres, ARDY's Y-up frame)
-    at every frame along +Z, ARDY's start facing, easing from standing to `speed` m/s over `ramp` seconds (0 m/s: stay on
-    the spot), facing +Z throughout (heading 0 = +Z: atan2 of the hips' z over -x, its motion_rep/tools.py). Without one
-    ARDY's runs run 2-3 s and then stop whatever the prompt says, and drift off the line."""
+def path_frames(speed, duration, ramp, radius=0.0, fps=ARDY_FPS):
+    """The path per frame: distance s along it (m), its ground point (x, z) and its heading (radians; 0 = +Z, positive turns
+    toward +X, her left: heading = atan2 of the hips' z over -x, ARDY's motion_rep/tools.py, with the right hip at -X).
+    Eases from standing to `speed` over `ramp` seconds; `radius` > 0 an arc to her left, < 0 to her right, 0 straight."""
     import numpy as np
     n = int(round(duration * fps))
     t = np.arange(n) / fps
     if ramp > 0:  # s(t) = v (t - ramp/2) after the ramp, a smooth (quadratic) start before it
-        z = np.where(t < ramp, speed * t * t / (2 * ramp), speed * (t - ramp / 2))
+        dist = np.where(t < ramp, speed * t * t / (2 * ramp), speed * (t - ramp / 2))
     else:
-        z = speed * t
-    return [{"type": "root2d", "frame_indices": list(range(n)), "root_2d": [[0.0, float(v)] for v in z],
-             "global_root_heading": [0.0] * n}]
+        dist = speed * t
+    if radius == 0:
+        return dist, np.stack([np.zeros(n), dist], axis=1), np.zeros(n)
+    theta = dist / radius
+    return dist, np.stack([radius * (1 - np.cos(theta)), radius * np.sin(theta)], axis=1), theta
+
+
+def path_constraint(speed, duration, ramp, radius=0.0, fps=ARDY_FPS):
+    """ARDY's root path constraint (its constraints.py 'root2d'): the root on the ground (x, z in metres, ARDY's Y-up frame)
+    at every frame along the path (path_frames), facing along it. Without one ARDY's runs run 2-3 s and then stop whatever
+    the prompt says, and drift off the line."""
+    _, xz, heading = path_frames(speed, duration, ramp, radius, fps)
+    n = len(xz)
+    return [{"type": "root2d", "frame_indices": list(range(n)), "root_2d": [[float(x), float(z)] for x, z in xz],
+             "global_root_heading": [float(h) for h in heading]}]
+
+
+def straighten(npz, speed, duration, ramp, radius):
+    """A turning motion carried into its path's own frame: every frame turned by minus the path's heading about the path's
+    point and laid along +Z at its distance, so an arc becomes a straight run that keeps the turn's body (the lean, the
+    inside foot crossing, the head into the turn) and loops like any straight one; the game turns the character at
+    speed / radius. The raw motion stays beside it as <name>.raw.npz. Feet planted in this frame slide by the turn while
+    down (a foot 15 cm off the path, a quarter second down, 1 rad/s: about 4 cm)."""
+    import numpy as np
+    raw = npz.with_suffix(".raw.npz")
+    os.replace(npz, raw)
+    with np.load(raw, allow_pickle=True) as z:
+        d = {k: z[k] for k in z.files}
+    T = len(d["posed_joints"])
+    dist, xz, heading = path_frames(speed, duration, ramp, radius, float(d["fps"]))
+    dist, xz, heading = dist[:T], xz[:T], heading[:T]
+    c, s_ = np.cos(heading), np.sin(heading)
+    # Rotation about Y by -heading (ARDY's Y up): x' = c x - s z, z' = s x + c z turns the facing (sin h, cos h) onto +Z.
+    Ry = np.zeros((T, 3, 3)); Ry[:, 0, 0] = c; Ry[:, 0, 2] = -s_; Ry[:, 1, 1] = 1; Ry[:, 2, 0] = s_; Ry[:, 2, 2] = c
+    point = np.stack([xz[:, 0], np.zeros(T), xz[:, 1]], axis=1)
+    along = np.stack([np.zeros(T), np.zeros(T), dist], axis=1)
+
+    def move(p):  # positions (T, ..., 3)
+        q = p - point.reshape((T,) + (1,) * (p.ndim - 2) + (3,))
+        q = np.einsum("tij,t...j->t...i", Ry, q)
+        return q + along.reshape((T,) + (1,) * (p.ndim - 2) + (3,))
+    d["posed_joints"] = move(d["posed_joints"])
+    for k in ("root_positions", "smooth_root_pos"):
+        if k in d:
+            d[k] = move(d[k][:, None, :])[:, 0, :]
+    d["global_rot_mats"] = np.einsum("tij,tkjl->tkil", Ry, d["global_rot_mats"])
+    L = d["local_rot_mats"].copy(); L[:, 0] = np.einsum("tij,tjl->til", Ry, L[:, 0]); d["local_rot_mats"] = L
+    if "global_root_heading" in d:
+        h = np.arctan2(d["global_root_heading"][:, 1], d["global_root_heading"][:, 0]) - heading
+        d["global_root_heading"] = np.stack([np.cos(h), np.sin(h)], axis=1)
+    np.savez(npz, **d)
+    return {"radiusM": radius, "turnDegPerS": float(np.degrees(speed / radius)), "side": "left" if radius > 0 else "right"}
 
 
 def cmd_generate(a) -> int:
+    if "." in a.name:  # with_suffix and generate.py's --output read "arc-L1.5" as "arc-L1" with the extension ".5"
+        print(f"a motion's name can't hold a dot ({a.name!r}: write 1p5 for 1.5)", file=sys.stderr)
+        return 2
     out = clip_dir(a.name)
     stem = out / a.name
     npz = stem.with_suffix(".npz")
@@ -136,7 +187,7 @@ def cmd_generate(a) -> int:
     extra = (f"--diffusion_steps {a.steps} " if a.steps else "") + (f"--cfg_weight {a.cfg} " if a.cfg else "")
     path = None
     if a.path is not None:
-        path = path_constraint(a.path, a.duration, a.path_ramp)
+        path = path_constraint(a.path, a.duration, a.path_ramp, a.curve)
         constraints = out / "constraints.json"
         constraints.write_text(json.dumps(path), encoding="utf-8")
         extra += f"--constraints {to_wsl(constraints)} "
@@ -149,7 +200,8 @@ def cmd_generate(a) -> int:
     env["ARDY_PROMPT"] = a.prompt  # through the environment: bash never word-splits the prompt
     env["WSLENV"] = "ARDY_PROMPT/u" + (":" + env["WSLENV"] if env.get("WSLENV") else "")
     print(f"ARDY {a.model}: {a.duration} s, seed {a.seed}, {samples} sample(s)"
-          + (f", path {a.path} m/s" if path else "") + f": {a.prompt!r}")
+          + (f", path {a.path} m/s" if path else "") + (f", curve radius {a.curve} m" if path and a.curve else "")
+          + f": {a.prompt!r}")
     proc = subprocess.run(["wsl", "-d", ARDY_WSL_DISTRO, "--", "bash", "-lc", cmd], env=env, text=True,
                           capture_output=True, encoding="utf-8", errors="replace")
     # One sample: <stem>.npz; several: a folder <stem>/ holding <name>_00.npz ... (generate.py's --output), each moved to
@@ -161,7 +213,7 @@ def cmd_generate(a) -> int:
         return 1
     meta = {"generator": "ARDY", "model": ARDY_MODELS.get(a.model, a.model), "license": ARDY_LICENSE, "prompt": a.prompt,
             "seed": a.seed, "duration": a.duration, "steps": a.steps, "cfg": a.cfg,
-            "path": None if path is None else {"speed": a.path, "ramp": a.path_ramp},
+            "path": None if path is None else {"speed": a.path, "ramp": a.path_ramp, "curveRadiusM": a.curve},
             "generated": datetime.datetime.now().isoformat(timespec="seconds")}
     rc = 0
     scores = []
@@ -169,7 +221,8 @@ def cmd_generate(a) -> int:
         dst = clip_dir(n) / (n + ".npz")
         if m != dst:
             os.replace(m, dst)
-        (clip_dir(n) / "generate.json").write_text(json.dumps(dict(meta, sample=i), indent=2), encoding="utf-8")
+        turn = straighten(dst, a.path, a.duration, a.path_ramp, a.curve) if path and a.curve else None
+        (clip_dir(n) / "generate.json").write_text(json.dumps(dict(meta, sample=i, turn=turn), indent=2), encoding="utf-8")
         print(f"-> {dst}")
         rc |= cmd_metrics(argparse.Namespace(npz=str(dst), name=None))
         scores.append((n, motion_score(dst, a.path)))
@@ -893,7 +946,7 @@ PLANT_EASE = 1  # frames each side of a contact span over which the pin fades in
 PLANT_HEIGHT, PLANT_SLOW = 4.0, 0.35  # our own footfall test: toe within 4 cm of its lowest, slower than 35% of the body
 
 
-def plant_feet(frames, contacts, names, parents, pos):
+def plant_feet(frames, contacts, names, parents, pos, radius=0.0):
     """Holds each foot still on the ground while it is down, on this skeleton's own legs: the retarget scales the hips 1.26
     for Miranda, so a stride that didn't slide on ARDY's legs slides on hers. Down: ARDY's foot_contacts (left heel, left toe,
     right heel, right toe; 2-4 frames a footfall) or our own test (the toe within PLANT_HEIGHT of its lowest, slower than
@@ -902,10 +955,38 @@ def plant_feet(frames, contacts, names, parents, pos):
     mid-footfall, on the ground plane only (the heel rolls up and the toe pushes as animated; pinning heel then toe made the
     foot jump between two targets), faded over PLANT_EASE frames each side. The leg reaches it by two-bone IK (the knee
     bending its own way, the foot keeping its world orientation). Returns the slide before and after (cm per frame while
-    down) and the IK's worst miss."""
+    down) and the IK's worst miss. `radius` (game units, + to her left): the clip is a straightened arc (generate --curve),
+    so a footfall is held still on the arc the game will run her along, not in the straightened frame, where a planted
+    foot turns with the body (about 7 cm a footfall at 115 degrees a second)."""
     import numpy as np
     N = len(frames) - 1
     travel = np.array(frames[N]["root"]) - np.array(frames[0]["root"])
+    o = np.array(frames[0]["root"], dtype=float); o[2] = 0.0
+    u = travel.copy(); u[2] = 0.0; u = u / max(np.linalg.norm(u), 1e-9)
+    side = np.cross(u, [0.0, 0.0, 1.0])               # her left (UE: X forward, Y right, Z up)
+    k = 1.0 if radius >= 0 else -1.0
+
+    def bend(q):  # straightened frame -> the arc: distance along u becomes the angle s / radius about the centre
+        if radius == 0:
+            return q
+        d = q - o
+        s_, lat = float(np.dot(d, u)), float(np.dot(d, side))
+        th = s_ / radius
+        c = o + radius * side
+        w = c + (radius - lat) * (-side * np.cos(th) + u * np.sin(th))
+        w[2] = q[2]
+        return w
+
+    def unbend(w):
+        if radius == 0:
+            return w
+        c = o + radius * side
+        d = w - c; d[2] = 0.0
+        th = np.arctan2(k * np.dot(d, u), -k * np.dot(d, side))
+        lat = radius - k * np.linalg.norm(d)
+        q = o + th * radius * u + lat * side
+        q[2] = w[2]
+        return q
     index = {n: i for i, n in enumerate(names)}
     poses = [_world(names, parents, pos, f) for f in frames[:N]]
     legs = {"Left": ("LeftHip", "LeftKnee", "LeftAnkle", "LeftToe", 0, 1), "Right": ("RightHip", "RightKnee", "RightAnkle",
@@ -944,17 +1025,18 @@ def plant_feet(frames, contacts, names, parents, pos):
         spans_of[s] = spans
         slide = []
         for j, e in spans:
-            target = at((j + e) // 2, toe)      # the ball of the foot, where it is mid-footfall
+            target = bend(at((j + e) // 2, toe))   # the ball of the foot, where it is mid-footfall (on the arc)
             for t in range(j - PLANT_EASE, e + PLANT_EASE + 1):
                 w = 1.0 if j <= t <= e else 1.0 - ((j - t) if t < j else (t - e)) / (PLANT_EASE + 1)
-                offset = target - at(t, toe)
-                offset[2] = 0.0                     # height as animated: the heel rolls up off the ground, the toe pushes
+                here = at(t, toe)
+                goal_toe = unbend(np.array([target[0], target[1], here[2]]))  # height as animated: the heel rolls, the toe pushes
+                offset = goal_toe - here
                 g = at(t, ankle) + offset - travel * (t // N)
                 old = goals[s][t % N]
                 if old is None or w > old[1]:
                     goals[s][t % N] = (g, w)
                 if j < t <= e:
-                    d = at(t, toe) - at(t - 1, toe)
+                    d = bend(at(t, toe)) - bend(at(t - 1, toe))
                     slide.append(float(np.linalg.norm(d[:2])))
         report[s] = {"footfalls": len(spans), "downFrames": int(sum(e - j + 1 for j, e in spans)), "frames": N,
                      "slideBeforeCmPerFrame": float(np.mean(slide)) if slide else 0.0}
@@ -992,7 +1074,7 @@ def plant_feet(frames, contacts, names, parents, pos):
         slide = []
         for j, e in spans_of[s]:
             for t in range(j + 1, e + 1):
-                d = at_after(t, toe) - at_after(t - 1, toe)
+                d = bend(at_after(t, toe)) - bend(at_after(t - 1, toe))
                 slide.append(float(np.linalg.norm(d[:2])))
         report[s]["slideAfterCmPerFrame"] = float(np.mean(slide)) if slide else 0.0
         report[s]["ikMissCm"] = float(np.max(missed[s])) if missed[s] else 0.0
@@ -1072,7 +1154,14 @@ def cmd_retarget(a) -> int:
               f"onto {info['steps']} steps at {fps:.2f} fps; the integer loop missed by {info['integerLoopMissDeg']:.1f} deg, "
               f"the exact one by {info['exactMissDeg']:.1f} (mean {info['exactMissMeanDeg']:.1f}; spread over the loop)")
         if a.plant and contacts is not None:
-            plant = plant_feet(frames, contacts, names, parents, pos)
+            meta_turn = None
+            meta_path = source_folder / "generate.json"
+            if meta_path.exists():
+                meta_turn = json.loads(meta_path.read_text(encoding="utf-8")).get("turn")
+            radius = meta_turn["radiusM"] * 100.0 * scale if meta_turn else 0.0
+            plant = plant_feet(frames, contacts, names, parents, pos, radius)
+            if meta_turn:
+                loop["turn"] = {"radiusUnits": radius, "degPerS": abs(meta_turn["turnDegPerS"]), "side": meta_turn["side"]}
             loop["plant"] = plant
             for s, v in plant.items():
                 print(f"plant {s}: down {v['downFrames']}/{v['frames']} frames, slide {v['slideBeforeCmPerFrame']:.2f} -> "
@@ -1495,6 +1584,36 @@ def cmd_self_test(a) -> int:
     print(f"self-test: exact stride period {info['periodFrames']:.2f} frames (want {period}), {info['steps']} steps at "
           f"{fps2:.2f} fps, seam {seam:.2e} deg, travel {travel:.1f} (want {period * 15.0:.1f}): " + ("PASS" if stride_ok else "FAIL"))
     ok = ok and stride_ok
+    # The arc: a body facing along a left arc (radius 2 m, 3 m/s), its hips 0.2 m ahead of the path point and its head 0.1 m
+    # to the inside; straightened it must face +Z everywhere, stand on the +Z line at its distance, and keep the lean.
+    import tempfile
+    T = 60
+    dist, xz, hd = path_frames(3.0, T / ARDY_FPS, 0.5, 2.0)
+    fwd = np.stack([np.sin(hd), np.zeros(T), np.cos(hd)], axis=1)
+    left = np.stack([np.cos(hd), np.zeros(T), -np.sin(hd)], axis=1)
+    base = np.stack([xz[:, 0], np.ones(T), xz[:, 1]], axis=1)
+    pj = np.repeat(base[:, None, :], len(CORE), axis=1)
+    pj[:, CI["Hips"]] += 0.2 * fwd
+    pj[:, CI["Head"]] += 0.1 * left
+    yaw = R.from_rotvec(np.stack([np.zeros(T), hd, np.zeros(T)], axis=1)).as_matrix()
+    gr = np.repeat(yaw[:, None], len(CORE), axis=1)
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "arc.npz"
+        np.savez(f, posed_joints=pj, global_rot_mats=gr, local_rot_mats=gr.copy(), root_positions=pj[:, CI["Hips"]],
+                 fps=np.array(ARDY_FPS))
+        turn = straighten(f, 3.0, T / ARDY_FPS, 0.5, 2.0)
+        with np.load(f) as z:
+            sd = {k: z[k] for k in z.files}
+        hips, head = sd["posed_joints"][:, CI["Hips"]], sd["posed_joints"][:, CI["Head"]]
+        line = float(np.max(np.abs(hips[:, 0])))
+        ahead = float(np.max(np.abs(hips[:, 2] - (dist + 0.2))))
+        lean = float(np.max(np.abs(head[:, 0] - 0.1)))
+        facing = float(np.degrees(np.max(R.from_matrix(sd["global_rot_mats"][:, 0]).magnitude())))
+        raw_kept = f.with_suffix(".raw.npz").exists()
+    arc_ok = line < 1e-9 and ahead < 1e-9 and lean < 1e-9 and facing < 1e-6 and raw_kept and abs(turn["turnDegPerS"] - 85.94) < 0.01
+    print(f"self-test: arc straightened: off the line {line:.1e} m, along {ahead:.1e}, the lean kept to {lean:.1e}, facing "
+          f"{facing:.1e} deg, {turn['turnDegPerS']:.2f} deg/s to her {turn['side']}: " + ("PASS" if arc_ok else "FAIL"))
+    ok = ok and arc_ok
     return 0 if ok else 1
 
 
@@ -1510,6 +1629,8 @@ def main(argv=None) -> int:
     g.add_argument("--path", type=float, help="m/s: ARDY's root path constraint, a straight line along her start facing at "
                    "this speed for the whole duration (0: stay on the spot); without it runs stop after 2-3 s")
     g.add_argument("--path-ramp", type=float, default=0.5, help="seconds from standing to the path's speed")
+    g.add_argument("--curve", type=float, default=0.0, help="with --path: an arc of this radius (m; + to her left, - to her "
+                   "right); the motion is then straightened into the path's frame (<name>.raw.npz keeps it as generated)")
     s = sub.add_parser("skeleton"); s.add_argument("--package", required=True); s.add_argument("--mesh", required=True)
     s.add_argument("--game", default="LE3", choices=["LE1", "LE2", "LE3"])
     s.add_argument("--game-root", default=r"C:\Program Files (x86)\Steam\steamapps\common\Mass Effect Legendary Edition")

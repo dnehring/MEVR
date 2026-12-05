@@ -261,6 +261,35 @@ whole body over a straight run (the owner: it looks like a straight run applied 
 (curved `--path`) blended by turn rate. Footage at 9 frames a second of motion (`footage.ps1 -Dilation 0.1`) is too coarse
 to judge foot slide; the numbers above are from the clip.
 
+### Arcs: turning runs (`generate --path <m/s> --curve <radius>`)
+
+`--curve` bends the path constraint into an arc (`path_frames`: radius in metres, + to her left, - to her right; the heading
+along the tangent), and `straighten` then carries every frame into the path's own frame (turned by minus the path's heading
+about the path's point, laid along +Z at its distance; the raw motion stays as `<name>.raw.npz`, `generate.json` gets
+`turn`: radius, degrees a second, side). The arc becomes a straight run that keeps the turn's body, so the loop finder, the
+exact stride and the retarget work unchanged; the game turns the character at speed / radius. `plant_feet` gets the radius
+(scaled by the hips, from `generate.json`) and holds each footfall still on the bent arc, not in the straightened frame,
+where a planted foot turns with the body. The clip's `loop.turn` carries the radius (game units), degrees a second and side
+for the driver. A motion's name can't hold a dot (`with_suffix` read "arc-L1.5" as "arc-L1"): `1p5`.
+
+2026-12-04, "a woman runs (jogs) forward, curving to the left (right)", seed 41, 4 samples each, `--path 3.0` (2.3), radii 6,
+3 and 1.5 m. Every pick turned at the asked rate within 1.5 degrees a second, and leans into the turn by its tightness
+(the straight runs: -1.6 to +0.4); physics would give 9, 17 and 31 degrees for the run, so ARDY banks a little less:
+
+| Pick | Trunk lean | Turn | Stride | Footfalls slid on the arc (cm a frame), planted |
+|---|---|---|---|---|
+| `arc-run-L6-00` / `R6-00` | +5.7 / -7.1 | 29 deg/s | 0.75 s | 1.0-1.7 -> 0.00-0.01 |
+| `arc-run-L3-00` / `R3-01` | +11.7 / -12.9 | 57 deg/s | 0.64 / 0.61 s | 0.8-2.1 -> 0.00 |
+| `arc-run-L1p5-02` / `R1p5-02` | +25.4 / -26.0 | 116 deg/s | 0.59 / 0.60 s | 5.2-7.3 -> 0.00-0.53 |
+| `arc-jog-L6-02` / `R6-03` | +4.5 / -5.2 | 22 deg/s | 0.75 / 0.76 s | 0.7-0.8 -> 0.00 |
+| `arc-jog-L3-03` / `R3-03` | +6.1 / -7.9 | 44 deg/s | 0.70 / 1.41 s (two strides) | 0.8-1.7 -> 0.00-0.01 |
+| `arc-jog-L1p5-03` / `R1p5-03` | +15.6 / -17.8 | 88 deg/s | 0.70 s | 2.5-3.1 -> 0.00 |
+
+The clips are `<pick without the sample>-me2` / `-me3` (e.g. `arc-run-L3-me2`), retargeted with `--loop run --exact --plant
+--posture-bones Pelvis=0,LowerBack=0 --posture 0.5`; the IK misses at most 3.9 cm (the tight run's outer leg can't reach).
+Not yet in the game: the driver walks a clip on a straight line and turns her at its turnarounds; it has to run her along the
+clip's arc (`loop.turn`) and, for the player's squad, blend straight, 6, 3 and 1.5 m arcs by her actual turn rate.
+
 ME stores bone rotations as `W_child = W_parent * L` (checked 2026-11-19 on Miranda: her rest stands with the head at 166 cm
 and the feet on the floor; the conjugated reading lies on its side).
 
