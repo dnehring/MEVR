@@ -36,7 +36,10 @@
 #            and its start is fired there, not at its point of use; each route prints its `presence at the opening` (the owner farther
 #            than worldAbsentM, 15 m, plays it on the 3D screen: research/110 section 11.2).
 # After a route's `open`: the squad screen finalized, its loadout left with B and a landing conversation answered until the
-#            player is on foot (Reach-OnFoot; research/110 section 11.1); not on foot in 180 s is `load-failed`.
+#            player is on foot (Reach-OnFoot; research/110 section 11.1); not on foot in 180 s is `load-failed`. A wheel answered
+#            before (the same cards) gets a card not yet tried, else its last (a hub's card 0 looped, 2026-12-04).
+# A scene's level the arrival left undrawn, with no drawn floor leading there: streamed in by its own volume or named state
+#            (Stream-In, conversation-launch.ps1's rule) and walked from there; its result line carries `streamed` (else `not-streamed`).
 # -Learn [-Open BioP_A,BioP_B]  no scene: each ride of tools/scene-reach-arrivals.json (and each map named, loaded by the game's own
 #            `open` from the game's open arrival) loaded and read: what it streams and where it leaves the player, into
 #            arrivals-seen.json (then `python -I tools/scene-reach.py routes --game <game>` again).
@@ -140,7 +143,7 @@ function Read-Chunks {
 # mission's landing conversation (game mode 5, on the 3D screen: Tuchanka's and the Citadel's), answered at each wheel with its
 # first card as the runners' old picks did, while its lines play at their own pace.
 function Reach-OnFoot {
-    $deadline = (Get-Date).AddSeconds(180); $party = 0; $closes = 0; $picks = 0; $m = -99
+    $deadline = (Get-Date).AddSeconds(180); $party = 0; $closes = 0; $picks = 0; $m = -99; $tried = @{}
     while ((Get-Date) -lt $deadline) {
         $s = Console-Line 'mevr state'
         $m = if ($s -match 'game mode (-?\d+)') { [int]$Matches[1] } else { -99 }
@@ -163,13 +166,61 @@ function Reach-OnFoot {
         }
         if ($m -eq 5) {
             $cards = Console-Line 'mevr thespian cards'
-            if ($cards -match 'wheel up' -and $cards -match '\[(\d+)\] reply \d+ category \d+ style \d+( unskippable)?:') {
-                Write-Host ('arrival: the landing conversation''s wheel: ' + (Console-Line "mevr convo pick $($Matches[1])")); $picks++
+            if ($cards -match 'wheel up') {
+                # A card this wheel (the same cards) hasn't been answered with yet, else its last (2026-12-04's sweep: card 0 of a hub
+                # wheel asked the same question 7 and 11 times over, twrasa_pinnacle_d and arvlvl2_arrivaltimer_d, until the 180 s ran out).
+                $found = @([regex]::Matches($cards, '\[(\d+)\] reply \d+ category \d+ style \d+(?: unskippable)?:([^\r\n]*)') |
+                    ForEach-Object { @{ index = $_.Groups[1].Value; text = $_.Groups[2].Value.Trim() } })
+                if ($found.Count -gt 0) {
+                    $sig = ($found | ForEach-Object { $_.text }) -join '|'
+                    if (-not $tried.ContainsKey($sig)) { $tried[$sig] = @() }
+                    $next = @($found | Where-Object { $tried[$sig] -notcontains $_.index })
+                    $pick = if ($next.Count -gt 0) { $next[0].index } else { $found[-1].index }
+                    $tried[$sig] += $pick
+                    Write-Host ('arrival: the landing conversation''s wheel: ' + (Console-Line "mevr convo pick $pick")); $picks++
+                }
             }
         }
         Start-Sleep -Seconds 2
     }
     Write-Host "arrival: not on foot after the open (game mode $m)"
+    return $false
+}
+
+# A scene's level the arrival didn't draw, streamed in the level's own way (conversation-launch.ps1's rule, research/59): the loaded
+# streaming volume whose plain state (None, Default) lists the package is touched, else one whose named state lists it has that
+# state switched on (`mevr stream state`) and is touched; then until `mevr stream chunks` says loaded=1 visible=1 (a teleport into a
+# level whose floor isn't there drops Shepard to the kill plane). Never `streamlevelin` (it froze the game). 2026-12-04's sweep: 7 of
+# 19 scenes not started were a level behind a door (Omega's VIP den three times) the walk refused to teleport into undrawn.
+function Stream-In([string]$pkg) {
+    $want = $pkg.ToLowerInvariant()
+    $touch = $null; $stateVolume = $null; $stateName = $null; $current = $null
+    foreach ($line in ((Console-Line 'mevr stream list') -split "`r?`n")) {
+        $v = [regex]::Match($line, '^\[(\d+)\] (\S+) at ')
+        if ($v.Success) { $current = $v.Groups[2].Value; continue }
+        if ($null -eq $current) { continue }
+        $s = [regex]::Match($line, '^\s*state (\S+) \(in [^)]*\): visible ([^;]*);')
+        if (-not $s.Success) { continue }
+        if (-not @(($s.Groups[2].Value -split ',') | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ -eq $want }).Count) { continue }
+        if ($s.Groups[1].Value -in @('None', 'Default')) { if ($null -eq $touch) { $touch = $current } }
+        elseif ($null -eq $stateVolume) { $stateVolume = $current; $stateName = $s.Groups[1].Value }
+    }
+    if ($touch) {
+        Write-Host "stream: ${pkg} through ${touch}: $(Console-Line "mevr stream touch $touch")"
+    } elseif ($stateName) {
+        Write-Host "stream: ${pkg} by its state ${stateName}: $(Console-Line "mevr stream state $stateName on")"
+        Start-Sleep -Seconds 1
+        Write-Host "stream: then ${stateVolume} touched: $(Console-Line "mevr stream touch $stateVolume")"
+    } else {
+        Write-Host "stream: no loaded streaming volume lists $pkg"
+        return $false
+    }
+    $deadline = (Get-Date).AddSeconds(40)
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds 2
+        if ((Read-Chunks).visible -contains $want) { Write-Host "stream: $pkg loaded and visible"; Start-Sleep -Seconds 2; return $true }
+    }
+    Write-Host "stream: $pkg not visible 40 s after"
     return $false
 }
 
@@ -197,6 +248,7 @@ function Write-Result($r, [hashtable]$extra) {
     if ($script:PlayIndex -gt 0) { $line.play = $script:PlayIndex }
     if ($RunId) { $line.run = $RunId }
     if ($script:PlayFrom) { $line.since = $script:PlayFrom }
+    if ($script:Streamed) { $line.streamed = $true }   # its level streamed in by the runner (Stream-In), not by the player's walk
     foreach ($k in $extra.Keys) { $line[$k] = $extra[$k] }
     $text = ($line | ConvertTo-Json -Compress -Depth 5)
     [IO.File]::AppendAllText($results, $text + "`n", (New-Object Text.UTF8Encoding $false))
@@ -270,6 +322,17 @@ function Play-Route($r) {
     $lr = Get-Route $r.key $live
     $pkg = $r.package.ToLowerInvariant()
     $drawn = $chunks.visible.Count -eq 0 -or $chunks.visible -contains $pkg
+    $script:Streamed = $false
+    $walkable = $lr.approach -and ($lr.approach.from -eq 'here' -or ($lr.approach.teleport -and $lr.approach.from -ne 'line' -and
+        $chunks.visible -contains "$($lr.approach.fromPackage)".ToLowerInvariant()))
+    if (-not $drawn -and -not $walkable -and (Stream-In $r.package)) {
+        # Drawn now by its own volume: the route again from what is drawn (the walk may now start in the scene's level).
+        $script:Streamed = $true
+        $chunks = Read-Chunks
+        ConvertTo-Json -InputObject @($chunks.visible) | Set-Content -LiteralPath $visFile -Encoding utf8
+        $lr = Get-Route $r.key $live
+        $drawn = $chunks.visible -contains $pkg
+    }
     if ($lr.approach -and ($lr.approach.from -eq 'here' -or ($lr.approach.teleport -and $lr.approach.from -ne 'line' -and $chunks.visible -contains "$($lr.approach.fromPackage)".ToLowerInvariant()))) {
         $r = $lr   # a walk from here, or from a drawn node: through the level's own streaming if the scene isn't drawn yet
     } elseif (-not $drawn) {
