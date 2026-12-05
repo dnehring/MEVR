@@ -170,6 +170,19 @@ symmetric, ARDY's in contrapposto (the hips shifted, one knee bent), but with th
 (demure, in the flirt one nearly hunched). `<idle>-level` (`--posture 1 --posture-bones
 Pelvis=0,LowerBack=0,Chest=0,Chest1=0,Chest2=0`: only the neck and head straightened) holds the head level like the game's
 and keeps the body's stance.
+
+Arm poses (2026-12-04, the owner: a variety of feminine, seductive idles, folded arms, a hand on the hip and the other at the
+side, and their permutations). Styled prompts ("a confident woman stands with ...", seed 23, default cfg) gave the hands on the
+hips whatever they asked for: `pose-hip-side` (right hand on the hip, left hanging) and `pose-hips` (both) took, but
+`pose-relaxed`, `pose-folded`, `pose-behind` and `pose-hair` came out as one or both hands on the hips or both arms hanging.
+Plain, action wording with `--cfg 4` took: `pose-folded-c` ("a person crosses their arms and waits, standing in place", seed 41:
+arms crossed, but a wide, square stance), `pose-behind-b` ("a woman stands at attention with both hands held behind her back",
+seed 7: stiff), `pose-hair-b` ("... runs her hand through her hair", seed 7: a motion, the body swaying with it),
+`pose-relaxed-b` ("... both arms hanging straight down at her sides", seed 7). "a woman stands still with her arms crossed over
+her chest" (seed 7) still gave hands on the hips. So: ask for the arm action plainly and get the feminine stance elsewhere.
+ARDY's arms stand out 17-55 degrees with the elbows bent 35-98, and only directions transfer: on Miranda's narrower shoulders
+(31 cm against ARDY's 38) a hand on the hip lands 6-8 cm further in, inside her hips, and nothing keeps crossed forearms out of
+her chest; contact needs her body's surface (tools/rig's fitted spheres).
 `mevr-hair-bench` (tools/hair-bench) plays any of them offline for the hair or `--jiggle`.
 
 `mevr anim clip <who> <clip> [rate] [walk] [range] [turn deg]`: `turn` faces the character that many degrees from where it
