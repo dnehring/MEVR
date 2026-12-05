@@ -69,8 +69,11 @@ function Put-Back([string]$session) {
         }
     }
     if (-not $real) {
-        & (Join-Path $PSScriptRoot 'fake-headset.ps1') -Off *> (Join-Path $session 'fake-off.log')
-        Say ('fake headset: ' + ((Get-Content (Join-Path $session 'fake-off.log') | Where-Object { "$_" -match '\S' } | Select-Object -Last 1) -join ' '))
+        # A refusal here (another game running) must not skip the saves, the inis and the installed build below.
+        try {
+            & (Join-Path $PSScriptRoot 'fake-headset.ps1') -Off *> (Join-Path $session 'fake-off.log')
+            Say ('fake headset: ' + ((Get-Content (Join-Path $session 'fake-off.log') | Where-Object { "$_" -match '\S' } | Select-Object -Last 1) -join ' '))
+        } catch { Say "fake headset NOT turned off: $_" }
     }
     # The saves: changed files back from the backup, files the run made moved aside (a file the game just wrote can be busy
     # for a moment: docs/knowledge/gotchas/fresh-file-busy-for-a-moment).
@@ -150,7 +153,9 @@ if ($Restore) {
     return
 }
 if (-not $Run -and -not $Command) { throw 'nothing to run: -Run <script> or -Command <line>' }
-if (Get-Process MassEffect1 -ErrorAction SilentlyContinue) { throw 'the game is running: not touching anything' }
+# Any of the three: a sequel running is another session's run (2026-12-04: a run started under an ME3 run deployed into ME1,
+# then fake-headset.ps1 refused and nothing was put back). Take the run lock by hand around a run (run-lock.ps1 -Take).
+if (Get-Process MassEffect1, MassEffect2, MassEffect3 -ErrorAction SilentlyContinue) { throw 'a trilogy game is running: not touching anything' }
 
 # Old runs' folders, snapshots and perf captures go first (nothing else deleted them: 156 GB in a week, 2026-11-23).
 try { & python (Join-Path $PSScriptRoot 'prune-run-data.py') --apply 2>&1 | ForEach-Object { Say "$_" } } catch { Say "prune: skipped ($($_.Exception.Message))" }

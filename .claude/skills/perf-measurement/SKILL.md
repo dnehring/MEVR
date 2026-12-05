@@ -33,7 +33,7 @@ research/sequel-render-levers.md "Performance research" (ME2/ME3, per-game defau
 ## The measuring loop
 
 1. **One game run at a time.** `tools/le2-halcyon-run/run-lock.ps1 -Status`, then `-Take -Holder <session> -Note perf` and
-   `-Release -Holder <session>` at the end (an LE1 run through `tools/fake-headset-session.ps1` takes the same lock; ME2/ME3
+   `-Release -Holder <session>` at the end (an LE1 run through `tools/fake-headset-session.ps1` does not take it: take it by hand around the run; ME2/ME3
    runs through `prep.ps1`/`restore.ps1`). Back up saves before a run (skill `fake-headset-run` does it for you).
 2. **Fake headset:** `tools/fake-headset.ps1 -On` (null driver at 90 Hz, period 11.11 ms; `-Off` gives the real headset back).
    Launch with `tools/launch-game.ps1 -Steam` (or inside `tools/fake-headset-session.ps1`), reach gameplay.
