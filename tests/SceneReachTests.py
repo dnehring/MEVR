@@ -110,6 +110,26 @@ r = reach.route_of('LE2', row, saves, opens, {'test': 'BioP_Test'}, '.', None, {
 check(r['method'] == 'use' and r['approach']['from'] == 'line', 'a talk-to with no navigation: a straight walk')
 check(abs(reach.flat(r['stand'], [0, 0, 0]) - reach.STAND_TALK) < 1.0, 'the stand point is the talk distance from the owner')
 check(abs(((r['face'] - 270.0) + 180.0) % 360.0 - 180.0) < 1.0, f"the player faces the owner, who faces him (got {r['face']})")
+check(r['engage'] == 'route', 'without a ledger row the route keeps its own stand')
+
+# 7b. The ledger's engage place (research/117 section 6): the player stands where a player starts the scene. A scene the ledger
+# starts `by A` 3 m before its owner: a use of the owner from the ledger's place; a fired start whose engage is the player's: the
+# ledger's place too; a start that is not the player's (engageKnown false): the route's own guess.
+row_fire = {'key': 'tst_fire_d', 'name': 'tst_fire_d.tst_fire_d_dlg', 'kind': 'stage', 'hold': [], 'start': [], 'world': True,
+            'starts': [{'path': 'TheWorld.S', 'package': 'BioD_Test_100', 'ownerAt': [0, 0, 0], 'ownerYaw': 90.0,
+                        'via': {'eventClass': 'SeqEvent_RemoteEvent'}}]}
+r = reach.route_of('LE2', row, saves, opens, {'test': 'BioP_Test'}, '.', None, {}, use_nav=False,
+                   engage={'start': [0.0, 300.0, 0.0], 'engageHow': 'by A', 'engageKnown': True})
+check(r['engage'] == 'ledger' and r['engageHow'] == 'by A' and r['method'] == 'use', f"by A: a use from the ledger's place ({r.get('engage')}, {r['method']})")
+check(reach.flat(r['stand'], [0, 300, 0]) < 1.0 and r['use'] == [0, 0, 0], f"stands at the ledger's start, using the owner (got {r['stand']})")
+check(abs(((r['face'] - 270.0) + 180.0) % 360.0 - 180.0) < 1.0, f"faces the owner from there (got {r['face']})")
+r = reach.route_of('LE2', row_fire, saves, opens, {'test': 'BioP_Test'}, '.', None, {}, use_nav=False,
+                   engage={'start': [500.0, 0.0, 0.0], 'engageHow': 'before the stage', 'engageKnown': True})
+check(r['engage'] == 'ledger' and r['method'] == 'fire' and reach.flat(r['stand'], [500, 0, 0]) < 1.0,
+      f"a fired start the player's: the ledger's place, still fired ({r['method']}, {r['stand']})")
+r = reach.route_of('LE2', row_fire, saves, opens, {'test': 'BioP_Test'}, '.', None, {}, use_nav=False,
+                   engage={'start': [500.0, 0.0, 0.0], 'engageHow': "not the player's", 'engageKnown': False})
+check(r['engage'] == 'route' and reach.flat(r['stand'], [500, 0, 0]) > 1.0, "a start not the player's keeps the route's stand")
 
 # 8. The final mode (lane RUNS2): a begin line that says "shown in the world" and the presence rules sending it to the 3D screen
 # a moment later is the 3D screen's; another conversation's line doesn't count; a load's screen at the begin stays as it is.

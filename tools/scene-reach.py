@@ -449,10 +449,13 @@ def fires_of(start):
     return out
 
 
-def route_of(game, row, found, opens, levels, nav_dir, scanner, navs, use_nav=True, prediction=None, live=None, near_scene=False):
+def route_of(game, row, found, opens, levels, nav_dir, scanner, navs, use_nav=True, prediction=None, live=None, near_scene=False,
+             engage=None):
     """One scene's route. near_scene (a test that needs the scene held in the world, not the player's way in): the player walks up to
     the scene's people (the stage, else the owner) and the start is fired there, so the presence rules' absence (ABSENT_M) can't send
-    it to the 3D screen; the route says so (`nearScene`)."""
+    it to the 3D screen; the route says so (`nearScene`). engage: the scene ledger's row (scenes.jsonl: `start`, `engageHow`,
+    `engageKnown`, research/117 section 6): the player stands where a player starts the scene (by A before its owner, past its
+    trigger, before its stage) instead of the route's own guess; a start that is not the player's (`engageKnown` false) keeps it."""
     st = reach_start(row['starts'])
     out = {'id': f"{game}:{row['key']}", 'key': row['key'], 'name': row['name'], 'game': game, 'kind': row['kind'],
            'hold': row.get('hold', []), 'startFlags': row.get('start', []), 'world': row.get('world', False)}
@@ -484,6 +487,13 @@ def route_of(game, row, found, opens, levels, nav_dir, scanner, navs, use_nav=Tr
         method = 'touch'
     else:
         method = 'fire'
+    eng = None
+    if engage and not near_scene and engage.get('engageKnown') is not False and engage.get('start'):
+        eng = [float(v) for v in engage['start']]
+        out['engageHow'] = engage.get('engageHow')
+        if engage.get('engageHow') == 'by A' and owner:
+            method, at = 'use', owner   # a player walks up to the owner and presses A (the start's OnPlayerActivate or Used)
+    out['engage'] = 'ledger' if eng is not None else 'route'
     out['method'] = method
     focus = (people if near_scene and people else None) or at or owner or st.get('stageAt')
     arrival, reach = choose_arrival(package, focus, found, open_map, opens)
@@ -542,6 +552,26 @@ def route_of(game, row, found, opens, levels, nav_dir, scanner, navs, use_nav=Tr
             appr = {'from': 'here', 'fromClass': None, 'teleport': False, 'path': [list(here), stand], 'lengthM': round(flat(here, stand) / 100.0, 1)}
         else:
             appr = {'from': 'line', 'fromClass': None, 'path': [ahead(focus, yaw, max(dist, 80.0) + 600.0), stand], 'lengthM': 6.0}
+    if eng is not None:
+        # The ledger's engage place: the floor's height there (the nearest node), and the walk up to it.
+        stand, appr = None, None
+        if nav is not None:
+            node = nav.nearest(eng, within=NEAR_NODE + 300.0)
+            if node is not None:
+                stand = [eng[0], eng[1], nav.nodes[node]['at'][2]]
+                if live:
+                    appr = nav.approach_live(stand, live.get('here'), live.get('visible') or [])
+                if appr is None:
+                    appr = nav.approach(stand, prefer_packages=[package])
+        if stand is None:
+            stand = list(eng)
+            here = (live or {}).get('here')
+            if here and flat(here, stand) <= LINE_WALK_MAX and abs(here[2] - stand[2]) < 300.0:
+                appr = {'from': 'here', 'fromClass': None, 'teleport': False, 'path': [list(here), stand],
+                        'lengthM': round(flat(here, stand) / 100.0, 1)}
+            else:
+                away = yaw_to(focus, stand) if flat(focus, stand) > 1.0 else 0.0
+                appr = {'from': 'line', 'fromClass': None, 'path': [ahead(stand, away, 600.0), stand], 'lengthM': 6.0}
     out['stand'] = [round(v, 1) for v in stand]
     # The presence rules at the opening (worldAbsentM): from where he stands, is the scene's owner within reach? Offline only the
     # distance is known (not the sight), so "3d-screen?" is a likely 3D screen, not a sure one.
@@ -615,6 +645,13 @@ def build_routes(argv, only=None):
     pred_file = os.path.join(ROOT, 'scratch', 'scene-ledger', game.lower(), 'predictions.jsonl')
     if os.path.exists(pred_file):
         preds = {p['id']: p for p in (json.loads(t) for t in open(pred_file, encoding='utf-8'))}
+    # The ledger's engage places (research/117 section 6); --route-stand keeps the route's own guess.
+    engages = {}
+    scenes_file = os.path.join(ROOT, 'scratch', 'scene-ledger', game.lower(), 'scenes.jsonl')
+    if os.path.exists(scenes_file) and '--route-stand' not in argv:
+        for t in open(scenes_file, encoding='utf-8'):
+            s = json.loads(t)
+            engages[s['id']] = {k: s.get(k) for k in ('start', 'engageHow', 'engageKnown')}
     found = arrivals(game, folder)
     opens = [a for a in found if a.get('open')]
     levels = persistent_levels(game)
@@ -634,7 +671,7 @@ def build_routes(argv, only=None):
             continue
         routes.append(route_of(game, row, found, opens, levels, os.path.join(folder, 'nav'), scanner, navs,
                                use_nav='--no-nav' not in argv, prediction=preds.get(f'{game}:{key}'), live=live,
-                               near_scene='--near-scene' in argv))
+                               near_scene='--near-scene' in argv, engage=engages.get(f'{game}:{key}')))
     return game, folder, routes
 
 

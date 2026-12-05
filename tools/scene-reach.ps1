@@ -321,7 +321,8 @@ function Play-Route($r) {
     $starts = switch ($r.method) {
         'use' { @('a') + $(if ($NoFallback) { @() } else { $fires }) }
         'touch' { @('idle') + $(if ($NoFallback) { @() } else { $fires }) }   # the walk into the trigger starts it
-        default { $fires }
+        # A fired start the ledger says begins before its owner: a player standing there presses A first (research/117 section 6).
+        default { if ($r.engageHow -eq 'before the owner') { @('a') + $fires } else { $fires } }
     }
     $startText = ($starts -join ' || ')
     if ($Plan) {
@@ -413,6 +414,7 @@ function Play-Route($r) {
     $walked = @($reach.walks)
     $stuck = @($walked | Where-Object { -not $_.arrived })
     $extra = @{ folder = $folder.Name; session = (Split-Path $open.session -Leaf); walks = $walked.Count; walksStuck = $stuck.Count;
+        engage = $r.engage; engageHow = $r.engageHow;
         attempts = @($reach.attempts | ForEach-Object { "$($_.start -replace '^fire:Engine\.SequenceOp:', 'fire:'): $(if ($_.began) { 'began ' + $_.conversation } else { 'nothing' })" }) }
     if ($reach.began -and $reach.rightScene) {
         $extra.outcome = 'started'
