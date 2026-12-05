@@ -78,7 +78,7 @@ ue3::FunctionRef gAbilityEnable{"SFXGame.BioActorBehavior.AbilityEnable", ue3::k
 
 std::vector<ue3::Object*> gAnswered;  // controllers whose movement-ban question is answered true (walkers only)
 bool gStarted = false;
-unsigned gWalks = 0, gArrived = 0, gStalled = 0, gRefused = 0, gAnswers = 0;
+unsigned gWalks = 0, gArrived = 0, gStalled = 0, gRefused = 0, gAnswers = 0, gAskedAgain = 0;
 std::string gLastWhy;
 
 double Flat(ue3::Vector const& a, ue3::Vector const& b) {
@@ -341,6 +341,29 @@ Phase Step(Walk& w) {
     // A goal walk ends with the AI's own: MovingToGoal pops once ReachedDestination says so (its PoppedState clears MoveGoal),
     // the pawn at the goal's cylinder; a goal cleared far from it is the AI giving the walk up (no path after all). Judged by
     // distance alone, a walk ended 90 units short at the edge of a hidden place, still in sight (Tali, 2026-11-20).
+    if (w.askAgainMs != 0) {
+        // The goal the AI cleared at once, asked for again (MoveToGoal; else the precise step, AskMove's own fallback).
+        if (now < w.askAgainMs) return w.phase;
+        w.askAgainMs = 0;
+        ue3::Object* const goal = w.moveAction;
+        ue3::Vector const keepTo = w.to;
+        gExactGoal = goal;
+        char const* const failed = AskMove(w);
+        gExactGoal = nullptr;
+        if (failed != nullptr) {
+            log::Info("ai walk: {}'s goal asked again: refused ({})", ue3::runtime::FullName(w.pawn), failed);
+            w.phase = Phase::Stalled;
+            ++gStalled;
+            return w.phase;
+        }
+        if (w.moveAction == nullptr) w.to = keepTo;
+        w.progressAt = *at;
+        w.progressMs = now;
+        ++gAskedAgain;
+        log::Info("ai walk: {}'s goal cleared by the AI at once: asked again ({} of {})", ue3::runtime::FullName(w.pawn),
+            w.askedAgain, kGoalAsksAgain);
+        return w.phase;
+    }
     if (w.moveAction != nullptr) {
         ue3::Object* const goalNow = gMoveGoal.Read<ue3::Object*>(w.controller).value_or(nullptr);
         double const left = Flat(*at, w.to);
@@ -350,6 +373,12 @@ Phase Step(Walk& w) {
             return w.phase;
         }
         if (goalNow != w.moveAction) {
+            bool const early = now - w.startMs < kGoalEarlyMs && Flat(*at, w.progressAt) < kStallUnits;
+            if (early && w.askedAgain < kGoalAsksAgain) {
+                ++w.askedAgain;
+                w.askAgainMs = now + kGoalAskAgainMs;
+                return w.phase;
+            }
             w.phase = Phase::Stalled;
             ++gStalled;
             return w.phase;
@@ -437,9 +466,9 @@ char const* SetLe2Move(std::string const& how) {
 #endif
 
 std::string StatusJson() {
-    return std::format("{{\"walks\": {}, \"arrived\": {}, \"stalled\": {}, \"refused\": {}, \"answers\": {}, \"walking\": {}, "
+    return std::format("{{\"walks\": {}, \"arrived\": {}, \"stalled\": {}, \"askedAgain\": {}, \"refused\": {}, \"answers\": {}, \"walking\": {}, "
                        "\"lastRefusal\": \"{}\"}}",
-        gWalks, gArrived, gStalled, gRefused, gAnswers, gAnswered.size(), gLastWhy);
+        gWalks, gArrived, gStalled, gAskedAgain, gRefused, gAnswers, gAnswered.size(), gLastWhy);
 }
 
 } // namespace mevr::game::ai_walk
