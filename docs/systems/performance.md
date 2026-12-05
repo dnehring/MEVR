@@ -90,8 +90,9 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   mark; the first eye's calls still all reach the driver, only the replay's copy is shorter (stage 0 counted 75% of the
   tail's state sets as repeats at the Presidium). Rasterizer states, viewports, scissor rects and targets are always kept
   (the replay rewrites them per eye). The levers line's `repeated state sets left out of each recording`; the tail census's
-  dry run then counts the repeats still recorded (near 0 with it on, but for `RSSetState`, which is never left out). The default is the owner's call after the eye diff
-  and a clean timing;
+  dry run then counts the repeats still recorded (near 0 with it on, but for `RSSetState`, which is never left out). Measured
+  2026-12-04 at the Presidium: 43-58% of the replayed calls left out, pictures unchanged, about 0.4 ms of the render thread
+  by stacks (research/118 "Results: stage 2"); the default is the owner's call;
   **`gameplayExactTag`** (ME1, default 1 since 2026-12-03, research/111: a player's microstutter on head turns, stick turns
   smooth): a gameplay frame goes to the headset tagged with the head pose it was drawn with (its pair's own arm, as
   conversations' `[POSEEXACT]`), not Halcyon's dialled `poseTagDelayFrames` (2), which is a present of head motion off on every

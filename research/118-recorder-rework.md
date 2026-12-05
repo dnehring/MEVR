@@ -385,11 +385,53 @@ pointers), but it fixed nothing.
   - `CSSetUnorderedAccessViews`: a UAV's resource leaves every input slot (everything);
   - the shadow push in `MapHook`: the replay binds the ring buffer's shadow for the entries before it (everything).
 
-**Not done yet:**
-- the picture check: `tools/eye-diff.ps1` with `replayElide = 1` at the spot, and the paused two-snapshot diff with the key
-  off and on;
-- a clean timing (2 probes of 10 s, 1 stack sample of 10 s each way, a quiet machine);
-- then the owner's call on the default.
+## Results: stage 2 (2026-12-04, 20:58-21:12)
+
+**The runs:** two fake-headset runs at the Presidium spot, set up as stages 0 and 1 were (John02's save 89, `mevr setloc
+5984 -1859 298`, paused, `mevr fpscap 90`, the base keys of stage01b with `otherEyeWedge = 1`). Each run took 4 paused
+snapshots on a still view (`make-look-recording.py ... 10 --yaw 30 --eye-fovs <Quest 3>`) with the key 0, 0, 1, 1. Then,
+under the Quest 3 turn loop, it ran 10 s probes with the key 0, 1, 0, 1 and one 10 s stack sample each way. About 4
+minutes under the lock each. The scratch script was `stage2-run.ps1`; the builds were private copies of `build/` at
+d55f402c, then at 021bf369.
+
+**The eye diff can't check this lever:** an eye diff records the whole stream, and elision is off there by design (see
+above). The picture check is the snapshots.
+
+**Picture:** the right eye (the replayed one) and the left eye, off against on, differ in 0.013-0.016% of pixels by more
+than 24. That is the same as two snapshots with the same setting (0.013-0.016%, the paused scene's own noise), in both
+runs. No replay failed and none fell back to the engine's passes.
+
+**The recording:** in a full turn window the replay re-issued 12,040-16,240 calls instead of 28,454-28,604 (12,262-16,468
+left out, 43-58%). The recording's bytes fell only a little (6.7 MB to 6.4 MB a frame): they are mostly the constant
+uploads, stage 3's target.
+
+**Run 1 found a stall in the shadow itself.** The recorder's share rose (18.9% to 20.1% of the render thread's samples)
+while the replay's fell (19.4% to 16.0%). The rise was one instruction of `Shadow::Pointers`: 169 samples, 3.2%. The
+slot assignment `s = {ptrs[i], gen}` was built on the stack with two narrow stores and read back with one 16-byte load,
+so every slot of every set waited on store forwarding. 021bf369 writes the fields directly, and only when they change.
+
+**Run 2, with the fix** (the share of the render thread's samples with a DrawReplay.cpp frame, the key off against on,
+one launch):
+
+| | off | on |
+|---|---|---|
+| the recorder's own cost (self, VCRUNTIME140, ntdll) | 9.9% | 8.8% |
+| the replay (its own code and the d3d11 calls it makes) | 18.3% | 15.3% |
+| all of DrawReplay | 28.5% | 24.5% |
+
+**About 4% of the render thread, roughly 0.4 ms a frame**, inside the plan's 0.3-0.5 ms. The shadow's busiest new address
+now has 7 samples. Run 2's hook path was Halcyon's seams (the first eye's d3d11 pass-through barely shows), so its shares
+can't be set against run 1's line for line; the off/on pair within each run can.
+
+**The probes don't decide it:**
+- run 1: render work 7.00 and 6.74 ms off, 6.54 and 6.70 ms on. GPU 6.79 and 6.68 against 6.41 and 6.43;
+- run 2: 6.37 and 6.92 off, 7.09 and 6.47 on. The same setting's two rounds differ by 0.55 ms (light desktop GPU use came
+  and went), more than the lever.
+
+The stacks carry the answer. A quieter probe pair would only narrow it.
+
+**Still to do:** the default is the owner's call (0 now). The headset check is the same as the other replay levers: head
+turns in a busy place, looking for anything missing or flickering in the right eye.
 
 ## How to measure each stage
 
