@@ -111,6 +111,7 @@ struct State {
     bool borrowOn = true;         // `mevr body base borrow on|off` (off: the broken run, research/76 section 14)
     bool provisionalOn = false;   // [Body] baseProvisional, or `mevr body base provisional on|off` (off: the scene's idle with no base)
     bool consoleProvisional = false;  // the console set it this session (the file is not read for it again)
+    bool learnOn = true;          // `mevr body base learn on|off` (off, a test: a fresh install before its first holstered stand)
     bool lastTraversal = false;   // the last fill was a traversal move's (logged at each change)
     std::uint64_t traversalTicks = 0;
     std::uint64_t seatedTicks = 0;
@@ -713,7 +714,7 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& s, Inputs const& 
     bool const fresh = capture.serial != e.lastSerial && capture.mesh == request.mesh && capture.base.relative.size() == e.groups.size();
     if (fresh) e.lastSerial = capture.serial;
     // Learning the standing frame: standing still, holstered, not crouched, first person, nothing held.
-    bool const learnable = in.learnable && in.firstPerson && still && !in.crouched && in.weaponKey == 0 && !in.scene;
+    bool const learnable = in.learnable && in.firstPerson && still && !in.crouched && in.weaponKey == 0 && !in.scene && g.learnOn;
     // No base of its own yet: a saved one of the same skeleton, over this mesh's own offsets (research/76 section 14).
     if (!e.known) {
         TryBorrow(e, s);
@@ -926,6 +927,13 @@ std::string Command(std::string const& args) {
             ? "borrows a saved one of the same skeleton until its own is learned (the rule)"
             : "has none until its own is learned (the broken run)");
     }
+    if (sub == "learn") {
+        std::string v;
+        words >> v;
+        if (v == "on" || v == "off") g.learnOn = v == "on";
+        return std::format("body base: learning the standing frame {}", g.learnOn
+            ? "on (the rule)" : "off (a test: with relearn, a fresh install before its first holstered stand)");
+    }
     if (sub == "provisional") {
         std::string v;
         words >> v;
@@ -962,7 +970,7 @@ std::string Command(std::string const& args) {
     if (sub.empty() || sub == "status") {
         return "body base: " + StatusJson();
     }
-    return "mevr body base [on|off|auto|status|relearn|legs animation|base|steps|steps [reset]|traversal on|off|borrow on|off|provisional on|off]";
+    return "mevr body base [on|off|auto|status|relearn|legs animation|base|steps|steps [reset]|traversal on|off|borrow on|off|provisional on|off|learn on|off]";
 }
 
 std::string StatusJson() {
