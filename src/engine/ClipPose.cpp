@@ -4,6 +4,7 @@
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
 #include "core/ik/Rigid.hpp"
+#include "core/ik/Stance.hpp"
 #include "core/ik/TwoHand.hpp"
 #include "engine/Skeleton.hpp"
 
@@ -43,11 +44,21 @@ LARGE_INTEGER gLastCall{};
 std::atomic<bool> gBroken{false};
 Stats gStats;
 
+Stance gStance;
+
 struct Binding {
     int boneCount = 0;
     std::vector<int> parents;
     std::vector<int> mapped;   // per clip bone: the mesh's index
     int root = -1;
+    // The stance (SetStance): per clip bone whether it plays, the mesh's bones kept on the game's rotation, the turned bones.
+    bool stanced = false;
+    std::vector<char> played;
+    std::vector<int> keep;
+    int turn = -1;
+    int twist = -1;
+    int alignFrom[2] = {-1, -1};
+    int alignTo[2] = {-1, -1};
 };
 std::unordered_map<ue3::Object const*, Binding> gBindings;  // per body component
 
@@ -109,6 +120,33 @@ Binding const* Bind(ue3::Object* body) {
     }
     auto const root = index.find("Root");
     b.root = root != index.end() ? root->second : -1;
+    b.stanced = !gStance.play.empty() || !gStance.keep.empty() || !gStance.turnBone.empty();
+    for (std::string const& name : gClip->bones) {
+        b.played.push_back(gStance.play.empty() || std::find(gStance.play.begin(), gStance.play.end(), name) != gStance.play.end());
+    }
+    for (std::string const& name : gStance.keep) {
+        if (auto const found = index.find(name); found != index.end()) b.keep.push_back(found->second);
+    }
+    auto const indexOf = [&](std::string const& name) {
+        auto const found = index.find(name);
+        return found != index.end() ? found->second : -1;
+    };
+    b.turn = gStance.turnBone.empty() ? -1 : indexOf(gStance.turnBone);
+    b.twist = gStance.twistBone.empty() ? -1 : indexOf(gStance.twistBone);
+    for (int s = 0; s < 2; ++s) {
+        b.alignFrom[s] = gStance.alignFrom[s].empty() ? -1 : indexOf(gStance.alignFrom[s]);
+        b.alignTo[s] = gStance.alignTo[s].empty() ? -1 : indexOf(gStance.alignTo[s]);
+    }
+    if (b.stanced) {
+        bool const aligned = b.alignFrom[0] >= 0 && b.alignFrom[1] >= 0 && b.alignTo[0] >= 0 && b.alignTo[1] >= 0;
+        log::Info("clip pose: stance: {} of the clip's bones play, {} of {} kept on the game's aim, turn {} ({:+.0f} deg{}), twist {} ({:.2f})",
+            std::count(b.played.begin(), b.played.end(), char{1}), b.keep.size(), gStance.keep.size(),
+            b.turn >= 0 ? gStance.turnBone : std::string("none"), gStance.turnDeg,
+            aligned ? std::format(" from {}-{} laid on the game's {}-{}", gStance.alignFrom[0], gStance.alignFrom[1], gStance.alignTo[0],
+                                  gStance.alignTo[1])
+                    : std::string(gStance.alignFrom[0].empty() ? "" : "; alignment bones missing: from the pawn's facing"),
+            b.twist >= 0 ? gStance.twistBone : std::string("none"), gStance.twistShare);
+    }
     int const found = static_cast<int>(std::count_if(b.mapped.begin(), b.mapped.end(), [](int i) { return i >= 0; }));
     log::Info("clip pose: {} of the clip's {} bones found on {:#x}'s skeleton ({} bones){}", found, b.mapped.size(),
         reinterpret_cast<std::uintptr_t>(body), count, b.root < 0 ? "; no Root bone" : "");
@@ -177,7 +215,13 @@ void Stop() {
     gBlendLeft = 0.0;
     gReleasing = false;
     gReleaseLeft = 0.0;
+    gStance = {};
     gBindings.clear();
+}
+
+void SetStance(Stance stance) {
+    gStance = std::move(stance);
+    gBindings.clear();  // the binding holds the stance's bones
 }
 
 void Release() {
@@ -269,6 +313,9 @@ void AfterPose(ue3::Object* component, float deltaTime) {
         from = ik::clip::At(*gFromClip, gFromSeconds);
     }
     for (std::size_t k = 0; k < binding->mapped.size(); ++k) {
+        if (binding->stanced && !binding->played[k]) {
+            continue;  // the game's (a stance's upper body)
+        }
         ik::Quat& bone = local[static_cast<std::size_t>(binding->mapped[k])].rotation;
         if (weight < 1.0) {
             // From the clip before (the same bone by name), else the game's own pose of it.
@@ -296,11 +343,30 @@ void AfterPose(ue3::Object* component, float deltaTime) {
         local[r] = p >= 0 ? ik::Relative(rootWorld, world[static_cast<std::size_t>(p)]) : rootWorld;
         gStats.rootAfter = rootWorld.translation;
     }
-    for (int i = 0; i < count; ++i) {
-        int const p = binding->parents[static_cast<std::size_t>(i)];
-        world[static_cast<std::size_t>(i)] = p >= 0 ? ik::Compose(local[static_cast<std::size_t>(i)], world[static_cast<std::size_t>(p)])
-                                                    : local[static_cast<std::size_t>(i)];
-        atoms[static_cast<std::size_t>(i)] = skeleton::ToAtom(world[static_cast<std::size_t>(i)]);
+    if (binding->stanced) {
+        // The stance: the upper body on the game's rotation, the hips turned by the clip's weight (faded with it): from the
+        // clip's hips laid on the game's shoulders when aligned (a first pass finds where the clip's hips lie).
+        thread_local std::vector<ik::Transform> composed;
+        double align = 0.0;
+        if (binding->alignFrom[0] >= 0 && binding->alignFrom[1] >= 0 && binding->alignTo[0] >= 0 && binding->alignTo[1] >= 0) {
+            ik::stance::Compose(world, binding->parents, local, binding->keep, {}, composed);
+            align = ik::stance::YawBetween(composed, binding->alignFrom[0], binding->alignFrom[1], world, binding->alignTo[0],
+                binding->alignTo[1]);
+        }
+        double const turn = (align + gStance.turnDeg * (3.14159265358979323846 / 180.0)) * weight;
+        ik::stance::Turn const turns[] = {{binding->turn, turn}, {binding->twist, turn * gStance.twistShare}};
+        ik::stance::Compose(world, binding->parents, local, binding->keep, turns, composed);
+        gStats.turnDeg = turn * 180.0 / 3.14159265358979323846;
+        for (int i = 0; i < count; ++i) {
+            atoms[static_cast<std::size_t>(i)] = skeleton::ToAtom(composed[static_cast<std::size_t>(i)]);
+        }
+    } else {
+        for (int i = 0; i < count; ++i) {
+            int const p = binding->parents[static_cast<std::size_t>(i)];
+            world[static_cast<std::size_t>(i)] = p >= 0 ? ik::Compose(local[static_cast<std::size_t>(i)], world[static_cast<std::size_t>(p)])
+                                                        : local[static_cast<std::size_t>(i)];
+            atoms[static_cast<std::size_t>(i)] = skeleton::ToAtom(world[static_cast<std::size_t>(i)]);
+        }
     }
     if (WriteGuarded(component, atoms.data(), count)) {
         ++gStats.written;

@@ -100,6 +100,8 @@ struct Driven {
     // The movement driver (`mevr anim move`): the game moves the character; each tick the run nearest its speed and turning
     // is shown (ik::locomotion), at the rate that matches its stride, through engine/ClipPose. Nothing of the actor is moved.
     bool follow = false;
+    // An aim stance (`mevr anim stance`): a clip in place under the game's aim; the game keeps her place and facing.
+    bool stance = false;
     std::vector<std::shared_ptr<ik::clip::Clip const>> moveSet;
     std::optional<ik::locomotion::Chooser> chooser;
     ik::locomotion::Sampler sampler;
@@ -547,6 +549,55 @@ std::string PlayClip(std::istringstream& words) {
         clip->loopStart, clip->loopEnd, clip->LoopSeconds(), pace, how);
 }
 
+// `mevr anim stance <who> [clip | me2 | me3] [turn deg] [twist share]`: an aim stance under the game's aim (tools/motion/README.md
+// "Aim stances"): the clip's legs, hips and lower back; the hips turned `turn` degrees to her right (bladed: the left side ahead
+// for a right-handed shot) and the lower back `twist` of that; the chest and all above it (arms, gun, head) on the rotation the
+// game composed, so the gun points where the AI aims. She stays where the game puts her and faces where it turns her.
+std::string PlayStance(std::istringstream& words) {
+    std::string who, clip = "me2", word;
+    double turnDeg = 25.0, twist = 0.5;
+    words >> who;
+    if (words >> word) {
+        clip = word;
+    }
+    if (!(words >> turnDeg)) {
+        turnDeg = 25.0;
+    }
+    if (!(words >> twist)) {
+        twist = 0.5;
+    }
+    if (who.empty()) {
+        return "mevr anim stance <who> [clip | me2 | me3] [hips turn deg, + her right: 25] [lower back share: 0.5]";
+    }
+    if (clip == "me2" || clip == "me3") {
+        clip = "aim-stance-a-" + clip;
+    }
+    std::istringstream play(who + " " + clip + " 1");
+    std::string const said = PlayClip(play);
+    if (!gDriven || gDriven->clip == nullptr) {
+        return said;
+    }
+    engine::clip_pose::Stance stance;
+    stance.play = {"Pelvis", "LowerBack", "LeftHip", "LeftKnee", "LeftAnkle", "LeftToe", "RightHip", "RightKnee", "RightAnkle", "RightToe"};
+    stance.keep = {"Chest"};
+    stance.turnBone = "Pelvis";
+    stance.turnDeg = std::clamp(turnDeg, -90.0, 90.0);
+    stance.twistBone = "LowerBack";
+    stance.twistShare = std::clamp(twist, 0.0, 1.0);
+    // The game's armed poses turn her toward the aim, away from the pawn's facing: the hips are laid on its shoulders first.
+    stance.alignFrom[0] = "LeftHip";
+    stance.alignFrom[1] = "RightHip";
+    stance.alignTo[0] = "LeftShoulder";
+    stance.alignTo[1] = "RightShoulder";
+    engine::clip_pose::SetStance(stance);
+    gDriven->stance = true;
+    gDriven->sequence = std::format("stance {} (hips {:+.0f} deg, lower back {:.2f} of it)", gDriven->clip->name, stance.turnDeg,
+        stance.twistShare);
+    log::Info("anim driver: {} stands in the {}", PathOf(gDriven->actor), gDriven->sequence);
+    return std::format("{} stands in the {}: legs, hips and lower back the clip's, the chest up the game's aim", PathOf(gDriven->actor),
+        gDriven->sequence);
+}
+
 // `mevr anim move <who> [set] [clip ...]`: the set's runs (tools/motion/README.md "The movement driver"): by default the
 // jog and the run, straight and on 6, 3 and 1.5 m arcs to each side, retargeted for the skeleton named by `set` (me2, me3).
 std::string PlayMove(std::istringstream& words) {
@@ -570,7 +621,12 @@ std::string PlayMove(std::istringstream& words) {
                 for (char const* radius : {"6", "3", "1p5"}) {
                     names.push_back(std::format("arc-{}-{}{}", gait, side, radius));
                 }
+                // The directions (README "Directions"): the follow AI moves her diagonally or sideways while she faces Shepard.
+                for (char const* angle : {"45", "90", "135"}) {
+                    names.push_back(std::format("dir-{}-{}{}", gait, side, angle));
+                }
             }
+            names.push_back(std::format("dir-{}-B180", gait));
         }
         for (std::string& n : names) {
             n += "-" + set;
@@ -597,11 +653,12 @@ std::string PlayMove(std::istringstream& words) {
             continue;
         }
         double const curvature = clip->turnRadiusUnits != 0.0 ? engine::kUnitsPerMeter / clip->turnRadiusUnits : 0.0;
-        gaits.push_back({pace, curvature});
-        listed += std::format("\n  {} {:.2f} m/s, {}{}", clip->name, pace,
+        double const direction = clip->TravelDirection();
+        gaits.push_back({pace, curvature, direction});
+        listed += std::format("\n  {} {:.2f} m/s, {}, {:+.0f} deg{}", clip->name, pace,
             curvature == 0.0 ? std::string("straight")
                              : std::format("{:.1f} m to her {}", std::abs(1.0 / curvature), curvature > 0.0 ? "left" : "right"),
-            clip->HasPhase() ? "" : " (no stride phase: tools/motion phase)");
+            direction * 180.0 / kPi, clip->HasPhase() ? "" : " (no stride phase: tools/motion phase)");
         d.moveSet.push_back(std::move(clip));
     }
     if (d.moveSet.empty()) {
@@ -629,7 +686,11 @@ void TickMove(Driven& d, double deltaSeconds) {
     if (!at || !d.chooser) {
         return;
     }
-    d.motion = d.sampler.Update(at->x, at->y, dt);
+    // Her facing: the follow AI moves a squadmate diagonally or sideways while she faces Shepard, and a forward run slid
+    // that way looked wrong (the owner, 2026-12-05). The chooser picks by the direction of travel against it.
+    auto const facing = player::Rotation(d.actor);
+    d.motion = d.sampler.Update(at->x, at->y, dt,
+        facing ? static_cast<double>(facing->yaw) * (2.0 * kPi / 65536.0) : ik::locomotion::Sampler::kNoFacing);
     int const want = d.chooser->Update(d.motion, dt);
     if (want != d.shown) {
         if (want < 0) {
@@ -645,9 +706,9 @@ void TickMove(Driven& d, double deltaSeconds) {
             engine::clip_pose::Play(d.body, next, d.chooser->Rate(d.motion), start);
         }
         // A timeline of the run (at most one a dwell, 0.45 s): what she shows, for what speed and turn.
-        log::Info("anim driver: move: {} for {:.2f} m/s, curvature {:+.3f}/m{}", want >= 0 ? d.moveSet[static_cast<std::size_t>(want)]->name
-                                                                                       : std::string("the game's own animation"),
-            d.motion.speedMS, d.motion.curvature, want >= 0 ? std::format(", rate {:.2f}", d.chooser->Rate(d.motion)) : std::string());
+        log::Info("anim driver: move: {} for {:.2f} m/s, curvature {:+.3f}/m, direction {:+.0f} deg{}",
+            want >= 0 ? d.moveSet[static_cast<std::size_t>(want)]->name : std::string("the game's own animation"),
+            d.motion.speedMS, d.motion.curvature, d.motion.direction * 180.0 / kPi, want >= 0 ? std::format(", rate {:.2f}", d.chooser->Rate(d.motion)) : std::string());
         d.shown = want;
         ++d.switches;
     }
@@ -660,9 +721,10 @@ void TickMove(Driven& d, double deltaSeconds) {
 std::string MoveStatus(Driven const& d) {
     engine::clip_pose::Stats const st = engine::clip_pose::GetStats();
     double const k = d.motion.curvature;
-    return std::format("{} moves with the game ({}): {:.2f} m/s, curvature {:+.3f}/m{}; shows {}{}; {} switch(es); {} pose updates, "
-                       "{} written{}", PathOf(d.actor), d.sequence, d.motion.speedMS, k,
+    return std::format("{} moves with the game ({}): {:.2f} m/s, curvature {:+.3f}/m{}, direction {:+.0f} deg; shows {}{}; {} switch(es); "
+                       "{} pose updates, {} written{}", PathOf(d.actor), d.sequence, d.motion.speedMS, k,
         std::abs(k) > 0.02 ? std::format(" ({:.1f} m to her {})", 1.0 / std::abs(k), k > 0.0 ? "left" : "right") : std::string(),
+        d.motion.direction * 180.0 / kPi,
         d.shown >= 0 ? d.moveSet[static_cast<std::size_t>(d.shown)]->name : std::string("the game's own animation"),
         d.shown >= 0 ? std::format(" at rate {:.2f}", d.moveRate) : (st.releasing ? std::string(" (fading out)") : std::string()),
         d.switches, st.calls, st.written, st.lastReject != nullptr ? std::string(", last refusal: ") + st.lastReject : std::string()) +
@@ -719,6 +781,9 @@ std::string Command(std::string const& args) {
     if (verb == "move") {
         return PlayMove(words);
     }
+    if (verb == "stance") {
+        return PlayStance(words);
+    }
     if (verb == "slowmo") {
         double scale = 1.0;
         words >> scale;
@@ -736,7 +801,7 @@ std::string Command(std::string const& args) {
     }
     if (!gDriven) {
         return verb.empty() || verb == "status" ? "nothing is driven"
-                                                : "mevr anim [list <text> | play <who> <sequence> [rate] [walk m/s] [range m] | clip <who> <clip> [rate] [walk m/s | auto] [range m] [turn deg] | move <who> [me2 | me3] [clip ...] | at <s> | pause | resume | stop | status]";
+                                                : "mevr anim [list <text> | play <who> <sequence> [rate] [walk m/s] [range m] | clip <who> <clip> [rate] [walk m/s | auto] [range m] [turn deg] | move <who> [me2 | me3] [clip ...] | stance <who> [clip | me2 | me3] [turn deg] [twist] | at <s> | pause | resume | stop | status]";
     }
     Driven& d = *gDriven;
     if (d.follow) {
@@ -764,6 +829,7 @@ std::string Command(std::string const& args) {
                            "{:.2f} m along, {} turn(s)", PathOf(d.actor), d.sequence, st.seconds, d.paused ? " (paused)" : "", st.calls,
             st.written, st.mappedFound, st.lastReject != nullptr ? std::string(", last refusal: ") + st.lastReject : std::string(),
             st.broken ? ", the stage STOPPED after an access violation" : "", d.walkMS, d.along, d.turns) +
+               (d.stance ? std::format("; hips turned {:+.1f} deg from the clip's", st.turnDeg) : std::string()) +
                std::format("\n  root before ({:.1f}, {:.1f}, {:.1f}), after ({:.1f}, {:.1f}, {:.1f}); pelvis before ({:.1f}, {:.1f}, {:.1f})",
                    st.rootBefore.x, st.rootBefore.y, st.rootBefore.z, st.rootAfter.x, st.rootAfter.y, st.rootAfter.z,
                    st.pelvisBefore.x, st.pelvisBefore.y, st.pelvisBefore.z);
@@ -794,7 +860,7 @@ std::string Command(std::string const& args) {
         return std::format("{} plays {} at {:.2f} s{}, rate {:.2f}; walk {:.2f} m/s, {:.2f} m along, {} turn(s)", PathOf(d.actor), d.sequence,
             gNodeTime.Read<float>(d.node).value_or(-1.0f), d.paused ? " (paused)" : "", d.rate, d.walkMS, d.along, d.turns);
     }
-    return "mevr anim [list <text> | play <who> <sequence> [rate] [walk m/s] [range m] | clip <who> <clip> [rate] [walk m/s | auto] [range m] [turn deg] | move <who> [me2 | me3] [clip ...] | at <s> | pause | resume | stop | status]";
+    return "mevr anim [list <text> | play <who> <sequence> [rate] [walk m/s] [range m] | clip <who> <clip> [rate] [walk m/s | auto] [range m] [turn deg] | move <who> [me2 | me3] [clip ...] | stance <who> [clip | me2 | me3] [turn deg] [twist] | at <s> | pause | resume | stop | status]";
 }
 
 void Tick(double deltaSeconds) {
@@ -815,6 +881,9 @@ void Tick(double deltaSeconds) {
     if (d.follow) {
         TickMove(d, deltaSeconds);  // our slowmo doesn't slow the game's AI: the world's TimeDilation does (footage: slomo)
         return;
+    }
+    if (d.stance) {
+        return;  // the game places and turns her; the clip plays on its own (engine/ClipPose)
     }
     // The facing eased toward the wanted one.
     bool turning = false;
@@ -859,8 +928,8 @@ std::string StatusJson() {
     Driven const& d = *gDriven;
     if (d.follow) {
         return std::format("{{\"driving\": true, \"actor\": \"{}\", \"sequence\": \"{}\", \"speedMS\": {:.3f}, \"curvature\": {:.4f}, "
-                           "\"shows\": \"{}\", \"rate\": {:.3f}, \"switches\": {}}}", PathOf(d.actor), d.sequence, d.motion.speedMS,
-            d.motion.curvature, d.shown >= 0 ? d.moveSet[static_cast<std::size_t>(d.shown)]->name : std::string(), d.moveRate, d.switches);
+                           "\"directionDeg\": {:.1f}, \"shows\": \"{}\", \"rate\": {:.3f}, \"switches\": {}}}", PathOf(d.actor), d.sequence, d.motion.speedMS,
+            d.motion.curvature, d.motion.direction * 180.0 / kPi, d.shown >= 0 ? d.moveSet[static_cast<std::size_t>(d.shown)]->name : std::string(), d.moveRate, d.switches);
     }
     return std::format("{{\"driving\": true, \"actor\": \"{}\", \"sequence\": \"{}\", \"rate\": {:.3f}, \"walkMS\": {:.3f}, \"alongM\": {:.3f}, \"turns\": {}}}",
         PathOf(d.actor), d.sequence, d.rate, d.walkMS, d.along, d.turns);

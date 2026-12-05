@@ -320,8 +320,9 @@ to the game fades out over 0.4 s (`clip_pose::Release`) instead of snapping; a r
 what shows. The threshold test on the toes (within 4 cm of their lowest) split footfalls where ARDY's toe wobbles; the
 ankle's harmonic puts left and right half a cycle apart on every clip of the set (5.5-7.9 frames of 12-16).
 
-The default set is the jog and the run, straight and on 6, 3 and 1.5 m arcs each way (`prun-02`, `pjog-03`,
-`arc-{run,jog}-{L,R}{6,3,1p5}`, with `-me2` or `-me3`); `mevr anim status` gives her speed, curvature, the clip shown and its
+The default set is the jog and the run, straight, on 6, 3 and 1.5 m arcs each way and in the directions below (`prun-02`,
+`pjog-03`, `arc-{run,jog}-{L,R}{6,3,1p5}`, `dir-{run,jog}-{L,R}{45,90,135}`, `dir-{run,jog}-B180`, with `-me2` or `-me3`; a
+clip that isn't there is listed as missing and left out); `mevr anim status` gives her speed, curvature, the clip shown and its
 rate, and the log has a line per switch (`anim driver: move:`). Footage of it slows the world, not our clips: `footage.ps1
 -SlowCommand 'set WorldInfo TimeDilation {0}'` (the AI walks in the world's time).
 
@@ -334,6 +335,62 @@ a 1 m turn (the tightest arc first), and the walking bursts showed the jog slowe
 the 1.6 / 1.2 m/s thresholds (not yet re-run in the game). Placement orders by console (`mevr place aim` + `release`) don't
 send anyone (they go through the squad wheel, which needs a pick), and the eyes are a poor camera for a squadmate behind
 Shepard: a look at her running needs a camera of its own.
+
+### Directions: diagonals, sidesteps, backpedals (`generate --path <m/s> --path-angle <deg>`)
+
+The follow AI moves a squadmate diagonally or sideways while she keeps facing Shepard, and the driver showed a forward run
+slid that way (the owner, 2026-12-05: "like it was a forward run applied at an angle"). `--path-angle` lays the straight path
+that many degrees from her facing (+ to her left: 45 a diagonal, 90 a sidestep, 135 a back-diagonal, 180 a backpedal) and
+holds ARDY's heading at 0, so she runs that way facing ahead (`path_frames`; with `--curve` it is refused). `motion_score`
+measures the wander across the angled path and the drift of her facing, so the best sample is the one that ran the line
+without turning toward it. The retarget needs nothing new (its sway, loop, exact stride and planted feet work on the travel,
+whatever its direction); the clip's direction is its loop's root travel against component space's X (`Clip::TravelDirection`,
++ to her right in UE's sense: the left diagonal reads -45).
+
+In the game the sampler also measures the direction of travel against her facing (`Motion::direction`: the heading of her
+smoothed velocity minus `Pawn.Rotation.Yaw`), and the chooser adds |direction - the clip's| / 0.35 rad (20 degrees off costs
+one) and never picks a clip more than 35 degrees off: moving a way the set has no clip for shows the game's own animation (it
+has strafes of its own) after the dwell, rather than a run slid sideways. Unit-tested with the rest (`TestChooserDirections`:
+a diagonal picked, swinging through ahead to the other diagonal, sideways falling back to the game, a backpedal at either
+sign of pi).
+
+2026-12-05, seed 41, 4 samples each, `--path 3.0` for the run (2.6 at 135 and 180), `2.3` for the jog (2.0), prompts "a woman
+runs (jogs) diagonally forward and to the left (right) while facing forward", "... sideways to the ...", "... diagonally
+backward and to the ...", "... backward while facing forward". The picks (lowest score; `dir-<gait>-<L|R><deg>` and
+`-B180`, retargeted as the arcs, `-me2` and `-me3`) all travel within a degree of the asked direction in the clip: the left
+diagonal -45, the sidestep -90 (the jog's -91), the back-diagonal -135, the backpedal 180; the run's 90, 135 and 180 loops
+hold two strides. Not yet checked in the game (the follow AI's own diagonals and sidesteps on Miranda).
+
+### Aim stances (`mevr anim stance <who> [clip | me2 | me3] [turn deg] [twist share]`)
+
+The owner, 2026-12-05: a squadmate's stance with the gun out "looks a little generic"; "more feminine while still operating
+the weapon". ARDY's hands aren't placed for the game's weapon (`ppistol-06` brought the gun to her face), so a stance splits
+the body: the clip plays the legs, the hips (Pelvis) and the lower back; the chest and all above it (arms, gun, head) keep
+the rotation the game composed in component space (`core/ik/Stance` `Compose`, through `engine/ClipPose` `SetStance`), so the
+gun points where the AI aims and stays in her hand while its place follows the new hips. On top, the bladed turn the prompts
+didn't give: the pelvis turned `turn` degrees about up toward her right (25 by default: the left side ahead for a
+right-handed shot) and the lower back `twist` of it (0.5), both faded with the clip. ME's lower back hangs off the Root, not
+the pelvis, so the legs turn with the hips and the trunk only by its own share. Unit-tested (`tests/StanceTests.cpp`: the kept
+chest and arm keep the game's rotation and their offset, the turned hips swing the legs round the pelvis, the lower back's turn
+swings the chest's place).
+
+Candidates (2026-12-05, `generate --path 0 --duration 8 --cfg 4 --samples 3`, seed 41; a contact sheet of hip tilt, the hips over
+the feet, the stagger and the turn picked from): "a woman aims a pistol forward with her right hand, her left hand resting on
+her hip, her weight on one leg" (`aim-onehand-00`: weight on one leg, the hip tilted 16 degrees, the free knee soft) became
+`aim-stance-a-me2` / `-me3` (`retarget --loop idle --posture 0.5 --posture-bones Pelvis=0,LowerBack=0`; a 3.6 s loop). The deep
+hip cock (`-01`, 27 degrees, a pin-up), the cross step (`-02`), the bladed two-handed (`aim-bladed-*`) and the upright poised
+(`aim-poised-*`) prompts stay as alternatives; "close to her chest, elbows tucked" (the centre-axis hold) came out as wide horse
+stances, "a low wide stance" as a lunge or a kneel, and the rifle samples turned round.
+
+In the game (2026-12-05, ME2's Miranda at Freedom's Progress, the fake headset, `mevr hair bring vixen 0 2.6` then `mevr anim
+stance vixen me2 [turn] [twist]`): 21 of 21 bones found, every pose update written; the gun stayed in her hand and on the
+game's aim. The game's armed idle is a wide, crouched lunge whose body is turned toward the aim, away from the pawn's facing:
+hips kept on the pawn's facing twisted her waist (the first take), so the turn is counted from the clip's hips laid on the game's
+shoulders (`Stance::alignFrom` LeftHip-RightHip onto `alignTo` LeftShoulder-RightShoulder; `ik::stance::YawBetween`, a first
+pass finds where the clip's hips lie): 19.6 degrees of alignment there, 44 with the bladed 25. The root rises from the lunge's
+90 to the stance's 102 (she stands tall; her feet stay on the ground). Seen from the side she stands upright and narrow, hips
+under the torso, in place of the lunge. Not yet: switching it on by itself (the weapon out, standing still) and off (moving,
+in cover, firing), ME3, and the owner's verdict.
 
 ME stores bone rotations as `W_child = W_parent * L` (checked 2026-11-19 on Miranda: her rest stands with the head at 166 cm
 and the feet on the floor; the conjugated reading lies on its side).

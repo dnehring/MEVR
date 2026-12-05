@@ -12668,6 +12668,7 @@ int RunForearmTwistTests();
 // tests/HairChainTests.cpp: hair on simulated bone chains (core/ik/HairChain, docs/trilogy-hair-plan.md).
 int RunClipTests();
 int RunLocomotionTests();
+int RunStanceTests();
 int RunBodySpheresTests();
 int RunBodyStandInTests();
 int RunClubBoostTests();
@@ -12960,6 +12961,7 @@ int main() {
     gFailures += RunForearmTwistTests();
     gFailures += RunClipTests();
     gFailures += RunLocomotionTests();
+    gFailures += RunStanceTests();
     gFailures += RunBodySpheresTests();
     gFailures += RunBodyStandInTests();
     gFailures += RunClubBoostTests();

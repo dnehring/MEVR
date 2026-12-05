@@ -61,6 +61,17 @@ void TestSampler() {
     CHECK(m.speedMS == 0.0);
     lm::Motion const same = line.Update(9000.0, 0.0, 0.0);
     CHECK(same.speedMS == 0.0);
+    // The direction against her facing: moving along +Y (UE: her right when she faces yaw 0) reads +pi/2; facing that way
+    // it reads 0; facing back along -X it reads -pi/2 (to her left); without a facing it is 0.
+    lm::Sampler side;
+    for (int i = 0; i < 60; ++i) m = side.Update(0.0, i * 5.0, 1.0 / 60.0, 0.0);
+    CHECK(std::abs(m.direction - kPi / 2.0) < 1e-6);
+    m = side.Update(0.0, 300.0, 1.0 / 60.0, kPi / 2.0);
+    CHECK(std::abs(m.direction) < 1e-6);
+    m = side.Update(0.0, 305.0, 1.0 / 60.0, kPi);
+    CHECK(std::abs(m.direction + kPi / 2.0) < 1e-6);
+    m = side.Update(0.0, 310.0, 1.0 / 60.0);
+    CHECK(m.direction == 0.0);
 }
 
 // The grid of the ME2 set: a jog and a run, straight and on 6, 3 and 1.5 m arcs each way.
@@ -112,11 +123,38 @@ void TestChooser() {
     for (int i = 0; i < 60; ++i) CHECK(c.Update({1.4, 0.0}, dt) == -1);
 }
 
+// Directions: a forward run, diagonals at 45 degrees each side and a backpedal; nothing at 90 degrees.
+void TestChooserDirections() {
+    double const q = kPi / 4.0;
+    lm::Chooser c({{3.0, 0.0, 0.0}, {3.0, 0.0, q}, {3.0, 0.0, -q}, {2.6, 0.0, kPi}});
+    double const dt = 1.0 / 60.0;
+    // Moving 40 degrees to her right: the right diagonal; never started sideways (no clip within 35 degrees of 90).
+    int now = -1;
+    for (int i = 0; i < 20; ++i) CHECK(c.Update({3.0, 0.0, kPi / 2.0}, dt) == -1);
+    for (int i = 0; i < 20; ++i) now = c.Update({3.0, 0.0, 0.7}, dt);
+    CHECK(now == 1);
+    // Swinging to her left past ahead: the forward run first, then the left diagonal, each after the dwell.
+    for (int i = 0; i < 40; ++i) now = c.Update({3.0, 0.0, 0.05}, dt);
+    CHECK(now == 0);
+    for (int i = 0; i < 40; ++i) now = c.Update({3.0, 0.0, -0.8}, dt);
+    CHECK(now == 2);
+    // Sideways: the diagonal is kept for the dwell, then the game's own animation.
+    for (int i = 0; i < 10; ++i) now = c.Update({3.0, 0.0, -kPi / 2.0}, dt);
+    CHECK(now == 2);
+    for (int i = 0; i < 30; ++i) now = c.Update({3.0, 0.0, -kPi / 2.0}, dt);
+    CHECK(now == -1);
+    // Backing off: the backpedal, at either sign of pi.
+    for (int i = 0; i < 20; ++i) now = c.Update({2.6, 0.0, -3.1}, dt);
+    CHECK(now == 3);
+    CHECK(std::abs(c.Cost(3, {2.6, 0.0, 3.1}) - c.Cost(3, {2.6, 0.0, -3.1})) < 1e-9);
+}
+
 } // namespace
 
 int RunLocomotionTests() {
     TestSampler();
     TestChooser();
+    TestChooserDirections();
     std::printf("locomotion tests: %d failure(s)\n", gFailures);
     return gFailures;
 }

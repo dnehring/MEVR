@@ -26,6 +26,9 @@ struct Clip {
     int loopStart = 0;                 // the loop played: [loopStart, loopEnd] frames (the whole clip without one)
     int loopEnd = 0;
     double TravelPerLoop() const;      // horizontal root travel over the loop, game units
+    // Which way the loop travels against the body's facing (radians, UE's sense: + to her right; 0 a forward run, pi a
+    // backpedal): component space's X is ahead, Y to her right.
+    double TravelDirection() const;
     double LoopSeconds() const { return fps > 0.0 ? (loopEnd - loopStart) / fps : 0.0; }
     // A straightened arc (tools/motion generate --curve; the file's loop.turn): the radius the clip was run on, game units,
     // + to her left, - to her right; 0 for a straight clip. The clip itself runs straight; whoever moves the character turns

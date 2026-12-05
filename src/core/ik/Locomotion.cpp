@@ -16,7 +16,7 @@ double Blend(double dtS, double tauS) {
 
 } // namespace
 
-Motion Sampler::Update(double x, double y, double dtS) {
+Motion Sampler::Update(double x, double y, double dtS, double facingYaw) {
     if (!(dtS > 0.0)) {
         return current_;  // no time passed (a paused game): nothing to measure
     }
@@ -56,6 +56,7 @@ Motion Sampler::Update(double x, double y, double dtS) {
     // UE's yaw turns toward her right: a left turn lowers it.
     current_.curvature = speedMS > kHeadingMinMS
         ? std::clamp(-turnRate_ / speedMS, -settings_.maxCurvature, settings_.maxCurvature) : 0.0;
+    current_.direction = haveHeading_ && std::isfinite(facingYaw) ? std::remainder(heading_ - facingYaw, 2.0 * kPi) : 0.0;
     return current_;
 }
 
@@ -66,13 +67,18 @@ double Chooser::Cost(int gait, Motion m) const {
     Gait const& g = gaits_[static_cast<std::size_t>(gait)];
     double const speed = std::max(m.speedMS, 0.1);
     double const pace = std::max(g.paceMS, 0.1);
-    return std::abs(std::log(speed / pace)) / settings_.speedScale + std::abs(m.curvature - g.curvature) / settings_.curvatureScale;
+    return std::abs(std::log(speed / pace)) / settings_.speedScale + std::abs(m.curvature - g.curvature) / settings_.curvatureScale +
+           std::abs(std::remainder(m.direction - g.direction, 2.0 * kPi)) / settings_.directionScale;
 }
 
 int Chooser::Best(Motion m) const {
     int best = -1;
     double bestCost = 1e18;
     for (int i = 0; i < static_cast<int>(gaits_.size()); ++i) {
+        if (std::abs(std::remainder(m.direction - gaits_[static_cast<std::size_t>(i)].direction, 2.0 * kPi)) >
+            settings_.maxDirectionMiss) {
+            continue;  // no clip of the set runs that way
+        }
         double const c = Cost(i, m);
         if (c < bestCost) {
             bestCost = c;
@@ -87,8 +93,9 @@ int Chooser::Update(Motion m, double dtS) {
     if (current_ < 0) {
         candidate_ = -1;
         fastS_ = m.speedMS >= settings_.startMS ? fastS_ + dtS : 0.0;
-        if (fastS_ >= settings_.startDwellS) {
+        if (fastS_ >= settings_.startDwellS && Best(m) >= 0) {
             current_ = Best(m);
+            noFitS_ = 0.0;
             slowS_ = 0.0;
             fastS_ = 0.0;
         }
@@ -105,6 +112,17 @@ int Chooser::Update(Motion m, double dtS) {
     }
     slowS_ = 0.0;
     int const best = Best(m);
+    if (best < 0) {
+        // Moving a way the set has no clip for: the game's own animation once that has lasted the dwell.
+        candidate_ = -1;
+        noFitS_ += dtS;
+        if (noFitS_ >= settings_.dwellS) {
+            current_ = -1;
+            noFitS_ = 0.0;
+        }
+        return current_;
+    }
+    noFitS_ = 0.0;
     if (best == current_ || Cost(current_, m) - Cost(best, m) <= settings_.switchMargin) {
         candidate_ = -1;
         return current_;

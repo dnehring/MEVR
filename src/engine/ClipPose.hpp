@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace mevr::ue3 {
 struct Object;
@@ -29,6 +30,24 @@ void Release();
 void SetRate(double rate);
 // Scrub and hold: the clip's time set to `seconds` into its loop, and its rate (0 holds that pose).
 void Seek(double seconds, double rate);
+// A stance under the game's aim (tools/motion/README.md "Aim stances", core/ik/Stance): only the clip's bones named in `play`
+// take the clip (empty: all of them), each bone in `keep` keeps the rotation the game composed for it in component space (the
+// upper body on the game's aim, the gun where the AI points it), `turnBone` turns `turnDeg` about up (the bladed hips; + to her
+// right) and `twistBone` `twistShare` of that, both faded in and out with the clip. With `alignFrom` and `alignTo` (a left and
+// a right bone each), the turn is counted from where the clip's `alignFrom` line lies onto the game's `alignTo` line (the hips
+// laid on the game's shoulders: its armed poses turn the body toward the aim, away from the pawn's facing). For the clip
+// playing and later plays until Stop (or a SetStance({})).
+struct Stance {
+    std::vector<std::string> play;
+    std::vector<std::string> keep;
+    std::string turnBone;
+    double turnDeg = 0.0;
+    std::string twistBone;
+    double twistShare = 0.0;
+    std::string alignFrom[2];
+    std::string alignTo[2];
+};
+void SetStance(Stance stance);
 // Slow motion for footage (`mevr anim slowmo`): the clip's step time multiplied by `scale`.
 void SetTimeScale(double scale);
 bool Wants(ue3::Object const* component);
@@ -45,6 +64,7 @@ struct Stats {
     bool broken = false;
     bool releasing = false;
     double rate = 1.0;
+    double turnDeg = 0.0;  // a stance's hips turned this frame (its alignment and bladed turn, weighted)
     ik::Vec3 rootBefore;   // the Root bone in component space as the engine posed it, last call
     ik::Vec3 rootAfter;    // ...and as the clip set it
     ik::Vec3 pelvisBefore; // the clip's first mapped bone (Pelvis) as the engine posed it

@@ -108,11 +108,15 @@ def to_wsl(path: Path) -> str:
 ARDY_FPS = 20.0  # Core's frame rate (its npz says so; the path constraint is written per frame before there is one)
 
 
-def path_frames(speed, duration, ramp, radius=0.0, fps=ARDY_FPS):
+def path_frames(speed, duration, ramp, radius=0.0, fps=ARDY_FPS, angle=0.0):
     """The path per frame: distance s along it (m), its ground point (x, z) and its heading (radians; 0 = +Z, positive turns
     toward +X, her left: heading = atan2 of the hips' z over -x, ARDY's motion_rep/tools.py, with the right hip at -X).
-    Eases from standing to `speed` over `ramp` seconds; `radius` > 0 an arc to her left, < 0 to her right, 0 straight."""
+    Eases from standing to `speed` over `ramp` seconds; `radius` > 0 an arc to her left, < 0 to her right, 0 straight.
+    `angle` (degrees, straight paths only): the path runs that far from her facing, + to her left (90 sideways to the left,
+    180 backwards), while she keeps facing +Z (heading 0): a diagonal run, a sidestep, a backpedal."""
     import numpy as np
+    if angle and radius:
+        raise ValueError("a path at an angle is straight: --path-angle with --curve isn't supported")
     n = int(round(duration * fps))
     t = np.arange(n) / fps
     if ramp > 0:  # s(t) = v (t - ramp/2) after the ramp, a smooth (quadratic) start before it
@@ -120,16 +124,17 @@ def path_frames(speed, duration, ramp, radius=0.0, fps=ARDY_FPS):
     else:
         dist = speed * t
     if radius == 0:
-        return dist, np.stack([np.zeros(n), dist], axis=1), np.zeros(n)
+        a = np.radians(angle)
+        return dist, np.stack([dist * np.sin(a), dist * np.cos(a)], axis=1), np.zeros(n)
     theta = dist / radius
     return dist, np.stack([radius * (1 - np.cos(theta)), radius * np.sin(theta)], axis=1), theta
 
 
-def path_constraint(speed, duration, ramp, radius=0.0, fps=ARDY_FPS):
+def path_constraint(speed, duration, ramp, radius=0.0, fps=ARDY_FPS, angle=0.0):
     """ARDY's root path constraint (its constraints.py 'root2d'): the root on the ground (x, z in metres, ARDY's Y-up frame)
-    at every frame along the path (path_frames), facing along it. Without one ARDY's runs run 2-3 s and then stop whatever
-    the prompt says, and drift off the line."""
-    _, xz, heading = path_frames(speed, duration, ramp, radius, fps)
+    at every frame along the path (path_frames), facing along it (or +Z for a path at an angle). Without one ARDY's runs run
+    2-3 s and then stop whatever the prompt says, and drift off the line."""
+    _, xz, heading = path_frames(speed, duration, ramp, radius, fps, angle)
     n = len(xz)
     return [{"type": "root2d", "frame_indices": list(range(n)), "root_2d": [[float(x), float(z)] for x, z in xz],
              "global_root_heading": [float(h) for h in heading]}]
@@ -186,8 +191,11 @@ def cmd_generate(a) -> int:
         return 0
     extra = (f"--diffusion_steps {a.steps} " if a.steps else "") + (f"--cfg_weight {a.cfg} " if a.cfg else "")
     path = None
+    if a.path_angle and (a.curve or a.path is None):
+        print("--path-angle needs --path and no --curve (a path at an angle is straight)", file=sys.stderr)
+        return 2
     if a.path is not None:
-        path = path_constraint(a.path, a.duration, a.path_ramp, a.curve)
+        path = path_constraint(a.path, a.duration, a.path_ramp, a.curve, angle=a.path_angle)
         constraints = out / "constraints.json"
         constraints.write_text(json.dumps(path), encoding="utf-8")
         extra += f"--constraints {to_wsl(constraints)} "
@@ -201,6 +209,7 @@ def cmd_generate(a) -> int:
     env["WSLENV"] = "ARDY_PROMPT/u" + (":" + env["WSLENV"] if env.get("WSLENV") else "")
     print(f"ARDY {a.model}: {a.duration} s, seed {a.seed}, {samples} sample(s)"
           + (f", path {a.path} m/s" if path else "") + (f", curve radius {a.curve} m" if path and a.curve else "")
+          + (f", {a.path_angle:+g} deg from her facing" if path and a.path_angle else "")
           + f": {a.prompt!r}")
     proc = subprocess.run(["wsl", "-d", ARDY_WSL_DISTRO, "--", "bash", "-lc", cmd], env=env, text=True,
                           capture_output=True, encoding="utf-8", errors="replace")
@@ -213,7 +222,8 @@ def cmd_generate(a) -> int:
         return 1
     meta = {"generator": "ARDY", "model": ARDY_MODELS.get(a.model, a.model), "license": ARDY_LICENSE, "prompt": a.prompt,
             "seed": a.seed, "duration": a.duration, "steps": a.steps, "cfg": a.cfg,
-            "path": None if path is None else {"speed": a.path, "ramp": a.path_ramp, "curveRadiusM": a.curve},
+            "path": None if path is None else {"speed": a.path, "ramp": a.path_ramp, "curveRadiusM": a.curve,
+                                               "angleDeg": a.path_angle},
             "generated": datetime.datetime.now().isoformat(timespec="seconds")}
     rc = 0
     scores = []
@@ -225,7 +235,7 @@ def cmd_generate(a) -> int:
         (clip_dir(n) / "generate.json").write_text(json.dumps(dict(meta, sample=i, turn=turn), indent=2), encoding="utf-8")
         print(f"-> {dst}")
         rc |= cmd_metrics(argparse.Namespace(npz=str(dst), name=None))
-        scores.append((n, motion_score(dst, a.path)))
+        scores.append((n, motion_score(dst, a.path, a.path_angle)))
     if samples > 1:
         if stem.is_dir():
             if not any(stem.iterdir()):
@@ -234,10 +244,11 @@ def cmd_generate(a) -> int:
     return rc
 
 
-def motion_score(npz, speed=None):
+def motion_score(npz, speed=None, angle=0.0):
     """How usable a generated motion is as a loop source (lower is better): heading drift, sideways wander off the
-    path, speed unevenness over the moving frames (coefficient of variation), the best loop's distance, and, with a path,
-    how far its pace is from the asked speed. ARDY's own foot-skating clean-up has already run on the npz."""
+    path (a path `angle` degrees from her facing, + left, runs along (sin, cos) of it in x, z), speed unevenness over the
+    moving frames (coefficient of variation), the best loop's distance, and, with a path, how far its pace is from the asked
+    speed. ARDY's own foot-skating clean-up has already run on the npz."""
     import numpy as np
     d = np.load(npz, allow_pickle=True)
     P, fps = d["posed_joints"], float(d["fps"])
@@ -252,7 +263,8 @@ def motion_score(npz, speed=None):
     sel[:k] = False; sel[-k:] = False
     pace = float(vs[sel].mean()) if sel.any() else 0.0
     cv = float(vs[sel].std() / max(pace, 1e-6)) if sel.any() else 0.0
-    wander = float(np.ptp(hips[:, 0]))  # the path runs along +Z: x is sideways
+    across = np.array([np.cos(np.radians(angle)), -np.sin(np.radians(angle))])
+    wander = float(np.ptp(hips @ across))  # off the path's line (along +Z unless at an angle: x is sideways)
     loop = best_loop(d["local_rot_mats"], fps, LOOP_SECONDS["run" if mv is not None else "idle"], mv)
     s = {"pace": pace, "moving": float(sel.mean()), "drift": float(abs(yaw[-1] - yaw[0])), "wander": wander,
          "speedCv": cv, "loop": loop["distance"] if loop else 9.0}
@@ -1705,6 +1717,9 @@ def main(argv=None) -> int:
     g.add_argument("--path", type=float, help="m/s: ARDY's root path constraint, a straight line along her start facing at "
                    "this speed for the whole duration (0: stay on the spot); without it runs stop after 2-3 s")
     g.add_argument("--path-ramp", type=float, default=0.5, help="seconds from standing to the path's speed")
+    g.add_argument("--path-angle", type=float, default=0.0, help="with --path, straight: the path runs this many degrees "
+                   "from her facing (+ to her left: 45 a diagonal, 90 a sidestep, 180 a backpedal) while she keeps facing "
+                   "ahead; the game's movement driver picks by it (README 'Directions')")
     g.add_argument("--curve", type=float, default=0.0, help="with --path: an arc of this radius (m; + to her left, - to her "
                    "right); the motion is then straightened into the path's frame (<name>.raw.npz keeps it as generated)")
     s = sub.add_parser("skeleton"); s.add_argument("--package", required=True); s.add_argument("--mesh", required=True)

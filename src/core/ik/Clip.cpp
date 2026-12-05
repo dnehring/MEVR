@@ -46,6 +46,14 @@ double Clip::TravelPerLoop() const {
     return std::hypot(d.x, d.y);
 }
 
+double Clip::TravelDirection() const {
+    if (loopEnd <= loopStart || loopEnd >= static_cast<int>(clip.size())) {
+        return 0.0;
+    }
+    Vec3 const d = clip[static_cast<std::size_t>(loopEnd)].root - clip[static_cast<std::size_t>(loopStart)].root;
+    return std::hypot(d.x, d.y) > 1e-6 ? std::atan2(d.y, d.x) : 0.0;
+}
+
 std::optional<Clip> Load(json::Value const& file, std::string* error) {
     if (file.String("format") != "mevr-clip" || file.Number("version") != 1.0) {
         Fail(error, "not a mevr-clip version 1");
