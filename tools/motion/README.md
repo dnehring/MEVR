@@ -251,6 +251,16 @@ now 0.00-0.02, the IK missing at most 1.25 cm.
 Pelvis=0,LowerBack=0 --posture 0.5` (`HMF_ARM_MIRa_MDL` and `-me3` for ME3's). The check sheet still shows the whole clip
 before the loop is cut.
 
+In the game (2026-12-04, ME2's Miranda as a squad pawn at Freedom's Progress, the fake headset, `mevr anim clip vixen <clip> 1
+0 0 90` in place and `1 auto 4 90` running back and forth at the clip's pace): 21 of 21 bones written on every pose update.
+In place side-on prun-02 reads as a full running stride (flight, knee drive, the arms pumping, a slight forward lean); running,
+she travels with the stride. Seen there: ppistol-06's two-handed aim brings the gun to her face, since the game's weapon hangs
+from her hand at the game's angle and ARDY's hands aren't posed for it, so armed runs need the game's arms (the transitions
+plan's per-bone masks); the squad AI drifts her toward the player between clips; and the driver's turnarounds rotate her
+whole body over a straight run (the owner: it looks like a straight run applied in a turn), so turning runs need ARDY arcs
+(curved `--path`) blended by turn rate. Footage at 9 frames a second of motion (`footage.ps1 -Dilation 0.1`) is too coarse
+to judge foot slide; the numbers above are from the clip.
+
 ME stores bone rotations as `W_child = W_parent * L` (checked 2026-11-19 on Miranda: her rest stands with the head at 166 cm
 and the feet on the floor; the conjugated reading lies on its side).
 
