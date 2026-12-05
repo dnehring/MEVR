@@ -129,6 +129,54 @@ side-to-side travel about their own path; the chest and head keep their motion, 
 factors the feet slide a little: hidden walking in place). The walk's hips travel 11.5 cm side to side at 1, 19.5 at 1.5,
 27.6 at 2.
 
+### Hands and feet by landmark
+
+Directions transfer a pose's angles, not where a hand is on the body (2026-12-04, the owner: ARDY's hips are much narrower than
+its shoulders, which doesn't look right on Mass Effect women). Core's hip joints stand 19 cm apart under 38 cm shoulders, a
+neutral build; Miranda's 22 under 31. `--hands contact` (the default) and `--stance ardy` (the default) place them by landmark
+instead, after the angle retarget:
+
+1. **Her body's surface.** `skeletons\<mesh>.verts.csv` (tools/rig's `inspect --dump`, columns `i,x,y,z,rigid,b0,w0..b3,w3`; game
+   data, local): the torso's vertices, each riding its heaviest bone's entry in `BODY_BONES` (breasts on Chest2, glutes on
+   Pelvis, thigh twists on the hips). Outward normals come from the cloud (`body_normals`: the least-spread direction over 12
+   neighbours, turned away from the middle of its height slice). Without the file the hands stay by direction (a printed note).
+2. **ARDY's body, guessed.** The same vertices carried by ARDY's bones (each bone's rest direction aligned to Core's), the
+   offsets across the body scaled from ARDY's hip spacing over hers at the pelvis to its shoulder spacing over hers at the
+   shoulders (`hipsRatio`, `shouldersRatio` in retarget.json; thighs unscaled).
+3. **Which hands touch.** ARDY's joints carry no surface and its hands hover, so distance alone can't tell: a hand on the hip
+   hovers 14-17 cm off the guessed body, a hanging hand 9-18. A hand touches when all of these hold (each faded, multiplied):
+   its palm (half way from the wrist to the hand's end) is `HAND_NEAR` 20 to `HAND_TOUCH` 16 cm off the hips, waist or lower back
+   (`CONTACT_BONES`, the only surfaces searched; inside the guessed body counts as touching); its elbow is bent past
+   `ELBOW_BENT` 60-80 degrees (ARDY's hanging arms bend 35-50, hands on hips and behind the back 80-100); and it comes from the
+   side or behind, the surface's normal under `HAND_AHEAD` 0.4-0.7 of the body's forward (folded arms rest on the other arm in
+   front). Palms within `HANDS_CLASP` 14-18 cm of each other (clasped behind the back: 11-13; crossed arms 21) move together,
+   the one placed more taking the other along.
+4. **Placing.** The palm goes to the same vertex on her body, `HAND_CLEAR` 3 cm out along its normal (further by ARDY's gap
+   past `HAND_TOUCH` while fading in), blended in by the weight, smoothed over 5 frames. A two-bone IK (`two_bone`, the elbow
+   bending toward its angle-mapped place) turns the upper arm and elbow; the hand keeps its world rotation (`set_chain`).
+5. **Stance.** Each ankle's offset across the body from the hips (the pelvis's heading) is ARDY's, by the same IK on hip and knee
+   (the foot's rotation kept): her wider hips no longer widen ARDY's stance (walk-sway: 12.8 cm in ARDY, 14.8 by angles), and a
+   crossed fashion stance (`pose-hip-side`: the right foot left of the left, -4.5 cm) stays crossed.
+
+The retarget prints, per hand, its frames on the body, ARDY's gap, her palm's distance off her surface by angles (- inside),
+how far it moved, the IK's miss and any reach clamp, and the stance; retarget.json has them under
+`postureCorrectionDeg.limbs`. On Miranda (`HMF_ARM_MIRa_MDL`, the `-level` options; clips `<pose>-lm`):
+
+| clip | hand placed | by angles off her surface | moved |
+| --- | --- | --- | --- |
+| pose-hip-side | left (on the hip), 160/160 frames | +8.0 cm | 8.8 cm |
+| pose-hips (both on the hips) | right 160, left 160 | +3.6, +8.2 | 7.7, 6.7 |
+| pose-folded (came out hands on hips) | right 160, left 160 | +1.0, +3.6 | 5.1, 4.9 |
+| pose-behind | right 160, left 160 | +2.4, +7.2 | 7.8, 11.9 |
+| pose-behind-b (clasped) | both 160 (together) | +14.0 | 14.9, 14.6 |
+| idle-confident | left 32 (a passing touch) | +9.1 | 3.5 |
+| pose-folded-c, pose-hair, idle-flirt, idle-poise | none (crossed, raised or hanging arms) | | |
+
+Seen side by side (her torso's vertices posed with the skeleton, front and side), the hands on the hips land on her waist instead
+of hanging in the air, the hands behind the back reach her back, and hanging and crossed arms are untouched. Not yet: a hanging
+hand by angles inside a wide thigh is left there, crossed forearms aren't kept out of her chest, and the clips are unchecked in
+the game. `--hands direction --stance direction` gives the clips before 2026-12-04.
+
 ME stores bone rotations as `W_child = W_parent * L` (checked 2026-11-19 on Miranda: her rest stands with the head at 166 cm
 and the feet on the floor; the conjugated reading lies on its side).
 
@@ -180,9 +228,9 @@ arms crossed, but a wide, square stance), `pose-behind-b` ("a woman stands at at
 seed 7: stiff), `pose-hair-b` ("... runs her hand through her hair", seed 7: a motion, the body swaying with it),
 `pose-relaxed-b` ("... both arms hanging straight down at her sides", seed 7). "a woman stands still with her arms crossed over
 her chest" (seed 7) still gave hands on the hips. So: ask for the arm action plainly and get the feminine stance elsewhere.
-ARDY's arms stand out 17-55 degrees with the elbows bent 35-98, and only directions transfer: on Miranda's narrower shoulders
-(31 cm against ARDY's 38) a hand on the hip lands 6-8 cm further in, inside her hips, and nothing keeps crossed forearms out of
-her chest; contact needs her body's surface (tools/rig's fitted spheres).
+ARDY's arms stand out 17-55 degrees with the elbows bent 35-98, and by directions alone a hand on the hip floats: measured
+against her body's surface it hangs 4-8 cm off her waist (ARDY's own hands hover off its body; the earlier guess, hands inside
+her hips, was from the joints only). "Hands and feet by landmark" (above) puts them on her.
 `mevr-hair-bench` (tools/hair-bench) plays any of them offline for the hair or `--jiggle`.
 
 `mevr anim clip <who> <clip> [rate] [walk] [range] [turn deg]`: `turn` faces the character that many degrees from where it
