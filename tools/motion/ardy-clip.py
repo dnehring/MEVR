@@ -668,21 +668,38 @@ def retarget(G, P, names, parents, pos, quat, posture=1.0, window=None, strength
     return frames, points_per_frame, worst, scale, corrections
 
 
-LOOP_SECONDS = {"auto": (0.9, 2.25), "idle": (3.5, 8.0)}  # a walk's stride; an idle's breath and weight shift
+# A walk's stride; a run's (two steps at 2.5-3.5 a second); an idle's breath and weight shift.
+LOOP_SECONDS = {"auto": (0.9, 2.25), "run": (0.5, 1.6), "idle": (3.5, 8.0)}
 
 
-def best_loop(local_rot_mats, fps, seconds=LOOP_SECONDS["auto"]):
+def moving_frames(posed_joints, fps, share=0.6):
+    """Frames where the hips travel at `share` of the clip's top speed (smoothed over half a second), or None for a clip that
+    stays in place (top speed under 0.5 m/s): ARDY's runs run 2-3 s and then stop and stand, and a loop must not take the
+    standing end."""
+    import numpy as np
+    hips = posed_joints[:, CI["Hips"]][:, [0, 2]]
+    step = np.r_[0.0, np.linalg.norm(np.diff(hips, axis=0), axis=1)] * fps
+    k = max(1, int(fps / 2))
+    speed = np.convolve(step, np.ones(k) / k, mode="same")
+    if speed.max() < 0.5:
+        return None
+    return speed >= share * speed.max()
+
+
+def best_loop(local_rot_mats, fps, seconds=LOOP_SECONDS["auto"], moving=None):
     """The loop (seconds long, default one stride) whose end is nearest its start: pose and, so the seam doesn't jerk, the
-    pose's velocity (frame range, seconds, mean rotation-matrix distance)."""
+    pose's velocity (frame range, seconds, mean rotation-matrix distance); inside `moving` frames when given."""
     import numpy as np
     L = local_rot_mats; T = len(L)
     lo, hi = int(seconds[0] * fps), int(seconds[1] * fps)
     best = None
-    for a in range(int(fps), T - lo):
+    for a in range(int(fps) if moving is None else 1, T - lo):
         for k in range(lo, hi + 1):
             b = a + k
             if b >= T - 1:
                 break
+            if moving is not None and not moving[a:b + 1].all():
+                continue
             d = float(np.mean(np.linalg.norm(L[a, 1:] - L[b, 1:], axis=(1, 2))))
             d += float(np.mean(np.linalg.norm((L[a + 1, 1:] - L[a - 1, 1:]) - (L[b + 1, 1:] - L[b - 1, 1:]), axis=(1, 2))))
             if best is None or d < best[0]:
@@ -764,7 +781,7 @@ def cmd_retarget(a) -> int:
     names, parents, pos, quat = load_skeleton(skel)
     loop = None
     if a.loop in LOOP_SECONDS:
-        loop = best_loop(data["local_rot_mats"], fps, LOOP_SECONDS[a.loop])
+        loop = best_loop(data["local_rot_mats"], fps, LOOP_SECONDS[a.loop], moving_frames(P, fps))
     elif a.loop and a.loop != "none":
         start, end = (int(x) for x in a.loop.split(":"))
         loop = {"start": start, "end": end, "seconds": (end - start) / fps}
@@ -984,7 +1001,8 @@ def cmd_metrics(a) -> int:
     crossing = float(np.mean(np.sign(lf[:, 0] - rf[:, 0]) != np.sign(lf[0, 0] - rf[0, 0])))
     speed = float(np.linalg.norm(np.diff(hips[:, [0, 2]], axis=0), axis=1).mean() * fps)
     edge = window // 2
-    loop = best_loop(d["local_rot_mats"], fps)
+    mv = moving_frames(P, fps)
+    loop = best_loop(d["local_rot_mats"], fps, LOOP_SECONDS["run" if mv is not None else "auto"], mv)
     print(f"{npz.name}: {len(P)} frames at {fps:.0f} fps; hip sway {np.ptp(sway[edge:-edge]) * 100:.1f} cm, pelvis roll "
           f"{np.ptp(roll[edge:-edge]):.1f} deg, feet crossing {crossing * 100:.0f}% of frames, pace {speed:.2f} m/s"
           + (f"; best loop {loop['start']}..{loop['end']} ({loop['seconds']:.2f} s, distance {loop['distance']:.3f})" if loop else ""))
@@ -1196,7 +1214,7 @@ def main(argv=None) -> int:
     s.add_argument("--game", default="LE3", choices=["LE1", "LE2", "LE3"])
     s.add_argument("--game-root", default=r"C:\Program Files (x86)\Steam\steamapps\common\Mass Effect Legendary Edition")
     r = sub.add_parser("retarget"); r.add_argument("--name", required=True); r.add_argument("--skeleton", required=True)
-    r.add_argument("--npz"); r.add_argument("--loop", default="auto", help="auto (a stride) | idle (3.5-8 s) | none | <start>:<end> (frames; a jump: its window)")
+    r.add_argument("--npz"); r.add_argument("--loop", default="auto", help="auto (a stride) | run (0.5-1.6 s) | idle (3.5-8 s) | none | <start>:<end> (frames; a jump: its window)")
     r.add_argument("--loop-blend", type=float, default=0.75, help="seconds: the loop's end fades into the frames before its "
                    "start, so it repeats without a jump (0: off)")
     r.add_argument("--clip-name", help="the clip's name and folder (default the motion's): one motion onto several skeletons")
