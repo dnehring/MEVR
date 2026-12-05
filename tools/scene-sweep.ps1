@@ -43,6 +43,7 @@
 param(
     [string[]]$Games = @('LE1', 'LE2', 'LE3'),
     [double]$Percent = 5,
+    [int]$Min = 1,         # at least this many a stratum (0: only -Include, a named list alone)
     [double]$Hours = 1,
     [ValidateRange(1, 5)][int]$Plays = 2,
     [switch]$AllPlays,
@@ -92,7 +93,7 @@ function Sample-File([string]$g) { Join-Path $Out ("sample-{0}.json" -f $g.ToLow
 # ---- the samples
 $sampled = @()
 foreach ($g in $Games) {
-    $a = @('sample', '--game', $g, '--percent', $Percent, '--seed', $Seed, '--plays', $Plays, '--hours', $Hours, '--out', (Sample-File $g))
+    $a = @('sample', '--game', $g, '--percent', $Percent, '--min', $Min, '--seed', $Seed, '--plays', $Plays, '--hours', $Hours, '--out', (Sample-File $g))
     if ($Retry) { $a += '--retry' }
     if ($AllPlays) { $a += '--all-plays' }
     if ($Unproven) { $a += '--unproven' } else { $a += @('--explore', $Explore) }
