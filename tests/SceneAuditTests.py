@@ -323,6 +323,11 @@ at_cut = thane + [cutn(drawn(record(6.0, 'moved', 0.1, [seen(ahead(10), 6.0)]), 
 check('person-not-drawn' not in rules(at_cut), 'someone in sight in the record written on a cut (before a frame drew) is not judged')
 still_undrawn = at_cut[:4] + [cutn(drawn(record(7.0, 'tick', 0.1, [seen(ahead(10), 7.0)]), 0.01), 22)]
 check('person-not-drawn' in rules(still_undrawn), 'still undrawn in the record after the cut is person-not-drawn')
+# A moment's end (the tick a conversation took it over, Tali's return at Freedom's Progress): who the moment hid is shown that
+# tick and drawn in the conversation's own records: not judged there.
+tali = [drawn(record(t, 'moment', 0.1, []), 0.01) for t in (0.0, 2.0, 4.0)] + \
+       [drawn(record(6.0, 'moment-end', 0.1, [seen(ahead(10), 6.6)]), 0.01)]
+check('person-not-drawn' not in rules(tali), "someone in sight at a moment's end is not judged")
 check('near-plane' in rules([drawn(record(t, 'line', 0.05, [ahead(10)]), 0.01, near=180.0) for t in (0.0, 2.0, 4.0)]),
       "the director's near plane (180 units) is near-plane")
 check('near-plane' not in rules([drawn(record(t, 'line', 0.05, [ahead(10)]), 0.01, near=10.0) for t in (0.0, 2.0, 4.0)]),

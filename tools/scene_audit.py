@@ -779,8 +779,10 @@ def findings(records):
         prop = prop_off_mouth(st)
         if prop is not None and prop > PROP_OFF_MOUTH_M:
             add('prop-off-mouth', st, 'Shepard', f"a hand at his face, the nearest prop {prop:.2f} m from the drawn mouth")
-        # (Not the record written as a scene ends: the view may already be the next one's, a merchant's shop screen: Opold.)
-        live = ok and st.get('tag') != 'end' and not on_cut
+        # (Not the record written as a scene ends: the view may already be the next one's, a merchant's shop screen: Opold. Nor a
+        # moment's end, the tick a conversation took over: Jacob "not drawn for 6.6 s" at Tali's return at Freedom's Progress in 23
+        # of 28 plays, the people the moment had hidden shown by the conversation that tick, drawn in its own records.)
+        live = ok and st.get('tag') not in ('end', 'moment-end') and not on_cut
         undrawn = body_undrawn(st)
         if live and undrawn is not None and undrawn >= UNDRAWN_S:
             add('body-not-drawn', st, 'Shepard', f"his body in view, not drawn for {undrawn:.1f} s")
