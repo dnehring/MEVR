@@ -121,6 +121,23 @@ with tempfile.TemporaryDirectory() as inbox:
     expect('note names the tool', 'tools/mevr-reports.ps1' in note, True)
     expect('no note without reports', guard.reports_note([]), '')
 
+# The session ledger's check at session start (research/119): nothing without a ledger, its check and rules with one.
+import shutil  # noqa: E402
+import tempfile  # noqa: E402
+fake_main = tempfile.mkdtemp(prefix='mevr-hook-ledger-')
+try:
+    expect('no ledger note without current.txt', guard.ledger_note(fake_main), '')
+    os.makedirs(os.path.join(fake_main, 'scratch', 'session-ledger'))
+    os.makedirs(os.path.join(fake_main, 'tools'))
+    shutil.copy(os.path.join(REPO, 'tools', 'session-ledger.py'), os.path.join(fake_main, 'tools'))
+    with open(os.path.join(fake_main, 'scratch', 'session-ledger', 'current.txt'), 'w') as f:
+        f.write('night-test\n')
+    note = guard.ledger_note(fake_main)
+    expect('ledger note says a ledger is open', 'A session ledger is open' in note, True)
+    expect('ledger note carries the rules', 'The rules' in note, True)
+finally:
+    shutil.rmtree(fake_main, ignore_errors=True)
+
 # Every row compiles and has the fields it needs.
 import re  # noqa: E402
 for row in RULES['deny'] + RULES['hints']:

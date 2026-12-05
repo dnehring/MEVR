@@ -216,6 +216,10 @@ function Play-Me1 {
             Say "LE1: the session stopped: $($_.Exception.Message)"
         } finally {
             & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'run-lock.ps1') -Release -Holder $Holder 2>&1 | ForEach-Object { Write-Host $_ }
+            # The session ledger's tick at the stretch's end (research/119; ME2 and ME3 tick in finish.ps1).
+            if (Test-Path -LiteralPath (Join-Path $tools '..\scratch\session-ledger\current.txt')) {
+                try { & python -I (Join-Path $tools 'session-ledger.py') tick --note 'finish LE1' 2>&1 | Select-Object -Last 3 | ForEach-Object { Write-Host "ledger: $_" } } catch { }
+            }
         }
         $meta.stretches += [ordered]@{ took = $took; ended = (Get-Date -Format 's'); maps = $maps }
         $meta.played += @($stretch)

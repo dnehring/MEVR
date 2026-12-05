@@ -42,11 +42,21 @@ try {
     $failures.Add("restore: $($_.Exception.Message)")
     "finish: the restore failed: $($_.Exception.Message)"
 }
+# The session ledger (tools/session-ledger.py, research/119): every stretch's end is a tick while a ledger is open. Never fails
+# the finish.
+function Invoke-LedgerTick {
+    if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\scratch\session-ledger\current.txt'))) { return }
+    try {
+        & python -I (Join-Path $PSScriptRoot '..\session-ledger.py') tick --note "finish $Game" 2>&1 | Select-Object -Last 3 | ForEach-Object { "ledger: $_" }
+    } catch { "ledger: the tick failed: $($_.Exception.Message)" }
+}
 if ($failures.Count) {
+    Invoke-LedgerTick
     $still = @(Get-Process MassEffect1, MassEffect2, MassEffect3, MassEffectLauncher -ErrorAction SilentlyContinue | ForEach-Object { "$($_.ProcessName) $($_.Id)" })
     $text = "finish: stopped=$stopped restored=$restored; " + ($failures -join ' | ')
     if ($still.Count) { $text += " | still running: $($still -join ', ')" }
     if (-not $restored) { $text += ' | the session and the lock stay open: run finish.ps1 again once the game is gone' }
     throw $text
 }
+Invoke-LedgerTick
 'finish: stopped and restored'

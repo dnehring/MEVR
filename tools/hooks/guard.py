@@ -163,6 +163,22 @@ def reports_note(reports):
             'owner mentions a report.')
 
 
+def ledger_note(main):
+    """The open session ledger's `check` (tools/session-ledger.py, research/119), so the open problem, its minutes and the
+    rules come back into the context at every session start and compaction; '' when no ledger is open."""
+    if not main or not os.path.isfile(os.path.join(main, 'scratch', 'session-ledger', 'current.txt')):
+        return ''
+    import subprocess
+    try:
+        r = subprocess.run([sys.executable, '-I', os.path.join(main, 'tools', 'session-ledger.py'), 'check'],
+                           capture_output=True, text=True, timeout=20)
+        text = r.stdout.strip()
+    except Exception as e:
+        text = f'(the check could not run: {e})'
+    return ('A session ledger is open (tools/session-ledger.py; keep using it: start/note/park/done per problem, tick at '
+            'each stretch and phase change):\n' + text) if text else ''
+
+
 def run_start(payload):
     cwd = payload.get('cwd') or os.getcwd()
     top, main = main_checkout(cwd)
@@ -170,6 +186,9 @@ def run_start(payload):
     reports = reports_note(new_reports())
     if reports:
         notes.append(reports)
+    ledger = ledger_note(main)
+    if ledger:
+        notes.append(ledger)
     if top and main and top != main and submodules_missing(top):
         script = os.path.join(top, 'tools', 'worktree-init.ps1')
         if os.path.isfile(script):
