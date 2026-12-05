@@ -175,6 +175,7 @@ struct Stats {
     std::string screenModel;     // the self-check: whether the first eye's ScreenToWorld matches the assumed form
     std::uint64_t held = 0;      // references the recording took this period (first sightings: AddRef)
     std::uint64_t heldSet = 0;   // the held set's size (released when unseen for 60 frames)
+    std::uint64_t holdCalls = 0, holdRepeats = 0;   // research/118: the holds looked up, and those already seen that frame
     std::string lastBlocker;
 };
 Stats TakeStats();

@@ -12744,6 +12744,8 @@ int RunVoiceTests();
 int RunCockpitPanelTests();
 // tests/SwapchainBudgetTests.cpp: which swapchains are freed when the runtime refuses one (core/vr/SwapchainBudget).
 int RunSwapchainBudgetTests();
+// tests/ReplayStateShadowTests.cpp: which recorded sets repeat the recording's state (core/vr/ReplayStateShadow, research/118).
+int RunReplayStateShadowTests();
 
 // core/vr/PowerWheel: the hand's power wheel (research/55, the concept of 2026-11-04).
 void TestPowerWheel() {
@@ -13023,6 +13025,7 @@ int main() {
     gFailures += RunVoiceTests();
     gFailures += RunCockpitPanelTests();
     gFailures += RunSwapchainBudgetTests();
+    gFailures += RunReplayStateShadowTests();
     TestUpscale();
     TestMakoGunner();
     TestCockpitHazard();

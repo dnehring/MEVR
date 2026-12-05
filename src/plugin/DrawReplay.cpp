@@ -5,9 +5,11 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/d3d11/ShaderReflect.hpp"
+#include "core/vr/ReplayStateShadow.hpp"
 #include "core/vr/ScreenMatrix.hpp"
 
 #include <d3d11.h>
+#include <d3d11_1.h>
 #include <Windows.h>
 #include <wrl/client.h>
 
@@ -482,7 +484,9 @@ struct ShadowSet {
     unsigned used = 0;   // this frame
 };
 std::unordered_map<void*, ShadowSet> gShadows;   // render thread
-thread_local std::unordered_map<void*, ID3D11Buffer*> t_shadowSub;   // during a replay: buffer -> the shadow to bind instead
+// During a replay: buffer -> the shadow to bind instead. Namespace scope, not thread_local: only the replay (render thread)
+// touches it, and research/118 found a thread_local with a dynamic initializer paid an init check per access.
+std::unordered_map<void*, ID3D11Buffer*> gReplayShadowSub;
 
 ID3D11Buffer* ShadowFor(ID3D11DeviceContext* c, ID3D11Resource* resource, BufferInfo const& info) {
     ShadowSet& set = gShadows[resource];
@@ -544,9 +548,19 @@ constexpr std::size_t kHeldSlots = 1u << 16;   // open addressing over the dense
 constexpr std::uint32_t kNoIndex = 0xFFFFFFFFu;
 std::vector<HeldEntry> gHeldList;
 std::vector<std::uint32_t> gHeldIndex(kHeldSlots, kNoIndex);
+// research/118 stage 1: a held resource's buffer description, beside gHeldList (same index), so the recorder's updates and
+// maps find it in the same probe as the hold. A held pointer can't be freed and reused, so its description stays right.
+struct HeldInfo {
+    BufferInfo info;
+    bool known = false;
+};
+std::vector<HeldInfo> gHeldInfo;
 std::uint32_t gHeldFrame = 1;
 std::atomic<std::uint64_t> gHeldTotal{0};        // AddRefs (first sightings) per frame, for the levers line
 std::atomic<std::uint64_t> gHeldSetSize{0};      // the set's size, for the levers line
+// research/118 stage 0: Hold's traffic (render thread; published at each frame's sweep).
+std::uint64_t gHoldCalls = 0, gHoldRepeats = 0;   // lookups, and those that found the pointer already seen this frame
+std::atomic<std::uint64_t> gHoldCallsTotal{0}, gHoldRepeatsTotal{0};
 
 std::atomic<std::uint64_t> gReplays{0}, gFailures{0}, gRecorded{0}, gRecordedCalls{0}, gRecordedBytes{0},
     gReplayedCalls{0}, gSubstitutions{0}, gNotReplayable{0};
@@ -592,10 +606,12 @@ std::uint8_t* Reserve(Stream& s, Op op, std::uint8_t stage, std::uint16_t n, std
     return s.bytes.data() + at + sizeof(Header);
 }
 
-void Hold(void* p) {
+// Holds p and returns its index in gHeldList (kNoIndex for null, or past the set's limit).
+std::uint32_t HoldIndex(void* p) {
     if (p == nullptr) {
-        return;
+        return kNoIndex;
     }
+    ++gHoldCalls;
     std::size_t i = (reinterpret_cast<std::uintptr_t>(p) >> 4) & (kHeldSlots - 1);
     for (;;) {
         std::uint32_t const idx = gHeldIndex[i];
@@ -603,36 +619,53 @@ void Hold(void* p) {
             break;
         }
         if (gHeldList[idx].p == p) {
+            if (gHeldList[idx].seen == gHeldFrame) {
+                ++gHoldRepeats;
+            }
             gHeldList[idx].seen = gHeldFrame;
-            return;
+            return idx;
         }
         i = (i + 1) & (kHeldSlots - 1);
     }
     if (gHeldList.size() >= kHeldSlots / 2) {
-        return;   // never: the set stays a few thousand; past half full the probing would degrade, so hold nothing more
+        return kNoIndex;   // never: the set stays a few thousand; past half full the probing would degrade, so hold nothing more
     }
     static_cast<IUnknown*>(p)->AddRef();
-    gHeldIndex[i] = static_cast<std::uint32_t>(gHeldList.size());
+    auto const idx = static_cast<std::uint32_t>(gHeldList.size());
+    gHeldIndex[i] = idx;
     gHeldList.push_back({p, gHeldFrame});
+    gHeldInfo.emplace_back();
     gHeldTotal.fetch_add(1, std::memory_order_relaxed);
+    return idx;
+}
+void Hold(void* p) {
+    HoldIndex(p);
 }
 // Present's end: the frame advances; every 60 frames what no frame in the last 60 named is released and the index rebuilt.
 void SweepHeld() {
     ++gHeldFrame;
     gHeldSetSize.store(gHeldList.size(), std::memory_order_relaxed);
+    gHoldCallsTotal.fetch_add(gHoldCalls, std::memory_order_relaxed);
+    gHoldRepeatsTotal.fetch_add(gHoldRepeats, std::memory_order_relaxed);
+    gHoldCalls = gHoldRepeats = 0;
     if (gHeldFrame % 60 != 0) {
         return;
     }
     std::vector<HeldEntry> kept;
+    std::vector<HeldInfo> keptInfo;
     kept.reserve(gHeldList.size());
-    for (HeldEntry const& e : gHeldList) {
+    keptInfo.reserve(gHeldList.size());
+    for (std::size_t k = 0; k < gHeldList.size(); ++k) {
+        HeldEntry const& e = gHeldList[k];
         if (gHeldFrame - e.seen <= 60) {
             kept.push_back(e);
+            keptInfo.push_back(gHeldInfo[k]);
         } else {
             static_cast<IUnknown*>(e.p)->Release();
         }
     }
     gHeldList.swap(kept);
+    gHeldInfo.swap(keptInfo);
     std::fill(gHeldIndex.begin(), gHeldIndex.end(), kNoIndex);
     for (std::uint32_t k = 0; k < gHeldList.size(); ++k) {
         std::size_t i = (reinterpret_cast<std::uintptr_t>(gHeldList[k].p) >> 4) & (kHeldSlots - 1);
@@ -754,11 +787,7 @@ void RecordUnsupported(Stream& s, unsigned slot, ID3D11DeviceContext* context, v
     TraceUnsupported(s, slot, context, caller, view);
 }
 
-BufferInfo const& Lookup(ID3D11Resource* resource) {
-    auto const found = gBuffers.find(resource);
-    if (found != gBuffers.end()) {
-        return found->second;
-    }
+BufferInfo Describe(ID3D11Resource* resource) {
     BufferInfo info;
     ID3D11Buffer* buffer = nullptr;
     if (resource != nullptr &&
@@ -771,12 +800,33 @@ BufferInfo const& Lookup(ID3D11Resource* resource) {
         info.usage = static_cast<std::uint32_t>(desc.Usage);
         buffer->Release();
     }
-    return gBuffers.emplace(resource, info).first->second;
+    return info;
+}
+BufferInfo const& Lookup(ID3D11Resource* resource) {
+    auto const found = gBuffers.find(resource);
+    if (found != gBuffers.end()) {
+        return found->second;
+    }
+    return gBuffers.emplace(resource, Describe(resource)).first->second;
+}
+// research/118 stage 1: the recorder's lookup and hold in one probe (the description kept beside the held entry). Holds
+// the resource; falls back to the per-frame map for one the set can't hold.
+BufferInfo HoldAndDescribe(ID3D11Resource* resource) {
+    std::uint32_t const idx = HoldIndex(resource);
+    if (idx == kNoIndex) {
+        return Lookup(resource);
+    }
+    HeldInfo& held = gHeldInfo[idx];
+    if (!held.known) {
+        held.info = Describe(resource);
+        held.known = true;
+    }
+    return held.info;
 }
 
 void RecordUpdate(Stream& s, ID3D11Resource* resource, UINT subresource, D3D11_BOX const* box, void const* data,
     UINT rowPitch, UINT depthPitch) {
-    BufferInfo const& info = Lookup(resource);
+    BufferInfo const info = HoldAndDescribe(resource);
     std::size_t size = 0;
     std::uint32_t kind = 2;
     if (info.isBuffer && subresource == 0 && data != nullptr) {
@@ -802,7 +852,6 @@ void RecordUpdate(Stream& s, ID3D11Resource* resource, UINT subresource, D3D11_B
     if (size != 0) {
         std::memcpy(args + 1, data, size);
     }
-    Hold(resource);
     ++s.updates;
 }
 
@@ -957,7 +1006,7 @@ HRESULT STDMETHODCALLTYPE MapHook(ID3D11DeviceContext* c, ID3D11Resource* resour
         // A large dynamic buffer discarded inside the tail (a ring wrapping): the draws recorded before this point read
         // its contents as they are now, which the discard throws away. Copy them on the GPU (in order, before the
         // discard) into a shadow the replay binds for those draws. Our copy is not part of the recording.
-        BufferInfo const& info = Lookup(resource);
+        BufferInfo const info = HoldAndDescribe(resource);
         if (info.isBuffer && info.byteWidth > kMaxRecordedMap) {
             Stream& s = *t_recording;
             ID3D11Buffer* const shadow = ShadowFor(c, resource, info);
@@ -989,7 +1038,7 @@ HRESULT STDMETHODCALLTYPE MapHook(ID3D11DeviceContext* c, ID3D11Resource* resour
 void STDMETHODCALLTYPE UnmapHook(ID3D11DeviceContext* c, ID3D11Resource* resource, UINT subresource) {
     if (t_recording != nullptr) {
         Stream& s = *t_recording;
-        BufferInfo const& info = Lookup(resource);
+        BufferInfo const info = HoldAndDescribe(resource);
         auto const found = gMapped.find(resource);
         bool const written = found != gMapped.end() && found->second.data != nullptr &&
             found->second.type != D3D11_MAP_READ;
@@ -2054,23 +2103,23 @@ struct ConstantRestore {
     UINT rowPitch = 0, depthPitch = 0;
     std::vector<std::uint8_t> bytes;
 };
-thread_local std::vector<ConstantRestore> t_constantRestore;
+std::vector<ConstantRestore> gConstantRestores;   // the replay's (render thread; research/118: not thread_local)
 std::atomic<std::uint64_t> gConstantsRestored{0};
 
 // Notes a constant upload of the replay: `original` the first eye's bytes, `changed` whether the substitution changed them.
 void NoteConstantUpload(ID3D11Resource* resource, UINT subresource, bool map, bool hasBox, D3D11_BOX const* box, UINT rowPitch,
     UINT depthPitch, std::uint8_t const* original, std::size_t size, bool changed) {
-    auto it = std::find_if(t_constantRestore.begin(), t_constantRestore.end(),
+    auto it = std::find_if(gConstantRestores.begin(), gConstantRestores.end(),
         [&](ConstantRestore const& r) { return r.resource == resource && r.subresource == subresource; });
     if (!changed) {
-        if (it != t_constantRestore.end()) {
-            t_constantRestore.erase(it);  // its last write was the first eye's own bytes: nothing to put back
+        if (it != gConstantRestores.end()) {
+            gConstantRestores.erase(it);  // its last write was the first eye's own bytes: nothing to put back
         }
         return;
     }
-    if (it == t_constantRestore.end()) {
-        t_constantRestore.emplace_back();
-        it = std::prev(t_constantRestore.end());
+    if (it == gConstantRestores.end()) {
+        gConstantRestores.emplace_back();
+        it = std::prev(gConstantRestores.end());
     }
     it->resource = resource;
     it->subresource = subresource;
@@ -2086,7 +2135,7 @@ void NoteConstantUpload(ID3D11Resource* resource, UINT subresource, bool map, bo
 
 // Writes the first eye's bytes back into every constant buffer the replay left with the second eye's.
 void RestoreConstants(ID3D11DeviceContext* c) {
-    for (ConstantRestore const& r : t_constantRestore) {
+    for (ConstantRestore const& r : gConstantRestores) {
         if (r.map) {
             D3D11_MAPPED_SUBRESOURCE mapped{};
             HRESULT const hr = Live<HRESULT(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, UINT, D3D11_MAP, UINT,
@@ -2104,12 +2153,12 @@ void RestoreConstants(ID3D11DeviceContext* c) {
         }
     }
     static bool logged = false;
-    if (!logged && !t_constantRestore.empty()) {
+    if (!logged && !gConstantRestores.empty()) {
         logged = true;
         log::Info("draw replay: put the first eye's bytes back in {} constant buffer(s) the second eye changed (logged once; "
-                  "the engine re-uploads only what it changed itself)", t_constantRestore.size());
+                  "the engine re-uploads only what it changed itself)", gConstantRestores.size());
     }
-    t_constantRestore.clear();
+    gConstantRestores.clear();
 }
 
 // The replay's view of the pixel stage for the screen-space matrices (render thread): its shader, its constant buffers,
@@ -2126,30 +2175,67 @@ struct ScreenTrack {
     std::shared_ptr<ScreenShaders const> shaders;
     void* ps = nullptr;
     void* cb[kPsBuffers] = {};
-    std::unordered_map<void*, ScreenUpload> uploads;
+    // research/118 stage 1: each constant buffer's last upload, in a flat table cleared by generation (it was an
+    // unordered_map insert per upload). A full table drops the upload: its draw keeps the first eye's matrices (screenMissed).
+    struct Uploads {
+        static constexpr unsigned kSlots = 1024;   // power of two; a replay touches a few dozen buffers
+        std::array<void*, kSlots> key{};
+        std::array<std::uint32_t, kSlots> gen{};
+        std::array<ScreenUpload, kSlots> value{};
+        std::uint32_t now = 1;
+        unsigned used = 0;
+        void clear() {
+            ++now;
+            used = 0;
+        }
+        static unsigned Home(void* p) { return static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(p) >> 4) & (kSlots - 1); }
+        ScreenUpload* Find(void* p) {
+            for (unsigned i = Home(p), n = 0; n < kSlots && gen[i] == now; i = (i + 1) & (kSlots - 1), ++n) {
+                if (key[i] == p) {
+                    return &value[i];
+                }
+            }
+            return nullptr;
+        }
+        ScreenUpload* Slot(void* p) {
+            unsigned i = Home(p);
+            for (unsigned n = 0; n < kSlots && gen[i] == now; i = (i + 1) & (kSlots - 1), ++n) {
+                if (key[i] == p) {
+                    return &value[i];
+                }
+            }
+            if (used >= kSlots * 3 / 4) {
+                return nullptr;
+            }
+            ++used;
+            key[i] = p;
+            gen[i] = now;
+            return &value[i];
+        }
+    } uploads;
 };
-thread_local ScreenTrack t_screen;
+ScreenTrack gReplayScreen;   // the replay's (render thread; research/118: not thread_local)
 
 // Before the tail: on only with a correction for these views and shaders to apply it to; the stage as it stands.
 void ScreenBegin(ID3D11DeviceContext* c) {
-    t_screen.uploads.clear();
-    t_screen.ps = nullptr;
-    std::fill(std::begin(t_screen.cb), std::end(t_screen.cb), nullptr);
-    t_screen.shaders = ScreenShadersNow();
-    t_screen.on = gScreenMatricesOn.load(std::memory_order_relaxed) && gScreenFix.has_value() && !t_screen.shaders->empty();
-    if (!t_screen.on) {
+    gReplayScreen.uploads.clear();
+    gReplayScreen.ps = nullptr;
+    std::fill(std::begin(gReplayScreen.cb), std::end(gReplayScreen.cb), nullptr);
+    gReplayScreen.shaders = ScreenShadersNow();
+    gReplayScreen.on = gScreenMatricesOn.load(std::memory_order_relaxed) && gScreenFix.has_value() && !gReplayScreen.shaders->empty();
+    if (!gReplayScreen.on) {
         return;
     }
     ID3D11PixelShader* ps = nullptr;
     c->PSGetShader(&ps, nullptr, nullptr);
-    t_screen.ps = ps;
+    gReplayScreen.ps = ps;
     if (ps != nullptr) {
         ps->Release();   // only compared, never used
     }
     ID3D11Buffer* buffers[kPsBuffers] = {};
     c->PSGetConstantBuffers(0, kPsBuffers, buffers);
     for (unsigned i = 0; i < kPsBuffers; ++i) {
-        t_screen.cb[i] = buffers[i];
+        gReplayScreen.cb[i] = buffers[i];
         if (buffers[i] != nullptr) {
             buffers[i]->Release();
         }
@@ -2163,10 +2249,10 @@ void ScreenNoteState(Header const& h, std::uint8_t const* body) {
     }
     auto const* const p = reinterpret_cast<Pointers const*>(body);
     if (h.op == Op::SetShader) {
-        t_screen.ps = p->ptrs[0];
+        gReplayScreen.ps = p->ptrs[0];
     } else if (h.op == Op::SetConstantBuffers) {
         for (unsigned i = 0; i < h.n && p->start + i < kPsBuffers; ++i) {
-            t_screen.cb[p->start + i] = p->ptrs[i];
+            gReplayScreen.cb[p->start + i] = p->ptrs[i];
         }
     }
 }
@@ -2178,17 +2264,23 @@ void ScreenNoteUpload(Header const& h, std::uint8_t const* body) {
         if (a->kind != 1 || a->dataSize == 0) {
             return;
         }
-        ScreenUpload& u = t_screen.uploads[a->resource];
-        u = ScreenUpload{const_cast<std::uint8_t*>(reinterpret_cast<std::uint8_t const*>(a + 1)), a->dataSize, a->subresource, true,
-                         false, nullptr};
+        ScreenUpload* const u = gReplayScreen.uploads.Slot(a->resource);
+        if (u == nullptr) {
+            return;
+        }
+        *u = ScreenUpload{const_cast<std::uint8_t*>(reinterpret_cast<std::uint8_t const*>(a + 1)), a->dataSize, a->subresource, true,
+                          false, nullptr};
     } else if (h.op == Op::UpdateSubresource) {
         auto const* const a = reinterpret_cast<UpdateArgs const*>(body);
         if (a->kind != 1 || a->dataSize == 0) {
             return;
         }
-        ScreenUpload& u = t_screen.uploads[a->resource];
-        u = ScreenUpload{const_cast<std::uint8_t*>(reinterpret_cast<std::uint8_t const*>(a + 1)), a->dataSize, a->subresource, false,
-                         false, a};
+        ScreenUpload* const u = gReplayScreen.uploads.Slot(a->resource);
+        if (u == nullptr) {
+            return;
+        }
+        *u = ScreenUpload{const_cast<std::uint8_t*>(reinterpret_cast<std::uint8_t const*>(a + 1)), a->dataSize, a->subresource, false,
+                          false, a};
     }
 }
 
@@ -2238,10 +2330,10 @@ void ScreenCheckModel(float const* m, bool rows) {
 // Before a replayed draw whose pixel shader takes a screen-space matrix: its constant buffer's last upload gets the
 // second eye's matrices (once per upload) and goes to the GPU again; the first eye's bytes are put back at the end.
 void ScreenBeforeDraw(ID3D11DeviceContext* c) {
-    if (!t_screen.on || t_screen.ps == nullptr) {
+    if (!gReplayScreen.on || gReplayScreen.ps == nullptr) {
         return;
     }
-    ScreenShader const* const s = FindScreenShader(*t_screen.shaders, t_screen.ps);
+    ScreenShader const* const s = FindScreenShader(*gReplayScreen.shaders, gReplayScreen.ps);
     if (s == nullptr) {
         return;
     }
@@ -2254,17 +2346,18 @@ void ScreenBeforeDraw(ID3D11DeviceContext* c) {
         if (seenSlot) {
             continue;   // a buffer with several of them: patched together below
         }
-        void* const buffer = slot < kPsBuffers ? t_screen.cb[slot] : nullptr;
-        auto const found = buffer != nullptr ? t_screen.uploads.find(buffer) : t_screen.uploads.end();
-        if (found == t_screen.uploads.end()) {
+        void* const buffer = slot < kPsBuffers ? gReplayScreen.cb[slot] : nullptr;
+        ScreenUpload* const found = buffer != nullptr ? gReplayScreen.uploads.Find(buffer) : nullptr;
+        if (found == nullptr) {
             gScreenMissed.fetch_add(1, std::memory_order_relaxed);   // uploaded before the tail: the first eye's stands
             continue;
         }
-        ScreenUpload& u = found->second;
+        ScreenUpload& u = *found;
         if (u.patched) {
             continue;
         }
-        std::vector<std::uint8_t> const original(u.data, u.data + u.size);
+        static std::vector<std::uint8_t> original;   // reused (render thread): no allocation per patched buffer
+        original.assign(u.data, u.data + u.size);
         bool any = false;
         for (std::uint8_t k = i; k < s->count; ++k) {
             ScreenVar const& v = s->vars[k];
@@ -2286,7 +2379,7 @@ void ScreenBeforeDraw(ID3D11DeviceContext* c) {
         }
         auto* const resource = static_cast<ID3D11Resource*>(buffer);
         // The first eye's bytes for the replay's end, unless the substitution already noted them (its entry holds them).
-        bool const noted = std::any_of(t_constantRestore.begin(), t_constantRestore.end(),
+        bool const noted = std::any_of(gConstantRestores.begin(), gConstantRestores.end(),
             [&](ConstantRestore const& r) { return r.resource == resource && r.subresource == u.subresource; });
         if (!noted) {
             NoteConstantUpload(resource, u.subresource, u.map, u.update != nullptr && u.update->hasBox != 0,
@@ -2345,10 +2438,10 @@ bool Issue(ID3D11DeviceContext* c, Header const& h, std::uint8_t const* body, bo
         auto const* const strides = reinterpret_cast<UINT const*>(ptrs + a->count);
         auto const* const offsets = strides + a->count;
         ID3D11Buffer* shadowed[D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT];
-        if (!t_shadowSub.empty() && a->count <= D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT) {
+        if (!gReplayShadowSub.empty() && a->count <= D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT) {
             for (UINT i = 0; i < a->count; ++i) {
-                auto const found = t_shadowSub.find(ptrs[i]);
-                shadowed[i] = found != t_shadowSub.end() ? found->second : ptrs[i];
+                auto const found = gReplayShadowSub.find(ptrs[i]);
+                shadowed[i] = found != gReplayShadowSub.end() ? found->second : ptrs[i];
             }
             ptrs = shadowed;
         }
@@ -2359,9 +2452,9 @@ bool Issue(ID3D11DeviceContext* c, Header const& h, std::uint8_t const* body, bo
     case Op::IASetIndexBuffer: {
         auto const* const a = reinterpret_cast<IndexBuffer const*>(body);
         auto* buffer = static_cast<ID3D11Buffer*>(a->buffer);
-        if (!t_shadowSub.empty()) {
-            auto const found = t_shadowSub.find(buffer);
-            if (found != t_shadowSub.end()) {
+        if (!gReplayShadowSub.empty()) {
+            auto const found = gReplayShadowSub.find(buffer);
+            if (found != gReplayShadowSub.end()) {
                 buffer = found->second;
             }
         }
@@ -2433,12 +2526,13 @@ bool Issue(ID3D11DeviceContext* c, Header const& h, std::uint8_t const* body, bo
         }
         auto* const data = const_cast<std::uint8_t*>(reinterpret_cast<std::uint8_t const*>(a + 1));
         if (a->kind == 1 && a->dataSize >= 16 && a->dataSize <= kSubstituteMaxBytes) {
-            std::vector<std::uint8_t> const original(data, data + a->dataSize);
+            std::uint8_t original[kSubstituteMaxBytes];   // research/118: on the stack, not a heap vector per upload
+            std::memcpy(original, data, a->dataSize);
             unsigned matrixHits = 0;  // in place: the stream is this frame's recording, replayed once
             auto const subs = gSubstitution.Apply(data, a->dataSize, &matrixHits);
             gSubstitutions.fetch_add(subs, std::memory_order_relaxed);
             gMatrixSubstitutions.fetch_add(matrixHits, std::memory_order_relaxed);
-            NoteConstantUpload(resource, a->subresource, true, false, nullptr, 0, 0, original.data(), original.size(), std::memcmp(original.data(), data, original.size()) != 0);
+            NoteConstantUpload(resource, a->subresource, true, false, nullptr, 0, 0, original, a->dataSize, subs != 0 && std::memcmp(original, data, a->dataSize) != 0);
         }
         std::memcpy(mapped.pData, data, a->dataSize);
         Live<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, UINT)>(kUnmap)(c, resource, a->subresource);
@@ -2452,13 +2546,14 @@ bool Issue(ID3D11DeviceContext* c, Header const& h, std::uint8_t const* body, bo
         }
         auto* const data = const_cast<std::uint8_t*>(reinterpret_cast<std::uint8_t const*>(a + 1));
         if (a->kind == 1 && a->dataSize >= 16 && a->dataSize <= kSubstituteMaxBytes) {
-            std::vector<std::uint8_t> const original(data, data + a->dataSize);
+            std::uint8_t original[kSubstituteMaxBytes];   // research/118: on the stack, not a heap vector per upload
+            std::memcpy(original, data, a->dataSize);
             unsigned matrixHits = 0;  // in place
             auto const subs = gSubstitution.Apply(data, a->dataSize, &matrixHits);
             gSubstitutions.fetch_add(subs, std::memory_order_relaxed);
             gMatrixSubstitutions.fetch_add(matrixHits, std::memory_order_relaxed);
             NoteConstantUpload(static_cast<ID3D11Resource*>(a->resource), a->subresource, false, a->hasBox != 0, &a->box, a->rowPitch,
-                a->depthPitch, original.data(), original.size(), std::memcmp(original.data(), data, original.size()) != 0);
+                a->depthPitch, original, a->dataSize, subs != 0 && std::memcmp(original, data, a->dataSize) != 0);
         }
         Live<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, UINT, D3D11_BOX const*, void const*, UINT, UINT)>(
             kUpdateSubresource)(c, static_cast<ID3D11Resource*>(a->resource), a->subresource, a->hasBox ? &a->box : nullptr, data,
@@ -2753,6 +2848,22 @@ void Reattach() {
     lastMs = nowMs;
 }
 
+// research/118 stage 3's prerequisites, logged once at attach: the 11.1 context and constant-buffer offsetting.
+void LogArenaCaps(ID3D11DeviceContext* context) {
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext1> context1;
+    bool const has1 = SUCCEEDED(context->QueryInterface(IID_PPV_ARGS(context1.GetAddressOf())));
+    Microsoft::WRL::ComPtr<ID3D11Device> device;
+    context->GetDevice(device.GetAddressOf());
+    D3D11_FEATURE_DATA_D3D11_OPTIONS options{};
+    HRESULT const hr = device ? device->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS, &options, sizeof(options)) : E_FAIL;
+    log::Info("draw replay: the device (research/118's arena): ID3D11DeviceContext1 {}; D3D11 options {}: constant buffer "
+              "offsetting {}, partial updates {}, no-overwrite maps of dynamic constant buffers {}; feature level 0x{:X}, "
+              "creation flags 0x{:X}", has1 ? "yes" : "NO", SUCCEEDED(hr) ? "read" : std::format("not read (0x{:08X})", static_cast<unsigned>(hr)),
+        options.ConstantBufferOffsetting ? 1 : 0, options.ConstantBufferPartialUpdate ? 1 : 0,
+        options.MapNoOverwriteOnDynamicConstantBuffer ? 1 : 0, device ? static_cast<unsigned>(device->GetFeatureLevel()) : 0u,
+        device ? device->GetCreationFlags() : 0u);
+}
+
 bool Attach(ID3D11DeviceContext* context, hook::Context* hooks) {
     gContextSeen = context;
     gHooks = hooks;
@@ -2824,6 +2935,8 @@ bool Attach(ID3D11DeviceContext* context, hook::Context* hooks) {
         s.bytes.reserve(8u << 20);
     }
     gHeldList.reserve(8192);
+    gHeldInfo.reserve(8192);
+    LogArenaCaps(context);
     gAttached.store(true, std::memory_order_release);
     log::Info("draw replay: hooked {} entries of the immediate context's vtable and {} of d3d11's functions inline (the entries an "
         "overlay restores at every Present){}", hooked, inlined,
@@ -2974,6 +3087,133 @@ bool TailReplayable(std::string* why) {
     return true;
 }
 
+// research/118, stage 0: what the tail's bytes are, and how many of its state sets only repeat what the recording itself
+// set since the tail mark (core/vr/ReplayStateShadow: the sets stage 2 would leave out of the recording). Logged with the
+// tail's census.
+std::string TailCensus(Stream const& s) {
+    namespace rs = mevr::vr::replay_state;
+    constexpr unsigned kOps = static_cast<unsigned>(Op::kCount);
+    std::uint64_t bytes[kOps]{};
+    unsigned count[kOps]{}, repeats[kOps]{};
+    unsigned uploads[3]{};             // constant uploads (UpdateSubresource, a copied Unmap): up to 512 B, to 4 KB, larger
+    std::uint64_t uploadBytes[3]{};
+    rs::Shadow shadow;
+    unsigned entries = 0;
+    std::uint64_t total = 0;
+    Cursor t = TailOf(s);
+    while (t.Next()) {
+        Header const& h = *t.header;
+        unsigned const op = static_cast<unsigned>(h.op);
+        if (op >= kOps) {
+            break;
+        }
+        ++entries;
+        ++count[op];
+        bytes[op] += sizeof(Header) + h.size;
+        total += sizeof(Header) + h.size;
+        auto const* const p = reinterpret_cast<Pointers const*>(t.body);
+        bool repeat = false;
+        std::uint32_t upload = 0;
+        switch (h.op) {
+        case Op::SetConstantBuffers:
+        case Op::SetShaderResources:
+        case Op::SetSamplers:
+            repeat = shadow.Pointers(static_cast<rs::Table>(op), h.stage, p->start, h.n, p->ptrs);
+            break;
+        case Op::SetShader:
+            repeat = shadow.Pointers(rs::Table::Shader, h.stage, 0, 1, p->ptrs);
+            break;
+        case Op::IASetInputLayout:
+            repeat = shadow.InputLayout(p->ptrs[0]);
+            break;
+        case Op::RSSetState:
+            repeat = shadow.RasterizerState(p->ptrs[0]);
+            break;
+        case Op::IASetVertexBuffers: {
+            auto const* const a = reinterpret_cast<VertexBuffers const*>(t.body);
+            auto const* const ptrs = reinterpret_cast<void* const*>(a + 1);
+            auto const* const strides = reinterpret_cast<std::uint32_t const*>(ptrs + a->count);
+            repeat = shadow.VertexBuffers(a->start, a->count, ptrs, strides, strides + a->count);
+            break;
+        }
+        case Op::IASetIndexBuffer: {
+            auto const* const a = reinterpret_cast<IndexBuffer const*>(t.body);
+            repeat = shadow.IndexBuffer(a->buffer, a->format, a->offset);
+            break;
+        }
+        case Op::IASetPrimitiveTopology:
+            repeat = shadow.Topology(*reinterpret_cast<std::uint32_t const*>(t.body));
+            break;
+        case Op::OMSetBlendState: {
+            auto const* const a = reinterpret_cast<BlendArgs const*>(t.body);
+            repeat = shadow.BlendState(a->state, a->factor, a->mask);
+            break;
+        }
+        case Op::OMSetDepthStencilState: {
+            auto const* const a = reinterpret_cast<DepthStencilArgs const*>(t.body);
+            repeat = shadow.DepthStencilState(a->state, a->reference);
+            break;
+        }
+        case Op::OMSetRenderTargets:
+        case Op::CSSetUnorderedAccessViews:
+            shadow.ForgetShaderResources();   // an output bound: the runtime may have unbound SRVs
+            break;
+        case Op::Unsupported:
+            shadow.Forget();
+            break;
+        case Op::UpdateSubresource: {
+            auto const* const a = reinterpret_cast<UpdateArgs const*>(t.body);
+            upload = a->kind == 1 ? a->dataSize : 0;
+            break;
+        }
+        case Op::Unmap: {
+            auto const* const a = reinterpret_cast<UnmapArgs const*>(t.body);
+            upload = a->kind == 1 ? a->dataSize : 0;
+            break;
+        }
+        default:
+            break;
+        }
+        if (repeat) {
+            ++repeats[op];
+        }
+        if (upload != 0) {
+            unsigned const bin = upload <= 512 ? 0 : upload <= 4096 ? 1 : 2;
+            ++uploads[bin];
+            uploadBytes[bin] += upload;
+        }
+    }
+    std::string byOp;
+    {
+        unsigned order[kOps];
+        for (unsigned i = 0; i < kOps; ++i) {
+            order[i] = i;
+        }
+        std::sort(std::begin(order), std::end(order), [&](unsigned a, unsigned b) { return bytes[a] > bytes[b]; });
+        for (unsigned k = 0; k < 6 && bytes[order[k]] != 0; ++k) {
+            byOp += std::format("{}{} {} KB ({})", k == 0 ? "" : ", ", kOpNames[order[k]], bytes[order[k]] >> 10, count[order[k]]);
+        }
+    }
+    std::string sets;
+    unsigned setCount = 0, setRepeats = 0;
+    for (Op const op : {Op::SetShader, Op::SetSamplers, Op::SetShaderResources, Op::SetConstantBuffers, Op::IASetVertexBuffers,
+             Op::IASetIndexBuffer, Op::IASetPrimitiveTopology, Op::IASetInputLayout, Op::RSSetState, Op::OMSetBlendState,
+             Op::OMSetDepthStencilState}) {
+        unsigned const i = static_cast<unsigned>(op);
+        setCount += count[i];
+        setRepeats += repeats[i];
+        if (count[i] != 0) {
+            sets += std::format("{}{} {} of {}", sets.empty() ? "" : ", ", kOpNames[i], repeats[i], count[i]);
+        }
+    }
+    auto const pct = [](unsigned a, unsigned b) { return b == 0 ? 0.0 : 100.0 * a / b; };
+    return std::format("draw replay: the tail's census (research/118): {} entries, {} KB; bytes by op: {}; constant uploads: "
+                       "{} up to 512 B ({} KB), {} to 4 KB ({} KB), {} larger ({} KB); sets repeating the recording's own state: "
+                       "{} of {} state sets ({:.0f}%), {:.0f}% of the entries; {}",
+        entries, total >> 10, byOp, uploads[0], uploadBytes[0] >> 10, uploads[1], uploadBytes[1] >> 10, uploads[2],
+        uploadBytes[2] >> 10, setRepeats, setCount, pct(setRepeats, setCount), pct(setRepeats, entries), sets);
+}
+
 int Replay(ViewFields const& first, ViewFields const& second, bool rightHalf) {
     if (!Attached()) {
         return 1;
@@ -3022,18 +3262,19 @@ int Replay(ViewFields const& first, ViewFields const& second, bool rightHalf) {
                 head += ' ';
             }
             log::Info("draw replay: the tail begins: {}", head);
+            log::Info("{}", TailCensus(s));
         }
     }
     // Shadowed buffers (research/37, the strobe): until a buffer's first in-tail discard its draws bind the shadow
     // holding the contents of that time; past each discard, the next shadow, and past the last one the buffer itself.
     std::unordered_map<void*, std::vector<ID3D11Buffer*>> shadowLists;
     std::unordered_map<void*, std::size_t> shadowPos;
-    t_shadowSub.clear();
+    gReplayShadowSub.clear();
     for (Stream::ShadowSwitch const& sw : s.shadows) {
         shadowLists[sw.resource].push_back(sw.shadow);
     }
     for (auto const& [resource, list] : shadowLists) {
-        t_shadowSub[resource] = list.front();
+        gReplayShadowSub[resource] = list.front();
         shadowPos[resource] = 0;
     }
     std::size_t nextSwitch = 0;
@@ -3051,13 +3292,13 @@ int Replay(ViewFields const& first, ViewFields const& second, bool rightHalf) {
             std::size_t const pos = ++shadowPos[resource];
             std::vector<ID3D11Buffer*> const& list = shadowLists[resource];
             if (pos < list.size()) {
-                t_shadowSub[resource] = list[pos];
+                gReplayShadowSub[resource] = list[pos];
             } else {
-                t_shadowSub.erase(resource);   // past its last discard: the buffer's own contents
+                gReplayShadowSub.erase(resource);   // past its last discard: the buffer's own contents
             }
         }
         bool skipped = false;
-        if (t_screen.on) {
+        if (gReplayScreen.on) {
             ScreenNoteState(*cursor.header, cursor.body);
             Op const op = cursor.header->op;
             if (op == Op::DrawIndexed || op == Op::Draw || op == Op::DrawIndexedInstanced || op == Op::DrawInstanced) {
@@ -3069,21 +3310,21 @@ int Replay(ViewFields const& first, ViewFields const& second, bool rightHalf) {
             log::Warn("draw replay: entry {} ({}) couldn't be re-issued; the replay is off for the session",
                 issued, kOpNames[static_cast<unsigned>(cursor.header->op)]);
             t_rightHalf = false;
-            t_shadowSub.clear();
-            t_screen.on = false;
-            t_screen.uploads.clear();
+            gReplayShadowSub.clear();
+            gReplayScreen.on = false;
+            gReplayScreen.uploads.clear();
             RestoreConstants(gContext);
             return 3;
         }
-        if (t_screen.on) {
+        if (gReplayScreen.on) {
             ScreenNoteUpload(*cursor.header, cursor.body);
         }
         ++issued;
         ++entryIndex;
     }
-    t_screen.on = false;
-    t_screen.uploads.clear();
-    t_shadowSub.clear();
+    gReplayScreen.on = false;
+    gReplayScreen.uploads.clear();
+    gReplayShadowSub.clear();
     t_rightHalf = false;
     RestoreConstants(gContext);
     gReplays.fetch_add(1, std::memory_order_relaxed);
@@ -3477,6 +3718,8 @@ Stats TakeStats() {
     s.eyeScissorUnchanged = gEyeScissorUnchanged.exchange(0, std::memory_order_relaxed);
     s.held = gHeldTotal.exchange(0, std::memory_order_relaxed);
     s.heldSet = gHeldSetSize.load(std::memory_order_relaxed);
+    s.holdCalls = gHoldCallsTotal.exchange(0, std::memory_order_relaxed);
+    s.holdRepeats = gHoldRepeatsTotal.exchange(0, std::memory_order_relaxed);
     s.screenShaders = gScreenShaderCount.load(std::memory_order_relaxed);
     s.screenShadowShaders = gScreenShadowShaders.load(std::memory_order_relaxed);
     s.screenWorldShaders = gScreenWorldShaders.load(std::memory_order_relaxed);

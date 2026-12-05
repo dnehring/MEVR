@@ -2776,9 +2776,11 @@ void LogStats(Snapshot const& now, Snapshot const& before) {
         if (d.recorded != 0) {
             // Research/37: the recording's map copies (the driver's mapped memory read back at Unmap).
             share += std::format("; recording: {:.0f} maps ({:.0f} KB) copied in {:.2f} ms a frame, {:.1f} large maps not copied; "
-                                 "large buffers discarded inside the tail: {} frames ({} discards, {} shadowed); references: {:.1f} new a frame, {} held",
+                                 "large buffers discarded inside the tail: {} frames ({} discards, {} shadowed); references: {:.1f} new a frame, {} held, "
+                                 "{:.0f} looked up a frame ({:.0f} already seen that frame)",
                 per(d.mapsCopied, d.recorded), per(d.mapCopyBytes, d.recorded) / 1024.0, d.mapCopyMs / static_cast<double>(d.recorded),
-                per(d.mapsSkipped, d.recorded), d.tailDiscardFrames, d.tailDiscards, d.shadowCopies, per(d.held, frames), d.heldSet);
+                per(d.mapsSkipped, d.recorded), d.tailDiscardFrames, d.tailDiscards, d.shadowCopies, per(d.held, frames), d.heldSet,
+                per(d.holdCalls, frames), per(d.holdRepeats, frames));
         }
         if (d.replays != 0) {
             // research/37, "The right eye's shadows": the second eye's ScreenToShadowMatrix / ScreenToWorld.

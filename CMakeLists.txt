@@ -1849,6 +1849,7 @@ if (MEVR_BUILD_TESTS)
         tests/WorldUiReturnTests.cpp
         tests/OmniRailMotionTests.cpp
         tests/SwapchainBudgetTests.cpp
+        tests/ReplayStateShadowTests.cpp
         tests/VrCoverTests.cpp
         tests/ScriptedCoverTests.cpp
         src/core/vr/ScriptedCover.cpp
