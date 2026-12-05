@@ -3953,6 +3953,9 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
     const bool forceFlatCine      = cine.forceFlatCine;
     const bool mevrCineScreen     = cine.mevrScreen;   // [MEVR] the 3D cinema screen (research/52)
     g_mevrScreenThisFrame = mevrCineScreen;            // [MEVR] research/85: the eye copy's footage hold
+    // [MEVR] the start-up's flat frames (the boot before the title, its logos and movies) on the 3D cinema screen's quad, with its
+    // backdrop, rather than a near flat panel: the title's screen then takes over in place, no full-view flash (report 2026-12-04).
+    const bool mevrFlatOnScreen = forceFlatCine && cineIn.frontEndScreen;
     // [SFRGATE-LATCH 2026-08-12] Feed the replay gate the LATCHED cine context, not the raw flapping
     // byte (see the note at the old call site above). While a convo/cutscene is latched, gm 7/8/-1
     // blips publish as 5/6 so the second-eye pass keeps rendering; the latch clears instantly on
@@ -6215,7 +6218,62 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
     // The head-locked per-eye QUAD path for cine was removed 2026-08-02. A VR cine now submits on
     // the normal projection layer with the [VRCINE FILL] window, which is what ME2 and ME3 do; the
     // quad path was an ME1 invention that declared no FOV and so could never carry the fill model.
-    if (submitted && forceFlatCine && g_eyes[0].swapchain != nullptr)
+    if (submitted && mevrFlatOnScreen && g_eyes[0].swapchain != nullptr)
+    {
+        // [MEVR] the start-up's flat frame on the 3D cinema screen (see mevrFlatOnScreen): eye 0's copy of the whole frame,
+        // its middle band at the screen's aspect (no crop: one image for both eyes), the screen's place and the backdrop.
+        MELEVR::MevrBridge::CineScreenQuads screenNow;
+        MELEVR::MevrBridge::CineScreenQuadsNow(g_eyes[0].width, g_eyes[0].height, &screenNow);
+        const float viewPos[3] = {0.0f, 0.0f, -screenNow.distanceM};
+        const MevrSeams::PanelPose placed = MevrSeams::PlacePanel(MevrSeams::PanelKind::Cutscene, mevrPanelFrame, viewPos,
+                                                                  screenNow.widthM, screenNow.heightM, true);
+        const float heightM = screenNow.heightM > 0.1f ? screenNow.heightM : screenNow.widthM * 9.0f / 16.0f;
+        {
+            MELEVR::MevrBridge::BackdropFrame bf;
+            bf.session = g_session;
+            bf.appSpace = g_appSpace;
+            bf.context = g_context;
+            bf.headValid = headValid && !placed.headLocked;
+            for (int e = 0; e < 2; ++e)
+            {
+                const XrView& v = g_subViews[e];
+                bf.eyeOrientation[e][0] = v.pose.orientation.x; bf.eyeOrientation[e][1] = v.pose.orientation.y;
+                bf.eyeOrientation[e][2] = v.pose.orientation.z; bf.eyeOrientation[e][3] = v.pose.orientation.w;
+                bf.eyePosition[e][0] = v.pose.position.x; bf.eyePosition[e][1] = v.pose.position.y; bf.eyePosition[e][2] = v.pose.position.z;
+                bf.eyeFov[e][0] = v.fov.angleLeft; bf.eyeFov[e][1] = v.fov.angleRight;
+                bf.eyeFov[e][2] = v.fov.angleUp; bf.eyeFov[e][3] = v.fov.angleDown;
+            }
+            for (int i = 0; i < 4; ++i) bf.screenOrientation[i] = placed.orientation[i];
+            for (int i = 0; i < 3; ++i) bf.screenPosition[i] = placed.position[i];
+            bf.screenWidthM = screenNow.widthM;
+            bf.eyeWidth = static_cast<int>(g_eyes[0].width);
+            bf.eyeHeight = static_cast<int>(g_eyes[0].height);
+            if (const void* backdrop = MELEVR::MevrBridge::CinemaBackdropLayer(bf))
+                layers[layerCount++] = static_cast<const XrCompositionLayerBaseHeader*>(backdrop);
+        }
+        flatCineQuad.type = XR_TYPE_COMPOSITION_LAYER_QUAD_VALUE;
+        flatCineQuad.layerFlags = 0;
+        flatCineQuad.space = g_viewSpace;
+        flatCineQuad.eyeVisibility = XR_EYE_VISIBILITY_BOTH_VALUE;
+        flatCineQuad.subImage.swapchain = g_eyes[0].swapchain;
+        flatCineQuad.subImage.imageArrayIndex = 0;
+        const bool rectOk = screenNow.rect[0][2] > 0 && screenNow.rect[0][3] > 0;
+        flatCineQuad.subImage.imageRect.offset.x = rectOk ? screenNow.rect[0][0] : 0;
+        flatCineQuad.subImage.imageRect.offset.y = rectOk ? screenNow.rect[0][1] : 0;
+        flatCineQuad.subImage.imageRect.extent.width = rectOk ? screenNow.rect[0][2] : static_cast<int32_t>(g_eyes[0].width);
+        flatCineQuad.subImage.imageRect.extent.height = rectOk ? screenNow.rect[0][3] : static_cast<int32_t>(g_eyes[0].height);
+        flatCineQuad.pose = IdentityPose();
+        mevrApplyPanelPose(flatCineQuad, placed);
+        flatCineQuad.size.width = screenNow.widthM;
+        flatCineQuad.size.height = heightM;
+        // The game pointer: the whole frame centred on the screen (the band is its middle rows).
+        const float shownRows = rectOk ? static_cast<float>(screenNow.rect[0][3]) : static_cast<float>(g_eyes[0].height);
+        const float wholeHeightM = g_eyes[0].height > 0 ? heightM * static_cast<float>(g_eyes[0].height) / shownRows : heightM;
+        MELEVR::MevrBridge::OnFlatQuad(MevrSeams::PanelKind::Cutscene, mevrHeadQ, mevrHeadP, placed, screenNow.widthM,
+                                       wholeHeightM, headValid);
+        layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&flatCineQuad);
+    }
+    else if (submitted && forceFlatCine && g_eyes[0].swapchain != nullptr)
     {
         float quadAspect = flatCineQuadAspect;
         if (!(quadAspect > 0.5f && quadAspect < 2.5f)) quadAspect = 16.0f / 9.0f;
@@ -6348,7 +6406,7 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
     // space above the world and below the menu. Called every frame: it also clears the panel texture,
     // arms the UI redirect for the next frame (world frames only) and hides the game's crosshair.
     float mevrNearestQuadM = (submitted && forceFlatCine) ? 1.4f : 100.0f;   // the flat cine quad's distance
-    if (submitted && mevrCineScreen)   // [MEVR] the 3D cinema screen's
+    if (submitted && (mevrCineScreen || mevrFlatOnScreen))   // [MEVR] the 3D cinema screen's
     {
         MELEVR::MevrBridge::CineScreenQuads mevrScreenNow;
         MELEVR::MevrBridge::CineScreenQuadsNow(g_eyes[0].width, g_eyes[0].height, &mevrScreenNow);
@@ -6558,7 +6616,7 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
 
     bool mevrFading = false;   // [MEVR] research/78: no depth under a dip
     {   // [MEVR] a dip from black when the view changes between the world and a cinematic (src/plugin/TransitionFade.cpp): last
-        const int mevrView = !submitted ? -1 : mevrCineScreen ? 1 : (forceFlatCine && cinematicContext) ? 2 : forceFlatCine ? 3 : 0;
+        const int mevrView = !submitted ? -1 : (mevrCineScreen || mevrFlatOnScreen) ? 1 : (forceFlatCine && cinematicContext) ? 2 : forceFlatCine ? 3 : 0;
         if (layerCount < kMaxLayers)
             if (const void* fade = MevrSeams::TransitionFadeLayer(g_session, g_viewSpace, g_context, mevrView))
             {
@@ -6899,6 +6957,22 @@ void TryCreateSession(ID3D11Device* device, int64_t colorFormat, uint32_t width,
 void OnPresent(IDXGISwapChain* gameSwapChain) noexcept
 {
     if (!g_ready.load(std::memory_order_acquire) || g_shutdown.load(std::memory_order_relaxed)) return;
+#if defined(MEVR_STEREO_NGX)
+    // [MEVR] stereo DLSS's setup (seconds: NGX and its model, on the game's immediate context, so on this thread) before
+    // the session begins: the runtime keeps its own view meanwhile instead of a begun session with no frame (a black
+    // headset for 4.5 s, report 2026-12-04). RunFrame's front-end call stays the fallback.
+    if (!g_sessionRunning && g_session != nullptr && gameSwapChain != nullptr && g_eyes[0].width != 0 &&
+        MevrSeams::StereoDlssNeedsPrewarm())
+    {
+        ID3D11Texture2D* backBuffer = nullptr;
+        if (SUCCEEDED(gameSwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&backBuffer))) &&
+            backBuffer != nullptr)
+        {
+            MevrSeams::StereoDlssPrewarm(g_context, g_session, backBuffer, g_eyes[0].width, g_eyes[0].height);
+            backBuffer->Release();
+        }
+    }
+#endif
     PollEvents();
     MELEVR::MevrBridge::PerfPoint(MELEVR::MevrBridge::kPerfFrameEntry);   // [MEVR] frame-breakdown probe
     if (g_sessionRunning) RunFrame(gameSwapChain);

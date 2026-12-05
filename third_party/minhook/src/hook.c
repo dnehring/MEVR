@@ -260,9 +260,91 @@ static VOID ProcessThreadIPs(HANDLE hThread, UINT pos, UINT action)
 }
 
 //-------------------------------------------------------------------------
+// [MEVR] Appends one thread ID; FALSE when out of memory.
+static BOOL AddThreadId(PFROZEN_THREADS pThreads, DWORD threadId)
+{
+    if (pThreads->pItems == NULL)
+    {
+        pThreads->capacity = INITIAL_THREAD_CAPACITY;
+        pThreads->pItems
+            = (LPDWORD)HeapAlloc(g_hHeap, 0, pThreads->capacity * sizeof(DWORD));
+        if (pThreads->pItems == NULL)
+            return FALSE;
+    }
+    else if (pThreads->size >= pThreads->capacity)
+    {
+        LPDWORD p = (LPDWORD)HeapReAlloc(
+            g_hHeap, 0, pThreads->pItems, (pThreads->capacity * 2) * sizeof(DWORD));
+        if (p == NULL)
+            return FALSE;
+        pThreads->capacity *= 2;
+        pThreads->pItems = p;
+    }
+    pThreads->pItems[pThreads->size++] = threadId;
+    return TRUE;
+}
+
+//-------------------------------------------------------------------------
+// [MEVR] This process's threads only, through ntdll's NtGetNextThread (Vista and later). The toolhelp snapshot below
+// copies every thread of the whole system: about 70 ms on a desktop with 11,000 threads, paid by every MH_EnableHook
+// while the game's other threads wait suspended (the start-up's stalls and audio stutters, 2026-12-05). FALSE when
+// NtGetNextThread isn't there or fails, and the snapshot runs as before.
+typedef LONG (NTAPI *NT_GET_NEXT_THREAD)(HANDLE, HANDLE, ACCESS_MASK, ULONG, ULONG, PHANDLE);
+
+static BOOL EnumerateOwnThreads(PFROZEN_THREADS pThreads)
+{
+    static NT_GET_NEXT_THREAD s_next = NULL;
+    static BOOL s_looked = FALSE;
+    HANDLE hThread = NULL;
+    DWORD const self = GetCurrentThreadId();
+
+    if (!s_looked)
+    {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        if (ntdll != NULL)
+            s_next = (NT_GET_NEXT_THREAD)GetProcAddress(ntdll, "NtGetNextThread");
+        s_looked = TRUE;
+    }
+    if (s_next == NULL)
+        return FALSE;
+
+    for (;;)
+    {
+        HANDLE hNext = NULL;
+        LONG const status = s_next(GetCurrentProcess(), hThread, THREAD_QUERY_LIMITED_INFORMATION, 0, 0, &hNext);
+        if (hThread != NULL)
+            CloseHandle(hThread);
+        if (status == (LONG)0x8000001A)  // STATUS_NO_MORE_ENTRIES
+            return TRUE;
+        if (status < 0)
+            break;
+        hThread = hNext;
+        {
+            DWORD const id = GetThreadId(hThread);
+            if (id != 0 && id != self && !AddThreadId(pThreads, id))
+            {
+                CloseHandle(hThread);
+                break;
+            }
+        }
+    }
+
+    // A failure part way: drop what was gathered, the snapshot starts over.
+    if (pThreads->pItems != NULL)
+        HeapFree(g_hHeap, 0, pThreads->pItems);
+    pThreads->pItems   = NULL;
+    pThreads->capacity = 0;
+    pThreads->size     = 0;
+    return FALSE;
+}
+
+//-------------------------------------------------------------------------
 static BOOL EnumerateThreads(PFROZEN_THREADS pThreads)
 {
     BOOL succeeded = FALSE;
+
+    if (EnumerateOwnThreads(pThreads))  // [MEVR]
+        return TRUE;
 
     HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     if (hSnapshot != INVALID_HANDLE_VALUE)
