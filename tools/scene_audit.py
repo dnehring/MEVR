@@ -833,7 +833,9 @@ def findings(records):
         hidden_run = {key: hidden_run.get(key, 0) + 1} if key else {}
         if key and hidden_run[key] >= 2:
             add('speaker-hidden', st, hidden[0], f"{hidden[2]} stands between {hidden[0]} and {hidden[1]}")
-        if ok and judges_gap(st, moment) and gap is not None and gap >= BODY_AWAY_M:
+        # The record written on a cut is the teleport's tick under the dip: the eyes at the cut's place, the mesh not yet moved (Liara
+        # at the Afterlife, 2026-12-04: 2.8 m for that one record, an eyes-off-body nobody could see).
+        if ok and not on_cut and judges_gap(st, moment) and gap is not None and gap >= BODY_AWAY_M:
             gap_records.append((st, gap))
         walk = st.get('walkAlong') or {}
         if moment and walk.get('beside', 0) >= 1 and not walk.get('paused') and (walk.get('gapM') or 0) > WALK_LEFT_M:

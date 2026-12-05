@@ -49,6 +49,12 @@ cut = [record(0.0, 'begin', 0.9, [ahead(10)], opening='cut'), record(0.6, 'after
        record(2.5, 'opening', 0.35, [ahead(10)], opening='cut'), record(6.0, 'line-1', 0.35, [ahead(10)], opening='cut')]
 check('eyes-off-body' in rules(cut), 'a lasting gap after a cut is eyes-off-body')
 check('eyes-off-body' not in rules(cut[:3]), 'one settled record is not enough')
+# The record written on a cut (its counter changed) is the teleport's tick under the dip: its gap is not judged (Liara at the
+# Afterlife, 2026-12-04: 2.8 m for that one record). The same gap a record later is.
+liara = [dict(record(t, tag, gap, [ahead(10)]), cut=c) for t, tag, gap, c in
+         ((0.0, 'begin', 0.1, 1), (2.0, 'opening', 0.1, 1), (6.6, 'line', 0.52, 1), (7.7, 'moved', 2.79, 2), (8.1, 'after-dip', 0.14, 2))]
+check('eyes-off-body' not in rules(liara), 'the gap in the record written on a cut is not judged')
+check('eyes-off-body' in rules(liara[:3] + [dict(liara[3], cut=1)]), 'the same gap without the cut is')
 
 # A look on Shepard's body while it stands half a metre away (the stand-in did not take it); not in a view's own walk start.
 look = [record(0.0, 'begin', 0.7, [ahead(10)]), record(2.0, 'opening', 0.7, [ahead(10)])]
