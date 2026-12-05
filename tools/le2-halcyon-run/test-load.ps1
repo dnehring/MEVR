@@ -239,6 +239,10 @@ Case 'first-run settings appends are waited out before the freeze; any change du
             { [IO.File]::WriteAllText($exe, 'other exe') })) {
             & $change
             Check (-not (Test-LoadArtifactsUnchanged $identity))
+            # The refusal names the changed file: the ini for the first three, the exe for the last.
+            $named = @(Get-LoadArtifactChanges $identity)
+            Check ($named.Count -eq 1 -and ($named[0].path -eq $ini -or $named[0].path -eq $exe) -and
+                (Format-LoadArtifactChange $named[0]) -match '^\S+ [0-9A-F]{8} -> [0-9A-F]{8}$')
             [IO.File]::WriteAllText($ini, $complete); [IO.File]::WriteAllText($exe, 'synthetic exe')
             Check (Test-LoadArtifactsUnchanged $identity)
         }

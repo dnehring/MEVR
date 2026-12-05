@@ -156,12 +156,24 @@ function Assert-LoadMode($Session, [string]$Game, [bool]$RendererPreview = $fals
 function Get-LoadArtifactIdentity([string[]]$Paths) {
     @($Paths | ForEach-Object { [pscustomobject]@{ path = $_; sha256 = (Get-FileHash -LiteralPath $_).Hash } })
 }
+function Get-LoadArtifactChanges($Identity) {
+    # Every recorded artifact whose bytes changed since the identity was taken: @({path, before, after}). The refusal names
+    # them (the 2026-12-04 sweep's refused load said only "Save or runtime artifact changed during load", research/114 s. 11).
+    if (-not @($Identity).Count) { throw 'Missing runtime artifact identities' }
+    @($Identity | ForEach-Object {
+        $now = if (Test-Path -LiteralPath $_.path) { (Get-FileHash -LiteralPath $_.path).Hash } else { 'missing' }
+        if ($now -ne $_.sha256) { [pscustomobject]@{ path = $_.path; before = $_.sha256; after = $now } }
+    })
+}
 function Test-LoadArtifactsUnchanged($Identity) {
     # Every recorded artifact byte for byte, the mod's settings file included: an appended block during the load
     # refuses it as any other change does. launch.ps1 waits out the mod's first-run appends before a load can start
     # (Wait-RunModSettings; gotcha mod-settings-appended-after-xr-ready).
-    if (-not @($Identity).Count) { throw 'Missing runtime artifact identities' }
-    return @($Identity | Where-Object { (Get-FileHash -LiteralPath $_.path).Hash -ne $_.sha256 }).Count -eq 0
+    return @(Get-LoadArtifactChanges $Identity).Count -eq 0
+}
+function Format-LoadArtifactChange($Change) {
+    $short = { param($h) if ($h.Length -ge 8) { $h.Substring(0, 8) } else { $h } }
+    '{0} {1} -> {2}' -f (Split-Path $Change.path -Leaf), (& $short $Change.before), (& $short $Change.after)
 }
 function Assert-LoadProcessSet([object[]]$Processes, $Recorded, [string]$ExpectedPath) {
     if ($Processes.Count -ne 1) { throw 'Loading requires exactly the owned game process, with no other game running' }

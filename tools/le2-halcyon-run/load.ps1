@@ -196,11 +196,20 @@ try {
     try {
         $receipt.saveSha256After = (Get-FileHash -LiteralPath $Save).Hash
         $receipt.saveUnchanged = $receipt.saveSha256After -eq $hash
-        $receipt.artifactsUnchanged = Test-LoadArtifactsUnchanged $artifactIdentity
+        $changes = @(Get-LoadArtifactChanges $artifactIdentity)
+        $receipt.artifactsChanged = $changes
+        $receipt.artifactsUnchanged = $changes.Count -eq 0
     } catch { $receipt.error = "Final hash verification failed: $($_.Exception.Message)" }
     if (-not $receipt.saveUnchanged -or -not $receipt.artifactsUnchanged) {
         $receipt.passed = $false
-        if (-not $receipt.error) { $receipt.error = 'Save or runtime artifact changed during load' }
+        if (-not $receipt.error) {
+            $what = @()
+            if (-not $receipt.saveUnchanged -and $receipt.saveSha256After) {
+                $what += Format-LoadArtifactChange ([pscustomobject]@{ path = $Save; before = $hash; after = $receipt.saveSha256After })
+            }
+            $what += @($receipt.artifactsChanged | ForEach-Object { Format-LoadArtifactChange $_ })
+            $receipt.error = 'Save or runtime artifact changed during load: ' + ($what -join '; ')
+        }
     }
     $receipt.requests = @($requests.ToArray())
     $receipt.wheelPicks = @($wheel.picks.ToArray())
