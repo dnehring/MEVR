@@ -174,8 +174,11 @@ how far it moved, the IK's miss and any reach clamp, and the stance; retarget.js
 
 Seen side by side (her torso's vertices posed with the skeleton, front and side), the hands on the hips land on her waist instead
 of hanging in the air, the hands behind the back reach her back, and hanging and crossed arms are untouched. Not yet: a hanging
-hand by angles inside a wide thigh is left there, crossed forearms aren't kept out of her chest, and the clips are unchecked in
-the game. `--hands direction --stance direction` gives the clips before 2026-12-04.
+hand by angles inside a wide thigh is left there, and crossed forearms aren't kept out of her chest. In the game (2026-12-04,
+ME3's Miranda brought 3.2 m ahead in BioP_CitHub, eye snapshots facing and side-on, `-level` against `-lm`): the hand on the
+hip of `pose-hip-side` and both of `pose-hips` rest on her waist instead of beside it; `pose-behind`'s hands reach her lower
+back, and `pose-behind-b`'s clasped hands, a forearm's length behind her by angles, rest against it; the stance of `pose-hips`
+narrows to ARDY's, feet nearly crossing. `--hands direction --stance direction` gives the clips before 2026-12-04.
 
 ME stores bone rotations as `W_child = W_parent * L` (checked 2026-11-19 on Miranda: her rest stands with the head at 166 cm
 and the feet on the floor; the conjugated reading lies on its side).
