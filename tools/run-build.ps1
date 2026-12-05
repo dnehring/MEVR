@@ -36,7 +36,7 @@ $known = [bool]$stamp
 if (-not $known) {
     # Unknown (no stamp for this game yet): its targets may be from any commit, so a stretch builds them and a scene waits
     # (ME3 was called current on 2026-12-05 because ME2 had just been built in the same tree).
-    if ($When -eq 'between') { Write-Output "BUILD deferred commit=? host=? (no stamp for $Game in $BuildDir: the next stretch builds it)"; exit 0 }
+    if ($When -eq 'between') { Write-Output "BUILD deferred commit=? host=? (no stamp for $Game in ${BuildDir}: the next stretch builds it)"; exit 0 }
     $stamp = [pscustomobject]@{ commit = $head; host = $head; when = $null }
 }
 $target = (& git -C $worktree rev-parse $Ref).Trim()
