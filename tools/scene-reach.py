@@ -676,11 +676,17 @@ def build_routes(argv, only=None):
     for key, row in sorted(rows.items()):
         if only and only.lower() not in (key.lower(), row['name'].lower(), row['name'].lower().split('.')[-1]):
             continue
-        if not only and not row.get('world'):
+        # The presence table's scenes (sequel verdict `noplace`: the 3D screen by the table) get a route too, flagged: the sweep
+        # samples them only when asked by name, to measure `mevr convo noplace presence` (the night of 2026-12-05, research/119).
+        noplace = row.get('sequel') == 'noplace'
+        if not only and not row.get('world') and not noplace:
             continue
-        routes.append(route_of(game, row, found, opens, levels, os.path.join(folder, 'nav'), scanner, navs,
-                               use_nav='--no-nav' not in argv, prediction=preds.get(f'{game}:{key}'), live=live,
-                               near_scene='--near-scene' in argv, engage=engages.get(f'{game}:{key}')))
+        r = route_of(game, row, found, opens, levels, os.path.join(folder, 'nav'), scanner, navs,
+                     use_nav='--no-nav' not in argv, prediction=preds.get(f'{game}:{key}'), live=live,
+                     near_scene='--near-scene' in argv, engage=engages.get(f'{game}:{key}'))
+        if noplace and not row.get('world'):
+            r['noplace'] = True
+        routes.append(r)
     return game, folder, routes
 
 
@@ -691,7 +697,8 @@ def routes_cmd(argv):
             f.write(json.dumps(r) + '\n')
     reach = collections.Counter(r['reach'] for r in routes)
     method = collections.Counter(r.get('method') for r in routes)
-    print(f'{game}: {len(routes)} scenes shown in the world; reach: ' + ', '.join(f'{k} {v}' for k, v in reach.most_common()))
+    print(f'{game}: {len(routes)} scenes shown in the world or in the presence table '
+          f'({sum(1 for r in routes if r.get("noplace"))} of those); reach: ' + ', '.join(f'{k} {v}' for k, v in reach.most_common()))
     print('  method: ' + ', '.join(f'{k} {v}' for k, v in method.most_common()))
     nav = collections.Counter((r.get('approach') or {}).get('from') == 'line' for r in routes if r.get('approach'))
     print(f'  approach: nav graph {nav[False]}, a straight line (no navigation there) {nav[True]}')

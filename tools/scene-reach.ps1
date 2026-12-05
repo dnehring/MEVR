@@ -396,7 +396,7 @@ function Play-Route($r) {
     if ($ApproachM -gt 0 -and $r.approach.from -ne 'here' -and $path.Count -ge 2) { $path = @(Shorten-Path $path ($ApproachM * 100.0)) }
     $first = $path[0]
     $before = @($Setup)
-    if ($r.approach.from -ne 'here') {
+    if ($r.approach.from -ne 'here' -and $null -ne $first) {   # (no path at all: walk from here; omghub_gra_driver_a threw on it)
         $before += @('mevr instances SFXGame.SFXPawn_Player TheWorld', ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $first[0], $first[1], ($first[2] + 40)), 'sleep:2')
     }
     for ($i = 1; $i -lt $path.Count; $i++) {

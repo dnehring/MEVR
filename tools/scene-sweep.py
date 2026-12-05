@@ -179,7 +179,8 @@ def candidates(game, routes=None, ledger=None, results=None, me1_plan=None, retr
             row = rows.get(bare(r['key']), {})
             out.append({'key': r['key'], 'kind': r.get('kind') or row.get('kind', '?'), 'hold': list(r.get('hold') or row.get('hold') or []),
                         'risk': row.get('risk', 0), 'plays': row.get('plays', 0), 'predicted': row.get('predicted', []),
-                        'reach': r.get('reach'), 'method': r.get('method'), 'lastOutcome': last.get(bare(r['key']))})
+                        'reach': r.get('reach'), 'method': r.get('method'), 'lastOutcome': last.get(bare(r['key'])),
+                        'noplace': bool(r.get('noplace'))})
     for c in out:
         c['strata'] = [f"kind:{c['kind']}"] + [f'hold:{h}' for h in HOLD_STRATA if h in c['hold']]
         c['proven'] = bare(c['key']) in shown
@@ -326,6 +327,8 @@ def sample_cmd(a):
     # The sample is drawn from the scenes proven to start in the world (research/114 section 9), --unproven from every startable
     # one; an included scene is played either way, and --explore unproven ones are added and reported apart.
     wanted = {bare(k) for k in include}
+    # The presence table's scenes (routes flagged `noplace`) only by name: on the 3D screen by default, they measure a lever.
+    cands = [c for c in cands if not c.get('noplace') or bare(c['key']) in wanted]
     pool = cands if a.unproven else [c for c in cands if c['proven'] or bare(c['key']) in wanted]
     chosen, sizes, quota = choose(pool, a.percent, seed, a.min, a.hours * 60.0, a.game, plays,
                                   include, [k for k in (a.exclude or '').split(',') if k])

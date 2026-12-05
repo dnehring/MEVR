@@ -230,6 +230,8 @@ def sequel_stops(game: str, reach_dir: Path, per_kind: int, only_started: bool) 
     last = last_results(read_jsonl(reach_dir / game.lower() / 'results.jsonl'))
     candidates = []
     for r in routes:
+        if r.get('noplace'):
+            continue  # the presence table's (the 3D screen by the table): measured by name only
         res = last.get(r.get('key'))
         if only_started and score(res) > 1:
             continue
