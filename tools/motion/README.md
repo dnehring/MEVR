@@ -118,7 +118,9 @@ ME2's `HMF_MIR_LGTa_MDL` gives the same numbers. What is left is the motion's ow
 degrees past her rest (-2.5), and the run and jumps push the head forward as they move. Option C on top
 (`--posture-bones Pelvis=0,LowerBack=0`) now has less to undo: walk-sway -4.6 deg, 1.4 cm (with `direction` it was -7.0,
 1.3). The comparison clips are `<clip>-cmp-dir0`, `-cmp-rest0`, `-cmp-dirC`, `-cmp-restC` (walk-sway; `-cmp-me2*` on ME2's
-body), playable as `mevr anim clip miranda walk-sway-cmp-rest0`.
+body), playable as `mevr anim clip miranda walk-sway-cmp-rest0`. In the game (2026-12-04, ME3's Miranda outside her
+apartment on the Citadel, side-on footage of `walk-sway`, `-cmp-rest0` and `-cmp-restC`): `rest0` walks pitched back with the
+chest out and the head over the shoulders, the lean the owner expects of this walk; `restC` is nearly upright.
 
 ### Hip sway
 
