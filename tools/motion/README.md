@@ -165,6 +165,11 @@ wrap), `turn-walk`. Idles of 2026-12-04 (seed 23, 8 s, `--loop none`): `idle-fli
 hip": the weight on one leg), `idle-confident` ("shoulders back and chest out, her hand on her hip": the right hand on the hip),
 `idle-poise` ("upright posture, subtly shifting her weight"). ARDY holds an idle nearly still (hips 0.6 cm of sway) and stands
 every one with a deep lower-back arch (trunk -7 to -10 degrees, its own joints too), the head over the shoulders (1.6-2.2 cm).
+In the game beside her own idle (ME3, outside her apartment, same spot and crop, side and front): hers stands square and
+symmetric, ARDY's in contrapposto (the hips shifted, one knee bent), but with the head tipped down 18-23 degrees off her rest
+(demure, in the flirt one nearly hunched). `<idle>-level` (`--posture 1 --posture-bones
+Pelvis=0,LowerBack=0,Chest=0,Chest1=0,Chest2=0`: only the neck and head straightened) holds the head level like the game's
+and keeps the body's stance.
 `mevr-hair-bench` (tools/hair-bench) plays any of them offline for the hair or `--jiggle`.
 
 `mevr anim clip <who> <clip> [rate] [walk] [range] [turn deg]`: `turn` faces the character that many degrees from where it
