@@ -106,6 +106,13 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   The notify's own call later attaches it to the same socket again. `[Holsters] swapAtGrab = 0` gives the animation's time back;
   logs `holsters: the <gun> put in the hand N s after the draw was asked (SwapDrawAnim ...)`. ME1's notify forwards to a native
   (`BioActiveSelectWeapon`, research/38 "Fallback") and isn't called.
+  **Aimed from the grab** (the owner, 2026-12-05: "the initial angle is off and then it corrects itself"; every game, game/weapon
+  `MeasureGrip`): the gun's grip in the hand (barrel, up, muzzle in the hand bone's axes) was taken only after 5 still ticks, and a
+  hand bringing the gun up isn't still, so the first draw of each gun in a level showed it on the empty hand's pose for about a
+  second (rifle 1.07 s, sniper 1.16 s in the owner's logs of 2026-12-04), then snapped onto the aim. Two consecutive measurements
+  within 3 units and 4 degrees now give a provisional grip at once (about 1 degree off for a hand turning fast); the still
+  measurement replaces it and is the one cached for the next draw. Logs `weapon: grip taken from a moving hand (provisional ...)`
+  and `weapon: grip settled, N units and N degrees from the provisional one`.
   **That alone didn't show the gun on ME2** (the owner, 2026-12-02: "the pistol didn't seem to work like you described"): Halcyon's
   ME2 first person hid every mesh hanging on Shepard's body (`pawn.Mesh.Attachments`: the guns, in hand or holstered) in its two
   unarmed states (Explore, Explore sprint: `hideWeapon`), and its `ApplyFirstPerson` holds the last real state through the camera's

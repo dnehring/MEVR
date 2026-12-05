@@ -122,6 +122,15 @@ constexpr double kAxesMaxDegrees = 45.0;
 constexpr double kStillUnits = 0.5;
 constexpr double kStillDegrees = 1.0;
 constexpr int kSettleTicks = 5;
+// Until then a provisional grip aims the gun (the owner, 2026-12-05: "when I initially grip a weapon in me1, the initial angle
+// is off and then it corrects itself"): a hand bringing the gun up after a grab is never still, so the first draw of each gun
+// in a level showed it on the empty hand's pose for about a second (rifle 1.07 s, sniper 1.16 s in the owner's logs of
+// 2026-12-04) and then snapped. The provisional grip is two consecutive measurements that agree this closely, the hand moving
+// or not: a weapon drawn a tick behind the hand is off by the hand's turn in one tick, about 1 degree, against tens on the empty
+// hand's pose. The two ticks keep out the tick the gun still hangs at the holster. A settled measurement replaces it.
+constexpr double kProvisionalUnits = 3.0;
+constexpr double kProvisionalDegrees = 4.0;
+constexpr double kProvisionalMaxUnits = 250.0;  // the muzzle this near the hand bone (a sniper rifle's is 76)
 // A settled measurement this far from the kept grip replaces it.
 constexpr double kRegripUnits = 1.0;
 constexpr double kRegripDegrees = 2.0;
@@ -315,6 +324,7 @@ void const* gGripCacheWorld = nullptr;
 bool gHeld = false;
 int gHeldBone = -1;
 std::optional<Grip> gGrip;
+bool gGripProvisional = false;  // gGrip is a moving hand's (kProvisionalUnits), not yet settled
 std::optional<Grip> gLastMeasure;
 std::optional<Frame> gLastHand;
 int gStillTicks = 0;
@@ -409,6 +419,7 @@ void Forget() {
     gHeld = false;
     gHeldBone = -1;
     gGrip.reset();
+    gGripProvisional = false;
     gRegrips = 0;
     ResetGripMeasurement();
     gFollow = {};
@@ -741,6 +752,7 @@ bool BoxEndCheck(Live const& live, Body const& body) {
     }
     r.socket = *socket;
     gGrip.reset();
+    gGripProvisional = false;
     ResetGripMeasurement();
     gFollow = {};
     log::Info("weapon: {}: its muzzle is now the back of its model's box at {}", r.name, Text(at));
@@ -778,16 +790,29 @@ void MeasureGrip(Live const& live, Body const& body, Muzzle const& muzzle) {
         return ik::Length(a.muzzle - b.muzzle) < units && Degrees(a.barrel, b.barrel) < degrees && Degrees(a.up, b.up) < degrees;
     };
     bool const agrees = gLastMeasure && sameGrip(grip, *gLastMeasure, kStillUnits, kStillDegrees);
+    bool const roughlyAgrees = gLastMeasure && sameGrip(grip, *gLastMeasure, kProvisionalUnits, kProvisionalDegrees);
     gLastMeasure = grip;
     gStillTicks = still && agrees ? gStillTicks + 1 : 0;
+    auto const describe = [&] {
+        return std::format("barrel {}, up {}, muzzle {} ({:.1f} units from the {} bone)", Text3(grip.barrel), Text3(grip.up),
+            Text(grip.muzzle), ik::Length(grip.muzzle), BoneName(body, body.hand));
+    };
     if (gStillTicks < kSettleTicks) {
+        if (!gGrip && roughlyAgrees && ik::Length(grip.muzzle) < kProvisionalMaxUnits) {
+            gGrip = grip;
+            gGripProvisional = true;
+            log::Info("weapon: grip taken from a moving hand (provisional, until the hand holds still): {}", describe());
+        }
         return;
     }
-    std::string const text = std::format("barrel {}, up {}, muzzle {} ({:.1f} units from the {} bone)", Text3(grip.barrel),
-        Text3(grip.up), Text(grip.muzzle), ik::Length(grip.muzzle), BoneName(body, body.hand));
+    std::string const text = describe();
     if (!gGrip) {
         gGrip = grip;
         log::Info("weapon: grip measured in the right hand's axes: {}", text);
+    } else if (gGripProvisional) {
+        log::Info("weapon: grip settled, {:.1f} units and {:.1f} degrees from the provisional one: {}",
+            ik::Length(grip.muzzle - gGrip->muzzle), Degrees(grip.barrel, gGrip->barrel), text);
+        gGrip = grip;
     } else if (!sameGrip(grip, *gGrip, kRegripUnits, kRegripDegrees)) {
         if (++gRegrips <= kLoggedRegrips) {
             log::Info("weapon: grip moved by {:.1f} units, {:.1f} degrees; now {}", ik::Length(grip.muzzle - gGrip->muzzle),
@@ -797,6 +822,7 @@ void MeasureGrip(Live const& live, Body const& body, Muzzle const& muzzle) {
     } else {
         return;
     }
+    gGripProvisional = false;
     if (gResolved) {
         RememberGrip(gResolved->world, gResolved->asset, body.asset, gHeldBone, *gGrip);
     }
@@ -1040,6 +1066,7 @@ void Tick(bool wanted) {
     if (held != gHeld || heldBone != gHeldBone) {
         if (heldBone != gHeldBone && gGrip) {
             gGrip.reset();  // another bone: another grip
+            gGripProvisional = false;
         }
         ResetGripMeasurement();
         gFollow.lastExpected.reset();
@@ -1049,6 +1076,7 @@ void Tick(bool wanted) {
             if (!gGrip) {
                 if (auto const cached = RecallGrip(gResolved->world, gResolved->asset, body->asset, heldBone)) {
                     gGrip = cached;
+                    gGripProvisional = false;
                     log::Info("weapon: {}: grip as measured the last time it was held (aimed at once; a still hand re-checks it)",
                         gResolved->name);
                 }
@@ -1076,7 +1104,7 @@ void Tick(bool wanted) {
     Muzzle const muzzle = ToMuzzle(*frame, engine::skeleton::LocalToWorld(live->mesh), gResolved->axis);
     MeasureGrip(*live, *body, muzzle);
     CheckFollow(*live, *body, *attachment, *frame);
-    SetStatus(std::format("{}: in the right hand, grip {}", gResolved->name, gGrip ? "measured" : "being measured (hold still)"));
+    SetStatus(std::format("{}: in the right hand, grip {}", gResolved->name, !gGrip ? "being measured (hold still)" : gGripProvisional ? "provisional (settles when the hand holds still)" : "measured"));
 #else
     if (wanted) {
         SetStatus("LE1 only");
