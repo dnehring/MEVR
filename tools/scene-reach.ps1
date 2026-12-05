@@ -272,6 +272,29 @@ function Stream-In([string]$pkg) {
     return $false
 }
 
+# The player's base pose learned before the scene (game/BodyBase): it learns only on foot, still, holstered, outside a scene, and a
+# stretch begins with none saved (the restore moves the last stretch's aside). Lazarus' and Freedom's Progress' saves begin at a
+# scene or with a gun drawn, so every play there ran with the game's idle on Shepard's upper body: `authored-motion` in 32% of the
+# recent ME2 plays, 7 scenes, a chest moving 5 cm on a 17 s cycle (the night of 2026-12-05). Holster, stand, and wait for it.
+$script:BodyBase = $null
+function Ensure-BodyBase {
+    if ($Game -eq 'LE1') { return }
+    $known = { param($t) $t -match '"known": true' }
+    $s = Console-Line 'mevr body base status'
+    if (& $known $s) { $script:BodyBase = 'known'; return }
+    if ($s -notmatch '"on": true') { $script:BodyBase = 'off'; return }
+    Write-Host "body base: not learned yet: holster and stand: $(Console-Line 'mevr omni holster')"
+    $deadline = (Get-Date).AddSeconds(12)
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds 1
+        $s = Console-Line 'mevr body base status'
+        if (& $known $s) { Write-Host 'body base: learned'; $script:BodyBase = 'learned'; return }
+    }
+    $why = if ($s -match '"why": "([^"]*)"') { $Matches[1] } else { $s }
+    Write-Host "body base: still not learned after 12 s ($why)"
+    $script:BodyBase = "not learned: $why"
+}
+
 function Player-At {
     $s = Console-Line 'mevr state'   # steer-common's Steer-Where reading
     if ($s -match 'at \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)') { return @([double]$Matches[1], [double]$Matches[2], [double]$Matches[3]) }
@@ -298,6 +321,7 @@ function Write-Result($r, [hashtable]$extra) {
     if ($script:PlayFrom) { $line.since = $script:PlayFrom }
     if ($script:Streamed) { $line.streamed = $true }   # its level streamed in by the runner (Stream-In), not by the player's walk
     if ($Setup.Count) { $line.setup = @($Setup) }
+    if ($script:BodyBase) { $line.bodyBase = $script:BodyBase }
     foreach ($k in $extra.Keys) { $line[$k] = $extra[$k] }
     $text = ($line | ConvertTo-Json -Compress -Depth 5)
     Invoke-FileRetry { [IO.File]::AppendAllText($results, $text + "`n", (New-Object Text.UTF8Encoding $false)) }
@@ -360,6 +384,7 @@ function Play-Route($r) {
         }
         Start-Sleep -Milliseconds 1500
     }
+    Ensure-BodyBase
     $chunks = Read-Chunks
     Learn-Arrival $r.arrival $chunks
     # The walk from what the arrival left: where the player stands and what is drawn (the floor's way from here up to 40 m, else
