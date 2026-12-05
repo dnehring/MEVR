@@ -11,7 +11,8 @@
 #                (src/plugin, src/halcyon, src/loader, CMake: build.ps1 -Check's host rule) and only the mod is built, which the
 #                running game hot-reloads; a host change waits for the next stretch.
 # The worktree must be a run worktree: refused with uncommitted changes. A failed build puts the worktree back on the commit
-# that was built, so the run goes on with the last good build. <BuildDir>\mevr-run-build.json says what is built:
+# that was built, so the run goes on with the last good build. <BuildDir>\mevr-run-build-<Game>.json says what is built, one
+# a game (a tree builds each game's targets apart; no file is unknown: built before a stretch, never between scenes):
 # {commit, host, when}; scene-reach.ps1 writes its commit into every result as `build`.
 # One line: BUILD current|built|deferred|failed|refused commit=<built> [host=<host>] [why]. Exit 0 always but refused (2).
 param(
@@ -28,10 +29,16 @@ if ($LASTEXITCODE -ne 0 -or -not $worktree) { Write-Output "BUILD refused commit
 $worktree = $worktree -replace '/', '\'
 $main = (& git -C $PSScriptRoot rev-parse --show-toplevel) -replace '/', '\'
 if ($worktree -ieq $main) { Write-Output "BUILD refused commit=? (the main checkout: other sessions edit it; use a run worktree)"; exit 2 }
-$stampFile = Join-Path $BuildDir 'mevr-run-build.json'
+$stampFile = Join-Path $BuildDir "mevr-run-build-$Game.json"
 $stamp = if (Test-Path $stampFile) { Get-Content -Raw $stampFile | ConvertFrom-Json } else { $null }
 $head = (& git -C $worktree rev-parse HEAD).Trim()
-if (-not $stamp) { $stamp = [pscustomobject]@{ commit = $head; host = $head; when = $null } }
+$known = [bool]$stamp
+if (-not $known) {
+    # Unknown (no stamp for this game yet): its targets may be from any commit, so a stretch builds them and a scene waits
+    # (ME3 was called current on 2026-12-05 because ME2 had just been built in the same tree).
+    if ($When -eq 'between') { Write-Output "BUILD deferred commit=? host=? (no stamp for $Game in $BuildDir: the next stretch builds it)"; exit 0 }
+    $stamp = [pscustomobject]@{ commit = $head; host = $head; when = $null }
+}
 $target = (& git -C $worktree rev-parse $Ref).Trim()
 function Short([string]$h) { $h.Substring(0, 8) }
 function Say([string]$state, [string]$why = '') {
@@ -42,7 +49,7 @@ function Save-Stamp([string]$commit, [string]$hostCommit) {
     [IO.File]::WriteAllText($stampFile, ($stamp | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
 }
 
-if ($target -eq $stamp.commit -and $head -eq $target) { Say 'current'; exit 0 }
+if ($known -and $target -eq $stamp.commit -and $head -eq $target) { Say 'current'; exit 0 }
 $dirty = & git -C $worktree status --porcelain --untracked-files=no
 if ($dirty) { Say 'refused' "uncommitted changes in $worktree"; exit 2 }
 
