@@ -61,7 +61,7 @@ Target: the 6 unplayable scenes each fixed or explained by a rule; each composit
 
 | Phase | Hours | Game time | What | Stop rule |
 |---|---|---|---|---|
-| 0. Baseline and the audit's repairs | 1.0 | none | `tools/scene-scoreboard.py` (playable, clean and class counts by distinct scene and game; the ledger's tick prints them); the ledger books minutes by the files a problem's commits touch (runner, mod, judge) and calls a stop at the runner's 10% and at a class's 2 h; `tools/hooks/rules.json`: a sweep or game run with no open problem is refused; ctest `mevr-ps1-parse`. | 1 h, then on with what is done. |
+| 0. Baseline and the audit's repairs | 1.0 | none | In this order: (1) `tools/scene-scoreboard.py` and the baseline numbers (playable, clean and class counts by distinct scene, per game; the ledger's tick prints them); (2) the ledger books minutes by the files a problem's commits touch (runner, mod, judge) and calls a stop at the runner's 10% and at a class's 2 h; (3) `scene-sweep.ps1` refuses to take the lock when this session's ledger has no open problem (in the sweep's own script, keyed on `scratch\session-ledger\current.txt`: not in `tools/hooks/rules.json`, which every session's runs go through); (4) ctest `mevr-ps1-parse`. | 1 h hard: what of (2) to (4) is not done then is dropped, not resumed. |
 | 1. The decision pack | 1.0 | 1 stretch | Eye sheets for the four waiting decisions (the provisional base on and off in a first scene, Tali's return at the moment's end, the vantage marker and its walk, a presence scene overheard), each with its numbers and options; sent to the owner, not waited for. | One stretch. |
 | 2. Hard faults | 2.5 | 2 stretches | The five rules that make 6 scenes unplayable, a class at a time: sorted from the records and one eye sheet into real, artifact, already fixed; a real one fixed by a rule with a unit test; its scenes replayed. | 45 min a class; an unreachable scene is parked after one try. |
 | 3. Composition | 6.0 | 6 stretches | face-off-you, in-a-line, too-close (speaker-behind if time), 2 h each: (1) 30 min offline: for each scene of the class, who, by how much, when, and whether the mod or the scene put them there; (2) the gate: a fix only if at least half the scenes share a cause of ours; else R1; (3) the rule in `core/vr` with a test fed the recorded places; (4) A/B on ME1 (the class's scenes and 10 others, 3 plays), then on the sequels' scenes; (5) by distinct scene, an eye sheet for each fixed scene. | 2 h a class, one resume. |
@@ -72,6 +72,16 @@ Target: the 6 unplayable scenes each fixed or explained by a rule; each composit
 Rules for every phase: a problem is opened in the ledger before work and before any game run; the game plays the run worktree's
 build with `-Follow`; every sweep is sampled dry before the lock is taken; a bug fix of an existing rule lands on, a new
 behaviour lands behind a key that only the runs turn on; nothing is installed.
+
+How results are counted (the oversight's review, 2026-12-05):
+- **Triage before any count.** A class is sorted into real, artifact and already fixed, with one eye sheet of the class, before a
+  scene is called made playable or made clean.
+- **Judge corrections in their own column.** A scene that turns clean because the judge or the runner was corrected is reported as
+  a correction, never inside the improvement. Every tick and the report have three columns a class: fixed in the mod, judge or
+  runner corrected, open.
+- **Per game at every tick.** ME1, ME2 and ME3 apart. The baseline's faults are the sequels' (5 of the 6 unplayable scenes; of the
+  composition hits ME1 has 3, ME2 17, ME3 8), so ME1 gains alone are not the block's result: a rule proven on ME1 counts when the
+  sequels' scenes of its class move too, or it is reported as ME1 only.
 
 ## 5. Not in this block
 
