@@ -164,6 +164,11 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
 
 ## 1. Newest (2026-11-03 to 11-05)
 
+### A drawn gun aimed from the grab (the owner, 2026-12-05; commit 87573168; docs/systems/weapons.md "Aimed from the grab")
+- [ ] ME1, a fresh level: grab the rifle off the shoulder and swing it up at once: it points along the hand from the start,
+  no second-long wrong angle and snap. The log shows `weapon: grip taken from a moving hand (provisional ...)` a few ticks
+  after `in the right hand`, then `grip settled, N units and N degrees from the provisional one` (expect about 1 degree or less).
+
 ### The headset tour's first real run (lane tour, built 2026-12-03; research/113)
 - [ ] With a build that has the Tour section installed (`tools\play-latest.ps1`), Claude runs
   `tools\headset-tour.ps1 -Tour tools\headset-tour-example.json` (or a fresh `headset-tour.py plan`) while you wear the
