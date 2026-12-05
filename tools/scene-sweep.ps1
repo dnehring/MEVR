@@ -31,6 +31,8 @@
 # -Include    scene keys always played (a scene under investigation)
 # -NoDeploy   ME1: play the installed build instead of build-mono (the fake-headset session deploys build-mono by default)
 # -BuildDir   ME2/ME3's tree (prep.ps1; default build-trilogy)
+# -Follow     ME2/ME3: -BuildDir is a run worktree's tree that follows main (tools/run-build.ps1): host and mod built before each
+#             stretch, the mod alone between scenes (hot reload; a host change waits for the next stretch); results name the build
 #
 # The rules it keeps: one game run at a time across sessions (run-lock.ps1 -Take -Wait before each stretch: it waits for another
 # session's run to end), the cap (no scene starts unless it fits before the hour's hard cap, the deadline pushed after each scene),
@@ -61,7 +63,8 @@ param(
     [switch]$Plan,
     [string]$Report = '',
     [string[]]$Setup = @(),  # ME2/ME3: console lines before each scene (scene-reach.ps1 -Setup: a lever measured in this run only)
-    [switch]$Spawn           # ME2/ME3: Shepard set 1 m outside the scene's zone and walked in (scene-reach.ps1 -Spawn)
+    [switch]$Spawn,          # ME2/ME3: Shepard set 1 m outside the scene's zone and walked in (scene-reach.ps1 -Spawn)
+    [switch]$Follow          # ME2/ME3: -BuildDir's worktree follows main (tools/run-build.ps1): built before each stretch, the mod between scenes
 )
 $ErrorActionPreference = 'Continue'   # a native command's stderr under Stop ends the run (sequel-conversation-audit.ps1's note)
 $tools = $PSScriptRoot
@@ -118,6 +121,12 @@ function Take-Lock([string]$g) {
 }
 
 # ---- ME2 and ME3: scene-reach.ps1 in stretches of our own
+# -Follow: the run worktree's build on main's tip (tools/run-build.ps1); a failure keeps the last good build and the run goes on.
+function Sync-Build([string]$g, [string]$when) {
+    $line = try { & (Join-Path $tools 'run-build.ps1') -BuildDir $BuildDir -Game $g -When $when 2>&1 | Select-Object -Last 1 } catch { "BUILD failed ($($_.Exception.Message))" }
+    Say "${g}: $line"
+}
+
 function Play-Sequel([string]$g) {
     $sample = Get-Content -Raw (Sample-File $g) | ConvertFrom-Json
     $todo = New-Object System.Collections.Generic.List[string]
@@ -131,6 +140,7 @@ function Play-Sequel([string]$g) {
     $perPlay = 6.0   # minutes a scene's play may take (scene-sweep.py's estimate plus room)
     $idle = 0
     while ($todo.Count -gt 0 -and $idle -lt 2) {
+        if ($Follow) { Sync-Build $g 'stretch' }
         if (-not (Take-Lock $g)) { Say "${g}: the run lock was not taken: stopping this game's part"; break }
         $done = 0
         $took = Get-Date -Format 's'
@@ -152,11 +162,13 @@ function Play-Sequel([string]$g) {
                 if ($AllPlays) { $sr.AllPlays = $true }
                 if ($Setup.Count) { $sr.Setup = $Setup }
                 if ($Spawn) { $sr.Spawn = $true }
+                $sr.BuildDir = $BuildDir
                 try { & (Join-Path $tools 'scene-reach.ps1') @sr 2>&1 | ForEach-Object { Write-Host $_ } } catch { Say "${g}: ${key}: $($_.Exception.Message)" }
                 $todo.RemoveAt(0)
                 $meta.played += $key
                 $done++
                 Lock-Progress $Holder
+                if ($Follow -and $todo.Count -gt 0) { Sync-Build $g 'between' }
                 Save-Run
                 # A load that never drew the world leaves the game on its loading screen: every scene after it fails the same way
                 # until the watchdog ends the run 10 minutes on (the night of 2026-12-05). End the stretch now; the next one launches anew.

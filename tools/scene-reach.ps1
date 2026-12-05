@@ -378,6 +378,9 @@ function Write-Result($r, [hashtable]$extra) {
     if ($script:Streamed) { $line.streamed = $true }   # its level streamed in by the runner (Stream-In), not by the player's walk
     if ($Setup.Count) { $line.setup = @($Setup) }
     if ($script:BodyBase) { $line.bodyBase = $script:BodyBase }
+    # The commit the game played (tools/run-build.ps1's stamp in the tree), so a result says which fixes it had.
+    $stampFile = Join-Path $BuildDir 'mevr-run-build.json'
+    if (Test-Path $stampFile) { try { $line.build = ((Get-Content -Raw $stampFile | ConvertFrom-Json).commit).Substring(0, 8) } catch { } }
     foreach ($k in $extra.Keys) { $line[$k] = $extra[$k] }
     $text = ($line | ConvertTo-Json -Compress -Depth 5)
     Invoke-FileRetry { [IO.File]::AppendAllText($results, $text + "`n", (New-Object Text.UTF8Encoding $false)) }
