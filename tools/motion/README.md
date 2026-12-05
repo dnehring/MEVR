@@ -389,8 +389,16 @@ hips kept on the pawn's facing twisted her waist (the first take), so the turn i
 shoulders (`Stance::alignFrom` LeftHip-RightHip onto `alignTo` LeftShoulder-RightShoulder; `ik::stance::YawBetween`, a first
 pass finds where the clip's hips lie): 19.6 degrees of alignment there, 44 with the bladed 25. The root rises from the lunge's
 90 to the stance's 102 (she stands tall; her feet stay on the ground). Seen from the side she stands upright and narrow, hips
-under the torso, in place of the lunge. Not yet: switching it on by itself (the weapon out, standing still) and off (moving,
-in cover, firing), ME3, and the owner's verdict.
+under the torso, in place of the lunge.
+
+**Set aside** (the owner, 2026-12-05): first the upper body kept on the game's hunched armed pose over the clip's upright hips
+read as "shoulders pressed ... very strange and unnatural"; then, on the verdict of the whole idea, "for shooting we won't use
+ARDY, the posture just looks strange/not realistic". The squad shoots in the game's own armed animation; the `stance` verb stays
+a developer tool, off unless asked for, and nothing switches it on. The last change (the spine and collars from the clip, the
+chest turned onto the game's shoulders, each arm put back on the game's hand by two-bone IK from the new shoulder:
+`ik::stance::Grip`, `Stance::chestBone` / `arms` / `gripAnchor`) is unit-tested (`TestGrip`) but was never seen in the game.
+Don't retry a generated stance for shooting without a new idea for its realism; a feminine touch on the game's own armed pose
+(a procedural hip shift or turn on its bones) is the open alternative.
 
 ME stores bone rotations as `W_child = W_parent * L` (checked 2026-11-19 on Miranda: her rest stands with the head at 166 cm
 and the feet on the floor; the conjugated reading lies on its side).

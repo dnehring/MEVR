@@ -46,6 +46,12 @@ struct Stance {
     double twistShare = 0.0;
     std::string alignFrom[2];
     std::string alignTo[2];
+    // The upper body ours, the gun the game's (core/ik/Stance Grip): `chestBone` turned so the clip's `alignTo` line (the
+    // shoulders) lies on the game's, then each arm (shoulder, elbow, wrist bones) reaches the game's hand by two-bone IK, the
+    // hands moved with `gripAnchor` (the upper chest).
+    std::string chestBone;
+    std::string arms[2][3];
+    std::string gripAnchor;
 };
 void SetStance(Stance stance);
 // Slow motion for footage (`mevr anim slowmo`): the clip's step time multiplied by `scale`.
@@ -65,6 +71,8 @@ struct Stats {
     bool releasing = false;
     double rate = 1.0;
     double turnDeg = 0.0;  // a stance's hips turned this frame (its alignment and bladed turn, weighted)
+    double chestTurnDeg = 0.0;  // ...and its chest laid on the game's shoulders
+    double gripMiss = 0.0;      // the worst distance a hand fell short of the game's gun (game units)
     ik::Vec3 rootBefore;   // the Root bone in component space as the engine posed it, last call
     ik::Vec3 rootAfter;    // ...and as the clip set it
     ik::Vec3 pelvisBefore; // the clip's first mapped bone (Pelvis) as the engine posed it

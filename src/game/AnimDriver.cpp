@@ -578,8 +578,20 @@ std::string PlayStance(std::istringstream& words) {
         return said;
     }
     engine::clip_pose::Stance stance;
-    stance.play = {"Pelvis", "LowerBack", "LeftHip", "LeftKnee", "LeftAnkle", "LeftToe", "RightHip", "RightKnee", "RightAnkle", "RightToe"};
-    stance.keep = {"Chest"};
+    // The whole body the clip's but the arms below the collars (put back on the game's gun) and the head (the game's look):
+    // the game's armed upper body on an upright stance hunched her shoulders (the owner, 2026-12-05: "very strange and
+    // unnatural").
+    stance.play = {"Pelvis", "LowerBack", "Chest", "Chest1", "Chest2", "Neck", "LeftCollar", "RightCollar", "LeftHip", "LeftKnee",
+        "LeftAnkle", "LeftToe", "RightHip", "RightKnee", "RightAnkle", "RightToe"};
+    stance.keep = {"Head"};
+    stance.chestBone = "Chest";
+    stance.arms[0][0] = "LeftShoulder";
+    stance.arms[0][1] = "LeftElbow";
+    stance.arms[0][2] = "LeftWrist";
+    stance.arms[1][0] = "RightShoulder";
+    stance.arms[1][1] = "RightElbow";
+    stance.arms[1][2] = "RightWrist";
+    stance.gripAnchor = "Chest2";
     stance.turnBone = "Pelvis";
     stance.turnDeg = std::clamp(turnDeg, -90.0, 90.0);
     stance.twistBone = "LowerBack";
@@ -594,8 +606,8 @@ std::string PlayStance(std::istringstream& words) {
     gDriven->sequence = std::format("stance {} (hips {:+.0f} deg, lower back {:.2f} of it)", gDriven->clip->name, stance.turnDeg,
         stance.twistShare);
     log::Info("anim driver: {} stands in the {}", PathOf(gDriven->actor), gDriven->sequence);
-    return std::format("{} stands in the {}: legs, hips and lower back the clip's, the chest up the game's aim", PathOf(gDriven->actor),
-        gDriven->sequence);
+    return std::format("{} stands in the {}: the body the clip's, the arms put on the game's gun, the head the game's look",
+        PathOf(gDriven->actor), gDriven->sequence);
 }
 
 // `mevr anim move <who> [set] [clip ...]`: the set's runs (tools/motion/README.md "The movement driver"): by default the
@@ -829,7 +841,8 @@ std::string Command(std::string const& args) {
                            "{:.2f} m along, {} turn(s)", PathOf(d.actor), d.sequence, st.seconds, d.paused ? " (paused)" : "", st.calls,
             st.written, st.mappedFound, st.lastReject != nullptr ? std::string(", last refusal: ") + st.lastReject : std::string(),
             st.broken ? ", the stage STOPPED after an access violation" : "", d.walkMS, d.along, d.turns) +
-               (d.stance ? std::format("; hips turned {:+.1f} deg from the clip's", st.turnDeg) : std::string()) +
+               (d.stance ? std::format("; hips turned {:+.1f} deg from the clip's, chest {:+.1f}; hands {:.1f} cm short of the gun",
+                               st.turnDeg, st.chestTurnDeg, st.gripMiss) : std::string()) +
                std::format("\n  root before ({:.1f}, {:.1f}, {:.1f}), after ({:.1f}, {:.1f}, {:.1f}); pelvis before ({:.1f}, {:.1f}, {:.1f})",
                    st.rootBefore.x, st.rootBefore.y, st.rootBefore.z, st.rootAfter.x, st.rootAfter.y, st.rootAfter.z,
                    st.pelvisBefore.x, st.pelvisBefore.y, st.pelvisBefore.z);

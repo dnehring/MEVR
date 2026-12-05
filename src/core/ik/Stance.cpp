@@ -25,8 +25,39 @@ double YawBetween(std::span<Transform const> a, int fromLeft, int fromRight, std
     return std::remainder(std::atan2(to.y, to.x) - std::atan2(from.y, from.x), kTwoPi);
 }
 
+double Grip(std::span<Transform const> game, std::span<Transform const> posed, std::span<Arm const> arms, int anchor,
+            std::vector<Override>& set) {
+    std::size_t const n = std::min(game.size(), posed.size());
+    auto const valid = [n](int i) { return i >= 0 && static_cast<std::size_t>(i) < n; };
+    Vec3 const delta = valid(anchor) ? posed[static_cast<std::size_t>(anchor)].translation - game[static_cast<std::size_t>(anchor)].translation
+                                     : Vec3{};
+    double worst = 0.0;
+    for (Arm const& arm : arms) {
+        if (!valid(arm.shoulder) || !valid(arm.elbow) || !valid(arm.wrist)) {
+            continue;
+        }
+        Transform const& gs = game[static_cast<std::size_t>(arm.shoulder)];
+        Transform const& ge = game[static_cast<std::size_t>(arm.elbow)];
+        Transform const& gw = game[static_cast<std::size_t>(arm.wrist)];
+        Vec3 const shoulder = posed[static_cast<std::size_t>(arm.shoulder)].translation;
+        double const upper = Length(ge.translation - gs.translation);
+        double const lower = Length(gw.translation - ge.translation);
+        Vec3 const target = gw.translation + delta;
+        TwoBoneResult const ik = SolveTwoBone(shoulder, target, upper, lower, ge.translation + delta);
+        worst = std::max(worst, Length(target - ik.end));
+        // Each bone swung from the game's direction onto the solved one (its twist about itself kept), the hand the game's.
+        Quat const upperTurn = FromTo(ge.translation - gs.translation, ik.mid - shoulder);
+        Quat const lowerTurn = FromTo(gw.translation - ge.translation, ik.end - ik.mid);
+        set.push_back({arm.shoulder, Normalize(upperTurn * gs.rotation)});
+        set.push_back({arm.elbow, Normalize(lowerTurn * ge.rotation)});
+        set.push_back({arm.wrist, gw.rotation});
+    }
+    return worst;
+}
+
 void Compose(std::span<Transform const> game, std::span<int const> parents, std::span<Transform const> local,
-             std::span<int const> keep, std::span<Turn const> turns, std::vector<Transform>& out) {
+             std::span<int const> keep, std::span<Turn const> turns, std::vector<Transform>& out,
+             std::span<Override const> set) {
     std::size_t const n = std::min({game.size(), parents.size(), local.size()});
     out.resize(n);
     for (std::size_t i = 0; i < n; ++i) {
@@ -40,6 +71,11 @@ void Compose(std::span<Transform const> game, std::span<int const> parents, std:
         }
         if (std::find(keep.begin(), keep.end(), static_cast<int>(i)) != keep.end()) {
             out[i].rotation = game[i].rotation;
+        }
+        for (Override const& o : set) {
+            if (o.bone == static_cast<int>(i)) {
+                out[i].rotation = o.rotation;
+            }
         }
     }
 }

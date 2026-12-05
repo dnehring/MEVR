@@ -27,10 +27,34 @@ Quat AxisAngle(Vec3 axis, double radians);
 // pawn's facing toward the aim, and hips that kept the pawn's facing twisted her waist that far (2026-12-05 in the game).
 double YawBetween(std::span<Transform const> a, int fromLeft, int fromRight, std::span<Transform const> b, int toLeft, int toRight);
 
+// A bone given a component-space rotation (an arm put on the gun).
+struct Override {
+    int bone = -1;
+    Quat rotation;
+};
+
 // The body's component-space pose from local transforms (`local`, the clip's rotations already in) in parent order (a parent
 // before its children): each bone in `turns` turned about up at its place, each bone in `keep` given the rotation it had in
-// `game` (the game's composed pose: the upper body on the game's aim; its place follows its new parent), the rest composed.
+// `game` (the game's composed pose: the upper body on the game's aim; its place follows its new parent), each in `set` the
+// rotation given, the rest composed.
 void Compose(std::span<Transform const> game, std::span<int const> parents, std::span<Transform const> local,
-             std::span<int const> keep, std::span<Turn const> turns, std::vector<Transform>& out);
+             std::span<int const> keep, std::span<Turn const> turns, std::vector<Transform>& out,
+             std::span<Override const> set = {});
+
+// One arm: the upper arm's bone (at the shoulder joint), the forearm's (at the elbow) and the hand's (at the wrist).
+struct Arm {
+    int shoulder = -1;
+    int elbow = -1;
+    int wrist = -1;
+};
+
+// The arms put back on the game's gun from a body of our own (the owner, 2026-12-05: the game's armed upper body on an upright
+// stance hunched her shoulders, "very strange and unnatural"): each hand keeps the game's rotation (the gun's aim) at the game's
+// place moved by as much as `anchor` (the upper chest) moved from the game's pose to `posed`, so the gun travels with her chest
+// and both hands keep their grip on it; each arm reaches it from its shoulder in `posed` by two-bone IK, the elbow bending
+// toward where the game's was (moved alike), the bone lengths the game's. Appends the shoulder, elbow and wrist rotations to
+// `set`; returns the worst distance (game units) a hand fell short of its place (0: both reached).
+double Grip(std::span<Transform const> game, std::span<Transform const> posed, std::span<Arm const> arms, int anchor,
+            std::vector<Override>& set);
 
 } // namespace mevr::ik::stance

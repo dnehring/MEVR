@@ -59,6 +59,9 @@ struct Binding {
     int twist = -1;
     int alignFrom[2] = {-1, -1};
     int alignTo[2] = {-1, -1};
+    int chest = -1;
+    std::vector<ik::stance::Arm> arms;
+    int gripAnchor = -1;
 };
 std::unordered_map<ue3::Object const*, Binding> gBindings;  // per body component
 
@@ -136,7 +139,11 @@ Binding const* Bind(ue3::Object* body) {
     for (int s = 0; s < 2; ++s) {
         b.alignFrom[s] = gStance.alignFrom[s].empty() ? -1 : indexOf(gStance.alignFrom[s]);
         b.alignTo[s] = gStance.alignTo[s].empty() ? -1 : indexOf(gStance.alignTo[s]);
+        ik::stance::Arm const arm{indexOf(gStance.arms[s][0]), indexOf(gStance.arms[s][1]), indexOf(gStance.arms[s][2])};
+        if (arm.shoulder >= 0 && arm.elbow >= 0 && arm.wrist >= 0) b.arms.push_back(arm);
     }
+    b.chest = gStance.chestBone.empty() ? -1 : indexOf(gStance.chestBone);
+    b.gripAnchor = gStance.gripAnchor.empty() ? -1 : indexOf(gStance.gripAnchor);
     if (b.stanced) {
         bool const aligned = b.alignFrom[0] >= 0 && b.alignFrom[1] >= 0 && b.alignTo[0] >= 0 && b.alignTo[1] >= 0;
         log::Info("clip pose: stance: {} of the clip's bones play, {} of {} kept on the game's aim, turn {} ({:+.0f} deg{}), twist {} ({:.2f})",
@@ -354,9 +361,24 @@ void AfterPose(ue3::Object* component, float deltaTime) {
                 binding->alignTo[1]);
         }
         double const turn = (align + gStance.turnDeg * (3.14159265358979323846 / 180.0)) * weight;
-        ik::stance::Turn const turns[] = {{binding->turn, turn}, {binding->twist, turn * gStance.twistShare}};
-        ik::stance::Compose(world, binding->parents, local, binding->keep, turns, composed);
+        ik::stance::Turn turns[] = {{binding->turn, turn}, {binding->twist, turn * gStance.twistShare}, {-1, 0.0}};
+        // The chest laid on the game's shoulders (a pass with the hips turned finds where the clip's lie), then the arms put
+        // back on the game's gun from there (a pass with the chest turned).
+        if (binding->chest >= 0 && binding->alignTo[0] >= 0 && binding->alignTo[1] >= 0) {
+            ik::stance::Compose(world, binding->parents, local, binding->keep, turns, composed);
+            turns[2] = {binding->chest, weight * ik::stance::YawBetween(composed, binding->alignTo[0], binding->alignTo[1], world,
+                                                                          binding->alignTo[0], binding->alignTo[1])};
+        }
+        thread_local std::vector<ik::stance::Override> set;
+        set.clear();
+        gStats.gripMiss = 0.0;
+        if (!binding->arms.empty()) {
+            ik::stance::Compose(world, binding->parents, local, binding->keep, turns, composed);
+            gStats.gripMiss = ik::stance::Grip(world, composed, binding->arms, binding->gripAnchor, set);
+        }
+        ik::stance::Compose(world, binding->parents, local, binding->keep, turns, composed, set);
         gStats.turnDeg = turn * 180.0 / 3.14159265358979323846;
+        gStats.chestTurnDeg = turns[2].radians * 180.0 / 3.14159265358979323846;
         for (int i = 0; i < count; ++i) {
             atoms[static_cast<std::size_t>(i)] = skeleton::ToAtom(composed[static_cast<std::size_t>(i)]);
         }

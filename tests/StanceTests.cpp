@@ -107,10 +107,63 @@ void TestStance() {
     for (int i = 0; i < 6; ++i) CHECK(Same(out[i].rotation, game[i].rotation) && Near(out[i].translation, game[i].translation));
 }
 
+// The arms put back on the game's gun from an upright chest of our own: a chest with two arms and a finger on the right hand.
+void TestGrip() {
+    std::vector<int> const parents = {-1, 0, 1, 2, 3, 1, 5, 6, 7};
+    enum { kRootG, kChestG, kLS, kLE, kLW, kRS, kRE, kRW, kFinger };
+    std::vector<Transform> l(9);
+    l[kChestG].translation = {0.0, 0.0, 140.0};
+    l[kLS].translation = {0.0, -20.0, 0.0};
+    l[kLE].translation = {25.0, 0.0, 0.0};
+    l[kLW].translation = {25.0, 0.0, 0.0};
+    l[kRS].translation = {0.0, 20.0, 0.0};
+    l[kRE].translation = {25.0, 0.0, 0.0};
+    l[kRW].translation = {25.0, 0.0, 0.0};
+    l[kFinger].translation = {5.0, 0.0, 0.0};
+    // The game's: the chest hunched forward 20 degrees, each elbow bent 90 degrees inward, the hands turned on the gun.
+    std::vector<Transform> gl = l;
+    gl[kChestG].rotation = st::AxisAngle({0.0, 1.0, 0.0}, 20.0 * kPi / 180.0);
+    gl[kLE].rotation = st::AxisAngle({0.0, 0.0, 1.0}, kPi / 2.0);
+    gl[kRE].rotation = st::AxisAngle({0.0, 0.0, 1.0}, -kPi / 2.0);
+    gl[kRW].rotation = st::AxisAngle({1.0, 0.0, 0.0}, 0.4);
+    std::vector<Transform> game;
+    st::Compose(gl, parents, gl, {}, {}, game);
+    // Ours: the chest upright and 5 cm back, the arms still the game's locals (unplayed).
+    std::vector<Transform> pl = gl;
+    pl[kChestG].rotation = Quat{};
+    pl[kChestG].translation = {-5.0, 0.0, 140.0};
+    std::vector<Transform> posed;
+    st::Compose(game, parents, pl, {}, {}, posed);
+    st::Arm const arms[] = {{kLS, kLE, kLW}, {kRS, kRE, kRW}};
+    std::vector<st::Override> set;
+    double const miss = st::Grip(game, posed, arms, kChestG, set);
+    CHECK(miss < 1e-6);
+    CHECK(set.size() == 6);
+    std::vector<Transform> out;
+    st::Compose(game, parents, pl, {}, {}, out, set);
+    Vec3 const delta = posed[kChestG].translation - game[kChestG].translation;
+    // Each hand at the game's place moved with the chest, turned as the game's (the gun's aim kept); the grip between them kept.
+    CHECK(Near(out[kLW].translation, game[kLW].translation + delta, 1e-6));
+    CHECK(Near(out[kRW].translation, game[kRW].translation + delta, 1e-6));
+    CHECK(Same(out[kRW].rotation, game[kRW].rotation) && Same(out[kLW].rotation, game[kLW].rotation));
+    CHECK(Near(out[kRW].translation - out[kLW].translation, game[kRW].translation - game[kLW].translation, 1e-6));
+    // The shoulders where our chest put them; the arm's bones their own lengths; the finger rides on the hand.
+    CHECK(Near(out[kLS].translation, posed[kLS].translation));
+    CHECK(std::abs(mevr::ik::Length(out[kLE].translation - out[kLS].translation) - 25.0) < 1e-6);
+    CHECK(std::abs(mevr::ik::Length(out[kLW].translation - out[kLE].translation) - 25.0) < 1e-6);
+    CHECK(Near(out[kFinger].translation - out[kRW].translation, game[kFinger].translation - game[kRW].translation, 1e-6));
+    // Out of reach (the chest a metre back): the hands fall short by the distance reported.
+    pl[kChestG].translation = {-100.0, 0.0, 140.0};
+    st::Compose(game, parents, pl, {}, {}, posed);
+    set.clear();
+    CHECK(st::Grip(game, posed, arms, -1, set) > 10.0);
+}
+
 } // namespace
 
 int RunStanceTests() {
     TestStance();
+    TestGrip();
     std::printf("stance tests: %d failure(s)\n", gFailures);
     return gFailures;
 }
