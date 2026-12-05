@@ -3265,8 +3265,9 @@ void Tick() {
         {
             // research/37 "The other eye's wedge": 1 by default since 2026-12-01 (players' reports of late objects at the
             // right eye's edge when turning right).
-            // 2 (research/111 "The wedge without its cost"): the second eye's replay tests those boxes against its own depth.
-            int const asked = readInt(L"otherEyeWedge", 1);
+            // 2 (research/111 "The wedge without its cost"): the second eye's replay tests those boxes against its own depth;
+            // the default since 2026-12-04 (the owner's yes: back to 1 if it turns out too aggressive).
+            int const asked = readInt(L"otherEyeWedge", 2);
             int const wedge = asked <= 0 ? 0 : (asked >= 2 ? 2 : 1);
             if (gOtherEyeWedge.exchange(wedge, std::memory_order_relaxed) != wedge || !gWedgeLogged) {
                 gWedgeLogged = true;

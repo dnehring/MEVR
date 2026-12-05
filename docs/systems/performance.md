@@ -71,14 +71,15 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   owner's QA saw whole meshes drop out frame by frame in both eyes, a floor piece at Eden Prime's fires and the arms and gun
   after a look up and back, gone with the eye's own frustum, research/37's 2026-11-06 section); `oneDrawWindow = 1` is the
   symmetric window (an object only in the other eye's outer wedge then stays visible, 24% of each eye's rendered columns
-  never shown); **`otherEyeWedge`** (default 1 since 2026-12-01, research/37 "The other eye's wedge": with each eye on its
+  never shown); **`otherEyeWedge`** (1 from 2026-12-01, 2 since 2026-12-04, research/37 "The other eye's wedge": with each eye on its
   own frustum the frame's only render is the left eye's, and an occlusion box only the right eye's outer wedge holds, 40-54
   degrees right on a Quest 3, rasterises nothing against the left eye's depth, so objects entering the right edge while the
   head turns right appeared late; the engine's query boxes (`FD3D11DynamicRHI::EndDrawIndexedPrimitiveUP` inside the
   before-lights pass and Umbra's `IssueOcclusionQueries`) are tested against both eyes' frusta, `core/vr/OtherEyeWedge`, and
   a query whose box only the other eye holds reads "visible"; the levers line's `the other eye's wedge` counts; in busy
   places like the Presidium that forced 10-15 objects a frame visible and was 0.5.0's head-turn stutter, research/111 "The
-  wedge in the owner's headset"; **`otherEyeWedge = 2`** (2026-12-04, research/111 "The wedge without its cost"): the second
+  wedge in the owner's headset"; **`otherEyeWedge = 2`** (the default since 2026-12-04, the owner's yes, "tune it back if it's
+  too aggressive": 1 is the fallback; research/111 "The wedge without its cost"): the second
   eye's replay, which already redraws the engine's before-lights boxes with its own matrix against its own depth, begins
   and ends a query of ours around each marked one (`draw_replay::SetQueryTap`), and the engine's read answers with its
   count when the GPU has it, "visible" when not yet; Umbra's boxes aren't replayed and stay "visible"; the levers line's

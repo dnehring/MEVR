@@ -1046,6 +1046,9 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
 - [ ] The right edge when turning right (ME1, 2026-12-01, research/37 "The other eye's wedge", `[Performance] otherEyeWedge`):
   on the Normandy and in Eden Prime, turn the head right at a normal pace: walls, crates and people at the right edge of the
   right eye appear with the rest of the view, not a beat later; the levers line counts `the other eye's wedge`.
+- [ ] `otherEyeWedge = 2`, the default since 2026-12-04 (research/111 "The wedge without its cost"): in the Presidium by the
+  hanar, head turns as smooth as with 0 and nothing popping in at the right eye's edge. If something does pop in, 1 is the
+  fallback (the owner: "tune it back if it's too aggressive"); the levers line counts `the second eye's wedge test`.
 - [ ] Head turns without microstutter (ME1, 2026-12-03, research/111, `[Performance] gameplayExactTag`): at Chora's Den and on
   the Normandy, turn the head slowly and steadily: the world holds still, no small jumps; then `gameplayExactTag = 0` in
   `ASI\LE1MEVR.ini` (live) for the old dialled tag, and back to 1. Afterwards `Select-String MEVR-TAGDEPTH` in
