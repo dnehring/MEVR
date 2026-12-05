@@ -227,11 +227,22 @@ def parse_posture_bones(text):
     return strengths
 
 
-def retarget(G, P, names, parents, pos, quat, posture=1.0, window=None, strengths=None, hip_sway=1.0):
+# The trunk's transfer (README "The rest-relative trunk"): Core's rest skeleton is an S curve (the lower back 10 degrees
+# back, the top of the chest 8 forward, the head 5.8 cm ahead of the upper chest; measured 2026-12-04), ME's nearly
+# straight. "direction" swings these bones onto Core's rest directions, so every clip inherits that curve; "rest" leaves
+# them in the skeleton's own rest and gives them only Core's rotation from its rest (the motion, its arch and lean kept).
+TRUNK_BONES = ("LowerBack", "Chest", "Chest1", "Chest2", "Neck")
+
+
+def retarget(G, P, names, parents, pos, quat, posture=1.0, window=None, strengths=None, hip_sway=1.0, trunk="direction"):
     """Core world rotations G [T,27,3,3] and positions P [T,27,3] (ARDY axes) onto the skeleton. Returns (frames, world
     points per frame, worst direction error in degrees, hips scale, posture correction per bone in degrees). A frame:
     {"root": xyz, "local": [xyzw per bone]}. `posture` (0..1) takes that share of POSTURE_BONES' average deviation from rest
-    out, the average over `window` (frame range, default all)."""
+    out, the average over `window` (frame range, default all). `trunk`: "direction" (TRUNK_BONES point where Core's do) or
+    "rest" (they keep the skeleton's rest shape and take Core's change from its rest)."""
+    if trunk not in ("direction", "rest"):
+        raise SystemExit(f"--trunk: {trunk} isn't direction or rest")
+    rest_relative = set(TRUNK_BONES) if trunk == "rest" else set()
     import numpy as np
     from scipy.spatial.transform import Rotation as R
     M = ardy_to_ue(P[0])
@@ -247,7 +258,8 @@ def retarget(G, P, names, parents, pos, quat, posture=1.0, window=None, strength
         offset = G[0, CI[joint]].T @ (P[0, CI[child]] - P[0, CI[joint]])
         return M @ offset
 
-    align = {me: (swing(rest_points[index[mc]] - rest_points[index[me]], core_rest_dir(cj, cc)) if cc else R.identity())
+    align = {me: (swing(rest_points[index[mc]] - rest_points[index[me]], core_rest_dir(cj, cc))
+                  if cc and me not in rest_relative else R.identity())
              for me, cj, cc, mc in MAP}
     scale = rest_points[index["Pelvis"], 2] / (P[0, CI["Hips"], 1] * 100.0)
     T = G.shape[0]
@@ -319,7 +331,10 @@ def retarget(G, P, names, parents, pos, quat, posture=1.0, window=None, strength
             if not cc or me in corrections:
                 continue  # a corrected bone differs from Core's on purpose
             a = points[index[mc]] - points[index[me]]
-            b = M @ (P[t, CI[cc]] - P[t, CI[cj]])
+            if me in rest_relative:  # the skeleton's own rest bone turned by Core's change from its rest
+                b = (M @ G[t, CI[cj]] @ M.T) @ (rest_points[index[mc]] - rest_points[index[me]])
+            else:
+                b = M @ (P[t, CI[cc]] - P[t, CI[cj]])
             worst = max(worst, float(np.degrees(np.arccos(np.clip(np.dot(a, b) / np.linalg.norm(a) / np.linalg.norm(b), -1, 1)))))
     lo, hi = window if window else (0, T)
     measured = np.array(posture_trace[lo:hi])
@@ -399,20 +414,20 @@ def cmd_retarget(a) -> int:
     if a.posture_window:
         window = tuple(int(x) for x in a.posture_window.split(":"))  # a jump: its standing frames, not the crouch
     frames, points, worst, scale, corrections = retarget(G, P, names, parents, pos, quat, a.posture, window,
-                                                         parse_posture_bones(a.posture_bones), a.hip_sway)
+                                                         parse_posture_bones(a.posture_bones), a.hip_sway, a.trunk)
     header = next((line for line in skel.read_text(encoding="utf-8").splitlines() if line.startswith("#")), "")
     meta_path = source_folder / "generate.json"
     source = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {"npz": str(npz)}
     clip = {"format": FORMAT, "version": FORMAT_VERSION, "name": clip_name, "motion": a.name, "fps": fps, "frames": len(frames),
             "units": "game units (cm), UE axes (X forward, Y right, Z up); local rotations xyzw as the package stores them",
             "skeleton": {"file": skel.name, "header": header.lstrip("# "), "bones": names, "parents": parents.tolist()},
-            "loop": loop, "source": source, "retarget": {"method": "swing-aligned rest, Core world rotation change",
+            "loop": loop, "source": source, "retarget": {"method": "swing-aligned rest, Core world rotation change", "trunk": a.trunk,
             "map": [list(row) for row in MAP], "hipsScale": scale, "worstDirectionDeg": worst,
             "posture": a.posture, "postureCorrectionDeg": corrections},
             "clip": frames}
     out = folder / f"{clip_name}.mevrclip.json"
     out.write_text(json.dumps(clip), encoding="utf-8")
-    check = {"frames": len(frames), "fps": fps, "hipsScale": scale, "worstDirectionDeg": worst, "loop": loop,
+    check = {"frames": len(frames), "fps": fps, "hipsScale": scale, "worstDirectionDeg": worst, "loop": loop, "trunk": a.trunk,
              "posture": a.posture, "postureCorrectionDeg": corrections,
              "travelM": float(np.linalg.norm(points[-1][names.index("Pelvis")][:2] - points[0][names.index("Pelvis")][:2]) / 100)}
     (folder / "retarget.json").write_text(json.dumps(check, indent=2), encoding="utf-8")
@@ -420,6 +435,8 @@ def cmd_retarget(a) -> int:
     render_check(png, names, parents, points, P, ardy_to_ue(P[0]), scale, fps)
     print(f"{len(frames)} frames at {fps:.0f} fps onto {len(names)} bones, hips x{scale:.3f}, worst direction error {worst:.2f} deg"
           + (f", loop {loop['start']}..{loop['end']} ({loop['seconds']:.2f} s)" if loop else ""))
+    print(f"trunk {a.trunk}: trunk lean {corrections['trunkLeanDeg']:+.1f} deg (+ forward), head {corrections['headForwardCm']:+.1f} cm "
+          f"ahead of Chest2")
     print(f"-> {out}\n-> {png}")
     return 0 if worst < a.max_error else 1
 
@@ -689,6 +706,36 @@ def cmd_self_test(a) -> int:
     print(f"self-test: hip sway x2 swings the pelvis x{ratio:.2f} about its average, legs turned {leg_turn:.4f} deg: "
           + ("PASS" if sway_ok else "FAIL"))
     posture_ok = posture_ok and sway_ok
+    # The rest-relative trunk: Core's rest spine bent into an S curve (the lower back leaning back, the top of the chest and
+    # the neck forward, as Core's own); with trunk "rest" the trunk bones at Core's rest pose keep the skeleton's own rest
+    # directions (within 0.01 degrees) and follow Core's change from its rest, the limbs still point where Core's do; with
+    # "direction" they take the curve (over 5 degrees off rest).
+    curved = dict(off)
+    curved.update({"Spine1": [0, 0.098, -0.017], "Spine2": [0, 0.0996, -0.009], "Spine3": [0, 0.1, 0],
+                   "Neck": [0, 0.148, 0.021], "Head": [0, 0.098, 0.017]})
+    rng2 = np.random.default_rng(11)
+    Gc = np.zeros((T, 27, 3, 3)); Pc = np.zeros((T, 27, 3))
+    for t in range(T):
+        for j, (name, parent) in enumerate(CORE):
+            local = R.from_rotvec(rng2.normal(0, 0.35, 3)) if t > 0 else R.identity()
+            if parent is None:
+                Gc[t, j] = local.as_matrix(); Pc[t, j] = np.array(curved[name])
+            else:
+                pj = CI[parent]
+                Gc[t, j] = Gc[t, pj] @ local.as_matrix(); Pc[t, j] = Pc[t, pj] + Gc[t, pj] @ np.array(curved[name])
+    _, rest_pts = forward_kinematics(parents, pos, rest_local)
+
+    def trunk_off_rest(pts):
+        return max(float(np.degrees(np.arccos(np.clip(np.dot(u, v) / np.linalg.norm(u) / np.linalg.norm(v), -1, 1))))
+                   for me, _, _, mc in MAP if me in TRUNK_BONES
+                   for u, v in [(pts[names.index(mc)] - pts[names.index(me)], rest_pts[names.index(mc)] - rest_pts[names.index(me)])])
+    _, rel_points, rel_worst, _, _ = retarget(Gc, Pc, names, parents, pos, quat, posture=0.0, trunk="rest")
+    _, dir_points, _, _, _ = retarget(Gc, Pc, names, parents, pos, quat, posture=0.0, trunk="direction")
+    rel_off, dir_off = trunk_off_rest(rel_points[0]), trunk_off_rest(dir_points[0])
+    trunk_ok = rel_off < 0.01 and dir_off > 5.0 and rel_worst < 0.01
+    print(f"self-test: rest-relative trunk at Core's rest {rel_off:.4f} deg off the skeleton's rest (direction mode "
+          f"{dir_off:.1f}), worst direction error {rel_worst:.4f} deg: " + ("PASS" if trunk_ok else "FAIL"))
+    posture_ok = posture_ok and trunk_ok
     print(f"self-test: posture correction removed up to {max(corrections.values()):.1f} deg, residual {residual:.2f} deg, "
           f"ankles moved {legs_kept:.3f} units: " + ("PASS" if posture_ok else "FAIL"))
     M = ardy_to_ue(P[0])
@@ -725,6 +772,10 @@ def main(argv=None) -> int:
                    "tilt and lower-back arch (its style) and straightens the rest (bones not named: 1)")
     r.add_argument("--hip-sway", type=float, default=1.0, help="scale the pelvis's swing about its average and the hips' "
                    "side-to-side travel (1: as generated; README 'Hip sway')")
+    r.add_argument("--trunk", default="rest", choices=["direction", "rest"], help="the spine and neck: 'rest' (default) "
+                   "keeps the skeleton's own upright rest and gives them Core's motion from its rest; 'direction' points them "
+                   "where Core's bones point, Core's rest S curve and forward head along (the clips before 2026-12-04; README "
+                   "'The rest-relative trunk')")
     r.add_argument("--posture-window", help="<start>:<end> frames the posture is measured over (default the loop; a jump: "
                    "its standing frames before the take-off)")
     m = sub.add_parser("metrics"); m.add_argument("--name"); m.add_argument("--npz")

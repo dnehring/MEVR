@@ -46,10 +46,13 @@ metres, 20 fps. Its rest pose has identity rotations (BVH style), so a rest bone
 1. Axes: UE's X forward, Y right, Z up, centimetres. The right side is read from the legs (Core's right leg sits at -X).
 2. Each mapped ME bone (`MAP` in the script: pelvis, the spine's four, neck, head, collars, shoulders, elbows, wrists, hips,
    knees, ankles) is swung in its rest pose so it points where Core's rest bone points (`swing`), then takes Core's world
-   rotation: `Q(t) = R_core(t) * align * W_rest`. The rest poses never have to match (a T pose against an A pose).
+   rotation: `Q(t) = R_core(t) * align * W_rest`. The rest poses never have to match (a T pose against an A pose). The
+   trunk (lower back, chest, neck) is the exception by default: `align` is the identity there, so it keeps the skeleton's
+   own rest shape and takes only Core's change from its rest ("The rest-relative trunk" below).
 3. Locals from the posed parents; bones not mapped (fingers, face, twists, props, hair) keep their rest locals. Hips height
    scales by the pelvis heights; the root carries the travel.
-4. Checks: every mapped bone's direction against Core's, every frame (0.00 degrees on Miranda), and the render.
+4. Checks: every mapped bone's direction against Core's (a rest-relative trunk bone: against its own rest direction
+   turned by Core's change), every frame (0.00 degrees on Miranda), and the render.
 
 ### CMU takes
 
@@ -83,6 +86,39 @@ arched lower back and tilted pelvis: "no longer feminine"), so `--posture-bones`
 `Pelvis=0,LowerBack=0` keeps the hips' tilt and the lower back's arch and straightens the chest, neck and head (option C of
 2026-11-19: trunk 7 degrees back, the head 1.3 cm). `retarget.json` reports each bone's correction and the result,
 `trunkLeanDeg` (pelvis to neck, + forward) and `headForwardCm`; her rest pose is -2.5 degrees and 1.3 cm.
+
+### The rest-relative trunk
+
+Much of the "bad posture" was Core's skeleton, not ARDY's motion (2026-12-04, the owner's hunch). Core's rest spine is an S
+curve and ME's is nearly straight (pitch from vertical, + forward; Miranda's `HMF_ARM_MIRa_MDL`):
+
+| segment | Miranda's rest | Core's rest |
+| --- | --- | --- |
+| LowerBack -> Chest | 0 | -10 (back) |
+| Chest -> Chest1 | 0 | -5 |
+| Chest2 -> Neck | -3.5 | +8 (forward) |
+| head ahead of the upper chest | 1.6 cm | 5.8 cm |
+
+Pointing every bone where Core's points (`--trunk direction`, every clip before 2026-12-04) gave her that curve before any
+motion: the forward head of every clip was Core's rest pose (walk-sway: 5.8 cm at Core's rest, 5.6 over the walk), which
+`--posture` then took out together with the walk's own arch ("no longer feminine"). `--trunk rest` (the default) leaves the
+lower back, chest and neck in her own rest and gives them Core's rotation from its rest, so the motion (its lean, arch and
+sway) comes over without the skeleton's curve; limbs, pelvis and head are unchanged. Re-retargeted with `--posture 0` on
+`HMF_ARM_MIRa_MDL` (trunk lean pelvis to neck, + forward; head ahead of Chest2):
+
+| clip | direction | rest |
+| --- | --- | --- |
+| walk-sway | -9.9 deg, 4.1 cm | -9.3 deg, 1.6 cm |
+| turn-walk | -6.1, 4.6 | -5.6, 2.1 |
+| run | +0.7, 6.0 | +1.2, 3.6 |
+| jump-forward | -9.1, 4.5 | -8.5, 2.1 |
+| jump-place (24:64) | +4.2, 10.0 | +4.7, 7.6 |
+
+ME2's `HMF_MIR_LGTa_MDL` gives the same numbers. What is left is the motion's own: the hip-swaying walk leans back about 7
+degrees past her rest (-2.5), and the run and jumps push the head forward as they move. Option C on top
+(`--posture-bones Pelvis=0,LowerBack=0`) now has less to undo: walk-sway -4.6 deg, 1.4 cm (with `direction` it was -7.0,
+1.3). The comparison clips are `<clip>-cmp-dir0`, `-cmp-rest0`, `-cmp-dirC`, `-cmp-restC` (walk-sway; `-cmp-me2*` on ME2's
+body), playable as `mevr anim clip miranda walk-sway-cmp-rest0`.
 
 ### Hip sway
 
