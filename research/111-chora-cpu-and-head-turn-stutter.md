@@ -387,10 +387,10 @@ no copies the replay doesn't read), not in the game's settings.
 0. **The owner's calls** (2026-12-04): `otherEyeWedge = 2` as the default (built in `ab0149b5`, the same picture as 1, about
    30% fewer forced objects); `minScreenRadiusPx` and the two engine settings above once a finer picture check says what
    they cost; one headset check of `earlyFrameWait = 1` (the fake headset can't show the late wait's query spin).
-1. **The recorder's and the replay's own cost** (about 1.8 ms a frame at the Presidium, section above): measure how many
-   calls `Hold` sees per frame and how many are first sightings (`gHeldTotal`; line 642's samples suggest churn), drop the
-   holds and copies the replay never reads, and grow the stream without zero-filling (`Reserve`). Keep `p >> 4`'s
-   locality in any new index.
+1. **The recorder's and the replay's own cost** (about 1.8 ms a frame at the Presidium, section above): the plan is
+   [research/118](118-recorder-rework.md) (counters first, then cheap local cuts, redundant-state elision at record time,
+   the replay skipping our own hook layer, and the replay's constants from one D3D11.1 arena; about 0.8-1.2 ms in all).
+   The stream already grows without zero-filling (research/37, experiment 9). Keep `p >> 4`'s locality in any new index.
 2. The owner's headset (notes/headset-checklist.md section 6): head turns at Chora's Den and on the Normandy with
    `gameplayExactTag` 1, then 0 and back; and `Select-String MEVR-TAGDEPTH` in `%LOCALAPPDATA%\MELEVR\MELEVR_Log.txt` for the
    headset's real split at 90 Hz. If 1 shakes where 0 doesn't, the arm is not the drawn pose in some case the fake headset
