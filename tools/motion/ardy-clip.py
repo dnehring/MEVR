@@ -105,33 +105,114 @@ def to_wsl(path: Path) -> str:
 
 # ---- generate ----------------------------------------------------------------------------------------------------------
 
+ARDY_FPS = 20.0  # Core's frame rate (its npz says so; the path constraint is written per frame before there is one)
+
+
+def path_constraint(speed, duration, ramp, fps=ARDY_FPS):
+    """ARDY's root path constraint (its constraints.py 'root2d'): the root on the ground (x, z in metres, ARDY's Y-up frame)
+    at every frame along +Z, ARDY's start facing, easing from standing to `speed` m/s over `ramp` seconds (0 m/s: stay on
+    the spot), facing +Z throughout (heading 0 = +Z: atan2 of the hips' z over -x, its motion_rep/tools.py). Without one
+    ARDY's runs run 2-3 s and then stop whatever the prompt says, and drift off the line."""
+    import numpy as np
+    n = int(round(duration * fps))
+    t = np.arange(n) / fps
+    if ramp > 0:  # s(t) = v (t - ramp/2) after the ramp, a smooth (quadratic) start before it
+        z = np.where(t < ramp, speed * t * t / (2 * ramp), speed * (t - ramp / 2))
+    else:
+        z = speed * t
+    return [{"type": "root2d", "frame_indices": list(range(n)), "root_2d": [[0.0, float(v)] for v in z],
+             "global_root_heading": [0.0] * n}]
+
+
 def cmd_generate(a) -> int:
     out = clip_dir(a.name)
     stem = out / a.name
     npz = stem.with_suffix(".npz")
-    if npz.exists() and not a.force:
-        print(f"{npz} exists (--force regenerates)")
+    samples = max(1, a.samples)
+    names = [a.name] if samples == 1 else [f"{a.name}-{i:02d}" for i in range(samples)]
+    if all((clip_dir(n) / (n + ".npz")).exists() for n in names) and not a.force:
+        print(f"{names[0]} exists (--force regenerates)")
         return 0
     extra = (f"--diffusion_steps {a.steps} " if a.steps else "") + (f"--cfg_weight {a.cfg} " if a.cfg else "")
+    path = None
+    if a.path is not None:
+        path = path_constraint(a.path, a.duration, a.path_ramp)
+        constraints = out / "constraints.json"
+        constraints.write_text(json.dumps(path), encoding="utf-8")
+        extra += f"--constraints {to_wsl(constraints)} "
+    if samples > 1:
+        extra += f"--num_samples {samples} "
     cmd = (f'source "{ARDY_CONDA_SETUP}" 2>/dev/null || true; cd "{ARDY_DIR_WSL}" && conda run -n {ARDY_CONDA_ENV} '
            f'python scripts/generate.py "$ARDY_PROMPT" --model {a.model} --duration {a.duration} --seed {a.seed} {extra}'
            f'--output {to_wsl(stem)}')
     env = dict(os.environ)
     env["ARDY_PROMPT"] = a.prompt  # through the environment: bash never word-splits the prompt
     env["WSLENV"] = "ARDY_PROMPT/u" + (":" + env["WSLENV"] if env.get("WSLENV") else "")
-    print(f"ARDY {a.model}: {a.duration} s, seed {a.seed}: {a.prompt!r}")
+    print(f"ARDY {a.model}: {a.duration} s, seed {a.seed}, {samples} sample(s)"
+          + (f", path {a.path} m/s" if path else "") + f": {a.prompt!r}")
     proc = subprocess.run(["wsl", "-d", ARDY_WSL_DISTRO, "--", "bash", "-lc", cmd], env=env, text=True,
                           capture_output=True, encoding="utf-8", errors="replace")
-    if proc.returncode != 0 or not npz.exists():
+    # One sample: <stem>.npz; several: a folder <stem>/ holding <name>_00.npz ... (generate.py's --output), each moved to
+    # its own clip folder <name>-00/ so retarget and the sheets treat them like any motion.
+    made = [npz] if samples == 1 else [stem / f"{a.name}_{i:02d}.npz" for i in range(samples)]
+    if proc.returncode != 0 or not all(m.exists() for m in made):
         print(proc.stdout[-1500:], proc.stderr[-1500:], sep="\n", file=sys.stderr)
         print("ARDY generation failed", file=sys.stderr)
         return 1
     meta = {"generator": "ARDY", "model": ARDY_MODELS.get(a.model, a.model), "license": ARDY_LICENSE, "prompt": a.prompt,
             "seed": a.seed, "duration": a.duration, "steps": a.steps, "cfg": a.cfg,
+            "path": None if path is None else {"speed": a.path, "ramp": a.path_ramp},
             "generated": datetime.datetime.now().isoformat(timespec="seconds")}
-    (out / "generate.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    print(f"-> {npz}")
-    return cmd_metrics(argparse.Namespace(npz=str(npz), name=None))
+    rc = 0
+    scores = []
+    for i, (n, m) in enumerate(zip(names, made)):
+        dst = clip_dir(n) / (n + ".npz")
+        if m != dst:
+            os.replace(m, dst)
+        (clip_dir(n) / "generate.json").write_text(json.dumps(dict(meta, sample=i), indent=2), encoding="utf-8")
+        print(f"-> {dst}")
+        rc |= cmd_metrics(argparse.Namespace(npz=str(dst), name=None))
+        scores.append((n, motion_score(dst, a.path)))
+    if samples > 1:
+        if stem.is_dir():
+            if not any(stem.iterdir()):
+                stem.rmdir()
+        print_scores(scores)
+    return rc
+
+
+def motion_score(npz, speed=None):
+    """How usable a generated motion is as a loop source (lower is better): heading drift, sideways wander off the
+    path, speed unevenness over the moving frames (coefficient of variation), the best loop's distance, and, with a path,
+    how far its pace is from the asked speed. ARDY's own foot-skating clean-up has already run on the npz."""
+    import numpy as np
+    d = np.load(npz, allow_pickle=True)
+    P, fps = d["posed_joints"], float(d["fps"])
+    hips = P[:, CI["Hips"]][:, [0, 2]]
+    right = P[:, CI["RightUpLeg"]] - P[:, CI["LeftUpLeg"]]
+    yaw = np.degrees(np.unwrap(np.arctan2(right[:, 2], right[:, 0])))
+    mv = moving_frames(P, fps)
+    v = np.r_[0.0, np.linalg.norm(np.diff(hips, axis=0), axis=1)] * fps
+    k = max(1, int(fps / 2))
+    vs = np.convolve(v, np.ones(k) / k, mode="same")
+    sel = mv if mv is not None else np.ones(len(P), bool)
+    sel[:k] = False; sel[-k:] = False
+    pace = float(vs[sel].mean()) if sel.any() else 0.0
+    cv = float(vs[sel].std() / max(pace, 1e-6)) if sel.any() else 0.0
+    wander = float(np.ptp(hips[:, 0]))  # the path runs along +Z: x is sideways
+    loop = best_loop(d["local_rot_mats"], fps, LOOP_SECONDS["run" if mv is not None else "idle"], mv)
+    s = {"pace": pace, "moving": float(sel.mean()), "drift": float(abs(yaw[-1] - yaw[0])), "wander": wander,
+         "speedCv": cv, "loop": loop["distance"] if loop else 9.0}
+    s["score"] = (s["drift"] / 10 + s["wander"] * 2 + s["speedCv"] * 4 + s["loop"] * 10
+                  + (abs(pace - speed) / max(speed, 0.5) * 4 if speed else 0.0) + (1 - s["moving"]) * (2 if speed else 0))
+    return s
+
+
+def print_scores(scores):
+    print(f"{'sample':24s} score  pace m/s  moving  drift deg  wander m  speed cv  loop")
+    for n, s in sorted(scores, key=lambda x: x[1]["score"]):
+        print(f"{n:24s} {s['score']:5.2f}  {s['pace']:8.2f}  {s['moving'] * 100:5.0f}%  {s['drift']:9.1f}  {s['wander']:8.2f}  "
+              f"{s['speedCv']:8.2f}  {s['loop']:.3f}")
 
 
 # ---- skeleton ----------------------------------------------------------------------------------------------------------
@@ -1210,6 +1291,11 @@ def main(argv=None) -> int:
     g.add_argument("--seed", type=int, default=23); g.add_argument("--duration", type=float, default=6.0)
     g.add_argument("--model", default="core"); g.add_argument("--steps", default=""); g.add_argument("--cfg", default="")
     g.add_argument("--force", action="store_true")
+    g.add_argument("--samples", type=int, default=1, help="several samples in one run (<name>-00, -01 ... each its own "
+                   "folder), scored and ranked for a loop (straight, even pace, a close loop)")
+    g.add_argument("--path", type=float, help="m/s: ARDY's root path constraint, a straight line along her start facing at "
+                   "this speed for the whole duration (0: stay on the spot); without it runs stop after 2-3 s")
+    g.add_argument("--path-ramp", type=float, default=0.5, help="seconds from standing to the path's speed")
     s = sub.add_parser("skeleton"); s.add_argument("--package", required=True); s.add_argument("--mesh", required=True)
     s.add_argument("--game", default="LE3", choices=["LE1", "LE2", "LE3"])
     s.add_argument("--game-root", default=r"C:\Program Files (x86)\Steam\steamapps\common\Mass Effect Legendary Edition")

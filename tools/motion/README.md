@@ -210,6 +210,25 @@ her sides and calmly looks around"), `idle-hipshift` ("... resting her weight on
 The clips: `<idle>-level` (the arch, hanging arms as ARDY's), `<idle>-soft` (option C, hanging arms and wrists placed). Footage
 in the game is still to come (the first try, 2026-12-04, was stopped). `--hands direction --stance direction` gives the clips before 2026-12-04.
 
+### Runs: ARDY's path constraint, several samples, the running loop
+
+Without a constraint ARDY's runs run 2-2.5 s and then slow and stand, whatever the prompt says ("keeps running ... without
+stopping" too; 2026-12-04, six prompts), and some drift 30-195 degrees off the line. ARDY takes kinematic constraints
+(`scripts/generate.py --constraints`, `ardy/constraints.py`): `generate --path <m/s>` writes a `root2d` constraint, the root at
+every frame on a straight line along +Z (her start facing; `global_root_heading` 0 = +Z, the hips' `atan2(z, -x)`), eased from
+standing over `--path-ramp` 0.5 s, into `<name>/constraints.json`. The first test, "a woman runs forward at a steady pace" at
+3.0 m/s, 8 s: 2.9-3.1 m/s every second after the ramp, 23 m, heading +4 degrees (unconstrained: 2.4 m/s for 2 s, then
+standing). `--path 0` would hold an idle on the spot.
+
+`--samples N` asks for N samples in one run (`<name>-00` ... each moved to its own clip folder) and ranks them by
+`motion_score` (lower is better): heading drift, sideways wander, speed unevenness over the moving frames, the best loop's
+distance, the pace against the asked speed. ARDY's own foot-skating clean-up (its post-processing, on by default) has
+already run on every npz, which carries its `foot_contacts` too.
+
+`--loop run` takes a 0.5-1.6 s stride inside the frames where the hips move at 60% of the clip's top speed (`moving_frames`);
+the older loops took the standing end. Speeds are ARDY's metres: on Miranda the hips scale 1.26, so 3.0 m/s plays at about
+3.8; in the game the rate follows her real speed anyway.
+
 ME stores bone rotations as `W_child = W_parent * L` (checked 2026-11-19 on Miranda: her rest stands with the head at 166 cm
 and the feet on the floor; the conjugated reading lies on its side).
 
