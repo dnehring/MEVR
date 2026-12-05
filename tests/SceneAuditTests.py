@@ -323,6 +323,18 @@ at_cut = thane + [cutn(drawn(record(6.0, 'moved', 0.1, [seen(ahead(10), 6.0)]), 
 check('person-not-drawn' not in rules(at_cut), 'someone in sight in the record written on a cut (before a frame drew) is not judged')
 still_undrawn = at_cut[:4] + [cutn(drawn(record(7.0, 'tick', 0.1, [seen(ahead(10), 7.0)]), 0.01), 22)]
 check('person-not-drawn' in rules(still_undrawn), 'still undrawn in the record after the cut is person-not-drawn')
+# A moment's records list the people it hides (2026-12-05): one hidden in a record, shown in sight and undrawn in the next, is named
+# as shown by the scene (Jacob at Tali's return, research/119 section 5.2); the finding is the same.
+def hid(p):
+    p['hidden'] = True
+    return p
+
+
+jacob = [drawn(record(t, 'moment', 0.1, [hid(seen(ahead(10), t, in_sight=False))]), 0.01) for t in (0.0, 2.0, 4.0)] + \
+        [drawn(record(6.0, 'moment-end', 0.1, [seen(ahead(10), 6.0)]), 0.01)]
+shown = [f['detail'] for f in sa.findings(jacob) if f['rule'] == 'person-not-drawn']
+check(len(shown) == 1 and 'shown in sight' in shown[0], f'a person a moment hid, shown undrawn in sight, is named so: {shown}')
+check(all('shown in sight' not in f['detail'] for f in sa.findings(still_undrawn)), 'one never hidden is not named as shown')
 check('near-plane' in rules([drawn(record(t, 'line', 0.05, [ahead(10)]), 0.01, near=180.0) for t in (0.0, 2.0, 4.0)]),
       "the director's near plane (180 units) is near-plane")
 check('near-plane' not in rules([drawn(record(t, 'line', 0.05, [ahead(10)]), 0.01, near=10.0) for t in (0.0, 2.0, 4.0)]),

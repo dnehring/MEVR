@@ -1166,6 +1166,16 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### The night of 2026-12-04/05: the vantage walk and the provisional body (session: First person dialogue fine-tuning; research/119)
+- [ ] The vantage (`mevr convo vantage on`, off by default; research/119 section 4): a far ME3 scene that today cuts becomes a
+  walk to a floor marker in sight of its people while the lines play. Is the marker findable, is a walk of 5-10 m with the lines
+  playing comfortable, and does the scene read from where you stop? The runner found the place (1 of 4 far openings) but never
+  walked it.
+- [ ] The provisional body base (`mevr body base provisional on`, off by default; research/119 section 5.1): a fresh install
+  (`mevr body base learn off`, `mevr body base relearn`) entering ME2's Lazarus scenes with the gun out. Shepard's body should stand
+  still in the scene's frozen pose with no idle sway on the chest. Does it look natural, and does the first holstered stand
+  replace it with no visible jump?
+
 ### ME3's prologue titles and text crawl on the 3D screen (session cine-me3, 2026-12-03; research/109 section 2)
 - [ ] A new game (or the prologue's ChapterSave): "A BioWare Production" and then the "In 2157..." crawl show on the 3D cinema
   screen in the cinema's room, readable and at ease in both eyes, never as a black box in the world; the cutscene after it

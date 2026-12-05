@@ -771,6 +771,9 @@ def findings(records):
         # noras_starter_h, lane FIX2, research/96 section 7). The live rule (the mod's audit) counts a second in sight, and is unchanged.
         on_cut = previous is not None and previous.get('cut') is not None and st.get('cut') is not None \
             and previous.get('cut') != st.get('cut')
+        # Who the record before had hidden (a moment's records list them since 2026-12-05): a person shown in sight now, and not
+        # drawn, was shown by the scene that tick (Jacob at Tali's return: research/119 section 5.2). Named in the detail only.
+        was_hidden = {q.get('id') or q['name'] for q in (previous or {}).get('people', []) if q.get('hidden')}
         previous = st
         off = hands_off(st)
         hands_run = hands_run + 1 if ok and off is not None and off >= HANDS_OFF_M else 0
@@ -816,7 +819,8 @@ def findings(records):
             else:
                 behind_run[p['name']] = 0
             if live and p.get('inSight') and (p.get('drawnAgoS') or 0) >= UNDRAWN_S:
-                add('person-not-drawn', st, p['name'], f"in sight, not drawn for {p['drawnAgoS']:.1f} s")
+                shown = ' (hidden in the record before: shown in sight)' if (p.get('id') or p['name']) in was_hidden else ''
+                add('person-not-drawn', st, p['name'], f"in sight, not drawn for {p['drawnAgoS']:.1f} s{shown}")
             e = player.get('eyes')
             if ok and e and math.dist(p['at'][:2], e[:2]) < TOO_CLOSE_M * 100:
                 add('too-close', st, p['name'], f"{math.dist(p['at'][:2], e[:2]) / 100:.2f} m from the eyes")

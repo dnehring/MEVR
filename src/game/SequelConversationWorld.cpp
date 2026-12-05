@@ -1045,12 +1045,13 @@ std::vector<ue3::Object*> LivePeople(ue3::Object* controller) {
     return out;
 }
 
-// The people shown within `units` of a point (a moment's people: everyone near), nearest first, at most `most`.
-std::vector<ue3::Object*> NearPawns(ue3::Object* controller, ik::Vec3 const& at, double units, std::size_t most) {
+// The people shown within `units` of a point (a moment's people: everyone near), nearest first, at most `most`. `hidden`: the
+// hidden ones too (a moment's records: who it hides and shows again in the player's sight, research/119 section 5.2).
+std::vector<ue3::Object*> NearPawns(ue3::Object* controller, ik::Vec3 const& at, double units, std::size_t most, bool hidden = false) {
     ue3::Object* const pawn = controller != nullptr ? player::Pawn(controller) : nullptr;
     std::vector<std::pair<double, ue3::Object*>> found;
     for (ue3::Object* const o : LivePeople(controller)) {
-        if (o == pawn || !IsPerson(o) || gActorHiddenRead.ReadBool(o).value_or(true)) continue;
+        if (o == pawn || !IsPerson(o) || (!hidden && gActorHiddenRead.ReadBool(o).value_or(true))) continue;
         auto const p = player::Location(o);
         if (!p) continue;
         double const d = std::hypot(p->x - at.x, p->y - at.y);
@@ -2221,7 +2222,7 @@ std::string WriteStance(std::string const& tag, bool moment) {
     std::vector<ue3::Object*> who;
     std::string name;
     if (moment) {
-        who = NearPawns(controller, eyes, 2000.0, 24);
+        who = NearPawns(controller, eyes, 2000.0, 24, true);  // the hidden ones too, flagged `hidden` (the judge passes over them)
         // A moment by its matinee (ME1's records; scene_audit's key across runs): the SeqAct_Interp whose move track walks Shepard.
         static ue3::ClassRef seqInterp{"Engine.SeqAct_Interp", ue3::kEveryGame};
         auto* const inst = static_cast<ue3::Object*>(const_cast<void*>(gShepardTrackInstance));
