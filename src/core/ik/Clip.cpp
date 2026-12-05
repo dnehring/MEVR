@@ -104,6 +104,12 @@ std::optional<Clip> Load(json::Value const& file, std::string* error) {
             c.loopStart = start;
             c.loopEnd = end;
         }
+        if (json::Value const& turn = loop.Get("turn"); turn.IsObject()) {
+            double const radius = std::abs(turn.Number("radiusUnits", 0.0));
+            if (radius > 1.0) {
+                c.turnRadiusUnits = turn.String("side") == "right" ? -radius : radius;
+            }
+        }
     }
     if (c.loopEnd <= c.loopStart) {
         Fail(error, "the clip is too short to play");

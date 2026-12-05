@@ -287,8 +287,14 @@ for the driver. A motion's name can't hold a dot (`with_suffix` read "arc-L1.5" 
 
 The clips are `<pick without the sample>-me2` / `-me3` (e.g. `arc-run-L3-me2`), retargeted with `--loop run --exact --plant
 --posture-bones Pelvis=0,LowerBack=0 --posture 0.5`; the IK misses at most 3.9 cm (the tight run's outer leg can't reach).
-Not yet in the game: the driver walks a clip on a straight line and turns her at its turnarounds; it has to run her along the
-clip's arc (`loop.turn`) and, for the player's squad, blend straight, 6, 3 and 1.5 m arcs by her actual turn rate.
+In the game: `core/ik/Clip` reads `loop.turn` (`turnRadiusUnits`, + her left; `YawPerUnit`, UE's yaw turning toward her
+right, so a left arc is negative; `tests/ClipTests.cpp` runs a quarter circle the driver's way), and `mevr anim clip <who>
+<arc clip> [rate] auto` runs her on round the clip's circle at its own pace, the heading turning with the distance run
+(midpoint steps), the facing following it (`game/AnimDriver`: no range and no turnarounds for an arc). Checked 2026-12-05 on
+ME2's Miranda at Freedom's Progress (fake headset, this branch's build): `arc-run-L1p5-me2` ran 3.16 m/s round a 1.6 m arc to
+her left at 114 deg/s (generated at 116), `arc-jog-L3-me2` 2.44 m/s round 3.2 m at 43 (44), `arc-run-R3-me2` 3.26 m/s
+round 3.3 m to her right at 57 (57); the slowed footage shows her banked into the turn as she circles. Not yet: blending
+straight, 6, 3 and 1.5 m arcs by a squad member's actual turn rate (the transitions plan's driver).
 
 ME stores bone rotations as `W_child = W_parent * L` (checked 2026-11-19 on Miranda: her rest stands with the head at 166 cm
 and the feet on the floor; the conjugated reading lies on its side).

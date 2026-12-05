@@ -27,6 +27,12 @@ struct Clip {
     int loopEnd = 0;
     double TravelPerLoop() const;      // horizontal root travel over the loop, game units
     double LoopSeconds() const { return fps > 0.0 ? (loopEnd - loopStart) / fps : 0.0; }
+    // A straightened arc (tools/motion generate --curve; the file's loop.turn): the radius the clip was run on, game units,
+    // + to her left, - to her right; 0 for a straight clip. The clip itself runs straight; whoever moves the character turns
+    // it by YawPerUnit as it goes.
+    double turnRadiusUnits = 0.0;
+    // Yaw (radians) per game unit run along the arc: UE's yaw turns X toward Y, her right, so a left arc is negative.
+    double YawPerUnit() const { return turnRadiusUnits != 0.0 ? -1.0 / turnRadiusUnits : 0.0; }
 };
 
 // From the clip file's JSON. nullopt (and `error`) if it isn't a mevr-clip version 1 or is inconsistent.

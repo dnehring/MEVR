@@ -84,6 +84,10 @@ struct Driven {
     ue3::Vector origin{};
     double yaw = 0.0;                  // radians, the walk's direction
     double along = 0.0;                // metres from the origin
+    // A straightened arc's clip (Clip::turnRadiusUnits): she runs on round its circle, turning by yawPerUnit as she goes
+    // (no turnarounds, no range), from `pos`.
+    double yawPerUnit = 0.0;
+    ue3::Vector pos{};
     int direction = 1;
     bool paused = false;
     int turns = 0;
@@ -500,13 +504,20 @@ std::string PlayClip(std::istringstream& words) {
     }
     d.yaw = gBaseYaw + turnDeg * kPi / 180.0;
     d.shownFacing = nowYaw;  // turns from where it stands now, eased (Tick)
+    d.pos = d.origin;
+    d.yawPerUnit = d.walkMS > 0.0 ? clip->YawPerUnit() : 0.0;
     gDriven = d;
     gWorld = world;
     log::Info("anim driver: {} plays the clip {} ({} frames, loop {}..{}, {:.2f} m/s in the clip), rate {:.2f}, walk {:.2f} m/s",
         PathOf(actor), file.string(), clip->frames, clip->loopStart, clip->loopEnd, pace, rate, d.walkMS);
+    double const turnDegPerS = d.yawPerUnit * d.walkMS * engine::kUnitsPerMeter * 180.0 / kPi;
+    std::string const how = d.walkMS <= 0.0 ? std::string()
+        : d.yawPerUnit != 0.0 ? std::format(", running {:.2f} m/s round a {:.1f} m arc to her {} ({:.0f} deg/s)", d.walkMS,
+                                    std::abs(clip->turnRadiusUnits) / engine::kUnitsPerMeter,
+                                    clip->turnRadiusUnits > 0.0 ? "left" : "right", std::abs(turnDegPerS))
+        : std::format(", walking {:.2f} m/s back and forth over {:.1f} m", d.walkMS, d.rangeM);
     return std::format("{} plays the clip {} (loop {}..{}, {:.2f} s; the clip walks {:.2f} m/s){}", PathOf(actor), clip->name,
-        clip->loopStart, clip->loopEnd, clip->LoopSeconds(), pace,
-        d.walkMS > 0.0 ? std::format(", walking {:.2f} m/s back and forth over {:.1f} m", d.walkMS, d.rangeM) : std::string());
+        clip->loopStart, clip->loopEnd, clip->LoopSeconds(), pace, how);
 }
 
 void Place(Driven& d) {
@@ -517,8 +528,12 @@ void Place(Driven& d) {
     }
     double const facing = d.shownFacing;
     ue3::Vector to = d.origin;
-    to.x += static_cast<float>(std::cos(d.yaw) * d.along * engine::kUnitsPerMeter);
-    to.y += static_cast<float>(std::sin(d.yaw) * d.along * engine::kUnitsPerMeter);
+    if (d.yawPerUnit != 0.0) {
+        to = d.pos;
+    } else {
+        to.x += static_cast<float>(std::cos(d.yaw) * d.along * engine::kUnitsPerMeter);
+        to.y += static_cast<float>(std::sin(d.yaw) * d.along * engine::kUnitsPerMeter);
+    }
     ue3::Params move(ue3::runtime::Get(), setLocation);
     move.Set("NewLocation", to);
     ue3::runtime::Call(d.actor, setLocation, move);
@@ -651,6 +666,18 @@ void Tick(double deltaSeconds) {
     }
     if (d.paused || d.walkMS <= 0.0 || !(deltaSeconds > 0.0)) {
         if (turning && !d.paused) Place(d);
+        return;
+    }
+    if (d.yawPerUnit != 0.0) {
+        // Round the arc: the heading turns with the distance run (the facing follows it through the easing above, which
+        // turns faster than any arc: 240 degrees a second against the tightest clip's 116), the place advances along it.
+        double const units = d.walkMS * std::min(deltaSeconds, 0.1) * gSlowmo * engine::kUnitsPerMeter;
+        d.yaw = std::remainder(d.yaw + d.yawPerUnit * units * 0.5, 2.0 * kPi);  // the midpoint heading for this step
+        d.pos.x += static_cast<float>(std::cos(d.yaw) * units);
+        d.pos.y += static_cast<float>(std::sin(d.yaw) * units);
+        d.yaw = std::remainder(d.yaw + d.yawPerUnit * units * 0.5, 2.0 * kPi);
+        d.along += units / engine::kUnitsPerMeter;
+        Place(d);
         return;
     }
     d.along += d.direction * d.walkMS * std::min(deltaSeconds, 0.1) * gSlowmo;
