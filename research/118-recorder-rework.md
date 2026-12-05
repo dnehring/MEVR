@@ -119,7 +119,7 @@ Each item is a few lines and needs no setting.
 
 Check: the eye diff and the picture diff (at the end) must show nothing; the levers line's counts must be unchanged.
 
-## Stage 2: record fewer entries (redundant state elision; about 0.3-0.5 ms, stage 0 says how much)
+## Stage 2: record fewer entries (redundant state elision; about 0.3-0.5 ms, stage 0 says 0.4-0.6)
 
 **What:** a shadow of the state the *recording* has set since the tail mark. A hook that would record a set equal to
 what the shadow already holds records nothing, and the call still goes to the driver as now. The first eye's stream to the
@@ -258,10 +258,11 @@ every call, the direct call must set `t_viaOurs` as the hook does.
 
 ## Not doing
 
-- **A worker thread with a deferred context for the replay.** The game's device is SINGLETHREADED, and **[verify]**
-  CreateDeferredContext fails on such a device. Dropping the flag at creation would add a lock to every d3d11 call the
-  engine makes. And the replay is on the critical path right after the first eye, so the render thread would wait for it
-  anyway.
+- **A worker thread with a deferred context for the replay.** The replay is on the critical path right after the first
+  eye, so the render thread would wait for it anyway. (This note first said the device is SINGLETHREADED, as CLAUDE.md
+  does; stage 0's caps line read creation flags 0x0 on 2026-12-04, i.e. without `D3D11_CREATE_DEVICE_SINGLETHREADED`.
+  **[verify]** whether the game, Halcyon or our host creates the device, and whether deferred contexts work on it,
+  before relying on either claim.)
 - **Hold's hash** (tried, worse; above). Hold's cost falls with stage 1.4 and stage 2 instead.
 - **Substituting inside the large buffers**, or scanning every constant chunk (research/37, experiment 9: it cost more
   than the re-issue).
@@ -277,6 +278,73 @@ every call, the direct call must set `t_viaOurs` as the hook does.
 
 Together that is about 0.8-1.2 ms of the 1.8, on a render thread research/111 found on a knife edge at the Presidium. Build
 in order 0, 1, 2, 4, 3: each one measured before the next, and stage 3 last because it is the largest change.
+
+## Results: stages 0 and 1 (2026-12-04, 19:58-20:20)
+
+Built in `9250c453` (stage 0's counters, census and caps line; stage 1's cuts), plus a hash change for the screen fix's
+upload table (below). Three short runs at the Presidium spot, each under the run lock for about 5 minutes, launch to
+release (sessions `2026-12-04_19-58-26-stage01`, `..._20-09-50-stage01b` (stopped at once: the session's settings file had
+no `[Performance.LE1]` section for the run script's helper), `..._20-13-20-stage01c`).
+
+**Stage 0's census** (`draw replay: the tail's census`, 20:02:22, one tail):
+- 43,190 entries, 10,186 KB. `UpdateSubresource` is 9,342 KB of it (3,871 uploads). The next five ops together are
+  about 600 KB.
+- Constant uploads: 405 up to 512 B (94 KB), 3,466 from 512 B to 4 KB (9,006 KB), none larger. **Stage 3's arena would
+  carry 99% of the constant bytes**; the substitution's small uploads are 1%.
+- **State sets that only repeat the recording's own state since the tail mark: 27,285 of 36,396 (75%), 63% of all the
+  tail's entries.** By op:
+
+| Op | Repeats | Of |
+|---|---|---|
+| SetShader | 6,296 | 7,136 |
+| SetSamplers | 6,024 | 6,521 |
+| SetShaderResources | 4,053 | 6,532 |
+| SetConstantBuffers | 3,823 | 3,871 |
+| IASetVertexBuffers | 2,024 | 4,329 |
+| IASetPrimitiveTopology | 1,822 | 1,823 |
+| RSSetState | 1,484 | 1,813 |
+| OMSetBlendState | 792 | 1,060 |
+| IASetIndexBuffer | 673 | 1,820 |
+| IASetInputLayout | 272 | 1,426 |
+| OMSetDepthStencilState | 22 | 65 |
+
+  A second census 20 s later gave the same shares (76%, 64%). So **stage 2 is worth building**, and its saving should be
+  near the top of its range or above it (0.4-0.6 ms: about 60% of the recorder's per-entry cost and of the replay's
+  state-set driver calls).
+- **The device:** `ID3D11DeviceContext1` yes; constant buffer offsetting 1, partial updates 1, no-overwrite maps of dynamic
+  constant buffers 1; feature level 11_0 (0xB000); creation flags 0x0 (see "Not doing"). Stage 3's prerequisites hold.
+- **Hold:** about 16,000 lookups a frame, 90% of them a pointer already seen that frame; 3.7-3.9 new references a frame,
+  1,200-1,300 held.
+
+**Which hook path recorded varies by launch.** In run 1, every recorded call came through Halcyon's seams (`Note*`; the
+levers line said 0 DrawIndexed through our own hooks); in run 3 (and research/111's base) through our own hooks, with 1-3
+through the seams. The first eye's line shares are only comparable between runs on the same path; check
+`DrawIndexed through our own` in the levers line before comparing.
+
+**Stage 1, by line** (run 3 against research/111's base, both through our own hooks; `tools/replay-stack-lines.py`):
+
+| First eye (the recorder's own) | research/111 | stage 1 |
+|---|---|---|
+| `Hold` + `Lookup` (now `HoldIndex`) | 2.66% + 0.36% | 2.29% |
+| `Reserve` | 1.48% | 0.83% |
+| `RecordUpdate`'s memcpy | 1.48% | 1.77% (7 MB a frame here against 6) |
+| the hooks' own code (`DrawIndexedHook`, `UpdateSubresourceHook`, `SetConstantBuffersHook`) | 2.1% | 1.6% |
+
+In the replay, `Issue`'s heap vector (0.34%) and `ScreenNoteUpload`'s map insert (0.29%) left the list. The loop and
+`Issue`'s own code stayed about the same (about 2.2% against 2.1%). **About 1% of the render thread's samples less in the
+recorder, roughly 0.1 ms**, as the plan expected. **Not confirmed by timing:** run 3's probes were disturbed (25 compilers
+during the first probe, then GPU spans up to 19 ms while another session's GPU job ran), and run 1's scene drew 5% more
+than research/111's base (3,000 draws), so its render work (6.70-7.16 ms) can't be set against 111's (6.1).
+
+**A correction:** after run 1 this note's author blamed a 2% line in `Replay` (3322) on the new upload table's clustering
+and changed its hash. That line is the loop's `++issued` (the back edge; the statements around it took about the same
+before), not `ScreenNoteUpload`. The multiplicative hash stays (harmless, and the right choice for evenly spaced
+pointers), but it fixed nothing.
+
+**Still to do for stages 0 and 1:**
+- the picture check: `tools/eye-diff.ps1` at the spot, and the paused two-snapshot diff;
+- one clean timing (a quiet machine: no builds, no other GPU work), two 10 s probes and one 10 s stack sample. That is
+  enough: the probes agree to a few hundredths of a millisecond, and the stacks carry the answer.
 
 ## How to measure each stage
 

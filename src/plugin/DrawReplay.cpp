@@ -2188,7 +2188,11 @@ struct ScreenTrack {
             ++now;
             used = 0;
         }
-        static unsigned Home(void* p) { return static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(p) >> 4) & (kSlots - 1); }
+        // A multiplicative hash: the engine's constant buffers sit at evenly spaced addresses, and `p >> 4` masked to the
+        // table piled them into a few long probe chains (research/118's first run: 2% of the render thread here).
+        static unsigned Home(void* p) {
+            return static_cast<unsigned>((static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(p) >> 4) * 0x9E3779B97F4A7C15ull) >> 54);
+        }
         ScreenUpload* Find(void* p) {
             for (unsigned i = Home(p), n = 0; n < kSlots && gen[i] == now; i = (i + 1) & (kSlots - 1), ++n) {
                 if (key[i] == p) {
