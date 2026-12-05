@@ -143,29 +143,66 @@ function Read-Chunks {
 # until the player is on foot (game mode 0). The same run's next step: B on the loadout (CharacterRecord) is followed by the
 # mission's landing conversation (game mode 5, on the 3D screen: Tuchanka's and the Citadel's), answered at each wheel with its
 # first card as the runners' old picks did, while its lines play at their own pace.
+# What holds the game is read from the focused panel, not the game mode's number: the numbers differ by game (ME2's squad
+# screen is mode 7 and its landing conversation 5; ME3's squad screen is mode 9 and its conversation 7: the 2026-12-04 ME3 sweep
+# slept 180 s on PartySelect in mode 9 four times and sent B four times to a Conversation in mode 7, research/114 section 11).
+# The panel: ME1's `mevr panel list`; on the sequels `mevr omni party`'s answer (it names the focused panel, and finalizes a squad
+# screen). The numbers stay the fallback when neither names one.
+$script:HeldBy = @()
+function Focus-Tag {
+    $text = Console-Line 'mevr panel list'
+    foreach ($l in ($text -split "`r?`n")) {
+        if ($l -match '^\s*(\S+) \(.*focus true') { return $Matches[1] }
+    }
+    return $null
+}
+function Pick-Me3Squad {
+    # ME3 with an empty squad: the pick stands until the screen's Party has two (`mevr omni party list`, then two ids).
+    $list = Console-Line 'mevr omni party list'
+    $ids = @([regex]::Matches($list, '(?m)^\s+(-?\d+) \S+') | ForEach-Object { $_.Groups[1].Value } | Select-Object -First 2)
+    if ($ids.Count -ge 2) { return (Console-Line "mevr omni party $($ids[0]) $($ids[1])") }
+    return "no two squadmates in the list: $(($list -split "`r?`n")[0])"
+}
 function Reach-OnFoot {
     $deadline = (Get-Date).AddSeconds(180); $party = 0; $closes = 0; $picks = 0; $m = -99; $tried = @{}
+    $squadMode = if ($Game -eq 'LE3') { 9 } else { 7 }
+    $convoMode = if ($Game -eq 'LE3') { 7 } else { 5 }
+    $script:HeldBy = @()
     while ((Get-Date) -lt $deadline) {
         $s = Console-Line 'mevr state'
         $m = if ($s -match 'game mode (-?\d+)') { [int]$Matches[1] } else { -99 }
         if ($m -eq 0) {
-            if ($party + $closes + $picks -gt 0) { Write-Host "arrival: on foot (game mode 0) after $party squad pick(s), $closes screen(s) left with B, $picks reply(ies)" }
+            if ($party + $closes + $picks -gt 0) { Write-Host "arrival: on foot (game mode 0) after $party squad pick(s), $closes screen(s) left with B, $picks reply(ies); held by: $($script:HeldBy -join ', ')" }
             return $true
         }
-        if ($m -eq 7) {
+        $tag = if ($Game -eq 'LE1') { Focus-Tag } else { $null }
+        $probed = $null
+        if ($Game -ne 'LE1') {
+            # `mevr panel list` is ME1's only; on the sequels `mevr omni party` is the probe: it finalizes a squad screen in focus
+            # (what the runner does there anyway) and otherwise names the focused panel.
+            $probed = Console-Line 'mevr omni party'
+            if ($probed -match "the focused panel is '([^']*)'") { $tag = $Matches[1]; if (-not $tag) { $tag = $null } }
+            elseif ($probed -match 'FinalizeParty') { $tag = 'PartySelect' }
+        }
+        if ($tag -and $script:HeldBy -notcontains $tag) { $script:HeldBy += $tag }
+        $squad = if ($tag) { $tag -eq 'PartySelect' } else { $m -eq $squadMode }
+        $talk = if ($tag) { $tag -eq 'Conversation' } else { $m -eq $convoMode }
+        if ($squad) {
             if ($party -ge 1 -and $Game -eq 'LE2') {   # the pick stood: the save's squad was empty, so pick as the skycar runner does
                 $null = Console-Line 'set BioSFHandler_PCPartySelection m_nPartyMember1 5'
                 $null = Console-Line 'set BioSFHandler_PCPartySelection m_nPartyMember2 -1'
+                $probed = Console-Line 'mevr omni party'
             }
-            $said = Console-Line 'mevr omni party'
-            if ($said -match 'no squad selection in focus') {
-                if ($closes -lt 4) { Write-Host ('arrival: ' + ($said -split "`r?`n")[-1] + '; B: ' + (Console-Line 'mevr omni close')); $closes++ }
-            } elseif ($party -lt 3) {
-                Write-Host "arrival: squad screen: $said"; $party++
-            }
+            $said = if ($party -ge 1 -and $Game -eq 'LE3') { Pick-Me3Squad } elseif ($probed) { $probed } else { Console-Line 'mevr omni party' }
+            if ($party -lt 4) { Write-Host "arrival: squad screen (game mode $m): $said"; $party++ }
             Start-Sleep -Seconds 4; continue
         }
-        if ($m -eq 5) {
+        if ($tag -and -not $talk -and $tag -notmatch '^(HUD|Splash|none)$') {
+            # Any other screen in focus (a loadout, a message box): B, as a player leaves it.
+            if ($closes -lt 4) { Write-Host "arrival: $tag in focus (game mode $m); B: $(Console-Line 'mevr omni close')"; $closes++ }
+            Start-Sleep -Seconds 3; continue
+        }
+        if ($talk) {
             $cards = Console-Line 'mevr thespian cards'
             if ($cards -match 'wheel up') {
                 # A card this wheel (the same cards) hasn't been answered with yet, else its last (2026-12-04's sweep: card 0 of a hub
@@ -306,7 +343,7 @@ function Play-Route($r) {
             if ((Wait-World) -ne 0) { Write-Result $r @{ outcome = 'load-failed'; detail = "the world was not drawn after: $line" }; return }
             Start-Sleep -Seconds 4
             if ($line -match '^open ' -and -not (Reach-OnFoot)) {
-                Write-Result $r @{ outcome = 'load-failed'; detail = "not on foot after: $line (the squad screen, a landing conversation or a movie held the game)" }; return
+                Write-Result $r @{ outcome = 'load-failed'; heldBy = @($script:HeldBy); detail = "not on foot after: $line (held by: $(if ($script:HeldBy.Count) { $script:HeldBy -join ', ' } else { 'no panel in focus' }))" }; return
             }
         }
         Start-Sleep -Milliseconds 1500
