@@ -2777,10 +2777,10 @@ void LogStats(Snapshot const& now, Snapshot const& before) {
             // Research/37: the recording's map copies (the driver's mapped memory read back at Unmap).
             share += std::format("; recording: {:.0f} maps ({:.0f} KB) copied in {:.2f} ms a frame, {:.1f} large maps not copied; "
                                  "large buffers discarded inside the tail: {} frames ({} discards, {} shadowed); references: {:.1f} new a frame, {} held, "
-                                 "{:.0f} looked up a frame ({:.0f} already seen that frame)",
+                                 "{:.0f} looked up a frame ({:.0f} already seen that frame); {:.0f} repeated state sets left out of each recording",
                 per(d.mapsCopied, d.recorded), per(d.mapCopyBytes, d.recorded) / 1024.0, d.mapCopyMs / static_cast<double>(d.recorded),
                 per(d.mapsSkipped, d.recorded), d.tailDiscardFrames, d.tailDiscards, d.shadowCopies, per(d.held, frames), d.heldSet,
-                per(d.holdCalls, frames), per(d.holdRepeats, frames));
+                per(d.holdCalls, frames), per(d.holdRepeats, frames), per(d.elided, d.recorded));
         }
         if (d.replays != 0) {
             // research/37, "The right eye's shadows": the second eye's ScreenToShadowMatrix / ScreenToWorld.
@@ -3281,6 +3281,19 @@ void Tick() {
                                : "occlusion boxes outside the rendered eye's frustum read as the GPU says (hidden: objects only in "
                                  "the other eye's outer wedge stay occluded)",
                     wedge, gWedgeHooked ? "" : "; not hooked, so no effect");
+            }
+        }
+        {
+            // research/118, stage 2: the recording leaves out the state sets that only repeat its own. 0 by default: the
+            // default is the owner's call once the picture check and a clean timing are in.
+            static int elideLogged = -1;
+            int const elide = readInt(L"replayElide", 0) != 0 ? 1 : 0;
+            draw_replay::SetElide(elide != 0);
+            if (elide != elideLogged) {
+                elideLogged = elide;
+                log::Info("render levers: the draw replay's recording {} ([Performance] replayElide = {})",
+                    elide != 0 ? "leaves out every state set that repeats what it already set since the tail mark (research/118 stage 2)"
+                               : "keeps every state set", elide);
             }
         }
         // Default 5 since 2026-11-05 (the owner: the dev settings are the defaults): one Draw a frame, the second eye

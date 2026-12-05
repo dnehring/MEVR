@@ -250,6 +250,7 @@ struct Stream {
     unsigned unsupported = 0, unsupportedSlot = 0, bigUpdates = 0;
     unsigned bigDiscardsInTail = 0;   // large dynamic buffers discarded after the tail mark (a ring that wrapped mid-tail)
     unsigned bigDiscardsUnshadowed = 0;   // of those, without a shadow copy: the tail isn't replayable
+    unsigned elided = 0;                  // research/118 stage 2: state sets left out of the recording (repeats)
     std::unordered_map<void*, unsigned> bigDiscards;  // large dynamic buffers discarded, per buffer
     // Research/37 (the strobe): a large dynamic buffer discarded inside the tail. Its contents just before the discard
     // (what the tail's earlier draws read) were copied on the GPU into `shadow`; the replay binds the shadow for the
@@ -264,7 +265,7 @@ struct Stream {
         bytes.clear();
         tail = SIZE_MAX;
         entries = tailEntries = draws = updates = textureUpdates = mapsCopied = mapsSkipped = 0;
-        unsupported = unsupportedSlot = bigUpdates = bigDiscardsInTail = bigDiscardsUnshadowed = 0;
+        unsupported = unsupportedSlot = bigUpdates = bigDiscardsInTail = bigDiscardsUnshadowed = elided = 0;
         bigDiscards.clear();
         shadows.clear();
     }
@@ -302,6 +303,40 @@ struct ComputeCall {
     ComputeCall(ComputeCall const&) = delete;
     ComputeCall& operator=(ComputeCall const&) = delete;
 };
+
+// research/118, stage 2 ([Performance] replayElide): a state set that only repeats what stream 0's tail recording itself
+// set is left out of the recording (the first eye's call still reaches the driver). The replay issues the recorded sets
+// in order, so the left-out set's value is already bound there, as long as nothing in the REPLAY changes that slot between
+// the two: the D3D runtime unbinds a render target's views from every shader-resource slot (OMSetRenderTargets) and a
+// UAV's resource from every input slot (CSSetUnorderedAccessViews), and the replay binds a ring buffer's shadow for the
+// draws before its in-tail discard (MapHook's push). Those forget; so does anything recorded as Unsupported and a scene
+// capture's resume (state set outside the recording; harmless to the replay, forgotten to keep the rule simple).
+// Rasterizer states, viewports, scissor rects and render targets are never left out: the replay rewrites them per eye.
+mevr::vr::replay_state::Shadow gRecordShadow;   // render thread
+std::atomic<bool> gElideWanted{false};
+bool gElideActive = false;                      // render thread: stream 0's tail is recording with elision on
+std::atomic<std::uint64_t> gElidedTotal{0};
+// The shadow forgets everything (or only the shader resources) while elision is active.
+void ElideForget(bool onlyShaderResources = false) {
+    if (gElideActive) {
+        if (onlyShaderResources) {
+            gRecordShadow.ForgetShaderResources();
+        } else {
+            gRecordShadow.Forget();
+        }
+    }
+}
+// Whether a set recorded into s is judged against the shadow (the shadow then also stores it).
+bool Eliding(Stream const& s) {
+    return gElideActive && &s == &gStreams[0];
+}
+mevr::vr::replay_state::Table ShadowTable(Op op) {
+    using mevr::vr::replay_state::Table;
+    return op == Op::SetConstantBuffers ? Table::ConstantBuffers
+        : op == Op::SetShaderResources  ? Table::ShaderResources
+        : op == Op::SetSamplers         ? Table::Samplers
+                                        : Table::Shader;
+}
 
 // ---- The shown-columns scissor (research/37) --------------------------------------------------------------------
 // Both eyes render on the symmetric window, so each eye's image holds columns (and rows) the headset never shows:
@@ -777,8 +812,19 @@ void TraceUnsupported(Stream const& s, unsigned slot, ID3D11DeviceContext* conte
     }
 }
 
+// A shader stage's constant buffers, shader resources, samplers or shader: left out when it repeats (stage 2), else
+// recorded.
+void RecordSet(Stream& s, Op op, std::uint8_t stage, UINT start, UINT count, void* const* ptrs) {
+    if (Eliding(s) && gRecordShadow.Pointers(ShadowTable(op), stage, start, count, ptrs)) {
+        ++s.elided;
+        return;
+    }
+    RecordPointers(s, op, stage, start, count, ptrs);
+}
+
 void RecordUnsupported(Stream& s, unsigned slot, ID3D11DeviceContext* context, void const* caller,
     ID3D11UnorderedAccessView* view = nullptr) {
+    ElideForget();
     Reserve(s, Op::Unsupported, 0, static_cast<std::uint16_t>(slot), 0);
     ++s.unsupported;
     if (s.unsupportedSlot == 0) {
@@ -913,7 +959,7 @@ void TapRecordedDraw(ID3D11DeviceContext* c) {
 template <unsigned S, std::uint8_t Stage>
 void STDMETHODCALLTYPE SetConstantBuffersHook(ID3D11DeviceContext* c, UINT start, UINT count, ID3D11Buffer* const* buffers) {
     if (t_recording != nullptr) {
-        RecordPointers(*t_recording, Op::SetConstantBuffers, Stage, start, count, reinterpret_cast<void* const*>(buffers));
+        RecordSet(*t_recording, Op::SetConstantBuffers, Stage, start, count, reinterpret_cast<void* const*>(buffers));
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, ID3D11Buffer* const*)>(S)(c, start, count, buffers);
 }
@@ -921,14 +967,14 @@ template <unsigned S, std::uint8_t Stage>
 void STDMETHODCALLTYPE SetShaderResourcesHook(ID3D11DeviceContext* c, UINT start, UINT count,
     ID3D11ShaderResourceView* const* views) {
     if (t_recording != nullptr) {
-        RecordPointers(*t_recording, Op::SetShaderResources, Stage, start, count, reinterpret_cast<void* const*>(views));
+        RecordSet(*t_recording, Op::SetShaderResources, Stage, start, count, reinterpret_cast<void* const*>(views));
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, ID3D11ShaderResourceView* const*)>(S)(c, start, count, views);
 }
 template <unsigned S, std::uint8_t Stage>
 void STDMETHODCALLTYPE SetSamplersHook(ID3D11DeviceContext* c, UINT start, UINT count, ID3D11SamplerState* const* samplers) {
     if (t_recording != nullptr) {
-        RecordPointers(*t_recording, Op::SetSamplers, Stage, start, count, reinterpret_cast<void* const*>(samplers));
+        RecordSet(*t_recording, Op::SetSamplers, Stage, start, count, reinterpret_cast<void* const*>(samplers));
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, ID3D11SamplerState* const*)>(S)(c, start, count, samplers);
 }
@@ -939,7 +985,7 @@ void STDMETHODCALLTYPE SetShaderHook(ID3D11DeviceContext* c, Shader* shader, ID3
             RecordUnsupported(*t_recording, S, c, _ReturnAddress());
         } else {
             void* p = shader;
-            RecordPointers(*t_recording, Op::SetShader, Stage, 0, 1, &p);
+            RecordSet(*t_recording, Op::SetShader, Stage, 0, 1, &p);
         }
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, Shader*, ID3D11ClassInstance* const*, UINT)>(S)(c, shader, instances, count);
@@ -1015,6 +1061,7 @@ HRESULT STDMETHODCALLTYPE MapHook(ID3D11DeviceContext* c, ID3D11Resource* resour
                 c->CopyResource(shadow, resource);
                 t_recording = &s;
                 s.shadows.push_back({resource, shadow, s.entries});
+                ElideForget();   // the replay binds the shadow for the entries before this one: re-record the next binds
                 gShadowCopies.fetch_add(1, std::memory_order_relaxed);
             } else {
                 ++s.bigDiscardsUnshadowed;
@@ -1087,13 +1134,20 @@ void STDMETHODCALLTYPE UpdateSubresourceHook(ID3D11DeviceContext* c, ID3D11Resou
 void STDMETHODCALLTYPE IASetInputLayoutHook(ID3D11DeviceContext* c, ID3D11InputLayout* layout) {
     if (t_recording != nullptr) {
         void* p = layout;
-        RecordPointers(*t_recording, Op::IASetInputLayout, 0, 0, 1, &p);
+        if (Eliding(*t_recording) && gRecordShadow.InputLayout(p)) {
+            ++t_recording->elided;
+        } else {
+            RecordPointers(*t_recording, Op::IASetInputLayout, 0, 0, 1, &p);
+        }
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11InputLayout*)>(kIASetInputLayout)(c, layout);
 }
 void STDMETHODCALLTYPE IASetVertexBuffersHook(ID3D11DeviceContext* c, UINT start, UINT count, ID3D11Buffer* const* buffers,
     UINT const* strides, UINT const* offsets) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && Eliding(*t_recording) &&
+        gRecordShadow.VertexBuffers(start, count, reinterpret_cast<void* const*>(buffers), strides, offsets)) {
+        ++t_recording->elided;
+    } else if (t_recording != nullptr) {
         UINT const n = (buffers == nullptr || strides == nullptr || offsets == nullptr) ? 0 : count;
         auto* const a = RecordStruct<VertexBuffers>(*t_recording, Op::IASetVertexBuffers, 0, static_cast<std::uint16_t>(n),
             static_cast<std::size_t>(n) * (sizeof(void*) + 2 * sizeof(UINT)));
@@ -1113,7 +1167,10 @@ void STDMETHODCALLTYPE IASetVertexBuffersHook(ID3D11DeviceContext* c, UINT start
         kIASetVertexBuffers)(c, start, count, buffers, strides, offsets);
 }
 void STDMETHODCALLTYPE IASetIndexBufferHook(ID3D11DeviceContext* c, ID3D11Buffer* buffer, DXGI_FORMAT format, UINT offset) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && Eliding(*t_recording) &&
+        gRecordShadow.IndexBuffer(buffer, static_cast<std::uint32_t>(format), offset)) {
+        ++t_recording->elided;
+    } else if (t_recording != nullptr) {
         auto* const a = RecordStruct<IndexBuffer>(*t_recording, Op::IASetIndexBuffer);
         *a = {buffer, static_cast<std::uint32_t>(format), offset};
         Hold(buffer);
@@ -1121,7 +1178,9 @@ void STDMETHODCALLTYPE IASetIndexBufferHook(ID3D11DeviceContext* c, ID3D11Buffer
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Buffer*, DXGI_FORMAT, UINT)>(kIASetIndexBuffer)(c, buffer, format, offset);
 }
 void STDMETHODCALLTYPE IASetPrimitiveTopologyHook(ID3D11DeviceContext* c, D3D11_PRIMITIVE_TOPOLOGY topology) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && Eliding(*t_recording) && gRecordShadow.Topology(static_cast<std::uint32_t>(topology))) {
+        ++t_recording->elided;
+    } else if (t_recording != nullptr) {
         auto* const a = RecordStruct<std::uint32_t>(*t_recording, Op::IASetPrimitiveTopology);
         *a = static_cast<std::uint32_t>(topology);
     }
@@ -1155,12 +1214,15 @@ void STDMETHODCALLTYPE OMSetRenderTargetsHook(ID3D11DeviceContext* c, UINT count
     ID3D11DepthStencilView* depth) {
     if (t_recording != nullptr) {
         RecordPointers(*t_recording, Op::OMSetRenderTargets, 0, 0, count, reinterpret_cast<void* const*>(views), depth, true);
+        ElideForget(true);   // the runtime unbinds the new targets' resources from every shader-resource slot
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, ID3D11RenderTargetView* const*, ID3D11DepthStencilView*)>(
         kOMSetRenderTargets)(c, count, views, depth);
 }
 void STDMETHODCALLTYPE OMSetBlendStateHook(ID3D11DeviceContext* c, ID3D11BlendState* state, FLOAT const factor[4], UINT mask) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && Eliding(*t_recording) && gRecordShadow.BlendState(state, factor, mask)) {
+        ++t_recording->elided;
+    } else if (t_recording != nullptr) {
         auto* const a = RecordStruct<BlendArgs>(*t_recording, Op::OMSetBlendState);
         a->state = state;
         if (factor != nullptr) {
@@ -1173,7 +1235,9 @@ void STDMETHODCALLTYPE OMSetBlendStateHook(ID3D11DeviceContext* c, ID3D11BlendSt
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11BlendState*, FLOAT const*, UINT)>(kOMSetBlendState)(c, state, factor, mask);
 }
 void STDMETHODCALLTYPE OMSetDepthStencilStateHook(ID3D11DeviceContext* c, ID3D11DepthStencilState* state, UINT reference) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && Eliding(*t_recording) && gRecordShadow.DepthStencilState(state, reference)) {
+        ++t_recording->elided;
+    } else if (t_recording != nullptr) {
         auto* const a = RecordStruct<DepthStencilArgs>(*t_recording, Op::OMSetDepthStencilState);
         *a = {state, reference};
     }
@@ -1390,6 +1454,7 @@ void STDMETHODCALLTYPE CSSetUnorderedAccessViewsHook(ID3D11DeviceContext* c, UIN
         if (initialCounts != nullptr && count != 0) {
             std::memcpy(recordedViews + count, initialCounts, count * sizeof(UINT));
         }
+        ElideForget();   // the runtime unbinds a UAV's resource from every input slot (shader resources, buffers)
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, ID3D11UnorderedAccessView* const*, UINT const*)>(
         kCSSetUnorderedAccessViews)(c, start, count, views, initialCounts);
@@ -1609,6 +1674,10 @@ void SetDepthDrawTap(DepthDrawTap tap) {
 
 void SetQueryTap(QueryTap tap) {
     gQueryTap.store(tap, std::memory_order_relaxed);
+}
+
+void SetElide(bool on) {
+    gElideWanted.store(on, std::memory_order_relaxed);
 }
 
 namespace {
@@ -3009,6 +3078,7 @@ void BeginRecording(int stream) {
     }
     Stream& s = gStreams[stream];
     s.Clear();
+    gElideActive = false;
     for (auto& [resource, set] : gShadows) {
         set.used = 0;
     }
@@ -3032,7 +3102,9 @@ void EndRecording() {
     Stream* const s = t_recording != nullptr ? t_recording : t_armed;   // armed but never marked: an empty stream
     t_recording = nullptr;
     t_armed = nullptr;
+    gElideActive = false;
     if (s == &gStreams[0]) {
+        gElidedTotal.fetch_add(s->elided, std::memory_order_relaxed);
         gRecorded.fetch_add(1, std::memory_order_relaxed);
         gRecordedCalls.fetch_add(s->entries, std::memory_order_relaxed);
         gRecordedBytes.fetch_add(s->bytes.size(), std::memory_order_relaxed);
@@ -3061,19 +3133,24 @@ CaptureSuspend SuspendForCapture() {
 void ResumeAfterCapture(CaptureSuspend const& suspended) {
     t_recording = static_cast<Stream*>(suspended.recording);
     t_armed = static_cast<Stream*>(suspended.armed);
+    ElideForget();   // the capture set state outside the recording
     if (suspended.scissor) {
         SetEyeScissor(true, suspended.fraction);
     }
 }
 
 void MarkTail() {
-    if (t_recording == nullptr && t_armed != nullptr) {
+    bool const armed = t_recording == nullptr && t_armed != nullptr;
+    if (armed) {
         t_recording = t_armed;
         t_armed = nullptr;
     }
     if (t_recording != nullptr && t_recording->tail == SIZE_MAX) {
         t_recording->tail = t_recording->bytes.size();
         t_recording->tailEntries = t_recording->entries;  // entries before the tail; the tail's are the rest
+        // Stage 2: every slot unknown here; only stream 0 recording from its mark (not an eye diff's whole stream).
+        gRecordShadow.Forget();
+        gElideActive = armed && t_recording == &gStreams[0] && gElideWanted.load(std::memory_order_relaxed);
     }
 }
 
@@ -3722,6 +3799,7 @@ Stats TakeStats() {
     s.eyeScissorUnchanged = gEyeScissorUnchanged.exchange(0, std::memory_order_relaxed);
     s.held = gHeldTotal.exchange(0, std::memory_order_relaxed);
     s.heldSet = gHeldSetSize.load(std::memory_order_relaxed);
+    s.elided = gElidedTotal.exchange(0, std::memory_order_relaxed);
     s.holdCalls = gHoldCallsTotal.exchange(0, std::memory_order_relaxed);
     s.holdRepeats = gHoldRepeatsTotal.exchange(0, std::memory_order_relaxed);
     s.screenShaders = gScreenShaderCount.load(std::memory_order_relaxed);

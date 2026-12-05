@@ -84,6 +84,14 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   and ends a query of ours around each marked one (`draw_replay::SetQueryTap`), and the engine's read answers with its
   count when the GPU has it, "visible" when not yet; Umbra's boxes aren't replayed and stay "visible"; the levers line's
   `the second eye's wedge test` counts);
+  **`replayElide`** (ME1, 0 by default, research/118 stage 2, 2026-12-04): one Draw's recording of the first eye's tail
+  leaves out every state set (a stage's constant buffers, shader resources, samplers or shader, the input layout, vertex
+  and index buffers, topology, blend and depth-stencil states) that repeats what the recording itself set since the tail
+  mark; the first eye's calls still all reach the driver, only the replay's copy is shorter (stage 0 counted 75% of the
+  tail's state sets as repeats at the Presidium). Rasterizer states, viewports, scissor rects and targets are always kept
+  (the replay rewrites them per eye). The levers line's `repeated state sets left out of each recording`; the tail census's
+  dry run then counts the repeats still recorded (near 0 with it on, but for `RSSetState`, which is never left out). The default is the owner's call after the eye diff
+  and a clean timing;
   **`gameplayExactTag`** (ME1, default 1 since 2026-12-03, research/111: a player's microstutter on head turns, stick turns
   smooth): a gameplay frame goes to the headset tagged with the head pose it was drawn with (its pair's own arm, as
   conversations' `[POSEEXACT]`), not Halcyon's dialled `poseTagDelayFrames` (2), which is a present of head motion off on every

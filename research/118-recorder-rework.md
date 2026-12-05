@@ -121,6 +121,9 @@ Check: the eye diff and the picture diff (at the end) must show nothing; the lev
 
 ## Stage 2: record fewer entries (redundant state elision; about 0.3-0.5 ms, stage 0 says 0.4-0.6)
 
+*Built 2026-12-04 behind `[Performance] replayElide` (0 by default): "Built: stage 2" below says where it differs from
+this plan.*
+
 **What:** a shadow of the state the *recording* has set since the tail mark. A hook that would record a set equal to
 what the shadow already holds records nothing, and the call still goes to the driver as now. The first eye's stream to the
 GPU is untouched. Only the replay's copy loses the repeats, and it reaches the same state because it replays the same
@@ -345,6 +348,48 @@ pointers), but it fixed nothing.
 - the picture check: `tools/eye-diff.ps1` at the spot, and the paused two-snapshot diff;
 - one clean timing (a quiet machine: no builds, no other GPU work), two 10 s probes and one 10 s stack sample. That is
   enough: the probes agree to a few hundredths of a millisecond, and the stacks carry the answer.
+
+## Built: stage 2 (2026-12-04)
+
+**Where it is:**
+- the shadow: `src/core/vr/ReplayStateShadow.hpp` (not `plugin/`: core is what `mevr-tests` links), unit tests in
+  `tests/ReplayStateShadowTests.cpp`;
+- the recorder: `plugin/DrawReplay.cpp`, `gRecordShadow`, `Eliding`, `RecordSet` (the four per-stage sets) and the IA/OM
+  hooks; the forgets in `ElideForget`;
+- the key: `RenderLevers.cpp`, next to `otherEyeWedge`; `draw_replay::SetElide` takes effect at the next tail mark;
+- the counter: `Stats::elided`, in the levers line as `repeated state sets left out of each recording`;
+- the real-D3D11 test: `tests/DrawReplayGpuTests.cpp` `Elision` (WARP; `mevr-draw-replay-tests`): the same frame recorded
+  with the key off and on, 9 repeats left out, both replays' pixels equal, including a render target's texture read a
+  second time after it was a target again.
+
+**Differences from the plan:**
+- `RSSetState` is never left out. The eye scissor rewrites it during the replay (`Issue` calls `EngineSetState`, which
+  picks a scissored copy), so a repeat in the recording isn't a repeat in the replay's own state.
+- Elision only runs on stream 0 recorded from its tail mark. An eye diff's whole-stream recording (and stream 1, the
+  engine's own second render) keeps every set.
+- The rules are about the **replay**, not the first eye. The replay issues the recorded sets in order, so a set left out
+  is already bound in the replay unless something in the replay changed that slot between the two entries. That settles
+  the plan's open rules:
+  - rule 3 (code that runs with the recording suspended): the taps, the shadow `CopyResource` and the driver's own
+    dispatch never run in the replay, so they can't change its slots. Kept anyway where it costs nothing: a scene
+    capture's resume forgets (`ResumeAfterCapture`, a few a frame). The depth taps keep the shadow; they run before every
+    draw;
+  - rule 4 (Halcyon's `Note*` seams): they carry draws, `UpdateSubresource` and depth clears, never a state set. Nothing to
+    forget;
+  - rule 5: `ClearState` isn't hooked. A `ClearState` inside the tail would already be missing from the replay, which then
+    keeps the state the recording set, so the replay stays consistent with what was recorded. `ExecuteCommandList` is
+    recorded as Unsupported, which forgets (and the tail isn't replayed).
+- What does change the replay's slots, and so forgets:
+  - `OMSetRenderTargets`: the runtime unbinds the new targets' resources from every shader-resource slot (the shader
+    resources only);
+  - `CSSetUnorderedAccessViews`: a UAV's resource leaves every input slot (everything);
+  - the shadow push in `MapHook`: the replay binds the ring buffer's shadow for the entries before it (everything).
+
+**Not done yet:**
+- the picture check: `tools/eye-diff.ps1` with `replayElide = 1` at the spot, and the paused two-snapshot diff with the key
+  off and on;
+- a clean timing (2 probes of 10 s, 1 stack sample of 10 s each way, a quiet machine);
+- then the owner's call on the default.
 
 ## How to measure each stage
 

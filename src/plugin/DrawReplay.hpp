@@ -144,6 +144,9 @@ void SetDepthDrawTap(DepthDrawTap tap);
 // removes it.
 using QueryTap = ID3D11Asynchronous* (*)(ID3D11DeviceContext* context, ID3D11Asynchronous* recorded, bool begin);
 void SetQueryTap(QueryTap tap);
+// research/118, stage 2 ([Performance] replayElide): leave out of stream 0's tail recording every state set that repeats
+// what the recording itself set since the tail mark (the replay already has it bound). Takes effect at the next tail mark.
+void SetElide(bool on);
 
 // Render thread, at the end of each Present: frees the frame's streams and the references they hold.
 void OnPresentEnd();
@@ -175,6 +178,7 @@ struct Stats {
     std::string screenModel;     // the self-check: whether the first eye's ScreenToWorld matches the assumed form
     std::uint64_t held = 0;      // references the recording took this period (first sightings: AddRef)
     std::uint64_t heldSet = 0;   // the held set's size (released when unseen for 60 frames)
+    std::uint64_t elided = 0;   // research/118 stage 2: state sets left out of stream 0's tail recordings (repeats)
     std::uint64_t holdCalls = 0, holdRepeats = 0;   // research/118: the holds looked up, and those already seen that frame
     std::string lastBlocker;
 };

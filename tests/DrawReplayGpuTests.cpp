@@ -366,6 +366,138 @@ void ScreenMatrices(ID3D11Device* device, ID3D11DeviceContext* context, bool dyn
     replay::OnPresentEnd();
     std::cout << "PASS: second-eye ScreenToShadowMatrix through " << (dynamic ? "Map" : "UpdateSubresource") << "\n";
 }
+// research/118, stage 2: with replayElide the recording leaves out state sets that repeat its own, and the replay still
+// draws the same pixels. The second read of a render target's texture is the trap: binding the texture as a target again
+// unbinds its view from the shader-resource slot (the runtime does it, in the first eye and in the replay alike), so the
+// same view set again afterwards must be recorded even though the recording set it before.
+void Elision(ID3D11Device* device, ID3D11DeviceContext* context) {
+    char const* const vsText = "float4 main(uint id : SV_VertexID) : SV_Position {"
+                               " float2 p = float2(id & 2, (id << 1) & 2); return float4(p * 2 - 1, 0.5, 1); }";
+    char const* const colourText = "float4 Input; float4 main(float4 p : SV_Position) : SV_Target { return Input; }";
+    char const* const textureText = "Texture2D<float4> t : register(t0);"
+                                    " float4 main(float4 p : SV_Position) : SV_Target { return t.Load(int3(0, 0, 0)); }";
+    auto compile = [](char const* text, char const* profile) {
+        ComPtr<ID3DBlob> code, errors;
+        Hr(D3DCompile(text, std::strlen(text), nullptr, nullptr, nullptr, "main", profile, 0, 0, &code, &errors), "compile");
+        return code;
+    };
+    ComPtr<ID3DBlob> const vsCode = compile(vsText, "vs_5_0"), colourCode = compile(colourText, "ps_5_0"),
+                           textureCode = compile(textureText, "ps_5_0");
+    ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11PixelShader> colourPs, texturePs;
+    Hr(device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), nullptr, &vs), "create VS");
+    Hr(device->CreatePixelShader(colourCode->GetBufferPointer(), colourCode->GetBufferSize(), nullptr, &colourPs), "create PS");
+    Hr(device->CreatePixelShader(textureCode->GetBufferPointer(), textureCode->GetBufferSize(), nullptr, &texturePs), "create PS");
+
+    D3D11_BUFFER_DESC cbDesc{};
+    cbDesc.ByteWidth = 16;
+    cbDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    ComPtr<ID3D11Buffer> cb;
+    Hr(device->CreateBuffer(&cbDesc, nullptr, &cb), "create constant buffer");
+
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = td.Height = td.MipLevels = td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+    td.SampleDesc.Count = 1;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET;
+    ComPtr<ID3D11Texture2D> out1, out2, middle;
+    ComPtr<ID3D11RenderTargetView> out1View, out2View, middleView;
+    ComPtr<ID3D11ShaderResourceView> middleRead;
+    Hr(device->CreateTexture2D(&td, nullptr, &out1), "create target");
+    Hr(device->CreateTexture2D(&td, nullptr, &out2), "create target");
+    td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    Hr(device->CreateTexture2D(&td, nullptr, &middle), "create target");
+    Hr(device->CreateRenderTargetView(out1.Get(), nullptr, &out1View), "create RTV");
+    Hr(device->CreateRenderTargetView(out2.Get(), nullptr, &out2View), "create RTV");
+    Hr(device->CreateRenderTargetView(middle.Get(), nullptr, &middleView), "create RTV");
+    Hr(device->CreateShaderResourceView(middle.Get(), nullptr, &middleRead), "create SRV");
+    auto readPixel = [&](ID3D11Texture2D* target) {
+        D3D11_TEXTURE2D_DESC sd = td;
+        sd.Usage = D3D11_USAGE_STAGING;
+        sd.BindFlags = 0;
+        sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        ComPtr<ID3D11Texture2D> staging;
+        Hr(device->CreateTexture2D(&sd, nullptr, &staging), "create pixel readback");
+        context->CopyResource(staging.Get(), target);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        Hr(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped), "map pixel");
+        std::array<float, 4> px{};
+        std::memcpy(px.data(), mapped.pData, sizeof(px));
+        context->Unmap(staging.Get(), 0);
+        return px;
+    };
+
+    float const c1[4] = {0.25f, 0.5f, 0.75f, 1.0f};
+    float const c2[4] = {0.9f, 0.1f, 0.3f, 0.6f};
+    D3D11_VIEWPORT const vp{0, 0, 1, 1, 0, 1};
+    std::uint64_t calls[2]{};
+    for (int elide = 0; elide < 2; ++elide) {
+        replay::SetElide(elide != 0);
+        (void)replay::TakeStats();
+        ID3D11ShaderResourceView* const noView = nullptr;
+        context->PSSetShaderResources(0, 1, &noView);
+        replay::BeginRecording(0);
+        replay::MarkTail();
+        // c1 into the middle texture, then read into out1.
+        context->OMSetRenderTargets(1, middleView.GetAddressOf(), nullptr);
+        context->RSSetViewports(1, &vp);
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context->IASetInputLayout(nullptr);
+        context->VSSetShader(vs.Get(), nullptr, 0);
+        context->PSSetShader(colourPs.Get(), nullptr, 0);
+        context->PSSetConstantBuffers(0, 1, cb.GetAddressOf());
+        context->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+        context->OMSetDepthStencilState(nullptr, 0);
+        context->UpdateSubresource(cb.Get(), 0, nullptr, c1, 0, 0);
+        context->Draw(3, 0);
+        context->OMSetRenderTargets(1, out1View.GetAddressOf(), nullptr);
+        context->PSSetShader(texturePs.Get(), nullptr, 0);
+        context->PSSetShaderResources(0, 1, middleRead.GetAddressOf());
+        context->Draw(3, 0);
+        // The same state again, as an engine sets it per draw: eight repeats.
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context->IASetInputLayout(nullptr);
+        context->VSSetShader(vs.Get(), nullptr, 0);
+        context->PSSetShader(texturePs.Get(), nullptr, 0);
+        context->PSSetShaderResources(0, 1, middleRead.GetAddressOf());
+        context->PSSetConstantBuffers(0, 1, cb.GetAddressOf());
+        context->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+        context->OMSetDepthStencilState(nullptr, 0);
+        context->Draw(3, 0);
+        // c2 into the middle texture (a target again: the runtime unbinds its view from slot 0), then read into out2.
+        context->OMSetRenderTargets(1, middleView.GetAddressOf(), nullptr);
+        context->PSSetShader(colourPs.Get(), nullptr, 0);
+        context->PSSetConstantBuffers(0, 1, cb.GetAddressOf());   // a repeat: left out, the upload below still recorded
+        context->UpdateSubresource(cb.Get(), 0, nullptr, c2, 0, 0);
+        context->Draw(3, 0);
+        context->OMSetRenderTargets(1, out2View.GetAddressOf(), nullptr);
+        context->PSSetShader(texturePs.Get(), nullptr, 0);
+        context->PSSetShaderResources(0, 1, middleRead.GetAddressOf());   // the same view as before: must be recorded
+        context->Draw(3, 0);
+        replay::EndRecording();
+
+        float const zero[4]{};
+        context->ClearRenderTargetView(out1View.Get(), zero);
+        context->ClearRenderTargetView(out2View.Get(), zero);
+        context->ClearRenderTargetView(middleView.Get(), zero);
+        context->PSSetShaderResources(0, 1, &noView);
+        ReplayRecorded();
+        replay::Stats const stats = replay::TakeStats();
+        calls[elide] = stats.recordedCalls;
+        std::array<float, 4> const got1 = readPixel(out1.Get()), got2 = readPixel(out2.Get());
+        std::cout << "elision " << (elide != 0 ? "on" : "off") << ": " << stats.recordedCalls << " calls recorded, "
+                  << stats.elided << " left out; out1 " << got1[0] << " " << got1[1] << ", out2 " << got2[0] << " " << got2[1] << "\n";
+        for (int k = 0; k < 4; ++k) {
+            Check(std::fabs(got1[k] - c1[k]) < 1e-5f, "the replay's first read of the middle texture");
+            Check(std::fabs(got2[k] - c2[k]) < 1e-5f, "the replay's second read of the middle texture (its view re-bound)");
+        }
+        Check(elide != 0 ? stats.elided == 9 : stats.elided == 0, "the repeats left out: eight, and the constant buffer");
+        replay::OnPresentEnd();
+    }
+    Check(calls[1] + 9 == calls[0], "the recording is shorter by the repeats");
+    replay::SetElide(false);
+    std::cout << "PASS: repeated state sets left out of the recording, the replay's pixels unchanged\n";
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -383,6 +515,7 @@ int main(int argc, char** argv) {
         Counters(device.Get(), context.Get());
         ScreenMatrices(device.Get(), context.Get(), false);
         ScreenMatrices(device.Get(), context.Get(), true);
+        Elision(device.Get(), context.Get());
         std::cout << (hardware ? "Hardware" : "WARP") << " replay checks passed\n";
         return 0;
     } catch (std::exception const& e) {
