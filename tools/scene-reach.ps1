@@ -279,7 +279,7 @@ function Stream-In([string]$pkg) {
 $script:BodyBase = $null
 function Ensure-BodyBase {
     if ($Game -eq 'LE1') { return }
-    $known = { param($t) $t -match '"known": true' }
+    $known = { param($t) $t -match '"known": true(?!, "provisional": true)' }   # a provisional base (a scene's frozen pose) is not learned
     $s = Console-Line 'mevr body base status'
     if (& $known $s) { $script:BodyBase = 'known'; return }
     if ($s -notmatch '"on": true') { $script:BodyBase = 'off'; return }

@@ -83,6 +83,11 @@ struct Entry {
     bool borrowed = false;          // e.base is a borrowed one (learning goes on)
     std::optional<bp::Base> borrowing;  // parsed, waiting for this mesh's offsets
     std::string borrowFrom;
+    // In a scene with no base of its own and none to borrow (a fresh install: ME2's Lazarus and ME3's Earth scenes come before the
+    // first holstered stand; the night of 2026-12-05): one still frame of the scene's own pose, frozen as a provisional base (never
+    // saved; learning goes on, `borrowed` set), so the game's idle stops playing on the chest (research/76, T55).
+    ik::StillPose provisionalLearner{kLearn};
+    bool provisional = false;
 };
 
 struct State {
@@ -104,6 +109,7 @@ struct State {
     bool loggedOn = false;
     bool traversalOn = true;      // `mevr body base traversal on|off` (off: the broken run)
     bool borrowOn = true;         // `mevr body base borrow on|off` (off: the broken run, research/76 section 14)
+    bool provisionalOn = true;    // `mevr body base provisional on|off` (off: the broken run: the scene's idle with no base)
     bool lastTraversal = false;   // the last fill was a traversal move's (logged at each change)
     std::uint64_t traversalTicks = 0;
     std::uint64_t seatedTicks = 0;
@@ -702,7 +708,28 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& s, Inputs const& 
     if (!e.known || e.borrowed) {
         if (!learnable) {
             e.learner.Reset();
-            if (!e.known) {
+            if (!e.known && !e.borrowing && in.scene && in.firstPerson && g.provisionalOn) {
+                // Nothing saved or borrowable, and a scene: its own pose frozen once it holds still (or as it stands after the
+                // learner's 3 s), until a base is learned.
+                request.basePose.capture = true;
+                g.lastWhy = "a scene with no base: freezing the scene's own pose";
+                if (fresh) {
+                    ik::StillPose::State const st = e.provisionalLearner.Feed(Subset(capture.base, e.feed), in.deltaSeconds);
+                    if (st == ik::StillPose::State::Still || st == ik::StillPose::State::TimedOut) {
+                        e.base = capture.base;
+                        e.known = true;
+                        e.borrowed = true;  // learning goes on; a learned base replaces it
+                        e.provisional = true;
+                        e.provisionalLearner.Reset();
+                        e.source = std::format("provisional: the scene's own pose frozen ({}; nothing saved or borrowable), until a base "
+                            "is learned", st == ik::StillPose::State::Still ? "a still frame" : "the frame after 3 s");
+                        log::Info("body base: Shepard's body posed from its base pose ({}: {})", e.source,
+                            e.key.empty() ? "a mesh built at run time" : e.key);
+                    }
+                }
+                if (!e.known) return;
+            } else if (!e.known) {
+                e.provisionalLearner.Reset();
                 g.lastWhy = e.borrowing ? "borrowing a saved base: waiting for this mesh's offsets"
                                         : "learning: waiting for the player to stand still, holstered, not crouched";
                 request.basePose.capture = e.borrowing.has_value();
@@ -716,6 +743,7 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& s, Inputs const& 
                 if (st == ik::StillPose::State::Still) {
                     e.base = capture.base;
                     e.borrowed = false;
+                    e.provisional = false;
                     Save(e, s);
                     Known(e, s, std::format("learned from the idle, {} frames still", e.learner.StillFrames()));
                     e.learner.Reset();
@@ -884,6 +912,24 @@ std::string Command(std::string const& args) {
             ? "borrows a saved one of the same skeleton until its own is learned (the rule)"
             : "has none until its own is learned (the broken run)");
     }
+    if (sub == "provisional") {
+        std::string v;
+        words >> v;
+        if (v == "on" || v == "off") {
+            g.provisionalOn = v == "on";
+            for (auto& [asset, e] : g.entries) {
+                if (!g.provisionalOn && e.provisional) {
+                    e.known = false;  // the broken run: no base until one is learned
+                    e.borrowed = false;
+                    e.provisional = false;
+                }
+                e.provisionalLearner.Reset();
+            }
+        }
+        return std::format("body base: a scene with no base saved or borrowable {}", g.provisionalOn
+            ? "freezes the scene's own pose until one is learned (the rule)"
+            : "plays the game's idle (the broken run)");
+    }
     if (sub == "relearn") {
         for (auto& [asset, e] : g.entries) {
             e.known = false;
@@ -893,13 +939,15 @@ std::string Command(std::string const& args) {
             e.borrowing.reset();
             e.grips.clear();
             e.learner.Reset();
+            e.provisional = false;
+            e.provisionalLearner.Reset();
         }
         return "body base: learning again (stand still, holstered)";
     }
     if (sub.empty() || sub == "status") {
         return "body base: " + StatusJson();
     }
-    return "mevr body base [on|off|auto|status|relearn|legs animation|base|steps|steps [reset]|traversal on|off|borrow on|off]";
+    return "mevr body base [on|off|auto|status|relearn|legs animation|base|steps|steps [reset]|traversal on|off|borrow on|off|provisional on|off]";
 }
 
 std::string StatusJson() {
@@ -907,8 +955,8 @@ std::string StatusJson() {
     std::string entries;
     for (auto const& [asset, e] : g.entries) {
         if (!entries.empty()) entries += ", ";
-        entries += std::format("{{\"mesh\": {}, \"known\": {}, \"source\": {}, \"grips\": {}}}", tr::JsonString(e.key), e.known ? "true" : "false",
-            tr::JsonString(e.source), e.grips.size());
+        entries += std::format("{{\"mesh\": {}, \"known\": {}, \"provisional\": {}, \"source\": {}, \"grips\": {}}}", tr::JsonString(e.key),
+            e.known ? "true" : "false", e.provisional ? "true" : "false", tr::JsonString(e.source), e.grips.size());
     }
     auto const sample = engine::bone_pose::LatestBase();
     return std::format("{{\"on\": {}, \"movingLegs\": {}, \"clip\": {}, \"applied\": {}, \"why\": {}, \"speed\": {}, \"weights\": "
