@@ -60,7 +60,8 @@ param(
     [string]$BuildDir = '',
     [switch]$Plan,
     [string]$Report = '',
-    [string[]]$Setup = @()   # ME2/ME3: console lines before each scene (scene-reach.ps1 -Setup: a lever measured in this run only)
+    [string[]]$Setup = @(),  # ME2/ME3: console lines before each scene (scene-reach.ps1 -Setup: a lever measured in this run only)
+    [switch]$Spawn           # ME2/ME3: Shepard set 1 m outside the scene's zone and walked in (scene-reach.ps1 -Spawn)
 )
 $ErrorActionPreference = 'Continue'   # a native command's stderr under Stop ends the run (sequel-conversation-audit.ps1's note)
 $tools = $PSScriptRoot
@@ -150,6 +151,7 @@ function Play-Sequel([string]$g) {
                 if ($Eyes) { $sr.EyeBurst = $true }
                 if ($AllPlays) { $sr.AllPlays = $true }
                 if ($Setup.Count) { $sr.Setup = $Setup }
+                if ($Spawn) { $sr.Spawn = $true }
                 try { & (Join-Path $tools 'scene-reach.ps1') @sr 2>&1 | ForEach-Object { Write-Host $_ } } catch { Say "${g}: ${key}: $($_.Exception.Message)" }
                 $todo.RemoveAt(0)
                 $meta.played += $key

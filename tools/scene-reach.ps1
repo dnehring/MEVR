@@ -34,6 +34,10 @@
 # -EyeBurst   passed to conversation-walk.ps1: a burst of eye snapshots at the scene's first wheel, judged by tools/eye-pair-check.py.
 # -Setup <console lines>  sent before each scene's walk up (a lever measured in this run only: 'mevr convo noplace presence',
 #            'mevr convo watch on'); the overrides are the game process's, so the stretch's restart drops them. Recorded as `setup`.
+# -Spawn     a player's arrival instead of the route's walk (research/119): Shepard set 1 m outside the zone that starts the scene
+#            (a touch: the trigger volume's box from `mevr convo zone`, entered from the route's last leg; a use: 1 m behind where a
+#            player stands to press A), then walked in; the start is still the player's (the trigger, A), the fired start the fallback.
+#            Recorded as `spawn`.
 # -NearScene  for a test that needs the scene held in the world: the player walks up to the scene's people (the stage, else the owner)
 #            and its start is fired there, not at its point of use; each route prints its `presence at the opening` (the owner farther
 #            than worldAbsentM, 15 m, plays it on the 3D screen: research/110 section 11.2).
@@ -70,7 +74,8 @@ param(
     [double]$ApproachM = 0,
     [string]$RunId = '',
     [switch]$EyeBurst,
-    [string[]]$Setup = @()
+    [string[]]$Setup = @(),
+    [switch]$Spawn
 )
 $ErrorActionPreference = 'Continue'   # a native command's stderr under Stop ends the run (sequel-conversation-audit.ps1's note)
 $tools = $PSScriptRoot
@@ -306,6 +311,49 @@ function Player-At {
     return $null
 }
 
+function Zone-Spawn($r, $path) {
+    # -Spawn (research/119, the owner's ask 2026-12-05): Shepard set 1 m outside the zone that starts the scene, facing it, and walked
+    # in as a player arrives, instead of the route's long walk (approach-blocked) or a fired start. A touch: the trigger volume's box
+    # (`mevr convo zone`), entered from the side the route's last leg comes from; a use: 1 m behind where a player stands to press A.
+    # The lines for conversation-walk's -Before, or $null (no place to start from: the route's own walk then).
+    if (-not $r.use) { return $null }
+    $u = @([double]$r.use[0], [double]$r.use[1], [double]$r.use[2])
+    $s = @([double]$r.stand[0], [double]$r.stand[1], [double]$r.stand[2])
+    $from = if ($path.Count -ge 2) { $path[$path.Count - 2] } else { $null }
+    if ($r.method -eq 'touch') {
+        $z = Console-Line ("mevr convo zone {0:0} {1:0} {2:0}" -f $u[0], $u[1], $u[2])
+        $j = $null
+        if ($z -match '(\{.*\})') { try { $j = $Matches[1] | ConvertFrom-Json } catch { $j = $null } }
+        if (-not $j -or -not $j.zone) { Write-Host "spawn: no zone at the trigger ($z)"; return $null }
+        $o = @([double]$j.origin[0], [double]$j.origin[1]); $e = @([double]$j.extent[0], [double]$j.extent[1])
+        # The way in: from the route's last leg (the floor a player walks up on), else from where the stand is, else from the player.
+        $src = if ($from) { $from } elseif ([Math]::Abs($s[0] - $o[0]) + [Math]::Abs($s[1] - $o[1]) -gt 50) { $s } else { Player-At }
+        if (-not $src) { return $null }
+        $dx = $src[0] - $o[0]; $dy = $src[1] - $o[1]; $len = [Math]::Sqrt($dx * $dx + $dy * $dy)
+        if ($len -lt 1) { $dx = 1; $dy = 0; $len = 1 }
+        $dx /= $len; $dy /= $len
+        # Where the ray from the box's centre leaves it, then 1 m on.
+        $t = [Math]::Min($(if ([Math]::Abs($dx) -gt 1e-6) { $e[0] / [Math]::Abs($dx) } else { 1e9 }), $(if ([Math]::Abs($dy) -gt 1e-6) { $e[1] / [Math]::Abs($dy) } else { 1e9 }))
+        $spawn = @(($o[0] + $dx * ($t + 100)), ($o[1] + $dy * ($t + 100)))
+        $inside = @(($o[0] + $dx * [Math]::Max(0, $t - 100)), ($o[1] + $dy * [Math]::Max(0, $t - 100)))
+        $floor = $s[2]
+        Write-Host ("spawn: {0} ({1:0}x{2:0} units), Shepard 1 m outside at ({3:0}, {4:0}), walked 1 m into it" -f ($j.zone -split ' ')[-1], (2 * $e[0]), (2 * $e[1]), $spawn[0], $spawn[1])
+        return @('mevr instances SFXGame.SFXPawn_Player TheWorld', ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $spawn[0], $spawn[1], ($floor + 40)), 'sleep:2',
+            ("faceat:{0:0},{1:0}" -f $o[0], $o[1]), ("walk:{0:0},{1:0},40" -f $inside[0], $inside[1]))
+    }
+    # A use: 1 m behind the place a player stands to press A, then the step up to it, facing what is used.
+    $dx = $s[0] - $u[0]; $dy = $s[1] - $u[1]; $len = [Math]::Sqrt($dx * $dx + $dy * $dy)
+    if ($len -lt 1) {
+        if (-not $from) { return $null }
+        $dx = $from[0] - $u[0]; $dy = $from[1] - $u[1]; $len = [Math]::Max(1, [Math]::Sqrt($dx * $dx + $dy * $dy))
+    }
+    $dx /= $len; $dy /= $len
+    $spawn = @(($s[0] + $dx * 100), ($s[1] + $dy * 100))
+    Write-Host ("spawn: Shepard 1 m behind the place to use it, at ({0:0}, {1:0})" -f $spawn[0], $spawn[1])
+    return @('mevr instances SFXGame.SFXPawn_Player TheWorld', ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $spawn[0], $spawn[1], ($s[2] + 40)), 'sleep:2',
+        ("walk:{0:0},{1:0},40" -f $s[0], $s[1]), ("faceat:{0:0},{1:0}" -f $u[0], $u[1]))
+}
+
 function Learn-Arrival($a, $chunks) {
     if ($chunks.visible.Count -eq 0) { return }   # the console didn't answer: nothing measured
     $seen = @{}
@@ -434,6 +482,8 @@ function Play-Route($r) {
         $before += ("walk:{0:0},{1:0},{2}" -f $path[$i][0], $path[$i][1], $within)
     }
     $before += $(if ($r.use) { "faceat:{0:0},{1:0}" -f $r.use[0], $r.use[1] } else { "face:{0}" -f $r.face })
+    $spawned = $null
+    if ($Spawn) { $spawned = Zone-Spawn $r $path; if ($spawned) { $before = @($Setup) + @($spawned) } }
     Write-Host ("approach: {0} m from {1} ({2}), {3} waypoints{4}" -f $r.approach.lengthM, $r.approach.from, $r.approach.fromClass, ($path.Count - 1),
         $(if ($r.approach.from -eq 'here') { ', no teleport' } else { '' }))
     $since = Get-Date
@@ -455,7 +505,7 @@ function Play-Route($r) {
     $walked = @($reach.walks)
     $stuck = @($walked | Where-Object { -not $_.arrived })
     $extra = @{ folder = $folder.Name; session = (Split-Path $open.session -Leaf); walks = $walked.Count; walksStuck = $stuck.Count;
-        engage = $r.engage; engageHow = $r.engageHow;
+        engage = $r.engage; engageHow = $r.engageHow; spawn = [bool]$spawned;
         attempts = @($reach.attempts | ForEach-Object { "$($_.start -replace '^fire:Engine\.SequenceOp:', 'fire:'): $(if ($_.began) { 'began ' + $_.conversation } else { 'nothing' })" }) }
     if ($reach.began -and $reach.rightScene) {
         $extra.outcome = 'started'

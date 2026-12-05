@@ -4558,6 +4558,57 @@ std::string StartAtConsole(std::string_view rest) {
 }
 } // namespace
 
+// `mevr convo zone <x> <y> <z> [Package.Class]` (the test runner's way into a scene, research/119: Shepard set 1 m outside the zone
+// that starts it and walked in, as a player arrives, instead of a long scripted walk or the start fired directly): the volume
+// (Engine.Volume, or the class named) nearest the point, by the distance from the point to its box (0 inside), within 20 m, as JSON:
+// its name, its collision component's box (the bounds' origin and extent, world space, axis-aligned) and how far the point is. Reads
+// only.
+ue3::FieldRef gCollisionComponent{"Engine.Actor", "CollisionComponent", ue3::kEveryGame};
+ue3::FieldRef gPrimBounds{"Engine.PrimitiveComponent", "Bounds", ue3::kEveryGame};
+ue3::FieldRef gBoundsOrigin{gPrimBounds, "Origin"};
+ue3::FieldRef gBoundsExtent{gPrimBounds, "BoxExtent"};
+
+std::string ZoneConsole(std::string const& rest) {
+    std::istringstream words(rest);
+    double x = 0.0, y = 0.0, z = 0.0;
+    std::string clsPath;
+    if (!(words >> x >> y >> z)) return "usage: mevr convo zone <x> <y> <z> [Package.Class] (the volume nearest the point)";
+    words >> clsPath;
+    if (clsPath.empty()) clsPath = "Engine.Volume";
+    ue3::Reflection& r = ue3::runtime::Get();
+    ue3::Class* const cls = r.FindClass(clsPath);
+    if (cls == nullptr) return std::format("{{\"zone\": null, \"why\": \"no class {}\"}}", JsonText(clsPath));
+    ue3::Object* const controller = player::Controller();
+    ue3::Object* const world = controller != nullptr ? gActorWorldInfo.Read<ue3::Object*>(controller).value_or(nullptr) : nullptr;
+    ue3::Object* best = nullptr;
+    ue3::Vector bestOrigin{}, bestExtent{};
+    double bestD = 2000.0;
+    int seen = 0;
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+        ue3::Object* const o = r.ObjectAt(i);
+        if (o == nullptr || !r.IsAlive(o) || !r.IsA(o, cls)) continue;
+        if (world != nullptr && gActorWorldInfo.Read<ue3::Object*>(o).value_or(nullptr) != world) continue;  // (no class defaults)
+        ue3::Object* const comp = gCollisionComponent.Read<ue3::Object*>(o).value_or(nullptr);
+        void const* const bounds = comp != nullptr && r.IsAlive(comp) ? gPrimBounds.Address(comp) : nullptr;
+        auto const origin = bounds != nullptr ? gBoundsOrigin.Read<ue3::Vector>(bounds) : std::nullopt;
+        auto const extent = bounds != nullptr ? gBoundsExtent.Read<ue3::Vector>(bounds) : std::nullopt;
+        if (!origin || !extent) continue;
+        ++seen;
+        double const dx = std::max(0.0, std::abs(x - origin->x) - extent->x);
+        double const dy = std::max(0.0, std::abs(y - origin->y) - extent->y);
+        double const dz = std::max(0.0, std::abs(z - origin->z) - extent->z);
+        double const d = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (d < bestD) best = o, bestD = d, bestOrigin = *origin, bestExtent = *extent;
+    }
+    if (best == nullptr) {
+        return std::format("{{\"zone\": null, \"why\": \"none within 20 m of ({:.0f}, {:.0f}, {:.0f}) ({} {} with bounds)\"}}", x, y, z, seen,
+            JsonText(clsPath));
+    }
+    return std::format("{{\"zone\": \"{}\", \"origin\": [{:.0f}, {:.0f}, {:.0f}], \"extent\": [{:.0f}, {:.0f}, {:.0f}], "
+                       "\"fromPointUnits\": {:.0f}}}",
+        JsonText(r.FullName(best)), bestOrigin.x, bestOrigin.y, bestOrigin.z, bestExtent.x, bestExtent.y, bestExtent.z, bestD);
+}
+
 std::string Console(std::string_view args) {
     std::string a(args);
     a.erase(0, a.find_first_not_of(' '));
@@ -4645,6 +4696,7 @@ std::string Console(std::string_view args) {
             gSettings.vantage ? "is a walk to a place in sight of the scene's people, the floor marker on it" : "stays a cut",
             gC.vantages, gC.vantages == 1 ? "" : "s", gC.vantagesNone);
     }
+    if (a.rfind("zone", 0) == 0) return ZoneConsole(a.substr(4));
     if (a.rfind("watch", 0) == 0) {
         // `mevr convo watch on|off|auto`: a cutscene with no track for Shepard watched in first person ([Cinematics] worldWatch).
         std::string v = a.substr(5);
