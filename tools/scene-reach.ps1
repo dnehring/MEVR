@@ -321,7 +321,10 @@ function Zone-Spawn($r, $path) {
     $s = @([double]$r.stand[0], [double]$r.stand[1], [double]$r.stand[2])
     $from = if ($path.Count -ge 2) { $path[$path.Count - 2] } else { $null }
     if ($r.method -eq 'touch') {
-        $z = Console-Line ("mevr convo zone {0:0} {1:0} {2:0}" -f $u[0], $u[1], $u[2])
+        # The trigger's own class (the route's useClass): any Volume would also find the level's streaming volume around it
+        # (BioTriggerStream, 1650x2000 units at ProCer's tutorial, 2026-12-05).
+        $cls = if ($r.useClass) { " $($r.useClass)" } else { '' }
+        $z = Console-Line ("mevr convo zone {0:0} {1:0} {2:0}{3}" -f $u[0], $u[1], $u[2], $cls)
         $j = $null
         if ($z -match '(\{.*\})') { try { $j = $Matches[1] | ConvertFrom-Json } catch { $j = $null } }
         if (-not $j -or -not $j.zone) { Write-Host "spawn: no zone at the trigger ($z)"; return $null }

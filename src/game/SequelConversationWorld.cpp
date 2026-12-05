@@ -4598,7 +4598,11 @@ std::string ZoneConsole(std::string const& rest) {
         double const dy = std::max(0.0, std::abs(y - origin->y) - extent->y);
         double const dz = std::max(0.0, std::abs(z - origin->z) - extent->z);
         double const d = std::sqrt(dx * dx + dy * dy + dz * dz);
-        if (d < bestD) best = o, bestD = d, bestOrigin = *origin, bestExtent = *extent;
+        // Nearest first; among those as near (the point inside both), the smallest: a level-wide volume of the same class contains
+        // the scene's trigger (BioTriggerVolume_13 of 13560x25320 units around the Citadel's taligarrus trigger, 2026-12-05).
+        double const area = extent->x * extent->y;
+        bool const asNear = best != nullptr && std::abs(d - bestD) <= 1.0;
+        if (asNear ? area < bestExtent.x * bestExtent.y : d < bestD) best = o, bestD = d, bestOrigin = *origin, bestExtent = *extent;
     }
     if (best == nullptr) {
         return std::format("{{\"zone\": null, \"why\": \"none within 20 m of ({:.0f}, {:.0f}, {:.0f}) ({} {} with bounds)\"}}", x, y, z, seen,
