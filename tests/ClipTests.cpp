@@ -137,12 +137,42 @@ void TestArcTurn() {
     CHECK(tiny.has_value() && tiny->turnRadiusUnits == 0.0);
 }
 
+// The stride's phase (loop.footfall): 0 at the left foot's mid-stance, one cycle per `cycles` of the loop, and back.
+void TestGaitPhase() {
+    std::string error;
+    auto withFeet = [](char const* feet) {
+        std::string text = MakeClip(10, 2, 8);  // a loop of 6 frames at 20 fps: 0.3 s
+        std::size_t const at = text.find("}, \"retarget\"");
+        return text.insert(at, std::string(", \"footfall\": ") + feet);
+    };
+    auto const one = clip::Load(*json::Parse(withFeet(R"({"left": 1.5, "right": 4.5, "cycles": 1})")), &error);
+    CHECK(one.has_value() && one->HasPhase() && one->cycles == 1);
+    if (one) {
+        CHECK(std::abs(clip::GaitPhase(*one, 1.5 / 20.0)) < 1e-9);
+        CHECK(std::abs(clip::GaitPhase(*one, 4.5 / 20.0) - 0.5) < 1e-9);
+        CHECK(std::abs(clip::GaitPhase(*one, 0.0) - 0.75) < 1e-9);               // before the footfall: the cycle's end
+        CHECK(std::abs(clip::GaitPhase(*one, 1.5 / 20.0 + 0.3) ) < 1e-9);         // a loop later
+        CHECK(std::abs(clip::SecondsAtPhase(*one, 0.5) - 4.5 / 20.0) < 1e-9);
+        CHECK(std::abs(clip::SecondsAtPhase(*one, 0.75) - 0.0) < 1e-9);          // wrapped into the loop
+        for (double p : {0.0, 0.1, 0.49, 0.9}) CHECK(std::abs(clip::GaitPhase(*one, clip::SecondsAtPhase(*one, p)) - p) < 1e-9);
+    }
+    auto const two = clip::Load(*json::Parse(withFeet(R"({"left": 0.5, "cycles": 2})")), &error);
+    CHECK(two.has_value() && two->cycles == 2);
+    if (two) {
+        CHECK(std::abs(clip::GaitPhase(*two, 3.5 / 20.0)) < 1e-9);  // a cycle is 3 frames
+        CHECK(std::abs(clip::SecondsAtPhase(*two, 0.5) - 2.0 / 20.0) < 1e-9);
+    }
+    auto const none = clip::Load(*json::Parse(MakeClip(10, 2, 8)), &error);
+    CHECK(none.has_value() && !none->HasPhase() && clip::GaitPhase(*none, 0.1) == 0.0 && clip::SecondsAtPhase(*none, 0.5) == 0.0);
+}
+
 } // namespace
 
 int RunClipTests() {
     TestLoadAndSample();
     TestRefusals();
     TestArcTurn();
+    TestGaitPhase();
     std::printf("clip tests: %d failure(s)\n", gFailures);
     return gFailures;
 }

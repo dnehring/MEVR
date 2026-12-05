@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -35,6 +36,9 @@ std::shared_ptr<ik::clip::Clip const> gFromClip;
 double gFromSeconds = 0.0;
 std::vector<int> gFromIndex;
 double gBlendLeft = 0.0;
+// Release: the clip's weight fading to the game's pose over kBlendS, then Stop.
+bool gReleasing = false;
+double gReleaseLeft = 0.0;
 LARGE_INTEGER gLastCall{};
 std::atomic<bool> gBroken{false};
 Stats gStats;
@@ -86,7 +90,7 @@ Binding const* Bind(ue3::Object* body) {
     int const count = skeleton::RefBoneCount(body);
     auto it = gBindings.find(body);
     if (it != gBindings.end() && it->second.boneCount == count) {
-        return &it->second;  // one body played at a time, the cache cleared by every Play
+        return &it->second;  // one body played at a time; cleared by a Play of other bones or on another body
     }
     auto const skel = skeleton::ReadRefSkeleton(body);
     if (!skel || count <= 0 || static_cast<int>(skel->names.size()) != count || count > kMaxBones) {
@@ -111,13 +115,20 @@ Binding const* Bind(ue3::Object* body) {
     return &gBindings.insert_or_assign(body, std::move(b)).first->second;
 }
 
+double Smoothstep(double x) {
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3.0 - 2.0 * x);
+}
+
 } // namespace
 
-void Play(ue3::Object* body, std::shared_ptr<ik::clip::Clip const> clip, double rate) {
+void Play(ue3::Object* body, std::shared_ptr<ik::clip::Clip const> clip, double rate, double startSeconds) {
     // A new clip blends in over kBlendS from what the body showed: the clip playing before on the same body, else the game's
     // own animation. A clip that started at once snapped the whole pose in one frame, and the hair simulation took the head's
-    // jump as a kick (the owner, 2026-11-19: the hair "re-triggers" when the animation restarts).
-    if (body != nullptr && body == gBody && gClip != nullptr && clip != nullptr) {
+    // jump as a kick (the owner, 2026-11-19: the hair "re-triggers" when the animation restarts). A clip half faded out
+    // (Release) shows mostly the game's pose: from there.
+    bool const fromClip = !gReleasing || Smoothstep(gReleaseLeft / kBlendS) >= 0.5;
+    if (body != nullptr && body == gBody && gClip != nullptr && clip != nullptr && fromClip) {
         gFromClip = gClip;
         gFromSeconds = gSeconds;
         gFromIndex.assign(clip->bones.size(), -1);
@@ -130,12 +141,18 @@ void Play(ue3::Object* body, std::shared_ptr<ik::clip::Clip const> clip, double 
         gFromIndex.clear();
     }
     gBlendLeft = kBlendS;
+    gReleasing = false;
+    gReleaseLeft = 0.0;
+    // The binding maps the clip's bones onto the body's: kept across a switch between clips of one retarget (the movement
+    // driver's runs), rebuilt for another body or other bones.
+    if (body != gBody || gClip == nullptr || clip == nullptr || gClip->bones != clip->bones) {
+        gBindings.clear();
+    }
     gBody = body;
     gClip = std::move(clip);
     gRate = rate;
-    gSeconds = 0.0;
+    gSeconds = std::isfinite(startSeconds) ? startSeconds : 0.0;
     gLastCall = {};
-    gBindings.clear();
     gStats = {};
     gStats.body = body;
     gStats.clip = gClip != nullptr ? gClip->name : std::string();
@@ -158,7 +175,23 @@ void Stop() {
     gClip.reset();
     gFromClip.reset();
     gBlendLeft = 0.0;
+    gReleasing = false;
+    gReleaseLeft = 0.0;
     gBindings.clear();
+}
+
+void Release() {
+    if (gClip == nullptr || gReleasing) {
+        return;
+    }
+    gReleasing = true;
+    gReleaseLeft = kBlendS;
+}
+
+void SetRate(double rate) {
+    if (std::isfinite(rate)) {
+        gRate = rate;
+    }
 }
 
 bool Wants(ue3::Object const* component) {
@@ -183,12 +216,20 @@ void AfterPose(ue3::Object* component, float deltaTime) {
     double const advance = std::clamp(dt, 0.0, 0.1) * gRate * gTimeScale;
     gSeconds += advance;
     gStats.seconds = gSeconds;
-    // The blend's weight: smoothstep over kBlendS of the clip's own time (slowed with it).
+    // The blend's weight: smoothstep over kBlendS of the clip's own time (slowed with it); a release fades it back out.
     double weight = 1.0;
     if (gBlendLeft > 0.0) {
         gBlendLeft = std::max(0.0, gBlendLeft - std::clamp(dt, 0.0, 0.1) * gTimeScale);
-        double const x = 1.0 - gBlendLeft / kBlendS;
-        weight = x * x * (3.0 - 2.0 * x);
+        weight = Smoothstep(1.0 - gBlendLeft / kBlendS);
+    }
+    if (gReleasing) {
+        gReleaseLeft = std::max(0.0, gReleaseLeft - std::clamp(dt, 0.0, 0.1) * gTimeScale);
+        if (gReleaseLeft <= 0.0) {
+            Stop();  // faded out: the game's pose as it composed it
+            return;
+        }
+        weight *= Smoothstep(gReleaseLeft / kBlendS);
+        gFromClip.reset();  // fading to the game's pose, not to a clip before
     }
 
     Binding const* const binding = Bind(component);
@@ -222,7 +263,9 @@ void AfterPose(ue3::Object* component, float deltaTime) {
     ik::clip::Sample sample = ik::clip::At(*gClip, gSeconds);
     std::optional<ik::clip::Sample> from;
     if (weight < 1.0 && gFromClip != nullptr) {
-        gFromSeconds += advance;
+        // The clip before kept at this one's point of the stride while it fades (both feet land together), else run on.
+        gFromSeconds = gFromClip->HasPhase() && gClip->HasPhase()
+            ? ik::clip::SecondsAtPhase(*gFromClip, ik::clip::GaitPhase(*gClip, gSeconds)) : gFromSeconds + advance;
         from = ik::clip::At(*gFromClip, gFromSeconds);
     }
     for (std::size_t k = 0; k < binding->mapped.size(); ++k) {
@@ -270,6 +313,8 @@ void AfterPose(ue3::Object* component, float deltaTime) {
 Stats GetStats() {
     Stats s = gStats;
     s.broken = gBroken.load();
+    s.releasing = gReleasing;
+    s.rate = gRate;
     return s;
 }
 

@@ -373,12 +373,14 @@ set(MEVR_MOD_SOURCES
     src/core/ik/HandMirror.cpp
     src/core/ik/HandMirror.hpp
     src/core/ik/Clip.cpp
+    src/core/ik/Locomotion.cpp
     src/core/ik/BodySpheres.cpp
     src/core/ik/BodyStandIn.cpp
     src/core/ik/BodyStandIn.hpp
     src/core/ik/ClubBoost.cpp
     src/core/ik/ClubBoost.hpp
     src/core/ik/Clip.hpp
+    src/core/ik/Locomotion.hpp
     src/core/ik/HairChain.cpp
     src/core/ik/HairChain.hpp
     src/core/ik/Jiggle.cpp
@@ -1811,6 +1813,7 @@ if (MEVR_BUILD_TESTS)
         tests/GunHandTests.cpp
         tests/ForearmTwistTests.cpp
         tests/ClipTests.cpp
+        tests/LocomotionTests.cpp
         tests/BodySpheresTests.cpp
         tests/BodyStandInTests.cpp
         tests/ClubBoostTests.cpp
@@ -1856,6 +1859,7 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/Handedness.cpp
         src/core/vr/GunHand.cpp
         src/core/ik/Clip.cpp
+        src/core/ik/Locomotion.cpp
         src/core/ik/BodySpheres.cpp
         src/core/ik/BodyStandIn.cpp
         src/core/ik/ClubBoost.cpp

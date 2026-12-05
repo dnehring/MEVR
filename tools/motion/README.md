@@ -22,6 +22,8 @@ $py = 'I:\miniconda3\envs\py310\python.exe'
 & $py tools/motion/ardy-clip.py skeleton --game LE3 --package BioD_CitHub_Miranda.pcc --mesh HMF_ARM_MIRa_MDL
 # 3. Retarget: the clip file, a check render and the checks. Exit 1 if a bone's direction is off by more than --max-error.
 & $py tools/motion/ardy-clip.py retarget --name walk-sway --skeleton HMF_ARM_MIRa_MDL --loop auto
+# Where the feet are planted in the loop (loop.footfall, for the movement driver): retarget writes it; for older clips:
+& $py tools/motion/ardy-clip.py phase prun-02-me2 pjog-03-me2
 # Walk measures of any generated clip (also printed by generate).
 & $py tools/motion/ardy-clip.py metrics --name walk-sway
 # After any change to the script: the retarget on synthetic skeletons and motion, no game or GPU.
@@ -293,8 +295,45 @@ right, so a left arc is negative; `tests/ClipTests.cpp` runs a quarter circle th
 (midpoint steps), the facing following it (`game/AnimDriver`: no range and no turnarounds for an arc). Checked 2026-12-05 on
 ME2's Miranda at Freedom's Progress (fake headset, this branch's build): `arc-run-L1p5-me2` ran 3.16 m/s round a 1.6 m arc to
 her left at 114 deg/s (generated at 116), `arc-jog-L3-me2` 2.44 m/s round 3.2 m at 43 (44), `arc-run-R3-me2` 3.26 m/s
-round 3.3 m to her right at 57 (57); the slowed footage shows her banked into the turn as she circles. Not yet: blending
-straight, 6, 3 and 1.5 m arcs by a squad member's actual turn rate (the transitions plan's driver).
+round 3.3 m to her right at 57 (57); the slowed footage shows her banked into the turn as she circles. Blending them by a
+squad member's actual speed and turn: "The movement driver" below.
+
+### The movement driver (`mevr anim move <who> [me2 | me3] [clip ...]`)
+
+The game's AI moves the character; the driver only shows the run that fits. Each tick (`game/AnimDriver` `TickMove`, in the
+world's time: the engine's tick is real time, so the step is scaled by `WorldInfo.TimeDilation`) `ik::locomotion::Sampler`
+measures her speed and curvature from the place the game put her (velocity smoothed over 0.12 s, the speed smoothed on its
+own because a smoothed velocity's length shrinks in a turn, the heading's turn rate over 0.25 s; curvature = turn rate /
+speed, + her left), and `ik::locomotion::Chooser` picks the clip of the set nearest it: cost = |ln(speed / pace)| / 0.25 +
+|curvature - the clip's| / 0.12 per metre. Hysteresis: a new best must beat the shown clip by 0.35 and stay best 0.45 s; she
+starts running once above 1.6 m/s for 0.15 s and goes back to the game's animation below 1.2 m/s held 0.25 s (a walk is
+the game's). The rate is speed / pace within 0.6-1.6, so the stride matches the ground. Both are unit-tested (`tests/LocomotionTests.cpp`: circles each way, a
+straight run, standing, a teleport; the switches, the dwell, a flicker between neighbours that never switches, the stop's
+hold).
+
+A switch keeps the stride: each clip records where its feet are planted (`loop.footfall`: `left` and `right`, the loop frame
+of each ankle's lowest point by the height's strongest harmonic, i.e. mid-stance, and `cycles`, that harmonic: the gait cycles
+in the loop; retarget writes it, `ardy-clip.py phase <clip> ...` adds it to older clips), `ik::clip::GaitPhase` turns a time
+into 0..1 from the left mid-stance, and the new clip starts at `SecondsAtPhase` of the old one's phase. While it blends in
+(0.4 s) `engine/ClipPose` keeps the old clip at the new one's phase, so both feet land together through the fade. Going back
+to the game fades out over 0.4 s (`clip_pose::Release`) instead of snapping; a run picked up again before that blends in from
+what shows. The threshold test on the toes (within 4 cm of their lowest) split footfalls where ARDY's toe wobbles; the
+ankle's harmonic puts left and right half a cycle apart on every clip of the set (5.5-7.9 frames of 12-16).
+
+The default set is the jog and the run, straight and on 6, 3 and 1.5 m arcs each way (`prun-02`, `pjog-03`,
+`arc-{run,jog}-{L,R}{6,3,1p5}`, with `-me2` or `-me3`); `mevr anim status` gives her speed, curvature, the clip shown and its
+rate, and the log has a line per switch (`anim driver: move:`). Footage of it slows the world, not our clips: `footage.ps1
+-SlowCommand 'set WorldInfo TimeDilation {0}'` (the AI walks in the world's time).
+
+Checked 2026-12-05 on ME2's Miranda at Freedom's Progress (fake headset, this branch's build), Shepard running a course by a
+replayed stick and Miranda following: all 14 clips loaded, every pose update written, 27 switches in about 45 s. The follow AI
+moves in bursts (1.1-1.3 m/s mostly, 4.0 m/s catching up, stops between); each burst picked up (the jog, the run at rate
+1.2-1.3 at 4 m/s, the 6, 3 and 1.5 m arcs on the side she turned), each stop faded back to the game's animation, each pick's
+side matching her turn. Two faults, fixed after it: the start at 1.1 m/s picked on the first tick read a body setting off as
+a 1 m turn (the tightest arc first), and the walking bursts showed the jog slowed to 0.6; hence the start's dwell and
+the 1.6 / 1.2 m/s thresholds (not yet re-run in the game). Placement orders by console (`mevr place aim` + `release`) don't
+send anyone (they go through the squad wheel, which needs a pick), and the eyes are a poor camera for a squadmate behind
+Shepard: a look at her running needs a camera of its own.
 
 ME stores bone rotations as `W_child = W_parent * L` (checked 2026-11-19 on Miranda: her rest stands with the head at 166 cm
 and the feet on the floor; the conjugated reading lies on its side).
@@ -364,7 +403,8 @@ counted from the character's facing when it was first driven (0, 90, 180: facing
 played before; the walk's turnarounds eased too). The hair simulation resets on a head jump past 0.5 m or a turn past 60
 degrees in one step: an instant turn or pose did that.
 
-Not yet: a blend out, playing a clip once (no loop), and a compact binary form if clips ship.
+A blend out since 2026-12-05 (`clip_pose::Release`, the movement driver's return to the game). Not yet: playing a clip once
+(no loop), and a compact binary form if clips ship.
 
 ## Footage
 

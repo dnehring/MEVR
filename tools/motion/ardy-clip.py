@@ -1081,6 +1081,58 @@ def plant_feet(frames, contacts, names, parents, pos, radius=0.0):
     return report
 
 
+def footfalls(frames, start, end, names, parents, pos):
+    """Where in the loop each foot is planted: per foot, the loop frame (fractional, from the loop's start, in its first gait
+    cycle) where its ankle is lowest by the height's strongest harmonic (mid-stance), and `cycles`, that harmonic: the gait
+    cycles the loop holds (a loop may hold two). The harmonic, not a threshold: ARDY's toe heights wobble inside a
+    footfall and split it. Height alone, so it holds on a straightened arc too (bending moves the ground plane only). The
+    game's movement driver switches between clips at the same point of the stride by it (loop.footfall, README 'The
+    movement driver')."""
+    import numpy as np
+    N = end - start
+    index = {n: i for i, n in enumerate(names)}
+    heights = {s: np.array([_world(names, parents, pos, frames[start + t])[1][index[s + "Ankle"]][2] for t in range(N)])
+               for s in ("Left", "Right")}
+    spectrum = np.fft.rfft(heights["Left"] - heights["Left"].mean())
+    top = min(3, len(spectrum) - 1)
+    if top < 1:
+        return {}
+    k = int(np.argmax(np.abs(spectrum[1:top + 1]))) + 1
+    out = {"cycles": k}
+    for s, h in heights.items():
+        f = np.fft.rfft(h - h.mean())[k]
+        # h ~ |f| cos(2 pi k t / N + angle f): lowest where the argument is pi
+        t = (np.pi - np.angle(f)) * N / (2 * np.pi * k)
+        out[s.lower()] = round(float(t % (N / k)), 2)
+    return out
+
+
+def cmd_phase(a) -> int:
+    """Writes loop.footfall into clips made before it was recorded (retarget writes it itself)."""
+    bad = 0
+    for name in (c.rstrip("/").rstrip(chr(92)) for c in a.clip):
+        path = motion_root() / name / f"{name}.mevrclip.json"
+        if not path.exists():
+            print(f"{name}: no {path}", file=sys.stderr)
+            bad += 1
+            continue
+        clip = json.loads(path.read_text(encoding="utf-8"))
+        names = clip["skeleton"]["bones"]
+        skel = motion_root() / "skeletons" / clip["skeleton"].get("file", "")
+        if not skel.is_file():
+            print(f"{name}: its skeleton file {skel.name} isn't in {skel.parent}", file=sys.stderr)
+            bad += 1
+            continue
+        _, parents, pos, _ = load_skeleton(skel)
+        loop = clip.get("loop") or {"start": 0, "end": clip["frames"] - 1}
+        feet = footfalls(clip["clip"], loop["start"], loop["end"], names, parents, pos)
+        loop["footfall"] = feet
+        clip["loop"] = loop
+        path.write_text(json.dumps(clip), encoding="utf-8")
+        print(f"{name}: footfall {feet} of {loop['end'] - loop['start']} loop frames")
+    return 1 if bad else 0
+
+
 def render_check(png, names, parents, points_per_frame, P, M, scale, fps):
     import numpy as np
     import matplotlib
@@ -1170,6 +1222,9 @@ def cmd_retarget(a) -> int:
         seam = blend_loop_end(frames, loop["start"], loop["end"], int(round(a.loop_blend * fps)))
         print(f"loop seam: {seam['beforeCm']:.2f} cm before the blend, {seam['afterCm']:.2f} after ({seam['frames']} frames)")
         loop["blend"] = seam
+    if loop:
+        loop["footfall"] = footfalls(frames, loop["start"], loop["end"], names, parents, pos)
+        print(f"footfall: {loop['footfall']} of {loop['end'] - loop['start']} loop frames")
     header = next((line for line in skel.read_text(encoding="utf-8").splitlines() if line.startswith("#")), "")
     meta_path = source_folder / "generate.json"
     source = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {"npz": str(npz)}
@@ -1584,6 +1639,27 @@ def cmd_self_test(a) -> int:
     print(f"self-test: exact stride period {info['periodFrames']:.2f} frames (want {period}), {info['steps']} steps at "
           f"{fps2:.2f} fps, seam {seam:.2e} deg, travel {travel:.1f} (want {period * 15.0:.1f}): " + ("PASS" if stride_ok else "FAIL"))
     ok = ok and stride_ok
+    # The footfalls: two legs swinging from the hips, the left ankle lowest at loop frame 3.3, the right half a cycle later;
+    # once with one cycle in a 14-frame loop, once with two in 28.
+    fnames = ["Root", "LeftHip", "LeftAnkle", "LeftToe", "RightHip", "RightAnkle", "RightToe"]
+    fparents = np.array([-1, 0, 1, 2, 0, 4, 5])
+    fpos = np.array([[0, 0, 100], [0, -10, 0], [0, 0, -50], [12, 0, -5], [0, 10, 0], [0, 0, -50], [12, 0, -5]], dtype=float)
+    feet_ok = True
+    for loop_n, cycles in ((14, 1), (28, 2)):
+        cyc = loop_n / cycles
+        legs = []
+        for t in range(loop_n + 1):
+            hip = [0.6 * (1 - np.cos(2 * np.pi * (t - t0) / cyc)) for t0 in (3.3, 3.3 + cyc / 2)]
+            local = [R.identity()] * len(fnames)
+            local[1], local[4] = R.from_rotvec([0, hip[0], 0]), R.from_rotvec([0, hip[1], 0])
+            legs.append({"root": [t * 10.0, 0.0, 100.0], "local": [q.as_quat().tolist() for q in local]})
+        feet = footfalls(legs, 0, loop_n, fnames, fparents, fpos)
+        good = (feet.get("cycles") == cycles and abs(feet.get("left", -9) - 3.3) < 0.15
+                and abs(feet.get("right", -9) - (3.3 + cyc / 2)) < 0.15)
+        print(f"self-test: footfalls in a {loop_n}-frame loop of {cycles} cycle(s): {feet} (want left 3.3, right "
+              f"{3.3 + cyc / 2:.1f}): " + ("PASS" if good else "FAIL"))
+        feet_ok = feet_ok and good
+    ok = ok and feet_ok
     # The arc: a body facing along a left arc (radius 2 m, 3 m/s), its hips 0.2 m ahead of the path point and its head 0.1 m
     # to the inside; straightened it must face +Z everywhere, stand on the +Z line at its distance, and keep the lean.
     import tempfile
@@ -1669,10 +1745,12 @@ def main(argv=None) -> int:
     c = sub.add_parser("import-cmu"); c.add_argument("--name", required=True); c.add_argument("--asf", required=True)
     c.add_argument("--amc", required=True); c.add_argument("--fps", type=float, default=30.0)
     c.add_argument("--source-fps", type=float, default=120.0)
+    ph = sub.add_parser("phase", help="write loop.footfall (where each foot lands in the loop) into existing clips")
+    ph.add_argument("clip", nargs="+")
     sub.add_parser("self-test")
     a = ap.parse_args(argv)
     return {"generate": cmd_generate, "skeleton": cmd_skeleton, "retarget": cmd_retarget, "metrics": cmd_metrics,
-            "import-cmu": cmd_import_cmu, "self-test": cmd_self_test}[a.cmd](a)
+            "import-cmu": cmd_import_cmu, "phase": cmd_phase, "self-test": cmd_self_test}[a.cmd](a)
 
 
 if __name__ == "__main__":
