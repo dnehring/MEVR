@@ -44,8 +44,8 @@ struct Walk {
     std::uint64_t startMs = 0;
     std::uint64_t progressMs = 0;       // the last time it moved kStallUnits
     ue3::Vector progressAt{};
-    std::uint64_t askAgainMs = 0;       // ME2: a goal the AI cleared at once is asked for again at this time (0: none due)
-    int askedAgain = 0;                 // ... how many times so far (kGoalAsksAgain at most)
+    std::uint64_t askAgainMs = 0;       // ME2: a goal the AI cleared at once becomes the precise step at this time (0: none due)
+    int askedAgain = 0;                 // ... done (kGoalAsksAgain at most): the precise step taken instead
     Phase phase = Phase::Ended;
 };
 
@@ -53,11 +53,12 @@ inline constexpr double kArriveUnits = 25.0;  // the move's own tolerance (10) a
 inline constexpr double kStallUnits = 8.0;    // ... and a stall: less than this in kStallS (ME1's)
 inline constexpr double kStallS = 2.0;
 // ME2's goal walk at a scene's start: the AI cleared the goal within a tick in 9 of 44 walks (2026-12-04/05, the circle's and
-// the squad's), and the same walk asked again 0.4 s later arrived. A goal cleared in the walk's first kGoalEarlyMs with the
-// pawn not yet moving is asked for again kGoalAskAgainMs later, kGoalAsksAgain times, before it counts as a stall.
+// the squad's); MoveToGoal asked again cleared it again at once every time (the Lazarus run of 2026-12-05). A goal cleared in
+// the walk's first kGoalEarlyMs with the pawn not yet moving becomes the precise step to its place kGoalAskAgainMs later (once),
+// judged then by its progress.
 inline constexpr std::uint64_t kGoalEarlyMs = 1500;
 inline constexpr std::uint64_t kGoalAskAgainMs = 400;
-inline constexpr int kGoalAsksAgain = 2;
+inline constexpr int kGoalAsksAgain = 1;
 
 // The movement-ban answer (ME1), registered once: before the CallFunction hook goes in (Mod.cpp's startup order).
 void TryStartup();

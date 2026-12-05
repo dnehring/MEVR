@@ -342,26 +342,22 @@ Phase Step(Walk& w) {
     // the pawn at the goal's cylinder; a goal cleared far from it is the AI giving the walk up (no path after all). Judged by
     // distance alone, a walk ended 90 units short at the edge of a hidden place, still in sight (Tali, 2026-11-20).
     if (w.askAgainMs != 0) {
-        // The goal the AI cleared at once, asked for again (MoveToGoal; else the precise step, AskMove's own fallback).
+        // The goal the AI cleared at once: the precise step to its place instead (MoveToGoal asked again cleared it again at once,
+        // every time: the fake headset's Lazarus run of 2026-12-05). The walk is then judged by its progress (kStallS).
         if (now < w.askAgainMs) return w.phase;
         w.askAgainMs = 0;
-        ue3::Object* const goal = w.moveAction;
-        ue3::Vector const keepTo = w.to;
-        gExactGoal = goal;
-        char const* const failed = AskMove(w);
-        gExactGoal = nullptr;
-        if (failed != nullptr) {
-            log::Info("ai walk: {}'s goal asked again: refused ({})", ue3::runtime::FullName(w.pawn), failed);
+        w.moveAction = nullptr;
+        if (char const* const failed = AskPrecise(w)) {
+            log::Info("ai walk: {}'s goal cleared by the AI at once; the precise step refused too ({})", ue3::runtime::FullName(w.pawn), failed);
             w.phase = Phase::Stalled;
             ++gStalled;
             return w.phase;
         }
-        if (w.moveAction == nullptr) w.to = keepTo;
         w.progressAt = *at;
         w.progressMs = now;
         ++gAskedAgain;
-        log::Info("ai walk: {}'s goal cleared by the AI at once: asked again ({} of {})", ue3::runtime::FullName(w.pawn),
-            w.askedAgain, kGoalAsksAgain);
+        log::Info("ai walk: {}'s goal cleared by the AI at once: the precise step to its place instead ({:.2f} m)",
+            ue3::runtime::FullName(w.pawn), Flat(*at, w.to) / 100.0);
         return w.phase;
     }
     if (w.moveAction != nullptr) {
