@@ -11,6 +11,9 @@ struct Status {
 };
 
 Status Inspect(Layout const& layout);
+std::filesystem::path PreviewDirectory(std::filesystem::path const& root, GameId game);
+std::optional<std::filesystem::path> FindPreview(Layout const& layout, std::filesystem::path const& setupDir);
+Outcome Enable(Layout const& layout, std::filesystem::path const& setupDir);
 Outcome Apply(Layout const& layout, std::filesystem::path const& manifest);
 Outcome Restore(Layout const& layout);
 

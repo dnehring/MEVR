@@ -110,7 +110,7 @@ bool Request(std::string& message, bool characterTextures) {
         return false;
     }
     bool const setup = fs::exists(AsiDir() / L"MEVR-Setup.exe", ec);
-    std::string const page = characterTextures ? "Character textures" : "Optional content";
+    std::string const page = characterTextures ? "Enhanced squadmates" : "Optional content";
     message = setup ? "MEVR Setup opens on " + page + " when you quit the game."
                     : "Quit the game, then run MEVR Setup. It opens on " + page + ".";
     log::Info("main menu: optional content requested for after exit ({})", setup ? "the setup starts then" : "no setup in the ASI folder");

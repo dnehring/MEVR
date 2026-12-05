@@ -169,6 +169,25 @@ Status Inspect(Layout const& layout) {
     return state;
 }
 
+fs::path PreviewDirectory(fs::path const& root, GameId game) {
+    return root / L"character-textures" / Spec(game).key;
+}
+
+std::optional<fs::path> FindPreview(Layout const& layout, fs::path const& setupDir) {
+    std::error_code ec;
+    for (auto const& root : {setupDir / L"payload", setupDir, layout.Asi()}) {
+        auto manifest = PreviewDirectory(root, layout.game) / L"manifest.json";
+        if (fs::is_regular_file(manifest, ec)) return manifest;
+    }
+    return std::nullopt;
+}
+
+Outcome Enable(Layout const& layout, fs::path const& setupDir) {
+    auto const manifest = FindPreview(layout, setupDir);
+    if (!manifest) return Error("Enhanced squadmates are unavailable for this game in this build.");
+    return Apply(layout, *manifest);
+}
+
 Outcome Apply(Layout const& layout, fs::path const& manifest) {
     Lock const lock;
     if (!lock) return Error("A character-texture change is already running.");

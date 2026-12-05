@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -25,6 +26,10 @@ def digest(data):
 
 
 def exercise(exe, workspace):
+    setup_folder = workspace / "setup"
+    setup_folder.mkdir()
+    fixture_exe = setup_folder / exe.name
+    shutil.copyfile(exe, fixture_exe)
     game = workspace / "LE"
     win64 = game / "Game/ME1/Binaries/Win64"
     asi = win64 / "ASI"
@@ -55,7 +60,7 @@ def exercise(exe, workspace):
     def run(*args, success=True):
         result_path = workspace / "console.txt"
         result_path.unlink(missing_ok=True)
-        result = subprocess.run([exe, *args, "--game", game, "--out", result_path],
+        result = subprocess.run([fixture_exe, *args, "--game", game, "--out", result_path],
                                 timeout=30, creationflags=subprocess.CREATE_NO_WINDOW, check=False)
         log = result_path.read_text() if result_path.exists() else ""
         assert (result.returncode == 0) == success, (args, result.returncode, log)
@@ -72,12 +77,16 @@ def exercise(exe, workspace):
         assert expected in run("--apply-character-textures", manifest, success=False)
         assert package.read_bytes() == original and table.read_bytes() == base_toc
 
+    assert "unavailable for this game" in run("--enable-enhanced-squadmates", success=False)
+    assert package.read_bytes() == original and table.read_bytes() == base_toc
     manifest.write_text(json.dumps(settings))
-    run("--apply-character-textures", manifest)
+    payload = setup_folder / "payload/character-textures/LE1"
+    shutil.copytree(profile, payload)
+    run("--enable-enhanced-squadmates")
     assert "Liara face (1 packages)" in run("--character-textures-status")
     assert package.read_bytes() == replacement
     assert table.read_bytes() == toc([(entry, len(replacement)), (independent, 55)])
-    assert "Restore the current" in run("--apply-character-textures", manifest, success=False)
+    assert "Restore the current" in run("--enable-enhanced-squadmates", success=False)
     package.write_bytes(b"another mod")
     assert "changed" in run("--restore-character-textures", success=False)
     assert package.read_bytes() == b"another mod"
@@ -87,6 +96,12 @@ def exercise(exe, workspace):
     assert package.read_bytes() == original
     assert table.read_bytes() == toc([(entry, len(original)), (independent, 100)])
     assert "off (0 packages)" in run("--character-textures-status")
+    (asi / "character-textures").mkdir()
+    payload.rename(asi / "character-textures/LE1")
+    run("--enable-enhanced-squadmates")
+    assert package.read_bytes() == replacement
+    run("--restore-character-textures")
+    assert package.read_bytes() == original
     print("Passed character-texture install, conflict checks and selective restoration.")
 
 

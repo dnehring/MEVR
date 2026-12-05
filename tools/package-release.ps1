@@ -89,6 +89,8 @@ param(
     [switch]$NoRig,
     # A separate monolithic NGX build, including MEVR-Setup; adds optional DLSS hosts for the games in the release.
     [string]$DlssBuild = '',
+    # Prepared game folders (LE1, LE2, LE3) for the experimental Enhanced squadmates setting.
+    [string]$EnhancedSquadmates = '',
     # The games the package carries and MEVR Setup offers. Mass Effect 1 always; a sequel only when named.
     [string[]]$Games = @('LE1')
 )
@@ -111,6 +113,20 @@ function Stop-Packaging([string]$Why) {
 $Games = @($Games | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToUpper() } | Where-Object { $_ })
 foreach ($g in $Games) { if ($g -notin 'LE1', 'LE2', 'LE3') { Stop-Packaging "-Games: LE1, LE2 or LE3, not '$g'" } }
 $sequels = @('LE2', 'LE3' | Where-Object { $Games -contains $_ })
+$squadmateProfiles = @()
+if ($EnhancedSquadmates) {
+    foreach ($game in $Games) {
+        $folder = Join-Path $EnhancedSquadmates $game
+        $manifest = Join-Path $folder 'manifest.json'
+        if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { continue }
+        $profile = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+        if ($profile.game -cne $game -or $profile.preview_only -ne $true -or $profile.staging_only -eq $true -or -not $profile.packages) {
+            Stop-Packaging "invalid native squadmate preview for $game"
+        }
+        $squadmateProfiles += $folder
+    }
+    if (-not $squadmateProfiles) { Stop-Packaging 'no Enhanced squadmates profiles for the packaged games' }
+}
 # The hard gate for a sequel in -Games, asked early: right after configuring (before a long build) and, with -NoBuild,
 # before anything else about the sequel. The same rule as the gate before packaging (Test-LinksLexSdk below, T04): the
 # game's ASI project names the LESDK-<game> library or lacks the MEVR_NO_LESDK define; no project to read counts as
@@ -385,6 +401,13 @@ foreach ($sequel in $sequels) {
 Copy-Item (Join-Path $out 'bink2w64.dll') $payload
 Copy-Item -Recurse (Join-Path $repo 'third_party\fonts') (Join-Path $payload 'fonts')
 Copy-Item -Recurse (Join-Path $repo 'assets\menu') (Join-Path $payload 'menu')
+if ($squadmateProfiles) {
+    $destination = Join-Path $payload 'character-textures'
+    New-Item -ItemType Directory -Path $destination -Force | Out-Null
+    foreach ($folder in $squadmateProfiles) {
+        Copy-Item -LiteralPath $folder -Destination $destination -Recurse
+    }
+}
 if ($NoVoice) {
     Write-Warning 'No MEVR-Voice.dll (-NoVoice): players of this package get no voice orders, even with the downloads.'
 } else {

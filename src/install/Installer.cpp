@@ -362,6 +362,11 @@ void AdoptOurFiles(Transaction& tx, Payload const& payload, fs::path const& setu
     tx.RecordDir(p.asi);  // before its subfolders: they're removed first (newest first)
     std::vector<std::pair<fs::path, std::string>> trees{{payload.Fonts(), p.asi + "/fonts"},
         {payload.Menu(), p.asi + "/menu"}};
+    auto const squadmates = character_textures::PreviewDirectory(payload.dir, layout.game);
+    auto const squadmateDir = character_textures::PreviewDirectory(layout.Asi(), layout.game);
+    if (fs::is_regular_file(squadmates / "manifest.json", ec)) {
+        trees.emplace_back(squadmates, layout.Relative(squadmateDir));
+    }
     if (spec.audio && payload.HasAudio()) {
         trees.emplace_back(payload.Audio(), p.asi + "/audio");
     }
@@ -730,6 +735,13 @@ Outcome Install(Layout const& layout, Payload const& payload, InstallOptions con
     ok = ok && tx.CopyIn(dlss ? payload.DlssAsi(layout.game) : payload.Asi(layout.game), p.modAsi);
     ok = ok && CopyTree(tx, payload.Fonts(), p.asi + "/fonts");
     ok = ok && CopyTree(tx, payload.Menu(), p.asi + "/menu", dlss ? payload.Dlss() / "main.rml" : fs::path{});
+    auto const squadmates = character_textures::PreviewDirectory(payload.dir, layout.game);
+    if (fs::is_regular_file(squadmates / "manifest.json", ec)) {
+        auto const destination = character_textures::PreviewDirectory(layout.Asi(), layout.game);
+        if (!fs::equivalent(squadmates, destination, ec)) {
+            ok = ok && CopyTree(tx, squadmates, layout.Relative(destination));
+        }
+    }
     if (ok && (dlss || m.dlssChangePending)) {
         ok = InstallDlssRuntime(tx, payload);
         if (ok && m.dlssChangePending) {
@@ -1027,6 +1039,9 @@ Outcome Repair(Layout const& layout, Payload const& payload, std::function<void(
     if (detect::UpstreamHalcyon const upstream = detect::FindUpstreamHalcyon(layout.Win64(), spec.upstreamMarker); upstream.Found()) {
         ok = MoveUpstreamAside(tx, upstream) && ok;
     }
+    auto const squadmates = character_textures::PreviewDirectory(payload.dir, layout.game);
+    auto const squadmateDir = layout.Relative(character_textures::PreviewDirectory(layout.Asi(), layout.game));
+    bool const hasSquadmates = fs::is_regular_file(squadmates / "manifest.json", ec);
     for (std::string const& path : tx.Verify()) {
         fs::path source;
         if (path == p.modAsi) {
@@ -1050,6 +1065,8 @@ Outcome Repair(Layout const& layout, Payload const& payload, std::function<void(
             source = payload.Menu() / fs::path(detect::Wide(path.substr(p.asi.size() + 6)));
         } else if (path.rfind(p.asi + "/audio/", 0) == 0) {
             source = payload.Audio() / fs::path(detect::Wide(path.substr(p.asi.size() + 7)));
+        } else if (hasSquadmates && path.starts_with(squadmateDir + "/")) {
+            source = squadmates / detect::Wide(path.substr(squadmateDir.size() + 1));
         } else if (spec.voice && path == voice::kDll) {
             source = payload.VoiceDll();
         } else if (path == p.rendererIni && layout.game != GameId::LE1) {
@@ -1081,6 +1098,7 @@ Outcome Repair(Layout const& layout, Payload const& payload, std::function<void(
     };
     ok = missingFromTree(payload.Fonts(), p.asi + "/fonts") && ok;
     ok = missingFromTree(payload.Menu(), p.asi + "/menu") && ok;
+    if (hasSquadmates) ok = missingFromTree(squadmates, squadmateDir) && ok;
     if (dlss && !tx.Data().Find(p.asi + kDlssTarget)) ok = InstallDlssRuntime(tx, payload) && ok;
     if (spec.audio && payload.HasAudio()) {  // an install from before OpenAL Soft gets it now
         ok = missingFromTree(payload.Audio(), p.asi + "/audio") && ok;

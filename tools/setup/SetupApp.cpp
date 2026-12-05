@@ -164,7 +164,7 @@ bool App::Bind(Rml::Context* context) {
              Flag{"opt_dlss1", &optDlss_[0]}, Flag{"has_dlss1", &hasDlss_[0]},
              Flag{"opt_dlss2", &optDlss_[1]}, Flag{"has_dlss2", &hasDlss_[1]},
              Flag{"opt_dlss3", &optDlss_[2]}, Flag{"has_dlss3", &hasDlss_[2]},
-             Flag{"character_active", &characterActive_}, Flag{"character_selected", &characterSelected_},
+             Flag{"character_active", &characterActive_}, Flag{"character_available", &characterAvailable_},
              Flag{"bodies_built", &bodiesBuilt_}, Flag{"bodies_warn", &bodiesWarn_}}) {
         c.Bind(f.name, f.value);
     }
@@ -193,7 +193,7 @@ bool App::Bind(Rml::Context* context) {
              Text{"voice_parts", &voiceParts_}, Text{"cancel_text", &cancelText_}, Text{"game_name", &gameName_},
              Text{"game_short", &gameShort_}, Text{"mod_asi_text", &modAsiText_}, Text{"renderer_text", &rendererText_},
              Text{"config_dir", &configDir_}, Text{"games_text", &gamesText_}, Text{"bodies_plan", &bodiesPlan_},
-             Text{"character_state", &characterState_}, Text{"character_preview", &characterPreviewText_},
+             Text{"character_state", &characterState_},
              Text{"bodies_state", &bodiesState_}, Text{"bodies_button", &bodiesButton_}}) {
         c.Bind(t.name, t.value);
     }
@@ -240,9 +240,6 @@ bool App::SteamGame() const {
 
 void App::SetGame(fs::path const& root, std::string const& source) {
     status_ = install::ReadStatus(root, source, game_);
-    characterPreview_.clear();
-    characterPreviewText_.clear();
-    characterSelected_ = false;
     voiceChoicesRead_ = false;  // another game: its voice files decide the card's choices again
     chosenRead_ = false;        // and the Install page's ticks start from what this folder has
 }
@@ -546,8 +543,11 @@ void App::Refresh() {
     gameTitle_ = gameOk_ ? "Found" : "Not found";
     auto const character = gameOk_ ? install::character_textures::Inspect(CurrentLayout()) : install::character_textures::Status{};
     characterActive_ = character.packages != 0;
-    characterState_ = characterActive_ ? std::format("{} · {} installed packages", character.name, character.packages)
-                                       : "Off for this game";
+    characterAvailable_ = gameOk_ && install::character_textures::FindPreview(CurrentLayout(), options_.exe.parent_path()).has_value();
+    characterState_ = characterActive_ ? "On · " + character.name
+        : !installed_ ? "Install MEVR for this game first."
+        : !characterAvailable_ ? "Unavailable for this game in this build."
+        : "Off";
     gameText_ = gameOk_ ? status_.source + ": " + detect::Utf8(status_.root.filename().wstring()) : "Pick the folder on the Welcome page";
     versionTitle_ = status_.version ? status_.version->ToString() : "Unknown";
     versionText_ = versionOk_ ? "The version the mod is built for"
@@ -1113,9 +1113,6 @@ void App::Act(std::string const& name, std::string const& arg) {
         // The switcher: the pages are about another of the three games now.
         if (auto const game = install::ParseGame(arg); game && shown_[install::Index(*game)] && *game != game_ && !waiting_ && !sample_) {
             game_ = *game;
-            characterPreview_.clear();
-            characterPreviewText_.clear();
-            characterSelected_ = false;
             launchText_.clear();
             log_.clear();
             voiceChoicesRead_ = false;
@@ -1351,24 +1348,12 @@ void App::Act(std::string const& name, std::string const& arg) {
         RunJob("Installing the update",[this,layout,payload,installer] {
             Apply(install::updates::Apply(layout,payload,installer,[this](std::string const& text,int percent) { Progress(text,percent); },&cancel_));
         });
-    } else if (name == "character_choose") {
-        if (!gameOk_ || waiting_ || characterActive_ || !host_.pickManifest) return;
-        if (auto const file = host_.pickManifest(L"Choose a character-texture preview manifest")) {
-            characterPreview_ = *file;
-            characterPreviewText_ = detect::Utf8(file->wstring());
-            characterSelected_ = true;
-            Dirty();
-        }
-    } else if (name == "character_apply") {
-        if (!gameOk_ || !installed_ || waiting_ || characterActive_ || characterPreview_.empty()) return;
-        auto const preview = characterPreview_;
-        RunJob("Applying character textures", [this, layout, preview] {
-            Apply(install::character_textures::Apply(layout, preview));
-        });
-    } else if (name == "character_restore") {
-        if (!gameOk_ || waiting_ || !characterActive_) return;
-        RunJob("Restoring character textures", [this, layout] {
-            Apply(install::character_textures::Restore(layout));
+    } else if (name == "character_toggle") {
+        if (!gameOk_ || !installed_ || waiting_ || (!characterActive_ && !characterAvailable_)) return;
+        bool const enable = !characterActive_;
+        auto const setupDir = options_.exe.parent_path();
+        RunJob(enable ? "Enabling enhanced squadmates" : "Restoring squadmate textures", [this, layout, setupDir, enable] {
+            Apply(enable ? install::character_textures::Enable(layout, setupDir) : install::character_textures::Restore(layout));
         });
     } else if (name == "bodies_build") {
         if (!gameOk_ || !installed_ || !hasRig_ || waiting_ || !payload_) {
@@ -1662,6 +1647,8 @@ void App::Sample(std::string const& state) {
     gameOk_ = keep.gameFound;
     versionOk_ = keep.versionCheck == detect::VersionCheck::Supported;
     installed_ = keep.installed;
+    characterAvailable_ = installed_;
+    characterState_ = installed_ ? "Off" : "Install MEVR for this game first.";
     settingsApplied_ = keep.gameSettings;
     hasGamerSettings_ = keep.hasGamerSettings;
     settingsPending_ = keep.pendingSettings.has_value();

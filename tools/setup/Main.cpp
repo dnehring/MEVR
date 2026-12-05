@@ -816,6 +816,8 @@ int RunCli(Cli const& given) {
             }
         } else if (cli.command == "remove-bodies") {
             report(mevr::install::bodies::Remove(layout));
+        } else if (cli.command == "enable-enhanced-squadmates") {
+            report(mevr::install::character_textures::Enable(layout, ExePath().parent_path()));
         } else if (cli.command == "apply-character-textures") {
             if (cli.characterManifest) report(mevr::install::character_textures::Apply(layout, *cli.characterManifest));
             else { say("Choose a character-texture preview manifest."); code = 2; }
@@ -1092,7 +1094,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
-std::optional<fs::path> PickWithDialog(HWND owner, std::wstring const& title, bool folder, bool manifest = false) {
+std::optional<fs::path> PickWithDialog(HWND owner, std::wstring const& title, bool folder) {
     ComPtr<IFileOpenDialog> dialog;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.GetAddressOf())))) {
         return std::nullopt;
@@ -1102,9 +1104,8 @@ std::optional<fs::path> PickWithDialog(HWND owner, std::wstring const& title, bo
     dialog->SetOptions(options | FOS_FORCEFILESYSTEM | (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
     dialog->SetTitle(title.c_str());
     if (!folder) {
-        COMDLG_FILTERSPEC const texture{L"Texture packs (*.7z, *.zip, *.rar, *.mem)", L"*.7z;*.zip;*.rar;*.mem"};
-        COMDLG_FILTERSPEC const profile{L"Preview manifests (*.json)", L"*.json"};
-        COMDLG_FILTERSPEC const filters[] = {manifest ? profile : texture, {L"All files", L"*.*"}};
+        COMDLG_FILTERSPEC const filters[] = {
+            {L"Texture packs (*.7z, *.zip, *.rar, *.mem)", L"*.7z;*.zip;*.rar;*.mem"}, {L"All files", L"*.*"}};
         dialog->SetFileTypes(2, filters);
     }
     if (FAILED(dialog->Show(owner))) {
@@ -1226,7 +1227,6 @@ int RunWindow(mevr::setup::Options options) {
     };
     host.pickFolder = [hwnd](std::wstring const& title) { return PickWithDialog(hwnd, title, true); };
     host.pickFile = [hwnd](std::wstring const& title) { return PickWithDialog(hwnd, title, false); };
-    host.pickManifest = [hwnd](std::wstring const& title) { return PickWithDialog(hwnd, title, false, true); };
     host.openUrl = [](std::string const& url) {
         if (url.rfind("https://", 0) == 0) {
             ShellExecuteW(nullptr, L"open", detect::Wide(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -1444,7 +1444,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 name == L"restore-settings" || name == L"report" || name == L"check-update" || name == L"get-mem" || name == L"install-voice" ||
                 name == L"remove-voice" || name == L"check-voice" || name == L"download-update" || name == L"apply-update" ||
                 name == L"build-bodies" || name == L"remove-bodies" ||
-                name == L"character-textures-status" || name == L"restore-character-textures") {
+                name == L"character-textures-status" || name == L"restore-character-textures" || name == L"enable-enhanced-squadmates") {
                 cli.command = detect::Utf8(name);
             }
         }
