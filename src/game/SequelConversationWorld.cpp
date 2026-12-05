@@ -235,7 +235,11 @@ struct Settings {
     // [Cinematics] worldNoPlace = screen (the table, the rule before) | presence. `mevr convo noplace screen|presence|auto`.
     bool noPlacePresence = false;
     bool watch = false;  // [Cinematics] worldWatch: a cutscene with no track for Shepard watched in first person (cw::WatchCutscene)
+    // [Cinematics] worldVantage: a cut to a mark out of sight, too far or a deck away becomes a walk to a place in sight of the scene's
+    // people, the floor marker on it, the lines playing meanwhile (cw::VantageWanted; the night plan of 2026-12-04). Off by default.
+    bool vantage = false;
 };
+std::optional<bool> gVantageOverride;     // `mevr convo vantage on|off|auto` over [Cinematics] worldVantage
 std::optional<bool> gWatchOverride;       // `mevr convo watch on|off|auto` over [Cinematics] worldWatch
 std::optional<bool> gNoPlaceOverride;     // `mevr convo noplace screen|presence|auto` over [Cinematics] worldNoPlace
 std::optional<bool> gStartPlaceOverride;  // `mevr convo startplace player|scene|auto` over [Cinematics] worldStartPlace
@@ -416,6 +420,11 @@ struct Conversation {
     unsigned sceneWalkIns = 0;              // the scene's place a walk-in: the boundary and the marker there
     unsigned sceneCuts = 0;                 // ... another space: the player put there under a dip
     double sceneCutUnits = 0.0;
+    // The scene's place is a vantage (worldVantage, cw::VantageCandidates): a place to watch from chosen instead of a cut to a mark
+    // out of sight; the floor marker shows it as such (cw::MarkerNeed::Vantage).
+    bool sceneVantage = false;
+    unsigned vantages = 0;                  // cuts turned into a walk to a vantage
+    unsigned vantagesNone = 0;              // ... wanted, but no place passed (the cut stood)
     // Someone acts on Shepard in one of its lines (the acted-on table): held in the world until that line's node, then the 3D screen
     // (cw::ActedOnLineAt; the owner, 2026-12-02); its key for the table.
     bool actedOnLines = false;
@@ -623,6 +632,7 @@ void RefreshSettings() {
     gSettings.seatAtMark = gSeatAtMarkOverride.value_or(metres(L"worldSeatAtMark", 1.0, 0.0, 1.0) != 0.0);
     gSettings.afterLoad = static_cast<int>(metres(L"worldAfterLoad", 2.0, 0.0, 2.0) + 0.5);
     gSettings.watch = gWatchOverride.value_or(metres(L"worldWatch", 0.0, 0.0, 1.0) != 0.0);
+    gSettings.vantage = gVantageOverride.value_or(metres(L"worldVantage", 0.0, 0.0, 1.0) != 0.0);
     {
         wchar_t word[16] = {};
         vr::settings_file::String(L"Cinematics", L"worldNoPlace", L"screen", word, static_cast<DWORD>(std::size(word)), path.c_str());
@@ -1589,6 +1599,10 @@ void End(conversation_world::Link const& link, char const* why) {
         gLast += std::format("; the scene's place: {} walk-in{}, {} move{} under a dip ({:.2f} m)", gC.sceneWalkIns,
             gC.sceneWalkIns == 1 ? "" : "s", gC.sceneCuts, gC.sceneCuts == 1 ? "" : "s", gC.sceneCutUnits / 100.0);
     }
+    if (gC.vantages > 0 || gC.vantagesNone > 0) {
+        gLast += std::format("; vantage (worldVantage): {} walk{} to one, {} cut{} with none", gC.vantages, gC.vantages == 1 ? "" : "s",
+            gC.vantagesNone, gC.vantagesNone == 1 ? "" : "s");
+    }
     if (gC.seatMoves > 0) {
         gLast += std::format("; {} seat{} at the scene's place ({:.2f} m under the seat's dip)", gC.seatMoves, gC.seatMoves == 1 ? "" : "s",
             gC.seatMoveUnits / 100.0);
@@ -2316,12 +2330,14 @@ std::string WriteStance(std::string const& tag, bool moment) {
         }
         start = std::format("{{\"from\": {}, \"known\": {}, \"mark\": {}, \"markM\": {:.2f}, \"riseM\": {:.2f}, \"sight\": {}, "
                             "\"markBlocker\": \"{}\", \"markBlockerM\": {:.2f}, \"walkTo\": {}, \"walkM\": {:.2f}, \"walkBlocker\": \"{}\", "
-                            "\"walkBlockerM\": {:.2f}, \"rule\": \"{}\", \"scenePlace\": {}, \"sceneWalkIns\": {}, \"sceneCuts\": {}, \"seatMoves\": {}}}",
+                            "\"walkBlockerM\": {:.2f}, \"rule\": \"{}\", \"scenePlace\": {}, \"sceneWalkIns\": {}, \"sceneCuts\": {}, \"seatMoves\": {}, "
+                            "\"vantage\": {}, \"vantages\": {}, \"vantagesNone\": {}}}",
             P3(V(gC.footAt)), gC.footKnown ? "true" : "false", P3(V(gC.markAt)), gC.markUnits / 100.0, gC.riseUnits / 100.0,
             gC.sightToMark ? "true" : "false", JsonText(gC.markBlocker), gC.markBlockerUnits / 100.0,
             gC.gameShepardUnits > 0.0 ? P3(V(gC.gameShepard)) : std::string("null"), gC.gameShepardUnits / 100.0, JsonText(gC.gameBlocker),
             gC.gameBlockerUnits / 100.0, gSettings.startPlaceScene ? "scene" : "player",
-            gC.scenePlace ? P3(V(*gC.scenePlace)) : std::string("null"), gC.sceneWalkIns, gC.sceneCuts, gC.seatMoves);
+            gC.scenePlace ? P3(V(*gC.scenePlace)) : std::string("null"), gC.sceneWalkIns, gC.sceneCuts, gC.seatMoves,
+            gC.sceneVantage ? "true" : "false", gC.vantages, gC.vantagesNone);
     }
     std::string const json = std::format(
         "{{\"game\": \"" MEVR_GAME_NAME_A "\", \"conversation\": \"{}\", \"number\": {}, \"tag\": \"{}\", \"seconds\": {:.1f}, "
@@ -3442,6 +3458,66 @@ void TryStartup() {
 }
 
 
+// The vantage (worldVantage; core cw::VantageCandidates / cw::VantageValid): instead of a cut to `mark` (Shepard's place in the scene,
+// out of the player's sight, too far or a deck away), a place to watch the scene from: rings round its people (the conversation's
+// owner, else the mark), best first, each with a floor (conversation_walk::FloorZ), a clear line from eye height there to the owner's
+// head (nothing but people between), and a clear line from the player's eyes to it (a walk he can see). `player` is the player's
+// pawn centre, `eyes` his eyes. Read only: nothing is written into the game.
+std::optional<ue3::Vector> FindVantage(ue3::Object* pawn, ue3::Object* owner, ue3::Vector const& mark, ue3::Vector const& player,
+                                       ue3::Vector const& eyes, char const* when) {
+    ue3::Vector centre = mark;
+    std::optional<double> facingDeg;
+    if (owner != nullptr && owner != pawn && ue3::runtime::IsAlive(owner)) {
+        if (auto const at = player::Location(owner)) centre = *at;
+        if (auto const r = player::Rotation(owner)) facingDeg = r->yaw * (360.0 / 65536.0);
+    }
+    ue3::Vector const look{centre.x, centre.y, centre.z + 64.0f};
+    float const half = static_cast<float>(player::CollisionHalfHeight(pawn).value_or(90.0));
+    cw::VantageLimits const limits;
+    cw::Vec3 const from{player.x, player.y, player.z};
+    std::vector<cw::Vec3> const places = cw::VantageCandidates(cw::Vec3{centre.x, centre.y, centre.z}, from, facingDeg, limits);
+    int noFloor = 0, noSight = 0, unseen = 0, outOfReach = 0;
+    for (cw::Vec3 const& c : places) {
+        cw::VantageProbe probe;
+        auto const floor = conversation_walk::FloorZ(pawn, cw::Vec3{c.x, c.y, c.z + 40.0}, true, true);
+        probe.floor = floor.has_value();
+        if (!probe.floor) {
+            ++noFloor;
+            continue;
+        }
+        probe.at = cw::Vec3{c.x, c.y, *floor + half};
+        // The cheap tests first: the walk's length and rise need no trace.
+        if (std::hypot(probe.at.x - from.x, probe.at.y - from.y) > limits.walkMaxUnits || std::abs(probe.at.z - from.z) > limits.riseMaxUnits) {
+            ++outOfReach;
+            continue;
+        }
+        ue3::Vector const atEyes{static_cast<float>(probe.at.x), static_cast<float>(probe.at.y), static_cast<float>(probe.at.z) + 64.0f};
+        Blocker const toPeople = BlockerBetween(pawn, atEyes, look);
+        probe.sightToPeople = InSight(pawn, atEyes, look) && (toPeople.name.empty() || toPeople.name.starts_with("SFXStuntActor"));
+        if (!probe.sightToPeople) {
+            ++noSight;
+            continue;
+        }
+        Blocker const toIt = BlockerBetween(pawn, eyes, atEyes);
+        probe.sightFromPlayer = InSight(pawn, eyes, atEyes) && toIt.name.empty();
+        if (!probe.sightFromPlayer) {
+            ++unseen;
+            continue;
+        }
+        if (!cw::VantageValid(probe, from, limits)) continue;
+        ue3::Vector const at{atEyes.x, atEyes.y, static_cast<float>(probe.at.z)};
+        log::Info("conversation world: conversation {}: vantage ({}): ({:.0f}, {:.0f}, {:.0f}), {:.2f} m from the player ({:+.2f} m up), "
+                  "{:.2f} m from the scene's people, sight ok both ways ({} places tried)", gC.serial, when, at.x, at.y, at.z,
+            std::hypot(at.x - player.x, at.y - player.y) / 100.0, (at.z - player.z) / 100.0,
+            std::hypot(at.x - centre.x, at.y - centre.y) / 100.0, noFloor + noSight + unseen + outOfReach + 1);
+        return at;
+    }
+    log::Info("conversation world: conversation {}: vantage ({}): none ({} places: {} no floor, {} out of reach, {} no sight of the "
+              "scene's people, {} out of the player's sight): the cut stands", gC.serial, when, places.size(), noFloor, outOfReach,
+        noSight, unseen);
+    return std::nullopt;
+}
+
 // The scene's place for Shepard after the opening, judged where it comes to rest (research/96, worldStartPlace = scene): the stage
 // places him again during lines (withheld at the source: the player's place is the player's) and a line may walk him (a root motion
 // the pin undoes), so the drawn scene goes on composed round a Shepard who is not where the player is. Once that place has rested a
@@ -3503,6 +3579,19 @@ void StepScenePlace(ue3::Object* pawn, std::uint64_t now) {
                                           : "where he stands") : place == cw::Opening::WalkIn ? "a walk-in: the boundary and the floor marker there"
                                                                                        : "another space: the player goes there under a dip");
     if (place == cw::Opening::Stay) return;
+    if (place == cw::Opening::Cut && gSettings.vantage && cw::VantageWanted({place, facts, gC.actedOnLines})) {
+        ue3::Object* const owner = gOwner.Read<ue3::Object*>(gC.controller).value_or(nullptr);
+        if (auto const v = FindVantage(pawn, owner, at, gC.pin, eyes, "the scene's place")) {
+            gC.scenePlace = *v;
+            gC.start = *v;
+            gC.sceneVantage = true;
+            gC.circleFollow = {};
+            ++gC.vantages;
+            return;
+        }
+        ++gC.vantagesNone;
+    }
+    gC.sceneVantage = false;
     gC.scenePlace = at;
     if (place == cw::Opening::WalkIn) {
         gC.start = at;
@@ -4080,10 +4169,30 @@ void Tick(conversation_world::Link const& link) {
                 facts.sightToMark ? "in sight" : "out of sight",
                 b.name.empty() ? std::string("nothing") : std::format("{} at {:.2f} m", b.name, b.units / 100.0));
         }
+        // A cut only for distance, sight or height becomes a walk to a vantage (worldVantage): the player keeps his place and eyes,
+        // the boundary and the floor marker go to a place in sight of the scene's people, the lines play while he walks there.
+        std::optional<ue3::Vector> vantageAt;
+        if (gC.opening == cw::Opening::Cut && gSettings.vantage && cw::VantageWanted({gC.opening, facts, gC.actedOnLines})) {
+            ue3::Object* const owner = gOwner.Read<ue3::Object*>(conversation).value_or(nullptr);
+            ue3::Vector const footEyes = gFootPov.valid ? gFootPov.location : ue3::Vector{gFoot.pawn.x, gFoot.pawn.y, gFoot.pawn.z + 64.0f};
+            vantageAt = FindVantage(pawn, owner, *pawnAt, gFoot.pawn, footEyes, "the opening");
+            if (vantageAt) {
+                gC.opening = cw::Opening::WalkIn;
+            } else {
+                ++gC.vantagesNone;
+            }
+        }
         gC.pin = gC.opening == cw::Opening::Cut ? *pawnAt : gFoot.pawn;
         if (gC.opening != cw::Opening::Cut) gC.mark = *pawnAt;
         gC.start = gC.pin;
-        if (gSettings.startPlaceScene && gC.opening == cw::Opening::WalkIn) {
+        if (vantageAt) {
+            gC.start = *vantageAt;
+            gC.scenePlace = *vantageAt;
+            gC.sceneVantage = true;
+            ++gC.vantages;
+            log::Info("conversation world: conversation {}: the opening's cut is a walk to the vantage (worldVantage): the boundary "
+                      "around it and the floor marker on it; Shepard's mark stays {:.2f} m away", gC.serial, facts.markUnits / 100.0);
+        } else if (gSettings.startPlaceScene && gC.opening == cw::Opening::WalkIn) {
             // The scene's place (research/96; ME1's walk-in boundary, research/69 item 39): the player walks in himself, the boundary
             // around Shepard's mark and the floor marker on it until he stands there. His body stays under the player (the pin).
             gC.start = *pawnAt;
@@ -4189,7 +4298,10 @@ void Tick(conversation_world::Link const& link) {
         facts.scene = true;
         if (gC.blackMarker) facts.blackMove = cw::Vec3{gC.blackMarker->x, gC.blackMarker->y, gC.blackMarker->z - h};
         // The scene's place for a walk-in (worldStartPlace = scene): where the player walks to, until he stands there.
-        if (gC.scenePlace) facts.walkEnd = cw::Vec3{gC.scenePlace->x, gC.scenePlace->y, gC.scenePlace->z - h};
+        if (gC.scenePlace) {
+            cw::Vec3 const place{gC.scenePlace->x, gC.scenePlace->y, gC.scenePlace->z - h};
+            (gC.sceneVantage ? facts.vantage : facts.walkEnd) = place;  // a vantage is shown as one (worldVantage)
+        }
         // The scene waits for the player at a level trigger (need (a)): around where the scene wants Shepard, withheld.
         if (std::optional<ue3::Vector> const wanted = gC.sceneWantsShepard ? std::optional<ue3::Vector>(gC.sceneWants) : gC.mark;
             wanted && Distance(*wanted, gC.pin) > cw::MarkerLimits{}.inUnits) {
@@ -4205,7 +4317,10 @@ void Tick(conversation_world::Link const& link) {
                 m.at.x, m.at.y, m.at.z, std::hypot(m.at.x - facts.player.x, m.at.y - facts.player.y) / 100.0);
         }
         if (gC.marker.stoodIn && gC.blackMarker) gC.blackMarker.reset();  // reached: the need passes (it fades out)
-        if (gC.marker.stoodIn && gC.marker.need == cw::MarkerNeed::WalkEnd && gC.scenePlace) gC.scenePlace.reset();
+        if (gC.marker.stoodIn && (gC.marker.need == cw::MarkerNeed::WalkEnd || gC.marker.need == cw::MarkerNeed::Vantage) && gC.scenePlace) {
+            gC.scenePlace.reset();
+            gC.sceneVantage = false;
+        }
         if (m.alpha > 0.0) {
             if (auto const markerFrame = HeldFrame()) {
                 marker.on = true;
@@ -4513,6 +4628,21 @@ std::string Console(std::string_view args) {
             gSettings.absentSightUnits > 0.0 ? std::format("{:.0f} m", gSettings.absentSightUnits / 100.0) : std::string("none (the trace alone)"),
             gAbsentSightOverride ? "mevr convo absentsight" : "[Cinematics] worldAbsentSightM", gSettings.absentUnits / 100.0,
             gPresenceScreens);
+    }
+    if (a.rfind("vantage", 0) == 0) {
+        // `mevr convo vantage on|off|auto`: a cut to a mark out of sight becomes a walk to a place in sight of the scene's people
+        // ([Cinematics] worldVantage).
+        std::string v = a.substr(7);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "on" || v == "off") gVantageOverride = v == "on";
+        if (v == "auto") gVantageOverride.reset();
+        gSettingsMs = 0;
+        RefreshSettings();
+        return std::format("conversation world: worldVantage {} ({}): a cut to a mark out of sight, too far or a deck away {} (this "
+                           "conversation: {} walk{} to a vantage, {} with none)",
+            gSettings.vantage ? "on" : "off", gVantageOverride ? "mevr convo vantage" : "[Cinematics] worldVantage",
+            gSettings.vantage ? "is a walk to a place in sight of the scene's people, the floor marker on it" : "stays a cut",
+            gC.vantages, gC.vantages == 1 ? "" : "s", gC.vantagesNone);
     }
     if (a.rfind("watch", 0) == 0) {
         // `mevr convo watch on|off|auto`: a cutscene with no track for Shepard watched in first person ([Cinematics] worldWatch).

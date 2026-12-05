@@ -2536,9 +2536,58 @@ char const* Name(MarkerNeed need) {
     case MarkerNeed::Waits: return "the scene waits for the player there";
     case MarkerNeed::BlackMove: return "the game's black screen would take the player there";
     case MarkerNeed::WalkEnd: return "Shepard's walk ends there";
+    case MarkerNeed::Vantage: return "a place to watch the scene from";
     case MarkerNeed::None: break;
     }
     return "none";
+}
+
+bool VantageWanted(VantageWant const& want, OpeningLimits const& opening) {
+    OpeningFacts const& f = want.facts;
+    if (want.opening != Opening::Cut || want.held) return false;
+    // Another composition stays a cut: no place known, no body, the people in view put elsewhere, the game's own black screen.
+    if (!f.known || f.shepardHidden || f.peopleMovedUnits > opening.peopleMaxUnits || f.coveredByBlack) return false;
+    return true;
+}
+
+std::vector<Vec3> VantageCandidates(Vec3 const& centre, Vec3 const& player, std::optional<double> ownerFacingDeg,
+                                    VantageLimits const& limits) {
+    constexpr double kDeg = 3.14159265358979323846 / 180.0;
+    struct Scored {
+        Vec3 at;
+        double score;
+    };
+    std::vector<Scored> scored;
+    int const rings = std::max(1, limits.rings);
+    int const bearings = std::max(1, limits.bearings);
+    for (int r = 0; r < rings; ++r) {
+        double const radius = rings == 1 ? limits.nearUnits
+                                         : limits.nearUnits + (limits.farUnits - limits.nearUnits) * r / static_cast<double>(rings - 1);
+        for (int b = 0; b < bearings; ++b) {
+            double const deg = 360.0 * b / bearings;
+            Vec3 const at{centre.x + radius * std::cos(deg * kDeg), centre.y + radius * std::sin(deg * kDeg), centre.z};
+            // The walk plus twice the ring's radius: on the player's side the near ring comes first, then the wider ones, before
+            // any place round the far side of the group (the far ring's near side is the shortest walk but the poorest view).
+            double score = std::hypot(at.x - player.x, at.y - player.y) + 2.0 * radius;
+            if (ownerFacingDeg) {
+                double off = std::fmod(std::abs(deg - *ownerFacingDeg), 360.0);
+                if (off > 180.0) off = 360.0 - off;
+                if (off > limits.behindDeg) score += limits.behindPenaltyUnits;
+            }
+            scored.push_back({at, score});
+        }
+    }
+    std::stable_sort(scored.begin(), scored.end(), [](Scored const& a, Scored const& b) { return a.score < b.score; });
+    std::vector<Vec3> out;
+    out.reserve(scored.size());
+    for (Scored const& s : scored) out.push_back(s.at);
+    return out;
+}
+
+bool VantageValid(VantageProbe const& probe, Vec3 const& player, VantageLimits const& limits) {
+    if (!probe.floor || !probe.sightToPeople || !probe.sightFromPlayer) return false;
+    if (std::hypot(probe.at.x - player.x, probe.at.y - player.y) > limits.walkMaxUnits) return false;
+    return std::abs(probe.at.z - player.z) <= limits.riseMaxUnits;
 }
 
 Marker StepMarker(MarkerState& state, MarkerFacts const& facts, double dtS, MarkerLimits const& limits) {
@@ -2554,6 +2603,9 @@ Marker StepMarker(MarkerState& state, MarkerFacts const& facts, double dtS, Mark
         } else if (facts.walkEnd) {
             need = MarkerNeed::WalkEnd;
             at = *facts.walkEnd;
+        } else if (facts.vantage) {
+            need = MarkerNeed::Vantage;
+            at = *facts.vantage;
         }
     }
     Marker out;

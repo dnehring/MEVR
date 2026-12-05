@@ -2328,10 +2328,91 @@ void TestLookAudit() {
     }
     CHECK(std::string_view(cw::Name(cw::LookVerdict::Drifted)) == "drifted");
 }
+// The vantage (research/119): a Cut about distance, sight or height becomes a walk to a place in sight of the scene's people.
+void TestVantage() {
+    using O = cw::Opening;
+    cw::VantageWant want;
+    want.opening = O::Cut;
+    want.facts.known = true;
+    want.facts.markUnits = 6000.0;   // too far for a walk-in (4000), in sight
+    want.facts.sightToMark = true;
+    CHECK(cw::VantageWanted(want));
+    cw::VantageWant w = want;
+    w.opening = O::WalkIn;
+    CHECK(!cw::VantageWanted(w));    // only a Cut is replaced
+    w = want;
+    w.facts.coveredByBlack = true;
+    CHECK(!cw::VantageWanted(w));    // the game's own black screen moves him (the owner, 2026-11-13)
+    w = want;
+    w.facts.peopleMovedUnits = 800.0;
+    CHECK(!cw::VantageWanted(w));    // another composition
+    w = want;
+    w.facts.shepardHidden = true;
+    CHECK(!cw::VantageWanted(w));
+    w = want;
+    w.facts.known = false;
+    CHECK(!cw::VantageWanted(w));
+    w = want;
+    w.held = true;
+    CHECK(!cw::VantageWanted(w));    // a seat, an acted-on line, a remote shot
+
+    // The places: the nearest to the player first; one behind the owner counts as farther.
+    cw::Vec3 const centre{0.0, 0.0, 0.0};
+    cw::Vec3 const player{-3000.0, 0.0, 0.0};  // 30 m west of the scene
+    auto const plain = cw::VantageCandidates(centre, player, std::nullopt);
+    CHECK(plain.size() == 36);
+    CHECK(std::abs(plain[0].x - -200.0) < 1.0 && std::abs(plain[0].y) < 1.0);  // the near ring, on the player's side
+    CHECK(std::abs(std::hypot(plain[1].x, plain[1].y) - 200.0) < 1.0 && plain[1].x < -150.0);  // the near ring's next place on his side
+    // The next ring out comes before the far side of the near ring.
+    auto const at = [&](double x, double y) {
+        for (std::size_t i = 0; i < plain.size(); ++i)
+            if (std::abs(plain[i].x - x) < 1.0 && std::abs(plain[i].y - y) < 1.0) return i;
+        return plain.size();
+    };
+    CHECK(at(-350.0, 0.0) < at(200.0, 0.0));
+    // The owner faces east (0 degrees), away from the player: the west side is behind him, so a place on his east side, though
+    // farther from the player, comes before the west ones.
+    auto const facing = cw::VantageCandidates(centre, player, 0.0);
+    double const off = std::abs(std::atan2(facing[0].y, facing[0].x) * 180.0 / 3.14159265358979323846);
+    CHECK(off <= 100.0);  // not behind the owner
+
+    // A place passes with a floor, sight both ways, within the walk and on the player's floor.
+    cw::VantageProbe p;
+    p.at = {-200.0, 0.0, 20.0};
+    p.floor = p.sightToPeople = p.sightFromPlayer = true;
+    CHECK(cw::VantageValid(p, player));
+    cw::VantageProbe q = p;
+    q.floor = false;
+    CHECK(!cw::VantageValid(q, player));
+    q = p;
+    q.sightFromPlayer = false;  // behind a wall from the player: no walk he can see
+    CHECK(!cw::VantageValid(q, player));
+    q = p;
+    q.sightToPeople = false;
+    CHECK(!cw::VantageValid(q, player));
+    q = p;
+    q.at.z = 400.0;  // a deck up
+    CHECK(!cw::VantageValid(q, player));
+    CHECK(!cw::VantageValid(p, cw::Vec3{-9000.0, 0.0, 0.0}));  // 88 m: too far a walk
+
+    // The marker shows a vantage when nothing else needs it, and a walk's end before it.
+    cw::MarkerState ms;
+    cw::MarkerFacts mf;
+    mf.scene = true;
+    mf.player = player;
+    mf.vantage = cw::Vec3{-200.0, 0.0, 0.0};
+    cw::Marker m = cw::StepMarker(ms, mf, 0.1);
+    CHECK(m.need == cw::MarkerNeed::Vantage && m.changed);
+    CHECK(std::string(cw::Name(cw::MarkerNeed::Vantage)) == "a place to watch the scene from");
+    mf.walkEnd = cw::Vec3{100.0, 0.0, 0.0};
+    m = cw::StepMarker(ms, mf, 0.1);
+    CHECK(m.need == cw::MarkerNeed::WalkEnd);
+}
 } // namespace
 
 int RunConversationWorldTests() {
     gFailures = 0;
+    TestVantage();
     TestFloorMarker();
     TestWaitingTrigger();
     TestFacingOnFoot();

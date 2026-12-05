@@ -1134,3 +1134,23 @@ keep "first person until the acted-on line", then the 3D screen.
   script teleports Shepard as it starts, which the moment rule counts as his move, so it was held in first person with the key
   off and on alike (research/114 section 10.4). The counts are upper bounds on every game. ME1's console: `mevr convo watch
   on|off|auto`.
+
+## The vantage: a walk to a place to watch from instead of a cut (ME2, ME3; 2026-12-05, `worldVantage`)
+
+- **What** (the owner's choice of 2026-12-04, "a floor marker, the scene plays while the player walks"; research/119): where the
+  opening rule (`cw::DecideOpening`) or the scene's place rule (`StepScenePlace`) says **Cut** only because Shepard's mark is out of
+  the player's sight, too far or a deck away, while the scene is still the same space (`cw::VantageWanted`: the place was known,
+  Shepard is drawn, nobody in view was put elsewhere, no black screen covered it, no acted-on line holds it), a place to watch from
+  is chosen instead: rings round the conversation's owner (2, 3.5 and 5 m, 12 bearings; `cw::VantageCandidates`, the near ring on
+  the player's side first, a penalty behind the owner), the first with a floor (`conversation_walk::FloorZ`), a clear line from
+  eye height there to the owner's head (nothing but people between), a clear line from the player's eyes to it, within 80 m and
+  1.5 m up or down (`cw::VantageValid`). The opening becomes a **walk-in** to it: the player keeps his place and eyes, the boundary
+  and the floor marker (`cw::MarkerNeed::Vantage`, "a place to watch the scene from") go there, the lines play meanwhile; standing in
+  it ends the marker. No place passes: the cut stands. Read only (traces); nothing is written into the game.
+- **Settings**: `[Cinematics] worldVantage = 0 | 1` (default 0); `mevr convo vantage on|off|auto`. Not on ME1 (its own
+  `game/ConversationWorld`: the night's measured share there was 97%).
+- **Logs and records**: `conversation world: conversation N: vantage (the opening|the scene's place): (x, y, z), d m from the
+  player ...` or `vantage (...): none (K places: a no floor, b out of reach, c no sight of the scene's people, d out of the player's
+  sight): the cut stands`; the opening's line `the opening's cut is a walk to the vantage`; the marker's `convo: marker: ... a place
+  to watch the scene from`; the stance record's `start` block `vantage`, `vantages`, `vantagesNone`; the end line's `vantage
+  (worldVantage): n walks to one, m cuts with none`. Unit tests: `TestVantage` in `tests/ConversationWorldTests.cpp`.

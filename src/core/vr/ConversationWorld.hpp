@@ -1109,13 +1109,16 @@ bool Insists(Insistence& state, Vec3 const& wanted, double movedUnits, InsistLim
 //   WalkEnd    a scripted walk the player follows: where Shepard's walk ends
 // (that order when more than one holds). It fades in when needed and out once the player stands in it (inUnits, about 0.3 m)
 // or the need passes; it comes back when the player walks off it again (againUnits). No pause and no guided walk.
-enum class MarkerNeed : std::uint8_t { None, Waits, BlackMove, WalkEnd };
+//   Vantage    a place to watch the scene from (VantageCandidates below): the opening would have cut the player to a mark he
+//              can't see or reach, so he walks to a place in sight of the scene's people instead while it plays
+enum class MarkerNeed : std::uint8_t { None, Waits, BlackMove, WalkEnd, Vantage };
 char const* Name(MarkerNeed need);
 struct MarkerFacts {
     bool scene = false;                 // a conversation shown in the world, or a moment, in first person
     std::optional<Vec3> waits;          // the place the scene waits for the player at
     std::optional<Vec3> blackMove;      // the place the game's black screen would take the player to
     std::optional<Vec3> walkEnd;        // where the script's walk the player follows ends
+    std::optional<Vec3> vantage;        // the place chosen to watch the scene from (worldVantage)
     Vec3 player;                        // the player's feet (world units)
 };
 struct MarkerLimits {
@@ -1139,6 +1142,44 @@ struct Marker {
 };
 Marker StepMarker(MarkerState& state, MarkerFacts const& facts, double dtS, MarkerLimits const& limits = {});
 inline void Calm(Insistence& state) { state.count = 0; }
+
+// The vantage (the night plan of 2026-12-04, research/119; the owner's choice "a marker, the scene plays as you walk"): where
+// DecideOpening says Cut only because the mark is out of sight, too far or a deck away, while the scene is still the same space
+// (no black screen covered it, Shepard is drawn, nobody in view was put elsewhere), the player is not put at the mark: a place to
+// watch from is chosen near the scene's people, on a floor, in sight of them and in sight of the player, and the opening becomes a
+// walk-in to it (the boundary and the floor marker there; the lines play while he walks). Seated, acted-on and remote scenes are
+// never given one (their screen rules stand). No place passes: the Cut stands. `worldVantage` (off by default) turns it on.
+struct VantageLimits {
+    double nearUnits = 200.0;      // the closest ring round the scene's people
+    double farUnits = 500.0;       // the farthest ring
+    int rings = 3;                 // rings from near to far
+    int bearings = 12;             // places on each ring
+    double walkMaxUnits = 8000.0;  // the player walks at most this far to it (a straight line he can see)
+    double riseMaxUnits = 150.0;   // and this much up or down from where he stands (the same floor, a step or a ramp)
+    double behindDeg = 100.0;      // a place more than this off the owner's facing is behind him
+    double behindPenaltyUnits = 400.0;  // ... and counts as this much farther away
+};
+struct VantageWant {
+    Opening opening = Opening::Stay;   // DecideOpening's verdict
+    OpeningFacts facts;                // what it was decided from
+    bool held = false;                 // a seat, an acted-on line or a remote shot holds the scene: never a vantage
+};
+// A vantage only replaces a Cut that is about distance, sight or height: never another composition (unknown place, no body,
+// people moved), never a black-screen move, never a held scene.
+bool VantageWanted(VantageWant const& want, OpeningLimits const& opening = {});
+// The places to try, best first: rings round the scene's centre (its people, else the mark), each place scored by its flat
+// distance to the player plus twice its ring's radius (the near ring on his side first), plus a penalty for standing behind the
+// owner (owner facing in degrees, when known).
+std::vector<Vec3> VantageCandidates(Vec3 const& centre, Vec3 const& player, std::optional<double> ownerFacingDeg,
+                                    VantageLimits const& limits = {});
+// What the adapter found at one place (its traces).
+struct VantageProbe {
+    Vec3 at;                    // the place, its z the floor found there
+    bool floor = false;         // a floor under it
+    bool sightToPeople = false; // a clear line from eye height there to the scene's people (or the mark, with nobody)
+    bool sightFromPlayer = false;  // a clear line from the player's eyes to it: a walk he can see
+};
+bool VantageValid(VantageProbe const& probe, Vec3 const& player, VantageLimits const& limits = {});
 
 // The marker's Waits need (lane FPC5): a level trigger the script waits on for the player, found from where the scene wants
 // Shepard. A trigger is armed when its touch event is enabled and one-shot with a touch left (an unlimited one is a door's or an
