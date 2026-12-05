@@ -229,6 +229,28 @@ already run on every npz, which carries its `foot_contacts` too.
 the older loops took the standing end. Speeds are ARDY's metres: on Miranda the hips scale 1.26, so 3.0 m/s plays at about
 3.8; in the game the rate follows her real speed anyway.
 
+**The exact stride (`--exact`) and planted feet (`--plant`).** `exact_stride` finds the loop's period to 0.02 frames (the pose
+and its next frame repeating best), resamples it onto N = round(period) steps with fps set so they last the period, and
+spreads what still differs between the end and the start over the whole loop (each bone turned by j/N of its difference, the
+root's height likewise) instead of blending the last frames; the clip is then the loop alone, frames 0..N. Measured on the
+2026-12-04 picks: the periods came out whole frames anyway (16.00, 14.96, 13.02), so the old seam wasn't the frame rate but
+ARDY's strides differing a little from one another; spread over the loop that is 0.4-0.6 degrees a bone on average (4-11 on
+the worst). `plant_feet` holds each footfall still on her own legs: down where ARDY's `foot_contacts` say (2-4 frames a
+footfall, too few: a running stance lasts about 5) or where the toe is within 4 cm of its lowest and under 35% of the body's
+speed; one pin per footfall, the ball of the foot on the ground plane at its mid-footfall place, faded over a frame each side,
+reached by two-bone IK. On prun-02, pjog-03 and ppistol-06 (both Mirandas): the feet slid 0.5-2.1 cm a frame while down,
+now 0.00-0.02, the IK missing at most 1.25 cm.
+
+| Pick (2026-12-04) | Generated | On Miranda | Loop |
+|---|---|---|---|
+| `prun-02` | "a woman runs forward at a steady pace", `--path 3.0`, seed 31, sample 2 | 3.3 m/s | 0.80 s |
+| `pjog-03` | "a woman jogs forward lightly", `--path 2.3`, sample 3 | 2.4 m/s | 0.75 s |
+| `ppistol-06` | "a woman runs forward holding a pistol in her right hand", `--path 3.0`, sample 6 (aims two-handed for 4 s, then the hands drop; the loop is in the aim) | 3.6 m/s | 0.65 s |
+
+`retarget --name prun-02 --skeleton HMF_MIR_LGTa_MDL --clip-name prun-02-me2 --loop run --exact --plant --posture-bones
+Pelvis=0,LowerBack=0 --posture 0.5` (`HMF_ARM_MIRa_MDL` and `-me3` for ME3's). The check sheet still shows the whole clip
+before the loop is cut.
+
 ME stores bone rotations as `W_child = W_parent * L` (checked 2026-11-19 on Miranda: her rest stands with the head at 166 cm
 and the feet on the floor; the conjugated reading lies on its side).
 

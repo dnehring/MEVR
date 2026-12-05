@@ -816,6 +816,189 @@ def blend_loop_end(frames, start, end, n):
     return {"frames": n, "beforeCm": before, "afterCm": gap(frames[end], frames[start])}
 
 
+def _quats(frames):
+    import numpy as np
+    Q = np.array([f["local"] for f in frames], dtype=float)          # (T, bones, 4) xyzw
+    for t in range(1, len(Q)):                                        # one hemisphere along time, so lerps take the short way
+        flip = np.sum(Q[t] * Q[t - 1], axis=1) < 0
+        Q[t, flip] *= -1
+    return Q, np.array([f["root"] for f in frames], dtype=float)
+
+
+def _at(Q, roots, f):
+    """The pose at fractional frame f (locals nlerped between the two frames, the root lerped)."""
+    import numpy as np
+    i = int(np.floor(f)); i = min(max(i, 0), len(Q) - 2); w = f - i
+    q = (1 - w) * Q[i] + w * Q[i + 1]
+    return q / np.linalg.norm(q, axis=1, keepdims=True), (1 - w) * roots[i] + w * roots[i + 1]
+
+
+def _angle(qa, qb):
+    import numpy as np
+    return 2.0 * np.arccos(np.clip(np.abs(np.sum(qa * qb, axis=1)), 0.0, 1.0))
+
+
+def exact_stride(frames, start, end, fps, contacts=None):
+    """The loop cut at its true length between frames. A stride is rarely a whole number of 20 fps frames (0.7 s = 14 frames
+    only by luck), so the integer loop's last frame misses its first's phase by up to half a frame, 8 cm of a run's limbs. This
+    finds the period T (frames, to 0.02) where the pose and its next frame repeat best, resamples [start, start+T] onto N =
+    round(T) steps (frame N is frame 0's pose), spreads the small remainder of ARDY's own unevenness over the loop (each bone
+    turned by j/N of its end-to-start difference, the root's height likewise), and sets fps so the N steps last T frames' time.
+    Returns (frames 0..N, info, contacts resampled or None, fps)."""
+    import numpy as np
+    from scipy.spatial.transform import Rotation as R
+    Q, roots = _quats(frames)
+    k = end - start
+
+    def miss(T):
+        a0, _ = _at(Q, roots, start); b0, _ = _at(Q, roots, start + T)
+        a1, _ = _at(Q, roots, start + 1); b1, _ = _at(Q, roots, start + T + 1)
+        return float(np.mean(_angle(a0, b0)) + np.mean(_angle(a1, b1)))
+    candidates = [T for T in np.arange(k - 1.5, k + 1.5001, 0.02) if 2 < T and start + T + 1 < len(Q) - 1]
+    T = min(candidates, key=miss)
+    N = max(2, int(round(T)))
+    times = start + np.arange(N + 1) * (T / N)
+    pose = [_at(Q, roots, t) for t in times]
+    q = np.array([p[0] for p in pose]); r = np.array([p[1] for p in pose])
+    before = float(np.degrees(np.max(_angle(q[0], q[N]))))
+    integer_miss = float(np.degrees(np.max(_angle(Q[start], Q[end]))))
+    rest = (R.from_quat(q[N]).inv() * R.from_quat(q[0])).as_rotvec()   # per bone: what turns frame N back onto frame 0
+    dz = r[0][2] - r[N][2]
+    out = []
+    for j in range(N + 1):
+        w = j / N
+        qj = (R.from_quat(q[j]) * R.from_rotvec(rest * w)).as_quat()
+        root = r[j].copy(); root[2] += w * dz
+        out.append({"root": root.tolist(), "local": qj.tolist()})
+    c = None
+    if contacts is not None:
+        C = np.asarray(contacts, dtype=float)
+        idx = np.clip(times, 0, len(C) - 1)
+        lo = np.floor(idx).astype(int); hi = np.minimum(lo + 1, len(C) - 1); w = (idx - lo)[:, None]
+        c = (1 - w) * C[lo] + w * C[hi] > 0.5
+        c[N] = c[0]
+    info = {"periodFrames": float(T), "steps": N, "seconds": float(T / fps), "integerLoopMissDeg": integer_miss,
+            "exactMissDeg": before, "exactMissMeanDeg": float(np.degrees(np.mean(_angle(q[0], q[N])))), "source": [int(start), float(start + T)]}
+    return out, info, c, fps * N / T
+
+
+def _world(names, parents, pos, frame):
+    from scipy.spatial.transform import Rotation as R
+    world, points = forward_kinematics(parents, pos, [R.from_quat(x) for x in frame["local"]])
+    points = points + (frame["root"] - points[names.index("Root")])
+    return world, points
+
+
+PLANT_EASE = 1  # frames each side of a contact span over which the pin fades in and out
+PLANT_HEIGHT, PLANT_SLOW = 4.0, 0.35  # our own footfall test: toe within 4 cm of its lowest, slower than 35% of the body
+
+
+def plant_feet(frames, contacts, names, parents, pos):
+    """Holds each foot still on the ground while it is down, on this skeleton's own legs: the retarget scales the hips 1.26
+    for Miranda, so a stride that didn't slide on ARDY's legs slides on hers. Down: ARDY's foot_contacts (left heel, left toe,
+    right heel, right toe; 2-4 frames a footfall) or our own test (the toe within PLANT_HEIGHT of its lowest, slower than
+    PLANT_SLOW of the body), one-frame gaps closed. Frames 0..N are one loop (frame N = frame 0 moved by the loop's
+    travel): footfalls run round the seam. One pin per footfall: the ball of the foot (the toe joint) held where it is
+    mid-footfall, on the ground plane only (the heel rolls up and the toe pushes as animated; pinning heel then toe made the
+    foot jump between two targets), faded over PLANT_EASE frames each side. The leg reaches it by two-bone IK (the knee
+    bending its own way, the foot keeping its world orientation). Returns the slide before and after (cm per frame while
+    down) and the IK's worst miss."""
+    import numpy as np
+    N = len(frames) - 1
+    travel = np.array(frames[N]["root"]) - np.array(frames[0]["root"])
+    index = {n: i for i, n in enumerate(names)}
+    poses = [_world(names, parents, pos, f) for f in frames[:N]]
+    legs = {"Left": ("LeftHip", "LeftKnee", "LeftAnkle", "LeftToe", 0, 1), "Right": ("RightHip", "RightKnee", "RightAnkle",
+                                                                                     "RightToe", 2, 3)}
+
+    def at(j, bone):  # the bone's place at loop frame j, any j (frames past the seam moved by the travel)
+        return poses[j % N][1][index[bone]] + travel * (j // N)
+    goals = {s: [None] * N for s in legs}   # per frame: (ankle goal, weight)
+    report = {}
+    spans_of = {}
+    for s, (hip, knee, ankle, toe, heel_c, toe_c) in legs.items():
+        # ARDY marks 2-4 frames a footfall (a running stance lasts about 5 at 20 fps: its labels need the foot under 0.15 m/s):
+        # also down where the toe is within PLANT_HEIGHT of its lowest and moves under PLANT_SLOW of the body's speed.
+        toes = np.array([at(t, toe) for t in range(N + 1)])
+        height = toes[:N, 2]
+        speed = np.linalg.norm((toes[1:] - toes[:-1])[:, :2], axis=1)
+        body = np.linalg.norm(travel[:2]) / N
+        own = (height < height.min() + PLANT_HEIGHT) & (speed < PLANT_SLOW * body)
+        down = contacts[:N, heel_c] | contacts[:N, toe_c] | own
+        for t in range(N):  # a one-frame gap inside a footfall is the same footfall
+            if not down[t] and down[(t - 1) % N] and down[(t + 1) % N]:
+                down[t] = True
+        spans = []
+        if down.any() and not down.all():
+            j0 = int(np.argmax(~down))            # spans found from a free frame, so none is cut by the seam
+            j = j0 + 1
+            while j <= j0 + N:
+                if down[j % N] and not down[(j - 1) % N]:
+                    e = j
+                    while down[(e + 1) % N] and e + 1 < j + N:
+                        e += 1
+                    spans.append((j, e))
+                    j = e + 1
+                else:
+                    j += 1
+        spans_of[s] = spans
+        slide = []
+        for j, e in spans:
+            target = at((j + e) // 2, toe)      # the ball of the foot, where it is mid-footfall
+            for t in range(j - PLANT_EASE, e + PLANT_EASE + 1):
+                w = 1.0 if j <= t <= e else 1.0 - ((j - t) if t < j else (t - e)) / (PLANT_EASE + 1)
+                offset = target - at(t, toe)
+                offset[2] = 0.0                     # height as animated: the heel rolls up off the ground, the toe pushes
+                g = at(t, ankle) + offset - travel * (t // N)
+                old = goals[s][t % N]
+                if old is None or w > old[1]:
+                    goals[s][t % N] = (g, w)
+                if j < t <= e:
+                    d = at(t, toe) - at(t - 1, toe)
+                    slide.append(float(np.linalg.norm(d[:2])))
+        report[s] = {"footfalls": len(spans), "downFrames": int(sum(e - j + 1 for j, e in spans)), "frames": N,
+                     "slideBeforeCmPerFrame": float(np.mean(slide)) if slide else 0.0}
+    from scipy.spatial.transform import Rotation as R
+    missed = {s: [] for s in legs}
+    for t in range(N):
+        world, points = poses[t]
+        w2 = list(world)
+        changed = False
+        for s, (hip, knee, ankle, toe, _, _) in legs.items():
+            if goals[s][t] is None:
+                continue
+            g, w = goals[s][t]
+            ih, ik_, ia = index[hip], index[knee], index[ankle]
+            goal = points[ia] + w * (g - points[ia])
+            pole = points[ik_] + (points[ik_] - 0.5 * (points[ih] + points[ia]))  # the knee keeps bending its own way
+            b_new, c_new = two_bone(points[ih], points[ik_], points[ia], goal, pole)
+            set_chain(w2, points, ih, ik_, ia, b_new, c_new)
+            missed[s].append(float(np.linalg.norm(c_new - goal)))
+            changed = True
+        if not changed:
+            continue
+        local = [R.from_quat(x) for x in frames[t]["local"]]
+        for s, (hip, knee, ankle, _, _, _) in legs.items():
+            for b in (hip, knee, ankle):
+                i = index[b]
+                local[i] = w2[parents[i]].inv() * w2[i]
+        frames[t]["local"] = [r.as_quat().tolist() for r in local]
+    frames[N]["local"] = list(frames[0]["local"])
+    after = [_world(names, parents, pos, f) for f in frames[:N]]
+
+    def at_after(j, bone):
+        return after[j % N][1][index[bone]] + travel * (j // N)
+    for s, (hip, knee, ankle, toe, _, _) in legs.items():
+        slide = []
+        for j, e in spans_of[s]:
+            for t in range(j + 1, e + 1):
+                d = at_after(t, toe) - at_after(t - 1, toe)
+                slide.append(float(np.linalg.norm(d[:2])))
+        report[s]["slideAfterCmPerFrame"] = float(np.mean(slide)) if slide else 0.0
+        report[s]["ikMissCm"] = float(np.max(missed[s])) if missed[s] else 0.0
+    return report
+
+
 def render_check(png, names, parents, points_per_frame, P, M, scale, fps):
     import numpy as np
     import matplotlib
@@ -881,7 +1064,20 @@ def cmd_retarget(a) -> int:
                                                          body, a.stance == "ardy", {"strength": a.hang, "out": a.hang_out, "fwd": a.hang_fwd})
     hands_used = "contact" if body is not None else "direction"
     seam = None
-    if loop and a.loop_blend > 0:
+    if loop and a.exact:
+        contacts = data["foot_contacts"] if "foot_contacts" in data.files else None
+        frames, info, contacts, fps = exact_stride(frames, loop["start"], loop["end"], fps, contacts)
+        loop = {"start": 0, "end": info["steps"], "seconds": info["seconds"], "distance": loop.get("distance"), "exact": info}
+        print(f"exact stride: {info['periodFrames']:.2f} frames ({info['seconds']:.3f} s) from frame {info['source'][0]} "
+              f"onto {info['steps']} steps at {fps:.2f} fps; the integer loop missed by {info['integerLoopMissDeg']:.1f} deg, "
+              f"the exact one by {info['exactMissDeg']:.1f} (mean {info['exactMissMeanDeg']:.1f}; spread over the loop)")
+        if a.plant and contacts is not None:
+            plant = plant_feet(frames, contacts, names, parents, pos)
+            loop["plant"] = plant
+            for s, v in plant.items():
+                print(f"plant {s}: down {v['downFrames']}/{v['frames']} frames, slide {v['slideBeforeCmPerFrame']:.2f} -> "
+                      f"{v['slideAfterCmPerFrame']:.2f} cm per frame, IK miss {v['ikMissCm']:.2f} cm")
+    elif loop and a.loop_blend > 0:
         seam = blend_loop_end(frames, loop["start"], loop["end"], int(round(a.loop_blend * fps)))
         print(f"loop seam: {seam['beforeCm']:.2f} cm before the blend, {seam['afterCm']:.2f} after ({seam['frames']} frames)")
         loop["blend"] = seam
@@ -1281,6 +1477,24 @@ def cmd_self_test(a) -> int:
     print(f"self-test: worst direction error {worst:.4f} deg, hips error {hips_error:.2e} units, root error {root_error:.2e}, "
           f"hips scale {scale:.4f}: "
           + ("PASS" if ok else "FAIL"))
+    # The exact stride: three bones swinging with a 13.4-frame period, a little uneven (the second half 3% slower), the root
+    # travelling; the period must come out at 13.4, the loop's last frame must be its first, the travel kept.
+    period = 13.4
+    swings = []
+    for t in range(60):
+        ph = 2 * np.pi * t / period
+        swings.append({"root": [t * 15.0, 0.0, 100.0 + 2 * np.sin(2 * ph)],
+                       "local": [R.from_rotvec([0.6 * np.sin(ph + k) * (1.0 + 0.03 * (t > 30)), 0.2 * k, 0.0]).as_quat().tolist()
+                                 for k in range(3)]})
+    loop_frames, info, _, fps2 = exact_stride(swings, 20, 33, 20.0)
+    q0, qn = R.from_quat(loop_frames[0]["local"]), R.from_quat(loop_frames[-1]["local"])
+    seam = float(np.degrees(np.max((q0.inv() * qn).magnitude())))
+    travel = loop_frames[-1]["root"][0] - loop_frames[0]["root"][0]
+    stride_ok = (abs(info["periodFrames"] - period) <= 0.05 and seam < 1e-6 and abs(travel - period * 15.0) < 1.0
+                 and abs(fps2 - 20.0 * info["steps"] / period) < 0.2)
+    print(f"self-test: exact stride period {info['periodFrames']:.2f} frames (want {period}), {info['steps']} steps at "
+          f"{fps2:.2f} fps, seam {seam:.2e} deg, travel {travel:.1f} (want {period * 15.0:.1f}): " + ("PASS" if stride_ok else "FAIL"))
+    ok = ok and stride_ok
     return 0 if ok else 1
 
 
@@ -1303,6 +1517,10 @@ def main(argv=None) -> int:
     r.add_argument("--npz"); r.add_argument("--loop", default="auto", help="auto (a stride) | run (0.5-1.6 s) | idle (3.5-8 s) | none | <start>:<end> (frames; a jump: its window)")
     r.add_argument("--loop-blend", type=float, default=0.75, help="seconds: the loop's end fades into the frames before its "
                    "start, so it repeats without a jump (0: off)")
+    r.add_argument("--exact", action="store_true", help="cut the loop at its true length between frames and resample it "
+                   "(a stride is rarely a whole number of frames); the clip is then the loop alone, frames 0..N")
+    r.add_argument("--plant", action="store_true", help="with --exact: hold each foot still while ARDY's foot contacts say "
+                   "it is down, on this skeleton's legs (two-bone IK)")
     r.add_argument("--clip-name", help="the clip's name and folder (default the motion's): one motion onto several skeletons")
     r.add_argument("--max-error", type=float, default=0.5, help="fail above this worst bone direction error (degrees)")
     r.add_argument("--posture", type=float, default=1.0, help="0..1: take this share of the pelvis, spine, neck and head's "
