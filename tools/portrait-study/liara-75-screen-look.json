@@ -1,0 +1,31 @@
+{
+  "setting_percent": 75,
+  "donor": 75,
+  "reference": 0,
+  "control_sha256": "87b156e666092a4d1ac00ba69e28d68bfde4d8dd3cfdd6259d945550f1591455",
+  "uv_sha256": "1ffef8b56f05fa2d17553e7a008e80e904695d581dffcae8b1167c6511fb3547",
+  "max_landmark_error_px": 11,
+  "skin_min_luma": 0.045,
+  "landmarks": [
+    [298, 236, 928, 545], [342, 236, 997, 538],
+    [251, 265, 862, 574], [297, 265, 930, 579],
+    [342, 265, 999, 575], [389, 264, 1070, 559],
+    [319, 316, 968, 662], [282, 358, 921, 715],
+    [357, 358, 1029, 710], [319, 410, 975, 793]
+  ],
+  "stage_patches": [
+    [319, 193, 62, 27], [265, 307, 27, 23], [373, 307, 27, 23],
+    [272, 343, 17, 16], [369, 343, 17, 16], [319, 391, 32, 15]
+  ],
+  "appearance": {
+    "tone_gain": 0.55,
+    "tone_regions_uv": [[0.345, 0.275, 0.290, 0.313]],
+    "skin_gain": 0,
+    "pore_gain": 0,
+    "brow_gain": 0,
+    "luminance_only": true,
+    "discard_local_light": true,
+    "skin_detail": [],
+    "brow_detail": []
+  }
+}

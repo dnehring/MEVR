@@ -2,6 +2,7 @@
 #include "install/Installer.hpp"
 
 #include "install/Bodies.hpp"
+#include "install/CharacterTextures.hpp"
 #include "install/Ini.hpp"
 #include "install/Packs.hpp"
 #include "install/Voice.hpp"
@@ -819,6 +820,10 @@ Outcome Uninstall(Layout const& layout, bool keepUserData, fs::path const& runni
     if (!Preflight(layout, out)) {
         return out;
     }
+    if (character_textures::Inspect(layout).packages != 0) {
+        out = character_textures::Restore(layout);
+        if (!out.ok) return out;
+    }
     Transaction tx(layout);
     if (!tx.Load()) {
         return Finish(tx, false);
@@ -1240,8 +1245,8 @@ std::optional<SetupRequest> ParseSetupRequest(std::string_view text) {
     }
     SetupRequest r;
     r.page = v->String("page", "content");
-    if (r.page != "content") {
-        r.page = "content";  // the only page the game asks for
+    if (r.page != "content" && r.page != "characters") {
+        r.page = "content";
     }
     for (json::Value const& id : v->Get("packs").Items()) {
         if (id.IsString() && (packs::Find(id.AsString()) != nullptr || id.AsString() == voice::kContent) &&

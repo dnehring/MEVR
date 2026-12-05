@@ -29,6 +29,7 @@
 		<button class="navb" data-class-on="page == 'welcome'" data-event-click="page = 'welcome'"><div class="nico i-home"/><div><div class="navl">Welcome</div><div class="navs">Status</div></div></button>
 		<button class="navb" data-class-on="page == 'install'" data-event-click="page = 'install'"><div class="nico i-download"/><div><div class="navl">Install</div><div class="navs">The mod and its loader</div></div></button>
 		<button class="navb" data-class-on="page == 'content'" data-event-click="page = 'content'"><div class="nico i-layers"/><div><div class="navl">Optional content</div><div class="navs">Bodies, voice, textures</div></div></button>
+		<button class="navb" data-class-on="page == 'characters'" data-event-click="page = 'characters'"><div class="nico i-body"/><div><div class="navl">Character textures</div><div class="navs">Experimental</div></div></button>
 		<button class="navb" data-class-on="page == 'settings'" data-event-click="page = 'settings'"><div class="nico i-sliders"/><div><div class="navl">Settings</div><div class="navs">VR game settings</div></div></button>
 		<button class="navb" data-class-on="page == 'repair'" data-event-click="page = 'repair'"><div class="nico i-wrench"/><div><div class="navl">Repair</div><div class="navs">Check the files</div></div></button>
 		<button class="navb" data-class-on="page == 'uninstall'" data-event-click="page = 'uninstall'"><div class="nico i-trash"/><div><div class="navl">Uninstall</div><div class="navs">Put the game back</div></div></button>
@@ -37,6 +38,25 @@
 	</div>
 
 	<div class="content" id="content">
+
+	<div data-if="page == 'characters'">
+		<div class="stitle">Enhanced character textures</div>
+		<div class="sdesc">Experimental appearance previews for {{game_name}}. They work with live neural rendering off.</div>
+		<div class="group">
+			<div class="gtitle"><span>Local preview</span><div class="gline"/></div>
+			<div class="card" data-class-installed="character_active">
+				<div class="ch"><div class="cn">{{character_state}}</div></div>
+				<div class="cd">Choose the manifest from an authored preview for this game. Setup checks the installed packages and keeps a backup for Restore. Close the game before applying or restoring a preview.</div>
+				<div class="cs" data-if="character_selected &amp;&amp; !character_active">{{character_preview}}</div>
+				<div class="cs" data-if="!installed">Install MEVR for this game to apply a preview.</div>
+				<div class="cb">
+					<button class="btn small" data-if="!character_active" data-class-disabled="busy || waiting || !installed" data-event-click="act('character_choose')"><div class="sweep"/><div class="bi i-folder"/><span>Choose manifest</span></button>
+					<button class="btn primary small" data-if="!character_active" data-class-disabled="busy || waiting || !installed || !character_selected" data-event-click="act('character_apply')"><div class="sweep"/><span>Apply preview</span></button>
+					<button class="btn small" data-if="character_active" data-class-disabled="busy || waiting" data-event-click="act('character_restore')"><div class="sweep"/><span>Restore previous textures</span></button>
+				</div>
+			</div>
+		</div>
+	</div>
 
 	<!-- Shared: a job's progress and the log, on every page while something runs or after it ran. -->
 	<div data-if="busy" class="row"><div class="lead i-timer"/><div class="rl"><div class="rlab">{{progress_text}}</div>

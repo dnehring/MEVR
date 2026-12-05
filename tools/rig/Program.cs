@@ -107,6 +107,16 @@ internal static class Program
             "shell" => Shell.Run(args),
             "shell-all" => Shell.RunAll(args),
             "textures" => Textures.Run(args),
+            "portrait-assets" => PortraitAssets.Run(args),
+            "portrait-cast-le1-on-le3" => PortraitCast.Run(args),
+            "portrait-native-liara-le1" => PortraitCast.Native(args),
+            "portrait-texture-preview" => PortraitAssets.BuildTexturePreview(args),
+            "portrait-material-preview" => PortraitAssets.BuildMaterialPreview(args),
+            "portrait-material-scalar-preview" => PortraitAssets.BuildMaterialScalarPreview(args),
+            "portrait-wardrobe-preview" => PortraitAssets.BuildWardrobePreview(args),
+            "portrait-props" => PortraitAssets.InspectSceneProps(args),
+            "portrait-hide-preview" => PortraitAssets.BuildHiddenPropPreview(args),
+            "portrait-toc-preview" => PortraitAssets.BuildTocPreview(args),
             "movie" => Movies.Run(args),
             _ => Usage(),
         };
@@ -114,7 +124,7 @@ internal static class Program
 
     private static int Usage()
     {
-        Console.Error.WriteLine("unknown verb: inspect | rig | bodies | contents | find | colliders | place | census | sizes | export | clubs | dances | shell | shell-all");
+        Console.Error.WriteLine("unknown verb: inspect | rig | bodies | contents | find | colliders | place | census | sizes | export | clubs | dances | shell | shell-all | portrait-assets | portrait-texture-preview");
         return 2;
     }
 

@@ -111,6 +111,16 @@ bool ConvoFpDisableDof() noexcept;
 bool ConvoFpSetCameraFovDeg(float deg, float* outPrev) noexcept;
 // [FILLSRC] read-only twin of the setter above: the camera's current cached FOV in degrees.
 bool GetCameraFovDeg(float* outDeg) noexcept;
+
+struct CameraCachePov {
+    float location[3];
+    std::int32_t rotation[3];
+    float fov;
+};
+
+// Scoped desktop portrait override, on the game thread during CalcSceneView.
+CameraCachePov* SwapCameraCachePov(CameraCachePov const& pose, CameraCachePov& saved) noexcept;
+void RestoreCameraCachePov(CameraCachePov* cache, CameraCachePov const& saved) noexcept;
 // [CONVOFP] ABioStage.m_bDOFActive (bit 0x08 @ 0x344) - BioWare's own per-conversation DOF switch.
 // Clearing it kills DOF for this conversation ONLY; the global setting is untouched.
 bool ConvoFpReadStageDofActive(std::uintptr_t stage, bool* outActive) noexcept;

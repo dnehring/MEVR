@@ -584,6 +584,11 @@
 				<button class="btn" data-event-click="cmd('content_request')"><div class="sweep"/><span>Install after I quit</span><div class="tick"/></button></div>
 			<div class="hint">They go in the game's folder, so MEVR Setup adds them while the game is closed.</div>
 		</div>
+		<div class="group">
+			<div class="gtitle"><span>Enhanced character textures</span><div class="gline"/></div>
+			<div class="row"><div class="rl"><div class="rlab">Experimental appearance previews</div><div class="rdesc">Apply or restore a local preview in MEVR Setup.</div><div class="note" data-if="character_textures_msg != ''">{{character_textures_msg}}</div></div>
+				<button class="btn" data-event-click="cmd('character_textures_request')"><div class="sweep"/><span>Open Setup after I quit</span><div class="tick"/></button></div>
+		</div>
 	</div>
 
 	<!-- ===================================================================================== HUD -->

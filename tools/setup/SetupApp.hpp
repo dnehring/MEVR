@@ -60,6 +60,7 @@ struct LogLine {
 struct Host {
     std::function<std::optional<std::filesystem::path>(std::wstring const& title)> pickFolder;
     std::function<std::optional<std::filesystem::path>(std::wstring const& title)> pickFile;
+    std::function<std::optional<std::filesystem::path>(std::wstring const& title)> pickManifest;
     std::function<void(std::string const& url)> openUrl;
     std::function<void()> restartAsAdmin;
     std::function<void(std::filesystem::path const& file)> revealFile;  // Explorer with the file selected
@@ -207,6 +208,9 @@ private:
     // ---- The moving bodies and hair (install/Bodies): the Install page's switch, the Optional content page's card.
     bool optBodies_ = true, hasRig_ = false, bodiesBuilt_ = false, bodiesWarn_ = false;
     std::array<bool, 3> optDlss_{}, hasDlss_{};
+    std::filesystem::path characterPreview_;
+    std::string characterState_, characterPreviewText_;
+    bool characterActive_ = false, characterSelected_ = false;
     std::string bodiesPlan_, bodiesState_, bodiesButton_ = "Build";
     std::string cancelText_ = "Stop waiting";  // the progress row's stop button
     std::vector<LogLine> log_;

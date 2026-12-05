@@ -5,6 +5,7 @@
 #include "core/Log.hpp"
 #include "core/Window.hpp"
 #include "engine/SettingsFile.hpp"
+#include "halcyon/le2/calcview_hook.h"
 #include "halcyon/le2/d3d_capture.h"
 #include "halcyon/le2/dxgi_proxy.h"
 #include "halcyon/le2/engine_probe.h"
@@ -33,6 +34,8 @@ void RefreshConstantEye() noexcept;
 
 namespace mevr::host::halcyon_le2 {
 namespace {
+
+bool gDesktopCameraOnly = false;
 
 // ---- [Debug] openxrRuntime ------------------------------------------------------------------------------------------
 
@@ -79,6 +82,14 @@ void Attach() {
         log::Error("halcyon le2: MinHook failed to initialise ({}); VR renderer off", static_cast<int>(status));
         return;
     }
+    gDesktopCameraOnly = !settings.empty() &&
+        mevr::vr::settings_file::Int(L"Debug", L"desktopPortraitOnly", 0, settings.c_str()) == 1;
+    if (gDesktopCameraOnly) {
+        ME2VR::CalcViewHook::SetVrEnabled(false);
+        ME2VR::D3DCapture::InstallDisplayQueryHooks(true);
+        log::Info("halcyon le2: desktop portrait camera only, leaving DXGI to the game");
+        return;
+    }
     // Upstream runs this in DllMain, before the engine reads GamerSettings.ini; our attach is later, so its render
     // resolution and depth of field may only apply from the next launch (as for LE1: plugin/Halcyon).
     ME2VR::D3DCapture::ArmResolutionSpoof();
@@ -95,6 +106,11 @@ void Attach() {
 }
 
 void AfterTick(float deltaSeconds) {
+    if (gDesktopCameraOnly) {
+        ME2VR::CalcViewHook::Tick();
+        testloop::Tick(deltaSeconds);
+        return;
+    }
     testloop::Tick(deltaSeconds);  // snapshot / recording keys and request files, as LE1's halcyon::Tick
     // [Body] floorLock, once a second (as LE1's halcyon::RefreshCameraSettings).
     static bool hammerhead = false;

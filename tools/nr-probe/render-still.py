@@ -53,16 +53,17 @@ def render(args, output):
             raise ValueError("non-finite neutral output")
         base = model_input[:, :, :h, :w]
         files = {}
-        for intensity in (0.25, 0.50, 1.0):
+        for percent in args.intensities:
+            intensity = percent / 100.0
             result = (base + intensity * (full - base)).half().float()
-            path = output / f"neutral-{int(intensity * 100)}.png"
+            path = output / f"neutral-{percent}.png"
             Image.fromarray(tensor_to_frame(result, w, h)).save(path)
             files[path.name] = sha(path)
         receipt = dict(source=args.source.name, source_sha256=sha(args.source),
                        weights_sha256=sha(args.weights), network=net.network,
                        backend="mauri870/dlssnr-pytorch", width=w, height=h,
                        gpu=torch.cuda.get_device_name(), torch=torch.__version__, passes=1,
-                       network_controls=vars(neutral), intensities=[0.25, 0.50, 1.0],
+                       network_controls=vars(neutral), intensities=[percent / 100 for percent in args.intensities],
                        sdr_blend=1.0, temporal_history=False, files=files)
         (output / "receipt.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
         print(f"{args.source.name}: neutral single-pass intensity sweep complete", flush=True)
@@ -118,7 +119,12 @@ if __name__ == "__main__":
     parser.add_argument("--preset", type=Path, default=Path(__file__).with_name("squadmate-upper-bound.ini"))
     parser.add_argument("--neutral-sweep", action="store_true",
                         help="use neutral single-pass settings at 25, 50 and 100 percent intensity")
+    parser.add_argument("--intensities", nargs="+", type=int, choices=range(101), default=None,
+                        metavar="PERCENT", help="override the strengths in the neutral single-pass sweep")
     args = parser.parse_args()
+    if args.intensities is not None and not args.neutral_sweep:
+        parser.error("--intensities requires --neutral-sweep")
+    args.intensities = list(dict.fromkeys(args.intensities)) if args.intensities is not None else [25, 50, 100]
     if args.output.exists():
         parser.error("output directory already exists")
     args.output.parent.mkdir(parents=True, exist_ok=True)

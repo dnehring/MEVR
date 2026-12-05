@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: MIT
+{
+  "strength_percent": 75,
+  "profiles": {
+    "ashley-le1": {
+      "game": "LE1",
+      "scene": "Normandy cargo bay with Ashley recruited",
+      "exposure_ev": -1.35,
+      "wrap_face_u": true,
+      "source": "CookedPCConsole/BIOG_HumanFemale_Hench_C.pcc",
+      "mesh": "BIOG_HMF_HED_PROMorph_R.PROAshley.HMF_HED_PRO_Ashley_MDL_LOD0",
+      "maps": {
+        "face": "BIOG_HMF_HED_PROMorph_R.PROAshley.HMF_HED_PROAshley_Face_Diff_Stack",
+        "face_normal": "BIOG_HMF_HED_PROMorph_R.PROAshley.HMF_HED_PROAshley_Face_Norm_Stack",
+        "scalp": "BIOG_HMF_HED_PROMorph_R.PROAshley.HMF_HED_PROAshley_Scalp_Stack",
+        "scalp_normal": "BIOG_HMF_HED_PROMorph_R.PROAshley.HMF_HED_PROAshley_Scalp_Norm_Stack",
+        "eyes": "BIOG_Humanoid_MASTER_MTR_R.Eye.HMF_EYE_MASTER_Diffuse"
+      },
+      "face_slot": 2,
+      "face_material": "HMF_HED_PROAshley_Face_Mat_1a",
+      "skin_regions": [[0.50, 0.13, 0.23, 0.058], [0.26, 0.44, 0.12, 0.075], [0.74, 0.44, 0.12, 0.075], [0.50, 0.805, 0.13, 0.052]]
+    },
+    "liara-le1": {
+      "game": "LE1",
+      "scene": "Normandy medical bay side room after Therum",
+      "exposure_ev": -0.9,
+      "framing_scale": 0.75,
+      "appearance_reference": "liara-le3",
+      "color_match": 0.34,
+      "source": "CookedPCConsole/BIOG_Asari_Hench_C.pcc",
+      "mesh": "BIOG_ASA_HED_PROMorph_R.PROBase.ASA_HED_PROBASE_MDL",
+      "maps": {
+        "face": "BIOG_ASA_HED_PROMorph_R.Liara.ASA_HED_PROLiara_Diff_Stack",
+        "face_normal": "BIOG_ASA_HED_PROMorph_R.NORM.ASA_HED_PRO_Norm",
+        "lip_mask": "BIOG_ASA_HED_PROMorph_R.Masks.ASA_HED_PRO_Lips",
+        "face_mask": "BIOG_ASA_HED_PROMorph_R.Masks.ASA_HED_PRO_Mask",
+        "eyes": "BIOG_Humanoid_MASTER_MTR_R.Eye.HMF_EYE_MASTER_Diffuse"
+      },
+      "additional_packages": ["CookedPCConsole/BIOA_NOR10_09liara_DS2.pcc"],
+      "face_slot": 0,
+      "face_material": "ASA_HED_PROMorph_Mat_1a",
+      "skin_regions": [[0.335, 0.155, 0.155, 0.050], [0.195, 0.381, 0.075, 0.064], [0.480, 0.381, 0.075, 0.064], [0.338, 0.527, 0.073, 0.032]]
+    },
+    "liara-le2": {
+      "game": "LE2",
+      "scene": "Shadow Broker ship with Liara in dialogue or standing idle",
+      "exposure_ev": -0.42,
+      "framing_scale": 0.75,
+      "appearance_reference": "liara-le3",
+      "color_match": 0.28,
+      "source": "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_00.pcc",
+      "mesh": "BIOG_ASA_HED_PROLiaraSB_R.Liara.ASA_HED_PROBASE_MDL",
+      "maps": {
+        "face": "BIOG_ASA_HED_PROLiaraSB_R.Liara.ASA_HED_PROLiaraSB_Diff_Stack",
+        "face_normal": "BIOG_ASA_HED_PROLiaraSB_R.Liara.ASA_HED_PROLiaraSB_Norm",
+        "face_mask": "BIOG_ASA_HED_PROMorph_R.Masks.ASA_HED_PRO_Mask2",
+        "eyes": "BIOG_ASA_HED_PROLiaraSB_R.Liara.HMF_EYE_Samara_Diff"
+      },
+      "additional_packages": [
+        "DLC/DLC_00_Shared/CookedPCConsole/BioH_Liara_00.pcc",
+        "DLC/DLC_METR_Patch01/CookedPCConsole/BioP_Exp1Lvl5.pcc",
+        "DLC/DLC_EXP_Part01/CookedPCConsole/BioP_Exp1Lvl5.pcc",
+        "DLC/DLC_EXP_Part01/CookedPCConsole/BioH_Liara_00.pcc",
+        "DLC/DLC_EXP_Part01/CookedPCConsole/BioD_Exp1Lvl1_600LiaraReveal.pcc"
+      ],
+      "face_slot": 0,
+      "face_material": "ASA_HED_PROLiaraSB_Mat_1a",
+      "skin_regions": [[0.335, 0.155, 0.155, 0.050], [0.195, 0.381, 0.075, 0.064], [0.480, 0.381, 0.075, 0.064], [0.338, 0.527, 0.073, 0.032]]
+    },
+    "liara-le3": {
+      "game": "LE3",
+      "scene": "Normandy Liara's office after recruitment",
+      "framing_scale": 0.75,
+      "detail_gain": 3.3,
+      "tone_gain": 0.24,
+      "source": "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_00.pcc",
+      "mesh": "BIOG_ASA_HED_PROLiara_R.Liara.ASA_HED_PROBASE_MDL",
+      "maps": {
+        "face": "BIOG_ASA_HED_PROLiara_R.Liara.ASA_HED_PROLiara_Diff_Stack",
+        "face_normal": "BIOG_ASA_HED_PROLiara_R.Liara.ASA_HED_PROLiara_Norm",
+        "face_specular": "BIOG_ASA_HED_PROLiara_R.Liara.ASA_HED_PROLiara_Spec",
+        "face_mask": "BIOG_ASA_HED_PROMorph_R.Masks.ASA_HED_PRO_Mask1_ME3",
+        "face_mask_b": "BIOG_ASA_HED_PROMorph_R.Masks.ASA_HED_PRO_Mask2_ME3",
+        "eyes": "BIOG_HMM_HED_PROMorph.Eye.EYE_Diff"
+      },
+      "additional_packages": [
+        "CookedPCConsole/BioH_Liara_00.pcc",
+        "CookedPCConsole/BioH_Liara_00_Explore.pcc",
+        "CookedPCConsole/BioH_Liara_00_NC.pcc",
+        "CookedPCConsole/BioH_Liara_01.pcc",
+        "CookedPCConsole/BioH_Liara_01_Explore.pcc",
+        "CookedPCConsole/BioD_Nor_130RomLiara.pcc",
+        "CookedPCConsole/BioD_Nor_130RomLiara2.pcc",
+        "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_00_Explore.pcc",
+        "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_00_NC.pcc",
+        "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_01.pcc",
+        "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_01_Explore.pcc",
+        "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_02.pcc",
+        "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_02_Explore.pcc",
+        "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_03.pcc",
+        "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_03_Explore.pcc",
+        "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_04.pcc",
+        "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_04_Explore.pcc",
+        "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Exp3_Liara_1.pcc",
+        "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_CitSim.pcc",
+        "DLC/DLC_OnlinePassHidCE/CookedPCConsole/BioH_Liara_02.pcc",
+        "DLC/DLC_OnlinePassHidCE/CookedPCConsole/BioH_Liara_02_Explore.pcc",
+        "DLC/DLC_HEN_PR/CookedPCConsole/BioH_Liara_03.pcc",
+        "DLC/DLC_HEN_PR/CookedPCConsole/BioH_Liara_03_Explore.pcc",
+        "DLC/DLC_CON_APP01/CookedPCConsole/BioH_Liara_04.pcc",
+        "DLC/DLC_CON_APP01/CookedPCConsole/BioH_Liara_04_Explore.pcc",
+        "DLC/DLC_EXP_Pack003_Base/CookedPCConsole/BioH_Exp3_Liara_1.pcc",
+        "DLC/DLC_EXP_Pack003_Base/CookedPCConsole/BioH_Liara_CitSim.pcc"
+      ],
+      "face_slot": 0,
+      "face_material": "ASA_HED_PROLiara_Mat_1a",
+      "skin_regions": [[0.338, 0.153, 0.152, 0.050], [0.195, 0.381, 0.075, 0.064], [0.480, 0.381, 0.075, 0.064], [0.338, 0.527, 0.073, 0.032]]
+    },
+    "kaidan-le1": {
+      "game": "LE1",
+      "scene": "Normandy crew deck with Kaidan recruited",
+      "exposure_ev": -1.2,
+      "source": "CookedPCConsole/BIOG_HumanMale_Hench_C.pcc",
+      "mesh": "BIOG_HMM_HED_PROMorph.Kaiden.HMM_HED_PROKaiden_MDL",
+      "maps": {
+        "face": "BIOG_HMM_HED_PROMorph.Kaiden.HMM_HED_PROKaiden_Face_Diff_Stack",
+        "face_normal": "BIOG_HMM_HED_PROMorph.Kaiden.HMM_HED_PROKaiden_Face_Norm_Stack",
+        "scalp": "BIOG_HMM_HED_PROMorph.Kaiden.HMM_HED_PROKaiden_Scalp_Diff_Stack",
+        "scalp_normal": "BIOG_HMM_HED_PROMorph.Kaiden.HMM_HED_PROKaiden_Scalp_Norm_Stack",
+        "scalp_mask": "BIOG_HMM_HED_PROMorph.Kaiden.HMM_HED_PROKaiden_Scalp_Mask",
+        "eyes": "BIOG_HMM_HED_PROMorph.Eye.EYE_Diff"
+      },
+      "face_slot": 2,
+      "face_material": "HMM_HED_PROKaiden_Face_Mat_1a",
+      "skin_regions": [[0.50, 0.125, 0.22, 0.058], [0.23, 0.443, 0.10, 0.070], [0.77, 0.443, 0.10, 0.070]]
+    },
+    "kaidan-le2": {
+      "game": "LE2",
+      "scene": "Horizon reunion with Kaidan as the Virmire survivor",
+      "exposure_ev": -1.2,
+      "source": "CookedPCConsole/BIOG_HMM_HED_PROMorph.pcc",
+      "mesh": "Average.HMM_HED_PROAverage_MDL",
+      "morph": {"package": "CookedPCConsole/BioD_HorCr1_303AshKaidan.pcc", "path": "BioChar_HorCr1.BioFace_Kaidan"},
+      "maps": {
+        "face": "Kaiden.HMM_HED_PROKaiden_Face_Diff_Stack",
+        "face_normal": "Kaiden.HMM_HED_PROKaiden_Face_Norm_Stack",
+        "scalp": "Kaiden.HMM_HED_PROKaiden_Scalp_Diff_Stack",
+        "scalp_normal": "Kaiden.HMM_HED_PROKaiden_Scalp_Norm_Stack",
+        "scalp_mask": "Kaiden.HMM_HED_PROKaiden_Scalp_Mask",
+        "eyes": "Eye.EYE_Diff"
+      },
+      "additional_packages": ["CookedPCConsole/BioD_HorCr1_303AshKaidan.pcc"],
+      "face_slot": 2,
+      "face_material": "HMM_HED_PRONPC_Mat_1a",
+      "skin_regions": [[0.50, 0.125, 0.22, 0.058], [0.23, 0.443, 0.10, 0.070], [0.77, 0.443, 0.10, 0.070]]
+    },
+    "kaidan-le3": {
+      "game": "LE3",
+      "scene": "Normandy Kaidan conversation after he rejoins the squad",
+      "source": "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Kaidan_00.pcc",
+      "mesh": "BIOG_HMM_HED_PROMorph.Kaiden.HMM_HED_PROKaiden_MDL",
+      "maps": {
+        "face": "BIOG_HMM_HED_PROMorph.Kaiden.HMM_HED_PROKaiden_Face_Diff",
+        "face_normal": "BIOG_HMM_HED_PROMorph.Kaiden.HMM_HED_PROKaiden_Face_Norm",
+        "face_specular": "BIOG_HMM_HED_PROMorph.Kaiden.HMM_HED_PROKaiden_Face_Spec",
+        "scalp": "BIOG_HMM_HED_PROMorph.Kaiden.HMM_HED_PROKaiden_Scalp_Diff",
+        "scalp_normal": "BIOG_HMM_HED_PROMorph.Kaiden.HMM_HED_PROKaiden_Scalp_Norm",
+        "scalp_specular": "BIOG_HMM_HED_PROMorph.Kaiden.HMM_HED_PROKaiden_Scalp_Spec",
+        "eyes": "BIOG_HMM_HED_PROMorph.Eye.EYE_Diff"
+      },
+      "additional_packages": ["CookedPCConsole/BioH_Kaidan_00.pcc"],
+      "face_slot": 2,
+      "face_material": "BIOG_HMM_HED_Kaiden_USER",
+      "skin_regions": [[0.50, 0.13, 0.22, 0.055], [0.23, 0.443, 0.10, 0.065], [0.77, 0.443, 0.10, 0.065]]
+    }
+  }
+}

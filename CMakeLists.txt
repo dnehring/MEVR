@@ -1601,6 +1601,8 @@ add_library(mevr-install STATIC
     src/install/Ini.cpp
     src/install/Ini.hpp
     src/install/Hammerhead.cpp
+    src/install/CharacterTextures.cpp
+    src/install/CharacterTextures.hpp
     src/install/Installer.cpp
     src/install/Installer.hpp
     src/install/Launch.cpp
@@ -2300,6 +2302,8 @@ if (MEVR_BUILD_TESTS)
     # update check's answers, MEM's download and unpacking, a texture pack's install and uninstall on a fake game, and
     # "Install after I quit". Nothing reaches the internet (--test-server); skipped without Python or the setup.
     if (MEVR_MAIN_MENU AND Python3_Interpreter_FOUND)
+        add_test(NAME mevr-character-textures COMMAND Python3::Interpreter -I
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/setup/test-character-textures.py --setup $<TARGET_FILE:MEVR-Setup>)
         add_test(NAME mevr-setup-network COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/setup/test-network.py
             --setup $<TARGET_FILE:MEVR-Setup> --fake-game $<TARGET_FILE:mevr-fake-game> --fake-mem $<TARGET_FILE:mevr-fake-mem>
             --repo ${CMAKE_CURRENT_SOURCE_DIR})

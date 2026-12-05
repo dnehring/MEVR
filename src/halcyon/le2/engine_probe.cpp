@@ -1513,6 +1513,30 @@ bool GetCameraFovDeg(float* outDeg) noexcept
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
+CameraCachePov* SwapCameraCachePov(CameraCachePov const& pose, CameraCachePov& saved) noexcept
+{
+    static_assert(sizeof(CameraCachePov) == 0x1C);
+    const std::uintptr_t lp = GetPrimaryLocalPlayer();
+    std::uintptr_t pc = 0, cam = 0;
+    if (lp < 0x10000 || !SafeReadPtr(lp + 0x68, &pc) || pc < 0x10000 ||
+        !SafeReadPtr(pc + 0x6A0, &cam) || cam < 0x10000 || ActorIsDying(cam)) return nullptr;
+    auto* const cache = reinterpret_cast<CameraCachePov*>(cam + 0x464);
+    __try
+    {
+        saved = *cache;
+        if (!(saved.fov > 1.0f && saved.fov < 179.0f)) return nullptr;
+        *cache = pose;
+        return cache;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+}
+
+void RestoreCameraCachePov(CameraCachePov* cache, CameraCachePov const& saved) noexcept
+{
+    __try { *cache = saved; }
+    __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+
 // [CONVOFP] ABioStage.m_bDOFActive -- bit 0x00000008 in the dword at 0x344. This is BioWare's own
 // per-conversation depth-of-field switch, so clearing it turns DOF off for THIS conversation only and
 // leaves the global setting alone. A single bit on an actor that outlives the scene, which is the same

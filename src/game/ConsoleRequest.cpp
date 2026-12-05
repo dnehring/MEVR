@@ -50,6 +50,7 @@
 #include "game/AnimDriver.hpp"
 #include "game/DanceStage.hpp"
 #include "game/Hair.hpp"
+#include "game/HairLook.hpp"
 #include "game/GunHand.hpp"
 #include "game/HandContact.hpp"
 #include "game/CombatStance.hpp"
@@ -3061,6 +3062,24 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
     }
     if (verb == "instances") {
         return InstancesLe2(words);  // a scene's Kismet start, for the cinema screen's checks (research/le2-cinema.md)
+    }
+    if (verb == "props" || verb == "head-material") {
+        std::size_t index = 0;
+        if (!(words >> index) || index >= gFoundLe2.size() || !ue3::runtime::IsAlive(gFoundLe2[index])) {
+            return std::format("usage: mevr {} <index> (mevr instances first)", verb);
+        }
+        ue3::Object* const object = gFoundLe2[index];
+        if (verb == "props") return galaxy_dump::Props(object);
+
+        static ue3::ClassRef pawnClass{"SFXGame.BioPawn", ue3::kEveryGame};
+        static ue3::FieldRef headMesh{"SFXGame.BioPawn", "HeadMesh", ue3::kEveryGame};
+        if (!pawnClass.Get() || !ue3::runtime::Get().IsA(object, pawnClass.Get())) {
+            return "head-material: the selected object is not a BioPawn";
+        }
+        ue3::Object* const headComponent = headMesh.Read<ue3::Object*>(object).value_or(nullptr);
+        if (!headComponent || !ue3::runtime::IsAlive(headComponent)) return "head-material: pawn has no live head mesh";
+        if (std::string extra; words >> extra) return "usage: mevr head-material <index>";
+        return hair_look::Describe(headComponent);
     }
     if (verb == "squad") return squad_weapons::StatusJson();
     if (verb == "reload") {
