@@ -316,46 +316,58 @@ function Zone-Spawn($r, $path) {
     # in as a player arrives, instead of the route's long walk (approach-blocked) or a fired start. A touch: the trigger volume's box
     # (`mevr convo zone`), entered from the side the route's last leg comes from; a use: 1 m behind where a player stands to press A.
     # The lines for conversation-walk's -Before, or $null (no place to start from: the route's own walk then).
+    # Every place is on the route's own path (the floor its walk follows): a box's edge is mostly a wall, and 1 m past it was the
+    # far side of that wall (2026-12-05: ProEar's Shepard slid along X at a constant Y for 20 pushes, 194 units from a 2 m walk;
+    # every touch and use spawn stalled the same way).
     if (-not $r.use) { return $null }
     $u = @([double]$r.use[0], [double]$r.use[1], [double]$r.use[2])
     $s = @([double]$r.stand[0], [double]$r.stand[1], [double]$r.stand[2])
-    $from = if ($path.Count -ge 2) { $path[$path.Count - 2] } else { $null }
+    $p = @($path | ForEach-Object { , @([double]$_[0], [double]$_[1], [double]$_[2]) })
+    if ($p.Count -lt 2) { Write-Host 'spawn: the route has no path to start on (the route''s own walk)'; return $null }
+    $cum = @(0.0)
+    for ($i = 1; $i -lt $p.Count; $i++) {
+        $cum += $cum[$i - 1] + [Math]::Sqrt([Math]::Pow($p[$i][0] - $p[$i - 1][0], 2) + [Math]::Pow($p[$i][1] - $p[$i - 1][1], 2))
+    }
+    $total = $cum[-1]
+    $at = {   # the path's point $d units from its start (clamped)
+        param([double]$d)
+        $d = [Math]::Max(0.0, [Math]::Min($total, $d))
+        for ($k = 1; $k -lt $p.Count; $k++) {
+            if ($cum[$k] -ge $d) {
+                $f = if ($cum[$k] - $cum[$k - 1] -gt 1e-6) { ($d - $cum[$k - 1]) / ($cum[$k] - $cum[$k - 1]) } else { 1.0 }
+                return , @(($p[$k - 1][0] + $f * ($p[$k][0] - $p[$k - 1][0])), ($p[$k - 1][1] + $f * ($p[$k][1] - $p[$k - 1][1])), ($p[$k - 1][2] + $f * ($p[$k][2] - $p[$k - 1][2])))
+            }
+        }
+        return , $p[-1]
+    }
+    $lines = {
+        param($spawn, $then)
+        @('mevr instances SFXGame.SFXPawn_Player TheWorld', ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $spawn[0], $spawn[1], ($spawn[2] + 40)), 'sleep:2') + @($then)
+    }
     if ($r.method -eq 'touch') {
-        # The trigger's own class (the route's useClass): any Volume would also find the level's streaming volume around it
-        # (BioTriggerStream, 1650x2000 units at ProCer's tutorial, 2026-12-05).
         $cls = if ($r.useClass) { " $($r.useClass)" } else { '' }
         $z = Console-Line ("mevr convo zone {0:0} {1:0} {2:0}{3}" -f $u[0], $u[1], $u[2], $cls)
         $j = $null
         if ($z -match '(\{.*\})') { try { $j = $Matches[1] | ConvertFrom-Json } catch { $j = $null } }
         if (-not $j -or -not $j.zone) { Write-Host "spawn: no zone at the trigger ($z)"; return $null }
         $o = @([double]$j.origin[0], [double]$j.origin[1]); $e = @([double]$j.extent[0], [double]$j.extent[1])
-        # The way in: from the route's last leg (the floor a player walks up on), else from where the stand is, else from the player.
-        $src = if ($from) { $from } elseif ([Math]::Abs($s[0] - $o[0]) + [Math]::Abs($s[1] - $o[1]) -gt 50) { $s } else { Player-At }
-        if (-not $src) { return $null }
-        $dx = $src[0] - $o[0]; $dy = $src[1] - $o[1]; $len = [Math]::Sqrt($dx * $dx + $dy * $dy)
-        if ($len -lt 1) { $dx = 1; $dy = 0; $len = 1 }
-        $dx /= $len; $dy /= $len
-        # Where the ray from the box's centre leaves it, then 1 m on.
-        $t = [Math]::Min($(if ([Math]::Abs($dx) -gt 1e-6) { $e[0] / [Math]::Abs($dx) } else { 1e9 }), $(if ([Math]::Abs($dy) -gt 1e-6) { $e[1] / [Math]::Abs($dy) } else { 1e9 }))
-        $spawn = @(($o[0] + $dx * ($t + 100)), ($o[1] + $dy * ($t + 100)))
-        $inside = @(($o[0] + $dx * [Math]::Max(0, $t - 100)), ($o[1] + $dy * [Math]::Max(0, $t - 100)))
-        $floor = $s[2]
-        Write-Host ("spawn: {0} ({1:0}x{2:0} units), Shepard 1 m outside at ({3:0}, {4:0}), walked 1 m into it" -f ($j.zone -split ' ')[-1], (2 * $e[0]), (2 * $e[1]), $spawn[0], $spawn[1])
-        return @('mevr instances SFXGame.SFXPawn_Player TheWorld', ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $spawn[0], $spawn[1], ($floor + 40)), 'sleep:2',
-            ("faceat:{0:0},{1:0}" -f $o[0], $o[1]), ("walk:{0:0},{1:0},40" -f $inside[0], $inside[1]))
+        $inBox = { param($q) [Math]::Abs($q[0] - $o[0]) -le $e[0] -and [Math]::Abs($q[1] - $o[1]) -le $e[1] }
+        $name = ($j.zone -split ' ')[-1]
+        if (& $inBox $p[0]) { Write-Host "spawn: the route's path starts inside $name ($(2 * $e[0])x$(2 * $e[1]) units): the route's own walk"; return $null }
+        # Where the path enters the box, to 5 units.
+        $entry = $null
+        for ($d = 0.0; $d -le $total; $d += 5.0) { if (& $inBox (& $at $d)) { $entry = $d; break } }
+        if ($null -eq $entry) { Write-Host "spawn: the route's path never enters ${name}: the route's own walk"; return $null }
+        $spawn = & $at ($entry - 100.0); $inside = & $at ($entry + 100.0)
+        Write-Host ("spawn: {0} ({1:0}x{2:0} units), Shepard on the route's path 1 m before it at ({3:0}, {4:0}), walked 1 m into it" -f $name, (2 * $e[0]), (2 * $e[1]), $spawn[0], $spawn[1])
+        return & $lines $spawn @(("faceat:{0:0},{1:0}" -f $inside[0], $inside[1]), ("walk:{0:0},{1:0},40" -f $inside[0], $inside[1]))
     }
-    # A use: 1 m behind the place a player stands to press A, then the step up to it, facing what is used.
-    $dx = $s[0] - $u[0]; $dy = $s[1] - $u[1]; $len = [Math]::Sqrt($dx * $dx + $dy * $dy)
-    if ($len -lt 1) {
-        if (-not $from) { return $null }
-        $dx = $from[0] - $u[0]; $dy = $from[1] - $u[1]; $len = [Math]::Max(1, [Math]::Sqrt($dx * $dx + $dy * $dy))
-    }
-    $dx /= $len; $dy /= $len
-    $spawn = @(($s[0] + $dx * 100), ($s[1] + $dy * 100))
-    Write-Host ("spawn: Shepard 1 m behind the place to use it, at ({0:0}, {1:0})" -f $spawn[0], $spawn[1])
-    return @('mevr instances SFXGame.SFXPawn_Player TheWorld', ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $spawn[0], $spawn[1], ($s[2] + 40)), 'sleep:2',
-        ("walk:{0:0},{1:0},40" -f $s[0], $s[1]), ("faceat:{0:0},{1:0}" -f $u[0], $u[1]))
+    # A use: on the route's path 1 m before the place a player stands to press A, then the step up to it, facing what is used.
+    $spawn = & $at ($total - 100.0)
+    Write-Host ("spawn: Shepard on the route's path 1 m before the place to use it, at ({0:0}, {1:0})" -f $spawn[0], $spawn[1])
+    return & $lines $spawn @(("walk:{0:0},{1:0},40" -f $s[0], $s[1]), ("faceat:{0:0},{1:0}" -f $u[0], $u[1]))
 }
+
 
 function Learn-Arrival($a, $chunks) {
     if ($chunks.visible.Count -eq 0) { return }   # the console didn't answer: nothing measured
