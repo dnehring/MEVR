@@ -8,8 +8,10 @@ Reads a scene-ledger run's folder (scenes.jsonl: the predictor's inputs; ledger.
    the predicted "where he engages", (b) the observed people (owner and named people at the opening record) in place of the level's
    placements, (c) both. A miss that (a) fixes is a player-place input error, (b) a people-place input error, (c) both; one that (c)
    leaves is the rule or the model (or timing: first seen before the scene settled, which the predictor never models).
-2. Where the player engages: the predicted place against the observed one, by the ledger's engage rule, inside and outside
-   tools/scene-reach.ps1's runs, and how far the player's facing was from the owner when the scene began.
+2. Where the player engages: the predicted place against the observed one, by the ledger's engage rule and by how the play
+   began (`player`: a scene-reach run's A or walk into the trigger; `runner`: a reach run that fired the event or the start where
+   its walk stopped; `console`: outside reach runs, from the save's place), how far the player's facing was from the owner when the
+   scene began, and how the scenes start over every predicted scene (the scan's start event, research/117 section 6).
 3. The observed-only rules: how often (plays, scenes), and simple offline predicates tested against the records (catch and false
    alarms per play), with the true geometry and with the ledger's own inputs.
 
@@ -316,10 +318,11 @@ def engage_report(game, inputs, rows, plays):
             s = p['start']
             if not s.get('from'):
                 continue
-            in_reach = any(a <= p['when'] <= b for a, b, _r in reach)
+            run = next((r for a, b, r in reach if a <= p['when'] <= b), None)
             owner = (inp.get('owner') or {}).get('at')
             groups[inp.get('engageHow') or '?'].append({
-                'err': ledger.flat(s['from'], inp['start']) / 100, 'markM': s.get('markM'), 'reach': in_reach,
+                'err': ledger.flat(s['from'], inp['start']) / 100, 'markM': s.get('markM'), 'reach': run is not None,
+                'began': 'console' if run is None else 'player' if run.get('by') in ledger.PLAYER_STARTS else 'runner',
                 'fromOwner': ledger.flat(s['from'], owner) / 100 if owner else None,
                 'facingOwner': yaw_off(p['facing0'], bearing(p['eyes0'], owner)) if owner and ledger.flat(p['eyes0'], owner) > 50 else None,
                 'rule': s.get('rule')})
@@ -461,14 +464,19 @@ def report_game(game, folder, plays, exe, out):
     for how, v in sorted(groups.items(), key=lambda kv: -len(kv[1])) + [('all', allg)]:
         if not v:
             continue
-        rv = [x for x in v if x['reach']]
-        nv = [x for x in v if not x['reach']]
+        by = {b: [x['err'] for x in v if x['began'] == b] for b in ('player', 'runner', 'console')}
         fo = [x['facingOwner'] for x in v if x['facingOwner'] is not None]
-        lines.append(f'    {how:<18} {len(v):4d} plays  error median {median([x["err"] for x in v]):6.2f}  '
-                     f'(scene-reach runs {len(rv)}: {median([x["err"] for x in rv]):6.2f}; others {len(nv)}: {median([x["err"] for x in nv]):6.2f})  '
+        lines.append(f'    {how:<18} {len(v):4d} plays  error median {median([x["err"] for x in v]):6.2f}  (' +
+                     '; '.join(f'{b} {len(e)}: {median(e):6.2f}' for b, e in by.items()) + ')  '
                      f'observed from->mark {median([x["markM"] for x in v if x["markM"] is not None]):5.2f}  from->owner '
                      f'{median([x["fromOwner"] for x in v if x["fromOwner"] is not None]):5.2f}  facing off the owner median '
                      f'{median(fo):4.0f} deg, >60: {sum(1 for f in fo if f > 60)}/{len(fo)}')
+    lines.append(f'    plays begun as a player begins a scene: {sum(1 for x in allg if x["began"] == "player")} of {len(allg)} '
+                 f'(the rest at the runner\'s place: their start.from is the harness, not a player)')
+    events = collections.Counter(s.get('startEvent') or '-' for s in inputs.values())
+    lines.append('    how the predicted scenes start (the scan\'s start event; engageKnown false for ' +
+                 f'{sum(1 for s in inputs.values() if s.get("engageKnown") is False)}): ' +
+                 ', '.join(f'{e} {n}' for e, n in events.most_common()))
     lines += observed_only_report(game, inputs, rows, plays)
     return lines, {'table': {k: dict(v) for k, v in table.items()}, 'cases': cases}
 

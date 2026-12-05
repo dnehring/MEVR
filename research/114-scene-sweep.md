@@ -606,3 +606,52 @@ walk to the hearing (stay), and the hearing until its acted-on line (the screen,
 
 **Left:** in the headset, whether walking after the markers through this hall reads as walking with Anderson (the owner's).
 The hidden body through the scene's walk was the controller-less test's (above).
+
+## 11. The ME2 and ME3 sweep of 2026-12-04 evening: why scenes did not start, and a rerun from a clean build
+
+**The first sweep** (`sweep-20261204-185424`: `tools\scene-sweep.ps1 -Games LE2, LE3 -Percent 4 -Hours 1.5 -Plays 1 -Unproven
+-ApproachM 6 -Seed 20261204`, from `build-sweep`, a snapshot of the shared `build-trilogy`): ME2 started 5 of 15 (4 judged), ME3
+played 0 of 9 (11 more cut by the run lock's cap). By outcome: ME2 not-streamed 6, load-failed 3, not-started 1; ME3 load-failed
+6, approach-blocked 2, not-streamed 1.
+
+**Attribution first** (the owner, the same evening: other sessions develop in the shared checkout, so a failure may be theirs):
+the snapshot carried the performance session's uncommitted host changes (`src/halcyon/le1`, `src/plugin`), but every failure was
+a scene's first attempt, and the scenes proven before still started in the same run. So the failures were the runner's reach, not
+a regression in the mod. Two causes were fixed in `tools/scene-reach.ps1` (`ac6c39eb`):
+
+- **A landing wheel that came back** (twrasa_pinnacle, arvlvl2_arrivaltimer): the arrival picked card 0 each time and looped. It
+  now reads the wheel's cards (`[i] reply n category n style n: text`), keys the wheel by its card texts, and picks the first card
+  it has not tried on that wheel (the last when all were).
+- **The scene's level not streamed** (7 scenes): `Stream-In` finds the level's streaming volume in `mevr stream list` (a plain
+  state whose visible list holds the package, `mevr stream touch`; else a named state, `mevr stream state <name> on`) and waits up
+  to 40 s for its chunk to draw, then re-reads the route. A result says `streamed: true` when it did.
+
+Left as they were: ME3's "not on foot after `open`" (the squad screen, a landing conversation or a movie held the game: 6), the
+approach that stops short of a waypoint (approach-blocked), and one "the world was not drawn after loading Save_0031" (perhaps
+the machine's; not seen again).
+
+**The rerun** (`sweep-20261204-202548`, the same flags and seed with `-Retry`, from a clean worktree build of `build-trilogy` at
+`ac6c39eb`, so no other session's uncommitted change was in it): stopped after 11 ME2 scenes in 29 minutes (the session was
+stopped; `tools\le2-halcyon-run\finish.ps1 -Holder sweep-reach-rerun` restored the machine, 0 differences). ME3 never began.
+
+| outcome | scenes | which, and why |
+|---|---|---|
+| started | 5 | by A: omghub_marsh_d, cithub_avina_lower_d (two plays a player could have begun: research/117 section 6); the event fired: cithub_first_time_d, omghub_grizz_d, omghub_gra_driver_a |
+| not-started | 4 | "no start began it (the level state, the owner absent, a gate)": twrli1_liara_endmission_d, omgpra_body1_t; **"runner: Access is denied"**: citasl_stalk_intro_c, omgpra_batarian_merc_d, both right after the scene's setup (`mevr convo stances on`), cause not found yet |
+| not-streamed | 1 | arvend_hackett_d: BioD_Nor_Hackett, no streaming volume names it (`Stream-In` found none) |
+| approach-blocked | 1 | norcr1_post_debrief_h: the walk stopped 13.9 m short of a waypoint |
+
+What it shows and what it does not:
+
+- The sample was not the first sweep's: `-Unproven` leaves out the scenes proven since, so the same seed drew other scenes (only
+  omghub_grizz_d is in both). Per scene the fixes are unproven: no wheel looped and no load failed in 11 scenes (3 of 15 before),
+  but `Stream-In` never fired (`streamed` false in every result), so the drop in not-streamed (1 against 6) is the sample's.
+- New runner faults: the two "Access is denied" (a file the runner writes or moves while it is busy, or a permission; the next
+  step is the line that throws, which the runner's catch does not print), and one load refused with "Save or runtime artifact
+  changed during load" (`load.ps1`'s receipt keeps one hash per watched file, so which of the exe, the ASI, `LE2MEVR.ini`,
+  `.modpath` and the mod DLL changed is not recorded; the scene went on by opening its map).
+
+**Next for the runner**: print the failing line in its catch (the "Access is denied" pair); record both hashes in a refused
+load's receipt; begin scenes as a player does (walk to the ledger's engage place, face the owner, press A; fire the event only
+when that fails), which research/117 section 6 needs for truth; then rerun with an explicit list of the first sweep's failed
+scenes rather than `-Unproven`, so the fixes are measured on the scenes they were made for.

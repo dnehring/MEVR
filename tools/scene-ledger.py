@@ -108,7 +108,7 @@ STEP_UNITS = 300.0     # ... or this far past an event's originator that stands 
 # `engageKnown` false, the engage place the mark, and the place rules (unreachable, cut) are not calibrated on the scene.
 A_EVENTS = ('OnPlayerActivate', 'Used')
 NOT_THE_PLAYERS = ('RemoteEvent', 'LevelLoaded', 'LevelIsLive', 'PersistentLevelStarted', 'Console', 'Death', 'Conversation',
-                   'GalaxyMap')  # a start with no event found ('none') keeps the census's rule: unknown is not "no player"
+                   'GalaxyMap', 'LoadingScreenClosed')  # a start with no event found ('none') keeps the census's rule: unknown is not "no player"
 USE_REACH_UNITS = 300.0
 OWNER_REACH_UNITS = 3000.0  # an owner farther from its own mark is not where a player talks to it (a scan's bad place, a far set)
 ENGAGE_MATCH_UNITS = 150.0  # a play begun this near the predicted engage place answers the place rules (else: the runner's place)

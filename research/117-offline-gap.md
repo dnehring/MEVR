@@ -171,12 +171,16 @@ the player's place, is the input everything else waits for**; `--intent` stays o
 
 ## 6. The player's place by how the scene starts (row 1, the same day)
 
-Fitting a better engage rule to the records failed before it began: of the 191 LE2 plays with a recorded `start.from`, **7 began the
-way a player begins a scene** (tools/scene-reach.ps1's `by`: `A` 4, a run without one 3); the other 184 began where the runner stood
-(136 console starts from wherever the save stood, 48 with the runner firing the scene's event or start where its walk stopped:
-`the event fired`, `the start fired`). LE3: 0 of 75. A rule fitted to those learns the harness. (The scratchpad's `engage_dump.py` and
-`engage_fit.py` built the table: every candidate, the mark, the owner, the originator, the nearest trigger, a step behind the mark,
-scored by how the play began; on the 7 player plays the mark itself was nearest, median 1.06 m.)
+Fitting a better engage rule to the records failed before it began: of the 191 LE2 plays with a recorded `start.from`, **4 began the
+way a player begins a scene** (tools/scene-reach.ps1's `by` = `A`; 3 more came from reach runs that recorded no `by`); the rest began
+where the runner stood (136 console starts from wherever the save stood, 48 with the runner firing the scene's event or start where
+its walk stopped: `the event fired`, `the start fired`). LE3: 0 of 75. A rule fitted to those learns the harness. Every candidate
+place tried (the mark, the owner, the event's originator, the nearest trigger, a step behind the mark or away from the owner, the old
+rule) was scored by how the play began; on the 7 plays outside the runner's own starts the mark itself was nearest (median 1.06 m).
+`tools/offline-gap.py` section 2 now prints the engage error per rule split by how the play began (`player`, `runner`, `console`),
+the count of plays begun as a player begins a scene, and how the predicted scenes start (the table below). After the evening's
+partial rerun (research/114 section 11: two more scenes begun by A) LE2 has 6 such plays of 198, and the new rule's place is a
+median 1.16 m from where they began (`by A` 0.99 m over 3, `past the event` 1.60 m over 3): small, but every one within 1.6 m.
 
 So the rule comes from how the game starts each scene, which the scan already has (`via.eventClass`, the Kismet event before the
 `StartConversation`), over the ledger's 1,025 sequel scenes:
@@ -196,9 +200,11 @@ So the rule comes from how the game starts each scene, which the scan already ha
   scene the owner stood 1.0-3.8 m from the mark and the game moved it at most 0.6 m (the records' opening owner against the level's
   place). An owner past 30 m from its own mark (`OWNER_REACH_UNITS`: a scan's owner place that is a rotator, `[180, 0, 0]` in
   cerjcb_jacob_convo2_d; a set far away) is no place to talk to it from: the mark.
-- **`not the player's`** (`NOT_THE_PLAYERS`: RemoteEvent, LevelLoaded, LevelIsLive, PersistentLevelStarted, Console, Death,
-  Conversation, GalaxyMap): the engage place is the mark (the census's rule when there is no mark), and `engageKnown: false`.
-- **Trigger, door, an A on another object**: `past the event` as before; no event found: the census's rule as before.
+- **`not the player's`** (`NOT_THE_PLAYERS`: RemoteEvent, LevelLoaded, LevelIsLive, PersistentLevelStarted, LoadingScreenClosed,
+  Console, Death, Conversation, GalaxyMap): the engage place is the mark (the census's rule when there is no mark), and
+  `engageKnown: false`.
+- **Trigger, door, an A on another object**: `past the event` as before; no event found by the scanner (`none`, 27 + 10 scenes):
+  the census's rule as before, since an unknown start is not a start no player makes.
 
 And the calibration of the place rules (`unreachable`, `cut`) asks only what a player could see: it skips scenes with
 `engageKnown` false and counts only plays begun where a player engages (`player_engaged`: a reach run started by `A` or the trigger,
@@ -209,12 +215,15 @@ add a line over the plays begun by the player's own act.
 
 | rule | LE2 before | LE2 after | LE3 before | LE3 after |
 |---|---|---|---|---|
-| unreachable | 2/0/6/9 | 1/0/0/4 | 1/0/6/0 | 0/0/0/1 |
-| cut | 0/0/6/10 | 0/0/0/5 | 0/0/6/1 | 0/0/0/1 |
-| left out | - | 143 plays at the runner's place, 3 scenes not the player's | - | 80 plays, 5 scenes |
+| unreachable | 2/0/6/9 | 1/0/0/8 | 1/0/6/0 | 0/0/0/1 |
+| cut | 0/0/6/10 | 0/0/0/9 | 0/0/6/1 | 0/0/0/1 |
+| left out | - | 150 plays at the runner's place, 4 scenes not the player's | - | 80 plays, 5 scenes |
 
-The 12 + 12 place-rule misses were the runner's starts: on what is left the rules agree, but what is left is small (LE2 5 scenes,
-LE3 1). Predictions: every scene's findings unchanged except 5 LE2 and 14 LE3 A scenes whose owner the level stands 4-25 m from its
+(The ledger runs: `python -I tools/scene-ledger.py run --game LE2 --scans scratch/composition115/scan/le2 --out
+scratch/scene-ledger/2026-12-04-engage/le2`, the same for LE3; no `--doors`, as for `-intent5`.)
+
+The 12 + 12 place-rule misses were the runner's starts: on what is left the rules agree, but what is left is small (LE2 9 scenes,
+LE3 1; LE2's after counts include the evening rerun's records, research/114 section 11). Predictions: every scene's findings unchanged except 5 LE2 and 14 LE3 A scenes whose owner the level stands 4-25 m from its
 mark (krohub_overcaptain_d, quatll_admiraldove1_d, kro001_wrex_investigate_d...), now `unreachable` (13 + 5) and one `cut`: the
 player talks to the owner where it stands and the stage puts Shepard's mark far away. One play of each answers it; the play-next
 list carries them. Openings move from `walk in` to `stay` (the player on the mark), which no calibrated rule depended on.
