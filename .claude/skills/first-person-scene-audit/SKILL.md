@@ -117,7 +117,9 @@ build-trilogy). It prints, and writes into
 
 Read the calibration before believing a rate (and research/117 for why each miss happens: `tools/offline-gap.py --ledger <run>`
 reruns the predictor on the records' places and splits the misses into the player's place, the people's, who moves and the rules'
-definitions; on 2026-12-04 the player's engage place was the largest, and the face forecast caught nothing until it is known): on 2026-11-28 the places were trustworthy (Shepard's mark exact on ME2 and ME3, the
+definitions; on 2026-12-04 the player's engage place was the largest, and the face forecast caught nothing until it is known;
+research/117 section 6: the engage place by how the scene starts, and the place rules `unreachable`/`cut` calibrated only on plays
+begun where a player engages, so their counts are small until the runner begins scenes by A from the ledger's place): on 2026-11-28 the places were trustworthy (Shepard's mark exact on ME2 and ME3, the
 people 83-95% within 1.5 m) and the composition rules were not (their findings come from the AI's arrivals, the squad's and the
 player's walks; research/98 section 5). **Before and after a change** to the circle, the opening or the walk: run into two folders
 (rebuild `mevr-scene-predict` between) and `python -I tools/scene-ledger.py diff <before>\ledger.jsonl <after>\ledger.jsonl`

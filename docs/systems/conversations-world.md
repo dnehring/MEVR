@@ -864,7 +864,12 @@ and since 2026-12-04 `face-off-you` and `speaker-behind` by **the scene-intent m
 where a face ends up (`cw::ExpectedFaceOffDeg`: the attention rule, then the neck's 85 degrees, fitted to the stance records) and
 `cw::SpeakerBehind` (not within 1.5 m), the same functions the live audits use. `--intent <compositions.jsonl>` feeds it the
 composition census's facings and seats (opt-in: it raised false alarms while the player's place is guessed). Research/117 is why
-the ledger misses what the game shows, by cause (`tools/offline-gap.py`): the player's engage place first. The ledger runs the
+the ledger misses what the game shows, by cause (`tools/offline-gap.py`): the player's engage place first. Since its section 6 the
+sequels' engage place follows how the scene starts (the scan's `via.eventClass`): A on the owner puts the player at Shepard's mark
+(1.5 m from the owner toward it when the level stands the owner over 3 m away), a remote event, a level's load or a console is
+`not the player's` (`engageKnown` false), a trigger or a door `past the event`; the place rules (`unreachable`, `cut`) are calibrated
+only over plays begun where a player engages (the reach runner's A or trigger, or a start within 1.5 m of the predicted place), not
+over the runner's console starts. The ledger runs the
 newest `mevr-scene-predict` of `build`, `build-mono`, `build-trilogy`;
 ctest `mevr-scene-predict` (`tests/ScenePredictTests.py`). **The sequels' live audit** (`AuditStep` in `game/SequelConversationWorld`,
 ME1's `StepAudit` rules and thresholds, records on or off): `conversation world: audit: <rule>: ...` as a rule trips, and at each

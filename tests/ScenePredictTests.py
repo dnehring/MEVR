@@ -102,6 +102,25 @@ def test_input_rule():
     row['starts'][0]['via'] = {'originatorAt': [100, 1000, 0]}
     s = ledger.scene_input('LE2', row, pawns, {})
     check(s['engageHow'] == 'past the event' and abs(s['start'][1] - 700) < 1, f"past the door: {s['start']}")
+    # How the scene starts (research/117 section 6): A on the owner, which the level stands 1 m from Node1: the player at the mark.
+    rowa = {'key': 'tst_a', 'conv': row['conv'], 'starts': [dict(row['starts'][0], ownerAt=[150, 50, 0],
+                                                                 via={'eventClass': 'BioSeqEvt_OnPlayerActivate', 'originatorAt': [150, 50, 0]})]}
+    s = ledger.scene_input('LE2', rowa, pawns, {})
+    check(s['engageHow'] == 'by A' and s['start'][:2] == [100, 0] and s['engageKnown'], f"A on the owner: at the mark: {s['start']}")
+    # ... an owner the level stands 10 m from the mark: 1.5 m from the owner toward it (the opening's walk judged from there).
+    rowa['starts'][0] = dict(rowa['starts'][0], ownerAt=[1100, 0, 0], via={'eventClass': 'SeqEvent_Used', 'originatorAt': [1100, 0, 0]})
+    s = ledger.scene_input('LE2', rowa, pawns, {})
+    check(s['engageHow'] == 'by A' and abs(s['start'][0] - 950) < 1, f"A on a far owner: 1.5 m toward the mark: {s['start']}")
+    # ... an owner 50 m from its mark is no place to talk to it from (a scan's rotator, a far set): the mark.
+    rowa['starts'][0] = dict(rowa['starts'][0], ownerAt=[5100, 0, 0], via={'eventClass': 'SeqEvent_Used'})
+    s = ledger.scene_input('LE2', rowa, pawns, {})
+    check(s['start'][:2] == [100, 0], f"A on an owner past 30 m: the mark: {s['start']}")
+    # A remote event: no place of the player's; the mark, and not calibrated by the place rules.
+    rowa['starts'][0] = dict(rowa['starts'][0], via={'eventClass': 'SeqEvent_RemoteEvent'})
+    s = ledger.scene_input('LE2', rowa, pawns, {})
+    check(s['engageHow'] == "not the player's" and not s['engageKnown'] and s['start'][:2] == [100, 0],
+          f"a remote event: not the player's place: {s['engageHow']} {s['start']}")
+    check(ledger.scene_input('LE1', rowa, pawns, {})['engageKnown'], "ME1's starts keep the census's rule")
     # ME3's stage on its owner's place: the mark 1 m before it.
     row3 = {'key': 'tst_talk', 'conv': {'speakers': [], 'nodes': [], 'replyNodes': []},
             'starts': [{'package': 'BioD_Tst_200Hub', 'stageAt': [0, 0, 0], 'stageYaw': 90.0, 'ownerAt': [10, 0, 0]}]}
@@ -152,18 +171,29 @@ def test_rows_calibration_diff():
     check(ledger.predicted_rules(row, preds['LE2:a']) == ['cut', 'too-close', 'walk-out'], 'predicted rules: the finding, the cut, the walk')
     check(ledger.predicted_rules(dict(row, facts={}), preds['LE2:b']) == [], 'a move without his walking gesture is no walk-out')
     scenes = {'a': dict(row, hold=[]), 'b': dict(row, hold=[]), 'c': dict(row, hold=[])}
-    plays = {('LE2', 'a'): [{'source': 'records', 'rules': ['too-close', 'face-off-you'], 'opening': 'cut', 'start': {'known': True, 'markM': 5.0},
-                             'people': []}],
-             ('LE2', 'b'): [{'source': 'records', 'rules': ['too-close'], 'opening': 'stay', 'start': {'known': True, 'markM': 0.5, 'sight': True},
-                             'people': []},
-                            {'source': 'records', 'rules': [], 'opening': 'stay', 'start': {}, 'people': []}]}
+    plays = {('LE2', 'a'): [{'source': 'records', 'rules': ['too-close', 'face-off-you'], 'opening': 'cut',
+                             'start': {'known': True, 'markM': 5.0, 'from': [10, 0, 0]}, 'people': []}],
+             ('LE2', 'b'): [{'source': 'records', 'rules': ['too-close'], 'opening': 'stay',
+                             'start': {'known': True, 'markM': 0.5, 'sight': True, 'from': [0, 20, 0]}, 'people': []},
+                            {'source': 'records', 'rules': [], 'opening': 'stay', 'start': {}, 'people': []}],
+             # c: begun 20 m from where a player engages (the runner's place): no answer for the place rules.
+             ('LE2', 'c'): [{'source': 'records', 'rules': [], 'opening': 'cut', 'start': {'known': True, 'markM': 20.0, 'from': [2000, 0, 0]},
+                             'people': []}]}
+    inputs = {'LE2:a': {'start': [0, 0, 0]}, 'LE2:b': {'start': [0, 0, 0]}, 'LE2:c': {'start': [0, 0, 0]}}
+    preds['LE2:c'] = {'opening': 'stay', 'findings': []}
     rows = ledger.build_rows('LE2', scenes, preds, plays)
     by = {r['key']: r for r in rows}
     check(by['a']['risk'] == 3 and by['a']['plays'] == 1 and by['b']['observedFreq'] == {'too-close': 0.5}, f'rows: {by}')
-    lines = ledger.calibration(rows, {}, preds, plays, 'LE2')
+    lines = ledger.calibration(rows, inputs, preds, plays, 'LE2')
     text = '\n'.join(lines)
-    check('too-close        1   0   1   0' in text, f'too-close tallied (one hit, one miss):\n{text}')
-    check('unreachable      0   0   1   1' in text, f'unreachable from the records\' mark distance:\n{text}')
+    check('too-close        1   0   1   1' in text, f'too-close tallied (one hit, one miss):\n{text}')
+    check('unreachable      0   0   1   1' in text, f'unreachable from the records\' mark distance, c\'s runner start left out:\n{text}')
+    check('cut              1   0   0   1' in text and "unreachable 2 plays begun at the runner's place" in text,
+          f"cut over the plays begun where a player engages:\n{text}")
+    lines = ledger.calibration(rows, dict(inputs, **{'LE2:a': {'start': [0, 0, 0], 'engageKnown': False}}), preds, plays, 'LE2')
+    text = '\n'.join(lines)
+    check('unreachable      0   0   0   1' in text and 'scenes no player starts where he stands' in text,
+          f"a scene no player starts where he stands: not judged by the place rules:\n{text}")
     check('face-off-you' in text, f'an observed-only rule listed:\n{text}')
     folder = tempfile.mkdtemp(prefix='mevr-scene-ledger-')
     a, b = os.path.join(folder, 'a.jsonl'), os.path.join(folder, 'b.jsonl')

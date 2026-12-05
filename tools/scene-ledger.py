@@ -100,6 +100,18 @@ POSE_RULE = 'pose-jump'
 POSE_RAW_RULE = 'pose-raw'
 USE_UNITS = 250.0      # the player stands this far in front of a stage (or 150 of an owner) when he engages it
 STEP_UNITS = 300.0     # ... or this far past an event's originator that stands away from the owner (a door, a console)
+# How a sequel scene starts decides where a player engages it (research/117 section 6): the scan's `via` names the Kismet event
+# before the start. A on a person (the event on the owner): he stands within reach of it, and in every played A scene the owner
+# stood 1.0-3.8 m from Shepard's mark where the level put it (the game moved it at most 0.6 m), so the mark is his place when it is
+# within USE_REACH_UNITS of the owner, else 1.5 m from the owner toward it (the opening's walk judged from there). An event
+# no player sets off where he stands (a remote event, a level's load, a console, a death): no place of his to predict from;
+# `engageKnown` false, the engage place the mark, and the place rules (unreachable, cut) are not calibrated on the scene.
+A_EVENTS = ('OnPlayerActivate', 'Used')
+NOT_THE_PLAYERS = ('RemoteEvent', 'LevelLoaded', 'LevelIsLive', 'PersistentLevelStarted', 'Console', 'Death', 'Conversation',
+                   'GalaxyMap')  # a start with no event found ('none') keeps the census's rule: unknown is not "no player"
+USE_REACH_UNITS = 300.0
+OWNER_REACH_UNITS = 3000.0  # an owner farther from its own mark is not where a player talks to it (a scan's bad place, a far set)
+ENGAGE_MATCH_UNITS = 150.0  # a play begun this near the predicted engage place answers the place rules (else: the runner's place)
 NODE = re.compile(r'^node(\d+)$', re.IGNORECASE)
 # Which stage node is whose (research/98 section 3, measured against the records' places at the opening): `order` the owner on
 # Node2 and the conversation's speakers on the next nodes in the list's order (ME2: 82% within 1.5 m, median 0); `level` where the
@@ -201,6 +213,12 @@ def best_start(starts):
     return max(starts, key=rank) if starts else None
 
 
+def start_event(via):
+    """The Kismet event before a sequel scene's start, without its class prefix ('Used', 'RemoteEvent', 'Touch'...; 'none')."""
+    ev = (via or {}).get('eventClass') or 'none'
+    return re.sub(r'^(BioSeqEvt_|SFXSeqEvt_|SeqEvent_)', '', ev)
+
+
 def find_pawn(pawns, package, tag, near):
     if not tag:
         return None
@@ -273,7 +291,8 @@ def scene_input(game, row, pawns, doors, party=None, slots=None, track_squad=Non
     focus = mark or owner_at
     if focus is None:
         return None
-    # Where the player engages (the census's rule, calibrated against the records' `start.from`, research/98 section 3).
+    # Where the player engages: by how the scene starts on the sequels (start_event, research/117 section 6), else the census's
+    # rule (calibrated against the records' `start.from`, research/98 section 3).
     if origin and owner_at and flat(origin, owner_at) > STEP_UNITS:
         engage, how = toward(origin, focus, STEP_UNITS), 'past the event'
     elif mark is not None and stage_yaw is not None:
@@ -282,6 +301,19 @@ def scene_input(game, row, pawns, doors, party=None, slots=None, track_squad=Non
         engage, how = ahead(owner_at, owner_yaw, 150.0), 'before the owner'
     else:
         engage, how = list(mark), 'at the mark'
+    event = start_event(via) if game != 'LE1' else None
+    known = event not in NOT_THE_PLAYERS
+    # The owner where the level stands it (the nodes are given below), when it is a place a player could talk to it from: within
+    # OWNER_REACH_UNITS of its own mark (a scan's owner place can be a rotator, [180, 0, 0], or a set far away: profre_illusive_d).
+    owner_ok = owner_at is not None and (mark is None or flat(mark, owner_at) <= OWNER_REACH_UNITS)
+    on_owner = origin is None or (owner_at is not None and flat(origin, owner_at) <= STEP_UNITS)  # A on the owner, not a console
+    if not known:
+        if mark is not None:
+            engage = list(mark)
+        how = "not the player's"
+    elif event in A_EVENTS and mark is not None and on_owner:
+        far = owner_ok and flat(mark, owner_at) > USE_REACH_UNITS
+        engage, how = (toward(owner_at, mark, 150.0) if far else list(mark)), 'by A'
     speakers = [s.lower() for s in conv.get('speakers') or []]
     squad_tags = set(track_squad or ())
     people = []
@@ -328,6 +360,7 @@ def scene_input(game, row, pawns, doors, party=None, slots=None, track_squad=Non
                          for n in conv.get('nodes') or []],
              'replyEntries': [r.get('entries') or [] for r in conv.get('replyNodes') or []]}
     return {'id': f"{game}:{row['key']}", 'game': game, 'package': package, 'start': engage, 'engageHow': how,
+            'engageKnown': known, 'startEvent': event,
             'mark': mark if mark_from else None, 'markFrom': mark_from,
             'sightToMark': not door_between, 'owner': owner, 'people': people, 'squad': min(2, len(squad_tags)),
             'doors': [[x, y, z] for (_n, x, y, z) in near_doors], 'startPlace': 'scene', 'graph': graph,
@@ -483,7 +516,12 @@ def observed_records(folder, windows=()):
                    'at': p.get('start') or p.get('at')} for p in first.get('people') or []
                   if not p.get('shepard') and (p.get('start') or p.get('at'))]
         walks = [(r.get('start') or {}).get('walkM') for r in records if (r.get('start') or {}).get('walkM') is not None]
-        plays[(game, key)].append({'source': 'records', 'when': os.path.basename(records[0]['_file'])[:23], 'records': len(records),
+        try:
+            stamp = audit.stamp_of(records[0]['_file'])
+        except ValueError:
+            stamp = None
+        plays[(game, key)].append({'source': 'records', 'when': os.path.basename(records[0]['_file'])[:23], 'stamp': stamp,
+                                   'records': len(records),
                                    'rules': rules, 'opening': opening, 'start': start, 'people': people,
                                    'walkM': max(walks) if walks else None})
     return plays
@@ -573,6 +611,24 @@ def merge(*sources):
         for k, v in src.items():
             out[k].extend(v)
     return out
+
+
+PLACE_RULES = ('unreachable', 'cut')
+PLAYER_STARTS = ('A', 'the trigger')  # tools/scene-reach.ps1's `by` when the game started the scene from the player's own act
+
+
+def player_engaged(play, inp, reach):
+    """Whether a play answers the place rules (research/117 section 6): it began where a player engages, either by the player's
+    own act (a scene-reach run's A or walk into the trigger) or from within ENGAGE_MATCH_UNITS of the predicted engage place. A
+    console start from a save's place, or the runner firing the scene's event from where its walk stopped, is the runner's place."""
+    if play.get('source') != 'records':
+        return False
+    when = play.get('stamp')
+    run = next((r for a, b, r in reach if when is not None and a <= when <= b), None)
+    if run is not None and run.get('by') in PLAYER_STARTS:
+        return True
+    f = (play.get('start') or {}).get('from')
+    return bool(f and inp and inp.get('start') and flat(f, inp['start']) <= ENGAGE_MATCH_UNITS)
 
 
 def observed_unreachable(play):
@@ -670,10 +726,22 @@ def calibration(rows, scenes, preds, plays, game, pose_plays=None):
     if pose_plays is not None:
         lines.append(pose_calibration(game, pose_plays['after'], POSE_RULE, 'plays with the layer on: the ring, the eased facings'))
         lines.append(pose_calibration(game, pose_plays['raw']))
+    reach = reach_windows(game)
+    place_skipped = collections.Counter()
     for rule in CALIBRATED:
         tp = fp = fn = tn = 0
         for r in observed:
             obs = plays[(game, r['key'])]
+            if rule in PLACE_RULES:
+                # The place rules ask what the game does from where a player engages: not on a scene no player starts where he
+                # stands, and only over the plays begun there (research/117 section 6).
+                inp = scenes.get(r['id'])
+                if inp and inp.get('engageKnown') is False:
+                    place_skipped[(rule, "scenes no player starts where he stands")] += 1
+                    continue
+                kept = [p for p in obs if player_engaged(p, inp, reach)]
+                place_skipped[(rule, "plays begun at the runner's place")] += len(obs) - len(kept)
+                obs = kept
             if rule == 'unreachable':
                 vals = [v for v in (observed_unreachable(p) for p in obs) if v is not None]
                 if not vals:
@@ -706,6 +774,8 @@ def calibration(rows, scenes, preds, plays, game, pose_plays=None):
         hit = f'{tp / (tp + fn) * 100:5.0f}%' if tp + fn else '    -'
         fa = f'{fp / (fp + tn) * 100:5.0f}%' if fp + tn else '    -'
         lines.append(f'  {rule:<14} {tp:3d} {fp:3d} {fn:3d} {tn:3d}   {hit}        {fa}')
+    if place_skipped:
+        lines.append('  the place rules left out: ' + '; '.join(f'{rule} {n} {what}' for (rule, what), n in sorted(place_skipped.items())))
     # The places: the predictor's against what the records measured at the opening.
     errs = collections.defaultdict(list)
     for r in observed:
@@ -719,13 +789,18 @@ def calibration(rows, scenes, preds, plays, game, pose_plays=None):
                 errs['mark'].append(flat(s['mark'], inp['mark']))
             if s.get('from') and inp:
                 errs['engage'].append(flat(s['from'], inp['start']))
+                run = next((x for a, b, x in reach if p.get('stamp') is not None and a <= p['stamp'] <= b), None)
+                if run is not None and run.get('by') in PLAYER_STARTS:
+                    errs['engage-own'].append(flat(s['from'], inp['start']))
             if inp:
                 for who in ([inp['owner']] if inp.get('owner') else []) + inp.get('people', []):
                     match = next((q for q in p['people'] if q['owner']), None) if who.get('id') == 0 else \
                         next((q for q in p['people'] if who.get('name') and q['id'] == who['name']), None)
                     if match:
                         errs['person'].append(flat(match['at'], who['at']))
-    for what, why in (('mark', "Shepard's mark (a stage's Node1, else the stage's place)"), ('engage', 'where the player engages'),
+    for what, why in (('mark', "Shepard's mark (a stage's Node1, else the stage's place)"),
+                      ('engage', "where the player engages (every play: mostly the runner's starts)"),
+                      ('engage-own', 'where the player engages (plays begun by his own act: A, the trigger)'),
                       ('person', 'a named person at the opening')):
         e = sorted(errs[what])
         if e:

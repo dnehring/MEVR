@@ -168,3 +168,58 @@ stand where the forecast stood him. `scene-ledger.py run ... --intent <compositi
 dominant composition (each person's stage facing, Shepard's place and facing, who sits by its anchor evidence) and makes it worse
 (LE2 false alarms 1 -> 3, LE3 0 -> 3), for the same reason: facings composed toward a Shepard place the player is not at. **Row 1,
 the player's place, is the input everything else waits for**; `--intent` stays opt-in until it exists.
+
+## 6. The player's place by how the scene starts (row 1, the same day)
+
+Fitting a better engage rule to the records failed before it began: of the 191 LE2 plays with a recorded `start.from`, **7 began the
+way a player begins a scene** (tools/scene-reach.ps1's `by`: `A` 4, a run without one 3); the other 184 began where the runner stood
+(136 console starts from wherever the save stood, 48 with the runner firing the scene's event or start where its walk stopped:
+`the event fired`, `the start fired`). LE3: 0 of 75. A rule fitted to those learns the harness. (The scratchpad's `engage_dump.py` and
+`engage_fit.py` built the table: every candidate, the mark, the owner, the originator, the nearest trigger, a step behind the mark,
+scored by how the play began; on the 7 player plays the mark itself was nearest, median 1.06 m.)
+
+So the rule comes from how the game starts each scene, which the scan already has (`via.eventClass`, the Kismet event before the
+`StartConversation`), over the ledger's 1,025 sequel scenes:
+
+| start | LE2 (426) | LE3 (599) | where a player stands |
+|---|---|---|---|
+| A on a person or an object (`OnPlayerActivate`, `Used`) | 174 (41%) | 172 (29%) | within reach of what he used: on the owner (originator within 0.4-0.9 m of it) |
+| a remote event, a level's load, a console, a death | 200 (47%) | 401 (67%) | nowhere he chose: another sequence or the load starts it |
+| walking into a trigger (`Touch`) | 33 (8%) | 24 (4%) | at the volume (7-13 m from the owner) |
+| a door (`SFXDoorInteraction`) | 13 (3%) | 2 | at the door |
+| no event found by the scanner | 27 | 10 | unknown |
+
+`tools/scene-ledger.py` `scene_input` now (sequels only; ME1 keeps the census's rule):
+
+- **`by A`**: the event on the owner (no originator, or one within 3 m of it): the player at Shepard's mark when the owner, where
+  the level stands it, is within 3 m of the mark (`USE_REACH_UNITS`), else 1.5 m from the owner toward the mark. In every played A
+  scene the owner stood 1.0-3.8 m from the mark and the game moved it at most 0.6 m (the records' opening owner against the level's
+  place). An owner past 30 m from its own mark (`OWNER_REACH_UNITS`: a scan's owner place that is a rotator, `[180, 0, 0]` in
+  cerjcb_jacob_convo2_d; a set far away) is no place to talk to it from: the mark.
+- **`not the player's`** (`NOT_THE_PLAYERS`: RemoteEvent, LevelLoaded, LevelIsLive, PersistentLevelStarted, Console, Death,
+  Conversation, GalaxyMap): the engage place is the mark (the census's rule when there is no mark), and `engageKnown: false`.
+- **Trigger, door, an A on another object**: `past the event` as before; no event found: the census's rule as before.
+
+And the calibration of the place rules (`unreachable`, `cut`) asks only what a player could see: it skips scenes with
+`engageKnown` false and counts only plays begun where a player engages (`player_engaged`: a reach run started by `A` or the trigger,
+or a recorded `start.from` within 1.5 m of the predicted engage place); the report says how many it left out. The places' errors
+add a line over the plays begun by the player's own act.
+
+**What it moved** (the same records, `scratch/scene-ledger/2026-12-04-intent5` against `-engage`; TP/FP/FN/TN):
+
+| rule | LE2 before | LE2 after | LE3 before | LE3 after |
+|---|---|---|---|---|
+| unreachable | 2/0/6/9 | 1/0/0/4 | 1/0/6/0 | 0/0/0/1 |
+| cut | 0/0/6/10 | 0/0/0/5 | 0/0/6/1 | 0/0/0/1 |
+| left out | - | 143 plays at the runner's place, 3 scenes not the player's | - | 80 plays, 5 scenes |
+
+The 12 + 12 place-rule misses were the runner's starts: on what is left the rules agree, but what is left is small (LE2 5 scenes,
+LE3 1). Predictions: every scene's findings unchanged except 5 LE2 and 14 LE3 A scenes whose owner the level stands 4-25 m from its
+mark (krohub_overcaptain_d, quatll_admiraldove1_d, kro001_wrex_investigate_d...), now `unreachable` (13 + 5) and one `cut`: the
+player talks to the owner where it stands and the stage puts Shepard's mark far away. One play of each answers it; the play-next
+list carries them. Openings move from `walk in` to `stay` (the player on the mark), which no calibrated rule depended on.
+
+**What is left for row 1**: truth. The runner should begin scenes as a player does: walk to the ledger's engage place (its `start`),
+face the owner and press A (or walk into the trigger), and fire the event only when that fails, with its `by` saying which. Every
+such play then answers both the engage rule (the `engage-own` line) and the place rules. Then `--intent` (the composition census's
+facings, made against Shepard's mark) can be judged again: for A scenes the player now stands on that mark.
