@@ -95,12 +95,12 @@ bool EyeSizeAtFirstStart() {
     return manifest && manifest->Bool("eyeSizeAtFirstStart");
 }
 
-bool Request(std::string& message) {
+bool Request(std::string& message, bool characterTextures) {
     std::error_code ec;
     fs::path const file = RequestFile();
     fs::create_directories(file.parent_path(), ec);
     json::Value request = json::Value::Object();
-    request["page"] = "content";
+    request["page"] = characterTextures ? "characters" : "content";
     request["packs"] = json::Value::Array();
     request["pid"] = static_cast<std::uint64_t>(GetCurrentProcessId());
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
@@ -110,8 +110,9 @@ bool Request(std::string& message) {
         return false;
     }
     bool const setup = fs::exists(AsiDir() / L"MEVR-Setup.exe", ec);
-    message = setup ? "MEVR Setup opens on Optional content when you quit the game."
-                    : "Quit the game, then run MEVR Setup: it opens on Optional content.";
+    std::string const page = characterTextures ? "Enhanced squadmates" : "Optional content";
+    message = setup ? "MEVR Setup opens on " + page + " when you quit the game."
+                    : "Quit the game, then run MEVR Setup. It opens on " + page + ".";
     log::Info("main menu: optional content requested for after exit ({})", setup ? "the setup starts then" : "no setup in the ASI folder");
     return true;
 }

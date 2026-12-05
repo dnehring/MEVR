@@ -109,6 +109,7 @@ private:
     std::string modeNote_;
     std::string perfMsg_;
     std::string contentMsg_;
+    std::string characterTexturesMsg_;
     std::string dlssRestartMsg_;
     bool dlssConfirmRestart_ = false;
     std::string reportMsg_;

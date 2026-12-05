@@ -16,7 +16,7 @@ void TryInstallFactoryHooks(void* factory, const IID& riid) noexcept;
 // ArmResolutionSpoof() MUST run synchronously in DllMain, before any thread; InstallDisplayQueryHooks()
 // runs from the worker thread, before the game's D3D init.
 void ArmResolutionSpoof() noexcept;
-void InstallDisplayQueryHooks() noexcept;
+void InstallDisplayQueryHooks(bool desktopDeviceOnly = false) noexcept;
 // [MEVR] the render target for our host's menu and its first-VR-start rule (plugin/Renderer.hpp RenderTarget): the
 // file's RenderW/RenderH (0 when missing: the game's own resolution) and the live backbuffer (0 before the first frame);
 // MevrSetRenderTarget writes both MELE2VR.ini and GamerSettings.ini for the next launch.

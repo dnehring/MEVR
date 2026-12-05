@@ -42,6 +42,7 @@
 
 #include "SetupApp.hpp"
 #include "install/Bodies.hpp"
+#include "install/CharacterTextures.hpp"
 #include "install/Voice.hpp"
 #include "install/SteamVrSettings.hpp"
 
@@ -416,6 +417,7 @@ int Preview(fs::path const& output, bool warp, mevr::setup::Options const& real,
         {"install-le2", "games-installed", "install"},
         {"content-le2", "games-installed", "content"},
         {"settings-le2", "games-installed", "settings"},
+        {"character-textures", "games-installed", "characters"},
         {"launch-le2", "games-installed", "launch"},
     };
     for (Shot const& shot : shots) {
@@ -467,6 +469,7 @@ struct Cli {
     bool repoGiven = false;  // --repo: also where the voice model's release is looked up
     std::string packId;
     std::optional<fs::path> packFile;
+    std::optional<fs::path> characterManifest;
     // --install-voice, --check-voice
     mevr::install::voice::Choices voice;
     bool deep = false;
@@ -813,6 +816,16 @@ int RunCli(Cli const& given) {
             }
         } else if (cli.command == "remove-bodies") {
             report(mevr::install::bodies::Remove(layout));
+        } else if (cli.command == "enable-enhanced-squadmates") {
+            report(mevr::install::character_textures::Enable(layout, ExePath().parent_path()));
+        } else if (cli.command == "apply-character-textures") {
+            if (cli.characterManifest) report(mevr::install::character_textures::Apply(layout, *cli.characterManifest));
+            else { say("Choose a character-texture preview manifest."); code = 2; }
+        } else if (cli.command == "restore-character-textures") {
+            report(mevr::install::character_textures::Restore(layout));
+        } else if (cli.command == "character-textures-status") {
+            auto const selected = mevr::install::character_textures::Inspect(layout);
+            say(std::format("character textures: {} ({} packages)", selected.packages ? selected.name : "off", selected.packages));
         } else if (cli.command == "launch" || cli.command == "restart-game" || cli.command == "restart-le1") {
             // The Launch button's start (SteamVR first when it's the runtime, then the game): for a desktop shortcut, and to test it.
             bool const restart = cli.command != "launch";
@@ -1091,7 +1104,8 @@ std::optional<fs::path> PickWithDialog(HWND owner, std::wstring const& title, bo
     dialog->SetOptions(options | FOS_FORCEFILESYSTEM | (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
     dialog->SetTitle(title.c_str());
     if (!folder) {
-        COMDLG_FILTERSPEC const filters[] = {{L"Texture packs (*.7z, *.zip, *.rar, *.mem)", L"*.7z;*.zip;*.rar;*.mem"}, {L"All files", L"*.*"}};
+        COMDLG_FILTERSPEC const filters[] = {
+            {L"Texture packs (*.7z, *.zip, *.rar, *.mem)", L"*.7z;*.zip;*.rar;*.mem"}, {L"All files", L"*.*"}};
         dialog->SetFileTypes(2, filters);
     }
     if (FAILED(dialog->Show(owner))) {
@@ -1408,6 +1422,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         } else if (a == L"--install-pack") {
             cli.command = "install-pack";
             cli.packId = detect::Utf8(next());
+        } else if (a == L"--apply-character-textures") {
+            cli.command = "apply-character-textures";
+            cli.characterManifest = fs::path(next());
         } else if (a == L"--file") {
             cli.packFile = fs::path(next());
         } else if (a == L"--test-server") {
@@ -1426,7 +1443,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             if (name == L"status" || name == L"install" || name == L"install-dlss-component" || name == L"uninstall" || name == L"repair" || name == L"launch" || name == L"restart-game" || name == L"restart-le1" || name == L"apply-settings" ||
                 name == L"restore-settings" || name == L"report" || name == L"check-update" || name == L"get-mem" || name == L"install-voice" ||
                 name == L"remove-voice" || name == L"check-voice" || name == L"download-update" || name == L"apply-update" ||
-                name == L"build-bodies" || name == L"remove-bodies") {
+                name == L"build-bodies" || name == L"remove-bodies" ||
+                name == L"character-textures-status" || name == L"restore-character-textures" || name == L"enable-enhanced-squadmates") {
                 cli.command = detect::Utf8(name);
             }
         }

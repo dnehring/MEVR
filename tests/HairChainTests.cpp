@@ -389,6 +389,45 @@ void TestFollowBody() {
     CHECK(half > followed && half < headRigid);
 }
 
+void TestFaceWisp() {
+    Rig rig;
+    rig.names[1] = "Chest2";
+    rig.names[3] = "HairWispFringe_1";
+    rig.names[4] = "HairWispFringe_2";
+    rig.local[3] = {0.08, 0, 0.06};
+    rig.local[4] = {0, 0.04, -0.05};
+    auto chains = hair::Discover(rig.names, rig.parents);
+    auto const* found = Find(chains, 3);
+    CHECK(found != nullptr);
+    if (!found) return;
+    CHECK(found->faceWisp && found->body == -1);
+    CHECK(!chains.back().faceWisp && chains.back().body == 1);
+
+    hair::Chain chain = *found;
+    hair::Settings s;
+    s.followBody = 1.0;
+    s.maxBendDeg = 45.0;
+    double peak = 0.0;
+    for (int tick = 0; tick <= 240; ++tick) {
+        auto const pose = PoseOf(rig, Yaw(tick < 45 ? tick * kPi / 180.0 : kPi / 4));
+        hair::Input in;
+        in.animated = pose;
+        // An overlapping hand must not pull the fringe through the face.
+        hc::Capsule hand{pose[4].translation, pose[4].translation, 0.05};
+        in.colliders = {&hand, 1};
+        in.dt = 1.0 / 120.0;
+        auto const stats = hair::Step(chain, s, in);
+        CHECK(stats.collisions == 0);
+        CHECK(ik::Length(chain.pos.front() - pose[3].translation) < 1e-9);
+        CHECK(ik::Length(chain.target[1] - pose[4].translation) < 1e-9);
+        peak = (std::max)(peak, hair::TipOffset(chain));
+    }
+    if (peak <= 0.001 || peak >= 0.006) {
+        std::printf("Face-wisp peak tip displacement: %.3f mm\n", peak * 1000);
+    }
+    CHECK(peak > 0.001 && peak < 0.006);
+}
+
 int RunHairChainTests() {
     gFailures = 0;
     TestDiscover();
@@ -400,5 +439,6 @@ int RunHairChainTests() {
     TestResets();
     TestPose();
     TestFollowBody();
+    TestFaceWisp();
     return gFailures;
 }

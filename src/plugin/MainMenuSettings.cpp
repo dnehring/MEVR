@@ -735,6 +735,7 @@ void Settings::Read(menu::Values& v) {
     v.texts["content_installed"] = setup_request::InstalledPacksText();
     v.texts["content_msg"] = contentMsg_;
 #endif
+    v.texts["character_textures_msg"] = characterTexturesMsg_;
     // Report a problem (research/33 section 8): the last request's outcome, and the offer after a crash.
     std::string const reportStatus = report_request::StatusText();
     v.texts["report_msg"] = reportStatus.empty() ? reportMsg_ : reportStatus;
@@ -1723,6 +1724,8 @@ void Settings::Command(std::string const& name, std::string const& argument, men
         after_ = After::Perf;
     } else if (name == "content_request") {
         setup_request::Request(contentMsg_);  // MEVR Setup opens on Optional content after the game exits (research/33)
+    } else if (name == "character_textures_request") {
+        setup_request::Request(characterTexturesMsg_, true);
     } else if (name == "reset") {
         if (resetArmedMs_ == 0) {
             resetArmedMs_ = Now();

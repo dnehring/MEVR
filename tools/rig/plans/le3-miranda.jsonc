@@ -1,5 +1,5 @@
 ﻿// SPDX-License-Identifier: MIT
-// ME3's Miranda (tools/rig/README.md): her older rigged hair with hair chains, then her conversation outfit's body (her
+// ME3's Miranda (tools/rig/README.md): her current hair with hair chains, then her conversation outfit's body (her
 // Citadel apartment) with the same chain bones (the hair stage simulates on the body she follows) and breast and glute
 // bones for the jiggle (research/trilogy-jiggle.md). One package, MEVR_Miranda.pcc, built on the player's machine from
 // their own game files. Mesh space: +X forward, +Y her right, +Z up, game units (cm); azimuth 0 front, 90 her right.
@@ -12,11 +12,12 @@
       // Shoulder length: the crown at 181 cm, the tips at 142 (back) to 151 (sides); the face the open front between the
       // front locks (nothing below 167 there). The head's share of the shipped weights fades from 1 at 174 to 0 at 154.
       "source": "{LE3}/CookedPCConsole/BIOG_HMF_HIR_PRO.pcc",
-      "mesh": "HMF_HIR_PROMiranda_MDL_Old",
+      "mesh": "HMF_HIR_PROMiranda_MDL",
       "name": "HMF_HIR_PROMiranda_MEVR",
       "hair": {
         "scalp": "Head",
         "prefix": "HairChain",
+        "wispProfile": "miranda-face-wisps.json",
         "rootZ": 170,
         "blendAboveCm": 4,
         "joints": 4,

@@ -1089,13 +1089,13 @@ struct EyesState {
 EyesState gEyesState;
 std::optional<bool> gEyesOverride;  // `mevr convo eyes on|off` (an A/B); unset: [Cinematics] worldLookEyes
 
-ue3::Object* EnsureEyes(ue3::Object* controller, ik::Vec3 const& at) {
-    if (ue3::Object* const live = gEyesState.target.Live()) return live;
-    if (gEyesState.failed) return nullptr;
+ue3::Object* EnsureEyes(ue3::Object* controller, ik::Vec3 const& at, EyesState& state = gEyesState) {
+    if (ue3::Object* const live = state.target.Live()) return live;
+    if (state.failed) return nullptr;
     ue3::Class* const cls = gEyesClass.Get();
     ue3::Function* const spawn = gActorSpawn.Get();
     if (controller == nullptr || cls == nullptr || spawn == nullptr) {
-        gEyesState.failed = true;
+        state.failed = true;
         log::Warn("conversation world: eyes: no BioLookAtTarget class or Actor.Spawn: heads keep looking at Shepard's body");
         return nullptr;
     }
@@ -1119,12 +1119,12 @@ ue3::Object* EnsureEyes(ue3::Object* controller, ik::Vec3 const& at) {
     if (wasNoDelete) gActorNoDelete.WriteBool(defaults, true);
     ue3::Object* const made = p.Return<ue3::Object*>().value_or(nullptr);
     if (made == nullptr || !ue3::IsA(made, gEyesClass)) {
-        gEyesState.failed = true;
+        state.failed = true;
         log::Warn("conversation world: eyes: Actor.Spawn made no BioLookAtTarget (defaults{}{}): heads keep looking at Shepard's body",
             wasStatic ? " bStatic" : "", wasNoDelete ? " bNoDelete" : "");
         return nullptr;
     }
-    gEyesState.target = ue3::Kept(made);
+    state.target = ue3::Kept(made);
     log::Info("conversation world: eyes: a look-at target made for the player's eyes ({})", ue3::runtime::FullName(made));
     return made;
 }
@@ -1136,6 +1136,70 @@ bool PutEyesAt(ue3::Object* eyes, ik::Vec3 const& at) {
     return p.Valid() && p.Set("NewLocation", ue3::Vector{static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z)}) &&
         ue3::runtime::Call(eyes, setLocation, p);
 }
+
+#if defined(MEVR_GAME_LE2)
+struct PortraitGaze {
+    ue3::Kept actor;
+    ue3::Kept original;
+    std::int32_t rank = 0;
+};
+PortraitGaze gPortraitGaze;
+EyesState gPortraitTarget;
+
+// A desktop portrait uses the same native look-at target as first-person dialogue.
+std::string PortraitGazeConsole(std::string_view args) {
+    std::istringstream words{std::string(args)};
+    std::string action, extra;
+    words >> action;
+    if (action == "off" && !(words >> extra)) {
+        auto* const actor = gPortraitGaze.actor.Live();
+        auto* const eyes = gPortraitTarget.target.Live();
+        if (actor != nullptr && eyes != nullptr && LookOf(actor).target == eyes)
+            SetLookRanked(actor, gPortraitGaze.original.Live(), gPortraitGaze.rank);
+        gPortraitGaze = {};
+        return "portrait gaze: released";
+    }
+    if (action == "status" && !(words >> extra)) {
+        auto* const actor = gPortraitGaze.actor.Live();
+        LookNow const look = LookOf(actor);
+        if (!look.known) return "portrait gaze: no active actor";
+        std::string const aim = look.aim ? std::format(" aim=({:.2f} {:.2f} {:.2f})",
+            look.aim->x, look.aim->y, look.aim->z) : " aim=unavailable";
+        return std::format("portrait gaze: {} target={} rank={}{}", ue3::runtime::FullName(actor),
+            ue3::runtime::FullName(look.target), look.rank, aim);
+    }
+    ik::Vec3 at{};
+    if (action.empty() || !(words >> at.x >> at.y >> at.z) || (words >> extra) ||
+        !std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z))
+        return "usage: mevr convo portrait-gaze <exact pawn path> X Y Z | status | off";
+    auto& reflection = ue3::runtime::Get();
+    ue3::Object* actor = nullptr;
+    for (int i = 0, count = reflection.ObjectCount(); i < count; ++i) {
+        auto* const candidate = reflection.ObjectAt(i);
+        if (candidate == nullptr || !reflection.IsAlive(candidate) || !player::IsBioPawn(candidate)) continue;
+        std::string const full = reflection.FullName(candidate);
+        auto const separator = full.find(' ');
+        if (separator == std::string::npos || full.substr(separator + 1) != action) continue;
+        if (actor != nullptr) return "portrait gaze: pawn path is ambiguous";
+        actor = candidate;
+    }
+    if (actor == nullptr) return "portrait gaze: could not match the pawn path";
+    LookNow const look = LookOf(actor);
+    auto const location = player::Location(actor);
+    if (!location || std::hypot(at.x - location->x, at.y - location->y, at.z - location->z) > 500.0)
+        return "portrait gaze: target is outside the portrait area";
+    if (auto* const previous = gPortraitGaze.actor.Live(); previous != nullptr && previous != actor)
+        return "portrait gaze: release the previous actor first";
+    auto* const eyes = EnsureEyes(player::Controller(), at, gPortraitTarget);
+    if (eyes == nullptr || !PutEyesAt(eyes, at)) return "portrait gaze: could not place the look-at target";
+    auto const rank = look.known ? look.rank : 100;
+    if (!SetLookRanked(actor, eyes, rank) || LookOf(actor).target != eyes)
+        return look.known ? "portrait gaze: the pawn did not acquire the target" :
+            "portrait gaze: the pawn did not initialize a native look-at chain";
+    if (look.target != eyes) gPortraitGaze = {ue3::Kept(actor), ue3::Kept(look.target), rank};
+    return PortraitGazeConsole("status");
+}
+#endif
 
 // Every look at the eyes back to Shepard's pawn, at its own rank.
 void GiveBackEyes(std::vector<ue3::Object*> const& people, ue3::Object* shepard, char const* why) {
@@ -4616,6 +4680,10 @@ std::string ZoneConsole(std::string const& rest) {
 std::string Console(std::string_view args) {
     std::string a(args);
     a.erase(0, a.find_first_not_of(' '));
+#if defined(MEVR_GAME_LE2)
+    if (a == "portrait-gaze" || a.rfind("portrait-gaze ", 0) == 0)
+        return PortraitGazeConsole(std::string_view(a).substr(13));
+#endif
     // Continuity (lane POSE1): `poseblend on|off|auto`, `facing on|off|auto`, `motion`, `trail`.
     if (auto const continuity = ContinuityConsole(a)) return *continuity;
     if (a == "vtables") {

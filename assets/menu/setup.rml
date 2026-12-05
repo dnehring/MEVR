@@ -29,6 +29,7 @@
 		<button class="navb" data-class-on="page == 'welcome'" data-event-click="page = 'welcome'"><div class="nico i-home"/><div><div class="navl">Welcome</div><div class="navs">Status</div></div></button>
 		<button class="navb" data-class-on="page == 'install'" data-event-click="page = 'install'"><div class="nico i-download"/><div><div class="navl">Install</div><div class="navs">The mod and its loader</div></div></button>
 		<button class="navb" data-class-on="page == 'content'" data-event-click="page = 'content'"><div class="nico i-layers"/><div><div class="navl">Optional content</div><div class="navs">Bodies, voice, textures</div></div></button>
+		<button class="navb" data-class-on="page == 'characters'" data-event-click="page = 'characters'"><div class="nico i-body"/><div><div class="navl">Enhanced squadmates</div><div class="navs">Experimental</div></div></button>
 		<button class="navb" data-class-on="page == 'settings'" data-event-click="page = 'settings'"><div class="nico i-sliders"/><div><div class="navl">Settings</div><div class="navs">VR game settings</div></div></button>
 		<button class="navb" data-class-on="page == 'repair'" data-event-click="page = 'repair'"><div class="nico i-wrench"/><div><div class="navl">Repair</div><div class="navs">Check the files</div></div></button>
 		<button class="navb" data-class-on="page == 'uninstall'" data-event-click="page = 'uninstall'"><div class="nico i-trash"/><div><div class="navl">Uninstall</div><div class="navs">Put the game back</div></div></button>
@@ -37,6 +38,19 @@
 	</div>
 
 	<div class="content" id="content">
+
+	<div data-if="page == 'characters'">
+		<div class="stitle">Enhanced squadmates</div>
+		<div class="sdesc">Experimental squadmate textures for {{game_name}}. Change this setting while the game is closed.</div>
+		<div class="group">
+			<div class="row">
+				<div class="rl"><div class="rlab">Enhanced squadmates</div><div class="rdesc">{{character_state}}</div></div>
+				<button class="tog" id="enhanced-squadmates" aria-label="Enhanced squadmates" data-class-on="character_active"
+					data-class-disabled="busy || waiting || !installed || (!character_available &amp;&amp; !character_active)"
+					data-event-click="act('character_toggle')"><div class="knob"/></button>
+			</div>
+		</div>
+	</div>
 
 	<!-- Shared: a job's progress and the log, on every page while something runs or after it ran. -->
 	<div data-if="busy" class="row"><div class="lead i-timer"/><div class="rl"><div class="rlab">{{progress_text}}</div>

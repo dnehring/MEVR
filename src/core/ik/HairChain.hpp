@@ -60,6 +60,7 @@ struct Chain {
     // never let deeper into a sphere than that (its animated place, carried by the head, swings into the shoulders on a walk).
     std::vector<double> surfaceRest;
     int body = -1;                          // the upper-body bone lower joints follow (Settings::followBody); Discover sets it
+    bool faceWisp = false;                  // close-fitting cards anchored entirely to the head
     std::vector<Transform> followRest;      // each bone relative to `body` (metres): the bind pose's, set by the caller; else
                                             // recorded at the first step
 };
@@ -92,7 +93,7 @@ struct StepStats {
     int substeps = 0;
     int collisions = 0;  // point-capsule pushes over the substeps
 };
-StepStats Step(Chain& chain, Settings const& settings, Input const& input);
+StepStats Step(Chain& chain, Settings settings, Input const& input);
 
 // The chain's bones as world transforms: each bone's animated rotation turned so the bone points at its simulated child,
 // its origin the simulated point (the first bone's is the animated one). `out` gets one per chain bone, in chain order.

@@ -2723,18 +2723,19 @@ bool SetLook(ue3::Object* actor, ue3::Object* target) {
 
 // The target at the player's eyes, made once (Actor.Spawn on the player controller; the class's bStatic/bNoDelete defaults
 // cleared for the call, as game/ScopeCapture does). Null if it can't be made.
-ue3::Object* EnsureEyes() {
-    if (gEyes != nullptr && ue3::runtime::IsAlive(gEyes) && ue3::IsA(gEyes, gEyesClass)) {
-        return gEyes;
+ue3::Object* EnsureEyes(ue3::Object*& target = gEyes, bool& failed = gEyesFailed,
+    std::optional<ue3::Vector> position = std::nullopt) {
+    if (target != nullptr && ue3::runtime::IsAlive(target) && ue3::IsA(target, gEyesClass)) {
+        return target;
     }
-    gEyes = nullptr;
-    if (gEyesFailed) {
+    target = nullptr;
+    if (failed) {
         return nullptr;
     }
     ue3::Object* const controller = player::Controller();
     ue3::Class* const cls = gEyesClass.Get();
     if (controller == nullptr || cls == nullptr || gActorSpawn.Get() == nullptr) {
-        gEyesFailed = true;
+        failed = true;
         log::Warn("convo: eyes: no BioLookAtTarget class or Actor.Spawn: heads keep looking at Shepard's body");
         return nullptr;
     }
@@ -2753,21 +2754,73 @@ ue3::Object* EnsureEyes() {
     ue3::Params p(r, gActorSpawn.Get());
     p.Set("SpawnClass", cls);
     p.Set("SpawnOwner", controller);
-    p.Set("SpawnLocation", EnginePoint(gC.hold));
+    p.Set("SpawnLocation", position.value_or(EnginePoint(gC.hold)));
     p.SetBool("bNoCollisionFail", true);
     ue3::runtime::Call(controller, gActorSpawn.Get(), p);
     if (wasStatic) gActorStatic.WriteBool(defaults, true);
     if (wasNoDelete) gActorNoDelete.WriteBool(defaults, true);
     ue3::Object* const made = p.Return<ue3::Object*>().value_or(nullptr);
     if (made == nullptr || !ue3::IsA(made, gEyesClass)) {
-        gEyesFailed = true;
+        failed = true;
         log::Warn("convo: eyes: Actor.Spawn made no BioLookAtTarget (defaults{}{}): heads keep looking at Shepard's body",
             wasStatic ? " bStatic" : "", wasNoDelete ? " bNoDelete" : "");
         return nullptr;
     }
-    gEyes = made;
+    target = made;
     log::Info("convo: eyes: a look-at target made for the player's eyes ({})", ShortName(made));
-    return gEyes;
+    return target;
+}
+
+struct PortraitLook {
+    ue3::Kept actor;
+    ue3::Kept original;
+    std::int32_t rank = 0;
+};
+PortraitLook gPortraitLook;
+ue3::Object* gPortraitEyes = nullptr;
+bool gPortraitEyesFailed = false;
+
+std::string PortraitGaze(std::istringstream& words) {
+    std::string path, extra;
+    words >> path;
+    if (path == "off" && !(words >> extra)) {
+        auto* const actor = gPortraitLook.actor.Live();
+        if (actor != nullptr && gPortraitEyes != nullptr && RawLookTarget(actor) == gPortraitEyes)
+            SetLookRanked(actor, gPortraitLook.original.Live(), gPortraitLook.rank);
+        gPortraitLook = {};
+        return "portrait gaze: released";
+    }
+    ue3::Vector at{};
+    if (path.empty() || !(words >> at.x >> at.y >> at.z) || (words >> extra) ||
+        !std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z))
+        return "usage: mevr convo portrait-gaze <exact pawn path> X Y Z | off";
+    auto& reflection = ue3::runtime::Get();
+    ue3::Object* actor = nullptr;
+    for (int i = 0, count = reflection.ObjectCount(); i < count; ++i) {
+        auto* const candidate = reflection.ObjectAt(i);
+        if (candidate == nullptr || !reflection.IsAlive(candidate) || !player::IsBioPawn(candidate)) continue;
+        auto const full = reflection.FullName(candidate);
+        auto const separator = full.find(' ');
+        if (separator == std::string::npos || full.substr(separator + 1) != path) continue;
+        if (actor != nullptr) return "portrait gaze: pawn path is ambiguous";
+        actor = candidate;
+    }
+    if (actor == nullptr) return "portrait gaze: no matching pawn";
+    auto const location = player::Location(actor);
+    if (!location || std::hypot(at.x - location->x, at.y - location->y, at.z - location->z) > 500.0f)
+        return "portrait gaze: target is outside the portrait area";
+    if (auto* const previous = gPortraitLook.actor.Live(); previous != nullptr && previous != actor)
+        return "portrait gaze: release the previous actor first";
+    auto* const eyes = EnsureEyes(gPortraitEyes, gPortraitEyesFailed, at);
+    if (eyes == nullptr || !PutAt(eyes, {at.x, at.y, at.z}))
+        return "portrait gaze: could not place the look-at target";
+    auto* const original = RawLookTarget(actor);
+    auto* const data = gPawnLookData.Read<ue3::Object*>(actor).value_or(nullptr);
+    auto const rank = data != nullptr && reflection.IsAlive(data) ? gLookDataRank.Read<std::int32_t>(data).value_or(100) : 100;
+    if (!SetLookRanked(actor, eyes, rank) || RawLookTarget(actor) != eyes)
+        return "portrait gaze: the actor did not acquire the look-at target";
+    if (original != eyes) gPortraitLook = {ue3::Kept(actor), ue3::Kept(original), rank};
+    return std::format("portrait gaze: {} target={} rank={}", reflection.FullName(actor), reflection.FullName(eyes), rank);
 }
 
 // Every look at the eyes back to Shepard, at its own rank (his body is with the player again, or the scene ends).
@@ -9781,6 +9834,7 @@ std::string Command(std::string const& rest) {
     std::istringstream words(rest);
     std::string verb;
     words >> verb;
+    if (verb == "portrait-gaze") return PortraitGaze(words);
     if (verb == "world") {
         std::string what;
         words >> what;

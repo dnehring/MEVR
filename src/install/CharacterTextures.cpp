@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: MIT
+#include "install/CharacterTextures.hpp"
+
+#include <Windows.h>
+
+#include <algorithm>
+#include <cctype>
+#include <limits>
+#include <set>
+
+namespace mevr::install::character_textures {
+namespace {
+namespace fs = std::filesystem;
+constexpr char kContent[] = "character-textures";
+constexpr std::string_view kPackageMagic("\xC1\x83\x2A\x9E", 4);
+
+struct Package {
+    std::string target, table, entry, before, after;
+    fs::path staged;
+    std::uint32_t size = 0;
+};
+
+std::string Lower(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return text;
+}
+
+bool Component(std::string const& value) {
+    return !value.empty() && value.front() != '.' && value.back() != '.' &&
+        std::all_of(value.begin(), value.end(), [](unsigned char ch) {
+            return ch < 128 && (std::isalnum(ch) || ch == '_' || ch == '-' || ch == '.');
+        });
+}
+
+std::vector<std::string> Parts(std::string_view relative) {
+    std::vector<std::string> parts;
+    while (!relative.empty()) {
+        auto const end = relative.find('/');
+        auto part = std::string(relative.substr(0, end));
+        if (!Component(part)) return {};
+        parts.push_back(std::move(part));
+        if (end == std::string_view::npos) break;
+        relative.remove_prefix(end + 1);
+    }
+    return parts;
+}
+
+bool Hash(std::string const& value) {
+    return value.size() == 64 && std::all_of(value.begin(), value.end(), [](char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+    });
+}
+
+bool Below(fs::path const& root, fs::path const& path) {
+    std::error_code ec;
+    auto const base = fs::canonical(root, ec);
+    if (ec) return false;
+    auto const file = fs::canonical(path, ec);
+    if (ec) return false;
+    auto r = base.begin();
+    auto p = file.begin();
+    for (; r != base.end() && p != file.end(); ++r, ++p) {
+        if (_wcsicmp(r->c_str(), p->c_str()) != 0) return false;
+    }
+    return r == base.end() && p != file.end();
+}
+
+std::optional<Package> Paths(Layout const& layout, std::string const& relative) {
+    auto const parts = Parts(relative);
+    bool const dlc = parts.size() == 4 && Lower(parts[0]) == "dlc" && Lower(parts[1]).starts_with("dlc_");
+    if ((!dlc && parts.size() != 2) || Lower(parts[parts.size()-2]) != "cookedpcconsole" ||
+        !Lower(parts.back()).ends_with(".pcc")) return std::nullopt;
+    auto const prefix = std::string("Game/") + detect::Utf8(layout.Game().folderW) + "/BioGame/";
+    auto const table = dlc ? "DLC/" + parts[1] + "/" : std::string();
+    Package p;
+    p.target = prefix + relative;
+    p.table = prefix + table + "PCConsoleTOC.bin";
+    // Retail TOCs use both Biogame-root-relative and DLC-relative entries.
+    if (!Below(layout.root, layout.Full(p.target)) || !Below(layout.root, layout.Full(p.table))) return std::nullopt;
+    auto const toc = ReadFile(layout.Full(p.table));
+    auto const parsed = toc ? toc::Parse(*toc) : std::nullopt;
+    if (!parsed || !toc::Consistent(*parsed)) return std::nullopt;
+    auto const filename = Lower(parts.back());
+    auto const tail = "cookedpcconsole\\" + filename;
+    for (auto const& bucket : parsed->buckets) {
+        for (auto const& entry : bucket) {
+            auto key = Lower(entry.name);
+            std::replace(key.begin(), key.end(), '/', '\\');
+            if (key != tail && !key.ends_with("\\" + tail)) continue;
+            if (!p.entry.empty()) return std::nullopt;
+            p.entry = entry.name;
+        }
+    }
+    return p.entry.empty() ? std::nullopt : std::optional(p);
+}
+
+std::string Relative(Layout const& layout, std::string const& path) {
+    auto const prefix = std::string("Game/") + detect::Utf8(layout.Game().folderW) + "/BioGame/";
+    return Lower(path).starts_with(Lower(prefix)) ? path.substr(prefix.size()) : std::string();
+}
+
+struct Lock {
+    HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\MEVR_CharacterTextureInstall");
+    DWORD state = mutex ? WaitForSingleObject(mutex, 0) : WAIT_FAILED;
+    explicit operator bool() const { return state == WAIT_OBJECT_0 || state == WAIT_ABANDONED; }
+    ~Lock() { if (*this) ReleaseMutex(mutex); if (mutex) CloseHandle(mutex); }
+};
+
+Outcome Error(std::string message) { return {false, {"error: " + message}, {std::move(message)}}; }
+Outcome Result(Transaction& tx, bool ok) { return {ok, tx.Log(), tx.Errors()}; }
+
+std::vector<FileEntry> Owned(Manifest const& manifest) {
+    std::vector<FileEntry> files;
+    for (auto const& file : manifest.files) if (file.content == kContent) files.push_back(file);
+    return files;
+}
+
+bool GameReady(Layout const& layout) {
+    return !detect::GameRunningIn(layout.root, layout.game);
+}
+
+// Preflight all backups and TOC entries before restore. The package is tagged separately so
+// only its own table entry is removed. Other optional components may share that same TOC.
+bool Undo(Transaction& tx, bool verify) {
+    auto const& layout = tx.Where();
+    std::vector<Package> items;
+    for (auto const& file : Owned(tx.Data())) {
+        auto p = Paths(layout, Relative(layout, file.path));
+        auto const backup = layout.BackupDir() / detect::Wide(file.backup);
+        std::error_code ec;
+        if (!p || file.action != "replaced" || file.backup.empty() || !Below(layout.BackupDir(), backup) ||
+            !fs::is_regular_file(backup, ec) || (verify && Sha256File(layout.Full(file.path)) != file.sha256)) {
+            tx.Fail("The installed preview or its backup changed. Check " + file.path + ".");
+            return false;
+        }
+        if (auto const* table = tx.Data().Find(p->table); verify && table) {
+            auto const it = std::find_if(table->toc.begin(), table->toc.end(), [&](TocEdit const& edit) {
+                return Lower(edit.name) == Lower(p->entry);
+            });
+            if (it != table->toc.end()) {
+                auto const bytes = ReadFile(layout.Full(p->table));
+                auto const parsed = bytes ? toc::Parse(*bytes) : std::nullopt;
+                auto const* record = parsed ? toc::FindEntry(*parsed, p->entry) : nullptr;
+                if (!record || record->size != it->after || (it->afterDigest && record->sha1 != *it->afterDigest)) {
+                    tx.Fail("The preview's file table entry changed. Check " + p->table + ".");
+                    return false;
+                }
+            }
+        }
+        items.push_back(std::move(*p));
+    }
+    for (auto const& p : items) if (!tx.RemoveTocEntry(p.table, p.entry)) return false;
+    if (!tx.RemoveContent(kContent)) return false;
+    std::erase_if(tx.Data().packs, [](PackRecord const& p) { return p.id == kContent; });
+    return tx.Save();
+}
+} // namespace
+
+Status Inspect(Layout const& layout) {
+    Transaction tx(layout);
+    if (!tx.Load() || !tx.Exists()) return {};
+    Status state;
+    state.packages = Owned(tx.Data()).size();
+    if (state.packages) {
+        auto const& packs = tx.Data().packs;
+        auto const it = std::find_if(packs.begin(), packs.end(), [](PackRecord const& p) { return p.id == kContent; });
+        state.name = it == packs.end() ? "An incomplete preview" : it->name;
+    }
+    return state;
+}
+
+fs::path PreviewDirectory(fs::path const& root, GameId game) {
+    return root / L"character-textures" / Spec(game).key;
+}
+
+std::optional<fs::path> FindPreview(Layout const& layout, fs::path const& setupDir) {
+    std::error_code ec;
+    for (auto const& root : {setupDir / L"payload", setupDir, layout.Asi()}) {
+        auto manifest = PreviewDirectory(root, layout.game) / L"manifest.json";
+        if (fs::is_regular_file(manifest, ec)) return manifest;
+    }
+    return std::nullopt;
+}
+
+Outcome Enable(Layout const& layout, fs::path const& setupDir) {
+    auto const manifest = FindPreview(layout, setupDir);
+    if (!manifest) return Error("Enhanced squadmates are unavailable for this game in this build.");
+    return Apply(layout, *manifest);
+}
+
+Outcome Apply(Layout const& layout, fs::path const& manifest) {
+    Lock const lock;
+    if (!lock) return Error("A character-texture change is already running.");
+    if (!GameReady(layout)) return Error("Close the game before applying character textures.");
+    Transaction tx(layout);
+    if (!tx.Load() || !tx.Exists()) return Error("Install MEVR for this game first.");
+    if (!Owned(tx.Data()).empty()) return Error("Restore the current character-texture preview before applying another.");
+    std::error_code manifestError;
+    auto const manifestPath = fs::canonical(manifest, manifestError);
+    auto const file = !manifestError ? ReadFile(manifestPath) : std::nullopt;
+    if (!file || file->size() > 1024 * 1024) return Error("Choose a local character-texture manifest.");
+    std::string_view data = *file;
+    if (data.starts_with("\xEF\xBB\xBF")) data.remove_prefix(3);
+    auto const profile = json::Parse(data, json::ParseOptions{.rejectDuplicateKeys=true});
+    if (!profile || profile->String("game") != layout.Game().key || !profile->Bool("preview_only"))
+        return Error("This preview is for a different game or its manifest is invalid.");
+    if (profile->Bool("staging_only")) return Error("This preview stages a portrait scene. Choose the native gameplay manifest.");
+    auto const& list = profile->Get("packages").Items();
+    if (list.empty() || list.size() > 128) return Error("This preview has an invalid package list.");
+    std::vector<Package> packages;
+    std::set<std::string> unique;
+    for (auto const& value : list) {
+        auto path = value.String("package");
+        auto p = Paths(layout, path);
+        if (!p || !unique.insert(Lower(p->target)).second || tx.Data().Find(p->target)) {
+            return Error("Invalid package path, duplicate or conflict with another Setup component: " + path);
+        }
+        if (auto const* table = tx.Data().Find(p->table); table && (table->action != "toc" ||
+            std::any_of(table->toc.begin(), table->toc.end(), [&](TocEdit const& edit) {
+                return Lower(edit.name) == Lower(p->entry);
+            }))) return Error("Another Setup component owns this file table entry: " + path);
+        auto const staged = value.String("staged_package");
+        p->staged = manifestPath.parent_path() / detect::Wide(staged);
+        p->before = Lower(value.String("sha256"));
+        p->after = Lower(value.String("staged_sha256"));
+        std::error_code ec;
+        auto const size = fs::file_size(p->staged, ec);
+        if (Parts(staged).empty() || !Below(manifestPath.parent_path(), p->staged) || ec ||
+            size < kPackageMagic.size() || size > std::numeric_limits<std::uint32_t>::max() ||
+            !Hash(p->after) || Sha256File(p->staged) != p->after) return Error("Preview package is missing or changed: " + staged);
+        if (!Hash(p->before) || Sha256File(layout.Full(p->target)) != p->before)
+            return Error("The installed game file differs from the bake's baseline: " + path);
+        p->size = static_cast<std::uint32_t>(size);
+        packages.push_back(std::move(*p));
+    }
+    for (auto const& p : packages) {
+        auto const bytes = ReadFile(p.staged);
+        if (!GameReady(layout)) {
+            tx.Fail("Mass Effect started during the update. Close it and restore the incomplete preview.");
+            return Result(tx, false);
+        }
+        if (Sha256File(layout.Full(p.target)) != p.before ||
+            !bytes || !bytes->starts_with(kPackageMagic) || Sha256(*bytes) != p.after) {
+            tx.Fail("The game or the preview changed during installation: " + p.target);
+            Undo(tx, false);
+            return Result(tx, false);
+        }
+        if (!tx.WriteIn(p.target, *bytes, false, kContent) || !tx.SetTocEntry(p.table, p.entry, p.size)) {
+            Undo(tx, false);
+            return Result(tx, false);
+        }
+    }
+    auto name = profile->String("name", "Local character-texture preview");
+    if (name.size() > 120 || name.empty()) name = "Local character-texture preview";
+    tx.Data().packs.push_back({kContent, name, "preview", NowIso()});
+    if (!tx.Save()) {
+        Undo(tx, false);
+        return Result(tx, false);
+    }
+    tx.Note("Applied " + name + ".");
+    return Result(tx, true);
+}
+
+Outcome Restore(Layout const& layout) {
+    Lock const lock;
+    if (!lock) return Error("A character-texture change is already running.");
+    if (!GameReady(layout)) return Error("Close the game before restoring character textures.");
+    Transaction tx(layout);
+    if (!tx.Load() || !tx.Exists()) return Error("No MEVR install record for this game.");
+    return Result(tx, Undo(tx, true));
+}
+} // namespace mevr::install::character_textures

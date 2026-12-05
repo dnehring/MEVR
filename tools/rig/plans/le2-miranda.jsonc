@@ -19,6 +19,7 @@
       "hair": {
         "scalp": "Head",
         "prefix": "HairChain",
+        "wispProfile": "miranda-face-wisps.json",
         "rootZ": 170,
         "blendAboveCm": 4,
         "joints": 4,

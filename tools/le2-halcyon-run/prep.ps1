@@ -23,7 +23,8 @@ param(
     # The headset tour (research/113, tools/headset-tour.ps1): the owner in the real headset on the build the game has installed.
     # The stretch backs up the profile (the saves), the game's Config and Win64 as any other, and restore.ps1 -RealHeadset puts
     # them back hash for hash; nothing is deployed, no loader copied, no settings written, no fake headset turned on. Either game.
-    [switch]$RealHeadset
+    [switch]$RealHeadset,
+    [switch]$KeepRunData
 )
 $ErrorActionPreference = 'Stop'
 if ($RealHeadset) {
@@ -53,7 +54,9 @@ if ($RealHeadset) {
     $restoreLine = "& '$PSScriptRoot\restore.ps1' -Holder '$($Holder -replace "'", "''")' -Game $Game -RealHeadset"
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-lock.ps1" -Take -Holder $Holder -Note "$Game in the real headset ($Tag)" -Restore $restoreLine
     if ($LASTEXITCODE -ne 0) { throw 'The run lock is not ours' }
-    try { & python (Join-Path (Split-Path $PSScriptRoot) 'prune-run-data.py') --apply 2>&1 | ForEach-Object { "$_" } } catch { "prune: skipped ($($_.Exception.Message))" }
+    if (-not $KeepRunData) {
+        try { & python (Join-Path (Split-Path $PSScriptRoot) 'prune-run-data.py') --apply 2>&1 | ForEach-Object { "$_" } } catch { "prune: skipped ($($_.Exception.Message))" }
+    }
     $S = Resolve-RunChild (Join-Path $env:LOCALAPPDATA 'MEVR\sessions') ((Get-Date -Format 'yyyyMMdd-HHmmss-fff') + "-$Game-$Tag")
     if (Test-Path -LiteralPath $S) { throw 'Session directory already exists' }
     New-Item -ItemType Directory "$S\backup" | Out-Null
@@ -136,7 +139,9 @@ if (-not $open) {
     } elseif ((Get-Item -LiteralPath "$b\bink2w64.dll").VersionInfo.ProductName -ne 'Bink and Smacker') { throw 'Selected game does not have its stock Bink DLL' }
     $sessions = Join-Path $env:LOCALAPPDATA 'MEVR\sessions'
     # Old runs' folders, snapshots and perf captures go first (an open stretch's is kept; 156 GB in a week, 2026-11-23).
-    try { & python (Join-Path (Split-Path $PSScriptRoot) 'prune-run-data.py') --apply 2>&1 | ForEach-Object { "$_" } } catch { "prune: skipped ($($_.Exception.Message))" }
+    if (-not $KeepRunData) {
+        try { & python (Join-Path (Split-Path $PSScriptRoot) 'prune-run-data.py') --apply 2>&1 | ForEach-Object { "$_" } } catch { "prune: skipped ($($_.Exception.Message))" }
+    }
     $S = Resolve-RunChild $sessions ((Get-Date -Format 'yyyyMMdd-HHmmss-fff') + "-$Game-$Tag")
     if (Test-Path -LiteralPath $S) { throw 'Session directory already exists' }
     New-Item -ItemType Directory "$S\backup" | Out-Null

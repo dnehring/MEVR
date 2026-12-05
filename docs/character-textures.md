@@ -1,0 +1,23 @@
+# Enhanced squadmates
+
+In **MEVR Setup**, select ME1, ME2 or ME3, then open **Enhanced squadmates**. Turn the setting on to use the included textures or off to restore the previous ones. Each game has its own setting. In the in-game **Body & calibration** page, **Open Setup after I quit** opens the same page after you exit.
+
+MEVR must be installed for the selected game, and the game must be closed for apply or restore. A preview replaces cooked packages on disk. Its maps work with runtime neural rendering off. Setup checks the original and staged package hashes and updates the corresponding file-table entries. If another mod has since changed a preview package, Setup reports the conflict and leaves the edited package in place.
+
+## Authoring and local previews
+
+The [character-texture skill](../tools/portrait-study/skills/author-neural-character-textures/SKILL.md) covers desktop framing, reference verification, UV baking, and a second-light check. The [squadmate study](../tools/portrait-study/squadmates.md) lists the target games and source tools.
+
+The current Liara worktree previews are under `scratch/squadmate-studies`.
+
+| Game | Preview | Manifest path below the study directory |
+| --- | --- | --- |
+| ME1 | Face bake, sclera and longer lashes | `liara-le1-presidium/native-swept-room-actor/liara-le1/liara-75/manifest.json` |
+| ME2 | Shared ME3 face diffuse with ME2 alpha | `liara-me3-transfer/le2-install/liara-le2/liara-75/manifest.json` |
+| ME3 | Face bake, lip relief and romance skin match | `liara-me3-transfer/lips/native-final/liara-le3/liara-75/setup-manifest.json` |
+
+For a local or packaged build, prepare one folder per game with its native `manifest.json` and the staged files it references. Place each folder under `payload/character-textures` next to Setup or pass its parent directory to `tools/package-release.ps1 -EnhancedSquadmates`. Setup copies the selected game's assets to its installed copy during installation. If no preview is included for that game, the setting shows as unavailable.
+
+Keep generated packages and baseline-dependent manifests outside version control. Build a new preview for the installed version if the package hashes differ. Mark camera fixtures, substitute actors and wardrobe swaps with `"staging_only": true`.
+
+For verification use `--enable-enhanced-squadmates`, `--character-textures-status` or `--restore-character-textures`. The authoring CLI also accepts `--apply-character-textures <manifest>` for a one-off preview. Pair each command with `--game <path to the game executable or game subfolder>`.

@@ -15,10 +15,10 @@ constexpr int kIterations = 3;
 constexpr double kResetJumpM = 0.5;
 constexpr double kResetTurnRad = 60.0 * 3.14159265358979323846 / 180.0;
 
-bool IsHair(std::string const& name) {
+std::string Lower(std::string const& name) {
     std::string lower(name.size(), '\0');
     std::transform(name.begin(), name.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return lower.find("hair") != std::string::npos;
+    return lower;
 }
 
 bool Finite(Vec3 v) {
@@ -133,7 +133,7 @@ std::vector<Chain> Discover(std::span<std::string const> names, std::span<int co
     int const count = static_cast<int>((std::min)(names.size(), parents.size()));
     std::vector<bool> hair(static_cast<std::size_t>(count));
     for (int i = 0; i < count; ++i) {
-        hair[static_cast<std::size_t>(i)] = IsHair(names[static_cast<std::size_t>(i)]);
+        hair[static_cast<std::size_t>(i)] = Lower(names[static_cast<std::size_t>(i)]).find("hair") != std::string::npos;
     }
     std::vector<bool> used(static_cast<std::size_t>(count), false);
     // Bones come parents first in a RefSkeleton, so walking by index meets every chain's start before its bones.
@@ -147,6 +147,7 @@ std::vector<Chain> Discover(std::span<std::string const> names, std::span<int co
         }
         Chain chain;
         chain.anchor = parent;
+        chain.faceWisp = Lower(names[static_cast<std::size_t>(i)]).starts_with("hairwisp");
         int bone = i;
         while (bone >= 0) {
             chain.bones.push_back(bone);
@@ -173,13 +174,21 @@ std::vector<Chain> Discover(std::span<std::string const> names, std::span<int co
         }
     }
     for (Chain& c : chains) {
-        c.body = chest != c.anchor ? chest : -1;
+        c.body = !c.faceWisp && chest != c.anchor ? chest : -1;
     }
     return chains;
 }
 
-StepStats Step(Chain& chain, Settings const& settings, Input const& input) {
+StepStats Step(Chain& chain, Settings settings, Input const& input) {
     StepStats stats;
+    if (chain.faceWisp) {
+        settings.maxBendDeg = (std::min)(settings.maxBendDeg, 1.5);
+        settings.damping = (std::max)(settings.damping, 0.22);
+        settings.stiffness = (std::max)(settings.stiffness, 0.12);
+        settings.inertia *= 0.70;
+        settings.radiusM = (std::min)(settings.radiusM, 0.002);
+        settings.surfaceRadiusM = (std::min)(settings.surfaceRadiusM, 0.002);
+    }
     int const count = static_cast<int>(input.animated.size());
     if (chain.anchor < 0 || chain.anchor >= count) {
         return stats;
@@ -330,7 +339,9 @@ StepStats Step(Chain& chain, Settings const& settings, Input const& input) {
                     stats.collisions += CollideSurface(chain.pos[i], now[i], settings.surfaceRadiusM, input.surface,
                         &chain.surfaceRest[i * input.surface.size()]);
                 }
-                stats.collisions += Collide(chain.pos[i], now[i], settings.radiusM, input.colliders, false, false);
+                if (!chain.faceWisp) {
+                    stats.collisions += Collide(chain.pos[i], now[i], settings.radiusM, input.colliders, false, false);
+                }
             }
         }
         before = now;

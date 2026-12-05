@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include <MinHook.h>
@@ -1242,6 +1243,55 @@ void __fastcall DrawDetour(void* self, void* viewport, void* canvas) noexcept
     }
 }
 
+// The portrait runner writes a process-scoped request. Removing it returns the desktop to the game's camera.
+struct DesktopPortrait {
+    unsigned revision = 0;
+    ME2VR::EngineProbe::CameraCachePov pose{};
+};
+
+DesktopPortrait ReadDesktopPortrait() noexcept
+{
+    static ULONGLONG nextPoll = 0;
+    static DesktopPortrait request;
+    const auto now = GetTickCount64();
+    if (now < nextPoll) return request;
+    nextPoll = now + 200;
+    request = {};
+    wchar_t local[MAX_PATH] = {}, path[MAX_PATH] = {};
+    const auto length = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH || swprintf_s(path, L"%ls\\MEVR\\desktop-portrait.request", local) < 0) return request;
+    std::FILE* file = nullptr;
+    if (_wfopen_s(&file, path, L"r") != 0 || file == nullptr) return request;
+    DesktopPortrait parsed;
+    unsigned pid = 0;
+    auto& p = parsed.pose;
+    char extra = '\0';
+    const int count = fscanf_s(file, "%u %u %f %f %f %d %d %f %c", &pid, &parsed.revision,
+        &p.location[0], &p.location[1], &p.location[2], &p.rotation[1], &p.rotation[0], &p.fov, &extra, 1u);
+    std::fclose(file);
+    if (count == 8 && pid == GetCurrentProcessId() && parsed.revision != 0 && p.fov >= 10 && p.fov <= 100 &&
+        p.rotation[0] >= -16384 && p.rotation[0] <= 16384 && p.rotation[1] >= -65536 && p.rotation[1] <= 65536 &&
+        std::isfinite(p.location[0]) && std::isfinite(p.location[1]) && std::isfinite(p.location[2])) request = parsed;
+    return request;
+}
+
+void LogDesktopPortrait(void* sceneView, unsigned revision) noexcept
+{
+    static unsigned lastLogged = 0;
+    if (sceneView == nullptr || revision == lastLogged) return;
+    float projection[16] = {}, view[16] = {}, origin[3] = {};
+    if (!ReadView(reinterpret_cast<std::uintptr_t>(sceneView), projection, view, origin) || projection[0] <= 0 || projection[5] <= 0)
+        return;
+    constexpr float degrees = 57.29577951308232f;
+    char message[300] = {};
+    sprintf_s(message, "[DesktopPortrait] revision=%u loc=(%.5f %.5f %.5f) yaw=%.5f pitch=%.5f fov=%.5f aspect=%.5f",
+        revision, origin[0], origin[1], origin[2], std::atan2(view[6], view[2]) * degrees,
+        std::atan2(view[10], std::hypot(view[2], view[6])) * degrees,
+        2 * std::atan(1 / projection[0]) * degrees, projection[5] / projection[0]);
+    ME2VR::Log::Line(message);
+    lastLogged = revision;
+}
+
 void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, void* vp, void* drawer) noexcept
 {
     if (g_orig == nullptr) return nullptr;
@@ -1255,6 +1305,22 @@ void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, vo
     // [FILLSRC] re-armed each build below; cleared here so a cinematic/menu view entered right after
     // gameplay never inherits a stale source-FOV substitution (that would blind cinematic detection).
     if (isP1) g_srcRawValid.store(false, std::memory_order_relaxed);
+
+    if (isP1 && loc != nullptr && rot != nullptr && !g_vrEnabled.load(std::memory_order_acquire))
+    {
+        const auto request = ReadDesktopPortrait();
+        ME2VR::EngineProbe::CameraCachePov native{};
+        if (request.revision != 0)
+            if (auto* const cache = ME2VR::EngineProbe::SwapCameraCachePov(request.pose, native))
+            {
+                std::memcpy(loc, request.pose.location, sizeof(request.pose.location));
+                std::memcpy(rot, request.pose.rotation, sizeof(request.pose.rotation));
+                void* const sceneView = g_orig(lp, family, loc, rot, vp, drawer);
+                ME2VR::EngineProbe::RestoreCameraCachePov(cache, native);
+                LogDesktopPortrait(sceneView, request.revision);
+                return sceneView;
+            }
+    }
 
     // ---- [CONVOFP] relocate at the SOURCE, before the engine builds anything --------------------
     // loc/rot are CalcSceneView's in/out FVector& ViewLocation and FRotator& ViewRotation. Writing
