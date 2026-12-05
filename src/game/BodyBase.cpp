@@ -109,7 +109,8 @@ struct State {
     bool loggedOn = false;
     bool traversalOn = true;      // `mevr body base traversal on|off` (off: the broken run)
     bool borrowOn = true;         // `mevr body base borrow on|off` (off: the broken run, research/76 section 14)
-    bool provisionalOn = true;    // `mevr body base provisional on|off` (off: the broken run: the scene's idle with no base)
+    bool provisionalOn = false;   // [Body] baseProvisional, or `mevr body base provisional on|off` (off: the scene's idle with no base)
+    bool consoleProvisional = false;  // the console set it this session (the file is not read for it again)
     bool lastTraversal = false;   // the last fill was a traversal move's (logged at each change)
     std::uint64_t traversalTicks = 0;
     std::uint64_t seatedTicks = 0;
@@ -151,6 +152,19 @@ void ReadSettings() {
         if (t == "steps") moving = bp::MovingLegs::Steps;
     }
     if (g.consoleMoving) moving = g.moving;
+    // [Body] baseProvisional (0 without the key: a proposal, the owner's yes needed, research/119 section 5.1); the console's
+    // `mevr body base provisional on|off` wins for the session.
+    if (!g.consoleProvisional) {
+        bool provisional = false;
+        if (auto const v = ini::Get(loaded.file, "Body", "baseProvisional")) {
+            std::string const t = ini::Lower(ini::Trim(*v));
+            provisional = t == "1" || t == "on" || t == "true";
+        }
+        if (provisional != g.provisionalOn) {
+            g.provisionalOn = provisional;
+            log::Info("body base: [Body] baseProvisional = {}", provisional ? 1 : 0);
+        }
+    }
     std::string clip;
     if (auto const v = ini::Get(loaded.file, "Body", "baseClip")) clip = ini::Trim(*v);
     if (on != g.fileOn || moving != g.moving || clip != g.clip || !g.loggedOn) {
@@ -917,6 +931,7 @@ std::string Command(std::string const& args) {
         words >> v;
         if (v == "on" || v == "off") {
             g.provisionalOn = v == "on";
+            g.consoleProvisional = true;
             for (auto& [asset, e] : g.entries) {
                 if (!g.provisionalOn && e.provisional) {
                     e.known = false;  // the broken run: no base until one is learned
@@ -927,8 +942,8 @@ std::string Command(std::string const& args) {
             }
         }
         return std::format("body base: a scene with no base saved or borrowable {}", g.provisionalOn
-            ? "freezes the scene's own pose until one is learned (the rule)"
-            : "plays the game's idle (the broken run)");
+            ? "freezes the scene's own pose until one is learned ([Body] baseProvisional, a proposal)"
+            : "plays the game's idle (the default)");
     }
     if (sub == "relearn") {
         for (auto& [asset, e] : g.entries) {

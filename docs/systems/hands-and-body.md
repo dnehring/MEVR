@@ -99,9 +99,10 @@ trace's `Twist*` columns, `tools/wrist-audit.py`, `tools/le2-halcyon-run/wrist.p
   learned from may never come) borrows a saved base of the same game whose bones fit, its rotations over the mesh's own offsets,
   until its own is learned; the last mesh built at run time is kept as `<GAME>-built-at-run-time.pose` (`body-base\`, beside the
   settings file; `mevr body base borrow on|off`, log `body base: ... borrowing`). A scene with no base saved or borrowable (a fresh
-  install: ME2's Lazarus and ME3's Earth scenes come before the first holstered stand) freezes the scene's own pose once it holds
-  still (or after 3 s) as a **provisional** base, never saved, replaced once one is learned (`mevr body base provisional on|off`,
-  status `"provisional": true`; 2026-12-05: the game's idle had played on the chest in such scenes, `authored-motion`). `game/PoseCovers` composes parts of the player's
+  install: ME2's Lazarus and ME3's Earth scenes come before the first holstered stand) plays the game's idle on the chest; the
+  proposal (`[Body] baseProvisional = 1`, off by default until the owner's yes; `mevr body base provisional on|off` for a session)
+  freezes the scene's own pose once it holds still (or after 3 s) as a **provisional** base, never saved, replaced once one is
+  learned (status `"provisional": true`; research/119 section 5.1). `game/PoseCovers` composes parts of the player's
   tree without the game's motion while the tree ticks on (`mevr pose covers [lookat|steps|cast] [on|off|auto]`, heartbeat `pose
   covers:`): his own look-at chain, the sequels' start and stop steps, and **the power cast** (section 14, B5: ME1's and ME2's
   `BioAnimNodeBlendByPower` Casting, Release and Using onto Idle; ME3's `Custom_*` slots onto Source while a power's custom action
