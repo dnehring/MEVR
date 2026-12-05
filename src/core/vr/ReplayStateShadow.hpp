@@ -49,11 +49,18 @@ public:
         case Table::Samplers: slots = sampler_[stage].data(); size = kSamplerSlots; break;
         case Table::Shader: slots = &shader_[stage]; size = 1; break;
         }
+        // Fields written one by one, and only when they change: a whole-struct assignment built the slot on the stack
+        // and read it back with one wide load, a store-forwarding stall on every slot (research/118 stage 2's first run:
+        // 3% of the render thread on that one instruction).
         bool same = start + count <= size;
         for (unsigned i = 0; i < count && start + i < size; ++i) {
             Slot& s = slots[start + i];
-            same = same && s.gen == gen && s.p == ptrs[i];
-            s = {ptrs[i], gen};
+            void* const p = ptrs[i];
+            if (s.gen != gen || s.p != p) {
+                same = false;
+                s.p = p;
+                s.gen = gen;
+            }
         }
         return same;
     }
@@ -69,14 +76,22 @@ public:
         bool same = start + count <= kVertexBufferSlots;
         for (unsigned i = 0; i < count && start + i < kVertexBufferSlots; ++i) {
             VertexSlot& s = vb_[start + i];
-            same = same && s.gen == gen_ && s.p == buffers[i] && s.stride == strides[i] && s.offset == offsets[i];
-            s = {buffers[i], strides[i], offsets[i], gen_};
+            if (s.gen != gen_ || s.p != buffers[i] || s.stride != strides[i] || s.offset != offsets[i]) {
+                same = false;
+                s.p = buffers[i];
+                s.stride = strides[i];
+                s.offset = offsets[i];
+                s.gen = gen_;
+            }
         }
         return same;
     }
     bool IndexBuffer(void* buffer, std::uint32_t format, std::uint32_t offset) {
         bool const same = ib_.gen == gen_ && ib_.p == buffer && ib_.format == format && ib_.offset == offset;
-        ib_ = {buffer, format, offset, gen_};
+        ib_.p = buffer;
+        ib_.format = format;
+        ib_.offset = offset;
+        ib_.gen = gen_;
         return same;
     }
     bool Topology(std::uint32_t topology) {
@@ -99,7 +114,9 @@ public:
     }
     bool DepthStencilState(void* state, std::uint32_t reference) {
         bool const same = depth_.gen == gen_ && depth_.p == state && depth_.reference == reference;
-        depth_ = {state, reference, gen_};
+        depth_.p = state;
+        depth_.reference = reference;
+        depth_.gen = gen_;
         return same;
     }
 
@@ -127,7 +144,8 @@ private:
     };
     bool One(Slot& s, void* p) {
         bool const same = s.gen == gen_ && s.p == p;
-        s = {p, gen_};
+        s.p = p;
+        s.gen = gen_;
         return same;
     }
 
