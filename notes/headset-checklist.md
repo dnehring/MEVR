@@ -1049,6 +1049,9 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
 - [ ] `otherEyeWedge = 2`, the default since 2026-12-04 (research/111 "The wedge without its cost"): in the Presidium by the
   hanar, head turns as smooth as with 0 and nothing popping in at the right eye's edge. If something does pop in, 1 is the
   fallback (the owner: "tune it back if it's too aggressive"); the levers line counts `the second eye's wedge test`.
+- [ ] `replayElide = 1` (ME1, 2026-12-04, research/118 "Results: stage 2", off by default; only if the owner turns it on): in
+  the Presidium and at Chora's Den, head turns with the right eye showing nothing missing, flickering or wrongly textured
+  that the left eye shows; the levers line counts `repeated state sets left out of each recording`.
 - [ ] Head turns without microstutter (ME1, 2026-12-03, research/111, `[Performance] gameplayExactTag`): at Chora's Den and on
   the Normandy, turn the head slowly and steadily: the world holds still, no small jumps; then `gameplayExactTag = 0` in
   `ASI\LE1MEVR.ini` (live) for the old dialled tag, and back to 1. Afterwards `Select-String MEVR-TAGDEPTH` in
