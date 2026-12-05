@@ -248,6 +248,11 @@ HAND_NEAR, HAND_TOUCH, HAND_CLEAR = 20.0, 16.0, 3.0
 ELBOW_BENT = (60.0, 80.0)
 HAND_AHEAD = (0.4, 0.7)
 HANDS_CLASP = (14.0, 18.0)  # cm between ARDY's palms: together (clasped behind the back: 11-13; folded arms 21), they move as one
+HANG_BENT = (50.0, 65.0)  # degrees of ARDY's elbow: hanging under the first (its hanging arms bend 35-50), none past the second
+HANG_DOWN = (0.6, 0.8)  # the palm this many arm lengths below the shoulder: hanging (an arm out to the side or raised is not)
+WRIST_KEEP = 0.35  # of a hanging hand's bend off her rest wrist kept (ARDY's hanging wrists bend 30-73 degrees: hands flared out)
+ELBOW_RELAX, HANG_STRAIGHT = 0.5, 0.96  # a hanging arm straightens that share of the way to that much of its length
+IK_REACH = 0.985  # of an arm's length: its IK's farthest reach, the elbow never straighter than ~20 degrees bent
 CONTACT_BONES = ("Pelvis", "LowerBack", "Chest", "RightHip", "LeftHip")
 ARMS = (("Right", "RightShoulder", "RightElbow", "RightWrist", "RightMiddleFinger", "RightHand", "RightHandEnd"),
         ("Left", "LeftShoulder", "LeftElbow", "LeftWrist", "LeftMiddleFinger", "LeftHand", "LeftHandEnd"))
@@ -292,12 +297,12 @@ def body_normals(verts, neighbours=12, slice_cm=3.0):
     return normals * np.where((normals * away).sum(axis=1) < 0, -1.0, 1.0)[:, None]
 
 
-def two_bone(a, b, c, target, pole):
+def two_bone(a, b, c, target, pole, reach=1.0):
     """Two-bone IK: the joint `b` bent toward `pole` so that `c` reaches `target` (clamped to reach). Returns (b', c')."""
     import numpy as np
     l1, l2 = np.linalg.norm(b - a), np.linalg.norm(c - b)
     to = target - a
-    d = float(np.clip(np.linalg.norm(to), abs(l1 - l2) + 1e-3, l1 + l2 - 1e-3))
+    d = float(np.clip(np.linalg.norm(to), abs(l1 - l2) + 1e-3, reach * (l1 + l2) - 1e-3))
     u = to / max(np.linalg.norm(to), 1e-9)
     v = (pole - a) - np.dot(pole - a, u) * u
     if np.linalg.norm(v) < 1e-6:
@@ -318,7 +323,7 @@ def set_chain(world, points, i_a, i_b, i_c, b_new, c_new):
     world[i_b] = swing(c_turned - b_new, c_new - b_new) * world[i_b]
 
 
-def place_limbs(base, targets, body, stance, G, P, M, scale, names, index, rest_world, rest_points, smooth=2):
+def place_limbs(base, targets, body, stance, G, P, M, scale, names, index, rest_world, rest_points, smooth=2, hang=None):
     """The landmark pass over a retarget's first pose (`base`: per frame world rotations, locals, points, shift). Hands:
     ARDY's palm near ARDY's body (the skeleton's torso vertices refitted to ARDY's hip and shoulder widths and carried by
     ARDY's bones) goes to the same vertex of this body, out along its surface by HAND_CLEAR, faded
@@ -327,12 +332,12 @@ def place_limbs(base, targets, body, stance, G, P, M, scale, names, index, rest_
     kept). Writes the turned upper arms, elbows, hips and knees into `targets`; returns (bones placed, report)."""
     import numpy as np
     from scipy.spatial import cKDTree
-    from scipy.spatial.transform import Rotation as R
+    from scipy.spatial.transform import Rotation as R, Slerp
     T = len(base)
     core_of = {me: (cj, cc, mc) for me, cj, cc, mc in MAP}
     PA = np.einsum("ij,tkj->tki", M, P) * 100.0 * scale  # ARDY's joints, UE axes, at the skeleton's size
     pelvis = index["Pelvis"]
-    placed, report = set(), {}
+    placed, report, weight_of, hang_of = set(), {}, {}, {}
     goals = {}
     if body is not None:
         verts, vbones = body
@@ -365,6 +370,8 @@ def place_limbs(base, targets, body, stance, G, P, M, scale, names, index, rest_
         gap_before = {s: [] for s, *_ in ARMS}
         gap_ardy = {s: np.zeros(T) for s, *_ in ARMS}
         palm_ardy = {s: np.zeros((T, 3)) for s, *_ in ARMS}
+        bends = {s: np.zeros(T) for s, *_ in ARMS}
+        downs = {s: np.zeros(T) for s, *_ in ARMS}  # how far below the shoulder the palm hangs, in arm lengths
         for t in range(T):
             world, _, points, _ = base[t]
             va = np.zeros_like(verts); vm = np.zeros_like(verts); ra, rm = {}, {}
@@ -397,7 +404,9 @@ def place_limbs(base, targets, body, stance, G, P, M, scale, names, index, rest_
                 w = w * w * (3.0 - 2.0 * w)
                 goal = vm[k] + out * (HAND_CLEAR + max(0.0, d - HAND_TOUCH))
                 raw[s][t], weight[s][t], palm0[s][t] = pm + w * (goal - pm), w, pm
-                palm_ardy[s][t] = pa
+                palm_ardy[s][t], bends[s][t] = pa, bend
+                arm = PA[t, CI[hand.replace("Hand", "Arm")]]
+                downs[s][t] = (arm[2] - pa[2]) / (np.linalg.norm(upper) + np.linalg.norm(lower) + 0.5 * np.linalg.norm(PA[t, CI[hand_end]] - PA[t, CI[hand]]))
                 if w > 0.5:  # the angle-mapped palm's distance to this body, negative inside
                     g0, k0 = own.query(pm)
                     inside = np.dot(pm - vm[k0], rm[vbones[k0]].apply(normals[k0])) < 0
@@ -413,6 +422,51 @@ def place_limbs(base, targets, body, stance, G, P, M, scale, names, index, rest_
             move = (1 - c) * (raw[other][t] - palm0[other][t]) + c * (raw[lead][t] - palm0[lead][t])
             raw[other][t] = palm0[other][t] + move
             weight[other][t] = max(weight[other][t], c * weight[lead][t])
+        # Hanging arms (README "Hanging arms"): ARDY's hang back and out (palms 9-11 cm behind the pelvis, at her back's
+        # surface, and 2-19 cm off her side: an invisible rail behind her). Their average place, in the body's heading frame,
+        # moves to beside her thigh (`hang`: front to back at the thigh's middle + fwd, out from her side by out cm), each
+        # frame's swing about it kept; faded by the elbow (straight: hanging) and away where the hand touches.
+        if hang and hang.get("strength", 0) > 0:
+            heads = [heading(base[t][0][pelvis], rest_world[pelvis]) for t in range(T)]
+            for s, sign in (("Right", 1.0), ("Left", -1.0)):
+                hw = ((1.0 - weight[s]) * np.clip((HANG_BENT[1] - bends[s]) / (HANG_BENT[1] - HANG_BENT[0]), 0.0, 1.0)
+                      * np.clip((downs[s] - HANG_DOWN[0]) / (HANG_DOWN[1] - HANG_DOWN[0]), 0.0, 1.0))
+                if hw.sum() < 1.0:
+                    continue
+                local = np.array([heads[t].inv().apply(palm0[s][t] - base[t][2][pelvis]) for t in range(T)])
+                mean = (local * hw[:, None]).sum(axis=0) / hw.sum()
+                # The elbow relaxed: ARDY's hanging elbows bend 35-50 degrees; the hand drops until the shoulder-to-palm
+                # distance has gone ELBOW_RELAX of the way to HANG_STRAIGHT of the arm's length (place across set below).
+                ish = index[s + "Shoulder"]
+                shoulder = np.array([heads[t].inv().apply(base[t][2][ish] - base[t][2][pelvis]) for t in range(T)])
+                shoulder = (shoulder * hw[:, None]).sum(axis=0) / hw.sum()
+                arm_len = (np.linalg.norm(rest_points[index[s + "Elbow"]] - rest_points[ish])
+                           + np.linalg.norm(rest_points[index[s + "Wrist"]] - rest_points[index[s + "Elbow"]])
+                           + 0.5 * np.linalg.norm(rest_points[index[s + "MiddleFinger"]] - rest_points[index[s + "Wrist"]]))
+                drop = 0.0
+                for _ in range(2):  # the place across depends on the height (the thigh widens), the height on the place
+                    height = mean[2] - drop + rest_points[pelvis, 2]
+                    band = verts[(np.abs(verts[:, 2] - height) < 2.0) & (verts[:, 1] * sign > 0)]
+                    if len(band) < 10:
+                        break
+                    side = float((band[:, 1] * sign).max())
+                    middle = float(band[:, 0].min() + band[:, 0].max()) / 2.0
+                    place = np.array([middle + hang.get("fwd", 0.0), sign * (side + hang.get("out", 3.0))])
+                    across = np.linalg.norm(place - shoulder[:2])
+                    down = shoulder[2] - mean[2]
+                    now = np.hypot(across, down)
+                    want = now + hang.get("relax", ELBOW_RELAX) * max(0.0, HANG_STRAIGHT * arm_len - now)
+                    drop = float(np.sqrt(max(want * want - across * across, down * down)) - down)
+                if len(band) < 10:
+                    continue
+                shift = np.array([place[0] - mean[0], place[1] - mean[1], -drop]) * hang["strength"]
+                for t in range(T):
+                    raw[s][t] = raw[s][t] + heads[t].apply(shift) * hw[t]
+                hang_of[s] = hw
+                weight[s] = np.maximum(weight[s], hw * 1e-3)  # placed (the report's contact frames count only touches)
+                report[s.lower() + "Hang"] = {"fwdCm": float(mean[0] - middle), "outCm": float(sign * mean[1] - side),
+                                              "movedCm": float(np.linalg.norm(shift)), "droppedCm": float(drop * hang["strength"]),
+                                              "frames": int((hw > 0.5).sum())}
         for s, sh, el, wr, mf, hand, hand_end in ARMS:
             if weight[s].max() <= 0.0:
                 report[s.lower() + "Hand"] = {"contactFrames": 0, "ardyGapMinCm": float(gap_ardy[s].min()),
@@ -421,7 +475,7 @@ def place_limbs(base, targets, body, stance, G, P, M, scale, names, index, rest_
             kernel = np.ones(2 * smooth + 1) / (2 * smooth + 1)
             padded = np.pad(raw[s], ((smooth, smooth), (0, 0)), mode="edge")
             goals[s] = np.stack([np.convolve(padded[:, a], kernel, mode="valid") for a in range(3)], axis=1)
-            placed.update((sh, el))
+            placed.update((sh, el, wr)); weight_of[s] = weight[s]
             moved = np.linalg.norm(goals[s] - palm0[s], axis=1)
             g = np.array(gap_before[s]) if gap_before[s] else np.zeros((0, 2))
             report[s.lower() + "Hand"] = {
@@ -443,11 +497,22 @@ def place_limbs(base, targets, body, stance, G, P, M, scale, names, index, rest_
             pm = points[iwr] + 0.5 * (points[index[mf]] - points[iwr])
             goal_wrist = goals[s][t] - (pm - points[iwr])
             reach = np.linalg.norm(points[iel] - points[ish]) + np.linalg.norm(points[iwr] - points[iel])
-            if np.linalg.norm(goal_wrist - points[ish]) > reach:
+            if np.linalg.norm(goal_wrist - points[ish]) > IK_REACH * reach:
                 clamped[s] += 1
-            b_new, c_new = two_bone(points[ish], points[iel], points[iwr], goal_wrist, points[iel])
+            b_new, c_new = two_bone(points[ish], points[iel], points[iwr], goal_wrist, points[iel], IK_REACH)
             set_chain(w2, points, ish, iel, iwr, b_new, c_new)
-            targets[t][sh], targets[t][el] = w2[ish], w2[iel]
+            # The hand: on the body it keeps its world orientation (the palm on the hip); hanging, it follows the forearm (its
+            # angle to the forearm kept, not ARDY's world angle: a hand flared out at the wrist), blended by the touch.
+            follows = (w2[iel] * world[iel].inv()) * world[iwr]
+            hanging = float(hang_of.get(s, np.zeros(T))[t])
+            if hanging > 0:  # ARDY's hanging wrists bend 30-73 degrees: keep WRIST_KEEP of that off her rest wrist
+                rest_rel = rest_world[iel].inv() * rest_world[iwr]
+                rel = w2[iel].inv() * follows
+                relaxed = rest_rel * R.from_rotvec((rest_rel.inv() * rel).as_rotvec() * WRIST_KEEP)
+                follows = w2[iel] * Slerp([0.0, 1.0], R.concatenate([rel, relaxed]))(hanging)
+            touch = float(np.clip(weight_of[s][t], 0.0, 1.0))
+            w2[iwr] = Slerp([0.0, 1.0], R.concatenate([follows, world[iwr]]))(touch)
+            targets[t][sh], targets[t][el], targets[t][wr] = w2[ish], w2[iel], w2[iwr]
             after_gaps[s].append(np.linalg.norm(c_new - goal_wrist))
         if stance:
             right = heading(world[pelvis], rest_world[pelvis]).apply([0.0, 1.0, 0.0])
@@ -481,7 +546,7 @@ TRUNK_BONES = ("LowerBack", "Chest", "Chest1", "Chest2", "Neck")
 
 
 def retarget(G, P, names, parents, pos, quat, posture=1.0, window=None, strengths=None, hip_sway=1.0, trunk="direction",
-             body=None, stance=False):
+             body=None, stance=False, hang=None):
     """Core world rotations G [T,27,3,3] and positions P [T,27,3] (ARDY axes) onto the skeleton. Returns (frames, world
     points per frame, worst direction error in degrees, hips scale, posture correction per bone in degrees). A frame:
     {"root": xyz, "local": [xyzw per bone]}. `posture` (0..1) takes that share of POSTURE_BONES' average deviation from rest
@@ -569,7 +634,7 @@ def retarget(G, P, names, parents, pos, quat, posture=1.0, window=None, strength
     base = [pose(targets[t], t=t) for t in range(T)]
     placed, limbs = set(), {}
     if body is not None or stance:
-        placed, limbs = place_limbs(base, targets, body, stance, G, P, M, scale, names, index, rest_world, rest_points)
+        placed, limbs = place_limbs(base, targets, body, stance, G, P, M, scale, names, index, rest_world, rest_points, hang=hang)
     frames, points_per_frame, posture_trace = [], [], []
     for t in range(T):
         world, local, points, shift = base[t] if not placed else pose(targets[t], base[t][3])
@@ -603,21 +668,54 @@ def retarget(G, P, names, parents, pos, quat, posture=1.0, window=None, strength
     return frames, points_per_frame, worst, scale, corrections
 
 
-def best_loop(local_rot_mats, fps):
-    """The one-stride loop whose end pose is nearest its start's (frame range, seconds, mean rotation-matrix distance)."""
+LOOP_SECONDS = {"auto": (0.9, 2.25), "idle": (3.5, 8.0)}  # a walk's stride; an idle's breath and weight shift
+
+
+def best_loop(local_rot_mats, fps, seconds=LOOP_SECONDS["auto"]):
+    """The loop (seconds long, default one stride) whose end is nearest its start: pose and, so the seam doesn't jerk, the
+    pose's velocity (frame range, seconds, mean rotation-matrix distance)."""
     import numpy as np
     L = local_rot_mats; T = len(L)
-    lo, hi = int(0.9 * fps), int(2.25 * fps)  # a stride of 0.9-2.25 s
+    lo, hi = int(seconds[0] * fps), int(seconds[1] * fps)
     best = None
     for a in range(int(fps), T - lo):
         for k in range(lo, hi + 1):
             b = a + k
-            if b >= T:
+            if b >= T - 1:
                 break
             d = float(np.mean(np.linalg.norm(L[a, 1:] - L[b, 1:], axis=(1, 2))))
+            d += float(np.mean(np.linalg.norm((L[a + 1, 1:] - L[a - 1, 1:]) - (L[b + 1, 1:] - L[b - 1, 1:]), axis=(1, 2))))
             if best is None or d < best[0]:
                 best = (d, a, b)
     return None if best is None else {"start": best[1], "end": best[2], "seconds": (best[2] - best[1]) / fps, "distance": best[0]}
+
+
+def blend_loop_end(frames, start, end, n):
+    """Fades the loop's last n frames into the n before its start (each bone's local rotation slerped, the root lerped), so
+    the frame at `end` is the frame at `start` (a walk keeps its travel; under 10 cm, an idle, it returns) and the motion through the seam is
+    the motion into the start. Returns the seam before and after: the largest bone rotation difference times 100 cm (a
+    bone's lever), a rough bound on the jump the eye sees."""
+    import numpy as np
+    from scipy.spatial.transform import Rotation as R, Slerp
+    n = max(1, min(n, start, end - start - 1))
+
+    def gap(fa, fb):
+        ra, rb = R.from_quat(fa["local"]), R.from_quat(fb["local"])
+        return float(np.max((ra.inv() * rb).magnitude())) * 100.0
+    before = gap(frames[end], frames[start])
+    originals = [dict(f) for f in frames[end - n:end + 1]]
+    travel = np.array(originals[-1]["root"]) - np.array(frames[start]["root"])  # the start's frames moved to the end's place
+    if np.linalg.norm(travel[:2]) < 10.0:
+        travel = np.zeros(3)  # standing in place (an idle's drift): back to the start's place too
+    for k in range(n + 1):
+        w = k / n
+        w = w * w * (3.0 - 2.0 * w)
+        f, g = originals[k], frames[start - n + k]
+        qa, qb = R.from_quat(f["local"]), R.from_quat(g["local"])
+        mixed = [Slerp([0.0, 1.0], R.concatenate([qa[i], qb[i]]))(w).as_quat().tolist() for i in range(len(qa))]
+        root = ((1 - w) * np.array(f["root"]) + w * (np.array(g["root"]) + travel)).tolist()
+        frames[end - n + k] = {"root": root, "local": mixed}
+    return {"frames": n, "beforeCm": before, "afterCm": gap(frames[end], frames[start])}
 
 
 def render_check(png, names, parents, points_per_frame, P, M, scale, fps):
@@ -665,8 +763,8 @@ def cmd_retarget(a) -> int:
     G, P, fps = data["global_rot_mats"], data["posed_joints"], float(data["fps"])
     names, parents, pos, quat = load_skeleton(skel)
     loop = None
-    if a.loop == "auto":
-        loop = best_loop(data["local_rot_mats"], fps)
+    if a.loop in LOOP_SECONDS:
+        loop = best_loop(data["local_rot_mats"], fps, LOOP_SECONDS[a.loop])
     elif a.loop and a.loop != "none":
         start, end = (int(x) for x in a.loop.split(":"))
         loop = {"start": start, "end": end, "seconds": (end - start) / fps}
@@ -682,8 +780,13 @@ def cmd_retarget(a) -> int:
             print(f"hands: no {vp.name} (tools/rig inspect --dump of the mesh into skeletons\\): hands by direction only")
     frames, points, worst, scale, corrections = retarget(G, P, names, parents, pos, quat, a.posture, window,
                                                          parse_posture_bones(a.posture_bones), a.hip_sway, a.trunk,
-                                                         body, a.stance == "ardy")
+                                                         body, a.stance == "ardy", {"strength": a.hang, "out": a.hang_out, "fwd": a.hang_fwd})
     hands_used = "contact" if body is not None else "direction"
+    seam = None
+    if loop and a.loop_blend > 0:
+        seam = blend_loop_end(frames, loop["start"], loop["end"], int(round(a.loop_blend * fps)))
+        print(f"loop seam: {seam['beforeCm']:.2f} cm before the blend, {seam['afterCm']:.2f} after ({seam['frames']} frames)")
+        loop["blend"] = seam
     header = next((line for line in skel.read_text(encoding="utf-8").splitlines() if line.startswith("#")), "")
     meta_path = source_folder / "generate.json"
     source = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {"npz": str(npz)}
@@ -718,6 +821,11 @@ def cmd_retarget(a) -> int:
         elif h is not None:
             print(f"{side}: no contact (ARDY's palm nearest {h['ardyGapMinCm']:.1f} cm, median {h['ardyGapMedianCm']:.1f}): "
                   "by direction")
+    for side in ("rightHang", "leftHang"):
+        if side in limbs:
+            hg = limbs[side]
+            print(f"{side}: hanging {hg['frames']} frames, its average {hg['fwdCm']:+.1f} cm ahead of the thigh's middle and "
+                  f"{hg['outCm']:+.1f} out from her side by angles, moved {hg['movedCm']:.1f} cm (down {hg['droppedCm']:.1f})")
     if "stance" in limbs:
         st = limbs["stance"]
         print(f"stance: ankles {st['ardyAnklesCm']:.1f} cm apart in ARDY, {st['beforeCm']:.1f} by angles, {st['afterCm']:.1f} placed")
@@ -1088,7 +1196,9 @@ def main(argv=None) -> int:
     s.add_argument("--game", default="LE3", choices=["LE1", "LE2", "LE3"])
     s.add_argument("--game-root", default=r"C:\Program Files (x86)\Steam\steamapps\common\Mass Effect Legendary Edition")
     r = sub.add_parser("retarget"); r.add_argument("--name", required=True); r.add_argument("--skeleton", required=True)
-    r.add_argument("--npz"); r.add_argument("--loop", default="auto", help="auto | none | <start>:<end> (frames; a jump: its window)")
+    r.add_argument("--npz"); r.add_argument("--loop", default="auto", help="auto (a stride) | idle (3.5-8 s) | none | <start>:<end> (frames; a jump: its window)")
+    r.add_argument("--loop-blend", type=float, default=0.75, help="seconds: the loop's end fades into the frames before its "
+                   "start, so it repeats without a jump (0: off)")
     r.add_argument("--clip-name", help="the clip's name and folder (default the motion's): one motion onto several skeletons")
     r.add_argument("--max-error", type=float, default=0.5, help="fail above this worst bone direction error (degrees)")
     r.add_argument("--posture", type=float, default=1.0, help="0..1: take this share of the pelvis, spine, neck and head's "
@@ -1104,6 +1214,10 @@ def main(argv=None) -> int:
     r.add_argument("--hands", default="contact", choices=["contact", "direction"], help="'contact' (default): a hand near "
                    "ARDY's body goes to the same place on the skeleton's own body (skeletons\\<mesh>.verts.csv; without it, "
                    "direction); 'direction': the arms point where ARDY's do (README 'Hands and feet by landmark')")
+    r.add_argument("--hang", type=float, default=1.0, help="0..1: move that share of a hanging arm's average place (ARDY's "
+                   "hang back and out) to beside her thigh, its swing kept (needs the verts file; README 'Hanging arms')")
+    r.add_argument("--hang-out", type=float, default=3.0, help="cm a hanging palm sits out from her side (default 3)")
+    r.add_argument("--hang-fwd", type=float, default=0.0, help="cm a hanging palm sits ahead of the thigh's middle (- behind)")
     r.add_argument("--stance", default="ardy", choices=["ardy", "direction"], help="'ardy' (default): the ankles keep "
                    "ARDY's spacing across the body; 'direction': the legs point where ARDY's do (her wider hips widen it)")
     r.add_argument("--posture-window", help="<start>:<end> frames the posture is measured over (default the loop; a jump: "

@@ -178,7 +178,37 @@ hand by angles inside a wide thigh is left there, and crossed forearms aren't ke
 ME3's Miranda brought 3.2 m ahead in BioP_CitHub, eye snapshots facing and side-on, `-level` against `-lm`): the hand on the
 hip of `pose-hip-side` and both of `pose-hips` rest on her waist instead of beside it; `pose-behind`'s hands reach her lower
 back, and `pose-behind-b`'s clasped hands, a forearm's length behind her by angles, rest against it; the stance of `pose-hips`
-narrows to ARDY's, feet nearly crossing. `--hands direction --stance direction` gives the clips before 2026-12-04.
+narrows to ARDY's, feet nearly crossing. The owner, seeing it: the arms behind her look bizarre; held poses give way to
+idles with subtle swaying and a look around (below).
+
+### Idles: loops, hanging arms, the hand on the wrist
+
+Idles from plain prompts (2026-12-04, `--cfg 4 --duration 12`, seed 7): `idle-sway` ("a woman stands relaxed in place, slowly
+shifting her weight from one leg to the other, arms hanging loose at her sides"), `idle-glance` ("... with her arms relaxed at
+her sides and calmly looks around"), `idle-hipshift` ("... resting her weight on one hip, arms relaxed, swaying gently"),
+`idle-breathe` ("a person stands still breathing calmly, ..."). Only `idle-glance` has much life (inside its loop the head turns
+23 degrees, the palms travel 14-20 cm, the pelvis 3 cm); the others move 1-3 cm.
+
+- **Loops.** `--loop idle` searches 3.5-8 s (`auto` stays a stride, 0.9-2.25 s), matching pose and velocity. The found ends
+  still differed by 3-17 cm (a bone's rotation times 1 m), a pop each loop: `--loop-blend` (0.75 s, default) fades the loop's
+  end into the frames before its start (`blend_loop_end`, local rotations slerped; the root returns too when the clip travels
+  under 10 cm, else keeps its travel), seam 0.
+- **Hanging arms** (`--hang 1`, `--hang-out 3`, `--hang-fwd 0`). ARDY's hanging hands sit 9-11 cm behind the pelvis, at her
+  back's surface, and 2-19 cm off her side (the owner: "an invisible rail behind her"). An arm hangs when its elbow is bent under
+  `HANG_BENT` 50-65 degrees, its palm `HANG_DOWN` 0.6-0.8 arm lengths below the shoulder and it doesn't touch; its average place
+  in the body's heading frame moves to beside her thigh (the thigh's middle front to back, 3 cm off her side at that height),
+  each frame's swing about it kept, and it straightens `ELBOW_RELAX` half way to 0.96 of its length (little: 0-2 cm). The arm's
+  IK never reaches past `IK_REACH` 0.985 of its length (no locked-straight elbow); the legs' stance IK still may.
+- **The hand on the wrist.** The IK used to keep every hand's world orientation (right for a palm on the hip); a moved hanging
+  arm then left the hand at ARDY's angle, bent and flared out at the wrist. A hand now follows its forearm, blended to the world
+  orientation by its touch; and a hanging hand keeps `WRIST_KEEP` 0.35 of its bend off her rest wrist (ARDY's hanging wrists bend
+  30-73 degrees from the forearm; now 14-31, her rest 13).
+- **The trunk.** `-level` keeps the motion's whole arch, and these idles lean back 8-11 degrees pelvis to neck (her rest 2.5;
+  the mapping isn't it: `--trunk direction` against `rest` differs by half a degree). `-soft` (`--posture-bones
+  Pelvis=0,LowerBack=0`, option C) halves it: glance -3.9, sway -4.4, hipshift -4.9, breathe -2.8; `--posture 1` would be -2.5.
+
+The clips: `<idle>-level` (the arch, hanging arms as ARDY's), `<idle>-soft` (option C, hanging arms and wrists placed). Footage
+in the game is still to come (the first try, 2026-12-04, was stopped). `--hands direction --stance direction` gives the clips before 2026-12-04.
 
 ME stores bone rotations as `W_child = W_parent * L` (checked 2026-11-19 on Miranda: her rest stands with the head at 166 cm
 and the feet on the floor; the conjugated reading lies on its side).
