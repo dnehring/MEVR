@@ -74,7 +74,8 @@ $tools = $PSScriptRoot
 $top = Split-Path $tools -Parent
 $runner = Join-Path $tools 'le2-halcyon-run'
 . (Join-Path $runner 'lock-budget.ps1')
-$Scene = @($Scene | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+. (Join-Path $tools 'common.ps1')   # Invoke-FileRetry
+$Scene =@($Scene | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $Open = @($Open | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($Scene.Count -eq 0 -and -not $Learn) { throw '-Scene <key or conversation name> (python -I tools/scene-reach.py sample --game <game> lists candidates), or -Learn' }
 if (-not $BuildDir) { $BuildDir = Join-Path $top 'build-trilogy' }
@@ -251,7 +252,7 @@ function Write-Result($r, [hashtable]$extra) {
     if ($script:Streamed) { $line.streamed = $true }   # its level streamed in by the runner (Stream-In), not by the player's walk
     foreach ($k in $extra.Keys) { $line[$k] = $extra[$k] }
     $text = ($line | ConvertTo-Json -Compress -Depth 5)
-    [IO.File]::AppendAllText($results, $text + "`n", (New-Object Text.UTF8Encoding $false))
+    Invoke-FileRetry { [IO.File]::AppendAllText($results, $text + "`n", (New-Object Text.UTF8Encoding $false)) }
     Write-Host "result: $text"
 }
 
@@ -316,8 +317,9 @@ function Play-Route($r) {
     # from the drawn node nearest the scene along the floor: never a teleport into a level that isn't drawn).
     $here = Player-At
     $visFile = Join-Path $outDir 'visible-now.json'
-    ConvertTo-Json -InputObject @($chunks.visible) | Set-Content -LiteralPath $visFile -Encoding utf8
-    $live = @('--visible-file', $visFile)
+    $vis = ConvertTo-Json -InputObject @($chunks.visible)
+    Invoke-FileRetry { Set-Content -LiteralPath $visFile -Value $vis -Encoding utf8 -ErrorAction Stop }
+    $live =@('--visible-file', $visFile)
     if ($here) { $live += @('--here', ('{0},{1},{2}' -f $here[0], $here[1], $here[2])) }
     $lr = Get-Route $r.key $live
     $pkg = $r.package.ToLowerInvariant()
@@ -329,7 +331,8 @@ function Play-Route($r) {
         # Drawn now by its own volume: the route again from what is drawn (the walk may now start in the scene's level).
         $script:Streamed = $true
         $chunks = Read-Chunks
-        ConvertTo-Json -InputObject @($chunks.visible) | Set-Content -LiteralPath $visFile -Encoding utf8
+        $vis = ConvertTo-Json -InputObject @($chunks.visible)
+        Invoke-FileRetry { Set-Content -LiteralPath $visFile -Value $vis -Encoding utf8 -ErrorAction Stop }
         $lr = Get-Route $r.key $live
         $drawn = $chunks.visible -contains $pkg
     }
@@ -449,7 +452,13 @@ try {
             $script:PlayIndex = if ($Plays -gt 1) { $play } else { 0 }
             $script:PlayFrom = Get-Date -Format 's'
             if ($Plays -gt 1) { Write-Host "play $play of $Plays" }
-            try { Play-Route $r } catch { Write-Host "scene $name not played: $($_.Exception.Message)"; if (-not $Plan) { Write-Result $r @{ outcome = 'not-started'; detail = "runner: $($_.Exception.Message)" } } }
+            try { Play-Route $r } catch {
+                # The failing line, not only the message (two 2026-12-04 throws said only "Access is denied", research/114 s. 11).
+                $why = "$($_.Exception.Message) at $(($_.InvocationInfo.PositionMessage -replace '\s+', ' ').Trim())"
+                Write-Host "scene $name not played: $why"
+                Write-Host $_.ScriptStackTrace
+                if (-not $Plan) { Write-Result $r @{ outcome = 'not-started'; detail = "runner: $why" } }
+            }
             if ($Plan) { break }
         }
     }

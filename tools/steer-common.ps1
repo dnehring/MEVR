@@ -50,24 +50,30 @@ function Steer-Init([Parameter(Mandatory)][string]$Out, [string]$Hold = '', [dou
 
 function Steer-Note([string]$text) {
     $line = '{0} {1}' -f (Get-Date -Format 'HH:mm:ss.fff'), $text
-    if ($script:SteerOut) { Add-Content -LiteralPath (Join-Path $script:SteerOut 'steer.txt') -Value $line -Encoding utf8 }
+    if ($script:SteerOut) {
+        $file = Join-Path $script:SteerOut 'steer.txt'
+        Invoke-FileRetry { Add-Content -LiteralPath $file -Value $line -Encoding utf8 -ErrorAction Stop }
+    }
     Write-Host $line  # never the pipeline: the functions return places
 }
 
 # The console's request and result files in this process (tools/console.ps1's protocol without a new PowerShell per line).
 function Steer-Ask([string]$command, [int]$timeout = 10) {
     $result = Join-Path $MevrDataDir 'console.result'
-    if (Test-Path -LiteralPath $result) { Remove-Item -LiteralPath $result -Force }
+    if (Test-Path -LiteralPath $result) { Invoke-FileRetry { Remove-Item -LiteralPath $result -Force -ErrorAction Stop } }
     $request = Write-MevrRequest 'console.request' $command
     $deadline = (Get-Date).AddSeconds($timeout)
     while ((Get-Date) -lt $deadline -and -not (Test-Path -LiteralPath $result)) { Start-Sleep -Milliseconds 100 }
     if (-not (Test-Path -LiteralPath $result)) {
-        if (Test-Path -LiteralPath $request) { Remove-Item -LiteralPath $request -Force }
+        if (Test-Path -LiteralPath $request) { Invoke-FileRetry { Remove-Item -LiteralPath $request -Force -ErrorAction Stop } }
         return ''
     }
     Start-Sleep -Milliseconds 30
-    $text = [IO.File]::ReadAllText($result)
-    if ($script:SteerOut) { Add-Content -LiteralPath (Join-Path $script:SteerOut 'console.txt') -Value "> $command`n$text" -Encoding utf8 }
+    $text = Invoke-FileRetry { [IO.File]::ReadAllText($result) }
+    if ($script:SteerOut) {
+        $file = Join-Path $script:SteerOut 'console.txt'
+        Invoke-FileRetry { Add-Content -LiteralPath $file -Value "> $command`n$text" -Encoding utf8 -ErrorAction Stop }
+    }
     # The console answers on a loading screen too (the 2026-11-20 ME3 hang): say so once no world has been drawn for 30 s
     # (tools/game-watch.ps1, common.ps1 Get-MevrWorldVerdict).
     $verdict = Get-MevrWorldVerdict

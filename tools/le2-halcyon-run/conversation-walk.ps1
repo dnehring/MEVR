@@ -308,14 +308,20 @@ try {
         }
     }
 } finally {
-    Steer-Note ('walking at the end: ' + (Steer-Ask 'mevr convo walking').Trim())
-    Steer-Ask 'mevr convo walk off' | Out-Null
-    if ($StandEye -le 0) { Steer-Stop }  # (with -StandEye after the world mode is given back: conversation-world.ps1's reason)
-    if ($Stances) { Steer-Note ('stances back: ' + (Steer-Ask 'mevr convo stances auto').Trim()) }
-    Steer-Note ('guard back: ' + (Steer-Ask 'mevr convo walkguard on').Trim())
-    Steer-Note ('triggers back: ' + (Steer-Ask 'mevr convo walktriggers auto').Trim())
-    Steer-Note ('world back: ' + (Steer-Ask 'mevr convo world auto').Trim())
-    if ($StandEye -gt 0) { Start-Sleep -Milliseconds 500; Steer-Stop }
+    # Each step on its own: one that throws must not leave the mod's overrides on for the next scene (the 2026-12-04 sweep's
+    # citasl_stalk_intro_c stopped after the replay's stop and never sent the rest, research/114 section 11).
+    $back = {
+        param([scriptblock]$step)
+        try { & $step } catch { Write-Host "putting back failed: $($_.Exception.Message) at $(($_.InvocationInfo.PositionMessage -replace '\s+', ' ').Trim())" }
+    }
+    & $back { Steer-Note ('walking at the end: ' + (Steer-Ask 'mevr convo walking').Trim()) }
+    & $back { Steer-Ask 'mevr convo walk off' | Out-Null }
+    if ($StandEye -le 0) { & $back { Steer-Stop } }  # (with -StandEye after the world mode is given back: conversation-world.ps1's reason)
+    if ($Stances) { & $back { Steer-Note ('stances back: ' + (Steer-Ask 'mevr convo stances auto').Trim()) } }
+    & $back { Steer-Note ('guard back: ' + (Steer-Ask 'mevr convo walkguard on').Trim()) }
+    & $back { Steer-Note ('triggers back: ' + (Steer-Ask 'mevr convo walktriggers auto').Trim()) }
+    & $back { Steer-Note ('world back: ' + (Steer-Ask 'mevr convo world auto').Trim()) }
+    if ($StandEye -gt 0) { Start-Sleep -Milliseconds 500; & $back { Steer-Stop } }
     $lines = @(ReadLines $log | Select-Object -Skip $from | Select-String 'conversation world: (walk:|conversation \d+ \(|conversation \d+: (opening|the stick|the walk)|moment \d+: (the stick|the walk|a matinee)|scene \d+: the walk|the test stick|conversation \d+: .*after|conversation \d+: .*: on the 3D screen|moment \d+: .* after)') |
         ForEach-Object { $_.Line }
     Set-Content -LiteralPath (Join-Path $out 'walk.txt') -Value $lines -Encoding utf8

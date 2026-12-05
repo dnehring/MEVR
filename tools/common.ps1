@@ -29,14 +29,30 @@ function Get-MELEBinDir([string]$GameRoot, [string]$Game) {
 
 $MevrDataDir = Join-Path $env:LOCALAPPDATA 'MEVR'
 
+# Runs a file step again when it fails with "access denied" (5) or "in use" (32): a file just written is busy for a moment
+# (antivirus, the game reading it; gotchas/fresh-file-busy-for-a-moment, src/install/Manifest.cpp's Retrying). Two runner
+# scenes of the 2026-12-04 sweep died of it ("runner: Access is denied", research/114 section 11). Other errors throw at once.
+function Invoke-FileRetry([scriptblock]$Step, [int]$Tries = 4, [int]$WaitMs = 150) {
+    for ($i = 1; ; $i++) {
+        try { return (& $Step) } catch {
+            $e = $_.Exception
+            while ($e.InnerException -and -not ($e -is [System.IO.IOException] -or $e -is [System.UnauthorizedAccessException])) { $e = $e.InnerException }
+            $code = $e.HResult -band 0xFFFF
+            $busy = $e -is [System.UnauthorizedAccessException] -or ($e -is [System.IO.IOException] -and $code -in 5, 32, 33)
+            if (-not $busy -or $i -ge $Tries) { throw }
+            Start-Sleep -Milliseconds ($WaitMs * $i)
+        }
+    }
+}
+
 # Writes %LOCALAPPDATA%\MEVR\<Name> (snapshot.request, record.request, replay.request) as UTF-8
 # without a byte order mark, through a temporary file so the game never reads half of it.
 function Write-MevrRequest([string]$Name, [string]$Text) {
     New-Item -ItemType Directory -Force -Path $MevrDataDir | Out-Null
     $path = Join-Path $MevrDataDir $Name
     $temp = "$path.writing"
-    [System.IO.File]::WriteAllText($temp, $Text, (New-Object System.Text.UTF8Encoding($false)))
-    Move-Item -LiteralPath $temp -Destination $path -Force
+    Invoke-FileRetry { [System.IO.File]::WriteAllText($temp, $Text, (New-Object System.Text.UTF8Encoding($false))) }
+    Invoke-FileRetry { Move-Item -LiteralPath $temp -Destination $path -Force -ErrorAction Stop }
     return $path
 }
 
