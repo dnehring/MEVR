@@ -252,6 +252,13 @@ function Stream-In([string]$pkg) {
         Write-Host "stream: ${pkg} by its state ${stateName}: $(Console-Line "mevr stream state $stateName on")"
         Start-Sleep -Seconds 1
         Write-Host "stream: then ${stateVolume} touched: $(Console-Line "mevr stream touch $stateVolume")"
+    } elseif ($Game -ne 'LE1') {
+        # The sequels' console has no `stream list` (volumes; ME1's): the streaming level's own flags instead (`mevr stream show`,
+        # what the level's script does when the mission streams it; Mars' gondolas, research/81 section 9.9). The night of
+        # 2026-12-05: 5 of 9 ME3 scenes were `not-streamed` for want of it. A test aid: the result says `streamed`.
+        $said = Console-Line "mevr stream show $pkg on"
+        Write-Host "stream: ${pkg} by its streaming level's flags: $said"
+        if ($said -notmatch 'bShouldBeLoaded \d -> 1') { return $false }   # not one of this world's streaming levels
     } else {
         Write-Host "stream: no loaded streaming volume lists $pkg"
         return $false

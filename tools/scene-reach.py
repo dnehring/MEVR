@@ -224,6 +224,10 @@ def persistent_levels(game):
     for folder in [os.path.join(base, 'CookedPCConsole')] + glob.glob(os.path.join(base, 'DLC', '*', 'CookedPCConsole')):
         for f in glob.glob(os.path.join(folder, 'BioP_*.pcc')):
             n = os.path.splitext(os.path.basename(f))[0]
+            # ME3's multiplayer maps are no arrival: `open BioP_MPTowr` from a career sat on a loading screen 10 minutes until the
+            # watchdog ended the run (the night of 2026-12-05), and every load after it failed.
+            if n.lower().startswith('biop_mp'):
+                continue
             names.setdefault(map_token(n), n)
     return names
 

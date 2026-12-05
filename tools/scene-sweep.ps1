@@ -155,6 +155,14 @@ function Play-Sequel([string]$g) {
                 $done++
                 Lock-Progress $Holder
                 Save-Run
+                # A load that never drew the world leaves the game on its loading screen: every scene after it fails the same way
+                # until the watchdog ends the run 10 minutes on (the night of 2026-12-05). End the stretch now; the next one launches anew.
+                $last = Join-Path (Split-Path $tools -Parent) "scratch\scene-reach\$($g.ToLowerInvariant())\results.jsonl"
+                $tail = if (Test-Path $last) { Get-Content -LiteralPath $last -Tail 1 } else { '' }
+                if ($tail -match '"key":"' + [regex]::Escape($key) + '"' -and $tail -match '"outcome":"load-failed"' -and $tail -match 'not drawn after') {
+                    Say "${g}: ${key}: the world was not drawn after its load: this stretch ends (the next one launches the game again)"
+                    break
+                }
             }
         } catch {
             Say "${g}: the stretch stopped: $($_.Exception.Message)"
