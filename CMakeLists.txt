@@ -529,6 +529,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/CooldownSharing.hpp
     src/core/vr/SquadStanding.cpp
     src/core/vr/SquadStanding.hpp
+    src/core/vr/SquadGaze.cpp
+    src/core/vr/SquadGaze.hpp
     src/core/vr/SquadMenu.cpp
     src/core/vr/SquadMenu.hpp
     src/core/vr/TestRequest.cpp
@@ -685,6 +687,8 @@ set(MEVR_MOD_SOURCES
     src/game/GunKick.hpp
     src/game/AnimDriver.cpp
     src/game/AnimDriver.hpp
+    src/game/SquadGaze.cpp
+    src/game/SquadGaze.hpp
     src/game/DanceStage.cpp
     src/game/DanceStage.hpp
     src/game/Hair.cpp
@@ -1817,6 +1821,7 @@ if (MEVR_BUILD_TESTS)
         tests/ClipTests.cpp
         tests/LocomotionTests.cpp
         tests/StanceTests.cpp
+        tests/SquadGazeTests.cpp
         tests/BodySpheresTests.cpp
         tests/BodyStandInTests.cpp
         tests/ClubBoostTests.cpp
@@ -1948,6 +1953,7 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/SquadRetreat.cpp
         src/core/vr/VrCover.cpp
         src/core/vr/SquadStanding.cpp
+        src/core/vr/SquadGaze.cpp
         src/core/vr/SquadMenu.cpp
         src/core/vr/TestRequest.cpp
         src/core/vr/Upscale.cpp

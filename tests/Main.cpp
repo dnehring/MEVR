@@ -12669,6 +12669,7 @@ int RunForearmTwistTests();
 int RunClipTests();
 int RunLocomotionTests();
 int RunStanceTests();
+int RunSquadGazeTests();
 int RunBodySpheresTests();
 int RunBodyStandInTests();
 int RunClubBoostTests();
@@ -12962,6 +12963,7 @@ int main() {
     gFailures += RunClipTests();
     gFailures += RunLocomotionTests();
     gFailures += RunStanceTests();
+    gFailures += RunSquadGazeTests();
     gFailures += RunBodySpheresTests();
     gFailures += RunBodyStandInTests();
     gFailures += RunClubBoostTests();
