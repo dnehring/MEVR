@@ -599,6 +599,11 @@ def scenes_of(game, scans, doors, folder):
     if not paths:
         sys.exit('--scans: no scan files')
     stamp = ';'.join(f'{os.path.basename(p)}:{os.path.getsize(p)}:{int(os.path.getmtime(p))}' for p in paths) + f'|doors:{doors}'
+    # The census's own code and the generated tables it reads: a cache made before them is stale (2026-12-05: ME3's cache predated
+    # the presence table, so 153 scenes the module puts on the 3D screen were sampled as world scenes).
+    deps = [os.path.join(HERE, f) for f in ('scene-ledger.py', 'sequel-scene-census.py', 'conversation-presence.py')]
+    deps += glob.glob(os.path.join(ROOT, 'src', 'core', 'vr', '*.inc'))
+    stamp += '|code:' + ';'.join(f'{os.path.basename(p)}:{int(os.path.getmtime(p))}' for p in sorted(deps) if os.path.exists(p))
     cache = os.path.join(folder, 'census-cache.json')
     if os.path.exists(cache):
         c = json.load(open(cache, encoding='utf-8'))
