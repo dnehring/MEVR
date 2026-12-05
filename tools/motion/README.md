@@ -161,7 +161,11 @@ walk-sway-me2 --skeleton HMF_MIR_LGTa_MDL`). `mevr anim at <seconds>` holds a mo
 
 The clips of 2026-11-19 (seed 23): `walk-sway`, `jump-place` (a 0.25 s jump, hips +-1 g at take-off and landing; play the
 window `--loop 24:64`: the loop finder picks the quiet end), `jump-forward`, `run` (its best loop isn't seamless: a seam at each
-wrap), `turn-walk`. `mevr-hair-bench` (tools/hair-bench) plays any of them offline for the hair or `--jiggle`.
+wrap), `turn-walk`. Idles of 2026-12-04 (seed 23, 8 s, `--loop none`): `idle-flirt` ("a flirtatious idle stance, weight on one
+hip": the weight on one leg), `idle-confident` ("shoulders back and chest out, her hand on her hip": the right hand on the hip),
+`idle-poise` ("upright posture, subtly shifting her weight"). ARDY holds an idle nearly still (hips 0.6 cm of sway) and stands
+every one with a deep lower-back arch (trunk -7 to -10 degrees, its own joints too), the head over the shoulders (1.6-2.2 cm).
+`mevr-hair-bench` (tools/hair-bench) plays any of them offline for the hair or `--jiggle`.
 
 `mevr anim clip <who> <clip> [rate] [walk] [range] [turn deg]`: `turn` faces the character that many degrees from where it
 stood (90 with walk 0: walking in place side-on to the camera, the angle for judging hair); with a walk it also walks her
