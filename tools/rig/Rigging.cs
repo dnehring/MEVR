@@ -188,6 +188,11 @@ internal static class Rigging
             try
             {
                 export = Port.Mesh(sourceMesh, pcc, step.Name, report);
+                if (!string.IsNullOrEmpty(step.Hair?.WispProfile))
+                {
+                    step.Hair.Wisps = JsonSerializer.Deserialize<FaceWispProfile>(File.ReadAllText(Resolve(step.Hair.WispProfile)),
+                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                }
                 RigStep(pcc, step, sourceMesh, export, placed, done, outPath, report, fit, fitProfile);
                 if (fit != null) ++fitted;
             }
@@ -264,6 +269,10 @@ internal static class Rigging
             if (step.Hair != null)
             {
                 HairChains.Plan(mesh, step.Hair, report);
+                if (step.Hair.Wisps != null && !step.Hair.Wisps.Plan(mesh, step.Hair, report))
+                {
+                    step.Hair.Wisps = null;
+                }
                 bones.AddRange(step.Hair.Generated);
             }
             foreach (string id in step.BonesOf)

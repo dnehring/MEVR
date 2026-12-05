@@ -35,10 +35,12 @@ internal sealed class HairPlan
     public float SectorWidthDeg { get; set; } = 40f;  // the vertices a joint's centroid is taken from: within half this of the chain
     public float BandCm { get; set; } = 2f;           // and within half this of the joint's height
     public List<SectorPlan> Sectors { get; set; } = new();
+    public string WispProfile { get; set; }
 
     // Filled by Plan(): the generated bones, in chain order.
     internal List<BonePlan> Generated { get; } = new();
     internal List<Chain> Chains { get; } = new();
+    internal FaceWispProfile Wisps { get; set; }
 
     internal sealed class Chain
     {
@@ -131,6 +133,7 @@ internal static class HairChains
         for (int l = 0; l < mesh.LODModels.Length; ++l)
         {
             var lod = mesh.LODModels[l];
+            var wisps = l == 0 && plan.Wisps != null ? plan.Wisps.CompileWeights(mesh, scalp) : null;
             int changed = 0;
             for (int c = 0; c < lod.Chunks.Length; ++c)
             {
@@ -139,8 +142,10 @@ internal static class HairChains
                 var weights = new Dictionary<int, Dictionary<int, float>>();  // chunk-relative vertex -> skeleton bone -> weight
                 for (int i = 0; i < count; ++i)
                 {
-                    var p = lod.VertexBufferGPUSkin.VertexData[chunk.BaseVertexIndex + i].Position;
-                    weights[i] = VertexWeights(p, axis, plan, chains, chainBones, scalp);
+                    int vertex = checked((int)chunk.BaseVertexIndex) + i;
+                    var p = lod.VertexBufferGPUSkin.VertexData[vertex].Position;
+                    weights[i] = wisps != null && wisps.TryGetValue(vertex, out var wisp)
+                        ? wisp : VertexWeights(p, axis, plan, chains, chainBones, scalp);
                 }
                 // Every vertex now has several bones: all soft.
                 if (chunk.NumRigidVertices > 0)
@@ -177,7 +182,7 @@ internal static class HairChains
                 }
                 chunk.BoneMap = map.ToArray();
             }
-            report.Line($"hair weights, LOD {l}: {changed} vertices re-weighted to {plan.Scalp} and {chains.Count} chains");
+            report.Line($"hair weights, LOD {l}: {changed} vertices re-weighted, {wisps?.Count ?? 0} on face wisps");
         }
     }
 

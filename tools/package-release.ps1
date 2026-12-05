@@ -435,7 +435,7 @@ if ($NoRig) {
     $plansDir = Join-Path $repo 'tools\rig\plans'
     $playersText = (Get-Content (Join-Path $plansDir 'players.jsonc') | Where-Object { $_ -notmatch '^\s*//' }) -join "`n"
     $players = $playersText | ConvertFrom-Json
-    $planFiles = @('players.jsonc')
+    $planFiles = @('players.jsonc', 'miranda-face-wisps.json')
     foreach ($g in $players.games.PSObject.Properties) { $planFiles += @($g.Value.bodies) + @($g.Value.also) }
     foreach ($f in ($planFiles | Where-Object { $_ } | Select-Object -Unique)) { Copy-Item (Join-Path $plansDir $f) (Join-Path $rigDir 'plans') }
     # The hands' collision shapes (research/104; install/Bodies BuildContact): the package lists `mevr-rig contact fit-all` scans

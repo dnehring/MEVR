@@ -41,6 +41,12 @@ weights `regions`, or generates `hair` chains; `bonesOf` adds an earlier step's 
 hair follows must carry them: ME3 poses a follower from its parent, so `game/Hair` simulates the hair on the body). See
 `plans/le3-miranda.jsonc`.
 
+Miranda's ME2 and ME3 plans use the same face-wisp profile on her current hair mesh. The profile fingerprints the ordered
+LOD 0 positions and UVs before assigning the fringe and temple cards to two short chains. Each card fades from fully
+head-weighted roots to its own wisp bones. The solver recognizes `HairWisp` chains and gives them a small bend limit,
+extra damping and head-relative targets. Rebuild the moving bodies through Setup to regenerate an existing install's
+Miranda packages. For a development check, inspect both the hair and body exports for the four matching wisp bones.
+
 - **bones**: `name`, `parent`, `at` (rest place in the mesh's space: +X forward, +Y the character's right, +Z up, game
   units), and the rest axes: `yaw` (the mesh's axes turned about up: soft-tissue bones, X out of the body, glutes 180),
   `toward` (X aims at a point), or neither (the parent's axes). Soft-tissue bones are found by name at run time:
