@@ -76,7 +76,13 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   degrees right on a Quest 3, rasterises nothing against the left eye's depth, so objects entering the right edge while the
   head turns right appeared late; the engine's query boxes (`FD3D11DynamicRHI::EndDrawIndexedPrimitiveUP` inside the
   before-lights pass and Umbra's `IssueOcclusionQueries`) are tested against both eyes' frusta, `core/vr/OtherEyeWedge`, and
-  a query whose box only the other eye holds reads "visible"; the levers line's `the other eye's wedge` counts);
+  a query whose box only the other eye holds reads "visible"; the levers line's `the other eye's wedge` counts; in busy
+  places like the Presidium that forced 10-15 objects a frame visible and was 0.5.0's head-turn stutter, research/111 "The
+  wedge in the owner's headset"; **`otherEyeWedge = 2`** (2026-12-04, research/111 "The wedge without its cost"): the second
+  eye's replay, which already redraws the engine's before-lights boxes with its own matrix against its own depth, begins
+  and ends a query of ours around each marked one (`draw_replay::SetQueryTap`), and the engine's read answers with its
+  count when the GPU has it, "visible" when not yet; Umbra's boxes aren't replayed and stay "visible"; the levers line's
+  `the second eye's wedge test` counts);
   **`gameplayExactTag`** (ME1, default 1 since 2026-12-03, research/111: a player's microstutter on head turns, stick turns
   smooth): a gameplay frame goes to the headset tagged with the head pose it was drawn with (its pair's own arm, as
   conversations' `[POSEEXACT]`), not Halcyon's dialled `poseTagDelayFrames` (2), which is a present of head motion off on every

@@ -9,6 +9,7 @@
 struct ID3D11DeviceContext;
 struct ID3D11Resource;
 struct ID3D11DepthStencilView;
+struct ID3D11Asynchronous;
 struct D3D11_BOX;
 namespace mevr::hook {
 class Context;
@@ -137,6 +138,12 @@ void SetDepthClearTap(DepthClearTap tap);
 // world's depth at the replay's draw where the first eye's foreground pass began. One tap; null removes it.
 using DepthDrawTap = void (*)(ID3D11DeviceContext* context, int pass);
 void SetDepthDrawTap(DepthDrawTap tap);
+// research/111 (otherEyeWedge = 2): the replay re-issues the first eye's occlusion boxes for the second eye, against the
+// second eye's own depth, but skips their queries' Begin and End. For each one it skips, the tap may answer a query of its
+// own: the replay then begins (`begin`) or ends that one in its place, around the same boxes. Render thread. One tap; null
+// removes it.
+using QueryTap = ID3D11Asynchronous* (*)(ID3D11DeviceContext* context, ID3D11Asynchronous* recorded, bool begin);
+void SetQueryTap(QueryTap tap);
 
 // Render thread, at the end of each Present: frees the frame's streams and the references they hold.
 void OnPresentEnd();

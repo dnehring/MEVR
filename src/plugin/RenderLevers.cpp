@@ -547,37 +547,64 @@ thread_local bool t_wedgePending = false;   // the current query's draw had a bo
 thread_local float t_umbraWedgeEye[16] = {};   // the eye matrix umbraEyeMatrix put in for this render's Umbra queries
 thread_local bool t_umbraWedgeEyeValid = false;   // ... set this render (cleared at each scene render's start)
 // The marked queries (their ID3D11Query), render thread only: few a frame, each read once a frame later.
+// otherEyeWedge = 2 (research/111 "The wedge without its cost"): each mark also holds a query of ours, which the second
+// eye's replay begins and ends around the same boxes against its own depth (draw_replay::SetQueryTap); the engine's read of
+// the mark then answers with that query's count when the GPU has it, and "visible" when it doesn't yet.
 constexpr int kWedgeMarks = 256;
 void* gWedgeMarked[kWedgeMarks];
 std::uint32_t gWedgeMarkedAt[kWedgeMarks];
+ID3D11Query* gWedgeOurs[kWedgeMarks] = {};
+std::uint8_t gWedgeState[kWedgeMarks] = {};   // ours: 0 not issued this frame, 1 begun by the replay, 2 ended (tested)
 int gWedgeMarkCount = 0;
+std::vector<ID3D11Query*> gWedgeFree;          // our queries no mark holds (kept for the session: at most kWedgeMarks)
+ID3D11DeviceContext* gWedgeContext = nullptr;  // the game's immediate context, as the replay last used it
+thread_local bool t_wedgeReplay = false;       // inside one Draw's replay of the second eye
 std::uint32_t gWedgeFrame = 0;   // before-lights passes with the rule active: a mark unread for 8 of them is dropped
 std::atomic<std::uint64_t> gWedgeDraws{0}, gWedgeGroups{0}, gWedgeMarks{0}, gWedgeRaised{0}, gWedgeDropped{0},
-    gWedgeFaults{0}, gWedgeContexts{0};
+    gWedgeFaults{0}, gWedgeContexts{0}, gWedgeTested{0}, gWedgeHidden{0}, gWedgeShown{0}, gWedgeNotReady{0},
+    gWedgeCreated{0};
 
-void WedgeUnmark(void* key) {
+int WedgeFind(void const* key) {
     for (int i = 0; i < gWedgeMarkCount; ++i) {
         if (gWedgeMarked[i] == key) {
-            --gWedgeMarkCount;
-            gWedgeMarked[i] = gWedgeMarked[gWedgeMarkCount];
-            gWedgeMarkedAt[i] = gWedgeMarkedAt[gWedgeMarkCount];
-            return;
+            return i;
         }
+    }
+    return -1;
+}
+// Mark i goes; its query of ours back to the free list; the last mark moves into its place.
+void WedgeRemoveAt(int i) {
+    if (gWedgeOurs[i] != nullptr) {
+        gWedgeFree.push_back(gWedgeOurs[i]);
+    }
+    --gWedgeMarkCount;
+    gWedgeMarked[i] = gWedgeMarked[gWedgeMarkCount];
+    gWedgeMarkedAt[i] = gWedgeMarkedAt[gWedgeMarkCount];
+    gWedgeOurs[i] = gWedgeOurs[gWedgeMarkCount];
+    gWedgeState[i] = gWedgeState[gWedgeMarkCount];
+    gWedgeOurs[gWedgeMarkCount] = nullptr;
+    gWedgeState[gWedgeMarkCount] = 0;
+}
+void WedgeUnmark(void* key) {
+    if (int const i = WedgeFind(key); i >= 0) {
+        WedgeRemoveAt(i);
     }
 }
 void WedgeMark(void* key) {
-    WedgeUnmark(key);
-    if (gWedgeMarkCount == kWedgeMarks) {   // drop the stale first, then the oldest
-        int write = 0;
-        for (int i = 0; i < gWedgeMarkCount; ++i) {
-            if (gWedgeFrame - gWedgeMarkedAt[i] < 8) {
-                gWedgeMarked[write] = gWedgeMarked[i];
-                gWedgeMarkedAt[write] = gWedgeMarkedAt[i];
-                ++write;
+    if (int const i = WedgeFind(key); i >= 0) {   // marked again this frame: its query of ours waits for this replay
+        gWedgeMarkedAt[i] = gWedgeFrame;
+        gWedgeState[i] = 0;
+        gWedgeMarks.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    if (gWedgeMarkCount == kWedgeMarks) {   // drop the stale
+        int const before = gWedgeMarkCount;
+        for (int i = gWedgeMarkCount - 1; i >= 0; --i) {
+            if (gWedgeFrame - gWedgeMarkedAt[i] >= 8) {
+                WedgeRemoveAt(i);
             }
         }
-        gWedgeDropped.fetch_add(static_cast<std::uint64_t>(gWedgeMarkCount - write), std::memory_order_relaxed);
-        gWedgeMarkCount = write;
+        gWedgeDropped.fetch_add(static_cast<std::uint64_t>(before - gWedgeMarkCount), std::memory_order_relaxed);
         if (gWedgeMarkCount == kWedgeMarks) {
             gWedgeDropped.fetch_add(1, std::memory_order_relaxed);
             return;
@@ -585,17 +612,55 @@ void WedgeMark(void* key) {
     }
     gWedgeMarked[gWedgeMarkCount] = key;
     gWedgeMarkedAt[gWedgeMarkCount] = gWedgeFrame;
+    gWedgeOurs[gWedgeMarkCount] = nullptr;
+    gWedgeState[gWedgeMarkCount] = 0;
     ++gWedgeMarkCount;
     gWedgeMarks.fetch_add(1, std::memory_order_relaxed);
 }
-bool WedgeTake(void* key) {
-    for (int i = 0; i < gWedgeMarkCount; ++i) {
-        if (gWedgeMarked[i] == key) {
-            WedgeUnmark(key);
-            return true;
+
+// draw_replay's query tap: inside the second eye's replay, a marked query's Begin and End become ours (otherEyeWedge 2).
+ID3D11Asynchronous* WedgeQueryTap(ID3D11DeviceContext* c, ID3D11Asynchronous* recorded, bool begin) {
+    if (!t_wedgeReplay || gWedgeMarkCount == 0 || gOtherEyeWedge.load(std::memory_order_relaxed) != 2) {
+        return nullptr;
+    }
+    int const i = WedgeFind(recorded);
+    if (i < 0) {
+        return nullptr;
+    }
+    if (!begin) {
+        if (gWedgeState[i] != 1 || gWedgeOurs[i] == nullptr) {
+            return nullptr;
+        }
+        gWedgeState[i] = 2;
+        gWedgeTested.fetch_add(1, std::memory_order_relaxed);
+        return gWedgeOurs[i];
+    }
+    if (gWedgeOurs[i] == nullptr) {
+        if (!gWedgeFree.empty()) {
+            gWedgeOurs[i] = gWedgeFree.back();
+            gWedgeFree.pop_back();
+        } else {
+            ID3D11Device* device = nullptr;
+            c->GetDevice(&device);
+            D3D11_QUERY_DESC const desc{D3D11_QUERY_OCCLUSION, 0};
+            ID3D11Query* query = nullptr;
+            if (device == nullptr || FAILED(device->CreateQuery(&desc, &query))) {
+                query = nullptr;
+            }
+            if (device != nullptr) {
+                device->Release();
+            }
+            if (query == nullptr) {
+                gWedgeFaults.fetch_add(1, std::memory_order_relaxed);
+                return nullptr;
+            }
+            gWedgeCreated.fetch_add(1, std::memory_order_relaxed);
+            gWedgeOurs[i] = query;
         }
     }
-    return false;
+    gWedgeContext = c;
+    gWedgeState[i] = 1;
+    return gWedgeOurs[i];
 }
 
 // The rule's context for this render: one Draw a frame, its only render, the eye on its own frustum (mode 2). False
@@ -1727,7 +1792,9 @@ void OneDrawSecondEye(std::uint8_t* renderer) {
     auto const* jitter = replayView.hasRasterKey ? replayView.jitterNdc : nullptr;
     TellEyeRender(0, first, jitter);   // research/78: the first eye's depth is final here
     BeginEyeScissor(1);
+    t_wedgeReplay = true;   // otherEyeWedge 2: the replayed boxes' marked queries become ours (research/111)
     int const rc = ReplayDrawsSEH(renderer, first, second);
+    t_wedgeReplay = false;
     EndEyeScissor();
     TellEyeRender(rc == 0 ? 1 : 2, second, jitter);
     if (rc == 0) {
@@ -2246,20 +2313,36 @@ void UmbraNeverHide(void* out, unsigned size, int slot) {
 
 int GetQueryDataInner(void* rhi, void* query, void* out, unsigned size, int wait);
 // otherEyeWedge: a query whose box only the replayed eye sees reads "visible" (never waited for: the GPU can't tell).
+// otherEyeWedge 2: the second eye's own test of the same boxes answers when the GPU has it (research/111).
 int GetQueryDataHook(void* rhi, void* query, void* out, unsigned size, int wait) {
-    if (gWedgeMarkCount != 0 && out != nullptr && size >= 4 && WedgeTake(query)) {
+    int const i = gWedgeMarkCount != 0 && out != nullptr && size >= 4 ? WedgeFind(query) : -1;
+    if (i >= 0) {
         int const rc = GetQueryDataInner(rhi, query, out, size, 0);
         std::uint64_t value = 0;
         if (rc != 0) {
             std::memcpy(&value, out, size >= 8 ? 8 : 4);
         }
-        if (rc == 0 || value == 0) {
-            BorrowedUmbraResult::Answer const answer = BorrowedUmbraResult::Choose(0, gUmbraSeenMax);
-            std::memcpy(out, &answer.value, size >= 8 ? 8 : 4);
-            gWedgeRaised.fetch_add(1, std::memory_order_relaxed);
-            return 1;
+        if (rc != 0 && value != 0) {
+            WedgeRemoveAt(i);
+            return rc;
         }
-        return rc;
+        if (gWedgeState[i] == 2 && gWedgeOurs[i] != nullptr && gWedgeContext != nullptr) {
+            UINT64 samples = 0;
+            HRESULT const hr = gWedgeContext->GetData(gWedgeOurs[i], &samples, sizeof(samples), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+            if (hr == S_OK) {
+                std::uint64_t const answer = size >= 8 ? samples : std::min<std::uint64_t>(samples, 0xFFFFFFFFull);
+                std::memcpy(out, &answer, size >= 8 ? 8 : 4);
+                (samples == 0 ? gWedgeHidden : gWedgeShown).fetch_add(1, std::memory_order_relaxed);
+                WedgeRemoveAt(i);
+                return 1;
+            }
+            gWedgeNotReady.fetch_add(1, std::memory_order_relaxed);
+        }
+        BorrowedUmbraResult::Answer const answer = BorrowedUmbraResult::Choose(0, gUmbraSeenMax);
+        std::memcpy(out, &answer.value, size >= 8 ? 8 : 4);
+        gWedgeRaised.fetch_add(1, std::memory_order_relaxed);
+        WedgeRemoveAt(i);
+        return 1;
     }
     return GetQueryDataInner(rhi, query, out, size, wait);
 }
@@ -2660,8 +2743,18 @@ void LogStats(Snapshot const& now, Snapshot const& before) {
         std::uint64_t const wedgeRaised = gWedgeRaised.exchange(0, std::memory_order_relaxed);
         std::uint64_t const wedgeDropped = gWedgeDropped.exchange(0, std::memory_order_relaxed);
         std::uint64_t const wedgeFaults = gWedgeFaults.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const wedgeTested = gWedgeTested.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const wedgeHidden = gWedgeHidden.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const wedgeShown = gWedgeShown.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const wedgeNotReady = gWedgeNotReady.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const wedgeCreated = gWedgeCreated.exchange(0, std::memory_order_relaxed);
         if (wedgeContexts != 0 || wedgeMarks != 0 || wedgeFaults != 0) {
             auto const wedgePer = [frames](std::uint64_t n) { return static_cast<double>(n) / static_cast<double>(frames); };
+            if (wedgeTested != 0 || wedgeCreated != 0) {
+                share += std::format("; the second eye's wedge test (otherEyeWedge 2): {:.1f} queries a frame tested by the "
+                    "replay, reads answered by it {:.1f} hidden and {:.1f} shown, {:.1f} not ready yet (shown), {} queries made",
+                    wedgePer(wedgeTested), wedgePer(wedgeHidden), wedgePer(wedgeShown), wedgePer(wedgeNotReady), wedgeCreated);
+            }
             share += std::format("; the other eye's wedge (otherEyeWedge): {:.1f} query passes a frame, {:.0f} query draws "
                 "({:.0f} boxes) tested, {:.1f} queries only the other eye's wedge holds, {:.1f} reads answered visible{}{}",
                 wedgePer(wedgeContexts), wedgePer(wedgeDraws), wedgePer(wedgeGroups), wedgePer(wedgeMarks), wedgePer(wedgeRaised),
@@ -2791,6 +2884,8 @@ bool Install(hook::Context& init) {
             hook::Install(init, "FD3D11DynamicRHI::EndOcclusionQuery", endQuery, &EndOcclusionQueryHook, gEndOcclusionQueryOrig);
         if (!gWedgeHooked) {
             log::Warn("render levers: the RHI's query hooks failed; otherEyeWedge has no effect");
+        } else {
+            draw_replay::SetQueryTap(&WedgeQueryTap);   // otherEyeWedge 2 (research/111)
         }
     }
     if (LeverReady("umbraEyeMatrix", {{row::kUmbraIssueQueries, kUmbraIssueQueriesRva}}, kLayout.umbraQueriesVerified)) {
@@ -3170,11 +3265,15 @@ void Tick() {
         {
             // research/37 "The other eye's wedge": 1 by default since 2026-12-01 (players' reports of late objects at the
             // right eye's edge when turning right).
-            int const wedge = readInt(L"otherEyeWedge", 1) != 0 ? 1 : 0;
+            // 2 (research/111 "The wedge without its cost"): the second eye's replay tests those boxes against its own depth.
+            int const asked = readInt(L"otherEyeWedge", 1);
+            int const wedge = asked <= 0 ? 0 : (asked >= 2 ? 2 : 1);
             if (gOtherEyeWedge.exchange(wedge, std::memory_order_relaxed) != wedge || !gWedgeLogged) {
                 gWedgeLogged = true;
                 log::Info("render levers: {} ([Performance] otherEyeWedge = {}){}",
-                    wedge != 0 ? "with one Draw a frame on each eye's own frustum, an occlusion box only the other eye's outer wedge "
+                    wedge == 2 ? "with one Draw a frame on each eye's own frustum, an occlusion box only the other eye's outer wedge "
+                                 "holds is tested by the second eye's replay against its own depth (visible until its result is in)"
+                    : wedge != 0 ? "with one Draw a frame on each eye's own frustum, an occlusion box only the other eye's outer wedge "
                                  "holds counts as visible (the first eye's depth can't test it)"
                                : "occlusion boxes outside the rendered eye's frustum read as the GPU says (hidden: objects only in "
                                  "the other eye's outer wedge stay occluded)",

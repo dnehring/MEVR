@@ -839,6 +839,8 @@ void TapDepthClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* view, UINT fl
 // research/78 run 3: the depth layer's draw tap (SetDepthDrawTap), before each draw of stream 0 as it records and of the
 // tail's replay; the recording suspended around it like the clear tap.
 std::atomic<DepthDrawTap> gDepthDrawTap{nullptr};
+// research/111: otherEyeWedge's query tap (SetQueryTap), asked at each replayed Begin and End.
+std::atomic<QueryTap> gQueryTap{nullptr};
 void TapDraw(ID3D11DeviceContext* c, int pass) {
     DepthDrawTap const tap = gDepthDrawTap.load(std::memory_order_relaxed);
     if (tap == nullptr) {
@@ -1554,6 +1556,10 @@ void SetDepthClearTap(DepthClearTap tap) {
 
 void SetDepthDrawTap(DepthDrawTap tap) {
     gDepthDrawTap.store(tap, std::memory_order_relaxed);
+}
+
+void SetQueryTap(QueryTap tap) {
+    gQueryTap.store(tap, std::memory_order_relaxed);
 }
 
 namespace {
@@ -2607,9 +2613,18 @@ bool Issue(ID3D11DeviceContext* c, Header const& h, std::uint8_t const* body, bo
             c, static_cast<ID3D11ShaderResourceView*>(reinterpret_cast<Pointers const*>(body)->ptrs[0]));
         return true;
     case Op::Begin:
-    case Op::End:
-        skipped = true;  // the first eye's queries keep their results; the second eye never reads any
+    case Op::End: {
+        // The first eye's queries keep their results; the second eye reads none but the query tap's own (research/111).
+        QueryTap const tap = gQueryTap.load(std::memory_order_relaxed);
+        auto* const recorded = static_cast<ID3D11Asynchronous*>(reinterpret_cast<Pointers const*>(body)->ptrs[0]);
+        ID3D11Asynchronous* const ours = tap != nullptr && recorded != nullptr ? tap(c, recorded, h.op == Op::Begin) : nullptr;
+        if (ours == nullptr) {
+            skipped = true;
+            return true;
+        }
+        Live<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Asynchronous*)>(h.op == Op::Begin ? kBegin : kEnd)(c, ours);
         return true;
+    }
     case Op::SetPredication: {
         auto const* const a = reinterpret_cast<PredicationArgs const*>(body);
         Live<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Predicate*, BOOL)>(kSetPredication)(

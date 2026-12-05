@@ -255,6 +255,57 @@ were 0.7%, 0.4% and 2.1%. So the wedge is the 0.5.0 regression in busy places. I
 frame past the period at the moments the second eye's wedge is full, which is exactly while the head turns. The residual
 jitter with the wedge off matches 0.4.0's: smaller, and still there.
 
+## The wedge without its cost, and the Presidium's frame at 90 Hz (2026-12-04, 17:16-17:21)
+
+**`otherEyeWedge = 2`** (`plugin/DrawReplay` `SetQueryTap`, `plugin/RenderLevers` `WedgeQueryTap`):
+- The second eye's replay already redraws the engine's before-lights occlusion boxes with its own matrix against its own
+  depth. It skipped only their queries' `Begin`/`End`.
+- For a query the wedge marked, the replay now begins and ends a query of ours (`D3D11_QUERY_OCCLUSION`, pooled, at most
+  256) around the same boxes.
+- The engine's read of the mark answers with that count when the GPU has it (`GetData`, `DONOTFLUSH`, never waited for),
+  and with "visible" when it doesn't yet.
+- Umbra's boxes are drawn in the resolve, before the recorded tail, so they aren't replayed and stay "visible" as with 1.
+- 0 and 1 are unchanged; 1 is still the default.
+
+**The run.** Session `2026-12-04_17-16-27-wedge2` (local), development build `1fe742f9`+this change, on the fake headset:
+- John02's save 89, with the pawn 3 m from `BIOA_STA20_00_DSG` `BioInert_25` (the owner's spot by the hanar, from report
+  `2026-12-04-161738-LE1`'s interact lines);
+- a Quest 3's eyes replayed (`make-look-recording.py --eye-fovs -54,40,44,-55,-40,54,44,-55`, `replay.ps1 -Fovs`; the null
+  driver's symmetric eyes have no wedge);
+- a full head turn every 10 s;
+- the game held to 90 Hz (`mevr fpscap 90`: the null compositor otherwise runs at about 138 Hz);
+- 20 s probes in the order 1 / 0 / 2, two rounds.
+
+| otherEyeWedge | Render thread work, median / p90 ms | Draws a frame, median | GPU span ms |
+|---|---|---|---|
+| 1 | 7.00 / 9.80, 6.96 / 10.18 | 2994, 2974 | 6.54, 6.48 |
+| 0 | 6.95 / 9.39, 7.21 / 9.83 | 2899, 2900 | 6.33, 6.48 |
+| 2 | 7.02 / 10.09, 7.45 / 10.25 | 3015, 3026 | 6.50, 6.84 |
+
+**What the wedge does here.** The wedge marked about 10 queries a frame. Of those, the replay tested 3.7. Its own queries
+read 2.8 hidden and 0.9 shown, and none was ever not ready. The other ~6 a frame are Umbra's, still answered "visible".
+- So 2 removes about 30% of the forced objects.
+- Here the whole wedge costs about 85 draws a frame (3%), within the rounds' spread of render work.
+
+**The picture.** Paused, head held 35 degrees right, right eye, `perf-picture-diff.py`:
+- 1 against 2: no cell changed, the same as 1 against 1 and 2 against 2.
+- 1 against 0: 11 cells changed. A person at the right eye's edge is missing with the wedge off.
+
+So 2 hides only what the second eye's depth hides.
+
+**The Presidium's frame.**
+- At about 3000 draws the render thread sets the pace: 7.0 ms of work, p90 about 10 ms (about 1.8 µs a draw).
+- Its first eye's render takes 9.9 ms of wall time for 6.3 ms of work. That leaves about 3.6 ms waiting, with about 90
+  waiting occlusion reads a frame.
+- In the owner's own run the levers line read 8.3-8.8 ms a render (3500 draws). The owner's headset (a streamed Meta) runs
+  `earlyFrameWait = auto`'s late wait (`xrWaitFrame at Present ... a streamed Meta headset`); the fake headset runs the early
+  one. On the sequels the late wait put the GPU a whole period behind and made exactly these reads spin, and the early wait
+  halved the render thread (docs/systems/performance.md). ME1's streamed-Meta default still waits for the owner's Quest run.
+
+So the owner's CPU frame time in the Presidium is mostly the engine's own draws plus GPU waits that the late frame wait
+lengthens. It is not the wedge, and not work that can move to the GPU, which waits on the CPU here. The cheapest lever left
+to try is `earlyFrameWait = 1` in the owner's headset.
+
 ## Next
 
 0. **The wedge without its cost** (the owner, 2026-12-04: keep its benefit, lose the frame time). Instead of answering every
