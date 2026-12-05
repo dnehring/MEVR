@@ -5,6 +5,7 @@
 #include <ShlObj.h>
 
 #include <cstdio>
+#include <share.h>  // [MEVR] _SH_DENYWR
 #include <atomic>
 #include <mutex>
 #include <string>
@@ -104,33 +105,44 @@ void Line(const std::string& line) noexcept
     try
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        const std::wstring dir = BaseDir();
-        EnsureDir(dir);
-        const std::wstring path = LogPath();
+        // [MEVR] research/111: the folder resolved and the file opened once, as ME3's logger does (every line used to
+        // create the folder, look its attributes up twice and open and close the file, mostly on the render thread).
+        static std::wstring s_path;
+        static FILE* s_file = nullptr;
+        if (s_path.empty())
+        {
+            EnsureDir(BaseDir());
+            s_path = LogPath();
+        }
         // [MEVR] each launch starts a fresh MELE2VR_Log.txt and keeps the one before as MELE2VR_Log.prev.txt; a launch's
         // file past 32 MB moves there too (src/halcyon/MevrLogRotate.h, research/100 section 5).
         static mevr_log_rotate::SessionBudget s_budget;
         static bool s_opened = false;
         if (!s_opened || s_budget.Full())
         {
+            if (s_file != nullptr)
+            {
+                fclose(s_file);
+                s_file = nullptr;
+            }
             s_opened = true;
-            mevr_log_rotate::MoveToPrevious(path);
-            s_budget.Opened(mevr_log_rotate::FileBytes(path));
+            mevr_log_rotate::MoveToPrevious(s_path);
+            s_budget.Opened(mevr_log_rotate::FileBytes(s_path));
         }
-        FILE* file = nullptr;
-        if (_wfopen_s(&file, path.c_str(), L"ab") == 0 && file != nullptr)
+        if (s_file == nullptr) s_file = _wfsopen(s_path.c_str(), L"ab", _SH_DENYWR);
+        if (s_file != nullptr)
         {
             SYSTEMTIME st = {};
             GetLocalTime(&st);
-            const int written = fprintf_s(file,
+            const int written = fprintf_s(s_file,
                       "%04u-%02u-%02u %02u:%02u:%02u.%03u | %s\r\n",
                       st.wYear, st.wMonth, st.wDay,
                       st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
                       line.c_str());
-            fclose(file);
+            fflush(s_file);
             if (written > 0) s_budget.Wrote(static_cast<unsigned long long>(written));
         }
-        OutputDebugStringA((line + "\r\n").c_str());
+        if (IsDebuggerPresent()) OutputDebugStringA((line + "\r\n").c_str());
     }
     catch (...)
     {

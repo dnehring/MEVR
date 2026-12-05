@@ -306,20 +306,93 @@ So the owner's CPU frame time in the Presidium is mostly the engine's own draws 
 lengthens. It is not the wedge, and not work that can move to the GPU, which waits on the CPU here. The cheapest lever left
 to try is `earlyFrameWait = 1` in the owner's headset.
 
+## Every lever at the Presidium spot, and where the render thread's time goes (2026-12-04, 17:33-18:44)
+
+The owner's ask: treat the Presidium as an experiment and turn every lever, since the CPU budget is on a knife edge.
+
+**How.** The same spot, save, eyes and 90 Hz cap as the section above (John02's save 89, `mevr setloc 5984 -1859 298`,
+`--eye-fovs -54,40,44,-55,-40,54,44,-55`, `mevr fpscap 90`), a full head turn every 10 s. The lessons of the first two runs
+are part of the method:
+- **Pause the world** (`console.ps1 pause`; the replay still turns the view). In the first sweep, with the world moving,
+  the draws drifted 2400-3700 with the crowd and the head's direction (15 s probes over a 10 s turn), more than any lever
+  moved them. Probes are now 20 s, two whole turns.
+- **Deploy from a private copy of the build** (`fake-headset-session.ps1 -BuildDir <copy>`). In the second run another
+  session rebuilt the shared `build` tree at 17:58: its compilers slowed the probes, and the game hot-reloaded its mod
+  (generations 2 and 3), which also dropped `mevr fpscap`. Everything after that was discarded.
+- **Wait for a quiet machine before every probe** (no `cl`, `link` or `MSBuild`), and record the count after.
+- **Take the run lock by hand** (`run-lock.ps1 -Take`): `fake-headset-session.ps1` does not take it. A run started while
+  another session's ME3 run held it deployed into ME1's folder and then left it there; fixed in `716a169f` (the session
+  refuses while any trilogy game runs, and its restore no longer stops at a refused `fake-headset.ps1 -Off`).
+
+Sessions (local): `2026-12-04_17-33-12-lever-sweep` (moving world, 16 settings, two rounds),
+`2026-12-04_17-49-23-lever-confirm` (paused; round 1 kept until 17:57), `2026-12-04_18-21-25-lever-confirm2` (the clean
+run below), `2026-12-04_18-37-55-hostfix` (the host's own costs).
+
+**The clean run** (development build `ab0149b5`+working tree, render thread's work = "busy, without the XR waits", ms):
+
+| Configuration | Median, each probe | p90, each probe | Draws |
+|---|---|---|---|
+| base (owner's levers; BIOEngine.ini as shipped) | 6.06-6.64 over 10 probes (median 6.2) | 7.97-8.89 (median 8.6) | 2776-2897 |
+| `minScreenRadiusPx = 16` (owner has 4) | 5.94, 5.65 | 7.88, 7.17 | 2705, 2584 |
+| `umbraQueryWait = 0`, `ue3QueryWait = 0`, `otherEyeWedge = 2` | 6.17, 6.13 | 8.77, 8.91 | 2910, 2816 |
+| `scale set CompositeDynamicLights True` + `DetailMode 1` | 5.69, 5.93 | 7.69, 7.69 | 2596, 2658 |
+| all of the above | 5.38, 5.26 | 7.74, 6.93 | 2386, 2411 |
+
+The round-1 probes of the paused run that preceded the other session's build, and its uncapped second round (internally
+consistent), agree. Nothing else moved the render thread beyond base's spread: `DynamicLights False`, `SpeedTreeLeaves
+False`, `DynamicDecals`/`UnbatchedDecals False`, `Distortion`/`LensFlares False`, `FoliageDrawRadiusMultiplier 0.5`,
+`SkeletalMeshLODBias 1`, the query waits at 0, `otherEyeWedge = 2`, `pCoresOnly = 1`, `earlyFrameWait = 0` (the late wait:
+its GPU span halved, its render work did not change). The all-levers line is about 15% (0.9 ms median, 1.3 ms p90),
+mostly by fewer draws; every part of it but the wedge changes what is drawn.
+
+The picture check was too coarse to judge these: `perf-picture-diff.py`'s 10% cells, a still view 35 degrees right that
+faced a glass wall, and a view that drifted between the first two snapshots and the rest (the closing base differed from
+the opening one in 70/102 cells). Against the closing base: `minScreenRadiusPx` 16 and 8 and `DynamicLights False` changed
+no cell, `DetailMode 1` one. A busier view and a finer diff are needed before any of them is offered.
+
+**Where the render thread's time goes** (`sample-render-thread.ps1 -Seconds 20` at base, 11,038 samples over 11.1 ms frames;
+our frames resolved with the host's PDB by `resolve-native-symbols.py`, grouped by which of our functions is on the stack):
+
+| Part | Share of the samples | Of which our host's own code |
+|---|---|---|
+| the first eye: the engine's scene render (under `RenderLevers` `SceneRenderHook`) | 57.5% | 9.0% (the recorder's hooks and Halcyon's draw hooks) |
+| the second eye: `draw_replay::Replay` | 17.9% | 6.2% |
+| Present: the XR frame, copies, quads | 14.3% (mostly runtime waits) | 1.4% |
+| the engine with no host frame (waiting for the game thread, held to 90 Hz) | 10.0% | |
+
+Our host's own code is about 17% of the render thread's samples, about 1.8 ms a frame: the largest piece that doesn't change
+the picture. Its hottest lines are the recorder's resource set (`Hold`, 2.8%) and stream growth (`Reserve`, 1.2%), and the
+replay's own loop (`Issue`, `Replay`, 3.3%). A further 3.7% of the first eye is `VCRUNTIME140` copies (the recorder's).
+
+**Two attempts at that cost** (session `hostfix`, base eight times):
+- Halcyon's ME1 logger resolved its folder for every line: three `CreateDirectoryW` and three `GetFileAttributesW` per
+  line, mostly on the render thread, at about one line every 16 frames. It now resolves it once and calls
+  `OutputDebugStringA` only under a debugger (`src/halcyon/le1/logger.cpp`, `[MEVR]`). Its samples fell from 1.06% to
+  0.04%. ME2's logger also opened and closed the file per line; it now keeps it open like ME3's (`src/halcyon/le2/logger.cpp`).
+- `Hold` with a multiplicative hash and a 1024-entry cache of this frame's sightings got worse (3.3%): the hash scattered
+  the lookups over the 256 KB index and lost the locality `p >> 4` had, and the cache missed too often. Reverted.
+
+Base with the logger fix: 5.84-6.60 (median 6.1), p90 8.0-9.1 (median 8.5): the same as before within the spread. That's
+expected for a cost paid only on the frames that log.
+
+**What this says about the owner's 12 ms.** At this spot the fake headset's render thread works 6.2 ms for about 2850 draws,
+and fpsVR's CPU frame time (`poses -> submit, wall`) reads 11.0 ms. With the early wait it counts the wait for the game
+thread, so it bounds the work rather than measuring it. The owner's own run read 8.3-8.8 ms a render at 3500 draws with
+the world moving and the late wait. The game-setting levers above buy at most 15%, so the knife edge is the engine's draw
+count, plus our own 1.8 ms. The next real gain is in the recorder and the replay (fewer calls recorded, no per-call hashing,
+no copies the replay doesn't read), not in the game's settings.
+
 ## Next
 
-0. **The wedge without its cost** (the owner, 2026-12-04: keep its benefit, lose the frame time). Instead of answering every
-   wedge-only box as visible, test those boxes for real against the second eye:
-   - draw the marked boxes again with the replayed eye's matrix against the replayed eye's own depth, as GPU occlusion
-     queries;
-   - read the results on the next frame. A box with no result yet stays visible, so nothing appears late at the right eye's
-     edge.
-
-   This costs a few dozen box draws instead of 14-15 objects. Until then, `[Performance.LE1] otherEyeWedge = 0` is the
-   owner's switch; a default change needs the owner's yes.
-
-1. The owner's headset (notes/headset-checklist.md section 6): head turns at Chora's Den and on the Normandy with
+0. **The owner's calls** (2026-12-04): `otherEyeWedge = 2` as the default (built in `ab0149b5`, the same picture as 1, about
+   30% fewer forced objects); `minScreenRadiusPx` and the two engine settings above once a finer picture check says what
+   they cost; one headset check of `earlyFrameWait = 1` (the fake headset can't show the late wait's query spin).
+1. **The recorder's and the replay's own cost** (about 1.8 ms a frame at the Presidium, section above): measure how many
+   calls `Hold` sees per frame and how many are first sightings (`gHeldTotal`; line 642's samples suggest churn), drop the
+   holds and copies the replay never reads, and grow the stream without zero-filling (`Reserve`). Keep `p >> 4`'s
+   locality in any new index.
+2. The owner's headset (notes/headset-checklist.md section 6): head turns at Chora's Den and on the Normandy with
    `gameplayExactTag` 1, then 0 and back; and `Select-String MEVR-TAGDEPTH` in `%LOCALAPPDATA%\MELEVR\MELEVR_Log.txt` for the
    headset's real split at 90 Hz. If 1 shakes where 0 doesn't, the arm is not the drawn pose in some case the fake headset
    doesn't reach: the log's lines from that session say which.
-2. A quiet-machine timing of the hair cache at the club (the game thread against 4.54 ms).
+3. A quiet-machine timing of the hair cache at the club (the game thread against 4.54 ms).

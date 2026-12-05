@@ -393,15 +393,20 @@ void LogLine(const std::string& message) noexcept
         const std::string line = Timestamp() + " | " + message;
 
         std::lock_guard<std::mutex> lock(LogMutex());
-        DebugLine(line);
+        // [MEVR] research/111: without a debugger OutputDebugStringA is a kernel round trip for nobody, and the folder was
+        // resolved for every line (three CreateDirectoryW and three GetFileAttributesW, mostly on the render thread: a
+        // hitch on each frame that logs). Resolved once, as ME3's logger does.
+        if (IsDebuggerPresent()) DebugLine(line);
 
-        const std::wstring folderPath = GetLogFolderPath();
-        if (!EnsureDirectoryExists(folderPath))
+        static const std::wstring folderPath = GetLogFolderPath();
+        static const bool folderOk = EnsureDirectoryExists(folderPath);
+        if (!folderOk)
         {
             return;
         }
 
-        AppendLineToFile(GetLogFilePath(), line);
+        static const std::wstring filePath = JoinPath(folderPath, kLogFileName);
+        AppendLineToFile(filePath, line);
     }
     catch (...)
     {
