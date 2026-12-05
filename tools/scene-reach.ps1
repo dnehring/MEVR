@@ -284,14 +284,19 @@ function Ensure-BodyBase {
     if (& $known $s) { $script:BodyBase = 'known'; return }
     if ($s -notmatch '"on": true') { $script:BodyBase = 'off'; return }
     Write-Host "body base: not learned yet: holster and stand: $(Console-Line 'mevr omni holster')"
-    $deadline = (Get-Date).AddSeconds(12)
+    # The base is learned only while the body is driven, and the fake headset has no controllers until a replay gives it some
+    # (conversation-walk's own starts later): tracked hands held still at the chest for the wait ("not driving", 2026-12-05).
+    $stand = Join-Path $MevrDataDir 'scene-reach-stand.mevrrec'
+    $made = & python -I (Join-Path $tools 'make-walk-recording.py') $stand --plan 'stand:30' --hands chest 2>&1
+    if ($LASTEXITCODE -eq 0) { $null = Write-MevrRequest 'replay.request' ($stand + ' inputs=1') } else { Write-Host "body base: no stand recording: $made" }
+    $deadline = (Get-Date).AddSeconds(15)
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 1
         $s = Console-Line 'mevr body base status'
         if (& $known $s) { Write-Host 'body base: learned'; $script:BodyBase = 'learned'; return }
     }
     $why = if ($s -match '"why": "([^"]*)"') { $Matches[1] } else { $s }
-    Write-Host "body base: still not learned after 12 s ($why)"
+    Write-Host "body base: still not learned after 15 s ($why)"
     $script:BodyBase = "not learned: $why"
 }
 
