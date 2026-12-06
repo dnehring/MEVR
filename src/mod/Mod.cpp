@@ -129,6 +129,7 @@
 #include "core/vr/ConversationWorld.hpp"
 #include "game/PowerWheel.hpp"
 #include "game/SequelCooldowns.hpp"
+#include "game/BioticGod.hpp"
 #include "game/Spectator.hpp"
 #include "game/SquadAck.hpp"
 #include "game/SquadContext.hpp"
@@ -539,6 +540,7 @@ void TryInstallScriptHooks() {
     gTraversalOn = game::traversal::TryStartup();  // shared traversal lifecycle with separate LE2/LE3 native admission
     game::power_wheel::TryStartup();  // the bolt from the hand: BioPawn.ReleasePower's timing (research/55 section 9)
     game::sequel_cooldowns::TryStartup();  // individual cooldowns on ME2/ME3 (research/107: ME3's bracket, before the hook)
+    game::biotic_god::TryStartup();  // "I am a biotic god" mode (research/120): its aim-error handler after Sights' (registered later)
     if (!gHandAimAvailable) {
         log::Warn("hand aim: BioPlayerController.GetAdjustedAimFor not found; hand aim unavailable");
     }
@@ -1696,6 +1698,7 @@ void PublishStatus() {
         full += ", \"knockdown\": " + game::knockdown::SnapshotJson();
         full += ", \"hitReaction\": " + game::hit_reaction::SnapshotJson();
         full += ", \"powerVfx\": " + game::power_vfx::StatusJson();  // research/86 section 9.7
+        full += ", \"bioticGod\": " + game::biotic_god::StatusJson();  // research/120
         full += ", \"powerArc\": " + game::power_arc::StatusJson();  // research/86 section 10.10
 #if defined(MEVR_GAME_LE3)
         full += ", \"mountedGun\": " + game::mounted_gun::StatusJson();  // research/le3-mounted-guns.md
@@ -2214,6 +2217,10 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         if (game::sequel_cooldowns::WantsScriptHook()) {
             EnsureCallFunctionHook();  // ME3's individual cooldowns narrow the game's SetSharedCooldown in the script hook (research/107)
         }
+        if (game::biotic_god::WantsScriptHook()) {
+            EnsureCallFunctionHook();  // the biotic god mode's aim error and ME1's Barrier come through script calls (research/120)
+        }
+        game::biotic_god::Tick();  // after the cooldown module's bits, so ME2's individual timers are the ones sped
         game::power_wheel::Tick(deltaSeconds, PowerWheelLink());
         {
             // The arm's shell drawn while `mevr armfx shell on` (test only, research/106 section 9): our renderer's dots go only to a
@@ -2566,6 +2573,7 @@ MEVR_MOD_API void MevrModShutdown() {
     gConversationHooksTried = gConversationHooked = false;
     game::power_wheel::Shutdown(PowerWheelLink());  // the host's wheel closed
     game::sequel_cooldowns::Shutdown(exiting);  // ME2's cleared bits set back (game thread: the host unloads the mod from its tick)
+    game::biotic_god::Shutdown(exiting);  // every value the mode changed put back (research/120)
     game::galaxy_map::Shutdown(GalaxyMapLink(), exiting);  // the host forgets the hologram; the window's captures go
     if (gHost != nullptr && MEVR_HOST_HAS(setSpectator) && gHost->setSpectator != nullptr) {
         gHost->setSpectator(nullptr);  // the desktop window gets Halcyon's mirror back (the host also forgets on unload)

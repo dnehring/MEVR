@@ -590,6 +590,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/ScriptedCover.cpp
     src/core/vr/ScriptedCover.hpp
     src/core/vr/CooldownSharing.hpp
+    src/core/vr/BioticGod.cpp
+    src/core/vr/BioticGod.hpp
     src/core/vr/SquadStanding.cpp
     src/core/vr/SquadStanding.hpp
     src/core/vr/SquadMenu.cpp
@@ -898,6 +900,8 @@ set(MEVR_MOD_SOURCES
     src/game/ZoomedShots.hpp
     src/game/SequelCooldowns.cpp
     src/game/SequelCooldowns.hpp
+    src/game/BioticGod.cpp
+    src/game/BioticGod.hpp
     src/game/SkeletonProbe.cpp
     src/game/SkeletonProbe.hpp
     src/game/SquadWeapons.cpp
@@ -1900,6 +1904,8 @@ if (MEVR_BUILD_TESTS)
         tests/ScriptedCoverTests.cpp
         src/core/vr/ScriptedCover.cpp
         tests/CooldownSharingTests.cpp
+        tests/BioticGodTests.cpp
+        src/core/vr/BioticGod.cpp
         tests/PerformanceModesTests.cpp
         tests/QuestPacingTests.cpp
         src/core/vr/GuiEvents.cpp

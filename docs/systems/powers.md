@@ -197,6 +197,39 @@ individual cooldowns below) and wraps the arm in its energy (points
   length again. Not seen: a reset, a refund, Tech Armor's or Cloak's own call (the armor never applied from the console's chest
   gesture), the headset.
 
+## "I am a biotic god" mode
+
+Off by default, the same on ME1, ME2 and ME3, the player only (research/120, `src/core/vr/BioticGod`, `src/game/BioticGod`; the
+owner, 2026-12-05). The switch: the main menu's Controls > Combat > **I am a biotic god**, `[BioticGod] on = 1`, or `mevr bioticgod
+on` (this session). It applies four effects, each one `vr::biotic_god::Effect` with a per-game adapter, every value put back when the
+mode goes off, at a level change and at the mod's unload:
+
+- **Cooldowns:** the player's biotic powers recharge `cooldownSpeed` (4) times as fast: each tick the mode takes (speed - 1) more of
+  what the game counted down (ME1 `BioPower.m_fCooldownRemaining`; ME2 the power's own BioPower with individual cooldowns on; ME3
+  `CurrentCooldownTime`). Biotic by the game's own category (EBioCapMode BIOTICS), the power wheel's table where the game gives none,
+  `extraPowers` / `excludePowers` over both. ME2's Dominate is COMBAT (not sped unless listed).
+- **Aim error:** the held weapon's aim error times `aimErrorScale` (0) for the kinds in `weapons` (pistol, shotgun), after
+  game/Sights' rewrite of the same function.
+- **Pellets:** a held shotgun's PelletSpread times `pelletSpreadScale` (0.5), back when it's put away.
+- **Barrier:** times `barrierScale` (3): ME1 KF_Barrier's shield amount, ME2 the Barrier's ShieldValue, ME3 its damage reduction
+  (capped at `barrierReductionMax`, 0.9). A Barrier already up keeps what it was cast with.
+
+| Key (`[BioticGod]`) | Default | Range |
+|---|---|---|
+| `on` | 0 | 0, 1 |
+| `cooldownSpeed` | 4 | 1..20 |
+| `aimErrorScale` | 0 | 0..1 |
+| `pelletSpreadScale` | 0.5 | 0..1 |
+| `barrierScale` | 3 | 1..10 |
+| `barrierReductionMax` | 0.9 | 0.15..0.95 (ME3) |
+| `weapons` | pistol, shotgun | pistol, shotgun, rifle, sniper, smg, none |
+| `extraPowers`, `excludePowers` | none | power names or classes |
+
+Re-read once a second; clamped; logged once per change as `biotic god: on 1, cooldownSpeed 4, ...`. Console: `mevr bioticgod
+[status|on|off|set <key> <value>|clear|help]` (on/off/set are session overrides; status lists each power's verdict and each
+effect's counts). Snapshot: `"mod"."bioticGod"`. Adding an effect (one `Effect` + one `Slot` row per game, a `NumberKey` for its
+value) or a game (an `#elif` per adapter): research/120 section 6.
+
 ## ME2's Biotic Charge: why it refused, and the hit on arrival
 
 `game/BioticCharge` (LE2 only; ME1 has no Charge, ME3's is `game/Le3Powers`; research/86 section 9.10 point 5, research/88

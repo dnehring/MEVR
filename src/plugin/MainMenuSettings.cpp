@@ -459,6 +459,7 @@ void Settings::Read(menu::Values& v) {
     // Features on by default with no row until 2026-11-04 (the release checklist's file-only list): the mod's defaults are on.
     flag("fingers", ini.Num("Hands", "fingers", 1.0f) != 0.0f);
     flag("vent", ini.Num("Vent", "enabled", 1.0f) != 0.0f);
+    flag("biotic_god", ini.Num("BioticGod", "on", 0.0f) != 0.0f);  // the mod re-reads it each second (game/BioticGod, research/120)
     flag("mako_controls", ini.Num("Mako", "controls", 1.0f) != 0.0f);
     // The Hammerhead drives from the game's chase camera by default (the owner, 2026-11-28: "vehicles may need to default to
     // 3rd person driving (mako excluded)"; its cockpit not yet tried in a headset): the cockpit is this row's choice.
@@ -1152,6 +1153,8 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         Put("Hands", "fingers", onOff("fingers"), true);
     } else if (key == "vent") {
         Put("Vent", "enabled", onOff("vent"), true);
+    } else if (key == "biotic_god") {
+        Put("BioticGod", "on", onOff("biotic_god"), true);
     } else if (key == "mako_controls") {
         Put("Mako", "controls", onOff("mako_controls"), true);
     } else if (key == "hh_cockpit") {

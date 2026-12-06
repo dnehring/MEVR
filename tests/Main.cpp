@@ -12739,6 +12739,7 @@ int RunVrCoverTests();
 int RunScriptedCoverTests();
 // tests/CooldownSharingTests.cpp: ME3's narrowed SetSharedCooldown, individual cooldowns (core/vr/CooldownSharing, research/107).
 int RunCooldownSharingTests();
+int RunBioticGodTests();
 int RunSquadPhrasingTests();
 int RunVoiceTests();
 int RunCockpitPanelTests();
@@ -13021,6 +13022,7 @@ int main() {
     gFailures += RunVrCoverTests();
     gFailures += RunScriptedCoverTests();
     gFailures += RunCooldownSharingTests();
+    gFailures += RunBioticGodTests();
     gFailures += RunSquadPhrasingTests();
     gFailures += RunVoiceTests();
     gFailures += RunCockpitPanelTests();
