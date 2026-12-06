@@ -414,6 +414,10 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   docs/systems/conversations-world.md "The director's placement is kept"): Wilson is at the door from the start and stays there
   (no teleport, no walk up), Jacob with you as before, and Miranda's shot hits Wilson where he stands (he falls there). Seen on
   the fake headset in the scene check (2 plays and the baseline's); is the scene's composition right from where you stand, and is Wilson's door place close enough to the door?
+- [ ] 2026-12-06 ME2/ME3, far squadmates walk in while talking (off by default: `mevr convo squad talkwalk on`; docs/systems/
+  conversations-world.md "Far squadmates walk in while talking"): Jacob's intro on Lazarus from far away; does he walking toward
+  you while his lines play read as natural (no hand gestures during the walk: the game's tree can't), is 1.8 m the right place to
+  stop, and does a squadmate put behind you out of sight then walking up beside you ever feel like a pop? Its default needs your yes.
 - [ ] 2026-12-03 ME2, Jacob on Lazarus, first person (session: First person dialogue fine-tuning; research/le2-conversations-
   in-world.md section 20.1a): does Jacob keep the light he had on foot all through the talk, no cyan cast and no bright rim that
   jumps at each new line? A/B: `[Cinematics] worldLighting = 1` (the director's). Claude checks a snapshot pair across a cut first.

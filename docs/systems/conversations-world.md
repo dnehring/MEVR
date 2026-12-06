@@ -260,7 +260,26 @@ a lane brief. This file is the long form behind it.
   circle's end line counts `N kept at the director's mark`. The scene ledger lists the candidates (`tools/scene-ledger.py`
   `directorKept`: a non-party hench_ person of the scene; ME2 30 scenes, Joker 15, EDI 12, Liara 4, Morinth 2, of which only those
   where the person is in the squad at runtime are the rule's; ME3 none); the predictor's `kept` person stays where it stands. A walker that falls in a walk (its head under 0.2 m above its
-  place) ends the walk where it lies (`fell`), the precise step stopped too (`Engine.Controller.StopLatentExecution`). **Stances from above** (research/69 "Stances from
+  place) ends the walk where it lies (`fell`), the precise step stopped too (`Engine.Controller.StopLatentExecution`).
+  **Far squadmates walk in while talking, and catch up out of sight** (the owner, 2026-12-06: "Jacob would talk wherever he was
+  standing, even if I was far away. The ideal state is that he'd walk towards his ideal state while talking", and a squadmate
+  30 m behind, out of view, may be put close behind the player for the scene; sequels only, `[Cinematics] worldSquadTalkWalk`
+  0 by default, `mevr convo squad talkwalk on|off|auto`): a squadmate of the party (never one lent to the squad: the director's
+  placement above) the conversation is with, farther than `worldSquadTalkWalkFarM` (3) from the eyes, walks to
+  `worldSquadTalkWalkToM` (1.8) from them on its own bearing while its lines play (the conversation never waits; a walk-in
+  opening: halfway, the marker asks the player to walk too), and the circle forms round where it will stand (walk kind
+  `talkwalk`). Beyond walking range (`worldCircleMaxWalkM`) and out of the player's sight (the view's cone, `OutOfSight`, and a
+  line of sight), a squadmate the conversation, the circle or the squad's formation needs is put `worldSquadCatchUpM` (2.5) from
+  him, behind him (120 degrees or more off his facing), on the side it will walk to, with floor under it, unseen, in his room and
+  with a clear way on, then walks in (kind `catchup`; under an opening's dip the formation's squadmate is put at its place). In
+  his sight beyond walking range it stays (nobody vanishes in view). The player is never moved. Core rule `cw::DecideSquadReach`,
+  `TalkWalkPlace`, `CatchUpCandidates`, `CatchUpJoinPlace` (unit-tested); `game/SequelCircle.inc` FormSequelCircle (the owner),
+  StepCircle (a speaker), GatherSquad (the formation). A run's lever: `mevr convo squad talkwalk range <m>|auto` (the catch-up's
+  walking range). ME2's hench AnimTree plays line gestures or locomotion, never both (the `Actions` node's `Posture` and
+  `Gestures` children; the one per-bone blend from `LowerBack` carries powers): a walker gestures once it arrives; gestures over
+  the walk would need a seam in the tree (not built). Logs `conversation world: circle: <who> (the squadmate you talk to) is N m
+  away (worldSquadTalkWalk): it walks to N m from you while it talks`, `conversation world: squad: <who> was N m away, beyond
+  walking range and out of your sight: put out of your sight N m from you`; the circle's end line counts them. **Stances from above** (research/69 "Stances from
   above"; the owner: judge conversations from a top view): `mevr convo stance [tag]` (or `mevr convo stances on`,
   `worldStances = 1`: after the opening, each walk, the end) writes everyone's place, facing, gaze, walk, held place, the circle,
   the boundary and a ray scan of walls and furniture to `%LOCALAPPDATA%\MEVR\stances`; `tools/conversation-stance.py` draws a sheet
