@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Match the exposed collar window and refine its existing tangent-space relief."""
 
 import argparse

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Render one offline SDR eye using the pinned dlssnr-pytorch full-eye reference."""
 import argparse
 import configparser

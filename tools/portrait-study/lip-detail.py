@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Enhance existing lip microrelief within a feathered UV mask."""
 
 import argparse

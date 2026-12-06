@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Fade broad donor color near the face's upper UV edge while retaining pore detail."""
 
 import argparse

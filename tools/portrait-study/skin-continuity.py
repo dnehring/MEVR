@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Extend an accepted face tone onto exposed skin in companion texture atlases."""
 
 import argparse

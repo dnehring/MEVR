@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Export a timed MP4 from one or more direct stereo SR walking recordings."""
 import argparse
 import csv

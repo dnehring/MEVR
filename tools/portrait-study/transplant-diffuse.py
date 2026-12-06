@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Transfer a finished face diffuse between certified matching UV layouts."""
 
 import argparse

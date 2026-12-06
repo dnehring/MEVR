@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 arm,input,output,mode,eye_pairs,duration_s,max_excursion_uu,max_sample_gap_ms,prewalk_timing_batches,eye_copy_ms,stationary_change_left,stationary_change_right
 quality,1440,2160,Quality,240,14.937,667.6,63,5,1.817,0.248,0.249
 performance,1080,2160,Performance,240,14.937,694.9,63,5,1.997,0.52,0.525

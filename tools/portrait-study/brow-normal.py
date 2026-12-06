@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Add subtle eyebrow relief to a face's existing tangent-space normal map."""
 
 import argparse

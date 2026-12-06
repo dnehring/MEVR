@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Scale selected packed specular channels within a supplied skin mask."""
 
 import argparse
