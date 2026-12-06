@@ -2489,8 +2489,12 @@ std::string HandsJson() {
     if (!h) {
         return "null";
     }
+    // `heldOffM`: how far hand contact held the drawn hand off its goal (a wall, a person), so the scene audit does not read a hand
+    // stopped at a wall as the body away from the player (veetor_door 2026-12-06: the right hand held 0.35 m at a door's wall).
+    std::array<double, 2> const held = hand_contact::HeldOffM();
     auto side = [&](int s) {
-        return h->valid[s] ? std::format("{{\"fromGripM\": {:.2f}, \"inView\": {}}}", h->fromGripM[s], h->inView[s] ? "true" : "false")
+        return h->valid[s] ? std::format("{{\"fromGripM\": {:.2f}, \"inView\": {}, \"heldOffM\": {:.2f}}}", h->fromGripM[s],
+                                 h->inView[s] ? "true" : "false", held[static_cast<std::size_t>(s)])
                            : std::string("null");
     };
     // For the scene audit's authored-motion rule (research/76 section 3.4): the drawn chest (the top of the spine) in the drawn head

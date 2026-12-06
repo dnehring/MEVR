@@ -297,6 +297,15 @@ held = [with_hands(record(t, 'moment', 0.0, [], opening='moment'), 0.07, 0.08) f
 check('hands-off-controllers' not in rules(held), 'hands on the controllers are no finding')
 check('hands-off-controllers' not in rules([record(t, 'moment', 0.0, [], opening='moment') for t in (0.0, 1.5, 3.0, 4.5)]),
       'records without the measure are not judged')
+# A hand hand contact held off its goal stands at a wall by design (`heldOffM`, 2026-12-06: veetor_door's right hand held 0.35 m at
+# the door's wall, 0.36 m from its controller): only the rest of its gap counts.
+at_wall = [with_hands(record(t, 'line', 0.0, []), 0.06, 0.36) for t in (0.0, 2.0, 4.0, 6.0)]
+for st in at_wall:
+    st['player']['hands']['right']['heldOffM'] = 0.35
+check('hands-off-controllers' not in rules(at_wall), 'a hand held off at a wall by hand contact is no hands-off-controllers')
+for st in at_wall:
+    st['player']['hands']['right']['heldOffM'] = 0.05
+check('hands-off-controllers' in rules(at_wall), 'a hand held 0.05 m but 0.36 m off is still hands-off-controllers')
 lb_base = {'test_dlg': sa.numbers(left_behind)}
 check(any('hands-off-controllers again' in w for _, w in sa.compare(lb_base, {'test_dlg': sa.numbers(left_behind)})),
       'hands-off-controllers in the baseline still fails')

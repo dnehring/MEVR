@@ -892,6 +892,17 @@ std::string Command(std::string const& args) {
     return "mevr contact [on|off|auto|people | gun|walls|otherhand|shapes on|off|auto]";
 }
 
+std::array<double, 2> HeldOffM() {
+    std::array<double, 2> out{};
+    if (auto const sample = engine::bone_pose::LatestContact()) {
+        for (int side : {0, 1}) {
+            auto const& h = sample->hands[side];
+            if (h.touching && h.handRadius > 0.0) out[side] = h.moved * gSettings.handRadiusM / h.handRadius;
+        }
+    }
+    return out;
+}
+
 std::string StatusJson() {
     std::string out = std::format("{{\"on\": {}, \"status\": \"{}\", \"people\": {}, \"capsules\": {}, \"touching\": [{}, {}], \"touches\": {}",
         gSettings.on ? "true" : "false", gStatus, gPeople.size(), gLastCapsules, gTouching[0] ? "true" : "false",

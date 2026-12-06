@@ -35,6 +35,7 @@
 #include "game/ConversationWalk.hpp"
 #include "game/GalaxyDump.hpp"
 #include "game/HandCalibration.hpp"
+#include "game/HandContact.hpp"
 #include "game/Player.hpp"
 #include "game/SceneAction.hpp"
 #include "game/SceneLighting.hpp"
@@ -4261,7 +4262,9 @@ void StepAudit(ue3::Object* speaker, ue3::Object* listener) {
         a.armDrivenS += dt;
         if (auto const hands = arm_ik::MeasureHands(); hands && hands->valid[0] && hands->valid[1]) {
             a.handsSampledS += dt;
-            double const off = std::max(hands->fromGripM[0], hands->fromGripM[1]);
+            // A hand hand contact held off its goal stands at a wall or a person by design: only the rest of its gap counts.
+            std::array<double, 2> const held = hand_contact::HeldOffM();
+            double const off = std::max(std::max(0.0, hands->fromGripM[0] - held[0]), std::max(0.0, hands->fromGripM[1] - held[1]));
             a.handsOffMaxM = std::max(a.handsOffMaxM, off);
             if (off >= 0.3) {
                 a.handsOffS += dt;

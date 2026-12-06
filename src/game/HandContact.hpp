@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <array>
 #include <string>
 
 namespace mevr::engine::bone_pose {
@@ -71,6 +72,9 @@ void Tick(double deltaSeconds, Haptics const& haptics);
 // `mevr contact [on|off|auto|people]`.
 std::string Command(std::string const& args);
 std::string StatusJson();
+// How far the writer's last contact held each drawn hand (0 left, 1 right) off its goal, metres (0 when it touches nothing): the
+// stance record's `heldOffM`, so the scene audit tells a hand stopped at a wall from a body away from the player (2026-12-06).
+std::array<double, 2> HeldOffM();
 void LogStats();
 void Shutdown();
 

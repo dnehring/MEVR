@@ -265,7 +265,9 @@ def hands_off(st):
     sides = [hands.get('left'), hands.get('right')]
     if not all(isinstance(h, dict) and h.get('fromGripM') is not None for h in sides):
         return None
-    return max(h['fromGripM'] for h in sides)
+    # A hand that hand contact held off its goal (`heldOffM`, records since 2026-12-06) stands at a wall or a person by design, as
+    # far as it was held: only the rest of its gap counts (veetor_door: the right hand held 0.35 m at the door's wall, 0.36 m off).
+    return max(max(0.0, h['fromGripM'] - (h.get('heldOffM') or 0.0)) for h in sides)
 
 
 def judges_gap(st, moment):
