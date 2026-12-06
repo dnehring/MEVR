@@ -46,6 +46,14 @@ double Clip::TravelPerLoop() const {
     return std::hypot(d.x, d.y);
 }
 
+double Clip::TravelDirection() const {
+    if (loopEnd <= loopStart || loopEnd >= static_cast<int>(clip.size())) {
+        return 0.0;
+    }
+    Vec3 const d = clip[static_cast<std::size_t>(loopEnd)].root - clip[static_cast<std::size_t>(loopStart)].root;
+    return std::hypot(d.x, d.y) > 1e-6 ? std::atan2(d.y, d.x) : 0.0;
+}
+
 std::optional<Clip> Load(json::Value const& file, std::string* error) {
     if (file.String("format") != "mevr-clip" || file.Number("version") != 1.0) {
         Fail(error, "not a mevr-clip version 1");
@@ -104,12 +112,47 @@ std::optional<Clip> Load(json::Value const& file, std::string* error) {
             c.loopStart = start;
             c.loopEnd = end;
         }
+        if (json::Value const& turn = loop.Get("turn"); turn.IsObject()) {
+            double const radius = std::abs(turn.Number("radiusUnits", 0.0));
+            if (radius > 1.0) {
+                c.turnRadiusUnits = turn.String("side") == "right" ? -radius : radius;
+            }
+        }
+        if (json::Value const& feet = loop.Get("footfall"); feet.IsObject()) {
+            double const left = feet.Number("left", -1.0);
+            int const cycles = static_cast<int>(feet.Number("cycles", 1.0));
+            if (left >= 0.0 && cycles >= 1 && cycles <= 8) {
+                c.leftStanceFrame = left;
+                c.cycles = cycles;
+            }
+        }
     }
     if (c.loopEnd <= c.loopStart) {
         Fail(error, "the clip is too short to play");
         return std::nullopt;
     }
     return c;
+}
+
+double GaitPhase(Clip const& c, double seconds) {
+    int const span = c.loopEnd - c.loopStart;
+    if (!c.HasPhase() || span <= 0 || !std::isfinite(seconds)) {
+        return 0.0;
+    }
+    double const cycleFrames = static_cast<double>(span) / c.cycles;
+    double const phase = std::fmod((seconds * c.fps - c.leftStanceFrame) / cycleFrames, 1.0);
+    return phase < 0.0 ? phase + 1.0 : phase;
+}
+
+double SecondsAtPhase(Clip const& c, double phase) {
+    int const span = c.loopEnd - c.loopStart;
+    if (!c.HasPhase() || span <= 0 || !(c.fps > 0.0) || !std::isfinite(phase)) {
+        return 0.0;
+    }
+    double const cycleFrames = static_cast<double>(span) / c.cycles;
+    double p = std::fmod(phase, 1.0);
+    if (p < 0.0) p += 1.0;
+    return std::fmod(c.leftStanceFrame + p * cycleFrames, cycleFrames) / c.fps;
 }
 
 Sample At(Clip const& c, double seconds) {

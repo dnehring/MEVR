@@ -73,6 +73,7 @@
 #include "game/GamepadMapping.hpp"
 #include "game/GunKick.hpp"
 #include "game/AnimDriver.hpp"
+#include "game/SquadGaze.hpp"
 #include "game/DanceStage.hpp"
 #include "game/Hair.hpp"
 #include "game/GunHand.hpp"
@@ -1694,6 +1695,7 @@ void PublishStatus() {
         full += ", \"bodyBase\": " + game::body_base::StatusJson();
         full += ", \"hair\": " + game::hair::StatusJson();
         full += ", \"animDriver\": " + game::anim_driver::StatusJson();
+        full += ", \"squadGaze\": " + game::squad_gaze::StatusJson();
         full += ", \"conversationExit\": " + game::conversation_exit::StatusJson();
         full += ", \"knockdown\": " + game::knockdown::SnapshotJson();
         full += ", \"hitReaction\": " + game::hit_reaction::SnapshotJson();
@@ -2207,6 +2209,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         }
         game::hair::Tick(deltaSeconds);
         game::anim_driver::Tick(deltaSeconds);
+        game::squad_gaze::Tick(deltaSeconds);  // the squad's idle looks (core/vr/SquadGaze)
         game::dance_stage::Tick(deltaSeconds);
 #if defined(MEVR_GAME_LE2)
         if(game::firewalker_crew::Tick()) EnsureBonePoseHook();
@@ -2624,6 +2627,7 @@ MEVR_MOD_API void MevrModShutdown() {
     game::hand_contact::Shutdown();
     game::gun_hand::Shutdown({GunHandPublisher(gHost)});
     game::anim_driver::Shutdown();
+    game::squad_gaze::Shutdown();
     game::dance_stage::Shutdown();
 #if defined(MEVR_GAME_LE2)
     game::firewalker_crew::Shutdown();

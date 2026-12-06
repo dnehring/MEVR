@@ -1213,6 +1213,14 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   the eye and the frames. Say also whether the shimmer is there with the scene on the 3D screen (the shipped default; the
   world is `[Cinematics] conversations = world`).
 
+### The squad's idle looks and the squad's holster (session: Miranda posture, branch claude/miranda-posture-mass-effect-5a0daf, 2026-12-05; docs/systems/squad.md "The squad's idle looks")
+- [ ] ME2, on foot with the squad, no enemies: holster your gun at the hip or shoulder. Does the squad put theirs away, and how
+  long after? On the fake headset (`mevr weapon away`, Freedom's Progress) Jacob kept his pistol up for 90 s and the game held the
+  henchmen's heads forward (their look-at at rank 99999, no target). Say whether that happens in the headset too.
+- [ ] With the squad at ease, `mevr gaze on` (or `[Squad] idleGaze = 1`): do Miranda and Jacob glance about (at you, at each
+  other, round the room), and look back when you look at one of them for a second? Too often, too rarely, too far? Off by
+  default until your yes.
+
 ### The stock on the shoulder (the owner, 2026-12-02: ME1's sniper rifle "would almost go to my chest" aiming left; docs/systems/weapons.md "The shouldered stock")
 - [ ] ME1, the sniper rifle, then the assault rifle and shotgun: shoulder it with both hands, keep the body still and sweep
   slowly from the right to the far left and back. The stock stays on the right shoulder and the gun pivots there toward the

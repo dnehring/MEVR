@@ -436,12 +436,16 @@ set(MEVR_MOD_SOURCES
     src/core/ik/HandMirror.cpp
     src/core/ik/HandMirror.hpp
     src/core/ik/Clip.cpp
+    src/core/ik/Locomotion.cpp
+    src/core/ik/Stance.cpp
     src/core/ik/BodySpheres.cpp
     src/core/ik/BodyStandIn.cpp
     src/core/ik/BodyStandIn.hpp
     src/core/ik/ClubBoost.cpp
     src/core/ik/ClubBoost.hpp
     src/core/ik/Clip.hpp
+    src/core/ik/Locomotion.hpp
+    src/core/ik/Stance.hpp
     src/core/ik/HairChain.cpp
     src/core/ik/HairChain.hpp
     src/core/ik/Jiggle.cpp
@@ -594,6 +598,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/BioticGod.hpp
     src/core/vr/SquadStanding.cpp
     src/core/vr/SquadStanding.hpp
+    src/core/vr/SquadGaze.cpp
+    src/core/vr/SquadGaze.hpp
     src/core/vr/SquadMenu.cpp
     src/core/vr/SquadMenu.hpp
     src/core/vr/TestRequest.cpp
@@ -750,6 +756,8 @@ set(MEVR_MOD_SOURCES
     src/game/GunKick.hpp
     src/game/AnimDriver.cpp
     src/game/AnimDriver.hpp
+    src/game/SquadGaze.cpp
+    src/game/SquadGaze.hpp
     src/game/DanceStage.cpp
     src/game/DanceStage.hpp
     src/game/Hair.cpp
@@ -1929,6 +1937,9 @@ if (MEVR_BUILD_TESTS)
         tests/GunHandTests.cpp
         tests/ForearmTwistTests.cpp
         tests/ClipTests.cpp
+        tests/LocomotionTests.cpp
+        tests/StanceTests.cpp
+        tests/SquadGazeTests.cpp
         tests/BodySpheresTests.cpp
         tests/BodyStandInTests.cpp
         tests/ClubBoostTests.cpp
@@ -1975,6 +1986,8 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/Handedness.cpp
         src/core/vr/GunHand.cpp
         src/core/ik/Clip.cpp
+        src/core/ik/Locomotion.cpp
+        src/core/ik/Stance.cpp
         src/core/ik/BodySpheres.cpp
         src/core/ik/BodyStandIn.cpp
         src/core/ik/ClubBoost.cpp
@@ -2059,6 +2072,7 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/SquadRetreat.cpp
         src/core/vr/VrCover.cpp
         src/core/vr/SquadStanding.cpp
+        src/core/vr/SquadGaze.cpp
         src/core/vr/SquadMenu.cpp
         src/core/vr/TestRequest.cpp
         src/core/vr/Upscale.cpp

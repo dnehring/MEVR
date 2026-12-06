@@ -215,6 +215,7 @@
     "game/Sprint",
     "game/SquadAck",
     "game/SquadContext",
+    "game/SquadGaze",
     "game/SquadOrders",
     "game/SquadPlace",
     "game/SquadPowerWheel",
@@ -538,6 +539,7 @@
     "game/Sprint",
     "game/SquadAck",
     "game/SquadContext",
+    "game/SquadGaze",
     "game/SquadOrders",
     "game/SquadPlace",
     "game/SquadPowerWheel",
@@ -865,6 +867,7 @@
     "game/Sprint",
     "game/SquadAck",
     "game/SquadContext",
+    "game/SquadGaze",
     "game/SquadOrders",
     "game/SquadPlace",
     "game/SquadPowerWheel",
@@ -3904,6 +3907,29 @@
     }
    },
    "namespace": "game::squad_context"
+  },
+  "game/SquadGaze": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::squad_gaze"
   },
   "game/SquadOrders": {
    "games": {

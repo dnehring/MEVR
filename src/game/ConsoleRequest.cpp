@@ -48,6 +48,7 @@
 #include "game/GameMenuRequest.hpp"
 #include "game/GunKick.hpp"
 #include "game/AnimDriver.hpp"
+#include "game/SquadGaze.hpp"
 #include "game/DanceStage.hpp"
 #include "game/Hair.hpp"
 #include "game/HairLook.hpp"
@@ -1701,6 +1702,11 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
         std::getline(words, rest);
         return anim_driver::Command(rest);  // `mevr anim list|play|at|pause|resume|stop|status` (game/AnimDriver)
     }
+    if (verb == "gaze") {
+        std::string rest;
+        std::getline(words, rest);
+        return squad_gaze::Command(rest);  // `mevr gaze [status|on|off|auto]` (game/SquadGaze: the squad's idle looks)
+    }
     if (verb == "dance") {
         std::string rest;
         std::getline(words, rest);
@@ -2589,6 +2595,11 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
         std::getline(words, rest);
         return anim_driver::Command(rest);  // `mevr anim list|play|at|pause|resume|stop|status` (game/AnimDriver)
     }
+    if (verb == "gaze") {
+        std::string rest;
+        std::getline(words, rest);
+        return squad_gaze::Command(rest);  // `mevr gaze [status|on|off|auto]` (game/SquadGaze: the squad's idle looks)
+    }
     if (verb == "dance") {
         std::string rest;
         std::getline(words, rest);
@@ -2946,6 +2957,11 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::string rest;
         std::getline(words, rest);
         return anim_driver::Command(rest);  // `mevr anim list|play|at|pause|resume|stop|status` (game/AnimDriver)
+    }
+    if (verb == "gaze") {
+        std::string rest;
+        std::getline(words, rest);
+        return squad_gaze::Command(rest);  // `mevr gaze [status|on|off|auto]` (game/SquadGaze: the squad's idle looks)
     }
     if (verb == "dance") {
         std::string rest;

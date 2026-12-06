@@ -1228,6 +1228,7 @@ void CheckFields() {
     CheckField("Engine.AnimNodeSequence", "CurrentTime", SDK_FIELD(UAnimNodeSequence, CurrentTime));
     CheckField("Engine.AnimNodeSequence", "bPlaying", SDK_BOOL(UAnimNodeSequence, bPlaying));
     CheckField("Engine.Actor", "Velocity", SDK_FIELD(AActor, Velocity));
+    CheckField("Engine.WorldInfo", "TimeDilation", SDK_FIELD(AWorldInfo, TimeDilation));  // game/AnimDriver: the move's time
     // game/mako (research/44)
     CheckField("SFXGame.BioVehicleBase", "m_oBehavior", SDK_FIELD(ABioVehicleBase, m_oBehavior));
     CheckField("SFXGame.BioVehicleBehaviorBase", "m_aVehicleWeaponInfo", SDK_FIELD(UBioVehicleBehaviorBase, m_aVehicleWeaponInfo));
@@ -2467,6 +2468,7 @@ void CheckFields() {
     CheckField("Engine.Pawn", "NextPawn", SDK_FIELD(APawn, NextPawn));
     CheckField("Engine.Pawn", "Controller", SDK_FIELD(APawn, Controller));
     CheckField("Engine.WorldInfo", "PawnList", SDK_FIELD(AWorldInfo, PawnList));
+    CheckField("Engine.WorldInfo", "TimeDilation", SDK_FIELD(AWorldInfo, TimeDilation));  // game/AnimDriver: the move's time
     CheckField("Engine.Actor", "bHidden", SDK_BOOL(AActor, bHidden));
     CheckField("SFXGame.SFXDamageType", "bIgnoresCoverDirection", SDK_BOOL(USFXDamageType, bIgnoresCoverDirection));
     CheckField("SFXGame.SFXDamageType", "bDamagesFriends", SDK_BOOL(USFXDamageType, bDamagesFriends));
@@ -4145,6 +4147,7 @@ void CheckFields() {
     // game/AnimDriver: a cutscene's way of animating a stunt actor (its body's MatineeAnim node), for the hair and jiggle bench.
     CheckClass<USFXModule_Gestures>("SFXGame.SFXModule_Gestures");
     CheckField("SFXGame.SFXModule_Gestures", "m_bInMatinee", SDK_BOOL(USFXModule_Gestures, m_bInMatinee));
+    CheckField("Engine.WorldInfo", "TimeDilation", SDK_FIELD(AWorldInfo, TimeDilation));  // game/AnimDriver: the move's time
     CheckClass<UAnimSequence>("Engine.AnimSequence");
     CheckClass<UAnimSet>("Engine.AnimSet");
     CheckField("Engine.AnimSet", "Sequences", SDK_FIELD(UAnimSet, Sequences));

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # The squad
 
-Squad weapons, squad context and orders, placement by the B arc. Moved verbatim from CLAUDE.md on 2026-11-27 (its "Systems" table is the map of these files); keep it current when the system changes.
+Squad weapons, squad context and orders, placement by the B arc, the squad's idle looks. Moved verbatim from CLAUDE.md on 2026-11-27 (its "Systems" table is the map of these files); keep it current when the system changes.
 
 ## Squad weapons and the left trigger
 
@@ -60,3 +60,32 @@ Squad weapons, squad context and orders, placement by the B arc. Moved verbatim 
   anywhere but on foot (`place = 0` off). The host draws it in a projection layer of its own (galaxy_draw's renderer, over the world).
   `mevr place aim <pitchDeg> [yawDeg] | release` without controllers. Logs `squad place:`; snapshot `"mod"."squadPlace"`, layers
   `squadplace-left`/`-right`.
+
+## The squad's idle looks
+
+- Every game (the owner, 2026-12-05: the squad should feel alive "when there isn't a lot going on. Like the elevator animations in
+  me1, where they are looking around"). `game/SquadGaze` on the rules of `core/vr/SquadGaze` (unit-tested,
+  `tests/SquadGazeTests.cpp`). On foot (game mode 0), out of conversations and moments in the world, out of a fight (the squad
+  context's combat state, or a living hostile within 30 m), with Shepard's weapon away (the squad draws with him and is at ease
+  only when he holsters: the owner, 2026-12-05; `mevr weapon away` in a scripted run), each squadmate within `idleGazeRangeM` (15) of the player glances
+  about on its own clock, its first glance staggered so heads never turn together: at the player's eyes (1.2-3 s), at another
+  squadmate or someone near who is not hostile (a moving person 2.5 times as likely), at a point 3-8 m ahead round the room
+  within 70 degrees of its facing, or rests (1.8-5 s each); nothing beyond 100 degrees of its body's facing, the same target
+  twice in a row unlikely. **A gaze the player holds** on a squadmate (within 12 degrees of the head, 0.8 s, 6 m) is returned for
+  2.5 s, again no sooner than 8 s after.
+- Each glance is the game's own look-at chain (eyes, head, neck and chest share the turn as in the game's own looks): ME1's and
+  ME2's `BioPawn.SetLookAtTarget`, ME3's `SFXModule_LookAt.ChangeTarget`, at `idleGazeRank` (10: below the conversation world's
+  100 and the game's authored 99999); a point round the room is a `SFXGame.BioLookAtTarget` made once per squadmate (as the
+  conversation world's eyes stand-in) and moved there. **The game's looks win**: a chain holding a target we did not give (or
+  ours at a higher rank) is left alone until it lets go (`squad gaze: <who>: the game's own look holds it`). Standing down (a
+  conversation, a fight, off) takes back every look we gave.
+- `[Squad] idleGaze = 1` turns it on; **off by default until the owner's yes** (a new player-facing default). `mevr gaze
+  [status | on | off | auto]` for the session (status: each squadmate's glance and what its chain holds). Logs `squad gaze:`;
+  snapshot `"mod"."squadGaze"`. **In the game (ME2, 2026-12-05, Freedom's Progress, Save 4 and the `freedom-veetor` fixture,
+  the fake headset): not working yet.** The scheduler runs (60-70 picks a minute for two) and `SetLookAtTarget` takes our target
+  for a moment, but the henchmen's chain is missing (no `m_oLookAtData`) or holds no target at rank 99999 between ticks, so the
+  look is dropped at once (700-1000 sets a minute). The squad stayed armed the whole time, Jacob's pistol up 90 s after
+  `mevr weapon away` holstered Shepard's gun (ME2's action state reads 1, combat, right after TryHolster; whether it turns
+  explore in first person is the open question). The likely cause: armed henchmen have their heads held forward by the game. The
+  look-at calls are a copy of `game/SequelLook.inc`'s (owned by the dialogue session): one
+  shared look adapter for both is the follow-up.
