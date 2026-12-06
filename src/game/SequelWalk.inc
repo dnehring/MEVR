@@ -194,6 +194,21 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     // in-world.md 9.3), so 0.7 m from the pin put the eyes 0.41 m from Avina's face (research/97 section 3, `too-close`).
     cw::ClearStep const clear = cw::KeepClearAtEyes({from.x, from.y, from.z}, {step.place.x, step.place.y, from.z},
         guardOn ? facts.eyeOffset : std::nullopt, people, gSettings.clearUnits);
+    // The clearance's first hold or slide of a scene, once: what it judged (the eyes' offset, the people, the nearest), so a walk
+    // that came too close says whether the offset or the person was missing (research/120, the refugee leader's 0.40 m).
+    static std::uint32_t clearNotedFor = 0;
+    if (clearNotedFor != gC.serial) {
+        double nearest = 1e9;
+        for (cw::Vec3 const& p : people) nearest = std::min(nearest, std::hypot(step.place.x - p.x, step.place.y - p.y));
+        if (clear.held || nearest < gSettings.clearUnits + 40.0) {
+            clearNotedFor = gC.serial;
+            log::Info("conversation world: walk: conversation {}: the clearance {} (eyes {}, {} people, the nearest {:.0f} units from "
+                      "the pin's step; {:.0f} wanted)", gC.serial, clear.held ? "held the step" : "near",
+                guardOn && facts.eyeOffset ? std::format("{:.0f}, {:.0f} from the pin", facts.eyeOffset->x, facts.eyeOffset->y)
+                                           : std::string(guardOn ? "not drawn" : "off with the guard"),
+                people.size(), nearest, gSettings.clearUnits);
+        }
+    }
     if (!clear.moved) {
         if (pushed) w.peopleS += dt;
         return;
