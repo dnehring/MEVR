@@ -613,16 +613,19 @@ def line_deg(people):
     return max(1.0, min(LINE_DEG, 0.8 * 180.0 / max(3, people)))
 
 
-def in_a_line(points):
-    """core/vr/ConversationWorld's SeeEachOther, the other way round: (viewer, a, b) indices of the first three in a line, or None."""
+def in_a_line(points, skip=None):
+    """core/vr/ConversationWorld's SeeEachOther, the other way round: (viewer, a, b) indices of the first three in a line, or None.
+    `skip`: the indices of a point no three may count with (the player who walked off his place: group_line)."""
     deg = line_deg(len(points))
     for v, pv in enumerate(points):
+        if v == skip:
+            continue
         for i, pi in enumerate(points):
-            if i == v or math.dist(pi[:2], pv[:2]) < 1.0:
+            if i == v or i == skip or math.dist(pi[:2], pv[:2]) < 1.0:
                 continue
             for j in range(i + 1, len(points)):
                 pj = points[j]
-                if j == v or math.dist(pj[:2], pv[:2]) < 1.0:
+                if j == v or j == skip or math.dist(pj[:2], pv[:2]) < 1.0:
                     continue
                 bi = math.degrees(math.atan2(pi[1] - pv[1], pi[0] - pv[0]))
                 bj = math.degrees(math.atan2(pj[1] - pv[1], pj[0] - pv[0]))
@@ -646,8 +649,26 @@ def group_line(st):
         points.append(p['at'])
     if len(points) < 3:
         return None
-    hit = in_a_line(points)
+    hit = in_a_line(points, skip=0 if player_walked_off(st) else None)
     return (names, hit) if hit else None
+
+
+PLAYER_OFF_M = 0.75  # the player this far from his place in the scene, by his own walk this far: the place he stands is his
+
+
+def player_walked_off(st):
+    """Whether the player stands where he walked himself, not where the scene put him (the block of 2026-12-06: of the lines found
+    since 11-28, the Citadel's first visit 2 of 4 plays, the refugee leader 8 of 8, Lazarus 30, all with the eyes 1.5-7.5 m from
+    the circle's place for the player after a stick walk of the runner's wander tests). The circle doesn't follow him (regather
+    off, the owner's 2026-11-11 answer), so a line through him there is his own vantage, not the mod's composition: the people
+    are judged among themselves. The sequels' records only (`player.walk`: the place and the metres walked by stick)."""
+    pl = st.get('player') or {}
+    walk = pl.get('walk') or {}
+    place = walk.get('circle') or pl.get('boundary')
+    eyes = pl.get('eyes')
+    if not place or not eyes:
+        return False
+    return (walk.get('walkedM') or 0.0) >= PLAYER_OFF_M and math.dist(eyes[:2], place[:2]) / 100.0 > PLAYER_OFF_M
 
 
 def settled_flags(records):

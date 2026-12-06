@@ -457,6 +457,21 @@ check([f['severity'] for f in sa.findings(staged_line) if f['rule'] == 'in-a-lin
 far_line = [record(t, 'line', 0.05, [person('Anderson', (300.0, 0.0), 10), person('Nihlus', (900.0, 0.0), 10, role='listener')])
             for t in (4.0, 6.0, 8.0)]
 check('in-a-line' not in rules(far_line), 'someone 9 m away is not of the group')
+# The player who walked off his place by stick (the block of 2026-12-06): a line through him is his vantage, not the formation's;
+# the people among themselves are still judged; a walk too short, or the eyes still at the place, keeps the line.
+def stood(st, place, walked_m):
+    import copy
+    st = copy.deepcopy(st)
+    st['player']['walk'] = {'circle': list(place), 'walkedM': walked_m}
+    return st
+check('in-a-line' not in rules([stood(st, (-200.0, 0.0, 0.0), 2.0) for st in lined]),
+      'a line through the player who walked 2 m off his place is his own')
+check('in-a-line' in rules([stood(st, (-200.0, 0.0, 0.0), 0.3) for st in lined]), 'a 0.3 m walk keeps the line')
+check('in-a-line' in rules([stood(st, (10.0, 0.0, 0.0), 2.0) for st in lined]), 'the eyes back at the place keep the line')
+three_lined = [record(t, 'line', 0.05, [person('Anderson', (300.0, 300.0), 10), person('Kaidan', (300.0, 0.0), 10, role='listener'),
+                                         person('Udina', (300.0, -300.0), 10, role='listener')]) for t in (4.0, 6.0, 8.0)]
+check('in-a-line' in rules([stood(st, (-200.0, 0.0, 0.0), 2.0) for st in three_lined]),
+      'three people in a line among themselves are still judged when the player walked off')
 
 # The clusters (research/69 item 48, the owner, 2026-11-22: "the focus is speaker visibility"): Kaidan right between the player and
 # Anderson while Anderson speaks, two settled records running, is speaker-hidden; one record alone is not; Kaidan beside the line of
