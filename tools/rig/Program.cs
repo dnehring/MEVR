@@ -111,6 +111,7 @@ internal static class Program
             "portrait-cast-le1-on-le3" => PortraitCast.Run(args),
             "portrait-native-liara-le1" => PortraitCast.Native(args),
             "portrait-texture-preview" => PortraitAssets.BuildTexturePreview(args),
+            "portrait-quiet-preview" => PortraitAssets.BuildQuietLevelPreview(args),
             "portrait-material-preview" => PortraitAssets.BuildMaterialPreview(args),
             "portrait-material-scalar-preview" => PortraitAssets.BuildMaterialScalarPreview(args),
             "portrait-wardrobe-preview" => PortraitAssets.BuildWardrobePreview(args),

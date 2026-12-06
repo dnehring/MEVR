@@ -76,19 +76,35 @@ def main():
     parser.add_argument('manifest', type=Path)
     parser.add_argument('game_root', type=Path, help='Mass Effect Legendary Edition installation directory')
     parser.add_argument('output', type=Path, help='Directory for MEVR-Squadmates-LE*.zip')
+    parser.add_argument('--add-manifest', action='append', type=Path, default=[],
+                        help='Include another native gameplay preview for the same game')
     args = parser.parse_args()
     profile = json.loads(args.manifest.read_text(encoding='utf-8-sig'))
     game = profile['game']
-    if game not in ('LE1', 'LE2', 'LE3') or not profile['preview_only'] or profile.get('staging_only'):
+    if game not in ('LE1', 'LE2', 'LE3'):
         parser.error('Provide a native gameplay preview for LE1, LE2 or LE3')
+    manifests = [(args.manifest, profile)]
+    manifests.extend((manifest, json.loads(manifest.read_text(encoding='utf-8-sig')))
+                     for manifest in args.add_manifest)
+    packages = {}
+    for manifest, preview in manifests:
+        if (preview['game'] != game or preview.get('preview_only') is not True
+                or preview.get('staging_only') or not preview.get('packages')):
+            parser.error(f'{manifest}: expected a native gameplay preview with packages for {game}')
+        for item in preview['packages']:
+            key = item['package'].casefold()
+            if key in packages:
+                parser.error(f'{manifest}: duplicate target {item["package"]}; combine edits in one package')
+            packages[key] = (manifest.resolve(strict=True).parent, item)
+    if len(packages) > 128:
+        parser.error('Setup supports up to 128 packages per game')
     path = args.output / f'MEVR-Squadmates-{game}.zip'
     if path.exists():
         parser.error(f'An archive already exists at {path}')
     stock_root = (args.game_root / 'Game' / f'ME{game[-1]}' / 'BioGame').resolve(strict=True)
-    source = args.manifest.resolve(strict=True).parent
     build_delta = windows_delta()
     records, patches = [], []
-    for i, item in enumerate(profile['packages']):
+    for i, (source, item) in enumerate(packages.values()):
         print(f"{game} {item['package']}", flush=True)
         stock = read_verified(stock_root, item['package'], item['sha256'])
         candidate = read_verified(source, item['staged_package'], item['staged_sha256'])
@@ -97,11 +113,10 @@ def main():
         patches.append((filename, patch))
         records.append(dict(package=item['package'], sha256=item['sha256'], staged_sha256=item['staged_sha256'],
                             staged_package=filename, delta_sha256=hashlib.sha256(patch).hexdigest(), result_size=len(candidate)))
-    if not records:
-        parser.error('The preview has no packages')
     args.output.mkdir(parents=True, exist_ok=True)
+    name = ' + '.join(preview['name'] for _, preview in manifests)
     with ZipFile(path, 'x', compression=ZIP_DEFLATED) as archive:
-        archive.writestr('manifest.json', json.dumps(dict(game=game, preview_only=True, name=profile['name'], packages=records)))
+        archive.writestr('manifest.json', json.dumps(dict(game=game, preview_only=True, name=name, packages=records)))
         for name, patch in patches:
             archive.writestr(name, patch)
     print(f'{path} ({path.stat().st_size} bytes)')

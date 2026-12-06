@@ -66,18 +66,26 @@ struct Trace {
 };
 Trace gTrace;
 
-#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2)
 std::string PortraitEyes(std::istringstream& words) {
     std::string className, pathFilter;
     if (!(words >> className >> pathFilter)) return "usage: mevr camera eyes <Class> <actor path filter>";
     auto& reflection = ue3::runtime::Get();
     auto* const actorClass = reflection.FindClass(className);
     if (actorClass == nullptr) return "camera eyes: actor class unavailable";
+#if defined(MEVR_GAME_LE3)
+    static ue3::ClassRef stuntClass{"SFXGame.SFXStuntActor", ue3::kEveryGame};
+    static ue3::FieldRef stuntHead{"SFXGame.SFXStuntActor", "HeadMesh", ue3::kEveryGame};
+    static ue3::FieldRef stuntBody{"SFXGame.SFXStuntActor", "BodyMesh", ue3::kEveryGame};
+#endif
     ue3::Object* actor = nullptr;
     for (int i = 0, count = reflection.ObjectCount(); i < count; ++i) {
         auto* const candidate = reflection.ObjectAt(i);
-        if (candidate == nullptr || !reflection.IsAlive(candidate) || !reflection.IsA(candidate, actorClass) ||
-            !player::IsBioPawn(candidate)) continue;
+        if (candidate == nullptr || !reflection.IsAlive(candidate) || !reflection.IsA(candidate, actorClass)) continue;
+#if defined(MEVR_GAME_LE3)
+        if (!player::IsBioPawn(candidate) && !ue3::IsA(candidate, stuntClass)) continue;
+#else
+        if (!player::IsBioPawn(candidate)) continue;
+#endif
         auto const name = reflection.FullName(candidate);
         if (name.find("Default__") != std::string::npos || name.find(pathFilter) == std::string::npos) continue;
         if (actor != nullptr) return "camera eyes: multiple matching actors";
@@ -94,8 +102,17 @@ std::string PortraitEyes(std::istringstream& words) {
     auto const at = player::Location(actor);
     auto const rotation = player::Rotation(actor);
     auto* const head = headMesh.Read<ue3::Object*>(actor).value_or(nullptr);
+    auto* const body = player::Mesh(actor);
+#if defined(MEVR_GAME_LE3)
+    bool const stunt = ue3::IsA(actor, stuntClass);
+    auto* const portraitHead = stunt ? stuntHead.Read<ue3::Object*>(actor).value_or(nullptr) : head;
+    auto* const portraitBody = stunt ? stuntBody.Read<ue3::Object*>(actor).value_or(nullptr) : body;
+#else
+    auto* const portraitHead = head;
+    auto* const portraitBody = body;
+#endif
     std::string diagnostics = std::format(" actorHidden={}", actorHidden.ReadBool(actor).value_or(false));
-    for (auto* const mesh : {head, player::Mesh(actor)}) {
+    for (auto* const mesh : {portraitHead, portraitBody}) {
         if (mesh == nullptr || !reflection.IsAlive(mesh)) continue;
         auto const rig = engine::skeleton::ReadRefSkeleton(mesh);
         if (!rig) continue;
@@ -124,7 +141,6 @@ std::string PortraitEyes(std::istringstream& words) {
     }
     return "camera eyes: no valid eye pair." + diagnostics;
 }
-#endif
 
 void TraceClose(char const* why) {
     if (gTrace.file == nullptr) {
@@ -361,9 +377,7 @@ std::string Command(std::string const& args) {
     double seconds = 10.0;
     std::string label;
     words >> sub;
-#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2)
     if (sub == "eyes") return PortraitEyes(words);
-#endif
     words >> seconds >> label;
     label.erase(std::remove_if(label.begin(), label.end(), [](char c) { return !std::isalnum(static_cast<unsigned char>(c)) && c != '-'; }),
         label.end());
