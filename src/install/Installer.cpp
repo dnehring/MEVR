@@ -1073,38 +1073,38 @@ Outcome Repair(Layout const& layout, Payload const& source, std::function<void(s
     auto const squadmateDir = layout.Relative(character_textures::PreviewDirectory(layout.Asi(), layout.game));
     bool const hasSquadmates = fs::is_regular_file(squadmates / "manifest.json", ec);
     for (std::string const& path : tx.Verify()) {
-        fs::path source;
+        fs::path from;
         if (path == p.modAsi) {
-            source = host;
+            from = host;
         } else if (path == p.asi + "/menu/main.rml") {
-            source = menu;
+            from = menu;
         } else if (dlss && path == p.asi + kDlssTarget) {
             ok = InstallDlssRuntime(tx, payload) && ok;
             continue;
         } else if (path == p.bink) {
             if (loaderOurs) {  // an older or changed build of ours: the payload's
-                source = payload.Loader();
+                from = payload.Loader();
             }
         } else if (path == paths::kLauncherBink) {
             if (launcherLoaderOurs) {
-                source = payload.Loader();
+                from = payload.Loader();
             }
         } else if (path.rfind(p.asi + "/fonts/", 0) == 0) {
-            source = payload.Fonts() / fs::path(detect::Wide(path.substr(p.asi.size() + 7)));
+            from = payload.Fonts() / fs::path(detect::Wide(path.substr(p.asi.size() + 7)));
         } else if (path.rfind(p.asi + "/menu/", 0) == 0) {
-            source = payload.Menu() / fs::path(detect::Wide(path.substr(p.asi.size() + 6)));
+            from = payload.Menu() / fs::path(detect::Wide(path.substr(p.asi.size() + 6)));
         } else if (path.rfind(p.asi + "/audio/", 0) == 0) {
-            source = payload.Audio() / fs::path(detect::Wide(path.substr(p.asi.size() + 7)));
+            from = payload.Audio() / fs::path(detect::Wide(path.substr(p.asi.size() + 7)));
         } else if (hasSquadmates && path.starts_with(squadmateDir + "/")) {
-            source = squadmates / detect::Wide(path.substr(squadmateDir.size() + 1));
+            from = squadmates / detect::Wide(path.substr(squadmateDir.size() + 1));
         } else if (spec.voice && path == voice::kDll) {
-            source = payload.VoiceDll();
+            from = payload.VoiceDll();
         } else if (path == p.rendererIni && layout.game != GameId::LE1) {
             continue;  // the player's renderer settings: never put back from the release
         }
         // A file the payload doesn't have (the setup's copy, steam_appid.txt) is left as it is.
-        if (!source.empty() && fs::exists(source, ec)) {
-            ok = tx.CopyIn(source, path) && ok;
+        if (!from.empty() && fs::exists(from, ec)) {
+            ok = tx.CopyIn(from, path) && ok;
         }
     }
     // The core payload that isn't on record at all: an install that failed before copying it (its version was already
