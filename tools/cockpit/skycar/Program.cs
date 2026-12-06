@@ -63,6 +63,7 @@ static int Run(string[] args)
         return 0;
     }
     if (args[0] == "toc") return TaxiToc.Update(args[1],args[2],args[3]);
+    if (args[0] == "compare") return Compare.Run(args[1], args[2]);
     using var p = MEPackageHandler.OpenMEPackage(args[1], forceLoadFromDisk:true);
     if (args[0] == "passenger-build") return PassengerPatch.Build(p,args[1],args[2],args[3],args[4],args.ElementAtOrDefault(5));
     if (args[0] == "passenger-body-build") return PassengerPatch.Build(p,args[1],args[2],args[3],args[4],args.ElementAtOrDefault(5),includeMenu:false);

@@ -22,45 +22,62 @@ Legendary Explorer is found in its own folder (`SkycarPackage.csproj`'s `LexDir`
 `mod-manager\`, as `tools/rig`), or `MEVR_LEX_DIR`. Every build pass takes a fresh output path with the input's file name and
 refuses to overwrite.
 
-## The passes, in the order that built the installed package
+## One build: `build-chase.ps1`
 
-The game's installed chase package (in `DLC_METR_Patch01`, the Community Patch's copy, which wins over `DLC_EXP_Part01`) is
-`003E7CAA...` (SHA-256), from 2026-11-26 19:46. Each pass reads the previous pass's package; after each, `toc <PCConsoleTOC.bin> <new .pcc> <out>` writes the DLC's
-`PCConsoleTOC.bin` with the new size.
+```powershell
+tools\cockpit\skycar\gather-lab-inputs.ps1 -Inputs <folder>        # the game-derived inputs, from the skycar lab (local)
+tools\cockpit\skycar\build-chase.ps1 -Inputs <folder> -Out <folder> [-Source <stock chase .pcc> -SourceToc <its table>] [-Expect <.pcc>]
+```
 
-| # | Verb | Adds | Inputs besides the package | Lab output (hash prefix) |
-|---|------|------|---------------------------|--------------------------|
-| 0 | | the Community Patch's stock package | | `4E0ABD00` (base DLC's: `69F6BF6C`) |
-| 1 | `attach-build <pcc> <cabin.glb> <out>` | the authored cabin mesh on the taxi | the cabin glb from the Blender master: **game mesh + our edits** | `le2-game-v002\attached` `2F033004` |
-| 2 | `passenger-chassis-build <pcc> <cinematic .pcc> <folder> <out> [<extra>]` | Liara seated in the cabin, fitted reaches | the player's cinematic package; `passenger-motion.json` (fitted from the game's animation), `passenger-menu.glb` (ours) | `chassis-aligned-passenger-v002` `0D6E3D11` |
-| 3 | `clear-glazing <pcc> <out>` | the windshield's draw section off | | `chassis-aligned-clear-view` `B90EBA7B` |
-| 4 | `floor-build <pcc> <maps> <out> <ME2 folder>` | the refinished floor (v014) | atlas PNGs and masks: **edits of the game's texture** | `cockpit-floor-v014\game-candidate` `A58A4FCB` |
-| 5 | `carcontrol-build <pcc> <cinematic .pcc> <motion.json> <out>`, then `carcontrol-amber-build <pcc> <shader> <out>` | Liara's console hologram (the game's own emitter), amber | the player's `BioD_Exp1Lvl1_710Cutscene2.pcc` (donor); a tinted pixel shader: **the game's compiled shader, recoloured** | `liara-cinematic-menu\game-candidate` `94EE74E8`, `game-amber` `C016663D` |
-| 6 | `hub-build <pcc> <assets> <out>` | the steering hub's own satin material | `hub-triangles.json` (**the game's hub geometry**), `Hub_BaseColor.png` (a bake of the owner's hub material) | `steering-hub-v015\game-candidate` `F76A5709` |
-| 7 | `rear-seat-build <pcc> <clip .pcc> <assets> <out>` | the rear squadmate (Hammerhead's proxy) | `MEVRSkycarRearSeat.uc` (here), `rear-registration.json` (our numbers), the player's clip package | `skycar-rear-squadmate\game-stable` `5F834936` |
-| 8 | `liara-cue-build <pcc> <ME2 folder> <script> <out>` | Liara's cue observer and chase pose blend | `MEVRSkycarLiaraCues.uc` (here) | `skycar-liara-cue-priority\game-release` `003E7CAA` |
+Runs the passes below in order, each in its own `mevr-skycar` process, then writes the DLC's `PCConsoleTOC.bin` with the new
+size (`toc`). The source defaults to the chase package the game loads (the Community Patch's, `DLC_METR_Patch01`, which wins
+over `DLC_EXP_Part01`) and must be one of the two known stock files; while the game has a built package installed, pass the
+lab's backup of the stock one (`le2-game-v002\community-package-backup`). `-Expect` compares the result at the end.
 
-**Checked (2026-12-06):** pass 8, run by this tool from pass 7's package with `MEVRSkycarLiaraCues.uc` (the lab's or this
-folder's copy), gives `003E7CAA...` byte for byte: the port is faithful and that pass deterministic. **[verify]** Passes 1-7:
-their argument lists above are read from the code (`Program.cs`) and the lab's folders, not from a recorded command; each
-needs the same check against its lab output before the passes become one `build` verb. The lab's other verbs (`build`,
-`stock-material-build`, `passenger-build`, `liara-face-*`, the inspectors) were experiments or tools and are kept until then.
+| # | Verb (as `build-chase.ps1` runs it) | Adds | Inputs besides the package | Lab output |
+|---|------|------|---------------------------|------------|
+| 0 | | the Community Patch's stock package | | `4E0ABD00` (the DLC's: `69F6BF6C`) |
+| 1 | `stock-material-build <pcc> taxi.glb <out>` | the authored cabin mesh on the taxi, the game's own materials | `taxi.glb` (the lab's `Skycar_v013_TaxiPrototype.glb`: **the game's cutscene taxi + our edits**) | `le2-game-v002\native-finish` |
+| 2 | `passenger-chassis-build <pcc> <710Cutscene2_LOC_INT.pcc> <folder> <out> <the DLC's chase .pcc>` | Liara seated, her fitted reaches, aligned to the chassis | the player's cutscene package (her `DP_Shuttle_Front_Right` clip); `passenger-motion.json` (**fitted from the game's animation**); the last argument maps the pass's export numbers, which are the DLC package's | `le2-game-v002\chassis-aligned-passenger-v002` |
+| 3 | `clear-glazing <pcc> <out>` | the windshield's draw section off | | `le2-game-v002\chassis-aligned-clear-view` |
+| 4 | `floor-build <pcc> floor <out> <ME2 folder>` | the refinished floor (v014) | `Floor_Diffuse.png` and the two masks: **edits of the game's atlases** | `cockpit-floor-v014\game-candidate` |
+| 5 | `carcontrol-build <pcc> <710Cutscene2.pcc> passenger-motion.json <out>` | Liara's console hologram (the game's own emitter) | the player's cutscene package (the donor emitter) | `liara-cinematic-menu\game-candidate` |
+| 6 | `carcontrol-amber-build <pcc> CarControl_Amber.dxbc <out>` | the console in amber | **the game's compiled pixel shader, recoloured** | `liara-cinematic-menu\game-amber` |
+| 7 | `hub-build <pcc> hub <out>` | the steering hub's own satin material | `hub-triangles.json` (**the game's hub geometry**), `Hub_BaseColor.png` (a bake of the owner's hub material) | `steering-hub-v015\game-candidate` |
+| 8 | `rear-seat-build <pcc> <710Cutscene2_LOC_INT.pcc> <assets> <out>` | the rear squadmate (Hammerhead's proxy) | `MEVRSkycarRearSeat.uc` (here), `rear-registration.json` (our numbers), the cutscene's `DP_Shuttle_Rear_Right` clip | `skycar-rear-squadmate\game-stable` |
+| 9 | `liara-cue-build <pcc> <ME2 folder> MEVRSkycarLiaraCues.uc <out>` | Liara's cue observer and chase pose blend | `MEVRSkycarLiaraCues.uc` (here) | `skycar-liara-cue-priority\game-release`, installed (`003E7CAA`) |
+
+**Checked (2026-12-06), `mevr-skycar compare` against the lab's folders:** each pass, run from this chain's own previous output,
+holds the same content as the lab's output (every export's properties and binary, textures by their decoded mips); the full
+`build-chase.ps1` run from the stock Community Patch package holds the same content as the package installed in the game. Pass
+9 alone, from the lab's pass 8 package, is byte for byte the installed file.
+
+**Why "the same content" and not the same bytes:** passes 1, 2, 6 and 7 mint fresh GUIDs (TaxiPatch's swatch textures and
+materials, Legendary Explorer's shader-map copy, the hub's material), so no two runs of them are byte-identical, the lab's own
+included (two runs of pass 1 differ in 144 places). `compare` sets aside exactly that: Guid structs in properties, and binary
+differences only inside 16-byte windows where at least 13 bytes differ (a minted GUID); a changed reference, index or size
+still counts. It tells the lab's `taxi` and `native-finish` builds apart (one material reference in the mesh). The DLC table
+differs only in the size it records (the GUIDs compress differently: 43,880,707 bytes against 43,880,727).
+
+The lab's other verbs (`build`, `attach-build`, `passenger-build`, `passenger-body-build`, `liara-face-*`, `rear-seat-clip`,
+the inspectors) were its experiments and tools; the chain doesn't use them. The Lair-only Community Patch source is the only
+one checked: the passes against the DLC's stock package (players without the Community Patch) are **[verify]**.
 
 ## What may ship and what must be built on the player's machine
 
-- **Ours, may ship:** this code; the two `.uc` classes; `passenger-menu.glb`; `rear-registration.json` and the seat numbers; the
+- **Ours, may ship:** this code; the two `.uc` classes; `rear-registration.json` and the seat numbers; the
   steering grips and hub material (the owner's own model, 2026-12-06); the cockpit electronics in `SkycarCockpit.sky`
   (`le2-first-person-v001\export_electronics.py`: the grips, the display artwork drawn by `cockpit-handoff-v013\draw_displays.ps1`,
   the amber trim modelled in Blender).
 - **The game's, built from the player's files at install:** the cabin mesh (the cutscene taxi with our edits: the door trim,
-  pillar, dash channel), the floor atlases, the recoloured console shader, `hub-triangles.json`, and `SkycarCockpit.sky`'s
+  pillar, dash channel), Liara's fitted motion (`passenger-motion.json`, from her stock seated clip), the floor atlases, the
+  recoloured console shader, `hub-triangles.json`, and `SkycarCockpit.sky`'s
   v015 ring layer (`add_fixed_hub_projection.py` appends the game's 4,080 hub triangles). Each becomes a recipe applied to the
   player's own data (the edits as operations, not the edited data), as `tools/rig` builds the moving bodies.
 
 ## Toward players (docs/systems/installer-and-release.md "The moving bodies" is the pattern)
 
-1. **This folder** (done 2026-12-06: the passes ported, pass 8 reproduced). Next: reproduce passes 1-7, then one `build` verb
-   for the chosen chain and a self-test.
+1. **This folder** (done 2026-12-06): the passes ported, the chain reproduced against the lab pass by pass and as a whole, one driver (`build-chase.ps1`). Left: the DLC-only source, and a self-test once the inputs are recipes (step 2).
 2. The game-derived inputs above become recipes over the player's files; `SkycarCockpit.sky` ships without its ring layer or
    gets it at install.
 3. The package the game loads is patched: the Community Patch's if installed, else the DLC's; an unknown hash (another mod) is
