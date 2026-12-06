@@ -2303,7 +2303,8 @@ if (MEVR_BUILD_TESTS)
     # "Install after I quit". Nothing reaches the internet (--test-server); skipped without Python or the setup.
     if (MEVR_MAIN_MENU AND Python3_Interpreter_FOUND)
         add_test(NAME mevr-character-textures COMMAND Python3::Interpreter -I
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/setup/test-character-textures.py --setup $<TARGET_FILE:MEVR-Setup>)
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/setup/test-character-textures.py --setup $<TARGET_FILE:MEVR-Setup>
+            --fake-game $<TARGET_FILE:mevr-fake-game>)
         add_test(NAME mevr-setup-network COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/setup/test-network.py
             --setup $<TARGET_FILE:MEVR-Setup> --fake-game $<TARGET_FILE:mevr-fake-game> --fake-mem $<TARGET_FILE:mevr-fake-mem>
             --repo ${CMAKE_CURRENT_SOURCE_DIR})

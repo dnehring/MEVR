@@ -73,6 +73,9 @@ struct Prepared {
     std::string tag, error;
 };
 using Progress = std::function<void(std::string const&, int)>;
+// Unpack a verified download into a fresh directory. Returns an error on unsafe entries or extraction failure.
+std::string ExtractVerifiedZip(std::filesystem::path const& archive, std::filesystem::path const& unpack,
+    std::atomic<bool> const* cancel);
 // Download, verify size + SHA-256, safely extract into a fresh cache folder, and check the binaries' versions.
 // Does not modify the game or execute the downloaded installer. Failed attempts are removed from the cache.
 Prepared Prepare(Release const& release, Progress const& progress, std::atomic<bool> const* cancel);
