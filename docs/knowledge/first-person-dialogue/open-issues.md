@@ -111,6 +111,14 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     the baseline. **Tried 2026-12-04 and reverted:** planning from where `PutBackSquad` put each squadmate (`stagedAt`) made the
     staging the same in both plays, but on the worse side (Jacob and Wilson 106-109 degrees round from the baseline's): Wilson's
     9-13 cm pose jump and 2 looks off in 2 of 2 plays. A stable fix must pick the baseline's side, not just any side.
+    **The owner's report of 2026-12-06** (his play at 7d415f3f: "he's teleported and walking up to it ... placed at the left
+    instead of the right ... she shoots the wrong location"): the stage puts Wilson at his opening mark, `PutBackSquad` takes him
+    back where he stood with the player (8.4 m), the circle walks him 7.5 m to place 91 deg (the earlier reports: -84 and -87),
+    and Miranda's shot (E1-E2, Wilson down at 8.9-10.9 s in every play) comes while he walks. The line timing is the game's (E7
+    12.3 s, E8 14.1 s with or without our staging). A/B in one stretch (squad, circle, stage once on / squad off / all three off):
+    only the last keeps him at the stage's mark (no teleport, no walk; he falls 1.5 m from Miranda, still not on the door's node,
+    which the stay rule withholds). The slide of his body after the fall is fixed (78bb85c4); whether a scene the player walks
+    into keeps the stage's staging instead of the circle is the owner's call.
 12. **Faces after the owed-look rule (2026-12-04).** `face-off-you` was the commonest finding in the ledger (ME1 11 scenes, ME2
     and ME3 7 each). Re-judged with only the looks owed to the player (`cw::LookOwedToPlayer`, `cw::AddressesAnother`) and 5 s of
     gaze aversion, the records since 2026-12-03 keep five: (a) `nor10_oculon_approach` BioPawn_2 never turned toward the player
