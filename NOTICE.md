@@ -88,11 +88,18 @@ Runtime dependencies that are not distributed with ME VR Attempt: the user's Ope
 Windows' `d3dcompiler_47.dll`. The ASI loader is our own `bink2w64.dll` (`src/loader`, installed by
 MEVR-Setup), or ME3Tweaks' LEBinkProxy if Mod Manager installed it (used, never shipped).
 
-The optional LE1 SR research build links the NGX client from a local copy of the
-[NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS/tree/v310.9.16) under NVIDIA's RTX SDK licence.
-Its fixed-foveation option compiles the crop geometry and D3D11 compositor supplied by
-[ClarkCheekyKent's CheekyFoveatedDLSS](https://github.com/ClarkCheekyKent/CheekyFoveatedDLSS/tree/v0.7.0)
-under GPLv3. The ordinary build has both options off. The research build and SDK runtime are for local testing.
+**DLSS Super Resolution (optional, since 0.5.1).** The release ZIP's ASIs contain no NVIDIA code. The optional DLSS
+downloads, which MEVR Setup fetches only when the player selects DLSS for a game, are separate release assets:
+
+- `MEVR-<version>-DLSS-<game>.zip`: that game's ASI built with the NGX client from the
+  [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS/tree/v310.9.16) (v310.9.16), under NVIDIA's RTX SDK licence, and with
+  the fixed-foveation crop geometry and D3D11 compositor of
+  [ClarkCheekyKent's CheekyFoveatedDLSS](https://github.com/ClarkCheekyKent/CheekyFoveatedDLSS/tree/v0.7.0) (GPL-3.0).
+- `MEVR-<version>-DLSS-Runtime.zip`: NVIDIA's redistributable `nvngx_dlss.dll` from the same SDK, unmodified, with
+  NVIDIA's licence text (`LICENSE.txt`) beside it.
+
+NVIDIA, DLSS and RTX are trademarks of NVIDIA Corporation. The SDK is not in the repository: a release build reads it from
+`reference/nvidia-dlss` (`tools/package-release.ps1`, `tools/stage-dlss.ps1`).
 
 ## The release package and the setup (research/33)
 

@@ -74,8 +74,9 @@ foot: the game's own buttons don't pull your gun out for you (medi-gel and power
 - **Powers:** with the wheel closed, raise your left arm at an enemy (orange brackets lock on) and push your open left
   hand toward it to cast the equipped power. Powers on yourself: the open left palm on your chest, slapped onto the gun
   or raised above your head.
-- **Squad orders:** squeeze the left grip away from the gun, point at an enemy, a spot or a squadmate, let go: attack,
-  move there or regroup. Or hold the left grip at your left ear, speak the order, and let go.
+- **Squad orders:** hold **B** and let go where the arc lands to send them there (double-tap B to call everyone back);
+  click the right stick for their powers and weapons; or hold the left grip at your left ear (it hums when you're
+  there), speak the order, and let go. Pointing with the left grip no longer gives orders (removed in 0.4.0).
 - **Omni-tool:** tap the target on Shepard's left forearm with your right index finger for a menu of the game's
   screens (squad, equipment, map, journal, codex, the computer) projected from your wrist.
 - **Vent:** cools a hot gun at once (a change to Mass Effect 1's rules). When the gun's heat is at least 30%, put your
