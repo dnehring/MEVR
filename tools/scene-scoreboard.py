@@ -44,8 +44,11 @@ def plays_by_scene(records, audit):
         rules = {}
         for f in audit.findings(recs):
             rules[f['rule']] = max(rules.get(f['rule'], 0), f['severity'])
-        if any('light' in p for st in recs for p in st.get('people', [])):
+        people = [p for st in recs for p in st.get('people', [])]
+        if any('light' in p for p in people):
             rules['_light'] = 0  # (the play's records carry the people's light: relit is judged in it)
+        if any(p.get('light', {}).get('custom') and not p.get('hidden') for p in people):
+            rules['_custom'] = 0  # (someone stood in a director's light, in sight or not: what an A/B of the light compares)
         scenes[key[2]].append((recs[0].get('_at'), rules))
     return scenes
 
@@ -74,9 +77,13 @@ def board(scenes, absolute):
                 blocked[r] += 1
     # The level's light (the block's phase 2): judged scenes whose last play has someone in sight relit (records since 12-06
     # carry each person's light; older plays never show it, so this counts only what was measured).
-    relit = sum(1 for plays in scenes.values() if 'relit' in max(plays, key=lambda p: p[0] or 0)[1])
-    lit_judged = sum(1 for plays in scenes.values() if max(plays, key=lambda p: p[0] or 0)[1].get('_light'))
+    # The markers are present-or-absent (their value is 0): test membership, never truth (a .get() counted nothing, 12-06).
+    last = [max(plays, key=lambda p: p[0] or 0)[1] for plays in scenes.values()]
+    relit = sum(1 for rules in last if 'relit' in rules)
+    lit_judged = sum(1 for rules in last if '_light' in rules)
+    director_lit = sum(1 for rules in last if '_custom' in rules)
     return {'judged': len(scenes), 'playable': len(playable), 'clean': len(clean), 'relit': relit, 'lightJudged': lit_judged,
+            'directorLit': director_lit,
             'plays': sum(len(p) for p in scenes.values()),
             'unplayable': dict(blocked.most_common()), 'composition': {c: classes.get(c, 0) for c in COMPOSITION}}
 
@@ -113,7 +120,8 @@ def main(argv=None):
         print(f"{g}: judged {b['judged']} ({b['plays']} plays), playable {b['playable']}, clean {b['clean']}")
         print(f"   unplayable by rule: {b['unplayable'] or 'none'}")
         print(f"   playable scenes with a composition class: {b['composition']}")
-        print(f"   relit in the last play: {b['relit']} of {b['lightJudged']} scenes whose records carry the light")
+        print(f"   relit in the last play: {b['relit']} of {b['lightJudged']} scenes whose records carry the light "
+              f"({b['directorLit']} with someone in a director's light, in sight or not)")
     t = out['all']
     print(f"all: judged {t['judged']}, playable {t['playable']}, clean {t['clean']}")
     if a.list:

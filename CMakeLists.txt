@@ -2293,6 +2293,8 @@ if (MEVR_BUILD_TESTS)
         # sample, a made-up run's plays judged per kind, what varied from play to play, the reach failures apart, the eye check.
         add_test(NAME mevr-scene-sweep COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneSweepTests.py)
         add_test(NAME mevr-session-ledger COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SessionLedgerTests.py)
+        # The scoreboard by distinct scene (tools/scene-scoreboard.py): playable, clean, the light's markers.
+        add_test(NAME mevr-scene-scoreboard COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneScoreboardTests.py)
         # Which scene checks a change calls for (tools/scene-select.py, research/114 section 9): each path's class, a game's checks.
         add_test(NAME mevr-scene-select COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneSelectTests.py)
         # How much dialogue is seen in first person (tools/scene-coverage.py, research/114 section 10) over made-up log lines.

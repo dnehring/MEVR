@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: MIT
+"""tools/scene-scoreboard.py: the board's counts from plays (no records read), the light markers counted by membership."""
+import importlib.util
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.join(os.path.dirname(HERE), 'tools')
+
+
+def load(name, file):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(TOOLS, file))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+sb = load('scene_scoreboard', 'scene-scoreboard.py')
+ABSOLUTE = {'eyes-off-body'}
+failures = 0
+
+
+def check(cond, what):
+    global failures
+    if not cond:
+        failures += 1
+        print('FAIL:', what)
+
+
+# A scene whose last play carries the light, a director's light out of sight: judged for the light, director-lit, not relit.
+scenes = {
+    'a': [(1.0, {'_light': 0, '_custom': 0})],
+    'b': [(1.0, {'relit': 2}), (2.0, {'_light': 0, 'relit': 2})],
+    'c': [(1.0, {'_light': 0})],
+    'd': [(1.0, {'eyes-off-body': 2})],
+    'e': [(1.0, {'in-a-line': 1})],
+}
+b = sb.board(scenes, ABSOLUTE)
+check(b['lightJudged'] == 3, f"lightJudged {b['lightJudged']} (the marker's value 0 must still count)")
+check(b['directorLit'] == 1, f"directorLit {b['directorLit']}")
+check(b['relit'] == 1, f"relit {b['relit']}")
+check(b['judged'] == 5 and b['playable'] == 4, f"judged {b['judged']} playable {b['playable']}")
+check(b['clean'] == 3, f"clean {b['clean']} (e has a composition class)")
+check(b['unplayable'] == {'eyes-off-body': 1}, f"unplayable {b['unplayable']}")
+check(b['composition']['in-a-line'] == 1, f"composition {b['composition']}")
+
+# Only the last play decides the light: an earlier relit play followed by a level-lit one is not relit.
+b = sb.board({'x': [(1.0, {'_light': 0, 'relit': 2}), (2.0, {'_light': 0})]}, ABSOLUTE)
+check(b['relit'] == 0 and b['lightJudged'] == 1, f"last play: relit {b['relit']} judged {b['lightJudged']}")
+
+print('scene scoreboard tests:', 'FAILED' if failures else 'ok')
+sys.exit(1 if failures else 0)
