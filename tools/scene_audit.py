@@ -77,6 +77,9 @@ RULES = {
     # the player) to the speaker, between them, in two settled records running. A staged scene's or an authored formation the mod
     # kept (`authored.kept`) is its own (severity 1).
     'speaker-hidden': (2, "the one speaking is hidden from the player, or from the one spoken to, by someone standing between"),
+    # The level's own light on everyone in a scene held in the world (the owner, 2026-12-06: the director's per-shot key, fill and
+    # rim, or an earlier scene's leftover of them, on the squad and the people "is incredibly distracting"; game/SceneLighting).
+    'relit': (2, "someone the player sees stands in a director's custom light, not the level's"),
     # The owner's rule (2026-11-20; research/76 section 3.4): with the player's head and hands still (the controllers' grips in the
     # head's axes within STILL_GRIP_M across the stretch), Shepard's drawn chest moved against his drawn head: an animation of his
     # plays on the body the player is (records since 2026-11-21: `player.hands.chestInHead`, `gripsInHead`).
@@ -793,6 +796,12 @@ def findings(records):
         gap = body_gap(st)
         player = st['player']
         for p in st['people']:
+            # The level's light on everyone the player sees in a scene held in the world (the owner, 2026-12-06; the records'
+            # `light` since then, game/SceneLighting LightJson): a person in sight, or the player's own body, in custom light.
+            light = p.get('light') or {}
+            if ok and light.get('custom') and not p.get('hidden') and (p.get('shepard') or p.get('inSight')):
+                add('relit', st, p['name'], f"in custom light: key {light.get('key')}, fill {light.get('fill')}, rim "
+                    f"{light.get('rim')}" + (', locked' if light.get('locked') else '') + (', a light rig' if light.get('rig') else ''))
             if p.get('shepard') or p.get('hidden'):
                 continue
             if lying(p):  # a body on the floor has no look, facing or place in the staging to judge (LYING_HEAD_UNITS); a pop

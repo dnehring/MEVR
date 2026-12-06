@@ -280,6 +280,7 @@ unsigned gAfterLoadHandovers = 0;
 int gOverride = -1;
 Settings gSettings;
 std::uint64_t gSettingsMs = 0;
+std::optional<bool> gLightingOverride;  // `mevr convo lighting director|level` over [Cinematics] worldLighting (true: the level's)
 
 struct Kept {
     ue3::Object* actor = nullptr;
@@ -598,7 +599,7 @@ void RefreshSettings() {
     gSettings.stay = vr::settings_file::Int(L"Cinematics", L"worldStay", 1, path.c_str()) != 0;
     gSettings.shepardStays = vr::settings_file::Int(L"Cinematics", L"worldShepardStays", 1, path.c_str()) != 0;
     gSettings.dofOff = vr::settings_file::Int(L"Cinematics", L"worldDof", 0, path.c_str()) == 0;
-    gSettings.lightingOff = vr::settings_file::Int(L"Cinematics", L"worldLighting", 0, path.c_str()) == 0;
+    gSettings.lightingOff = gLightingOverride.value_or(vr::settings_file::Int(L"Cinematics", L"worldLighting", 0, path.c_str()) == 0);
     gSettings.nearPlane = vr::settings_file::Int(L"Cinematics", L"worldNearPlane", 1, path.c_str()) != 0;
     gSettings.blackMoves = vr::settings_file::Int(L"Cinematics", L"worldBlackMoves", 1, path.c_str()) != 0;
     {
@@ -2347,13 +2348,13 @@ std::string WriteStance(std::string const& tag, bool moment) {
         people += std::format("{}\n  {{\"name\": \"{}\", \"id\": \"{}\", \"at\": {}, \"yaw\": {:.0f}, \"head\": {}, \"start\": {}, "
                               "\"role\": \"{}\", \"owner\": {}, \"squad\": {}, \"shepard\": {}, \"hidden\": {}, \"walks\": {}, "
                               "\"walk\": {}, \"held\": null, \"looksAt\": \"\", \"face\": {}, \"gameLook\": {}, \"inSight\": {}, "
-                              "\"drawnAgoS\": {}, \"addressesAnother\": {}}}",
+                              "\"drawnAgoS\": {}, \"addressesAnother\": {}, \"light\": {}}}",
             people.empty() ? "" : ",", JsonText(DisplayName(actor, pawn)), JsonText(ShortName(actor)), P3(V(*at)), YawDeg(*rot),
             head ? P3(*head) : std::string("null"), P3(V(*at)), role, actor == owner ? "true" : "false", IsSquad(actor) ? "true" : "false",
             isShepard ? "true" : "false", gActorHiddenRead.ReadBool(actor).value_or(false) ? "true" : "false",
             !isShepard && CircleCanWalk(actor) ? "true" : "false", isShepard ? std::string("null") : CircleWalkJson(actor), heading, gameLook,
             inSight ? "true" : "false", drawnAgo ? std::format("{:.2f}", std::min(*drawnAgo, 600.0)) : std::string("null"),
-            toAnother ? "true" : "false");
+            toAnother ? "true" : "false", scene_lighting::LightJson(actor));
     }
     std::string others;
     int listed = 0;
@@ -2366,8 +2367,8 @@ std::string WriteStance(std::string const& tag, bool moment) {
         auto const at = player::Location(o);
         auto const rot = player::Rotation(o);
         if (!at || !rot || std::hypot(at->x - held.x, at->y - held.y) > 2000.0) continue;
-        others += std::format("{}{{\"name\": \"{}\", \"at\": {}, \"yaw\": {:.0f}}}", others.empty() ? "" : ", ",
-            JsonText(DisplayName(o, pawn)), P3(V(*at)), YawDeg(*rot));
+        others += std::format("{}{{\"name\": \"{}\", \"at\": {}, \"yaw\": {:.0f}, \"light\": {}}}", others.empty() ? "" : ", ",
+            JsonText(DisplayName(o, pawn)), P3(V(*at)), YawDeg(*rot), scene_lighting::LightJson(o));
         ++listed;
     }
     gStances.seen.clear();
@@ -3047,6 +3048,7 @@ void StepWalkAlong(ue3::Object* pawn, std::optional<ue3::Vector> const& at, doub
 
 void EndMoment(conversation_world::Link const& link, char const* why, bool publishOff) {
     if (!gM.on) return;
+    scene_lighting::Release("the moment ended");
     ReleaseWalkAlong(why);
     if (!gM.provisional) {
         if (StancesOn()) log::Info("conversation world: {}", WriteStance("moment-end", true));
@@ -3242,6 +3244,8 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
     }
     double const dt = std::clamp(static_cast<double>(now - gM.stepMs) / 1000.0, 0.0, 0.1);
     gM.stepMs = now;
+    // A moment held in the world: its lighting tracks off and the people they light in the level's light, as a conversation's.
+    if (!gM.provisional && gSettings.lightingOff) scene_lighting::Hold("a moment held in the world");
     if (!gM.provisional) {
         RideBase(pawn);  // ME1's RideBase in a moment: what Shepard stands on carries the view
         gM.feet.x += gRideMomentDelta.x;
@@ -3944,6 +3948,16 @@ void Tick(conversation_world::Link const& link) {
             gOnlyScenesSinceFoot = false;
         }
     }
+    // The level's light on foot (the owner, 2026-12-06: "on foot too"): the people a lighting track lit, in a scene held in the
+    // world or shown on the 3D screen, walk on in the level's light; not on foot, the director's lighting is left alone and the
+    // people its tracks light are noted (game/SceneLighting). Whatever the conversation mode: the screen's scenes leave it too.
+    if (gSettings.lightingOff && mode) {
+        if (*mode == 0) {
+            scene_lighting::OnFoot();
+        } else {
+            scene_lighting::Survey();
+        }
+    }
     if (gDofBackOwed && gOnFootSinceMs != 0 && GetTickCount64() - gOnFootSinceMs >= 3000) {
         gDofBackOwed = false;
         gDof.Back("the conversation in the world ended (after 3 s on foot)");  // sent once the world is drawn (game/WorldDrawn)
@@ -4334,11 +4348,12 @@ void Tick(conversation_world::Link const& link) {
     if (gC.placed) StepSeatTick(pawn, now);  // the view sits with him (ME1's StepSeat)
     if (gC.placed) StepBlackMove(now);  // the game's fade to black moves the player with Shepard (ME1's worldBlackMoves)
     if (gC.placed) StepScenePlace(pawn, now);  // the scene's own walk of Shepard judged at rest (worldStartPlace = scene)
-    // The director's per-shot lighting (a relight of the speaker for each camera angle) withheld while the scene is in the world.
-    if (gC.placed && !gC.skipped && gSettings.lightingOff) scene_lighting::Hold("a conversation held in the world");
-    if (gC.placed && !gC.skipped) {  // the people's light logged as it changes (the measurement: research 20.1a)
+    // The director's per-shot lighting (a relight of the speaker for each camera angle) withheld while the scene is in the world,
+    // and the scene's people in the level's light (the owner, 2026-12-06), logged as it changes (research 20.1a).
+    if (gC.placed && !gC.skipped) {
         std::vector<ue3::Object*> people = Speakers(gC.controller, pawn);
         people.push_back(pawn);
+        if (gSettings.lightingOff) scene_lighting::Hold("a conversation held in the world", people);
         scene_lighting::Watch(people, "conversation world");
     }
     bool const seated = gSeatFollow ? gC.seat.following : cw::SeatHolds(gC.seatPlace);
@@ -4704,6 +4719,18 @@ std::string Console(std::string_view args) {
         RefreshSettings();
         return std::format("conversation world: stances {} ({}); {} written this scene", StancesOn() ? "on" : "off",
             gStancesOverride ? "mevr convo stances" : "[Cinematics] worldStances", gStances.written);
+    }
+    // The A/B of the level's light in one launch (the block plan's phase 2, step 4): `director` keeps the director's lighting (as
+    // [Cinematics] worldLighting = 1), `level` the level's light, `auto` the setting again.
+    if (a.rfind("lighting", 0) == 0) {
+        std::string v = a.substr(8);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "director" || v == "level") gLightingOverride = v == "level";
+        if (v == "auto") gLightingOverride.reset();
+        gSettingsMs = 0;
+        RefreshSettings();
+        return std::format("conversation world: lighting {} ({})", gSettings.lightingOff ? "the level's" : "the director's",
+            gLightingOverride ? "mevr convo lighting" : "[Cinematics] worldLighting");
     }
     if (a.rfind("stance", 0) == 0) {
         std::string tag = a.size() > 6 ? a.substr(6) : std::string();

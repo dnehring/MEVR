@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # The second first-person block: quality on the scenes a player meets (proposed 2026-12-05)
 
-**Status: proposed, waiting for the owner's yes.** The same goal as the night of 2026-12-04/05 ([research/119](../research/119-night-2026-12-04.md)):
+**Status: running since 2026-12-06 01:18 (the owner's yes: "Yes, run it"; 16 hours, the landing rule as written).** Its ledger is
+`scratch/session-ledger/block-20261206.jsonl`; the report will be research/120. The same goal as the night of 2026-12-04/05 ([research/119](../research/119-night-2026-12-04.md)):
 the best first-person experience in VR, scenes the player walks into as Shepard and watches play out. A block of 12 to 24 hours.
 This plan replaces that night's plan; its record stays in research/119.
 

@@ -44,6 +44,8 @@ def plays_by_scene(records, audit):
         rules = {}
         for f in audit.findings(recs):
             rules[f['rule']] = max(rules.get(f['rule'], 0), f['severity'])
+        if any('light' in p for st in recs for p in st.get('people', [])):
+            rules['_light'] = 0  # (the play's records carry the people's light: relit is judged in it)
         scenes[key[2]].append((recs[0].get('_at'), rules))
     return scenes
 
@@ -70,7 +72,11 @@ def board(scenes, absolute):
         else:
             for r in set().union(*(blocking(rules, absolute) for _, rules in plays)):
                 blocked[r] += 1
-    return {'judged': len(scenes), 'playable': len(playable), 'clean': len(clean),
+    # The level's light (the block's phase 2): judged scenes whose last play has someone in sight relit (records since 12-06
+    # carry each person's light; older plays never show it, so this counts only what was measured).
+    relit = sum(1 for plays in scenes.values() if 'relit' in max(plays, key=lambda p: p[0] or 0)[1])
+    lit_judged = sum(1 for plays in scenes.values() if max(plays, key=lambda p: p[0] or 0)[1].get('_light'))
+    return {'judged': len(scenes), 'playable': len(playable), 'clean': len(clean), 'relit': relit, 'lightJudged': lit_judged,
             'plays': sum(len(p) for p in scenes.values()),
             'unplayable': dict(blocked.most_common()), 'composition': {c: classes.get(c, 0) for c in COMPOSITION}}
 
@@ -107,6 +113,7 @@ def main(argv=None):
         print(f"{g}: judged {b['judged']} ({b['plays']} plays), playable {b['playable']}, clean {b['clean']}")
         print(f"   unplayable by rule: {b['unplayable'] or 'none'}")
         print(f"   playable scenes with a composition class: {b['composition']}")
+        print(f"   relit in the last play: {b['relit']} of {b['lightJudged']} scenes whose records carry the light")
     t = out['all']
     print(f"all: judged {t['judged']}, playable {t['playable']}, clean {t['clean']}")
     if a.list:

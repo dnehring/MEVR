@@ -22,13 +22,22 @@ a lane brief. This file is the long form behind it.
   depth of field blurs the room: `scale set DepthOfField False` while it lasts, back to BIOEngine.ini's value **read before** (the
   game writes the live value there). On ME2 and ME3 the director's lighting track (`BioEvtSysTrackLighting`: a key at the start of each
   line that relights the person for the director's camera, a tinted key light and a rim light aimed from a camera that cuts) is
-  switched off from the conversation's **first tick** while it is shown in the world, and each person it had already lit gets back
-  the light from before its key (the track instance's `InitialLightingData`, written into the person's
-  `BioDynamicLightEnvironmentComponent`) (`game/SceneLighting`, `[Cinematics] worldLighting = 1` keeps the director's; research/
-  le2-conversations-in-world.md sections 20 and 20.1a). No game grades the picture per camera (20.1a): the look is the light on the
-  person. Logs `scene lighting:` (the tracks withheld, each person's light before, `relit by the director` when written back) and
-  `conversation world: X's light:` / ME1's `convo: X's light:` (key, fill, rim, locked, the cinematic and exploration weights,
-  whenever they change): ME1 has no lighting track, so there it only measures the Eden Prime report's "colour grading" for now. Measured whatever the mode (logs `convo:`: moves, jumps at cuts, gaze, each shot against
+  switched off from the conversation's (or a held moment's) **first tick** while it is shown in the world, and **everyone stands in
+  the level's own light** (since 2026-12-06, the owner: an earlier scene's custom light on the squad and NPCs "is incredibly
+  distracting"): each person a lighting track lit this session and each of the scene's people gets the neutral light (key and fill
+  scales 1, no rim, unlocked, the rim from the key, ME3's light rig none) written into their `BioDynamicLightEnvironmentComponent`,
+  again whenever it differs. Not the track's `InitialLightingData` (the 12-03 rule): that was the earlier scene's leftover, and 46 of
+  47 kept ME2 scenes had someone in it. **On foot too** (the owner, 2026-12-06): the people a track lit, in a held scene or one on
+  the 3D screen, get the level's light on foot after it (`scene_lighting::OnFoot`, game mode 0); only while a scene is shown on the
+  screen is the director's light left alone (`Survey` notes whom its tracks light). (`game/SceneLighting`; `[Cinematics]
+  worldLighting = 1` keeps the director's everywhere; `mevr convo lighting director|level|auto` for one launch, the A/B; research/
+  le2-conversations-in-world.md sections 20 and 20.1a; docs/first-person-quality-block-plan.md section 4a.) No game grades the
+  picture per camera (20.1a): the look is the light on the person. The stance records carry each person's `light` (key, fill, rim,
+  from, locked, rig, custom) and the judge's `relit` (severity 2) names anyone in sight, or the player's body, in custom light. Logs
+  `scene lighting:` (the tracks withheld, `X in custom light (...): the level's light written`, the people a track lit, `on foot
+  after a scene: N people put in the level's light`) and `conversation world: X's light:` / `on foot: X's light:` (10 s after a
+  scene) / ME1's `convo: X's light:` (key, fill, rim, locked, the cinematic and exploration weights, whenever they change). ME1 has
+  no lighting track, and its people's light environment answered no read in four audit runs: ME1 is unmeasured. Measured whatever the mode (logs `convo:`: moves, jumps at cuts, gaze, each shot against
   Shepard's place): conversations teleport actors onto marks at camera cuts and half the shots are Shepard's own face. **People
   are kept where they stand** (`worldStay = 1`; research/59 "Keeping people in place"): the placements are native, so a jump past
   30 units in a frame (under 6 m) is undone with `Actor.SetLocation` in the `Camera.UpdateCamera` post-handler (before the draw: 0 of

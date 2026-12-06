@@ -216,6 +216,23 @@ check('too-close' in rules([record(0.0, 'begin', 0.08, [close]), record(2.0, 'op
 squad_back = person('Tali', (-120.0, 5.0), 100, target='Chorban', role='bystander', squad=True)
 check('squad-behind' in rules([record(2.0, 'opening', 0.08, [squad_back])]), 'a squadmate right behind')
 
+# relit (the owner, 2026-12-06): someone in sight, or the player's own body, in a director's custom light; the level's light is none.
+lit = {'key': [2.0, 1.5, 0.0], 'fill': [1.0, 1.0, 1.0], 'rim': 5.0, 'from': 'camera', 'locked': True, 'rig': False, 'custom': True}
+level = {'key': [1.0, 1.0, 1.0], 'fill': [1.0, 1.0, 1.0], 'rim': 0.0, 'from': 'key', 'locked': False, 'rig': False, 'custom': False}
+wilson = lambda light, sight=True: dict(person('Wilson', (150.0, 0.0), 10), light=light, inSight=sight)
+relit_scene = [record(0.0, 'begin', 0.08, [wilson(lit)]), record(2.0, 'opening', 0.08, [wilson(lit)])]
+check('relit' in rules(relit_scene), 'a person in sight in custom light is relit')
+check(next(f for f in sa.findings(relit_scene) if f['rule'] == 'relit')['severity'] == 2, 'relit is severity 2')
+check('relit' not in rules([record(0.0, 'begin', 0.08, [wilson(level)]), record(2.0, 'opening', 0.08, [wilson(level)])]),
+      "the level's light is no finding")
+check('relit' not in rules([record(0.0, 'begin', 0.08, [wilson(lit, sight=False)]), record(2.0, 'opening', 0.08, [wilson(lit, sight=False)])]),
+      'a relit person out of sight is no finding')
+body = [record(0.0, 'begin', 0.08, [ahead(10)]), record(2.0, 'opening', 0.08, [ahead(10)])]
+for b in body:
+    b['people'][0]['light'] = lit
+check('relit' in rules(body), "the player's own body in custom light is relit")
+check('relit' not in rules(clean), 'records without a light are not judged')
+
 # Someone in sight in one record and gone in the next without a dip: vanished-in-view (Udina after the hearing, 2026-11-19);
 # hidden in the next likewise; after a dip, or out of sight before, nothing.
 udina = lambda: dict(person('Udina', (200.0, 50.0), 10, target='Anderson', role='bystander'), inSight=True)

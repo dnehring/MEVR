@@ -25,20 +25,6 @@ ue3::FieldRef gDisableTrack{"Engine.InterpTrack", "bDisableTrack", ue3::kEveryGa
 ue3::ClassRef gTrackInst{"SFXGame.BioEvtSysTrackLightingInst", ue3::kEveryGame};
 ue3::ClassRef gGroupInst{"Engine.InterpGroupInst", ue3::kEveryGame};
 ue3::FieldRef gGroupActor{"Engine.InterpGroupInst", "GroupActor", ue3::kEveryGame};
-ue3::FieldRef gInitial{"SFXGame.BioEvtSysTrackLightingInst", "InitialLightingData", ue3::kEveryGame};
-ue3::FieldRef gInKeyR{gInitial, "KeyLight_Scale_Red"};
-ue3::FieldRef gInKeyG{gInitial, "KeyLight_Scale_Green"};
-ue3::FieldRef gInKeyB{gInitial, "KeyLight_Scale_Blue"};
-ue3::FieldRef gInFillR{gInitial, "FillLight_Scale_Red"};
-ue3::FieldRef gInFillG{gInitial, "FillLight_Scale_Green"};
-ue3::FieldRef gInFillB{gInitial, "FillLight_Scale_Blue"};
-ue3::FieldRef gInRimColor{gInitial, "RimLightColor"};
-ue3::FieldRef gInRimScale{gInitial, "RimLightScale"};
-ue3::FieldRef gInRimYaw{gInitial, "RimLightYaw"};
-ue3::FieldRef gInRimPitch{gInitial, "RimLightPitch"};
-ue3::FieldRef gInLock{gInitial, "bLockEnvironment"};
-ue3::FieldRef gInRimControl{gInitial, "RimLightControl"};
-ue3::FieldRef gInRig{gInitial, "LightRig"};  // ME3's only
 
 // A person's light environment (all three games).
 ue3::ClassRef gEnvClass{"Engine.BioDynamicLightEnvironmentComponent", ue3::kEveryGame};
@@ -120,26 +106,27 @@ std::optional<Light> ReadEnv(ue3::Object* env) {
     return l;
 }
 
-std::optional<Light> ReadInitial(ue3::Object* inst) {
-    void const* const d = gInitial.Address(inst);
-    if (d == nullptr) return std::nullopt;
-    auto const kr = gInKeyR.Read<float>(d), kg = gInKeyG.Read<float>(d), kb = gInKeyB.Read<float>(d);
-    auto const fr = gInFillR.Read<float>(d), fg = gInFillG.Read<float>(d), fb = gInFillB.Read<float>(d);
-    if (!kr || !kg || !kb || !fr || !fg || !fb) return std::nullopt;
-    Light l;
-    l.key = {*kr, *kg, *kb};
-    l.fill = {*fr, *fg, *fb};
-    l.rimColor = gInRimColor.Read<std::uint32_t>(d).value_or(0);
-    l.rimScale = gInRimScale.Read<float>(d).value_or(0.0f);
-    l.rimYaw = gInRimYaw.Read<float>(d).value_or(0.0f);
-    l.rimPitch = gInRimPitch.Read<float>(d).value_or(0.0f);
-    l.lock = gInLock.ReadBool(d).value_or(false);
-    l.control = gInRimControl.Read<std::uint8_t>(d).value_or(0);
-    if (auto const rig = gInRig.Read<ue3::Object*>(d)) {
-        l.hasRig = true;
-        l.rig = *rig;
-    }
-    return l;
+// The level's own light on a person: what an environment no lighting track touched reads (Miranda and Jacob on ME2's Lazarus,
+// 2026-12-04/05: key (1, 1, 1), fill (1, 1, 1), rim 0, unlocked). The rim's colour and angles stay as they are (no rim shows
+// them), so a neutral light is written once and then reads the same.
+Light Neutral(Light const& now) {
+    Light t = now;
+    t.key = {1.0f, 1.0f, 1.0f};
+    t.fill = {1.0f, 1.0f, 1.0f};
+    t.rimScale = 0.0f;
+    t.lock = false;
+    t.control = 0;
+    if (t.hasRig) t.rig = nullptr;
+    return t;
+}
+
+// Not the level's light: a key or fill scale off 1, a rim, a lock or a rig (the judge's `relit`, tools/scene_audit.py, uses
+// the same tolerances on the stance record's light).
+bool Custom(Light const& l) {
+    auto off = [](ue3::Vector const& v) {
+        return std::fabs(v.x - 1.0f) > 0.05f || std::fabs(v.y - 1.0f) > 0.05f || std::fabs(v.z - 1.0f) > 0.05f;
+    };
+    return off(l.key) || off(l.fill) || l.rimScale > 0.05f || l.lock || (l.hasRig && l.rig != nullptr);
 }
 
 bool WriteEnv(ue3::Object* env, Light const& l) {
@@ -173,43 +160,66 @@ std::uint64_t gLastWalkMs = 0;
 unsigned gAlreadyOff = 0;        // tracks found off already (the game's own): left alone
 bool gToldMissing = false;
 
-// The people a track had lit: the light from before its key (the first seen this hold), kept on them while the hold lasts.
-struct Lit {
+// The people a lighting track lit this session (the group actor of each track instance seen, held or on the 3D screen): on foot
+// and in a held scene they get the level's light. A person no track touched keeps whatever light its level gave it (a
+// hologram's own rim), unless it is one of a held scene's people.
+struct Touched {
     ue3::Kept actor;
     std::string name;
-    Light before;
     unsigned writes = 0;
 };
-std::vector<Lit> gLit;
-unsigned gRestores = 0;
+std::vector<Touched> gTouched;
+unsigned gWrites = 0;        // neutral writes this hold
+unsigned gFootWrites = 0;    // neutral writes on foot since the last scene
+std::uint64_t gSceneMs = 0;  // the last tick a scene held or showed a lighting track (OnFoot logs 10 s after it)
+std::uint64_t gSurveyMs = 0;
 
-void Collect(ue3::Reflection& r, ue3::Object* inst) {
-    ue3::Object* const group = gGroupInst.Get() != nullptr ? r.OuterOfA(inst, gGroupInst.Get()) : nullptr;
-    ue3::Object* const actor = group != nullptr ? gGroupActor.Read<ue3::Object*>(group).value_or(nullptr) : nullptr;
-    if (actor == nullptr || !r.IsAlive(actor)) return;
-    for (Lit const& l : gLit) {
-        if (l.actor.Raw() == actor) return;  // the first seen stands (a later line's instance kept a light already relit)
+Touched* Touch(ue3::Reflection& r, ue3::Object* actor) {
+    if (actor == nullptr || !r.IsAlive(actor)) return nullptr;
+    for (Touched& t : gTouched) {
+        if (t.actor.Raw() == actor && t.actor.Live() != nullptr) return &t;
     }
-    auto const before = ReadInitial(inst);
-    if (!before) return;
-    gLit.push_back({ue3::Kept(actor), r.NameText(actor), *before, 0});
-    log::Info("scene lighting: {}'s light before the director's: {}", r.NameText(actor), Text(*before));
+    // Forget the dead (a level torn down), and keep the list small: the oldest go first.
+    std::erase_if(gTouched, [](Touched const& t) { return t.actor.Live() == nullptr; });
+    if (gTouched.size() >= 96) gTouched.erase(gTouched.begin());
+    gTouched.push_back({ue3::Kept(actor), r.NameText(actor), 0});
+    return &gTouched.back();
 }
 
-// Each person a track lit gets the light from before back, if the environment holds another.
-void Keep() {
-    for (Lit& l : gLit) {
-        ue3::Object* const actor = l.actor.Live();
-        ue3::Object* const env = actor != nullptr ? EnvOf(actor) : nullptr;
-        if (env == nullptr) continue;
-        auto const now = ReadEnv(env);
-        if (!now || Same(*now, l.before)) continue;
-        if (l.writes == 0) {
-            log::Info("scene lighting: {} relit by the director ({}): its light from before written back", l.name, Text(*now));
-        }
-        WriteEnv(env, l.before);
-        ++l.writes;
-        ++gRestores;
+void TouchFromInstance(ue3::Reflection& r, ue3::Object* inst) {
+    ue3::Object* const group = gGroupInst.Get() != nullptr ? r.OuterOfA(inst, gGroupInst.Get()) : nullptr;
+    ue3::Object* const actor = group != nullptr ? gGroupActor.Read<ue3::Object*>(group).value_or(nullptr) : nullptr;
+    Touch(r, actor);
+}
+
+// One person to the level's light if theirs differs. Returns whether it wrote.
+bool Settle(ue3::Object* actor, std::string const& name, unsigned& writes, char const* why) {
+    ue3::Object* const env = EnvOf(actor);
+    if (env == nullptr) return false;
+    auto const now = ReadEnv(env);
+    if (!now) return false;
+    Light const target = Neutral(*now);
+    if (Same(*now, target)) return false;
+    if (writes == 0 || writes % 200 == 0) {
+        // Once per person, then every 200th write (a write that does not hold, or a track still lighting on foot, shows as a
+        // count that climbs: the block plan's R12).
+        log::Info("scene lighting: {} in custom light ({}): the level's light written ({}; {} writes for it so far)", name, Text(*now),
+            why, writes);
+    }
+    WriteEnv(env, target);
+    ++writes;
+    return true;
+}
+
+// Each touched person, and each of `people`, in the level's light.
+void Keep(std::span<ue3::Object* const> people, char const* why) {
+    ue3::Reflection& r = ue3::runtime::Get();
+    for (ue3::Object* const p : people) {
+        if (p != nullptr && r.IsAlive(p)) Touch(r, p);
+    }
+    for (Touched& t : gTouched) {
+        ue3::Object* const actor = t.actor.Live();
+        if (actor != nullptr && Settle(actor, t.name, t.writes, why)) ++gWrites;
     }
 }
 
@@ -223,9 +233,10 @@ struct Seen {
 std::vector<Seen> gSeen;
 } // namespace
 
-void Hold(char const* why) {
+void Hold(char const* why, std::span<ue3::Object* const> people) {
     std::uint64_t const now = GetTickCount64();
-    if (gHolding) Keep();
+    gSceneMs = now;
+    if (gHolding && ue3::runtime::Up()) Keep(people, why);
     if (gHolding && now - gLastWalkMs < 1000) return;
     gLastWalkMs = now;
     ue3::Class* const cls = gLightingTrack.Get();
@@ -239,9 +250,8 @@ void Hold(char const* why) {
     }
     bool const first = !gHolding;
     if (first) {
-        gLit.clear();
         gSeen.clear();
-        gRestores = 0;
+        gWrites = 0;
     }
     gHolding = true;
     ue3::Reflection& r = ue3::runtime::Get();
@@ -251,7 +261,7 @@ void Hold(char const* why) {
         ue3::Object* const o = r.ObjectAt(i);
         if (o == nullptr) continue;
         if (inst != nullptr && r.IsA(o, inst) && r.IsAlive(o)) {
-            Collect(r, o);
+            TouchFromInstance(r, o);
             continue;
         }
         if (!r.IsA(o, cls) || !r.IsAlive(o)) continue;
@@ -272,10 +282,10 @@ void Hold(char const* why) {
         }
     }
     if (first || added > 0) {
-        log::Info("scene lighting: {}: {} of the director's lighting tracks switched off ({} in all this hold, {} the game's own off)",
-            why, added, gOff.size(), gAlreadyOff);
+        log::Info("scene lighting: {}: {} of the director's lighting tracks switched off ({} in all this hold, {} the game's own off; "
+                  "{} people a track lit this session)", why, added, gOff.size(), gAlreadyOff, gTouched.size());
     }
-    Keep();
+    Keep(people, why);
 }
 
 void Release(char const* why) {
@@ -293,16 +303,78 @@ void Release(char const* why) {
             ++back;
         }
     }
-    log::Info("scene lighting: {}: {} lighting tracks on again ({} gone with their level); {} people's light from before kept "
-              "({} writes)", why, back, gone, gLit.size(), gRestores);
+    log::Info("scene lighting: {}: {} lighting tracks on again ({} gone with their level); {} people a track lit this session, "
+              "{} writes of the level's light in the hold; they keep it on foot", why, back, gone, gTouched.size(), gWrites);
     gOff.clear();
     gAlreadyOff = 0;
-    gLit.clear();
     gSeen.clear();
+    gSceneMs = GetTickCount64();
+    gFootWrites = 0;
 }
 
 bool Holding() {
     return gHolding;
+}
+
+void Survey() {
+    if (gHolding || gTrackInst.Get() == nullptr || gGroupInst.Get() == nullptr || !ue3::runtime::Up()) return;
+    std::uint64_t const now = GetTickCount64();
+    if (now - gSurveyMs < 1000) return;
+    gSurveyMs = now;
+    ue3::Reflection& r = ue3::runtime::Get();
+    ue3::Class* const inst = gTrackInst.Get();
+    std::size_t const before = gTouched.size();
+    bool any = false;
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+        ue3::Object* const o = r.ObjectAt(i);
+        if (o == nullptr || !r.IsA(o, inst) || !r.IsAlive(o)) continue;
+        if (r.NameText(o).starts_with("Default__")) continue;
+        any = true;
+        TouchFromInstance(r, o);
+    }
+    if (any) {
+        gSceneMs = now;
+        gFootWrites = 0;
+    }
+    if (gTouched.size() > before) {
+        log::Info("scene lighting: a scene the director lights (not held): {} more people a lighting track lit ({} this session); "
+                  "the level's light for them on foot", gTouched.size() - before, gTouched.size());
+    }
+}
+
+void OnFoot() {
+    if (gHolding || gTouched.empty() || !ue3::runtime::Up()) return;
+    std::uint64_t const now = GetTickCount64();
+    static std::uint64_t s_lastMs = 0;
+    if (now - s_lastMs < 250) return;  // four times a second is enough for a light nothing on foot rewrites
+    s_lastMs = now;
+    std::vector<ue3::Object*> live;
+    live.reserve(gTouched.size());
+    unsigned wrote = 0;
+    for (Touched& t : gTouched) {
+        ue3::Object* const actor = t.actor.Live();
+        if (actor == nullptr) continue;
+        live.push_back(actor);
+        if (Settle(actor, t.name, t.writes, "on foot after a scene")) ++wrote;
+    }
+    if (wrote > 0 && gFootWrites == 0) {
+        log::Info("scene lighting: on foot after a scene: {} people put in the level's light", wrote);
+    }
+    gFootWrites += wrote;
+    // The measurement on foot (the block plan's step 5): the touched people's light for 10 s after a scene, as it changes.
+    if (gSceneMs != 0 && now - gSceneMs < 10000) Watch(live, "on foot");
+}
+
+std::string LightJson(ue3::Object* actor) {
+    if (gEnvClass.Get() == nullptr || !ue3::runtime::Up()) return "null";
+    ue3::Object* const env = EnvOf(actor);
+    if (env == nullptr) return "null";
+    auto const l = ReadEnv(env);
+    if (!l) return "null";
+    return std::format("{{\"key\": [{:.2f}, {:.2f}, {:.2f}], \"fill\": [{:.2f}, {:.2f}, {:.2f}], \"rim\": {:.2f}, \"from\": \"{}\", "
+                       "\"locked\": {}, \"rig\": {}, \"custom\": {}}}",
+        l->key.x, l->key.y, l->key.z, l->fill.x, l->fill.y, l->fill.z, l->rimScale, l->control == 1 ? "camera" : "key",
+        l->lock ? "true" : "false", l->hasRig && l->rig != nullptr ? "true" : "false", Custom(*l) ? "true" : "false");
 }
 
 void Watch(std::span<ue3::Object* const> people, char const* owner) {
