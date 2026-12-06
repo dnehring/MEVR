@@ -16,6 +16,11 @@ if ($GuardPixels -and (-not $RenderSize -or $Mode -lt 3)) { throw '-GuardPixels 
 $tools = Split-Path $PSScriptRoot -Parent
 . (Join-Path $tools 'common.ps1')
 $BuildDir = (Resolve-Path -LiteralPath $BuildDir).Path
+$cache = Join-Path $BuildDir 'CMakeCache.txt'
+if ($Mode -ne 0 -and (!(Test-Path -LiteralPath $cache) -or
+    !(Select-String -LiteralPath $cache -Pattern '^MEVR_EXPERIMENTAL_AFW:BOOL=ON$' -Quiet))) {
+    throw 'AFW modes 1 through 4 require a build configured with -DMEVR_EXPERIMENTAL_AFW=ON.'
+}
 $Output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
 if (Test-Path -LiteralPath $Output) { throw "Pick a new capture directory. It already exists: $Output" }
 New-Item -ItemType Directory -Path $Output | Out-Null

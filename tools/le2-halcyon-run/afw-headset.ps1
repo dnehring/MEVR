@@ -59,6 +59,11 @@ if ($PSCmdlet.ParameterSetName -eq 'Analyze') {
 . "$PSScriptRoot\..\common.ps1"
 $holder = 'afw-headset-' + (Get-Date -Format 'HHmmss')
 if (-not $BuildDir) { $BuildDir = Join-Path $PSScriptRoot '..\..\build-afw-live' }
+$cache = Join-Path $BuildDir 'CMakeCache.txt'
+if (!(Test-Path -LiteralPath $cache) -or
+    !(Select-String -LiteralPath $cache -Pattern '^MEVR_EXPERIMENTAL_AFW:BOOL=ON$' -Quiet)) {
+    throw 'Configure the ME2 test build with -DMEVR_EXPERIMENTAL_AFW=ON.'
+}
 $plugin = Get-Item -LiteralPath (Join-Path $BuildDir 'Release\LE2MEVR.asi')
 $data = Join-Path $env:LOCALAPPDATA 'MEVR'
 $sharedIni = Join-Path $data 'settings.ini'

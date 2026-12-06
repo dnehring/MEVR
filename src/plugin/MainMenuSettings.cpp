@@ -303,7 +303,7 @@ void Settings::Read(menu::Values& v) {
         }
     }
     auto flag = [&](char const* key, bool value) { v.numbers[key] = value ? 1.0f : 0.0f; };
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) && defined(MEVR_EXPERIMENTAL_AFW)
     auto const& afwSession = depth_layer::CurrentSettings();
     auto const afwMode = std::atoi(ini.Text("Stereo", "alternateFrameWarp", "0").c_str());
     auto const nextAfw = afwMode >= 1 && afwMode <= 4 ? afwMode : 0;
@@ -1281,7 +1281,7 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
 #endif
     } else if (key == "upscale") {
         Put("Upscale", "method", v.Text("upscale") == "fsr" ? "fsr" : "off", true);  // plugin/Upscale re-reads it within a second
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) && defined(MEVR_EXPERIMENTAL_AFW)
     } else if (key == "afw_mode") {
         std::string const mode = v.Text(key);
         if (mode != "0" && (mode != "4" || v.Flag("afw_blocked"))) return;
@@ -1297,7 +1297,9 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         std::string const tier = v.Text("dlss_quality");
         if (mode != "0" && mode != "1" && !(mode == "2" && v.Flag("dlss_foveated"))) return;
 #if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_EXPERIMENTAL_AFW)
         if (mode != "0" && v.Text("afw_mode") != "0") return;
+#endif
         constexpr char const* stereo = "Stereo.LE2";
 #else
         constexpr char const* stereo = "Stereo";
