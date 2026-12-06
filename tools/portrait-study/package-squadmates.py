@@ -7,6 +7,7 @@ from ctypes import wintypes
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
+import struct
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
@@ -58,6 +59,18 @@ def read_verified(root, key, expected):
     return data
 
 
+def segmented_delta(stock, candidate, build_delta):
+    block = 1 << 20
+    result = bytearray(b'MEVRDL1\n')
+    for offset in range(0, len(candidate), block):
+        before = stock[offset:offset + block]
+        after = candidate[offset:offset + block]
+        patch = b'' if before == after else build_delta(before, after)
+        result.extend(struct.pack('<I', len(patch)))
+        result.extend(patch)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('manifest', type=Path)
@@ -68,14 +81,18 @@ def main():
     game = profile['game']
     if game not in ('LE1', 'LE2', 'LE3') or not profile['preview_only'] or profile.get('staging_only'):
         parser.error('Provide a native gameplay preview for LE1, LE2 or LE3')
+    path = args.output / f'MEVR-Squadmates-{game}.zip'
+    if path.exists():
+        parser.error(f'An archive already exists at {path}')
     stock_root = (args.game_root / 'Game' / f'ME{game[-1]}' / 'BioGame').resolve(strict=True)
     source = args.manifest.resolve(strict=True).parent
     build_delta = windows_delta()
     records, patches = [], []
     for i, item in enumerate(profile['packages']):
+        print(f"{game} {item['package']}", flush=True)
         stock = read_verified(stock_root, item['package'], item['sha256'])
         candidate = read_verified(source, item['staged_package'], item['staged_sha256'])
-        patch = build_delta(stock, candidate)
+        patch = segmented_delta(stock, candidate, build_delta)
         filename = f'{i:02d}.delta'
         patches.append((filename, patch))
         records.append(dict(package=item['package'], sha256=item['sha256'], staged_sha256=item['staged_sha256'],
@@ -83,7 +100,6 @@ def main():
     if not records:
         parser.error('The preview has no packages')
     args.output.mkdir(parents=True, exist_ok=True)
-    path = args.output / f'MEVR-Squadmates-{game}.zip'
     with ZipFile(path, 'x', compression=ZIP_DEFLATED) as archive:
         archive.writestr('manifest.json', json.dumps(dict(game=game, preview_only=True, name=profile['name'], packages=records)))
         for name, patch in patches:
