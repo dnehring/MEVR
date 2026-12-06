@@ -10978,6 +10978,21 @@ void TestMenuSettings() {
     CHECK((rt::HeadsetSize(wideHud, "dlss-performance", 2688, 2880) == ms::Size{1344, 752}));
     CHECK((rt::HeadsetSize(eights, "dlss-quality", 2688, 2880) == ms::Size{1792, 1920}));
     CHECK((rt::HeadsetSize(eights, "dlss-dlaa", 2689, 2883) == ms::Size{2688, 2880}));
+    ms::Size const me2Base{3840, 2160}, me3Base{3200, 3200};
+    CHECK((rt::LimitEyeSize(me2Base, 3200) == ms::Size{3200, 1800}));
+    CHECK(rt::LimitEyeSize(me3Base, 3200) == me3Base);
+    CHECK((rt::LimitEyeSize({2160, 3840}, 2800) == ms::Size{1568, 2800}));
+    CHECK((rt::LimitEyeSize({4096, 4096}, 9999) == me3Base));
+    CHECK((rt::LimitEyeSize({1792, 1008}, 2400) == ms::Size{1792, 1008}));
+    CHECK((rt::DlssInputSize(wideHud, "dlss-quality", rt::LimitEyeSize(me2Base, 3200)) == ms::Size{2136, 1200}));
+    CHECK(rt::DlssInputSize(wideHud, "dlss-dlaa", me2Base) == me2Base);
+    CHECK((rt::DlssInputSize(wideHud, "dlss-quality", me2Base) == ms::Size{2560, 1440}));
+    CHECK((rt::DlssInputSize(wideHud, "dlss-performance", me2Base) == ms::Size{1920, 1080}));
+    CHECK((rt::DlssInputSize(wideHud, "dlss-ultra", me2Base) == ms::Size{1280, 720}));
+    CHECK((rt::DlssInputSize(wideHud, "dlss-quality", {2400, 1800}) == ms::Size{1600, 1200}));
+    CHECK(rt::DlssInputSize(eights, "dlss-dlaa", me3Base) == me3Base);
+    CHECK((rt::DlssInputSize(eights, "dlss-quality", me3Base) == ms::Size{2136, 2136}));
+    CHECK((rt::DlssInputSize(eights, "dlss-performance", me3Base) == ms::Size{1600, 1600}));
     CHECK(rt::RoundToMultiple(2400.4f, 8) == 2400 && rt::RoundToMultiple(1754.4f, 8) == 1752 && rt::RoundToMultiple(3.0f, 8) == 8);
     CHECK(rt::RoundToMultiple(2401.2f, 2) == ms::RoundEven(2401.2f));
     CHECK((rt::HeadsetSize(eights, "headset85", 2824, 2880) == ms::Size{2400, 2448}));  // the PS VR2: ME1's size

@@ -288,6 +288,10 @@ int LifeSizeStereo() noexcept;
 // answer is larger than the picture and CopyIntoImage scales it up (FSR 1, as LE1's blit does into its headset-sized
 // eyes); otherwise it is the picture's size. The renderer must use the answer for the swapchain, its imageRect and any
 // shift it passes to CopyIntoImage in pixels.
+// Per-process safety limit, read once before the sequel renderer allocates its eye images.
+unsigned SequelEyeDimensionLimit() noexcept;
+void LimitSequelEyeSize(unsigned& width, unsigned& height) noexcept;
+void LimitSequelGameSize(unsigned& width, unsigned& height) noexcept;
 void EyeImageSize(std::uint32_t sourceWidth, std::uint32_t sourceHeight, std::uint32_t recommendedWidth,
     std::uint32_t recommendedHeight, std::uint32_t* width, std::uint32_t* height) noexcept;
 

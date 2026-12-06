@@ -9,6 +9,25 @@ namespace mevr::vr::render_target {
 
 namespace ms = menu_settings;
 
+Size DlssInputSize(Shape shape, std::string_view key, Size base) {
+    Size const input = ms::HeadsetSize(key, base.width, base.height);
+    if (!input.width || !input.height) return {};
+    if (key == "dlss-dlaa") return input;
+    int const minW = shape.minAspect > 0 ? 1024 : 640;
+    int const minH = shape.minAspect > 0 ? 576 : 360;
+    if (base.width < minW || base.height < minH) return {};
+    float const scale = std::max({1.f, static_cast<float>(minW) / input.width, static_cast<float>(minH) / input.height});
+    int const width = std::min(base.width, RoundToMultiple(input.width * scale, shape.multiple));
+    int height = std::min(base.height, RoundToMultiple(input.height * scale, shape.multiple));
+    if (shape.minAspect > 0) {
+        // Preserve a player's existing aspect ratio, including an ME2 target below the usual 16:9 preset.
+        float const aspect = static_cast<float>(base.width) / base.height;
+        height = DlssOutputSize({shape.multiple, aspect}, width, height).height;
+        height = std::max(minH, height);
+    }
+    return {width, height};
+}
+
 int RoundToMultiple(float value, int multiple) {
     int const m = std::max(multiple, 1);
     if (!std::isfinite(value) || value < static_cast<float>(m)) {
@@ -22,18 +41,7 @@ Size HeadsetSize(Shape shape, std::string_view key, int recommendedWidth, int re
         return {};
     }
     if (key.starts_with("dlss-")) {
-        Size const output = DlssOutputSize(shape, recommendedWidth, recommendedHeight);
-        Size const input = ms::HeadsetSize(key, output.width, output.height);
-        if (!input.width || !input.height) return {};
-        // ArmResolutionSpoof rejects smaller backbuffers. Raise both dimensions together at the floor.
-        int const minW = shape.minAspect > 0 ? 1024 : 640;
-        int const minH = shape.minAspect > 0 ? 576 : 360;
-        if (output.width < minW || output.height < minH) return {};
-        float const scale = std::max({1.f, static_cast<float>(minW) / input.width, static_cast<float>(minH) / input.height});
-        int const width = RoundToMultiple(input.width * scale, shape.multiple);
-        int height = RoundToMultiple(input.height * scale, shape.multiple);
-        if (shape.minAspect > 0) height = DlssOutputSize(shape, width, height).height;
-        return {width, height};
+        return DlssInputSize(shape, key, DlssOutputSize(shape, recommendedWidth, recommendedHeight));
     }
     for (ms::HeadsetChoice const& choice : ms::HeadsetChoices()) {
         if (key != choice.key) {
@@ -62,13 +70,17 @@ std::string ResolutionChoice(Shape shape, int width, int height, int recommended
     return "";
 }
 
-std::string HeadsetSizesText(Shape shape, int recommendedWidth, int recommendedHeight) {
+std::string HeadsetSizesText(Shape shape, int recommendedWidth, int recommendedHeight, unsigned limit) {
     if (recommendedWidth <= 0 || recommendedHeight <= 0) {
         return "Your headset's own eye size, known once VR starts";
     }
-    Size const full = HeadsetSize(shape, "headset", recommendedWidth, recommendedHeight);
-    Size const s85 = HeadsetSize(shape, "headset85", recommendedWidth, recommendedHeight);
-    Size const s75 = HeadsetSize(shape, "headset75", recommendedWidth, recommendedHeight);
+    auto const getSize = [&](std::string_view choice) {
+        Size const size = HeadsetSize(shape, choice, recommendedWidth, recommendedHeight);
+        return limit ? LimitEyeSize(size, limit) : size;
+    };
+    Size const full = getSize("headset");
+    Size const s85 = getSize("headset85");
+    Size const s75 = getSize("headset75");
     return std::format("Headset {} \xC2\xB7 \xC3\x97 0.85: {} \xC2\xB7 \xC3\x97 0.75: {}", ms::SizeText(full.width, full.height),
         ms::SizeText(s85.width, s85.height), ms::SizeText(s75.width, s75.height));
 }

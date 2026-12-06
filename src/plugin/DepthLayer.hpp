@@ -31,6 +31,7 @@ std::string StatusJson();
 struct DlssStatus {
     int mode, quality;
     bool producedEyes, failed;
+    unsigned baseWidth = 0, baseHeight = 0;
 };
 // Called by the in-game menu on the render thread.
 DlssStatus SessionDlssStatus() noexcept;

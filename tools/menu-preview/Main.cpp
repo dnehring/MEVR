@@ -516,8 +516,18 @@ int main(int argc, char** argv) {
         model.SetNumber("dlss_ready", 1);
         model.SetNumber("dlss_foveated", 1);
         model.SetNumber("headset_known", 1);
-        model.SetText("headset_text", ms::HeadsetSizesText(2688, 2880));
+        namespace rt = mevr::vr::render_target;
+        rt::Shape const shape{8, le3 ? 0.f : 16.f / 9.f};
+        model.SetText("headset_text", (le2 || le3) ? rt::HeadsetSizesText(shape, 2688, 2880) : ms::HeadsetSizesText(2688, 2880));
         frames(4);
+        if (le2 || le3) {
+            auto* limit = element("eye-limit-2400");
+            if (!limit || !limit->IsVisible() || model.Get().Text("max_eye_dimension") != "3200") return 1;
+            limit->Click();
+            frames(4);
+            if (model.Get().Text("max_eye_dimension") != "2400") return 1;
+            model.SetText("max_eye_dimension", "3200");
+        }
         auto* full = element("dlss-full-eye");
         if (!full || !full->IsVisible()) return 1;
         full->ScrollIntoView(true);
@@ -526,8 +536,10 @@ int main(int argc, char** argv) {
         auto* performance = element("dlss-performance");
         if (!performance || !performance->IsVisible()) return 1;
         performance->Click();
-        auto const input = (le2 || le3) ? mevr::vr::render_target::HeadsetSize({8, le3 ? 0.f : 16.f/9.f}, "dlss-performance", 2688, 2880)
-                                         : ms::HeadsetSize("dlss-performance", 2688, 2880);
+        ms::Size const base = rt::LimitEyeSize(le3 ? ms::Size{3200, 3200} : ms::Size{3840, 2160}, rt::kMaxEyeDimension);
+        auto const input = (le2 || le3) ? rt::DlssInputSize(shape, "dlss-performance", base)
+                                        : ms::HeadsetSize("dlss-performance", 2688, 2880);
+        if (le2 || le3) model.SetText("dlss_base", "Full-resolution target " + ms::SizeText(base.width, base.height) + " per eye");
         auto const size = ms::SizeText(input.width, input.height);
         model.SetText("quality_text", size);
         model.SetText("quality", "");

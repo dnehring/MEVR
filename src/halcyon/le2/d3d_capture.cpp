@@ -3019,6 +3019,17 @@ HRESULT STDMETHODCALLTYPE PresentHook(IDXGISwapChain* swapChain, UINT syncInterv
     // Insert menu: poll the toggle (the texture is rendered + submitted as a quad inside Me2Xr::Tick).
     ME2VR::Menu::OnPresent(swapChain);
     // OpenXR frame: stereo submit + (when open) the menu quad.
+#if defined(MEVR_ASI)
+    const unsigned eyeLimit = ::MevrSeams::SequelEyeDimensionLimit();
+    if (ME2VR::CalcViewHook::GetVrEnabled() && (g_backbufferWidth > eyeLimit || g_backbufferHeight > eyeLimit))
+    {
+        // If the engine already read its settings when we attached, avoid doubling an oversized frame.
+        ME2VR::CalcViewHook::SetVrEnabled(false);
+        ME2VR::Log::Line("[VRRES] VR paused: game backbuffer " + std::to_string(g_backbufferWidth) + "x" +
+                         std::to_string(g_backbufferHeight) + " exceeds the " + std::to_string(eyeLimit) +
+                         " px per-eye limit; restart after applying the render resolution");
+    }
+#endif
     ME2VR::Me2Xr::Tick();
 
     // Flat mode (VR off): the VR path that composites the menu quad is skipped, so draw the Insert
@@ -4653,10 +4664,13 @@ void ArmResolutionSpoof() noexcept
         const std::wstring ourIni = DispqOurIniPath();
         if (!ourIni.empty())
         {
-            const UINT rw = static_cast<UINT>(GetPrivateProfileIntW(L"VR", L"RenderW", 0, ourIni.c_str()));
-            const UINT rh = static_cast<UINT>(GetPrivateProfileIntW(L"VR", L"RenderH", 0, ourIni.c_str()));
+            UINT rw = static_cast<UINT>(GetPrivateProfileIntW(L"VR", L"RenderW", 0, ourIni.c_str()));
+            UINT rh = static_cast<UINT>(GetPrivateProfileIntW(L"VR", L"RenderH", 0, ourIni.c_str()));
             if (rw >= 1024 && rh >= 576)
             {
+#if defined(MEVR_ASI)
+                ::MevrSeams::LimitSequelGameSize(rw, rh);
+#endif
                 const bool wrote = DispqWriteRes(rw, rh);
                 ME2VR::Log::Line("[VRRES] override " + std::to_string(rw) + "x" + std::to_string(rh) +
                                  (wrote ? " -> wrote GamerSettings.ini" : " -> write FAILED (GamerSettings untouched)"));
@@ -4681,6 +4695,20 @@ void ArmResolutionSpoof() noexcept
 
     UINT wantW = 0, wantH = 0;
     const bool haveWant = DispqReadRequestedRes(&wantW, &wantH);
+#if defined(MEVR_ASI)
+    if (haveWant)
+    {
+        const UINT originalW = wantW, originalH = wantH;
+        ::MevrSeams::LimitSequelGameSize(wantW, wantH);
+        if (wantW != originalW || wantH != originalH)
+        {
+            const bool wrote = DispqWriteRes(wantW, wantH);
+            ME2VR::Log::Line("[VRRES] limit " + std::to_string(originalW) + "x" + std::to_string(originalH) +
+                             " -> " + std::to_string(wantW) + "x" + std::to_string(wantH) +
+                             (wrote ? " in GamerSettings.ini" : " (GamerSettings.ini write did not change the file)"));
+        }
+    }
+#endif
 
     // Arm ONLY when the target exceeds the desktop - at or below native this is a no-op, every
     // display hook stays a pure pass-through, and a system whose monitor already covers the target

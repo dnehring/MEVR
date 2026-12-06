@@ -20,6 +20,23 @@ namespace mevr::vr::render_target {
 
 using Size = menu_settings::Size;
 
+inline constexpr unsigned kMaxEyeDimension = 3200;
+
+inline unsigned EyeDimensionLimit(unsigned requested) {
+    return requested >= 1024 && requested <= kMaxEyeDimension ? requested / 8 * 8 : kMaxEyeDimension;
+}
+
+// Fit into a square limit while retaining the requested aspect ratio.
+inline Size LimitEyeSize(Size size, unsigned limit) {
+    int const largest = std::max(size.width, size.height);
+    limit = EyeDimensionLimit(limit);
+    if (size.width <= 0 || size.height <= 0 || largest <= static_cast<int>(limit)) return size;
+    auto const fit = [limit, largest](int dimension) {
+        return std::max(8, static_cast<int>((static_cast<long long>(dimension) * limit / largest) / 8 * 8));
+    };
+    return {fit(size.width), fit(size.height)};
+}
+
 struct Shape {
     int multiple = 8;      // each side a multiple of this (ME3's scene targets are allocated in multiples of 8, and a
                            // backbuffer of any other width never matched them: research/le3-flares-and-window.md section 3)
@@ -34,6 +51,8 @@ int RoundToMultiple(float value, int multiple);
 // A headset chip ("headset", "headset85", "headset75": menu_settings::HeadsetChoices) at that shape; {0, 0} for an unknown
 // key or no recommendation yet.
 Size HeadsetSize(Shape shape, std::string_view key, int recommendedWidth, int recommendedHeight);
+// Game render size for an SR preset relative to the player's full-resolution baseline.
+Size DlssInputSize(Shape shape, std::string_view key, Size base);
 // Largest game-shaped DLSS output within the recommended eye, aligned for scene depth capture.
 inline Size DlssOutputSize(Shape shape, int recommendedWidth, int recommendedHeight) {
     if (recommendedWidth <= 0 || recommendedHeight <= 0) return {};
@@ -46,7 +65,7 @@ inline Size DlssOutputSize(Shape shape, int recommendedWidth, int recommendedHei
 // The chip a target shows as selected (a headset chip only: the sequels have no ladder), else "".
 std::string ResolutionChoice(Shape shape, int width, int height, int recommendedWidth, int recommendedHeight);
 // The headset row's line, as menu_settings::HeadsetSizesText, with this shape's sizes.
-std::string HeadsetSizesText(Shape shape, int recommendedWidth, int recommendedHeight);
+std::string HeadsetSizesText(Shape shape, int recommendedWidth, int recommendedHeight, unsigned limit = 0);
 // The first VR start: 0.85 of the eye at this shape (FSR, on by default, scales it up to the eye), once (`alreadySet`: done
 // before); {0, 0} when there is nothing to do (done, no recommendation yet, or the target is that size already). No setup's
 // stand-in to wait for: the sequels' renderer ships a fixed size (ME2 4096x2304, ME3 3072x2216) that this replaces from the

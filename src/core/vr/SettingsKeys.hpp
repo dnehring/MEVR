@@ -132,6 +132,7 @@ inline char const* PerGame(std::string_view section, std::string_view key, std::
     }
     if (Same(section, "Performance") || Same(section, "SystemSettings") || Same(section, "Upscale") ||
         (Same(section, "Stereo") && (Same(key, "dlssSr") || Same(key, "dlssSrQuality") ||
+                                     Same(key, "dlssBaseWidth") || Same(key, "dlssBaseHeight") ||
                                      Same(key, "temporalJitter") || Same(key, "temporalGuides") ||
                                      Same(key, "alternateFrameWarp") || Same(key, "alternateFrameWarpGuard")))) {
         return "a performance lever: each game's own, from its measurements";
@@ -139,7 +140,7 @@ inline char const* PerGame(std::string_view section, std::string_view key, std::
     if (Same(section, "Debug")) {
         return "a development switch, for the game a tool runs";
     }
-    if (Same(section, "Display") && Same(key, "eyeSizeSet")) {
+    if (Same(section, "Display") && (Same(key, "eyeSizeSet") || Same(key, "maxEyeDimension"))) {
         return "the render size's first-start marker: each game sizes its own render";
     }
     if (Same(section, "Menu") && Same(key, "controlsShown")) {

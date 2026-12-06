@@ -244,6 +244,8 @@ std::vector<Field> const& Schema() {
         {"quality", Type::Choice, 0, "performance"},
         {"quality_text", Type::Text, 0, "3072 \xC3\x97 3188"},
         {"quality_note", Type::Text, 0, "applies after a restart"},
+        {"max_eye_dimension", Type::Choice, 0, "3200"},
+        {"max_eye_note", Type::Text, 0, ""},
         {"headset_known", Type::Flag, 0},
         {"headset_text", Type::Text, 0, "Your headset's own eye size, known once VR starts"},
         {"upscale", Type::Choice, 0, "fsr"},  // FSR 1 by default (2026-11-05): it acts only when the target is below the eye
@@ -257,6 +259,7 @@ std::vector<Field> const& Schema() {
         {"dlss_foveated", Type::Flag, 0},
         {"dlss_mode", Type::Choice, 0, "0"},
         {"dlss_quality", Type::Choice, 0, "0"},
+        {"dlss_base", Type::Text, 0, ""},
         {"afw_available", Type::Flag, 0},
         {"afw_pending", Type::Flag, 0},
         {"afw_blocked", Type::Flag, 0},

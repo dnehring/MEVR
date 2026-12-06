@@ -80,6 +80,9 @@ bool gGuidesDrawn = false;
 #if defined(MEVR_STEREO_NGX)
 int gDlssMode = 0;
 dlss::Quality gSrQuality = dlss::Quality::Quality;
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+unsigned gDlssBaseWidth{}, gDlssBaseHeight{};
+#endif
 StereoWalkCapture gWalkCapture;
 bool gWalkFullView{};
 std::filesystem::path gWalkFolder;
@@ -112,6 +115,20 @@ bool SrColour(DXGI_FORMAT format) {
 
 void PrepareSr(ID3D11Device* device, void* session, dlss::Grid grid, char const* where) {
     grid.quality = gSrQuality;
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+    // Evaluate at the player's saved baseline, then fit the result to the XR swapchain in the eye copy.
+    if (gDlssBaseWidth && gDlssBaseHeight && grid.quality != dlss::Quality::DLAA) {
+        grid.targetWidth = gDlssBaseWidth;
+        grid.targetHeight = gDlssBaseHeight;
+    } else if (grid.quality == dlss::Quality::DLAA) {
+        grid.targetWidth = grid.width;
+        grid.targetHeight = grid.height;
+    }
+    unsigned const limit = MevrSeams::SequelEyeDimensionLimit();
+    if (grid.width > limit || grid.height > limit)
+        throw std::runtime_error("game render size exceeds the per-eye limit");
+    MevrSeams::LimitSequelEyeSize(grid.targetWidth, grid.targetHeight);
+#endif
     if (gSr && grid == gSrGrid && device == gSrDevice && session == gSrSession)
         return;
     gSr.reset();
@@ -161,6 +178,10 @@ void LoadSettings() {
     const auto quality = vr::settings_file::Int(L"Stereo", L"dlssSrQuality", 0, path.c_str());
     if (quality >= 0 && quality <= static_cast<int>(dlss::Quality::DLAA))
         gSrQuality = static_cast<dlss::Quality>(quality);
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+    gDlssBaseWidth = vr::settings_file::Int(L"Stereo", L"dlssBaseWidth", 0, path.c_str());
+    gDlssBaseHeight = vr::settings_file::Int(L"Stereo", L"dlssBaseHeight", 0, path.c_str());
+#endif
     gSrTiming = vr::settings_file::Int(L"Stereo", L"dlssSrTiming", 0, path.c_str()) != 0;
     if (gDlssMode == 1 || gDlssMode == 2) {
         gSettings.on = gSettings.temporalGuides = gSettings.temporalJitter = true;
@@ -1696,7 +1717,12 @@ void CaptureOnly(MevrSeams::DepthLayerFrame const& frame) {
 } // namespace
 #if defined(MEVR_STEREO_NGX)
 DlssStatus SessionDlssStatus() noexcept {
-    return {gDlssMode, static_cast<int>(gSrQuality), gLastSrPair != 0, gDlssFailed};
+    DlssStatus status{gDlssMode, static_cast<int>(gSrQuality), gLastSrPair != 0, gDlssFailed};
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+    status.baseWidth = gDlssBaseWidth;
+    status.baseHeight = gDlssBaseHeight;
+#endif
+    return status;
 }
 #endif
 } // namespace mevr::host::depth_layer

@@ -6,8 +6,11 @@
 // merged; research/trilogy-seams.md lists where each one is.
 
 #include "halcyon/MevrSeams.h"
-#if defined(MEVR_STEREO_NGX) && (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 #include "core/vr/RenderTarget.hpp"
+#include "engine/SettingsFile.hpp"
+#endif
+#if defined(MEVR_STEREO_NGX) && (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))
 #include "plugin/DepthLayer.hpp"
 #endif
 
@@ -30,6 +33,7 @@
 
 #include <algorithm>
 #include <cwctype>
+#include <limits>
 #include <string>
 
 namespace MevrSeams {
@@ -49,6 +53,54 @@ bool KeyDown(int vk) noexcept {
     return mevr::window::KeyDownInGame(vk);  // the game's window (or its console), not another program's
 }
 
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+unsigned SequelEyeDimensionLimit() noexcept {
+    namespace rt = mevr::vr::render_target;
+    static unsigned const limit = [] {
+        auto const file = mevr::engine::SettingsFile();
+        return rt::EyeDimensionLimit(mevr::vr::settings_file::Int(L"Display", L"maxEyeDimension", rt::kMaxEyeDimension,
+                                                                 file.c_str()));
+    }();
+    return limit;
+}
+
+void LimitSequelEyeSize(unsigned& width, unsigned& height) noexcept {
+    constexpr unsigned maxInt = std::numeric_limits<int>::max();
+    auto const size = mevr::vr::render_target::LimitEyeSize(
+        {static_cast<int>(std::min(width, maxInt)), static_cast<int>(std::min(height, maxInt))}, SequelEyeDimensionLimit());
+    width = size.width;
+    height = size.height;
+}
+
+void LimitSequelGameSize(unsigned& width, unsigned& height) noexcept {
+    LimitSequelEyeSize(width, height);
+#if defined(MEVR_STEREO_NGX)
+    namespace rt = mevr::vr::render_target;
+    namespace sf = mevr::vr::settings_file;
+    auto const file = mevr::engine::SettingsFile();
+    unsigned const mode = sf::Int(L"Stereo", L"dlssSr", 0, file.c_str());
+    if (mode != 1 && mode != 2) return;
+    unsigned baseW = sf::Int(L"Stereo", L"dlssBaseWidth", 0, file.c_str());
+    unsigned baseH = sf::Int(L"Stereo", L"dlssBaseHeight", 0, file.c_str());
+    if (!baseW || !baseH || std::max(baseW, baseH) <= SequelEyeDimensionLimit()) return;
+    LimitSequelEyeSize(baseW, baseH);
+#if defined(MEVR_WITH_HALCYON_LE2)
+    rt::Shape const shape{8, 16.f / 9.f};
+#else
+    rt::Shape const shape{8, 0.f};
+#endif
+    auto const tier = sf::Int(L"Stereo", L"dlssSrQuality", 0, file.c_str());
+    constexpr char const* presets[] = {"dlss-quality", "dlss-performance", "dlss-ultra", "dlss-dlaa"};
+    auto const input = rt::DlssInputSize(shape, presets[tier <= 3 ? tier : 0],
+                                        {static_cast<int>(baseW), static_cast<int>(baseH)});
+    if (input.width && input.height) {
+        width = input.width;
+        height = input.height;
+    }
+#endif
+}
+#endif
+
 // The eye images' size for a renderer that makes them at the picture's size (the sequels'): larger when ME1's eye
 // upscale has something to scale to (plugin/Upscale, [Upscale] method; research/27 "One eye-image pipeline").
 void EyeImageSize(std::uint32_t sourceWidth, std::uint32_t sourceHeight, std::uint32_t recommendedWidth,
@@ -61,13 +113,18 @@ void EyeImageSize(std::uint32_t sourceWidth, std::uint32_t sourceHeight, std::ui
         constexpr float minAspect = 0.f;
 #endif
         auto output = mevr::vr::render_target::DlssOutputSize({8, minAspect}, recommendedWidth, recommendedHeight);
-        if (width) *width = output.width;
-        if (height) *height = output.height;
+        unsigned w = output.width, h = output.height;
+        LimitSequelEyeSize(w, h);
+        if (width) *width = w;
+        if (height) *height = h;
         return;
     }
 #endif
-    mevr::vr::upscale::Size const size =
+    mevr::vr::upscale::Size size =
         mevr::host::upscale::EyeImageSize(sourceWidth, sourceHeight, recommendedWidth, recommendedHeight);
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+    LimitSequelEyeSize(size.width, size.height);
+#endif
     if (width != nullptr) {
         *width = size.width;
     }

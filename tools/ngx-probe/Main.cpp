@@ -5,13 +5,15 @@
 #include <cmath>
 #include <algorithm>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
 namespace {
 unsigned Green(unsigned x, unsigned y) { return (x / 23 ^ y / 17) & 1 ? 130u : 80u; }
-float BilinearGreen(unsigned x, unsigned y, UINT w, UINT h) {
-    float sx = (x + .5f) * 640.f / w - .5f, sy = (y + .5f) * 480.f / h - .5f;
+float BilinearGreen(unsigned x, unsigned y, mevr::dlss::Grid const& grid) {
+    float sx = std::clamp((x + .5f) * grid.width / grid.targetWidth - .5f, 0.f, float(grid.width - 1));
+    float sy = std::clamp((y + .5f) * grid.height / grid.targetHeight - .5f, 0.f, float(grid.height - 1));
     auto ix = static_cast<unsigned>(sx), iy = static_cast<unsigned>(sy);
     float fx = sx - ix, fy = sy - iy;
     return std::lerp(std::lerp(float(Green(ix, iy)), float(Green(ix + 1, iy)), fx),
@@ -35,7 +37,7 @@ ComPtr<ID3D11ShaderResourceView> Input(ID3D11Device *d, UINT w, UINT h, DXGI_FOR
     Check(d->CreateShaderResourceView(texture.Get(), nullptr, &view));
     return view;
 }
-void Verify(ID3D11Device *d, ID3D11DeviceContext *ctx, ID3D11Texture2D *out, int eye, int frame, bool fixed) {
+void Verify(ID3D11Device *d, ID3D11DeviceContext *ctx, ID3D11Texture2D *out, int eye, int frame, mevr::dlss::Grid const& grid) {
     D3D11_TEXTURE2D_DESC t{};
     out->GetDesc(&t);
     t.Usage = D3D11_USAGE_STAGING;
@@ -55,7 +57,7 @@ void Verify(ID3D11Device *d, ID3D11DeviceContext *ctx, ID3D11Texture2D *out, int
             float radiusSquared = dx * dx + dy * dy;
             auto *pixel = static_cast<unsigned char *>(map.pData) + y * map.RowPitch + x * 4;
             unsigned err =
-                static_cast<unsigned>(std::lround(std::abs(pixel[1] - BilinearGreen(x, y, t.Width, t.Height))));
+                static_cast<unsigned>(std::lround(std::abs(pixel[1] - BilinearGreen(x, y, grid))));
             if (radiusSquared < .55f) {
                 ++interior;
                 different += err > 2;
@@ -74,8 +76,8 @@ void Verify(ID3D11Device *d, ID3D11DeviceContext *ctx, ID3D11Texture2D *out, int
         }
     ctx->Unmap(read.Get(), 0);
     std::printf("%s frame=%d eye=%d maxChannelError=%u interiorDifferent=%u/%u maxOuterError=%u\n",
-                fixed ? "fixed" : "full", frame, eye, worst, different, interior, peripheralError);
-    if (worst > 18 || (frame == 3 && worst > 2) || (!different && frame > 0) || (fixed && peripheralError > 1))
+                grid.fixedFovea ? "fixed" : "full", frame, eye, worst, different, interior, peripheralError);
+    if (worst > 18 || (frame == 3 && worst > 2) || (!different && frame > 0) || (grid.fixedFovea && peripheralError > 1))
         throw std::runtime_error("incorrect SR eye, centre reconstruction, or fixed-crop periphery");
 }
 // These two bands have a known continuous luminance signal along different axes. Render each
@@ -144,13 +146,14 @@ void JitterCheck(mevr::dlss::Stereo &sr, ID3D11Device *device, ID3D11DeviceConte
 }
 } // namespace
 int wmain(int argc, wchar_t **argv) try {
-    if (argc != 3 && argc != 4)
-        throw std::runtime_error("usage: mevr-ngx-probe <runtime-directory> <full|fixed|jitter> [quality|performance|ultra|dlaa]");
+    if (argc != 3 && argc != 4 && argc != 8)
+        throw std::runtime_error("usage: mevr-ngx-probe <runtime-directory> <full|fixed|jitter> "
+                                 "[quality|performance|ultra|dlaa [input-width input-height output-width output-height]]");
     std::wstring mode = argv[2];
     if (mode != L"full" && mode != L"fixed" && mode != L"jitter")
         throw std::runtime_error("invalid SR mode");
     mevr::dlss::Grid grid{640, 480, 960, 720, mode == L"fixed"};
-    if (argc == 4) {
+    if (argc >= 4) {
         const std::wstring tier = argv[3];
         if (tier == L"performance" || tier == L"ultra" || tier == L"dlaa") {
             grid.quality = tier == L"performance" ? mevr::dlss::Quality::Performance :
@@ -161,6 +164,20 @@ int wmain(int argc, wchar_t **argv) try {
         } else if (tier != L"quality") {
             throw std::runtime_error("invalid quality tier");
         }
+    }
+    if (argc == 8) {
+        auto const dimension = [](std::wstring_view arg) {
+            auto const text = std::wstring(arg);
+            size_t consumed = 0;
+            auto const value = std::stoul(text, &consumed);
+            if (consumed != text.size() || value == 0 || value > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+                throw std::runtime_error("invalid probe grid dimension");
+            return static_cast<UINT>(value);
+        };
+        grid.width = dimension(argv[4]);
+        grid.height = dimension(argv[5]);
+        grid.targetWidth = dimension(argv[6]);
+        grid.targetHeight = dimension(argv[7]);
     }
     ComPtr<ID3D11Device> d;
     ComPtr<ID3D11DeviceContext> ctx;
@@ -195,7 +212,7 @@ int wmain(int argc, wchar_t **argv) try {
         }
         auto out = sr.Evaluate(inputs, frame == 0 || frame == 3);
         for (int eye = 0; eye < 2; ++eye)
-            Verify(d.Get(), ctx.Get(), out[eye], eye, frame, grid.fixedFovea);
+            Verify(d.Get(), ctx.Get(), out[eye], eye, frame, grid);
     }
     return 0;
 } catch (const std::exception &error) {

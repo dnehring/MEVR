@@ -82,6 +82,9 @@ private:
     // The render target from a Render resolution chip or a ladder tier (Display, Advanced > Performance, a performance mode):
     // Halcyon's profile and GamerSettings.ini for the next launch. False if the chip has no size yet (the headset's unknown).
     bool SetResolution(std::string const& choice);
+#if defined(MEVR_STEREO_NGX) && (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))
+    bool SetDlssResolution(std::string_view preset, std::string_view choice = {});
+#endif
     // An old file's [Performance] minScreenRadiusTenths emptied, so the cull a row or a mode writes counts.
     void ClearCullTenths();
 
