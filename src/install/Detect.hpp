@@ -125,6 +125,8 @@ bool GameRunning();
 bool GameRunningIn(std::filesystem::path const& root);
 // The same for another of the three games (its exe, and the launcher they share).
 bool GameRunningIn(std::filesystem::path const& root, GameId game);
+// The selected game's executable. The launcher can stay open during changes to a title's packages.
+bool TitleRunningIn(std::filesystem::path const& root, GameId game);
 // The unit tests' seam: while one is set, GameRunningIn asks it instead of the machine's processes, so the tests' fake game
 // folders never see another session's game (one starting or closing can't be read and counts, on the safe side: an install
 // refused "close it first" mid-test, 2026-11-29 and 11-30). Only tests set it; the setup, the launcher and the installer

@@ -7,6 +7,10 @@
 
 The component is optional and starts off on a fresh install. It requires a GeForce RTX GPU and a driver that supports DLSS Super Resolution. Builds that include CheekyFoveatedDLSS also offer **Fixed foveated**. This package provides Super Resolution. The separate DLSS Neural Rendering feature is outside its scope.
 
+For a local development build, use `tools/play-latest.ps1 -Games LE1 -Dlss -NoInstall`. It uses the NVIDIA SDK in
+`reference/nvidia-dlss` and includes fixed foveation when `reference/cheeky-dlss` is present. Keep `-Dlss` when updating that
+game with `play-latest`. The NGX and ordinary builds use separate build directories.
+
 Changing the DLSS preset also sets the game's input resolution. Quality uses about two-thirds of the headset target in each dimension, Performance one-half, Ultra Performance one-third and DLAA the full target. ME2 fits a widescreen image within the headset target to preserve the HUD. Both sequels align the game resolution to eight pixels and respect the minimum resolution their renderers accept. Conversations presented on the cinema screen keep the cinema rendering path. Choose the mode and preset together, then exit and relaunch the game once.
 
 To stop using SR, select **Off**. The game keeps the last input resolution. Choose a different render resolution if desired, then restart. To remove the component, close the game, open the extracted Setup, turn the component off and click **Install** again. **Repair** in the extracted Setup restores missing or changed component files. Keep the extracted package for maintenance.

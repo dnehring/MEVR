@@ -160,8 +160,10 @@ endif ()
 # The build's commit (tools/cmake/BuildInfo.cmake): ${CMAKE_BINARY_DIR}/generated/mevr/BuildInfo.hpp, checked on every
 # build and rewritten only when the commit changes. The host's attach line, the menu's About, the problem report
 # (install/Report) and the binaries' ProductVersion (<version>+<commit>) show it.
+find_package(Git QUIET)
 add_custom_target(mevr-build-info
     COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR} -DOUTPUT=${MEVR_GENERATED_DIR}/mevr/BuildInfo.hpp
+            -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/cmake/BuildInfo.cmake
     BYPRODUCTS ${MEVR_GENERATED_DIR}/mevr/BuildInfo.hpp
     COMMENT "Checking the build's commit"
@@ -2353,7 +2355,8 @@ if (MEVR_BUILD_TESTS)
     # "Install after I quit". Nothing reaches the internet (--test-server); skipped without Python or the setup.
     if (MEVR_MAIN_MENU AND Python3_Interpreter_FOUND)
         add_test(NAME mevr-character-textures COMMAND Python3::Interpreter -I
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/setup/test-character-textures.py --setup $<TARGET_FILE:MEVR-Setup>)
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/setup/test-character-textures.py --setup $<TARGET_FILE:MEVR-Setup>
+            --fake-game $<TARGET_FILE:mevr-fake-game>)
         add_test(NAME mevr-setup-network COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/setup/test-network.py
             --setup $<TARGET_FILE:MEVR-Setup> --fake-game $<TARGET_FILE:mevr-fake-game> --fake-mem $<TARGET_FILE:mevr-fake-mem>
             --repo ${CMAKE_CURRENT_SOURCE_DIR})

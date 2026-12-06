@@ -479,14 +479,14 @@ GameRunningProbe SetGameRunningProbeForTests(GameRunningProbe probe) {
     return gGameRunningProbe.exchange(probe);
 }
 
-bool GameRunningIn(fs::path const& root, GameId game) {
+static bool GameProcessesIn(fs::path const& root, GameId game, bool includeLauncher) {
     if (GameRunningProbe const probe = gGameRunningProbe.load()) {
         return probe(root, game);
     }
     GameSpec const& spec = Spec(game);
     HANDLE const snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE) {
-        return ProcessRunning(spec.exeW) || ProcessRunning(L"MassEffectLauncher.exe");
+        return ProcessRunning(spec.exeW) || (includeLauncher && ProcessRunning(L"MassEffectLauncher.exe"));
     }
     fs::path const gameExe = root / L"Game" / spec.folderW / L"Binaries" / L"Win64" / spec.exeW;
     fs::path const launcherExe = root / L"Game" / L"Launcher" / L"MassEffectLauncher.exe";
@@ -494,7 +494,8 @@ bool GameRunningIn(fs::path const& root, GameId game) {
     entry.dwSize = sizeof entry;
     bool running = false;
     for (BOOL ok = Process32FirstW(snapshot, &entry); ok && !running; ok = Process32NextW(snapshot, &entry)) {
-        if (_wcsicmp(entry.szExeFile, spec.exeW) != 0 && _wcsicmp(entry.szExeFile, L"MassEffectLauncher.exe") != 0) {
+        bool const launcher = includeLauncher && _wcsicmp(entry.szExeFile, L"MassEffectLauncher.exe") == 0;
+        if (_wcsicmp(entry.szExeFile, spec.exeW) != 0 && !launcher) {
             continue;
         }
         // Whose game is it? One that has exited since the list was taken is no one's (a game closing during the check); one
@@ -510,11 +511,14 @@ bool GameRunningIn(fs::path const& root, GameId game) {
         }
         std::error_code ec;
         // Under this root by its path, or the same file reached another way (a junction, a subst drive).
-        running = PathUnder(exe, root) || fs::equivalent(exe, gameExe, ec) || fs::equivalent(exe, launcherExe, ec);
+        running = PathUnder(exe, root) || fs::equivalent(exe, launcher ? launcherExe : gameExe, ec);
     }
     CloseHandle(snapshot);
     return running;
 }
+
+bool GameRunningIn(fs::path const& root, GameId game) { return GameProcessesIn(root, game, true); }
+bool TitleRunningIn(fs::path const& root, GameId game) { return GameProcessesIn(root, game, false); }
 
 bool ReadOnlyFile(fs::path const& file) {
     DWORD const attributes = GetFileAttributesW(file.c_str());

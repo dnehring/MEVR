@@ -93,6 +93,15 @@ The two facts behind most of this list:
   `console.request` without it) `mevr voice wav` of a synthesized line (`tools/voice-tts-corpus.ps1`) gives
   `squad orders:` an order.
 
+### Enhanced squadmates
+
+- [ ] **[U] Stage and upload the squadmate patches.** Build the [game-specific delta ZIPs](character-textures.md), then run
+  `tools/package-release.ps1 -SquadmateAssetsOnly -SquadmateDownloads <folder> -Games LE1,LE2,LE3` for the supported games.
+  Attach the validated ZIPs from `dist/squadmates-v1` to the separate `squadmates-v1` prerelease and compare the published
+  hashes with `SHA256SUMS.txt`. Keep the main MEVR ZIP on its regular versioned release.
+- [ ] **[C] Check the player flow.** With a fresh install, open **Enhanced squadmates** and use **Download pack**. Verify
+  the toggle applies the downloaded pack while the game is closed and restores the previous textures when switched off.
+
 ## 2. On by default, never seen by a person in a headset
 
 Each needs a headset verdict, or ships off. Source: notes/next-vr-session.md steps 41-49 unless noted.

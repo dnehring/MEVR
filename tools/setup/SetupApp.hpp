@@ -209,7 +209,7 @@ private:
     // ---- The moving bodies and hair (install/Bodies): the Install page's switch, the Optional content page's card.
     bool optBodies_ = true, hasRig_ = false, bodiesBuilt_ = false, bodiesWarn_ = false;
     std::array<bool, 3> optDlss_{}, hasDlss_{};
-    std::string characterState_;
+    std::string characterState_, characterError_;
     bool characterActive_ = false, characterAvailable_ = false;
     std::string bodiesPlan_, bodiesState_, bodiesButton_ = "Build";
     std::string cancelText_ = "Stop waiting";  // the progress row's stop button
