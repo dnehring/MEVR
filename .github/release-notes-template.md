@@ -6,7 +6,7 @@ Review changes to this template and the changelog before pushing a release tag. 
 
 VR for **Mass Effect Legendary Edition** on PC, played with motion controllers. Built on Halcyon's MassEffect1-VR,
 MassEffect2-VR and MassEffect3-VR renderers. This release includes **Mass Effect 1**. Some packages also include
-**Mass Effect 2 and 3 as alphas**. The ZIP's README lists which games are included.
+**Mass Effect 2 and 3 as a beta**. The ZIP's README lists which games are included.
 
 ## Install
 
