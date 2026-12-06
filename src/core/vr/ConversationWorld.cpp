@@ -953,6 +953,33 @@ std::vector<Vec3> AsideCandidates(Vec3 const& eyes, Vec3 const& at, Vec3 const& 
     return out;
 }
 
+std::optional<Vec3> DetourAroundEyes(Vec3 const& eyes, Vec3 const& from, Vec3 const& to, WaySettings const& s) {
+    double const clear = s.eyesClearUnits + s.marginUnits;
+    if (Flat(from, eyes) < clear || Flat(to, eyes) < s.eyesClearUnits) return std::nullopt;
+    double t = 0.0;
+    double const d = FromSegment(from, to, eyes, t);
+    if (t <= 0.0 || t >= 1.0 || d >= clear) return std::nullopt;
+    // Off the nearest approach, away from the eyes; a leg straight through them goes round on its left.
+    double const dx = to.x - from.x, dy = to.y - from.y;
+    Vec3 const nearest{from.x + t * dx, from.y + t * dy, from.z};
+    double nx = nearest.x - eyes.x, ny = nearest.y - eyes.y;
+    double len = std::hypot(nx, ny);
+    if (len < 1.0) {
+        double const along = std::hypot(dx, dy);
+        nx = -dy / along;
+        ny = dx / along;
+        len = 1.0;
+    }
+    nx /= len;
+    ny /= len;
+    for (double const k : {1.15, 1.4, 1.8, 2.4}) {
+        Vec3 const p{eyes.x + nx * clear * k, eyes.y + ny * clear * k, from.z};
+        double t1 = 0.0, t2 = 0.0;
+        if (FromSegment(from, p, eyes, t1) >= s.eyesClearUnits && FromSegment(p, to, eyes, t2) >= s.eyesClearUnits) return p;
+    }
+    return std::nullopt;
+}
+
 namespace {
 // A shape's places on an oval about `m` (the middle between the player and the owner): `u` from the player to the owner, `v` its
 // left; b half the way between them, a the oval's half-width; nL places on the left arc and nR on the right, at `phiDeg` steps

@@ -214,6 +214,9 @@ struct CircleWalker {
     int onward = 0;                // walks on after coming to rest in the way (lane CIRC1; the records' walk.onward)
     char const* inWay = "";        // why the last walk on was asked (cw::Name(InWay)), "" none
     bool fallback = false;         // a squadmate whose ring walk the AI refused at once walks to its side beside the player (FIX2)
+    std::optional<ue3::Vector> via;  // a point beside the player's eyes the walk goes by first (cw::DetourAroundEyes), none
+    bool viaTried = false;         // this leg's detour was judged (once a leg: the eyes as the walk set off)
+    bool viaReached = false;
 };
 struct CircleScene {
     std::uint32_t serial = 0;      // the conversation it belongs to (gC.serial)
@@ -235,6 +238,7 @@ struct CircleScene {
     unsigned inWay = 0, onToPlace = 0, aside = 0, leftInWay = 0;  // walks that ended in the way and what came of them (lane CIRC1)
     unsigned besideFallbacks = 0;   // squadmates walked beside the player after their ring walk stalled at once (lane FIX2)
     unsigned squadSteppedUp = 0;    // squadmates behind the player that stepped up beside him, an authored formation kept
+    unsigned detours = 0;           // walks that went by a point beside the player's eyes (cw::DetourAroundEyes)
 };
 CircleScene gCircle;
 
@@ -556,6 +560,9 @@ bool WalkOnOutOfTheWay(CircleWalker& w, ue3::Object* pawn, ue3::Vector const& at
     w.done = false;
     w.phase = "waiting";
     w.startAtMs = now + 400;  // a beat, then on
+    w.via.reset();            // the new leg's way judged again as it sets off
+    w.viaTried = false;
+    w.viaReached = false;
     ++w.onward;
     w.inWay = cw::Name(j.why);
     ++(toPlace ? gCircle.onToPlace : gCircle.aside);
@@ -658,12 +665,35 @@ void StepWalkers(ue3::Object* pawn, std::uint64_t now) {
                         gCircleInWayFace ? "into your face on the line to the owner" : "between you and the owner");
                 }
             }
+            // The way there keeps the player's clearance too (worldCircleClear): a leg past his eyes goes by a point beside them.
+            if (!w.viaTried && gDrawnEyes && ClearOfWayWanted()) {
+                w.viaTried = true;
+                if (auto const from = player::Location(w.actor)) {
+                    cw::WaySettings ws;
+                    ws.eyesClearUnits = gSettings.clearUnits;  // worldMoveClearM
+                    cw::Vec3 const eyes{gDrawnEyes->x, gDrawnEyes->y, from->z};
+                    if (auto const d = cw::DetourAroundEyes(eyes, {from->x, from->y, from->z}, {w.to.x, w.to.y, from->z}, ws)) {
+                        ue3::Vector const p{static_cast<float>(d->x), static_cast<float>(d->y), from->z};
+                        bool const ok = FloorUnder(pawn, w.actor, p) && WayClear(w.actor, *from, p) && WayClear(w.actor, p, w.to);
+                        if (ok) {
+                            w.via = p;
+                            ++gCircle.detours;
+                        }
+                        log::Info("conversation world: {}: {}'s walk ({:.1f} m) would pass within {:.2f} m of your eyes: {}", w.kind,
+                            w.name, FlatUnits(*from, w.to) / 100.0, (ws.eyesClearUnits + ws.marginUnits) / 100.0,
+                            ok ? std::format("it goes by a point beside you first ({:.2f} m from your eyes)",
+                                     FlatUnits(p, ue3::Vector{static_cast<float>(eyes.x), static_cast<float>(eyes.y), p.z}) / 100.0)
+                               : std::string("no floor or way round there, it walks straight"));
+                    }
+                }
+            }
+            ue3::Vector const legTo = w.via && !w.viaReached ? *w.via : w.to;
             std::string why;
 #if defined(MEVR_GAME_LE2)
-            ue3::Object* const goal = WalkGoal(static_cast<std::size_t>(&w - gCircle.walkers.data()), w.to);  // one per walker
-            w.walk = goal != nullptr ? ai_walk::StartToGoal(w.actor, w.to, goal, why) : ai_walk::Start(w.actor, w.to, why);
+            ue3::Object* const goal = WalkGoal(static_cast<std::size_t>(&w - gCircle.walkers.data()), legTo);  // one per walker
+            w.walk = goal != nullptr ? ai_walk::StartToGoal(w.actor, legTo, goal, why) : ai_walk::Start(w.actor, legTo, why);
 #else
-            w.walk = ai_walk::Start(w.actor, w.to, why);
+            w.walk = ai_walk::Start(w.actor, legTo, why);
 #endif
             if (!w.walk) {
                 w.done = true;
@@ -677,6 +707,18 @@ void StepWalkers(ue3::Object* pawn, std::uint64_t now) {
         }
         ai_walk::Phase const phase = ai_walk::Step(*w.walk);
         if (phase == ai_walk::Phase::Walking) continue;
+        if (w.via && !w.viaReached) {
+            // The point beside the player reached (or the AI's stop near it): on to its place.
+            auto const here = player::Location(w.actor);
+            if (phase == ai_walk::Phase::Arrived || (here && FlatUnits(*here, *w.via) <= 120.0)) {
+                ai_walk::End(*w.walk, "by the point beside the player");
+                w.walk.reset();
+                w.viaReached = true;
+                w.phase = "waiting";
+                w.startAtMs = now;
+                continue;
+            }
+        }
         auto const at = player::Location(w.actor);
         double const left = at ? FlatUnits(*at, w.to) : 0.0;
         // A walk the AI ended near its place after walking most of the way counts as arrived (it turns to the circle): ME2's
@@ -1229,10 +1271,11 @@ void CircleEnd(char const* why) {
     if (gCircle.circle.made || gCircle.squadWalked + gCircle.squadPlaced + gCircle.squadPutBack > 0) {
         log::Info("conversation world: circle: conversation {} ({}): {} joined, {} walked ({} early), {} arrived, {} stalled, {} refused, "
                   "{} took part where they were, {} too far; squad: {} put back, {} walked, {} placed under the dip, {} stayed; came to "
-                  "rest in the way {} (walked on to the place {}, stepped aside {}, left there {}; worldCircleClear {})",
+                  "rest in the way {} (walked on to the place {}, stepped aside {}, left there {}); went round your eyes {}; "
+                  "worldCircleClear {}",
             gCircle.serial, why, gCircle.joined, gCircle.walked, gCircle.early, gCircle.arrived, gCircle.stalled, gCircle.refused,
             gCircle.still, gCircle.tooFar, gCircle.squadPutBack, gCircle.squadWalked, gCircle.squadPlaced, gCircle.squadStayed,
-            gCircle.inWay, gCircle.onToPlace, gCircle.aside, gCircle.leftInWay, ClearOfWayWanted() ? "on" : "off");
+            gCircle.inWay, gCircle.onToPlace, gCircle.aside, gCircle.leftInWay, gCircle.detours, ClearOfWayWanted() ? "on" : "off");
     } else if (gCircle.authoredKept) {
         log::Info("conversation world: circle: conversation {} ({}): an authored formation kept ({}: {}), nobody moved (worldAuthoredHold {})",
             gCircle.serial, why, gCircle.authoredKind, gCircle.authoredWho, AuthoredHoldWanted() ? "on" : "off");

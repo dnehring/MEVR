@@ -590,6 +590,12 @@ WayJudgement InTheWay(Vec3 const& eyes, Vec3 const& at, std::span<Vec3 const> sp
 // the game's floor and walls allow. Empty: nowhere near is out of the way.
 std::vector<Vec3> AsideCandidates(Vec3 const& eyes, Vec3 const& at, Vec3 const& place, std::span<Vec3 const> speakers,
     std::span<Vec3 const> others, WaySettings const& s);
+// A walk's straight leg from `from` to `to` that passes the player's drawn `eyes` closer than `eyesClearUnits` plus the margin
+// goes by a point beside them first (2026-12-06: the circle walked Miranda 9.1 m into its ring through the player's face; only
+// where a walk ends was judged): the point off the leg's nearest approach, on the leg's own side of the eyes, far enough that both
+// legs through it keep `eyesClearUnits`. None: the straight leg keeps the clearance, starts or ends inside it (the end's own rule,
+// InTheWay, judges that), or no such point keeps both legs clear. Flat; the point takes `from`'s height.
+std::optional<Vec3> DetourAroundEyes(Vec3 const& eyes, Vec3 const& from, Vec3 const& to, WaySettings const& s);
 
 // ---- Authored formations (the owner, 2026-11-22: "If their formation is animated to intentionally be a different type of
 // formation, then we shouldn't treat those as movable objects ... with Kirrahe, when he's giving his speech and they're all kind of

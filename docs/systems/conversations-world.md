@@ -595,7 +595,13 @@ counts, the plan's lines of sight being `cw::FormationScore`'s). In the way, the
 (0.4 s): to its place again (once, when that is not in the player's face and the walls' line to it, `BlockerBetween` with actors,
 is clear), else to the first of `cw::AsideCandidates` (its place, then points round where it stopped, 0.4-2.2 m, out of the way by
 0.25 m more and 0.75 m from everyone, nearest its place with a short walk) that has a floor and a clear line; at most three times,
-then it stays. The owner never walks (unchanged), seated people never walk, nobody is teleported. **Switches:** `[Cinematics]
+then it stays. **The way there keeps the clearance too** (2026-12-06: Miranda's 9.1 m walk into the ring at Freedom's Progress came
+to rest 0.52 m from the eyes and walked on past them): as each leg sets off, a straight line passing the drawn eyes nearer than
+`worldMoveClearM` plus 0.25 m goes by a point beside them first (`cw::DetourAroundEyes`: off the leg's nearest approach on its own
+side, far enough that both legs keep the clearance), when the floor is there and walls let both legs through; reached (or the AI's
+stop within 1.2 m of it), the walker goes on to its place; a walk on asks again. Log `... walk (N m) would pass within N m of your
+eyes: it goes by a point beside you first`; the circle's end line `went round your eyes N`. The owner never walks (unchanged),
+seated people never walk, nobody is teleported. **Switches:** `[Cinematics]
 worldCircleClear` (1), `mevr convo circle clear on|off|auto` (off: the walk ends where the AI stopped, as before, still judged and
 logged: the A/B); the broken run `mevr convo circle inway on` aims each walk's first leg 45% of the way from the eyes to the owner
 (the guard must walk it on; with `clear off` the set's canary `walker-in-the-way` must find `speaker-hidden`, `in-a-line` or

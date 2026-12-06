@@ -2211,6 +2211,33 @@ void TestClearOfWay() {
         CHECK(cw::AsideCandidates(eyes, wilson, wilsonPlace, speakers, others, wide).empty());
     }
     CHECK(std::string_view(cw::Name(cw::InWay::Between)) == "between you and a speaker");
+    // A walk's leg past the eyes (Freedom's Progress, 2026-12-05: Miranda's 9.1 m walk into the ring came within 0.52 m of the
+    // eyes): it goes by a point beside them, and both legs through it keep the clearance.
+    {
+        auto const legNear = [&](cw::Vec3 const& a, cw::Vec3 const& b) {
+            double const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+            double const t = std::clamp(((eyes.x - a.x) * dx + (eyes.y - a.y) * dy) / len2, 0.0, 1.0);
+            return std::hypot(eyes.x - (a.x + t * dx), eyes.y - (a.y + t * dy));
+        };
+        cw::Vec3 const start{eyes.x - 600.0, eyes.y + 30.0, 1331.0}, end{eyes.x + 300.0, eyes.y + 40.0, 1331.0};
+        auto const via = cw::DetourAroundEyes(eyes, start, end, ws);
+        CHECK(via.has_value());
+        if (via) {
+            CHECK(legNear(start, *via) >= ws.eyesClearUnits && legNear(*via, end) >= ws.eyesClearUnits);
+            CHECK(via->y > eyes.y);  // on the leg's own side of the eyes
+            CHECK(via->z == start.z);
+        }
+        // Straight through the eyes: round one side, still clear.
+        cw::Vec3 const through{eyes.x + 300.0, eyes.y, 1331.0};
+        auto const round = cw::DetourAroundEyes(eyes, {eyes.x - 600.0, eyes.y, 1331.0}, through, ws);
+        CHECK(round.has_value() && legNear({eyes.x - 600.0, eyes.y, 1331.0}, *round) >= ws.eyesClearUnits &&
+              legNear(*round, through) >= ws.eyesClearUnits);
+        // A leg that keeps the clearance, one that ends inside it, one that starts inside it, one past its end: none.
+        CHECK(!cw::DetourAroundEyes(eyes, {eyes.x - 600.0, eyes.y + 200.0, 1331.0}, {eyes.x + 300.0, eyes.y + 200.0, 1331.0}, ws));
+        CHECK(!cw::DetourAroundEyes(eyes, start, {eyes.x + 30.0, eyes.y, 1331.0}, ws));
+        CHECK(!cw::DetourAroundEyes(eyes, {eyes.x + 20.0, eyes.y, 1331.0}, end, ws));
+        CHECK(!cw::DetourAroundEyes(eyes, {eyes.x - 600.0, eyes.y + 10.0, 1331.0}, {eyes.x - 200.0, eyes.y + 10.0, 1331.0}, ws));
+    }
 }
 
 // The looks at the player judged per look (research/110 section 13): a turn is judged by whether and when it arrives, not by where a
