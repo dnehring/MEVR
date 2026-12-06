@@ -368,7 +368,15 @@ a lane brief. This file is the long form behind it.
   away; under a dip after 3 s with no walk; 25 s at most), the pawn then put back where it stood; squadmates, the next scene's
   people and their doubles (same tag), swaps, anything under the game's black screen and anyone whose own level streams out go through at once; a load,
   a screen, the setting off or an unload applies every held one. Live audit `vanished-in-view` (fails a run); `mevr convo exit
-  [on|hold|off|auto|status|shots on|trace on|test <tag>]`; logs `convo exit:`; snapshot `"mod"."conversationExit"`. **The voices are placed** (`worldVoices = spatial | game`,
+  [on|hold|off|auto|status|hides on|off|auto|shots on|trace on|test <tag>]`; logs `convo exit:`; snapshot `"mod"."conversationExit"`.
+  **The hide hold** (`[Cinematics] worldExitHides = 0`, off; runs turn it on with `mevr convo exit hides on`; 2026-12-06,
+  research/conversation-exits.md section 7): a scene person seen last tick and hidden now by its hide alone (ME2's
+  `SeqAct_ToggleHidden` during lines, ME3's line matinees' `InterpTrackVisibility`, ME3's prologue Anderson at the walk's end)
+  is shown again in the same tick (`Actor.SetHidden(false)`, before the frame) and held by the same rule as a deactivation,
+  never walked: hidden once out of sight, under a dip, or at 25 s; a `SeqAct_ToggleHidden` showing it again drops the hold
+  (`Actor.OnToggleHidden` post-handler); another scene person shown where it stands within a second is a swap (applied); the
+  next scene listing the same actor drops it shown. The matinee's own later show is not seen (native): an apply after it would
+  hide someone the line showed again, the open risk before it can default on. Status `totals.hides`, `hidesShownAgain`. **The voices are placed** (`worldVoices = spatial | game`,
   research/69 "The voices, placed", 2026-11-10; the owner: the Council like an intercom, other scenes spatial): the game
   plays 82% of dialogue cues in the centre wherever the speaker stands (no attenuation node; LE1 is ISACT over OpenAL, not
   Wwise), so `engine/VoicePlace` post-hooks the ISACT source's update (`0x7BA90`) and, for a source whose audio component's

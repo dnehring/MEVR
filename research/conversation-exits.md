@@ -449,6 +449,18 @@ So **about 287 tracks in about 50 conversations hide people of the scene (220 pe
 hide at the line's start (time 0) is the composition of a new shot (who is in it), not a person leaving in view. Classification
 by names, an estimate. Not built (owner question 6).
 
+**The hide hold, built behind a key (2026-12-06, the 16 h block's phase 4).** Off by default (`[Cinematics] worldExitHides = 0`;
+owner question 6 stands): `game/ConversationExit`'s tick notices a scene person it saw last tick hidden now with nothing else
+changed (`HiddenOnly`: alive, its level staying, still active), whatever the route (the matinee's track is native, no
+ProcessEvent to veto), and shows it again in the same tick with `Actor.SetHidden(false)`; the core's rule (`cx::Classify`
+with `Kind::Hide`) then holds it as a deactivation is held, without the walk, and `SetHidden(true)` applies it out of sight,
+under a dip or at the hold's end. `Actor.OnToggleHidden` (SeqAct_ToggleHidden's handler, called through ProcessEvent) is
+post-hooked: a show of a held one drops the hold, a second hide is undone again. Logged before it was built: ME3's prologue
+Anderson (`proear_walk2trial_m`, 28 notices in three runs, 1.2 to 3.6 m from the eyes at the walk's end) and ME2's Fargut on
+Omega (`omghub_fargut`, 2 notices). Open: a line matinee's later Show key is native too, so a hold applied after it would hide a
+person the line showed again; the tick can't see it (the actor is already shown). [verify] in the game: the hold on
+`proear_walk2trial_m` with `mevr convo exit hides on`, and whether ME2's ToggleHidden reaches the post-handler.
+
 **Checked in the game:** see section 10.
 
 ## 10. ME2 in the game (fake headset, 2026-11-20 03:02-03:15, lane EXIT2)

@@ -1654,7 +1654,8 @@ void CheckFunctions() {
         "Engine.Actor.SetPhysics",
         "Engine.Actor.SetCollision",
         "Engine.Actor.SetHidden",
-        "SFXGame.BioPawn.RequestTurnInPlace",    // game/ConversationWorld: a body re-faces by the game's own turn (research/69)
+        "Engine.Actor.OnToggleHidden",           // game/ConversationExit: the hide hold's watch of the script's own hide or show
+        "SFXGame.BioPawn.RequestTurnInPlace",   // game/ConversationWorld: a body re-faces by the game's own turn (research/69)
         "SFXGame.BioPawn.SetLookAtTarget",       // game/ConversationWorld: a look by the person's part in the line (research/69)
         "SFXGame.BioPawn.SetDesiredRotation",    // game/ConversationWorld: a body re-faces by its own physics (research/69)
         "Engine.PrimitiveComponent.SetHidden",
@@ -4852,6 +4853,12 @@ void CheckSequelConversationExit() {
     CheckFunction("Engine.Actor.SetActive");
     PARAM(AActor_execSetActive_Parms, "Engine.Actor.SetActive", bActive);
     PARMS(AActor_execSetActive_Parms, "Engine.Actor.SetActive");
+    // The hide hold ([Cinematics] worldExitHides): a hidden scene person shown again, hidden at the apply, and the script's own
+    // SeqAct_ToggleHidden handler watched for a show or a second hide of a held one.
+    CheckFunction("Engine.Actor.SetHidden");
+    PARAM(AActor_execSetHidden_Parms, "Engine.Actor.SetHidden", bNewHidden);
+    PARMS(AActor_execSetHidden_Parms, "Engine.Actor.SetHidden");
+    CheckFunction("Engine.Actor.OnToggleHidden");
 #if defined(MEVR_GAME_LE2)
     CheckField("SFXGame.BioActorBehavior", "bActive", SDK_BOOL(UBioActorBehavior, bActive));
     CheckField("Engine.Actor", "oBioComponent", SDK_FIELD(AActor, oBioComponent));

@@ -17,9 +17,9 @@
 #include "game/Player.hpp"
 #include "game/SquadWeapons.hpp"
 #include "game/ViewAnchor.hpp"
+#include "engine/ProcessEvent.hpp"
 #if !defined(MEVR_GAME_LE1)
 #include "engine/GameAdapter.hpp"
-#include "engine/ProcessEvent.hpp"
 #include "game/SequelConversationWorld.hpp"
 #endif
 #include "ue3/Handles.hpp"
@@ -57,6 +57,8 @@ ue3::FieldRef gBehaviorActive{"SFXGame.BioActorBehavior", "bActive"};
 ue3::FieldRef gBioComponent{"Engine.Actor", "oBioComponent"};
 ue3::FieldRef gPawnBehavior{"SFXGame.BioPawn", "m_oBehavior"};
 ue3::FieldRef gHidden{"Engine.Actor", "bHidden"};
+ue3::FunctionRef gSetHidden{"Engine.Actor.SetHidden"};            // the hide hold: shown again, hidden at the apply
+ue3::FunctionRef gOnToggleHidden{"Engine.Actor.OnToggleHidden"};  // ... and the script's own hide or show of a held one
 ue3::FieldRef gTag{"Engine.Actor", "Tag"};
 ue3::FieldRef gWorldOfActor{"Engine.Actor", "WorldInfo"};
 ue3::FieldRef gWorldPawns{"Engine.WorldInfo", "PawnList"};
@@ -101,6 +103,8 @@ ue3::FunctionRef gSkipNode{"SFXGame.BioConversationController.SkipNode", ue3::kE
 ue3::FunctionRef gQueueReply{"SFXGame.BioConversationController.QueueReply", ue3::kEveryGame};  // `mevr convo exit reply <n>`
 #endif
 ue3::FieldRef gHidden{"Engine.Actor", "bHidden", ue3::kEveryGame};
+ue3::FunctionRef gSetHidden{"Engine.Actor.SetHidden", ue3::kEveryGame};            // the hide hold (ME1's comment)
+ue3::FunctionRef gOnToggleHidden{"Engine.Actor.OnToggleHidden", ue3::kEveryGame};
 ue3::FieldRef gTag{"Engine.Actor", "Tag", ue3::kEveryGame};
 ue3::FieldRef gWorldOfActor{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
 ue3::FieldRef gWorldPawns{"Engine.WorldInfo", "PawnList", ue3::kEveryGame};
@@ -131,11 +135,13 @@ bool IsMode(std::optional<std::uint8_t> mode, engine::adapter::Mode which) {
 struct Settings {
     bool world = false;          // [Cinematics] conversations = world
     cx::Mode mode = cx::Mode::Walk;  // [Cinematics] worldExit
+    bool hides = false;          // [Cinematics] worldExitHides: a hide of a seen scene person held too (off: runs turn it on)
     bool log = true;
 };
 Settings gSettings;
 std::uint64_t gSettingsMs = 0;
 std::optional<cx::Mode> gModeOverride;  // `mevr convo exit on|hold|off` (auto: the file's)
+std::optional<bool> gHidesOverride;     // `mevr convo exit hides on|off|auto`
 cx::Limits const gLimits{};
 
 cx::Mode CurrentMode() {
@@ -159,10 +165,15 @@ void RefreshSettings() {
     if (auto const text = ini::Get(loaded.file, "Cinematics", "worldExit")) {
         s.mode = cx::ParseMode(text->c_str(), cx::Mode::Walk);
     }
+    if (auto const text = ini::Get(loaded.file, "Cinematics", "worldExitHides")) {
+        std::string const w = ini::Lower(ini::Trim(*text));
+        s.hides = w == "1" || w == "on" || w == "true";
+    }
     static bool first = true;
-    if (first || s.world != gSettings.world || s.mode != gSettings.mode) {
-        log::Info("convo exit: [Cinematics] worldExit = {} ({})", cx::Name(s.mode),
-            s.world ? "conversations = world: people the script removes in view leave first" : "not the first-person mode: idle");
+    if (first || s.world != gSettings.world || s.mode != gSettings.mode || s.hides != gSettings.hides) {
+        log::Info("convo exit: [Cinematics] worldExit = {} ({}), worldExitHides = {}", cx::Name(s.mode),
+            s.world ? "conversations = world: people the script removes in view leave first" : "not the first-person mode: idle",
+            s.hides ? 1 : 0);
     }
     first = false;
     gSettings = s;
@@ -300,10 +311,23 @@ std::string LevelGoing(ue3::Object* pawn) {
     return {};
 }
 
+bool StillActive(ue3::Object* pawn);
+
 bool Present(ue3::Object* pawn) {
     if (pawn == nullptr || !ue3::runtime::IsAlive(pawn) || gHidden.ReadBool(pawn).value_or(true) || !LevelGoing(pawn).empty()) {
         return false;
     }
+    return StillActive(pawn);
+}
+
+// Gone from the view by its hide alone: alive, hidden, its level staying and still active (no deactivation took it: SetActive
+// hides too, and is the deactivation hold's).
+bool HiddenOnly(ue3::Object* pawn) {
+    return pawn != nullptr && ue3::runtime::IsAlive(pawn) && gHidden.ReadBool(pawn).value_or(false) && LevelGoing(pawn).empty() &&
+        StillActive(pawn);
+}
+
+bool StillActive(ue3::Object* pawn) {
 #if defined(MEVR_GAME_LE3)
     if (ue3::IsA(pawn, gStuntClass)) {
         return gStuntActive.ReadBool(pawn).value_or(true);
@@ -442,7 +466,7 @@ struct HeldChange {
 };
 std::vector<HeldChange> gHeld;
 std::uint32_t gNextId = 1;
-bool gApplying = false;    // our own SetActive call: let through
+bool gApplying = false;    // our own SetActive (or SetHidden) call: let through
 bool gDipWanted = false;   // this tick: a change under a dip from black
 double gLastDipS = -10.0;
 std::uint32_t gCutSeen = 0;
@@ -458,6 +482,7 @@ constexpr double kAwaySettleS = 0.5;
 struct Totals {
     unsigned held = 0, outOfSight = 0, underDip = 0, atOnce = 0, walks = 0, walkRefused = 0, swaps = 0, again = 0;
     unsigned passed = 0, passedSeen = 0, vanished = 0, vanishedOther = 0, elsewhere = 0, again2 = 0;
+    unsigned hides = 0, hidesShownAgain = 0, hidesFailed = 0;
 };
 unsigned gUnmatchedLogged = 0;  // deactivations of nobody of a scene, logged (the first few per level)
 bool gShots = false;            // `mevr convo exit shots on`: eye snapshots as a hold begins and is applied (tests)
@@ -503,12 +528,49 @@ void StopWalk(HeldChange& h, char const* why) {
     }
 }
 
-// The game's change, made now as the script made it: BioActorBehavior.SetActive(false) through ProcessEvent.
+// Actor.SetHidden through ProcessEvent (the hide hold's show, and its apply). True when the actor is hidden as asked after it.
+bool SetHiddenNow(ue3::Object* actor, bool hidden) {
+    ue3::Function* const fn = gSetHidden.Get();
+    if (actor == nullptr || fn == nullptr) {
+        return false;
+    }
+    ue3::Params p(ue3::runtime::Get(), fn);
+    if (!p.Valid() || !p.SetBool("bNewHidden", hidden)) {
+        return false;
+    }
+    gApplying = true;
+    ue3::runtime::Call(actor, fn, p);
+    gApplying = false;
+    return gHidden.ReadBool(actor).value_or(!hidden) == hidden;
+}
+
+// The game's change, made now as the script made it: BioActorBehavior.SetActive(false) through ProcessEvent (a held hide:
+// Actor.SetHidden(true)).
 void Apply(HeldChange& h, char const* why, bool underDip) {
     StopWalk(h, why);
     ue3::Object* const behavior = h.behavior.Live();
     ue3::Object* const pawn = h.pawn.Live();
     double const heldFor = NowS() - h.timer.heldS;
+    if (h.kind == cx::Kind::Hide) {
+        if (pawn == nullptr) {
+            log::Info("convo exit: {}'s held hide dropped after {:.1f} s ({}): the object is gone", h.name, heldFor, why);
+            return;
+        }
+        if (underDip) {
+            gDipWanted = true;
+            conversation_world::DipFromBlack();
+            gLastDipS = NowS();
+            ++gTotals.underDip;
+        }
+        if (Person* const person = FindPersonPawn(h.pawn.Raw())) {
+            person->appliedS = NowS();
+        }
+        bool const hidden = SetHiddenNow(pawn, true);
+        log::Info("convo exit: {}'s hide applied after {:.1f} s: {}{}; hidden now {}", h.name, heldFor, why,
+            underDip ? ", under a dip from black" : "", hidden ? "yes" : "no [the call FAILED]");
+        AskSnapshots(2, "exit-applied");
+        return;
+    }
     if (behavior == nullptr || gSetActive.Get() == nullptr) {
         log::Info("convo exit: {}'s held deactivation dropped after {:.1f} s ({}): the object is gone (a load or the level's end took it)",
             h.name, heldFor, why);
@@ -997,6 +1059,82 @@ bool OnSetActive(void const* behavior, void const* parms) {
     return true;
 }
 
+// ---- The hide hold ([Cinematics] worldExitHides; research/conversation-exits.md section 7) ---------------------------------------
+// A scene person the player saw last tick is hidden now by its hide alone (ME2's SeqAct_ToggleHidden during lines, ME3's line
+// matinees' InterpTrackVisibility: no deactivation, so the hook above never sees it). The hide reaches no ProcessEvent the mod can
+// veto (the matinee's is native), so the tick notices it after the script's update and shows the person again in the same tick,
+// before the frame is drawn: the deactivation's rule (cx::Classify) then holds it as a hide, applied out of sight or under a dip,
+// never walked (a hidden person was not leaving).
+bool HidesWanted() {
+    return gHidesOverride.value_or(gSettings.hides);
+}
+
+bool HoldHide(Person& person, ue3::Object* pawn, double now) {
+    cx::Subject s;
+    s.person = true;
+#if defined(MEVR_GAME_LE3)
+    s.squad = IsSquad(pawn) || person.tag.rfind("hench_", 0) == 0;
+#else
+    s.squad = IsSquad(pawn);
+#endif
+    s.seen = true;  // last tick: the hide took it out of the view
+    cx::Verdict const v = cx::Classify(cx::Kind::Hide, s, ContextNow(), gLimits);
+    if (!v.hold) {
+        if (gSettings.log) {
+            log::Info("convo exit: the script hides {} in the player's view: let through ({})", person.name, v.why);
+        }
+        return false;
+    }
+    if (!SetHiddenNow(pawn, false)) {
+        ++gTotals.hidesFailed;
+        log::Info("convo exit: the script hides {} in the player's view: Actor.SetHidden(false) did not show it again (not held)", person.name);
+        return false;
+    }
+    HeldChange h;
+    h.id = gNextId++;
+    h.kind = cx::Kind::Hide;
+    h.pawn = ue3::Kept(pawn);
+    h.behavior = ue3::Kept(pawn);
+    h.name = person.name;
+    h.tag = person.tag;
+    h.conversation = person.conversation;
+    h.at = person.at;
+    h.rotation = player::Rotation(pawn).value_or(ue3::Rotator{});
+    h.timer.heldS = now;
+    h.walkTried = true;  // never walked
+    ++gTotals.held;
+    ++gTotals.hides;
+    log::Info("convo exit: the script hides {} in the player's view ({:.1f} m from the eyes): shown again and held ({}), hidden once "
+              "out of sight", h.name, gEyes ? Dist(gEyes->at, h.at) / kUnitsPerMeter : -1.0, v.why);
+    gHeld.push_back(std::move(h));
+    AskSnapshots(3, "exit-held");
+    return true;
+}
+
+// After the script's Actor.OnToggleHidden (SeqAct_ToggleHidden's handler) on a held one: shown by it, the hold has nothing left to
+// apply; hidden by it again (a second hide), shown again and still the one hold.
+void OnToggleHiddenDone(ue3::Object* actor, ue3::Function*, void*, void*) {
+    if (gApplying || actor == nullptr) {
+        return;
+    }
+    for (std::size_t i = 0; i < gHeld.size(); ++i) {
+        HeldChange& h = gHeld[i];
+        if (h.kind != cx::Kind::Hide || h.pawn.Raw() != actor) {
+            continue;
+        }
+        if (!gHidden.ReadBool(actor).value_or(false)) {
+            ++gTotals.hidesShownAgain;
+            log::Info("convo exit: the script shows {} again after {:.1f} s: its held hide is dropped", h.name, NowS() - h.timer.heldS);
+            gHeld.erase(gHeld.begin() + static_cast<std::ptrdiff_t>(i));
+        } else {
+            ++gTotals.again2;
+            SetHiddenNow(actor, false);
+        }
+        return;
+    }
+}
+bool gToggleWatched = false;
+
 #if defined(MEVR_GAME_LE3)
 // ME3's BioSeqAct_SetActive: its script calls the target's SetActive with the op's bSetActive (engine/ExitHooks' script path);
 // the same question as ProcessEvent's, with the value as SetActive's parameter block (one UBOOL, bActive at offset 0).
@@ -1075,6 +1213,10 @@ void TryStartup() {
         log::Warn("convo exit: SFXGame.BioSeqAct_SetActive.Activated or its bSetActive not found: ME3's deactivations are not held");
     }
 #endif
+    if (!gToggleWatched && gOnToggleHidden.Get() != nullptr) {
+        engine::process_event::AddPostHandler(gOnToggleHidden.Get(), &OnToggleHiddenDone);
+        gToggleWatched = true;
+    }
 #if !defined(MEVR_GAME_LE1)
     if (!gBlackScreenWatched && gBlackScreen.Get() != nullptr) {
         engine::process_event::AddPostHandler(gBlackScreen.Get(), &OnBlackScreen);
@@ -1132,6 +1274,23 @@ void Tick(double /*deltaSeconds*/) {
             }
         }
     }
+    // The hide hold: a scene person seen last tick and hidden now by its hide alone, with nothing covering it (before the audit,
+    // which then skips the held one).
+    if (gSettings.world && CurrentMode() != cx::Mode::Off && HidesWanted()) {
+        bool const dipped = now - gLastDipS < 0.6 || now - gCutChangedS < 0.6 || UnderGameBlack();
+        for (Person& p : gPeople) {
+            if (dipped || !p.seenBefore || !p.presentBefore || p.present || now - p.passedSeenS < 1.0 || now - p.appliedS < 1.0 ||
+                now - p.lastInSceneS > gLimits.windowS + 1.0 ||
+                std::any_of(gHeld.begin(), gHeld.end(), [&](HeldChange const& h) { return h.pawn.Raw() == p.pawn.Raw(); })) {
+                continue;
+            }
+            ue3::Object* const pawn = p.pawn.Live();
+            if (HiddenOnly(pawn) && HoldHide(p, pawn, now)) {
+                p.present = true;
+                p.seen = Seen(pawn);
+            }
+        }
+    }
     if (gSettings.world) {
         Audit(now);
     }
@@ -1163,6 +1322,38 @@ void Tick(double /*deltaSeconds*/) {
         }
         gActivations.clear();
         return;
+    }
+    if (!HidesWanted()) {
+        for (std::size_t i = 0; i < gHeld.size();) {
+            if (gHeld[i].kind == cx::Kind::Hide) {
+                Apply(gHeld[i], "worldExitHides is off now", false);
+                gHeld.erase(gHeld.begin() + static_cast<std::ptrdiff_t>(i));
+                continue;
+            }
+            ++i;
+        }
+    }
+    // A held hide swapped: another of the scene's people shown where it stands within the swap's second (a line's double).
+    for (std::size_t i = 0; i < gHeld.size();) {
+        HeldChange& h = gHeld[i];
+        Person const* shown = nullptr;
+        if (h.kind == cx::Kind::Hide) {
+            for (Person const& p : gPeople) {
+                if (p.pawn.Raw() != h.pawn.Raw() && p.present && !p.presentBefore &&
+                    cx::IsSwap(C(h.at), C(p.at), now - h.timer.heldS, gLimits)) {
+                    shown = &p;
+                    break;
+                }
+            }
+        }
+        if (shown != nullptr) {
+            ++gTotals.swaps;
+            log::Info("convo exit: the script shows {} where {} stands: one actor swapped for another", shown->name, h.name);
+            Apply(h, "a swap: another actor shown in its place", false);
+            gHeld.erase(gHeld.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
+        }
+        ++i;
     }
     // Swaps: someone shown where a held one stands, within a second of the hold (Benezia's conversation pawn and her combat one).
     for (Activation const& a : gActivations) {
@@ -1209,13 +1400,21 @@ void Tick(double /*deltaSeconds*/) {
         // The next scene needs them: a conversation that began since lists them, or a double of the same character (the same
         // tag: the hearing's Anderson and the one of the conversation after it are two pawns).
         bool needed = false;
+        bool neededItself = false;
         if (conv != nullptr && gConversationNumber != h.conversation) {
             for (Person const& p : gPeople) {
                 if (p.conversation == gConversationNumber && now - p.lastInSceneS < 0.5 &&
                     (p.pawn.Raw() == pawn || (!h.tag.empty() && h.tag != "?" && p.tag == h.tag))) {
                     needed = true;
+                    neededItself = neededItself || p.pawn.Raw() == pawn;
                 }
             }
+        }
+        if (needed && h.kind == cx::Kind::Hide && neededItself) {
+            // The next scene has the hidden one itself among its people: shown, as it stands (its double would be hidden).
+            log::Info("convo exit: the next scene has {} among its people: its held hide is dropped, shown", h.name);
+            gHeld.erase(gHeld.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
         }
         if (needed) {
             Apply(h, "the next scene needs them (or their double)", false);
@@ -1358,11 +1557,21 @@ std::string Command(std::string const& rest) {
 #endif
     } else if (w.rfind("test", 0) == 0) {
         return TestWalk(ini::Trim(w.substr(4)));
+    } else if (w == "hides on" || w == "hides off" || w == "hides auto") {
+        if (w == "hides auto") {
+            gHidesOverride.reset();
+        } else {
+            gHidesOverride = w == "hides on";
+        }
+        log::Info("convo exit: the hide hold {} from the console (mevr convo exit {})", HidesWanted() ? "on" : "off", w);
+        return std::format("convo exit: the hide hold {} ({})", HidesWanted() ? "on" : "off",
+            gHidesOverride ? "the console's" : "[Cinematics] worldExitHides");
     } else if (!w.empty() && w != "status") {
 #if defined(MEVR_GAME_LE3)
-        return "mevr convo exit [on | walk | hold | off | auto | status | shots on|off | trace on|off | test <tag> | skip | reply <n>]";
+        return "mevr convo exit [on | walk | hold | off | auto | status | hides on|off|auto | shots on|off | trace on|off | test <tag> | "
+               "skip | reply <n>]";
 #else
-        return "mevr convo exit [on | walk | hold | off | auto | status | shots on|off | trace on|off | test <tag>]";
+        return "mevr convo exit [on | walk | hold | off | auto | status | hides on|off|auto | shots on|off | trace on|off | test <tag>]";
 #endif
     }
     if (!w.empty() && w != "status") {
@@ -1394,11 +1603,13 @@ std::string StatusJson() {
 #endif
     return std::format("{{\"mode\": \"{}\", \"world\": {}, \"hooked\": {}, \"held\": {}, \"people\": {}, \"totals\": {{\"held\": {}, "
                        "\"outOfSight\": {}, \"underDip\": {}, \"atOnce\": {}, \"walks\": {}, \"walkRefused\": {}, \"swaps\": {}, \"shownAgain\": {}, "
-                       "\"passed\": {}, \"passedSeen\": {}, \"vanished\": {}, \"vanishedOther\": {}, \"elsewhere\": {}, \"heldAgain\": {}}}, \"hook\": {{\"calls\": {}, \"fromEvent\": {}, " MEVR_EXIT_FROM_SCRIPT "\"withheld\": {}}}, "
+                       "\"passed\": {}, \"passedSeen\": {}, \"vanished\": {}, \"vanishedOther\": {}, \"elsewhere\": {}, \"heldAgain\": {}, "
+                       "\"hides\": {}, \"hidesShownAgain\": {}, \"hidesFailed\": {}}}, \"hidesOn\": {}, \"hook\": {{\"calls\": {}, \"fromEvent\": {}, " MEVR_EXIT_FROM_SCRIPT "\"withheld\": {}}}, "
                        "\"lastPass\": {}, \"aiWalk\": {}}}",
         cx::Name(CurrentMode()), gSettings.world ? "true" : "false", engine::exit_hooks::Installed() ? "true" : "false", held,
         gPeople.size(), gTotals.held, gTotals.outOfSight, gTotals.underDip, gTotals.atOnce, gTotals.walks, gTotals.walkRefused,
-        gTotals.swaps, gTotals.again, gTotals.passed, gTotals.passedSeen, gTotals.vanished, gTotals.vanishedOther, gTotals.elsewhere, gTotals.again2, hook.calls, hook.fromEvent MEVR_EXIT_FROM_SCRIPT_ARG, hook.withheld,
+        gTotals.swaps, gTotals.again, gTotals.passed, gTotals.passedSeen, gTotals.vanished, gTotals.vanishedOther, gTotals.elsewhere, gTotals.again2,
+        gTotals.hides, gTotals.hidesShownAgain, gTotals.hidesFailed, HidesWanted() ? "true" : "false", hook.calls, hook.fromEvent MEVR_EXIT_FROM_SCRIPT_ARG, hook.withheld,
         vr::test_request::JsonString(gLastPass), walk::StatusJson());
 }
 #undef MEVR_EXIT_FROM_SCRIPT
