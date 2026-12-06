@@ -87,10 +87,11 @@ reported open; the 6 unplayable scenes each fixed or explained by a rule; each c
 
 ### 4a. Phase 2: lighting (the owner's ask, 2026-12-06)
 
-The rule: **while a scene is held in the world, every person the player can see (the speakers, the squad, bystanders, the
-player's own body) is lit by the level's light alone**: no director's key, fill or rim, on any game. Scenes on the 3D screen keep
-the director's lighting (they are seen through his camera). It is the existing rule (`[Cinematics] worldLighting = 0`, the owner's
-reports of 11-29 and 12-02) made to work, so it lands on.
+The rule: **while a scene is held in the world, and on foot afterwards, every person the player can see (the speakers, the
+squad, bystanders, the player's own body) is lit by the level's light alone**: no director's key, fill or rim, on any game. On
+foot too is the owner's answer (2026-12-06): a scene's end leaves nobody in its last key's light. Scenes on the 3D screen keep
+the director's lighting while they are shown (they are seen through his camera), and end in the level's light like the others.
+It is the existing rule (`[Cinematics] worldLighting = 0`, the owner's reports of 11-29 and 12-02) made to work, so it lands on.
 
 1. **Measure first (30 min, 1 stretch).** `Watch` on every game and in moments too, not only conversations: find why ME3 and ME1
    log no `light:` line (ME3: `SequelConversationWorld.cpp:4342` is reached only for a placed conversation; ME1:
@@ -101,16 +102,21 @@ reports of 11-29 and 12-02) made to work, so it lands on.
    environment's own defaults (the component's archetype, read by reflection; the literal values above only if the archetype
    reads the same in the measurement), `bLockEnvironment` off, `RimLightControl` the key's, ME3's `CinematicLightRig` none, then
    `bHasDirtyInterpProperties`; for everyone `Watch` is given, each tick while it differs; each write journaled. What each
-   person had is kept and written back at `Release`, so a scene that goes to the 3D screen afterwards has the director's light.
-   Moments call `Hold` and `Release` as conversations do.
+   person had is kept and written back only when the scene goes to the 3D screen while it plays (the director's light for his
+   camera); at the scene's end `Release` leaves the neutral light and writes nothing back. Moments call `Hold` and `Release`
+   as conversations do.
 3. **The judge sees it (30 min).** The stance record lists each person's light (`light`: key, fill, rim, from, locked); rule
    `relit` in `tools/scene_audit.py` (severity 2: a person in sight not in the neutral light; a test in `SceneAuditTests.py`);
    the scoreboard counts it by distinct scene like the composition classes.
 4. **A/B (45 min, 2 stretches).** The same scenes with `[Cinematics] worldLighting = 1` (the director's light kept) and 0: the
    `relit` count by distinct scene, and a snapshot pair of one person's face before and in the scene on each game
    (`tools/snapshot.ps1`): the mean colour of the face region within a tolerance set from two snapshots of the same pose on foot.
-5. **What is left on foot**: after a scene the squad walks on in the last key's light (locked). Counted in step 1; neutral on
-   foot too is the same write at the scene's end and is reported with its numbers before it is switched on.
+5. **On foot too (the owner, 2026-12-06; 30 min inside this phase's stretches).** Today the squad walks on after a scene in
+   its last key's light (locked). The neutral light is written at every scene's end, the 3D screen's scenes included (a
+   screen scene never called `Hold`, so its end writes the neutral light for everyone its lighting tracks touched), and once
+   after a load for people a save left in a scene's light. `Watch` keeps logging for 10 s on foot after each scene, so step
+   1 counts the leftover before the fix and step 4 after it; `relit` judges those on-foot records as it judges the scene's.
+   Passed when no person in sight is `relit` 10 s after a scene's end on any game.
 
 Rules for every phase: a problem is opened in the ledger before work and before any game run; the game plays the run worktree's
 build with `-Follow`; every sweep is sampled dry before the lock is taken; a bug fix of an existing rule lands on, a new
@@ -144,5 +150,4 @@ fix together on the sequel sample (1 h); the report (0.5 h); reserve (1 h).
 1. Quality first on all three games, as above, or the sequels' reach first.
 2. The landing rule: bug fixes of existing rules on, new behaviours behind keys.
 3. 12 or 24 hours.
-4. Lighting on foot: after a scene the squad keeps the last scene's light while walking. Neutral there too (the same write at
-   the scene's end), or only inside scenes.
+4. ~~Lighting on foot~~ answered 2026-12-06: **on foot too**. Nobody keeps a scene's light after it ends (4a, step 5).
