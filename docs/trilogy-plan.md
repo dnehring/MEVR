@@ -136,7 +136,7 @@ Open (verify, build or check first): **LE1 7, LE2 35, LE3 41** (were 8, 36, 41 a
 | LE3 | 1 | 1 | 6 | 15 | 21 | 5 | 4 |
 
 LE1's seven are shared refactors that must leave ME1 unchanged; ME1's own product work is in
-[ROADMAP.md](../ROADMAP.md) "Now" and mapped under [Shipping](#me1). A sequel's `done` is a feature with nothing left for
+[ROADMAP.md](../ROADMAP.md) "Mass Effect 1: released" and mapped under [Shipping](#me1). A sequel's `done` is a feature with nothing left for
 that game (T04, engine access without LExSDKv2 on ME2; T11, the engine's settings applied by the mod, on both); everything else seen working by script still
 owes a headset check. Ids in brackets are ledger rows (R = renderer table, G = gameplay table) and its numbered Forks.
 
@@ -2159,11 +2159,15 @@ Items 5, 7, 9 and 10 have nobody and sit in the first ten: they are the next lan
 
 ## Shipping per game
 
+**Status (the owner, 2026-12-06):** ME1 released (out of beta); ME2 beta; ME3 alpha, close to beta pending validation.
+First-person conversations (T49) and first-person weapons and vehicles (the cockpits, ME3's mounted guns, T57's traversal)
+are lanes of their own, apart from these labels ([ROADMAP.md](../ROADMAP.md) says the same to players).
+
 ### ME1
 
-Shipped (0.1.0 onward). Its own product work is [ROADMAP.md](../ROADMAP.md) "Now", which this page doesn't replace:
+Shipped (0.1.0 onward). Its own product work is [ROADMAP.md](../ROADMAP.md) "Mass Effect 1: released", which this page doesn't replace:
 
-| ROADMAP "Now" | where it touches this list |
+| ROADMAP "Mass Effect 1: released" | where it touches this list |
 |---|---|
 | character shadows back in both eyes | T11's `LightEnvironmentShadows` and T08's replay matrices |
 | standing still without swaying (`steadyIdle`) | T21; a headset check decides the default |
@@ -2632,7 +2636,7 @@ Every package, milestone and remaining-work item of the old plans, and the entry
 | its section 4 (mirror cadence, performance) | T07 |
 | galaxy-projector-handoff "Remaining work" 1-5 | T42 (1-4 ME3, 5 ME2), T16 |
 | trilogy-design's mechanics table | rules 4-11, 13, 14, 18; its change log stays the record of mechanic changes |
-| ROADMAP "Now", "Next" | [Shipping](#shipping-per-game) |
+| ROADMAP "Where each game stands", the per-game sections | [Shipping](#shipping-per-game) |
 | ledger "Found while auditing" | T11 (shadows), T03 (tonemap), T14 and T41 (latent LE1 names), T47 (llama gating), T13 (`RecenterTiltDeg`), T44 (`mappedPower` in ME2 snapshots: GF) |
 
 Every ledger row: R01 T06 · R02-R05 T08 · R06 T09 · R07-R09 T08 · R10 T12 · R11, R12 T11 · R13-R16 T03 · R17 T02 · R18,
