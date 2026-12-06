@@ -17,6 +17,9 @@
 # session's run to end), the cap (the sets' runners check the room before each scene and push the deadline after it), the stretch
 # restored whatever happened (ME1's fake-headset session, ME2's and ME3's finish.ps1). -NoDeploy: ME1 plays the installed build.
 # Exit code: the highest of the runs' (1 a regression or an unmeasured scene), 2 when a game's lock was not taken.
+# An unknown switch is refused (CmdletBinding): without it `-Help` fell silently into $args and the default ran every game's check
+# (2026-12-06, gotchas/unknown-switch-runs-the-default).
+[CmdletBinding()]
 param(
     [string[]]$Games = @('LE1', 'LE2', 'LE3'),
     [string]$Since = '',
