@@ -15,6 +15,8 @@
 # the models on Git LFS, the builder (tools/rig's payload folder) Legendary Explorer's library, which CI
 # doesn't have. Package the release with both locally (tools/package-release.ps1 -Zip), or add a reviewed package
 # to this zip; either way the checksums and notes here are then those of the zip without it.
+# Enhanced squadmates is a separate prerelease like voice-model-1. Stage reviewed local deltas with
+# tools/package-release.ps1 -SquadmateAssetsOnly -SquadmateDownloads <folder> -Games LE1,LE2,LE3.
 name: Release
 
 on:

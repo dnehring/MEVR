@@ -20,7 +20,9 @@ The current Liara worktree previews are under `scratch/squadmate-studies`.
 
 For local validation, prepare one folder per game with its native `manifest.json` and the staged files it references. Place each folder under `payload/character-textures` next to Setup or pass its parent directory to `tools/package-release.ps1 -EnhancedSquadmates` for a local package. Setup copies the selected game's assets to its installed copy.
 
-For player downloads, run `tools/portrait-study/package-squadmates.py <manifest> <game root> <output directory>` for each supported game. The script checks the original and authored hashes and emits `MEVR-Squadmates-LE1.zip`, `MEVR-Squadmates-LE2.zip` or `MEVR-Squadmates-LE3.zip`. The ZIPs contain binary deltas and a manifest. Setup uses the deltas against the player's own verified game files. Publish the reviewed ZIPs as assets on the configured MEVR GitHub repository's `squadmates-v1` prerelease. Setup requires the SHA-256 and size from the GitHub asset listing. The tagged app build does not publish these assets.
+For player downloads, run `tools/portrait-study/package-squadmates.py <manifest> <game root> <output directory>` for each supported game. The ZIPs contain binary deltas and a manifest. Setup uses the deltas against the player's own verified game files.
+
+Run `tools/package-release.ps1 -SquadmateAssetsOnly -SquadmateDownloads <output directory> -Games LE1,LE2,LE3` to validate the archives and stage them with checksums in `dist/squadmates-v1`. Use the games you intend to release. Omit `-SquadmateAssetsOnly` to stage them during normal packaging. Attach the reviewed ZIPs to the configured MEVR GitHub repository's `squadmates-v1` prerelease. Setup verifies the download against the size and SHA-256 from GitHub's asset listing.
 
 Keep generated packages and baseline-dependent manifests outside version control. Build a new preview for the installed version if the package hashes differ. Mark camera fixtures, substitute actors and wardrobe swaps with `"staging_only": true`.
 
