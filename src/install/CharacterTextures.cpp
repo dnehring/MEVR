@@ -73,12 +73,37 @@ fs::path DownloadedPreview(GameId game) {
 }
 
 std::optional<std::string> ExpandPackage(std::string const& source, std::string const& delta, std::uint32_t size) {
-    auto input = [](std::string const& bytes) -> DELTA_INPUT { return {{bytes.data()}, bytes.size(), FALSE}; };
-    DELTA_HEADER_INFO header{};
-    if (!GetDeltaInfoB(input(delta), &header) || header.TargetSize != size) return std::nullopt;
+    auto input = [](std::string_view bytes) -> DELTA_INPUT { return {{bytes.data()}, bytes.size(), FALSE}; };
+    auto expand = [&](std::string_view stock, std::string_view patch, char* output, std::size_t length) {
+        DELTA_HEADER_INFO header{};
+        return GetDeltaInfoB(input(patch), &header) && header.TargetSize == length &&
+            ApplyDeltaProvidedB(DELTA_FLAG_NONE, input(stock), input(patch), output, length) != FALSE;
+    };
     std::string result(size, '\0');
-    if (!ApplyDeltaProvidedB(DELTA_FLAG_NONE, input(source), input(delta), result.data(), result.size()))
-        return std::nullopt;
+    constexpr std::string_view segmented = "MEVRDL1\n";
+    if (!std::string_view(delta).starts_with(segmented))
+        return expand(source, delta, result.data(), result.size()) ? std::optional(std::move(result)) : std::nullopt;
+    constexpr std::size_t blockSize = 1u << 20;
+    std::string_view remaining(delta);
+    remaining.remove_prefix(segmented.size());
+    for (std::size_t offset = 0; offset < size; offset += blockSize) {
+        if (remaining.size() < 4) return std::nullopt;
+        std::uint32_t count = 0;
+        for (unsigned i = 0; i < 4; ++i) count |= static_cast<std::uint32_t>(static_cast<unsigned char>(remaining[i])) << (8 * i);
+        remaining.remove_prefix(4);
+        if (count > remaining.size()) return std::nullopt;
+        auto const stock = std::string_view(source).substr((std::min)(offset, source.size()), blockSize);
+        auto const length = (std::min)(blockSize, result.size() - offset);
+        auto* output = result.data() + offset;
+        if (count == 0) {
+            if (stock.size() != length) return std::nullopt;
+            std::copy(stock.begin(), stock.end(), output);
+        } else if (!expand(stock, remaining.substr(0, count), output, length)) {
+            return std::nullopt;
+        }
+        remaining.remove_prefix(count);
+    }
+    if (!remaining.empty()) return std::nullopt;
     return result;
 }
 
