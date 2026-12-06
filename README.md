@@ -13,9 +13,10 @@ a gesture of your left hand, send your squad with an arc or by voice, and drive 
 [Website](https://dnehring.github.io/MEVR/) · [Controls](docs/controls.md) · [Roadmap](ROADMAP.md) ·
 [Changelog](CHANGELOG.md) · [Report a problem](#report-a-problem) · [Discord](https://discord.gg/flat2vr)
 
-> **Development preview.** Mass Effect 1 is the most complete; Mass Effect 2 and 3 are a **beta** since 0.5.0 (an
-> alpha in 0.4): they play much like Mass Effect 1 but have seen far less headset time. Your reports are very welcome.
-> What comes next, and what needs testing, is in the [roadmap](ROADMAP.md).
+> **Where each game stands.** **Mass Effect 1: released**, the most complete and the most played in a headset. **Mass Effect 2:
+> beta**, playing much like Mass Effect 1 with less headset time. **Mass Effect 3: alpha**, close to beta once it has
+> been validated. First-person conversations are experimental in every game. Your reports are very welcome; what comes
+> next, and what needs testing, is in the [roadmap](ROADMAP.md).
 
 <!-- Screenshot: holding a pistol, hand reticle and wrist status visible -->
 <!-- Screenshot: the power wheel at the left palm -->
@@ -126,8 +127,8 @@ What each release changed is in the [changelog](CHANGELOG.md); every button and 
 
 ## Known issues
 
-- **Mass Effect 2 and 3 are a beta**: much less played than Mass Effect 1, some of it checked only on a simulated
-  headset. Not there yet: hacking in your hands, reloading thermal clips by hand (off by default while the gesture is
+- **Mass Effect 2 is a beta and Mass Effect 3 an alpha**: much less played than Mass Effect 1, some of it checked only
+  on a simulated headset (Mass Effect 3 the least). Not there yet: hacking in your hands, reloading thermal clips by hand (off by default while the gesture is
   redesigned), 3D audio and texture packs for the sequels, the Hammerhead's controls outside its experimental cockpit.
 - **Performance:** the heaviest scenes don't hold 90 frames a second everywhere; a lower Performance mode or DLSS helps.
 - **Walking more than about 0.75 m** around your room leaves Shepard behind: recenter (double-click the right stick).
