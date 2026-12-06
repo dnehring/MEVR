@@ -13,6 +13,8 @@ a gesture of your left hand, send your squad with an arc or by voice, and drive 
 [Website](https://dnehring.github.io/MEVR/) · [Controls](docs/controls.md) · [Roadmap](ROADMAP.md) ·
 [Changelog](CHANGELOG.md) · [Report a problem](#report-a-problem) · [Discord](https://discord.gg/flat2vr)
 
+Also listed on [UnflatVR](https://unflatvr.com/game/pcvr/mevr-dnehring/), a directory of VR mods for flat games.
+
 > **Where each game stands.** **Mass Effect 1: released**, the most complete and the most played in a headset. **Mass Effect 2:
 > beta**, playing much like Mass Effect 1 with less headset time. **Mass Effect 3: alpha**, close to beta once it has
 > been validated. First-person conversations are experimental in every game. Your reports are very welcome; what comes
