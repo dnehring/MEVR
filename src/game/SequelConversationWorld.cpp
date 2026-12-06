@@ -424,6 +424,8 @@ struct Conversation {
     std::optional<ue3::Vector> scenePlace;  // the last place decided (the boundary's centre for a walk-in, the floor marker)
     ue3::Vector sceneDecidedAt{};           // ... the walk's place it was decided for
     unsigned sceneWalkIns = 0;              // the scene's place a walk-in: the boundary and the marker there
+    unsigned parkedOpenings = 0;            // openings that judged the drawn place, his pawn parked at the world's origin
+    bool parkedWantLogged = false;          // "the scene's track wants Shepard at the world's origin" once
     unsigned sceneCuts = 0;                 // ... another space: the player put there under a dip
     double sceneCutUnits = 0.0;
     // The scene's place is a vantage (worldVantage, cw::VantageCandidates): a place to watch from chosen instead of a cut to a mark
@@ -944,8 +946,12 @@ std::optional<ik::Vec3> ShepardSceneHead(ue3::Object* pawn) {
 // cutscene keeps every move track at the origin and carries each actor's place in its animation's root bone: research/85 "Why the
 // root positions"), his animated head's place over the floor (the sequels' standing head bone about 0.76 m over his pawn's place).
 // Nothing while parked with no animated head, or with one still at the origin.
+bool ParkedAtOrigin(ue3::Vector const& at) {
+    return std::abs(at.x) + std::abs(at.y) + std::abs(at.z) < 1.0f;
+}
+
 std::optional<ue3::Vector> ScenePlaceOfShepard(ue3::Object* pawn, ue3::Vector const& at) {
-    if (std::abs(at.x) + std::abs(at.y) + std::abs(at.z) >= 1.0f) return at;
+    if (!ParkedAtOrigin(at)) return at;
     std::optional<ik::Vec3> const head = ShepardSceneHead(pawn);
     if (!head || std::abs(head->x) + std::abs(head->y) < 100.0) return std::nullopt;
     constexpr double kHeadOverPlaceUnits = 76.0;
@@ -1672,6 +1678,7 @@ void End(conversation_world::Link const& link, char const* why) {
         gLast += std::format("; the scene's place: {} walk-in{}, {} move{} under a dip ({:.2f} m)", gC.sceneWalkIns,
             gC.sceneWalkIns == 1 ? "" : "s", gC.sceneCuts, gC.sceneCuts == 1 ? "" : "s", gC.sceneCutUnits / 100.0);
     }
+    if (gC.parkedOpenings > 0) gLast += "; the opening judged where the scene draws him (his pawn parked at the world's origin)";
     if (gC.vantages > 0 || gC.vantagesNone > 0) {
         gLast += std::format("; vantage (worldVantage): {} walk{} to one, {} cut{} with none", gC.vantages, gC.vantages == 1 ? "" : "s",
             gC.vantagesNone, gC.vantagesNone == 1 ? "" : "s");
@@ -1938,6 +1945,7 @@ void StepBlackMove(std::uint64_t now) {
     if (gC.sceneAsks == gC.sceneAsksTaken) return;
     gC.sceneAsksTaken = gC.sceneAsks;
     if (!gC.sceneWantsShepard || gBlackMs == 0 || now - gBlackMs > 1500) return;
+    if (ParkedAtOrigin(gC.sceneWants)) return;  // ME1's parking rule: parked for an imported cutscene, never a place to go
     double const away = std::hypot(gC.sceneWants.x - gC.pin.x, gC.sceneWants.y - gC.pin.y);
     if (away <= cw::MarkerLimits{}.inUnits) return;  // he is there already
     if (!gSettings.blackMoves || gC.curated || away <= cw::OpeningLimits{}.stayUnits) {
@@ -2183,6 +2191,7 @@ struct Moment {
     std::uint64_t blackFollowMs = 0;  // the last follow under the game's black (one dip for a walk under one black)
     bool headOnlyFrameLogged = false;
     bool parkedLogged = false;   // "his pawn parked ..., Shepard drawn where the cutscene's animation puts him" once
+    std::optional<ue3::Vector> scenePlace;  // the last place where the scene draws him (ScenePlaceOfShepard), for the end's join
     std::uint64_t actedOnMs = 0;  // the last look for a playing matinee where someone acts on him (each second while held)
     double remoteS = 0.0;         // how long the game's camera has filmed far from the player (ME1's remote shot, research/69 item 46)
 };
@@ -3066,7 +3075,19 @@ void EndMoment(conversation_world::Link const& link, char const* why, bool publi
     gDrawnEyes.reset();
     std::uint64_t const now = GetTickCount64();
     ue3::Object* const pawn = gShepardPawn;
-    auto const at = pawn != nullptr && ue3::runtime::IsAlive(pawn) ? player::Location(pawn) : std::nullopt;
+    auto at = pawn != nullptr && ue3::runtime::IsAlive(pawn) ? player::Location(pawn) : std::nullopt;
+    // ME1's parking rule (its moment: "a parking place ..., never a place to go"): a cutscene that ends with his pawn still parked at
+    // the world's origin (ME2's hideout return on Omega: the conversation that follows begins inside the same imported scene) is
+    // joined where the scene last drew him, else the player stays where he stands. Joined at the origin, that conversation and the
+    // moment after it played in the void 241 m from the scene (no floor, Zaeed 0.35 m off by his parked pawn, the hands 1-2 m off).
+    if (!gM.provisional && at && ParkedAtOrigin(*at)) {
+        std::optional<ue3::Vector> const drawn = gM.scenePlace ? gM.scenePlace : ScenePlaceOfShepard(pawn, *at);
+        log::Info("conversation world: moment {}: {}: his pawn is parked at the world's origin, never a place to go: {}", gM.serial, why,
+            drawn ? std::format("the end goes by where the scene last drew him ({:.0f}, {:.0f}, {:.0f}), {:.2f} m from the player", drawn->x,
+                        drawn->y, drawn->z, std::hypot(drawn->x - gM.feet.x, drawn->y - gM.feet.y) / 100.0)
+                  : std::string("nowhere drawn, the player stays where he stands"));
+        at = drawn.value_or(gM.feet);
+    }
     ReleaseHeadDrive("the moment ended");
     if (gM.hid) HideShepard(pawn, false);
     // A conversation straight after it, not under the game's black: the player stays where he stands, and the conversation's
@@ -3306,7 +3327,8 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
         // remote once the scene walked on (ME3's walk to the elevator, 2026-12-04: to the screen after 13.4 s).
         std::optional<ue3::Vector> const scenePlace = ScenePlaceOfShepard(pawn, *at);
         ue3::Vector const place = scenePlace.value_or(*at);
-        if (scenePlace && !gM.parkedLogged && (std::abs(at->x) + std::abs(at->y) + std::abs(at->z) < 1.0f)) {
+        if (scenePlace) gM.scenePlace = *scenePlace;
+        if (scenePlace && !gM.parkedLogged && ParkedAtOrigin(*at)) {
             gM.parkedLogged = true;
             log::Info("conversation world: moment {}: his pawn parked at the world's origin, Shepard drawn where the cutscene's animation "
                       "puts him ({:.0f}, {:.0f}, {:.0f}), {:.2f} m from the player: the walk, the marker and the remote-shot rule go by "
@@ -3621,7 +3643,16 @@ void StepScenePlace(ue3::Object* pawn, std::uint64_t now) {
     // walk the pin undid, once that has rested a second. The stage's place is a floor point: his centre stands his half height
     // above it.
     std::optional<ue3::Vector> want;
-    if (gC.sceneWantsShepard && gC.sceneAskMs != 0 &&
+    // ME1's parking rule: a track that wants him at the world's origin parks him for an imported cutscene (its people drawn by their
+    // animations' roots, research/85), never a place to go. Taken as one, ME2's hideout return cut the player 241 m into the void
+    // (no floor, its parked people "within 10 m" there) a second into the conversation, 2026-12-06.
+    if (gC.sceneWantsShepard && ParkedAtOrigin(gC.sceneWants)) {
+        if (!gC.parkedWantLogged) {
+            gC.parkedWantLogged = true;
+            log::Info("conversation world: conversation {}: the scene's track wants Shepard at the world's origin (parked for an imported "
+                      "cutscene): never a place to go, the player stays", gC.serial);
+        }
+    } else if (gC.sceneWantsShepard && gC.sceneAskMs != 0 &&
         cw::StepWantRest(gC.sceneRest, cw::Vec3{gC.sceneWants.x, gC.sceneWants.y, gC.sceneWants.z}, now) >= 1000) {
         want = gC.sceneWants;
         auto const half = player::CollisionHalfHeight(pawn);
@@ -3910,7 +3941,11 @@ void Tick(conversation_world::Link const& link) {
         gDrawnSinceMs = 0;
     }
     if (mode && *mode == 0) {
-        if (auto const at = player::Location(player::Pawn(controller))) gFoot = {true, *at, GetTickCount64()};
+        // Not his pawn parked at the world's origin (a tick of mode 0 between an imported cutscene and the conversation it runs
+        // into: ME2's hideout return took the origin as the player's place, and the conversation opened in the void).
+        auto const footAt = player::Location(player::Pawn(controller));
+        bool const parkedFoot = footAt && ParkedAtOrigin(*footAt);
+        if (footAt && !parkedFoot) gFoot = {true, *footAt, GetTickCount64()};
         gFootWorld = gActorWorldInfo.Read<ue3::Object*>(controller).value_or(nullptr);
         gFootWorldIndex = gFootWorld != nullptr ? ue3::runtime::Get().IndexOf(gFootWorld) : -1;
         if (ue3::Object* const local = gLocalPlayer.Read<ue3::Object*>(controller).value_or(nullptr)) {
@@ -3921,9 +3956,9 @@ void Tick(conversation_world::Link const& link) {
         if (gOnFootSinceMs == 0) gOnFootSinceMs = GetTickCount64();
         gLastFootRunMs = GetTickCount64() - gOnFootSinceMs;
         gOnlyScenesSinceFoot = true;
-        if (WorldWanted()) CircleNoteFoot();  // where the squad stands with the player (ME1's Foot::squad)
+        if (WorldWanted() && !parkedFoot) CircleNoteFoot();  // where the squad stands with the player (ME1's Foot::squad)
         ue3::Object* const camera = player::Camera(controller);
-        auto const pov = camera != nullptr ? player::CameraPov(camera) : std::nullopt;
+        auto const pov = camera != nullptr && !parkedFoot ? player::CameraPov(camera) : std::nullopt;
         if (pov && pov->location != nullptr && pov->rotation != nullptr && pov->fov != nullptr) {
             // The eyes on foot where the renderer draws them, at the recenter point (the held view's frame origin: the drawn
             // eye midpoint without the player's own lean), else the game's camera. ME3's renderer draws the first-person eyes
@@ -4241,26 +4276,39 @@ void Tick(conversation_world::Link const& link) {
                 }
             }
         }
+        // ME1's parking rule: a conversation staged inside an imported cutscene keeps his pawn parked at the world's origin (the scene's
+        // people too, each drawn by its animation's root: research/85); the opening judges where the scene draws him, else where the
+        // player stood (the presence rules above compare parked pawns with parked pawns and stand as they are).
+        ue3::Vector stageAt = *pawnAt;
+        if (ParkedAtOrigin(*pawnAt)) {
+            std::optional<ue3::Vector> const drawn = ScenePlaceOfShepard(pawn, *pawnAt);
+            stageAt = drawn ? *drawn : gFoot.valid ? gFoot.pawn : *pawnAt;
+            ++gC.parkedOpenings;
+            log::Info("conversation world: conversation {}: his pawn is parked at the world's origin, never a place to go: the opening "
+                      "judges {}", gC.serial,
+                drawn ? std::format("where the scene draws him ({:.0f}, {:.0f}, {:.0f})", drawn->x, drawn->y, drawn->z)
+                      : std::string("where the player stood (nowhere drawn)"));
+        }
         // ME1's opening rule: where the player stood against where the stage put Shepard.
         cw::OpeningFacts facts;
         facts.known = gFoot.valid && now - gFoot.ms < 10000 && !gC.handedOver;  // after a movie: another space (a Cut)
-        double const dx = pawnAt->x - gFoot.pawn.x, dy = pawnAt->y - gFoot.pawn.y;
+        double const dx = stageAt.x - gFoot.pawn.x, dy = stageAt.y - gFoot.pawn.y;
         facts.markUnits = std::sqrt(dx * dx + dy * dy);
-        facts.riseUnits = pawnAt->z - gFoot.pawn.z;
+        facts.riseUnits = stageAt.z - gFoot.pawn.z;
         facts.sightToMark = InSight(pawn, ue3::Vector{gFoot.pawn.x, gFoot.pawn.y, gFoot.pawn.z + 64.0f},
-            ue3::Vector{pawnAt->x, pawnAt->y, pawnAt->z + 64.0f});
+            ue3::Vector{stageAt.x, stageAt.y, stageAt.z + 64.0f});
         gC.opening = cw::DecideOpening(facts, cw::OpeningRule::Auto);
         // Where the scene starts Shepard against where the player stood (research/96): kept for the records and the log.
         gC.footAt = gFoot.pawn;
-        gC.markAt = *pawnAt;
-        gC.sceneDecidedAt = *pawnAt;  // the scene's place rule judges later places against the opening's mark
+        gC.markAt = stageAt;
+        gC.sceneDecidedAt = stageAt;  // the scene's place rule judges later places against the opening's mark
         gC.markUnits = facts.markUnits;
         gC.riseUnits = facts.riseUnits;
         gC.sightToMark = facts.sightToMark;
         gC.footKnown = facts.known;
         if (facts.known && facts.markUnits > cw::OpeningLimits{}.stayUnits) {
             Blocker const b = BlockerBetween(pawn, ue3::Vector{gFoot.pawn.x, gFoot.pawn.y, gFoot.pawn.z + 64.0f},
-                ue3::Vector{pawnAt->x, pawnAt->y, pawnAt->z + 64.0f});
+                ue3::Vector{stageAt.x, stageAt.y, stageAt.z + 64.0f});
             gC.markBlocker = b.name;
             gC.markBlockerUnits = b.units;
             log::Info("conversation world: conversation {}: the stage's mark for Shepard is {:.2f} m from where the player stood "
@@ -4274,15 +4322,15 @@ void Tick(conversation_world::Link const& link) {
         if (gC.opening == cw::Opening::Cut && gSettings.vantage && cw::VantageWanted({gC.opening, facts, gC.actedOnLines})) {
             ue3::Object* const owner = gOwner.Read<ue3::Object*>(conversation).value_or(nullptr);
             ue3::Vector const footEyes = gFootPov.valid ? gFootPov.location : ue3::Vector{gFoot.pawn.x, gFoot.pawn.y, gFoot.pawn.z + 64.0f};
-            vantageAt = FindVantage(pawn, owner, *pawnAt, gFoot.pawn, footEyes, "the opening");
+            vantageAt = FindVantage(pawn, owner, stageAt, gFoot.pawn, footEyes, "the opening");
             if (vantageAt) {
                 gC.opening = cw::Opening::WalkIn;
             } else {
                 ++gC.vantagesNone;
             }
         }
-        gC.pin = gC.opening == cw::Opening::Cut ? *pawnAt : gFoot.pawn;
-        if (gC.opening != cw::Opening::Cut) gC.mark = *pawnAt;
+        gC.pin = gC.opening == cw::Opening::Cut ? stageAt : gFoot.pawn;
+        if (gC.opening != cw::Opening::Cut) gC.mark = stageAt;
         gC.start = gC.pin;
         if (vantageAt) {
             gC.start = *vantageAt;
@@ -4294,9 +4342,9 @@ void Tick(conversation_world::Link const& link) {
         } else if (gSettings.startPlaceScene && gC.opening == cw::Opening::WalkIn) {
             // The scene's place (research/96; ME1's walk-in boundary, research/69 item 39): the player walks in himself, the boundary
             // around Shepard's mark and the floor marker on it until he stands there. His body stays under the player (the pin).
-            gC.start = *pawnAt;
-            gC.scenePlace = *pawnAt;
-            gC.sceneDecidedAt = *pawnAt;
+            gC.start = stageAt;
+            gC.scenePlace = stageAt;
+            gC.sceneDecidedAt = stageAt;
             ++gC.sceneWalkIns;
             log::Info("conversation world: conversation {}: the scene's place (worldStartPlace = scene): a walk-in to Shepard's mark "
                       "{:.2f} m away: the boundary around it and the floor marker on it", gC.serial, facts.markUnits / 100.0);
@@ -4318,7 +4366,7 @@ void Tick(conversation_world::Link const& link) {
                 gC.facing.yaw = static_cast<std::int32_t>(yawDeg * 65536.0 / 360.0);
             }
             ue3::Vector const eyes = EyeAtHead(*head, gC.facing);
-            gC.eyeOffset = {eyes.x - pawnAt->x, eyes.y - pawnAt->y, eyes.z - pawnAt->z};
+            gC.eyeOffset = {eyes.x - stageAt.x, eyes.y - stageAt.y, eyes.z - stageAt.z};
             gC.eyesFrom = gEyeFromHead.learned ? "his head bone (the eyes as learned on foot)" : "his head bone (the game's measure)";
         }
         // The held view is a view on foot: the FOV on foot, never the director's shot's (the camera's POV here is his: 23.9

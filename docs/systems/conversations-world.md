@@ -229,7 +229,10 @@ a lane brief. This file is the long form behind it.
   `scene_audit`'s `speaker-hidden`; a cutscene that parks Shepard at the level's origin is never followed (ME1; on the sequels,
   since 2026-12-04, where its animation draws him is his place when his own mesh plays him, as on ME3: `ScenePlaceOfShepard`, the
   walk's circle, a WalkEnd floor marker that follows him and the remote-shot distance go by it; ME2's separate `PC_` stand-in
-  leaves his parked head at the origin, so nothing changes there), and
+  leaves his parked head at the origin, so nothing changes there; since 2026-12-06 a moment that ends with his pawn still parked
+  joins where the scene last drew him, else the player stays, and a conversation that opens on a parked pawn judges its opening
+  by where the scene draws him: joined at the origin, ME2's Omega hideout return played its conversation and the next moment in
+  the void 241 m off), and
   `worldRemoteShots = screen` sends a remote shot to the 3D screen, the default since the owner's yes 2026-11-22, `follow` off; the comm room's transmission is filmed in the comm room (its Eden Prime footage is video on the room's screens) and plays in
   first person, Ashley's introduction goes to the screen at its first far shot; a moment's authored Shepard standing over 1 m from
   the player's eyes is hidden until it ends (`StepAwayBody`, research/76), and a parked Shepard is no walk to wait for; a remote
