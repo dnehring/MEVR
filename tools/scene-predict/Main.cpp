@@ -12,8 +12,9 @@
 //   mark        [x, y, z] Shepard's mark at the opening (a stage's node), or null: no stage, he stays where he stands
 //   sightToMark the census's guess of a clear line from where he engages to the mark (no door between, the same walking region)
 //   owner       {id, at, yaw?} the conversation's owner (the one the player talks to), or null
-//   people      [{id, at, yaw?, lines, squad, walks, speaker, fixed?}] the conversation's other people where the opening has them (not
-//               Shepard, not the owner); `lines` their lines on the graph, `walks` false for one that can't walk (seated)
+//   people      [{id, at, yaw?, lines, squad, walks, speaker, fixed?, kept?}] the conversation's other people where the opening has them
+//               (not Shepard, not the owner); `lines` their lines on the graph, `walks` false for one that can't walk (seated); `kept`
+//               a squadmate who speaks and whom the stage puts on a node: the director's placement, kept (not in `squad`'s count)
 //   graph       {entries: [{speaker, listener, replies}], replyEntries: [[entry, ...]]} the conversation's graph, and `entry` its
 //               first start entry: each person's `speakerIndex` (-1 the owner) then counts its lines ahead (cw::LinesAhead, depth 40)
 //   squad       how many squadmates the opening brings beside the player (cw::SquadFormation), 0 none
@@ -84,14 +85,17 @@ struct Person {
     bool fixed = false;  // the scene keeps its facing (an ME3 stunt actor, an actor that is not a pawn): cw::Mobility::Fixed
     bool onNode = false; // the opening put it on one of the stage's nodes (`node`): the stage faces it, not the level
     bool stageYaw = false;  // `yaw` is the stage's own facing for it (the composition census, scene-ledger --intent)
+    bool kept = false;  // a squadmate the conversation's start puts at its mark: the director's placement is kept (game/SequelCircle.inc
+                        // PutBackSquad's directorPlaced): it turns, it is not walked into the circle
     cw::Vec3 final;   // its place once the circle formed
     bool walked = false;
     double walkUnits = 0.0;
 };
 
-// Whether the circle may walk this person (cw::JoinsCircle over its mobility: seated `walks` false, `fixed` a stunt actor).
+// Whether the circle may walk this person (cw::JoinsCircle over its mobility: seated `walks` false, `fixed` a stunt actor, `kept`
+// a squadmate at the director's mark).
 bool Moves(Person const& p) {
-    return cw::JoinsCircle(cw::MobilityOf(std::nullopt, p.fixed, p.walks));
+    return !p.kept && cw::JoinsCircle(cw::MobilityOf(std::nullopt, p.fixed, p.walks));
 }
 
 json::Value Finding(char const* rule, int who, std::string detail) {
@@ -185,6 +189,7 @@ json::Value Predict(json::Value const& in) {
         p.walks = v.Bool("walks", true);
         p.speaker = v.Bool("speaker", p.lines > 0);
         p.fixed = v.Bool("fixed");
+        p.kept = v.Bool("kept");
         p.onNode = v.Get("node").GetKind() == json::Value::Kind::Number;
         p.stageYaw = v.Bool("stageYaw");
         p.final = p.at;
@@ -267,6 +272,7 @@ json::Value Predict(json::Value const& in) {
         s["walkM"] = std::round(p.walkUnits) / 100.0;
         if (p.owner) s["owner"] = true;
         if (p.squad) s["squad"] = true;
+        if (p.kept) s["kept"] = true;
         spots.Push(std::move(s));
     };
     if (owner) addSpot(*owner);

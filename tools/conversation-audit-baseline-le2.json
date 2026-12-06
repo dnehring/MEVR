@@ -1,20 +1,17 @@
 {
+ "pace": "lines 5 s",
  "scenes": {
   "LE2:SeqAct_Interp BioD_ProFre_201Tali.TheWorld.PersistentLevel.Main_Sequence.Tali_Conversation.ANIMCUTSCENE_ProFre_200_TaliReIntro.SeqAct_Interp_0": {
    "atBody": 0,
    "atYou": 0,
    "faceOffMedianDeg": 86,
    "findingPlays": {
-    "authored-motion": 2,
-    "look-at-body": 2,
     "person-not-drawn": 2
    },
    "findings": [
-    "authored-motion",
-    "look-at-body",
     "person-not-drawn"
    ],
-   "gapP90M": 0.23,
+   "gapP90M": null,
    "handsOffMaxM": 215.73,
    "looksMeant": 1,
    "moment": true,
@@ -51,7 +48,7 @@
       1.9
      ],
      "Miranda": [
-      13,
+      12,
       2.1
      ],
      "SFXPawn_Tali_1": [
@@ -84,7 +81,7 @@
    "atYou": 0,
    "findingPlays": {},
    "findings": [],
-   "gapP90M": 0.15,
+   "gapP90M": 0.13,
    "handsOffMaxM": 0.07,
    "looksJudged": 0,
    "looksMeant": 0,
@@ -104,7 +101,7 @@
    "stagings": [
     {
      "SFXPawn_Samara_01_0": [
-      -1,
+      0,
       2.9
      ]
     },
@@ -121,26 +118,28 @@
    "atYou": 10,
    "findingPlays": {
     "authored-motion": 2,
-    "face-slow": 2
+    "face-slow": 2,
+    "pose-jump": 2
    },
    "findings": [
     "authored-motion",
-    "face-slow"
+    "face-slow",
+    "pose-jump"
    ],
    "gapP90M": 0.13,
    "handsOffMaxM": 0.09,
-   "looksJudged": 4,
-   "looksMeant": 21,
-   "looksOff": 1,
+   "looksJudged": 3,
+   "looksMeant": 23,
+   "looksOff": 0,
    "looksSlow": 1,
    "moment": false,
    "opening": "walk in",
    "plays": 2,
-   "records": 33,
+   "records": 34,
    "staged": false,
    "staging": {
     "Jacob": [
-     -53,
+     -56,
      0.9
     ],
     "SFXPawn_Miranda_1": [
@@ -148,14 +147,14 @@
      2.4
     ],
     "Wilson": [
-     69,
-     1.1
+     43,
+     1.5
     ]
    },
    "stagings": [
     {
      "Jacob": [
-      -52,
+      -57,
       0.9
      ],
      "SFXPawn_Miranda_1": [
@@ -163,13 +162,13 @@
       2.4
      ],
      "Wilson": [
-      67,
-      1.1
+      44,
+      1.5
      ]
     },
     {
      "Jacob": [
-      -53,
+      -56,
       0.9
      ],
      "SFXPawn_Miranda_1": [
@@ -177,39 +176,35 @@
       2.4
      ],
      "Wilson": [
-      69,
-      1.1
+      43,
+      1.5
      ]
     }
    ]
   },
   "LE2:profre_tali_intro_d_dlg#reintroduction": {
    "atBody": 0,
-   "atYou": 26,
+   "atYou": 27,
    "findingPlays": {
-    "authored-motion": 2,
-    "face-off-you": 2,
     "face-slow": 2,
     "in-a-line": 2,
     "speaker-hidden": 2
    },
    "findings": [
-    "authored-motion",
-    "face-off-you",
     "face-slow",
     "in-a-line",
     "speaker-hidden"
    ],
    "gapP90M": 0.1,
    "handsOffMaxM": 0.06,
-   "looksJudged": 11,
+   "looksJudged": 8,
    "looksMeant": 45,
-   "looksOff": 1,
+   "looksOff": 0,
    "looksSlow": 1,
    "moment": false,
    "opening": "walk in",
    "plays": 2,
-   "records": 33,
+   "records": 32,
    "staged": false,
    "staging": {
     "BioPawn_1": [
@@ -279,7 +274,7 @@
     "in-a-line",
     "squad-behind"
    ],
-   "gapP90M": 0.11,
+   "gapP90M": 0.1,
    "handsOffMaxM": 0.07,
    "looksJudged": 1,
    "looksMeant": 1,
@@ -294,7 +289,6 @@
    "stagings": []
   }
  },
- "since": "2026-12-04T08:37:25",
- "until": "2026-12-04T08:43:30",
- "written": "2026-12-04T08:43:08"
+ "since": "2026-12-06T10:11:50",
+ "written": "2026-12-06T10:25:30"
 }

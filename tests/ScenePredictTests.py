@@ -70,6 +70,9 @@ def test_predictor(exe):
               people=[{'id': 1, 'speakerIndex': 0, 'at': [250, 250, 0]}],
               graph={'entries': [{'speaker': -1, 'listener': -2, 'replies': [0]}, {'speaker': 0, 'listener': -2, 'replies': []}],
                      'replyEntries': [[1]]}, entry=0),
+        # A speaker 3.5 m off toward the owner: walked into the circle; the same speaker a squadmate at the director's mark (`kept`): it stays.
+        scene('walked', [0, 0, 0], owner=owner, people=[{'id': 1, 'at': [250, 250, 0], 'lines': 3}]),
+        scene('kept', [0, 0, 0], owner=owner, people=[{'id': 1, 'at': [250, 250, 0], 'lines': 3, 'kept': True}]),
     ])
     check(out['stay']['opening'] == 'stay' and rules(out['stay']) == [], f"stay: {out['stay'].get('opening')} {rules(out['stay'])}")
     check(out['walkin']['opening'] == 'walk in' and out['walkin']['place'][0] == 900, f"walk-in to the mark: {out['walkin']}")
@@ -80,6 +83,10 @@ def test_predictor(exe):
     check(out['nostart'].get('error') == 'no start', 'no start: no prediction')
     g = out['graph']
     check(g['shape'] != 'none' and len(g['spots']) == 2, f"the graph's speaker joins the circle: {g}")
+    walked = next(s for s in out['walked']['spots'] if s['id'] == 1)
+    kept = next(s for s in out['kept']['spots'] if s['id'] == 1)
+    check(walked['walk'], f"a speaker 3.5 m off walks into the circle: {walked}")
+    check(not kept['walk'] and kept.get('kept') and kept['at'][:2] == [250, 250], f"a kept squadmate stays at its mark: {kept}")
 
 
 def test_input_rule():
@@ -162,6 +169,17 @@ def test_input_rule():
     check(s['squad'] == 1, f"a squadmate speaking: one: {s['squad']}")
     s = ledger.scene_input('LE3', row3s, {}, {}, {'hench_garrus'}, slots, {'hench_garrus', 'hench_liara'})
     check(s['squad'] == 2, f"the speaker and the tracks counted once each, at most two: {s['squad']}")
+    # The director's placement (the owner, 2026-12-06; game/SequelCircle.inc PutBackSquad): a hench_ tag outside the party (Wilson,
+    # lent to the squad for a mission) is a candidate kept where the scene stands it; the party's squadmates stay the squad's,
+    # counted, even with a free node of the stage's (kept there too, the sequels' scene checks regressed in every play).
+    s = ledger.scene_input('LE2', roww, pawnsw, {}, party, slots)
+    check(s['directorKept'] == ['hench_wilson'] and s['squad'] == 2,
+          f"Wilson listed (a candidate: lent to the squad or not is the runtime's), the party counted: {s['directorKept']} squad {s['squad']}")
+    s = ledger.scene_input('LE2', dict(row, starts=[dict(row['starts'][0], stageNodes=row['starts'][0]['stageNodes']
+                                                         + [{'name': 'Node4', 'at': [0, -100, 0]}])]), pawns, {}, {'hench_a'}, slots)
+    check(s['squad'] == 1 and s['directorKept'] == [] and not any(p.get('kept') for p in s['people']),
+          f"a party squadmate with a free node: the squad's, not kept: squad {s['squad']}, people {s['people']}")
+    check(ledger.scene_input('LE2', roww, pawnsw, {})['directorKept'] == [], 'without a party rule nothing is kept')
 
 
 def test_rows_calibration_diff():

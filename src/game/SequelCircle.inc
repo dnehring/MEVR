@@ -243,9 +243,13 @@ struct CircleScene {
     bool authoredKept = false;
     std::string authoredKind, authoredWho;
     std::vector<ue3::Object*> facingYou;  // a group facing you: its people keep their places (ME1's)
+    // Squadmates of the scene the conversation's start put at their marks: the director's placement, kept (PutBackSquad): neither
+    // put back nor walked into the circle or the squad's formation.
+    std::vector<ue3::Object*> directorPlaced;
     unsigned joined = 0, walked = 0, early = 0, still = 0, tooFar = 0, arrived = 0, stalled = 0, refused = 0;
     unsigned fell = 0;              // walks ended because the walker fell (its head down at its place: shot dead mid-scene)
     unsigned squadWalked = 0, squadPlaced = 0, squadPutBack = 0, squadStayed = 0;
+    unsigned squadKept = 0;         // squadmates of the scene the start put at their marks, kept there (the director's placement)
     unsigned inWay = 0, onToPlace = 0, aside = 0, leftInWay = 0;  // walks that ended in the way and what came of them (lane CIRC1)
     unsigned besideFallbacks = 0;   // squadmates walked beside the player after their ring walk stalled at once (lane FIX2)
     unsigned squadSteppedUp = 0;    // squadmates behind the player that stepped up beside him, an authored formation kept
@@ -800,7 +804,43 @@ void CircleNoteFoot() {
 
 // ME1's PutBackSquad: a squadmate the conversation's start moved more than a metre is put back where it stood on foot, if it stood
 // with the player (within 10 m of Shepard, 2 m of his height, on a floor). Not after a Cut (the player is at the mark).
-void PutBackSquad(ue3::Object* pawn, ue3::Object* owner) {
+// The director's placement is kept (the owner, 2026-12-06, Miranda's first meeting: "If game needs to put him at his place at
+// the door, then he most certainly should stay there"): a squadmate who is one of the conversation's people (`scene`: it has a part
+// in it, as Wilson opening the door Miranda shoots him at) and not the party's (PartyTag: a scene's person the game lends to the
+// squad) stays where the start put it, and the circle and the squad's formation leave it there (gCircle.directorPlaced). The party's
+// squadmates are put back as before: kept at the stage's marks too, Miranda's first meeting and Tali's introduction regressed in
+// every play (Jacob in a line, a speaker hidden, Jacob and Miranda vanishing 6-8 m off; scene-check 2026-12-06). ME1's rule skips a
+// squadmate the scene's matinee moves for the same reason (TrackMovedLately here, above).
+// The party's squadmates by their tags: research/115's rule over the pose census (a hench_ tag that speaks or has a track in 15
+// maps or more; tools/scene-composition.py party_tags, run 2026-12-06 over each game's files). Any other squadmate is one of a
+// scene's people the game lends to the squad for a mission (ME2's Wilson on Lazarus, Liara on Illium's Shadow Broker mission).
+// The scene ledger reads the same rule from the data (tools/scene-ledger.py: such a tag is a person of its scene).
+#if defined(MEVR_GAME_LE3)
+constexpr std::string_view kPartyTags[] = {"hench_ashley", "hench_edi", "hench_garrus", "hench_kaidan", "hench_liara",
+                                           "hench_marine", "hench_prothean", "hench_tali"};
+#else
+constexpr std::string_view kPartyTags[] = {"hench_assassin", "hench_convict", "hench_garrus", "hench_geth", "hench_grunt",
+                                           "hench_leading", "hench_mystic", "hench_professor", "hench_tali", "hench_thief",
+                                           "hench_veteran", "hench_vixen"};
+#endif
+ue3::FieldRef gSquadTagField{"Engine.Actor", "Tag", ue3::kEveryGame};
+
+std::string LowerTag(ue3::Object* actor) {
+    auto const tag = actor != nullptr ? gSquadTagField.Read<ue3::Name>(actor) : std::nullopt;
+    if (!tag) return {};
+    std::string text = ue3::runtime::Get().ToString(*tag);
+    for (char& c : text) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return text;
+}
+
+// A tag the game's party has, or one not read (then the squadmate is the party's: the put back stays as it was).
+bool PartyTag(std::string const& tag) {
+    return tag.empty() || std::find(std::begin(kPartyTags), std::end(kPartyTags), tag) != std::end(kPartyTags);
+}
+
+void PutBackSquad(ue3::Object* pawn, ue3::Object* owner, std::vector<ue3::Object*> const& scene) {
     if (gC.opening == cw::Opening::Cut || gFootSquadMs == 0 || gC.startMs < gFootSquadMs || gC.startMs - gFootSquadMs > 5000) return;
     for (FootSquadmate const& m : gFootSquad) {
         if (m.pawn == pawn || m.pawn == owner || !ue3::runtime::IsAlive(m.pawn) || gActorHiddenRead.ReadBool(m.pawn).value_or(false) ||
@@ -815,6 +855,16 @@ void PutBackSquad(ue3::Object* pawn, ue3::Object* owner) {
             log::Info("conversation world: squad: the conversation's start moved {} {:.1f} m; it was not with the player ({:.1f} m from "
                       "Shepard, {:.1f} m above or below): left where the start put it", DisplayName(m.pawn, pawn),
                 Distance(*now, m.at) / 100.0, fromShepard / 100.0, below / 100.0);
+            continue;
+        }
+        std::string const tag = LowerTag(m.pawn);
+        if (std::find(scene.begin(), scene.end(), m.pawn) != scene.end() && !PartyTag(tag)) {
+            gCircle.directorPlaced.push_back(m.pawn);
+            gCircle.out.push_back(CircleId(m.pawn));
+            ++gCircle.squadKept;
+            log::Info("conversation world: squad: the conversation's start put {} (tag {}) at its mark {:.1f} m from where it stood "
+                      "with the player: one of the scene's people lent to the squad, not the party's, the director's placement is "
+                      "kept (not put back, not walked into the circle)", DisplayName(m.pawn, pawn), tag, Distance(*now, m.at) / 100.0);
             continue;
         }
         bool const put = PutPersonAt(m.pawn, m.at, YawDeg(m.rotation));
@@ -922,7 +972,8 @@ cw::ConversationCircle SequelClusters(ue3::Object* pawn, ue3::Object* conversati
             continue;  // a silent one far from the player and the owner: no part of the group
         }
         std::string why;
-        bool const facing = std::find(gCircle.facingYou.begin(), gCircle.facingYou.end(), p) != gCircle.facingYou.end();
+        bool const facing = std::find(gCircle.facingYou.begin(), gCircle.facingYou.end(), p) != gCircle.facingYou.end() ||
+            std::find(gCircle.directorPlaced.begin(), gCircle.directorPlaced.end(), p) != gCircle.directorPlaced.end();
         people.push_back({CircleId(p), {at->x, at->y, at->z}, n == 0 ? cw::FormationRole::Silent : cw::FormationRole::Speaker, n,
             !facing && CanCircleWalk(p, why)});
         if (n > primaryLines) {
@@ -1070,6 +1121,11 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& p
         if (m == nullptr || m == pawn || m == owner || !ue3::runtime::IsAlive(m) || gActorHiddenRead.ReadBool(m).value_or(false)) {
             continue;
         }
+        if (std::find(gCircle.directorPlaced.begin(), gCircle.directorPlaced.end(), m) != gCircle.directorPlaced.end()) {
+            log::Info("conversation world: squad: {} stays at the mark the conversation's start put it at (the director's placement)",
+                DisplayName(m, pawn));
+            continue;
+        }
         bool walks = true;
         if (stepUp) {
             auto const at = player::Location(m);
@@ -1211,7 +1267,8 @@ void StepCircle(ue3::Object* controller, ue3::Object* pawn, std::uint64_t now) {
     cw::Vec3 const player{eyes.x, eyes.y, eyes.z};  // the player: the drawn eyes (ME1's PlayerEyes), at the feet's height
     if (!gCircle.putBackDone && SquadWanted()) {
         gCircle.putBackDone = true;  // at the opening, before the formation: nothing of the start's places stays drawn
-        PutBackSquad(pawn, gOwner.Read<ue3::Object*>(conversation).value_or(nullptr));
+        ue3::Object* const playerPawn = ConversationPlayer(conversation) != nullptr ? ConversationPlayer(conversation) : pawn;
+        PutBackSquad(pawn, gOwner.Read<ue3::Object*>(conversation).value_or(nullptr), Speakers(conversation, playerPawn));
     }
     if (gCircle.authoredKept && AuthoredHoldWanted()) {
         // An authored formation kept (lane FIX2): nobody of ours moves anyone from now on, the circle nor the squad (ME1's CircleOn
@@ -1326,11 +1383,12 @@ void CircleEnd(char const* why) {
     }
     if (gCircle.circle.made || gCircle.squadWalked + gCircle.squadPlaced + gCircle.squadPutBack > 0) {
         log::Info("conversation world: circle: conversation {} ({}): {} joined, {} walked ({} early), {} arrived, {} stalled, {} fell, "
-                  "{} refused, {} took part where they were, {} too far; squad: {} put back, {} walked, {} placed under the dip, {} stayed; came to "
-                  "rest in the way {} (walked on to the place {}, stepped aside {}, left there {}); went round your eyes {}; "
+                  "{} refused, {} took part where they were, {} too far; squad: {} put back, {} kept at the director's mark, {} walked, "
+                  "{} placed under the dip, {} stayed; came to rest in the way {} (walked on to the place {}, stepped aside {}, left there {}); went round your eyes {}; "
                   "worldCircleClear {}; the squadmate you talk to stepped out of your clearance {} (worldSquadOwnerClear {})",
             gCircle.serial, why, gCircle.joined, gCircle.walked, gCircle.early, gCircle.arrived, gCircle.stalled, gCircle.fell,
-            gCircle.refused, gCircle.still, gCircle.tooFar, gCircle.squadPutBack, gCircle.squadWalked, gCircle.squadPlaced, gCircle.squadStayed,
+            gCircle.refused, gCircle.still, gCircle.tooFar, gCircle.squadPutBack, gCircle.squadKept, gCircle.squadWalked, gCircle.squadPlaced,
+            gCircle.squadStayed,
             gCircle.inWay, gCircle.onToPlace, gCircle.aside, gCircle.leftInWay, gCircle.detours, ClearOfWayWanted() ? "on" : "off",
             gCircle.ownerCleared, SquadOwnerClearWanted() ? "on" : "off");
     } else if (gCircle.authoredKept) {

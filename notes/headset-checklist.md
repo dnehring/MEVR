@@ -410,6 +410,10 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   squadmate who was behind you walk up beside you (to your left or right, a little back) once the opening has settled, and does
   that read as natural or as the squad being moved? ME1: `mevr convo stepup on` in any scene whose arranged group we keep. Its
   default needs your yes.
+- [ ] 2026-12-06 ME2, Miranda's first meeting on Lazarus (the shuttle bay's door), first person (session: the first-person block;
+  docs/systems/conversations-world.md "The director's placement is kept"): Wilson is at the door from the start and stays there
+  (no teleport, no walk up), Jacob with you as before, and Miranda's shot hits Wilson where he stands (he falls there). Seen on
+  the fake headset in the scene check (2 plays and the baseline's); is the scene's composition right from where you stand, and is Wilson's door place close enough to the door?
 - [ ] 2026-12-03 ME2, Jacob on Lazarus, first person (session: First person dialogue fine-tuning; research/le2-conversations-
   in-world.md section 20.1a): does Jacob keep the light he had on foot all through the talk, no cyan cast and no bright rim that
   jumps at each new line? A/B: `[Cinematics] worldLighting = 1` (the director's). Claude checks a snapshot pair across a cut first.

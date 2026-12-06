@@ -127,6 +127,10 @@ replayed B (`tools/owner-calibration.ps1` `Close-FirstRunMenuLe2`) or your check
 
 Judge any run's log: `python tools\session-judge.py --mod <Win64>\Logs\LE2MEVR.log --halcyon %LOCALAPPDATA%\MELE2VR\MELE2VR_Log.txt`.
 
+**A run that played a scene ends by feeding it back to the offline model** (the owner, 2026-12-06): the ledger rerun and
+`tools/offline-gap.py` over the run's stance records, a rule the run found landed in the predictor with its test (skill
+`first-person-scene-audit`, "The loop for a dialogue change" step 8).
+
 ## 6. Hot reload between checks
 
 The deployed `.modpath` points at the build tree, so rebuild only the mod (`MEVR-LE2-mod` / `MEVR-LE3-mod` in `build-trilogy`)

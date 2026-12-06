@@ -118,6 +118,7 @@ NODE = re.compile(r'^node(\d+)$', re.IGNORECASE)
 # level stands them (ME1: 69%, the nodes' order no better); `nearest` the free node nearest that. MEVR_LEDGER_NODE_RULE overrides.
 NODE_RULES = {'LE1': 'level', 'LE2': 'order', 'LE3': 'order'}
 NODE_RULE = os.environ.get('MEVR_LEDGER_NODE_RULE')
+SQUAD_SIZE = 2         # the squadmates beside Shepard: a scene with more squad tags still has two
 DOOR_REACH = 2000.0    # doors this near the scene are the predictor's
 GAMES = ('LE1', 'LE2', 'LE3')
 
@@ -349,6 +350,14 @@ def scene_input(game, row, pawns, doors, party=None, slots=None, track_squad=Non
         who['at'] = [at[0], at[1], who['at'][2]]
         who['node'] = i
         free.remove((i, at))
+    # The director's placement (the owner, 2026-12-06: "If someone has a fixed animation state ... trust the game's director";
+    # game/SequelCircle.inc PutBackSquad): a hench_ tag outside the party is one of the scene's people the game lends to the squad
+    # for a mission (ME2's Wilson): where the scene stands it, it stays (not walked into the circle). The party's squadmates are
+    # counted in the squad's formation as before: kept at the stage's nodes too, the sequels' scene checks regressed in every play
+    # (2026-12-06). Offline, whether such a person is in the squad at runtime is not known (Joker and EDI on the Normandy are not;
+    # Liara on the Shadow Broker's mission is): the candidates are listed (`directorKept`), the predictor's `kept` left to an input
+    # that knows the roster.
+    kept = [p['tag'] for p in people if party is not None and p['tag'].startswith('hench') and p['tag'] not in party]
     near_doors = [d for d in doors.get(census.map_token(package), []) if flat(d[1:3], focus) <= DOOR_REACH]
     door_between = False
     if mark is not None:
@@ -362,7 +371,8 @@ def scene_input(game, row, pawns, doors, party=None, slots=None, track_squad=Non
     return {'id': f"{game}:{row['key']}", 'game': game, 'package': package, 'start': engage, 'engageHow': how,
             'engageKnown': known, 'startEvent': event,
             'mark': mark if mark_from else None, 'markFrom': mark_from,
-            'sightToMark': not door_between, 'owner': owner, 'people': people, 'squad': min(2, len(squad_tags)),
+            'sightToMark': not door_between, 'owner': owner, 'people': people, 'squad': min(SQUAD_SIZE, len(squad_tags)),
+            'directorKept': kept,
             'doors': [[x, y, z] for (_n, x, y, z) in near_doors], 'startPlace': 'scene', 'graph': graph,
             'entry': (conv.get('starting') or [0])[0]}
 

@@ -45,6 +45,17 @@ the installed build in a `finally`.
    and ME2 about 13 for a 5% sample of the scenes proven to start). Not after every change: it is a sample, not a regression check.
 7. **Hand back** the check's verdict per game, its time, and any finding left open (with the scene, the rule, the plays it showed
    in). A judge change also needs its case in tests/SceneAuditTests.py.
+8. **Last, after every game run of a scene (a check, a sweep, a reach run, the owner's own report reproduced): feed it back to the
+   offline model** (the owner, 2026-12-06: "anytime we do these manual runs, we just augment the offline scene"). The run's stance
+   records are what the ledger calibrates against, so: rerun the ledger (section 00, about 4 min a sequel; it reads every record in
+   `%LOCALAPPDATA%\MEVR\stances`), then `python -I tools/offline-gap.py --ledger <the folder holding le2\, le3\ ...> --games <g>`
+   (the ledger's default `--out` is `scratch\scene-ledger\<game>`, so `--ledger scratch\scene-ledger`; a folder named otherwise
+   reads as no scenes and prints nothing) and read the run's scenes in it. Each miss on a played scene is (a) the player's place, (b) the people's places or (c) the rule or the model:
+   a (c) the run explained (a rule found, an owner's ruling) goes into the predictor's input or model (`tools/scene-ledger.py`
+   `scene_input`, `tools/scene-predict/Main.cpp`) with its case in tests/ScenePredictTests.py, in the same landing as the mod's
+   change, and `scene-ledger.py diff` says how many scenes it moves (the count the owner gets). Example: Miranda's first meeting
+   (2026-12-06), the director's placement kept: the mod's `PutBackSquad` and the ledger's `kept` people / `directorKept` landed
+   together. Note what moved in the session ledger (`tools/session-ledger.py note`).
 
 **Traps that bit (2026-12-03/04):**
 - The live audit's per-look list names a person by the **pawn's id** (`BioPawn_2`), the records by name: a rule that matches a

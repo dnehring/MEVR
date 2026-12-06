@@ -117,8 +117,14 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     and Miranda's shot (E1-E2, Wilson down at 8.9-10.9 s in every play) comes while he walks. The line timing is the game's (E7
     12.3 s, E8 14.1 s with or without our staging). A/B in one stretch (squad, circle, stage once on / squad off / all three off):
     only the last keeps him at the stage's mark (no teleport, no walk; he falls 1.5 m from Miranda, still not on the door's node,
-    which the stay rule withholds). The slide of his body after the fall is fixed (78bb85c4); whether a scene the player walks
-    into keeps the stage's staging instead of the circle is the owner's call.
+    which the stay rule withholds). The slide of his body after the fall is fixed (78bb85c4). **The owner's rule (2026-12-06):
+    the director's placement is kept** (docs/systems/conversations-world.md "the squad's formation"): a squadmate lent to the
+    squad who speaks and whom the start moved stays at the start's mark; the party's squadmates are put back as before. Checked in
+    2 plays of the first version (run `vixen-director`, Jacob kept too): Wilson at the same place from the opening through the shot
+    and falling where he stands, Miranda facing -42 deg at the shot line (the bearing to Wilson -34). Keeping the party's
+    squadmates too regressed this scene and Tali's introduction in the scene check (in-a-line, speaker-hidden, vanished-in-view),
+    so it was narrowed to the lent ones. Left: the stage's later re-staging onto the door's node (1.27 m) is still dropped by
+    stage once and the stay rule, so he stands 1.5 m from Miranda at his opening mark rather than on the door's node.
 12. **Faces after the owed-look rule (2026-12-04).** `face-off-you` was the commonest finding in the ledger (ME1 11 scenes, ME2
     and ME3 7 each). Re-judged with only the looks owed to the player (`cw::LookOwedToPlayer`, `cw::AddressesAnother`) and 5 s of
     gaze aversion, the records since 2026-12-03 keep five: (a) `nor10_oculon_approach` BioPawn_2 never turned toward the player

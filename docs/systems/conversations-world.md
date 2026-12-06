@@ -245,7 +245,22 @@ a lane brief. This file is the long form behind it.
   of Shepard, at his height, on a floor) is put back before anything is drawn; each takes the spot on its own side
   (`cw::AssignSpots`) and walks there with the AI, held by the squad's own HOLD formation written quietly into
   `BioBaseSquad.Members` (`vHoldPosition`, `eFormation`: the `SetSquadFollowFormation` call makes the squadmate answer out loud),
-  or is put there under a cut's dip; the old formation is put back at the end. **Stances from above** (research/69 "Stances from
+  or is put there under a cut's dip; the old formation is put back at the end. **The director's placement is kept** (the owner,
+  2026-12-06, Miranda's first meeting: "If someone has a fixed animation state ... trust the game's director"; ME1 had it since
+  `authored_moment::TrackMoves`, the sequels skip a track-moved squadmate too): on the sequels a squadmate who is one of the
+  conversation's speakers, is not the party's (a scene's person the game lends to the squad for a mission: its tag not in
+  `kPartyTags`, research/115's rule over the census, a hench_ tag in 15 maps or more) and whom the start moved more than 1 m stays
+  at the start's mark: not put back, not walked into the circle, not in the squad's formation, facing as the scene turns it
+  (`game/SequelCircle.inc` PutBackSquad's `directorPlaced`; ME2's Wilson at the door, shot where Miranda aims). The party's
+  squadmates are put back as before: kept at the stage's marks too (the first version), Miranda's first meeting and Tali's
+  introduction regressed in every play of the scene check (Jacob in a line, a speaker hidden, Jacob and Miranda kept 6-8 m off
+  and vanishing at the end; 2026-12-06), as the ledger had predicted for 145 ME2 scenes. Logs `conversation world: squad: the
+  conversation's start put <who> (tag <tag>) at its mark N m from where it stood with the player: one of the scene's people lent
+  to the squad ... the director's placement is kept` and `<who> stays at the mark the conversation's start put it at`; the
+  circle's end line counts `N kept at the director's mark`. The scene ledger lists the candidates (`tools/scene-ledger.py`
+  `directorKept`: a non-party hench_ person of the scene; ME2 30 scenes, Joker 15, EDI 12, Liara 4, Morinth 2, of which only those
+  where the person is in the squad at runtime are the rule's; ME3 none); the predictor's `kept` person stays where it stands. A walker that falls in a walk (its head under 0.2 m above its
+  place) ends the walk where it lies (`fell`), the precise step stopped too (`Engine.Controller.StopLatentExecution`). **Stances from above** (research/69 "Stances from
   above"; the owner: judge conversations from a top view): `mevr convo stance [tag]` (or `mevr convo stances on`,
   `worldStances = 1`: after the opening, each walk, the end) writes everyone's place, facing, gaze, walk, held place, the circle,
   the boundary and a ray scan of walls and furniture to `%LOCALAPPDATA%\MEVR\stances`; `tools/conversation-stance.py` draws a sheet
