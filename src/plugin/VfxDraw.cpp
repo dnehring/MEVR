@@ -805,7 +805,7 @@ struct Constants {
     float emblemTint[9][4];
     float emblemMeta[4];
 };
-static_assert(vr::vfx::kPalettes == 5, "the shader's palAlt[20] and Pal()'s p <= 4 follow kPalettes");
+static_assert(vr::vfx::kPalettes == 8, "the shader's palAlt[35] and Pal()'s p <= 7 follow kPalettes");
 static_assert(sizeof(Constants) % 16 == 0);
 static_assert(vr::vfx::kMaxEmblems == 9, "the shader's emblem arrays hold nine");
 // The shader's kEmblemLayers layers (the light on the armour, the arc, the icon) of kEmblemStrips strips of two triangles: a badge
