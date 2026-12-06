@@ -276,7 +276,7 @@ std::vector<Field> const& Schema() {
         {"perf_mode", Type::Choice, 0, "balanced"},
         {"perf_desc", Type::Text, 0, ""},
         {"perf_note", Type::Text, 0, ""},
-        {"cull_px", Type::Choice, 0, "8"},                              // [Performance] minScreenRadiusPx
+        {"cull_px", Type::Choice, 0, "4"},                              // [Performance] minScreenRadiusPx
         {"grass", Type::Number, 50, "", 25, 100, F::Percent},         // [SystemSettings] FoliageDrawRadiusMultiplier x 100
         {"dyn_shadows", Type::Flag, 0},                                 // [SystemSettings] DynamicShadows
         {"ambient_occl", Type::Flag, 1},                                // [SystemSettings] AmbientOcclusion

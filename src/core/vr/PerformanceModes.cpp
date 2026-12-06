@@ -65,7 +65,7 @@ std::vector<Mode> const& Modes() {
             "The headset's full eye size and grass drawn farther: the sharpest picture, for when there's frame time to spare"},
         {"balanced", "Balanced",
             "0.85 of the eye size sharpened back up by FSR, grass at half its distance: the tuned standard",
-            Levers{"headset85", true, 8, 0.5f, false, true},
+            Levers{"headset85", true, 4, 0.5f, false, true},
             "0.85 of the eye size sharpened back up by FSR, grass at half its distance: the tuned standard"},
         {"performance", "Performance",
             "0.75 of the eye size with FSR, shorter grass, small far objects culled, no ambient occlusion: the most headroom, "
@@ -98,7 +98,7 @@ Levers Current(Getter const& get, std::string resolution) {
         l.minScreenRadiusPx = static_cast<int>(std::lround(*tenthsValue / 10.0));
     } else if (std::optional<std::string> const px = get("Performance", "minScreenRadiusPx")) {
         std::optional<double> const v = ini::Number(*px);
-        l.minScreenRadiusPx = v ? static_cast<int>(*v) : 8;
+        l.minScreenRadiusPx = v ? static_cast<int>(*v) : Levers{}.minScreenRadiusPx;
     }
     if (std::optional<std::string> const foliage = get("SystemSettings", "FoliageDrawRadiusMultiplier")) {
         l.foliage = static_cast<float>(ini::Number(*foliage).value_or(0.5));

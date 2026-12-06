@@ -21,7 +21,7 @@ namespace mevr::vr::perf_modes {
 struct Levers {
     std::string resolution = "headset85";  // a Render resolution chip: "headset", "headset85", "headset75"
     bool fsr = true;                        // [Upscale] method = fsr (acts only while the target is below the eye)
-    int minScreenRadiusPx = 8;             // [Performance] minScreenRadiusPx (research/35 attempt 45)
+    int minScreenRadiusPx = 4;             // [Performance] minScreenRadiusPx (research/35 attempt 45; 4 since 2026-12-06)
     float foliage = 0.5f;                   // [SystemSettings] FoliageDrawRadiusMultiplier (research/35 attempt 24)
     bool dynamicShadows = false;            // [SystemSettings] DynamicShadows
     bool ambientOcclusion = true;           // [SystemSettings] AmbientOcclusion
@@ -58,7 +58,7 @@ inline constexpr char const* kDefault = "balanced";
 // The levers as the files hold them now. `get(section, key)` is the file's value with any pending menu edit on top
 // (nullopt: no such key); `resolution` is the Render resolution chip the current target shows (core/vr/MenuSettings
 // ResolutionChoice: "" for a size no chip makes). A missing key is what its module does without one: minScreenRadiusPx
-// 8, FSR on, the grass at 0.5, dynamic shadows off (game/SystemSettings' built-in values), ambient occlusion the game's
+// 4, FSR on, the grass at 0.5, dynamic shadows off (game/SystemSettings' built-in values), ambient occlusion the game's
 // own (on). The FSR sharpness is no mode's: a matter of taste, not of frame time.
 using Getter = std::function<std::optional<std::string>(std::string_view section, std::string_view key)>;
 Levers Current(Getter const& get, std::string resolution);

@@ -108,7 +108,7 @@ void TestCurrent() {
     File g;
     g.values[{"SystemSettings", "DynamicShadows"}] = "maybe";
     g.values[{"Performance", "minScreenRadiusPx"}] = "";
-    CHECK(!pm::Current(g.Getter(), "headset85").dynamicShadows && pm::Current(g.Getter(), "headset85").minScreenRadiusPx == 8);
+    CHECK(!pm::Current(g.Getter(), "headset85").dynamicShadows && pm::Current(g.Getter(), "headset85").minScreenRadiusPx == 4);
     // A fixed (ladder) size or a size no chip makes is no mode's.
     CHECK(pm::ModeFor(pm::Current(File{}.Getter(), "performance")) == "custom");
     CHECK(pm::ModeFor(pm::Current(File{}.Getter(), "")) == "custom");
@@ -127,7 +127,7 @@ void TestEdits() {
     std::vector<pm::Edit> const edits = pm::Edits(pm::Levers{});
     CHECK(edits.size() == 5);
     CHECK(edits[0].section == "Upscale" && edits[0].key == "method" && edits[0].value == "fsr");
-    CHECK(edits[1].section == "Performance" && edits[1].key == "minScreenRadiusPx" && edits[1].value == "8");
+    CHECK(edits[1].section == "Performance" && edits[1].key == "minScreenRadiusPx" && edits[1].value == "4");
     CHECK(edits[2].section == "SystemSettings" && edits[2].key == "FoliageDrawRadiusMultiplier" && edits[2].value == "0.50");
     CHECK(edits[3].key == "DynamicShadows" && edits[3].value == "False");
     CHECK(edits[4].key == "AmbientOcclusion" && edits[4].value == "True");

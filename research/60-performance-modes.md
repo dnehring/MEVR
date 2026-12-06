@@ -14,7 +14,7 @@ frame, `sharePass = 5`), the three bundles chosen from it, and how the menu's Pe
   Prime's heaviest cells are light on this machine: Balanced's worst second is 8-9.5 ms of render thread and 7-9 ms of GPU,
   and all three modes hold 90 Hz there and in a 60 s fight on the fake headset.
 - **Quality** = the headset's full eye size, grass 75%, cull under 4 px. **Balanced** = today's defaults (× 0.85, FSR,
-  grass 50%, cull under 8 px). **Performance** = × 0.75 with FSR, grass 35%, cull under 24 px, no ambient occlusion.
+  grass 50%, cull under 8 px; under 4 px since 2026-12-06, the owner's value). **Performance** = × 0.75 with FSR, grass 35%, cull under 24 px, no ambient occlusion.
 - **Dynamic shadows cost about 5 ms in the dense direction** and are in no mode.
 - **The menu works live**: a mode's levers apply within about a second, the size at the next launch (the row says so), and
   any bundled setting changed by hand shows Custom with what differs. Checked in the game on the fake headset.

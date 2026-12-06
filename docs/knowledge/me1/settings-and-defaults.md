@@ -319,7 +319,7 @@ The migration in the list above for the reticle moved `duplex` to `game`; the bl
 | Colour | `hdrDisplay` | -1 | host | file |
 | Upscale | `method`, `sharpness` | `fsr`, 0.9 | host | Display: upscale; Advanced > Performance: FSR sharpness |
 | Performance | `sharePass` | 5 | host (mod reads it for the shadows rule on an older host) | file |
-| Performance | `minScreenRadiusPx` | 8 | host | Advanced > Performance: cull (0, 4, 8, 16, 24, 32) |
+| Performance | `minScreenRadiusPx` | 4 (since 2026-12-06) | host | Advanced > Performance: cull (0, 4, 8, 16, 24, 32) |
 | Performance | `keepBoundShaderStates`, `umbraEyeMatrix`, `umbraSecondEyeClearBits` | 1, 1, 2 | host | file |
 | Performance | `umbraQueryWait`, `perEyeOcclusion`, `perEyeViewState`, `umbraSharedVisibility`, `umbraShareResults`, `flushFirstEye`, `pCoresOnly` | 1, 0, 0, 0, 0, 0, 0 ([RenderLeversTable.hpp](../../../src/plugin/RenderLeversTable.hpp) LE1 layout) | host | file |
 | Performance | `oneDrawWindow`, `eyeScissor`, `replayInverse`, `replayScreenMatrices`, `sfrReplayRetry` | 0, 0, 1, 1, 1 | host | file |

@@ -84,7 +84,7 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   and ends a query of ours around each marked one (`draw_replay::SetQueryTap`), and the engine's read answers with its
   count when the GPU has it, "visible" when not yet; Umbra's boxes aren't replayed and stay "visible"; the levers line's
   `the second eye's wedge test` counts);
-  **`replayElide`** (ME1, 0 by default, research/118 stage 2, 2026-12-04): one Draw's recording of the first eye's tail
+  **`replayElide`** (ME1, **default 1 since 2026-12-06**, the owner; research/118 stage 2, 2026-12-04): one Draw's recording of the first eye's tail
   leaves out every state set (a stage's constant buffers, shader resources, samplers or shader, the input layout, vertex
   and index buffers, topology, blend and depth-stencil states) that repeats what the recording itself set since the tail
   mark; the first eye's calls still all reach the driver, only the replay's copy is shorter (stage 0 counted 75% of the
@@ -92,7 +92,7 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   (the replay rewrites them per eye). The levers line's `repeated state sets left out of each recording`; the tail census's
   dry run then counts the repeats still recorded (near 0 with it on, but for `RSSetState`, which is never left out). Measured
   2026-12-04 at the Presidium: 43-58% of the replayed calls left out, pictures unchanged, about 0.4 ms of the render thread
-  by stacks (research/118 "Results: stage 2"); the default is the owner's call;
+  by stacks (research/118 "Results: stage 2"); 0 keeps every state set;
   **`gameplayExactTag`** (ME1, default 1 since 2026-12-03, research/111: a player's microstutter on head turns, stick turns
   smooth): a gameplay frame goes to the headset tagged with the head pose it was drawn with (its pair's own arm, as
   conversations' `[POSEEXACT]`), not Halcyon's dialled `poseTagDelayFrames` (2), which is a present of head motion off on every
@@ -141,8 +141,8 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   (ID3D11Device::CreateInputLayout each time, 300 a frame at a heavy spot) are kept alive by one extra reference through the
   RHI's own AddRef once their key (declaration, VS, PS) is constructed a second time; 15.8-16.5 -> 10.5-11.1 ms at the
   heaviest Eden Prime spot in a fresh session, ~1 ms warm; the kept set plateaus near 5,000 and memory stays flat; hazard
-  noted there: a kept state outliving its vertex declaration), `minScreenRadiusPx` (**default 8 since 2026-11-04**, the
-  owner; 0 measures only; attempt 45: Umbra's visible
+  noted there: a kept state outliving its vertex declaration), `minScreenRadiusPx` (**default 4 since 2026-12-06**, the
+  owner's own value; 8 from 2026-11-04; 0 measures only; attempt 45: Umbra's visible
   instances whose bounding sphere projects below that radius in pixels of a 2160-high eye are not marked visible; the levers
   line carries the size distribution; 8 px is invisible and worth 0.3 ms at the heavy spot, 32 px 0.8 ms with pop-in),
   `umbraSharedVisibility` (default 0, attempt 46: three failed forms of "Umbra's resolve once a frame", kept as the record

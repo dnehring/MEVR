@@ -430,7 +430,7 @@ can't be set against run 1's line for line; the off/on pair within each run can.
 
 The stacks carry the answer. A quieter probe pair would only narrow it.
 
-**Still to do:** the default is the owner's call (0 now). The headset check is the same as the other replay levers: head
+**Default:** 1 since 2026-12-06 (the owner, who plays with it on). The headset check is the same as the other replay levers: head
 turns in a busy place, looking for anything missing or flickering in the right eye.
 
 ## How to measure each stage

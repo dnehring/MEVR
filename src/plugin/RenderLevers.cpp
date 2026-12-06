@@ -3229,7 +3229,7 @@ void Tick() {
                 keepBssRead, gBoundShaderStateHooked ? "" : "; not hooked, so no effect");
         }
         static int minScreenTenths = -1;
-        int const minScreenRead = readInt(L"minScreenRadiusTenths", readInt(L"minScreenRadiusPx", Verified(kTryBuild) ? 0 : 8) * 10);
+        int const minScreenRead = readInt(L"minScreenRadiusTenths", readInt(L"minScreenRadiusPx", Verified(kTryBuild) ? 0 : 4) * 10);
         if (minScreenRead != minScreenTenths) {
             minScreenTenths = minScreenRead;
             gMinScreenRadiusTenths.store(minScreenRead, std::memory_order_relaxed);
@@ -3338,10 +3338,10 @@ void Tick() {
             }
         }
         {
-            // research/118, stage 2: the recording leaves out the state sets that only repeat its own. 0 by default: the
-            // default is the owner's call once the picture check and a clean timing are in.
+            // research/118, stage 2: the recording leaves out the state sets that only repeat its own. 1 by default since
+            // 2026-12-06 (the owner, after the picture check and the timing in research/118 "Results: stage 2").
             static int elideLogged = -1;
-            int const elide = readInt(L"replayElide", 0) != 0 ? 1 : 0;
+            int const elide = readInt(L"replayElide", 1) != 0 ? 1 : 0;
             draw_replay::SetElide(elide != 0);
             if (elide != elideLogged) {
                 elideLogged = elide;
