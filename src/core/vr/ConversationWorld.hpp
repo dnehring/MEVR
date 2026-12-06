@@ -596,6 +596,13 @@ std::vector<Vec3> AsideCandidates(Vec3 const& eyes, Vec3 const& at, Vec3 const& 
 // legs through it keep `eyesClearUnits`. None: the straight leg keeps the clearance, starts or ends inside it (the end's own rule,
 // InTheWay, judges that), or no such point keeps both legs clear. Flat; the point takes `from`'s height.
 std::optional<Vec3> DetourAroundEyes(Vec3 const& eyes, Vec3 const& from, Vec3 const& to, WaySettings const& s);
+// A squadmate the conversation is with (its owner) that the game left inside the player's clearance (closer to the `eyes` than
+// `eyesClearUnits`; 2026-12-06: twrmwa_hideout_returnobj's transition put Zaeed 0.3 m and Garrus 0.4 m behind the player): where
+// it steps to, `toUnits` from the eyes along its own bearing from them, so the step never passes the player. A squadmate's place is
+// the game's follow or teleport, never the scene's mark (ME1's rule that the owner stays is about the mark). On top of the eyes
+// (under 1 unit) it steps back against `facingYawDeg`. None when it stands clear already. Flat; the place keeps `owner`'s height.
+std::optional<Vec3> OwnerOutOfClearance(Vec3 const& eyes, Vec3 const& owner, double facingYawDeg, double eyesClearUnits,
+                                        double toUnits);
 
 // ---- Authored formations (the owner, 2026-11-22: "If their formation is animated to intentionally be a different type of
 // formation, then we shouldn't treat those as movable objects ... with Kirrahe, when he's giving his speech and they're all kind of

@@ -238,6 +238,10 @@ struct Settings {
     // [Cinematics] worldVantage: a cut to a mark out of sight, too far or a deck away becomes a walk to a place in sight of the scene's
     // people, the floor marker on it, the lines playing meanwhile (cw::VantageWanted; the night plan of 2026-12-04). Off by default.
     bool vantage = false;
+    // [Cinematics] worldVantageWalkM / worldVantageRiseM: the vantage's longest walk and its rise (cw::VantageLimits' 80 m and
+    // 1.5 m); runs only, to measure the owner's option C (research/119 section 4: the reach relaxed).
+    double vantageWalkUnits = 8000.0;
+    double vantageRiseUnits = 150.0;
 };
 std::optional<bool> gVantageOverride;     // `mevr convo vantage on|off|auto` over [Cinematics] worldVantage
 std::optional<bool> gWatchOverride;       // `mevr convo watch on|off|auto` over [Cinematics] worldWatch
@@ -245,6 +249,7 @@ std::optional<bool> gNoPlaceOverride;     // `mevr convo noplace screen|presence
 std::optional<bool> gStartPlaceOverride;  // `mevr convo startplace player|scene|auto` over [Cinematics] worldStartPlace
 std::optional<bool> gSeatAtMarkOverride;  // `mevr convo seatmark on|off|auto` over [Cinematics] worldSeatAtMark
 std::optional<double> gAbsentSightOverride;  // `mevr convo absentsight <m>|auto` over [Cinematics] worldAbsentSightM (units)
+std::optional<std::pair<double, double>> gVantageReachOverride;  // `mevr convo vantage reach <walk m> <rise m>|auto` (units)
 
 // Where Shepard stood on foot, the last game tick before a conversation (ME1's opening: he is put back there).
 struct Foot {
@@ -634,6 +639,8 @@ void RefreshSettings() {
     gSettings.afterLoad = static_cast<int>(metres(L"worldAfterLoad", 2.0, 0.0, 2.0) + 0.5);
     gSettings.watch = gWatchOverride.value_or(metres(L"worldWatch", 0.0, 0.0, 1.0) != 0.0);
     gSettings.vantage = gVantageOverride.value_or(metres(L"worldVantage", 0.0, 0.0, 1.0) != 0.0);
+    gSettings.vantageWalkUnits = gVantageReachOverride ? gVantageReachOverride->first : metres(L"worldVantageWalkM", 80.0, 1.0, 300.0) * 100.0;
+    gSettings.vantageRiseUnits = gVantageReachOverride ? gVantageReachOverride->second : metres(L"worldVantageRiseM", 1.5, 0.0, 20.0) * 100.0;
     {
         wchar_t word[16] = {};
         vr::settings_file::String(L"Cinematics", L"worldNoPlace", L"screen", word, static_cast<DWORD>(std::size(word)), path.c_str());
@@ -3542,10 +3549,13 @@ std::optional<ue3::Vector> FindVantage(ue3::Object* pawn, ue3::Object* owner, ue
     }
     ue3::Vector const look{centre.x, centre.y, centre.z + 64.0f};
     float const half = static_cast<float>(player::CollisionHalfHeight(pawn).value_or(90.0));
-    cw::VantageLimits const limits;
+    cw::VantageLimits limits;
+    limits.walkMaxUnits = gSettings.vantageWalkUnits;
+    limits.riseMaxUnits = gSettings.vantageRiseUnits;
     cw::Vec3 const from{player.x, player.y, player.z};
     std::vector<cw::Vec3> const places = cw::VantageCandidates(cw::Vec3{centre.x, centre.y, centre.z}, from, facingDeg, limits);
-    int noFloor = 0, noSight = 0, unseen = 0, outOfReach = 0;
+    int noFloor = 0, noSight = 0, unseen = 0, outOfReach = 0, tooFar = 0, otherFloor = 0;
+    double nearestOutM = 0.0, riseOutM = 0.0;  // the nearest too far, the smallest rise past the limit: what option C would need
     for (cw::Vec3 const& c : places) {
         cw::VantageProbe probe;
         auto const floor = conversation_walk::FloorZ(pawn, cw::Vec3{c.x, c.y, c.z + 40.0}, true, true);
@@ -3556,8 +3566,17 @@ std::optional<ue3::Vector> FindVantage(ue3::Object* pawn, ue3::Object* owner, ue
         }
         probe.at = cw::Vec3{c.x, c.y, *floor + half};
         // The cheap tests first: the walk's length and rise need no trace.
-        if (std::hypot(probe.at.x - from.x, probe.at.y - from.y) > limits.walkMaxUnits || std::abs(probe.at.z - from.z) > limits.riseMaxUnits) {
+        double const walkUnits = std::hypot(probe.at.x - from.x, probe.at.y - from.y), riseUnits = std::abs(probe.at.z - from.z);
+        if (walkUnits > limits.walkMaxUnits || riseUnits > limits.riseMaxUnits) {
             ++outOfReach;
+            if (walkUnits > limits.walkMaxUnits) {
+                ++tooFar;
+                nearestOutM = tooFar == 1 ? walkUnits / 100.0 : std::min(nearestOutM, walkUnits / 100.0);
+            }
+            if (riseUnits > limits.riseMaxUnits) {
+                ++otherFloor;
+                riseOutM = otherFloor == 1 ? riseUnits / 100.0 : std::min(riseOutM, riseUnits / 100.0);
+            }
             continue;
         }
         ue3::Vector const atEyes{static_cast<float>(probe.at.x), static_cast<float>(probe.at.y), static_cast<float>(probe.at.z) + 64.0f};
@@ -3581,9 +3600,10 @@ std::optional<ue3::Vector> FindVantage(ue3::Object* pawn, ue3::Object* owner, ue
             std::hypot(at.x - centre.x, at.y - centre.y) / 100.0, noFloor + noSight + unseen + outOfReach + 1);
         return at;
     }
-    log::Info("conversation world: conversation {}: vantage ({}): none ({} places: {} no floor, {} out of reach, {} no sight of the "
-              "scene's people, {} out of the player's sight): the cut stands", gC.serial, when, places.size(), noFloor, outOfReach,
-        noSight, unseen);
+    log::Info("conversation world: conversation {}: vantage ({}): none ({} places: {} no floor, {} out of reach ({} farther than {:.0f} m, "
+              "the nearest {:.1f} m; {} more than {:.1f} m up or down, the least {:.1f} m), {} no sight of the scene's people, {} out of "
+              "the player's sight): the cut stands", gC.serial, when, places.size(), noFloor, outOfReach, tooFar,
+        limits.walkMaxUnits / 100.0, nearestOutM, otherFloor, limits.riseMaxUnits / 100.0, riseOutM, noSight, unseen);
     return std::nullopt;
 }
 
@@ -4785,6 +4805,26 @@ std::string Console(std::string_view args) {
         // ([Cinematics] worldVantage).
         std::string v = a.substr(7);
         v.erase(0, v.find_first_not_of(' '));
+        if (v.rfind("reach", 0) == 0) {
+            // `mevr convo vantage reach <walk m> <rise m>|auto` (runs only: the owner's option C, research/119 section 4).
+            std::string r = v.substr(5);
+            r.erase(0, r.find_first_not_of(' '));
+            if (r == "auto") {
+                gVantageReachOverride.reset();
+            } else {
+                std::istringstream in(r);
+                double walkM = 0.0, riseM = 0.0;
+                if (!(in >> walkM >> riseM) || walkM < 1.0 || walkM > 300.0 || riseM < 0.0 || riseM > 20.0) {
+                    return "conversation world: vantage reach: give the walk (1..300 m) and the rise (0..20 m), or auto";
+                }
+                gVantageReachOverride = std::make_pair(walkM * 100.0, riseM * 100.0);
+            }
+            gSettingsMs = 0;
+            RefreshSettings();
+            return std::format("conversation world: the vantage's reach: walks up to {:.0f} m, {:.1f} m up or down ({})",
+                gSettings.vantageWalkUnits / 100.0, gSettings.vantageRiseUnits / 100.0,
+                gVantageReachOverride ? "mevr convo vantage reach" : "[Cinematics] worldVantageWalkM / worldVantageRiseM");
+        }
         if (v == "on" || v == "off") gVantageOverride = v == "on";
         if (v == "auto") gVantageOverride.reset();
         gSettingsMs = 0;

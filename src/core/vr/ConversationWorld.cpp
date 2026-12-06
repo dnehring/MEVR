@@ -980,6 +980,23 @@ std::optional<Vec3> DetourAroundEyes(Vec3 const& eyes, Vec3 const& from, Vec3 co
     return std::nullopt;
 }
 
+std::optional<Vec3> OwnerOutOfClearance(Vec3 const& eyes, Vec3 const& owner, double facingYawDeg, double eyesClearUnits,
+                                        double toUnits) {
+    double const d = Flat(owner, eyes);
+    if (d >= eyesClearUnits) return std::nullopt;
+    double nx = owner.x - eyes.x, ny = owner.y - eyes.y;
+    if (d < 1.0) {
+        double const back = (facingYawDeg + 180.0) * kPi / 180.0;
+        nx = std::cos(back);
+        ny = std::sin(back);
+    } else {
+        nx /= d;
+        ny /= d;
+    }
+    double const reach = std::max(toUnits, eyesClearUnits);
+    return Vec3{eyes.x + nx * reach, eyes.y + ny * reach, owner.z};
+}
+
 namespace {
 // A shape's places on an oval about `m` (the middle between the player and the owner): `u` from the player to the owner, `v` its
 // left; b half the way between them, a the oval's half-width; nL places on the left arc and nR on the right, at `phiDeg` steps

@@ -48,6 +48,10 @@ struct CircleSettingsNow {
     bool squadFallback = false;    // worldSquadFallback: a squadmate whose ring walk stalls at once walks beside the player (an option)
     bool squadStepUp = false;      // worldSquadStepUp: an authored formation kept, a squadmate far behind steps up beside the player
     double stepUpDeg = 120.0;      // worldSquadStepUpDeg: how far off the bearing to the owner counts as behind (cw::SquadStepsUp)
+    // worldSquadOwnerClear (off; runs turn it on, 2026-12-06): a squadmate the conversation is with, left by the game inside the
+    // player's clearance, steps back out of it on its own bearing (cw::OwnerOutOfClearance) before the circle forms round it
+    bool squadOwnerClear = false;
+    double ownerClearToUnits = 150.0;  // worldSquadOwnerClearM: how far from the eyes it steps to
     std::uint64_t ms = 0;
 };
 CircleSettingsNow gCircleSettings;
@@ -57,6 +61,7 @@ std::optional<bool> gClearOfWayOverride;  // `mevr convo circle clear on|off|aut
 std::optional<bool> gAuthoredHoldOverride;  // `mevr convo circle authored on|off|auto`
 std::optional<bool> gSquadFallbackOverride;  // `mevr convo squad fallback on|off|auto`
 std::optional<bool> gSquadStepUpOverride;    // `mevr convo squad stepup on|off|auto`
+std::optional<bool> gSquadOwnerClearOverride;  // `mevr convo squad ownerclear on|off|auto`
 bool gCircleOwnerWalksTest = false;   // the broken run: the owner walks too
 bool gCircleInWayTest = false;        // the broken run (lane CIRC1): each walk's first leg ends between the player and the owner
 bool gCircleInWayFace = false;        // ... `circle inway face` (lane RULES1): 0.35 m in front of the eyes on that line (too-close)
@@ -100,6 +105,8 @@ void ReadCircleSettings() {
     c.squadFallback = number(L"worldSquadFallback", 0.0, 0.0, 1.0) != 0.0;
     c.squadStepUp = number(L"worldSquadStepUp", 0.0, 0.0, 1.0) != 0.0;
     c.stepUpDeg = number(L"worldSquadStepUpDeg", 120.0, 60.0, 180.0);
+    c.squadOwnerClear = number(L"worldSquadOwnerClear", 0.0, 0.0, 1.0) != 0.0;
+    c.ownerClearToUnits = number(L"worldSquadOwnerClearM", 1.5, 0.7, 3.0) * 100.0;
 }
 
 bool CircleWanted() {
@@ -119,6 +126,9 @@ bool SquadFallbackWanted() {
 }
 bool SquadStepUpWanted() {
     return gSquadStepUpOverride.value_or(gCircleSettings.squadStepUp);
+}
+bool SquadOwnerClearWanted() {
+    return gSquadOwnerClearOverride.value_or(gCircleSettings.squadOwnerClear);
 }
 
 // ---- What the game gives (each game's names) ------------------------------------------------------------------------------------
@@ -239,6 +249,7 @@ struct CircleScene {
     unsigned besideFallbacks = 0;   // squadmates walked beside the player after their ring walk stalled at once (lane FIX2)
     unsigned squadSteppedUp = 0;    // squadmates behind the player that stepped up beside him, an authored formation kept
     unsigned detours = 0;           // walks that went by a point beside the player's eyes (cw::DetourAroundEyes)
+    unsigned ownerCleared = 0;      // a squadmate owner inside the player's clearance stepped out of it (worldSquadOwnerClear)
 };
 CircleScene gCircle;
 
@@ -937,8 +948,37 @@ bool FormSequelCircle(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 con
     ue3::Object* const owner = gOwner.Read<ue3::Object*>(conversation).value_or(nullptr);
     ue3::Object* const anchor = owner != nullptr && owner != playerPawn && owner != pawn && ue3::runtime::IsAlive(owner) ? owner
         : speaker != playerPawn && speaker != pawn ? speaker : listener;
-    auto const anchorAt = anchor != nullptr && ue3::runtime::IsAlive(anchor) ? player::Location(anchor) : std::nullopt;
+    auto anchorAt = anchor != nullptr && ue3::runtime::IsAlive(anchor) ? player::Location(anchor) : std::nullopt;
     if (!anchorAt) return false;
+    // worldSquadOwnerClear (off; runs turn it on): a squadmate the conversation is with that the game left inside the player's
+    // clearance (twrmwa_hideout_returnobj's transition: Zaeed 0.3 m and Garrus 0.4 m behind him) steps out of it on its own
+    // bearing before the circle forms round it. A squadmate's place is the game's follow or teleport, not the scene's mark, so
+    // ME1's rule that the owner stays is kept for everyone else. Its walk's kind is "clear", not the circle's.
+    if (SquadOwnerClearWanted() && anchor != pawn && anchor != playerPawn &&
+        (IsSquad(anchor) || [&] { auto const s = SquadPawns(); return std::find(s.begin(), s.end(), anchor) != s.end(); }())) {
+        cw::Vec3 const eyes = gDrawnEyes ? cw::Vec3{gDrawnEyes->x, gDrawnEyes->y, anchorAt->z} : cw::Vec3{player.x, player.y, anchorAt->z};
+        double const facingDeg = static_cast<double>(gC.facing.yaw) * (360.0 / 65536.0);
+        if (auto const step = cw::OwnerOutOfClearance(eyes, {anchorAt->x, anchorAt->y, anchorAt->z}, facingDeg, gSettings.clearUnits,
+                gCircleSettings.ownerClearToUnits)) {
+            ue3::Vector const to{static_cast<float>(step->x), static_cast<float>(step->y), anchorAt->z};
+            std::string why;
+            bool const floor = FloorUnder(pawn, anchor, to), way = floor && WayClear(anchor, *anchorAt, to);
+            bool const walks = way && CanCircleWalk(anchor, why);
+            log::Info("conversation world: circle: {} (the squadmate you talk to) stands {:.2f} m from your eyes, inside your {:.2f} m "
+                      "(worldSquadOwnerClear): {}", DisplayName(anchor, pawn),
+                std::hypot(anchorAt->x - eyes.x, anchorAt->y - eyes.y) / 100.0, gSettings.clearUnits / 100.0,
+                walks ? std::format("it steps back to {:.2f} m on its own bearing", gCircleSettings.ownerClearToUnits / 100.0)
+                      : !floor ? std::string("no floor there, it stays")
+                      : !way   ? std::string("a wall on the way, it stays")
+                               : std::format("it can't walk ({}), it stays", why));
+            if (walks) {
+                double const face = std::atan2(eyes.y - to.y, eyes.x - to.x) * (180.0 / 3.14159265358979323846);
+                QueueWalk(anchor, DisplayName(anchor, pawn), "clear", to, face, now);
+                ++gCircle.ownerCleared;
+                anchorAt = to;  // the circle forms round where it will stand
+            }
+        }
+    }
     int count = 1;  // the player's place
     std::vector<cw::Vec3> others;  // where the rest stand: the formation's centre on their side
     std::vector<ue3::Object*> everyone = people;
@@ -1272,10 +1312,11 @@ void CircleEnd(char const* why) {
         log::Info("conversation world: circle: conversation {} ({}): {} joined, {} walked ({} early), {} arrived, {} stalled, {} refused, "
                   "{} took part where they were, {} too far; squad: {} put back, {} walked, {} placed under the dip, {} stayed; came to "
                   "rest in the way {} (walked on to the place {}, stepped aside {}, left there {}); went round your eyes {}; "
-                  "worldCircleClear {}",
+                  "worldCircleClear {}; the squadmate you talk to stepped out of your clearance {} (worldSquadOwnerClear {})",
             gCircle.serial, why, gCircle.joined, gCircle.walked, gCircle.early, gCircle.arrived, gCircle.stalled, gCircle.refused,
             gCircle.still, gCircle.tooFar, gCircle.squadPutBack, gCircle.squadWalked, gCircle.squadPlaced, gCircle.squadStayed,
-            gCircle.inWay, gCircle.onToPlace, gCircle.aside, gCircle.leftInWay, gCircle.detours, ClearOfWayWanted() ? "on" : "off");
+            gCircle.inWay, gCircle.onToPlace, gCircle.aside, gCircle.leftInWay, gCircle.detours, ClearOfWayWanted() ? "on" : "off",
+            gCircle.ownerCleared, SquadOwnerClearWanted() ? "on" : "off");
     } else if (gCircle.authoredKept) {
         log::Info("conversation world: circle: conversation {} ({}): an authored formation kept ({}: {}), nobody moved (worldAuthoredHold {})",
             gCircle.serial, why, gCircle.authoredKind, gCircle.authoredWho, AuthoredHoldWanted() ? "on" : "off");
@@ -1401,6 +1442,16 @@ std::string CircleConsole(std::string const& what, std::string v) {
         rest.erase(0, rest.find_first_not_of(' '));
         if (rest == "on" || rest == "off") gSquadStepUpOverride = rest == "on";
         if (rest == "auto") gSquadStepUpOverride.reset();
+    }
+    if (v.rfind("ownerclear", 0) == 0) {
+        // 2026-12-06: the squadmate the conversation is with, inside the player's clearance, steps out of it (worldSquadOwnerClear)
+        std::string rest = v.substr(10);
+        rest.erase(0, rest.find_first_not_of(' '));
+        if (rest == "on" || rest == "off") gSquadOwnerClearOverride = rest == "on";
+        if (rest == "auto") gSquadOwnerClearOverride.reset();
+        return std::format("conversation world: the squadmate you talk to, inside your clearance, steps out of it: {} ({}, to {:.1f} m)",
+            SquadOwnerClearWanted() ? "on" : "off", gSquadOwnerClearOverride ? "mevr convo squad ownerclear" : "[Cinematics] worldSquadOwnerClear",
+            gCircleSettings.ownerClearToUnits / 100.0);
     }
     return std::format("conversation world: squad formation {} ({}){}; a ring walk refused at once walks beside you: {} ({}); an authored "
                        "formation kept, the squad behind you steps up: {} ({}, past {:.0f} deg); this scene: {} put back, {} walked, {} "

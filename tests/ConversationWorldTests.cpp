@@ -2238,6 +2238,22 @@ void TestClearOfWay() {
         CHECK(!cw::DetourAroundEyes(eyes, {eyes.x + 20.0, eyes.y, 1331.0}, end, ws));
         CHECK(!cw::DetourAroundEyes(eyes, {eyes.x - 600.0, eyes.y + 10.0, 1331.0}, {eyes.x - 200.0, eyes.y + 10.0, 1331.0}, ws));
     }
+    {
+        // A squadmate owner the game left inside the clearance (twrmwa_hideout_returnobj: Zaeed 0.3 m behind the player, who faces
+        // +x): it steps back along its own bearing to 1.5 m, its height kept; one clear already stays; one on top of the eyes steps
+        // back against the facing; a step never shorter than the clearance.
+        auto const same = [](double a, double b) { return std::abs(a - b) < 0.01; };
+        cw::Vec3 const head{-9600.0, 15200.0, -11900.0};
+        cw::Vec3 const zaeed{head.x - 30.0, head.y, -11960.0};
+        auto const to = cw::OwnerOutOfClearance(head, zaeed, 0.0, 70.0, 150.0);
+        CHECK(to.has_value());
+        CHECK(to && same(to->x, head.x - 150.0) && same(to->y, head.y) && same(to->z, -11960.0));
+        CHECK(!cw::OwnerOutOfClearance(head, {head.x + 120.0, head.y, head.z}, 0.0, 70.0, 150.0));
+        auto const onTop = cw::OwnerOutOfClearance(head, {head.x + 0.5, head.y, head.z}, 90.0, 70.0, 150.0);
+        CHECK(onTop && same(onTop->x, head.x) && same(onTop->y, head.y - 150.0));
+        auto const shortStep = cw::OwnerOutOfClearance(head, {head.x, head.y + 40.0, head.z}, 0.0, 70.0, 50.0);
+        CHECK(shortStep && same(std::hypot(shortStep->x - head.x, shortStep->y - head.y), 70.0));
+    }
 }
 
 // The looks at the player judged per look (research/110 section 13): a turn is judged by whether and when it arrives, not by where a

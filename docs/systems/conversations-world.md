@@ -533,7 +533,9 @@ hearing attaches it) nor the hearing's own Anderson; the hearing still begins at
 ended without its conversation puts both back. `mevr stream show <package> [on|off]`, `mevr stream people <package>`.
 **The audit sees the body** (research/69 "Seeing the body in the audit"): `arm_ik::MeasureHands` (each drawn wrist against
 its controller in the player's frame, in view within 35 degrees; snapshots' `mod.armIk.hands`, records' `player.hands`), the
-rule `hands-off-controllers` (live and offline, never excused by a baseline), the replayed hands held up in view
+rule `hands-off-controllers` (live and offline, never excused by a baseline; a hand that hand contact held off at a wall or a person
+counts only past its hold: the records' `hands.<side>.heldOffM`, `hand_contact::HeldOffM`, since 2026-12-06, when veetor_door's
+replayed right hand, 0.43 m ahead of the eyes, stood in a wall and was held 0.35 m), the replayed hands held up in view
 (`make-walk-recording.py --hands view`), a snapshot every 12 s on the session's `contact-sheet.png`, and `tools/audit-report.py`'s
 per-scene "what was measured" with `NOT MEASURED` lines and the set's `expect` checks (both fail a run; `mevr convo audit` prints a scene's live totals while it still plays). **Broken runs**
 (`conversation-audit.ps1 -Canaries`; test switches `mevr convo bodyaway off`, `mevr convo showearly off`): each must be caught;
@@ -653,6 +655,15 @@ side, only those behind walk). One rule in the core, each game's squad gather in
 `game/ConversationWorld.cpp` GatherSquad and `StepUpOn`). Logs `squad: an authored formation is kept; <who> stands N deg off the
 owner's bearing, behind you: it steps up ...` or `: it stays where the scene has it`. The owner's headset decides the default; the
 broader plan (each scene's authored composition as the target, research/115) builds on it.
+
+**The squadmate you talk to, out of your clearance, an option off by default** (2026-12-06, the first-person block; research/121):
+ME1's rule keeps the conversation's owner where it stands, but a squadmate's place is the game's follow or a transition's teleport,
+not the scene's mark: twrmwa_hideout_returnobj's transition put Garrus 0.4 m and Zaeed 0.3 m behind the player (too-close, 3 of 3
+plays). With `[Cinematics] worldSquadOwnerClear = 1` (`worldSquadOwnerClearM`, 1.5; `mevr convo squad ownerclear on|off|auto`;
+the sequels) a squadmate the circle forms round that stands inside the eyes' clearance (`worldMoveClearM`) steps back on its own
+bearing (core `cw::OwnerOutOfClearance`, never past the player) before the circle forms, through the floor and wall checks; its
+walk's kind is `clear`, which the judge's `owner-walked` (circle and squad walks only) does not count. Log `circle: <who> (the
+squadmate you talk to) stands N m from your eyes, inside your 0.70 m (worldSquadOwnerClear): it steps back to 1.50 m ...`.
 
 ## Continuity: no drawn body pops (the sequels; lane POSE1, 2026-11-29)
 
@@ -1175,9 +1186,12 @@ keep "first person until the acted-on line", then the 3D screen.
   and the floor marker (`cw::MarkerNeed::Vantage`, "a place to watch the scene from") go there, the lines play meanwhile; standing in
   it ends the marker. No place passes: the cut stands. Read only (traces); nothing is written into the game.
 - **Settings**: `[Cinematics] worldVantage = 0 | 1` (default 0); `mevr convo vantage on|off|auto`. Not on ME1 (its own
-  `game/ConversationWorld`: the night's measured share there was 97%).
+  `game/ConversationWorld`: the night's measured share there was 97%). The reach, for runs measuring the owner's option C
+  (research/119 section 4, "the reach relaxed"; 2026-12-06): `worldVantageWalkM` (80) and `worldVantageRiseM` (1.5), or `mevr convo
+  vantage reach <walk m> <rise m>|auto`.
 - **Logs and records**: `conversation world: conversation N: vantage (the opening|the scene's place): (x, y, z), d m from the
-  player ...` or `vantage (...): none (K places: a no floor, b out of reach, c no sight of the scene's people, d out of the player's
-  sight): the cut stands`; the opening's line `the opening's cut is a walk to the vantage`; the marker's `convo: marker: ... a place
+  player ...` or `vantage (...): none (K places: a no floor, b out of reach (b1 farther than 80 m, the nearest x m; b2 more than 1.5 m
+  up or down, the least y m), c no sight of the scene's people, d out of the player's sight): the cut stands` (the split since
+  2026-12-06: which of the two limits option C would have to relax, and by how much); the opening's line `the opening's cut is a walk to the vantage`; the marker's `convo: marker: ... a place
   to watch the scene from`; the stance record's `start` block `vantage`, `vantages`, `vantagesNone`; the end line's `vantage
   (worldVantage): n walks to one, m cuts with none`. Unit tests: `TestVantage` in `tests/ConversationWorldTests.cpp`.
