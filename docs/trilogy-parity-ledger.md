@@ -659,9 +659,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 80 | 79 | 65 | run 94, out 7, ungated 32, unreferenced 11, unbuilt 4 | 37 of 85 | 91 |
-| LE2 | halcyon-le2 | 83 | 73 | 63 | run 88, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 71 of 85 | 5 |
-| LE3 | halcyon-le3 | 84 | 71 | 64 | run 86, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 72 of 85 | 3 |
+| LE1 | halcyon-le1 | 80 | 80 | 65 | run 94, out 7, ungated 32, unreferenced 11, unbuilt 4 | 37 of 85 | 91 |
+| LE2 | halcyon-le2 | 83 | 74 | 63 | run 88, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 71 of 85 | 5 |
+| LE3 | halcyon-le3 | 84 | 72 | 64 | run 86, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 72 of 85 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -786,7 +786,7 @@ adapter and in-game verification. [LE1 measurements and sequel requirements](../
 ### Host core files per game
 
 <!-- parity:core -->
-In all three hosts (68): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/ArmOverlay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Handedness`, `vr/Haptics`, `vr/HeadsetTour`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/QuestPacing`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/SquadPowerWheel`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxBolt`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
+In all three hosts (69): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `UpdateNotice`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/ArmOverlay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Handedness`, `vr/Haptics`, `vr/HeadsetTour`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/QuestPacing`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/SquadPowerWheel`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxBolt`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
 
 | src/core (host) | LE1 | LE2 | LE3 |
 |---|---|---|---|
