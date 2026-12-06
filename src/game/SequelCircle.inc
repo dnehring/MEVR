@@ -52,6 +52,11 @@ struct CircleSettingsNow {
     // player's clearance, steps back out of it on its own bearing (cw::OwnerOutOfClearance) before the circle forms round it
     bool squadOwnerClear = false;
     double ownerClearToUnits = 150.0;  // worldSquadOwnerClearM: how far from the eyes it steps to
+    // worldSquadTalkWalk (off; the owner's ask of 2026-12-06): a squadmate of the party the conversation needs walks to its place
+    // while its lines play (the owner: to worldSquadTalkWalkToM from the eyes); beyond walking range and out of sight it is put out
+    // of sight near the player first (worldSquadCatchUpM), then walks in (cw::DecideSquadReach)
+    bool squadTalkWalk = false;
+    cw::SquadReachSettings reach;
     std::uint64_t ms = 0;
 };
 CircleSettingsNow gCircleSettings;
@@ -62,6 +67,7 @@ std::optional<bool> gAuthoredHoldOverride;  // `mevr convo circle authored on|of
 std::optional<bool> gSquadFallbackOverride;  // `mevr convo squad fallback on|off|auto`
 std::optional<bool> gSquadStepUpOverride;    // `mevr convo squad stepup on|off|auto`
 std::optional<bool> gSquadOwnerClearOverride;  // `mevr convo squad ownerclear on|off|auto`
+std::optional<bool> gSquadTalkWalkOverride;    // `mevr convo squad talkwalk on|off|auto`
 bool gCircleOwnerWalksTest = false;   // the broken run: the owner walks too
 bool gCircleInWayTest = false;        // the broken run (lane CIRC1): each walk's first leg ends between the player and the owner
 bool gCircleInWayFace = false;        // ... `circle inway face` (lane RULES1): 0.35 m in front of the eyes on that line (too-close)
@@ -107,6 +113,11 @@ void ReadCircleSettings() {
     c.stepUpDeg = number(L"worldSquadStepUpDeg", 120.0, 60.0, 180.0);
     c.squadOwnerClear = number(L"worldSquadOwnerClear", 0.0, 0.0, 1.0) != 0.0;
     c.ownerClearToUnits = number(L"worldSquadOwnerClearM", 1.5, 0.7, 3.0) * 100.0;
+    c.squadTalkWalk = number(L"worldSquadTalkWalk", 0.0, 0.0, 1.0) != 0.0;
+    c.reach.farUnits = number(L"worldSquadTalkWalkFarM", 3.0, 1.5, 20.0) * 100.0;
+    c.reach.nearUnits = number(L"worldSquadTalkWalkToM", 1.8, 1.0, 4.0) * 100.0;
+    c.reach.catchUpUnits = number(L"worldSquadCatchUpM", 2.5, 1.5, 6.0) * 100.0;
+    c.reach.walkMaxUnits = c.s.maxWalkUnits;
 }
 
 bool CircleWanted() {
@@ -129,6 +140,9 @@ bool SquadStepUpWanted() {
 }
 bool SquadOwnerClearWanted() {
     return gSquadOwnerClearOverride.value_or(gCircleSettings.squadOwnerClear);
+}
+bool SquadTalkWalkWanted() {
+    return gSquadTalkWalkOverride.value_or(gCircleSettings.squadTalkWalk);
 }
 
 // ---- What the game gives (each game's names) ------------------------------------------------------------------------------------
@@ -255,6 +269,9 @@ struct CircleScene {
     unsigned squadSteppedUp = 0;    // squadmates behind the player that stepped up beside him, an authored formation kept
     unsigned detours = 0;           // walks that went by a point beside the player's eyes (cw::DetourAroundEyes)
     unsigned ownerCleared = 0;      // a squadmate owner inside the player's clearance stepped out of it (worldSquadOwnerClear)
+    unsigned talkWalked = 0;        // a far squadmate owner walked in while talking (worldSquadTalkWalk)
+    unsigned caughtUp = 0;          // squadmates beyond walking range put out of sight near the player, then walked in
+    unsigned reachStayed = 0;       // ... beyond walking range but in sight: stayed (nobody vanishes in view)
 };
 CircleScene gCircle;
 
@@ -884,6 +901,73 @@ std::vector<ue3::Object*> SquadPawns() {
     return squad;
 }
 
+// ---- Squadmates walk while talking, and catch up out of sight (worldSquadTalkWalk, the owner's ask of 2026-12-06) -----------------
+// (SequelContinuity.inc's view cone, defined after this file)
+std::optional<bool> OutOfSight(ue3::Object* actor, ue3::Vector const& place);
+std::optional<bool> AnySeen(std::initializer_list<ik::Vec3> points);
+
+// A squadmate of the party: in the squad and not one the scene lends it (Wilson on Lazarus: its place is the director's).
+bool PartySquadmate(ue3::Object* actor) {
+    if (actor == nullptr) return false;
+    if (std::find(gCircle.directorPlaced.begin(), gCircle.directorPlaced.end(), actor) != gCircle.directorPlaced.end()) return false;
+    std::vector<ue3::Object*> const squad = SquadPawns();
+    bool const inSquad = IsSquad(actor) || std::find(squad.begin(), squad.end(), actor) != squad.end();
+    return inSquad && PartyTag(LowerTag(actor));
+}
+
+// Whether the player sees this person now: within the drawn view's cone and a line of sight from the eyes. Without a view: seen
+// (the catch-up never puts anyone it cannot prove unseen).
+bool SeenNow(ue3::Object* pawn, ue3::Object* actor, ue3::Vector const& at) {
+    std::optional<bool> const out = OutOfSight(actor, at);
+    if (!out || !gDrawnEyes) return true;
+    if (*out) return false;
+    ue3::Vector const eyes{static_cast<float>(gDrawnEyes->x), static_cast<float>(gDrawnEyes->y), static_cast<float>(gDrawnEyes->z)};
+    return InSight(pawn, eyes, at);
+}
+
+// The catch-up's place for `actor`, out of the player's sight near him (cw::CatchUpCandidates' first with floor under it, unseen,
+// in the same room as the player and a clear way on to `toward`), or none.
+std::optional<ue3::Vector> CatchUpPlace(ue3::Object* pawn, ue3::Object* actor, ue3::Vector const& toward) {
+    if (!gDrawnEyes) return std::nullopt;
+    auto const feet = player::Location(actor);
+    float const z = feet ? feet->z : gC.pin.z;
+    cw::Vec3 const eyes{gDrawnEyes->x, gDrawnEyes->y, z};
+    double const facingDeg = static_cast<double>(gC.facing.yaw) * (360.0 / 65536.0);
+    ue3::Vector const eyesAt{static_cast<float>(gDrawnEyes->x), static_cast<float>(gDrawnEyes->y), static_cast<float>(gDrawnEyes->z)};
+    for (cw::Vec3 const& c : cw::CatchUpCandidates(eyes, facingDeg, {toward.x, toward.y, z}, gCircleSettings.reach)) {
+        // (the player's own floor height: the candidates take the eyes' place at the walker's feet height, which may be another floor)
+        ue3::Vector const p{static_cast<float>(c.x), static_cast<float>(c.y), gC.pin.z};
+        if (AnySeen({ik::Vec3{p.x, p.y, p.z}, ik::Vec3{p.x, p.y, p.z + 70.0}}).value_or(true)) continue;
+        if (!FloorUnder(pawn, actor, p) || !LineOfSight(pawn, eyesAt, ue3::Vector{p.x, p.y, p.z + 40.0f}) || !WayClear(actor, p, toward)) {
+            continue;
+        }
+        return p;
+    }
+    return std::nullopt;
+}
+
+// Puts `actor` at its catch-up place (facing `toward`) and queues its walk there; true when it was put.
+bool CatchUp(ue3::Object* pawn, ue3::Object* actor, std::string const& name, ue3::Vector const& toward, double faceYawDeg,
+    std::uint64_t now, ue3::Vector* hiddenOut = nullptr) {
+    std::optional<ue3::Vector> const hidden = CatchUpPlace(pawn, actor, toward);
+    if (!hidden) {
+        log::Info("conversation world: squad: {} is beyond walking range and out of your sight, but no place out of your sight near you "
+                  "has floor and a clear way: it stays where it is", name);
+        return false;
+    }
+    double const walkYaw = std::atan2(static_cast<double>(toward.y) - hidden->y, static_cast<double>(toward.x) - hidden->x) *
+        (180.0 / 3.14159265358979323846);
+    auto const was = player::Location(actor);
+    if (!PutPersonAt(actor, *hidden, walkYaw)) return false;
+    ++gCircle.caughtUp;
+    if (hiddenOut != nullptr) *hiddenOut = *hidden;
+    log::Info("conversation world: squad: {} was {:.1f} m away, beyond walking range and out of your sight: put out of your sight "
+              "{:.1f} m from you (worldSquadTalkWalk), it walks in from there", name, was ? FlatUnits(*was, *hidden) / 100.0 : 0.0,
+        gCircleSettings.reach.catchUpUnits / 100.0);
+    QueueWalk(actor, name, "catchup", toward, faceYawDeg, now);
+    return true;
+}
+
 // ME1's authored formations' rule (cw::AuthoredFormation, research/69 item 48): the conversation's people and the squad, and the
 // people within 12 m of the owner, where they stand and face now. worldAuthored = keep: the scene keeps its places.
 void JudgeSequelAuthored(ue3::Object* pawn, std::vector<ue3::Object*> const& everyone, ue3::Object* owner, ue3::Object* speaker,
@@ -1043,6 +1127,65 @@ bool FormSequelCircle(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 con
                 QueueWalk(anchor, DisplayName(anchor, pawn), "clear", to, face, now);
                 ++gCircle.ownerCleared;
                 anchorAt = to;  // the circle forms round where it will stand
+            }
+        }
+    }
+    // worldSquadTalkWalk (off; the owner's ask of 2026-12-06: Jacob on Lazarus talked from 8.4 m): a squadmate of the party the
+    // conversation is with, farther than worldSquadTalkWalkFarM, walks to worldSquadTalkWalkToM from the eyes on its own bearing
+    // while its lines play; beyond walking range and out of the player's sight it is put out of sight near him first and walks in
+    // beside him. The circle forms round where it will stand. In sight beyond walking range it stays (ME1's rule).
+    if (SquadTalkWalkWanted() && anchor != pawn && anchor != playerPawn && WalkerOf(anchor) == nullptr && PartySquadmate(anchor) &&
+        gDrawnEyes) {
+        cw::SquadReachSettings const& rs = gCircleSettings.reach;
+        cw::Vec3 const eyes{gDrawnEyes->x, gDrawnEyes->y, anchorAt->z};
+        cw::Vec3 const ownerAt{anchorAt->x, anchorAt->y, anchorAt->z};
+        double const away = std::hypot(ownerAt.x - eyes.x, ownerAt.y - eyes.y);
+        std::string const name = DisplayName(anchor, pawn);
+        std::string why;
+        if (away > rs.farUnits && !CanCircleWalk(anchor, why)) {
+            log::Info("conversation world: circle: {} (the squadmate you talk to) is {:.1f} m away but can't walk ({}): it talks from there",
+                name, away / 100.0, why);
+        } else if (away > rs.farUnits) {
+            bool const seen = SeenNow(pawn, anchor, *anchorAt);
+            cw::SquadReach const reach = cw::DecideSquadReach(away, seen, rs);
+            if (reach == cw::SquadReach::Walks) {
+                bool const halfway = gC.opening == cw::Opening::WalkIn;  // the marker asks the player to walk there too: they meet
+                if (auto const place = cw::TalkWalkPlace(eyes, ownerAt, rs, halfway)) {
+                    ue3::Vector const to{static_cast<float>(place->x), static_cast<float>(place->y), anchorAt->z};
+                    bool const ok = FloorUnder(pawn, anchor, to) && WayClear(anchor, *anchorAt, to);
+                    log::Info("conversation world: circle: {} (the squadmate you talk to) is {:.1f} m away (worldSquadTalkWalk): {}", name,
+                        away / 100.0, ok ? std::format("it walks to {:.1f} m from you while it talks{}",
+                                               std::hypot(place->x - eyes.x, place->y - eyes.y) / 100.0,
+                                               halfway ? " (a walk-in: it meets you halfway)" : "")
+                                         : std::string("no floor or a wall on the way, it talks from there"));
+                    if (ok) {
+                        double const face = std::atan2(eyes.y - to.y, eyes.x - to.x) * (180.0 / 3.14159265358979323846);
+                        QueueWalk(anchor, name, "talkwalk", to, face, now);
+                        ++gCircle.talkWalked;
+                        anchorAt = to;
+                    }
+                }
+            } else if (reach == cw::SquadReach::CatchesUp) {
+                double const facingDeg = static_cast<double>(gC.facing.yaw) * (360.0 / 65536.0);
+                // Where it will walk to: beside the player on the side of its hidden place (the candidates' first side is the one
+                // nearest its own bearing).
+                cw::Vec3 const guess = cw::CatchUpJoinPlace(eyes, facingDeg, ownerAt, rs);
+                ue3::Vector hidden{};
+                ue3::Vector to{static_cast<float>(guess.x), static_cast<float>(guess.y), gC.pin.z};
+                if (CatchUp(pawn, anchor, name, to, 0.0, now, &hidden)) {
+                    cw::Vec3 const join = cw::CatchUpJoinPlace(eyes, facingDeg, {hidden.x, hidden.y, hidden.z}, rs);
+                    to = {static_cast<float>(join.x), static_cast<float>(join.y), hidden.z};
+                    if (CircleWalker* const w = WalkerOf(anchor)) {
+                        w->to = w->place = to;
+                        w->faceYawDeg = std::atan2(eyes.y - to.y, eyes.x - to.x) * (180.0 / 3.14159265358979323846);
+                        w->from = hidden;
+                    }
+                    anchorAt = to;
+                }
+            } else {
+                ++gCircle.reachStayed;
+                log::Info("conversation world: circle: {} (the squadmate you talk to) is {:.1f} m away, beyond walking range and in your "
+                          "sight: it talks from there (nobody vanishes in view)", name, away / 100.0);
             }
         }
     }
@@ -1218,6 +1361,26 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& p
             log::Info("conversation world: squad: {} is already beside you ({:.1f} m from its place in the formation)", name, away / 100.0);
             continue;
         }
+        if (away > 1500.0 && !stepUp && SquadTalkWalkWanted() && PartySquadmate(m)) {
+            // worldSquadTalkWalk: out of the player's sight, it is put out of his sight near him and walks to its place from there; under
+            // the opening's dip straight to its place (below). In his sight it stays (nobody vanishes in view).
+            ue3::Vector const to{static_cast<float>(spot.at.x), static_cast<float>(spot.at.y), gC.pin.z};
+            if (!SeenNow(pawn, m, *at) && CanCircleWalk(m, why)) {
+                if (underDip && FloorUnder(pawn, m, to) && PutPersonAt(m, to, spot.faceYawDeg)) {
+                    ++gCircle.squadPlaced;
+                    ++gCircle.caughtUp;
+                    log::Info("conversation world: squad: {} was {:.1f} m away: put at its place beside you under the opening's dip "
+                              "(worldSquadTalkWalk)", name, away / 100.0);
+                    continue;
+                }
+                if (!underDip && CatchUp(pawn, m, name, to, spot.faceYawDeg, now)) {
+                    ++gCircle.squadWalked;
+                    continue;
+                }
+            } else if (SeenNow(pawn, m, *at)) {
+                ++gCircle.reachStayed;
+            }
+        }
         if (away > 1500.0) {
             ++gCircle.squadStayed;
             log::Info("conversation world: squad: {} is {:.1f} m from its place beside you: too far, it stays where it is", name, away / 100.0);
@@ -1345,6 +1508,36 @@ void StepCircle(ue3::Object* controller, ue3::Object* pawn, std::uint64_t now) {
             log::Info("conversation world: circle: {} {}, but {}: it takes part where it is", name, w.why, notWalker);
             continue;
         }
+        if (preview.tooFar && SquadTalkWalkWanted() && PartySquadmate(a)) {
+            // worldSquadTalkWalk: a squadmate of the party beyond walking range, out of the player's sight, is put out of his sight
+            // near him and walks into its place from there (the owner's ask of 2026-12-06); in his sight it stays (below).
+            std::string notWalker2;
+            if (!SeenNow(pawn, a, *at) && CanCircleWalk(a, notWalker2)) {
+                ue3::Vector hidden{};
+                ue3::Vector const toward{static_cast<float>(preview.at.x), static_cast<float>(preview.at.y), gC.pin.z};
+                if (CatchUp(pawn, a, name, toward, preview.faceYawDeg, now, &hidden)) {
+                    cw::CircleSpot const fromHidden = cw::JoinCircle(gCircle.circle, id, {hidden.x, hidden.y, hidden.z}, false, cs);
+                    ++gCircle.joined;
+                    if (CircleWalker* const walker = WalkerOf(a)) {
+                        if (fromHidden.walk) {
+                            walker->to = walker->place =
+                                ue3::Vector{static_cast<float>(fromHidden.at.x), static_cast<float>(fromHidden.at.y), hidden.z};
+                            walker->faceYawDeg = fromHidden.faceYawDeg;
+                            walker->from = hidden;
+                        } else {
+                            walker->done = true;  // its hidden place is already at the circle (it joins there)
+                        }
+                    }
+                    if (w.early) ++gCircle.early;
+                    ++gCircle.walked;
+                    log::Info("conversation world: circle: {} {}: caught up out of your sight, it walks {:.1f} m into the circle", name,
+                        w.why, fromHidden.walkUnits / 100.0);
+                    continue;
+                }
+            } else if (SeenNow(pawn, a, *at)) {
+                ++gCircle.reachStayed;
+            }
+        }
         cw::CircleSpot const spot = cw::JoinCircle(gCircle.circle, id, {at->x, at->y, at->z}, false, cs);
         if (spot.tooFar) {
             gCircle.out.push_back(id);
@@ -1385,12 +1578,14 @@ void CircleEnd(char const* why) {
         log::Info("conversation world: circle: conversation {} ({}): {} joined, {} walked ({} early), {} arrived, {} stalled, {} fell, "
                   "{} refused, {} took part where they were, {} too far; squad: {} put back, {} kept at the director's mark, {} walked, "
                   "{} placed under the dip, {} stayed; came to rest in the way {} (walked on to the place {}, stepped aside {}, left there {}); went round your eyes {}; "
-                  "worldCircleClear {}; the squadmate you talk to stepped out of your clearance {} (worldSquadOwnerClear {})",
+                  "worldCircleClear {}; the squadmate you talk to stepped out of your clearance {} (worldSquadOwnerClear {}); "
+                  "far squadmates walked in while talking {}, caught up out of sight {}, stayed in sight {} (worldSquadTalkWalk {})",
             gCircle.serial, why, gCircle.joined, gCircle.walked, gCircle.early, gCircle.arrived, gCircle.stalled, gCircle.fell,
             gCircle.refused, gCircle.still, gCircle.tooFar, gCircle.squadPutBack, gCircle.squadKept, gCircle.squadWalked, gCircle.squadPlaced,
             gCircle.squadStayed,
             gCircle.inWay, gCircle.onToPlace, gCircle.aside, gCircle.leftInWay, gCircle.detours, ClearOfWayWanted() ? "on" : "off",
-            gCircle.ownerCleared, SquadOwnerClearWanted() ? "on" : "off");
+            gCircle.ownerCleared, SquadOwnerClearWanted() ? "on" : "off", gCircle.talkWalked, gCircle.caughtUp, gCircle.reachStayed,
+            SquadTalkWalkWanted() ? "on" : "off");
     } else if (gCircle.authoredKept) {
         log::Info("conversation world: circle: conversation {} ({}): an authored formation kept ({}: {}), nobody moved (worldAuthoredHold {})",
             gCircle.serial, why, gCircle.authoredKind, gCircle.authoredWho, AuthoredHoldWanted() ? "on" : "off");
@@ -1526,6 +1721,19 @@ std::string CircleConsole(std::string const& what, std::string v) {
         return std::format("conversation world: the squadmate you talk to, inside your clearance, steps out of it: {} ({}, to {:.1f} m)",
             SquadOwnerClearWanted() ? "on" : "off", gSquadOwnerClearOverride ? "mevr convo squad ownerclear" : "[Cinematics] worldSquadOwnerClear",
             gCircleSettings.ownerClearToUnits / 100.0);
+    }
+    if (v.rfind("talkwalk", 0) == 0) {
+        // 2026-12-06: far squadmates walk in while talking, and catch up out of sight beyond walking range (worldSquadTalkWalk)
+        std::string rest = v.substr(8);
+        rest.erase(0, rest.find_first_not_of(' '));
+        if (rest == "on" || rest == "off") gSquadTalkWalkOverride = rest == "on";
+        if (rest == "auto") gSquadTalkWalkOverride.reset();
+        cw::SquadReachSettings const& rs = gCircleSettings.reach;
+        return std::format("conversation world: squadmates walk in while talking (past {:.1f} m, to {:.1f} m from you) and catch up out "
+                           "of your sight beyond {:.1f} m (put {:.1f} m from you): {} ({}); this scene: {} walked in, {} caught up, {} "
+                           "stayed in sight", rs.farUnits / 100.0, rs.nearUnits / 100.0, rs.walkMaxUnits / 100.0, rs.catchUpUnits / 100.0,
+            SquadTalkWalkWanted() ? "on" : "off", gSquadTalkWalkOverride ? "mevr convo squad talkwalk" : "[Cinematics] worldSquadTalkWalk",
+            gCircle.talkWalked, gCircle.caughtUp, gCircle.reachStayed);
     }
     return std::format("conversation world: squad formation {} ({}){}; a ring walk refused at once walks beside you: {} ({}); an authored "
                        "formation kept, the squad behind you steps up: {} ({}, past {:.0f} deg); this scene: {} put back, {} walked, {} "

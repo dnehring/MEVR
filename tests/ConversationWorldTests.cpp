@@ -2254,6 +2254,47 @@ void TestClearOfWay() {
         auto const shortStep = cw::OwnerOutOfClearance(head, {head.x, head.y + 40.0, head.z}, 0.0, 70.0, 50.0);
         CHECK(shortStep && same(std::hypot(shortStep->x - head.x, shortStep->y - head.y), 70.0));
     }
+    {
+        // Squadmates walk while talking and catch up out of sight (the owner, 2026-12-06: Jacob on Lazarus talked from 8.4 m).
+        auto const same = [](double a, double b) { return std::abs(a - b) < 0.01; };
+        cw::SquadReachSettings const s;
+        cw::Vec3 const me{0.0, 0.0, 100.0};
+        // Within walking range it walks; beyond it out of sight it catches up; in sight beyond it, it stays.
+        CHECK(cw::DecideSquadReach(840.0, true, s) == cw::SquadReach::Walks);
+        CHECK(cw::DecideSquadReach(840.0, false, s) == cw::SquadReach::Walks);
+        CHECK(cw::DecideSquadReach(3000.0, false, s) == cw::SquadReach::CatchesUp);
+        CHECK(cw::DecideSquadReach(3000.0, true, s) == cw::SquadReach::Stays);
+        // Jacob 8.4 m ahead-left walks to 1.8 m on his own bearing, his height kept; at 2.5 m he stays (the circle forms round him).
+        cw::Vec3 const jacob{840.0 * 0.6, 840.0 * 0.8, 40.0};
+        auto const walk = cw::TalkWalkPlace(me, jacob, s);
+        CHECK(walk && same(walk->x, 180.0 * 0.6) && same(walk->y, 180.0 * 0.8) && same(walk->z, 40.0));
+        CHECK(!cw::TalkWalkPlace(me, {250.0, 0.0, 40.0}, s));
+        // A walk-in opening: half the way (4.2 m from the eyes); never nearer than 1.8 m.
+        auto const half = cw::TalkWalkPlace(me, jacob, s, true);
+        CHECK(half && same(std::hypot(half->x, half->y), 420.0));
+        auto const halfNear = cw::TalkWalkPlace(me, {320.0, 0.0, 40.0}, s, true);
+        CHECK(halfNear && same(halfNear->x, 180.0));
+        // The catch-up's places: 2.5 m out, every one at least 120 deg off the facing (+x), the side of where it walks to first.
+        cw::Vec3 const leftAhead{200.0, 150.0, 100.0};  // where it will walk to: ahead and to the left (+y)
+        auto const places = cw::CatchUpCandidates(me, 0.0, leftAhead, s);
+        CHECK(!places.empty());
+        bool allBehind = true;
+        for (cw::Vec3 const& p : places) {
+            double const off = std::abs(std::atan2(p.y, p.x) * 180.0 / 3.14159265358979323846);
+            allBehind = allBehind && off >= 120.0 - 0.01 && same(std::hypot(p.x, p.y), 250.0);
+        }
+        CHECK(allBehind);
+        CHECK(!places.empty() && places.front().y > 0.0);  // left-behind first (nearest the bearing it walks to)
+        CHECK(!places.empty() && places.back().y < 0.0);    // the other side last
+        // Facing -y now (yaw -90): "behind" is +y, and the places follow the facing.
+        auto const turned = cw::CatchUpCandidates(me, -90.0, leftAhead, s);
+        CHECK(!turned.empty() && turned.front().y > 100.0);
+        // A caught-up owner put left-behind walks to 1.8 m, 70 deg off the facing on the left (into view beside the player).
+        cw::Vec3 const join = cw::CatchUpJoinPlace(me, 0.0, places.front(), s);
+        CHECK(same(std::hypot(join.x, join.y), 180.0) && join.y > 0.0 && same(std::atan2(join.y, join.x) * 180.0 / 3.14159265358979323846, 70.0));
+        cw::Vec3 const joinRight = cw::CatchUpJoinPlace(me, 0.0, {-200.0, -150.0, 100.0}, s);
+        CHECK(joinRight.y < 0.0);
+    }
 }
 
 // The looks at the player judged per look (research/110 section 13): a turn is judged by whether and when it arrives, not by where a

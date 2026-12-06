@@ -997,6 +997,63 @@ std::optional<Vec3> OwnerOutOfClearance(Vec3 const& eyes, Vec3 const& owner, dou
     return Vec3{eyes.x + nx * reach, eyes.y + ny * reach, owner.z};
 }
 
+SquadReach DecideSquadReach(double distanceUnits, bool seen, SquadReachSettings const& s) {
+    if (distanceUnits <= s.walkMaxUnits) return SquadReach::Walks;
+    return seen ? SquadReach::Stays : SquadReach::CatchesUp;
+}
+
+std::optional<Vec3> TalkWalkPlace(Vec3 const& eyes, Vec3 const& owner, SquadReachSettings const& s, bool meetHalfway) {
+    double const d = Flat(owner, eyes);
+    if (d <= s.farUnits || d < 1.0) return std::nullopt;
+    double const reach = std::min(meetHalfway ? std::max(s.nearUnits, d / 2.0) : s.nearUnits, d);
+    return Vec3{eyes.x + (owner.x - eyes.x) / d * reach, eyes.y + (owner.y - eyes.y) / d * reach, owner.z};
+}
+
+namespace {
+double WrapDeg(double deg) {
+    while (deg > 180.0) deg -= 360.0;
+    while (deg <= -180.0) deg += 360.0;
+    return deg;
+}
+}  // namespace
+
+std::vector<Vec3> CatchUpCandidates(Vec3 const& eyes, double facingYawDeg, Vec3 const& toward, SquadReachSettings const& s) {
+    double const behind = std::clamp(s.behindDeg, 90.0, 180.0);
+    // Off the facing, signed: positive to the left (counter-clockwise), the side `toward` stands on first.
+    double const towardOff = Flat(toward, eyes) < 1.0
+        ? 180.0 : WrapDeg(std::atan2(toward.y - eyes.y, toward.x - eyes.x) * 180.0 / kPi - facingYawDeg);
+    double const side = towardOff >= 0.0 ? 1.0 : -1.0;
+    std::vector<double> offs;
+    for (double off = behind; off <= 180.0 + 1e-9; off += 15.0) offs.push_back(off);
+    if (offs.empty() || offs.back() < 180.0 - 1e-9) offs.push_back(180.0);
+    // Its own side first, from the nearest bearing to `toward` back to straight behind, then the other side the same way.
+    std::vector<double> ordered;
+    for (double const sign : {side, -side}) {
+        for (double const off : offs) {
+            double const signedOff = off >= 180.0 - 1e-9 ? 180.0 : sign * off;
+            if (std::find(ordered.begin(), ordered.end(), signedOff) == ordered.end()) ordered.push_back(signedOff);
+        }
+    }
+    std::stable_sort(ordered.begin(), ordered.end(), [&](double a, double b) {
+        bool const aSide = a * side > 0.0 || a >= 180.0 - 1e-9, bSide = b * side > 0.0 || b >= 180.0 - 1e-9;
+        if (aSide != bSide) return aSide;
+        return std::abs(WrapDeg(a - towardOff)) < std::abs(WrapDeg(b - towardOff));
+    });
+    std::vector<Vec3> out;
+    for (double const off : ordered) {
+        double const yaw = (facingYawDeg + off) * kPi / 180.0;
+        out.push_back({eyes.x + std::cos(yaw) * s.catchUpUnits, eyes.y + std::sin(yaw) * s.catchUpUnits, eyes.z});
+    }
+    return out;
+}
+
+Vec3 CatchUpJoinPlace(Vec3 const& eyes, double facingYawDeg, Vec3 const& hidden, SquadReachSettings const& s) {
+    double const off = Flat(hidden, eyes) < 1.0 ? 1.0
+        : WrapDeg(std::atan2(hidden.y - eyes.y, hidden.x - eyes.x) * 180.0 / kPi - facingYawDeg);
+    double const yaw = (facingYawDeg + (off >= 0.0 ? 1.0 : -1.0) * s.joinDeg) * kPi / 180.0;
+    return {eyes.x + std::cos(yaw) * s.nearUnits, eyes.y + std::sin(yaw) * s.nearUnits, hidden.z};
+}
+
 namespace {
 // A shape's places on an oval about `m` (the middle between the player and the owner): `u` from the player to the owner, `v` its
 // left; b half the way between them, a the oval's half-width; nL places on the left arc and nR on the right, at `phiDeg` steps

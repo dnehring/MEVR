@@ -604,6 +604,41 @@ std::optional<Vec3> DetourAroundEyes(Vec3 const& eyes, Vec3 const& from, Vec3 co
 std::optional<Vec3> OwnerOutOfClearance(Vec3 const& eyes, Vec3 const& owner, double facingYawDeg, double eyesClearUnits,
                                         double toUnits);
 
+// ---- Squadmates walk while talking, and catch up out of sight (the owner, 2026-12-06: "Jacob would talk wherever he was standing,
+// even if I was far away. The ideal state is that he'd walk towards his ideal state while talking"; and a squadmate 30 m behind,
+// out of view, may be put close behind the player for the scene) ------------------------------------------------------------------
+// A squadmate of the party (never one the scene lends the squad: its place is the director's) that a conversation needs, standing
+// far from the player: within walking range it walks to its place while its lines play (the conversation never waits for it);
+// beyond walking range and out of the player's sight it is put out of his sight near him first, then walks in; in his sight and
+// beyond walking range it stays where it is (nobody vanishes in view). The player is never moved.
+struct SquadReachSettings {
+    double farUnits = 300.0;        // worldSquadTalkWalkFarM: a squadmate owner farther from the eyes than this walks in
+    double nearUnits = 180.0;       // worldSquadTalkWalkToM: ... to this far from the eyes, on its own bearing
+    double walkMaxUnits = 1200.0;   // walking range (the circle's worldCircleMaxWalkM); beyond it only the catch-up reaches
+    double catchUpUnits = 250.0;    // worldSquadCatchUpM: the catch-up puts it this far from the eyes
+    double behindDeg = 120.0;       // ... at least this far off where the player faces (behind him, never beside his view)
+    double joinDeg = 70.0;          // a caught-up owner walks to its place this far off the player's facing, on its own side
+};
+enum class SquadReach {
+    Stays,      // near enough already, or in sight beyond walking range
+    Walks,      // walks to its place while the lines play
+    CatchesUp,  // put out of sight near the player, then walks in
+};
+// What a squadmate the conversation needs does, `distanceUnits` from its place (flat), `seen` whether the player sees it now.
+SquadReach DecideSquadReach(double distanceUnits, bool seen, SquadReachSettings const& s);
+// Where a squadmate owner standing at `owner` walks to while its lines play: `nearUnits` from the eyes on its own bearing from them.
+// None when it stands within `farUnits` (the circle forms round it where it is, ME1's rule). `meetHalfway` (a walk-in opening: the
+// floor marker asks the player to walk to it too): it walks half the way, never nearer the eyes than `nearUnits`.
+std::optional<Vec3> TalkWalkPlace(Vec3 const& eyes, Vec3 const& owner, SquadReachSettings const& s, bool meetHalfway = false);
+// Where the catch-up may put a squadmate: `catchUpUnits` from the eyes, behind the player (at least `behindDeg` off `facingYawDeg`),
+// on the side of `toward` (where it will walk to; its first choice the nearest such bearing to it) then the other side, every 15
+// degrees. The adapter takes the first with floor under it, out of the player's sight, with a clear way to `toward`. Flat; the
+// places take `eyes`' height.
+std::vector<Vec3> CatchUpCandidates(Vec3 const& eyes, double facingYawDeg, Vec3 const& toward, SquadReachSettings const& s);
+// Where a caught-up owner walks to from `hidden`: `nearUnits` from the eyes, `joinDeg` off the player's facing on `hidden`'s side,
+// so it walks into view beside him rather than from behind into his face.
+Vec3 CatchUpJoinPlace(Vec3 const& eyes, double facingYawDeg, Vec3 const& hidden, SquadReachSettings const& s);
+
 // ---- Authored formations (the owner, 2026-11-22: "If their formation is animated to intentionally be a different type of
 // formation, then we shouldn't treat those as movable objects ... with Kirrahe, when he's giving his speech and they're all kind of
 // facing in formation, we would not want to change that at all in any capacity") ----------------------------------------------
