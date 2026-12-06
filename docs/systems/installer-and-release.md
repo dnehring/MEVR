@@ -35,7 +35,10 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   it, once (`[Display] eyeSizeSet = 1`; log `first VR start:`);
   Repair applies them once the file exists, puts back what Steam's "verify files" removed (loader, TOC entry) and the
   status lists what it would fix (research/33 section 9). Texture packs: the pack's page
-  plus Mass Effect Modder's CLI, never bundled or auto-downloaded (Nexus terms). In game, Display > Optional content
+  plus Mass Effect Modder's CLI, never bundled or auto-downloaded (Nexus terms); Mass Effect 1's only (`GameSpec::packs`). The
+  voice orders are every game's since 2026-12-05 (`GameSpec::voice`; until then Setup called them unavailable for the
+  sequels): MEVR-Voice.dll goes in with the mod and the downloads into the chosen game's `ASI\voice` (`install/Voice`:
+  catalogue targets relative to it, `voice::Target` / `Dir` / `Dll` put them under the game; ME1's paths unchanged). In game, Display > Optional content
   writes `%LOCALAPPDATA%\MEVR\setup.request`; the host's ExitProcess hook starts `ASI\MEVR-Setup.exe --request`.
   Test only on a fake game: `tools/setup/test-fake-game.ps1` (`scratch\fakegame`; the unit tests ask
   `detect::SetGameRunningProbeForTests`, never the machine's processes, so another session's game can't refuse their installs); pages offline:

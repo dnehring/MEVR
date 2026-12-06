@@ -139,11 +139,23 @@ fs::path CacheFile(std::string_view partId, std::string_view url) {
 
 bool Present(Layout const& layout, FileSpec const& f) {
     std::error_code ec;
-    std::uintmax_t const size = fs::file_size(layout.Full(f.target), ec);
+    std::uintmax_t const size = fs::file_size(layout.Full(Target(layout, f.target)), ec);
     return !ec && (f.size == 0 || size == f.size);
 }
 
 } // namespace
+
+std::string Dir(Layout const& layout) {
+    return layout.Paths().asi + "/voice";
+}
+
+std::string Target(Layout const& layout, std::string_view inVoiceDir) {
+    return Dir(layout) + "/" + std::string(inVoiceDir);
+}
+
+std::string Dll(Layout const& layout) {
+    return Target(layout, kDllName);
+}
 
 std::vector<Part> const& Catalogue() {
     static std::vector<Part> const kParts = [] {
@@ -166,9 +178,9 @@ std::vector<Part> const& Catalogue() {
         parts.push_back(ModelsPart("tiny", kTiny, "Recognizer model (tiny)",
             "Moonshine's tiny streaming English model: the one the mod uses ([Voice] model = tiny), the fastest beside the game"));
         parts.push_back(ModelsPart("small", kSmall, "Recognizer model (small)",
-            "More accurate, slower partials beside the game; used with [Voice] model = small in LE1MEVR.ini"));
+            "More accurate, slower partials beside the game; used with [Voice] model = small in the mod's settings.ini"));
         parts.push_back(ModelsPart("medium", kMedium, "Recognizer model (medium)",
-            "The most accurate, the slowest; used with [Voice] model = medium in LE1MEVR.ini"));
+            "The most accurate, the slowest; used with [Voice] model = medium in the mod's settings.ini"));
         Part runtime;
         runtime.id = "llm-runtime";
         runtime.name = "Model tier runtime";
@@ -381,7 +393,7 @@ bool State::Has(std::string_view part) const {
 State ReadState(Layout const& layout) {
     State s;
     std::error_code ec;
-    s.dll = fs::exists(layout.Full(kDll), ec);
+    s.dll = fs::exists(layout.Full(Dll(layout)), ec);
     Transaction tx(layout);
     if (!tx.Load() || !tx.Exists()) {
         return s;
@@ -445,8 +457,7 @@ struct Job {
 Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Choices const& choices, ModelSource const& model,
     std::function<void(Step const&)> const& progress, std::atomic<bool> const* cancel) {
     if (!layout.Game().voice) {
-        // Every path here (voice::kDir...) is Mass Effect 1's ASI\voice: the sequels' release carries no voice files yet.
-        return Error(std::string("The voice orders' files are Mass Effect 1's: none to install for ") + layout.Game().name);
+        return Error(std::string("This release has no voice orders for ") + layout.Game().name);
     }
     if (!detect::IsGameRoot(layout.root)) {
         return Error("Mass Effect Legendary Edition isn't in " + detect::Utf8(layout.root.wstring()));
@@ -468,13 +479,14 @@ Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Cho
     };
     std::error_code ec;
     // Our recognizer's DLL: the release's install put it there; an older install gets it from this release's payload.
-    if (!fs::exists(layout.Full(kDll), ec)) {
+    std::string const dll = Dll(layout);
+    if (!fs::exists(layout.Full(dll), ec)) {
         fs::path const fromPayload = payload ? payload->dir / L"voice" / L"MEVR-Voice.dll" : fs::path();
         if (fromPayload.empty() || !fs::exists(fromPayload, ec)) {
             return Error("MEVR-Voice.dll isn't in the game's ASI\\voice folder: install (or Repair) this release of the mod with the "
                          "MEVR-Setup.exe from its download first");
         }
-        if (!tx.CopyIn(fromPayload, kDll)) {
+        if (!tx.CopyIn(fromPayload, dll)) {
             return Finish(tx, false);
         }
     }
@@ -483,7 +495,9 @@ Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Cho
     // size is fetched again too, as Check found it.
     step("Checking the voice files already in place", 0);
     std::vector<std::string> const damaged = tx.VerifyContent(kContent, true);
-    auto intact = [&](std::string const& target, std::string const& part) {
+    // `inVoiceDir`: a catalogue target, relative to the game's ASI\voice.
+    auto intact = [&](std::string const& inVoiceDir, std::string const& part) {
+        std::string const target = Target(layout, inVoiceDir);
         FileEntry const* e = tx.Data().Find(target);
         return e != nullptr && e->content == ContentTag(part) && std::find(damaged.begin(), damaged.end(), target) == damaged.end();
     };
@@ -563,7 +577,7 @@ Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Cho
         tx.Note(std::format("{} {} ({}{})", cached ? "found the download" : "downloaded", name, http::SizeText(fs::file_size(file, ec)),
             job.source.sha256.empty() ? ", no sum to check it against" : ", its SHA-256 checked"));
         if (job.source.archive == Archive::None) {
-            ok = tx.PlaceIn(file, job.source.files.front().target, sha, ContentTag(job.part));
+            ok = tx.PlaceIn(file, Target(layout, job.source.files.front().target), sha, ContentTag(job.part));
         } else {
             step("Unpacking " + name, total == 0 ? 0 : static_cast<int>(std::min<std::uint64_t>(99, done * 100 / total)));
             fs::path const dir = DownloadDir() / detect::Wide("unpack-" + job.part);
@@ -587,7 +601,7 @@ Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Cho
                     ok = false;
                     break;
                 }
-                if (!tx.PlaceIn(out, f.target, fileSha, ContentTag(job.part))) {
+                if (!tx.PlaceIn(out, Target(layout, f.target), fileSha, ContentTag(job.part))) {
                     ok = false;
                     break;
                 }
@@ -629,7 +643,7 @@ Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Cho
 
 Outcome Remove(Layout const& layout) {
     if (!layout.Game().voice) {
-        return Error(std::string("The voice orders' files are Mass Effect 1's: none installed for ") + layout.Game().name);
+        return Error(std::string("This release has no voice orders for ") + layout.Game().name);
     }
     if (detect::GameRunningIn(layout.root)) {
         return Error("Mass Effect (or its launcher) is running: close it first (the game holds the voice files open)");

@@ -170,7 +170,7 @@
 		</div>
 		<div class="row" data-if="!has_content"><div class="lead i-info"/><div class="rl"><div class="rlab">No voice orders or texture packs for {{game_name}} yet</div><div class="rdesc">The voice orders' files and the texture packs here are Mass Effect 1's: switch to it above to add them.</div></div></div>
 		<div data-if="has_content">
-		<div class="group">
+		<div class="group" data-if="has_voice">
 			<div class="gtitle"><span>Voice orders</span><div class="gline"/></div>
 			<div class="card" data-class-installed="voice_installed">
 				<div class="ch"><div class="cn">Voice orders</div><span class="badge cyan" data-if="voice_installed">Installed</span></div>
@@ -188,11 +188,13 @@
 			</div>
 			<div class="row"><div class="rl"><div class="rlab">The model tier</div><div class="rdesc">{{voice_model_text}}</div></div>
 				<button class="tog" data-class-disabled="busy" data-class-on="voice_llm" data-event-click="act('voice_toggle','llm')"><div class="knob"/></button></div>
-			<div class="row"><div class="rl"><div class="rlab">Small recognizer too</div><div class="rdesc">More accurate, slower beside the game (about 140 MB). Used with [Voice] model = small in LE1MEVR.ini.</div></div>
+			<div class="row"><div class="rl"><div class="rlab">Small recognizer too</div><div class="rdesc">More accurate, slower beside the game (about 140 MB). Used with [Voice] model = small in the mod's settings.ini.</div></div>
 				<button class="tog" data-class-disabled="busy" data-class-on="voice_small" data-event-click="act('voice_toggle','small')"><div class="knob"/></button></div>
 			<div class="row"><div class="rl"><div class="rlab">Medium recognizer too</div><div class="rdesc">The most accurate and the slowest (about 270 MB). Used with [Voice] model = medium.</div></div>
 				<button class="tog" data-class-disabled="busy" data-class-on="voice_medium" data-event-click="act('voice_toggle','medium')"><div class="knob"/></button></div>
 		</div>
+		<div class="row" data-if="!has_packs"><div class="lead i-info"/><div class="rl"><div class="rlab">No texture packs for {{game_name}} yet</div><div class="rdesc">The texture packs here are Mass Effect 1's: switch to it above to add them.</div></div></div>
+		<div data-if="has_packs">
 		<div class="gtitle"><span>Texture packs</span><div class="gline"/></div>
 		<div class="info"><div class="ico i-info"/><div>Texture packs change the game's files for good: they go on after every other content mod, and only a full restore of the game (or a reinstall) takes them out. Uninstalling the VR mod leaves them in place. Your VR game settings are applied again afterwards.</div></div>
 		<div class="row"><div class="lead i-wrench" data-class-off="!mem_ready"/><div class="rl"><div class="rlab">Mass Effect Modder</div><div class="rdesc">{{mem_text}}</div></div>
@@ -214,6 +216,7 @@
 					<button class="btn small" data-class-disabled="busy || waiting || p.file == '' || !mem_ready || !game_ok" data-event-click="act('pack_install', p.id)"><div class="sweep"/><div class="bi i-download"/><span>Install</span></button>
 				</div>
 			</div>
+		</div>
 		</div>
 		</div>
 	</div>

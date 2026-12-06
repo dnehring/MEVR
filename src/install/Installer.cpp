@@ -399,9 +399,9 @@ void AdoptOurFiles(Transaction& tx, Payload const& payload, fs::path const& setu
         tx.AdoptTocEntry(paths::kToc, paths::kCockpitTocName);
     }
     // The voice orders' DLL, the release's own (the downloaded voice files are adopted by nothing: Install fetches them again).
-    if (spec.voice && payload.HasVoice() && fs::exists(layout.Full(voice::kDll), ec) && tx.Data().Find(voice::kDll) == nullptr) {
-        tx.RecordDir(voice::kDir);
-        tx.AdoptAdded(voice::kDll);
+    if (std::string const dll = voice::Dll(layout); spec.voice && payload.HasVoice() && fs::exists(layout.Full(dll), ec) && tx.Data().Find(dll) == nullptr) {
+        tx.RecordDir(voice::Dir(layout));
+        tx.AdoptAdded(dll);
     }
 }
 
@@ -519,7 +519,7 @@ bool InstallVoiceDll(Transaction& tx, Payload const& payload) {
         tx.Note("this release has no MEVR-Voice.dll: no voice orders");
         return true;
     }
-    return tx.CopyIn(payload.VoiceDll(), voice::kDll);
+    return tx.CopyIn(payload.VoiceDll(), voice::Dll(tx.Where()));
 }
 
 } // namespace
@@ -1067,7 +1067,7 @@ Outcome Repair(Layout const& layout, Payload const& payload, std::function<void(
             source = payload.Audio() / fs::path(detect::Wide(path.substr(p.asi.size() + 7)));
         } else if (hasSquadmates && path.starts_with(squadmateDir + "/")) {
             source = squadmates / detect::Wide(path.substr(squadmateDir.size() + 1));
-        } else if (spec.voice && path == voice::kDll) {
+        } else if (spec.voice && path == voice::Dll(layout)) {
             source = payload.VoiceDll();
         } else if (path == p.rendererIni && layout.game != GameId::LE1) {
             continue;  // the player's renderer settings: never put back from the release
@@ -1118,7 +1118,8 @@ Outcome Repair(Layout const& layout, Payload const& payload, std::function<void(
         tx.DemoteErrors(errorsBefore);
     }
     // An install from before the voice orders gets their DLL now (their downloads stay optional content).
-    if (spec.voice && payload.HasVoice() && tx.Data().Find(voice::kDll) == nullptr) {
+    // A sequel's install from before its voice orders, too.
+    if (spec.voice && payload.HasVoice() && tx.Data().Find(voice::Dll(layout)) == nullptr) {
         ok = InstallVoiceDll(tx, payload) && ok;
     }
     if (layout.game != GameId::LE1) {

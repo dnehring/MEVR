@@ -157,7 +157,9 @@ private:
     std::vector<GameView> games_;
     bool multiGame_ = false;    // more than one game shown: the switcher and the Install page's list
     bool hasTarget_ = true;     // the setup sets the render resolution (Mass Effect 1; a sequel's renderer sizes its own)
-    bool hasContent_ = true;    // optional content exists for this game (the voice orders, texture packs: Mass Effect 1's)
+    bool hasContent_ = true;    // optional content exists for this game (the voice orders or the texture packs)
+    bool hasVoice_ = true;      // the voice orders' card (every game)
+    bool hasPacks_ = true;      // the texture packs (Mass Effect 1's catalogue)
     std::string gameName_ = "Mass Effect 1", gameShort_ = "ME1", modAsiText_, rendererText_, configDir_, gamesText_;
     install::detect::XrRuntime xr_;
     Rml::DataModelHandle handle_;

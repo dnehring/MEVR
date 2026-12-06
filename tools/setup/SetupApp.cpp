@@ -160,7 +160,8 @@ bool App::Bind(Rml::Context* context) {
              Flag{"voice_installed", &voiceInstalled_}, Flag{"voice_small", &voiceSmall_}, Flag{"voice_medium", &voiceMedium_},
              Flag{"voice_llm", &voiceLlm_}, Flag{"voice_ready", &voiceReady_}, Flag{"voice_warn", &voiceWarn_},
              Flag{"voice_up_to_date", &voiceUpToDate_}, Flag{"multi_game", &multiGame_}, Flag{"has_target", &hasTarget_},
-             Flag{"has_content", &hasContent_}, Flag{"opt_bodies", &optBodies_}, Flag{"has_rig", &hasRig_},
+             Flag{"has_content", &hasContent_}, Flag{"has_voice", &hasVoice_}, Flag{"has_packs", &hasPacks_},
+             Flag{"opt_bodies", &optBodies_}, Flag{"has_rig", &hasRig_},
              Flag{"opt_dlss1", &optDlss_[0]}, Flag{"has_dlss1", &hasDlss_[0]},
              Flag{"opt_dlss2", &optDlss_[1]}, Flag{"has_dlss2", &hasDlss_[1]},
              Flag{"opt_dlss3", &optDlss_[2]}, Flag{"has_dlss3", &hasDlss_[2]},
@@ -327,7 +328,9 @@ void App::UpdateGames() {
               ", only if there's none yet. One that's there (Halcyon's own install, or yours) is left exactly as it is.";
     configDir_ = std::string("Game\\") + spec.folder + "\\BioGame\\Config";
     hasTarget_ = spec.stereoTarget;
-    hasContent_ = spec.voice || spec.packs;
+    hasVoice_ = spec.voice;
+    hasPacks_ = spec.packs;
+    hasContent_ = hasVoice_ || hasPacks_;
 }
 
 void App::Start() {
@@ -856,7 +859,7 @@ void App::UpdateVoice() {
     bool const haveGame = gameOk_ && !status_.root.empty();
     voice::State state;
     if (haveGame) {
-        state = voice::ReadState(install::Layout{status_.root});
+        state = voice::ReadState(CurrentLayout());
         if (!voiceChoicesRead_) {
             // What's installed decides the choices the first time; the player's ticks after that.
             voiceChoicesRead_ = true;
@@ -1130,8 +1133,8 @@ void App::Act(std::string const& name, std::string const& arg) {
         }
         return;
     }
-    if (!hasContent_ && (name.rfind("voice_", 0) == 0 || name.rfind("pack_", 0) == 0 || name.rfind("mem_", 0) == 0)) {
-        return;  // the voice orders and the texture packs are Mass Effect 1's
+    if ((!hasVoice_ && name.rfind("voice_", 0) == 0) || (!hasPacks_ && (name.rfind("pack_", 0) == 0 || name.rfind("mem_", 0) == 0))) {
+        return;  // the texture packs are Mass Effect 1's; the voice orders every game's whose release has them
     }
     if (name == "browse") {
         if (!host_.pickFolder) {
@@ -1390,7 +1393,7 @@ void App::Act(std::string const& name, std::string const& arg) {
             return;
         }
         namespace voice = install::voice;
-        install::Layout const voiceLayout{status_.root};
+        install::Layout const voiceLayout = CurrentLayout();
         voice::Choices const choices{voiceSmall_, voiceMedium_, voiceLlm_};
         voice::ModelSource const model = voice::ReadModelSource(options_.exe.parent_path() / L"MEVR-Setup.ini");
         std::optional<install::Payload> const payload = payload_;
@@ -1426,10 +1429,10 @@ void App::Act(std::string const& name, std::string const& arg) {
         if (!gameOk_ || waiting_) {
             return;
         }
-        install::Layout const voiceLayout{status_.root};
+        install::Layout const voiceLayout = CurrentLayout();
         Confirm("Remove the voice orders?",
             "Takes the downloaded voice files out of the game's ASI\\voice folder (the recognizer, its models, the model tier). The mod "
-            "keeps working without them: it logs \"voice off\" and the squad takes gesture orders as before. Install puts them back.",
+            "keeps working without them: it logs \"voice off\" and the squad takes its orders by hand as before. Install puts them back.",
             "Remove", true, [this, voiceLayout] {
                 RunJob("Removing the voice orders", [this, voiceLayout] { Apply(install::voice::Remove(voiceLayout)); });
             });
@@ -1437,7 +1440,7 @@ void App::Act(std::string const& name, std::string const& arg) {
         if (!gameOk_) {
             return;
         }
-        install::Layout const voiceLayout{status_.root};
+        install::Layout const voiceLayout = CurrentLayout();
         RunJob("Checking the voice files", [this, voiceLayout] { Apply(install::voice::Check(voiceLayout, true)); });
     } else if (name == "mem_page") {
         if (host_.openUrl) {

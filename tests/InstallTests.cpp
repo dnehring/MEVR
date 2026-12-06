@@ -1653,8 +1653,16 @@ void TestVoice() {
     // ---- The catalogue: tools/fetch-voice.ps1's files, where tools/deploy-asi.ps1 puts them.
     std::vector<voice::Part> const& parts = voice::Catalogue();
     ICHECK(parts.size() == 6 && parts.front().id == "recognizer" && parts.back().id == "llm-model");
-    ICHECK(std::string(voice::kDir) == std::string(paths::kAsi) + "/voice");
-    ICHECK(std::string(voice::kDll) == std::string(voice::kDir) + "/MEVR-Voice.dll");
+    {
+        // Each game's own ASI\voice; Mass Effect 1's paths as they were before the sequels had voice orders.
+        Layout const le1{fs::path(L"R")};
+        Layout const le2{fs::path(L"R"), GameId::LE2};
+        Layout const le3{fs::path(L"R"), GameId::LE3};
+        ICHECK(voice::Dir(le1) == std::string(paths::kAsi) + "/voice" && voice::Dir(le1) == "Game/ME1/Binaries/Win64/ASI/voice");
+        ICHECK(voice::Dll(le1) == "Game/ME1/Binaries/Win64/ASI/voice/MEVR-Voice.dll" && under(voice::Dll(le1), voice::Dir(le1)));
+        ICHECK(voice::Dll(le2) == "Game/ME2/Binaries/Win64/ASI/voice/MEVR-Voice.dll");
+        ICHECK(voice::Target(le3, voice::kLlmModel) == "Game/ME3/Binaries/Win64/ASI/voice/llm/model.gguf");
+    }
     ICHECK(std::string(voice::kLlmModel) == std::string(voice::kLlmDir) + "/model.gguf");  // plugin/VoiceModel's default
     std::vector<std::string> targets;
     for (voice::Part const& p : parts) {
@@ -1667,7 +1675,8 @@ void TestVoice() {
             ICHECK(!s.files.empty());
             ICHECK((s.archive == voice::Archive::None) == (s.files.size() == 1 && s.files[0].member.empty()));
             for (voice::FileSpec const& f : s.files) {
-                ICHECK(under(f.target, voice::kDir));
+                // Relative to ASI\voice: no game root, no climbing out.
+                ICHECK(!f.target.empty() && f.target.rfind("Game/", 0) != 0 && f.target.front() != '/' && f.target.find("..") == std::string::npos);
                 ICHECK(f.size > 0);
                 ICHECK(f.sha256.empty() || hex64(f.sha256));
                 ICHECK(std::find(targets.begin(), targets.end(), f.target) == targets.end());  // one part per file
@@ -1693,7 +1702,7 @@ void TestVoice() {
     for (char const* f : {"llama.dll", "ggml.dll", "ggml-base.dll", "libomp.dll", "ggml-cpu-x64.dll", "ggml-cpu-haswell.dll"}) {
         ICHECK(has(std::string(voice::kLlmDir) + "/" + f));
     }
-    ICHECK(!has(voice::kDll));  // ours ships in the release, never downloaded
+    ICHECK(!has(voice::kDllName));  // ours ships in the release, never downloaded
 
     // ---- The choices.
     ICHECK((voice::PartsFor({}) == std::vector<std::string>{"recognizer", "models-tiny", "llm-runtime", "llm-model"}));
@@ -1770,16 +1779,16 @@ void TestVoice() {
     Write(layout.Win64() / L"MassEffect1.exe", "exe");
     Write(layout.Win64() / L"bink2w64.dll", "RAD original");
     fs::path const downloads = base / L"downloads";
-    std::string const tiny = std::string(voice::kModelsDir) + "/tiny-streaming-en/encoder.ort";
-    std::string const config = std::string(voice::kModelsDir) + "/tiny-streaming-en/streaming_config.json";
-    std::string const gguf = voice::kLlmModel;
+    std::string const tiny = voice::Target(layout, std::string(voice::kModelsDir) + "/tiny-streaming-en/encoder.ort");
+    std::string const config = voice::Target(layout, std::string(voice::kModelsDir) + "/tiny-streaming-en/streaming_config.json");
+    std::string const gguf = voice::Target(layout, voice::kLlmModel);
     Write(layout.Full(gguf), "a model the player put there");  // replaced, put back by Remove
     {
         Transaction tx(layout);
         ICHECK(tx.Load() && !tx.Exists());
         ICHECK(!voice::ReadState(layout).dll);
         Write(base / L"MEVR-Voice.dll", "our recognizer interface");
-        ICHECK(tx.CopyIn(base / L"MEVR-Voice.dll", voice::kDll));  // the mod's own
+        ICHECK(tx.CopyIn(base / L"MEVR-Voice.dll", voice::Dll(layout)));  // the mod's own
         Write(downloads / L"encoder.ort", "encoder bytes");
         Write(downloads / L"streaming_config.json", "{}");
         Write(downloads / L"model.gguf", "fine-tuned");
@@ -1798,12 +1807,12 @@ void TestVoice() {
         ICHECK(e != nullptr && e->action == "added" && e->content == "voice/models-tiny" && e->size == 13 && e->sha256 == Sha256("encoder bytes"));
         FileEntry const* m = tx.Data().Find(gguf);
         ICHECK(m != nullptr && m->action == "replaced" && !m->backup.empty() && m->content == "voice/llm-model");
-        FileEntry const* dll = tx.Data().Find(voice::kDll);
+        FileEntry const* dll = tx.Data().Find(voice::Dll(layout));
         ICHECK(dll != nullptr && dll->content.empty());
         // The manifest's JSON keeps them.
         auto const again = Manifest::FromJson(tx.Data().ToJson());
         ICHECK(again && again->Find(tiny) && again->Find(tiny)->content == "voice/models-tiny" && again->Find(tiny)->size == 13);
-        ICHECK(again && again->Find(voice::kDll) && again->Find(voice::kDll)->content.empty());
+        ICHECK(again && again->Find(voice::Dll(layout)) && again->Find(voice::Dll(layout))->content.empty());
         ICHECK(tx.VerifyContent("voice", false).empty() && tx.VerifyContent("voice", true).empty());
         ICHECK(tx.VerifyContent("voice/models-tiny", true).empty() && tx.VerifyContent("voi", false).empty());
     }
@@ -1824,10 +1833,10 @@ void TestVoice() {
     ICHECK(voice::ReadState(layout).damaged.size() == 1);
     Outcome const checked = voice::Check(layout, true);
     ICHECK(!checked.ok && checked.errors.size() == 2);
-    Write(layout.Full(voice::kDll), "tampered");
+    Write(layout.Full(voice::Dll(layout)), "tampered");
     {
         Transaction tx(layout);
-        ICHECK(tx.Load() && (tx.Verify() == std::vector<std::string>{voice::kDll}));  // the mod's own file: Repair's
+        ICHECK(tx.Load() && (tx.Verify() == std::vector<std::string>{voice::Dll(layout)}));  // the mod's own file: Repair's
     }
     // Remove: the downloads go (the player's own model back), MEVR-Voice.dll and ASI\voice stay, the folders we made go.
     {
@@ -1839,20 +1848,20 @@ void TestVoice() {
     ICHECK(voice::ReadState(layout).recorded);
     Outcome const removed = voice::Remove(layout);
     ICHECK(removed.ok);
-    ICHECK(!fs::exists(layout.Full(tiny)) && !fs::exists(layout.Full(std::string(voice::kModelsDir))));
+    ICHECK(!fs::exists(layout.Full(tiny)) && !fs::exists(layout.Full(voice::Target(layout, voice::kModelsDir))));
     ICHECK(Read(layout.Full(gguf)) == "a model the player put there");
-    ICHECK(fs::exists(layout.Full(voice::kDll)) && fs::is_directory(layout.Full(voice::kDir)));
+    ICHECK(fs::exists(layout.Full(voice::Dll(layout))) && fs::is_directory(layout.Full(voice::Dir(layout))));
     st = voice::ReadState(layout);
     ICHECK(st.parts.empty() && !st.recorded && st.dll);
     {
         Transaction tx(layout);
-        ICHECK(tx.Load() && tx.Data().Find(voice::kDll) != nullptr && tx.Data().Find(tiny) == nullptr && tx.Data().Find(gguf) == nullptr);
+        ICHECK(tx.Load() && tx.Data().Find(voice::Dll(layout)) != nullptr && tx.Data().Find(tiny) == nullptr && tx.Data().Find(gguf) == nullptr);
         // Placed again, then the whole uninstall takes the downloads, the DLL and the folders.
         Write(downloads / L"encoder.ort", "encoder bytes");
         ICHECK(tx.PlaceIn(downloads / L"encoder.ort", tiny, Sha256("encoder bytes"), voice::ContentTag("models-tiny")));
         ICHECK(tx.Uninstall(false));
     }
-    ICHECK(!fs::exists(layout.Full(tiny)) && !fs::exists(layout.Full(voice::kDll)) && !fs::exists(layout.Full(std::string(voice::kModelsDir))));
+    ICHECK(!fs::exists(layout.Full(tiny)) && !fs::exists(layout.Full(voice::Dll(layout))) && !fs::exists(layout.Full(voice::Target(layout, voice::kModelsDir))));
     ICHECK(Read(layout.Full(gguf)) == "a model the player put there");  // never ours: it and its folders stay
 
     // Install's refusals before any download: no MEVR-Voice.dll and no payload to take it from.
@@ -1880,11 +1889,11 @@ void TestVoice() {
     options.gameSettings = false;
     Outcome const in = Install(layout, payload, options);
     ICHECK(in.ok);
-    ICHECK(Read(layout.Full(voice::kDll)) == "release recognizer interface");
-    fs::remove(layout.Full(voice::kDll), ec);
-    ICHECK((ReadStatus(root, "Folder").needsRepair == std::vector<std::string>{voice::kDll}));
-    ICHECK(Ok(Repair(layout, payload)) && Read(layout.Full(voice::kDll)) == "release recognizer interface");
-    ICHECK(Ok(Uninstall(layout, false, {})) && !fs::exists(layout.Full(voice::kDir)));
+    ICHECK(Read(layout.Full(voice::Dll(layout))) == "release recognizer interface");
+    fs::remove(layout.Full(voice::Dll(layout)), ec);
+    ICHECK((ReadStatus(root, "Folder").needsRepair == std::vector<std::string>{voice::Dll(layout)}));
+    ICHECK(Ok(Repair(layout, payload)) && Read(layout.Full(voice::Dll(layout))) == "release recognizer interface");
+    ICHECK(Ok(Uninstall(layout, false, {})) && !fs::exists(layout.Full(voice::Dir(layout))));
     fs::remove_all(base, ec);
 }
 
@@ -2016,7 +2025,8 @@ void TestGames() {
     ICHECK(Spec(GameId::LE1).number == 1 && Spec(GameId::LE2).number == 2 && Spec(GameId::LE3).number == 3);
     ICHECK(std::string(Spec(GameId::LE2).key) == "LE2" && std::string(Spec(GameId::LE3).exe) == "MassEffect3.exe");
     ICHECK(Spec(GameId::LE1).cockpit && Spec(GameId::LE1).voice && Spec(GameId::LE1).audio && Spec(GameId::LE1).packs && Spec(GameId::LE1).stereoTarget);
-    ICHECK(!Spec(GameId::LE2).cockpit && !Spec(GameId::LE2).voice && !Spec(GameId::LE3).audio && !Spec(GameId::LE3).packs && !Spec(GameId::LE2).stereoTarget);
+    ICHECK(!Spec(GameId::LE2).cockpit && !Spec(GameId::LE3).audio && !Spec(GameId::LE3).packs && !Spec(GameId::LE2).stereoTarget);
+    ICHECK(Spec(GameId::LE2).voice && Spec(GameId::LE3).voice);  // every game's host loads ASI\voice (plugin/Voice)
     ICHECK(ParseGame("LE2") == GameId::LE2 && ParseGame("le3") == GameId::LE3 && ParseGame("ME1") == GameId::LE1 && ParseGame(" 2 ") == GameId::LE2);
     ICHECK(ParseGame("Mass Effect 3") == GameId::LE3 && !ParseGame("LE4") && !ParseGame("") && !ParseGame("ME"));
     ICHECK((ParseGameList("LE3, le1") == std::array<bool, 3>{true, false, true}) && (ParseGameList("nothing") == std::array<bool, 3>{}));
@@ -2186,8 +2196,10 @@ void TestGames() {
         ICHECK(s.installed && s.gameSettings && !s.pendingSettings && !s.eyeSizeAtFirstStart && s.needsRepair.empty() && s.loader == "other");
         ICHECK(Read(layout.Full(p.modAsi)) == std::string("ASI ") + std::to_string(spec.number));
         ICHECK(fs::exists(layout.Asi() / L"fonts" / L"A.ttf") && fs::exists(layout.Asi() / L"menu" / L"main.rml"));
-        // Mass Effect 1's extras stay Mass Effect 1's.
-        ICHECK(!fs::exists(layout.Asi() / L"cockpit") && !fs::exists(layout.Asi() / L"audio") && !fs::exists(layout.Asi() / L"voice"));
+        // Mass Effect 1's extras stay Mass Effect 1's; the voice orders' DLL is every game's, in its own ASI\voice.
+        ICHECK(!fs::exists(layout.Asi() / L"cockpit") && !fs::exists(layout.Asi() / L"audio"));
+        ICHECK(voice::Dll(layout) == p.asi + "/voice/MEVR-Voice.dll" && Read(layout.Full(voice::Dll(layout))) == "voice");
+        ICHECK(voice::ReadState(layout).dll && voice::ReadState(layout).parts.empty());
         ICHECK(!fs::exists(Layout{root}.Asi()) && !fs::exists(root / L"Game" / L"ME1" / L"BioGame" / L"CookedPCConsole"));
         ICHECK(Read(layout.Full(p.steamAppId)) == "1328670");
         Transaction tx(layout);
@@ -2215,8 +2227,14 @@ void TestGames() {
         // The settings back and on again.
         ICHECK(Ok(RestoreSettings(layout)) && Read(layout.Full(p.gamerSettings)) == gamer && !ReadStatus(root, "Folder", game).gameSettings);
         ICHECK(Ok(ApplySettings(layout, choices)) && ReadStatus(root, "Folder", game).gameSettings);
-        // The voice orders and the texture packs are Mass Effect 1's: refused for a sequel, nothing written.
-        ICHECK(!voice::Remove(layout).ok && !InstallPack(layout, "alot", payloadDir / L"LE1MEVR.asi", {}, nullptr).ok);
+        // The texture packs are Mass Effect 1's: refused for a sequel, nothing written. The voice orders' Remove works on the
+        // sequel's own ASI\voice (nothing downloaded yet: the DLL stays, it's the mod's).
+        ICHECK(!InstallPack(layout, "alot", payloadDir / L"LE1MEVR.asi", {}, nullptr).ok);
+        ICHECK(voice::Remove(layout).ok && fs::exists(layout.Full(voice::Dll(layout))));
+        // The DLL goes missing: Repair puts it back from the release.
+        fs::remove(layout.Full(voice::Dll(layout)), ec);
+        ICHECK((ReadStatus(root, "Folder", game).needsRepair == std::vector<std::string>{voice::Dll(layout)}));
+        ICHECK(Ok(Repair(layout, payload)) && Read(layout.Full(voice::Dll(layout))) == "voice");
     }
     ICHECK((InstalledGames(root) == std::vector<GameId>{GameId::LE2, GameId::LE3}) && (InstalledGames(root, GameId::LE2) == std::vector<GameId>{GameId::LE3}));
     ICHECK(!ReadStatus(root, "Folder").installed && !ReadStatus(root, "Folder").hasRecord);  // Mass Effect 1: nothing

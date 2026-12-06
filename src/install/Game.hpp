@@ -40,7 +40,7 @@ struct GameSpec {
     bool foliageRadius;          // GamerSettings.ini FoliageDrawRadiusMultiplier=0.5 (LE1 sets it in BIOEngine.ini instead)
     // What the release carries for this game besides the ASI, the loader, the fonts and the menu.
     bool cockpit;                // the Mako's cockpit package and its TOC entry
-    bool voice;                  // MEVR-Voice.dll and the voice orders' downloads
+    bool voice;                  // MEVR-Voice.dll and the voice orders' downloads, in this game's ASI\voice (all three games)
     bool audio;                  // OpenAL Soft
     bool packs;                  // the texture packs' catalogue (Mass Effect Modder)
     // The sequels' renderer: the render size it writes into GamerSettings.ini when its ini has no [VR] RenderW/RenderH (LE3:

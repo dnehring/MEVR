@@ -26,13 +26,18 @@
 // host finds no models and logs "voice off"; nothing else changes.
 namespace mevr::install::voice {
 
-// Where the files go (relative to the game root, as the manifest's paths are).
-inline constexpr char kDir[] = "Game/ME1/Binaries/Win64/ASI/voice";
-inline constexpr char kDll[] = "Game/ME1/Binaries/Win64/ASI/voice/MEVR-Voice.dll";
-inline constexpr char kOnnxRuntime[] = "Game/ME1/Binaries/Win64/ASI/voice/onnxruntime.dll";
-inline constexpr char kModelsDir[] = "Game/ME1/Binaries/Win64/ASI/voice/models";
-inline constexpr char kLlmDir[] = "Game/ME1/Binaries/Win64/ASI/voice/llm";
-inline constexpr char kLlmModel[] = "Game/ME1/Binaries/Win64/ASI/voice/llm/model.gguf";
+// Where the files go: the chosen game's ASI\voice, where every game's host looks (plugin/Voice, plugin/VoiceModel). These
+// are relative to that folder, as the catalogue's targets (FileSpec::target) are; Target() makes one relative to the game
+// root, as the manifest's paths are ("Game/ME2/Binaries/Win64/ASI/voice/models/..."). Mass Effect 1's come out as they were
+// before the sequels had voice orders, so its install records stay valid.
+inline constexpr char kDllName[] = "MEVR-Voice.dll";
+inline constexpr char kOnnxRuntime[] = "onnxruntime.dll";
+inline constexpr char kModelsDir[] = "models";
+inline constexpr char kLlmDir[] = "llm";
+inline constexpr char kLlmModel[] = "llm/model.gguf";
+std::string Dir(Layout const& layout);                                  // "Game/MEn/Binaries/Win64/ASI/voice"
+std::string Target(Layout const& layout, std::string_view inVoiceDir);  // Dir(layout) + "/" + inVoiceDir
+std::string Dll(Layout const& layout);                                  // Target(layout, kDllName)
 // The manifest's content tag for all of it ("voice/recognizer", ...) and its line in `packs` (the in-game menu's Display >
 // Optional content lists the names there).
 inline constexpr char kContent[] = "voice";
@@ -52,7 +57,7 @@ enum class Archive {
 // One file a part puts in the game.
 struct FileSpec {
     std::string member;  // its path inside the archive ("" for a plain download)
-    std::string target;  // relative to the game root
+    std::string target;  // relative to the game's ASI\voice (Target() puts it under the chosen game)
     std::uint64_t size = 0;
     std::string sha256;  // lower-case hex; "" not pinned (computed when it's placed; the archive's own sum is)
 };

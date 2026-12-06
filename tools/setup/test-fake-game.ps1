@@ -552,7 +552,14 @@ function Test-Sequel([string]$game) {
     $record = Get-Content -Raw (Join-Path $w 'ASI\MEVR-install.json') | ConvertFrom-Json
     Check ($record.game -eq $game -and $record.loader -eq 'mevr' -and $record.gameSettings) "${game}: its own install record (game, loader, settings applied)"
     Check (-not (Test-Path (Join-Path $root 'Game\ME1\Binaries\Win64\ASI'))) "${game}: nothing in Mass Effect 1's folder"
-    Check (-not (Test-Path (Join-Path $w 'ASI\cockpit')) -and -not (Test-Path (Join-Path $w 'ASI\voice')) -and -not (Test-Path (Join-Path $w 'ASI\audio'))) "${game}: no cockpit, voice or OpenAL Soft (Mass Effect 1's)"
+    Check (-not (Test-Path (Join-Path $w 'ASI\cockpit')) -and -not (Test-Path (Join-Path $w 'ASI\audio'))) "${game}: no cockpit or OpenAL Soft (Mass Effect 1's)"
+    if ($withVoice) {
+        # The voice orders are every game's: the release's MEVR-Voice.dll in this game's own ASI\voice.
+        Check ((Get-FileHash (Join-Path $w 'ASI\voice\MEVR-Voice.dll')).Hash -eq (Get-FileHash (Join-Path $Payload 'voice\MEVR-Voice.dll')).Hash) "${game}: the voice orders' MEVR-Voice.dll in its own ASI\voice"
+        Check ((Run-Setup @('--check-voice')) -eq 0) "${game}: --check-voice on its own folder"
+    } else {
+        Check (-not (Test-Path (Join-Path $w 'ASI\voice'))) "${game}: no ASI\voice (no MEVR-Voice.dll in the payload)"
+    }
     Check ((Get-Content -Raw (Join-Path $w 'steam_appid.txt')) -eq '1328670') "${game}: steam_appid.txt"
     $sequelToc = Join-Path $root "Game\ME$n\BioGame\PCConsoleTOC.bin"
     $sequelTocGame = Join-Path $scratch "toc-$game.bin"
