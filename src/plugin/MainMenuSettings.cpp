@@ -789,6 +789,8 @@ void Settings::Read(menu::Values& v) {
     v.texts["chip_controllers"] = controllers.empty() ? std::string("No controllers yet") : controllers;
     v.texts["chip_calibrated"] = cal.calibrated ? "Calibrated" : "Not calibrated";
     v.texts["save_msg"] = saveFailed_ ? "Can't save settings: the game's ASI folder is read-only" : "";
+    // A newer release than this build, as MEVR Setup's last check found it (the game itself never goes online).
+    v.texts["update_msg"] = setup_request::UpdateNoticeText(MEVR_VERSION);
     // Diagnostics > About: what a report needs (the log's attach line says the same).
 #if defined(MEVR_MONOLITHIC)
     v.texts["about_build"] = ms::AboutBuild(MEVR_VERSION, MEVR_GIT_COMMIT, false);

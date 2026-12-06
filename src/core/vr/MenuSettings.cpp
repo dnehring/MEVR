@@ -376,6 +376,7 @@ std::vector<Field> const& Schema() {
         {"tour_msg", Type::Text, 0, ""},
         // Status and per-machine texts (2026-10-26).
         {"save_msg", Type::Text, 0, ""},            // the top bar: the settings file couldn't be written
+        {"update_msg", Type::Text, 0, ""},          // the rail and About: a newer release (MEVR Setup's update-check.json)
         {"throwables_note", Type::Text, 0, ""},     // grenades and melee set apart in the file
         {"recenter_key_desc", Type::Text, 0, "R on the keyboard recenters (the right stick's double-click works either way)"},
         {"classic_desc", Type::Text, 0, "The original MELE-VR settings menu, with expert settings these pages don't have (also: Ctrl + "

@@ -64,6 +64,8 @@
 		</div>
 		<!-- A failed write of the settings file (a read-only ASI folder): nothing the menu changes is kept. -->
 		<div class="note" data-if="save_msg != ''">{{save_msg}}</div>
+		<!-- MEVR Setup's last update check found a newer release (core/UpdateNotice). -->
+		<div class="note" data-if="update_msg != ''">{{update_msg}}</div>
 	</div>
 
 	<div class="content" id="content">
@@ -773,6 +775,7 @@
 			<div class="group">
 				<div class="gtitle"><span>About</span><div class="gline"/></div>
 				<div class="hint">{{about_build}}</div>
+				<div class="note" data-if="update_msg != ''">{{update_msg}}</div>
 				<div class="hint">© 2026 ME VR Attempt contributors, Halcyon and Aeka0 · GPL-3.0, no warranty · source: github.com/dnehring/MEVR</div>
 				<div class="hint">Fan project, not affiliated with or endorsed by EA or BioWare. Mass Effect is a trademark of EA International (Studio and Publishing) Ltd.</div>
 			</div>

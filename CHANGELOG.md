@@ -7,6 +7,12 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **MEVR Setup checks for updates when it opens, and the game's menu tells you when one is out.** Setup used to look for a
+  newer release only when you pressed Check on its Welcome page. It now asks GitHub each time it opens and offers Download
+  and install right there. The in-game menu shows "MEVR x.y.z is out: quit the game and open MEVR Setup to update" (on the
+  left under the status chips, and in Diagnostics > About) while a newer release than the one you play exists. The game
+  itself never goes online: it reads what Setup last found. `checkOnStart = 0` in `MEVR-Setup.ini` turns the check on
+  opening off.
 - **MEVR Setup: voice orders for Mass Effect 2 and 3.** Setup's Optional content page offered the voice orders only for Mass
   Effect 1 and said they weren't available for the sequels, though the mod has them in all three games. Each game now gets the
   voice orders' DLL with the mod, and Optional content downloads the recognizer and its models into that game's own

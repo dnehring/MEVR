@@ -76,6 +76,7 @@ struct Options {
     bool request = false;                           // --request: the in-game menu asked for optional content
     unsigned long waitPid = 0;                      // --wait-pid: the game is still closing
     std::string repo;                               // the update check's repository (MEVR-Setup.ini)
+    bool checkOnStart = false;                      // check it when the window opens (MEVR-Setup.ini [Update] checkOnStart)
     bool finishUpdate = false;                      // downloaded installer: apply once the old setup exits
 };
 
@@ -110,6 +111,8 @@ private:
     void Confirm(std::string title, std::string text, std::string button, bool danger, std::function<void()> action);
     void RunJob(std::string title, std::function<void()> job);
     void Post(std::string text, bool error = false);
+    // The Updates row from a check's answer (the one on opening, or the Check button's).
+    void ShowUpdate(install::updates::CheckResult const& result);
     void Progress(std::string text, int percent);
     void Apply(install::Outcome const& outcome);
     void SetGame(std::filesystem::path const& root, std::string const& source);
@@ -174,6 +177,12 @@ private:
     bool updateAvailable_ = false;
     bool applyingUpdate_ = false;
     std::optional<install::updates::Release> updateRelease_;
+    // The check on opening, on a detached thread that owns a share of this: `result` is the thread's until `done`.
+    struct StartCheck {
+        std::atomic<bool> done{false};
+        install::updates::CheckResult result;
+    };
+    std::shared_ptr<StartCheck> startCheck_;
     bool upstreamFound_ = false, gamerReadOnly_ = false, removeLocal_ = false;
     std::string upstreamText_, localText_;
     bool sample_ = false;    // the preview's sample states: nothing is read from disk for them

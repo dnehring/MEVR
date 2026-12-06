@@ -249,6 +249,11 @@ std::string RepoSetting(fs::path const& exeDir) {
     return detect::Utf8(buffer);
 }
 
+// MEVR-Setup.ini [Update] checkOnStart = 0 turns off the check when the window opens (the Check button still works).
+bool CheckOnStartSetting(fs::path const& exeDir) {
+    return GetPrivateProfileIntW(L"Update", L"checkOnStart", 1, (exeDir / L"MEVR-Setup.ini").c_str()) != 0;
+}
+
 // ---- The offline preview ------------------------------------------------------------------------------------------
 int Preview(fs::path const& output, bool warp, mevr::setup::Options const& real, std::optional<fs::path> const& out) {
     fs::create_directories(output);
@@ -1262,6 +1267,8 @@ int RunWindow(mevr::setup::Options options) {
             PostMessageW(hwnd, WM_CLOSE, 0, 0);
         }
     };
+    // Only the real window checks for a newer release on opening (never the preview or a command line run).
+    options.checkOnStart = CheckOnStartSetting(exeDir);
     mevr::setup::App app(options, host);
     if (!app.Bind(ui.Context()) || !ui.LoadDocument()) {
         MessageBoxW(hwnd, L"The interface's document didn't load.", L"MEVR Setup", MB_ICONERROR);

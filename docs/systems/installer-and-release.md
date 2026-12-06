@@ -40,6 +40,15 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   sequels): MEVR-Voice.dll goes in with the mod and the downloads into the chosen game's `ASI\voice` (`install/Voice`:
   catalogue targets relative to it, `voice::Target` / `Dir` / `Dll` put them under the game; ME1's paths unchanged). In game, Display > Optional content
   writes `%LOCALAPPDATA%\MEVR\setup.request`; the host's ExitProcess hook starts `ASI\MEVR-Setup.exe --request`.
+  **Updates** (2026-12-05, the owner): the window asks GitHub's latest release each time it opens (`MEVR-Setup.ini` `[Update]
+  checkOnStart = 1`, the default; 0 leaves only the Welcome page's Check button), on a detached thread that touches only its own
+  state (`App::StartCheck`; never the preview or a command-line run), and shows it on the Welcome page's Updates row with
+  Download and install (`install/Updates` `Prepare` / `Apply`, the downloaded installer finishing after this one exits). Every
+  check that got an answer writes `%LOCALAPPDATA%\MEVR\update-check.json` (`core/UpdateNotice`: checked, latest, page); the
+  host's `setup_request::UpdateNoticeText` reads it (every 10 s) and the menu's `update_msg` shows "MEVR x.y.z is out: quit the
+  game and open MEVR Setup to update" under the rail's chips and in Diagnostics > About while that release is newer than the
+  running build (`update_notice::MenuLine`, the one version comparison `updates::CompareVersions` uses too). The game never
+  goes online.
   Test only on a fake game: `tools/setup/test-fake-game.ps1` (`scratch\fakegame`; the unit tests ask
   `detect::SetGameRunningProbeForTests`, never the machine's processes, so another session's game can't refuse their installs); pages offline:
   `MEVR-Setup.exe --preview <folder>`. Release: `tools/package-release.ps1 [-Zip]` into `dist\` (local only; it copies

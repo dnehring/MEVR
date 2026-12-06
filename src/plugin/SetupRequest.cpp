@@ -3,6 +3,7 @@
 
 #include "core/Json.hpp"
 #include "core/Log.hpp"
+#include "core/UpdateNotice.hpp"
 
 #include <Windows.h>
 
@@ -82,6 +83,28 @@ std::string InstalledPacksText() {
         gText = names;
     }
     return gText;
+}
+
+std::string UpdateNoticeText(std::string const& running) {
+    static std::mutex mutex;
+    static std::string text;
+    static ULONGLONG nextRead = 0;
+    std::lock_guard const lock(mutex);
+    ULONGLONG const now = GetTickCount64();
+    if (now < nextRead) {
+        return text;
+    }
+    nextRead = now + 10000;
+    text.clear();
+    std::ifstream in(RequestFile().parent_path() / update_notice::kFileName, std::ios::binary);
+    if (in) {
+        std::ostringstream s;
+        s << in.rdbuf();
+        if (auto const notice = update_notice::Read(s.str())) {
+            text = update_notice::MenuLine(*notice, running);
+        }
+    }
+    return text;
 }
 
 bool EyeSizeAtFirstStart() {

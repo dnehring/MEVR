@@ -3,6 +3,7 @@
 
 #include "XrProbe.hpp"
 #include "core/Json.hpp"
+#include "core/UpdateNotice.hpp"
 #include "install/Bodies.hpp"
 #include "install/CharacterTextures.hpp"
 #include "install/GameSettings.hpp"
@@ -35,6 +36,26 @@ namespace packs = install::packs;
 
 std::string OnOff(bool on) {
     return on ? "On" : "Off";
+}
+
+// The game's menu reads what the check found (core/UpdateNotice): %LOCALAPPDATA%\MEVR\update-check.json. A check that
+// got no answer (offline, GitHub's quota) leaves the last one in place.
+void RecordUpdateCheck(install::updates::CheckResult const& result) {
+    using State = install::updates::CheckResult::State;
+    if (result.state != State::Newer && result.state != State::Latest && result.state != State::NoRelease) {
+        return;
+    }
+    fs::path const local = install::LocalDataDir();
+    if (local.empty()) {
+        return;
+    }
+    update_notice::Notice notice;
+    notice.checked = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    notice.latest = result.state == State::NoRelease ? std::string() : result.tag;
+    notice.page = result.page;
+    std::error_code ec;
+    fs::create_directories(local, ec);
+    install::WriteFileAtomic(local / update_notice::kFileName, update_notice::Write(notice));
 }
 
 // The in-game menu's key: menuKey = 220 (VK_OEM_5) in every MELEVR.ini slot (install/Ini FixHalcyonIni).
@@ -375,6 +396,21 @@ void App::Start() {
     updateEnabled_ = !install::updates::LatestReleaseApi(options_.repo).empty();
     updateText_ = updateEnabled_ ? "Check for a newer release. Download and install updates here while keeping your settings."
                              : "No release page set yet (MEVR-Setup.ini, [Update] repo).";
+    // The check on opening (MEVR-Setup.ini [Update] checkOnStart, on by default): one request to GitHub on its own thread,
+    // shown on the Welcome page's Updates row when it answers (Tick). Not while a downloaded update waits to install.
+    if (updateEnabled_ && options_.checkOnStart && !options_.finishUpdate) {
+        updateText_ = "Checking for a newer release...";
+        auto check = std::make_shared<StartCheck>();
+        startCheck_ = check;
+        std::string const repo = options_.repo;
+        std::string const mine = status_.installedVersion.empty() ? install::updates::kVersion : status_.installedVersion;
+        // Detached: it touches only its own state, so closing the window never waits on the network.
+        std::thread([check, repo, mine] {
+            check->result = install::updates::Check(repo, mine);
+            RecordUpdateCheck(check->result);
+            check->done.store(true, std::memory_order_release);
+        }).detach();
+    }
     if (options_.request) {
         // "Install after I quit" (plugin/SetupRequest): the game wrote the request and started us as it exited.
         page_ = "content";
@@ -953,6 +989,19 @@ void App::UpdatePacks() {
     }
 }
 
+void App::ShowUpdate(install::updates::CheckResult const& result) {
+    updateText_ = result.text;
+    updateUrl_ = result.page;
+    updateRelease_ = result.release;
+    updateAvailable_ = updateRelease_ && updateRelease_->package &&
+        (!updateRelease_->package->sha256.empty() || updateRelease_->checksums);
+    if (updateAvailable_) {
+        updateText_ += " Download " + install::http::SizeText(updateRelease_->package->size) + ". Your settings will be kept.";
+    } else if (updateRelease_) {
+        updateText_ += " Its verified update package isn't available yet. Check again later.";
+    }
+}
+
 void App::Post(std::string text, bool error) {
     std::lock_guard const lock(jobMutex_);
     jobLog_.push_back({std::move(text), error});
@@ -1026,6 +1075,12 @@ void App::Tick() {
         Act("finish_update",{});
     }
     bool changed = false;
+    // The check on opening answered; a check the player started meanwhile shows its own answer instead.
+    if (startCheck_ && startCheck_->done.load(std::memory_order_acquire) && !busy_) {
+        ShowUpdate(startCheck_->result);
+        startCheck_.reset();
+        changed = true;
+    }
     {
         std::lock_guard const lock(jobMutex_);
         if (jobChanged_) {
@@ -1301,25 +1356,16 @@ void App::Act(std::string const& name, std::string const& arg) {
         if (install::updates::LatestReleaseApi(options_.repo).empty()) {
             return;
         }
+        startCheck_.reset();  // this answer replaces the opening check's
         auto result = std::make_shared<install::updates::CheckResult>();
         std::string const repo = options_.repo;
         std::string const mine = status_.installedVersion.empty() ? install::updates::kVersion : status_.installedVersion;
         RunJob("Checking for updates", [this, repo, mine, result] {
             *result = install::updates::Check(repo,mine);
+            RecordUpdateCheck(*result);
             Post(result->text, result->state == install::updates::CheckResult::State::Failed);
         });
-        jobDone_ = [this, result] {
-            updateText_ = result->text;
-            updateUrl_ = result->page;
-            updateRelease_ = result->release;
-            updateAvailable_ = updateRelease_ && updateRelease_->package &&
-                (!updateRelease_->package->sha256.empty() || updateRelease_->checksums);
-            if (updateAvailable_) {
-                updateText_ += " Download " + install::http::SizeText(updateRelease_->package->size) + ". Your settings will be kept.";
-            } else if (updateRelease_) {
-                updateText_ += " Its verified update package isn't available yet. Check again later.";
-            }
-        };
+        jobDone_ = [this, result] { ShowUpdate(*result); };
     } else if (name == "install_update") {
         if (!gameOk_ || !installed_ || !updateAvailable_ || !updateRelease_ || !host_.updateInstaller) return;
         auto const release = *updateRelease_;

@@ -547,6 +547,7 @@ foreach ($name in $licences.Keys) {
     Copy-Item (Join-Path $repo $licences[$name]) (Join-Path $licenceDir $name)
 }
 $ini = "; MEVR Setup's settings.`r`n[Update]`r`n; The GitHub repository whose Releases the setup checks (https://github.com/OWNER/REPO turns the check off).`r`nrepo = https://github.com/dnehring/MEVR`r`n" +
+    "; Check it each time the window opens (the game's menu then says when a newer release is out); 0: only the Check button.`r`ncheckOnStart = 1`r`n" +
     "`r`n[Voice]`r`n; The voice orders' fine-tuned model (Optional content, research/33 section 14): the asset modelAsset of the release`r`n" +
     "; modelTag in [Update] repo (or modelRepo). modelUrl = https://... downloads that instead (checked against modelSha256 and`r`n" +
     "; modelSize when given). Until the release exists the setup installs the rest and says the model isn't published yet.`r`n" +

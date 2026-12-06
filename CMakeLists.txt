@@ -1285,6 +1285,7 @@ src/plugin/MainMenu.cpp src/plugin/MainMenu.hpp src/plugin/MainMenuSettings.cpp
                 src/core/vr/GuiEvents.cpp src/core/vr/GuiEvents.hpp
                 # Entry.cpp's ExitProcess hook asks it with the menu; nothing writes its request on ME2 yet (MEVR Setup, M7.2).
                 src/plugin/SetupRequest.cpp src/plugin/SetupRequest.hpp src/core/Json.cpp src/core/Json.hpp
+                src/core/UpdateNotice.cpp src/core/UpdateNotice.hpp  # the menu's new-version line (MEVR Setup's update-check.json)
                 # Report a problem and the crash offer (research/33 section 8, T52): the menu's Advanced > Diagnostics > Report
                 # starts the setup copy in this game's ASI folder, which writes the zip for the game it sits in.
                 src/plugin/ReportRequest.cpp src/plugin/ReportRequest.hpp src/install/ReportMarks.hpp
@@ -1516,6 +1517,7 @@ function(mevr_add_plugin game)
                 src/plugin/MainMenuSettings.hpp src/plugin/SetupRequest.cpp src/plugin/SetupRequest.hpp src/plugin/ReportRequest.cpp
                 src/plugin/ReportRequest.hpp src/plugin/SteamVrSmoothingRequest.cpp src/plugin/SteamVrSmoothingRequest.hpp
                 src/install/ReportMarks.hpp src/core/Json.cpp src/core/Json.hpp
+                src/core/UpdateNotice.cpp src/core/UpdateNotice.hpp
                 src/plugin/HeadsetTour.cpp src/plugin/HeadsetTour.hpp src/core/vr/HeadsetTour.cpp src/core/vr/HeadsetTour.hpp)
         endif ()
     endif ()
@@ -1618,6 +1620,8 @@ endif ()
 add_library(mevr-install STATIC
     src/core/Json.cpp
     src/core/Json.hpp
+    src/core/UpdateNotice.cpp
+    src/core/UpdateNotice.hpp
     src/core/Version.cpp
     src/core/Version.hpp
     src/install/Detect.cpp

@@ -11,6 +11,9 @@ namespace mevr::host::setup_request {
 
 // "ALOT for ME1, ..." or "None yet" (re-read at most every 2 s).
 std::string InstalledPacksText();
+// The menu's top-bar line when MEVR Setup's last update check (%LOCALAPPDATA%\MEVR\update-check.json, core/UpdateNotice)
+// found a release newer than `running`; "" otherwise. Re-read at most every 10 s; the game never goes online itself.
+std::string UpdateNoticeText(std::string const& running);
 // Reads the manifest's eyeSizeAtFirstStart flag, set by MEVR Setup's Automatic resolution. False without a manifest.
 bool EyeSizeAtFirstStart();
 // Writes the request. The message for the menu either way.

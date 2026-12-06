@@ -4,6 +4,7 @@
 // arguments, MEM's IPC lines, the update check's parsing. Called from tests/Main.cpp.
 
 #include "core/Json.hpp"
+#include "core/UpdateNotice.hpp"
 #include "core/vr/MenuSettings.hpp"
 #include "install/Bodies.hpp"
 #include "install/Detect.hpp"
@@ -784,6 +785,23 @@ void TestPacksAndUpdates() {
     ICHECK(u::CompareVersions("0.1", "0.1.0") == 0);
     ICHECK(u::CompareVersions("0.1.0-beta", "0.1.0") == 0);
     ICHECK(u::CompareVersions("0.9.9", "0.10.0") < 0);
+    {
+        // What Setup's check leaves for the game's menu (core/UpdateNotice): a line only for a release newer than the build.
+        namespace un = mevr::update_notice;
+        un::Notice n;
+        n.checked = 1764900000;
+        n.latest = "v0.6.0";
+        n.page = "https://github.com/dnehring/MEVR/releases/tag/v0.6.0";
+        auto const back = un::Read(un::Write(n));
+        ICHECK(back && back->checked == n.checked && back->latest == n.latest && back->page == n.page);
+        ICHECK(un::MenuLine(n, "0.5.2") == "MEVR 0.6.0 is out: quit the game and open MEVR Setup to update");
+        ICHECK(un::MenuLine(n, "0.6.0").empty());  // updated: the line goes without a new check
+        ICHECK(un::MenuLine(n, "0.7.0").empty());  // a build newer than the release (development)
+        n.latest.clear();
+        ICHECK(un::MenuLine(n, "0.5.2").empty());  // GitHub listed no release
+        ICHECK(!un::Read("not json") && !un::Read("[1, 2]"));
+        ICHECK(un::CompareVersions("v0.10.0", "0.9.9") > 0 && u::CompareVersions("v0.10.0", "0.9.9") > 0);
+    }
     ICHECK(mevr::install::http::SizeText(175500000) == "176 MB");
     ICHECK(mevr::install::http::SizeText(9700000000ull) == "9.7 GB");
     ICHECK(mevr::install::http::TimeText(600000000, 10000000.0) == "about 1 minute");
