@@ -57,6 +57,9 @@ ue3::FieldRef gNextNav{"Engine.NavigationPoint", "nextNavigationPoint", ue3::kEv
 constexpr char kPreciseName[] = "PrecisionMoveTo";
 ue3::FunctionRef gPrecise{"SFXGame.BioAiController.PrecisionMoveTo", ue3::kEveryGame};
 ue3::FunctionRef gStop{"SFXGame.BioPawn.StopMovement", ue3::kEveryGame};
+// The precise step is a latent native of the controller: the pawn's StopMovement leaves it walking (Wilson shot dead mid-walk in
+// Miranda's first meeting slid on along the floor to his place after his walk was ended, 2026-12-06); the latent move ends here.
+ue3::FunctionRef gStopLatent{"Engine.Controller.StopLatentExecution", ue3::kEveryGame};
 ue3::FunctionRef gSetDesiredSpeed{"Engine.Pawn.SetDesiredSpeed", ue3::kEveryGame};
 constexpr double kGoalNearUnits = 250.0;   // a navigation point this near the point (flat) is its goal
 constexpr double kGoalRiseUnits = 120.0;   // ... on the same floor
@@ -410,6 +413,7 @@ void End(Walk& w, char const* why, bool tearingDown) {
     // cleared, so the state's loop ends at its next step and the state pops (its PoppedState stops the pawn). The global
     // CancelAction is not called: its flag would outlive the move and cancel the AI's next action.
     bool cleared = false;
+    bool const precise = w.moveAction == nullptr;  // no goal: the precise step (PrecisionMoveTo), a latent move of the controller
     if (w.moveAction != nullptr && ue3::runtime::IsAlive(w.controller)) {
         for (ue3::FieldRef* f : {&gMoveGoal, &gMoveTarget}) {
             if (ue3::Object** const slot = f->In<ue3::Object*>(w.controller); slot != nullptr && *slot == w.moveAction) {
@@ -433,6 +437,13 @@ void End(Walk& w, char const* why, bool tearingDown) {
             ue3::Params p(ue3::runtime::Get(), stop);
             if (p.Valid()) ue3::runtime::Call(target, stop, p);
         }
+#if defined(MEVR_GAME_LE2)
+        if (ue3::Function* const latent = gStopLatent.Get(); precise && latent != nullptr && w.controller != nullptr &&
+            ue3::runtime::IsAlive(w.controller)) {
+            ue3::Params p(ue3::runtime::Get(), latent);
+            if (p.Valid()) ue3::runtime::Call(w.controller, latent, p);
+        }
+#endif
     }
 #endif
     log::Info("ai walk: {} {} ({})", ue3::runtime::IsAlive(w.pawn) ? ue3::runtime::FullName(w.pawn) : std::string("a gone pawn"),

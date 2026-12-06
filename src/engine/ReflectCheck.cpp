@@ -2886,6 +2886,7 @@ void CheckThespian() {
     PARAM(ABioAiController_execPrecisionMoveTo_Parms, "SFXGame.BioAiController.PrecisionMoveTo", vLoc);
     PARAM(ABioAiController_execPrecisionMoveTo_Parms, "SFXGame.BioAiController.PrecisionMoveTo", rRot);
     CheckFunction("SFXGame.BioPawn.StopMovement");
+    CheckFunction("Engine.Controller.StopLatentExecution");  // the precise step's latent move ended
     CheckFunction("Engine.Pawn.SetDesiredSpeed");
     CheckField("Engine.Actor", "oBioComponent", SDK_FIELD(AActor, oBioComponent));
     CheckField("SFXGame.BioEpicPawnBehavior", "m_nALLEnabled", SDK_FIELD(UBioEpicPawnBehavior, m_nALLEnabled));

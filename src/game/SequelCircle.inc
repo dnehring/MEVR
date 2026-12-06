@@ -244,6 +244,7 @@ struct CircleScene {
     std::string authoredKind, authoredWho;
     std::vector<ue3::Object*> facingYou;  // a group facing you: its people keep their places (ME1's)
     unsigned joined = 0, walked = 0, early = 0, still = 0, tooFar = 0, arrived = 0, stalled = 0, refused = 0;
+    unsigned fell = 0;              // walks ended because the walker fell (its head down at its place: shot dead mid-scene)
     unsigned squadWalked = 0, squadPlaced = 0, squadPutBack = 0, squadStayed = 0;
     unsigned inWay = 0, onToPlace = 0, aside = 0, leftInWay = 0;  // walks that ended in the way and what came of them (lane CIRC1)
     unsigned besideFallbacks = 0;   // squadmates walked beside the player after their ring walk stalled at once (lane FIX2)
@@ -658,6 +659,21 @@ void StepWalkers(ue3::Object* pawn, std::uint64_t now) {
             w.done = true;
             w.phase = "stalled";
             continue;
+        }
+        // A walker that falls (shot dead mid-scene) ends its walk where it lies: Wilson in Miranda's first meeting (the owner's report
+        // of 2026-12-06) was shot 5 s into his circle walk and the AI's walk slid his body 2.1 m along the floor to his place. Its head
+        // below the seated height (CanCircleWalk's 62 units) and under 20 units above its place: lying or on the way down, never seated.
+        if (auto const at = player::Location(w.actor); at) {
+            constexpr double kFallenHeadUnits = 20.0;
+            if (auto const head = HeadPoseOf(w.actor); head && head->at.z - at->z < kFallenHeadUnits) {
+                if (w.walk) ai_walk::End(*w.walk, "fell");
+                w.done = true;
+                w.phase = "fell";
+                ++gCircle.fell;
+                log::Info("conversation world: {}: {} fell {:.2f} m from its place (its head {:.2f} m above its place): the walk ends where "
+                          "it lies", w.kind, w.name, FlatUnits(*at, w.to) / 100.0, (head->at.z - at->z) / 100.0);
+                continue;
+            }
         }
         if (!w.walk) {
             if (now < w.startAtMs) continue;
@@ -1309,12 +1325,12 @@ void CircleEnd(char const* why) {
         w.done = true;
     }
     if (gCircle.circle.made || gCircle.squadWalked + gCircle.squadPlaced + gCircle.squadPutBack > 0) {
-        log::Info("conversation world: circle: conversation {} ({}): {} joined, {} walked ({} early), {} arrived, {} stalled, {} refused, "
-                  "{} took part where they were, {} too far; squad: {} put back, {} walked, {} placed under the dip, {} stayed; came to "
+        log::Info("conversation world: circle: conversation {} ({}): {} joined, {} walked ({} early), {} arrived, {} stalled, {} fell, "
+                  "{} refused, {} took part where they were, {} too far; squad: {} put back, {} walked, {} placed under the dip, {} stayed; came to "
                   "rest in the way {} (walked on to the place {}, stepped aside {}, left there {}); went round your eyes {}; "
                   "worldCircleClear {}; the squadmate you talk to stepped out of your clearance {} (worldSquadOwnerClear {})",
-            gCircle.serial, why, gCircle.joined, gCircle.walked, gCircle.early, gCircle.arrived, gCircle.stalled, gCircle.refused,
-            gCircle.still, gCircle.tooFar, gCircle.squadPutBack, gCircle.squadWalked, gCircle.squadPlaced, gCircle.squadStayed,
+            gCircle.serial, why, gCircle.joined, gCircle.walked, gCircle.early, gCircle.arrived, gCircle.stalled, gCircle.fell,
+            gCircle.refused, gCircle.still, gCircle.tooFar, gCircle.squadPutBack, gCircle.squadWalked, gCircle.squadPlaced, gCircle.squadStayed,
             gCircle.inWay, gCircle.onToPlace, gCircle.aside, gCircle.leftInWay, gCircle.detours, ClearOfWayWanted() ? "on" : "off",
             gCircle.ownerCleared, SquadOwnerClearWanted() ? "on" : "off");
     } else if (gCircle.authoredKept) {
