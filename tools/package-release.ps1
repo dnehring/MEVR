@@ -55,7 +55,8 @@
 #   with -Zip: dist\MEVR-<version>.zip, dist\MEVR-<version>-SHA256SUMS.txt and dist\MEVR-<version>-release-notes.md
 #     (.github/release-notes-template.md with this version's CHANGELOG.md entry): the three a GitHub release gets; and
 #     dist\MEVR-<version>-symbols.zip for the archive (its SHA-256 in dist\MEVR-<version>-symbols.sha256.txt).
-#   -SquadmateDownloads stages reviewed patch ZIPs in dist\squadmates-v1 for a separate prerelease, like voice-model-1.
+#   Reviewed shared squadmate ZIPs in dist\squadmates-v2 are picked up automatically for their separate prerelease.
+#   -SquadmateDownloads stages reviewed ZIPs from another folder, including legacy squadmates-v1 packs.
 #   -SquadmateAssetsOnly performs just that step without building or packaging the mod.
 #
 #   tools\package-release.ps1 [-Version 0.1.0] [-Tag v0.1.0] [-NoBuild] [-Zip] [-AllowDirty] [-SkipTests]
@@ -95,7 +96,7 @@ param(
     [string]$DlssBuild = '',
     # Prepared game folders (LE1, LE2, LE3) for the experimental Enhanced squadmates setting.
     [string]$EnhancedSquadmates = '',
-    # Reviewed MEVR-Squadmates-LE<n>.zip delta packs for the separate squadmates-v1 prerelease.
+    # Reviewed MEVR-Squadmates-LE<n>.zip delta packs for the separate squadmates prerelease.
     [string]$SquadmateDownloads = '',
     [switch]$SquadmateAssetsOnly,
     # The games the package carries and MEVR Setup offers. Mass Effect 1 always; a sequel only when named.
@@ -122,11 +123,26 @@ function Stop-Packaging([string]$Why) {
 $Games = @($Games | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToUpper() } | Where-Object { $_ })
 foreach ($g in $Games) { if ($g -notin 'LE1', 'LE2', 'LE3') { Stop-Packaging "-Games: LE1, LE2 or LE3, not '$g'" } }
 $sequels = @('LE2', 'LE3' | Where-Object { $Games -contains $_ })
-if ($SquadmateAssetsOnly -and -not $SquadmateDownloads) { Stop-Packaging '-SquadmateAssetsOnly requires -SquadmateDownloads' }
+$stagedSquadmates = $false
+$stageSquadmates = Join-Path $PSScriptRoot 'stage-squadmate-release.ps1'
 if ($SquadmateDownloads) {
-    & (Join-Path $PSScriptRoot 'stage-squadmate-release.ps1') -Archives $SquadmateDownloads -Games $Games
+    & $stageSquadmates -Archives $SquadmateDownloads -Games $Games
+    $stagedSquadmates = $true
+} else {
+    $sharedPacks = Join-Path $repo 'dist/squadmates-v2'
+    # These assets ship separately from the main ZIP and may cover more games than -Games.
+    $shareGames = @('LE1', 'LE2', 'LE3' | Where-Object {
+        Test-Path -LiteralPath (Join-Path $sharedPacks "MEVR-Squadmates-$_.zip") -PathType Leaf
+    })
+    if ($shareGames.Count) {
+        & $stageSquadmates -Archives $sharedPacks -Games $shareGames -RequireShared
+        $stagedSquadmates = $true
+    }
 }
-if ($SquadmateAssetsOnly) { return }
+if ($SquadmateAssetsOnly) {
+    if (-not $stagedSquadmates) { Stop-Packaging 'no archives in dist/squadmates-v2. Provide -SquadmateDownloads to stage archives from another folder.' }
+    return
+}
 $squadmateProfiles = @()
 if ($EnhancedSquadmates) {
     foreach ($game in $Games) {
@@ -553,7 +569,7 @@ $ini = "; MEVR Setup's settings.`r`n[Update]`r`n; The GitHub repository whose Re
     "; modelTag in [Update] repo (or modelRepo). modelUrl = https://... downloads that instead (checked against modelSha256 and`r`n" +
     "; modelSize when given). Until the release exists the setup installs the rest and says the model isn't published yet.`r`n" +
     ";modelTag = voice-model-1`r`n;modelAsset = model.gguf`r`n" +
-    "`r`n; Enhanced squadmates fetches MEVR-Squadmates-LE<n>.zip from the separate squadmates-v1 prerelease in [Update] repo.`r`n"
+    "`r`n; Enhanced squadmates fetches MEVR-Squadmates-LE<n>.zip from squadmates-v2 or squadmates-v1 in [Update] repo.`r`n"
 if ($sequels.Count -gt 0) {
     # The one switch that makes MEVR Setup offer a sequel (install/Game.hpp OfferedGames): without this key, Mass Effect 1 only.
     $ini += "`r`n[Setup]`r`n; The games this release offers besides Mass Effect 1 (their mods are in payload\).`r`ngames = $((@('LE1') + $sequels) -join ', ')`r`n"
@@ -592,8 +608,8 @@ Get-ChildItem -Recurse -File $dist | ForEach-Object {
 }
 Write-Output "Symbols: $symbols"
 $dlssAssets | ForEach-Object { Write-Output "Optional DLSS asset for release v${Version}: $_" }
-if (-not $SquadmateDownloads) {
-    Write-Output 'Optional squadmate downloads use the separate squadmates-v1 prerelease. To stage the ZIPs, run this script with -SquadmateDownloads and -SquadmateAssetsOnly.'
+if (-not $stagedSquadmates) {
+    Write-Output 'Optional squadmate downloads are staged separately. Use -SquadmateDownloads and -SquadmateAssetsOnly to stage reviewed archives.'
 }
 
 if ($Zip) {

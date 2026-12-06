@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import http.server
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from zipfile import ZipFile
 
 
 def toc(entries):
@@ -167,10 +169,61 @@ def exercise(exe, fake_game, workspace):
             assert package.read_bytes() == replacement
             run("--restore-character-textures")
             assert package.read_bytes() == original
+
+            # The newer format shares identical target data across game files.
+            cached = local / "MEVR/character-textures/LE1"
+            cached.rename(workspace / "downloaded-legacy")
+            second = cooked / "Second.pcc"
+            second.write_bytes(original)
+            second_entry = "BioGame\\CookedPCConsole\\Second.pcc"
+            base_two = toc([(entry, len(original)), (second_entry, len(original)), (independent, 100)])
+            table.write_bytes(base_two)
+            manifest.write_text(json.dumps(dict(settings, packages=[item, dict(item, package="CookedPCConsole/Second.pcc")])))
+            modern = workspace / "shared"
+            subprocess.run([sys.executable, builder, manifest, game, modern, "--shared"], check=True)
+            with ZipFile(modern / asset) as bundle:
+                readback = {name: bundle.read(name) for name in bundle.namelist()}
+            assert readback["shared.bin"] == replacement
+            modern_url = release_url.replace("v1", "v2")
+            modern_asset = asset_path.replace("v1", "v2")
+
+            def serve_modern(entries):
+                payload = BytesIO()
+                with ZipFile(payload, "w") as archive:
+                    for name, content in entries.items():
+                        archive.writestr(name, content)
+                data = payload.getvalue()
+                routes[modern_asset] = data
+                routes[modern_url] = json.dumps(dict(tag_name="squadmates-v2", assets=[
+                    dict(name=asset, size=len(data), digest="sha256:" + digest(data),
+                         browser_download_url="https:/" + modern_asset)])).encode()
+
+            serve_modern(readback | {"shared.bin": bytes(len(replacement))})
+            assert "damaged shared data" in run(*args, success=False)
+            assert not (cached / "manifest.json").exists()
+
+            # A valid archive digest does not license a recipe to read beyond the data.
+            bad = b"MEVRSH2\n" + struct.pack("<BII", 1, len(replacement), len(replacement))
+            corrupt = json.loads(readback["manifest.json"])
+            corrupt["packages"][1]["delta_sha256"] = digest(bad)
+            serve_modern(readback | {"manifest.json": json.dumps(corrupt).encode(), "01.delta": bad})
+            run(*args)
+            run("--enable-enhanced-squadmates", success=False)
+            assert package.read_bytes() == second.read_bytes() == original
+            assert table.read_bytes() == base_two
+            cached.rename(workspace / "downloaded-invalid")
+
+            serve_modern(readback)
+            assert "pack downloaded" in run(*args)
+            run("--enable-enhanced-squadmates")
+            assert package.read_bytes() == second.read_bytes() == replacement
+            run("--restore-character-textures")
+            assert package.read_bytes() == second.read_bytes() == original
+            assert table.read_bytes() == base_two
         finally:
             server.shutdown()
             thread.join()
-    print("Passed fresh download, SHA-256 rejection, delta application and restoration.")
+    print("Passed legacy and shared downloads, SHA-256 rejection, recipe bounds, application and restoration.")
 
 
 if __name__ == "__main__":

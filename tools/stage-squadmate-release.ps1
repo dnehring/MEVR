@@ -2,7 +2,8 @@
 # Validate and stage the extra squadmate assets without publishing them or rebuilding the mod.
 param(
     [Parameter(Mandatory = $true)][string]$Archives,
-    [Parameter(Mandatory = $true)][string[]]$Games
+    [Parameter(Mandatory = $true)][string[]]$Games,
+    [switch]$RequireShared
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,7 +31,7 @@ $review = foreach ($game in $gamesToStage) {
         $entries = @{}
         foreach ($entry in $archive.Entries) {
             $kind = ($entry.ExternalAttributes -shr 16) -band 0xF000
-            if ($entry.FullName -cnotmatch '^(manifest\.json|[0-9]{2,3}\.delta)$' -or
+            if ($entry.FullName -cnotmatch '^(manifest\.json|shared\.bin|[0-9]{2,3}\.delta)$' -or
                 $entries.ContainsKey($entry.FullName) -or ($kind -ne 0 -and $kind -ne 0x8000)) {
                 throw "$name has an invalid or duplicate entry"
             }
@@ -43,10 +44,22 @@ $review = foreach ($game in $gamesToStage) {
         try { $profile = $reader.ReadToEnd() | ConvertFrom-Json }
         finally { $reader.Dispose() }
         $records = @($profile.packages)
+        $shared = $entries.ContainsKey('shared.bin')
+        $releaseTag = if ($shared) { 'squadmates-v2' } else { 'squadmates-v1' }
+        $metadataEntries = if ($shared) { 2 } else { 1 }
         if ($profile.game -cne $game -or $profile.preview_only -ne $true -or $profile.staging_only -eq $true -or
-            -not $profile.packages -or $records.Count -gt 128 -or $entries.Count -ne ($records.Count + 1)) {
+            -not $profile.packages -or $records.Count -gt 128 -or $entries.Count -ne ($records.Count + $metadataEntries)) {
             throw "$name has an invalid gameplay manifest"
         }
+        if ($shared) {
+            if ($entries['shared.bin'].Length -gt 512MB -or $profile.shared_sha256 -notmatch '^[a-f0-9]{64}$') {
+                throw "$name has invalid shared data metadata"
+            }
+            $stream = $entries['shared.bin'].Open()
+            try { $hash = Get-SquadmateHash $stream }
+            finally { $stream.Dispose() }
+            if ($hash -ne $profile.shared_sha256) { throw "$name contains damaged shared data" }
+        } elseif ($profile.shared_sha256) { throw "$name is missing its shared data" }
         $patches = @{}
         $targets = @{}
         foreach ($record in $records) {
@@ -67,10 +80,13 @@ $review = foreach ($game in $gamesToStage) {
             $targets[$target] = $true
         }
     } finally { $archive.Dispose() }
-    [pscustomobject]@{ Name = $name; File = $file.FullName; SHA256 = Get-SquadmateFileHash $file.FullName }
+    [pscustomobject]@{ Name = $name; File = $file.FullName; SHA256 = Get-SquadmateFileHash $file.FullName; Tag = $releaseTag }
 }
 
-$tag = 'squadmates-v1'
+$tags = @($review | Select-Object -ExpandProperty Tag -Unique)
+if ($tags.Count -ne 1) { throw 'Stage each squadmate archive format separately' }
+$tag = $tags[0]
+if ($RequireShared -and $tag -ne 'squadmates-v2') { throw 'dist/squadmates-v2 must contain shared squadmate archives' }
 $output = Join-Path (Split-Path $PSScriptRoot -Parent) "dist/$tag"
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 foreach ($item in $review) {

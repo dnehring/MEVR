@@ -7,6 +7,7 @@ from ctypes import wintypes
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
+import re
 import struct
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -71,6 +72,47 @@ def segmented_delta(stock, candidate, build_delta):
     return result
 
 
+CHUNK_BOUNDARY = re.compile(rb'\xd6[\xa0-\xaf]')
+
+
+def chunks(data):
+    """Find byte boundaries that survive texture data moving within a cooked package."""
+    start = 0
+    while start < len(data):
+        limit = min(len(data), start + 64 * 1024)
+        mark = CHUNK_BOUNDARY.search(data, start + 2048, limit)
+        end = mark.start() if mark else limit
+        if len(data) - end < 2048:
+            end = len(data)
+        yield start, memoryview(data)[start:end]
+        start = end
+
+
+class SharedPackages:
+    def __init__(self):
+        self.data = bytearray()
+        self.offset_by_hash = {}
+
+    def recipe(self, stock, candidate):
+        old = {hashlib.sha256(chunk).digest(): offset for offset, chunk in chunks(stock)}
+        spans = []
+        for _, chunk in chunks(candidate):
+            key = hashlib.sha256(chunk).digest()
+            offset = old.get(key)
+            source = 0 if offset is not None else 1
+            if source == 1:
+                offset = self.offset_by_hash.get(key)
+                if offset is None:
+                    offset = len(self.data)
+                    self.offset_by_hash[key] = offset
+                    self.data.extend(chunk)
+            if spans and spans[-1][0] == source and spans[-1][1] + spans[-1][2] == offset:
+                spans[-1][2] += len(chunk)
+            else:
+                spans.append([source, offset, len(chunk)])
+        return b'MEVRSH2\n' + b''.join(struct.pack('<BII', *span) for span in spans)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('manifest', type=Path)
@@ -78,6 +120,7 @@ def main():
     parser.add_argument('output', type=Path, help='Directory for MEVR-Squadmates-LE*.zip')
     parser.add_argument('--add-manifest', action='append', type=Path, default=[],
                         help='Include another native gameplay preview for the same game')
+    parser.add_argument('--shared', action='store_true', help='Build a squadmates-v2 archive with shared package data')
     args = parser.parse_args()
     profile = json.loads(args.manifest.read_text(encoding='utf-8-sig'))
     game = profile['game']
@@ -102,21 +145,29 @@ def main():
     if path.exists():
         parser.error(f'An archive already exists at {path}')
     stock_root = (args.game_root / 'Game' / f'ME{game[-1]}' / 'BioGame').resolve(strict=True)
-    build_delta = windows_delta()
+    shared = SharedPackages() if args.shared else None
+    build_delta = None if args.shared else windows_delta()
     records, patches = [], []
     for i, (source, item) in enumerate(packages.values()):
         print(f"{game} {item['package']}", flush=True)
         stock = read_verified(stock_root, item['package'], item['sha256'])
         candidate = read_verified(source, item['staged_package'], item['staged_sha256'])
-        patch = segmented_delta(stock, candidate, build_delta)
+        patch = shared.recipe(stock, candidate) if shared is not None else segmented_delta(stock, candidate, build_delta)
         filename = f'{i:02d}.delta'
         patches.append((filename, patch))
         records.append(dict(package=item['package'], sha256=item['sha256'], staged_sha256=item['staged_sha256'],
                             staged_package=filename, delta_sha256=hashlib.sha256(patch).hexdigest(), result_size=len(candidate)))
     args.output.mkdir(parents=True, exist_ok=True)
     name = ' + '.join(preview['name'] for _, preview in manifests)
+    release = dict(game=game, preview_only=True, name=name, packages=records)
+    if shared is not None:
+        if len(shared.data) > 512 << 20:
+            parser.error('The shared data exceeds the Setup limit')
+        release['shared_sha256'] = hashlib.sha256(shared.data).hexdigest()
     with ZipFile(path, 'x', compression=ZIP_DEFLATED) as archive:
-        archive.writestr('manifest.json', json.dumps(dict(game=game, preview_only=True, name=name, packages=records)))
+        archive.writestr('manifest.json', json.dumps(release))
+        if shared is not None:
+            archive.writestr('shared.bin', shared.data)
         for name, patch in patches:
             archive.writestr(name, patch)
     print(f'{path} ({path.stat().st_size} bytes)')

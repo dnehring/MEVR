@@ -19,7 +19,9 @@ namespace fs = std::filesystem;
 constexpr char kContent[] = "character-textures";
 constexpr std::string_view kPackageMagic("\xC1\x83\x2A\x9E", 4);
 constexpr std::string_view kReleaseTag = "squadmates-v1";
+constexpr std::string_view kSharedReleaseTag = "squadmates-v2";
 constexpr std::uint64_t kMaxDownload = 512ull << 20;
+constexpr std::string_view kSharedRecipe = "MEVRSH2\n";
 
 struct Package {
     std::string target, table, entry, before, after;
@@ -107,6 +109,29 @@ std::optional<std::string> ExpandPackage(std::string const& source, std::string 
     return result;
 }
 
+std::optional<std::string> ExpandShared(std::string_view stock, std::string_view shared, std::string_view recipe, std::uint32_t size) {
+    if (!recipe.starts_with(kSharedRecipe)) return std::nullopt;
+    recipe.remove_prefix(kSharedRecipe.size());
+    auto field = [](std::string_view record, std::size_t start) {
+        std::uint32_t value = 0;
+        for (unsigned i = 0; i < 4; ++i)
+            value |= static_cast<std::uint32_t>(static_cast<unsigned char>(record[start + i])) << (8 * i);
+        return value;
+    };
+    std::string result;
+    result.reserve(size);
+    while (!recipe.empty()) {
+        if (recipe.size() < 9 || (recipe[0] != 0 && recipe[0] != 1)) return std::nullopt;
+        auto const from = recipe[0] == 0 ? stock : shared;
+        auto const offset = field(recipe, 1);
+        auto const count = field(recipe, 5);
+        if (!count || offset > from.size() || count > from.size() - offset || count > size - result.size()) return std::nullopt;
+        result.append(from.substr(offset, count));
+        recipe.remove_prefix(9);
+    }
+    return result.size() == size ? std::optional(std::move(result)) : std::nullopt;
+}
+
 bool Below(fs::path const& root, fs::path const& path) {
     std::error_code ec;
     auto const base = fs::canonical(root, ec);
@@ -119,6 +144,13 @@ bool Below(fs::path const& root, fs::path const& path) {
         if (_wcsicmp(r->c_str(), p->c_str()) != 0) return false;
     }
     return r == base.end() && p != file.end();
+}
+
+std::optional<fs::path> SharedPath(fs::path const& root, std::string const& digest) {
+    auto const path = root / L"shared.bin";
+    std::error_code ec;
+    if (!Hash(digest) || !Below(root, path) || fs::file_size(path, ec) > kMaxDownload || ec) return std::nullopt;
+    return path;
 }
 
 std::optional<Package> Paths(Layout const& layout, std::string const& relative) {
@@ -244,28 +276,39 @@ Outcome Download(GameId game, std::string_view repo, std::function<void(std::str
     std::atomic<bool> const* cancel) {
     auto api = updates::LatestReleaseApi(repo);
     if (api.empty()) return Error("Set the MEVR release repository in Setup before downloading squadmates.");
-    api.replace(api.size() - 6, 6, "tags/" + std::string(kReleaseTag));
+    api.replace(api.size() - 6, 6, "tags/");
     if (progress) progress("Checking for the squadmate pack", 0);
-    auto const response = http::Get(api);
-    if (response.status == 404) return Error("The squadmate pack has not been published for this build yet.");
-    if (response.status != 200) return Error("Couldn't check for squadmate downloads. " + response.error);
-    auto const release = json::Parse(response.body, json::ParseOptions{.rejectDuplicateKeys=true});
-    if (!release || release->Bool("draft") || release->String("tag_name") != kReleaseTag)
-        return Error("The squadmate release metadata is invalid.");
     std::string const name = std::string("MEVR-Squadmates-") + Spec(game).key + ".zip";
     // LatestReleaseApi has already validated the owner and repository name.
     auto const path = api.substr(std::string("https://api.github.com/repos/").size());
     auto const repoPath = path.substr(0, path.find("/releases/"));
-    std::string const url = "https://github.com/" + repoPath + "/releases/download/" + std::string(kReleaseTag) + "/" + name;
     http::Expect expect;
-    for (auto const& item : release->Get("assets").Items()) {
-        if (item.String("name") != name) continue;
-        double const size = item.Number("size");
-        auto const digest = Lower(item.String("digest"));
-        if (expect.size || item.String("browser_download_url") != url || size <= 0 || size > kMaxDownload || std::floor(size) != size ||
-            !digest.starts_with("sha256:") || !Hash(digest.substr(7))) return Error("The squadmate download has invalid size or checksum metadata.");
-        expect = {static_cast<std::uint64_t>(size), digest.substr(7)};
+    std::string url;
+    bool published = false;
+    bool shared = false;
+    for (auto const tag : {kSharedReleaseTag, kReleaseTag}) {
+        auto const response = http::Get(api + std::string(tag));
+        if (response.status == 404) continue;
+        if (response.status != 200) return Error("Couldn't check for squadmate downloads. " + response.error);
+        auto const release = json::Parse(response.body, json::ParseOptions{.rejectDuplicateKeys=true});
+        if (!release || release->Bool("draft") || release->String("tag_name") != tag)
+            return Error("The squadmate release metadata is invalid.");
+        published = true;
+        url = "https://github.com/" + repoPath + "/releases/download/" + std::string(tag) + "/" + name;
+        for (auto const& item : release->Get("assets").Items()) {
+            if (item.String("name") != name) continue;
+            double const size = item.Number("size");
+            auto const digest = Lower(item.String("digest"));
+            if (expect.size || item.String("browser_download_url") != url || size <= 0 || size > kMaxDownload || std::floor(size) != size ||
+                !digest.starts_with("sha256:") || !Hash(digest.substr(7))) return Error("The squadmate download has invalid size or checksum metadata.");
+            expect = {static_cast<std::uint64_t>(size), digest.substr(7)};
+        }
+        if (expect.size) {
+            shared = tag == kSharedReleaseTag;
+            break;
+        }
     }
+    if (!published) return Error("The squadmate pack has not been published for this build yet.");
     if (!expect.size) return Error("The release has no squadmate pack for this game yet.");
 
     auto const target = DownloadedPreview(game);
@@ -296,6 +339,14 @@ Outcome Download(GameId game, std::string_view repo, std::function<void(std::str
         auto const profile = ReadPreview(unpack / L"manifest.json");
         if (!profile || profile->String("game") != Spec(game).key || !profile->Bool("preview_only") || profile->Bool("staging_only"))
             return Error("The downloaded squadmate pack is for a different game or is invalid.");
+        auto const sharedHash = Lower(profile->String("shared_sha256"));
+        if (shared) {
+            auto const data = SharedPath(unpack, sharedHash);
+            if (!data || Sha256File(*data) != sharedHash)
+                return Error("The downloaded squadmate pack contains missing or damaged shared data.");
+        } else if (!sharedHash.empty()) {
+            return Error("The squadmate pack uses a different release format.");
+        }
         auto const& packages = profile->Get("packages").Items();
         if (packages.empty() || packages.size() > 128) return Error("The downloaded squadmate pack has an invalid package list.");
         for (auto const& item : packages) {
@@ -336,6 +387,13 @@ Outcome Apply(Layout const& layout, fs::path const& manifest) {
     if (!profile || profile->String("game") != layout.Game().key || !profile->Bool("preview_only"))
         return Error("This preview is for a different game or its manifest is invalid.");
     if (profile->Bool("staging_only")) return Error("This preview stages a portrait scene. Choose the native gameplay manifest.");
+    std::optional<std::string> shared;
+    auto const sharedHash = Lower(profile->String("shared_sha256"));
+    if (!sharedHash.empty()) {
+        auto const path = SharedPath(manifestPath.parent_path(), sharedHash);
+        if (path) shared = ReadFile(*path);
+        if (!shared || Sha256(*shared) != sharedHash) return Error("The squadmate pack contains missing or damaged shared data.");
+    }
     auto const& list = profile->Get("packages").Items();
     if (list.empty() || list.size() > 128) return Error("This preview has an invalid package list.");
     std::vector<Package> packages;
@@ -359,10 +417,11 @@ Outcome Apply(Layout const& layout, fs::path const& manifest) {
         auto const size = fs::file_size(p->staged, ec);
         if (Parts(staged).empty() || !Below(manifestPath.parent_path(), p->staged) || ec ||
             size < kPackageMagic.size() || size > std::numeric_limits<std::uint32_t>::max() ||
-            !Hash(p->after) || (!p->delta.empty() && !Hash(p->delta)) ||
+            !Hash(p->after) || ((shared || !p->delta.empty()) && !Hash(p->delta)) ||
             Sha256File(p->staged) != (p->delta.empty() ? p->after : p->delta)) return Error("Preview package is missing or changed: " + staged);
         if (!Hash(p->before) || Sha256File(layout.Full(p->target)) != p->before)
-            return Error("The installed game file differs from the bake's baseline: " + path);
+            return Error("The installed game file differs from the bake's baseline: " + path +
+                         ". Restore the original file using Steam Verify or EA app Repair before enabling Enhanced squadmates.");
         double const outputSize = p->delta.empty() ? static_cast<double>(size) : value.Number("result_size");
         if (outputSize < kPackageMagic.size() || outputSize > (512u << 20) ||
             std::floor(outputSize) != outputSize) return Error("Invalid squadmate package size: " + staged);
@@ -378,7 +437,7 @@ Outcome Apply(Layout const& layout, fs::path const& manifest) {
         auto const stock = ReadFile(layout.Full(p.target));
         bool const baselineMatches = stock && Sha256(*stock) == p.before;
         if (baselineMatches && bytes && !p.delta.empty() && Sha256(*bytes) == p.delta)
-            bytes = ExpandPackage(*stock, *bytes, p.size);
+            bytes = shared ? ExpandShared(*stock, *shared, *bytes, p.size) : ExpandPackage(*stock, *bytes, p.size);
         if (!baselineMatches || !bytes || bytes->size() != p.size ||
             !bytes->starts_with(kPackageMagic) || Sha256(*bytes) != p.after) {
             tx.Fail("The game or the preview changed during installation: " + p.target);
