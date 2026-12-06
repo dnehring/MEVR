@@ -49,5 +49,27 @@ check(b['composition']['in-a-line'] == 1, f"composition {b['composition']}")
 b = sb.board({'x': [(1.0, {'_light': 0, 'relit': 2}), (2.0, {'_light': 0})]}, ABSOLUTE)
 check(b['relit'] == 0 and b['lightJudged'] == 1, f"last play: relit {b['relit']} judged {b['lightJudged']}")
 
+# Records whose people carry `"light": null` (ME1 since 184c3b37: no light environment read) are neither judged for the light nor
+# counted custom, and don't crash the board (2026-12-06: AttributeError on None).
+class FakeAudit:
+    @staticmethod
+    def group(records):
+        return {('LE1', 1, 'n'): records}
+
+    @staticmethod
+    def findings(recs):
+        return []
+
+
+recs = [{'_at': 1.0, 'player': {'eyes': [0, 0, 0]}, 'people': [{'name': 'Opold', 'light': None}]}]
+try:
+    s = sb.plays_by_scene(recs, FakeAudit)
+    check(s['n'] == [(1.0, {})], f"null light: {s['n']} (no _light, no _custom)")
+except Exception as e:  # noqa: BLE001
+    check(False, f"null light crashed: {e!r}")
+recs[0]['people'].append({'name': 'Anoleis', 'light': {'custom': True}})
+s = sb.plays_by_scene(recs, FakeAudit)
+check(s['n'] == [(1.0, {'_light': 0, '_custom': 0})], f"a read light beside a null one: {s['n']}")
+
 print('scene scoreboard tests:', 'FAILED' if failures else 'ok')
 sys.exit(1 if failures else 0)

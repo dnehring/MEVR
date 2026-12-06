@@ -45,9 +45,9 @@ def plays_by_scene(records, audit):
         for f in audit.findings(recs):
             rules[f['rule']] = max(rules.get(f['rule'], 0), f['severity'])
         people = [p for st in recs for p in st.get('people', [])]
-        if any('light' in p for p in people):
+        if any(p.get('light') is not None for p in people):
             rules['_light'] = 0  # (the play's records carry the people's light: relit is judged in it)
-        if any(p.get('light', {}).get('custom') and not p.get('hidden') for p in people):
+        if any((p.get('light') or {}).get('custom') and not p.get('hidden') for p in people):  # ME1 writes null (no light read)
             rules['_custom'] = 0  # (someone stood in a director's light, in sight or not: what an A/B of the light compares)
         scenes[key[2]].append((recs[0].get('_at'), rules))
     return scenes
