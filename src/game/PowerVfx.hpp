@@ -95,6 +95,18 @@ int LeftArm(XrPosef const& grip, XrVector3f& wrist, XrVector3f& elbow, XrVector3
 // fingers aren't drawn. The biotic arm's badges sit on the other side, the back of the hand and the forearm's top (research/106).
 bool LeftPalm(XrVector3f& palm);
 
+// The melee hand (ME3's fist with the weapon away; the owner, 2026-12-03): what game/Melee shows on the RIGHT hand this tick, the
+// biotic look for the biotic classes (Adept, Vanguard), the omni-blade for the others; `glow` 0..1 as the fist is made, `flare`
+// the strike. Published by Tick as the right hand's event (the left stays the Biotics mode's). Game thread.
+struct MeleeHand {
+    bool omniBlade = false;
+    float glow = 0.0f;
+    float flare = 0.0f;
+    XrPosef grip{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};  // the right GRIP pose (tracking space)
+    bool gripValid = false;
+};
+void SetMeleeHand(MeleeHand const& hand);
+
 // Registers the StartPhase handler (before the CallFunction hook goes in). False where the layer isn't up or the function is
 // missing (logged).
 bool TryStartup();

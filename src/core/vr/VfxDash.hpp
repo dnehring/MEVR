@@ -120,15 +120,18 @@ Colour Heat(Settings const& settings, float heat);
 struct Palette {
     Colour hot, bright, biotic, deep, smoke;
 };
-// 0 the draw's, 1..3 the bolt's kinds, 4 the Tech tile's hand (the omni-tool's orange; research/88 section 15), 5..7 the biotic
-// arm's zones (research/106 section 10: each ability's region of the arm a little its own colour). The host's shader holds
-// kPalettes - 1 of them (plugin/VfxDraw `palAlt`); a sprite's palette is packed in 3 bits, so 8 at most.
+// 0 the draw's, 1..3 the bolt's kinds, 4 the omni-tool's orange (the Tech tile's hand, research/88 section 15, and ME3's
+// omni-blade), 5..7 the biotic arm's zones (research/106 section 10: each ability's region of the arm a little its own colour).
+// The host's shader holds kPalettes - 1 of them (plugin/VfxDraw `palAlt`); a sprite's palette is packed in 3 bits, so 8 at most.
 inline constexpr int kPalettes = 8;
 inline constexpr int kTechPalette = 4;
+inline constexpr std::uint8_t kOmniBladePalette = kTechPalette;  // one orange: the blade and the tech hand share the slot
 inline constexpr int kArmZonePalette = 5;  // 5, 6, 7
 Palette PaletteOf(Settings const& settings);
 // The omni-tool's colours by heat (white-hot, amber, orange, ember, smoke), for the tech hand.
 Palette TechPalette();
+// The omni-tool's orange for ME3's omni-blade: TechPalette.
+Palette OmniBladePalette();
 
 // Spark: a mote. Shard / Reform: a needle streak along its motion. Wisp: a soft flame of noise eaten away as it ages (`life`),
 // coloured by its own density and heat. Haze: no light, only a shimmer of what is behind it (`distort`). Point: a soft dot of its
@@ -346,13 +349,19 @@ Input ToInput(DashEvent const& event, float ahead, XrVector3f eyes);
 // cooling, full when ready, a flare the moment one is ready again (biotics::StepLook decides; this draws it).
 // What the mod sends each tick (HostServices v46 setVfxHand): size-checked, plain data, tracking space.
 inline constexpr int kHandRingMax = 9;   // a segment per gesture at most (biotics::kGestures, the fist layer included)
+// The hand's look: the biotic aura above, or ME3's omni-blade (the fist's melee with the weapon away for the non-biotic classes,
+// the owner 2026-12-03): an orange hologram blade out of the omni-tool past the fist, `glow` how far it is out, `flare` the strike.
+enum class HandLook : std::uint8_t { Biotic = 0, OmniBlade = 1 };
+inline constexpr int kHandSides = 2;     // the host keeps one event per hand (`side`): the left's biotics, the right's melee
 struct HandEvent {
     std::uint32_t size = sizeof(HandEvent);
     std::uint8_t visible = 0;        // anything to draw (primed, or a flare)
     std::uint8_t ring = 0;           // the ring's segments, 0..kHandRingMax
     std::uint8_t bones = 0;          // `wrist` and `elbow` are the drawn arm's (else from the controller)
     std::uint8_t tech = 0;           // the Tech tile's gestures: the omni-tool's orange (kTechPalette), not the biotics' blue
-                                     // (was padding: the same size; an older host draws it blue)
+    std::uint8_t side = 0;           // 0 the left hand, 1 the right
+    HandLook look = HandLook::Biotic;
+    std::uint8_t reserved[2]{};
     float glow = 0.0f;               // 0..1 (StepLook)
     float flare = 0.0f;              // 0..1
     // 0..1 the whole forearm and hand wrapped in the energy (the arm's cooldown overlay looked at, or the focus; the owner's

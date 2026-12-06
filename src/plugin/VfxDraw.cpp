@@ -46,7 +46,7 @@ cbuffer Frame : register(b0) {
     float4 depthInfo;     // the engine's device depth d = x + y / z (z in game units, z of them a metre); y 0: metres already
     float4 depthUv;       // xy the part of the depth texture the viewport covers (its top left)
     float4 move;          // the player's move (research/86 9.11): xy where the dash heads in the viewport (uv), z tunnel, w streak
-    float4 palAlt[35];    // the frame's palettes 1..7 (a kit's own colours: the bolt's kinds, the tech hand, the arm's zones), each hot, bright, biotic, deep, smoke
+    float4 palAlt[35];    // the frame's palettes 1..7 (a kit's own colours: the bolt's kinds, the tech hand and the omni-blade, the arm's zones), each hot, bright, biotic, deep, smoke
     float4 emblemPos[9];     // vr::vfx::Emblem: xyz the badge's centre on the armour, w its width (m)
     float4 emblemNormal[9];  // xyz out of the armour, w its alpha
     float4 emblemRight[9];   // xyz its +x on the armour (along the arm), w the armour's bend across it (1/m)
@@ -797,7 +797,7 @@ struct Constants {
     float depthInfo[4];
     float depthUv[4];
     float move[4];
-    float palAlt[35][4];  // vr::vfx::kPalettes - 1 palettes of 5 colours
+    float palAlt[(vr::vfx::kPalettes - 1) * 5][4];  // vr::vfx::kPalettes - 1 palettes of 5 colours (35)
     float emblemPos[9][4];
     float emblemNormal[9][4];
     float emblemRight[9][4];
@@ -805,6 +805,7 @@ struct Constants {
     float emblemTint[9][4];
     float emblemMeta[4];
 };
+static_assert(vr::vfx::kPalettes == 5, "the shader's palAlt[20] and Pal()'s p <= 4 follow kPalettes");
 static_assert(sizeof(Constants) % 16 == 0);
 static_assert(vr::vfx::kMaxEmblems == 9, "the shader's emblem arrays hold nine");
 // The shader's kEmblemLayers layers (the light on the armour, the arc, the icon) of kEmblemStrips strips of two triangles: a badge

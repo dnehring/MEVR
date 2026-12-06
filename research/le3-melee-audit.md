@@ -355,3 +355,101 @@ weapon handling, fresh native admission/denial/recovery, and all six legal class
 including their real effects. Cover/storm contextual attacks, Atlas and holstered
 melee remain separate unimplemented intentional bindings. Class defaults and installed
 script evidence above do not substitute for those runtime checks.
+
+## The instant strike (2026-12-03)
+
+**The owner, 2026-12-03:** the heavy melee from the fist "does like the type of cinematic animation and then they get struck. I
+think we actually just need to do an instant strike so that it feels like it's actually coming from our arm." The biotic
+classes (Adept, Vanguard) show the biotic hand look; the others show the omni-blade.
+
+### What the installed scripts say (base `SFXGame.pcc`, read with `tools/conversation-scan --game LE3 --script grep:...`)
+
+Paraphrased from the exports; the decompiled text stays in scratch.
+
+1. `SFXCustomAction_PlayerHeavyMeleeBase.StartCustomAction` registers the action's anim set, runs its parents' start (the
+   procedural move toward the sync partner: the lunge), finds the pawn's `SFXPowerCustomAction_MeleePassivePower`, collects the
+   targets (the sync partner when the power allows one target, else every actor in `HeavyMeleeImpactRadius` within
+   `HeavyMeleeConeAngle` of the pawn's facing) and sets the omni-weapon plot bool.
+2. `...PlayerHeavyMeleeBase.MeleeImpact` (no parameters) breaks stealth and deals the hit: `DoAreaExplosionForActor` on the sync
+   partner, or `AreaExplosion` from the pawn's location in its facing's cone, with the power's `HeavyMeleeDamage`,
+   `HeavyMeleeForce`, the action's damage type and its impact callback. The timeline normally calls it mid-swing.
+3. `...PlayerHeavyMeleeBase.StopCustomAction` removes the temporary effects from the affected actors, then the parents'
+   stops: `SFXCustomAction_ProceduralSync` (the sync partner, the precise destination and rotation reset) and
+   `SFXCustomAction_ProceduralMoveBase` (the body stance stopped, root motion back to default, `StopMovement`), and
+   `BioCustomAction` (move and look input given back, the reticle, collision, `bStartedCustomAction` off).
+4. `SFXSeqAct_InterruptCustomAction.Activated` (the game's own Kismet interrupt) sets `BioPawn.bHACKStopCustomActionInstantly`,
+   calls the native `BioPawn.InterruptCustomAction`, and clears the flag: the game's way to end a pawn's action at once.
+
+### The strike as built (`game/Melee`, ME3 adapter, `DispatchFist` then `InstantStrike`)
+
+1. `BioPlayerController.StartCustomActionWithSyncPartner(58)` as before (the class's heavy melee; refused: nothing more).
+2. The current action (`BioPawn.GetCurrentCustomAction`) must be a `SFXCustomAction_PlayerHeavyMeleeBase`; its class name says
+   the look (Adept or Vanguard in it: biotic; else the omni-blade).
+3. Its `MeleeImpact`, resolved on the action's own class (`ue3::UnambiguousMethod`: a class's override wins), called once.
+4. `bHACKStopCustomActionInstantly` set, `InterruptCustomAction` on the pawn, the flag cleared (two journalled bool writes).
+5. The current action asked again: none means ended at once. The status line says which of the three happened.
+   `[Throwables] meleeInstant = 0` skips 2-5 (the game's own action plays).
+
+The damage is still the game's (the class's melee passive power, its ranks and bonuses, difficulty); the hit is still in the
+pawn's facing cone or on the game's chosen partner, not along the hand (the hand only decides when). One request per stroke
+and the shared cooldown (`meleeCooldownS`) are unchanged.
+
+**The gun's melee too (the owner, 2026-12-03).** With a weapon drawn, `DispatchWeapon` still calls
+`SFXGameModeDefault.TryMelee` (or `TryHeavyMelee` for a heavy intent); with `meleeInstant` it then runs steps 2-5 on the started
+action, the light family being `SFXCustomAction_PlayerMeleeBase` (the pistol's and rifle's actions 75/78, which declare
+`MeleeImpact()` with no parameters, like the heavy base: `GetMeleeImpactParameters` from the melee passive power). Ending the
+action at once drops the native combo, so every stroke is the chain's first strike. **[verify]** that `TryMelee` starts the
+action within its own call, and that the light `MeleeImpact` deals damage when called before the timeline's impact.
+
+**The catch-up (2026-12-03).** `TryMelee` returns void, so the action may start after the call returns. Then `DispatchWeapon`
+arms a pending strike (`gPending`: intent, hand, whether an enemy was in reach, the time) instead of striking, and `Strike` leaves
+the haptic to it. Each tick's `Observe` (inside the 0.35 s admission window) strikes on the frame the requested family shows:
+`InstantStrike`, then the thump if the impact was dealt with an enemy in reach. Log `melee: instant strike caught <n> ms after
+the request: ...`. A different family, no start in the window, a failed query or a context change drop it: `melee: instant
+strike dropped: <why>` (the game's own swing then plays, no haptic). How often the catch-up is used, and its lateness, are in
+the log of a run.
+
+**The haptic.** `Strike` (every game) pulses the striking hand once per dispatched strike. When the instant strike dealt its
+impact in that call (`gLandedNow`) and an enemy was in reach, the pulse is the hit's thump (`HitThump`: full `hapticAmplitude`,
+80 Hz, 70 ms) at the moment of the stroke; otherwise the start's tick as before (`StrikeTick`: 0.45, 140 Hz, 30 ms).
+
+### The hand's look
+
+`game/Melee` publishes the right hand each tick (`power_vfx::SetMeleeHand`) while the right fist is made with the weapon away in
+ordinary play: a glow eased in at about 6 per second, out at 4, and a flare for 0.4 s after an instant strike. `game/PowerVfx`
+sends it as the right hand's `vfx::HandEvent` (`side = 1`, `look` Biotic or OmniBlade; the drawn right arm's wrist and elbow,
+the hand's axes from the right grip). The host keeps one event per side (`plugin/Vfx`), so the left's Biotics glow and the right's
+look draw together. The omni-blade (`core/vr/VfxDash` `EvaluateOmniBlade`, unit-tested in `TestOmniBlade`): a flat blade of
+points standing 3 cm off the back of the forearm, from 6 cm behind the wrist to about 0.4 m ahead along the forearm, curving
+up toward the point, scan lines running out along it, hot needles on its edge and back, motes off the edge, the omni-tool's
+glow at its root, sparks off the tip at the strike, a light on the room; its own orange palette (frame palette 4, `kPalettes` 5).
+
+### The omni-blade's sounds (2026-12-03)
+
+Found offline in the installed packages (`tools/conversation-scan --game LE3 --class-dump WwiseEvent --only <package>`, output in
+scratch): each omni-blade class package (`SFXCharacterClass_Soldier`, `_Engineer`, `_Infiltrator`, `_Sentinel`) carries its own
+heavy-melee bank `Wwise_Power_<Sol|Eng|Inf|Sen>_Heavy_Melee` with a player swing (`Play_pwr_sold_heavy_melee`,
+`Play_pwr_engineer_flameswipe`, `Play_pwr_infiltrator_heavy_melee`, `Play_pwr_sent_heavy_melee`), a non-player `_np` twin and the
+impacts; every one also carries the Soldier bank's `Play_pwr_sold_over_cover`. The omni-tool's arming
+`Wwise_VFX_Tech.Play_vfx_techpowers_omni_arm` is in the Soldier's package only; its end `Wwise_VFX_Tech.Play_vfx_omni_tool_end`
+in `SFXGame` (always loaded). No looping omni-blade hum was found among these.
+
+`game/Melee` (`FindBladeSounds`, once per pawn and level) walks the loaded `WwiseAudio.WwiseEvent` objects by those rules (the
+class tag from the pawn's class word's first three letters; `_np` and `over_cover` excluded) and plays them through
+`Engine.Actor.PlaySound` on the pawn at the right grip's world place (`bNotReplicated`): the arming as the right fist closes with
+the omni-blade look, the class's swing at an instant strike that dealt its impact (the cut animation would have sounded it), the
+end as the fist opens. `[Throwables] meleeBladeSound` (1). Log `melee: the omni-blade's sounds for <pawn>: arm ..., swing ...,
+end ...` ("not loaded" for one a class lacks: the Engineer, Infiltrator and Sentinel have no arming sound unless something else
+loaded it). **[verify]** that `PlaySound` with a Wwise event sounds on ME3 at the given place, and whether `MeleeImpact` already
+plays the impact sound (else the class's `Play_impact_...` is the next to add).
+
+### Still to see in the game
+
+- The impact deals damage and the interrupt leaves no action current (`mevr weapon away`, `mevr melee punch` near a trooper on the
+  combat fixture; the `instant strike` log line and the trooper's health).
+- No body pose, camera or movement left behind by the interrupt (an eye snapshot right after).
+- Each class's override of `MeleeImpact` (the Vanguard's and Adept's biotic punches) runs its own effects.
+- The gun's melee: `mevr weapon pistol` (or a rifle), `mevr melee light` near a trooper; the `instant strike: ... (the weapon's
+  light melee)` line, the trooper's health, no lunge.
+- The thump on a hit in the headset (notes/headset-checklist.md).
+- The look in a headset (notes/headset-checklist.md).

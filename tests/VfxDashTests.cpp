@@ -654,12 +654,61 @@ void TestWatch() {
     CHECK(!vfx::WatchPlaceOf(arm.data(), arm.size()).valid && vfx::AppendWatch(arm.data(), arm.size(), above, 1.0f, look, blind) == 0);
 }
 
+// ME3's omni-blade on the right fist (the owner, 2026-12-03): nothing at no glow; out, every sprite in the omni-blade's palette
+// (its orange set on the frame), one light, the blade reaching past the fist along the forearm (about 0.4 m from its root
+// behind the wrist), shorter while still coming out; the strike adds sparks past the tip.
+void TestOmniBlade() {
+    vfx::HandEvent h;
+    h.side = 1;
+    h.look = vfx::HandLook::OmniBlade;
+    h.visible = 1;
+    h.wrist = {0.2f, 1.2f, -0.4f};
+    h.elbow = {0.2f, 1.2f, -0.12f};  // the forearm along -Z
+    h.palm = {-1.0f, 0.0f, 0.0f};
+    h.fingers = {0.0f, 0.0f, -1.0f};
+    vfx::Frame frame;
+    vfx::EvaluateHand(h, 1.0f, vfx::Settings{}, frame);
+    CHECK(frame.sprites.empty() && frame.lightCount == 0);
+    auto reach = [&](float glow, float flare, vfx::Frame& f) {
+        vfx::HandEvent r = h;
+        r.glow = glow;
+        r.flare = flare;
+        f = {};
+        vfx::EvaluateHand(r, 1.0f, vfx::Settings{}, f);
+        float most = 0.0f;  // how far ahead of the wrist along the forearm
+        for (vfx::Sprite const& s : f.sprites) most = std::max(most, h.wrist.z - s.pos.z);
+        return most;
+    };
+    float const full = reach(1.0f, 0.0f, frame);
+    CHECK(!frame.sprites.empty() && frame.lightCount == 1);
+    CHECK((frame.palettesSet & (1u << vfx::kOmniBladePalette)) != 0);
+    bool all = true;
+    for (vfx::Sprite const& s : frame.sprites) all = all && s.palette == vfx::kOmniBladePalette;
+    CHECK(all);
+    vfx::Palette const orange = frame.palettes[vfx::kOmniBladePalette];
+    CHECK(orange.bright.r > orange.bright.g && orange.bright.g > orange.bright.b);  // orange, not the biotic blue
+    CHECK(full > 0.3f && full < 0.45f);
+    vfx::Frame half;
+    CHECK(reach(0.2f, 0.0f, half) < full);
+    vfx::Frame strike;
+    float const struck = reach(1.0f, 1.0f, strike);
+    CHECK(strike.sprites.size() > frame.sprites.size() && struck >= full);
+    // The biotic look on the right hand stays the biotic aura's (no omni palette).
+    vfx::HandEvent b = h;
+    b.look = vfx::HandLook::Biotic;
+    b.glow = 1.0f;
+    vfx::Frame bio;
+    vfx::EvaluateHand(b, 1.0f, vfx::Settings{}, bio);
+    CHECK(!bio.sprites.empty() && (bio.palettesSet & (1u << vfx::kOmniBladePalette)) == 0);
+}
+
 }  // namespace
 
 int RunVfxDashTests() {
     TestWatch();
     TestMove();
     TestHand();
+    TestOmniBlade();
     TestClock();
     TestStream();
     TestArrowheadAndBurst();

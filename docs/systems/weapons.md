@@ -29,6 +29,31 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   ME2 has no punch with the weapon away (holstered, its pawn holds no weapon and its melee is the held weapon's), and squad placement
   stands down only while B really reaches the game (`melee::BIsGameButton`). Logs `melee:`; `tools/le2-halcyon-run/melee.ps1`,
   `melee-b.ps1` (B with a TryMelee call trace and a canary).
+- **ME3's fist: an instant strike and the hand's look** (the owner, 2026-12-03: "an instant strike so that it feels like it's
+  actually coming from our arm"; research/le3-melee-audit.md "The instant strike"). With the weapon away the right fist's stroke
+  starts the class's heavy melee (custom action 58, as before), then at once calls that action's own `MeleeImpact` (the game's
+  damage, force, radius, cone and impact effects from the class's melee passive power) and ends the action the way the game's
+  Kismet interrupt does (`BioPawn.InterruptCustomAction` with `bHACKStopCustomActionInstantly` set around it): no lunge, no
+  melee camera, no authored swing. `[Throwables] meleeInstant` (1; 0 the game's own action). While the fist is made in ordinary
+  play the right hand shows the class's look (`meleeHandLook`, 1): the biotic hand for Adepts and Vanguards (the heavy action's
+  class, else the pawn's), an orange omni-blade off the back of the forearm for the others (`vfx::HandLook::OmniBlade`,
+  `EvaluateOmniBlade`), drawn out as the fist closes, flaring at the strike. The host keeps one hand event per side
+  (`HandEvent::side`: the left's biotics, the right's melee; the event grew, so host and mod must match). Logs `melee: instant
+  strike: <action> (biotic|omni-blade), impact dealt, ended at once`; `vfx: the right hand drawn, the omni-blade`.
+- **ME3's melee with the gun drawn lands at once too** (the owner, 2026-12-03): either hand's stroke still asks
+  `SFXGameModeDefault.TryMelee`, which starts the weapon's light action (75/78, `SFXCustomAction_PlayerMeleeBase`); with
+  `meleeInstant` its own `MeleeImpact` follows at once and the same instant interrupt ends it, so every stroke is the chain's first
+  and none lunges. No hand look on the gun's melee. Logs `instant strike: <action> (the weapon's light melee), impact dealt, ...`.
+  If the action hasn't started when `TryMelee` returns, the strike is armed and made on the frame it shows (the catch-up, within
+  the 0.35 s admission window; log `instant strike caught <n> ms after the request`, or `instant strike dropped: <why>`).
+- **The omni-blade's sounds** (ME3, the owner, 2026-12-03; research/le3-melee-audit.md "The omni-blade's sounds"): the game's own
+  Wwise events, found by rule among the loaded ones and played at the right hand (`Engine.Actor.PlaySound`): the omni-tool's
+  arming as the fist closes, the class's own heavy-melee swing at the instant strike, the omni-tool's end as the hand opens.
+  `[Throwables] meleeBladeSound` (1). Log `melee: the omni-blade's sounds for <pawn>: ...` (an event the class doesn't load is
+  "not loaded" and skipped; the arming is loaded with the Soldier only).
+- **The strike's haptic** (every game's `Strike`): the striking hand gets the start's tick (`StrikeTick`, 140 Hz, 30 ms) where the
+  game swings first; where ME3's instant strike dealt its impact in that call and an enemy was in reach, the hit's thump instead
+  (`HitThump`, full `hapticAmplitude`, 80 Hz, 70 ms), at the moment of the stroke.
 
 ## The level camera, aim assist, the gun kick
 

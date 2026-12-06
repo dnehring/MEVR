@@ -14,9 +14,11 @@
 #include "game/HandCalibration.hpp"
 #include "game/Holsters.hpp"
 #include "game/Player.hpp"
+#include "game/PowerVfx.hpp"
 #include "game/SupportGrip.hpp"
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
+#include "ue3/UnambiguousMethod.hpp"
 
 #include <Windows.h>
 
@@ -92,6 +94,19 @@ HitWatch gHitWatch;
 
 // Heartbeat counters.
 unsigned gStrikes = 0;
+// The dispatch just made dealt its impact at once (ME3's instant strike): Strike's haptic is the hit's thump, not the start's tick.
+bool gLandedNow = false;
+// An instant strike waiting for its action (ME3's catch-up, 2026-12-03): TryMelee returns void and may start the action after it
+// returns; the adapter's Observe strikes on the frame the requested family shows, within the admission window, else drops it
+// (logged). Armed, Strike leaves the haptic to that moment. Never armed on ME1 and ME2.
+struct Pending {
+    bool armed = false;
+    Intent intent = Intent::Light;
+    int hand = 0;
+    bool enemy = false;  // an enemy was in reach at the stroke (the thump's condition)
+    double at = 0;       // the request's time (the log's lateness)
+};
+Pending gPending;
 unsigned gHits = 0;
 unsigned gMeleeRefusals = 0;
 unsigned gStrokeRefusals = 0;
@@ -564,6 +579,21 @@ ue3::FunctionRef gHeavy{"SFXGame.SFXGameModeDefault.TryHeavyMelee", ue3::kEveryG
 // fist starts the same action itself.
 ue3::FunctionRef gStartSynced{"SFXGame.BioPlayerController.StartCustomActionWithSyncPartner", ue3::kEveryGame};
 constexpr std::int32_t kHeavyMeleeAction = 58;  // TryHeavyMelee's own, out of cover, not storming, not aiming back
+// The instant strike (the owner, 2026-12-03: "an instant strike so that it feels like it's actually coming from our arm"; research/
+// le3-melee-audit.md "The instant strike"): the action started as above, its own MeleeImpact at once (the heavy melee's damage,
+// force, radius and cone from the class's melee passive power, its impact callback and effects: the game's numbers, not ours),
+// then the action ended at once the way the game's own Kismet interrupt ends one (BioPawn.InterruptCustomAction with
+// bHACKStopCustomActionInstantly set around it): its StopCustomAction chain cleans up the procedural move, the sync partner, the
+// temporary effects and the animation, so no lunge, no melee camera and no authored swing are ever drawn.
+ue3::FunctionRef gMeleeImpact{"SFXGame.SFXCustomAction_PlayerHeavyMeleeBase.MeleeImpact", ue3::kEveryGame};
+// The weapon's light melee the same way (the owner, 2026-12-03, "yes" to the gun's melee landing at once too): TryMelee starts
+// the pistol's or rifle's light action (75/78, SFXCustomAction_PlayerMeleeBase's subclasses), then its own MeleeImpact (the light
+// melee's damage, force and area from the melee passive power), then the same instant interrupt. Every stroke is the chain's first.
+ue3::FunctionRef gLightImpact{"SFXGame.SFXCustomAction_PlayerMeleeBase.MeleeImpact", ue3::kEveryGame};
+ue3::FunctionRef gInterrupt{"SFXGame.BioPawn.InterruptCustomAction", ue3::kEveryGame};
+ue3::FieldRef gStopInstantly{"SFXGame.BioPawn", "bHACKStopCustomActionInstantly", ue3::kEveryGame};
+double gStrikeAt = -1e9;   // the last instant strike (the hand's flare)
+int gBioticClass = -1;     // the heavy action's family as last seen: 1 biotic (Adept, Vanguard), 0 the omni-blade, -1 not yet
 struct Context {
     ue3::Object* world = nullptr;
     ue3::Object* pc = nullptr;
@@ -618,7 +648,9 @@ void RefreshContext(Link const& link) {
         if (gAwaiting || gObserved != nullptr) SetStatus("observation cancelled: scene/actor/mode changed (native action not modified)");
         gAwaiting = false;
         gObserved = nullptr;
+        gPending = {};
         gGestures.Reset();
+        if (context.pawn != gContext.pawn) gBioticClass = -1;  // another pawn: its class's family seen afresh
         gContext = context;
     }
 }
@@ -671,13 +703,21 @@ char const* Refusal(Link const& link, int hand) {
         return "weapon not ready";
     return nullptr;
 }
+std::string InstantStrike(Intent intent);  // below
+void PlayBladeSwing();                      // below: the omni-blade's strike sound
+
 void Observe() {
-    if (!gAwaiting && gObserved == nullptr) return;
+    if (!gAwaiting && gObserved == nullptr) {
+        gPending = {};
+        return;
+    }
     auto const current = CurrentAction();
     if (!current) {
         SetStatus("native action observation unavailable");
+        if (gPending.armed) log::Info("melee: instant strike dropped: {}", gStatus);
         gAwaiting = false;
         gObserved = nullptr;
+        gPending = {};
         return;
     }
     if (gObserved != nullptr && *current != gObserved) {
@@ -686,12 +726,28 @@ void Observe() {
     }
     if (gAwaiting && *current != nullptr) {
         bool const matches = ue3::IsA(*current, gIntent == Intent::Heavy ? gHeavyClass : gLightClass);
+        if (gPending.armed && matches) {
+            // The request's action started after its call returned: the instant strike now, on the frame it shows (the
+            // catch-up; research/le3-melee-audit.md "The gun's melee too"), its thump with it.
+            Pending const pending = gPending;
+            gPending = {};
+            std::string const how = InstantStrike(pending.intent);
+            double const late = std::max(0.0, Now() - pending.at);
+            if (gLandedNow && pending.enemy)
+                Pulse(gHaptics, pending.hand, thr::HitThump(hand_calibration::GetThrowables().hapticAmplitude));
+            log::Info("melee: instant strike caught {:.0f} ms after the request: {}", 1000.0 * late, how);
+            return;
+        }
         SetStatus(std::format("observed {} action {} id {} (impact not established)", matches ? "requested family" : "different family",
             ue3::runtime::FullName(*current), gCurrentAction.Read<std::int32_t>(gContext.pawn).value_or(-1)));
+        if (gPending.armed) log::Info("melee: instant strike dropped: {}", gStatus);
+        gPending = {};
         gObserved = *current;
         gAwaiting = false;
     } else if (gAwaiting && Now() >= gDeadline) {
         SetStatus("dispatched; no action start observed in admission window");
+        if (gPending.armed) log::Info("melee: instant strike dropped: {}", gStatus);
+        gPending = {};
         gAwaiting = false;
     }
 }
@@ -763,7 +819,64 @@ std::optional<std::string> DispatchWeapon(Game const&, MeleePower const&, Intent
     }
     SetStatus(intent == Intent::Heavy ? "heavy request dispatched; admission unobserved" : "light request dispatched; admission unobserved");
     Observe();
+    if (hand_calibration::GetThrowables().meleeInstant) {
+        // Not started within the call (Observe left it awaiting, nothing current): the catch-up strikes when it shows.
+        if (auto const now = CurrentAction(); gAwaiting && now && *now == nullptr) {
+            gPending = {true, intent, hand, false, Now()};
+            SetStatus("instant strike armed: the action hadn't started when the request returned (caught when it shows)");
+            return std::string(intent == Intent::Heavy ? "SFXGameModeDefault.TryHeavyMelee" : "SFXGameModeDefault.TryMelee") + " (" +
+                gStatus + ")";
+        }
+        return InstantStrike(intent);  // the weapon's melee lands at once too (no lunge, no authored swing)
+    }
     return std::string(intent == Intent::Heavy ? "SFXGameModeDefault.TryHeavyMelee" : "SFXGameModeDefault.TryMelee") + " (" + gStatus + ")";
+}
+
+// The heavy action's family by its class (SFXCustomAction_AdeptPunch, _VanguardPunch, _VanguardStormPunch: biotic; the
+// Soldier's, Engineer's, Infiltrator's and Sentinel's punches: the omni-blade; research/le3-melee-audit.md's class table).
+bool BioticName(std::string_view name) {
+    return name.find("Adept") != std::string_view::npos || name.find("Vanguard") != std::string_view::npos;
+}
+
+// The started melee action's impact now, then its end now (the instant strike, above). Game thread, inside DispatchFist (the
+// heavy melee) or DispatchWeapon (the weapon's light melee). Sets gLandedNow when the impact was dealt.
+std::string InstantStrike(Intent intent) {
+    bool const heavy = intent == Intent::Heavy;
+    auto const current = CurrentAction();
+    ue3::Object* const action = current ? *current : nullptr;
+    if (action == nullptr || !ue3::IsA(action, heavy ? gHeavyClass : gLightClass)) {
+        SetStatus(std::format("instant strike: the started action isn't the {} melee (left to the game)", heavy ? "heavy" : "light"));
+        return std::format("{} melee requested, not instant ({})", heavy ? "heavy" : "light", gStatus);
+    }
+    std::string const name = ue3::runtime::FullName(action);
+    if (heavy) gBioticClass = BioticName(name) ? 1 : 0;
+    // The action's own MeleeImpact, its class's override if it has one (ProcessEvent runs the UFunction it is given).
+    bool impact = false;
+    if (auto* fn = ue3::UnambiguousMethod(ue3::runtime::Get(), action, "MeleeImpact")) {
+        ue3::Params params(ue3::runtime::Get(), fn);
+        impact = params.Valid() && params.Size() == 0 && ue3::runtime::Call(action, fn, params);
+    }
+    // The end at once: the game's own interrupt, as SFXSeqAct_InterruptCustomAction makes it (the flag set around the call).
+    bool interrupted = false;
+    if (auto* fn = gInterrupt.Get()) {
+        ue3::Params params(ue3::runtime::Get(), fn);
+        if (params.Valid() && params.Size() == 0 && gStopInstantly.WriteBool(gContext.pawn, true)) {
+            interrupted = ue3::runtime::Call(gContext.pawn, fn, params);
+            gStopInstantly.WriteBool(gContext.pawn, false);
+        }
+    }
+    auto const after = CurrentAction();
+    bool const ended = after && *after == nullptr;
+    gAwaiting = false;
+    gObserved = ended ? nullptr : action;  // still running: watched as any action, the game ends it
+    if (heavy) gStrikeAt = Now();  // the fist's look flares (the weapon's melee has no hand look)
+    if (heavy && gBioticClass == 0 && impact) PlayBladeSwing();  // the swing the cut animation would have sounded
+    gLandedNow = impact;
+    SetStatus(std::format("instant strike: {} ({}), impact {}, {}", name,
+        !heavy ? "the weapon's light melee" : gBioticClass == 1 ? "biotic" : "omni-blade",
+        impact ? "dealt" : "NOT dealt (MeleeImpact unavailable)",
+        ended ? "ended at once" : interrupted ? "still current after the interrupt" : "NOT interrupted (the game's lunge plays)"));
+    return std::format("{} at once ({})", heavy ? "the class's heavy melee from the fist" : "the weapon's light melee", gStatus);
 }
 
 std::optional<std::string> DispatchFist(Game const&, MeleePower const&, Enemy const&, std::string& why) {
@@ -799,6 +912,9 @@ std::optional<std::string> DispatchFist(Game const&, MeleePower const&, Enemy co
         gAwaiting = false;
         why = std::format("the game refused custom action {} (StartCustomActionWithSyncPartner returned false)", kHeavyMeleeAction);
         return std::nullopt;
+    }
+    if (hand_calibration::GetThrowables().meleeInstant) {
+        return InstantStrike(Intent::Heavy);
     }
     return std::format("BioPlayerController.StartCustomActionWithSyncPartner({}): the omni-blade, the weapon away ({})",
         kHeavyMeleeAction, gStatus);
@@ -949,13 +1065,22 @@ void Strike(Game const& game, int hand, thr::SwingStep const& stroke, hand_calib
             : std::string("no hostile around"));
     }
     std::string why;
+    gLandedNow = false;
     std::optional<std::string> const how = drawn ? DispatchWeapon(game, power, intent, hand, why) : DispatchFist(game, power, enemy, why);
     if (!how) {
         return refuse(why);
     }
     gReadyAt = gTime + settings.meleeCooldown;
     ++gStrikes;
-    Pulse(gHaptics, hand, thr::StrikeTick(settings.hapticAmplitude));
+    // The strike felt in the striking hand: ME3's instant strike dealt its impact in this very call, so with an enemy in reach the
+    // hit's thump (full strength, low, 70 ms) lands with the stroke; otherwise the start's tick (and the hit watch's thump, if any).
+    // An armed catch-up (the action not yet started) pulses when it strikes (Observe), not here.
+    bool const thump = gLandedNow && enemy.pawn != nullptr;
+    if (gPending.armed) {
+        gPending.enemy = enemy.pawn != nullptr;
+    } else {
+        Pulse(gHaptics, hand, thump ? thr::HitThump(settings.hapticAmplitude) : thr::StrikeTick(settings.hapticAmplitude));
+    }
     double const health = enemy.pawn != nullptr ? Health(enemy.pawn) : -1.0;
     std::string const target = enemy.pawn != nullptr
         ? std::format("{} at {:.1f} m, {:.0f} degrees{}", ue3::runtime::FullName(enemy.pawn), enemy.meters, enemy.degrees,
@@ -1101,6 +1226,139 @@ void Le2Tick(double deltaSeconds, Link const& link) {
 #endif
 
 #if defined(MEVR_GAME_LE3)
+// The fist's look on the right hand (the owner, 2026-12-03): while the right fist is made with the weapon away in ordinary play,
+// the biotic hand for the biotic classes and the omni-blade for the others, drawn out as the fist closes; the strike flares it.
+// Drawn by the host (game/PowerVfx publishes the right hand's event).
+double gLookAt = -1.0;
+float gLookGlow = 0.0f;
+
+// The omni-blade's sounds (the owner, 2026-12-03): the game's own Wwise events, played at the right hand through
+// Engine.Actor.PlaySound on the pawn. Found by rule among the loaded events (research/le3-melee-audit.md "The omni-blade's
+// sounds"): the fist closing plays the omni-tool's arming (Wwise_VFX_Tech.Play_vfx_techpowers_omni_arm, in the Soldier's class
+// package and wherever else it is loaded), the strike the class's own heavy-melee swing (Wwise_Power_<Sol|Eng|Inf|Sen>_
+// Heavy_Melee.Play_pwr_..., the player's, not the _np one: the swing the cut animation would have played), the hand opening the
+// omni-tool's end (Wwise_VFX_Tech.Play_vfx_omni_tool_end, in SFXGame). One a class doesn't load is skipped (logged once).
+ue3::ClassRef gWwiseEventClass{"WwiseAudio.WwiseEvent", ue3::kEveryGame};
+ue3::FunctionRef gPlaySoundFn{"Engine.Actor.PlaySound", ue3::kEveryGame};
+struct BladeSounds {
+    ue3::Kept arm, swing, end;
+    ue3::Object* pawn = nullptr;  // the pawn they were found for (searched again for another, or after a level change)
+    ue3::Object* world = nullptr;
+    bool searched = false;
+};
+BladeSounds gBladeSounds;
+bool gFistWas = false;
+double gBladeSoundAt = -1e9;
+
+// The class's three-letter tag in its heavy-melee sound package (Wwise_Power_Sol_Heavy_Melee...): the pawn's class word's first
+// three letters, for the omni-blade classes; empty for others.
+std::string ClassTag(ue3::Object* pawn) {
+    std::string const name = ue3::runtime::FullName(pawn);
+    for (char const* word : {"Soldier", "Engineer", "Infiltrator", "Sentinel"})
+        if (name.find(word) != std::string::npos) return std::string(word, 3);
+    return {};
+}
+
+bool EndsWithNoCase(std::string_view text, std::string_view tail) {
+    return text.size() >= tail.size() && ue3::names::EqualsNoCase(text.substr(text.size() - tail.size()), tail);
+}
+
+// One walk of the loaded objects for the three events, once per pawn and level. Game thread.
+void FindBladeSounds(ue3::Object* pawn, ue3::Object* world) {
+    gBladeSounds = {};
+    gBladeSounds.pawn = pawn;
+    gBladeSounds.world = world;
+    gBladeSounds.searched = true;
+    ue3::Class* const cls = gWwiseEventClass.Get();
+    if (cls == nullptr || pawn == nullptr) return;
+    ue3::Reflection& r = ue3::runtime::Get();
+    std::string const tag = ClassTag(pawn);
+    std::string const swingPackage = tag.empty() ? std::string() : std::format("Wwise_Power_{}_Heavy_Melee.", tag);
+    ue3::Object* swingAny = nullptr;
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+        ue3::Object* const o = r.ObjectAt(i);
+        if (o == nullptr || !r.IsAlive(o) || !r.IsA(o, cls)) continue;
+        if (!gBladeSounds.arm && r.NameIs(o, "Play_vfx_techpowers_omni_arm")) gBladeSounds.arm = ue3::Kept(o);
+        else if (!gBladeSounds.end && r.NameIs(o, "Play_vfx_omni_tool_end")) gBladeSounds.end = ue3::Kept(o);
+        else if (!swingPackage.empty() && !gBladeSounds.swing) {
+            std::string const path = r.PathName(o);  // Package.Event
+            std::string_view const event = std::string_view(path).substr(std::min(path.find('.') + 1, path.size()));
+            bool const player = event.starts_with("Play_pwr_") && !EndsWithNoCase(event, "_np") &&
+                event.find("over_cover") == std::string_view::npos;
+            if (player && path.starts_with(swingPackage)) gBladeSounds.swing = ue3::Kept(o);
+            else if (player && swingAny == nullptr && path.find("_Heavy_Melee.") != std::string::npos &&
+                path.find(std::format("_{}_", tag)) != std::string::npos)
+                swingAny = o;
+        }
+    }
+    if (!gBladeSounds.swing && swingAny != nullptr) gBladeSounds.swing = ue3::Kept(swingAny);
+    auto const which = [&](ue3::Kept const& k) { return k ? ue3::runtime::FullName(k.Live()) : std::string("not loaded"); };
+    log::Info("melee: the omni-blade's sounds for {}: arm {}, swing {}, end {}", ue3::runtime::FullName(pawn), which(gBladeSounds.arm),
+        which(gBladeSounds.swing), which(gBladeSounds.end));
+}
+
+// One of them at the right hand (the pawn's place without a tracking frame). Game thread.
+void PlayBladeSound(ue3::Kept const& sound) {
+    ue3::Object* const pawn = gBladeSounds.pawn;
+    ue3::Object* const event = sound.Live();
+    ue3::Function* const fn = gPlaySoundFn.Get();
+    if (event == nullptr || fn == nullptr || !ue3::runtime::IsAlive(pawn)) return;
+    ue3::Params params(ue3::runtime::Get(), fn);
+    if (!params.Valid() || !params.Set("InSoundCue", event)) return;
+    params.SetBool("bNotReplicated", true);
+    vr::controllers::Hand const& right = vr::controllers::Latest().right;
+    if (std::optional<engine::TrackingFrame> const frame = view_anchor::Current(); frame && right.gripValid) {
+        engine::UnrealVector const at = engine::ToWorld(*frame, right.grip.position);
+        struct { float x, y, z; } const where{static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z)};
+        params.Set("SoundLocation", where);  // zero (unset): the pawn's place
+    }
+    ue3::runtime::Call(pawn, fn, params);
+}
+
+void PlayBladeSwing() {
+    if (hand_calibration::GetThrowables().meleeBladeSound) PlayBladeSound(gBladeSounds.swing);
+}
+
+// The fist's edges for the omni-blade: closing arms it, opening ends it (not more than one every 0.25 s).
+void BladeSoundEdges(bool fist, bool omniBlade, ue3::Object* pawn) {
+    if (pawn != gBladeSounds.pawn || (pawn != nullptr && gContext.world != gBladeSounds.world && gContext.world != nullptr) ||
+        !gBladeSounds.searched) {
+        if (pawn != nullptr && gContext.world != nullptr) FindBladeSounds(pawn, gContext.world);
+    }
+    bool const was = gFistWas;
+    gFistWas = fist;
+    if (!omniBlade || fist == was || Now() - gBladeSoundAt < 0.25) return;
+    gBladeSoundAt = Now();
+    PlayBladeSound(fist ? gBladeSounds.arm : gBladeSounds.end);
+}
+
+void PublishHandLook(bool allowed) {
+    double const now = Now();
+    double const dt = gLookAt < 0.0 ? 0.0 : std::clamp(now - gLookAt, 0.0, 0.1);
+    gLookAt = now;
+    hand_calibration::Throwables const settings = hand_calibration::GetThrowables();
+    bool const fist = allowed && settings.melee && settings.meleeFist && settings.meleeHandLook && FistAway(kRight);
+    // Out in about a fifth of a second, back in a little slower.
+    float const rate = fist ? 6.0f : 4.0f;
+    gLookGlow = std::clamp(gLookGlow + static_cast<float>(dt) * (fist ? rate : -rate), 0.0f, 1.0f);
+    double const since = now - gStrikeAt;
+    float const flare = since >= 0.0 && since < 0.4 ? static_cast<float>(1.0 - since / 0.4) : 0.0f;
+    power_vfx::MeleeHand look;
+    ue3::Object* const pawn = player::BioPawn(player::Controller());
+    if (gBioticClass >= 0) {
+        look.omniBlade = gBioticClass == 0;
+    } else {
+        look.omniBlade = pawn == nullptr || !BioticName(ue3::runtime::FullName(pawn));  // SFXPawn_PlayerVanguard, _PlayerAdept
+    }
+    BladeSoundEdges(fist && settings.meleeBladeSound, look.omniBlade, ue3::runtime::IsAlive(pawn) ? pawn : nullptr);
+    look.glow = settings.meleeHandLook ? gLookGlow : 0.0f;
+    look.flare = settings.meleeHandLook ? flare : 0.0f;
+    vr::controllers::Hand const& right = vr::controllers::Latest().right;
+    look.grip = right.grip;
+    look.gripValid = right.gripValid;
+    power_vfx::SetMeleeHand(look);
+}
+
 // ME3's staged rules (on by default since 2026-11-17, the heavy chamber opt-in): the host's hands, each one's availability from
 // the full admission, the requests through Strike.
 void Le3Tick(Link const& link) {
@@ -1111,6 +1369,7 @@ void Le3Tick(Link const& link) {
         gGestures.Reset();
         return;
     }
+    PublishHandLook(link.enabled && link.focused && !link.menuOpen && !link.authoredSeated && link.input.allowed);
     gLink = &link;
     RefreshContext(link);
     Observe();
