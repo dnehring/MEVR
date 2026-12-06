@@ -2957,7 +2957,7 @@ bool Install(hook::Context& init) {
         }
     }
     bool afwNeedsVisibility = false;
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) && defined(MEVR_EXPERIMENTAL_AFW)
     // The LE2 callback's ABI and radius were read in research/sequel-render-levers.md (ME2, section 4).
     // Let the explicit hybrid experiment trial that callback behind the normal executable match.
     afwNeedsVisibility = vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0,
@@ -3009,7 +3009,7 @@ bool Install(hook::Context& init) {
     // taps come through sharePass's pass hooks above.
     if (!gSharePassReady && haveRender &&
         (vr::settings_file::Int(L"Stereo", L"submitDepth", 0, mevr::host::SettingsPath().c_str()) != 0 ||
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) && defined(MEVR_EXPERIMENTAL_AFW)
          vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, mevr::host::SettingsPath().c_str()) != 0 ||
 #endif
 #if defined(MEVR_STEREO_NGX) && (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))

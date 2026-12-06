@@ -92,8 +92,11 @@ How each eye is rendered and what is done to its image before it is submitted. M
 
 ## ME2 alternate frame warping experiment
 
-In ME2, open **Display → Experimental Hybrid Stereo** to choose **Hybrid** or **Off**. Hybrid requires DLSS Super Resolution
-to be off. Save before confirming the restart. The switch selects mode 4 and uses the current render resolution.
+The first physical-headset run failed with repeated losses of stereo depth during still-head gameplay. AFW is available in
+ME2 developer builds configured with `-DMEVR_EXPERIMENTAL_AFW=ON`. Normal builds use rendered stereo even if the settings
+file still requests AFW. In a developer build, **Display → Experimental Hybrid Stereo** selects mode 4 after restart.
+Hybrid requires DLSS Super Resolution to be off and uses the current render resolution.
+[Physical-headset report](../../research/78-metric-stereo-multiview.md#first-physical-headset-report--2026-12-05)
 
 `[Stereo] alternateFrameWarp = 1` enables the D3D11 prototype. It uses successive rendered stereo pairs to establish a stationary
 camera, alternates the engine-rendered eye, and reconstructs the other from the current scene colour and composed depth. The
@@ -148,7 +151,7 @@ main hand and gun silhouettes in the sweep. Some captures still showed a forearm
 blue weapon effects.
 The test held the head still while moving the controllers. Head movement and physical-headset comfort remain unverified.
 
-`tools/le2-halcyon-run/afw-headset.ps1` runs the physical-headset test with the monolithic LE2 build from `build-afw-live`
+`tools/le2-halcyon-run/afw-headset.ps1` runs the physical-headset test with the monolithic AFW-enabled LE2 build from `build-afw-live`
 or `-BuildDir`. With the headset on and ME2 closed, it loads the Freedom's Progress save and verifies 2500×2500 for both
 rendering and submission. The protected session temporarily turns off DLSS and FSR and restores the installed files and saves
 on exit. Use the controllers and head directly during the timed window. The report counts hybrid, full-stereo and recovery
