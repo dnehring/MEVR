@@ -91,6 +91,9 @@ Window gWindow;
 std::atomic<std::uint64_t> gClearsOutside{0};   // any thread's: the clears outside an eye render
 Limited gPairLog, gSceneLog;
 int gLastLeftRender = -2, gLastRightRender = -2;
+#if defined(MEVR_WITH_HALCYON_LE2)
+int gAfwRenders = 0;
+#endif
 
 UINT ColourWidth() {
     UINT w = 0, h = 0;
@@ -239,7 +242,11 @@ void OnEnd(void* renderer, float const* projection) {
     }
     Settings const& settings = CurrentSettings();
     if (MayCaptureNow()) {
-        if ((settings.motionSnapshot || settings.temporalGuides) && s.haveTerms) {
+        if ((settings.motionSnapshot || settings.temporalGuides
+#if defined(MEVR_WITH_HALCYON_LE2)
+             || settings.alternateFrameWarp
+#endif
+            ) && s.haveTerms) {
             vr::motion_capture::View view;
             if (render_levers::ReadRenderMotionView(renderer, view)) {
                 s.renderView = view;
@@ -258,6 +265,9 @@ void OnEnd(void* renderer, float const* projection) {
     s.completed = true;
     s.completedMs = GetTickCount64();
     gLatch.Completed(gCurrent);
+#if defined(MEVR_WITH_HALCYON_LE2)
+    if (settings.alternateFrameWarp) ++gAfwRenders;
+#endif
     Append("| ");
     gCurrent = -1;
 }
@@ -496,6 +506,9 @@ bool Gameplay(int gameMode) {
 }
 
 void EndFrame() {
+#if defined(MEVR_WITH_HALCYON_LE2)
+    gAfwRenders = 0;
+#endif
     if (gRecord && !gSequence.empty()) {
         std::string label;
         if (gTapFramesLogged < kTapLogFrames) {
@@ -513,6 +526,9 @@ void EndFrame() {
 }
 
 void Drop() {
+#if defined(MEVR_WITH_HALCYON_LE2)
+    gAfwRenders = 0;
+#endif
     MevrMetricView::ClearRasterPairs();
     for (Slot& s : gSlots) {
         s = Slot{};
@@ -528,6 +544,40 @@ void Drop() {
 bool OffersPeek() {
     return true;
 }
+
+#if defined(MEVR_WITH_HALCYON_LE2)
+bool PeekAlternateEye(bool single, std::uint64_t sequence, D3D11_TEXTURE2D_DESC const& colour, EyeDepth (&eyes)[2]) {
+    if (Faulted() || gAfwRenders != (single ? 1 : 2)) return false;
+    int indices[] = {gLatch.lastCompleted, -1};
+    if (!single) {
+        auto const pair = gLatch.PeekPair(sequence);
+        if (!pair.valid) return false;
+        indices[0] = pair.left;
+        indices[1] = pair.right;
+    }
+    auto const now = GetTickCount64();
+    for (int i = 0; i < (single ? 1 : 2); ++i) {
+        if (indices[i] < 0 || indices[i] >= core::PairLatch::kSlots) return false;
+        Slot const& s = gSlots[indices[i]];
+        if (!s.completed || now - s.completedMs > kCaptureFreshMs || !s.haveTerms || !s.renderView) return false;
+        core::SequelChoice const choice = core::ChooseSequelSource(core::Source::Compose, s.worldOk, s.finalOk, s.foregroundCleared);
+        Copy const* picked = nullptr;
+        if (!EyeOf(choice, s, &picked) || !picked || !picked->view) return false;
+        auto fits = [&colour](Copy const& c) {
+            return c.view && core::SourceFits(c.desc.Width, c.desc.Height, colour.Width, colour.Height, c.desc.SampleDesc.Count);
+        };
+        if (!fits(*picked) || (choice.choice.source == core::Source::Compose && !fits(s.final))) return false;
+        auto& eye = eyes[i];
+        eye.renderView = s.renderView;
+        eye.projection = s.terms;
+        eye.choice = choice.choice;
+        eye.worldCopy = picked;
+        eye.finalCopy = choice.choice.source == core::Source::Compose ? &s.final : picked;
+        eye.foregroundClear = s.foregroundClear;
+    }
+    return true;
+}
+#endif
 
 bool PeekWorld(int pass, std::uint64_t nowMs, Peek* out) {
     if (out == nullptr || Faulted()) {

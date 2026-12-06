@@ -18,6 +18,9 @@
 #include "core/vr/Spectator.hpp"   // the streamer view: no Umbra query wait while it captures (research/49, 2026-11-23)
 #endif
 #include "plugin/DrawReplay.hpp"
+#if defined(MEVR_WITH_HALCYON_LE2)
+#include "plugin/AlternateEyeExperiment.hpp"
+#endif
 #include "plugin/Renderer.hpp"
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 #include "halcyon/MevrSeams.h"       // MevrSeams::PerEyeViewState, defined at the end of this file
@@ -359,14 +362,23 @@ std::atomic<std::uint64_t> gInstancesCulled{0};
 constexpr int kSizeBins = 8;   // < 1, < 2, < 4, < 8, < 16, < 32, < 64, the rest (pixels of radius)
 std::atomic<std::uint64_t> gSizeBins[kSizeBins];
 std::atomic<int> gProjectionLogged{0};
+bool gAfwInstanceHookOnly = false;
+#if defined(MEVR_WITH_HALCYON_LE2)
+thread_local float t_afwCullDistance = 0;
+thread_local unsigned t_afwCulled = 0;
+#endif
 
 int UmbraInstanceVisibleHook(void* commander, void* record, float distanceSq, std::uint32_t a4, std::uint32_t a5,
                              std::uint32_t a6, int a7) {
+#if defined(MEVR_WITH_HALCYON_LE2)
+    if (gAfwInstanceHookOnly && (t_renderIndex != 1 || t_afwCullDistance <= 0))
+        return gUmbraInstanceVisibleOrig(commander, record, distanceSq, a4, a5, a6, a7);
+#endif
     gInstancesSeen.fetch_add(1, std::memory_order_relaxed);
     // Where the game also calls this to keep books (plugin/RenderLeversTable.hpp: ME3), only the marking call's shape may
     // be answered "not visible" here; every other call goes to the original. ME1 has that one shape only.
     bool const marks = !Verified(kLayout.instanceCallAlsoKeepsBooks) || (a7 != 0 && a6 == 0);
-    if (marks && record != nullptr && gUmbraSharedVisibility.load(std::memory_order_relaxed) != 0) {
+    if (marks && record != nullptr && !gAfwInstanceHookOnly && gUmbraSharedVisibility.load(std::memory_order_relaxed) != 0) {
         void* const primitive = *static_cast<void**>(record);   // the FPrimitiveSceneInfo the record was built from
         if (t_renderIndex == 0) {
             VisibleSetAdd(primitive);
@@ -384,6 +396,17 @@ int UmbraInstanceVisibleHook(void* commander, void* record, float distanceSq, st
         float const radius = Field<float>(static_cast<std::uint8_t*>(record), kInstanceRecordRadius);
         float const proj11 = Field<float>(view, kViewProjectionMatrix + 0x14);
         if (radius > 0.0f && proj11 > 0.0f && proj11 < 10.0f) {
+#if defined(MEVR_WITH_HALCYON_LE2)
+            if (marks && t_renderIndex == 1 && t_afwCullDistance > 0 && std::isfinite(distanceSq)) {
+                const float limit = t_afwCullDistance + radius;
+                if (distanceSq > limit * limit) {
+                    ++t_afwCulled;
+                    return 0;
+                }
+            }
+            if (gAfwInstanceHookOnly)
+                return gUmbraInstanceVisibleOrig(commander, record, distanceSq, a4, a5, a6, a7);
+#endif
             float const pixels = radius / std::sqrt(distanceSq) * 1080.0f * proj11;
             int bin = 0;
             for (float edge = 1.0f; bin < kSizeBins - 1 && pixels >= edge; edge *= 2.0f) {
@@ -2013,7 +2036,7 @@ void SceneRenderHook(void* renderer) {
     }
     std::uint32_t* params = nullptr;
     std::uint32_t paramsBefore = 0;
-    if (gUmbraSharedVisibility.load(std::memory_order_relaxed) != 0 && gUmbraInstanceVisibleHooked) {
+    if (gUmbraSharedVisibility.load(std::memory_order_relaxed) != 0 && gUmbraInstanceVisibleHooked && !gAfwInstanceHookOnly) {
         if (index == 0) {
             VisibleSetClear();
             gFirstEyeQueryCount = 0;
@@ -2032,9 +2055,25 @@ void SceneRenderHook(void* renderer) {
         }
     }
     if (!handled) {
+#if defined(MEVR_WITH_HALCYON_LE2)
+        const float savedCullDistance = t_afwCullDistance;
+        const unsigned savedCulled = t_afwCulled;
+        t_afwCullDistance = 0;
+        t_afwCulled = 0;
+        if (index == 1 && alternate_eye::cullDistantInstances.load(std::memory_order_acquire)) {
+            float p[16];
+            if (ReadRenderProjection(static_cast<std::uint8_t*>(renderer), p))
+                t_afwCullDistance = alternate_eye::ForegroundCullDistance(p);
+        }
+#endif
         BeginEyeScissor(index);   // two Draws: each pass its own eye's columns (research/37, the shown columns)
         gSceneRenderOrig(renderer);
         EndEyeScissor();
+#if defined(MEVR_WITH_HALCYON_LE2)
+        if (t_afwCulled) alternate_eye::distantInstancesCulled.fetch_add(t_afwCulled, std::memory_order_relaxed);
+        t_afwCullDistance = savedCullDistance;
+        t_afwCulled = savedCulled;
+#endif
     }
     if (params != nullptr) {
         *params = paramsBefore;
@@ -2917,13 +2956,21 @@ bool Install(hook::Context& init) {
             log::Warn("render levers: the bound-shader-state constructor hook failed; keepBoundShaderStates has no effect");
         }
     }
-    if (LeverReady("minScreenRadiusPx (and umbraSharedVisibility)", {{row::kUmbraInstanceVisible, kUmbraInstanceVisibleRva}},
-            kLayout.umbraInstanceVerified)) {
+    bool afwNeedsVisibility = false;
+#if defined(MEVR_WITH_HALCYON_LE2)
+    // The LE2 callback's ABI and radius were read in research/sequel-render-levers.md (ME2, section 4).
+    // Let the explicit hybrid experiment trial that callback behind the normal executable match.
+    afwNeedsVisibility = vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0,
+                                                mevr::host::SettingsPath().c_str()) == 4;
+    gAfwInstanceHookOnly = afwNeedsVisibility && !kLayout.umbraInstanceVerified;
+#endif
+    if (LeverReady(afwNeedsVisibility ? "AFW foreground instance cull" : "minScreenRadiusPx (and umbraSharedVisibility)",
+                   {{row::kUmbraInstanceVisible, kUmbraInstanceVisibleRva}}, kLayout.umbraInstanceVerified || afwNeedsVisibility)) {
         auto* const instanceVisible = init.ResolveTyped<tUmbraInstanceVisible>(kUmbraInstanceVisibleRva);
         gUmbraInstanceVisibleHooked = instanceVisible != nullptr &&
             hook::Install(init, "UmbraCommander::InstanceVisible", instanceVisible, &UmbraInstanceVisibleHook, gUmbraInstanceVisibleOrig);
         if (!gUmbraInstanceVisibleHooked) {
-            log::Warn("render levers: the Umbra visible-instance hook failed; minScreenRadiusPx has no effect");
+            log::Warn("render levers: the Umbra visible-instance hook failed; the requested instance filter has no effect");
         }
     }
     // Not installed: a second render on commander 1 blocks in Umbra's command ring (research/35, attempt 20).
@@ -2962,6 +3009,9 @@ bool Install(hook::Context& init) {
     // taps come through sharePass's pass hooks above.
     if (!gSharePassReady && haveRender &&
         (vr::settings_file::Int(L"Stereo", L"submitDepth", 0, mevr::host::SettingsPath().c_str()) != 0 ||
+#if defined(MEVR_WITH_HALCYON_LE2)
+         vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, mevr::host::SettingsPath().c_str()) != 0 ||
+#endif
 #if defined(MEVR_STEREO_NGX) && (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))
          MevrSeams::DepthLayerWanted() ||
 #endif
@@ -3187,7 +3237,9 @@ void Tick() {
                 minScreenRead > 0 ? "Umbra's visible instances smaller than the threshold (sphere radius projected, pixels of "
                                     "a 2160-high eye) are not marked visible: no draws for them"
                                   : "every visible instance is drawn (the game's own); the sizes are only counted",
-                static_cast<double>(minScreenRead) / 10.0, gUmbraInstanceVisibleHooked ? "" : "; not hooked, so no effect");
+                static_cast<double>(minScreenRead) / 10.0,
+                gAfwInstanceHookOnly ? "; the hook serves AFW foreground filtering only"
+                                     : gUmbraInstanceVisibleHooked ? "" : "; not hooked, so no effect");
         }
         static int umbraShared = -1;
         int const umbraSharedRead = Verified(kLayout.umbraSharedVerified) ? std::clamp(readInt(L"umbraSharedVisibility", 0), 0, 3) : 0;
@@ -3203,7 +3255,9 @@ void Tick() {
                                          "Umbra, attempt 46) and only the first eye's visible primitives pass its visible-instance call"
                 : umbraSharedRead == 1 ? "only the first eye's visible primitives pass the second eye's visible-instance call"
                                        : "each eye resolves its own Umbra visibility (the game's own)",
-                umbraSharedRead, static_cast<unsigned>(clearBits), gUmbraInstanceVisibleHooked ? "" : "; not hooked, so no effect");
+                umbraSharedRead, static_cast<unsigned>(clearBits),
+                gAfwInstanceHookOnly ? "; the hook serves AFW foreground filtering only"
+                                     : gUmbraInstanceVisibleHooked ? "" : "; not hooked, so no effect");
         }
         static int perEyeOcclusion = -1;
         int const perEyeOcclusionRead = Verified(kLayout.occlusionHistoryVerified) && readInt(L"perEyeOcclusion", 0) != 0 ? 1 : 0;

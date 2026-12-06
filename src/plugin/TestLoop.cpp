@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+#if defined(MEVR_WITH_HALCYON_LE2)
+#include "plugin/AlternateEyeExperiment.hpp"
+#endif
 // The headset test loop: eye snapshots, pose recording and replay (plugin/TestLoop.hpp). Host side, with Halcyon's
 // renderer: LE1's and ME2's. Its one seam in each renderer is MevrBridge::WrapSessionFunctions (LE1's
 // src/halcyon/le1/mevr_bridge.h, from xr_session.cpp's ResolveSessionFunctions; ME2's src/halcyon/le2/mevr_bridge.h,
@@ -997,6 +1000,11 @@ std::string MetaJson(std::vector<LayerShot> const& layers, XrTime displayTime, s
         m.omniRail, m.swapchains, mod, cameraDiagnostic, m.questPacing, LayersJson(layers)) +
         ",\n  \"firstPerson\": " + FirstPersonJson() +
         ",\n  \"motionBlurGuard\": " + m.motionBlurGuard
+#if defined(MEVR_WITH_HALCYON_LE2)
+        + std::format(",\n  \"afw\": {{\"actualEye\": {}, \"engineRenders\": {}, \"nativeForeground\": {}}}",
+                      alternate_eye::frameEvidence.actualEye, alternate_eye::frameEvidence.engineRenders,
+                      alternate_eye::frameEvidence.nativeForeground)
+#endif
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
         + ",\n  \"depthLayer\": " + depth_layer::StatusJson()   // research/78 and 80
         + ",\n  \"vfx\": " + vfx::StatusJson()                  // research/86 section 9.7
@@ -1011,13 +1019,15 @@ XrSpace ReferenceOf(std::vector<LayerShot> const& layers);
 XrSwapchain const kSpectatorSwapchain = reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5EC7A7025EC7A70ull));
 bool gSpectatorStaged = false;  // staged in this frame's xrEndFrame (Present thread)
 // What the renderer copied into each eye and the eye image right after the copy (OnEyeSource, OnEyeCopied): handles no
-// runtime swapchain has either. Left source, right source, left copy, right copy.
-XrSwapchain const kEyeCopySwapchain[4] = {
+// runtime swapchain has them. Left and right sources and copies, plus the optional AFW near-only source and native reference.
+XrSwapchain const kEyeCopySwapchain[] = {
     reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000001ull)),
     reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000002ull)),
     reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000003ull)),
-    reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000004ull))};
-char const* const kEyeCopyNames[4] = {"source-left", "source-right", "copied-left", "copied-right"};
+    reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000004ull)),
+    reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000005ull)),
+    reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000006ull))};
+char const* const kEyeCopyNames[] = {"source-left", "source-right", "copied-left", "copied-right", "afw-native-foreground", "afw-native-reference"};
 
 // The capture's last armed frame: what was submitted, where the quads are, the metadata.
 void FinishArming(XrFrameEndInfo const& info, std::vector<LayerShot> layers) {
@@ -1052,7 +1062,7 @@ void FinishArming(XrFrameEndInfo const& info, std::vector<LayerShot> layers) {
     }
     // The renderer's sources of the eye images and the eyes right after its copies (OnEyeSource, OnEyeCopied: ME2's
     // renderer): layers of their own, never composited.
-    for (int i = 0; i < 4; ++i) {
+    for (std::size_t i = 0; i < std::size(kEyeCopySwapchain); ++i) {
         bool staged = false;
         for (Staged const& s : gCapture.staged) {
             staged = staged || (s.swapchain == kEyeCopySwapchain[i] && s.written);
@@ -1998,6 +2008,18 @@ void OnEyeSource(int eye, ID3D11Texture2D* source) {
         StageImage(kEyeCopySwapchain[eye], source);
     }
 }
+
+#if defined(MEVR_WITH_HALCYON_LE2)
+void OnAfwForegroundSource(ID3D11Texture2D* source) noexcept {
+    if (source && gArmed.load(std::memory_order_relaxed) && OnPresentThread())
+        StageImage(kEyeCopySwapchain[4], source);
+}
+
+void OnAfwReferenceSource(ID3D11Texture2D* source) noexcept {
+    if (source && gArmed.load(std::memory_order_relaxed) && OnPresentThread())
+        StageImage(kEyeCopySwapchain[5], source);
+}
+#endif
 
 void OnEyeCopied(int eye, ID3D11Texture2D* image) {
     if ((eye == 0 || eye == 1) && image != nullptr && gArmed.load(std::memory_order_relaxed) && OnPresentThread()) {

@@ -9,6 +9,7 @@
 #if defined(MEVR_ASI)
 #include "mevr_bridge.h"  // [MEVR] FloorViewTranslation (the floor lock)
 #include "../MevrMetricView.h"  // [MEVR] life-size stereo's render-side edits (research/30 section 9)
+#include "plugin/AlternateEyeExperiment.hpp"
 #endif
 
 #include <Windows.h>
@@ -19,6 +20,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include <MinHook.h>
 
@@ -205,6 +207,30 @@ constexpr std::uintptr_t kDrawRva = 0x6D0A00;    // FViewportClient::Draw (calcv
 using DrawFn = void(__fastcall*)(void*, void*, void*);   // Draw(FViewport*, FCanvas*) - vtable slot 2
 DrawFn g_origDraw = nullptr;
 thread_local bool t_replay = false;              // true = the pass-1 (replay) render
+#if defined(MEVR_ASI)
+thread_local int t_afwEye = -1;
+thread_local bool t_afwForeground = false;
+
+bool SetAfwForegroundProjection(std::uintptr_t sv, MevrMetricView::ViewFields const& f) noexcept
+{
+    __try {
+        auto* const p = reinterpret_cast<float*>(sv + f.projection);
+        if (!(std::abs(p[11] - 1.0f) < 0.001f && p[10] > 0.9f && p[15] == 0.0f)) return true;
+        const float nearUU = -p[14] / p[10];
+        constexpr float farUU = mevr::host::alternate_eye::kForegroundFar;
+        if (!(nearUU > 0.0f && nearUU < farUU * 0.5f)) return true;
+        p[10] = farUU / (farUU - nearUU);
+        p[14] = -nearUU * p[10];
+        MevrMetricView::Mul4x4(reinterpret_cast<float*>(sv + f.viewProjection),
+                               reinterpret_cast<float const*>(sv + f.viewMatrix), p);
+        MevrMetricView::Mul4x4(reinterpret_cast<float*>(sv + f.translatedViewProj),
+                               reinterpret_cast<float const*>(sv + f.translatedView), p);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+#endif
 // [MEVR] This build's view is held at the player's place (MevrSeams::WorldViewHoldBegin: a first-person conversation, T49, or
 // the galaxy map): a view on foot, so the FOV fill treats it as gameplay, never as a cutscene (ApplyFov's narrow exit).
 thread_local bool t_mevrWorldViewHeld = false;
@@ -1141,6 +1167,15 @@ void __fastcall DrawDetour(void* self, void* viewport, void* canvas) noexcept
           !g_cinematic.load(std::memory_order_acquire)));
 
     t_replay = false;
+#if defined(MEVR_ASI)
+    auto& nextAfwEye = mevr::host::alternate_eye::nextDrawEye;
+    const int afwRequest = nextAfwEye.load(std::memory_order_acquire) >= 0 ?
+        nextAfwEye.exchange(-1, std::memory_order_acq_rel) : -1;
+    const bool afwDraw = sfrGameplay && gmNow == 0 && !g_mevrCineScreen.load(std::memory_order_acquire) && afwRequest >= 0;
+    const int afwEye = afwDraw ? afwRequest & 1 : -1;
+    const bool afwForeground = afwDraw && afwRequest >= mevr::host::alternate_eye::kForegroundPair;
+    t_afwEye = afwEye;
+#endif
     // [NOOPRETRY] time pass 0 exactly like pass 1: this is the discriminator for the burst class.
     // Pass 0 also under 100us during a burst = the engine suppressed the WHOLE renderer for those
     // frames (streaming/texture priming); pass 0 at normal cost while pass 1 no-ops = a per-call
@@ -1157,6 +1192,10 @@ void __fastcall DrawDetour(void* self, void* viewport, void* canvas) noexcept
         if (p0us < 100) g_sfrPass0Noops.fetch_add(1, std::memory_order_relaxed);
         else            g_sfrPass0Noops.store(0, std::memory_order_relaxed);
     }
+#if defined(MEVR_ASI)
+    t_afwEye = -1;
+    if (afwEye >= 0 && !afwForeground) return;
+#endif
     if (!sfrGameplay)
     {
         // [STEREODEAD] record WHY the second eye was refused, so a submitted "stereo" pair with no
@@ -1178,11 +1217,19 @@ void __fastcall DrawDetour(void* self, void* viewport, void* canvas) noexcept
     // here: an immediate-context copy from this thread raced the render thread = the VR-load crash, and
     // a cross-thread arm flag raced the decoupled render thread = the left-eye flicker.
     t_replay = true;
+#if defined(MEVR_ASI)
+    t_afwEye = afwForeground ? afwEye : -1;
+    t_afwForeground = afwForeground;
+#endif
     LARGE_INTEGER perfT0 = {}, perfT1 = {};                     // [PERF] replay (2nd render) cost
     QueryPerformanceCounter(&perfT0);
     bool ok = SfrReplayDrawSEH(self, viewport, canvas);         // PASS 1 = replay (+halfEye)
     QueryPerformanceCounter(&perfT1);
     t_replay = false;
+#if defined(MEVR_ASI)
+    t_afwEye = -1;
+    t_afwForeground = false;
+#endif
     {
         static LARGE_INTEGER s_qpf = {};
         if (s_qpf.QuadPart == 0) QueryPerformanceFrequency(&s_qpf);
@@ -1202,7 +1249,7 @@ void __fastcall DrawDetour(void* self, void* viewport, void* canvas) noexcept
         // [MEVR] [Performance] sfrReplayRetry = 0: no retry. On our machines a pass 1 under 100 us usually rendered, and the
         // retry was the frame's third scene render on ~20% of frames (research/sequel-render-levers.md "Performance
         // research"). 1 is upstream's retry; the default is 0 since 2026-11-17 (plugin/RenderLeversTable).
-        if (us < 100 && ::ME2VR::MevrBridge::SfrReplayRetry())
+        if (us < 100 && !afwForeground && ::ME2VR::MevrBridge::SfrReplayRetry())
 #else
         if (us < 100)
 #endif
@@ -1599,7 +1646,12 @@ void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, vo
             if (::MevrSeams::PerEyeViewState())
 #endif
             {
-                void*& eyeSt = t_replay ? g_eyeState : g_eyeStateLeft;   // pass1=right state, pass0=left state
+#if defined(MEVR_ASI)
+                const bool rightState = t_afwEye >= 0 ? ((t_afwEye == 1) != t_replay) : t_replay;
+#else
+                const bool rightState = t_replay;
+#endif
+                void*& eyeSt = rightState ? g_eyeState : g_eyeStateLeft;
                 if (eyeSt == nullptr && g_allocViewState != nullptr)
                 {
                     void* st = CallAllocViewState();
@@ -1623,9 +1675,18 @@ void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, vo
             const ::MevrMetricView::ViewFields mevrFields{kFsvViewMatrix, kFsvProjectionMatrix, kFsvTranslatedViewMatrix,
                 kFsvTranslatedViewProjMatrix, kFsvPreViewTranslation, kFsvViewProjectionMatrix, kFsvViewOrigin};
             auto mevrLog = [](const char* line) { ME2VR::Log::Line(line); };
-            const ::MevrMetricView::Plan& mevrPlan = ::MevrMetricView::Latch(t_replay,
+            const ::MevrMetricView::Plan& latched = ::MevrMetricView::Latch(t_replay,
                 mevrScreen ? ::MevrMetricView::Frame::CinemaScreen : ::MevrMetricView::Frame::World,
                 g_mevrLifeSize.load(std::memory_order_acquire), mevrLog);
+            ::MevrMetricView::Plan alternate;
+            auto const* selected = &latched;
+            if (t_afwEye >= 0 && t_afwEye != latched.pass0Eye) {
+                alternate = latched;
+                std::swap(alternate.passes[0], alternate.passes[1]);
+                alternate.pass0Eye = t_afwEye;
+                selected = &alternate;
+            }
+            auto const& mevrPlan = *selected;
             const bool mevrMetric = mevrPlan.mode != 0 && !mevrScreen;
             if (mevrMetric)
             {
@@ -1641,6 +1702,8 @@ void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, vo
             ApplyFov(svu);
 #if defined(MEVR_ASI)
             // [MEVR] mode 2: the GPU matrix through this eye's own frustum (the CPU's window stays the symmetric one)
+            if (mevrMetric && t_afwForeground && !SetAfwForegroundProjection(svu, mevrFields))
+                mevrLog("[AFW] the foreground projection write faulted");
             if (mevrMetric) ::MevrMetricView::ApplyEyeFrustum(svu, mevrFields, mevrPlan, t_replay, MevrRenderZoom(), mevrLog);
 #endif
             // [SFRCONV DECOUPLE 2026-07-20] convergence is NO LONGER applied at render (ported from ME1's

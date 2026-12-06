@@ -64,6 +64,7 @@ struct Plan
     Pass passes[2];
     std::uint64_t guideWorld = 0, guideDraw = 0;
     std::array<float, 2> jitterNdc{};
+    unsigned horizontalGuard = 0; // LE2 AFW: pixels rendered past each horizontal edge
 };
 
 // The game thread can be several views ahead of Present. Join the actual pair of

@@ -90,6 +90,78 @@ How each eye is rendered and what is done to its image before it is submitted. M
   **ME3 on the same capture** (lane DEP5, research/80 section 13; built, not run): le3's tree calls the four seams (`[MEVR]
   research/80`), `[Stereo.LE3] submitDepth = 1`, a run `prep.ps1 -Game LE3 -RendererPreview -SubmitDepth`.
 
+## ME2 alternate frame warping experiment
+
+`[Stereo] alternateFrameWarp = 1` enables the D3D11 prototype. It uses successive rendered stereo pairs to establish a stationary
+camera, alternates the engine-rendered eye, and reconstructs the other from the current scene colour and composed depth. The
+other eye's last real image can fill background hidden from the current eye. The prototype excludes nearby history to avoid
+carrying an old hand or weapon through that path. A camera change, missing capture, or unsupported mode cancels the next
+single-eye draw request. The experiment requires unjittered metric stereo. The default setting is `0`.
+
+`alternateFrameWarp = 2` reconstructs an eye while retaining both engine renders for diagnosis. It uses the current
+opposite-eye camera and the camera that produced its previous real image to reproject background history during
+head motion. A missed pair, a pause in capture, a projection or render-size change, or a large pose jump discards that
+history. Modes 1, 3 and 4 still use the existing camera eligibility checks for skipping or clipping an engine render.
+The LE2 build compiles the two AFW compute shaders and embeds their bytecode.
+
+The protected `tools/le2-halcyon-run/afw-sweep.ps1` runner uses the same saved scene and controller recording in AFW or
+rendered stereo (`-Mode 0`). Supply `-Recording` to replay a different pose trace. It saves GPU and render-thread
+timings. Eye snapshots record the real eye and engine render count in `afw`. In mode 2, compare
+`afw-native-reference.png` with the source image for the opposite eye from `afw.actualEye` in the same snapshot.
+`historyPairs` and `movingHistoryPairs` count eligible history on continuous pairs and the subset beyond the
+stationary-camera tolerance. Physical-headset review covers what the null runtime cannot show, including comfort
+during relocalization and how the runtime presents the synthesized eye.
+
+The 2026-12-05 Freedom's Progress pistol sweep used the same build, save, FSR setting, 1208×672 eye source, and 1912×1064
+eye output. Median render-thread work was 12.01 ms in rendered stereo and 6.48 ms with AFW. The p90 was 16.11 ms and
+7.43 ms, respectively. The warp ran on 1,315 of 1,362 eligible frames in the timed windows. The captured reconstructed eye
+showed seams where the two views had no overlap, duplicate forearm fragments, and shifted weapon glow. The image comparison
+used a stationary head pose with moving controllers. Physical-headset comfort is unverified.
+
+`alternateFrameWarp = 3` retains a native render for the opposite eye through a 125-unit far plane, about 1.25 m at the
+tested metric scale. The warp omits that near range from the reconstructed background. It selects native colour wherever
+the opposite eye's near depth records geometry, including the tracked gun and hands. The experiment also preserves nearby
+scene geometry. Post-processing and transparent weapon glow extend beyond that depth mask. Snapshots save the raw second
+pass as `afw-native-foreground`. The sweep runner accepts `-RenderSize 2500x2500` to set both game resolution and the renderer's
+target for the protected session.
+
+`alternateFrameWarp = 4` uses the same native near render with an extra distance cull on Umbra's visible-instance callback.
+It rejects instances whose bounding sphere lies beyond an enclosing sphere for the clipped eye frustum. The hook requires
+an exact executable match and filters only the second, clipped render.
+
+The same Freedom's Progress sweep at 2500×2500 per eye produced these 12-second null-headset measurements. The ranges
+show two separate launches of each control.
+
+| Mode | Median render-thread work | Median GPU frame span |
+| --- | ---: | ---: |
+| Rendered stereo | 6.98–7.51 ms | 4.44–4.85 ms |
+| AFW only | 2.72–2.80 ms | 1.60–1.69 ms |
+| AFW with native near render | 6.71 ms | 4.71 ms |
+| AFW with native near render and distance cull | 5.31 ms | 2.77 ms |
+
+The distance cull rejected about 500 instances per frame during the sweep. The hybrid retained 40–46% of the AFW-only
+render-thread saving and 59–66% of the GPU-span saving across the two control pairs. The native near pass restored the
+main hand and gun silhouettes in the sweep. Some captures still showed a forearm fragment at a warp seam and duplicated
+blue weapon effects.
+The test held the head still while moving the controllers. Head movement and physical-headset comfort remain unverified.
+
+`tools/le2-halcyon-run/afw-headset.ps1` runs the physical-headset test with the monolithic LE2 build from `build-afw-live`
+or `-BuildDir`. With the headset on and ME2 closed, it loads the Freedom's Progress save and verifies 2500×2500 for both
+rendering and submission. The protected session temporarily turns off DLSS and FSR and restores the installed files and saves
+on exit. Use the controllers and head directly during the timed window. The report counts hybrid, full-stereo and recovery
+submits in two head-motion bands. It saves the per-second counts, summary and renderer log in the specified `-Output` folder.
+
+The ME2 hybrid can also render a horizontal guard band. Run the same pistol sweep at `-RenderSize 2500x2500` with
+`-Mode 4 -GuardPixels 128`. The runner sets `[Stereo] alternateFrameWarpGuard = 128` and uses a 2756×2500 render target. Both eye
+frusta extend by 128 pixels on each side. The warp uses the full width, and OpenXR gets the original 2500×2500 aperture
+with matching FOV. The option is off by default.
+
+In a fresh pair of 12-second null-headset sweeps, render-thread median was 3.86 ms without the band and 4.00 ms with it.
+Median GPU span was 6.62 ms and 6.96 ms. SteamVR paced both sessions at roughly 32 app frames per second. Across five
+pose-matched captures, median RGB error against rendered stereo fell 40% in the outer 625 pixels on either side of the
+reconstructed eye, measured between rows 500 and 1550. Three captures improved on that metric and two worsened. The band
+often narrowed the visible side seams. Duplicated blue glow, occasional forearm fragments, and some background seams remained.
+
 ## One eye against the other (the eye-pair check)
 
 - **A picture problem in one eye only, judged by script** (2026-12-03, [research/112](../../research/112-eye-pair-check.md), after

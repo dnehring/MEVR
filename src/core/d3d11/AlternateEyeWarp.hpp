@@ -1,0 +1,403 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "core/vr/MotionCapture.hpp"
+
+#include <DirectXMath.h>
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <wrl/client.h>
+
+#include <cmath>
+#include <cstring>
+
+namespace mevr::d3d11::alternate_eye {
+
+using Microsoft::WRL::ComPtr;
+
+struct Camera {
+    vr::motion_capture::View view;
+    // Device depth is a + b / clip.w. The prototype requires perspective with P[15] = 0.
+    float a{}, b{};
+};
+
+struct Depth {
+    ID3D11ShaderResourceView* world{};
+    ID3D11ShaderResourceView* foreground{};
+    float clear{};
+};
+
+struct NearLayer {
+    ID3D11Texture2D* colour{};
+    Depth depth;
+    float range{}; // source geometry at or closer than this range belongs to the native eye renders
+};
+
+inline constexpr char kWarpShader[] = R"hlsl(
+cbuffer Warp : register(b0) {
+    row_major float4x4 sourceToDestination, destinationToSource;
+    uint2 size;
+    float sourceA, sourceB, destinationA, destinationB;
+    float foregroundClear;
+    uint haveHistory;
+    float protectedRange, nativeClear;
+    uint reprojectHistory;
+    float padding;
+    row_major float4x4 destinationToHistory, historyToDestination;
+};
+Texture2D<float4> colour : register(t0);
+Texture2D<float> world : register(t1);
+Texture2D<float> foreground : register(t2);
+Texture2D<float4> historyColour : register(t3);
+Texture2D<float> historyDepth : register(t4);
+Texture2D<uint> nearest : register(t5);
+Texture2D<float4> nativeColour : register(t6);
+Texture2D<float> nativeWorld : register(t7);
+Texture2D<float> nativeForeground : register(t8);
+RWTexture2D<uint> projected : register(u0);
+RWTexture2D<float> storedDepth : register(u1);
+RWTexture2D<float4> result : register(u2);
+
+float CurrentDepth(int2 p) {
+    float f = foreground[p];
+    return abs(f - foregroundClear) > 0.000002 ? f : world[p];
+}
+float DeviceDepth(float d, float a, float b) {
+    // UE clears beyond its infinite projection in some scenes. Keep sky at a finite distance.
+    return b < 0 ? min(d, a + b / 1000000) : max(d, a + b / 1000000);
+}
+float Distance(float depth, float a, float b) {
+    return b / (DeviceDepth(depth, a, b) - a);
+}
+bool SourceNear(float depth) {
+    return protectedRange > 0 && Distance(depth, sourceA, sourceB) <= protectedRange;
+}
+float4 Clip(int2 p, float depth) {
+    return float4((float2(p) + 0.5) / size * float2(2, -2) + float2(-1, 1), depth, 1);
+}
+float2 Pixel(float4 clip) {
+    return (clip.xy / clip.w * float2(0.5, -0.5) + 0.5) * size;
+}
+bool Inside(int2 p) {
+    return all(p >= 0) && all(p < int2(size));
+}
+
+[numthreads(8, 8, 1)]
+void Project(uint3 id : SV_DispatchThreadID) {
+    if (any(id.xy >= size)) return;
+    int2 p = int2(id.xy);
+    float depth = DeviceDepth(CurrentDepth(p), sourceA, sourceB);
+    if (SourceNear(depth)) {
+        storedDepth[p] = -1;
+        return;
+    }
+    storedDepth[p] = depth;
+    float4 dest = mul(Clip(p, depth), sourceToDestination);
+    if (!(dest.w > 0.000001)) return;
+    int2 low = int2(floor(Pixel(dest) - 0.5));
+    float d = saturate(dest.z / dest.w);
+    uint key = asuint(destinationB < 0 ? d : 1 - d);
+    [unroll] for (int y = 0; y < 2; ++y) {
+        [unroll] for (int x = 0; x < 2; ++x) {
+            int2 q = low + int2(x, y);
+            if (Inside(q)) InterlockedMin(projected[q], key);
+        }
+    }
+}
+
+float DestinationDepth(uint key) {
+    return destinationB < 0 ? asfloat(key) : 1 - asfloat(key);
+}
+bool SampleCurrent(int2 p, uint key, out float4 value) {
+    value = 0;
+    if (key == 0xffffffffu) return false;
+    float4 src = mul(Clip(p, DestinationDepth(key)), destinationToSource);
+    if (!(src.w > 0.000001)) return false;
+    int2 q = int2(floor(Pixel(src)));
+    if (!Inside(q)) return false;
+    float expected = Distance(src.z / src.w, sourceA, sourceB);
+    float depth = CurrentDepth(q);
+    if (SourceNear(depth)) return false;
+    float actual = Distance(depth, sourceA, sourceB);
+    if (!(abs(actual - expected) <= max(1, expected * 0.03))) return false;
+    value = colour[q];
+    return true;
+}
+
+[numthreads(8, 8, 1)]
+void Resolve(uint3 id : SV_DispatchThreadID) {
+    if (any(id.xy >= size)) return;
+    int2 p = int2(id.xy);
+    if (protectedRange > 0) {
+        float f = nativeForeground[p];
+        float depth = abs(f - nativeClear) > 0.000002 ? f : nativeWorld[p];
+        if (depth < 0.999998) {
+            result[p] = nativeColour[p];
+            return;
+        }
+    }
+    float4 value;
+    if (SampleCurrent(p, nearest[p], value)) {
+        result[p] = value;
+        return;
+    }
+    // Only background may fill a hole from history. The current eye must not see past it.
+    if (haveHistory) {
+        float d = historyDepth[p];
+        int2 historyPixel = p;
+        if (reprojectHistory) {
+            // Start at background depth. Two gathers refine the destination-to-history mapping.
+            float estimate = DeviceDepth(destinationA, destinationA, destinationB);
+            d = -1;
+            [unroll] for (int iteration = 0; iteration < 2; ++iteration) {
+                float4 old = mul(Clip(p, estimate), destinationToHistory);
+                if (!(old.w > 0.000001)) break;
+                int2 q = int2(floor(Pixel(old)));
+                if (!Inside(q) || historyDepth[q] < 0) break;
+                float4 now = mul(Clip(q, historyDepth[q]), historyToDestination);
+                if (!(now.w > 0.000001)) break;
+                estimate = now.z / now.w;
+                if (all(abs(Pixel(now) - (float2(p) + 0.5)) <= 0.75)) {
+                    historyPixel = q;
+                    d = estimate;
+                    break;
+                }
+            }
+        }
+        float4 src = mul(Clip(p, d), destinationToSource);
+        if (d >= 0 && Distance(d, destinationA, destinationB) > 100 && src.w > 0.000001) {
+            int2 q = int2(floor(Pixel(src)));
+            float expected = Distance(src.z / src.w, sourceA, sourceB);
+            if (!Inside(q) || Distance(CurrentDepth(q), sourceA, sourceB) < expected * 0.97) {
+                result[p] = historyColour[historyPixel];
+                return;
+            }
+        }
+    }
+    // A new background strip can be invisible in both inputs. Extend the farther visible edge.
+    uint farthest = 0;
+    float4 background = SourceNear(CurrentDepth(p)) ? float4(0, 0, 0, 1) : colour[p];
+    [loop] for (int step = 1; step <= 96; step *= 2) {
+        [unroll] for (int side = -1; side <= 1; side += 2) {
+            int2 q = clamp(p + int2(step * side, 0), int2(0, 0), int2(size) - 1);
+            uint key = nearest[q];
+            if (key >= farthest && SampleCurrent(q, key, value)) {
+                farthest = key;
+                background = value;
+            }
+        }
+    }
+    result[p] = background;
+}
+)hlsl";
+
+#ifdef MEVR_AFW_PRECOMPILED
+#include "AfwShaderBytes.hpp"
+#endif
+
+class Warp {
+public:
+    bool Ready(ID3D11DeviceContext* context, D3D11_TEXTURE2D_DESC const& desc) {
+        return desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM && desc.SampleDesc.Count == 1 && Prepare(context, desc);
+    }
+
+    // Render-thread only. Only actual engine color/depth is saved in history.
+    ID3D11Texture2D* Run(ID3D11DeviceContext* context, ID3D11Texture2D* fresh, Depth const& depth,
+                         Camera const& source, Camera const& destination, int eye, bool contiguous,
+                         NearLayer const* nearLayer = nullptr, bool reprojectHistory = false) {
+        using namespace DirectX;
+        D3D11_TEXTURE2D_DESC desc{};
+        fresh->GetDesc(&desc);
+        if (!depth.world || !depth.foreground || !Ready(context, desc)) return nullptr;
+        if (nearLayer && (!nearLayer->colour || !nearLayer->depth.world || !nearLayer->depth.foreground ||
+            (!near_.texture && !Create(desc, desc.Format, true, false, near_)))) return nullptr;
+
+        XMMATRIX const a = Matrix(source.view), b = Matrix(destination.view);
+        XMVECTOR da, db;
+        XMMATRIX const inverseA = XMMatrixInverse(&da, a), inverseB = XMMatrixInverse(&db, b);
+        if (!std::isfinite(XMVectorGetX(da)) || !std::isfinite(XMVectorGetX(db)) ||
+            std::abs(XMVectorGetX(da)) < 1e-8f || std::abs(XMVectorGetX(db)) < 1e-8f) return nullptr;
+
+        Parameters params{};
+        auto const& from = source.view.preViewTranslation;
+        auto const& to = destination.view.preViewTranslation;
+        XMMATRIX const delta = XMMatrixTranslation(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        XMMATRIX const reverse = XMMatrixTranslation(from[0] - to[0], from[1] - to[1], from[2] - to[2]);
+        XMStoreFloat4x4(&params.sourceToDestination, inverseA * delta * b);
+        XMStoreFloat4x4(&params.destinationToSource, inverseB * reverse * a);
+        params.width = desc.Width;
+        params.height = desc.Height;
+        params.sourceA = source.a;
+        params.sourceB = source.b;
+        params.destinationA = destination.a;
+        params.destinationB = destination.b;
+        params.foregroundClear = depth.clear;
+        params.haveHistory = contiguous && valid_[1 - eye] ? 1u : 0u;
+        if (reprojectHistory && params.haveHistory) {
+            auto const& old = historyCamera_[1-eye].view;
+            auto const& historic = old.preViewTranslation;
+            XMMATRIX const previous = Matrix(old);
+            XMVECTOR det;
+            XMMATRIX const inversePrevious = XMMatrixInverse(&det, previous);
+            if (!std::isfinite(XMVectorGetX(det)) || std::abs(XMVectorGetX(det)) < 1e-8f) return nullptr;
+            XMMATRIX const toPrevious = XMMatrixTranslation(historic[0]-to[0], historic[1]-to[1], historic[2]-to[2]);
+            XMMATRIX const fromPrevious = XMMatrixTranslation(to[0]-historic[0], to[1]-historic[1], to[2]-historic[2]);
+            XMStoreFloat4x4(&params.destinationToHistory, inverseB * toPrevious * previous);
+            XMStoreFloat4x4(&params.historyToDestination, inversePrevious * fromPrevious * b);
+            params.reprojectHistory = 1;
+        }
+        if (nearLayer) {
+            params.protectedRange = nearLayer->range;
+            params.nativeClear = nearLayer->depth.clear;
+            context->CopyResource(near_.texture.Get(), nearLayer->colour);
+        }
+        context->UpdateSubresource(constants_.Get(), 0, nullptr, &params, 0, 0);
+        context->CopyResource(colour_[eye].texture.Get(), fresh);
+        State restore(context);
+        UINT const clear[] = {0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu};
+        context->ClearUnorderedAccessViewUint(projected_.write.Get(), clear);
+        auto* constants = constants_.Get();
+        context->CSSetConstantBuffers(0, 1, &constants);
+        ID3D11ShaderResourceView* inputs[] = {colour_[eye].read.Get(), depth.world, depth.foreground,
+            colour_[1 - eye].read.Get(), depth_[1 - eye].read.Get(), nullptr, nearLayer ? near_.read.Get() : nullptr,
+            nearLayer ? nearLayer->depth.world : nullptr, nearLayer ? nearLayer->depth.foreground : nullptr};
+        context->CSSetShaderResources(0, kInputs, inputs);
+        ID3D11UnorderedAccessView* outputs[] = {projected_.write.Get(), depth_[eye].write.Get(), nullptr};
+        context->CSSetUnorderedAccessViews(0, 3, outputs, nullptr);
+        context->CSSetShader(project_.Get(), nullptr, 0);
+        context->Dispatch((desc.Width + 7) / 8, (desc.Height + 7) / 8, 1);
+
+        outputs[0] = outputs[1] = nullptr;
+        outputs[2] = result_.write.Get();
+        context->CSSetUnorderedAccessViews(0, 3, outputs, nullptr);
+        inputs[5] = projected_.read.Get();
+        context->CSSetShaderResources(5, 1, &inputs[5]);
+        context->CSSetShader(resolve_.Get(), nullptr, 0);
+        context->Dispatch((desc.Width + 7) / 8, (desc.Height + 7) / 8, 1);
+        historyCamera_[eye] = source;
+        valid_[eye] = true;
+        return result_.texture.Get();
+    }
+
+    void ResetHistory() { valid_[0] = valid_[1] = false; }
+
+private:
+    static constexpr UINT kInputs = 9;
+    struct Parameters {
+        DirectX::XMFLOAT4X4 sourceToDestination, destinationToSource;
+        UINT width, height;
+        float sourceA, sourceB, destinationA, destinationB, foregroundClear;
+        UINT haveHistory;
+        float protectedRange, nativeClear;
+        UINT reprojectHistory;
+        float padding;
+        DirectX::XMFLOAT4X4 destinationToHistory, historyToDestination;
+    };
+    static_assert(sizeof(Parameters) % 16 == 0);
+
+    struct Texture {
+        ComPtr<ID3D11Texture2D> texture;
+        ComPtr<ID3D11ShaderResourceView> read;
+        ComPtr<ID3D11UnorderedAccessView> write;
+    };
+
+    struct State {
+        explicit State(ID3D11DeviceContext* c) : context(c) {
+            context->CSGetShader(&shader, classes, &classCount);
+            context->CSGetConstantBuffers(0, 1, &constants);
+            context->CSGetShaderResources(0, kInputs, inputs);
+            context->CSGetUnorderedAccessViews(0, 3, outputs);
+        }
+        ~State() {
+            ID3D11ShaderResourceView* empty[kInputs]{};
+            context->CSSetShaderResources(0, kInputs, empty);
+            context->CSSetUnorderedAccessViews(0, 3, outputs, nullptr);
+            context->CSSetShaderResources(0, kInputs, inputs);
+            context->CSSetConstantBuffers(0, 1, &constants);
+            context->CSSetShader(shader, classes, classCount);
+            for (auto* p : inputs) if (p) p->Release();
+            for (auto* p : outputs) if (p) p->Release();
+            for (UINT i = 0; i < classCount; ++i) if (classes[i]) classes[i]->Release();
+            if (shader) shader->Release();
+            if (constants) constants->Release();
+        }
+        ID3D11DeviceContext* context;
+        ID3D11ComputeShader* shader{};
+        ID3D11ClassInstance* classes[D3D11_SHADER_MAX_INTERFACES]{};
+        UINT classCount{D3D11_SHADER_MAX_INTERFACES};
+        ID3D11Buffer* constants{};
+        ID3D11ShaderResourceView* inputs[kInputs]{};
+        ID3D11UnorderedAccessView* outputs[3]{};
+    };
+
+    static DirectX::XMMATRIX Matrix(vr::motion_capture::View const& view) {
+        DirectX::XMFLOAT4X4 rows;
+        std::memcpy(&rows, view.tvp.data(), sizeof(rows));
+        return DirectX::XMLoadFloat4x4(&rows);
+    }
+
+    bool Prepare(ID3D11DeviceContext* context, D3D11_TEXTURE2D_DESC const& size) {
+        ComPtr<ID3D11Device> device;
+        context->GetDevice(&device);
+        if (device.Get() != device_.Get()) {
+            *this = {};
+            device_ = device;
+            D3D11_BUFFER_DESC d{};
+            d.ByteWidth = sizeof(Parameters);
+            d.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            if (FAILED(device->CreateBuffer(&d, nullptr, &constants_)) ||
+                !Compile("Project", project_) || !Compile("Resolve", resolve_)) return false;
+        }
+        if (!constants_ || !project_ || !resolve_) return false;
+        if (width_ == size.Width && height_ == size.Height) return true;
+        width_ = height_ = 0;
+        near_ = {};
+        ResetHistory();
+        for (auto& eye : colour_) if (!Create(size, size.Format, true, false, eye)) return false;
+        for (auto& eye : depth_) if (!Create(size, DXGI_FORMAT_R32_FLOAT, true, true, eye)) return false;
+        if (!Create(size, DXGI_FORMAT_R32_UINT, true, true, projected_) ||
+            !Create(size, size.Format, false, true, result_)) return false;
+        width_ = size.Width;
+        height_ = size.Height;
+        return true;
+    }
+
+    bool Compile(char const* entry, ComPtr<ID3D11ComputeShader>& shader) {
+#ifdef MEVR_AFW_PRECOMPILED
+        bool const project = std::strcmp(entry, "Project") == 0;
+        auto const* bytes = project ? kAfwProject : kAfwResolve;
+        auto const size = project ? sizeof(kAfwProject) : sizeof(kAfwResolve);
+        return SUCCEEDED(device_->CreateComputeShader(bytes, size, nullptr, &shader));
+#else
+        ComPtr<ID3DBlob> code, errors;
+        HRESULT const hr = D3DCompile(kWarpShader, sizeof(kWarpShader) - 1, "AlternateEyeWarp", nullptr, nullptr,
+                                      entry, "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+        if (FAILED(hr) && errors) OutputDebugStringA(static_cast<char const*>(errors->GetBufferPointer()));
+        return SUCCEEDED(hr) && SUCCEEDED(device_->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(),
+                                                                       nullptr, &shader));
+#endif
+    }
+
+    bool Create(D3D11_TEXTURE2D_DESC const& size, DXGI_FORMAT format, bool read, bool write, Texture& target) {
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = size.Width;
+        d.Height = size.Height;
+        d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+        d.Format = format;
+        d.BindFlags = (read ? D3D11_BIND_SHADER_RESOURCE : 0) | (write ? D3D11_BIND_UNORDERED_ACCESS : 0);
+        target = {};
+        return SUCCEEDED(device_->CreateTexture2D(&d, nullptr, &target.texture)) &&
+            (!read || SUCCEEDED(device_->CreateShaderResourceView(target.texture.Get(), nullptr, &target.read))) &&
+            (!write || SUCCEEDED(device_->CreateUnorderedAccessView(target.texture.Get(), nullptr, &target.write)));
+    }
+
+    ComPtr<ID3D11Device> device_;
+    ComPtr<ID3D11Buffer> constants_;
+    ComPtr<ID3D11ComputeShader> project_, resolve_;
+    Texture colour_[2], depth_[2], projected_, result_, near_;
+    Camera historyCamera_[2]{};
+    bool valid_[2]{};
+    UINT width_{}, height_{};
+};
+
+} // namespace mevr::d3d11::alternate_eye

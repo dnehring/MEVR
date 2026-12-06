@@ -21,6 +21,9 @@
 #include "../../core/vr/QuestPacing.hpp"    // [MEVR] research/22 (T10): the waited/begun frame's ownership, ME1's
 #include "../MevrSequelUpscale.h"
 #include "../MevrMetricView.h"              // [MEVR] the plan published to calcview_hook.cpp, the latched routing
+#include "core/d3d11/AlternateEyeWarp.hpp"
+#include "plugin/AlternateEyeExperiment.hpp"
+#include "plugin/DepthCapture.hpp"
 
 #include <atomic>
 #include <algorithm>
@@ -200,7 +203,7 @@ bool g_lastRtFovValid = false;
 // OUTWARD in opposite directions = the unfusable double (separation/convergence-independent). Clamping
 // the fill up to the located per-eye extremes makes the crop land exactly on the frustum - the same
 // geometry ME1 ships with. Gated on the quirk runtimes so VDXR stays bit-identical.
-void ApplyFovFill(const XrView* views, float aspect) noexcept
+void ApplyFovFill(const XrView* views, float aspect, float horizontalScale = 1.0f) noexcept
 {
     const float headVHalf = (views[0].fov.angleUp - views[0].fov.angleDown) * 0.5f;
     if (headVHalf <= 0.1f) return;
@@ -270,6 +273,7 @@ void ApplyFovFill(const XrView* views, float aspect) noexcept
             }
         }
     }
+    if (horizontalScale > 1.0f) tH = atanf(tanf(tH) * horizontalScale);
     ME2VR::CalcViewHook::SetFovFill(tH, tV, true);
 }
 LARGE_INTEGER g_paceQpcFreq = {};
@@ -295,6 +299,278 @@ constexpr XrViewConfigurationType kStereo = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_S
 
 std::string FmtXr(XrResult r) { return std::to_string(static_cast<int>(r)); }
 void XLog(const std::string& s) { ME2VR::Log::Line("[ME2XR] " + s); }
+
+#if defined(MEVR_ASI)
+namespace afw = mevr::d3d11::alternate_eye;
+namespace afw_host = mevr::host::alternate_eye;
+namespace afw_depth = mevr::host::depth_layer;
+
+struct AfwFrame {
+    ID3D11Texture2D* warped{};
+    ID3D11Texture2D* actual{};
+    int actualEye{};
+    bool single{};
+    bool foreground{};
+};
+
+enum class AfwOutput { Hybrid, Stereo, Other };
+
+class AfwExperiment {
+public:
+    AfwFrame Render(int mode, bool eligible, bool freshPair, int pass0Eye, std::uint64_t sequence,
+                    ID3D11Texture2D* pass0, ID3D11Texture2D* backbuffer) {
+        if (!mode) return {};
+        if (!eligible) { Reset(); return {}; }
+        if (mode != lastMode_) {
+            Reset();
+            lastMode_ = mode;
+        }
+
+        D3D11_TEXTURE2D_DESC colour{};
+        backbuffer->GetDesc(&colour);
+        if (!measuredSource_) {
+            measuredSource_ = true;
+            XLog("[AFW-HEADSET] mode=" + std::to_string(mode) + " render=" + std::to_string(colour.Width) + "x" +
+                 std::to_string(colour.Height) + " submit=" + std::to_string(g_aerSwapW) + "x" + std::to_string(g_aerSwapH));
+        }
+        afw_depth::capture::EyeDepth inputs[2];
+        bool const single = afw_depth::capture::PeekAlternateEye(true, sequence, colour, inputs);
+        bool const pair = !single && freshPair && afw_depth::capture::PeekAlternateEye(false, sequence, colour, inputs);
+        const auto now = GetTickCount64();
+        ++frames_;
+        AfwFrame result;
+
+        if (pair) {
+            afw::Camera first, second;
+            const bool cameras = ReadCamera(inputs[0], first) && ReadCamera(inputs[1], second);
+            if (mode >= 3 && cameras && afw_host::IsForegroundProjection(second.a, second.b)) {
+                result.foreground = true;
+                int const eye = ReferenceEye(first);
+                if (ready_ && eye >= 0 && SameRaster(second, reference_[1 - eye])) {
+                    const afw::NearLayer nearLayer{backbuffer, DepthOf(inputs[1]), afw_host::kForegroundFar};
+                    result = Warp(eye, false, pass0, inputs[0], eye != lastEye_, &nearLayer);
+                    if (result.warped) mevr::host::testloop::OnAfwForegroundSource(backbuffer);
+                }
+                if (result.warped) Grant(mode);
+                else { ++rejected_; Reset(); }
+            } else if (cameras && first.view.preViewTranslation != second.view.preViewTranslation) {
+                afw::Camera camera[2];
+                camera[pass0Eye] = first;
+                camera[1 - pass0Eye] = second;
+                bool const steady = ready_ && SameCamera(reference_[0], camera[0]) && SameCamera(reference_[1], camera[1]);
+                // Mode 2 has both current eye matrices. Modes that skip or clip a render still require steady cameras.
+                const bool continuity = mode == 2 && ready_ && lastPair_ && sequence == lastPair_ + 1 &&
+                    now - lastPairMs_ <= 100 && colour.Width == lastPairWidth_ && colour.Height == lastPairHeight_ &&
+                    CompatibleHistory(reference_[0], camera[0]) && CompatibleHistory(reference_[1], camera[1]);
+                const bool keepHistory = mode == 2 ? continuity : steady && mode != 1;
+                if (!keepHistory) warp_.ResetHistory();
+                reference_[0] = camera[0];
+                reference_[1] = camera[1];
+                ready_ = true;
+                if (mode == 2) {
+                    const int eye = nextEye_;
+                    auto* actual = eye == pass0Eye ? pass0 : backbuffer;
+                    result = Warp(eye, false, actual, inputs[eye == pass0Eye ? 0 : 1], continuity, nullptr, true);
+                    if (result.warped) {
+                        lastPair_ = sequence;
+                        lastPairMs_ = now;
+                        lastPairWidth_ = colour.Width;
+                        lastPairHeight_ = colour.Height;
+                        historyPairs_ += continuity ? 1u : 0u;
+                        historyMovingPairs_ += continuity && !steady ? 1u : 0u;
+                        mevr::host::testloop::OnAfwReferenceSource(eye == pass0Eye ? backbuffer : pass0);
+                    } else {
+                        Reset();
+                    }
+                } else if (steady && warp_.Ready(g_ctx, colour)) {
+                    Grant(mode);
+                }
+            } else {
+                result.foreground = foregroundPending_;
+                Reset();
+            }
+        } else if (single && mode == 1 && ready_) {
+            afw::Camera actual;
+            if (ReadCamera(inputs[0], actual)) {
+                const int eye = ReferenceEye(actual);
+                if (eye >= 0) result = Warp(eye, true, backbuffer, inputs[0], eye != lastEye_);
+            }
+            if (result.warped) Grant(mode);
+            else { ++rejected_; Reset(); }
+        } else {
+            ++missing_;
+            result.foreground = foregroundPending_;
+            Reset();
+        }
+
+        if (result.warped) {
+            ++warped_;
+            single_ += result.single ? 1u : 0u;
+            foreground_ += result.foreground ? 1u : 0u;
+            if (!announced_) {
+                announced_ = true;
+                XLog("[AFW] first reconstructed pair, real eye " + std::to_string(result.actualEye) +
+                     ", engine renders " + std::to_string(result.single ? 1 : 2) + ", source " +
+                     std::to_string(colour.Width) + "x" + std::to_string(colour.Height) +
+                     (result.foreground ? ", opposite eye has a native near pass" : ""));
+            }
+        }
+        if (!window_) window_ = now;
+        if (now - window_ >= 2000) {
+            const auto culled = afw_host::distantInstancesCulled.load(std::memory_order_relaxed);
+            XLog("[AFW] mode=" + std::to_string(mode) + " eligible=" + std::to_string(frames_) +
+                 " warped=" + std::to_string(warped_) + " single=" + std::to_string(single_) +
+                 " foreground=" + std::to_string(foreground_) + " historyPairs=" + std::to_string(historyPairs_) +
+                 " movingHistoryPairs=" + std::to_string(historyMovingPairs_) + " rejected=" + std::to_string(rejected_) +
+                 " missing=" + std::to_string(missing_) + " culledInstances=" + std::to_string(culled - lastCullCount_));
+            lastCullCount_ = culled;
+            window_ = now;
+            frames_ = warped_ = single_ = foreground_ = rejected_ = missing_ = historyPairs_ = historyMovingPairs_ = 0;
+        }
+        return result;
+    }
+
+    void RecordHeadset(AfwOutput output, XrPosef const& head) {
+        const auto now = GetTickCount64();
+        if (lastHeadMs_ && now - lastHeadMs_ < 250) {
+            auto const& p = head.position;
+            auto const& q = head.orientation;
+            auto const& lastP = lastHead_.position;
+            auto const& lastQ = lastHead_.orientation;
+            const float dot = q.x * lastQ.x + q.y * lastQ.y + q.z * lastQ.z + q.w * lastQ.w;
+            const float sameSign = dot < 0 ? -1.0f : 1.0f;
+            auto square = [](float v) { return v * v; };
+            // 0.4 mm or 0.1 degrees between measured submits. Quaternion distance uses the shortest arc.
+            const bool moving = square(p.x - lastP.x) + square(p.y - lastP.y) + square(p.z - lastP.z) >= 0.00000016f ||
+                square(q.x - sameSign * lastQ.x) + square(q.y - sameSign * lastQ.y) +
+                square(q.z - sameSign * lastQ.z) + square(q.w - sameSign * lastQ.w) >= 0.000000762f;
+            ++headsetCounts_[moving][static_cast<unsigned>(output)];
+        }
+        lastHead_ = head;
+        lastHeadMs_ = now;
+        if (headsetWindowMs_ == 0) headsetWindowMs_ = now;
+        if (now - headsetWindowMs_ >= 1000) {
+            XLog("[AFW-HEADSET] stillHybrid=" + std::to_string(headsetCounts_[0][0]) +
+                 " stillStereo=" + std::to_string(headsetCounts_[0][1]) + " stillOther=" + std::to_string(headsetCounts_[0][2]) +
+                 " movingHybrid=" + std::to_string(headsetCounts_[1][0]) + " movingStereo=" + std::to_string(headsetCounts_[1][1]) +
+                 " movingOther=" + std::to_string(headsetCounts_[1][2]));
+            for (auto& counts : headsetCounts_) counts.fill(0);
+            headsetWindowMs_ = now;
+        }
+    }
+
+    void Reset() {
+        afw_host::nextDrawEye.store(-1, std::memory_order_release);
+        afw_host::cullDistantInstances.store(false, std::memory_order_release);
+        ready_ = false;
+        foregroundPending_ = false;
+        lastEye_ = -1;
+        lastPair_ = 0;
+        warp_.ResetHistory();
+    }
+
+private:
+    void Grant(int mode) {
+        foregroundPending_ = mode >= 3;
+        afw_host::cullDistantInstances.store(mode == 4, std::memory_order_release);
+        afw_host::nextDrawEye.store(nextEye_ + (foregroundPending_ ? afw_host::kForegroundPair : 0),
+                                    std::memory_order_release);
+    }
+
+    int ReferenceEye(afw::Camera const& camera) const {
+        return SameCamera(camera, reference_[0]) ? 0 : SameCamera(camera, reference_[1]) ? 1 : -1;
+    }
+
+    static bool ReadCamera(afw_depth::capture::EyeDepth const& depth, afw::Camera& camera) {
+        auto const& p = depth.projection;
+        if (!depth.renderView || !(std::abs(p.p15) <= 0.00001f && std::abs(p.p11) >= 0.001f) ||
+            !std::isfinite(p.p11) ||
+            !std::isfinite(p.p10) || !std::isfinite(p.p14) || std::abs(p.p14) < 0.001f) return false;
+        camera = {*depth.renderView, p.p10 / p.p11, p.p14};
+        return true;
+    }
+
+    static bool SameCamera(afw::Camera const& a, afw::Camera const& b) {
+        if (a.a != b.a || a.b != b.b) return false;
+        return SameRaster(a, b);
+    }
+
+    static bool CompatibleHistory(afw::Camera const& previous, afw::Camera const& current) {
+        if (previous.a != current.a || previous.b != current.b) return false;
+        auto const& a = previous.view.tvp;
+        auto const& b = current.view.tvp;
+        // The UE3 perspective matrix's W column contains the forward vector. In the XY columns,
+        // squared lengths and dot products with forward preserve focal lengths and off-axis offsets through rotation.
+        auto dot = [](auto const& u, int x, auto const& v, int y) {
+            return u[x] * v[y] + u[x + 4] * v[y + 4] + u[x + 8] * v[y + 8];
+        };
+        constexpr float cutCosine = 0.9848f;  // 10 degrees in one pair
+        const float forwardAgreement = dot(a, 3, b, 3);
+        if (!(forwardAgreement >= cutCosine)) return false;
+        for (int axis : {0, 1}) {
+            const float length = dot(a, axis, a, axis);
+            const float offset = dot(a, axis, a, 3);
+            const float currentOffset = dot(b, axis, b, 3);
+            if (!(std::abs(length - dot(b, axis, b, axis)) <= 0.001f &&
+                  std::abs(offset - currentOffset) <= 0.001f)) return false;
+            // Remove the perspective offset before checking rotation about the forward axis.
+            const float agreement = dot(a, axis, b, axis) - offset * dot(a, 3, b, axis) -
+                currentOffset * dot(a, axis, b, 3) + offset * currentOffset * forwardAgreement;
+            if (!(agreement >= cutCosine * (length - offset * offset))) return false;
+        }
+        float distanceSquared = 0.0f;
+        for (std::size_t i = 0; i < current.view.preViewTranslation.size(); ++i) {
+            const float delta = current.view.preViewTranslation[i] - previous.view.preViewTranslation[i];
+            distanceSquared += delta * delta;
+        }
+        return distanceSquared <= 25.0f * 25.0f;
+    }
+
+    static bool SameRaster(afw::Camera const& a, afw::Camera const& b) {
+        for (std::size_t i = 0; i < a.view.tvp.size(); ++i)
+            if (i % 4 != 2 && !(std::abs(a.view.tvp[i] - b.view.tvp[i]) <= 0.0002f)) return false;
+        for (std::size_t i = 0; i < a.view.preViewTranslation.size(); ++i)
+            if (!(std::abs(a.view.preViewTranslation[i] - b.view.preViewTranslation[i]) <= 0.025f)) return false;
+        return true;
+    }
+
+    static afw::Depth DepthOf(afw_depth::capture::EyeDepth const& input) {
+        return {input.worldCopy->view.Get(), input.finalCopy->view.Get(), input.foregroundClear};
+    }
+
+    AfwFrame Warp(int eye, bool single, ID3D11Texture2D* colour, afw_depth::capture::EyeDepth const& input,
+                  bool contiguous, afw::NearLayer const* nearLayer = nullptr, bool reprojectHistory = false) {
+        auto* warped = warp_.Run(g_ctx, colour, DepthOf(input), reference_[eye], reference_[1 - eye], eye, contiguous,
+                                 nearLayer, reprojectHistory);
+        if (warped) {
+            nextEye_ = 1 - eye;
+            lastEye_ = eye;
+        }
+        return {warped, colour, eye, single, nearLayer != nullptr};
+    }
+
+    afw::Warp warp_;
+    afw::Camera reference_[2];
+    bool ready_{}, announced_{}, foregroundPending_{};
+    int nextEye_{}, lastEye_{-1};
+    int lastMode_{};
+    std::uint64_t window_{}, lastPair_{}, lastPairMs_{};
+    UINT lastPairWidth_{}, lastPairHeight_{};
+    unsigned long long lastCullCount_{};
+    unsigned frames_{}, warped_{}, single_{}, foreground_{}, rejected_{}, missing_{};
+    unsigned historyPairs_{}, historyMovingPairs_{};
+    bool measuredSource_{};
+    XrPosef lastHead_{};
+    std::uint64_t lastHeadMs_{}, headsetWindowMs_{};
+    std::array<unsigned, 3> headsetCounts_[2]{};
+};
+
+AfwExperiment& AlternateEyeExperiment() {
+    // As with the other render diagnostics, leave D3D release out of the DLL loader's detach path.
+    static auto& experiment = *new AfwExperiment;
+    return experiment;
+}
+#endif
 // [VRSTATE] frame-mode log: one line per presentation-mode CHANGE, uncapped. Replaces the old
 // first-4-frames caps, which burned out at boot and left mid-session mode flips (the stereo-dead
 // Archangel windows) completely unlogged. Changes are rare, so this stays quiet without a cap.
@@ -867,7 +1143,7 @@ void MevrPublishView(const XrView& view) noexcept
 // [MEVR] Life-size stereo (research/30 section 9): our plan for the next game frame's two SFR passes (MevrSeams::PlanStereo,
 // ME1's plugin/MetricStereo), published to calcview_hook.cpp's SFR branch through MevrMetricView. After DriveHeadLook (the
 // head look this frame) and ApplyFovFill (the window). Mode 2 (each eye's own frustum) only where the window holds both eyes.
-std::uint64_t MevrPlanStereo(const XrView views[2], bool trackingValid, int gameMode) noexcept
+std::uint64_t MevrPlanStereo(const XrView views[2], bool trackingValid, int gameMode, unsigned horizontalGuard = 0) noexcept
 {
     ::MevrSeams::StereoPlanInput in;
     const bool screen = ME2VR::CalcViewHook::GetMevrCineScreen();
@@ -890,6 +1166,12 @@ std::uint64_t MevrPlanStereo(const XrView views[2], bool trackingValid, int game
         in.eyePosition[e][0] = v.pose.position.x; in.eyePosition[e][1] = v.pose.position.y; in.eyePosition[e][2] = v.pose.position.z;
         in.eyeFov[e][0] = v.fov.angleLeft; in.eyeFov[e][1] = v.fov.angleRight;
         in.eyeFov[e][2] = v.fov.angleUp; in.eyeFov[e][3] = v.fov.angleDown;
+        if (horizontalGuard) {
+            const auto window = afw_host::AdjustHorizontalWindow({tanf(v.fov.angleLeft), tanf(v.fov.angleRight)},
+                static_cast<float>(horizontalGuard) / (g_bbW - 2 * horizontalGuard));
+            in.eyeFov[e][0] = atanf(window.left);
+            in.eyeFov[e][1] = atanf(window.right);
+        }
     }
     const XrQuaternionf q = g_smoothQuatInit ? RemoveRoll(g_smoothQuat) : RemoveRoll(views[0].pose.orientation);
     in.viewOrientation[0] = q.x; in.viewOrientation[1] = q.y; in.viewOrientation[2] = q.z; in.viewOrientation[3] = q.w;
@@ -908,6 +1190,7 @@ std::uint64_t MevrPlanStereo(const XrView views[2], bool trackingValid, int game
     ::MevrMetricView::Plan out;
     out.mode = plan.mode;
     out.pass0Eye = plan.pass0Eye;
+    out.horizontalGuard = plan.mode == 2 ? horizontalGuard : 0;
     MevrSequelUpscale::SetGuideWorld(out, gameMode, ME2VR::EngineProbe::ReadWorldIdentitySEH);
     for (int p = 0; p < 2; ++p)
     {
@@ -1789,6 +2072,11 @@ void RunFrame() noexcept
 #if defined(MEVR_ASI)
     // [MEVR] research/80: what the SFR branch knows of this frame's pair, for the depth layer before xrEndFrame
     bool mevrDepthPair = false;
+    bool afwVisited = false;
+    bool afwMeasureSubmit = false;
+    AfwOutput afwOutput = AfwOutput::Other;
+    XrPosef afwMeasuredHead{};
+    afw_host::frameEvidence = {};
     int mevrDepthMode = 0, mevrDepthPass0Eye = 0;
     ID3D11Texture2D* mevrDepthColour[2] = {};   // AddRef'd here, released after the depth submit
     unsigned long long mevrDepthSeq = 0;
@@ -2446,13 +2734,22 @@ void RunFrame() noexcept
 
         if (sfrTrackingValid && backbuffer)
         {
+            float guardScale = 1.0f;
+#if defined(MEVR_ASI)
+            auto const& guardSettings = afw_depth::CurrentSettings();
+            const unsigned guard = guardSettings.alternateFrameWarpGuard;
+            const bool guardWorld = guard && g_bbW > 2 * guard && guardSettings.alternateFrameWarp >= 3 &&
+                !guardSettings.on && !guardSettings.temporalJitter && gmRaw == 0 && !sfrLockedCine && !mevrLoadTail &&
+                !moviePlayback && !ME2VR::CalcViewHook::GetMevrCineScreen() && !ME2VR::Menu::IsOpen();
+            if (guardWorld) guardScale = static_cast<float>(g_bbW) / (g_bbW - 2 * guard);
+#endif
             // FOV-FILL (same as AER/stereo): widen the gameplay view to fill the headset.
             {
-                const float aspect = (g_swapH != 0) ? static_cast<float>(g_swapW) / static_cast<float>(g_swapH) : 0.889f;
-                ApplyFovFill(views, aspect);
+                const float aspect = (g_swapH != 0) ? static_cast<float>(g_swapW) / (g_swapH * guardScale) : 0.889f;
+                ApplyFovFill(views, aspect, guardScale);
             }
 #if defined(MEVR_ASI)
-            mevrGuideWorld = MevrPlanStereo(views, sfrTrackingValid, gmRaw);
+            mevrGuideWorld = MevrPlanStereo(views, sfrTrackingValid, gmRaw, guardWorld ? guard : 0);
 #endif
             const float gh = ME2VR::CalcViewHook::GetGameHalfFovH();
             const float gv = ME2VR::CalcViewHook::GetGameHalfFovV();
@@ -2515,8 +2812,16 @@ void RunFrame() noexcept
                     s_mevrHeld < 90;
                 s_mevrHeld = mevrHoldPair ? s_mevrHeld + 1 : 0;
                 if (mevrHoldPair) g_mevrHeldPairFrames.fetch_add(1, std::memory_order_relaxed);
-                const bool stereoSource = pass0 != nullptr && ((freshPass0 && captureInEpoch) || mevrHoldPair);
-                s_mevrLastPair = stereoSource;
+                const bool renderedStereo = pass0 != nullptr && ((freshPass0 && captureInEpoch) || mevrHoldPair);
+                auto const& afwSettings = afw_depth::CurrentSettings();
+                const int afwMode = !afwSettings.on && !afwSettings.temporalJitter ? afwSettings.alternateFrameWarp : 0;
+                afwVisited = afwMode != 0;
+                const bool afwEligible = gmRaw == 0 && mevrLife && mevrPair.mode == 2 && !sfrLockedCine && !mevrLoadTail &&
+                    !moviePlayback && !ME2VR::Menu::IsOpen();
+                AfwFrame const afwFrame = afwMode ? AlternateEyeExperiment().Render(afwMode, afwEligible,
+                    renderedStereo && freshPass0, swap ? 1 : 0, capSeq, pass0, backbuffer) : AfwFrame{};
+                const bool stereoSource = (renderedStereo && !afwFrame.foreground) || afwFrame.warped != nullptr;
+                s_mevrLastPair = renderedStereo && !afwFrame.foreground;
                 {   // [MEVR] research/108: every SFR frame whose left eye took the fallback (the backbuffer, pass 1's angles),
                     // counted per second, with the screen/mode it happened in: single missed captures never reach [STEREODEAD]
                     static unsigned long long s_mevrWindowMs = 0;
@@ -2547,6 +2852,15 @@ void RunFrame() noexcept
                 s_lastCapSeq = capSeq;
                 ID3D11Texture2D* leftSrc  = stereoSource ? pass0 : backbuffer;  // fall back to mono until 1st capture
                 ID3D11Texture2D* rightSrc = backbuffer;                                // right (+halfEye) = pass 1 (now)
+#if defined(MEVR_ASI)
+                if (afwFrame.warped) {
+                    const bool realInPass0 = afwFrame.actualEye == (swap ? 1 : 0);
+                    leftSrc = realInPass0 ? afwFrame.actual : afwFrame.warped;
+                    rightSrc = realInPass0 ? afwFrame.warped : afwFrame.actual;
+                } else if (afwFrame.foreground && freshPass0 && pass0) {
+                    leftSrc = rightSrc = pass0;
+                }
+#endif
                 // [SFRCONV DECOUPLE] convergence at SUBMIT (world+UI already composited). conv/2 in UV ->
                 // pixels; sign bolted to the PASS (ME1 parity): pass0/left content shifts right (+), pass1/
                 // right content shifts left (-). Swap-eyes flips the destination routing, so it inverts the
@@ -2591,7 +2905,11 @@ void RunFrame() noexcept
 #endif
                 }
                 // Live mono fallback and deliberately head-locked cinema do not reuse a held stereo tag.
-                auto const& sourceTag = g_sfrSourceTag.Select(capSeq, candidate, stereoSource && !sfrLockedCine && !mevrScreenNow);
+                auto const& sourceTag = g_sfrSourceTag.Select(capSeq, candidate, stereoSource && !sfrLockedCine && !mevrScreenNow
+#if defined(MEVR_ASI)
+                                                            && !afwFrame.warped
+#endif
+                );
 
                 EyeContentTag uploadTag[2];
                 for (int eye = 0; eye != 2; ++eye) {
@@ -2662,6 +2980,19 @@ void RunFrame() noexcept
 
                 if (g_publishedEyes.CurrentPair() && g_aerSwap[0] != nullptr && g_aerSwap[1] != nullptr && mevrScreenLayerCount == 0)   // [MEVR] not on the 3D screen
                 {
+#if defined(MEVR_ASI)
+                    if (afwFrame.warped)
+                        afw_host::frameEvidence = {afwFrame.actualEye, afwFrame.single ? 1 : 2, afwFrame.foreground};
+                    if (afwMode >= 3 && afwEligible) {
+                        afwMeasureSubmit = true;
+                        afwOutput = afwFrame.warped ? AfwOutput::Hybrid
+                            : (renderedStereo && freshPass0 && !afwFrame.foreground) ? AfwOutput::Stereo : AfwOutput::Other;
+                        afwMeasuredHead = views[0].pose;
+                        afwMeasuredHead.position.x = (views[0].pose.position.x + views[1].pose.position.x) * 0.5f;
+                        afwMeasuredHead.position.y = (views[0].pose.position.y + views[1].pose.position.y) * 0.5f;
+                        afwMeasuredHead.position.z = (views[0].pose.position.z + views[1].pose.position.z) * 0.5f;
+                    }
+#endif
                     for (int eye = 0; eye < 2; ++eye)
                     {
                         auto const& publishedTag = g_publishedEyes.Get(eye)->tag;
@@ -2675,6 +3006,26 @@ void RunFrame() noexcept
                         projViews[eye].subImage.imageArrayIndex = 0;
                     }
 #if defined(MEVR_ASI)
+                    if (mevrLife && mevrPair.mode == 2 && mevrPair.horizontalGuard && g_bbW && g_aerSwapW) {
+                        // Both wide images remain available to the warp. Only the original aperture goes to OpenXR.
+                        const auto trim = static_cast<int32_t>(lroundf(static_cast<float>(g_aerSwapW) * mevrPair.horizontalGuard / g_bbW));
+                        const float fraction = -static_cast<float>(trim) / g_aerSwapW;
+                        for (auto& view : projViews) {
+                            const auto window = afw_host::AdjustHorizontalWindow({tanf(view.fov.angleLeft), tanf(view.fov.angleRight)}, fraction);
+                            view.fov.angleLeft = atanf(window.left);
+                            view.fov.angleRight = atanf(window.right);
+                            view.subImage.imageRect.offset.x = trim;
+                            view.subImage.imageRect.extent.width -= 2 * trim;
+                        }
+                        static bool loggedGuard = false;
+                        if (!loggedGuard) {
+                            loggedGuard = true;
+                            XLog("[AFW-GUARD] source=" + std::to_string(g_bbW) + "x" + std::to_string(g_swapH) +
+                                 " cropX=" + std::to_string(trim) + " worldRect=" +
+                                 std::to_string(projViews[0].subImage.imageRect.extent.width) + "x" +
+                                 std::to_string(projViews[0].subImage.imageRect.extent.height));
+                        }
+                    }
                     {   // [MEVR] life-size stereo: what this frame declares, for the [MEVR-STEREO] submit line and the snapshot
                         float pos[2][3], ori[2][4], fov[2][4];
                         for (int e = 0; e < 2; ++e) {
@@ -2707,7 +3058,12 @@ void RunFrame() noexcept
 #endif
                     if (!g_submitLogged.exchange(true))
                         XLog("=== SFR: first same-frame stereo pair submitted (pass0=L pass1=R gameFovH=" + std::to_string(gh) + ") ===");
-                    LogFrameMode(2, "frame mode = SFR (same-frame) -> pass0->L pass1->R, one shared pose");
+#if defined(MEVR_ASI)
+                    if (afwFrame.warped)
+                        LogFrameMode(2, "frame mode = AFW -> one reconstructed eye");
+                    else
+#endif
+                        LogFrameMode(2, "frame mode = SFR (same-frame) -> pass0->L pass1->R, one shared pose");
                     // [STEREODEAD] invariant watchdog: a stereo pair just went to the compositor, so a
                     // fresh pass-1 replay MUST be landing. If the replay-skip streak is climbing instead,
                     // both eyes carry the same image - the exact silent failure behind "separation moves
@@ -3335,6 +3691,7 @@ void RunFrame() noexcept
     fei.layerCount = layerCount;
     fei.layers = (layerCount > 0) ? layers : nullptr;
 #if defined(MEVR_ASI)
+    if ((!afwVisited || mevrFading) && afw_depth::CurrentSettings().alternateFrameWarp) AlternateEyeExperiment().Reset();
     {   // [MEVR] research/80: per-eye depth on the world's projection layer (plugin/DepthLayer.cpp; off: returns at once). After
         // the runtime FOV crop above, so each depth info takes the colour view's final rect.
         ::MevrSeams::DepthLayerFrame mevrDepth;
@@ -3358,6 +3715,8 @@ void RunFrame() noexcept
         for (ID3D11Texture2D* t : mevrDepthColour) if (t) t->Release();
     }
     const XrResult mevrEndResult = g_fn.endFrame(g_session, &fei);
+    if (afwMeasureSubmit && !mevrFading && rendered && !flatPresentation && layerCount && XrSucceeded(mevrEndResult))
+        AlternateEyeExperiment().RecordHeadset(afwOutput, afwMeasuredHead);
     {   // [MEVR] research/22 (T10): ME1's frame pacing (plugin/QuestPacing), this frame's facts for the streamed-Meta cadence
         // watch. Held or not the player's world: a deliberate half rate, a flat panel or the 3D screen, a game mode but
         // gameplay (0) and the vehicle (4), Halcyon's menu, no world or no pawn. The world is read only while the watch runs.

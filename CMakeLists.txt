@@ -293,7 +293,25 @@ target_include_directories(halcyon-le2 PUBLIC
     third_party/imgui
     third_party/imgui/backends
 )
-target_include_directories(halcyon-le2 PRIVATE third_party/minhook/src/hde)  # its finders' disassembler (upstream's vcxproj)
+target_include_directories(halcyon-le2 PRIVATE src third_party/minhook/src/hde)  # MEVR seams and the finders' disassembler
+set_property(SOURCE ${HALCYON_LE2_DIR}/me2_xr.cpp APPEND PROPERTY COMPILE_OPTIONS /std:c++20)  # shared depth capture types
+
+# Build the two AFW compute shaders before the renderer can enter gameplay.
+add_executable(mevr-bake-afw-shaders tools/bake-afw-shaders.cpp)
+target_compile_features(mevr-bake-afw-shaders PRIVATE cxx_std_20)
+target_include_directories(mevr-bake-afw-shaders PRIVATE src)
+target_compile_definitions(mevr-bake-afw-shaders PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(mevr-bake-afw-shaders PRIVATE d3dcompiler)
+set(afw_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/afw/$<CONFIG>")
+add_custom_command(
+    OUTPUT "${afw_shader_dir}/AfwShaderBytes.hpp"
+    COMMAND mevr-bake-afw-shaders "${afw_shader_dir}/AfwShaderBytes.hpp"
+    DEPENDS mevr-bake-afw-shaders "${CMAKE_CURRENT_SOURCE_DIR}/src/core/d3d11/AlternateEyeWarp.hpp"
+    VERBATIM)
+add_custom_target(mevr-afw-shaders DEPENDS "${afw_shader_dir}/AfwShaderBytes.hpp")
+add_dependencies(halcyon-le2 mevr-afw-shaders)
+target_include_directories(halcyon-le2 PRIVATE "${afw_shader_dir}")
+target_compile_definitions(halcyon-le2 PRIVATE MEVR_AFW_PRECOMPILED)
 # Upstream's settings (MELE2VR.vcxproj): C++17, Unicode, its defines. MEVR_ASI selects our changes.
 set_target_properties(halcyon-le2 PROPERTIES CXX_STANDARD 17)
 target_compile_definitions(halcyon-le2 PRIVATE WIN32 _WINDOWS UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS
@@ -1700,6 +1718,16 @@ if (MEVR_BUILD_TESTS)
     target_link_libraries(mevr-eye-copy-warp-tests PRIVATE d3d11 dxgi d3dcompiler)
     add_test(NAME mevr-eye-copy-warp COMMAND mevr-eye-copy-warp-tests)
     set_tests_properties(mevr-eye-copy-warp PROPERTIES SKIP_RETURN_CODE 77)
+
+    add_executable(mevr-alternate-eye-warp-tests tests/AlternateEyeWarpTests.cpp)
+    add_dependencies(mevr-alternate-eye-warp-tests mevr-afw-shaders)
+    target_include_directories(mevr-alternate-eye-warp-tests PRIVATE src "${afw_shader_dir}")
+    target_compile_definitions(mevr-alternate-eye-warp-tests PRIVATE MEVR_AFW_PRECOMPILED)
+    target_compile_features(mevr-alternate-eye-warp-tests PRIVATE cxx_std_20)
+    target_compile_definitions(mevr-alternate-eye-warp-tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(mevr-alternate-eye-warp-tests PRIVATE /W4 /WX /permissive- /utf-8 /EHsc)
+    target_link_libraries(mevr-alternate-eye-warp-tests PRIVATE d3d11 d3dcompiler)
+    add_test(NAME mevr-alternate-eye-warp COMMAND mevr-alternate-eye-warp-tests)
     add_executable(mevr-le3-logger-tests tests/Le3LoggerTests.cpp src/halcyon/le3/logger.cpp)
     target_include_directories(mevr-le3-logger-tests PRIVATE src)
     target_compile_features(mevr-le3-logger-tests PRIVATE cxx_std_17)

@@ -147,6 +147,11 @@ void LoadSettings() {
     gSettings.motionSnapshot = vr::settings_file::Int(L"Stereo", L"motionSnapshot", 0, path.c_str()) != 0;
     gSettings.temporalGuides = vr::settings_file::Int(L"Stereo", L"temporalGuides", 0, path.c_str()) != 0;
     gSettings.temporalJitter = vr::settings_file::Int(L"Stereo", L"temporalJitter", 0, path.c_str()) != 0;
+#if defined(MEVR_WITH_HALCYON_LE2)
+    const auto afw = vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, path.c_str());
+    gSettings.alternateFrameWarp = afw >= 1 && afw <= 4 ? static_cast<int>(afw) : 0;
+    gSettings.alternateFrameWarpGuard = std::min(vr::settings_file::Int(L"Stereo", L"alternateFrameWarpGuard", 0, path.c_str()), 256u);
+#endif
 #if defined(MEVR_STEREO_NGX)
     gDlssMode = vr::settings_file::Int(L"Stereo", L"dlssSr", 0, path.c_str());
     const auto walkCapture = vr::settings_file::Int(L"Stereo", L"dlssSrWalkCapture", 0, path.c_str());
@@ -1675,6 +1680,7 @@ void CaptureOnly(MevrSeams::DepthLayerFrame const& frame) {
     next.rangeValid = true; // the VFX read the range themselves
     bool wanted = vfx::WantsDepth();
 #if defined(MEVR_WITH_HALCYON_LE2)
+    wanted = wanted || gSettings.alternateFrameWarp != 0;
     if (frame.gameMode == 4 && skycar::WantsDepth()) {
         wanted = true;
         next.gameplay = true;
@@ -1911,7 +1917,7 @@ void DepthLayerInstance(bool enabled) noexcept {
         // The power VFX's own capture (research/86 section 9.8): only where the game's capture offers its depth to them.
         bool wanted = mevr::host::vfx::Enabled();
 #if defined(MEVR_WITH_HALCYON_LE2)
-        wanted = wanted || mevr::host::skycar::Installed();
+        wanted = wanted || mevr::host::skycar::Installed() || dl::gSettings.alternateFrameWarp != 0;
 #endif
         if (dl::capture::OffersPeek() && wanted && mevr::host::render_levers::DepthTapsHooked()) {
             dl::gCaptureOnly = true;
