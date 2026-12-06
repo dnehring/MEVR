@@ -106,8 +106,14 @@ if (Test-Path (Join-Path $Worktree 'external\moonshine-voice\lib\moonshine.lib')
 if ($Tests) { $targets += 'mevr-test-programs' }
 Step "building $($targets -join ', ')"
 $env:CL_MPCount = [Environment]::ProcessorCount
-Native { cmake --build $build --config Release --parallel --target $targets -- /nodeReuse:false /p:EnforceProcessCountAcrossBuilds=false /v:minimal /nologo } 'build' |
-    Where-Object { $_ -match 'error|warning C|-> .*\.(asi|exe|dll)$' }
+$previousPlayCommit = $env:MEVR_PLAY_BUILD_COMMIT
+$env:MEVR_PLAY_BUILD_COMMIT = $commit
+try {
+    Native { cmake --build $build --config Release --parallel --target $targets -- /nodeReuse:false /p:EnforceProcessCountAcrossBuilds=false /v:minimal /nologo } 'build' |
+        Where-Object { $_ -match 'error|warning C|-> .*\.(asi|exe|dll)$' }
+} finally {
+    $env:MEVR_PLAY_BUILD_COMMIT = $previousPlayCommit
+}
 if ($Dlss) {
     foreach ($game in $Games) {
         $project = Join-Path $build "MEVR-$game.vcxproj"
