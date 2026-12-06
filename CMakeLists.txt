@@ -2335,6 +2335,9 @@ if (MEVR_BUILD_TESTS)
     # tools/fake-headset-session.ps1; 2026-11-28), on a made-up ASI folder.
     add_test(NAME mevr-installed-build COMMAND powershell -NoProfile -ExecutionPolicy Bypass
         -File ${CMAKE_CURRENT_SOURCE_DIR}/tests/InstalledBuildTests.ps1)
+    # Every PowerShell script parses (two parse errors reached main on 2026-12-05, research/119).
+    add_test(NAME mevr-ps1-parse COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+        -File ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-ps1-parse.ps1)
 
     # Our ASI loader in a tiny host process (tools/loader-test, research/33): a folder like the game's Win64 with our
     # bink2w64.dll, a stand-in bink2w64_original.dll (the same 79 export names) and a test ASI built against

@@ -113,6 +113,26 @@ try:
     check(not sl.is_outcome('reach.LE2.since.attempts') and not sl.is_outcome('commits') and not sl.is_outcome('sweep.LE2.started'),
           'activity is not an outcome')
     check(sl.leaves({'a': {'b': 1, 'c': True, 'd': 'x'}, 'e': 2.5}) == {'a.b': 1, 'e': 2.5}, 'numeric leaves only')
+    check(sl.is_outcome('scoreboard.LE2.playable') and sl.is_outcome('scoreboard.LE1.clean')
+          and not sl.is_outcome('scoreboard.LE2.judged'), 'the scoreboard: playable and clean are outcomes, judged is not')
+
+    # ---- the second block's repairs: open a new ledger, book minutes by files, the runner and class caps
+    code, out = run('open', 'block-test', now='2026-12-06T01:00:00')
+    check(code == 0 and 'opened block-test' in out and len(events()) == 1, f'open starts a new ledger: {out}')
+    check(sl.file_kind('tools/scene-reach.ps1') == 'runner' and sl.file_kind('tools/scene_audit.py') == 'judge'
+          and sl.file_kind('src/game/SceneLighting.cpp') == 'mod' and sl.file_kind('docs/x.md') == 'other', 'file kinds')
+    run('start', 'light', '--class', 'relit', now='2026-12-06T01:00:00')
+    code, out = run('done', 'neutral', '--file-kinds', '{"mod": 3, "judge": 1}', '--commits', 'abc1234',
+                    now='2026-12-06T02:00:00')
+    check(code == 0 and "'mod': 3" in out and 'CAP' not in out, f'done books by its files: {out}')
+    run('start', 'spawn', '--kind', 'runner', now='2026-12-06T02:00:00')
+    code, out = run('park', 'later', '--file-kinds', '{"runner": 2}', '--commits', 'def5678', now='2026-12-06T02:20:00')
+    check('RUNNER CAP' in out, f'20 runner min of 80 booked is past 10%: {out}')
+    code, out = run('check', now='2026-12-06T02:21:00')
+    check(code == 1 and 'RUNNER CAP' in out and 'booked 80 min' in out, f'check repeats the cap: {out}')
+    run('start', 'light again', '--class', 'relit', now='2026-12-06T02:21:00')
+    code, out = run('check', now='2026-12-06T03:30:00')
+    check('CLASS CAP: relit has 129 min' in out, f'a class past 2 h: {out}')
 finally:
     shutil.rmtree(root, ignore_errors=True)
 

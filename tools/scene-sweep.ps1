@@ -64,7 +64,8 @@ param(
     [string]$Report = '',
     [string[]]$Setup = @(),  # ME2/ME3: console lines before each scene (scene-reach.ps1 -Setup: a lever measured in this run only)
     [switch]$Spawn,          # ME2/ME3: Shepard set 1 m outside the scene's zone and walked in (scene-reach.ps1 -Spawn)
-    [switch]$Follow          # ME2/ME3: -BuildDir's worktree follows main (tools/run-build.ps1): built before each stretch, the mod between scenes
+    [switch]$Follow,         # ME2/ME3: -BuildDir's worktree follows main (tools/run-build.ps1): built before each stretch, the mod between scenes
+    [switch]$NoLedger        # skip the session ledger's rule (no game run without an open problem) for a session that keeps none
 )
 $ErrorActionPreference = 'Continue'   # a native command's stderr under Stop ends the run (sequel-conversation-audit.ps1's note)
 $tools = $PSScriptRoot
@@ -114,6 +115,21 @@ if ($Plan) {
 }
 
 function Take-Lock([string]$g) {
+    # The session ledger's rule (docs/first-person-quality-block-plan.md phase 0): no game run without an open problem. Only a
+    # ledger written in the last 24 h counts; a session that keeps none passes -NoLedger.
+    $ledgerDir = Join-Path $top 'scratch\session-ledger'
+    $current = Join-Path $ledgerDir 'current.txt'
+    if (-not $NoLedger -and (Test-Path $current)) {
+        $ledgerId = (Get-Content -Raw $current).Trim()
+        $ledgerFile = Join-Path $ledgerDir ("{0}.jsonl" -f $ledgerId)
+        if ((Test-Path $ledgerFile) -and ((Get-Date) - (Get-Item $ledgerFile).LastWriteTime).TotalHours -lt 24) {
+            $check = & python -I (Join-Path $tools 'session-ledger.py') check 2>&1 | Out-String
+            if ($check -match 'no open problem') {
+                Say "${g}: REFUSED: session ledger $ledgerId has no open problem: start one (python tools\session-ledger.py start ...), or pass -NoLedger if this run is not that session's"
+                return $false
+            }
+        }
+    }
     Say "${g}: waiting for the run lock"
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'run-lock.ps1') -Take -Wait -Holder $Holder -Note "scene sweep $id ($g)" 2>&1 |
         ForEach-Object { Write-Host $_ }

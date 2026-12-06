@@ -37,7 +37,80 @@ SCENE_WIDE = 10           # a scene's finding that stands for this many scenes g
 SCENE_WIDE_BUDGET = 45
 STILL_SWITCH = 2          # ticks in a row with no outcome risen before SWITCH PHASE
 # The outcome numbers: one of these rising is progress. The rest (attempts, commits, the sweep's counts) are shown as activity.
-OUTCOME_LEAVES = ('started', 'startedInWorld', 'byPlayer', 'clean', 'firstSeconds')
+OUTCOME_LEAVES = ('started', 'startedInWorld', 'byPlayer', 'clean', 'firstSeconds', 'playable')
+# The second block's audit repairs (docs/first-person-quality-block-plan.md phase 0): minutes are booked by the files a
+# problem's commits touch, the runner is capped at a share of the booked minutes and a class at a number of minutes.
+RUNNER_SHARE = 0.10
+CLASS_CAP_MIN = 120
+RUNNER_FILES = ('tools/scene-reach', 'tools/scene-sweep', 'tools/run-build', 'tools/le2-halcyon-run/', 'tools/steer-',
+                'tools/conversation-walk', 'tools/conversation-from-save', 'tools/conversation-launch')
+JUDGE_FILES = ('tools/scene_audit', 'tools/conversation-stance', 'tools/scene-scoreboard', 'tools/scene-check',
+               'tests/SceneAudit', 'tools/eye-pair', 'tools/conversation-session')
+
+
+def file_kind(path):
+    """runner, judge, mod or other for a repository path."""
+    p = path.replace('\\', '/')
+    if p.startswith(RUNNER_FILES):
+        return 'runner'
+    if p.startswith(JUDGE_FILES):
+        return 'judge'
+    if p.startswith(('src/', 'tests/')):
+        return 'mod'
+    return 'other'
+
+
+def commit_kinds(hashes):
+    """{kind: number of touched files} over the given commits (the problem's own, named at its close)."""
+    out = {}
+    for h in hashes:
+        r = subprocess.run(['git', '-C', REPO, 'show', '--name-only', '--format=', h], capture_output=True, text=True, timeout=20)
+        for f in r.stdout.splitlines():
+            if f.strip():
+                k = file_kind(f.strip())
+                out[k] = out.get(k, 0) + 1
+    return out
+
+
+def booked(events, now):
+    """(minutes by file kind, minutes by class, total booked): a closed problem's minutes split over its commits' file kinds
+    (all to its own kind's guess when it named no commits: runner problems to runner, the rest to other); the open problem's
+    minutes so far count too."""
+    by_kind, by_class, total, open_ = {}, {}, 0.0, None
+    for e in events:
+        if e['ev'] == 'start':
+            open_ = e
+        elif e['ev'] in ('park', 'done') and open_:
+            took = e.get('minutes', 0)
+            total += took
+            kinds = e.get('fileKinds') or {('runner' if open_.get('kind') == 'runner' else 'other'): 1}
+            n = sum(kinds.values())
+            for k, c in kinds.items():
+                by_kind[k] = by_kind.get(k, 0) + took * c / n
+            if open_.get('class'):
+                by_class[open_['class']] = by_class.get(open_['class'], 0) + took
+            open_ = None
+    if open_:
+        took = minutes(parse_time(open_['t']), now)
+        total += took
+        k = 'runner' if open_.get('kind') == 'runner' else 'other'
+        by_kind[k] = by_kind.get(k, 0) + took
+        if open_.get('class'):
+            by_class[open_['class']] = by_class.get(open_['class'], 0) + took
+    return by_kind, by_class, total
+
+
+def caps(events, now):
+    """The stop lines the audit calls: the runner past its share, a class past its cap."""
+    by_kind, by_class, total = booked(events, now)
+    out = []
+    if total >= 60 and by_kind.get('runner', 0) > RUNNER_SHARE * total:
+        out.append(f"RUNNER CAP: the runner has {by_kind['runner']:.0f} of {total:.0f} booked min "
+                   f"(over {RUNNER_SHARE:.0%}): no runner work until the share falls")
+    for c, m in sorted(by_class.items()):
+        if m > CLASS_CAP_MIN:
+            out.append(f'CLASS CAP: {c} has {m:.0f} min (cap {CLASS_CAP_MIN}): park it and take the next class')
+    return out
 
 RULES = """The rules (the night plan, research/119):
 - Every problem gets `start` with a budget: a runner fault 45 min, a feature slice 60 min, a single scene's finding 20 min
@@ -45,7 +118,9 @@ RULES = """The rules (the night plan, research/119):
 - A parked problem may be resumed once. The second resume is refused: it goes to the owner's parked list.
 - Two ticks in a row with no outcome risen (proven pool, started, started by the player, clean plays, first-person seconds):
   SWITCH PHASE. Park the open problem and move to the next phase of the plan.
-- Never fix one scene unless the fix is a rule over a class; a finding with no class is parked with its scene list."""
+- Never fix one scene unless the fix is a rule over a class; a finding with no class is parked with its scene list.
+- Close a problem with `--commits <its hashes>`: its minutes are booked by the files they touch. RUNNER CAP past 10% of the
+  booked minutes in the runner; CLASS CAP past 2 h on one class (`start --class`). No game run without an open problem."""
 
 
 # ------------------------------------------------------------------------------------------------------------- the file
@@ -201,6 +276,12 @@ def metrics(now, since):
         return res
     out['coverage'] = _safe(coverage)
 
+    def board():
+        sb = _load('scene_scoreboard', 'scene-scoreboard.py')
+        numbers, _, _ = sb.scoreboard(sb.SINCE, now)
+        return {g: {k: numbers[g][k] for k in ('judged', 'playable', 'clean')} for g in GAMES}
+    out['scoreboard'] = _safe(board)
+
     def sweep():
         found = [p for p in glob.glob(os.path.join(sw.SWEEPS, 'sweep-*', 'summary.json'))
                  if datetime.datetime.fromtimestamp(os.path.getmtime(p)) >= since]
@@ -263,6 +344,8 @@ def cmd_start(led, a):
           'resume': len(before)}
     if a.phase:
         ev['phase'] = a.phase
+    if getattr(a, 'cls', None):
+        ev['class'] = a.cls
     led.add(ev)
     print(('RESUMED (the one allowed): ' if before else 'started: ') + f"'{name}' ({a.kind}, {budget} min) in {led.id}")
     return 0
@@ -284,9 +367,27 @@ def cmd_close(led, a, how):
         print(f'no open problem to {how}')
         return 2
     took = minutes(parse_time(cur['t']), led.now)
-    led.add({'ev': how, 'problem': cur['problem'], 'text': a.text, 'minutes': took, 'budgetMin': cur['budgetMin']})
+    ev = {'ev': how, 'problem': cur['problem'], 'text': a.text, 'minutes': took, 'budgetMin': cur['budgetMin']}
+    hashes = [h for h in (getattr(a, 'commits', None) or '').replace(',', ' ').split() if h]
+    if hashes:
+        ev['commits'] = hashes
+        ev['fileKinds'] = getattr(a, 'file_kinds', None) or commit_kinds(hashes)
+    led.add(ev)
     over = took - cur['budgetMin']
-    print(f"{how}: '{cur['problem']}' after {took:g} of {cur['budgetMin']} min" + (f' ({over:.0f} over)' if over > 0 else ''))
+    print(f"{how}: '{cur['problem']}' after {took:g} of {cur['budgetMin']} min" + (f' ({over:.0f} over)' if over > 0 else '') +
+          (f"; its files: {ev['fileKinds']}" if hashes else ''))
+    for line in caps(led.events, led.now):
+        print(line)
+    return 0
+
+
+def cmd_open(led, a):
+    cur = led.problem() if led.events else None
+    if cur:
+        print(f"REFUSED: '{cur['problem']}' is still open in {led.id}: park or done it first")
+        return 2
+    led.open_new(a.session)
+    print(f'opened {led.id}')
     return 0
 
 
@@ -320,6 +421,12 @@ def cmd_check(led, a):
     parked = [e for e in led.events if e['ev'] == 'park']
     if parked:
         print(f'parked so far: {len(parked)}')
+    by_kind, _, total = booked(led.events, led.now)
+    if total:
+        print(f'booked {total:.0f} min: ' + ', '.join(f'{k} {v:.0f}' for k, v in sorted(by_kind.items())))
+    for line in caps(led.events, led.now):
+        print(line)
+        code = code or 1
     print(RULES)
     return code
 
@@ -466,8 +573,15 @@ def main(argv=None):
     s.add_argument('--stands-for', type=int)
     s.add_argument('--phase')
     s.add_argument('--session')
-    for name in ('note', 'park', 'done'):
-        sub.add_parser(name).add_argument('text')
+    s.add_argument('--class', dest='cls', help='the finding class it works on (capped at CLASS_CAP_MIN minutes)')
+    sub.add_parser('note').add_argument('text')
+    for name in ('park', 'done'):
+        c = sub.add_parser(name)
+        c.add_argument('text')
+        c.add_argument('--commits', help="the problem's own commits (books its minutes by the files they touch)")
+        c.add_argument('--file-kinds', type=json.loads, help='{kind: files} instead of reading the commits (tests)')
+    o = sub.add_parser('open')
+    o.add_argument('session', help='the new ledger id, e.g. block-20261206')
     sub.add_parser('check')
     t = sub.add_parser('tick')
     t.add_argument('--note')
@@ -485,6 +599,8 @@ def main(argv=None):
         return cmd_note(led, a)
     if a.cmd in ('park', 'done'):
         return cmd_close(led, a, a.cmd)
+    if a.cmd == 'open':
+        return cmd_open(led, a)
     if a.cmd == 'check':
         return cmd_check(led, a)
     if a.cmd == 'tick':
