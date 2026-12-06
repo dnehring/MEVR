@@ -659,9 +659,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 80 | 79 | 65 | run 94, out 7, ungated 32, unreferenced 11, unbuilt 4 | 36 of 84 | 91 |
-| LE2 | halcyon-le2 | 83 | 73 | 63 | run 88, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 69 of 84 | 5 |
-| LE3 | halcyon-le3 | 84 | 71 | 64 | run 86, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 70 of 84 | 3 |
+| LE1 | halcyon-le1 | 80 | 79 | 65 | run 94, out 7, ungated 32, unreferenced 11, unbuilt 4 | 37 of 85 | 91 |
+| LE2 | halcyon-le2 | 83 | 73 | 63 | run 88, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 71 of 85 | 5 |
+| LE3 | halcyon-le3 | 84 | 71 | 64 | run 86, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 72 of 85 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -1118,10 +1118,11 @@ The common vocabulary (`namespace MevrSeams`, `src/halcyon/MevrSeams.h`): `yes` 
 | `SpectatorMirror` | - | yes | yes |
 | `SpectatorPresent` | - | yes | yes |
 | `StaticXrGetInstanceProcAddr` | yes | yes | yes |
+| `StereoDlssNeedsPrewarm` | yes | - | - |
 | `StereoDlssPair` | yes | - | - |
 | `StereoDlssPrewarm` | yes | - | - |
-| `StereoDlssStopped` | yes | - | - |
-| `StereoDlssTiming` | yes | - | - |
+| `StereoDlssStopped` | yes | yes | yes |
+| `StereoDlssTiming` | yes | yes | yes |
 | `StereoDlssWanted` | yes | - | - |
 | `TemporalGuidesWanted` | yes | - | - |
 | `TemporalRasterOffset` | yes | - | - |
