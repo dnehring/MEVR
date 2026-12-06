@@ -472,6 +472,17 @@ three_lined = [record(t, 'line', 0.05, [person('Anderson', (300.0, 300.0), 10), 
                                          person('Udina', (300.0, -300.0), 10, role='listener')]) for t in (4.0, 6.0, 8.0)]
 check('in-a-line' in rules([stood(st, (-200.0, 0.0, 0.0), 2.0) for st in three_lined]),
       'three people in a line among themselves are still judged when the player walked off')
+# A silent bystander 4 m behind the player, the player between it and the speaker (Illium's contact, Aria's first meeting, the
+# block of 2026-12-06): not of the group, as the mod's circle has it (silentNearUnits); the same bystander 2 m behind is, and so is
+# one who speaks once in the play, or a squadmate.
+def behind(t, x, role='bystander', squad=False):
+    owner_p = dict(person('Contact', (300.0, 0.0), 10), owner=True)
+    return record(t, 'line', 0.05, [owner_p, person('Extra', (x, 10.0), 10, role=role, squad=squad)])
+check('in-a-line' not in rules([behind(t, -400.0) for t in (4.0, 6.0, 8.0)]), 'a silent bystander 4 m behind is not of the group')
+check('in-a-line' in rules([behind(t, -200.0) for t in (4.0, 6.0, 8.0)]), 'a silent bystander 2 m behind is of the group')
+check('in-a-line' in rules([behind(4.0, -400.0, role='speaker')] + [behind(t, -400.0) for t in (6.0, 8.0, 10.0)]),
+      'one who speaks in the play is of the group')
+check('in-a-line' in rules([behind(t, -400.0, squad=True) for t in (4.0, 6.0, 8.0)]), 'a squadmate is of the group')
 
 # The clusters (research/69 item 48, the owner, 2026-11-22: "the focus is speaker visibility"): Kaidan right between the player and
 # Anderson while Anderson speaks, two settled records running, is speaker-hidden; one record alone is not; Kaidan beside the line of

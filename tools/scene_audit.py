@@ -634,14 +634,31 @@ def in_a_line(points, skip=None):
     return None
 
 
-def group_line(st):
-    """The record's group (the eyes first, then the conversation's people near them) and its first three in a line, or None."""
+SILENT_NEAR_M = 3.5  # core/vr/ConversationWorld's CircleSettings::silentNearUnits
+
+
+def group_line(st, talkers=None):
+    """The record's group (the eyes first, then the conversation's people near them) and its first three in a line, or None.
+    `talkers`: the names that speak or are spoken to anywhere in the play. One who never does, farther than SILENT_NEAR_M from
+    the player and the owner, is not of the group, as the mod's circle has it (it stays where it stands): the block of
+    2026-12-06, a silent bystander 3.7-3.9 m behind the player at Illium's contact and Aria's first meeting, the player between it
+    and the speaker in every play."""
     eyes = st['player'].get('eyes')
     if not eyes:
         return None
+    owner = next((p['at'] for p in st['people'] if p.get('owner') and p.get('at')), None)
+
+    def apart(p):
+        if talkers is None or p['name'] in talkers or p.get('owner') or p.get('squad'):  # (the squad is of the group anyway)
+            return False
+        near = [math.dist(p['at'][:2], eyes[:2])] + ([math.dist(p['at'][:2], owner[:2])] if owner else [])
+        return min(near) > SILENT_NEAR_M * 100
+
     names, points = ['you'], [eyes]
     for p in st['people']:
         if p.get('shepard') or p.get('hidden') or not p.get('at') or lying(p) or math.dist(p['at'][:2], eyes[:2]) > LINE_NEAR_M * 100:
+            continue
+        if apart(p):
             continue
         if (p.get('walk') or {}).get('phase') in ('walking', 'waiting'):
             return None  # the group is still forming (Tali on her way round the player at Girard's, 2026-11-22)
@@ -784,6 +801,7 @@ def findings(records):
 
     authored = records[-1].get('authored') or {}
     staged = bool(records[-1].get('staged')) or (bool(authored.get('kept')) and authored.get('kind') != 'a group facing you')
+    talkers = {p['name'] for st in records for p in st.get('people', []) if p.get('role') in ('speaker', 'listener')}
 
     def add(rule, st, who, detail):
         sev, what = RULES[rule]
@@ -870,7 +888,7 @@ def findings(records):
                 add('too-close', st, p['name'], f"{math.dist(p['at'][:2], e[:2]) / 100:.2f} m from the eyes")
             if p.get('squad') and st.get('tag') in ('opening', 'settled', 'end') and bearing_off(st, p) > SQUAD_BEHIND_DEG:
                 add('squad-behind', st, p['name'], f"{bearing_off(st, p):.0f} deg from where the player faces")
-        line = group_line(st) if ok and not moment and st.get('tag') != 'end' else None
+        line = group_line(st, talkers) if ok and not moment and st.get('tag') != 'end' else None
         line_run = line_run + 1 if line else 0
         if line_run >= 2:
             names, (v, a, b) = line
