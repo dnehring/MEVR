@@ -56,6 +56,7 @@ struct DllIdentity {
     std::string company;
     std::string product;
     std::string description;
+    std::string productVersion;
 };
 DllIdentity ReadIdentity(std::filesystem::path const& dll);
 

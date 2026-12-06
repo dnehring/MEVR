@@ -93,6 +93,13 @@ The two facts behind most of this list:
   `console.request` without it) `mevr voice wav` of a synthesized line (`tools/voice-tts-corpus.ps1`) gives
   `squad orders:` an order.
 
+### DLSS Super Resolution
+
+- [ ] **[U] Publish the matching DLSS assets.** Attach the main ZIP, `MEVR-<version>-DLSS-Runtime.zip` and every
+  `MEVR-<version>-DLSS-LE<n>.zip` produced by the same final packaging run to release `v<version>`. Compare
+  their published hashes with the generated `SHA256SUMS`. Setup uses the size and SHA-256 in the main ZIP's
+  `payload/dlss-downloads.json` and offers DLSS only for games listed there.
+
 ### Enhanced squadmates
 
 - [ ] **[U] Stage and upload the squadmate patches.** Build the [game-specific delta ZIPs](character-textures.md), then run

@@ -20,6 +20,9 @@ For Mass Effect 2 or 3, pick the game at the top of MEVR Setup's window, then In
 Needs the games at version **2.0.0.48602** (Steam or the EA app, up to date). The zip's README.md has the details: what
 Install changes, optional texture packs, uninstalling.
 
+To install DLSS Super Resolution on a GeForce RTX PC, select it under **What goes in** before clicking **Install**.
+Setup downloads the files for the selected game and caches them for repair.
+
 ## What's new
 
 {{changes}}
@@ -39,6 +42,9 @@ What comes next, and what in this release still needs testing in a headset:
 | File | What it is | SHA-256 |
 |------|------------|---------|
 | `{{zip}}` | The release: MEVR Setup and the mod | `{{zip_sha256}}` |
+
+Setup downloads these optional DLSS assets from this release: {{dlss_assets}}. Their SHA-256 checksums are in
+`MEVR-{{version}}-SHA256SUMS.txt`.
 
 Built from commit `{{commit}}` (tag `v{{version}}`). Source code: https://github.com/dnehring/MEVR, GPL-3.0. Fan
 project, not affiliated with or endorsed by EA or BioWare.

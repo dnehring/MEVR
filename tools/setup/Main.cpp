@@ -427,7 +427,7 @@ int Preview(fs::path const& output, bool warp, mevr::setup::Options const& real,
         if (std::string_view(shot.file) == "install-games") {
             mevr::install::Payload const payload{L"payload"};
             for (auto game : mevr::install::kAllGames) {
-                if (!payload.HasDlss(game)) continue;
+                if (!payload.CanInstallDlss(game)) continue;
                 auto id = "install-dlss" + std::to_string(mevr::install::Spec(game).number);
                 auto* toggle = ui.Document()->GetElementById(id);
                 if (!toggle || !toggle->IsVisible() || toggle->IsClassSet("on")) return 1;
@@ -791,7 +791,7 @@ int RunCli(Cli const& given) {
             }
         } else if (cli.command == "install-dlss-component") {
             auto payload = mevr::install::FindPayload(ExePath().parent_path());
-            if (payload) report(mevr::install::InstallDlssComponent(layout, *payload, ExePath()));
+            if (payload) report(mevr::install::InstallDlssComponent(layout, *payload, ExePath(), BodiesLines(say)));
             else { say("Run the downloaded DLSS-enabled Setup."); code = 1; }
         } else if (cli.command == "uninstall") {
             report(mevr::install::Uninstall(layout, cli.keepSettings, ExePath(), cli.removeLocalData));

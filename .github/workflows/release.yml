@@ -83,7 +83,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: ./tools/package-release.ps1 -Tag $env:TAG -NoCockpit -NoRig
 
-      - name: Test installing the optional DLSS component
+      - name: Test on-demand DLSS installation and offline repair
         shell: pwsh
         run: python ./tools/setup/test-dlss-component.py "dist/MEVR-${{ steps.version.outputs.version }}" build-mono/fake-game/Release/MassEffect1.exe
 
@@ -170,6 +170,7 @@ jobs:
           name: MEVR-${{ steps.version.outputs.version }}
           path: |
             dist/MEVR-${{ steps.version.outputs.version }}.zip
+            dist/MEVR-${{ steps.version.outputs.version }}-DLSS-*.zip
             dist/MEVR-${{ steps.version.outputs.version }}-SHA256SUMS.txt
             dist/MEVR-${{ steps.version.outputs.version }}-release-notes.md
           if-no-files-found: error

@@ -290,6 +290,7 @@ DllIdentity ReadIdentity(fs::path const& dll) {
     id.company = field(L"CompanyName");
     id.product = field(L"ProductName");
     id.description = field(L"FileDescription");
+    id.productVersion = field(L"ProductVersion");
     return id;
 }
 

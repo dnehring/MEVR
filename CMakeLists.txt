@@ -1636,6 +1636,7 @@ add_library(mevr-install STATIC
     src/install/CharacterTextures.cpp
     src/install/CharacterTextures.hpp
     src/install/Installer.cpp
+    src/install/DlssDownload.cpp
     src/install/Installer.hpp
     src/install/Launch.cpp
     src/install/Launch.hpp

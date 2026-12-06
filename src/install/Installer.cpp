@@ -3,6 +3,7 @@
 
 #include "install/Bodies.hpp"
 #include "install/CharacterTextures.hpp"
+#include "install/DlssDownload.hpp"
 #include "install/Ini.hpp"
 #include "install/Packs.hpp"
 #include "install/Voice.hpp"
@@ -79,11 +80,10 @@ bool CopyTree(Transaction& tx, fs::path const& from, std::string const& relative
 }
 
 constexpr char kDlssTarget[] = "/ngx/nvngx_dlss.dll";
-constexpr char kMissingDlss[] = "The selected game's DLSS component requires the complete DLSS-enabled setup package.";
 
 bool InstallDlssRuntime(Transaction& tx, Payload const& payload) {
     return tx.Data().dlss
-        ? tx.CopyIn(payload.Dlss() / "nvngx_dlss.dll", tx.Where().Paths().asi + kDlssTarget, false, "dlss")
+        ? tx.CopyIn(payload.DlssRuntime(), tx.Where().Paths().asi + kDlssTarget, false, "dlss")
         : tx.RemoveContent("dlss");
 }
 
@@ -471,6 +471,23 @@ bool Preflight(Layout const& layout, Outcome& out) {
     return true;
 }
 
+bool PrepareDlss(Layout const& layout, Payload& payload, DlssDownload& download, updates::Progress const& progress,
+    std::atomic<bool> const* cancel, Outcome& out) {
+    if (payload.HasDlss(layout.game)) return true;
+    auto const record = ReadFile(layout.ManifestFile());
+    auto const error = download.Prepare(payload, layout.game, progress, cancel);
+    if (!error.empty()) {
+        out = Error(error);
+        return false;
+    }
+    if (!Preflight(layout, out)) return false;
+    if (record != ReadFile(layout.ManifestFile())) {
+        out = Error("The installation changed while Setup was downloading DLSS. Start the operation again.");
+        return false;
+    }
+    return true;
+}
+
 // The Mako's cockpit (research/47): the package, its TOC entry (without one the game never loads it) and the script the mod runs
 // on entering the Mako. Again on Repair (a "verify files" puts the game's own TOC back). A release without it: nothing.
 bool InstallCockpit(Transaction& tx, Payload const& payload) {
@@ -536,7 +553,7 @@ bool Payload::HasAudio() const {
 
 bool Payload::HasDlss(GameId game) const {
     std::error_code ec;
-    return fs::is_regular_file(DlssAsi(game), ec) && fs::is_regular_file(Dlss() / "nvngx_dlss.dll", ec) &&
+    return fs::is_regular_file(DlssAsi(game), ec) && fs::is_regular_file(DlssRuntime(), ec) &&
            fs::is_regular_file(Dlss() / "main.rml", ec);
 }
 
@@ -663,7 +680,8 @@ Status ReadStatus(fs::path const& root, std::string const& source, GameId game) 
     return s;
 }
 
-Outcome Install(Layout const& layout, Payload const& payload, InstallOptions const& options) {
+Outcome Install(Layout const& layout, Payload const& source, InstallOptions const& options) {
+    Payload payload = source;
     Outcome out;
     if (!Preflight(layout, out)) {
         return out;
@@ -704,6 +722,9 @@ Outcome Install(Layout const& layout, Payload const& payload, InstallOptions con
     if (options.preserveSettings && !Installed(tx)) {
         return Error("Install MEVR first before applying an update");
     }
+    bool const dlss = options.dlss.value_or(tx.Data().dlss);
+    DlssDownload download;
+    if (dlss && !PrepareDlss(layout, payload, download, options.progress, options.cancel, out)) return out;
     if (asiOurs) {
         tx.RecordDir(p.asi);
     }
@@ -711,8 +732,6 @@ Outcome Install(Layout const& layout, Payload const& payload, InstallOptions con
         tx.RecordDir(p.logs);
     }
     Manifest& m = tx.Data();
-    bool const dlss = options.dlss.value_or(m.dlss);
-    if (dlss && !payload.HasDlss(layout.game)) return Error(kMissingDlss);
     m.dlssChangePending = m.dlssChangePending || dlss != m.dlss;
     m.dlss = dlss;
     bool const settingsAlreadyApplied = m.gameSettings;  // an update over an install whose game settings are on
@@ -950,17 +969,26 @@ Outcome Uninstall(Layout const& layout, bool keepUserData, fs::path const& runni
     return Finish(tx, ok);
 }
 
-Outcome InstallDlssComponent(Layout const& layout, Payload const& payload, fs::path const& setup) {
+Outcome InstallDlssComponent(Layout const& layout, Payload const& source, fs::path const& setup,
+    std::function<void(std::string const&, int)> const& progress) {
+    Payload payload = source;
     Outcome out;
     if (!Preflight(layout, out)) return out;
-    if (!payload.Has(layout.game) || !payload.HasDlss(layout.game)) return Error(kMissingDlss);
+    if (!payload.Has(layout.game)) return Error("Use the extracted DLSS-enabled setup package.");
     Transaction tx(layout);
     if (!tx.Load()) return Finish(tx, false);
     auto const& p = layout.Paths();
     auto const current = detect::FileVersion(layout.Full(p.modAsi));
-    auto const candidate = detect::FileVersion(payload.DlssAsi(layout.game));
+    auto const candidate = detect::FileVersion(payload.HasDlss(layout.game) ? payload.DlssAsi(layout.game) : payload.Asi(layout.game));
     if (!Installed(tx) || !current || !candidate || current->ToString() != candidate->ToString())
         return Error("Use Install to update this game to the matching MEVR host version first.");
+    if (!payload.HasDlss(layout.game)) {
+        auto const installedVersion = detect::ReadIdentity(layout.Full(p.modAsi)).productVersion;
+        if (installedVersion != detect::ReadIdentity(payload.Asi(layout.game)).productVersion)
+            return Error("Use Install to update this game to the matching MEVR build first.");
+    }
+    DlssDownload download;
+    if (!PrepareDlss(layout, payload, download, progress, nullptr, out)) return out;
     if (!tx.CopyIn(setup, p.setupExe) || !tx.CopyIn(payload.Menu() / "setup.rml", p.asi + "/menu/setup.rml"))
         return Finish(tx, false);
     tx.Data().dlss = true;
@@ -969,8 +997,9 @@ Outcome InstallDlssComponent(Layout const& layout, Payload const& payload, fs::p
     return Finish(tx, ok);
 }
 
-Outcome Repair(Layout const& layout, Payload const& payload, std::function<void(std::string const&, int)> const& progress,
+Outcome Repair(Layout const& layout, Payload const& source, std::function<void(std::string const&, int)> const& progress,
     std::atomic<bool> const* cancel) {
+    Payload payload = source;
     Outcome out;
     if (!Preflight(layout, out)) {
         return out;
@@ -988,7 +1017,8 @@ Outcome Repair(Layout const& layout, Payload const& payload, std::function<void(
         return Error("Not installed yet: use Install");
     }
     bool const dlss = tx.Data().dlss;
-    if (dlss && !payload.HasDlss(layout.game)) return Error(kMissingDlss);
+    DlssDownload download;
+    if (dlss && !PrepareDlss(layout, payload, download, progress, cancel, out)) return out;
     fs::path const host = dlss ? payload.DlssAsi(layout.game) : payload.Asi(layout.game);
     fs::path const menu = (dlss ? payload.Dlss() : payload.Menu()) / "main.rml";
     if (tx.Data().dlssChangePending && !FinishDlssSwitch(tx, payload)) return Finish(tx, false);
