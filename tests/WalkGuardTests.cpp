@@ -27,6 +27,8 @@ void Check(bool ok, char const* what, int line) {
 }
 #define CHECK(expr) Check((expr), #expr, __LINE__)
 
+bool Near(double a, double b) { return std::abs(a - b) < 1e-6; }
+
 namespace cw = mevr::vr::conversation_world;
 
 // ---- A synthetic level -------------------------------------------------------------------------------------------------------
@@ -421,6 +423,39 @@ void TestClearAtEyesEquivalence() {
     CHECK(mismatches == 0);
 }
 
+// cw::EyesFromPlace: a tick with no drawn eyes judges at the held view plus the head's last offset, not at the pawn. The refugee
+// leader's walk (research/120): the host's view missing on alternate ticks let the eyes 0.37-0.45 m from its owner, the pawn kept 0.70.
+void TestEyesWhenNotDrawn() {
+    cw::DrawnEyesMemo memo;
+    // Before anything was drawn: the held view itself.
+    std::optional<cw::Vec3> e = cw::EyesFromPlace(std::nullopt, cw::Vec3{33.0, 4.0, 90.0}, {0.0, 0.0, 0.0}, memo);
+    CHECK(e && Near(e->x, 33.0) && Near(e->y, 4.0) && Near(e->z, 0.0));
+    // Drawn: the drawn eyes; the head 5 units right of the held view is remembered.
+    e = cw::EyesFromPlace(cw::Vec3{38.0, 4.0, 160.0}, cw::Vec3{33.0, 4.0, 90.0}, {0.0, 0.0, 0.0}, memo);
+    CHECK(e && Near(e->x, 38.0) && Near(e->y, 4.0));
+    // Not drawn the next tick, the pawn 4 units on: the held view moved with it, plus the remembered head.
+    e = cw::EyesFromPlace(std::nullopt, cw::Vec3{37.0, 4.0, 90.0}, {4.0, 0.0, 0.0}, memo);
+    CHECK(e && Near(e->x, 38.0) && Near(e->y, 4.0));
+    // Neither: none (the place's own clearance).
+    CHECK(!cw::EyesFromPlace(std::nullopt, std::nullopt, {0.0, 0.0, 0.0}, memo));
+
+    // The walk past a person at 1 m/s with the eyes 33 units ahead, every other tick not drawn: the eyes keep the clearance.
+    cw::DrawnEyesMemo walk;
+    std::vector<cw::Vec3> const people{{197.0, 23.0, 90.0}};
+    cw::Vec3 pin{0.0, 0.0, 90.0};
+    double closest = 1e9;
+    for (int tick = 0; tick < 93; ++tick) {
+        cw::Vec3 const held{pin.x + 33.0, pin.y + 4.0, pin.z};
+        std::optional<cw::Vec3> const drawn = tick % 2 == 0 ? std::optional<cw::Vec3>(held) : std::nullopt;
+        std::optional<cw::Vec3> const eyes = cw::EyesFromPlace(drawn, held, pin, walk);
+        cw::ClearStep const clear = cw::KeepClearAtEyes(pin, {pin.x + 100.0 / 31.0, pin.y, pin.z}, eyes, people, 70.0);
+        pin = clear.place;
+        closest = std::min(closest, std::hypot(pin.x + 33.0 - people[0].x, pin.y + 4.0 - people[0].y));
+    }
+    std::printf("eyes when not drawn: the walk past a person, the eyes at least %.1f units from them\n", closest);
+    CHECK(closest > 69.0);
+}
+
 // ---- The ledge fix --------------------------------------------------------------------------------------------------------------
 // A floor at 0 for x < 0 and a drop of `drop` units past x = 0 (none at all for a drop past 300).
 FakeWorld Ledge(double drop) {
@@ -658,6 +693,7 @@ int RunWalkGuardTests() {
     TestGuardEquivalence();
     TestAuditEquivalence();
     TestClearAtEyesEquivalence();
+    TestEyesWhenNotDrawn();
     TestLedge();
     TestStepUp();
     TestDropAlong();

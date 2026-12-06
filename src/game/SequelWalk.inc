@@ -57,10 +57,18 @@ int WalkTriggerMode() {
     return cwalk::TriggerMode(WalkTriggerSetting());
 }
 
-// The drawn eyes from a place of the walk (flat), when drawn this tick (the guard's drop ahead, the clearance, the audit).
-std::optional<cw::Vec3> WalkEyes(ue3::Vector const& place) {
-    if (!gDrawnEyes) return std::nullopt;
-    return cw::Vec3{gDrawnEyes->x - place.x, gDrawnEyes->y - place.y, 0.0};
+// The drawn eyes from a place of the walk (flat) (the guard's drop ahead, the clearance, the audit): this tick's, else the held view
+// plus the head's last offset (cw::EyesFromPlace: ME3's host view is missing on alternate ticks; research/120).
+std::optional<cw::Vec3> WalkEyes(ue3::Vector const& place, ue3::Vector const& held, std::uint32_t scene) {
+    static cw::DrawnEyesMemo memo;
+    static std::uint32_t memoFor = 0;
+    if (memoFor != scene) {
+        memoFor = scene;
+        memo = {};
+    }
+    std::optional<cw::Vec3> const drawn = gDrawnEyes ? std::optional<cw::Vec3>(cw::Vec3{gDrawnEyes->x, gDrawnEyes->y, gDrawnEyes->z})
+                                                     : std::nullopt;
+    return cw::EyesFromPlace(drawn, cw::Vec3{held.x, held.y, held.z}, {place.x, place.y, place.z}, memo);
 }
 
 cw::Vec3 W(ue3::Vector const& v) {
@@ -76,7 +84,7 @@ cwalk::Step WalkStepFacts(ue3::Object* pawn, ue3::Vector const& anchor, ue3::Vec
     s.scene = conversation ? serial : 0x10000u + serial;
     s.triggerMode = WalkTriggerMode();
     s.movesPawn = conversation;
-    s.eyeOffset = WalkEyes(place);
+    s.eyeOffset = WalkEyes(place, conversation ? gC.held : gM.held, s.scene);
     s.log = std::format("conversation world: scene {}:", s.scene);
     return s;
 }
@@ -194,40 +202,6 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     // in-world.md 9.3), so 0.7 m from the pin put the eyes 0.41 m from Avina's face (research/97 section 3, `too-close`).
     cw::ClearStep const clear = cw::KeepClearAtEyes({from.x, from.y, from.z}, {step.place.x, step.place.y, from.z},
         guardOn ? facts.eyeOffset : std::nullopt, people, gSettings.clearUnits);
-    // The clearance's first hold or slide of a scene, once: what it judged (the eyes' offset, the people, the nearest), so a walk
-    // that came too close says whether the offset or the person was missing (research/120, the refugee leader's 0.40 m).
-    static std::uint32_t clearNotedFor = 0;
-    if (clearNotedFor != gC.serial) {
-        double nearest = 1e9;
-        for (cw::Vec3 const& p : people) nearest = std::min(nearest, std::hypot(step.place.x - p.x, step.place.y - p.y));
-        if (clear.held || nearest < gSettings.clearUnits + 40.0) {
-            clearNotedFor = gC.serial;
-            std::string places;
-            for (cw::Vec3 const& p : people) places += std::format("{}({:.0f}, {:.0f})", places.empty() ? "" : " ", p.x, p.y);
-            log::Info("conversation world: walk: conversation {}: the clearance {} (eyes {}, {} people, the nearest {:.0f} units from "
-                      "the pin's step; {:.0f} wanted): the pin ({:.0f}, {:.0f}), the people {}", gC.serial,
-                clear.held ? "held the step" : "near",
-                guardOn && facts.eyeOffset ? std::format("{:.0f}, {:.0f} from the pin", facts.eyeOffset->x, facts.eyeOffset->y)
-                                           : std::string(guardOn ? "not drawn" : "off with the guard"),
-                people.size(), nearest, gSettings.clearUnits, from.x, from.y, places);
-        }
-    }
-    // ... and the first step it let the eyes inside someone's clearance, once (the people as the walk read them then).
-    static std::uint32_t clearBrokeFor = 0;
-    if (clearBrokeFor != gC.serial && clear.moved) {
-        cw::Vec3 const eye = guardOn && facts.eyeOffset ? *facts.eyeOffset : cw::Vec3{0.0, 0.0, 0.0};
-        for (cw::Vec3 const& p : people) {
-            double const before = std::hypot(from.x + eye.x - p.x, from.y + eye.y - p.y);
-            double const after = std::hypot(clear.place.x + eye.x - p.x, clear.place.y + eye.y - p.y);
-            if (after < gSettings.clearUnits - 5.0 && after < before - 0.5) {
-                clearBrokeFor = gC.serial;
-                log::Info("conversation world: walk: conversation {}: the clearance let the judged eyes nearer someone: ({:.0f}, {:.0f}) "
-                          "{:.0f} -> {:.0f} units (the pin ({:.0f}, {:.0f}) -> ({:.0f}, {:.0f}), eyes {:.0f}, {:.0f} from it, held {})",
-                    gC.serial, p.x, p.y, before, after, from.x, from.y, clear.place.x, clear.place.y, eye.x, eye.y, clear.held);
-                break;
-            }
-        }
-    }
     if (!clear.moved) {
         if (pushed) w.peopleS += dt;
         return;

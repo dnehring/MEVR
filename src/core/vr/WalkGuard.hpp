@@ -102,6 +102,16 @@ std::optional<double> DropAlong(WalkWorld& world, bool actors, std::span<Vec3 co
 ClearStep KeepClearAtEyes(Vec3 const& place, Vec3 const& next, std::optional<Vec3> const& eyeOffset, std::span<Vec3 const> people,
     double clearUnits, double farUnits = 80.0);
 
+// The drawn eyes from a step's place (flat), for the clearance and the guard: this tick's drawn eyes, else (the host's view missing on
+// this tick) the held view plus the head's offset from it as last drawn. ME3's host view is missing on alternate ticks: each such step
+// was judged at his pawn, 0.33 m behind the eyes, and the walk crept 4 units nearer every other tick (the refugee leader's eyes 0.37-
+// 0.45 m from its owner in every guarded play, research/120).
+struct DrawnEyesMemo {
+    std::optional<Vec3> headFromHeld;  // the drawn eyes from the held view the last tick they were drawn (flat)
+};
+std::optional<Vec3> EyesFromPlace(std::optional<Vec3> const& drawn, std::optional<Vec3> const& held, Vec3 const& place,
+    DrawnEyesMemo& memo);
+
 // The test stick aimed at a world yaw (`mevr convo walk toward <yaw>`, `walk to <x> <y>`): the stick (x right, y forward) that walks
 // that way from the head's yaw (cw::StepPlayer: forward (cos, sin) of the head's yaw, right (-sin, cos)).
 std::pair<double, double> StickToward(double worldYawDeg, double headYawDeg);

@@ -79,9 +79,18 @@ cwalk::Step WalkStepFacts(ue3::Object* pawn, ik::Vec3 const& anchor, ik::Vec3 co
     s.scene = gC.number;
     s.triggerMode = WalkTriggerMode();
     s.movesPawn = movesPawn;
-    if (gDrawnEyes) {
-        s.eyeOffset = cw::Vec3{gDrawnEyes->x - place.x, gDrawnEyes->y - place.y, 0.0};
+    // This tick's drawn eyes, else (the host's view missing this tick) the held place plus the head's last offset (cw::EyesFromPlace;
+    // research/120: ME3's walk judged such ticks at the pawn and crept into its people). A moment's view is not the held place.
+    static cw::DrawnEyesMemo memo;
+    static std::uint32_t memoFor = 0;
+    if (memoFor != gC.number) {
+        memoFor = gC.number;
+        memo = {};
     }
+    std::optional<cw::Vec3> const drawn = gDrawnEyes ? std::optional<cw::Vec3>(cw::Vec3{gDrawnEyes->x, gDrawnEyes->y, gDrawnEyes->z})
+                                                     : std::nullopt;
+    std::optional<cw::Vec3> const held = gMomentWalk ? std::nullopt : std::optional<cw::Vec3>(cw::Vec3{gC.hold.x, gC.hold.y, gC.hold.z});
+    s.eyeOffset = cw::EyesFromPlace(drawn, held, {place.x, place.y, place.z}, memo);
     s.before = !WalkRuleOn();
     s.log = "convo:";
     return s;

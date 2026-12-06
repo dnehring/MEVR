@@ -189,6 +189,17 @@ ClearStep KeepClearAtEyes(Vec3 const& place, Vec3 const& next, std::optional<Vec
     return clear;
 }
 
+std::optional<Vec3> EyesFromPlace(std::optional<Vec3> const& drawn, std::optional<Vec3> const& held, Vec3 const& place,
+    DrawnEyesMemo& memo) {
+    if (drawn) {
+        if (held) memo.headFromHeld = Vec3{drawn->x - held->x, drawn->y - held->y, 0.0};
+        return Vec3{drawn->x - place.x, drawn->y - place.y, 0.0};
+    }
+    if (!held) return std::nullopt;
+    Vec3 const head = memo.headFromHeld.value_or(Vec3{0.0, 0.0, 0.0});
+    return Vec3{held->x + head.x - place.x, held->y + head.y - place.y, 0.0};
+}
+
 std::pair<double, double> StickToward(double worldYawDeg, double headYawDeg) {
     double const r = (worldYawDeg - headYawDeg) * (3.14159265358979323846 / 180.0);
     return {std::sin(r), std::cos(r)};

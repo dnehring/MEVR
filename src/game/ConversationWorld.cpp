@@ -6078,7 +6078,7 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
     }
     // The walking rule: the clearance is the drawn eyes' (they stand a little apart from his pawn), not the pawn's (past 0.8 m, a view
     // walking apart: the feet's own clearance).
-    bool const atEyes = WalkRuleOn() && conversation_walk::Test().guard && gDrawnEyes && !gMomentWalk;
+    bool const atEyes = WalkRuleOn() && conversation_walk::Test().guard && walkFacts.eyeOffset && !gMomentWalk;
     cw::ClearStep const clear = cw::KeepClearAtEyes(WalkPoint(V(*at)), step.place, atEyes ? walkFacts.eyeOffset : std::nullopt, people,
         gSettings.moveClearM * kUnitsPerMeter);
     if (clear.held) {
