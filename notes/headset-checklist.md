@@ -1,6 +1,12 @@
 <!-- SPDX-License-Identifier: MIT -->
 # What still needs testing in the headset
 
+- [ ] 2026-12-05 **ME1's start-up** (report 2026-12-04-145137-LE1; commit 0e16acda): launch into the title with `[Stereo]
+  dlssSr = 1`. Expect: the runtime's own view while DLSS sets up (no black app frame; log `stereo DLSS: ... front-end setup`
+  before Halcyon's `xrBeginSession`), the logos and intro movie on the 3D cinema screen with its backdrop (no near flat panel),
+  the title taking over in place with no fade, no audio stutter. With LEBinkProxy about 2 s at a few frames a second remain (the
+  mod's hooks through its unpatched MinHook, 60-125 ms each); with MEVR's own loader the fake headset measured the title 1.5 s
+  and a steady rate 2.5 s after the first frame (2026-12-05).
 - [ ] 2026-12-03 ME2's galaxy map and CIC (research/le2-galaxy-table.md "The owner's headset session, 2026-12-03"; session
   "me2 lighting and galaxy map"): the CIC near the projector keeps the game's grade on foot (no overlit stretch); the map's disc
   about ME1's size (4.2 m from a few metres away, smaller from the platform's edge, its near edge never under you); flying the
