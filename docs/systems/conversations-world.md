@@ -37,7 +37,11 @@ a lane brief. This file is the long form behind it.
   `scene lighting:` (the tracks withheld, `X in custom light (...): the level's light written`, the people a track lit, `on foot
   after a scene: N people put in the level's light`) and `conversation world: X's light:` / `on foot: X's light:` (10 s after a
   scene) / ME1's `convo: X's light:` (key, fill, rim, locked, the cinematic and exploration weights, whenever they change). ME1 has
-  no lighting track, and its people's light environment answered no read in four audit runs: ME1 is unmeasured. Measured whatever the mode (logs `convo:`: moves, jumps at cuts, gaze, each shot against
+  no lighting track, and its people's light environment answered no read in four audit runs: ME1 is unmeasured. A matinee that stops
+  puts back its people's saved light (the director's, for someone who came in lit), so a scene's release settles the touched people
+  once more (d5e302bc). Measured 2026-12-06 by A/B (level / director, `scene-scoreboard.py` `relit` and `directorLit`): ME2 relit in
+  0 of 4 scenes against 4 of 4 (Samara, Tali's intro and return, Veetor's door; eye sheet: Samara's bronze rim gone); ME3's
+  docking, Sommers and Avina had nobody in a director's light either way (their tracks leave the people's fields alone). Measured whatever the mode (logs `convo:`: moves, jumps at cuts, gaze, each shot against
   Shepard's place): conversations teleport actors onto marks at camera cuts and half the shots are Shepard's own face. **People
   are kept where they stand** (`worldStay = 1`; research/59 "Keeping people in place"): the placements are native, so a jump past
   30 units in a frame (under 6 m) is undone with `Actor.SetLocation` in the `Camera.UpdateCamera` post-handler (before the draw: 0 of
