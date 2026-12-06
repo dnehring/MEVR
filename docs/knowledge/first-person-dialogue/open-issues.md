@@ -111,7 +111,7 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     the baseline. **Tried 2026-12-04 and reverted:** planning from where `PutBackSquad` put each squadmate (`stagedAt`) made the
     staging the same in both plays, but on the worse side (Jacob and Wilson 106-109 degrees round from the baseline's): Wilson's
     9-13 cm pose jump and 2 looks off in 2 of 2 plays. A stable fix must pick the baseline's side, not just any side.
-    **The owner's report of 2026-12-06** (his play at 7d415f3f: "he's teleported and walking up to it ... placed at the left
+    **The owner's report of 2026-12-06** (the owner's play at 7d415f3f: "he's teleported and walking up to it ... placed at the left
     instead of the right ... she shoots the wrong location"): the stage puts Wilson at his opening mark, `PutBackSquad` takes him
     back where he stood with the player (8.4 m), the circle walks him 7.5 m to place 91 deg (the earlier reports: -84 and -87),
     and Miranda's shot (E1-E2, Wilson down at 8.9-10.9 s in every play) comes while he walks. The line timing is the game's (E7
