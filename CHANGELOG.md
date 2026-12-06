@@ -7,6 +7,8 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+## 0.5.1 (2026-12-05)
+
 - **MEVR Setup checks for updates when it opens, and the game's menu tells you when one is out.** Setup used to look for a
   newer release only when you pressed Check on its Welcome page. It now asks GitHub each time it opens and offers Download
   and install right there. The in-game menu shows "MEVR x.y.z is out: quit the game and open MEVR Setup to update" (on the
