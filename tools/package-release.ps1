@@ -10,6 +10,7 @@
 #     licenses\*            every third-party licence text the binaries need (MinHook, Dear ImGui, RmlUi, FreeType,
 #                           FSR 1, the OpenXR loader and its jsoncpp, our MIT text, the fonts' OFL)
 #     payload\LE1MEVR.asi   the monolithic mod (build-mono: -DMEVR_HOT_RELOAD=OFF)
+#     payload\dlss\*        optional NVIDIA DLSS Super Resolution hosts for every packaged game, matching menu, and runtime
 #     payload\bink2w64.dll  our ASI loader (src/loader)
 #     payload\fonts\*       the menu's fonts with their OFL licences
 #     payload\menu\*        the in-game menu's documents and the setup's own page
@@ -89,7 +90,7 @@ param(
     [switch]$NoVoice,
     [switch]$NoAudio,
     [switch]$NoRig,
-    # A separate monolithic NGX build, including MEVR-Setup; adds optional DLSS hosts for the games in the release.
+    # Reuse a matching NGX build instead of building the DLSS component in build-mono-ngx.
     [string]$DlssBuild = '',
     # Prepared game folders (LE1, LE2, LE3) for the experimental Enhanced squadmates setting.
     [string]$EnhancedSquadmates = '',
@@ -103,6 +104,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $buildDir = Join-Path $repo 'build-mono'
+$buildDlss = -not $DlssBuild -and -not $NoBuild
+if (-not $DlssBuild) { $DlssBuild = Join-Path $repo 'build-mono-ngx' }
 
 # Native tools write warnings to stderr (git, CMake), which Windows PowerShell 5.1 turns into terminating errors under
 # 'Stop': run them under 'Continue' and judge them by $LASTEXITCODE.
@@ -136,6 +139,22 @@ if ($EnhancedSquadmates) {
         $squadmateProfiles += $folder
     }
     if (-not $squadmateProfiles) { Stop-Packaging 'no Enhanced squadmates profiles for the packaged games' }
+}
+$releaseGames = @('LE1') + $sequels
+$baseCache = Join-Path $buildDir 'CMakeCache.txt'
+if ((Test-Path -LiteralPath $baseCache) -and
+    (Select-String -LiteralPath $baseCache -Pattern '^MEVR_NGX_SDK:[^=]+=.+' -Quiet)) {
+    Stop-Packaging 'build-mono must be the ordinary renderer. Use build-mono-ngx for the optional NVIDIA NGX hosts.'
+}
+if ($buildDlss) {
+    $dlssSdk = Join-Path $repo 'reference/nvidia-dlss'
+    if (-not (Test-Path -LiteralPath (Join-Path $dlssSdk 'lib/Windows_x86_64/rel/nvngx_dlss.dll') -PathType Leaf)) {
+        Stop-Packaging 'the release requires DLSS Super Resolution. Provide the NVIDIA v310.9.16 SDK in reference/nvidia-dlss or pass -DlssBuild with a matching build.'
+    }
+    $cheeky = Join-Path $repo 'reference/cheeky-dlss'
+    if (-not (Test-Path -LiteralPath (Join-Path $cheeky 'src/foveation.cpp') -PathType Leaf)) { $cheeky = '' }
+} elseif (-not (Test-Path -LiteralPath (Join-Path $DlssBuild 'CMakeCache.txt') -PathType Leaf)) {
+    Stop-Packaging "the release requires a built DLSS component at $DlssBuild. Build the release first or pass -DlssBuild."
 }
 # The hard gate for a sequel in -Games, asked early: right after configuring (before a long build) and, with -NoBuild,
 # before anything else about the sequel. The same rule as the gate before packaging (Test-LinksLexSdk below, T04): the
@@ -250,6 +269,18 @@ if (-not $NoBuild) {
     if (-not $SkipTests) { $targets += 'mevr-test-programs' }  # everything ctest runs (CMakeLists.txt)
     Invoke-Native { cmake --build $buildDir --config Release --parallel --target $targets }
     if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+    if ($buildDlss) {
+        $gameOptions = @('LE1', 'LE2', 'LE3' | ForEach-Object {
+            $enabled = if ($_ -in $releaseGames) { 'ON' } else { 'OFF' }
+            "-DMEVR_BUILD_$_=$enabled"
+        })
+        $dlssTargets = @($releaseGames | ForEach-Object { "MEVR-$_" }) + 'MEVR-Setup'
+        Invoke-Native { cmake -S $repo -B $DlssBuild -G 'Visual Studio 17 2022' -A x64 -DMEVR_HOT_RELOAD=OFF -DMEVR_MAIN_MENU=ON `
+            -DMEVR_LE1_LESDK=OFF -DMEVR_LE2_LESDK=OFF -DMEVR_LE3_LESDK=OFF @gameOptions "-DMEVR_NGX_SDK=$dlssSdk" "-DMEVR_CHEEKY_SOURCE=$cheeky" }
+        if ($LASTEXITCODE -ne 0) { throw 'DLSS release configure failed' }
+        Invoke-Native { cmake --build $DlssBuild --config Release --parallel --target $dlssTargets }
+        if ($LASTEXITCODE -ne 0) { throw 'DLSS release build failed' }
+    }
     if (-not $NoRig) {
         # The moving bodies' builder, published self-contained (Rig.csproj's players' build), this version and commit in it.
         $rigVersion = "$Version+$head$(if ($dirty.Count -gt 0) { '-dirty' })"
@@ -284,6 +315,12 @@ foreach ($sequel in $sequels) { $binaries += "${sequel}MEVR.asi" }
 if (-not $NoVoice) { $binaries += 'MEVR-Voice.dll' }
 foreach ($f in $binaries) {
     if (-not (Test-Path (Join-Path $out $f))) { throw "Not built: $(Join-Path $out $f)" }
+}
+$dlssFiles = @('MEVR-Setup.exe', 'MEVR-Setup.pdb')
+foreach ($game in $releaseGames) { $dlssFiles += "${game}MEVR.asi", "${game}MEVR.pdb" }
+foreach ($f in $dlssFiles) {
+    $file = Join-Path $DlssBuild "Release/$f"
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { Stop-Packaging "DLSS release artifact missing: $file" }
 }
 
 # ---- The binaries are this version, built from this commit ---------------------------------------------------------
@@ -521,9 +558,7 @@ if ($sequels.Count -gt 0) {
     Write-Warning "This package offers $($sequels -join ' and ') to players (MEVR-Setup.ini [Setup] games): the owner decides when a sequel ships."
 }
 [IO.File]::WriteAllText((Join-Path $dist 'MEVR-Setup.ini'), $ini)
-if ($DlssBuild) {
-    & (Join-Path $PSScriptRoot 'stage-dlss.ps1') -ReleaseDir $dist -Build $DlssBuild
-}
+& (Join-Path $PSScriptRoot 'stage-dlss.ps1') -ReleaseDir $dist -Build $DlssBuild
 
 # The symbols: the PDBs and the exact binaries they belong to, next to the players' folder.
 $symbols = Join-Path $repo "dist\MEVR-$Version-symbols"
@@ -532,16 +567,14 @@ New-Item -ItemType Directory -Force $symbols | Out-Null
 foreach ($f in $pdbs + $binaries) {
     Copy-Item (Join-Path $out $f) $symbols
 }
-if ($DlssBuild) {
-    $dlssSymbols = New-Item -ItemType Directory -Path (Join-Path $symbols 'dlss')
-    foreach ($game in (@('LE1') + $sequels)) {
-        foreach ($ext in 'asi','pdb') {
-            Copy-Item -LiteralPath (Join-Path $DlssBuild "Release/${game}MEVR.$ext") -Destination $dlssSymbols.FullName
-        }
+$dlssSymbols = New-Item -ItemType Directory -Path (Join-Path $symbols 'dlss')
+foreach ($game in $releaseGames) {
+    foreach ($ext in 'asi','pdb') {
+        Copy-Item -LiteralPath (Join-Path $DlssBuild "Release/${game}MEVR.$ext") -Destination $dlssSymbols.FullName
     }
-    foreach ($name in 'MEVR-Setup.exe','MEVR-Setup.pdb') {
-        Copy-Item -LiteralPath (Join-Path $DlssBuild "Release/$name") -Destination $symbols -Force
-    }
+}
+foreach ($name in 'MEVR-Setup.exe','MEVR-Setup.pdb') {
+    Copy-Item -LiteralPath (Join-Path $DlssBuild "Release/$name") -Destination $symbols -Force
 }
 $symbolsNote = "MEVR $Version (commit $head): the PDBs of the release's binaries, and the binaries they match.`r`n" +
     "For symbolising the stacks in players' crash reports (crash-breadcrumbs.txt, minidumps): point the debugger's symbol`r`n" +
