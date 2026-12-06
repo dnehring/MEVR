@@ -105,7 +105,9 @@ tools\le2-halcyon-run\finish.ps1 -Holder <session name>                         
   `Stop-Process`) is no longer needed.
 - **A player's install with LEBinkProxy already in ME2** (the owner plays ME2 with it since 2026-11-18) is accepted by
   `prep.ps1` (lane SMOKE, 2026-11-19): `bink2w64.dll` LEBinkProxy over a stock `bink2w64_original.dll` is backed up with the
-  rest of `Binaries\Win64` and left as it is; restore checks it hash for hash. Any other loader there is still refused.
+  rest of `Binaries\Win64` and left as it is; restore checks it hash for hash. MEVR's own loader (`src/loader`, ProductName
+  `MEVR`; the owner's three games since 2026-12-05) is accepted the same way, there and as ME1's loader that prep copies into
+  a game with the stock Bink DLL. Any other loader is still refused.
 - **A same-map reload** (the autosave of the level Shepard stands in) is accepted by `load.ps1` on ME2 when the player pawn's
   object changes (`SFXPawn_PlayerSoldier_0` to `_1`): ME2's `mevr state` has no identities, and only another world counted.
 - **A save that lands on a conversation wheel** (game mode 7: ME3's Save_0090 opens on the docking officer's ride wheel, where

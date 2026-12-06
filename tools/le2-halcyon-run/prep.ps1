@@ -126,17 +126,24 @@ $restoreLine = "& '$PSScriptRoot\restore.ps1' -Holder '$($Holder -replace "'", "
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-lock.ps1" -Take -Holder $Holder -Note "$Game runs ($Tag), desktopDump=$([bool]$DesktopDump)" -Restore $restoreLine
 if ($LASTEXITCODE -ne 0) { throw 'The run lock is not ours' }
 if (-not $open) {
+    # An accepted ASI loader: ME3Tweaks' LEBinkProxy or MEVR's own (src/loader, ProductName "MEVR"; the owner's games since
+    # 2026-12-05).
+    function Test-AcceptedLoader([string]$path) {
+        $name = (Get-Item -LiteralPath $path).VersionInfo.ProductName
+        return ($name -match 'LEBinkProxy' -or $name -eq 'MEVR')
+    }
     $proxy = Get-Item -LiteralPath "$G\ME1\Binaries\Win64\bink2w64.dll"
-    if ($proxy.VersionInfo.ProductName -notmatch 'LEBinkProxy') { throw "ME1's loader is not LEBinkProxy" }
-    # The player's own install may carry LEBinkProxy in the selected game already (the owner plays ME2 with it since
+    # The player's own install may carry a loader in the selected game already (the owner plays ME2 with one since
     # 2026-11-18): then the backup below holds both DLLs, nothing is renamed or copied, and restore.ps1 checks them hash for hash.
     $loaderThere = Test-Path -LiteralPath "$b\bink2w64_original.dll"
     if ($loaderThere) {
-        if ((Get-Item -LiteralPath "$b\bink2w64.dll").VersionInfo.ProductName -notmatch 'LEBinkProxy' -or
+        if (-not (Test-AcceptedLoader "$b\bink2w64.dll") -or
             (Get-Item -LiteralPath "$b\bink2w64_original.dll").VersionInfo.ProductName -ne 'Bink and Smacker') {
-            throw 'An existing loader that is not LEBinkProxy over the stock Bink DLL has no open stretch: not ours to replace'
+            throw 'An existing loader that is not LEBinkProxy or MEVR''s over the stock Bink DLL has no open stretch: not ours to replace'
         }
-    } elseif ((Get-Item -LiteralPath "$b\bink2w64.dll").VersionInfo.ProductName -ne 'Bink and Smacker') { throw 'Selected game does not have its stock Bink DLL' }
+    } elseif ((Get-Item -LiteralPath "$b\bink2w64.dll").VersionInfo.ProductName -ne 'Bink and Smacker') {
+        throw 'Selected game does not have its stock Bink DLL'
+    } elseif (-not (Test-AcceptedLoader $proxy.FullName)) { throw "ME1's loader is neither LEBinkProxy nor MEVR's" }
     $sessions = Join-Path $env:LOCALAPPDATA 'MEVR\sessions'
     # Old runs' folders, snapshots and perf captures go first (an open stretch's is kept; 156 GB in a week, 2026-11-23).
     if (-not $KeepRunData) {
@@ -168,7 +175,7 @@ if (-not $open) {
     Write-RunSession $open $current
     "Verified backups in $S"
     if ($loaderThere) {
-        'The selected game already has LEBinkProxy (the player''s install): kept as it is'
+        "The selected game already has a loader (the player's install, $((Get-Item -LiteralPath "$b\bink2w64.dll").VersionInfo.ProductName)): kept as it is"
     } else {
         Rename-Item -LiteralPath "$b\bink2w64.dll" -NewName 'bink2w64_original.dll'
         Copy-Item -LiteralPath $proxy.FullName -Destination "$b\bink2w64.dll"
