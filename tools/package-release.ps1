@@ -10,7 +10,7 @@
 #     licenses\*            every third-party licence text the binaries need (MinHook, Dear ImGui, RmlUi, FreeType,
 #                           FSR 1, the OpenXR loader and its jsoncpp, our MIT text, the fonts' OFL)
 #     payload\LE1MEVR.asi   the monolithic mod (build-mono: -DMEVR_HOT_RELOAD=OFF)
-#     payload\dlss\*        optional NVIDIA DLSS Super Resolution hosts for every packaged game, matching menu, and runtime
+#     payload\dlss-downloads.json  verified download metadata for the optional NVIDIA DLSS Super Resolution assets
 #     payload\bink2w64.dll  our ASI loader (src/loader)
 #     payload\fonts\*       the menu's fonts with their OFL licences
 #     payload\menu\*        the in-game menu's documents and the setup's own page
@@ -51,6 +51,7 @@
 #     /PDBALTPATH, CMakeLists.txt). **For the owner's archive, never uploaded** (the owner, 2026-11-20, from 0.4.0): players
 #     never need them, and a PDB records the build machine's paths (the Windows user's temp folder among them). A PDB fits
 #     only the exact build it came from, so keep each release's symbols zip somewhere durable (dist\ is gitignored).
+#   also: dist\MEVR-<version>-DLSS-Runtime.zip and dist\MEVR-<version>-DLSS-<game>.zip for each packaged game
 #   with -Zip: dist\MEVR-<version>.zip, dist\MEVR-<version>-SHA256SUMS.txt and dist\MEVR-<version>-release-notes.md
 #     (.github/release-notes-template.md with this version's CHANGELOG.md entry): the three a GitHub release gets; and
 #     dist\MEVR-<version>-symbols.zip for the archive (its SHA-256 in dist\MEVR-<version>-symbols.sha256.txt).
@@ -559,7 +560,10 @@ if ($sequels.Count -gt 0) {
     Write-Warning "This package offers $($sequels -join ' and ') to players (MEVR-Setup.ini [Setup] games): the owner decides when a sequel ships."
 }
 [IO.File]::WriteAllText((Join-Path $dist 'MEVR-Setup.ini'), $ini)
-& (Join-Path $PSScriptRoot 'stage-dlss.ps1') -ReleaseDir $dist -Build $DlssBuild
+& (Join-Path $PSScriptRoot 'stage-dlss.ps1') -ReleaseDir $dist -Build $DlssBuild -DownloadAssets
+$dlssAssets = foreach ($name in @('Runtime') + $releaseGames) {
+    "$dist-DLSS-$name.zip"
+}
 
 # The symbols: the PDBs and the exact binaries they belong to, next to the players' folder.
 $symbols = Join-Path $repo "dist\MEVR-$Version-symbols"
@@ -587,6 +591,7 @@ Get-ChildItem -Recurse -File $dist | ForEach-Object {
     '{0,-40} {1,12:N0}  {2}' -f $_.FullName.Substring($dist.Length + 1), $_.Length, (Get-FileHash $_.FullName).Hash.Substring(0, 16)
 }
 Write-Output "Symbols: $symbols"
+$dlssAssets | ForEach-Object { Write-Output "Optional DLSS asset for release v${Version}: $_" }
 if (-not $SquadmateDownloads) {
     Write-Output 'Optional squadmate downloads use the separate squadmates-v1 prerelease. To stage the ZIPs, run this script with -SquadmateDownloads and -SquadmateAssetsOnly.'
 }
@@ -605,7 +610,7 @@ if ($Zip) {
         $symbolsZip, ((Get-Item $symbolsZip).Length / 1MB))
 
     # Checksums of what the release page gets, as sha256sum writes them (sha256sum -c MEVR-<version>-SHA256SUMS.txt).
-    $sums = foreach ($file in @($zipPath)) {
+    $sums = foreach ($file in @($zipPath) + $dlssAssets) {
         '{0}  {1}' -f (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path -Leaf $file)
     }
     $sumsPath = Join-Path $repo "dist\MEVR-$Version-SHA256SUMS.txt"
@@ -637,6 +642,7 @@ if ($Zip) {
         '{{changes}}'        = $changes
         '{{zip}}'            = (Split-Path -Leaf $zipPath)
         '{{zip_sha256}}'     = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        '{{dlss_assets}}'    = ($dlssAssets | ForEach-Object { '`{0}`' -f (Split-Path -Leaf $_) }) -join ', '
     }
     foreach ($key in $values.Keys) { $notes = $notes.Replace($key, $values[$key]) }
     $notesPath = Join-Path $repo "dist\MEVR-$Version-release-notes.md"

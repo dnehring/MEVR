@@ -137,8 +137,9 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   version or tag other than CMake's, binaries not built from HEAD, check-spdx or ctest failures (`-SkipTests`), and puts the
   PDBs in `dist\MEVR-<version>-symbols` (the binaries name theirs without a path: `/PDBALTPATH`). CI:
   `.github/workflows/build.yml` (windows-2022 for VS 2022; the players' build without LExSDKv2, ctest, check-spdx, check-okf)
-  and `release.yml` (a `v*` tag: the package without the cockpit, as artifacts; nothing published; it signs the three
-  binaries through SignPath Foundation once the repository has the SignPath variables and token, docs/code-signing.md,
+  and `release.yml` (a version tag: the package without the cockpit, built and tested on Windows. A separate job
+  verifies and publishes the main ZIP, optional DLSS ZIPs and checksums to that tag. Symbols stay in Actions).
+  The build uses SignPath Foundation when the repository has the SignPath variables and token (docs/code-signing.md,
   `.signpath/artifact-configuration.xml`). Every binary's ProductName is "MEVR" (SignPath's rule; Setup finds our loader
   by "MEVR" in it). Setup's icon:
   `assets/icon/mevr.ico` from `tools/make-icon.py`. Player-facing changes go in `CHANGELOG.md`.

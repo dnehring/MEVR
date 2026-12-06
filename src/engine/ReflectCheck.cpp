@@ -922,6 +922,11 @@ void CheckFields() {
     CheckField("SFXGame.BioPower", "m_nmPower", SDK_FIELD(UBioPower, m_nmPower));
     CheckField("SFXGame.BioPower", "m_fCooldownRemaining", SDK_FIELD(UBioPower, m_fCooldownRemaining));
     CheckField("SFXGame.BioPower", "m_fTotalCooldownTime", SDK_FIELD(UBioPower, m_fTotalCooldownTime));  // the power wheel (research/55)
+    // game/BioticGod (research/120): the power's category, the shotgun's pellets on its stats object, a power script's power.
+    CheckField("SFXGame.BioPower", "m_eDiscipline", SDK_FIELD(UBioPower, m_eDiscipline));
+    CheckField("SFXGame.SFXWeaponStatsBase", "PelletSpread", SDK_FIELD(USFXWeaponStatsBase, PelletSpread));
+    CheckElement("SFXGame.SFXWeaponStatsBase", "PelletSpread", static_cast<long long>(sizeof(FVector2D)));
+    CheckField("SFXGame.BioPowerScript", "m_oPower", SDK_FIELD(UBioPowerScript, m_oPower));
     CheckField("SFXGame.BioPlayerInput", "MappedPower", SDK_FIELD(UBioPlayerInput, MappedPower));
     CheckField("SFXGame.BioPower", "m_nEnabled", SDK_FIELD(UBioPower, m_nEnabled));
     CheckField("SFXGame.BioPower", "m_nSuppressedCount", SDK_FIELD(UBioPower, m_nSuppressedCount));
@@ -3392,6 +3397,9 @@ void CheckLe2BioticCharge() {
     CheckPath("SFXGame.SFXGame", {"TimeDilationCurves", "Time"}, SDK_AT(offsetof(FTimeDilationStruct, Time), 4));
     // game/ArmFxProbe's player arm (the new design, research/106): ME2's N7 armour is a composite; its pieces name the shells.
     CheckField("SFXGame.SFXCompositeSkeletalMesh", "SourceMeshNames", SDK_FIELD(USFXCompositeSkeletalMesh, SourceMeshNames));
+    // game/BioticGod (research/120): the power's category and ME2's SMGs (the aim error's weapon kinds).
+    CheckField("SFXGame.SFXPower", "Discipline", SDK_FIELD(USFXPower, Discipline));
+    CheckClass<ASFXWeapon_AutoPistol_Base>("SFXGame.SFXWeapon_AutoPistol_Base");
     CheckFunction("SFXGame.BioPawn.CanBeBioticCharged");
     CheckFunction("Engine.Pawn.IsHumanControlled");
     CheckFunction("Engine.Actor.SetTimer");
@@ -3891,6 +3899,10 @@ void CheckLe3Cooldowns() {
     PARAM(USFXPowerManager_execSetSharedCooldown_Parms, "SFXGame.SFXPowerManager.SetSharedCooldown", fCooldown);
     PARMS(USFXPowerManager_execSetSharedCooldown_Parms, "SFXGame.SFXPowerManager.SetSharedCooldown");
     CheckFunction("SFXGame.SFXPowerCustomAction.ResetPowerCooldown");
+    // game/BioticGod (research/120): the power's category and the shotgun's pellets.
+    CheckField("SFXGame.SFXPowerCustomAction", "Discipline", SDK_FIELD(USFXPowerCustomAction, Discipline));
+    CheckField("SFXGame.SFXWeapon_Shotgun_Base", "PelletSpread", SDK_FIELD(ASFXWeapon_Shotgun_Base, PelletSpread));
+    CheckElement("SFXGame.SFXWeapon_Shotgun_Base", "PelletSpread", static_cast<long long>(sizeof(FVector2D)));
 }
 
 // game/HeavyLoot (ME3's heavy weapon as loot, 2026-12-03): the put-down it answers, the immediate switch, the toss, the

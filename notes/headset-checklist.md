@@ -204,6 +204,9 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   floor lock without the per-frame floor fixture described in research/58.
 
 ### Powers at the left hand (session: Biotic/tech attack targeting system)
+- [ ] "I am a biotic god" mode (2026-12-05, research/120; off by default, each game): turn it on in the menu (Controls >
+  Combat): does a biotic power come back about four times as fast, do a pistol and a shotgun hit where the gun points (the
+  shotgun's spread visibly tighter), does Barrier hold three times as long under fire, and does it all go back when turned off?
 - [ ] Biotics by gesture (2026-11-23, research/88; every game, on by default): hold X, pick **Biotics**: is the card where
   the wheel was readable and enough to learn them? Each, with an enemy in front and the left trigger held (hand off the gun):
   the hand low, palm up, raised fast (Lift on ME1, Singularity on the sequels); pushed toward it (Throw); the arm out, yanked

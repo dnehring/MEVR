@@ -129,11 +129,11 @@
 			<div class="row"><div class="lead i-check"/><div class="rl"><div class="rlab">The VR mod</div><div class="rdesc">{{mod_asi_text}}</div></div></div>
 			<div class="row"><div class="lead i-check"/><div class="rl"><div class="rlab">ASI loader</div><div class="rdesc">{{loader_plan}}</div></div></div>
 			<div class="row"><div class="lead i-check"/><div class="rl"><div class="rlab">Renderer settings</div><div class="rdesc">{{renderer_text}}</div></div></div>
-			<div class="row" data-if="has_dlss1"><div class="rl"><div class="rlab">DLSS Super Resolution (Mass Effect 1)</div><div class="rdesc">Adds DLSS for GeForce RTX. Enable it in the game's Display &gt; Image quality menu, then restart the game.</div></div>
+			<div class="row" data-if="has_dlss1"><div class="rl"><div class="rlab">DLSS Super Resolution (Mass Effect 1)</div><div class="rdesc">Installs DLSS for GeForce RTX and downloads any files needed. Enable it under Display &gt; Image quality in game, then restart.</div></div>
 				<button id="install-dlss1" class="tog" data-class-on="opt_dlss1" data-event-click="opt_dlss1 = !opt_dlss1"><div class="knob"/></button></div>
-			<div class="row" data-if="has_dlss2"><div class="rl"><div class="rlab">DLSS Super Resolution (Mass Effect 2)</div><div class="rdesc">Adds DLSS for GeForce RTX. Enable it in the game's Display &gt; Image quality menu, then restart the game.</div></div>
+			<div class="row" data-if="has_dlss2"><div class="rl"><div class="rlab">DLSS Super Resolution (Mass Effect 2)</div><div class="rdesc">Installs DLSS for GeForce RTX and downloads any files needed. Enable it under Display &gt; Image quality in game, then restart.</div></div>
 				<button id="install-dlss2" class="tog" data-class-on="opt_dlss2" data-event-click="opt_dlss2 = !opt_dlss2"><div class="knob"/></button></div>
-			<div class="row" data-if="has_dlss3"><div class="rl"><div class="rlab">DLSS Super Resolution (Mass Effect 3)</div><div class="rdesc">Adds DLSS for GeForce RTX. Enable it in the game's Display &gt; Image quality menu, then restart the game.</div></div>
+			<div class="row" data-if="has_dlss3"><div class="rl"><div class="rlab">DLSS Super Resolution (Mass Effect 3)</div><div class="rdesc">Installs DLSS for GeForce RTX and downloads any files needed. Enable it under Display &gt; Image quality in game, then restart.</div></div>
 				<button id="install-dlss3" class="tog" data-class-on="opt_dlss3" data-event-click="opt_dlss3 = !opt_dlss3"><div class="knob"/></button></div>
 			<div class="row" data-class-disabled="!has_rig"><div class="rl"><div class="rlab">Moving bodies and hair</div><div class="rdesc">{{bodies_plan}}</div></div>
 				<button class="tog" data-class-on="opt_bodies &amp;&amp; has_rig" data-event-click="opt_bodies = !opt_bodies"><div class="knob"/></button></div>

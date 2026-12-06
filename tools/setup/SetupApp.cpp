@@ -310,7 +310,7 @@ void App::UpdateGames() {
     multiGame_ = std::count(shown_.begin(), shown_.end(), true) > 1;
     for (auto game : install::kAllGames) {
         auto i = install::Index(game);
-        hasDlss_[i] = payload_ && payload_->HasDlss(game) && (multiGame_ ? chosen_[i] : game_ == game);
+        hasDlss_[i] = payload_ && (multiGame_ ? chosen_[i] : game_ == game) && payload_->CanInstallDlss(game);
     }
     games_.clear();
     gamesText_.clear();
@@ -1223,8 +1223,11 @@ void App::Act(std::string const& name, std::string const& arg) {
         auto const dlssChoices = optDlss_;
         options.progress = [this](std::string const& text, int percent) { Progress(text, percent); };
         options.cancel = &cancel_;
-        canCancel_ = optBodies_ && hasRig_;
-        cancelText_ = "Skip the bodies' build";
+        bool const downloadsDlss = std::any_of(targets.begin(), targets.end(), [&](install::GameId game) {
+            return dlssChoices[install::Index(game)] && !payload_->HasDlss(game);
+        });
+        canCancel_ = downloadsDlss || (optBodies_ && hasRig_);
+        cancelText_ = downloadsDlss ? "Stop optional work" : "Skip the bodies' build";
         auto const payload = *payload_;
         fs::path const root = status_.root;
         RunJob("Installing", [this, root, payload, options, targets, dlssChoices] {
@@ -1234,7 +1237,7 @@ void App::Act(std::string const& name, std::string const& arg) {
                     Post(title + ":");
                 }
                 auto perGame = options;
-                if (payload.HasDlss(game)) perGame.dlss = dlssChoices[install::Index(game)];
+                if (payload.CanInstallDlss(game)) perGame.dlss = dlssChoices[install::Index(game)];
                 Apply(install::Install(install::Layout{root, game}, payload, perGame));
                 if (!install::ReadStatus(root, "", game).hasGamerSettings && options.gameSettings) {
                     Post("One step left: " + title + " hasn't been started on this PC, so the VR game settings wait for its settings file. Press "
@@ -1279,7 +1282,7 @@ void App::Act(std::string const& name, std::string const& arg) {
         }
         auto const payload = *payload_;
         canCancel_ = true;
-        cancelText_ = "Skip the bodies' build";
+        cancelText_ = status_.dlss && !payload.HasDlss(layout.game) ? "Stop optional work" : "Skip the bodies' build";
         RunJob("Repairing", [this, layout, payload] {
             Apply(install::Repair(layout, payload, [this](std::string const& text, int percent) { Progress(text, percent); }, &cancel_));
         });

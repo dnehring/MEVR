@@ -4,7 +4,9 @@ param(
     [Parameter(Mandatory)][string]$ReleaseDir,
     [Parameter(Mandatory)][string]$Build,
     # Local previews may layer a newer host on a published base with the same version number.
-    [switch]$Preview
+    [switch]$Preview,
+    # Official releases keep the redistributable files in assets beside the main ZIP.
+    [switch]$DownloadAssets
 )
 $ErrorActionPreference = 'Stop'
 $stage = (Resolve-Path -LiteralPath $ReleaseDir).Path
@@ -25,6 +27,8 @@ if ((Get-FileHash -LiteralPath $runtime).Hash -ne 'D00B5B0AB29C3CA101B70C3A5ECB3
 $payload = Join-Path $stage 'payload'
 $setup = Get-Item -LiteralPath (Join-Path $buildDir 'Release/MEVR-Setup.exe')
 $games = @('LE1','LE2','LE3' | Where-Object { Test-Path -LiteralPath (Join-Path $payload "${_}MEVR.asi") })
+if (!$games.Count) { throw 'The release has no base game hosts.' }
+if ($DownloadAssets -and $Preview) { throw 'Download assets require exact release builds.' }
 foreach ($game in $games) {
     if ($cache["MEVR_${game}_LESDK"] -ne 'OFF' -or ($game -ne 'LE1' -and $cache["MEVR_BUILD_${game}"] -ne 'ON')) {
         throw "The DLSS build must include the SDK-free monolithic $game host."
@@ -45,25 +49,57 @@ foreach ($game in $games) {
 $source = $cache.CMAKE_HOME_DIRECTORY
 $menu = Join-Path $source 'assets/menu'
 $licenses = Join-Path $stage 'licenses'
-$component = Join-Path $payload 'dlss'
+$redistributable = Join-Path $sdk 'LICENSE.txt'
+$runtimeInputs = @($runtime, $redistributable)
+$gameMenu = Join-Path $menu 'main.rml'
 $inputs = [ordered]@{
-    'payload/dlss/main.rml' = Join-Path $menu 'main.rml'
-    'payload/dlss/nvngx_dlss.dll' = $runtime
     'payload/menu/setup.rml' = Join-Path $menu 'setup.rml'
     'MEVR-Setup.exe' = $setup.FullName
-    'licenses/NVIDIA-RTX-SDK.txt' = Join-Path $sdk 'LICENSE.txt'
+    'licenses/NVIDIA-RTX-SDK.txt' = $redistributable
     'DLSS.md' = Join-Path $PSScriptRoot '../docs/dlss-setup.md'
-}
-foreach ($game in $games) {
-    $inputs["payload/dlss/${game}MEVR.asi"] = Join-Path $buildDir "Release/${game}MEVR.asi"
 }
 if ($cache.MEVR_CHEEKY_SOURCE) {
     $inputs['licenses/CheekyFoveatedDLSS-GPL-3.0.txt'] = Join-Path $cache.MEVR_CHEEKY_SOURCE 'LICENSE'
 }
-foreach ($file in $inputs.Values) {
+foreach ($file in @($inputs.Values) + @($gameMenu)) {
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing DLSS package input: $file" }
 }
-New-Item -ItemType Directory -Force $component,$licenses | Out-Null
+New-Item -ItemType Directory -Force $licenses | Out-Null
+if ($DownloadAssets) {
+    $product = $setup.VersionInfo.ProductVersion
+    $version = $product.Split('+')[0]
+    if ($version -notmatch '^\d+\.\d+\.\d+$' -or $product -notlike "$version+?*") {
+        throw "Invalid DLSS build product version: $product"
+    }
+    $basePath = Join-Path (Split-Path -Parent $stage) "MEVR-$version-DLSS"
+    function Write-DlssAsset([string]$Name, [string[]]$Files) {
+        $zip = "$basePath-$Name.zip"
+        Compress-Archive -LiteralPath $Files -DestinationPath $zip -Force
+        $file = Get-Item -LiteralPath $zip
+        [ordered]@{
+            size = $file.Length
+            sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    }
+    $manifest = [ordered]@{
+        schema = 1
+        version = $version
+        productVersion = $product
+        runtime = Write-DlssAsset 'Runtime' $runtimeInputs
+        games = [ordered]@{}
+    }
+    foreach ($game in $games) {
+        $manifest.games[$game] = Write-DlssAsset $game @((Join-Path $buildDir "Release/${game}MEVR.asi"), $gameMenu)
+    }
+    [IO.File]::WriteAllText((Join-Path $payload 'dlss-downloads.json'), ($manifest | ConvertTo-Json -Depth 4))
+} else {
+    New-Item -ItemType Directory -Force (Join-Path $payload 'dlss') | Out-Null
+    $inputs['payload/dlss/main.rml'] = $gameMenu
+    $inputs['payload/dlss/nvngx_dlss.dll'] = $runtime
+    foreach ($game in $games) {
+        $inputs["payload/dlss/${game}MEVR.asi"] = Join-Path $buildDir "Release/${game}MEVR.asi"
+    }
+}
 foreach ($entry in $inputs.GetEnumerator()) {
     Copy-Item -LiteralPath $entry.Value -Destination (Join-Path $stage $entry.Key) -Force
 }

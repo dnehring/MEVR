@@ -122,6 +122,7 @@
     "game/ArmIk",
     "game/AuthoredMoment",
     "game/BioticCharge",
+    "game/BioticGod",
     "game/BodyBase",
     "game/BodyCalibration",
     "game/BodyFollow",
@@ -444,6 +445,7 @@
     "game/ArmIk",
     "game/AuthoredMoment",
     "game/BioticCharge",
+    "game/BioticGod",
     "game/BodyBase",
     "game/BodyCalibration",
     "game/BodyFollow",
@@ -769,6 +771,7 @@
     "game/ArmIk",
     "game/AuthoredMoment",
     "game/BioticCharge",
+    "game/BioticGod",
     "game/BodyBase",
     "game/BodyCalibration",
     "game/BodyFollow",
@@ -1739,6 +1742,29 @@
     }
    },
    "namespace": "game::biotic_charge"
+  },
+  "game/BioticGod": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::biotic_god"
   },
   "game/BodyBase": {
    "games": {

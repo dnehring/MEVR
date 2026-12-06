@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 #include "install/Updates.hpp"
+#include "install/DlssDownload.hpp"
 #include "install/Http.hpp"
 #include "install/Packs.hpp"
 
 #include <Windows.h>
 #include <objbase.h>
 #include <algorithm>
+#include <array>
 #include <format>
 
 namespace mevr::install::updates {
@@ -160,12 +162,28 @@ Outcome Apply(Layout const& layout, Payload const& payload, fs::path const& inst
         if (progress) progress("Waiting for Mass Effect to close. Your settings will be kept.",0);
     }) || (cancel && cancel->load())) return error("Update cancelled or Mass Effect is still running. Nothing was installed.");
     if (!tx.Load() || CompareVersions(tx.Data().modVersion,kVersion) > 0) return error("The installed version changed while waiting. Check for updates again.");
+    // Resolve all opted-in games before writing any of them. Hold the extracted files through the whole update.
+    std::array<DlssDownload, kAllGames.size()> downloads;
+    std::array<Payload, kAllGames.size()> payloads{payload, payload, payload};
+    std::array<std::optional<std::string>, kAllGames.size()> records;
     for (GameId candidate : kAllGames) {
         if (!payload.Has(candidate)) continue;
-        Transaction installed(Layout{layout.root, candidate});
+        Layout const target{layout.root, candidate};
+        records[Index(candidate)] = ReadFile(target.ManifestFile());
+        Transaction installed(target);
         if (!installed.Load()) return error(std::string("Couldn't read the install record for ") + Spec(candidate).name);
-        if (installed.Data().dlss && (!payload.HasDlss(candidate) || !MatchesVersion(payload.DlssAsi(candidate), kVersion)))
+        if (!installed.Data().dlss) continue;
+        auto& prepared = payloads[Index(candidate)];
+        auto const failure = downloads[Index(candidate)].Prepare(prepared, candidate, progress, cancel);
+        if (!failure.empty()) return error(std::string(Spec(candidate).name) + ": " + failure);
+        if (!MatchesVersion(prepared.DlssAsi(candidate), kVersion))
             return error(std::string("This update needs a matching DLSS component for ") + Spec(candidate).name);
+    }
+    if (cancel && cancel->load()) return error("Update cancelled. Nothing was installed.");
+    for (GameId candidate : kAllGames) {
+        Layout const target{layout.root, candidate};
+        if (payload.Has(candidate) && records[Index(candidate)] != ReadFile(target.ManifestFile()))
+            return error("The installation changed while preparing the update. Check for updates again.");
     }
     // Install repeats its process/write checks immediately before changing any files.
     if (progress) progress("Installing the update and preserving your settings",90);
@@ -173,11 +191,11 @@ Outcome Apply(Layout const& layout, Payload const& payload, fs::path const& inst
     options.setupExe = installer;
     options.preserveSettings = true;
     options.gameSettings = false;
-    Outcome out = Install(layout,payload,options);
+    Outcome out = Install(layout,payloads[Index(layout.game)],options);
     // The other games of the three that have the mod here get the same update, when the release carries theirs (T52).
     for (GameId const other : InstalledGames(layout.root,layout.game)) {
         if (!out.ok || !payload.Has(other) || !MatchesVersion(payload.Asi(other),kVersion)) continue;
-        Outcome const theirs = Install(Layout{layout.root,other},payload,options);
+        Outcome const theirs = Install(Layout{layout.root,other},payloads[Index(other)],options);
         out.log.push_back(std::string(Spec(other).name) + ":");
         out.log.insert(out.log.end(),theirs.log.begin(),theirs.log.end());
         out.errors.insert(out.errors.end(),theirs.errors.begin(),theirs.errors.end());

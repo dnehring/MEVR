@@ -17,6 +17,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   Effect 1 and said they weren't available for the sequels, though the mod has them in all three games. Each game now gets the
   voice orders' DLL with the mod, and Optional content downloads the recognizer and its models into that game's own
   `ASI\voice`. The texture packs stay Mass Effect 1's.
+- **New, all three games, off by default: "I am a biotic god" mode.** Your biotic powers recharge four times as fast, pistols
+  and shotguns shoot where you point, a shotgun's spread is halved and Barrier protects three times as much; squadmates and
+  enemies keep the game's rules. Turn it on in the menu (Controls > Combat) or with `[BioticGod] on = 1`; every number is a
+  setting in `[BioticGod]`.
 - **First-person conversations, Mass Effect 2 and 3: you follow a scene that walks Shepard elsewhere, and are not sent where it
   hides him.** Mass Effect 3's elevator scene walks Shepard through the halls to Anderson, Kaidan and James: you stayed 39 m
   away for its last 15 seconds and were dropped once 51 m down a shaft. You now end beside them; a place with no floor and

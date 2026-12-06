@@ -139,6 +139,7 @@ std::vector<Field> const& Schema() {
         {"throwables", Type::Flag, 1},
         {"recoil_buzz", Type::Number, 50, "", 0, 100, F::Percent},
         {"aim_assist", Type::Flag, 0},
+        {"biotic_god", Type::Flag, 0},     // [BioticGod] on: "I am a biotic god" mode (research/120; off by default)
         {"explore_stance", Type::Flag, 0},  // [Hands] exploreStance (research/38 A; off by default since 2026-10-25)
         {"constant_eye", Type::Flag, 1},    // [Hands] constantEye (B, the host)
         {"eye_test", Type::Choice, 0, "today"},  // [Hands] eyeTest: the sequels' first-person eye, a headset A/B (the host)

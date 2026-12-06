@@ -320,6 +320,8 @@
 			<div class="srow"><div class="slab">Recoil buzz</div><input type="range" min="0" max="100" step="5" data-value="recoil_buzz"/><div class="sval">{{recoil_buzz_text}}</div></div>
 			<div class="row"><div class="rl"><div class="rlab">Aim assist</div><div class="rdesc">Off: the stick turns you at the speed you ask, even near enemies</div></div>
 				<button class="tog" data-class-on="aim_assist" data-event-click="toggle('aim_assist')"><div class="knob"/></button></div>
+			<div class="row"><div class="rl"><div class="rlab">I am a biotic god</div><div class="rdesc">Your biotic powers recharge four times as fast, pistols and shotguns shoot where you point (a shotgun's spread halved) and Barrier protects three times as much. Yours only (a change to the game's rules)</div></div>
+				<button class="tog" data-class-on="biotic_god" data-event-click="toggle('biotic_god')"><div class="knob"/></button></div>
 		</div>
 		<div class="group">
 			<div class="gtitle"><span>Weapon drawn</span><div class="gline"/></div>
