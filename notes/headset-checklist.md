@@ -773,6 +773,11 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
       a reply (the hearing's last wheel: three labels, one line) stand as one row. Mumble the one word that tells two
       similar replies apart: "Not sure which" shows, nothing is taken, and reading it again or saying the label takes it.
 - [ ] The squad's radio (left grip at the ear) still works on foot after a conversation, with its own key terms.
+- [ ] (2026-12-06, research/121) A reply the game refuses to queue: Thespian then ends the conversation as the game's own handler
+      does (BioWorldInfo.EndCurrentConversation). On ME1 that same call, sent mid-line by the runner's test aid in Opold's scene
+      (Noveria), left the camera in the conversation's (letterboxed, behind Shepard, on foot after the end) until the next level;
+      Avina's same end came back in 0.24 s. A player route through Thespian, unmeasured: if the view is ever stuck behind Shepard
+      after a Thespian reply, report it from the menu.
 
 ### Squad orders by gesture (session: Low-latency voice squad commands)
 - [ ] Squeeze the left grip with the hand away from the gun's foregrip zone, the grenade slot and a hot receiver, and
