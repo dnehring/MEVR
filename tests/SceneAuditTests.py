@@ -62,6 +62,13 @@ check('look-at-body' in rules(look), 'a look on the body 0.7 m away is look-at-b
 taken = [record(0.0, 'begin', 3.7, [person('Girard', (150.0, 0.0), 10, target='you')], detached=True),
          record(2.0, 'opening', 3.7, [person('Girard', (150.0, 0.0), 12, target='you')], detached=True)]
 check('look-at-body' not in rules(taken), 'a look the stand-in took is no finding')
+# A stale head readout (Tali's return's moment-end record: Shepard's head bone 178 m from his own pawn, the mesh shown that tick):
+# no gap, no look on the body measured from it.
+stale = [record(0.0, 'begin', 0.7, [ahead(10)]), record(2.0, 'opening', 0.7, [ahead(10)])]
+for st in stale:
+    st['player']['bodyFromEyesM'] = 178.3
+    st['people'][0]['head'] = [st['people'][0]['at'][0] + 17246.0, st['people'][0]['at'][1] + 4838.0, -24110.0]
+check('look-at-body' not in rules(stale) and 'eyes-off-body' not in rules(stale), 'a stale head readout is not judged')
 
 # A face meant for the player 50 degrees off, twice running: face-off-you; once: nothing; a hanar's constant 90: nothing.
 off = [record(0.0, 'begin', 0.08, [ahead(10)]), record(2.0, 'opening', 0.08, [ahead(50)]), record(4.0, 'line-1', 0.08, [ahead(52)])]

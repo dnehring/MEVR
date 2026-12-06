@@ -279,9 +279,23 @@ def judges_gap(st, moment):
     return not moment or 'headDrive' in player
 
 
+STALE_HEAD_M = 5.0  # Shepard's head bone this far (flat) from his own pawn's place: a stale readout, not a place
+
+
+def head_stale(st):
+    """Whether the record's Shepard head is a stale bone readout: farther from his own pawn than any body reaches (Tali's return
+    at its moment-end record, 2026-11-28 to 12-04, 26 of 26 plays: the head read 178 m from his pawn, the mesh the moment had
+    hidden shown that tick and its bones not yet updated; Tali's look aimed at the same stale point). Nothing measured from
+    that head (a gap, a look on the body) is the player's."""
+    shep = next((q for q in st['people'] if q.get('shepard') and q.get('head') and q.get('at')), None)
+    return shep is not None and math.dist(shep['head'][:2], shep['at'][:2]) / 100 > STALE_HEAD_M
+
+
 def body_gap(st):
     """How far (m, flat) Shepard's head bone stands from the player's eyes: the record's own measure, else (older records:
-    the held place) from the people's list."""
+    the held place) from the people's list. None when the head is a stale readout (head_stale)."""
+    if head_stale(st):
+        return None
     gap = st['player'].get('bodyFromEyesM')
     if gap is not None:
         return gap
