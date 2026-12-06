@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: MIT
 # A tag v<version> builds the release with tools/package-release.ps1 (every check: a clean tree, the tag against CMake's
-# version, the binaries' versions and commit, check-spdx, ctest) and keeps what it made as this run's artifacts: the
-# players' zip with its checksums and release notes, and the symbols zip (the PDBs) on its own. It publishes nothing:
-# the owner reviews the artifacts and publishes the GitHub release by hand.
+# version, the binaries' versions and commit, check-spdx, ctest). After packaging, publish the players' zip, its
+# matching DLSS ZIPs and checksums to the same tag, using the generated release notes. Keep the symbols in Actions.
 #
 # Code signing (docs/code-signing.md): SignPath Foundation's free signing for open-source projects. Once the repository
 # has the variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG and SIGNPATH_SIGNING_POLICY_SLUG and the secret
@@ -13,8 +12,7 @@
 #
 # The zip here has no Mako cockpit (-NoCockpit) and no body builder (-NoRig): the cockpit package needs Legendary Explorer and
 # the models on Git LFS, the builder (tools/rig's payload folder) Legendary Explorer's library, which CI
-# doesn't have. Package the release with both locally (tools/package-release.ps1 -Zip), or add a reviewed package
-# to this zip; either way the checksums and notes here are then those of the zip without it.
+# doesn't have. Use tools/package-release.ps1 -Zip for a separate local package that includes both.
 # Enhanced squadmates is a separate prerelease like voice-model-1. Stage reviewed local deltas with
 # tools/package-release.ps1 -SquadmateAssetsOnly -SquadmateDownloads <folder> -Games LE1,LE2,LE3.
 name: Release
@@ -30,8 +28,11 @@ permissions:
 jobs:
   package:
     name: Package ${{ github.ref_name }}
+    if: ${{ !github.event.deleted }}
     runs-on: windows-2022  # Visual Studio 2022 (build.yml says why not windows-latest)
     timeout-minutes: 300   # the build, then up to three hours for the signing approval
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       SIGN: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
     steps:
@@ -192,3 +193,66 @@ jobs:
           path: build-mono/Testing/Temporary/
           if-no-files-found: ignore
           retention-days: 14
+
+  publish:
+    name: Publish ${{ github.ref_name }}
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - name: Download the final player assets
+        uses: actions/download-artifact@v4
+        with:
+          name: MEVR-${{ needs.package.outputs.version }}
+          path: release
+
+      - name: Verify and publish the release assets
+        shell: pwsh
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:VERSION
+          if ($version -cnotmatch '^\d+\.\d+\.\d+$' -or $env:GITHUB_REF_NAME -cne "v$version") {
+            throw 'Package version does not match the release tag.'
+          }
+          $stem = "MEVR-$version"
+          $main = "$stem.zip"
+          $sums = "$stem-SHA256SUMS.txt"
+          $notes = "$stem-release-notes.md"
+          $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path (Get-Location).Path $main))
+          try {
+            $entries = @($zip.Entries | Where-Object { $_.FullName.Replace('\', '/') -ceq 'payload/dlss-downloads.json' })
+            if ($entries.Count -ne 1) { throw 'Expected exactly one DLSS manifest in the main ZIP.' }
+            $reader = [IO.StreamReader]::new($entries[0].Open())
+            try { $index = $reader.ReadToEnd() | ConvertFrom-Json -AsHashtable } finally { $reader.Dispose() }
+          } finally { $zip.Dispose() }
+          if ($index.schema -ne 1 -or $index.version -cne $version -or !$index.games.LE1 -or
+              ($index.games.Keys | Where-Object { $_ -cnotmatch '^LE[123]$' })) {
+            throw 'Invalid DLSS manifest for this release.'
+          }
+          $assets = @($main)
+          $checksums = @("$((Get-FileHash -LiteralPath $main -Algorithm SHA256).Hash.ToLowerInvariant())  $main")
+          foreach ($component in @('Runtime') + @($index.games.Keys)) {
+            $asset = "$stem-DLSS-$component.zip"
+            $expected = if ($component -ceq 'Runtime') { $index.runtime } else { $index.games[$component] }
+            $hash = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ((Get-Item -LiteralPath $asset).Length -ne $expected.size -or $hash -cne $expected.sha256) {
+              throw "The download manifest does not match $asset."
+            }
+            $assets += $asset
+            $checksums += "$hash  $asset"
+          }
+          if (Compare-Object -CaseSensitive $checksums @(Get-Content -LiteralPath $sums)) {
+            throw 'The release checksums do not match the assets.'
+          }
+          if ((Get-Item -LiteralPath $notes).Length -eq 0) { throw 'Missing release notes.' }
+          # gh uploads to a draft and makes it public only after all assets upload successfully.
+          gh release create $env:GITHUB_REF_NAME @assets $sums --repo $env:GITHUB_REPOSITORY --verify-tag --title "MEVR $version" --notes-file $notes
+          if ($LASTEXITCODE -ne 0) { throw "GitHub release creation failed (exit $LASTEXITCODE)." }

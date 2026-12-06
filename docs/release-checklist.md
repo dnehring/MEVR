@@ -95,9 +95,9 @@ The two facts behind most of this list:
 
 ### DLSS Super Resolution
 
-- [ ] **[U] Publish the matching DLSS assets.** Attach the main ZIP, `MEVR-<version>-DLSS-Runtime.zip` and every
-  `MEVR-<version>-DLSS-LE<n>.zip` produced by the same final packaging run to release `v<version>`. Compare
-  their published hashes with the generated `SHA256SUMS`. Setup uses the size and SHA-256 in the main ZIP's
+- [ ] **[U] Verify the published DLSS assets.** Pushing the release tag runs `release.yml`. Its publish job verifies
+  the main ZIP, `MEVR-<version>-DLSS-Runtime.zip` and each listed `MEVR-<version>-DLSS-LE<n>.zip`, then publishes
+  them with `SHA256SUMS` on release `v<version>`. Setup uses the size and SHA-256 in the main ZIP's
   `payload/dlss-downloads.json` and offers DLSS only for games listed there.
 
 ### Enhanced squadmates
@@ -277,7 +277,8 @@ The owner decided these on 2026-11-04 (asked one by one); the rows below say wha
   Windows workflow (VS 2022) that builds the players' configuration (monolithic, `MEVR_LE1_LESDK=OFF`, which since
   2026-11-04 configures without the LExSDKv2 submodule) and the setup, runs ctest (`mevr-tests`, the colour and upscale
   shader checks, `mevr-rva-table`, `mevr-okf`) and `check-spdx` on every push, and the trilogy build on a schedule. Then
-  a release workflow: tag -> the zip from `package-release.ps1`, its checksums, the PDBs kept as an artifact. The cockpit
+  a release workflow: a version tag publishes the main ZIP, DLSS ZIPs and checksums from `package-release.ps1`
+  and keeps the PDBs as an Actions artifact. The cockpit
   package needs Legendary Explorer and the models on Git LFS: build it in CI or attach a reviewed one.
   **Started 2026-11-04 (663adb8):** `build.yml` (players' build, tests, SPDX and OKF checks on every push and pull request) and `release.yml` (on a `v*` tag: the zip, checksums and symbols as artifacts, nothing published), both on `windows-2022` (GitHub's `windows-latest` moved to VS 2026). Reproduced locally without the submodule; **never run on GitHub yet**. `trilogy.yml` (2026-11-04): LE1-3's development build and tests every Monday and on demand, with LExSDKv2 checked out for that job only (nothing uploaded). Still to do: the cockpit package, a first real run.
 - [x] **[D] Code signing.** The setup, the ASI and a `bink2w64.dll` proxy are unsigned: expect SmartScreen and antivirus
@@ -305,8 +306,8 @@ The owner decided these on 2026-11-04 (asked one by one); the rows below say wha
   **Done 2026-11-04 (16fc28e):** version resources on the ASI, loader and setup, the setup's icon, PDBs referenced by name only, a separate symbols zip.
   **From 0.4.0 (the owner, 2026-11-20) the symbols zip is not uploaded:** players never need it and its PDBs record the build
   machine's paths (the Windows user's temp folder). `package-release.ps1 -Zip` still makes it, with its SHA-256 beside it;
-  keep each release's somewhere durable off this disk (a PDB fits only its exact build). The release page gets the zip,
-  `SHA256SUMS` and the notes. (0.1.0-0.3.2's symbols zips are still on their release pages.)
+  keep each release's somewhere durable off this disk (a PDB fits only its exact build). The release page gets the
+  main and DLSS ZIPs, `SHA256SUMS` and the notes. (0.1.0-0.3.2's symbols zips are still on their release pages.)
 - [x] **[C] Player docs**: a Controls section; supported headsets and the six controller profiles (README lists three);
   "LE1 only" stated in the release README and the setup; "What Install changes" missing the cockpit package and the TOC
   edit; Steam's "verify files" also drops the cockpit's TOC entry; the DRAFT marker in `docs/release-readme.md`.
