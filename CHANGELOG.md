@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **The new biotic arm on every install.** MEVR Setup fits the biotic arm's effects to your armour at every install, update
+  and Repair, even when the moving bodies are left out or fail to build. Before, such an install kept the old floating
+  badges and the glow at the hand.
+
 ## 0.5.1 (2026-12-05)
 
 - **Mass Effect 3 melee: the strike lands as you swing.** Punching with your weapon away now hits at once from your arm

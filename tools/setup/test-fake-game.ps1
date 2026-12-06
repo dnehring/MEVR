@@ -215,6 +215,8 @@ if (-not $Payload) {
         New-Item -ItemType Directory -Force (Join-Path $Payload 'rig\plans') | Out-Null
         Copy-Item $fakeRig (Join-Path $Payload 'rig')
         Copy-Item (Join-Path $repo 'tools\rig\plans\players.jsonc') (Join-Path $Payload 'rig\plans')
+        # The arm shells' recipe is the builder's dll (install/Bodies ShellRecipe): a stand-in, as the published tool has one.
+        [IO.File]::WriteAllText((Join-Path $Payload 'rig\mevr-rig.dll'), 'the builder')
     }
 }
 $withCockpit = Test-Path (Join-Path $Payload 'cockpit\BIOG_MEVR_Cockpit.pcc')
@@ -306,6 +308,10 @@ if ($withRig) {
         -not (Test-Path (Join-Path $setupLocal 'MEVR\rig\LE1.build'))) 'the moving bodies: their index and spheres in %LOCALAPPDATA%\MEVR\rig\LE1'
     Check ((Get-Content -Raw (Join-Path $scratch 'setup-cli.txt')) -match '(?m)^moving bodies: built \(MEVR_Bodies_LE1\.pcc; 1 bodies\)') 'status: the moving bodies built'
     Check ((Get-Content -Raw (Join-Path $Payload 'rig\fake-rig.log')) -match "(?m)^call: bodies \| --game \| LE1 \| --game-root \| $([regex]::Escape($root)) \| --out \| ") 'the builder: run for LE1 on this game folder'
+    # The biotic arm's shells (without them it draws its first overlay): cut at install, apart from the bodies.
+    $shellsLocal = Join-Path $bodiesLocal 'shells'
+    Check ((Test-Path (Join-Path $shellsLocal 'HMM_ARM_A.shell.bin')) -and (Test-Path (Join-Path $shellsLocal 'HMM_ARM_A.right.shell.bin')) -and
+        (Test-Path (Join-Path $bodiesLocal 'shells-setup.json')) -and -not (Test-Path (Join-Path $bodiesLocal 'shells.build'))) 'the arm shells: both arms in %LOCALAPPDATA%\MEVR\rig\LE1\shells'
 }
 
 # The player tunes Halcyon in game (a value we never touch): it must survive everything below.
@@ -318,6 +324,7 @@ Copy-Item $BinkDll (Join-Path $win64 'bink2w64.dll') -Force
 Copy-Item $LauncherBinkDll (Join-Path $launcher 'bink2w64.dll') -Force
 Remove-Item (Join-Path $win64 'ASI\menu\main.rcss')
 if ($withCockpit) { Copy-Item $gameToc $toc -Force }
+if ($withRig) { Remove-Item -Recurse -Force $shellsLocal }  # and the arm shells lost: Repair cuts them again
 Run-Setup @('--status') | Out-Null
 $st = Get-Content -Raw (Join-Path $scratch 'setup-cli.txt')
 Check ($st -match '(?m)^needs repair: .*Game/Launcher/bink2w64\.dll') 'status after "verify files": the launcher''s loader needs repair'
@@ -330,6 +337,7 @@ Check ((Get-Item (Join-Path $win64 'bink2w64.dll')).VersionInfo.FileDescription 
 Check ((Get-Item (Join-Path $launcher 'bink2w64.dll')).VersionInfo.FileDescription -like 'MEVR ASI loader*') 'repair: the launcher''s loader back'
 Check ((Get-FileHash (Join-Path $launcher 'bink2w64_original.dll')).Hash -eq (Get-FileHash $LauncherBinkDll).Hash) 'repair: the launcher''s own Bink still behind it'
 Check (Test-Path (Join-Path $win64 'ASI\menu\main.rcss')) 'repair: the menu file back'
+if ($withRig) { Check (Test-Path (Join-Path $shellsLocal 'HMM_ARM_A.shell.bin')) 'repair: the arm shells cut again' }
 Check ((Get-Content -Raw (Join-Path $win64 'ASI\MELEVR.ini')) -match 'sfr2HalfEyeUU = 2\.9') 'repair: the player''s Halcyon value kept'
 
 Check ((Run-Setup @('--restore-settings')) -eq 0) 'restore the game settings'
@@ -451,7 +459,17 @@ Check (-not (Compare-Object $beforeUpstream (Snapshot))) 'its DLLs back, the fol
 Remove-Item (Join-Path $win64 'dxgi.dll'), (Join-Path $win64 'openxr_loader.dll')
 
 # The mod's run-time files, and a lost install record followed by a reinstall: the uninstall still takes it all out.
+# This install's moving bodies fail on purpose, with no arm shells there: the shells are cut all the same (2026-12-06: a fresh
+# install whose bodies didn't build had none, and the biotic arm drew its first overlay).
+if ($withRig) {
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $shellsLocal, (Join-Path $bodiesLocal 'shells-setup.json')
+    $env:MEVR_FAKE_RIG_FAIL = '1'
+}
 Check ((Run-Setup @('--install', '--source', 'Steam', '--no-settings')) -eq 0) 'install'
+if ($withRig) {
+    Remove-Item Env:\MEVR_FAKE_RIG_FAIL
+    Check (Test-Path (Join-Path $shellsLocal 'HMM_ARM_A.shell.bin')) 'install whose moving bodies failed: the arm shells cut all the same'
+}
 New-Item -ItemType Directory -Force (Join-Path $win64 'Logs') | Out-Null
 [IO.File]::WriteAllText((Join-Path $win64 'ASI\LE1MEVR.ini'), "[Hands]`r`n")
 [IO.File]::WriteAllText((Join-Path $win64 'Logs\LE1MEVR.log'), 'log')

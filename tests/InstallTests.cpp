@@ -2644,7 +2644,22 @@ void TestBodies() {
     Outcome const shellNone = bodies::Build(layout, payload, {}, nullptr);
     ICHECK(Ok(shellNone) && calls() == 13 && logHas(shellNone, "no armour with an arm") && bodies::CountShells(shellDir).left == 2);
     SetEnvironmentVariableW(L"MEVR_FAKE_RIG_SHELL", nullptr);
-    ICHECK(Ok(bodies::Remove(layout)) && !fs::exists(shellDir) && !fs::exists(dir / L"shells-setup.json"));
+    // Apart from the bodies (2026-12-06: a fresh install whose bodies weren't built had no shells, and the biotic arm drew its
+    // first overlay): removing the bodies keeps them; an install with the bodies left out, or failing, cuts them all the same.
+    ICHECK(Ok(bodies::Remove(layout)) && bodies::CountShells(shellDir).left == 2 && fs::exists(dir / L"shells-setup.json"));
+    fs::remove_all(shellDir, ec);
+    fs::remove(dir / L"shells-setup.json", ec);
+    ICHECK(Ok(Install(layout, payload, without)) && calls() == 14 && bodies::CountShells(shellDir).left == 2 && !bodies::ReadState(layout).Built());
+    fs::remove_all(shellDir, ec);
+    fs::remove(dir / L"shells-setup.json", ec);
+    SetEnvironmentVariableW(L"MEVR_FAKE_RIG_FAIL", L"1");
+    Outcome const bodiesFail = Install(layout, payload, options);
+    SetEnvironmentVariableW(L"MEVR_FAKE_RIG_FAIL", nullptr);
+    ICHECK(Ok(bodiesFail) && calls() == 16 && logHas(bodiesFail, "warning: the body builder failed") && bodies::CountShells(shellDir).left == 2 &&
+           !bodies::ReadState(layout).Built());
+    // Repair cuts them again when they're gone.
+    fs::remove_all(shellDir, ec);
+    ICHECK(Ok(Repair(layout, payload)) && bodies::CountShells(shellDir).left == 2);
     ICHECK(Ok(Uninstall(layout, false, {})));
     fs::remove_all(base, ec);
     fs::remove_all(bodies::RigDir(), ec);

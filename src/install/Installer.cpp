@@ -839,6 +839,17 @@ Outcome Install(Layout const& layout, Payload const& source, InstallOptions cons
     } else if (ok && spec.bodies && !options.bodies) {
         tx.Note("the moving bodies and hair weren't built (left out): Optional content builds them");
     }
+    // The biotic arm's shells (install/Bodies), apart from the bodies: cut from the armour at every install and update, whether
+    // the bodies were ticked, built or failed (without them the arm draws its first overlay). Never a reason to fail.
+    if (ok && spec.bodies && payload.HasRig() && !(options.cancel && options.cancel->load())) {
+        std::size_t const errorsBefore = tx.Errors().size();
+        bodies::BuildShellsIn(tx, payload, false, [&](bodies::Step const& step) {
+            if (options.progress) {
+                options.progress(step.text, step.percent);
+            }
+        }, options.cancel);
+        tx.DemoteErrors(errorsBefore);
+    }
     Outcome done = Finish(tx, ok);
     if (kept) {
         done.log.push_back("kept your game settings (render resolution and the rest) from the earlier install");
@@ -1145,6 +1156,14 @@ Outcome Repair(Layout const& layout, Payload const& source, std::function<void(s
                 progress(step.text, step.percent);
             }
         }, cancel);
+        // The arm shells, whatever the bodies: missing or from an older builder, they're cut again.
+        if (payload.HasRig() && !(cancel && cancel->load())) {
+            bodies::BuildShellsIn(tx, payload, false, [&](bodies::Step const& step) {
+                if (progress) {
+                    progress(step.text, step.percent);
+                }
+            }, cancel);
+        }
         tx.DemoteErrors(errorsBefore);
     }
     // An install from before the voice orders gets their DLL now (their downloads stay optional content).

@@ -534,6 +534,14 @@ void BuildShells(Transaction& tx, Payload const& payload, bool force, ProgressFn
 }
 } // namespace
 
+bool BuildShellsIn(Transaction& tx, Payload const& payload, bool force, ProgressFn const& progress, std::atomic<bool> const* cancel) {
+    if (!payload.HasRig() || RigDir().empty()) {
+        return false;  // no builder or no %LOCALAPPDATA%: the biotic arm keeps its overlay
+    }
+    BuildShells(tx, payload, force, progress, cancel);
+    return true;
+}
+
 bool BuildIn(Transaction& tx, Payload const& payload, bool force, ProgressFn const& progress, std::atomic<bool> const* cancel) {
     Layout const& layout = tx.Where();
     GameSpec const& spec = layout.Game();
@@ -551,7 +559,6 @@ bool BuildIn(Transaction& tx, Payload const& payload, bool force, ProgressFn con
     if (!force && before.Built() && before.damaged.empty() && before.indexThere && before.recipe == recipe) {
         tx.Note("the moving bodies for " + name + " are built already from this release's game-file recipe: kept");
         BuildContact(tx, payload, false, progress, cancel);
-        BuildShells(tx, payload, false, progress, cancel);
         return true;
     }
     std::string why;
@@ -654,10 +661,8 @@ bool BuildIn(Transaction& tx, Payload const& payload, bool force, ProgressFn con
     if (ok) {
         // Always again here: the bodies were just rebuilt, and their rigged meshes (new names) are among what the shapes cover.
         BuildContact(tx, payload, true, progress, cancel);
-        // The shells come from the armour, not the rigged bodies: built again only when asked to (Optional content's Build) or
-        // when this release's builder is another.
-        BuildShells(tx, payload, force, progress, cancel);
     }
+    // The arm shells come from the armour, not the rigged bodies: their callers cut them apart from this (BuildShellsIn).
     return ok;
 }
 
@@ -700,9 +705,9 @@ bool RemoveIn(Transaction& tx) {
     fs::path const dir = GameDir(layout.game);
     if (!dir.empty()) {
         RemoveTree(dir / L"colliders");
-        RemoveTree(dir / detect::Wide(kShellDir));
+        // The arm shells stay: the biotic arm and the squad wheel's watch need them, not the moving bodies (BuildShellsIn).
         for (std::string const& f : {IndexName(layout.game), std::string("MEVR_Miranda.json"), std::string(kResultFile), std::string(kRecipeFile),
-                                     std::string(kContactFile), std::string(kContactSetupFile), std::string(kShellSetupFile)}) {
+                                     std::string(kContactFile), std::string(kContactSetupFile)}) {
             RemoveFileRetrying(dir / detect::Wide(f));
         }
     }
@@ -748,7 +753,12 @@ Outcome Build(Layout const& layout, Payload const& payload, ProgressFn const& pr
     if (!tx.Exists() || (tx.Data().modVersion.empty() && tx.Data().Find(layout.Paths().modAsi) == nullptr)) {
         return Refused("Install the mod first: the moving bodies are part of it");
     }
-    return Done(tx, BuildIn(tx, payload, true, progress, cancel));
+    bool const ok = BuildIn(tx, payload, true, progress, cancel);
+    // Whatever the bodies did: the shells are cut again too (Optional content's Build is the player's way to redo them).
+    if (!(cancel && cancel->load())) {
+        BuildShellsIn(tx, payload, true, progress, cancel);
+    }
+    return Done(tx, ok);
 }
 
 Outcome Remove(Layout const& layout) {

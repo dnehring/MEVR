@@ -87,11 +87,13 @@ std::string ContactRecipe(std::filesystem::path const& rigDir, GameId game);
 bool ContactFileValid(std::filesystem::path const& file, int* meshes = nullptr);
 
 // ---- The arm shells (research/106 sections 9 and 10): `mevr-rig shell-all`, both arms ------------------------------------------
-// Built with the bodies, from the same builder: each of Shepard's armour meshes' arms cut out of the player's own game files, into
-// %LOCALAPPDATA%\MEVR\rig\<GAME>\shells: <mesh>.shell.bin (the left arm: the biotic arm drawn on the armour, game/ArmFxProbe) and
-// <mesh>.right.shell.bin (the right: the squad wheel's omni-tool watch), one run for both on the builder's threads. Built into
-// shells.build and put in place only when the builder made at least one; it touches nothing in the game folder, and a failure only
-// warns: the biotic arm falls back to its overlay and the wheel's light to the drawn wrist. Removed with the bodies.
+// From the bodies' builder, but apart from the bodies (BuildShellsIn): each of Shepard's armour meshes' arms cut out of the
+// player's own game files, into %LOCALAPPDATA%\MEVR\rig\<GAME>\shells: <mesh>.shell.bin (the left arm: the biotic arm drawn on the
+// armour, game/ArmFxProbe) and <mesh>.right.shell.bin (the right: the squad wheel's omni-tool watch), one run for both on the
+// builder's threads. Built into shells.build and put in place only when the builder made at least one; it touches nothing in the
+// game folder, and a failure only warns: the biotic arm falls back to its first overlay (the v1 look) and the wheel's light to the
+// drawn wrist. Since 2026-12-06 (a fresh 0.5.1 install showed the v1 arm): cut at every install, update and Repair whether the
+// moving bodies are chosen, built, failed or skipped, and kept when the moving bodies are removed.
 inline constexpr char kShellDir[] = "shells";
 inline constexpr char kShellSetupFile[] = "shells-setup.json";  // in rig\<GAME>: the recipe that made the folder, its counts
 // The builder's command line (every path quoted): the game's BioGame folder, its default armour packages, both arms, `threads`.
@@ -133,6 +135,10 @@ bool BuildIn(Transaction& tx, Payload const& payload, bool force, ProgressFn con
 // After Steam's or the EA app's "verify files" (the game's own TOC put back): each recorded package that's there gets its TOC
 // entry again; one missing or changed is built again from `payload` (when it has the builder).
 bool RepairIn(Transaction& tx, std::optional<Payload> const& payload, ProgressFn const& progress, std::atomic<bool> const* cancel);
+// Cuts the arm shells for tx's game with payload\rig's builder unless this release's builder already made the ones there (`force`
+// cuts them again). Apart from the moving bodies: Install, update and Repair call it whatever the bodies did. Never fails the
+// transaction: it only notes, warnings included. False without a builder or %LOCALAPPDATA%.
+bool BuildShellsIn(Transaction& tx, Payload const& payload, bool force, ProgressFn const& progress, std::atomic<bool> const* cancel);
 // Takes every package and its TOC entry out of the game (rig\<GAME> stays: %LOCALAPPDATA%'s, with the uninstall's box).
 bool RemoveIn(Transaction& tx);
 

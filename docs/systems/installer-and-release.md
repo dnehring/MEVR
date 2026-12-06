@@ -89,15 +89,19 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   and the right (`<mesh>.right.shell.bin`: the squad wheel's omni-tool watch), and swaps the
   folder into `%LOCALAPPDATA%\MEVR\rig\<G>\shells` only when the run exits 0 and at least one left shell came out (recipe in
   `shells-setup.json`: the builder's dll, and the counts per arm; kept when both match). Optional content's Build cuts them again;
-  a bodies rebuild for another reason doesn't. Nothing in the game folder; a failure only warns (the biotic arm keeps its overlay,
-  the wheel's light the drawn wrist); removed with the bodies. Its log `rig\shells-<G>.log`, its bar the builder's `progress` lines
+  a bodies rebuild for another reason doesn't. **Apart from the moving bodies since 2026-12-06** (`bodies::BuildShellsIn`): every
+  install, update and Repair cuts them when they're missing or from another recipe, whether the bodies were ticked, built or
+  failed, and removing the bodies keeps them (0.5.1's fresh installs whose bodies didn't build had none, and the biotic arm drew its
+  first overlay). Nothing in the game folder; a failure only warns (the biotic arm keeps its overlay,
+  the wheel's light the drawn wrist). Its log `rig\shells-<G>.log`, its bar the builder's `progress` lines
   (one per mesh). Both arms on this PC (the published tool, another game running beside it): ME1 20 s on one thread, 7 s on six;
   ME2 44 s and 13 s (24 s on two); ME3 50 s and 17 s (37 s on two: a 4-core PC's share). Until 2026-12-03 evening it was two runs
   of one thread over the whole texture, 2 min, 3.5 min and 8.5 min (tools/rig/README.md "Arm shells"). The players' builder decodes the normal maps itself
   (`tools/rig/BlockDecode.cs`: Legendary Explorer's decoder needs `CompressionWrappers.dll` and ImageSharp, which `payload\rig`
   doesn't carry); its pixels are Legendary Explorer's exactly on every arm texture of the three games (`MEVR_RIG_DECODE_CHECK=1`,
   2026-12-03), and its shells byte for byte the development build's. Tested on a fake game with the stand-in builder (`mevr-tests`
-  TestBodies: built at install, kept, a failed or empty build keeps the earlier shells, removed).
+  TestBodies: built at install, kept, a failed or empty build keeps the earlier shells, kept when the bodies are removed, cut with
+  the bodies left out or failing, cut again by Repair; `test-fake-game.ps1` the same on the fake ME1).
 
 ## Report a problem
 
