@@ -176,7 +176,7 @@ bool Install(hook::Context& init) {
     diagnostic::Snapshot snapshot{};
     snapshot.target = reinterpret_cast<std::uintptr_t>(target);
     snapshot.detour = reinterpret_cast<std::uintptr_t>(&ProcessEventHook);
-    snapshot.backend = init.Spi() ? "loader-spi" : "local-minhook";
+    snapshot.backend = "local-minhook";
     snapshot.exeCheck = ExeClassification();
 #endif
     if (target == nullptr) {

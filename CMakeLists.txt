@@ -212,8 +212,8 @@ if (MEVR_VR_LAUNCHER AND MEVR_MAIN_MENU)
     add_test(NAME mevr-launcher-tests COMMAND mevr-launcher-tests)
 endif ()
 
-# MinHook (BSD-2, third_party/minhook): one static library for every target that hooks with it: our loader, core/Hook's
-# fallback when no SPI loader attached us (host and mod), and Halcyon's renderer (so the LE1 host has one MinHook).
+# MinHook (BSD-2, third_party/minhook): one static library for our loader, Halcyon's renderers and the host's own direct
+# MH_ calls (plugin/Halcyon*, OpenAlSoft); core/Hook has its own copy below (mevr-minhook-private).
 add_library(mevr-minhook STATIC
     third_party/minhook/src/buffer.c
     third_party/minhook/src/hde/hde64.c
@@ -222,6 +222,16 @@ add_library(mevr-minhook STATIC
 )
 target_include_directories(mevr-minhook PUBLIC third_party/minhook/include)
 target_compile_options(mevr-minhook PRIVATE /W3)
+# core/Hook's own MinHook: the same sources with every external name renamed (src/core/MinHookPrivate.h), so the host
+# has an instance apart from Halcyon's and no hook of ours goes through a loader's MinHook (LEBinkProxy's stalls).
+add_library(mevr-minhook-private STATIC
+    third_party/minhook/src/buffer.c
+    third_party/minhook/src/hde/hde64.c
+    third_party/minhook/src/hook.c
+    third_party/minhook/src/trampoline.c
+)
+target_include_directories(mevr-minhook-private PUBLIC third_party/minhook/include PRIVATE src/core)
+target_compile_options(mevr-minhook-private PRIVATE /W3 /FIMinHookPrivate.h)
 
 # Halcyon's LE1 VR renderer (GPL-3.0, src/halcyon/le1) with its vendored MinHook (mevr-minhook) and Dear ImGui.
 # It runs inside the LE1 host: OpenXR session, Present path, stereo, first person, HUD, menu.
@@ -935,7 +945,7 @@ function(mevr_configure target game)
     else ()
         target_compile_definitions(${target} PRIVATE MEVR_NO_LESDK)
     endif ()
-    target_link_libraries(${target} PRIVATE mevr-minhook version d3d11 dxgi)
+    target_link_libraries(${target} PRIVATE mevr-minhook mevr-minhook-private version d3d11 dxgi)
     target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX MEVR_GAME_${game})
     if (MEVR_LE2_DIAGNOSTIC AND game STREQUAL "LE2")
         target_compile_definitions(${target} PRIVATE MEVR_LE2_DIAGNOSTIC)
@@ -2047,7 +2057,7 @@ if (MEVR_BUILD_TESTS)
         src/game/HeadSim.cpp
     )
     target_include_directories(mevr-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(mevr-tests PRIVATE mevr-install mevr-minhook OpenXR::headers windowscodecs ole32 d3dcompiler d3d11)
+    target_link_libraries(mevr-tests PRIVATE mevr-install mevr-minhook mevr-minhook-private OpenXR::headers windowscodecs ole32 d3dcompiler d3d11)
     target_compile_definitions(mevr-tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(mevr-tests PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
     # core/gfx's TrueType fonts are checked by loading them with FreeType (the menu's font engine), when it's built.
@@ -2060,7 +2070,7 @@ if (MEVR_BUILD_TESTS)
         src/core/d3d11/ShaderReflect.cpp src/core/vr/ScreenMatrix.cpp
         src/core/Hook.cpp src/core/Ini.cpp src/core/Log.cpp)
     target_include_directories(mevr-draw-replay-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(mevr-draw-replay-tests PRIVATE mevr-minhook d3d11 d3dcompiler)
+    target_link_libraries(mevr-draw-replay-tests PRIVATE mevr-minhook-private d3d11 d3dcompiler)
     target_compile_definitions(mevr-draw-replay-tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(mevr-draw-replay-tests PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
     add_dependencies(mevr-tests mevr-draw-replay-tests)
@@ -2277,6 +2287,9 @@ if (MEVR_BUILD_TESTS)
         add_test(NAME mevr-json-key-case COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-json-key-case.py)
         add_test(NAME mevr-rva-table COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-rva-table.py
             ${CMAKE_CURRENT_SOURCE_DIR})
+        # core/Hook's private MinHook exports only renamed names (src/core/MinHookPrivate.h), apart from Halcyon's.
+        add_test(NAME mevr-minhook-private COMMAND Python3::Interpreter -I
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-minhook-private.py $<TARGET_FILE:mevr-minhook-private>)
         # The knowledge bundle (docs/knowledge, Open Knowledge Format): a typed frontmatter on every concept, complete
         # indexes, resolving links, dated log headings (docs/knowledge/how-to-write.md).
         add_test(NAME mevr-okf COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-okf.py

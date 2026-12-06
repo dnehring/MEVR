@@ -3,8 +3,11 @@
 
 #include "core/Log.hpp"
 
+// core/Hook's own MinHook instance (mevr-minhook-private): the renamed names first, then MinHook's header.
+#include "core/MinHookPrivate.h"
 #include <MinHook.h>
 
+#include <chrono>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -12,12 +15,8 @@
 namespace mevr::hook {
 namespace {
 
-int Code(spi::Return rc) {
-    return static_cast<int>(rc);
-}
-
-// Our MinHook's hooks by full name (MinHook keys them by target). One MinHook per DLL: in the LE1 host it is the
-// one Halcyon's renderer uses too (one static library), so a target it hooked can't be hooked here as well.
+// Our MinHook's hooks by full name (MinHook keys them by target). One instance per DLL (host, mod), apart from the
+// mevr-minhook instance Halcyon's renderer uses in the host, so a target Halcyon hooked can be hooked here as well.
 struct Owned {
     std::string name;
     void* target = nullptr;
@@ -42,18 +41,21 @@ bool InstallMinHook(std::string const& fullName, void* target, void* detour, voi
         }
         gMinHookReady = true;
     }
+    auto const start = std::chrono::steady_clock::now();
     MH_STATUS status = MH_CreateHook(target, detour, original);  // writes the trampoline before anything is live
     if (status != MH_OK) {
         log::Error("hook {}: MinHook refused it ({})", fullName, MH_StatusToString(status));
         return false;
     }
-    status = MH_EnableHook(target);
+    status = MH_EnableHook(target);  // freezes this process's threads only (third_party/minhook: NtGetNextThread)
     if (status != MH_OK) {
         log::Error("hook {}: MinHook couldn't enable it ({})", fullName, MH_StatusToString(status));
         MH_RemoveHook(target);
         return false;
     }
     gOwned.push_back({fullName, target});
+    auto const us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+    log::Info("hook {} at {} ({}.{:01} ms)", fullName, target, us / 1000, (us % 1000) / 100);
     return true;
 }
 
@@ -72,6 +74,9 @@ bool UninstallMinHook(std::string const& fullName) {
             return false;
         }
         gOwned.erase(it);
+        if (gOwned.empty() && MH_Uninitialize() == MH_OK) {  // the mod's hot reload: its heap and buffers go with it
+            gMinHookReady = false;
+        }
         return true;
     }
     log::Error("hook {}: not installed", fullName);
@@ -87,18 +92,9 @@ bool Install(Context& context, char const* name, void* target, void* detour, voi
         return false;
     }
     std::string const fullName = context.FullName(name);
-    if (context.Spi() == nullptr) {
-        if (!InstallMinHook(fullName, target, detour, original)) {
-            *original = nullptr;
-            return false;
-        }
-    } else {
-        spi::Return const rc = context.Spi()->InstallHook(fullName.c_str(), target, detour, original);
-        if (rc != spi::Return::Success) {
-            *original = nullptr;  // the detour never went live (or the loader left it created, disabled)
-            log::Error("hook {}: the loader refused it (SPI code {})", fullName, Code(rc));
-            return false;
-        }
+    if (!InstallMinHook(fullName, target, detour, original)) {
+        *original = nullptr;
+        return false;
     }
     if (*original == nullptr) {  // live with nothing to call: take it out again
         log::Error("hook {}: installed without an original; removing it", fullName);
@@ -109,16 +105,7 @@ bool Install(Context& context, char const* name, void* target, void* detour, voi
 }
 
 bool Uninstall(Context& context, char const* name) {
-    std::string const fullName = context.FullName(name);
-    if (context.Spi() == nullptr) {
-        return UninstallMinHook(fullName);
-    }
-    spi::Return const rc = context.Spi()->UninstallHook(fullName.c_str());
-    if (rc != spi::Return::Success) {
-        log::Error("hook {}: could not be removed (SPI code {}); it stays live", fullName, Code(rc));
-        return false;
-    }
-    return true;
+    return UninstallMinHook(context.FullName(name));
 }
 
 } // namespace mevr::hook

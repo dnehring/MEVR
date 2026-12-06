@@ -10,6 +10,8 @@
 
 #include <Windows.h>
 
+#include <MinHook.h>  // mevr-minhook: the shared instance (Halcyon's in the host), beside core/Hook's own
+
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -485,20 +487,62 @@ int HookDetour(int x) {
     return gOriginal(x) + 1000;
 }
 
+__declspec(noinline) int SharedTarget(int x) {
+    int y = x;
+    for (int i = 0; i < 3; ++i) {
+        y = y * 5 + gSink;
+    }
+    gSink = gSink + 1;
+    return y + 11;
+}
+tTarget* gSharedOriginal = nullptr;  // mevr-minhook's (Halcyon's instance in the host)
+tTarget* gPrivateOriginal = nullptr; // core/Hook's
+int SharedDetour(int x) {
+    return gSharedOriginal(x) + 100;
+}
+int PrivateDetour(int x) {
+    return gPrivateOriginal(x) + 20000;
+}
+
 void TestHookContext() {
+    // A loader's SPI interface is never used for hooks (LEBinkProxy's MinHook stalls start-up): our MinHook is.
     FakeSpi fake;
     hook::Context viaSpi(&fake, "LE1MEVRmod");
     CHECK(viaSpi.FullName("UObject::CallFunction") == "LE1MEVRmod_UObject::CallFunction");
-    tTarget* original = nullptr;
-    CHECK(hook::Install(viaSpi, "Test", &HookTarget, &HookDetour, original));
-    CHECK(original == &HookTarget);
-    CHECK(fake.installed.size() == 1 && fake.installed[0] == "LE1MEVRmod_Test");
+    CHECK(std::string(viaSpi.Backend()) == "our MinHook");
+    gSink = 0;
+    int const before = HookTarget(2);
+    gSink = 0;
+    CHECK(hook::Install(viaSpi, "Test", &HookTarget, &HookDetour, gOriginal));
+    CHECK(gOriginal != nullptr && gOriginal != &HookTarget);
+    CHECK(HookTarget(2) == before + 1000);
+    CHECK(fake.installed.empty());
     CHECK(hook::Uninstall(viaSpi, "Test"));
-    CHECK(fake.removed.size() == 1 && fake.removed[0] == "LE1MEVRmod_Test");
-    fake.refuse = true;
-    CHECK(!hook::Install(viaSpi, "Refused", &HookTarget, &HookDetour, original));
-    CHECK(original == nullptr);
+    CHECK(fake.removed.empty());
+    tTarget* original = nullptr;
     CHECK(!hook::Install(viaSpi, "Null", static_cast<tTarget*>(nullptr), &HookDetour, original));
+    CHECK(original == nullptr);
+
+    // core/Hook's instance is apart from mevr-minhook's: a target the shared instance hooked (Halcyon's ProcessEvent,
+    // d3d11 functions) is hooked here on top, both detours run, and each comes off in reverse order.
+    gSink = 0;
+    int const sharedPlain = SharedTarget(3);
+    MH_STATUS const sharedInit = MH_Initialize();
+    CHECK(sharedInit == MH_OK || sharedInit == MH_ERROR_ALREADY_INITIALIZED);
+    CHECK(MH_CreateHook(reinterpret_cast<void*>(&SharedTarget), reinterpret_cast<void*>(&SharedDetour),
+              reinterpret_cast<void**>(&gSharedOriginal)) == MH_OK);
+    CHECK(MH_EnableHook(reinterpret_cast<void*>(&SharedTarget)) == MH_OK);
+    hook::Context stacked(nullptr, "LE1MEVRtest");
+    CHECK(hook::Install(stacked, "SharedTarget", &SharedTarget, &PrivateDetour, gPrivateOriginal));
+    gSink = 0;
+    CHECK(SharedTarget(3) == sharedPlain + 100 + 20000);
+    CHECK(hook::Uninstall(stacked, "SharedTarget"));
+    gSink = 0;
+    CHECK(SharedTarget(3) == sharedPlain + 100);
+    CHECK(MH_DisableHook(reinterpret_cast<void*>(&SharedTarget)) == MH_OK);
+    CHECK(MH_RemoveHook(reinterpret_cast<void*>(&SharedTarget)) == MH_OK);
+    gSink = 0;
+    CHECK(SharedTarget(3) == sharedPlain);
 
     // Our MinHook (no SPI interface).
     hook::Context own(nullptr, "LE1MEVRtest");

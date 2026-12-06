@@ -93,6 +93,26 @@ characters), `InstallHook` (writes the original before the hook is live), `Unins
    its ExitProcess hook has usually shut down already).
 7. The log is `Binaries\Win64\Logs\MEVRLoader.log`.
 
+#### Hooks and start-up (2026-12-05)
+
+The owner's report 2026-12-04-145137-LE1 (a laggy, stuttering start in VR) traced partly to hooking: MinHook freezes the
+process's threads for every enable, and stock MinHook finds them with a whole-system `CreateToolhelp32Snapshot` (about
+11,700 threads on the dev PC: 60-125 ms per hook, about 2 s of stalls over the host's and mod's ~70 hooks). Our MinHook
+walks only the game's threads (`NtGetNextThread`, `[MEVR]` in `third_party/minhook/src/hook.c`, 0e16acda). But core/Hook
+sent its hooks through the loader's SPI, and LEBinkProxy's MinHook is stock, so only players on our loader gained.
+
+Since then core/Hook never uses the SPI for hooks: it has its own MinHook instance per DLL, `mevr-minhook-private` (the
+same sources with every external name renamed by `src/core/MinHookPrivate.h`; ctest `mevr-minhook-private` reads the
+library's symbol table and fails on a name left unrenamed). It is apart from `mevr-minhook`, Halcyon's instance in the
+host, so both can hook one target (ProcessEvent, d3d11's functions) and stack in install order, as Halcyon's and the
+loader's did before; `tests/ExeTests.cpp` checks both detours run. The SPI is still handed to LExSDKv2's Initializer in
+development builds. Each hook is logged with its install time (`hook LE1MEVR_... at 0x... (0.7 ms)`).
+
+Measured on the fake headset, ME1 under LEBinkProxy, players' build at 39ed4f1 plus the change: 69 hooks, 86.7 ms in
+all, at most 2.7 ms each, gameplay reached, no hook refused (before: 60-125 ms each). On our loader the earlier
+start-up timings stand (title 1.5 s and steady 2.5 s after the first frame, against 3.7 s and 6 s under LEBinkProxy
+before this change).
+
 What LEBinkProxy also does and ours doesn't: the developer console, minidumps (`-enableminidumps`), the launcher's
 autoboot (`-game N -autoterminate`) and its launcher working-directory fix.
 

@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-// Detours for the host and the mod alike (research/34 stage 4), through one of two backends:
-//   - the SPI interface (loader/SpiAbi.hpp) of whoever loaded the ASI: our own loader (src/loader) or ME3Tweaks'
-//     LEBinkProxy. Their shared MinHook keeps one hook per name, so several plugins stack on one target; names are
-//     global, so ours carry the owner's prefix: "<owner>_<name>" ("LE1MEVR_UObject::ProcessEvent",
-//     "LE1MEVRmod_UObject::CallFunction"), exactly as before stage 4 (LExSDKv2's Initializer built them the same way).
-//   - our own MinHook (third_party/minhook) when there is no SPI interface (a context made with a null one). It
-//     stacks with other hookers in install order, like Halcyon's private MinHook already does on ProcessEvent;
-//     removing a hook another hooker sits on top of breaks their chain, so only remove hooks nobody else can have
-//     hooked after us (CLAUDE.md: the host never removes its hooks).
+// Detours for the host and the mod alike (research/34 stage 4), always through our own MinHook instance
+// (mevr-minhook-private, core/MinHookPrivate.h: one per DLL, apart from Halcyon's), never the loader's SPI hooks
+// (2026-12-05: LEBinkProxy's MinHook snapshots every thread on the PC per hook, ~2 s of start-up stalls; the SPI
+// interface is still kept for LExSDKv2's Initializer in development builds). Names carry the owner's prefix:
+// "<owner>_<name>" ("LE1MEVR_UObject::ProcessEvent", "LE1MEVRmod_UObject::CallFunction"), as the SPI's did; each is
+// logged with the time its install took. Our hooks stack with other hookers (Halcyon's MinHook, a loader's) in install
+// order; removing a hook another hooker sits on top of breaks their chain, so only remove hooks nobody else can have
+// hooked after us (CLAUDE.md: the host never removes its hooks).
 //
 // Install writes `original` before the detour goes live. A detour entered at once (the host attaches on the
 // loader's thread while the game runs; the mod hooks functions other threads call) never calls through null: both
@@ -34,7 +33,7 @@ public:
     // `owner` prefixes every hook name: MEVR_GAME_NAME_A "MEVR" for the host, ... "MEVRmod" for the mod.
     Context(spi::Interface* spi, std::string owner) : spi_(spi), owner_(std::move(owner)) {}
 
-    // The loader's interface, or null (our MinHook).
+    // The loader's interface, or null (for LExSDKv2's Initializer; hooks never use it).
     spi::Interface* Spi() const {
         return spi_;
     }
@@ -42,7 +41,7 @@ public:
         return owner_;
     }
     char const* Backend() const {
-        return spi_ != nullptr ? "the loader's SPI" : "our MinHook";
+        return "our MinHook";
     }
 
     // The exe's base and its RVAs, checked against our RVA table (core/Exe).
