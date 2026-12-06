@@ -1,0 +1,37 @@
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- tools/cockpit/skycar/README.md: builds ME2's first-person skycab chase package (Lair of the Shadow Broker,
+       BioD_Exp1Lvl2_100Carchase.pcc) from the player's own game files. Uses Legendary Explorer's library (GPL-3.0), referenced
+       by path in Legendary Explorer's own folder, never copied into the repository (as tools/rig):
+
+         dotnet build tools/cockpit/skycar/SkycarPackage.csproj -c Release -o tools/cockpit/skycar/bin/out
+
+       A players' build (MEVR Setup's payload, as tools/rig's MevrPlayers) is not set up yet: the README's "Toward players". -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>mevr-skycar</AssemblyName>
+    <Product>MEVR</Product>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <LexDir Condition="'$(LexDir)' == '' And Exists('$(MSBuildThisFileDirectory)..\..\..\mod-manager')">$(MSBuildThisFileDirectory)..\..\..\mod-manager\ME3TweaksModManager\data\ExternalTools\Legendary Explorer (Nightly)</LexDir>
+    <!-- From a worktree under .claude/worktrees: the main checkout's mod-manager. -->
+    <LexDir Condition="'$(LexDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\..\..\mod-manager\ME3TweaksModManager\data\ExternalTools\Legendary Explorer (Nightly)</LexDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="obj/**;bin/**" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+    <Reference Include="LegendaryExplorerCore"><HintPath>$(LexDir)\LegendaryExplorerCore.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Serilog"><HintPath>$(LexDir)\Serilog.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SharpGLTF.Toolkit"><HintPath>$(LexDir)\SharpGLTF.Toolkit.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SharpGLTF.Core"><HintPath>$(LexDir)\SharpGLTF.Core.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <!-- The development build finds Legendary Explorer by this path (Program.cs). -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>LexDir</_Parameter1>
+      <_Parameter2>$(LexDir)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

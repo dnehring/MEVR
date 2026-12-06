@@ -11,6 +11,8 @@ mod-manager/
 # Build output
 tools/cockpit/package/bin/
 tools/cockpit/package/obj/
+tools/cockpit/skycar/bin/
+tools/cockpit/skycar/obj/
 tools/conversation-scan/bin/
 tools/conversation-scan/obj/
 tools/motion/skeleton-export/bin/
