@@ -818,6 +818,8 @@ int RunCli(Cli const& given) {
             report(mevr::install::bodies::Remove(layout));
         } else if (cli.command == "enable-enhanced-squadmates") {
             report(mevr::install::character_textures::Enable(layout, ExePath().parent_path()));
+        } else if (cli.command == "download-enhanced-squadmates") {
+            report(mevr::install::character_textures::Download(game, cli.repo, {}, nullptr));
         } else if (cli.command == "apply-character-textures") {
             if (cli.characterManifest) report(mevr::install::character_textures::Apply(layout, *cli.characterManifest));
             else { say("Choose a character-texture preview manifest."); code = 2; }
@@ -1444,7 +1446,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 name == L"restore-settings" || name == L"report" || name == L"check-update" || name == L"get-mem" || name == L"install-voice" ||
                 name == L"remove-voice" || name == L"check-voice" || name == L"download-update" || name == L"apply-update" ||
                 name == L"build-bodies" || name == L"remove-bodies" ||
-                name == L"character-textures-status" || name == L"restore-character-textures" || name == L"enable-enhanced-squadmates") {
+                name == L"character-textures-status" || name == L"restore-character-textures" || name == L"enable-enhanced-squadmates" ||
+                name == L"download-enhanced-squadmates") {
                 cli.command = detect::Utf8(name);
             }
         }

@@ -58,6 +58,20 @@ bool MatchesVersion(fs::path const& file, std::string const& version) {
 }
 } // namespace
 
+std::string ExtractVerifiedZip(fs::path const& archive, fs::path const& unpack, std::atomic<bool> const* cancel) {
+    auto const directory = archive.parent_path();
+    auto const script = directory / L"extract.ps1";
+    if (!fs::create_directory(unpack) || !WriteFileAtomic(script, kExtract)) return "Couldn't prepare archive extraction.";
+    wchar_t system[MAX_PATH]{};
+    if (!GetSystemDirectoryW(system, MAX_PATH)) return "Couldn't locate Windows PowerShell.";
+    auto const powershell = fs::path(system) / L"WindowsPowerShell/v1.0/powershell.exe";
+    auto const command = packs::QuoteArg(powershell.wstring()) + L" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
+        packs::QuoteArg(script.wstring()) + L" -Archive " + packs::QuoteArg(archive.wstring()) + L" -Destination " + packs::QuoteArg(unpack.wstring());
+    std::string detail;
+    int const code = packs::RunHidden(command, directory, [&](std::string_view line) { detail = line; }, cancel);
+    return code == 0 ? std::string{} : "Couldn't unpack the verified download: " + detail;
+}
+
 Prepared Prepare(Release const& release, Progress const& progress, std::atomic<bool> const* cancel) {
     Prepared out;
     out.tag = release.tag;
@@ -109,18 +123,9 @@ Prepared Prepare(Release const& release, Progress const& progress, std::atomic<b
         if (cancelled()) return fail("Update cancelled.");
         report("Unpacking the verified update",85);
         fs::path const unpack = directory / L"package";
-        fs::create_directory(unpack);
-        fs::path const script = directory / L"extract.ps1";
-        if (!WriteFileAtomic(script,kExtract)) return fail("Couldn't prepare archive extraction.");
-        wchar_t system[MAX_PATH]{};
-        if (!GetSystemDirectoryW(system,MAX_PATH)) return fail("Couldn't locate Windows PowerShell.");
-        fs::path const powershell = fs::path(system) / L"WindowsPowerShell/v1.0/powershell.exe";
-        std::wstring const command = packs::QuoteArg(powershell.wstring()) + L" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
-            packs::QuoteArg(script.wstring()) + L" -Archive " + packs::QuoteArg(archive.wstring()) + L" -Destination " + packs::QuoteArg(unpack.wstring());
-        std::string detail;
-        int const code = packs::RunHidden(command,directory,[&](std::string_view line) { detail = line; },cancel);
+        error = ExtractVerifiedZip(archive, unpack, cancel);
         if (cancelled()) return fail("Update cancelled.");
-        if (code != 0) return fail("Couldn't unpack the update: " + detail);
+        if (!error.empty()) return fail(error);
         out.installer = unpack / L"MEVR-Setup.exe";
         Payload const payload{unpack / L"payload"};
         if (!payload.Valid() || !MatchesVersion(out.installer,version) || !MatchesVersion(payload.Asi(),version) ||
@@ -134,7 +139,7 @@ Prepared Prepare(Release const& release, Progress const& progress, std::atomic<b
         }
         std::error_code ec;
         fs::remove(archive,ec);
-        fs::remove(script,ec);
+        fs::remove(directory / L"extract.ps1",ec);
         report("Update downloaded and verified",100);
         return out;
     } catch (std::exception const& e) {

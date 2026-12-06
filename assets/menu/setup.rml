@@ -44,9 +44,12 @@
 		<div class="sdesc">Experimental squadmate textures for {{game_name}}. Change this setting while the game is closed.</div>
 		<div class="group">
 			<div class="row">
-				<div class="rl"><div class="rlab">Enhanced squadmates</div><div class="rdesc">{{character_state}}</div></div>
-				<button class="tog" id="enhanced-squadmates" aria-label="Enhanced squadmates" data-class-on="character_active"
-					data-class-disabled="busy || waiting || !installed || (!character_available &amp;&amp; !character_active)"
+				<div class="rl"><div class="rlab">Enhanced squadmates</div><div class="rdesc">{{character_state}}</div>
+					<div class="note" data-if="character_error != ''">{{character_error}}</div></div>
+				<button class="btn primary" data-if="!character_available &amp;&amp; !character_active" data-class-disabled="busy || waiting || !installed"
+					data-event-click="act('character_download')"><div class="sweep"/><div class="bi i-download"/><span>Download pack</span></button>
+				<button class="tog" id="enhanced-squadmates" aria-label="Enhanced squadmates" data-class-on="character_active" data-if="character_available || character_active"
+					data-class-disabled="busy || waiting || !installed"
 					data-event-click="act('character_toggle')"><div class="knob"/></button>
 			</div>
 		</div>

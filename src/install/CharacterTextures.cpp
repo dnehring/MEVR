@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: MIT
 #include "install/CharacterTextures.hpp"
+#include "install/Http.hpp"
+#include "install/Updates.hpp"
 
 #include <Windows.h>
+#include <objbase.h>
+#include <msdelta.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <limits>
 #include <set>
 
@@ -13,10 +18,13 @@ namespace {
 namespace fs = std::filesystem;
 constexpr char kContent[] = "character-textures";
 constexpr std::string_view kPackageMagic("\xC1\x83\x2A\x9E", 4);
+constexpr std::string_view kReleaseTag = "squadmates-v1";
+constexpr std::uint64_t kMaxDownload = 512ull << 20;
 
 struct Package {
     std::string target, table, entry, before, after;
     fs::path staged;
+    std::string delta;
     std::uint32_t size = 0;
 };
 
@@ -49,6 +57,29 @@ bool Hash(std::string const& value) {
     return value.size() == 64 && std::all_of(value.begin(), value.end(), [](char ch) {
         return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
     });
+}
+
+std::optional<json::Value> ReadPreview(fs::path const& path) {
+    auto const file = ReadFile(path);
+    if (!file || file->size() > 1024 * 1024) return std::nullopt;
+    std::string_view data = *file;
+    if (data.starts_with("\xEF\xBB\xBF")) data.remove_prefix(3);
+    return json::Parse(data, json::ParseOptions{.rejectDuplicateKeys=true});
+}
+
+fs::path DownloadedPreview(GameId game) {
+    auto const local = LocalDataDir();
+    return local.empty() ? fs::path{} : PreviewDirectory(local, game);
+}
+
+std::optional<std::string> ExpandPackage(std::string const& source, std::string const& delta, std::uint32_t size) {
+    auto input = [](std::string const& bytes) -> DELTA_INPUT { return {{bytes.data()}, bytes.size(), FALSE}; };
+    DELTA_HEADER_INFO header{};
+    if (!GetDeltaInfoB(input(delta), &header) || header.TargetSize != size) return std::nullopt;
+    std::string result(size, '\0');
+    if (!ApplyDeltaProvidedB(DELTA_FLAG_NONE, input(source), input(delta), result.data(), result.size()))
+        return std::nullopt;
+    return result;
 }
 
 bool Below(fs::path const& root, fs::path const& path) {
@@ -116,7 +147,7 @@ std::vector<FileEntry> Owned(Manifest const& manifest) {
 }
 
 bool GameReady(Layout const& layout) {
-    return !detect::GameRunningIn(layout.root, layout.game);
+    return !detect::TitleRunningIn(layout.root, layout.game);
 }
 
 // Preflight all backups and TOC entries before restore. The package is tagged separately so
@@ -179,7 +210,85 @@ std::optional<fs::path> FindPreview(Layout const& layout, fs::path const& setupD
         auto manifest = PreviewDirectory(root, layout.game) / L"manifest.json";
         if (fs::is_regular_file(manifest, ec)) return manifest;
     }
+    auto const downloaded = DownloadedPreview(layout.game);
+    if (!downloaded.empty() && fs::is_regular_file(downloaded / L"manifest.json", ec)) return downloaded / L"manifest.json";
     return std::nullopt;
+}
+
+Outcome Download(GameId game, std::string_view repo, std::function<void(std::string const&, int)> const& progress,
+    std::atomic<bool> const* cancel) {
+    auto api = updates::LatestReleaseApi(repo);
+    if (api.empty()) return Error("Set the MEVR release repository in Setup before downloading squadmates.");
+    api.replace(api.size() - 6, 6, "tags/" + std::string(kReleaseTag));
+    if (progress) progress("Checking for the squadmate pack", 0);
+    auto const response = http::Get(api);
+    if (response.status == 404) return Error("The squadmate pack has not been published for this build yet.");
+    if (response.status != 200) return Error("Couldn't check for squadmate downloads. " + response.error);
+    auto const release = json::Parse(response.body, json::ParseOptions{.rejectDuplicateKeys=true});
+    if (!release || release->Bool("draft") || release->String("tag_name") != kReleaseTag)
+        return Error("The squadmate release metadata is invalid.");
+    std::string const name = std::string("MEVR-Squadmates-") + Spec(game).key + ".zip";
+    // LatestReleaseApi has already validated the owner and repository name.
+    auto const path = api.substr(std::string("https://api.github.com/repos/").size());
+    auto const repoPath = path.substr(0, path.find("/releases/"));
+    std::string const url = "https://github.com/" + repoPath + "/releases/download/" + std::string(kReleaseTag) + "/" + name;
+    http::Expect expect;
+    for (auto const& item : release->Get("assets").Items()) {
+        if (item.String("name") != name) continue;
+        double const size = item.Number("size");
+        auto const digest = Lower(item.String("digest"));
+        if (expect.size || item.String("browser_download_url") != url || size <= 0 || size > kMaxDownload || std::floor(size) != size ||
+            !digest.starts_with("sha256:") || !Hash(digest.substr(7))) return Error("The squadmate download has invalid size or checksum metadata.");
+        expect = {static_cast<std::uint64_t>(size), digest.substr(7)};
+    }
+    if (!expect.size) return Error("The release has no squadmate pack for this game yet.");
+
+    auto const target = DownloadedPreview(game);
+    if (target.empty()) return Error("Couldn't locate the squadmate download cache.");
+    GUID id{};
+    wchar_t guid[40]{};
+    if (FAILED(CoCreateGuid(&id)) || StringFromGUID2(id, guid, 40) == 0)
+        return Error("Couldn't prepare the squadmate download.");
+    std::error_code ec;
+    fs::create_directories(target.parent_path(), ec);
+    auto const attempt = target.parent_path() / guid;
+    if (ec || !fs::create_directory(attempt, ec)) return Error("Couldn't create a squadmate download folder.");
+    struct Cleanup {
+        fs::path root;
+        ~Cleanup() { std::error_code ignored; fs::remove_all(root, ignored); }
+    } const cleanup{attempt};
+    try {
+        auto const archive = attempt / L"squadmates.zip";
+        auto const error = http::Download(url, archive, [&](http::Progress const& p) {
+            if (progress) progress("Downloading squadmates", static_cast<int>((std::min)(80ull, p.received * 80 / expect.size)));
+        }, cancel, expect);
+        if (!error.empty()) return Error(error);
+        if (progress) progress("Verifying the squadmate pack", 85);
+        auto const unpack = attempt / L"pack";
+        auto const extraction = updates::ExtractVerifiedZip(archive, unpack, cancel);
+        if (cancel && cancel->load()) return Error("Squadmate download cancelled.");
+        if (!extraction.empty()) return Error(extraction);
+        auto const profile = ReadPreview(unpack / L"manifest.json");
+        if (!profile || profile->String("game") != Spec(game).key || !profile->Bool("preview_only") || profile->Bool("staging_only"))
+            return Error("The downloaded squadmate pack is for a different game or is invalid.");
+        auto const& packages = profile->Get("packages").Items();
+        if (packages.empty() || packages.size() > 128) return Error("The downloaded squadmate pack has an invalid package list.");
+        for (auto const& item : packages) {
+            auto const patchName = item.String("staged_package");
+            auto const delta = unpack / detect::Wide(patchName);
+            auto const hash = Lower(item.String("delta_sha256"));
+            if (Parts(patchName).size() != 1 || !Lower(patchName).ends_with(".delta") || !Hash(hash) ||
+                !Below(unpack, delta) || Sha256File(delta) != hash)
+                return Error("The downloaded squadmate pack contains a missing or damaged patch.");
+        }
+        if (cancel && cancel->load()) return Error("Squadmate download cancelled.");
+        fs::rename(unpack, target, ec);
+        if (ec && !fs::is_regular_file(target / L"manifest.json", ec)) return Error("Couldn't save the squadmate pack.");
+        if (progress) progress("Squadmate pack ready", 100);
+        return {true, {"Squadmate pack downloaded. Turn on Enhanced squadmates to apply it."}, {}};
+    } catch (std::exception const& e) {
+        return Error("Couldn't prepare the squadmate pack. " + std::string(e.what()));
+    }
 }
 
 Outcome Enable(Layout const& layout, fs::path const& setupDir) {
@@ -192,16 +301,13 @@ Outcome Apply(Layout const& layout, fs::path const& manifest) {
     Lock const lock;
     if (!lock) return Error("A character-texture change is already running.");
     if (!GameReady(layout)) return Error("Close the game before applying character textures.");
+    if (!detect::CanWrite(layout.Asi())) return Error("Windows blocked changes to the game folder. Restart MEVR Setup as administrator.");
     Transaction tx(layout);
     if (!tx.Load() || !tx.Exists()) return Error("Install MEVR for this game first.");
     if (!Owned(tx.Data()).empty()) return Error("Restore the current character-texture preview before applying another.");
     std::error_code manifestError;
     auto const manifestPath = fs::canonical(manifest, manifestError);
-    auto const file = !manifestError ? ReadFile(manifestPath) : std::nullopt;
-    if (!file || file->size() > 1024 * 1024) return Error("Choose a local character-texture manifest.");
-    std::string_view data = *file;
-    if (data.starts_with("\xEF\xBB\xBF")) data.remove_prefix(3);
-    auto const profile = json::Parse(data, json::ParseOptions{.rejectDuplicateKeys=true});
+    auto const profile = !manifestError ? ReadPreview(manifestPath) : std::nullopt;
     if (!profile || profile->String("game") != layout.Game().key || !profile->Bool("preview_only"))
         return Error("This preview is for a different game or its manifest is invalid.");
     if (profile->Bool("staging_only")) return Error("This preview stages a portrait scene. Choose the native gameplay manifest.");
@@ -223,24 +329,33 @@ Outcome Apply(Layout const& layout, fs::path const& manifest) {
         p->staged = manifestPath.parent_path() / detect::Wide(staged);
         p->before = Lower(value.String("sha256"));
         p->after = Lower(value.String("staged_sha256"));
+        p->delta = Lower(value.String("delta_sha256"));
         std::error_code ec;
         auto const size = fs::file_size(p->staged, ec);
         if (Parts(staged).empty() || !Below(manifestPath.parent_path(), p->staged) || ec ||
             size < kPackageMagic.size() || size > std::numeric_limits<std::uint32_t>::max() ||
-            !Hash(p->after) || Sha256File(p->staged) != p->after) return Error("Preview package is missing or changed: " + staged);
+            !Hash(p->after) || (!p->delta.empty() && !Hash(p->delta)) ||
+            Sha256File(p->staged) != (p->delta.empty() ? p->after : p->delta)) return Error("Preview package is missing or changed: " + staged);
         if (!Hash(p->before) || Sha256File(layout.Full(p->target)) != p->before)
             return Error("The installed game file differs from the bake's baseline: " + path);
-        p->size = static_cast<std::uint32_t>(size);
+        double const outputSize = p->delta.empty() ? static_cast<double>(size) : value.Number("result_size");
+        if (outputSize < kPackageMagic.size() || outputSize > (512u << 20) ||
+            std::floor(outputSize) != outputSize) return Error("Invalid squadmate package size: " + staged);
+        p->size = static_cast<std::uint32_t>(outputSize);
         packages.push_back(std::move(*p));
     }
     for (auto const& p : packages) {
-        auto const bytes = ReadFile(p.staged);
+        auto bytes = ReadFile(p.staged);
         if (!GameReady(layout)) {
             tx.Fail("Mass Effect started during the update. Close it and restore the incomplete preview.");
             return Result(tx, false);
         }
-        if (Sha256File(layout.Full(p.target)) != p.before ||
-            !bytes || !bytes->starts_with(kPackageMagic) || Sha256(*bytes) != p.after) {
+        auto const stock = ReadFile(layout.Full(p.target));
+        bool const baselineMatches = stock && Sha256(*stock) == p.before;
+        if (baselineMatches && bytes && !p.delta.empty() && Sha256(*bytes) == p.delta)
+            bytes = ExpandPackage(*stock, *bytes, p.size);
+        if (!baselineMatches || !bytes || bytes->size() != p.size ||
+            !bytes->starts_with(kPackageMagic) || Sha256(*bytes) != p.after) {
             tx.Fail("The game or the preview changed during installation: " + p.target);
             Undo(tx, false);
             return Result(tx, false);
@@ -265,6 +380,7 @@ Outcome Restore(Layout const& layout) {
     Lock const lock;
     if (!lock) return Error("A character-texture change is already running.");
     if (!GameReady(layout)) return Error("Close the game before restoring character textures.");
+    if (!detect::CanWrite(layout.Asi())) return Error("Windows blocked changes to the game folder. Restart MEVR Setup as administrator.");
     Transaction tx(layout);
     if (!tx.Load() || !tx.Exists()) return Error("No MEVR install record for this game.");
     return Result(tx, Undo(tx, true));
