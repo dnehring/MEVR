@@ -56,6 +56,16 @@ notes/publication-audit.md
 snapshots/
 recordings/
 perf/
+# Research captures (game screenshots, videos, contact sheets): too large and game imagery; keep them local
+# (owner 2026-12-05; removed from the unpushed history then). Notes cite them by name only.
+research/img/
+research/**/*.png
+research/**/*.jpg
+research/**/*.jpeg
+research/**/*.webp
+research/**/*.gif
+research/**/*.mp4
+research/**/*.webm
 
 # Claude Code's local settings and worktrees; its project skills and the agents' hooks (settings.json: research/93) are shared
 .claude/*
