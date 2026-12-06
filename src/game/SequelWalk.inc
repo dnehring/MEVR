@@ -202,11 +202,30 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
         for (cw::Vec3 const& p : people) nearest = std::min(nearest, std::hypot(step.place.x - p.x, step.place.y - p.y));
         if (clear.held || nearest < gSettings.clearUnits + 40.0) {
             clearNotedFor = gC.serial;
+            std::string places;
+            for (cw::Vec3 const& p : people) places += std::format("{}({:.0f}, {:.0f})", places.empty() ? "" : " ", p.x, p.y);
             log::Info("conversation world: walk: conversation {}: the clearance {} (eyes {}, {} people, the nearest {:.0f} units from "
-                      "the pin's step; {:.0f} wanted)", gC.serial, clear.held ? "held the step" : "near",
+                      "the pin's step; {:.0f} wanted): the pin ({:.0f}, {:.0f}), the people {}", gC.serial,
+                clear.held ? "held the step" : "near",
                 guardOn && facts.eyeOffset ? std::format("{:.0f}, {:.0f} from the pin", facts.eyeOffset->x, facts.eyeOffset->y)
                                            : std::string(guardOn ? "not drawn" : "off with the guard"),
-                people.size(), nearest, gSettings.clearUnits);
+                people.size(), nearest, gSettings.clearUnits, from.x, from.y, places);
+        }
+    }
+    // ... and the first step it let the eyes inside someone's clearance, once (the people as the walk read them then).
+    static std::uint32_t clearBrokeFor = 0;
+    if (clearBrokeFor != gC.serial && clear.moved) {
+        cw::Vec3 const eye = guardOn && facts.eyeOffset ? *facts.eyeOffset : cw::Vec3{0.0, 0.0, 0.0};
+        for (cw::Vec3 const& p : people) {
+            double const before = std::hypot(from.x + eye.x - p.x, from.y + eye.y - p.y);
+            double const after = std::hypot(clear.place.x + eye.x - p.x, clear.place.y + eye.y - p.y);
+            if (after < gSettings.clearUnits - 5.0 && after < before - 0.5) {
+                clearBrokeFor = gC.serial;
+                log::Info("conversation world: walk: conversation {}: the clearance let the judged eyes nearer someone: ({:.0f}, {:.0f}) "
+                          "{:.0f} -> {:.0f} units (the pin ({:.0f}, {:.0f}) -> ({:.0f}, {:.0f}), eyes {:.0f}, {:.0f} from it, held {})",
+                    gC.serial, p.x, p.y, before, after, from.x, from.y, clear.place.x, clear.place.y, eye.x, eye.y, clear.held);
+                break;
+            }
         }
     }
     if (!clear.moved) {
