@@ -399,7 +399,11 @@ extern "C" __declspec(dllexport) bool SpiOnAttach(spi::Interface* InterfacePtr) 
         mevr::host::le3_scene_capture::Attach(init);
         mevr::host::halcyon_le3::Attach();
     }
-    else mevr::log::Info("engine-probe: host renderer disabled");
+    else {
+        if (mevr::vr::settings_file::Int(L"Debug", L"desktopPortraitOnly", 0, mevr::engine::SettingsFile().c_str()) == 1)
+            mevr::host::halcyon_le3::AttachDesktopDevice();
+        mevr::log::Info("engine-probe: host renderer disabled");
+    }
 #endif
     if (InterfacePtr == nullptr) {
         mevr::log::Warn("no SPI interface from the loader: hooking with our own MinHook");

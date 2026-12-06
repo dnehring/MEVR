@@ -6305,6 +6305,7 @@ using D3D11CreateDeviceAndSwapChainFn = HRESULT(WINAPI*)(IDXGIAdapter*, D3D_DRIV
                                                          ID3D11Device**, D3D_FEATURE_LEVEL*, ID3D11DeviceContext**);
 D3D11CreateDeviceFn g_origD3D11CreateDevice = nullptr;
 D3D11CreateDeviceAndSwapChainFn g_origD3D11CreateDeviceAndSwapChain = nullptr;
+std::atomic<bool> g_desktopDeviceOnly{false};
 
 // [SVRFIX2] Is SteamVR the active OpenXR runtime? Read HKLM\SOFTWARE\Khronos\OpenXR\1\ActiveRuntime
 // (the JSON path the loader will use) BEFORE any XR instance exists, so device creation can gate on it.
@@ -6341,13 +6342,14 @@ UINT SvrStripSingleThreadedFlag(UINT flags, const char* which) noexcept
 {
     if ((flags & D3D11_CREATE_DEVICE_SINGLETHREADED) == 0) return flags;
     ME2VR::Log::Line(std::string("[SVRFIX] ") + which + " requested SINGLETHREADED (flags=" +
-                     std::to_string(flags) + ") - stripping so SteamVR's keyed-mutex sync texture can be created.");
+                     std::to_string(flags) + (g_desktopDeviceOnly.load() ? ") - retaining Direct3D locking for desktop capture."
+                                                                      : ") - stripping so SteamVR's keyed-mutex sync texture can be created."));
     return flags & ~static_cast<UINT>(D3D11_CREATE_DEVICE_SINGLETHREADED);
 }
 
 void SvrMaybeForceKeyedMutexRecipe(IDXGIAdapter*& adapter, D3D_DRIVER_TYPE& driverType, const char* which) noexcept
 {
-    if (!SvrIsSteamVrActiveRuntime()) return;
+    if (g_desktopDeviceOnly.load() || !SvrIsSteamVrActiveRuntime()) return;
     if (driverType != D3D_DRIVER_TYPE_UNKNOWN || adapter == nullptr) return;
     ME2VR::Log::Line(std::string("[SVRFIX2] ") + which +
                      " used UNKNOWN+explicit-adapter (keyed-mutex-incapable on SteamVR); forcing null-adapter HARDWARE.");
@@ -6362,7 +6364,7 @@ HRESULT WINAPI SvrD3D11CreateDeviceHook(IDXGIAdapter* adapter, D3D_DRIVER_TYPE d
 {
     // [SVRFIX] strip only when SteamVR is active: on Meta/VDXR the game's device is left exactly as it
     // asked for it, so this port cannot change behaviour on the runtime that is actually in use.
-    if (SvrIsSteamVrActiveRuntime()) flags = SvrStripSingleThreadedFlag(flags, "D3D11CreateDevice");
+    if (g_desktopDeviceOnly.load() || SvrIsSteamVrActiveRuntime()) flags = SvrStripSingleThreadedFlag(flags, "D3D11CreateDevice");
     SvrMaybeForceKeyedMutexRecipe(adapter, driverType, "D3D11CreateDevice");
     return g_origD3D11CreateDevice != nullptr
                ? g_origD3D11CreateDevice(adapter, driverType, software, flags, levels, levelCount,
@@ -6377,7 +6379,7 @@ HRESULT WINAPI SvrD3D11CreateDeviceAndSwapChainHook(IDXGIAdapter* adapter, D3D_D
                                                     ID3D11Device** device, D3D_FEATURE_LEVEL* outLevel,
                                                     ID3D11DeviceContext** context) noexcept
 {
-    if (SvrIsSteamVrActiveRuntime()) flags = SvrStripSingleThreadedFlag(flags, "D3D11CreateDeviceAndSwapChain");
+    if (g_desktopDeviceOnly.load() || SvrIsSteamVrActiveRuntime()) flags = SvrStripSingleThreadedFlag(flags, "D3D11CreateDeviceAndSwapChain");
     SvrMaybeForceKeyedMutexRecipe(adapter, driverType, "D3D11CreateDeviceAndSwapChain");
     return g_origD3D11CreateDeviceAndSwapChain != nullptr
                ? g_origD3D11CreateDeviceAndSwapChain(adapter, driverType, software, flags, levels, levelCount,
@@ -6385,10 +6387,10 @@ HRESULT WINAPI SvrD3D11CreateDeviceAndSwapChainHook(IDXGIAdapter* adapter, D3D_D
                : E_FAIL;
 }
 
-void InstallDisplayQueryHooks() noexcept
+void InstallDisplayQueryHooks(bool desktopDeviceOnly) noexcept
 {
-
     MH_Initialize();   // idempotent if another path already called it
+    g_desktopDeviceOnly.store(desktopDeviceOnly);
 
     // [SVRFIX] device-creation hooks FIRST: this runs from the startup worker seconds before the game
     // creates its device, and both the flag and the adapter/driverType recipe must be right AT creation --
@@ -6413,6 +6415,7 @@ void InstallDisplayQueryHooks() noexcept
             ME2VR::Log::Line("[SVRFIX] d3d11.dll not loadable - SteamVR device fixes unavailable this run.");
         }
     }
+    if (desktopDeviceOnly) return;
     HMODULE user32 = GetModuleHandleW(L"user32.dll");
     if (user32 == nullptr)
     {

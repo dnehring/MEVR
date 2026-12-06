@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Bake shared fine detail from matched neural portraits into a packed XY normal map."""
+"""Bake shared fine detail from matched neural portraits into a game normal map."""
 
 import argparse
 import json
@@ -33,7 +33,10 @@ def shared_height(stage, neural, size, intensity):
     return blur(shared, 1), supported, agreeing, views
 
 
-def decode_xy(packed):
+def decode_normal(packed, layout):
+    if layout == 'rgb':
+        vectors = packed[:, :, :3].astype(np.float32) / 127.5 - 1
+        return vectors / np.maximum(np.linalg.norm(vectors, axis=2, keepdims=True), 1e-8)
     xy = packed[:, :, :2].astype(np.float32) / 127.5 - 1
     z = np.sqrt(np.maximum(0, 1 - np.sum(xy**2, axis=2)))
     return np.concatenate((xy, z[:, :, None]), axis=2)
@@ -51,7 +54,7 @@ def bake(args):
     with Image.open(args.normal) as image:
         normal = np.array(image.convert('RGBA'))
     if normal.shape[0] != normal.shape[1]:
-        raise ValueError('Expected a square packed XY normal map for the receiving UV atlas')
+        raise ValueError('Expected a square normal map for the receiving UV atlas')
     size = normal.shape[0]
     height, supported, agreeing, views = shared_height(args.stage, args.neural, args.grid, args.intensity)
     grid_mask = face_mask(args.grid, regions)
@@ -72,15 +75,16 @@ def bake(args):
     strength = np.minimum(slope_target / scale, 1.6 * slope_target / np.maximum(magnitude, 1e-8))
     slopes *= strength[:, :, None]
 
-    stock = decode_xy(normal)
+    stock = decode_normal(normal, args.normal_layout)
     adjusted = stock.copy()
     adjusted[:, :, :2] += slopes
     adjusted /= np.maximum(np.linalg.norm(adjusted, axis=2, keepdims=True), 1e-8)
     output = normal.copy()
     active = magnitude > 1e-8
-    output[active, :2] = np.rint((0.5 + adjusted[active, :2] * 0.5) * 255).astype(np.uint8)
-    candidate = decode_xy(output)
-    changed = np.any(output[:, :, :2] != normal[:, :, :2], axis=2)
+    channels = len(args.normal_layout)
+    output[active, :channels] = np.rint((0.5 + adjusted[active, :channels] * 0.5) * 255).astype(np.uint8)
+    candidate = decode_normal(output, args.normal_layout)
+    changed = np.any(output[:, :, :channels] != normal[:, :, :channels], axis=2)
     if not changed.any():
         raise ValueError('Fine detail was lost in packed normal quantization')
     # atan2 between unit vectors stays accurate for sub-degree changes.
@@ -95,6 +99,7 @@ def bake(args):
     receipt = dict(
         intensity_percent=args.intensity, surface_sha256=digest(args.surface), stock_sha256=digest(args.normal),
         normal_sha256=digest(baked), grid=args.grid, target_slope_angle_deg=args.angle, views=views,
+        normal_layout=args.normal_layout, preserved_alpha=bool(np.array_equal(output[:, :, 3], normal[:, :, 3])),
         source_uv_sha256={view['view']: digest(args.stage / view['view'] / 'uv.npz') for view in views},
         skin_regions=regions, eligible_uv_cells=int(region.sum()),
         supported_uv_cells=int((region & supported).sum()), agreeing_uv_cells=int((region & agreeing).sum()),
@@ -114,6 +119,7 @@ if __name__ == '__main__':
     parser.add_argument('--intensity', type=int, default=75)
     parser.add_argument('--grid', type=int, default=768)
     parser.add_argument('--angle', type=float, default=8, help='target slope angle at the 95th gradient percentile')
+    parser.add_argument('--normal-layout', choices=('xy', 'rgb'), default='xy')
     args = parser.parse_args()
     if not 0 < args.angle <= 15 or args.grid < 128:
         parser.error('choose a slope angle in (0,15] degrees and a UV grid of at least 128 pixels')

@@ -57,6 +57,11 @@ void PinRuntime() {
 
 } // namespace
 
+void AttachDesktopDevice() {
+    ME2VR::D3DCapture::InstallDisplayQueryHooks(true);
+    log::Info("halcyon le3: enabled Direct3D locking for the desktop portrait probe");
+}
+
 void Attach() {
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,

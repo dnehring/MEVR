@@ -15,6 +15,42 @@ namespace Mevr.Rig;
 
 internal static class PortraitAssets
 {
+    public static int BuildQuietLevelPreview(string[] args)
+    {
+        string output = Program.Arg(args, "--out");
+        if (args.Length < 4 || string.IsNullOrWhiteSpace(output) || Directory.Exists(output) || File.Exists(output))
+            throw new ArgumentException("portrait-quiet-preview <LE3 scene package> --out <new folder> --game LE3");
+
+        string input = args[1];
+        static bool IsLevelLive(ExportEntry entry) => !entry.IsForcedExport &&
+            entry.ClassName == "SFXSeqEvt_LevelIsLive" &&
+            entry.InstancedFullPath.StartsWith("TheWorld.PersistentLevel.", StringComparison.Ordinal);
+
+        using var package = MEPackageHandler.OpenMEPackage(input, forceLoadFromDisk: true);
+        if (package.Game != Lex.Game || package.Game != MEGame.LE3)
+            throw new InvalidOperationException("The quiet portrait preview requires an LE3 scene package");
+        var events = package.Exports.Where(IsLevelLive).ToArray();
+        if (events.Length == 0)
+            throw new InvalidOperationException("The scene has no local level-live event to disable");
+
+        Directory.CreateDirectory(output);
+        string copy = Path.Combine(output, Path.GetFileName(input));
+        foreach (var entry in events)
+        {
+            entry.WriteProperty(new BoolProperty(false, "bEnabled"));
+            entry.WriteProperty(new ArrayProperty<StructProperty>("OutputLinks"));
+        }
+        package.Save(copy);
+        using var saved = MEPackageHandler.OpenMEPackage(copy, forceLoadFromDisk: true);
+        var readback = saved.Exports.Where(IsLevelLive).ToArray();
+        if (readback.Length != events.Length || readback.Any(entry =>
+            entry.GetProperty<BoolProperty>("bEnabled")?.Value != false ||
+            entry.GetProperty<ArrayProperty<StructProperty>>("OutputLinks")?.Count != 0))
+            throw new InvalidOperationException("The quiet event settings did not persist");
+        Console.WriteLine($"{copy}: disabled {events.Length} level-live event(s) for private staging");
+        return 0;
+    }
+
     public static int BuildTocPreview(string[] args)
     {
         if (args.Length < 4 || File.Exists(args[3]))
