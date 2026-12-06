@@ -298,6 +298,7 @@ int main(int argc, char** argv) {
     fs::path output = "menu-preview";
     bool warp = false;
     bool dlss = false;
+    bool afw = false;
     fs::path assets;
     fs::path fonts;
     fs::path gameArt;
@@ -309,6 +310,8 @@ int main(int argc, char** argv) {
             warp = true;
         } else if (a == "--dlss") {
             dlss = true;
+        } else if (a == "--afw") {
+            afw = true;
         } else if (a == "--le2") {
             le2 = true;
         } else if (a == "--le3") {
@@ -466,6 +469,44 @@ int main(int argc, char** argv) {
     };
 
     rml->ProcessMouseMove(-50, -50, 0);
+    if (afw) {
+        model.SetText("section", "display");
+        model.SetNumber("le2", le2 || le3);
+        model.SetNumber("le3", le3);
+        model.SetNumber("afw_available", le2 && !le3);
+        model.SetNumber("dlss_available", 1);
+        model.SetNumber("dlss_ready", 1);
+        model.SetNumber("afw_blocked", 1);
+        frames(4);
+        auto* row = element("afw-row");
+        auto* hybrid = element("afw-enable");
+        if (!row || !hybrid || hybrid->IsVisible() || row->IsVisible() != (le2 && !le3)) return 1;
+        if (!row->IsVisible()) return 0;
+        model.SetNumber("afw_blocked", 0);
+        frames(4);
+        if (!hybrid->IsVisible()) return 1;
+        hybrid->ScrollIntoView(true);
+        hybrid->Click();
+        model.SetNumber("afw_pending", 1);
+        model.SetText("afw_next", "After restart, Hybrid Stereo: On");
+        frames(4);
+        auto* full = element("dlss-full-eye");
+        auto* restart = element("dlss-restart");
+        if (model.Get().Text("afw_mode") != "4" || !full || full->IsVisible() || !restart || !restart->IsVisible()) return 1;
+        restart->Click();
+        frames(4);
+        if (!model.Get().Flag("dlss_confirm_restart")) return 1;
+        row->ScrollIntoView(true);
+        frames(4);
+        save("afw-display");
+        auto* off = element("afw-off");
+        if (!off || !off->IsVisible()) return 1;
+        off->Click();
+        frames(4);
+        bool const disabled = model.Get().Text("afw_mode") == "0" && full->IsVisible();
+        ui.Shutdown();
+        return disabled ? 0 : 1;
+    }
     if (dlss) {
         model.SetText("section", "display");
         model.SetNumber("le2", le2 || le3);

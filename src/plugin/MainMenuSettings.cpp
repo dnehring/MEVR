@@ -49,6 +49,9 @@
 #include "mevr/BuildInfo.hpp"  // MEVR_GIT_COMMIT, About (generated: tools/cmake/BuildInfo.cmake)
 #include "mevr/Version.hpp"    // MEVR_VERSION, About (generated from CMake's project(VERSION))
 #include "core/vr/SettingsFile.hpp"
+#if defined(MEVR_WITH_HALCYON_LE2)
+#include "plugin/DepthCapture.hpp"
+#endif
 #if defined(MEVR_STEREO_NGX)
 #include "core/d3d11/StereoDlss.hpp"
 #include "plugin/DepthLayer.hpp"
@@ -300,6 +303,28 @@ void Settings::Read(menu::Values& v) {
         }
     }
     auto flag = [&](char const* key, bool value) { v.numbers[key] = value ? 1.0f : 0.0f; };
+#if defined(MEVR_WITH_HALCYON_LE2)
+    auto const& afwSession = depth_layer::CurrentSettings();
+    auto const afwMode = std::atoi(ini.Text("Stereo", "alternateFrameWarp", "0").c_str());
+    auto const nextAfw = afwMode >= 1 && afwMode <= 4 ? afwMode : 0;
+    auto const afwLabel = [](int mode) { return mode == 4 ? "Experimental Hybrid Stereo" : mode ? "AFW developer mode" : "Off"; };
+    auto afwConflict = "";
+#if defined(MEVR_STEREO_NGX)
+    auto const nextDlss = std::atoi(ini.Text("Stereo", "dlssSr", "0").c_str());
+    if (nextDlss == 1 || nextDlss == 2) afwConflict = "Set DLSS Super Resolution to Off to enable Hybrid Stereo.";
+#endif
+    if (!*afwConflict && (ini.Num("Stereo", "submitDepth", 0) || ini.Num("Stereo", "temporalJitter", 0)))
+        afwConflict = "Turn off experimental depth submission and temporal jitter in settings.ini to enable Hybrid Stereo.";
+    flag("afw_available", true);
+    flag("afw_pending", afwSession.loaded && nextAfw != afwSession.alternateFrameWarp);
+    flag("afw_blocked", *afwConflict != '\0');
+    v.texts["afw_mode"] = std::to_string(nextAfw);
+    v.texts["afw_conflict"] = afwConflict;
+    v.texts["afw_session"] = !afwSession.loaded ? "Applies at game startup."
+        : afwSession.alternateFrameWarp && (afwSession.on || afwSession.temporalJitter) ? "This session: using rendered stereo."
+        : std::string("This session: ") + afwLabel(afwSession.alternateFrameWarp);
+    v.texts["afw_next"] = std::string("After restart, Hybrid Stereo: ") + (nextAfw == 4 ? "On" : afwLabel(nextAfw));
+#endif
 #if defined(MEVR_STEREO_NGX)
     auto readDlss = [&](bool ready, int width, int height, int liveW, int liveH) {
         flag("dlss_available", true);
@@ -318,14 +343,11 @@ void Settings::Read(menu::Values& v) {
         bool const differentSize = liveW && liveH && (liveW != width || liveH != height);
         bool const pending = nextMode != session.mode || (nextMode && (nextQuality != session.quality || differentSize));
         flag("dlss_pending", pending);
-        if (!pending) dlssConfirmRestart_ = false;
-        flag("dlss_confirm_restart", dlssConfirmRestart_);
         v.texts["dlss_session"] = session.failed ? "This session: DLSS failed. Using the spatial renderer."
             : !session.mode ? "This session: Off"
             : session.producedEyes ? "Last DLSS gameplay output: " + describe(session.mode, session.quality)
             : "This session: " + describe(session.mode, session.quality) + " selected. Waiting for a reconstructed gameplay frame.";
         v.texts["dlss_next"] = "After restart: " + describe(nextMode, nextQuality) + " at " + ms::SizeText(width, height);
-        v.texts["dlss_restart_note"] = dlssRestartMsg_;
     };
 #endif
     // The top bar's Leave (ME2 and ME3, research/28 "Leave"): only while the mod says the level's way out would act here.
@@ -805,6 +827,9 @@ void Settings::Read(menu::Values& v) {
         flag("audio_overheard", on("overheard"));
         flag("audio_gun", on("gun"));
     }
+    if (!v.Flag("dlss_pending") && !v.Flag("afw_pending")) dlssConfirmRestart_ = false;
+    flag("dlss_confirm_restart", dlssConfirmRestart_);
+    v.texts["dlss_restart_note"] = dlssRestartMsg_;
 }
 
 // The Voice page (research/54 "The menu's Voice page"): the recognizer's state from the host (plugin/Voice), the microphones it
@@ -1251,6 +1276,14 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
 #endif
     } else if (key == "upscale") {
         Put("Upscale", "method", v.Text("upscale") == "fsr" ? "fsr" : "off", true);  // plugin/Upscale re-reads it within a second
+#if defined(MEVR_WITH_HALCYON_LE2)
+    } else if (key == "afw_mode") {
+        std::string const mode = v.Text(key);
+        if (mode != "0" && (mode != "4" || v.Flag("afw_blocked"))) return;
+        dlssConfirmRestart_ = false;
+        dlssRestartMsg_.clear();
+        Put("Stereo.LE2", "alternateFrameWarp", mode, true);
+#endif
 #if defined(MEVR_STEREO_NGX)
     } else if (key == "dlss_mode" || key == "dlss_quality") {
         dlssConfirmRestart_ = false;
@@ -1258,6 +1291,12 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         std::string const mode = v.Text("dlss_mode");
         std::string const tier = v.Text("dlss_quality");
         if (mode != "0" && mode != "1" && !(mode == "2" && v.Flag("dlss_foveated"))) return;
+#if defined(MEVR_WITH_HALCYON_LE2)
+        if (mode != "0" && v.Text("afw_mode") != "0") return;
+        constexpr char const* stereo = "Stereo.LE2";
+#else
+        constexpr char const* stereo = "Stereo";
+#endif
         if (mode != "0") {
             static constexpr char const* sizes[] = {"dlss-quality", "dlss-performance", "dlss-ultra", "dlss-dlaa"};
             if (tier.size() != 1 || tier[0] < '0' || tier[0] > '3' || !v.Flag("dlss_ready") ||
@@ -1265,10 +1304,10 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         } else if (key == "dlss_mode") {
             // An earlier diagnostic install also enabled standalone projection jitter and guides.
             // Clear those when returning to the spatial eye copy. SR enables both itself on startup.
-            Put("Stereo", "temporalJitter", "0", false);
-            Put("Stereo", "temporalGuides", "0", false);
+            Put(stereo, "temporalJitter", "0", false);
+            Put(stereo, "temporalGuides", "0", false);
         }
-        Put("Stereo", key == "dlss_mode" ? "dlssSr" : "dlssSrQuality", key == "dlss_mode" ? mode : tier, false);
+        Put(stereo, key == "dlss_mode" ? "dlssSr" : "dlssSrQuality", key == "dlss_mode" ? mode : tier, false);
         Flush(true);
 #endif
     } else if (key == "fsr_sharpness") {
@@ -1553,8 +1592,7 @@ void Settings::Command(std::string const& name, std::string const& argument, men
         }
     } else if (name == "manual_live") {
         if (v.Flag("manual_ready")) after_ = After::LiveAdjust;
-#if defined(MEVR_STEREO_NGX)
-    } else if (name == "dlss_restart" && v.Flag("dlss_pending")) {
+    } else if (name == "dlss_restart" && (v.Flag("dlss_pending") || v.Flag("afw_pending"))) {
         if (dlssConfirmRestart_) {
             Flush(true);
             dlssRestartMsg_ = saveFailed_ ? "Couldn't save the settings. Check write access before restarting."
@@ -1563,7 +1601,6 @@ void Settings::Command(std::string const& name, std::string const& argument, men
         dlssConfirmRestart_ = !dlssConfirmRestart_;
     } else if (name == "dlss_cancel_restart") {
         dlssConfirmRestart_ = false;
-#endif
 #if defined(MEVR_MENU_LE1)
     } else if (name == "steamvr_smoothing") {
         // Clicking a selected chip retries a failed request or restores a choice changed in SteamVR's dashboard.

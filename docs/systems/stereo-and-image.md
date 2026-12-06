@@ -92,6 +92,9 @@ How each eye is rendered and what is done to its image before it is submitted. M
 
 ## ME2 alternate frame warping experiment
 
+In ME2, open **Display → Experimental Hybrid Stereo** to choose **Hybrid** or **Off**. Hybrid requires DLSS Super Resolution
+to be off. Save before confirming the restart. The switch selects mode 4 and uses the current render resolution.
+
 `[Stereo] alternateFrameWarp = 1` enables the D3D11 prototype. It uses successive rendered stereo pairs to establish a stationary
 camera, alternates the engine-rendered eye, and reconstructs the other from the current scene colour and composed depth. The
 other eye's last real image can fill background hidden from the current eye. The prototype excludes nearby history to avoid

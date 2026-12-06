@@ -132,7 +132,8 @@ inline char const* PerGame(std::string_view section, std::string_view key, std::
     }
     if (Same(section, "Performance") || Same(section, "SystemSettings") || Same(section, "Upscale") ||
         (Same(section, "Stereo") && (Same(key, "dlssSr") || Same(key, "dlssSrQuality") ||
-                                     Same(key, "temporalJitter") || Same(key, "temporalGuides")))) {
+                                     Same(key, "temporalJitter") || Same(key, "temporalGuides") ||
+                                     Same(key, "alternateFrameWarp") || Same(key, "alternateFrameWarpGuard")))) {
         return "a performance lever: each game's own, from its measurements";
     }
     if (Same(section, "Debug")) {
