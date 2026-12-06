@@ -177,24 +177,25 @@
 			<div class="gtitle"><span>Voice orders</span><div class="gline"/></div>
 			<div class="card" data-class-installed="voice_installed">
 				<div class="ch"><div class="cn">Voice orders</div><span class="badge cyan" data-if="voice_installed">Installed</span></div>
-				<div class="ca">Moonshine Voice, llama.cpp and our fine-tuned order model</div>
-				<div class="cd">Give the squad orders by voice: hold the left grip at your left ear (the radio), speak, let go. The speech recognizer and the model run on your PC; nothing is sent anywhere.</div>
-				<div class="cm"><span><span class="k">Size</span>{{voice_size}}</span></div>
-				<div class="cm"><span><span class="k">From</span>{{voice_sources}}</span></div>
-				<div class="cm"><span><span class="k">Terms</span>{{voice_licences}}</span></div>
-				<div class="cs" data-class-warn="voice_warn">{{voice_state}}</div>
+				<div class="cd">Hold the left grip at your left ear, give a squad order, then let go. Recognition runs locally on your PC.</div>
+				<div class="cm"><span><span class="k">Sources</span>Moonshine AI, llama.cpp and MEVR (MIT and Apache-2.0)</span></div>
+				<div class="cs">{{voice_state}}</div>
 				<div class="cb">
-					<button class="btn small" data-class-disabled="busy || waiting || !voice_ready || voice_up_to_date" data-event-click="act('voice_install')"><div class="sweep"/><div class="bi i-download"/><span>{{voice_button}}</span></button>
-					<button class="btn small" data-if="voice_installed" data-class-disabled="busy" data-event-click="act('voice_check')"><div class="sweep"/><div class="bi i-check"/><span>Check</span></button>
-					<button class="btn small" data-if="voice_installed" data-class-disabled="busy || waiting" data-event-click="act('voice_remove')"><div class="sweep"/><span>Remove</span></button>
+					<button class="btn small" data-if="admin_needed" data-class-disabled="busy" data-event-click="act('admin')"><div class="sweep"/><span>Restart as admin</span></button>
+					<button class="btn small" data-if="voice_has_files" data-class-disabled="busy" data-event-click="act('voice_check')"><div class="sweep"/><div class="bi i-check"/><span>Check files</span></button>
+					<button class="btn small" data-if="voice_has_files" data-class-disabled="busy || waiting" data-event-click="act('voice_remove')"><div class="sweep"/><span>Remove all</span></button>
 				</div>
 			</div>
-			<div class="row"><div class="rl"><div class="rlab">The model tier</div><div class="rdesc">{{voice_model_text}}</div></div>
-				<button class="tog" data-class-disabled="busy" data-class-on="voice_llm" data-event-click="act('voice_toggle','llm')"><div class="knob"/></button></div>
-			<div class="row"><div class="rl"><div class="rlab">Small recognizer too</div><div class="rdesc">More accurate, slower beside the game (about 140 MB). Used with [Voice] model = small in the mod's settings.ini.</div></div>
-				<button class="tog" data-class-disabled="busy" data-class-on="voice_small" data-event-click="act('voice_toggle','small')"><div class="knob"/></button></div>
-			<div class="row"><div class="rl"><div class="rlab">Medium recognizer too</div><div class="rdesc">The most accurate and the slowest (about 270 MB). Used with [Voice] model = medium.</div></div>
-				<button class="tog" data-class-disabled="busy" data-class-on="voice_medium" data-event-click="act('voice_toggle','medium')"><div class="knob"/></button></div>
+			<div data-for="model : voice_models">
+				<div class="row"><div class="rl"><div class="rlab">{{model.name}} · {{model.status}}</div><div class="rdesc">{{model.description}}</div>
+					<div class="note" data-if="model.error != ''">{{model.error}}</div>
+					<div class="progress" data-if="model.id == voice_download"><div class="fill" data-style-width="progress + '%'"/></div></div>
+					<button class="btn small" data-if="!model.installed &amp;&amp; !model.pending" data-class-disabled="!voice_ready || (busy &amp;&amp; voice_download == '')"
+						data-event-click="act('voice_install', model.id)"><div class="sweep"/><div class="bi i-download"/><span>{{model.button}}</span></button>
+					<button class="btn small" data-if="model.installed &amp;&amp; !model.pending" data-class-disabled="busy || waiting"
+						data-event-click="act('voice_remove_model', model.id)"><div class="sweep"/><span>Remove</span></button>
+				</div>
+			</div>
 		</div>
 		<div class="row" data-if="!has_packs"><div class="lead i-info"/><div class="rl"><div class="rlab">No texture packs for {{game_name}} yet</div><div class="rdesc">The texture packs here are Mass Effect 1's: switch to it above to add them.</div></div></div>
 		<div data-if="has_packs">

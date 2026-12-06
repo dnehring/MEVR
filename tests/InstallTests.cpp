@@ -1836,6 +1836,7 @@ void TestVoice() {
     }
     voice::State st = voice::ReadState(layout);
     ICHECK(st.dll && st.Has("models-tiny") && st.Has("llm-model") && !st.Has("recognizer") && st.damaged.empty() && !st.recorded);
+    ICHECK(!st.Complete("models-tiny") && st.Complete("llm-model"));
     // Changed files: Repair's check never lists downloads (it can't put them back); the content check does, by size quickly and
     // by SHA-256 when asked.
     Write(layout.Full(tiny), "encoder BYTES");  // the same size

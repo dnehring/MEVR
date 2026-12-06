@@ -34,6 +34,12 @@ struct PackView {
     bool large = false;
 };
 
+struct VoiceModelView {
+    std::string id, name, description, status, button, error;
+    bool installed = false;
+    bool pending = false;
+};
+
 // One of the Legendary Edition's three games on the game switcher and the Install page's list (docs/trilogy-plan.md T52).
 // Only shown when more than one game is: the sequels are offered by MEVR-Setup.ini's [Setup] games (install/Game.hpp
 // OfferedGames) with their mod in the payload, or shown because they're installed already.
@@ -127,9 +133,8 @@ private:
     std::vector<install::GameId> InstallTargets() const;
     install::settings::Choices ChoicesFromModel() const;
     void UpdatePacks();
-    // The Optional content page's voice orders card (install/Voice, research/33 section 14): what's installed, the sizes,
-    // what Install would do, from the manifest (no network).
-    void UpdateVoice();
+    void UpdateVoice(bool sampleInstalled = false);
+    void StartNextVoiceDownload();
     // The moving bodies' card and the Install page's row (install/Bodies): what's built for this game, from its record.
     void UpdateBodies();
     // The Repair page's status (and repairNeeded_) from status_.needsRepair, which `reread` reads again from the files as
@@ -211,10 +216,16 @@ private:
     // What to start before the game (install/Launch runtime_start), and the in-game menu key's name on this keyboard.
     std::string launchAdvice_, menuKey_;
     std::vector<PackView> packs_;
-    // ---- Voice orders (install/Voice): the card's choices (from what's installed when the game is first read) and texts.
-    bool voiceInstalled_ = false, voiceSmall_ = false, voiceMedium_ = false, voiceLlm_ = true, voiceReady_ = false, voiceWarn_ = false;
-    bool voiceUpToDate_ = false, voiceChoicesRead_ = false;
-    std::string voiceState_, voiceSize_, voiceSources_, voiceLicences_, voiceButton_ = "Install", voiceModelText_, voiceParts_;
+    // Voice downloads use the shared Setup progress row and run one at a time for the selected game.
+    bool voiceInstalled_ = false, voiceHasFiles_ = false, voiceReady_ = false;
+    std::string voiceState_, voiceDownload_;
+    std::vector<VoiceModelView> voiceModels_{
+        {"models-tiny", "Tiny", "Fastest speech recognizer and the default in game."},
+        {"models-small", "Small", "More accurate speech recognition. Takes longer to respond."},
+        {"models-medium", "Medium", "Most accurate speech recognition. Takes the longest to respond."},
+        {"llm-model", "Fine-tuned order model", "Helps interpret squad orders that the built-in rules cannot match."},
+    };
+    std::vector<std::string> voiceQueue_;
     // ---- The moving bodies and hair (install/Bodies): the Install page's switch, the Optional content page's card.
     bool optBodies_ = true, hasRig_ = false, bodiesBuilt_ = false, bodiesWarn_ = false;
     std::array<bool, 3> optDlss_{}, hasDlss_{};

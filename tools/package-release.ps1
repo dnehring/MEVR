@@ -567,7 +567,7 @@ $ini = "; MEVR Setup's settings.`r`n[Update]`r`n; The GitHub repository whose Re
     "; Check it each time the window opens (the game's menu then says when a newer release is out); 0: only the Check button.`r`ncheckOnStart = 1`r`n" +
     "`r`n[Voice]`r`n; The voice orders' fine-tuned model (Optional content, research/33 section 14): the asset modelAsset of the release`r`n" +
     "; modelTag in [Update] repo (or modelRepo). modelUrl = https://... downloads that instead (checked against modelSha256 and`r`n" +
-    "; modelSize when given). Until the release exists the setup installs the rest and says the model isn't published yet.`r`n" +
+    "; modelSize when given). This download is separate from the speech recognizers.`r`n" +
     ";modelTag = voice-model-1`r`n;modelAsset = model.gguf`r`n" +
     "`r`n; Enhanced squadmates fetches MEVR-Squadmates-LE<n>.zip from squadmates-v2 or squadmates-v1 in [Update] repo.`r`n"
 if ($sequels.Count -gt 0) {

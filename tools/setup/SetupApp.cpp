@@ -159,8 +159,20 @@ bool App::Bind(Rml::Context* context) {
         game.RegisterMember("can_install", &GameView::can_install);
     }
     c.RegisterArray<std::vector<GameView>>();
+    if (auto voice = c.RegisterStruct<VoiceModelView>()) {
+        voice.RegisterMember("id", &VoiceModelView::id);
+        voice.RegisterMember("name", &VoiceModelView::name);
+        voice.RegisterMember("description", &VoiceModelView::description);
+        voice.RegisterMember("status", &VoiceModelView::status);
+        voice.RegisterMember("button", &VoiceModelView::button);
+        voice.RegisterMember("error", &VoiceModelView::error);
+        voice.RegisterMember("installed", &VoiceModelView::installed);
+        voice.RegisterMember("pending", &VoiceModelView::pending);
+    }
+    c.RegisterArray<std::vector<VoiceModelView>>();
     c.Bind("games", &games_);
     c.Bind("packs", &packs_);
+    c.Bind("voice_models", &voiceModels_);
     c.Bind("log_lines", &log_);
     c.Bind("report_files", &reportFiles_);
     struct Flag {
@@ -178,9 +190,8 @@ bool App::Bind(Rml::Context* context) {
              Flag{"report_snapshot", &reportSnapshot_}, Flag{"report_perf", &reportPerf_}, Flag{"report_ready", &reportReady_},
              Flag{"crash_offer", &crashOffer_}, Flag{"report_has_zip", &reportHasZip_}, Flag{"settings_pending", &settingsPending_},
              Flag{"repair_needed", &repairNeeded_}, Flag{"can_cancel", &canCancel_}, Flag{"hero_enabled", &heroEnabled_},
-             Flag{"voice_installed", &voiceInstalled_}, Flag{"voice_small", &voiceSmall_}, Flag{"voice_medium", &voiceMedium_},
-             Flag{"voice_llm", &voiceLlm_}, Flag{"voice_ready", &voiceReady_}, Flag{"voice_warn", &voiceWarn_},
-             Flag{"voice_up_to_date", &voiceUpToDate_}, Flag{"multi_game", &multiGame_}, Flag{"has_target", &hasTarget_},
+             Flag{"voice_installed", &voiceInstalled_}, Flag{"voice_has_files", &voiceHasFiles_}, Flag{"voice_ready", &voiceReady_},
+             Flag{"multi_game", &multiGame_}, Flag{"has_target", &hasTarget_},
              Flag{"has_content", &hasContent_}, Flag{"has_voice", &hasVoice_}, Flag{"has_packs", &hasPacks_},
              Flag{"opt_bodies", &optBodies_}, Flag{"has_rig", &hasRig_},
              Flag{"opt_dlss1", &optDlss_[0]}, Flag{"has_dlss1", &hasDlss_[0]},
@@ -210,9 +221,7 @@ bool App::Bind(Rml::Context* context) {
              Text{"report_redactions", &reportRedactions_}, Text{"report_headline", &reportHeadline_}, Text{"report_zip", &reportZip_},
              Text{"report_request", &reportRequest_}, Text{"hero_action", &heroAction_}, Text{"hero_button", &heroButton_},
              Text{"launch_advice", &launchAdvice_}, Text{"menu_key", &menuKey_}, Text{"first_start_text", &firstStartText_},
-             Text{"voice_state", &voiceState_}, Text{"voice_size", &voiceSize_}, Text{"voice_sources", &voiceSources_},
-             Text{"voice_licences", &voiceLicences_}, Text{"voice_button", &voiceButton_}, Text{"voice_model_text", &voiceModelText_},
-             Text{"voice_parts", &voiceParts_}, Text{"cancel_text", &cancelText_}, Text{"game_name", &gameName_},
+             Text{"voice_state", &voiceState_}, Text{"voice_download", &voiceDownload_}, Text{"cancel_text", &cancelText_}, Text{"game_name", &gameName_},
              Text{"game_short", &gameShort_}, Text{"mod_asi_text", &modAsiText_}, Text{"renderer_text", &rendererText_},
              Text{"config_dir", &configDir_}, Text{"games_text", &gamesText_}, Text{"bodies_plan", &bodiesPlan_},
              Text{"character_state", &characterState_}, Text{"character_error", &characterError_},
@@ -248,9 +257,9 @@ std::string App::StateText() const {
         packs += std::format("pack {}: {}{}\n", p.id, p.state, p.installed ? " (installed)" : "");
     }
     return std::format("page: {}\ngame: {}\ngame ok: {}\ninstalled: {}\nrequest text: {}\nwaiting: {}\nwait text: {}\nmem ready: {}\n{}"
-                       "voice: {}{}\nvoice size: {}\ncharacter textures: {}\n", page_,
+                       "voice: {}{}\ncharacter textures: {}\n", page_,
         gameOk_ ? detect::Utf8(status_.root.wstring()) : std::string("none"), gameOk_ ? 1 : 0, installed_ ? 1 : 0, requestText_, waiting_ ? 1 : 0,
-        waitText_, memReady_ ? 1 : 0, packs, voiceState_, voiceInstalled_ ? " (installed)" : "", voiceSize_, characterState_);
+        waitText_, memReady_ ? 1 : 0, packs, voiceState_, voiceInstalled_ ? " (installed)" : "", characterState_);
 }
 
 bool App::SteamGame() const {
@@ -263,7 +272,9 @@ bool App::SteamGame() const {
 void App::SetGame(fs::path const& root, std::string const& source) {
     status_ = install::ReadStatus(root, source, game_);
     characterError_.clear();
-    voiceChoicesRead_ = false;  // another game: its voice files decide the card's choices again
+    for (VoiceModelView& model : voiceModels_) {
+        model.error.clear();
+    }
     chosenRead_ = false;        // and the Install page's ticks start from what this folder has
 }
 
@@ -879,78 +890,72 @@ void App::StartFirstRun() {
     });
 }
 
-void App::UpdateVoice() {
+void App::UpdateVoice(bool sampleInstalled) {
     namespace voice = install::voice;
-    voiceSources_ = "GitHub: moonshine-ai/moonshine (v0.1.5), ggml-org/llama.cpp (b12128) and this mod's release " + std::string(voice::kModelTag) +
-        "; Hugging Face: moonshine-ai/moonshine-voice-assets";
-    voiceLicences_ = "MIT (Moonshine Voice and its models, ONNX Runtime, llama.cpp); Apache-2.0 (the order model, fine-tuned from Qwen3-0.6B)";
-    voice::Part const* modelPart = voice::Find("llm-model");
-    voiceModelText_ = std::format("Reads the loose wordings the rules aren't sure of: llama.cpp ({}) and our fine-tuned model ({}, this mod's GitHub "
-                                  "release {}). If that release isn't published yet, Install still puts in the speech recognizer and voice orders "
-                                  "work with the built-in rules; the model tier waits for the release, and Apply adds it once it's there.",
-        install::http::SizeText(voice::SizesFor({"llm-runtime"}).download), install::http::SizeText(modelPart != nullptr ? modelPart->modelSize : 0),
-        voice::kModelTag);
-    if (sample_) {
-        return;  // the preview's sample states set the rest
-    }
     bool const haveGame = gameOk_ && !status_.root.empty();
     voice::State state;
-    if (haveGame) {
+    if (sampleInstalled) {
+        state.dll = true;
+        state.parts = {"recognizer", "models-tiny"};
+        state.complete = state.parts;
+    } else if (haveGame && !sample_) {
         state = voice::ReadState(CurrentLayout());
-        if (!voiceChoicesRead_) {
-            // What's installed decides the choices the first time; the player's ticks after that.
-            voiceChoicesRead_ = true;
-            if (!state.parts.empty()) {
-                voiceSmall_ = state.Has("models-small");
-                voiceMedium_ = state.Has("models-medium");
-                voiceLlm_ = state.Has("llm-runtime") || state.Has("llm-model");
+    }
+    bool const dllOk = sample_ || state.dll || (payload_ && payload_->HasVoice());
+    voiceReady_ = haveGame && dllOk && !waiting_ && !adminNeeded_;
+    voiceHasFiles_ = !state.parts.empty();
+    bool const runtime = state.Complete("recognizer");
+    voiceInstalled_ = state.dll && runtime &&
+        (state.Complete("models-tiny") || state.Complete("models-small") || state.Complete("models-medium"));
+    voiceState_ = !haveGame ? "Find the game on the Welcome page first."
+        : !dllOk ? "The voice DLL is missing. Install or repair MEVR using Setup from the full release."
+        : adminNeeded_ ? "The game folder requires administrator access."
+        : "Choose an installed recognizer on the in-game Voice page.";
+    for (VoiceModelView& model : voiceModels_) {
+        bool const orderModel = model.id == "llm-model";
+        std::string const dependency = orderModel ? "llm-runtime" : "recognizer";
+        model.installed = state.dll && state.Complete(model.id) && state.Complete(dependency);
+        model.pending = model.id == voiceDownload_ ||
+            std::find(voiceQueue_.begin(), voiceQueue_.end(), model.id) != voiceQueue_.end();
+        std::vector<std::string> missing;
+        for (std::string const& part : {model.id, dependency}) {
+            if (!state.Complete(part)) {
+                missing.push_back(part);
             }
         }
+        model.status = model.id == voiceDownload_ ? "Downloading"
+            : model.pending ? "Queued"
+            : model.installed ? "Installed"
+            : install::http::SizeText(voice::SizesFor(missing).download) + " download";
+        model.button = model.error.empty() && !state.Has(model.id) ? "Download" : "Retry";
     }
-    voice::Choices const choices{voiceSmall_, voiceMedium_, voiceLlm_};
-    std::vector<std::string> const wanted = voice::PartsFor(choices);
-    std::vector<std::string> missing;
-    for (std::string const& id : wanted) {
-        if (!state.Has(id)) {
-            missing.push_back(id);
+}
+
+void App::StartNextVoiceDownload() {
+    if (voiceQueue_.empty()) {
+        return;
+    }
+    voiceDownload_ = std::move(voiceQueue_.front());
+    voiceQueue_.erase(voiceQueue_.begin());
+    auto const model = std::find_if(voiceModels_.begin(), voiceModels_.end(), [&](VoiceModelView const& row) { return row.id == voiceDownload_; });
+    model->error.clear();
+    UpdateVoice();
+    auto const source = install::voice::ReadModelSource(options_.exe.parent_path() / L"MEVR-Setup.ini");
+    auto error = std::make_shared<std::string>();
+    jobDone_ = [this, model, error] {
+        model->error = std::move(*error);
+        voiceDownload_.clear();
+    };
+    canCancel_ = true;
+    cancelText_ = "Cancel downloads";
+    RunJob("Starting download · " + model->name, [this, layout = CurrentLayout(), payload = payload_, part = model->id, source, error] {
+        auto const outcome = install::voice::InstallModel(layout, payload, part, source,
+            [this](install::voice::Step const& step) { Progress(step.text, step.percent); }, &cancel_);
+        if (!outcome.errors.empty()) {
+            *error = outcome.errors.front();
         }
-    }
-    bool const extra = std::any_of(state.parts.begin(), state.parts.end(),
-        [&](std::string const& id) { return std::find(wanted.begin(), wanted.end(), id) == wanted.end(); });
-    voice::Sizes const fetch = voice::SizesFor(missing);
-    voice::Sizes const disk = voice::SizesFor(wanted);
-    voiceInstalled_ = state.Has("recognizer") && state.Has("models-tiny");
-    bool const dllOk = state.dll || (payload_ && payload_->HasVoice());
-    voiceReady_ = haveGame && dllOk && !waiting_;
-    voiceUpToDate_ = voiceInstalled_ && missing.empty() && !extra && state.damaged.empty();
-    voiceWarn_ = !state.damaged.empty() || (haveGame && !dllOk);
-    voiceSize_ = std::format("{} to download, {} in the game folder", fetch.download == 0 ? std::string("nothing") : install::http::SizeText(fetch.download),
-        install::http::SizeText(disk.disk));
-    voiceParts_.clear();
-    for (std::string const& id : state.parts) {
-        if (voice::Part const* p = voice::Find(id)) {
-            voiceParts_ += (voiceParts_.empty() ? "" : ", ") + p->name;
-        }
-    }
-    voiceButton_ = !voiceInstalled_ ? "Install" : !state.damaged.empty() ? "Fetch again" : "Apply";
-    if (!haveGame) {
-        voiceState_ = "Find the game first (the Welcome page).";
-    } else if (!dllOk) {
-        voiceState_ = "This install has no MEVR-Voice.dll: install or Repair this release of the mod with the MEVR-Setup.exe from its download "
-                      "first, then add the voice files here.";
-    } else if (!state.damaged.empty()) {
-        voiceState_ = std::format("{} voice file{} missing or changed: {} downloads {} again.", state.damaged.size(),
-            state.damaged.size() == 1 ? " is" : "s are", voiceButton_, state.damaged.size() == 1 ? "it" : "them");
-    } else if (voiceUpToDate_) {
-        voiceState_ = "Installed: " + voiceParts_ + ". In game, hold the left grip at your left ear, speak, let go.";
-    } else if (voiceInstalled_ && voiceLlm_ && !state.Has("llm-model") && !extra && missing.size() <= 2) {
-        voiceState_ = "The speech recognizer is installed and voice orders work. The model tier is waiting: its release (voice-model-1) "
-                      "wasn't published yet when you installed. Apply adds it once it's there.";
-    } else if (voiceInstalled_) {
-        voiceState_ = "Installed: " + voiceParts_ + ". Apply makes it match the choices below.";
-    } else {
-        voiceState_ = "Not installed.";
-    }
+        Apply(outcome);
+    });
 }
 
 void App::UpdatePacks() {
@@ -1031,6 +1036,8 @@ void App::RunJob(std::string title, std::function<void()> job) {
     busy_ = true;
     cancel_ = false;
     log_.clear();
+    progressText_ = title;
+    progress_ = 0;
     {
         std::lock_guard const lock(jobMutex_);
         jobLog_.clear();
@@ -1108,6 +1115,7 @@ void App::Tick() {
             done();
         }
         Refresh();
+        StartNextVoiceDownload();
         changed = true;
     }
     if (changed) {
@@ -1162,6 +1170,29 @@ void App::Act(std::string const& name, std::string const& arg) {
         // orders' download.
         if (busy_ && canCancel_) {
             cancel_ = true;
+            if (!voiceDownload_.empty()) {
+                voiceQueue_.clear();
+                UpdateVoice();
+                Dirty();
+            }
+        }
+        return;
+    }
+    if (name == "voice_install") {
+        if (!hasVoice_ || !voiceReady_ || sample_ || confirmOpen_ || (busy_ && (voiceDownload_.empty() || cancel_))) {
+            return;
+        }
+        auto const model = std::find_if(voiceModels_.begin(), voiceModels_.end(), [&](VoiceModelView const& row) { return row.id == arg; });
+        if (model == voiceModels_.end() || model->installed || model->pending) {
+            return;
+        }
+        voiceQueue_.push_back(arg);
+        if (busy_) {
+            model->pending = true;
+            model->status = "Queued";
+            Dirty();
+        } else {
+            StartNextVoiceDownload();
         }
         return;
     }
@@ -1175,7 +1206,9 @@ void App::Act(std::string const& name, std::string const& arg) {
             characterError_.clear();
             launchText_.clear();
             log_.clear();
-            voiceChoicesRead_ = false;
+            for (VoiceModelView& model : voiceModels_) {
+                model.error.clear();
+            }
             Refresh();
         }
         return;
@@ -1449,53 +1482,15 @@ void App::Act(std::string const& name, std::string const& arg) {
             "Remove", true, [this, layout] {
                 RunJob("Removing the moving bodies", [this, layout] { Apply(install::bodies::Remove(layout)); });
             });
-    } else if (name == "voice_toggle") {
-        if (arg == "small") {
-            voiceSmall_ = !voiceSmall_;
-        } else if (arg == "medium") {
-            voiceMedium_ = !voiceMedium_;
-        } else if (arg == "llm") {
-            voiceLlm_ = !voiceLlm_;
-        }
-        UpdateVoice();
-        Dirty();
-    } else if (name == "voice_install") {
-        if (!voiceReady_ || !gameOk_ || waiting_) {
+    } else if (name == "voice_remove_model") {
+        if (!voiceReady_) {
             return;
         }
-        namespace voice = install::voice;
-        install::Layout const voiceLayout = CurrentLayout();
-        voice::Choices const choices{voiceSmall_, voiceMedium_, voiceLlm_};
-        voice::ModelSource const model = voice::ReadModelSource(options_.exe.parent_path() / L"MEVR-Setup.ini");
-        std::optional<install::Payload> const payload = payload_;
-        voice::State const state = voice::ReadState(voiceLayout);
-        std::vector<std::string> fetch;
-        for (std::string const& id : voice::PartsFor(choices)) {
-            if (!state.Has(id)) {
-                fetch.push_back(id);
-            }
-        }
-        auto run = [this, voiceLayout, payload, choices, model] {
-            canCancel_ = true;
-            cancelText_ = "Stop the download";
-            RunJob("Installing the voice orders", [this, voiceLayout, payload, choices, model] {
-                Apply(voice::Install(voiceLayout, payload, choices, model, [this](voice::Step const& step) { Progress(step.text, step.percent); },
-                    &cancel_));
-            });
-        };
-        voice::Sizes const sizes = voice::SizesFor(fetch);
-        if (sizes.download == 0 && state.damaged.empty()) {
-            run();  // only taking parts out, or nothing to fetch: no download to confirm
+        auto const model = std::find_if(voiceModels_.begin(), voiceModels_.end(), [&](VoiceModelView const& row) { return row.id == arg; });
+        if (model == voiceModels_.end() || !model->installed) {
             return;
         }
-        Confirm("Download the voice orders?",
-            std::format("About {} ({} on a 50 Mbit/s line) from the official releases of Moonshine Voice and llama.cpp on GitHub, Moonshine's "
-                        "models on Hugging Face and this mod's own GitHub release for the order model. Each file is checked against its "
-                        "SHA-256 and goes in the game's ASI\\voice folder, on record so Remove here or Uninstall takes it out. Everything runs "
-                        "on your PC: the microphone is only heard while you hold the radio gesture, and nothing is sent anywhere. Close the "
-                        "game first.",
-                install::http::SizeText(sizes.download), install::http::TimeText(sizes.download, 6.25e6)),
-            "Download and install", false, run);
+        RunJob("Removing " + model->name, [this, layout, part = model->id] { Apply(install::voice::RemoveModel(layout, part)); });
     } else if (name == "voice_remove") {
         if (!gameOk_ || waiting_) {
             return;
@@ -1503,7 +1498,7 @@ void App::Act(std::string const& name, std::string const& arg) {
         install::Layout const voiceLayout = CurrentLayout();
         Confirm("Remove the voice orders?",
             "Takes the downloaded voice files out of the game's ASI\\voice folder (the recognizer, its models, the model tier). The mod "
-            "keeps working without them: it logs \"voice off\" and the squad takes its orders by hand as before. Install puts them back.",
+            "keeps working and the squad takes its orders by hand. Download a recognizer to restore voice orders.",
             "Remove", true, [this, voiceLayout] {
                 RunJob("Removing the voice orders", [this, voiceLayout] { Apply(install::voice::Remove(voiceLayout)); });
             });
@@ -1772,19 +1767,6 @@ void App::Sample(std::string const& state) {
             v.file = v.id == "isl-le1" ? "Improved Static Lighting for ME1-363-1-0.7z" : "";
         }
         requestText_ = "You asked for: Improved Static Lighting for ME1.";
-        voiceInstalled_ = true;
-        voiceReady_ = true;
-        voiceSmall_ = false;
-        voiceMedium_ = false;
-        voiceLlm_ = true;
-        voiceUpToDate_ = false;
-        voiceWarn_ = false;
-        voiceButton_ = "Apply";
-        voiceParts_ = "Speech recognizer runtime, Recognizer model (tiny)";
-        voiceSize_ = std::format("{} to download, {} in the game folder", install::http::SizeText(install::voice::SizesFor({"llm-runtime", "llm-model"}).download),
-            install::http::SizeText(install::voice::SizesFor(install::voice::PartsFor({})).disk));
-        voiceState_ = "The speech recognizer is installed and voice orders work. The model tier is waiting: its release (voice-model-1) "
-                      "wasn't published yet when you installed. Apply adds it once it's there.";
     } else {
         for (PackView& v : packs_) {
             v.installed = false;
@@ -1792,16 +1774,8 @@ void App::Sample(std::string const& state) {
             v.state = "Not downloaded: open its page, download the MEM version, then choose the file.";
         }
         requestText_.clear();
-        voiceInstalled_ = false;
-        voiceReady_ = gameOk_;
-        voiceUpToDate_ = false;
-        voiceWarn_ = false;
-        voiceButton_ = "Install";
-        voiceParts_.clear();
-        voiceSize_ = std::format("{} to download, {} in the game folder", install::http::SizeText(install::voice::SizesFor(install::voice::PartsFor({})).download),
-            install::http::SizeText(install::voice::SizesFor(install::voice::PartsFor({})).disk));
-        voiceState_ = gameOk_ ? "Not installed." : "Find the game first (the Welcome page).";
     }
+    UpdateVoice(state == "content");
     if (state == "busy") {
         busy_ = true;
         progressText_ = "Installing: copied Game/ME1/Binaries/Win64/ASI/menu/main.rcss";

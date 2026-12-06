@@ -224,22 +224,17 @@ Setup fits the cockpit to the original Firewalker mission. Repair reapplies it a
 
 ## Optional content: voice orders
 
-Ordering your squad by voice (hold the left grip at your left ear, speak, let go) needs a speech recognizer and its
-models, which aren't in this download. On the setup's **Optional content** page, **Voice orders > Install** fetches them
-from their authors' own releases and puts them in `Game\ME1\Binaries\Win64\ASI\voice`:
+In MEVR Setup, open **Optional content > Voice orders** and click **Download** beside **Tiny**, **Small**, or **Medium**.
+Each model shows its download size and progress. If you click another model during a download, Setup queues it.
+Choose an installed recognizer under **Voice > Recognizer size** in game. Tiny is the default and responds fastest.
+Small and Medium improve recognition accuracy and take longer to respond.
 
-- the speech recognizer's runtime (ONNX Runtime, from Moonshine Voice's GitHub release) and its tiny English model
-  (Hugging Face), about 70 MB to download;
-- **the model tier** (on by default): llama.cpp (GitHub) and our order model, fine-tuned from Qwen3-0.6B (this mod's
-  GitHub release), about 665 MB more. It reads the wordings the built-in rules aren't sure of. Until its release is
-  published, the setup installs the rest and says so; **Apply** looks for it again later;
-- optionally the **small** or **medium** recognizer (about 140 or 270 MB), more accurate and slower; set
-  `[Voice] model = small` (or `medium`) in `ASI\LE1MEVR.ini` to use one.
+Setup downloads the shared ONNX Runtime with the first recognizer. The optional **Fine-tuned order model** is a separate
+download of about 665 MB including llama.cpp. It helps interpret squad orders that the built-in rules cannot match.
 
-Every file is checked against its SHA-256 before it goes in, and recorded, so **Remove** takes them out again and
-**Uninstall** with the mod. **Check** compares them with what was installed. Everything runs on your PC: the microphone
-is heard only while you hold the gesture, and nothing is sent anywhere. Without these files the mod works as before,
-with gesture orders.
+Setup checks the downloaded files and records them in the selected game's install manifest. Use **Retry** after a failed
+download, **Check files** to verify the installed files, or **Remove all** to remove the voice downloads for that game.
+Recognition runs locally on your PC. To give an order, hold the left grip at your left ear, speak, then let go.
 
 ## Optional content: texture packs
 
@@ -279,7 +274,7 @@ Read-only in the file's Properties, then use **Settings > Apply**.
 - **Mass Effect 2 and 3 are an alpha.** Most of Mass Effect 1's systems run on them, but they have been played much
   less, mostly on a simulated headset. Not there yet: the Hammerhead (it drives with the game's own controls), Mass
   Effect 2's hacking and bypass minigames in your hands, reloading thermal clips by hand, and placed sound. MEVR Setup
-  doesn't yet install voice orders, 3D audio or texture packs for them.
+  doesn't yet install 3D audio or texture packs for them.
 - **Mass Effect 3** has been played the least: combat in particular has barely been tried in a headset.
 - **Much of it is new.** The project started in October 2026. Many features were tried in a headset only a few times,
   and the newest (the game's screens in the room, the galaxy map, the 3D cinema screen, the vent, the fingers, the

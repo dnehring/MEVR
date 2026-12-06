@@ -69,6 +69,7 @@ struct Source {
     std::string sha256;      // "": not checked (a direct model URL without its sum)
     Archive archive = Archive::None;
     std::vector<FileSpec> files;
+    std::string mirror;
 };
 
 struct Part {
@@ -137,8 +138,10 @@ struct State {
     bool dll = false;                 // MEVR-Voice.dll is in ASI\voice (the release's install put it there)
     std::vector<std::string> parts;   // part ids with files on record
     std::vector<std::string> damaged; // files on record that are missing or another size (the quick check)
+    std::vector<std::string> complete; // parts with every required file intact by size
     bool recorded = false;            // "Voice orders" is in the manifest's packs
     bool Has(std::string_view part) const;
+    bool Complete(std::string_view part) const;
 };
 State ReadState(Layout const& layout);
 
@@ -154,8 +157,12 @@ struct Step {
 // refuses. The model not published yet is a note, not an error: the rest is installed. Refused while the game runs.
 Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Choices const& choices, ModelSource const& model,
     std::function<void(Step const&)> const& progress, std::atomic<bool> const* cancel);
+// Installs a single model and its runtime, preserving the other models.
+Outcome InstallModel(Layout const& layout, std::optional<Payload> const& payload, std::string_view part, ModelSource const& model,
+    std::function<void(Step const&)> const& progress, std::atomic<bool> const* cancel);
 // Takes every downloaded voice file out (MEVR-Voice.dll stays: it's the mod's) and the record with them.
 Outcome Remove(Layout const& layout);
+Outcome RemoveModel(Layout const& layout, std::string_view part);
 // Every voice file on record against its SHA-256 (`deep`) or its size. ok when all are as installed.
 Outcome Check(Layout const& layout, bool deep);
 

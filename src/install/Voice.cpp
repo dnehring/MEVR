@@ -20,6 +20,7 @@ namespace fs = std::filesystem;
 
 constexpr char kMoonshineUrl[] = "https://github.com/moonshine-ai/moonshine/releases/download/v0.1.5/moonshine-voice-windows-x86_64.tar.gz";
 constexpr char kModelsUrl[] = "https://huggingface.co/moonshine-ai/moonshine-voice-assets/resolve/main/model/";
+constexpr char kModelsMirror[] = "https://download.moonshine.ai/model/";
 constexpr char kLlamaUrl[] = "https://github.com/ggml-org/llama.cpp/releases/download/b12128/llama-b12128-bin-win-cpu-x64.zip";
 
 struct Pinned {
@@ -93,7 +94,9 @@ Part ModelsPart(char const* size, Pinned const (&files)[N], std::string name, st
     p.licence = "MIT (Moonshine AI)";
     for (Pinned const& f : files) {
         Source s;
-        s.url = std::string(kModelsUrl) + size + "-streaming-en/quantized_26_08_21/" + f.name;
+        std::string const path = std::string(size) + "-streaming-en/quantized_26_08_21/" + f.name;
+        s.url = kModelsUrl + path;
+        s.mirror = kModelsMirror + path;
         s.size = f.size;
         s.sha256 = f.sha256;
         s.files.push_back({"", std::string(kModelsDir) + "/" + size + "-streaming-en/" + f.name, f.size, f.sha256});
@@ -126,15 +129,15 @@ Outcome Finish(Transaction const& tx, bool ok) {
 
 Outcome Error(std::string message) {
     Outcome out;
+    out.log.push_back("error: " + message);
     out.errors.push_back(std::move(message));
     return out;
 }
 
-// A file name for the cache from a download's URL (its last segment), prefixed with the part so two parts' files
-// (every model has an encoder.ort) never meet.
-fs::path CacheFile(std::string_view partId, std::string_view url) {
-    std::string_view name = url.substr(url.rfind('/') + 1);
-    return DownloadDir() / detect::Wide(std::string(partId) + "-" + std::string(name));
+// The asset's name as shown in progress and errors.
+std::string SourceName(std::string_view url) {
+    url = url.substr(0, url.find_first_of("?#"));
+    return std::string(url.substr(url.rfind('/') + 1));
 }
 
 bool Present(Layout const& layout, FileSpec const& f) {
@@ -390,6 +393,10 @@ bool State::Has(std::string_view part) const {
     return std::find(parts.begin(), parts.end(), part) != parts.end();
 }
 
+bool State::Complete(std::string_view part) const {
+    return std::find(complete.begin(), complete.end(), part) != complete.end();
+}
+
 State ReadState(Layout const& layout) {
     State s;
     std::error_code ec;
@@ -408,6 +415,20 @@ State ReadState(Layout const& layout) {
         }
     }
     s.damaged = tx.VerifyContent(kContent, false);
+    for (Part const& part : Catalogue()) {
+        auto intact = [&](std::string const& target) {
+            std::string const path = Target(layout, target);
+            FileEntry const* entry = tx.Data().Find(path);
+            return entry != nullptr && entry->content == ContentTag(part.id) &&
+                std::find(s.damaged.begin(), s.damaged.end(), path) == s.damaged.end();
+        };
+        if (part.id == "llm-model" ? intact(kLlmModel) :
+            std::all_of(part.sources.begin(), part.sources.end(), [&](Source const& src) {
+                return std::all_of(src.files.begin(), src.files.end(), [&](FileSpec const& f) { return intact(f.target) && Present(layout, f); });
+            })) {
+            s.complete.push_back(part.id);
+        }
+    }
     s.recorded = std::any_of(tx.Data().packs.begin(), tx.Data().packs.end(), [](PackRecord const& p) { return p.id == kContent; });
     return s;
 }
@@ -452,9 +473,11 @@ struct Job {
     Source source;
 };
 
-} // namespace
+bool IsModel(std::string_view part) {
+    return part == "models-tiny" || part == "models-small" || part == "models-medium" || part == "llm-model";
+}
 
-Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Choices const& choices, ModelSource const& model,
+Outcome InstallParts(Layout const& layout, std::optional<Payload> const& payload, std::vector<std::string> wanted, bool reconcile, ModelSource const& model,
     std::function<void(Step const&)> const& progress, std::atomic<bool> const* cancel) {
     if (!layout.Game().voice) {
         return Error(std::string("This release has no voice orders for ") + layout.Game().name);
@@ -490,11 +513,13 @@ Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Cho
             return Finish(tx, false);
         }
     }
-    std::vector<std::string> wanted = PartsFor(choices);
-    // The files already in place, each against its SHA-256 (a few seconds for the model): one changed without changing its
-    // size is fetched again too, as Check found it.
+    // Check just the requested parts, including same-size changes. A second recognizer does not rehash the first one's weights.
     step("Checking the voice files already in place", 0);
-    std::vector<std::string> const damaged = tx.VerifyContent(kContent, true);
+    std::vector<std::string> damaged;
+    for (std::string const& part : wanted) {
+        auto const bad = tx.VerifyContent(ContentTag(part), true);
+        damaged.insert(damaged.end(), bad.begin(), bad.end());
+    }
     // `inVoiceDir`: a catalogue target, relative to the game's ASI\voice.
     auto intact = [&](std::string const& inVoiceDir, std::string const& part) {
         std::string const target = Target(layout, inVoiceDir);
@@ -502,17 +527,19 @@ Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Cho
         return e != nullptr && e->content == ContentTag(part) && std::find(damaged.begin(), damaged.end(), target) == damaged.end();
     };
     // The model first: if it isn't published yet, its runtime isn't worth fetching either.
+    std::vector<std::string> const chosen = wanted;
     std::optional<Source> modelSource;
+    std::string modelError;
     if (std::find(wanted.begin(), wanted.end(), "llm-model") != wanted.end()) {
         if (!intact(kLlmModel, "llm-model")) {
             step("Looking for the fine-tuned model on GitHub", 0);
             ModelLookup const found = FindModel(model);
             if (!found.source) {
-                if (!found.notPublished) {
-                    return Error(found.error);
+                if (!reconcile || !found.notPublished) {
+                    modelError = found.error;
+                } else {
+                    tx.Note(found.error + ". Install voice orders with the built-in rules and retry the order model later.");
                 }
-                tx.Note(found.error + ". The speech recognizer is installed and voice orders work with the built-in rules; the "
-                                      "model tier waits for that release (Apply, or --install-voice, adds it once it's published)");
                 std::erase(wanted, std::string("llm-model"));
                 std::erase(wanted, std::string("llm-runtime"));
             } else {
@@ -542,7 +569,11 @@ Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Cho
         total += j.source.size;
     }
     std::uint64_t done = 0;
-    fs::create_directories(DownloadDir(), ec);
+    fs::path const downloadRoot = DownloadDir();
+    if (!jobs.empty() && downloadRoot.empty()) {
+        return Error("Couldn't find the local app data folder for voice downloads");
+    }
+    fs::path const downloadDir = downloadRoot / std::to_wstring(GetCurrentProcessId());
     bool ok = true;
     for (Job const& job : jobs) {
         if (cancel != nullptr && cancel->load()) {
@@ -551,39 +582,48 @@ Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Cho
             break;
         }
         Part const* part = Find(job.part);
-        fs::path const file = CacheFile(job.part, job.source.url);
+        std::string const sourceName = SourceName(job.source.url);
+        fs::path const file = downloadDir / detect::Wide(job.part + "-" + sourceName);
         std::string const name = detect::Utf8(file.filename().wstring());
-        // A finished download from an earlier try that stopped before placing it.
-        bool cached = false;
-        if (job.source.size != 0 && fs::file_size(file, ec) == job.source.size && !ec) {
-            cached = job.source.sha256.empty() || Sha256File(file) == job.source.sha256;
-        }
-        if (!cached) {
-            std::uint64_t const before = done;
-            std::string const error = http::Download(job.source.url, file, [&](http::Progress const& p) {
-                std::uint64_t const now = before + p.received;
-                int const percent = total == 0 ? 0 : static_cast<int>(std::min<std::uint64_t>(99, now * 100 / total));
-                step(std::format("Downloading {}: {} of {}", part->name, http::SizeText(p.received),
-                         http::SizeText(p.total != 0 ? p.total : job.source.size)), percent);
-            }, cancel, http::Expect{job.source.size, job.source.sha256});
-            if (!error.empty()) {
-                tx.Fail(part->name + ": " + error);
-                ok = false;
-                break;
+        auto percentFor = [total](std::uint64_t received) {
+            return total == 0 ? 0 : static_cast<int>(std::min<std::uint64_t>(99, received * 100 / total));
+        };
+        auto report = [&](http::Progress const& p) {
+            std::uint64_t const received = done + p.received;
+            std::uint64_t const expected = job.source.size != 0 ? total : total + p.total;
+            step(std::format("Downloading {} ({}) · {}", part->name, sourceName,
+                expected == 0 ? http::SizeText(received) : http::SizeText(received) + " of " + http::SizeText(expected)), percentFor(received));
+        };
+        report({});
+        http::Expect const expected{job.source.size, job.source.sha256};
+        std::string error = http::Download(job.source.url, file, report, cancel, expected);
+        if (!error.empty() && !job.source.mirror.empty() && (cancel == nullptr || !cancel->load())) {
+            step("Trying the Moonshine download server for " + sourceName, percentFor(done));
+            std::string const mirrorError = http::Download(job.source.mirror, file, report, cancel, expected);
+            if (mirrorError.empty()) {
+                tx.Note("downloaded " + sourceName + " from the Moonshine download server");
+                error.clear();
+            } else {
+                error = "Hugging Face: " + error + ". Moonshine: " + mirrorError;
             }
+        }
+        if (!error.empty()) {
+            tx.Fail(std::format("{} ({}): {}", part->name, sourceName, error));
+            ok = false;
+            break;
         }
         done += job.source.size;
         std::string const sha = job.source.sha256.empty() ? Sha256File(file) : job.source.sha256;
-        tx.Note(std::format("{} {} ({}{})", cached ? "found the download" : "downloaded", name, http::SizeText(fs::file_size(file, ec)),
+        tx.Note(std::format("downloaded {} ({}{})", name, http::SizeText(fs::file_size(file, ec)),
             job.source.sha256.empty() ? ", no sum to check it against" : ", its SHA-256 checked"));
         if (job.source.archive == Archive::None) {
             ok = tx.PlaceIn(file, Target(layout, job.source.files.front().target), sha, ContentTag(job.part));
         } else {
-            step("Unpacking " + name, total == 0 ? 0 : static_cast<int>(std::min<std::uint64_t>(99, done * 100 / total)));
-            fs::path const dir = DownloadDir() / detect::Wide("unpack-" + job.part);
-            std::string const error = Unpack(file, dir, job.source.files, cancel);
-            if (!error.empty()) {
-                tx.Fail(error);
+            step("Unpacking " + sourceName, percentFor(done));
+            fs::path const dir = downloadDir / detect::Wide("unpack-" + job.part);
+            std::string const unpackError = Unpack(file, dir, job.source.files, cancel);
+            if (!unpackError.empty()) {
+                tx.Fail(unpackError);
                 ok = false;
                 break;
             }
@@ -616,9 +656,8 @@ Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Cho
         }
     }
     // Installed parts no longer chosen come out (the model tier unticked, a larger recognizer dropped).
-    if (ok) {
+    if (ok && reconcile && modelError.empty()) {
         State const now = ReadState(layout);
-        std::vector<std::string> const chosen = PartsFor(choices);
         for (std::string const& part : now.parts) {
             if (std::find(chosen.begin(), chosen.end(), part) == chosen.end()) {
                 Part const* p = Find(part);
@@ -627,21 +666,29 @@ Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Cho
             }
         }
     }
-    if (ok) {
+    if (ok && (modelError.empty() || reconcile)) {
         auto& list = tx.Data().packs;
         std::erase_if(list, [](PackRecord const& p) { return p.id == kContent; });
         list.push_back({kContent, kName, "download", NowIso()});
         ok = tx.Save();
-        step("Voice orders are installed", 100);
-        tx.Note("voice orders are installed: in game, hold the left grip at your left ear, speak, let go");
+        if (ok && modelError.empty()) {
+            step("Voice download complete", 100);
+            tx.Note("Selected voice files are installed.");
+        }
     }
-    // The download folders, once empty (a stopped download's part file keeps them).
-    fs::remove(DownloadDir(), ec);
-    fs::remove(DownloadDir().parent_path(), ec);
+    if (!modelError.empty()) {
+        tx.Fail(modelError);
+    }
+    // Downloads are temporary. Verified files already placed in the game can be reused by a retry.
+    if (!downloadRoot.empty()) {
+        fs::remove_all(downloadDir, ec);
+        fs::remove(downloadRoot, ec);
+        fs::remove(downloadRoot.parent_path(), ec);
+    }
     return Finish(tx, ok);
 }
 
-Outcome Remove(Layout const& layout) {
+Outcome RemoveParts(Layout const& layout, std::vector<std::string> const& parts) {
     if (!layout.Game().voice) {
         return Error(std::string("This release has no voice orders for ") + layout.Game().name);
     }
@@ -655,13 +702,42 @@ Outcome Remove(Layout const& layout) {
     if (!tx.Exists()) {
         return Error("Nothing to remove: no install record (MEVR-install.json) in the game's ASI folder");
     }
-    bool ok = tx.RemoveContent(kContent);
-    if (ok) {
+    bool ok = true;
+    for (std::string const& part : parts) {
+        ok = tx.RemoveContent(part) && ok;
+    }
+    if (ok && std::none_of(tx.Data().files.begin(), tx.Data().files.end(), [](FileEntry const& f) { return f.content.starts_with("voice/"); })) {
         std::erase_if(tx.Data().packs, [](PackRecord const& p) { return p.id == kContent; });
         ok = tx.Save();
-        tx.Note("voice orders are taken out (MEVR-Voice.dll stays with the mod: without its models the mod logs \"voice off\")");
     }
     return Finish(tx, ok);
+}
+
+} // namespace
+
+Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Choices const& choices, ModelSource const& model,
+    std::function<void(Step const&)> const& progress, std::atomic<bool> const* cancel) {
+    return InstallParts(layout, payload, PartsFor(choices), true, model, progress, cancel);
+}
+
+Outcome InstallModel(Layout const& layout, std::optional<Payload> const& payload, std::string_view part, ModelSource const& model,
+    std::function<void(Step const&)> const& progress, std::atomic<bool> const* cancel) {
+    if (!IsModel(part)) {
+        return Error("Unknown voice model");
+    }
+    return InstallParts(layout, payload, {part == "llm-model" ? "llm-runtime" : "recognizer", std::string(part)}, false, model, progress, cancel);
+}
+
+Outcome Remove(Layout const& layout) {
+    return RemoveParts(layout, {kContent});
+}
+
+Outcome RemoveModel(Layout const& layout, std::string_view part) {
+    if (!IsModel(part)) {
+        return Error("Unknown voice model");
+    }
+    return RemoveParts(layout, part == "llm-model" ? std::vector<std::string>{"voice/llm-model", "voice/llm-runtime"} :
+        std::vector<std::string>{ContentTag(part)});
 }
 
 Outcome Check(Layout const& layout, bool deep) {

@@ -608,6 +608,7 @@ VOICE_MODEL_URL = "/github.com/dnehring/MEVR/releases/download/voice-model-1/" +
 VOICE_MOONSHINE = "/github.com/moonshine-ai/moonshine/releases/download/v0.1.5/moonshine-voice-windows-x86_64.tar.gz"
 VOICE_LLAMA = "/github.com/ggml-org/llama.cpp/releases/download/b12128/llama-b12128-bin-win-cpu-x64.zip"
 VOICE_MODELS = "/huggingface.co/moonshine-ai/moonshine-voice-assets/resolve/main/model/{size}-streaming-en/quantized_26_08_21/{name}"
+VOICE_MIRROR = "/download.moonshine.ai/model/{size}-streaming-en/quantized_26_08_21/{name}"
 VOICE_FILES = ["streaming_config.json", "frontend.model.ort", "frontend.weights.ort", "encoder.ort", "adapter.ort", "cross_kv.ort",
                "decoder_kv.ort", "tokenizer.bin"]
 
@@ -666,7 +667,22 @@ def test_voice(setup, base, root, payload, local, repo, cache):
     check(rc == 0 and (voice / "MEVR-Voice.dll").exists(), "voice: Install puts the release's MEVR-Voice.dll in ASI\\voice")
     check("voice orders: not installed" in out and "MEVR-Voice.dll present" in out, "voice: the status says not installed, the DLL there")
 
-    # 1. The model isn't published yet (no such release: 404): the rest installs, said so.
+    # 1. The model lookup fails, but the recognizer still installs. One recognizer file needs the official mirror.
+    fallback = dict(size="tiny", name="streaming_config.json")
+    STATE.set(VOICE_MODELS.format(**fallback), lambda h: send(h, 503, b"temporarily unavailable"))
+    STATE.set(VOICE_MIRROR.format(**fallback), file_answer(models["tiny"] / fallback["name"]))
+    STATE.set(VOICE_TAG_API, lambda h: send(h, 503, b"temporarily unavailable"))
+    STATE.take_requests()
+    rc, out = setup.run(["--install-voice"] + voice_args, timeout=600)
+    reqs = [r[0] for r in STATE.take_requests()]
+    check(rc != 0 and "GitHub answered HTTP 503" in out, "voice: optional lookup error is reported")
+    check(VOICE_MODELS.format(**fallback) in reqs and VOICE_MIRROR.format(**fallback) in reqs and
+          "Moonshine download server" in out, "voice: falling back to the official mirror")
+    tiny = voice / "models" / "tiny-streaming-en"
+    check(all((tiny / f).is_file() for f in VOICE_FILES), "voice: optional lookup failure leaves the speech recognizer installed")
+
+    # 2. The model isn't published yet (no such release: 404): the rest installs, said so.
+    STATE.set(VOICE_TAG_API, lambda h: send(h, 404, b"not published"))
     STATE.take_requests()
     rc, out = setup.run(["--install-voice"] + voice_args, timeout=600)
     reqs = [r[0] for r in STATE.take_requests()]
@@ -674,7 +690,6 @@ def test_voice(setup, base, root, payload, local, repo, cache):
     check(VOICE_TAG_API in reqs and VOICE_LLAMA not in reqs, "voice: the model looked up first; llama.cpp not fetched without it")
     check((voice / "onnxruntime.dll").exists() and hashlib.sha256((voice / "onnxruntime.dll").read_bytes()).hexdigest() ==
           "dec964ab1ee36cc9b0ae247d13b376627992fc57dec0454354017ab8fd84f1ea", "voice: onnxruntime.dll out of Moonshine's release, checked")
-    tiny = voice / "models" / "tiny-streaming-en"
     check(all((tiny / f).read_bytes() == (models["tiny"] / f).read_bytes() for f in VOICE_FILES), "voice: the tiny models in place")
     check(not (voice / "llm").exists() and not (voice / "models" / "small-streaming-en").exists(), "voice: nothing else")
     m = read_manifest(root)
@@ -685,7 +700,7 @@ def test_voice(setup, base, root, payload, local, repo, cache):
     leftovers = list((local / "MEVR" / "downloads" / "voice").glob("*")) if (local / "MEVR" / "downloads" / "voice").exists() else []
     check(not leftovers, f"voice: the download folder emptied ({[p.name for p in leftovers]})")
 
-    # 2. A model file that isn't what Hugging Face serves (another SHA-256): refused, nothing of it placed; then right.
+    # A file with a different SHA-256 is refused. A retry reuses the other files.
     bad = VOICE_MODELS.format(size="small", name="tokenizer.bin")
     STATE.set(bad, lambda h: send(h, 200, b"x" * 249974))
     rc, out = setup.run(["--install-voice", "--voice-small"] + voice_args, timeout=600)
@@ -695,7 +710,7 @@ def test_voice(setup, base, root, payload, local, repo, cache):
     rc, out = setup.run(["--install-voice", "--voice-small"] + voice_args, timeout=600)
     check(rc == 0 and all((voice / "models" / "small-streaming-en" / f).exists() for f in VOICE_FILES), "voice: the small models after a retry")
 
-    # 3. The model published with another digest than its file's: refused; then right: llama.cpp and the model, the
+    # The model published with another digest than its file's: refused; then right: llama.cpp and the model, the
     #    small models taken out (not chosen now).
     STATE.set(VOICE_TAG_API, json_answer(200, release("0" * 64)))
     rc, out = setup.run(["--install-voice"] + voice_args, timeout=600)
@@ -709,7 +724,7 @@ def test_voice(setup, base, root, payload, local, repo, cache):
     check(not (voice / "models" / "small-streaming-en").exists() and "taking out Recognizer model (small)" in out,
           "voice: the small models taken out when no longer chosen")
 
-    # 4. Checks: by size, by SHA-256; a file changed without changing its size is fetched again.
+    # A file changed without changing its size is fetched again.
     rc, out = setup.run(["--check-voice", "--deep", "--game", root])
     check(rc == 0 and "voice files are as installed" in out, "voice: --check-voice --deep passes")
     enc = tiny / "encoder.ort"
@@ -726,7 +741,7 @@ def test_voice(setup, base, root, payload, local, repo, cache):
     check(VOICE_MODELS.format(size="tiny", name="encoder.ort") in reqs and VOICE_LLAMA not in reqs and VOICE_MODEL_URL not in reqs,
           "voice: only that file is downloaded again")
 
-    # 5. The request from the game names the voice orders; Remove; Uninstall takes the rest.
+    # The request from the game names the voice orders; Remove; Uninstall takes the rest.
     request = local / "MEVR" / "setup.request"
     request.parent.mkdir(parents=True, exist_ok=True)
     request.write_text(json.dumps({"page": "content", "packs": ["voice"], "pid": 1}), encoding="utf-8")

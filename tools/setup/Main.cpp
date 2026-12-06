@@ -879,7 +879,7 @@ int RunCli(Cli const& given) {
             int lastPercent = -1;
             report(voice::Install(layout, payload, cli.voice, model, [&](voice::Step const& step) {
                 // One line per file and per quarter of the whole.
-                std::string const head = step.text.substr(0, step.text.find(':'));
+                std::string const head = step.text.substr(0, step.text.find(" · "));
                 if (head != lastText || step.percent / 25 != lastPercent / 25) {
                     lastText = head;
                     lastPercent = step.percent;

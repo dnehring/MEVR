@@ -88,7 +88,7 @@ The two facts behind most of this list:
   confirm that `payload\voice\MEVR-Voice.dll` is in the zip and signed with the other binaries. On a fake game:
   `tools/setup/test-fake-game.ps1 -Voice` (real downloads, pins, `--check-voice --deep`, uninstall byte for byte). Once
   the model is uploaded, run it again: the order model now installs (`llm\model.gguf`, `--check-voice --deep` passes).
-  In the real game, once: Optional content > Voice orders > Install, then launch. The log shows `voice:` loading
+  In Setup, download Tiny under Optional content > Voice orders, then launch the game. The log shows `voice:` loading
   `MEVR-Voice.dll` and the tiny model, and with `[Debug] requests = 1` in `ASI\LE1MEVR.ini` (the players' build ignores
   `console.request` without it) `mevr voice wav` of a synthesized line (`tools/voice-tts-corpus.ps1`) gives
   `squad orders:` an order.
