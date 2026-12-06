@@ -68,6 +68,7 @@ std::optional<bool> gSquadFallbackOverride;  // `mevr convo squad fallback on|of
 std::optional<bool> gSquadStepUpOverride;    // `mevr convo squad stepup on|off|auto`
 std::optional<bool> gSquadOwnerClearOverride;  // `mevr convo squad ownerclear on|off|auto`
 std::optional<bool> gSquadTalkWalkOverride;    // `mevr convo squad talkwalk on|off|auto`
+std::optional<double> gTalkWalkRangeOverride;  // `mevr convo squad talkwalk range <m>|auto`: walking range for the catch-up (runs)
 bool gCircleOwnerWalksTest = false;   // the broken run: the owner walks too
 bool gCircleInWayTest = false;        // the broken run (lane CIRC1): each walk's first leg ends between the player and the owner
 bool gCircleInWayFace = false;        // ... `circle inway face` (lane RULES1): 0.35 m in front of the eyes on that line (too-close)
@@ -117,7 +118,7 @@ void ReadCircleSettings() {
     c.reach.farUnits = number(L"worldSquadTalkWalkFarM", 3.0, 1.5, 20.0) * 100.0;
     c.reach.nearUnits = number(L"worldSquadTalkWalkToM", 1.8, 1.0, 4.0) * 100.0;
     c.reach.catchUpUnits = number(L"worldSquadCatchUpM", 2.5, 1.5, 6.0) * 100.0;
-    c.reach.walkMaxUnits = c.s.maxWalkUnits;
+    c.reach.walkMaxUnits = gTalkWalkRangeOverride.value_or(c.s.maxWalkUnits);
 }
 
 bool CircleWanted() {
@@ -1361,7 +1362,7 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& p
             log::Info("conversation world: squad: {} is already beside you ({:.1f} m from its place in the formation)", name, away / 100.0);
             continue;
         }
-        if (away > 1500.0 && !stepUp && SquadTalkWalkWanted() && PartySquadmate(m)) {
+        if (away > std::min(1500.0, gCircleSettings.reach.walkMaxUnits) && !stepUp && SquadTalkWalkWanted() && PartySquadmate(m)) {
             // worldSquadTalkWalk: out of the player's sight, it is put out of his sight near him and walks to its place from there; under
             // the opening's dip straight to its place (below). In his sight it stays (nobody vanishes in view).
             ue3::Vector const to{static_cast<float>(spot.at.x), static_cast<float>(spot.at.y), gC.pin.z};
@@ -1728,6 +1729,18 @@ std::string CircleConsole(std::string const& what, std::string v) {
         rest.erase(0, rest.find_first_not_of(' '));
         if (rest == "on" || rest == "off") gSquadTalkWalkOverride = rest == "on";
         if (rest == "auto") gSquadTalkWalkOverride.reset();
+        if (rest.rfind("range", 0) == 0) {
+            // A run's lever: the walking range beyond which the catch-up reaches (the circle's worldCircleMaxWalkM otherwise)
+            std::string m = rest.substr(5);
+            m.erase(0, m.find_first_not_of(' '));
+            if (m == "auto") {
+                gTalkWalkRangeOverride.reset();
+            } else if (auto const metres = ini::Number(m)) {
+                gTalkWalkRangeOverride = std::clamp(*metres, 1.0, 50.0) * 100.0;
+            }
+            gCircleSettings.ms = 0;  // read again now
+            ReadCircleSettings();
+        }
         cw::SquadReachSettings const& rs = gCircleSettings.reach;
         return std::format("conversation world: squadmates walk in while talking (past {:.1f} m, to {:.1f} m from you) and catch up out "
                            "of your sight beyond {:.1f} m (put {:.1f} m from you): {} ({}); this scene: {} walked in, {} caught up, {} "
