@@ -478,12 +478,6 @@ public:
             last_.empty() ? std::string("none") : last_, Fixed(lastValue_));
     }
 
-private:
-    struct Track {
-        ue3::Kept object;
-        bg::CooldownTrack step;
-    };
-
     // The countdown the game decides readiness from (research/120 section 3), and the object it lives on.
     static float* Timer(ue3::Object* power, ue3::Object*& on) {
 #if defined(MEVR_GAME_LE1)
@@ -508,6 +502,12 @@ private:
         return nullptr;
 #endif
     }
+
+private:
+    struct Track {
+        ue3::Kept object;
+        bg::CooldownTrack step;
+    };
 
     Track& TrackOf(ue3::Object* object) {
         for (Track& t : tracks_) {
@@ -952,9 +952,12 @@ std::string Console(std::string_view args) {
     if (verb == "status" || verb.empty()) {
         // Each of the player's powers and whether it counts (the biotic test's inputs).
         ForEachPower(PlayerPawn(), [&](Power const& p) {
-            out += std::format("\n  power {} ({}): game discipline {}, table {}: {}", p.name, p.className,
+            ue3::Object* on = nullptr;
+            float const* const remaining = CooldownEffect::Timer(p.object, on);
+            out += std::format("\n  power {} ({}): game discipline {}, table {}: {}; cooldown {} s", p.name, p.className,
                 p.gameDiscipline ? std::to_string(*p.gameDiscipline) : std::string("unread"),
-                p.tableDiscipline ? std::to_string(*p.tableDiscipline) : std::string("none"), p.biotic ? "biotic" : "not biotic");
+                p.tableDiscipline ? std::to_string(*p.tableDiscipline) : std::string("none"), p.biotic ? "biotic" : "not biotic",
+                remaining != nullptr ? Fixed(*remaining) : std::string("unread"));
         });
     }
     return out;

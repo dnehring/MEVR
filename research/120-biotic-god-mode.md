@@ -2,7 +2,8 @@
 # 120: "I am a biotic god" mode
 
 **Status (2026-12-05):** built on ME1, ME2 and ME3 (`src/core/vr/BioticGod`, `src/game/BioticGod`). It is off by default.
-The offline tests pass. The in-game checks are listed in section 8, and what they still owe is in section 9.
+The offline tests pass. The in-game checks are listed in section 8, the measured results in section 8.1, and what they still
+owe is in section 9.
 
 ## 1. What it does
 
@@ -159,12 +160,50 @@ In the game, per game, off against on (`mevr bioticgod off|on`, `mevr bioticgod 
    - ME1: cast Barrier and look for `barrier: KF_Barrier's shield 400 -> 1200` in the log.
 5. A squadmate's power cooldown (the squad wheel, or `mevr cooldowns status` on the sequels): unchanged.
 
+### 8.1 Measured (2026-12-05, fake headset, build-trilogy, console only)
+
+**ME2** (Freedom's Progress; a Vanguard via qa-combos, then an Adept):
+- The biotic test:
+  - Counted as biotic: the Adept's Warp, Throw, Singularity, Pull, Shockwave and Slam (discipline 1), and Barrier_Player.
+  - Not counted: melee (COMBAT 3), FirstAid (TECH 2), and IncendiaryAmmo (discipline 0, table 2).
+- Aim error, with a pistol: 3 shots, each 1.25 -> 0. The shotgun's shots were also scaled to 0. With the mode off, 0 calls
+  were scaled.
+- Pellets: 8 pellets, 16 values; the last -420 -> -210. Put back on switching to the pistol, and on `off`.
+- Barrier: ShieldValue, 4 values; 0.75 -> 2.25. Restored on `off` (0 values held afterwards).
+- Cooldown (Shockwave, 6 s), about 1 s after the cast:
+  - Off: 5.03 s left.
+  - On: 0.16 s left.
+  - So it runs faster, but the reading is too coarse to confirm 4x exactly. The cast-to-reading time is not pinned (the cast's
+    animation and the console's latency fall inside it), and the mod never writes the timer except through the step (its
+    unit test is exact).
+- With `mevr cooldowns off` (shared cooldowns), the timer was not sped up (5.05 s of 6 s), as designed.
+- Squadmate: unmeasured. It is unchanged by construction, since only the player's power manager is iterated.
+
+**ME3** (Biop_SPDish; an Adept via qa-combos):
+- The biotic test: Throw, Pull, Singularity and Warp count (discipline 1); Unity (COMBAT 3) doesn't.
+- Pellets (Katana): 8 pellets, 16 values; -128 -> -64. Put back on switching to the pistol (0 values held).
+- Unmeasured:
+  - Cooldown: no cast landed in this level. cooldowns.ps1 failed with the mode off as well, so the level, not the mode, is at
+    fault.
+  - Aim error: StartFire gave 0 aim calls.
+  - Barrier: no Barrier on the class.
+
+**ME1** (UNC20; a Soldier save with Throw and Barrier granted by qa-combos):
+- The biotic test: TK_Throw and KF_Barrier count (discipline 1); TC_TakeDown, AT_Immunity and FT_Adrenaline (COMBAT 3), and
+  MD_Heal and AR_ShieldBoost (TECH 2), don't.
+- `m_eDiscipline` is filled at runtime, which answers the open question below.
+- Unmeasured:
+  - Cooldown and Barrier: the granted powers were not on the hand's wheel (roster: Biotics, Overkill, No power), so nothing
+    was cast.
+  - Aim error and pellets: 0 calls and 0 pellets with `mevr weapon pistol|shotgun`; the save's squad probably carries
+    neither weapon.
+
 ## 9. Open questions
 
 - **ME1 `Stats`:** the `pellets:` log names the object the shotgun fires with. Check in game whether it is an instance
   (`SFXWeaponStats_...`) or shared (a `Default__` object). A shared object would narrow the same make of shotgun in a
   squadmate's hands too.
-- **ME1's `m_eDiscipline`:** if it is empty at runtime, the table decides; `status` shows which one did.
+- **ME1's `m_eDiscipline`:** filled at runtime (section 8.1). The table decides only where it reads 0.
 - **ME2's per-name global cooldown:** `BioPower::GetCooldownRemaining` takes at least the world BioPowerManager's per-name
   global cooldown, which the mode does not speed. If an ME2 power isn't ready at a quarter of the time, that is the reason.
 - **Owner questions:**
