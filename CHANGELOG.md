@@ -9,6 +9,14 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## 0.5.1 (2026-12-05)
 
+- **Mass Effect 3 melee: the strike lands as you swing.** Punching with your weapon away now hits at once from your arm
+  instead of playing the heavy melee's lunge, and so does the melee with a gun drawn. Vanguards and Adepts see their biotics on
+  the fist; the other classes draw an orange omni-blade out of the omni-tool past the fist, with the game's own omni-blade
+  sounds. A strike that lands thumps the striking hand. `[Throwables] meleeInstant = 0` brings back the game's lunge,
+  `meleeHandLook = 0` the bare fist.
+- **New, off by default: the squad's idle looks.** With `[Squad] idleGaze = 1` (or `mevr gaze on`), squadmates at ease glance
+  about: at you, at each other, round the room, and look back when you look at one of them. It doesn't work in Mass Effect 2 yet.
+
 - **MEVR Setup checks for updates when it opens, and the game's menu tells you when one is out.** Setup used to look for a
   newer release only when you pressed Check on its Welcome page. It now asks GitHub each time it opens and offers Download
   and install right there. The in-game menu shows "MEVR x.y.z is out: quit the game and open MEVR Setup to update" (on the
