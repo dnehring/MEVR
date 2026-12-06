@@ -1,0 +1,108 @@
+---
+SPDX-License-Identifier: MIT
+
+diff --git a/src/core/d3d11/AlternateEyeWarp.hpp b/src/core/d3d11/AlternateEyeWarp.hpp
+--- a/src/core/d3d11/AlternateEyeWarp.hpp
++++ b/src/core/d3d11/AlternateEyeWarp.hpp
+@@ -41,7 +41,9 @@
+     float foregroundClear;
+     uint haveHistory;
+     float protectedRange, nativeClear;
+-    float2 padding;
++    uint reprojectHistory;
++    float padding;
++    row_major float4x4 destinationToHistory, historyToDestination;
+ };
+ Texture2D<float4> colour : register(t0);
+ Texture2D<float> world : register(t1);
+@@ -142,12 +144,32 @@
+     // Only background may fill a hole from history. The current eye must not see past it.
+     if (haveHistory) {
+         float d = historyDepth[p];
++        int2 historyPixel = p;
++        if (reprojectHistory) {
++            // Start at background depth. Two gathers refine the destination-to-history mapping.
++            float estimate = DeviceDepth(destinationA, destinationA, destinationB);
++            d = -1;
++            [unroll] for (int iteration = 0; iteration < 2; ++iteration) {
++                float4 old = mul(Clip(p, estimate), destinationToHistory);
++                if (!(old.w > 0.000001)) break;
++                int2 q = int2(floor(Pixel(old)));
++                if (!Inside(q) || historyDepth[q] < 0) break;
++                float4 now = mul(Clip(q, historyDepth[q]), historyToDestination);
++                if (!(now.w > 0.000001)) break;
++                estimate = now.z / now.w;
++                if (all(abs(Pixel(now) - (float2(p) + 0.5)) <= 0.75)) {
++                    historyPixel = q;
++                    d = estimate;
++                    break;
++                }
++            }
++        }
+         float4 src = mul(Clip(p, d), destinationToSource);
+         if (d >= 0 && Distance(d, destinationA, destinationB) > 100 && src.w > 0.000001) {
+             int2 q = int2(floor(Pixel(src)));
+             float expected = Distance(src.z / src.w, sourceA, sourceB);
+             if (!Inside(q) || Distance(CurrentDepth(q), sourceA, sourceB) < expected * 0.97) {
+-                result[p] = historyColour[p];
++                result[p] = historyColour[historyPixel];
+                 return;
+             }
+         }
+@@ -178,7 +200,7 @@
+     // Render-thread only. Only actual engine color/depth is saved in history.
+     ID3D11Texture2D* Run(ID3D11DeviceContext* context, ID3D11Texture2D* fresh, Depth const& depth,
+                          Camera const& source, Camera const& destination, int eye, bool contiguous,
+-                         NearLayer const* nearLayer = nullptr) {
++                         NearLayer const* nearLayer = nullptr, bool reprojectHistory = false) {
+         using namespace DirectX;
+         D3D11_TEXTURE2D_DESC desc{};
+         fresh->GetDesc(&desc);
+@@ -207,6 +229,19 @@
+         params.destinationB = destination.b;
+         params.foregroundClear = depth.clear;
+         params.haveHistory = contiguous && valid_[1 - eye] ? 1u : 0u;
++        if (reprojectHistory && params.haveHistory) {
++            auto const& old = historyCamera_[1-eye].view;
++            auto const& historic = old.preViewTranslation;
++            XMMATRIX const previous = Matrix(old);
++            XMVECTOR det;
++            XMMATRIX const inversePrevious = XMMatrixInverse(&det, previous);
++            if (!std::isfinite(XMVectorGetX(det)) || std::abs(XMVectorGetX(det)) < 1e-8f) return nullptr;
++            XMMATRIX const toPrevious = XMMatrixTranslation(historic[0]-to[0], historic[1]-to[1], historic[2]-to[2]);
++            XMMATRIX const fromPrevious = XMMatrixTranslation(to[0]-historic[0], to[1]-historic[1], to[2]-historic[2]);
++            XMStoreFloat4x4(&params.destinationToHistory, inverseB * toPrevious * previous);
++            XMStoreFloat4x4(&params.historyToDestination, inversePrevious * fromPrevious * b);
++            params.reprojectHistory = 1;
++        }
+         if (nearLayer) {
+             params.protectedRange = nearLayer->range;
+             params.nativeClear = nearLayer->depth.clear;
+@@ -235,6 +270,7 @@
+         context->CSSetShaderResources(5, 1, &inputs[5]);
+         context->CSSetShader(resolve_.Get(), nullptr, 0);
+         context->Dispatch((desc.Width + 7) / 8, (desc.Height + 7) / 8, 1);
++        historyCamera_[eye] = source;
+         valid_[eye] = true;
+         return result_.texture.Get();
+     }
+@@ -248,7 +284,10 @@
+         UINT width, height;
+         float sourceA, sourceB, destinationA, destinationB, foregroundClear;
+         UINT haveHistory;
+-        float protectedRange, nativeClear, padding[2];
++        float protectedRange, nativeClear;
++        UINT reprojectHistory;
++        float padding;
++        DirectX::XMFLOAT4X4 destinationToHistory, historyToDestination;
+     };
+     static_assert(sizeof(Parameters) % 16 == 0);
+
+@@ -345,6 +384,7 @@
+     ComPtr<ID3D11Buffer> constants_;
+     ComPtr<ID3D11ComputeShader> project_, resolve_;
+     Texture colour_[2], depth_[2], projected_, result_, near_;
++    Camera historyCamera_[2]{};
+     bool valid_[2]{};
+     UINT width_{}, height_{};
+ };

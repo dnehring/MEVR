@@ -1,0 +1,105 @@
+---
+SPDX-License-Identifier: MIT
+
+diff --git a/src/core/d3d11/AlternateEyeWarp.hpp b/src/core/d3d11/AlternateEyeWarp.hpp
+--- a/src/core/d3d11/AlternateEyeWarp.hpp
++++ b/src/core/d3d11/AlternateEyeWarp.hpp
+@@ -190,6 +190,10 @@
+     result[p] = background;
+ }
+ )hlsl";
++
++#ifdef MEVR_AFW_PRECOMPILED
++#include "AfwShaderBytes.hpp"
++#endif
+
+ class Warp {
+ public:
+@@ -359,12 +363,19 @@
+     }
+
+     bool Compile(char const* entry, ComPtr<ID3D11ComputeShader>& shader) {
++#ifdef MEVR_AFW_PRECOMPILED
++        bool const project = std::strcmp(entry, "Project") == 0;
++        auto const* bytes = project ? kAfwProject : kAfwResolve;
++        auto const size = project ? sizeof(kAfwProject) : sizeof(kAfwResolve);
++        return SUCCEEDED(device_->CreateComputeShader(bytes, size, nullptr, &shader));
++#else
+         ComPtr<ID3DBlob> code, errors;
+         HRESULT const hr = D3DCompile(kWarpShader, sizeof(kWarpShader) - 1, "AlternateEyeWarp", nullptr, nullptr,
+                                       entry, "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+         if (FAILED(hr) && errors) OutputDebugStringA(static_cast<char const*>(errors->GetBufferPointer()));
+         return SUCCEEDED(hr) && SUCCEEDED(device_->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(),
+                                                                        nullptr, &shader));
++#endif
+     }
+
+     bool Create(D3D11_TEXTURE2D_DESC const& size, DXGI_FORMAT format, bool read, bool write, Texture& target) {
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -295,6 +295,23 @@
+ )
+ target_include_directories(halcyon-le2 PRIVATE src third_party/minhook/src/hde)  # MEVR seams and the finders' disassembler
+ set_property(SOURCE ${HALCYON_LE2_DIR}/me2_xr.cpp APPEND PROPERTY COMPILE_OPTIONS /std:c++20)  # shared depth capture types
++
++# Build the two AFW compute shaders before the renderer can enter gameplay.
++add_executable(mevr-bake-afw-shaders tools/bake-afw-shaders.cpp)
++target_compile_features(mevr-bake-afw-shaders PRIVATE cxx_std_20)
++target_include_directories(mevr-bake-afw-shaders PRIVATE src)
++target_compile_definitions(mevr-bake-afw-shaders PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
++target_link_libraries(mevr-bake-afw-shaders PRIVATE d3dcompiler)
++set(afw_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/afw/$<CONFIG>")
++add_custom_command(
++    OUTPUT "${afw_shader_dir}/AfwShaderBytes.hpp"
++    COMMAND mevr-bake-afw-shaders "${afw_shader_dir}/AfwShaderBytes.hpp"
++    DEPENDS mevr-bake-afw-shaders "${CMAKE_CURRENT_SOURCE_DIR}/src/core/d3d11/AlternateEyeWarp.hpp"
++    VERBATIM)
++add_custom_target(mevr-afw-shaders DEPENDS "${afw_shader_dir}/AfwShaderBytes.hpp")
++add_dependencies(halcyon-le2 mevr-afw-shaders)
++target_include_directories(halcyon-le2 PRIVATE "${afw_shader_dir}")
++target_compile_definitions(halcyon-le2 PRIVATE MEVR_AFW_PRECOMPILED)
+ # Upstream's settings (MELE2VR.vcxproj): C++17, Unicode, its defines. MEVR_ASI selects our changes.
+ set_target_properties(halcyon-le2 PROPERTIES CXX_STANDARD 17)
+ target_compile_definitions(halcyon-le2 PRIVATE WIN32 _WINDOWS UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS
+diff --git a/tools/bake-afw-shaders.cpp b/tools/bake-afw-shaders.cpp
+new file mode 100644
+--- /dev/null
++++ b/tools/bake-afw-shaders.cpp
+@@ -0,0 +1,36 @@
++#include "core/d3d11/AlternateEyeWarp.hpp"
++#include <cstdio>
++#include <filesystem>
++#include <fstream>
++#include <string_view>
++
++int main(int argc, char** argv) {
++    if (argc != 2) return 1;
++    namespace afw = mevr::d3d11::alternate_eye;
++    std::filesystem::path target(argv[1]);
++    std::filesystem::create_directories(target.parent_path());
++    auto temp = target;
++    temp += ".tmp";
++    std::ofstream out(temp, std::ios::trunc);
++    out << "// Generated from kWarpShader.\n#pragma once\n";
++    for (auto entry : {"Project", "Resolve"}) {
++        Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
++        auto hr = D3DCompile(afw::kWarpShader, sizeof(afw::kWarpShader) - 1, "AlternateEyeWarp", nullptr,
++                             nullptr, entry, "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
++        if (FAILED(hr)) {
++            if (errors) std::fwrite(errors->GetBufferPointer(), 1, errors->GetBufferSize(), stderr);
++            return 2;
++        }
++        auto bytes = static_cast<unsigned char const*>(code->GetBufferPointer());
++        out << "inline constexpr unsigned char kAfw" << entry << "[] = {";
++        for (std::size_t i = 0; i < code->GetBufferSize(); ++i) {
++            if (i % 24 == 0) out << '\n';
++            out << static_cast<unsigned>(bytes[i]) << ',';
++        }
++        out << "\n};\n";
++    }
++    out.close();
++    if (!out) return 3;
++    std::filesystem::rename(temp, target);
++    return 0;
++}
