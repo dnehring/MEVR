@@ -303,6 +303,10 @@ void Release(char const* why) {
             ++back;
         }
     }
+    // A matinee that stops puts back the light its people had when it began (its saved actor state): for someone who came into
+    // the scene in a director's light, that light again, the same tick the scene ends (the block's ME2 stretch, 2026-12-06: Tali
+    // at the end of her return's moment, rim 8 as at its start, until the next conversation's hold settled her). Settle them now.
+    if (ue3::runtime::Up()) Keep({}, why);
     log::Info("scene lighting: {}: {} lighting tracks on again ({} gone with their level); {} people a track lit this session, "
               "{} writes of the level's light in the hold; they keep it on foot", why, back, gone, gTouched.size(), gWrites);
     gOff.clear();
