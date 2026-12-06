@@ -8482,13 +8482,15 @@ std::string WriteStance(std::string const& tag) {
                              LineOfSight(tracer, eyes, head->at);
         people += std::format("{}\n  {{\"name\": \"{}\", \"id\": \"{}\", \"at\": {}, \"yaw\": {:.0f}, \"head\": {}, \"start\": {}, "
                               "\"role\": \"{}\", \"owner\": {}, \"squad\": {}, \"shepard\": {}, \"hidden\": {}, \"walks\": {}, "
-                              "\"walk\": {}, \"held\": {}, \"looksAt\": \"{}\", \"face\": {}, \"gameLook\": {}, \"inSight\": {}, \"drawnAgoS\": {}}}",
+                              "\"walk\": {}, \"held\": {}, \"looksAt\": \"{}\", \"face\": {}, \"gameLook\": {}, \"inSight\": {}, \"drawnAgoS\": {}, "
+                              "\"light\": {}}}",
             people.empty() ? "" : ",", JsonText(DisplayName(t.actor)), JsonText(t.name), P3(V(*at)), YawDeg(*rot),
             head ? P3(head->at) : std::string("null"), P3(t.start), role, t.actor == owner ? "true" : "false", squad ? "true" : "false",
             isShepard ? "true" : "false", gActorHidden.ReadBool(t.actor).value_or(false) ? "true" : "false",
             walker ? "true" : "false", walk, hold,
             st != gStay.end() && st->lookOurs != nullptr ? JsonText(DisplayName(st->lookOurs)) : std::string(), heading, gameLook,
-            inSight ? "true" : "false", drawnAgo ? std::format("{:.2f}", std::min(*drawnAgo, 600.0)) : std::string("null"));
+            inSight ? "true" : "false", drawnAgo ? std::format("{:.2f}", std::min(*drawnAgo, 600.0)) : std::string("null"),
+            scene_lighting::LightJson(t.actor));  // the judge's `relit` (ME1 has no director's track: what relights them, measured)
         if (!isShepard && Dist(V(*at), player) < 1500.0) {
             sum = sum + V(*at);
             ++counted;
