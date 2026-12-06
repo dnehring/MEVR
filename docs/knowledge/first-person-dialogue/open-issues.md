@@ -124,7 +124,12 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     and falling where he stands, Miranda facing -42 deg at the shot line (the bearing to Wilson -34). Keeping the party's
     squadmates too regressed this scene and Tali's introduction in the scene check (in-a-line, speaker-hidden, vanished-in-view),
     so it was narrowed to the lent ones. Left: the stage's later re-staging onto the door's node (1.27 m) is still dropped by
-    stage once and the stay rule, so he stands 1.5 m from Miranda at his opening mark rather than on the door's node.
+    stage once and the stay rule, so he stands 1.5 m from Miranda at his opening mark rather than on the door's node. **Open:
+    `pose-jump` on Wilson at 9.4-10.4 s** (2 of 2 plays since 56b1c7de, not in the baseline): 5 pose jumps of 9-14 cm (head),
+    none of place or facing, while his body stays at its mark, his head goes down to the floor, and he is out of the player's
+    sight (`inSight` false). It is likely his fall at Miranda's shot (in the old staging he fell mid-walk), but no frame pair or
+    animation name shows it yet: a snapshot pair at the shot settles whether it is the game's hit reaction (then into the
+    baseline) or a snap of ours.
 12. **Faces after the owed-look rule (2026-12-04).** `face-off-you` was the commonest finding in the ledger (ME1 11 scenes, ME2
     and ME3 7 each). Re-judged with only the looks owed to the player (`cw::LookOwedToPlayer`, `cw::AddressesAnother`) and 5 s of
     gaze aversion, the records since 2026-12-03 keep five: (a) `nor10_oculon_approach` BioPawn_2 never turned toward the player

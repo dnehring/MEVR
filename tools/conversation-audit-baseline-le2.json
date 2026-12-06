@@ -118,13 +118,11 @@
    "atYou": 10,
    "findingPlays": {
     "authored-motion": 2,
-    "face-slow": 2,
-    "pose-jump": 2
+    "face-slow": 2
    },
    "findings": [
     "authored-motion",
-    "face-slow",
-    "pose-jump"
+    "face-slow"
    ],
    "gapP90M": 0.13,
    "handsOffMaxM": 0.09,
