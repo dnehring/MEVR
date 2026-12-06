@@ -34,7 +34,18 @@ Outcome: **0 scenes made playable by the mod** in 12.6 hours; 32 commits, most o
 - The large gap left is not quality: 265 sequel scenes on the 3D screen by the presence table and ME3's 39% of scene time on the
   screen (546 cutscenes with no track for Shepard). Both are gated on reaching scenes in their place in the game (section 5).
 
-So this block goes to **depth on the scenes that can be reached**: the hard faults, then composition by class, then the walk-in.
+- **The widest fault is one the judge has no rule for: people relit.** The owner, 2026-12-06: when a dialogue starts after an
+  earlier camera-framed scene, each of the squad and the NPCs stands in custom lighting, "incredibly distracting"; the level's own
+  ambient light should be what lights them. The mod's own log agrees (`X's light:` lines, `game/SceneLighting` Watch, 47 ME2
+  scenes kept from 12-04/05): **46 of 47 scenes have someone in custom light** (109 of 216 person-states: a rim light 109, a
+  tinted fill 87, a tinted key 68, a rim aimed from the director's camera 33; the player's own body 24). Examples at a
+  conversation's first tick: Wilson key (2.0, 1.5, 0.0) and a 5x rim, locked; Tali's fill (0.4, 0.2, 0.1) and an 8x rim from the
+  camera. The fix of 12-03 (`scene_lighting::Hold`) stops new keys and writes back "the light from before the key", and that
+  light is the leftover of the earlier scene: its log says `0 people's light from before kept (0 writes)`. ME1 and ME3 have no
+  `light:` line in any kept log: unmeasured.
+
+So this block goes to **depth on the scenes that can be reached**: the lighting first (the widest), the hard faults, composition
+by class, then the walk-in.
 
 ## 3. Roadblocks I expect
 
@@ -51,23 +62,55 @@ So this block goes to **depth on the scenes that can be reached**: the hard faul
 | R9 | I drift into the runner again, or onto one stubborn class. | High | Runner files past 10% of booked minutes; a class past 2 h | The ledger stops it (phase 0); park and take the next class. |
 | R10 | The first mod rebuild between scenes fails (`-Follow` has only shown "current" and "deferred" there). | Medium | `BUILD failed` in a sweep | Builds at stretch boundaries only. |
 | R11 | The owner's decisions stay open, so the installed game does not change. | Medium | No answer by the report | The report lists each with its sheet; nothing is switched on without a yes. |
+| R12 | Lighting: the game writes the light again natively each tick (the cinematic state of `BioDynamicLightEnvironmentComponent` is native and unread), so a written value does not hold. | Medium | The log shows the same person's light written every tick, or the eye sheet unchanged with the numbers neutral | Write each tick while it differs (the module already does); if the picture still differs, 30 minutes of Ghidra on the component's tick, then parked with what was read. |
+| R13 | Lighting: in a dark set the director's key light is what makes a face readable; in ambient light the person is too dark. | Medium | A person's face region in the eye sheet below a luminance floor (set from the same person on foot in a lit room) | Reported per scene with its sheet; no relighting of our own without the owner's yes. |
+| R14 | Lighting: ME3's key adds a real light rig (`SFXLightRig`, 4,789 of them), and ME1 has no lighting track at all (its relighting is native). One rule may not cover three games. | High for ME3, unknown for ME1 | ME3: neutral numbers and a lit rig still in the sheet; ME1: the measurement shows custom light with no track to switch off | ME2 first (measured), then each game by its own measurement; a game not covered is reported as open, with its numbers. |
 
 ## 4. The plan (16 hours; section 6 extends it to 24)
 
 Measured per game by distinct scene, from the stance records: **playable** (the owner's metric) and **clean** (playable, and a
 play with no face-off-you, in-a-line, too-close or speaker-behind). Baseline: playable 66 of 72, clean 60 of 72.
-Target: the 6 unplayable scenes each fixed or explained by a rule; each composition class at most half its scenes (11, 9, 8, 4 to
-5, 4, 4, 2); no ME1 regression.
+Target: no person in custom light in a scene held in the world on ME2 (46 of 47 scenes to 0), ME1 and ME3 measured and fixed or
+reported open; the 6 unplayable scenes each fixed or explained by a rule; each composition class at most half its scenes (11, 9,
+8, 4 to 5, 4, 4, 2); no ME1 regression.
 
 | Phase | Hours | Game time | What | Stop rule |
 |---|---|---|---|---|
 | 0. Baseline and the audit's repairs | 1.0 | none | In this order: (1) `tools/scene-scoreboard.py` and the baseline numbers (playable, clean and class counts by distinct scene, per game; the ledger's tick prints them); (2) the ledger books minutes by the files a problem's commits touch (runner, mod, judge) and calls a stop at the runner's 10% and at a class's 2 h; (3) `scene-sweep.ps1` refuses to take the lock when this session's ledger has no open problem (in the sweep's own script, keyed on `scratch\session-ledger\current.txt`: not in `tools/hooks/rules.json`, which every session's runs go through); (4) ctest `mevr-ps1-parse`. | 1 h hard: what of (2) to (4) is not done then is dropped, not resumed. |
 | 1. The decision pack | 1.0 | 1 stretch | Eye sheets for the four waiting decisions (the provisional base on and off in a first scene, Tali's return at the moment's end, the vantage marker and its walk, a presence scene overheard), each with its numbers and options; sent to the owner, not waited for. | One stretch. |
-| 2. Hard faults | 2.5 | 2 stretches | The five rules that make 6 scenes unplayable, a class at a time: sorted from the records and one eye sheet into real, artifact, already fixed; a real one fixed by a rule with a unit test; its scenes replayed. | 45 min a class; an unreachable scene is parked after one try. |
-| 3. Composition | 6.0 | 6 stretches | face-off-you, in-a-line, too-close (speaker-behind if time), 2 h each: (1) 30 min offline: for each scene of the class, who, by how much, when, and whether the mod or the scene put them there; (2) the gate: a fix only if at least half the scenes share a cause of ours; else R1; (3) the rule in `core/vr` with a test fed the recorded places; (4) A/B on ME1 (the class's scenes and 10 others, 3 plays), then on the sequels' scenes; (5) by distinct scene, an eye sheet for each fixed scene. | 2 h a class, one resume. |
-| 4. The walk-in | 2.5 | 2 stretches | First a count from the logs of every reached scene: walk-in openings that ended in the world, were cut, or walked on the spot. Then the largest failing class by rule. The vantage's option C (reach relaxed) measured in runs only, for the owner's decision. | Two still ticks. |
-| 5. The gate and the report | 1.5 | 2 stretches | ME1's audit set and the sequels' baselines (`scene-check.ps1`), the three build trees and the tests; `research/120`; headset-checklist lines; the decisions with their sheets. | Fixed. |
-| Reserve | 1.5 | | Refused locks, a crash, a failed build. | |
+| 2. Lighting: the level's own light on everyone | 2.5 | 3 stretches | The steps of section 4a. | 2.5 h, one resume; a game not covered is reported open. |
+| 3. Hard faults | 2.5 | 2 stretches | The five rules that make 6 scenes unplayable, a class at a time: sorted from the records and one eye sheet into real, artifact, already fixed; a real one fixed by a rule with a unit test; its scenes replayed. | 45 min a class; an unreachable scene is parked after one try. |
+| 4. Composition | 5.0 | 5 stretches | face-off-you, in-a-line, too-close (speaker-behind in the extension), 100 min each: (1) 30 min offline: for each scene of the class, who, by how much, when, and whether the mod or the scene put them there; (2) the gate: a fix only if at least half the scenes share a cause of ours; else R1; (3) the rule in `core/vr` with a test fed the recorded places; (4) A/B on ME1 (the class's scenes and 10 others, 3 plays), then on the sequels' scenes; (5) by distinct scene, an eye sheet for each fixed scene. | 100 min a class, one resume. |
+| 5. The walk-in | 1.5 | 1 stretch | A count from the logs of every reached scene: walk-in openings that ended in the world, were cut, or walked on the spot; the vantage's option C (reach relaxed) measured in runs only, for the owner's decision. A fix of the largest failing class moves to the extension. | Two still ticks. |
+| 6. The gate and the report | 1.5 | 2 stretches | ME1's audit set and the sequels' baselines (`scene-check.ps1`), the three build trees and the tests; `research/120`; headset-checklist lines; the decisions with their sheets. | Fixed. |
+| Reserve | 1.0 | | Refused locks, a crash, a failed build. | |
+
+### 4a. Phase 2: lighting (the owner's ask, 2026-12-06)
+
+The rule: **while a scene is held in the world, every person the player can see (the speakers, the squad, bystanders, the
+player's own body) is lit by the level's light alone**: no director's key, fill or rim, on any game. Scenes on the 3D screen keep
+the director's lighting (they are seen through his camera). It is the existing rule (`[Cinematics] worldLighting = 0`, the owner's
+reports of 11-29 and 12-02) made to work, so it lands on.
+
+1. **Measure first (30 min, 1 stretch).** `Watch` on every game and in moments too, not only conversations: find why ME3 and ME1
+   log no `light:` line (ME3: `SequelConversationWorld.cpp:4342` is reached only for a placed conversation; ME1:
+   `ConversationWorld.cpp:9771`). One stretch a game on scenes that start (ME2 Lazarus and Freedom's Progress, ME1 three of the
+   audit set, ME3 the Citadel fixture's), with the same person's light logged on foot before the scene: the neutral reference.
+   Expected neutral, from Miranda and Jacob untouched: key (1, 1, 1), fill (1, 1, 1), rim 0, unlocked.
+2. **The neutral light (45 min).** `scene_lighting::Hold` writes the neutral light, not `InitialLightingData`: the person's light
+   environment's own defaults (the component's archetype, read by reflection; the literal values above only if the archetype
+   reads the same in the measurement), `bLockEnvironment` off, `RimLightControl` the key's, ME3's `CinematicLightRig` none, then
+   `bHasDirtyInterpProperties`; for everyone `Watch` is given, each tick while it differs; each write journaled. What each
+   person had is kept and written back at `Release`, so a scene that goes to the 3D screen afterwards has the director's light.
+   Moments call `Hold` and `Release` as conversations do.
+3. **The judge sees it (30 min).** The stance record lists each person's light (`light`: key, fill, rim, from, locked); rule
+   `relit` in `tools/scene_audit.py` (severity 2: a person in sight not in the neutral light; a test in `SceneAuditTests.py`);
+   the scoreboard counts it by distinct scene like the composition classes.
+4. **A/B (45 min, 2 stretches).** The same scenes with `[Cinematics] worldLighting = 1` (the director's light kept) and 0: the
+   `relit` count by distinct scene, and a snapshot pair of one person's face before and in the scene on each game
+   (`tools/snapshot.ps1`): the mean colour of the face region within a tolerance set from two snapshots of the same pose on foot.
+5. **What is left on foot**: after a scene the squad walks on in the last key's light (locked). Counted in step 1; neutral on
+   foot too is the same write at the scene's end and is reported with its numbers before it is switched on.
 
 Rules for every phase: a problem is opened in the ledger before work and before any game run; the game plays the run worktree's
 build with `-Follow`; every sweep is sampled dry before the lock is taken; a bug fix of an existing rule lands on, a new
@@ -92,7 +135,7 @@ along the story or the plot state set before a start. That is a project of its o
 
 ## 6. Hours 16 to 24, if the block is 24
 
-speaker-behind and squad-behind (2 h); one resume of each parked class (1.5 h); a wider sample with the existing tools only (ME3's
+speaker-behind and squad-behind (1.5 h); the walk-in's largest failing class by rule (1 h); one resume of each parked class (1 h); a wider sample with the existing tools only (ME3's
 19 presence conversations, the hubs' press-A scenes with the path spawn: 1.5 h of game time) and a new baseline (0.5 h); every
 fix together on the sequel sample (1 h); the report (0.5 h); reserve (1 h).
 
@@ -101,3 +144,5 @@ fix together on the sequel sample (1 h); the report (0.5 h); reserve (1 h).
 1. Quality first on all three games, as above, or the sequels' reach first.
 2. The landing rule: bug fixes of existing rules on, new behaviours behind keys.
 3. 12 or 24 hours.
+4. Lighting on foot: after a scene the squad keeps the last scene's light while walking. Neutral there too (the same write at
+   the scene's end), or only inside scenes.
