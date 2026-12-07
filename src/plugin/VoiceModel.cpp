@@ -22,6 +22,7 @@ std::string StatusJson() { return "{\"loaded\": false, \"whyOff\": \"built witho
 #else
 
 #include "core/voice/Llm.hpp"
+#include "core/voice/Assets.hpp"
 
 #include <Windows.h>
 
@@ -82,6 +83,17 @@ std::wstring ReadPath(wchar_t const* key) {
 
 bool gChat = true;
 
+fs::path DefaultOrderModel(fs::path const& dir) {
+    auto const model = dir / L"model.gguf";
+    std::error_code ec;
+    if (!fs::is_regular_file(model, ec)) {
+        for (auto const& entry : fs::directory_iterator(dir, ec)) {
+            if (entry.path().extension() == L".gguf" && entry.is_regular_file(ec)) return entry.path();
+        }
+    }
+    return model;
+}
+
 void WorkerMain(fs::path libraryDir, fs::path model, int threads) {
     voice::llm::Settings settings;
     settings.threads = threads;
@@ -140,25 +152,30 @@ void Init() {
     gChat = ReadNumber(L"llmChat", 1.0) != 0.0;
     fs::path const asi = mevr::engine::AsiDir();
     std::wstring const dirSetting = ReadPath(L"llmDir");
-    fs::path const dir = dirSetting.empty() ? asi / L"voice" / L"llm" : fs::path(dirSetting);
     std::wstring const modelSetting = ReadPath(L"llmModel");
-    fs::path model = modelSetting.empty() ? dir / L"model.gguf" : fs::path(modelSetting);
+    fs::path dir = dirSetting.empty() ? asi / L"voice" / L"llm" : fs::path(dirSetting);
     std::error_code ec;
-    if (modelSetting.empty() && !fs::exists(model, ec) && fs::is_directory(dir, ec)) {
-        for (auto const& entry : fs::directory_iterator(dir, ec)) {
-            if (entry.path().extension() == L".gguf") {
-                model = entry.path();
+    if (dirSetting.empty()) {
+        auto const shared = mevr::voice::assets::SharedDir();
+        auto const legacy = mevr::voice::assets::LegacyDirs(asi);
+        for (auto const& voiceDir : {shared, legacy[0], legacy[1], legacy[2]}) {
+            if (voiceDir.empty()) continue;
+            auto const candidate = voiceDir / L"llm";
+            if (fs::is_regular_file(candidate / L"llama.dll", ec) &&
+                (!modelSetting.empty() || fs::is_regular_file(DefaultOrderModel(candidate), ec))) {
+                dir = candidate;
                 break;
             }
         }
     }
+    fs::path const model = modelSetting.empty() ? DefaultOrderModel(dir) : fs::path(modelSetting);
     if (!fs::exists(dir / L"llama.dll", ec)) {
         gWhyOff = std::format("no llama.dll in {} (tools/fetch-voice.ps1 -Llm, then tools/deploy-asi.ps1)", ini::Utf8(dir));
         log::Info("voice model: off: {}", gWhyOff);
         return;
     }
     if (!fs::exists(model, ec)) {
-        gWhyOff = std::format("no model at {} (a .gguf in ASI\\voice\\llm, or [Voice] llmModel)", ini::Utf8(model));
+        gWhyOff = std::format("no model at {} (download it in MEVR Setup, or set [Voice] llmModel)", ini::Utf8(model));
         log::Info("voice model: off: {}", gWhyOff);
         return;
     }

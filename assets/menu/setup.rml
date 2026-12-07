@@ -180,10 +180,11 @@
 			<div class="card" data-class-installed="voice_installed">
 				<div class="ch"><div class="cn">Voice orders</div><span class="badge cyan" data-if="voice_installed">Installed</span></div>
 				<div class="cd">Hold the left grip at your left ear, give a squad order, then let go. Recognition runs locally on your PC.</div>
+				<div class="cd">One download per model for all three games.</div>
 				<div class="cm"><span><span class="k">Sources</span>Moonshine AI, llama.cpp and MEVR (MIT and Apache-2.0)</span></div>
 				<div class="cs">{{voice_state}}</div>
 				<div class="cb">
-					<button class="btn small" data-if="admin_needed" data-class-disabled="busy" data-event-click="act('admin')"><div class="sweep"/><span>Restart as admin</span></button>
+					<button class="btn small" data-if="admin_needed &amp;&amp; !voice_ready" data-class-disabled="busy" data-event-click="act('admin')"><div class="sweep"/><span>Restart as admin</span></button>
 					<button class="btn small" data-if="voice_has_files" data-class-disabled="busy" data-event-click="act('voice_check')"><div class="sweep"/><div class="bi i-check"/><span>Check files</span></button>
 					<button class="btn small" data-if="voice_has_files" data-class-disabled="busy || waiting" data-event-click="act('voice_remove')"><div class="sweep"/><span>Remove all</span></button>
 				</div>

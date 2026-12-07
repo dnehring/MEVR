@@ -4,6 +4,7 @@
 #include "core/DevChannels.hpp"
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
+#include "core/voice/Assets.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "plugin/Renderer.hpp"
 #include "core/Window.hpp"
@@ -36,7 +37,7 @@ namespace {
 struct Settings {
     bool enabled = true;
     std::string model = "tiny";  // its partials cost the least beside the running game (research/54 "In the game": 300 ms at worst against small's 950)
-    std::wstring modelDir;  // empty: ASI\voice\models\<model>-streaming-en
+    std::wstring modelDir;  // empty: shared voice assets, with legacy ASI paths as fallbacks
     std::wstring dll;       // empty: ASI\voice\MEVR-Voice.dll
     std::string device;
     int key = 0;  // a virtual key held to talk (0: none)
@@ -219,10 +220,24 @@ std::string EnsureDll(Settings const& settings) {
         return std::format("no {} (tools/deploy-asi.ps1 -Voice puts it there; tools/fetch-voice.ps1 fetches the library)", ini::Utf8(dll));
     }
     auto const t0 = std::chrono::steady_clock::now();
-    // The DLL's own folder first (onnxruntime.dll sits next to it), then the system's: never the game's folder or the path.
-    HMODULE const module = LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+    constexpr DWORD flags = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32;
+    HMODULE runtime = nullptr;
+    if (settings.dll.empty() && !fs::is_regular_file(dll.parent_path() / L"onnxruntime.dll", ec)) {
+        // Load the redistributable explicitly so the game-specific bridge can resolve its import by name.
+        auto const shared = mevr::voice::assets::SharedDir();
+        auto const legacy = mevr::voice::assets::LegacyDirs(gAsiDir);
+        for (auto const& dir : {shared, legacy[1], legacy[2]}) {
+            if (!dir.empty() && fs::is_regular_file(dir / L"onnxruntime.dll", ec)) {
+                runtime = LoadLibraryExW((dir / L"onnxruntime.dll").c_str(), nullptr, flags);
+                if (runtime != nullptr) break;
+            }
+        }
+    }
+    HMODULE const module = LoadLibraryExW(dll.c_str(), nullptr, flags);
+    DWORD const loadError = module ? ERROR_SUCCESS : GetLastError();
+    if (runtime) FreeLibrary(runtime);  // the bridge now holds its import
     if (module == nullptr) {
-        return std::format("{} didn't load (error {})", ini::Utf8(dll), GetLastError());
+        return std::format("{} didn't load (error {})", ini::Utf8(dll), loadError);
     }
     Functions f;
     f.module = module;
@@ -253,12 +268,12 @@ void StartRecognizer(Settings const& settings) {
         log::Info("voice: off: {}", why);
         return;
     }
-    fs::path const models = settings.modelDir.empty() ? gAsiDir / L"voice" / L"models" / (std::wstring(settings.model.begin(), settings.model.end()) + L"-streaming-en")
-                                                      : fs::path(settings.modelDir);
+    fs::path const models = settings.modelDir.empty()
+        ? mevr::voice::assets::FindRecognizer(gAsiDir, std::wstring(settings.model.begin(), settings.model.end()))
+        : fs::path(settings.modelDir);
     std::error_code ec;
-    if (!fs::exists(models / L"streaming_config.json", ec)) {
-        std::string const why = std::format("no {} models in {} (MEVR Setup's Optional content, or tools/fetch-voice.ps1 then tools/deploy-asi.ps1 -Voice)",
-            settings.model, ini::Utf8(models));
+    if (models.empty() || !fs::exists(models / L"streaming_config.json", ec)) {
+        std::string const why = std::format("no {} models (download them under MEVR Setup > Optional content > Voice orders)", settings.model);
         SetWhyOff(why);
         log::Info("voice: off: {}", why);
         return;

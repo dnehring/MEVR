@@ -16,20 +16,17 @@
 
 // The voice orders' files as optional content of the setup app (research/33 section 14, research/54 "The voice path
 // built"): what tools/fetch-voice.ps1 fetches and tools/deploy-asi.ps1 deploys on the dev machine, downloaded by the
-// player's setup from where each lives, checked against the sizes and SHA-256 sums pinned here, and recorded in
-// MEVR-install.json like every other file (tagged with the content "voice/<part>"), so Uninstall takes them out and
-// Remove takes out only them. Unlike the texture packs (Nexus terms), nothing forbids fetching them: Moonshine Voice
-// (MIT), its models (MIT), llama.cpp (MIT) and our fine-tuned model (Apache-2.0 base, Qwen3-0.6B; NOTICE.md).
+// player's setup from where each lives, checked against the sizes and SHA-256 sums pinned here, and recorded in the shared
+// voice library's manifest. Remove affects the trilogy, while uninstalling a game preserves the shared library.
+// Moonshine Voice (MIT), its models (MIT), llama.cpp (MIT) and our fine-tuned model (Apache-2.0 base, Qwen3-0.6B; NOTICE.md).
 //
 // Our own MEVR-Voice.dll (the recognizer's C interface, built as the MEVR-Voice target) isn't downloaded: the release
 // carries it (payload\voice\MEVR-Voice.dll) and Install puts it in ASI\voice with the mod. Without the downloads the
 // host finds no models and logs "voice off"; nothing else changes.
 namespace mevr::install::voice {
 
-// Where the files go: the chosen game's ASI\voice, where every game's host looks (plugin/Voice, plugin/VoiceModel). These
-// are relative to that folder, as the catalogue's targets (FileSpec::target) are; Target() makes one relative to the game
-// root, as the manifest's paths are ("Game/ME2/Binaries/Win64/ASI/voice/models/..."). Mass Effect 1's come out as they were
-// before the sequels had voice orders, so its install records stay valid.
+// The bridge stays per game. Downloaded assets use the same relative paths under the shared directory as previous
+// releases used under ASI\voice. Target() resolves the legacy paths in a game's manifest.
 inline constexpr char kDllName[] = "MEVR-Voice.dll";
 inline constexpr char kOnnxRuntime[] = "onnxruntime.dll";
 inline constexpr char kModelsDir[] = "models";
@@ -57,7 +54,7 @@ enum class Archive {
 // One file a part puts in the game.
 struct FileSpec {
     std::string member;  // its path inside the archive ("" for a plain download)
-    std::string target;  // relative to the game's ASI\voice (Target() puts it under the chosen game)
+    std::string target;  // relative to the shared voice directory (or the legacy ASI\voice directory)
     std::uint64_t size = 0;
     std::string sha256;  // lower-case hex; "" not pinned (computed when it's placed; the archive's own sum is)
 };
@@ -139,9 +136,11 @@ struct State {
     std::vector<std::string> parts;   // part ids with files on record
     std::vector<std::string> damaged; // files on record that are missing or another size (the quick check)
     std::vector<std::string> complete; // parts with every required file intact by size
+    std::vector<std::string> reusable; // shared parts that can be copied from previous game installs
     bool recorded = false;            // "Voice orders" is in the manifest's packs
     bool Has(std::string_view part) const;
     bool Complete(std::string_view part) const;
+    bool Reusable(std::string_view part) const;
 };
 State ReadState(Layout const& layout);
 
@@ -150,9 +149,8 @@ struct Step {
     int percent = 0;
 };
 
-// Makes the installed parts the chosen ones: downloads what's missing or damaged (into %LOCALAPPDATA%\MEVR\downloads\voice,
-// each checked, an archive's files taken out with Windows' tar.exe), puts each in place (Transaction::PlaceIn, recorded as
-// voice/<part>), takes out installed parts no longer chosen, records "Voice orders". MEVR-Voice.dll comes from `payload`
+// Adds the requested parts to the shared library. Reuses verified legacy copies before downloading missing files.
+// MEVR-Voice.dll comes from `payload`
 // when the game hasn't got it (an install from before this release); the copy in the game folder has no payload and then
 // refuses. The model not published yet is a note, not an error: the rest is installed. Refused while the game runs.
 Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Choices const& choices, ModelSource const& model,
@@ -160,7 +158,7 @@ Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Cho
 // Installs a single model and its runtime, preserving the other models.
 Outcome InstallModel(Layout const& layout, std::optional<Payload> const& payload, std::string_view part, ModelSource const& model,
     std::function<void(Step const&)> const& progress, std::atomic<bool> const* cancel);
-// Takes every downloaded voice file out (MEVR-Voice.dll stays: it's the mod's) and the record with them.
+// Removes the shared downloads and the selected trilogy root's recorded legacy copies. The game DLLs stay installed.
 Outcome Remove(Layout const& layout);
 Outcome RemoveModel(Layout const& layout, std::string_view part);
 // Every voice file on record against its SHA-256 (`deep`) or its size. ok when all are as installed.

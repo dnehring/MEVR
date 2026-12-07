@@ -643,7 +643,9 @@ def test_voice(setup, base, root, payload, local, repo, cache):
               "with moonshine-voice-windows-x86_64-v0.1.5.tar.gz and llama-b12128-bin-win-cpu-x64.zip)")
         return
     asi = root / "Game" / "ME1" / "Binaries" / "Win64" / "ASI"
-    voice = asi / "voice"
+    legacy_voice = asi / "voice"
+    voice = local / "MEVR" / "voice"
+    shared_manifest = voice / "MEVR-install.json"
     for size, d in models.items():
         for name in VOICE_FILES:
             STATE.set(VOICE_MODELS.format(size=size, name=name), file_answer(d / name))
@@ -664,7 +666,7 @@ def test_voice(setup, base, root, payload, local, repo, cache):
     (payload / "voice").mkdir(exist_ok=True)
     (payload / "voice" / "MEVR-Voice.dll").write_bytes(b"stand-in MEVR-Voice.dll (test-network.py)")
     rc, out = setup.run(["--install", "--game", root, "--payload", payload, "--no-settings", "--ignore-version"])
-    check(rc == 0 and (voice / "MEVR-Voice.dll").exists(), "voice: Install puts the release's MEVR-Voice.dll in ASI\\voice")
+    check(rc == 0 and (legacy_voice / "MEVR-Voice.dll").exists(), "voice: Install puts the release's MEVR-Voice.dll in ASI\\voice")
     check("voice orders: not installed" in out and "MEVR-Voice.dll present" in out, "voice: the status says not installed, the DLL there")
 
     # 1. The model lookup fails, but the recognizer still installs. One recognizer file needs the official mirror.
@@ -692,13 +694,46 @@ def test_voice(setup, base, root, payload, local, repo, cache):
           "dec964ab1ee36cc9b0ae247d13b376627992fc57dec0454354017ab8fd84f1ea", "voice: onnxruntime.dll out of Moonshine's release, checked")
     check(all((tiny / f).read_bytes() == (models["tiny"] / f).read_bytes() for f in VOICE_FILES), "voice: the tiny models in place")
     check(not (voice / "llm").exists() and not (voice / "models" / "small-streaming-en").exists(), "voice: nothing else")
-    m = read_manifest(root)
+    m = json.loads(shared_manifest.read_text(encoding="utf-8"))
     tags = sorted({f.get("content", "") for f in m["files"] if f.get("content")})
     check(tags == ["voice/models-tiny", "voice/recognizer"], f"voice: recorded as content ({tags})")
     check(any(p["id"] == "voice" and p["method"] == "download" for p in m["packs"]), "voice: 'Voice orders' on record in packs")
     check("voice orders: recognizer, models-tiny" in out and "texture packs installed: none" in out, "voice: status lines (not a texture pack)")
     leftovers = list((local / "MEVR" / "downloads" / "voice").glob("*")) if (local / "MEVR" / "downloads" / "voice").exists() else []
     check(not leftovers, f"voice: the download folder emptied ({[p.name for p in leftovers]})")
+
+    # Simulate an upgrade from per-game storage. LE2 and LE3 can both open the voice library without another HTTP request.
+    legacy_manifest = read_manifest(root)
+    for entry in m["files"]:
+        original_path = entry["path"]
+        target = legacy_voice / original_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(voice / original_path, target)
+        legacy_manifest["files"].append(dict(entry, path=target.relative_to(root).as_posix()))
+    legacy_manifest["packs"].extend(m["packs"])
+    (asi / "MEVR-install.json").write_text(json.dumps(legacy_manifest), encoding="utf-8")
+    shared_manifest.unlink()
+    tiny.rmdir()
+    tiny.parent.rmdir()
+    for game in ("ME2", "ME3"):
+        win64 = root / "Game" / game / "Binaries" / "Win64"
+        own_voice = win64 / "ASI" / "voice"
+        own_voice.mkdir(parents=True)
+        shutil.copyfile(asi.parent / "MassEffect1.exe", win64 / f"MassEffect{game[-1]}.exe")
+        shutil.copyfile(payload / "voice" / "MEVR-Voice.dll", own_voice / "MEVR-Voice.dll")
+        STATE.take_requests()
+        rc, out = setup.run(["--install-voice", "--no-voice-llm", "--for", "LE" + game[-1]] + voice_args)
+        check(rc == 0 and not STATE.take_requests() and "voice orders: recognizer, models-tiny" in out,
+              f"voice: {game} uses one copy without a network request")
+        check(sorted(p.name for p in own_voice.iterdir()) == ["MEVR-Voice.dll"], f"voice: {game} creates no duplicate assets")
+    check((tiny / "decoder_kv.ort").is_file() and (legacy_voice / "models" / "tiny-streaming-en" / "decoder_kv.ort").is_file(),
+          "voice: existing model shared with other games and older install still works")
+    # Remove the legacy copy from this fixture so the integrity test must fetch its damaged file.
+    for entry in m["files"]:
+        (legacy_voice / entry["path"]).unlink()
+    legacy_manifest["files"] = [f for f in legacy_manifest["files"] if not f.get("content", "").startswith("voice/")]
+    legacy_manifest["packs"] = [item for item in legacy_manifest["packs"] if item["id"] != "voice"]
+    (asi / "MEVR-install.json").write_text(json.dumps(legacy_manifest), encoding="utf-8")
 
     # A file with a different SHA-256 is refused. A retry reuses the other files.
     bad = VOICE_MODELS.format(size="small", name="tokenizer.bin")
@@ -710,19 +745,22 @@ def test_voice(setup, base, root, payload, local, repo, cache):
     rc, out = setup.run(["--install-voice", "--voice-small"] + voice_args, timeout=600)
     check(rc == 0 and all((voice / "models" / "small-streaming-en" / f).exists() for f in VOICE_FILES), "voice: the small models after a retry")
 
-    # The model published with another digest than its file's: refused; then right: llama.cpp and the model, the
-    #    small models taken out (not chosen now).
+    # The model published with another digest is refused. The Small recognizer survives subsequent installs.
     STATE.set(VOICE_TAG_API, json_answer(200, release("0" * 64)))
     rc, out = setup.run(["--install-voice"] + voice_args, timeout=600)
     check(rc != 0 and not (voice / "llm" / "model.gguf").exists(), "voice: the model with another digest is refused")
     STATE.set(VOICE_TAG_API, json_answer(200, release(gguf_sha)))
     rc, out = setup.run(["--install-voice"] + voice_args, timeout=600)
     llm = voice / "llm"
-    check(rc == 0 and (llm / "model.gguf").read_bytes() == gguf, "voice: the published model as ASI\\voice\\llm\\model.gguf")
+    check(rc == 0 and (llm / "model.gguf").read_bytes() == gguf, "voice: the published model in the shared voice library")
     check(all((llm / f).exists() for f in ("llama.dll", "ggml.dll", "ggml-base.dll", "libomp.dll", "ggml-cpu-x64.dll")) and
           not (llm / "llama-server.exe").exists() and not (llm / "mtmd.dll").exists(), "voice: llama.cpp's DLLs, not its tools")
-    check(not (voice / "models" / "small-streaming-en").exists() and "taking out Recognizer model (small)" in out,
-          "voice: the small models taken out when no longer chosen")
+    check((voice / "models" / "small-streaming-en" / "decoder_kv.ort").is_file(),
+          "voice: an install requesting only Tiny preserves Small in the shared library")
+    STATE.take_requests()
+    rc, out = setup.run(["--install-voice", "--for", "LE3"] + voice_args)
+    check(rc == 0 and not STATE.take_requests() and "llm-model" in out,
+          "voice: LE3 uses the shared order model without a second download")
 
     # A file changed without changing its size is fetched again.
     rc, out = setup.run(["--check-voice", "--deep", "--game", root])
@@ -749,16 +787,24 @@ def test_voice(setup, base, root, payload, local, repo, cache):
     rc, out = setup.run(["--preview", shots, "--warp", "--request", "--game", root], timeout=240)
     check(rc == 0 and "request text: You asked for: Voice orders." in out and "(installed)" in out.split("voice:")[-1].splitlines()[0],
           "voice: the game's request names the voice orders; the card says installed")
-    rc, out = setup.run(["--remove-voice", "--game", root])
+    win64_le2 = root / "Game" / "ME2" / "Binaries" / "Win64"
+    for name in ("bink2w64.dll", "bink2w64_original.dll"):
+        shutil.copyfile(asi.parent / name, win64_le2 / name)
+    (payload / "LE2MEVR.asi").write_bytes(b"stand-in LE2MEVR.asi (test-network.py)")
+    rc, _ = setup.run(["--install", "--for", "LE2", "--game", root, "--payload", payload, "--no-settings", "--ignore-version"])
+    check(rc == 0, "voice: install the mod in the second game")
+    rc, out = setup.run(["--uninstall", "--remove-local-data", "--game", root])
+    check(rc == 0 and not (legacy_voice / "MEVR-Voice.dll").exists() and (tiny / "encoder.ort").exists() and (llm / "model.gguf").exists(),
+          "voice: uninstalling one game preserves the other games' shared voice files")
+    rc, out = setup.run(["--remove-voice", "--game", root, "--for", "LE2"])
     check(rc == 0 and not (voice / "onnxruntime.dll").exists() and not llm.exists() and not (voice / "models").exists(),
           "voice: Remove takes the downloads out")
-    check((voice / "MEVR-Voice.dll").exists() and "voice orders: not installed" in out, "voice: MEVR-Voice.dll stays with the mod")
-    m = read_manifest(root)
+    check("MEVR-Voice.dll present" in out and "voice orders: not installed" in out, "voice: shared removal keeps the game bridge")
+    m = json.loads(shared_manifest.read_text(encoding="utf-8"))
     check(not any(p["id"] == "voice" for p in m["packs"]) and not any(f.get("content") for f in m["files"]), "voice: off the record")
-    rc, out = setup.run(["--install-voice", "--no-voice-llm"] + voice_args, timeout=600)
-    check(rc == 0 and (voice / "onnxruntime.dll").exists() and not llm.exists(), "voice: --no-voice-llm: the recognizer only")
-    rc, out = setup.run(["--uninstall", "--game", root])
-    check(rc == 0 and not voice.exists(), "voice: Uninstall takes ASI\\voice out with the mod")
+    rc, out = setup.run(["--install-voice", "--no-voice-llm", "--for", "LE2"] + voice_args, timeout=600)
+    check(rc == 0 and (voice / "onnxruntime.dll").exists() and not llm.exists(), "voice: --no-voice-llm installs the recognizer only")
+    setup.run(["--remove-voice", "--game", root, "--for", "LE2"])
     (payload / "voice" / "MEVR-Voice.dll").unlink()
     (payload / "voice").rmdir()
 

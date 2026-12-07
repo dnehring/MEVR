@@ -116,13 +116,14 @@ struct Manifest {
 struct Layout {
     std::filesystem::path root;  // ...\Mass Effect Legendary Edition
     GameId game = GameId::LE1;
+    bool sharedContent = false;  // root is a shared content directory with its own record
     GameSpec const& Game() const { return Spec(game); }
     GamePaths const& Paths() const { return PathsFor(game); }
     std::filesystem::path Win64() const { return root / L"Game" / Spec(game).folderW / L"Binaries" / L"Win64"; }
     std::filesystem::path Asi() const { return Win64() / L"ASI"; }
     std::filesystem::path Config() const { return root / L"Game" / Spec(game).folderW / L"BioGame" / L"Config"; }
-    std::filesystem::path ManifestFile() const { return Asi() / L"MEVR-install.json"; }
-    std::filesystem::path BackupDir() const { return Asi() / L"MEVR-backup"; }
+    std::filesystem::path ManifestFile() const { return (sharedContent ? root : Asi()) / L"MEVR-install.json"; }
+    std::filesystem::path BackupDir() const { return (sharedContent ? root : Asi()) / L"MEVR-backup"; }
     // "Game/ME1/Binaries/Win64/ASI/LE1MEVR.asi" for a path under root.
     std::string Relative(std::filesystem::path const& full) const;
     std::filesystem::path Full(std::string_view relative) const;

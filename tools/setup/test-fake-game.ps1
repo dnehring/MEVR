@@ -362,13 +362,13 @@ if ($Voice) {
     # 404 is the "not published yet" path and the recognizer goes in alone; with the release up, the model tier comes too.
     Check ((Run-Setup @('--install-voice')) -eq 0) 'voice: --install-voice (the real downloads)'
     $vout = Get-Content -Raw (Join-Path $scratch 'setup-cli.txt')
-    $voiceDir = Join-Path $win64 'ASI\voice'
+    $voiceDir = Join-Path $setupLocal 'MEVR\voice'
     Check ((Get-FileHash (Join-Path $voiceDir 'onnxruntime.dll')).Hash -eq 'DEC964AB1EE36CC9B0AE247D13B376627992FC57DEC0454354017AB8FD84F1EA') 'voice: onnxruntime.dll from Moonshine''s release'
     Check (Test-Path (Join-Path $voiceDir 'models\tiny-streaming-en\streaming_config.json')) 'voice: the tiny models'
     Check ($vout -match "isn't published yet" -or (Test-Path (Join-Path $voiceDir 'llm\model.gguf'))) 'voice: the order model, or why not'
     Check ($vout -match '(?m)^voice orders: recognizer, models-tiny') 'voice: status'
     Check ((Run-Setup @('--check-voice', '--deep')) -eq 0) 'voice: every file''s SHA-256 as installed'
-    # Left installed: the uninstall below has to take the downloads out too (the byte-for-byte check).
+    # The game's files must still uninstall byte for byte. The shared voice files survive.
 }
 
 # Report a problem (research/33 section 8): fake logs that name this PC's user and computer and an e-mail address, a
@@ -442,6 +442,9 @@ $gs = Join-Path $config 'GamerSettings.ini'
 Check ((Get-Content -Raw $gs) -match '(?m)^ResX=2824' -and (Get-Content -Raw $gs) -match '(?m)^DepthOfField=True') 'the mod''s writes in place (eye size, depth of field)'
 
 Check ((Run-Setup @('--uninstall')) -eq 0) 'uninstall'
+if ($Voice) {
+    Check (Test-Path (Join-Path $voiceDir 'models\tiny-streaming-en\streaming_config.json')) 'voice: uninstall keeps the shared library'
+}
 $after = Snapshot
 $diff = Compare-Object $before $after
 if ($diff) { $diff | ForEach-Object { Write-Output "  differs: $($_.SideIndicator) $($_.InputObject)" } }

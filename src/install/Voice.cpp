@@ -2,6 +2,7 @@
 #include "install/Voice.hpp"
 
 #include "core/Json.hpp"
+#include "core/voice/Assets.hpp"
 #include "install/Detect.hpp"
 #include "install/Downloads.hpp"
 #include "install/Packs.hpp"
@@ -141,11 +142,46 @@ std::string SourceName(std::string_view url) {
     return std::string(url.substr(url.rfind('/') + 1));
 }
 
-bool Present(Layout const& layout, FileSpec const& f) {
-    std::error_code ec;
-    std::uintmax_t const size = fs::file_size(layout.Full(Target(layout, f.target)), ec);
-    return !ec && (f.size == 0 || size == f.size);
+Layout SharedLayout() {
+    return {mevr::voice::assets::SharedDir(), GameId::LE1, true};
 }
+
+std::vector<Transaction> LegacyStores(Layout const& layout) {
+    std::vector<Transaction> stores;
+    for (GameId const game : kAllGames) {
+        Transaction tx({layout.root, game});
+        if (tx.Load() && tx.Exists()) stores.push_back(std::move(tx));
+    }
+    return stores;
+}
+
+std::string StoredPath(Transaction const& tx, FileSpec const& file) {
+    return tx.Where().sharedContent ? file.target : Target(tx.Where(), file.target);
+}
+
+FileEntry const* StoredFile(Transaction const& tx, std::string_view part, FileSpec const& file) {
+    auto const path = StoredPath(tx, file);
+    FileEntry const* entry = tx.Data().Find(path);
+    if (entry == nullptr || entry->content != ContentTag(part) || entry->sha256.empty() ||
+        (!file.sha256.empty() && entry->sha256 != file.sha256)) {
+        return nullptr;
+    }
+    std::error_code ec;
+    auto const bytes = fs::file_size(tx.Where().Full(path), ec);
+    return !ec && bytes != 0 && bytes == (file.size != 0 ? file.size : entry->size) ? entry : nullptr;
+}
+
+bool GameRunning(Layout const& layout) {
+    return std::any_of(kAllGames.begin(), kAllGames.end(),
+        [&](GameId game) { return detect::GameRunningIn(layout.root, game); });
+}
+
+struct LibraryLock {
+    HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\MEVR_VoiceLibrary");
+    DWORD state = mutex ? WaitForSingleObject(mutex, 0) : WAIT_FAILED;
+    explicit operator bool() const { return state == WAIT_OBJECT_0 || state == WAIT_ABANDONED; }
+    ~LibraryLock() { if (*this) ReleaseMutex(mutex); if (mutex) CloseHandle(mutex); }
+};
 
 } // namespace
 
@@ -410,39 +446,45 @@ bool State::Complete(std::string_view part) const {
     return std::find(complete.begin(), complete.end(), part) != complete.end();
 }
 
+bool State::Reusable(std::string_view part) const {
+    return std::find(reusable.begin(), reusable.end(), part) != reusable.end();
+}
+
 State ReadState(Layout const& layout) {
     State s;
     std::error_code ec;
-    s.dll = fs::exists(layout.Full(Dll(layout)), ec);
-    Transaction tx(layout);
-    if (!tx.Load() || !tx.Exists()) {
-        return s;
-    }
-    std::string const prefix = std::string(kContent) + "/";
-    for (FileEntry const& f : tx.Data().files) {
-        if (f.content.rfind(prefix, 0) == 0) {
-            std::string const part = f.content.substr(prefix.size());
-            if (!s.Has(part)) {
-                s.parts.push_back(part);
+    s.dll = fs::is_regular_file(layout.Full(Dll(layout)), ec);
+    Transaction shared(SharedLayout());
+    bool const haveShared = !shared.Where().root.empty() && shared.Load() && shared.Exists();
+    auto const legacy = LegacyStores(layout);
+    auto collect = [&](Transaction const& tx) {
+        for (FileEntry const& f : tx.Data().files) {
+            if (f.content.starts_with("voice/")) {
+                std::string const part = f.content.substr(6);
+                if (!s.Has(part)) s.parts.push_back(part);
             }
         }
-    }
-    s.damaged = tx.VerifyContent(kContent, false);
+        auto const damaged = tx.VerifyContent(kContent, false);
+        s.damaged.insert(s.damaged.end(), damaged.begin(), damaged.end());
+        s.recorded |= std::any_of(tx.Data().packs.begin(), tx.Data().packs.end(), [](PackRecord const& p) { return p.id == kContent; });
+    };
+    if (haveShared) collect(shared);
+    for (auto const& tx : legacy) collect(tx);
     for (Part const& part : Catalogue()) {
-        auto intact = [&](std::string const& target) {
-            std::string const path = Target(layout, target);
-            FileEntry const* entry = tx.Data().Find(path);
-            return entry != nullptr && entry->content == ContentTag(part.id) &&
-                std::find(s.damaged.begin(), s.damaged.end(), path) == s.damaged.end();
+        auto allFiles = [&](auto const& present) {
+            if (part.id == "llm-model") return present(FileSpec{"", kLlmModel});
+            return std::all_of(part.sources.begin(), part.sources.end(), [&](Source const& src) {
+                return std::all_of(src.files.begin(), src.files.end(), present);
+            });
         };
-        if (part.id == "llm-model" ? intact(kLlmModel) :
-            std::all_of(part.sources.begin(), part.sources.end(), [&](Source const& src) {
-                return std::all_of(src.files.begin(), src.files.end(), [&](FileSpec const& f) { return intact(f.target) && Present(layout, f); });
-            })) {
+        if (haveShared && allFiles([&](FileSpec const& f) { return StoredFile(shared, part.id, f) != nullptr; })) {
             s.complete.push_back(part.id);
+        } else if (allFiles([&](FileSpec const& f) {
+            return std::any_of(legacy.begin(), legacy.end(), [&](Transaction const& tx) { return StoredFile(tx, part.id, f) != nullptr; });
+        })) {
+            s.reusable.push_back(part.id);
         }
     }
-    s.recorded = std::any_of(tx.Data().packs.begin(), tx.Data().packs.end(), [](PackRecord const& p) { return p.id == kContent; });
     return s;
 }
 
@@ -490,65 +532,82 @@ bool IsModel(std::string_view part) {
     return part == "models-tiny" || part == "models-small" || part == "models-medium" || part == "llm-model";
 }
 
-Outcome InstallParts(Layout const& layout, std::optional<Payload> const& payload, std::vector<std::string> wanted, bool reconcile, ModelSource const& model,
-    std::function<void(Step const&)> const& progress, std::atomic<bool> const* cancel) {
-    if (!layout.Game().voice) {
-        return Error(std::string("This release has no voice orders for ") + layout.Game().name);
+Outcome InstallParts(Layout const& layout, std::optional<Payload> const& payload, std::vector<std::string> wanted, bool allowMissingOrderModel,
+    ModelSource const& model, std::function<void(Step const&)> const& progress, std::atomic<bool> const* cancel) {
+    if (!layout.Game().voice || !detect::IsGameRoot(layout.root)) {
+        return Error("Choose a Mass Effect Legendary Edition game folder first.");
     }
-    if (!detect::IsGameRoot(layout.root)) {
-        return Error("Mass Effect Legendary Edition isn't in " + detect::Utf8(layout.root.wstring()));
+    if (GameRunning(layout)) {
+        return Error("Close Mass Effect and its launcher before changing the shared voice files.");
     }
-    if (detect::GameRunningIn(layout.root)) {
-        return Error("Mass Effect (or its launcher) is running: close it first (the game holds the voice files open)");
+    auto const sharedLayout = SharedLayout();
+    if (sharedLayout.root.empty()) {
+        return Error("Couldn't find the local app data folder for the shared voice library");
     }
-    if (!detect::CanWrite(layout.Win64())) {
-        return Error("Can't write to the game's folder: run the setup as administrator");
+    LibraryLock const lock;
+    if (!lock) {
+        return Error("Another Setup is using the shared voice library. Try again when it finishes.");
     }
-    Transaction tx(layout);
-    if (!tx.Load()) {
-        return Finish(tx, false);
-    }
+    Transaction tx(sharedLayout);
+    if (!tx.Load()) return Finish(tx, false);
     auto step = [&](std::string text, int percent) {
-        if (progress) {
-            progress({std::move(text), percent});
-        }
+        if (progress) progress({std::move(text), percent});
     };
     std::error_code ec;
-    // Our recognizer's DLL: the release's install put it there; an older install gets it from this release's payload.
-    std::string const dll = Dll(layout);
-    if (!fs::exists(layout.Full(dll), ec)) {
-        fs::path const fromPayload = payload ? payload->dir / L"voice" / L"MEVR-Voice.dll" : fs::path();
-        if (fromPayload.empty() || !fs::exists(fromPayload, ec)) {
-            return Error("MEVR-Voice.dll isn't in the game's ASI\\voice folder: install (or Repair) this release of the mod with the "
-                         "MEVR-Setup.exe from its download first");
+    if (!fs::is_regular_file(layout.Full(Dll(layout)), ec)) {
+        if (!payload || !payload->HasVoice()) {
+            return Error("MEVR-Voice.dll is missing. Install or repair MEVR using Setup from the full release.");
         }
-        if (!tx.CopyIn(fromPayload, dll)) {
-            return Finish(tx, false);
+        if (!detect::CanWrite(layout.Win64())) {
+            return Error("Can't write to the game's folder: restart Setup as administrator");
         }
+        Transaction game(layout);
+        if (!game.Load() || !game.CopyIn(payload->VoiceDll(), Dll(layout))) return Finish(game, false);
     }
-    // Check just the requested parts, including same-size changes. A second recognizer does not rehash the first one's weights.
-    step("Checking the voice files already in place", 0);
-    std::vector<std::string> damaged;
-    for (std::string const& part : wanted) {
-        auto const bad = tx.VerifyContent(ContentTag(part), true);
-        damaged.insert(damaged.end(), bad.begin(), bad.end());
-    }
-    // `inVoiceDir`: a catalogue target, relative to the game's ASI\voice.
-    auto intact = [&](std::string const& inVoiceDir, std::string const& part) {
-        std::string const target = Target(layout, inVoiceDir);
-        FileEntry const* e = tx.Data().Find(target);
-        return e != nullptr && e->content == ContentTag(part) && std::find(damaged.begin(), damaged.end(), target) == damaged.end();
+    step("Checking the shared voice library", 0);
+    auto const legacy = LegacyStores(layout);
+    auto const downloadRoot = DownloadDir();
+    auto const downloadDir = downloadRoot / std::to_wstring(GetCurrentProcessId());
+    struct Scratch {
+        fs::path const& dir;
+        fs::path const& root;
+        ~Scratch() {
+            std::error_code ec;
+            fs::remove_all(dir, ec);
+            fs::remove(root, ec);
+            fs::remove(root.parent_path(), ec);
+        }
+    } const scratch{downloadDir, downloadRoot};
+
+    // Reuse only files we can verify. Leave older game installs working with their existing copies.
+    auto ready = [&](std::string const& part, FileSpec const& file) {
+        if (auto const* entry = StoredFile(tx, part, file); entry && Sha256File(sharedLayout.Full(file.target)) == entry->sha256) {
+            return true;
+        }
+        for (Transaction const& origin : legacy) {
+            auto const* entry = StoredFile(origin, part, file);
+            if (entry == nullptr) continue;
+            auto const from = origin.Where().Full(entry->path);
+            step("Sharing existing voice file " + detect::Utf8(from.filename().wstring()), 0);
+            auto const staged = downloadDir / L"existing-voice-file";
+            fs::create_directories(downloadDir, ec);
+            if (ec || !fs::copy_file(from, staged, fs::copy_options::overwrite_existing, ec)) continue;
+            if (Sha256File(staged) != entry->sha256) continue;
+            if (!tx.PlaceIn(staged, file.target, entry->sha256, ContentTag(part))) return false;
+            tx.Note("reused " + file.target + " from " + origin.Where().Game().name);
+            return true;
+        }
+        return false;
     };
     // The model first: if it isn't published yet, its runtime isn't worth fetching either.
-    std::vector<std::string> const chosen = wanted;
     std::optional<Source> modelSource;
     std::string modelError;
     if (std::find(wanted.begin(), wanted.end(), "llm-model") != wanted.end()) {
-        if (!intact(kLlmModel, "llm-model")) {
+        if (!ready("llm-model", FileSpec{"", kLlmModel, model.size, model.sha256})) {
             step("Looking for the fine-tuned model on GitHub", 0);
             ModelLookup const found = FindModel(model);
             if (!found.source) {
-                if (!reconcile || !found.notPublished) {
+                if (!allowMissingOrderModel || !found.notPublished) {
                     modelError = found.error;
                 } else {
                     tx.Note(found.error + ". Install voice orders with the built-in rules and retry the order model later.");
@@ -570,7 +629,7 @@ Outcome InstallParts(Layout const& layout, std::optional<Payload> const& payload
         }
         for (Source const& src : sources) {
             bool const complete = std::all_of(src.files.begin(), src.files.end(), [&](FileSpec const& f) {
-                return intact(f.target, id) && Present(layout, f);
+                return ready(id, f);
             });
             if (!complete) {
                 jobs.push_back({id, src});
@@ -582,11 +641,7 @@ Outcome InstallParts(Layout const& layout, std::optional<Payload> const& payload
         total += j.source.size;
     }
     std::uint64_t done = 0;
-    fs::path const downloadRoot = DownloadDir();
-    if (!jobs.empty() && downloadRoot.empty()) {
-        return Error("Couldn't find the local app data folder for voice downloads");
-    }
-    fs::path const downloadDir = downloadRoot / std::to_wstring(GetCurrentProcessId());
+    if (!tx.Errors().empty()) return Finish(tx, false);
     bool ok = true;
     for (Job const& job : jobs) {
         if (cancel != nullptr && cancel->load()) {
@@ -630,7 +685,7 @@ Outcome InstallParts(Layout const& layout, std::optional<Payload> const& payload
         tx.Note(std::format("downloaded {} ({}{})", name, http::SizeText(fs::file_size(file, ec)),
             job.source.sha256.empty() ? ", no sum to check it against" : ", its SHA-256 checked"));
         if (job.source.archive == Archive::None) {
-            ok = tx.PlaceIn(file, Target(layout, job.source.files.front().target), sha, ContentTag(job.part));
+            ok = tx.PlaceIn(file, job.source.files.front().target, sha, ContentTag(job.part));
         } else {
             step("Unpacking " + sourceName, percentFor(done));
             fs::path const dir = downloadDir / detect::Wide("unpack-" + job.part);
@@ -654,7 +709,7 @@ Outcome InstallParts(Layout const& layout, std::optional<Payload> const& payload
                     ok = false;
                     break;
                 }
-                if (!tx.PlaceIn(out, Target(layout, f.target), fileSha, ContentTag(job.part))) {
+                if (!tx.PlaceIn(out, f.target, fileSha, ContentTag(job.part))) {
                     ok = false;
                     break;
                 }
@@ -668,18 +723,7 @@ Outcome InstallParts(Layout const& layout, std::optional<Payload> const& payload
             break;
         }
     }
-    // Installed parts no longer chosen come out (the model tier unticked, a larger recognizer dropped).
-    if (ok && reconcile && modelError.empty()) {
-        State const now = ReadState(layout);
-        for (std::string const& part : now.parts) {
-            if (std::find(chosen.begin(), chosen.end(), part) == chosen.end()) {
-                Part const* p = Find(part);
-                tx.Note("taking out " + (p != nullptr ? p->name : part) + " (not chosen)");
-                ok = tx.RemoveContent(ContentTag(part)) && ok;
-            }
-        }
-    }
-    if (ok && (modelError.empty() || reconcile)) {
+    if (ok && (!tx.Data().files.empty() || modelError.empty())) {
         auto& list = tx.Data().packs;
         std::erase_if(list, [](PackRecord const& p) { return p.id == kContent; });
         list.push_back({kContent, kName, "download", NowIso()});
@@ -692,38 +736,39 @@ Outcome InstallParts(Layout const& layout, std::optional<Payload> const& payload
     if (!modelError.empty()) {
         tx.Fail(modelError);
     }
-    // Downloads are temporary. Verified files already placed in the game can be reused by a retry.
-    if (!downloadRoot.empty()) {
-        fs::remove_all(downloadDir, ec);
-        fs::remove(downloadRoot, ec);
-        fs::remove(downloadRoot.parent_path(), ec);
-    }
     return Finish(tx, ok);
 }
 
 Outcome RemoveParts(Layout const& layout, std::vector<std::string> const& parts) {
-    if (!layout.Game().voice) {
-        return Error(std::string("This release has no voice orders for ") + layout.Game().name);
+    if (!layout.Game().voice || !detect::IsGameRoot(layout.root)) {
+        return Error("Choose a Mass Effect Legendary Edition game folder first.");
     }
-    if (detect::GameRunningIn(layout.root)) {
-        return Error("Mass Effect (or its launcher) is running: close it first (the game holds the voice files open)");
+    if (GameRunning(layout)) {
+        return Error("Close Mass Effect and its launcher before changing the shared voice files.");
     }
-    Transaction tx(layout);
-    if (!tx.Load()) {
-        return Finish(tx, false);
+    LibraryLock const lock;
+    if (!lock) {
+        return Error("Another Setup is using the shared voice library. Try again when it finishes.");
     }
-    if (!tx.Exists()) {
-        return Error("Nothing to remove: no install record (MEVR-install.json) in the game's ASI folder");
+    Transaction shared(SharedLayout());
+    if (!shared.Where().root.empty() && !shared.Load()) return Finish(shared, false);
+    auto stores = LegacyStores(layout);
+    if (shared.Exists()) stores.push_back(std::move(shared));
+
+    Outcome out;
+    out.ok = true;
+    for (Transaction& tx : stores) {
+        for (std::string const& part : parts) {
+            out.ok = tx.RemoveContent(part) && out.ok;
+        }
+        if (std::none_of(tx.Data().files.begin(), tx.Data().files.end(), [](FileEntry const& f) { return f.content.starts_with("voice/"); })) {
+            std::erase_if(tx.Data().packs, [](PackRecord const& p) { return p.id == kContent; });
+            out.ok = tx.Save() && out.ok;
+        }
+        out.log.insert(out.log.end(), tx.Log().begin(), tx.Log().end());
+        out.errors.insert(out.errors.end(), tx.Errors().begin(), tx.Errors().end());
     }
-    bool ok = true;
-    for (std::string const& part : parts) {
-        ok = tx.RemoveContent(part) && ok;
-    }
-    if (ok && std::none_of(tx.Data().files.begin(), tx.Data().files.end(), [](FileEntry const& f) { return f.content.starts_with("voice/"); })) {
-        std::erase_if(tx.Data().packs, [](PackRecord const& p) { return p.id == kContent; });
-        ok = tx.Save();
-    }
-    return Finish(tx, ok);
+    return out;
 }
 
 } // namespace
@@ -754,28 +799,30 @@ Outcome RemoveModel(Layout const& layout, std::string_view part) {
 }
 
 Outcome Check(Layout const& layout, bool deep) {
-    Transaction tx(layout);
-    if (!tx.Load()) {
-        return Finish(tx, false);
-    }
+    Transaction shared(SharedLayout());
+    if (!shared.Where().root.empty() && !shared.Load()) return Finish(shared, false);
+    auto stores = LegacyStores(layout);
+    if (shared.Exists()) stores.push_back(std::move(shared));
+    Outcome out;
     std::size_t files = 0;
-    for (FileEntry const& f : tx.Data().files) {
-        files += f.content.rfind(std::string(kContent) + "/", 0) == 0 ? 1 : 0;
+    for (Transaction const& tx : stores) {
+        for (FileEntry const& f : tx.Data().files) {
+            files += f.content.starts_with("voice/") ? 1 : 0;
+        }
+        for (auto const& path : tx.VerifyContent(kContent, deep)) {
+            out.errors.push_back("missing or changed: " + detect::Utf8(tx.Where().Full(path).wstring()));
+            out.log.push_back("error: " + out.errors.back());
+        }
     }
+    out.ok = out.errors.empty();
     if (files == 0) {
-        tx.Note("no voice files on record");
-        return Finish(tx, true);
-    }
-    std::vector<std::string> const bad = tx.VerifyContent(kContent, deep);
-    for (std::string const& path : bad) {
-        tx.Fail("missing or changed: " + path);
-    }
-    if (bad.empty()) {
-        tx.Note(std::format("all {} voice files are as installed ({})", files, deep ? "SHA-256 checked" : "sizes checked"));
+        out.log.push_back("no voice files on record");
+    } else if (out.ok) {
+        out.log.push_back(std::format("all {} voice files are as installed ({})", files, deep ? "SHA-256 checked" : "sizes checked"));
     } else {
-        tx.Note("Install on the Optional content page fetches them again");
+        out.log.push_back("Retry the affected model in Optional content to restore its shared files");
     }
-    return Finish(tx, bad.empty());
+    return out;
 }
 
 } // namespace mevr::install::voice

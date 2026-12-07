@@ -42,8 +42,9 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   status lists what it would fix (research/33 section 9). Texture packs: the pack's page
   plus Mass Effect Modder's CLI, never bundled or auto-downloaded (Nexus terms); Mass Effect 1's only (`GameSpec::packs`). The
   voice orders are every game's since 2026-12-05 (`GameSpec::voice`; until then Setup called them unavailable for the
-  sequels): MEVR-Voice.dll goes in with the mod and the downloads into the chosen game's `ASI\voice` (`install/Voice`:
-  catalogue targets relative to it, `voice::Target` / `Dir` / `Dll` put them under the game; ME1's paths unchanged). In game, Display > Optional content
+  sequels): each game's mod carries its MEVR-Voice.dll. All three games load the downloaded recognizers, ONNX Runtime, and
+  the order model from `%LOCALAPPDATA%\MEVR\voice`. Setup can copy verified files from earlier game folders, and the hosts
+  can still read those earlier installs. In game, Display > Optional content
   writes `%LOCALAPPDATA%\MEVR\setup.request`; the host's ExitProcess hook starts `ASI\MEVR-Setup.exe --request`.
   **Updates** (2026-12-05, the owner): the window asks GitHub's latest release each time it opens (`MEVR-Setup.ini` `[Update]
   checkOnStart = 1`, the default; 0 leaves only the Welcome page's Check button), on a detached thread that touches only its own

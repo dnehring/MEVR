@@ -10,7 +10,8 @@ Spoken squad orders and spoken replies. Moved verbatim from CLAUDE.md on 2026-11
   (`[Voice] earCue`, `earCueStrength`; the holsters' contact buzz, `game/Voice` `EarCue`), so the spot is found by feel. The host owns the microphone and the recognizer: `ASI\voice\MEVR-Voice.dll`
   (`src/voice`, our C interface `VoiceApi.h` over Moonshine Voice's prebuilt MIT library and ONNX Runtime; `tools/fetch-voice.ps1` fetches
   them into `external/moonshine-voice` and the models into `models/voice`, both gitignored; `tools/deploy-asi.ps1` copies them to
-  `ASI\voice`): WASAPI capture, a Moonshine stream per listen with `tailMs` after the release, partials every `intervalMs`, key-term
+  `ASI\voice` for development installs. MEVR Setup downloads ONNX Runtime and the models into `%LOCALAPPDATA%\MEVR\voice`
+  for all three games): WASAPI capture, a Moonshine stream per listen with `tailMs` after the release, partials every `intervalMs`, key-term
   biasing from the roster, word timestamps, the game's audio ducked; **the recognizer on one thread** (`[Voice] threads = 1`, Moonshine's `MOONSHINE_ORT_SINGLE_THREAD` set by the DLL before the models load; ONNX Runtime's default pool of every core, spinning, stalled the game 2 s per spoken order on 2026-11-06, gotchas/recognizer-on-every-core; the listen switch is applied on the DLL's worker, never under its lock on the render thread); `plugin/Voice` loads it on a worker (no DLL or models: voice off, one
   log line), listens on the mod's request or `[Voice] key`, reads `%LOCALAPPDATA%\MEVR\voice.request` (`wav <path>`, `listen <s>`,
   `keyterms`, `stop`). The mod (`game/Voice`, rules `core/vr/VoiceGesture`, unit-tested) claims the squeeze before the flat orders, joins a
@@ -20,7 +21,7 @@ Spoken squad orders and spoken replies. Moved verbatim from CLAUDE.md on 2026-11
   hold is answered by the squadmate through the HOLD formation, a `QuickCommandMoveTo` by nothing, so the order's sound set is played by us
   after `ackFallbackS` when no line came; `[SquadOrders] ack*`); power orders through `powerRoute = tactical | ai` [verify]. **The model tier**: `core/voice/Grammar` (per-scene GBNF, unit-tested), `core/voice/Llm`
   (llama.cpp's shared build loaded by name, the prefix cached, greedy under the grammar; compiled only with `external/llama-cpp`),
-  `plugin/VoiceModel` (`[Voice] llm`, a GGUF in `ASI\voice\llm`), asked by the mod when the rules say "not sure"; data and fine-tune in
+  `plugin/VoiceModel` (`[Voice] llm`, a GGUF in the shared voice library's `llm` folder), asked by the mod when the rules say "not sure"; data and fine-tune in
   `tools/voice-model` (`pipeline.py`: one config per run, resumable steps, sweeps, `runs.tsv`; research/54 "The fine-tune": the
   first LoRA on Qwen3-0.6B, 20,000 synthetic lines, 58 min on the 4090, 939 of 1,000 held-out lines exact; its q8_0 GGUF is
   `models/voice/llm/model.gguf`, which deploy-asi ships; under llama.cpp 285 of 300 exact at 0.62 s median on 4 quiet threads,

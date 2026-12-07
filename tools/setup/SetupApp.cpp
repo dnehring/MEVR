@@ -903,32 +903,36 @@ void App::UpdateVoice(bool sampleInstalled) {
         state = voice::ReadState(CurrentLayout());
     }
     bool const dllOk = sample_ || state.dll || (payload_ && payload_->HasVoice());
-    voiceReady_ = haveGame && dllOk && !waiting_ && !adminNeeded_;
+    bool const needsAdmin = adminNeeded_ && !state.dll;
+    voiceReady_ = haveGame && dllOk && !waiting_ && !needsAdmin;
     voiceHasFiles_ = !state.parts.empty();
-    bool const runtime = state.Complete("recognizer");
+    auto available = [&](std::string_view part) { return state.Complete(part) || state.Reusable(part); };
+    bool const runtime = available("recognizer");
     voiceInstalled_ = state.dll && runtime &&
-        (state.Complete("models-tiny") || state.Complete("models-small") || state.Complete("models-medium"));
+        (available("models-tiny") || available("models-small") || available("models-medium"));
     voiceState_ = !haveGame ? "Find the game on the Welcome page first."
         : !dllOk ? "The voice DLL is missing. Install or repair MEVR using Setup from the full release."
-        : adminNeeded_ ? "The game folder requires administrator access."
+        : needsAdmin ? "Installing the voice DLL requires administrator access."
         : "Choose an installed recognizer on the in-game Voice page.";
     for (VoiceModelView& model : voiceModels_) {
         bool const orderModel = model.id == "llm-model";
         std::string const dependency = orderModel ? "llm-runtime" : "recognizer";
-        model.installed = state.dll && state.Complete(model.id) && state.Complete(dependency);
+        model.installed = state.Complete(model.id) && state.Complete(dependency);
         model.pending = model.id == voiceDownload_ ||
             std::find(voiceQueue_.begin(), voiceQueue_.end(), model.id) != voiceQueue_.end();
         std::vector<std::string> missing;
         for (std::string const& part : {model.id, dependency}) {
-            if (!state.Complete(part)) {
+            if (!available(part)) {
                 missing.push_back(part);
             }
         }
         model.status = model.id == voiceDownload_ ? "Downloading"
             : model.pending ? "Queued"
-            : model.installed ? "Installed"
+            : model.installed ? "Installed for all games"
+            : missing.empty() ? "Existing files available"
             : install::http::SizeText(voice::SizesFor(missing).download) + " download";
-        model.button = model.error.empty() && !state.Has(model.id) ? "Download" : "Retry";
+        model.button = !model.error.empty() ? "Retry" : missing.empty() ? "Share"
+            : state.Has(model.id) && !state.Reusable(model.id) ? "Retry" : "Download";
     }
 }
 
@@ -1485,22 +1489,24 @@ void App::Act(std::string const& name, std::string const& arg) {
                 RunJob("Removing the moving bodies", [this, layout] { Apply(install::bodies::Remove(layout)); });
             });
     } else if (name == "voice_remove_model") {
-        if (!voiceReady_) {
+        if (!gameOk_ || waiting_) {
             return;
         }
         auto const model = std::find_if(voiceModels_.begin(), voiceModels_.end(), [&](VoiceModelView const& row) { return row.id == arg; });
         if (model == voiceModels_.end() || !model->installed) {
             return;
         }
-        RunJob("Removing " + model->name, [this, layout, part = model->id] { Apply(install::voice::RemoveModel(layout, part)); });
+        Confirm("Remove " + model->name + "?",
+            "This removes the downloaded model for all three games.", "Remove", true, [this, layout, part = model->id, label = model->name] {
+                RunJob("Removing " + label, [this, layout, part] { Apply(install::voice::RemoveModel(layout, part)); });
+            });
     } else if (name == "voice_remove") {
         if (!gameOk_ || waiting_) {
             return;
         }
         install::Layout const voiceLayout = CurrentLayout();
         Confirm("Remove the voice orders?",
-            "Takes the downloaded voice files out of the game's ASI\\voice folder (the recognizer, its models, the model tier). The mod "
-            "keeps working and the squad takes its orders by hand. Download a recognizer to restore voice orders.",
+            "This removes the downloaded recognizers and order model for all three games. Download a recognizer to restore voice orders.",
             "Remove", true, [this, voiceLayout] {
                 RunJob("Removing the voice orders", [this, voiceLayout] { Apply(install::voice::Remove(voiceLayout)); });
             });

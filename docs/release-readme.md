@@ -226,14 +226,17 @@ Setup fits the cockpit to the original Firewalker mission. Repair reapplies it a
 
 In MEVR Setup, open **Optional content > Voice orders** and click **Download** beside **Tiny**, **Small**, or **Medium**.
 Each model shows its download size and progress. If you click another model during a download, Setup queues it.
+All three games use the models in `%LOCALAPPDATA%\MEVR\voice`. If an earlier Setup downloaded a model into a game
+folder, **Share** copies its verified files into the shared library.
 Choose an installed recognizer under **Voice > Recognizer size** in game. Tiny is the default and responds fastest.
 Small and Medium improve recognition accuracy and take longer to respond.
 
 Setup downloads the shared ONNX Runtime with the first recognizer. The optional **Fine-tuned order model** is a separate
 download of about 665 MB including llama.cpp. It helps interpret squad orders that the built-in rules cannot match.
 
-Setup checks the downloaded files and records them in the selected game's install manifest. Use **Retry** after a failed
-download, **Check files** to verify the installed files, or **Remove all** to remove the voice downloads for that game.
+Setup checks the downloaded files and records them in the shared library. Use **Retry** after a failed download,
+**Check files** to verify the files, or **Remove all** to remove the voice downloads for all three games. A regular
+uninstall of one game keeps the shared downloads. The last game's uninstall can remove them with the other local data.
 Recognition runs locally on your PC. To give an order, hold the left grip at your left ear, speak, then let go.
 
 ## Optional content: texture packs

@@ -458,7 +458,7 @@ fs::path Layout::Full(std::string_view relative) const {
 // ---- Transaction ---------------------------------------------------------------------------------------------------
 
 Transaction::Transaction(Layout layout) : layout_(std::move(layout)) {
-    manifest_.game = layout_.Game().key;  // a new record names its game; a loaded one keeps what it says
+    manifest_.game = layout_.sharedContent ? "shared" : layout_.Game().key;
 }
 
 void Transaction::Fail(std::string message) {
@@ -547,7 +547,9 @@ bool Transaction::EnsureParent(fs::path const& file) {
         }
         std::string const rel = layout_.Relative(*it);
         // The backup folder goes with the manifest; it isn't the player's.
-        manifest_.dirs.push_back(rel);
+        if (!layout_.sharedContent || (!rel.starts_with("..") && rel != ".")) {
+            manifest_.dirs.push_back(rel);
+        }
     }
     return true;
 }

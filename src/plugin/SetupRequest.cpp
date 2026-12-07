@@ -4,6 +4,7 @@
 #include "core/Json.hpp"
 #include "core/Log.hpp"
 #include "core/UpdateNotice.hpp"
+#include "core/voice/Assets.hpp"
 
 #include <Windows.h>
 
@@ -32,14 +33,12 @@ fs::path RequestFile() {
     return fs::path(buffer) / L"MEVR" / L"setup.request";
 }
 
-// The voice files Setup's record doesn't know: a developer deploy (tools/deploy-asi.ps1) or a hand copy puts the DLL and a
-// model folder into ASI\voice, and the recognizer loads from there whatever the record says (2026-11-06: the row said
-// "None yet" in a release build whose own log had just loaded the tiny models).
+// Shared downloads and hand-copied models can be available without an entry in this game's record.
 bool VoiceFilesOnDisk(fs::path const& asi) {
     std::error_code ec;
     if (!fs::exists(asi / L"voice" / L"MEVR-Voice.dll", ec)) return false;
-    for (auto const& entry : fs::directory_iterator(asi / L"voice" / L"models", ec)) {
-        if (entry.is_directory(ec) && entry.path().filename().wstring().ends_with(L"-streaming-en")) return true;
+    for (auto const* size : {L"tiny", L"small", L"medium"}) {
+        if (!mevr::voice::assets::FindRecognizer(asi, size).empty()) return true;
     }
     return false;
 }
@@ -75,7 +74,7 @@ std::string InstalledPacksText() {
         }
     }
     if (!voiceRecorded && VoiceFilesOnDisk(asi)) {
-        names += (names.empty() ? "" : ", ") + std::string("Voice orders (the files are in ASI\\voice, not put there by Setup)");
+        names += (names.empty() ? "" : ", ") + std::string("Voice orders");
     }
     if (names.empty()) {
         gText = bySetup ? "None yet" : "None (the mod wasn't installed with MEVR Setup)";

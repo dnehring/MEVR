@@ -28,6 +28,8 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 - **MEVR Setup downloads voice models in one click.** Tiny, Small and Medium each have a Download button and show their progress.
   Additional models queue while a download runs. A failed download shows the error and offers Retry. Speech recognition can
   be installed independently of the fine-tuned order model.
+- **Voice downloads are shared across the trilogy.** Each recognizer and the fine-tuned order model need one download per
+  Windows account. Setup can reuse files downloaded by an earlier per-game install.
 - **The new biotic arm on every install.** MEVR Setup fits the biotic arm's effects to your armour at every install, update
   and Repair, even when the moving bodies are left out or fail to build. Before, such an install kept the old floating
   badges and the glow at the hand.
