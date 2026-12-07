@@ -95,10 +95,15 @@ The two facts behind most of this list:
 
 ### DLSS Super Resolution
 
-- [ ] **[U] Verify the published DLSS assets.** Pushing the release tag runs `release.yml`. Its publish job verifies
-  the main ZIP, `MEVR-<version>-DLSS-Runtime.zip` and each listed `MEVR-<version>-DLSS-LE<n>.zip`, then publishes
-  them with `SHA256SUMS` on release `v<version>`. Setup uses the size and SHA-256 in the main ZIP's
-  `payload/dlss-downloads.json` and offers DLSS only for games listed there.
+- [ ] **[U] Verify the published DLSS assets.** Since 0.5.2 the DLSS ZIPs are a release of their own: the pre-release
+  `dlss-v<version>` (not marked latest, so the updater never offers it), published **before** `v<version>`, whose
+  `payload/dlss-downloads.json` names it (`"tag"`). Pushing the release tag runs `release.yml`; its publish job verifies
+  the main ZIP, `MEVR-<version>-DLSS-Runtime.zip` and each listed `MEVR-<version>-DLSS-LE<n>.zip`, publishes the DLSS
+  ZIPs with `MEVR-<version>-DLSS-SHA256SUMS.txt` on `dlss-v<version>`, then the main ZIP with `MEVR-<version>-SHA256SUMS.txt`
+  on `v<version>`. By hand: `gh release create dlss-v<version> <the DLSS ZIPs> <DLSS sums> --prerelease --latest=false
+  --target <commit>` first, then `gh release create v<version> <main ZIP> <sums> --notes-file <notes>`. Setup uses the
+  size and SHA-256 in `dlss-downloads.json` and offers DLSS only for games listed there; 0.5.1's lists (no `tag`) still
+  download from `v0.5.1`.
 
 ### Enhanced squadmates
 

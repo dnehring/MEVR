@@ -607,7 +607,7 @@ Get-ChildItem -Recurse -File $dist | ForEach-Object {
     '{0,-40} {1,12:N0}  {2}' -f $_.FullName.Substring($dist.Length + 1), $_.Length, (Get-FileHash $_.FullName).Hash.Substring(0, 16)
 }
 Write-Output "Symbols: $symbols"
-$dlssAssets | ForEach-Object { Write-Output "Optional DLSS asset for release v${Version}: $_" }
+$dlssAssets | ForEach-Object { Write-Output "Optional DLSS asset for the pre-release dlss-v${Version}: $_" }
 if (-not $stagedSquadmates) {
     Write-Output 'Optional squadmate downloads are staged separately. Use -SquadmateDownloads and -SquadmateAssetsOnly to stage reviewed archives.'
 }
@@ -625,13 +625,14 @@ if ($Zip) {
     Write-Output ("Symbols zip: {0} ({1:N1} MB): for your archive, not for the release page (keep it somewhere durable)" -f
         $symbolsZip, ((Get-Item $symbolsZip).Length / 1MB))
 
-    # Checksums of what the release page gets, as sha256sum writes them (sha256sum -c MEVR-<version>-SHA256SUMS.txt).
-    $sums = foreach ($file in @($zipPath) + $dlssAssets) {
-        '{0}  {1}' -f (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path -Leaf $file)
-    }
+    # Checksums of what each release page gets, as sha256sum writes them (sha256sum -c MEVR-<version>-SHA256SUMS.txt). Two
+    # releases since 0.5.2: v<version> the code (the main ZIP), dlss-v<version> a pre-release with the optional DLSS ZIPs.
+    $sumLine = { param($file) '{0}  {1}' -f (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path -Leaf $file) }
     $sumsPath = Join-Path $repo "dist\MEVR-$Version-SHA256SUMS.txt"
-    [IO.File]::WriteAllText($sumsPath, (($sums -join "`n") + "`n"))
-    Write-Output "Checksums: $sumsPath"
+    [IO.File]::WriteAllText($sumsPath, ((& $sumLine $zipPath) + "`n"))
+    $dlssSumsPath = Join-Path $repo "dist\MEVR-$Version-DLSS-SHA256SUMS.txt"
+    [IO.File]::WriteAllText($dlssSumsPath, ((($dlssAssets | ForEach-Object { & $sumLine $_ }) -join "`n") + "`n"))
+    Write-Output "Checksums: $sumsPath (release v$Version), $dlssSumsPath (pre-release dlss-v$Version)"
 
     # The release notes: the template with this version's CHANGELOG.md entry (between its '## ' heading and the next).
     $changelog = @(Get-Content (Join-Path $repo 'CHANGELOG.md'))

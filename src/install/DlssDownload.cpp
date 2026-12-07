@@ -17,6 +17,7 @@ namespace fs = std::filesystem;
 struct DownloadList {
     std::string version;
     std::string productVersion;
+    std::string tag;  // the GitHub release holding the ZIPs: dlss-v<version> since 0.5.2, v<version> before
     http::Expect runtime, renderer;
 };
 
@@ -40,10 +41,14 @@ std::optional<DownloadList> ReadDownloads(Payload const& payload, GameId game) {
     auto const version = index->String("version");
     if (version.empty() || version != updates::PackageVersion("v" + version) || !productVersion.starts_with(version + "+") ||
         detect::ReadIdentity(payload.Asi(game)).productVersion != productVersion) return std::nullopt;
+    // The ZIPs' release: its own pre-release (dlss-v<version>) when the list names it, else the code's tag (0.5.1's lists).
+    auto tag = index->String("tag");
+    if (tag.empty()) tag = "v" + version;
+    if (tag != "v" + version && tag != "dlss-v" + version) return std::nullopt;
     auto const runtime = ArchiveInfo(index->Get("runtime"));
     auto const renderer = ArchiveInfo(index->Get("games").Get(Spec(game).key));
     if (runtime.size == 0 || renderer.size == 0) return std::nullopt;
-    return DownloadList{version, productVersion, runtime, renderer};
+    return DownloadList{version, productVersion, tag, runtime, renderer};
 }
 
 std::string PrepareArchive(std::string const& url, std::string const& label, http::Expect const& expected,
@@ -100,7 +105,7 @@ std::string DlssDownload::Prepare(Payload& payload, GameId game, updates::Progre
         fs::create_directories(directory.parent_path());
         if (!fs::create_directory(directory)) return "Couldn't create a fresh DLSS download workspace.";
         workspace_ = directory;
-        auto const prefix = std::string(updates::kDefaultRepo) + "/releases/download/v" + list->version +
+        auto const prefix = std::string(updates::kDefaultRepo) + "/releases/download/" + list->tag +
             "/MEVR-" + list->version + "-DLSS-";
         auto error = PrepareArchive(prefix + "Runtime.zip", "the NVIDIA DLSS runtime", list->runtime,
             workspace_, workspace_ / L"runtime", progress, cancel);

@@ -42,8 +42,10 @@ What comes next, and what in this release still needs testing in a headset:
 |------|------------|---------|
 | `{{zip}}` | The release: MEVR Setup and the mod | `{{zip_sha256}}` |
 
-Setup downloads these optional DLSS assets from this release: {{dlss_assets}}. Their SHA-256 checksums are in
-`MEVR-{{version}}-SHA256SUMS.txt`.
+The optional DLSS files are a separate pre-release,
+[`dlss-v{{version}}`](https://github.com/dnehring/MEVR/releases/tag/dlss-v{{version}}): {{dlss_assets}}. MEVR Setup
+downloads them from there only when you select DLSS, and checks each one against the checksum in the release ZIP. Their
+SHA-256 checksums are also in `MEVR-{{version}}-DLSS-SHA256SUMS.txt` there.
 
 Built from commit `{{commit}}` (tag `v{{version}}`). Source code: https://github.com/dnehring/MEVR, GPL-3.0. Fan
 project, not affiliated with or endorsed by EA or BioWare.

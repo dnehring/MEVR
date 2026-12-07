@@ -41,7 +41,9 @@ def exercise(package, fake_exe, work, server_url, routes, requests):
     assert not (payload / "dlss").exists(), "The main release must not contain the optional binaries"
     index = json.loads((payload / "dlss-downloads.json").read_bytes())
     version = index["version"]
-    prefix = f"/github.com/dnehring/MEVR/releases/download/v{version}/MEVR-{version}-DLSS-"
+    tag = index.get("tag", f"v{version}")  # since 0.5.2 the DLSS ZIPs' own pre-release, dlss-v<version>
+    assert tag in (f"v{version}", f"dlss-v{version}"), f"unexpected DLSS release tag {tag}"
+    prefix = f"/github.com/dnehring/MEVR/releases/download/{tag}/MEVR-{version}-DLSS-"
     components = {}
     archives = {}
     for key, entry in {"Runtime": index["runtime"], **index["games"]}.items():

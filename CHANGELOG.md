@@ -7,6 +7,20 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+## 0.5.2 (2026-12-06)
+
+- **DLSS in Mass Effect 2 and 3 starts from your render resolution.** Turning DLSS on keeps the game's render resolution as
+  the full-size target: DLAA renders at all of it, Quality at about two-thirds, Performance at half, Ultra Performance at a
+  third, and turning DLSS off puts the resolution back. A new **Display > Maximum resolution per eye** (2400, 2800 or 3200
+  pixels, 3200 by default) caps the size per eye, keeping its shape. Restart the game after changing either.
+- **The DLSS files are a download of their own.** They now come from a separate release page (`dlss-v0.5.2`), so the main
+  download no longer carries them. MEVR Setup still fetches them only when you tick DLSS, and checks each one.
+- **Mass Effect 1 draws the second eye with less work** and keeps small distant objects it used to drop (the new defaults:
+  objects down to 4 pixels drawn, repeated draw state skipped in the second eye). **Advanced > Performance > Experiments**
+  lets you try the right eye's edge, the view shape and the frame wait from the menu.
+- **MEVR Setup recognises your game by its contents.** An up-to-date game whose version number reads differently is no
+  longer refused; the mod checks the same at start. **Enhanced squadmates** downloads are smaller (shared data stored once),
+  and **Download again** repairs a cached pack.
 - **MEVR Setup downloads voice models in one click.** Tiny, Small and Medium each have a Download button and show their progress.
   Additional models queue while a download runs. A failed download shows the error and offers Retry. Speech recognition can
   be installed independently of the fine-tuned order model.

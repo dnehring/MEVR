@@ -85,6 +85,8 @@ if ($DownloadAssets) {
         schema = 1
         version = $version
         productVersion = $product
+        # Since 0.5.2 the DLSS ZIPs are a release of their own (a pre-release, so the updater never takes it for the code).
+        tag = "dlss-v$version"
         runtime = Write-DlssAsset 'Runtime' $runtimeInputs
         games = [ordered]@{}
     }
