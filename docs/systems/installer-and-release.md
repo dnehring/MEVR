@@ -146,8 +146,22 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   version or tag other than CMake's, binaries not built from HEAD, check-spdx or ctest failures (`-SkipTests`), and puts the
   PDBs in `dist\MEVR-<version>-symbols` (the binaries name theirs without a path: `/PDBALTPATH`). CI:
   `.github/workflows/build.yml` (windows-2022 for VS 2022; the players' build without LExSDKv2, ctest, check-spdx, check-okf)
-  and `release.yml` (a version tag: the package without the cockpit, built and tested on Windows. A separate job
-  verifies and publishes the main ZIP, optional DLSS ZIPs and checksums to that tag. Symbols stay in Actions).
+  and `release.yml` (a version tag: the package without the cockpit, built and tested on Windows. A separate job runs
+  `tools/publish-release.ps1`: the pinned add-ons first, then that tag as latest. Symbols stay in Actions). CI builds only
+  the target `mevr-test-programs` before ctest: a test's program goes in it (ctest `mevr-test-programs-listed` names one
+  that isn't, `tools/check-test-programs.py`).
+- **The add-ons a release pins** (since 0.5.3, `install/Downloads`): the main ZIP's `payload\downloads.json` names every
+  optional download by release tag, file, size and SHA-256: `dlss` (the pre-release `dlss-v<version>`, built with the code,
+  so its renderers' ProductVersion is the release's: `productVersion`), `squadmates` (a content pack's tag, e.g.
+  `squadmates-v2`, one ZIP per game), `voiceModel` (e.g. `voice-model-1/model.gguf`). MEVR Setup downloads only those files,
+  checked against the pin, with no release listing asked; a malformed file is refused whole. Install and Repair copy it to
+  `ASI\downloads.json`, so the game's copy of Setup (Optional content) uses the same pins. A file without a pin (a payload
+  from before 0.5.3, a fork) falls back to the lookups of 0.5.2; `[Voice] modelUrl`/`modelSha256` in `MEVR-Setup.ini` win
+  over the pin. The install record keeps what was installed: `MEVR-install.json` `addOns` (`dlss-runtime`, `dlss-renderer`,
+  `squadmates`: id, tag, file, SHA-256). Publishing never replaces or deletes a published add-on: a changed pack is a new
+  tag, so every older release keeps downloading exactly what it pinned. `tools/publish-release.ps1` publishes the missing
+  add-ons as pre-releases (the updater takes only `releases/latest`), reads every pin back, then `v<version>`
+  (docs/release-checklist.md "Publishing"; ctest `mevr-publish-release`).
   The build uses SignPath Foundation when the repository has the SignPath variables and token (docs/code-signing.md,
   `.signpath/artifact-configuration.xml`). Every binary's ProductName is "MEVR" (SignPath's rule; Setup finds our loader
   by "MEVR" in it). Setup's icon:

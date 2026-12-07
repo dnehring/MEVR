@@ -3,6 +3,7 @@
 
 #include "core/Json.hpp"
 #include "install/Detect.hpp"
+#include "install/Downloads.hpp"
 #include "install/Packs.hpp"
 #include "install/Updates.hpp"
 
@@ -297,6 +298,18 @@ ModelSource ReadModelSource(fs::path const& setupIni) {
     }
     std::string const size = read(L"Voice", L"modelSize");
     m.size = size.empty() || size.find_first_not_of("0123456789") != std::string::npos ? 0 : std::stoull(size);
+    // The release's pin (install/Downloads: payload\downloads.json, or ASI\downloads.json next to the game's copy of Setup):
+    // a direct download checked against its size and SHA-256, no listing asked. An ini that names its own model wins.
+    if (m.url.empty() && m.sha256.empty()) {
+        if (auto const list = downloads::ForSetup(setupIni.parent_path()); list && list->voiceModel &&
+            list->voiceModel->tag == m.tag && list->voiceModel->name == m.asset) {
+            if (std::string const url = downloads::Url(m.repo, *list->voiceModel); !url.empty()) {
+                m.url = url;
+                m.sha256 = list->voiceModel->sha256;
+                m.size = list->voiceModel->size;
+            }
+        }
+    }
     return m;
 }
 

@@ -10,7 +10,10 @@
 #     licenses\*            every third-party licence text the binaries need (MinHook, Dear ImGui, RmlUi, FreeType,
 #                           FSR 1, the OpenXR loader and its jsoncpp, our MIT text, the fonts' OFL)
 #     payload\LE1MEVR.asi   the monolithic mod (build-mono: -DMEVR_HOT_RELOAD=OFF)
-#     payload\dlss-downloads.json  verified download metadata for the optional NVIDIA DLSS Super Resolution assets
+#     payload\downloads.json  the release's pinned add-ons (install/Downloads, since 0.5.3): each optional download's
+#                           release tag, file, size and SHA-256 (the DLSS ZIPs of dlss-v<version> from stage-dlss.ps1, the
+#                           Enhanced squadmates packs, the voice model). MEVR Setup downloads only these; Install copies it to
+#                           ASI\ for the game's copy of Setup. tools/publish-release.ps1 publishes the add-ons before the code.
 #     payload\bink2w64.dll  our ASI loader (src/loader)
 #     payload\fonts\*       the menu's fonts with their OFL licences
 #     payload\menu\*        the in-game menu's documents and the setup's own page
@@ -99,6 +102,12 @@ param(
     # Reviewed MEVR-Squadmates-LE<n>.zip delta packs for the separate squadmates prerelease.
     [string]$SquadmateDownloads = '',
     [switch]$SquadmateAssetsOnly,
+    # The content packs this release pins in payload\downloads.json (install/Downloads): their releases on GitHub, read
+    # from the published listing (or, for the squadmates, the archives staged in dist\<tag> by this run).
+    [string]$SquadmateTag = 'squadmates-v2',
+    [string]$VoiceModelTag = 'voice-model-1',
+    [string]$VoiceModelAsset = 'model.gguf',
+    [string]$Repository = 'dnehring/MEVR',
     # The games the package carries and MEVR Setup offers. Mass Effect 1 always; a sequel only when named.
     [string[]]$Games = @('LE1')
 )
@@ -580,6 +589,57 @@ if ($sequels.Count -gt 0) {
 $dlssAssets = foreach ($name in @('Runtime') + $releaseGames) {
     "$dist-DLSS-$name.zip"
 }
+
+# The content packs' pins in payload\downloads.json (stage-dlss wrote its DLSS section): MEVR Setup downloads only these
+# files, checked against these sizes and hashes (install/Downloads). The squadmates from the archives staged in dist\<tag>
+# when there are any (tools/publish-release.ps1 publishes them before the code), else from the published release; the
+# voice model from its published release. A pack that can't be pinned is left out with a warning (Setup then looks it up
+# as before 0.5.3).
+function Get-PublishedAssets([string]$ReleaseTag) {
+    $headers = @{ 'User-Agent' = 'MEVR-package-release' }
+    # CI's runners share addresses: unauthenticated, the API's 60 an hour can run out and drop the pins (release.yml sets it).
+    if ($env:GH_TOKEN) { $headers['Authorization'] = "Bearer $env:GH_TOKEN" }
+    try {
+        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repository/releases/tags/$ReleaseTag" -Headers $headers
+    } catch {
+        Write-Warning "couldn't read the release ${ReleaseTag}: $($_.Exception.Message)"
+        return @{}
+    }
+    $found = @{}
+    foreach ($a in $release.assets) {
+        if ($a.digest -match '^sha256:([0-9a-f]{64})$') { $found[$a.name] = [ordered]@{ name = $a.name; size = [long]$a.size; sha256 = $Matches[1] } }
+    }
+    return $found
+}
+$downloadsFile = Join-Path $dist 'payload\downloads.json'
+$downloads = Get-Content -Raw -LiteralPath $downloadsFile | ConvertFrom-Json
+$squadDir = Join-Path $repo "dist\$SquadmateTag"
+$published = $null
+$squadGames = [ordered]@{}
+foreach ($game in 'LE1', 'LE2', 'LE3') {
+    $name = "MEVR-Squadmates-$game.zip"
+    $local = Join-Path $squadDir $name
+    if (Test-Path -LiteralPath $local -PathType Leaf) {
+        $squadGames[$game] = [ordered]@{ name = $name; size = (Get-Item -LiteralPath $local).Length
+            sha256 = (Get-FileHash -LiteralPath $local -Algorithm SHA256).Hash.ToLowerInvariant() }
+        continue
+    }
+    if ($null -eq $published) { $published = Get-PublishedAssets $SquadmateTag }
+    if ($published.ContainsKey($name)) { $squadGames[$game] = $published[$name] }
+}
+if ($squadGames.Count) {
+    $downloads | Add-Member -NotePropertyName squadmates -NotePropertyValue ([ordered]@{ tag = $SquadmateTag; games = $squadGames })
+} else {
+    Write-Warning "no Enhanced squadmates pack to pin ($SquadmateTag neither staged in dist nor published)"
+}
+$model = (Get-PublishedAssets $VoiceModelTag)[$VoiceModelAsset]
+if ($model) {
+    $downloads | Add-Member -NotePropertyName voiceModel -NotePropertyValue ([ordered]@{ tag = $VoiceModelTag; name = $model.name; size = $model.size; sha256 = $model.sha256 })
+} else {
+    Write-Warning "the voice model $VoiceModelTag/$VoiceModelAsset isn't published with a SHA-256: not pinned"
+}
+[IO.File]::WriteAllText($downloadsFile, ($downloads | ConvertTo-Json -Depth 6))
+Write-Output "Pinned add-ons (payload\downloads.json): DLSS $($downloads.dlss.tag); squadmates $(if ($squadGames.Count) { "$SquadmateTag ($($squadGames.Keys -join ', '))" } else { 'none' }); voice model $(if ($model) { $VoiceModelTag } else { 'none' })"
 
 # The symbols: the PDBs and the exact binaries they belong to, next to the players' folder.
 $symbols = Join-Path $repo "dist\MEVR-$Version-symbols"

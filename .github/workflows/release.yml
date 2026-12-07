@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 # A tag v<version> builds the release with tools/package-release.ps1 (every check: a clean tree, the tag against CMake's
-# version, the binaries' versions and commit, check-spdx, ctest). After packaging, publish two releases (since 0.5.2): first
-# the pre-release dlss-v<version> with the matching DLSS ZIPs and their checksums (the main ZIP's dlss-downloads.json names
-# it; a pre-release, so the updater never takes it for the code), then v<version> with the players' zip, its checksums and
-# the generated release notes. Keep the symbols in Actions.
+# version, the binaries' versions and commit, check-spdx, ctest). The publish job then runs tools/publish-release.ps1, the
+# same script as a release by hand: every add-on the main ZIP's payload/downloads.json pins goes up first as a pre-release
+# (dlss-v<version> with the DLSS ZIPs and their checksums; the content packs, e.g. squadmates-v2 and voice-model-1, must
+# already be published and match their pins), then v<version> as the latest release. Nothing published is replaced or
+# deleted; a v<version> already published by hand is left as it is. Keep the symbols in Actions.
 #
 # Code signing (docs/code-signing.md): SignPath Foundation's free signing for open-source projects. Once the repository
 # has the variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG and SIGNPATH_SIGNING_POLICY_SLUG and the secret
@@ -84,6 +85,7 @@ jobs:
         shell: pwsh
         env:
           TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}  # reading the published add-ons' pins (the API's unauthenticated limit is shared)
         run: ./tools/package-release.ps1 -Tag $env:TAG -NoCockpit -NoRig
 
       - name: Test on-demand DLSS installation and offline repair
@@ -165,6 +167,7 @@ jobs:
         shell: pwsh
         env:
           TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: ./tools/package-release.ps1 -Tag $env:TAG -NoCockpit -NoRig -NoBuild -SkipTests -Zip  # tested in the build step
 
       - name: Keep the release
@@ -207,65 +210,25 @@ jobs:
       group: publish-${{ github.ref }}
       cancel-in-progress: false
     steps:
+      - name: Check out the publish script
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/publish-release.ps1
+          sparse-checkout-cone-mode: false
+
       - name: Download the final player assets
         uses: actions/download-artifact@v4
         with:
           name: MEVR-${{ needs.package.outputs.version }}
           path: release
 
-      - name: Verify and publish the release assets
+      - name: Verify and publish (the pinned add-ons first, then the code as latest)
         shell: pwsh
-        working-directory: release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.package.outputs.version }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $version = $env:VERSION
-          if ($version -cnotmatch '^\d+\.\d+\.\d+$' -or $env:GITHUB_REF_NAME -cne "v$version") {
+          if ($env:VERSION -cnotmatch '^\d+\.\d+\.\d+$' -or $env:GITHUB_REF_NAME -cne "v$env:VERSION") {
             throw 'Package version does not match the release tag.'
           }
-          $stem = "MEVR-$version"
-          $main = "$stem.zip"
-          $sums = "$stem-SHA256SUMS.txt"
-          $dlssSums = "$stem-DLSS-SHA256SUMS.txt"
-          $dlssTag = "dlss-v$version"
-          $notes = "$stem-release-notes.md"
-          $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path (Get-Location).Path $main))
-          try {
-            $entries = @($zip.Entries | Where-Object { $_.FullName.Replace('\', '/') -ceq 'payload/dlss-downloads.json' })
-            if ($entries.Count -ne 1) { throw 'Expected exactly one DLSS manifest in the main ZIP.' }
-            $reader = [IO.StreamReader]::new($entries[0].Open())
-            try { $index = $reader.ReadToEnd() | ConvertFrom-Json -AsHashtable } finally { $reader.Dispose() }
-          } finally { $zip.Dispose() }
-          if ($index.schema -ne 1 -or $index.version -cne $version -or $index.tag -cne $dlssTag -or !$index.games.LE1 -or
-              ($index.games.Keys | Where-Object { $_ -cnotmatch '^LE[123]$' })) {
-            throw 'Invalid DLSS manifest for this release.'
-          }
-          $checksums = @("$((Get-FileHash -LiteralPath $main -Algorithm SHA256).Hash.ToLowerInvariant())  $main")
-          $dlssAssets = @()
-          $dlssChecksums = @()
-          foreach ($component in @('Runtime') + @($index.games.Keys)) {
-            $asset = "$stem-DLSS-$component.zip"
-            $expected = if ($component -ceq 'Runtime') { $index.runtime } else { $index.games[$component] }
-            $hash = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ((Get-Item -LiteralPath $asset).Length -ne $expected.size -or $hash -cne $expected.sha256) {
-              throw "The download manifest does not match $asset."
-            }
-            $dlssAssets += $asset
-            $dlssChecksums += "$hash  $asset"
-          }
-          if (Compare-Object -CaseSensitive $checksums @(Get-Content -LiteralPath $sums)) {
-            throw 'The release checksums do not match the main ZIP.'
-          }
-          if (Compare-Object -CaseSensitive $dlssChecksums @(Get-Content -LiteralPath $dlssSums)) {
-            throw 'The DLSS checksums do not match the DLSS ZIPs.'
-          }
-          if ((Get-Item -LiteralPath $notes).Length -eq 0) { throw 'Missing release notes.' }
-          # The DLSS pre-release first, so the code release never names downloads that aren't there. gh uploads to a draft
-          # and makes it public only after all assets upload successfully.
-          $dlssNotes = "The optional NVIDIA DLSS Super Resolution files for MEVR $version. MEVR Setup downloads them from here when DLSS is selected; you don't need to download anything from this page."
-          gh release create $dlssTag @dlssAssets $dlssSums --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title "MEVR $version DLSS" --notes $dlssNotes
-          if ($LASTEXITCODE -ne 0) { throw "GitHub DLSS release creation failed (exit $LASTEXITCODE)." }
-          gh release create $env:GITHUB_REF_NAME $main $sums --repo $env:GITHUB_REPOSITORY --verify-tag --title "MEVR $version" --notes-file $notes
-          if ($LASTEXITCODE -ne 0) { throw "GitHub release creation failed (exit $LASTEXITCODE)." }
+          ./tools/publish-release.ps1 -Version $env:VERSION -Dir release -Repository $env:GITHUB_REPOSITORY -Target $env:GITHUB_SHA -VerifyTag

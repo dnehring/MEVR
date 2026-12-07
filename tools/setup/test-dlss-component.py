@@ -39,10 +39,13 @@ def exercise(package, fake_exe, work, server_url, routes, requests):
     original_settings = digest(settings)
     payload = package / "payload"
     assert not (payload / "dlss").exists(), "The main release must not contain the optional binaries"
-    index = json.loads((payload / "dlss-downloads.json").read_bytes())
-    version = index["version"]
-    tag = index.get("tag", f"v{version}")  # since 0.5.2 the DLSS ZIPs' own pre-release, dlss-v<version>
-    assert tag in (f"v{version}", f"dlss-v{version}"), f"unexpected DLSS release tag {tag}"
+    # Since 0.5.3 one pinned list of every add-on (payload\downloads.json); DLSS is its "dlss" section.
+    downloads = json.loads((payload / "downloads.json").read_bytes())
+    assert not (payload / "dlss-downloads.json").exists(), "0.5.2's DLSS list must be gone"
+    version = downloads["version"]
+    index = downloads["dlss"]
+    tag = index["tag"]
+    assert tag == f"dlss-v{version}", f"unexpected DLSS release tag {tag}"
     prefix = f"/github.com/dnehring/MEVR/releases/download/{tag}/MEVR-{version}-DLSS-"
     components = {}
     archives = {}
@@ -79,9 +82,18 @@ def exercise(package, fake_exe, work, server_url, routes, requests):
         selected = component if enabled else payload
         assert digest(host) == digest(selected / "LE1MEVR.asi")
         assert digest(menu) == digest((selected if enabled else payload / "menu") / "main.rml")
-        assert json.loads(manifest.read_bytes()).get("dlss", False) == enabled
+        record = json.loads(manifest.read_bytes())
+        assert record.get("dlss", False) == enabled
+        # The install record names the DLSS release files in use (addOns), and the game's copy of Setup keeps the pins.
+        add_ons = {a["id"]: a for a in record.get("addOns", [])}
         if enabled:
             assert digest(dll) == digest(runtime_source)
+            assert add_ons["dlss-runtime"] == {"id": "dlss-runtime", "tag": tag, "name": f"MEVR-{version}-DLSS-Runtime.zip",
+                                               "sha256": index["runtime"]["sha256"]}, add_ons
+            assert add_ons["dlss-renderer"]["sha256"] == index["games"]["LE1"]["sha256"], add_ons
+        else:
+            assert "dlss-runtime" not in add_ons and "dlss-renderer" not in add_ons, add_ons
+        assert digest(asi / "downloads.json") == digest(payload / "downloads.json")
 
     install = ("--install", "--no-bodies", "--no-settings")
     run(*install)

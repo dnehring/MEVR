@@ -1452,9 +1452,10 @@ void App::Act(std::string const& name, std::string const& arg) {
             canCancel_ = true;
             cancelText_ = "Cancel download";
             auto const repo = options_.repo;
-            RunJob("Downloading enhanced squadmates", [this, game = layout.game, repo] {
+            auto const pin = install::downloads::SquadmatePin(options_.exe.parent_path(), layout.game);
+            RunJob("Downloading enhanced squadmates", [this, game = layout.game, repo, pin] {
                 Apply(install::character_textures::Download(game, repo,
-                    [this](std::string const& status, int percent) { Progress(status, percent); }, &cancel_));
+                    [this](std::string const& status, int percent) { Progress(status, percent); }, &cancel_, pin));
             });
         } else {
             bool const enable = !characterActive_;

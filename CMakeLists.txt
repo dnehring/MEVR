@@ -1657,6 +1657,8 @@ add_library(mevr-install STATIC
     src/install/CharacterTextures.hpp
     src/install/Installer.cpp
     src/install/DlssDownload.cpp
+    src/install/Downloads.cpp
+    src/install/Downloads.hpp
     src/install/Installer.hpp
     src/install/Launch.cpp
     src/install/Launch.hpp
@@ -2337,6 +2339,10 @@ if (MEVR_BUILD_TESTS)
     # tools/fake-headset-session.ps1; 2026-11-28), on a made-up ASI folder.
     add_test(NAME mevr-installed-build COMMAND powershell -NoProfile -ExecutionPolicy Bypass
         -File ${CMAKE_CURRENT_SOURCE_DIR}/tests/InstalledBuildTests.ps1)
+    # Publishing a release (tools/publish-release.ps1, used by release.yml): the pinned add-ons before the code, nothing
+    # published replaced or deleted; against a made-up GitHub (a function named gh), no network.
+    add_test(NAME mevr-publish-release COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+        -File ${CMAKE_CURRENT_SOURCE_DIR}/tests/PublishReleaseTests.ps1)
     # Every PowerShell script parses (two parse errors reached main on 2026-12-05, research/119).
     add_test(NAME mevr-ps1-parse COMMAND powershell -NoProfile -ExecutionPolicy Bypass
         -File ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-ps1-parse.ps1)
@@ -2676,6 +2682,12 @@ if (MEVR_BUILD_TESTS)
         mevr-le2-string-output-tests mevr-le2-process-event-witness-tests mevr-le2-process-event-diagnostic-tests
         mevr-le2-console-input-tests mevr-le2-console-lifetime-tests mevr-le2-control-codec-tests mevr-le2-control-host-tests
         mevr-le2-diagnostic-tests le2-diagnostic-pad-tests le2-diagnostic-bridge-tests le2-input-control-tests)
+    # Programs whose names the collector below doesn't match (ctest mevr-test-programs-listed names any other).
+    foreach (program IN ITEMS mevr-scene-predict mevr-vfx-preview)
+        if (TARGET ${program})
+            add_dependencies(mevr-test-programs ${program})
+        endif ()
+    endforeach ()
     if (MEVR_MAIN_MENU)
         add_dependencies(mevr-test-programs MEVR-Setup)
     endif ()
@@ -2786,4 +2798,10 @@ if (TARGET mevr-test-programs)
         endforeach ()
     endfunction ()
     mevr_collect_test_programs("${CMAKE_CURRENT_SOURCE_DIR}")
+    # And a test for any program the collector can't know (a *-preview or *-predict a test runs): every Release program
+    # in CTestTestfile.cmake must be one mevr-test-programs builds (tools/check-test-programs.py; 2026-12-06).
+    if (Python3_Interpreter_FOUND AND CMAKE_GENERATOR MATCHES "Visual Studio")
+        add_test(NAME mevr-test-programs-listed COMMAND Python3::Interpreter -I
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-test-programs.py ${CMAKE_BINARY_DIR})
+    endif ()
 endif ()

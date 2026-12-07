@@ -59,6 +59,16 @@ struct PackRecord {
     std::string installedAt;  // ISO 8601, local time
 };
 
+// An add-on from the release's pinned downloads (install/Downloads) that this install uses: which release and file, by its
+// SHA-256, so Repair, the update and a problem report can say exactly what is there.
+struct AddOnRecord {
+    std::string id;      // "dlss-runtime", "dlss-renderer", "squadmates"
+    std::string tag;     // the GitHub release, e.g. "dlss-v0.5.3"
+    std::string name;    // the file in it
+    std::string sha256;  // the file's, as pinned
+    bool operator==(AddOnRecord const&) const = default;
+};
+
 // The VR game settings the player chose when GamerSettings.ini didn't exist yet (the game makes it on its first start):
 // kept here and applied once it does (Repair, the setup's "Start the game once", Settings > Apply). Mirrors
 // settings::Choices.
@@ -90,7 +100,11 @@ struct Manifest {
     // The resolution chosen was the setup's "auto": the host sets the headset's own eye size at the first VR start
     // (plugin/MainMenuSettings FirstStartEyeSize, once: [Display] eyeSizeSet in LE1MEVR.ini).
     bool eyeSizeAtFirstStart = false;
+    std::vector<AddOnRecord> addOns;  // since 0.5.3; one per id
 
+    // Records `a` in place of the add-on with its id; Forget takes one out.
+    void RecordAddOn(AddOnRecord a);
+    void ForgetAddOn(std::string_view id);
     FileEntry* Find(std::string_view path);
     FileEntry const* Find(std::string_view path) const;
     json::Value ToJson() const;

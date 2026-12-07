@@ -4,6 +4,7 @@
 #include "install/Bodies.hpp"
 #include "install/CharacterTextures.hpp"
 #include "install/DlssDownload.hpp"
+#include "install/Downloads.hpp"
 #include "install/Ini.hpp"
 #include "install/Packs.hpp"
 #include "install/Voice.hpp"
@@ -82,6 +83,18 @@ bool CopyTree(Transaction& tx, fs::path const& from, std::string const& relative
 constexpr char kDlssTarget[] = "/ngx/nvngx_dlss.dll";
 
 bool InstallDlssRuntime(Transaction& tx, Payload const& payload) {
+    // Which DLSS release this install uses (the install record's addOns): the release's pins, when it has them.
+    tx.Data().ForgetAddOn("dlss-runtime");
+    tx.Data().ForgetAddOn("dlss-renderer");
+    if (tx.Data().dlss) {
+        if (auto const list = downloads::Read(payload.dir); list && list->dlss) {
+            auto const& d = *list->dlss;
+            tx.Data().RecordAddOn({"dlss-runtime", d.runtime.tag, d.runtime.name, d.runtime.sha256});
+            if (auto const r = d.games.find(tx.Where().game); r != d.games.end()) {
+                tx.Data().RecordAddOn({"dlss-renderer", r->second.tag, r->second.name, r->second.sha256});
+            }
+        }
+    }
     return tx.Data().dlss
         ? tx.CopyIn(payload.DlssRuntime(), tx.Where().Paths().asi + kDlssTarget, false, "dlss")
         : tx.RemoveContent("dlss");
@@ -785,6 +798,11 @@ Outcome Install(Layout const& layout, Payload const& source, InstallOptions cons
         !fs::equivalent(options.setupExe, layout.Full(p.setupExe), ec)) {
         ok = tx.CopyIn(options.setupExe, p.setupExe);
     }
+    // The release's pinned add-ons (install/Downloads) next to the game's copy of Setup: the in-game Optional content
+    // downloads only what this release pinned.
+    if (ok && fs::exists(payload.dir / downloads::kFile, ec)) {
+        ok = tx.CopyIn(payload.dir / downloads::kFile, p.asi + "/" + downloads::kFile);
+    }
     // What the mod writes at run time (its settings and calibration, its logs): on record as the player's data, so a
     // full uninstall deletes them and "keep my settings" keeps them.
     for (std::string const& file : RuntimeFiles(layout.game)) {
@@ -1143,6 +1161,7 @@ Outcome Repair(Layout const& layout, Payload const& source, std::function<void(s
     ok = missingFromTree(payload.Menu(), p.asi + "/menu") && ok;
     if (hasSquadmates) ok = missingFromTree(squadmates, squadmateDir) && ok;
     if (dlss && !tx.Data().Find(p.asi + kDlssTarget)) ok = InstallDlssRuntime(tx, payload) && ok;
+    if (fs::exists(payload.dir / downloads::kFile, ec)) ok = tx.CopyIn(payload.dir / downloads::kFile, p.asi + "/" + downloads::kFile) && ok;
     if (spec.audio && payload.HasAudio()) {  // an install from before OpenAL Soft gets it now
         ok = missingFromTree(payload.Audio(), p.asi + "/audio") && ok;
     }

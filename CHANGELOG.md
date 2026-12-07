@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Optional downloads are pinned to your release.** MEVR Setup (and the copy in the game's ASI folder) now downloads DLSS,
+  Enhanced squadmates and the voice model only as the exact files your MEVR release names, checked against their size and
+  SHA-256, without asking GitHub which files are newest. The install record lists which add-on files are installed.
+
 ## 0.5.2 (2026-12-06)
 
 - **DLSS in Mass Effect 2 and 3 starts from your render resolution.** Turning DLSS on keeps the game's render resolution as

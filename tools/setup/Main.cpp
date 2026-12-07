@@ -824,7 +824,8 @@ int RunCli(Cli const& given) {
         } else if (cli.command == "enable-enhanced-squadmates") {
             report(mevr::install::character_textures::Enable(layout, ExePath().parent_path()));
         } else if (cli.command == "download-enhanced-squadmates") {
-            report(mevr::install::character_textures::Download(game, cli.repo, {}, nullptr));
+            report(mevr::install::character_textures::Download(game, cli.repo, {}, nullptr,
+                mevr::install::downloads::SquadmatePin(ExePath().parent_path(), game)));
         } else if (cli.command == "apply-character-textures") {
             if (cli.characterManifest) report(mevr::install::character_textures::Apply(layout, *cli.characterManifest));
             else { say("Choose a character-texture preview manifest."); code = 2; }

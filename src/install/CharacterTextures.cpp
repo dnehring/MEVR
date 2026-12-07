@@ -22,6 +22,7 @@ constexpr std::string_view kReleaseTag = "squadmates-v1";
 constexpr std::string_view kSharedReleaseTag = "squadmates-v2";
 constexpr std::uint64_t kMaxDownload = 512ull << 20;
 constexpr std::string_view kSharedRecipe = "MEVRSH2\n";
+constexpr wchar_t kSourceFile[] = L"source.json";  // a downloaded pack's release, tag and SHA-256 (since 0.5.3)
 
 struct Package {
     std::string target, table, entry, before, after;
@@ -249,6 +250,7 @@ bool Undo(Transaction& tx, bool verify) {
     for (auto const& p : items) if (!tx.RemoveTocEntry(p.table, p.entry)) return false;
     if (!tx.RemoveContent(kContent)) return false;
     std::erase_if(tx.Data().packs, [](PackRecord const& p) { return p.id == kContent; });
+    tx.Data().ForgetAddOn("squadmates");
     return tx.Save();
 }
 } // namespace
@@ -290,7 +292,7 @@ std::optional<fs::path> FindPreview(Layout const& layout, fs::path const& setupD
 }
 
 Outcome Download(GameId game, std::string_view repo, std::function<void(std::string const&, int)> const& progress,
-    std::atomic<bool> const* cancel) {
+    std::atomic<bool> const* cancel, std::optional<downloads::Asset> const& pinned) {
     auto api = updates::LatestReleaseApi(repo);
     if (api.empty()) return Error("Set the MEVR release repository in Setup before downloading squadmates.");
     api.replace(api.size() - 6, 6, "tags/");
@@ -303,7 +305,18 @@ Outcome Download(GameId game, std::string_view repo, std::function<void(std::str
     std::string url;
     bool published = false;
     bool shared = false;
+    // The release's pin (payload\downloads.json): no listing asked; its tag says the format.
+    if (pinned) {
+        if (pinned->name != name || (pinned->tag != kSharedReleaseTag && pinned->tag != kReleaseTag) || pinned->size > kMaxDownload)
+            return Error("This release's squadmate pin is for another pack or format.");
+        url = downloads::Url(repo, *pinned);
+        if (url.empty()) return Error("This release's squadmate pin isn't a valid download.");
+        expect = {pinned->size, pinned->sha256};
+        shared = pinned->tag == kSharedReleaseTag;
+        published = true;
+    }
     for (auto const tag : {kSharedReleaseTag, kReleaseTag}) {
+        if (pinned) break;
         auto const response = http::Get(api + std::string(tag));
         if (response.status == 404) continue;
         if (response.status != 200) return Error("Couldn't check for squadmate downloads. " + response.error);
@@ -375,6 +388,14 @@ Outcome Download(GameId game, std::string_view repo, std::function<void(std::str
                 return Error("The downloaded squadmate pack contains a missing or damaged patch.");
         }
         if (cancel && cancel->load()) return Error("Squadmate download cancelled.");
+        // Which release file this cache came from (kSourceFile): Apply records it in the install record's addOns.
+        {
+            json::Value source = json::Value::Object();
+            source["tag"] = std::string(shared ? kSharedReleaseTag : kReleaseTag);
+            source["name"] = name;
+            source["sha256"] = expect.sha256;
+            if (!WriteFileAtomic(unpack / kSourceFile, json::Write(source))) return Error("Couldn't save the squadmate pack.");
+        }
         // Keep the old generation readable during a failed refresh or a process interruption. Lock the swap against
         // another download and against Enable, which reads the cached manifest and the patch files together.
         Lock const lock;
@@ -481,6 +502,11 @@ Outcome Apply(Layout const& layout, fs::path const& manifest) {
     auto name = profile->String("name", "Local character-texture preview");
     if (name.size() > 120 || name.empty()) name = "Local character-texture preview";
     tx.Data().packs.push_back({kContent, name, "preview", NowIso()});
+    // A downloaded pack: which release file it came from (a local preview has no source.json).
+    if (auto const text = ReadFile(manifestPath.parent_path() / kSourceFile)) {
+        if (auto const source = json::Parse(*text); source && source->IsObject() && Hash(Lower(source->String("sha256"))))
+            tx.Data().RecordAddOn({"squadmates", source->String("tag"), source->String("name"), Lower(source->String("sha256"))});
+    }
     if (!tx.Save()) {
         Undo(tx, false);
         return Result(tx, false);

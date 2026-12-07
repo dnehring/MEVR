@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "install/DlssDownload.hpp"
 
-#include "core/Json.hpp"
+#include "install/Downloads.hpp"
 #include "install/Http.hpp"
 
 #include <Windows.h>
@@ -15,44 +15,27 @@ namespace {
 namespace fs = std::filesystem;
 
 struct DownloadList {
-    std::string version;
     std::string productVersion;
-    std::string tag;  // the GitHub release holding the ZIPs: dlss-v<version> since 0.5.2, v<version> before
-    http::Expect runtime, renderer;
+    downloads::Asset runtime, renderer;
 };
 
-http::Expect ArchiveInfo(json::Value const& entry) {
-    auto const size = entry.Number("size");
-    auto const hash = entry.String("sha256");
-    if (size <= 0 || size > (256ull << 20) || hash.size() != 64 ||
-        hash.find_first_not_of("0123456789abcdef") != std::string::npos) return {};
-    return {static_cast<std::uint64_t>(size), hash};
-}
+constexpr std::uint64_t kMaxArchive = 256ull << 20;
 
+// The DLSS section of the release's pinned add-ons (install/Downloads: payload\downloads.json, its tag dlss-v<version>),
+// for a game whose renderer it has and whose main build is the one the list was made with.
 std::optional<DownloadList> ReadDownloads(Payload const& payload, GameId game) {
-    auto const file = payload.dir / L"dlss-downloads.json";
-    std::error_code ec;
-    if (fs::file_size(file, ec) > 16 * 1024 || ec) return std::nullopt;
-    auto const text = ReadFile(file);
-    auto const index = text ? json::Parse(*text, json::ParseOptions{.rejectDuplicateKeys = true, .integerNumbersOnly = true})
-                            : std::nullopt;
-    if (!index || index->Number("schema") != 1) return std::nullopt;
-    auto const productVersion = index->String("productVersion");
-    auto const version = index->String("version");
-    if (version.empty() || version != updates::PackageVersion("v" + version) || !productVersion.starts_with(version + "+") ||
-        detect::ReadIdentity(payload.Asi(game)).productVersion != productVersion) return std::nullopt;
-    // The ZIPs' release: its own pre-release (dlss-v<version>) when the list names it, else the code's tag (0.5.1's lists).
-    auto tag = index->String("tag");
-    if (tag.empty()) tag = "v" + version;
-    if (tag != "v" + version && tag != "dlss-v" + version) return std::nullopt;
-    auto const runtime = ArchiveInfo(index->Get("runtime"));
-    auto const renderer = ArchiveInfo(index->Get("games").Get(Spec(game).key));
-    if (runtime.size == 0 || renderer.size == 0) return std::nullopt;
-    return DownloadList{version, productVersion, tag, runtime, renderer};
+    auto const list = downloads::Read(payload.dir);
+    if (!list || !list->dlss || detect::ReadIdentity(payload.Asi(game)).productVersion != list->productVersion) return std::nullopt;
+    auto const renderer = list->dlss->games.find(game);
+    if (renderer == list->dlss->games.end() || list->dlss->runtime.size > kMaxArchive || renderer->second.size > kMaxArchive)
+        return std::nullopt;
+    return DownloadList{list->productVersion, list->dlss->runtime, renderer->second};
 }
 
-std::string PrepareArchive(std::string const& url, std::string const& label, http::Expect const& expected,
+std::string PrepareArchive(std::string const& url, std::string const& label, downloads::Asset const& asset,
     fs::path const& workspace, fs::path const& unpack, updates::Progress const& progress, std::atomic<bool> const* cancel) {
+    http::Expect const expected{asset.size, asset.sha256};
+    if (url.empty()) return "The DLSS download's address isn't valid.";
     auto const archive = workspace / L"download.zip";
     auto const cached = workspace.parent_path() / (expected.sha256 + ".zip");
     std::error_code ec;
@@ -105,13 +88,11 @@ std::string DlssDownload::Prepare(Payload& payload, GameId game, updates::Progre
         fs::create_directories(directory.parent_path());
         if (!fs::create_directory(directory)) return "Couldn't create a fresh DLSS download workspace.";
         workspace_ = directory;
-        auto const prefix = std::string(updates::kDefaultRepo) + "/releases/download/" + list->tag +
-            "/MEVR-" + list->version + "-DLSS-";
-        auto error = PrepareArchive(prefix + "Runtime.zip", "the NVIDIA DLSS runtime", list->runtime,
+        auto error = PrepareArchive(downloads::Url(updates::kDefaultRepo, list->runtime), "the NVIDIA DLSS runtime", list->runtime,
             workspace_, workspace_ / L"runtime", progress, cancel);
         if (error.empty()) {
-            error = PrepareArchive(prefix + Spec(game).key + ".zip", std::string("the DLSS renderer for ") + Spec(game).name,
-                list->renderer, workspace_, workspace_ / L"renderer", progress, cancel);
+            error = PrepareArchive(downloads::Url(updates::kDefaultRepo, list->renderer),
+                std::string("the DLSS renderer for ") + Spec(game).name, list->renderer, workspace_, workspace_ / L"renderer", progress, cancel);
         }
         if (!error.empty()) return error;
         payload.dlssRuntimeDir = workspace_ / L"runtime";

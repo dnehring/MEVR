@@ -96,14 +96,23 @@ The two facts behind most of this list:
 ### DLSS Super Resolution
 
 - [ ] **[U] Verify the published DLSS assets.** Since 0.5.2 the DLSS ZIPs are a release of their own: the pre-release
-  `dlss-v<version>` (not marked latest, so the updater never offers it), published **before** `v<version>`, whose
-  `payload/dlss-downloads.json` names it (`"tag"`). Pushing the release tag runs `release.yml`; its publish job verifies
-  the main ZIP, `MEVR-<version>-DLSS-Runtime.zip` and each listed `MEVR-<version>-DLSS-LE<n>.zip`, publishes the DLSS
-  ZIPs with `MEVR-<version>-DLSS-SHA256SUMS.txt` on `dlss-v<version>`, then the main ZIP with `MEVR-<version>-SHA256SUMS.txt`
-  on `v<version>`. By hand: `gh release create dlss-v<version> <the DLSS ZIPs> <DLSS sums> --prerelease --latest=false
-  --target <commit>` first, then `gh release create v<version> <main ZIP> <sums> --notes-file <notes>`. Setup uses the
-  size and SHA-256 in `dlss-downloads.json` and offers DLSS only for games listed there; 0.5.1's lists (no `tag`) still
-  download from `v0.5.1`.
+  `dlss-v<version>` (not marked latest, so the updater never offers it), published **before** `v<version>`. Since 0.5.3
+  the main ZIP's `payload/downloads.json` pins it (its `dlss` section: tag, each ZIP's size and SHA-256) with the other
+  add-ons (below). Setup offers DLSS only for games listed there. Publishing: see "Publishing" below.
+
+### Publishing (since 0.5.3: one pinned list, the add-ons first)
+
+- [ ] **[U] Publish with `tools/publish-release.ps1`.** `payload/downloads.json` in the main ZIP pins every optional download
+  (DLSS, Enhanced squadmates, the voice model) by release tag, file, size and SHA-256; `package-release.ps1` writes it (the
+  squadmates from `dist\<tag>\` when staged, else the published pack; the voice model from its release). MEVR Setup downloads
+  only those files and records what it installed in `MEVR-install.json` (`addOns`). The script checks the package, then
+  publishes each pinned add-on not yet on GitHub as a pre-release (`--latest=false`; a content pack from `dist\<tag>\`), reads
+  every pin back against GitHub's digest, then publishes `v<version>` as latest. A published add-on that differs from its
+  pin stops it: published files are never replaced or deleted (a changed pack gets a new tag, e.g. `squadmates-v3`), so every
+  older release keeps downloading what it pinned. Pushing the tag `v<version>` runs it in CI (`release.yml`, `-VerifyTag`).
+  By hand, for a local package: `tools\publish-release.ps1 -Version <version> -DryRun` first, then without `-DryRun`
+  (`-Target <full commit SHA>` unless the local tag `v<version>` exists); push the tag afterwards, and CI finds
+  `v<version>` published and changes nothing. `ctest -R mevr-publish-release` tests it against a made-up GitHub.
 
 ### Enhanced squadmates
 

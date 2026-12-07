@@ -81,19 +81,20 @@ if ($DownloadAssets) {
             sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
         }
     }
-    $manifest = [ordered]@{
-        schema = 1
-        version = $version
-        productVersion = $product
-        # Since 0.5.2 the DLSS ZIPs are a release of their own (a pre-release, so the updater never takes it for the code).
+    # payload\downloads.json (install/Downloads): the release's pinned add-ons. This writes its DLSS section; the DLSS ZIPs are
+    # a release of their own since 0.5.2, the pre-release dlss-v<version> (the updater never takes it for the code).
+    # package-release.ps1 adds the content packs' pins (squadmates, the voice model) to the same file.
+    $dlss = [ordered]@{
         tag = "dlss-v$version"
         runtime = Write-DlssAsset 'Runtime' $runtimeInputs
         games = [ordered]@{}
     }
     foreach ($game in $games) {
-        $manifest.games[$game] = Write-DlssAsset $game @((Join-Path $buildDir "Release/${game}MEVR.asi"), $gameMenu)
+        $dlss.games[$game] = Write-DlssAsset $game @((Join-Path $buildDir "Release/${game}MEVR.asi"), $gameMenu)
     }
-    [IO.File]::WriteAllText((Join-Path $payload 'dlss-downloads.json'), ($manifest | ConvertTo-Json -Depth 4))
+    $manifest = [ordered]@{ schema = 1; version = $version; productVersion = $product; dlss = $dlss }
+    Remove-Item -LiteralPath (Join-Path $payload 'dlss-downloads.json') -ErrorAction SilentlyContinue  # 0.5.2's name
+    [IO.File]::WriteAllText((Join-Path $payload 'downloads.json'), ($manifest | ConvertTo-Json -Depth 5))
 } else {
     New-Item -ItemType Directory -Force (Join-Path $payload 'dlss') | Out-Null
     $inputs['payload/dlss/main.rml'] = $gameMenu

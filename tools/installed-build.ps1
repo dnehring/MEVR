@@ -17,9 +17,17 @@ function Test-InstalledBuildFile([string]$Rel) {
     return $Rel -match '^(fonts|menu|audio)\\' -or $Rel -match '^voice\\[^\\]+$'
 }
 
+#  The folder as .NET spells its files' FullName: an 8.3 name (CI's TEMP, C:\Users\RUNNER~1\...) comes back long, so a
+#  Substring by the given folder's length would cut every relative path wrong (2026-12-06: CI kept 0 files).
+function Get-InstalledBuildRoot([string]$AsiDir) {
+    if (Test-Path -LiteralPath $AsiDir) { return (Get-Item -LiteralPath $AsiDir).FullName.TrimEnd('\') }
+    return $AsiDir.TrimEnd('\')
+}
+
 function Save-InstalledBuild([string]$AsiDir, [string]$Kept) {
     New-Item -ItemType Directory -Force $Kept | Out-Null
     $list = New-Object System.Collections.Generic.List[string]
+    $AsiDir = Get-InstalledBuildRoot $AsiDir
     if (Test-Path -LiteralPath $AsiDir) {
         foreach ($f in Get-ChildItem -LiteralPath $AsiDir -Recurse -File) {
             $rel = $f.FullName.Substring($AsiDir.TrimEnd('\').Length + 1)
@@ -41,6 +49,7 @@ function Restore-InstalledBuild([string]$AsiDir, [string]$Kept, [string]$Aside) 
     $was = @{}
     foreach ($rel in [IO.File]::ReadAllLines($listFile)) { if ($rel) { $was[$rel] = $true } }
     $back = 0; $same = 0; $moved = 0; $busy = New-Object System.Collections.Generic.List[string]
+    $AsiDir = Get-InstalledBuildRoot $AsiDir
     foreach ($rel in $was.Keys) {
         $from = Join-Path $Kept $rel
         $live = Join-Path $AsiDir $rel

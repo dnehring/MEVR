@@ -342,7 +342,28 @@ json::Value Manifest::ToJson() const {
         packArray.Push(std::move(e));
     }
     v["packs"] = std::move(packArray);
+    if (!addOns.empty()) {
+        json::Value addOnArray = json::Value::Array();
+        for (AddOnRecord const& a : addOns) {
+            json::Value e = json::Value::Object();
+            e["id"] = a.id;
+            e["tag"] = a.tag;
+            e["name"] = a.name;
+            e["sha256"] = a.sha256;
+            addOnArray.Push(std::move(e));
+        }
+        v["addOns"] = std::move(addOnArray);
+    }
     return v;
+}
+
+void Manifest::RecordAddOn(AddOnRecord a) {
+    ForgetAddOn(a.id);
+    addOns.push_back(std::move(a));
+}
+
+void Manifest::ForgetAddOn(std::string_view id) {
+    std::erase_if(addOns, [&](AddOnRecord const& a) { return a.id == id; });
 }
 
 std::optional<Manifest> Manifest::FromJson(json::Value const& v) {
@@ -360,6 +381,10 @@ std::optional<Manifest> Manifest::FromJson(json::Value const& v) {
     m.dlss = v.Bool("dlss");
     m.dlssChangePending = v.Bool("dlssChangePending");
     m.eyeSizeAtFirstStart = v.Bool("eyeSizeAtFirstStart");
+    for (json::Value const& e : v.Get("addOns").Items()) {
+        AddOnRecord a{e.String("id"), e.String("tag"), e.String("name"), e.String("sha256")};
+        if (!a.id.empty()) m.RecordAddOn(std::move(a));
+    }
     if (json::Value const& p = v.Get("pendingSettings"); p.IsObject()) {
         PendingSettings s;
         s.width = static_cast<int>(p.Number("width", 0));

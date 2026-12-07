@@ -8,6 +8,7 @@
 #include "core/vr/MenuSettings.hpp"
 #include "install/Bodies.hpp"
 #include "install/Detect.hpp"
+#include "install/Downloads.hpp"
 #include "install/GameSettings.hpp"
 #include "install/Http.hpp"
 #include "install/Ini.hpp"
@@ -2667,6 +2668,63 @@ void TestBodies() {
     fs::remove_all(bodies::RigDir(), ec);
 }
 
+// The release's pinned add-ons (install/Downloads, payload\downloads.json, 0.5.3): every pin or none, the URLs from the pins,
+// the Setup copy's file found, the install record's addOns kept through a save and a load.
+void TestDownloads() {
+    using namespace mevr::install;
+    std::string const sha(64, 'a');
+    std::string const good = R"({"schema": 1, "version": "0.5.3", "productVersion": "0.5.3+abc",
+        "dlss": {"tag": "dlss-v0.5.3", "runtime": {"size": 10, "sha256": ")" + sha + R"("},
+                 "games": {"LE1": {"size": 11, "sha256": ")" + sha + R"("}}},
+        "squadmates": {"tag": "squadmates-v2", "games": {"LE2": {"name": "MEVR-Squadmates-LE2.zip", "size": 12, "sha256": ")" + sha + R"("}}},
+        "voiceModel": {"tag": "voice-model-1", "name": "model.gguf", "size": 13, "sha256": ")" + sha + R"("}})";
+    auto const m = downloads::Parse(good);
+    ICHECK(m && m->dlss && m->dlss->runtime.name == "MEVR-0.5.3-DLSS-Runtime.zip" && m->dlss->games.at(GameId::LE1).name == "MEVR-0.5.3-DLSS-LE1.zip" &&
+           m->dlss->games.at(GameId::LE1).tag == "dlss-v0.5.3" && m->squadmates.at(GameId::LE2).size == 12 && m->squadmatesTag == "squadmates-v2" &&
+           m->voiceModel && m->voiceModel->size == 13);
+    ICHECK(m && downloads::Url("https://github.com/dnehring/MEVR", m->dlss->runtime) ==
+                    "https://github.com/dnehring/MEVR/releases/download/dlss-v0.5.3/MEVR-0.5.3-DLSS-Runtime.zip");
+    ICHECK(m && downloads::Url("https://example.com/x/y", m->dlss->runtime).empty());
+    // One bad pin refuses the whole list: a DLSS tag of another version, a short hash, a squadmate pack for another game,
+    // a version that isn't x.y.z, a size of 0, a tag that isn't plain.
+    auto bad = [&](std::string const& from, std::string const& to) {
+        std::string text = good;
+        text.replace(text.find(from), from.size(), to);
+        return !downloads::Parse(text).has_value();
+    };
+    ICHECK(bad("\"dlss-v0.5.3\"", "\"dlss-v0.5.2\""));
+    ICHECK(bad("\"size\": 13, \"sha256\": \"" + sha, "\"size\": 13, \"sha256\": \"" + sha.substr(1)));
+    ICHECK(bad("MEVR-Squadmates-LE2.zip", "MEVR-Squadmates-LE3.zip"));
+    ICHECK(bad("\"version\": \"0.5.3\"", "\"version\": \"0.5\""));
+    ICHECK(bad("\"size\": 12", "\"size\": 0"));
+    ICHECK(bad("\"tag\": \"voice-model-1\"", "\"tag\": \"../x\""));
+    ICHECK(downloads::Parse(R"({"schema": 1, "version": "0.5.3", "productVersion": "0.5.3+abc"})").has_value());  // no add-ons
+    // The Setup copy in ASI reads ASI\downloads.json; the downloaded release payload\downloads.json first.
+    fs::path const base = mevr::tests::TempRoot() / L"mevr-downloads";
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    fs::create_directories(base / L"payload", ec);
+    Write(base / L"downloads.json", good);
+    ICHECK(downloads::SquadmatePin(base, GameId::LE2).has_value() && !downloads::SquadmatePin(base, GameId::LE1).has_value());
+    Write(base / L"payload" / L"downloads.json", "{}");  // not a valid list: refused whole, so the copy's is the one read
+    ICHECK(downloads::SquadmatePin(base, GameId::LE2).has_value());
+    // The voice model's pin: a direct download with its size and SHA-256, unless the ini names its own model.
+    voice::ModelSource const pinned = voice::ReadModelSource(base / L"MEVR-Setup.ini");
+    ICHECK(pinned.url == "https://github.com/dnehring/MEVR/releases/download/voice-model-1/model.gguf" && pinned.size == 13 && pinned.sha256 == sha);
+    Write(base / L"MEVR-Setup.ini", "[Voice]\r\nmodelTag = voice-model-2\r\n");
+    ICHECK(voice::ReadModelSource(base / L"MEVR-Setup.ini").url.empty());
+    // The install record's addOns: one per id, through JSON and back.
+    Manifest record;
+    record.RecordAddOn({"dlss-runtime", "dlss-v0.5.2", "a.zip", sha});
+    record.RecordAddOn({"dlss-runtime", "dlss-v0.5.3", "b.zip", sha});
+    record.RecordAddOn({"squadmates", "squadmates-v2", "MEVR-Squadmates-LE1.zip", sha});
+    auto const back = Manifest::FromJson(record.ToJson());
+    ICHECK(back && back->addOns.size() == 2 && back->addOns[0].tag == "dlss-v0.5.3" && back->addOns[1].id == "squadmates");
+    record.ForgetAddOn("squadmates");
+    ICHECK(record.addOns.size() == 1 && Manifest::FromJson(Manifest{}.ToJson())->addOns.empty());
+    fs::remove_all(base, ec);
+}
+
 // The installer still refuses while the folder's game runs (Preflight asks detect::GameRunningIn): Install, Repair and
 // Uninstall, with nothing written. The running game is injected (FakeGameRunningIn); a player's setup asks the machine.
 void TestGameRunningRefuses() {
@@ -2784,6 +2842,7 @@ void RunInstallTests(int& failures) {
     TestBusyFile();
     TestGames();
     TestBodies();
+    TestDownloads();
     TestGameRunningRefuses();
     TestLookAtProcess();
 }
