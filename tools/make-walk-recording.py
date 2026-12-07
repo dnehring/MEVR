@@ -92,7 +92,16 @@ the runtime (only controller poses/inputs are replayed), so recenter's base-spac
 cannot mistake a head-relative recorded pose for an absolute head pose. Use an owned,
 backed-up test fixture. ME3's first Back-transition trial currently faults in native
 post-processing before recenter completes (research/le3-recenter-transition-failure.md);
-this recording capability is not acceptance of that gameplay route."""
+this recording capability is not acceptance of that gameplay route.
+
+A headset's eyes and a player's head (research/124, "The fake headset made closer"): --eye-fovs L,R,U,D,L,R,U,D (degrees,
+the left eye's left, right, up, down then the right eye's, replayed with replay.ps1 -Fovs; a PS VR2:
+-61.5,43.4,53,-53,-43.4,61.5,53,-53) and --ipd M (default 0.064; the PS VR2 session of 2026-12-06: 0.059).
+--look-around YAW[:PITCH[:SWAY]]: the head moves the way a player's does, on top of the plan, the hands staying with the
+body: it looks left and right up to about YAW degrees and up and down up to PITCH (default YAW / 3), three slow sines each
+that never repeat within minutes (deterministic: two runs replay the same head), sways SWAY metres (default 0.08) left,
+right, ahead and back in the room, and bobs 2 cm at a step's rate while the left stick moves. Halcyon's moveFollowsHead
+walks where the head looks, so a run with it drifts with the looks, as a player's does."""
 import math
 import struct
 import sys
@@ -201,7 +210,7 @@ def main():
                                                              "--crouch-drop", "--lean-drop", "--lean-forward", "--tracking",
                                                              "--reach-drop", "--reach-forward", "--reach-hand", "--stand-eye", "--ease",
                                                              "--step-right", "--step-forward", "--sweep", "--hands-at",
-                                                             "--left-quat")}
+                                                             "--left-quat", "--eye-fovs", "--ipd", "--look-around")}
     left_quat = tuple(float(v) for v in sys.argv[sys.argv.index("--left-quat") + 1].split(",")) if "--left-quat" in sys.argv else None
     if left_quat is not None:
         norm = math.sqrt(sum(v * v for v in left_quat)) if len(left_quat) == 4 else 0.0
@@ -219,8 +228,32 @@ def main():
     out = args[0]
     segment = float(args[1]) if len(args) > 1 else 3.0
     hz = float(args[2]) if len(args) > 2 else 90.0
-    ipd = 0.064
+    ipd = option("--ipd", 0.064)
     fov = (-0.785, 0.785, 0.785, -0.785)  # left, right, up, down (radians)
+    eye_fovs = (fov, fov)
+    if "--eye-fovs" in sys.argv:
+        deg = [float(v) for v in sys.argv[sys.argv.index("--eye-fovs") + 1].split(",")]
+        if len(deg) != 8:
+            print("--eye-fovs takes 8 numbers: the left eye's left, right, up, down, then the right eye's")
+            return 2
+        eye_fovs = (tuple(math.radians(v) for v in deg[:4]), tuple(math.radians(v) for v in deg[4:]))
+    look_text = sys.argv[sys.argv.index("--look-around") + 1] if "--look-around" in sys.argv else ""
+    look_fields = [float(v) for v in look_text.split(":")] if look_text else []
+    look_yaw = look_fields[0] if look_fields else 0.0
+    look_pitch = look_fields[1] if len(look_fields) > 1 else look_yaw / 3.0
+    look_sway = look_fields[2] if len(look_fields) > 2 else 0.08
+
+    def looking(t, moving):
+        """The look-around's head at `t`: yaw and pitch (degrees), then right, up, ahead (metres)."""
+        def waves(parts):
+            return sum(a * math.sin(2.0 * math.pi * f * t + p) for a, f, p in parts)
+        dyaw = look_yaw * waves(((0.6, 0.071, 0.0), (0.3, 0.23, 1.1), (0.1, 0.61, 2.3)))
+        dpitch = look_pitch * waves(((0.7, 0.097, 0.4), (0.3, 0.37, 2.0)))
+        dright = look_sway * waves(((0.7, 0.053, 0.7), (0.3, 0.19, 2.9)))
+        dahead = look_sway * waves(((0.6, 0.043, 1.9), (0.4, 0.17, 0.3)))
+        dup = 0.02 * math.sin(2.0 * math.pi * 1.8 * t) if moving else 0.0
+        return dyaw, dpitch, dright, dup, dahead
+
     head = head_orientation(yaw, pitch)
     hand_q = head_orientation(yaw, 0.0)  # pointing where the body faces
     c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
@@ -338,14 +371,21 @@ def main():
                     aim_pitch = float(fields[2]) if len(fields) > 2 else 0.0
                     hand = (*head_orientation(yaw + hand_yaw + float(fields[1]), aim_pitch), *right_hand[4:])
             e0, e1, lh, rh = lowered(eyes[0]), lowered(eyes[1]), lowered(left_hand), lowered(hand)
-            for part in parts:
-                if part.startswith("look@"):  # the head alone turned and moved, the hands where they are (a mounted gun's drift)
-                    fields = [float(v) for v in part.split("@")[1:]] + [0.0] * 5
-                    dyaw, dpitch, dright, dup, dahead = fields[:5]
-                    q = head_orientation(yaw + dyaw, pitch + dpitch)
-                    cy, sy = math.cos(math.radians(yaw + dyaw)), math.sin(math.radians(yaw + dyaw))
-                    centre = at(dright, dup, dahead)
-                    e0, e1 = ((*q, centre[0] + side * ipd / 2 * cy, centre[1], centre[2] + side * ipd / 2 * sy) for side in (-1, 1))
+            look_part = next((p for p in parts if p.startswith("look@")), None)
+            if look_part is not None or look_text:
+                # look@: the head alone turned and moved, the hands where they are (a mounted gun's drift); --look-around adds a
+                # player's own head motion on top, from where the plan's offsets (a step, a crouch) put the head.
+                fields = ([float(v) for v in look_part.split("@")[1:]] + [0.0] * 5)[:5] if look_part else [0.0] * 5
+                if look_text:
+                    natural = looking(t, abs(sx) + abs(sy) > 0.0)
+                    fields = [a + b for a, b in zip(fields, natural)]
+                    fields[2], fields[3], fields[4] = fields[2] + dr, fields[3] + dy, fields[4] + df
+                dyaw, dpitch, dright, dup, dahead = fields
+                q = head_orientation(yaw + dyaw, pitch + dpitch)
+                # (cyaw/syaw: the names cy/sy here once overwrote the stick's sy, so a look@ segment's stick went wrong)
+                cyaw, syaw = math.cos(math.radians(yaw + dyaw)), math.sin(math.radians(yaw + dyaw))
+                centre = at(dright, dup, dahead)
+                e0, e1 = ((*q, centre[0] + side * ipd / 2 * cyaw, centre[1], centre[2] + side * ipd / 2 * syaw) for side in (-1, 1))
             for part in parts:
                 if part.startswith("lat@"):  # the left hand at a tracking-space point (a holster's centre from a snapshot)
                     x, y, z = (float(v) for v in part.split("@")[1:4])
@@ -371,7 +411,7 @@ def main():
             if w > 0.0:  # the right hand out toward the person
                 rh = (*nlerp(rh[:4], reach_hand[:4], w), *(a + (b - a) * w for a, b in zip(rh[4:], reach_hand[4:])))
             flags = (0 if live_head else 1) | (0 if tracking == "none" else 2)
-            f.write(FRAME.pack(int(t * 1e9), flags, *e0, *fov, *e1, *fov,
+            f.write(FRAME.pack(int(t * 1e9), flags, *e0, *eye_fovs[0], *e1, *eye_fovs[1],
                                (valid if tracking in ("both", "left") else 0) | (8 if parts & {"back-button", "start-button"} else 0) | (2 if "x" in parts else 0)
                                | (1 if "l3" in parts else 0) | (4 if "y" in parts else 0),
                                1.0 if "lt" in parts else 0.0,
