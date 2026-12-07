@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# 124. ME2 on wired SteamVR headsets: frame pacing and draws (2026-12-07; its mechanism withdrawn, see the correction; the fake headset made closer did not reproduce it)
+# 124. ME2 on wired SteamVR headsets: frame pacing and draws (2026-12-07; its mechanism withdrawn, see the correction; a 31 fps fake-headset run rules out the eyes and the motion, not the timing)
 
 **Correction, the same night: the mechanism below is not supported by the PS VR2 capture itself.** Before building the GPU
 hold, the capture's GPU rows were compared with the Quest's at the same map:
@@ -27,7 +27,12 @@ hold, the capture's GPU rows were compared with the Quest's at the same map:
   its `LE2MEVR.log` lever lines read before the next launch overwrites them. The fake-headset matrix below still
   stands as a measurement of the two waits on the null driver.
 
-## The fake headset made closer (2026-12-07): the draws did not come back
+## The fake headset made closer (2026-12-07): at 31 fps it can rule out the eyes and the motion, not the timing
+
+**Read this section as half an answer.** The run was made at the null driver's 31 fps (nobody at the machine), which gives
+every occlusion query a whole 32 ms to be ready: a cause that depends on the frame's timing cannot show at that rate. It was
+run anyway; it should have waited for a fake headset that holds 90 Hz (the owner, 2026-12-07). The numbers below say only that
+the PS VR2's eyes, picture size, IPD and a moving player do not by themselves pin the draws.
 
 The owner asked whether the fake headset could behave more like the real one, with the head moving instead of only the stick.
 `tools/make-walk-recording.py` gained `--eye-fovs`, `--ipd` and `--look-around YAW[:PITCH[:SWAY]]` (a player's looks, sway
