@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 125. Our own fake-headset driver: a test bed that holds 90 Hz with nobody at the desk (plan, 2026-12-07)
 
-Status: **built (steps 1-7), gate A passed, gate B passed within the period and failed past it; gate C not run** (section 7).
+Status: **built (steps 1-7), gate A passed, gate B passed within the period and failed past it; gate C run: not
+reproduced at a true 90 Hz** (section 7).
 Asked for by the owner on 2026-12-07 after the 31 fps run of research/124 ("31 frames a second is nowhere close to
 sufficient ... we need a better system of testing this"). Written so another session can build it from this page.
 
@@ -211,16 +212,31 @@ needed (`vsyncEvents` false: SteamVR times its vsync from PostPresent's return);
   off in this PC's SteamVR settings. A Quest through SteamVR (also driver direct mode) waited in xrEndFrame the same way
   in its real capture (2.07 ms at 7.43 ms of work), so the fake is a faithful driver-direct headset.
 
-**Why gate C was not run.** research/124's suspect is that nothing paces a wired headset's render thread (xrWaitFrame
-returns at once, and on SteamVR's own direct mode so does xrEndFrame for a late frame). On this driver a late frame is held
-10 ms in xrEndFrame: the fake would pace the very thing under suspicion, so a "not reproduced" would say nothing. Within the
-period the fake matches (90 Hz, xrWaitFrame at once), so it is the 90 Hz test bed for any lane whose frames fit the period;
-ME2 on a wired headset does not fit (11.5 ms of render work on the PS VR2, 20-25 ms on the Beyond).
+So this driver is the 90 Hz test bed for frames that fit the period. A question about how a late frame is paced cannot
+be read from it.
 
-What could close the gap, for the owner to choose: an OpenXR API layer in the probe's and the game's process that gives
-xrEndFrame back at once for a late frame (it changes what is under test: the layer, not SteamVR, then decides the pacing);
-gate C read only for per-frame quantities (draws, render-thread work) with the pacing marked unlike the real one; or
-real-headset minutes.
+**Gate C: not reproduced at a true 90 Hz** (main a352f1ea's build-trilogy, `prep.ps1 -FakeDriver mevrfake -HeadsetProfile
+psvr2`, Save 4 at Freedom's Progress, MELE2VR.ini 3400x1912, the frame wait auto, the three recordings of research/124
+replayed with their eye FOVs, 2 rounds of a 20 s `perf-probe.ps1` each; the run folder
+`perf-regress\runs\20261207-134052-LE2-gatec-mevrfake`, probes `perf\2026-12-07_13-4*-gatec-*`). Every probe: 90.0 fps,
+xrWaitFrame 0.02 ms, the same render levers as the PS VR2 session (sharePass 0, keepBoundShaderStates 1, minScreenRadiusPx
+4, umbraEyeMatrix 1, umbraQueryWait 1). The frames fit the period, so the driver's late-frame limit never came into play.
+
+| motion | first eye's draws, median / p90 | whole frame | render thread's work | copies and quads | GPU behind at the 1st eye |
+|---|---|---|---|---|---|
+| head turn in place | 693 / 1536, 695 / 1539 | 1930, 1891 | 3.84, 3.60 ms | 0.12 ms | 1.25, 1.23 ms |
+| the head alone | 1399 / 1639, 1218 / 1602 | 2880, 2467 | 4.80, 4.31 | 0.13 | 1.09, 1.18 |
+| stick run, looking around | 1134 / 1615, 1046 / 1367 | 2426, 2191 | 4.32, 4.06 | 0.13 | 1.40, 1.49 |
+| **real PS VR2** (2026-12-06) | **4149 / 4483** | **8119** | **11.50** | **5.34** | 2.51 |
+
+- At 90 Hz with xrWaitFrame returning at once, culling worked as on the Quest. The PS VR2's pinned first eye and its 8,119
+  draws did not come back. So the runtime's timing, as an app sees it, is not the cause either. Together with research/124's
+  closer run (the eyes, the size, the IPD and a moving player ruled out), the cause is in what only the real PS VR2 session
+  had.
+- The 5.34 ms of "copies and quads" did not come back either (0.12 ms here at the same picture size).
+- Left, in research/124's order: the hidden-area mesh (the PS VR2 reports 22.56% hidden, this driver none), the head pose
+  through the compositor's pose path (the driver reports a still head, and the replay moves the view inside the game), and
+  a minute of the real PS VR2 with a 20 s probe and its `LE2MEVR.log` lever lines read before the next launch.
 
 ## 8. Not in this plan
 

@@ -47,7 +47,7 @@ in driver direct mode with a timer for the vsync. With the desk idle and the mon
 and at 8 ms of GPU load (p99 11.5 ms, no frame over 1.5 periods, the GPU in P0 under the 8 ms load). **Its limit:** a frame
 longer than the period is held in xrEndFrame and runs at 45 fps. The real PS VR2 and Beyond (SteamVR's own direct mode)
 let such a frame run free (82.5 fps at 11.5 ms of work). So it is the test bed for frames that fit the period; a question
-about late frames' pacing (ME2 on a wired headset, research/124) is not answered on it (research/125 section 7).
+about how a late frame is paced is not answered on it (research/125 section 7).
 
 With the null driver (still `-Driver`'s default; the only SteamVR display mode that goes through the desktop): measure around it. Compare the render thread's work, the draws, `over %` (work alone past 11.11 ms), p90 and p99, and
 GPU spans only within one stretch; never the frame rate or the missed-frame share. Log the GPU clock beside a performance run

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# 124. ME2 on wired SteamVR headsets: frame pacing and draws (2026-12-07; its mechanism withdrawn, see the correction; a 31 fps fake-headset run rules out the eyes and the motion, not the timing)
+# 124. ME2 on wired SteamVR headsets: frame pacing and draws (2026-12-07; its mechanism withdrawn, see the correction; a 31 fps fake-headset run rules out the eyes and the motion; a 90 Hz one on our own driver rules out the timing)
 
 **Correction, the same night: the mechanism below is not supported by the PS VR2 capture itself.** Before building the GPU
 hold, the capture's GPU rows were compared with the Quest's at the same map:
@@ -62,6 +62,11 @@ folder `perf-regress\runs\20261207-094029-LE2-closer-fake`):
   settles it; a recording of that minute (`tools/record.ps1`) would let the fake replay its exact eyes and movement after.
 - The test bed that could answer it offline is planned in research/125: our own SteamVR driver in driver direct mode, its
   vsync from a timer (the null driver is the only SteamVR display mode whose xrWaitFrame blocks and that needs the desktop).
+- **Answered there the same day (research/125 section 7, gate C):** the same run on that driver at a true 90 Hz, with
+  xrWaitFrame returning at once as on the PS VR2, culled normally. The first eye drew 693-1,399 (median), the whole frame
+  1,891-2,880, the render thread worked 3.6-4.8 ms and the copies and quads took 0.12 ms. The PS VR2 had 4,149, 8,119,
+  11.5 ms and 5.34 ms. So the timing is ruled out too; what is left is the hidden-area mesh, the compositor's pose path
+  and a real PS VR2 minute.
 
 The owner's question (2026-12-06): why is ME2 draw-bound on wired SteamVR headsets (PS VR2 on this PC; a Bigscreen Beyond
 on the second PC: 20-25 ms SteamVR CPU frame time, 60 fps at 90 Hz) and fine on a Quest, and what would make it run well
