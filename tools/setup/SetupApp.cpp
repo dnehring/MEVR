@@ -342,7 +342,7 @@ void App::UpdateGames() {
         v.state = !s.gameFound                                              ? "Not in this folder"
             : s.installed && !s.needsRepair.empty()                         ? "Needs a repair"
             : s.installed                                                   ? "Installed " + s.installedVersion
-            : s.versionCheck != detect::VersionCheck::Supported             ? "Unsupported version"
+            : s.versionCheck != detect::VersionCheck::Supported             ? "Unrecognized game executable"
                                                                             : "Not installed";
         if (v.chosen) {
             gamesText_ += (gamesText_.empty() ? "" : ", ") + v.name;
@@ -601,8 +601,8 @@ void App::Refresh() {
         : "Off";
     gameText_ = gameOk_ ? status_.source + ": " + detect::Utf8(status_.root.filename().wstring()) : "Pick the folder on the Welcome page";
     versionTitle_ = status_.version ? status_.version->ToString() : "Unknown";
-    versionText_ = versionOk_ ? "The version the mod is built for"
-        : gameOk_ ? "The mod needs 2.0.0.48602 and stays off on any other. Update the game in Steam or the EA app."
+    versionText_ = versionOk_ ? "This executable is compatible with MEVR."
+        : gameOk_ ? "This executable build is unrecognized. Verify the game in Steam or repair it in the EA app."
                   : "";
     xrTitle_ = xrOk_ ? xr_.kind : "None";
     xrText_ = xrOk_ ? (xr_.name.empty() ? std::string("The active OpenXR runtime") : xr_.name)
@@ -760,8 +760,9 @@ void App::UpdateHero() {
         heroTitle_ = "Game not found";
         heroText_ = "Mass Effect Legendary Edition wasn't found in Steam or the EA app. Pick its folder below (the one with Game\\ME1 in it).";
     } else if (!versionOk_) {
-        heroTitle_ = "Unsupported game version";
-        heroText_ = std::string("The mod is built for ") + Game().exe + " 2.0.0.48602 and stays switched off on any other version, so it isn't installed.";
+        heroTitle_ = "Unrecognized game executable";
+        heroText_ = std::string(Game().exe) + " reports version " + versionTitle_ +
+                    ". Verify the game in Steam or repair it in the EA app, then try again.";
     } else if (!binkUsable) {
         heroTitle_ = "The game needs a repair";
         heroText_ = detect::BinkStateText(status_.bink);
@@ -1438,7 +1439,7 @@ void App::Act(std::string const& name, std::string const& arg) {
     } else if (name == "character_toggle" || name == "character_download") {
         bool const download = name == "character_download";
         if (!gameOk_ || !installed_ || waiting_ ||
-            (download ? characterAvailable_ || characterActive_ : !characterActive_ && !characterAvailable_)) return;
+            (download ? characterActive_ : !characterActive_ && !characterAvailable_)) return;
         characterError_.clear();
         jobDone_ = [this] {
             for (auto const& line : log_) {
@@ -1735,8 +1736,8 @@ void App::Sample(std::string const& state) {
     loaderTitle_ = keep.bink == detect::BinkState::Ours ? "MEVR loader" : "None yet";
     loaderText_ = gameOk_ ? detect::BinkStateText(keep.bink) : "";
     versionText_ = !gameOk_    ? ""
-        : versionOk_           ? "The version the mod is built for"
-                               : "The mod needs 2.0.0.48602 and stays off on any other. Update the game in Steam or the EA app.";
+        : versionOk_           ? "This executable is compatible with MEVR."
+                               : "This executable build is unrecognized. Verify the game in Steam or repair it in the EA app.";
     firstStartText_ = FirstStartText(installed_, settingsPending_);
     bool const applied = installed_ && settingsApplied_;
     curRes_ = !hasGamerSettings_ ? "-" : applied ? "2824 × 2880" : "2560 × 1440";

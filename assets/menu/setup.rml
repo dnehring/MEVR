@@ -48,6 +48,8 @@
 					<div class="note" data-if="character_error != ''">{{character_error}}</div></div>
 				<button class="btn primary" data-if="!character_available &amp;&amp; !character_active" data-class-disabled="busy || waiting || !installed"
 					data-event-click="act('character_download')"><div class="sweep"/><div class="bi i-download"/><span>Download pack</span></button>
+				<button class="btn" data-if="character_available &amp;&amp; !character_active" data-class-disabled="busy || waiting || !installed"
+					data-event-click="act('character_download')"><div class="bi i-download"/><span>Download again</span></button>
 				<button class="tog" id="enhanced-squadmates" aria-label="Enhanced squadmates" data-class-on="character_active" data-if="character_available || character_active"
 					data-class-disabled="busy || waiting || !installed"
 					data-event-click="act('character_toggle')"><div class="knob"/></button>

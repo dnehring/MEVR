@@ -218,24 +218,25 @@ void HookExitProcess(mevr::hook::Context& init) {
     }
 }
 
-// The exe gate (research/34 stage 4): the supported version, and every address of our RVA table where the table
-// says (core/Exe). On another exe the table is still checked, so the log names each address a patch moved. Before
-// any hook of ours or Halcyon's patches the code (other ASIs' hooks are recognised by their jumps).
+// Check the executable identity and the live address table before our own hooks or Halcyon's hooks run.
 bool ExeGate() {
-    auto const version = mevr::GetHostExeVersion();
-    bool const versionOk = version && *version == mevr::kSupportedGameVersion;
+    auto const file = mevr::HostExecutablePath();
+    auto const version = mevr::ReadModuleVersion(file);
+    auto const build = mevr::CheckGameBuild(file, MEVR_GAME_NAME_A, version);
+    std::string const reported = version ? version->ToString() : "unknown";
     mevr::exe::Report const report = mevr::exe::Init(mevr::engine::addresses::Table());
-    if (!versionOk) {
-        mevr::log::Error("unsupported game version {} (need {}); VR disabled, game untouched (our RVA table: {})",
-            version ? version->ToString() : "unknown", mevr::kSupportedGameVersion.ToString(), report.summary);
+    if (build == mevr::GameBuild::Unknown) {
+        mevr::log::Error("unrecognized game executable (reported version {}); VR disabled, game untouched (our RVA table: {})",
+            reported, report.summary);
         return false;
     }
-    if (!report.ok) {
+    if (!report.ok || (build == mevr::GameBuild::VerifiedFingerprint && report.differ != 0)) {
         mevr::log::Error("game version {}, but our RVA table doesn't match it ({}); VR disabled, game untouched",
-            version->ToString(), report.problems);
+            reported, report.problems.empty() ? report.summary : report.problems);
         return false;
     }
-    mevr::log::Info("game version {} OK; {}", version->ToString(), report.summary);
+    mevr::log::Info("game version {} OK; {}{}", reported,
+        build == mevr::GameBuild::VerifiedFingerprint ? "verified executable fingerprint; " : "", report.summary);
     return true;
 }
 
@@ -357,7 +358,7 @@ extern "C" __declspec(dllexport) bool SpiOnAttach(spi::Interface* InterfacePtr) 
 #endif
     mevr::log::Info("log file: {} (pid {})", mevr::ini::Utf8(mevr::log::Path()), GetCurrentProcessId());
 
-    // Fail closed: hardcoded RVAs are only valid for one exe build.
+    // Fail closed if the game executable or live hook addresses are incompatible.
     if (!ExeGate()) {
         return true;
     }

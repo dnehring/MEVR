@@ -630,8 +630,9 @@ Status ReadStatus(fs::path const& root, std::string const& source, GameId game) 
     }
     Layout const layout{root, game};
     GamePaths const& p = layout.Paths();
-    s.version = detect::FileVersion(layout.Win64() / spec.exeW);
-    s.versionCheck = detect::CheckVersion(s.version);
+    auto const executable = layout.Win64() / spec.exeW;
+    s.version = detect::FileVersion(executable);
+    s.versionCheck = detect::CheckVersion(executable, game, s.version);
     std::error_code ec;
     s.bink = detect::ClassifyBink(detect::ReadIdentity(layout.Win64() / L"bink2w64.dll"), fs::exists(layout.Win64() / L"bink2w64_original.dll", ec));
     s.launcherBink = detect::ClassifyBink(detect::ReadIdentity(layout.Full(paths::kLauncherBink)),
@@ -692,10 +693,11 @@ Outcome Install(Layout const& layout, Payload const& source, InstallOptions cons
         return Error(layout.game == GameId::LE1 ? std::string("The setup's payload folder is incomplete: download the release again")
                                                 : std::string("This release doesn't carry the mod for ") + spec.name + " (" + spec.key + "MEVR.asi)");
     }
-    auto const version = detect::FileVersion(layout.Win64() / spec.exeW);
-    if (detect::CheckVersion(version) != detect::VersionCheck::Supported && !options.ignoreVersion) {
-        return Error(std::string(spec.exe) + " is version " + (version ? version->ToString() : std::string("unknown")) + "; the mod needs " +
-            kSupportedGameVersion.ToString() + " and stays off on any other");
+    auto const executable = layout.Win64() / spec.exeW;
+    auto const version = detect::FileVersion(executable);
+    if (!options.ignoreVersion && detect::CheckVersion(executable, layout.game, version) != detect::VersionCheck::Supported) {
+        return Error(std::string(spec.exe) + " has an unrecognized executable build (reported version " +
+            (version ? version->ToString() : std::string("unknown")) + "). Verify the game in Steam or repair it in the EA app.");
     }
     std::error_code ec;
     detect::BinkState const bink =

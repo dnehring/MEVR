@@ -983,7 +983,7 @@ std::string BuildWith(Bundle const& b, std::size_t problemLimit, std::size_t dif
     md += std::format(
         "MEVR is a free, open-source VR mod for Mass Effect Legendary Edition (Mass Effect 1 first): a C++ ASI plugin the game "
         "loads at start that renders the game in stereo through OpenXR (Halcyon's renderer, built in), with hand-tracked aiming, arm "
-        "IK, body holsters, a VR menu and comfort options. It runs only on {} 2.0.0.48602. Repository: {}. "
+        "IK, body holsters, a VR menu and comfort options. It requires a compatible {} executable. Repository: {}. "
         "Troubleshooting guide: {}. Issues: {}.\n\n",
         exe, kRepoUrl, kTroubleshootingUrl, kIssuesUrl);
     md += std::format(
@@ -1696,9 +1696,10 @@ Bundle Collect(Options const& options, Redactor const& redactor) {
         s.runningMod = f.modVersion + (f.modBuild.empty() ? "" : " (" + f.modBuild + ")");
     }
     if (game) {
-        if (auto const v = detect::FileVersion(layout.Full(p.exe))) {
-            s.gameVersion = v->ToString() + (detect::CheckVersion(v) == detect::VersionCheck::Supported ? " (supported)" : " (NOT the supported 2.0.0.48602)");
-        }
+        auto const executable = layout.Full(p.exe);
+        auto const v = detect::FileVersion(executable);
+        s.gameVersion = (v ? v->ToString() : std::string("unknown")) +
+            (detect::CheckVersion(executable, layout.game, v) == detect::VersionCheck::Supported ? " (supported)" : " (unrecognized build)");
         s.store = options.store.empty() ? StoreFor(options.gameRoot) : options.store;
     }
     s.windows = WindowsVersion();

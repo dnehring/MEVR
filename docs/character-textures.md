@@ -30,6 +30,8 @@ For player downloads, run `tools/portrait-study/package-squadmates.py <manifest>
 
 Run `tools/package-release.ps1 -SquadmateAssetsOnly -SquadmateDownloads <output directory> -Games LE1,LE2,LE3` to validate and stage one archive format at a time. Shared archives stage in `dist/squadmates-v2` and legacy archives stage in `dist/squadmates-v1`. The regular release script automatically validates any shared archives already in `dist/squadmates-v2`. `-SquadmateAssetsOnly` can revalidate them without rebuilding the mod. Attach the reviewed ZIPs to the matching prerelease. Current Setup prefers `squadmates-v2` and falls back to `squadmates-v1` when the shared download is unavailable for the selected game.
 
+Use **Download again** with Enhanced squadmates off to refresh or repair a cached pack. Setup checks the archive before replacing that format's cache. When both formats are cached for a game, Setup uses the shared pack first.
+
 Keep generated packages and baseline-dependent manifests outside version control. Build a new preview for the installed version if the package hashes differ. Mark camera fixtures, substitute actors and wardrobe swaps with `"staging_only": true`.
 
 For verification use `--download-enhanced-squadmates`, `--enable-enhanced-squadmates`, `--character-textures-status` or `--restore-character-textures`. The authoring CLI also accepts `--apply-character-textures <manifest>` for a one-off preview. Pair each command with `--game <path to the game executable or game subfolder>`.

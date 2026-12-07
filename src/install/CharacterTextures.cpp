@@ -62,6 +62,8 @@ bool Hash(std::string const& value) {
 }
 
 std::optional<json::Value> ReadPreview(fs::path const& path) {
+    std::error_code ec;
+    if (fs::file_size(path, ec) > 1024 * 1024 || ec) return std::nullopt;
     auto const file = ReadFile(path);
     if (!file || file->size() > 1024 * 1024) return std::nullopt;
     std::string_view data = *file;
@@ -69,9 +71,16 @@ std::optional<json::Value> ReadPreview(fs::path const& path) {
     return json::Parse(data, json::ParseOptions{.rejectDuplicateKeys=true});
 }
 
-fs::path DownloadedPreview(GameId game) {
+fs::path DownloadedPreview(GameId game, bool shared) {
     auto const local = LocalDataDir();
-    return local.empty() ? fs::path{} : PreviewDirectory(local, game);
+    if (local.empty()) return {};
+    auto path = PreviewDirectory(local, game);
+    if (shared) path += L"-v2";
+    return path;
+}
+
+fs::path PreviousPreview(fs::path path) {
+    return path += L".previous";
 }
 
 std::optional<std::string> ExpandPackage(std::string const& source, std::string const& delta, std::uint32_t size) {
@@ -267,8 +276,16 @@ std::optional<fs::path> FindPreview(Layout const& layout, fs::path const& setupD
         auto manifest = PreviewDirectory(root, layout.game) / L"manifest.json";
         if (fs::is_regular_file(manifest, ec)) return manifest;
     }
-    auto const downloaded = DownloadedPreview(layout.game);
-    if (!downloaded.empty() && fs::is_regular_file(downloaded / L"manifest.json", ec)) return downloaded / L"manifest.json";
+    for (bool const shared : {true, false}) {
+        auto const downloaded = DownloadedPreview(layout.game, shared);
+        if (downloaded.empty()) break;
+        for (auto const& folder : {downloaded, PreviousPreview(downloaded)}) {
+            auto manifest = folder / L"manifest.json";
+            auto const profile = ReadPreview(manifest);
+            if (profile && profile->String("game") == layout.Game().key && profile->Bool("preview_only") &&
+                !profile->Bool("staging_only") && !profile->Get("packages").Items().empty()) return manifest;
+        }
+    }
     return std::nullopt;
 }
 
@@ -311,7 +328,7 @@ Outcome Download(GameId game, std::string_view repo, std::function<void(std::str
     if (!published) return Error("The squadmate pack has not been published for this build yet.");
     if (!expect.size) return Error("The release has no squadmate pack for this game yet.");
 
-    auto const target = DownloadedPreview(game);
+    auto const target = DownloadedPreview(game, shared);
     if (target.empty()) return Error("Couldn't locate the squadmate download cache.");
     GUID id{};
     wchar_t guid[40]{};
@@ -358,8 +375,18 @@ Outcome Download(GameId game, std::string_view repo, std::function<void(std::str
                 return Error("The downloaded squadmate pack contains a missing or damaged patch.");
         }
         if (cancel && cancel->load()) return Error("Squadmate download cancelled.");
+        // Keep the old generation readable during a failed refresh or a process interruption. Lock the swap against
+        // another download and against Enable, which reads the cached manifest and the patch files together.
+        Lock const lock;
+        if (!lock) return Error("A character-texture change is already running. Try the download again when it finishes.");
+        auto const previous = PreviousPreview(target);
+        if (fs::exists(target)) {
+            fs::remove_all(previous);
+            fs::rename(target, previous);
+        }
         fs::rename(unpack, target, ec);
-        if (ec && !fs::is_regular_file(target / L"manifest.json", ec)) return Error("Couldn't save the squadmate pack.");
+        if (ec) return Error("Couldn't save the squadmate pack. The previous download is still available if one was cached.");
+        fs::remove_all(previous, ec);
         if (progress) progress("Squadmate pack ready", 100);
         return {true, {"Squadmate pack downloaded. Turn on Enhanced squadmates to apply it."}, {}};
     } catch (std::exception const& e) {
@@ -368,6 +395,8 @@ Outcome Download(GameId game, std::string_view repo, std::function<void(std::str
 }
 
 Outcome Enable(Layout const& layout, fs::path const& setupDir) {
+    Lock const lock;  // Apply can acquire this Windows mutex again on the same thread.
+    if (!lock) return Error("A character-texture change is already running.");
     auto const manifest = FindPreview(layout, setupDir);
     if (!manifest) return Error("Enhanced squadmates are unavailable for this game in this build.");
     return Apply(layout, *manifest);

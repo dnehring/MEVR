@@ -2,8 +2,7 @@
 #pragma once
 
 // The running exe (research/34 stage 4): its base, and our RVA table (engine/Addresses.hpp) checked against it
-// (core/ExeCheck). The host checks the table at attach as part of its exe gate (plugin/Entry: fail closed unless
-// the version is the supported one and every address is where the table says); the mod checks it again at startup
+// (core/ExeCheck). The host checks the table and executable compatibility at attach; the mod checks the table again
 // and logs one line. Each DLL (host, mod) has its own copy of this state.
 //
 // Resolve(rva) is what the hooks use (through hook::Context): a table entry's checked address (where its pattern

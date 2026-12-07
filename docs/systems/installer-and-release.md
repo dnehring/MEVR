@@ -7,7 +7,7 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
 
 - Players' installer ([research/33](../../research/33-installer.md)): `MEVR-Setup.exe` (`tools/setup`, the in-game menu's
   RmlUi glass style; pages Welcome, Install, Optional content, Settings, Repair, Uninstall, Launch) over `src/install`
-  (unit-tested): finds the game (Steam, EA app, a picked folder), checks the exe version and the OpenXR runtime,
+  (unit-tested): finds the game (Steam, EA app, a picked folder), checks executable compatibility and the OpenXR runtime,
   installs the monolithic ASI, fonts, menu, Halcyon's release `MELEVR.ini` only if missing (then deploy-asi's per-slot
   fixes), the VR game settings, and records it all in `ASI\MEVR-install.json` with backups and key-level ini edits (one
   per line of a repeated key), so Uninstall restores the game exactly. QA fixes (research/33 section 7): Halcyon's
@@ -18,6 +18,11 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   forwarded Bink exports, ME1's 79 and the launcher's `BinkOpenMiles`, the SPI interface, the DRM wait by sampling `.text`;
   ctest `mevr-loader`), unless LEBinkProxy is there; **it goes into `Game\Launcher` too** (research/33 section 12), where
   with `-game 1` it starts Mass Effect 1 with the launcher's arguments and with `-autoterminate` ends the launcher.
+
+- Executable compatibility accepts the established fixed version `2.0.0.48602`. It also accepts the per-game SHA-256
+  fingerprint of the reviewed Steam executables when the numeric version fields differ. The fingerprint ignores the PE
+  checksum and the four fixed file and product version fields. Setup checks this before install. The host rechecks the
+  executable at attach and validates its live address table, rejecting mismatched signatures on the fingerprint path.
   **One click** (the user, 2026-11-05): the Welcome page's Install installs at once with the defaults (Options opens the
   Install page), then the same button is Launch. Launch starts SteamVR first when it is the active runtime (waits up to 60
   s; other runtimes get a line saying what to start), then, on Steam, asks Steam for `-applaunch 1328670 -game 1

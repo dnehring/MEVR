@@ -208,21 +208,7 @@ std::vector<GameInstall> FindInstalls() {
 }
 
 std::optional<ModuleVersion> FileVersion(fs::path const& file) {
-    DWORD handle = 0;
-    DWORD const size = GetFileVersionInfoSizeW(file.c_str(), &handle);
-    if (size == 0) {
-        return std::nullopt;
-    }
-    std::vector<std::byte> data(size);
-    if (!GetFileVersionInfoW(file.c_str(), 0, size, data.data())) {
-        return std::nullopt;
-    }
-    VS_FIXEDFILEINFO* info = nullptr;
-    UINT infoSize = 0;
-    if (!VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &infoSize) || info == nullptr || infoSize < sizeof(VS_FIXEDFILEINFO)) {
-        return std::nullopt;
-    }
-    return ModuleVersion{HIWORD(info->dwFileVersionMS), LOWORD(info->dwFileVersionMS), HIWORD(info->dwFileVersionLS), LOWORD(info->dwFileVersionLS)};
+    return ReadModuleVersion(file);
 }
 
 std::optional<ModuleVersion> ParseVersion(std::string_view text) {
@@ -244,11 +230,9 @@ std::optional<ModuleVersion> ParseVersion(std::string_view text) {
     return ModuleVersion{parts[0], parts[1], parts[2], parts[3]};
 }
 
-VersionCheck CheckVersion(std::optional<ModuleVersion> const& version) {
-    if (!version) {
-        return VersionCheck::Missing;
-    }
-    return *version == kSupportedGameVersion ? VersionCheck::Supported : VersionCheck::Different;
+VersionCheck CheckVersion(fs::path const& file, GameId game, std::optional<ModuleVersion> version) {
+    if (CheckGameBuild(file, Spec(game).key, version) != GameBuild::Unknown) return VersionCheck::Supported;
+    return version ? VersionCheck::Different : VersionCheck::Missing;
 }
 
 DllIdentity ReadIdentity(fs::path const& dll) {

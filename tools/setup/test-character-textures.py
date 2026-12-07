@@ -171,8 +171,8 @@ def exercise(exe, fake_game, workspace):
             assert package.read_bytes() == original
 
             # The newer format shares identical target data across game files.
-            cached = local / "MEVR/character-textures/LE1"
-            cached.rename(workspace / "downloaded-legacy")
+            legacy = local / "MEVR/character-textures/LE1"
+            cached = legacy.with_name("LE1-v2")
             second = cooked / "Second.pcc"
             second.write_bytes(original)
             second_entry = "BioGame\\CookedPCConsole\\Second.pcc"
@@ -211,19 +211,31 @@ def exercise(exe, fake_game, workspace):
             run("--enable-enhanced-squadmates", success=False)
             assert package.read_bytes() == second.read_bytes() == original
             assert table.read_bytes() == base_two
-            cached.rename(workspace / "downloaded-invalid")
 
+            # Refresh the existing shared cache in place. The legacy download is still present.
             serve_modern(readback)
             assert "pack downloaded" in run(*args)
+            assert (legacy / "manifest.json").is_file()
+            assert (cached / "manifest.json").read_bytes() == readback["manifest.json"]
+            routes[modern_asset] = b"truncated"
+            run(*args, success=False)
+            assert (cached / "manifest.json").read_bytes() == readback["manifest.json"]
+
+            # Simulate interruption after moving the prior cache aside, before publishing its replacement.
+            previous = cached.with_name("LE1-v2.previous")
+            cached.rename(previous)
             run("--enable-enhanced-squadmates")
             assert package.read_bytes() == second.read_bytes() == replacement
             run("--restore-character-textures")
             assert package.read_bytes() == second.read_bytes() == original
             assert table.read_bytes() == base_two
+            serve_modern(readback)
+            run(*args)
+            assert (cached / "manifest.json").is_file() and not previous.exists()
         finally:
             server.shutdown()
             thread.join()
-    print("Passed legacy and shared downloads, SHA-256 rejection, recipe bounds, application and restoration.")
+    print("Passed legacy and shared downloads, cache replacement and recovery, SHA-256 rejection, recipe bounds, application and restoration.")
 
 
 if __name__ == "__main__":

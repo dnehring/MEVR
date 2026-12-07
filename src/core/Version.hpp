@@ -3,8 +3,10 @@
 
 #include <compare>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace mevr {
 
@@ -18,11 +20,16 @@ struct ModuleVersion {
     std::string ToString() const;
 };
 
-// The only exe build LExSDKv2's hardcoded RVAs are valid for (all three games ship it).
+// The established numeric version for all three games.
 inline constexpr ModuleVersion kSupportedGameVersion{2, 0, 0, 48602};
 
-// Numeric file version of the host exe. The version resource's FileVersion *string* reads
+// Numeric file version of an exe. The version resource's FileVersion *string* reads
 // "2.0.0.0"; the build number only appears in the fixed numeric fields.
-std::optional<ModuleVersion> GetHostExeVersion();
+std::optional<ModuleVersion> ReadModuleVersion(std::filesystem::path const& file);
+std::filesystem::path HostExecutablePath();
+
+enum class GameBuild { Unknown, SupportedVersion, VerifiedFingerprint };
+GameBuild CheckGameBuild(std::filesystem::path const& file, std::string_view game,
+                         std::optional<ModuleVersion> version);
 
 } // namespace mevr

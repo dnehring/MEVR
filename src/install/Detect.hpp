@@ -48,7 +48,7 @@ std::optional<ModuleVersion> FileVersion(std::filesystem::path const& file);
 // "2.0.0.48602" -> version; nullopt if it isn't four numbers.
 std::optional<ModuleVersion> ParseVersion(std::string_view text);
 enum class VersionCheck { Supported, Different, Missing };
-VersionCheck CheckVersion(std::optional<ModuleVersion> const& version);
+VersionCheck CheckVersion(std::filesystem::path const& file, GameId game, std::optional<ModuleVersion> version);
 
 // ---- The ASI loader (a bink2w64.dll proxy) ------------------------------------------------------------------------
 struct DllIdentity {

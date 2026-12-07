@@ -546,6 +546,7 @@ void TestGameSettings() {
 
 void TestDetect() {
     namespace d = mevr::install::detect;
+    using mevr::install::GameId;
     std::string const vdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"C:\\\\Program Files (x86)\\\\Steam\"\n\t\t\"apps\"\n\t\t{\n"
                             "\t\t\t\"1328670\"\t\t\"123\"\n\t\t}\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\SteamLibrary\"\n\t}\n}\n";
     auto const libs = d::SteamLibraries(vdf);
@@ -561,9 +562,9 @@ void TestDetect() {
     ICHECK(d::ParseVersion("2.0.0.48602") == std::optional<mevr::ModuleVersion>(mevr::kSupportedGameVersion));
     ICHECK(!d::ParseVersion("2.0.0"));
     ICHECK(!d::ParseVersion("2.0.0.x"));
-    ICHECK(d::CheckVersion(d::ParseVersion("2.0.0.48602")) == d::VersionCheck::Supported);
-    ICHECK(d::CheckVersion(d::ParseVersion("2.0.0.48603")) == d::VersionCheck::Different);
-    ICHECK(d::CheckVersion(std::nullopt) == d::VersionCheck::Missing);
+    ICHECK(d::CheckVersion({}, GameId::LE1, d::ParseVersion("2.0.0.48602")) == d::VersionCheck::Supported);
+    ICHECK(d::CheckVersion({}, GameId::LE1, d::ParseVersion("2.0.0.48603")) == d::VersionCheck::Different);
+    ICHECK(d::CheckVersion({}, GameId::LE1, std::nullopt) == d::VersionCheck::Missing);
     // The loader in front of the game.
     d::DllIdentity rad{true, "RAD Game Tools, Inc.", "Bink and Smacker", "RAD Video Tools"};
     d::DllIdentity lebp{true, "ME3Tweaks", "LEBinkProxy (RELEASE)", "A multifunctional proxy DLL"};
