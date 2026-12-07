@@ -1,0 +1,171 @@
+<!-- SPDX-License-Identifier: MIT -->
+# 125. Our own fake-headset driver: a test bed that holds 90 Hz with nobody at the desk (plan, 2026-12-07)
+
+Status: **plan, nothing built**. Asked for by the owner on 2026-12-07 after the 31 fps run of research/124 ("31 frames a
+second is nowhere close to sufficient ... we need a better system of testing this"). Written so another session can build
+it from this page.
+
+## 1. Why the present fake headset cannot answer timing questions
+
+SteamVR's compositor has three ways to reach a headset. Its own log (`<Steam>\logs\vrcompositor*.txt`) names the one in
+use at every start; all three were seen on this PC on 2026-12-06:
+
+| mode (the log's words) | who | where the vsync comes from | xrWaitFrame in our probe |
+|---|---|---|---|
+| `Headset display is on desktop` (+ `Forcing debug mode for null driver`) | the null driver (today's fake headset) | a desktop window, so Windows' desktop compositor and the monitor | blocks (27 ms a frame at 31 fps) |
+| `Headset is using direct mode` (+ `Creating nvapi display ... 4000 2040 ... 90`) | PS VR2 (22:46); a Bigscreen Beyond and an Index are the same class | the headset's real panel, through the GPU driver | returns at once (0.02 ms) |
+| `Headset is using driver direct mode` | Quest 3 through SteamVR (23:23, 23:33, 23:38: Steam Link's or Virtual Desktop's driver) | the driver itself | returns at once (0.02 ms) |
+
+- The null driver is the only one that goes through the desktop. That fits its fault: with nobody at the machine it runs
+  at 31 fps (once 9), the GPU a third busy and stuck at its idle clock (gotchas/fake-headset-thirty-fps-gpu-idle-clock).
+  The exact trigger was never found (monitor asleep, idle session); step 2 below measures it.
+- It is also the only one whose xrWaitFrame blocks. research/124's mechanism needs the opposite: a runtime that never
+  holds the render thread. So even at 90 fps the null driver could not show it.
+- **A driver of ours can be the third mode**: `IVRDriverDirectModeComponent` (OpenVR driver API). SteamVR hands every
+  finished frame to the driver, and the driver says when the vsync was. A timer gives 90 Hz whatever the monitor does.
+- **What it cannot be**: the second mode. That needs a physical display the GPU driver exposes as a headset. Ours is one
+  step from the PS VR2 and the Beyond: the same OpenXR runtime, the same compositor process and the same app-facing
+  timing (the Quest-through-SteamVR capture has the PS VR2's 0.02 ms), but SteamVR's last pass (distortion, the present
+  to the panel) is the driver's. Gates B and C below say whether that step matters; do not assume it doesn't.
+
+## 2. What gets built
+
+| piece | where | what |
+|---|---|---|
+| the driver | `tools/fake-headset-driver/` -> `driver_mevrfake.dll`, CMake target `mevr-fake-headset-driver` (next to `mevr-swapchain-probe`, CMakeLists.txt about line 2528; dev trees only, never packaged) | SteamVR driver `mevrfake`: one headset, driver direct mode, vsync from a timer, a headset profile |
+| the pace probe | `tools/pace-probe/Main.cpp` -> `mevr-pace-probe.exe` (pattern: `tools/swapchain-probe/Main.cpp`) | a small OpenXR app with a set CPU and GPU load per frame; times xrWaitFrame, xrEndFrame and the frame interval. Tests the driver with **no game** |
+| profiles | `tools/fake-headset-driver/profiles/<name>.json`, `tools/headset-profile.py` | per headset: eye size, eye FOVs, IPD, Hz, panel size, name strings |
+| switches | `tools/fake-headset.ps1 -Driver mevrfake -Profile psvr2`, passed through by `le2-halcyon-run/prep.ps1` and `fake-headset-session.ps1` | registers the driver, forces it, undoes it at `-Off` |
+
+Licences: OpenVR's headers are BSD-3-Clause (already vendored: `third_party/openvr/openvr.h`, tag v2.5.1). Add
+`headers/openvr_driver.h` from the same tag beside it, its SHA-256 in that README, one line in NOTICE.md. Our files are
+MIT. Pattern references, both readable and compatible: Valve's `samples/drivers` (BSD-3) and ALVR's server driver (MIT,
+its `OvrDirectModeComponent`, the best-known driver-direct-mode implementation with a timer vsync). Add both repositories
+to `tools/fetch-references.ps1`. If code is copied from ALVR, the file keeps its notice and NOTICE.md lists it.
+
+The head and hands stay as they are: the mod's replay (`tools/replay.ps1 -Loop -Fovs -Inputs`) overrides poses and eye
+FOVs inside the game, so the driver reports a still head and no controllers, like the null driver.
+
+## 3. The steps
+
+Each step ends in a check. SteamVR is restarted in steps 2 to 6 and 8: take the run lock for exactly those minutes
+(`run-lock.ps1 -Take -Holder <you> -Note fake-driver`, release right after), no game involved until step 8.
+
+1. **References and the header (20 min).** Fetch the two repositories into `reference/`. Vendor `openvr_driver.h` v2.5.1.
+   Read the sample's `HmdDriverFactory` / provider / device and ALVR's direct-mode component for the call order.
+   Check: the header names `IVRDriverDirectModeComponent_009` and `IVRDisplayComponent_003` (what SteamVR's own drivers
+   report in `vrserver.txt` today; the copy in `reference/REFramework` is the older `_007`).
+2. **The pace probe, and the null driver's baseline (1 h).** Loop: xrWaitFrame, xrBeginFrame, `--cpu-ms` of spinning,
+   `--gpu-ms` of fill passes into both eye swapchains (sized as the runtime recommends), xrEndFrame. Output: a CSV row a
+   frame, a JSON summary (interval median/p90/p99, share over 1.5 periods, xrWaitFrame and xrEndFrame wall, the period
+   handed out), one `RESULT` line. Beside it: idle seconds (`GetLastInputInfo`) and `nvidia-smi` clock and P-state.
+   Then, with `fake-headset.ps1 -On` (null driver) and the desk idle: 2 minutes as found, 2 minutes after switching the
+   monitor off by script (`SC_MONITORPOWER`), 2 minutes after waking it.
+   Check: the probe shows the known 31 fps state and which of the three it follows. This is the "before", and the
+   reproducer gate A must beat. If the null driver holds 90 in all three, stop and say so: the trigger is something else
+   and gate A's condition has to be found first (45 min, then report).
+3. **The driver's skeleton (1.5 h).** `HmdDriverFactory`; an `IServerTrackedDeviceProvider`; one HMD device
+   (`ITrackedDeviceServerDriver`) whose `Activate` sets the profile's properties (`Prop_DisplayFrequency_Float`,
+   `Prop_UserIpdMeters_Float`, `Prop_SecondsFromVsyncToPhotons_Float`, `Prop_IsOnDesktop_Bool = false`, the model and
+   manufacturer strings, `Prop_CurrentUniverseId_Uint64`) and calls `SetDisplayEyeToHead`; an `IVRDisplayComponent`
+   (`IsDisplayOnDesktop` false, `GetRecommendedRenderTargetSize` and `GetProjectionRaw` from the profile: tangents of the
+   eye FOVs, no distortion); a still pose. Files: `driver.vrdrivermanifest`, `resources/settings/default.vrsettings`
+   (section `driver_mevrfake`: `profile`, `hz`). Register: `vrpathreg.exe adddriver <folder>` (`<SteamVR>\bin\win64`).
+   Check in the logs: `driver mevrfake implements interfaces ...`, `Active HMD set to mevrfake...`,
+   `HMD driver recommended: 3400x3468 90.0Hz` for the PS VR2 profile.
+4. **Direct mode and the vsync (2 h).** The direct-mode component with its own D3D11 device on the game's adapter:
+   `CreateSwapTextureSet` (three shared textures a set, per process), `GetNextSwapTextureSetIndex`, `SubmitLayer`,
+   `Present` (takes the frame; optional copy of both eyes into a panel-sized texture, so SteamVR's missing final pass
+   still costs GPU time: `compositeCost = copy|none`), `PostPresent` (blocks to the next tick of `VsyncClock`, then
+   `VRServerDriverHost()->VsyncEvent(0)`), `GetFrameTiming`. `VsyncClock` is pure (start time, period, frame number ->
+   next vsync; a late frame skips whole periods) and unit-tested in `tests/Main.cpp`, as is the profile reader. The wait:
+   a high-resolution waitable timer plus a spin for the last 0.3 ms; the thread opts out of Windows' power throttling
+   (`SetProcessInformation(ProcessPowerThrottling)`, both bits off), as vrcompositor does for itself.
+   Log `%LOCALAPPDATA%\MEVR\fake-headset\driver.log`: every 10 s the presents, vsyncs without a new frame, and the
+   vsync timer's error (median, p99).
+   Check: `vrcompositor.txt` says `Headset is using driver direct mode`; the pace probe at a light load runs.
+   [verify at this step, from ALVR and the header: the sync texture's handling in `Present`, and whether
+   `Prop_DriverDirectModeSendsVsyncEvents_Bool` must be set.]
+5. **Gate A: 90 Hz with nobody there (30 min of machine time).** Desk idle at least 30 minutes, monitor asleep (the
+   state step 2 found). Pace probe 5 minutes at 3 ms of GPU load, 5 minutes at 8 ms.
+   Pass: interval median 11.11 ms +/- 0.05, p99 at most 12.0, at most 0.5% of frames over 1.5 periods, the driver's timer
+   error p99 at most 0.3 ms, and the GPU out of P3 under the 8 ms load.
+   Fail: read which side is late (the driver's timer, or SteamVR not calling `Present`), check Windows' throttling of
+   vrserver, vrcompositor and the probe (EcoQoS), 45 minutes at most, then park with the numbers. Do not go on to a game
+   run on a test bed that failed this gate.
+6. **Gate B: does a game see what a real headset gives (30 min).** Pace probe at 4, 9 and 12 ms of work, against the real
+   captures of 2026-12-06 (`%LOCALAPPDATA%\MEVR\perf\2026-12-06_23-07-38-psvr2-owner-probe.json`,
+   `...23-40-15-quest-steamvr-profre-probe.json`, research/123 and 124's tables):
+
+   | | PS VR2 (real) | Quest 3 via SteamVR (real) | pass |
+   |---|---|---|---|
+   | xrWaitFrame, wall | 0.02 ms | 0.02 ms | at most 0.1 ms |
+   | period handed out | 11.11 ms | 11.11 ms | 11.11 ms |
+   | a frame of 12 ms of work | 12.12 ms a frame (82.5 fps, not locked to 45) | - | 12.0-12.3 ms |
+
+   If xrWaitFrame blocks here, the driver is not yet the mode it claims: try the vsync-event property and the debug-mode
+   property, read what Steam Link's driver sets (`vrserver.txt` lists properties per driver), 45 minutes, then report.
+7. **The switches and the docs (1 h).** `fake-headset.ps1`: `-Driver null|mevrfake` (default `null` until gates A and B
+   pass, then `mevrfake`), `-Profile <name>`, `-Hz`; `forcedDriver = mevrfake`; the `driver_mevrfake` keys and the
+   registration in `undo.json`; a chaperone universe for our universe id, as the null driver's today; `-Off` runs
+   `vrpathreg removedriver`. `prep.ps1 -HeadsetProfile`, `fake-headset-session.ps1` the same. Self-test on a fake Steam
+   tree (the script already takes `-SteamRoot` and `-BackupDirectory`). Update the skills `fake-headset-run`,
+   `sequel-run`, `perf-measurement` (step 7 there: the 31 fps warning becomes the null driver's only), the gotcha (its
+   "Fix in place"), and add a `tools/fake-headset-driver/README.md`.
+8. **Gate C: the game, and the question of research/124 (one stretch, 30 min cap).** ME2, current main, `prep.ps1
+   -HeadsetProfile psvr2`, Save 4, the three recordings of 2026-12-07 (`psvr2-turn-in-place`, `psvr2-head-only`,
+   `psvr2-stick-run-look`), 2 rounds of a 20 s probe each, `earlyFrameWait` auto, `nvidia-smi` beside it. First confirm
+   in the probe that the run is at 90 Hz and xrWaitFrame returns at once; a run that isn't is not read.
+
+   | | PS VR2 (real) | fake at 31 fps (2026-12-07) | "reproduced" means |
+   |---|---|---|---|
+   | first eye's draws, median / p90 | 4149 / 4483 | 789-1476 / 1583-1735 | median at least 3000 |
+   | draws a frame, median | 8119 | - | at least 6000 |
+   | render thread's work | 11.50 ms | - | at least 10 ms |
+   | copies and quads | 5.34 ms | 0.24-0.26 | reported, no threshold |
+
+   - Reproduced: the wired-headset fault now has an offline reproducer. The candidates of research/124 (the GPU hold
+     before the early wait, the others it lists) get same-pose A/Bs at 90 Hz with no headset; a new default still needs
+     the owner's yes.
+   - Not reproduced, gates A and B passed: the cause is in what only SteamVR's own direct mode has. Then, in this order:
+     the hidden-area mesh (the PS VR2 reports 22.56% hidden, the null driver 0%; `CVRHiddenAreaHelpers` in the driver
+     API), the driver feeding the head pose from the recording (the compositor's pose path), and last a real PS VR2
+     minute. The driver stays the 90 Hz test bed for every other performance lane either way.
+9. **Profiles (30 min, after gate B).** `tools/headset-profile.py --logs <folder with vrserver.txt and vrcompositor.txt>
+   [--recording x.mevrrec]` writes a profile: eye size and Hz from `HMD driver recommended`, panel size from `Creating
+   nvapi display`, the IPD and the FOVs from a recording's eyes.
+   - `psvr2`: 3400x3468 an eye, 90 Hz, panel 4000x2040, IPD 59 mm, eyes 61.5/43.4 out/in and 53 up/down (this PC's logs
+     and `recordings\fxr-psvr2-still-level.mevrrec`).
+   - `quest3-steamvr`: 2688x2880, 90 Hz (the 23:23 log).
+   - `beyond`: from the second PC's two log files when the owner can copy them; until then from the published panel
+     (2560x2560 an eye) and marked provisional in the file.
+   - The name strings decide what the mod's `auto` frame wait picks (`colour::StreamedHeadset`, `plugin/QuestPacing.cpp`
+     about line 339): a profile must make the mod classify it as the real headset is classified. Check the log line
+     `quest pacing:` at launch against a real session's.
+
+## 4. Time and what it needs
+
+- About 7 hours of a session's work plus one 30-minute game stretch. Steps 1 to 4 need no game and no lock except the
+  minutes SteamVR restarts; step 2's baseline can run today.
+- Nothing from the owner at the desk. Useful when convenient: `vrserver.txt` and `vrcompositor.txt` from the second PC
+  (`<Steam>\logs`) for the Beyond profile.
+- Stop rules: 45 minutes on a failed gate, then park with the numbers (session ledger). No game run before gates A and B
+  pass.
+
+## 5. Risks
+
+| risk | how it shows | what then |
+|---|---|---|
+| the 31 fps is not the desktop path (Windows throttles the processes, or the GPU, when the display sleeps) | gate A fails with the driver's timer on time | step 5's fail branch; the fix would be in the run scripts (power requests, QoS), and helps the null driver too |
+| driver direct mode's app-facing timing differs from SteamVR's own direct mode | gate B passes on xrWaitFrame but gate C doesn't reproduce | step 8's second branch; say plainly that the wired class is still unproven offline |
+| SteamVR refuses or half-loads an unsigned third-party driver | step 3's log lines missing | SteamVR loads registered external drivers by design (ALVR, Virtual Desktop); read `vrserver.txt` for the reason |
+| a SteamVR update changes the interface versions | `implements interfaces` line changes | old versions stay supported for existing drivers; re-vendor the header when needed |
+| the fake driver left registered breaks the owner's real headset | SteamVR starts with no headset | `-Off` removes the registration and the forced driver; `fake-headset.ps1 -Status` prints both; the run lock's watchdog already calls the restore |
+
+## 6. Not in this plan
+
+- Our own OpenXR runtime: full control of timing, but then the thing under test is our model of SteamVR, not SteamVR.
+- `IVRVirtualDisplay` (the streamed path's other interface): no closer to a wired headset than driver direct mode.
+- Room-scale steps moving Shepard (designed, not built: docs/systems/hands-and-body.md).
+- The SteamVR logs in a bug report's zip (research/123 lists them as missing): its own follow-up; it would have given the
+  Beyond's profile without asking.

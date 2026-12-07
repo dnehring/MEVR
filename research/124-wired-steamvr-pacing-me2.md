@@ -60,6 +60,8 @@ folder `perf-regress\runs\20261207-094029-LE2-closer-fake`):
   docs/systems/hands-and-body.md), so "the head alone" is looks and small steps, not walking the room.
 - So the cause sits in what only the real PS VR2 session had. A minute of it with the probe and its 10 s lever lines still
   settles it; a recording of that minute (`tools/record.ps1`) would let the fake replay its exact eyes and movement after.
+- The test bed that could answer it offline is planned in research/125: our own SteamVR driver in driver direct mode, its
+  vsync from a timer (the null driver is the only SteamVR display mode whose xrWaitFrame blocks and that needs the desktop).
 
 The owner's question (2026-12-06): why is ME2 draw-bound on wired SteamVR headsets (PS VR2 on this PC; a Bigscreen Beyond
 on the second PC: 20-25 ms SteamVR CPU frame time, 60 fps at 90 Hz) and fine on a Quest, and what would make it run well

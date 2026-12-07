@@ -38,7 +38,8 @@ A frame interval at 32-33 ms with the render work far under it, and P3 clocks, i
 
 # Fix in place
 
-None: measure around it. Compare the render thread's work, the draws, `over %` (work alone past 11.11 ms), p90 and p99, and
+None yet (planned: our own SteamVR driver with a timer vsync, research/125; the null driver is the only SteamVR display
+mode that goes through the desktop): measure around it. Compare the render thread's work, the draws, `over %` (work alone past 11.11 ms), p90 and p99, and
 GPU spans only within one stretch; never the frame rate or the missed-frame share. Log the GPU clock beside a performance run
 (`nvidia-smi ... -l 2 -f <file>`) and say in the note that the numbers are from this state (research/94 section 2). A headset
 check (fpsVR, the menu's "Measure frame timing") answers what 90 Hz does.
