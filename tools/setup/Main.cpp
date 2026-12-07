@@ -567,6 +567,9 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
             if (auto const request = mevr::json::Parse(*text)) {
                 options.snapshot = options.snapshot || request->Bool("snapshot");
                 options.perf = options.perf || request->Bool("perf");
+                if (std::string const frames = request->String("recentFrames"); !frames.empty()) {
+                    options.recentFrames = detect::Wide(frames);  // every report from the game: its last 30 s of frame timing
+                }
                 // The menu's bug report (research/100): the player's words, the movements before the menu, and after the game
                 // the issue page with the folder beside it. Its zips go to %LOCALAPPDATA%\MEVR\reports, the newest 5 kept.
                 options.description = request->String("description");
@@ -606,6 +609,10 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
     if (!options.recent.empty()) {
         std::error_code ec;
         fs::remove(options.recent, ec);  // it is in the zip now
+    }
+    if (!options.recentFrames.empty()) {
+        std::error_code ec;
+        fs::remove(options.recentFrames, ec);  // the same
     }
     say("game: " + (root ? detect::Utf8(root->wstring()) : std::string("not found (local files only)")));
     for (report::File const& f : bundle.files) {

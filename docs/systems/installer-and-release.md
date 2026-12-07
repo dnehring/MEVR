@@ -124,6 +124,14 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
     from `mod.map`, the weapon) and `recording/recent.mevrrec`;
   - after the game quits, the setup opens the pre-filled issue page (title and `happened` from the words) and the folder.
     Nothing is posted.
+- **Every report from the game carries its last 30 s of frame timing** ([research/123](../../research/123-reports-carry-frame-timing.md),
+  2026-12-06): `plugin/RecentFrames` keeps every VR frame (interval, the display period xrWaitFrame handed out, the time in
+  xrWaitFrame and xrEndFrame, the submitting thread's own CPU time) and engine tick (interval, engine, the whole hook) in two
+  rings, always, in all three hosts (fed by `plugin/PerfProbe`'s wrapped xrWaitFrame/xrEndFrame and the tick hook). At a
+  report `plugin/ReportRequest` writes `reports\recent-frames.json` and Setup adds it as `perf/recent-frames.json`;
+  `core/vr/RecentFrames`' `Judge` names who set the pace (full rate, the runtime's throttle, the render thread, the game
+  thread, or outside the game) in REPORT.md's "Frame rate" section, the issue summary and the inbox's `report.json`
+  (`framesPace`, `framesVerdict`). Nothing to switch on; the 20 s frame-breakdown capture (`--perf`) stays for detail.
 - **Halcyon's logs are capped** (`src/halcyon/MevrLogRotate.h`): a fresh file each launch, the one before kept as
   `.prev`, and a new file past 32 MB within a launch.
 

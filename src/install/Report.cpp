@@ -1013,6 +1013,12 @@ std::string BuildWith(Bundle const& b, std::size_t problemLimit, std::size_t dif
         md += "\n";
     }
 
+    // Every report from the game (research/123): who set the pace in the 30 s before it.
+    if (!x.framesVerdict.empty()) {
+        md += "## Frame rate (the 30 s before the report)\n\n" + x.framesVerdict +
+              "\n\nEvery VR frame and engine tick of them: perf/recent-frames.json (its summary first).\n\n";
+    }
+
     md += "## System\n\n| | |\n|---|---|\n";
     auto row = [&](char const* name, std::string const& value) { md += std::format("| {} | {} |\n", name, Or(value)); };
     row("MEVR running (from the log)", x.system.runningMod);
@@ -1151,6 +1157,7 @@ std::string IssueSummary(Bundle const& b) {
     out += "Headset: " + Or(s.headset) + "\n";
     out += "Controllers: " + Or(s.controllers) + "\n";
     out += "Problem: " + Headline(b) + "\n";
+    if (!b.framesVerdict.empty()) out += "Frame rate: " + b.framesVerdict + "\n";
     return out;
 }
 
@@ -1282,6 +1289,8 @@ std::string InboxJson(Bundle const& b, std::string_view when) {
     v["weapon"] = b.moment.weapon;
     v["headline"] = Headline(b);
     v["recentSeconds"] = b.moment.recentSeconds;
+    v["framesPace"] = b.framesPace;
+    v["framesVerdict"] = b.framesVerdict;
     v["version"] = b.system.runningMod.empty() ? b.system.installedVersion : b.system.runningMod;
     return json::Write(v);
 }
@@ -1617,6 +1626,20 @@ Bundle Collect(Options const& options, Redactor const& redactor) {
             b.files.push_back(std::move(f));
         } else {
             b.missing.push_back("recording/recent.mevrrec (the recent movements weren't saved)");
+        }
+    }
+    // The last 30 s of frame timing (every report from the game, research/123): the file, and its verdict for REPORT.md.
+    if (!options.recentFrames.empty()) {
+        Excerpt e = ReadText(options.recentFrames);
+        if (e.found && !e.locked) {
+            if (auto const value = json::Parse(e.text)) {
+                b.framesPace = value->String("pace");
+                b.framesVerdict = value->String("verdict");
+            }
+            std::size_t const size = e.text.size();
+            addText("perf/recent-frames.json", std::move(e.text), size, "the last 30 s of frame timing before the report");
+        } else {
+            b.missing.push_back("perf/recent-frames.json (the last 30 s of frame timing weren't saved)");
         }
     }
     // The scene's people before the menu opened (lane POSE1): the mod writes it as our menu opens while, or within 30 s after, a

@@ -73,6 +73,8 @@
 #include "core/vr/SquadStanding.hpp"
 #include "core/vr/SquadMenu.hpp"
 #include "core/vr/FrameProbe.hpp"
+#include "core/vr/RecentFrames.hpp"
+#include "core/Json.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "core/vr/ViewLevel.hpp"
 #include "core/vr/ActionCamera.hpp"
@@ -3400,6 +3402,70 @@ void TestFrameProbe() {
     call.endCycles = 3'000'000;
     call.outcome = 1;
     CHECK(QueuedCallCsvRow(0, call, clocks) == "0,2,123,456,-89.0000,1.0000,90.0000,1.0000,1\n");
+}
+
+// The last 30 s every bug report carries (core/vr/RecentFrames, research/123): the ring, the summary and who set the pace.
+void TestRecentFrames() {
+    using namespace mevr::vr::recent_frames;
+    Ring<int, 4> ring;
+    for (int i = 0; i < 6; ++i) ring.Push(i);
+    CHECK((ring.Copy() == std::vector<int>{2, 3, 4, 5}));
+    ring.Clear();
+    CHECK(ring.Copy().empty());
+
+    // 20 s of frames at a steady interval, each handed `period`, with `busy` ms of render-thread work; ticks alike.
+    auto make = [](float interval, float period, float busy, float tickHost, std::vector<Frame>& frames, std::vector<Tick>& ticks) {
+        frames.clear();
+        ticks.clear();
+        double t = 100.0;
+        while (t < 120.0) {
+            t += interval * 1e-3;
+            frames.push_back({t, interval, period, 2.0f, 0.4f, busy});
+            ticks.push_back({t, interval, tickHost - 1.0f, tickHost});
+        }
+    };
+    std::vector<Frame> frames;
+    std::vector<Tick> ticks;
+    make(11.111f, 11.111f, 6.0f, 5.0f, frames, ticks);
+    Summary s = Summarize(frames, ticks, 120.0);
+    CHECK(NearD(s.fps, 90.0, 0.2) && NearD(s.headsetHz, 90.0, 0.1) && NearD(s.busyMedianMs, 6.0, 1e-3));
+    CHECK(Judge(s).pace == Pace::FullRate);
+
+    // The 0.5.2 report of 2026-12-06: ME2 held at 60 fps against 90 Hz while the render thread worked 1.5 ms of each frame.
+    make(16.667f, 11.111f, 1.5f, 4.0f, frames, ticks);
+    s = Summarize(frames, ticks, 120.0);
+    Verdict v = Judge(s);
+    CHECK(v.pace == Pace::Outside && NearD(s.fps, 60.0, 0.2) && s.overShare > 0.9 && s.throttledShare == 0.0);
+    CHECK(v.text.find("60.0 fps against the headset's 90 Hz") != std::string::npos);
+
+    // SteamVR's half-rate lock (research/22): a 22.2 ms period handed out, the headset's own 11.1 ms only now and then.
+    make(22.222f, 22.222f, 8.0f, 8.0f, frames, ticks);
+    for (std::size_t i = 0; i < frames.size(); i += 10) frames[i].periodMs = 11.111f;
+    s = Summarize(frames, ticks, 120.0);
+    CHECK(NearD(s.headsetHz, 90.0, 0.1) && NearD(s.periodMedianMs, 22.222, 1e-3) && s.throttledShare > 0.85);
+    CHECK(Judge(s).pace == Pace::Throttled && Judge(s).text.find("Per 22.2 ms frame") != std::string::npos);
+
+    make(16.667f, 11.111f, 15.5f, 5.0f, frames, ticks);
+    CHECK(Judge(Summarize(frames, ticks, 120.0)).pace == Pace::RenderThread);
+    make(16.667f, 11.111f, 3.0f, 15.0f, frames, ticks);
+    CHECK(Judge(Summarize(frames, ticks, 120.0)).pace == Pace::GameThread);
+
+    // Only the window counts: 30 s before "now"; nothing in it is no frames.
+    s = Summarize(frames, ticks, 200.0);
+    CHECK(s.frames == 0 && Judge(s).pace == Pace::NoFrames);
+    make(16.667f, 11.111f, 3.0f, 15.0f, frames, ticks);
+    s = Summarize(frames, ticks, 135.0);
+    CHECK(s.frames > 0 && s.frames < frames.size());
+
+    // The file: the pace's name, the verdict (escaped), the records relative to the window's start.
+    make(16.667f, 11.111f, 1.5f, 4.0f, frames, ticks);
+    s = Summarize(frames, ticks, 120.0);
+    v = Judge(s);
+    std::string const json = Json(s, v, frames, ticks, 120.0);
+    CHECK(json.find("\"pace\": \"outside\"") != std::string::npos);
+    CHECK(json.find("\"frameColumns\"") != std::string::npos && json.find("\"tickColumns\"") != std::string::npos);
+    auto const parsed = mevr::json::Parse(json);
+    CHECK(parsed.has_value() && parsed->String("verdict") == v.text && parsed->Get("frames").Items().size() == s.frames);
 }
 
 void TestTestRequest() {
@@ -13189,6 +13255,7 @@ int main() {
     TestLayerComposite();
     TestTestRequest();
     TestFrameProbe();
+    TestRecentFrames();
     TestPng();
     mevr::tests::RemoveTempRoot();
     if (gFailures == 0) {

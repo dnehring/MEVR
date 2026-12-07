@@ -200,6 +200,10 @@ struct Bundle {
     std::string reportMd;
     bool snapshot = false;
     Moment moment;
+    // The last 30 s of frame timing before the report (perf/recent-frames.json, plugin/RecentFrames): who set the pace
+    // ("full-rate", "throttled", "render-thread", "game-thread", "outside", "no-frames") and the sentence saying so.
+    std::string framesPace;
+    std::string framesVerdict;
 };
 
 // Pure: REPORT.md for a bundle (kept under kReportMdBudget).
@@ -257,6 +261,9 @@ struct Options {
     std::int64_t now = 0;              // the zip's name and times (0: now)
     std::string description;           // the player's own words (the in-game menu's dictation)
     std::filesystem::path recent;      // the last seconds of movement (plugin/TestLoop's SaveRecent), added as recording/recent.mevrrec
+    // The last 30 s of frame timing (plugin/RecentFrames, every report from the game), added as perf/recent-frames.json; its
+    // verdict heads REPORT.md's frame rate section.
+    std::filesystem::path recentFrames;
     // The scene's people before the menu opened (game/SequelContinuity.inc's %LOCALAPPDATA%\MEVR\reports\scene-trail.json), added as
     // scene/scene-trail.json when it was written within the last 15 minutes (a menu report; empty: none asked).
     std::filesystem::path sceneTrail;

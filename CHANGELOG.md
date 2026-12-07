@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Bug reports say what your frame rate was.** Every report made in the game now carries the last 30 seconds of frame
+  timing, in all three games, with nothing to switch on first. REPORT.md says who set the pace: full rate, SteamVR
+  throttling the game, the render thread, the game thread, or something outside the game (the GPU, the compositor, a frame
+  limiter). A report that says "it was laggy" now arrives with the lag in it.
 - **Optional downloads are pinned to your release.** MEVR Setup (and the copy in the game's ASI folder) now downloads DLSS,
   Enhanced squadmates and the voice model only as the exact files your MEVR release names, checked against their size and
   SHA-256, without asking GitHub which files are newest. The install record lists which add-on files are installed.

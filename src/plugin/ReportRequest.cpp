@@ -8,6 +8,9 @@
 #include "core/DevChannels.hpp"
 #include "core/vr/SettingsFile.hpp"
 #include "plugin/Renderer.hpp"
+#if defined(MEVR_WITH_PERF_PROBE)
+#include "plugin/RecentFrames.hpp"
+#endif
 
 #include <Windows.h>
 
@@ -118,8 +121,24 @@ void Start(BugReport const& report, bool menuReport, std::string& message) {
                 if (testloop::SaveRecent(file)) recent = Utf8(file);
             }
         }
+        // Every report: the last 30 s of frame timing and who set the pace (plugin/RecentFrames, research/123).
+        std::string recentFrames;
+#if defined(MEVR_WITH_PERF_PROBE)
+        {
+            fs::path const file = local / L"reports" / L"recent-frames.json";
+            fs::create_directories(file.parent_path(), ec);
+            std::string verdict;
+            if (recent_frames::Save(file, &verdict)) {
+                recentFrames = Utf8(file);
+                log::Info("report: the last 30 s of frame timing: {}", verdict);
+            } else {
+                log::Warn("report: the last 30 s of frame timing couldn't be written");
+            }
+        }
+#endif
         json::Value request = json::Value::Object();
         request["snapshot"] = snapshot;
+        request["recentFrames"] = recentFrames;
         request["perf"] = report.perf;
         request["pid"] = static_cast<std::uint64_t>(GetCurrentProcessId());
         if (menuReport) {

@@ -1075,6 +1075,10 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   the mode's name on them; after a restart the game renders the size the row said (the renderer's log `recommended eye
   image` and the target). On ME2/ME3 with DLSS on, the slider moves the full-resolution target and the preset's input follows.
   110% or 120% on ME2: no "VR paused ... per-eye limit" line any more.
+- [ ] ME2 on the second PC with SteamVR (the 0.5.2 lag of 2026-12-06, research/123): once a build with the reports' frame
+  timing is on it, play ME2 at Freedom's Progress until it lags, open our menu and send a bug report. REPORT.md's "Frame rate"
+  section says who set the pace (Halcyon's log showed a steady 60 fps against 90 Hz; on this PC the PS VR2 capture had the
+  render thread draw-bound, research/123). Note SteamVR's CPU frame time and the desktop monitor's refresh rate beside it.
 - [ ] The right edge when turning right (ME1, 2026-12-01, research/37 "The other eye's wedge", `[Performance] otherEyeWedge`):
   on the Normandy and in Eden Prime, turn the head right at a normal pace: walls, crates and people at the right edge of the
   right eye appear with the rest of the view, not a beat later; the levers line counts `the other eye's wedge`.

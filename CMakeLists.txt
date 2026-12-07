@@ -1002,6 +1002,8 @@ set(MEVR_HALCYON_HOST_SOURCES
     src/core/vr/Floor.hpp
     src/core/vr/FrameProbe.cpp
     src/core/vr/FrameProbe.hpp
+    src/core/vr/RecentFrames.cpp
+    src/core/vr/RecentFrames.hpp
     src/core/vr/QuestPacing.cpp
     src/core/vr/QuestPacing.hpp
     src/core/vr/GamePointer.cpp
@@ -1190,6 +1192,8 @@ set(MEVR_HALCYON_HOST_SOURCES
     src/plugin/PerfProbe.hpp
     src/plugin/PerfProbeHost.hpp
     src/plugin/PerfProbeLe1.cpp
+    src/plugin/RecentFrames.cpp
+    src/plugin/RecentFrames.hpp
     src/plugin/QuestPacing.cpp
     src/plugin/QuestPacing.hpp
     src/plugin/RenderLevers.cpp
@@ -1314,7 +1318,8 @@ src/plugin/MainMenu.cpp src/plugin/MainMenu.hpp src/plugin/MainMenuSettings.cpp
 # (plugin/PerfProbeLe1). The levers read each game's rows of engine/Addresses.hpp through plugin/RenderLeversTable.
 set(MEVR_SEQUEL_RENDER_PERF_SOURCES
     src/plugin/PerfProbe.cpp src/plugin/PerfProbe.hpp src/plugin/PerfProbeHost.hpp src/plugin/PerfProbeSequel.cpp
-    src/core/vr/FrameProbe.cpp src/core/vr/FrameProbe.hpp
+    src/plugin/RecentFrames.cpp src/plugin/RecentFrames.hpp
+    src/core/vr/FrameProbe.cpp src/core/vr/FrameProbe.hpp src/core/vr/RecentFrames.cpp src/core/vr/RecentFrames.hpp
     src/plugin/RenderLevers.cpp src/plugin/RenderLevers.hpp src/plugin/RenderLeversSeams.hpp src/plugin/RenderLeversTable.hpp
     src/plugin/SceneCaptureTarget.hpp src/core/vr/SceneCaptureScope.hpp
     src/plugin/DrawReplay.cpp src/plugin/DrawReplay.hpp
@@ -2033,6 +2038,7 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/Colour.cpp
         src/core/vr/ColourStrip.cpp
         src/core/vr/FrameProbe.cpp
+        src/core/vr/RecentFrames.cpp
         src/core/vr/QuestPacing.cpp
         src/core/vr/GamePointer.cpp
         src/core/vr/Haptics.cpp

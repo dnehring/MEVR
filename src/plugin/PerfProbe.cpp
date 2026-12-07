@@ -7,6 +7,7 @@
 
 #include "plugin/PerfProbe.hpp"
 #include "plugin/PerfProbeHost.hpp"
+#include "plugin/RecentFrames.hpp"
 
 #include "core/Log.hpp"
 #include "core/vr/FrameProbe.hpp"
@@ -513,8 +514,7 @@ XrResult XRAPI_CALL WrappedWaitSwapchainImage(XrSwapchain swapchain, XrSwapchain
     return result;
 }
 
-XrResult XRAPI_CALL WrappedWaitFrame(XrSession session, XrFrameWaitInfo const* info, XrFrameState* state) {
-    adapter::RuntimeCall const runtimeCall;
+XrResult WaitFrameProbed(XrSession session, XrFrameWaitInfo const* info, XrFrameState* state) {
     if (!OnRenderThread()) {
         return gRealWaitFrame(session, info, state);
     }
@@ -529,6 +529,16 @@ XrResult XRAPI_CALL WrappedWaitFrame(XrSession session, XrFrameWaitInfo const* i
         gFrame.displayPeriodNs = state->predictedDisplayPeriod;
         gFrame.shouldRender = state->shouldRender != XR_FALSE;
     }
+    return result;
+}
+
+// Always: the wait's wall time and the period it handed out, for the last 30 s every bug report carries (plugin/RecentFrames).
+XrResult XRAPI_CALL WrappedWaitFrame(XrSession session, XrFrameWaitInfo const* info, XrFrameState* state) {
+    adapter::RuntimeCall const runtimeCall;
+    std::int64_t const before = recent_frames::Now();
+    XrResult const result = WaitFrameProbed(session, info, state);
+    recent_frames::WaitFrame(before, recent_frames::Now(),
+        XR_SUCCEEDED(result) && state != nullptr ? static_cast<std::int64_t>(state->predictedDisplayPeriod) : 0);
     return result;
 }
 
@@ -574,8 +584,7 @@ XrResult EndFrameAsFrameBoundary(XrSession session, XrFrameEndInfo const* info) 
     return result;
 }
 
-XrResult XRAPI_CALL WrappedEndFrame(XrSession session, XrFrameEndInfo const* info) {
-    adapter::RuntimeCall const runtimeCall;
+XrResult EndFrameProbed(XrSession session, XrFrameEndInfo const* info) {
     if (adapter::kFramesByEndFrame && !gPresentSeam.load(std::memory_order_relaxed)) {
         return EndFrameAsFrameBoundary(session, info);
     }
@@ -588,6 +597,15 @@ XrResult XRAPI_CALL WrappedEndFrame(XrSession session, XrFrameEndInfo const* inf
     Record(fp::kEndFrameBegin, gContext.Get());
     XrResult const result = gRealEndFrame(session, info);
     Record(fp::kEndFrameEnd, nullptr);
+    return result;
+}
+
+// Always: one frame of the last 30 s every bug report carries (plugin/RecentFrames), xrEndFrame's return to the next one's.
+XrResult XRAPI_CALL WrappedEndFrame(XrSession session, XrFrameEndInfo const* info) {
+    adapter::RuntimeCall const runtimeCall;
+    std::int64_t const before = recent_frames::Now();
+    XrResult const result = EndFrameProbed(session, info);
+    recent_frames::EndFrame(before, recent_frames::Now());
     return result;
 }
 
@@ -795,6 +813,7 @@ void WrapFrameFunctions(void** waitSwapchainImage, void** waitFrame, void** begi
 }
 
 void GameTickBegin() {
+    recent_frames::TickBegin();
     gTickOpen = gRunning.load(std::memory_order_acquire);
     if (!gTickOpen) {
         return;
@@ -840,12 +859,14 @@ void QueueCallEnd(fp::QueuedCall call, int outcome) {
 }
 
 void EngineTickBegin() {
+    recent_frames::EngineBegin();
     if (!gTickOpen) return;
     gTick.beginQpc = Now();
     gTick.beginCycles = ThreadCycles();
 }
 
 void EngineTickEnd() {
+    recent_frames::EngineEnd();
     if (gTickOpen) {
         gTick.engineEndQpc = Now();
         gTick.engineEndCycles = ThreadCycles();
@@ -853,6 +874,7 @@ void EngineTickEnd() {
 }
 
 void HostTickEnd() {
+    recent_frames::TickEnd();
     if (!gTickOpen) {
         return;
     }
