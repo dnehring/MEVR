@@ -190,6 +190,11 @@ struct Ini {
     }
 };
 
+// [Performance] earlyFrameWait as plugin/QuestPacing reads it: "1" early, "0" late, anything else auto.
+char const* FrameWaitChoice(std::string const& value) {
+    return value == "1" ? "1" : value == "0" ? "0" : "auto";
+}
+
 #if defined(MEVR_MENU_LE1)
 char const* ModeChoice(MELEVR::Config::VrConfig const& c) {
     return c.sfr2Enabled ? "stereo" : c.dibrEnabled ? "dibr" : c.aerEnabled ? "aer" : "mono";
@@ -633,6 +638,11 @@ void Settings::Read(menu::Values& v) {
         flag("ambient_occl", levers.ambientOcclusion);
         v.numbers["fsr_sharpness"] = std::clamp(std::round(ini.Num("Upscale", "sharpness", 0.5f) * 100.0f), 0.0f, 100.0f);
         flag("fsr_denoise", ini.Num("Upscale", "denoise", 0.0f) != 0.0f);
+        // The One-Draw experiments, read as plugin/RenderLevers reads them (otherEyeWedge 0/1/2, default 2; oneDrawWindow 0/1).
+        float const wedge = ini.Num("Performance", "otherEyeWedge", 2.0f);
+        v.texts["eye_edge"] = wedge <= 0.0f ? "0" : (wedge >= 2.0f ? "2" : "1");
+        v.texts["view_shape"] = ini.Num("Performance", "oneDrawWindow", 0.0f) != 0.0f ? "shared" : "own";
+        v.texts["frame_wait"] = FrameWaitChoice(ini.Text("Performance", "earlyFrameWait", "auto"));
     }
     // HUD and sights.
     v.numbers["hud_distance"] = c.hudPanelDistanceM;
@@ -690,6 +700,9 @@ void Settings::Read(menu::Values& v) {
         flag("fsr_denoise", ini.Num("Upscale", "denoise", 0.0f) != 0.0f);
     }
     v.texts["upscale"] = ms::UpscaleChoice(ini.Text("Upscale", "method", "fsr"));
+    v.texts["eye_edge"] = "2";  // ME1's One-Draw rows, greyed on the sequels
+    v.texts["view_shape"] = "own";
+    v.texts["frame_wait"] = FrameWaitChoice(ini.Text("Performance", "earlyFrameWait", "auto"));
     renderer::HudSettings const hud = renderer::Hud();
     v.numbers["hud_distance"] = hud.hudPanelDistanceM;
     v.numbers["hud_size"] = std::round(hud.hudPanelWidthM / 1.3f * 100.0f);
@@ -1409,7 +1422,13 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
     } else if (key == "cull_px") {
         Put("Performance", "minScreenRadiusPx", v.Text("cull_px"), true);  // plugin/RenderLevers re-reads it within a second
         ClearCullTenths();
+    } else if (key == "eye_edge") {
+        Put("Performance", "otherEyeWedge", v.Text("eye_edge"), true);  // plugin/RenderLevers re-reads it within a second
+    } else if (key == "view_shape") {
+        Put("Performance", "oneDrawWindow", v.Text("view_shape") == "shared" ? "1" : "0", true);
 #endif
+    } else if (key == "frame_wait") {
+        Put("Performance", "earlyFrameWait", v.Text("frame_wait"), true);  // plugin/QuestPacing re-reads it within a second
     } else if (key == "grass") {
         // game/SystemSettings applies the section by `scale set` within a second of the file's change.
         Put("SystemSettings", "FoliageDrawRadiusMultiplier", fixed(vr::perf_modes::FoliageFromPercent(v.Number("grass")), 2), final);

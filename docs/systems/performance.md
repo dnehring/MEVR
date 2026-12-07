@@ -71,7 +71,8 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   owner's QA saw whole meshes drop out frame by frame in both eyes, a floor piece at Eden Prime's fires and the arms and gun
   after a look up and back, gone with the eye's own frustum, research/37's 2026-11-06 section); `oneDrawWindow = 1` is the
   symmetric window (an object only in the other eye's outer wedge then stays visible, 24% of each eye's rendered columns
-  never shown); **`otherEyeWedge`** (1 from 2026-12-01, 2 since 2026-12-04, research/37 "The other eye's wedge": with each eye on its
+  never shown); **`otherEyeWedge`** (1 from 2026-12-01, 2 since 2026-12-04; the player's to try with `oneDrawWindow` and
+  `earlyFrameWait` in Advanced > Performance > Experiments since 2026-12-06, research/111 issue 7; research/37 "The other eye's wedge": with each eye on its
   own frustum the frame's only render is the left eye's, and an occlusion box only the right eye's outer wedge holds, 40-54
   degrees right on a Quest 3, rasterises nothing against the left eye's depth, so objects entering the right edge while the
   head turns right appeared late; the engine's query boxes (`FD3D11DynamicRHI::EndDrawIndexedPrimitiveUP` inside the

@@ -285,6 +285,10 @@ std::vector<Field> const& Schema() {
         {"ambient_occl", Type::Flag, 1},                                // [SystemSettings] AmbientOcclusion
         {"fsr_sharpness", Type::Number, 50, "", 0, 100, F::Percent},  // [Upscale] sharpness x 100 (0.5 since research/87)
         {"fsr_denoise", Type::Flag, 0},                                 // [Upscale] denoise (RCAS's FSR_RCAS_DENOISE)
+        // Advanced > Performance's experiments (2026-12-06, the owner: for players to try; research/111 issue 7). No mode sets them.
+        {"eye_edge", Type::Choice, 0, "2"},                             // [Performance] otherEyeWedge: 0 | 1 | 2 (ME1)
+        {"view_shape", Type::Choice, 0, "own"},                         // [Performance] oneDrawWindow: own (0) | shared (1) (ME1)
+        {"frame_wait", Type::Choice, 0, "auto"},                        // [Performance] earlyFrameWait: auto | 1 | 0
         // HUD and sights.
         {"hud_distance", Type::Number, 1.5f, "", 1, 3, F::Meters1},
         {"hud_size", Type::Number, 100, "", 45, 155, F::Percent},  // of 1.3 m: Halcyon's hudPanelWidthM, 0.6 to 2 m

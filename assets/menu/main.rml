@@ -708,6 +708,18 @@
 				<div class="row"><div class="rl"><div class="rlab">FSR denoise</div><div class="rdesc">Sharpens less where textures are busy: less shimmer, a little softer. No mode sets it.</div></div>
 					<button class="tog" data-class-on="fsr_denoise" data-event-click="toggle('fsr_denoise')"><div class="knob"/></button></div>
 			</div>
+			<!-- Experiments for players to try (the owner, 2026-12-06; research/111 issue 7): [Performance] otherEyeWedge,
+			     oneDrawWindow and earlyFrameWait, each taken within a second. No mode sets them. -->
+			<div class="group">
+				<div class="gtitle"><span>Experiments</span><div class="gline"/></div>
+				<div class="hint">For trying out if turning your head stutters or the frame rate falls short. Each applies within a second; no mode sets them. If one doesn't help, put it back to its standard.</div>
+				<div class="row" data-class-disabled="le2"><div class="rl"><div class="rlab">Right eye's edge</div><div class="rdesc">The right eye reuses the left eye's list of what to draw; its outer edge sees a little the left eye doesn't. Off: things there show a moment late in the right eye when you turn right. Forced: always drawn, as in 0.5.0, costs more in crowded places. Tested is the standard.</div></div>
+					<div class="seg"><button class="segb" data-class-on="eye_edge == '0'" data-event-click="pick('eye_edge','0')">Off</button><button class="segb" data-class-on="eye_edge == '1'" data-event-click="pick('eye_edge','1')">Forced</button><button class="segb" data-class-on="eye_edge == '2'" data-event-click="pick('eye_edge','2')">Tested</button></div></div>
+				<div class="row" data-class-disabled="le2"><div class="rl"><div class="rlab">View shape</div><div class="rdesc">Own: each eye renders its own view (the standard). Shared: both eyes render one wider view, so the right eye misses nothing, but each eye renders about a quarter more and small objects may flicker.</div></div>
+					<div class="seg"><button class="segb" data-class-on="view_shape == 'own'" data-event-click="pick('view_shape','own')">Own</button><button class="segb" data-class-on="view_shape == 'shared'" data-event-click="pick('view_shape','shared')">Shared</button></div></div>
+				<div class="row"><div class="rl"><div class="rlab">Frame wait</div><div class="rdesc">When the game waits for the headset. Early: right after a frame is sent, before the next is rendered. Late: after rendering, before showing it. Auto picks late for Quest streaming and early for other headsets on Mass Effect 1 (late on the sequels).</div></div>
+					<div class="seg"><button class="segb" data-class-on="frame_wait == 'auto'" data-event-click="pick('frame_wait','auto')">Auto</button><button class="segb" data-class-on="frame_wait == '1'" data-event-click="pick('frame_wait','1')">Early</button><button class="segb" data-class-on="frame_wait == '0'" data-event-click="pick('frame_wait','0')">Late</button></div></div>
+			</div>
 		</div>
 
 		<!-- The game's conversation wheel and mission overlays: their size and place (Halcyon's HUD tab's transforms). The combat
