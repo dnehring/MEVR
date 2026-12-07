@@ -659,9 +659,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 80 | 80 | 65 | run 96, out 7, ungated 32, unreferenced 11, unbuilt 4 | 37 of 85 | 91 |
-| LE2 | halcyon-le2 | 83 | 74 | 63 | run 90, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 71 of 85 | 5 |
-| LE3 | halcyon-le3 | 84 | 72 | 64 | run 88, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 72 of 85 | 3 |
+| LE1 | halcyon-le1 | 80 | 80 | 65 | run 96, out 7, ungated 32, unreferenced 11, unbuilt 4 | 37 of 88 | 91 |
+| LE2 | halcyon-le2 | 83 | 74 | 63 | run 90, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
+| LE3 | halcyon-le3 | 84 | 72 | 64 | run 88, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 74 of 88 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -1083,6 +1083,8 @@ The common vocabulary (`namespace MevrSeams`, `src/halcyon/MevrSeams.h`): `yes` 
 | `InterpolateDestinationWritten` | - | - | yes |
 | `KeyDown` | yes | yes | yes |
 | `LifeSizeStereo` | - | yes | yes |
+| `LimitSequelEyeSize` | - | - | - |
+| `LimitSequelGameSize` | - | yes | yes |
 | `MainMenuOpen` | yes | yes | yes |
 | `MergeMotionControllers` | yes | yes | yes |
 | `NoteStereoSubmit` | yes | yes | yes |
@@ -1113,6 +1115,7 @@ The common vocabulary (`namespace MevrSeams`, `src/halcyon/MevrSeams.h`): `yes` 
 | `QueueProcessEvent` | yes | yes | yes |
 | `RecenterOrientation` | yes | yes | yes |
 | `SceneDepthClear` | - | yes | yes |
+| `SequelEyeDimensionLimit` | - | yes | yes |
 | `SpectatorMirror` | - | yes | yes |
 | `SpectatorPresent` | - | yes | yes |
 | `StaticXrGetInstanceProcAddr` | yes | yes | yes |
