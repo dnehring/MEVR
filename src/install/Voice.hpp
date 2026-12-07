@@ -149,6 +149,9 @@ struct Step {
     int percent = 0;
 };
 
+// Shares verified files from earlier per-game installs using local I/O only.
+Outcome ImportLegacy(Layout const& layout, std::function<void(Step const&)> const& progress, std::atomic<bool> const* cancel);
+
 // Adds the requested parts to the shared library. Reuses verified legacy copies before downloading missing files.
 // MEVR-Voice.dll comes from `payload`
 // when the game hasn't got it (an install from before this release); the copy in the game folder has no payload and then

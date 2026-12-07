@@ -218,6 +218,7 @@ private:
     std::vector<PackView> packs_;
     // Voice downloads use the shared Setup progress row and run one at a time for the selected game.
     bool voiceInstalled_ = false, voiceHasFiles_ = false, voiceReady_ = false;
+    bool voiceImportPending_ = false, voiceImportAttempted_ = false;
     std::string voiceState_, voiceDownload_;
     std::vector<VoiceModelView> voiceModels_{
         {"models-tiny", "Tiny", "Fastest speech recognizer and the default in game."},

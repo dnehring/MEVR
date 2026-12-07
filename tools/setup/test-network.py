@@ -702,7 +702,7 @@ def test_voice(setup, base, root, payload, local, repo, cache):
     leftovers = list((local / "MEVR" / "downloads" / "voice").glob("*")) if (local / "MEVR" / "downloads" / "voice").exists() else []
     check(not leftovers, f"voice: the download folder emptied ({[p.name for p in leftovers]})")
 
-    # Simulate an upgrade from per-game storage. LE2 and LE3 can both open the voice library without another HTTP request.
+    # Simulate an upgrade from per-game storage, then open Setup without clicking a model.
     legacy_manifest = read_manifest(root)
     for entry in m["files"]:
         original_path = entry["path"]
@@ -721,6 +721,33 @@ def test_voice(setup, base, root, payload, local, repo, cache):
         own_voice.mkdir(parents=True)
         shutil.copyfile(asi.parent / "MassEffect1.exe", win64 / f"MassEffect{game[-1]}.exe")
         shutil.copyfile(payload / "voice" / "MEVR-Voice.dll", own_voice / "MEVR-Voice.dll")
+
+    request = local / "MEVR" / "setup.request"
+    def open_voice_page(game, folder):
+        request.write_text(json.dumps({"page": "content", "packs": ["voice"], "pid": 1}), encoding="utf-8")
+        return setup.run(["--preview", setup.scratch / folder, "--warp", "--request", "--for", game] + voice_args, timeout=240)
+
+    legacy_encoder = legacy_voice / "models" / "tiny-streaming-en" / "encoder.ort"
+    encoder_bytes = legacy_encoder.read_bytes()
+    legacy_encoder.write_bytes(bytes([encoder_bytes[0] ^ 1]) + encoder_bytes[1:])
+    STATE.take_requests()
+    rc, _ = open_voice_page("LE2", "voice-import-corrupt")
+    check(rc == 0 and not (tiny / "encoder.ort").exists() and not STATE.take_requests(),
+          "voice: automatic sharing rejects corrupt legacy bytes without falling back to an online download")
+    legacy_encoder.write_bytes(encoder_bytes)
+
+    STATE.take_requests()
+    rc, _ = open_voice_page("LE2", "voice-import")
+    check(rc == 0 and all((tiny / f).read_bytes() == (models["tiny"] / f).read_bytes() for f in VOICE_FILES)
+          and (voice / "onnxruntime.dll").is_file() and not STATE.take_requests(),
+          "voice: opening Setup for ME2 automatically shares verified ME1 files without a click or a network request")
+    shared_before = shared_manifest.read_bytes()
+    rc, _ = open_voice_page("LE3", "voice-import-again")
+    check(rc == 0 and shared_manifest.read_bytes() == shared_before and not STATE.take_requests(),
+          "voice: opening Setup for ME3 reuses the existing shared library")
+
+    for game in ("ME2", "ME3"):
+        own_voice = root / "Game" / game / "Binaries" / "Win64" / "ASI" / "voice"
         STATE.take_requests()
         rc, out = setup.run(["--install-voice", "--no-voice-llm", "--for", "LE" + game[-1]] + voice_args)
         check(rc == 0 and not STATE.take_requests() and "voice orders: recognizer, models-tiny" in out,

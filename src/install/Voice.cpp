@@ -171,6 +171,14 @@ FileEntry const* StoredFile(Transaction const& tx, std::string_view part, FileSp
     return !ec && bytes != 0 && bytes == (file.size != 0 ? file.size : entry->size) ? entry : nullptr;
 }
 
+template <typename Predicate>
+bool AllFiles(Part const& part, Predicate const& present) {
+    if (part.id == "llm-model") return present(FileSpec{"", kLlmModel});
+    return std::all_of(part.sources.begin(), part.sources.end(), [&](Source const& src) {
+        return std::all_of(src.files.begin(), src.files.end(), present);
+    });
+}
+
 bool GameRunning(Layout const& layout) {
     return std::any_of(kAllGames.begin(), kAllGames.end(),
         [&](GameId game) { return detect::GameRunningIn(layout.root, game); });
@@ -471,16 +479,14 @@ State ReadState(Layout const& layout) {
     if (haveShared) collect(shared);
     for (auto const& tx : legacy) collect(tx);
     for (Part const& part : Catalogue()) {
-        auto allFiles = [&](auto const& present) {
-            if (part.id == "llm-model") return present(FileSpec{"", kLlmModel});
-            return std::all_of(part.sources.begin(), part.sources.end(), [&](Source const& src) {
-                return std::all_of(src.files.begin(), src.files.end(), present);
-            });
+        auto inShared = [&](FileSpec const& file) {
+            return haveShared && StoredFile(shared, part.id, file) != nullptr;
         };
-        if (haveShared && allFiles([&](FileSpec const& f) { return StoredFile(shared, part.id, f) != nullptr; })) {
+        if (AllFiles(part, inShared)) {
             s.complete.push_back(part.id);
-        } else if (allFiles([&](FileSpec const& f) {
-            return std::any_of(legacy.begin(), legacy.end(), [&](Transaction const& tx) { return StoredFile(tx, part.id, f) != nullptr; });
+        } else if (AllFiles(part, [&](FileSpec const& file) {
+            return inShared(file) || std::any_of(legacy.begin(), legacy.end(),
+                [&](Transaction const& tx) { return StoredFile(tx, part.id, file) != nullptr; });
         })) {
             s.reusable.push_back(part.id);
         }
@@ -528,6 +534,47 @@ struct Job {
     Source source;
 };
 
+struct Scratch {
+    fs::path root = DownloadDir();
+    fs::path dir = root / std::to_wstring(GetCurrentProcessId());
+
+    ~Scratch() {
+        if (root.empty()) return;
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::remove(root, ec);
+        fs::remove(root.parent_path(), ec);
+    }
+};
+
+bool ReadyOrImport(Transaction& tx, std::vector<Transaction> const& legacy, fs::path const& scratch, std::string const& part, FileSpec const& file,
+    std::function<void(Step const&)> const& progress, int percent) {
+    if (auto const* entry = StoredFile(tx, part, file); entry && Sha256File(tx.Where().Full(file.target)) == entry->sha256) {
+        return true;
+    }
+    for (Transaction const& origin : legacy) {
+        auto const* entry = StoredFile(origin, part, file);
+        if (entry == nullptr) continue;
+        auto const from = origin.Where().Full(entry->path);
+        if (progress) progress({"Sharing existing voice file " + detect::Utf8(from.filename().wstring()), percent});
+        auto const staged = scratch / L"existing-voice-file";
+        std::error_code ec;
+        fs::create_directories(scratch, ec);
+        if (ec || !fs::copy_file(from, staged, fs::copy_options::overwrite_existing, ec) || Sha256File(staged) != entry->sha256) continue;
+        if (!tx.PlaceIn(staged, file.target, entry->sha256, ContentTag(part))) return false;
+        tx.Note("reused " + file.target + " from " + origin.Where().Game().name);
+        return true;
+    }
+    return false;
+}
+
+bool SaveVoiceRecord(Transaction& tx) {
+    auto& packs = tx.Data().packs;
+    std::erase_if(packs, [](PackRecord const& p) { return p.id == kContent; });
+    packs.push_back({kContent, kName, "download", NowIso()});
+    return tx.Save();
+}
+
 bool IsModel(std::string_view part) {
     return part == "models-tiny" || part == "models-small" || part == "models-medium" || part == "llm-model";
 }
@@ -566,38 +613,10 @@ Outcome InstallParts(Layout const& layout, std::optional<Payload> const& payload
     }
     step("Checking the shared voice library", 0);
     auto const legacy = LegacyStores(layout);
-    auto const downloadRoot = DownloadDir();
-    auto const downloadDir = downloadRoot / std::to_wstring(GetCurrentProcessId());
-    struct Scratch {
-        fs::path const& dir;
-        fs::path const& root;
-        ~Scratch() {
-            std::error_code ec;
-            fs::remove_all(dir, ec);
-            fs::remove(root, ec);
-            fs::remove(root.parent_path(), ec);
-        }
-    } const scratch{downloadDir, downloadRoot};
-
-    // Reuse only files we can verify. Leave older game installs working with their existing copies.
+    Scratch const scratch;
+    auto const& downloadDir = scratch.dir;
     auto ready = [&](std::string const& part, FileSpec const& file) {
-        if (auto const* entry = StoredFile(tx, part, file); entry && Sha256File(sharedLayout.Full(file.target)) == entry->sha256) {
-            return true;
-        }
-        for (Transaction const& origin : legacy) {
-            auto const* entry = StoredFile(origin, part, file);
-            if (entry == nullptr) continue;
-            auto const from = origin.Where().Full(entry->path);
-            step("Sharing existing voice file " + detect::Utf8(from.filename().wstring()), 0);
-            auto const staged = downloadDir / L"existing-voice-file";
-            fs::create_directories(downloadDir, ec);
-            if (ec || !fs::copy_file(from, staged, fs::copy_options::overwrite_existing, ec)) continue;
-            if (Sha256File(staged) != entry->sha256) continue;
-            if (!tx.PlaceIn(staged, file.target, entry->sha256, ContentTag(part))) return false;
-            tx.Note("reused " + file.target + " from " + origin.Where().Game().name);
-            return true;
-        }
-        return false;
+        return ReadyOrImport(tx, legacy, downloadDir, part, file, progress, 0);
     };
     // The model first: if it isn't published yet, its runtime isn't worth fetching either.
     std::optional<Source> modelSource;
@@ -724,10 +743,7 @@ Outcome InstallParts(Layout const& layout, std::optional<Payload> const& payload
         }
     }
     if (ok && (!tx.Data().files.empty() || modelError.empty())) {
-        auto& list = tx.Data().packs;
-        std::erase_if(list, [](PackRecord const& p) { return p.id == kContent; });
-        list.push_back({kContent, kName, "download", NowIso()});
-        ok = tx.Save();
+        ok = SaveVoiceRecord(tx);
         if (ok && modelError.empty()) {
             step("Voice download complete", 100);
             tx.Note("Selected voice files are installed.");
@@ -772,6 +788,32 @@ Outcome RemoveParts(Layout const& layout, std::vector<std::string> const& parts)
 }
 
 } // namespace
+
+Outcome ImportLegacy(Layout const& layout, std::function<void(Step const&)> const& progress, std::atomic<bool> const* cancel) {
+    auto const shared = SharedLayout();
+    if (shared.root.empty()) return Error("Couldn't find the local app data folder for the shared voice library");
+    LibraryLock const lock;
+    if (!lock) return Error("Another Setup is using the shared voice library. Try again when it finishes.");
+
+    auto const reusable = ReadState(layout).reusable;
+    Transaction tx(shared);
+    if (reusable.empty()) return Finish(tx, true);
+    if (!tx.Load()) return Finish(tx, false);
+    auto const legacy = LegacyStores(layout);
+    Scratch const scratch;
+    for (std::size_t i = 0; i < reusable.size(); ++i) {
+        Part const& part = *Find(reusable[i]);
+        bool const complete = AllFiles(part, [&](FileSpec const& file) {
+            return !(cancel && cancel->load()) && ReadyOrImport(tx, legacy, scratch.dir, part.id, file, progress,
+                static_cast<int>(i * 100 / reusable.size()));
+        });
+        if (cancel && cancel->load()) return Error("Sharing existing voice files was cancelled.");
+        if (!complete) tx.Fail("Couldn't share " + part.name + ". Download it from Optional content to replace missing or changed files.");
+    }
+    bool const saved = tx.Data().files.empty() || SaveVoiceRecord(tx);
+    if (saved && tx.Errors().empty() && progress) progress({"Existing voice models are shared", 100});
+    return Finish(tx, saved);
+}
 
 Outcome Install(Layout const& layout, std::optional<Payload> const& payload, Choices const& choices, ModelSource const& model,
     std::function<void(Step const&)> const& progress, std::atomic<bool> const* cancel) {

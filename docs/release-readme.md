@@ -226,8 +226,8 @@ Setup fits the cockpit to the original Firewalker mission. Repair reapplies it a
 
 In MEVR Setup, open **Optional content > Voice orders** and click **Download** beside **Tiny**, **Small**, or **Medium**.
 Each model shows its download size and progress. If you click another model during a download, Setup queues it.
-All three games use the models in `%LOCALAPPDATA%\MEVR\voice`. If an earlier Setup downloaded a model into a game
-folder, **Share** copies its verified files into the shared library.
+All three games use the models in `%LOCALAPPDATA%\MEVR\voice`. When Setup finds an earlier download in a game folder,
+it verifies the files and copies them into the shared library automatically.
 Choose an installed recognizer under **Voice > Recognizer size** in game. Tiny is the default and responds fastest.
 Small and Medium improve recognition accuracy and take longer to respond.
 

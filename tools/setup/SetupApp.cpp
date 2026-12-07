@@ -270,6 +270,7 @@ bool App::SteamGame() const {
 }
 
 void App::SetGame(fs::path const& root, std::string const& source) {
+    if (status_.root != root) voiceImportAttempted_ = false;
     status_ = install::ReadStatus(root, source, game_);
     characterError_.clear();
     for (VoiceModelView& model : voiceModels_) {
@@ -906,6 +907,7 @@ void App::UpdateVoice(bool sampleInstalled) {
     bool const needsAdmin = adminNeeded_ && !state.dll;
     voiceReady_ = haveGame && dllOk && !waiting_ && !needsAdmin;
     voiceHasFiles_ = !state.parts.empty();
+    voiceImportPending_ = !voiceImportAttempted_ && !state.reusable.empty();
     auto available = [&](std::string_view part) { return state.Complete(part) || state.Reusable(part); };
     bool const runtime = available("recognizer");
     voiceInstalled_ = state.dll && runtime &&
@@ -931,7 +933,7 @@ void App::UpdateVoice(bool sampleInstalled) {
             : model.installed ? "Installed for all games"
             : missing.empty() ? "Existing files available"
             : install::http::SizeText(voice::SizesFor(missing).download) + " download";
-        model.button = !model.error.empty() ? "Retry" : missing.empty() ? "Share"
+        model.button = !model.error.empty() || missing.empty() ? "Retry"
             : state.Has(model.id) && !state.Reusable(model.id) ? "Retry" : "Download";
     }
 }
@@ -1122,6 +1124,16 @@ void App::Tick() {
         Refresh();
         StartNextVoiceDownload();
         changed = true;
+    }
+    if (voiceImportPending_ && !busy_ && !waiting_ && !confirmOpen_) {
+        voiceImportPending_ = false;
+        voiceImportAttempted_ = true;
+        canCancel_ = true;
+        cancelText_ = "Cancel sharing";
+        RunJob("Sharing existing voice models", [this, layout = CurrentLayout()] {
+            Apply(install::voice::ImportLegacy(layout,
+                [this](install::voice::Step const& step) { Progress(step.text, step.percent); }, &cancel_));
+        });
     }
     if (changed) {
         Dirty();
