@@ -20,6 +20,8 @@ constexpr char kContent[] = "character-textures";
 constexpr std::string_view kPackageMagic("\xC1\x83\x2A\x9E", 4);
 constexpr std::string_view kReleaseTag = "squadmates-v1";
 constexpr std::string_view kSharedReleaseTag = "squadmates-v2";
+constexpr std::string_view kStockReleaseTag = "squadmates-v3";
+constexpr std::string_view kReleaseTags[] = {kStockReleaseTag, kSharedReleaseTag, kReleaseTag};
 constexpr std::uint64_t kMaxDownload = 512ull << 20;
 constexpr std::string_view kSharedRecipe = "MEVRSH2\n";
 constexpr wchar_t kSourceFile[] = L"source.json";  // a downloaded pack's release, tag and SHA-256 (since 0.5.3)
@@ -72,11 +74,12 @@ std::optional<json::Value> ReadPreview(fs::path const& path) {
     return json::Parse(data, json::ParseOptions{.rejectDuplicateKeys=true});
 }
 
-fs::path DownloadedPreview(GameId game, bool shared) {
+fs::path DownloadedPreview(GameId game, std::string_view tag) {
     auto const local = LocalDataDir();
     if (local.empty()) return {};
     auto path = PreviewDirectory(local, game);
-    if (shared) path += L"-v2";
+    if (tag == kSharedReleaseTag) path += L"-v2";
+    if (tag == kStockReleaseTag) path += L"-v3";
     return path;
 }
 
@@ -278,8 +281,8 @@ std::optional<fs::path> FindPreview(Layout const& layout, fs::path const& setupD
         auto manifest = PreviewDirectory(root, layout.game) / L"manifest.json";
         if (fs::is_regular_file(manifest, ec)) return manifest;
     }
-    for (bool const shared : {true, false}) {
-        auto const downloaded = DownloadedPreview(layout.game, shared);
+    for (auto const tag : kReleaseTags) {
+        auto const downloaded = DownloadedPreview(layout.game, tag);
         if (downloaded.empty()) break;
         for (auto const& folder : {downloaded, PreviousPreview(downloaded)}) {
             auto manifest = folder / L"manifest.json";
@@ -304,18 +307,19 @@ Outcome Download(GameId game, std::string_view repo, std::function<void(std::str
     http::Expect expect;
     std::string url;
     bool published = false;
-    bool shared = false;
+    std::string_view selectedTag;
     // The release's pin (payload\downloads.json): no listing asked; its tag says the format.
     if (pinned) {
-        if (pinned->name != name || (pinned->tag != kSharedReleaseTag && pinned->tag != kReleaseTag) || pinned->size > kMaxDownload)
+        std::string_view const tag = pinned->tag;
+        if (pinned->name != name || std::ranges::find(kReleaseTags, tag) == std::ranges::end(kReleaseTags) || pinned->size > kMaxDownload)
             return Error("This release's squadmate pin is for another pack or format.");
         url = downloads::Url(repo, *pinned);
         if (url.empty()) return Error("This release's squadmate pin isn't a valid download.");
         expect = {pinned->size, pinned->sha256};
-        shared = pinned->tag == kSharedReleaseTag;
+        selectedTag = tag;
         published = true;
     }
-    for (auto const tag : {kSharedReleaseTag, kReleaseTag}) {
+    for (auto const tag : kReleaseTags) {
         if (pinned) break;
         auto const response = http::Get(api + std::string(tag));
         if (response.status == 404) continue;
@@ -334,14 +338,15 @@ Outcome Download(GameId game, std::string_view repo, std::function<void(std::str
             expect = {static_cast<std::uint64_t>(size), digest.substr(7)};
         }
         if (expect.size) {
-            shared = tag == kSharedReleaseTag;
+            selectedTag = tag;
             break;
         }
     }
     if (!published) return Error("The squadmate pack has not been published for this build yet.");
     if (!expect.size) return Error("The release has no squadmate pack for this game yet.");
 
-    auto const target = DownloadedPreview(game, shared);
+    bool const shared = selectedTag != kReleaseTag;
+    auto const target = DownloadedPreview(game, selectedTag);
     if (target.empty()) return Error("Couldn't locate the squadmate download cache.");
     GUID id{};
     wchar_t guid[40]{};
@@ -391,7 +396,7 @@ Outcome Download(GameId game, std::string_view repo, std::function<void(std::str
         // Which release file this cache came from (kSourceFile): Apply records it in the install record's addOns.
         {
             json::Value source = json::Value::Object();
-            source["tag"] = std::string(shared ? kSharedReleaseTag : kReleaseTag);
+            source["tag"] = std::string(selectedTag);
             source["name"] = name;
             source["sha256"] = expect.sha256;
             if (!WriteFileAtomic(unpack / kSourceFile, json::Write(source))) return Error("Couldn't save the squadmate pack.");
@@ -469,9 +474,14 @@ Outcome Apply(Layout const& layout, fs::path const& manifest) {
             size < kPackageMagic.size() || size > std::numeric_limits<std::uint32_t>::max() ||
             !Hash(p->after) || ((shared || !p->delta.empty()) && !Hash(p->delta)) ||
             Sha256File(p->staged) != (p->delta.empty() ? p->after : p->delta)) return Error("Preview package is missing or changed: " + staged);
-        if (!Hash(p->before) || Sha256File(layout.Full(p->target)) != p->before)
-            return Error("The installed game file differs from the bake's baseline: " + path +
-                         ". Restore the original file using Steam Verify or EA app Repair before enabling Enhanced squadmates.");
+        auto const current = Sha256File(layout.Full(p->target));
+        if (!Hash(p->before) || current != p->before) {
+            auto outcome = Error("The installed game file differs from the bake's baseline: " + path +
+                ". Use Download again to refresh the pack. If the error persists, compare the file and pack hashes in the Setup log.");
+            outcome.log.push_back("Expected SHA-256: " + p->before + "; installed SHA-256: " + (current.empty() ? "unreadable" : current));
+            outcome.log.push_back("Squadmate manifest: " + detect::Utf8(manifestPath.wstring()));
+            return outcome;
+        }
         double const outputSize = p->delta.empty() ? static_cast<double>(size) : value.Number("result_size");
         if (outputSize < kPackageMagic.size() || outputSize > (512u << 20) ||
             std::floor(outputSize) != outputSize) return Error("Invalid squadmate package size: " + staged);

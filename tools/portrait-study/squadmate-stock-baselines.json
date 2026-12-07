@@ -1,0 +1,42 @@
+{
+  "steam_depot": "1328671",
+  "steam_manifest": "8624289317820175979",
+  "games": {
+    "LE1": {
+      "CookedPCConsole/BIOG_Asari_Hench_C.pcc": "1c285311c5e81fa9c142c2b212ff5655a242d1c9a5457ca11149a95269ae0a45",
+      "CookedPCConsole/BIOA_NOR10_09liara_DS2.pcc": "f77f62ee0ae25e5b683e8b7073783db8130af0f537654284fce0c9a566010d35",
+      "CookedPCConsole/BIOA_NOR10_08_DSG.pcc": "b5775d553298dc23611e14df1df5fe3703dcfb1432ef6309dac9c16cc1adcea3"
+    },
+    "LE2": {
+      "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_00.pcc": "4b7e67eecb7c14db498df12577131f26b21314f9a0ebe56c41ac6388d925b2db",
+      "DLC/DLC_00_Shared/CookedPCConsole/BioH_Liara_00.pcc": "86d77ab8bde37fd17fe7fd29608191b2f7f04417dcc59e5e00bf234e6ff70536",
+      "DLC/DLC_EXP_Part01/CookedPCConsole/BioP_Exp1Lvl5.pcc": "8f5b81ae76b68f62ad8ee22eca8164bc4a1b68acbb56e928bd6100ecd184515c",
+      "DLC/DLC_EXP_Part01/CookedPCConsole/BioH_Liara_00.pcc": "100328713c65af1302002a13cab54c1b87c7ca3435807314d2edd64c30337c0e",
+      "DLC/DLC_EXP_Part01/CookedPCConsole/BioD_Exp1Lvl1_600LiaraReveal.pcc": "88698fdd00d081b682940bb70420cca1d8c928f9c0e1ff53299b806b0dfcf1d5",
+      "DLC/DLC_METR_Patch01/CookedPCConsole/BioP_Exp1Lvl5.pcc": "c1a2aaa8b0d9fefb70e35da26892db7ccf51ab97ee31e00c16826ab3abc9e803",
+      "CookedPCConsole/BioH_Vixen_00.pcc": "e64f6522d9ef3494d4e0c1b0da6a88ecd8c337def8c0213b3e24e1857e2ce58f",
+      "CookedPCConsole/BioH_Vixen_01.pcc": "7d081ec897186c2336d07036c1e7ca43f5aa135982964c4063ba3ea79f0497ea",
+      "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Vixen_00.pcc": "dc7198ddcb735b874477383a86e72b097f797696e161482a16798589c3357c5f",
+      "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Vixen_01.pcc": "45c2d752e1b4301d2eac720e9a9d46f4afac7339ee3080a02c61fedb3ad2cbef",
+      "CookedPCConsole/BioD_EndGm1_110ROMMirranda.pcc": "f773b15781bc0ec491d41cbfd9d05343dba2bb252f73f5e7ffe400d36dd45288"
+    },
+    "LE3": {
+      "CookedPCConsole/BioH_Liara_00_NC.pcc": "c23eb1b63211fcf5c20c60259252d4584075764f7632a49a59c2007768a0d504",
+      "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Liara_00_NC.pcc": "24cdcc8af9c46d6a87b1860d29b71e3ac9b40f03080f89a4bf1fd63903222bfd",
+      "CookedPCConsole/BioD_CitHub_Miranda.pcc": "11d68277d553ef3cb4ab249c54e49a2946ecc86545eece2231aacddef8692134",
+      "CookedPCConsole/BioD_CitHub_MirandaT2.pcc": "69535fda5e95bbad4c542b8030e434f9249a37d22bdd25f8c1895fe5808fbd88",
+      "CookedPCConsole/BioD_CitHub_DockP2.pcc": "c3d96edcb1ae5d546456ae8fddeb8a704e7f351717b3a3d67d7b18857dbd8a01",
+      "CookedPCConsole/BioD_CerMir_375Lab_vid.pcc": "a090327f39805394bf589e90e10be7b7aded3f44cdb995e734d293b143e802dd",
+      "CookedPCConsole/BioD_CerMir_550Miranda.pcc": "3b3d2b39a1d97f111244acd492d6fa9f92aa22094b7e99639b13b5a3f8ebef3c",
+      "CookedPCConsole/BioD_CerMir_750Office.pcc": "4bcc234a18a14886ea9a6c33cb3918897f54453d8b61f94edea00aaacc82b021",
+      "CookedPCConsole/BioD_End001_436CRMiranda.pcc": "e40a405c783ada9a5f42b38fe9e4b6cd59f1c10246d7e4af5a51ba7963cbe393",
+      "DLC/DLC_METR_Patch01/CookedPCConsole/BioD_CerMir_750Office.pcc": "adb44515e2bafba2ce79e31137ce0a1b156d3140175fba26494533e13e1e294d",
+      "DLC/DLC_EXP_Pack003_Base/CookedPCConsole/BioH_Exp3_Miranda_0.pcc": "ae7906d11a387462caffee4935a7927cda2fed354f5d91a817d39497d6a5a748",
+      "DLC/DLC_EXP_Pack003_Base/CookedPCConsole/BioH_Exp3_Miranda_1.pcc": "737d7aa29bda01b7eafaca0e112f0da7d2c4443efc0af4dfa1de313ce6931d39",
+      "DLC/DLC_EXP_Pack003_Base/CookedPCConsole/BioH_Miranda_CitSim.pcc": "dddfd7e1cb1e98ef63c1b1e06081b4b48a591fe4d73b0a7feba6bf09ee558a02",
+      "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Exp3_Miranda_0.pcc": "33d361d6c15ac79037b8642a4ee5f010cb70be46de69e573d85334967b45a037",
+      "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Exp3_Miranda_1.pcc": "26fc56cb2b6fff7c43ebdd4ce9896d5e2e5e82076ee94dde17aa145cd8e58af1",
+      "DLC/DLC_METR_Patch01/CookedPCConsole/BioH_Miranda_CitSim.pcc": "9e6abc99536e3392cb331cf69884f3079ada4f5a7798d0742435aed07a99715c"
+    }
+  }
+}

@@ -58,7 +58,7 @@
 #   with -Zip: dist\MEVR-<version>.zip, dist\MEVR-<version>-SHA256SUMS.txt and dist\MEVR-<version>-release-notes.md
 #     (.github/release-notes-template.md with this version's CHANGELOG.md entry): the three a GitHub release gets; and
 #     dist\MEVR-<version>-symbols.zip for the archive (its SHA-256 in dist\MEVR-<version>-symbols.sha256.txt).
-#   Reviewed shared squadmate ZIPs in dist\squadmates-v2 are picked up automatically for their separate prerelease.
+#   Reviewed squadmate ZIPs under dist\<SquadmateTag> are picked up automatically for their separate prerelease.
 #   -SquadmateDownloads stages reviewed ZIPs from another folder, including legacy squadmates-v1 packs.
 #   -SquadmateAssetsOnly performs just that step without building or packaging the mod.
 #
@@ -104,7 +104,7 @@ param(
     [switch]$SquadmateAssetsOnly,
     # The content packs this release pins in payload\downloads.json (install/Downloads): their releases on GitHub, read
     # from the published listing (or, for the squadmates, the archives staged in dist\<tag> by this run).
-    [string]$SquadmateTag = 'squadmates-v2',
+    [ValidateSet('squadmates-v1','squadmates-v2','squadmates-v3')][string]$SquadmateTag = 'squadmates-v3',
     [string]$VoiceModelTag = 'voice-model-1',
     [string]$VoiceModelAsset = 'model.gguf',
     [string]$Repository = 'dnehring/MEVR',
@@ -135,21 +135,21 @@ $sequels = @('LE2', 'LE3' | Where-Object { $Games -contains $_ })
 $stagedSquadmates = $false
 $stageSquadmates = Join-Path $PSScriptRoot 'stage-squadmate-release.ps1'
 if ($SquadmateDownloads) {
-    & $stageSquadmates -Archives $SquadmateDownloads -Games $Games
+    & $stageSquadmates -Archives $SquadmateDownloads -Games $Games -Tag $SquadmateTag
     $stagedSquadmates = $true
 } else {
-    $sharedPacks = Join-Path $repo 'dist/squadmates-v2'
+    $sharedPacks = Join-Path $repo "dist/$SquadmateTag"
     # These assets ship separately from the main ZIP and may cover more games than -Games.
     $shareGames = @('LE1', 'LE2', 'LE3' | Where-Object {
         Test-Path -LiteralPath (Join-Path $sharedPacks "MEVR-Squadmates-$_.zip") -PathType Leaf
     })
     if ($shareGames.Count) {
-        & $stageSquadmates -Archives $sharedPacks -Games $shareGames -RequireShared
+        & $stageSquadmates -Archives $sharedPacks -Games $shareGames -Tag $SquadmateTag
         $stagedSquadmates = $true
     }
 }
 if ($SquadmateAssetsOnly) {
-    if (-not $stagedSquadmates) { Stop-Packaging 'no archives in dist/squadmates-v2. Provide -SquadmateDownloads to stage archives from another folder.' }
+    if (-not $stagedSquadmates) { Stop-Packaging "no archives in dist/$SquadmateTag. Provide -SquadmateDownloads to stage archives from another folder." }
     return
 }
 $squadmateProfiles = @()

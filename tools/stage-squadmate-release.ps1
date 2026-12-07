@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Archives,
     [Parameter(Mandatory = $true)][string[]]$Games,
-    [switch]$RequireShared
+    [ValidateSet('squadmates-v1','squadmates-v2','squadmates-v3')][string]$Tag = 'squadmates-v3'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,6 +21,10 @@ function Get-SquadmateFileHash([string]$Path) {
 $source = (Resolve-Path -LiteralPath $Archives).Path
 $gamesToStage = @($Games | Select-Object -Unique)
 if (-not $gamesToStage) { throw 'Provide at least one supported game' }
+$stock = if ($Tag -eq 'squadmates-v3') {
+    (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'portrait-study/squadmate-stock-baselines.json') -Raw | ConvertFrom-Json).games
+}
+if ($Tag -eq 'squadmates-v3' -and -not $stock) { throw 'Missing verified stock squadmate baselines' }
 $review = foreach ($game in $gamesToStage) {
     if ($game -cnotin 'LE1','LE2','LE3') { throw "Unsupported squadmate game $game" }
     $name = "MEVR-Squadmates-$game.zip"
@@ -45,7 +49,7 @@ $review = foreach ($game in $gamesToStage) {
         finally { $reader.Dispose() }
         $records = @($profile.packages)
         $shared = $entries.ContainsKey('shared.bin')
-        $releaseTag = if ($shared) { 'squadmates-v2' } else { 'squadmates-v1' }
+        if ($shared -ne ($Tag -ne 'squadmates-v1')) { throw "$name has the wrong archive format for $Tag" }
         $metadataEntries = if ($shared) { 2 } else { 1 }
         if ($profile.game -cne $game -or $profile.preview_only -ne $true -or $profile.staging_only -eq $true -or
             -not $profile.packages -or $records.Count -gt 128 -or $entries.Count -ne ($records.Count + $metadataEntries)) {
@@ -72,6 +76,12 @@ $review = foreach ($game in $gamesToStage) {
                 $record.result_size -lt 4 -or $record.result_size -gt 512MB -or
                 $record.sha256 -notmatch '^[a-f0-9]{64}$' -or $record.staged_sha256 -notmatch '^[a-f0-9]{64}$' -or
                 $record.delta_sha256 -notmatch '^[a-f0-9]{64}$') { throw "$name has an invalid package record" }
+            if ($stock) {
+                $pin = $stock.$game.PSObject.Properties[$target]
+                if ($null -eq $pin -or $record.sha256 -ne $pin.Value) {
+                    throw "$name does not use the verified retail baseline for $target"
+                }
+            }
             $stream = $entries[$patch].Open()
             try { $hash = Get-SquadmateHash $stream }
             finally { $stream.Dispose() }
@@ -80,13 +90,9 @@ $review = foreach ($game in $gamesToStage) {
             $targets[$target] = $true
         }
     } finally { $archive.Dispose() }
-    [pscustomobject]@{ Name = $name; File = $file.FullName; SHA256 = Get-SquadmateFileHash $file.FullName; Tag = $releaseTag }
+    [pscustomobject]@{ Name = $name; File = $file.FullName; SHA256 = Get-SquadmateFileHash $file.FullName }
 }
 
-$tags = @($review | Select-Object -ExpandProperty Tag -Unique)
-if ($tags.Count -ne 1) { throw 'Stage each squadmate archive format separately' }
-$tag = $tags[0]
-if ($RequireShared -and $tag -ne 'squadmates-v2') { throw 'dist/squadmates-v2 must contain shared squadmate archives' }
 $output = Join-Path (Split-Path $PSScriptRoot -Parent) "dist/$tag"
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 foreach ($item in $review) {

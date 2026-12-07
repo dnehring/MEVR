@@ -187,16 +187,17 @@ def exercise(exe, fake_game, workspace):
             modern_url = release_url.replace("v1", "v2")
             modern_asset = asset_path.replace("v1", "v2")
 
-            def serve_modern(entries):
+            def serve_modern(entries, tag="squadmates-v2"):
                 payload = BytesIO()
                 with ZipFile(payload, "w") as archive:
                     for name, content in entries.items():
                         archive.writestr(name, content)
                 data = payload.getvalue()
-                routes[modern_asset] = data
-                routes[modern_url] = json.dumps(dict(tag_name="squadmates-v2", assets=[
+                path = modern_asset.replace("squadmates-v2", tag)
+                routes[path] = data
+                routes[modern_url.replace("squadmates-v2", tag)] = json.dumps(dict(tag_name=tag, assets=[
                     dict(name=asset, size=len(data), digest="sha256:" + digest(data),
-                         browser_download_url="https:/" + modern_asset)])).encode()
+                         browser_download_url="https:/" + path)])).encode()
 
             serve_modern(readback | {"shared.bin": bytes(len(replacement))})
             assert "damaged shared data" in run(*args, success=False)
@@ -232,6 +233,17 @@ def exercise(exe, fake_game, workspace):
             serve_modern(readback)
             run(*args)
             assert (cached / "manifest.json").is_file() and not previous.exists()
+
+            # A verified stock revision takes precedence over the cached v2 and v1 packs.
+            newer = json.loads(readback["manifest.json"])
+            newer["name"] = "Verified stock revision"
+            serve_modern(readback | {"manifest.json": json.dumps(newer).encode()}, "squadmates-v3")
+            run(*args)
+            run("--enable-enhanced-squadmates")
+            assert "Verified stock revision" in run("--character-textures-status")
+            run("--restore-character-textures")
+            assert package.read_bytes() == second.read_bytes() == original
+            assert table.read_bytes() == base_two
         finally:
             server.shutdown()
             thread.join()
