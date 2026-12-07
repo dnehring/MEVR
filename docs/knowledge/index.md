@@ -6,6 +6,14 @@ okf_version: "0.2"
 
 * [Work streams](workstreams/index.md) - The active lines of work, how each was addressed, what is on main and on branches, how lanes are run, and the latest status report.
 
+# The owner's decisions
+
+* [The owner's decisions](owner-decisions/index.md) - The product and design rules the owner has set, by topic (direction and the trilogy, interaction and menus, the first-person body and scenes, characters and assets), each with its date, reason, how to apply it and where it is built.
+
+# Working rules
+
+* [How work is done on this project](working-rules/index.md) - Game runs on the shared machine, evidence over impressions and the owner's time, builds, deploys and the shared checkout, and where knowledge is written: each rule with when it was set or bit and why.
+
 # First-person dialogue
 
 * [First-person dialogue](first-person-dialogue/index.md) - The start page for any session or agent touching first-person conversations on the three games: who owns them, the owner's binding rules, the architecture and code map, the settings with their defaults, how to check a change, the open issues and a lane brief.

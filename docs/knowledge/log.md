@@ -90,3 +90,6 @@
 ## 2026-12-03
 * **Create**: [A line says clear where a person can't pass, and the game's AI refuses a walk it has no path for](gotchas/line-clear-is-not-person-clear.md), after Ashley stayed at the door in the owner's play and in three runs (research/110).
 * **Create**: [Quitting ME1 with a conversation up can fault in the game's own DisableMode](gotchas/teardown-disablemode-null-read.md), after it ended two walk-in runs' quits (research/110 section 10; research/36 had it 6 times since 2026-11-12).
+
+## 2026-12-06
+* **Create**: [The owner's decisions](owner-decisions/index.md) and [How work is done on this project](working-rules/index.md), distilled from the coding agent's private memory (about 60 notes kept since 2026-10-07) so the rules and their reasons can be shared: each decision or working rule with its dates, the reason, how to apply it and links to where it is built; rules already written elsewhere get a line and a link.
