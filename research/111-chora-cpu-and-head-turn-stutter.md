@@ -382,6 +382,41 @@ the world moving and the late wait. The game-setting levers above buy at most 15
 count, plus our own 1.8 ms. The next real gain is in the recorder and the replay (fewer calls recorded, no per-call hashing,
 no copies the replay doesn't read), not in the game's settings.
 
+## Issue 7: a Bigscreen Beyond on SteamVR, and the frame wait on the fake headset (2026-12-06)
+
+**The player's bundle** (GitHub issue 7, 0.5.1 `0347863d77`; the zip from the report relay's private store, kept local):
+a Bigscreen Beyond at 90 Hz on SteamVR with Index controllers, an RTX 5090, the Quality mode, DLSS on, a 2048x2124 render.
+Head turns judder with DLSS on or off.
+- Halcyon's `[PRESENTHZ]` read 73-85 presents a second against 90 Hz, a frame every 12-13.5 ms: SteamVR reprojects the rest.
+- The render thread is not what's slow: the first eye's render was 5.5 ms of work in the one 60 s levers window, the second
+  eye replayed. The wedge forced about 2 objects a frame visible, with 0 of its own queries not ready.
+- `earlyFrameWait = auto` gave the early wait ("not a streamed Meta headset"). The owner found Virtual Desktop better for the
+  same machine; VD is a streamed Meta headset, so auto gives it the late wait.
+- 638 of that window's 4,648 frames still had two scene renders (one fallback to Halcyon's second Draw, one re-arm).
+
+**The fake headset, early against late.** Session `2026-12-06_17-06-56-waitab` (local), the installed players' build
+`0.5.1+7d415f3f0a` (no deploy), John02's save 89 at this note's Presidium spot, a Quest 3's eyes replayed with a full head turn
+every 10 s, `[Performance.LE1] earlyFrameWait` 1 and 0 alternating, 10 s probes. The mod's log confirmed each switch within a
+second. The first probe was dropped (another session's build was compiling). The players' build has no `mevr fpscap`, so the
+"capped" and "uncapped" halves are one condition.
+
+| earlyFrameWait | Probes | Render thread work, median / p90 ms | Poses -> submit, wall, median / p90 ms | GPU span ms | Frame interval ms |
+|---|---|---|---|---|---|
+| 1 (early, auto here) | 3 | 8.13-8.25 / 9.78-10.0 | 8.49-8.62 / 10.2-10.4 | 22.9-23.2 | 108.7-108.8 |
+| 0 (late) | 4 | 8.15-8.44 / 9.84-10.13 | 0.91-0.97 / 2.62-2.78 | 108.4-108.9 | 108.7-109.0 |
+
+**Reading it.**
+- The work is the same under both waits.
+- The counter SteamVR and fpsVR call the CPU frame time (xrWaitFrame's return to xrEndFrame, the probe's `poses -> submit`)
+  is 8.5 ms with the early wait and 0.9 ms with the late one. With the early wait it spans the game's whole render. With the
+  late one it spans only the submit. So the fake headset does show that difference. A player's "12 ms CPU frame time" on a
+  non-streamed SteamVR headset says which wait is running as much as how heavy the frame is.
+- The GPU span under the late wait covers the whole interval: the GPU work starts a period behind (the sequels' finding,
+  docs/systems/performance.md).
+- **It can't say whether frames are late.** The null driver ran at about 9 frames a second throughout, below even the
+  31 fps of gotchas/fake-headset-thirty-fps-gpu-idle-clock. So whether the late wait holds 90 on the Beyond is for a real
+  SteamVR headset. That A/B is with the player (`earlyFrameWait=0` against `auto`, a menu report after each).
+
 ## Next
 
 0. **The owner's calls** (2026-12-04): `otherEyeWedge = 2` as the default (built in `ab0149b5`, the same picture as 1, about

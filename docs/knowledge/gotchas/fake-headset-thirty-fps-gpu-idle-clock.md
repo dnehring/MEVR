@@ -6,7 +6,7 @@ tags: [fake-headset, steamvr, performance, test-loop, perf-probe]
 status: stable
 timestamp: 2026-11-28T12:30:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-28T12:30:00Z }
-bitten: [2026-11-09, 2026-11-13, 2026-11-28]
+bitten: [2026-11-09, 2026-11-13, 2026-11-28, 2026-12-06]
 ---
 
 # Symptom
@@ -18,6 +18,7 @@ bitten: [2026-11-09, 2026-11-13, 2026-11-28]
 | `nvidia-smi --query-gpu=clocks.gr,pstate --format=csv` during the run | `705 MHz, P3` while the game renders |
 | the `quest pacing: heartbeat` lines | about 306 frames a 10 s window |
 | a perf lane's numbers | GPU spans 2-2.3x those of a run with the owner at the machine; the render thread's waits on GPU results longer |
+| `python tools/perf-probe.py`, LE1 (2026-12-06, research/111 issue 7) | `frame interval 108.7-109.0 ms`: about 9 fps, every probe, early and late wait alike, in the evening with the owner away from the machine |
 
 # Cause
 
