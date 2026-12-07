@@ -10946,6 +10946,20 @@ void TestMenuSettings() {
     CHECK((ms::HeadsetSize("headset85", 2017, 2161) == ms::Size{1714, 1836}));  // 1714.45 x 1836.85, each even
     CHECK((ms::HeadsetSize("headset85", 0, 0) == ms::Size{}));                  // before VR has started
     CHECK((ms::HeadsetSize("balanced", 2824, 2880) == ms::Size{}));
+    // The resolution slider (2026-12-06): 50% to 120% of the eye in steps of 5, each a key; 100% is "headset".
+    CHECK(ms::HeadsetChoices().size() == 15 && ms::HeadsetChoices().front().key == "headset");
+    CHECK(ms::HeadsetScale("headset") == 1.0f && ms::HeadsetScale("headset85") == 0.85f && ms::HeadsetScale("headset120") == 1.2f);
+    CHECK(ms::HeadsetScale("headset50") == 0.5f && ms::HeadsetScale("headset90") == 0.9f);
+    CHECK(ms::HeadsetScale("headset45") == 0.0f && ms::HeadsetScale("headset125") == 0.0f && ms::HeadsetScale("headset100") == 0.0f);
+    CHECK(ms::HeadsetScale("headsetx5") == 0.0f && ms::HeadsetScale("headset8") == 0.0f && ms::HeadsetScale("balanced") == 0.0f);
+    CHECK(ms::HeadsetKey(100.0f) == "headset" && ms::HeadsetKey(85.0f) == "headset85" && ms::HeadsetKey(87.0f) == "headset85");
+    CHECK(ms::HeadsetKey(88.0f) == "headset90" && ms::HeadsetKey(10.0f) == "headset50" && ms::HeadsetKey(500.0f) == "headset120");
+    CHECK((ms::HeadsetSize("headset120", 2824, 2880) == ms::Size{3388, 3456}));  // supersampled, no 3200 ceiling
+    CHECK((ms::HeadsetSize("headset50", 2824, 2880) == ms::Size{1412, 1440}));
+    CHECK(ms::HeadsetPercent("headset", 0, 0) == 100.0f && ms::HeadsetPercent("headset65", 0, 0) == 65.0f);
+    CHECK(ms::HeadsetPercent("", 2346, 2824) == 85.0f);    // a size no step makes (0.83 of the eye): the nearest step
+    CHECK(ms::HeadsetPercent("", 3072, 2824) == 110.0f);   // the ladder's Performance width on a PS VR2
+    CHECK(ms::HeadsetPercent("", 3072, 0) == 100.0f);      // before VR has started
     // A new install's first VR start: the setup's Performance stand-in becomes 0.85 of the headset's eye size (FSR scales it
     // up; the owner's own setting, 2026-11-05), once.
     CHECK((ms::FirstStartSize(true, false, {3072, 3188}, 2824, 2880) == ms::Size{2400, 2448}));  // 0.85 of the eye (FSR)
@@ -10959,6 +10973,7 @@ void TestMenuSettings() {
     CHECK(ms::ResolutionChoice(2824, 2880, 2824, 2880) == "headset");
     CHECK(ms::ResolutionChoice(2400, 2448, 2824, 2880) == "headset85");
     CHECK(ms::ResolutionChoice(2118, 2160, 2824, 2880) == "headset75");
+    CHECK(ms::ResolutionChoice(3106, 3168, 2824, 2880) == "headset110");  // any slider step
     CHECK(ms::ResolutionChoice(2824, 2930, 2824, 2880).empty());      // the headset's width, Halcyon's height: neither
     CHECK(ms::ResolutionChoice(2824, 2880, 0, 0).empty());            // not known before VR starts
     CHECK(ms::ResolutionChoice(3072, 3188, 2824, 2880) == "performance");
@@ -10982,7 +10997,9 @@ void TestMenuSettings() {
     CHECK((rt::LimitEyeSize(me2Base, 3200) == ms::Size{3200, 1800}));
     CHECK(rt::LimitEyeSize(me3Base, 3200) == me3Base);
     CHECK((rt::LimitEyeSize({2160, 3840}, 2800) == ms::Size{1568, 2800}));
-    CHECK((rt::LimitEyeSize({4096, 4096}, 9999) == me3Base));
+    CHECK((rt::LimitEyeSize({4096, 4096}, 9999) == ms::Size{4096, 4096}));
+    CHECK((rt::LimitEyeSize({20000, 10000}, 0) == ms::Size{16384, 8192}));  // no limit asked: D3D11's largest texture
+    CHECK((rt::HeadsetSize(eights, "headset120", 2824, 2880) == ms::Size{3392, 3456}));  // no 3200 ceiling (2026-12-06)
     CHECK((rt::LimitEyeSize({1792, 1008}, 2400) == ms::Size{1792, 1008}));
     CHECK((rt::DlssInputSize(wideHud, "dlss-quality", rt::LimitEyeSize(me2Base, 3200)) == ms::Size{2136, 1200}));
     CHECK(rt::DlssInputSize(wideHud, "dlss-dlaa", me2Base) == me2Base);
@@ -11011,11 +11028,10 @@ void TestMenuSettings() {
     CHECK((rt::HeadsetSize(wide, "headset85", 4000, 1000) == ms::Size{3400, 848}));   // a wider eye than 16:9: as it is
     CHECK(rt::ResolutionChoice(eights, 2400, 2448, 2824, 2880) == "headset85");
     CHECK(rt::ResolutionChoice(eights, 3072, 2216, 2824, 2880).empty());              // the shipped fixed size: no chip
-    CHECK(rt::HeadsetSizesText(eights, 2824, 2880) ==
-          "Headset 2824 \xC3\x97 2880 \xC2\xB7 \xC3\x97 0.85: 2400 \xC3\x97 2448 \xC2\xB7 \xC3\x97 0.75: 2120 \xC3\x97 2160");
+    CHECK(rt::ResolutionChoice(eights, 1976, 2016, 2824, 2880) == "headset70");
+    CHECK(rt::HeadsetSizesText(eights, 2017, 2161) == "100% is your headset's own eye size, 2016 \xC3\x97 2160");
     CHECK(ms::SizeText(2824, 2880) == "2824 \xC3\x97 2880");
-    CHECK(ms::HeadsetSizesText(2824, 2880) ==
-          "Headset 2824 \xC3\x97 2880 \xC2\xB7 \xC3\x97 0.85: 2400 \xC3\x97 2448 \xC2\xB7 \xC3\x97 0.75: 2118 \xC3\x97 2160");
+    CHECK(ms::HeadsetSizesText(2824, 2880) == "100% is your headset's own eye size, 2824 \xC3\x97 2880");
     CHECK(ms::HeadsetSizesText(0, 2880).find("once VR starts") != std::string::npos);
     // The upscale chip ([Upscale] method, read as core/vr/Upscale reads it).
     CHECK(ms::UpscaleChoice("fsr") == "fsr" && ms::UpscaleChoice(" FSR1 ") == "fsr" && ms::UpscaleChoice("on") == "fsr");

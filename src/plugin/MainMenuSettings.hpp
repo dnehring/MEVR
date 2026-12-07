@@ -94,6 +94,10 @@ private:
     bool noSave_ = false;          // Reset ran: this session's renderer settings aren't saved over the profile
     bool colourDirty_ = false;
     std::uint64_t colourChangedMs_ = 0;
+    // The Render resolution slider's value while it moves (0: none waiting); Flush applies it once it rests.
+    void ResolutionMoved(float percent);
+    float resPending_ = 0.0f;
+    std::uint64_t resChangedMs_ = 0;
     vr::colour::Settings colour_;
     After after_ = After::Nothing;
     // [Menu]

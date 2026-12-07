@@ -287,10 +287,10 @@ a steady 45 isn't the game's real speed.
 
 | Symptom | Confirm with | Cause | Fix |
 |---------|--------------|-------|-----|
-| Low frame rate everywhere | `render levers: last 60 s: N frames; scene renders per frame ...` (the players' build; 10 s in development builds: frames / seconds = frame rate); Halcyon's `recommended eye image WxH` vs the `[TARGETCHK]` size | A render resolution above the headset's own costs GPU time. | Our menu: **Display > render resolution > Headset** (the headset's own eye size), or Headset × 0.85 / × 0.75 with **Upscale: FSR** (sharpens it back up). |
+| Low frame rate everywhere | `render levers: last 60 s: N frames; scene renders per frame ...` (the players' build; 10 s in development builds: frames / seconds = frame rate); Halcyon's `recommended eye image WxH` vs the `[TARGETCHK]` size | A render resolution above the headset's own costs GPU time. | Our menu: **Display > Render resolution** at 100% (the headset's own eye size) or lower, such as 85% or 75%, with **Upscale: FSR** (sharpens it back up). |
 | Low frame rate in heavy scenes only | `render levers:` per-render times (`#0 N ms`, `#1 N ms`) | The render thread (CPU) is the limit there. | A lower resolution helps only if the GPU is the limit. Close other programs; on SteamVR, its per-app settings. Measure first (below). |
 | Shadows or grass look different from the flat game | `system settings: scale set DynamicShadows False, MotionBlur False, FoliageDrawRadiusMultiplier 0.5 (...)` | The mod turns dynamic shadows and motion blur off and halves the grass radius in VR (each was a large cost; motion blur smears one eye). | `[SystemSettings] apply = 0` keeps the engine's values; or override one key in `[SystemSettings]`. |
-| FSR does nothing | `upscale: {} ([Upscale] method = {}, ...)`; `upscale: FSR 1 WxH -> WxH: ...` | FSR runs only when the render target is smaller than the headset's eye. | Pick Headset × 0.85 or × 0.75. |
+| FSR does nothing | `upscale: {} ([Upscale] method = {}, ...)`; `upscale: FSR 1 WxH -> WxH: ...` | FSR runs only when the render target is smaller than the headset's eye. | Set **Render resolution** below 100%, such as 85% or 75%. |
 | Stutter, hitches | | **[uncertain]**: no single known cause. | Measure, then report. |
 
 **Measuring:** our menu's **Advanced > Diagnostics > Measure frame timing** records 20 s into

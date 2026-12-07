@@ -251,3 +251,17 @@ keys), Small-object culling and Dynamic shadows stay greyed there and their hand
 **Left:** the measurements (L6: `tools/perf-ab.ps1`/`perf-probe.ps1` at the sequels' heavy spots, each mode against Balanced,
 as above for ME1), and whether the grass and ambient occlusion matter there at all; then the owner's look in a headset
 (notes/headset-checklist.md).
+
+## The resolution slider (2026-12-06)
+
+The owner: "I implemented the idea of limiting resolution in the menu however I regret that decision. I think we need an
+explicit resolution slider so that custom mode is more useful." On all three games the Render resolution row is now a
+slider: 50% to 120% of the headset's recommended eye size in steps of 5 (`res_scale`, the owner's choices: a percentage,
+up to 120%, slider only). Its key is the modes' resolution lever: `headset` at 100%, `headset<percent>` otherwise
+(`core/vr/MenuSettings` `HeadsetScale` / `HeadsetKey` / `HeadsetPercent`), so Quality, Balanced and Performance still set
+100%, 85% and 75% and every other step reads Custom ("render size 110% of the headset's size"). The host applies it once
+the slider has rested 600 ms (`Settings::ResolutionMoved`, `Flush`), since every write sets the renderer's size and
+GamerSettings.ini for the next launch. With DLSS on in ME2 and ME3 the slider sets the full-size target the preset
+scales from (`dlssBaseWidth/Height`). The sequels' `[Display] maxEyeDimension` row (2400/2800/3200 px, 0.5.2) is gone,
+and with it the 3200 px ceiling: the owner chose to disregard it; `MevrSeams::SequelEyeDimensionLimit` now answers
+D3D11's largest texture side, 16384 px, whatever the file says.

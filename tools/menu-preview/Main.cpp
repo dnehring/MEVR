@@ -104,6 +104,7 @@ public:
             // The PS VR2's recommended eye size (SteamVR), the target matched to it (research/32).
             v.texts["quality"] = ms::ResolutionChoice(2824, 2880, 2824, 2880);
             v.texts["quality_text"] = ms::SizeText(2824, 2880);
+            v.numbers["res_scale"] = ms::HeadsetPercent(v.texts["quality"], 2824, 2824);
             v.numbers["headset_known"] = 1;
             v.texts["headset_text"] = ms::HeadsetSizesText(2824, 2880);
             v.texts["prof_active"] = "1";
@@ -520,14 +521,8 @@ int main(int argc, char** argv) {
         rt::Shape const shape{8, le3 ? 0.f : 16.f / 9.f};
         model.SetText("headset_text", (le2 || le3) ? rt::HeadsetSizesText(shape, 2688, 2880) : ms::HeadsetSizesText(2688, 2880));
         frames(4);
-        if (le2 || le3) {
-            auto* limit = element("eye-limit-2400");
-            if (!limit || !limit->IsVisible() || model.Get().Text("max_eye_dimension") != "3200") return 1;
-            limit->Click();
-            frames(4);
-            if (model.Get().Text("max_eye_dimension") != "2400") return 1;
-            model.SetText("max_eye_dimension", "3200");
-        }
+        // The render resolution slider (2026-12-06), in place of the sequels' per-eye cap.
+        if (auto* res = element("res-row"); !res || !res->IsVisible() || element("eye-limit-2400")) return 1;
         auto* full = element("dlss-full-eye");
         if (!full || !full->IsVisible()) return 1;
         full->ScrollIntoView(true);
@@ -536,7 +531,7 @@ int main(int argc, char** argv) {
         auto* performance = element("dlss-performance");
         if (!performance || !performance->IsVisible()) return 1;
         performance->Click();
-        ms::Size const base = rt::LimitEyeSize(le3 ? ms::Size{3200, 3200} : ms::Size{3840, 2160}, rt::kMaxEyeDimension);
+        ms::Size const base = le3 ? ms::Size{3200, 3200} : ms::Size{3840, 2160};
         auto const input = (le2 || le3) ? rt::DlssInputSize(shape, "dlss-performance", base)
                                         : ms::HeadsetSize("dlss-performance", 2688, 2880);
         if (le2 || le3) model.SetText("dlss_base", "Full-resolution target " + ms::SizeText(base.width, base.height) + " per eye");
@@ -767,6 +762,7 @@ int main(int argc, char** argv) {
     // Display's image quality rows (research/32): Headset × 0.85 with FSR, then before VR has started (no recommendation).
     model.SetText("section", "display");
     model.SetText("quality", "headset85");
+    model.SetNumber("res_scale", 85.0f);
     model.SetText("quality_text", ms::SizeText(2400, 2448));
     model.SetText("upscale", "fsr");
     frames(30);
@@ -805,6 +801,7 @@ int main(int argc, char** argv) {
         for (pm::Mode const& mode : pm::Modes()) {
             mevr::vr::menu_settings::Size const size = ms::HeadsetSize(mode.levers.resolution, 2824, 2880);
             model.SetText("quality", mode.levers.resolution);
+            model.SetNumber("res_scale", ms::HeadsetPercent(mode.levers.resolution, 0, 0));
             model.SetText("quality_text", ms::SizeText(size.width, size.height));
             model.SetText("perf_mode", pm::ModeFor(mode.levers));
             model.SetText("perf_desc", pm::Description(mode.levers));
@@ -815,8 +812,11 @@ int main(int argc, char** argv) {
         pm::Levers mix = pm::Find("balanced")->levers;
         mix.foliage = 0.75f;
         mix.minScreenRadiusPx = 16;
+        mix.resolution = "headset110";  // the slider past the headset's size: Custom
+        mevr::vr::menu_settings::Size const mixSize = ms::HeadsetSize(mix.resolution, 2824, 2880);
         model.SetText("quality", mix.resolution);
-        model.SetText("quality_text", ms::SizeText(2400, 2448));
+        model.SetNumber("res_scale", 110.0f);
+        model.SetText("quality_text", ms::SizeText(mixSize.width, mixSize.height));
         model.SetText("perf_mode", pm::ModeFor(mix));
         model.SetText("perf_desc", pm::Description(mix));
         model.SetText("perf_note", pm::RestartNote(false));
@@ -1348,6 +1348,7 @@ int main(int argc, char** argv) {
             for (pm::Mode const& mode : pm::Modes()) {
                 rt::Size const size = rt::HeadsetSize(eights, mode.levers.resolution, 2824, 2880);
                 model.SetText("quality", mode.levers.resolution);
+                model.SetNumber("res_scale", ms::HeadsetPercent(mode.levers.resolution, 0, 0));
                 model.SetText("quality_text", ms::SizeText(size.width, size.height));
                 model.SetText("perf_mode", pm::ModeFor(mode.levers, pm::kSequelLevers));
                 model.SetText("perf_desc", pm::Description(mode.levers, pm::kSequelLevers));
@@ -1358,8 +1359,11 @@ int main(int argc, char** argv) {
             pm::Levers mix = balanced;
             mix.foliage = 0.75f;
             mix.ambientOcclusion = false;
+            mix.resolution = "headset65";  // the slider between the modes' sizes: Custom
+            rt::Size const mixSize = rt::HeadsetSize(eights, mix.resolution, 2824, 2880);
             model.SetText("quality", mix.resolution);
-            model.SetText("quality_text", ms::SizeText(2400, 2448));
+            model.SetNumber("res_scale", 65.0f);
+            model.SetText("quality_text", ms::SizeText(mixSize.width, mixSize.height));
             model.SetText("perf_mode", pm::ModeFor(mix, pm::kSequelLevers));
             model.SetText("perf_desc", pm::Description(mix, pm::kSequelLevers));
             model.SetText("perf_note", pm::RestartNote(false));

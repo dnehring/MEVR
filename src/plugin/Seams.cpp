@@ -55,13 +55,8 @@ bool KeyDown(int vk) noexcept {
 
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 unsigned SequelEyeDimensionLimit() noexcept {
-    namespace rt = mevr::vr::render_target;
-    static unsigned const limit = [] {
-        auto const file = mevr::engine::SettingsFile();
-        return rt::EyeDimensionLimit(mevr::vr::settings_file::Int(L"Display", L"maxEyeDimension", rt::kMaxEyeDimension,
-                                                                 file.c_str()));
-    }();
-    return limit;
+    // D3D11's largest texture side: no setting since 2026-12-06 (core/vr/RenderTarget kMaxEyeDimension).
+    return mevr::vr::render_target::kMaxEyeDimension;
 }
 
 void LimitSequelEyeSize(unsigned& width, unsigned& height) noexcept {

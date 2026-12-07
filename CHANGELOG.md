@@ -10,6 +10,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 - **Optional downloads are pinned to your release.** MEVR Setup (and the copy in the game's ASI folder) now downloads DLSS,
   Enhanced squadmates and the voice model only as the exact files your MEVR release names, checked against their size and
   SHA-256, without asking GitHub which files are newest. The install record lists which add-on files are installed.
+- **A render resolution slider.** Display > Render resolution is now a slider from 50% to 120% of your headset's own eye
+  size, in steps of 5%, on all three games. Quality, Balanced and Performance still pick 100%, 85% and 75%; any other
+  value shows as Custom. Mass Effect 2 and 3's **Maximum resolution per eye** row and its 3200-pixel ceiling are gone.
+  Restart the game after moving the slider.
 
 ## 0.5.2 (2026-12-06)
 

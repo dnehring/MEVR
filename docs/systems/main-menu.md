@@ -40,7 +40,9 @@ The player's menu: the glass board in RmlUi, in the host. Moved verbatim from CL
   (Halcyon's settings in sub-tabs). Every row drives a real setting (`plugin/MainMenuSettings`: our
   `LE1MEVR.ini` key by key, Halcyon's live config saved with its own `SaveProfile` when the menu closes;
   never a reset written over a profile; Comfort's turning, vignette and walking rows since 2026-10-23,
-  research/31; Display's render resolution offers the headset's own eye size, × 0.85 and × 0.75 of it (Halcyon's
+  research/31; Display's render resolution is a slider, 50% to 120% of the headset's own eye size in steps of 5 (since
+  2026-12-06, the owner: in place of the Headset / × 0.85 / × 0.75 chips and the sequels' 3200 px cap, so Custom can be any
+  size; applied once the slider rests, from the next launch; keys `headset`, `headset<percent>`) (Halcyon's
   ladder in Advanced > Performance since 2026-11-06; its Experiments group since 2026-12-06: the right eye's edge
   `[Performance] otherEyeWedge` Off/Forced/Tested, the view shape `oneDrawWindow` Own/Shared, both ME1 only, and the frame
   wait `earlyFrameWait` Auto/Early/Late on every game, each taken live, no mode sets them; research/111 issue 7), and the Upscale row is `[Upscale] method`, since 2026-10-23,

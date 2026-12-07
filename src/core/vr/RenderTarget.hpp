@@ -20,7 +20,10 @@ namespace mevr::vr::render_target {
 
 using Size = menu_settings::Size;
 
-inline constexpr unsigned kMaxEyeDimension = 3200;
+// The sequels' per-eye safety limit: D3D11's largest texture side (D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION). 0.5.2's 3200 px
+// ceiling and its menu row ([Display] maxEyeDimension) are gone (the owner, 2026-12-06: the resolution slider replaces
+// them and the ceiling is disregarded); the renderers' seams keep this bound, which only a size D3D would refuse reaches.
+inline constexpr unsigned kMaxEyeDimension = 16384;
 
 inline unsigned EyeDimensionLimit(unsigned requested) {
     return requested >= 1024 && requested <= kMaxEyeDimension ? requested / 8 * 8 : kMaxEyeDimension;
@@ -48,8 +51,8 @@ struct Shape {
 
 // The nearest multiple of `multiple` (at least one multiple).
 int RoundToMultiple(float value, int multiple);
-// A headset chip ("headset", "headset85", "headset75": menu_settings::HeadsetChoices) at that shape; {0, 0} for an unknown
-// key or no recommendation yet.
+// A headset key (the slider's: "headset", "headset85", ... menu_settings::HeadsetScale) at that shape; {0, 0} for an
+// unknown key or no recommendation yet.
 Size HeadsetSize(Shape shape, std::string_view key, int recommendedWidth, int recommendedHeight);
 // Game render size for an SR preset relative to the player's full-resolution baseline.
 Size DlssInputSize(Shape shape, std::string_view key, Size base);
@@ -62,10 +65,10 @@ inline Size DlssOutputSize(Shape shape, int recommendedWidth, int recommendedHei
     if (shape.minAspect > 0) height = std::min(height, static_cast<int>(width / shape.minAspect));
     return {width, height / m * m};
 }
-// The chip a target shows as selected (a headset chip only: the sequels have no ladder), else "".
+// The slider step a target is (the sequels have no ladder), else "".
 std::string ResolutionChoice(Shape shape, int width, int height, int recommendedWidth, int recommendedHeight);
-// The headset row's line, as menu_settings::HeadsetSizesText, with this shape's sizes.
-std::string HeadsetSizesText(Shape shape, int recommendedWidth, int recommendedHeight, unsigned limit = 0);
+// The row's line, as menu_settings::HeadsetSizesText, with this shape's size at 100%.
+std::string HeadsetSizesText(Shape shape, int recommendedWidth, int recommendedHeight);
 // The first VR start: 0.85 of the eye at this shape (FSR, on by default, scales it up to the eye), once (`alreadySet`: done
 // before); {0, 0} when there is nothing to do (done, no recommendation yet, or the target is that size already). No setup's
 // stand-in to wait for: the sequels' renderer ships a fixed size (ME2 4096x2304, ME3 3072x2216) that this replaces from the

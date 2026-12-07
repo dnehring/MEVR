@@ -2,6 +2,7 @@
 #include "core/vr/PerformanceModes.hpp"
 
 #include "core/Ini.hpp"
+#include "core/vr/MenuSettings.hpp"  // HeadsetScale: the resolution slider's keys
 
 #include <algorithm>
 #include <array>
@@ -36,15 +37,13 @@ bool IsFsr(std::string_view method) {
     return m == "fsr" || m == "fsr1" || m == "easu" || m == "on" || m == "1";
 }
 
-char const* ResolutionName(std::string_view chip) {
-    if (chip == "headset") {
+std::string ResolutionName(std::string_view key) {
+    float const scale = menu_settings::HeadsetScale(key);
+    if (scale == 1.0f) {
         return "the headset's full size";
     }
-    if (chip == "headset85") {
-        return "Headset \xC3\x97 0.85";
-    }
-    if (chip == "headset75") {
-        return "Headset \xC3\x97 0.75";
+    if (scale > 0.0f) {
+        return std::format("{:.0f}% of the headset's size", scale * 100.0f);
     }
     return "a fixed size";
 }

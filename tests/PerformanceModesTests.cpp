@@ -146,7 +146,11 @@ void TestCustom() {
     pm::Levers small = pm::Find("balanced")->levers;
     small.resolution = "headset75";
     CHECK(std::string_view(pm::Nearest(small).key) == "balanced");
-    CHECK(pm::Description(small) == "Your own mix: Balanced with render size Headset \xC3\x97 0.75");
+    CHECK(pm::Description(small) == "Your own mix: Balanced with render size 75% of the headset's size");
+    // Any slider step is a size of its own: Custom, named by its percent.
+    small.resolution = "headset110";
+    CHECK(pm::ModeFor(small) == "custom");
+    CHECK(pm::Description(small) == "Your own mix: Balanced with render size 110% of the headset's size");
     // Within the menu's 5% step the grass is the same; a hair off it isn't Custom.
     pm::Levers close = pm::Find("balanced")->levers;
     close.foliage = 0.51f;

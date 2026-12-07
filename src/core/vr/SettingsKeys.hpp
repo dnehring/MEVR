@@ -140,7 +140,7 @@ inline char const* PerGame(std::string_view section, std::string_view key, std::
     if (Same(section, "Debug")) {
         return "a development switch, for the game a tool runs";
     }
-    if (Same(section, "Display") && (Same(key, "eyeSizeSet") || Same(key, "maxEyeDimension"))) {
+    if (Same(section, "Display") && Same(key, "eyeSizeSet")) {
         return "the render size's first-start marker: each game sizes its own render";
     }
     if (Same(section, "Menu") && Same(key, "controlsShown")) {

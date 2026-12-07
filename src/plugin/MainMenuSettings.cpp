@@ -81,6 +81,7 @@ namespace cv = vr::colour;
 
 constexpr std::uint64_t kSliderRestMs = 300;    // a slider's value is written once it has rested this long
 constexpr std::uint64_t kColourRestMs = 400;
+constexpr std::uint64_t kResolutionRestMs = 600;  // the render resolution slider: one write once the drag has settled
 constexpr std::uint64_t kHalcyonRestMs = 2000;  // Halcyon's profile saved this long after the last change
 constexpr std::uint64_t kResetArmMs = 4000;
 constexpr float kCineDepthFull = 0.010f;          // [Cinematics] depth at the menu's 100% (core/vr/CineScreen's default; 150% is
@@ -359,10 +360,7 @@ void Settings::Read(menu::Values& v) {
             : session.producedEyes ? "Last DLSS gameplay output: " + describe(session.mode, session.quality)
             : "This session: " + describe(session.mode, session.quality) + " selected. Waiting for a reconstructed gameplay frame.";
         v.texts["dlss_next"] = "After restart: " + describe(nextMode, nextQuality) + " at " + ms::SizeText(width, height);
-        ms::Size base{baseW, baseH};
-#if !defined(MEVR_MENU_LE1)
-        base = rt::LimitEyeSize(base, static_cast<unsigned>(std::atoi(ini.Text("Display", "maxEyeDimension", "3200").c_str())));
-#endif
+        ms::Size const base{baseW, baseH};
         v.texts["dlss_base"] = nextMode && hasBase ? "Full-resolution target " + ms::SizeText(base.width, base.height) + " per eye" : "";
     };
 #endif
@@ -613,6 +611,15 @@ void Settings::Read(menu::Values& v) {
 #endif
     v.texts["quality"] = ms::ResolutionChoice(c.sfr2ResX, c.sfr2ResY, recommendedW, recommendedH);
     v.texts["quality_text"] = ms::SizeText(c.sfr2ResX, c.sfr2ResY);
+    v.numbers["res_scale"] = ms::HeadsetPercent(v.texts["quality"], c.sfr2ResX, recommendedW);
+    if (resPending_ > 0.0f) {
+        // The slider moved and hasn't rested yet (Flush applies it): show where it is, not the file.
+        std::string const key = ms::HeadsetKey(resPending_);
+        ms::Size const size = ms::HeadsetSize(key, recommendedW, recommendedH);
+        v.texts["quality"] = key;
+        v.numbers["res_scale"] = resPending_;
+        if (size.width > 0) v.texts["quality_text"] = ms::SizeText(size.width, size.height);
+    }
     v.texts["quality_note"] = noSave_ ? "not saved: the VR settings were reset this session (Advanced > Profiles > Save keeps it)"
                                       : "applies after a restart";
     flag("headset_known", recommendedW > 0 && recommendedH > 0);
@@ -659,35 +666,41 @@ void Settings::Read(menu::Values& v) {
     {
         namespace pm = vr::perf_modes;
         renderer::RenderTarget const target = renderer::GetRenderTarget();
-        unsigned const limit =
-            rt::EyeDimensionLimit(static_cast<unsigned>(std::atoi(ini.Text("Display", "maxEyeDimension", "3200").c_str())));
-        v.texts["max_eye_dimension"] = std::to_string(limit);
-        v.texts["max_eye_note"] = limit == MevrSeams::SequelEyeDimensionLimit()
-            ? "" : std::format("Restart to apply. Current limit is {} px.", MevrSeams::SequelEyeDimensionLimit());
-        ms::Size const limited = rt::LimitEyeSize({target.width, target.height}, limit);
 #if defined(MEVR_STEREO_NGX)
         readDlss(target.settable && target.dlssStereo && target.recommendedWidth > 0 && target.recommendedHeight > 0,
-            limited.width, limited.height, target.liveWidth, target.liveHeight);
+            target.width, target.height, target.liveWidth, target.liveHeight);
 #endif
         rt::Shape const shape{target.multiple, target.minAspect};
+        // The slider's size: the target, or with DLSS on the full-size target DLSS scales from (dlssBase).
+        int sliderH = target.height;
         v.texts["quality"] = rt::ResolutionChoice(shape, target.width, target.height, target.recommendedWidth,
             target.recommendedHeight);
 #if defined(MEVR_STEREO_NGX)
         if (v.Text("dlss_mode") != "0" && !v.Text("dlss_base").empty()) {
+            sliderH = std::atoi(ini.Text("Stereo", "dlssBaseHeight", "0").c_str());
             v.texts["quality"] = rt::ResolutionChoice(shape,
-                std::atoi(ini.Text("Stereo", "dlssBaseWidth", "0").c_str()),
-                std::atoi(ini.Text("Stereo", "dlssBaseHeight", "0").c_str()),
+                std::atoi(ini.Text("Stereo", "dlssBaseWidth", "0").c_str()), sliderH,
                 target.recommendedWidth, target.recommendedHeight);
         }
 #endif
-        v.texts["quality_text"] = limited.width > 0 && limited.height > 0 ? ms::SizeText(limited.width, limited.height)
-                                                                         : std::string("the game's own size");
+        // By height: ME2 widens a narrow eye to 16:9 (rt::Shape minAspect), so its width says less of the step.
+        v.numbers["res_scale"] = ms::HeadsetPercent(v.texts["quality"], sliderH, target.recommendedHeight);
+        v.texts["quality_text"] = target.width > 0 && target.height > 0 ? ms::SizeText(target.width, target.height)
+                                                                       : std::string("the game's own size");
+        if (resPending_ > 0.0f) {
+            // The slider moved and hasn't rested yet (Flush applies it): show where it is, not the file.
+            std::string const key = ms::HeadsetKey(resPending_);
+            ms::Size const size = rt::HeadsetSize(shape, key, target.recommendedWidth, target.recommendedHeight);
+            v.texts["quality"] = key;
+            v.numbers["res_scale"] = resPending_;
+            if (size.width > 0) v.texts["quality_text"] = ms::SizeText(size.width, size.height);
+        }
         bool const pendingSize = target.liveWidth > 0 && (target.liveWidth != target.width || target.liveHeight != target.height);
         v.texts["quality_note"] = pendingSize ? std::format("applies after a restart (now rendering {})",
                                                     ms::SizeText(target.liveWidth, target.liveHeight))
                                               : std::string("applies after a restart");
         flag("headset_known", target.recommendedWidth > 0 && target.recommendedHeight > 0);
-        v.texts["headset_text"] = rt::HeadsetSizesText(shape, target.recommendedWidth, target.recommendedHeight, limit);
+        v.texts["headset_text"] = rt::HeadsetSizesText(shape, target.recommendedWidth, target.recommendedHeight);
         pm::Levers const levers = pm::Current(
             [&](std::string_view section, std::string_view key) { return ini.Get(std::string(section).c_str(), std::string(key).c_str()); },
             v.texts["quality"]);
@@ -996,6 +1009,18 @@ void Settings::Flush(bool all) {
     if (halcyonDirty_ && (all || now - halcyonChangedMs_ >= kHalcyonRestMs)) {
         SaveHalcyon(all ? "the menu closed" : "settled");
     }
+    if (resPending_ > 0.0f && (all || now - resChangedMs_ >= kResolutionRestMs)) {
+        std::string const key = ms::HeadsetKey(resPending_);
+        resPending_ = 0.0f;  // first: SetResolution may flush again
+        SetResolution(key);
+    }
+}
+
+void Settings::ResolutionMoved(float percent) {
+    // The Render resolution slider: applied once it rests (SetResolution writes the renderer's size and GamerSettings.ini, and
+    // the target counts only from the next launch), not at every step a drag passes.
+    resPending_ = std::clamp(percent, static_cast<float>(ms::kHeadsetPercentMin), static_cast<float>(ms::kHeadsetPercentMax));
+    resChangedMs_ = Now();
 }
 
 void Settings::HalcyonChanged(bool saveNow) {
@@ -1031,15 +1056,13 @@ bool Settings::SetDlssResolution(std::string_view preset, std::string_view choic
     namespace sf = vr::settings_file;
     auto const& path = mevr::host::SettingsPath();
     auto const target = renderer::GetRenderTarget();
-    unsigned const limit = sf::Int(L"Display", L"maxEyeDimension", rt::kMaxEyeDimension, path.c_str());
     rt::Shape const shape{target.multiple, target.minAspect};
     int const mode = sf::Int(L"Stereo", L"dlssSr", 0, path.c_str());
     ms::Size const saved{
         static_cast<int>(sf::Int(L"Stereo", L"dlssBaseWidth", 0, path.c_str())),
         static_cast<int>(sf::Int(L"Stereo", L"dlssBaseHeight", 0, path.c_str()))};
     if (preset.empty()) {
-        auto const limited = rt::LimitEyeSize(saved, limit);
-        return !mode || !limited.width || !limited.height || renderer::SetRenderTarget(limited.width, limited.height);
+        return !mode || !saved.width || !saved.height || renderer::SetRenderTarget(saved.width, saved.height);
     }
     ms::Size base = target.width > 0 && target.height > 0 ? ms::Size{target.width, target.height}
                                                          : ms::Size{target.liveWidth, target.liveHeight};
@@ -1053,7 +1076,7 @@ bool Settings::SetDlssResolution(std::string_view preset, std::string_view choic
             base = rt::DlssOutputSize(shape, target.recommendedWidth, target.recommendedHeight);
         }
     }
-    ms::Size const input = rt::DlssInputSize(shape, preset, rt::LimitEyeSize(base, limit));
+    ms::Size const input = rt::DlssInputSize(shape, preset, base);
     if (!input.width || !input.height ||
         (input != ms::Size{target.width, target.height} && !renderer::SetRenderTarget(input.width, input.height))) return false;
     Put("Stereo", "dlssBaseWidth", std::to_string(base.width), false);
@@ -1080,10 +1103,8 @@ bool Settings::SetResolution(std::string const& choice) {
         return sized;
     }
 #endif
-    unsigned const limit = vr::settings_file::Int(L"Display", L"maxEyeDimension", rt::kMaxEyeDimension,
-                                                  mevr::host::SettingsPath().c_str());
-    ms::Size const size = rt::LimitEyeSize(rt::HeadsetSize({target.multiple, target.minAspect}, choice,
-        target.recommendedWidth, target.recommendedHeight), limit);
+    ms::Size const size = rt::HeadsetSize({target.multiple, target.minAspect}, choice, target.recommendedWidth,
+        target.recommendedHeight);
     if (size.width <= 0) {
         log::Warn("main menu: render resolution {}: no size for it (the headset's isn't known before VR starts)", choice);
         return false;
@@ -1473,18 +1494,8 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         }
         renderer::SetMenuRows(rows);
         HalcyonChanged(false);  // saved 2 s after the last change, and when the menu closes
-    } else if (key == "max_eye_dimension") {
-        auto const& limit = v.Text(key);
-        if (limit != "2400" && limit != "2800" && limit != "3200") return;
-        Put("Display", "maxEyeDimension", limit, true);
-#if defined(MEVR_STEREO_NGX)
-        if (v.Text("dlss_mode") != "0") {
-            int const tier = std::clamp(std::atoi(v.Text("dlss_quality").c_str()), 0, 3);
-            if (SetDlssResolution(kDlssSizes[tier])) Flush(true);
-        }
-#endif
-    } else if (key == "quality") {
-        SetResolution(v.Text("quality"));
+    } else if (key == "res_scale") {
+        ResolutionMoved(v.Number(key));
     } else if (key == "perf_mode") {
         // A mode's bundle over the sequels' levers (research/60 "The sequels' modes"): the live ones key by key (never the cull or the
         // dynamic shadows: vr::perf_modes::kSequelLevers), then its render size as the row above sets one.
@@ -1493,6 +1504,7 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
             for (pm::Edit const& edit : pm::Edits(mode->levers, pm::kSequelLevers)) {
                 Put(edit.section.c_str(), edit.key.c_str(), edit.value, true);
             }
+            resPending_ = 0.0f;  // the mode's size wins over a slider move that hasn't rested yet
             bool const sized = SetResolution(mode->levers.resolution);
             std::string const against = pm::Differences(mode->levers, pm::Find(pm::kDefault)->levers, pm::kSequelLevers);
             log::Info("main menu: performance mode {}{}{}", mode->key, against.empty() ? std::string() : ": " + against + " (against Balanced)",
@@ -1516,8 +1528,8 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
             c.moveFollowsHead = !body;
             HalcyonChanged(false);
         }
-    } else if (key == "quality") {
-        SetResolution(v.Text("quality"));
+    } else if (key == "res_scale") {
+        ResolutionMoved(v.Number(key));
     } else if (key == "perf_mode") {
         // A mode's bundle (research/60): its live levers key by key, then its render resolution as the row above sets one. The
         // Custom chip only shows; it sets nothing.
@@ -1527,6 +1539,7 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
                 Put(edit.section.c_str(), edit.key.c_str(), edit.value, true);
             }
             ClearCullTenths();
+            resPending_ = 0.0f;  // the mode's size wins over a slider move that hasn't rested yet
             bool const sized = SetResolution(mode->levers.resolution);
             std::string const against = pm::Differences(mode->levers, pm::Find(pm::kDefault)->levers);
             log::Info("main menu: performance mode {}{}{}", mode->key, against.empty() ? std::string() : ": " + against + " (against Balanced)",
@@ -2046,8 +2059,8 @@ void FirstStartEyeSize() {
     if (already) {
         return;
     }
-    ms::Size const size = rt::LimitEyeSize(rt::FirstStartSize({target.multiple, target.minAspect}, already,
-        {target.width, target.height}, target.recommendedWidth, target.recommendedHeight), MevrSeams::SequelEyeDimensionLimit());
+    ms::Size const size = rt::FirstStartSize({target.multiple, target.minAspect}, already,
+        {target.width, target.height}, target.recommendedWidth, target.recommendedHeight);
     if (size.width > 0) {
         bool const ok = renderer::SetRenderTarget(size.width, size.height);
         log::Info("first VR start: the render resolution is now 0.85 of your headset's eye size ({}x{}), {}x{} at this game's "

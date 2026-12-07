@@ -63,7 +63,7 @@ How each eye is rendered and what is done to its image before it is submitted. M
 - LE1 eye upscale ([research/32](../../research/32-ue3-vr-performance.md), `[Upscale]` in `ASI\LE1MEVR.ini`, `method = fsr` by default
   since 2026-11-05 with the render target at 0.85 of the eye; before that off by
   default): with `method = fsr` and the stereo target below the headset's eye size (`tools/vr-game-settings.ps1
-  -Scale 0.75`, or the main menu's Display > Headset × 0.75 / × 0.85 and Upscale > FSR), Halcyon's eye blit scales each 8-bit eye up with FSR 1 (EASU into an intermediate, RCAS into the
+  -Scale 0.75`, or the main menu's Display > Render resolution below 100% and Upscale > FSR), Halcyon's eye blit scales each 8-bit eye up with FSR 1 (EASU into an intermediate, RCAS into the
   eye, the colour correction at the end; `sharpness` 0..1, 0.5 by default since 2026-11-23, `denoise` RCAS's own option, both rows
   in Advanced > Performance: research/87) instead of its bilinear fill: seam `[MEVR] upscale` in
   `BlitTextureToEyeWithFill`, `MevrBridge::EyeUpscale` in `plugin/Upscale`, the math and shader text in

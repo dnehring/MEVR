@@ -43,21 +43,19 @@ Size HeadsetSize(Shape shape, std::string_view key, int recommendedWidth, int re
     if (key.starts_with("dlss-")) {
         return DlssInputSize(shape, key, DlssOutputSize(shape, recommendedWidth, recommendedHeight));
     }
-    for (ms::HeadsetChoice const& choice : ms::HeadsetChoices()) {
-        if (key != choice.key) {
-            continue;
-        }
-        float const w = static_cast<float>(recommendedWidth) * choice.scale;
-        float const h = static_cast<float>(recommendedHeight) * choice.scale;
-        int const height = RoundToMultiple(h, shape.multiple);
-        if (shape.minAspect > 0.0f && w < h * shape.minAspect) {
-            // Narrower than the engine draws its frame: widened to that shape at the chip's height (no axis below the chip).
-            int const width = RoundToMultiple(static_cast<float>(height) * shape.minAspect, shape.multiple);
-            return {std::max(width, RoundToMultiple(w, shape.multiple)), height};
-        }
-        return {RoundToMultiple(w, shape.multiple), height};
+    float const scale = ms::HeadsetScale(key);
+    if (scale <= 0.0f) {
+        return {};
     }
-    return {};
+    float const w = static_cast<float>(recommendedWidth) * scale;
+    float const h = static_cast<float>(recommendedHeight) * scale;
+    int const height = RoundToMultiple(h, shape.multiple);
+    if (shape.minAspect > 0.0f && w < h * shape.minAspect) {
+        // Narrower than the engine draws its frame: widened to that shape at the step's height (no axis below the step).
+        int const width = RoundToMultiple(static_cast<float>(height) * shape.minAspect, shape.multiple);
+        return {std::max(width, RoundToMultiple(w, shape.multiple)), height};
+    }
+    return {RoundToMultiple(w, shape.multiple), height};
 }
 
 std::string ResolutionChoice(Shape shape, int width, int height, int recommendedWidth, int recommendedHeight) {
@@ -70,19 +68,12 @@ std::string ResolutionChoice(Shape shape, int width, int height, int recommended
     return "";
 }
 
-std::string HeadsetSizesText(Shape shape, int recommendedWidth, int recommendedHeight, unsigned limit) {
+std::string HeadsetSizesText(Shape shape, int recommendedWidth, int recommendedHeight) {
     if (recommendedWidth <= 0 || recommendedHeight <= 0) {
         return "Your headset's own eye size, known once VR starts";
     }
-    auto const getSize = [&](std::string_view choice) {
-        Size const size = HeadsetSize(shape, choice, recommendedWidth, recommendedHeight);
-        return limit ? LimitEyeSize(size, limit) : size;
-    };
-    Size const full = getSize("headset");
-    Size const s85 = getSize("headset85");
-    Size const s75 = getSize("headset75");
-    return std::format("Headset {} \xC2\xB7 \xC3\x97 0.85: {} \xC2\xB7 \xC3\x97 0.75: {}", ms::SizeText(full.width, full.height),
-        ms::SizeText(s85.width, s85.height), ms::SizeText(s75.width, s75.height));
+    Size const full = HeadsetSize(shape, "headset", recommendedWidth, recommendedHeight);
+    return std::format("100% is your headset's own eye size, {}", ms::SizeText(full.width, full.height));
 }
 
 Size FirstStartSize(Shape shape, bool alreadySet, Size current, int recommendedWidth, int recommendedHeight) {

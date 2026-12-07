@@ -1070,6 +1070,11 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   the HUD panel; the Saren fight's timer still where it was. (research/53 section 5.1, the 2026-11-12 report)
 
 ## 6. Picture and performance (session: VR performance optimization)
+- [ ] The Render resolution slider (all three games, 2026-12-06, research/60 "The resolution slider"): Display > Render
+  resolution drags 50% to 120%; the target line follows while dragging, the Performance row shows Custom off 100/85/75 and
+  the mode's name on them; after a restart the game renders the size the row said (the renderer's log `recommended eye
+  image` and the target). On ME2/ME3 with DLSS on, the slider moves the full-resolution target and the preset's input follows.
+  110% or 120% on ME2: no "VR paused ... per-eye limit" line any more.
 - [ ] The right edge when turning right (ME1, 2026-12-01, research/37 "The other eye's wedge", `[Performance] otherEyeWedge`):
   on the Normandy and in Eden Prime, turn the head right at a normal pace: walls, crates and people at the right edge of the
   right eye appear with the rest of the view, not a beat later; the levers line counts `the other eye's wedge`.

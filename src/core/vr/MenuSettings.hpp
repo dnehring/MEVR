@@ -91,13 +91,28 @@ std::string QualityText(int width);
 std::string SizeText(int width, int height);
 
 // ---- Headset-sized targets (the runtime's recommended eye size; research/32) ----------------------------------
-// The Render resolution row's first chips: the headset's own eye size (xrEnumerateViewConfigurationViews'
-// recommendedImageRect, exactly), and 0.85 / 0.75 of it rounded to even, the sizes the FSR 1 upscale wants.
+// The Render resolution slider (the owner, 2026-12-06: a slider in place of the three chips, so Custom means something):
+// a percentage of the headset's own eye size (xrEnumerateViewConfigurationViews' recommendedImageRect, exactly at 100%),
+// 50% to 120% in steps of 5, each side rounded to even (the FSR 1 upscale scales a smaller one up to the eye). Its key is
+// "headset" at 100% and "headset<percent>" otherwise ("headset85", "headset75": the Balanced and Performance modes' sizes,
+// the former chips' keys).
+inline constexpr int kHeadsetPercentMin = 50;
+inline constexpr int kHeadsetPercentMax = 120;
+inline constexpr int kHeadsetPercentStep = 5;
 struct HeadsetChoice {
-    char const* key;    // "headset", "headset85", "headset75"
-    float scale;        // 1, 0.85, 0.75
+    std::string key;    // "headset", "headset85", ...
+    float scale;        // 1, 0.85, ...
 };
+// Every slider step, 100% first (it wins a tie).
 std::vector<HeadsetChoice> const& HeadsetChoices();
+// A key's scale (1 for "headset", 0.85 for "headset85", any whole percent in the slider's range); 0 for any other key.
+float HeadsetScale(std::string_view key);
+// The key of a slider value (snapped to its step and range).
+std::string HeadsetKey(float percent);
+// The slider's value for a target: its key's percent when it is one, else the step nearest the target's side against the
+// same side of the recommendation (a size no step makes: an older chip, a ladder tier, a hand-written file; ME1 compares
+// widths, the sequels heights); 100 before the headset's size is known.
+float HeadsetPercent(std::string_view key, int side, int recommendedSide);
 struct Size {
     int width = 0;
     int height = 0;
@@ -105,14 +120,14 @@ struct Size {
 };
 // The nearest even number (at least 2).
 int RoundEven(float value);
-// What a headset chip means for this recommendation; {0, 0} for an unknown key or no recommendation yet.
+// What a headset key means for this recommendation; {0, 0} for an unknown key or no recommendation yet.
 Size HeadsetSize(std::string_view key, int recommendedWidth, int recommendedHeight);
-// The chip the current target (Halcyon's sfr2ResX/Y) shows as selected: a headset chip when the target is
-// exactly its size (the headset chips win a tie with the ladder), a ladder tier when the width is the tier's,
-// otherwise "" (a size the file holds that no chip makes: none selected).
+// The key the current target (Halcyon's sfr2ResX/Y) is: a slider step's when the target is exactly its size (the steps
+// win a tie with the ladder), a ladder tier when the width is the tier's, otherwise "" (a size the file holds that no step
+// makes: the Performance row reads Custom).
 std::string ResolutionChoice(int resX, int resY, int recommendedWidth, int recommendedHeight);
-// The headset row's description: "Headset 2824 × 2880 · × 0.85: 2400 × 2448 · × 0.75: 2118 × 2160", or a note
-// that the size is known once VR starts.
+// The row's description: "100% is your headset's own eye size, 2824 × 2880", or a note that the size is known once VR
+// starts.
 std::string HeadsetSizesText(int recommendedWidth, int recommendedHeight);
 // For Automatic, MEVR Setup leaves a low render size as a stand-in before the first VR start, when
 // it can't learn the headset's own eye size (`wanted`, its manifest's eyeSizeAtFirstStart). Once the runtime recommends

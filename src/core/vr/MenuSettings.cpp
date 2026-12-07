@@ -244,8 +244,7 @@ std::vector<Field> const& Schema() {
         {"quality", Type::Choice, 0, "performance"},
         {"quality_text", Type::Text, 0, "3072 \xC3\x97 3188"},
         {"quality_note", Type::Text, 0, "applies after a restart"},
-        {"max_eye_dimension", Type::Choice, 0, "3200"},
-        {"max_eye_note", Type::Text, 0, ""},
+        {"res_scale", Type::Number, 85, "", kHeadsetPercentMin, kHeadsetPercentMax, F::Percent},  // of the headset's eye size
         {"headset_known", Type::Flag, 0},
         {"headset_text", Type::Text, 0, "Your headset's own eye size, known once VR starts"},
         {"upscale", Type::Choice, 0, "fsr"},  // FSR 1 by default (2026-11-05): it acts only when the target is below the eye
@@ -502,8 +501,56 @@ std::string SizeText(int width, int height) {
 }
 
 std::vector<HeadsetChoice> const& HeadsetChoices() {
-    static std::vector<HeadsetChoice> const choices = {{"headset", 1.0f}, {"headset85", 0.85f}, {"headset75", 0.75f}};
+    static std::vector<HeadsetChoice> const choices = [] {
+        std::vector<HeadsetChoice> out{{"headset", 1.0f}};
+        for (int p = kHeadsetPercentMin; p <= kHeadsetPercentMax; p += kHeadsetPercentStep) {
+            if (p != 100) {
+                out.push_back({std::format("headset{}", p), static_cast<float>(p) / 100.0f});
+            }
+        }
+        return out;
+    }();
     return choices;
+}
+
+float HeadsetScale(std::string_view key) {
+    if (key == "headset") {
+        return 1.0f;
+    }
+    if (!key.starts_with("headset") || key.size() < 9 || key.size() > 10) {
+        return 0.0f;
+    }
+    int percent = 0;
+    for (char const ch : key.substr(7)) {
+        if (ch < '0' || ch > '9') {
+            return 0.0f;
+        }
+        percent = percent * 10 + (ch - '0');
+    }
+    if (percent < kHeadsetPercentMin || percent > kHeadsetPercentMax || percent == 100) {
+        return 0.0f;
+    }
+    return static_cast<float>(percent) / 100.0f;
+}
+
+std::string HeadsetKey(float percent) {
+    if (!std::isfinite(percent)) {
+        percent = 100.0f;
+    }
+    float const clamped = std::clamp(percent, static_cast<float>(kHeadsetPercentMin), static_cast<float>(kHeadsetPercentMax));
+    int const p = kHeadsetPercentStep * static_cast<int>(std::lround(clamped / kHeadsetPercentStep));
+    return p == 100 ? std::string("headset") : std::format("headset{}", p);
+}
+
+float HeadsetPercent(std::string_view key, int side, int recommendedSide) {
+    if (float const scale = HeadsetScale(key); scale > 0.0f) {
+        return std::round(scale * 100.0f);
+    }
+    if (side <= 0 || recommendedSide <= 0) {
+        return 100.0f;
+    }
+    std::string const nearest = HeadsetKey(100.0f * static_cast<float>(side) / static_cast<float>(recommendedSide));
+    return std::round(HeadsetScale(nearest) * 100.0f);
 }
 
 int RoundEven(float value) {
@@ -524,16 +571,14 @@ Size HeadsetSize(std::string_view key, int recommendedWidth, int recommendedHeig
     if (divisor > 0.0f) {
         return {RoundEven(recommendedWidth / divisor), RoundEven(recommendedHeight / divisor)};
     }
-    for (HeadsetChoice const& choice : HeadsetChoices()) {
-        if (key == choice.key) {
-            if (choice.scale == 1.0f) {
-                return {recommendedWidth, recommendedHeight};  // the runtime's size exactly, even or not
-            }
-            return {RoundEven(static_cast<float>(recommendedWidth) * choice.scale),
-                RoundEven(static_cast<float>(recommendedHeight) * choice.scale)};
-        }
+    float const scale = HeadsetScale(key);
+    if (scale <= 0.0f) {
+        return {};
     }
-    return {};
+    if (scale == 1.0f) {
+        return {recommendedWidth, recommendedHeight};  // the runtime's size exactly, even or not
+    }
+    return {RoundEven(static_cast<float>(recommendedWidth) * scale), RoundEven(static_cast<float>(recommendedHeight) * scale)};
 }
 
 std::string ResolutionChoice(int resX, int resY, int recommendedWidth, int recommendedHeight) {
@@ -568,11 +613,7 @@ std::string HeadsetSizesText(int recommendedWidth, int recommendedHeight) {
     if (recommendedWidth <= 0 || recommendedHeight <= 0) {
         return "Your headset's own eye size, known once VR starts";
     }
-    Size const full = HeadsetSize("headset", recommendedWidth, recommendedHeight);
-    Size const s85 = HeadsetSize("headset85", recommendedWidth, recommendedHeight);
-    Size const s75 = HeadsetSize("headset75", recommendedWidth, recommendedHeight);
-    return std::format("Headset {} \xC2\xB7 \xC3\x97 0.85: {} \xC2\xB7 \xC3\x97 0.75: {}", SizeText(full.width, full.height),
-        SizeText(s85.width, s85.height), SizeText(s75.width, s75.height));
+    return std::format("100% is your headset's own eye size, {}", SizeText(recommendedWidth, recommendedHeight));
 }
 
 std::string UpscaleChoice(std::string_view method) {

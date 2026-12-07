@@ -7,8 +7,9 @@ The performance modes, how frame time is measured, and the render levers. Moved 
 
 - LE1 performance modes ([research/60](../../research/60-performance-modes.md), 2026-11-06, the owner: "better performance modes in
   our settings"; `core/vr/PerformanceModes`, unit-tested; `plugin/MainMenuSettings`): Display's **Performance** row, Quality /
-  Balanced / Performance, each a bundle measured at Eden Prime's heavy cells: the render resolution chip (headset, × 0.85,
-  × 0.75; a restart applies it, the row's note says when one waits), `[Upscale] method`, `[Performance] minScreenRadiusPx`,
+  Balanced / Performance, each a bundle measured at Eden Prime's heavy cells: the render resolution (100%, 85%, 75% of the
+  headset's eye on the Render resolution slider, any other step reads Custom since 2026-12-06; a restart applies it, the
+  row's note says when one waits), `[Upscale] method`, `[Performance] minScreenRadiusPx`,
   `[SystemSettings] FoliageDrawRadiusMultiplier`, `DynamicShadows`, `AmbientOcclusion` (live within a second). **Balanced is
   the shipped defaults** (a fresh install reads as Balanced; keep the two in step when a default changes). Any bundled value
   set by hand shows **Custom** (a shown-only chip) with what differs from the nearest mode. Advanced > Performance has each
