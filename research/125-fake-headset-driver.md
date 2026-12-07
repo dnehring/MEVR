@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 125. Our own fake-headset driver: a test bed that holds 90 Hz with nobody at the desk (plan, 2026-12-07)
 
-Status: **plan, nothing built**. Asked for by the owner on 2026-12-07 after the 31 fps run of research/124 ("31 frames a
-second is nowhere close to sufficient ... we need a better system of testing this"). Written so another session can build
-it from this page.
+Status: **built (steps 1-7), gate A passed, gate B passed within the period and failed past it; gate C not run** (section 7).
+Asked for by the owner on 2026-12-07 after the 31 fps run of research/124 ("31 frames a second is nowhere close to
+sufficient ... we need a better system of testing this"). Written so another session can build it from this page.
 
 ## 1. Why the present fake headset cannot answer timing questions
 
@@ -162,7 +162,67 @@ Each step ends in a check. SteamVR is restarted in steps 2 to 6 and 8: take the 
 | a SteamVR update changes the interface versions | `implements interfaces` line changes | old versions stay supported for existing drivers; re-vendor the header when needed |
 | the fake driver left registered breaks the owner's real headset | SteamVR starts with no headset | `-Off` removes the registration and the forced driver; `fake-headset.ps1 -Status` prints both; the run lock's watchdog already calls the restore |
 
-## 6. Not in this plan
+## 7. Results (2026-12-07)
+
+Every run: `mevr-pace-probe` (`--cpu-ms`, `--gpu-ms`, `--seconds`), the run lock held for the minutes SteamVR ran, no game.
+Data in `%LOCALAPPDATA%\MEVR\pace-probe\<stamp>-<tag>\` (frames CSV, summary JSON, the driver's and SteamVR's logs,
+`nvidia-smi` beside it); never committed.
+
+**The probe's own lesson.** Its first GPU load (one long pixel-shader draw an eye, not flushed) stalled SteamVR on every
+driver for seconds, and its load controller compounded stale timestamp readings up to 388,711 iterations. The first null
+baseline was the probe's fault. Fixed before any number below: 48 scissored strips an eye, `Flush` before xrEndFrame, the
+controller scaled from the measured frame's own count (a step of 0.9-1.1, at most 50,000), the D3D11 device-removed reason
+in the result line. A load generator for a compositor must submit in small pieces, as a game does.
+
+**Step 2, the null driver (the "before")**, desk idle 13-16 minutes (`20261207-114955-null-fixedprobe`): 29.4 fps, interval
+median 34.0 ms (p99 35.5), 100% of frames over 1.5 periods, **xrWaitFrame 30.5 ms**, xrEndFrame 0.26 ms. The same with the
+monitor switched off by script and at 8 ms of GPU load. So the 31 fps state needs no game and no particular monitor state
+in this run: the desk idle is enough (the gotcha's trigger stays "nobody at the machine").
+
+**Steps 3-4, the driver.** `vrcompositor.txt`: `Headset is using driver direct mode`, `HMD driver recommended: 3400x3468
+90.0Hz`; the probe's system name `SteamVR/OpenXR : playstation_vr2` (so the mod classifies it as the real PS VR2). The
+sync texture: opened per present, keyed mutex `AcquireSync(0, 10)` / `ReleaseSync(0)`, as ALVR does. Vsync events are not
+needed (`vsyncEvents` false: SteamVR times its vsync from PostPresent's return); with them on nothing changed.
+
+**Gate A: passed** (monitor off, desk idle 17-27 minutes, `20261207-115341-gateA`):
+
+| load | frames | interval median / p99 | over 1.5 periods | driver timer error p99 | GPU clock |
+|---|---|---|---|---|---|
+| 3 ms GPU, 300 s | 26,997 | 11.10 / 11.52 ms | 0.0% | 0.001 ms | P0 193, P3 114, P5 5 samples, mean 1873 MHz |
+| 8 ms GPU, 300 s | 27,000 | 11.11 / 11.50 ms | 0.0% | 0.000 ms | P0 every sample, mean 2775 MHz |
+
+**Gate B: passed within the period, failed past it** (`20261207-120438-gateB`, 60 s each, 4 ms of GPU):
+
+| CPU work a frame | interval median (fps) | xrWaitFrame | xrEndFrame | period handed out |
+|---|---|---|---|---|
+| 4 ms | 11.11 ms (90.0) | 0.02 ms | 6.89 ms | 11.11 ms |
+| 9 ms | 11.10 ms (90.1) | 0.02 ms | 1.90 ms | 11.11 ms |
+| 11.5 ms | **22.22 ms (45.0)** | 0.02 ms | 10.53 ms | 22.22 ms |
+| 12 ms | **22.22 ms (45.0)** | 0.02 ms | 10.02 ms | 22.22 ms |
+| real PS VR2, 11.5 ms of work (2026-12-06) | 12.12 ms (82.5) | 0.02 ms | 0.27 ms | 11.11 ms |
+
+- xrWaitFrame returns at once and the period is 11.11 ms, as on the real headsets: the first two rows of the gate pass.
+- A frame over the period does not run free as on the PS VR2: SteamVR holds the app in **xrEndFrame** until the next
+  compositor slot and hands out a 22.22 ms period. Its log: about half the presents `Timed out` (no new frame), `0
+  reprojected`. In driver direct mode SteamVR does no reprojection, so a late frame waits for the next slot. The real
+  PS VR2 and the Beyond use SteamVR's own direct mode, whose asynchronous reprojection releases the app at once (0.27 ms)
+  and lets it run at its own rate (82.5 fps there, 60 fps on the Beyond).
+- Tried, no change: the driver's vsync events (`fake-headset.ps1 -VsyncEvents`; 45.0 fps at 11.5 ms). Motion smoothing is
+  off in this PC's SteamVR settings. A Quest through SteamVR (also driver direct mode) waited in xrEndFrame the same way
+  in its real capture (2.07 ms at 7.43 ms of work), so the fake is a faithful driver-direct headset.
+
+**Why gate C was not run.** research/124's suspect is that nothing paces a wired headset's render thread (xrWaitFrame
+returns at once, and on SteamVR's own direct mode so does xrEndFrame for a late frame). On this driver a late frame is held
+10 ms in xrEndFrame: the fake would pace the very thing under suspicion, so a "not reproduced" would say nothing. Within the
+period the fake matches (90 Hz, xrWaitFrame at once), so it is the 90 Hz test bed for any lane whose frames fit the period;
+ME2 on a wired headset does not fit (11.5 ms of render work on the PS VR2, 20-25 ms on the Beyond).
+
+What could close the gap, for the owner to choose: an OpenXR API layer in the probe's and the game's process that gives
+xrEndFrame back at once for a late frame (it changes what is under test: the layer, not SteamVR, then decides the pacing);
+gate C read only for per-frame quantities (draws, render-thread work) with the pacing marked unlike the real one; or
+real-headset minutes.
+
+## 8. Not in this plan
 
 - Our own OpenXR runtime: full control of timing, but then the thing under test is our model of SteamVR, not SteamVR.
 - `IVRVirtualDisplay` (the streamed path's other interface): no closer to a wired headset than driver direct mode.

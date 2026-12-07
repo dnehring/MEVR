@@ -2039,6 +2039,7 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/ColourStrip.cpp
         src/core/vr/FrameProbe.cpp
         src/core/vr/RecentFrames.cpp
+        src/core/vr/FakeHeadset.cpp
         src/core/vr/QuestPacing.cpp
         src/core/vr/GamePointer.cpp
         src/core/vr/Haptics.cpp
@@ -2530,6 +2531,37 @@ if (MEVR_BUILD_TESTS)
     target_link_libraries(mevr-swapchain-probe PRIVATE OpenXR::openxr_loader d3d11 dxgi)
     target_compile_definitions(mevr-swapchain-probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(mevr-swapchain-probe PRIVATE /W4 /WX /permissive- /utf-8)
+
+    # How an OpenXR runtime paces an app, with no game (tools/pace-probe, research/125): set CPU and GPU time a frame,
+    # xrWaitFrame/xrEndFrame and the interval timed; the fake headset's gates A and B.
+    add_executable(mevr-pace-probe tools/pace-probe/Main.cpp)
+    target_link_libraries(mevr-pace-probe PRIVATE OpenXR::openxr_loader d3d11 dxgi d3dcompiler)
+    target_compile_definitions(mevr-pace-probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(mevr-pace-probe PRIVATE /W4 /WX /permissive- /utf-8)
+
+    # Our SteamVR fake headset (tools/fake-headset-driver, research/125): driver direct mode with a clock for a vsync, so
+    # an unattended session holds 90 Hz. Built into <build>/mevrfake/ as a SteamVR driver folder (dev trees only, never
+    # packaged); tools/fake-headset.ps1 -Driver mevrfake copies and registers it.
+    add_library(mevr-fake-headset-driver SHARED
+        tools/fake-headset-driver/Driver.cpp
+        src/core/vr/FakeHeadset.cpp
+        src/core/Json.cpp
+    )
+    set_target_properties(mevr-fake-headset-driver PROPERTIES OUTPUT_NAME driver_mevrfake)
+    target_include_directories(mevr-fake-headset-driver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/third_party/openvr)
+    target_link_libraries(mevr-fake-headset-driver PRIVATE d3d11 dxgi)
+    target_compile_definitions(mevr-fake-headset-driver PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(mevr-fake-headset-driver PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
+    set(mevrfake_dir ${CMAKE_BINARY_DIR}/mevrfake)
+    # The driver folder, refreshed on every build of this target (a profile's edit alone relinks nothing).
+    add_custom_target(mevr-fake-headset
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${mevrfake_dir}/bin/win64 ${mevrfake_dir}/resources/settings ${mevrfake_dir}/resources/profiles
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:mevr-fake-headset-driver> ${mevrfake_dir}/bin/win64/
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/tools/fake-headset-driver/driver.vrdrivermanifest ${mevrfake_dir}/
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/tools/fake-headset-driver/resources/settings/default.vrsettings ${mevrfake_dir}/resources/settings/
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/tools/fake-headset-driver/profiles ${mevrfake_dir}/resources/profiles
+        VERBATIM)
+    add_dependencies(mevr-fake-headset mevr-fake-headset-driver)
 
     # Whether Virtual Desktop's LibOVR plays buffered haptics and honours a vibration's frequency (tools/vd-haptics-probe,
     # research/105): its public API only, with the headset connected through Virtual Desktop.

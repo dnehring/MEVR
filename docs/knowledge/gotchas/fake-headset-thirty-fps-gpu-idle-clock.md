@@ -6,7 +6,7 @@ tags: [fake-headset, steamvr, performance, test-loop, perf-probe]
 status: stable
 timestamp: 2026-11-28T12:30:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-28T12:30:00Z }
-bitten: [2026-11-09, 2026-11-13, 2026-11-28, 2026-12-06]
+bitten: [2026-11-09, 2026-11-13, 2026-11-28, 2026-12-06, 2026-12-07]
 ---
 
 # Symptom
@@ -36,10 +36,20 @@ nvidia-smi --query-gpu=clocks.gr,utilization.gpu,pstate --format=csv -l 2   # du
 
 A frame interval at 32-33 ms with the render work far under it, and P3 clocks, is this.
 
+Without a game (research/125 step 2): `tools\fake-headset.ps1 -On`, then `build\Release\mevr-pace-probe.exe --seconds 60
+--cpu-ms 3 --gpu-ms 3 --runtime <SteamVR>\steamxr_win64.json`. With the desk idle 13-16 minutes it gave 29.4 fps with
+**xrWaitFrame 30.5 ms**, the monitor on or off (2026-12-07).
+
 # Fix in place
 
-None yet (planned: our own SteamVR driver with a timer vsync, research/125; the null driver is the only SteamVR display
-mode that goes through the desktop): measure around it. Compare the render thread's work, the draws, `over %` (work alone past 11.11 ms), p90 and p99, and
+**Our own driver: `tools\fake-headset.ps1 -On -Driver mevrfake -HeadsetProfile psvr2`** (research/125, 2026-12-07). It runs
+in driver direct mode with a timer for the vsync. With the desk idle and the monitor off it held 90.0 fps for 5 minutes at 3
+and at 8 ms of GPU load (p99 11.5 ms, no frame over 1.5 periods, the GPU in P0 under the 8 ms load). **Its limit:** a frame
+longer than the period is held in xrEndFrame and runs at 45 fps. The real PS VR2 and Beyond (SteamVR's own direct mode)
+let such a frame run free (82.5 fps at 11.5 ms of work). So it is the test bed for frames that fit the period; a question
+about late frames' pacing (ME2 on a wired headset, research/124) is not answered on it (research/125 section 7).
+
+With the null driver (still `-Driver`'s default; the only SteamVR display mode that goes through the desktop): measure around it. Compare the render thread's work, the draws, `over %` (work alone past 11.11 ms), p90 and p99, and
 GPU spans only within one stretch; never the frame rate or the missed-frame share. Log the GPU clock beside a performance run
 (`nvidia-smi ... -l 2 -f <file>`) and say in the note that the numbers are from this state (research/94 section 2). A headset
 check (fpsVR, the menu's "Measure frame timing") answers what 90 Hz does.

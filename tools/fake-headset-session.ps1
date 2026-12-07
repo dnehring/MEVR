@@ -36,6 +36,10 @@ param(
     # null driver's full 2824x2880 eye, larger than the game's render, so the eye image takes the upscale path a Quest's does
     # (the shimmer A/B, 2026-11-23). fake-headset.ps1 -Off puts the player's value back.
     [int]$AppResolutionScale = 0,
+    # The fake headset's driver (research/125): null (SteamVR's, 31 fps with nobody at the machine) or mevrfake (ours: a clock
+    # for a vsync, the headset profile's rate and size).
+    [ValidateSet('null', 'mevrfake')][string]$FakeDriver = 'null',
+    [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$HeadsetProfile = 'psvr2',
     # The owner in the real headset (the headset tour, research/113, tools/headset-tour.ps1): the build ME1 has installed (no
     # deploy), no fake headset, and the owner's settings and inis left as they are (what the owner changes in the menu stays);
     # only the saves are backed up and put back after. The request files must already be read ([Debug.LE1] requests = 1 in
@@ -259,7 +263,7 @@ public static extern bool WritePrivateProfileString(string section, string key, 
 $Began = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'
 Say "began: $Began (backups in the session folder)"
 try {
-    if (-not $RealHeadset) { & (Join-Path $PSScriptRoot 'fake-headset.ps1') -On -AppResolutionScale $AppResolutionScale *> (Join-Path $Session 'fake-on.log') }
+    if (-not $RealHeadset) { & (Join-Path $PSScriptRoot 'fake-headset.ps1') -On -Driver $FakeDriver -HeadsetProfile $HeadsetProfile -AppResolutionScale $AppResolutionScale *> (Join-Path $Session 'fake-on.log') }
     & (Join-Path $PSScriptRoot 'launch-game.ps1') -Steam *> (Join-Path $Session 'launch.log')
     $d = (Get-Date).AddSeconds($WaitSeconds); $state = ''
     while ((Get-Date) -lt $d) {

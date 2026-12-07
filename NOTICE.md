@@ -45,6 +45,8 @@ Corporation. BSD-3-Clause; the full notice, conditions and disclaimer are retain
 MEVR Setup loads the user's installed SteamVR API. The implementation surrounding the ABI is original MIT code.
 The optional launcher prototype also uses the unmodified OpenVR v2.5.1 header in `third_party/openvr/`, under
 BSD-3-Clause (Valve Corporation; the full license is beside it). It loads the installed API and bundles no OpenVR binary.
+The developers' fake-headset driver (`tools/fake-headset-driver`, never packaged) is built against the unmodified OpenVR
+v2.5.1 `openvr_driver.h` in the same folder, under the same license.
 
 | Code | Where | License |
 |------|-------|---------|

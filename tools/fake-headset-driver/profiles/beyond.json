@@ -1,0 +1,15 @@
+{
+  "name": "beyond",
+  "model": "Bigscreen Beyond (MEVR fake)",
+  "manufacturer": "MEVR",
+  "trackingSystem": "lighthouse",
+  "eyeWidth": 3000, "eyeHeight": 3000,
+  "panelWidth": 5120, "panelHeight": 2560,
+  "hz": 90,
+  "ipdMm": 64,
+  "vsyncToPhotonsMs": 11,
+  "fovDeg": { "out": 51, "in": 45, "up": 48, "down": 48 },
+  "composite": "copy",
+  "provisional": true,
+  "source": "PROVISIONAL: published panel 2560x2560 an eye; render size and eyes guessed; replace from the second PC's vrserver.txt and vrcompositor.txt (tools/headset-profile.py)"
+}

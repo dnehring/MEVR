@@ -24,7 +24,11 @@ param(
     # The stretch backs up the profile (the saves), the game's Config and Win64 as any other, and restore.ps1 -RealHeadset puts
     # them back hash for hash; nothing is deployed, no loader copied, no settings written, no fake headset turned on. Either game.
     [switch]$RealHeadset,
-    [switch]$KeepRunData
+    [switch]$KeepRunData,
+    # The fake headset (research/125): SteamVR's null driver (falls to 31 fps with nobody at the machine) or our own
+    # mevrfake driver (driver direct mode, a clock for a vsync: holds the headset's rate) with a headset profile.
+    [ValidateSet('null', 'mevrfake')][string]$FakeDriver = 'null',
+    [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$HeadsetProfile = 'psvr2'
 )
 $ErrorActionPreference = 'Stop'
 if ($RealHeadset) {
@@ -220,7 +224,7 @@ if ($RendererPreview) {
         if (Get-Process MassEffect1, MassEffect2, MassEffect3, MassEffectLauncher -ErrorAction SilentlyContinue) { throw 'A game started before fake setup' }
         $open | Add-Member -NotePropertyName previewStartedUtc -NotePropertyValue ([DateTime]::UtcNow.ToString('o'))
         Write-RunSession $open $current # recovery metadata exists even if the helper fails halfway
-        & powershell -NoProfile -ExecutionPolicy Bypass -File "$W\tools\fake-headset.ps1" -On -BackupDirectory (Join-Path $open.session 'fake-headset') *> (Join-Path $open.session 'fake-on.log')
+        & powershell -NoProfile -ExecutionPolicy Bypass -File "$W\tools\fake-headset.ps1" -On -Driver $FakeDriver -HeadsetProfile $HeadsetProfile -BackupDirectory (Join-Path $open.session 'fake-headset') *> (Join-Path $open.session 'fake-on.log')
         if ($LASTEXITCODE -ne 0) { throw 'Preview fake headset setup failed; session remains owned for restore' }
         for ($wait = 0; $wait -lt 30 -and -not (Get-Process vrserver -ErrorAction SilentlyContinue); $wait++) { Start-Sleep -Seconds 1 }
         if (-not (Get-Process vrserver -ErrorAction SilentlyContinue)) { throw 'Owned fake headset server did not start' }
@@ -253,5 +257,5 @@ if ($Diagnostics -and (Test-Path -LiteralPath $ini)) {
     $t = [IO.File]::ReadAllText($ini) -replace '(?m)^Diagnostics=0', 'Diagnostics=1'
     [IO.File]::WriteAllText($ini, $t)
 }
-& powershell -NoProfile -ExecutionPolicy Bypass -File "$W\tools\fake-headset.ps1" -On | Select-Object -Last 1
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$W\tools\fake-headset.ps1" -On -Driver $FakeDriver -HeadsetProfile $HeadsetProfile | Select-Object -Last 1
 if ($LASTEXITCODE -ne 0) { throw 'Fake-headset setup failed' }

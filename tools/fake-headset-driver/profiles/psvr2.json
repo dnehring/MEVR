@@ -1,0 +1,14 @@
+{
+  "name": "psvr2",
+  "model": "PS VR2 (MEVR fake)",
+  "manufacturer": "MEVR",
+  "trackingSystem": "playstation_vr2",
+  "eyeWidth": 3400, "eyeHeight": 3468,
+  "panelWidth": 4000, "panelHeight": 2040,
+  "hz": 90,
+  "ipdMm": 59,
+  "vsyncToPhotonsMs": 11,
+  "fovDeg": { "out": 61.5, "in": 43.4, "up": 53, "down": 53 },
+  "composite": "copy",
+  "source": "this PC's SteamVR logs of 2026-12-06 22:46 (HMD driver recommended 3400x3468 90.0Hz; nvapi display 4000x2040; initial ipd 59) and recordings/fxr-psvr2-still-level.mevrrec's eyes"
+}

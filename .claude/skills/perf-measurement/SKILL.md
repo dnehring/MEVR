@@ -36,6 +36,10 @@ research/sequel-render-levers.md "Performance research" (ME2/ME3, per-game defau
    `-Release -Holder <session>` at the end (an LE1 run through `tools/fake-headset-session.ps1` does not take it: take it by hand around the run; ME2/ME3
    runs through `prep.ps1`/`restore.ps1`). Back up saves before a run (skill `fake-headset-run` does it for you).
 2. **Fake headset:** `tools/fake-headset.ps1 -On` (null driver at 90 Hz, period 11.11 ms; `-Off` gives the real headset back).
+   For timing, `-Driver mevrfake -HeadsetProfile psvr2` (our driver, research/125; build the CMake target `mevr-fake-headset`
+   first; `prep.ps1 -FakeDriver mevrfake`): 90 Hz with nobody at the machine while the frame fits the period. A frame past
+   the period runs at 45 fps there (driver direct mode), where a real wired headset runs it free. The test bed itself:
+   `mevr-pace-probe` (`tools/pace-probe`, no game).
    Launch with `tools/launch-game.ps1 -Steam` (or inside `tools/fake-headset-session.ps1`), reach gameplay.
 3. **The players' build reads no request files** unless `[Debug] requests = 1` is in its settings (`ASI\<GAME>MEVR.ini`):
    set it when measuring a `build-mono` deploy. Development (hot-reload) builds read them always.
@@ -49,8 +53,8 @@ research/sequel-render-levers.md "Performance research" (ME2/ME3, per-game defau
    per capture (`compilers`); a capture with any is not a timing. Builds while a game runs: Idle priority, half the cores
    (CLAUDE.md "Build", docs/systems/build.md).
 7. **Read the right number.** At 90 Hz a frame that fits is presented at 11.1 ms, so a frame-interval median of 11.1-11.3
-   cannot show a further gain (and with nobody at the machine the fake headset sits at about 31 fps with the GPU at its P3
-   clock: docs/knowledge/gotchas/fake-headset-thirty-fps-gpu-idle-clock.md; log `nvidia-smi` clocks beside the run and compare
+   cannot show a further gain (and with nobody at the machine the null driver sits at about 31 fps with the GPU at its P3
+   clock, `mevrfake` does not: docs/knowledge/gotchas/fake-headset-thirty-fps-gpu-idle-clock.md; log `nvidia-smi` clocks beside the run and compare
    GPU spans only within one stretch): compare the render thread's work (busy without the XR waits), the GPU span, the share of frames
    over the period (`over %`), p90 and p99, and the levers' per-render ms. Busy much less than wall = waiting, not working.
 8. **Picture check** for any lever that culls or replays: pause, `python tools/make-look-recording.py <file> 10 --yaw <deg>`

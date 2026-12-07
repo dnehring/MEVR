@@ -22,10 +22,21 @@
 #     time"; the game died at the title with no crash record, 2026-10-27 19:45, 22:35 and 22:36). A second launch
 #     survived because the game then evicted room setup (which exits at once with no real headset).
 # The game must not be running while the driver changes.
+#
+# -Driver mevrfake (research/125): our own SteamVR driver (tools/fake-headset-driver) instead of the null driver. It runs in
+# driver direct mode with a clock for a vsync, so a session holds 90 Hz with nobody at the machine, where the null driver
+# presents through a desktop window and falls to 31 fps (gotchas/fake-headset-thirty-fps-gpu-idle-clock).
+# -HeadsetProfile (alias -Profile) names a headset: psvr2, quest3-steamvr, beyond (the driver folder's resources\profiles).
+# The built folder (<build>\mevrfake, CMake
+# target mevr-fake-headset) is copied to %LOCALAPPDATA%\MEVR\fake-headset\driver\mevrfake and registered with
+# vrpathreg; -Off unregisters it and puts driver_mevrfake's keys back. -Width/-Height are the null driver's only.
+# -VsyncEvents: the driver also sends SteamVR a vsync event at each vsync (driver_mevrfake.vsyncEvents; README "Settings").
 param([switch]$On, [switch]$Off, [switch]$Status, [int]$Width = 2824, [int]$Height = 2880,
       [ValidateRange(0.5, 2.5)][double]$HeadHeightM = 1.7526,
       [string]$SteamRoot = 'C:\Program Files (x86)\Steam', [string]$SteamVRRoot = '',
-      [string]$BackupDirectory = '', [int]$AppResolutionScale = 0, [switch]$FixedRenderScale)
+      [string]$BackupDirectory = '', [int]$AppResolutionScale = 0, [switch]$FixedRenderScale,
+      [ValidateSet('null', 'mevrfake')][string]$Driver = 'null', [Alias('Profile')][string]$HeadsetProfile = 'psvr2', [string]$DriverBuild = '',
+      [switch]$VsyncEvents)
 $ErrorActionPreference = 'Stop'
 
 $steam = $SteamRoot
@@ -37,6 +48,24 @@ $vrStartup = Join-Path $SteamVRRoot 'bin\win64\vrstartup.exe'
 $backupDir = if ($BackupDirectory) { $BackupDirectory } else { Join-Path $env:LOCALAPPDATA 'MEVR\fake-headset' }
 $nullUniverse = '2'   # the null driver's chaperone universe ("Update ZeroPose for the chaperone universe 2" in vrserver.txt)
 $modIni = Join-Path $steam 'steamapps\common\Mass Effect Legendary Edition\Game\ME1\Binaries\Win64\ASI\LE1MEVR.ini'
+$vrpathreg = Join-Path $SteamVRRoot 'bin\win64\vrpathreg.exe'
+# Our driver's installed copy: one fixed place, so a rebuild never meets a DLL SteamVR holds and -Off knows what to unregister.
+$fakeDriverDir = Join-Path $env:LOCALAPPDATA 'MEVR\fake-headset\driver\mevrfake'
+function Find-DriverBuild {
+    if ($DriverBuild) { return $DriverBuild }
+    $repo = Split-Path $PSScriptRoot -Parent
+    foreach ($tree in 'build', 'build-trilogy', 'build-mono') {
+        $d = Join-Path $repo "$tree\mevrfake"
+        if (Test-Path -LiteralPath (Join-Path $d 'bin\win64\driver_mevrfake.dll')) { return $d }
+    }
+    throw "no built mevrfake driver under $repo\build*\mevrfake: build the CMake target mevr-fake-headset"
+}
+function Test-DriverRegistered {
+    $paths = Join-Path $env:LOCALAPPDATA 'openvr\openvrpaths.vrpath'
+    if (-not (Test-Path -LiteralPath $paths)) { return $false }
+    $p = Get-Content -LiteralPath $paths -Raw | ConvertFrom-Json
+    return [bool]($p.external_drivers | Where-Object { $_ -and ((Resolve-Path -LiteralPath $_ -ErrorAction SilentlyContinue).Path -eq $fakeDriverDir -or $_ -eq $fakeDriverDir) })
+}
 Add-Type -Namespace MevrFake -Name Ini -MemberDefinition @'
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 public static extern bool WritePrivateProfileStringW(string section, string key, string value, string file);
@@ -98,6 +127,8 @@ if ($Status -or -not ($On -or $Off)) {
     $psvr = if ($s.PSObject.Properties['driver_playstation_vr2'] -and $s.driver_playstation_vr2.PSObject.Properties['enable']) { $s.driver_playstation_vr2.enable } else { '(default)' }
     "null driver enable: $($n.driver_null.enable) ($($n.driver_null.renderWidth)x$($n.driver_null.renderHeight) @ $($n.driver_null.displayFrequency) Hz)"
     "steamvr.forcedDriver: $forced; driver_playstation_vr2.enable: $psvr"
+    $mf = if ($s.PSObject.Properties['driver_mevrfake']) { "enable $($s.driver_mevrfake.enable), profile $($s.driver_mevrfake.profile)" } else { '(no section)' }
+    "mevrfake driver: registered $(Test-DriverRegistered) ($fakeDriverDir); driver_mevrfake: $mf"
     "chaperone universe $nullUniverse (the null driver's) registered: $(if (Test-Path -LiteralPath $chaperone) { Has-NullUniverse (Read-Json $chaperone) } else { 'no chaperone file' })"
     "SteamVR running: $([bool](Get-Process vrserver -ErrorAction SilentlyContinue)); game running: $([bool](Get-Process MassEffect1,MassEffect2,MassEffect3 -ErrorAction SilentlyContinue))"
     return
@@ -111,7 +142,8 @@ $undoFile = Join-Path $backupDir 'undo.json'
 $universeUndo = Join-Path $backupDir 'null-universe-before.json'
 $undoKeys = @(@('steamvr', 'forcedDriver'), @('steamvr', 'activateMultipleDrivers'), @('steamvr', 'supersampleManualOverride'),
               @('steamvr', 'supersampleScale'), @('steam.app.1328670', 'resolutionScale'), @('driver_playstation_vr2', 'enable'),
-              @('power', 'pauseCompositorOnStandby'), @('power', 'turnOffScreensTimeout'))
+              @('power', 'pauseCompositorOnStandby'), @('power', 'turnOffScreensTimeout'),
+              @('driver_mevrfake', 'enable'), @('driver_mevrfake', 'profile'), @('driver_mevrfake', 'vsyncEvents'))
 
 if ($On) {
     if (-not (Test-Path -LiteralPath $nullBackup)) { Copy-Item -LiteralPath $nullSettings $nullBackup }
@@ -120,7 +152,7 @@ if ($On) {
     # What -Off puts back: each key this sets, as it is now (or absent). Taken only while the fake headset is not already on,
     # so a second -On never records the fake values as the user's.
     $before = Read-Json $vrSettings
-    $alreadyOn = $before.PSObject.Properties['steamvr'] -and $before.steamvr.PSObject.Properties['forcedDriver'] -and $before.steamvr.forcedDriver -eq 'null'
+    $alreadyOn = $before.PSObject.Properties['steamvr'] -and $before.steamvr.PSObject.Properties['forcedDriver'] -and $before.steamvr.forcedDriver -in 'null', 'mevrfake'
     if (-not $alreadyOn -or -not (Test-Path -LiteralPath $undoFile)) {
         $undo = @()
         foreach ($pair in $undoKeys) {
@@ -139,9 +171,26 @@ if ($On) {
     Set-Member $n.driver_null 'windowWidth' 1920
     Set-Member $n.driver_null 'windowHeight' 1080
     Write-Json $nullSettings $n
+    if ($Driver -eq 'mevrfake') {
+        $source = Find-DriverBuild
+        if (-not (Test-Path -LiteralPath (Join-Path $source "resources\profiles\$HeadsetProfile.json"))) { throw "no profile '$HeadsetProfile' in $source\resources\profiles" }
+        if (Test-Path -LiteralPath $fakeDriverDir) { Remove-Item -LiteralPath $fakeDriverDir -Recurse -Force -Confirm:$false }
+        New-Item -ItemType Directory -Force -Path (Split-Path $fakeDriverDir -Parent) | Out-Null
+        Copy-Item -LiteralPath $source -Destination $fakeDriverDir -Recurse
+        if (-not (Test-DriverRegistered)) {
+            & $vrpathreg adddriver $fakeDriverDir | Out-Null
+            if (-not (Test-DriverRegistered)) { throw "vrpathreg adddriver did not register $fakeDriverDir" }
+        }
+    }
     $s = Read-Json $vrSettings
     $sv = Section $s 'steamvr'
-    Set-Member $sv 'forcedDriver' 'null'
+    Set-Member $sv 'forcedDriver' $Driver
+    if ($Driver -eq 'mevrfake') {
+        $mf = Section $s 'driver_mevrfake'
+        Set-Member $mf 'enable' $true
+        Set-Member $mf 'profile' $HeadsetProfile
+        Set-Member $mf 'vsyncEvents' ([bool]$VsyncEvents)
+    }
     Set-Member $sv 'activateMultipleDrivers' $false
     if ($FixedRenderScale) {
         # Hardware/automatic global supersampling otherwise multiplies the per-app percentage.
@@ -175,7 +224,8 @@ if ($On) {
     # Meta's when the owner tests a Quest; the null driver lives in SteamVR, so the game must use SteamVR's manifest for this
     # process: [Debug] openxrRuntime in the deployed LE1MEVR.ini (plugin/HalcyonBridge sets XR_RUNTIME_JSON; 2026-11-09).
     Set-ModRuntime (Join-Path $SteamVRRoot 'steamxr_win64.json')
-    "fake headset ON: null driver ${Width}x${Height} @ 90 Hz, head height $HeadHeightM m, the PS VR2 driver off, standby off, chaperone universe $nullUniverse registered; SteamVR starting (backups in $backupDir); the game's OpenXR runtime pinned to SteamVR's manifest"
+    $what = if ($Driver -eq 'mevrfake') { "our mevrfake driver (profile $HeadsetProfile, $fakeDriverDir)" } else { "null driver ${Width}x${Height} @ 90 Hz" }
+    "fake headset ON: $what, head height $HeadHeightM m, the PS VR2 driver off, standby off, chaperone universe $nullUniverse registered; SteamVR starting (backups in $backupDir); the game's OpenXR runtime pinned to SteamVR's manifest"
 }
 if ($Off) {
     Set-ModRuntime ''
@@ -203,5 +253,8 @@ if ($Off) {
         Write-Json $chaperone $c
     }
     if (Test-Path -LiteralPath $universeUndo) { Remove-Item -LiteralPath $universeUndo -Confirm:$false }
+    # Our driver is never left registered: the owner's own headset must find SteamVR as it was.
+    if (Test-DriverRegistered) { & $vrpathreg removedriver $fakeDriverDir | Out-Null }
+    if (Test-DriverRegistered) { "WARNING: $fakeDriverDir is still registered with SteamVR (vrpathreg removedriver failed)" }
     "fake headset OFF: the user's SteamVR settings and chaperone restored; SteamVR stopped (start it with the headset on)"
 }

@@ -1,0 +1,7 @@
+{
+	"alwaysActivate": false,
+	"name": "mevrfake",
+	"directory": "",
+	"resourceOnly": false,
+	"hmd_presence": [ "*.*" ]
+}

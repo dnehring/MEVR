@@ -74,6 +74,7 @@
 #include "core/vr/SquadMenu.hpp"
 #include "core/vr/FrameProbe.hpp"
 #include "core/vr/RecentFrames.hpp"
+#include "core/vr/FakeHeadset.hpp"
 #include "core/Json.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "core/vr/ViewLevel.hpp"
@@ -3402,6 +3403,37 @@ void TestFrameProbe() {
     call.endCycles = 3'000'000;
     call.outcome = 1;
     CHECK(QueuedCallCsvRow(0, call, clocks) == "0,2,123,456,-89.0000,1.0000,90.0000,1.0000,1\n");
+}
+
+// Our fake headset's pure half (core/vr/FakeHeadset, research/125): a profile, the projection tangents, the vsync clock.
+void TestFakeHeadset() {
+    using namespace mevr::vr::fake_headset;
+    std::string error;
+    auto const p = ParseProfile(R"j({"name":"psvr2","eyeWidth":3400,"eyeHeight":3468,"panelWidth":4000,"panelHeight":2040,
+        "hz":90,"ipdMm":59,"fovDeg":{"out":61.5,"in":43.4,"up":53,"down":53},"model":"PS VR2 (MEVR fake)"})j", &error);
+    CHECK(p.has_value());
+    if (p) {
+        CHECK(p->eyeWidth == 3400 && p->eyeHeight == 3468 && p->panelWidth == 4000 && p->panelHeight == 2040);
+        CHECK(std::abs(p->ipdMeters - 0.059) < 1e-9 && p->hz == 90.0 && p->compositeCopy && !p->provisional);
+        CHECK(p->model == "PS VR2 (MEVR fake)" && p->trackingSystem == "mevrfake");
+        Tangents const l = ProjectionRaw(p->fov, false), r = ProjectionRaw(p->fov, true);
+        CHECK(std::abs(l.left + 1.8418f) < 0.001f && std::abs(l.right - 0.9457f) < 0.001f);  // tan 61.5, tan 43.4
+        CHECK(std::abs(r.left + 0.9457f) < 0.001f && std::abs(r.right - 1.8418f) < 0.001f);  // mirrored
+        CHECK(l.top < 0 && std::abs(l.top + l.bottom) < 1e-6f);
+    }
+    auto const d = ParseProfile(R"({"eyeWidth":2000,"eyeHeight":2100,"composite":"none"})");
+    CHECK(d && d->panelWidth == 4000 && d->panelHeight == 2100 && !d->compositeCopy && d->hz == 90.0);
+    CHECK(!ParseProfile(R"({"hz":500})", &error) && !error.empty());
+    CHECK(!ParseProfile(R"({"fovDeg":{"out":95}})"));
+    CHECK(!ParseProfile("[1]") && !ParseProfile("{"));
+
+    VsyncClock const clock(10.0, 0.01);
+    CHECK(clock.IndexAfter(10.0) == 1);       // exactly on a vsync: the next one
+    CHECK(clock.IndexAfter(10.004) == 1);
+    CHECK(clock.IndexAfter(10.0101) == 2);
+    CHECK(clock.IndexAfter(10.0351) == 4);    // a late frame skips whole periods
+    CHECK(clock.IndexAfter(9.995) == 0);      // before the origin
+    CHECK(std::abs(clock.NextAfter(10.0351) - 10.04) < 1e-9);
 }
 
 // The last 30 s every bug report carries (core/vr/RecentFrames, research/123): the ring, the summary and who set the pace.
@@ -13256,6 +13288,7 @@ int main() {
     TestTestRequest();
     TestFrameProbe();
     TestRecentFrames();
+    TestFakeHeadset();
     TestPng();
     mevr::tests::RemoveTempRoot();
     if (gFailures == 0) {

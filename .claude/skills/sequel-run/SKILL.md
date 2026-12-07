@@ -39,6 +39,7 @@ checks every hash, and only then releases the lock. **Always run it in a `finall
 $h = '<you>'
 try {
     tools\le2-halcyon-run\prep.ps1 -Holder $h [-Tag what] [-Diagnostics] [-CalibrationKey owner] [-BuildDir <dir>]   # default build-trilogy
+    #   [-FakeDriver mevrfake -HeadsetProfile psvr2]: our driver, 90 Hz unattended while frames fit the period (research/125)
     tools\le2-halcyon-run\launch.ps1 -Holder $h            # Steam's -game 2, waits for XR and the mod's settings to settle
     tools\le2-halcyon-run\load.ps1 -Holder $h [-Save <career>\<file>.pcsav]   # default: VR Shepard's Save 4, Freedom's Progress
     # ... checks ...

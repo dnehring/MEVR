@@ -23,6 +23,8 @@ $repos = @(
     @{ Name = 'MassEffect2-VR'; Url = 'https://github.com/jrush64/MassEffect2-VR.git'; Submodules = $false }  # GPL-3.0 (Halcyon): design reference only
     @{ Name = 'MassEffect3-VR'; Url = 'https://github.com/jrush64/MassEffect3-VR.git'; Submodules = $false }  # GPL-3.0 (Halcyon): design reference only
     @{ Name = 'trilogy-save-editor'; Url = 'https://github.com/KarlitosVII/trilogy-save-editor.git'; Submodules = $false }  # CeCILL-2.1: the LE1 save format (tools/le1-save.py)
+    @{ Name = 'openvr';      Url = 'https://github.com/ValveSoftware/openvr.git'; Submodules = $false }  # BSD-3: the driver API and samples/drivers (research/125)
+    @{ Name = 'ALVR';        Url = 'https://github.com/alvr-org/ALVR.git';        Submodules = $false }  # MIT: a driver-direct-mode SteamVR driver with a timer vsync (research/125)
 )
 
 foreach ($r in $repos) {

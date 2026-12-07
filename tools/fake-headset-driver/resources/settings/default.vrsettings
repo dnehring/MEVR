@@ -1,0 +1,8 @@
+{
+	"driver_mevrfake": {
+		"enable": false,
+		"profile": "psvr2",
+		"profilePath": "",
+		"vsyncEvents": false
+	}
+}

@@ -106,8 +106,11 @@ the flat panel: set `[Pointer] setCursor = 0` for such runs.
 
 ## What the fake headset can't tell you
 
-- **Frame timing.** It runs at about 31 fps (every capture since 2026-11-09; the owner, 2026-11-13: likely the monitor asleep
-  while nobody is at the machine; not to be debugged yet), so a stall under about 20 ms hides in its wait. The frame-timing
+- **Frame timing.** The null driver (the default) runs at about 31 fps with nobody at the machine (every capture since
+  2026-11-09; reproduced with no game, research/125), so a stall under about 20 ms hides in its wait. Our own driver
+  (`tools\fake-headset-session.ps1 -FakeDriver mevrfake -HeadsetProfile psvr2`, built by the CMake target `mevr-fake-headset`,
+  tools/fake-headset-driver/README.md) holds 90 Hz unattended for frames that fit the period; a frame past the period runs at
+  45 fps there, unlike a real wired headset, so late-frame pacing is still not a fake-headset question (research/125 section 7). The frame-timing
   tools (`tools\perf-probe.ps1 -Seconds N -Tag x` then `python tools/perf-probe.py --latest`; `perf-ab.ps1`, `measure-levers.ps1`,
   `spot-survey.ps1`; docs/systems/performance.md) still show which thread or the GPU does the work; a hitch the owner feels needs a
   capture in the headset (`notes/headset-checklist.md`).
