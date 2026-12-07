@@ -417,6 +417,24 @@ second. The first probe was dropped (another session's build was compiling). The
   31 fps of gotchas/fake-headset-thirty-fps-gpu-idle-clock. So whether the late wait holds 90 on the Beyond is for a real
   SteamVR headset. That A/B is with the player (`earlyFrameWait=0` against `auto`, a menu report after each).
 
+**Again at the player's eye size** (session `2026-12-06_17-22-25-waitab2`, local, 17:25-17:27). The same script with the null
+headset's per-app scale at 133% (a 3256x3320 eye against the player's 3292x3292) and DLSS mode 1 as theirs. Halcyon's render
+stayed 1792x1920: setting the active profile's `sfr2ResX/Y` and `expectedResX/Y` to the player's 2194 before the launch did
+not move it, so the render is about 0.8x the player's pixels. Both files were put back from copies, hashes checked. This time
+the null driver ran near its usual 30 fps.
+
+| earlyFrameWait | Probes | Render thread work, median / p90 ms | Poses -> submit, wall, median / p90 ms | GPU span ms | Frame interval, median / p90 ms |
+|---|---|---|---|---|---|
+| 1 (early, auto here) | 4 | 6.96-7.16 / 9.05-9.42 | 7.35-7.53 / 9.57-31.3 | 13.4-13.6 | 33.7-34.0 / 34.7-37.9 |
+| 0 (late) | 4 | 7.05-7.32 / 9.58-9.65 | 1.01-1.03 / 1.26-1.68 | 48.3-48.6 | 48.4-48.6 / 49.7-50.2 |
+
+- The CPU frame-time counter repeats the first run: about 7.4 ms early, 1.0 ms late, for the same work.
+- **Here the late wait was the slower one:** 48.5 ms a frame against 33.8 ms. With the late wait the next frame's work
+  waits behind the previous frame's GPU work, instead of overlapping it, and the GPU span grew from 13.5 ms to the whole interval.
+- Caveats: the null driver paces at its slow rate, and the GPU likely sat at its idle clock (not logged in this run), which
+  makes every GPU frame long and the late wait's serialisation dear. On the player's 5090 at full clocks the GPU's share is
+  much smaller. So this says the late wait is not free, not what it does on a real 90 Hz headset.
+
 ## Next
 
 0. **The owner's calls** (2026-12-04): `otherEyeWedge = 2` as the default (built in `ab0149b5`, the same picture as 1, about
