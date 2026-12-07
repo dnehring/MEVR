@@ -2,7 +2,7 @@
 # 125. Our own fake-headset driver: a test bed that holds 90 Hz with nobody at the desk (plan, 2026-12-07)
 
 Status: **built (steps 1-7), gate A passed, gate B passed within the period and failed past it; gate C run: not
-reproduced at a true 90 Hz** (section 7).
+reproduced at a true 90 Hz**, with the mod's head or with the head through SteamVR (section 7).
 Asked for by the owner on 2026-12-07 after the 31 fps run of research/124 ("31 frames a second is nowhere close to
 sufficient ... we need a better system of testing this"). Written so another session can build it from this page.
 
@@ -237,6 +237,43 @@ xrWaitFrame 0.02 ms, the same render levers as the PS VR2 session (sharePass 0, 
 - Left, in research/124's order: the hidden-area mesh (the PS VR2 reports 22.56% hidden, this driver none), the head pose
   through the compositor's pose path (the driver reports a still head, and the replay moves the view inside the game), and
   a minute of the real PS VR2 with a 20 s probe and its `LE2MEVR.log` lever lines read before the next launch.
+
+**The head through SteamVR (the owner's question, 2026-12-07: "was it simulated head turning or the right stick?").**
+Gate C's head was the mod's: its replay put the recorded eye poses into the game's xrLocateViews, while SteamVR saw a still
+headset. Anything asking SteamVR for the head another way (its prediction, the compositor, a located space) saw no motion.
+So the driver now plays a recording's head itself:
+- `tools/fake-headset-head.ps1 -Path <file.mevrrec> [-Once]` / `-Stop` writes `%LOCALAPPDATA%\MEVR\fake-headset\head.request`;
+  the driver's head thread takes it within 250 ms and sends the head's pose to SteamVR about 350 times a second, with
+  linear and angular velocities so SteamVR's prediction works as with a real head. The pure part is
+  `fake_headset::ReadHeadTrack` / `SampleHead` (core/vr/FakeHeadset, tested against the recording format's own encoder).
+  A loop's period is the recording's length plus one frame step, so a full turn wraps without a jump; a loop whose ends are
+  apart gets no velocity across the seam.
+- `tools/replay.ps1 ... -NoHead` (`head=0` in replay.request, plugin/TestLoop) replays only the controllers and, with
+  `-Inputs`, the sticks and buttons; the runtime's head and floor stay live. The profile's eye FOVs are the recordings'
+  (61.5/43.4/53/53), so `-Fovs` is not needed.
+- Checked with no game (`20261207-140254-head-check*`): the pace probe, a plain OpenXR app, saw the head yaw sweep from -180 to
+  +180 degrees through SteamVR at 90.0 fps; after the seam fix every frame's step was the expected 0.40 degrees (0 of 2,250
+  off).
+
+**Gate C again, the head through SteamVR** (`perf-regress\runs\20261207-141006-LE2-gatec-head`, probes
+`perf\2026-12-07_14-1*-gatech-*`; otherwise as above). Every probe 90.0 fps, xrWaitFrame 0.02 ms; the game's own head poses
+in the snapshots moved (a 33 degree turn, 30 cm of sway, 59 mm between the eyes) with nothing substituted.
+
+| motion | first eye's draws, median / p90 | whole frame | render thread's work | copies and quads |
+|---|---|---|---|---|
+| head turn in place | 692 / 1538, 695 / 1539 | 1922, 1923 | 3.71, 3.75 ms | 0.13 ms |
+| the head alone | 1396 / 1637, 1216 / 1598 | 2891, 2465 | 4.77, 4.33 | 0.13 |
+| stick run (left stick, right-stick turns), looking around | 1108 / 1602, 1013 / 1338 | 2379, 2138 | 4.25, 4.00 | 0.13 |
+| real PS VR2 | 4149 / 4483 | 8119 | 11.50 | 5.34 |
+
+- The same numbers as with the mod's head, within a round's spread. SteamVR's pose path is ruled out.
+- The hidden-area mesh is ruled out by reading: nothing in the mod or the renderers asks for it (no `XR_KHR_visibility_mask`
+  or hidden-area call in `src/`), so it cannot change the game's draws.
+- What is left is only what the real session had and this run did not: SteamVR's own direct mode (its last pass and its
+  swapchains, which may be what the 5.34 ms of copies and quads is), the build installed that night (main has moved since),
+  and where the owner ran (this run stays within about 15 m of the landing). A minute of the PS VR2 at the landing area with a
+  20 s probe and the lever lines read after still settles it; `tools/record.ps1` during that minute would let this test bed
+  replay the exact motion afterwards, now through SteamVR.
 
 ## 8. Not in this plan
 

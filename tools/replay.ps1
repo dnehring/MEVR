@@ -9,6 +9,8 @@
 #   tools/replay.ps1 -Path <file> -Loop       loop one
 #   tools/replay.ps1 -Inputs -Wait            with buttons and sticks; wait until it ends
 #   tools/replay.ps1 -Stop
+#   tools/replay.ps1 -Path <file> -Loop -NoHead   the controllers only; the head stays the runtime's (our fake headset's
+#                                             driver plays the same file's head: tools/fake-headset-head.ps1, research/125)
 # Combine with tools/snapshot.ps1 to look at a replayed pose:
 #   tools/replay.ps1 -Loop; tools/snapshot.ps1 -Delay 2; tools/replay.ps1 -Stop
 param(
@@ -16,6 +18,7 @@ param(
     [switch]$Loop,
     [switch]$Inputs,
     [switch]$Fovs,
+    [switch]$NoHead,
     [switch]$Stop,
     [switch]$Wait
 )
@@ -33,6 +36,7 @@ if ($Stop) {
     if ($Loop) { $text += ' loop=1' }
     if ($Inputs) { $text += ' inputs=1' }
     if ($Fovs) { $text += ' fovs=1' }
+    if ($NoHead) { $text += ' head=0' }
 }
 $request = Write-MevrRequest 'replay.request' $text
 Write-Host "Requested: replay $text"

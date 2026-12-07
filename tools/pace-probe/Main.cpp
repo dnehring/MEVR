@@ -173,6 +173,7 @@ struct Frame {
     double displayStepMs = 0;  // predictedDisplayTime minus the previous one
     double gpuMs = -1;       // from the GPU's timestamps (-1 when not read)
     std::uint32_t iterations = 0;
+    double headYawDeg = 0;   // the left view's yaw from xrLocateViews: whether the runtime's head moves (research/125)
     bool shouldRender = true;
     bool counted = false;    // after the warmup
 };
@@ -395,6 +396,10 @@ int main(int argc, char** argv) {
         std::array<XrView, 2> views{{{XR_TYPE_VIEW}, {XR_TYPE_VIEW}}};
         std::uint32_t located = 0;
         xrLocateViews(session, &vli, &vs, 2, &located, views.data());
+        {
+            XrQuaternionf const& q = views[0].pose.orientation;
+            f.headYawDeg = std::atan2(2.0 * (q.w * q.y + q.x * q.z), 1.0 - 2.0 * (q.x * q.x + q.y * q.y)) * 57.29577951308232;
+        }
         std::array<XrCompositionLayerProjectionView, 2> projection{
             {{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}, {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}}};
 
@@ -507,10 +512,13 @@ int main(int argc, char** argv) {
 
     std::vector<double> interval, wait, end, period, gpuMs, display;
     std::size_t over = 0;
+    double yawMin = 1e9, yawMax = -1e9;
     for (Frame const& f : frames) {
         if (!f.counted) {
             continue;
         }
+        yawMin = std::min(yawMin, f.headYawDeg);
+        yawMax = std::max(yawMax, f.headYawDeg);
         interval.push_back(f.intervalMs);
         wait.push_back(f.waitMs);
         end.push_back(f.endMs);
@@ -529,11 +537,11 @@ int main(int argc, char** argv) {
     double const overShare = interval.empty() ? 0.0 : 100.0 * static_cast<double>(over) / static_cast<double>(interval.size());
     if (!o.out.empty()) {
         if (FILE* csv = std::fopen((o.out + "-frames.csv").c_str(), "w")) {
-            std::fprintf(csv, "t,interval_ms,wait_ms,begin_ms,cpu_ms,render_ms,end_ms,period_ms,display_step_ms,gpu_ms,iterations,should_render,counted\n");
+            std::fprintf(csv, "t,interval_ms,wait_ms,begin_ms,cpu_ms,render_ms,end_ms,period_ms,display_step_ms,gpu_ms,iterations,should_render,counted,head_yaw_deg\n");
             for (Frame const& f : frames) {
-                std::fprintf(csv, "%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%d,%d\n", f.t, f.intervalMs, f.waitMs, f.beginMs,
+                std::fprintf(csv, "%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%d,%d,%.3f\n", f.t, f.intervalMs, f.waitMs, f.beginMs,
                     f.cpuMs, f.renderMs, f.endMs, f.periodMs, f.displayStepMs, f.gpuMs, f.iterations, f.shouldRender ? 1 : 0,
-                    f.counted ? 1 : 0);
+                    f.counted ? 1 : 0, f.headYawDeg);
             }
             std::fclose(csv);
         }
@@ -557,9 +565,10 @@ int main(int argc, char** argv) {
     double const median = Percentile(interval, 0.5);
     std::printf("RESULT pace-probe: '%s' %zu frames, interval median %.2f ms (%.1f fps) p90 %.2f p99 %.2f, over 1.5 periods "
                 "%.1f%%, xrWaitFrame median %.2f ms, xrEndFrame median %.2f ms, period %.2f ms, gpu median %.2f ms (target %.1f), "
-                "cpu %.1f ms, idle %.0f-%.0f s, ended by %s\n",
+                "cpu %.1f ms, head yaw %.1f..%.1f deg, idle %.0f-%.0f s, ended by %s\n",
         sp.systemName, interval.size(), median, median > 0.0 ? 1000.0 / median : 0.0, Percentile(interval, 0.9),
         Percentile(interval, 0.99), overShare, Percentile(wait, 0.5), Percentile(end, 0.5), periodMedian, Percentile(gpuMs, 0.5),
-        o.gpuMs, o.cpuMs, idleAtStart, idleAtEnd, endedBy.c_str());
+        o.gpuMs, o.cpuMs, interval.empty() ? 0.0 : yawMin, interval.empty() ? 0.0 : yawMax, idleAtStart, idleAtEnd,
+        endedBy.c_str());
     return interval.empty() ? 1 : 0;
 }

@@ -8,13 +8,15 @@
 // tools/fake-headset.ps1 -Driver mevrfake copies and registers. Settings (steamvr.vrsettings section driver_mevrfake):
 // `profile` (a file in resources/profiles/ without .json, default psvr2), `profilePath` (an absolute path wins),
 // `vsyncEvents` (bool, default false: SteamVR times its vsync from PostPresent's return, as ALVR's driver lets it).
-// The headset reports a still head at the tracking origin and no controllers, as the null driver does: the mod's replay
-// (tools/replay.ps1) moves the eyes and hands inside the game. Log: %LOCALAPPDATA%\MEVR\fake-headset\driver.log.
+// The headset reports a still head at the tracking origin and no controllers, as the null driver does, unless it is told
+// to play a recording's head (tools/fake-headset-head.ps1: SteamVR's own tracking then moves, as with a real head; the
+// mod's replay with -NoHead keeps the hands and inputs). Log: %LOCALAPPDATA%\MEVR\fake-headset\driver.log.
 //
 // The OpenVR driver API (third_party/openvr/openvr_driver.h, BSD-3-Clause, Valve) and the pattern of Valve's
 // samples/drivers/simplehmd and ALVR's OvrDirectModeComponent (MIT) were read; no code was copied from either.
 
 #include <Windows.h>
+#include <timeapi.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #include <wrl/client.h>
@@ -39,8 +41,12 @@
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
+
+#pragma comment(lib, "winmm.lib")  // timeBeginPeriod for the head thread's 2 ms steps
 
 namespace {
 
@@ -540,10 +546,14 @@ public:
         vr::VRServerDriverHost()->SetDisplayEyeToHead(id, left, right);
         Log("headset activated: id %u, model '%s', system '%s', vsync events %s", id, p_.model.c_str(), p_.trackingSystem.c_str(),
             vsyncEvents_ ? "sent by the driver" : "from PostPresent");
+        StartHeadThread();
         return vr::VRInitError_None;
     }
 
-    void Deactivate() override { id_ = vr::k_unTrackedDeviceIndexInvalid; }
+    void Deactivate() override {
+        StopHeadThread();
+        id_ = vr::k_unTrackedDeviceIndexInvalid;
+    }
     void EnterStandby() override {}
     void* GetComponent(char const* name) override {
         if (std::strcmp(name, vr::IVRDisplayComponent_Version) == 0) {
@@ -567,6 +577,37 @@ public:
         }
     }
     vr::DriverPose_t GetPose() override {
+        std::lock_guard lock(headMutex_);
+        return pose_;
+    }
+
+    // The still head (none played): vrserver's RunFrame pushes it. A played head is pushed by the head thread instead.
+    void RunFrame() {
+        if (id_ != vr::k_unTrackedDeviceIndexInvalid && !playing_.load()) {
+            vr::DriverPose_t const pose = GetPose();
+            vr::VRServerDriverHost()->TrackedDevicePoseUpdated(id_, pose, sizeof(pose));
+        }
+    }
+    void SetVsyncEvents(bool on) { vsyncEvents_ = on; }
+
+    // The head thread (research/125 "The head through SteamVR"): every 250 ms it takes %LOCALAPPDATA%\MEVR\fake-headset\
+    // head.request (tools/fake-headset-head.ps1): "stop", or a recording's path (UTF-8) and optionally "once" on the next
+    // line (else it loops). While a recording plays, the head's pose (and its velocities, so SteamVR's prediction works as
+    // with a real head) goes to SteamVR at 500 Hz, the recording's LOCAL space laid on the tracking origin.
+    void StartHeadThread() {
+        running_ = true;
+        headThread_ = std::thread([this] { HeadLoop(); });
+    }
+    void StopHeadThread() {
+        running_ = false;
+        if (headThread_.joinable()) {
+            headThread_.join();
+        }
+    }
+    ~Headset() { StopHeadThread(); }
+
+private:
+    static vr::DriverPose_t StillPose() {
         vr::DriverPose_t pose{};
         pose.poseIsValid = true;
         pose.result = vr::TrackingResult_Running_OK;
@@ -577,20 +618,113 @@ public:
         return pose;
     }
 
-    void RunFrame() {
-        if (id_ != vr::k_unTrackedDeviceIndexInvalid) {
-            vr::DriverPose_t const pose = GetPose();
-            vr::VRServerDriverHost()->TrackedDevicePoseUpdated(id_, pose, sizeof(pose));
+    void TakeHeadRequest() {
+        std::filesystem::path const request = DataDir() / L"head.request";
+        std::error_code ec;
+        if (!std::filesystem::exists(request, ec)) {
+            return;
         }
+        std::string first, second;
+        {
+            std::ifstream in(request);
+            std::getline(in, first);
+            std::getline(in, second);
+        }
+        std::filesystem::remove(request, ec);
+        auto trim = [](std::string& s) {
+            while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ')) {
+                s.pop_back();
+            }
+        };
+        trim(first);
+        trim(second);
+        if (first.empty() || first == "stop") {
+            if (playing_.exchange(false)) {
+                std::lock_guard lock(headMutex_);
+                pose_ = StillPose();
+                Log("head: stopped after %.1f s; the head is still again", Now() - headStart_);
+            }
+            return;
+        }
+        int const n = MultiByteToWideChar(CP_UTF8, 0, first.c_str(), -1, nullptr, 0);
+        std::wstring wide(n > 0 ? static_cast<std::size_t>(n - 1) : 0, L'\0');
+        if (n > 1) {
+            MultiByteToWideChar(CP_UTF8, 0, first.c_str(), -1, wide.data(), n);
+        }
+        std::ifstream file(std::filesystem::path(wide), std::ios::binary);
+        std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        std::string error;
+        auto track = fh::ReadHeadTrack(bytes.data(), bytes.size(), &error);
+        if (!track) {
+            Log("head: %s: %s; the head stays as it was", first.c_str(), error.c_str());
+            return;
+        }
+        track_ = std::make_shared<fh::HeadTrack const>(std::move(*track));
+        loop_ = second != "once";
+        headStart_ = Now();
+        lastHeadLog_ = headStart_;
+        headUpdates_ = 0;
+        playing_ = true;
+        Log("head: playing %s (%zu poses, %.1f s%s) through SteamVR's tracking", first.c_str(), track_->keys.size(),
+            static_cast<double>(track_->DurationNs()) * 1e-9, loop_ ? ", looping" : ", once");
     }
-    void SetVsyncEvents(bool on) { vsyncEvents_ = on; }
 
-private:
+    void HeadLoop() {
+        timeBeginPeriod(1);
+        double nextRequest = 0;
+        while (running_) {
+            double const now = Now();
+            if (now >= nextRequest) {
+                nextRequest = now + 0.25;
+                TakeHeadRequest();
+            }
+            if (playing_ && track_ && id_ != vr::k_unTrackedDeviceIndexInvalid) {
+                auto const t = static_cast<std::int64_t>((now - headStart_) * 1e9);
+                if (!loop_ && t > track_->DurationNs()) {
+                    playing_ = false;
+                    Log("head: the recording ended after %.1f s; the head holds its last pose", now - headStart_);
+                }
+                fh::HeadPose const h = fh::SampleHead(*track_, t, loop_);
+                vr::DriverPose_t pose = StillPose();
+                pose.qRotation = {h.q[3], h.q[0], h.q[1], h.q[2]};
+                for (int i = 0; i < 3; ++i) {
+                    pose.vecPosition[i] = h.p[i];
+                    pose.vecVelocity[i] = playing_ ? h.velocity[i] : 0.0;
+                    pose.vecAngularVelocity[i] = playing_ ? h.angularVelocity[i] : 0.0;
+                }
+                {
+                    std::lock_guard lock(headMutex_);
+                    pose_ = pose;
+                }
+                vr::VRServerDriverHost()->TrackedDevicePoseUpdated(id_, pose, sizeof(pose));
+                ++headUpdates_;
+                if (now - lastHeadLog_ >= 10.0) {
+                    Log("head: %llu poses in %.1f s, at %.1f s of the recording (yaw quaternion y %.3f)",
+                        static_cast<unsigned long long>(headUpdates_), now - lastHeadLog_,
+                        static_cast<double>(t % std::max<std::int64_t>(track_->DurationNs(), 1)) * 1e-9, h.q[1]);
+                    headUpdates_ = 0;
+                    lastHeadLog_ = now;
+                }
+            }
+            Sleep(2);
+        }
+        timeEndPeriod(1);
+    }
+
     fh::Profile p_;
     Display display_;
     std::unique_ptr<DirectMode> direct_;
-    uint32_t id_ = vr::k_unTrackedDeviceIndexInvalid;
+    std::atomic<uint32_t> id_ = vr::k_unTrackedDeviceIndexInvalid;
     bool vsyncEvents_ = false;
+    std::mutex headMutex_;
+    vr::DriverPose_t pose_ = StillPose();
+    std::thread headThread_;
+    std::atomic<bool> running_ = false;
+    std::atomic<bool> playing_ = false;
+    std::shared_ptr<fh::HeadTrack const> track_;  // the head thread's only
+    bool loop_ = true;
+    double headStart_ = 0, lastHeadLog_ = 0;
+    std::uint64_t headUpdates_ = 0;
 };
 
 class Provider : public vr::IServerTrackedDeviceProvider {

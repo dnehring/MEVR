@@ -275,6 +275,7 @@ struct Replay {
     bool loop = false;
     bool inputs = false;
     bool fovs = false;   // the recorded per-eye FOVs too (a PS VR2 recording on the fake headset: research/37)
+    bool head = true;    // false (head=0): the runtime's head stays (our fake headset's driver plays it: research/125)
     bool started = false;
     XrTime start = 0;
     bool floorTold = false;  // ReplayFloor logged which floor this replay drives (last: the fields before keep their places)
@@ -1560,11 +1561,12 @@ void ApplyReplay(XrTime displayTime, vr::controllers::State& state) {
         gReplayLoop.store(gReplay->loop, std::memory_order_relaxed);
         gReplayFovs.store(gReplay->fovs, std::memory_order_relaxed);
         gReplayDurationNs.store(gReplay->recording->DurationNs(), std::memory_order_relaxed);
-        log::Info("test loop: replaying {} ({} frames, {:.1f} s{}{}{}): the recorded head and controller poses{} stand in "
+        log::Info("test loop: replaying {} ({} frames, {:.1f} s{}{}{}): the recorded {} poses{} stand in "
                   "for the live ones",
             Utf8(gReplay->path), gReplay->recording->frames.size(), static_cast<double>(gReplay->recording->DurationNs()) * 1e-9,
             gReplay->loop ? ", looping" : "", gReplay->inputs ? ", with buttons and sticks" : "",
             gReplay->fovs ? ", with the recorded per-eye FOVs" : "",
+            gReplay->head ? "head and controller" : "controller (the runtime's head stays: head=0)",
             gReplay->inputs ? " and inputs" : " (live buttons and sticks)");
     }
     if (gReplay == nullptr) {
@@ -1683,7 +1685,7 @@ XrResult XRAPI_CALL WrappedLocateViews(XrSession session, XrViewLocateInfo const
         !OnPresentThread()) {
         return result;
     }
-    if (gReplay != nullptr && gReplay->started) {
+    if (gReplay != nullptr && gReplay->started && gReplay->head) {
         SubstituteHead(*info, result, *viewState, *count, views);
     }
     if (info->space == gAppSpace && info->displayTime == gFrameTime && XR_SUCCEEDED(result) && *count >= 2 &&
@@ -1807,7 +1809,8 @@ void PollRequests() {
         } else {
             std::string error;
             std::wstring const path = (r.argument.empty() || r.argument == "latest") ? std::wstring() : Widen(r.argument);
-            if (!StartReplay(path, r.Flag("loop", false), r.Flag("inputs", false), r.Flag("fovs", false), &error)) {
+            if (!StartReplay(path, r.Flag("loop", false), r.Flag("inputs", false), r.Flag("fovs", false), &error,
+                    r.Flag("head", true))) {
                 log::Error("test loop: replay.request {}: {}", r.argument.empty() ? "latest" : r.argument, error);
             }
         }
@@ -2086,8 +2089,8 @@ bool Replaying() {
 bool ReplayFloor(XrTime displayTime, rec::FloorSample const& live, std::optional<float> liveHeadY, rec::FloorSample& out) {
     // The replay is the frame thread's (ApplyReplay, SubstituteHead); plugin/XrHost asks from there, before this frame's
     // OnFrameBegun, so a replay started this frame begins next frame, as its head does.
-    if (gReplay == nullptr || !gReplay->started || !OnPresentThread()) {
-        return false;
+    if (gReplay == nullptr || !gReplay->started || !gReplay->head || !OnPresentThread()) {
+        return false;  // head=0: the runtime's head is live, and so is its floor
     }
     std::int64_t const t = static_cast<std::int64_t>(displayTime - gReplay->start);
     rec::Frame f;
@@ -2144,7 +2147,7 @@ void RequestRecording(int command, double seconds) {
     gRecordSeconds = std::max(seconds, 0.0);
 }
 
-bool StartReplay(std::wstring const& path, bool loop, bool inputs, bool fovs, std::string* error) {
+bool StartReplay(std::wstring const& path, bool loop, bool inputs, bool fovs, std::string* error, bool head) {
     fs::path const file = path.empty() ? LatestRecording() : fs::path(path);
     if (file.empty()) {
         if (error != nullptr) {
@@ -2166,6 +2169,7 @@ bool StartReplay(std::wstring const& path, bool loop, bool inputs, bool fovs, st
     replay->loop = loop;
     replay->inputs = inputs;
     replay->fovs = fovs;
+    replay->head = head;
     std::lock_guard lock(gControlMutex);
     gReplayPending = std::move(replay);
     gReplayPathText = Utf8(file);

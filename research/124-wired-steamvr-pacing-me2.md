@@ -67,6 +67,10 @@ folder `perf-regress\runs\20261207-094029-LE2-closer-fake`):
   1,891-2,880, the render thread worked 3.6-4.8 ms and the copies and quads took 0.12 ms. The PS VR2 had 4,149, 8,119,
   11.5 ms and 5.34 ms. So the timing is ruled out too; what is left is the hidden-area mesh, the compositor's pose path
   and a real PS VR2 minute.
+- **Then with the head through SteamVR** (the driver playing each recording's head, the mod replaying only the hands):
+  the same numbers (first eye 692-1,396, whole frame 1,922-2,891, 3.7-4.8 ms). The pose path is ruled out, and the
+  hidden-area mesh by reading (nothing in `src/` asks for it). Left: SteamVR's own direct mode, the build of that night,
+  and where the owner ran; a real PS VR2 minute (research/125 section 7).
 
 The owner's question (2026-12-06): why is ME2 draw-bound on wired SteamVR headsets (PS VR2 on this PC; a Bigscreen Beyond
 on the second PC: 20-25 ms SteamVR CPU frame time, 60 fps at 90 Hz) and fine on a Quest, and what would make it run well

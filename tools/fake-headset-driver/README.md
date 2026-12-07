@@ -18,12 +18,24 @@ tools\fake-headset.ps1 -Off                                              # unreg
 
 `prep.ps1` (ME2/ME3) and the LE1 session pass `-FakeDriver mevrfake -HeadsetProfile <name>` through (see their headers).
 
+**A moving head through SteamVR** (research/125 section 7): the driver plays a pose recording's head, so SteamVR's tracking,
+prediction and compositor see the motion as with a real head. The mod's replay then gives only the hands and sticks:
+
+```powershell
+tools\fake-headset-head.ps1 -Path <file.mevrrec>                 # looping; -Once to play it once; -Stop for the still head
+tools\replay.ps1 -Path <same file> -Loop -NoHead [-Inputs]          # the controllers (and sticks), not the head
+```
+
+The two loops start a moment apart, so the hands trail the head by that much; the driver's log says `head: playing ...`
+and every 10 s how many poses it sent.
+
 ## Files
 
 | file | what |
 |---|---|
 | `Driver.cpp` | the provider, the headset (`ITrackedDeviceServerDriver`), the display (`IVRDisplayComponent_003`) and driver direct mode (`IVRDriverDirectModeComponent_009`) |
-| `../../src/core/vr/FakeHeadset.*` | the pure part: profile JSON, projection tangents, the vsync clock (tests/Main.cpp `TestFakeHeadset`) |
+| `../../src/core/vr/FakeHeadset.*` | the pure part: profile JSON, projection tangents, the vsync clock, a recording's head (tests/Main.cpp `TestFakeHeadset`) |
+| `../fake-headset-head.ps1` | tells the driver which recording's head to play (`head.request`) |
 | `profiles/*.json` | headsets: `eyeWidth`/`eyeHeight` (the recommended render size), `panelWidth`/`panelHeight`, `hz`, `ipdMm`, `fovDeg` (the left eye's out/in/up/down; the right mirrors), `vsyncToPhotonsMs`, `composite` (`copy` or `none`), `trackingSystem` (the real headset's: it ends SteamVR's OpenXR system name, `SteamVR/OpenXR : <it>`, from which the mod picks its colour profile and its frame wait, so it must match the real one), `provisional`, `source` |
 | `driver.vrdrivermanifest`, `resources/settings/default.vrsettings` | SteamVR's driver folder files (`enable` false until fake-headset.ps1 sets it) |
 

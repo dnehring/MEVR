@@ -3434,6 +3434,62 @@ void TestFakeHeadset() {
     CHECK(clock.IndexAfter(10.0351) == 4);    // a late frame skips whole periods
     CHECK(clock.IndexAfter(9.995) == 0);      // before the origin
     CHECK(std::abs(clock.NextAfter(10.0351) - 10.04) < 1e-9);
+
+    // The head of a pose recording, read without OpenXR (written here by the recording's own encoder): a 90 deg/s yaw and
+    // 1 m/s along x for one second, one frame without a head.
+    std::vector<std::uint8_t> bytes;
+    mevr::vr::recording::EncodeHeader(0, bytes);
+    double const pi = 3.14159265358979323846;
+    for (int i = 0; i <= 90; ++i) {
+        double const t = i / 90.0;
+        mevr::vr::recording::Frame f;
+        f.timeNs = static_cast<std::int64_t>(t * 1e9);
+        f.headValid = i != 45;
+        double const half = 0.5 * (pi / 2) * t;
+        for (int e = 0; e < 2; ++e) {
+            f.views[e].pose.orientation = {0.0f, static_cast<float>(std::sin(half)), 0.0f, static_cast<float>(std::cos(half))};
+            f.views[e].pose.position = {static_cast<float>(t + (e == 0 ? -0.03 : 0.03)), 0.0f, 0.0f};
+        }
+        mevr::vr::recording::EncodeFrame(f, bytes);
+    }
+    auto const track = ReadHeadTrack(bytes.data(), bytes.size(), &error);
+    CHECK(track && track->keys.size() == 90 && track->DurationNs() == 1'000'000'000);
+    if (track) {
+        HeadPose const h = SampleHead(*track, 500'000'000, false);
+        CHECK(std::abs(h.p[0] - 0.5) < 1e-3 && std::abs(h.p[1]) < 1e-6);         // the middle of the eyes
+        CHECK(std::abs(h.q[1] - std::sin(pi / 8)) < 1e-3);                        // 45 deg of yaw
+        CHECK(std::abs(h.velocity[0] - 1.0) < 1e-2);
+        CHECK(std::abs(h.angularVelocity[1] - pi / 2) < 1e-2 && std::abs(h.angularVelocity[0]) < 1e-6);
+        CHECK(!track->seamless && std::abs(track->periodNs - (1e9 + 1e9 / 89)) < 2);   // one mean step after the last
+        HeadPose const wrapped = SampleHead(*track, 1'250'000'000, true);        // looped: 1.25 s less the period
+        CHECK(std::abs(wrapped.p[0] - (0.25 - 1.0 / 89)) < 1e-3);
+        HeadPose const held = SampleHead(*track, 5'000'000'000, false);          // past the end: the last key
+        CHECK(std::abs(held.p[0] - 1.0) < 1e-3);
+        HeadPose const seam = SampleHead(*track, 1'002'000'000, true);           // ends 1 m apart: no velocity at the wrap
+        CHECK(seam.velocity[0] == 0.0 && seam.angularVelocity[1] == 0.0);
+    }
+    // A seamless loop (a full turn recorded without repeating its first pose) keeps its velocity across the seam, and the
+    // seam is one more step of the turn.
+    std::vector<std::uint8_t> turn;
+    mevr::vr::recording::EncodeHeader(0, turn);
+    for (int i = 0; i < 90; ++i) {
+        double const half = 0.5 * (2 * pi) * (i / 90.0);
+        mevr::vr::recording::Frame f;
+        f.timeNs = static_cast<std::int64_t>(i / 90.0 * 1e9);
+        f.headValid = true;
+        for (auto& v : f.views) {
+            v.pose.orientation = {0.0f, static_cast<float>(std::sin(half)), 0.0f, static_cast<float>(std::cos(half))};
+        }
+        mevr::vr::recording::EncodeFrame(f, turn);
+    }
+    auto const turnTrack = ReadHeadTrack(turn.data(), turn.size());
+    CHECK(turnTrack && turnTrack->seamless && std::abs(turnTrack->periodNs - 1'000'000'000) < 2);
+    if (turnTrack) {
+        HeadPose const atSeam = SampleHead(*turnTrack, 994'444'444, true);  // halfway from the last key (356 deg) to 360
+        CHECK(std::abs(atSeam.angularVelocity[1] - 2 * pi) < 0.05);
+        CHECK(std::abs(std::abs(atSeam.q[3]) - std::cos(pi / 180.0)) < 1e-3);  // 358 deg: |w| = cos 1 deg
+    }
+    CHECK(!ReadHeadTrack(bytes.data(), 20) && !ReadHeadTrack(reinterpret_cast<std::uint8_t const*>("not a recording at all, no"), 27));
 }
 
 // The last 30 s every bug report carries (core/vr/RecentFrames, research/123): the ring, the summary and who set the pace.

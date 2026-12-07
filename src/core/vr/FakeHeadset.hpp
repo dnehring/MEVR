@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // The pure half of our SteamVR fake-headset driver (tools/fake-headset-driver, research/125): a headset profile read from
 // JSON, the projection tangents SteamVR asks for, and the clock that stands in for a panel's vsync. Unit-tested in
@@ -56,5 +58,37 @@ private:
     double origin_;
     double period_;
 };
+
+// The head of a pose recording (.mevrrec, core/vr/PoseRecording.hpp: read here without OpenXR's headers), played by the
+// driver so SteamVR's own tracking moves (research/125 "The head through SteamVR"). The head is the middle of the two eye
+// views, its orientation the left view's; positions and orientations are in the recording's LOCAL space, which matches
+// OpenVR's axes (+Y up, -Z forward, meters).
+struct HeadPose {
+    double q[4] = {0, 0, 0, 1};      // x, y, z, w
+    double p[3] = {0, 0, 0};         // meters
+    double velocity[3] = {0, 0, 0};  // meters a second
+    double angularVelocity[3] = {0, 0, 0};  // radians a second, about the world axes
+};
+
+struct HeadTrack {
+    struct Key {
+        std::int64_t timeNs = 0;
+        double q[4] = {0, 0, 0, 1};
+        double p[3] = {0, 0, 0};
+    };
+    std::vector<Key> keys;  // only the frames whose head was valid, times from the first frame
+    std::int64_t periodNs = 0;  // a loop's period: the duration plus one mean frame step (the last key to the first again)
+    bool seamless = false;      // the last key is about one step from the first (a full turn): the loop has no jump
+    std::int64_t DurationNs() const { return keys.empty() ? 0 : keys.back().timeNs - keys.front().timeNs; }
+};
+
+// Reads the head from a recording's bytes; nullopt and `error` when it isn't one or no frame has a valid head.
+std::optional<HeadTrack> ReadHeadTrack(std::uint8_t const* data, std::size_t size, std::string* error = nullptr);
+
+// The head `timeNs` after the first key: positions interpolated, orientations shortest-path nlerped; with `loop`, times
+// wrap at `periodNs`, the last key moving on to the first over one frame step (else past the end: the last key).
+// Velocities from the poses 5 ms either side; none across a loop's seam whose ends are apart (a jump), kept across a
+// seamless one.
+HeadPose SampleHead(HeadTrack const& track, std::int64_t timeNs, bool loop);
 
 } // namespace mevr::vr::fake_headset

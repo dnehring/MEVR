@@ -135,7 +135,10 @@ void RequestRecording(int command, double seconds = 0.0);
 // Loads a recording (empty path or "latest": the newest in the recordings folder) and plays it from
 // the next frame. Stops a recording in progress. `fovs`: the recorded per-eye FOVs stand in for the runtime's too
 // (a real headset's asymmetric projections on the fake headset, research/37).
-bool StartReplay(std::wstring const& path, bool loop, bool inputs, bool fovs = false, std::string* error = nullptr);
+// `head` false (head=0 in replay.request): the runtime's head stays live and only the controllers (and with `inputs` the
+// buttons and sticks) are replayed: our fake headset's driver plays the head through SteamVR (research/125).
+bool StartReplay(std::wstring const& path, bool loop, bool inputs, bool fovs = false, std::string* error = nullptr,
+    bool head = true);
 void StopReplay();
 // The last [Report] recentSeconds (30) of the head and controllers, kept in memory (frozen while the main menu is open), written
 // to `path` as a .mevrrec for a bug report (research/100). Any thread but the Present thread; waits up to 2 s for the next
