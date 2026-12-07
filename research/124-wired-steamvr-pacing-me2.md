@@ -14,12 +14,17 @@ hold, the capture's GPU rows were compared with the Quest's at the same map:
 - The GPU was no further behind on the PS VR2 than on the Quest, so the next frame's occlusion results had no more reason
   to be unready there. The unpaced-early-wait explanation does not fit.
 - The first eye alone drew a steady 4,150 (p90 4,483). It never fell to the Quest's median, and it matches what the Quest
-  drew at its p90 to max, when its turn faced the heavy way. The likeliest reading: during those 20 s the PS VR2 faced a
-  heavy view the whole time, where the Quests' captures turned. The place and the view, not the headset.
+  drew at its p90 to max, when its turn faced the heavy way. A heavy view held for 20 s would explain it, but **the owner
+  ran around the landing area the whole time** (2026-12-07), the same area as the Quest captures. A count pinned near the
+  Quest's maximum while the view moves reads as occlusion culling hiding almost nothing on the PS VR2 [verify]. The
+  fake headset replaying a PS VR2's eye FOVs culled normally (the matrix below), so if it holds, it comes from something
+  only the real PS VR2 session had: the runtime's eye poses or projections, or occlusion results never ready in time.
+  The session's 10 s lever lines (`#0`/`#1` resolve, `#1 unrdy`, `visible`) would say which; they were overwritten.
 - Not explained, and worth its own look: the PS VR2's GPU spends 5.3 ms in "copies and quads" (the eye copies into the
   swapchain and our quads) against 0.3-0.7 ms on the Quest.
-- So the GPU hold (option 1 below) is not built: nothing in the data says it would help. What would settle the wired case
-  is a same-view capture: a wired headset and a Quest at one spot facing one way. The fake-headset matrix below still
+- So the GPU hold (option 1 below) is not built: nothing in the data says it would help. What would settle the wired case:
+  a minute of the PS VR2 at Freedom's Progress's landing area with a 20 s `tools/perf-probe.ps1`, then the game closed and
+  its `LE2MEVR.log` lever lines read before the next launch overwrites them. The fake-headset matrix below still
   stands as a measurement of the two waits on the null driver.
 
 The owner's question (2026-12-06): why is ME2 draw-bound on wired SteamVR headsets (PS VR2 on this PC; a Bigscreen Beyond

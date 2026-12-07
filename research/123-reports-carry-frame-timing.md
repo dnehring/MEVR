@@ -76,4 +76,4 @@ and where the player stood and looked. The open capture is the Quest through Ste
 stacks on VDXR (`tools/sample-render-thread.ps1 -Game LE2`) spread over the engine, nvwgf2umx and d3d11 with no hotspot.
 An earlier fake-headset run under SteamVR at Freedom's Progress (the null driver, the replayed look turn) had a median of
 1216 draws, so SteamVR alone does not double them. Continued in research/124 (its pacing mechanism withdrawn the
-same night: the PS VR2 most likely faced a heavy view the whole capture; the render thread was draw-bound there, not unpaced).
+same night: its GPU was no further behind than the Quest's; its first eye drew near the Quest's maximum every frame).
