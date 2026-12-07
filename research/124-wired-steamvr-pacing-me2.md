@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# 124. ME2 on wired SteamVR headsets: frame pacing and draws (2026-12-07; its mechanism withdrawn, see the correction)
+# 124. ME2 on wired SteamVR headsets: frame pacing and draws (2026-12-07; its mechanism withdrawn, see the correction; the fake headset made closer did not reproduce it)
 
 **Correction, the same night: the mechanism below is not supported by the PS VR2 capture itself.** Before building the GPU
 hold, the capture's GPU rows were compared with the Quest's at the same map:
@@ -26,6 +26,35 @@ hold, the capture's GPU rows were compared with the Quest's at the same map:
   a minute of the PS VR2 at Freedom's Progress's landing area with a 20 s `tools/perf-probe.ps1`, then the game closed and
   its `LE2MEVR.log` lever lines read before the next launch overwrites them. The fake-headset matrix below still
   stands as a measurement of the two waits on the null driver.
+
+## The fake headset made closer (2026-12-07): the draws did not come back
+
+The owner asked whether the fake headset could behave more like the real one, with the head moving instead of only the stick.
+`tools/make-walk-recording.py` gained `--eye-fovs`, `--ipd` and `--look-around YAW[:PITCH[:SWAY]]` (a player's looks, sway
+and walking bob on top of any stick plan; 50f4a994). One run on the null driver (main 16eebc2e's build-trilogy, Save 4 at
+Freedom's Progress, the frame wait on auto = early, as the PS VR2 ran), matched to the PS VR2 session: its picture size
+3400x1912 (MELE2VR.ini RenderW/RenderH), its eye FOVs and SteamVR's 59 mm IPD (`vrserver.previous.txt`: `initial ipd: 59`).
+Three motions, 2 rounds of a 20 s `tools/perf-probe.ps1` each (`%LOCALAPPDATA%\MEVR\perf\2026-12-07_09-4*-closer-*`, the run
+folder `perf-regress\runs\20261207-094029-LE2-closer-fake`):
+
+| motion (recording in `%LOCALAPPDATA%\MEVR\recordings`) | first eye's draws, median / p90 | whole frame, median | copies and quads |
+|---|---|---|---|
+| a full head turn in place (`psvr2-turn-in-place`) | 789 / 1583, 749 / 1573 | 2166, 2084 | 0.24 ms |
+| the head alone: looks to 75 deg, 25 up and down, 0.3 m sway (`psvr2-head-only`) | 1476 / 1693, 1326 / 1670 | 3082, 2845 | 0.26 |
+| a stick run with right-stick turns, the head looking around to 60 deg (`psvr2-stick-run-look`, `-Inputs`) | 1264 / 1735, 1110 / 1588 | 2681, 2469 | 0.24 |
+| the real PS VR2, the owner running around the landing area (2026-12-06) | 4149 / 4483 | 8119 | 5.34 |
+
+- The first eye culled normally under every motion. (The second eye's Umbra reads in the 10 s lever lines: 522-983 of
+  630-1,080 a window unready under the turn, 33-286 of 116-437 while looking or running.) The PS VR2's pinned first eye
+  did not come back with its eyes, size, IPD and a moving player.
+- The PS VR2's 5.3 ms of "copies and quads" is not the picture's size either: the same 3400x1912 costs 0.24 ms here. It
+  comes from the PS VR2's SteamVR path (its swapchains or compositor) [verify].
+- What the fake still cannot copy: the runtime's timing. The run sat at 31 fps with the GPU at its idle clock (nobody at the
+  machine: gotchas/fake-headset-thirty-fps-gpu-idle-clock), so every frame's queries had 20 ms to be ready; the PS VR2 ran
+  82 fps with xrWaitFrame returning at once. And no real step moves Shepard yet (room-scale is designed, not built:
+  docs/systems/hands-and-body.md), so "the head alone" is looks and small steps, not walking the room.
+- So the cause sits in what only the real PS VR2 session had. A minute of it with the probe and its 10 s lever lines still
+  settles it; a recording of that minute (`tools/record.ps1`) would let the fake replay its exact eyes and movement after.
 
 The owner's question (2026-12-06): why is ME2 draw-bound on wired SteamVR headsets (PS VR2 on this PC; a Bigscreen Beyond
 on the second PC: 20-25 ms SteamVR CPU frame time, 60 fps at 90 Hz) and fine on a Quest, and what would make it run well
