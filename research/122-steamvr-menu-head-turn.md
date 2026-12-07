@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Room stability of the Mass Effect front end and 3D cinema screen
 
 2026-12-06 · LE1 MEVR 0.5.1+7d415f3f0a · SteamVR null headset
