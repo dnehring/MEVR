@@ -1,5 +1,26 @@
 <!-- SPDX-License-Identifier: MIT -->
-# 124. ME2 on wired SteamVR headsets: nothing paces the render thread under the early wait (2026-12-07)
+# 124. ME2 on wired SteamVR headsets: frame pacing and draws (2026-12-07; its mechanism withdrawn, see the correction)
+
+**Correction, the same night: the mechanism below is not supported by the PS VR2 capture itself.** Before building the GPU
+hold, the capture's GPU rows were compared with the Quest's at the same map:
+
+| at Freedom's Progress | PS VR2, SteamVR | Quest 3, SteamVR | Quest 3, VDXR |
+|---|---|---|---|
+| GPU behind the CPU at the 1st eye, median (p90) | 2.51 (5.64) ms | 2.77 (3.43) | 3.51 (7.02) |
+| first eye's draws, median / p90 / max | 4149 / 4483 / 4541 | 1712 / 3462 / 4400 | 1490 / 3826 / 4601 |
+| second eye's draws, median / p90 | 3989 / 7294 | 2267 / 3992 | 2672 / 4099 |
+| GPU span "copies and quads" after xrBeginFrame | 5.34 ms | 0.31 | 0.73 |
+
+- The GPU was no further behind on the PS VR2 than on the Quest, so the next frame's occlusion results had no more reason
+  to be unready there. The unpaced-early-wait explanation does not fit.
+- The first eye alone drew a steady 4,150 (p90 4,483). It never fell to the Quest's median, and it matches what the Quest
+  drew at its p90 to max, when its turn faced the heavy way. The likeliest reading: during those 20 s the PS VR2 faced a
+  heavy view the whole time, where the Quests' captures turned. The place and the view, not the headset.
+- Not explained, and worth its own look: the PS VR2's GPU spends 5.3 ms in "copies and quads" (the eye copies into the
+  swapchain and our quads) against 0.3-0.7 ms on the Quest.
+- So the GPU hold (option 1 below) is not built: nothing in the data says it would help. What would settle the wired case
+  is a same-view capture: a wired headset and a Quest at one spot facing one way. The fake-headset matrix below still
+  stands as a measurement of the two waits on the null driver.
 
 The owner's question (2026-12-06): why is ME2 draw-bound on wired SteamVR headsets (PS VR2 on this PC; a Bigscreen Beyond
 on the second PC: 20-25 ms SteamVR CPU frame time, 60 fps at 90 Hz) and fine on a Quest, and what would make it run well
