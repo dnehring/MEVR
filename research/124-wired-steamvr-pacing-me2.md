@@ -1,0 +1,95 @@
+<!-- SPDX-License-Identifier: MIT -->
+# 124. ME2 on wired SteamVR headsets: nothing paces the render thread under the early wait (2026-12-07)
+
+The owner's question (2026-12-06): why is ME2 draw-bound on wired SteamVR headsets (PS VR2 on this PC; a Bigscreen Beyond
+on the second PC: 20-25 ms SteamVR CPU frame time, 60 fps at 90 Hz) and fine on a Quest, and what would make it run well
+on wired headsets. research/123 "The captures afterwards" has the real-headset captures this note starts from.
+
+## What was measured
+
+Real headsets, this PC (RTX 4090, i9-12900K), ME2 main e20ff8c9, 90 Hz, Freedom's Progress, `tools/perf-probe.ps1` 20 s:
+
+| | PS VR2, SteamVR | Quest 3, VDXR | Quest 3, SteamVR |
+|---|---|---|---|
+| frame wait (auto) | early (a wired headset) | late (a streamed Meta headset) | late |
+| frame rate | 82.5 fps | 89.9 | 89.9 |
+| draws a frame, median | 8119 (never under 4352) | 3718 | 3968 |
+| render thread work | 11.50 ms | 7.02 | 7.43 |
+| Halcyon's hold before xrBeginFrame | 0.05 ms | 4.63 | 1.39 |
+| xrWaitFrame, wall | 0.02 ms | 0.01 | 0.02 |
+
+- The runtime is not the cause: the Quest gives the same numbers on VDXR and on SteamVR.
+- The field of view is not the cause. The Bigscreen Beyond's is smaller than a Quest 3's and shows the same symptom. On
+  the fake headset a PS VR2's eyes (from `recordings\fxr-psvr2-still-level.mevrrec`: each eye 61.5/43.4 deg out/in,
+  53 up/down) draw 16-27% more than a Quest 3's (54/40, 44 up, 55 down), not twice.
+
+Fake headset (SteamVR null driver), the same save and place (`tools/le2-halcyon-run/load.ps1`, Save 4), a full head turn
+every 10 s replayed with each headset's eye FOVs (`make-look-recording.py --eye-fovs`, `perf-matrix.ps1 -Fovs`), 2 rounds
+of 20 s per setting, no compilers. The machine sat at 31 fps (nobody in the headset: gotchas/fake-headset-thirty-fps-gpu-
+idle-clock), so read the render work and the draws, not the rate. Matrices:
+`%LOCALAPPDATA%\MEVR\sp-lane\matrix\20261206-235502-quest3-fov` and `...-235727-psvr2-fov`.
+
+| eyes, `earlyFrameWait` | render work, median | over budget | draws median / p90 | 2nd eye's unready Umbra reads |
+|---|---|---|---|---|
+| Quest 3, 0 (late) | 10.26 ms [9.95..10.58] | 42.8% | 1950 / 7627 | 47,368 |
+| Quest 3, 1 (early) | 4.17 [4.16..4.18] | 0.2% | 1697 / 3140 | 295 |
+| PS VR2, 0 (late) | 10.00 [9.50..10.51] | 44.5% | 2477 / 8131 | 41,774 |
+| PS VR2, 1 (early) | 4.49 [4.46..4.51] | 0.0% | 2022 / 3223 | 261 |
+
+The late wait's signature on the fake headset is the PS VR2's on the real one: draws up to 8,100 and the render thread over
+budget. research/94 §1 explains it: when the CPU starts the next frame while the GPU is still behind, the next frame's
+occlusion reads spin on queries the GPU hasn't run, and the ones that time out count as visible and are drawn.
+
+## The mechanism (code read; the real-headset half is [verify])
+
+- Halcyon's ME2 present pacing, `PaceDisplayLockedAer` (`src/halcyon/le2/me2_xr.cpp`, about line 1734), holds each Present
+  until one display period has passed since the last (Sleep(1), then a QPC spin). It is the 1.4-4.6 ms "hold" on the Quest.
+- Under the early wait it stands down (`me2_xr.cpp` about line 2023, `[MEVR]`, research/22 T10): "a frame ME1's early wait
+  ... already waited for ... was paced by the runtime's xrWaitFrame: the lock at one period stands down for it".
+- On a wired SteamVR headset that assumption fails: SteamVR's xrWaitFrame returns at once (0.02 ms in the PS VR2 capture;
+  research/22, PS VR2 2026-10-22: "xrWaitFrame itself still returns at once"; research/35: "SteamVR never paces us"). The
+  throttle works through the GPU instead (the compositor holds it 4.9 ms after xrEndFrame under the early wait).
+- So on a wired headset under the early wait nothing holds the render thread. It starts the next frame while the GPU still
+  works on this one, the occlusion results aren't ready, and everything they would hide is drawn. 8,100 draws at about
+  1.25 us each fill the 11.1 ms frame, frames miss, and SteamVR's GPU hold grows.
+- On the fake headset the null driver's xrWaitFrame does block (27 ms a frame at 31 fps), so the early wait gives the GPU
+  its whole lead there. That is why every measurement behind the early wait (research/94: Freedom's Progress render work 8.0
+  -> 3.8 ms) shows a large gain that the PS VR2 did not get.
+- [verify] The PS VR2 session's own 10 s lever lines (`#1 unrdy`, the second eye's unready reads) weren't kept: its log was
+  overwritten by later launches. The next report from a wired headset carries them: the zip has `LE2MEVR.log`, and
+  `perf/recent-frames.json` (research/123) has the frames.
+
+And the late wait is no answer on SteamVR: on the PS VR2 it locked ME1 at 45 fps (research/22: the GPU held 13.5 ms after
+each xrEndFrame), and the owner saw it stutter badly.
+
+## What would make wired headsets run well, by cost
+
+1. **Hold the render thread for the GPU under the early wait (small: Halcyon's frame loop plus a seam).** When the early
+   xrWaitFrame returned without blocking (under about 1 ms), wait before the next frame starts until the previous frame's GPU
+   work is done, bounded by one display period. The wait belongs *before* the early xrWaitFrame (at RunFrame's end, before
+   `MevrSeams::EarlyFrameWait`'s wait), so the predicted display time it hands out stays fresh: the plain QPC lock between
+   the wait and xrBeginFrame would age the prediction (why it stands down today). Two ways to know "the GPU is done":
+   - a D3D11 event query (`D3D11_QUERY_EVENT`) issued right after the frame's last submission, polled with `GetData` (no
+     flush), with Sleep(0)/yield;
+   - or the simplest first cut: run `PaceDisplayLockedAer`'s one-period lock before the early wait instead of skipping it.
+   Expected: the PS VR2 frame looks like the fake headset's early column (about 3,200 draws at p90, render work about 4-5
+   ms). Risk: input latency rises by the hold (at most a period); it is what the Quest already runs with.
+   Check: the 2x2 matrix above cannot show it (the null driver blocks). Use a wired headset at Freedom's Progress, the new
+   mode against auto, `tools/perf-probe.ps1` 20 s each, and read the draws, `#1 unrdy`, the hold and the frame rate. The
+   PS VR2 on this PC is enough; the Beyond confirms. One setting, off by default until the owner says otherwise.
+2. **One-Draw on ME2 (large: docs/trilogy-plan.md T08, the session card of 2026-12-06).** The second eye replayed instead of
+   rendered: "the only lever measured anywhere that halves the draws" (research/94 §5). Helps every headset, and it is what
+   the Quest at 120 Hz (8.3 ms) needs too. Every LE2 address is found and verified (research/sequel-render-levers.md); four
+   Halcyon changes and the host's wiring are left, and the replayed depth clears are its main unverified risk.
+3. Not worth it on wired headsets: the field of view (16-27% of draws, not the doubling), the resolution (it moves the GPU,
+   not the draws), `umbraQueryWait = 0` and `ue3QueryWait = 0` (more draws, research/94 §9), `minScreenRadiusPx` (lights
+   vanish at 8 px), `umbraNeverHide` (more draws).
+
+Untested ideas the repo already names that touch this: `frameLoop = full` on live runtimes (research/22), xrWaitFrame on
+its own thread (research/22), the PS VR2 at 120 Hz with a 60 fps lock.
+
+## Also checked in this run
+
+The reports' frame timing (research/123) worked in the game: the menu's bug report on the fake headset wrote
+`perf/recent-frames.json` into the zip and REPORT.md's "Frame rate" section judged "the frame waits outside the game"
+(31 fps, the render thread 4.8 ms, 27 ms a frame in xrWaitFrame), which is right for the idle null driver.

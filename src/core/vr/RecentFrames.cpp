@@ -133,7 +133,7 @@ Verdict Judge(Summary const& s) {
     }
     v.pace = Pace::Outside;
     v.text = "The frame waits outside the game: " + rate + ", yet " + work +
-             std::format(" ({} ms of it in xrWaitFrame, {} ms in xrEndFrame). Something outside the mod's and the engine's own work "
+             std::format("; each frame spent {} ms in xrWaitFrame and {} ms in xrEndFrame. Something outside the mod's and the engine's own work "
                          "holds each frame: the GPU, the runtime's compositor, the desktop window or a frame limiter.",
                  Ms(s.waitMedianMs), Ms(s.endFrameMedianMs));
     return v;

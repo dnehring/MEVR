@@ -75,4 +75,5 @@ same map holds 90 with half the draws, the GPU setting the pace. Not separated y
 and where the player stood and looked. The open capture is the Quest through SteamVR at the same spot; the render thread's
 stacks on VDXR (`tools/sample-render-thread.ps1 -Game LE2`) spread over the engine, nvwgf2umx and d3d11 with no hotspot.
 An earlier fake-headset run under SteamVR at Freedom's Progress (the null driver, the replayed look turn) had a median of
-1216 draws, so SteamVR alone does not double them.
+1216 draws, so SteamVR alone does not double them. Continued in research/124: under the early wait nothing paces the render
+thread on a wired SteamVR headset.
