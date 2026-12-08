@@ -468,9 +468,74 @@ alternated):
   line ends `auto: a wired SteamVR headset`). Streamed headsets, ME1 and ME3 keep the waits; a key in the file still wins.
 - Still open: the picture with the waits off (an occlusion result taken before it is ready; LE1's popping history, research/35
   attempt 37; the owner saw none in play), and the late-frame runaway in heavy fights (a fifth of frames late with the waits
-  off; an unready result kept as last frame's once a frame runs late, rather than counted visible, is the next idea).
+  off; an unready result kept as last frame's once a frame runs late, rather than counted visible, is the next idea). Section
+  7d replaces the runaway reading.
 
-## 8. Not in this plan
+## 7d. What makes a fight's frames heavy: eye renders with no occlusion (2026-12-08)
+
+The owner asked for the root cause of the heavy frames and the strategies, on ME2 and ME3. The data: the owner's fight probes
+(7c), then three runs on the real PS VR2 with nobody wearing it, the installed build 6182f48c (`prep.ps1 -RealHeadset`):
+ME2 at the owner's autosave (`perf-regress\runs\20261208-141736-LE2-heavy-fight`, `-142231-...`), ME3's Firebase Dagger fight
+(`me3-combat.ps1` after Save 31: Cerberus troopers firing at a god-mode Shepard; `-142959-LE3-heavy-fight`,
+`-143638-LE3-heavy-matrix`). Scratch scripts in the session's scratchpad: `heavy.py` (late frames, draws bands, runs),
+`seq.py` (frame by frame), `trigger-vs-draws.py` (the recording's triggers against bursts), `lag-vs-burst.py`.
+
+**1. A heavy frame is an eye render with a burst, and a burst draws what Umbra would hide.** Frame by frame (`seq.py`), an eye
+render in a fight draws its usual count (ME2's warehouse about 1,500, ME3's Dagger about 2,600) or that plus a block: ME2
++3,500 to +7,500 (the owner's head moving), ME3 a ceiling of 7,600-7,970 every time. The render thread pays about 1.2 us a
+draw (7b), so a burst eye costs 4-9 ms and its frame misses the period. `umbraNeverHide = 1` (Umbra's "hidden" answered
+"visible") in the same fight puts every eye at that level: 13,078-13,248 draws a frame steady, 100% of frames late; with it
+off the median is 7,867-8,202 and the p90 15,378-15,693 (`-143638-LE3-heavy-matrix`, two rounds each). So a burst is an eye
+render whose occlusion culling dropped out: nearly everything in the frustum drawn.
+
+**2. Bursts come from the fight, not from the player or the waits.**
+- ME2 probe #04 had bursts at up to one an eye render while the owner never pulled a trigger (`trigger-vs-draws.py` on the
+  13:50:39 recording): not the player's gunfire. The same autosave and the owner's fight spot with no enemies around: 0-2%
+  late, no bursts, in both runs.
+- They come one or two eye renders at a time, alternating with normal ones, not as a climb (the correlation of a frame's
+  interval with the next frame's draws is -0.35 to -0.39 in the fight): 7c's "late frame draws more, the next is later"
+  runaway is not what happens.
+- ME3's shape: the second (right) eye bursts first, both eyes of the next frame burst, then normal; groups every 3-4 frames
+  while the troopers fire, quiet stretches between.
+- The query waits: on ME3 `umbraQueryWait = 0; ue3QueryWait = 0` changed nothing (7,906 / 15,693 draws, 55-59% late, against
+  7,867-8,202 / 15,446-15,668, 53-61%). On ME2 the bursts grew with the GPU's lag with the waits on (#04: 13% of left eyes at
+  2-4 ms lag, 51-62% at 6-10 ms) and not with them off (#10). So ME2's waits made bursts likelier (a result past the resolve's
+  10 ms counts visible); they are not the cause.
+- `show dynamicshadows`, `particles`, `skeletalmeshes`, `decals` (ME2, quiet), `lighting` (ME3, fight) off for 12 s each:
+  no change in ME3's bursts (46-62% late with each off, 55-62% between). Camera shakes are already off in VR
+  (docs/systems/hands-and-body.md).
+
+**3. ME3 on the PS VR2** (the first measure on a wired headset): the Dagger fight 53-61% late, render work 11.4-12.0 ms median,
+18.7-19.2 p90; its calm frames (about 5,200 draws) take 8.9-9.3 ms, so ME3 is near the period even without bursts. The slow
+frames' stacks (`spike-stacks.txt`): the scene render +1.85 ms, Umbra's resolve +0.8, and the viewport end's present path
+(`0x4812D0`, ME2's `0x475CE0`) +1.45 ms with ntdll's share doubling (1.4 -> 2.9 ms): the CPU also blocks on a GPU behind.
+
+**4. What is not known yet: which fight event makes an eye render lose its occlusion.** Candidates, to test in this order:
+1. Umbra's database changing under it: actors entering or leaving it in a fight (projectiles, impacts, ragdolls, a spawned
+   trooper) invalidating its temporal visibility for a frame per eye. Check: the dev build's 10 s lever lines (the Umbra
+   resolve's parts and visible instances per eye render, `tools/perf-levers-log.py`) and `mevr calltrace` on spawns and
+   destroys, aligned to the probe's bursts. Needs a dev-build run (`prep.ps1` with the fake headset; the real-headset mode plays
+   the installed build), so SteamVR must be stopped first.
+2. Results for the burst eye missing rather than late: the queries issued under one view and read under another (each eye
+   through its own view state, `perEyeViewStateDefault = 1`), so a primitive whose query belongs to the other eye counts
+   visible. ME3's "right eye first, then both" fits a per-eye history that loses a frame. Check: the query reads that found no
+   result, per eye, in the same 10 s lines.
+3. A camera-cut test in UE3's occlusion (a big view jump resets the history): the head barely moves in these runs, so unlikely.
+
+**5. Strategies** (what each would do for a burst; none built):
+- **Hold-over visibility** (the direct cure): when an eye render's Umbra resolve hides nothing (or its visible count jumps
+  past N times its last frames'), answer it with that eye's previous visible set instead; a primitive newly visible pops in a
+  frame late, the cost LE1's attempt 37 weighed. Needs the visible-instance hook on the sequels (`umbraInstanceVerified`, off on
+  ME2: "stands down" in the log) and is the strongest lever because it removes the 4-9 ms bursts outright.
+- **The second eye borrows the first's visible set** (`umbraSharedVisibility = 1`, ME1's): cures the bursts that hit one eye
+  only (ME2's single-eye bursts, ME3's first right-eye burst), not the both-eye ones. The same hook, not ported.
+- **Fix the cause** once item 4 names it (for example keep Umbra's state across a database change, or issue each eye's queries
+  where it reads them).
+- **Cheaper frames, so a burst fits**: one-Draw (`sharePass 5`, ME1 only, halves the draws), a smaller render target (GPU only:
+  does not help a draw-bound render thread).
+- **Pacing that hides a late frame**: none from SteamVR (7c: 2.19.6 ignores reprojection settings for OpenXR apps); a
+  mod-side 45 fps lock in fights would trade the stutter for half rate. Last resort.
+
 
 - Our own OpenXR runtime: full control of timing, but then the thing under test is our model of SteamVR, not SteamVR.
 - `IVRVirtualDisplay` (the streamed path's other interface): no closer to a wired headset than driver direct mode.
