@@ -383,6 +383,10 @@ namespace hv = mevr::vr::held_visibility;
 std::atomic<int> gHeldVisibility{kLayout.heldVisibilityDefault};
 std::unique_ptr<hv::Eye> gHeldEyes[2];   // made the first time the lever runs (2 x 256 KB)
 hv::Rules const kHeldRules{};
+// The budget of new instances ([Performance] heldVisibilityFloor, heldVisibilitySharePct; research/125 section 7f): the
+// larger of the floor and this percentage of what the eye render held. Defaults kHeldRules'.
+std::atomic<int> gHeldFloor{kHeldRules.newFloor};
+std::atomic<int> gHeldSharePct{static_cast<int>(kHeldRules.newShare * 100.0f + 0.5f)};
 thread_local hv::Eye* t_heldEye = nullptr;           // this eye render's sets, or nullptr (no lever, a capture, a third render)
 thread_local std::uint8_t* t_heldView = nullptr;     // ... and the view its Umbra commander resolves
 extern thread_local int t_captureDepth;              // defined below: a capture inside the eye's render
@@ -1986,7 +1990,10 @@ void BeginHeldVisibility(void* renderer, int index) {
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&frequency);
     double const nowMs = static_cast<double>(now.QuadPart) * 1000.0 / static_cast<double>(frequency.QuadPart);
-    gHeldEyes[index]->Begin(kHeldRules, pose, nowMs, lever >= 2);
+    hv::Rules rules = kHeldRules;
+    rules.newFloor = gHeldFloor.load(std::memory_order_relaxed);
+    rules.newShare = static_cast<float>(gHeldSharePct.load(std::memory_order_relaxed)) / 100.0f;
+    gHeldEyes[index]->Begin(rules, pose, nowMs, lever >= 2);
     t_heldEye = gHeldEyes[index].get();
     t_heldView = view;
 }
@@ -3400,16 +3407,24 @@ void Tick() {
                 gAfwInstanceHookOnly ? "; the hook serves AFW foreground filtering only"
                                      : gInstanceLeversOn ? "" : "; not hooked, so no effect");
         }
-        static int heldVisibility = -1;
+        static int heldVisibility = -1, heldFloor = -1, heldSharePct = -1;
         int const heldRead = Verified(kLayout.heldVisibilityVerified)
                                  ? std::clamp(readInt(L"heldVisibility", kLayout.heldVisibilityDefault), 0, 2) : 0;
-        if (heldRead != heldVisibility) {
+        int const heldFloorRead = std::clamp(readInt(L"heldVisibilityFloor", kHeldRules.newFloor), 0, 100000);
+        int const heldShareRead = std::clamp(
+            readInt(L"heldVisibilitySharePct", static_cast<int>(kHeldRules.newShare * 100.0f + 0.5f)), 0, 1000);
+        if (heldRead != heldVisibility || heldFloorRead != heldFloor || heldShareRead != heldSharePct) {
             heldVisibility = heldRead;
+            heldFloor = heldFloorRead;
+            heldSharePct = heldShareRead;
+            gHeldFloor.store(heldFloorRead, std::memory_order_relaxed);
+            gHeldSharePct.store(heldShareRead, std::memory_order_relaxed);
             gHeldVisibility.store(heldRead, std::memory_order_relaxed);
             log::Info("render levers: {} ([Performance] heldVisibility = {}{}){}",
                 heldRead == 2 ? std::format("each eye render marks visible only the Umbra instances its previous render marked, plus "
-                                            "{} new ones or {:.0f}% of those (an eye render that lost its occlusion is cut back)",
-                                            kHeldRules.newFloor, kHeldRules.newShare * 100.0f)
+                                            "{} new ones or {}% of those (heldVisibilityFloor, heldVisibilitySharePct; an eye "
+                                            "render that lost its occlusion is cut back)",
+                                            heldFloorRead, heldShareRead)
                 : heldRead == 1 ? std::string("each eye render's Umbra instances new to it are counted, none refused (measuring)")
                                 : std::string("each eye render marks every instance Umbra reports (the game's own)"),
                 heldRead, heldRead == kLayout.heldVisibilityDefault ? ", this game's default" : "",
