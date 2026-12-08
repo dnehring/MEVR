@@ -254,6 +254,17 @@ Detection Detect(std::string_view runtimeName, std::string_view systemName) {
     return d;
 }
 
+bool WiredSteamVr(std::string_view runtimeName, std::string_view systemName) {
+    if (!Contains(runtimeName, "steamvr")) {
+        return false;
+    }
+    auto const colon = systemName.rfind(':');
+    if (colon == std::string_view::npos || Trim(systemName.substr(colon + 1)).empty()) {
+        return false;
+    }
+    return Detect(runtimeName, systemName).display != Display::QuestStreamed;
+}
+
 std::string HeadsetKey(std::string_view runtimeName, std::string_view systemName) {
     std::string const system = Sanitize(systemName);
     if (system.empty()) {

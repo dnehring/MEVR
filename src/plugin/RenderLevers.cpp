@@ -22,6 +22,7 @@
 #include "plugin/AlternateEyeExperiment.hpp"
 #endif
 #include "plugin/Renderer.hpp"
+#include "plugin/Colour.hpp"     // colour::WiredSteamVr: ME2's automatic query waits (kLayout.queryWaitsOffOnWiredSteamVr)
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 #include "halcyon/MevrSeams.h"       // MevrSeams::PerEyeViewState, defined at the end of this file
 #include "halcyon/MevrMetricView.h"  // each pass's written frustum, for the engine's scissor rects (scissorToEye)
@@ -42,6 +43,7 @@
 #include <intrin.h>
 
 #include <algorithm>
+#include <climits>
 #include <array>
 #include <cmath>
 #include <atomic>
@@ -3272,27 +3274,36 @@ void Tick() {
                                            "own: the second eye waits for the first eye's queries)",
                 perEyeOcclusionRead);
         }
+        // Absent keys: the game's defaults, or 0 on a headset in SteamVR's own direct mode where this game says so
+        // (kLayout.queryWaitsOffOnWiredSteamVr, research/125 section 7c). The headset is known once the session started.
+        constexpr int kAbsent = INT_MIN;
+        bool const wiredSteamVr = kLayout.queryWaitsOffOnWiredSteamVr && colour::WiredSteamVr();
+        char const* const waitsAuto = wiredSteamVr ? "auto: a wired SteamVR headset" : "";
         static int ue3QueryWait = -1;
-        int const ue3Wait = readInt(L"ue3QueryWait", kLayout.ue3QueryWaitDefault) != 0 ? 1 : 0;
+        int const ue3Read = readInt(L"ue3QueryWait", kAbsent);
+        int const ue3Wait = (ue3Read == kAbsent ? (wiredSteamVr ? 0 : kLayout.ue3QueryWaitDefault) : ue3Read) != 0 ? 1 : 0;
         if (ue3Wait != ue3QueryWait) {
             ue3QueryWait = ue3Wait;
             gUe3QueryWait.store(ue3Wait, std::memory_order_relaxed);
-            log::Info("render levers: {} ([Performance] ue3QueryWait = {}){}",
+            log::Info("render levers: {} ([Performance] ue3QueryWait = {}{}{}){}",
                 ue3Wait != 0 ? "the engine's occlusion reads wait for the GPU as the game does (a frame's second render "
                                "spins for the first eye's queries)"
                              : "a frame's second scene render never waits for an occlusion query result (an unready one "
                                "counts as visible)",
+                ue3Read == kAbsent ? waitsAuto : "", ue3Read == kAbsent && wiredSteamVr ? ", " : "",
                 ue3Wait, gQueryDataHooked ? "" : "; not hooked, so no effect");
         }
-        int const queryWait = readInt(L"umbraQueryWait", kLayout.umbraQueryWaitDefault) != 0 ? 1 : 0;
+        int const umbraRead = readInt(L"umbraQueryWait", kAbsent);
+        int const queryWait = (umbraRead == kAbsent ? (wiredSteamVr ? 0 : kLayout.umbraQueryWaitDefault) : umbraRead) != 0 ? 1 : 0;
         int const pCores = readInt(L"pCoresOnly", 0) != 0 ? 1 : 0;
         if (queryWait != umbraQueryWait) {
             umbraQueryWait = queryWait;
             gUmbraQueryWait.store(queryWait, std::memory_order_relaxed);
-            log::Info("render levers: {} ([Performance] umbraQueryWait = {}){}",
+            log::Info("render levers: {} ([Performance] umbraQueryWait = {}{}{}){}",
                 queryWait != 0 ? "the Umbra resolve waits for occlusion query results as the game does (up to 10 ms after its "
                                  "start by a float stamp of 2 s precision: anything up to a second)"
                                : "the Umbra resolve never waits for a query result (an unready one counts as visible)",
+                umbraRead == kAbsent ? waitsAuto : "", umbraRead == kAbsent && wiredSteamVr ? ", " : "",
                 queryWait, gCommanderHooked ? "" : "; not hooked, so no effect");
         }
         if (pCores != pCoresOnly) {

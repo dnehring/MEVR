@@ -28,6 +28,9 @@ void SetHeadset(std::string const& runtimeName, std::string const& systemName, s
 // The headset is a streamed Meta one (a Quest over Steam Link, Quest Link, Air Link, Virtual Desktop, ALVR): what the frame
 // loop's automatic frame wait goes by (PerfProbe's EarlyFrameWait). False before the session told us.
 bool StreamedHeadset();
+// The headset is in SteamVR's own direct mode (vr::colour::WiredSteamVr: the PS VR2, lighthouse...): what ME2's render
+// levers' automatic query waits go by (plugin/RenderLevers). False before the session told us.
+bool WiredSteamVr();
 
 // The correction is on now: a non-neutral profile, no comparison held.
 bool Correcting();

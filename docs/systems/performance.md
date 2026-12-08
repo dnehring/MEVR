@@ -165,6 +165,11 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   docs/trilogy-plan.md question 21; `plugin/HalcyonSequelBridge.cpp` `EarlyFrameWait(true)`): early for every headset but a
   streamed Meta one (a Quest over Link, Air Link, Steam Link, Virtual Desktop or ALVR), which keeps the late wait until the
   owner's Quest run. `umbraQueryWait`/`ue3QueryWait = 0` trade the waits for 25-45% more draws;
+  **on ME2 they are 0 by default on a headset in SteamVR's own direct mode since 2026-12-08** (the PS VR2, lighthouse
+  headsets, WMR through SteamVR: `vr::colour::WiredSteamVr`, ME2's `kLayout.queryWaitsOffOnWiredSteamVr`; a key in the file
+  still wins, the log says `auto: a wired SteamVR headset`). SteamVR holds the GPU there for 4-5 ms after xrEndFrame and the
+  waits spin through it: about 2 ms of render work a Quest doesn't pay, and the owner's PS VR2 fight had half the late
+  frames with them off ("much smoother"; research/125 section 7c). Streamed headsets and ME1/ME3 keep the waits;
   `[Stereo] windowEyes` saves nothing; **FSR never runs on ME2** (`plugin/EyeCopy` upscales only a picture smaller than the
   eye images in both axes, and ME2's is at least 16:9).
 - **On the fake headset with nobody at the machine** the null driver sits at about 31 fps and the GPU at its P3 clock

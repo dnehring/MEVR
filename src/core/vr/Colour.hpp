@@ -79,6 +79,12 @@ struct Detection {
 // SteamVR driver or ALVR), vrlink (Steam Link), lighthouse...; Meta's runtime "Meta Quest 3", "Oculus Quest2";
 // Virtual Desktop's (runtime VirtualDesktopXR) the headset's product name.
 Detection Detect(std::string_view runtimeName, std::string_view systemName);
+// A headset in SteamVR's own direct mode: SteamVR's runtime naming a tracking system that isn't streamed (the PS VR2,
+// lighthouse, a WMR headset through SteamVR, a driver we don't know). SteamVR holds the GPU there for a few ms after
+// xrEndFrame, and a render thread spinning for occlusion results waits it out: ME2's query waits are off by default on
+// these (research/125 section 7c, the owner's PS VR2 trial 2026-12-08). False for a streamed one, another runtime, or
+// before the system is known.
+bool WiredSteamVr(std::string_view runtimeName, std::string_view systemName);
 
 // The headset's own settings section, [Colour.<key>]: the system name made safe (as the calibration's key
 // spells it), with the runtime in front when the system name doesn't already say it (Meta's runtime and

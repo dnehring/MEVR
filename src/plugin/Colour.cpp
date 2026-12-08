@@ -436,6 +436,11 @@ bool StreamedHeadset() {
     return gDetection.display == cv::Display::QuestStreamed;
 }
 
+bool WiredSteamVr() {
+    std::lock_guard lock(gMutex);
+    return cv::WiredSteamVr(gRuntime, gSystem);
+}
+
 void SetHeadset(std::string const& runtimeName, std::string const& systemName, std::uint32_t vendorId) {
     cv::Detection const detection = cv::Detect(runtimeName, systemName);
     std::string const key = cv::HeadsetKey(runtimeName, systemName);

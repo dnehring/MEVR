@@ -160,6 +160,10 @@ struct Layout {
     int perEyeViewStateDefault = 0;
     int umbraQueryWaitDefault = 1;   // 1 the resolve waits for its query results (the game's own); 0 never
     int ue3QueryWaitDefault = 1;     // 1 the engine's occlusion reads wait (the game's own); 0 a second render's never do
+    // On a headset in SteamVR's own direct mode (colour::WiredSteamVr: the PS VR2, lighthouse...), an absent umbraQueryWait
+    // and ue3QueryWait mean 0 instead of the two defaults above: SteamVR holds the GPU after xrEndFrame and the waits spin
+    // through it (research/125 section 7c). A key in the file still wins.
+    bool queryWaitsOffOnWiredSteamVr = false;
     // umbraShareResults: 1 the second eye's unready Umbra query results are the first eye's of the same frame (only
     // where umbraSharedVerified admits the lever); 0 each eye waits for its own (the game's own).
     int umbraShareResultsDefault = 0;
@@ -257,6 +261,9 @@ inline constexpr Layout kLayout = [] {
     // The owner's eye-different "shadow" through doorways (research/102): not occlusion (5b, so umbraNeverHide stays the
     // game's own) but each light's scissor rect off the eye's frustum (5d).
     l.scissorToEyeDefault = 1;
+    // The query waits off on wired SteamVR headsets (the owner, 2026-12-08, after the PS VR2 trial: "much smoother"; research/125
+    // section 7c: the waits cost the PS VR2 about 2 ms of render work the Quest doesn't pay, and halved the late frames in a fight).
+    l.queryWaitsOffOnWiredSteamVr = true;
     // The depth layer's taps (research/80 section 3.1): the foreground and finish signatures and the view's offsets were read
     // in ME2's code by lane R2 (research/sequel-render-levers.md, rows "foreground pass" and "scene render finish": V). Not yet
     // run in the game: the group is hooked only with the development spike's [Stereo] submitDepth = 1, so its first run is
@@ -405,7 +412,8 @@ static_assert(kViewStride == 0x12F0 && kStateOcclusionHistory == 0xD10 && kRende
     kLayout.ownsSceneCaptureHooks && kLayout.sceneCaptureVerified,
     "LE1's layouts are the measured ones");
 static_assert(kLayout.perEyeViewStateDefault == 0 && kLayout.umbraQueryWaitDefault == 1 && kLayout.ue3QueryWaitDefault == 1 &&
-    kLayout.umbraShareResultsDefault == 0 && kLayout.umbraNeverHideDefault == 0 && kLayout.scissorToEyeDefault == 0,
+    kLayout.umbraShareResultsDefault == 0 && kLayout.umbraNeverHideDefault == 0 && kLayout.scissorToEyeDefault == 0 &&
+    !kLayout.queryWaitsOffOnWiredSteamVr,
     "LE1's lever defaults are the ones its levers have always had");
 #endif
 

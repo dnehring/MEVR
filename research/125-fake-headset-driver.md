@@ -445,10 +445,10 @@ alternated):
   the fake). The render thread no longer spins for occlusion results the GPU, held 4.7-5 ms a frame by SteamVR's sync, has
   not produced yet.
 - The late wait is worse on the PS VR2 (every third frame takes two periods): the early auto is right for it.
-- **The owner's trial in the headset** (2026-12-08 13:50-14:00, his Vanguard at Freedom's Progress, the waits switched live
+- **The owner's trial in the headset** (2026-12-08 13:50-14:00, the owner's Vanguard at Freedom's Progress, the waits switched live
   through `ASI\LE2MEVR.ini`, a probe a minute, `perf-regress\runs\20261208-134649-LE2-psvr2-play`, probes
   `perf\2026-12-08_1[34]-*-psvr2play-*`): the same mission played with the waits on, then restarted and played with them off.
-  **His verdict: "much smoother" with them off, "a better starting point"; frame timing still has issues.** The probes in play
+  **The verdict: "much smoother" with them off, "a better starting point"; frame timing still has issues.** The probes in play
   (those overlapping a load, a menu or the desktop left out):
 
   | waits | where | late frames | render work, median / p90 | draws, median / p90 |
@@ -462,9 +462,13 @@ alternated):
     the waits off (#03) ran away like the waits-on ones, but it overlapped the owner leaving the session; one probe per setting
     in the fight is thin.
   - The hands lag when frames are late (the owner): SteamVR's reprojection corrects the head, not the hands drawn in the frame.
-- Not yet checked: the picture with the query waits off (an occlusion result taken before it is ready; LE1's popping history,
-  research/35 attempt 37) and the owner's felt verdict. The defaults stay (1, 1) until both and his yes; if they hold, a
-  per-headset auto (wired SteamVR) is the shape, as `earlyFrameWait`'s.
+- **The default since 2026-12-08** (the owner's yes, "wired SteamVR"): on ME2, a headset in SteamVR's own direct mode (the PS
+  VR2, lighthouse, WMR through SteamVR: `vr::colour::WiredSteamVr`, unit-tested) runs with `umbraQueryWait = 0` and
+  `ue3QueryWait = 0` when the file names neither (`kLayout.queryWaitsOffOnWiredSteamVr`, `plugin/RenderLevers` Tick; the log
+  line ends `auto: a wired SteamVR headset`). Streamed headsets, ME1 and ME3 keep the waits; a key in the file still wins.
+- Still open: the picture with the waits off (an occlusion result taken before it is ready; LE1's popping history, research/35
+  attempt 37; the owner saw none in play), and the late-frame runaway in heavy fights (a fifth of frames late with the waits
+  off; an unready result kept as last frame's once a frame runs late, rather than counted visible, is the next idea).
 
 ## 8. Not in this plan
 

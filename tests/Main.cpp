@@ -3243,6 +3243,23 @@ void TestColour() {
         CHECK(cv::Detect("Windows Mixed Reality Runtime", "Reverb G2").automatic == cv::Profile::Neutral);
         CHECK(cv::Detect("", "").automatic == cv::Profile::Neutral);
         CHECK(!psvr2.why.empty());
+        // SteamVR's own direct mode (ME2's query waits off by default, research/125 section 7c): not a streamed headset,
+        // not another runtime, not before the system is named.
+        CHECK(cv::WiredSteamVr("SteamVR/OpenXR", "SteamVR/OpenXR : playstation_vr2"));
+        CHECK(cv::WiredSteamVr("SteamVR/OpenXR", "SteamVR/OpenXR : lighthouse"));
+        CHECK(cv::WiredSteamVr("SteamVR/OpenXR", "SteamVR/OpenXR : holographic"));
+        CHECK(cv::WiredSteamVr("SteamVR/OpenXR", "SteamVR/OpenXR : pimax"));
+        CHECK(!cv::WiredSteamVr("SteamVR/OpenXR", "SteamVR/OpenXR : oculus"));
+        CHECK(!cv::WiredSteamVr("SteamVR/OpenXR", "SteamVR/OpenXR : vrlink"));
+        CHECK(!cv::WiredSteamVr("SteamVR/OpenXR", "SteamVR/OpenXR : alvr_server"));
+        CHECK(!cv::WiredSteamVr("SteamVR/OpenXR", "SteamVR/OpenXR : virtualdesktop"));
+        CHECK(!cv::WiredSteamVr("SteamVR/OpenXR", "SteamVR/OpenXR : Quest 3"));
+        CHECK(!cv::WiredSteamVr("SteamVR/OpenXR", "SteamVR/OpenXR : "));
+        CHECK(!cv::WiredSteamVr("SteamVR/OpenXR", ""));
+        CHECK(!cv::WiredSteamVr("Oculus", "Oculus Rift S"));
+        CHECK(!cv::WiredSteamVr("Oculus", "Meta Quest 3"));
+        CHECK(!cv::WiredSteamVr("Windows Mixed Reality Runtime", "Reverb G2"));
+        CHECK(!cv::WiredSteamVr("", ""));
     }
     CHECK(cv::HeadsetKey("SteamVR/OpenXR", "SteamVR/OpenXR : playstation_vr2") == "steamvr_openxr_playstation_vr2");
     CHECK(cv::HeadsetKey("Oculus", "Meta Quest 3") == "oculus__meta_quest_3");
