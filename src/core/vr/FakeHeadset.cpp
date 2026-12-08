@@ -283,4 +283,56 @@ std::int64_t VsyncClock::IndexAfter(double now) const {
     return static_cast<std::int64_t>(k);
 }
 
+std::optional<LatePolicy> ParseLatePolicy(std::string_view name) {
+    if (name == "hold") {
+        return LatePolicy::Hold;
+    }
+    if (name == "adaptive") {
+        return LatePolicy::Adaptive;
+    }
+    if (name == "free") {
+        return LatePolicy::Free;
+    }
+    return std::nullopt;
+}
+
+char const* LatePolicyName(LatePolicy policy) {
+    switch (policy) {
+    case LatePolicy::Adaptive: return "adaptive";
+    case LatePolicy::Free: return "free";
+    case LatePolicy::Hold: break;
+    }
+    return "hold";
+}
+
+PanelPacer::Wake PanelPacer::Present(double now, bool repeat) {
+    Wake w;
+    if (policy_ == LatePolicy::Hold) {
+        std::int64_t const index = clock_.IndexAfter(now);
+        if (lastIndex_ >= 0 && index > lastIndex_ + 1) {
+            w.skipped = index - lastIndex_ - 1;
+            w.late = true;
+        }
+        if (lastIndex_ >= 0 && index <= lastIndex_) {
+            w.doubled = true;  // two presents for one vsync: wait for the next one
+        }
+        std::int64_t const target = std::max(index, lastIndex_ + 1);
+        lastIndex_ = target;
+        w.at = clock_.TimeOf(target);
+        return w;
+    }
+    double const due = lastScan_ + clock_.Period();
+    if (policy_ == LatePolicy::Free && repeat && !repeatPassed_) {
+        repeatPassed_ = true;  // the compositor gave up on the app's frame: let it take the frame as soon as it comes
+        w.at = now;
+        w.scanned = false;
+        return w;
+    }
+    w.late = now > due;
+    w.at = w.late ? now : due;
+    lastScan_ = w.at;
+    repeatPassed_ = false;
+    return w;
+}
+
 } // namespace mevr::vr::fake_headset

@@ -7,7 +7,10 @@
 // Built by CMake (target mevr-fake-headset) into <build>/mevrfake/, a SteamVR driver folder that
 // tools/fake-headset.ps1 -Driver mevrfake copies and registers. Settings (steamvr.vrsettings section driver_mevrfake):
 // `profile` (a file in resources/profiles/ without .json, default psvr2), `profilePath` (an absolute path wins),
-// `vsyncEvents` (bool, default false: SteamVR times its vsync from PostPresent's return, as ALVR's driver lets it).
+// `vsyncEvents` (bool, default false: SteamVR times its vsync from PostPresent's return, as ALVR's driver lets it),
+// `latePolicy` (hold, adaptive or free: what the panel does with a late frame, fake_headset::LatePolicy) and `gpuLoadMs`
+// (extra GPU work at each present, standing in for a real compositor's last pass; 0 none), `reportAsync` and
+// `appThrottling` (bools: GetFrameTiming claims async reprojection; Prop_Hmd_SupportsAppThrottling_Bool).
 // The headset reports a still head at the tracking origin and no controllers, as the null driver does, unless it is told
 // to play a recording's head (tools/fake-headset-head.ps1: SteamVR's own tracking then moves, as with a real head; the
 // mod's replay with -NoHead keeps the hands and inputs). Log: %LOCALAPPDATA%\MEVR\fake-headset\driver.log.
@@ -119,6 +122,12 @@ std::string SettingString(char const* key, char const* fallback) {
     return error == vr::VRSettingsError_None && value[0] ? std::string(value) : std::string(fallback);
 }
 
+double SettingFloat(char const* key, float fallback) {
+    vr::EVRSettingsError error = vr::VRSettingsError_None;
+    float const value = vr::VRSettings()->GetFloat(kSection, key, &error);
+    return error == vr::VRSettingsError_None ? value : fallback;
+}
+
 bool SettingBool(char const* key, bool fallback) {
     vr::EVRSettingsError error = vr::VRSettingsError_None;
     bool const value = vr::VRSettings()->GetBool(kSection, key, &error);
@@ -154,7 +163,7 @@ fh::Profile LoadProfile() {
 
 class Pacer {
 public:
-    explicit Pacer(double hz) : clock_(Now(), 1.0 / hz) {
+    Pacer(double hz, fh::LatePolicy policy) : panel_(Now(), 1.0 / hz, policy) {
         timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
         if (!timer_) {
             timer_ = CreateWaitableTimerW(nullptr, TRUE, nullptr);
@@ -167,19 +176,18 @@ public:
         }
     }
 
-    // Blocks until the vsync after now; counts skipped vsyncs and the wake-up error.
-    void WaitForVsync() {
+    // Blocks until the panel's policy lets the present go (the next vsync, or at once for a late frame under adaptive and
+    // free); counts skipped vsyncs, late frames, repeats let through, SteamVR's throttling and the wake-up error.
+    void WaitForVsync(bool repeat, uint32_t throttle) {
         double const now = Now();
-        std::int64_t const index = clock_.IndexAfter(now);
-        if (lastIndex_ >= 0 && index > lastIndex_ + 1) {
-            skipped_ += index - lastIndex_ - 1;
-        }
-        if (lastIndex_ >= 0 && index <= lastIndex_) {
-            ++doubled_;  // two presents for one vsync: wait for the next one
-        }
-        std::int64_t const target = std::max(index, lastIndex_ + 1);
-        lastIndex_ = target;
-        double const at = clock_.TimeOf(target);
+        fh::PanelPacer::Wake const w = panel_.Present(now, repeat);
+        skipped_ += w.skipped;
+        doubled_ += w.doubled ? 1 : 0;
+        late_ += w.late ? 1 : 0;
+        repeats_ += repeat ? 1 : 0;
+        passed_ += w.scanned ? 0 : 1;
+        throttleMax_ = std::max(throttleMax_, throttle);
+        double const at = w.at;
         double const coarse = at - 0.0008;
         double const before = coarse - Now();
         if (before > 0.0 && timer_) {
@@ -206,18 +214,21 @@ private:
         std::sort(errors_.begin(), errors_.end());
         double const median = errors_.empty() ? 0.0 : errors_[errors_.size() / 2];
         double const p99 = errors_.empty() ? 0.0 : errors_[std::min(errors_.size() - 1, errors_.size() * 99 / 100)];
-        Log("pace: %lld presents in %.1f s (%.1f a second), %lld vsyncs without a new frame, %lld presents doubled on one vsync, "
-            "wake error median %.3f ms p99 %.3f ms",
-            presents_, now - windowStart_, static_cast<double>(presents_) / (now - windowStart_), skipped_, doubled_, median, p99);
-        presents_ = skipped_ = doubled_ = 0;
+        Log("pace (%s): %lld presents in %.1f s (%.1f a second), %lld vsyncs without a new frame, %lld presents doubled on one "
+            "vsync, %lld late, %lld repeats (%lld let through at once), SteamVR's throttle up to %u frames, wake error median "
+            "%.3f ms p99 %.3f ms",
+            fh::LatePolicyName(panel_.Policy()), presents_, now - windowStart_, static_cast<double>(presents_) / (now - windowStart_),
+            skipped_, doubled_, late_, repeats_, passed_, throttleMax_, median, p99);
+        presents_ = skipped_ = doubled_ = late_ = repeats_ = passed_ = 0;
+        throttleMax_ = 0;
         errors_.clear();
         windowStart_ = now;
     }
 
-    fh::VsyncClock clock_;
+    fh::PanelPacer panel_;
     HANDLE timer_ = nullptr;
-    std::int64_t lastIndex_ = -1;
-    long long presents_ = 0, skipped_ = 0, doubled_ = 0;
+    long long presents_ = 0, skipped_ = 0, doubled_ = 0, late_ = 0, repeats_ = 0, passed_ = 0;
+    uint32_t throttleMax_ = 0;
     std::vector<double> errors_;
     double windowStart_ = 0;
 };
@@ -268,11 +279,122 @@ private:
     fh::Profile p_;
 };
 
+// ---- extra GPU work at each present (`gpuLoadMs`) ---------------------------------------------------------------------
+// It stands in for the work SteamVR's own last pass does on a real headset (the PS VR2's unexplained 5.34 ms of "copies and
+// quads", research/124): copies between two panel-sized textures, as many as the target needs, measured by timestamp
+// queries read without waiting.
+
+class GpuLoad {
+public:
+    GpuLoad(ID3D11Device* device, ID3D11DeviceContext* context, UINT width, UINT height, double targetMs)
+        : context_(context), targetMs_(targetMs) {
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = width;
+        d.Height = height;
+        d.MipLevels = d.ArraySize = 1;
+        d.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        d.SampleDesc.Count = 1;
+        d.Usage = D3D11_USAGE_DEFAULT;
+        d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        for (auto& t : textures_) {
+            device->CreateTexture2D(&d, nullptr, t.GetAddressOf());
+        }
+        D3D11_QUERY_DESC disjoint{D3D11_QUERY_TIMESTAMP_DISJOINT, 0}, stamp{D3D11_QUERY_TIMESTAMP, 0};
+        for (auto& s : slots_) {
+            device->CreateQuery(&disjoint, s.disjoint.GetAddressOf());
+            device->CreateQuery(&stamp, s.begin.GetAddressOf());
+            device->CreateQuery(&stamp, s.end.GetAddressOf());
+        }
+        ok_ = textures_[0] && textures_[1] && slots_[0].end;
+        Log("gpu load: %.2f ms a present wanted, %ux%u copies, %s", targetMs, width, height, ok_ ? "ready" : "FAILED to create");
+    }
+
+    // A new target (gpuload.request): the copies start from where they are.
+    void SetTarget(double ms) {
+        if (ms != targetMs_) {
+            Log("gpu load: %.2f ms a present wanted (was %.2f)", ms, targetMs_);
+            targetMs_ = ms;
+        }
+    }
+
+    // With the context free (after the sync texture is released).
+    void Run() {
+        if (!ok_ || targetMs_ <= 0.0) {
+            return;
+        }
+        for (auto& s : slots_) {  // read what the GPU has finished, never waiting
+            if (!s.busy) {
+                continue;
+            }
+            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
+            UINT64 b = 0, e = 0;
+            if (context_->GetData(s.disjoint.Get(), &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+                context_->GetData(s.begin.Get(), &b, sizeof(b), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
+                context_->GetData(s.end.Get(), &e, sizeof(e), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) {
+                continue;
+            }
+            s.busy = false;
+            if (dj.Disjoint || dj.Frequency == 0 || e <= b) {
+                continue;
+            }
+            double const ms = static_cast<double>(e - b) * 1000.0 / static_cast<double>(dj.Frequency);
+            measured_.push_back(ms);
+            double const ratio = std::clamp(targetMs_ / ms, 0.8, 1.25);  // small steps: readings lag a few presents
+            copies_ = std::clamp(copies_ * ratio, 1.0, 4000.0);
+        }
+        Slot* slot = nullptr;
+        for (auto& s : slots_) {
+            if (!s.busy) {
+                slot = &s;
+                break;
+            }
+        }
+        if (slot) {
+            context_->Begin(slot->disjoint.Get());
+            context_->End(slot->begin.Get());
+        }
+        int const n = static_cast<int>(copies_ + 0.5);
+        for (int i = 0; i < n; ++i) {
+            context_->CopyResource(textures_[i & 1].Get(), textures_[(i + 1) & 1].Get());
+        }
+        if (slot) {
+            context_->End(slot->end.Get());
+            context_->End(slot->disjoint.Get());
+            slot->busy = true;
+        }
+        context_->Flush();
+    }
+
+    // The 10 s line's part: wanted, measured median, copies; clears the window.
+    std::string Report() {
+        std::sort(measured_.begin(), measured_.end());
+        char text[160];
+        std::snprintf(text, sizeof(text), ", gpu load %.2f ms wanted, %.2f ms measured (median of %zu), %.0f copies", targetMs_,
+            measured_.empty() ? 0.0 : measured_[measured_.size() / 2], measured_.size(), copies_);
+        measured_.clear();
+        return text;
+    }
+
+private:
+    struct Slot {
+        ComPtr<ID3D11Query> disjoint, begin, end;
+        bool busy = false;
+    };
+    ID3D11DeviceContext* context_;
+    double targetMs_;
+    double copies_ = 8.0;
+    bool ok_ = false;
+    ComPtr<ID3D11Texture2D> textures_[2];
+    Slot slots_[6];
+    std::vector<double> measured_;
+};
+
 // ---- driver direct mode: the frames SteamVR's compositor hands us ------------------------------------------------------
 
 class DirectMode : public vr::IVRDriverDirectModeComponent {
 public:
-    DirectMode(fh::Profile const& p, bool vsyncEvents) : p_(p), vsyncEvents_(vsyncEvents), pacer_(p.hz) {}
+    DirectMode(fh::Profile const& p, bool vsyncEvents, fh::LatePolicy policy, std::atomic<double> const& gpuLoadMs, bool reportAsync)
+        : p_(p), vsyncEvents_(vsyncEvents), gpuLoadMs_(gpuLoadMs), reportAsync_(reportAsync), pacer_(p.hz, policy) {}
 
     bool Init() {
         // vrcompositor opens our textures on the first adapter (ALVR's driver notes the same); ours is made there too.
@@ -388,6 +510,9 @@ public:
         double const start = Now();
         stats_.layers += layers_;
         layers_ = 0;
+        // The compositor presenting the frame it presented last (it timed out waiting for the app's): the same texture.
+        repeat_ = first_[0].hTexture != 0 && first_[0].hTexture == lastTexture_;
+        lastTexture_ = first_[0].hTexture;
         struct Timed {
             DirectMode& self;
             double start;
@@ -416,10 +541,34 @@ public:
         if (keyed) {
             keyed->ReleaseSync(0);
         }
+        double const wanted = gpuLoadMs_.load();
+        if (wanted > 0.0 && !gpuLoad_) {
+            gpuLoad_ = std::make_unique<GpuLoad>(device_.Get(), context_.Get(), p_.panelWidth, p_.panelHeight, wanted);
+        }
+        if (gpuLoad_) {
+            gpuLoad_->SetTarget(wanted);
+            gpuLoad_->Run();
+        }
     }
 
-    void PostPresent(Throttling_t const*) override {
-        pacer_.WaitForVsync();
+    // SteamVR asks for the frame's timing after each present. The default answer clears the flags it passes in (its motion
+    // smoothing bits overlap VRCompositor_ThrottleMask). With `reportAsync` the driver claims to reproject asynchronously
+    // itself, as a headset that shows a late frame's predecessor reprojected would (research/125 "Late frames").
+    void GetFrameTiming(vr::DriverDirectMode_FrameTiming* timing) override {
+        uint32_t const in = timing->m_nReprojectionFlags;
+        timing->m_nReprojectionFlags = reportAsync_ ? vr::VRCompositor_ReprojectionAsync : 0;
+        std::lock_guard lock(mutex_);
+        timingFlagsIn_ |= in;
+        ++timingCalls_;
+    }
+
+    void PostPresent(Throttling_t const* throttling) override {
+        bool repeat = false;
+        {
+            std::lock_guard lock(mutex_);
+            repeat = repeat_;
+        }
+        pacer_.WaitForVsync(repeat, throttling ? throttling->nFramesToThrottle : 0);
         if (vsyncEvents_) {
             vr::VRServerDriverHost()->VsyncEvent(0.0);
         }
@@ -436,10 +585,13 @@ private:
         auto& ms = stats_.presentMs;
         std::sort(ms.begin(), ms.end());
         Log("present: %zu in %.1f s, time median %.3f ms max %.3f ms, layers %.2f a present, sync unopened %lld, sync timeouts %lld, "
-            "next-index calls %lld (handles not ours %lld)",
+            "next-index calls %lld (handles not ours %lld), frame timing asked %lld (flags in 0x%x)%s",
             ms.size(), now - stats_.windowStart, ms.empty() ? 0.0 : ms[ms.size() / 2], ms.empty() ? 0.0 : ms.back(),
             ms.empty() ? 0.0 : static_cast<double>(stats_.layers) / static_cast<double>(ms.size()), stats_.syncUnopened,
-            stats_.syncTimeouts, stats_.nextIndexCalls, stats_.nextIndexMisses);
+            stats_.syncTimeouts, stats_.nextIndexCalls, stats_.nextIndexMisses, timingCalls_, timingFlagsIn_,
+            gpuLoad_ ? gpuLoad_->Report().c_str() : "");
+        timingCalls_ = 0;
+        timingFlagsIn_ = 0;
         stats_ = Stats{};
         stats_.windowStart = now;
     }
@@ -499,7 +651,14 @@ private:
 
     fh::Profile p_;
     bool vsyncEvents_;
+    std::atomic<double> const& gpuLoadMs_;  // the headset's, changed live by gpuload.request
+    bool reportAsync_;
     Pacer pacer_;
+    long long timingCalls_ = 0;
+    uint32_t timingFlagsIn_ = 0;
+    std::unique_ptr<GpuLoad> gpuLoad_;
+    bool repeat_ = false;
+    vr::SharedTextureHandle_t lastTexture_ = 0;
     std::mutex mutex_;
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11DeviceContext> context_;
@@ -535,6 +694,7 @@ public:
         props->SetBoolProperty(c, vr::Prop_IsOnDesktop_Bool, false);
         props->SetBoolProperty(c, vr::Prop_DisplayDebugMode_Bool, false);
         props->SetBoolProperty(c, vr::Prop_DriverDirectModeSendsVsyncEvents_Bool, vsyncEvents_);
+        props->SetBoolProperty(c, vr::Prop_Hmd_SupportsAppThrottling_Bool, appThrottling_);
         props->SetBoolProperty(c, vr::Prop_DeviceProvidesBatteryStatus_Bool, false);
         props->SetBoolProperty(c, vr::Prop_ContainsProximitySensor_Bool, false);
         vr::HmdMatrix34_t left{}, right{};
@@ -561,7 +721,7 @@ public:
         }
         if (std::strcmp(name, vr::IVRDriverDirectModeComponent_Version) == 0) {
             if (!direct_) {
-                direct_ = std::make_unique<DirectMode>(p_, vsyncEvents_);
+                direct_ = std::make_unique<DirectMode>(p_, vsyncEvents_, latePolicy_, gpuLoadMs_, reportAsync_);
                 if (!direct_->Init()) {
                     direct_.reset();
                     return nullptr;
@@ -589,6 +749,12 @@ public:
         }
     }
     void SetVsyncEvents(bool on) { vsyncEvents_ = on; }
+    void SetLateFrames(fh::LatePolicy policy, double gpuLoadMs, bool reportAsync, bool appThrottling) {
+        latePolicy_ = policy;
+        gpuLoadMs_ = std::clamp(gpuLoadMs, 0.0, 20.0);
+        reportAsync_ = reportAsync;
+        appThrottling_ = appThrottling;
+    }
 
     // The head thread (research/125 "The head through SteamVR"): every 250 ms it takes %LOCALAPPDATA%\MEVR\fake-headset\
     // head.request (tools/fake-headset-head.ps1): "stop", or a recording's path (UTF-8) and optionally "once" on the next
@@ -669,6 +835,28 @@ private:
             static_cast<double>(track_->DurationNs()) * 1e-9, loop_ ? ", looping" : ", once");
     }
 
+    // gpuload.request (tools/fake-headset.ps1 -SetGpuLoadMs): a number of milliseconds, the extra GPU work at each present
+    // from now on, so a run can alternate loads within one launch (research/125 "Late frames").
+    void TakeGpuLoadRequest() {
+        std::filesystem::path const request = DataDir() / L"gpuload.request";
+        std::error_code ec;
+        if (!std::filesystem::exists(request, ec)) {
+            return;
+        }
+        double ms = -1.0;
+        {
+            std::ifstream in(request);
+            in >> ms;
+        }
+        std::filesystem::remove(request, ec);
+        if (ms < 0.0 || ms > 20.0) {
+            Log("gpuload.request: not a number of milliseconds from 0 to 20; the load stays at %.2f ms", gpuLoadMs_.load());
+            return;
+        }
+        gpuLoadMs_ = ms;
+        Log("gpuload.request: %.2f ms a present", ms);
+    }
+
     void HeadLoop() {
         timeBeginPeriod(1);
         double nextRequest = 0;
@@ -677,6 +865,7 @@ private:
             if (now >= nextRequest) {
                 nextRequest = now + 0.25;
                 TakeHeadRequest();
+                TakeGpuLoadRequest();
             }
             if (playing_ && track_ && id_ != vr::k_unTrackedDeviceIndexInvalid) {
                 auto const t = static_cast<std::int64_t>((now - headStart_) * 1e9);
@@ -716,6 +905,10 @@ private:
     std::unique_ptr<DirectMode> direct_;
     std::atomic<uint32_t> id_ = vr::k_unTrackedDeviceIndexInvalid;
     bool vsyncEvents_ = false;
+    fh::LatePolicy latePolicy_ = fh::LatePolicy::Hold;
+    std::atomic<double> gpuLoadMs_ = 0.0;
+    bool reportAsync_ = false;
+    bool appThrottling_ = false;
     std::mutex headMutex_;
     vr::DriverPose_t pose_ = StillPose();
     std::thread headThread_;
@@ -743,6 +936,15 @@ public:
             unthrottled ? "yes" : "no");
         headset_ = std::make_unique<Headset>(LoadProfile());
         headset_->SetVsyncEvents(SettingBool("vsyncEvents", false));
+        std::string const late = SettingString("latePolicy", "hold");
+        auto const policy = fh::ParseLatePolicy(late);
+        double const gpuLoadMs = std::clamp(SettingFloat("gpuLoadMs", 0.0f), 0.0, 20.0);
+        bool const reportAsync = SettingBool("reportAsync", false);
+        bool const appThrottling = SettingBool("appThrottling", false);
+        Log("late frames: %s%s; gpu load %.2f ms a present; async reprojection reported %s; app throttling %s",
+            fh::LatePolicyName(policy.value_or(fh::LatePolicy::Hold)), policy ? "" : " (the setting is not hold, adaptive or free)",
+            gpuLoadMs, reportAsync ? "yes" : "no", appThrottling ? "supported" : "not supported");
+        headset_->SetLateFrames(policy.value_or(fh::LatePolicy::Hold), gpuLoadMs, reportAsync, appThrottling);
         if (!vr::VRServerDriverHost()->TrackedDeviceAdded("MEVRFAKE-0001", vr::TrackedDeviceClass_HMD, headset_.get())) {
             Log("TrackedDeviceAdded refused the headset");
             return vr::VRInitError_Driver_Unknown;

@@ -31,13 +31,29 @@
 # target mevr-fake-headset) is copied to %LOCALAPPDATA%\MEVR\fake-headset\driver\mevrfake and registered with
 # vrpathreg; -Off unregisters it and puts driver_mevrfake's keys back. -Width/-Height are the null driver's only.
 # -VsyncEvents: the driver also sends SteamVR a vsync event at each vsync (driver_mevrfake.vsyncEvents; README "Settings").
+# -GpuLoadMs: extra GPU work at each present, standing in for a real compositor's last pass (driver_mevrfake.gpuLoadMs);
+# -SetGpuLoadMs <ms> alone changes the running driver's load live (gpuload.request), so one launch alternates loads.
+# -LatePolicy hold|adaptive|free, -ReportAsync, -AppThrottling: tried to let a late app run at its own rate as SteamVR's own
+# direct mode does; none changes anything (SteamVR 2.19.6 holds a late frame itself in driver direct mode; research/125
+# "Late frames"). Kept as the record of what was tried.
 param([switch]$On, [switch]$Off, [switch]$Status, [int]$Width = 2824, [int]$Height = 2880,
       [ValidateRange(0.5, 2.5)][double]$HeadHeightM = 1.7526,
       [string]$SteamRoot = 'C:\Program Files (x86)\Steam', [string]$SteamVRRoot = '',
       [string]$BackupDirectory = '', [int]$AppResolutionScale = 0, [switch]$FixedRenderScale,
       [ValidateSet('null', 'mevrfake')][string]$Driver = 'null', [Alias('Profile')][string]$HeadsetProfile = 'psvr2', [string]$DriverBuild = '',
-      [switch]$VsyncEvents)
+      [switch]$VsyncEvents, [ValidateSet('hold', 'adaptive', 'free')][string]$LatePolicy = 'hold',
+      [ValidateRange(0, 20)][double]$GpuLoadMs = 0, [switch]$ReportAsync, [switch]$AppThrottling,
+      [ValidateRange(-1, 20)][double]$SetGpuLoadMs = -1)
 $ErrorActionPreference = 'Stop'
+if ($SetGpuLoadMs -ge 0) {
+    $dir = Join-Path $env:LOCALAPPDATA 'MEVR\fake-headset'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $tmp = Join-Path $dir 'gpuload.request.tmp'   # written aside and moved in: the driver never reads half a file
+    [IO.File]::WriteAllText($tmp, $SetGpuLoadMs.ToString([Globalization.CultureInfo]::InvariantCulture))
+    Move-Item -LiteralPath $tmp -Destination (Join-Path $dir 'gpuload.request') -Force
+    "Requested: gpu load $SetGpuLoadMs ms a present"
+    exit 0
+}
 
 $steam = $SteamRoot
 if (-not $SteamVRRoot) { $SteamVRRoot = Join-Path $steam 'steamapps\common\SteamVR' }
@@ -143,7 +159,9 @@ $universeUndo = Join-Path $backupDir 'null-universe-before.json'
 $undoKeys = @(@('steamvr', 'forcedDriver'), @('steamvr', 'activateMultipleDrivers'), @('steamvr', 'supersampleManualOverride'),
               @('steamvr', 'supersampleScale'), @('steam.app.1328670', 'resolutionScale'), @('driver_playstation_vr2', 'enable'),
               @('power', 'pauseCompositorOnStandby'), @('power', 'turnOffScreensTimeout'),
-              @('driver_mevrfake', 'enable'), @('driver_mevrfake', 'profile'), @('driver_mevrfake', 'vsyncEvents'))
+              @('driver_mevrfake', 'enable'), @('driver_mevrfake', 'profile'), @('driver_mevrfake', 'vsyncEvents'),
+              @('driver_mevrfake', 'latePolicy'), @('driver_mevrfake', 'gpuLoadMs'),
+              @('driver_mevrfake', 'reportAsync'), @('driver_mevrfake', 'appThrottling'))
 
 if ($On) {
     if (-not (Test-Path -LiteralPath $nullBackup)) { Copy-Item -LiteralPath $nullSettings $nullBackup }
@@ -190,6 +208,10 @@ if ($On) {
         Set-Member $mf 'enable' $true
         Set-Member $mf 'profile' $HeadsetProfile
         Set-Member $mf 'vsyncEvents' ([bool]$VsyncEvents)
+        Set-Member $mf 'latePolicy' $LatePolicy
+        Set-Member $mf 'gpuLoadMs' $GpuLoadMs
+        Set-Member $mf 'reportAsync' ([bool]$ReportAsync)
+        Set-Member $mf 'appThrottling' ([bool]$AppThrottling)
     }
     Set-Member $sv 'activateMultipleDrivers' $false
     if ($FixedRenderScale) {
@@ -224,7 +246,7 @@ if ($On) {
     # Meta's when the owner tests a Quest; the null driver lives in SteamVR, so the game must use SteamVR's manifest for this
     # process: [Debug] openxrRuntime in the deployed LE1MEVR.ini (plugin/HalcyonBridge sets XR_RUNTIME_JSON; 2026-11-09).
     Set-ModRuntime (Join-Path $SteamVRRoot 'steamxr_win64.json')
-    $what = if ($Driver -eq 'mevrfake') { "our mevrfake driver (profile $HeadsetProfile, $fakeDriverDir)" } else { "null driver ${Width}x${Height} @ 90 Hz" }
+    $what = if ($Driver -eq 'mevrfake') { "our mevrfake driver (profile $HeadsetProfile, late frames $LatePolicy, gpu load $GpuLoadMs ms, $fakeDriverDir)" } else { "null driver ${Width}x${Height} @ 90 Hz" }
     "fake headset ON: $what, head height $HeadHeightM m, the PS VR2 driver off, standby off, chaperone universe $nullUniverse registered; SteamVR starting (backups in $backupDir); the game's OpenXR runtime pinned to SteamVR's manifest"
 }
 if ($Off) {

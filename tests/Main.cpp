@@ -3435,6 +3435,43 @@ void TestFakeHeadset() {
     CHECK(clock.IndexAfter(9.995) == 0);      // before the origin
     CHECK(std::abs(clock.NextAfter(10.0351) - 10.04) < 1e-9);
 
+    // The panel's late-frame policies (research/125 "Late frames"), at a 10 ms period from 10 s.
+    CHECK(ParseLatePolicy("free") == LatePolicy::Free && ParseLatePolicy("hold") == LatePolicy::Hold && !ParseLatePolicy("x"));
+    CHECK(std::string(LatePolicyName(LatePolicy::Adaptive)) == "adaptive");
+    {
+        PanelPacer hold(10.0, 0.01, LatePolicy::Hold);
+        auto w = hold.Present(10.004, false);
+        CHECK(std::abs(w.at - 10.01) < 1e-9 && !w.late);
+        w = hold.Present(10.0215, false);  // late: the vsync at 10.02 passed, it waits for 10.03
+        CHECK(std::abs(w.at - 10.03) < 1e-9 && w.late && w.skipped == 1);
+        w = hold.Present(10.0255, false);  // a second present before 10.03's: the next one
+        CHECK(std::abs(w.at - 10.04) < 1e-9 && w.doubled);
+    }
+    {
+        PanelPacer adaptive(10.0, 0.01, LatePolicy::Adaptive);
+        auto w = adaptive.Present(10.004, false);
+        CHECK(std::abs(w.at - 10.01) < 1e-9 && !w.late && w.scanned);
+        w = adaptive.Present(10.0215, false);  // due at 10.02, came at 10.0215: scans out at once
+        CHECK(std::abs(w.at - 10.0215) < 1e-9 && w.late);
+        w = adaptive.Present(10.025, false);  // the next refresh is a period after the late one
+        CHECK(std::abs(w.at - 10.0315) < 1e-9 && !w.late);
+        w = adaptive.Present(10.0316, true);  // a repeat is a frame like any other here
+        CHECK(std::abs(w.at - 10.0415) < 1e-9 && w.scanned);
+    }
+    {
+        PanelPacer free(10.0, 0.01, LatePolicy::Free);
+        auto w = free.Present(10.009, true);  // the compositor timed out: let it through at once, no scan
+        CHECK(std::abs(w.at - 10.009) < 1e-9 && !w.scanned);
+        w = free.Present(10.0092, true);  // a second repeat waits for the refresh
+        CHECK(std::abs(w.at - 10.01) < 1e-9 && w.scanned);
+        w = free.Present(10.0195, true);  // repeat, passed again (one per scan)
+        CHECK(!w.scanned && std::abs(w.at - 10.0195) < 1e-9);
+        w = free.Present(10.0205, false);  // the late frame: at once
+        CHECK(std::abs(w.at - 10.0205) < 1e-9 && w.late && w.scanned);
+        w = free.Present(10.022, false);
+        CHECK(std::abs(w.at - 10.0305) < 1e-9 && !w.late);
+    }
+
     // The head of a pose recording, read without OpenXR (written here by the recording's own encoder): a 90 deg/s yaw and
     // 1 m/s along x for one second, one frame without a head.
     std::vector<std::uint8_t> bytes;

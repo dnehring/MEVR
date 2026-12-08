@@ -2,7 +2,9 @@
 # 125. Our own fake-headset driver: a test bed that holds 90 Hz with nobody at the desk (plan, 2026-12-07)
 
 Status: **built (steps 1-7), gate A passed, gate B passed within the period and failed past it; gate C run: not
-reproduced at a true 90 Hz**, with the mod's head or with the head through SteamVR (section 7).
+reproduced at a true 90 Hz**, with the mod's head or with the head through SteamVR (section 7). **Late frames:** no
+driver can let a late frame run free in driver direct mode; **5 ms of extra GPU work at each present reproduces about half
+of the PS VR2's signature** (unready occlusion reads, draws, render work; section 7 "Late frames").
 Asked for by the owner on 2026-12-07 after the 31 fps run of research/124 ("31 frames a second is nowhere close to
 sufficient ... we need a better system of testing this"). Written so another session can build it from this page.
 
@@ -274,6 +276,70 @@ in the snapshots moved (a 33 degree turn, 30 cm of sway, 59 mm between the eyes)
   and where the owner ran (this run stays within about 15 m of the landing). A minute of the PS VR2 at the landing area with a
   20 s probe and the lever lines read after still settles it; `tools/record.ps1` during that minute would let this test bed
   replay the exact motion afterwards, now through SteamVR.
+
+**Late frames (the owner's go, 2026-12-07: "Build option 1").** The idea under test, unverified: on a headset that lets a
+late app run free (the PS VR2, the Beyond), one late frame lets the CPU start the next while the GPU is still behind, the
+occlusion results are not ready, everything they would hide is drawn, and the next frame is late too; driver direct mode's
+hold (a late frame waits a whole slot) would give the GPU its lead back each time and hide the runaway. So the driver
+gained what a test of that needs:
+- `latePolicy` (`fake-headset.ps1 -LatePolicy hold|adaptive|free`; the pure part `fake_headset::PanelPacer`, unit-tested):
+  `hold` the fixed grid as before; `adaptive` a variable refresh (a late present scans out at once, the next refresh a
+  period after it); `free` adaptive plus a repeated frame let through at once. `reportAsync` (GetFrameTiming claims
+  `VRCompositor_ReprojectionAsync`), `appThrottling` (`Prop_Hmd_SupportsAppThrottling_Bool`).
+- `gpuLoadMs` (`-GpuLoadMs`, live with `fake-headset.ps1 -SetGpuLoadMs <ms>` through `gpuload.request`): extra GPU work at
+  each present, copies between two panel-sized textures, as many as timestamp queries say the target needs. It stands in
+  for a real compositor's last pass (the PS VR2's 5.34 ms of "copies and quads"). Checked: 5.00 ms measured of 5 wanted
+  (143 copies a present), the pace probe still at 90.0 fps with 4 ms of its own GPU work (`20261207-185432-gpuload5`).
+
+**Gate B with the late policies: no policy changes anything** (`pace-probe\20261207-1842*-late-*`, `-1850*-late-*`; the
+probe at 11.5 and 12 ms of CPU work, 4 ms of GPU):
+
+| driver | 4 ms of work | 11.5 ms | 12 ms |
+|---|---|---|---|
+| hold | 90.0 fps | 45.0 fps, xrEndFrame 10.51 ms | 45.0 |
+| adaptive | 90.0 | 45.0, 10.53 ms | 45.0 |
+| free | 90.0 | 45.0, 10.52 ms | 45.0 |
+| free + reportAsync / + appThrottling / both | - | 45.0, 10.52 ms each | - |
+
+- The policies never had anything to act on: SteamVR's compositor presented to the driver 900 times in 10 s, every one on
+  time, never the same texture twice, while the app ran at 45 fps. In driver direct mode the compositor copies the app's
+  latest frame into a fresh texture at every vsync; the late app frame never reaches the driver late.
+- The hold is SteamVR's own: its log counts every second slot `Timed out` with `0 reprojected`, and the flags it passes to
+  GetFrameTiming carry `VRCompositor_ReprojectionMotion_AppThrottled` (0x400) on every present. Its throttle (Throttling_t)
+  stayed 0, and claiming async reprojection or app throttling changed nothing.
+- So no driver in driver direct mode can let a late frame run free on SteamVR 2.19.6: the asynchronous compositor that
+  does it on the PS VR2 exists only in SteamVR's own direct mode. The late-frame half of the runaway idea cannot be tested
+  on this test bed; the options stay in the driver as the record of what was tried.
+
+**ME2 with the GPU load: about half the signature comes back** (`perf-regress\runs\20261207-185614-LE2-gpuload`, probes
+`perf\2026-12-07_18-5*-gpuload-*`; worktree build-trilogy as gate C, prep `-FakeDriver mevrfake -HeadsetProfile psvr2`
+with the hold, Save 4 at Freedom's Progress, 3400x1912, the stick run looking around with the head through SteamVR; one
+launch, the load changed live between 20 s rounds; the PS VR2 session's levers: sharePass 0, umbraQueryWait 1):
+
+| driver's GPU load | interval | first eye's draws, median / p90 | whole frame, median / p90 | render thread's work | GPU behind at the 1st eye, median / p90 | 2nd eye's unready Umbra reads, 10 s |
+|---|---|---|---|---|---|---|
+| 0 ms (round 1) | 11.16 ms | 1142 / 1643 | 2393 / 3382 | 6.76 ms | 1.66 / 2.49 | 29, 5 |
+| 5 ms (round 2) | 11.21 | 1788 / 3533 | 3796 / 7091 | 8.15 | 2.53 / 4.95 | 4585, 3536 |
+| 0 ms (round 3) | 11.11 | 1175 / 1592 | 2391 / 3234 | 4.46 | 1.44 / 1.66 | 44 |
+| 5 ms (round 4) | 11.16 | 1880 / 3700 | 4042 / 7120 | 7.86 | 2.80 / 5.05 | 3952, 5502 |
+| 8 ms (round 5) | 22.05 (45 fps) | 2002 / 4198 | 4585 / 8440 | 11.30 | 8.27 / 15.54 | 6976, 11699 |
+| **real PS VR2** (2026-12-06) | 12.12 | **4149 / 4483** | **8119** | **11.50** | 2.51 / 5.64 | (log lost) |
+
+- The mechanism of research/94 §1 shows: the extra GPU work at each vsync puts the GPU 1 ms further behind the CPU, the
+  second eye's occlusion reads find no result (30-50 in 10 s without the load, 3,500-5,500 with it), what they would hide is
+  drawn (whole frame +60%, p90 doubled) and the render thread's work rises 1.7-3.4 ms. Both 5 ms rounds agree, both 0 ms
+  rounds agree on the draws and the reads (the render work's spread between the two 0 ms rounds is 2.3 ms: scene drift).
+- With 5 ms of load the GPU sits as far behind as the PS VR2's did (2.53-2.80 ms median, p90 about 5 ms, against 2.51 / 5.64),
+  but the first eye draws 1,800-1,900, not 4,149: about half way. At 8 ms the frame goes late and the driver's hold drops it
+  to 45 fps, where the PS VR2 would run free; that state can't be followed on this test bed (above).
+- The load does not show in the game's own "copies and quads" span (0.11-0.13 ms), nor in its GPU frame span: so work in
+  another process on the GPU is not what the PS VR2's 5.34 ms in that span was. Whether SteamVR's own compositor does about
+  5 ms of GPU work a vsync on the PS VR2 is not known [verify]; fpsVR's or SteamVR's frame timing on the real headset
+  (compositor GPU ms) would say.
+- So the fake headset with `-GpuLoadMs 5` is now a partial reproducer of the wired signature: a fix aimed at unready
+  occlusion reads (research/124's GPU hold before the early wait, `umbraQueryWait`, `ue3QueryWait`) can be A/B'd against it
+  with the load on, alternating live (`fake-headset.ps1 -SetGpuLoadMs`). A new default still needs the owner's yes, and a
+  real PS VR2 minute still decides it.
 
 ## 8. Not in this plan
 

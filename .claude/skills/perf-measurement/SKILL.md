@@ -38,8 +38,10 @@ research/sequel-render-levers.md "Performance research" (ME2/ME3, per-game defau
 2. **Fake headset:** `tools/fake-headset.ps1 -On` (null driver at 90 Hz, period 11.11 ms; `-Off` gives the real headset back).
    For timing, `-Driver mevrfake -HeadsetProfile psvr2` (our driver, research/125; build the CMake target `mevr-fake-headset`
    first; `prep.ps1 -FakeDriver mevrfake`): 90 Hz with nobody at the machine while the frame fits the period. A frame past
-   the period runs at 45 fps there (driver direct mode), where a real wired headset runs it free. The test bed itself:
-   `mevr-pace-probe` (`tools/pace-probe`, no game).
+   the period runs at 45 fps there (driver direct mode), where a real wired headset runs it free; no driver setting changes
+   that. The test bed itself: `mevr-pace-probe` (`tools/pace-probe`, no game). **The wired headsets' unready occlusion reads:**
+   `-GpuLoadMs 5` (`prep.ps1 -FakeGpuLoadMs 5`) adds a real compositor's GPU work at each present and brings back about half
+   of the PS VR2's draws; alternate it live with `tools/fake-headset.ps1 -SetGpuLoadMs 0|5` (research/125 "Late frames").
    Launch with `tools/launch-game.ps1 -Steam` (or inside `tools/fake-headset-session.ps1`), reach gameplay.
 3. **The players' build reads no request files** unless `[Debug] requests = 1` is in its settings (`ASI\<GAME>MEVR.ini`):
    set it when measuring a `build-mono` deploy. Development (hot-reload) builds read them always.

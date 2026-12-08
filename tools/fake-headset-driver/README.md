@@ -34,7 +34,7 @@ and every 10 s how many poses it sent.
 | file | what |
 |---|---|
 | `Driver.cpp` | the provider, the headset (`ITrackedDeviceServerDriver`), the display (`IVRDisplayComponent_003`) and driver direct mode (`IVRDriverDirectModeComponent_009`) |
-| `../../src/core/vr/FakeHeadset.*` | the pure part: profile JSON, projection tangents, the vsync clock, a recording's head (tests/Main.cpp `TestFakeHeadset`) |
+| `../../src/core/vr/FakeHeadset.*` | the pure part: profile JSON, projection tangents, the vsync clock and the late-frame policies (`PanelPacer`), a recording's head (tests/Main.cpp `TestFakeHeadset`) |
 | `../fake-headset-head.ps1` | tells the driver which recording's head to play (`head.request`) |
 | `profiles/*.json` | headsets: `eyeWidth`/`eyeHeight` (the recommended render size), `panelWidth`/`panelHeight`, `hz`, `ipdMm`, `fovDeg` (the left eye's out/in/up/down; the right mirrors), `vsyncToPhotonsMs`, `composite` (`copy` or `none`), `trackingSystem` (the real headset's: it ends SteamVR's OpenXR system name, `SteamVR/OpenXR : <it>`, from which the mod picks its colour profile and its frame wait, so it must match the real one), `provisional`, `source` |
 | `driver.vrdrivermanifest`, `resources/settings/default.vrsettings` | SteamVR's driver folder files (`enable` false until fake-headset.ps1 sets it) |
@@ -47,6 +47,15 @@ SteamVR holds.
 
 `enable`, `profile` (a name in resources/profiles), `profilePath` (an absolute path wins), `vsyncEvents` (false: SteamVR
 times its vsync from PostPresent's return, as ALVR's driver lets it; true: the driver also sends `VsyncEvent`).
+
+`gpuLoadMs` (`fake-headset.ps1 -GpuLoadMs`; 0 none): extra GPU work at each present, standing in for a real compositor's
+last pass (copies between two panel-sized textures, as many as timestamp queries say the target needs). Change it while a
+session runs with `tools\fake-headset.ps1 -SetGpuLoadMs <ms>` (`gpuload.request`), so one launch alternates loads; the 10 s
+`present:` line says wanted, measured and the copies.
+
+`latePolicy` (`hold`, `adaptive`, `free`), `reportAsync`, `appThrottling`: attempts to let a late app run at its own rate as
+SteamVR's own direct mode does. **None changes anything** on SteamVR 2.19.6 (research/125 "Late frames"): the compositor
+presents to the driver on time every vsync and holds the late app itself. Kept as the record; leave them at their defaults.
 
 ## How it paces
 
@@ -67,6 +76,8 @@ in the real captures (xrWaitFrame returning at once), but the last step differs.
 90.0 fps unattended for frames that fit the period (gate A), the PS VR2's app-facing timing there (gate B). **A frame
 longer than the period** is held in xrEndFrame and runs at 45 fps (SteamVR does no reprojection in driver direct mode),
 where the real PS VR2 and Beyond run it free (82.5 fps at 11.5 ms of work): do not read late-frame pacing from this driver.
+No driver can change that: in driver direct mode SteamVR's compositor holds the late frame before the driver sees it
+(research/125 "Late frames").
 
 Licences: our code, MIT. `third_party/openvr/openvr_driver.h` is Valve's (BSD-3-Clause). Valve's samples/drivers/simplehmd
 and ALVR's `OvrDirectModeComponent` (MIT) were read for the call order; nothing was copied.

@@ -59,6 +59,42 @@ private:
     double period_;
 };
 
+// What the panel does with a frame that comes after its refresh was due (research/125 "Late frames"). SteamVR's own direct
+// mode (the PS VR2, the Beyond) reprojects and lets a late app run at its own rate; driver direct mode does not, so a
+// driver that holds a late frame to the next vsync makes SteamVR throttle the app to half rate.
+enum class LatePolicy {
+    Hold,      // a fixed grid: a late frame waits for the next vsync (a panel; the default)
+    Adaptive,  // a variable refresh: a late frame scans out at once and the next refresh is a period after it
+    Free,      // Adaptive, and a present that repeats the last frame (the compositor timed out) returns at once, once
+};
+std::optional<LatePolicy> ParseLatePolicy(std::string_view name);
+char const* LatePolicyName(LatePolicy policy);
+
+// The panel's refresh decisions for each present: when the driver's PostPresent returns. Pure, so the policies are tested.
+class PanelPacer {
+public:
+    PanelPacer(double originSeconds, double periodSeconds, LatePolicy policy)
+        : clock_(originSeconds, periodSeconds), policy_(policy), lastScan_(originSeconds) {}
+
+    struct Wake {
+        double at = 0;           // return from PostPresent at this time
+        bool scanned = true;     // the frame scans out at `at` (false: a repeat let through at once)
+        bool late = false;       // it came after the refresh was due
+        std::int64_t skipped = 0;  // Hold: whole vsyncs passed without a new frame
+        bool doubled = false;    // Hold: a second present for one vsync (it waits for the next)
+    };
+    // A present at `now`; `repeat`: the compositor presented the same frame as last time.
+    Wake Present(double now, bool repeat);
+    LatePolicy Policy() const { return policy_; }
+
+private:
+    VsyncClock clock_;
+    LatePolicy policy_;
+    std::int64_t lastIndex_ = -1;  // Hold
+    double lastScan_;              // Adaptive, Free
+    bool repeatPassed_ = false;    // Free: a repeat already returned at once since the last scan
+};
+
 // The head of a pose recording (.mevrrec, core/vr/PoseRecording.hpp: read here without OpenXR's headers), played by the
 // driver so SteamVR's own tracking moves (research/125 "The head through SteamVR"). The head is the middle of the two eye
 // views, its orientation the left view's; positions and orientations are in the recording's LOCAL space, which matches
