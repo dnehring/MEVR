@@ -180,7 +180,10 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   render; 1 counts only. ME3's Dagger fight on the PS VR2: late frames 56% -> 38%, render work 11.9 -> 10.1 ms median, draws
   p90 15.6k -> 10.2k; about 0.1 ms where nothing bursts. The hook (`UmbraCommander::InstanceVisible`) is in on both sequels
   for it (`kLayout.heldVisibilityVerified`) and does nothing else there. The levers' 10 s line carries its counts
-  (`held visibility:`).
+  (`held visibility:`). The budget is `heldVisibilityFloor` (300) and `heldVisibilitySharePct` (25); 100 and 10 nearly end
+  ME3's bursts (the right eye's 17% of frames to 2-3%) but cut its late frames only from 36% to 33% and hold back twice as
+  many new instances (research/125 section 7f): a trial, not the default. ME3's query waits stay on: off, its late frames
+  rose from 36% to 45%.
 - **On the fake headset with nobody at the machine** the null driver sits at about 31 fps and the GPU at its P3 clock
   (705 MHz, `nvidia-smi`): compare render work, draws and `over %`, never the frame rate; GPU spans only within one stretch.
 - A sequel's renderer preview (ME3) takes one launch per stretch: `launch.ps1 -Kill` refuses a relaunch ("Preview

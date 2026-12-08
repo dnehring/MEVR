@@ -596,6 +596,45 @@ owner's warehouse, or a fixture with hostiles in view).
 frame late in a fight (notes/headset-checklist.md section 6). The owner said yes the same day ("make it the default and I'll
 check it"): 2 on both games since 2026-12-08, the headset look still to come.
 
+## 7f. The cheap levers after held visibility (2026-12-08)
+
+The owner's next ask: "start on the cheap levers" (one-Draw stays out for now: it "risks issues with shadows"). Three were
+candidates; one was already settled.
+
+**1. `minScreenRadiusPx` on the sequels: settled before, no.** research/sequel-render-levers.md (lanes PL and SP, 2026-11-16):
+no measurable gain on either game, and at 8 px it removes the moon's glow and a tower's red beacon on ME2 and the lights' lens
+flares on ME3 (bounding spheres under 8 px drawing something large). Not rerun.
+
+**2. and 3. ME3's query waits off, and a smaller held-visibility budget** (`perf-regress\runs\20261208-154749-LE3-cheap`, the
+Dagger fight as in 7e, the real PS VR2 with nobody wearing it, this worktree's build-trilogy deployed inside the stretch and
+restored after, heldVisibility 2 under every row, two rounds of 10 s each, no compilers). The budget is two keys since this run:
+`[Performance] heldVisibilityFloor` (default 300) and `heldVisibilitySharePct` (default 25), the budget the larger of the floor and
+that share of what the eye render held.
+
+| combination | render work median / p90 / p99 | late frames | draws median / p90 | GPU median / p90 | left / right eye bursts |
+|---|---|---|---|---|---|
+| the default (300, 25%) | 10.21 [10.19..10.24] / 15.80 / 18.28 | 35.9% [35.6..36.1] | 7,209 / 10,605 | 7.67 / 11.90 | 4% / 17-18% |
+| query waits off | 10.84 [10.66..11.03] / 14.87 / 18.08 | 45.5% [42.3..48.6] | 7,452 / 10,978 | 8.16 / 11.83 | 5-8% / 8-12% |
+| **budget 100, 10%** | **10.08 [10.06..10.10] / 14.68 / 17.25** | **33.4% [33.3..33.5]** | **6,635 / 8,960** | **7.20 / 11.41** | **1-2% / 2-3%** |
+| both | 10.66 [10.50..10.81] / 13.70 / 16.20 | 41.0% [38.3..43.6] | 7,190 / 10,119 | 6.83 / 10.93 | 0-1% / 1% |
+
+- **ME3 keeps its query waits** (its default; ME2's wired-SteamVR rule stays ME2's): off, the late frames rise from 36% to 45%,
+  the draws by the waits' 25-45% (research/94) eat what the spin saved.
+- **The smaller budget nearly ends the bursts** (the right eye's from 17-18% of frames to 2-3%) but the late frames only fall from
+  36% to 33% and the render work's p90 and p99 by about 1 ms: what is left late is the calm frame, 10.1 ms of render work in an
+  11.1 ms period (each eye's render about 5 ms: Umbra's resolve 1.7-1.8 ms, the rest its 3,000-3,700 draws).
+- Its cost: the eye renders that refuse some new instances rise from 26-27% to 41-48%, new instances admitted per render from
+  about 100 to about 50 (refused from 175-181 to 309-336). Refused instances stay new until a render admits them, so in a long
+  burst something truly new can wait more than a frame. The still pictures (the headset on a table, one snapshot per combination,
+  the default's against the smaller budget's, `perf-picture-diff.py`): 0.10% of pixels changed, all a swaying cable and a trooper
+  who moved; nothing missing. Pop-in while turning needs the headset (notes/headset-checklist.md section 6).
+- **The default stays 300, 25%** until the owner's look; `heldVisibilityFloor = 100`, `heldVisibilitySharePct = 10` in
+  `[Performance.LE3]` (or `.LE2`) is the trial.
+
+**What is left for the calm frame** (the CPU's floor in this fight): no cheap lever. One-Draw (the owner's "not now"), Depth mode,
+or the draw count through visible trade-offs (LOD and draw distance through the mod's SystemSettings; `DynamicShadows`, ambient
+occlusion and grass measured 0.1-0.3 ms in research/94).
+
 ## 8. Not in this plan
 
 - Our own OpenXR runtime: full control of timing, but then the thing under test is our model of SteamVR, not SteamVR.
