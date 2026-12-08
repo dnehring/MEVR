@@ -180,7 +180,7 @@ struct Layout {
     int sfrReplayRetryDefault = 1;
     // heldVisibility (core/vr/HeldVisibility, research/125 section 7d): 2 an eye render marks visible only the Umbra instances
     // its previous render marked plus a budget of new ones (a burst of occlusion lost is cut back); 1 measures that only;
-    // 0 off (the game's own). Only where heldVisibilityVerified installs the visible-instance hook for it.
+    // 0 off (the game's own). Only where heldVisibilityVerified installs the visible-instance hook for it. ME2 and ME3: 2.
     int heldVisibilityDefault = 0;
 
     // Which lever groups are on for this game: the layout was read in this game's own code AND the lever ran in the game
@@ -273,8 +273,10 @@ inline constexpr Layout kLayout = [] {
     l.queryWaitsOffOnWiredSteamVr = true;
     // Held visibility (research/125 section 7d): the visible-instance hook's one marking shape and the record's +0 are lane
     // R2's reads (the hook ran in the try build's minScreenRadiusPx A/B and for AFW's foreground cull); the lever's run in a
-    // fight is research/125 section 7e.
+    // fight is research/125 section 7e. On by default since 2026-12-08 (the owner's yes, "make it the default and I'll
+    // check it").
     l.heldVisibilityVerified = true;
+    l.heldVisibilityDefault = 2;
     // The depth layer's taps (research/80 section 3.1): the foreground and finish signatures and the view's offsets were read
     // in ME2's code by lane R2 (research/sequel-render-levers.md, rows "foreground pass" and "scene render finish": V). Not yet
     // run in the game: the group is hooked only with the development spike's [Stereo] submitDepth = 1, so its first run is
@@ -314,8 +316,10 @@ inline constexpr Layout kLayout = [] {
     l.scissorToEyeDefault = 1;
     // Held visibility (research/125 section 7d): lane R3 read the marking call's shape (a7 != 0 && a6 == 0, the only one
     // the lever filters) and the record's +0; the hook ran in the try build's minScreenRadiusPx A/B; the lever's run in a
-    // fight is research/125 section 7e.
+    // fight is research/125 section 7e (the Dagger fight on the PS VR2: 56% -> 38% late). On by default since 2026-12-08
+    // (the owner's yes).
     l.heldVisibilityVerified = true;
+    l.heldVisibilityDefault = 2;
     // The depth layer's taps (research/80 section 3.1, 8.2): the foreground (0x366280) and finish (0x3675D0) signatures and the
     // view's offsets (+0x60 views, +0x68 count, +0xD0) were read in ME3's code by lane R3 (research/sequel-render-levers.md,
     // rows "foreground pass" and "scene render finish": V); the galaxy capture's foreground and finish (inside an eye render,

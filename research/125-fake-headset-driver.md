@@ -560,7 +560,7 @@ frame's set plus the budget. Nothing is held on an eye's first render, after 250
 jump (more than 150 UU or 37 degrees since that eye's last render), or for another view's resolve inside the eye's render (a
 capture: counted as "calls of another view", 0 in the fight). 1 only counts what 2 would refuse. The hook is installed on ME2
 and ME3 for it (`kLayout.heldVisibilityVerified`); there it does nothing else (minScreenRadiusPx and umbraSharedVisibility
-still need `umbraInstanceVerified`). ME1 is untouched (a static_assert). Default 0 until the owner says.
+still need `umbraInstanceVerified`). ME1 is untouched (a static_assert). Built with default 0; 2 since the owner's yes (item 5).
 
 **3. ME3, the Dagger fight** (`perf-regress\runs\20261208-150823-LE3-held`, this worktree's build-trilogy deployed inside the
 real-headset stretch and restored after, two rounds of 10 s each, no compilers):
@@ -592,8 +592,9 @@ after this run). Unexplained and untouched by the lever: 13% of frames draw abou
 are the same kind as ME3's, so the lever should act on them as on ME3's; a fight to measure it on ME2 is still wanted (the
 owner's warehouse, or a fixture with hostiles in view).
 
-**5. What it asks of the owner**: the default (`kLayout.heldVisibilityDefault`, 0 on both games now) and a headset look for
-anything appearing a frame late in a fight (notes/headset-checklist.md section 6).
+**5. What it asks of the owner**: the default (`kLayout.heldVisibilityDefault`) and a headset look for anything appearing a
+frame late in a fight (notes/headset-checklist.md section 6). The owner said yes the same day ("make it the default and I'll
+check it"): 2 on both games since 2026-12-08, the headset look still to come.
 
 ## 8. Not in this plan
 

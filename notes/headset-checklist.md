@@ -1076,10 +1076,10 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   the HUD panel; the Saren fight's timer still where it was. (research/53 section 5.1, the 2026-11-12 report)
 
 ## 6. Picture and performance (session: VR performance optimization)
-- [ ] Held visibility in a fight (ME2 and ME3, 2026-12-08, research/125 section 7e, `[Performance] heldVisibility = 2` in
-  `[Performance.LE2]` / `[Performance.LE3]` until it is a default): in the PS VR2, ME3's Firebase Dagger or ME2's warehouse
-  fight, is the stutter less, and does anything appear a frame late (a wall, crate or trooper popping in as you turn or as a
-  door opens)? Then 0 for the same fight to compare.
+- [ ] Held visibility in a fight (ME2 and ME3, 2026-12-08, research/125 section 7e, `[Performance] heldVisibility`, 2 by
+  default since 2026-12-08): in the PS VR2, ME3's Firebase Dagger or ME2's warehouse fight, is the stutter less, and does
+  anything appear a frame late (a wall, crate or trooper popping in as you turn or as a door opens)? Then
+  `heldVisibility = 0` in `[Performance.LE2]` / `[Performance.LE3]` for the same fight to compare.
 - [ ] The Render resolution slider (all three games, 2026-12-06, research/60 "The resolution slider"): Display > Render
   resolution drags 50% to 120%; the target line follows while dragging, the Performance row shows Custom off 100/85/75 and
   the mode's name on them; after a restart the game renders the size the row said (the renderer's log `recommended eye

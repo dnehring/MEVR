@@ -92,6 +92,9 @@ int CheckGameLayout() {
     // the first eye's Umbra results stand in for the second eye's unready ones on both sequels.
     CHECK(l.umbraSharedVerified);
     CHECK(l.umbraShareResultsDefault == 1);
+    // An eye render's lost occlusion held to its last render's set plus a budget (research/125 section 7e; the owner's yes,
+    // 2026-12-08): on by default on both sequels.
+    CHECK(l.heldVisibilityVerified && l.heldVisibilityDefault == 2);
     // FSceneView's matrices umbraEyeMatrix reads and writes are LE1's offsets in all three games.
     CHECK(l.viewViewMatrix == 0x90 && l.viewTranslatedViewMatrix == 0x190 && l.viewTranslatedViewProj == 0x1D0 &&
           l.viewPreViewTranslation == 0x250 && l.viewViewProj == 0x260 && l.commanderView == 0x68 &&

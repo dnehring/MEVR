@@ -172,7 +172,8 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   frames with them off ("much smoother"; research/125 section 7c). Streamed headsets and ME1/ME3 keep the waits;
   `[Stereo] windowEyes` saves nothing; **FSR never runs on ME2** (`plugin/EyeCopy` upscales only a picture smaller than the
   eye images in both axes, and ME2's is at least 16:9).
-- **`[Performance] heldVisibility`** (ME2 and ME3, default 0, research/125 sections 7d-7e, `core/vr/HeldVisibility`): in a
+- **`[Performance] heldVisibility`** (ME2 and ME3, default 2 since 2026-12-08 on the owner's yes, research/125 sections 7d-7e,
+  `core/vr/HeldVisibility`): in a
   fight an eye render now and then loses its occlusion and draws everything in its frustum (ME3 7,650 draws an eye against
   2,600). 2 marks visible only the Umbra instances that eye's previous render marked plus a budget of new ones (300, or a
   quarter of what it held); nothing is held after a view jump (150 UU or 37 degrees), a stale eye (250 ms) or the first
