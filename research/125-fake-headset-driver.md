@@ -445,6 +445,23 @@ alternated):
   the fake). The render thread no longer spins for occlusion results the GPU, held 4.7-5 ms a frame by SteamVR's sync, has
   not produced yet.
 - The late wait is worse on the PS VR2 (every third frame takes two periods): the early auto is right for it.
+- **The owner's trial in the headset** (2026-12-08 13:50-14:00, his Vanguard at Freedom's Progress, the waits switched live
+  through `ASI\LE2MEVR.ini`, a probe a minute, `perf-regress\runs\20261208-134649-LE2-psvr2-play`, probes
+  `perf\2026-12-08_1[34]-*-psvr2play-*`): the same mission played with the waits on, then restarted and played with them off.
+  **His verdict: "much smoother" with them off, "a better starting point"; frame timing still has issues.** The probes in play
+  (those overlapping a load, a menu or the desktop left out):
+
+  | waits | where | late frames | render work, median / p90 | draws, median / p90 |
+  |---|---|---|---|---|
+  | off | the landing, the way in (#01, #02) | 2.0-2.3% | 5.3-8.6 / 7.7-9.7 ms | 3,100-5,200 / 4,500-5,600 |
+  | on | the heavy mech fight, the warehouse (#04, #07) | 52-53% | 10.6-11.4 / 17.7-19.1 | 5,120-5,200 / 9,600-13,400 |
+  | off | the same fight after the restart (#10) | 21.6% | 8.3 / 13.1 | 3,360 / 7,110 |
+
+  - In the fight the frames still run late with the waits off (a fifth of them), and once frames run late the draws climb (the
+    p90s above): unready results count as visible, so a late frame draws more and the next is later. A first-minute probe with
+    the waits off (#03) ran away like the waits-on ones, but it overlapped the owner leaving the session; one probe per setting
+    in the fight is thin.
+  - The hands lag when frames are late (the owner): SteamVR's reprojection corrects the head, not the hands drawn in the frame.
 - Not yet checked: the picture with the query waits off (an occlusion result taken before it is ready; LE1's popping history,
   research/35 attempt 37) and the owner's felt verdict. The defaults stay (1, 1) until both and his yes; if they hold, a
   per-headset auto (wired SteamVR) is the shape, as `earlyFrameWait`'s.
