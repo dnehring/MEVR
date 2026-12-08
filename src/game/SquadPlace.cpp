@@ -115,6 +115,8 @@ struct Arc {
     sp::Vec3 normal{0.0f, 0.0f, 1.0f};
     float fromPlayerM = 0.0f;
     int traces = 0;
+    bool dropped = false;            // met a wall or a ceiling and dropped to the floor at its foot
+    engine::UnrealVector dropFrom{}; // where it met it (game units)
 };
 Arc gArc;
 double gClock = 0.0;
@@ -190,6 +192,24 @@ Arc TraceArc(ue3::Object* pawn, sp::Vec3 const& originM, sp::Vec3 const& directi
         arc.normal = normal;
         arc.landing = sp::IsFloor(normal, settings) ? sp::Landing::Floor : sp::Landing::Wall;
         break;
+    }
+    if (arc.landing == sp::Landing::Wall) {
+        // A wall, a step's riser or a ceiling: the throw drops to the floor at its foot (sp::DropStart).
+        if (std::optional<sp::Vec3> const start = sp::DropStart(Metres(arc.point, upm), arc.normal)) {
+            engine::UnrealVector const a = Units(*start, upm);
+            engine::UnrealVector const b{a.x, a.y, a.z - sp::kDropM * upm};
+            engine::UnrealVector hit{};
+            sp::Vec3 normal{};
+            ++arc.traces;
+            if (TraceOnce(pawn, fn, a, b, hit, normal) != nullptr && sp::IsFloor(normal, settings) &&
+                !(hit.x == 0.0 && hit.y == 0.0 && hit.z == 0.0)) {
+                arc.dropFrom = arc.point;
+                arc.dropped = true;
+                arc.point = hit;
+                arc.normal = normal;
+                arc.landing = sp::Landing::Floor;
+            }
+        }
     }
     if (arc.landing == sp::Landing::Floor) {
         if (std::optional<ue3::Vector> const me = player::Location(pawn)) {
@@ -273,8 +293,11 @@ void PublishView(Link const& link, engine::TrackingFrame const* frame, sp::ArcSe
         view.litFor = static_cast<float>(gClock - gLitAt);
         std::vector<sp::Vec3> const points =
             gArc.valid ? sp::ArcSamples(gArc.originM, gArc.direction, gArc.untilS, kDrawPoints, settings) : std::vector<sp::Vec3>{};
-        int const count = picking ? 0 : std::min<int>(static_cast<int>(points.size()), sp::kMaxPoints);
+        int count = picking ? 0 : std::min<int>(static_cast<int>(points.size()), sp::kMaxPoints);
         for (int i = 0; i < count; ++i) view.points[i] = engine::ToTracking(*frame, Units(points[static_cast<std::size_t>(i)], gUpm));
+        if (count > 0 && gArc.dropped && count < sp::kMaxPoints) {
+            view.points[count++] = engine::ToTracking(*frame, gArc.point);  // the drop down the wall to the floor
+        }
         view.count = static_cast<std::uint8_t>(count);
         if (count == 0) {
             // the squad wheel: no arc yet
@@ -470,6 +493,17 @@ void Tick(double deltaSeconds, Link const& link) {
     if (step.cancelled) {
         ++gCancelled;
         gLast = std::format("called off for {}: {}", whoName(step.member), step.why);
+        if (gArc.landing != sp::Landing::None) {
+            // Where the arc stopped (the 2026-12-08 report: every throw "no floor", no arc seen): its flight time, the hit's
+            // distance from the hand, the normal, and the hand's height over Shepard's location.
+            double const dx = gArc.point.x / gUpm - gArc.originM.x, dy = gArc.point.y / gUpm - gArc.originM.y,
+                         dz = gArc.point.z / gUpm - gArc.originM.z;
+            std::optional<ue3::Vector> const me = pawn != nullptr ? player::Location(pawn) : std::nullopt;
+            gLast += std::format(" (stopped at {:.2f} s, {:.2f} m from the hand, normal ({:.2f}, {:.2f}, {:.2f}), the hand {:.2f} m over "
+                                 "Shepard's location)",
+                gArc.untilS, std::sqrt(dx * dx + dy * dy + dz * dz), gArc.normal.x, gArc.normal.y, gArc.normal.z,
+                me ? gArc.originM.z - me->z / gUpm : 0.0);
+        }
         log::Info("squad place: {}", gLast);
         if (link.haptic != nullptr && std::string_view(step.why) != "a blip") link.haptic(kHand, 0.05f, 0.6f);
     }

@@ -64,6 +64,13 @@ void TestArc() {
     CHECK(!sp::IsFloor({1.0f, 0.0f, 0.0f}, s));
     CHECK(!sp::IsFloor({0.8f, 0.0f, 0.6f}, s));
     CHECK(!sp::IsFloor({0.0f, 0.0f, -1.0f}, s));
+    // A wall or a ceiling: the drop starts off the surface toward the thrower (2026-12-08: the gate's step riser at 12.85 m).
+    std::optional<sp::Vec3> const wall = sp::DropStart({10.0f, 0.0f, 0.2f}, {0.0f, 2.0f, 0.0f});  // an unnormalised normal
+    CHECK(wall.has_value());
+    CHECK(std::abs(wall->x - 10.0f) < 1e-5f && std::abs(wall->y - 0.3f) < 1e-5f && std::abs(wall->z - 0.2f) < 1e-5f);
+    std::optional<sp::Vec3> const ceiling = sp::DropStart({0.0f, 5.0f, 3.0f}, {0.0f, 0.0f, -1.0f}, 0.5f);
+    CHECK(ceiling.has_value() && std::abs(ceiling->z - 2.5f) < 1e-5f);
+    CHECK(!sp::DropStart({1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f}).has_value());
     CHECK(!sp::IsFloor({0.0f, 0.0f, 0.0f}, s));
     CHECK(sp::IsFloor({0.0f, 0.0f, 5.0f}, s));  // not unit: still floor
 }

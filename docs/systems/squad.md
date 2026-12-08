@@ -56,7 +56,11 @@ Squad weapons, squad context and orders, placement by the B arc, the squad's idl
   Squad up, second right); the hand's travel lights a tile at 2.5 cm and picks it at 7 cm (one pulse for the first, two for the second,
   a long one for the squad), the wheel closes and the arc comes up; one squadmate: the arc at once. The ring names them (amber for one,
   blue for the squad). **B double-tapped: the whole squad back to Shepard.** Within `followWithinM` of Shepard: a follow
-  (green); a wall, a steep slope or nothing in reach: called off (red). Off while `meleeButton = 1`, in the squad's or the power wheel,
+  (green); **a wall, a step's riser or a ceiling: the throw drops to the floor at its foot** (`sp::DropStart`, 0.3 m off the
+  surface, a floor looked for 4 m down; the ribbon runs down the wall to the ring; since 2026-12-08, the owner's report on ME2:
+  his PS VR2 left aim held level to 20 degrees up, every throw met a building or the gate's step, was called off as a faint red
+  hairline with no ring, so the arc seemed gone); no floor under it, a steep slope or nothing in reach: called off (red; the
+  log line says where it stopped, the normal and the hand's height). Off while `meleeButton = 1`, in the squad's or the power wheel,
   anywhere but on foot (`place = 0` off). The host draws it in a projection layer of its own (galaxy_draw's renderer, over the world).
   `mevr place aim <pitchDeg> [yawDeg] | release` without controllers. Logs `squad place:`; snapshot `"mod"."squadPlace"`, layers
   `squadplace-left`/`-right`.

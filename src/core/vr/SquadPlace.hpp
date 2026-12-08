@@ -4,6 +4,7 @@
 #include <openxr/openxr.h>
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 // Squad placement by an arc, like a teleport (the user, 2026-11-05: "something like the teleport gesture to place our squad
@@ -37,6 +38,12 @@ std::vector<Vec3> ArcSegments(Vec3 const& origin, Vec3 const& direction, ArcSett
 std::vector<Vec3> ArcSamples(Vec3 const& origin, Vec3 const& direction, float untilS, int count, ArcSettings const& settings);
 // A hit's surface counts as floor.
 bool IsFloor(Vec3 const& normal, ArcSettings const& settings);
+// An arc that meets a wall, a step's riser or a ceiling drops to the floor at its foot, as a thrown ball would (the owner's
+// report 2026-12-08: aimed level, every throw met a building or the gate's step and was called off, no ring ever seen).
+// Where the drop is traced from: `backM` off the surface along its normal (out of it, toward the thrower), metres.
+// Nothing for a surface with no normal.
+std::optional<Vec3> DropStart(Vec3 const& hitM, Vec3 const& normal, float backM = 0.3f);
+inline constexpr float kDropM = 4.0f;  // how far below the drop's start a floor is looked for
 
 // ---- The button's hold ----------------------------------------------------------------------------------------------
 struct Settings {

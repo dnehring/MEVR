@@ -45,6 +45,13 @@ bool IsFloor(Vec3 const& normal, ArcSettings const& settings) {
     return length > 1e-4f && normal.z / length >= settings.minUpNormal;
 }
 
+std::optional<Vec3> DropStart(Vec3 const& hitM, Vec3 const& normal, float backM) {
+    float const length = std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
+    if (length < 1e-4f) return std::nullopt;
+    float const k = backM / length;
+    return Vec3{hitM.x + normal.x * k, hitM.y + normal.y * k, hitM.z + normal.z * k};
+}
+
 char const* Name(Landing landing) {
     switch (landing) {
     case Landing::Floor: return "floor";

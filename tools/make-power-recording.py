@@ -20,7 +20,9 @@ EVENTs (repeatable, any order):
   lrest:A:B           the left hand back to its rest between A and B
   push:A              the left hand pushed 0.28 m along its ray (and 0.10 m in) in 0.115 s from A (2.6 m/s): the lock's push
   lgrip:A:B           the left grip squeezed from A to B
-  rb:A:B              the right B (secondary) held from A to B: the squad's placement arc
+  rb:A:B              the right B (secondary) held from A to B (the squad's placement arc before 2026-11-29)
+  ly:A:B              the left Y (secondary) held from A to B: the squad's placement arc since 2026-11-29 (the squad wheel
+                      at the left hand: move it with lhand; aim with lpitch)
   rhand:A:B:X,Y,Z     the right hand moved to X,Y,Z between A and B, and kept there (the squad wheel picks by its travel:
                       2.5 cm lights a tile, 7 cm picks it; left = the first squadmate, up = the squad, right = the second)
   rpitch:A:B:DEG      the right hand's aim (and grip) pitched to DEG (negative: down) between A and B, kept: where the arc lands
@@ -112,7 +114,7 @@ def parse(args):
         parts = a.split(":")
         kind = parts[0]
         nums = parts[1:]
-        if kind in ("x", "ltrigger", "lgrip", "rb", "lrest", "rrest", "a", "rtrigger", "rgrip") and len(nums) == 2:
+        if kind in ("x", "ly", "ltrigger", "lgrip", "rb", "lrest", "rrest", "a", "rtrigger", "rgrip") and len(nums) == 2:
             events.append((kind, float(nums[0]), float(nums[1])))
         elif kind in ("wheel", "stick") and len(nums) == 4:
             events.append((kind, float(nums[0]), float(nums[1]), int(nums[2]), int(nums[3])))
@@ -154,6 +156,8 @@ def main():
                 kind, start = e[0], e[1]
                 if kind == "x" and start <= t < e[2]:
                     lb |= PRIMARY
+                elif kind == "ly" and start <= t < e[2]:
+                    lb |= SECONDARY
                 elif kind == "ltrigger" and start <= t < e[2]:
                     ltrig = 1.0
                 elif kind == "lgrip" and start <= t < e[2]:
