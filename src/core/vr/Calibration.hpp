@@ -155,6 +155,12 @@ struct Line {
 Line SightLine(XrPosef const& grip, Stance const& stance);
 // The gun's orientation for a grip orientation: grip * trim.
 XrQuaternionf GunOrientation(XrQuaternionf const& grip, Stance const& stance);
+// Where a hand points, from its GRIP pose and the pistol stance: the right hand's is SightLine; the left hand's is the
+// stance mirrored across the grip's YZ plane. The runtime's aim pose is a fixed guess per runtime (Touch and a PS VR2 Sense
+// under SteamVR's Touch profile share it exactly, 44.4 degrees under the grip) while the hand's own pointing differs per
+// controller (the owner's calibrations, 2026-12-08: 61 degrees under the grip on a Quest 3, 54 and 19 to the side on a PS
+// VR2); pointing features (the squad placement arc) take this line rather than the aim pose.
+Line PointingLine(XrPosef const& grip, Stance const& stance, bool leftHand);
 // A gun held one-handed or with both hands (the owner, 2026-12-02: the shotgun one-handed for biotic builds pitched down,
 // held on the rifle's both-hands wrist): `twoHands` with its grip frame (`trim`), sight line (`line`) and eye relief taken
 // `t` of the way from `oneHand`'s (0: the one-handed hold, 1: the two-handed; clamped, the short way round). Everything

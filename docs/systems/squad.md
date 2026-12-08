@@ -57,10 +57,20 @@ Squad weapons, squad context and orders, placement by the B arc, the squad's idl
   a long one for the squad), the wheel closes and the arc comes up; one squadmate: the arc at once. The ring names them (amber for one,
   blue for the squad). **B double-tapped: the whole squad back to Shepard.** Within `followWithinM` of Shepard: a follow
   (green); **a wall, a step's riser or a ceiling: the throw drops to the floor at its foot** (`sp::DropStart`, 0.3 m off the
-  surface, a floor looked for 4 m down; the ribbon runs down the wall to the ring; since 2026-12-08, the owner's report on ME2:
-  his PS VR2 left aim held level to 20 degrees up, every throw met a building or the gate's step, was called off as a faint red
-  hairline with no ring, so the arc seemed gone); no floor under it, a steep slope or nothing in reach: called off (red; the
-  log line says where it stopped, the normal and the hand's height). Off while `meleeButton = 1`, in the squad's or the power wheel,
+  surface, a floor looked for 4 m down; the ribbon runs down the wall to the ring; a safeguard); no floor under it, a steep
+  slope or nothing in reach: called off (red; the log line says where it stopped, the normal, the hand's height, the launch
+  pitch and which line it left along).
+- **The arc leaves along where the hand points, the same on every controller** (2026-12-08, the owner's ME2 report on a PS VR2:
+  "the arc for different controllers is not reliable or consistent ... I'm using it in the same way as if it's the Quest
+  controller"): the guided calibration's pistol line, mirrored to the left grip (`vr::calibration::PointingLine`), not the
+  runtime's left aim pose; without a calibration for the controller type, the aim pose as before (log `squad place: the arc
+  leaves along ...`). Why: the runtime's aim pose is a fixed guess per runtime, not the hand's pointing. A Quest's Touch and a
+  PS VR2 Sense under SteamVR's Touch profile put it exactly alike (44.4 degrees under the grip's forward, (0.007, -0.049,
+  -0.083) m from it, in the owner's recordings of 2026-10-23, 11-06 and 12-08), while the hand's own pointing differs per
+  controller (his calibrations' pistol line: 61 degrees under the grip on the Quest 3, 54 degrees and 19 to the side on the PS
+  VR2). His Y-held stretch on the PS VR2: the aim pose launched at a median +5 degrees (every throw met a building or the gate's
+  step, called off, a faint red hairline, so "no arc"); the calibrated line at -7 degrees, and along his gaze (36.5 degrees of
+  yaw against the head's 33.8; the aim pose 27.7). Off while `meleeButton = 1`, in the squad's or the power wheel,
   anywhere but on foot (`place = 0` off). The host draws it in a projection layer of its own (galaxy_draw's renderer, over the world).
   `mevr place aim <pitchDeg> [yawDeg] | release` without controllers. Logs `squad place:`; snapshot `"mod"."squadPlace"`, layers
   `squadplace-left`/`-right`.

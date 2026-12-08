@@ -5,6 +5,7 @@
 
 #include "core/vr/SquadPlace.hpp"
 #include "core/vr/SquadMenu.hpp"
+#include "core/vr/Calibration.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -73,6 +74,28 @@ void TestArc() {
     CHECK(!sp::DropStart({1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f}).has_value());
     CHECK(!sp::IsFloor({0.0f, 0.0f, 0.0f}, s));
     CHECK(sp::IsFloor({0.0f, 0.0f, 5.0f}, s));  // not unit: still floor
+}
+
+// The arc leaves along the hand's calibrated pointing line: the left hand's is the pistol stance mirrored (2026-12-08, the
+// owner's PS VR2: the runtime's aim pose 10 degrees over and 19 to the side of where he points).
+void TestPointingLine() {
+    namespace cal = mevr::vr::calibration;
+    cal::Stance stance;
+    stance.valid = true;
+    stance.trim = cal::Normalize({-0.471991f, -0.048179f, 0.116533f, 0.872538f});  // the owner's PS VR2 pistol trim
+    stance.line = {-0.0382f, 0.0531f, -0.0919f};
+    XrPosef right{cal::Normalize({0.30f, 0.20f, -0.10f, 0.92f}), {0.20f, -0.40f, -0.30f}};
+    // Its mirror image across the body's YZ plane: the left hand held the same way.
+    XrPosef left{{right.orientation.x, -right.orientation.y, -right.orientation.z, right.orientation.w}, {-0.20f, -0.40f, -0.30f}};
+    cal::Line const r = cal::PointingLine(right, stance, false);
+    cal::Line const l = cal::PointingLine(left, stance, true);
+    cal::Line const sight = cal::SightLine(right, stance);
+    CHECK(Close(r.direction.x, sight.direction.x) && Close(r.direction.y, sight.direction.y) && Close(r.direction.z, sight.direction.z));
+    CHECK(Close(l.direction.x, -r.direction.x) && Close(l.direction.y, r.direction.y) && Close(l.direction.z, r.direction.z));
+    CHECK(Close(l.point.x, -r.point.x) && Close(l.point.y, r.point.y) && Close(l.point.z, r.point.z));
+    // The grip's identity: the trim's forward itself, 54 degrees under the grip's forward.
+    cal::Line const flat = cal::PointingLine({{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}}, stance, true);
+    CHECK(std::abs(std::asin(flat.direction.y) * 57.29578f + 54.3f) < 0.5f);
 }
 
 // One squadmate by default: no wheel, the arc at once (the wheel's tests pass two and a hand offset).
@@ -233,6 +256,7 @@ void TestLatest() {
 
 int RunSquadPlaceTests() {
     TestArc();
+    TestPointingLine();
     TestHold();
     TestLatest();
     return gFailures;

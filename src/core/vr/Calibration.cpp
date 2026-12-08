@@ -478,6 +478,15 @@ Line SightLine(XrPosef const& grip, Stance const& stance) {
     return line;
 }
 
+Line PointingLine(XrPosef const& grip, Stance const& stance, bool leftHand) {
+    if (!leftHand) return SightLine(grip, stance);
+    // The left grip is the right one's mirror image across its YZ plane: x -> -x, and a rotation (x, y, z, w) -> (x, -y, -z, w).
+    Stance mirrored = stance;
+    mirrored.trim = {stance.trim.x, -stance.trim.y, -stance.trim.z, stance.trim.w};
+    mirrored.line = {-stance.line.x, stance.line.y, stance.line.z};
+    return SightLine(grip, mirrored);
+}
+
 XrVector3f ShiftOntoLine(XrVector3f const& point, Line const& line, float maxLength) {
     auto const d = Unit(From(line.direction));
     if (!d || !Finite(From(point)) || !Finite(From(line.point))) {

@@ -170,6 +170,12 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
 
 ## 1. Newest (2026-11-03 to 11-05)
 
+### Squad placement points where the left hand points, on every controller (the owner, 2026-12-08; docs/systems/squad.md)
+- [ ] ME2 on the PS VR2, then on the Quest 3: hold Y, pick on the squad wheel, and point the left hand at the ground a few
+  metres ahead as you would on the other controller: the arc leaves along the hand and its ring lands where you point, the same
+  feel on both. The log shows `squad place: the arc leaves along the left hand's calibrated pointing line` once, and each order
+  `(launched N degrees, calibrated)`. Throw at a wall: the ribbon runs down it and the ring sits at its foot.
+
 ### A drawn gun aimed from the grab (the owner, 2026-12-05; commit 87573168; docs/systems/weapons.md "Aimed from the grab")
 - [ ] ME1, a fresh level: grab the rifle off the shoulder and swing it up at once: it points along the hand from the start,
   no second-long wrong angle and snap. The log shows `weapon: grip taken from a moving hand (provisional ...)` a few ticks
