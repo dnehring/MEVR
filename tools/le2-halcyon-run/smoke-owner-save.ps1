@@ -49,8 +49,12 @@ $current = Join-Path $env:LOCALAPPDATA 'MEVR\sessions\le2-current.json'
 if (-not (Test-Path -LiteralPath $current)) { throw 'no ME2 stretch is open: prep.ps1 and launch.ps1 first' }
 $open = Get-Content -LiteralPath $current -Raw | ConvertFrom-Json
 if ($open.holder -ne $Holder) { throw "the open ME2 stretch is held by '$($open.holder)', not '$Holder'" }
+# A stretch on the real headset (prep.ps1 -RealHeadset) refuses a load or relaunch that doesn't say so.
+$realArgs = @()
+if ($open.PSObject.Properties['realHeadset'] -and $open.realHeadset -eq $true) { $realArgs += '-RealHeadset' }
 if ($Fresh) {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'launch.ps1') -Holder $Holder -Kill | Select-Object -Last 2
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'launch.ps1') -Holder $Holder -Kill @realArgs |
+        Select-Object -Last 2
 }
 if (-not (Get-Process MassEffect2 -ErrorAction SilentlyContinue)) { throw 'ME2 is not running' }
 $out = Join-Path $open.session ('smoke-' + $Tag + '-' + (Get-Date -Format 'HHmmss'))
@@ -104,7 +108,7 @@ $from = (ReadLines $log).Count
 $halcyonFrom = (ReadLines $halcyonLog).Count
 Steer-Note ("smoke {0}: phases {1}; save {2}" -f $Tag, ($Phases -join ','), $(if ($NoLoad) { '(none: as the game stands)' } else { $Save }))
 if (-not $NoLoad) {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'load.ps1') -Holder $Holder -Save $Save 2>&1 |
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'load.ps1') -Holder $Holder -Save $Save @realArgs 2>&1 |
         ForEach-Object { Steer-Note "load: $_" }
     $from = [Math]::Min($from, (ReadLines $log).Count)
 }

@@ -1081,7 +1081,7 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   anything appear a frame late (a wall, crate or trooper popping in as you turn or as a door opens)? Then
   `heldVisibility = 0` in `[Performance.LE2]` / `[Performance.LE3]` for the same fight to compare. Then the smaller budget
   (research/125 section 7f): `heldVisibilityFloor = 100` and `heldVisibilitySharePct = 10` there: smoother still, or more
-  popping in?
+  popping in? (Section 7g, by script on the PS VR2 under a turning head: no draws held back that should draw, either budget.)
 - [ ] The Render resolution slider (all three games, 2026-12-06, research/60 "The resolution slider"): Display > Render
   resolution drags 50% to 120%; the target line follows while dragging, the Performance row shows Custom off 100/85/75 and
   the mode's name on them; after a restart the game renders the size the row said (the renderer's log `recommended eye

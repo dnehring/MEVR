@@ -635,6 +635,35 @@ that share of what the eye render held.
 or the draw count through visible trade-offs (LOD and draw distance through the mod's SystemSettings; `DynamicShadows`, ambient
 occlusion and grass measured 0.1-0.3 ms in research/94).
 
+## 7g. The owner's headset look, run by script (2026-12-08)
+
+The owner, away from the machine: "Is it possible for you to trial run my headset?" Two stretches on the real PS VR2 with nobody
+wearing it, the dev build of 58607749's tree deployed inside each and restored after.
+
+**ME2, the drones at the landing** (`perf-regress\runs\20261208-162410-LE2-fight`; `smoke-owner-save.ps1 -God -Phases door,stairs`
+on the owner's Freedom's Progress autosave of 2026-11-18, three drones attacking; the query waits off by ME2's wired-SteamVR auto):
+not a heavy fight. Render work 5.8-6.0 ms, 3,090-3,100 draws, 0-0.3% late under heldVisibility 0, 2 and the smaller budget alike:
+the drones add almost nothing to draw. ME2's heavy fight (the warehouse and the mech, 7c) has no fixture a script reaches, so
+ME2's gain is still unmeasured; the lever is safe and costs nothing measurable there. (The smoke run needed a fix: it loaded
+without `-RealHeadset`, which a real-headset stretch refuses; it now passes the open stretch's mode to load.ps1 and launch.ps1.)
+
+**ME3, the Dagger fight under a turning head** (`perf-regress\runs\20261208-162901-LE3-turn`; perf-matrix's 10 s look turn
+replayed through the mod's head, two rounds; the pop-in question 7f left open):
+
+| combination | render work median / p90 / p99 | late frames | draws median / p90 | eye renders that burst, left / right |
+|---|---|---|---|---|
+| heldVisibility 0 | 9.46 [9.40..9.51] / 12.63 / 19.42 | 20.5% [20.1..20.8] | 4,484 / 9,502 | 73-78 / 126-127 of 872-879 |
+| 2 (300, 25%) | 9.55 [9.42..9.69] / 12.34 / 17.14 | 19.5% [18.4..20.5] | 4,558 / 8,396 | 38-40 / 73-77 of 892-894 |
+| 2 (100, 10%) | 9.62 [9.52..9.71] / 11.96 / 16.32 | 18.5% [18.3..18.8] | 4,512 / 7,705 | 18-24 / 19-26 of 894-897 |
+
+- Turning, the fight is lighter than facing it (half the views look away), so the gain is in the tail: render p99 19.4 -> 16.3 ms,
+  draws p90 9,500 -> 7,700, the bursts a fifth of the lever off's; late frames 20.5% -> 18.5%.
+- **Pop-in, by the draws**: if the budget held back instances that should draw, each eye's calm frames (not a burst) would draw
+  fewer than with the lever off. They draw no fewer: calm medians 1,830-1,870 an eye off, 2,030-2,110 with 300/25%, 2,110-2,260
+  with 100/10%, p25 1,030-1,060 against 1,050-1,190 (`calm-draws.py` over the probes' frames). The snapshots under the turn
+  show the scene whole (a trooper behind the crates included). The proxy can't see a few dozen instances a frame late; the
+  owner's eye is the last word on that.
+
 ## 8. Not in this plan
 
 - Our own OpenXR runtime: full control of timing, but then the thing under test is our model of SteamVR, not SteamVR.
