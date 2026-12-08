@@ -396,6 +396,59 @@ and the turn in place replayed with the mod's head, 2 rounds of a 20 s probe eac
   `tools/record.ps1` records; the first probe that pins says when the state began, and the recording lets the fake replay it
   (with `-GpuLoadMs 5`). A development build with the 10 s lever lines would also count the unready reads.
 
+## 7c. The owner playing, reprojection, and the query waits on the real PS VR2 (2026-12-08)
+
+**The owner playing ME2** (his Vanguard at Freedom's Progress, the installed build e20ff8c9 at 5232x2944, a 20 s probe every
+minute, `perf-regress\runs\20261208-115635-LE2-psvr2-play`, probes `perf\2026-12-08_1*-psvr2play-*`, three pose recordings
+`recordings\2026-12-08_11-57-37-946`, `_12-02-40-611`, `_12-07-40-814.mevrrec`). The median interval sits at 11.1 ms, which
+hides it; the share of late frames does not (`overshare.py`-style: intervals over 1.05 periods, and the render thread's work
+without the XR waits over the period):
+
+| capture | late frames | work over the period | render work, median / p90 / p99 | first eye's CPU |
+|---|---|---|---|---|
+| PS VR2, the owner playing (#01, 02, 05, 07-10) | 15-35% | 15-31% | 9.4-10.1 / 11.4-13.8 / 13.6-21.3 ms | 3.1-4.8 ms |
+| PS VR2, the stick-run replay (7b) | 8-15% | 10-18% | 8.0-9.3 / 11.2-11.6 / 13.2-13.7 | 3.9-4.4 |
+| Quest over Virtual Desktop, the same place (2026-12-06 23:29) | 5% | 6% | 7.1 / 11.0 / 12.4 | 2.6 |
+| Quest over Steam Link, the same place (2026-12-06 23:40) | 8% | 3% | 7.7 / 10.2 / 11.9 | 3.1 |
+| fake, no load (7) / `-GpuLoadMs 5` (7) | 0-1% / - | 0% / 8-14% | 4.3-4.7 / 8.1-8.4 | 2.2-2.5 / 4.1 |
+
+- The PS VR2 costs about 2 ms more render work than the Quest at the same place, picture size and build, with about the same
+  draws, most of it in the first eye; the GPU trails the CPU 4.6-5.8 ms (Quest 2.8-3.5). The owner felt it from the level's
+  start; the replay shows it too (no need for his moves).
+- Two of the eleven probes (#03, #04) fell inside a stretch where the owner was at the desktop (`OpenXR: controllers idle
+  (session not focused)` 11:59:40 to 12:00:53): the first eye near everything (3,742-3,769 / p90 4,235-4,253), like the
+  2026-12-06 capture. Those two are not gameplay; whether the 2026-12-06 capture was taken the same way is not known.
+
+**Reprojection off: SteamVR 2.19.6 offers no way for an OpenXR app** (`pace-probe\20261208-131108-psvr2-reproj`,
+`perf-regress\runs\20261208-131506-LE2-psvr2-throttle1`; SteamVR restarted per setting, the owner's `steamvr.vrsettings` put
+back byte for byte):
+- `steamvr.allowAsyncReprojection = false`, and with it `allowInterleavedReprojection` / `allowReprojection = false`: the probe
+  at 11.5 ms of work still ran free at 83.9-84.1 fps (90.0 at 4 ms): the keys are ignored (default.vrsettings has only
+  `motionSmoothing`).
+- The per-game throttle (`steam.app.1328670.framesToThrottle = 1`): ME2 still 11.13 ms a frame in both throttled rounds; render
+  work 8.38/7.64 and 8.43/6.43 against 8.33/7.93 and 9.29/7.33 unthrottled: no effect on an OpenXR app.
+- So a late frame on a wired SteamVR headset runs free whatever SteamVR is set to; a test or a fix of the late-frame chain
+  has to come from the mod.
+
+**The frame wait and the query waits, live in one launch** (`perf-regress\runs\20261208-133612-LE2-psvr2-levers`, matrix in
+its `matrix\`; the installed build, the owner's settings, Save 4, the stick run replayed with `-Inputs`, 3 rounds x 20 s,
+alternated):
+
+| combination | render work, median [rounds] | p90 | frames over the period | frame p99 | draws, median | GPU span |
+|---|---|---|---|---|---|---|
+| `earlyFrameWait=1` (the PS VR2's auto today) | 7.60 [7.31..8.35] | 11.29-11.34 | 12.0-12.4% | 13.7-14.7 ms | 3,394-3,752 | 6.2-6.4 |
+| `earlyFrameWait=0` (the late wait, the streamed Quests') | 10.29 [9.99..10.31] | 21.0-21.4 | 20.6-23.9% | 22.9-23.3 | 2,763-3,394 | 6.0-6.3 |
+| `earlyFrameWait=1; umbraQueryWait=0; ue3QueryWait=0` | **5.91 [5.58..5.93]** | **9.98-10.28** | **4.5-8.0%** | 12.8-14.0 | 3,165-3,573 | 6.1-6.3 |
+
+- **The query waits are the PS VR2's extra 2 ms.** With them off the render work drops 1.7 ms (more than the spread of three
+  rounds), the frames over the period fall from 12% to 4.5-8%, and the draws do not rise (research/94 measured 25-45% more on
+  the fake). The render thread no longer spins for occlusion results the GPU, held 4.7-5 ms a frame by SteamVR's sync, has
+  not produced yet.
+- The late wait is worse on the PS VR2 (every third frame takes two periods): the early auto is right for it.
+- Not yet checked: the picture with the query waits off (an occlusion result taken before it is ready; LE1's popping history,
+  research/35 attempt 37) and the owner's felt verdict. The defaults stay (1, 1) until both and his yes; if they hold, a
+  per-headset auto (wired SteamVR) is the shape, as `earlyFrameWait`'s.
+
 ## 8. Not in this plan
 
 - Our own OpenXR runtime: full control of timing, but then the thing under test is our model of SteamVR, not SteamVR.
