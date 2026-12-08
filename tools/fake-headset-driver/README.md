@@ -48,8 +48,9 @@ SteamVR holds.
 `enable`, `profile` (a name in resources/profiles), `profilePath` (an absolute path wins), `vsyncEvents` (false: SteamVR
 times its vsync from PostPresent's return, as ALVR's driver lets it; true: the driver also sends `VsyncEvent`).
 
-`gpuLoadMs` (`fake-headset.ps1 -GpuLoadMs`; 0 none): extra GPU work at each present, standing in for a real compositor's
-last pass (copies between two panel-sized textures, as many as timestamp queries say the target needs). Change it while a
+`gpuLoadMs` (`fake-headset.ps1 -GpuLoadMs`; 0 none): extra GPU work at each present, standing in for a wired headset's
+runtime holding the GPU at its frame sync (research/125 7b: the PS VR2's compositor itself costs 0.6 ms); copies between two
+panel-sized textures, as many as timestamp queries say the target needs. Change it while a
 session runs with `tools\fake-headset.ps1 -SetGpuLoadMs <ms>` (`gpuload.request`), so one launch alternates loads; the 10 s
 `present:` line says wanted, measured and the copies.
 

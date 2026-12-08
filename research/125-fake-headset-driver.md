@@ -288,7 +288,8 @@ gained what a test of that needs:
   `VRCompositor_ReprojectionAsync`), `appThrottling` (`Prop_Hmd_SupportsAppThrottling_Bool`).
 - `gpuLoadMs` (`-GpuLoadMs`, live with `fake-headset.ps1 -SetGpuLoadMs <ms>` through `gpuload.request`): extra GPU work at
   each present, copies between two panel-sized textures, as many as timestamp queries say the target needs. It stands in
-  for a real compositor's last pass (the PS VR2's 5.34 ms of "copies and quads"). Checked: 5.00 ms measured of 5 wanted
+  for a real compositor's last pass (the PS VR2's 5.34 ms of "copies and quads"; section 7b: the compositor costs 0.6 ms, so
+  the load stands for the runtime's GPU hold instead). Checked: 5.00 ms measured of 5 wanted
   (143 copies a present), the pace probe still at 90.0 fps with 4 ms of its own GPU work (`20261207-185432-gpuload5`).
 
 **Gate B with the late policies: no policy changes anything** (`pace-probe\20261207-1842*-late-*`, `-1850*-late-*`; the
@@ -340,6 +341,60 @@ launch, the load changed live between 20 s rounds; the PS VR2 session's levers: 
   occlusion reads (research/124's GPU hold before the early wait, `umbraQueryWait`, `ue3QueryWait`) can be A/B'd against it
   with the load on, alternating live (`fake-headset.ps1 -SetGpuLoadMs`). A new default still needs the owner's yes, and a
   real PS VR2 minute still decides it.
+
+## 7b. The real PS VR2 (2026-12-08, the owner's headset up, nobody wearing it)
+
+The same tests on SteamVR's own direct mode (`Headset is using direct mode`, `HMD driver recommended: 3400x3468 90.0Hz
+HiddenArea(22.56%)`). The game: the installed build 0.5.2+e20ff8c9, the build of the 2026-12-06 capture, `prep.ps1
+-RealHeadset` (nothing deployed, the owner's settings), Save 4 at Freedom's Progress, the stick run looking around (`-Inputs`)
+and the turn in place replayed with the mod's head, 2 rounds of a 20 s probe each. Run folders `perf-regress\runs\
+20261208-113601-LE2-psvr2-real` (probe + ME2 at the owner's ini size) and `20261208-114446-LE2-psvr2-real-1912`; probes
+`perf\2026-12-08_11-*-psvr2real*`. This players' build writes no 10 s lever lines, so the unready Umbra reads are not counted.
+
+**The probe, no game:**
+
+| CPU work a frame (4 ms GPU) | interval median (fps) | xrWaitFrame | xrEndFrame | SteamVR: reprojected of presents |
+|---|---|---|---|---|
+| 4 ms | 11.12 ms (89.9) | 6.74 ms | 0.22 ms | - |
+| 11.5 ms | **11.89 ms (84.1)** | 0.01 | 0.21 | 313 of 3,148 |
+| 12 ms | **12.39 ms (80.7)** | 0.01 | 0.22 | 472 of 3,149 |
+
+- A late frame runs free with asynchronous reprojection, as the 2026-12-06 capture said and as driver direct mode cannot
+  (section 7: 45.0 fps there). Confirmed.
+- **SteamVR's compositor costs 0.60-0.67 ms of GPU a frame** on the PS VR2 (`Compositor Time........CPU: 0.40-0.58ms / GPU:
+  0.60-0.67ms`, every app tonight). So `-GpuLoadMs 5` does not stand for the compositor's own work.
+
+**ME2, the same place, build and headset as 2026-12-06:**
+
+| run | picture | interval | first eye's draws, median / p90 | whole frame, median / p90 | render thread's work | GPU behind at the 1st eye | copies and quads | GPU held after xrEndFrame |
+|---|---|---|---|---|---|---|---|---|
+| stick run r1, r2 | 5232x2944 (the owner's ini tonight) | 11.13, 11.13 | 1874 / 3928, 1506 / 3271 | 4393 / 7678, 3420 / 6467 | 9.05, 7.98 | 5.52, 6.21 | 0.33 | 4.65, 4.79 |
+| turn r1, r2 | 5232x2944 | 11.13, 11.13 | 885 / 4115, 886 / 4039 | 2504 / 8016, 2499 / 7975 | 7.05, 7.08 | 5.94, 6.34 | 0.32 | 4.99, 4.99 |
+| stick run r1, r2 | **3400x1912** (2026-12-06's) | 11.12, 11.13 | 1848 / 3863, 1426 / 3316 | 4428 / 7489, 3266 / 6514 | 8.53, 7.82 | 4.43, 4.53 | 0.16 | 7.66, 7.91 |
+| turn r1, r2 | 3400x1912 | 11.13, 11.13 | 880 / 4224, 880 / 4215 | 2476 / 8160, 2470 / 8180 | 7.31, 7.21 | 4.52, 4.63 | 0.15 | 8.17, 8.18 |
+| fake, `-GpuLoadMs 5`, stick run (section 7) | 3400x1912 | 11.21, 11.16 | 1788 / 3533, 1880 / 3700 | 3796 / 7091, 4042 / 7120 | 8.15, 7.86 | 2.53, 2.80 | 0.11-0.13 | - |
+| fake, no load, stick run (section 7) | 3400x1912 | 11.16, 11.11 | 1142 / 1643, 1175 / 1592 | 2393 / 3382, 2391 / 3234 | 6.76, 4.46 | 1.66, 1.44 | 0.11-0.13 | - |
+| **real PS VR2, the owner playing** (2026-12-06) | 3400x1912 | **12.12** | **4149 / 4483** | **8119 / 8808** | **11.50** | 2.51 | **5.34** | 0.12 |
+
+- **Tonight the PS VR2 held 90 fps** at both sizes, with the render thread at 7-9 ms. The 2026-12-06 state (the first eye
+  pinned at 4,149 with a p90 only 8% above it, 82.5 fps, 5.34 ms of copies and quads) did not come back with the same build,
+  picture size, headset, place and save. The picture size changes little (the larger one costs the GPU 3 ms more and the
+  draws nothing).
+- **The real headset holds the GPU after every xrEndFrame** (4.7-5.0 ms at the larger size, 7.7-8.2 ms at the smaller: the GPU
+  waits for SteamVR's frame sync, then starts the next frame late), so its GPU runs 4.4-6.3 ms behind the CPU at the first
+  eye, more than the fake with its 5 ms load (2.5-2.8). The second eye's occlusion reads then find no result more often,
+  and the draws run between the fake's two rows: **the fake with `-GpuLoadMs 5` matches tonight's real PS VR2 within a
+  round's spread** (first eye 1,790-1,880 against 1,430-1,850, whole frame 3,800-4,040 against 3,270-4,430). Its load stands for
+  the runtime's GPU hold, not for compositor work; it keeps its value as the wired headsets' stand-in.
+- The p90 under the turn (4,215-4,224) is the 2026-12-06 median: the same "everything drawn" level, reached in some frames and
+  left again. On 2026-12-06 the session sat in it for the whole 20 s. So that night was most likely a **state the session
+  entered** (occlusion stuck at drawing everything, the frame late, SteamVR's sync moving into the next frame's copies:
+  0.12 ms held after xrEndFrame, 5.34 ms in the copies), not the headset's timing alone. What put it there is not known
+  [verify]: the owner's own play (time in the level, our menu, a pause or recenter, combat, fpsVR's overlay) is what tonight's
+  fresh load and replay did not have.
+- Next: the owner plays ME2 on the PS VR2 as on 2026-12-06 for a few minutes while a probe runs every minute and
+  `tools/record.ps1` records; the first probe that pins says when the state began, and the recording lets the fake replay it
+  (with `-GpuLoadMs 5`). A development build with the 10 s lever lines would also count the unready reads.
 
 ## 8. Not in this plan
 

@@ -31,7 +31,7 @@
 # target mevr-fake-headset) is copied to %LOCALAPPDATA%\MEVR\fake-headset\driver\mevrfake and registered with
 # vrpathreg; -Off unregisters it and puts driver_mevrfake's keys back. -Width/-Height are the null driver's only.
 # -VsyncEvents: the driver also sends SteamVR a vsync event at each vsync (driver_mevrfake.vsyncEvents; README "Settings").
-# -GpuLoadMs: extra GPU work at each present, standing in for a real compositor's last pass (driver_mevrfake.gpuLoadMs);
+# -GpuLoadMs: extra GPU work at each present, standing in for a wired headset's runtime holding the GPU (driver_mevrfake.gpuLoadMs);
 # -SetGpuLoadMs <ms> alone changes the running driver's load live (gpuload.request), so one launch alternates loads.
 # -LatePolicy hold|adaptive|free, -ReportAsync, -AppThrottling: tried to let a late app run at its own rate as SteamVR's own
 # direct mode does; none changes anything (SteamVR 2.19.6 holds a late frame itself in driver direct mode; research/125

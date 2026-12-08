@@ -29,7 +29,7 @@ param(
     # mevrfake driver (driver direct mode, a clock for a vsync: holds the headset's rate) with a headset profile.
     [ValidateSet('null', 'mevrfake')][string]$FakeDriver = 'null',
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$HeadsetProfile = 'psvr2',
-    # mevrfake only: extra GPU work at each present, standing in for a real compositor's last pass (research/125 "Late
+    # mevrfake only: extra GPU work at each present, standing in for a wired headset's runtime holding the GPU (research/125 "Late
     # frames"; fake-headset.ps1 -GpuLoadMs, changed live with -SetGpuLoadMs).
     [ValidateRange(0, 20)][double]$FakeGpuLoadMs = 0
 )
