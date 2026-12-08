@@ -172,6 +172,14 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   frames with them off ("much smoother"; research/125 section 7c). Streamed headsets and ME1/ME3 keep the waits;
   `[Stereo] windowEyes` saves nothing; **FSR never runs on ME2** (`plugin/EyeCopy` upscales only a picture smaller than the
   eye images in both axes, and ME2's is at least 16:9).
+- **`[Performance] heldVisibility`** (ME2 and ME3, default 0, research/125 sections 7d-7e, `core/vr/HeldVisibility`): in a
+  fight an eye render now and then loses its occlusion and draws everything in its frustum (ME3 7,650 draws an eye against
+  2,600). 2 marks visible only the Umbra instances that eye's previous render marked plus a budget of new ones (300, or a
+  quarter of what it held); nothing is held after a view jump (150 UU or 37 degrees), a stale eye (250 ms) or the first
+  render; 1 counts only. ME3's Dagger fight on the PS VR2: late frames 56% -> 38%, render work 11.9 -> 10.1 ms median, draws
+  p90 15.6k -> 10.2k; about 0.1 ms where nothing bursts. The hook (`UmbraCommander::InstanceVisible`) is in on both sequels
+  for it (`kLayout.heldVisibilityVerified`) and does nothing else there. The levers' 10 s line carries its counts
+  (`held visibility:`).
 - **On the fake headset with nobody at the machine** the null driver sits at about 31 fps and the GPU at its P3 clock
   (705 MHz, `nvidia-smi`): compare render work, draws and `over %`, never the frame rate; GPU spans only within one stretch.
 - A sequel's renderer preview (ME3) takes one launch per stretch: `launch.ps1 -Kill` refuses a relaunch ("Preview

@@ -522,7 +522,7 @@ frames' stacks (`spike-stacks.txt`): the scene render +1.85 ms, Umbra's resolve 
    result, per eye, in the same 10 s lines.
 3. A camera-cut test in UE3's occlusion (a big view jump resets the history): the head barely moves in these runs, so unlikely.
 
-**5. Strategies** (what each would do for a burst; none built):
+**5. Strategies** (what each would do for a burst; the first is built since, section 7e):
 - **Hold-over visibility** (the direct cure): when an eye render's Umbra resolve hides nothing (or its visible count jumps
   past N times its last frames'), answer it with that eye's previous visible set instead; a primitive newly visible pops in a
   frame late, the cost LE1's attempt 37 weighed. Needs the visible-instance hook on the sequels (`umbraInstanceVerified`, off on
@@ -536,6 +536,66 @@ frames' stacks (`spike-stacks.txt`): the scene render +1.85 ms, Umbra's resolve 
 - **Pacing that hides a late frame**: none from SteamVR (7c: 2.19.6 ignores reprojection settings for OpenXR apps); a
   mod-side 45 fps lock in fights would trade the stutter for half rate. Last resort.
 
+## 7e. Held visibility: the burst cut back (2026-12-08)
+
+The owner chose to build the fix rather than hunt the cause further ("we already know it's a real problem"). Two quick checks
+first narrowed 7d's candidates, then the hold-over was built and measured. All on the real PS VR2 with nobody wearing it, ME3's
+Dagger fight as in 7d.
+
+**1. Not the per-eye view state, not the engine's own occlusion** (`perf-regress\runs\20261208-145609-LE3-heavy-pervs`, the
+installed build 6182f48c, two rounds each): `perEyeViewState = 0` against its default 1: 50.5-54.3% of frames late against
+55.3-59.6%, draws p90 15,090-15,513 against 15,373-15,450, and the right eye bursting in 37-45% of frames either way (the
+left 18-23%). `toggleocclusion` (UE3's own occlusion off) changed nothing either (left 22% / right 44% against 21% / 43%). Candidate
+2's per-eye state is out. What the dev build's lines show instead: in the fight the second eye's Umbra resolve reads 1,421
+query results a frame and finds none for 1,036 of them (the first eye: 460 and 23), all "waited past" the first eye's count,
+so umbraShareResults has nothing to lend; the right eye bursts about twice as often as the left, every capture. Where those
+reads come from is still open; the lever below does not need the answer.
+
+**2. The lever** (`[Performance] heldVisibility`, `core/vr/HeldVisibility`, unit-tested in `tests/HeldVisibilityTests.cpp`;
+`plugin/RenderLevers` `InstanceVisibleHeld`, `BeginHeldVisibility`): at Umbra's visible-instance call (the marking shape only,
+ME3's `a7 != 0 && a6 == 0`; the record's +0 is the FPrimitiveSceneInfo), each eye's render marks an instance visible only if
+that eye's previous render marked it, or while fewer than a budget of instances new to it have passed (the larger of 300 and a
+quarter of what it held). Umbra still decides: nothing it hides is drawn; a burst's flood of "visible" is cut back to last
+frame's set plus the budget. Nothing is held on an eye's first render, after 250 ms without one (a load, a menu), after a view
+jump (more than 150 UU or 37 degrees since that eye's last render), or for another view's resolve inside the eye's render (a
+capture: counted as "calls of another view", 0 in the fight). 1 only counts what 2 would refuse. The hook is installed on ME2
+and ME3 for it (`kLayout.heldVisibilityVerified`); there it does nothing else (minScreenRadiusPx and umbraSharedVisibility
+still need `umbraInstanceVerified`). ME1 is untouched (a static_assert). Default 0 until the owner says.
+
+**3. ME3, the Dagger fight** (`perf-regress\runs\20261208-150823-LE3-held`, this worktree's build-trilogy deployed inside the
+real-headset stretch and restored after, two rounds of 10 s each, no compilers):
+
+| heldVisibility | frame median | render work median / p90 | late frames | GPU median / p90 | draws median / p90 | left / right eye bursts |
+|---|---|---|---|---|---|---|
+| 0 (the game's own) | 12.59 [12.22..12.96] | 11.85 [11.43..12.27] / 19.03 | 55.7% [52.8..58.6] | 8.42 / 16.13 | 8,280 / 15,607 | 21-25% / 41-49% |
+| 1 (counts only) | 12.69 [12.65..12.73] | 11.96 [11.87..12.05] / 19.21 | 56.7% [56.5..56.9] | 8.38 / 16.45 | 7,913 / 15,616 | 21-22% / 42-45% |
+| **2 (holds)** | **10.75 [10.65..10.84]** | **10.08 [10.07..10.09] / 16.25** | **38.1% [37.6..38.5]** | **7.41 / 12.03** | **6,382 / 10,206** | **5% / 13-19%** |
+
+(A burst here: an eye drawing 2,500 more than the quieter eye's median, `lag-vs-burst.py`.) The lever's own counts (the dev
+build's 10 s lines): an eye render reports 920-990 instances, 600-770 of them marked by that eye's last render; the instances
+new to it are under 100 in about 70% of renders and 1,000-3,000 in 14-21% (the bursts). Under 2 a render refuses 121-269 on
+average and at most 1,149; 1 costs nothing measurable. **The picture**: one snapshot per setting in the moving fight (the
+pixels can't be diffed); under 2 nothing is missing in the left eye, as expected since only instances new to an eye in a
+render past its budget are held back a frame. **The rest of the late frames** are the calm frames near the period (render
+work 10.1 ms of 11.1) plus the bursts' remaining 300 new instances; a lower floor would cut the second, cheaper calm frames
+the first.
+
+**4. ME2** (`perf-regress\runs\20261208-151423-LE2-held`, Save 4 at Freedom's Progress, god mode, the level's three drone
+factories activated every 5 s; the same deploy-inside-the-stretch): the drones never made a fight in view, so this run shows
+the lever's safety and cost, not its gain. No bursts in any setting (draws 6,300 median, 6,466 p90, 2.3-3.7% late); an eye
+render reports about 650 instances, 640-650 held; 0 calls of another view. Under 2, 10-40 renders in 10 s refused some (at
+most 140, one render each) where 300-1,000 new instances came at once, yet each eye's draws (median, p99, max) were the same
+as with 0: what it held back drew nothing (instances past their draw distance, which the game's own call drops after ours).
+Cost: render work 8.89 [8.87..8.90] ms with 0, 9.00 with 1, 9.02 with 2, about 0.1 ms for the sets (halved to 128 KB each
+after this run). Unexplained and untouched by the lever: 13% of frames draw about 3,500 more after the first eye's render
+(between pass 0 and the present) at this quiet spot; not Umbra's instances. ME2's fight bursts (the owner's probes in 7c-7d)
+are the same kind as ME3's, so the lever should act on them as on ME3's; a fight to measure it on ME2 is still wanted (the
+owner's warehouse, or a fixture with hostiles in view).
+
+**5. What it asks of the owner**: the default (`kLayout.heldVisibilityDefault`, 0 on both games now) and a headset look for
+anything appearing a frame late in a fight (notes/headset-checklist.md section 6).
+
+## 8. Not in this plan
 
 - Our own OpenXR runtime: full control of timing, but then the thing under test is our model of SteamVR, not SteamVR.
 - `IVRVirtualDisplay` (the streamed path's other interface): no closer to a wired headset than driver direct mode.

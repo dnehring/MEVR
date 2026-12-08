@@ -12983,6 +12983,8 @@ int RunDepthLayerTests();
 int RunFlareWindowTests();
 // tests/OtherEyeWedgeTests.cpp: one Draw's blind wedge, an occlusion box only the replayed eye sees (research/37).
 int RunOtherEyeWedgeTests();
+// tests/HeldVisibilityTests.cpp: an eye render's flood of new Umbra instances cut to what it held (research/125 7d).
+int RunHeldVisibilityTests();
 // tests/ConversationWorldTests.cpp: conversations in the world (research/59).
 int RunConversationWorldTests();
 // tests/ConversationExitTests.cpp: people leaving a first-person conversation (research/conversation-exits.md).
@@ -13282,6 +13284,7 @@ int main() {
     gFailures += RunDepthLayerTests();
     gFailures += RunFlareWindowTests();
     gFailures += RunOtherEyeWedgeTests();
+    gFailures += RunHeldVisibilityTests();
     gFailures += RunConversationWorldTests();
     gFailures += RunConversationExitTests();
     gFailures += RunInertialTests();

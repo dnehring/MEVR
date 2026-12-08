@@ -13,6 +13,7 @@
 #include "core/Hook.hpp"
 #include "core/Log.hpp"
 #include "core/vr/BorrowedUmbraResult.hpp"
+#include "core/vr/HeldVisibility.hpp"
 #include "core/vr/SceneCaptureScope.hpp"
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 #include "core/vr/Spectator.hpp"   // the streamer view: no Umbra query wait while it captures (research/49, 2026-11-23)
@@ -52,6 +53,7 @@
 #include <cwchar>
 #include <format>
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -365,21 +367,56 @@ constexpr int kSizeBins = 8;   // < 1, < 2, < 4, < 8, < 16, < 32, < 64, the rest
 std::atomic<std::uint64_t> gSizeBins[kSizeBins];
 std::atomic<int> gProjectionLogged{0};
 bool gAfwInstanceHookOnly = false;
+// The hook is in for the levers above (minScreenRadiusPx, umbraSharedVisibility, AFW's cull): the old install condition.
+// False where it is in for heldVisibility alone, and then it does nothing but that.
+bool gInstanceLeversOn = false;
 #if defined(MEVR_WITH_HALCYON_LE2)
 thread_local float t_afwCullDistance = 0;
 thread_local unsigned t_afwCulled = 0;
 #endif
 
+// ---- Held visibility (core/vr/HeldVisibility, research/125 section 7d) -----------------------------------------------
+// In a fight on ME2 and ME3 an eye render now and then marks everything in its frustum visible (its occlusion lost: on ME3
+// 7,650 draws an eye against 2,600), and the frame is late. [Performance] heldVisibility 2: each eye's render marks only the
+// instances its own previous render marked plus a budget of new ones; 1 counts what it would refuse; 0 off. Render thread.
+namespace hv = mevr::vr::held_visibility;
+std::atomic<int> gHeldVisibility{kLayout.heldVisibilityDefault};
+std::unique_ptr<hv::Eye> gHeldEyes[2];   // made the first time the lever runs (2 x 256 KB)
+hv::Rules const kHeldRules{};
+thread_local hv::Eye* t_heldEye = nullptr;           // this eye render's sets, or nullptr (no lever, a capture, a third render)
+thread_local std::uint8_t* t_heldView = nullptr;     // ... and the view its Umbra commander resolves
+extern thread_local int t_captureDepth;              // defined below: a capture inside the eye's render
+std::atomic<std::uint64_t> gHeldRenders{0}, gHeldCompared{0}, gHeldHolding{0}, gHeldReported{0}, gHeldKept{0}, gHeldFresh{0},
+    gHeldRefused{0}, gHeldRefusing{0}, gHeldMostRefused{0}, gHeldOtherView{0};
+constexpr int kHeldFreshBins = 5;   // new instances an eye render reported: < 100, < 300, < 1000, < 3000, more
+std::atomic<std::uint64_t> gHeldFreshBins[kHeldFreshBins];
+
+// The original call, through the eye's held set: a marking call for an instance new to the eye past its budget is refused.
+int InstanceVisibleHeld(bool marks, void* commander, void* record, float distanceSq, std::uint32_t a4, std::uint32_t a5,
+                        std::uint32_t a6, int a7) {
+    if (marks && t_heldEye != nullptr && record != nullptr && t_captureDepth == 0) {
+        if (*reinterpret_cast<std::uint8_t**>(static_cast<std::uint8_t*>(commander) + kCommanderViewField) != t_heldView) {
+            gHeldOtherView.fetch_add(1, std::memory_order_relaxed);   // another view's resolve inside the eye's render
+        } else if (!t_heldEye->Admit(*static_cast<void**>(record))) {
+            return 0;
+        }
+    }
+    return gUmbraInstanceVisibleOrig(commander, record, distanceSq, a4, a5, a6, a7);
+}
+
 int UmbraInstanceVisibleHook(void* commander, void* record, float distanceSq, std::uint32_t a4, std::uint32_t a5,
                              std::uint32_t a6, int a7) {
-#if defined(MEVR_WITH_HALCYON_LE2)
-    if (gAfwInstanceHookOnly && (t_renderIndex != 1 || t_afwCullDistance <= 0))
-        return gUmbraInstanceVisibleOrig(commander, record, distanceSq, a4, a5, a6, a7);
-#endif
-    gInstancesSeen.fetch_add(1, std::memory_order_relaxed);
     // Where the game also calls this to keep books (plugin/RenderLeversTable.hpp: ME3), only the marking call's shape may
     // be answered "not visible" here; every other call goes to the original. ME1 has that one shape only.
     bool const marks = !Verified(kLayout.instanceCallAlsoKeepsBooks) || (a7 != 0 && a6 == 0);
+    if (!gInstanceLeversOn) {
+        return InstanceVisibleHeld(marks, commander, record, distanceSq, a4, a5, a6, a7);
+    }
+#if defined(MEVR_WITH_HALCYON_LE2)
+    if (gAfwInstanceHookOnly && (t_renderIndex != 1 || t_afwCullDistance <= 0))
+        return InstanceVisibleHeld(marks, commander, record, distanceSq, a4, a5, a6, a7);
+#endif
+    gInstancesSeen.fetch_add(1, std::memory_order_relaxed);
     if (marks && record != nullptr && !gAfwInstanceHookOnly && gUmbraSharedVisibility.load(std::memory_order_relaxed) != 0) {
         void* const primitive = *static_cast<void**>(record);   // the FPrimitiveSceneInfo the record was built from
         if (t_renderIndex == 0) {
@@ -407,7 +444,7 @@ int UmbraInstanceVisibleHook(void* commander, void* record, float distanceSq, st
                 }
             }
             if (gAfwInstanceHookOnly)
-                return gUmbraInstanceVisibleOrig(commander, record, distanceSq, a4, a5, a6, a7);
+                return InstanceVisibleHeld(marks, commander, record, distanceSq, a4, a5, a6, a7);
 #endif
             float const pixels = radius / std::sqrt(distanceSq) * 1080.0f * proj11;
             int bin = 0;
@@ -426,7 +463,7 @@ int UmbraInstanceVisibleHook(void* commander, void* record, float distanceSq, st
             }
         }
     }
-    return gUmbraInstanceVisibleOrig(commander, record, distanceSq, a4, a5, a6, a7);
+    return InstanceVisibleHeld(marks, commander, record, distanceSq, a4, a5, a6, a7);
 }
 
 using tUmbraReadResult = void(void* ctx, int head, int count, std::uint8_t wait);
@@ -1900,6 +1937,91 @@ void LearnEyeTarget(RenderTargetInfo const& t) {
     }
 }
 
+// heldVisibility: the eye render's first view (its Umbra commander resolves it) and the view's place and facing for the
+// jump test, from its world-space view matrix (FViewInfo +0x90, row vectors: the forward axis is the third column, the
+// origin -t R^T), under SEH (render thread). False: no view, or a fault.
+bool ReadHeldView(void* renderer, std::uint8_t** view, hv::ViewPose* pose) noexcept {
+    __try {
+        auto* const r = static_cast<std::uint8_t*>(renderer);
+        auto* const views = *reinterpret_cast<std::uint8_t* const*>(r + kRendererViews);
+        if (views == nullptr || *reinterpret_cast<int const*>(r + kRendererViews + 8) <= 0) {
+            return false;
+        }
+        float m[16];
+        std::memcpy(m, views + kViewViewMatrix, sizeof(m));
+        for (int i = 0; i < 3; ++i) {
+            pose->forward[i] = m[i * 4 + 2];
+            pose->origin[i] = -(m[12] * m[i * 4 + 0] + m[13] * m[i * 4 + 1] + m[14] * m[i * 4 + 2]);
+        }
+        pose->valid = std::isfinite(pose->origin[0]) && std::isfinite(pose->origin[1]) && std::isfinite(pose->origin[2]);
+        *view = views;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// An eye render (index 0 or 1) begins: its held set, or none (the lever off, no view read).
+void BeginHeldVisibility(void* renderer, int index) {
+    t_heldEye = nullptr;
+    t_heldView = nullptr;
+    int const lever = gHeldVisibility.load(std::memory_order_relaxed);
+    if (lever == 0 || !Verified(kLayout.heldVisibilityVerified) || !gUmbraInstanceVisibleHooked || index < 0 || index > 1) {
+        if (lever == 0 && gHeldEyes[0] != nullptr) {
+            gHeldEyes[0]->Reset();
+            gHeldEyes[1]->Reset();
+        }
+        return;
+    }
+    std::uint8_t* view = nullptr;
+    hv::ViewPose pose;
+    if (!ReadHeldView(renderer, &view, &pose)) {
+        return;
+    }
+    if (gHeldEyes[0] == nullptr) {
+        gHeldEyes[0] = std::make_unique<hv::Eye>();
+        gHeldEyes[1] = std::make_unique<hv::Eye>();
+    }
+    LARGE_INTEGER now{}, frequency{};
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&frequency);
+    double const nowMs = static_cast<double>(now.QuadPart) * 1000.0 / static_cast<double>(frequency.QuadPart);
+    gHeldEyes[index]->Begin(kHeldRules, pose, nowMs, lever >= 2);
+    t_heldEye = gHeldEyes[index].get();
+    t_heldView = view;
+}
+
+// The eye render ended: its counts into the 60 s line.
+void EndHeldVisibility() {
+    if (t_heldEye == nullptr) {
+        return;
+    }
+    hv::RenderCounts const& c = t_heldEye->Counts();
+    gHeldRenders.fetch_add(1, std::memory_order_relaxed);
+    if (c.holding) {
+        gHeldHolding.fetch_add(1, std::memory_order_relaxed);
+    }
+    gHeldReported.fetch_add(static_cast<std::uint64_t>(c.reported), std::memory_order_relaxed);
+    gHeldKept.fetch_add(static_cast<std::uint64_t>(c.held), std::memory_order_relaxed);
+    gHeldFresh.fetch_add(static_cast<std::uint64_t>(c.fresh), std::memory_order_relaxed);
+    if (c.refused > 0) {
+        gHeldRefused.fetch_add(static_cast<std::uint64_t>(c.refused), std::memory_order_relaxed);
+        gHeldRefusing.fetch_add(1, std::memory_order_relaxed);
+        std::uint64_t most = gHeldMostRefused.load(std::memory_order_relaxed);
+        while (static_cast<std::uint64_t>(c.refused) > most &&
+               !gHeldMostRefused.compare_exchange_weak(most, static_cast<std::uint64_t>(c.refused), std::memory_order_relaxed)) {
+        }
+    }
+    if (t_heldEye->Compared()) {
+        gHeldCompared.fetch_add(1, std::memory_order_relaxed);
+        int const fresh = c.fresh + c.refused;   // what the render reported new to it, admitted or not
+        int const bin = fresh < 100 ? 0 : fresh < 300 ? 1 : fresh < 1000 ? 2 : fresh < 3000 ? 3 : 4;
+        gHeldFreshBins[bin].fetch_add(1, std::memory_order_relaxed);
+    }
+    t_heldEye = nullptr;
+    t_heldView = nullptr;
+}
+
 void SceneRenderHook(void* renderer) {
     RenderTargetInfo const targetInfo = Verified(kLayout.sceneRendererVerified) ? TargetInfoSEH(renderer) : RenderTargetInfo{};
     bool const stereoNow = seam::StereoFrameActive();
@@ -1913,11 +2035,16 @@ void SceneRenderHook(void* renderer) {
         }
         int const outerCapture = t_renderIndex;
         void* const outerEyeRenderer = t_eyeRenderer;
+        hv::Eye* const outerHeld = t_heldEye;
+        std::uint8_t* const outerHeldView = t_heldView;
         t_renderIndex = -1;
         t_eyeRenderer = nullptr;
+        t_heldEye = nullptr;
         gSceneRenderOrig(renderer);
         t_renderIndex = outerCapture;
         t_eyeRenderer = outerEyeRenderer;
+        t_heldEye = outerHeld;
+        t_heldView = outerHeldView;
         return;
     }
     int const index = gRenderIndex.fetch_add(1, std::memory_order_relaxed);
@@ -1926,6 +2053,9 @@ void SceneRenderHook(void* renderer) {
     t_renderIndex = index;
     t_eyeRenderer = renderer;
     t_captureDraws = 0;
+    hv::Eye* const outerHeld = t_heldEye;
+    std::uint8_t* const outerHeldView = t_heldView;
+    BeginHeldVisibility(renderer, index);
     if (gDepthTapsHooked) {
         TellRenderDepth(RenderPhase::Begin, renderer, nullptr, 0);   // research/80: the eye render's slot
     }
@@ -2038,7 +2168,7 @@ void SceneRenderHook(void* renderer) {
     }
     std::uint32_t* params = nullptr;
     std::uint32_t paramsBefore = 0;
-    if (gUmbraSharedVisibility.load(std::memory_order_relaxed) != 0 && gUmbraInstanceVisibleHooked && !gAfwInstanceHookOnly) {
+    if (gUmbraSharedVisibility.load(std::memory_order_relaxed) != 0 && gInstanceLeversOn && !gAfwInstanceHookOnly) {
         if (index == 0) {
             VisibleSetClear();
             gFirstEyeQueryCount = 0;
@@ -2090,6 +2220,9 @@ void SceneRenderHook(void* renderer) {
             gFlushes.fetch_add(1, std::memory_order_relaxed);
         }
     }
+    EndHeldVisibility();
+    t_heldEye = outerHeld;
+    t_heldView = outerHeldView;
     t_renderIndex = outer;
     t_eyeRenderer = outerEyeRenderer;
     int const slot = Slot(index);
@@ -2765,6 +2898,25 @@ void LogStats(Snapshot const& now, Snapshot const& before) {
                 "{:.1f} in the second", static_cast<double>(neverHid0) / static_cast<double>(frames),
                 static_cast<double>(neverHid1) / static_cast<double>(frames));
         }
+        std::uint64_t const heldRenders = gHeldRenders.exchange(0, std::memory_order_relaxed);
+        if (heldRenders != 0) {
+            std::uint64_t const compared = gHeldCompared.exchange(0, std::memory_order_relaxed);
+            std::uint64_t const holding = gHeldHolding.exchange(0, std::memory_order_relaxed);
+            std::uint64_t const refusing = gHeldRefusing.exchange(0, std::memory_order_relaxed);
+            auto const perEyeRender = [heldRenders](std::uint64_t n) { return static_cast<double>(n) / static_cast<double>(heldRenders); };
+            std::uint64_t bins[kHeldFreshBins];
+            for (int b = 0; b < kHeldFreshBins; ++b) {
+                bins[b] = gHeldFreshBins[b].exchange(0, std::memory_order_relaxed);
+            }
+            share += std::format("; held visibility: {} eye renders, {} compared with their last, {} holding; per render {:.0f} "
+                "instances reported, {:.0f} held, {:.0f} new admitted, {:.0f} refused; {} renders refused some (the most {}); "
+                "new per compared render <100: {}, <300: {}, <1000: {}, <3000: {}, more: {}; {} calls of another view",
+                heldRenders, compared, holding, perEyeRender(gHeldReported.exchange(0, std::memory_order_relaxed)),
+                perEyeRender(gHeldKept.exchange(0, std::memory_order_relaxed)), perEyeRender(gHeldFresh.exchange(0, std::memory_order_relaxed)),
+                perEyeRender(gHeldRefused.exchange(0, std::memory_order_relaxed)), refusing,
+                gHeldMostRefused.exchange(0, std::memory_order_relaxed), bins[0], bins[1], bins[2], bins[3], bins[4],
+                gHeldOtherView.exchange(0, std::memory_order_relaxed));
+        }
         std::uint64_t const scissorSeen = gScissorSeen.exchange(0, std::memory_order_relaxed);
         std::uint64_t const scissorWidened = gScissorWidened.exchange(0, std::memory_order_relaxed);
         std::uint64_t const scissorOther = gScissorOtherViewport.exchange(0, std::memory_order_relaxed);
@@ -2966,11 +3118,16 @@ bool Install(hook::Context& init) {
                                                 mevr::host::SettingsPath().c_str()) == 4;
     gAfwInstanceHookOnly = afwNeedsVisibility && !kLayout.umbraInstanceVerified;
 #endif
-    if (LeverReady(afwNeedsVisibility ? "AFW foreground instance cull" : "minScreenRadiusPx (and umbraSharedVisibility)",
-                   {{row::kUmbraInstanceVisible, kUmbraInstanceVisibleRva}}, kLayout.umbraInstanceVerified || afwNeedsVisibility)) {
+    bool const instanceLevers = kLayout.umbraInstanceVerified || afwNeedsVisibility;
+    if (LeverReady(afwNeedsVisibility ? "AFW foreground instance cull"
+                   : instanceLevers   ? "minScreenRadiusPx (and umbraSharedVisibility)"
+                                      : "heldVisibility",
+                   {{row::kUmbraInstanceVisible, kUmbraInstanceVisibleRva}},
+                   instanceLevers || Verified(kLayout.heldVisibilityVerified))) {
         auto* const instanceVisible = init.ResolveTyped<tUmbraInstanceVisible>(kUmbraInstanceVisibleRva);
         gUmbraInstanceVisibleHooked = instanceVisible != nullptr &&
             hook::Install(init, "UmbraCommander::InstanceVisible", instanceVisible, &UmbraInstanceVisibleHook, gUmbraInstanceVisibleOrig);
+        gInstanceLeversOn = gUmbraInstanceVisibleHooked && instanceLevers;
         if (!gUmbraInstanceVisibleHooked) {
             log::Warn("render levers: the Umbra visible-instance hook failed; the requested instance filter has no effect");
         }
@@ -3241,7 +3398,24 @@ void Tick() {
                                   : "every visible instance is drawn (the game's own); the sizes are only counted",
                 static_cast<double>(minScreenRead) / 10.0,
                 gAfwInstanceHookOnly ? "; the hook serves AFW foreground filtering only"
-                                     : gUmbraInstanceVisibleHooked ? "" : "; not hooked, so no effect");
+                                     : gInstanceLeversOn ? "" : "; not hooked, so no effect");
+        }
+        static int heldVisibility = -1;
+        int const heldRead = Verified(kLayout.heldVisibilityVerified)
+                                 ? std::clamp(readInt(L"heldVisibility", kLayout.heldVisibilityDefault), 0, 2) : 0;
+        if (heldRead != heldVisibility) {
+            heldVisibility = heldRead;
+            gHeldVisibility.store(heldRead, std::memory_order_relaxed);
+            log::Info("render levers: {} ([Performance] heldVisibility = {}{}){}",
+                heldRead == 2 ? std::format("each eye render marks visible only the Umbra instances its previous render marked, plus "
+                                            "{} new ones or {:.0f}% of those (an eye render that lost its occlusion is cut back)",
+                                            kHeldRules.newFloor, kHeldRules.newShare * 100.0f)
+                : heldRead == 1 ? std::string("each eye render's Umbra instances new to it are counted, none refused (measuring)")
+                                : std::string("each eye render marks every instance Umbra reports (the game's own)"),
+                heldRead, heldRead == kLayout.heldVisibilityDefault ? ", this game's default" : "",
+                !Verified(kLayout.heldVisibilityVerified) ? "; not on this game"
+                : gUmbraInstanceVisibleHooked             ? ""
+                                                          : "; not hooked, so no effect");
         }
         static int umbraShared = -1;
         int const umbraSharedRead = Verified(kLayout.umbraSharedVerified) ? std::clamp(readInt(L"umbraSharedVisibility", 0), 0, 3) : 0;
@@ -3259,7 +3433,7 @@ void Tick() {
                                        : "each eye resolves its own Umbra visibility (the game's own)",
                 umbraSharedRead, static_cast<unsigned>(clearBits),
                 gAfwInstanceHookOnly ? "; the hook serves AFW foreground filtering only"
-                                     : gUmbraInstanceVisibleHooked ? "" : "; not hooked, so no effect");
+                                     : gInstanceLeversOn ? "" : "; not hooked, so no effect");
         }
         static int perEyeOcclusion = -1;
         int const perEyeOcclusionRead = Verified(kLayout.occlusionHistoryVerified) && readInt(L"perEyeOcclusion", 0) != 0 ? 1 : 0;
@@ -3615,12 +3789,13 @@ namespace mevr::host::render_levers {
 
 std::string SettingsJson() {
     return std::format("{{\"umbraQueryWait\": {}, \"ue3QueryWait\": {}, \"perEyeViewState\": {}, \"perEyeOcclusion\": {}, \"umbraEyeMatrix\": {}, \"flushFirstEye\": {}, \"umbraShareResults\": {}, \"umbraNeverHide\": {}, \"otherEyeWedge\": {}, \"keepBoundShaderStates\": {}, \"minScreenRadiusPx\": {}, \"umbraSharedVisibility\": {}, \"pCoresOnly\": {}, \"sharePass\": {}, \"shareFailed\": {}, \"replayFailed\": {}, "
-        "\"drawReplay\": {}, \"motionBlurGuard\": {}, \"hooked\": {}}}",
+        "\"heldVisibility\": {}, \"drawReplay\": {}, \"motionBlurGuard\": {}, \"hooked\": {}}}",
         gUmbraQueryWait.load(std::memory_order_relaxed), gUe3QueryWait.load(std::memory_order_relaxed),
         gPerEyeViewState.load(std::memory_order_relaxed), gPerEyeOcclusion.load(std::memory_order_relaxed),
         gUmbraEyeMatrix.load(std::memory_order_relaxed), gFlushFirstEye.load(std::memory_order_relaxed), gUmbraShareResults.load(std::memory_order_relaxed), gUmbraNeverHide.load(std::memory_order_relaxed), gWedgeHooked ? gOtherEyeWedge.load(std::memory_order_relaxed) : 0, gKeepBoundShaderStates.load(std::memory_order_relaxed), gMinScreenRadiusTenths.load(std::memory_order_relaxed) / 10.0, gUmbraSharedVisibility.load(std::memory_order_relaxed), gPCoresOnly.load(std::memory_order_relaxed),
         gSharePass.load(std::memory_order_relaxed), gShareFailed.load(std::memory_order_relaxed) ? "true" : "false",
-        gReplayFailed.load(std::memory_order_relaxed) ? "true" : "false", draw_replay::StatsJson(),
+        gReplayFailed.load(std::memory_order_relaxed) ? "true" : "false",
+        gUmbraInstanceVisibleHooked ? gHeldVisibility.load(std::memory_order_relaxed) : 0, draw_replay::StatsJson(),
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE3)
         motion_blur_guard::StatsJson(),
 #else

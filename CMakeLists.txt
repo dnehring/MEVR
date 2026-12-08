@@ -1914,6 +1914,7 @@ if (MEVR_BUILD_TESTS)
         tests/FlareWindowTests.cpp
         src/core/vr/FlareWindow.cpp
         tests/OtherEyeWedgeTests.cpp
+        tests/HeldVisibilityTests.cpp
         tests/ConversationWorldTests.cpp
         tests/ConversationExitTests.cpp
         tests/SoundPlaceTests.cpp

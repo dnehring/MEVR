@@ -178,6 +178,10 @@ struct Layout {
     // sfrReplayRetry (ME2's renderer only): 1 Halcyon ME2's same-frame retry of a pass 1 that returned in under 100 us
     // (upstream's [NOOPRETRY]); 0 never.
     int sfrReplayRetryDefault = 1;
+    // heldVisibility (core/vr/HeldVisibility, research/125 section 7d): 2 an eye render marks visible only the Umbra instances
+    // its previous render marked plus a budget of new ones (a burst of occlusion lost is cut back); 1 measures that only;
+    // 0 off (the game's own). Only where heldVisibilityVerified installs the visible-instance hook for it.
+    int heldVisibilityDefault = 0;
 
     // Which lever groups are on for this game: the layout was read in this game's own code AND the lever ran in the game
     // (its A/B at the baseline spot, or for the two passive groups a first run with the hooks in). LE1: all
@@ -186,6 +190,9 @@ struct Layout {
     bool umbraCommanderVerified = false;     // the commander's command() and the RHI's query read: the resolve's timing, umbraQueryWait, ue3QueryWait
     bool boundShaderStateVerified = false;   // keepBoundShaderStates
     bool umbraInstanceVerified = false;      // minScreenRadiusPx
+    // heldVisibility: the visible-instance function's marking call and its record's +0 (the FPrimitiveSceneInfo), and the
+    // renderer's first view, read in this game's code; the hook then serves this lever alone unless umbraInstanceVerified.
+    bool heldVisibilityVerified = false;
     bool umbraQueriesVerified = false;       // umbraEyeMatrix
     bool umbraSharedVerified = false;        // umbraSharedVisibility, umbraShareResults (the camera word, the query ring)
     bool occlusionHistoryVerified = false;   // perEyeOcclusion
@@ -264,6 +271,10 @@ inline constexpr Layout kLayout = [] {
     // The query waits off on wired SteamVR headsets (the owner, 2026-12-08, after the PS VR2 trial: "much smoother"; research/125
     // section 7c: the waits cost the PS VR2 about 2 ms of render work the Quest doesn't pay, and halved the late frames in a fight).
     l.queryWaitsOffOnWiredSteamVr = true;
+    // Held visibility (research/125 section 7d): the visible-instance hook's one marking shape and the record's +0 are lane
+    // R2's reads (the hook ran in the try build's minScreenRadiusPx A/B and for AFW's foreground cull); the lever's run in a
+    // fight is research/125 section 7e.
+    l.heldVisibilityVerified = true;
     // The depth layer's taps (research/80 section 3.1): the foreground and finish signatures and the view's offsets were read
     // in ME2's code by lane R2 (research/sequel-render-levers.md, rows "foreground pass" and "scene render finish": V). Not yet
     // run in the game: the group is hooked only with the development spike's [Stereo] submitDepth = 1, so its first run is
@@ -301,6 +312,10 @@ inline constexpr Layout kLayout = [] {
     l.umbraSharedVerified = true; l.umbraShareResultsDefault = 1;
     // ME2's eye-different unlit bands have the same cause here (the same CPU window and per-eye frustum): on with ME2.
     l.scissorToEyeDefault = 1;
+    // Held visibility (research/125 section 7d): lane R3 read the marking call's shape (a7 != 0 && a6 == 0, the only one
+    // the lever filters) and the record's +0; the hook ran in the try build's minScreenRadiusPx A/B; the lever's run in a
+    // fight is research/125 section 7e.
+    l.heldVisibilityVerified = true;
     // The depth layer's taps (research/80 section 3.1, 8.2): the foreground (0x366280) and finish (0x3675D0) signatures and the
     // view's offsets (+0x60 views, +0x68 count, +0xD0) were read in ME3's code by lane R3 (research/sequel-render-levers.md,
     // rows "foreground pass" and "scene render finish": V); the galaxy capture's foreground and finish (inside an eye render,
@@ -413,7 +428,7 @@ static_assert(kViewStride == 0x12F0 && kStateOcclusionHistory == 0xD10 && kRende
     "LE1's layouts are the measured ones");
 static_assert(kLayout.perEyeViewStateDefault == 0 && kLayout.umbraQueryWaitDefault == 1 && kLayout.ue3QueryWaitDefault == 1 &&
     kLayout.umbraShareResultsDefault == 0 && kLayout.umbraNeverHideDefault == 0 && kLayout.scissorToEyeDefault == 0 &&
-    !kLayout.queryWaitsOffOnWiredSteamVr,
+    !kLayout.queryWaitsOffOnWiredSteamVr && kLayout.heldVisibilityDefault == 0 && !kLayout.heldVisibilityVerified,
     "LE1's lever defaults are the ones its levers have always had");
 #endif
 
