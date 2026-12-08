@@ -4,6 +4,7 @@
 #include "install/Bodies.hpp"
 #include "install/CharacterTextures.hpp"
 #include "install/DlssDownload.hpp"
+#include "install/NeuralRendering.hpp"
 #include "install/Downloads.hpp"
 #include "install/Ini.hpp"
 #include "install/Packs.hpp"
@@ -661,6 +662,7 @@ Status ReadStatus(fs::path const& root, std::string const& source, GameId game) 
         s.installed = Installed(tx);  // not when only the game settings or a pack were recorded
         s.installedVersion = tx.Data().modVersion;
         s.dlss = tx.Data().dlss;
+        s.neuralRendering = tx.Data().neuralRendering;
         s.loader = tx.Data().loader;
         s.gameSettings = tx.Data().gameSettings;
         s.pendingSettings = tx.Data().pendingSettings;
@@ -670,6 +672,7 @@ Status ReadStatus(fs::path const& root, std::string const& source, GameId game) 
             // What Repair would put back: a loader another tool installed since stays (Repair leaves it).
             s.needsRepair = tx.Verify();
             if (tx.Data().dlssChangePending) s.needsRepair.emplace_back("Incomplete DLSS component change");
+            if (s.neuralRendering && neural::NeedsInstall(tx, false)) s.needsRepair.emplace_back("DLSS 5 Neural Rendering");
             if (CheckLoader(layout, tx.Data(), p.bink) == LoaderNow::Foreign) {
                 std::erase(s.needsRepair, std::string(p.bink));
             }
@@ -738,8 +741,18 @@ Outcome Install(Layout const& layout, Payload const& source, InstallOptions cons
         return Error("Install MEVR first before applying an update");
     }
     bool const dlss = options.dlss.value_or(tx.Data().dlss);
+    bool const useNeural = options.neuralRendering.value_or(tx.Data().neuralRendering);
+    if (options.neuralRendering == true && !tx.Data().neuralRendering && !neural::EligibleGpu()) {
+        return Error("DLSS 5 Neural Rendering requires a GeForce RTX 50-series GPU.");
+    }
     DlssDownload download;
     if (dlss && !PrepareDlss(layout, payload, download, options.progress, options.cancel, out)) return out;
+    bool const prepareNeural = useNeural && neural::NeedsInstall(tx, true, neural::HasPayload(payload) ? &payload : nullptr);
+    neural::Bundle neuralBundle;
+    if (prepareNeural) {
+        auto const error = neuralBundle.Prepare(payload, options.progress, options.cancel);
+        if (!error.empty()) return Error(error);
+    }
     if (asiOurs) {
         tx.RecordDir(p.asi);
     }
@@ -749,6 +762,7 @@ Outcome Install(Layout const& layout, Payload const& source, InstallOptions cons
     Manifest& m = tx.Data();
     m.dlssChangePending = m.dlssChangePending || dlss != m.dlss;
     m.dlss = dlss;
+    m.neuralRendering = useNeural;
     bool const settingsAlreadyApplied = m.gameSettings;  // an update over an install whose game settings are on
     if (!options.preserveSettings) {
         m.modVersion = updates::kVersion;
@@ -783,6 +797,8 @@ Outcome Install(Layout const& layout, Payload const& source, InstallOptions cons
             ok = tx.Save();
         }
     }
+    if (ok && prepareNeural) ok = neuralBundle.Install(tx, payload);
+    if (ok && !useNeural && neural::HasInstalledFiles(tx)) ok = tx.RemoveContent(neural::kContent);
     // OpenAL Soft (research/69 "Real 3D audio"): only into our ASI folder; the host points the game's imports at it.
     if (spec.audio && payload.HasAudio()) {
         ok = ok && CopyTree(tx, payload.Audio(), p.asi + "/audio");
@@ -1050,6 +1066,12 @@ Outcome Repair(Layout const& layout, Payload const& source, std::function<void(s
     bool const dlss = tx.Data().dlss;
     DlssDownload download;
     if (dlss && !PrepareDlss(layout, payload, download, progress, cancel, out)) return out;
+    bool const repairNeural = tx.Data().neuralRendering && neural::NeedsInstall(tx, true, neural::HasPayload(payload) ? &payload : nullptr);
+    neural::Bundle neuralBundle;
+    if (repairNeural) {
+        auto const error = neuralBundle.Prepare(payload, progress, cancel);
+        if (!error.empty()) return Error(error);
+    }
     fs::path const host = dlss ? payload.DlssAsi(layout.game) : payload.Asi(layout.game);
     fs::path const menu = (dlss ? payload.Dlss() : payload.Menu()) / "main.rml";
     if (tx.Data().dlssChangePending && !FinishDlssSwitch(tx, payload)) return Finish(tx, false);
@@ -1161,6 +1183,8 @@ Outcome Repair(Layout const& layout, Payload const& source, std::function<void(s
     ok = missingFromTree(payload.Menu(), p.asi + "/menu") && ok;
     if (hasSquadmates) ok = missingFromTree(squadmates, squadmateDir) && ok;
     if (dlss && !tx.Data().Find(p.asi + kDlssTarget)) ok = InstallDlssRuntime(tx, payload) && ok;
+    if (ok && repairNeural) ok = neuralBundle.Install(tx, payload);
+    if (ok && !tx.Data().neuralRendering && neural::HasInstalledFiles(tx)) ok = tx.RemoveContent(neural::kContent);
     if (fs::exists(payload.dir / downloads::kFile, ec)) ok = tx.CopyIn(payload.dir / downloads::kFile, p.asi + "/" + downloads::kFile) && ok;
     if (spec.audio && payload.HasAudio()) {  // an install from before OpenAL Soft gets it now
         ok = missingFromTree(payload.Audio(), p.asi + "/audio") && ok;

@@ -2,6 +2,7 @@
 #include "core/vr/MenuSettings.hpp"
 
 #include "core/Ini.hpp"
+#include "core/vr/CheekyNeuralRendering.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -87,7 +88,8 @@ std::string FormatValue(Format format, float value) {
 
 std::vector<Field> const& Schema() {
     using F = Format;
-    static std::vector<Field> const fields = {
+    static std::vector<Field> const fields = [] {
+        std::vector<Field> schema{
         // The menu's own state.
         {"section", Type::Choice, 0, "comfort", 0, 1, F::None, true},
         {"advtab", Type::Choice, 0, "tracking", 0, 1, F::None, true},
@@ -259,6 +261,11 @@ std::vector<Field> const& Schema() {
         {"dlss_mode", Type::Choice, 0, "0"},
         {"dlss_quality", Type::Choice, 0, "0"},
         {"dlss_base", Type::Text, 0, ""},
+        {"neural_ready", Type::Flag, 0},
+        {"neural_mode", Type::Choice, 0, "off"},
+        {"neural_status", Type::Text, 0, ""},
+        {"neural_tuning_available", Type::Flag, 0},
+        {"neural_tuning_open", Type::Flag, 0, "", 0, 1, F::None, true},
         {"afw_available", Type::Flag, 0},
         {"afw_pending", Type::Flag, 0},
         {"afw_blocked", Type::Flag, 0},
@@ -427,7 +434,10 @@ std::vector<Field> const& Schema() {
         {"audio_note", Type::Text, 0, "Applies when the game next starts"},  // AudioNote
         {"audio_overheard", Type::Flag, 1},                          // [Audio] overheard: people near the player from where they stand
         {"audio_gun", Type::Flag, 1},                                // [Audio] gun: the player's gun from the gun
-    };
+        };
+        for (auto const& control : cheeky_nr::kControls) schema.push_back(control.field);
+        return schema;
+    }();
     return fields;
 }
 

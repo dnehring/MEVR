@@ -17,7 +17,7 @@ namespace fs = std::filesystem;
 // ZipArchive streams regular files only: archive links are never materialized. Validate all names before writing
 // any entry, reject Windows aliases/ADS and duplicates, and cap expanded bytes. Paths are separate -File arguments,
 // never interpolated PowerShell code. The directory is fresh and private to this download attempt.
-constexpr char kExtract[] = R"PS(param([string]$Archive,[string]$Destination)
+constexpr char kExtract[] = R"PS(param([string]$Archive,[string]$Destination,[string]$Member)
 $ErrorActionPreference='Stop'
 try {
  Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -27,6 +27,7 @@ try {
   if($zip.Entries.Count -gt 20000){throw 'Too many archive entries'}
   $names=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
   [long]$total=0
+  $found=$false
   foreach($entry in $zip.Entries){
    $name=$entry.FullName.Replace('\','/')
    $parts=$name.TrimEnd('/').Split('/')
@@ -38,11 +39,15 @@ try {
    if(!$target.StartsWith($base,[StringComparison]::OrdinalIgnoreCase)){throw 'Archive path escapes destination'}
    $mode=($entry.ExternalAttributes -shr 16) -band 0xF000
    if($mode -ne 0 -and $mode -ne 0x8000 -and $mode -ne 0x4000){throw 'Archive contains a link or special file'}
+   if($Member -and $name -cne $Member){continue}
+   if(!$name.EndsWith('/') -and $mode -ne 0x4000){$found=$true}
    $total+=$entry.Length
    if($total -gt 4294967296 -or $entry.Length -gt 1073741824){throw 'Expanded archive is too large'}
   }
+  if($Member -and !$found){throw 'Missing requested archive member'}
   foreach($entry in $zip.Entries){
    $name=$entry.FullName.Replace('\','/')
+   if($Member -and $name -cne $Member){continue}
    $target=[IO.Path]::GetFullPath([IO.Path]::Combine($base,$name))
    if($name.EndsWith('/')){[void][IO.Directory]::CreateDirectory($target);continue}
    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
@@ -60,15 +65,16 @@ bool MatchesVersion(fs::path const& file, std::string const& version) {
 }
 } // namespace
 
-std::string ExtractVerifiedZip(fs::path const& archive, fs::path const& unpack, std::atomic<bool> const* cancel) {
+std::string ExtractVerifiedZip(fs::path const& archive, fs::path const& unpack, std::atomic<bool> const* cancel, std::string_view member) {
     auto const directory = archive.parent_path();
     auto const script = directory / L"extract.ps1";
     if (!fs::create_directory(unpack) || !WriteFileAtomic(script, kExtract)) return "Couldn't prepare archive extraction.";
     wchar_t system[MAX_PATH]{};
     if (!GetSystemDirectoryW(system, MAX_PATH)) return "Couldn't locate Windows PowerShell.";
     auto const powershell = fs::path(system) / L"WindowsPowerShell/v1.0/powershell.exe";
-    auto const command = packs::QuoteArg(powershell.wstring()) + L" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
+    auto command = packs::QuoteArg(powershell.wstring()) + L" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
         packs::QuoteArg(script.wstring()) + L" -Archive " + packs::QuoteArg(archive.wstring()) + L" -Destination " + packs::QuoteArg(unpack.wstring());
+    if (!member.empty()) command += L" -Member " + packs::QuoteArg(detect::Wide(member));
     std::string detail;
     int const code = packs::RunHidden(command, directory, [&](std::string_view line) { detail = line; }, cancel);
     return code == 0 ? std::string{} : "Couldn't unpack the verified download: " + detail;

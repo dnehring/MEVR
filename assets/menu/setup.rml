@@ -137,6 +137,12 @@
 				<button id="install-dlss2" class="tog" data-class-on="opt_dlss2" data-event-click="opt_dlss2 = !opt_dlss2"><div class="knob"/></button></div>
 			<div class="row" data-if="has_dlss3"><div class="rl"><div class="rlab">DLSS Super Resolution (Mass Effect 3)</div><div class="rdesc">Installs DLSS for GeForce RTX and downloads any files needed. Enable it under Display &gt; Image quality in game, then restart.</div></div>
 				<button id="install-dlss3" class="tog" data-class-on="opt_dlss3" data-event-click="opt_dlss3 = !opt_dlss3"><div class="knob"/></button></div>
+			<div class="row" data-if="has_neural1"><div class="rl"><div class="rlab">DLSS 5 Neural Rendering (Mass Effect 1)</div><div class="rdesc">Experimental on RTX 50-series. Setup downloads the NVIDIA runtime (about 530 MiB once). Enable it in Display &gt; Image quality after entering VR.</div></div>
+				<button id="install-neural1" class="tog" data-class-on="opt_neural1" data-event-click="opt_neural1 = !opt_neural1"><div class="knob"/></button></div>
+			<div class="row" data-if="has_neural2"><div class="rl"><div class="rlab">DLSS 5 Neural Rendering (Mass Effect 2)</div><div class="rdesc">Experimental on RTX 50-series. Setup downloads the NVIDIA runtime (about 530 MiB once). Enable it in Display &gt; Image quality after entering VR.</div></div>
+				<button id="install-neural2" class="tog" data-class-on="opt_neural2" data-event-click="opt_neural2 = !opt_neural2"><div class="knob"/></button></div>
+			<div class="row" data-if="has_neural3"><div class="rl"><div class="rlab">DLSS 5 Neural Rendering (Mass Effect 3)</div><div class="rdesc">Experimental on RTX 50-series. Setup downloads the NVIDIA runtime (about 530 MiB once). Enable it in Display &gt; Image quality after entering VR.</div></div>
+				<button id="install-neural3" class="tog" data-class-on="opt_neural3" data-event-click="opt_neural3 = !opt_neural3"><div class="knob"/></button></div>
 			<div class="row" data-class-disabled="!has_rig"><div class="rl"><div class="rlab">Moving bodies and hair</div><div class="rdesc">{{bodies_plan}}</div></div>
 				<button class="tog" data-class-on="opt_bodies &amp;&amp; has_rig" data-event-click="opt_bodies = !opt_bodies"><div class="knob"/></button></div>
 			<div class="row"><div class="rl"><div class="rlab">VR game settings</div><div class="rdesc">Borderless window at the VR resolution, VSync, motion blur and film grain off, HDR off. Your values are kept for Restore.</div></div>

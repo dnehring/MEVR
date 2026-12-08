@@ -26,6 +26,7 @@
 #include "core/ik/TwoHand.hpp"
 #include "core/ik/Vent.hpp"
 #include "core/vr/Calibration.hpp"
+#include "core/vr/CheekyNeuralRendering.hpp"
 #include "core/vr/Colour.hpp"
 #include "core/vr/ColourStrip.hpp"
 #include "core/vr/Upscale.hpp"
@@ -11049,6 +11050,41 @@ void TestCalibration() {
 // The main menu's settings (core/vr/MenuSettings, research/28): the schema, what a slider reads, the conversions
 // between rows and settings, and its edits of an ini file (key by key, the rest of the file untouched).
 void TestMenuSettings() {
+    namespace nr = mevr::vr::cheeky_nr;
+    CHECK(!nr::ReadSnapshot("{}").ready && !nr::ReadSnapshot("partial").ready);
+    auto const neuralOff = nr::ReadSnapshot(R"({"settings":{"NrEnabled":false,"NrProcessingOrder":0},"nr_details":{"universal":{}}})");
+    CHECK(neuralOff.ready && !neuralOff.enabled);
+    auto const waiting = nr::ReadSnapshot(R"({"settings":{"NrEnabled":true,"NrProcessingOrder":2},
+        "nr_details":{"universal":{"reason":"Waiting for the OpenXR layer","evaluated_left":true}}})");
+    CHECK(waiting.ready && waiting.enabled && waiting.universal && waiting.status == "Waiting for the OpenXR layer");
+    auto const active = nr::ReadSnapshot(R"({"settings":{"NrEnabled":1,"NrProcessingOrder":2},"nr_details":
+        {"universal":{"layer_reporting":true,"evaluated_left":true,"evaluated_right":true}}})");
+    CHECK(active.enabled && active.universal && active.status == "Last OpenXR result: both eyes evaluated.");
+    CHECK(active.ready && !active.tuningAvailable);
+    auto const tuned = nr::ReadSnapshot(R"({"settings":{
+        "NrEnabled":true,"NrProcessingOrder":2,"NrPasses":3,"NrPreset":2,"NrFoveated":false,
+        "NrAutomaticMask":1,"NrSkinStructureStrength":1.5,"NrStyle":1,"NrIntensity":0.8,
+        "NrLocalStructureStrength":1.2,"NrLocalToneStrength":1.4,"NrPass2SameAsPass1":true,
+        "NrPass2Style":0,"NrPass2Intensity":1,"NrPass2LocalStructureStrength":1,"NrPass2LocalToneStrength":1,
+        "NrPass3SameAsPass1":0,"NrPass3Style":2,"NrPass3Intensity":0.75,
+        "NrPass3LocalStructureStrength":1.5,"NrPass3LocalToneStrength":1.25
+    },"nr_details":{"universal":{}}})");
+    CHECK(tuned.tuningAvailable);
+    auto const tuningValue = [&](std::string_view menuKey) {
+        for (std::size_t i = 0; i < std::size(nr::kControls); ++i) {
+            if (nr::kControls[i].field.key == menuKey) return tuned.tuning[i];
+        }
+        return -1.0f;
+    };
+    CHECK(tuningValue("neural_passes") == 3 && tuningValue("neural_foveated") == 0 && tuningValue("neural_pass2_link") == 1);
+    CHECK(tuningValue("neural_pass3_style") == 2 && tuningValue("neural_pass3_tone") == 1.25f);
+    CHECK(nr::SettingValue(nr::kControls[0], 0.0f, "3") == "3");
+    CHECK(!nr::SettingValue(nr::kControls[0], 0.0f, "4"));
+    CHECK(!nr::SettingValue(nr::kControls[0], 0.0f, "2\nFgEnabled=1"));
+    CHECK(nr::SetCommand(9, {{"DLSS-NR", "NrPasses", "3", 0}, {"DLSS-NR", "NrPass3Intensity", "0.750", 0}}) ==
+        "1\n9\nset\nNrPasses=3\nNrPass3Intensity=0.750\n");
+    CHECK(nr::SetCommand(7, true) == "1\n7\nset\nNrProcessingOrder=2\nNrEnabled=1\n");
+    CHECK(nr::SetCommand(8, false) == "1\n8\nset\nNrEnabled=0\n");
     namespace ms = mevr::vr::menu_settings;
     namespace rt = mevr::vr::render_target;
     // The schema: unique, well-formed keys; numbers' defaults inside their ranges.

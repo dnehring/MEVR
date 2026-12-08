@@ -525,6 +525,46 @@ int main(int argc, char** argv) {
         if (auto* res = element("res-row"); !res || !res->IsVisible() || element("eye-limit-2400")) return 1;
         auto* full = element("dlss-full-eye");
         if (!full || !full->IsVisible()) return 1;
+        auto* neuralRow = element("neural-row");
+        auto* neuralOn = element("neural-on");
+        if (!neuralRow || !neuralRow->IsVisible(true) || (neuralOn && neuralOn->IsVisible(true))) {
+            std::fputs("Neural Rendering should show setup help and hide controls without Cheeky\n", stderr);
+            return 1;
+        }
+        model.SetNumber("neural_ready", 1);
+        model.SetNumber("neural_tuning_available", 1);
+        frames(4);
+        auto clickNeural = [&](char const* id) {
+            auto* button = element(id);
+            if (!button || !button->IsVisible(true)) return false;
+            button->Click();
+            frames(4);
+            return true;
+        };
+        if (!clickNeural("neural-tuning") || !clickNeural("neural-count-3") || model.Get().Text("neural_passes") != "3") return 1;
+        auto visible = [&](char const* id) { auto* row = element(id); return row && row->IsVisible(true); };
+        if (!visible("neural-pass2") || !visible("neural-pass3") || visible("neural_pass3-intensity")) return 1;
+        if (!clickNeural("neural-pass3-link") || !visible("neural_pass3-intensity") || !clickNeural("neural_pass3-style-2") ||
+            model.Get().Text("neural_pass3_style") != "2") return 1;
+        element("neural-pass3")->ScrollIntoView(true);
+        frames(4);
+        save("neural-pass-tuning");
+        if (!clickNeural("neural-count-1") || visible("neural-pass2") || visible("neural-pass3")) return 1;
+        if (!clickNeural("neural-count-3") || !visible("neural_pass3-style-2") || !clickNeural("neural-tuning")) return 1;
+        neuralOn = element("neural-on");
+        if (!neuralOn || !neuralOn->IsVisible(true)) return 1;
+        neuralOn->Click();
+        frames(4);
+        auto* neuralOff = element("neural-off");
+        if (model.Get().Text("neural_mode") != "on" || !neuralOff || !neuralOff->IsVisible(true)) return 1;
+        model.SetText("neural_status", "Last OpenXR result: both eyes evaluated.");
+        neuralRow->ScrollIntoView(true);
+        frames(4);
+        save("neural-display");
+        neuralOff->Click();
+        frames(4);
+        if (model.Get().Text("neural_mode") != "off") return 1;
+        model.SetText("neural_status", "Off");
         full->ScrollIntoView(true);
         full->Click();
         frames(4);

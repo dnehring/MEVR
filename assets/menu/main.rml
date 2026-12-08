@@ -566,6 +566,67 @@
 			<div class="row" data-if="dlss_pending || afw_pending"><div class="rl"><div class="rlab">Restart required</div><div class="rdesc" data-if="afw_pending">{{afw_next}}</div><div class="rdesc" data-if="dlss_pending">{{dlss_next}}</div><div class="note" data-if="dlss_confirm_restart">Save your game first. Restarting will lose unsaved progress.</div><div class="note">{{dlss_restart_note}}</div></div>
 				<button class="btn" data-if="dlss_confirm_restart" data-event-click="cmd('dlss_cancel_restart')"><span>Cancel</span></button>
 				<button id="dlss-restart" class="btn" data-event-click="cmd('dlss_restart')"><span data-if="!dlss_confirm_restart">Restart game</span><span data-if="dlss_confirm_restart">Confirm restart</span></button></div>
+			<div class="row" id="neural-row"><div class="rl"><div class="rlab">DLSS 5 Neural Rendering</div><div class="rdesc">Experimental lighting and material enhancement for OpenXR stereo gameplay.</div><div class="note">{{neural_status}}</div></div>
+				<div class="seg" data-if="neural_ready"><button id="neural-off" class="segb" data-class-on="neural_mode == 'off'" data-event-click="pick('neural_mode','off')">Off</button><button id="neural-on" class="segb" data-class-on="neural_mode == 'on'" data-event-click="pick('neural_mode','on')">On</button></div></div>
+			<div class="row" data-if="neural_tuning_available"><div class="rl"><div class="rlab">Neural Rendering tuning</div><div class="rdesc">Choose the model, coverage, and how each pass processes the headset image.</div></div>
+				<button id="neural-tuning" class="btn" data-event-click="toggle('neural_tuning_open')"><span data-if="!neural_tuning_open">Show</span><span data-if="neural_tuning_open">Hide</span></button></div>
+			<div data-if="neural_tuning_available &amp;&amp; neural_tuning_open">
+				<div class="row"><div class="rl"><div class="rlab">Model passes</div><div class="rdesc">Each pass after the first refines the previous result and adds another evaluation per eye.</div></div><div class="seg">
+					<button id="neural-count-1" class="segb" data-class-on="neural_passes == '1'" data-event-click="pick('neural_passes','1')">1</button>
+					<button id="neural-count-2" class="segb" data-class-on="neural_passes == '2'" data-event-click="pick('neural_passes','2')">2</button>
+					<button id="neural-count-3" class="segb" data-class-on="neural_passes == '3'" data-event-click="pick('neural_passes','3')">3</button>
+				</div></div>
+				<div class="row"><div class="rl"><div class="rlab">Model preset</div><div class="note" data-if="neural_preset != '0' &amp;&amp; neural_preset != '1' &amp;&amp; neural_preset != '2'">Cheeky preset {{neural_preset}}</div></div><div class="seg">
+					<button class="segb" data-class-on="neural_preset == '0'" data-event-click="pick('neural_preset','0')">Default</button>
+					<button class="segb" data-class-on="neural_preset == '1'" data-event-click="pick('neural_preset','1')">A · Original</button>
+					<button class="segb" data-class-on="neural_preset == '2'" data-event-click="pick('neural_preset','2')">B · Faster</button>
+				</div></div>
+				<div class="row"><div class="rl"><div class="rlab">Foveated coverage</div><div class="rdesc">Processes a region in each eye. Turn off to process the full eye.</div></div>
+					<button class="tog" data-class-on="neural_foveated" data-event-click="toggle('neural_foveated')"><div class="knob"/></button></div>
+				<div class="row"><div class="rl"><div class="rlab">Automatic skin mask</div></div><button class="tog" data-class-on="neural_mask" data-event-click="toggle('neural_mask')"><div class="knob"/></button></div>
+				<div class="srow" data-if="neural_mask"><div class="slab">Skin structure</div><input type="range" min="0" max="2" step="0.05" data-value="neural_skin"/><div class="sval">{{neural_skin_text}}</div></div>
+				<div id="neural-pass1">
+					<div class="gtitle"><span>Pass 1</span><div class="gline"/></div>
+					<div>
+					<div class="row"><div class="rl"><div class="rlab">Style</div></div><div class="seg">
+						<button id="neural-style-0" class="segb" data-class-on="neural_style == '0'" data-event-click="pick('neural_style','0')">Standard</button>
+						<button id="neural-style-1" class="segb" data-class-on="neural_style == '1'" data-event-click="pick('neural_style','1')">Natural</button>
+						<button id="neural-style-2" class="segb" data-class-on="neural_style == '2'" data-event-click="pick('neural_style','2')">Cinematic</button>
+					</div></div>
+					<div class="srow"><div class="slab">Intensity</div><input id="neural-intensity" type="range" min="0" max="1" step="0.05" data-value="neural_intensity"/><div class="sval">{{neural_intensity_text}}</div></div>
+					<div class="srow"><div class="slab">Local structure</div><input id="neural-structure" type="range" min="0" max="2" step="0.05" data-value="neural_structure"/><div class="sval">{{neural_structure_text}}</div></div>
+					<div class="srow"><div class="slab">Local tone</div><input id="neural-tone" type="range" min="0" max="2" step="0.05" data-value="neural_tone"/><div class="sval">{{neural_tone_text}}</div></div>
+					</div>
+				</div>
+				<div id="neural-pass2" data-if="neural_passes == '2' || neural_passes == '3'">
+					<div class="gtitle"><span>Pass 2</span><div class="gline"/></div>
+					<div class="row"><div class="rl"><div class="rlab">Use Pass 1 settings</div></div><button id="neural-pass2-link" class="tog" data-class-on="neural_pass2_link" data-event-click="toggle('neural_pass2_link')"><div class="knob"/></button></div>
+					<div data-if="!neural_pass2_link">
+					<div class="row"><div class="rl"><div class="rlab">Style</div></div><div class="seg">
+						<button id="neural_pass2-style-0" class="segb" data-class-on="neural_pass2_style == '0'" data-event-click="pick('neural_pass2_style','0')">Standard</button>
+						<button id="neural_pass2-style-1" class="segb" data-class-on="neural_pass2_style == '1'" data-event-click="pick('neural_pass2_style','1')">Natural</button>
+						<button id="neural_pass2-style-2" class="segb" data-class-on="neural_pass2_style == '2'" data-event-click="pick('neural_pass2_style','2')">Cinematic</button>
+					</div></div>
+					<div class="srow"><div class="slab">Intensity</div><input id="neural_pass2-intensity" type="range" min="0" max="1" step="0.05" data-value="neural_pass2_intensity"/><div class="sval">{{neural_pass2_intensity_text}}</div></div>
+					<div class="srow"><div class="slab">Local structure</div><input id="neural_pass2-structure" type="range" min="0" max="2" step="0.05" data-value="neural_pass2_structure"/><div class="sval">{{neural_pass2_structure_text}}</div></div>
+					<div class="srow"><div class="slab">Local tone</div><input id="neural_pass2-tone" type="range" min="0" max="2" step="0.05" data-value="neural_pass2_tone"/><div class="sval">{{neural_pass2_tone_text}}</div></div>
+					</div>
+				</div>
+				<div id="neural-pass3" data-if="neural_passes == '3'">
+					<div class="gtitle"><span>Pass 3</span><div class="gline"/></div>
+					<div class="row"><div class="rl"><div class="rlab">Use Pass 1 settings</div></div><button id="neural-pass3-link" class="tog" data-class-on="neural_pass3_link" data-event-click="toggle('neural_pass3_link')"><div class="knob"/></button></div>
+					<div data-if="!neural_pass3_link">
+					<div class="row"><div class="rl"><div class="rlab">Style</div></div><div class="seg">
+						<button id="neural_pass3-style-0" class="segb" data-class-on="neural_pass3_style == '0'" data-event-click="pick('neural_pass3_style','0')">Standard</button>
+						<button id="neural_pass3-style-1" class="segb" data-class-on="neural_pass3_style == '1'" data-event-click="pick('neural_pass3_style','1')">Natural</button>
+						<button id="neural_pass3-style-2" class="segb" data-class-on="neural_pass3_style == '2'" data-event-click="pick('neural_pass3_style','2')">Cinematic</button>
+					</div></div>
+					<div class="srow"><div class="slab">Intensity</div><input id="neural_pass3-intensity" type="range" min="0" max="1" step="0.05" data-value="neural_pass3_intensity"/><div class="sval">{{neural_pass3_intensity_text}}</div></div>
+					<div class="srow"><div class="slab">Local structure</div><input id="neural_pass3-structure" type="range" min="0" max="2" step="0.05" data-value="neural_pass3_structure"/><div class="sval">{{neural_pass3_structure_text}}</div></div>
+					<div class="srow"><div class="slab">Local tone</div><input id="neural_pass3-tone" type="range" min="0" max="2" step="0.05" data-value="neural_pass3_tone"/><div class="sval">{{neural_pass3_tone_text}}</div></div>
+					</div>
+				</div>
+			</div>
 			<div class="row" data-if="dlss_mode == '0'"><div class="rl"><div class="rlab">Upscale</div><div class="rdesc">Renders smaller and sharpens it back up: faster, a little softer. Works when Render resolution is below 100%.</div></div>
 				<div class="seg"><button class="segb" data-class-on="upscale == 'off'" data-event-click="pick('upscale','off')">Off</button><button class="segb" data-class-on="upscale == 'fsr'" data-event-click="pick('upscale','fsr')">FSR</button></div></div>
 			<div class="row" id="steamvr-smoothing-row" data-if="steamvr_runtime"><div class="rl"><div class="rlab">Motion smoothing (SteamVR)</div><div class="rdesc">SteamVR fills in frames the game misses by warping older ones. Off shows only real frames. For the Steam version of the game.</div><div class="note">{{steamvr_smoothing_note}}</div></div>

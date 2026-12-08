@@ -97,6 +97,7 @@ param(
     [switch]$NoRig,
     # Reuse a matching NGX build instead of building the DLSS component in build-mono-ngx.
     [string]$DlssBuild = '',
+    [switch]$NeuralRendering,
     # Prepared game folders (LE1, LE2, LE3) for the experimental Enhanced squadmates setting.
     [string]$EnhancedSquadmates = '',
     # Reviewed MEVR-Squadmates-LE<n>.zip delta packs for the separate squadmates prerelease.
@@ -586,6 +587,9 @@ if ($sequels.Count -gt 0) {
 }
 [IO.File]::WriteAllText((Join-Path $dist 'MEVR-Setup.ini'), $ini)
 & (Join-Path $PSScriptRoot 'stage-dlss.ps1') -ReleaseDir $dist -Build $DlssBuild -DownloadAssets
+if ($NeuralRendering) {
+    & (Join-Path $PSScriptRoot 'stage-neural-rendering.ps1') -ReleaseDir $dist -NoBuild:$NoBuild
+}
 $dlssAssets = foreach ($name in @('Runtime') + $releaseGames) {
     "$dist-DLSS-$name.zip"
 }

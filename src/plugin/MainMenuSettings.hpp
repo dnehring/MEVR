@@ -89,6 +89,7 @@ private:
     void ClearCullTenths();
 
     vr::menu_settings::PendingWrites pending_;
+    vr::menu_settings::PendingWrites pendingNeural_;
     bool halcyonDirty_ = false;
     std::uint64_t halcyonChangedMs_ = 0;
     bool noSave_ = false;          // Reset ran: this session's renderer settings aren't saved over the profile
@@ -118,6 +119,7 @@ private:
     std::string contentMsg_;
     std::string characterTexturesMsg_;
     std::string dlssRestartMsg_;
+    std::string neuralStatus_;
     bool dlssConfirmRestart_ = false;
     std::string reportMsg_;
     std::string bugMsg_;        // Report a bug (research/100): set by Save; the request's outcome follows it

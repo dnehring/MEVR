@@ -9,6 +9,7 @@
 #include "install/GameSettings.hpp"
 #include "install/Http.hpp"
 #include "install/Launch.hpp"
+#include "install/NeuralRendering.hpp"
 #include "install/Packs.hpp"
 #include "install/ReportMarks.hpp"
 #include "install/Updates.hpp"
@@ -108,6 +109,7 @@ std::string RepairItemName(std::string const& relative) {
 } // namespace
 
 App::App(Options options, Host host) : options_(std::move(options)), host_(std::move(host)) {
+    neuralGpu_ = install::neural::EligibleGpu();
     version_ = install::updates::kVersion;
 }
 
@@ -197,6 +199,9 @@ bool App::Bind(Rml::Context* context) {
              Flag{"opt_dlss1", &optDlss_[0]}, Flag{"has_dlss1", &hasDlss_[0]},
              Flag{"opt_dlss2", &optDlss_[1]}, Flag{"has_dlss2", &hasDlss_[1]},
              Flag{"opt_dlss3", &optDlss_[2]}, Flag{"has_dlss3", &hasDlss_[2]},
+             Flag{"opt_neural1", &optNeural_[0]}, Flag{"has_neural1", &hasNeural_[0]},
+             Flag{"opt_neural2", &optNeural_[1]}, Flag{"has_neural2", &hasNeural_[1]},
+             Flag{"opt_neural3", &optNeural_[2]}, Flag{"has_neural3", &hasNeural_[2]},
              Flag{"character_active", &characterActive_}, Flag{"character_available", &characterAvailable_},
              Flag{"bodies_built", &bodiesBuilt_}, Flag{"bodies_warn", &bodiesWarn_}}) {
         c.Bind(f.name, f.value);
@@ -316,13 +321,16 @@ void App::UpdateGames() {
         chosenRead_ = true;
         for (install::GameId const game : install::kAllGames) {
             optDlss_[install::Index(game)] = statuses_[install::Index(game)].dlss;
+            optNeural_[install::Index(game)] = statuses_[install::Index(game)].neuralRendering;
             chosen_[install::Index(game)] = shown_[install::Index(game)] && (sample_ || CanInstallGame(game));
         }
     }
     multiGame_ = std::count(shown_.begin(), shown_.end(), true) > 1;
+    bool const offersNeural = payload_ && (neuralGpu_ || sample_) && install::neural::HasPayload(*payload_);
     for (auto game : install::kAllGames) {
         auto i = install::Index(game);
         hasDlss_[i] = payload_ && (multiGame_ ? chosen_[i] : game_ == game) && payload_->CanInstallDlss(game);
+        hasNeural_[i] = (offersNeural || statuses_[i].neuralRendering) && (multiGame_ ? chosen_[i] : game_ == game);
     }
     games_.clear();
     gamesText_.clear();
@@ -1271,16 +1279,22 @@ void App::Act(std::string const& name, std::string const& arg) {
         // The moving bodies' build, last in each game's install: its progress on the bar, and the stop button skips it.
         options.bodies = optBodies_;
         auto const dlssChoices = optDlss_;
+        auto const neuralChoices = optNeural_;
+        auto const neuralAvailable = hasNeural_;
         options.progress = [this](std::string const& text, int percent) { Progress(text, percent); };
         options.cancel = &cancel_;
         bool const downloadsDlss = std::any_of(targets.begin(), targets.end(), [&](install::GameId game) {
             return dlssChoices[install::Index(game)] && !payload_->HasDlss(game);
         });
-        canCancel_ = downloadsDlss || (optBodies_ && hasRig_);
-        cancelText_ = downloadsDlss ? "Stop optional work" : "Skip the bodies' build";
+        bool const downloadsNeural = std::any_of(targets.begin(), targets.end(), [&](install::GameId game) {
+            auto const i = install::Index(game);
+            return neuralAvailable[i] && neuralChoices[i];
+        });
+        canCancel_ = downloadsDlss || downloadsNeural || (optBodies_ && hasRig_);
+        cancelText_ = (downloadsDlss || downloadsNeural) ? "Stop optional work" : "Skip the bodies' build";
         auto const payload = *payload_;
         fs::path const root = status_.root;
-        RunJob("Installing", [this, root, payload, options, targets, dlssChoices] {
+        RunJob("Installing", [this, root, payload, options, targets, dlssChoices, neuralChoices, neuralAvailable] {
             for (install::GameId const game : targets) {
                 std::string const title = install::Spec(game).name;
                 if (targets.size() > 1) {
@@ -1288,6 +1302,8 @@ void App::Act(std::string const& name, std::string const& arg) {
                 }
                 auto perGame = options;
                 if (payload.CanInstallDlss(game)) perGame.dlss = dlssChoices[install::Index(game)];
+                auto const i = install::Index(game);
+                if (neuralAvailable[i]) perGame.neuralRendering = neuralChoices[i];
                 Apply(install::Install(install::Layout{root, game}, payload, perGame));
                 if (!install::ReadStatus(root, "", game).hasGamerSettings && options.gameSettings) {
                     Post("One step left: " + title + " hasn't been started on this PC, so the VR game settings wait for its settings file. Press "
@@ -1332,7 +1348,8 @@ void App::Act(std::string const& name, std::string const& arg) {
         }
         auto const payload = *payload_;
         canCancel_ = true;
-        cancelText_ = status_.dlss && !payload.HasDlss(layout.game) ? "Stop optional work" : "Skip the bodies' build";
+        cancelText_ = status_.neuralRendering || (status_.dlss && !payload.HasDlss(layout.game))
+            ? "Stop optional work" : "Skip the bodies' build";
         RunJob("Repairing", [this, layout, payload] {
             Apply(install::Repair(layout, payload, [this](std::string const& text, int percent) { Progress(text, percent); }, &cancel_));
         });

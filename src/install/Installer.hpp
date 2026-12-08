@@ -88,6 +88,7 @@ struct Status {
     bool hasRecord = false;      // a manifest exists (perhaps only for the game settings or a pack)
     std::string installedVersion;
     bool dlss = false;
+    bool neuralRendering = false;
     std::string loader;          // the manifest's
     bool gameSettings = false;
     bool texturesMarked = false;
@@ -136,6 +137,7 @@ struct InstallOptions {
     // (preserveSettings) builds them only where they were built before.
     bool bodies = true;
     std::optional<bool> dlss;  // Unspecified preserves the recorded choice, off on a fresh install.
+    std::optional<bool> neuralRendering;
     // Progress and cancellation for the DLSS download and the bodies' build.
     std::function<void(std::string const&, int)> progress;
     std::atomic<bool> const* cancel = nullptr;

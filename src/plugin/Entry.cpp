@@ -18,6 +18,7 @@
 #include "loader/SpiAbi.hpp"
 #include "plugin/CrashBreadcrumbs.hpp"
 #include "plugin/ModLoader.hpp"
+#include "plugin/NeuralRenderingOpenXR.hpp"
 #include "plugin/PresentHook.hpp"
 #include "plugin/ProcessEventHook.hpp"
 
@@ -381,6 +382,7 @@ extern "C" __declspec(dllexport) bool SpiOnAttach(spi::Interface* InterfacePtr) 
 #endif
     // Hook names: "<owner>_<name>", as before stage 4 ("LE1MEVR_UGameEngine::Tick").
     static mevr::hook::Context init{InterfacePtr, MEVR_GAME_NAME_A "MEVR"};
+    mevr::host::neural_xr::gameDirectory = mevr::engine::AsiDir();
 #if defined(MEVR_WITH_HALCYON) && defined(MEVR_GAME_LE1)
     // Before the game opens its audio device: its OpenAL to OpenAL Soft (research/69 "Real 3D audio"). Quick (a library
     // load and a few dozen detours), so Halcyon's dxgi hooks still come before the game makes its device.

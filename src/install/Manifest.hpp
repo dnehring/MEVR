@@ -96,6 +96,7 @@ struct Manifest {
     bool gameSettings = false;  // the VR game settings are applied
     bool dlss = false;
     bool dlssChangePending = false;  // Repair can finish switching the host, menu and runtime together.
+    bool neuralRendering = false;
     std::optional<PendingSettings> pendingSettings;  // chosen but not applied yet: the game hasn't made GamerSettings.ini
     // The resolution chosen was the setup's "auto": the host sets the headset's own eye size at the first VR start
     // (plugin/MainMenuSettings FirstStartEyeSize, once: [Display] eyeSizeSet in LE1MEVR.ini).

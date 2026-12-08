@@ -273,6 +273,7 @@ json::Value Manifest::ToJson() const {
     v["gameSettings"] = gameSettings;
     if (dlss) v["dlss"] = true;
     if (dlssChangePending) v["dlssChangePending"] = true;
+    if (neuralRendering) v["neuralRendering"] = true;
     v["eyeSizeAtFirstStart"] = eyeSizeAtFirstStart;
     if (pendingSettings) {
         json::Value p = json::Value::Object();
@@ -380,6 +381,7 @@ std::optional<Manifest> Manifest::FromJson(json::Value const& v) {
     m.gameSettings = v.Bool("gameSettings");
     m.dlss = v.Bool("dlss");
     m.dlssChangePending = v.Bool("dlssChangePending");
+    m.neuralRendering = v.Bool("neuralRendering");
     m.eyeSizeAtFirstStart = v.Bool("eyeSizeAtFirstStart");
     for (json::Value const& e : v.Get("addOns").Items()) {
         AddOnRecord a{e.String("id"), e.String("tag"), e.String("name"), e.String("sha256")};

@@ -10,7 +10,8 @@
 //   MEVR-Setup.exe --game <folder>         a game folder of your choice (e.g. a fake one for testing)
 //   MEVR-Setup.exe --preview <folder>      every page to PNGs, offline (no game, no window)
 //   Command line (no window; --out <file> also writes the output there):
-//     --status | --install [--quality headset|auto|performance|balanced|sharp|max|keep] [--dlss|--no-dlss] [--no-settings] [--ignore-version]
+//     --status | --install [--quality headset|auto|performance|balanced|sharp|max|keep] [--dlss|--no-dlss]
+//       [--neural-rendering|--no-neural-rendering] [--no-settings] [--ignore-version]
 //     [--source Steam] [--keep-upstream (refuse instead of moving Halcyon's MELE-VR aside)] [--no-bodies (the moving bodies
 //     aren't built)] | --uninstall [--keep-settings] [--remove-local-data] | --repair | --launch (the Launch button: SteamVR first when it's the runtime, then the game; for a
 //     desktop shortcut) | --apply-settings [--quality q] | --restore-settings
@@ -51,6 +52,7 @@
 #include "install/GameSettings.hpp"
 #include "core/Json.hpp"
 #include "install/Http.hpp"
+#include "install/NeuralRendering.hpp"
 #include "install/Installer.hpp"
 #include "install/Launch.hpp"
 #include "install/Packs.hpp"
@@ -432,14 +434,16 @@ int Preview(fs::path const& output, bool warp, mevr::setup::Options const& real,
         if (std::string_view(shot.file) == "install-games") {
             mevr::install::Payload const payload{L"payload"};
             for (auto game : mevr::install::kAllGames) {
-                if (!payload.CanInstallDlss(game)) continue;
-                auto id = "install-dlss" + std::to_string(mevr::install::Spec(game).number);
-                auto* toggle = ui.Document()->GetElementById(id);
-                if (!toggle || !toggle->IsVisible() || toggle->IsClassSet("on")) return 1;
-                toggle->Click();
-                ui.Context()->Update();
-                if (!toggle->IsClassSet("on")) return 1;
-                // Leave it selected: the next game's checkbox must still start off.
+                auto check = [&](std::string_view prefix) {
+                    auto const id = std::string(prefix) + std::to_string(mevr::install::Spec(game).number);
+                    auto* toggle = ui.Document()->GetElementById(id);
+                    if (!toggle || !toggle->IsVisible() || toggle->IsClassSet("on")) return false;
+                    toggle->Click();
+                    ui.Context()->Update();
+                    return toggle->IsClassSet("on");
+                };
+                if (payload.CanInstallDlss(game) && !check("install-dlss")) return 1;
+                if (mevr::install::neural::HasPayload(payload) && !check("install-neural")) return 1;
             }
         }
     }
@@ -480,6 +484,7 @@ struct Cli {
     bool deep = false;
     bool noBodies = false;  // --install --no-bodies: the moving bodies aren't built (install/Bodies)
     std::optional<bool> dlss;  // --install --dlss / --no-dlss, per game
+    std::optional<bool> neuralRendering;
 };
 
 // The moving bodies' build as lines: one per new stage of its text's first word, and per quarter of the whole.
@@ -798,6 +803,7 @@ int RunCli(Cli const& given) {
                 options.moveUpstreamAside = !cli.keepUpstream;
                 options.bodies = !cli.noBodies;
                 options.dlss = cli.dlss;
+                options.neuralRendering = cli.neuralRendering;
                 options.progress = BodiesLines(say);
                 report(mevr::install::Install(layout, *payload, options));
             }
@@ -969,6 +975,7 @@ int RunCli(Cli const& given) {
         }
         if (s.installed) {
             say(std::string("DLSS Super Resolution component: ") + (s.dlss ? "installed" : "off"));
+            say(std::string("DLSS 5 Neural Rendering component: ") + (s.neuralRendering ? "selected" : "off"));
         }
         if (spec.bodies && s.installed) {
             namespace bodies = mevr::install::bodies;
@@ -1434,6 +1441,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             cli.deep = true;
         } else if (a == L"--dlss" || a == L"--no-dlss") {
             cli.dlss = a == L"--dlss";
+        } else if (a == L"--neural-rendering" || a == L"--no-neural-rendering") {
+            cli.neuralRendering = a == L"--neural-rendering";
         } else if (a == L"--no-bodies") {
             cli.noBodies = true;
         } else if (a == L"--install-pack") {

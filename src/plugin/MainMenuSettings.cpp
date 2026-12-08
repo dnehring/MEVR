@@ -36,6 +36,8 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/vr/CalibrationFile.hpp"
+#include "core/vr/CheekyNeuralRendering.hpp"
+#include "plugin/NeuralRenderingOpenXR.hpp"
 #include "core/vr/CineScreen.hpp"
 #include "core/vr/ConversationWorld.hpp"
 #include "core/vr/PerformanceModes.hpp"
@@ -63,6 +65,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <format>
@@ -90,6 +93,51 @@ constexpr std::uint64_t kMeasureTimeoutMs = 30000;
 
 std::uint64_t Now() {
     return GetTickCount64();
+}
+
+namespace nr = vr::cheeky_nr;
+
+// The standalone DLL owns the attachment and the OpenXR layer. Use its public exports once loaded.
+struct CheekyHost {
+    using Snapshot = bool (*)(char*, std::uint32_t);
+    using Command = bool (*)(const char*);
+    Snapshot snapshot = nullptr;
+    Command command = nullptr;
+
+    explicit CheekyHost(HMODULE module)
+        : snapshot(reinterpret_cast<Snapshot>(GetProcAddress(module, "CheekyHost_Snapshot"))),
+          command(reinterpret_cast<Command>(GetProcAddress(module, "CheekyHost_Command"))) {}
+
+};
+
+nr::State ReadNeuralRendering() {
+    namespace xr = mevr::host::neural_xr;
+    CheekyHost::Snapshot snapshot = nullptr;
+    if (xr::ready.load(std::memory_order_acquire)) {
+        snapshot = xr::snapshot;
+    } else if (auto const module = GetModuleHandleW(xr::kHost)) {
+        CheekyHost const host(module);
+        if (host.command) snapshot = host.snapshot;
+    }
+    if (!snapshot) {
+        return {false, false, false, xr::startupFailed.load(std::memory_order_acquire)
+            ? "Neural Rendering could not start. Check the MEVR log or run Repair in Setup."
+            : "Install DLSS 5 Neural Rendering in MEVR Setup, then enter VR."};
+    }
+    std::array<char, 32768> bytes{};
+    if (!snapshot(bytes.data(), static_cast<std::uint32_t>(bytes.size()))) return {};
+    auto const end = std::find(bytes.begin(), bytes.end(), '\0');
+    return nr::ReadSnapshot(std::string_view(bytes.data(), static_cast<std::size_t>(end - bytes.begin())));
+}
+
+bool ApplyNeuralRendering(char const* command) {
+    namespace xr = mevr::host::neural_xr;
+    if (xr::ready.load(std::memory_order_acquire)) return xr::command(xr::attachment, command);
+    if (auto const module = GetModuleHandleW(xr::kHost)) {
+        CheekyHost const host(module);
+        return host.command && host.command(command);
+    }
+    return false;
 }
 
 std::wstring Wide(std::string_view text) {
@@ -310,6 +358,24 @@ void Settings::Read(menu::Values& v) {
         }
     }
     auto flag = [&](char const* key, bool value) { v.numbers[key] = value ? 1.0f : 0.0f; };
+    if (v.Text("section") == "display") {
+        auto const neural = ReadNeuralRendering();
+        flag("neural_ready", neural.ready);
+        flag("neural_tuning_available", neural.tuningAvailable);
+        v.texts["neural_mode"] = neural.enabled ? (neural.universal ? "on" : "other") : "off";
+        v.texts["neural_status"] = neuralStatus_.empty() ? neural.status : neuralStatus_;
+        if (neural.tuningAvailable) {
+            for (std::size_t i = 0; i < std::size(nr::kControls); ++i) {
+                auto const& control = nr::kControls[i];
+                if (pendingNeural_.Overlay("DLSS-NR", control.runtime)) continue;
+                if (control.field.type == ms::Type::Choice) {
+                    v.texts[control.field.key] = std::to_string(static_cast<int>(neural.tuning[i]));
+                } else {
+                    v.numbers[control.field.key] = neural.tuning[i];
+                }
+            }
+        }
+    }
 #if defined(MEVR_WITH_HALCYON_LE2) && defined(MEVR_EXPERIMENTAL_AFW)
     auto const& afwSession = depth_layer::CurrentSettings();
     auto const afwMode = std::atoi(ini.Text("Stereo", "alternateFrameWarp", "0").c_str());
@@ -973,6 +1039,12 @@ void Settings::Flush(bool all) {
     namespace sf = vr::settings_file;
     std::wstring const& path = mevr::host::SettingsPath();
     std::uint64_t const now = Now();
+    if (auto const neural = pendingNeural_.TakeDue(now, all); !neural.empty()) {
+        neuralStatus_.clear();
+        if (!ApplyNeuralRendering(nr::SetCommand(now, neural).c_str())) {
+            neuralStatus_ = "Cheeky rejected the change. Check its DLSS-NR diagnostics.";
+        }
+    }
     // The settings' edits go in one write: the three games' settings.ini (research/25 section 20), a per-game key to this
     // game's [<section>.<GAME>], every other key to [<section>] and so to the three games.
     std::vector<sf::Edit> edits;
@@ -1187,7 +1259,28 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
     MELEVR::Config::VrConfig& c = MELEVR::Config::Get();
 #endif
     // ---- Our settings file ----
-    if (key == "cine_convo" || key == "cine_cut") {
+    if (key.starts_with("neural_") && key != "neural_mode") {
+        if (!v.Flag("neural_tuning_available")) return;
+        for (auto const& control : nr::kControls) {
+            if (key != control.field.key) continue;
+            if (auto value = nr::SettingValue(control, v.Number(key), v.Text(key))) {
+                pendingNeural_.Put("DLSS-NR", control.runtime, std::move(*value), Now() + (final ? 0 : kSliderRestMs));
+                if (final) Flush(false);
+            }
+            break;
+        }
+        return;
+    }
+    if (key == "neural_mode") {
+        auto const& mode = v.Text(key);
+        if (mode != "off" && mode != "on") return;
+        neuralStatus_.clear();
+        if (!ReadNeuralRendering().ready) return;
+        auto const command = nr::SetCommand(Now(), mode == "on");
+        if (!ApplyNeuralRendering(command.c_str())) {
+            neuralStatus_ = "Cheeky rejected the change. Check its DLSS-NR diagnostics.";
+        }
+    } else if (key == "cine_convo" || key == "cine_cut") {
         // One context each: Halcyon's VR conversations (cutscenes) off for the flat screen, else [Cinematics] picks the 3D
         // screen or the director's camera in VR.
         bool const convo = key == "cine_convo";
@@ -2017,6 +2110,7 @@ bool Settings::CancelPending() {
 
 void Settings::Closed() {
     measure_ = Measure::Idle;
+    neuralStatus_.clear();
     keyWaitMs_ = 0;
     voice::SetDictation(false);  // a report's description never runs on into the game (its lines would be taken from the orders)
 #if defined(MEVR_MENU_LE1)

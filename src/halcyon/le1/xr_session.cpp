@@ -24,6 +24,7 @@
 #include "mevr_bridge.h"   // [MEVR]
 #include "core/vr/QuestPacing.hpp" // [MEVR] cached frame ownership, game-independent and tested
 #include "core/vr/PresentationHold.hpp" // [MEVR] world GUI takes over from a landing cinematic
+#include "plugin/NeuralRenderingOpenXR.hpp"
 #include "render_hook.h"
 #include "d3d_capture.h"
 #include "vr_menu.h"
@@ -415,7 +416,8 @@ bool CreateInstance()
     LogLine(createLabel + " starting (pid " + std::to_string(GetCurrentProcessId()) +
             ", tid " + std::to_string(GetCurrentThreadId()) + ").");
     const ULONGLONG createStart = GetTickCount64();
-    const XrResult r = reinterpret_cast<PFN_xrCreateInstance>(createInstanceFn)(&info, &g_instance);
+    const XrResult r = mevr::host::neural_xr::CreateInstance(reinterpret_cast<PFN_xrCreateInstance>(createInstanceFn),
+        info, &g_instance, [](std::string const& message) { LogLine(message); });
     LogLine(createLabel + ": " + FmtXr(r) + " after " + std::to_string(GetTickCount64() - createStart) + " ms");
     if (!XrSucceeded(r) || g_instance == nullptr)
         return false;

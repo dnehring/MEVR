@@ -6,6 +6,7 @@
 #include "../../core/vr/QuestPacing.hpp"    // [MEVR] research/22 (T10): the waited/begun frame's ownership, ME1's
 #include "../MevrSequelUpscale.h"
 #include "../MevrMetricView.h"              // [MEVR] the plan published to calcview_hook.cpp, the latched routing
+#include "../../plugin/NeuralRenderingOpenXR.hpp"
 #include "me2_xr.h"
 
 #include "calcview_hook.h"
@@ -502,7 +503,8 @@ bool BringUp(ID3D11Device* device) noexcept
     strcpy_s(ci.applicationInfo.engineName, "ME2VR-M0");
     ci.enabledExtensionCount = extCount;   // [MEVR]
     ci.enabledExtensionNames = exts;
-    XrResult r = reinterpret_cast<PFN_xrCreateInstance>(createInstanceRaw)(&ci, &g_instance);
+    XrResult r = mevr::host::neural_xr::CreateInstance(reinterpret_cast<PFN_xrCreateInstance>(createInstanceRaw), ci, &g_instance,
+        [](std::string const& message) { XLog(message); });
     XLog("xrCreateInstance: " + FmtXr(r) + (mevrHasDepthExt ? " (+ XR_KHR_composition_layer_depth)" : ""));   // [MEVR] research/80
 
     // [LINKFOV] Which runtime is this? Meta's PC runtime composites projection layers assuming ITS OWN
