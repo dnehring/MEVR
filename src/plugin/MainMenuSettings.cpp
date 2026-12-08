@@ -40,6 +40,7 @@
 #include "plugin/NeuralRenderingOpenXR.hpp"
 #include "core/vr/CineScreen.hpp"
 #include "core/vr/ConversationWorld.hpp"
+#include "core/vr/HeldVisibility.hpp"  // the sequels' Draw burst limit (MenuChoice, the budgets)
 #include "core/vr/PerformanceModes.hpp"
 #include "core/vr/WorldUi.hpp"
 #include "plugin/Calibration.hpp"
@@ -716,6 +717,7 @@ void Settings::Read(menu::Values& v) {
         v.texts["eye_edge"] = wedge <= 0.0f ? "0" : (wedge >= 2.0f ? "2" : "1");
         v.texts["view_shape"] = ini.Num("Performance", "oneDrawWindow", 0.0f) != 0.0f ? "shared" : "own";
         v.texts["frame_wait"] = FrameWaitChoice(ini.Text("Performance", "earlyFrameWait", "auto"));
+        v.texts["held_vis"] = "off";  // the sequels' row: ME1 has no held visibility (greyed)
     }
     // HUD and sights.
     v.numbers["hud_distance"] = c.hudPanelDistanceM;
@@ -777,6 +779,12 @@ void Settings::Read(menu::Values& v) {
         flag("ambient_occl", levers.ambientOcclusion);
         v.numbers["fsr_sharpness"] = std::clamp(std::round(ini.Num("Upscale", "sharpness", 0.5f) * 100.0f), 0.0f, 100.0f);
         flag("fsr_denoise", ini.Num("Upscale", "denoise", 0.0f) != 0.0f);
+        // Draw burst limit: held visibility's three keys as plugin/RenderLevers reads them (heldVisibility's default is 2 on
+        // both sequels: RenderLeversTable's kLayout, checked in tests/RenderLeversTableTests.cpp).
+        namespace hv = vr::held_visibility;
+        v.texts["held_vis"] = hv::MenuChoice(static_cast<int>(ini.Num("Performance", "heldVisibility", 2.0f)),
+            static_cast<int>(ini.Num("Performance", "heldVisibilityFloor", static_cast<float>(hv::Rules{}.newFloor))),
+            static_cast<int>(ini.Num("Performance", "heldVisibilitySharePct", static_cast<float>(hv::kStandardSharePct))));
     }
     v.texts["upscale"] = ms::UpscaleChoice(ini.Text("Upscale", "method", "fsr"));
     v.texts["eye_edge"] = "2";  // ME1's One-Draw rows, greyed on the sequels
@@ -1543,6 +1551,18 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
 #endif
     } else if (key == "frame_wait") {
         Put("Performance", "earlyFrameWait", v.Text("frame_wait"), true);  // plugin/QuestPacing re-reads it within a second
+#if !defined(MEVR_MENU_LE1)
+    } else if (key == "held_vis") {
+        // Draw burst limit (research/125 sections 7f-7g): plugin/RenderLevers re-reads the three keys within a second, and
+        // [Performance] is each game's own, so ME2's pick stays ME2's.
+        namespace hv = vr::held_visibility;
+        std::string const choice = v.Text("held_vis");
+        bool const strict = choice == "strict";
+        Put("Performance", "heldVisibility", choice == "off" ? "0" : "2", true);
+        Put("Performance", "heldVisibilityFloor", std::format("{}", strict ? hv::kStrictFloor : hv::Rules{}.newFloor), true);
+        Put("Performance", "heldVisibilitySharePct", std::format("{}", strict ? hv::kStrictSharePct : hv::kStandardSharePct),
+            true);
+#endif
     } else if (key == "grass") {
         // game/SystemSettings applies the section by `scale set` within a second of the file's change.
         Put("SystemSettings", "FoliageDrawRadiusMultiplier", fixed(vr::perf_modes::FoliageFromPercent(v.Number("grass")), 2), final);

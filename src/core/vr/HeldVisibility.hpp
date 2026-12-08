@@ -86,6 +86,23 @@ struct Rules {
     double staleMs = 250.0;    // the eye's last render is older than this: hold nothing
 };
 
+// The menu's choices over [Performance] heldVisibility, heldVisibilityFloor and heldVisibilitySharePct (Advanced >
+// Performance > Experiments, "Draw burst limit"; research/125 sections 7f-7g): off (0), standard (2 at Rules' budget, the
+// sequels' default) or strict (2 at this budget: ME3's fight bursts nearly gone, more new instances a frame late).
+inline constexpr int kStrictFloor = 100;
+inline constexpr int kStrictSharePct = 10;
+inline constexpr int kStandardSharePct = 25;   // Rules::newShare as a percentage
+static_assert(static_cast<int>(Rules{}.newShare * 100.0f + 0.5f) == kStandardSharePct);
+
+// The menu's choice for the keys' values: "off" (the lever 0, or 1 that only counts), "strict" (a budget no larger than
+// strict's), else "standard".
+constexpr char const* MenuChoice(int lever, int floor, int sharePct) {
+    if (lever < 2) {
+        return "off";
+    }
+    return floor <= kStrictFloor && sharePct <= kStrictSharePct ? "strict" : "standard";
+}
+
 // What one eye render did (the instance calls that mark visibility).
 struct RenderCounts {
     int reported = 0;   // instances Umbra reported visible

@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -51,6 +52,18 @@ void TestBudget() {
     CHECK(hv::Budget(rules, 0) == 300);
     CHECK(hv::Budget(rules, 1000) == 300);
     CHECK(hv::Budget(rules, 2000) == 500);
+}
+
+// The menu's Draw burst limit reads the three keys back as one of its choices.
+void TestMenuChoice() {
+    hv::Rules const rules;
+    CHECK(std::string_view(hv::MenuChoice(0, rules.newFloor, hv::kStandardSharePct)) == "off");
+    CHECK(std::string_view(hv::MenuChoice(1, rules.newFloor, hv::kStandardSharePct)) == "off");   // counting only
+    CHECK(std::string_view(hv::MenuChoice(2, rules.newFloor, hv::kStandardSharePct)) == "standard");
+    CHECK(std::string_view(hv::MenuChoice(2, hv::kStrictFloor, hv::kStrictSharePct)) == "strict");
+    CHECK(std::string_view(hv::MenuChoice(2, 50, 5)) == "strict");      // tighter than strict, by hand
+    CHECK(std::string_view(hv::MenuChoice(2, 100, 25)) == "standard");  // a mix shows as standard
+    CHECK(hv::Budget(hv::Rules{.newFloor = hv::kStrictFloor, .newShare = hv::kStrictSharePct / 100.0f}, 700) == 100);
 }
 
 void TestSet() {
@@ -140,6 +153,7 @@ void TestTwoEyes() {
 int RunHeldVisibilityTests() {
     gFailures = 0;
     TestBudget();
+    TestMenuChoice();
     TestSet();
     TestOrdinary();
     TestBurst();

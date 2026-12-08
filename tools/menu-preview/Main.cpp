@@ -1420,6 +1420,14 @@ int main(int argc, char** argv) {
             model.SetText("advtab", tab);
             frames(30);
             save(std::string("le2-advanced-") + tab);
+            if (std::string(tab) == "perf") {
+                if (Rml::Element* content = element("content")) {  // the Experiments group and its Draw burst limit
+                    content->SetScrollTop(content->GetScrollHeight());
+                    frames(10);
+                    save("le2-advanced-perf-2");
+                    content->SetScrollTop(0.0f);
+                }
+            }
         }
         // The top bar's Leave (research/28 "Leave"): shown only while the mod says the level's way out would act.
         model.SetText("section", "guide");

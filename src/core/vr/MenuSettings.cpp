@@ -295,6 +295,9 @@ std::vector<Field> const& Schema() {
         {"eye_edge", Type::Choice, 0, "2"},                             // [Performance] otherEyeWedge: 0 | 1 | 2 (ME1)
         {"view_shape", Type::Choice, 0, "own"},                         // [Performance] oneDrawWindow: own (0) | shared (1) (ME1)
         {"frame_wait", Type::Choice, 0, "auto"},                        // [Performance] earlyFrameWait: auto | 1 | 0
+        // [Performance] heldVisibility + heldVisibilityFloor/SharePct (ME2, ME3; core/vr/HeldVisibility MenuChoice):
+        // off | standard | strict.
+        {"held_vis", Type::Choice, 0, "standard"},
         // HUD and sights.
         {"hud_distance", Type::Number, 1.5f, "", 1, 3, F::Meters1},
         {"hud_size", Type::Number, 100, "", 45, 155, F::Percent},  // of 1.3 m: Halcyon's hudPanelWidthM, 0.6 to 2 m

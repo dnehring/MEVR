@@ -45,7 +45,9 @@ The player's menu: the glass board in RmlUi, in the host. Moved verbatim from CL
   size; applied once the slider rests, from the next launch; keys `headset`, `headset<percent>`) (Halcyon's
   ladder in Advanced > Performance since 2026-11-06; its Experiments group since 2026-12-06: the right eye's edge
   `[Performance] otherEyeWedge` Off/Forced/Tested, the view shape `oneDrawWindow` Own/Shared, both ME1 only, and the frame
-  wait `earlyFrameWait` Auto/Early/Late on every game, each taken live, no mode sets them; research/111 issue 7), and the Upscale row is `[Upscale] method`, since 2026-10-23,
+  wait `earlyFrameWait` Auto/Early/Late on every game, each taken live, no mode sets them; research/111 issue 7; the draw
+  burst limit since 2026-12-08, ME2 and ME3 only: Off/Standard/Strict over `heldVisibility`, `heldVisibilityFloor` and
+  `heldVisibilitySharePct`, each game's own, read back by `held_visibility::MenuChoice`; research/125 sections 7e-7g), and the Upscale row is `[Upscale] method`, since 2026-10-23,
   research/28's mapping table; Display's Performance row since 2026-11-06, research/60, docs/systems/performance.md;
   Display's SteamVR-only motion smoothing row asks out-of-process Setup to set the Steam app's override, research/33) or is
   marked Soon. Code: `src/plugin/menu` (game-independent:

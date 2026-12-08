@@ -182,7 +182,10 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   for it (`kLayout.heldVisibilityVerified`) and does nothing else there. The levers' 10 s line carries its counts
   (`held visibility:`). The budget is `heldVisibilityFloor` (300) and `heldVisibilitySharePct` (25); 100 and 10 nearly end
   ME3's bursts (the right eye's 17% of frames to 2-3%) but cut its late frames only from 36% to 33% and hold back twice as
-  many new instances (research/125 section 7f): a trial, not the default. ME3's query waits stay on: off, its late frames
+  many new instances (research/125 section 7f): a trial, not the default. Players choose in our menu since 2026-12-08 (the
+  owner: "so others can get it how they want"): Advanced > Performance > Experiments, **Draw burst limit** Off / Standard
+  (2 at 300, 25%) / Strict (2 at 100, 10%), each game's own; under a turning head on ME3 neither budget drew less in calm
+  frames than the lever off (research/125 section 7g). ME3's query waits stay on: off, its late frames
   rose from 36% to 45%.
 - **On the fake headset with nobody at the machine** the null driver sits at about 31 fps and the GPU at its P3 clock
   (705 MHz, `nvidia-smi`): compare render work, draws and `over %`, never the frame rate; GPU spans only within one stretch.
