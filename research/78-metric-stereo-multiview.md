@@ -196,6 +196,21 @@ ME3 has the same caller and the same fix; it is built but not yet seen in the ga
     game itself on Virtual Desktop with DLSS on, run by script (`prep.ps1 -RealHeadset`, the Quest awake and nobody wearing
     it): `submitDepth = 1` (depth handed, as tonight) against `submitDepth = 0` (kept), the frame-layer lines and Virtual
     Desktop's log copied after each **[verify]**.
+  - **The owner played 549fb1dc with DLSS on (21:59 and 22:01): Virtual Desktop stayed healthy both times**, where it had
+    broken within 5 s twice: DLAA 5232 x 2944 per eye for 1.5 min of gameplay (quit normally), then 3488 x 1960 to
+    5232 x 2944 for 25 s; no -7000 in its log, no swapchain refused, the projection without depth in every frame-layer line.
+    Two sessions, not yet a long one: the depth handed to Virtual Desktop under DLSS is the likely trigger **[verify]** over a
+    longer session. Why it broke there and not on 2026-12-04/06 stays open.
+  - **The second of them crashed, a separate fault** (22:02:10, 25 s into gameplay): `0xC0000374` (heap corruption) in
+    `ntdll.dll+0x112fc5`, found when the game's main thread freed a block (ucrtbase `free` from `MassEffect2.exe`, d3d11.dll
+    pointers on the stack; WER's dump `MassEffect2.exe.62152.dmp`, kept locally), so no breadcrumbs. 11 ms before it, at a
+    switch to Halcyon's flat panel, the mod could not make a plain 3488 x 1960 RGBA8 texture (`blit: copy texture ...
+    failed`, `CreateTexture2D`) and an eye copy was refused. No driver reset in the System log. Most likely the device ran
+    out of video memory with DLSS's two 5232 x 2944 outputs on top of the game, Virtual Desktop and 5.4 GB used by other
+    programs with no game running, and the game failed with it **[verify]**. Not the depth change (it only leaves a pointer out
+    of the views). The DLSS-off session (21:22, 8 min, the same switches) never failed a copy. Note too: with DLSS on, the eye
+    images sent to the headset are 2688 x 1512, while DLSS's output and the DLSS-off eyes are 5232 x 2944; DLSS's large output
+    is downsampled at the eye copy.
 - **Lights' flares.** Gone under mode 5 at Freedom's Progress, with DLSS ("AFW with DLSS" below); likely the alternating view state's occlusion queries **[verify]**.
 - **The menu: fixed the same evening.** **Display → Experimental Hybrid Stereo** writes mode 5 now (it wrote 4), and reads 4 as on.
 
