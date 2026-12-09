@@ -37,6 +37,10 @@ struct Settings {
     int alternateFrameWarp = 0;
     unsigned alternateFrameWarpGuard = 0; // horizontal render margin in pixels on each side (LE2)
     bool alternateFrameWarpDebug = false; // [Stereo] alternateFrameWarpDebug: the warped eye tinted by where each pixel came from
+    // DLSS Super Resolution (dlssSr 1 or 2) turned `on` and the temporal jitter on by itself, the player's own submitDepth and
+    // temporalJitter being 0: alternate frame warping may run with it (research/78 "AFW with DLSS"), each frame's whole eye
+    // reconstructed before the warp builds the other, and no depth submitted on a warped frame.
+    bool dlssDrivesGuides = false;
     double infiniteM = 10000.0;       // [Stereo] depthInfiniteM: the stand-in for an infinite plane; 0 submits +inf
     core::Source source = core::Source::Compose;   // [Stereo] depthSource = auto | final | world
     int worldClear = 2;               // [Stereo] depthWorldClear: the scene depth's clear the world is copied before (1-based)
@@ -142,6 +146,9 @@ bool OffersPeek();
 // Read only actual scene renders from this Present. With a single draw the left-copy latch has no pair.
 bool PeekAlternateEye(bool single, std::uint64_t sequence, D3D11_TEXTURE2D_DESC const& colour, EyeDepth (&eyes)[2],
                       char const** failure = nullptr);
+// The two renders PeekAlternateEye returned, joined with their raster record (MevrMetricView::MatchRaster): each eye's
+// temporal jitter, and what the guides need of a peeked eye (research/78 "AFW with DLSS"). False: no record for them.
+bool AlternateEyeGuides(std::uint64_t world, D3D11_TEXTURE2D_DESC const& colour, EyeDepth (&eyes)[2]);
 
 } // namespace capture
 } // namespace mevr::host::depth_layer

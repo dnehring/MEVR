@@ -381,11 +381,15 @@ void Settings::Read(menu::Values& v) {
     auto const& afwSession = depth_layer::CurrentSettings();
     auto const afwMode = std::atoi(ini.Text("Stereo", "alternateFrameWarp", "0").c_str());
     auto const nextAfw = afwMode >= 1 && afwMode <= 5 ? afwMode : 0;
-    auto const afwLabel = [](int mode) { return mode == 4 ? "Experimental Hybrid Stereo" : mode ? "AFW developer mode" : "Off"; };
+    // The button writes 5, the moving hybrid (research/78 "A moving head": 4 never warps on a tracked headset); 4 reads as it.
+    auto const afwLabel = [](int mode) {
+        return mode == 4 || mode == 5 ? "Experimental Hybrid Stereo" : mode ? "AFW developer mode" : "Off";
+    };
     auto afwConflict = "";
 #if defined(MEVR_STEREO_NGX)
     auto const nextDlss = std::atoi(ini.Text("Stereo", "dlssSr", "0").c_str());
-    if (nextDlss == 1 || nextDlss == 2) afwConflict = "Set DLSS Super Resolution to Off to enable Hybrid Stereo.";
+    // research/78 "AFW with DLSS": the hybrid reconstructs its whole eye with DLSS's full eye; fixed foveation stays apart.
+    if (nextDlss == 2) afwConflict = "Set DLSS Super Resolution to Full eye or Off to enable Hybrid Stereo.";
 #endif
     if (!*afwConflict && (ini.Num("Stereo", "submitDepth", 0) || ini.Num("Stereo", "temporalJitter", 0)))
         afwConflict = "Turn off experimental depth submission and temporal jitter in settings.ini to enable Hybrid Stereo.";
@@ -394,10 +398,15 @@ void Settings::Read(menu::Values& v) {
     flag("afw_blocked", *afwConflict != '\0');
     v.texts["afw_mode"] = std::to_string(nextAfw);
     v.texts["afw_conflict"] = afwConflict;
+    bool afwDlss = false;
+#if defined(MEVR_STEREO_NGX)
+    afwDlss = afwSession.alternateFrameWarp && afwSession.dlssDrivesGuides && depth_layer::AlternateEyeSrWanted();
+#endif
     v.texts["afw_session"] = !afwSession.loaded ? "Applies at game startup."
+        : afwDlss ? "This session: Hybrid Stereo with DLSS Super Resolution."
         : afwSession.alternateFrameWarp && (afwSession.on || afwSession.temporalJitter) ? "This session: using rendered stereo."
         : std::string("This session: ") + afwLabel(afwSession.alternateFrameWarp);
-    v.texts["afw_next"] = std::string("After restart, Hybrid Stereo: ") + (nextAfw == 4 ? "On" : afwLabel(nextAfw));
+    v.texts["afw_next"] = std::string("After restart, Hybrid Stereo: ") + (nextAfw == 4 || nextAfw == 5 ? "On" : afwLabel(nextAfw));
 #endif
 #if defined(MEVR_STEREO_NGX)
     auto readDlss = [&](bool ready, int width, int height, int liveW, int liveH) {
@@ -1500,7 +1509,7 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
 #if defined(MEVR_WITH_HALCYON_LE2) && defined(MEVR_EXPERIMENTAL_AFW)
     } else if (key == "afw_mode") {
         std::string const mode = v.Text(key);
-        if (mode != "0" && (mode != "4" || v.Flag("afw_blocked"))) return;
+        if (mode != "0" && (mode != "5" || v.Flag("afw_blocked"))) return;
         dlssConfirmRestart_ = false;
         dlssRestartMsg_.clear();
         Put("Stereo.LE2", "alternateFrameWarp", mode, true);
@@ -1514,7 +1523,7 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         if (mode != "0" && mode != "1" && !(mode == "2" && v.Flag("dlss_foveated"))) return;
 #if defined(MEVR_WITH_HALCYON_LE2)
 #if defined(MEVR_EXPERIMENTAL_AFW)
-        if (mode != "0" && v.Text("afw_mode") != "0") return;
+        if (mode == "2" && v.Text("afw_mode") != "0") return;   // the hybrid takes DLSS's full eye only (research/78)
 #endif
         constexpr char const* stereo = "Stereo.LE2";
 #else

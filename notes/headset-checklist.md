@@ -1215,8 +1215,12 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
 ### ME2's moving hybrid, AFW mode 5 (2026-12-08; research/78 "A moving head")
-Developer build only (`-DMEVR_EXPERIMENTAL_AFW=ON`, e.g. build-afw); `[Stereo.LE2] alternateFrameWarp = 5` in settings.ini, then
-relaunch. Seen working by script on the PS VR2 (every frame warped, still and turning; snapshots and probes), never worn.
+Developer build only (`-DMEVR_EXPERIMENTAL_AFW=ON`, e.g. build-afw); Display → Experimental Hybrid Stereo (writes
+`[Stereo.LE2] alternateFrameWarp = 5`), then relaunch. Seen working by script on the PS VR2 (every frame warped, still and
+turning; snapshots and probes), never worn.
+- [ ] With DLSS Super Resolution, Full eye (research/78 "AFW with DLSS"; Hybrid now keeps it on offer): the one reconstructed
+  eye a frame while walking and turning. Any ghosting or smear behind the gun or at each eye's outer third, and is it as sharp
+  as DLSS on rendered stereo? Then the same at 120 Hz (SteamVR's PS VR2 refresh setting, yours to change).
 - [ ] Comfort: walk, turn and lean past cover in Freedom's Progress for a few minutes. Does either eye swim, shimmer at its outer
   third (filled from that eye's previous frame), or flicker as the eyes alternate?
 - [ ] The near layer's edge about 1.1 m ahead on the floor, and the gun's glow and muzzle flash (warped at the depth behind them).

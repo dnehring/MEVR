@@ -95,7 +95,8 @@ struct Stereo::Impl {
     ComPtr<ID3D11DeviceContext1> ctx;
     ComPtr<ID3DDeviceContextState> isolated;
     NVSDK_NGX_Parameter *caps{};
-    bool initialized{}, needReset{true};
+    bool initialized{};
+    std::array<bool, 2> needReset{true, true}; // per eye: an eye evaluated alone (AFW) keeps its own history
     NVSDK_NGX_Handle *handle[2]{};
     NVSDK_NGX_Parameter *params[2]{};
     UINT iw{}, ih{}, ow{}, oh{}, bx{}, by{};
@@ -243,17 +244,20 @@ void Stereo::Open(ID3D11Device *d, Grid grid, const std::filesystem::path &runti
     }
 }
 std::array<ID3D11Texture2D *, 2> Stereo::Evaluate(const std::array<Input, 2> &pair, bool reset) {
-    auto &s = *impl_;
-    reset = reset || s.needReset;
-    s.needReset = true;
     for (auto &i : pair)
-        if (!i.colour || !i.taggedDepthLuma || !i.cameraGuide || !s.handle[1])
+        if (!i.colour || !i.taggedDepthLuma || !i.cameraGuide || !impl_->handle[1])
             throw std::runtime_error("incomplete stereo SR pair");
+    return {EvaluateEye(0, pair[0], reset), EvaluateEye(1, pair[1], reset)};
+}
+ID3D11Texture2D *Stereo::EvaluateEye(int e, const Input &i, bool reset) {
+    auto &s = *impl_;
+    if (e < 0 || e > 1 || !i.colour || !i.taggedDepthLuma || !i.cameraGuide || !s.handle[e])
+        throw std::runtime_error("incomplete SR eye");
+    bool resetEye = reset || s.needReset[e];
+    s.needReset[e] = true;
     Saved scope(s.ctx.Get(), s.isolated.Get());
-    std::array<ID3D11Texture2D *, 2> result{};
-    for (int e = 0; e < 2; ++e) {
-        const auto &i = pair[e];
-        bool resetEye = reset;
+    ID3D11Texture2D *result{};
+    {
 #ifdef MEVR_WITH_CHEEKY
         if (s.grid.fixedFovea) {
             using namespace cheeky::foveated_dlss;
@@ -295,16 +299,16 @@ std::array<ID3D11Texture2D *, 2> Stereo::Evaluate(const std::array<Input, 2> &pa
         eval.InReset = resetEye;
         Ngx(NGX_D3D11_EVALUATE_DLSS_EXT(s.ctx.Get(), s.handle[e], s.params[e], &eval), "evaluate SR eye");
         s.ctx->ClearState();
-        result[e] = s.model[e].texture.Get();
+        result = s.model[e].texture.Get();
         if (s.grid.fixedFovea) {
             s.ctx->UpdateSubresource(s.constants.Get(), 0, nullptr, &s.layout, 0, 0);
             ID3D11ShaderResourceView *source[]{i.colour, s.model[e].srv.Get()};
             auto *dest = s.composed[e].uav.Get();
             s.Dispatch(s.composite.Get(), s.grid.targetWidth, s.grid.targetHeight, source, 2, &dest, 1);
-            result[e] = s.composed[e].texture.Get();
+            result = s.composed[e].texture.Get();
         }
     }
-    s.needReset = false;
+    s.needReset[e] = false;
     return result;
 }
 } // namespace mevr::dlss

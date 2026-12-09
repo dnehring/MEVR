@@ -16,8 +16,11 @@ struct GuideSample {
 // One instance per logical eye. The ping-pong images keep only the last rendered frame as input.
 class TemporalGuides {
   public:
+    // `stride`: how many frames back the eye's previous image may be (2 with ME2's alternate frame warping, where the
+    // game renders each whole eye every other frame).
     GuideSample Draw(ID3D11Device *device, MevrSeams::DepthLayerFrame const &frame, int pass,
-                     capture::EyeDepth const &eye, std::uint64_t submit, std::uint64_t epoch, float unitsPerMetre);
+                     capture::EyeDepth const &eye, std::uint64_t submit, std::uint64_t epoch, float unitsPerMetre,
+                     std::uint64_t stride = 1);
 
   private:
     template <class T> using Ptr = Microsoft::WRL::ComPtr<T>;

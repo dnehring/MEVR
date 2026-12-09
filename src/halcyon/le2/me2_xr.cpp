@@ -24,6 +24,7 @@
 #include "core/d3d11/AlternateEyeWarp.hpp"
 #include "plugin/AlternateEyeExperiment.hpp"
 #include "plugin/DepthCapture.hpp"
+#include "plugin/DepthLayer.hpp"
 #include "plugin/NeuralRenderingOpenXR.hpp"
 
 #include <atomic>
@@ -321,8 +322,9 @@ enum class AfwOutput { Hybrid, Stereo, Other };
 class AfwExperiment {
 public:
     AfwFrame Render(int mode, bool eligible, bool freshPair, int pass0Eye, std::uint64_t sequence,
-                    ID3D11Texture2D* pass0, ID3D11Texture2D* backbuffer) {
+                    ID3D11Texture2D* pass0, ID3D11Texture2D* backbuffer, std::uint64_t world = 0) {
         if (!mode) return {};
+        world_ = world;   // [MEVR] research/78 "AFW with DLSS": the raster record's world
         if (!eligible) { Reset(); return {}; }
         warp_.SetDebugView(afw_depth::CurrentSettings().alternateFrameWarpDebug);   // [MEVR] research/78 "A moving head"
         if (mode != lastMode_) {
@@ -413,7 +415,7 @@ public:
                     } else {
                         Reset();
                     }
-                } else if ((steady || mode == 5) && warp_.Ready(g_ctx, colour)) {
+                } else if ((steady || mode == 5) && warp_.Ready(g_ctx, WarpSize(colour))) {
                     Grant(mode);   // [MEVR] mode 5 asks for the hybrid pair after any readable pair, moving or not
                 }
             } else {
@@ -519,7 +521,7 @@ private:
     // found by where its camera sits, not by which eye was asked for. History (the destination eye's last real image, for
     // what the source eye can't see) is reprojected from its own camera when it is the previous frame's and within 10
     // degrees and 25 cm (CompatibleHistory).
-    AfwFrame MovingHybrid(afw::Camera const& first, afw::Camera const& second, afw_depth::capture::EyeDepth const (&inputs)[2],
+    AfwFrame MovingHybrid(afw::Camera first, afw::Camera second, afw_depth::capture::EyeDepth const (&inputs)[2],
                           ID3D11Texture2D* pass0, ID3D11Texture2D* backbuffer, std::uint64_t sequence, std::uint64_t now) {
         if (!ready_) {
             ReportFailure("no-reference", sequence);
@@ -537,6 +539,28 @@ private:
         // Counted, not refused: the game thread alternates by itself (kAlternate), one frame ahead of this thread, so the
         // eye asked for here is not this frame's; an eye drawn twice running leaves the other eye without history.
         if (eye == lastEye_) ReportFailure("same-eye-twice", sequence);
+        // [MEVR] research/78 "AFW with DLSS": with DLSS SR the renders are jittered and DLSS's output is not, so the warp's
+        // cameras are taken without the jitter (exactly: afw::Unjittered), and the render-sized images are read at the
+        // unjittered place (the grid's shift).
+        afw_depth::capture::EyeDepth guided[2] = {inputs[0], inputs[1]};
+        afw::RenderGrid grid{};
+#if defined(MEVR_STEREO_NGX)
+        bool const sr = afw_depth::AlternateEyeSrWanted();
+#else
+        bool const sr = false;
+#endif
+        if (sr) {
+            D3D11_TEXTURE2D_DESC rendered{};
+            pass0->GetDesc(&rendered);
+            if (!afw_depth::capture::AlternateEyeGuides(world_, rendered, guided) || !guided[0].jitterNdc) {
+                ReportFailure("sr-raster-record", sequence);
+                return {nullptr, pass0, eye, false, true};   // as a failed warp: the full eye in both (Render's caller)
+            }
+            auto const& j = *guided[0].jitterNdc;
+            first = afw::Unjittered(first, j[0], j[1]);
+            second = afw::Unjittered(second, j[0], j[1]);
+            grid = {rendered.Width, rendered.Height, j[0] * rendered.Width * 0.5f, -j[1] * rendered.Height * 0.5f};
+        }
         afw::Camera const destination = afw::WithDepthTerms(second, first.a, first.b);
         if (now - cameraLogMs_ >= 2000) {   // [MEVR] the cameras behind the warp, beside the last rendered pair's
             cameraLogMs_ = now;
@@ -562,7 +586,21 @@ private:
         // [MEVR] the near render's own depth terms: its layer is used through 90% of the range (research/78 "A moving head")
         const afw::NearLayer nearLayer{backbuffer, DepthOf(inputs[1]), afw_host::kForegroundFar, second.a, second.b};
         char const* failure = nullptr;
-        AfwFrame result = Warp(eye, false, pass0, inputs[0], history, &nearLayer, true, &failure);
+        ID3D11Texture2D* source = pass0;
+#if defined(MEVR_STEREO_NGX)
+        // [MEVR] research/78 "AFW with DLSS": the whole eye reconstructed by DLSS SR with its own history (two frames back),
+        // then warped at DLSS's size; depth and the near layer stay at the render's size.
+        if (sr) {
+            char const* srFailure = "sr-evaluate";
+            source = afw_depth::AlternateEyeSr(g_ctx, g_session, world_, sequence, eye, pass0, guided[0], g_aerSwapW,
+                                               g_aerSwapH, &srFailure);
+            if (!source) {
+                ReportFailure(srFailure, sequence);
+                return {nullptr, pass0, eye, false, true};   // as a failed warp: the full eye in both (Render's caller)
+            }
+        }
+#endif
+        AfwFrame result = Warp(eye, false, source, inputs[0], history, &nearLayer, true, &failure, grid.width ? &grid : nullptr);
         if (!result.warped) {
             ReportFailure(failure ? failure : "warp-output", sequence);
             return result;
@@ -581,6 +619,19 @@ private:
         afw_host::nextDrawEye.store(nextEye_ + (foregroundPending_ ? afw_host::kForegroundPair : 0) +
                                         (mode == 5 ? afw_host::kAlternate : 0),  // [MEVR] research/78 "A moving head"
                                     std::memory_order_release);
+    }
+
+    // [MEVR] research/78 "AFW with DLSS": the hybrid warps DLSS's output, so the rendered pairs between its frames keep the
+    // warp at that size (a change of size drops its history).
+    static D3D11_TEXTURE2D_DESC WarpSize(D3D11_TEXTURE2D_DESC desc) {
+#if defined(MEVR_STEREO_NGX)
+        unsigned width = 0, height = 0;
+        if (afw_depth::AlternateEyeSrTarget(&width, &height)) {
+            desc.Width = width;
+            desc.Height = height;
+        }
+#endif
+        return desc;
     }
 
     int ReferenceEye(afw::Camera const& camera) const {
@@ -676,9 +727,9 @@ private:
 
     AfwFrame Warp(int eye, bool single, ID3D11Texture2D* colour, afw_depth::capture::EyeDepth const& input,
                   bool contiguous, afw::NearLayer const* nearLayer = nullptr, bool reprojectHistory = false,
-                  char const** failure = nullptr) {
+                  char const** failure = nullptr, afw::RenderGrid const* grid = nullptr) {
         auto* warped = warp_.Run(g_ctx, colour, DepthOf(input), reference_[eye], reference_[1 - eye], eye, contiguous,
-                                 nearLayer, reprojectHistory, failure);
+                                 nearLayer, reprojectHistory, failure, grid);
         if (warped) {
             nextEye_ = 1 - eye;
             lastEye_ = eye;
@@ -687,6 +738,7 @@ private:
     }
 
     afw::Warp warp_;
+    std::uint64_t world_{};   // [MEVR] research/78 "AFW with DLSS"
     afw::Camera reference_[2];
     afw::Camera lastReal_[2];   // [MEVR] mode 5: the camera of each eye's last real image (the warp's history)
     afw::Camera stereoRef_[2];  // [MEVR] mode 5's camera log: the last rendered pair's cameras
@@ -2215,6 +2267,8 @@ void RunFrame() noexcept
 #if defined(MEVR_ASI)
     // [MEVR] research/80: what the SFR branch knows of this frame's pair, for the depth layer before xrEndFrame
     bool mevrDepthPair = false;
+    bool mevrDepthWarped = false;   // [MEVR] an AFW frame: the second render is the near pass, no eye's whole depth
+    bool mevrDepthHybrid = false;   // [MEVR] the frame rendered the hybrid's near pass, warped or not
     bool afwVisited = false;
     bool afwMeasureSubmit = false;
     AfwOutput afwOutput = AfwOutput::Other;
@@ -2957,12 +3011,17 @@ void RunFrame() noexcept
                 if (mevrHoldPair) g_mevrHeldPairFrames.fetch_add(1, std::memory_order_relaxed);
                 const bool renderedStereo = pass0 != nullptr && ((freshPass0 && captureInEpoch) || mevrHoldPair);
                 auto const& afwSettings = afw_depth::CurrentSettings();
-                const int afwMode = !afwSettings.on && !afwSettings.temporalJitter ? afwSettings.alternateFrameWarp : 0;
+                int afwMode = !afwSettings.on && !afwSettings.temporalJitter ? afwSettings.alternateFrameWarp : 0;
+#if defined(MEVR_STEREO_NGX)
+                // [MEVR] research/78 "AFW with DLSS": DLSS SR turned the guides and the jitter on by itself; only the moving
+                // hybrid (5) reconstructs its whole eye, so the hybrid runs as 5 with it.
+                if (!afwMode && afwSettings.dlssDrivesGuides && afw_depth::AlternateEyeSrWanted()) afwMode = 5;
+#endif
                 afwVisited = afwMode != 0;
                 const bool afwEligible = gmRaw == 0 && mevrLife && mevrPair.mode == 2 && !sfrLockedCine && !mevrLoadTail &&
                     !moviePlayback && !ME2VR::Menu::IsOpen();
                 AfwFrame const afwFrame = afwMode ? AlternateEyeExperiment().Render(afwMode, afwEligible,
-                    renderedStereo && freshPass0, swap ? 1 : 0, capSeq, pass0, backbuffer) : AfwFrame{};
+                    renderedStereo && freshPass0, swap ? 1 : 0, capSeq, pass0, backbuffer, mevrGuideWorld) : AfwFrame{};
                 const bool stereoSource = (renderedStereo && !afwFrame.foreground) || afwFrame.warped != nullptr;
                 s_mevrLastPair = renderedStereo && !afwFrame.foreground;
                 {   // [MEVR] research/108: every SFR frame whose left eye took the fallback (the backbuffer, pass 1's angles),
@@ -3076,7 +3135,7 @@ void RunFrame() noexcept
                 CopyTextureToEyeFullFrame(swap ? 1 : 0, eyeSources[0], +convPx, &uploadTag[swap ? 1 : 0], mevrEffects);
                 CopyTextureToEyeFullFrame(swap ? 0 : 1, eyeSources[1], -convPx, &uploadTag[swap ? 0 : 1], mevrEffects);
 #if defined(MEVR_STEREO_NGX)
-                if (srWorld) ::MevrSeams::StereoDlssTiming(g_ctx, 3);
+                if (srWorld || (afwFrame.warped && afw_depth::AlternateEyeSrWanted())) ::MevrSeams::StereoDlssTiming(g_ctx, 3);
 #endif
                 {
                     static float s_lastLoggedConv = -999.0f;
@@ -3191,11 +3250,20 @@ void RunFrame() noexcept
                     if (::MevrSeams::DepthLayerActive())
                     {
                         mevrDepthPair = stereoSource && !g_sfrSourceTag.Held() && !sfrLockedCine;
+                        mevrDepthWarped = afwFrame.warped != nullptr;   // [MEVR] research/78 "AFW with DLSS"
+                        mevrDepthHybrid = mevrDepthWarped || afwFrame.foreground;
                         mevrDepthMode = mevrLife ? mevrPair.mode : 0;
                         mevrDepthPass0Eye = swap ? 1 : 0;
                         mevrDepthSeq = capSeq;
                         mevrDepthColour[0] = leftSrc;
                         mevrDepthColour[1] = rightSrc;
+                        if (mevrDepthHybrid && pass0)
+                        {
+                            // [MEVR] research/78 "AFW with DLSS": the depth layer learns the scene's size from these; the
+                            // warp's output is DLSS's size, so the next frame's depth copies were refused as not the scene's
+                            mevrDepthColour[0] = pass0;
+                            mevrDepthColour[1] = backbuffer;
+                        }
                         for (ID3D11Texture2D* t : mevrDepthColour) if (t) t->AddRef();
                     }
 #endif
@@ -3845,7 +3913,8 @@ void RunFrame() noexcept
         mevrDepth.stereo2 = ME2VR::CalcViewHook::GetVrMode() == 4 && mevrDepthPair;   // SFR's fresh pair
         mevrDepth.metricMode = mevrDepthMode;
         mevrDepth.pass0Eye = mevrDepthPass0Eye;
-        mevrDepth.pairFresh = mevrDepthPair;
+        mevrDepth.pairFresh = mevrDepthPair && !mevrDepthWarped;   // [MEVR] nothing submitted on an AFW frame
+        mevrDepth.alternateEye = mevrDepthHybrid;                  // [MEVR] ...but the next frame's captures go on
         mevrDepth.gameMode = gmRaw;
         mevrDepth.menuOpen = ME2VR::Menu::IsOpen();
         mevrDepth.fading = mevrFading;

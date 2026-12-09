@@ -408,6 +408,8 @@ struct DepthLayerFrame
     int metricMode = 0;                     // that pair's render record: 0 upstream, 1 or 2 life-size
     int pass0Eye = 0;                       // the eye pass 0 was rendered for
     bool pairFresh = false;                 // a new pair this Present (not a held one)
+    bool alternateEye = false;              // ME2's AFW hybrid frame (research/78 "AFW with DLSS"): its second render is the
+                                            // near pass, so nothing is submitted, but the next frame's captures go on
     int gameMode = -1;
     bool menuOpen = false;                  // the renderer's own menu (ours is asked on the host side)
     bool heldView = false;                  // the world UI's reserved clean views (LE1)

@@ -64,6 +64,7 @@ struct Slot {
     core::Terms terms;
     std::optional<vr::motion_capture::View> renderView;
     bool haveTerms = false;
+    bool foregroundSeen = false, mayAtForeground = false, mayAtEnd = false;   // research/78 "AFW with DLSS": the copies' gate
 };
 Slot gSlots[core::PairLatch::kSlots];
 core::PairLatch gLatch;
@@ -89,7 +90,7 @@ struct Window {
 };
 Window gWindow;
 std::atomic<std::uint64_t> gClearsOutside{0};   // any thread's: the clears outside an eye render
-Limited gPairLog, gSceneLog;
+Limited gPairLog, gSceneLog, gAfwSourceLog;
 int gLastLeftRender = -2, gLastRightRender = -2;
 #if defined(MEVR_WITH_HALCYON_LE2)
 int gAfwRenders = 0;
@@ -195,6 +196,7 @@ void OnBegin(int renderIndex, void* renderer) {
     s.clears = 0;
     s.haveTerms = false;
     s.renderView.reset();
+    s.foregroundSeen = s.mayAtForeground = s.mayAtEnd = false;
     ++gWindow.renders;
     if (!gRecord && RecordSequence()) {
         gRecord = true;
@@ -208,6 +210,8 @@ void OnForegroundBegins(void* renderer) {
     }
     Slot& s = gSlots[gCurrent];
     s.foregroundOpen = true;
+    s.foregroundSeen = true;
+    s.mayAtForeground = MayCaptureNow();
     Append("(foreground) ");
     Settings const& settings = CurrentSettings();
     if (!MayCaptureNow() || !core::TakesWorldCopyAtForeground(settings.source)) {
@@ -241,6 +245,7 @@ void OnEnd(void* renderer, float const* projection) {
         gHaveLastTerms = true;
     }
     Settings const& settings = CurrentSettings();
+    s.mayAtEnd = MayCaptureNow();
     if (MayCaptureNow()) {
         if ((settings.motionSnapshot || settings.temporalGuides
 #if defined(MEVR_WITH_HALCYON_LE2)
@@ -573,7 +578,15 @@ bool PeekAlternateEye(bool single, std::uint64_t sequence, D3D11_TEXTURE2D_DESC 
         if (!s.haveTerms || !s.renderView) return reject("depth-camera");
         core::SequelChoice const choice = core::ChooseSequelSource(core::Source::Compose, s.worldOk, s.finalOk, s.foregroundCleared);
         Copy const* picked = nullptr;
-        if (!EyeOf(choice, s, &picked) || !picked || !picked->view) return reject("depth-source");
+        if (!EyeOf(choice, s, &picked) || !picked || !picked->view) {
+            if (Allow(gAfwSourceLog, 12)) {
+                log::Info("depth layer: AFW pass {} has no depth copy (render {}: foreground hook {}, gate {} there and {} at the "
+                          "end; world copy {}, final copy {}, foreground cleared {} and drew {})", i, s.renderIndex,
+                          s.foregroundSeen, s.mayAtForeground, s.mayAtEnd, s.worldOk, s.finalOk, s.foregroundCleared,
+                          s.foregroundDraws);
+            }
+            return reject("depth-source");
+        }
         auto fits = [&colour](Copy const& c) {
             return c.view && core::SourceFits(c.desc.Width, c.desc.Height, colour.Width, colour.Height, c.desc.SampleDesc.Count);
         };
@@ -586,6 +599,27 @@ bool PeekAlternateEye(bool single, std::uint64_t sequence, D3D11_TEXTURE2D_DESC 
         eye.worldCopy = picked;
         eye.finalCopy = choice.choice.source == core::Source::Compose ? &s.final : picked;
         eye.foregroundClear = s.foregroundClear;
+    }
+    return true;
+}
+
+bool AlternateEyeGuides(std::uint64_t world, D3D11_TEXTURE2D_DESC const& colour, EyeDepth (&eyes)[2]) {
+    if (!world || !eyes[0].renderView || !eyes[1].renderView) return false;
+    MevrMetricView::RasterView views[2];
+    for (int pass = 0; pass < 2; ++pass) views[pass] = {eyes[pass].renderView->tvp, eyes[pass].renderView->preViewTranslation};
+    // The two renders name themselves by their matrices; which eye the plan called pass 0 is tried both ways.
+    MevrMetricView::RasterPair raster;
+    if (!MevrMetricView::MatchRaster(world, 0, views, raster) && !MevrMetricView::MatchRaster(world, 1, views, raster))
+        return false;
+    for (int pass = 0; pass < 2; ++pass) {
+        auto& eye = eyes[pass];
+        eye.jitterNdc = raster.jitter;
+        // PeekAlternateEye proved the copies fresh and of the colour's shape (the picked copy, and the final one to compose).
+        eye.world = eye.final = true;
+        eye.singleDepthComplete = eye.choice.source != core::Source::Compose;
+        eye.srcWidth = colour.Width;
+        eye.srcHeight = colour.Height;
+        eye.copyColour = true;   // pass 0's colour is the renderer's render-target-only capture
     }
     return true;
 }

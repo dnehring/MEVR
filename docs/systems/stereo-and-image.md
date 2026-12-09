@@ -106,8 +106,11 @@ vignette while turning is separate (docs/systems/input-and-movement.md).
 
 The first physical-headset run failed with repeated losses of stereo depth during still-head gameplay. AFW is available in
 ME2 developer builds configured with `-DMEVR_EXPERIMENTAL_AFW=ON`. Normal builds use rendered stereo even if the settings
-file still requests AFW. In a developer build, **Display → Experimental Hybrid Stereo** selects mode 4 after restart.
-Hybrid requires DLSS Super Resolution to be off and uses the current render resolution.
+file still requests AFW. In a developer build, **Display → Experimental Hybrid Stereo** selects mode 5 (the moving hybrid,
+below) after restart. Hybrid takes DLSS Super Resolution's Full eye (2026-12-08): each frame DLSS reconstructs the one
+whole eye the game rendered, with that eye's own history, and the warp runs at DLSS's output size
+([research/78 "AFW with DLSS"](../../research/78-metric-stereo-multiview.md#afw-with-dlss--2026-12-08)). Fixed foveated
+DLSS and Hybrid stay apart. Without DLSS, Hybrid uses the current render resolution.
 [Physical-headset report](../../research/78-metric-stereo-multiview.md#first-physical-headset-report--2026-12-05)
 
 `[Stereo] alternateFrameWarp = 1` enables the D3D11 prototype. It uses successive rendered stereo pairs to establish a stationary

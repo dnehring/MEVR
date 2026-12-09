@@ -100,7 +100,8 @@ ID3D11ShaderResourceView *TemporalGuides::ColourView(ID3D11Texture2D *texture, D
 }
 
 GuideSample TemporalGuides::Draw(ID3D11Device *device, MevrSeams::DepthLayerFrame const &frame, int pass,
-                                 capture::EyeDepth const &eye, std::uint64_t submit, std::uint64_t epoch, float scale) {
+                                 capture::EyeDepth const &eye, std::uint64_t submit, std::uint64_t epoch, float scale,
+                                 std::uint64_t stride) {
     if (!eye.renderView || !frame.colour[pass])
         return {};
     bool const compose = eye.choice.source == core::Source::Compose;
@@ -149,8 +150,10 @@ GuideSample TemporalGuides::Draw(ID3D11Device *device, MevrSeams::DepthLayerFram
     k.clear = eye.foregroundClear;
     k.currentInfinity = p.p10 / p.p11;
     k.nearInverseDistance = std::abs(p.p14 / p.p11) / (.60f * scale);
-    if (pair_ && submit == submit_ + 1 && epoch == epoch_ && frame.captureSequence == pair_ + 1 &&
-        frame.worldIdentity == world_ && CameraContinuous(now, view_, scale)) {
+    // The eye's previous frame: the last one (stride 1), or with ME2's alternate frame warping the one before (stride 2).
+    bool const recent = submit > submit_ && submit - submit_ <= stride && frame.captureSequence > pair_ &&
+                        frame.captureSequence - pair_ <= stride;
+    if (pair_ && recent && epoch == epoch_ && frame.worldIdentity == world_ && CameraContinuous(now, view_, scale)) {
         auto m =
             vr::screen_matrix::ClipToPrevious(now.tvp, now.preViewTranslation, view_.tvp, view_.preViewTranslation);
         if (m) {

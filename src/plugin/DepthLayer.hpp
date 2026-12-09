@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <cstdint>
 #include <string>
+
+#include <d3d11.h>
 
 // Per-eye depth with the world's projection layer, LE1, LE2 and LE3 (research/78, research/80): the shared module, in the three
 // games' hosts, over each game's capture (plugin/DepthCapture.hpp). A development spike, off by default: [Stereo] submitDepth = 1
@@ -35,6 +38,20 @@ struct DlssStatus {
 };
 // Called by the in-game menu on the render thread.
 DlssStatus SessionDlssStatus() noexcept;
+// (Defined in ME2's host only; declared for every tree, as ME2's renderer library sees no host macro.)
+namespace capture { struct EyeDepth; }
+// ME2's alternate frame warping with DLSS SR (research/78 "AFW with DLSS"): this frame's one whole eye (`colour`, its depth
+// `eye` from capture::AlternateEyeGuides) reconstructed with that eye's own feature and history (its last image two frames
+// back). Render thread, inside the Present, before the warp. `eyeWidth`/`eyeHeight`: the eye images' size, as the pair's
+// (MevrSequelUpscale::PrepareEyeCopies), so both share one DLSS instance. The output (the DLSS target size) is borrowed until
+// this eye's next call; nullptr with `failure` set when SR is not wanted or did not run.
+bool AlternateEyeSrWanted() noexcept;
+ID3D11Texture2D* AlternateEyeSr(ID3D11DeviceContext* context, void* session, std::uint64_t world, std::uint64_t sequence,
+                                int eye, ID3D11Texture2D* colour, capture::EyeDepth const& depth, unsigned eyeWidth,
+                                unsigned eyeHeight, char const** failure) noexcept;
+// The size of DLSS's output while it runs (false before its first evaluation): the warp's size on the rendered pairs between
+// the hybrid's frames, so its history survives them.
+bool AlternateEyeSrTarget(unsigned* width, unsigned* height) noexcept;
 #endif
 
 } // namespace mevr::host::depth_layer

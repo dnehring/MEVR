@@ -493,7 +493,8 @@ int main(int argc, char** argv) {
         frames(4);
         auto* full = element("dlss-full-eye");
         auto* restart = element("dlss-restart");
-        if (model.Get().Text("afw_mode") != "4" || !full || full->IsVisible() || !restart || !restart->IsVisible()) return 1;
+        // research/78 "AFW with DLSS": the hybrid keeps DLSS's full eye on offer.
+        if (model.Get().Text("afw_mode") != "5" || !full || !full->IsVisible() || !restart || !restart->IsVisible()) return 1;
         restart->Click();
         frames(4);
         if (!model.Get().Flag("dlss_confirm_restart")) return 1;

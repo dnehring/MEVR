@@ -96,16 +96,22 @@ void* gSrSession = nullptr;
 std::array<GuideSample, 2> gEarlyGuides{};
 std::uint64_t gLastSrPair = 0;
 std::uint64_t gLastSrSubmit = 0;
+std::array<std::uint64_t, 2> gLastSrEye{};   // ME2's alternate frame warping: each eye's last reconstructed frame
+unsigned gAfwSrEyes = 0;                      // eyes reconstructed for the warp this session
+std::uint64_t gAfwSrSubmit = 0;               // the frame (gFrames) of the warp's last reconstructed eye
 struct SrTimer {
     ComPtr<ID3D11Query> disjoint;
     std::array<ComPtr<ID3D11Query>, 4> stamp;
     unsigned mask{};
     bool pending{};
+    bool oneEye{};   // AFW's one reconstructed eye
 };
 std::array<SrTimer, 4> gSrTimers{};
 SrTimer* gActiveTimer{};
 unsigned gSrTicks{}, gSrSamples{};
 std::array<double, 3> gSrMs{};
+bool gSrTimingOneEye = false;   // the timer running now times AFW's one reconstructed eye (research/78 "AFW with DLSS")
+unsigned gSrOneEyeSamples = 0;  // of the 32 in a timing line
 
 bool SrColour(DXGI_FORMAT format) {
     return format == DXGI_FORMAT_R8G8B8A8_UNORM || format == DXGI_FORMAT_R8G8B8A8_TYPELESS ||
@@ -145,6 +151,8 @@ void PrepareSr(ID3D11Device* device, void* session, dlss::Grid grid, char const*
     gSrDevice = device;
     gSrSession = session;
     gLastSrPair = 0;
+    gLastSrEye = {};
+    gAfwSrSubmit = 0;
     log::Info("stereo DLSS: mode {} {}x{} to {}x{} per eye, driver recommended model input {}x{}, {} setup {} ms",
               gDlssMode, grid.width, grid.height, grid.targetWidth, grid.targetHeight, rec[0], rec[1], where,
               GetTickCount64() - started);
@@ -185,6 +193,7 @@ void LoadSettings() {
 #endif
     gSrTiming = vr::settings_file::Int(L"Stereo", L"dlssSrTiming", 0, path.c_str()) != 0;
     if (gDlssMode == 1 || gDlssMode == 2) {
+        gSettings.dlssDrivesGuides = !gSettings.on && !gSettings.temporalJitter;   // research/78 "AFW with DLSS"
         gSettings.on = gSettings.temporalGuides = gSettings.temporalJitter = true;
     } else {
         gDlssMode = 0;
@@ -1645,6 +1654,12 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
     next.swapchain = !gChain.noFormat && (gChain.handle != XR_NULL_HANDLE || gChain.failedMs == 0 || swapchains::RetryDue(gChain.failedMs));
     gMayCapture = core::MayCapture(next);
 #if defined(MEVR_WITH_HALCYON_LE2)
+    // research/78 "AFW with DLSS": a hybrid frame's near pass has depth terms of its own, so the pair's range never reads
+    // valid there; without this the next frame took no camera and the hybrid warped one frame in six.
+    if (frame.alternateEye) {
+        next.rangeValid = true;
+        gMayCapture = core::MayCapture(next);
+    }
     if (frame.gameMode == 4 && skycar::WantsDepth()) {
         next.gameplay = next.swapchain = next.rangeValid = true;
         gMayCapture = core::MayCapture(next);
@@ -1725,6 +1740,96 @@ DlssStatus SessionDlssStatus() noexcept {
 #endif
     return status;
 }
+
+#if defined(MEVR_WITH_HALCYON_LE2)
+bool AlternateEyeSrWanted() noexcept {
+    // DLSS's full eye only: fixed foveation centres on each eye's forward point, which the one-eye path doesn't carry yet.
+    return gSettings.alternateFrameWarp && gSettings.dlssDrivesGuides && gDlssMode == 1 && !gDlssFailed &&
+           MevrSeams::TemporalGuidesWanted();
+}
+
+bool AlternateEyeSrTarget(unsigned* width, unsigned* height) noexcept {
+    if (!gSr || !AlternateEyeSrWanted() || !gSrGrid.targetWidth || !gSrGrid.targetHeight) return false;
+    *width = gSrGrid.targetWidth;
+    *height = gSrGrid.targetHeight;
+    return true;
+}
+
+ID3D11Texture2D* AlternateEyeSr(ID3D11DeviceContext* ctx, void* session, std::uint64_t world, std::uint64_t sequence,
+                                int eye, ID3D11Texture2D* colour, capture::EyeDepth const& depth, unsigned eyeWidth,
+                                unsigned eyeHeight, char const** failure) noexcept {
+    auto const reject = [failure](char const* why) -> ID3D11Texture2D* {
+        if (failure) *failure = why;
+        return nullptr;
+    };
+    if (!AlternateEyeSrWanted()) return reject("sr-not-wanted");
+    if (!ctx || !colour || !world || (eye != 0 && eye != 1) || !eyeWidth || !eyeHeight) return reject("sr-input");
+    if (!gMayCapture || gThreads.mixed || gThreads.present != GetCurrentThreadId() || gThreads.frame != gThreads.present)
+        return reject("sr-capture-gate");
+#if defined(MEVR_WITH_MAIN_MENU)
+    if (main_menu::IsOpen()) return reject("sr-menu");
+#endif
+    try {
+        D3D11_TEXTURE2D_DESC desc{};
+        colour->GetDesc(&desc);
+        if (!SrColour(desc.Format)) return reject("sr-colour-format");
+        float scale{};
+        if (!metric_stereo::RenderScale(&scale)) return reject("sr-scale");
+        auto const range = core::FromProjection(depth.projection, scale);
+        if (!range.valid || range.reversed) return reject("sr-depth-range");
+        ComPtr<ID3D11Device> device;
+        ctx->GetDevice(&device);
+        if (!EnsurePipeline(device.Get())) return reject("sr-pipeline");
+        // The grid the stereo pair's (StereoDlssPair): the eye images' size, or the player's saved baseline (PrepareSr), so a
+        // rendered pair between the hybrid's frames keeps the one DLSS instance and its history.
+        PrepareSr(device.Get(), session, dlss::Grid{desc.Width, desc.Height, eyeWidth, eyeHeight, gDlssMode == 2},
+                  "alternate eye");
+        MevrSeams::DepthLayerFrame frame;
+        frame.session = session;
+        frame.context = ctx;
+        frame.worldIdentity = world;
+        frame.captureSequence = sequence;
+        frame.pass0Eye = eye;
+        frame.colour[0] = colour;
+        frame.eyeWidth[0] = gSrGrid.targetWidth;
+        frame.eyeHeight[0] = gSrGrid.targetHeight;
+        dlss::Input input{};
+        bool reset = !gLastSrEye[eye];
+        gSrTimingOneEye = true;   // read by the timer's point 0
+        MevrSeams::StereoDlssTiming(ctx, 0);   // its point 3 after the eye copies (le2/me2_xr.cpp)
+        {
+            SavedState saved(ctx);
+            ctx->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
+            ctx->OMSetDepthStencilState(nullptr, 0);
+            ctx->RSSetState(gPipe.raster.Get());
+            ctx->IASetInputLayout(nullptr);
+            ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            ctx->VSSetShader(gPipe.vs.Get(), nullptr, 0);
+            // The eye's previous image is two frames back (the game alternates the whole eye): stride 2.
+            auto& g = gEarlyGuides[eye];
+            g = gTemporal[eye].Draw(device.Get(), frame, 0, depth, gFrames, gMotionEpoch, scale, 2);
+            if (!g.motion) return reject("sr-guides");
+            input = {g.colour, g.depthLuma, g.motion, g.jitter};
+            reset = reset || g.previousPair != gLastSrEye[eye];
+        }
+        MevrSeams::StereoDlssTiming(ctx, 1);
+        auto* output = gSr->EvaluateEye(eye, input, reset);
+        MevrSeams::StereoDlssTiming(ctx, 2);
+        gEarlyGuides[eye].dlssMode = gDlssMode;
+        gLastSrEye[eye] = sequence;
+        gAfwSrSubmit = gFrames;
+        if (!gAfwSrEyes++)
+            log::Info("stereo DLSS: alternate frame warping: eye {} reconstructed alone ({}x{} to {}x{}), pair {}{}", eye,
+                      desc.Width, desc.Height, gSrGrid.targetWidth, gSrGrid.targetHeight, sequence, reset ? ", history reset" : "");
+        return output;
+    } catch (const std::exception& error) {
+        gSr.reset();
+        gDlssFailed = true;
+        log::Warn("stereo DLSS: alternate frame warping: off for this session: {}", error.what());
+        return reject("sr-exception");
+    }
+}
+#endif
 #endif
 } // namespace mevr::host::depth_layer
 
@@ -1740,7 +1845,9 @@ void StereoDlssStopped() noexcept {
     dl::gWalkCapture.SessionEnded();
     dl::gSr.reset();
     dl::gLastSrPair = 0;
+    dl::gLastSrEye = {};
     dl::gLastSrSubmit = 0;
+    dl::gAfwSrSubmit = 0;
     dl::gEarlyGuides = {};
     dl::gDlssFailed = false;
     dl::gWarmupTried = false;
@@ -1773,6 +1880,8 @@ void StereoDlssTiming(ID3D11DeviceContext* ctx, unsigned point) noexcept {
         return;
     if (point == 0) {
         gActiveTimer = nullptr;
+        bool const oneEye = gSrTimingOneEye;
+        gSrTimingOneEye = false;
         if (++gSrTicks % 8 != 0)
             return;
         auto& t = gSrTimers[(gSrTicks / 8) % gSrTimers.size()];
@@ -1805,17 +1914,21 @@ void StereoDlssTiming(ID3D11DeviceContext* ctx, unsigned point) noexcept {
                     gSrMs[1] += (v[2] - v[1]) * ms;
                 }
                 gSrMs[2] += (v[3] - v[0]) * ms;
+                gSrOneEyeSamples += t.oneEye ? 1u : 0u;
                 if (++gSrSamples == 32) {
+                    // AFW's frames (research/78 "AFW with DLSS"): one eye's guides and model, then the warp and the copies.
                     mevr::log::Info("stereo SR timing: mode {} guide {:.3f} reconstruct {:.3f} through eye copies "
-                                    "{:.3f} ms (32 stereo pairs)",
-                                    gDlssMode, gSrMs[0] / 32, gSrMs[1] / 32, gSrMs[2] / 32);
+                                    "{:.3f} ms (32 frames, {} of them one eye for the warp)",
+                                    gDlssMode, gSrMs[0] / 32, gSrMs[1] / 32, gSrMs[2] / 32, gSrOneEyeSamples);
                     gSrSamples = 0;
+                    gSrOneEyeSamples = 0;
                     gSrMs = {};
                 }
             }
         }
         ctx->Begin(t.disjoint.Get());
         t.mask = 0;
+        t.oneEye = oneEye;
         gActiveTimer = &t;
     }
     if (!gActiveTimer)
@@ -1925,13 +2038,19 @@ bool TemporalGuidesWanted() noexcept {
 void TemporalRasterOffset(float ndc[2]) noexcept {
     ndc[0] = ndc[1] = 0;
     if (!TemporalGuidesWanted() || !dl::gSettings.temporalJitter || !dl::gGuidesDrawn || !dl::gExpectW || !dl::gExpectH) return;
+    bool alternate = false;   // ME2's alternate frame warping reconstructs one eye a frame (research/78 "AFW with DLSS")
 #if defined(MEVR_STEREO_NGX)
-    if (dl::gDlssMode && (dl::gDlssFailed || !dl::gLastSrPair || dl::gFrames - dl::gLastSrSubmit > 1)) return;
+#if defined(MEVR_WITH_HALCYON_LE2)
+    alternate = dl::gAfwSrSubmit && dl::gFrames - dl::gAfwSrSubmit <= 1 && dl::AlternateEyeSrWanted();
 #endif
-    // First eight Halton(2,3) samples, centred on a render pixel. Both eyes share one phase.
+    if (dl::gDlssMode && !alternate && (dl::gDlssFailed || !dl::gLastSrPair || dl::gFrames - dl::gLastSrSubmit > 1)) return;
+#endif
+    // First eight Halton(2,3) samples, centred on a render pixel. Both eyes share one phase. With the eyes reconstructed in
+    // turn, the phase moves every second frame: each eye then walks all eight (every second sample alone covers half the
+    // pixel in x).
     constexpr float x[] = {0,-.25f,.25f,-.375f,.125f,-.125f,.375f,-.4375f};
     constexpr float y[] = {-1.f/6,1.f/6,-7.f/18,-1.f/18,5.f/18,-5.f/18,1.f/18,7.f/18};
-    unsigned phase = static_cast<unsigned>(dl::gFrames % 8);
+    unsigned phase = static_cast<unsigned>((alternate ? dl::gFrames / 2 : dl::gFrames) % 8);
     ndc[0] = 2*x[phase]/dl::gExpectW;
     ndc[1] = -2*y[phase]/dl::gExpectH;
 }

@@ -132,7 +132,8 @@ ME3 has the same caller and the same fix; it is built but not yet seen in the ga
 - **The 2.81 UU vertical offset: found and fixed (ME2 and ME3).** See "The floor lock anchored the first eye" below.
 - **Effects at the wrong depth.** Transparent effects and the weapon glow beyond 1.25 m are warped at the depth behind them, as in mode 4.
 - **Per-eye view state.** With `perEyeViewState` 1, each eye's view state alternates between full and clipped renders, so its occlusion history after a clipped frame describes almost nothing beyond 1.25 m. Check for pop-in on full frames **[verify]**.
-- **The menu.** **Display → Experimental Hybrid Stereo** still writes mode 4, so mode 5 is set by hand in `settings.ini`.
+- **Lights' flares.** Gone under mode 5 at Freedom's Progress, with DLSS ("AFW with DLSS" below); likely the alternating view state's occlusion queries **[verify]**.
+- **The menu: fixed the same evening.** **Display → Experimental Hybrid Stereo** writes mode 5 now (it wrote 4), and reads 4 as on.
 
 ### ME1 and ME3, and the "version 4 beta"
 
@@ -154,6 +155,62 @@ Both published designs agree with mode 5 on two points:
 - use history only where the warp has no source.
 
 OFXR's design notes are GPL-3.0 and can be read for the next steps: a background-mirroring hole fill, halo rejection at silhouettes, and per-eye view states.
+
+## AFW with DLSS · 2026-12-08
+
+**The owner's ask** (2026-12-08): AFW without fixed foveated rendering, ideally AFW with DLSS Super Resolution and, on hardware that has it, DLSS Neural Rendering; some players want 120 or 144 Hz with AFW.
+
+**What blocked it was not foveation.** Only DLSS's fixed foveated mode (`dlssSr = 2`) needs the foveation source. AFW was kept apart from DLSS by three gates: the menu refused Hybrid while DLSS was on ("Set DLSS Super Resolution to Off"); DLSS turns the temporal guides and the jitter on at load (`depth_layer::LoadSettings`); and ME2's renderer ran AFW only with both off (`afwMode` in `le2/me2_xr.cpp`).
+
+### How the hybrid takes DLSS
+
+Mode 5 only: with DLSS's full eye (`dlssSr = 1`) any `alternateFrameWarp` runs as 5, the one that warps on a tracked headset. The menu's Hybrid button now writes 5, and its DLSS row keeps Full eye on offer while Hybrid is on.
+
+1. **One eye a frame through DLSS.** Each frame the game renders eye E whole, jittered, and the other eye's near range. `depth_layer::AlternateEyeSr` reconstructs E alone (`dlss::Stereo::EvaluateEye`) with its own feature and history, the same DLSS instance as the rendered pair's (the grid is the eye images' size or the player's baseline, as `StereoDlssPair`'s), so a rendered pair between hybrid frames keeps it.
+2. **Its previous image is two frames back.** The guides take a stride (`TemporalGuides::Draw(..., stride = 2)`), and the history resets whenever that eye's last reconstructed frame is not the guides' previous one.
+3. **The frame's jitter** comes from the raster record (`capture::AlternateEyeGuides`, `MevrMetricView::MatchRaster`; both passes share it).
+4. **The warp runs at DLSS's size.** Its colour is DLSS's output; depth and the near layer stay at the render's size. The shader reads them at each output pixel's unjittered place (`afw::RenderGrid`: the render's size and its jitter in render pixels, positive down; `RenderPixel` in `AlternateEyeWarp.hpp`), the near layer's colour bilinearly. The cameras lose the jitter exactly (`afw::Unjittered`): the jitter adds jitterNdc times the projection's W column to its X and Y columns (`WriteEyeFrustum`), so the view-projection carries the same multiple of its own W column.
+5. **The jitter keeps going.** It used to stop one frame after the last pair reconstruction; AFW's frames now count too (`gAfwSrSubmit`). Its eight Halton(2,3) phases advance every second frame under AFW: each eye otherwise gets every second sample only, and x = 0, .25, .125, .375 covers half the pixel.
+6. **A warped frame submits no depth, and the next frame still captures.** Its second render is the near pass, not an eye's whole depth, so `pairFresh` is false. Two things on such a frame had stopped the next frame's captures, so the hybrid warped one frame in six (the first two PS VR2 runs below). First, the near pass has depth terms of its own, so the pair's range never read valid and the next frame took no camera (`depth-camera`); `DepthLayerFrame::alternateEye` now lets it capture. Second, the depth layer learns the scene's size from the colour it is handed, which was the warp's output at DLSS's size, so the next frame's 3488-wide depth was refused as not the scene's (`depth-source`; the log line `depth layer: AFW pass N has no depth copy` gives the slot's facts). On a hybrid frame it is now handed the two renders. Without DLSS the warp's output was the render's size, which is why mode 5 alone warped every frame.
+7. **The warp keeps DLSS's size on the rendered pairs** (`WarpSize`), so its history survives them.
+8. **A failure** (`sr-raster-record`, `sr-guides`, `sr-...`) shows the full eye in both, as a failed warp does, and is counted in `[AFW-CHECKS]`.
+9. **Fixed foveation stays apart.** DLSS mode 2 centres on each eye's forward point, which the one-eye path does not carry yet; with it the hybrid stays off and rendered stereo uses DLSS as before.
+10. **DLSS Neural Rendering** (Cheeky's OpenXR layer, `plugin/NeuralRenderingOpenXR`) processes the submitted eyes after the game, so it sees AFW's output as it sees rendered stereo's. It needs an RTX 50-series GPU; this machine's 4090 cannot test it.
+11. **GPU timing.** With `[Stereo] dlssSrTiming = 1` the 32-frame line now counts AFW's frames: `stereo SR timing: ... (32 frames, N of them one eye for the warp)`; on those, "guide" and "reconstruct" are the one eye's, "through eye copies" includes the warp.
+
+### Measured on the PS VR2 (2026-12-08)
+
+ME2, Save 4 at Freedom's Progress with the pistol out, the PS VR2 at 90 Hz with nobody wearing it (its eye images 3400 x 1912),
+DLSS Super Resolution Quality on the owner's baseline (`dlssBaseWidth/Height` 5232 x 2944, the render 3488 x 1960 through
+`MELE2VR.ini [VR] RenderW/RenderH`), each mode launched fresh: 15 s still, then 15 s of a replayed look turn
+(`tools/make-look-recording.py`, a full turn every 10 s), a perf probe each, build-afw.
+
+| | Mode 0: DLSS on both eyes | Mode 5: the hybrid, DLSS on one eye a frame |
+|---|---|---|
+| Frames warped | - | 175 to 179 of 180 every 2 s, every one with its history (`[AFW] historyPairs`) |
+| DLSS a frame (`stereo SR timing`) | guide 0.45, reconstruct 4.4, through the eye copies 5.0-5.3 ms | guide 0.22, reconstruct 2.0, through the eye copies and the warp 2.9-3.0 ms |
+| GPU, whole frame, still | 8.14 ms median, p90 10.04 | 5.68 ms, p90 5.86 |
+| GPU, whole frame, turning | 7.74 ms, p90 14.54 | 5.61 ms, p90 5.96 |
+| Render thread's work, still | 9.25 ms, p90 10.49 | 6.98 ms, p90 8.25 |
+| Render thread's work, turning | 6.60 ms, p90 13.95 | 5.49 ms, p90 7.86 |
+| Frame interval, turning | 11.15 ms, p90 15.17 (missed frames) | 11.12 ms, p90 11.32 |
+| Draws a frame, still | 6,498 | 3,738 |
+
+The image: the same view and stereo as mode 0 and as sharp (eye snapshots at the same pose). The lights' flares (the soft
+halos and the purple streak) are gone under mode 5, in the full eye too, whose render is an ordinary one. The likely cause is
+"Per-eye view state" above: each eye's view state alternates between a full render and the near pass, where every light past
+1.25 m is clipped, and UE3 fades a flare by its view's occlusion query. Nothing in the DLSS path touches the game's queries; the
+run without DLSS caught the head at another pose, so whether mode 5 loses them without DLSS too is **[verify]**.
+
+**120 and 144 Hz.** A frame has 8.33 ms at 120 Hz and 6.94 ms at 144 Hz. Mode 5's GPU frame (5.6-6.0 ms, p90 included) fits
+both. The render thread's work fits 120 Hz (7.0 ms still, 8.25 at p90) but not 144 Hz: the CPU, not the GPU, is the limit
+there (the game draws 3,700 objects a frame, the near pass included). This PS VR2 ran at 90 Hz; a run at 120 Hz needs its
+refresh rate changed in SteamVR, which is the owner's setting.
+
+**First tries.** At the owner's own render size (5232 x 2944, DLSS as DLAA) mode 0 took 12.6-13.2 ms a frame, over 90 Hz's
+period. The first two hybrid runs warped one frame in six (item 6) and were slower than rendered stereo (14.3 ms turning), since
+each failure costs about four frames: the game thread plans the eye one frame ahead and the hybrid is granted again only after a
+rendered pair.
 
 ## What MEVR already buys with One Draw
 

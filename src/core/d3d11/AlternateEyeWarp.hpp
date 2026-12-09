@@ -33,6 +33,17 @@ inline Camera WithDepthTerms(Camera camera, float a, float b) {
     return camera;
 }
 
+// The camera without its temporal jitter (research/78 "AFW with DLSS"): the jitter adds jitterNdc times the projection's W column
+// to its X and Y columns (MevrMetricView::WriteEyeFrustum: P[8] += jx * P[11], P[9] += jy * P[11]), so the translated
+// view-projection's X and Y columns carry jitterNdc times its W column. DLSS's output is unjittered: so must its cameras be.
+inline Camera Unjittered(Camera camera, float jitterX, float jitterY) {
+    auto& m = camera.view.tvp;
+    for (int row = 0; row < 4; ++row) {
+        m[4 * row + 0] -= jitterX * m[4 * row + 3];
+        m[4 * row + 1] -= jitterY * m[4 * row + 3];
+    }
+    return camera;
+}
 // Which eye a render was (0 left, 1 right), from where its camera sits against the other eye's camera of the same frame:
 // the right eye lies further along the other camera's image x axis. -1 when the origins are under 1 unit (1 cm at the metric
 // scale) apart: the same eye twice.
@@ -53,6 +64,12 @@ struct Depth {
     float clear{};
 };
 
+// The renders behind a colour image that is larger than they are (research/78 "AFW with DLSS": DLSS SR's unjittered output):
+// their size, which is also the near layer's, and their temporal jitter in render pixels (positive down).
+struct RenderGrid {
+    UINT width{}, height{};
+    float shiftX{}, shiftY{};
+};
 struct NearLayer {
     ID3D11Texture2D* colour{};
     Depth depth;
@@ -74,6 +91,10 @@ cbuffer Warp : register(b0) {
     uint reprojectHistory;
     uint debugView;   // research/78 "A moving head": each pixel tinted by where it came from
     float nativeA, nativeB, nativePad0, nativePad1;   // the near render's depth terms; nativeB 0: none given
+    // research/78 "AFW with DLSS": the renders' size when the colour is DLSS's larger, unjittered output (else `size`), and
+    // the renders' temporal jitter in render pixels (positive down), undone wherever a render-sized image is read.
+    uint2 depthSize;
+    float2 depthShift;
     row_major float4x4 destinationToHistory, historyToDestination;
 };
 Texture2D<float4> colour : register(t0);
@@ -88,10 +109,17 @@ Texture2D<float> nativeForeground : register(t8);
 RWTexture2D<uint> projected : register(u0);
 RWTexture2D<float> storedDepth : register(u1);
 RWTexture2D<float4> result : register(u2);
+SamplerState linearClamp : register(s0);
 
+// The render pixel under colour pixel p (the same pixel when the colour is the render's own).
+int2 RenderPixel(int2 p) {
+    float2 at = (float2(p) + 0.5) * float2(depthSize) / float2(size) + depthShift;
+    return clamp(int2(floor(at)), int2(0, 0), int2(depthSize) - 1);
+}
 float CurrentDepth(int2 p) {
-    float f = foreground[p];
-    return abs(f - foregroundClear) > 0.000002 ? f : world[p];
+    int2 r = RenderPixel(p);
+    float f = foreground[r];
+    return abs(f - foregroundClear) > 0.000002 ? f : world[r];
 }
 float DeviceDepth(float d, float a, float b) {
     // UE clears beyond its infinite projection in some scenes. Keep sky at a finite distance.
@@ -165,10 +193,13 @@ void Resolve(uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= size)) return;
     int2 p = int2(id.xy);
     if (protectedRange > 0) {
-        float f = nativeForeground[p];
-        float depth = abs(f - nativeClear) > 0.000002 ? f : nativeWorld[p];
+        int2 r = RenderPixel(p);
+        float f = nativeForeground[r];
+        float depth = abs(f - nativeClear) > 0.000002 ? f : nativeWorld[r];
         if (depth < 0.999998 && (nativeB == 0 || Distance(depth, nativeA, nativeB) <= protectedRange * 0.9)) {
-            result[p] = Tag(nativeColour[p], float3(0, 0.3, 1));
+            // The near render at its own size: filtered, at the unjittered place (the same texel when the sizes agree).
+            float2 uv = ((float2(p) + 0.5) * float2(depthSize) / float2(size) + depthShift) / float2(depthSize);
+            result[p] = Tag(nativeColour.SampleLevel(linearClamp, uv, 0), float3(0, 0.3, 1));
             return;
         }
     }
@@ -251,7 +282,7 @@ public:
     ID3D11Texture2D* Run(ID3D11DeviceContext* context, ID3D11Texture2D* fresh, Depth const& depth,
                          Camera const& source, Camera const& destination, int eye, bool contiguous,
                          NearLayer const* nearLayer = nullptr, bool reprojectHistory = false,
-                         char const** failure = nullptr) {
+                         char const** failure = nullptr, RenderGrid const* grid = nullptr) {
         using namespace DirectX;
         auto reject = [failure](char const* reason) -> ID3D11Texture2D* {
             if (failure) *failure = reason;
@@ -261,11 +292,21 @@ public:
         D3D11_TEXTURE2D_DESC desc{};
         fresh->GetDesc(&desc);
         if (!Ready(context, desc)) return reject("warp-resources");
+        if (grid && (!grid->width || !grid->height || grid->width > desc.Width || grid->height > desc.Height))
+            return reject("warp-render-grid");
         if (nearLayer) {
             if (!nearLayer->colour || !nearLayer->depth.world || !nearLayer->depth.foreground)
                 return reject("warp-near-input");
-            if (!near_.texture && !Create(desc, desc.Format, true, false, near_))
+            D3D11_TEXTURE2D_DESC nearDesc{};
+            nearLayer->colour->GetDesc(&nearDesc);
+            if (nearDesc.Format != desc.Format || nearDesc.SampleDesc.Count != 1 ||
+                nearDesc.Width != (grid ? grid->width : desc.Width) || nearDesc.Height != (grid ? grid->height : desc.Height))
+                return reject("warp-near-shape");
+            if ((!near_.texture || nearWidth_ != nearDesc.Width || nearHeight_ != nearDesc.Height) &&
+                !Create(nearDesc, desc.Format, true, false, near_))
                 return reject("warp-near-resource");
+            nearWidth_ = nearDesc.Width;
+            nearHeight_ = nearDesc.Height;
         }
 
         XMMATRIX const a = Matrix(source.view), b = Matrix(destination.view);
@@ -283,6 +324,10 @@ public:
         XMStoreFloat4x4(&params.destinationToSource, inverseB * reverse * a);
         params.width = desc.Width;
         params.height = desc.Height;
+        params.depthWidth = grid ? grid->width : desc.Width;
+        params.depthHeight = grid ? grid->height : desc.Height;
+        params.depthShiftX = grid ? grid->shiftX : 0.0f;
+        params.depthShiftY = grid ? grid->shiftY : 0.0f;
         params.sourceA = source.a;
         params.sourceB = source.b;
         params.destinationA = destination.a;
@@ -318,6 +363,8 @@ public:
         context->ClearUnorderedAccessViewUint(projected_.write.Get(), clear);
         auto* constants = constants_.Get();
         context->CSSetConstantBuffers(0, 1, &constants);
+        auto* sampler = linear_.Get();
+        context->CSSetSamplers(0, 1, &sampler);
         ID3D11ShaderResourceView* inputs[] = {colour_[eye].read.Get(), depth.world, depth.foreground,
             colour_[1 - eye].read.Get(), depth_[1 - eye].read.Get(), nullptr, nearLayer ? near_.read.Get() : nullptr,
             nearLayer ? nearLayer->depth.world : nullptr, nearLayer ? nearLayer->depth.foreground : nullptr};
@@ -354,6 +401,8 @@ private:
         UINT reprojectHistory;
         UINT debugView;
         float nativeA, nativeB, nativePad0, nativePad1;
+        UINT depthWidth, depthHeight;
+        float depthShiftX, depthShiftY;
         DirectX::XMFLOAT4X4 destinationToHistory, historyToDestination;
     };
     static_assert(sizeof(Parameters) % 16 == 0);
@@ -370,6 +419,7 @@ private:
             context->CSGetConstantBuffers(0, 1, &constants);
             context->CSGetShaderResources(0, kInputs, inputs);
             context->CSGetUnorderedAccessViews(0, 3, outputs);
+            context->CSGetSamplers(0, 1, &sampler);
         }
         ~State() {
             ID3D11ShaderResourceView* empty[kInputs]{};
@@ -378,6 +428,8 @@ private:
             context->CSSetShaderResources(0, kInputs, inputs);
             context->CSSetConstantBuffers(0, 1, &constants);
             context->CSSetShader(shader, classes, classCount);
+            context->CSSetSamplers(0, 1, &sampler);
+            if (sampler) sampler->Release();
             for (auto* p : inputs) if (p) p->Release();
             for (auto* p : outputs) if (p) p->Release();
             for (UINT i = 0; i < classCount; ++i) if (classes[i]) classes[i]->Release();
@@ -391,6 +443,7 @@ private:
         ID3D11Buffer* constants{};
         ID3D11ShaderResourceView* inputs[kInputs]{};
         ID3D11UnorderedAccessView* outputs[3]{};
+        ID3D11SamplerState* sampler{};
     };
 
     static DirectX::XMMATRIX Matrix(vr::motion_capture::View const& view) {
@@ -408,13 +461,18 @@ private:
             D3D11_BUFFER_DESC d{};
             d.ByteWidth = sizeof(Parameters);
             d.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-            if (FAILED(device->CreateBuffer(&d, nullptr, &constants_)) ||
+            D3D11_SAMPLER_DESC linear{};
+            linear.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+            linear.AddressU = linear.AddressV = linear.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+            linear.MaxLOD = D3D11_FLOAT32_MAX;
+            if (FAILED(device->CreateBuffer(&d, nullptr, &constants_)) || FAILED(device->CreateSamplerState(&linear, &linear_)) ||
                 !Compile("Project", project_) || !Compile("Resolve", resolve_)) return false;
         }
-        if (!constants_ || !project_ || !resolve_) return false;
+        if (!constants_ || !linear_ || !project_ || !resolve_) return false;
         if (width_ == size.Width && height_ == size.Height) return true;
         width_ = height_ = 0;
         near_ = {};
+        nearWidth_ = nearHeight_ = 0;
         ResetHistory();
         for (auto& eye : colour_) if (!Create(size, size.Format, true, false, eye)) return false;
         for (auto& eye : depth_) if (!Create(size, DXGI_FORMAT_R32_FLOAT, true, true, eye)) return false;
@@ -456,8 +514,10 @@ private:
 
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11Buffer> constants_;
+    ComPtr<ID3D11SamplerState> linear_;
     ComPtr<ID3D11ComputeShader> project_, resolve_;
     Texture colour_[2], depth_[2], projected_, result_, near_;
+    UINT nearWidth_{}, nearHeight_{};
     Camera historyCamera_[2]{};
     bool valid_[2]{};
     UINT width_{}, height_{};

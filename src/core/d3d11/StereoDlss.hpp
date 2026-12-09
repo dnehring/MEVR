@@ -28,6 +28,9 @@ class Stereo {
               const std::filesystem::path &cacheDir);
     // Outputs are borrowed until the next call. On failure, discard the entire pair.
     std::array<ID3D11Texture2D *, 2> Evaluate(const std::array<Input, 2> &pair, bool reset);
+    // One eye with its own feature and history (ME2's alternate frame warping renders one whole eye a frame). The output is
+    // borrowed until this eye's next call.
+    ID3D11Texture2D *EvaluateEye(int eye, const Input &input, bool reset);
     std::array<UINT, 2> RecommendedInput() const;
 
   private:
