@@ -91,7 +91,12 @@ int CheckGameLayout() {
     // The second eye (the owner's yes, 2026-11-17; research/sequel-render-levers.md "The batch before the headset test"):
     // the first eye's Umbra results stand in for the second eye's unready ones on both sequels.
     CHECK(l.umbraSharedVerified);
-    CHECK(l.umbraShareResultsDefault == 1);
+#if defined(MEVR_GAME_LE2)
+    CHECK(l.umbraShareResultsDefault == 1 && l.flushFirstEyeDefault == 0 && l.ownUmbraAnswersUnderDlss);
+#else
+    // ME3 waits for its own answers always since 2026-12-09 (the owner's yes; research/78 "Umbra under DLSS" step 6).
+    CHECK(l.umbraShareResultsDefault == 0 && l.flushFirstEyeDefault == 1);
+#endif
     // An eye render's lost occlusion held to its last render's set plus a budget (research/125 section 7e; the owner's yes,
     // 2026-12-08): on by default on both sequels.
     CHECK(l.heldVisibilityVerified && l.heldVisibilityDefault == 2);
