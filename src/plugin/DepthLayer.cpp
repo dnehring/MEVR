@@ -237,7 +237,7 @@ void LoadSettings() {
     if (walkCapture)
         gWalkFolder = std::filesystem::path(path).parent_path() / L"sr-walk" / std::to_wstring(GetCurrentProcessId());
     const auto quality = vr::settings_file::Int(L"Stereo", L"dlssSrQuality", 0, path.c_str());
-    if (quality >= 0 && quality <= static_cast<int>(dlss::Quality::Balanced))
+    if (quality >= 0 && quality <= static_cast<int>(dlss::Quality::UltraQuality))
         gSrQuality = static_cast<dlss::Quality>(quality);
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     gDlssBaseWidth = vr::settings_file::Int(L"Stereo", L"dlssBaseWidth", 0, path.c_str());

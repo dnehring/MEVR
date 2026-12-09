@@ -438,8 +438,8 @@ void Settings::Read(menu::Values& v) {
         int const nextQuality = std::atoi(v.texts["dlss_quality"].c_str());
         auto const describe = [](int mode, int quality) -> std::string {
             if (!mode) return "Off";
-            constexpr char const* tiers[] = {"Quality", "Performance", "Ultra Performance", "DLAA", "Balanced"};
-            return std::format("{} / {}", mode == 2 ? "Fixed foveated" : "Full eye", tiers[std::clamp(quality, 0, 4)]);
+            constexpr char const* tiers[] = {"Quality", "Performance", "Ultra Performance", "DLAA", "Balanced", "Ultra Quality"};
+            return std::format("{} / {}", mode == 2 ? "Fixed foveated" : "Full eye", tiers[std::clamp(quality, 0, 5)]);
         };
         bool const differentSize = liveW && liveH && (liveW != width || liveH != height);
         int const baseW = std::atoi(ini.Text("Stereo", "dlssBaseWidth", "0").c_str());
@@ -1180,7 +1180,8 @@ void Settings::SaveHalcyon(char const* why) {
 #if !defined(MEVR_MENU_LE1)
 #if defined(MEVR_STEREO_NGX)
 namespace {
-constexpr std::string_view kDlssSizes[] = {"dlss-quality", "dlss-performance", "dlss-ultra", "dlss-dlaa", "dlss-balanced"};
+constexpr std::string_view kDlssSizes[] = {"dlss-quality", "dlss-performance", "dlss-ultra", "dlss-dlaa", "dlss-balanced",
+                                           "dlss-ultraquality"};
 }
 
 bool Settings::SetDlssResolution(std::string_view preset, std::string_view choice) {
@@ -1229,7 +1230,7 @@ bool Settings::SetResolution(std::string const& choice) {
     auto const& path = mevr::host::SettingsPath();
     if (sf::Int(L"Stereo", L"dlssSr", 0, path.c_str())) {
         unsigned const tier = sf::Int(L"Stereo", L"dlssSrQuality", 0, path.c_str());
-        bool const sized = SetDlssResolution(kDlssSizes[std::min(tier, 4u)], choice);
+        bool const sized = SetDlssResolution(kDlssSizes[std::min(tier, 5u)], choice);
         if (sized) Flush(true);
         return sized;
     }
@@ -1586,9 +1587,11 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         constexpr char const* stereo = "Stereo";
 #endif
         if (mode != "0") {
-            if (tier.size() != 1 || tier[0] < '0' || tier[0] > '2' || !v.Flag("dlss_ready")) return;   // no DLAA (research/78)
+            // Ultra Quality (5), Quality, Performance, Ultra Performance; no DLAA (research/78).
+            if (tier.size() != 1 || (tier[0] != '5' && (tier[0] < '0' || tier[0] > '2')) || !v.Flag("dlss_ready")) return;
 #if defined(MEVR_MENU_LE1)
-            static constexpr char const* sizes[] = {"dlss-quality", "dlss-performance", "dlss-ultra", "dlss-dlaa"};
+            static constexpr char const* sizes[] = {"dlss-quality", "dlss-performance", "dlss-ultra", "dlss-dlaa",
+                                                    "dlss-balanced", "dlss-ultraquality"};
             if (!SetResolution(sizes[tier[0] - '0'])) return;
 #else
             if (!SetDlssResolution(kDlssSizes[tier[0] - '0'])) return;

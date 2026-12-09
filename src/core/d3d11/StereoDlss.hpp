@@ -6,8 +6,10 @@
 #include <memory>
 
 namespace mevr::dlss {
-// The ini's dlssSrQuality index: Balanced was added last so the saved indices keep their meaning.
-enum class Quality { Quality, Performance, UltraPerformance, DLAA, Balanced };
+// The ini's dlssSrQuality index: Balanced and Ultra Quality were added last so the saved indices keep their meaning.
+// UltraQuality draws 77% per axis (research/78 "Ultra Quality"); DLSS SR has no tier of its own for it, so it runs on
+// Quality's feature (whose driver range admits it) or else DLAA's.
+enum class Quality { Quality, Performance, UltraPerformance, DLAA, Balanced, UltraQuality };
 bool FixedFoveaSupported();
 struct Grid {
     UINT width, height, targetWidth, targetHeight;

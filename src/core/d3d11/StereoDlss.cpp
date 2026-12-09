@@ -238,12 +238,19 @@ void Stereo::Open(ID3D11Device *d, Grid grid, const std::filesystem::path &runti
     case Quality::DLAA: quality = NVSDK_NGX_PerfQuality_Value_DLAA; break;
     case Quality::Balanced: quality = NVSDK_NGX_PerfQuality_Value_Balanced; break;
     case Quality::Quality: break;
+    case Quality::UltraQuality: break;   // Quality's feature if its range admits 77%, else DLAA's (below)
     }
     UINT maxW{}, maxH{}, minW{}, minH{};
     float sharpness{};
     Ngx(NGX_DLSS_GET_OPTIMAL_SETTINGS(s.caps, s.ow, s.oh, quality, &s.recommended[0], &s.recommended[1], &maxW, &maxH,
                                       &minW, &minH, &sharpness),
         "query SR dimensions");
+    if (grid.quality == Quality::UltraQuality && (s.iw > maxW || s.ih > maxH)) {
+        quality = NVSDK_NGX_PerfQuality_Value_DLAA;
+        Ngx(NGX_DLSS_GET_OPTIMAL_SETTINGS(s.caps, s.ow, s.oh, quality, &s.recommended[0], &s.recommended[1], &maxW, &maxH,
+                                          &minW, &minH, &sharpness),
+            "query SR dimensions (Ultra Quality on DLAA's feature)");
+    }
     if (s.iw < minW || s.ih < minH || s.iw > maxW || s.ih > maxH)
         throw std::runtime_error(
             std::format("input {}x{} outside driver range {}x{} to {}x{}", s.iw, s.ih, minW, minH, maxW, maxH));
