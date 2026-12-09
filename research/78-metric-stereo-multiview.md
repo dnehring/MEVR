@@ -47,7 +47,7 @@ Mode 4 builds the clipped eye between the cameras of the last rendered stereo pa
 
 ### Mode 5: this frame's cameras
 
-1. **Setup.** `[Stereo] alternateFrameWarp = 5` is read at launch, and only by developer builds configured with `-DMEVR_EXPERIMENTAL_AFW=ON`.
+1. **Setup.** `[Stereo] alternateFrameWarp = 5` is read at launch (developer builds only until 2026-12-08; every build since, "AFW with DLSS" below).
    - Each frame the game thread draws one full eye at render index 0.
    - It draws the other eye's near range, through 125 UU, at index 1 (`SetAfwForegroundProjection`, `le2/calcview_hook.cpp`).
    - `MovingHybrid` (`le2/me2_xr.cpp`) warps the full eye into the near pass's camera.
@@ -184,6 +184,12 @@ ME2, Save 4 at Freedom's Progress with the pistol out, the PS VR2 at 90 Hz with 
 DLSS Super Resolution Quality on the owner's baseline (`dlssBaseWidth/Height` 5232 x 2944, the render 3488 x 1960 through
 `MELE2VR.ini [VR] RenderW/RenderH`), each mode launched fresh: 15 s still, then 15 s of a replayed look turn
 (`tools/make-look-recording.py`, a full turn every 10 s), a perf probe each, build-afw.
+
+**In every build since the same evening.** The owner asked for AFW in the one-click installer. The compile-time switch
+`MEVR_EXPERIMENTAL_AFW` is gone; every place it gated keys on `alternateFrameWarp` being non-zero, so a player who never picks
+Hybrid runs as before and sees only the menu row. The gate the 2026-12-05 report set ("sustained stereo while stationary as well
+as during movement before exposing the option in a player build") is met by script above; the worn check is the headset
+checklist's.
 
 | | Mode 0: DLSS on both eyes | Mode 5: the hybrid, DLSS on one eye a frame |
 |---|---|---|

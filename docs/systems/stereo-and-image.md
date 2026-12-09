@@ -104,10 +104,11 @@ vignette while turning is separate (docs/systems/input-and-movement.md).
 
 ## ME2 alternate frame warping experiment
 
-The first physical-headset run failed with repeated losses of stereo depth during still-head gameplay. AFW is available in
-ME2 developer builds configured with `-DMEVR_EXPERIMENTAL_AFW=ON`. Normal builds use rendered stereo even if the settings
-file still requests AFW. In a developer build, **Display → Experimental Hybrid Stereo** selects mode 5 (the moving hybrid,
-below) after restart. Hybrid takes DLSS Super Resolution's Full eye (2026-12-08): each frame DLSS reconstructs the one
+The first physical-headset run (mode 4, 2026-12-05) failed with repeated losses of stereo depth during still-head gameplay,
+so AFW was held to developer builds (`-DMEVR_EXPERIMENTAL_AFW=ON`). Mode 5 (the moving hybrid, below) since warps every
+frame, still and turning, on the PS VR2 by script, and on 2026-12-08 the owner asked for it in the one-click installer: every
+ME2 build has it now, off by default (`[Stereo.LE2] alternateFrameWarp = 0`), and **Display → Experimental Hybrid Stereo**
+selects mode 5 after restart. MEVR Setup, the release package and `tools/play-latest.ps1` carry it like everything else. Hybrid takes DLSS Super Resolution's Full eye (2026-12-08): each frame DLSS reconstructs the one
 whole eye the game rendered, with that eye's own history, and the warp runs at DLSS's output size
 ([research/78 "AFW with DLSS"](../../research/78-metric-stereo-multiview.md#afw-with-dlss--2026-12-08)). Fixed foveated
 DLSS and Hybrid stay apart. Without DLSS, Hybrid uses the current render resolution.
@@ -184,10 +185,10 @@ On the PS VR2 at 90 Hz in Freedom's Progress, mode 5 warped every frame, still a
 - Its turning p90 fell from 11.1 to 7.5 ms.
 - Frame intervals over 12 ms fell from 8–9% to 0.1% or less while turning.
 
-The menu's **Experimental Hybrid Stereo** still writes mode 4; set mode 5 in `settings.ini`. `[Stereo] alternateFrameWarpDebug = 1` tints each warped pixel by where it came from: red for history, blue for the native near layer, yellow for an extended edge, magenta where nothing was found. ME2's right eye shows a black wedge while turning; it predates AFW and also appears in mode 0. [Measurements, the debug view and what is open](../../research/78-metric-stereo-multiview.md#a-moving-head--2026-12-08) · [ME1 and ME3](../../research/78-afw-trilogy-feasibility.md)
+`[Stereo] alternateFrameWarpDebug = 1` tints each warped pixel by where it came from: red for history, blue for the native near layer, yellow for an extended edge, magenta where nothing was found. ME2's right eye shows a black wedge while turning; it predates AFW and also appears in mode 0. [Measurements, the debug view and what is open](../../research/78-metric-stereo-multiview.md#a-moving-head--2026-12-08) · [ME1 and ME3](../../research/78-afw-trilogy-feasibility.md)
 
-`tools/le2-halcyon-run/afw-headset.ps1` runs the physical-headset test with the monolithic AFW-enabled LE2 build from `build-afw-live`
-or `-BuildDir`. With the headset on and ME2 closed, it loads the Freedom's Progress save and verifies 2500×2500 for both
+`tools/le2-halcyon-run/afw-headset.ps1` runs the physical-headset test with a monolithic LE2 build from `build-afw-live`
+or `-BuildDir` (build-mono serves since AFW is in every build). With the headset on and ME2 closed, it loads the Freedom's Progress save and verifies 2500×2500 for both
 rendering and submission. The protected session temporarily turns off DLSS and FSR and restores the installed files and saves
 on exit. Use the controllers and head directly during the timed window. The report counts hybrid, full-stereo and recovery
 submits in two head-motion bands. It saves the per-second counts, summary and renderer log in the specified `-Output` folder.

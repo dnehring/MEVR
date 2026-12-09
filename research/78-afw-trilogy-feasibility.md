@@ -378,7 +378,8 @@ Common rules for whoever implements this:
 - back up saves before runs;
 - build with `tools/build.ps1 -Tree <tree> [-Check] [-Test]`;
 - never pipe a build through grep;
-- AFW stays behind `-DMEVR_EXPERIMENTAL_AFW=ON` and off by default (`alternateFrameWarp = 0`);
+- AFW stays off by default (`alternateFrameWarp = 0`); the `-DMEVR_EXPERIMENTAL_AFW=ON` switch was removed on 2026-12-08 at
+  the owner's ask (research/78 "AFW with DLSS"), so a port ships in every build behind its setting;
 - ask the owner before any new player-facing default.
 
 ### 8.0 Prerequisite for both: the de-fork (about 1-1.5 days)

@@ -172,7 +172,7 @@ void LoadSettings() {
     gSettings.motionSnapshot = vr::settings_file::Int(L"Stereo", L"motionSnapshot", 0, path.c_str()) != 0;
     gSettings.temporalGuides = vr::settings_file::Int(L"Stereo", L"temporalGuides", 0, path.c_str()) != 0;
     gSettings.temporalJitter = vr::settings_file::Int(L"Stereo", L"temporalJitter", 0, path.c_str()) != 0;
-#if defined(MEVR_WITH_HALCYON_LE2) && defined(MEVR_EXPERIMENTAL_AFW)
+#if defined(MEVR_WITH_HALCYON_LE2)
     const auto afw = vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, path.c_str());
     gSettings.alternateFrameWarp = afw >= 1 && afw <= 5 ? static_cast<int>(afw) : 0;  // 5: the moving hybrid (research/78)
     gSettings.alternateFrameWarpGuard = std::min(vr::settings_file::Int(L"Stereo", L"alternateFrameWarpGuard", 0, path.c_str()), 256u);

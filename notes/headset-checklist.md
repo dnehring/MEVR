@@ -1225,7 +1225,7 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
 ### ME2's moving hybrid, AFW mode 5 (2026-12-08; research/78 "A moving head")
-Developer build only (`-DMEVR_EXPERIMENTAL_AFW=ON`, e.g. build-afw); Display → Experimental Hybrid Stereo (writes
+In every build since 2026-12-08 (the one-click installer and `tools/play-latest.ps1` too); Display → Experimental Hybrid Stereo (writes
 `[Stereo.LE2] alternateFrameWarp = 5`), then relaunch. Seen working by script on the PS VR2 (every frame warped, still and
 turning; snapshots and probes), never worn.
 - [ ] With DLSS Super Resolution, Full eye (research/78 "AFW with DLSS"; Hybrid now keeps it on offer): the one reconstructed
