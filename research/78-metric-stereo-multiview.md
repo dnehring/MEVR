@@ -215,6 +215,15 @@ ME3 has the same caller and the same fix; it is built but not yet seen in the ga
     memory in the log"): Windows' budget and this process's use every 10 s, a warning the first time it goes over, and the
     reading at any failed blit texture, depth copy or DLSS session. The next such crash says whether the card was full; the
     session judge flags both lines **[verify]** at the next DLSS session on Virtual Desktop.
+  - **Why DLAA looked soft (fixed 2026-12-08).** With DLSS on, `MevrSeams::EyeImageSize` made the eye images at the
+    headset's recommended size (`render_target::DlssOutputSize`: Virtual Desktop's 2688 x 2880, cut to ME2's 16:9 = 2688 x
+    1512), while `PrepareSr` reconstructed to the player's baseline (`[Stereo] dlssBaseWidth/Height`, 5232 x 2944) or, under
+    DLAA, the game's own picture size. So the eye copy shrank DLSS's output to about half on each axis. The symmetric window is
+    108 degrees wide, so that is about 980 px per tangent unit, against the headset's ~1210 and DLSS-off's ~1900 (its eyes are
+    the picture's 5232 x 2944). Now `render_target::DlssEyeSize` gives the eyes what DLSS makes: DLAA the picture, a baseline
+    that size, else the headset's as before (unit-tested in tests/Main.cpp). The eye swapchains grow by about 270 MB on ME2 at
+    5232 x 2944 (three images per eye), as large as DLSS-off's; the `video memory:` lines show the headroom **[verify]** in the
+    owner's next DLSS session.
 - **Lights' flares.** Gone under mode 5 at Freedom's Progress, with DLSS ("AFW with DLSS" below); likely the alternating view state's occlusion queries **[verify]**.
 - **The menu: fixed the same evening.** **Display → Experimental Hybrid Stereo** writes mode 5 now (it wrote 4), and reads 4 as on.
 

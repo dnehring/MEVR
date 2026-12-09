@@ -11,6 +11,7 @@
 #include "engine/SettingsFile.hpp"
 #endif
 #if defined(MEVR_STEREO_NGX) && (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))
+#include "core/d3d11/StereoDlss.hpp"
 #include "plugin/DepthLayer.hpp"
 #endif
 
@@ -101,13 +102,21 @@ void LimitSequelGameSize(unsigned& width, unsigned& height) noexcept {
 void EyeImageSize(std::uint32_t sourceWidth, std::uint32_t sourceHeight, std::uint32_t recommendedWidth,
     std::uint32_t recommendedHeight, std::uint32_t* width, std::uint32_t* height) noexcept {
 #if defined(MEVR_STEREO_NGX) && (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))
-    if (mevr::host::depth_layer::SessionDlssStatus().mode && recommendedWidth && recommendedHeight) {
+    auto const dlss = mevr::host::depth_layer::SessionDlssStatus();
+    if (dlss.mode && recommendedWidth && recommendedHeight) {
 #if defined(MEVR_WITH_HALCYON_LE2)
         constexpr float minAspect = 16.f / 9.f;
 #else
         constexpr float minAspect = 0.f;
 #endif
-        auto output = mevr::vr::render_target::DlssOutputSize({8, minAspect}, recommendedWidth, recommendedHeight);
+        // What DLSS is set to make (PrepareSr's target), so its output goes into the eyes as it is (research/78, 2026-12-08:
+        // DLAA's 5232 x 2944 had been squeezed into the headset's 2688 x 1512 and looked soft).
+        constexpr unsigned maxInt = std::numeric_limits<int>::max();
+        auto const output = mevr::vr::render_target::DlssEyeSize({8, minAspect},
+            dlss.quality == static_cast<int>(mevr::dlss::Quality::DLAA),
+            {static_cast<int>(std::min(dlss.baseWidth, maxInt)), static_cast<int>(std::min(dlss.baseHeight, maxInt))},
+            {static_cast<int>(std::min(sourceWidth, maxInt)), static_cast<int>(std::min(sourceHeight, maxInt))},
+            static_cast<int>(std::min(recommendedWidth, maxInt)), static_cast<int>(std::min(recommendedHeight, maxInt)));
         unsigned w = output.width, h = output.height;
         LimitSequelEyeSize(w, h);
         if (width) *width = w;

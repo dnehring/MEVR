@@ -65,6 +65,16 @@ inline Size DlssOutputSize(Shape shape, int recommendedWidth, int recommendedHei
     if (shape.minAspect > 0) height = std::min(height, static_cast<int>(width / shape.minAspect));
     return {width, height / m * m};
 }
+// The eye images' size under DLSS Super Resolution (MevrSeams::EyeImageSize): what DLSS is set to make
+// (plugin/DepthLayer's PrepareSr), so its output goes into the eyes as it is. DLAA: the game's own picture size; a saved
+// baseline ([Stereo] dlssBaseWidth/Height): that size; else the largest game-shaped size within the recommended eye. Until
+// 2026-12-08 the eyes were always the last, so DLAA's 5232 x 2944 was squeezed into 2688 x 1512 eyes on Virtual Desktop's
+// Quest 3 and looked soft (research/78).
+inline Size DlssEyeSize(Shape shape, bool dlaa, Size base, Size source, int recommendedWidth, int recommendedHeight) {
+    if (dlaa && source.width > 0 && source.height > 0) return source;
+    if (!dlaa && base.width > 0 && base.height > 0) return base;
+    return DlssOutputSize(shape, recommendedWidth, recommendedHeight);
+}
 // The slider step a target is (the sequels have no ladder), else "".
 std::string ResolutionChoice(Shape shape, int width, int height, int recommendedWidth, int recommendedHeight);
 // The row's line, as menu_settings::HeadsetSizesText, with this shape's size at 100%.

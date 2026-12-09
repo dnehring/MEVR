@@ -11235,6 +11235,12 @@ void TestMenuSettings() {
     rt::Shape const eights{8, 0.0f};
     rt::Shape const wideHud{8, 16.f / 9.f};
     CHECK((rt::DlssOutputSize(wideHud, 2688, 2880) == ms::Size{2688, 1512}));
+    // The eyes under DLSS are what DLSS makes (research/78, 2026-12-08: DLAA's 5232 x 2944 had been squeezed into 2688 x 1512).
+    CHECK((rt::DlssEyeSize(wideHud, true, {5232, 2944}, {5232, 2944}, 2688, 2880) == ms::Size{5232, 2944}));   // DLAA: the picture
+    CHECK((rt::DlssEyeSize(wideHud, true, {}, {3488, 1960}, 2688, 2880) == ms::Size{3488, 1960}));
+    CHECK((rt::DlssEyeSize(wideHud, false, {5232, 2944}, {3488, 1960}, 2688, 2880) == ms::Size{5232, 2944}));  // the baseline
+    CHECK((rt::DlssEyeSize(wideHud, false, {}, {1792, 1008}, 2688, 2880) == ms::Size{2688, 1512}));            // the headset's
+    CHECK((rt::DlssEyeSize(wideHud, true, {}, {}, 2688, 2880) == ms::Size{2688, 1512}));   // no picture yet: the headset's
     CHECK((rt::HeadsetSize(wideHud, "dlss-quality", 2688, 2880) == ms::Size{1792, 1008}));
     CHECK((rt::HeadsetSize(wideHud, "dlss-quality", 1820, 1952) == ms::Size{1208, 672}));
     CHECK((rt::HeadsetSize(eights, "dlss-quality", 1820, 1952) == ms::Size{1208, 1304}));
