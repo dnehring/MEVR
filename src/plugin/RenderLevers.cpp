@@ -398,6 +398,8 @@ std::atomic<int> gHeldSharePct{static_cast<int>(kHeldRules.newShare * 100.0f + 0
 thread_local hv::Eye* t_heldEye = nullptr;           // this eye render's sets, or nullptr (no lever, a capture, a third render)
 thread_local std::uint8_t* t_heldView = nullptr;     // ... and the view its Umbra commander resolves
 extern thread_local int t_captureDepth;              // defined below: a capture inside the eye's render
+// The frame probe's occlusion counters (core/vr/FrameProbe OcclusionCounter, ProbeCounters below): monotonic, never reset.
+std::atomic<std::uint32_t> gProbeCounters[vr::frame_probe::kOcclusionCounterCount];
 std::atomic<std::uint64_t> gHeldRenders{0}, gHeldCompared{0}, gHeldHolding{0}, gHeldReported{0}, gHeldKept{0}, gHeldFresh{0},
     gHeldRefused{0}, gHeldRefusing{0}, gHeldMostRefused{0}, gHeldOtherView{0};
 constexpr int kHeldFreshBins = 5;   // new instances an eye render reported: < 100, < 300, < 1000, < 3000, more
@@ -2017,6 +2019,9 @@ void EndHeldVisibility() {
         gHeldHolding.fetch_add(1, std::memory_order_relaxed);
     }
     gHeldReported.fetch_add(static_cast<std::uint64_t>(c.reported), std::memory_order_relaxed);
+    gProbeCounters[vr::frame_probe::kHeldMarks].fetch_add(static_cast<std::uint32_t>(c.reported), std::memory_order_relaxed);
+    gProbeCounters[vr::frame_probe::kHeldFresh].fetch_add(static_cast<std::uint32_t>(c.fresh), std::memory_order_relaxed);
+    gProbeCounters[vr::frame_probe::kHeldRefused].fetch_add(static_cast<std::uint32_t>(c.refused), std::memory_order_relaxed);
     gHeldKept.fetch_add(static_cast<std::uint64_t>(c.held), std::memory_order_relaxed);
     gHeldFresh.fetch_add(static_cast<std::uint64_t>(c.fresh), std::memory_order_relaxed);
     if (c.refused > 0) {
@@ -2037,7 +2042,17 @@ void EndHeldVisibility() {
     t_heldView = nullptr;
 }
 
+// The frame probe's draws per scene render (research/125 section 7h): counted when the hook returns, by the render's slot.
+struct ProbeRenderDraws {
+    std::uint32_t before = Draws();
+    int counter = vr::frame_probe::kOtherRenderDraws;
+    ~ProbeRenderDraws() {
+        gProbeCounters[counter].fetch_add(Draws() - before, std::memory_order_relaxed);
+    }
+};
+
 void SceneRenderHook(void* renderer) {
+    ProbeRenderDraws probeDraws;
     RenderTargetInfo const targetInfo = Verified(kLayout.sceneRendererVerified) ? TargetInfoSEH(renderer) : RenderTargetInfo{};
     bool const stereoNow = seam::StereoFrameActive();
     gStereoRenderThisFrame = gStereoRenderThisFrame || stereoNow;
@@ -2063,6 +2078,9 @@ void SceneRenderHook(void* renderer) {
         return;
     }
     int const index = gRenderIndex.fetch_add(1, std::memory_order_relaxed);
+    if (index == 0 || index == 1) {
+        probeDraws.counter = index == 0 ? vr::frame_probe::kRender0Draws : vr::frame_probe::kRender1Draws;
+    }
     int const outer = t_renderIndex;
     void* const outerEyeRenderer = t_eyeRenderer;
     t_renderIndex = index;
@@ -2533,7 +2551,19 @@ int GetQueryDataHook(void* rhi, void* query, void* out, unsigned size, int wait)
         WedgeRemoveAt(i);
         return 1;
     }
-    return GetQueryDataInner(rhi, query, out, size, wait);
+    int const rc = GetQueryDataInner(rhi, query, out, size, wait);
+    // The frame probe's occlusion counters (research/125 section 7h), every read this hook passes on.
+    namespace fp = vr::frame_probe;
+    bool const umbra = t_inUmbraRead;
+    gProbeCounters[umbra ? fp::kUmbraReads : fp::kUe3Reads].fetch_add(1, std::memory_order_relaxed);
+    if (rc == 0) {
+        gProbeCounters[umbra ? fp::kUmbraUnready : fp::kUe3Unready].fetch_add(1, std::memory_order_relaxed);
+    } else if (umbra && out != nullptr && size >= 4) {
+        std::uint64_t value = 0;
+        std::memcpy(&value, out, size >= 8 ? 8 : 4);
+        if (value == 0) gProbeCounters[fp::kUmbraHidden].fetch_add(1, std::memory_order_relaxed);
+    }
+    return rc;
 }
 
 int GetQueryDataInner(void* rhi, void* query, void* out, unsigned size, int wait) {
@@ -3732,6 +3762,12 @@ bool CurrentEyeRender(int* renderIndex) {
 
 std::uint64_t TakeDepthTapsOtherRenderer() {
     return gDepthTapsOtherRenderer.exchange(0, std::memory_order_relaxed);
+}
+
+void ProbeCounters(std::array<std::uint32_t, vr::frame_probe::kOcclusionCounterCount>& out) noexcept {
+    for (int c = 0; c < vr::frame_probe::kOcclusionCounterCount; ++c) {
+        out[c] = gProbeCounters[c].load(std::memory_order_relaxed);
+    }
 }
 
 bool PerEyeViewState() {

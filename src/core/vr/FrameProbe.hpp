@@ -53,7 +53,30 @@ char const* PointName(int point);
 inline constexpr std::array<int, 5> kGpuPoints{kStart, kPass0, kPresent, kEndFrameBegin, kEnd};
 int GpuIndex(int point);
 
+// The render levers' occlusion counters (plugin/RenderLevers ProbeCounters), monotonic and wrapping, read at the frame's
+// start, the first eye's capture and Present: what each half of a frame asked of its occlusion (research/125 section 7h).
+enum OcclusionCounter : int {
+    kUmbraReads = 0,   // GetQueryData reads inside Umbra's resolve
+    kUmbraUnready,     // ... that came back without a result
+    kUmbraHidden,      // ... that answered 0 (hidden)
+    kUe3Reads,         // GetQueryData reads outside it (the engine's own primitive occlusion)
+    kUe3Unready,       // ... without a result
+    kHeldMarks,        // instances Umbra marked visible in an eye render (held visibility's count, the lever at 1 or 2)
+    kHeldFresh,        // ... of them new to that eye
+    kHeldRefused,      // ... refused (the lever at 2)
+    kRender0Draws,     // draws inside the frame's first scene render (a capture nested in it included)
+    kRender1Draws,     // ... its second
+    kOtherRenderDraws, // ... a third or later scene render, or a capture render (the scene render hook's own path)
+    kOcclusionCounterCount
+};
+char const* OcclusionCounterName(int counter);
+// The points the occlusion counters are read at, and a point's index among them (-1: none).
+inline constexpr std::array<int, 3> kOcclusionPoints{kStart, kPass0, kPresent};
+int OcclusionIndex(int point);
+
 struct Frame {
+    std::array<std::array<std::uint32_t, kOcclusionCounterCount>, kOcclusionPoints.size()> occlusion{};
+    bool occlusionValid = false;                       // the render levers answered (a host without them: no columns' values)
     std::array<std::int64_t, kPointCount> qpc{};       // QueryPerformanceCounter; 0: not reached
     std::array<std::uint64_t, kPointCount> cycles{};   // the render thread's cycle count there
     std::array<std::uint32_t, kPointCount> draws{};    // immediate-context draws so far (a wrapping counter)

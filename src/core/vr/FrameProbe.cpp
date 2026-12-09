@@ -39,6 +39,22 @@ int GpuIndex(int point) {
     return -1;
 }
 
+char const* OcclusionCounterName(int counter) {
+    constexpr char const* kOcc[kOcclusionCounterCount] = {"umbra_reads", "umbra_unready", "umbra_hidden", "ue3_reads",
+                                                          "ue3_unready", "held_marks", "held_fresh", "held_refused",
+                                                          "render0_draws", "render1_draws", "other_render_draws"};
+    return counter >= 0 && counter < kOcclusionCounterCount ? kOcc[counter] : "?";
+}
+
+int OcclusionIndex(int point) {
+    for (std::size_t i = 0; i < kOcclusionPoints.size(); ++i) {
+        if (kOcclusionPoints[i] == point) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
 double GpuOffsetAt(Clocks const& clocks, std::int64_t qpc) {
     ClockSync const& a = clocks.syncBegin;
     ClockSync const& b = clocks.syncEnd;
@@ -65,7 +81,14 @@ std::string FrameCsvHeader() {
     for (int p : kGpuPoints) {
         out += std::format(",gpu_{}", kNames[p]);
     }
-    out += ",gpu_valid,xr_frame,should_render,display_period_ms,swapchain_wait_ms,access_violations,pass0_marks,render_thread,previous_render_thread,cpu_valid\n";
+    out += ",gpu_valid,xr_frame,should_render,display_period_ms,swapchain_wait_ms,access_violations,pass0_marks,render_thread,previous_render_thread,cpu_valid";
+    // Appended: the occlusion counters from the frame's start to the first eye's capture and to Present (research/125 7h).
+    for (std::size_t i = 1; i < kOcclusionPoints.size(); ++i) {
+        for (int c = 0; c < kOcclusionCounterCount; ++c) {
+            out += std::format(",occ_{}_{}", OcclusionCounterName(c), kNames[kOcclusionPoints[i]]);
+        }
+    }
+    out += '\n';
     return out;
 }
 
@@ -90,9 +113,17 @@ std::string FrameCsvRow(std::size_t index, Frame const& frame, Clocks const& clo
     }
     double const swapchainWaitMs =
         clocks.qpcFrequency > 0.0 ? static_cast<double>(frame.swapchainWaitQpc) * 1000.0 / clocks.qpcFrequency : 0.0;
-    out += std::format(",{},{},{},{},{},{},{},{},{},{}\n", frame.gpuValid ? 1 : 0, frame.xrFrame ? 1 : 0, frame.shouldRender ? 1 : 0,
+    out += std::format(",{},{},{},{},{},{},{},{},{},{}", frame.gpuValid ? 1 : 0, frame.xrFrame ? 1 : 0, frame.shouldRender ? 1 : 0,
         Ms(static_cast<double>(frame.displayPeriodNs) * 1e-6), Ms(swapchainWaitMs), frame.accessViolations, frame.pass0Marks,
         frame.renderThread, frame.previousRenderThread, frame.cpuValid ? 1 : 0);
+    for (std::size_t i = 1; i < kOcclusionPoints.size(); ++i) {
+        bool const reached = frame.occlusionValid && started && frame.qpc[kOcclusionPoints[i]] != 0;
+        for (int c = 0; c < kOcclusionCounterCount; ++c) {
+            out += ',';
+            if (reached) out += std::to_string(frame.occlusion[i][c] - frame.occlusion[0][c]);
+        }
+    }
+    out += '\n';
     return out;
 }
 

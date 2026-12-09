@@ -3370,11 +3370,22 @@ void TestFrameProbe() {
     frame.pass0Marks = 1;
     std::string const header = FrameCsvHeader();
     std::string const row = FrameCsvRow(7, frame, clocks);
-    CHECK(header.starts_with("frame,t_start,busy_start,draws_start,t_pass0,") && header.ends_with("render_thread,previous_render_thread,cpu_valid\n"));
+    CHECK(header.starts_with("frame,t_start,busy_start,draws_start,t_pass0,") &&
+          header.find("render_thread,previous_render_thread,cpu_valid,occ_umbra_reads_pass0,") != std::string::npos &&
+          header.ends_with(",occ_other_render_draws_present\n"));
     CHECK(std::count(header.begin(), header.end(), ',') == std::count(row.begin(), row.end(), ','));
     CHECK(row.starts_with("7,10.0000,0.0000,0,,,,18.0000,1.0000,32,"));
     CHECK(row.find(",10.5000,") != std::string::npos);  // the GPU start, on the CPU's clock
-    CHECK(row.ends_with(",1,1,1,11.1111,0.5000,3,1,0,0,1\n"));
+    CHECK(row.ends_with(",1,1,1,11.1111,0.5000,3,1,0,0,1" + std::string(2 * kOcclusionCounterCount, ',') + "\n"));
+    // The occlusion counters: deltas from the frame's start (across the wrap), empty at a point the frame never reached.
+    frame.occlusionValid = true;
+    frame.occlusion[0][kUmbraReads] = 0xFFFFFFFFu;
+    frame.occlusion[OcclusionIndex(kPresent)][kUmbraReads] = 4;
+    frame.occlusion[OcclusionIndex(kPresent)][kHeldRefused] = 9;
+    std::string const counted = FrameCsvRow(7, frame, clocks);
+    CHECK(counted.ends_with(",1" + std::string(kOcclusionCounterCount, ',') + ",5,0,0,0,0,0,0,9,0,0,0\n"));
+    CHECK(std::count(header.begin(), header.end(), ',') == std::count(counted.begin(), counted.end(), ','));
+    frame.occlusionValid = false;
     frame.gpuValid = false;
     CHECK(FrameCsvRow(7, frame, clocks).find(",10.5000,") == std::string::npos);
     // A loading thread has an unrelated CPU counter. Keep the 8 ms wall interval, omit misleading busy times.
@@ -3384,7 +3395,7 @@ void TestFrameProbe() {
     frame.cycles[kPresent] = 1;
     std::string const boundary = FrameCsvRow(7, frame, clocks);
     CHECK(boundary.starts_with("7,10.0000,,0,,,,18.0000,,32,"));
-    CHECK(boundary.ends_with(",200,100,0\n"));
+    CHECK(boundary.ends_with(",200,100,0" + std::string(2 * kOcclusionCounterCount, ',') + "\n"));
     CHECK(std::count(header.begin(), header.end(), ',') == std::count(boundary.begin(), boundary.end(), ','));
     PresentOwnership ownership;
     CHECK(!ownership.TryEnter(0));

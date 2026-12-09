@@ -40,6 +40,11 @@ def main(argv=None):
     ap.add_argument('--game', default='LE1', choices=['LE1', 'LE2', 'LE3'])
     ap.add_argument('--threshold', type=float, default=0.0, help='slow frame: render work above this (ms); 0 = the period')
     ap.add_argument('--percentile', type=float, default=0.0, help='slow frame: render work above this percentile')
+    ap.add_argument('--first-draws', type=float, default=0.0,
+                    help='slow frame instead: more draws than this before the first eye\'s capture (research/125 7h)')
+    ap.add_argument('--max-marks', type=float, default=0.0,
+                    help='leave out frames whose first half Umbra marked more instances visible than this (a flood; the '
+                         'probe\'s occ_held_marks_pass0 column, the held-visibility lever at 1 or 2)')
     ap.add_argument('--top', type=int, default=30)
     ap.add_argument('--interval-us', type=float, default=1000.0)
     ap.add_argument('--exe')
@@ -53,6 +58,16 @@ def main(argv=None):
     frames = [r for r in frames[1:] if r.get('t_start') is not None and r.get('t_end') is not None]
     origin, freq = meta['clocks']['originQpc'], meta['clocks']['qpcFrequency']
     work = [probe.frame_metrics(r).get('render_work') for r in frames]
+    if args.first_draws:
+        # Slow by the first half's draws instead of the render work: work becomes those draws, the threshold the count.
+        def first_draws(r):
+            if r.get('draws_pass0') is None or r.get('draws_start') is None:
+                return None
+            if args.max_marks and (r.get('occ_held_marks_pass0') or 0) > args.max_marks:
+                return None
+            return r['draws_pass0'] - r['draws_start']
+        work = [first_draws(r) for r in frames]
+        args.percentile, args.threshold = 0.0, args.first_draws
     periods = [r.get('display_period_ms') for r in frames if r.get('display_period_ms')]
     period = min(periods) if periods else 1000.0 / 90.0
     valid = sorted(w for w in work if w is not None)

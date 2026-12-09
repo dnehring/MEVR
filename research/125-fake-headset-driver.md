@@ -709,11 +709,37 @@ written before each launch). The 2064 row is the Quest 3 panel's width at ME2's 
   `ue3QueryWait` 0 (ME2's wired-SteamVR auto) against 1 (a Quest's): heavy first renders 128 / 43 / 84 a round against 77 / 81 / 62,
   every gap even either way; over % 4.49 [3.41..8.57] against 6.27 [3.12..7.00], draws median 3,428 against 2,879 (the fight's
   drift is wider than either difference).
-- **Open, the next step** [verify]: what alternates every other frame in the first render. Candidates: which eye renders first
-  (the right eye bursts twice as often as the left, 7d; the AFW/AER experiment's eye FIFO in `src/halcyon/le2/calcview_hook.cpp` is
-  off by default), a double-buffered occlusion or shadow cache that refreshes every second frame, or held visibility's sets
-  (`core/vr/HeldVisibility`) letting a burst through on alternate renders. The dev build's render-lever lines per eye
-  (`tools/perf-levers-log.py`) over the same turn, with `heldVisibility` 0 against 2, split these.
+- **The hunt** (the owner: "Yes please hunt it down"; the same fight at 2064, the dev build of this worktree's build-trilogy,
+  sessions `20261209-1113..1137-LE2-occ-fight`, `occ2-fight`, `flags-fight`, `stacks-fight`, `pev-fight`). The frame probe now
+  records per frame the render levers' occlusion counters and the draws inside each scene render (docs/systems/performance.md
+  "Frame timing"); scratch readers `occ-frames.py`, `occ-seq.py`, `occ-split.py`, `chain.py` in the session's scratchpad.
+  - **Two things, not one.** (a) The alternation: on alternate frames **both** eye renders draw about 1,300 more (render 0
+    2,600-3,100 against 1,100-1,400; render 1 likewise), with Umbra's query reads, hidden answers and marked instances the same
+    as in the light frames (about 250 marked an eye either way). By itself it stays on time at 2064. (b) Floods: for a few
+    frames at a time Umbra's visible set jumps (marks 170 -> 750, 1,100-1,600 query reads, about 1,200 of them "hidden");
+    held visibility admits 300 new and refuses about 260 a render. **A late frame (22 ms) is a flood landing on an alternation's
+    heavy frame**: the first half 5,800 draws against 4,200 (alternation alone) and 800-1,400 (neither).
+  - **Not the cause of (a)**, each in one launch with alternated captures: `heldVisibility` 0 against 2 (the alternation either
+    way; under 0 the floods also reach the second eye); `perEyeViewState` 0 against 1; the engine's own occlusion off
+    (`toggleocclusion`: 0 engine query reads, the alternation unchanged); the query waits (above); `show dynamicshadows`,
+    `decals`, `particles`, `skeletalmeshes` off (unchanged; whether the flags took is not checked).
+  - **Where it is** (`perf-spike-stacks.py --first-draws 3000 --max-marks 400`, 158 heavy frames against 682): the heavy
+    frames grow in `InitViews` -> Umbra's base pass `0x3F80C0` (ME1's `0x8BF8F0`, research/32: the world's opaque base pass over
+    the visible set) -> its per-view body `0x3F7D20` -> `RenderBasePassView` `0x3491B0` -> `0x3497F0` -> `0x1CE440`: 1.77 ms a
+    heavy frame against 0.95. **The base pass of the same visible set runs about twice.** Read in Ghidra (headless, local
+    only): the per-view body tests two per-view flags on the Umbra commander (`+0x34` and `+0x38`, indexed by the view index
+    at `+0x64`) and, when set, runs `RenderBasePassView` an extra time for each before its normal call, then clears the flag;
+    under a global mode word (`0x141750A6C`, zero while the caller loops over two or more views) the flags instead gate whether
+    the view's base pass runs at all. The commander the caller hands it is one of an array indexed by `0x14175D288`
+    (double-buffered commanders, `0x14175D348[...]`). A flag set on one buffer of a pair that alternates frame by frame gives
+    exactly this two-frame period. [verify]
+  - **Next** (needs new raw addresses with patterns in `engine/Addresses.hpp`, skill native-code): read, per eye render, the
+    commander index, which commander, and its view-0 flags at the base pass's entry; find the writers of `+0x34`/`+0x38`
+    (the occluder flush inside the resolve, research/32's `0x8B5FF0` on ME1, is the first suspect: "new occluders flushed into
+    depth"). If the extra pass only redraws what the depth flush already put down, skipping it for a stereo eye (or setting
+    the flag on both buffers' views once) is the fix; the cost now is about 3 ms of render work every other frame in these
+    stretches. The quiet spot's "13% of frames draw about 3,500 more after the first eye's render" (7e item 4) is likely the
+    same [verify].
 
 ## 8. Not in this plan
 

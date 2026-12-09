@@ -28,7 +28,12 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   records each frame's steps on the render thread (time, busy time, draws, GPU timestamps mapped onto the
   CPU clock, access violations) and each game-thread tick into `perf\<stamp>-frames.csv`, `-ticks.csv` and
   `-probe.json`, then `python tools/perf-probe.py [--latest]` says whether the render thread, the GPU or
-  the game thread sets the pace. Its "poses -> submit, wall" row is what fpsVR / SteamVR call the CPU frametime
+  the game thread sets the pace. Since 2026-12-09 each frame row also carries the render levers' occlusion counters from the
+  frame's start to the first eye's capture and to Present (`occ_<name>_pass0` / `_present`: Umbra's query reads, unready and
+  hidden answers, the engine's own reads, held visibility's marks, new and refused instances, and the draws inside scene render
+  0, 1 and any other; `core/vr/FrameProbe` `OcclusionCounter`, `render_levers::ProbeCounters`; research/125 7h), and
+  `tools/perf-spike-stacks.py --first-draws N [--max-marks M]` splits the stacks by the first half's draws instead of the
+  render work. Its "poses -> submit, wall" row is what fpsVR / SteamVR call the CPU frametime
   (xrWaitFrame's return to xrEndFrame, wall time: holds and idles count; research/35 attempt 41); `tools/fpsvr-session.py`
   reads fpsVR's own per-session records (`%LOCALAPPDATA%psVR`) of what the player's headset sessions showed. Seams: `MevrBridge::PerfPresentScope` / `PerfPass0Captured` /
   `g_perfDraws` and the wrapped `xrWaitFrame` / `xrBeginFrame` / `xrEndFrame`. `tools/perf-monitor.ps1`

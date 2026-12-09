@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "core/vr/FrameProbe.hpp"
 #include "core/vr/MotionCapture.hpp"
+
+#include <array>
 
 #include <cstdint>
 #include <string>
@@ -117,5 +120,8 @@ bool CurrentEyeRender(int* renderIndex);
 // Since the last call: foreground passes and finishes inside an eye render whose renderer wasn't the eye render's (a nested
 // capture, or ME2's renderer pointer differing from the scene render's [verify]): not tapped.
 std::uint64_t TakeDepthTapsOtherRenderer();
+// The occlusion counters the frame probe reads at a frame's points (core/vr/FrameProbe OcclusionCounter; research/125 7h):
+// monotonic, wrapping. Any thread.
+void ProbeCounters(std::array<std::uint32_t, vr::frame_probe::kOcclusionCounterCount>& out) noexcept;
 
 } // namespace mevr::host::render_levers

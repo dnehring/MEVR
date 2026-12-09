@@ -8,6 +8,7 @@
 #include "plugin/PerfProbe.hpp"
 #include "plugin/PerfProbeHost.hpp"
 #include "plugin/RecentFrames.hpp"
+#include "plugin/RenderLevers.hpp"
 
 #include "core/Log.hpp"
 #include "core/vr/FrameProbe.hpp"
@@ -310,6 +311,9 @@ void Record(int point, ID3D11DeviceContext* context) {
     gFrame.qpc[point] = Now();
     gFrame.cycles[point] = ThreadCycles();
     gFrame.draws[point] = adapter::Draws();
+    if (int const o = fp::OcclusionIndex(point); o > 0) {
+        render_levers::ProbeCounters(gFrame.occlusion[o]);   // again for a repeated point: the last one counts
+    }
     if (point == fp::kPass0) {
         ++gFrame.pass0Marks;
     }
@@ -327,6 +331,8 @@ void OpenFrame(std::int64_t qpc, std::uint64_t cycles, std::uint32_t draws) {
     gFrame.qpc[fp::kStart] = qpc;
     gFrame.cycles[fp::kStart] = cycles;
     gFrame.draws[fp::kStart] = draws;
+    render_levers::ProbeCounters(gFrame.occlusion[0]);
+    gFrame.occlusionValid = true;
     gViolationsAtFrameStart = gAccessViolations.load(std::memory_order_relaxed);
     gSlot = -1;
     if (!gCapture.gpu) {
