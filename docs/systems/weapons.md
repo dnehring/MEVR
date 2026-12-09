@@ -359,7 +359,10 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   guided calibration never erases it. **Use my pistol calibration** (`cmd('gun_from_pistol')`) sets the Gun angle to the
   calibrated pistol hold's pitch (its sideways turn left out).
 - **Auto**: the fixed grip until this controller type has a calibrated pistol stance, then calibrated; a choice in the menu is
-  written as made. The squad arc keeps the calibrated pointing line whatever the choice (`CalibratedStanceFor`); the Mako's aim
+  written as made. No controller type known yet (before the host names the interaction profile, and on the fake headset's
+  null driver, which names none): the runtime's aim pose as before, so the replayed test runs' guns (one pose for grip and aim)
+  still point along the aim; a run with `-CalibrationKey` gets the calibrated holds, and `make-ads-recording.py --grip-pitch`
+  tips a replayed grip so a fixed or calibrated gun points ahead. The squad arc keeps the calibrated pointing line whatever the choice (`CalibratedStanceFor`); the Mako's aim
   follows `StanceFor` (the fixed frame under the fixed grip).
 - **Logs**: `calibration: weapon sight picture fixed grip: every gun's barrel N degrees below the grip ...` / `calibrated: ...`
   once per change; the menu's `main menu: the Gun angle is +N from the calibrated pistol hold ...`. Snapshot

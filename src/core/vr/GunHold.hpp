@@ -19,7 +19,7 @@
 //    grip forward with no yaw, the gun's grip sits on the controller's grip and nothing moves it to the eye: the player brings
 //    the sight to the eye. The pitch is the controller type's default (DefaultPitch) less the player's Gun angle slider.
 //  - Auto (no choice made): Fixed grip for a controller type that hasn't been calibrated (it used to get the runtime's aim pose,
-//    12-25 degrees above the owner's natural pistol hold), Calibrated once it has been.
+//    12-25 degrees above the owner's natural pistol hold), Calibrated once it has been; no type known yet: the aim pose.
 //
 // Pure and unit-tested (tests/GunHoldTests.cpp); the host's menu and the mod both use it.
 namespace mevr::vr::gun_hold {
@@ -51,9 +51,11 @@ inline char const* Name(SightPicture mode) {
     }
 }
 
-// Whether the fixed grip applies: chosen, or Auto with no calibrated gun stance for this controller type.
-inline bool UseFixed(SightPicture mode, bool calibrated) {
-    return mode == SightPicture::Fixed || (mode == SightPicture::Auto && !calibrated);
+// Whether the fixed grip applies: chosen, or Auto with no calibrated gun stance for a known controller type. No type known (before
+// the controllers are tracked, or the fake headset's null driver, which names none): Auto keeps the runtime's aim pose, as before
+// the fixed grip, so the replayed test runs' guns (one pose for grip and aim) still point along the aim.
+inline bool UseFixed(SightPicture mode, bool calibrated, bool typeKnown) {
+    return mode == SightPicture::Fixed || (mode == SightPicture::Auto && !calibrated && typeKnown);
 }
 
 // The Gun angle slider's range (degrees; positive raises the barrel).

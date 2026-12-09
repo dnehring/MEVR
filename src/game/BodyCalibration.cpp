@@ -341,7 +341,7 @@ std::optional<cal::Stance> CalibratedStanceFor(int weaponType) {
 }
 
 bool FixedGrip() {
-    return gun_hold::UseFixed(hand_calibration::GetControls().sightPicture, Usable() && gValues.pistol.has_value());
+    return gun_hold::UseFixed(hand_calibration::GetControls().sightPicture, Usable() && gValues.pistol.has_value(), !gValues.key.empty());
 }
 
 float FixedPitch() {

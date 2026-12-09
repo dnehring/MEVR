@@ -8,7 +8,10 @@ research/24 section 8; 0, the default: never); then `tools/console.ps1 "mevr wea
 `tools/replay.ps1 -Path out.mevrrec -Loop -Inputs`, `tools/measure-levers.ps1 -Section Sights -Key scopeCapture -Values 0,1`.
 Flags (anywhere after the positionals): --no-support: the left hand low at the side, its grip open (a pistol in one hand);
 --no-grip: the right grip open (a game where the grip isn't the holsters' yet: ME2's and ME3's right grip is the pad's RB);
---zoom-in-at S: the right stick flicked forward for 0.15 s at S seconds (each loop), the scope's step to its next zoom under ADS."""
+--zoom-in-at S: the right stick flicked forward for 0.15 s at S seconds (each loop), the scope's step to its next zoom under ADS;
+--grip-pitch DEG: the right grip pose tipped up DEG degrees about its own +X (the aim pose stays level), as a real hand holds a
+controller whose gun frame sits DEG below the grip (research/126: the fixed grip's or a calibrated stance's pitch), so the gun as
+drawn points ahead instead of DEG degrees low."""
 import math
 import struct
 import sys
@@ -28,6 +31,12 @@ def quat_yaw_pitch(yaw, pitch):
     return (cy * sp, sy * cp, -sy * sp, cy * cp)
 
 
+def quat_multiply(a, b):
+    # xyzw, a then b in a's frame (a * b)
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz)
 def main():
     no_support = "--no-support" in sys.argv
     no_grip = "--no-grip" in sys.argv
@@ -35,6 +44,11 @@ def main():
     if "--zoom-in-at" in sys.argv:
         at = sys.argv.index("--zoom-in-at")
         zoom_in_at = float(sys.argv[at + 1])
+        del sys.argv[at:at + 2]
+    grip_pitch = 0.0
+    if "--grip-pitch" in sys.argv:
+        at = sys.argv.index("--grip-pitch")
+        grip_pitch = math.radians(float(sys.argv[at + 1]))
         del sys.argv[at:at + 2]
     sys.argv = [a for a in sys.argv if a not in ("--no-support", "--no-grip")]
     out = sys.argv[1]
@@ -71,7 +85,8 @@ def main():
         az = hz_ + ipd / 2 * rz + 0.30 * fz
         ay = hy - drop
         right_aim = (q[0], q[1], q[2], q[3], ax, ay, az)
-        right_grip = (q[0], q[1], q[2], q[3], ax, ay - 0.06, az)
+        gq = quat_multiply(q, (math.sin(grip_pitch / 2), 0.0, 0.0, math.cos(grip_pitch / 2)))  # tipped up about its own +X
+        right_grip = (gq[0], gq[1], gq[2], gq[3], ax, ay - 0.06, az)
         # left hand on the foregrip 0.25 m further along the barrel
         lx, lz = ax + 0.25 * fx, az + 0.25 * fz
         left_aim = (q[0], q[1], q[2], q[3], lx, ay - 0.02, lz)

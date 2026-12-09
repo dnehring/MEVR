@@ -648,7 +648,8 @@ void Settings::Read(menu::Values& v) {
         // manual offsets ([ManualCalibration.<key>] gunPitchDeg).
         namespace gh = vr::gun_hold;
         bool const pistolStance = cal.calibrated && !cal.pistolTrim.empty() && ini.Num("Calibration", "use", 1.0f) != 0.0f;
-        bool const fixedGrip = gh::UseFixed(gh::ParseSightPicture(ini.Text("Controls", "sightPicture", "auto")), pistolStance);
+        bool const fixedGrip =
+            gh::UseFixed(gh::ParseSightPicture(ini.Text("Controls", "sightPicture", "auto")), pistolStance, !cal.key.empty());
         v.texts["sight_picture"] = fixedGrip ? "fixed" : "calibrated";
         flag("gun_angle_ready", !cal.key.empty() && !cal.running);
         float const angle = cal.key.empty() ? 0.0f : gh::BoundedAngle(ini.Num(manualSection.c_str(), "gunPitchDeg", 0.0f));

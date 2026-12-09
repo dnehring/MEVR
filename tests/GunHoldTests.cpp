@@ -47,13 +47,17 @@ void TestChoice() {
     CHECK(std::string(gh::Name(gh::SightPicture::Fixed)) == "fixed");
     CHECK(std::string(gh::Name(gh::SightPicture::Calibrated)) == "calibrated");
     CHECK(std::string(gh::Name(gh::SightPicture::Auto)) == "auto");
-    // Auto (research/126 Q3): the fixed grip until this controller type has a calibrated pistol stance.
-    CHECK(gh::UseFixed(gh::SightPicture::Auto, false));
-    CHECK(!gh::UseFixed(gh::SightPicture::Auto, true));
-    CHECK(gh::UseFixed(gh::SightPicture::Fixed, true));
-    CHECK(gh::UseFixed(gh::SightPicture::Fixed, false));
-    CHECK(!gh::UseFixed(gh::SightPicture::Calibrated, true));
-    CHECK(!gh::UseFixed(gh::SightPicture::Calibrated, false));
+    // Auto (research/126 Q3): the fixed grip until this controller type has a calibrated pistol stance; with no type known (the
+    // fake headset's null driver names none) the aim pose, as before, so the replayed test runs keep their guns.
+    CHECK(gh::UseFixed(gh::SightPicture::Auto, false, true));
+    CHECK(!gh::UseFixed(gh::SightPicture::Auto, true, true));
+    CHECK(!gh::UseFixed(gh::SightPicture::Auto, false, false));
+    CHECK(!gh::UseFixed(gh::SightPicture::Auto, true, false));
+    CHECK(gh::UseFixed(gh::SightPicture::Fixed, true, true));
+    CHECK(gh::UseFixed(gh::SightPicture::Fixed, false, true));
+    CHECK(gh::UseFixed(gh::SightPicture::Fixed, false, false));
+    CHECK(!gh::UseFixed(gh::SightPicture::Calibrated, true, true));
+    CHECK(!gh::UseFixed(gh::SightPicture::Calibrated, false, true));
 }
 
 void TestFixedStance() {

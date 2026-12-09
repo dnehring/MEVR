@@ -159,6 +159,8 @@ Release --target MEVR-LE2-mod --parallel 4 -- -nodeReuse:false -p:EnforceProcess
   `lazarus-shuttle.ps1` and `freedom-veetor.ps1` split it themselves.
 - Replayed `aim@` shots under `-CalibrationKey owner` go ~58 degrees low (the calibrated gun hangs from the real grip frame, the
   replay writes one pose for grip and aim): `Steer-Shoot` learns the offset when `$script:SteerShotLog` names the mod's log.
+  The same holds for the fixed grip (research/126, on by default without a calibration: the barrel 56-70 degrees below the
+  grip). A held gun that must point ahead: `make-ads-recording.py ... --grip-pitch <deg>` tips the grip up by that much.
 - On LE2 `game/SystemSettings` waits 3 s of gameplay after a load; a `scale set` during a load hung the game.
 - A loaded ME3 save has no live encounter; use `me3-combat.ps1` (or qa-combinations' private quicksave) for hostiles.
 - An LEBinkProxy install in ME2 is accepted and restored as it was; any other loader is refused.
