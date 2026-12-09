@@ -662,6 +662,9 @@ Each: what sets the pace, what DLSS gives, what to do. Measured on the 4090 unle
 5. **The second eye's wait**: with its own answers the second eye's resolve waits for the GPU (render thread median 4.10 to
    4.30 ms at 5232, inside the spread). If scenario C makes that wait long, a mode that borrows only "visible" answers and
    waits for the rest keeps both properties.
+6. **Fights without DLSS**: research/125 7d's draw bursts (eye renders with occlusion gone, 4-9 ms each, on ME2 and ME3) grow
+   with the GPU's lag, which is when the second eye borrows. The same A/B in a fight (ME2's warehouse, ME3's Dagger) says
+   whether the rule should hold whenever the GPU lags rather than only under DLSS (research/125 7d item 4, candidate 4).
 
 ## What MEVR already buys with One Draw
 

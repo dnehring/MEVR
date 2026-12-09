@@ -521,6 +521,12 @@ frames' stacks (`spike-stacks.txt`): the scene render +1.85 ms, Umbra's resolve 
    visible. ME3's "right eye first, then both" fits a per-eye history that loses a frame. Check: the query reads that found no
    result, per eye, in the same 10 s lines.
 3. A camera-cut test in UE3's occlusion (a big view jump resets the history): the head barely moves in these runs, so unlikely.
+4. **The second eye's borrowed answers** (found under DLSS, 2026-12-09, research/78 "Umbra under DLSS"; untested in a fight):
+   with `umbraShareResults = 1` (ME2's and ME3's default) an unready second-eye read takes the first eye's answer, and a
+   borrowed "hidden" is answered "visible" (research/102's rule). Under DLSS's GPU load about 90 reads a frame went that way and
+   the draws doubled; a fight's GPU lag makes the same reads unready, which fits ME2's bursts growing with the lag and ME3's
+   second eye bursting first. Check: the fight A/B `umbraShareResults=1` against `umbraShareResults=0;flushFirstEye=1` (and the
+   levers line's `answered visible instead of hidden`).
 
 **5. Strategies** (what each would do for a burst; the first is built since, section 7e):
 - **Hold-over visibility** (the direct cure): when an eye render's Umbra resolve hides nothing (or its visible count jumps
