@@ -659,9 +659,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 81 | 82 | 65 | run 96, out 7, ungated 33, unreferenced 11, unbuilt 4 | 37 of 88 | 93 |
-| LE2 | halcyon-le2 | 84 | 76 | 63 | run 90, ready 8, out 12, ungated 33, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
-| LE3 | halcyon-le3 | 85 | 74 | 64 | run 88, ready 8, out 14, ungated 33, unreferenced 5, unbuilt 3 | 74 of 88 | 3 |
+| LE1 | halcyon-le1 | 82 | 82 | 65 | run 96, out 7, ungated 33, unreferenced 11, unbuilt 4 | 37 of 88 | 93 |
+| LE2 | halcyon-le2 | 85 | 76 | 63 | run 90, ready 8, out 12, ungated 33, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
+| LE3 | halcyon-le3 | 86 | 74 | 64 | run 88, ready 8, out 14, ungated 33, unreferenced 5, unbuilt 3 | 74 of 88 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -714,6 +714,7 @@ defined in the tool's header:
 | `MetricStereo` | yes | yes | yes |
 | `MevrMenuPointer` | yes | - | - |
 | `MevrMenuTab` | yes | - | - |
+| `MipBias` | yes | yes | yes |
 | `ModLoader` | yes | yes | yes |
 | `MotionBlurGuard` | yes | yes | yes |
 | `OmniPad` | yes | - | - |

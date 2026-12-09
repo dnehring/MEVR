@@ -87,6 +87,18 @@ vignette while turning is separate (docs/systems/input-and-movement.md).
   their eye images the headset's size when FSR is on (else the backbuffer's, a raw copy); one `hdrDisplay` policy
   (`hdr_display::Answer`). LE1 still reaches the shared code through its own blit seams (section 9.3 says how to move it).
 
+## DLSS Super Resolution's levers
+
+- The NGX builds (`tools/play-latest.ps1 -Dlss`) reconstruct each eye with DLSS (`core/d3d11/StereoDlss`, `plugin/DepthLayer`;
+  [research/116](../../research/116-dlss-super-resolution-and-foveation.md)): `[Stereo] dlssSr` 1 full eye, 2 fixed foveated;
+  `dlssSrQuality` 0 Quality, 1 Performance, 2 Ultra Performance, 3 DLAA, 4 Balanced (dev key, no menu row);
+  `dlssBaseWidth/Height` the output. The render size of a tier is Halcyon's `RenderW/RenderH`, which the menu writes.
+- Levers, file-only, read again every second, all off by default (research/78 "Exhausting DLSS", measured 2026-12-09):
+  `dlssSrSharpness` 0..1 (RCAS after DLSS, `[Upscale] sharpness`'s scale), `dlssSrPreset` (the NGX render preset, 0 the
+  driver's), `dlssMipBias` (0, `auto` = log2(render / output) - 1, or -4..0, on the game's samplers through `plugin/MipBias`'s
+  inline hook on d3d11's `PSSetSamplers`). Logs `stereo DLSS: preset ..., RCAS ..., texture mip bias ...`, `mip bias:`,
+  `stereo SR timing:` with `dlssSrTiming = 1`. The jitter walks 8 x (output / render)^2 Halton phases.
+
 ## Per-eye depth for runtime reprojection
 
 - **Per-eye depth for runtime reprojection** (lane DEP1, 2026-11-21, [research/78](../../research/78-depth-layer.md); a spike, off

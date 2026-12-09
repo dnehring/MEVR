@@ -350,7 +350,7 @@ bound. Each eye still has 1.57 render columns per display column. Owner's verdic
       weakness, smearing on things that move by themselves (camera-only vectors), cannot show in a still pair. Levers, none
       applied, each the owner's call: a sharpening pass after DLSS (RCAS, as the FSR path has); FilmGrain off at runtime while DLSS
       runs (`tools/vr-game-settings.ps1` already writes it off, `game/SystemSettings` doesn't apply it); and DLSS's Quality tier
-      instead of DLAA where frame time matters.
+      instead of DLAA where frame time matters. All three are measured in "Exhausting DLSS" below (2026-12-09).
   - **Why DLAA looked soft (fixed 2026-12-08).** With DLSS on, `MevrSeams::EyeImageSize` made the eye images at the
     headset's recommended size (`render_target::DlssOutputSize`: Virtual Desktop's 2688 x 2880, cut to ME2's 16:9 = 2688 x
     1512), while `PrepareSr` reconstructed to the player's baseline (`[Stereo] dlssBaseWidth/Height`, 5232 x 2944) or, under
@@ -445,6 +445,90 @@ refresh rate changed in SteamVR, which is the owner's setting.
 period. The first two hybrid runs warped one frame in six (item 6) and were slower than rendered stereo (14.3 ms turning), since
 each failure costs about four frames: the game thread plans the eye one frame ahead and the hybrid is granted again only after a
 rendered pair.
+
+## Exhausting DLSS · 2026-12-09
+
+The owner asked to try every DLSS and DLAA option before deciding whether DLAA stays ("or maybe remove DLAA altogether?").
+Every untried lever is now a `[Stereo]` key, read again every second so one launch can measure several. None changes a default:
+
+| Key | What it does | Where |
+|---|---|---|
+| `dlssSrSharpness` 0..1 | RCAS (FSR 1's sharpening, MIT) on DLSS's output, the same scale as `[Upscale] sharpness`: 1 full, 0.5 one stop back, 0 off | `core/d3d11/StereoDlss` (`rcasShader`, `SetSharpening`) |
+| `dlssSrPreset` | NGX render preset for every tier: 0 the driver's (K at DLAA, Quality, Balanced), 10 J, 11 K, 12 L, 13 M, 5 E (deprecated CNN) | `StereoDlss::Open`, `Grid::preset` (a change makes the feature again, 1.7 s) |
+| `dlssSrQuality = 4` | Balanced (58% per axis), added after DLAA so saved indices keep their meaning | `dlss::Quality::Balanced`, `render_target::HeadsetSize("dlss-balanced")` |
+| `dlssMipBias` | added to the game's texture samplers while DLSS runs; `auto` is NVIDIA's log2(render / output) - 1 (-1 at DLAA, -1.58 at Quality) | `plugin/MipBias` |
+
+The jitter now walks 8 x (output / render)^2 Halton(2,3) phases, as NVIDIA's guide asks: 8 at DLAA as before, 18 at Quality,
+32 at Performance (`TemporalRasterOffset`).
+
+**The mip bias needs an inline hook.** A patched `PSSetSamplers` vtable slot heard no call in 10 s: this game calls the context
+through pointers it kept (Halcyon's ME2 hooks say the same of `ClearDepthStencilView`). `mip_bias::Install` MinHooks d3d11's
+function and swaps in a biased copy only for calls from the exe's image on the game's context: about 5.6 million calls in 10 s,
+8 distinct samplers, about 1,000 from d3d11 itself (passed through). A hash lookup per sampler cost the render thread about 1 ms
+a frame (busy 8.06 and 8.60 s in 12 s against 7.09 and 7.31 without). A flat list brought that to nothing (6.81 and 6.83 against
+6.83 and 6.84). Log `mip bias:` every 10 s while a bias is set.
+
+**How it was measured.** Fake Quest 3 (`quest3-steamvr`), 90 Hz, ME2 Save 4 at Freedom's Progress, one still replayed pose, the
+world paused, `scale set FilmGrain False` unless named, build 17148e35 and its parents in play-latest's NGX tree, six launches in
+one locked stretch (00:06-00:33). The left eye's world image, 5232 x 2944. **Detail** is the mean gradient and the variance of the
+Laplacian over the middle half of each axis, as a % of native's (no DLSS, no grain). **Closeness to native** (PSNR, SSIM) is only
+comparable within one launch: plain DLAA scored 28.0 dB in the first and 37.9 dB in the fifth at the same pose. The detail figures
+repeat across launches (plain DLAA 59.8% and 60.1%). DLSS's output sits on native's pixels (phase correlation: shifts under
+0.03 px), so the jitter's sign and units are right. The DLSS cost is `stereo SR timing`'s "through eye copies" (both eyes, ms).
+
+| Picture | Grad % | Lap % | DLSS ms | Notes |
+|---|---|---|---|---|
+| Native, no DLSS | 100 | 100 | - | the owner's render, 5232 x 2944, ~1.95x the headset's width |
+| Native with film grain | 154 | 111 | - | grain is per-frame noise |
+| DLAA (K) | 89 | 60 | 5.4-5.7 | |
+| DLAA, grain on | 93 | 60 | | grain folds into the history |
+| DLAA + RCAS 0.5 | 106 | 92 | +0.15-0.2 | no halos at 1:1; closeness unchanged in its launch |
+| DLAA + RCAS 1.0 | 177 | 259 | | oversharpened, halos |
+| DLAA + bias -1 | 96 | 73 | | closeness a little lower than plain (37.4 against 37.9 dB) |
+| DLAA + bias + RCAS 0.25 | 108 | 99 | | native's detail |
+| DLAA, preset J | 89 | 60 | 5.4 | the same as K |
+| DLAA, preset E (CNN) | 95 | 68 | 3.6 | 1.8 ms cheaper; CNN ghosts more in motion (unseen in stills) |
+| DLAA, preset M / L | 88 / 86 | 53 / 50 | 14-16 / 16-19 | unusable at this input size |
+| Quality (3488 x 1962 drawn) | 70 | 22 | 4.4 | |
+| Quality + RCAS 0.5 | 82 | 35 | 4.6 | |
+| Quality + bias -1.58 | 79 | 33 | 4.4 | |
+| Quality + bias + RCAS 0.5 | 97 | 61 | 4.6 | as much detail as DLAA; the closest to native of the Quality launch (35.3 dB, SSIM 0.978) |
+| Quality, preset E / + RCAS 0.5 | 76 / 94 | 24 / 43 | 2.5 / 2.7 | |
+
+The Quality tier needs `MELE2VR.ini [VR] RenderW/RenderH` at the tier's size (the menu writes it through
+`renderer::SetRenderTarget`); with only `dlssSrQuality = 0` the game still drew 5232 x 2944 and DLSS ran 1:1.
+
+**Frame time, same stretch** (`tools/perf-probe.ps1`, 12 s, two rounds each, medians; GPU span from the first draw to the frame's
+end, its work at most):
+
+| | GPU, whole frame | DLSS's copies and quads | Render thread's work | Frame interval, p90 | Draws a frame |
+|---|---|---|---|---|---|
+| Native | 6.22-6.28 | 0.30 | 4.95-4.99 | 11.37 | ~2,450 |
+| Quality + RCAS 0.5 | 9.60-10.22 | 4.80-4.83 | 5.59-6.27 without the bias (the first bias hook added about 1 ms) | 11.36-11.39 | ~3,750-4,000 |
+| DLAA + RCAS 0.5 (with bias) | 12.17-12.29 | 5.92-5.94 | 7.68-7.74 | 19.58-19.79 | ~5,400 |
+
+DLAA runs the GPU past 90 Hz's 11.1 ms at this render size and misses frames (p90 19.6 ms). Quality fits. Native is the
+cheapest by far, because the owner's render is already supersampled and DLSS's own pass costs 4.4-5.9 ms at a 5232 x 2944 output.
+
+**DLSS doubles the game's draws [verify].** Native drew about 1,220 a pass, DLAA about 2,650, Quality 1,250 at the median and 2,900
+at p90, with the same `sharePass 0`, the same pose, the world paused. The draws are the game's own (the probe counts each eye
+render's), so something in the DLSS path defeats the engine's culling: the likely cause is the per-frame jitter in the
+projection, if UE3 or Umbra treats a changed projection as a new view and fails its occlusion open. The render thread pays for it
+(4.95 against 7.7 ms). The check: DLSS with the jitter held at zero for a few seconds at the same pose, counting the draws; then,
+if it is the jitter, keep the occlusion's projection unjittered (the jitter applies only to the raster, as `TemporalRasterOffset`
+already intends).
+
+**What it settles.**
+- DLAA can't pay its way at the owner's render size: it costs 5.4-5.9 ms of GPU and more draws, misses 90 Hz on a 4090, and gives
+  60% of native's fine detail. With RCAS 0.5 it reaches 92% for 0.2 ms more, still at the same cost. Its one gain over native is
+  temporal anti-aliasing (less shimmer in motion), which a still pair can't show. Proposed: take DLAA out of the menu (the ini value
+  3 still works), the owner's call.
+- DLSS's worthwhile tier is Quality with `dlssMipBias = auto` and `dlssSrSharpness = 0.5`: DLAA's detail at 44% of the pixels, and
+  it fits 90 Hz. Proposed as the DLSS defaults, the owner's call; the bias may shimmer on fine textures in motion, the headset's
+  check.
+- Presets: J is K; M and L cost three times as much at this size; E (the last CNN) is 1.8 ms cheaper and slightly crisper but its
+  known weakness is ghosting in motion. Leave `dlssSrPreset` at 0.
+- Film grain: DLSS folds it into its history (+4% gradient, no detail). Turning it off under DLSS is a separate lever, not applied.
 
 ## What MEVR already buys with One Draw
 

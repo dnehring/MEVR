@@ -11260,6 +11260,7 @@ void TestMenuSettings() {
     CHECK(rt::DlssInputSize(wideHud, "dlss-dlaa", me2Base) == me2Base);
     CHECK((rt::DlssInputSize(wideHud, "dlss-quality", me2Base) == ms::Size{2560, 1440}));
     CHECK((rt::DlssInputSize(wideHud, "dlss-performance", me2Base) == ms::Size{1920, 1080}));
+    CHECK((rt::DlssInputSize(wideHud, "dlss-balanced", me2Base) == ms::Size{2232, 1248}));   // 58% per axis (research/78)
     CHECK((rt::DlssInputSize(wideHud, "dlss-ultra", me2Base) == ms::Size{1280, 720}));
     CHECK((rt::DlssInputSize(wideHud, "dlss-quality", {2400, 1800}) == ms::Size{1600, 1200}));
     CHECK(rt::DlssInputSize(eights, "dlss-dlaa", me3Base) == me3Base);

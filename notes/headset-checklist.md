@@ -1239,6 +1239,10 @@ turning; snapshots and probes), never worn.
 - [ ] Hybrid's periphery with the union window (`alternateFrameWarpUnion = 1`, 2026-12-08): turn the head fast left and right.
   Is the ghosting at each eye's outer edge gone, and does the periphery still snap in? Does the picture look as sharp as before
   (each eye now spreads its columns over both eyes' views; research/78 "The hybrid's outer band")?
+- [ ] DLSS Quality with the levers (research/78 "Exhausting DLSS", 2026-12-09): `dlssSrQuality = 0`, `dlssMipBias = auto`,
+  `dlssSrSharpness = 0.5`, the render at 3488 x 1962. Walk and turn past the crates and the ground in Freedom's Progress: do fine
+  textures shimmer or crawl (the bias), do edges ring (the sharpening), and is it as clear as without DLSS? Not set yet as
+  defaults: the owner's call.
 - [ ] Comfort: walk, turn and lean past cover in Freedom's Progress for a few minutes. Does either eye swim, shimmer at its outer
   third (filled from that eye's previous frame), or flicker as the eyes alternate?
 - [ ] The near layer's edge about 1.1 m ahead on the floor, and the gun's glow and muzzle flash (warped at the depth behind them).
