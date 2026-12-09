@@ -222,7 +222,45 @@ ME3 has the same caller and the same fix; it is built but not yet seen in the ga
     has no low-memory or display-driver event from 21:00 to 22:10. The dump's own counters (ProcessVmCountersStream): private
     commit 9.2 GB, peak 12.0 GB, working set 2.7 GB. So the failed `CreateTexture2D` and the refused eye copy most likely
     followed the heap corruption instead of causing it, and the corrupter is unknown. A one-off leak is not shown either: one
-    dump has no trend, and the `video memory:` lines now give one.
+    dump has no trend, and the `video memory:` lines now give one. To find the writer next time, the owner's machine now
+    keeps full dumps of the three games (WER LocalDumps, DumpType 2, two per game; the skill crash-triage step 6), so the
+    next `0xC0000374` dump has the heap and its overrun block **[verify]** at the next such crash.
+  - **Virtual Desktop's draws taken for the game's: the cause (found 2026-12-08, 22:40-23:30, after the owner's third broken
+    session).** What the owner saw at 22:37 (build 079dc222, DLAA): within seconds of the first gameplay frame the left and
+    right eyes showed different pictures, then the headset picture stopped while the game ran on (Halcyon's `[AERPACE2]` kept
+    counting 87 presents a second; no TDR, no display-driver event). The mod's log in order: Halcyon's HUD redirect logged
+    `[MEVR-HUD] UI draw to the HUD panel: ... target 2688x2880 fmt=91`, `HUD panel texture 2688x2880 fmt=91` (22:37:11.078),
+    then `overlays: HUD panel texture 2688x2880 format 91 failed` (11.588) and both sizes failing (11.797), with 16 GB of
+    video memory free. 2688 x 2880 is Virtual Desktop's recommended eye size, and B8G8R8A8_UNORM_SRGB is no target of the
+    game's (its backbuffer is 3488 x 1960 R8G8B8A8_UNORM). Halcyon's `[ME2DISC] OMSetRenderTargets` census names the caller:
+    `VirtualDesktop.LibOVRRT64_1.dll+0xB661` binds two 2688x2880 fmt 91 textures (bind 0x28) every frame, `+0xBA0B` unbinds
+    eight, the runtime composing each eye. The game's hooks hear it because they sit on d3d11.dll's own functions (MinHook)
+    and the immediate contexts' shared vtable, so every device in the process passes through them.
+    - **Every saved session agrees.** A UI draw into a 2688x2880 target came in each broken session and in no healthy one:
+      21:06 (4 such lines, a panel failure, the session the owner called the Virtual Desktop freeze), 22:01 (6, then
+      `blit: copy texture 3488x1960 failed` and the `0xC0000374` crash at 22:02:10), 22:37 (4, three panel failures, the
+      freeze); 21:22 and 21:59 had none and held. Virtual Desktop's own calls (136 in 21:59's Halcyon log) were there in every
+      session: harmless until the HUD redirect took one.
+    - **How it passed the UI test.** ME2's `IsUiDrawNow` (src/halcyon/le2/d3d_capture.cpp) checks the *recorded* bound target
+      (`g_currentRtvFormat == R8G8B8A8_UNORM && g_currentRtvWidth == g_backbufferWidth`), globals every OMSetRenderTargets in
+      the process writes, then `hud_panel::Redirect` reads the context's *real* target (Virtual Desktop's). A Virtual Desktop
+      draw passes when the game's render thread bound its backbuffer between Virtual Desktop's bind and its draw, so Virtual
+      Desktop draws on its own thread and device **[verify]: the `[MEVR-CTX]` line below names the thread and caller**. Then
+      `hud_panel::Target` makes the panel texture on `context->GetDevice()` (Virtual Desktop's device) from that thread while
+      the game's render thread resets and uses the same `gPanel` ComPtrs: textures of one device bound on another, creations
+      failing, a data race on reference counts, the heap corruption. Virtual Desktop's eye lost that draw to our panel (the
+      eyes differed) and its compositor stopped (the frozen picture) **[verify]**.
+    - **The fix (2026-12-08):** only the game's immediate context is Halcyon's. Each context hook in the three trees
+      (`src/halcyon/le1|le2|le3/d3d_capture.cpp`: draws, clears, copies, render targets, viewports, scissors, shader
+      resources, dispatch, command lists; ME1's Map, Unmap, constant buffers and UpdateSubresource too) starts with
+      `if (MevrForeignContext(ctx, _ReturnAddress())) { original(...); return; }`: another context's call goes straight to
+      d3d11, untouched. The game's context is the swap chain device's immediate context, recorded before the hooks go in
+      (`g_mevrGameImmediate` on the sequels, ME1's `g_gameContext`). Each new foreign context is logged once:
+      `[MEVR-CTX] calls on another device context than the game's: <ctx> (the game's <ctx>), thread <id>, from <module+rva>:
+      passed straight to d3d11`. Our draw replay (plugin/DrawReplay) records by thread (`t_recording`), so another thread's
+      calls never reached it. Check in the next Virtual Desktop session: a `[MEVR-CTX]` line from VirtualDesktop.LibOVRRT64_1,
+      no `HUD panel texture 2688x2880`, no `HUD panel texture ... failed`, the eyes alike and the picture live.
+      docs/knowledge/gotchas/d3d11-hooks-hear-every-device.md.
   - **Why DLAA looked soft (fixed 2026-12-08).** With DLSS on, `MevrSeams::EyeImageSize` made the eye images at the
     headset's recommended size (`render_target::DlssOutputSize`: Virtual Desktop's 2688 x 2880, cut to ME2's 16:9 = 2688 x
     1512), while `PrepareSr` reconstructed to the player's baseline (`[Stereo] dlssBaseWidth/Height`, 5232 x 2944) or, under

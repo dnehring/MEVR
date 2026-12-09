@@ -41,6 +41,13 @@ Copy it into the session folder or the scratchpad before anything relaunches the
    -MaxEvents 5`: faulting module and offset) and WER's dump in `%LOCALAPPDATA%\CrashDumps\MassEffect<n>.exe.<pid>.dmp`:
    `python -I tools/minidump_scan.py <file.dmp> [--depth N]` (exception, faulting module+offset, a stack scan for
    return addresses: "probably on the stack", not a backtrace; a default dump has no heap, so no names).
+   **The owner's machine keeps full dumps of the three games since 2026-12-08** (the owner's yes, after ME2's heap corruption,
+   `0xC0000374`, research/78): WER LocalDumps per exe (`HKLM\...\Windows Error Reporting\LocalDumps\MassEffect<n>.exe`,
+   DumpType 2, DumpCount 2, the same folder; ~10 GB each). Such a dump has the heap: the corrupted block and the one before
+   it name the writer. Reading it needs WinDbg or cdb, not installed yet (installing is a download: ask first). Copy a full
+   dump out of the folder before the game crashes twice more, since WER keeps only the newest two.
+   A process-memory snapshot works on any dump: ProcessVmCountersStream (stream 22) has private commit, its peak and the
+   working set.
 7. The judge over the logs: `python tools/session-judge.py --mod <log> --halcyon <Halcyon log> --crash-dir
    %LOCALAPPDATA%\MEVR` (the known bad signs, with times).
 8. A sequel run's earlier launches: the game truncates its logs at every start, so `tools/le2-halcyon-run` keeps each

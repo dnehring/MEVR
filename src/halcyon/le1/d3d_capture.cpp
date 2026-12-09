@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <intrin.h>   // [MEVR] _ReturnAddress (MevrForeignContext's log line)
 #include <mutex>
 #include <string>
 #include <vector>
@@ -414,6 +415,35 @@ std::string AddrLabel(void* p)
     }
 
     return HexPointer(p);
+}
+
+// [MEVR] Only the game's immediate context is Halcyon's (as the sequels' d3d_capture.cpp): the context hooks patch the
+// immediate contexts' shared vtable and d3d11.dll's own functions, so every device in the process comes through them,
+// Virtual Desktop's runtime composing its eyes on its own device and thread among them (research/78 "Virtual Desktop's
+// draws taken for the game's", 2026-12-08). g_gameContext is known before the hooks go in; another context's calls go
+// straight to d3d11, untouched, each new one logged once (at most 8).
+bool MevrForeignContext(ID3D11DeviceContext* ctx, void* caller) noexcept
+{
+    if (g_gameContext == nullptr || ctx == nullptr || ctx == g_gameContext) return false;
+    static std::atomic<ID3D11DeviceContext*> s_seen[8] = {};
+    for (auto& seen : s_seen)
+    {
+        ID3D11DeviceContext* expected = seen.load(std::memory_order_relaxed);
+        if (expected == ctx) return true;
+        if (expected != nullptr) continue;
+        if (!seen.compare_exchange_strong(expected, ctx)) { if (expected == ctx) return true; continue; }
+        try
+        {
+            LogLine("[MEVR-CTX] calls on another device context than the game's: " + HexPointer(ctx) + " (the game's " +
+                    HexPointer(g_gameContext) + "), thread " + std::to_string(GetCurrentThreadId()) + ", from " +
+                    AddrLabel(caller) + ": passed straight to d3d11 (not the game's frame, its UI or the HUD panel)");
+        }
+        catch (...)
+        {
+        }
+        return true;
+    }
+    return true;
 }
 
 void LogD3DDrawStack(const char* kind) noexcept
@@ -3639,6 +3669,8 @@ DXGI_FORMAT g_mevrImmRtvFormat = DXGI_FORMAT_UNKNOWN;
 void STDMETHODCALLTYPE OMSetRenderTargetsHook(ID3D11DeviceContext* ctx, UINT num,
                                               ID3D11RenderTargetView* const* rtvs, ID3D11DepthStencilView* dsv) noexcept
 {
+    if (MevrForeignContext(ctx, _ReturnAddress()))   // [MEVR]
+    { if (g_originalOMSetRenderTargets != nullptr) g_originalOMSetRenderTargets(ctx, num, rtvs, dsv); return; }
     const bool mevrImmediate = ctx != nullptr && ctx == g_gameContext;   // [MEVR]
     if (mevrImmediate) g_mevrImmRtvKnown = false;                         // [MEVR] until read below
     g_boundDsv = dsv;
@@ -4700,6 +4732,8 @@ bool MevrHudPanelDraw(ID3D11DeviceContext* ctx, DrawThunk&& draw, bool textBatch
 void STDMETHODCALLTYPE ClearDepthStencilViewHook(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv,
                                                  UINT flags, FLOAT depthVal, UINT8 stencil) noexcept
 {
+    if (MevrForeignContext(ctx, _ReturnAddress()))   // [MEVR]
+    { if (g_originalClearDSV != nullptr) g_originalClearDSV(ctx, dsv, flags, depthVal, stencil); return; }
     MELEVR::MevrBridge::RecordClearDepthStencilView(ctx, dsv, flags, depthVal, stencil);   // [MEVR] draw recorder (research/37)
     DynResRtObserve(ctx, dsv);
 
@@ -5521,6 +5555,8 @@ inline void SfrNoteBackbufferDraw() noexcept
 void STDMETHODCALLTYPE DrawIndexedHook(ID3D11DeviceContext* context, UINT indexCount, UINT startIndexLocation,
                                        INT baseVertexLocation) noexcept
 {
+    if (MevrForeignContext(context, _ReturnAddress()))   // [MEVR]
+    { if (g_originalDrawIndexed != nullptr) g_originalDrawIndexed(context, indexCount, startIndexLocation, baseVertexLocation); return; }
     ++MELEVR::MevrBridge::g_perfDraws;          // [MEVR] frame-breakdown probe
     MELEVR::MevrBridge::RecordDrawIndexed(context, indexCount, startIndexLocation, baseVertexLocation);   // [MEVR] draw recorder (research/37)
     if (g_depthMapEnabled.load(std::memory_order_relaxed)) NoteDepthDraw(context);   // DIBR/relief: attribute + mid-scene live capture ([RELIEF M0.6])
@@ -5571,6 +5607,8 @@ void STDMETHODCALLTYPE DrawIndexedHook(ID3D11DeviceContext* context, UINT indexC
 
 void STDMETHODCALLTYPE DrawHook(ID3D11DeviceContext* context, UINT vertexCount, UINT startVertexLocation) noexcept
 {
+    if (MevrForeignContext(context, _ReturnAddress()))   // [MEVR]
+    { if (g_originalDraw != nullptr) g_originalDraw(context, vertexCount, startVertexLocation); return; }
     ++MELEVR::MevrBridge::g_perfDraws;          // [MEVR] frame-breakdown probe
     MELEVR::MevrBridge::RecordDraw(context, vertexCount, startVertexLocation);   // [MEVR] draw recorder (research/37)
     SfrNoteBackbufferDraw();                    // [ME2PORT v2] pass-0 snapshot dirty gate
@@ -5618,6 +5656,13 @@ void STDMETHODCALLTYPE DrawIndexedInstancedHook(ID3D11DeviceContext* context, UI
                                                 UINT instanceCount, UINT startIndexLocation,
                                                 INT baseVertexLocation, UINT startInstanceLocation) noexcept
 {
+    if (MevrForeignContext(context, _ReturnAddress()))   // [MEVR]
+    {
+        if (g_originalDrawIndexedInstanced != nullptr)
+            g_originalDrawIndexedInstanced(context, indexCountPerInstance, instanceCount, startIndexLocation, baseVertexLocation,
+                                           startInstanceLocation);
+        return;
+    }
     ++MELEVR::MevrBridge::g_perfDraws;          // [MEVR] frame-breakdown probe
     MELEVR::MevrBridge::RecordDrawIndexedInstanced(context, indexCountPerInstance, instanceCount, startIndexLocation,
                                                    baseVertexLocation, startInstanceLocation);   // [MEVR] draw recorder (research/37)
@@ -5670,6 +5715,12 @@ void STDMETHODCALLTYPE DrawInstancedHook(ID3D11DeviceContext* context, UINT vert
                                          UINT instanceCount, UINT startVertexLocation,
                                          UINT startInstanceLocation) noexcept
 {
+    if (MevrForeignContext(context, _ReturnAddress()))   // [MEVR]
+    {
+        if (g_originalDrawInstanced != nullptr)
+            g_originalDrawInstanced(context, vertexCountPerInstance, instanceCount, startVertexLocation, startInstanceLocation);
+        return;
+    }
     ++MELEVR::MevrBridge::g_perfDraws;          // [MEVR] frame-breakdown probe
     MELEVR::MevrBridge::RecordDrawInstanced(context, vertexCountPerInstance, instanceCount, startVertexLocation,
                                             startInstanceLocation);   // [MEVR] draw recorder (research/37)
@@ -5692,6 +5743,7 @@ void STDMETHODCALLTYPE DrawInstancedHook(ID3D11DeviceContext* context, UINT vert
 
 void STDMETHODCALLTYPE DrawAutoHook(ID3D11DeviceContext* context) noexcept
 {
+    if (MevrForeignContext(context, _ReturnAddress())) { if (g_originalDrawAuto != nullptr) g_originalDrawAuto(context); return; }   // [MEVR]
     MELEVR::MevrBridge::RecordDrawAuto(context);   // [MEVR] draw recorder (research/37)
     DrawAutoFn original = g_originalDrawAuto;
     if (original != nullptr) original(context);
@@ -5700,6 +5752,8 @@ void STDMETHODCALLTYPE DrawAutoHook(ID3D11DeviceContext* context) noexcept
 HRESULT STDMETHODCALLTYPE MapHook(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource,
                                   D3D11_MAP mapType, UINT mapFlags, D3D11_MAPPED_SUBRESOURCE* mapped) noexcept
 {
+    if (MevrForeignContext(context, _ReturnAddress()))   // [MEVR]
+        return g_originalMap != nullptr ? g_originalMap(context, resource, subresource, mapType, mapFlags, mapped) : E_FAIL;
     MapFn original = g_originalMap;
     if (original == nullptr) return E_FAIL;
     const HRESULT hr = original(context, resource, subresource, mapType, mapFlags, mapped);
@@ -5732,6 +5786,8 @@ HRESULT STDMETHODCALLTYPE MapHook(ID3D11DeviceContext* context, ID3D11Resource* 
 
 void STDMETHODCALLTYPE UnmapHook(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource) noexcept
 {
+    if (MevrForeignContext(context, _ReturnAddress()))   // [MEVR]
+    { if (g_originalUnmap != nullptr) g_originalUnmap(context, resource, subresource); return; }
     // [REFLFIX] last chance before the staged bytes reach the GPU: rewrite the mirror camera.
     if (subresource == 0 && resource != nullptr)
     {
@@ -5749,6 +5805,8 @@ void STDMETHODCALLTYPE UnmapHook(ID3D11DeviceContext* context, ID3D11Resource* r
 void STDMETHODCALLTYPE VSSetConstantBuffersHook(ID3D11DeviceContext* context, UINT startSlot, UINT numBuffers,
                                                 ID3D11Buffer* const* buffers) noexcept
 {
+    if (MevrForeignContext(context, _ReturnAddress()))   // [MEVR]
+    { if (g_originalVSSetConstantBuffers != nullptr) g_originalVSSetConstantBuffers(context, startSlot, numBuffers, buffers); return; }
     VSSetConstantBuffersFn original = g_originalVSSetConstantBuffers;
     if (original != nullptr) original(context, startSlot, numBuffers, buffers);
 }
@@ -5757,6 +5815,12 @@ void STDMETHODCALLTYPE UpdateSubresourceHook(ID3D11DeviceContext* context, ID3D1
                                              UINT dstSubresource, const D3D11_BOX* dstBox,
                                              const void* srcData, UINT srcRowPitch, UINT srcDepthPitch) noexcept
 {
+    if (MevrForeignContext(context, _ReturnAddress()))   // [MEVR]
+    {
+        if (g_originalUpdateSubresource != nullptr)
+            g_originalUpdateSubresource(context, dstResource, dstSubresource, dstBox, srcData, srcRowPitch, srcDepthPitch);
+        return;
+    }
     MELEVR::MevrBridge::RecordUpdateSubresource(context, dstResource, dstSubresource, dstBox, srcData, srcRowPitch,
                                                 srcDepthPitch);   // [MEVR] draw recorder (research/37)
     // [REFLFIX] cover the UpdateSubresource write path for 96-byte camera CBs too.
@@ -5901,6 +5965,8 @@ void STDMETHODCALLTYPE DeferredUpdateSubresourceHook(ID3D11DeviceContext* contex
 void STDMETHODCALLTYPE ExecuteCommandListHook(ID3D11DeviceContext* context, ID3D11CommandList* commandList,
                                               BOOL restoreContextState) noexcept
 {
+    if (MevrForeignContext(context, _ReturnAddress()))   // [MEVR]
+    { if (g_originalExecuteCommandList != nullptr) g_originalExecuteCommandList(context, commandList, restoreContextState); return; }
     ExecuteCommandListFn original = g_originalExecuteCommandList;
     if (original != nullptr) original(context, commandList, restoreContextState);
 }

@@ -93,3 +93,6 @@
 
 ## 2026-12-06
 * **Create**: [The owner's decisions](owner-decisions/index.md) and [How work is done on this project](working-rules/index.md), distilled from the coding agent's private memory (about 60 notes kept since 2026-10-07) so the rules and their reasons can be shared: each decision or working rule with its dates, the reason, how to apply it and links to where it is built; rules already written elsewhere get a line and a link.
+
+## 2026-12-08
+* **Create**: [The d3d11 context hooks hear every device in the process, Virtual Desktop's compositor among them](gotchas/d3d11-hooks-hear-every-device.md), after the owner's third broken ME2 session on Virtual Desktop that day (eyes differing, a frozen picture, a heap-corruption crash; research/78).
