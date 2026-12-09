@@ -1232,7 +1232,8 @@ turning; snapshots and probes), never worn.
   eye a frame while walking and turning. Any ghosting or smear behind the gun or at each eye's outer third, and is it as sharp
   as DLSS on rendered stereo? Then the same at 120 Hz (SteamVR's PS VR2 refresh setting, yours to change).
   2026-12-08, the owner on the PS VR2: each eye's edges flicker, the middle is steady, less clear than expected (research/78
-  "Open on mode 5"). Then on Quest 3 through Virtual Desktop: verdict pending.
+  "Open on mode 5"). Then on Quest 3 through Virtual Desktop: broken, each eye a different frame and the view frozen
+  (research/78 "Broken on Quest 3 through Virtual Desktop"); Hybrid set back to off. Recheck there only after its fix.
 - [ ] Comfort: walk, turn and lean past cover in Freedom's Progress for a few minutes. Does either eye swim, shimmer at its outer
   third (filled from that eye's previous frame), or flicker as the eyes alternate?
 - [ ] The near layer's edge about 1.1 m ahead on the floor, and the gun's glow and muzzle flash (warped at the depth behind them).

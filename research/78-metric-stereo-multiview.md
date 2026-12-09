@@ -140,6 +140,26 @@ ME3 has the same caller and the same fix; it is built but not yet seen in the ga
   DLSS Quality's input (3488 x 1960) is about the eye image's size, against the owner's usual 5232 x 2944 render (2.4 times
   the pixels). Next: the debug view and a flicker map at one pose (head still; snapshots of both frame parities, their
   difference by region), then the fix that map ranks **[verify]**.
+  Why the outer edge: the PS VR2's eyes are lopsided and parallel (left eye 61.5 degrees out, 43.4 in; the right mirrored), so
+  the outer 32% of each eye's width is outside the other eye's view and comes from history on every warped frame.
+- **Broken on Quest 3 through Virtual Desktop (2026-12-08, the owner, 735561c7, DLSS Quality with Hybrid): each eye showed a
+  different frame and the view froze ("I can't even look around"), strong enough to need a pause.** The same build was
+  usable on the PS VR2 through SteamVR the same evening; mode 4 failed on Virtual Desktop too (2026-12-05, flat flashes,
+  above). What the logs and one snapshot (21:02:28, during the session) show:
+  - The game ran normally: 90 Hz (`XR_FB_display_refresh_rate`, runtime `VirtualDesktopXR`), presents 178-180 per 2 s, 180 of
+    180 frames warped, all with history; DLSS 3488 x 1960 to 5232 x 2944; eye images 2688 x 1512.
+  - The submitted pair was right: both eyes the same moment with correct parallax, both declared at the symmetric window
+    (-54, 54, 57.1, -57.1 degrees; Virtual Desktop's own views are -54/40 and -40/54 horizontally, 44 up, 55 down).
+  - The depth layer was submitted (DLSS takes its full Submit path): `XR_KHR_composition_layer_depth` on, a 2688 x 1512
+    two-slice depth swapchain; SteamVR ignores it, Virtual Desktop may use it.
+  - Virtual Desktop refused three of our swapchains at 20:59:47-52 with XrResult -2 (`XR_ERROR_RUNTIME_FAILURE`, not
+    `LIMIT_REACHED`): the interaction label, a sight, the main menu; 8 of ours and 3 of Halcyon's live.
+  - Not video memory: 10.9 of 24.5 GB used afterwards.
+  So the break is most likely between the submitted frames and Virtual Desktop's compositor: the depth layer on hybrid
+  frames, or the swapchain refusals. Next, with no headset: diff what a hybrid frame and a rendered-stereo frame hand to
+  `xrEndFrame` (layers, depth info, swapchain indices) and log any `xrEndFrame` result other than success **[verify]**. Until
+  that is found, the hybrid falls back to rendered stereo on `VirtualDesktopXR` or stays out of the release. The owner's
+  ME2 settings went back to `alternateFrameWarp = 0` (DLSS Full eye kept).
 - **Lights' flares.** Gone under mode 5 at Freedom's Progress, with DLSS ("AFW with DLSS" below); likely the alternating view state's occlusion queries **[verify]**.
 - **The menu: fixed the same evening.** **Display → Experimental Hybrid Stereo** writes mode 5 now (it wrote 4), and reads 4 as on.
 
