@@ -665,6 +665,10 @@ Each: what sets the pace, what DLSS gives, what to do. Measured on the 4090 unle
 6. **Fights without DLSS**: research/125 7d's draw bursts (eye renders with occlusion gone, 4-9 ms each, on ME2 and ME3) grow
    with the GPU's lag, which is when the second eye borrows. The same A/B in a fight (ME2's warehouse, ME3's Dagger) says
    whether the rule should hold whenever the GPU lags rather than only under DLSS (research/125 7d item 4, candidate 4).
+   **Run 2026-12-09:** not the bursts' cause on either game (a fight borrows 6-14 answers a frame, not DLSS's ~100). ME2: no
+   difference. ME3: its own answers cut the median render thread 5.80 -> 4.89 ms and the median draws 3,248 -> 2,590, past
+   the spread, with the bursts unchanged. So ME3 may want `umbraShareResults = 0; flushFirstEye = 1` always, not only under
+   DLSS; before that default: the same A/B at a calm spot and under DLSS on ME3, and the owner's yes.
 
 ## What MEVR already buys with One Draw
 

@@ -527,6 +527,16 @@ frames' stacks (`spike-stacks.txt`): the scene render +1.85 ms, Umbra's resolve 
    the draws doubled; a fight's GPU lag makes the same reads unready, which fits ME2's bursts growing with the lag and ME3's
    second eye bursting first. Check: the fight A/B `umbraShareResults=1` against `umbraShareResults=0;flushFirstEye=1` (and the
    levers line's `answered visible instead of hidden`).
+   **Refuted, 2026-12-09** (the fake headset, `psvr2` profile, the installed players' build 58c7226f, DLSS off, three rounds
+   of 20 s alternated under perf-matrix's head turn): in a fight the second eye borrows only 6-14 answers a frame (5-12 raised),
+   against about 100 under DLSS, and the bursts stay. ME2 at the owner's Freedom's Progress autosave, god on (session
+   `20261209-083751-158-LE2-fight-le2`): borrowing 9.39% over budget [9.00..10.00], draws p90 6,679 [5,699..6,979]; own answers
+   11.15% [8.87..11.19], 6,056 [5,473..6,405]: no difference past the spread. ME3 at Firebase Dagger (`me3-combat.ps1`,
+   `20261209-084419-678-LE3-fight-le3`): draws p90 7,002 [6,938..7,008] against 6,982 [6,982..7,010], the bursts' ceiling
+   unchanged; but with its own answers ME3's median render thread fell 5.80 [5.48..5.83] -> 4.89 [4.79..5.20] ms, its median
+   draws 3,248 -> 2,590 and its GPU median 4.40 -> 3.95 ms (a lever for ME3's default, research/78 "Umbra under DLSS" step 6).
+   This test bed's ME3 fight runs only 0.5-0.9% late (the PS VR2's 53-61%), so it reaches the bursts but not their lateness.
+   Candidates 1 and 2 stand.
 
 **5. Strategies** (what each would do for a burst; the first is built since, section 7e):
 - **Hold-over visibility** (the direct cure): when an eye render's Umbra resolve hides nothing (or its visible count jumps
