@@ -2,11 +2,13 @@
 #include "core/d3d11/Blit.hpp"
 
 #include "core/Log.hpp"
+#include "core/d3d11/VideoMemory.hpp"
 
 #include <d3dcompiler.h>
 
 #include <algorithm>
 #include <cstring>
+#include <format>
 
 namespace mevr::d3d11 {
 namespace {
@@ -175,6 +177,8 @@ bool Blit::EnsureCopy(ID3D11Texture2D* source) {
     if (FAILED(device_->CreateTexture2D(&copyDesc, nullptr, &copy_)) ||
         FAILED(device_->CreateShaderResourceView(copy_.Get(), nullptr, &copySrv_))) {
         log::Error("blit: copy texture {}x{} {} failed", desc.Width, desc.Height, FormatName(desc.Format));
+        video_memory::Failed(device_.Get(), std::format("blit: copy texture {}x{} {}", desc.Width, desc.Height,
+                                                FormatName(desc.Format)));   // research/78: ME2's heap corruption 11 ms after
         copy_.Reset();
         return false;
     }

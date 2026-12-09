@@ -12988,6 +12988,8 @@ int RunScreenMatrixTests();
 int RunDepthLayerTests();
 // tests/FlareWindowTests.cpp: lens flares in life-size stereo's mode 2 (research/30 section 9.6).
 int RunFlareWindowTests();
+// tests/VideoMemoryTests.cpp: the `video memory:` lines, a reading and a 10 s window (core/d3d11/VideoMemory, research/78).
+int RunVideoMemoryTests();
 // tests/OtherEyeWedgeTests.cpp: one Draw's blind wedge, an occlusion box only the replayed eye sees (research/37).
 int RunOtherEyeWedgeTests();
 // tests/HeldVisibilityTests.cpp: an eye render's flood of new Umbra instances cut to what it held (research/125 7d).
@@ -13291,6 +13293,7 @@ int main() {
     gFailures += RunScreenMatrixTests();
     gFailures += RunDepthLayerTests();
     gFailures += RunFlareWindowTests();
+    gFailures += RunVideoMemoryTests();
     gFailures += RunOtherEyeWedgeTests();
     gFailures += RunHeldVisibilityTests();
     gFailures += RunConversationWorldTests();

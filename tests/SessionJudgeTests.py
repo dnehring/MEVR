@@ -102,6 +102,11 @@ BAD = [
     # Jacob on Lazarus (lane POSE1): the facing set at once at a cut, and the people's blend stopped.
     line(84, "conversation world: audit: pose-jump: Jacob yaw 74 deg in one tick of 31 ms (entry 3, 0.02 s into it, shot 4) (at 12.3 s)"),
     line(85, "conversation world: pose blend: conversation 2: Jacob: 3 pops (none), blended in 0 of 10 poses; the stage stopped (an access violation)"),
+    # ME2 with DLSS on, the card's memory full (research/78, 2026-12-08: heap corruption 11 ms after a failed texture).
+    line(86, "video memory: over budget: local 21.0 GB used of a 20.5 GB budget (102%), shared 0.6 GB of 16.0 GB: Windows moves "
+         "this process's resources out of the card's memory, and new textures may fail", 'warn'),
+    line(87, "video memory: blit: copy texture 3488x1960 R8G8B8A8_UNORM failed: local 21.0 GB used of a 20.5 GB budget (102%), "
+         "shared 0.6 GB of 16.0 GB; the device is not removed", 'error'),
 ]
 
 # A quiet stretch: the same modules saying the good things, and the excused look-alikes.
@@ -168,7 +173,7 @@ BAD_RULES = ["armik-third-person-on-foot", "armik-anchor-flapping", "traversal-r
              "swapchain-refused", "first-chance-av-ours", "vr-cover-never-covered", "posture-flip-flop", "frame-rate-low",
              "crash-report", "engine-free-corrupt-pointer", "reflect-field-misfit", "traversal-scene-blocked-matinee",
              "holster-not-taken", "traversal-step-failed", "stereo-flat", "float-swap-chain", "float-swap-chain-resize",
-             "scene-pose-jump", "scene-pose-blend-stopped"]
+             "scene-pose-jump", "scene-pose-blend-stopped", "video-memory-over-budget", "video-memory-creation-failed"]
 QUIET_RULES = [r for r in BAD_RULES if r != "frame-rate-low"] + ["frame-rate-low"]
 
 root = tempfile.mkdtemp(prefix=f"mevr-tests-{os.getpid()}-")

@@ -211,6 +211,10 @@ ME3 has the same caller and the same fix; it is built but not yet seen in the ga
     of the views). The DLSS-off session (21:22, 8 min, the same switches) never failed a copy. Note too: with DLSS on, the eye
     images sent to the headset are 2688 x 1512, while DLSS's output and the DLSS-off eyes are 5232 x 2944; DLSS's large output
     is downsampled at the eye copy.
+  - **To settle the video memory guess** the mod now logs it (`core/d3d11/VideoMemory`, docs/systems/performance.md "Video
+    memory in the log"): Windows' budget and this process's use every 10 s, a warning the first time it goes over, and the
+    reading at any failed blit texture, depth copy or DLSS session. The next such crash says whether the card was full; the
+    session judge flags both lines **[verify]** at the next DLSS session on Virtual Desktop.
 - **Lights' flares.** Gone under mode 5 at Freedom's Progress, with DLSS ("AFW with DLSS" below); likely the alternating view state's occlusion queries **[verify]**.
 - **The menu: fixed the same evening.** **Display → Experimental Hybrid Stereo** writes mode 5 now (it wrote 4), and reads 4 as on.
 

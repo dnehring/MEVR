@@ -13,6 +13,7 @@
 
 #include "core/Log.hpp"
 #include "core/PngFile.hpp"
+#include "core/d3d11/VideoMemory.hpp"
 #include "core/vr/DepthLayer.hpp"
 #include "core/vr/ImageConvert.hpp"
 #include "core/vr/SettingsFile.hpp"
@@ -334,6 +335,7 @@ bool EnsureCopy(ID3D11Device* device, Copy& c, D3D11_TEXTURE2D_DESC const& sourc
     d.Usage = D3D11_USAGE_DEFAULT;
     d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     if (FAILED(device->CreateTexture2D(&d, nullptr, &c.texture))) {
+        mevr::d3d11::video_memory::Failed(device, std::format("depth layer: depth copy {}x{}", d.Width, d.Height));
         c = {};
         return false;
     }
@@ -780,6 +782,7 @@ bool Stage(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* source
         d.Format = stagingFormat;
     }
     if (FAILED(device->CreateTexture2D(&d, nullptr, &out.texture))) {
+        mevr::d3d11::video_memory::Failed(device, std::format("depth layer: staging copy {}x{}", d.Width, d.Height));
         out = {};
         return false;
     }
@@ -1834,6 +1837,7 @@ ID3D11Texture2D* AlternateEyeSr(ID3D11DeviceContext* ctx, void* session, std::ui
         gSr.reset();
         gDlssFailed = true;
         log::Warn("stereo DLSS: alternate frame warping: off for this session: {}", error.what());
+        mevr::d3d11::video_memory::Failed(nullptr, "stereo DLSS (alternate frame warping)");
         return reject("sr-exception");
     }
 }
@@ -2034,6 +2038,7 @@ bool StereoDlssPair(const DepthLayerFrame& frame, ID3D11Texture2D* output[2]) no
         gSr.reset();
         gDlssFailed = true;
         log::Warn("stereo DLSS: using spatial eye copies for this session: {}", error.what());
+        mevr::d3d11::video_memory::Failed(nullptr, "stereo DLSS");
         return false;
     }
 }

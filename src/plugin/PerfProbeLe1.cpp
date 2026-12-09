@@ -19,6 +19,7 @@
 #include "plugin/Voice.hpp"
 
 #include "core/Log.hpp"
+#include "core/d3d11/VideoMemory.hpp"
 #include "core/vr/FrameProbe.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "halcyon/le1/mevr_bridge.h"
@@ -83,6 +84,7 @@ void PerfPresentEnd(ID3D11DeviceContext* context) noexcept {
     mevr::host::quest_pacing::PresentEnd();
     mevr::host::perf::Mark(mevr::vr::frame_probe::kEnd, context);
     mevr::host::render_levers::OnPresentEnd(context);
+    mevr::d3d11::video_memory::Frame(context);   // the `video memory:` lines, as the sequels' (research/78)
 #if defined(MEVR_WITH_MAIN_MENU)
     mevr::host::main_menu::OnPresent();  // every Present, VR frame or not: an open menu nobody can see is closed
 #endif

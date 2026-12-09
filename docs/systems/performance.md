@@ -153,6 +153,15 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   `tools/perf-ab.ps1 -Key <key> -Values a,b` alternates one and captures each; `tools/eye-diff.ps1` compares one
   frame's two eyes call by call (run it first: it says whether the replay's substitution covers the eye's constants).
   There is no depth pre-pass to skip: `0x76C1D0` is the base pass (research/32).
+- **Video memory in the log** (`core/d3d11/VideoMemory`, all three games, 2026-12-08; research/78 "The second of them
+  crashed": ME2 died of heap corruption 11 ms after the mod failed to make a plain 27 MB texture with DLSS on, and no line said
+  whether the card was full). Windows' own figures for this process (`IDXGIAdapter3::QueryVideoMemoryInfo`, read every 250 ms
+  from the renderer's Present through the perf seam): `video memory: <GPU>, N GB dedicated; this process may use B of it now`
+  once; `video memory: local A used of a B budget (P%), shared ...; over the last N readings: peak, least headroom` every
+  10 s (the budget is what is left after every other program on the GPU, the headset's streamer included; negative headroom
+  means over it); `video memory: over budget: ...` (warn) the first time a 10 s window goes over; `video memory: <what>
+  failed: <reading>; the device ...` (error) when a blit's copy texture, a depth-layer copy or the DLSS session could not be
+  made. The session judge flags the last two (`video-memory-over-budget`, `video-memory-creation-failed`).
 
 ## The sequels' frame at their heavy places
 

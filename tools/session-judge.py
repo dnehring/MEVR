@@ -115,6 +115,17 @@ RULES = [
          why="the game resized its swap chain to R16G16B16A16_FLOAT (its HDR question answered HDR: [Colour] hdrDisplay = 0, "
              "or an output the hook missed): the float frame, where the first eye comes from the game's own target "
              "([MEVR-STEREO] float frame lines) and the UI goes into the eyes (gotchas/me2-float-swap-chain)"),
+    dict(id="video-memory-over-budget", severity="warn",
+         pattern=r"^video memory: over budget: (local [\d.]+ GB used of a [\d.]+ GB budget)",
+         detail=lambda m: m.group(1),
+         why="the process held more of the card's memory than Windows' budget for it: Windows moves its resources out of the "
+             "card (stutter) and new textures may fail (core/d3d11/VideoMemory; research/78: ME2's heap corruption 11 ms after "
+             "a failed texture with DLSS on)"),
+    dict(id="video-memory-creation-failed", severity="bad",
+         pattern=r"^video memory: (.+?) failed: (local [\d.]+ GB used of a [\d.]+ GB budget \(\d+%\)|no reading)",
+         detail=lambda m: f"{m.group(1)}: {m.group(2)}",
+         why="a texture or the DLSS session could not be made; the reading says whether the card's memory was full. ME2 crashed "
+             "with heap corruption 11 ms after one (research/78, 2026-12-08)"),
     dict(id="traversal-refused-at-slot", severity="warn",
          pattern=r"^traversal: next to (\S+ slot \d+) \(vault over to (\S+ slot \d+)\): the pawn ([\d.]+) m from the slot, facing "
                  r"(\d+) deg off its direction \(dot (-?[\d.]+)\); the game refuses it",

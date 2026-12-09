@@ -26,6 +26,7 @@
 #include "core/DevChannels.hpp"
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
+#include "core/d3d11/VideoMemory.hpp"
 #include "core/vr/ActionCamera.hpp"
 #include "core/vr/CombatStance.hpp"
 #include "core/vr/ConversationWorld.hpp"
@@ -450,6 +451,7 @@ void PerfPresentBegin(ID3D11DeviceContext* context) noexcept {
 void PerfPresentEnd(ID3D11DeviceContext* context) noexcept {
     mevr::host::quest_pacing::PresentEnd();
     mevr::host::perf::SeamPresentEnd(context);
+    mevr::d3d11::video_memory::Frame(context);   // the `video memory:` lines (research/78: ME2's crash after a failed texture)
 }
 
 // Frame pacing (plugin/QuestPacing, ME1's module; MevrSeams group 7, T10). The sequels' auto for the early wait is ME1's since

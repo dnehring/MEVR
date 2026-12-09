@@ -406,6 +406,8 @@ set(MEVR_MOD_SOURCES
     src/core/Hotkey.hpp
     src/core/d3d11/Blit.cpp
     src/core/d3d11/Blit.hpp
+    src/core/d3d11/VideoMemory.cpp   # the `video memory:` lines (research/78), as everywhere Blit.cpp is
+    src/core/d3d11/VideoMemory.hpp
     src/core/ik/ArmLength.cpp
     src/core/ik/BodyScale.cpp
     src/core/ik/ArmLength.hpp
@@ -1137,6 +1139,7 @@ set(MEVR_HALCYON_HOST_SOURCES
     src/plugin/DepthLayer.cpp src/plugin/TemporalGuides.cpp
     src/plugin/DepthLayer.hpp
     src/plugin/DepthCapture.hpp
+    src/core/d3d11/VideoMemory.cpp src/core/d3d11/VideoMemory.hpp   # the `video memory:` lines (research/78)
     src/plugin/DepthCaptureLe1.cpp
     src/core/vr/DepthLayer.cpp
     src/core/vr/DepthLayer.hpp
@@ -1388,6 +1391,7 @@ function(mevr_add_plugin game)
             # The game's float swap chain drawn into the eye images (plugin/EyeCopy over core/d3d11/Blit), and ME1's colour
             # correction in that copy (plugin/Colour, core/vr/Colour; research/le2-picture.md).
             src/plugin/EyeCopy.cpp src/plugin/EyeCopy.hpp src/core/d3d11/Blit.cpp src/core/d3d11/Blit.hpp
+            src/core/d3d11/VideoMemory.cpp src/core/d3d11/VideoMemory.hpp   # the `video memory:` lines (research/78)
             src/plugin/Colour.cpp src/plugin/Colour.hpp src/core/vr/Colour.cpp src/core/vr/Colour.hpp
             # ME1's eye upscale in that copy (plugin/Upscale, core/vr/Upscale: FSR 1; research/27 "One eye-image pipeline").
             src/plugin/Upscale.cpp src/plugin/Upscale.hpp src/core/vr/Upscale.cpp src/core/vr/Upscale.hpp
@@ -1483,6 +1487,7 @@ function(mevr_add_plugin game)
             src/core/vr/CombatStance.cpp   # the constant eye (MevrSeams::ConstantFpEye, research/38 B)
             src/core/vr/AimRay.cpp src/core/vr/HostView.cpp src/core/vr/ImageConvert.cpp src/core/vr/LayerComposite.cpp
             src/core/vr/PoseRecording.cpp src/core/vr/Colour.cpp src/core/d3d11/Blit.cpp src/core/PngFile.cpp
+            src/core/d3d11/VideoMemory.cpp src/core/d3d11/VideoMemory.hpp   # the `video memory:` lines (research/78)
             src/core/Hotkey.cpp src/core/vr/TestRequest.cpp
             src/plugin/MenusLe2.cpp src/plugin/MenusLe2.hpp src/plugin/WorldPanels.cpp src/plugin/WorldPanels.hpp
             src/plugin/SequelCinema.cpp src/plugin/SequelCinema.hpp
@@ -1747,7 +1752,7 @@ if (MEVR_BUILD_TESTS)
     target_compile_options(mevr-call-scope-tests PRIVATE /W4 /WX /utf-8 /EHsc)
     add_test(NAME mevr-call-scope COMMAND mevr-call-scope-tests)
     add_executable(mevr-eye-copy-warp-tests tests/EyeCopyWarpTests.cpp
-        src/plugin/EyeCopy.cpp src/core/d3d11/Blit.cpp src/core/vr/Colour.cpp
+        src/plugin/EyeCopy.cpp src/core/d3d11/Blit.cpp src/core/d3d11/VideoMemory.cpp src/core/vr/Colour.cpp
         src/plugin/Upscale.cpp src/core/vr/Upscale.cpp src/core/vr/TestRequest.cpp ${MEVR_FSR_EMBEDDED}
         src/core/Ini.cpp src/core/Log.cpp)
     target_include_directories(mevr-eye-copy-warp-tests PRIVATE src)
@@ -1912,6 +1917,8 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/DepthLayer.cpp
         tests/FlareWindowTests.cpp
         src/core/vr/FlareWindow.cpp
+        tests/VideoMemoryTests.cpp
+        src/core/d3d11/VideoMemory.cpp
         tests/OtherEyeWedgeTests.cpp
         tests/HeldVisibilityTests.cpp
         tests/ConversationWorldTests.cpp
