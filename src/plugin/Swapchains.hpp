@@ -50,6 +50,12 @@ void OnSessionCreated(XrSession session);
 // asked for.
 void AfterEndFrame(XrFrameEndInfo const& info);
 
+// The frame's layers in one line, or empty when the layer set is the last call's (research/78 "Broken on Quest 3 through
+// Virtual Desktop"): each layer's kind and flags, its swapchain (ours by name, Halcyon's numbered by first sight), image
+// rect and array slice, and each view's depth. Poses and quad sizes are left out, so it changes only with the layer set.
+// Present thread only (the test loop's xrEndFrame).
+std::string ChangedLayers(XrFrameEndInfo const& info);
+
 // {"ours": n, "halcyons": n, "refusals": n, "freed": n, "live": [{"name", "w", "h", "idleMs"}...]}.
 std::string StatusJson();
 

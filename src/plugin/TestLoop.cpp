@@ -1663,6 +1663,40 @@ XrResult XRAPI_CALL WrappedRelease(XrSwapchain swapchain, XrSwapchainImageReleas
     return result;
 }
 
+// research/78 "Broken on Quest 3 through Virtual Desktop": what each frame hands the runtime, logged when the layer set
+// changes, and every xrEndFrame result other than XR_SUCCESS. At most 8 lines a 10 s window; the rest are counted in the
+// next line. Present thread only.
+void LogFrameLayers(XrFrameEndInfo const& info, XrResult result) {
+    static std::uint64_t windowMs = 0;
+    static int logged = 0;
+    static unsigned quiet = 0;
+    static unsigned failures = 0;
+    std::uint64_t const now = GetTickCount64();
+    if (now - windowMs >= 10000) {
+        windowMs = now;
+        logged = 0;
+    }
+    std::string const changed = swapchains::ChangedLayers(info);
+    bool const failed = result != XR_SUCCESS;
+    failures += failed ? 1u : 0u;
+    if (changed.empty() && !failed) {
+        return;
+    }
+    if (logged >= 8) {
+        ++quiet;
+        return;
+    }
+    ++logged;
+    std::string const skipped = quiet != 0 ? std::format(" ({} lines not logged before this one)", quiet) : std::string();
+    quiet = 0;
+    if (failed) {
+        log::Warn("frame layers: xrEndFrame returned {} ({} so far this session){}{}", static_cast<int>(result), failures,
+            changed.empty() ? std::string() : ": " + changed, skipped);
+    } else {
+        log::Info("frame layers: {}{}", changed, skipped);
+    }
+}
+
 XrResult XRAPI_CALL WrappedEndFrame(XrSession session, XrFrameEndInfo const* info) {
     if (info != nullptr && OnPresentThread()) {
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
@@ -1680,6 +1714,7 @@ XrResult XRAPI_CALL WrappedEndFrame(XrSession session, XrFrameEndInfo const* inf
     XrResult const result = gRealEndFrame(session, info);
     if (info != nullptr && OnPresentThread()) {
         swapchains::AfterEndFrame(*info);  // which of ours were shown; room for refused creates (plugin/Swapchains)
+        LogFrameLayers(*info, result);
     }
     return result;
 }

@@ -33,7 +33,12 @@ was ever freed, and nothing refused ever asked again.
 The log: `swapchains: <name> WxH refused (XrResult -10, XR_ERROR_LIMIT_REACHED ...)` names every swapchain of ours that
 is live and how long ago each was shown; `swapchains: freed ...` says what made room. A snapshot's JSON has
 `"swapchains"` (ours, Halcyon's seen, refusals, frees, each live one's idle time). Before 2026-11-06 the line was the
-owner's own: `<module>: ... swapchain ... failed (XrResult -10)`.
+owner's own: `<module>: ... swapchain ... failed (XrResult -10)`. `frame layers: ...` (since 2026-12-08) lists what each
+frame hands the runtime whenever the layer set changes, and every `xrEndFrame` result other than success.
+
+Not this gotcha: Virtual Desktop answering every create with XrResult -2 (`XR_ERROR_RUNTIME_FAILURE`) once its LibOVR
+backend is in `ovrError_RuntimeException` (-7000 in `C:\ProgramData\Virtual Desktop\OpenXR.log`): its session broke and
+the headset froze; it allows 40+ swapchains (research/78 "Broken on Quest 3 through Virtual Desktop").
 
 # Fix in place
 

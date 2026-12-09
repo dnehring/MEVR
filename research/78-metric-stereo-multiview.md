@@ -160,6 +160,23 @@ ME3 has the same caller and the same fix; it is built but not yet seen in the ga
   `xrEndFrame` (layers, depth info, swapchain indices) and log any `xrEndFrame` result other than success **[verify]**. Until
   that is found, the hybrid falls back to rendered stereo on `VirtualDesktopXR` or stays out of the release. The owner's
   ME2 settings went back to `alternateFrameWarp = 0` (DLSS Full eye kept).
+  - **Not the hybrid (same evening, 21:06, Hybrid off, DLSS Quality kept): the same freeze and mismatched eyes**, about 5 s
+    into gameplay. Virtual Desktop's own runtime log (`C:\ProgramData\Virtual Desktop\OpenXR.log`, rewritten at every app's
+    start) names the failure: from 21:07:02 every `xrCreateSwapchain` failed in `ovr_CreateTextureSwapChainDX` with
+    ovrResult -7000 (LibOVR's `ovrError_RuntimeException`, which LibOVR clears only by shutting down), returned as
+    `XR_ERROR_RUNTIME_FAILURE`; no `xrEndFrame` failure was logged. Its only earlier texture-array swapchain was our depth
+    swapchain (21:06:57, at gameplay's start). In both sessions the session broke 3-5 s into gameplay, the depth layer
+    submitted all along (the first session's refusals came at 20:59:47, before the game's GUI mode 7).
+  - **Not a swapchain limit, not depth alone** (`tools/swapchain-probe`, the game closed, the Quest on Virtual Desktop): 40
+    swapchains of 64, 256, 1024 and 2048 squared each, no refusal; Virtual Desktop reports `max layers 16`. The probe's new
+    `frames` mode sent mod-shaped frames for 12 s each (two 2688 x 1512 eye swapchains; the D32 two-slice depth swapchain on
+    each view, depth 0..1, near 0.1 m, far 10000 m; the runtime's views or one symmetric window): 1068 frames each, every
+    `xrEndFrame` a success, the session healthy throughout.
+  - So something else in the game's frames trips it. The host now logs what each frame hands the runtime when the layer
+    set changes (`frame layers: ...`: each layer, ours by name, Halcyon's numbered, rects, slices, each view's depth; at most
+    8 lines a 10 s window) and every `xrEndFrame` result other than `XR_SUCCESS`; with Virtual Desktop's log beside it, the
+    next failure shows the layer set it broke on **[verify]**. The owner's ME2 went to DLSS off as well (`dlssSr = 0`,
+    `RenderW`/`RenderH` back to 5232 x 2944), which also takes the depth layer out.
 - **Lights' flares.** Gone under mode 5 at Freedom's Progress, with DLSS ("AFW with DLSS" below); likely the alternating view state's occlusion queries **[verify]**.
 - **The menu: fixed the same evening.** **Display → Experimental Hybrid Stereo** writes mode 5 now (it wrote 4), and reads 4 as on.
 

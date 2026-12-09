@@ -6,6 +6,14 @@
 //
 //   mevr-swapchain-probe [cap]   (default 200)
 //
+//   mevr-swapchain-probe frames [seconds] [depth|nodepth] [views|window]   (default 12 depth views)
+//
+// `frames` (research/78 "Broken on Quest 3 through Virtual Desktop"): a session that submits frames shaped like the ME2
+// host's: two 2688x1512 eye swapchains (Halcyon's full-size eyes) and, with `depth`, the depth layer's D32 two-slice
+// swapchain chained to each view (XR_KHR_composition_layer_depth: depth 0..1, near 0.1 m, far 10000 m). `window` declares
+// one symmetric field of view for both eyes (the widest of the runtime's angles), as the host's mode 1 does; `views` the
+// runtime's own. Every second a 64x64 swapchain is made and destroyed: a refusal says the runtime's session broke, and when.
+//
 // It starts a session like any VR app: run it with the game closed (on the fake headset, tools/fake-headset.ps1 -On).
 
 #define XR_USE_GRAPHICS_API_D3D11
@@ -23,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace {
@@ -83,15 +92,248 @@ int Fill(XrInstance instance, XrSession session, std::int64_t format, std::uint3
     return count;
 }
 
+struct Chain {
+    XrSwapchain handle = XR_NULL_HANDLE;
+    std::vector<ID3D11Texture2D*> images;
+};
+
+bool MakeChain(XrInstance instance, XrSession session, std::int64_t format, std::uint32_t arraySize, XrSwapchainUsageFlags usage,
+    char const* what, Chain& chain) {
+    XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+    info.usageFlags = usage;
+    info.format = format;
+    info.sampleCount = 1;
+    info.width = 2688;
+    info.height = 1512;
+    info.faceCount = 1;
+    info.arraySize = arraySize;
+    info.mipCount = 1;
+    XrResult const r = xrCreateSwapchain(session, &info, &chain.handle);
+    if (XR_FAILED(r)) {
+        std::printf("  %s swapchain refused (%s)\n", what, ResultName(instance, r));
+        return false;
+    }
+    std::uint32_t count = 0;
+    xrEnumerateSwapchainImages(chain.handle, 0, &count, nullptr);
+    std::vector<XrSwapchainImageD3D11KHR> images(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
+    xrEnumerateSwapchainImages(chain.handle, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data()));
+    for (auto const& image : images) {
+        chain.images.push_back(image.texture);
+    }
+    return true;
+}
+
+std::uint32_t Acquire(XrSwapchain chain) {
+    std::uint32_t index = 0;
+    XrSwapchainImageAcquireInfo acquire{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    xrAcquireSwapchainImage(chain, &acquire, &index);
+    XrSwapchainImageWaitInfo wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wait.timeout = XR_INFINITE_DURATION;
+    xrWaitSwapchainImage(chain, &wait);
+    return index;
+}
+
+void Release(XrSwapchain chain) {
+    XrSwapchainImageReleaseInfo release{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    xrReleaseSwapchainImage(chain, &release);
+}
+
+double Since(ULONGLONG start) {
+    return static_cast<double>(GetTickCount64() - start) / 1000.0;
+}
+
+int Frames(XrInstance instance, XrSession session, ID3D11Device* device, int seconds, bool depth, bool window) {
+    XrSessionState state = XR_SESSION_STATE_UNKNOWN;
+    auto poll = [&] {
+        XrEventDataBuffer event{XR_TYPE_EVENT_DATA_BUFFER};
+        while (xrPollEvent(instance, &event) == XR_SUCCESS) {
+            if (event.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
+                state = reinterpret_cast<XrEventDataSessionStateChanged const&>(event).state;
+            }
+            event = {XR_TYPE_EVENT_DATA_BUFFER};
+        }
+    };
+    ULONGLONG const readyBy = GetTickCount64() + 10000;
+    while (state != XR_SESSION_STATE_READY && GetTickCount64() < readyBy) {
+        poll();
+        Sleep(10);
+    }
+    if (state != XR_SESSION_STATE_READY) {
+        std::printf("  the session never became ready (state %d)\n", static_cast<int>(state));
+        return 1;
+    }
+    XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO};
+    begin.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+    XrResult r = xrBeginSession(session, &begin);
+    if (XR_FAILED(r)) {
+        std::printf("  xrBeginSession failed (%s)\n", ResultName(instance, r));
+        return 1;
+    }
+    XrReferenceSpaceCreateInfo spaceInfo{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+    spaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
+    spaceInfo.poseInReferenceSpace.orientation.w = 1.0f;
+    XrSpace space = XR_NULL_HANDLE;
+    xrCreateReferenceSpace(session, &spaceInfo, &space);
+
+    Chain eyes[2];
+    Chain depthChain;
+    for (Chain& eye : eyes) {
+        if (!MakeChain(instance, session, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, 1,
+                XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT, "eye", eye)) {
+            return 1;
+        }
+    }
+    if (depth && !MakeChain(instance, session, DXGI_FORMAT_D32_FLOAT, 2, XR_SWAPCHAIN_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, "depth",
+                     depthChain)) {
+        return 1;
+    }
+    ComPtr<ID3D11DeviceContext> context;
+    device->GetImmediateContext(context.GetAddressOf());
+
+    ULONGLONG const start = GetTickCount64();
+    ULONGLONG nextCheck = start + 1000;
+    unsigned frames = 0;
+    unsigned endFailures = 0;
+    double brokeAt = -1.0;
+    while (GetTickCount64() - start < static_cast<ULONGLONG>(seconds) * 1000) {
+        poll();
+        if (state == XR_SESSION_STATE_STOPPING || state == XR_SESSION_STATE_EXITING || state == XR_SESSION_STATE_LOSS_PENDING) {
+            std::printf("  session state %d at %.1f s: stopped\n", static_cast<int>(state), Since(start));
+            break;
+        }
+        XrFrameWaitInfo waitInfo{XR_TYPE_FRAME_WAIT_INFO};
+        XrFrameState frame{XR_TYPE_FRAME_STATE};
+        r = xrWaitFrame(session, &waitInfo, &frame);
+        if (XR_FAILED(r)) {
+            std::printf("  xrWaitFrame failed at %.1f s (%s)\n", Since(start), ResultName(instance, r));
+            break;
+        }
+        XrFrameBeginInfo beginInfo{XR_TYPE_FRAME_BEGIN_INFO};
+        xrBeginFrame(session, &beginInfo);
+        XrViewLocateInfo locate{XR_TYPE_VIEW_LOCATE_INFO};
+        locate.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+        locate.displayTime = frame.predictedDisplayTime;
+        locate.space = space;
+        XrViewState viewState{XR_TYPE_VIEW_STATE};
+        XrView views[2]{{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
+        std::uint32_t viewCount = 0;
+        xrLocateViews(session, &locate, &viewState, 2, &viewCount, views);
+        if (window) {
+            // One symmetric window for both eyes, the widest of the runtime's angles (the host's mode 1).
+            float h = 0.0f;
+            float v = 0.0f;
+            for (XrView const& view : views) {
+                h = std::max({h, -view.fov.angleLeft, view.fov.angleRight});
+                v = std::max({v, view.fov.angleUp, -view.fov.angleDown});
+            }
+            for (XrView& view : views) {
+                view.fov = {-h, h, v, -v};
+            }
+        }
+
+        XrCompositionLayerProjectionView projected[2]{{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW},
+            {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}};
+        XrCompositionLayerDepthInfoKHR depthInfo[2]{{XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR}, {XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR}};
+        if (depth) {
+            std::uint32_t const index = Acquire(depthChain.handle);
+            for (UINT slice = 0; slice < 2 && index < depthChain.images.size(); ++slice) {
+                D3D11_DEPTH_STENCIL_VIEW_DESC dsv{};
+                dsv.Format = DXGI_FORMAT_D32_FLOAT;
+                dsv.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DARRAY;
+                dsv.Texture2DArray.FirstArraySlice = slice;
+                dsv.Texture2DArray.ArraySize = 1;
+                ComPtr<ID3D11DepthStencilView> view;
+                if (SUCCEEDED(device->CreateDepthStencilView(depthChain.images[index], &dsv, view.GetAddressOf()))) {
+                    context->ClearDepthStencilView(view.Get(), D3D11_CLEAR_DEPTH, 0.5f, 0);
+                }
+            }
+            Release(depthChain.handle);
+        }
+        for (int e = 0; e < 2; ++e) {
+            std::uint32_t const index = Acquire(eyes[e].handle);
+            if (index < eyes[e].images.size()) {
+                D3D11_RENDER_TARGET_VIEW_DESC rtv{};
+                rtv.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+                rtv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+                ComPtr<ID3D11RenderTargetView> view;
+                if (SUCCEEDED(device->CreateRenderTargetView(eyes[e].images[index], &rtv, view.GetAddressOf()))) {
+                    float const grey[4] = {0.2f, 0.2f, 0.25f, 1.0f};
+                    context->ClearRenderTargetView(view.Get(), grey);
+                }
+            }
+            Release(eyes[e].handle);
+            projected[e].pose = views[e].pose;
+            projected[e].fov = views[e].fov;
+            projected[e].subImage = {eyes[e].handle, {{0, 0}, {2688, 1512}}, 0};
+            if (depth) {
+                depthInfo[e].subImage = {depthChain.handle, {{0, 0}, {2688, 1512}}, static_cast<std::uint32_t>(e)};
+                depthInfo[e].minDepth = 0.0f;
+                depthInfo[e].maxDepth = 1.0f;
+                depthInfo[e].nearZ = 0.1f;
+                depthInfo[e].farZ = 10000.0f;
+                projected[e].next = &depthInfo[e];
+            }
+        }
+        XrCompositionLayerProjection layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+        layer.space = space;
+        layer.viewCount = 2;
+        layer.views = projected;
+        XrCompositionLayerBaseHeader const* layers[] = {reinterpret_cast<XrCompositionLayerBaseHeader const*>(&layer)};
+        XrFrameEndInfo endInfo{XR_TYPE_FRAME_END_INFO};
+        endInfo.displayTime = frame.predictedDisplayTime;
+        endInfo.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+        endInfo.layerCount = frame.shouldRender ? 1u : 0u;
+        endInfo.layers = layers;
+        r = xrEndFrame(session, &endInfo);
+        if (r != XR_SUCCESS && ++endFailures <= 5) {
+            std::printf("  xrEndFrame returned %s at %.1f s\n", ResultName(instance, r), Since(start));
+        }
+        ++frames;
+        if (GetTickCount64() >= nextCheck) {
+            nextCheck += 1000;
+            XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+            info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+            info.format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+            info.sampleCount = 1;
+            info.width = info.height = 64;
+            info.faceCount = info.arraySize = info.mipCount = 1;
+            XrSwapchain check = XR_NULL_HANDLE;
+            r = xrCreateSwapchain(session, &info, &check);
+            if (XR_FAILED(r)) {
+                if (brokeAt < 0.0) {
+                    brokeAt = Since(start);
+                    std::printf("  a 64x64 swapchain refused at %.1f s (%s): the runtime's session broke\n", brokeAt, ResultName(instance, r));
+                }
+            } else {
+                xrDestroySwapchain(check);
+            }
+        }
+    }
+    std::printf("  %u frames in %.1f s, %u xrEndFrame results other than success; %s\n", frames, Since(start), endFailures,
+        brokeAt < 0.0 ? "every second's check swapchain was made" : "the session broke");
+    for (Chain& eye : eyes) {
+        xrDestroySwapchain(eye.handle);
+    }
+    if (depthChain.handle != XR_NULL_HANDLE) {
+        xrDestroySwapchain(depthChain.handle);
+    }
+    xrDestroySpace(space);
+    return brokeAt < 0.0 ? 0 : 2;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-    int const cap = argc > 1 ? std::max(1, std::atoi(argv[1])) : 200;
-    char const* extensions[] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
+    bool const frames = argc > 1 && std::string(argv[1]) == "frames";
+    int const cap = !frames && argc > 1 ? std::max(1, std::atoi(argv[1])) : 200;
+    int const seconds = frames && argc > 2 ? std::max(1, std::atoi(argv[2])) : 12;
+    bool const depth = !(frames && argc > 3 && std::string(argv[3]) == "nodepth");
+    bool const window = frames && argc > 4 && std::string(argv[4]) == "window";
+    char const* extensions[] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_COMPOSITION_LAYER_DEPTH_EXTENSION_NAME};
     XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO};
     strcpy_s(ici.applicationInfo.applicationName, "MEVR swapchain probe");
     ici.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 0);
-    ici.enabledExtensionCount = 1;
+    ici.enabledExtensionCount = frames && depth ? 2 : 1;
     ici.enabledExtensionNames = extensions;
     XrInstance instance = XR_NULL_HANDLE;
     XrResult r = xrCreateInstance(&ici, &instance);
@@ -152,6 +394,14 @@ int main(int argc, char** argv) {
         std::printf("xrCreateSession failed (%s)\n", ResultName(instance, r));
         xrDestroyInstance(instance);
         return 1;
+    }
+    if (frames) {
+        std::printf("frames for %d s, %s, %s\n", seconds, depth ? "a D32 two-slice depth layer on each view" : "no depth layer",
+            window ? "one symmetric window" : "the runtime's own views");
+        int const result = Frames(instance, session, device.Get(), seconds, depth, window);
+        xrDestroySession(session);
+        xrDestroyInstance(instance);
+        return result;
     }
     std::uint32_t formatCount = 0;
     xrEnumerateSwapchainFormats(session, 0, &formatCount, nullptr);

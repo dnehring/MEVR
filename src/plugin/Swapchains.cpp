@@ -56,6 +56,7 @@ std::mutex gMutex;  // StatusJson reads from other threads; never held while an 
 XrSession gSession = XR_NULL_HANDLE;
 std::unordered_map<XrSwapchain, Entry> gEntries;  // ours
 std::unordered_set<XrSwapchain> gForeign;         // seen in layers, not ours: Halcyon's
+std::unordered_map<XrSwapchain, unsigned> gForeignNumber;  // ChangedLayers' "Halcyon's #n", by first sight
 std::vector<Wanted> gWanted;                      // refused (the runtime's limit) since the last frame's end
 std::unordered_map<std::string, std::uint64_t> gRefused;  // name -> its last refusal; erased once made
 std::uint64_t gFreedMs = 0;
@@ -233,6 +234,7 @@ void OnSessionCreated(XrSession session) {
     gSession = session;
     gEntries.clear();  // they went with the old session
     gForeign.clear();
+    gForeignNumber.clear();
     gWanted.clear();
     gRefused.clear();
 }
@@ -350,6 +352,157 @@ std::string StatusJson() {
     }
     return std::format("{{\"ours\": {}, \"halcyons\": {}, \"refusals\": {}, \"freed\": {}, \"live\": [{}]}}", gEntries.size(), gForeign.size(),
         gRefusals, gFreedCount, live);
+}
+
+namespace {
+
+// ChangedLayers' key: what makes the layer set, poses and quad sizes left out. Present thread only.
+std::vector<std::uint64_t> gLayerKey;
+std::vector<std::uint64_t> gLastLayerKey;
+
+void KeySubImage(XrSwapchainSubImage const& s) {
+    gLayerKey.push_back(reinterpret_cast<std::uint64_t>(s.swapchain));
+    gLayerKey.push_back(static_cast<std::uint64_t>(static_cast<std::uint32_t>(s.imageRect.offset.x)) << 32 |
+                        static_cast<std::uint32_t>(s.imageRect.offset.y));
+    gLayerKey.push_back(static_cast<std::uint64_t>(static_cast<std::uint32_t>(s.imageRect.extent.width)) << 32 |
+                        static_cast<std::uint32_t>(s.imageRect.extent.height));
+    gLayerKey.push_back(s.imageArrayIndex);
+}
+
+XrCompositionLayerDepthInfoKHR const* ViewDepth(XrCompositionLayerProjectionView const& view) {
+    for (auto const* next = static_cast<XrBaseInStructure const*>(view.next); next != nullptr; next = next->next) {
+        if (next->type == XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR) {
+            return reinterpret_cast<XrCompositionLayerDepthInfoKHR const*>(next);
+        }
+    }
+    return nullptr;
+}
+
+// Under gMutex.
+std::string Label(XrSwapchain swapchain) {
+    if (swapchain == XR_NULL_HANDLE) {
+        return "no swapchain";
+    }
+    if (auto it = gEntries.find(swapchain); it != gEntries.end()) {
+        return it->second.name;
+    }
+    auto it = gForeignNumber.find(swapchain);
+    if (it == gForeignNumber.end()) {
+        it = gForeignNumber.emplace(swapchain, static_cast<unsigned>(gForeignNumber.size()) + 1).first;
+    }
+    return std::format("Halcyon's #{}", it->second);
+}
+
+// Under gMutex.
+std::string Describe(XrSwapchainSubImage const& s) {
+    std::string text = std::format("{} {}x{}", Label(s.swapchain), s.imageRect.extent.width, s.imageRect.extent.height);
+    if (s.imageRect.offset.x != 0 || s.imageRect.offset.y != 0) {
+        text += std::format(" at {},{}", s.imageRect.offset.x, s.imageRect.offset.y);
+    }
+    if (s.imageArrayIndex != 0) {
+        text += std::format(" slice {}", s.imageArrayIndex);
+    }
+    return text;
+}
+
+std::string Flags(XrCompositionLayerFlags flags) {
+    return flags != 0 ? std::format(" (flags 0x{:X})", static_cast<std::uint64_t>(flags)) : std::string();
+}
+
+} // namespace
+
+std::string ChangedLayers(XrFrameEndInfo const& info) {
+    gLayerKey.clear();
+    gLayerKey.push_back(info.layerCount);
+    gLayerKey.push_back(static_cast<std::uint64_t>(info.environmentBlendMode));
+    for (std::uint32_t i = 0; i < info.layerCount; ++i) {
+        XrCompositionLayerBaseHeader const* layer = info.layers != nullptr ? info.layers[i] : nullptr;
+        if (layer == nullptr) {
+            gLayerKey.push_back(0);
+            continue;
+        }
+        gLayerKey.push_back(static_cast<std::uint64_t>(layer->type));
+        gLayerKey.push_back(static_cast<std::uint64_t>(layer->layerFlags));
+        switch (layer->type) {
+        case XR_TYPE_COMPOSITION_LAYER_PROJECTION: {
+            auto const* projection = reinterpret_cast<XrCompositionLayerProjection const*>(layer);
+            gLayerKey.push_back(projection->viewCount);
+            for (std::uint32_t v = 0; projection->views != nullptr && v < projection->viewCount; ++v) {
+                KeySubImage(projection->views[v].subImage);
+                XrCompositionLayerDepthInfoKHR const* depth = ViewDepth(projection->views[v]);
+                gLayerKey.push_back(depth != nullptr ? 1 : 0);
+                if (depth != nullptr) {
+                    KeySubImage(depth->subImage);
+                }
+            }
+            break;
+        }
+        case XR_TYPE_COMPOSITION_LAYER_QUAD: {
+            auto const* quad = reinterpret_cast<XrCompositionLayerQuad const*>(layer);
+            KeySubImage(quad->subImage);
+            gLayerKey.push_back(static_cast<std::uint64_t>(quad->eyeVisibility));
+            break;
+        }
+        case XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR:
+            KeySubImage(reinterpret_cast<XrCompositionLayerCylinderKHR const*>(layer)->subImage);
+            break;
+        case XR_TYPE_COMPOSITION_LAYER_EQUIRECT2_KHR:
+            KeySubImage(reinterpret_cast<XrCompositionLayerEquirect2KHR const*>(layer)->subImage);
+            break;
+        default:
+            break;
+        }
+    }
+    if (gLayerKey == gLastLayerKey) {
+        return {};
+    }
+    gLastLayerKey = gLayerKey;
+
+    std::lock_guard lock(gMutex);
+    std::string text = std::format("{} layer{}", info.layerCount, info.layerCount == 1 ? "" : "s");
+    for (std::uint32_t i = 0; i < info.layerCount; ++i) {
+        XrCompositionLayerBaseHeader const* layer = info.layers != nullptr ? info.layers[i] : nullptr;
+        text += i == 0 ? ": " : "; ";
+        if (layer == nullptr) {
+            text += "null";
+            continue;
+        }
+        switch (layer->type) {
+        case XR_TYPE_COMPOSITION_LAYER_PROJECTION: {
+            auto const* projection = reinterpret_cast<XrCompositionLayerProjection const*>(layer);
+            text += std::format("projection{} [", Flags(layer->layerFlags));
+            for (std::uint32_t v = 0; projection->views != nullptr && v < projection->viewCount; ++v) {
+                text += v == 0 ? "" : " | ";
+                text += Describe(projection->views[v].subImage);
+                if (XrCompositionLayerDepthInfoKHR const* depth = ViewDepth(projection->views[v])) {
+                    text += std::format(" + depth {} z {}..{} near {} far {}", Describe(depth->subImage), depth->minDepth,
+                        depth->maxDepth, depth->nearZ, depth->farZ);
+                }
+            }
+            text += "]";
+            break;
+        }
+        case XR_TYPE_COMPOSITION_LAYER_QUAD: {
+            auto const* quad = reinterpret_cast<XrCompositionLayerQuad const*>(layer);
+            text += std::format("quad {}{}{}", Describe(quad->subImage),
+                quad->eyeVisibility == XR_EYE_VISIBILITY_LEFT ? " left eye" : quad->eyeVisibility == XR_EYE_VISIBILITY_RIGHT ? " right eye" : "",
+                Flags(layer->layerFlags));
+            break;
+        }
+        case XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR:
+            text += std::format("cylinder {}{}", Describe(reinterpret_cast<XrCompositionLayerCylinderKHR const*>(layer)->subImage),
+                Flags(layer->layerFlags));
+            break;
+        case XR_TYPE_COMPOSITION_LAYER_EQUIRECT2_KHR:
+            text += std::format("equirect {}{}", Describe(reinterpret_cast<XrCompositionLayerEquirect2KHR const*>(layer)->subImage),
+                Flags(layer->layerFlags));
+            break;
+        default:
+            text += std::format("type {}", static_cast<int>(layer->type));
+            break;
+        }
+    }
+    return text;
 }
 
 } // namespace mevr::host::swapchains
