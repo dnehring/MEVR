@@ -672,8 +672,11 @@ Each: what sets the pace, what DLSS gives, what to do. Measured on the 4090 unle
    **ME3's calm spot, 2026-12-09** (the `citadel-gameplay` fixture, world paused, fake `psvr2`, 3072 x 2216, no DLSS, three
    rounds of 15 s; session `20261209-091854-751-LE3-me3-calm-native`): borrowing render thread median 5.65 [5.57..6.97] ms, draws
    median 2,908 [2,732..3,571]; own answers 5.04 [3.80..5.48] ms, 2,560 [1,900..2,625]: both past the spread, the same gain as
-   in the fight. Frames over budget 9.11% [7.84..18.67] against 8.44% [4.86..10.75] (within the spread). The DLSS stretch did
-   not run (its launch failed, then SteamVR was started outside the run: [verify] under DLSS on ME3).
+   in the fight. Frames over budget 9.11% [7.84..18.67] against 8.44% [4.86..10.75] (within the spread). **ME3 under DLSS is
+   not measured** [verify]: an ME3 `-RendererPreview` stretch protects its whole `LE3MEVR.ini` (`Get-PreviewModConfig`,
+   `Assert-PreviewConfig` in `tools/le2-halcyon-run/session-common.ps1`), so DLSS keys written after prep stop the launch
+   ("Preview configuration changed since prep"); a prep option like `-SubmitDepth` would carry them. (Both tries also found
+   fpsVR started by Steam as the stretch began, which started SteamVR outside the run and held its restore.)
 
 ### Ultra Quality · 2026-12-09
 
