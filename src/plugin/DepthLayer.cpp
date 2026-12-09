@@ -17,8 +17,11 @@
 #include "core/vr/DepthLayer.hpp"
 #include "core/vr/ImageConvert.hpp"
 #include "core/vr/SettingsFile.hpp"
+#include "core/vr/Upscale.hpp"
+#include "core/Ini.hpp"
 #include "halcyon/MevrSeams.h"
 #include "plugin/DepthCapture.hpp"
+#include "plugin/MipBias.hpp"
 #include "plugin/TemporalGuides.hpp"
 #if defined(MEVR_STEREO_NGX)
 #include "core/d3d11/StereoDlss.hpp"
@@ -81,6 +84,12 @@ bool gGuidesDrawn = false;
 #if defined(MEVR_STEREO_NGX)
 int gDlssMode = 0;
 dlss::Quality gSrQuality = dlss::Quality::Quality;
+// research/78 "Exhausting DLSS": [Stereo] dlssSrPreset (the NGX render preset, 0 the driver's), dlssSrSharpness (RCAS after
+// DLSS, 0 off, 0-1 as [Upscale] sharpness) and dlssMipBias (added to the game's texture samplers' mip bias while DLSS runs;
+// "auto" NVIDIA's log2(render / output) - 1). Read again every second, so a measurement switches them in one launch.
+unsigned gSrPreset = 0;
+float gSrSharpenScale = 0.f;
+std::uint64_t gSrTuneReadMs = 0;
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 unsigned gDlssBaseWidth{}, gDlssBaseHeight{};
 #endif
@@ -120,8 +129,45 @@ bool SrColour(DXGI_FORMAT format) {
            format == DXGI_FORMAT_R10G10B10A2_UNORM;
 }
 
+void TuneSr() {
+    std::uint64_t const now = GetTickCount64();
+    if (now < gSrTuneReadMs) return;
+    gSrTuneReadMs = now + 1000;
+    std::wstring const& path = mevr::host::SettingsPath();
+    if (path.empty()) return;
+    auto number = [&](wchar_t const* key, wchar_t const* fallback) {
+        wchar_t text[32]{};
+        vr::settings_file::String(L"Stereo", key, fallback, text, 32, path.c_str());
+        std::string narrow;
+        for (wchar_t const* p = text; *p; ++p) narrow += static_cast<char>(*p < 128 ? *p : L'?');
+        return std::pair{narrow, ini::Number(narrow)};
+    };
+    unsigned const preset = vr::settings_file::Int(L"Stereo", L"dlssSrPreset", 0, path.c_str());
+    auto const [sharpText, sharp] = number(L"dlssSrSharpness", L"0");
+    float const strength = sharp ? std::clamp(static_cast<float>(*sharp), 0.f, 1.f) : 0.f;
+    // As [Upscale] sharpness: 1 RCAS at full strength, 0.5 one stop back, 0 none.
+    float const scale = strength > 0.f ? std::exp2(-vr::upscale::RcasStops(strength)) : 0.f;
+    auto const [biasText, bias] = number(L"dlssMipBias", L"0");
+    float mip = 0.f;
+    if (biasText == "auto" && gSrGrid.width && gSrGrid.targetWidth)
+        mip = std::log2(static_cast<float>(gSrGrid.width) / static_cast<float>(gSrGrid.targetWidth)) - 1.f;
+    else if (bias)
+        mip = std::clamp(static_cast<float>(*bias), -4.f, 0.f);
+    if (preset != gSrPreset || scale != gSrSharpenScale || mip != ::mevr::host::mip_bias::Bias()) {
+        log::Info("stereo DLSS: preset {}, RCAS {} (scale {:.3f}), texture mip bias {:.2f} ([Stereo] dlssSrPreset, "
+                  "dlssSrSharpness, dlssMipBias)", preset ? std::format("{}", preset) : std::string("the driver's"),
+                  sharpText, scale, mip);
+    }
+    gSrPreset = preset <= 15 ? preset : 0;
+    gSrSharpenScale = scale;
+    ::mevr::host::mip_bias::SetBias(mip);
+    if (gSr) gSr->SetSharpening(scale);
+}
+
 void PrepareSr(ID3D11Device* device, void* session, dlss::Grid grid, char const* where) {
+    TuneSr();
     grid.quality = gSrQuality;
+    grid.preset = gSrPreset;
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     // Evaluate at the player's saved baseline, then fit the result to the XR swapchain in the eye copy.
     if (gDlssBaseWidth && gDlssBaseHeight && grid.quality != dlss::Quality::DLAA) {
@@ -147,6 +193,7 @@ void PrepareSr(ID3D11Device* device, void* session, dlss::Grid grid, char const*
     auto const runtime = std::filesystem::is_regular_file(packaged / L"nvngx_dlss.dll", ec) ? packaged : dir / L"ngx";
     candidate->Open(device, grid, runtime, dir / L"ngx-cache");
     auto rec = candidate->RecommendedInput();
+    candidate->SetSharpening(gSrSharpenScale);
     gSr = std::move(candidate);
     gSrGrid = grid;
     gSrDevice = device;
@@ -188,7 +235,7 @@ void LoadSettings() {
     if (walkCapture)
         gWalkFolder = std::filesystem::path(path).parent_path() / L"sr-walk" / std::to_wstring(GetCurrentProcessId());
     const auto quality = vr::settings_file::Int(L"Stereo", L"dlssSrQuality", 0, path.c_str());
-    if (quality >= 0 && quality <= static_cast<int>(dlss::Quality::DLAA))
+    if (quality >= 0 && quality <= static_cast<int>(dlss::Quality::Balanced))
         gSrQuality = static_cast<dlss::Quality>(quality);
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     gDlssBaseWidth = vr::settings_file::Int(L"Stereo", L"dlssBaseWidth", 0, path.c_str());
@@ -1796,6 +1843,7 @@ ID3D11Texture2D* AlternateEyeSr(ID3D11DeviceContext* ctx, void* session, std::ui
         // rendered pair between the hybrid's frames keeps the one DLSS instance and its history.
         PrepareSr(device.Get(), session, dlss::Grid{desc.Width, desc.Height, eyeWidth, eyeHeight, gDlssMode == 2},
                   "alternate eye");
+        if (::mevr::host::mip_bias::Bias() != 0.f) ::mevr::host::mip_bias::Install(ctx);
         MevrSeams::DepthLayerFrame frame;
         frame.session = session;
         frame.context = ctx;
@@ -1837,6 +1885,7 @@ ID3D11Texture2D* AlternateEyeSr(ID3D11DeviceContext* ctx, void* session, std::ui
     } catch (const std::exception& error) {
         gSr.reset();
         gDlssFailed = true;
+        ::mevr::host::mip_bias::SetBias(0.f);   // the bias is DLSS's: a picture without it samples as the game does
         log::Warn("stereo DLSS: alternate frame warping: off for this session: {}", error.what());
         mevr::d3d11::video_memory::Failed(nullptr, "stereo DLSS (alternate frame warping)");
         return reject("sr-exception");
@@ -1989,6 +2038,7 @@ bool StereoDlssPair(const DepthLayerFrame& frame, ID3D11Texture2D* output[2]) no
             return false;
         const dlss::Grid grid{desc.Width, desc.Height, frame.eyeWidth[0], frame.eyeHeight[0], gDlssMode == 2};
         PrepareSr(device.Get(), frame.session, grid, "gameplay");
+        if (::mevr::host::mip_bias::Bias() != 0.f) ::mevr::host::mip_bias::Install(ctx);
         std::array<dlss::Input, 2> inputs{};
         bool reset = !gLastSrPair;
         {
@@ -2038,6 +2088,7 @@ bool StereoDlssPair(const DepthLayerFrame& frame, ID3D11Texture2D* output[2]) no
     } catch (const std::exception& error) {
         gSr.reset();
         gDlssFailed = true;
+        ::mevr::host::mip_bias::SetBias(0.f);   // the bias is DLSS's: a picture without it samples as the game does
         log::Warn("stereo DLSS: using spatial eye copies for this session: {}", error.what());
         mevr::d3d11::video_memory::Failed(nullptr, "stereo DLSS");
         return false;
@@ -2059,14 +2110,28 @@ void TemporalRasterOffset(float ndc[2]) noexcept {
 #endif
     if (dl::gDlssMode && !alternate && (dl::gDlssFailed || !dl::gLastSrPair || dl::gFrames - dl::gLastSrSubmit > 1)) return;
 #endif
-    // First eight Halton(2,3) samples, centred on a render pixel. Both eyes share one phase. With the eyes reconstructed in
-    // turn, the phase moves every second frame: each eye then walks all eight (every second sample alone covers half the
-    // pixel in x).
-    constexpr float x[] = {0,-.25f,.25f,-.375f,.125f,-.125f,.375f,-.4375f};
-    constexpr float y[] = {-1.f/6,1.f/6,-7.f/18,-1.f/18,5.f/18,-5.f/18,1.f/18,7.f/18};
-    unsigned phase = static_cast<unsigned>((alternate ? dl::gFrames / 2 : dl::gFrames) % 8);
-    ndc[0] = 2*x[phase]/dl::gExpectW;
-    ndc[1] = -2*y[phase]/dl::gExpectH;
+    // Halton(2,3) samples, centred on a render pixel. Both eyes share one phase. With the eyes reconstructed in turn, the phase
+    // moves every second frame: each eye then walks all of them (every second sample alone covers half the pixel in x). Eight
+    // phases at DLAA; under an upscaling tier NVIDIA's 8 x (output / render)^2, so each output pixel still gets its eight
+    // samples (Quality 18, Balanced 24, Performance 32; research/78 "Exhausting DLSS").
+    unsigned phases = 8;
+#if defined(MEVR_STEREO_NGX)
+    if (dl::gDlssMode && dl::gSrGrid.width && dl::gSrGrid.targetWidth > dl::gSrGrid.width) {
+        float const ratio = static_cast<float>(dl::gSrGrid.targetWidth) / static_cast<float>(dl::gSrGrid.width);
+        phases = std::clamp(static_cast<unsigned>(std::lround(8.f * ratio * ratio)), 8u, 72u);
+    }
+#endif
+    auto halton = [](unsigned index, unsigned base) {
+        float result = 0.f, fraction = 1.f;
+        for (; index; index /= base) {
+            fraction /= static_cast<float>(base);
+            result += fraction * static_cast<float>(index % base);
+        }
+        return result;
+    };
+    unsigned const phase = static_cast<unsigned>((alternate ? dl::gFrames / 2 : dl::gFrames) % phases);
+    ndc[0] = 2*(halton(phase + 1, 2) - .5f)/dl::gExpectW;
+    ndc[1] = -2*(halton(phase + 1, 3) - .5f)/dl::gExpectH;
 }
 
 bool DepthLayerWanted() noexcept {

@@ -6,12 +6,14 @@
 #include <memory>
 
 namespace mevr::dlss {
-enum class Quality { Quality, Performance, UltraPerformance, DLAA };
+// The ini's dlssSrQuality index: Balanced was added last so the saved indices keep their meaning.
+enum class Quality { Quality, Performance, UltraPerformance, DLAA, Balanced };
 bool FixedFoveaSupported();
 struct Grid {
     UINT width, height, targetWidth, targetHeight;
     bool fixedFovea;
     Quality quality = Quality::Quality;
+    unsigned preset = 0;   // NVSDK_NGX_DLSS_Hint_Render_Preset: 0 the driver's default (K for DLAA, Quality, Balanced)
     bool operator==(const Grid &) const = default;
 };
 struct Input {
@@ -32,6 +34,9 @@ class Stereo {
     // borrowed until this eye's next call.
     ID3D11Texture2D *EvaluateEye(int eye, const Input &input, bool reset);
     std::array<UINT, 2> RecommendedInput() const;
+    // RCAS after DLSS (AMD FidelityFX FSR 1's robust contrast-adaptive sharpening, research/78 "Exhausting DLSS"): its
+    // strength as RCAS's linear scale, exp2(-stops) in (0, 1]; 0 leaves DLSS's output as it is.
+    void SetSharpening(float scale);
 
   private:
     struct Impl;

@@ -1136,7 +1136,7 @@ set(MEVR_HALCYON_HOST_SOURCES
     src/core/vr/ScreenMatrix.hpp
     # Per-eye depth with the world's projection layer (research/78; a spike, [Stereo] submitDepth, off by default): the
     # shared module and ME1's capture (research/80 section 6).
-    src/plugin/DepthLayer.cpp src/plugin/TemporalGuides.cpp
+    src/plugin/DepthLayer.cpp src/plugin/TemporalGuides.cpp src/plugin/MipBias.cpp src/plugin/MipBias.hpp
     src/plugin/DepthLayer.hpp
     src/plugin/DepthCapture.hpp
     src/core/d3d11/VideoMemory.cpp src/core/d3d11/VideoMemory.hpp   # the `video memory:` lines (research/78)
@@ -1436,7 +1436,7 @@ function(mevr_add_plugin game)
             src/halcyon/MevrMetricView.h
             # Per-eye depth with the world's projection layer (research/80; a spike, [Stereo] submitDepth, off by default):
             # LE1's shared module with the sequels' capture (every eye render's own scene render, the pair latch).
-            src/plugin/DepthLayer.cpp src/plugin/TemporalGuides.cpp src/plugin/DepthLayer.hpp src/plugin/DepthCapture.hpp src/plugin/DepthCaptureSequel.cpp
+            src/plugin/DepthLayer.cpp src/plugin/TemporalGuides.cpp src/plugin/MipBias.cpp src/plugin/MipBias.hpp src/plugin/DepthLayer.hpp src/plugin/DepthCapture.hpp src/plugin/DepthCaptureSequel.cpp
             src/core/vr/DepthLayer.cpp src/core/vr/DepthLayer.hpp
             src/plugin/SequelCinema.cpp src/plugin/SequelCinema.hpp
             src/plugin/SequelWeaponLayers.cpp src/plugin/SequelWeaponLayers.hpp
@@ -1498,7 +1498,7 @@ function(mevr_add_plugin game)
             src/plugin/MetricStereo.cpp src/core/vr/MetricStereo.cpp src/halcyon/MevrMetricView.h   # life-size stereo (research/30 section 9)
             # Per-eye depth with the world's projection layer (research/80 section 13; a spike, [Stereo] submitDepth, off by
             # default): the shared module and the sequels' capture, ME2's.
-            src/plugin/DepthLayer.cpp src/plugin/TemporalGuides.cpp src/plugin/DepthLayer.hpp src/plugin/DepthCapture.hpp src/plugin/DepthCaptureSequel.cpp
+            src/plugin/DepthLayer.cpp src/plugin/TemporalGuides.cpp src/plugin/MipBias.cpp src/plugin/MipBias.hpp src/plugin/DepthLayer.hpp src/plugin/DepthCapture.hpp src/plugin/DepthCaptureSequel.cpp
             src/core/vr/DepthLayer.cpp src/core/vr/DepthLayer.hpp
             # Lens flares' reflections in mode 2 through the CPU's own window (research/30 section 9.6): ME3's only.
             src/plugin/FlareWindow.cpp src/plugin/FlareWindow.hpp src/core/vr/FlareWindow.cpp src/core/vr/FlareWindow.hpp

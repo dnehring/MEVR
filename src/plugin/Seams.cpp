@@ -86,8 +86,8 @@ void LimitSequelGameSize(unsigned& width, unsigned& height) noexcept {
     rt::Shape const shape{8, 0.f};
 #endif
     auto const tier = sf::Int(L"Stereo", L"dlssSrQuality", 0, file.c_str());
-    constexpr char const* presets[] = {"dlss-quality", "dlss-performance", "dlss-ultra", "dlss-dlaa"};
-    auto const input = rt::DlssInputSize(shape, presets[tier <= 3 ? tier : 0],
+    constexpr char const* presets[] = {"dlss-quality", "dlss-performance", "dlss-ultra", "dlss-dlaa", "dlss-balanced"};
+    auto const input = rt::DlssInputSize(shape, presets[tier <= 4 ? tier : 0],
                                         {static_cast<int>(baseW), static_cast<int>(baseH)});
     if (input.width && input.height) {
         width = input.width;

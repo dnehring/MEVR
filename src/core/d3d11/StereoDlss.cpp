@@ -77,6 +77,26 @@ cbuffer Crop : register(b0) { uint2 base, size; };
     outDepth[p.xy] = abs(history.Load(q).x);
     outMotion[p.xy] = guide.Load(q).xy;
 })";
+// RCAS, the sharpening half of AMD FidelityFX FSR 1 (MIT; research/78 "Exhausting DLSS"), on DLSS's 8-bit output: each
+// pixel against its four neighbours, its lobe held back where that would clip the ring's range. Without FSR's denoise.
+constexpr char rcasShader[] = R"(
+Texture2D<float4> source : register(t0);
+RWTexture2D<float4> sharpened : register(u0);
+cbuffer Rcas : register(b0) { uint2 size; float scale; uint unused; };
+float3 At(int2 p) { return source.Load(int3(clamp(p, int2(0, 0), int2(size) - 1), 0)).rgb; }
+[numthreads(16,16,1)] void Rcas(uint3 id : SV_DispatchThreadID) {
+    if (any(id.xy >= size)) return;
+    int2 p = int2(id.xy);
+    float4 centre = source.Load(int3(p, 0));
+    float3 b = At(p + int2(0, -1)), d = At(p + int2(-1, 0)), e = centre.rgb, f = At(p + int2(1, 0)), h = At(p + int2(0, 1));
+    float3 mn4 = min(min(b, d), min(f, h));
+    float3 mx4 = max(max(b, d), max(f, h));
+    float3 hitMin = min(mn4, e) / (4.0 * mx4 + 1e-5);
+    float3 hitMax = (1.0 - max(mx4, e)) / (4.0 * mn4 - 4.0 - 1e-5);
+    float3 lobes = max(-hitMin, hitMax);
+    float lobe = max(-0.1875, min(max(lobes.r, max(lobes.g, lobes.b)), 0.0)) * scale;
+    sharpened[id.xy] = float4(saturate((lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0)), centre.a);
+})";
 struct Saved {
     ID3D11DeviceContext1 *ctx;
     ComPtr<ID3DDeviceContextState> previous;
@@ -102,10 +122,11 @@ struct Stereo::Impl {
     UINT iw{}, ih{}, ow{}, oh{}, bx{}, by{};
     std::array<std::array<UINT, 2>, 2> previousOrigin{};
     std::array<UINT, 2> recommended{};
-    ComPtr<ID3D11ComputeShader> pack, composite;
+    ComPtr<ID3D11ComputeShader> pack, composite, rcas;
     ComPtr<ID3D11Buffer> constants;
     Constants layout{};
-    Surface colour, depth, motion, model[2], composed[2];
+    Surface colour, depth, motion, model[2], composed[2], sharpened[2];
+    float sharpening{};
     ~Impl() {
         if (initialized) {
             Saved scope(ctx.Get(), isolated.Get());
@@ -137,6 +158,7 @@ struct Stereo::Impl {
 Stereo::Stereo() : impl_(std::make_unique<Impl>()) {}
 Stereo::~Stereo() = default;
 std::array<UINT, 2> Stereo::RecommendedInput() const { return impl_->recommended; }
+void Stereo::SetSharpening(float scale) { impl_->sharpening = scale > 0.f && scale <= 1.f ? scale : 0.f; }
 bool FixedFoveaSupported() {
 #ifdef MEVR_WITH_CHEEKY
     return true;
@@ -214,6 +236,7 @@ void Stereo::Open(ID3D11Device *d, Grid grid, const std::filesystem::path &runti
     case Quality::Performance: quality = NVSDK_NGX_PerfQuality_Value_MaxPerf; break;
     case Quality::UltraPerformance: quality = NVSDK_NGX_PerfQuality_Value_UltraPerformance; break;
     case Quality::DLAA: quality = NVSDK_NGX_PerfQuality_Value_DLAA; break;
+    case Quality::Balanced: quality = NVSDK_NGX_PerfQuality_Value_Balanced; break;
     case Quality::Quality: break;
     }
     UINT maxW{}, maxH{}, minW{}, minH{};
@@ -225,6 +248,7 @@ void Stereo::Open(ID3D11Device *d, Grid grid, const std::filesystem::path &runti
         throw std::runtime_error(
             std::format("input {}x{} outside driver range {}x{} to {}x{}", s.iw, s.ih, minW, minH, maxW, maxH));
     s.pack = Shader(d, packShader, "Pack");
+    s.rcas = Shader(d, rcasShader, "Rcas");
     D3D11_BUFFER_DESC cb{};
     cb.ByteWidth = sizeof(Constants);
     cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
@@ -237,6 +261,15 @@ void Stereo::Open(ID3D11Device *d, Grid grid, const std::filesystem::path &runti
     create.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_MVLowRes | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
     for (int e = 0; e < 2; ++e) {
         Ngx(NVSDK_NGX_D3D11_AllocateParameters(&s.params[e]), "allocate eye parameters");
+        if (grid.preset) {
+            // One model for every tier, so the tier actually created takes it ([Stereo] dlssSrPreset).
+            for (char const *hint : {NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_DLAA,
+                                     NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Quality,
+                                     NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Balanced,
+                                     NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Performance,
+                                     NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraPerformance})
+                s.params[e]->Set(hint, static_cast<unsigned int>(grid.preset));
+        }
         Ngx(NGX_D3D11_CREATE_DLSS_EXT(s.ctx.Get(), &s.handle[e], s.params[e], &create), "create SR eye");
         s.model[e].Create(d, s.ow, s.oh, DXGI_FORMAT_R8G8B8A8_UNORM);
         if (grid.fixedFovea)
@@ -300,9 +333,27 @@ ID3D11Texture2D *Stereo::EvaluateEye(int e, const Input &i, bool reset) {
         Ngx(NGX_D3D11_EVALUATE_DLSS_EXT(s.ctx.Get(), s.handle[e], s.params[e], &eval), "evaluate SR eye");
         s.ctx->ClearState();
         result = s.model[e].texture.Get();
+        Surface *reconstructed = &s.model[e];
+        if (s.sharpening > 0.f) {
+            if (!s.sharpened[e].texture)   // made on first use: two more eye-sized images
+                s.sharpened[e].Create(s.device.Get(), s.ow, s.oh, DXGI_FORMAT_R8G8B8A8_UNORM);
+            struct {
+                UINT size[2];
+                float scale;
+                UINT unused;
+                UINT tail[28];
+            } k{{s.ow, s.oh}, s.sharpening, 0, {}};
+            static_assert(sizeof(k) == sizeof(Constants));
+            s.ctx->UpdateSubresource(s.constants.Get(), 0, nullptr, &k, 0, 0);
+            ID3D11ShaderResourceView *source[]{s.model[e].srv.Get()};
+            auto *dest = s.sharpened[e].uav.Get();
+            s.Dispatch(s.rcas.Get(), s.ow, s.oh, source, 1, &dest, 1);
+            reconstructed = &s.sharpened[e];
+            result = s.sharpened[e].texture.Get();
+        }
         if (s.grid.fixedFovea) {
             s.ctx->UpdateSubresource(s.constants.Get(), 0, nullptr, &s.layout, 0, 0);
-            ID3D11ShaderResourceView *source[]{i.colour, s.model[e].srv.Get()};
+            ID3D11ShaderResourceView *source[]{i.colour, reconstructed->srv.Get()};
             auto *dest = s.composed[e].uav.Get();
             s.Dispatch(s.composite.Get(), s.grid.targetWidth, s.grid.targetHeight, source, 2, &dest, 1);
             result = s.composed[e].texture.Get();

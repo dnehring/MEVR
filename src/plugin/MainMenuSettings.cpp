@@ -435,8 +435,8 @@ void Settings::Read(menu::Values& v) {
         int const nextQuality = std::atoi(v.texts["dlss_quality"].c_str());
         auto const describe = [](int mode, int quality) -> std::string {
             if (!mode) return "Off";
-            constexpr char const* tiers[] = {"Quality", "Performance", "Ultra Performance", "DLAA"};
-            return std::format("{} / {}", mode == 2 ? "Fixed foveated" : "Full eye", tiers[std::clamp(quality, 0, 3)]);
+            constexpr char const* tiers[] = {"Quality", "Performance", "Ultra Performance", "DLAA", "Balanced"};
+            return std::format("{} / {}", mode == 2 ? "Fixed foveated" : "Full eye", tiers[std::clamp(quality, 0, 4)]);
         };
         bool const differentSize = liveW && liveH && (liveW != width || liveH != height);
         int const baseW = std::atoi(ini.Text("Stereo", "dlssBaseWidth", "0").c_str());

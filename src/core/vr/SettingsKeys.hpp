@@ -131,7 +131,8 @@ inline char const* PerGame(std::string_view section, std::string_view key, std::
         return "the ME2 Hammerhead cockpit and its driver calibration";
     }
     if (Same(section, "Performance") || Same(section, "SystemSettings") || Same(section, "Upscale") ||
-        (Same(section, "Stereo") && (Same(key, "dlssSr") || Same(key, "dlssSrQuality") ||
+        (Same(section, "Stereo") && (Same(key, "dlssSr") || Same(key, "dlssSrQuality") || Same(key, "dlssSrPreset") ||
+                                     Same(key, "dlssSrSharpness") || Same(key, "dlssMipBias") ||
                                      Same(key, "dlssBaseWidth") || Same(key, "dlssBaseHeight") ||
                                      Same(key, "temporalJitter") || Same(key, "temporalGuides") ||
                                      Same(key, "alternateFrameWarp") || Same(key, "alternateFrameWarpGuard") ||

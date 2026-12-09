@@ -589,7 +589,9 @@ Size HeadsetSize(std::string_view key, int recommendedWidth, int recommendedHeig
     if (key == "dlss-dlaa") {
         return {recommendedWidth, recommendedHeight};
     }
-    float const divisor = key == "dlss-quality" ? 1.5f : key == "dlss-performance" ? 2.0f : key == "dlss-ultra" ? 3.0f : 0.0f;
+    // Balanced: NVIDIA's 58% per axis.
+    float const divisor = key == "dlss-quality" ? 1.5f : key == "dlss-balanced" ? 1.0f / 0.58f : key == "dlss-performance" ? 2.0f
+        : key == "dlss-ultra" ? 3.0f : 0.0f;
     if (divisor > 0.0f) {
         return {RoundEven(recommendedWidth / divisor), RoundEven(recommendedHeight / divisor)};
     }
