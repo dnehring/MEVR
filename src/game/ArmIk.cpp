@@ -913,7 +913,15 @@ std::optional<ik::Vec3> StanceShift(weapon::Grip const& grip, ik::Vec3 const& up
     if (length > max) {
         shift = shift * (max / length);
     }
-    std::string const key = std::format("{}/{}", static_cast<unsigned long long>(weapon::Key()), cal::FormatRotation(stance.trim));
+    // Which hold: a long gun in one hand takes the pistol's, eased onto the rifle's as the left hand takes it (body_calibration::
+    // CalibratedStanceFor). Once per gun and hold, not per tick of the 0.1 s blend between them.
+    double const blend = support_grip::Blend();
+    bool const pistol = weapon::Type() == weapon::RangedType::Pistol;
+    if (!pistol && blend > 0.0 && blend < 1.0) {
+        return shift;  // between the holds: logged once settled
+    }
+    char const* const hold = pistol ? "pistol" : blend <= 0.0 ? "long gun in one hand" : "long gun in both hands";
+    std::string const key = std::format("{}/{}/{}", static_cast<unsigned long long>(weapon::Key()), hold, cal::FormatRotation(stance.trim));
     if (key != gLoggedStance) {
         gLoggedStance = key;
         // In the gun's own axes, for the log: up and right of the sight as drawn.
@@ -921,9 +929,9 @@ std::optional<ik::Vec3> StanceShift(weapon::Grip const& grip, ik::Vec3 const& up
         ik::Vec3 const top = ik::Rotate(handRotation, upInHand);
         ik::Vec3 const up = ik::Normalize(top - barrel * ik::Dot(top, barrel), {0.0, 0.0, 1.0});
         ik::Vec3 const right = ik::Cross(up, barrel);
-        log::Info("calibration: the held gun follows the calibrated {} stance: its sight moves {:.1f} cm {} and {:.1f} cm {} onto your "
+        log::Info("calibration: the held gun follows the calibrated stance ({}): its sight moves {:.1f} cm {} and {:.1f} cm {} onto your "
                   "sight line ({:.1f} cm{})",
-            weapon::Type() == weapon::RangedType::Pistol ? "pistol" : "rifle", std::abs(ik::Dot(shift, up)) / perMeter * 100.0,
+            hold, std::abs(ik::Dot(shift, up)) / perMeter * 100.0,
             ik::Dot(shift, up) >= 0.0 ? "up" : "down", std::abs(ik::Dot(shift, right)) / perMeter * 100.0,
             ik::Dot(shift, right) >= 0.0 ? "right" : "left", ik::Length(shift) / perMeter * 100.0,
             length > max ? ", capped" : "");
@@ -1662,8 +1670,10 @@ void Drive(double deltaSeconds) {
                         heldGrip = grip;
                         heldUp = upInHand;
                         // A long gun on the pistol's stance (no rifle calibration) keeps its grip frame but not the
-                        // pistol's sight line: a pistol at arm's length says nothing about a rifle at the cheek.
-                        if (calibrated && upInHand && !body_calibration::StanceBorrowed(weapon::PresentationProfile())) {
+                        // pistol's sight line: a pistol at arm's length says nothing about a rifle at the cheek. The fixed
+                        // grip (research/126) keeps the gun where the hand holds it: the player brings the sight to the eye.
+                        if (calibrated && upInHand && !body_calibration::FixedGrip() &&
+                            !body_calibration::StanceBorrowed(weapon::PresentationProfile())) {
                             stanceShift = StanceShift(*grip, *upInHand, arm.wrist, *rotation, tracked.grip, *stance, targets, *worldToComponent);
                         }
                     }

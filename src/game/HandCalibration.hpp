@@ -16,6 +16,7 @@
 #include "core/vr/ScopeCapture.hpp"
 #include "core/vr/Sights.hpp"
 #include "core/vr/GalaxyMap.hpp"
+#include "core/vr/GunHold.hpp"
 #include "core/vr/WorldUi.hpp"
 #include "core/vr/Spectator.hpp"
 #include "game/GamepadMapping.hpp"
@@ -174,6 +175,12 @@ struct Controls {
     bool aimAtShoulder = true;    // aimAtShoulder: aimed fire (LT) needs the gun at the shoulder too
     bool shoulderStock = true;    // shoulderStock: a shouldered two-handed gun pivots at the calibrated shoulder (support_grip)
     bool shotgunOneHanded = true; // shotgunOneHanded: a shotgun in one hand takes the pistol's hold (body_calibration::StanceFor)
+    // riflesOneHanded: an assault or sniper rifle in one hand takes the pistol's hold too, eased onto the rifle's as the left
+    // hand takes it (research/126 section 5: one sight picture for every gun; 2026-12-08)
+    bool riflesOneHanded = true;
+    // sightPicture: auto (the default: the fixed grip until this controller type is calibrated), calibrated or fixed
+    // (research/126, vr::gun_hold)
+    vr::gun_hold::SightPicture sightPicture = vr::gun_hold::SightPicture::Auto;
 };
 Controls GetControls();
 // [Holsters] (appended to an older file that lacks it; keys added later are appended to the section

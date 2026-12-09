@@ -401,7 +401,8 @@ void Tick(double deltaSeconds, Link const& link) {
             // 10 degrees over and 19 to the side of where he points, so every level throw met a building; 2026-12-08).
             XrPosef aimPose = controllers.left.aim;
             std::optional<vr::calibration::Stance> const stance =
-                controllers.left.gripValid ? body_calibration::StanceFor(static_cast<int>(weapon::RangedType::Pistol)) : std::nullopt;
+                controllers.left.gripValid ? body_calibration::CalibratedStanceFor(static_cast<int>(weapon::RangedType::Pistol))
+                                           : std::nullopt;  // the measured pointing, whatever the guns' sight picture (research/126 Q5)
             if (stance) {
                 vr::calibration::Line const line = vr::calibration::PointingLine(controllers.left.grip, *stance, true);
                 aimPose.position = line.point;

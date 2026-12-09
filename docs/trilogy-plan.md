@@ -751,6 +751,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   (147 of 147 values copied identical), ME2 on Save 4 applied ME1's, no first-run prompt.
 - **Left:** a headset run on each sequel: the fake headset has no interaction profile, so nothing by script can show it
   (`[Debug] calibrationKey` stands in for the key in dev builds); ME3's read of the shared file on Save 31.
+- **The weapon sight picture (2026-12-08, [research/126](../research/126-weapon-sight-picture.md); docs/systems/weapons.md
+  "The weapon sight picture"):** Fixed grip / Calibrated in Controls > Weapon drawn, every game at once: one shared core
+  (`core/vr/GunHold.hpp`, mevr-tests `GunHold`) under the shared `body_calibration::StanceFor`, the Gun angle per controller
+  type in calibration.ini (`[ManualCalibration.<key>] gunPitchDeg`); Calibrated now gives every long gun in one hand the
+  pistol's hold (`[Controls] riflesOneHanded`). **Left:** the headset feel on each controller type (notes/headset-checklist.md
+  "The weapon sight picture"); the default pitches are one person's holds, [verify] with a second player.
 
 #### T28 The game's camera collision off in first person [G12]
 - **State:** LE1 done · LE2 n/a · LE3 n/a

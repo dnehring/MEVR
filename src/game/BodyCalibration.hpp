@@ -51,14 +51,25 @@ bool Calibrating();
 vr::calibration::PlayPosition Position();
 
 // The stance for a weapon type (BioWeaponRanged's EBioItemWeaponRangedType: 0 pistol, 1 shotgun, 2 assault
-// rifle, 3 sniper rifle): the pistol's for pistols, the rifle's for the rest. Nullopt: not calibrated (or
-// [Calibration] use = 0): everything as before. Without a rifle stance (a calibration whose rifle step wasn't
-// finished, or whose aims disagreed by more than 10 degrees), the long guns get the pistol's.
+// rifle, 3 sniper rifle), by the weapon sight picture (research/126, [Controls] sightPicture):
+//  - the fixed grip (chosen, or no choice and this controller type not calibrated): one gun frame for every weapon in either
+//    hand, vr::gun_hold::FixedStance at FixedPitch;
+//  - calibrated: the pistol's for pistols; a long gun in one hand the pistol's too, eased onto the rifle's as the left hand
+//    takes it ([Controls] shotgunOneHanded, riflesOneHanded); the rifle's otherwise. Without a rifle stance (a calibration
+//    whose rifle step wasn't finished, or whose aims disagreed by more than 10 degrees), the long guns get the pistol's.
+//    Nullopt: not calibrated (or [Calibration] use = 0), or the gun in the left hand: the runtime's aim pose.
 std::optional<vr::calibration::Stance> StanceFor(int weaponType);
+// The calibrated stances alone, whatever the sight picture (the squad arc's pointing line keeps them, research/126 Q5).
+std::optional<vr::calibration::Stance> CalibratedStanceFor(int weaponType);
+// The fixed grip holds the guns (research/126): no move of the gun's sight onto the eye line, no alignment assist, no
+// calibrated two-hand span, no pivot at the stock point.
+bool FixedGrip();
+// The fixed grip's barrel pitch below the grip's forward (degrees): the controller type's default less the Gun angle.
+float FixedPitch();
 // StanceFor gave a long gun the pistol's stance: its grip frame (where the barrel points) is used, its sight line (a
 // pistol at arm's length) isn't, so arm IK doesn't move the gun onto it.
 bool StanceBorrowed(int weaponType);
-// The rifle stance with both hands measured (the two-handed grip), if any.
+// The rifle stance with both hands measured (the two-handed grip), if any (none under the fixed grip).
 std::optional<vr::calibration::Stance> TwoHanded();
 
 // Body measures (nullopt: not measured).

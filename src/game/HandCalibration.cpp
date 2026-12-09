@@ -92,6 +92,8 @@ struct Values {
     bool aimAtShoulder = true;
     bool shoulderStock = true;
     bool shotgunOneHanded = true;
+    bool riflesOneHanded = true;
+    vr::gun_hold::SightPicture sightPicture = vr::gun_hold::SightPicture::Auto;
     bool operator==(Values const&) const = default;
 };
 
@@ -275,6 +277,13 @@ constexpr char const* kControlsBlock =
     "; shotgunOneHanded: 1 = a shotgun in one hand is held like the pistol (its calibrated hold: level, for casting with\n"
     "; the other hand), easing onto the rifle's hold when the left hand takes it; 0 = always the rifle's hold.\n"
     "shotgunOneHanded = 1\n"
+    "; riflesOneHanded: the same for the assault and sniper rifles: in one hand the pistol's calibrated hold, so every gun\n"
+    "; drawn puts its sight where the pistol's goes; 0 = always the rifle's hold.\n"
+    "riflesOneHanded = 1\n"
+    "; sightPicture: how the gun sits in your hand (the menu's Weapon sight picture). fixed = one grip for every gun, the\n"
+    "; barrel at your controller type's angle (the Gun angle slider moves it); calibrated = the guided calibration's\n"
+    "; holds; auto = fixed until this controller type has been calibrated, then calibrated.\n"
+    "sightPicture = auto\n"
     "; leftTrigger: lb = the weapon wheel (the default; with [Squad] on, the trigger opens the game's wheel at\n"
     "; your left hand at once, and letting go gives the highlighted weapon); lt = the game's LT (aim, zoom), as\n"
     "; before; none = the game doesn't see it. Aimed fire comes from holding the gun with both hands at the shoulder.\n"
@@ -1175,6 +1184,14 @@ Values ReadValues(Ini const& ini) {
     }
     if (Number(ini, "Controls", "shotgunOneHanded", flag)) {
         values.shotgunOneHanded = flag != 0.0;
+    }
+    if (Number(ini, "Controls", "riflesOneHanded", flag)) {
+        values.riflesOneHanded = flag != 0.0;
+    }
+    if (auto const s = ini.find("Controls"); s != ini.end()) {
+        if (auto const k = s->second.find("sightPicture"); k != s->second.end()) {
+            values.sightPicture = vr::gun_hold::ParseSightPicture(k->second);
+        }
     }
     if (Number(ini, "Controls", "supportGrip", flag)) {
         values.supportGrip = flag != 0.0;
@@ -2956,6 +2973,8 @@ Controls GetControls() {
     controls.aimAtShoulder = gValues.aimAtShoulder;
     controls.shoulderStock = gValues.shoulderStock;
     controls.shotgunOneHanded = gValues.shotgunOneHanded;
+    controls.riflesOneHanded = gValues.riflesOneHanded;
+    controls.sightPicture = gValues.sightPicture;
     return controls;
 }
 

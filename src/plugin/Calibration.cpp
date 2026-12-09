@@ -2251,6 +2251,7 @@ Summary GetSummary() {
             s.rifleSpreadDeg = rifle;
             s.standEyeM = stand;
             s.crouchEyeM = crouch;
+            s.pistolTrim = ReadIni(Section(gKey), "pistolTrim");
         }
     }
     return s;

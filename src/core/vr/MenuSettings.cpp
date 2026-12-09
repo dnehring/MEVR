@@ -147,6 +147,14 @@ std::vector<Field> const& Schema() {
         {"eye_test", Type::Choice, 0, "today"},  // [Hands] eyeTest: the sequels' first-person eye, a headset A/B (the host)
         {"draw_rate", Type::Number, 6, "", 1, 10, F::Times1},  // [Hands] drawRate (D)
         {"gun_kick", Type::Flag, 1},       // [Hands] gunKick (research/24 section 8)
+        // The weapon sight picture (research/126): [Controls] sightPicture, and the fixed grip's Gun angle per controller type
+        // ([ManualCalibration.<key>] gunPitchDeg, positive raises the barrel).
+        {"sight_picture", Type::Choice, 0, "fixed"},
+        {"gun_angle", Type::Number, 0, "", -25, 25, F::SignedDegrees},
+        {"gun_angle_ready", Type::Flag, 0},
+        {"gun_angle_note", Type::Text, 0, ""},
+        {"gun_from_pistol_ok", Type::Flag, 0},
+        {"gun_from_pistol_note", Type::Text, 0, ""},
         {"fingers", Type::Flag, 1},        // [Hands] fingers (research/43)
         {"vent", Type::Flag, 1},           // [Vent] enabled (research/45)
         {"mako_controls", Type::Flag, 1},  // [Mako] controls: the lever and the stick (research/46)

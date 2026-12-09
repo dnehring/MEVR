@@ -12897,6 +12897,8 @@ int RunPowerArcTests();
 int RunGunSeatTests();
 // tests/GunGripsTests.cpp: a mounted gun swung by the hands on its grips (core/vr/GunGrips, research/le3-mounted-guns.md section 8).
 int RunGunGripsTests();
+// tests/GunHoldTests.cpp: the weapon sight picture's fixed grip (core/vr/GunHold, research/126).
+int RunGunHoldTests();
 // tests/MetricStereoSequelTests.cpp: life-size stereo on the sequels (research/30 section 9).
 int RunMetricStereoSequelTests();
 // tests/VoiceMenuTests.cpp: the main menu's Voice page (research/54 "The menu's Voice page").
@@ -13227,6 +13229,7 @@ int main() {
     gFailures += RunPowerArcTests();
     gFailures += RunGunSeatTests();
     gFailures += RunGunGripsTests();
+    gFailures += RunGunHoldTests();
     gFailures += RunMetricStereoSequelTests();
     gFailures += RunVoiceMenuTests();
     gFailures += RunHeadsetTourTests();

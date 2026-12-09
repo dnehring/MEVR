@@ -116,6 +116,7 @@ struct Summary {
     std::string rifleSpreadDeg;
     std::string standEyeM;
     std::string crouchEyeM;
+    std::string pistolTrim;    // the pistol stance's gun frame in the grip's ("x, y, z, w"): the Gun angle's "Use my pistol calibration"
     bool seated = false;
 };
 Summary GetSummary();

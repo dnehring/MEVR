@@ -332,7 +332,39 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   `body_calibration::StanceFor` now gives `cal::BlendHold(pistol, rifle, support_grip::Blend())`: the pistol's grip frame,
   sight line and eye relief one-handed, eased onto the rifle's over the support grip's 0.1 s blend as the left hand takes it.
   The gun as drawn, the shot's ray (game/HandAim) and the sight's move all follow it. Needs both stances calibrated (without the
-  rifle's the long guns already borrow the pistol's). Assault and sniper rifles keep the rifle's hold. Test: `BlendHold`.
+  rifle's the long guns already borrow the pistol's). Test: `BlendHold`.
+- **Every long gun in one hand is held like the pistol** (`[Controls] riflesOneHanded = 1`, 2026-12-08; research/126
+  section 5, the owner: "one common sight picture ... across all the weapons. So when I draw them, without even having to look
+  down the sight, pretty much that reticle would be exactly where I expect it to be"). The assault and sniper rifles now blend
+  like the shotgun: drawn, every gun's barrel and sight sit where the pistol's do; the left hand eases it onto the rifle's
+  shouldered hold. Before, a rifle drawn in one hand pointed 14-21 degrees off the pistol's line on the owner's four controller
+  types (research/126 section 1.3). `riflesOneHanded = 0`: the rifle's hold always.
+
+## The weapon sight picture (fixed grip or calibrated)
+
+[research/126](../../research/126-weapon-sight-picture.md); the menu's Controls > Weapon drawn > **Weapon sight picture**;
+`[Controls] sightPicture` = `auto` (default) / `fixed` / `calibrated`; shared core `core/vr/GunHold.hpp` (unit-tested,
+`tests/GunHoldTests.cpp`), the mod's `body_calibration::StanceFor` / `FixedGrip` / `FixedPitch`, every game.
+
+- **Fixed grip** (the usual VR-shooter hold): one gun frame for every weapon, in either hand, the barrel a fixed pitch below the
+  controller's grip forward with no yaw (`gun_hold::FixedStance`, a turn about the grip's +X, its own mirror for the left hand).
+  The gun stays in the hand: no move of its sight onto the eye line (arm IK's `StanceShift`), no sights alignment assist or pull
+  to the eye (`game/Sights` turns `assist` off), no calibrated two-hand span (`TwoHanded` nullopt: the two-hand aim keeps the
+  line captured at the grab, from the rear hand to the front hand), no pivot at the stock point (`StockPoint` nullopt; the
+  shoulder zone still decides "at the shoulder"). The dot, the scope's picture and the shots' convergence stay.
+- **The pitch**: the controller type's default (`gun_hold::DefaultPitch`, keyed by `vr::calibration::ProfileKey`, from the owner's
+  natural pistol holds: Touch on Quest 2/3 61, Touch Pro 70, Touch through SteamVR 66, PS VR2's Sense through SteamVR 56; any
+  other type the runtime's aim pose plus 15, bounded 20-100) less the **Gun angle** slider (-25..25, positive raises the barrel),
+  kept per controller type with the manual offsets as `[ManualCalibration.<key>] gunPitchDeg` in calibration.ini, so a new
+  guided calibration never erases it. **Use my pistol calibration** (`cmd('gun_from_pistol')`) sets the Gun angle to the
+  calibrated pistol hold's pitch (its sideways turn left out).
+- **Auto**: the fixed grip until this controller type has a calibrated pistol stance, then calibrated; a choice in the menu is
+  written as made. The squad arc keeps the calibrated pointing line whatever the choice (`CalibratedStanceFor`); the Mako's aim
+  follows `StanceFor` (the fixed frame under the fixed grip).
+- **Logs**: `calibration: weapon sight picture fixed grip: every gun's barrel N degrees below the grip ...` / `calibrated: ...`
+  once per change; the menu's `main menu: the Gun angle is +N from the calibrated pistol hold ...`. Snapshot
+  `"mod"."calibration"`: `sightPicture`, `fixedGrip`, `gunAngleDeg`, `fixedPitchDeg`, and `stancePitchYawDeg` (the four guns'
+  barrel pitch and yaw below the grip as they stand that tick: one value four times is one sight picture).
 
 ## The scope capture
 

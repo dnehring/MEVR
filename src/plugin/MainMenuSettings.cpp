@@ -39,7 +39,10 @@
 #include "core/vr/CheekyNeuralRendering.hpp"
 #include "plugin/NeuralRenderingOpenXR.hpp"
 #include "core/vr/CineScreen.hpp"
+#include "core/vr/Controllers.hpp"
 #include "core/vr/ConversationWorld.hpp"
+#include "core/vr/GunHold.hpp"
+#include "core/vr/ManualCalibration.hpp"
 #include "core/vr/HeldVisibility.hpp"  // the sequels' Draw burst limit (MenuChoice, the budgets)
 #include "core/vr/PerformanceModes.hpp"
 #include "core/vr/WorldUi.hpp"
@@ -94,6 +97,18 @@ constexpr std::uint64_t kMeasureTimeoutMs = 30000;
 
 std::uint64_t Now() {
     return GetTickCount64();
+}
+
+// The weapon sight picture's default barrel pitch for these controllers (research/126; the mod's
+// body_calibration::FixedPitch less the Gun angle): the controller type's, else the runtime's aim pose less a margin.
+float DefaultGunPitch(std::string const& key) {
+    namespace gh = vr::gun_hold;
+    std::optional<float> aimPitch;
+    vr::controllers::State const controllers = vr::controllers::Latest();
+    if (controllers.active && controllers.right.gripValid && controllers.right.aimValid) {
+        aimPitch = gh::AimPosePitch(controllers.right.grip.orientation, controllers.right.aim.orientation);
+    }
+    return gh::DefaultPitch(key, aimPitch);
 }
 
 namespace nr = vr::cheeky_nr;
@@ -627,12 +642,33 @@ void Settings::Read(menu::Values& v) {
         v.numbers[f.menu] = cal.key.empty() ? 0.0f
             : vr::manual_calibration::Bounded(ini.Num(manualSection.c_str(), f.ini, 0.0f), f.limit);
     }
+    {
+        // The weapon sight picture (research/126): [Controls] sightPicture, auto until chosen (the fixed grip until these
+        // controllers have a calibrated pistol stance), and the fixed grip's Gun angle, kept per controller type with the
+        // manual offsets ([ManualCalibration.<key>] gunPitchDeg).
+        namespace gh = vr::gun_hold;
+        bool const pistolStance = cal.calibrated && !cal.pistolTrim.empty() && ini.Num("Calibration", "use", 1.0f) != 0.0f;
+        bool const fixedGrip = gh::UseFixed(gh::ParseSightPicture(ini.Text("Controls", "sightPicture", "auto")), pistolStance);
+        v.texts["sight_picture"] = fixedGrip ? "fixed" : "calibrated";
+        flag("gun_angle_ready", !cal.key.empty() && !cal.running);
+        float const angle = cal.key.empty() ? 0.0f : gh::BoundedAngle(ini.Num(manualSection.c_str(), "gunPitchDeg", 0.0f));
+        v.numbers["gun_angle"] = angle;
+        float const pitch = gh::Pitch(DefaultGunPitch(cal.key), angle);
+        v.texts["gun_angle_note"] = cal.key.empty()
+            ? std::string("The controllers aren't known yet.")
+            : std::format("The barrel points {:.0f}\xC2\xB0 below your controller's handle; every gun the same.", pitch);
+        auto const trim = vr::calibration::ParseRotation(cal.pistolTrim);
+        flag("gun_from_pistol_ok", trim.has_value() && !cal.key.empty() && !cal.running);
+        v.texts["gun_from_pistol_note"] = trim
+            ? std::format("Your calibrated pistol hold points the barrel {:.0f}\xC2\xB0 below the handle.", gh::PitchOf(*trim))
+            : std::string("Calibrate once (the pistol step) to copy its angle.");
+    }
     flag("calibrated", cal.calibrated);
     std::string const controllers = ms::ControllersLabel(cal.device);
     v.texts["cal_status"] = cal.running      ? std::format("Calibrating now (step: {})", cal.step)
                           : cal.calibrated   ? std::format("Calibrated {} \xC2\xB7 {}", cal.when, controllers)
                           : controllers.empty() ? std::string("The controllers aren't known yet: calibrate once they're tracked")
-                                                : std::format("Not calibrated for {} yet: the guns follow the controller's aim pose", controllers);
+                                                : std::format("Not calibrated for {} yet: the guns use the fixed grip", controllers);
     v.texts["cal_action"] = cal.calibrated ? "Calibrate again" : "Start calibration";
     v.texts["t_stand"] = Fixed(cal.standEyeM, 2);
     v.texts["t_crouch"] = cal.seated ? "Off" : Fixed(cal.crouchEyeM, 2);
@@ -1477,6 +1513,15 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         Put("Hands", "drawRate", fixed(v.Number("draw_rate"), 1), final);
     } else if (key == "gun_kick") {
         Put("Hands", "gunKick", onOff("gun_kick"), true);
+    } else if (key == "sight_picture") {
+        // A choice made is written as made (research/126): auto stays only until the player picks.
+        Put("Controls", "sightPicture", v.Text("sight_picture") == "calibrated" ? "calibrated" : "fixed", true);
+    } else if (key == "gun_angle") {
+        auto const cal = calibration::GetSummary();
+        if (!cal.key.empty() && !cal.running) {
+            Put(vr::manual_calibration::Section(cal.key).c_str(), "gunPitchDeg",
+                std::format("{:.0f}", vr::gun_hold::BoundedAngle(v.Number("gun_angle"))), final);
+        }
     } else if (key == "trim_pitch" || key == "trim_yaw" || key == "trim_roll") {
         char const* name = key == "trim_pitch" ? "handPitch" : key == "trim_yaw" ? "handYaw" : "handRoll";
         float const value = key == "trim_pitch" ? v.Number(key) + ms::kHandPitchDefault : v.Number(key);
@@ -1848,6 +1893,18 @@ void Settings::Command(std::string const& name, std::string const& argument, men
             }
             calibration::InvalidateManualAdjustments();
             v.texts["manual_live_note"] = "This hand's manual overrides are zero. Guided calibration and runtime poses remain in use.";
+        }
+    } else if (name == "gun_from_pistol") {
+        // "Use my pistol calibration" (research/126 Q2): the Gun angle that gives the fixed grip the calibrated pistol hold's
+        // pitch (its sideways turn left out: every gun straight ahead of the handle).
+        auto const cal = calibration::GetSummary();
+        auto const trim = vr::calibration::ParseRotation(cal.pistolTrim);
+        if (!cal.key.empty() && !cal.running && trim) {
+            float const angle = vr::gun_hold::AngleFor(DefaultGunPitch(cal.key), *trim);
+            v.numbers["gun_angle"] = angle;
+            Put(vr::manual_calibration::Section(cal.key).c_str(), "gunPitchDeg", std::format("{:.0f}", angle), true);
+            log::Info("main menu: the Gun angle is {:+.0f} from the calibrated pistol hold ({:.1f} degrees below the grip) for [{}]",
+                angle, vr::gun_hold::PitchOf(*trim), cal.key);
         }
     } else if (name == "manual_live") {
         if (v.Flag("manual_ready")) after_ = After::LiveAdjust;

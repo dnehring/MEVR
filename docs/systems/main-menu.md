@@ -41,7 +41,9 @@ Use a reversible toggle in **Advanced → Graphics → Experiments** by default 
   activates, B backs out then closes. **A clicks the control under the pointer**, else the focused one, and a squeezed
   trigger keeps the pointer still until it moves past `kClickSlopPx` (28 px), so the squeeze's wobble is a click, not a drag
   (2026-11-29, the owner: Resume didn't always register); on Display holding A compares the colour. Sections: Controller guide (every button and gesture,
-  texts from the settings: `vr::menu_settings::GuideTexts`; opened once on a first run, `[Menu] controlsShown`), Comfort, Controls,
+  texts from the settings: `vr::menu_settings::GuideTexts`; opened once on a first run, `[Menu] controlsShown`), Comfort, Controls
+  (its Weapon drawn group: Weapon sight picture Fixed grip / Calibrated, the Gun angle slider and Use my pistol calibration
+  since 2026-12-08, every game, docs/systems/weapons.md "The weapon sight picture"),
   Body & calibration (Start calibration opens `plugin/Calibration`), Display, HUD & sights, Advanced
   (Halcyon's settings in sub-tabs). Every row drives a real setting (`plugin/MainMenuSettings`: our
   `LE1MEVR.ini` key by key, Halcyon's live config saved with its own `SaveProfile` when the menu closes;

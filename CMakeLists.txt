@@ -1857,6 +1857,7 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/GunSeat.cpp
         tests/GunGripsTests.cpp
         src/core/vr/GunGrips.cpp
+        tests/GunHoldTests.cpp
         tests/MetricStereoSequelTests.cpp
         tests/VoiceMenuTests.cpp
         tests/HeadsetTourTests.cpp

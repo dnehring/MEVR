@@ -5,6 +5,8 @@
 #include "core/Log.hpp"
 #include "core/vr/CalibrationFile.hpp"
 #include "core/vr/Controllers.hpp"
+#include "core/vr/GunHold.hpp"
+#include "core/vr/ManualCalibration.hpp"
 #include "core/vr/TestRequest.hpp"
 
 #include "engine/GameAdapter.hpp"
@@ -25,6 +27,7 @@ namespace {
 
 namespace fs = std::filesystem;
 namespace cal = vr::calibration;
+namespace gun_hold = vr::gun_hold;
 
 struct Values {
     bool loaded = false;        // a section with a time
@@ -39,6 +42,9 @@ struct Values {
     std::optional<XrQuaternionf> handTrim[2];  // the neutral hand trims (0 left, 1 right), research/25 section 10
     std::optional<cal::Stance> pistol;
     std::optional<cal::Stance> rifle;
+    // The Gun angle slider (research/126): [ManualCalibration.<key>] gunPitchDeg, degrees, positive raises the barrel. Kept with
+    // the manual offsets, so a new guided calibration never erases it; read whether or not this type was calibrated.
+    float gunAngle = 0.0f;
 };
 
 bool gUse = true;
@@ -53,6 +59,7 @@ std::optional<fs::file_time_type> gStamp;  // the game's file; nullopt: not ther
 bool gHaveStamp = false;
 std::string gLoggedText;
 bool gToldNoHost = false;
+std::string gLoggedHold;  // the weapon sight picture's last log line
 
 fs::path FilePath() {
     return engine::SettingsFile();  // <exe dir>\ASI\<GAME>MEVR.ini, the host's file too: [Calibration] use
@@ -145,6 +152,8 @@ Values ReadValues(Shared const& path, std::string const& key) {
         return v;
     }
     std::string const section = "Calibration." + key;
+    v.gunAngle = gun_hold::BoundedAngle(static_cast<float>(
+        Number(path, vr::manual_calibration::Section(key), "gunPitchDeg", -gun_hold::kAngleLimitDeg, gun_hold::kAngleLimitDeg).value_or(0.0)));
     // Position may be selected in the menu before the first full calibration (no time yet).
     v.position = cal::ParsePosition(path.Get(section, "position"));
     v.standEye = Number(path, section, "standEyeM", 0.8, 2.3);
@@ -166,14 +175,16 @@ Values ReadValues(Shared const& path, std::string const& key) {
 }
 
 std::string Describe(Values const& v) {
+    // How the guns are held then: the `weapon sight picture` line (the fixed grip, unless [Controls] sightPicture = calibrated:
+    // then the controller's aim pose).
     if (!gUse) {
-        return "not used ([Calibration] use = 0): the guns follow the controller's aim pose";
+        return "not used ([Calibration] use = 0)";
     }
     if (v.key.empty()) {
         return "no controller type known yet";
     }
     if (!v.loaded) {
-        return std::format("none for [Calibration.{}]: the guns follow the controller's aim pose", v.key);
+        return std::format("none for [Calibration.{}]", v.key);
     }
     auto const stance = [](char const* name, std::optional<cal::Stance> const& s) {
         if (!s) {
@@ -282,6 +293,16 @@ void Tick(Link const& link) {
         gHaveStamp = true;
         Load(why);
     }
+    // The weapon sight picture (research/126), once per change: the choice, and what it gives the guns.
+    std::string const hold = FixedGrip()
+        ? std::format("fixed grip: every gun's barrel {:.0f} degrees below the grip, no yaw, no move to the eye (the default for "
+                      "[{}], Gun angle {:+.0f})", FixedPitch(), gValues.key.empty() ? "?" : gValues.key, gValues.gunAngle)
+        : std::string("calibrated: the guided calibration's stances (a long gun in one hand takes the pistol's)");
+    std::string const text = std::format("{} ([Controls] sightPicture = {})", hold, gun_hold::Name(hand_calibration::GetControls().sightPicture));
+    if (text != gLoggedHold) {
+        gLoggedHold = text;
+        log::Info("calibration: weapon sight picture {}", text);
+    }
 }
 
 bool Calibrating() {
@@ -292,7 +313,7 @@ cal::PlayPosition Position() {
     return gValues.position;
 }
 
-std::optional<cal::Stance> StanceFor(int weaponType) {
+std::optional<cal::Stance> CalibratedStanceFor(int weaponType) {
     // The gun stances are the right grip's (research/25). With the gun in the left hand (research/89) the runtime's aim pose
     // stands in for them, as it does for an uncalibrated controller.
     if (!Usable() || weaponType < 0 || weaponType > 3 || vr::controllers::Latest().gunInLeft) {
@@ -301,10 +322,16 @@ std::optional<cal::Stance> StanceFor(int weaponType) {
     if (weaponType == 0) {
         return gValues.pistol;
     }
-    // A shotgun one-handed (the owner, 2026-12-02: "necessary for biotic builds"): the pistol's hold, eased onto the rifle's as
-    // the left hand takes it (support_grip::Blend). The rifle's was measured shouldered with both hands, its wrist cocked: held
-    // out one-handed it pitched the barrel down. [Controls] shotgunOneHanded = 0: the rifle's always.
-    if (weaponType == 1 && gValues.rifle && gValues.pistol && hand_calibration::GetControls().shotgunOneHanded) {
+    // A long gun one-handed takes the pistol's hold, eased onto the rifle's as the left hand takes it (support_grip::Blend): one
+    // sight picture for every gun in one hand (the owner, 2026-12-08: "when I draw them, without even having to look down the
+    // sight, pretty much that reticle would be exactly where I expect it to be"; research/126 section 5). The rifle's was
+    // measured shouldered with both hands, its wrist cocked: held out one-handed it pitched the barrel 14-21 degrees down from
+    // the pistol's on the owner's controllers. The shotgun first (the owner, 2026-12-02: "necessary for biotic builds";
+    // [Controls] shotgunOneHanded), the assault and sniper rifles since 2026-12-08 ([Controls] riflesOneHanded). 0: the
+    // rifle's always.
+    hand_calibration::Controls const controls = hand_calibration::GetControls();
+    bool const oneHanded = weaponType == 1 ? controls.shotgunOneHanded : controls.riflesOneHanded;
+    if (oneHanded && gValues.rifle && gValues.pistol) {
         return cal::BlendHold(*gValues.pistol, *gValues.rifle, static_cast<float>(support_grip::Blend()));
     }
     // No rifle stance (the rifle step not finished, 2026-10-22): the pistol's grip frame, so a long gun points where
@@ -313,12 +340,38 @@ std::optional<cal::Stance> StanceFor(int weaponType) {
     return gValues.rifle ? gValues.rifle : gValues.pistol;
 }
 
+bool FixedGrip() {
+    return gun_hold::UseFixed(hand_calibration::GetControls().sightPicture, Usable() && gValues.pistol.has_value());
+}
+
+float FixedPitch() {
+    // A controller type the table doesn't know: the runtime's aim pose (the gun hand's) less a margin.
+    std::optional<float> aimPitch;
+    vr::controllers::State const controllers = vr::controllers::Latest();
+    if (controllers.active && controllers.right.gripValid && controllers.right.aimValid) {
+        aimPitch = gun_hold::AimPosePitch(controllers.right.grip.orientation, controllers.right.aim.orientation);
+    }
+    return gun_hold::Pitch(gun_hold::DefaultPitch(gValues.key, aimPitch), gValues.gunAngle);
+}
+
+std::optional<cal::Stance> StanceFor(int weaponType) {
+    if (weaponType < 0 || weaponType > 3) {
+        return std::nullopt;
+    }
+    // The fixed grip (research/126): one frame for every gun, in either hand, calibrated or not.
+    if (FixedGrip()) {
+        return gun_hold::FixedStance(FixedPitch());
+    }
+    return CalibratedStanceFor(weaponType);
+}
+
 bool StanceBorrowed(int weaponType) {
-    return Usable() && weaponType >= 1 && weaponType <= 3 && !gValues.rifle && gValues.pistol;
+    return !FixedGrip() && Usable() && weaponType >= 1 && weaponType <= 3 && !gValues.rifle && gValues.pistol;
 }
 
 std::optional<cal::Stance> TwoHanded() {
-    if (!Usable() || !gValues.rifle || !gValues.rifle->hasLeft || vr::controllers::Latest().gunInLeft) {
+    // The fixed grip keeps no calibrated span: the two-hand aim keeps the line captured at the grab (research/126 section 3.1).
+    if (FixedGrip() || !Usable() || !gValues.rifle || !gValues.rifle->hasLeft || vr::controllers::Latest().gunInLeft) {
         return std::nullopt;
     }
     return gValues.rifle;
@@ -370,7 +423,9 @@ std::optional<ik::ShoulderZone> ShoulderZone() {
 }
 
 std::optional<ik::Vec3> StockPoint() {
-    if (!Usable() || !gValues.rifle) {
+    // The fixed grip doesn't pivot a gun at the measured stock point (research/126 section 3.1): the gun stays in the hand. The
+    // shoulder zone (ShoulderZone, where the shoulder is) still decides "at the shoulder".
+    if (FixedGrip() || !Usable() || !gValues.rifle) {
         return std::nullopt;
     }
     XrVector3f const s = gValues.rifle->stock;
@@ -382,13 +437,25 @@ std::optional<ik::Vec3> StockPoint() {
 
 std::string StatusJson() {
     namespace json = vr::test_request;
+    // The pitch each stance gives the barrel below the grip (research/126), for the four guns as they stand this tick (a long
+    // gun one-handed blends toward the pistol's): the same pitch for all four is one sight picture.
+    std::string stances;
+    for (int type = 0; type <= 3; ++type) {
+        auto const stance = StanceFor(type);
+        stances += std::format("{}{}", type == 0 ? "" : ", ",
+            stance ? std::format("[{}, {}]", json::JsonNumber(gun_hold::PitchOf(stance->trim)), json::JsonNumber(gun_hold::YawOf(stance->trim)))
+                   : std::string("null"));
+    }
     return std::format("{{\"calibrating\": {}, \"use\": {}, \"key\": {}, \"position\": \"{}\", \"loaded\": {}, \"time\": {}, \"pistol\": {}, \"rifle\": {}, "
-                       "\"twoHanded\": {}, \"standEyeM\": {}, \"crouchEyeM\": {}, \"armLengthM\": {}}}",
+                       "\"twoHanded\": {}, \"standEyeM\": {}, \"crouchEyeM\": {}, \"armLengthM\": {}, \"sightPicture\": \"{}\", "
+                       "\"fixedGrip\": {}, \"gunAngleDeg\": {}, \"fixedPitchDeg\": {}, \"stancePitchYawDeg\": [{}]}}",
         gCalibrating ? "true" : "false", gUse ? "true" : "false", json::JsonString(gValues.key),
         Position() == cal::PlayPosition::Seated ? "seated" : "standing", gValues.loaded ? "true" : "false",
         json::JsonString(gValues.when), gValues.pistol ? "true" : "false", gValues.rifle ? "true" : "false",
         gValues.rifle && gValues.rifle->hasLeft ? "true" : "false", json::JsonNumber(gValues.standEye.value_or(-1.0)),
-        json::JsonNumber(gValues.crouchEye.value_or(-1.0)), json::JsonNumber(gValues.armLength.value_or(-1.0)));
+        json::JsonNumber(gValues.crouchEye.value_or(-1.0)), json::JsonNumber(gValues.armLength.value_or(-1.0)),
+        gun_hold::Name(hand_calibration::GetControls().sightPicture), FixedGrip() ? "true" : "false", json::JsonNumber(gValues.gunAngle),
+        json::JsonNumber(FixedPitch()), stances);
 }
 
 void LogStats() {
@@ -412,6 +479,7 @@ void Shutdown() {
     gToldShared = false;
     gLoggedText.clear();
     gToldNoHost = false;
+    gLoggedHold.clear();
 }
 
 } // namespace mevr::game::body_calibration

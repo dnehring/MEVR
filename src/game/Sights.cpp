@@ -1048,6 +1048,11 @@ sv::Sight Current(vr::aim_ray::Ray const& ray) {
     settings.converge = settings.converge && gTraceFunction != nullptr;
     settings.aimedFire = settings.aimedFire && gAimErrorFunction != nullptr;
     gAimedFire = settings.aimedFire;
+    // The fixed grip (research/126): the gun stays in the hand, so no alignment assist and no pull to the eye; the dot, the
+    // scope's picture and the shots' convergence stay.
+    if (body_calibration::FixedGrip()) {
+        settings.assist.enabled = false;
+    }
     sv::Sight out{};
     out.kind = static_cast<std::int32_t>(sv::Kind::None);
     gPull = {};  // set below for a scope with the pull on

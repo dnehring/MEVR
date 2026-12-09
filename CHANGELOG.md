@@ -7,6 +7,15 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Weapon sight picture: one grip for every gun.** Controls > Weapon drawn has a new **Weapon sight picture** row. **Fixed
+  grip** holds every gun at the same angle in your hand, the way most VR shooters do, so the sights come up where you expect
+  without looking down them; a **Gun angle** slider tilts the barrel to suit your wrist, and **Use my pistol calibration**
+  copies the angle of your calibrated pistol hold. **Calibrated** keeps the holds your guided calibration measured. If you
+  have never calibrated your controllers, you now start on Fixed grip (before, the gun followed the controller's own pointer,
+  which sits well above a natural pistol grip); if you have, nothing changes until you pick. On all three games.
+- **Every gun drawn in one hand sits where the pistol does (Calibrated).** An assault rifle or a sniper rifle in one hand now
+  takes your calibrated pistol hold, as the shotgun already did, and eases onto the shouldered rifle hold as your left hand
+  takes it. Before, a rifle drawn one-handed pointed well off where the pistol's sight had taught you to look.
 - **Bug reports say what your frame rate was.** Every report made in the game now carries the last 30 seconds of frame
   timing, in all three games, with nothing to switch on first. REPORT.md says who set the pace: full rate, SteamVR
   throttling the game, the render thread, the game thread, or something outside the game (the GPU, the compositor, a frame

@@ -170,6 +170,16 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
 
 ## 1. Newest (2026-11-03 to 11-05)
 
+### The weapon sight picture (the owner, 2026-12-08; research/126; docs/systems/weapons.md "The weapon sight picture")
+- [ ] Fixed grip (Controls > Weapon drawn), any game, each controller type: draw the pistol, then the assault rifle, shotgun
+  and sniper rifle, and point each at a mark without looking down the sight: does the dot sit where you expect, the same for
+  all four? Move the Gun angle until the pistol feels natural; is the default within a few degrees of that (Quest 3 61, Quest
+  Pro 70, Touch on SteamVR 66, PS VR2 56)? Press Use my pistol calibration: does the slider take the calibrated hold's angle?
+  The log shows `calibration: weapon sight picture fixed grip: every gun's barrel N degrees below the grip` on each change.
+- [ ] Calibrated: draw each long gun one-handed: does its sight come up where the pistol's does, then settle onto the rifle
+  hold as the left hand takes it, with no jump? Ask the reporter (the hand offset "not something they can predict") which of
+  the two they keep.
+
 ### Squad placement points where the left hand points, on every controller (the owner, 2026-12-08; docs/systems/squad.md)
 - [ ] ME2 on the PS VR2, then on the Quest 3: hold Y, pick on the squad wheel, and point the left hand at the ground a few
   metres ahead as you would on the other controller: the arc leaves along the hand and its ring lands where you point, the same

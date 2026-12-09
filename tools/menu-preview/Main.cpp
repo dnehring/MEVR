@@ -94,6 +94,13 @@ public:
             v.texts["t_eye"] = "Right";
             v.texts["t_pistol"] = "1.1";
             v.texts["t_rifle"] = "1.4";
+            // The weapon sight picture (research/126): the fixed grip on the PS VR2's default, a degree raised.
+            v.texts["sight_picture"] = "fixed";
+            v.numbers["gun_angle"] = 1;
+            v.numbers["gun_angle_ready"] = 1;
+            v.texts["gun_angle_note"] = "The barrel points 55\xC2\xB0 below your controller's handle; every gun the same.";
+            v.numbers["gun_from_pistol_ok"] = 1;
+            v.texts["gun_from_pistol_note"] = "Your calibrated pistol hold points the barrel 56\xC2\xB0 below the handle.";
             v.texts["profile"] = "auto";
             v.texts["profile_info"] = "Detected PlayStation VR2 (OLED): no correction is needed, the game's colours exactly as rendered.";
             v.numbers["c_brightness"] = -2;

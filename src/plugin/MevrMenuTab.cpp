@@ -523,7 +523,7 @@ static void CalibrationSection() {
         if (s.calibrated) {
             ImGui::TextWrapped("Calibrated %s: %s", s.when.c_str(), s.results.c_str());
         } else {
-            ImGui::TextDisabled("Not calibrated for these controllers: the guns follow the controller's aim pose.");
+            ImGui::TextDisabled("Not calibrated for these controllers: the guns use the fixed grip.");
         }
         if (ImGui::Button(s.calibrated ? "Calibrate again" : "Calibrate")) {
             MELEVR::Menu::SetOpen(false);  // it runs in the world, with the menu closed
@@ -553,7 +553,7 @@ static void CalibrationSection() {
         }
     }
     bool use = ReadText(L"Calibration", L"use", L"1") != "0";
-    if (ImGui::Checkbox("Use the calibration (off: the guns follow the controller's aim pose, as before)", &use)) {
+    if (ImGui::Checkbox("Use the calibration (off: the guns use the fixed grip)", &use)) {
         mevr::vr::settings_file::Write(L"Calibration", L"use", use ? L"1" : L"0", Path().c_str());
         mevr::log::Info("menu: calibration {}", use ? "used" : "not used");
     }
