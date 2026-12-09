@@ -177,6 +177,25 @@ ME3 has the same caller and the same fix; it is built but not yet seen in the ga
     8 lines a 10 s window) and every `xrEndFrame` result other than `XR_SUCCESS`; with Virtual Desktop's log beside it, the
     next failure shows the layer set it broke on **[verify]**. The owner's ME2 went to DLSS off as well (`dlssSr = 0`,
     `RenderW`/`RenderH` back to 5232 x 2944), which also takes the depth layer out.
+  - **DLSS off plays on Virtual Desktop** (21:23, b1938d36): the whole session healthy, its frames a projection of Halcyon's
+    5232 x 2944 eyes and up to seven of our quads (HUD panel, wrist and gun status, reticle, sights, squad wheel, power lock),
+    the depth extension not even requested.
+  - **Depth alone did not break it before.** The menu's reports keep two Quest 3 sessions on Virtual Desktop that handed
+    depth every frame for minutes: ME1 on 2026-12-04 (DLSS evaluating, 1792 x 1920 to 2688 x 2880, depth 2688 x 2880) and ME2
+    on 2026-12-06 (DLSS refused, spatial copies, depth 2688 x 1512). Tonight's broken ME2 session: DLSS evaluating
+    3488 x 1960 to 5232 x 2944, Halcyon's eyes and the depth both 2688 x 1512 (matching rects), range near 0.1 m, far 10000 m,
+    depths 0..0.999. The pause menu at 21:07:02.889 was most likely the owner's answer to the freeze, not its cause: the first
+    refusal (21:07:02.916) is only the first swapchain made after the break, which came between 21:06:57.481 (the depth
+    swapchain, the last one made) and then.
+  - **The probe with DLSS** (`frames 15 depth|nodepth window steady dlss`, a tree configured with `MEVR_NGX_SDK`): DLSS on the
+    session's own device at tonight's grid, its output copied into the eyes, with and without the depth layer, 1064 and 1073
+    evaluations, every frame accepted, the session healthy. So neither DLSS on the device nor DLSS with depth breaks Virtual
+    Desktop by itself; the game adds something.
+  - **549fb1dc: DLSS keeps its depth in the mod** (`Settings::handToRuntime`, only `[Stereo] submitDepth = 1` hands it to the
+    runtime). One difference fewer between the broken sessions and the healthy ones, not a proven fix. The next step is the
+    game itself on Virtual Desktop with DLSS on, run by script (`prep.ps1 -RealHeadset`, the Quest awake and nobody wearing
+    it): `submitDepth = 1` (depth handed, as tonight) against `submitDepth = 0` (kept), the frame-layer lines and Virtual
+    Desktop's log copied after each **[verify]**.
 - **Lights' flares.** Gone under mode 5 at Freedom's Progress, with DLSS ("AFW with DLSS" below); likely the alternating view state's occlusion queries **[verify]**.
 - **The menu: fixed the same evening.** **Display → Experimental Hybrid Stereo** writes mode 5 now (it wrote 4), and reads 4 as on.
 
