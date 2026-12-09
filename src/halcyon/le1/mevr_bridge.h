@@ -127,6 +127,16 @@ void NoteDrawArm(std::uint64_t arm) noexcept;
 // upstream. [Performance] gameplayExactTag (default 1); defined by plugin/RenderLevers.
 bool GameplayExactTag() noexcept;
 
+// [MEVR] research/111: any thread. GetTickCount64() when a stick (the motion controllers' or a real pad's) was last pushed
+// past a fifth (0: never), so [MEVR-DRAWNCAM] can tell the stick's turns and walks from a camera that jumps by itself.
+// Defined in plugin/HalcyonBridge.cpp (plugin/PadMerge).
+std::uint64_t StickActiveMs() noexcept;
+
+// [MEVR] any thread: whether the developer channels are on (core/DevChannels: a development build, or [Debug] requests = 1
+// in the players' build). Diagnostics that log on their own every few seconds ([MEVR-DRAWNCAM]) run only then.
+// Defined in plugin/HalcyonBridge.cpp.
+bool DevChannels() noexcept;
+
 // [MEVR] research/49: Present thread, in PresentHook right before the window's Present (after the XR frame): the
 // spectator camera's picture (src/plugin/Spectator.cpp) into the backbuffer in place of the eye mirror, when on.
 void SpectatorMirror(IDXGISwapChain* swapChain) noexcept;

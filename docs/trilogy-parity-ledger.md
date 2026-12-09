@@ -659,9 +659,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 81 | 81 | 65 | run 96, out 7, ungated 32, unreferenced 11, unbuilt 4 | 37 of 88 | 91 |
-| LE2 | halcyon-le2 | 84 | 75 | 63 | run 90, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
-| LE3 | halcyon-le3 | 85 | 73 | 64 | run 88, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 74 of 88 | 3 |
+| LE1 | halcyon-le1 | 81 | 81 | 65 | run 96, out 7, ungated 33, unreferenced 11, unbuilt 4 | 37 of 88 | 93 |
+| LE2 | halcyon-le2 | 84 | 75 | 63 | run 90, ready 8, out 12, ungated 33, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
+| LE3 | halcyon-le3 | 85 | 73 | 64 | run 88, ready 8, out 14, ungated 33, unreferenced 5, unbuilt 3 | 74 of 88 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -919,6 +919,7 @@ Helpers applied, in order:
 | `engine/VoicePlace` | run | ready | ready |
 | `engine/XrToUnreal` | ungated | ungated | ungated |
 | `game/ActedOn` | run | run | run |
+| `game/AfwVignette` | ungated | ungated | ungated |
 | `game/AiWalk` | run | run | run |
 | `game/AnimDriver` | run | run | run |
 | `game/ArmFxProbe` | run | run | run |
@@ -1159,6 +1160,7 @@ Each renderer's own seams (`MevrBridge`, its tree's `mevr_bridge.h`): the per-re
 | `ConversationHandover` | yes | - | - |
 | `ConversationInWorld` | yes | - | - |
 | `ConversationWorldOrComing` | yes | - | - |
+| `DevChannels` | yes | - | - |
 | `DrawMenuPointer` | yes | - | - |
 | `EarlyFrameWait` | yes | - | - |
 | `EyeColourActive` | yes | - | - |
@@ -1240,6 +1242,7 @@ Each renderer's own seams (`MevrBridge`, its tree's `mevr_bridge.h`): the per-re
 | `SpectatorMirror` | yes | - | - |
 | `SpectatorPresent` | yes | - | - |
 | `StereoFrameActive` | declared | - | - |
+| `StickActiveMs` | yes | - | - |
 | `TitlesOnScreen` | - | - | yes |
 | `WorldUiActive` | yes | - | - |
 | `WorldUiHoldFrame` | yes | - | - |

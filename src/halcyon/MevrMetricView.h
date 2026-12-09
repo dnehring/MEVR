@@ -401,9 +401,13 @@ inline bool MoveAlongCamera(std::uintptr_t sv, ViewFields const& f, float right,
 // and head look (both translations are along the same pre-look camera axes, so the order doesn't matter; the head
 // rotation then turns the view about the eye's own place). False when the plan is upstream's (the caller applies its
 // half eye) or the edit faulted (logged). A pass from the eyes' centre (no offset) leaves the view untouched.
+// `worldZ`, when given: the move's height in world units (0 when nothing moved). The floor lock wants the eyes' common
+// centre, not this eye's place: a rolled head puts the eyes at different heights (research/78 "A moving head").
 template <typename LogFn>
-bool ApplyEyeOffset(std::uintptr_t sv, ViewFields const& f, Plan const& plan, bool replay, LogFn log) noexcept
+bool ApplyEyeOffset(std::uintptr_t sv, ViewFields const& f, Plan const& plan, bool replay, LogFn log,
+                    float* worldZ = nullptr) noexcept
 {
+    if (worldZ != nullptr) *worldZ = 0.0f;
     if (plan.mode == 0) return false;
     const int pass = replay ? 1 : 0;
     const Pass& p = plan.passes[pass];
@@ -414,6 +418,7 @@ bool ApplyEyeOffset(std::uintptr_t sv, ViewFields const& f, Plan const& plan, bo
         log("[MEVR-STEREO] eye offset failed: SEH caught a fault");
         return true;
     }
+    if (worldZ != nullptr) *worldZ = world[2];
     const unsigned n = g_offsetLogs.fetch_add(1, std::memory_order_relaxed);
     if (n < 8 || (n % 3600) == 0)
     {

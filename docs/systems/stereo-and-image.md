@@ -151,6 +151,26 @@ main hand and gun silhouettes in the sweep. Some captures still showed a forearm
 blue weapon effects.
 The test held the head still while moving the controllers. Head movement and physical-headset comfort remain unverified.
 
+**Mode 4 warps only while the head is still.** It accepts a frame only when the current cameras match the last rendered pair's within 0.25 mm. On the PS VR2 it first warped none of 5,204 eligible frames; the floor lock's eye heights (below) were the cause.
+
+`alternateFrameWarp = 5`, the moving hybrid (2026-12-08), warps between this frame's cameras instead. Each frame it renders one full eye and the other eye's near range through 125 UU. It warps the full eye into the near pass's camera, with the full eye's depth terms restored (`afw::WithDepthTerms`), and composites three sources:
+
+- **The native near layer**, through 90% of its range.
+- **The warped full eye**, from 80% of that range outward.
+- **History** for what the full eye cannot see: the destination eye's own last real frame, pose-corrected. A third of each PS VR2 eye lies outside the other eye's view, so history fills it.
+
+The game thread alternates the eyes itself (`kAlternate`), so every warp has one-frame-old history. heldVisibility stands down while `alternateFrameWarp` is set, because its sets are per render index. The game's screen-space vignette is switched off in each world while `alternateFrameWarp` is set (`game/AfwVignette`): warped, it lands in the wrong place and leaves a step at the history band's edge.
+
+**Both eyes at their own heights** (2026-12-08, ME2 and ME3). The floor lock now anchors the eyes' common centre, as ME1's caller always did. Before, it anchored whichever eye rendered first: `MevrMetricView::ApplyEyeOffset` reports the height it moved the camera, and the caller takes it back out of the seam's camera height. With a rolled head the eyes sit at different heights, so AFW, which alternates the first eye, raised and lowered the whole view by the difference every other frame; in rendered stereo the view sat half that difference off. That was what kept mode 4 from ever warping on a tracked headset. Since the fix mode 4 warps about 180 of 180 frames with the head still and stands down while it turns, as designed.
+
+On the PS VR2 at 90 Hz in Freedom's Progress, mode 5 warped every frame, still and turning. Against rendered stereo:
+
+- The render thread's work fell from about 9.1 to 6.3 ms median with the head still.
+- Its turning p90 fell from 11.1 to 7.5 ms.
+- Frame intervals over 12 ms fell from 8–9% to 0.1% or less while turning.
+
+The menu's **Experimental Hybrid Stereo** still writes mode 4; set mode 5 in `settings.ini`. `[Stereo] alternateFrameWarpDebug = 1` tints each warped pixel by where it came from: red for history, blue for the native near layer, yellow for an extended edge, magenta where nothing was found. ME2's right eye shows a black wedge while turning; it predates AFW and also appears in mode 0. [Measurements, the debug view and what is open](../../research/78-metric-stereo-multiview.md#a-moving-head--2026-12-08) · [ME1 and ME3](../../research/78-afw-trilogy-feasibility.md)
+
 `tools/le2-halcyon-run/afw-headset.ps1` runs the physical-headset test with the monolithic AFW-enabled LE2 build from `build-afw-live`
 or `-BuildDir`. With the headset on and ME2 closed, it loads the Freedom's Progress save and verifies 2500×2500 for both
 rendering and submission. The protected session temporarily turns off DLSS and FSR and restores the installed files and saves

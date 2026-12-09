@@ -338,6 +338,7 @@ std::vector<Field> const& Schema() {
         {"swap_eyes", Type::Flag, 1},
         {"quest_fov", Type::Flag, 1},
         {"dof", Type::Flag, 1},
+        {"cine_ui_screen_depth", Type::Flag, 0},  // [Cinematics] uiAtScreenDepth
         {"mirror", Type::Choice, 0, "smooth"},  // the deploy's mirrorPresentEvery = 2
         // Advanced > Game UI: Halcyon's size and place of the conversation wheel's and the mission overlays' movies (its HUD
         // tab's sliders), as a percentage of its tuned size and a nudge in the movie's pixels from its tuned place (up +).

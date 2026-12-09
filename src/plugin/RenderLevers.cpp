@@ -367,6 +367,11 @@ constexpr int kSizeBins = 8;   // < 1, < 2, < 4, < 8, < 16, < 32, < 64, the rest
 std::atomic<std::uint64_t> gSizeBins[kSizeBins];
 std::atomic<int> gProjectionLogged{0};
 bool gAfwInstanceHookOnly = false;
+// [Stereo] alternateFrameWarp on (read at attach, as the warp reads it): heldVisibility stands down. Its sets are kept per
+// render index, and AFW alternates the eye at index 0 (a third of each PS VR2 eye is outside the other's view) and clips
+// index 1 to the near pass, so a full render after a stand-down would start from the near pass's few instances
+// (research/78 "A moving head").
+bool gHeldOffForAfw = false;
 // The hook is in for the levers above (minScreenRadiusPx, umbraSharedVisibility, AFW's cull): the old install condition.
 // False where it is in for heldVisibility alone, and then it does nothing but that.
 bool gInstanceLeversOn = false;
@@ -1969,7 +1974,7 @@ bool ReadHeldView(void* renderer, std::uint8_t** view, hv::ViewPose* pose) noexc
 void BeginHeldVisibility(void* renderer, int index) {
     t_heldEye = nullptr;
     t_heldView = nullptr;
-    int const lever = gHeldVisibility.load(std::memory_order_relaxed);
+    int const lever = gHeldOffForAfw ? 0 : gHeldVisibility.load(std::memory_order_relaxed);
     if (lever == 0 || !Verified(kLayout.heldVisibilityVerified) || !gUmbraInstanceVisibleHooked || index < 0 || index > 1) {
         if (lever == 0 && gHeldEyes[0] != nullptr) {
             gHeldEyes[0]->Reset();
@@ -3121,8 +3126,15 @@ bool Install(hook::Context& init) {
 #if defined(MEVR_WITH_HALCYON_LE2) && defined(MEVR_EXPERIMENTAL_AFW)
     // The LE2 callback's ABI and radius were read in research/sequel-render-levers.md (ME2, section 4).
     // Let the explicit hybrid experiment trial that callback behind the normal executable match.
-    afwNeedsVisibility = vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0,
-                                                mevr::host::SettingsPath().c_str()) == 4;
+    {
+        auto const afwMode = vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, mevr::host::SettingsPath().c_str());
+        afwNeedsVisibility = afwMode >= 4;  // 4 and 5: the hybrid pair
+        gHeldOffForAfw = afwMode != 0;
+        if (gHeldOffForAfw) {
+            log::Info("render levers: heldVisibility stands down while [Stereo] alternateFrameWarp = {} (its sets are per render "
+                      "index; AFW alternates the eye and clips the second render)", afwMode);
+        }
+    }
     gAfwInstanceHookOnly = afwNeedsVisibility && !kLayout.umbraInstanceVerified;
 #endif
     bool const instanceLevers = kLayout.umbraInstanceVerified || afwNeedsVisibility;

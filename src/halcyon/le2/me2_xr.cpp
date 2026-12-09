@@ -29,7 +29,9 @@
 #include <atomic>
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -322,6 +324,7 @@ public:
                     ID3D11Texture2D* pass0, ID3D11Texture2D* backbuffer) {
         if (!mode) return {};
         if (!eligible) { Reset(); return {}; }
+        warp_.SetDebugView(afw_depth::CurrentSettings().alternateFrameWarpDebug);   // [MEVR] research/78 "A moving head"
         if (mode != lastMode_) {
             Reset();
             lastMode_ = mode;
@@ -336,7 +339,9 @@ public:
         }
         afw_depth::capture::EyeDepth inputs[2];
         bool const single = afw_depth::capture::PeekAlternateEye(true, sequence, colour, inputs);
-        bool const pair = !single && freshPair && afw_depth::capture::PeekAlternateEye(false, sequence, colour, inputs);
+        char const* captureFailure = freshPair ? (single ? "one-depth-render" : "depth-pair") : "no-fresh-colour";
+        bool const pair = !single && freshPair &&
+            afw_depth::capture::PeekAlternateEye(false, sequence, colour, inputs, &captureFailure);
         const auto now = GetTickCount64();
         ++frames_;
         AfwFrame result;
@@ -344,17 +349,38 @@ public:
         if (pair) {
             afw::Camera first, second;
             const bool cameras = ReadCamera(inputs[0], first) && ReadCamera(inputs[1], second);
-            if (mode >= 3 && cameras && afw_host::IsForegroundProjection(second.a, second.b)) {
+            if (mode == 5 && cameras && afw_host::IsForegroundProjection(second.a, second.b)) {
+                // [MEVR] research/78 "A moving head": this frame's own two cameras, no stored pair to match.
+                result = MovingHybrid(first, second, inputs, pass0, backbuffer, sequence, now);
                 result.foreground = true;
-                int const eye = ReferenceEye(first);
-                if (ready_ && eye >= 0 && SameRaster(second, reference_[1 - eye])) {
-                    const afw::NearLayer nearLayer{backbuffer, DepthOf(inputs[1]), afw_host::kForegroundFar};
-                    result = Warp(eye, false, pass0, inputs[0], eye != lastEye_, &nearLayer);
+                if (result.warped) Grant(mode);
+                else { ++rejected_; Reset(); }
+            } else if (mode >= 3 && cameras && afw_host::IsForegroundProjection(second.a, second.b)) {
+                result.foreground = true;
+                int const eye = ready_ ? ReferenceEye(first) : -1;
+                if (!ready_) {
+                    ReportFailure("no-reference", sequence);
+                } else if (eye < 0) {
+                    auto const& expected = reference_[nextEye_];
+                    if (first.a != expected.a || first.b != expected.b) {
+                        ReportFailure("full-eye-depth-projection", sequence, &first, &expected);
+                    } else {
+                        ReportRasterFailure("full-eye", sequence, first, expected);
+                    }
+                } else if (!SameRaster(second, reference_[1 - eye])) {
+                    ReportRasterFailure("near-eye", sequence, second, reference_[1 - eye]);
+                } else {
+                    // [MEVR] the near render's own depth terms: its layer through 90% of the range, as mode 5's
+                    const afw::NearLayer nearLayer{backbuffer, DepthOf(inputs[1]), afw_host::kForegroundFar, second.a, second.b};
+                    char const* warpFailure = nullptr;
+                    result = Warp(eye, false, pass0, inputs[0], eye != lastEye_, &nearLayer, false, &warpFailure);
                     if (result.warped) mevr::host::testloop::OnAfwForegroundSource(backbuffer);
+                    else ReportFailure(warpFailure ? warpFailure : "warp-output", sequence);
                 }
                 if (result.warped) Grant(mode);
                 else { ++rejected_; Reset(); }
             } else if (cameras && first.view.preViewTranslation != second.view.preViewTranslation) {
+                if (foregroundPending_) ReportFailure("expected-near-projection", sequence, &second);
                 afw::Camera camera[2];
                 camera[pass0Eye] = first;
                 camera[1 - pass0Eye] = second;
@@ -363,10 +389,14 @@ public:
                 const bool continuity = mode == 2 && ready_ && lastPair_ && sequence == lastPair_ + 1 &&
                     now - lastPairMs_ <= 100 && colour.Width == lastPairWidth_ && colour.Height == lastPairHeight_ &&
                     CompatibleHistory(reference_[0], camera[0]) && CompatibleHistory(reference_[1], camera[1]);
-                const bool keepHistory = mode == 2 ? continuity : steady && mode != 1;
+                // [MEVR] mode 5 keeps the last real eyes across a rendered pair: MovingHybrid checks their age and pose itself.
+                const bool keepHistory = mode == 5 || (mode == 2 ? continuity : steady && mode != 1);
                 if (!keepHistory) warp_.ResetHistory();
                 reference_[0] = camera[0];
                 reference_[1] = camera[1];
+                stereoRef_[0] = camera[0];   // [MEVR] mode 5's camera log: the last rendered pair, untouched by the hybrid
+                stereoRef_[1] = camera[1];
+                stereoRefMs_ = now;
                 ready_ = true;
                 if (mode == 2) {
                     const int eye = nextEye_;
@@ -383,11 +413,12 @@ public:
                     } else {
                         Reset();
                     }
-                } else if (steady && warp_.Ready(g_ctx, colour)) {
-                    Grant(mode);
+                } else if ((steady || mode == 5) && warp_.Ready(g_ctx, colour)) {
+                    Grant(mode);   // [MEVR] mode 5 asks for the hybrid pair after any readable pair, moving or not
                 }
             } else {
                 result.foreground = foregroundPending_;
+                if (foregroundPending_) ReportFailure(cameras ? "same-eye-origin" : "unreadable-camera", sequence);
                 Reset();
             }
         } else if (single && mode == 1 && ready_) {
@@ -401,6 +432,7 @@ public:
         } else {
             ++missing_;
             result.foreground = foregroundPending_;
+            if (foregroundPending_) ReportFailure(captureFailure, sequence);
             Reset();
         }
 
@@ -424,6 +456,15 @@ public:
                  " foreground=" + std::to_string(foreground_) + " historyPairs=" + std::to_string(historyPairs_) +
                  " movingHistoryPairs=" + std::to_string(historyMovingPairs_) + " rejected=" + std::to_string(rejected_) +
                  " missing=" + std::to_string(missing_) + " culledInstances=" + std::to_string(culled - lastCullCount_));
+            if (!failures_.empty()) {
+                std::string counts;
+                for (auto const& [check, count] : failures_) {
+                    counts += " " + std::string(check.second) + "@eye" + std::to_string(check.first) +
+                        "=" + std::to_string(count);
+                }
+                XLog("[AFW-CHECKS]" + counts);
+                failures_.clear();
+            }
             lastCullCount_ = culled;
             window_ = now;
             frames_ = warped_ = single_ = foreground_ = rejected_ = missing_ = historyPairs_ = historyMovingPairs_ = 0;
@@ -467,14 +508,78 @@ public:
         foregroundPending_ = false;
         lastEye_ = -1;
         lastPair_ = 0;
+        haveReal_[0] = haveReal_[1] = false;
         warp_.ResetHistory();
     }
 
 private:
+    // [MEVR] research/78 "A moving head" (mode 5): the hybrid pair warped from the full eye's camera to the clipped pass's
+    // camera with the full depth terms, both from this frame. Mode 4 warps between the cameras of the last rendered pair and
+    // so needs the head still to within 0.25 mm and about 0.01 degrees, which a tracked headset never is. The full eye is
+    // found by where its camera sits, not by which eye was asked for. History (the destination eye's last real image, for
+    // what the source eye can't see) is reprojected from its own camera when it is the previous frame's and within 10
+    // degrees and 25 cm (CompatibleHistory).
+    AfwFrame MovingHybrid(afw::Camera const& first, afw::Camera const& second, afw_depth::capture::EyeDepth const (&inputs)[2],
+                          ID3D11Texture2D* pass0, ID3D11Texture2D* backbuffer, std::uint64_t sequence, std::uint64_t now) {
+        if (!ready_) {
+            ReportFailure("no-reference", sequence);
+            return {};
+        }
+        if (first.a != reference_[0].a || first.b != reference_[0].b) {
+            ReportFailure("full-eye-depth-projection", sequence, &first, &reference_[0]);
+            return {};
+        }
+        int const eye = afw::EyeOf(first, second);
+        if (eye < 0) {
+            ReportFailure("same-eye-origin", sequence, &first, &second);
+            return {};
+        }
+        // Counted, not refused: the game thread alternates by itself (kAlternate), one frame ahead of this thread, so the
+        // eye asked for here is not this frame's; an eye drawn twice running leaves the other eye without history.
+        if (eye == lastEye_) ReportFailure("same-eye-twice", sequence);
+        afw::Camera const destination = afw::WithDepthTerms(second, first.a, first.b);
+        if (now - cameraLogMs_ >= 2000) {   // [MEVR] the cameras behind the warp, beside the last rendered pair's
+            cameraLogMs_ = now;
+            auto const text = [](char const* name, afw::Camera const& c) {
+                char buffer[640];
+                auto const& m = c.view.tvp;
+                auto const& o = c.view.preViewTranslation;
+                std::snprintf(buffer, sizeof(buffer),
+                    " %s{pvt=%.9g,%.9g,%.9g a=%.7g b=%.7g tvp=%.6g,%.6g,%.6g,%.6g|%.6g,%.6g,%.6g,%.6g|%.6g,%.6g,%.6g,%.6g|"
+                    "%.6g,%.6g,%.6g,%.6g}", name, o[0], o[1], o[2], c.a, c.b, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
+                    m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
+                return std::string(buffer);
+            };
+            XLog("[AFW-CAMERAS] eye=" + std::to_string(eye) + " pairAgeMs=" + std::to_string(now - stereoRefMs_) +
+                 text("full", first) + text("near", second) + text("destination", destination) +
+                 text("pairSame", stereoRef_[eye]) + text("pairOther", stereoRef_[1 - eye]) +
+                 " historyAgeMs=" + std::to_string(now - lastPairMs_) + text("history", lastReal_[1 - eye]));
+        }
+        bool const history = lastEye_ == 1 - eye && haveReal_[1 - eye] && now - lastPairMs_ <= 100 &&
+            CompatibleHistory(lastReal_[1 - eye], destination);
+        reference_[eye] = first;
+        reference_[1 - eye] = destination;
+        // [MEVR] the near render's own depth terms: its layer is used through 90% of the range (research/78 "A moving head")
+        const afw::NearLayer nearLayer{backbuffer, DepthOf(inputs[1]), afw_host::kForegroundFar, second.a, second.b};
+        char const* failure = nullptr;
+        AfwFrame result = Warp(eye, false, pass0, inputs[0], history, &nearLayer, true, &failure);
+        if (!result.warped) {
+            ReportFailure(failure ? failure : "warp-output", sequence);
+            return result;
+        }
+        lastReal_[eye] = first;
+        haveReal_[eye] = true;
+        lastPairMs_ = now;
+        historyPairs_ += history ? 1u : 0u;
+        mevr::host::testloop::OnAfwForegroundSource(backbuffer);
+        return result;
+    }
+
     void Grant(int mode) {
         foregroundPending_ = mode >= 3;
-        afw_host::cullDistantInstances.store(mode == 4, std::memory_order_release);
-        afw_host::nextDrawEye.store(nextEye_ + (foregroundPending_ ? afw_host::kForegroundPair : 0),
+        afw_host::cullDistantInstances.store(mode >= 4, std::memory_order_release);
+        afw_host::nextDrawEye.store(nextEye_ + (foregroundPending_ ? afw_host::kForegroundPair : 0) +
+                                        (mode == 5 ? afw_host::kAlternate : 0),  // [MEVR] research/78 "A moving head"
                                     std::memory_order_release);
     }
 
@@ -527,12 +632,42 @@ private:
         return distanceSquared <= 25.0f * 25.0f;
     }
 
-    static bool SameRaster(afw::Camera const& a, afw::Camera const& b) {
+    // Component indices 0..15 describe the translated view-projection matrix.
+    // Indices 16..18 describe the pre-view translation in Unreal units.
+    static int RasterMismatch(afw::Camera const& a, afw::Camera const& b) {
         for (std::size_t i = 0; i < a.view.tvp.size(); ++i)
-            if (i % 4 != 2 && !(std::abs(a.view.tvp[i] - b.view.tvp[i]) <= 0.0002f)) return false;
+            if (i % 4 != 2 && !(std::abs(a.view.tvp[i] - b.view.tvp[i]) <= 0.0002f)) return static_cast<int>(i);
         for (std::size_t i = 0; i < a.view.preViewTranslation.size(); ++i)
-            if (!(std::abs(a.view.preViewTranslation[i] - b.view.preViewTranslation[i]) <= 0.025f)) return false;
-        return true;
+            if (!(std::abs(a.view.preViewTranslation[i] - b.view.preViewTranslation[i]) <= 0.025f))
+                return 16 + static_cast<int>(i);
+        return -1;
+    }
+
+    static bool SameRaster(afw::Camera const& a, afw::Camera const& b) {
+        return RasterMismatch(a, b) < 0;
+    }
+
+    void ReportRasterFailure(std::string_view eye, std::uint64_t sequence,
+                             afw::Camera const& camera, afw::Camera const& expected) {
+        const int component = RasterMismatch(camera, expected);
+        if (component < 0) return;
+        const bool matrix = component < 16;
+        ReportFailure(eye == "full-eye" ? (matrix ? "full-eye-matrix" : "full-eye-origin")
+                                       : (matrix ? "near-eye-matrix" : "near-eye-origin"),
+                      sequence, nullptr, nullptr, matrix ? component : component - 16,
+                      matrix ? camera.view.tvp[component] - expected.view.tvp[component]
+                             : camera.view.preViewTranslation[component - 16] - expected.view.preViewTranslation[component - 16]);
+    }
+
+    void ReportFailure(std::string_view check, std::uint64_t sequence, afw::Camera const* camera = nullptr,
+                       afw::Camera const* expected = nullptr, int component = -1, float delta = 0.0f) {
+        if (++failures_[{nextEye_, check}] != 1) return;
+        std::string line = "[AFW-CHECK] requestedFullEye=" + std::to_string(nextEye_) +
+            " colourSequence=" + std::to_string(sequence) + " check=" + std::string(check);
+        if (component >= 0) line += " component=" + std::to_string(component) + " delta=" + std::to_string(delta);
+        if (camera) line += " a=" + std::to_string(camera->a) + " b=" + std::to_string(camera->b);
+        if (expected) line += " referenceA=" + std::to_string(expected->a) + " referenceB=" + std::to_string(expected->b);
+        XLog(line);
     }
 
     static afw::Depth DepthOf(afw_depth::capture::EyeDepth const& input) {
@@ -540,9 +675,10 @@ private:
     }
 
     AfwFrame Warp(int eye, bool single, ID3D11Texture2D* colour, afw_depth::capture::EyeDepth const& input,
-                  bool contiguous, afw::NearLayer const* nearLayer = nullptr, bool reprojectHistory = false) {
+                  bool contiguous, afw::NearLayer const* nearLayer = nullptr, bool reprojectHistory = false,
+                  char const** failure = nullptr) {
         auto* warped = warp_.Run(g_ctx, colour, DepthOf(input), reference_[eye], reference_[1 - eye], eye, contiguous,
-                                 nearLayer, reprojectHistory);
+                                 nearLayer, reprojectHistory, failure);
         if (warped) {
             nextEye_ = 1 - eye;
             lastEye_ = eye;
@@ -552,6 +688,10 @@ private:
 
     afw::Warp warp_;
     afw::Camera reference_[2];
+    afw::Camera lastReal_[2];   // [MEVR] mode 5: the camera of each eye's last real image (the warp's history)
+    afw::Camera stereoRef_[2];  // [MEVR] mode 5's camera log: the last rendered pair's cameras
+    std::uint64_t stereoRefMs_{}, cameraLogMs_{};
+    bool haveReal_[2]{};
     bool ready_{}, announced_{}, foregroundPending_{};
     int nextEye_{}, lastEye_{-1};
     int lastMode_{};
@@ -560,6 +700,7 @@ private:
     unsigned long long lastCullCount_{};
     unsigned frames_{}, warped_{}, single_{}, foreground_{}, rejected_{}, missing_{};
     unsigned historyPairs_{}, historyMovingPairs_{};
+    std::map<std::pair<int, std::string_view>, unsigned> failures_;
     bool measuredSource_{};
     XrPosef lastHead_{};
     std::uint64_t lastHeadMs_{}, headsetWindowMs_{};

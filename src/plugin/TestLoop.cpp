@@ -1020,15 +1020,21 @@ XrSpace ReferenceOf(std::vector<LayerShot> const& layers);
 XrSwapchain const kSpectatorSwapchain = reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5EC7A7025EC7A70ull));
 bool gSpectatorStaged = false;  // staged in this frame's xrEndFrame (Present thread)
 // What the renderer copied into each eye and the eye image right after the copy (OnEyeSource, OnEyeCopied): handles no
-// runtime swapchain has them. Left and right sources and copies, plus the optional AFW near-only source and native reference.
+// runtime swapchain has them. Also used for AFW and DLSS diagnostic textures.
 XrSwapchain const kEyeCopySwapchain[] = {
     reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000001ull)),
     reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000002ull)),
     reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000003ull)),
     reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000004ull)),
     reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000005ull)),
-    reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000006ull))};
-char const* const kEyeCopyNames[] = {"source-left", "source-right", "copied-left", "copied-right", "afw-native-foreground", "afw-native-reference"};
+    reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000006ull)),
+    reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000007ull)),
+    reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000008ull)),
+    reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE0000000009ull)),
+    reinterpret_cast<XrSwapchain>(static_cast<std::uintptr_t>(0x5017CE000000000aull))};
+char const* const kEyeCopyNames[] = {"source-left", "source-right", "copied-left", "copied-right", "afw-native-foreground", "afw-native-reference",
+                                    "dlss-input-left", "dlss-input-right", "dlss-output-left", "dlss-output-right"};
+static_assert(std::size(kEyeCopySwapchain) == std::size(kEyeCopyNames));
 
 // The capture's last armed frame: what was submitted, where the quads are, the metadata.
 void FinishArming(XrFrameEndInfo const& info, std::vector<LayerShot> layers) {
@@ -2011,6 +2017,14 @@ void OnEyeSource(int eye, ID3D11Texture2D* source) {
         StageImage(kEyeCopySwapchain[eye], source);
     }
 }
+
+#if defined(MEVR_WITH_HALCYON) && defined(MEVR_STEREO_NGX)
+void OnDlssEye(int eye, ID3D11Texture2D* input, ID3D11Texture2D* output) {
+    if (!gArmed.load(std::memory_order_relaxed) || !OnPresentThread() || !input || !output) return;
+    StageImage(kEyeCopySwapchain[6 + eye], input);
+    StageImage(kEyeCopySwapchain[8 + eye], output);
+}
+#endif
 
 #if defined(MEVR_WITH_HALCYON_LE2)
 void OnAfwForegroundSource(ID3D11Texture2D* source) noexcept {

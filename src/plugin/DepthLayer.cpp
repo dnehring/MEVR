@@ -166,8 +166,9 @@ void LoadSettings() {
     gSettings.temporalJitter = vr::settings_file::Int(L"Stereo", L"temporalJitter", 0, path.c_str()) != 0;
 #if defined(MEVR_WITH_HALCYON_LE2) && defined(MEVR_EXPERIMENTAL_AFW)
     const auto afw = vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, path.c_str());
-    gSettings.alternateFrameWarp = afw >= 1 && afw <= 4 ? static_cast<int>(afw) : 0;
+    gSettings.alternateFrameWarp = afw >= 1 && afw <= 5 ? static_cast<int>(afw) : 0;  // 5: the moving hybrid (research/78)
     gSettings.alternateFrameWarpGuard = std::min(vr::settings_file::Int(L"Stereo", L"alternateFrameWarpGuard", 0, path.c_str()), 256u);
+    gSettings.alternateFrameWarpDebug = vr::settings_file::Int(L"Stereo", L"alternateFrameWarpDebug", 0, path.c_str()) != 0;
 #endif
 #if defined(MEVR_STEREO_NGX)
     gDlssMode = vr::settings_file::Int(L"Stereo", L"dlssSr", 0, path.c_str());
@@ -1896,7 +1897,11 @@ bool StereoDlssPair(const DepthLayerFrame& frame, ID3D11Texture2D* output[2]) no
             }
         }
         for (int e = 0; e < 2; ++e) {
-            output[e == frame.pass0Eye ? 0 : 1] = pair[e];
+            int const pass = e == frame.pass0Eye ? 0 : 1;
+            output[pass] = pair[e];
+#if defined(MEVR_WITH_HALCYON)
+            mevr::host::testloop::OnDlssEye(e, frame.colour[pass], pair[e]);
+#endif
             gEarlyGuides[e].dlssMode = gDlssMode;
         }
         if (!gLastSrPair)

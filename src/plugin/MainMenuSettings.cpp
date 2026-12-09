@@ -380,7 +380,7 @@ void Settings::Read(menu::Values& v) {
 #if defined(MEVR_WITH_HALCYON_LE2) && defined(MEVR_EXPERIMENTAL_AFW)
     auto const& afwSession = depth_layer::CurrentSettings();
     auto const afwMode = std::atoi(ini.Text("Stereo", "alternateFrameWarp", "0").c_str());
-    auto const nextAfw = afwMode >= 1 && afwMode <= 4 ? afwMode : 0;
+    auto const nextAfw = afwMode >= 1 && afwMode <= 5 ? afwMode : 0;
     auto const afwLabel = [](int mode) { return mode == 4 ? "Experimental Hybrid Stereo" : mode ? "AFW developer mode" : "Off"; };
     auto afwConflict = "";
 #if defined(MEVR_STEREO_NGX)
@@ -498,6 +498,8 @@ void Settings::Read(menu::Values& v) {
     v.numbers["cine_width"] = std::clamp(ini.Num("Cinematics", "widthM", 2.9f), 1.5f, 8.0f);
     v.numbers["cine_distance"] = std::clamp(ini.Num("Cinematics", "distanceM", 3.5f), 1.0f, 6.0f);
     v.numbers["cine_depth"] = std::clamp(std::round(ini.Num("Cinematics", "depth", kCineDepthFull) / kCineDepthFull * 100.0f), 0.0f, 150.0f);
+    flag("cine_ui_screen_depth", mevr::vr::cine_screen::ResolveUiForwardM(ini.Num("Cinematics", "uiForwardM", cineDefaults.uiForwardM),
+        ini.Num("Cinematics", "uiAtScreenDepth", -1.0f)) == 0.0f);
     {
         // The omni-tool's screens (research/53 section 6, research/57): projected from the wrist unless [WorldUi] wrist is none.
         std::string const wrist = Lower(ini.Text("WorldUi", "wrist", "all"));
@@ -1310,6 +1312,8 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         Put("Cinematics", "distanceM", fixed(v.Number("cine_distance"), 2), final);
     } else if (key == "cine_depth") {
         Put("Cinematics", "depth", fixed(v.Number("cine_depth") / 100.0f * kCineDepthFull, 4), final);
+    } else if (key == "cine_ui_screen_depth") {
+        Put("Cinematics", "uiAtScreenDepth", v.Flag("cine_ui_screen_depth") ? "1" : "0", true);
     } else if (key == "wrist_screen") {
         Put("WorldUi", "wrist", v.Text("wrist_screen") == "room" ? std::string("none")
             : vr::world_ui::ScreenList(vr::world_ui::Settings{}.wristScreens), true);  // the omni-tool's screens (research/57)

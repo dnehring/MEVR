@@ -5,8 +5,11 @@ and what is still unverified. The [docs/](../docs) folder holds the conclusions.
 
 | File | Topic | Date |
 |------|-------|------|
+| [122-steamvr-menu-head-turn.md](122-steamvr-menu-head-turn.md) | Native Mass Effect front end and 3D cinema screen stability on SteamVR | 2026-12-06 |
 | [116-dlss-super-resolution-and-foveation.md](116-dlss-super-resolution-and-foveation.md) | Native stereo DLSS SR and Cheeky fixed foveation running in LE1, FSR 1 comparison on Ilos, hardware jitter validation and the separate DLSS 5 neural-rendering requirements | 2026-12-04 |
-| [78-metric-stereo-multiview.md](78-metric-stereo-multiview.md) | Life-size stereo, D3D11 instancing, the One Draw doorway test and AFW eye history during turns | 2026-12-05 |
+| [78-metric-stereo-multiview.md](78-metric-stereo-multiview.md) | Life-size stereo, D3D11 instancing, the One Draw doorway test, AFW eye history during turns, and ME2's moving hybrid (mode 5) on the PS VR2 | 2026-12-08 |
+| [78-afw-trilogy-feasibility.md](78-afw-trilogy-feasibility.md) | What AFW would take on ME1 (a GPU lever out of One Draw's replay) and ME3 (ME2's port), the de-fork first, risks and step plans | 2026-12-08 |
+| [78-afw-external.md](78-afw-external.md) | Render one eye, synthesize the other: PureDark's AFW betas, OFXR-Bridge's stereo reconstruction, Meta, YORO and the moving-head literature | 2026-12-08 |
 | [le3-combat-fixtures.md](le3-combat-fixtures.md) | Existing-save reuse, native Citadel range entry and checkpoint acquisition gates | 2026-11-15 |
 | [le3-interaction-gaze.md](le3-interaction-gaze.md) | ME3 selection ABI and camera/controller split; reuse of ME1's scoped gaze hook | 2026-11-15 |
 | [01-feasibility.md](01-feasibility.md) | Can ME LE get VR at all? Why "build in UDK and port it" fails, and what exists today | 2026-10-07 |

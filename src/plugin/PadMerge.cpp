@@ -49,6 +49,9 @@ std::uint64_t gModTurnsLogMs = 0;  // the next change may be logged from then
 bool gHandWalkLogged = false;
 std::uint64_t gHandWalkLogMs = 0;
 std::optional<double> gHandYaw;
+// research/111: the last time either stick (the motion controllers' or a real pad's) was pushed past a fifth, so the head-turn
+// stutter's check ([MEVR-DRAWNCAM], xr_session.cpp) can tell the stick's turns and walks from a camera that jumps by itself.
+std::atomic<std::uint64_t> gStickActiveMs{0};
 
 // The motion controllers' left stick turned so its forward is the left controller's yaw, laid flat (the mod's
 // kFlagHandWalk: on foot, outside menus and wheels). The renderer's moveFollowsHead then turns the merged stick by its head
@@ -149,6 +152,15 @@ gp::Options ConversationTriggers(gp::Options options) {
 XINPUT_GAMEPAD Merge(XINPUT_GAMEPAD const& real, vr::controllers::State const& controllers, Renderer const& renderer,
     std::uint64_t nowMs) {
     std::lock_guard lock(gMutex);
+    {
+        auto pushed = [](float v) { return std::fabs(v) > 0.2f; };
+        auto pushedPad = [](SHORT v) { return v > 6553 || v < -6553; };
+        if ((controllers.active && (pushed(controllers.left.stickX) || pushed(controllers.left.stickY) ||
+                                    pushed(controllers.right.stickX) || pushed(controllers.right.stickY))) ||
+            pushedPad(real.sThumbLX) || pushedPad(real.sThumbLY) || pushedPad(real.sThumbRX) || pushedPad(real.sThumbRY)) {
+            gStickActiveMs.store(nowMs, std::memory_order_relaxed);
+        }
+    }
     gp::Options options = Options(nowMs);
     options.gateRightClick = renderer.gateRightClick;  // host-only, never across the boundary (lane D2's gate; LE1 false)
     options.keepPowerClick = renderer.keepPowerClick;  // host-only too (the sequels': their R3 opens the area map; LE1 false)
@@ -262,6 +274,10 @@ void Reset() {
     gPowerClickKeptLogged = false;
     gHandWalkLogMs = 0;
     gHandYaw.reset();
+}
+
+std::uint64_t StickActiveMs() {
+    return gStickActiveMs.load(std::memory_order_relaxed);
 }
 
 } // namespace mevr::host::pad_merge

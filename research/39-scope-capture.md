@@ -1,5 +1,15 @@
 # 39: The scope's real zoomed render (2026-10-27)
 
+## December 7 follow-up: NPCs disappear around the scope with DLSS enabled
+
+The player saw NPCs disappear in the world around the scope in LE1. The recent LE1 logs show Fixed Foveated Quality and a 4 px small-object culling threshold, but they do not include a scoped frame from the reported incident. The scope's own capture and the magnified eye fallback are separate from the world eye layers. The fallback samples an eye copy after reconstruction. The reported world-image symptom requires checking the eye itself.
+
+With a diagnostic NGX host, take a normal gameplay snapshot while the NPC is missing. On an evaluated pair, the snapshot writes `*-dlss-input-left.png`, `*-dlss-output-left.png` and the corresponding right-eye files. These are the engine eye texture and its reconstructed result from the same pair. Compare them with the submitted world eye images and check `sights.scopeDrawn` and `sights.pictureSource` in the JSON. If the NPC is absent in the input, investigate visibility, scene capture state, or culling upstream. If the NPC is visible in input and absent in output, investigate reconstruction and guides. If it is visible in both, compare the submitted eye and the scope layer.
+
+Repeat the same aim, save and game render dimensions with DLSS off and with the reported preset. Change small-object culling separately while keeping DLSS enabled. If the symptom is exclusive to fixed foveation, compare the same aim with full-eye reconstruction. No matching capture has been taken yet.
+
+On 2026-12-08 a PS VR2 run took the snapshot with a monolithic NGX build (build-afw's LE1, `dlssSr = 2`) and wrote no `dlss-*` files. The log said why: `stereo DLSS: using spatial eye copies for this session: fixed foveation requires MEVR_CHEEKY_SOURCE`, and FSR 1 upscaled instead. Neither build-afw nor play-latest's build-mono sets `MEVR_CHEEKY_SOURCE`. So the capture needs a build configured with it, or fixed foveation off; with fixed foveation the owner's DLSS preset is not in effect either **[verify which upscaler the incident ran]**.
+
 **Question.** The sniper scope's picture (research/21 sections 4 and 13) magnifies the OTHER eye's already-rendered image
 4x: 22 degrees of picture show 5.5 degrees of the world, about 130 source pixels (the eye swapchain has about 24 per
 degree) stretched over about 530 headset pixels, and whatever the eye image went through (FSR's RCAS, research/32) is

@@ -134,6 +134,10 @@ constexpr std::uintptr_t kDrawRva = 0x6D1E30;    // ME3 FViewportClient::Draw
 using DrawFn = void(__fastcall*)(void*, void*, void*);   // Draw(FViewport*, FCanvas*) - vtable slot 2
 DrawFn g_origDraw = nullptr;
 thread_local bool t_replay = false;              // true = the pass-1 (replay) render
+// [MEVR] The height this pass's metric eye offset moved the camera, taken back out of the floor lock's camera height: the
+// seam anchors the eyes' common centre, as ME1's caller does, not the eye at pass 0 (a rolled head's eyes sit at different
+// heights; research/78 "A moving head", ME2's same fix).
+thread_local float t_mevrEyeWorldZ = 0.0f;
 std::atomic<uint64_t> g_sfrReplays{0};           // replay Draws fired (log throttle)
 std::atomic<uint64_t> g_sfrCalcViews{0};         // [SFR2] SFR-branch CalcSceneView builds
 std::atomic<uint64_t> g_p1CalcSeq{0};            // [ENGCINE] EVERY P1 CalcSceneView call, any branch
@@ -791,6 +795,10 @@ void EnsureConvoFpOrigin(std::uintptr_t sv) noexcept
 }
 void ApplyHeadPosition(std::uintptr_t sv) noexcept
 {
+#if defined(MEVR_ASI)
+    const float mevrEyeZ = t_mevrEyeWorldZ;   // [MEVR] this pass's eye offset height, used once (a later view has none)
+    t_mevrEyeWorldZ = 0.0f;
+#endif
     if (!g_headPosOn.load(std::memory_order_acquire)) return;
     // [LEANFP 2026-08-14] The first-person early-out was ported verbatim from ME2 and it silently
     // disabled 6DOF for the mode this player actually uses - lean had never run once. ME2's rationale
@@ -826,7 +834,7 @@ void ApplyHeadPosition(std::uintptr_t sv) noexcept
 #if defined(MEVR_ASI)
         // [MEVR] One floor correction for both eye passes, matching the published controller space.
         float r = w2m * dR, u = w2m * dU, f = w2m * dF;
-        const float floorDz = ::MevrSeams::FloorViewTranslation(t_replay, -pvt[2], rZ, uZ, fZ, &r, &u, &f);
+        const float floorDz = ::MevrSeams::FloorViewTranslation(t_replay, -pvt[2] - mevrEyeZ, rZ, uZ, fZ, &r, &u, &f);
         const float wx = r * rX + u * uX + f * fX;
         const float wy = r * rY + u * uY + f * fY;
         const float wz = r * rZ + u * uZ + f * fZ + floorDz;
@@ -1491,10 +1499,11 @@ void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, vo
                 g_mevrLifeSize.load(std::memory_order_acquire), mevrLog);
             const bool mevrMetric = mevrPlan.mode != 0 && !mevrScreen;
             const float signedUU = t_replay ? +he : -he;   // pass1 = right (+), pass0 = left (-)
+            t_mevrEyeWorldZ = 0.0f;
             if (mevrMetric)
             {
                 EnsureConvoFpOrigin(svu);   // as ApplyEyeOffset does first
-                ::MevrMetricView::ApplyEyeOffset(svu, mevrFields, mevrPlan, t_replay, mevrLog);
+                ::MevrMetricView::ApplyEyeOffset(svu, mevrFields, mevrPlan, t_replay, mevrLog, &t_mevrEyeWorldZ);
             }
             else
                 ApplyEyeOffset(svu, signedUU);   // IPD only (lean comes from ApplyHeadLook)

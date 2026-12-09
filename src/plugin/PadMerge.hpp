@@ -43,6 +43,8 @@ bool SupportGripHeld();
 std::uint32_t RightGripFree();
 // The mapping's left grip report (gamepad::LeftGripReport, HostServices v11 leftGripAway).
 std::uint32_t LeftGripAway();
+// research/111: GetTickCount64() when a stick (the motion controllers' or a real pad's) was last pushed past a fifth; 0 never.
+std::uint64_t StickActiveMs();
 
 // ---- The merge (the XInput hook's thread) ------------------------------------------------------------------------------
 

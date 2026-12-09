@@ -108,7 +108,7 @@ void RefreshSettings(std::uint64_t now) {
         s.backdropBrightness = ReadFloat(L"backdropBrightness", s.backdropBrightness, path);
         s.fadeS = ReadFloat(L"fadeS", s.fadeS, path);
         s.uiLayer = mevr::vr::settings_file::Int(L"Cinematics", L"uiLayer", s.uiLayer ? 1 : 0, path.c_str()) != 0;
-        s.uiForwardM = ReadFloat(L"uiForwardM", s.uiForwardM, path);
+        s.uiForwardM = cs::ResolveUiForwardM(ReadFloat(L"uiForwardM", s.uiForwardM, path), ReadFloat(L"uiAtScreenDepth", -1.0f, path));
     }
     s = cs::Clamped(s);
     if (!gSettingsLogged || !Same(s, gSettings)) {

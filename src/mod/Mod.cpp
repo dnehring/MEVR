@@ -63,6 +63,7 @@
 #include "engine/Le2ControlHost.hpp"
 #endif
 #include "game/SystemSettings.hpp"
+#include "game/AfwVignette.hpp"
 #include "game/GameArt.hpp"
 #include "game/HoloProbe.hpp"
 #include "game/ArmFxProbe.hpp"
@@ -2080,6 +2081,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::console_request::Tick(deltaSeconds);  // the test loop's console.request (research/22); off in the players' build
     }
     game::system_settings::Tick(deltaSeconds, HasMotionBlurProtection(gHost), SecondEyeIsReplay(gHost));  // research/62: conditional menu-return reset
+    game::afw_vignette::Tick(deltaSeconds);  // ME2's moving hybrid only (research/78 "A moving head")
     if (!gHooked || !gGamepadHooked) {
         gRetryTimer += deltaSeconds;
         if (gRetryTimer >= kStartupRetrySeconds) {

@@ -546,27 +546,39 @@ bool OffersPeek() {
 }
 
 #if defined(MEVR_WITH_HALCYON_LE2)
-bool PeekAlternateEye(bool single, std::uint64_t sequence, D3D11_TEXTURE2D_DESC const& colour, EyeDepth (&eyes)[2]) {
-    if (Faulted() || gAfwRenders != (single ? 1 : 2)) return false;
+bool PeekAlternateEye(bool single, std::uint64_t sequence, D3D11_TEXTURE2D_DESC const& colour, EyeDepth (&eyes)[2],
+                      char const** failure) {
+    auto reject = [failure](char const* reason) {
+        if (failure) *failure = reason;
+        return false;
+    };
+    if (Faulted()) return reject("depth-tap-fault");
+    if (gAfwRenders != (single ? 1 : 2)) return reject("depth-render-count");
     int indices[] = {gLatch.lastCompleted, -1};
     if (!single) {
         auto const pair = gLatch.PeekPair(sequence);
-        if (!pair.valid) return false;
+        if (!pair.valid) {
+            using Why = core::PairLatch::Pair::Why;
+            if (pair.why == Why::SequenceMismatch) return reject("depth-latch-sequence");
+            return reject(pair.why == Why::NoLeft ? "depth-latch-pass0" : "depth-latch-pass1");
+        }
         indices[0] = pair.left;
         indices[1] = pair.right;
     }
     auto const now = GetTickCount64();
     for (int i = 0; i < (single ? 1 : 2); ++i) {
-        if (indices[i] < 0 || indices[i] >= core::PairLatch::kSlots) return false;
+        if (indices[i] < 0 || indices[i] >= core::PairLatch::kSlots) return reject("depth-slot");
         Slot const& s = gSlots[indices[i]];
-        if (!s.completed || now - s.completedMs > kCaptureFreshMs || !s.haveTerms || !s.renderView) return false;
+        if (!s.completed || now - s.completedMs > kCaptureFreshMs) return reject("depth-stale");
+        if (!s.haveTerms || !s.renderView) return reject("depth-camera");
         core::SequelChoice const choice = core::ChooseSequelSource(core::Source::Compose, s.worldOk, s.finalOk, s.foregroundCleared);
         Copy const* picked = nullptr;
-        if (!EyeOf(choice, s, &picked) || !picked || !picked->view) return false;
+        if (!EyeOf(choice, s, &picked) || !picked || !picked->view) return reject("depth-source");
         auto fits = [&colour](Copy const& c) {
             return c.view && core::SourceFits(c.desc.Width, c.desc.Height, colour.Width, colour.Height, c.desc.SampleDesc.Count);
         };
-        if (!fits(*picked) || (choice.choice.source == core::Source::Compose && !fits(s.final))) return false;
+        if (!fits(*picked) || (choice.choice.source == core::Source::Compose && !fits(s.final)))
+            return reject("depth-texture-shape");
         auto& eye = eyes[i];
         eye.renderView = s.renderView;
         eye.projection = s.terms;

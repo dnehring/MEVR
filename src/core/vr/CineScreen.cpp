@@ -13,6 +13,14 @@ float Within(float value, float low, float high, float fallback) {
 
 } // namespace
 
+float ResolveUiForwardM(float configuredM, float atScreenDepth) {
+    float const forwardM = Within(configuredM, 0.0f, kMaxUiForwardM, Settings{}.uiForwardM);
+    if (atScreenDepth == 1.0f) {
+        return 0.0f;
+    }
+    return atScreenDepth == 0.0f && forwardM == 0.0f ? Settings{}.uiForwardM : forwardM;
+}
+
 Settings Clamped(Settings const& s) {
     Settings const d;
     Settings out = s;
@@ -22,7 +30,7 @@ Settings Clamped(Settings const& s) {
     out.convergeM = Within(s.convergeM, kMinConvergeM, kMaxConvergeM, d.convergeM);
     out.backdropBrightness = Within(s.backdropBrightness, 0.0f, 3.0f, d.backdropBrightness);
     out.fadeS = Within(s.fadeS, 0.0f, 2.0f, d.fadeS);
-    out.uiForwardM = Within(s.uiForwardM, 0.0f, kMaxUiForwardM, d.uiForwardM);
+    out.uiForwardM = ResolveUiForwardM(s.uiForwardM);
     if (!std::isfinite(s.aspect) || s.aspect < 0.0f) {
         out.aspect = d.aspect;
     } else if (s.aspect > 0.0f) {

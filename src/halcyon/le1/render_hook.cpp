@@ -1936,6 +1936,49 @@ bool MetricGatesPass() noexcept
     if (!SfrModeAllowsReplay(g_sfrGameMode.load(std::memory_order_acquire))) return false;
     return g_sfrExceptions.load(std::memory_order_acquire) < 3;
 }
+
+// [MEVR] research/111 [MEVR-DRAWNCAM]: per pair arm, the camera the main pass was drawn with after every view edit
+// (the game's base camera, the lean, the metric eye, the head-look). The submit compares it with the pose it declares:
+// world-from-tracking must not move while only the head does. A diagnostic: written here, read on the submit thread
+// (a seqlock per slot; a torn read is dropped).
+struct MevrDrawnSlot
+{
+    std::atomic<uint64_t> arm{0};   // 0 while being written
+    float rot[9] = {};
+    float pos[3] = {};
+};
+MevrDrawnSlot g_mevrDrawn[64];
+
+bool ReadDrawnCameraSEH(void* fsv, float rot[9], float pos[3]) noexcept
+{
+    __try
+    {
+        const BYTE* base = reinterpret_cast<const BYTE*>(fsv);
+        const float* VM = reinterpret_cast<const float*>(base + kFsvViewMatrix);   // world->view, row-vector
+        const float* pvt = reinterpret_cast<const float*>(base + kFsvPreViewTranslation);   // -camera position
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j) rot[3 * i + j] = VM[4 * j + i];
+        pos[0] = -pvt[0]; pos[1] = -pvt[1]; pos[2] = -pvt[2];
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
+void MevrRecordDrawnCamera(void* fsv, uint64_t arm) noexcept
+{
+    if (arm == 0ull) return;
+    float rot[9], pos[3];
+    if (!ReadDrawnCameraSEH(fsv, rot, pos)) return;
+    MevrDrawnSlot& s = g_mevrDrawn[arm % 64ull];
+    s.arm.store(0ull, std::memory_order_release);
+    std::atomic_thread_fence(std::memory_order_release);
+    for (int i = 0; i < 9; ++i) s.rot[i] = rot[i];
+    for (int i = 0; i < 3; ++i) s.pos[i] = pos[i];
+    s.arm.store(arm, std::memory_order_release);
+}
 }  // namespace
 namespace MELEVR::MevrBridge
 {
@@ -2605,6 +2648,7 @@ void PostProcessPerspectiveFsv(void* fsv, bool aerPrimaryView = false) noexcept
         {
             if (ApplyHeadRotation(fsv, yawRad, pitchRad)) invmatPitchRad = pitchRad;
         }
+        if (!t_fvcReplay) MevrRecordDrawnCamera(fsv, g_pairArmSeq.load(std::memory_order_acquire));   // [MEVR] research/111
     }
 
     // [SFRCONV 2026-07-20 FINAL] convergence is NO LONGER applied at render AT ALL (ApplyConvergenceSEH
@@ -3279,6 +3323,17 @@ bool Installed() noexcept { return g_installed.load(std::memory_order_acquire); 
 
 uint64_t GetHeadArmSeq() noexcept { return g_headArmSeq.load(std::memory_order_acquire); }
 uint64_t GetPairArmSeq() noexcept { return g_pairArmSeq.load(std::memory_order_acquire); }
+
+bool MevrDrawnCamera(uint64_t arm, float rot[9], float origin[3]) noexcept   // [MEVR] research/111
+{
+    if (arm == 0ull) return false;
+    const MevrDrawnSlot& s = g_mevrDrawn[arm % 64ull];
+    if (s.arm.load(std::memory_order_acquire) != arm) return false;
+    for (int i = 0; i < 9; ++i) rot[i] = s.rot[i];
+    for (int i = 0; i < 3; ++i) origin[i] = s.pos[i];
+    std::atomic_thread_fence(std::memory_order_acquire);
+    return s.arm.load(std::memory_order_acquire) == arm;
+}
 
 // [CINETILT] read-and-reset for the [CINEJIT] per-second line: last camera tilt + the largest
 // per-frame camera basis rotation since the previous call, both in degrees.

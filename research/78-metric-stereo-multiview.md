@@ -3,6 +3,8 @@
 
 2026-11-21 · Source review at `6f25260c` · ME1 is the performance case. ME2 and ME3 provide a useful comparison.
 
+**December 8 result.** ME2's moving hybrid (AFW mode 5) works on a tracked headset. On the PS VR2 it warped every frame with history, both still and while turning. Turning p90 render-thread work fell from 11.1 ms to 7.5 ms, and the share of late frames from 8–9% to 0.1% or less. Mode 4 cannot warp on a tracked headset. The details are in [A moving head](#a-moving-head--2026-12-08), along with [what it would take on ME1 and ME3](78-afw-trilogy-feasibility.md).
+
 **December 5 result.** ME1 One Draw passed the Citadel doorway test. In Alternate Frame Warping (AFW), reprojecting the previous real eye from its original camera kept the lamp visible through all 89 reveals on a head turn. Compiling the AFW shaders at build time also cut the median first-use CPU stall from 110 ms to 0.62 ms in game. The [experiment and measurements](#december-5-doorway-and-afw-results) follow the [earlier proposal](#december-5-follow-up-on-one-draw).
 
 **Keep the metric camera. The most promising experiment is D3D11 instanced stereo on one high-volume opaque pass.** It can submit geometry for both eyes with one CPU draw call while each eye sees through its own projection. ME1 already saves the second trip through UE3. The additional prize is the time spent recording and issuing eligible D3D11 commands. Whether that prize is large enough depends on which passes consume that time. For a visual improvement such as restoring character shadows, investigating that specific pass against a two-Draw reference is a shorter path.
@@ -13,7 +15,7 @@
 - **ME1 passed the One Draw doorway comparison.** The private diagnostic kept both rendered eyes as the reference while running the same AFW shader. On the wider head turn, pose correction raised lamp recovery from 75/89 to 89/89 and reduced median position error from 1.92 to 0.31 px on frames both methods recovered. Neither method recovered the lamp when both the current source and its available history lacked it. ME1 integration into the gameplay renderer and measurement against One Draw are still open. [Doorway results](#december-5-doorway-and-afw-results)
 - **The shader compilation fix is verified.** Embedded shader bytecode reduced the median first call from 109.95 to 0.62 ms in the ME1 diagnostic and reproduced both archived eye images byte for byte. The ME2 hybrid smoke run captured the native near pass in all 12 snapshots. It measured 5.42 ms median and 7.11 ms p90 render-thread work with a still head on the null runtime. The 144 Hz frame budget is 6.94 ms. Physical-headset pacing and comfort remain open, particularly at outer-field seams and around moving weapon effects. [Timing and smoke-run evidence](#cost-and-transfer-to-halcyon)
 
-**Pick up with the ME2 headset comparison.** Build the monolithic ME2 Release host with `-DMEVR_HOT_RELOAD=OFF` and `-DMEVR_EXPERIMENTAL_AFW=ON`. Compare Hybrid Off and On at the same headset rate and resolution in Freedom’s Progress. Hold still for the pistol sweep, then repeat while turning and leaning past an occluder. Record the fraction of moving submits that stay hybrid, p95 render-thread work and compositor misses. The protected headset runner records the submit counts. The scripted sweep can reproduce the prior captures with `-Mode 2 -Recording` and the local `scratch/doorway-afw-20261205/me2-turn.mevrrec` trace. [Headset runner](../tools/le2-halcyon-run/afw-headset.ps1) · [Scripted sweep](../tools/le2-halcyon-run/afw-sweep.ps1)
+**Superseded on 2026-12-08:** pick up with [A moving head](#a-moving-head--2026-12-08). Mode 4's rejections are explained there, and mode 5 replaces it. The rest of this paragraph is the December 5 plan. The monolithic developer build uses `-DMEVR_HOT_RELOAD=OFF` and `-DMEVR_EXPERIMENTAL_AFW=ON`. The scripted sweep can reproduce the two-full-eye captures with `-Mode 2 -Recording` and the local `scratch/doorway-afw-20261205/me2-turn.mevrrec` trace. For the eventual headset comparison in Freedom’s Progress, match rates and resolutions for Hybrid Off and On. Hold still for the pistol sweep, then repeat while turning and leaning past an occluder. Record hybrid submit coverage, p95 render-thread work and compositor misses. [Headset runner](../tools/le2-halcyon-run/afw-headset.ps1) · [Scripted sweep](../tools/le2-halcyon-run/afw-sweep.ps1)
 
 If ordinary motion forces frequent stereo fallback, supply the current destination-eye camera before requesting a clipped pass and keep the sequence and camera-cut checks. Compare the result against full stereo before using it in the performance mode. For a later ME1 port, begin with the existing doorway fixture and score both eyes against One Draw before measuring any savings.
 
@@ -23,7 +25,132 @@ If ordinary motion forces frequent stereo fallback, supply the current destinati
 
 On Quest 3 through Virtual Desktop XR, the player reported flat flashes while standing still with the pistol and a more stable picture while moving. The ME2 mode-4 run reported a 5120 × 2880 source and submit image. Across 18 logged windows, AFW completed one warp out of 4,203 candidate frames and counted 126 rejected hybrid attempts. The submit tally separately recorded 126 recovery frames with the head below the motion threshold. All 826 logged moving submits used normal stereo. The world stayed in VR presentation throughout the gameplay stretch. There was no recorded switch to the flat menu presentation during that stretch.
 
-The renderer can discover after the opposite eye's clipped draw that the pair cannot be warped. Its recovery copies the full eye into both views for that frame, collapsing binocular depth. That fits the reported flashes. A following launch with Hybrid off still recorded second-eye no-op warnings, but the highest same-image fallback count in a logged one-second window fell from 22 to 2. The logs do not identify which camera or input check rejected each warp. Before extending hybrid eligibility, identify the failed check and verify that rejecting a clipped pair preserves a valid stereo presentation. Compare Hybrid Off and On at the reported 5120 × 2880 source and submit size as well as at the headset runner's 2500 × 2500 control. [ME2 submit fallback](../src/halcyon/le2/me2_xr.cpp#L2860)
+The renderer can discover after the opposite eye's clipped draw that the pair cannot be warped. Its recovery copies the full eye into both views for that frame, collapsing binocular depth. That fits the reported flashes. A following launch with Hybrid off still recorded second-eye no-op warnings, but the highest same-image fallback count in a logged one-second window fell from 22 to 2. Verify that rejecting a clipped pair preserves a valid stereo presentation before repeating the wearer test. Compare the reported 5120 × 2880 source and submit size and the headset runner's 2500 × 2500 control. [ME2 hybrid submit](../src/halcyon/le2/me2_xr.cpp)
+
+#### Which check failed?
+
+The physical log's 126 `rejected` events reached the clipped-pair branch with both depth cameras readable and the second camera recognized as near-clipped. The remaining checks require a stored full pair, a matching full-eye camera, a matching raster for the clipped eye, and valid warp inputs and camera inverses. The only success used the left source at 23:19:48.233. AFW switches the requested source eye after a successful warp and preserves that choice through failures, so subsequent attempts requested the right source. In the 1336 × 672 null headset control, five snapshots used the left source and seven used the right. The physical run's saved snapshot at 23:20:09.061 had the Display menu open and supplied no failing hybrid frame.
+
+An offline run of the camera comparator reproduced a rejection from just 0.30 mm of translation along one axis. The origin check allows 0.25 mm per axis at 100 UU/m, while the headset log counts translation below 0.40 mm as still. A 0.20 mm control passed and both test poses counted as still. Changing only the near depth column passed the raster comparison. A changed horizontal matrix component outside its 0.0002 tolerance failed it. These tests establish possible camera failures. The physical log omitted the comparison inputs and cannot identify which check failed on the right-eye requests.
+
+An offline D3D11 WARP test at 5120 × 2880 also completed both directions of the synthetic native-near pistol test. The native pistol mask matched the destination eye in both readbacks. This exercises the shader, resource size and both eye indices using synthetic inputs. The test uses no live engine depth capture or headset tracking. The local camera and large-raster probe sources are in `scratch/doorway-afw-20261205/afw-check-raster.cpp` and `scratch/doorway-afw-20261205/afw-check-5120.cpp`. [Original warp fixture](../tests/AlternateEyeWarpTests.cpp)
+
+The developer path now logs `[AFW-CHECK]` for the first failure of each kind per requested source eye in a reporting window, with the colour capture sequence and camera delta where applicable. `[AFW-CHECKS]` reports the counts by requested eye. A full-eye projection, matrix or origin mismatch identifies the comparison against the stored source camera. A near-eye matrix or origin mismatch identifies the comparison against the opposite stored camera. Capture and warp failures have separate reasons. Collect these lines from a protected off-head run before changing camera tolerances. [ME2 checks](../src/halcyon/le2/me2_xr.cpp) · [Depth capture checks](../src/plugin/DepthCaptureSequel.cpp) · [Warp checks](../src/core/d3d11/AlternateEyeWarp.hpp)
+
+## A moving head · 2026-12-08
+
+**Mode 5 warps every frame on a tracked headset.** The test used the PS VR2 through SteamVR at 90 Hz, 5232 × 2944 per eye. Nobody wore it; it lay on a desk, and a replayed recording drove the turns. The scene was ME2's Freedom's Progress save with the pistol drawn. Mode 5 warped 178 to 180 of about 180 frames in each two-second window, both still and turning, with history on every warp. Mode 4 warped none of 5,204 eligible frames. The cost is under [Cost](#cost-on-the-ps-vr2). All runs went through `tools/le2-halcyon-run` with `prep.ps1 -RealHeadset`, which restores everything afterward. The image was judged from snapshots, not by a wearer.
+
+### Why mode 4 never warps on a tracked headset
+
+Mode 4 builds the clipped eye between the cameras of the last rendered stereo pair. It accepts a frame only if the current cameras match that pair within 0.25 mm per axis (`SameCamera`). On the PS VR2, all 509 attempts failed two checks: `full-eye-origin` and `expected-near-projection`. In every window the full eye's origin was 2.81 UU from the stored pair's on the vertical axis. A tracked head never holds a stored pose, so no tolerance makes mode 4 work. It needs this frame's cameras, which is what mode 5 uses. The 2.81 UU offset is systematic rather than tracking noise; it is listed under [Open](#open-on-mode-5).
+
+### Mode 5: this frame's cameras
+
+1. **Setup.** `[Stereo] alternateFrameWarp = 5` is read at launch, and only by developer builds configured with `-DMEVR_EXPERIMENTAL_AFW=ON`.
+   - Each frame the game thread draws one full eye at render index 0.
+   - It draws the other eye's near range, through 125 UU, at index 1 (`SetAfwForegroundProjection`, `le2/calcview_hook.cpp`).
+   - `MovingHybrid` (`le2/me2_xr.cpp`) warps the full eye into the near pass's camera.
+2. **The destination camera.** The near pass changes only the depth column of its projection (p10, p14). Restoring the full eye's depth terms (`afw::WithDepthTerms`, `core/d3d11/AlternateEyeWarp.hpp`) therefore gives the destination eye's real camera. On the headset it matched the last rendered stereo pair's camera of the same eye within 1e-4.
+3. **The composite.** The native near pass is used wherever it has depth. The warped full eye fills the rest. History fills what the full eye cannot see: the destination eye's own last real frame, pose-corrected.
+4. **The game thread alternates the eyes** (`kAlternate`, `plugin/AlternateEyeExperiment.hpp`; `s_afwLastEye` in `le2/calcview_hook.cpp`).
+   - The render thread's request answers the frame it has just seen, but the game thread has already drawn the next one.
+   - An eye picked from the request alone therefore ran 0, 0, 1, 1: each eye was drawn twice in a row, and history existed on only half the frames. `ReportFailure("same-eye-twice")` still counts any repeat.
+   - With the game thread taking the opposite of its own last eye, history was present on 180 of 180 warps.
+5. **A third of each PS VR2 eye comes from history.** The PS VR2's eye projections are off-centre by about ±0.32 in normalized device coordinates. A point straight ahead lands at x = 2616 in one eye and x = 4296 in the other, out of 5232.
+   - The outer ~1,670 columns of the warped eye lie outside the full eye's view, and history fills them.
+   - Alternation keeps that history one frame old.
+   - A scheme that always renders the same eye could never fill this band ([trilogy feasibility](78-afw-trilogy-feasibility.md), risk 7.7).
+6. **The history search needs more than two steps at this resolution.** `[Stereo] alternateFrameWarpDebug = 1` tints each warped pixel by where it came from: red for history, blue for the native near layer, yellow for an extended edge, magenta where nothing was found.
+   - With two fixed-point steps, the floor in the history band failed in rows that thickened toward the near layer. Nothing was found for 2.0% of the warped eye.
+   - At this resolution, a floor point 2 m away moves about 9 px per UU of eye translation. A still headset's tracking noise alone defeats a two-step search.
+   - The resolve now takes up to six steps and keeps the closest round trip within one pixel. That left 0.12–0.13% with nothing found, still and turning.
+7. **The near layer and the warped source overlap.**
+   - The native near layer is used only through 90% of its range. `NearLayer` now carries the near render's own depth terms, `a` and `b`; without them, as for modes 3 and 4, every pixel the near render drew is used.
+   - The source is warped from 80% of the range outward (`SourceNear`).
+   - Before, the two met at a single depth, and a black line ran along the near layer's top edge.
+   - With the debug view the band's rim showed no fallback at all. The plain image still had a dark strip about 10 px high at the near layer's top edge. The near render darkens the floor within about the last 0.5 UU before its far plane (about 20 px per UU at that depth); it is probably its own screen-space ambient occlusion against the cleared depth beyond **[verify]**.
+   - Taking the native layer only through 90% removes the strip. The darkest row near the edge, against the rows 15–40 px around it, was 52–55% darker before. It is 11–13% darker after, the same as rendered stereo's own floor at 9–12%.
+8. **heldVisibility stands down while `alternateFrameWarp` is set** (`plugin/RenderLevers.cpp`, `gHeldOffForAfw`). Its sets are kept per render index, but AFW alternates the eye at index 0 and clips index 1. A full render after AFW stood down would therefore start from the near pass's few instances ([trilogy feasibility](78-afw-trilogy-feasibility.md), risk 7.1).
+9. **The game's vignette is off while `alternateFrameWarp` is set** (`game/AfwVignette`: `set SFXUberPostProcessEffect EnableVignette False` in each new world once it is drawn; logged `afw: the game's vignette off in this world`).
+   - ME2's uber post-process darkens each eye by its screen position. With the PS VR2's off-centre eyes, each eye's floor falls from about 100 in the middle to 52 at its outer edge, in both eyes' world images in mode 0 (8-bit snapshot means by tenth of the width).
+   - Warped into the other eye, the source eye's darkening lands somewhere else. The outer third, drawn from the destination eye's own last frame, carries its own darkening. Where the two met there was a step: across the band edge the floor went from 86.7 to 67.6, while rendered stereo's same columns read 85.6 and 96.5.
+   - With the console switch the step was gone in the warped eye, still and turning, and the real eye's outer floor read about 100 instead of 52.
+   - This is a property of every screen-space effect drawn before the warp: anything that depends on the screen position, not the scene, is carried to the wrong place. Film grain is already off by the installer's default; the vignette was the only visible one here **[verify on other levels]**.
+
+Reproduction: the local `afw-psvr2.ps1` runner takes `-Modes` (pass the list in-process: through `powershell -File`, `0,5,0,5` binds as the number 505) and `-Debug`. It holds the run lock, calls `prep.ps1 -RealHeadset`, sets the keys, loads Save 4 and draws the pistol. It then takes perf probes still and under `look-10s.mevrrec`, plus one snapshot per phase, and finishes with `finish.ps1 -RealHeadset`. The camera log `[AFW-CAMERAS]` prints every 2 s the full, near, destination and history cameras and the last rendered pair's cameras. As of this note it prints origins to nine digits.
+
+### Cost on the PS VR2
+
+The runs alternated rendered stereo (mode 0) and mode 5, two rounds each. Each launch loaded the same save and spot and drew the pistol. Each round took one 15-second probe still and one under the replayed full turn (`look-10s.mevrrec`). The headset stayed in place on the desk throughout. Mode 0 ran with heldVisibility 2 (today's default); mode 5 ran without it (above).
+
+The render-thread figure is its work without the XR waits.
+
+| Per round | Rendered stereo | Mode 5 |
+|---|---:|---:|
+| Head still: render-thread work, median | 8.77, 9.42 ms | 6.32, 6.22 ms |
+| Head still: render-thread work, p90 | 9.84, 14.31 ms | 7.28, 7.10 ms |
+| Turning: render-thread work, median | 5.95, 6.11 ms | 5.06, 5.04 ms |
+| Turning: render-thread work, p90 | 11.12, 11.09 ms | 7.44, 7.55 ms |
+| Turning: worst frame | 15.98, 14.45 ms | 10.22, 11.84 ms |
+| Frame intervals over 12 ms, still | 1.3%, 27.1% | 0.1%, 0.1% |
+| Frame intervals over 12 ms, turning | 9.3%, 7.9% | 0.0%, 0.1% |
+| Draws a frame, still / turning (median) | 6,481 / 3,264, 5,975 / 3,431 | 3,742 / 2,531, 3,742 / 2,566 |
+
+The period is 11.11 ms. Rendered stereo's turning p90 sits at the period, so about one frame in ten is late. Mode 5's turning p90 leaves 3.6 ms in hand. In rendered stereo's second still round, 7.2% of frames missed a refresh outright: frames over 16.7 ms, with a worst interval of 40.6 ms. That round is a hitchy stretch rather than steady state, but mode 5 had none in either round. The GPU did not set the pace in either mode; the left eye's span was 2.7–3.3 ms in both. With the debug view on, mode 5's figures were the same within these rounds' spread.
+
+### The floor lock anchored the first eye
+
+The nine-digit camera log settled mode 4's `full-eye-origin component=2 delta=2.81`. The headset lay on the desk with a roll, so its two eyes sat 2.81 UU apart in height. In one mode 5 run:
+
+| Frame | Eye B (x 1749.8) | Eye A (x 1744.1) |
+|---|---|---|
+| Rendered pair, B renders first | z 11927.99 | z 11925.18 |
+| AFW, B full (index 0) | z 11927.99 | z 11925.18 |
+| AFW, A full (index 0) | z 11930.80 | z 11927.99 |
+
+The x positions were right in every frame; only the height followed the render index. The cause was the floor lock's seam, `MevrSeams::FloorViewTranslation`. It takes the camera's height (`-PreViewTranslation.Z`) and returns the move that puts that height at the player's real eye height; the second pass reuses the answer. ME1 calls it before the eye offset, with the pristine height. ME2's and ME3's `calcview_hook` call it from `ApplyHeadPosition`, after `MevrMetricView::ApplyEyeOffset` had already moved the camera to the eye. So the eye at index 0 was anchored, not the centre. In rendered stereo, with the left eye always first, that only shifted the view by half the height difference. AFW alternates the first eye, so the whole view rose and fell by the full difference every other frame, and mode 4's 0.25 mm camera match never passed.
+
+The fix: `ApplyEyeOffset` reports the height of its move (`worldZ`), and both `calcview_hook`s take it back out of the seam's camera height (`t_mevrEyeWorldZ`, consumed once by `ApplyHeadPosition`).
+
+After it, on the PS VR2 (2026-12-08 18:31):
+- mode 5's full and near cameras matched the rendered pair's exactly whichever eye was first: eye B at 11929.40 and eye A at 11926.59 in every line;
+- mode 4 warped for the first time on a tracked headset: 176-180 of about 180 frames each 2 s window with the head still, rejections 0-2, then 0 while turning (it needs the stored pair to match);
+- one round each, the render thread's work: mode 4 still 6.12 ms median (p90 6.76), turning 6.03 (p90 10.99); mode 5 still 6.53 (7.66), turning 5.07 (7.47).
+
+ME3 has the same caller and the same fix; it is built but not yet seen in the game.
+
+### Open on mode 5
+
+- **The black wedge.** This artifact predates AFW: it shows in ME2's right eye while the head turns, in mode 0 too.
+  - A turning A/B with heldVisibility 2 and 0 showed it under both values, so today's default did not cause it.
+  - In the debug view it sat in the native near layer, within 1.25 m, when the right eye was the clipped pass. It was black in the right eye's full render at index 0 when the right eye was the full eye.
+  - So it belongs to the right eye's view, not to the second render. A likely cause is a mesh within 1.25 m of the right eye's camera during a turn, such as Shepard's own head or body **[verify]**.
+- **The 2.81 UU vertical offset: found and fixed (ME2 and ME3).** See "The floor lock anchored the first eye" below.
+- **Effects at the wrong depth.** Transparent effects and the weapon glow beyond 1.25 m are warped at the depth behind them, as in mode 4.
+- **Per-eye view state.** With `perEyeViewState` 1, each eye's view state alternates between full and clipped renders, so its occlusion history after a clipped frame describes almost nothing beyond 1.25 m. Check for pop-in on full frames **[verify]**.
+- **The menu.** **Display → Experimental Hybrid Stereo** still writes mode 4, so mode 5 is set by hand in `settings.ini`.
+
+### ME1 and ME3, and the "version 4 beta"
+
+[The trilogy feasibility study](78-afw-trilogy-feasibility.md) found:
+
+- **ME3 is ME2's port.** It has the same renderer shape: two engine Draws a frame and a metric latch per pass. It is also the larger prize, because ME3's render thread sets the pace on the PS VR2 (research/125).
+  - First move ME2's controller (`AfwExperiment`) into one shared module behind a `MevrSeams` seam. Never copy it.
+  - Then mirror the five seams.
+  - Effort: about 1–1.5 days for the shared module, then 3–4 days.
+- **ME1 already skips the second engine render.** One Draw replays the second eye in D3D11, so AFW there is a GPU lever.
+  - The near pass would have to come out of the replay.
+  - The work is staged over 2–3 weeks, and its last stage (classifying the player's own draws) is uncertain.
+
+[The external study](78-afw-external.md) answers the "version 4 beta": most likely PureDark's **AFW: Alternate Frame Warping**. It is released as numbered betas for his REFramework and UEVR forks (v1.0-beta.4: 2026-04-28 for RE9, 2026-07-19 for UEVR; DX12 only on UEVR). It is a closed binary for other engines, which this project never runs. The second candidate is OFXR-Bridge v0.4.0 (GPL-3.0, beta, 2026-12-01), an OpenXR layer with its own stereo reconstruction.
+
+Both published designs agree with mode 5 on two points:
+
+- warp from the same instant every frame, not from a stored pose;
+- use history only where the warp has no source.
+
+OFXR's design notes are GPL-3.0 and can be read for the next steps: a background-mirroring hole fill, halo rejection at silhouettes, and per-eye view states.
 
 ## What MEVR already buys with One Draw
 

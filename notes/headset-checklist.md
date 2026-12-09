@@ -1214,6 +1214,19 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### ME2's moving hybrid, AFW mode 5 (2026-12-08; research/78 "A moving head")
+Developer build only (`-DMEVR_EXPERIMENTAL_AFW=ON`, e.g. build-afw); `[Stereo.LE2] alternateFrameWarp = 5` in settings.ini, then
+relaunch. Seen working by script on the PS VR2 (every frame warped, still and turning; snapshots and probes), never worn.
+- [ ] Comfort: walk, turn and lean past cover in Freedom's Progress for a few minutes. Does either eye swim, shimmer at its outer
+  third (filled from that eye's previous frame), or flicker as the eyes alternate?
+- [ ] The near layer's edge about 1.1 m ahead on the floor, and the gun's glow and muzzle flash (warped at the depth behind them).
+- [ ] Brightness: the two eyes' exposure should match (each eye's view state alternates between a full and a near render).
+  The game's vignette is off while `alternateFrameWarp` is set (`game/AfwVignette`): does the view look flatter at its
+  edges than in mode 0?
+- [ ] Mode 4 (warps only with the head still, rendered stereo while it turns): any visible switch as the head starts and
+  stops moving?
+- [ ] Not AFW, seen with it: the black wedge in the right eye while turning (mode 0 too; research/78 "Open on mode 5").
+
 ### The night of 2026-12-04/05: the vantage walk and the provisional body (session: First person dialogue fine-tuning; research/119)
 - [ ] The vantage (`mevr convo vantage on`, off by default; research/119 section 4): a far ME3 scene that today cuts becomes a
   walk to a floor marker in sight of its people while the lines play. Is the marker findable, is a walk of 5-10 m with the lines

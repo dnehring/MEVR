@@ -83,6 +83,10 @@ inline constexpr float kDivergenceShare = 0.8f;
 // Every value inside its range (a non-finite one takes the default).
 Settings Clamped(Settings const& s);
 
+// [Cinematics] uiAtScreenDepth is a menu override. Unset values use uiForwardM as before. Explicit Off restores the
+// configured positive offset, or the stock offset if uiForwardM already puts the UI on the screen plane.
+float ResolveUiForwardM(float configuredM, float atScreenDepth = -1.0f);
+
 // The largest depth a screen `widthM` wide allows for eyes `ipdM` apart (0 or less: kDefaultIpdM): infinity's disparity on
 // the screen stays under kDivergenceShare of the eye distance.
 float MaxDepth(float widthM, float ipdM);

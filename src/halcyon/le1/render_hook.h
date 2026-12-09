@@ -97,6 +97,10 @@ void SetCineUnconstrain(bool on) noexcept;
 // [POSEEXACT] arm counter (bumped per present by SetHeadLook) and the arm the live render latched.
 uint64_t GetHeadArmSeq() noexcept;
 uint64_t GetPairArmSeq() noexcept;
+// [MEVR] research/111 [MEVR-DRAWNCAM]: the camera the main pass (eye 0) was actually drawn with for a pair arm, after
+// every view edit: rot = the world->view 3x3 as column-vector rows (rot[3*i+j] = VM[4*j+i]), origin = ViewOrigin (UU).
+// False when that arm's record was overwritten or is being written.
+bool MevrDrawnCamera(uint64_t arm, float rot[9], float origin[3]) noexcept;
 // [CINETILT] last cine camera tilt (deg) + max per-frame camera basis rotation since the previous
 // call (deg, reset on read). Feeds the [CINEJIT] per-second line.
 void ReadCineCamTelemetry(float& tiltDeg, float& camStepDegMax) noexcept;

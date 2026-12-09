@@ -154,7 +154,8 @@ Separately, the same session dropped to 9-35 fps from 14:36:59 to 14:37:48 after
 
 ## The drawn camera against the declared pose, and what is left (2026-12-04, afternoon)
 
-**`[MEVR-DRAWNCAM]`** (xr_session.cpp, uncommitted at the time of writing) checks every fresh gameplay pair end to end:
+**`[MEVR-DRAWNCAM]`** (xr_session.cpp; landed 2026-12-08, running only with the developer channels on: a development build, or
+`[Debug] requests = 1` in the players' build, `MevrBridge::DevChannels`) checks every fresh gameplay pair end to end:
 - it takes the camera eye 0 was drawn with after every view edit (render_hook.cpp `MevrDrawnCamera`, recorded per pair arm);
 - it takes the pose eye 0 is declared with (`projViews[0]`);
 - it computes world-from-tracking W = declaredᵀ · drawn.
@@ -168,8 +169,9 @@ W must hold still while only the head moves: any step moves the whole world in t
 | The owner's own 30 s of shuttle-bay head motion, replayed | 0.01-0.025 deg |
 | A stick turn (the check's control) | 0.13-0.19 deg, as it should |
 | The owner's Virtual Desktop sessions (15:45, 15:50, 15:55, 16:02), most windows | 0.007-0.02 deg, max 0.04 deg |
+| The PS VR2 on the desk, nobody wearing it (2026-12-08 18:27, build-afw's LE1 with the per-jump log): still, then the replayed turn | still 818-850 pairs a window, ~0 deg; turning 737-778 pairs, mean 0.000-0.002 deg, max 0.01 deg in the second window |
 
-Rare windows on the owner's sessions show steps of up to 2-9 deg and 10-20 cm. These probably come from stick turns and walking: the check didn't yet know the sticks' state. A per-jump log with the sticks' state (`[MEVR-DRAWNCAM-JUMP]`, `pad_merge::StickActiveMs`) is written but not yet built. **The mod's own camera agrees with the pose it declares** to within a few hundredths of a degree while the head turns.
+Rare windows on the owner's sessions show steps of up to 2-9 deg and 10-20 cm. These probably come from stick turns and walking: the check didn't yet know the sticks' state. A per-jump log with the sticks' state (`[MEVR-DRAWNCAM-JUMP]`, `pad_merge::StickActiveMs`) is now built and was seen on the PS VR2 on 2026-12-08. In that run it logged one jump: 1.38 deg and 1.0 cm, with no stick, where the replayed turn began. The replay's first pose replaces the headset's own pose, so that step is the replay's, not a stutter. The same run checked `mevr fpscap` on the real headset. At `45` the frame interval's median was 22.16 ms (45.1 fps; the game thread's work 5.59 ms). After `off` it was back to 11.24 ms. **The mod's own camera agrees with the pose it declares** to within a few hundredths of a degree while the head turns.
 
 **Ruled out on the owner's setup:**
 - **The per-eye depth layer.** All of the owner's repro sessions on 2026-12-04 ran with `[Stereo.LE1] submitDepth = 1`, left in the settings by the DLSS lane (research/116). Depth went with only part of the frames. With it set back to 0 (16:09 launch), the owner still saw the jitter.
@@ -181,8 +183,8 @@ Rare windows on the owner's sessions show steps of up to 2-9 deg and 10-20 cm. T
 
   Frame drops alone would make stick turns judder and leave head turns smooth (the runtime re-aims late frames to the head), the opposite of the report.
 
-**The issue's own evidence points at the compositor, not the pose tag.**
-- Issue #3's report (`2026-12-04-e1a34308`, 0.5.0 `79078d45`, RTX 4080) ran on **SteamVR** with a WMR headset. In a conversation on the cinema screen, the reporter saw **the stars of SteamVR's own background** jitter on head turns. The app does not draw that background: there the compositor itself is missing frames.
+**The reporter saw motion outside the cinema screen.**
+- Issue #3's report (`2026-12-04-e1a34308`, 0.5.0 `79078d45`, RTX 4080) ran on **SteamVR** with a WMR headset. They described stars jittering during head turns. MEVR draws its own stars on a separate cinema backdrop layer, as the native main-menu capture shows. The report leaves the source of the moving stars unresolved. [Cinema backdrop capture](122-steamvr-menu-head-turn.md)
 - The second reporter on the issue sees it on a Bigscreen Beyond with SteamVR, and not on a Quest 3 with VDXR.
 - The owner sees it on a Quest 3 with VDXR.
 

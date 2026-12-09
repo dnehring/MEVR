@@ -50,7 +50,9 @@
 #include "plugin/TestLoop.hpp"
 #include "plugin/WorldPanels.hpp"
 #include "plugin/XrHost.hpp"
+#include "core/DevChannels.hpp"
 #include "core/vr/SettingsFile.hpp"
+#include "engine/SettingsFile.hpp"
 
 #include <dxgi1_6.h>   // [MEVR] research/27 7c: the HDR-display answer
 #include <openxr/openxr.h>
@@ -422,6 +424,14 @@ void SpectatorMirror(IDXGISwapChain* swapChain) noexcept {
 
 int SpectatorPresent() noexcept {
     return mevr::host::spectator::PresentDecision();  // research/49: the window's own pace while it shows the picture
+}
+
+std::uint64_t StickActiveMs() noexcept {
+    return mevr::host::pad_merge::StickActiveMs();  // research/111: [MEVR-DRAWNCAM] tells stick turns and walks apart
+}
+
+bool DevChannels() noexcept {
+    return mevr::dev_channels::Allowed(mevr::engine::SettingsFile());  // read at most every 2 s
 }
 
 bool CockpitLook() noexcept {

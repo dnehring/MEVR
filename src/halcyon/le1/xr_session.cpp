@@ -6766,6 +6766,188 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
         }
     }
 
+    // [MEVR] research/111 [MEVR-DRAWNCAM]: the end-to-end check of the head-turn stutter. For each fresh gameplay
+    // Developer channels only (MevrBridge::DevChannels: development builds, or [Debug] requests = 1), for its log lines. For each fresh gameplay
+    // pair, the camera eye 0 was drawn with (after every view edit, MevrDrawnCamera) against the pose eye 0 is declared
+    // with (projViews[0]). world-from-tracking = declared^-1 * drawn must hold still while only the head moves: any
+    // step in it moves the whole world in the headset by that much, and the compositor can't know. Rotation steps in
+    // degrees, the origin's steps in cm (UU / (50 * leanGain) per metre), split by whether the head turned that present.
+    // Held pairs (the same pixels presented again) are checked too: their declared pose must give the same W as the fresh
+    // pair they repeat. Each step bigger than a quarter degree or 2 cm while no stick was pushed for half a second is one
+    // [MEVR-DRAWNCAM-JUMP] line (time, sizes, how much of it is a turn about the vertical, the gap since the last fresh
+    // pair), so a stutter the player feels can be matched to the jump or to a long gap (a dropped frame) at that moment.
+    if (submitted && sfrPairSubmitted && !s_laneCine && !vrCineActive && !forceFlatCine && MELEVR::MevrBridge::DevChannels())
+    {
+        static float s_freshA[9] = {}, s_freshPos[3] = {};
+        static bool s_haveFresh = false;
+        float A[9], dpos[3];
+        bool haveA = false;
+        if (g_sfrPairFreshThisFrame)
+        {
+            haveA = MELEVR::RenderHook::MevrDrawnCamera(g_sfrPairArmThisFrame, A, dpos);
+            if (haveA)
+            {
+                for (int i = 0; i < 9; ++i) s_freshA[i] = A[i];
+                for (int i = 0; i < 3; ++i) s_freshPos[i] = dpos[i];
+                s_haveFresh = true;
+            }
+            else s_haveFresh = false;
+        }
+        else if (s_haveFresh)
+        {
+            for (int i = 0; i < 9; ++i) A[i] = s_freshA[i];
+            for (int i = 0; i < 3; ++i) dpos[i] = s_freshPos[i];
+            haveA = true;
+        }
+        if (haveA)
+        {
+            const XrQuaternionf& q = projViews[0].pose.orientation;
+            const float xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
+            const float xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z, wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
+            const float R[9] = {1 - 2 * (yy + zz), 2 * (xy - wz), 2 * (xz + wy),
+                                2 * (xy + wz), 1 - 2 * (xx + zz), 2 * (yz - wx),
+                                2 * (xz - wy), 2 * (yz + wx), 1 - 2 * (xx + yy)};   // eye -> tracking
+            // B = C * R^T (tracking -> eye in UE view axes: right, up, forward = x, y, -z); W = B^T * A (world -> tracking).
+            float B[9];
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j) B[3 * i + j] = (i == 2 ? -1.0f : 1.0f) * R[3 * j + i];
+            float W[9];
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j) W[3 * i + j] = B[0 * 3 + i] * A[0 * 3 + j] + B[1 * 3 + i] * A[1 * 3 + j] + B[2 * 3 + i] * A[2 * 3 + j];
+            const float S = 50.0f * (cfg.leanGain > 0.0f ? cfg.leanGain : 1.0f);
+            const XrVector3f& p = projViews[0].pose.position;
+            float o[3];   // the tracking origin in the world, metres: drawn eye position minus the declared one carried by W^T
+            for (int k = 0; k < 3; ++k) o[k] = dpos[k] / S - (W[0 * 3 + k] * p.x + W[1 * 3 + k] * p.y + W[2 * 3 + k] * p.z);
+            // The step between two Ws: its angle (trace of M = W * Wp^T, tracking -> tracking), the share of its axis along the
+            // tracking up (1 = a pure turn about the vertical, as the stick's), and the origin's move in cm.
+            auto stepOf = [](const float* W1, const float* W0, const float* o1, const float* o0, double& rot, double& yawShare,
+                             double& posCm) noexcept {
+                double M[9];
+                for (int i = 0; i < 3; ++i)
+                    for (int j = 0; j < 3; ++j)
+                        M[3 * i + j] = static_cast<double>(W1[3 * i + 0]) * W0[3 * j + 0] + static_cast<double>(W1[3 * i + 1]) * W0[3 * j + 1] +
+                                       static_cast<double>(W1[3 * i + 2]) * W0[3 * j + 2];
+                double c = (M[0] + M[4] + M[8] - 1.0) * 0.5;
+                if (c > 1.0) c = 1.0;
+                if (c < -1.0) c = -1.0;
+                rot = std::acos(c) * 57.29577951;
+                const double ax = M[7] - M[5], ay = M[2] - M[6], az = M[3] - M[1];
+                const double an = std::sqrt(ax * ax + ay * ay + az * az);
+                yawShare = an > 1e-9 ? std::fabs(ay) / an : 0.0;
+                const double dx = o1[0] - o0[0], dy = o1[1] - o0[1], dz = o1[2] - o0[2];
+                posCm = std::sqrt(dx * dx + dy * dy + dz * dz) * 100.0;
+            };
+            static float s_prevW[9] = {}, s_prevO[3] = {};
+            static XrQuaternionf s_prevQ = {};
+            static bool s_have = false;
+            static uint64_t s_prevArm = 0;
+            static LARGE_INTEGER s_prevFreshQpc = {};
+            static ULONGLONG s_windowStart = 0;
+            // Buckets: 0 head still, 1 head turning (both with no stick pushed for 500 ms), 2 a stick pushed.
+            static int s_n[3] = {}, s_over[3] = {};
+            static double s_rotSum[3] = {}, s_rotMax[3] = {}, s_posSum[3] = {}, s_posMax[3] = {}, s_headSum[3] = {};
+            static int s_skipped = 0, s_jumps = 0, s_jumpLines = 0, s_held = 0, s_heldOver = 0, s_longGaps = 0;
+            static double s_heldMax = 0.0, s_gapMax = 0.0;
+            static ULONGLONG s_startMs = 0;
+            const ULONGLONG now = GetTickCount64();
+            if (s_startMs == 0) s_startMs = now;
+            const uint64_t stickMs = MELEVR::MevrBridge::StickActiveMs();
+            const bool stickQuiet = stickMs == 0 || now - stickMs > 500;
+            auto jumpLine = [&](const char* kind, double rot, double yawShare, double posCm, double head, double gapMs,
+                                long long armsOn) {
+                ++s_jumps;
+                if (s_jumpLines >= 25) return;
+                ++s_jumpLines;
+                char jl[300];
+                std::snprintf(jl, sizeof(jl),
+                    "[MEVR-DRAWNCAM-JUMP] %s pair, t+%.3f s: rotation %.2f deg (%.0f%% about the vertical), origin %.1f cm, "
+                    "head %.2f deg, %.1f ms since the last fresh pair, arm +%lld",
+                    kind, (now - s_startMs) / 1000.0, rot, yawShare * 100.0, posCm, head, gapMs, armsOn);
+                LogLine(jl);
+            };
+            if (g_sfrPairFreshThisFrame)
+            {
+                LARGE_INTEGER qpc, freq;
+                QueryPerformanceCounter(&qpc);
+                QueryPerformanceFrequency(&freq);
+                const double gapMs = s_prevFreshQpc.QuadPart != 0
+                    ? static_cast<double>(qpc.QuadPart - s_prevFreshQpc.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart) : 0.0;
+                s_prevFreshQpc = qpc;
+                if (gapMs > s_gapMax) s_gapMax = gapMs;
+                if (gapMs > 20.0) ++s_longGaps;
+                if (s_have && g_sfrPairArmThisFrame != s_prevArm)
+                {
+                    double rotStep = 0.0, yawShare = 0.0, posStepCm = 0.0;
+                    stepOf(W, s_prevW, o, s_prevO, rotStep, yawShare, posStepCm);
+                    const double dot = std::fabs(static_cast<double>(q.x) * s_prevQ.x + q.y * s_prevQ.y + q.z * s_prevQ.z + q.w * s_prevQ.w);
+                    const double headStep = 2.0 * std::acos(dot > 1.0 ? 1.0 : dot) * 57.29577951;
+                    if (rotStep > 20.0 || posStepCm > 50.0) { ++s_skipped; }   // a stick snap turn, a teleport, a level change
+                    else
+                    {
+                        const int k = !stickQuiet ? 2 : (headStep > 0.2 ? 1 : 0);
+                        ++s_n[k];
+                        s_rotSum[k] += rotStep; if (rotStep > s_rotMax[k]) s_rotMax[k] = rotStep;
+                        s_posSum[k] += posStepCm; if (posStepCm > s_posMax[k]) s_posMax[k] = posStepCm;
+                        s_headSum[k] += headStep;
+                        if (rotStep > 0.1) ++s_over[k];
+                    }
+                    if (stickQuiet && (rotStep > 0.25 || posStepCm > 2.0))
+                        jumpLine("fresh", rotStep, yawShare, posStepCm, headStep, gapMs,
+                                 static_cast<long long>(g_sfrPairArmThisFrame - s_prevArm));
+                }
+                for (int i = 0; i < 9; ++i) s_prevW[i] = W[i];
+                for (int i = 0; i < 3; ++i) s_prevO[i] = o[i];
+                s_prevQ = q;
+                s_prevArm = g_sfrPairArmThisFrame;
+                s_have = true;
+            }
+            else if (s_have)
+            {
+                // A held pair repeats the last fresh pair's pixels: its declared pose must give that pair's W exactly.
+                double rotStep = 0.0, yawShare = 0.0, posStepCm = 0.0;
+                stepOf(W, s_prevW, o, s_prevO, rotStep, yawShare, posStepCm);
+                ++s_held;
+                if (rotStep > s_heldMax) s_heldMax = rotStep;
+                if (rotStep > 0.1 || posStepCm > 1.0)
+                {
+                    ++s_heldOver;
+                    LARGE_INTEGER qpc, freq;
+                    QueryPerformanceCounter(&qpc);
+                    QueryPerformanceFrequency(&freq);
+                    jumpLine("held", rotStep, yawShare, posStepCm, 0.0,
+                             static_cast<double>(qpc.QuadPart - s_prevFreshQpc.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart), 0);
+                }
+            }
+            if (s_windowStart == 0) s_windowStart = now;
+            if (now - s_windowStart >= 10000)
+            {
+                char dl[700];
+                std::snprintf(dl, sizeof(dl),
+                    "[MEVR-DRAWNCAM] world-from-tracking steps per fresh pair, 10 s, no stick for 500 ms: head turning %d pairs "
+                    "(head %.2f deg a pair): rotation mean %.3f max %.2f deg (%d over 0.1), origin mean %.2f max %.2f cm | head "
+                    "still %d pairs: rotation mean %.3f max %.2f deg (%d over 0.1), origin mean %.2f max %.2f cm | stick pushed %d "
+                    "pairs: rotation mean %.3f max %.2f deg, origin mean %.2f max %.2f cm | skipped %d (snap, teleport) | jumps %d "
+                    "| held pairs %d: off the pair they repeat by max %.3f deg (%d over 0.1 deg or 1 cm) | fresh pairs over 20 ms "
+                    "apart %d, longest %.1f ms",
+                    s_n[1], s_n[1] ? s_headSum[1] / s_n[1] : 0.0, s_n[1] ? s_rotSum[1] / s_n[1] : 0.0, s_rotMax[1], s_over[1],
+                    s_n[1] ? s_posSum[1] / s_n[1] : 0.0, s_posMax[1],
+                    s_n[0], s_n[0] ? s_rotSum[0] / s_n[0] : 0.0, s_rotMax[0], s_over[0],
+                    s_n[0] ? s_posSum[0] / s_n[0] : 0.0, s_posMax[0],
+                    s_n[2], s_n[2] ? s_rotSum[2] / s_n[2] : 0.0, s_rotMax[2], s_n[2] ? s_posSum[2] / s_n[2] : 0.0, s_posMax[2],
+                    s_skipped, s_jumps, s_held, s_heldMax, s_heldOver, s_longGaps, s_gapMax);
+                LogLine(dl);
+                s_windowStart = now;
+                for (int k = 0; k < 3; ++k)
+                {
+                    s_n[k] = s_over[k] = 0;
+                    s_rotSum[k] = s_rotMax[k] = s_posSum[k] = s_posMax[k] = s_headSum[k] = 0.0;
+                }
+                s_skipped = s_jumps = s_jumpLines = s_held = s_heldOver = s_longGaps = 0;
+                s_heldMax = s_gapMax = 0.0;
+            }
+        }
+    }
+
     static bool firstFrame = true;
     if (submitted && firstFrame)
     {

@@ -57,6 +57,20 @@ Camera At(float eye) {
     return camera;
 }
 
+// Mode 5 (research/78 "A moving head"): the clipped pass's camera with the full depth terms is the full camera, and the
+// eye of a render follows from where the two cameras of a frame sit.
+void CheckMovingCameras() {
+    Camera const full = At(3.125f);
+    Camera const clipped = WithDepthTerms(full, 1.0080645f, -1.0080645f);  // a far plane at 125 units
+    Check(clipped.view.tvp != full.view.tvp && clipped.a != full.a, "the clipped camera kept the full depth terms");
+    Camera const back = WithDepthTerms(clipped, full.a, full.b);
+    Check(back.view.tvp == full.view.tvp && back.a == full.a && back.b == full.b,
+          "the full depth terms did not give the full camera back");
+    Check(EyeOf(At(3.125f), At(-3.125f)) == 1, "the right eye's render was not found right");
+    Check(EyeOf(At(-3.125f), At(3.125f)) == 0, "the left eye's render was not found left");
+    Check(EyeOf(At(1.0f), At(1.5f)) == -1, "two cameras half a unit apart were taken for two eyes");
+}
+
 ComPtr<ID3D11Texture2D> Upload(ID3D11Device* device, DXGI_FORMAT format, void const* pixels) {
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = kWidth;
@@ -151,6 +165,7 @@ int main() {
                                      D3D11_SDK_VERSION, &device, nullptr, &context)), "D3D11 WARP unavailable");
     Warp warp;
     Warp hybrid;
+    CheckMovingCameras();
     CheckMovingHistory(device.Get(), context.Get());
     constexpr std::array<float, 2> eyes{-3.125f, 3.125f};
     for (int step = 0; step < 4; ++step) {

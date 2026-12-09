@@ -21,6 +21,32 @@ struct Camera {
     float a{}, b{};
 };
 
+// The same eye and pose with other depth terms: the clipped native-near pass's camera with the full render's terms is the
+// full destination camera of that frame (research/78 "A moving head"). A perspective's Z column is a times its W column
+// with b added in the last row (P[10] / P[11] = a, P[14] = b, P[15] = 0), so only that column changes.
+inline Camera WithDepthTerms(Camera camera, float a, float b) {
+    auto& m = camera.view.tvp;
+    for (int row = 0; row < 4; ++row) m[4 * row + 2] = a * m[4 * row + 3];
+    m[14] += b;
+    camera.a = a;
+    camera.b = b;
+    return camera;
+}
+
+// Which eye a render was (0 left, 1 right), from where its camera sits against the other eye's camera of the same frame:
+// the right eye lies further along the other camera's image x axis. -1 when the origins are under 1 unit (1 cm at the metric
+// scale) apart: the same eye twice.
+inline int EyeOf(Camera const& render, Camera const& other) {
+    float along = 0.0f, apart = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        float const d = other.view.preViewTranslation[i] - render.view.preViewTranslation[i];  // render's origin - other's
+        along += d * other.view.tvp[4 * i];
+        apart += d * d;
+    }
+    if (!(apart >= 1.0f)) return -1;
+    return along > 0.0f ? 1 : 0;
+}
+
 struct Depth {
     ID3D11ShaderResourceView* world{};
     ID3D11ShaderResourceView* foreground{};
@@ -31,6 +57,10 @@ struct NearLayer {
     ID3D11Texture2D* colour{};
     Depth depth;
     float range{}; // source geometry at or closer than this range belongs to the native eye renders
+    // The near render's own depth terms (its camera's a and b). Given, the native layer is used only through 90% of the range:
+    // the near render darkens its last few centimetres against its far plane (research/78 "A moving head"). Zero b: every
+    // pixel the near render drew.
+    float a{}, b{};
 };
 
 inline constexpr char kWarpShader[] = R"hlsl(
@@ -42,7 +72,8 @@ cbuffer Warp : register(b0) {
     uint haveHistory;
     float protectedRange, nativeClear;
     uint reprojectHistory;
-    float padding;
+    uint debugView;   // research/78 "A moving head": each pixel tinted by where it came from
+    float nativeA, nativeB, nativePad0, nativePad1;   // the near render's depth terms; nativeB 0: none given
     row_major float4x4 destinationToHistory, historyToDestination;
 };
 Texture2D<float4> colour : register(t0);
@@ -70,7 +101,12 @@ float Distance(float depth, float a, float b) {
     return b / (DeviceDepth(depth, a, b) - a);
 }
 bool SourceNear(float depth) {
-    return protectedRange > 0 && Distance(depth, sourceA, sourceB) <= protectedRange;
+    // 80% of the native near layer's range: the warped source and the native layer (used through 90%, Resolve) overlap by a
+    // margin instead of meeting at one depth, where a hole (drawn black) ran along every near-far edge.
+    return protectedRange > 0 && Distance(depth, sourceA, sourceB) <= protectedRange * 0.8;
+}
+float4 Tag(float4 value, float3 tint) {
+    return debugView ? float4(lerp(value.rgb, tint, 0.55), value.a) : value;
 }
 float4 Clip(int2 p, float depth) {
     return float4((float2(p) + 0.5) / size * float2(2, -2) + float2(-1, 1), depth, 1);
@@ -131,8 +167,8 @@ void Resolve(uint3 id : SV_DispatchThreadID) {
     if (protectedRange > 0) {
         float f = nativeForeground[p];
         float depth = abs(f - nativeClear) > 0.000002 ? f : nativeWorld[p];
-        if (depth < 0.999998) {
-            result[p] = nativeColour[p];
+        if (depth < 0.999998 && (nativeB == 0 || Distance(depth, nativeA, nativeB) <= protectedRange * 0.9)) {
+            result[p] = Tag(nativeColour[p], float3(0, 0.3, 1));
             return;
         }
     }
@@ -146,10 +182,13 @@ void Resolve(uint3 id : SV_DispatchThreadID) {
         float d = historyDepth[p];
         int2 historyPixel = p;
         if (reprojectHistory) {
-            // Start at background depth. Two gathers refine the destination-to-history mapping.
+            // Start at background depth. Each gather refines the destination-to-history mapping; the closest round trip
+            // within a pixel wins. Two gathers left rows of a near floor unmatched whenever the eye had moved since its
+            // history (research/78 "A moving head": the debug view's stripes).
             float estimate = DeviceDepth(destinationA, destinationA, destinationB);
+            float bestError = 1.0;
             d = -1;
-            [unroll] for (int iteration = 0; iteration < 2; ++iteration) {
+            [loop] for (int iteration = 0; iteration < 6; ++iteration) {
                 float4 old = mul(Clip(p, estimate), destinationToHistory);
                 if (!(old.w > 0.000001)) break;
                 int2 q = int2(floor(Pixel(old)));
@@ -157,10 +196,13 @@ void Resolve(uint3 id : SV_DispatchThreadID) {
                 float4 now = mul(Clip(q, historyDepth[q]), historyToDestination);
                 if (!(now.w > 0.000001)) break;
                 estimate = now.z / now.w;
-                if (all(abs(Pixel(now) - (float2(p) + 0.5)) <= 0.75)) {
+                float2 miss = abs(Pixel(now) - (float2(p) + 0.5));
+                float error = max(miss.x, miss.y);
+                if (error <= bestError) {
+                    bestError = error;
                     historyPixel = q;
                     d = estimate;
-                    break;
+                    if (error <= 0.5) break;
                 }
             }
         }
@@ -169,25 +211,29 @@ void Resolve(uint3 id : SV_DispatchThreadID) {
             int2 q = int2(floor(Pixel(src)));
             float expected = Distance(src.z / src.w, sourceA, sourceB);
             if (!Inside(q) || Distance(CurrentDepth(q), sourceA, sourceB) < expected * 0.97) {
-                result[p] = historyColour[historyPixel];
+                result[p] = Tag(historyColour[historyPixel], float3(1, 0, 0));
                 return;
             }
         }
     }
-    // A new background strip can be invisible in both inputs. Extend the farther visible edge.
+    // A new background strip can be invisible in both inputs. Extend the farther visible edge, across and then up and down
+    // (a horizontal near-far edge has no sample beside it).
     uint farthest = 0;
+    bool found = false;
     float4 background = SourceNear(CurrentDepth(p)) ? float4(0, 0, 0, 1) : colour[p];
     [loop] for (int step = 1; step <= 96; step *= 2) {
-        [unroll] for (int side = -1; side <= 1; side += 2) {
-            int2 q = clamp(p + int2(step * side, 0), int2(0, 0), int2(size) - 1);
+        [unroll] for (int side = 0; side < 4; ++side) {
+            int2 offset = side == 0 ? int2(-step, 0) : side == 1 ? int2(step, 0) : side == 2 ? int2(0, -step) : int2(0, step);
+            int2 q = clamp(p + offset, int2(0, 0), int2(size) - 1);
             uint key = nearest[q];
             if (key >= farthest && SampleCurrent(q, key, value)) {
                 farthest = key;
                 background = value;
+                found = true;
             }
         }
     }
-    result[p] = background;
+    result[p] = Tag(background, found ? float3(1, 1, 0) : float3(1, 0, 1));
 }
 )hlsl";
 
@@ -204,19 +250,29 @@ public:
     // Render-thread only. Only actual engine color/depth is saved in history.
     ID3D11Texture2D* Run(ID3D11DeviceContext* context, ID3D11Texture2D* fresh, Depth const& depth,
                          Camera const& source, Camera const& destination, int eye, bool contiguous,
-                         NearLayer const* nearLayer = nullptr, bool reprojectHistory = false) {
+                         NearLayer const* nearLayer = nullptr, bool reprojectHistory = false,
+                         char const** failure = nullptr) {
         using namespace DirectX;
+        auto reject = [failure](char const* reason) -> ID3D11Texture2D* {
+            if (failure) *failure = reason;
+            return nullptr;
+        };
+        if (!fresh || !depth.world || !depth.foreground) return reject("warp-source-input");
         D3D11_TEXTURE2D_DESC desc{};
         fresh->GetDesc(&desc);
-        if (!depth.world || !depth.foreground || !Ready(context, desc)) return nullptr;
-        if (nearLayer && (!nearLayer->colour || !nearLayer->depth.world || !nearLayer->depth.foreground ||
-            (!near_.texture && !Create(desc, desc.Format, true, false, near_)))) return nullptr;
+        if (!Ready(context, desc)) return reject("warp-resources");
+        if (nearLayer) {
+            if (!nearLayer->colour || !nearLayer->depth.world || !nearLayer->depth.foreground)
+                return reject("warp-near-input");
+            if (!near_.texture && !Create(desc, desc.Format, true, false, near_))
+                return reject("warp-near-resource");
+        }
 
         XMMATRIX const a = Matrix(source.view), b = Matrix(destination.view);
         XMVECTOR da, db;
         XMMATRIX const inverseA = XMMatrixInverse(&da, a), inverseB = XMMatrixInverse(&db, b);
         if (!std::isfinite(XMVectorGetX(da)) || !std::isfinite(XMVectorGetX(db)) ||
-            std::abs(XMVectorGetX(da)) < 1e-8f || std::abs(XMVectorGetX(db)) < 1e-8f) return nullptr;
+            std::abs(XMVectorGetX(da)) < 1e-8f || std::abs(XMVectorGetX(db)) < 1e-8f) return reject("warp-camera-inverse");
 
         Parameters params{};
         auto const& from = source.view.preViewTranslation;
@@ -232,6 +288,7 @@ public:
         params.destinationA = destination.a;
         params.destinationB = destination.b;
         params.foregroundClear = depth.clear;
+        params.debugView = debugView_ ? 1u : 0u;
         params.haveHistory = contiguous && valid_[1 - eye] ? 1u : 0u;
         if (reprojectHistory && params.haveHistory) {
             auto const& old = historyCamera_[1-eye].view;
@@ -239,7 +296,8 @@ public:
             XMMATRIX const previous = Matrix(old);
             XMVECTOR det;
             XMMATRIX const inversePrevious = XMMatrixInverse(&det, previous);
-            if (!std::isfinite(XMVectorGetX(det)) || std::abs(XMVectorGetX(det)) < 1e-8f) return nullptr;
+            if (!std::isfinite(XMVectorGetX(det)) || std::abs(XMVectorGetX(det)) < 1e-8f)
+                return reject("warp-history-inverse");
             XMMATRIX const toPrevious = XMMatrixTranslation(historic[0]-to[0], historic[1]-to[1], historic[2]-to[2]);
             XMMATRIX const fromPrevious = XMMatrixTranslation(to[0]-historic[0], to[1]-historic[1], to[2]-historic[2]);
             XMStoreFloat4x4(&params.destinationToHistory, inverseB * toPrevious * previous);
@@ -249,6 +307,8 @@ public:
         if (nearLayer) {
             params.protectedRange = nearLayer->range;
             params.nativeClear = nearLayer->depth.clear;
+            params.nativeA = nearLayer->a;
+            params.nativeB = nearLayer->b;
             context->CopyResource(near_.texture.Get(), nearLayer->colour);
         }
         context->UpdateSubresource(constants_.Get(), 0, nullptr, &params, 0, 0);
@@ -280,8 +340,10 @@ public:
     }
 
     void ResetHistory() { valid_[0] = valid_[1] = false; }
+    void SetDebugView(bool on) { debugView_ = on; }
 
 private:
+    bool debugView_ = false;
     static constexpr UINT kInputs = 9;
     struct Parameters {
         DirectX::XMFLOAT4X4 sourceToDestination, destinationToSource;
@@ -290,7 +352,8 @@ private:
         UINT haveHistory;
         float protectedRange, nativeClear;
         UINT reprojectHistory;
-        float padding;
+        UINT debugView;
+        float nativeA, nativeB, nativePad0, nativePad1;
         DirectX::XMFLOAT4X4 destinationToHistory, historyToDestination;
     };
     static_assert(sizeof(Parameters) % 16 == 0);

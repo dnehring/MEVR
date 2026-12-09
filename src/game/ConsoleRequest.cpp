@@ -95,6 +95,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <cmath>
 #include <filesystem>
@@ -111,6 +112,8 @@
 
 namespace mevr::game::console_request {
 namespace {
+
+std::atomic<int> gFrameCapHz{0};  // `mevr fpscap` (research/111), applied by FrameCap at each Tick
 
 constexpr float kPollSeconds = 0.5f;
 constexpr char const* kConsoleCommand = "Engine.PlayerController.ConsoleCommand";
@@ -776,6 +779,15 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
     std::istringstream words(line.substr(5));
     std::string verb;
     words >> verb;
+    if (verb == "fpscap") {  // research/111: the game slower than the headset, so the runtime reprojects (every game)
+        std::string w;
+        words >> w;
+        int const hz = w == "off" ? 0 : std::atoi(w.c_str());
+        if (w != "off" && (hz < 10 || hz > 240)) return "usage: mevr fpscap <hz 10..240> | off";
+        gFrameCapHz.store(hz, std::memory_order_relaxed);
+        log::Info("fpscap: {}", hz > 0 ? std::format("the game thread waits for {} Hz", hz) : std::string("off"));
+        return hz > 0 ? std::format("fpscap: {} Hz", hz) : std::string("fpscap: off");
+    }
     ue3::Object* const pawn = player::Pawn(pc);
     if (pawn == nullptr) {
         return std::string("(no pawn)");
@@ -3215,7 +3227,29 @@ bool RunCommand(std::string const& command, std::string* output) {
     return true;
 }
 
+// `mevr fpscap <hz> | off` (research/111): the game thread waits each tick until 1/hz since the last, so the game renders
+// slower than the headset refreshes and the runtime reprojects (the fake headset at 45 against 90). A test fixture only:
+// it lives behind the development requests and never persists.
+static void FrameCap() {
+    int const hz = gFrameCapHz.load(std::memory_order_relaxed);
+    static LARGE_INTEGER last{};
+    static LARGE_INTEGER freq{};
+    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    if (hz > 0 && last.QuadPart != 0) {
+        LONGLONG const due = last.QuadPart + freq.QuadPart / hz;
+        while (now.QuadPart < due) {
+            LONGLONG const leftMs = (due - now.QuadPart) * 1000 / freq.QuadPart;
+            Sleep(leftMs > 2 ? static_cast<DWORD>(leftMs - 2) : 0);
+            QueryPerformanceCounter(&now);
+        }
+    }
+    last = now;
+}
+
 void Tick(float deltaSeconds) {
+    FrameCap();
     gSincePoll += deltaSeconds;
     if (gSincePoll < kPollSeconds) {
         return;

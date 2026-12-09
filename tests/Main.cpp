@@ -8076,6 +8076,11 @@ void TestCineScreen() {
     CHECK(k.distanceM == cs::kMaxDistanceM && k.widthM == cs::Settings{}.widthM && k.depth == 0.0f && k.convergeM == cs::kMinConvergeM);
     odd.uiForwardM = 9.0f;
     CHECK(cs::Clamped(odd).uiForwardM == cs::kMaxUiForwardM);
+    // An existing zero-offset trial stays on until switched off, and a custom positive offset survives a toggle.
+    CHECK(cs::ResolveUiForwardM(0.0f) == 0.0f);
+    CHECK(cs::ResolveUiForwardM(0.0f, 0.0f) == cs::Settings{}.uiForwardM);
+    CHECK(cs::ResolveUiForwardM(0.75f, 1.0f) == 0.0f);
+    CHECK(cs::ResolveUiForwardM(0.75f, 0.0f) == 0.75f);
     // The game's UI on a layer of its own (research/52 "Cross-eyed"): 0.5 m in front of a screen 3.5 m ahead, toward the eyes,
     // as large to them as on the screen; at its plane with 0; nothing when the eyes are at the screen.
     CHECK(cs::Settings{}.uiLayer && NearD(cs::Settings{}.convergeM, 0.8f, 1e-6));

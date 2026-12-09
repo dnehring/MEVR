@@ -3,6 +3,12 @@
 
 The player's menu: the glass board in RmlUi, in the host. Moved verbatim from CLAUDE.md on 2026-11-27 (its "Systems" table is the map of these files); keep it current when the system changes.
 
+## Graphics experiments
+
+Use a reversible toggle in **Advanced → Graphics → Experiments** by default for experimental rendering changes. Keep the established behavior as the default, preserve existing settings, and apply changes during the session when the renderer supports it. Settings that affect the same behavior across the trilogy should share one value.
+
+**Cinema UI at screen depth** changes the separate game UI layer on the 3D cinema screen. On puts the UI at the screen plane. Off restores the configured positive `uiForwardM` offset or the stock 0.50 m offset. All three games read `[Cinematics] uiAtScreenDepth` live. Until the player uses the toggle, the existing `uiForwardM` value still applies. Seen on ME1 on the PS VR2 on 2026-12-08: writing the key in a running game moved the UI layer to 0.00 m in front of the screen, then back to 0.50 m, each within 4 s (`plugin/CineScreen`'s log). [Cinema stability research](../../research/122-steamvr-menu-head-turn.md)
+
 ## The player's menu is ours
 
 - **The player's menu is ours** (since 2026-10-23, [research/28](../../research/28-main-menu.md)): the approved

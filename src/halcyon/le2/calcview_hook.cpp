@@ -210,6 +210,11 @@ thread_local bool t_replay = false;              // true = the pass-1 (replay) r
 #if defined(MEVR_ASI)
 thread_local int t_afwEye = -1;
 thread_local bool t_afwForeground = false;
+// [MEVR] The height this pass's metric eye offset moved the camera (MevrMetricView::ApplyEyeOffset), taken back out of the
+// floor lock's camera height: the seam anchors the eyes' common centre, as ME1's caller does. Without it the eye at pass 0
+// was anchored, and with AFW alternating that eye a rolled head rose and fell by the eyes' height difference every frame
+// (research/78 "A moving head").
+thread_local float t_mevrEyeWorldZ = 0.0f;
 
 bool SetAfwForegroundProjection(std::uintptr_t sv, MevrMetricView::ViewFields const& f) noexcept
 {
@@ -769,6 +774,10 @@ void EnsureConvoFpOrigin(std::uintptr_t sv) noexcept
 // (same AER mechanism as the eye offset). Call BEFORE the head rotation so the basis is the player's facing.
 void ApplyHeadPosition(std::uintptr_t sv) noexcept
 {
+#if defined(MEVR_ASI)
+    const float mevrEyeZ = t_mevrEyeWorldZ;   // [MEVR] this pass's eye offset height, used once (a later view has none)
+    t_mevrEyeWorldZ = 0.0f;
+#endif
     if (!g_headPosOn.load(std::memory_order_acquire)) return;
     float hx = g_headPosX.load(std::memory_order_relaxed);
     float hy = g_headPosY.load(std::memory_order_relaxed);
@@ -801,7 +810,7 @@ void ApplyHeadPosition(std::uintptr_t sv) noexcept
         // floor under the pawn at the player's real eye height. PVT is -camera position: its Z before any lean. The second
         // pass reuses the first's answer. The lean in UE units may be replaced by the view the mod was told about.
         float r = w2m * dR, u = w2m * dU, f = w2m * dF;
-        const float floorDz = ::MevrSeams::FloorViewTranslation(t_replay, -pvt[2], rZ, uZ, fZ, &r, &u, &f);
+        const float floorDz = ::MevrSeams::FloorViewTranslation(t_replay, -pvt[2] - mevrEyeZ, rZ, uZ, fZ, &r, &u, &f);
         // [MEVR] A power that carries the player (Biotic Charge's dash, MevrSeams::ViewMoveOffset): the view swept toward the
         // game's landing before its teleport, in world units from the camera as the game placed it.
         const float mevrCamera[3] = {-pvt[0], -pvt[1], -pvt[2]};
@@ -1172,8 +1181,12 @@ void __fastcall DrawDetour(void* self, void* viewport, void* canvas) noexcept
     const int afwRequest = nextAfwEye.load(std::memory_order_acquire) >= 0 ?
         nextAfwEye.exchange(-1, std::memory_order_acq_rel) : -1;
     const bool afwDraw = sfrGameplay && gmNow == 0 && !g_mevrCineScreen.load(std::memory_order_acquire) && afwRequest >= 0;
-    const int afwEye = afwDraw ? afwRequest & 1 : -1;
-    const bool afwForeground = afwDraw && afwRequest >= mevr::host::alternate_eye::kForegroundPair;
+    // [MEVR] research/78 "A moving head": kAlternate, the eye opposite this thread's last one (mode 5).
+    static int s_afwLastEye = 1;
+    const int afwEye = !afwDraw ? -1 :
+        (afwRequest & mevr::host::alternate_eye::kAlternate) ? 1 - s_afwLastEye : afwRequest & 1;
+    if (afwEye >= 0) s_afwLastEye = afwEye;
+    const bool afwForeground = afwDraw && (afwRequest & mevr::host::alternate_eye::kForegroundPair) != 0;
     t_afwEye = afwEye;
 #endif
     // [NOOPRETRY] time pass 0 exactly like pass 1: this is the discriminator for the burst class.
@@ -1688,10 +1701,11 @@ void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, vo
             }
             auto const& mevrPlan = *selected;
             const bool mevrMetric = mevrPlan.mode != 0 && !mevrScreen;
+            t_mevrEyeWorldZ = 0.0f;
             if (mevrMetric)
             {
                 EnsureConvoFpOrigin(svu);   // as ApplyEyeOffset does first
-                ::MevrMetricView::ApplyEyeOffset(svu, mevrFields, mevrPlan, t_replay, mevrLog);
+                ::MevrMetricView::ApplyEyeOffset(svu, mevrFields, mevrPlan, t_replay, mevrLog, &t_mevrEyeWorldZ);
             }
 #else
             const bool mevrMetric = false;

@@ -751,6 +751,11 @@
 				<div class="row"><div class="rl"><div class="rlab">Desktop mirror</div><div class="rdesc">How often the game window on your monitor updates. Every 2nd is the standard; every frame is smooth for recording but costs frame rate.</div></div>
 					<div class="seg"><button class="segb" data-class-on="mirror == 'normal'" data-event-click="pick('mirror','normal')">Every 8th</button><button class="segb" data-class-on="mirror == 'smooth'" data-event-click="pick('mirror','smooth')">Every 2nd</button><button class="segb" data-class-on="mirror == 'every'" data-event-click="pick('mirror','every')">Every frame</button></div></div>
 			</div>
+			<div class="group">
+				<div class="gtitle"><span>Experiments</span><div class="gline"/></div>
+				<div class="row"><div class="rl"><div class="rlab">Cinema UI at screen depth</div><div class="rdesc">Keeps game text and prompts on the 3D cinema screen's plane as you lean. Turn it off to move them forward again. Applies without a restart.</div></div>
+					<button class="tog" data-class-on="cine_ui_screen_depth" data-event-click="toggle('cine_ui_screen_depth')"><div class="knob"/></button></div>
+			</div>
 		</div>
 
 		<!-- Performance: the levers Display's Performance modes set, one by one (research/60), and Halcyon's fixed render sizes. -->

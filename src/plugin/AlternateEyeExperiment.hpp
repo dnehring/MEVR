@@ -14,6 +14,10 @@ namespace mevr::host::alternate_eye {
 // 0/1 render a single eye. 2/3 also draw the opposite eye with a short far plane.
 inline std::atomic<int> nextDrawEye{-1};
 inline constexpr int kForegroundPair = 2;
+// Mode 5 (research/78 "A moving head"): the drawing thread takes the eye opposite its own last one. A request answers the
+// frame the render thread just saw, and the game thread has drawn the next one already, so an eye from the request alone
+// alternates 0,0,1,1 on a pipelined frame.
+inline constexpr int kAlternate = 4;
 inline constexpr float kForegroundFar = 125.0f; // 1.25 metres at the metric stereo scale
 inline std::atomic<bool> cullDistantInstances{false};
 inline std::atomic<unsigned long long> distantInstancesCulled{0};

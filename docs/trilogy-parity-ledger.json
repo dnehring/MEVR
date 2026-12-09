@@ -117,6 +117,7 @@
     "engine/VoicePlace",
     "engine/XrToUnreal",
     "game/ActedOn",
+    "game/AfwVignette",
     "game/AiWalk",
     "game/AnimDriver",
     "game/ArmFxProbe",
@@ -443,6 +444,7 @@
     "engine/VoicePlace",
     "engine/XrToUnreal",
     "game/ActedOn",
+    "game/AfwVignette",
     "game/AiWalk",
     "game/AnimDriver",
     "game/ArmFxProbe",
@@ -772,6 +774,7 @@
     "engine/VoicePlace",
     "engine/XrToUnreal",
     "game/ActedOn",
+    "game/AfwVignette",
     "game/AiWalk",
     "game/AnimDriver",
     "game/ArmFxProbe",
@@ -1613,6 +1616,29 @@
     }
    },
    "namespace": "game::acted_on"
+  },
+  "game/AfwVignette": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    }
+   },
+   "namespace": "game::afw_vignette"
   },
   "game/AiWalk": {
    "games": {
@@ -4688,6 +4714,7 @@
     "ConversationHandover",
     "ConversationInWorld",
     "ConversationWorldOrComing",
+    "DevChannels",
     "DrawMenuPointer",
     "EarlyFrameWait",
     "EyeColourActive",
@@ -4765,6 +4792,7 @@
     "SpectatorMirror",
     "SpectatorPresent",
     "StereoFrameActive",
+    "StickActiveMs",
     "WorldUiActive",
     "WorldUiHoldFrame",
     "WorldUiOwnership",
@@ -4782,6 +4810,7 @@
     "ConversationHandover",
     "ConversationInWorld",
     "ConversationWorldOrComing",
+    "DevChannels",
     "DrawMenuPointer",
     "EarlyFrameWait",
     "EyeColourActive",
@@ -4853,6 +4882,7 @@
     "SetGameWindow",
     "SpectatorMirror",
     "SpectatorPresent",
+    "StickActiveMs",
     "WorldUiActive",
     "WorldUiHoldFrame",
     "WorldUiOwnership",
