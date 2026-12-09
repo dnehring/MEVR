@@ -41,6 +41,11 @@ struct Settings {
     // temporalJitter being 0: alternate frame warping may run with it (research/78 "AFW with DLSS"), each frame's whole eye
     // reconstructed before the warp builds the other, and no depth submitted on a warped frame.
     bool dlssDrivesGuides = false;
+    // [Stereo] submitDepth = 1 itself: each eye's depth chained to its projection view for the runtime
+    // (XR_KHR_composition_layer_depth). DLSS Super Resolution turns `on` for its capture, guides and depth images only:
+    // with the depth handed to it as well, Virtual Desktop's session broke 3-5 s into ME2's gameplay (LibOVR
+    // ovrError_RuntimeException, the headset frozen; research/78 "Broken on Quest 3 through Virtual Desktop").
+    bool handToRuntime = false;
     double infiniteM = 10000.0;       // [Stereo] depthInfiniteM: the stand-in for an infinite plane; 0 submits +inf
     core::Source source = core::Source::Compose;   // [Stereo] depthSource = auto | final | world
     int worldClear = 2;               // [Stereo] depthWorldClear: the scene depth's clear the world is copied before (1-based)

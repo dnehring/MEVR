@@ -2532,6 +2532,10 @@ if (MEVR_BUILD_TESTS)
     target_link_libraries(mevr-swapchain-probe PRIVATE OpenXR::openxr_loader d3d11 dxgi)
     target_compile_definitions(mevr-swapchain-probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(mevr-swapchain-probe PRIVATE /W4 /WX /permissive- /utf-8)
+    if (TARGET mevr-ngx)   # `frames ... dlss`: DLSS Super Resolution on the probe's session device (research/78)
+        target_link_libraries(mevr-swapchain-probe PRIVATE mevr-ngx)
+        target_compile_definitions(mevr-swapchain-probe PRIVATE MEVR_PROBE_DLSS)
+    endif ()
 
     # How an OpenXR runtime paces an app, with no game (tools/pace-probe, research/125): set CPU and GPU time a frame,
     # xrWaitFrame/xrEndFrame and the interval timed; the fake headset's gates A and B.

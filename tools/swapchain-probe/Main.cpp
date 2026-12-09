@@ -6,7 +6,9 @@
 //
 //   mevr-swapchain-probe [cap]   (default 200)
 //
-//   mevr-swapchain-probe frames [seconds] [depth|nodepth] [views|window]   (default 12 depth views)
+//   mevr-swapchain-probe frames [seconds] [depth|nodepth] [views|window] [steady|toggle|bursts] [dlss]
+//   (default 12 depth views steady, no DLSS; `dlss` needs a tree configured with MEVR_NGX_SDK: DLSS Super Resolution runs on
+//   the session's device from the first second, its output copied into the eyes, as the ME2 host's did)
 //
 // `frames` (research/78 "Broken on Quest 3 through Virtual Desktop"): a session that submits frames shaped like the ME2
 // host's: two 2688x1512 eye swapchains (Halcyon's full-size eyes) and, with `depth`, the depth layer's D32 two-slice
@@ -27,6 +29,7 @@
 #include <openxr/openxr_platform.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -34,9 +37,97 @@
 #include <string>
 #include <vector>
 
+#if defined(MEVR_PROBE_DLSS)
+#include "core/d3d11/StereoDlss.hpp"
+#include <exception>
+#include <filesystem>
+#endif
+
 namespace {
 
 using Microsoft::WRL::ComPtr;
+
+#if defined(MEVR_PROBE_DLSS)
+ComPtr<ID3D11ShaderResourceView> Texture(ID3D11Device* device, UINT w, UINT h, DXGI_FORMAT format, UINT stride, void const* pixels) {
+    D3D11_TEXTURE2D_DESC t{};
+    t.Width = w;
+    t.Height = h;
+    t.ArraySize = t.MipLevels = t.SampleDesc.Count = 1;
+    t.Format = format;
+    t.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA data{pixels, w * stride, 0};
+    ComPtr<ID3D11Texture2D> texture;
+    ComPtr<ID3D11ShaderResourceView> view;
+    if (FAILED(device->CreateTexture2D(&t, &data, texture.GetAddressOf())) ||
+        FAILED(device->CreateShaderResourceView(texture.Get(), nullptr, view.GetAddressOf()))) {
+        return nullptr;
+    }
+    return view;
+}
+
+// DLSS Super Resolution on the session's own device, as the ME2 host ran it on the owner's settings the evening Virtual
+// Desktop broke (research/78): 3488x1960 to 5232x2944 per eye, Quality, both eyes every frame, NVIDIA's runtime from
+// %LOCALAPPDATA%\MEVR\ngx. Opened a second into the frames, so its setup stalls the frame loop as the game's did.
+struct Sr {
+    mevr::dlss::Stereo stereo;
+    ComPtr<ID3D11ShaderResourceView> colour, depth, motion;
+    bool open = false;
+    unsigned evaluated = 0;
+
+    bool Open(ID3D11Device* device) {
+        mevr::dlss::Grid const grid{3488, 1960, 5232, 2944, false, mevr::dlss::Quality::Quality};
+        wchar_t local[MAX_PATH]{};
+        GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+        std::filesystem::path const runtime = std::filesystem::path(local) / L"MEVR" / L"ngx";
+        ULONGLONG const start = GetTickCount64();
+        try {
+            stereo.Open(device, grid, runtime, std::filesystem::temp_directory_path() / L"MEVR-swapchain-probe-ngx");
+        } catch (std::exception const& error) {
+            std::printf("  DLSS refused: %s\n", error.what());
+            return false;
+        }
+        UINT const n = grid.width * grid.height;
+        std::vector<std::uint32_t> pixels(n);
+        for (UINT k = 0; k < n; ++k) {
+            UINT const x = k % grid.width, y = k / grid.width;
+            pixels[k] = 0xff000000u | (((x / 23 ^ y / 17) & 1) ? 0x00a08060u : 0x00403020u);
+        }
+        std::vector<float> z(static_cast<std::size_t>(n) * 2, 0.5f), mv(static_cast<std::size_t>(n) * 4, 0.0f);
+        colour = Texture(device, grid.width, grid.height, DXGI_FORMAT_R8G8B8A8_UNORM, 4, pixels.data());
+        depth = Texture(device, grid.width, grid.height, DXGI_FORMAT_R32G32_FLOAT, 8, z.data());
+        motion = Texture(device, grid.width, grid.height, DXGI_FORMAT_R32G32B32A32_FLOAT, 16, mv.data());
+        if (!colour || !depth || !motion) {
+            std::printf("  DLSS's input textures could not be made\n");
+            return false;
+        }
+        auto const recommended = stereo.RecommendedInput();
+        std::printf("  DLSS open after %.0f ms: 3488x1960 to 5232x2944 per eye (driver recommends %ux%u)\n",
+            static_cast<double>(GetTickCount64() - start), recommended[0], recommended[1]);
+        open = true;
+        return true;
+    }
+
+    std::array<ID3D11Texture2D*, 2> Evaluate() {
+        if (!open) {
+            return {};
+        }
+        std::array<mevr::dlss::Input, 2> pair{};
+        for (int e = 0; e < 2; ++e) {
+            pair[e] = {colour.Get(), depth.Get(), motion.Get(), {}};
+            pair[e].forwardUv = {e ? 0.39f : 0.61f, 0.45f};
+        }
+        try {
+            auto const out = stereo.Evaluate(pair, evaluated == 0);
+            ++evaluated;
+            return out;
+        } catch (std::exception const& error) {
+            std::printf("  DLSS evaluation failed after %u frames: %s (off from here)\n", evaluated, error.what());
+            open = false;
+            return {};
+        }
+    }
+};
+#endif
 
 char const* ResultName(XrInstance instance, XrResult r) {
     static char text[XR_MAX_RESULT_STRING_SIZE];
@@ -142,7 +233,14 @@ double Since(ULONGLONG start) {
     return static_cast<double>(GetTickCount64() - start) / 1000.0;
 }
 
-int Frames(XrInstance instance, XrSession session, ID3D11Device* device, int seconds, bool depth, bool window) {
+// pattern: 0 depth on every frame, 1 every second frame (the host's held pairs), 2 bursts (45 frames with, 10 without).
+int Frames(XrInstance instance, XrSession session, ID3D11Device* device, int seconds, bool depth, bool window, int pattern,
+           bool dlss) {
+#if defined(MEVR_PROBE_DLSS)
+    Sr sr;
+#else
+    (void)dlss;
+#endif
     XrSessionState state = XR_SESSION_STATE_UNKNOWN;
     auto poll = [&] {
         XrEventDataBuffer event{XR_TYPE_EVENT_DATA_BUFFER};
@@ -234,7 +332,8 @@ int Frames(XrInstance instance, XrSession session, ID3D11Device* device, int sec
         XrCompositionLayerProjectionView projected[2]{{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW},
             {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}};
         XrCompositionLayerDepthInfoKHR depthInfo[2]{{XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR}, {XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR}};
-        if (depth) {
+        bool const depthNow = depth && (pattern == 0 || (pattern == 1 && frames % 2 == 0) || (pattern == 2 && frames % 55 < 45));
+        if (depthNow) {
             std::uint32_t const index = Acquire(depthChain.handle);
             for (UINT slice = 0; slice < 2 && index < depthChain.images.size(); ++slice) {
                 D3D11_DEPTH_STENCIL_VIEW_DESC dsv{};
@@ -249,9 +348,19 @@ int Frames(XrInstance instance, XrSession session, ID3D11Device* device, int sec
             }
             Release(depthChain.handle);
         }
+        std::array<ID3D11Texture2D*, 2> srOut{};
+#if defined(MEVR_PROBE_DLSS)
+        if (dlss && frames == 90 && !sr.open) {
+            sr.Open(device);
+        }
+        srOut = sr.Evaluate();
+#endif
         for (int e = 0; e < 2; ++e) {
             std::uint32_t const index = Acquire(eyes[e].handle);
-            if (index < eyes[e].images.size()) {
+            if (index < eyes[e].images.size() && srOut[e] != nullptr) {
+                D3D11_BOX const box{0, 0, 0, 2688, 1512, 1};   // DLSS's output (5232x2944) copied into the eye, as the host's eye copy
+                context->CopySubresourceRegion(eyes[e].images[index], 0, 0, 0, 0, srOut[e], 0, &box);
+            } else if (index < eyes[e].images.size()) {
                 D3D11_RENDER_TARGET_VIEW_DESC rtv{};
                 rtv.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
                 rtv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
@@ -265,7 +374,7 @@ int Frames(XrInstance instance, XrSession session, ID3D11Device* device, int sec
             projected[e].pose = views[e].pose;
             projected[e].fov = views[e].fov;
             projected[e].subImage = {eyes[e].handle, {{0, 0}, {2688, 1512}}, 0};
-            if (depth) {
+            if (depthNow) {
                 depthInfo[e].subImage = {depthChain.handle, {{0, 0}, {2688, 1512}}, static_cast<std::uint32_t>(e)};
                 depthInfo[e].minDepth = 0.0f;
                 depthInfo[e].maxDepth = 1.0f;
@@ -311,6 +420,11 @@ int Frames(XrInstance instance, XrSession session, ID3D11Device* device, int sec
     }
     std::printf("  %u frames in %.1f s, %u xrEndFrame results other than success; %s\n", frames, Since(start), endFailures,
         brokeAt < 0.0 ? "every second's check swapchain was made" : "the session broke");
+#if defined(MEVR_PROBE_DLSS)
+    if (dlss) {
+        std::printf("  DLSS evaluated on %u frames\n", sr.evaluated);
+    }
+#endif
     for (Chain& eye : eyes) {
         xrDestroySwapchain(eye.handle);
     }
@@ -329,6 +443,15 @@ int main(int argc, char** argv) {
     int const seconds = frames && argc > 2 ? std::max(1, std::atoi(argv[2])) : 12;
     bool const depth = !(frames && argc > 3 && std::string(argv[3]) == "nodepth");
     bool const window = frames && argc > 4 && std::string(argv[4]) == "window";
+    std::string const patternWord = frames && argc > 5 ? argv[5] : "steady";
+    int const pattern = patternWord == "toggle" ? 1 : patternWord == "bursts" ? 2 : 0;
+    bool const dlss = frames && argc > 6 && std::string(argv[6]) == "dlss";
+#if !defined(MEVR_PROBE_DLSS)
+    if (dlss) {
+        std::printf("this build has no DLSS: configure the tree with MEVR_NGX_SDK\n");
+        return 1;
+    }
+#endif
     char const* extensions[] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_COMPOSITION_LAYER_DEPTH_EXTENSION_NAME};
     XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO};
     strcpy_s(ici.applicationInfo.applicationName, "MEVR swapchain probe");
@@ -396,9 +519,10 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (frames) {
-        std::printf("frames for %d s, %s, %s\n", seconds, depth ? "a D32 two-slice depth layer on each view" : "no depth layer",
-            window ? "one symmetric window" : "the runtime's own views");
-        int const result = Frames(instance, session, device.Get(), seconds, depth, window);
+        std::printf("frames for %d s, %s (%s), %s%s\n", seconds, depth ? "a D32 two-slice depth layer on each view" : "no depth layer",
+            pattern == 1 ? "every second frame" : pattern == 2 ? "45 frames with, 10 without" : "every frame",
+            window ? "one symmetric window" : "the runtime's own views", dlss ? ", DLSS from the first second" : "");
+        int const result = Frames(instance, session, device.Get(), seconds, depth, window, pattern, dlss);
         xrDestroySession(session);
         xrDestroyInstance(instance);
         return result;

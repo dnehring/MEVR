@@ -169,6 +169,7 @@ void LoadSettings() {
         return;
     }
     gSettings.on = vr::settings_file::Int(L"Stereo", L"submitDepth", 0, path.c_str()) != 0;
+    gSettings.handToRuntime = gSettings.on;   // DLSS below turns `on`, never this (research/78)
     gSettings.motionSnapshot = vr::settings_file::Int(L"Stereo", L"motionSnapshot", 0, path.c_str()) != 0;
     gSettings.temporalGuides = vr::settings_file::Int(L"Stereo", L"temporalGuides", 0, path.c_str()) != 0;
     gSettings.temporalJitter = vr::settings_file::Int(L"Stereo", L"temporalJitter", 0, path.c_str()) != 0;
@@ -208,7 +209,10 @@ void LoadSettings() {
     wchar_t world[32]{};
     vr::settings_file::String(L"Stereo", L"depthWorld", L"foreground", world, 32, path.c_str());
     gSettings.worldAtForeground = std::wstring(world) != L"clear";
-    if (gSettings.on) {
+    if (gSettings.on && !gSettings.handToRuntime) {
+        log::Info("depth layer: DLSS Super Resolution captures the eyes' depth for its guides; none is handed to the runtime "
+                  "([Stereo] submitDepth = 0; research/78 \"Broken on Quest 3 through Virtual Desktop\")");
+    } else if (gSettings.on) {
         log::Info("depth layer: [Stereo] submitDepth = 1 (a development spike, research/78): the world copied {}, depth source {}, "
                   "an infinite plane submitted as {}",
             gSettings.worldAtForeground ? std::string(capture::kWorldAtForeground)
@@ -1300,10 +1304,11 @@ void LogWindow() {
         }
     }
     auto m = [](double v) { return std::isfinite(v) ? std::format("{:.4g} m", v) : std::string("+inf"); };
-    log::Info("depth layer: {} of {} frames with depth in 10 s{}{}; {} {}x{} {}; range {} (exact: nearZ {}, farZ {}, {}{}, depths {:.7f}..{:.7f}; scale {:.1f} units/m, "
+    log::Info("depth layer: {} of {} frames with depth{} in 10 s{}{}; {} {}x{} {}; range {} (exact: nearZ {}, farZ {}, {}{}, depths {:.7f}..{:.7f}; scale {:.1f} units/m, "
               "P[10] {:.7f} P[11] {:.7f} P[14] {:.7f} P[15] {:.7f}), round trip {:.2f}% worst at {:.0f} m; world copies {} frames; resample pass {:.3f} ms GPU; "
               "copies {} ({:.0f} MB, {:.3f} ms GPU a frame); Present thread {} (this session: {} changes, {} frames with a tap on another thread){}{}",
-        s.windowSubmitted, s.windowFrames, reasons.empty() ? "" : ": without, ", reasons,
+        s.windowSubmitted, s.windowFrames, gSettings.handToRuntime ? "" : " (kept for DLSS, not handed to the runtime)",
+        reasons.empty() ? "" : ": without, ", reasons,
         gChain.handle != XR_NULL_HANDLE ? "swapchain" : "no swapchain", gChain.width, gChain.height,
         gChain.layout == Layout::Wide ? "side by side" : "two slices",
         s.submittedRange.valid ? std::format("nearZ {} farZ {}", m(s.submittedRange.nearZ), m(s.submittedRange.farZ)) : "none",
@@ -1377,11 +1382,12 @@ std::string StatusJson() {
         }
     }
     return std::format(
-        "{{\"enabled\": true, \"extension\": {}, \"faulted\": {}, \"format\": {}, \"layout\": \"{}\", \"size\": [{}, {}], \"frames\": {}, "
+        "{{\"enabled\": true, \"handToRuntime\": {}, \"extension\": {}, \"faulted\": {}, \"format\": {}, \"layout\": \"{}\", \"size\": [{}, {}], \"frames\": {}, "
         "\"submitted\": {}, \"last\": \"{}\", \"why\": {{{}}}, \"exactRange\": {}, \"submittedRange\": {}, \"roundTrip\": {{\"ok\": {}, "
         "\"worstRelError\": {:.5f}, \"worstAtM\": {}}}, \"unitsPerMeter\": {:.3f}, \"terms\": [{:.6g}, {:.6g}, {:.6g}, {:.6g}], "
         "\"threadChanges\": {}, \"threadMismatches\": {}, \"source\": {}, \"infiniteStandInM\": {}, \"worldClear\": {}, \"files\": \"<stamp>-left-depth.png, <stamp>-right-depth.png, depth\\\\<stamp>.json\"}}",
-        gInstanceHas, gFaulted, static_cast<int>(gChain.format), gChain.layout == Layout::Wide ? "wide" : "array", gChain.width, gChain.height,
+        gSettings.handToRuntime, gInstanceHas, gFaulted, static_cast<int>(gChain.format), gChain.layout == Layout::Wide ? "wide" : "array",
+        gChain.width, gChain.height,
         s.frames, s.submitted, core::Describe(s.last), why, RangeJson(s.exact), RangeJson(s.submittedRange), s.roundTrip.ok,
         s.roundTrip.worstRelError, s.roundTrip.worstAtM, s.scale, s.terms.p10, s.terms.p11, s.terms.p14, s.terms.p15,
         s.threadChanges, s.threadMismatches, static_cast<int>(gSettings.source), gSettings.infiniteM, gSettings.worldClear);
@@ -1615,7 +1621,9 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
             info.nearZ = static_cast<float>(submitted.nearZ);
             info.farZ = static_cast<float>(submitted.farZ);
             info.next = views[e].next;   // whatever was chained before stays after ours
-            views[e].next = &info;
+            if (gSettings.handToRuntime) {
+                views[e].next = &info;   // DLSS alone keeps it in the mod (research/78: Virtual Desktop broke on it)
+            }
         }
         int worldBoth = depth.worldBoth ? 1 : 0;
         std::lock_guard lock(gStatusMutex);
