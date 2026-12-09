@@ -1236,6 +1236,9 @@ turning; snapshots and probes), never worn.
   (research/78 "Broken on Quest 3 through Virtual Desktop"); Hybrid set back to off. Recheck there only after its fix.
 - [ ] Hybrid on Virtual Desktop (the line above) can be rechecked now: its broken session had the same 2688x2880 UI draw that the
   foreign-context gate ended (checked by the owner with DLAA and without DLSS, 2026-12-08 23:05-23:15; research/78 "It held").
+- [ ] Hybrid's periphery with the union window (`alternateFrameWarpUnion = 1`, 2026-12-08): turn the head fast left and right.
+  Is the ghosting at each eye's outer edge gone, and does the periphery still snap in? Does the picture look as sharp as before
+  (each eye now spreads its columns over both eyes' views; research/78 "The hybrid's outer band")?
 - [ ] Comfort: walk, turn and lean past cover in Freedom's Progress for a few minutes. Does either eye swim, shimmer at its outer
   third (filled from that eye's previous frame), or flicker as the eyes alternate?
 - [ ] The near layer's edge about 1.1 m ahead on the floor, and the gun's glow and muzzle flash (warped at the depth behind them).

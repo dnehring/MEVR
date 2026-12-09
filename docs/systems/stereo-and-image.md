@@ -111,7 +111,11 @@ ME2 build has it now, off by default (`[Stereo.LE2] alternateFrameWarp = 0`), an
 selects mode 5 after restart. MEVR Setup, the release package and `tools/play-latest.ps1` carry it like everything else. Hybrid takes DLSS Super Resolution's Full eye (2026-12-08): each frame DLSS reconstructs the one
 whole eye the game rendered, with that eye's own history, and the warp runs at DLSS's output size
 ([research/78 "AFW with DLSS"](../../research/78-metric-stereo-multiview.md#afw-with-dlss--2026-12-08)). Fixed foveated
-DLSS and Hybrid stay apart. Without DLSS, Hybrid uses the current render resolution.
+DLSS and Hybrid stay apart. Without DLSS, Hybrid uses the current render resolution. Under Hybrid both eyes render the
+union of the two eyes' horizontal views (`[Stereo] alternateFrameWarpUnion = 1`, the default; 0 gives each eye its own
+frustum), and each is cropped to its own view at submission: the warped eye's outer band (a quarter of a Quest 3 eye) comes
+from this frame's render instead of that eye's last frame, which ghosted and let the periphery snap in on fast turns
+([research/78 "The hybrid's outer band"](../../research/78-metric-stereo-multiview.md#the-hybrids-outer-band)).
 [Physical-headset report](../../research/78-metric-stereo-multiview.md#first-physical-headset-report--2026-12-05)
 
 `[Stereo] alternateFrameWarp = 1` enables the D3D11 prototype. It uses successive rendered stereo pairs to establish a stationary

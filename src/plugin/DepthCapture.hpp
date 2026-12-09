@@ -37,6 +37,10 @@ struct Settings {
     int alternateFrameWarp = 0;
     unsigned alternateFrameWarpGuard = 0; // horizontal render margin in pixels on each side (LE2)
     bool alternateFrameWarpDebug = false; // [Stereo] alternateFrameWarpDebug: the warped eye tinted by where each pixel came from
+    // [Stereo] alternateFrameWarpUnion (1 by default): under the moving hybrid (5) both eyes render the union of the two eyes'
+    // horizontal views, so the full eye holds the warped eye's outer band at this frame's time instead of that eye's last
+    // frame (research/78 "The hybrid's outer band"). 0: each eye's own frustum, the band from history.
+    bool alternateFrameWarpUnion = true;
     // DLSS Super Resolution (dlssSr 1 or 2) turned `on` and the temporal jitter on by itself, the player's own submitDepth and
     // temporalJitter being 0: alternate frame warping may run with it (research/78 "AFW with DLSS"), each frame's whole eye
     // reconstructed before the warp builds the other, and no depth submitted on a warped frame.

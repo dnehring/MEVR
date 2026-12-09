@@ -123,7 +123,51 @@ After it, on the PS VR2 (2026-12-08 18:31):
 
 ME3 has the same caller and the same fix; it is built but not yet seen in the game.
 
-### Open on mode 5
+### The hybrid's outer band
+
+**What the owner saw (2026-12-08, 23:11-23:18, Quest 3 through Virtual Desktop, Hybrid with DLAA and without DLSS):** "the
+issue at the edge of my eyes on the left and right side", with DLSS on or off: ghosting, and "the textures at the edges of my
+periphery, if I quickly move my head, kind of snap into existence".
+
+**The cause, measured on the fake headset (2026-12-08 23:25, `mevrfake` driver, profile `quest3-steamvr`: each eye 54 degrees
+out, 40 in; build 67538790, 5232 x 2944 per eye, Freedom's Progress, `[Stereo] alternateFrameWarpDebug = 1`).** In gameplay the
+eyes render in mode 2, each through its own off-centre frustum. The warped eye is built from the other eye's render of the same
+frame. That render ends 40 degrees to the warped eye's outer side, so the warped eye's outer 14 degrees, 24% of its width in
+tangent, lie outside it and are filled from that eye's own last frame, pose-corrected (red in the debug view). Under a
+replayed sweep of +-30 degrees every 0.8 s (peak about 235 degrees a second), the warped eye's outer 1,046 columns were 100%
+history and the next 523 about 46% (`tint-bands.py` over the world snapshots; the rendered eye 0% everywhere). So each eye's
+outer quarter alternates every frame between a real image and a one-frame-old reprojection. Anything that moved in that frame
+(the gun, people, the head's own turn where history ran out) shows twice: the ghosting. Content entering at the edge in the
+turn's direction is missing from history and is filled by the edge search, then appears whole on the eye's next real frame:
+the snap. A PS VR2 eye (61.5 out, 43.4 in) has a third of its width in that band.
+
+**The fix (2026-12-08): under the moving hybrid both eyes render the union of the two eyes' horizontal views**
+(`[Stereo] alternateFrameWarpUnion`, 1 by default; `MevrPlanStereo` in `src/halcyon/le2/me2_xr.cpp`). On the Quest 3 that is
++-54 degrees for both eyes, the symmetric window the CPU already culls with. Both wide images stay whole for the warp; at
+submission each eye is cropped to its own view and declared at the crop's exact edges (`[AFW-UNION]` logs the rects once: on
+the Quest 3 the left eye's columns 0-4211, the right's 1021-5232), on every runtime: Halcyon's `[LINKFOV]` crop runs only on
+SteamVR and Oculus, never on Virtual Desktop. The full eye then holds the warped eye's whole view at this frame's time;
+history fills only what neither eye sees (behind near objects, a thin parallax strip at the outer edge). The price is angular
+resolution across: the same 5232 columns span 2.75 tangent units instead of 2.21, 1,901 pixels per unit instead of 2,362. The
+headset's own recommended eye is about 1,213 per unit across, and the render keeps 1,230 per unit vertically, so the picture
+stays well over the headset's resolution in both axes.
+
+**Measured (2026-12-08 23:25-23:38, the same stretch, save and replays; `[Stereo] alternateFrameWarpUnion` 0 against 1).**
+
+| | own frustum (0) | union (1) |
+|---|---|---|
+| warped eye's outer 1,046 columns from history, mid-sweep | 100% | 0-4% (a strip at the very edge) |
+| next 523 columns | about 46% | under 1% |
+| render thread's work (two 10 s rounds under the sweep) | 4.79, 4.84 ms | 4.57, 4.59 ms |
+| GPU, whole frame at most | 7.25, 7.50 ms | 6.61, 6.64 ms |
+| draws a frame | 2,063, 2,058 | 1,910, 1,912 |
+| centre detail at the display size (2688 x 2880, Laplacian variance), still pose | 100% | 94.5-95.6% |
+
+The union costs nothing; it measured cheaper. The likely reason is the warp: a history pixel runs up to six reprojection
+gathers, and a pixel of this frame's render runs one. The fewer draws are not explained **[verify]**. The picture loses about 5%
+of its finest centre detail once resampled to the display. The two launches' scenes also differ a little, so this is an upper
+bound. Each eye still has 1.57 render columns per display column. Owner's verdict in the headset: open
+(`notes/headset-checklist.md`).
 
 - **The black wedge.** This artifact predates AFW: it shows in ME2's right eye while the head turns, in mode 0 too.
   - A turning A/B with heldVisibility 2 and 0 showed it under both values, so today's default did not cause it.
@@ -286,6 +330,27 @@ ME3 has the same caller and the same fix; it is built but not yet seen in the ga
     - **Next, when the game is free:** a same-pose pair on the fake headset, DLSS off against DLAA (still and turning), then DLAA
       with the game's AntiAliasing off, judged by the snapshots (`tools/snapshot.ps1`, `perf-picture-diff.py`). Where DLSS can
       pay its way is its Quality tier: about 3488 x 1962 drawn, reconstructed to 5232 x 2944.
+    - **The still pair, measured (2026-12-08 23:41-23:44, fake Quest 3, build 67538790 with NGX, Freedom's Progress Save 4,
+      the same still replay; the left eye's world image, 5232 x 2944).** Fine detail as the variance of the Laplacian over the
+      middle half of each axis:
+
+      | picture | Laplacian variance | mean gradient |
+      |---|---|---|
+      | no DLSS (two frames 1 s apart) | 60.1, 60.5 | 1.30, 1.32 |
+      | no DLSS, `scale set FilmGrain False` | 56.8 | 0.92 |
+      | DLAA (DLSS 310.9.16, preset K by default) | 35.3 | 0.87 |
+      | DLAA, `scale set AntiAliasing False` | 34.0 | 0.87 |
+      | DLAA, AntiAliasing and FilmGrain off | 33.8 | 0.83 |
+
+      DLAA keeps about 60% of the native picture's finest detail. The game's own anti-aliasing is not the cause: turning it off
+      changed 24% of the pixels and none of the softness. Film grain is live in both pictures. Without DLSS it is a per-frame
+      noise that raises the gradient by 40%. DLAA folds it into its history, which leaves a faint mottle in the still frames
+      (1:1 crops of the door and crates). In motion that is the likely "boiling". So DLAA is softer because a temporal
+      reconstruction of an already supersampled, unsharpened picture removes detail and aliasing together. Its other expected
+      weakness, smearing on things that move by themselves (camera-only vectors), cannot show in a still pair. Levers, none
+      applied, each the owner's call: a sharpening pass after DLSS (RCAS, as the FSR path has); FilmGrain off at runtime while DLSS
+      runs (`tools/vr-game-settings.ps1` already writes it off, `game/SystemSettings` doesn't apply it); and DLSS's Quality tier
+      instead of DLAA where frame time matters.
   - **Why DLAA looked soft (fixed 2026-12-08).** With DLSS on, `MevrSeams::EyeImageSize` made the eye images at the
     headset's recommended size (`render_target::DlssOutputSize`: Virtual Desktop's 2688 x 2880, cut to ME2's 16:9 = 2688 x
     1512), while `PrepareSr` reconstructed to the player's baseline (`[Stereo] dlssBaseWidth/Height`, 5232 x 2944) or, under

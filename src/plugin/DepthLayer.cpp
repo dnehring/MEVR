@@ -179,6 +179,7 @@ void LoadSettings() {
     gSettings.alternateFrameWarp = afw >= 1 && afw <= 5 ? static_cast<int>(afw) : 0;  // 5: the moving hybrid (research/78)
     gSettings.alternateFrameWarpGuard = std::min(vr::settings_file::Int(L"Stereo", L"alternateFrameWarpGuard", 0, path.c_str()), 256u);
     gSettings.alternateFrameWarpDebug = vr::settings_file::Int(L"Stereo", L"alternateFrameWarpDebug", 0, path.c_str()) != 0;
+    gSettings.alternateFrameWarpUnion = vr::settings_file::Int(L"Stereo", L"alternateFrameWarpUnion", 1, path.c_str()) != 0;
 #endif
 #if defined(MEVR_STEREO_NGX)
     gDlssMode = vr::settings_file::Int(L"Stereo", L"dlssSr", 0, path.c_str());

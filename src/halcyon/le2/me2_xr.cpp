@@ -1353,16 +1353,24 @@ std::uint64_t MevrPlanStereo(const XrView views[2], bool trackingValid, int game
     const bool fillOn = ME2VR::CalcViewHook::GetFovFillTarget(&fillH, &fillV) && fillH > 0.01f && fillV > 0.01f;
     in.fovOverride = fillOn && !screen;
     in.swapEyes = ME2VR::CalcViewHook::GetSwapEyes();
+    // The moving hybrid (alternateFrameWarp 5) builds each warped eye from the other eye's render of this frame; with each eye's
+    // own frustum the warped eye's outer band (a quarter of a Quest 3 eye, a third of a PS VR2's) lies outside that render and
+    // came from the eye's last frame: ghosts and late edges in a turn (research/78 "The hybrid's outer band"). Both eyes then
+    // render the union of the two eyes' horizontal views; at submission each is cropped to its own view (out.unionWindow).
+    auto const& afwPlan = afw_depth::CurrentSettings();
+    const bool afwUnion = afwPlan.alternateFrameWarp == 5 && afwPlan.alternateFrameWarpUnion;
+    const float unionLeft = (std::min)(views[0].fov.angleLeft, views[1].fov.angleLeft);
+    const float unionRight = (std::max)(views[0].fov.angleRight, views[1].fov.angleRight);
     for (int e = 0; e < 2; ++e)
     {
         const XrView& v = views[e];
         in.eyeOrientation[e][0] = v.pose.orientation.x; in.eyeOrientation[e][1] = v.pose.orientation.y;
         in.eyeOrientation[e][2] = v.pose.orientation.z; in.eyeOrientation[e][3] = v.pose.orientation.w;
         in.eyePosition[e][0] = v.pose.position.x; in.eyePosition[e][1] = v.pose.position.y; in.eyePosition[e][2] = v.pose.position.z;
-        in.eyeFov[e][0] = v.fov.angleLeft; in.eyeFov[e][1] = v.fov.angleRight;
+        in.eyeFov[e][0] = afwUnion ? unionLeft : v.fov.angleLeft; in.eyeFov[e][1] = afwUnion ? unionRight : v.fov.angleRight;
         in.eyeFov[e][2] = v.fov.angleUp; in.eyeFov[e][3] = v.fov.angleDown;
         if (horizontalGuard) {
-            const auto window = afw_host::AdjustHorizontalWindow({tanf(v.fov.angleLeft), tanf(v.fov.angleRight)},
+            const auto window = afw_host::AdjustHorizontalWindow({tanf(in.eyeFov[e][0]), tanf(in.eyeFov[e][1])},
                 static_cast<float>(horizontalGuard) / (g_bbW - 2 * horizontalGuard));
             in.eyeFov[e][0] = atanf(window.left);
             in.eyeFov[e][1] = atanf(window.right);
@@ -1386,6 +1394,7 @@ std::uint64_t MevrPlanStereo(const XrView views[2], bool trackingValid, int game
     out.mode = plan.mode;
     out.pass0Eye = plan.pass0Eye;
     out.horizontalGuard = plan.mode == 2 ? horizontalGuard : 0;
+    out.unionWindow = plan.mode == 2 && afwUnion;
     MevrSequelUpscale::SetGuideWorld(out, gameMode, ME2VR::EngineProbe::ReadWorldIdentitySEH);
     for (int p = 0; p < 2; ++p)
     {
@@ -3226,6 +3235,34 @@ void RunFrame() noexcept
                                  " cropX=" + std::to_string(trim) + " worldRect=" +
                                  std::to_string(projViews[0].subImage.imageRect.extent.width) + "x" +
                                  std::to_string(projViews[0].subImage.imageRect.extent.height));
+                        }
+                    }
+                    if (mevrLife && mevrPair.mode == 2 && mevrPair.unionWindow) {
+                        // [MEVR] research/78 "The hybrid's outer band": both eyes rendered the union of the eyes' views and keep
+                        // it for the warp. Only the eye's own view goes to OpenXR, declared at the rect's exact edges, on every
+                        // runtime (Virtual Desktop has no [LINKFOV] crop).
+                        for (int e = 0; e < 2; ++e) {
+                            auto& view = projViews[e];
+                            const float tl = tanf(view.fov.angleLeft), tr = tanf(view.fov.angleRight);
+                            const float ol = tanf((std::max)(view.fov.angleLeft, views[e].fov.angleLeft));
+                            const float orr = tanf((std::min)(view.fov.angleRight, views[e].fov.angleRight));
+                            const int32_t w = view.subImage.imageRect.extent.width;
+                            if (!(tr - tl > 1e-4f) || !(orr - ol > 1e-4f) || w <= 1) continue;
+                            const int32_t x0 = (std::clamp)(static_cast<int32_t>(lroundf((ol - tl) / (tr - tl) * w)), 0, w - 1);
+                            const int32_t x1 = (std::clamp)(static_cast<int32_t>(lroundf((orr - tl) / (tr - tl) * w)), x0 + 1, w);
+                            view.subImage.imageRect.offset.x += x0;
+                            view.subImage.imageRect.extent.width = x1 - x0;
+                            view.fov.angleLeft = atanf(tl + (tr - tl) * x0 / w);
+                            view.fov.angleRight = atanf(tl + (tr - tl) * x1 / w);
+                        }
+                        static bool loggedUnion = false;
+                        if (!loggedUnion) {
+                            loggedUnion = true;
+                            XLog("[AFW-UNION] each eye rendered " + std::to_string(g_aerSwapW) + " wide over the eyes' union; submitted L " +
+                                 std::to_string(projViews[0].subImage.imageRect.offset.x) + "+" +
+                                 std::to_string(projViews[0].subImage.imageRect.extent.width) + " R " +
+                                 std::to_string(projViews[1].subImage.imageRect.offset.x) + "+" +
+                                 std::to_string(projViews[1].subImage.imageRect.extent.width));
                         }
                     }
                     {   // [MEVR] life-size stereo: what this frame declares, for the [MEVR-STEREO] submit line and the snapshot
