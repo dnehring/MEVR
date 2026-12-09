@@ -1327,6 +1327,9 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         }
         return;
     }
+    // The chain below is two: as one (128 links) it went past MSVC's 128 nested blocks in ME1's DLSS build (C1061,
+    // 2026-12-08). The first half ends at "draw_rate" and returns once it has handled the key.
+    bool handled = true;
     if (key == "neural_mode") {
         auto const& mode = v.Text(key);
         if (mode != "off" && mode != "on") return;
@@ -1510,7 +1513,13 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
     } else if (key == "eye_test") {
         std::string const step = v.Text("eye_test");
         Put("Hands", "eyeTest", step == "me1" ? "2" : step == "between" ? "1" : "0", true);
-    } else if (key == "draw_rate") {
+    } else {
+        handled = false;
+    }
+    if (handled) {
+        return;
+    }
+    if (key == "draw_rate") {
         Put("Hands", "drawRate", fixed(v.Number("draw_rate"), 1), final);
     } else if (key == "gun_kick") {
         Put("Hands", "gunKick", onOff("gun_kick"), true);

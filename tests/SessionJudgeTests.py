@@ -105,7 +105,7 @@ BAD = [
     # ME2 with DLSS on, the card's memory full (research/78, 2026-12-08: heap corruption 11 ms after a failed texture).
     line(86, "video memory: over budget: local 21.0 GB used of a 20.5 GB budget (102%), shared 0.6 GB of 16.0 GB: Windows moves "
          "this process's resources out of the card's memory, and new textures may fail", 'warn'),
-    line(87, "video memory: blit: copy texture 3488x1960 R8G8B8A8_UNORM failed: local 21.0 GB used of a 20.5 GB budget (102%), "
+    line(87, "video memory: blit: copy texture 3488x1960 R8G8B8A8_UNORM (0x8007000E) failed: local 21.0 GB used of a 20.5 GB budget (102%), "
          "shared 0.6 GB of 16.0 GB; the device is not removed", 'error'),
 ]
 

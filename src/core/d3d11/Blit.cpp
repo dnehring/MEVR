@@ -174,11 +174,17 @@ bool Blit::EnsureCopy(ID3D11Texture2D* source) {
     copyDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     copyDesc.CPUAccessFlags = 0;
     copyDesc.MiscFlags = 0;
-    if (FAILED(device_->CreateTexture2D(&copyDesc, nullptr, &copy_)) ||
-        FAILED(device_->CreateShaderResourceView(copy_.Get(), nullptr, &copySrv_))) {
-        log::Error("blit: copy texture {}x{} {} failed", desc.Width, desc.Height, FormatName(desc.Format));
-        video_memory::Failed(device_.Get(), std::format("blit: copy texture {}x{} {}", desc.Width, desc.Height,
-                                                FormatName(desc.Format)));   // research/78: ME2's heap corruption 11 ms after
+    HRESULT hr = device_->CreateTexture2D(&copyDesc, nullptr, &copy_);
+    if (SUCCEEDED(hr)) {
+        hr = device_->CreateShaderResourceView(copy_.Get(), nullptr, &copySrv_);
+    }
+    if (FAILED(hr)) {
+        // The code says which (research/78: ME2's heap corruption 11 ms after one, with memory to spare): 0x8007000E out of
+        // memory, 0x80070057 a bad description, 0x887A0005 the device removed.
+        log::Error("blit: copy texture {}x{} {} failed (0x{:08X})", desc.Width, desc.Height, FormatName(desc.Format),
+                   static_cast<unsigned>(hr));
+        video_memory::Failed(device_.Get(), std::format("blit: copy texture {}x{} {} (0x{:08X})", desc.Width, desc.Height,
+                                                FormatName(desc.Format), static_cast<unsigned>(hr)));
         copy_.Reset();
         return false;
     }

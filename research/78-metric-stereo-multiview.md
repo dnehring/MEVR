@@ -215,6 +215,14 @@ ME3 has the same caller and the same fix; it is built but not yet seen in the ga
     memory in the log"): Windows' budget and this process's use every 10 s, a warning the first time it goes over, and the
     reading at any failed blit texture, depth copy or DLSS session. The next such crash says whether the card was full; the
     session judge flags both lines **[verify]** at the next DLSS session on Virtual Desktop.
+  - **Out of memory is refuted for that crash** (checked 2026-12-08, 22:35, after the owner doubted it: 270 MB should not
+    break a 24 GB card). The whole card held 5.7 GB with no game running (`GPU Adapter Memory` and nvidia-smi agree; Steam's
+    10.8 GB "dedicated" figure in the per-process counter is a counting artefact: 11 MB local, 20 MB committed). The game had
+    measured ~10.9 GB in play earlier that evening. The machine has 64 GB of RAM and a 152 GB commit limit, and the System log
+    has no low-memory or display-driver event from 21:00 to 22:10. The dump's own counters (ProcessVmCountersStream): private
+    commit 9.2 GB, peak 12.0 GB, working set 2.7 GB. So the failed `CreateTexture2D` and the refused eye copy most likely
+    followed the heap corruption instead of causing it, and the corrupter is unknown. A one-off leak is not shown either: one
+    dump has no trend, and the `video memory:` lines now give one.
   - **Why DLAA looked soft (fixed 2026-12-08).** With DLSS on, `MevrSeams::EyeImageSize` made the eye images at the
     headset's recommended size (`render_target::DlssOutputSize`: Virtual Desktop's 2688 x 2880, cut to ME2's 16:9 = 2688 x
     1512), while `PrepareSr` reconstructed to the player's baseline (`[Stereo] dlssBaseWidth/Height`, 5232 x 2944) or, under
