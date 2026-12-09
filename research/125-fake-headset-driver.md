@@ -680,6 +680,41 @@ replayed through the mod's head, two rounds; the pop-in question 7f left open):
   show the scene whole (a trooper behind the crates included). The proxy can't see a few dozen instances a frame late; the
   owner's eye is the last word on that.
 
+## 7h. Resolution, DLSS and what is left late in ME2's fight (2026-12-09)
+
+The owner: "if we just dropped our native resolution to the actual quest native and then ran dlss ... see if there's [anything]
+we could do about the frame time in general". The owner's Freedom's Progress fight autosave (`mevr god on`), the fake PS VR2
+profile, the installed players' build 0c8229f4 (build-mono-ngx), perf-matrix's 10 s head turn, two rounds of 20 s, one launch per
+setting (`perf-regress`-style stretch `20261209-101805-922-LE2-res-fight`; Halcyon's `RenderW/RenderH` and the `[Stereo]` DLSS keys
+written before each launch). The 2064 row is the Quest 3 panel's width at ME2's 16:9 (the eye image came out 2304x1294).
+
+| setting | frame p90 / p99 | late (over %) | render work med / p90 | GPU med / p90 | draws med / p90 |
+|---|---|---|---|---|---|
+| 5232 native | 17.27 / 22.27 | 6.58 [6.14..7.01] | 6.04 / 9.36 | 8.03 / 11.58 | 3,586 / 6,097 |
+| 5232, DLSS Quality | 17.76 / 22.13 | 6.33 [6.06..6.60] | 6.05 / 8.62 | 9.90 / 13.06 | 3,536 / 5,328 |
+| 2064 native | 11.45 / 22.34 | 4.42 [4.02..4.81] | 5.71 / 7.86 | 4.46 / 6.98 | 3,412 / 4,932 |
+| 2064, DLSS Quality | 11.40 / 22.39 | 2.76 [2.45..3.08] | 5.91 / 7.85 | 4.60 / 6.84 | 3,318 / 4,754 |
+
+- **Resolution moves the GPU-made misses, DLSS does not.** At 5232 the frames after which the next came over 12 ms (302 and 247 a
+  round) are mostly ordinary ones (first render 1,960 draws, as calm frames) the GPU's tail made late; at 2064 those are gone
+  (128 a round). DLSS at 5232 costs GPU (8.0 -> 9.9 ms median) and saves no late frames; at 2064 its GPU median is native's
+  (4.5 ms: the input saved pays its own pass), and its lower over % comes from a separate launch of a moving fight (not
+  alternated rounds): not claimed.
+- **What is left late at 2064 is the CPU: the frame's first scene render bursting every other frame.** The late frames' first
+  render (frame start to pass 0) draws 5,200 against 1,500 (7.5 ms of render work against 3.0); the second half is normal
+  (3,300 / 3.2 ms). The heavy first renders come in clusters during one part of the turn, and the gap between two of them is
+  always even (2, 4, 6 frames; never odd, 0 of 230): a strict two-frame alternation. Frame p99 22.3 ms (a doubled frame) in every
+  setting is these.
+- **Not the query waits** (`20261209-...-qw-fight`, one launch at 2064, three alternated rounds of 15 s): `umbraQueryWait` and
+  `ue3QueryWait` 0 (ME2's wired-SteamVR auto) against 1 (a Quest's): heavy first renders 128 / 43 / 84 a round against 77 / 81 / 62,
+  every gap even either way; over % 4.49 [3.41..8.57] against 6.27 [3.12..7.00], draws median 3,428 against 2,879 (the fight's
+  drift is wider than either difference).
+- **Open, the next step** [verify]: what alternates every other frame in the first render. Candidates: which eye renders first
+  (the right eye bursts twice as often as the left, 7d; the AFW/AER experiment's eye FIFO in `src/halcyon/le2/calcview_hook.cpp` is
+  off by default), a double-buffered occlusion or shadow cache that refreshes every second frame, or held visibility's sets
+  (`core/vr/HeldVisibility`) letting a burst through on alternate renders. The dev build's render-lever lines per eye
+  (`tools/perf-levers-log.py`) over the same turn, with `heldVisibility` 0 against 2, split these.
+
 ## 8. Not in this plan
 
 - Our own OpenXR runtime: full control of timing, but then the thing under test is our model of SteamVR, not SteamVR.
