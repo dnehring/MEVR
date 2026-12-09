@@ -173,6 +173,9 @@ struct Layout {
     // double in head turns. Waiting for its own answers, with the GPU kicked after the first eye, keeps them. A key in the
     // file still wins. Set per game after its A/B (ME2's, 2026-12-09).
     bool ownUmbraAnswersUnderDlss = false;
+    // flushFirstEye: 1 the GPU is flushed after the first eye's scene render (its queries start before the second eye's
+    // resolve asks for them); 0 the D3D11 runtime kicks it when it likes (the game's own).
+    int flushFirstEyeDefault = 0;
     // umbraNeverHide: 1 in a stereo frame, an Umbra query result of 0 ("hidden") is answered "visible" in both eyes, since
     // each eye may read the other eye's occlusion (research/102 section 5b; core/vr/BorrowedUmbraResult); 0 the game's own.
     // Needs umbraSharedVerified's read hook.
@@ -320,7 +323,10 @@ inline constexpr Layout kLayout = [] {
     l.sceneRendererVerified = l.umbraCommanderVerified = l.boundShaderStateVerified = l.umbraQueriesVerified = true;
     // The second eye (research/sequel-render-levers.md "The batch before the headset test", stretch
     // LE3-20261116-202316): the first eye's Umbra results stand in for the second eye's unready ones.
-    l.umbraSharedVerified = true; l.umbraShareResultsDefault = 1;
+    // Since 2026-12-09 (the owner's yes; research/78 "Umbra under DLSS" step 6, research/125 7d candidate 4) ME3's second eye
+    // waits for its own answers, with the GPU kicked after the first eye: the render thread's median 5.65 -> 5.04 ms at the
+    // Citadel and 5.80 -> 4.89 ms in the Dagger fight, the draws' median down 12-20%, both past the rounds' spread.
+    l.umbraSharedVerified = true; l.umbraShareResultsDefault = 0; l.flushFirstEyeDefault = 1;
     // ME2's eye-different unlit bands have the same cause here (the same CPU window and per-eye frustum): on with ME2.
     l.scissorToEyeDefault = 1;
     // Held visibility (research/125 section 7d): lane R3 read the marking call's shape (a7 != 0 && a6 == 0, the only one
@@ -442,7 +448,7 @@ static_assert(kViewStride == 0x12F0 && kStateOcclusionHistory == 0xD10 && kRende
 static_assert(kLayout.perEyeViewStateDefault == 0 && kLayout.umbraQueryWaitDefault == 1 && kLayout.ue3QueryWaitDefault == 1 &&
     kLayout.umbraShareResultsDefault == 0 && kLayout.umbraNeverHideDefault == 0 && kLayout.scissorToEyeDefault == 0 &&
     !kLayout.queryWaitsOffOnWiredSteamVr && kLayout.heldVisibilityDefault == 0 && !kLayout.heldVisibilityVerified &&
-    !kLayout.ownUmbraAnswersUnderDlss,
+    !kLayout.ownUmbraAnswersUnderDlss && kLayout.flushFirstEyeDefault == 0,
     "LE1's lever defaults are the ones its levers have always had");
 #endif
 

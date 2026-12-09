@@ -3399,7 +3399,7 @@ void Tick() {
         }
         static int flushFirstEye = -1;
         int const flushKey = readInt(L"flushFirstEye", kUnset);
-        int const flushRead = (flushKey == kUnset ? (dlssOwnAnswers ? 1 : 0) : flushKey) != 0 ? 1 : 0;
+        int const flushRead = (flushKey == kUnset ? (dlssOwnAnswers ? 1 : kLayout.flushFirstEyeDefault) : flushKey) != 0 ? 1 : 0;
         if (flushRead != flushFirstEye) {
             flushFirstEye = flushRead;
             gFlushFirstEye.store(flushRead, std::memory_order_relaxed);

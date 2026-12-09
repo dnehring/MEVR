@@ -106,7 +106,8 @@ vignette while turning is separate (docs/systems/input-and-movement.md).
   umbraShareResults` means 0 and an absent `flushFirstEye` 1 (`kLayout.ownUmbraAnswersUnderDlss` in `plugin/RenderLeversTable.hpp`):
   the second eye waits for its own Umbra answers instead of borrowing the first eye's, whose borrowed "hidden" turns "visible"
   and doubled the draws in head turns. The levers' log says `auto: DLSS Super Resolution runs`; a key in the file still wins.
-  ME3 waits for its own A/B.
+  **ME3** waits for its own answers always, DLSS or not (`umbraShareResultsDefault = 0`, `flushFirstEyeDefault = 1`; the
+  owner, 2026-12-09): 0.6-0.9 ms off the render thread's median at the Citadel and in a fight; under DLSS not measured.
 
 ## Per-eye depth for runtime reprojection
 
