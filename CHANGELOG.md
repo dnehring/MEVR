@@ -11,6 +11,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   texture detail DLSS needs, so Quality keeps as much fine detail as DLAA did while rendering under half the pixels and holding
   90 Hz. DLAA is no longer offered: at a full-size target it missed 90 Hz and blurred more than having DLSS off. A saved DLAA
   becomes Quality the next time you turn DLSS on. On all three games with the DLSS download.
+- **DLSS no longer doubles what ME2 draws when you turn your head.** Its work made the game give up hiding what's behind walls
+  for the second eye. Now each eye waits for its own answer, so at a high resolution with DLSS Quality, missed frames drop
+  from about 2% to under 0.5%.
 - **Weapon sight picture: one grip for every gun.** Controls > Weapon drawn has a new **Weapon sight picture** row. **Fixed
   grip** holds every gun at the same angle in your hand, the way most VR shooters do, so the sights come up where you expect
   without looking down them; a **Gun angle** slider tilts the barrel to suit your wrist, and **Use my pistol calibration**
