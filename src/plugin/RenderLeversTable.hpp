@@ -167,6 +167,12 @@ struct Layout {
     // umbraShareResults: 1 the second eye's unready Umbra query results are the first eye's of the same frame (only
     // where umbraSharedVerified admits the lever); 0 each eye waits for its own (the game's own).
     int umbraShareResultsDefault = 0;
+    // While DLSS Super Resolution runs, an absent umbraShareResults means 0 and an absent flushFirstEye 1 (research/78 "Umbra
+    // under DLSS"): DLSS's work queued at the frame's end leaves the second eye's query results unready, and a borrowed
+    // "hidden" is answered "visible" (core/vr/BorrowedUmbraResult), so the borrowing fails occlusion open and the draws
+    // double in head turns. Waiting for its own answers, with the GPU kicked after the first eye, keeps them. A key in the
+    // file still wins. Set per game after its A/B (ME2's, 2026-12-09).
+    bool ownUmbraAnswersUnderDlss = false;
     // umbraNeverHide: 1 in a stereo frame, an Umbra query result of 0 ("hidden") is answered "visible" in both eyes, since
     // each eye may read the other eye's occlusion (research/102 section 5b; core/vr/BorrowedUmbraResult); 0 the game's own.
     // Needs umbraSharedVerified's read hook.
@@ -265,6 +271,9 @@ inline constexpr Layout kLayout = [] {
     // LE2-20261116-201015): the first eye's Umbra results stand in for the second eye's unready ones, and the renderer's
     // same-frame retry of pass 1 is off (a third scene render on 1-3% of moving frames, on 94-98% with the world paused).
     l.umbraSharedVerified = true; l.umbraShareResultsDefault = 1; l.sfrReplayRetryDefault = 0;
+    // Under DLSS SR (research/78 "Umbra under DLSS", session 20261209-011442-760-LE2-umbra-late): at the owner's 5232 x 2944
+    // with Quality, the frames over budget 2.0% -> 0.9%, the draws' p90 6,176 -> 3,134; at the headset's size no change.
+    l.ownUmbraAnswersUnderDlss = true;
     // The owner's eye-different "shadow" through doorways (research/102): not occlusion (5b, so umbraNeverHide stays the
     // game's own) but each light's scissor rect off the eye's frustum (5d).
     l.scissorToEyeDefault = 1;
@@ -432,7 +441,8 @@ static_assert(kViewStride == 0x12F0 && kStateOcclusionHistory == 0xD10 && kRende
     "LE1's layouts are the measured ones");
 static_assert(kLayout.perEyeViewStateDefault == 0 && kLayout.umbraQueryWaitDefault == 1 && kLayout.ue3QueryWaitDefault == 1 &&
     kLayout.umbraShareResultsDefault == 0 && kLayout.umbraNeverHideDefault == 0 && kLayout.scissorToEyeDefault == 0 &&
-    !kLayout.queryWaitsOffOnWiredSteamVr && kLayout.heldVisibilityDefault == 0 && !kLayout.heldVisibilityVerified,
+    !kLayout.queryWaitsOffOnWiredSteamVr && kLayout.heldVisibilityDefault == 0 && !kLayout.heldVisibilityVerified &&
+    !kLayout.ownUmbraAnswersUnderDlss,
     "LE1's lever defaults are the ones its levers have always had");
 #endif
 

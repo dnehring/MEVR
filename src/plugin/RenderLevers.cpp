@@ -24,6 +24,9 @@
 #endif
 #include "plugin/Renderer.hpp"
 #include "plugin/Colour.hpp"     // colour::WiredSteamVr: ME2's automatic query waits (kLayout.queryWaitsOffOnWiredSteamVr)
+#if defined(MEVR_STEREO_NGX)
+#include "plugin/DepthLayer.hpp" // SessionDlssStatus: the second eye's own Umbra answers under DLSS (kLayout.ownUmbraAnswersUnderDlss)
+#endif
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 #include "halcyon/MevrSeams.h"       // MevrSeams::PerEyeViewState, defined at the end of this file
 #include "halcyon/MevrMetricView.h"  // each pass's written frustum, for the engine's scissor rects (scissorToEye)
@@ -3348,16 +3351,29 @@ void Tick() {
                                           "own: the symmetric window in mode 2, off the eye's depth buffer)",
                 umbraEyeMatrixRead, gUmbraIssueQueriesHooked ? "" : "; not hooked, so no effect");
         }
+        // Under DLSS SR, where this game says so, absent keys mean the second eye's own answers and a flush after the first
+        // eye (kLayout.ownUmbraAnswersUnderDlss, research/78 "Umbra under DLSS"). DLSS's mode is the launch's.
+        constexpr int kUnset = INT_MIN;
+        bool dlssOwnAnswers = false;
+#if defined(MEVR_STEREO_NGX)
+        if (kLayout.ownUmbraAnswersUnderDlss) {
+            auto const dlss = mevr::host::depth_layer::SessionDlssStatus();
+            dlssOwnAnswers = dlss.mode != 0 && !dlss.failed;
+        }
+#endif
+        char const* const dlssAuto = dlssOwnAnswers ? "auto: DLSS Super Resolution runs, " : "";
         static int umbraShare = -1;
-        int const umbraShareRead = readInt(L"umbraShareResults", kLayout.umbraShareResultsDefault) != 0 ? 1 : 0;
+        int const umbraShareKey = readInt(L"umbraShareResults", kUnset);
+        int const umbraShareRead = (umbraShareKey == kUnset ? (dlssOwnAnswers ? 0 : kLayout.umbraShareResultsDefault)
+                                                            : umbraShareKey) != 0 ? 1 : 0;
         if (umbraShareRead != umbraShare) {
             umbraShare = umbraShareRead;
             gUmbraShareResults.store(umbraShareRead, std::memory_order_relaxed);
-            log::Info("render levers: {} ([Performance] umbraShareResults = {}){}",
+            log::Info("render levers: {} ([Performance] umbraShareResults = {}{}){}",
                 umbraShareRead != 0 ? "the second eye's unready Umbra query results are answered with the first eye's "
                                       "results of the same frame (same occluders, same order)"
                                     : "each eye waits for its own Umbra query results (the game's own)",
-                umbraShareRead, gUmbraReadResultHooked ? "" : "; not hooked, so no effect");
+                umbraShareKey == kUnset ? dlssAuto : "", umbraShareRead, gUmbraReadResultHooked ? "" : "; not hooked, so no effect");
         }
         static int umbraNeverHide = -1;
         int const neverHideRead = readInt(L"umbraNeverHide", kLayout.umbraNeverHideDefault) != 0 ? 1 : 0;
@@ -3382,16 +3398,17 @@ void Tick() {
                 scissorToEyeRead);
         }
         static int flushFirstEye = -1;
-        int const flushRead = readInt(L"flushFirstEye", 0) != 0 ? 1 : 0;
+        int const flushKey = readInt(L"flushFirstEye", kUnset);
+        int const flushRead = (flushKey == kUnset ? (dlssOwnAnswers ? 1 : 0) : flushKey) != 0 ? 1 : 0;
         if (flushRead != flushFirstEye) {
             flushFirstEye = flushRead;
             gFlushFirstEye.store(flushRead, std::memory_order_relaxed);
-            log::Info("render levers: {} ([Performance] flushFirstEye = {})",
+            log::Info("render levers: {} ([Performance] flushFirstEye = {}{})",
                 flushRead != 0 ? "the GPU is flushed right after the first eye's scene render (its work starts before "
                                  "the second eye's Umbra resolve asks for its query results)"
                                : "no flush after the first eye (the game's own: the D3D11 runtime kicks the GPU when "
                                  "it likes)",
-                flushRead);
+                flushKey == kUnset ? dlssAuto : "", flushRead);
         }
         static int keepBss = -1;
         // (A sequel's try build starts the two default-on levers at the game's own, so an A/B begins from a clean 0.)

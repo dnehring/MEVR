@@ -533,9 +533,7 @@ So any GPU work queued after the eyes' renders (DLSS's reconstruction, the guide
 queries past the moment its next render reads them; past a point most are unanswered every frame and the game draws about twice
 as much, which is more GPU work again: a loop at the GPU's limit. It is not DLSS's alone: any frame near the budget pays it,
 which makes it a frame-timing lever in its own right. The jitter's own share is not separated from the guides' (a run with the
-guides and no jitter would: [verify]). Not built, each to measure: answer an unready read with that query's last answer for a
-frame or two instead of "visible" (Umbra already trusts last frame's answers); read the second eye's queries a frame later; or
-move the queued work so it no longer sits between a query and its read.
+guides and no jitter would: [verify]). Where the "visible" comes from, and the fix: "Umbra under DLSS" below.
 
 **What it settles.**
 - DLAA can't pay its way at the owner's render size: it costs 5.4-5.9 ms of GPU and more draws, misses 90 Hz on a 4090, and gives
@@ -553,6 +551,106 @@ move the queued work so it no longer sits between a query and its read.
 tier; the menu shows a saved 3 as Quality and writes the tier when DLSS is turned on), and the DLSS defaults are
 `dlssSrSharpness = 0.5` and `dlssMipBias = auto` on all three games. `auto` stays 0 under fixed foveated DLSS (`dlssSr = 2`,
 ME1's mode on the owner's machine): DLSS does not reconstruct its periphery, so sharper mips there would only add shimmer.
+
+## Umbra under DLSS, and where DLSS pays · 2026-12-09
+
+**The owner's goal** (2026-12-09): DLSS's picture at lower render resolutions, without frame timing eating the gain. This
+section is the fix for the doubled draws above, the measurements behind it, and the scenarios that decide what to build next.
+Written so the next step can be taken from it alone.
+
+### Where the "visible" answers come from
+
+ME2's second eye borrows: `[Performance] umbraShareResults = 1` (ME2's and ME3's default since 2026-11-17) answers the second
+eye's unready Umbra read with the first eye's result at the same position (`GetQueryDataInner` in `src/plugin/RenderLevers.cpp`).
+Since research/102 a borrowed 0 ("hidden") is answered with a count Umbra takes as visible (`core/vr/BorrowedUmbraResult`),
+because matching by position is wrong whenever the eyes' test lists differ, and a wrong "hidden" punched black holes. Natively
+the second eye's reads are ready at the first try, so nothing is borrowed. Under DLSS they are not (the GPU is still on DLSS's
+work and the first eye when the second eye's resolve reads), so about 100 reads a frame are borrowed and about 90 of them were
+"hidden" turned "visible" (the levers line: `Umbra results from the first eye: 106 a frame (90.0 answered visible instead of
+hidden)`). One Umbra occlusion answer can stand for a whole cell of the level, so the drawn instances doubled.
+
+### The A/B (session `20261209-011442-760-LE2-umbra-late`)
+
+Save 4 (Freedom's Progress), the world paused, `tools/perf-matrix.ps1` with its looping head turn (a full turn every 10 s), two
+rounds of 15 s for each combination, alternated; the build c8eb5e00 (DLSS's defaults: RCAS 0.5, `dlssMipBias = auto`); the
+fake Quest 3 at 90 Hz (11.1 ms). `[spread]` is the two rounds' range.
+
+DLSS Quality at the owner's target, 5232 x 2944 (the game draws 3488 x 1960):
+
+| combination | over budget | render thread med / p90 | GPU med / p90 | draws med / p90 |
+|---|---|---|---|---|
+| `umbraShareResults = 1` (as shipped) | 2.03% [1.39..2.68] | 4.10 / 9.09 ms | 10.17 / 11.83 ms | 1,278 / 6,176 [5,691..6,662] |
+| `umbraShareResults = 0` | 1.19% [0.53..1.85] | 4.57 / 7.58 ms | 10.31 / 11.69 ms | 1,342 / 3,622 |
+| `umbraShareResults = 0`, `flushFirstEye = 1` | 0.91% [0.76..1.06] | 4.30 / 6.84 ms | 9.74 / 11.04 ms | 1,442 / 3,134 [3,057..3,211] |
+
+At the headset's own size, 2688 x 1512:
+
+| | over budget | render thread med / p90 | GPU med / p90 | draws med / p90 |
+|---|---|---|---|---|
+| DLSS Quality (draws 1792 x 1008), share 1 | 0.07% | 3.66 / 5.78 ms | 5.91 / 8.70 ms | 1,133 / 3,012 |
+| DLSS Quality, share 0 | 0.07% | 3.79 / 5.85 ms | 5.51 / 8.53 ms | 964 / 3,082 |
+| no DLSS, share 1 | 0.00% | 3.63 / 5.96 ms | 5.64 / 9.03 ms | 1,130 / 3,035 |
+| no DLSS, share 0 | 0.00% | 3.81 / 5.85 ms | 5.26 / 9.06 ms | 1,197 / 2,965 |
+
+DLSS's own GPU time, both eyes (`stereo SR timing` with `dlssSrTiming = 1`): 5.7 ms to a 5232 x 2944 output (guides 0.42,
+reconstruction 5.1), 1.8 ms to 2688 x 1512 (0.10, 1.55); the eye copies alone are 0.12 ms. About 0.2 ms per million output
+pixels of both eyes on the 4090, whatever the tier.
+
+**The fix, built** (`kLayout.ownUmbraAnswersUnderDlss`, `src/plugin/RenderLeversTable.hpp`; ME2 only, where it was measured):
+while DLSS SR runs, an absent `umbraShareResults` means 0 and an absent `flushFirstEye` means 1. The second eye waits for its
+own answers (the game's own behaviour) and the GPU is kicked after the first eye so they come sooner. A key in the file still
+wins. The levers' log says `(auto: DLSS Super Resolution runs, ...)`. At the headset's size it changes nothing measurable, so
+it costs nothing there.
+
+### What the numbers say about DLSS on ME2
+
+1. **DLSS's cost follows its output far more than its tier.** At a 5232 x 2944 output its pass is 4.8 ms under Quality and
+   5.9 ms under DLAA (2.25 times the input pixels: the probe table in "Exhausting DLSS"); at 2688 x 1512, Quality's is 1.8 ms.
+   A cheaper tier at the same output saves little of DLSS's own time.
+2. **ME2 is cheap per pixel on a 4090.** No DLSS: 5.6 ms of GPU at 2688 x 1512 here, 6.2 ms at 5232 x 2944 (3.8 times the
+   pixels; a perf-probe span in "Exhausting DLSS", a close but not identical measure). Most of the frame's GPU time does not
+   scale with resolution, so drawing fewer pixels saves little: at the headset's size DLSS Quality costs what native does (5.9
+   against 5.6 ms), at 5232 it costs about 4 ms more.
+3. **So on ME2 DLSS buys the picture, not frames:** its temporal anti-aliasing in place of the game's FXAA and shimmer, at a GPU
+   cost set by the output size. The way to have it without frame timing eating it is a moderate output, not a low input.
+4. **Near the GPU's limit occlusion failed open**, which doubled the draws in exactly the frames that were already late. That is
+   fixed for DLSS on ME2; the same mechanism waits on ME3 (same code, same default).
+
+### Scenarios
+
+Each: what sets the pace, what DLSS gives, what to do. Measured on the 4090 unless marked [estimate].
+
+- **A. Strong GPU, supersampled target** (the owner: 4090, 5232 x 2944, Quality). The GPU, at 9.7-10.2 ms of 11.1 with DLSS's
+  5.7 ms in it. With the fix 0.9% of frames over (2.0% before). What's left: a smaller output (DLSS's cost falls with it: about
+  3.8 ms at 4352 x 2448 [estimate from 0.2 ms per million pixels]); preset E (1.8 ms cheaper at 5232, a CNN with known ghosting:
+  "Exhausting DLSS"). Performance tier saves little, since the game's own share is small.
+- **B. Strong GPU at the headset's size** (4090, 2688 x 1512). The render thread, at 3.7 ms; the GPU at 5.9. DLSS Quality costs
+  what native does and gives DLSS's anti-aliasing. No occlusion failure. The sweet spot on this GPU is between B and A: an
+  output a little above the headset's size with Quality, sized by a picture sweep (next steps, 4).
+- **C. Mid-range GPU at the headset's size** (an RTX 3060 or 4060, a third to half of a 4090) [estimate]. Both the game's render
+  and DLSS's reconstruction scale with the GPU: native about 11-17 ms, DLSS Quality about 12-18 ms, both over 90 Hz, DLSS's
+  reconstruction alone about 3.5-5.5 ms. The occlusion fix matters most here (every frame is near the limit). DLSS would not
+  win frames back; what would is cutting the fixed part of the frame (next steps, 2).
+- **D. Virtual Desktop and other streaming runtimes.** Their encoder (and SteamVR's compositor) share the GPU, so the limit
+  comes sooner than on the fake headset: A's margin is smaller in the owner's headset than measured here [verify].
+- **E. ME3.** The same borrowing code and default (`umbraShareResultsDefault = 1`), so the same failure under DLSS is expected;
+  `ownUmbraAnswersUnderDlss` stays off until its A/B (next steps, 1).
+- **F. ME1.** `umbraShareResults` is already 0 there; its DLSS is fixed foveated (`dlssSr = 2`); nothing changes.
+
+### Next steps, in order, each with its check
+
+1. **ME3's A/B**: `tools/le2-halcyon-run` with `-Game LE3 -RendererPreview -Fixture citadel-gameplay`, DLSS Quality, then
+   `tools/perf-matrix.ps1 -Game LE3 -Combos 'umbraShareResults=1','umbraShareResults=0;flushFirstEye=1' -Rounds 2 -Seconds 15`;
+   if the draws' p90 and the frames over budget fall as on ME2, set `l.ownUmbraAnswersUnderDlss = true` in ME3's layout.
+2. **Where ME2's fixed GPU time goes** at the headset's size (5.6 ms that hardly scales with pixels): GPU timestamps around the
+   eye renders, the post chain, the shadows and the runtime's copies; the parts that don't scale are the levers for scenario C.
+3. **A slower GPU on this machine**: lock the 4090's clocks low (`nvidia-smi --lock-gpu-clocks`, a system setting: the owner's
+   yes first) and rerun B's matrix, to turn C's estimates into numbers.
+4. **DLSS's output against the picture**: the "Exhausting DLSS" same-pose detail measure at outputs 2688, 3488, 4352 and 5232
+   (Quality each), to find where the picture stops improving; that size is the cheapest good-looking default.
+5. **The second eye's wait**: with its own answers the second eye's resolve waits for the GPU (render thread median 4.10 to
+   4.30 ms at 5232, inside the spread). If scenario C makes that wait long, a mode that borrows only "visible" answers and
+   waits for the rest keeps both properties.
 
 ## What MEVR already buys with One Draw
 

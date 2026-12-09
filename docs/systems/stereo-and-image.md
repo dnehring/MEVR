@@ -101,6 +101,11 @@ vignette while turning is separate (docs/systems/input-and-movement.md).
   under fixed foveated DLSS, whose periphery DLSS does not reconstruct; 0 off, or -4..0) on the game's samplers through
   `plugin/MipBias`'s inline hook on d3d11's `PSSetSamplers`. Logs `stereo DLSS: preset ..., RCAS ..., texture mip bias ...`, `mip bias:`,
   `stereo SR timing:` with `dlssSrTiming = 1`. The jitter walks 8 x (output / render)^2 Halton phases.
+- **Occlusion under DLSS** (ME2, 2026-12-09, research/78 "Umbra under DLSS"): while DLSS SR runs, an absent `[Performance]
+  umbraShareResults` means 0 and an absent `flushFirstEye` 1 (`kLayout.ownUmbraAnswersUnderDlss` in `plugin/RenderLeversTable.hpp`):
+  the second eye waits for its own Umbra answers instead of borrowing the first eye's, whose borrowed "hidden" turns "visible"
+  and doubled the draws in head turns. The levers' log says `auto: DLSS Super Resolution runs`; a key in the file still wins.
+  ME3 waits for its own A/B.
 
 ## Per-eye depth for runtime reprojection
 
