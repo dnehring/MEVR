@@ -132,6 +132,14 @@ ME3 has the same caller and the same fix; it is built but not yet seen in the ga
 - **The 2.81 UU vertical offset: found and fixed (ME2 and ME3).** See "The floor lock anchored the first eye" below.
 - **Effects at the wrong depth.** Transparent effects and the weapon glow beyond 1.25 m are warped at the depth behind them, as in mode 4.
 - **Per-eye view state.** With `perEyeViewState` 1, each eye's view state alternates between full and clipped renders, so its occlusion history after a clipped frame describes almost nothing beyond 1.25 m. Check for pop-in on full frames **[verify]**.
+- **The owner's first look (2026-12-08, PS VR2, DLSS Quality with Hybrid, 735561c7): each eye's edges flicker, the middle
+  is steady, and the picture is less clear than expected.** The logs show the hybrid working: 179-180 of 180 frames warped,
+  each with its history. Each eye alternates a real frame and a warped one. On the warped frame, the outer part the other eye
+  can't see is filled from that eye's previous real frame (history, red in the debug view) or by extending the nearest visible
+  edge (yellow). The warp and the history read their source by nearest pixel (`colour[q]`, `historyColour[...]`). Clarity:
+  DLSS Quality's input (3488 x 1960) is about the eye image's size, against the owner's usual 5232 x 2944 render (2.4 times
+  the pixels). Next: the debug view and a flicker map at one pose (head still; snapshots of both frame parities, their
+  difference by region), then the fix that map ranks **[verify]**.
 - **Lights' flares.** Gone under mode 5 at Freedom's Progress, with DLSS ("AFW with DLSS" below); likely the alternating view state's occlusion queries **[verify]**.
 - **The menu: fixed the same evening.** **Display → Experimental Hybrid Stereo** writes mode 5 now (it wrote 4), and reads 4 as on.
 
