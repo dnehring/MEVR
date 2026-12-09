@@ -1234,11 +1234,8 @@ turning; snapshots and probes), never worn.
   2026-12-08, the owner on the PS VR2: each eye's edges flicker, the middle is steady, less clear than expected (research/78
   "Open on mode 5"). Then on Quest 3 through Virtual Desktop: broken, each eye a different frame and the view frozen
   (research/78 "Broken on Quest 3 through Virtual Desktop"); Hybrid set back to off. Recheck there only after its fix.
-- [ ] ME2 on Quest 3 through Virtual Desktop with DLAA, after the foreign-context gate (2026-12-08, research/78 "Virtual
-  Desktop's draws taken for the game's"): a few minutes of gameplay from a load. Are both eyes alike and the picture live, with no crash?
-  Claude then reads the log: a `[MEVR-CTX]` line from VirtualDesktop.LibOVRRT64_1, no `HUD panel texture 2688x2880`, no
-  `HUD panel texture ... failed`. If it holds, Hybrid on Virtual Desktop (the line above) can be rechecked: its broken session
-  had the same 2688x2880 UI draw.
+- [ ] Hybrid on Virtual Desktop (the line above) can be rechecked now: its broken session had the same 2688x2880 UI draw that the
+  foreign-context gate ended (checked by the owner with DLAA and without DLSS, 2026-12-08 23:05-23:15; research/78 "It held").
 - [ ] Comfort: walk, turn and lean past cover in Freedom's Progress for a few minutes. Does either eye swim, shimmer at its outer
   third (filled from that eye's previous frame), or flicker as the eyes alternate?
 - [ ] The near layer's edge about 1.1 m ahead on the floor, and the gun's glow and muzzle flash (warped at the depth behind them).

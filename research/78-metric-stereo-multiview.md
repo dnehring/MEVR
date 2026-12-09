@@ -261,6 +261,31 @@ ME3 has the same caller and the same fix; it is built but not yet seen in the ga
       calls never reached it. Check in the next Virtual Desktop session: a `[MEVR-CTX]` line from VirtualDesktop.LibOVRRT64_1,
       no `HUD panel texture 2688x2880`, no `HUD panel texture ... failed`, the eyes alike and the picture live.
       docs/knowledge/gotchas/d3d11-hooks-hear-every-device.md.
+    - **It held (2026-12-08, 23:05-23:15, the owner on Virtual Desktop, build 67538790): "Game is playing great."** Two launches
+      (DLAA, then DLSS off). Each logged one `[MEVR-CTX]` context, on a thread of its own (47640, 37208), and no 2688x2880 UI draw
+      or panel texture and no failed texture. The caller reads `d3d11.dll+0x195EA8`, an entry inside d3d11 that calls the hooked
+      function, not Virtual Desktop's module: the return address names the nearest caller. To name the module behind it, walk the
+      stack (`StackTag`) the one time the line is written.
+  - **DLAA next to the picture without DLSS (2026-12-08, 23:05-23:15, the owner, same build): DLAA looked "not great" and ran
+    slower; without DLSS the picture looked "pretty great".** From the two launches' logs:
+    - **DLAA here renders as many pixels as no DLSS and adds DLSS's work.** Without DLSS each eye is drawn at 5232 x 2944 and copied
+      as it is (`upscale: the eye images are 5232x2944 for a 5232x2944 picture`). That is about twice the width the headset
+      suggests (2688 x 2880), a supersampled picture. DLAA evaluated `5232x2944 to 5232x2944 per eye`. Halcyon's frame interval
+      (`[AERPACE2] avgMs`, 2 s windows with over 60 presents) had a median of 16.1 ms with DLAA (p25 14.7, p75 18.8; 30 windows)
+      against 11.3 ms without (p25 10.1, p75 12.7; 27 windows). These are different places in one evening's play, not a same-pose
+      pair, but they point the same way as the design: DLAA can only cost more here, and the picture was already supersampled.
+    - **Why it looks worse, the candidates [verify by same-pose snapshots]:**
+      - DLSS gets the game's finished 8-bit image after ME2's own anti-aliasing: `AntiAliasing=True` in ME2's GamerSettings.ini,
+        which the mod leaves on under DLSS. DepthOfField=True and FilmGrain=True are there too. `tools/vr-game-settings.ps1`
+        would write FilmGrain=False, but `game/SystemSettings` applies only DynamicShadows, MotionBlur and the foliage radius at
+        runtime, so grain may be live in both pictures; a temporal pass smears grain where a single frame doesn't **[verify]**.
+      - The motion DLSS gets is the camera's only (`TemporalGuideShader`: depth reprojected into the eye's previous frame). The
+        gun, hands and people moving on their own have no vectors (research/116 "Motion vectors"), so their history smears or is
+        thrown away.
+      - DLSS's current models add no sharpening, and a temporal pass over a supersampled image softens it.
+    - **Next, when the game is free:** a same-pose pair on the fake headset, DLSS off against DLAA (still and turning), then DLAA
+      with the game's AntiAliasing off, judged by the snapshots (`tools/snapshot.ps1`, `perf-picture-diff.py`). Where DLSS can
+      pay its way is its Quality tier: about 3488 x 1962 drawn, reconstructed to 5232 x 2944.
   - **Why DLAA looked soft (fixed 2026-12-08).** With DLSS on, `MevrSeams::EyeImageSize` made the eye images at the
     headset's recommended size (`render_target::DlssOutputSize`: Virtual Desktop's 2688 x 2880, cut to ME2's 16:9 = 2688 x
     1512), while `PrepareSr` reconstructed to the player's baseline (`[Stereo] dlssBaseWidth/Height`, 5232 x 2944) or, under
