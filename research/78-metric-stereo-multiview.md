@@ -510,13 +510,32 @@ end, its work at most):
 DLAA runs the GPU past 90 Hz's 11.1 ms at this render size and misses frames (p90 19.6 ms). Quality fits. Native is the
 cheapest by far, because the owner's render is already supersampled and DLSS's own pass costs 4.4-5.9 ms at a 5232 x 2944 output.
 
-**DLSS doubles the game's draws [verify].** Native drew about 1,220 a pass, DLAA about 2,650, Quality 1,250 at the median and 2,900
-at p90, with the same `sharePass 0`, the same pose, the world paused. The draws are the game's own (the probe counts each eye
-render's), so something in the DLSS path defeats the engine's culling: the likely cause is the per-frame jitter in the
-projection, if UE3 or Umbra treats a changed projection as a new view and fails its occlusion open. The render thread pays for it
-(4.95 against 7.7 ms). The check: DLSS with the jitter held at zero for a few seconds at the same pose, counting the draws; then,
-if it is the jitter, keep the occlusion's projection unjittered (the jitter applies only to the raster, as `TemporalRasterOffset`
-already intends).
+**DLSS doubles the game's draws: Umbra's occlusion fails open when its answers come late** (measured 2026-12-09, the owner's
+ask). Native drew about 1,220 a pass, DLAA about 2,650, Quality 1,250 at the median and 2,900 at p90, with the same `sharePass 0`,
+the same pose, the world paused; the render thread pays for it (4.95 against 7.7 ms). The draws are the game's own: Umbra reports
+twice the visible instances (the `render levers: last 60 s` line's "per render N instances reported": 220-226 natively, 446-498
+under DLAA, 280-380 under Quality). The second eye's occlusion reads say why ("query reads a frame: #1 ..."): natively it reads
+about 97 results a frame and every one is ready; under DLAA it polls 1,800-3,600 times a frame and 1,600-3,300 of the polls find
+no result, so its Umbra resolve gives up and counts those instances visible (`umbraShareResults` borrows the first eye's answer
+for about 100 a frame, 90 of them raised to visible by research/102's rule). `heldVisibility` does not catch it: the enlarged
+set is stable (43 new a render), not churning.
+
+What makes the answers late is mostly the GPU's load at the frame's end, not the jitter as first guessed:
+- One DLAA launch, the same 8-phase jitter and pose: preset K (5.6 ms of DLSS) left 1,160-1,590 unanswered polls a frame and
+  400-440 instances; preset E (3.9 ms) 177-232 and 270-296; presets M and L (14-19 ms) 2,700-5,900.
+- The jitter path without DLSS (`dlssSr = 0`, `submitDepth = 1`, `temporalGuides = 1`, `temporalJitter = 1`; the guides cost
+  0.95 ms of GPU), against native in the same stretch: 9-254 unanswered polls (native 0), 251-271 instances (224-225), draws
+  2,507 at the median (2,445) but 5,482 at p90 (2,469), the render thread busy 5.41 / 9.25 ms median / p90 (4.91 / 5.67), the GPU
+  7.9 ms behind the CPU at the first eye at p90 (2.2). Probes `%LOCALAPPDATA%\MEVR\perf\2026-12-09_00-55-54-draws-jitter-alone`
+  and `00-59-18-draws-native`; session `20261209-005441-021-LE2-dlss-draws`.
+
+So any GPU work queued after the eyes' renders (DLSS's reconstruction, the guides and depth copies) pushes the second eye's
+queries past the moment its next render reads them; past a point most are unanswered every frame and the game draws about twice
+as much, which is more GPU work again: a loop at the GPU's limit. It is not DLSS's alone: any frame near the budget pays it,
+which makes it a frame-timing lever in its own right. The jitter's own share is not separated from the guides' (a run with the
+guides and no jitter would: [verify]). Not built, each to measure: answer an unready read with that query's last answer for a
+frame or two instead of "visible" (Umbra already trusts last frame's answers); read the second eye's queries a frame later; or
+move the queued work so it no longer sits between a query and its read.
 
 **What it settles.**
 - DLAA can't pay its way at the owner's render size: it costs 5.4-5.9 ms of GPU and more draws, misses 90 Hz on a 4090, and gives
@@ -529,6 +548,11 @@ already intends).
 - Presets: J is K; M and L cost three times as much at this size; E (the last CNN) is 1.8 ms cheaper and slightly crisper but its
   known weakness is ghosting in motion. Leave `dlssSrPreset` at 0.
 - Film grain: DLSS folds it into its history (+4% gradient, no detail). Turning it off under DLSS is a separate lever, not applied.
+
+**Decided** (the owner, 2026-12-09: "Yes, please remove DLAA"): DLAA left the menu (`dlssSrQuality = 3` stays a file-only
+tier; the menu shows a saved 3 as Quality and writes the tier when DLSS is turned on), and the DLSS defaults are
+`dlssSrSharpness = 0.5` and `dlssMipBias = auto` on all three games. `auto` stays 0 under fixed foveated DLSS (`dlssSr = 2`,
+ME1's mode on the owner's machine): DLSS does not reconstruct its periphery, so sharper mips there would only add shimmer.
 
 ## What MEVR already buys with One Draw
 

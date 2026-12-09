@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **DLSS is sharper, and DLAA is gone.** DLSS Super Resolution now sharpens its result and lets the game use the sharper
+  texture detail DLSS needs, so Quality keeps as much fine detail as DLAA did while rendering under half the pixels and holding
+  90 Hz. DLAA is no longer offered: at a full-size target it missed 90 Hz and blurred more than having DLSS off. A saved DLAA
+  becomes Quality the next time you turn DLSS on. On all three games with the DLSS download.
 - **Weapon sight picture: one grip for every gun.** Controls > Weapon drawn has a new **Weapon sight picture** row. **Fixed
   grip** holds every gun at the same angle in your hand, the way most VR shooters do, so the sights come up where you expect
   without looking down them; a **Gun angle** slider tilts the barrel to suit your wrist, and **Use my pistol calibration**

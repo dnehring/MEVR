@@ -91,12 +91,15 @@ vignette while turning is separate (docs/systems/input-and-movement.md).
 
 - The NGX builds (`tools/play-latest.ps1 -Dlss`) reconstruct each eye with DLSS (`core/d3d11/StereoDlss`, `plugin/DepthLayer`;
   [research/116](../../research/116-dlss-super-resolution-and-foveation.md)): `[Stereo] dlssSr` 1 full eye, 2 fixed foveated;
-  `dlssSrQuality` 0 Quality, 1 Performance, 2 Ultra Performance, 3 DLAA, 4 Balanced (dev key, no menu row);
+  `dlssSrQuality` 0 Quality, 1 Performance, 2 Ultra Performance, 3 DLAA, 4 Balanced; the menu offers the first three. **DLAA
+  left the menu** (the owner, 2026-12-09: at the owner's 5232 x 2944 it missed 90 Hz and kept 60% of native's detail, research/78
+  "Exhausting DLSS"); 3 and 4 are file-only, and the menu shows a saved 3 as Quality and writes the tier when DLSS is turned on.
   `dlssBaseWidth/Height` the output. The render size of a tier is Halcyon's `RenderW/RenderH`, which the menu writes.
-- Levers, file-only, read again every second, all off by default (research/78 "Exhausting DLSS", measured 2026-12-09):
-  `dlssSrSharpness` 0..1 (RCAS after DLSS, `[Upscale] sharpness`'s scale), `dlssSrPreset` (the NGX render preset, 0 the
-  driver's), `dlssMipBias` (0, `auto` = log2(render / output) - 1, or -4..0, on the game's samplers through `plugin/MipBias`'s
-  inline hook on d3d11's `PSSetSamplers`). Logs `stereo DLSS: preset ..., RCAS ..., texture mip bias ...`, `mip bias:`,
+- Levers, file-only, read again every second (research/78 "Exhausting DLSS", measured 2026-12-09; the defaults the owner's,
+  2026-12-09): `dlssSrSharpness` 0..1, default 0.5 (RCAS after DLSS, `[Upscale] sharpness`'s scale; 0 off), `dlssSrPreset`
+  (the NGX render preset, 0 the driver's, the default), `dlssMipBias` (default `auto` = log2(render / output) - 1, held at 0
+  under fixed foveated DLSS, whose periphery DLSS does not reconstruct; 0 off, or -4..0) on the game's samplers through
+  `plugin/MipBias`'s inline hook on d3d11's `PSSetSamplers`. Logs `stereo DLSS: preset ..., RCAS ..., texture mip bias ...`, `mip bias:`,
   `stereo SR timing:` with `dlssSrTiming = 1`. The jitter walks 8 x (output / render)^2 Halton phases.
 
 ## Per-eye depth for runtime reprojection

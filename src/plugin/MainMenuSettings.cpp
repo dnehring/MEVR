@@ -429,7 +429,10 @@ void Settings::Read(menu::Values& v) {
         flag("dlss_ready", ready);
         flag("dlss_foveated", dlss::FixedFoveaSupported());
         v.texts["dlss_mode"] = ini.Text("Stereo", "dlssSr", "0");
+        // DLAA left the menu (the owner, 2026-12-09; research/78 "Exhausting DLSS"): a saved DLAA shows as Quality, which
+        // turning DLSS on or picking writes. Balanced and DLAA stay file-only tiers.
         v.texts["dlss_quality"] = ini.Text("Stereo", "dlssSrQuality", "0");
+        if (v.texts["dlss_quality"] == "3") v.texts["dlss_quality"] = "0";
         auto const session = depth_layer::SessionDlssStatus();
         int const nextMode = std::atoi(v.texts["dlss_mode"].c_str());
         int const nextQuality = std::atoi(v.texts["dlss_quality"].c_str());
@@ -1177,7 +1180,7 @@ void Settings::SaveHalcyon(char const* why) {
 #if !defined(MEVR_MENU_LE1)
 #if defined(MEVR_STEREO_NGX)
 namespace {
-constexpr std::string_view kDlssSizes[] = {"dlss-quality", "dlss-performance", "dlss-ultra", "dlss-dlaa"};
+constexpr std::string_view kDlssSizes[] = {"dlss-quality", "dlss-performance", "dlss-ultra", "dlss-dlaa", "dlss-balanced"};
 }
 
 bool Settings::SetDlssResolution(std::string_view preset, std::string_view choice) {
@@ -1226,7 +1229,7 @@ bool Settings::SetResolution(std::string const& choice) {
     auto const& path = mevr::host::SettingsPath();
     if (sf::Int(L"Stereo", L"dlssSr", 0, path.c_str())) {
         unsigned const tier = sf::Int(L"Stereo", L"dlssSrQuality", 0, path.c_str());
-        bool const sized = SetDlssResolution(kDlssSizes[std::min(tier, 3u)], choice);
+        bool const sized = SetDlssResolution(kDlssSizes[std::min(tier, 4u)], choice);
         if (sized) Flush(true);
         return sized;
     }
@@ -1583,7 +1586,7 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         constexpr char const* stereo = "Stereo";
 #endif
         if (mode != "0") {
-            if (tier.size() != 1 || tier[0] < '0' || tier[0] > '3' || !v.Flag("dlss_ready")) return;
+            if (tier.size() != 1 || tier[0] < '0' || tier[0] > '2' || !v.Flag("dlss_ready")) return;   // no DLAA (research/78)
 #if defined(MEVR_MENU_LE1)
             static constexpr char const* sizes[] = {"dlss-quality", "dlss-performance", "dlss-ultra", "dlss-dlaa"};
             if (!SetResolution(sizes[tier[0] - '0'])) return;
@@ -1600,6 +1603,8 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
             Put(stereo, "temporalGuides", "0", false);
         }
         Put(stereo, key == "dlss_mode" ? "dlssSr" : "dlssSrQuality", key == "dlss_mode" ? mode : tier, false);
+        // The tier the size was set for, with the mode: a saved DLAA shows as Quality and is sized as Quality above.
+        if (key == "dlss_mode" && mode != "0") Put(stereo, "dlssSrQuality", tier, false);
         Flush(true);
 #endif
     } else if (key == "fsr_sharpness") {

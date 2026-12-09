@@ -86,7 +86,8 @@ int gDlssMode = 0;
 dlss::Quality gSrQuality = dlss::Quality::Quality;
 // research/78 "Exhausting DLSS": [Stereo] dlssSrPreset (the NGX render preset, 0 the driver's), dlssSrSharpness (RCAS after
 // DLSS, 0 off, 0-1 as [Upscale] sharpness) and dlssMipBias (added to the game's texture samplers' mip bias while DLSS runs;
-// "auto" NVIDIA's log2(render / output) - 1). Read again every second, so a measurement switches them in one launch.
+// "auto" NVIDIA's log2(render / output) - 1). Read again every second, so a measurement switches them in one launch. The
+// defaults, RCAS 0.5 and "auto", are the owner's (2026-12-09): Quality with both kept DLAA's detail and fitted 90 Hz.
 unsigned gSrPreset = 0;
 float gSrSharpenScale = 0.f;
 std::uint64_t gSrTuneReadMs = 0;
@@ -143,13 +144,14 @@ void TuneSr() {
         return std::pair{narrow, ini::Number(narrow)};
     };
     unsigned const preset = vr::settings_file::Int(L"Stereo", L"dlssSrPreset", 0, path.c_str());
-    auto const [sharpText, sharp] = number(L"dlssSrSharpness", L"0");
+    auto const [sharpText, sharp] = number(L"dlssSrSharpness", L"0.5");
     float const strength = sharp ? std::clamp(static_cast<float>(*sharp), 0.f, 1.f) : 0.f;
     // As [Upscale] sharpness: 1 RCAS at full strength, 0.5 one stop back, 0 none.
     float const scale = strength > 0.f ? std::exp2(-vr::upscale::RcasStops(strength)) : 0.f;
-    auto const [biasText, bias] = number(L"dlssMipBias", L"0");
+    auto const [biasText, bias] = number(L"dlssMipBias", L"auto");
     float mip = 0.f;
-    if (biasText == "auto" && gSrGrid.width && gSrGrid.targetWidth)
+    // Not under fixed foveated DLSS: its periphery is not reconstructed, so sharper mips there would only shimmer.
+    if (biasText == "auto" && !gSrGrid.fixedFovea && gSrGrid.width && gSrGrid.targetWidth)
         mip = std::log2(static_cast<float>(gSrGrid.width) / static_cast<float>(gSrGrid.targetWidth)) - 1.f;
     else if (bias)
         mip = std::clamp(static_cast<float>(*bias), -4.f, 0.f);
