@@ -58,6 +58,18 @@ How each eye is rendered and what is done to its image before it is submitted. M
   against 400 with 9% black) and carries the artists' grade; the float path is not an improvement over it until it
   carries the game's own toe and grade. `hdrDisplay = -1` (or 0 with Windows HDR off) is the game's SDR pass.
 
+**The game's vignette is off in VR** (the owner, 2026-12-08; `game/GameVignette`, every game). The uber post-process
+darkens each eye by its position on the image, centred on the image rather than where the eye looks. In ME2 on the PS VR2
+each eye's floor fell from about 100 in the middle to about 52 at its outer edge (8-bit snapshot means), and the same
+place in the world was darkened differently in each eye. The mod sends `set SFXUberPostProcessEffect EnableVignette False`
+in each new world once it is drawn (ME1, ME2 and ME3 share the class and switch) and logs `vignette: the game's vignette
+off in this world`. On the sequels "drawn" is `game/WorldDrawn`'s clock; where it stays silent (ME3's Citadel hub, whose
+player mesh never moves its LastRenderTime) the line goes after 10 s in the world all the same, and again at 20 and 30 s
+(a property write, never a `scale set`). Measured on the PS VR2 at one pose each, the outer edge's brightness against the
+middle's with the module's switch and with the vignette put back on: ME1 1.31 and 0.80 (left, right) against 0.98 and
+0.58; ME2 0.92 against 0.52-0.54; ME3 1.08 and 0.87 against 0.59 and 0.49. The middle was unchanged. Our own comfort
+vignette while turning is separate (docs/systems/input-and-movement.md).
+
 ## Eye upscale (FSR)
 
 - LE1 eye upscale ([research/32](../../research/32-ue3-vr-performance.md), `[Upscale]` in `ASI\LE1MEVR.ini`, `method = fsr` by default
@@ -159,7 +171,7 @@ The test held the head still while moving the controllers. Head movement and phy
 - **The warped full eye**, from 80% of that range outward.
 - **History** for what the full eye cannot see: the destination eye's own last real frame, pose-corrected. A third of each PS VR2 eye lies outside the other eye's view, so history fills it.
 
-The game thread alternates the eyes itself (`kAlternate`), so every warp has one-frame-old history. heldVisibility stands down while `alternateFrameWarp` is set, because its sets are per render index. The game's screen-space vignette is switched off in each world while `alternateFrameWarp` is set (`game/AfwVignette`): warped, it lands in the wrong place and leaves a step at the history band's edge.
+The game thread alternates the eyes itself (`kAlternate`), so every warp has one-frame-old history. heldVisibility stands down while `alternateFrameWarp` is set, because its sets are per render index. The game's screen-space vignette is off in VR on every game (below); warped, it would land in the wrong place and leave a step at the history band's edge.
 
 **Both eyes at their own heights** (2026-12-08, ME2 and ME3). The floor lock now anchors the eyes' common centre, as ME1's caller always did. Before, it anchored whichever eye rendered first: `MevrMetricView::ApplyEyeOffset` reports the height it moved the camera, and the caller takes it back out of the seam's camera height. With a rolled head the eyes sit at different heights, so AFW, which alternates the first eye, raised and lowered the whole view by the difference every other frame; in rendered stereo the view sat half that difference off. That was what kept mode 4 from ever warping on a tracked headset. Since the fix mode 4 warps about 180 of 180 frames with the head still and stands down while it turns, as designed.
 

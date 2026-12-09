@@ -117,7 +117,6 @@
     "engine/VoicePlace",
     "engine/XrToUnreal",
     "game/ActedOn",
-    "game/AfwVignette",
     "game/AiWalk",
     "game/AnimDriver",
     "game/ArmFxProbe",
@@ -156,6 +155,7 @@
     "game/GalaxyRay",
     "game/GameArt",
     "game/GameMenuRequest",
+    "game/GameVignette",
     "game/GamepadBridge",
     "game/GamepadMapping",
     "game/GuiCursor",
@@ -444,7 +444,6 @@
     "engine/VoicePlace",
     "engine/XrToUnreal",
     "game/ActedOn",
-    "game/AfwVignette",
     "game/AiWalk",
     "game/AnimDriver",
     "game/ArmFxProbe",
@@ -483,6 +482,7 @@
     "game/GalaxyRay",
     "game/GameArt",
     "game/GameMenuRequest",
+    "game/GameVignette",
     "game/GamepadBridge",
     "game/GamepadMapping",
     "game/GuiCursor",
@@ -774,7 +774,6 @@
     "engine/VoicePlace",
     "engine/XrToUnreal",
     "game/ActedOn",
-    "game/AfwVignette",
     "game/AiWalk",
     "game/AnimDriver",
     "game/ArmFxProbe",
@@ -813,6 +812,7 @@
     "game/GalaxyRay",
     "game/GameArt",
     "game/GameMenuRequest",
+    "game/GameVignette",
     "game/GamepadBridge",
     "game/GamepadMapping",
     "game/GuiCursor",
@@ -1616,29 +1616,6 @@
     }
    },
    "namespace": "game::acted_on"
-  },
-  "game/AfwVignette": {
-   "games": {
-    "LE1": {
-     "legacy": false,
-     "me1OnlyHandles": false,
-     "part": false,
-     "status": "ungated"
-    },
-    "LE2": {
-     "legacy": false,
-     "me1OnlyHandles": false,
-     "part": false,
-     "status": "ungated"
-    },
-    "LE3": {
-     "legacy": false,
-     "me1OnlyHandles": false,
-     "part": false,
-     "status": "ungated"
-    }
-   },
-   "namespace": "game::afw_vignette"
   },
   "game/AiWalk": {
    "games": {
@@ -2513,6 +2490,29 @@
     }
    },
    "namespace": "game::game_menu_request"
+  },
+  "game/GameVignette": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    }
+   },
+   "namespace": "game::game_vignette"
   },
   "game/GamepadBridge": {
    "games": {

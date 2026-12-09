@@ -1221,8 +1221,8 @@ relaunch. Seen working by script on the PS VR2 (every frame warped, still and tu
   third (filled from that eye's previous frame), or flicker as the eyes alternate?
 - [ ] The near layer's edge about 1.1 m ahead on the floor, and the gun's glow and muzzle flash (warped at the depth behind them).
 - [ ] Brightness: the two eyes' exposure should match (each eye's view state alternates between a full and a near render).
-  The game's vignette is off while `alternateFrameWarp` is set (`game/AfwVignette`): does the view look flatter at its
-  edges than in mode 0?
+- [ ] The game's vignette is off in VR on every game (the owner's yes, 2026-12-08; `game/GameVignette`): do the edges of
+  the view look right, not flat or washed out (ME1, ME2, ME3)?
 - [ ] Mode 4 (warps only with the head still, rendered stereo while it turns): any visible switch as the head starts and
   stops moving?
 - [ ] Not AFW, seen with it: the black wedge in the right eye while turning (mode 0 too; research/78 "Open on mode 5").

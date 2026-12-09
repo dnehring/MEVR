@@ -919,7 +919,6 @@ Helpers applied, in order:
 | `engine/VoicePlace` | run | ready | ready |
 | `engine/XrToUnreal` | ungated | ungated | ungated |
 | `game/ActedOn` | run | run | run |
-| `game/AfwVignette` | ungated | ungated | ungated |
 | `game/AiWalk` | run | run | run |
 | `game/AnimDriver` | run | run | run |
 | `game/ArmFxProbe` | run | run | run |
@@ -958,6 +957,7 @@ Helpers applied, in order:
 | `game/GalaxyRay` | out | run | run |
 | `game/GameArt` | run | run | out |
 | `game/GameMenuRequest` | run | run (ME1-only handles) | run (ME1-only handles) |
+| `game/GameVignette` | ungated | ungated | ungated |
 | `game/GamepadBridge` | ungated | ungated | ungated |
 | `game/GamepadMapping` | ungated | ungated | ungated |
 | `game/GuiCursor` | run | run | run |
