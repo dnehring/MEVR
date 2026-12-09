@@ -669,6 +669,39 @@ Each: what sets the pace, what DLSS gives, what to do. Measured on the 4090 unle
    difference. ME3: its own answers cut the median render thread 5.80 -> 4.89 ms and the median draws 3,248 -> 2,590, past
    the spread, with the bursts unchanged. So ME3 may want `umbraShareResults = 0; flushFirstEye = 1` always, not only under
    DLSS; before that default: the same A/B at a calm spot and under DLSS on ME3, and the owner's yes.
+   **ME3's calm spot, 2026-12-09** (the `citadel-gameplay` fixture, world paused, fake `psvr2`, 3072 x 2216, no DLSS, three
+   rounds of 15 s; session `20261209-091854-751-LE3-me3-calm-native`): borrowing render thread median 5.65 [5.57..6.97] ms, draws
+   median 2,908 [2,732..3,571]; own answers 5.04 [3.80..5.48] ms, 2,560 [1,900..2,625]: both past the spread, the same gain as
+   in the fight. Frames over budget 9.11% [7.84..18.67] against 8.44% [4.86..10.75] (within the spread). The DLSS stretch did
+   not run (its launch failed, then SteamVR was started outside the run: [verify] under DLSS on ME3).
+
+### Ultra Quality · 2026-12-09
+
+The owner asked for a gentler step than Quality's 67% per axis. **Built**: `[Stereo] dlssSrQuality = 5`, 77% per axis (1 / 1.3,
+NVIDIA's and FSR's Ultra Quality ratio), first in the menu's DLSS quality row. DLSS SR has no Ultra Quality feature of its own
+(NGX's `UltraQuality` value is not offered for SR), so `dlss::Stereo` creates Quality's feature when the driver's input range
+admits the size and DLAA's otherwise (`src/core/d3d11/StereoDlss.cpp`). At the owner's 5232 x 2944 it draws 4024 x 2264.
+
+Measured on ME2 at Save 4's spot (session `20261209-091115-768-LE2-dlss-tiers`, build d5cbe5c0, world paused; a still-head left-eye
+snapshot per launch for detail, then perf-matrix's head turn, two rounds of 15 s):
+
+| | drawn | DLSS a frame | GPU med / p90 | render thread med / p90 | over budget | frame p99 | detail: gradient / Laplacian |
+|---|---|---|---|---|---|---|---|
+| native | 5232 x 2944 | (0.23 copies) | 6.15 / 9.93 ms | 3.39 / 5.54 ms | 0.11% | 12.1 ms | (grainy reference) |
+| Quality | 3488 x 1960 | 4.75 ms | 9.36 / 10.53 ms | 3.92 / 6.25 ms | 0.22% | 16.7 [11.6..21.8] ms | 65.0 / 56.4% |
+| Ultra Quality | 4024 x 2264 | 5.10 ms | 9.48 / 10.75 ms | 3.70 / 7.67 ms | 0.58% | 22.2 ms | 75.7 / 100.4% |
+
+The detail column is `compare.py` over the centre half against native, whose film grain inflates its own gradients, so the two
+DLSS rows compare with each other, not with 100%: Ultra Quality keeps clearly more fine detail than Quality (the door's
+lettering is crisper at 1:1), for 0.35 ms more of DLSS and a little less margin (0.58% of frames over against 0.22%).
+
+### Does DLSS help on this machine?
+
+Not for frame time. At the owner's supersampled 5232 x 2944 on a 4090, native costs 6.2 ms of GPU and DLSS 9.4-9.5 ms: DLSS's
+own pass (4.7-5.1 ms at that output) is larger than what drawing fewer pixels saves, because most of ME2's frame doesn't scale
+with resolution. Natively supersampled, the picture is already anti-aliased by the supersampling. DLSS's case is a smaller GPU
+or an output too large to draw natively, where its reconstruction is cheaper than the pixels it replaces; on a 4090 at 5232 the
+cheapest good picture is native.
 
 ## What MEVR already buys with One Draw
 

@@ -91,7 +91,8 @@ vignette while turning is separate (docs/systems/input-and-movement.md).
 
 - The NGX builds (`tools/play-latest.ps1 -Dlss`) reconstruct each eye with DLSS (`core/d3d11/StereoDlss`, `plugin/DepthLayer`;
   [research/116](../../research/116-dlss-super-resolution-and-foveation.md)): `[Stereo] dlssSr` 1 full eye, 2 fixed foveated;
-  `dlssSrQuality` 0 Quality, 1 Performance, 2 Ultra Performance, 3 DLAA, 4 Balanced; the menu offers the first three. **DLAA
+  `dlssSrQuality` 0 Quality, 1 Performance, 2 Ultra Performance, 3 DLAA, 4 Balanced, 5 Ultra Quality (77% per axis, on
+  Quality's NGX feature or DLAA's where Quality's range stops short; research/78 "Ultra Quality"); the menu offers 5, 0, 1, 2. **DLAA
   left the menu** (the owner, 2026-12-09: at the owner's 5232 x 2944 it missed 90 Hz and kept 60% of native's detail, research/78
   "Exhausting DLSS"); 3 and 4 are file-only, and the menu shows a saved 3 as Quality and writes the tier when DLSS is turned on.
   `dlssBaseWidth/Height` the output. The render size of a tier is Halcyon's `RenderW/RenderH`, which the menu writes.
