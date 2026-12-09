@@ -602,6 +602,17 @@ own answers (the game's own behaviour) and the GPU is kicked after the first eye
 wins. The levers' log says `(auto: DLSS Super Resolution runs, ...)`. At the headset's size it changes nothing measurable, so
 it costs nothing there.
 
+**The rule itself, checked** (build af2be454, session `20261209-012840-361-LE2-umbra-auto`, same spot, Quality at 5232, three
+rounds of 15 s alternated; the keys left empty, which reads as absent, against the old values written):
+
+| | over budget | frame p99 | render thread p90 | GPU med / p90 | draws med / p90 |
+|---|---|---|---|---|---|
+| the rule (keys absent) | 0.37% [0.22..3.70] | 11.72 [11.66..22.58] ms | 6.28 ms | 9.56 / 10.39 ms | 947 / 3,123 |
+| `umbraShareResults = 1`, `flushFirstEye = 0` | 1.93% [1.60..2.66] | 22.33 [22.25..22.41] ms | 9.28 ms | 9.84 / 10.87 ms | 1,434 / 6,180 |
+
+The rule's one bad round (3.70%) was the run's first capture, right after the load. (The levers' 60 s lines mix the two
+combinations here, so their instance counts are not quoted.)
+
 ### What the numbers say about DLSS on ME2
 
 1. **DLSS's cost follows its output far more than its tier.** At a 5232 x 2944 output its pass is 4.8 ms under Quality and
