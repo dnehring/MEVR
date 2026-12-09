@@ -203,6 +203,25 @@ shown only with `Fixed grip`. The Weapons group is disabled on ME2 today ("Not a
 - **ME2 and ME3** (skill `sequel-run`): the same four-gun check (ME3 at `-Fixture citadel-gameplay`, ME2 at Save 4).
 - **Headset (the owner or the reporter):** that the hold is learnable is a feel judgement, the one thing a snapshot can't give.
 
+### 4.1 Built and checked on ME2 (2026-12-08, 5738ae60 + 033cabe6)
+
+The owner's answers took every recommendation of section 5. Built: `core/vr/GunHold` (unit-tested), the menu's Weapon sight
+picture row, Gun angle and Use my pistol calibration, `[Controls] riflesOneHanded` (section 1.3's 14-21 degrees gone in
+Calibrated too), the alignment assist off and no two-hand stance or stock in Fixed grip. Auto picks Fixed only for a known
+controller type, so the fake headset's null driver (no type) keeps the aim pose and the replayed runs keep their guns.
+
+The ME2 fake-headset check (Save 4, `prep.ps1 -CalibrationKey owner`, the SteamVR Touch key; a still right hand 8.5 cm under
+the eye from `make-ads-recording.py --grip-pitch 66`; pistol, shotgun, assault rifle, sniper rifle drawn in turn under each
+mode; snapshots' `"mod"."calibration"` and `"mod"."sights"."assist"`):
+
+| Mode | Stance per gun (pitch, yaw) | The sight moved onto the eye | Eye to the sight line, settled |
+|---|---|---|---|
+| Calibrated | 66.4, -7.8 for all four | yes (the pistol 13.7 cm; long guns logged 20 cm, capped, on the first tick of the draw, before the gun unfolded) | 5.7-6.2 cm left, 2.3-2.9 cm up, 8.8-10.7 degrees: the same picture on all four |
+| Fixed grip | 66, 0 for all four (the Touch-through-SteamVR default) | no (no `follows the calibrated stance` line, assist off) | no move: each gun's sight where its model puts it |
+
+So both modes now give one hold for every gun; Fixed grip is the one where nothing moves the gun. Still the headset's: the
+feel (notes/headset-checklist.md "The weapon sight picture"). research/127 compares this with Max Payne VR's handling.
+
 ## 5. Questions for the owner (before building)
 
 | # | Question | Recommendation |
