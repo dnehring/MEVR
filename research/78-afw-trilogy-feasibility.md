@@ -591,6 +591,57 @@ turning and still. One stretch per mode, the same build and place; one round eac
   work falls 1.7 ms at the median and 3.5 ms at p90, the draws by a quarter. One round each; the owner's real headset is the
   next measure (notes/headset-checklist.md). Off by default; a default needs the owner's yes.
 
+### 10.2 Three rounds, the stand-down, and DLSS (2026-12-10, fake PS VR2)
+
+The same bed as 10.1 (Save 31, `me3-combat.ps1`, the 10 s turn looped, 15 s probes), three rounds of each mode alternated: round
+1 is 10.1's on `build-trilogy` at a34752f4, rounds 2 and 3 on main's 39501f28 (the play worktree's `build-mono-ngx` and
+`build-trilogy`; DLSS was not on in either, see below). Run folders `%LOCALAPPDATA%\MEVR\afw-le3\20261210-*`, not committed.
+
+| Dagger fight, head turning | Hybrid off (0), rounds 1 / 2 / 3 | Hybrid (5), rounds 1 / 2 / 3 |
+|---|---|---|
+| intervals over 16.7 ms | 13.6% / 1.4% / 1.7% | 0% / 0.1% / 0.1% |
+| render thread's work, median (ms) | 7.41 / 6.60 / 6.55 | 5.73 / 5.40 / 5.44 |
+| render thread's work, p90 (ms) | 10.44 / 9.00 / 9.13 | 6.95 / 6.64 / 6.56 |
+| draws a frame, median | 4,048 / 4,386 / 4,380 | 3,018 / 3,025 / 3,008 |
+| GPU span, median (ms) | 5.74 / 5.42 / 5.43 | 5.05 / 4.89 / 4.88 |
+| frames warped of eligible | | 98.6% / 98.4% / 99.0% |
+
+- **The gain is larger than the spread**: the Hybrid off spreads 0.9 ms at the median over three rounds (round 1 was the slow
+  one: 10.1's 13.6% missed frames is its worst case, not its usual), the Hybrid 0.3 ms. The Hybrid takes 1.1 to 2.0 ms off the
+  render thread's median and 2.4 to 3.9 ms off its p90, a quarter of the draws and about 0.5 ms of GPU.
+- **The stand-down** (`run-afw-le3-standdown.ps1`): on foot at the Citadel (the `citadel-gameplay` fixture), Save 90's docking
+  ride with its wheel up (game mode 7), on foot again. On foot the Hybrid warps from its first 2 s window (135 of 149, then every
+  frame); in the conversation no frame is eligible (no `[AFW]` window for its three minutes) and the snapshot shows the 3D
+  cinema screen with the wheel, whole in both eyes; back on foot it warps again in its first window (133 of 136). The gate's
+  `mevrGameMode == 0` is what stands it down, as on ME2.
+- **DLSS needs a render no wider than the eye.** At ME3's 3072x2216 with `[Stereo] dlssSr = 1` (the owner's ME3 setting), DLSS
+  refuses the input (`input 3072x2216 outside driver range 1152x1176 to 2304x2352`), retries, then uses plain eye copies for
+  the whole session (`stereo DLSS: using spatial eye copies`), with the Hybrid off or on. The Hybrid's DLSS path
+  (`AlternateEyeSrWanted`: no failed DLSS) then stands it down too, so a "DLSS" run at that size measures neither. Our
+  menu's DLSS tier sizes the render (`Settings::SetDlssResolution`, which records `dlssBaseWidth/Height`); the owner's
+  settings.ini has `dlssSr=1` and no base, and MELE3VR.ini says 3072x2216, so the owner's ME3 most likely runs without DLSS
+  today **[verify]** (notes/headset-checklist.md; the headset's eye decides the range). The runs now take `prep.ps1
+  -PreviewDlssSr 1 -PreviewRenderSize 2304x2352` (the full eye on the fake PS VR2) and an NGX build.
+- **With DLSS at the full eye**, two rounds on a quiet machine (build processes logged every 5 s: none during either), main's
+  39501f28 from the play worktree's `build-mono-ngx`:
+
+| Dagger fight, DLSS full eye, head turning | Hybrid off, rounds 1 / 2 | Hybrid, rounds 1 / 2 |
+|---|---|---|
+| intervals over 16.7 ms | 19.9% / 6.4% | 0.1% / 0% |
+| render thread's work, median / p90 (ms) | 7.10 / 10.86, 6.72 / 9.57 | 5.55 / 6.87, 5.66 / 6.87 |
+| GPU span, median / p90 (ms) | 7.73 / 11.05, 7.63 / 10.18 | 5.94 / 7.31, 5.92 / 7.33 |
+| draws a frame, median | 3,909 / 4,220 | 3,013 / 3,011 |
+| frames warped of eligible | | 99.0% / 99.1% |
+
+  DLSS and the Hybrid run together as on ME2: `eye 0 reconstructed alone (2304x2352 to 2304x2352)`, the DLSS output of the
+  full eye warped into the other. With DLSS the Hybrid saves GPU as well as render-thread time (1.7 to 1.8 ms at the median,
+  3 to 3.7 ms at p90): DLSS runs for one eye a frame instead of two. One capture without the quiet check (11:25) read 87.7%
+  missed frames and 14.6 ms of work: another session's build ran beside it, so it is left out.
+- **The union window with DLSS**: the window renders the eyes' union inside the DLSS input, so at 2304 wide each eye submits
+  1,743 columns (`L 0+1743 R 561+1743`), 75% of the 2,325 it gets without DLSS at 3,072. Whether the menu's DLSS sizing gives
+  the union its room on ME3 (the owner's ME2 base is 5232x2944) is **[verify]**; until then the Hybrid with DLSS on ME3 trades
+  sharpness for its time.
+
 ## Summary
 
 **What exists:**
