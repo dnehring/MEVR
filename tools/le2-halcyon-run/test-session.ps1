@@ -535,6 +535,18 @@ try {
         Check ((Get-PreviewOptions ([pscustomobject]@{ previewAlternateFrameWarp = 5 })).alternateFrameWarp -eq 5)
         Reject { Get-PreviewOptions ([pscustomobject]@{ previewAlternateFrameWarp = 7 }) }
         Reject { Assert-PreviewConfig $bin -AlternateFrameWarp 5 }
+        # research/78-afw 10.2: prep's -PreviewDlssSr joins the same [Stereo] block, after the hybrid's mode
+        Check ((Get-PreviewModConfig $false '' 5 1) -ceq ((Get-PreviewModConfig) + "[Stereo]`r`nalternateFrameWarp = 5`r`ndlssSr = 1`r`n"))
+        Check ((Get-PreviewModConfig $false '' 0 2) -ceq ((Get-PreviewModConfig) + "[Stereo]`r`ndlssSr = 2`r`n"))
+        Reject { Get-PreviewModConfig $false '' 0 3 }
+        Check ((Get-PreviewOptions ([pscustomobject]@{})).dlssSr -eq 0)
+        Check ((Get-PreviewOptions ([pscustomobject]@{ previewDlssSr = 1 })).dlssSr -eq 1)
+        Reject { Get-PreviewOptions ([pscustomobject]@{ previewDlssSr = 3 }) }
+        Reject { Get-PreviewModConfig $false '0' 5 1 }
+        $dlssText = (Get-PreviewModConfig $false '' 5 1) + "dlssBaseWidth=3072`r`ndlssBaseHeight=2216`r`n"
+        Check ((@(Get-PreviewMissingDefaultSections $dlssText $false '' 5 1)).Count -gt 0)   # the base kept, defaults still to come
+        Reject { Get-PreviewMissingDefaultSections ((Get-PreviewModConfig $false '' 5 1) + "dlssSr=2`r`n") $false '' 5 1 }
+        Reject { Get-PreviewMissingDefaultSections $dlssText $false '' 5 0 }
         # prep's -PreviewHdrDisplay (lane STEREO2): the [Colour] block with hdrDisplay in the protected text, from the first frame
         Check ((Get-PreviewModConfig $false '0') -ceq ((Get-PreviewModConfig) + "[Colour]`r`nhdrDisplay = 0`r`nprofile=auto`r`ncompare=0`r`ndither=0.5`r`n"))
         Check ((Get-PreviewModConfig $true '-1').EndsWith("submitDepth = 1`r`n[Colour]`r`nhdrDisplay = -1`r`nprofile=auto`r`ncompare=0`r`ndither=0.5`r`n"))

@@ -125,7 +125,13 @@ tools\le2-halcyon-run\finish.ps1 -Holder <session name>                         
   after the launch: format 28 stayed). Recorded with the stretch's options like `-SubmitDepth`.
 - **ME3's Hybrid stereo**: `prep.ps1 -Game LE3 -RendererPreview -PreviewAlternateFrameWarp 5` (0-5) writes `[Stereo]
   alternateFrameWarp` into the protected text (read once at the host's attach), recorded with the stretch's options; another
-  mode needs a restore first (research/78-afw-trilogy-feasibility section 10). ME2's runs: `afw-sweep.ps1`.
+  mode needs a restore first (research/78-afw-trilogy-feasibility section 10). ME2's runs: `afw-sweep.ps1`. With DLSS:
+  `-PreviewDlssSr 1` (full eye; 2 fixed foveated) and an NGX build, `-BuildDir <play-latest worktree>\build-mono-ngx`: the
+  run reads only its protected text (`[Debug] shared = 0`), never the player's `[Stereo.LE3] dlssSr`. Give it a render DLSS
+  accepts, no wider than the eye (`-PreviewRenderSize 2304x2352` on the fake PS VR2 for the full eye): at ME3's 3072x2216
+  DLSS falls back to plain eye copies for the session and the Hybrid stands down with it (section 10.2). The menu's DLSS
+  tier sizes the render in a player's install; the protected text doesn't. DLSS records its base (`dlssBaseWidth`,
+  `dlssBaseHeight`) after the protected text, and the run's check accepts those two keys only.
 
 ## Smoke runs on a mission's real path, and the session judge
 
