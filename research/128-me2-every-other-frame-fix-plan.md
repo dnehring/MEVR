@@ -6,8 +6,9 @@ where you may anticipate failure points to better assist in future debugging."
 
 **Status.** Steps 1, 2 and 4 done the same day (section 9): the extra work is the Illusive Man's office floor reflection,
 loaded 332 m from the fight and rendering at 60 a second; `game/CaptureHold` (`[Performance] captureHoldM`) switches it off
-from far away and takes the fight's late frames from 64 to 0-2 a 12 s capture with no change to the picture. Its default is
-the owner's call (0, off, on every game until then). Section 1 is what the evidence said before the runs (it corrects 7h's
+from far away and takes the fight's late frames from 64 to 0-2 a 12 s capture with no change to the picture. On by default
+on ME2 at 100 m (the owner's yes, 2026-12-09); off on ME1 and ME3 until measured, with the census of every planar reflection
+in the three games in section 9. Section 1 is what the evidence said before the runs (it corrects 7h's
 first reading); sections 2-6 are the steps in order, each with what it proves and what to do when it does not; section 7
 lists the failure points in one table, by symptom, for whoever debugs this later.
 
@@ -201,9 +202,35 @@ as the 18:53 snapshot), the left eye with the hold on, off and on again differ i
 255, noise): the office floor is never seen from the fight. The black wedge in the 18:53 "on" snapshot did not appear at
 this yaw in any of the three; it was near-camera geometry at another head angle, not the capture.
 
+**The default** (the owner, 2026-12-09): 100 m on ME2; ME1 and ME3 stay at 0 (off) until a level of theirs is measured.
+
+**Every planar reflection in the three games** (the scanner's class dumps of `SceneCaptureReflectComponent` and
+`SceneCaptureReflectActor` over each game's BioGame, base and DLC; the outputs in the scratchpad). Distances are the captures'
+own `MaxUpdateDist`, the designers' limit past which the engine is meant to stop updating them; "none" means unlimited.
+
+| Game | Captures | Where, and their own limits |
+|---|---|---|
+| ME1 | 19 | the Citadel (STA20, STA30, STA60, STA70: floors, a hallway, a wall, a glass; 20-62.5 m), Noveria (ICE20, ICE50: a plaza and a lab's wet concrete; 30-40 m), the Normandy SR-1 (NOR10: four walls 20-25 m, a window with none but a 10 m view override), Eden Prime's pond (PRO10_01, 70 m), the Saren fight's floor (END70, off until its script turns it on, 45 m) |
+| ME2 | 9 | the Illusive Man's office floor in four levels (Nor_600 50 m; ProNor_600, ProCer_350 and ProFre_500 none), the Normandy SR-2 (Nor_000: a glass 25 m, a cabin mirror 3.75 m and a second with none; Nor_105's conference table 15 m), Jack's mirror (JunCvL_210, 35 m) |
+| ME3 | 12 | the Citadel apartment's five mirrors (CitApt, off until their script turns them on, 14-30 m), the Normandy's cabin mirror (3.75 m), fish tank (32.5 m) and conference table (22 m), Earth's hearing room floor (ProEar_200, none, 60 a second) and its ruined copy (ProEar_210, 50 m), Leviathan's dark room floor (Lev004_280, none) |
+
+What it says:
+- Every surface is a floor, wall, mirror, glass, table or pond of one room: none is near 100 m across, so a 100 m hold can
+  never freeze a surface the player stands near. The risk raised before the default (a huge mirror whose centre is far while
+  its edge is close) does not exist in these games.
+- The hold matters where a capture has no limit of its own and its level stays loaded while the player is elsewhere: ME2's
+  three office floors (ProFre_500 is the fight measured here; ProNor_600 and ProCer_350 are the prologue's), and on ME3
+  Earth's hearing room floor (60 a second, the prologue) and Leviathan's dark room. Those two are ME3's candidates for a
+  measured run.
+- **ME1**: every capture but the SR-1's window has its designers' limit, all inside 100 m. If ME1's engine honours
+  `MaxUpdateDist`, a 100 m hold changes nothing there; it matters only if the engine ignores it. The ME2 test cannot settle
+  that (writing 100 m then re-attaching through `SetFrameRate` changed nothing, which may only mean the re-attach kept the
+  old value [verify]). One ME1 run on the Citadel or the SR-1 settles it: `mevr captures` (on ME1 too since this change)
+  lists each live capture with its distance; one rendering past its limit is the case for ME1's default. The module itself
+  uses the same rows on ME1 (`engine/ReflectCheck`: the class, `bEnabled`, `Owner`, `SetEnabled` and its `bEnable`), so it
+  should run as on ME2 [verify, that run].
+
 **What is left.**
-- The default: `captureHoldM` is 0 (off) on every game until the owner says otherwise. 100 m is what was measured; any
-  distance past the largest room a planar reflection sits in works the same here (the office is 332 m off).
 - The way back: the hold is released within 80% of the distance. When ME2 moves the player into the office for the
   Illusive Man's call (a level change in the same persistent world, F7), the capture is switched on at the next check (0.25
   s) and renders in that frame; a first frame of the office floor with the last picture it drew is possible [verify, the

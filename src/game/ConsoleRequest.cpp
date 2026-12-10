@@ -773,6 +773,8 @@ bool ReadVtableSlot(void const* object, std::size_t offset, std::uintptr_t& vtab
 ue3::ClassRef gActorClassRef{"Engine.Actor"};
 ue3::FieldRef gEventOriginator{"Engine.SequenceEvent", "Originator"};
 
+std::string Captures(ue3::Object* pc, std::istringstream& words);  // "mevr captures", every game (below)
+
 std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
     if (line.rfind("mevr ", 0) != 0) {
         return std::nullopt;
@@ -1675,6 +1677,9 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
     if (verb == "stream") {
         return Streams(pawn, words);
     }
+    if (verb == "captures") {
+        return Captures(pc, words);  // the level's scene captures and their switches; `hold`: game/CaptureHold (research/128)
+    }
     if (verb == "weapon") {
         std::string which;
         words >> which;
@@ -2127,9 +2132,7 @@ std::string VslotLe2(std::istringstream& words) {
 
 #endif
 
-#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-
-// "mevr captures" on the sequels (research/128 step 2): every live scene capture component in the loaded levels (each renders
+// "mevr captures" on every game (research/128 step 2): every live scene capture component in the loaded levels (each renders
 // the world again into its texture, nested in an eye's render), with its rate, its switches and its owner's distance from the
 // player; and the switches that test what a capture costs the frame: `on|off <n|all>` (SetEnabled), `rate <n|all> <fps>`
 // (SetFrameRate), `maxdist <n|all> <uu>` and `skip <n|all> owner|users 0|1` (the engine's own rules: no update past that
@@ -2172,7 +2175,7 @@ bool CaptureSetRate(ue3::Object* capture, float rate) {
     return p.Set("NewFrameRate", rate) && ue3::runtime::Call(capture, fn, p);
 }
 
-std::string CapturesSequel(ue3::Object* pc, std::istringstream& words) {
+std::string Captures(ue3::Object* pc, std::istringstream& words) {
     std::string sub, which, arg1, arg2;
     words >> sub >> which >> arg1 >> arg2;
     ue3::Reflection& r = ue3::runtime::Get();
@@ -2249,6 +2252,8 @@ std::string CapturesSequel(ue3::Object* pc, std::istringstream& words) {
     }
     return std::format("mevr captures {} {}: {} of {} done", sub, which, done, chosen.size());
 }
+
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 
 // The sequels' saves by script (M1.6 of docs/le2-continuation-plan.md; research/le2-engine-access-discovery.md "A save loaded
 // by script"): SFXEngine.QueueSaveGameCommand(SaveGame_Load = 1, the save's descriptor, no callback), the call the Load
@@ -2771,7 +2776,7 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "instances") return InstancesLe2(words);  // a scene's Kismet start (ME2's lines; the conversations' fixtures, lane FPC3)
     if (verb == "activate") return ActivateLe2(words);
     if (verb == "stream") return StreamSequel(pc, words);  // the streaming levels and a volume's own Touch (lane BETA5)
-    if (verb == "captures") return CapturesSequel(pc, words);  // the level's scene captures and their switches (research/128)
+    if (verb == "captures") return Captures(pc, words);  // the level's scene captures and their switches (research/128)
     if (verb == "setloc") return SetLocationLe2(words);
     if (verb == "spawnarch") return SpawnArchetypeLe2(pc, words);  // a fixture's enemy from a pawn archetype (tools/power-arc-cover.ps1)
     if (verb == "vslot") return VslotLe2(words);  // a live object's C++ vtable slot
@@ -3276,7 +3281,7 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         return StreamSequel(pc, words);  // the streaming levels and a volume's own Touch (lane BETA5)
     }
     if (verb == "captures") {
-        return CapturesSequel(pc, words);  // the level's scene captures and their switches (research/128)
+        return Captures(pc, words);  // the level's scene captures and their switches (research/128)
     }
     if (verb == "setloc") {
         return SetLocationLe2(words);

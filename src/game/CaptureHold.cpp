@@ -26,7 +26,13 @@ constexpr float kRescanSeconds = 3.0f;      // between passes (a streamed level'
 constexpr float kCheckSeconds = 0.25f;      // between distance checks of the kept captures
 constexpr float kSettingsSeconds = 2.0f;    // between reads of the setting
 constexpr float kReleaseShare = 0.8f;       // on again within this share of the hold distance (no flicker at the edge)
-constexpr float kDefaultHoldM = 0.0f;       // off on every game until its default is measured and agreed (research/128)
+// The default per game (research/128 section 9): ME2's at 100 m on the owner's yes (2026-12-09), after the Freedom's Progress
+// fight's A/B; ME1 and ME3 off until a level of theirs is measured.
+#if defined(MEVR_GAME_LE2)
+constexpr float kDefaultHoldM = 100.0f;
+#else
+constexpr float kDefaultHoldM = 0.0f;
+#endif
 constexpr std::uint64_t kTemplateFlags = 0x200 | 0x400;  // ClassDefaultObject | ArchetypeObject
 
 ue3::ClassRef gReflectClass{"Engine.SceneCaptureReflectComponent", ue3::kEveryGame};
