@@ -726,20 +726,22 @@ written before each launch). The 2064 row is the Quest 3 panel's width at ME2's 
   - **Where it is** (`perf-spike-stacks.py --first-draws 3000 --max-marks 400`, 158 heavy frames against 682): the heavy
     frames grow in `InitViews` -> Umbra's base pass `0x3F80C0` (ME1's `0x8BF8F0`, research/32: the world's opaque base pass over
     the visible set) -> its per-view body `0x3F7D20` -> `RenderBasePassView` `0x3491B0` -> `0x3497F0` -> `0x1CE440`: 1.77 ms a
-    heavy frame against 0.95. **The base pass of the same visible set runs about twice.** Read in Ghidra (headless, local
-    only): the per-view body tests two per-view flags on the Umbra commander (`+0x34` and `+0x38`, indexed by the view index
-    at `+0x64`) and, when set, runs `RenderBasePassView` an extra time for each before its normal call, then clears the flag;
-    under a global mode word (`0x141750A6C`, zero while the caller loops over two or more views) the flags instead gate whether
-    the view's base pass runs at all. The commander the caller hands it is one of an array indexed by `0x14175D288`
-    (double-buffered commanders, `0x14175D348[...]`). A flag set on one buffer of a pair that alternates frame by frame gives
-    exactly this two-frame period. [verify]
-  - **Next** (needs new raw addresses with patterns in `engine/Addresses.hpp`, skill native-code): read, per eye render, the
-    commander index, which commander, and its view-0 flags at the base pass's entry; find the writers of `+0x34`/`+0x38`
-    (the occluder flush inside the resolve, research/32's `0x8B5FF0` on ME1, is the first suspect: "new occluders flushed into
-    depth"). If the extra pass only redraws what the depth flush already put down, skipping it for a stereo eye (or setting
-    the flag on both buffers' views once) is the fix; the cost now is about 3 ms of render work every other frame in these
-    stretches. The quiet spot's "13% of frames draw about 3,500 more after the first eye's render" (7e item 4) is likely the
-    same [verify].
+    heavy frame against 0.95.
+  - **Whose base pass: a scene capture's, not the eyes'** (the same capture's stacks split by caller, the scratch
+    `capture-split.py`; this replaces this section's first reading, which blamed the commander's per-view flags `+0x34` /
+    `+0x38` and called the commanders double-buffered: the flags exist, research/32, but the eyes' pass does not grow, and
+    `0x175D288` is the commander index `SetUmbraCommander` `0x3FB390` writes, 1 around the capture loop and 0 for the eye).
+    Under a capture probe's `CaptureScene` `0x6F9970` (a vtable slot, called through the capture loop's thunk `0x329B90` at the
+    top of `RenderViewFamily` `0x34BF70`) the base pass takes 1.23 ms a heavy frame against 0.33; the eyes' own takes 0.53
+    against 0.62. The whole capture: 3.65 ms a heavy frame against 1.38. A second, small capture `0x6F75C0` runs in about
+    15% of frames (0.18 ms). **The game itself renders the world a third time into a capture in this place**; nothing of ours
+    made one in these runs (the streamer view off, no scope), and the render levers' capture hooks are not installed on ME2
+    (the table's note "nothing in ME2 makes a scene capture" is wrong for this level). One sampled capture; the sampler changes
+    the rhythm (7 heavy frames to 1 light under it, 1 to 1 without), so the per-frame count of capture renders is [verify].
+  - **Next: [research/128](128-me2-every-other-frame-fix-plan.md)**, the fix plan with its failure points: name the capture
+    from the level's data, turn it off and on by console in one launch (the test of this reading), then hold it out of view,
+    render it once a frame instead of once an eye, or give its commander held visibility, by what the runs show. The quiet
+    spot's "13% of frames draw about 3,500 more after the first eye's render" (7e item 4) is likely the same [verify].
 
 ## 8. Not in this plan
 
