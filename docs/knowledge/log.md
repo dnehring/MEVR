@@ -96,3 +96,6 @@
 
 ## 2026-12-08
 * **Create**: [The d3d11 context hooks hear every device in the process, Virtual Desktop's compositor among them](gotchas/d3d11-hooks-hear-every-device.md), after the owner's third broken ME2 session on Virtual Desktop that day (eyes differing, a frozen picture, a heap-corruption crash; research/78).
+
+## 2026-12-09
+* **Create**: [A shell's PATH past 8191 characters makes cmd.exe find nothing](gotchas/cmd-path-past-8191.md), after two builds failed in a second with exit 9009 ("'cmake' is not recognized") while PowerShell found cmake; tools/build.ps1 now trims a PATH past 8000 to the folders that exist.

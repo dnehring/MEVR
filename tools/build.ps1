@@ -41,6 +41,13 @@ $treeDir = if ([IO.Path]::IsPathRooted($Tree)) { $Tree } else { Join-Path $top $
 $treeName = Split-Path $treeDir -Leaf
 $log = Join-Path $treeDir 'mevr-build.log'
 function Seconds { [int]((Get-Date) - $began).TotalSeconds }
+# cmd.exe finds nothing on a PATH past 8191 characters ('cmake' is not recognized, exit 9009), and a shell's PATH grows past
+# that with folders that are gone (gotcha cmd-path-past-8191): keep the folders that exist, once each, for this run.
+if ($env:PATH.Length -gt 8000) {
+    # Directory.Exists, not Test-Path: Test-Path throws on a folder it may not read (WindowsApps) under Stop.
+    $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and [IO.Directory]::Exists([Environment]::ExpandEnvironmentVariables($_)) } |
+        Select-Object -Unique) -join ';'
+}
 # Runs one command line through a .cmd file (PowerShell 5.1 mangles quotes inside a native argument), its output to $out.
 function Invoke-Cmd([string[]]$argv, [string]$out, [switch]$Idle) {
     $line = ($argv | ForEach-Object { if ($_ -match '[\s"&|<>^]') { '"' + $_ + '"' } else { $_ } }) -join ' '
