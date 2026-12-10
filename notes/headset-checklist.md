@@ -1240,6 +1240,11 @@ turning; snapshots and probes), never worn.
   (research/78 "Broken on Quest 3 through Virtual Desktop"); Hybrid set back to off. Recheck there only after its fix.
 - [ ] Hybrid on Virtual Desktop (the line above) can be rechecked now: its broken session had the same 2688x2880 UI draw that the
   foreign-context gate ended (checked by the owner with DLAA and without DLSS, 2026-12-08 23:05-23:15; research/78 "It held").
+- [ ] Effects on the gun under Hybrid (`alternateFrameWarpEffects = 1`, 2026-12-09; research/78 "Effects that write no depth"):
+  cast an ammo power (Incendiary) and hold the gun up against a wall, then turn. Do the flames hang on the gun in both eyes, not
+  lie flat on the wall? Do they look as bright and crisp in each eye (the warped eye lays its own render's effects over; on the
+  fake headset they came out a little softer and pinker)? Any flicker round effects as the eyes alternate? Also near a big
+  effect (a YMIR's flamethrower, biotics): the warped eye then takes more of its own last frame.
 - [ ] Hybrid's periphery with the union window (`alternateFrameWarpUnion = 1`, 2026-12-08): turn the head fast left and right.
   Is the ghosting at each eye's outer edge gone, and does the periphery still snap in? Does the picture look as sharp as before
   (each eye now spreads its columns over both eyes' views; research/78 "The hybrid's outer band")?

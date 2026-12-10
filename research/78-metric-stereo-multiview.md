@@ -437,6 +437,23 @@ ME2's Freedom's Progress fight autosave on the fake PS VR2 (5232 × 2944 per eye
 3. **The first run's mask covered the eye.** The debug view showed nearly the whole warped eye orange. The floor had been compared with the 8-bit code: the dark blue background (linear 0.013, code about 0.12) counted as an effect. The warped eye was its own last frame almost everywhere. It looked right in a still frame, but it was not the warp.
    - One frame gave it away: the full eye carried the red wash of the mech's flamethrower, and the warped eye, all history, did not.
    - Fixed by decoding the code to linear light before the floor; the offline test now fails without the decode.
+4. **The second run** (the decode in): the ghost is gone.
+   - In the warped eye, the flames hang at the gun's left edge, where the full eye has them; nothing lies on the wall 400 px off.
+   - The debug view's orange is a few patches round the hologram and the flames' ghost place; green marks the flames laid on.
+   - The warped eye's flames look a little softer and pinker than the full eye's: the near render's effects, with their bloom, screen-blended over the warped wall. The headset decides whether that shows (notes/headset-checklist.md).
+   - Every warped frame's near render started black (`blackNearRenders=180` of 180).
+5. **The cost** (`gpu-effects.ps1`: three launches, effects on, off, on; two 15 s captures each under the replayed head turn, `gpuStageHooks = 1`):
+
+   | Launch | Warp span ("copies and quads") | The near render's base pass | Its other work (clears, resolves) |
+   | --- | ---: | ---: | ---: |
+   | effects on | 1.26, 1.26 ms | 0.15, 0.15 ms | 0.18, 0.19 ms |
+   | effects off | 1.12, 1.04 ms | 0.22, 0.23 ms | 0.20, 0.20 ms |
+   | effects on | 1.25, 1.23 ms | 0.15, 0.16 ms | 0.18, 0.19 ms |
+
+   - The warp's two passes and the laid-on effects cost about 0.17 ms.
+   - The clear itself costs nothing measurable: no stage grew.
+   - The near render's base pass got 0.07 ms cheaper, on a target cleared just before it **[verify]** (a fast clear's compression, or the scene).
+   - Net, about 0.1 ms of the 1.0 ms Hybrid saves. The whole GPU frame's medians (7.19, 7.45, 6.93 ms) follow the fight's draws (1826, 1947, 1754), not the setting.
 
 ## AFW with DLSS · 2026-12-08
 

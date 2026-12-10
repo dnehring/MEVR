@@ -217,7 +217,8 @@ and lay flat on it beside their place. `[Stereo] alternateFrameWarpEffects = 1` 
 the render levers clear the near render's scene colour to black before its base pass (`plugin/RenderLevers.cpp`
 `PrepassHook`), so where it drew no geometry its colour is its effects; the warp lays those over the warped eye (a screen
 blend), and the full eye's pixels in the 8-pixel tiles where that eye's last near render found effects (two tiles round
-them) are not warped: history or an edge stands in. `0` warps them as before. The log says `render levers: the hybrid's near
+them) are not warped: history or an edge stands in. It costs about 0.1 ms of GPU a frame net (the warp's passes 0.17 ms, the
+near render's base pass 0.07 ms cheaper on the cleared target). `0` warps them as before. The log says `render levers: the hybrid's near
 render starts black` and the scene colour it learned; Halcyon's `[AFW] mode=` line counts `blackNearRenders=`.
 [research/78 "Effects that write no depth"](../../research/78-metric-stereo-multiview.md#effects-that-write-no-depth--2026-12-09)
 
