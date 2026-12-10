@@ -311,6 +311,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   `ue3QueryWait` = 0 trade the waits for 25-45% more draws, `DynamicShadows`, ambient occlusion and grass move 0.1-0.3 ms.
   ME3's "10.7 ms" is the CIC's galaxy-map side: 3,700 draws an eye at about 1 us plus 3.8 ms of visibility; only one-Draw
   halves the draws (still "not now"; with the early wait the CIC's heavy half has headroom on this CPU).
+- **One-Draw's plan (2026-12-10, the owner's ask; nothing built):** [research/129](../research/129-one-draw-sequels-plan.md):
+  the steps with a gate each (price it first by skipping the second Draw; the seams; the table; the first frames; the picture
+  by class; timing three ways on the fake and the real PS VR2), a "Stereo rendering" menu row (Two renders / Hybrid / Single
+  pass, off by default), the eight weak points with the measure for each (the pass-0 capture, shadows in the replayed eye,
+  what only the second eye sees, screen-space work, the shared view state, the recorder's cost, captures and DLSS,
+  stability), and three questions for the owner.
 - **Closes when:** an A/B under a replayed head at one heavy fixture per game (`tools/measure-levers.ps1`) shows each
   lever's cost and a correct second eye (`tools/eye-diff.ps1`).
 - **Waits for:** T07 to measure; R2 and R3 for the addresses. **Who:** R2 and R3 (addresses), PL (the shared module and
