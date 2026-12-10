@@ -527,6 +527,14 @@ try {
         Check (-not (Get-PreviewOptions ([pscustomobject]@{})).submitDepth)
         Check ((Get-PreviewOptions ([pscustomobject]@{ previewSubmitDepth = $true })).submitDepth)
         Reject { Get-PreviewOptions ([pscustomobject]@{ previewSubmitDepth = 'yes' }) }
+        # research/78 section 8.1: prep's -PreviewAlternateFrameWarp joins submitDepth in one [Stereo] block of the protected text
+        Check ((Get-PreviewModConfig $false '' 5) -ceq ((Get-PreviewModConfig) + "[Stereo]`r`nalternateFrameWarp = 5`r`n"))
+        Check ((Get-PreviewModConfig $true '' 2) -ceq ((Get-PreviewModConfig) + "[Stereo]`r`nsubmitDepth = 1`r`nalternateFrameWarp = 2`r`n"))
+        Reject { Get-PreviewModConfig $false '' 6 }
+        Check ((Get-PreviewOptions ([pscustomobject]@{})).alternateFrameWarp -eq 0)
+        Check ((Get-PreviewOptions ([pscustomobject]@{ previewAlternateFrameWarp = 5 })).alternateFrameWarp -eq 5)
+        Reject { Get-PreviewOptions ([pscustomobject]@{ previewAlternateFrameWarp = 7 }) }
+        Reject { Assert-PreviewConfig $bin -AlternateFrameWarp 5 }
         # prep's -PreviewHdrDisplay (lane STEREO2): the [Colour] block with hdrDisplay in the protected text, from the first frame
         Check ((Get-PreviewModConfig $false '0') -ceq ((Get-PreviewModConfig) + "[Colour]`r`nhdrDisplay = 0`r`nprofile=auto`r`ncompare=0`r`ndither=0.5`r`n"))
         Check ((Get-PreviewModConfig $true '-1').EndsWith("submitDepth = 1`r`n[Colour]`r`nhdrDisplay = -1`r`nprofile=auto`r`ncompare=0`r`ndither=0.5`r`n"))

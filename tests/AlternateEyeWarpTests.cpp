@@ -287,6 +287,20 @@ int main() {
     Check(wider.left < eyeFov.left && wider.right > eyeFov.right, "guard added no horizontal coverage");
     Check(std::abs(aperture.left - eyeFov.left) < 0.00001f && std::abs(aperture.right - eyeFov.right) < 0.00001f,
           "cropping the guard must restore the original asymmetric frustum");
+    {   // research/78 "The hybrid's outer band": an eye rendered over the eyes' union is cropped back to its own view
+        const float unionLeft = -1.31f, unionRight = 1.31f;   // a left eye -1.31..0.89 beside its mirror image
+        OwnViewCrop left, right, same;
+        Check(CropToOwnView(unionLeft, unionRight, -1.31f, 0.89f, 2620, left), "the left eye's crop was refused");
+        Check(left.x0 == 0 && left.x1 == 2200 && left.left == unionLeft && std::abs(left.right - 0.89f) < 0.0005f,
+              "the left eye's crop is not its own view");
+        Check(CropToOwnView(unionLeft, unionRight, -0.89f, 1.31f, 2620, right), "the right eye's crop was refused");
+        Check(right.x0 == 420 && right.x1 == 2620 && std::abs(right.left + 0.89f) < 0.0005f && right.right == unionRight,
+              "the right eye's crop is not its own view");
+        Check(CropToOwnView(-0.5f, 0.5f, -0.5f, 0.5f, 1000, same) && same.x0 == 0 && same.x1 == 1000,
+              "an eye whose own view is the union was cropped");
+        Check(!CropToOwnView(0.5f, 0.5f, -0.5f, 0.5f, 1000, same) && !CropToOwnView(-0.5f, 0.5f, 0.6f, 0.7f, 1000, same),
+              "a degenerate window or a view outside the render was cropped");
+    }
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     Check(SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0,

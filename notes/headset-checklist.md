@@ -1240,6 +1240,15 @@ turning; snapshots and probes), never worn.
   (research/78 "Broken on Quest 3 through Virtual Desktop"); Hybrid set back to off. Recheck there only after its fix.
 - [ ] Hybrid on Virtual Desktop (the line above) can be rechecked now: its broken session had the same 2688x2880 UI draw that the
   foreign-context gate ended (checked by the owner with DLAA and without DLSS, 2026-12-08 23:05-23:15; research/78 "It held").
+- [ ] 2026-12-10, the owner on the PS VR2 through SteamVR (build 9608ec8b, Hybrid on), three findings, none yet reproduced by
+  script: (1) in the upper part of the view, against tall buildings, patches of texture (tiles) appear for a single frame;
+  (2) a biotic's glow lights the off hand too, where no glow is; (3) our menu's performance readout shows bad CPU spikes.
+  Each needs a fixture and a measure on the fake headset before a fix (research/78 "Open on mode 5"). Otherwise the owner
+  asked for Hybrid on ME3.
+- [ ] Hybrid on ME3 (2026-12-10, research/78-afw-trilogy-feasibility section 10; off by default, our menu's Experimental Hybrid
+  Stereo row > Hybrid, then a restart): on foot in a fight (Firebase Dagger) and on the Citadel, turn and walk. Does it look like ME2's Hybrid, with no eye
+  that swims, no far detail missing from one eye, and the gun and hands in both? Does it stand down cleanly into a conversation,
+  the 3D screen and the menu? The same three findings as ME2's line above, if they show here too.
 - [ ] Effects on the gun under Hybrid (`alternateFrameWarpEffects = 1`, 2026-12-09; research/78 "Effects that write no depth"):
   cast an ammo power (Incendiary) and hold the gun up against a wall, then turn. Do the flames hang on the gun in both eyes, not
   lie flat on the wall? Do they look as bright and crisp in each eye (the warped eye lays its own render's effects over; on the

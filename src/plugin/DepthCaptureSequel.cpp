@@ -92,9 +92,7 @@ Window gWindow;
 std::atomic<std::uint64_t> gClearsOutside{0};   // any thread's: the clears outside an eye render
 Limited gPairLog, gSceneLog, gAfwSourceLog;
 int gLastLeftRender = -2, gLastRightRender = -2;
-#if defined(MEVR_WITH_HALCYON_LE2)
-int gAfwRenders = 0;
-#endif
+int gAfwRenders = 0;   // the hybrid stereo's renders this frame (research/78; ME2 and ME3)
 
 UINT ColourWidth() {
     UINT w = 0, h = 0;
@@ -247,11 +245,7 @@ void OnEnd(void* renderer, float const* projection) {
     Settings const& settings = CurrentSettings();
     s.mayAtEnd = MayCaptureNow();
     if (MayCaptureNow()) {
-        if ((settings.motionSnapshot || settings.temporalGuides
-#if defined(MEVR_WITH_HALCYON_LE2)
-             || settings.alternateFrameWarp
-#endif
-            ) && s.haveTerms) {
+        if ((settings.motionSnapshot || settings.temporalGuides || settings.alternateFrameWarp) && s.haveTerms) {
             vr::motion_capture::View view;
             if (render_levers::ReadRenderMotionView(renderer, view)) {
                 s.renderView = view;
@@ -270,9 +264,7 @@ void OnEnd(void* renderer, float const* projection) {
     s.completed = true;
     s.completedMs = GetTickCount64();
     gLatch.Completed(gCurrent);
-#if defined(MEVR_WITH_HALCYON_LE2)
     if (settings.alternateFrameWarp) ++gAfwRenders;
-#endif
     Append("| ");
     gCurrent = -1;
 }
@@ -511,9 +503,7 @@ bool Gameplay(int gameMode) {
 }
 
 void EndFrame() {
-#if defined(MEVR_WITH_HALCYON_LE2)
     gAfwRenders = 0;
-#endif
     if (gRecord && !gSequence.empty()) {
         std::string label;
         if (gTapFramesLogged < kTapLogFrames) {
@@ -531,9 +521,7 @@ void EndFrame() {
 }
 
 void Drop() {
-#if defined(MEVR_WITH_HALCYON_LE2)
     gAfwRenders = 0;
-#endif
     MevrMetricView::ClearRasterPairs();
     for (Slot& s : gSlots) {
         s = Slot{};
@@ -550,7 +538,6 @@ bool OffersPeek() {
     return true;
 }
 
-#if defined(MEVR_WITH_HALCYON_LE2)
 bool PeekAlternateEye(bool single, std::uint64_t sequence, D3D11_TEXTURE2D_DESC const& colour, EyeDepth (&eyes)[2],
                       char const** failure) {
     auto reject = [failure](char const* reason) {
@@ -623,7 +610,6 @@ bool AlternateEyeGuides(std::uint64_t world, D3D11_TEXTURE2D_DESC const& colour,
     }
     return true;
 }
-#endif
 
 bool PeekWorld(int pass, std::uint64_t nowMs, Peek* out) {
     if (out == nullptr || Faulted()) {

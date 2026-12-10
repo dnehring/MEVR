@@ -80,6 +80,8 @@ struct Caps {
     bool depthLayer = false;          // per-eye depth on the world layer (MevrSeams' DepthLayer* group, research/78 and 80):
                                       // the renderer asks for the extension and calls DepthLayerSubmit; false: DepthLayerWanted
                                       // is never asked (all three games since research/80 section 13)
+    bool alternateEye = false;        // the hybrid stereo ([Stereo] alternateFrameWarp, research/78): the renderer calls
+                                      // plugin/AlternateEyeController and honours its draw request (ME2, ME3)
 };
 Caps const& Capabilities() noexcept;
 

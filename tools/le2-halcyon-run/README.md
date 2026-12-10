@@ -123,6 +123,9 @@ tools\le2-halcyon-run\finish.ps1 -Holder <session name>                         
   `[Colour] hdrDisplay` into the protected text with Colour's own first keys, so Colour appends nothing and the launch doesn't
   wait for its block. ME3 asks GetDesc1 and decides its swap chain's format at startup (lane STEREO2 measured a key appended
   after the launch: format 28 stayed). Recorded with the stretch's options like `-SubmitDepth`.
+- **ME3's Hybrid stereo**: `prep.ps1 -Game LE3 -RendererPreview -PreviewAlternateFrameWarp 5` (0-5) writes `[Stereo]
+  alternateFrameWarp` into the protected text (read once at the host's attach), recorded with the stretch's options; another
+  mode needs a restore first (research/78-afw-trilogy-feasibility section 10). ME2's runs: `afw-sweep.ps1`.
 
 ## Smoke runs on a mission's real path, and the session judge
 

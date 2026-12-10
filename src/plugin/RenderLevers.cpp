@@ -20,8 +20,8 @@
 #include "core/vr/Spectator.hpp"   // the streamer view: no Umbra query wait while it captures (research/49, 2026-11-23)
 #endif
 #include "plugin/DrawReplay.hpp"
-#if defined(MEVR_WITH_HALCYON_LE2)
-#include "plugin/AlternateEyeExperiment.hpp"
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+#include "plugin/AlternateEyeExperiment.hpp"   // the hybrid stereo's request seam (research/78)
 #endif
 #include "plugin/Renderer.hpp"
 #include "plugin/Colour.hpp"     // colour::WiredSteamVr: ME2's automatic query waits (kLayout.queryWaitsOffOnWiredSteamVr)
@@ -379,7 +379,7 @@ bool gHeldOffForAfw = false;
 // The hook is in for the levers above (minScreenRadiusPx, umbraSharedVisibility, AFW's cull): the old install condition.
 // False where it is in for heldVisibility alone, and then it does nothing but that.
 bool gInstanceLeversOn = false;
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 thread_local float t_afwCullDistance = 0;
 thread_local unsigned t_afwCulled = 0;
 // research/78 "Effects that write no depth": this render is the hybrid's near render and its colour is to start black.
@@ -429,7 +429,7 @@ int UmbraInstanceVisibleHook(void* commander, void* record, float distanceSq, st
     if (!gInstanceLeversOn) {
         return InstanceVisibleHeld(marks, commander, record, distanceSq, a4, a5, a6, a7);
     }
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     if (gAfwInstanceHookOnly && (t_renderIndex != 1 || t_afwCullDistance <= 0))
         return InstanceVisibleHeld(marks, commander, record, distanceSq, a4, a5, a6, a7);
 #endif
@@ -452,7 +452,8 @@ int UmbraInstanceVisibleHook(void* commander, void* record, float distanceSq, st
         float const radius = Field<float>(static_cast<std::uint8_t*>(record), kInstanceRecordRadius);
         float const proj11 = Field<float>(view, kViewProjectionMatrix + 0x14);
         if (radius > 0.0f && proj11 > 0.0f && proj11 < 10.0f) {
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+            // the hybrid's near render (research/78): only the marking call (ME3's book-keeping calls pass through above)
             if (marks && t_renderIndex == 1 && t_afwCullDistance > 0 && std::isfinite(distanceSq)) {
                 const float limit = t_afwCullDistance + radius;
                 if (distanceSq > limit * limit) {
@@ -1431,7 +1432,7 @@ tDpgLights* gDpgLightsOrig = nullptr;
 tForeground* gForegroundOrig = nullptr;
 tFinish* gFinishOrig = nullptr;
 
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 // research/78 "Effects that write no depth": the scene colour the hybrid's near render draws into, learned from what its base
 // pass leaves bound (held with a reference: the same texture frame after frame while its size holds), cleared to black before
 // the next near render's base pass. Render thread.
@@ -1465,7 +1466,7 @@ void LearnNearSceneColour(ID3D11DeviceContext* context) {
 #endif
 void PrepassHook(void* renderer) {
     if (t_skipPasses) { gMode3PassesSkipped.fetch_add(1, std::memory_order_relaxed); return; }
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     bool const nearRender = t_afwClearNear && t_captureDepth == 0 && renderer == t_eyeRenderer;
     ID3D11DeviceContext* const context = gPresentContext;
     if (nearRender && context != nullptr && gNearSceneColour != nullptr) {
@@ -1479,7 +1480,7 @@ void PrepassHook(void* renderer) {
         GpuStageScope const stage(vr::frame_probe::kStageUmbraBase);
         gPrepassOrig(renderer);
     }
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     if (nearRender && context != nullptr) LearnNearSceneColour(context);
 #endif
 }
@@ -2306,7 +2307,7 @@ void SceneRenderHook(void* renderer) {
         }
     }
     if (!handled) {
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
         const float savedCullDistance = t_afwCullDistance;
         const unsigned savedCulled = t_afwCulled;
         const bool savedClearNear = t_afwClearNear;
@@ -2328,7 +2329,7 @@ void SceneRenderHook(void* renderer) {
         BeginEyeScissor(index);   // two Draws: each pass its own eye's columns (research/37, the shown columns)
         gSceneRenderOrig(renderer);
         EndEyeScissor();
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
         if (t_afwCulled) alternate_eye::distantInstancesCulled.fetch_add(t_afwCulled, std::memory_order_relaxed);
         t_afwCullDistance = savedCullDistance;
         t_afwCulled = savedCulled;
@@ -3252,8 +3253,9 @@ bool Install(hook::Context& init) {
         }
     }
     bool afwNeedsVisibility = false;
-#if defined(MEVR_WITH_HALCYON_LE2)
-    // The LE2 callback's ABI and radius were read in research/sequel-render-levers.md (ME2, section 4).
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+    // The callback's ABI and radius were read in research/sequel-render-levers.md (ME2, section 4; ME3's with its book-keeping
+    // calls, kLayout.instanceCallAlsoKeepsBooks, left alone by the cull).
     // Let the explicit hybrid experiment trial that callback behind the normal executable match.
     {
         auto const afwMode = vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, mevr::host::SettingsPath().c_str());
@@ -3316,7 +3318,7 @@ bool Install(hook::Context& init) {
     // taps come through sharePass's pass hooks above.
     if (!gSharePassReady && haveRender &&
         (vr::settings_file::Int(L"Stereo", L"submitDepth", 0, mevr::host::SettingsPath().c_str()) != 0 ||
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
          vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, mevr::host::SettingsPath().c_str()) != 0 ||
 #endif
 #if defined(MEVR_STEREO_NGX) && (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))
@@ -3349,7 +3351,7 @@ bool Install(hook::Context& init) {
     // research/78 "Effects that write no depth": ME2's hybrid near render starts black, cleared in the base pass's hook. Under
     // [Stereo] alternateFrameWarp (any mode: the menu's Hybrid Stereo takes a restart) and alternateFrameWarpEffects (1, the
     // default), read here at attach like the depth taps above; the renderer asks for the clear only in mode 5.
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     bool const nearClear = !gSharePassReady && haveRender &&
         vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, mevr::host::SettingsPath().c_str()) != 0 &&
         vr::settings_file::Int(L"Stereo", L"alternateFrameWarpEffects", 1, mevr::host::SettingsPath().c_str()) != 0 &&

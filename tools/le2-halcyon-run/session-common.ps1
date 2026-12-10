@@ -673,14 +673,17 @@ function Get-PreviewOptions($Open) {
     $submitDepth = if ($Open.PSObject.Properties['previewSubmitDepth']) { $Open.previewSubmitDepth } else { $false }
     # prep.ps1 -PreviewHdrDisplay (lane STEREO2): '' (none written: the mod's default, -1), '-1' or '0' (the display's answer)
     $hdrDisplay = if ($Open.PSObject.Properties['previewHdrDisplay']) { $Open.previewHdrDisplay } else { '' }
+    # research/78 section 8.1: prep.ps1 -PreviewAlternateFrameWarp (a stretch recorded before it existed had none: 0)
+    $afw = if ($Open.PSObject.Properties['previewAlternateFrameWarp']) { $Open.previewAlternateFrameWarp } else { 0 }
     if (($mode -isnot [int] -and $mode -isnot [long]) -or $mode -notin @(0, 2, 4) -or $diagnostics -isnot [bool] -or
         ($mirror -isnot [int] -and $mirror -isnot [long]) -or $mirror -notin @(1, 2, 4, 8) -or $eyeFrustum -isnot [bool] -or
-        $renderSize -isnot [string] -or $submitDepth -isnot [bool] -or $hdrDisplay -isnot [string] -or $hdrDisplay -notin @('', '-1', '0')) {
+        $renderSize -isnot [string] -or $submitDepth -isnot [bool] -or $hdrDisplay -isnot [string] -or $hdrDisplay -notin @('', '-1', '0') -or
+        ($afw -isnot [int] -and $afw -isnot [long]) -or $afw -lt 0 -or $afw -gt 5) {
         throw 'Invalid preview renderer options'
     }
     $null = Get-PreviewRenderSize $renderSize
     [pscustomobject]@{ mode = $mode; diagnostics = $diagnostics; mirrorEvery = $mirror; eyeFrustum = $eyeFrustum; renderSize = $renderSize;
-        submitDepth = $submitDepth; hdrDisplay = $hdrDisplay }
+        submitDepth = $submitDepth; hdrDisplay = $hdrDisplay; alternateFrameWarp = [int]$afw }
 }
 function Get-PreviewColourBlock([string]$HdrDisplay = '') {
     # -PreviewHdrDisplay: the [Colour] block in the protected text, with the keys plugin/Colour writes on its first tick (so it
@@ -690,7 +693,7 @@ function Get-PreviewColourBlock([string]$HdrDisplay = '') {
     if ($HdrDisplay -notin @('-1', '0')) { throw 'hdrDisplay must be -1 or 0' }
     "[Colour]`r`nhdrDisplay = $HdrDisplay`r`nprofile=auto`r`ncompare=0`r`ndither=0.5`r`n"
 }
-function Get-PreviewModConfig([bool]$SubmitDepth = $false, [string]$HdrDisplay = '') {
+function Get-PreviewModConfig([bool]$SubmitDepth = $false, [string]$HdrDisplay = '', [int]$AlternateFrameWarp = 0) {
     # Reuse the existing local-only native symbol dumper for this explicit LE3
     # research route. Keep it in the exact prep/launch contract, not an ini edit
     # after preparation. It writes once and makes no engine mutations.
@@ -701,13 +704,18 @@ function Get-PreviewModConfig([bool]$SubmitDepth = $false, [string]$HdrDisplay =
     # holds the input a scripted run sends (lane FPC4, 2026-11-20).
     # -SubmitDepth (prep.ps1): [Stereo] submitDepth = 1, per-eye depth on the world layer (research/80 section 13), read at the
     # host's attach by the render levers' depth taps and at the XR instance by the depth layer; part of the protected text.
-    $depth = if ($SubmitDepth) { "[Stereo]`r`nsubmitDepth = 1`r`n" } else { '' }
+    # -PreviewAlternateFrameWarp N (prep.ps1): [Stereo] alternateFrameWarp = N, the hybrid stereo's mode (research/78 section 8.1),
+    # read once at the host's attach: in the protected text for the same reason.
+    if ($AlternateFrameWarp -lt 0 -or $AlternateFrameWarp -gt 5) { throw 'alternateFrameWarp must be 0..5' }
+    $depth = if ($SubmitDepth) { "submitDepth = 1`r`n" } else { '' }
+    if ($AlternateFrameWarp) { $depth += "alternateFrameWarp = $AlternateFrameWarp`r`n" }
+    if ($depth) { $depth = "[Stereo]`r`n$depth" }
     "[Debug]`r`nshared = 0`r`nrequests = 1`r`ndumpNatives = 1`r`nopenxrRuntime = C:\Program Files (x86)\Steam\steamapps\common\SteamVR\steamxr_win64.json`r`n[Pointer]`r`nsetCursor = 0`r`n[Display]`r`neyeSizeSet = 1`r`n[Menu]`r`ncontrolsShown = 1`r`n$depth$(Get-PreviewColourBlock $HdrDisplay)"
 }
 function Assert-PreviewConfig([string]$Bin, [ValidateSet(0, 2, 4)][int]$Mode = 4, [bool]$Diagnostics = $false,
     [ValidateSet(1, 2, 4, 8)][int]$MirrorEvery = 8, [bool]$EyeFrustum = $true, [string]$RenderSize = '3072x2216',
-    [bool]$SubmitDepth = $false, [string]$HdrDisplay = '') {
-    if ([IO.File]::ReadAllText((Join-Path $Bin 'ASI\LE3MEVR.ini')) -cne (Get-PreviewModConfig $SubmitDepth $HdrDisplay) -or
+    [bool]$SubmitDepth = $false, [string]$HdrDisplay = '', [int]$AlternateFrameWarp = 0) {
+    if ([IO.File]::ReadAllText((Join-Path $Bin 'ASI\LE3MEVR.ini')) -cne (Get-PreviewModConfig $SubmitDepth $HdrDisplay $AlternateFrameWarp) -or
         [IO.File]::ReadAllText((Join-Path $Bin 'MELE3VR.ini')) -cne (Get-PreviewRendererConfig $Mode $Diagnostics $MirrorEvery $EyeFrustum $RenderSize)) { throw 'Preview configuration changed since prep' }
 }
 function Read-RunStartupText([string]$Path, [ValidateRange(1,50)][int]$Attempts = 50) {
@@ -726,24 +734,24 @@ function Read-RunStartupText([string]$Path, [ValidateRange(1,50)][int]$Attempts 
 }
 function Confirm-PreviewInitializedConfig([string]$Bin, $Artifacts, [ValidateSet(0, 2, 4)][int]$Mode = 4, [bool]$Diagnostics = $false,
     [ValidateSet(1, 2, 4, 8)][int]$MirrorEvery = 8, [switch]$DeferDefaults, [bool]$EyeFrustum = $true, [string]$RenderSize = '3072x2216',
-    [bool]$SubmitDepth = $false, [string]$HdrDisplay = '') {
+    [bool]$SubmitDepth = $false, [string]$HdrDisplay = '', [int]$AlternateFrameWarp = 0) {
     # HandCalibration and Colour append their compiled defaults on the first tick.
     # Only that append is permitted; protected keys, renderer mode and all binaries
     # retain their exact prep identity. Preserve the effective settings in the receipt.
     $mod = Join-Path $Bin 'ASI\LE3MEVR.ini'
     $text = Read-RunStartupText $mod
-    $prefix = Get-PreviewModConfig $SubmitDepth $HdrDisplay
+    $prefix = Get-PreviewModConfig $SubmitDepth $HdrDisplay $AlternateFrameWarp
     if (-not $text.StartsWith($prefix, [StringComparison]::Ordinal) -or
         [IO.File]::ReadAllText((Join-Path $Bin 'MELE3VR.ini')) -cne (Get-PreviewRendererConfig $Mode $Diagnostics $MirrorEvery $EyeFrustum $RenderSize)) {
         throw 'Protected preview configuration changed during startup'
     }
     Assert-RunArtifacts @($Artifacts | Where-Object { $_.path -ine $mod })
     $missing = @()
-    if (-not $DeferDefaults) { $missing = @(Get-PreviewMissingDefaultSections $text $SubmitDepth $HdrDisplay) }
+    if (-not $DeferDefaults) { $missing = @(Get-PreviewMissingDefaultSections $text $SubmitDepth $HdrDisplay $AlternateFrameWarp) }
     [pscustomobject]@{ defaultsAppended = ($text.Length -ne $prefix.Length); text = $text; missingSections = @($missing) }
 }
-function Get-PreviewMissingDefaultSections([string]$Text, [bool]$SubmitDepth = $false, [string]$HdrDisplay = '') {
-    $prefix = Get-PreviewModConfig $SubmitDepth $HdrDisplay
+function Get-PreviewMissingDefaultSections([string]$Text, [bool]$SubmitDepth = $false, [string]$HdrDisplay = '', [int]$AlternateFrameWarp = 0) {
+    $prefix = Get-PreviewModConfig $SubmitDepth $HdrDisplay $AlternateFrameWarp
     if (-not $Text.StartsWith($prefix, [StringComparison]::Ordinal)) { throw 'Protected preview configuration changed during startup' }
     # With -PreviewHdrDisplay the [Colour] block is in the protected text (Get-PreviewColourBlock): never appended, not awaited.
     $allowed = @(@('Colour','Controls','Holsters','Squad','Throwables','Comfort','Sights','Interact','Vent','Hud',
@@ -769,7 +777,8 @@ function Get-PreviewMissingDefaultSections([string]$Text, [bool]$SubmitDepth = $
 function Wait-PreviewInitializedConfig([string]$Bin, $Artifacts, [string[]]$StartupLogs, [hashtable]$Before,
     [DateTime]$Started, [scriptblock]$Guard, [ValidateSet(0, 2, 4)][int]$Mode = 4, [bool]$Diagnostics = $false,
     [ValidateSet(1, 2, 4, 8)][int]$MirrorEvery = 8, [ValidateRange(1, 300)][int]$TimeoutSeconds = 30,
-    [bool]$EyeFrustum = $true, [string]$RenderSize = '3072x2216', [bool]$SubmitDepth = $false, [string]$HdrDisplay = '') {
+    [bool]$EyeFrustum = $true, [string]$RenderSize = '3072x2216', [bool]$SubmitDepth = $false, [string]$HdrDisplay = '',
+    [int]$AlternateFrameWarp = 0) {
     # XR readiness precedes the mod's first tick. HandCalibration's marker follows
     # its default blocks AND key migrations; Colour's follows its own writes.
     # PowerWheel/Cover each append one closed block. Require every populated block
@@ -782,7 +791,7 @@ function Wait-PreviewInitializedConfig([string]$Bin, $Artifacts, [string[]]$Star
         # Appends can be readable halfway through a line. Validate protected
         # state now, but parse the default suffix only after writer completion
         # and quiet text; never mistake a partially written line for corruption.
-        $config = Confirm-PreviewInitializedConfig $Bin $Artifacts $Mode $Diagnostics $MirrorEvery -DeferDefaults -EyeFrustum $EyeFrustum -RenderSize $RenderSize -SubmitDepth $SubmitDepth -HdrDisplay $HdrDisplay
+        $config = Confirm-PreviewInitializedConfig $Bin $Artifacts $Mode $Diagnostics $MirrorEvery -DeferDefaults -EyeFrustum $EyeFrustum -RenderSize $RenderSize -SubmitDepth $SubmitDepth -HdrDisplay $HdrDisplay -AlternateFrameWarp $AlternateFrameWarp
         $completedLog = $null
         foreach ($path in $StartupLogs) {
             if ((Test-RunFreshMarker $path $Before[$path] $Started 'hands: calibration pitch ') -and
@@ -791,7 +800,7 @@ function Wait-PreviewInitializedConfig([string]$Bin, $Artifacts, [string[]]$Star
         if ($completedLog) {
             if ($null -eq $stableSince -or $config.text -cne $previous) { $stableSince = $timer.Elapsed.TotalMilliseconds }
             if ($timer.Elapsed.TotalMilliseconds - $stableSince -ge 1250) {
-                $config.missingSections = @(Get-PreviewMissingDefaultSections $config.text $SubmitDepth $HdrDisplay)
+                $config.missingSections = @(Get-PreviewMissingDefaultSections $config.text $SubmitDepth $HdrDisplay $AlternateFrameWarp)
                 if ($config.missingSections.Count -eq 0) {
                     $config | Add-Member -NotePropertyName initializationMarkersFresh -NotePropertyValue $true
                     $config | Add-Member -NotePropertyName initializationLog -NotePropertyValue $completedLog

@@ -38,6 +38,22 @@ inline HorizontalWindow AdjustHorizontalWindow(HorizontalWindow window, float fr
     return {window.left - extra, window.right + extra};
 }
 
+// research/78 "The hybrid's outer band": an eye rendered the union of the eyes' horizontal views (tangents `left`..`right`,
+// `width` pixels); only its own view (`ownLeft`..`ownRight`) goes to OpenXR. The columns [x0, x1) to submit and the tangents
+// at their exact edges. False: nothing sensible to crop (a degenerate window), the view stays as it was. ME2's and ME3's submit.
+struct OwnViewCrop { int x0{}, x1{}; float left{}, right{}; };
+inline bool CropToOwnView(float left, float right, float ownLeft, float ownRight, int width, OwnViewCrop& out) noexcept {
+    const float ol = ownLeft > left ? ownLeft : left;
+    const float orr = ownRight < right ? ownRight : right;
+    if (!(right - left > 1e-4f) || !(orr - ol > 1e-4f) || width <= 1) return false;
+    int x0 = static_cast<int>(std::lround((ol - left) / (right - left) * width));
+    x0 = x0 < 0 ? 0 : x0 > width - 1 ? width - 1 : x0;
+    int x1 = static_cast<int>(std::lround((orr - left) / (right - left) * width));
+    x1 = x1 < x0 + 1 ? x0 + 1 : x1 > width ? width : x1;
+    out = {x0, x1, left + (right - left) * x0 / width, left + (right - left) * x1 / width};
+    return true;
+}
+
 inline bool IsForegroundProjection(float a, float b) noexcept {
     return a > 1.01f && std::abs(b / (1.0f - a) - kForegroundFar) < 0.05f;
 }

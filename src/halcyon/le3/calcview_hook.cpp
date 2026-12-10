@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "mevr_bridge.h" // [MEVR] shared floor/view contract
 #include "../MevrMetricView.h" // [MEVR] life-size stereo's render-side edits (research/30 section 9)
+#include "plugin/AlternateEyeExperiment.hpp" // [MEVR] the hybrid stereo's draw request (research/78 section 8.1)
 #include "calcview_hook.h"
 
 #include "convo_fp.h"
@@ -19,6 +20,7 @@
 #include <cstring>
 #include <intrin.h>
 #include <string>
+#include <utility>
 
 #include <MinHook.h>
 
@@ -138,6 +140,32 @@ thread_local bool t_replay = false;              // true = the pass-1 (replay) r
 // seam anchors the eyes' common centre, as ME1's caller does, not the eye at pass 0 (a rolled head's eyes sit at different
 // heights; research/78 "A moving head", ME2's same fix).
 thread_local float t_mevrEyeWorldZ = 0.0f;
+// [MEVR] research/78 section 8.1, as ME2's: the hybrid stereo's eye for this Draw (-1: the ordinary pair) and whether pass 1
+// is the clipped near render of the other eye (plugin/AlternateEyeController asks through alternate_eye::nextDrawEye).
+thread_local int t_afwEye = -1;
+thread_local bool t_afwForeground = false;
+
+// [MEVR] The near render's projection: the far plane pulled in to kForegroundFar (125 UU), its view-projections rebuilt.
+// ME2's SetAfwForegroundProjection; SEH-guarded (false: the view could not be read).
+bool SetAfwForegroundProjection(std::uintptr_t sv, MevrMetricView::ViewFields const& f) noexcept
+{
+    __try {
+        auto* const p = reinterpret_cast<float*>(sv + f.projection);
+        if (!(std::abs(p[11] - 1.0f) < 0.001f && p[10] > 0.9f && p[15] == 0.0f)) return true;
+        const float nearUU = -p[14] / p[10];
+        constexpr float farUU = mevr::host::alternate_eye::kForegroundFar;
+        if (!(nearUU > 0.0f && nearUU < farUU * 0.5f)) return true;
+        p[10] = farUU / (farUU - nearUU);
+        p[14] = -nearUU * p[10];
+        MevrMetricView::Mul4x4(reinterpret_cast<float*>(sv + f.viewProjection),
+                               reinterpret_cast<float const*>(sv + f.viewMatrix), p);
+        MevrMetricView::Mul4x4(reinterpret_cast<float*>(sv + f.translatedViewProj),
+                               reinterpret_cast<float const*>(sv + f.translatedView), p);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 std::atomic<uint64_t> g_sfrReplays{0};           // replay Draws fired (log throttle)
 std::atomic<uint64_t> g_sfrCalcViews{0};         // [SFR2] SFR-branch CalcSceneView builds
 std::atomic<uint64_t> g_p1CalcSeq{0};            // [ENGCINE] EVERY P1 CalcSceneView call, any branch
@@ -1263,22 +1291,47 @@ void __fastcall DrawDetour(void* self, void* viewport, void* canvas) noexcept
         native0.before = ReadDrawAdmission(self);
         t_nativeDrawSample = &native0;
     }
+    // [MEVR] research/78 section 8.1: the hybrid stereo's request, as ME2's DrawDetour takes it. Granted only on foot: SFR
+    // gameplay without a first-person conversation, game mode 0 and no 3D cinema screen (the controller's own gate is the
+    // submit's; a grant it can't use is dropped there).
+    auto& nextAfwEye = mevr::host::alternate_eye::nextDrawEye;
+    const int afwRequest = nextAfwEye.load(std::memory_order_acquire) >= 0 ?
+        nextAfwEye.exchange(-1, std::memory_order_acq_rel) : -1;
+    const bool afwDraw = sfrGameplay && !convoFp && afwRequest >= 0 && ME2VR::EngineProbe::ReadGameMode() == 0 &&
+        !g_mevrCineScreen.load(std::memory_order_acquire);
+    // research/78 "A moving head": kAlternate, the eye opposite this thread's last one (mode 5).
+    static int s_afwLastEye = 1;
+    const int afwEye = !afwDraw ? -1 :
+        (afwRequest & mevr::host::alternate_eye::kAlternate) ? 1 - s_afwLastEye : afwRequest & 1;
+    if (afwEye >= 0) s_afwLastEye = afwEye;
+    const bool afwForeground = afwDraw && (afwRequest & mevr::host::alternate_eye::kForegroundPair) != 0;
+
     LARGE_INTEGER q0, q1, q2;
     QueryPerformanceCounter(&q0);
 
     t_replay = false;
+    t_afwEye = afwEye;
     g_origDraw(self, viewport, canvas);          // PASS 0 = the game's normal render (-halfEye)
+    t_afwEye = -1;
     QueryPerformanceCounter(&q1);
     if (sampleNative) {
         native0.after = ReadDrawAdmission(self);
         native1.before = ReadDrawAdmission(self);
         t_nativeDrawSample = &native1;
     }
-    if (!sfrGameplay) { DrawPassNote(q0, q1, q1); return; }
+    if (!sfrGameplay || (afwEye >= 0 && !afwForeground)) {   // [MEVR] one eye this frame: no second render
+        if (sampleNative) t_nativeDrawSample = nullptr;
+        DrawPassNote(q0, q1, q1);
+        return;
+    }
 
     t_replay = true;
+    t_afwEye = afwForeground ? afwEye : -1;      // [MEVR] pass 1 is the other eye's near render
+    t_afwForeground = afwForeground;
     const bool ok = SfrReplayDrawSEH(self, viewport, canvas);   // PASS 1 = replay (+halfEye)
     t_replay = false;
+    t_afwEye = -1;
+    t_afwForeground = false;
     QueryPerformanceCounter(&q2);
     if (sampleNative) {
         native1.after = ReadDrawAdmission(self);
@@ -1470,7 +1523,9 @@ void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, vo
             if (::MevrSeams::PerEyeViewState())
 #endif
             {
-                void*& eyeSt = t_replay ? g_eyeState : g_eyeStateLeft;   // pass1=right state, pass0=left state
+                // [MEVR] research/78: with the hybrid, pass 0 may be the right eye; each eye keeps its own state.
+                const bool rightState = t_afwEye >= 0 ? ((t_afwEye == 1) != t_replay) : t_replay;
+                void*& eyeSt = rightState ? g_eyeState : g_eyeStateLeft;   // pass1=right state, pass0=left state
                 if (eyeSt == nullptr && g_allocViewState != nullptr)
                 {
                     void* st = CallAllocViewState();
@@ -1494,9 +1549,19 @@ void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, vo
             const ::MevrMetricView::ViewFields mevrFields{kFsvViewMatrix, kFsvProjectionMatrix, kFsvTranslatedViewMatrix,
                 kFsvTranslatedViewProjMatrix, kFsvPreViewTranslation, kFsvViewProjectionMatrix, kFsvViewOrigin};
             auto mevrLog = [](const char* line) { ME2VR::Log::Line(line); };
-            const ::MevrMetricView::Plan& mevrPlan = ::MevrMetricView::Latch(t_replay,
+            const ::MevrMetricView::Plan& latched = ::MevrMetricView::Latch(t_replay,
                 mevrScreen ? ::MevrMetricView::Frame::CinemaScreen : ::MevrMetricView::Frame::World,
                 g_mevrLifeSize.load(std::memory_order_acquire), mevrLog);
+            // [MEVR] research/78 section 8.1, as ME2's: the hybrid asked for the other eye at pass 0, so the plan's passes swap.
+            ::MevrMetricView::Plan alternate;
+            auto const* selected = &latched;
+            if (t_afwEye >= 0 && t_afwEye != latched.pass0Eye) {
+                alternate = latched;
+                std::swap(alternate.passes[0], alternate.passes[1]);
+                alternate.pass0Eye = t_afwEye;
+                selected = &alternate;
+            }
+            auto const& mevrPlan = *selected;
             const bool mevrMetric = mevrPlan.mode != 0 && !mevrScreen;
             const float signedUU = t_replay ? +he : -he;   // pass1 = right (+), pass0 = left (-)
             t_mevrEyeWorldZ = 0.0f;
@@ -1510,6 +1575,8 @@ void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, vo
             ApplyHeadLook(svu);              // offset BEFORE head rotation (same order as stereo/AER)
             ApplyFov(svu);
             // [MEVR] mode 2: the GPU matrix through this eye's own frustum (the CPU's window stays the symmetric one)
+            if (mevrMetric && t_afwForeground && !SetAfwForegroundProjection(svu, mevrFields))
+                mevrLog("[AFW] the foreground projection write faulted");   // [MEVR] research/78: the near render
             if (mevrMetric) ::MevrMetricView::ApplyEyeFrustum(svu, mevrFields, mevrPlan, t_replay, MevrRenderZoom(), mevrLog);
             RefreshInverseSlots(svu);        // [INVMAT] keep fog/shaft screen->world matching the edit
             g_splitSeq.fetch_add(1, std::memory_order_release);   // keep SBS hysteresis satisfied

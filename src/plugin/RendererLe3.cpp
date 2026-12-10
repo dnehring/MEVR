@@ -70,6 +70,7 @@ Caps const& Capabilities() noexcept {
         // first, its title (the Movie mode over a live scene) on the 3D cinema screen.
         c.frontEnd = true;
         c.depthLayer = true;         // MevrSeams' DepthLayer* group and its clear and left-eye seams (research/80 section 13)
+        c.alternateEye = true;       // the hybrid stereo (research/78 section 8.1): ME2's controller, ME3's seams
         return c;
     }();
     return caps;

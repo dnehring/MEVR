@@ -140,6 +140,13 @@ from this frame's render instead of that eye's last frame, which ghosted and let
 ([research/78 "The hybrid's outer band"](../../research/78-metric-stereo-multiview.md#the-hybrids-outer-band)).
 [Physical-headset report](../../research/78-metric-stereo-multiview.md#first-physical-headset-report--2026-12-05)
 
+**ME3 (2026-12-10):** the same Hybrid, off by default (`[Stereo.LE3] alternateFrameWarp = 0`, the same menu row). The
+controller is one host module for both sequels, `plugin/AlternateEyeController` (moved out of ME2's renderer); ME3's renderer
+has ME2's seams: the draw request in its `DrawDetour` (on foot only: game mode 0, no first-person conversation, no 3D screen),
+the plan swap and the near render's projection in `CalcViewDetour`, the union window and the submit in `me2_xr.cpp`. A run:
+`tools/le2-halcyon-run/prep.ps1 -Game LE3 -RendererPreview -PreviewAlternateFrameWarp 5` (research/78-afw-trilogy-feasibility
+section 10).
+
 `[Stereo] alternateFrameWarp = 1` enables the D3D11 prototype. It uses successive rendered stereo pairs to establish a stationary
 camera, alternates the engine-rendered eye, and reconstructs the other from the current scene colour and composed depth. The
 other eye's last real image can fill background hidden from the current eye. The prototype excludes nearby history to avoid

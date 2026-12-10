@@ -280,6 +280,23 @@ target_link_libraries(halcyon-le1 PUBLIC mevr-minhook d3d11 dxgi Shell32 Ole32)
 # it, plugin/HalcyonLe2); dxgi_proxy.cpp is built with its proxy exports compiled out (MEVR_ASI). The same vendored
 # MinHook and Dear ImGui as LE1 (byte-identical to upstream's; research/le2-renderer-integration.md). Only where an LE2
 # host links it (the host's with_halcyon_le2 below): LE1-only builds don't compile it.
+# The hybrid stereo's two compute shaders (research/78), baked before a sequel host builds so the renderer never compiles
+# them in gameplay (about 110 ms on first use): its controller, plugin/AlternateEyeController, is in the ME2 and ME3 hosts.
+if ((MEVR_BUILD_LE2 OR MEVR_BUILD_LE3) AND MEVR_HALCYON)
+    add_executable(mevr-bake-afw-shaders tools/bake-afw-shaders.cpp)
+    target_compile_features(mevr-bake-afw-shaders PRIVATE cxx_std_20)
+    target_include_directories(mevr-bake-afw-shaders PRIVATE src)
+    target_compile_definitions(mevr-bake-afw-shaders PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(mevr-bake-afw-shaders PRIVATE d3dcompiler)
+    set(afw_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/afw/$<CONFIG>")
+    add_custom_command(
+        OUTPUT "${afw_shader_dir}/AfwShaderBytes.hpp"
+        COMMAND mevr-bake-afw-shaders "${afw_shader_dir}/AfwShaderBytes.hpp"
+        DEPENDS mevr-bake-afw-shaders "${CMAKE_CURRENT_SOURCE_DIR}/src/core/d3d11/AlternateEyeWarp.hpp"
+        VERBATIM)
+    add_custom_target(mevr-afw-shaders DEPENDS "${afw_shader_dir}/AfwShaderBytes.hpp")
+endif ()
+
 if (MEVR_BUILD_LE2 AND MEVR_HALCYON AND NOT MEVR_LE2_DIAGNOSTIC)
 set(HALCYON_LE2_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/halcyon/le2)
 add_library(halcyon-le2 STATIC
@@ -307,23 +324,6 @@ target_include_directories(halcyon-le2 PUBLIC
 )
 target_include_directories(halcyon-le2 PRIVATE src third_party/minhook/src/hde)  # MEVR seams and the finders' disassembler
 set_property(SOURCE ${HALCYON_LE2_DIR}/me2_xr.cpp APPEND PROPERTY COMPILE_OPTIONS /std:c++20)  # shared depth capture types
-
-# Build the two AFW compute shaders before the renderer can enter gameplay.
-add_executable(mevr-bake-afw-shaders tools/bake-afw-shaders.cpp)
-target_compile_features(mevr-bake-afw-shaders PRIVATE cxx_std_20)
-target_include_directories(mevr-bake-afw-shaders PRIVATE src)
-target_compile_definitions(mevr-bake-afw-shaders PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(mevr-bake-afw-shaders PRIVATE d3dcompiler)
-set(afw_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/afw/$<CONFIG>")
-add_custom_command(
-    OUTPUT "${afw_shader_dir}/AfwShaderBytes.hpp"
-    COMMAND mevr-bake-afw-shaders "${afw_shader_dir}/AfwShaderBytes.hpp"
-    DEPENDS mevr-bake-afw-shaders "${CMAKE_CURRENT_SOURCE_DIR}/src/core/d3d11/AlternateEyeWarp.hpp"
-    VERBATIM)
-add_custom_target(mevr-afw-shaders DEPENDS "${afw_shader_dir}/AfwShaderBytes.hpp")
-add_dependencies(halcyon-le2 mevr-afw-shaders)
-target_include_directories(halcyon-le2 PRIVATE "${afw_shader_dir}")
-target_compile_definitions(halcyon-le2 PRIVATE MEVR_AFW_PRECOMPILED)
 # Upstream's settings (MELE2VR.vcxproj): C++17, Unicode, its defines. MEVR_ASI selects our changes.
 set_target_properties(halcyon-le2 PROPERTIES CXX_STANDARD 17)
 target_compile_definitions(halcyon-le2 PRIVATE WIN32 _WINDOWS UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS
@@ -351,7 +351,7 @@ if (MEVR_BUILD_LE3 AND MEVR_HALCYON)
         third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
         third_party/imgui/backends/imgui_impl_dx11.cpp)
     target_include_directories(halcyon-le3 PUBLIC ${HALCYON_LE3_DIR} third_party/imgui third_party/imgui/backends)
-    target_include_directories(halcyon-le3 PRIVATE third_party/minhook/src/hde)
+    target_include_directories(halcyon-le3 PRIVATE src third_party/minhook/src/hde)  # MEVR seams (plugin/AlternateEyeExperiment)
     set_target_properties(halcyon-le3 PROPERTIES CXX_STANDARD 17)
     target_compile_definitions(halcyon-le3 PRIVATE WIN32 _WINDOWS UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS
         NOMINMAX WIN32_LEAN_AND_MEAN MEVR_DISABLE_PDATA_PROBE MEVR_ASI)
@@ -1440,6 +1440,8 @@ function(mevr_add_plugin game)
             # LE1's shared module with the sequels' capture (every eye render's own scene render, the pair latch).
             src/plugin/DepthLayer.cpp src/plugin/TemporalGuides.cpp src/plugin/MipBias.cpp src/plugin/MipBias.hpp src/plugin/DepthLayer.hpp src/plugin/DepthCapture.hpp src/plugin/DepthCaptureSequel.cpp
             src/core/vr/DepthLayer.cpp src/core/vr/DepthLayer.hpp
+            # The hybrid stereo's controller (research/78, [Stereo] alternateFrameWarp): the sequels' one copy.
+            src/plugin/AlternateEyeController.cpp src/plugin/AlternateEyeController.hpp src/plugin/AlternateEyeExperiment.hpp
             src/plugin/SequelCinema.cpp src/plugin/SequelCinema.hpp
             src/plugin/SequelWeaponLayers.cpp src/plugin/SequelWeaponLayers.hpp
             src/plugin/SequelSquadLayers.cpp src/plugin/SequelSquadLayers.hpp
@@ -1502,6 +1504,8 @@ function(mevr_add_plugin game)
             # default): the shared module and the sequels' capture, ME2's.
             src/plugin/DepthLayer.cpp src/plugin/TemporalGuides.cpp src/plugin/MipBias.cpp src/plugin/MipBias.hpp src/plugin/DepthLayer.hpp src/plugin/DepthCapture.hpp src/plugin/DepthCaptureSequel.cpp
             src/core/vr/DepthLayer.cpp src/core/vr/DepthLayer.hpp
+            # The hybrid stereo's controller (research/78, [Stereo] alternateFrameWarp), ME2's.
+            src/plugin/AlternateEyeController.cpp src/plugin/AlternateEyeController.hpp src/plugin/AlternateEyeExperiment.hpp
             # Lens flares' reflections in mode 2 through the CPU's own window (research/30 section 9.6): ME3's only.
             src/plugin/FlareWindow.cpp src/plugin/FlareWindow.hpp src/core/vr/FlareWindow.cpp src/core/vr/FlareWindow.hpp
             src/core/vr/ConversationWorld.cpp src/plugin/CinemaBackdrop.cpp src/plugin/CinemaBackdropDraw.cpp
@@ -1597,6 +1601,12 @@ function(mevr_add_plugin game)
     if (with_halcyon_le3)
         target_link_libraries(${host} PRIVATE halcyon-le3 OpenXR::openxr_loader windowscodecs d3dcompiler)
         target_compile_definitions(${host} PRIVATE MEVR_WITH_HALCYON_LE3 MEVR_WITH_PERF_PROBE)
+    endif ()
+    if ((with_halcyon_le2 OR with_halcyon_le3) AND TARGET mevr-afw-shaders)
+        # The hybrid's controller (plugin/AlternateEyeController) with its baked shaders.
+        add_dependencies(${host} mevr-afw-shaders)
+        target_include_directories(${host} PRIVATE "${afw_shader_dir}")
+        target_compile_definitions(${host} PRIVATE MEVR_AFW_PRECOMPILED)
     endif ()
     if (MEVR_LE2_DIAGNOSTIC AND game STREQUAL "LE2")
         target_link_libraries(${host} PRIVATE bcrypt shell32 ole32)

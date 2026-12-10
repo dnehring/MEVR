@@ -17,6 +17,7 @@ param(
     [switch]$Diagnostics,
     [switch]$FirstVrStart,                                   # LE2: let the host's first-VR-start rule size the render target
     [switch]$SubmitDepth,                                    # LE2 VR, LE3 -RendererPreview: [Stereo] submitDepth = 1, per-eye depth on the world layer (research/80)
+    [ValidateRange(0, 5)][int]$PreviewAlternateFrameWarp = 0,     # LE3 -RendererPreview: [Stereo] alternateFrameWarp, the hybrid stereo's mode (research/78 section 8.1)
     [ValidateSet('', '-1', '0')][string]$PreviewHdrDisplay = '',   # LE3 -RendererPreview: [Colour] hdrDisplay from the first frame ('0': the display's own HDR answer, the float frame on an HDR desktop)
     [string]$CalibrationKey = '',                            # LE2: [Debug] calibrationKey (a controller type, or 'owner':
                                                              # calibration.ini's [Calibration] last, read only; tools/owner-calibration.ps1)
@@ -81,6 +82,7 @@ if ($RealHeadset) {
 if ($PreviewEyeFrustum -and $PreviewSharedWindow) { throw 'Give -PreviewEyeFrustum (the default) or -PreviewSharedWindow, not both' }
 if ($FirstVrStart -and $Game -ne 'LE2') { throw '-FirstVrStart is for LE2 runs (the LE3 preview fixes its size with -PreviewRenderSize)' }
 if ($SubmitDepth -and ($DesktopDump -or ($Game -eq 'LE3' -and -not $RendererPreview))) { throw '-SubmitDepth is for LE2 VR runs and LE3 -RendererPreview runs (research/80)' }
+if ($PreviewAlternateFrameWarp -and -not ($Game -eq 'LE3' -and $RendererPreview)) { throw '-PreviewAlternateFrameWarp is for LE3 -RendererPreview runs (LE2: tools/le2-halcyon-run/afw-sweep.ps1)' }
 if ($CalibrationKey -and ($Game -ne 'LE2' -or $DesktopDump)) { throw '-CalibrationKey is for LE2 VR runs' }
 if ($CalibrationKey -eq 'owner') {
     . "$PSScriptRoot\..\owner-calibration.ps1"
@@ -174,6 +176,7 @@ if (-not $open) {
         $open | Add-Member -NotePropertyName previewRenderSize -NotePropertyValue $PreviewRenderSize
         $open | Add-Member -NotePropertyName previewSubmitDepth -NotePropertyValue ([bool]$SubmitDepth)   # research/80 section 13
         $open | Add-Member -NotePropertyName previewHdrDisplay -NotePropertyValue $PreviewHdrDisplay   # [Colour] hdrDisplay (lane STEREO2)
+        $open | Add-Member -NotePropertyName previewAlternateFrameWarp -NotePropertyValue $PreviewAlternateFrameWarp   # research/78 8.1
         $environment = @(Backup-PreviewEnvironment $S $previewPaths)
         $open | Add-Member -NotePropertyName previewEnvironment -NotePropertyValue $environment
     }
@@ -195,7 +198,9 @@ if (-not $open) {
         if ($options.mode -ne $PreviewRendererMode -or $options.diagnostics -ne [bool]$Diagnostics -or
             $options.mirrorEvery -ne $PreviewMirrorEvery -or $options.eyeFrustum -ne [bool]$eyeFrustum -or
             $options.renderSize -ne $PreviewRenderSize -or $options.submitDepth -ne [bool]$SubmitDepth -or
-            $options.hdrDisplay -ne $PreviewHdrDisplay) { throw 'Preview options changed; restore before starting a different experiment' }
+            $options.hdrDisplay -ne $PreviewHdrDisplay -or $options.alternateFrameWarp -ne $PreviewAlternateFrameWarp) {
+            throw 'Preview options changed; restore before starting a different experiment'
+        }
     }
     "The stretch in $($open.session) is open: redeploying only"
 }
@@ -216,7 +221,7 @@ if ($RendererPreview) {
     $channel = Join-Path $env:LOCALAPPDATA 'MEVR'
     Backup-RunConsole $open $current $channel
     Backup-RunConsole $open $current $channel -Names (Get-PreviewChannels) -Metadata 'previewChannelsBefore' -Directory 'preview-channels-before'
-    [IO.File]::WriteAllText("$b\ASI\LE3MEVR.ini", (Get-PreviewModConfig ([bool]$SubmitDepth) $PreviewHdrDisplay))
+    [IO.File]::WriteAllText("$b\ASI\LE3MEVR.ini", (Get-PreviewModConfig ([bool]$SubmitDepth) $PreviewHdrDisplay $PreviewAlternateFrameWarp))
     [IO.File]::WriteAllText((Join-Path $b 'MELE3VR.ini'), (Get-PreviewRendererConfig $PreviewRendererMode ([bool]$Diagnostics) $PreviewMirrorEvery ([bool]$eyeFrustum) $PreviewRenderSize))
     $previewSize = Get-PreviewRenderSize $PreviewRenderSize
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$W\tools\vr-game-settings.ps1" -Game LE3 -GameRoot $install -ResX $previewSize.width -ResY $previewSize.height -Sdr

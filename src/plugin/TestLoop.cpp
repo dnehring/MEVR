@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-#if defined(MEVR_WITH_HALCYON_LE2)
-#include "plugin/AlternateEyeExperiment.hpp"
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+#include "plugin/AlternateEyeExperiment.hpp"   // the hybrid stereo's frame evidence (research/78)
 #endif
 // The headset test loop: eye snapshots, pose recording and replay (plugin/TestLoop.hpp). Host side, with Halcyon's
 // renderer: LE1's and ME2's. Its one seam in each renderer is MevrBridge::WrapSessionFunctions (LE1's
@@ -1001,7 +1001,7 @@ std::string MetaJson(std::vector<LayerShot> const& layers, XrTime displayTime, s
         m.omniRail, m.swapchains, mod, cameraDiagnostic, m.questPacing, LayersJson(layers)) +
         ",\n  \"firstPerson\": " + FirstPersonJson() +
         ",\n  \"motionBlurGuard\": " + m.motionBlurGuard
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
         + std::format(",\n  \"afw\": {{\"actualEye\": {}, \"engineRenders\": {}, \"nativeForeground\": {}}}",
                       alternate_eye::frameEvidence.actualEye, alternate_eye::frameEvidence.engineRenders,
                       alternate_eye::frameEvidence.nativeForeground)
@@ -2061,7 +2061,7 @@ void OnDlssEye(int eye, ID3D11Texture2D* input, ID3D11Texture2D* output) {
 }
 #endif
 
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 void OnAfwForegroundSource(ID3D11Texture2D* source) noexcept {
     if (source && gArmed.load(std::memory_order_relaxed) && OnPresentThread())
         StageImage(kEyeCopySwapchain[4], source);

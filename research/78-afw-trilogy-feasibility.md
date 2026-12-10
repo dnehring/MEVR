@@ -527,6 +527,39 @@ Common rules for whoever implements this:
 11. ME1's GPU share of the second eye on the owner's headset (the prize).
 12. A native hook point for ME1's per-primitive draw (Stage 4).
 
+## 10. As built on ME3 (2026-12-10)
+
+The owner asked for Hybrid on ME3 after trying it on ME2 with the PS VR2 (2026-12-10). Built as sections 8.0 and 8.1 say,
+with these differences:
+
+- **The controller** is `src/plugin/AlternateEyeController.cpp/.hpp` (MIT, in the ME2 and ME3 hosts), not a `MevrSeams`
+  seam: both renderers are linked into their host, so they call `mevr::host::alternate_eye::Render`, `RecordHeadset`,
+  `Reset`, `FrameMode`, `UnionWindowWanted` and `DlssEyeWanted` directly, lending it a `Renderer` (context, session, eye
+  image size, log). The class moved unchanged in what it does; ME2's `me2_xr.cpp` keeps a 12-line `AfwRenderer()`.
+- **The union crop** is one pure function, `CropToOwnView` in `plugin/AlternateEyeExperiment.hpp`, with a test in
+  `tests/AlternateEyeWarpTests.cpp`; ME2's submit and ME3's call it.
+- **Gates**: the AFW parts of `DepthCaptureSequel` (compiled only into the sequel hosts) are ungated; `DepthLayer`,
+  `RenderLevers`, `TestLoop` and the menu take `MEVR_WITH_HALCYON_LE2 || MEVR_WITH_HALCYON_LE3` (the skycar's parts stay
+  ME2's), and the setting is read only where `renderer::Capabilities().alternateEye` (set by both sequel renderers). The menu
+  row writes `[Stereo.LE3] alternateFrameWarp`.
+- **The shader bake** is built whenever an ME2 or ME3 Halcyon renderer is, and its header goes to the hosts (the controller
+  lives there now), not to `halcyon-le2`.
+- **ME3's seams** (`le3/calcview_hook.cpp`): `t_afwEye`/`t_afwForeground`; DrawDetour takes the request only with SFR
+  gameplay, no first-person conversation (`convoFp`), `EngineProbe::ReadGameMode() == 0` and no 3D screen, and skips pass 1
+  for a single eye; the view state by actual eye, the plan swap and `SetAfwForegroundProjection` as ME2's. `le3/me2_xr.cpp`:
+  the union window in `MevrPlanStereo` (`out.unionWindow`), and in the SFR submit the controller's call (eligible: game mode
+  0, life-size mode 2, no locked cinema, no first-person conversation, no menu), the routing, the source tag, the crop before
+  `[LINKFOV]`, the frame evidence, `[AFW-HEADSET]`, the depth hand-off (`pairFresh`, `alternateEye`) and the reset. The guard
+  window (`alternateFrameWarpGuard`) is not ported: the union window replaced it on ME2.
+- **Held visibility (7.1)** needed no change: it stands down while `alternateFrameWarp` is set on both games
+  (`gHeldOffForAfw`).
+- **The distance cull** runs on ME3's visible-instance hook (held visibility's, research/125 7d) for the marking call only
+  (`kLayout.instanceCallAlsoKeepsBooks`: the book-keeping calls pass through). It reads the record's radius at ME2's 0x38;
+  **[verify]** ME3's offset (`umbraInstanceVerified` is false there): a wrong radius culls too much or too little of the near
+  render, which the snapshots and `[AFW] culledInstances` show.
+- **The runner**: `prep.ps1 -Game LE3 -RendererPreview -PreviewAlternateFrameWarp N` puts the mode into ME3's protected
+  settings text (checked by launch), with self-test cases in `test-session.ps1`.
+
 ## Summary
 
 **What exists:**

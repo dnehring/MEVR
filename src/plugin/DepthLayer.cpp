@@ -223,8 +223,10 @@ void LoadSettings() {
     gSettings.motionSnapshot = vr::settings_file::Int(L"Stereo", L"motionSnapshot", 0, path.c_str()) != 0;
     gSettings.temporalGuides = vr::settings_file::Int(L"Stereo", L"temporalGuides", 0, path.c_str()) != 0;
     gSettings.temporalJitter = vr::settings_file::Int(L"Stereo", L"temporalJitter", 0, path.c_str()) != 0;
-#if defined(MEVR_WITH_HALCYON_LE2)
-    const auto afw = vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, path.c_str());
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+    // The hybrid stereo (research/78): the sequels' renderers call its controller (plugin/AlternateEyeController).
+    const auto afw = renderer::Capabilities().alternateEye
+        ? vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, path.c_str()) : 0u;
     gSettings.alternateFrameWarp = afw >= 1 && afw <= 5 ? static_cast<int>(afw) : 0;  // 5: the moving hybrid (research/78)
     gSettings.alternateFrameWarpGuard = std::min(vr::settings_file::Int(L"Stereo", L"alternateFrameWarpGuard", 0, path.c_str()), 256u);
     gSettings.alternateFrameWarpDebug = vr::settings_file::Int(L"Stereo", L"alternateFrameWarpDebug", 0, path.c_str()) != 0;
@@ -1715,13 +1717,15 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
     core::Facts next = f;
     next.swapchain = !gChain.noFormat && (gChain.handle != XR_NULL_HANDLE || gChain.failedMs == 0 || swapchains::RetryDue(gChain.failedMs));
     gMayCapture = core::MayCapture(next);
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     // research/78 "AFW with DLSS": a hybrid frame's near pass has depth terms of its own, so the pair's range never reads
     // valid there; without this the next frame took no camera and the hybrid warped one frame in six.
     if (frame.alternateEye) {
         next.rangeValid = true;
         gMayCapture = core::MayCapture(next);
     }
+#endif
+#if defined(MEVR_WITH_HALCYON_LE2)
     if (frame.gameMode == 4 && skycar::WantsDepth()) {
         next.gameplay = next.swapchain = next.rangeValid = true;
         gMayCapture = core::MayCapture(next);
@@ -1778,8 +1782,10 @@ void CaptureOnly(MevrSeams::DepthLayerFrame const& frame) {
     next.swapchain = true;  // none is made
     next.rangeValid = true; // the VFX read the range themselves
     bool wanted = vfx::WantsDepth();
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     wanted = wanted || gSettings.alternateFrameWarp != 0;
+#endif
+#if defined(MEVR_WITH_HALCYON_LE2)
     if (frame.gameMode == 4 && skycar::WantsDepth()) {
         wanted = true;
         next.gameplay = true;
@@ -1803,7 +1809,7 @@ DlssStatus SessionDlssStatus() noexcept {
     return status;
 }
 
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 bool AlternateEyeSrWanted() noexcept {
     // DLSS's full eye only: fixed foveation centres on each eye's forward point, which the one-eye path doesn't carry yet.
     return gSettings.alternateFrameWarp && gSettings.dlssDrivesGuides && gDlssMode == 1 && !gDlssFailed &&
@@ -2108,7 +2114,7 @@ void TemporalRasterOffset(float ndc[2]) noexcept {
     if (!TemporalGuidesWanted() || !dl::gSettings.temporalJitter || !dl::gGuidesDrawn || !dl::gExpectW || !dl::gExpectH) return;
     bool alternate = false;   // ME2's alternate frame warping reconstructs one eye a frame (research/78 "AFW with DLSS")
 #if defined(MEVR_STEREO_NGX)
-#if defined(MEVR_WITH_HALCYON_LE2)
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     alternate = dl::gAfwSrSubmit && dl::gFrames - dl::gAfwSrSubmit <= 1 && dl::AlternateEyeSrWanted();
 #endif
     if (dl::gDlssMode && !alternate && (dl::gDlssFailed || !dl::gLastSrPair || dl::gFrames - dl::gLastSrSubmit > 1)) return;
@@ -2149,7 +2155,10 @@ void DepthLayerInstance(bool enabled) noexcept {
         // The power VFX's own capture (research/86 section 9.8): only where the game's capture offers its depth to them.
         bool wanted = mevr::host::vfx::Enabled();
 #if defined(MEVR_WITH_HALCYON_LE2)
-        wanted = wanted || mevr::host::skycar::Installed() || dl::gSettings.alternateFrameWarp != 0;
+        wanted = wanted || mevr::host::skycar::Installed();
+#endif
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+        wanted = wanted || dl::gSettings.alternateFrameWarp != 0;
 #endif
         if (dl::capture::OffersPeek() && wanted && mevr::host::render_levers::DepthTapsHooked()) {
             dl::gCaptureOnly = true;

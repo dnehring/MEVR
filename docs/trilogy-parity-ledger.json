@@ -581,6 +581,7 @@
     "ue3/SafeNames"
    ],
    "plugin": [
+    "AlternateEyeController",
     "ArmSample",
     "Calibration",
     "CalibrationDraw",
@@ -914,6 +915,7 @@
     "ue3/SafeNames"
    ],
    "plugin": [
+    "AlternateEyeController",
     "ArmSample",
     "Calibration",
     "CalibrationDraw",

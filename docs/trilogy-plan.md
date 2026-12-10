@@ -317,6 +317,10 @@ These unblock the most: almost every other entry gets smaller once they land.
   pass, off by default), the eight weak points with the measure for each (the pass-0 capture, shadows in the replayed eye,
   what only the second eye sees, screen-space work, the shared view state, the recorder's cost, captures and DLSS,
   stability), and three questions for the owner.
+- **Hybrid stereo on ME3 (2026-12-10, the owner's ask after trying it on ME2):** ME2's controller moved into the host
+  (`plugin/AlternateEyeController`) and ME3's renderer got ME2's seams ([research/78-afw-trilogy-feasibility section
+  10](../research/78-afw-trilogy-feasibility.md#10-as-built-on-me3-2026-12-10)); the menu's Hybrid row shows on ME3, off by
+  default. ME1's stays a plan (section 8.2).
 - **Closes when:** an A/B under a replayed head at one heavy fixture per game (`tools/measure-levers.ps1`) shows each
   lever's cost and a correct second eye (`tools/eye-diff.ps1`).
 - **Waits for:** T07 to measure; R2 and R3 for the addresses. **Who:** R2 and R3 (addresses), PL (the shared module and
