@@ -622,6 +622,21 @@ The same bed as 10.1 (Save 31, `me3-combat.ps1`, the 10 s turn looped, 15 s prob
   settings.ini has `dlssSr=1` and no base, and MELE3VR.ini says 3072x2216, so the owner's ME3 most likely runs without DLSS
   today **[verify]** (notes/headset-checklist.md; the headset's eye decides the range). The runs now take `prep.ps1
   -PreviewDlssSr 1 -PreviewRenderSize 2304x2352` (the full eye on the fake PS VR2) and an NGX build.
+- **Fixed in 9de3b27b**: with no saved DLSS size, a picture larger than the headset's DLSS output is now made at its own size
+  (`render_target::DlssEyeSize`, as DLAA) instead of refused, and the host says so once (`stereo DLSS: no saved DLSS size
+  ...`). At the owner's own settings (3072x2216, `dlssSr = 1`, no base), main's NGX build on a quiet machine: `stereo DLSS:
+  mode 1 3072x2216 to 3072x2216 per eye`, the Hybrid with it (99.0% warped, `eye 1 reconstructed alone (3072x2216 to
+  3072x2216)`) and each eye its whole 2,325 columns (`L 0+2325 R 747+2325`); one round each:
+
+| Dagger fight, owner's settings, DLSS at 3072x2216 | Hybrid off | Hybrid |
+|---|---|---|
+| intervals over 16.7 ms | 6.9% | 0.3% |
+| render thread's work, median / p90 (ms) | 6.87 / 9.66 | 6.22 / 7.66 |
+| GPU span, median / p90 (ms) | 8.40 / 10.70 | 6.72 / 8.26 |
+| draws a frame, median | 4,258 | 3,025 |
+
+  The pictures agree in both eyes (the gun, the dishes where the frusta put them); the warped eye's thin outer strip from
+  history (10.1) is there too.
 - **With DLSS at the full eye**, two rounds on a quiet machine (build processes logged every 5 s: none during either), main's
   39501f28 from the play worktree's `build-mono-ngx`:
 

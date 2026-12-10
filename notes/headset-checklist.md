@@ -1249,12 +1249,11 @@ turning; snapshots and probes), never worn.
   Stereo row > Hybrid, then a restart): on foot in a fight (Firebase Dagger) and on the Citadel, turn and walk. Does it look like ME2's Hybrid, with no eye
   that swims, no far detail missing from one eye, and the gun and hands in both? Does it stand down cleanly into a conversation,
   the 3D screen and the menu? The same three findings as ME2's line above, if they show here too.
-- [ ] DLSS on ME3 (2026-12-10, research/78-afw-trilogy-feasibility section 10.2): settings.ini has `[Stereo.LE3] dlssSr=1`
-  but no DLSS base size, and MELE3VR.ini renders 3072x2216; on the fake headset that size is wider than the eye and DLSS fell
-  back to plain eye copies for the whole session (`stereo DLSS: using spatial eye copies` in LE3MEVR.log), with the Hybrid
-  stood down too. In the headset: pick the DLSS tier again in our menu's resolution row (it sizes the render), restart, and
-  check LE3MEVR.log says `stereo DLSS: mode 1 ...`. Then the Hybrid with DLSS: is the picture sharp enough? With the union
-  window each eye shows about 75% of the rendered columns.
+- [ ] DLSS on ME3 (2026-12-10, research/78-afw-trilogy-feasibility section 10.2): until main 9de3b27b, `dlssSr=1` with no
+  saved DLSS size fell back to plain eye copies at ME3's 3072x2216 (no DLSS at all; the installed 39501f28 still does). With
+  9de3b27b installed: LE3MEVR.log says `stereo DLSS: mode 1 3072x2216 to 3072x2216 per eye`. Is the picture sharp and
+  stable, with and without the Hybrid? (This is DLSS at the render's own size, as anti-aliasing; picking a DLSS tier in our
+  menu renders smaller for speed, and then the Hybrid's union window gets 75% of each eye's columns [verify].)
 - [ ] Effects on the gun under Hybrid (`alternateFrameWarpEffects = 1`, 2026-12-09; research/78 "Effects that write no depth"):
   cast an ammo power (Incendiary) and hold the gun up against a wall, then turn. Do the flames hang on the gun in both eyes, not
   lie flat on the wall? Do they look as bright and crisp in each eye (the warped eye lays its own render's effects over; on the
