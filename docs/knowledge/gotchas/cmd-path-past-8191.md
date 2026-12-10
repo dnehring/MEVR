@@ -1,7 +1,7 @@
 ---
 type: Gotcha
 title: A shell's PATH past 8191 characters makes cmd.exe find nothing, so tools/build.ps1 fails in a second with exit 9009
-description: cmd.exe stops searching a PATH longer than 8191 characters, and a session's shell PATH grew to about 9,000 with folders that no longer exist; tools/build.ps1 runs cmake through a .cmd file, so every build failed at once with "'cmake' is not recognized" and exit 9009 though PowerShell itself found cmake; build.ps1 now keeps only the folders that exist when PATH is past 8000.
+description: cmd.exe stops searching a PATH longer than 8191 characters, and the saved user PATH grew to 7,392 characters with about 58 dotnet-home/.dotnet/tools entries that the .NET SDK adds on its first run in each fresh DOTNET_CLI_HOME (another project gives every run its own); tools/build.ps1 runs cmake through a .cmd file, so every build failed at once with "'cmake' is not recognized" and exit 9009 though PowerShell itself found cmake; build.ps1 now keeps only the folders that exist when PATH is past 8000.
 tags: [build, tooling, windows, sessions]
 status: stable
 timestamp: 2026-12-09T21:30:00Z
@@ -22,9 +22,17 @@ recognized`).
 # Cause
 
 cmd.exe does not search a PATH longer than 8191 characters (its command-line and variable limit). The shell's PATH was
-8,984 characters in 110 entries, most of them folders that no longer exist; removing duplicates alone left it at 8,984. With the
-folders that exist, once each, it was 45 entries and 1,777 characters, and cmd found cmake at once. Where the dead entries come
-from (each nested shell prepending its own, a tool's install folders gone since) was not traced [verify].
+8,984 characters in 110 entries; with the folders that exist, once each, it was 45 entries and 1,777 characters, and cmd found
+cmake at once.
+
+The length is in Windows' saved user PATH (`HKCU\Environment\Path`), which every new process inherits: 69 entries, 7,392
+characters, beside the machine's 1,605. About 58 of them are `<somewhere>\dotnet-home\.dotnet\tools`, one per run of another
+project on this machine that runs `dotnet` with a fresh `DOTNET_CLI_HOME` each time (its validation tests, its tool builds and
+its asset exporter). The .NET SDK's first run in a new CLI home adds that home's global-tools folder to the user's PATH for
+good and leaves a `<sdk version>.toolpath.sentinel` beside it (found in those homes; the SDK 10.0.300 `dotnet.dll` carries the
+names). `DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1`, which that project sets, does not stop it; `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false`
+does. The `tools` folders were never made (no global tool was installed), so the entries point nowhere. Nothing in this
+repository sets `DOTNET_CLI_HOME`; `tools/conversation-scan` builds with the user's own CLI home.
 
 `tools/build.ps1` runs each cmake and ctest command through a generated `.cmd` file (PowerShell 5.1 mangles quotes inside a
 native argument), so it inherits cmd.exe's limit while the PowerShell around it does not.
@@ -34,7 +42,10 @@ native argument), so it inherits cmd.exe's limit while the PowerShell around it 
 ```powershell
 $env:PATH.Length                 # past 8191: cmd.exe will find nothing
 cmd /d /c "where cmake"          # 'where' is not recognized: this gotcha
+([Environment]::GetEnvironmentVariable('Path','User') -split ';' | Where-Object { $_ -match 'dotnet-home' }).Count   # the saved entries that grow it
 ```
+
+Any process that runs `dotnet` with its own `DOTNET_CLI_HOME` should also set `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false`.
 
 # Fix in place
 
