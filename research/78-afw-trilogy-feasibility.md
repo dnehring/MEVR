@@ -560,6 +560,37 @@ with these differences:
 - **The runner**: `prep.ps1 -Game LE3 -RendererPreview -PreviewAlternateFrameWarp N` puts the mode into ME3's protected
   settings text (checked by launch), with self-test cases in `test-session.ps1`.
 
+### 10.1 The first runs (2026-12-10, fake PS VR2)
+
+Commit a34752f4's `build-trilogy`, our fake driver with the PS VR2 profile (`-FakeDriver mevrfake -HeadsetProfile psvr2`, eye
+2325x2216, asymmetric frusta -61.5..43.4 and -43.4..61.5 degrees, no GPU load), Save 31 then `me3-combat.ps1` (Firebase Dagger,
+Cerberus troopers, god on), a 10 s full head turn looped (`make-look-recording.py`), 15 s of `perf-probe.ps1`, snapshots
+turning and still. One stretch per mode, the same build and place; one round each. Run folders
+`%LOCALAPPDATA%\MEVR\afw-le3\20261210-100232-mode5` and `-100711-mode0` (scratch `run-afw-le3.ps1`), not committed.
+
+| Dagger fight, head turning | Hybrid off (0) | Hybrid (5) |
+|---|---|---|
+| frames presented in 15 s (of 1,350) | 1,189 | 1,351 |
+| intervals over 16.7 ms (a missed frame) | 162 (13.6%) | 0 |
+| render thread's work, median / p90 (ms) | 7.41 / 10.44 | 5.73 / 6.95 |
+| draws a frame, median / p90 | 4,048 / 7,054 | 3,018 / 4,052 |
+| GPU span, median / p90 (ms) | 5.74 / 8.46 | 5.05 / 6.44 |
+| second scene render on the GPU, median (ms) | 2.64 | 0.90 |
+
+- **The Hybrid works on ME3 from the first frame**: over the stretch 4,929 of 5,001 eligible frames warped (98.6%), the headset
+  tally 4,958 of 4,978 hybrid still and turning, 0 projection-write faults, the eyes alternating, the near render's own
+  projection (`a=1.087 b=-10.87` against the full eye's `0.999 -9.99`), 2.7 million instances culled from the near renders,
+  every near render starting black. The union window renders 3,072 wide and submits each eye's 2,325 (`L 0+2325 R 747+2325`).
+  So the [verify] items 1 (ME3's FViewInfo offsets) and 10 hold for ME3; item 2 (Umbra on a clipped frustum) is answered by the
+  second render's 0.90 ms on the GPU.
+- **Pictures**: the still pair agrees (a straight-ahead dish at 66% across the left eye and 34% across the right, where the
+  asymmetric frusta put it), the gun and the arms' arcs in both eyes. One seam: in the turning snapshot the warped eye's outer
+  27 columns (about 1.4 degrees at the lens's edge) come from history, not this frame's full eye; the still snapshots and the
+  full eye have none. **[verify]** whether ME2 shows the same under the same turn before calling it ME3's.
+- **What it says**: on this bed the Hybrid turns ME3's Dagger fight from 13.6% missed frames into none: the render thread's
+  work falls 1.7 ms at the median and 3.5 ms at p90, the draws by a quarter. One round each; the owner's real headset is the
+  next measure (notes/headset-checklist.md). Off by default; a default needs the owner's yes.
+
 ## Summary
 
 **What exists:**
