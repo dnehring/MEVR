@@ -149,6 +149,7 @@ constexpr std::size_t kGpuPoints = fp::kGpuPoints.size();
 struct GpuSlot {
     ComPtr<ID3D11Query> disjoint;
     std::array<ComPtr<ID3D11Query>, kGpuPoints> stamps;
+    std::array<ComPtr<ID3D11Query>, fp::kStageStamps> stageStamps;   // GpuStage's, the first stageCount of the frame's
     std::array<bool, kGpuPoints> issued{};
     std::size_t frame = SIZE_MAX;
     bool inFlight = false;
@@ -192,6 +193,9 @@ bool MakeQueries(ID3D11DeviceContext* context) {
     for (GpuSlot& slot : gSlots) {
         ok = ok && SUCCEEDED(device->CreateQuery(&disjoint, slot.disjoint.ReleaseAndGetAddressOf()));
         for (auto& q : slot.stamps) {
+            ok = ok && SUCCEEDED(device->CreateQuery(&stamp, q.ReleaseAndGetAddressOf()));
+        }
+        for (auto& q : slot.stageStamps) {
             ok = ok && SUCCEEDED(device->CreateQuery(&stamp, q.ReleaseAndGetAddressOf()));
         }
     }
@@ -279,10 +283,18 @@ bool Collect(GpuSlot& slot) {
             return false;
         }
     }
+    std::size_t const stages = slot.frame < gCapture.frames.size() ? gCapture.frames[slot.frame].stageCount : 0;
+    std::array<std::uint64_t, fp::kStageStamps> stageTicks{};
+    for (std::size_t i = 0; i < stages && i < fp::kStageStamps; ++i) {
+        if (gContext->GetData(slot.stageStamps[i].Get(), &stageTicks[i], sizeof(UINT64), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) {
+            return false;
+        }
+    }
     slot.inFlight = false;
     if (slot.frame < gCapture.frames.size()) {
         fp::Frame& frame = gCapture.frames[slot.frame];
         frame.gpu = ticks;
+        frame.stageGpu = stageTicks;
         frame.gpuValid = !dj.Disjoint && dj.Frequency != 0;
         auto const end = static_cast<std::size_t>(fp::GpuIndex(fp::kEndFrameBegin));
         if (frame.gpuValid && slot.issued.front() && slot.issued[end] && ticks[end] >= ticks.front()) {
@@ -788,6 +800,24 @@ void SeamPresentEnd(ID3D11DeviceContext* context) {
 
 void SeamFirstEyeCaptured(ID3D11DeviceContext* context) {
     Mark(fp::kPass0, context);
+}
+
+void GpuStage(int stage, int render, bool end) {
+    if (!gRunning.load(std::memory_order_relaxed) || stage < 0 || stage >= fp::kStageCount) {
+        return;
+    }
+    std::lock_guard lock(gRenderMutex);
+    // The frame's own thread and slot only: a scene render on another thread or between frames is not this frame's.
+    if (GetCurrentThreadId() != gRenderThread.load(std::memory_order_relaxed) || gSlot < 0 || gContext == nullptr) {
+        return;
+    }
+    if (gFrame.stageCount >= fp::kStageStamps) {
+        if (gFrame.stagesDropped < 255) ++gFrame.stagesDropped;
+        return;
+    }
+    std::uint8_t const i = gFrame.stageCount++;
+    gContext->End(gSlots[gSlot].stageStamps[i].Get());
+    gFrame.stages[i] = {static_cast<std::uint8_t>(stage), static_cast<std::uint8_t>(std::clamp(render, 0, fp::kStageRenders - 1)), end};
 }
 
 GpuTiming LatestGpuTiming() {

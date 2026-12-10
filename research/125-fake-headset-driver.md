@@ -771,6 +771,46 @@ driver measured 5.0 ms each 10 s), this worktree's development build at fdde7cf3
   reads. Whether it is still late needs the real PS VR2 at today's defaults (the 7e stretch: `prep.ps1 -RealHeadset`, nobody
   wearing it) or the owner's play with fpsVR (notes/headset-checklist.md B4).
 
+## 7j. ME2's GPU time by stage at the owner's size (2026-12-09)
+
+The owner: what is left to squeeze. ME2's fight at 5232 x 2944 an eye is the GPU's (7h: the GPU 8.0 ms median, 11.6 p90 in
+Freedom's Progress), and the probe timed the GPU only at a frame's ends. **The tool**: the frame probe now takes a GPU
+timestamp at each stage of every scene render (`vr::frame_probe::GpuStage`, `perf::GpuStage`, from the render levers' pass
+hooks; columns `gst_<stage>_r<render>` in `-frames.csv`, the "GPU stages" table of `tools/perf-probe.py`). On ME2 four of
+those hooks are sharePass's, which stands down there, so they install only with `[Performance] gpuStageHooks = 1` read at
+attach (a development switch, off for players; with sharePass down they only time their pass). What each stage draws is
+research/22's and research/32's (LE1's functions; ME2's matched instruction for instruction, `tools/ghidra/symbols-le2.csv`):
+the hooks' "DPG pass" is the lights and their "DPG lights" the translucency.
+
+Session `20261209-221136-973-LE2-gpu-stages`: the owner's Freedom's Progress fight autosave (god on), the fake PS VR2 at no
+GPU hold, this worktree's development build, `[Performance] gpuStageHooks = 1`, the 10 s head turn, two rounds of 15 s per
+setting; Hybrid stereo (`[Stereo] alternateFrameWarp = 5`, the owner's setting) in one launch, two full eyes (0) in a second
+(the warp reads its setting once). DLSS off, as the owner plays ME2. Medians in ms, the two rounds:
+
+| | two eyes, each | Hybrid: the full eye | Hybrid: the near render |
+|---|---|---|---|
+| whole scene render | 3.60-3.87 | 3.84-3.88 | 2.00-2.09 |
+| opaque base pass | 0.51-0.53 | 0.50 | 0.22 |
+| lights | 0.68-0.79 | 0.73 | 0.00-0.01 |
+| translucency | 1.27-1.49 | 1.30-1.48 | 0.93-0.96 |
+| post-process (the finish) | 0.77-0.96 | 0.76-0.77 | 0.60-0.61 |
+| occlusion queries, foreground, the rest | about 0.2 | about 0.3 | about 0.2 |
+| **the frame's GPU work** (p90) | **8.08-8.20 (9.79-10.16)** | **7.15-7.18 (9.26-9.44)** | |
+
+- **Translucency is an eye's largest stage** (35-40%), then the post-process chain (about a quarter), the lights, the base
+  pass. At this size the GPU's frame is the two eye renders and little else (0.3 ms outside them with two eyes; Hybrid's warp
+  adds about 0.85 ms: copies and quads 1.10 against 0.27).
+- **Hybrid saves 1.0 ms of the frame's 8.1 (0.7-0.9 at p90).** Its near render culls the world beyond 125 UU, so its base pass
+  and lights almost vanish, but it still pays **0.95 ms of translucency and 0.6 ms of post-process** over the whole view:
+  three quarters of its cost. The near render's translucency draws every effect in view, near or far (the near culling is
+  Umbra's instances; particles and other dynamic primitives are not among them [verify]).
+- **The levers this names**, largest first, none built: (1) in Hybrid's near render, only the effects within its range: most
+  of 0.95 ms, and the same split the see-through effects fix needs (the owner's ammo glow lying flat: section 7k); (2) the
+  near render's post-process (0.6 ms), whose image Hybrid needs only within the range; (3) each full eye's post-process
+  (0.8-0.96 ms) and translucency (1.3-1.5 ms) at 5232 x 2944: settings with a picture cost (bloom, depth of field, effect
+  resolution), the owner's call after an A/B.
+- 64 stamps a frame ran out in 15% of frames (their second render missing from the medians); 128 since.
+
 ## 8. Not in this plan
 
 - Our own OpenXR runtime: full control of timing, but then the thing under test is our model of SteamVR, not SteamVR.

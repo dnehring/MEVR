@@ -33,7 +33,13 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   hidden answers, the engine's own reads, held visibility's marks, new and refused instances, and the draws inside scene render
   0, 1 and any other; `core/vr/FrameProbe` `OcclusionCounter`, `render_levers::ProbeCounters`; research/125 7h), and
   `tools/perf-spike-stacks.py --first-draws N [--max-marks M]` splits the stacks by the first half's draws instead of the
-  render work. Its "poses -> submit, wall" row is what fpsVR / SteamVR call the CPU frametime
+  render work. Since 2026-12-09 (research/125 7j) each frame row also carries **the GPU time of each scene render's stages**
+  (`gst_<stage>_r<render>`: the whole render, the opaque base pass, the engine's occlusion queries, the lights, the
+  translucency, the foreground pass, the post-process finish, sharePass 5's second-eye replay; render 0 and 1 the frame's
+  first and second, 2 a capture's), from GPU timestamps the render levers' pass hooks take while a capture runs
+  (`vr::frame_probe::GpuStage`, `perf::GpuStage`); `tools/perf-probe.py` prints them as "GPU stages". Where sharePass stands
+  down (ME2, ME3) only the foreground and finish hooks exist unless `[Performance] gpuStageHooks = 1` is in the file at the
+  game's start (a development switch, off for players: the other four as timing-only hooks). Its "poses -> submit, wall" row is what fpsVR / SteamVR call the CPU frametime
   (xrWaitFrame's return to xrEndFrame, wall time: holds and idles count; research/35 attempt 41); `tools/fpsvr-session.py`
   reads fpsVR's own per-session records (`%LOCALAPPDATA%psVR`) of what the player's headset sessions showed. Seams: `MevrBridge::PerfPresentScope` / `PerfPass0Captured` /
   `g_perfDraws` and the wrapped `xrWaitFrame` / `xrBeginFrame` / `xrEndFrame`. `tools/perf-monitor.ps1`

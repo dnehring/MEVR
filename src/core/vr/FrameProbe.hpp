@@ -74,7 +74,36 @@ char const* OcclusionCounterName(int counter);
 inline constexpr std::array<int, 3> kOcclusionPoints{kStart, kPass0, kPresent};
 int OcclusionIndex(int point);
 
+// GPU time by stage of the scene render (research/125 section 7j): while a capture runs, the render levers' pass hooks take a
+// GPU timestamp as each stage begins and ends, labelled with the stage, which scene render of the frame it belongs to and the
+// edge. Durations are inclusive (a stage called inside another counts in both) and summed over a stage's calls in that render.
+// The names are the render levers' hooks'; what each draws is research/22's and research/32's (LE1's functions, ME2's matched
+// instruction for instruction: tools/ghidra/symbols-le2.csv).
+enum GpuStage : int {
+    kStageRender = 0,    // the whole scene render (FSceneRenderer::Render; on sharePass 5 the second eye's replay inside it)
+    kStageUmbraBase,     // RenderUmbraBasePass: the world's opaque base pass (the render levers' "prepass")
+    kStageBeforeLights,  // the before-lights pass: the engine's own occlusion queries
+    kStageDpgPass,       // a depth priority group's "pass": its lights
+    kStageDpgLights,     // a depth priority group's "lights": its translucency
+    kStageForeground,    // the foreground pass
+    kStageFinish,        // the scene render's finish: the post-process chain (the engine's own, without the replay after it)
+    kStageSecondEye,     // sharePass 5: the second eye's replay, after the finish
+    kStageCount
+};
+char const* GpuStageName(int stage);
+inline constexpr int kStageRenders = 3;           // the frame's first scene render, its second, any other (a capture's)
+inline constexpr std::size_t kStageStamps = 128;  // per frame (64 ran out in 15% of ME2's frames); later ones dropped, counted
+struct StageStamp {
+    std::uint8_t stage = 0;
+    std::uint8_t render = 0;
+    bool end = false;
+};
+
 struct Frame {
+    std::array<StageStamp, kStageStamps> stages{};      // the GPU stage stamps in the order issued (stageCount of them)
+    std::array<std::uint64_t, kStageStamps> stageGpu{};  // their GPU ticks, once collected
+    std::uint8_t stageCount = 0;
+    std::uint8_t stagesDropped = 0;
     std::array<std::array<std::uint32_t, kOcclusionCounterCount>, kOcclusionPoints.size()> occlusion{};
     bool occlusionValid = false;                       // the render levers answered (a host without them: no columns' values)
     std::array<std::int64_t, kPointCount> qpc{};       // QueryPerformanceCounter; 0: not reached
@@ -91,6 +120,11 @@ struct Frame {
     std::uint32_t renderThread = 0, previousRenderThread = 0;
     bool cpuValid = true;              // false across a thread handoff: cycle counters are unrelated
 };
+
+// A frame's GPU ms per render and stage: each end pairs with the latest open begin of its stage and render (a stamp without
+// its pair adds nothing); -1 where no pair closed. Needs frame.gpuValid and the GPU's tick rate.
+using StageMs = std::array<std::array<double, kStageCount>, kStageRenders>;
+StageMs StageDurations(Frame const& frame, double gpuFrequency);
 
 // A nonblocking instrumentation lease. Concurrent/nested Presents keep running, but are not sampled
 // into the same row. It never serializes the game or holds a mutex across an XR/runtime call.
@@ -161,7 +195,8 @@ double GpuMs(Clocks const& clocks, std::uint64_t ticks, std::int64_t qpc);
 
 // CSV, one line per frame: index; per point t_<name> (ms since the capture began), busy_<name> (the
 // render thread's busy ms since the frame's start) and draws_<name> (since the frame's start), empty for
-// points not reached; gpu_<name> (ms, CPU clock) for the GPU points; then the frame's extras. Lines end
+// points not reached; gpu_<name> (ms, CPU clock) for the GPU points; then the frame's extras, the occlusion
+// counters, and per render and stage gst_<stage>_r<render> (GPU ms, empty: none) and gst_dropped. Lines end
 // in "\n".
 std::string FrameCsvHeader();
 std::string FrameCsvRow(std::size_t index, Frame const& frame, Clocks const& clocks);

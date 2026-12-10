@@ -171,6 +171,45 @@ def frame_metrics(r):
     return m
 
 
+# The hooks' names and what each draws (research/22, research/32; ME2's matched to LE1's: tools/ghidra/symbols-le2.csv).
+STAGES = (('render', 'whole scene render'), ('umbra_base', '  opaque base pass'),
+          ('before_lights', '  occlusion queries (before-lights)'), ('dpg_pass', '  lights (the DPG passes)'),
+          ('dpg_lights', '  translucency (the DPG "lights")'), ('foreground', '  foreground pass'),
+          ('finish', '  post-process (the finish)'), ('second_eye', '  second eye (sharePass 5 replay)'))
+RENDERS = ('first scene render', 'second scene render', 'captures and other scene renders')
+
+
+def print_stages(chosen, metrics):
+    """research/125 7j: each scene render's GPU stages from the render levers' pass hooks (gst_<stage>_r<render>).
+
+    Spans are inclusive: a stage the engine calls inside another counts in both, and a capture renders inside the first
+    eye's render (research/47), so its render counts in the first render's too. With the GPU the limit, each span is that
+    stage's work; with the GPU waiting on the CPU, idle time inside the stage counts too."""
+    rows = [(r, m) for r, m in zip(chosen, metrics)
+            if any(r.get(f'gst_render_r{i}') is not None for i in range(len(RENDERS)))]
+    if not rows:
+        return
+    print(f'\n  {"GPU stages (ms, inclusive)":<34} {"median":>7} {"p90":>7} {"max":>7}')
+    for i, title in enumerate(RENDERS):
+        have = [r for r, _ in rows if r.get(f'gst_render_r{i}') is not None]
+        if not have:
+            continue
+        print(f'  {title} ({len(have)} of {len(rows)} frames)')
+        for key, label in STAGES:
+            line(label, [r.get(f'gst_{key}_r{i}') for r in have])
+        parts = [sum(r.get(f'gst_{k}_r{i}') or 0.0 for k, _ in STAGES[1:]) for r in have]
+        line('  the render outside these', [r[f'gst_render_r{i}'] - p for r, p in zip(have, parts)],
+             'InitViews\' GPU share, clears, resolves... (negative: nesting)')
+    outside = []
+    for r, m in rows:
+        if m.get('gpu_work') is not None:
+            outside.append(m['gpu_work'] - (r.get('gst_render_r0') or 0.0) - (r.get('gst_render_r1') or 0.0))
+    line('frame GPU work outside the eye renders', outside, 'UI, Halcyon\'s copies, DLSS, our quads')
+    dropped = [r.get('gst_dropped') or 0 for r, _ in rows]
+    if any(dropped):
+        print(f'  ({sum(1 for d in dropped if d)} frames ran out of stage stamps: their later stages are missing)')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('path', nargs='?')
@@ -334,6 +373,7 @@ def main():
         line('span: copies and quads', get('gpu_present_end_frame_begin'), 'after xrBeginFrame')
         line('span: whole frame', get('gpu_work'), 'its work, at most')
         line('held after xrEndFrame', get('gpu_held'), 'the runtime\'s sync (or the mirror)')
+        print_stages(chosen, metrics)
 
     print(f'\n  {"game thread (ms)":<34} {"median":>7} {"p90":>7} {"max":>7}')
     begins = [t['t_begin'] for t in ticks if t.get('t_begin') is not None]

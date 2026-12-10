@@ -49,6 +49,10 @@ bool PresentSeamSeen();
 void SeamFirstEyeCaptured(ID3D11DeviceContext* context);
 // The sequels' draw counter (LE1's is Halcyon's g_perfDraws): from the renderer's D3D draw hooks, any draw call.
 void NoteDraws(std::uint32_t count = 1) noexcept;
+// A stage of a scene render begins or ends (vr::frame_probe::GpuStage; plugin/RenderLevers' pass hooks): a GPU timestamp on
+// the measured context while a capture runs (`render`: 0 the frame's first scene render, 1 its second, 2 any other). Idle,
+// one atomic load. Render thread.
+void GpuStage(int stage, int render, bool end);
 
 // Two marks around a scope.
 class ScopedMarks {

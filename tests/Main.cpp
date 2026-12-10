@@ -3370,21 +3370,51 @@ void TestFrameProbe() {
     frame.pass0Marks = 1;
     std::string const header = FrameCsvHeader();
     std::string const row = FrameCsvRow(7, frame, clocks);
+    std::string const noStages = std::string(kStageRenders * kStageCount, ',') + ",0\n";   // the GPU stages: none
     CHECK(header.starts_with("frame,t_start,busy_start,draws_start,t_pass0,") &&
           header.find("render_thread,previous_render_thread,cpu_valid,occ_umbra_reads_pass0,") != std::string::npos &&
-          header.ends_with(",occ_other_render_draws_present\n"));
+          header.find(",occ_other_render_draws_present,gst_render_r0,gst_umbra_base_r0,") != std::string::npos &&
+          header.ends_with(",gst_second_eye_r2,gst_dropped\n"));
     CHECK(std::count(header.begin(), header.end(), ',') == std::count(row.begin(), row.end(), ','));
     CHECK(row.starts_with("7,10.0000,0.0000,0,,,,18.0000,1.0000,32,"));
     CHECK(row.find(",10.5000,") != std::string::npos);  // the GPU start, on the CPU's clock
-    CHECK(row.ends_with(",1,1,1,11.1111,0.5000,3,1,0,0,1" + std::string(2 * kOcclusionCounterCount, ',') + "\n"));
+    CHECK(row.ends_with(",1,1,1,11.1111,0.5000,3,1,0,0,1" + std::string(2 * kOcclusionCounterCount, ',') + noStages));
     // The occlusion counters: deltas from the frame's start (across the wrap), empty at a point the frame never reached.
     frame.occlusionValid = true;
     frame.occlusion[0][kUmbraReads] = 0xFFFFFFFFu;
     frame.occlusion[OcclusionIndex(kPresent)][kUmbraReads] = 4;
     frame.occlusion[OcclusionIndex(kPresent)][kHeldRefused] = 9;
     std::string const counted = FrameCsvRow(7, frame, clocks);
-    CHECK(counted.ends_with(",1" + std::string(kOcclusionCounterCount, ',') + ",5,0,0,0,0,0,0,9,0,0,0\n"));
+    CHECK(counted.ends_with(",1" + std::string(kOcclusionCounterCount, ',') + ",5,0,0,0,0,0,0,9,0,0,0" + noStages));
     CHECK(std::count(header.begin(), header.end(), ',') == std::count(counted.begin(), counted.end(), ','));
+    // The GPU stages (research/125 7j): ends pair with their open begins per stage and render, repeats add up, a nested
+    // stage counts inside its parent too, an end without a begin and a begin without an end add nothing.
+    CHECK(std::string(GpuStageName(kStageRender)) == "render" && std::string(GpuStageName(kStageSecondEye)) == "second_eye" &&
+          std::string(GpuStageName(kStageCount)) == "?");
+    auto stamp = [&frame](int stage, int render, bool end, std::uint64_t ticks) {
+        frame.stages[frame.stageCount] = {static_cast<std::uint8_t>(stage), static_cast<std::uint8_t>(render), end};
+        frame.stageGpu[frame.stageCount++] = ticks;
+    };
+    stamp(kStageFinish, 0, true, 900'000);         // the capture began inside a finish: nothing
+    stamp(kStageRender, 0, false, 1'000'000);
+    stamp(kStageDpgPass, 0, false, 1'100'000);
+    stamp(kStageDpgPass, 0, true, 1'600'000);      // 0.5 ms
+    stamp(kStageDpgPass, 0, false, 1'700'000);
+    stamp(kStageDpgPass, 0, true, 1'800'000);      // + 0.1 ms
+    stamp(kStageRender, 2, false, 2'000'000);      // a capture inside the first render
+    stamp(kStageRender, 2, true, 2'250'000);       // 0.25 ms
+    stamp(kStageSecondEye, 0, false, 2'500'000);   // never ends: nothing
+    stamp(kStageRender, 0, true, 3'000'000);       // 2 ms, the capture and the passes included
+    frame.stagesDropped = 2;
+    StageMs const stages = StageDurations(frame, clocks.gpuFrequency);
+    CHECK(NearD(stages[0][kStageRender], 2.0) && NearD(stages[0][kStageDpgPass], 0.6) && NearD(stages[2][kStageRender], 0.25));
+    CHECK(stages[0][kStageFinish] < 0.0 && stages[0][kStageSecondEye] < 0.0 && stages[1][kStageRender] < 0.0);
+    CHECK(StageDurations(frame, 0.0)[0][kStageRender] < 0.0);
+    std::string const staged = FrameCsvRow(7, frame, clocks);
+    CHECK(staged.ends_with(",2.0000,,,0.6000,,,,," + std::string(kStageCount, ',') + "0.2500" + std::string(kStageCount, ',') + "2\n"));
+    CHECK(std::count(header.begin(), header.end(), ',') == std::count(staged.begin(), staged.end(), ','));
+    frame.stageCount = 0;
+    frame.stagesDropped = 0;
     frame.occlusionValid = false;
     frame.gpuValid = false;
     CHECK(FrameCsvRow(7, frame, clocks).find(",10.5000,") == std::string::npos);
@@ -3395,7 +3425,7 @@ void TestFrameProbe() {
     frame.cycles[kPresent] = 1;
     std::string const boundary = FrameCsvRow(7, frame, clocks);
     CHECK(boundary.starts_with("7,10.0000,,0,,,,18.0000,,32,"));
-    CHECK(boundary.ends_with(",200,100,0" + std::string(2 * kOcclusionCounterCount, ',') + "\n"));
+    CHECK(boundary.ends_with(",200,100,0" + std::string(2 * kOcclusionCounterCount, ',') + noStages));
     CHECK(std::count(header.begin(), header.end(), ',') == std::count(boundary.begin(), boundary.end(), ','));
     PresentOwnership ownership;
     CHECK(!ownership.TryEnter(0));

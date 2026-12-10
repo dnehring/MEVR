@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/vr/FrameProbe.hpp"
 
+#include <algorithm>
 #include <format>
 
 namespace mevr::vr::frame_probe {
@@ -55,6 +56,51 @@ int OcclusionIndex(int point) {
     return -1;
 }
 
+char const* GpuStageName(int stage) {
+    constexpr char const* kStage[kStageCount] = {"render", "umbra_base", "before_lights", "dpg_pass", "dpg_lights", "foreground",
+                                                 "finish", "second_eye"};
+    return stage >= 0 && stage < kStageCount ? kStage[stage] : "?";
+}
+
+StageMs StageDurations(Frame const& frame, double gpuFrequency) {
+    StageMs out{};
+    for (auto& render : out) render.fill(-1.0);
+    if (!frame.gpuValid || gpuFrequency <= 0.0) {
+        return out;
+    }
+    constexpr int kDepth = 8;   // open begins per stage and render (deeper nesting is dropped)
+    std::array<std::array<std::array<int, kDepth>, kStageCount>, kStageRenders> open{};
+    std::array<std::array<int, kStageCount>, kStageRenders> depth{};
+    std::size_t const count = std::min<std::size_t>(frame.stageCount, kStageStamps);
+    for (std::size_t i = 0; i < count; ++i) {
+        StageStamp const s = frame.stages[i];
+        if (s.stage >= kStageCount || s.render >= kStageRenders) {
+            continue;
+        }
+        int& d = depth[s.render][s.stage];
+        if (!s.end) {
+            if (d < kDepth) open[s.render][s.stage][d] = static_cast<int>(i);
+            ++d;
+            continue;
+        }
+        if (d == 0) {
+            continue;   // an end without its begin (the capture began inside the stage)
+        }
+        --d;
+        if (d >= kDepth) {
+            continue;
+        }
+        std::uint64_t const from = frame.stageGpu[static_cast<std::size_t>(open[s.render][s.stage][d])];
+        std::uint64_t const to = frame.stageGpu[i];
+        if (from == 0 || to < from) {
+            continue;
+        }
+        double& ms = out[s.render][s.stage];
+        ms = (ms < 0.0 ? 0.0 : ms) + static_cast<double>(to - from) * 1000.0 / gpuFrequency;
+    }
+    return out;
+}
+
 double GpuOffsetAt(Clocks const& clocks, std::int64_t qpc) {
     ClockSync const& a = clocks.syncBegin;
     ClockSync const& b = clocks.syncEnd;
@@ -88,7 +134,13 @@ std::string FrameCsvHeader() {
             out += std::format(",occ_{}_{}", OcclusionCounterName(c), kNames[kOcclusionPoints[i]]);
         }
     }
-    out += '\n';
+    // Appended: the GPU stages of each scene render (research/125 7j).
+    for (int r = 0; r < kStageRenders; ++r) {
+        for (int s = 0; s < kStageCount; ++s) {
+            out += std::format(",gst_{}_r{}", GpuStageName(s), r);
+        }
+    }
+    out += ",gst_dropped\n";
     return out;
 }
 
@@ -123,7 +175,14 @@ std::string FrameCsvRow(std::size_t index, Frame const& frame, Clocks const& clo
             if (reached) out += std::to_string(frame.occlusion[i][c] - frame.occlusion[0][c]);
         }
     }
-    out += '\n';
+    StageMs const stages = StageDurations(frame, clocks.gpuFrequency);
+    for (int r = 0; r < kStageRenders; ++r) {
+        for (int s = 0; s < kStageCount; ++s) {
+            out += ',';
+            if (stages[r][s] >= 0.0) out += Ms(stages[r][s]);
+        }
+    }
+    out += std::format(",{}\n", frame.stagesDropped);
     return out;
 }
 

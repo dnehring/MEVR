@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/DevChannels.hpp"
 #include "core/vr/SettingsFile.hpp"
+#include "plugin/PerfProbe.hpp"   // the GPU stages (research/125 7j)
 #include "plugin/RenderLevers.hpp"
 #include "plugin/RenderLeversSeams.hpp"
 #include "plugin/RenderLeversTable.hpp"
@@ -1293,6 +1294,22 @@ bool ShareOrKeep(std::uint8_t* renderer, int mode, bool diff) {
 thread_local int t_captureDepth = 0;
 thread_local void* t_captureRenderer = nullptr;
 thread_local std::uint32_t t_captureDraws = 0;    // MevrBridge::g_perfDraws spent inside captures, this eye render
+
+// research/125 7j: the frame probe's GPU stages around the scene render and its pass hooks (nothing while no capture runs):
+// 0 the frame's first scene render, 1 its second, 2 a capture's or any other.
+int StageRender() {
+    return t_captureDepth > 0 || t_renderIndex < 0 || t_renderIndex > 1 ? 2 : t_renderIndex;
+}
+class GpuStageScope {
+public:
+    explicit GpuStageScope(int stage) : stage_(stage), render_(StageRender()) { perf::GpuStage(stage_, render_, false); }
+    ~GpuStageScope() { perf::GpuStage(stage_, render_, true); }
+    GpuStageScope(GpuStageScope const&) = delete;
+    GpuStageScope& operator=(GpuStageScope const&) = delete;
+
+private:
+    int stage_, render_;
+};
 void NoteCaptureRenderer(void* renderer) {
     if (t_captureDepth > 0) {
         t_captureRenderer = renderer;
@@ -1414,6 +1431,7 @@ tFinish* gFinishOrig = nullptr;
 
 void PrepassHook(void* renderer) {
     if (t_skipPasses) { gMode3PassesSkipped.fetch_add(1, std::memory_order_relaxed); return; }
+    GpuStageScope const stage(vr::frame_probe::kStageUmbraBase);
     gPrepassOrig(renderer);
 }
 void BeforeLightsHook(void* renderer) {
@@ -1425,7 +1443,10 @@ void BeforeLightsHook(void* renderer) {
         ++gWedgeFrame;
     }
     draw_replay::ScissorExempt(true);    // the engine's own occlusion boxes: the whole window (research/37)
-    gBeforeLightsOrig(renderer);
+    {
+        GpuStageScope const stage(vr::frame_probe::kStageBeforeLights);
+        gBeforeLightsOrig(renderer);
+    }
     draw_replay::ScissorExempt(false);
     if (wedge) {
         WedgeEnd();
@@ -1434,17 +1455,20 @@ void BeforeLightsHook(void* renderer) {
 void DpgPassHook(void* renderer, int dpg, std::uint32_t* dirty) {
     NoteCaptureRenderer(renderer);
     if (t_skipPasses) { return; }
+    GpuStageScope const stage(vr::frame_probe::kStageDpgPass);
     gDpgPassOrig(renderer, dpg, dirty);
 }
 void DpgLightsHook(void* renderer, int dpg, int translucency, std::uint32_t* dirty, int flag) {
     NoteCaptureRenderer(renderer);
     if (t_skipPasses) { return; }
+    GpuStageScope const stage(vr::frame_probe::kStageDpgLights);
     gDpgLightsOrig(renderer, dpg, translucency, dirty, flag);
 }
 void TellForeground();   // research/78, below
 std::uint64_t ForegroundHook(void* renderer, int dpg, int* out, std::uint32_t* dirty, int flag) {
     NoteCaptureRenderer(renderer);
     if (t_skipPasses) { if (out != nullptr) *out = 0; return 0; }
+    GpuStageScope const stage(vr::frame_probe::kStageForeground);
     if (t_renderIndex == 0 && t_captureDepth == 0) {
         TellForeground();   // research/78 run 3: the world's depth is whole here, before the foreground clears it
     }
@@ -1485,15 +1509,22 @@ void TellRenderEnd(void* renderer) {
 void FinishHook(void* renderer, int translucency, std::uint32_t dirty) {
     if (t_captureDepth > 0) {   // never the eye's finish: the eye's one-Draw flags were cleared for the capture
         NoteCaptureRenderer(renderer);
-        gFinishOrig(renderer, translucency, dirty);
+        {
+            GpuStageScope const stage(vr::frame_probe::kStageFinish);
+            gFinishOrig(renderer, translucency, dirty);
+        }
         CaptureFinished(renderer);
         return;
     }
     if (t_skipPasses) {
+        GpuStageScope const stage(vr::frame_probe::kStageSecondEye);
         ReplaySecondEyeInFinish(static_cast<std::uint8_t*>(renderer));
         return;
     }
-    gFinishOrig(renderer, translucency, dirty);
+    {
+        GpuStageScope const stage(vr::frame_probe::kStageFinish);
+        gFinishOrig(renderer, translucency, dirty);
+    }
     if (gDepthTapsHooked && t_renderIndex >= 0 && DepthTapFor(renderer)) {
         TellRenderEnd(renderer);   // research/80: the eye render's depth at its end, and its projection
     }
@@ -1507,6 +1538,7 @@ void FinishHook(void* renderer, int translucency, std::uint32_t dirty) {
         t_oneDrawCheck = false;
         OneDrawCheckGuarded(static_cast<std::uint8_t*>(renderer), recorded);
     } else if (recorded) {
+        GpuStageScope const stage(vr::frame_probe::kStageSecondEye);
         OneDrawSecondEyeGuarded(static_cast<std::uint8_t*>(renderer));
     }
 }
@@ -2070,7 +2102,10 @@ void SceneRenderHook(void* renderer) {
         t_renderIndex = -1;
         t_eyeRenderer = nullptr;
         t_heldEye = nullptr;
-        gSceneRenderOrig(renderer);
+        {
+            GpuStageScope const stage(vr::frame_probe::kStageRender);   // render 2: no eye index
+            gSceneRenderOrig(renderer);
+        }
         t_renderIndex = outerCapture;
         t_eyeRenderer = outerEyeRenderer;
         t_heldEye = outerHeld;
@@ -2109,6 +2144,8 @@ void SceneRenderHook(void* renderer) {
     }
     LARGE_INTEGER begin{}, end{};
     QueryPerformanceCounter(&begin);
+    int const stageRender = StageRender();   // research/125 7j: the whole render's GPU span, this eye's slot
+    perf::GpuStage(vr::frame_probe::kStageRender, stageRender, false);
     bool handled = false;
     int mode = gSharePass.load(std::memory_order_relaxed);
     bool const diff = draw_replay::DiffPending() && draw_replay::Attached();
@@ -2243,6 +2280,7 @@ void SceneRenderHook(void* renderer) {
     if (params != nullptr) {
         *params = paramsBefore;
     }
+    perf::GpuStage(vr::frame_probe::kStageRender, stageRender, true);
     QueryPerformanceCounter(&end);
     EndEyeHistory(eyeHistory);
     if (index == 0 && gFlushFirstEye.load(std::memory_order_relaxed) != 0) {
@@ -3242,6 +3280,25 @@ bool Install(hook::Context& init) {
         } else {
             log::Warn("render levers: the depth layer's taps failed to hook on {}: no per-eye depth", kGameName);
         }
+    }
+    // research/125 7j: the frame probe's GPU stages need the other four pass hooks where sharePass stands down. Only with
+    // [Performance] gpuStageHooks = 1, read here at attach (a development measurement, never a player's default): with
+    // sharePass down they only time their pass (no pass is skipped, no wedge, no recorder to exempt from the scissor).
+    if (!gSharePassReady && haveRender &&
+        vr::settings_file::Int(L"Performance", L"gpuStageHooks", 0, mevr::host::SettingsPath().c_str()) != 0 &&
+        LeverReady("the GPU stage hooks", {{row::kPrepassViews, kPrepassViewsRva}, {row::kBeforeLights, kBeforeLightsRva},
+            {row::kDpgPass, kDpgPassRva}, {row::kDpgLights, kDpgLightsRva}}, kLayout.sceneRendererVerified)) {
+        auto* const prepass = init.ResolveTyped<tPassVoid>(kPrepassViewsRva);
+        auto* const beforeLights = init.ResolveTyped<tPassVoid>(kBeforeLightsRva);
+        auto* const dpgPass = init.ResolveTyped<tDpgPass>(kDpgPassRva);
+        auto* const dpgLights = init.ResolveTyped<tDpgLights>(kDpgLightsRva);
+        bool const hooked = prepass != nullptr && beforeLights != nullptr && dpgPass != nullptr && dpgLights != nullptr &&
+            hook::Install(init, "RenderUmbraBasePass", prepass, &PrepassHook, gPrepassOrig) &&
+            hook::Install(init, "before-lights pass", beforeLights, &BeforeLightsHook, gBeforeLightsOrig) &&
+            hook::Install(init, "DPG pass", dpgPass, &DpgPassHook, gDpgPassOrig) &&
+            hook::Install(init, "DPG lights", dpgLights, &DpgLightsHook, gDpgLightsOrig);
+        log::Info("render levers: the GPU stage hooks {} on {} ([Performance] gpuStageHooks = 1; research/125 7j)",
+            hooked ? "are installed" : "failed", kGameName);
     }
     // Scene captures (research/47). Without these a capture's post-process final overwrites the backbuffer as in the stock
     // engine, and takes an eye: a capture is only ever spawned by our own cockpit probe and scope capture, so warn and go on.
