@@ -7,8 +7,8 @@ where you may anticipate failure points to better assist in future debugging."
 **Status.** Steps 1, 2 and 4 done the same day (section 9): the extra work is the Illusive Man's office floor reflection,
 loaded 332 m from the fight and rendering at 60 a second; `game/CaptureHold` (`[Performance] captureHoldM`) switches it off
 from far away and takes the fight's late frames from 64 to 0-2 a 12 s capture with no change to the picture. On by default
-on ME2 at 100 m (the owner's yes, 2026-12-09); off on ME1 and ME3 until measured, with the census of every planar reflection
-in the three games in section 9. Section 1 is what the evidence said before the runs (it corrects 7h's
+on ME2 and ME3 at 100 m (the owner's yes, 2026-12-09; ME3's prologue has the same problem, late frames 150 -> 1); off on ME1,
+where it runs but finds nothing to take. The census of every planar reflection in the three games is in section 9. Section 1 is what the evidence said before the runs (it corrects 7h's
 first reading); sections 2-6 are the steps in order, each with what it proves and what to do when it does not; section 7
 lists the failure points in one table, by symptom, for whoever debugs this later.
 
@@ -268,15 +268,17 @@ take at this place, and its default stays 0.
   difference 2.6-3.0 of 255), on against on in 0.001-0.012% (2.6-2.9): the same noise. The hearing room's floor is not seen
   from where the save stands Shepard.
 
-ME3's default stays 0 until the owner's yes (a per-game lever default is the owner's call); the numbers are the case for 100.
+ME3's default: 100 m since the owner's yes the same day, as ME2's.
 Leviathan's dark room and the Normandy's reflections were not live where their maps open, so they are not measured; the
 hold only acts on them past 100 m, and they are rooms of their own.
 
 **What is left.**
-- The way back: the hold is released within 80% of the distance. When ME2 moves the player into the office for the
-  Illusive Man's call (a level change in the same persistent world, F7), the capture is switched on at the next check (0.25
-  s) and renders in that frame; a first frame of the office floor with the last picture it drew is possible [verify, the
-  call's scene with the hold on].
+- The way back: the hold is released within 80% of the distance. While a capture is held the module checks every tick
+  (four times a second otherwise), so when ME2 moves the player into the office for the Illusive Man's call (a 332 m jump in
+  the same persistent world, F7) the capture is switched on in the tick the player arrives, and the engine renders a
+  re-attached capture at once. At worst a frame or two of the floor shows its last picture, inside the call's own transition
+  and on the cinema screen by default. Not run as its own test (it needs the fight finished, for a frame or two at most);
+  notes/headset-checklist.md has it as a thing to notice in passing.
 - Whether ME2's engine honours `MaxUpdateDist` at all: ME1's does (above), so ME2's runtime write probably did not reach the
   probe [verify]. If it does, the hold matters on ME2 only for the three office floors without a limit, which is where it was
   measured.

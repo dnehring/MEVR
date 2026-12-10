@@ -201,9 +201,9 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   (2 at 300, 25%) / Strict (2 at 100, 10%), each game's own; under a turning head on ME3 neither budget drew less in calm
   frames than the lever off (research/125 section 7g). ME3's query waits stay on: off, its late frames
   rose from 36% to 45%.
-- **`[Performance] captureHoldM`** (metres, every game, per game; 0 = off; default 100 on ME2 since 2026-12-09 on the
-  owner's yes, 0 on ME1 and ME3 until measured; `game/CaptureHold`, research/128): a level can keep a planar reflection
-  rendering far from the player. ME2's Freedom's
+- **`[Performance] captureHoldM`** (metres, every game, per game; 0 = off; default 100 on ME2 and ME3 since 2026-12-09 on
+  the owner's yes, 0 on ME1, where it finds nothing to take; `game/CaptureHold`, research/128): a level can keep a planar
+  reflection rendering far from the player. ME2's Freedom's
   Progress keeps the Illusive Man's office loaded 332 m from the fight, its floor's `SceneCaptureReflectComponent` at 60 a
   second, so at 90 Hz every other frame drew about 1,300 more. The mod switches a reflection capture whose owner is farther
   than this from the player's camera and pawn off with its own `SetEnabled`, and on again within 80% of it; it never switches

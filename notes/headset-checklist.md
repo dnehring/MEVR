@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: MIT -->
 # What still needs testing in the headset
 
+- [ ] 2026-12-09 **Capture hold, in passing** (research/128 section 9; `[Performance] captureHoldM` 100 on ME2 and ME3): no
+  session of its own. When ME2's Freedom's Progress ends in the Illusive Man's call, or ME3's prologue walks back past the
+  hearing room, the reflective floor looks right from the first frame (no wrong or frozen picture on it). If it ever does,
+  `captureHoldM = 0` in `[Performance.LE2]`/`[Performance.LE3]` takes the hold out; tell Claude where.
 - [ ] 2026-12-05 **ME1's start-up** (report 2026-12-04-145137-LE1; commit 0e16acda): launch into the title with `[Stereo]
   dlssSr = 1`. Expect: the runtime's own view while DLSS sets up (no black app frame; log `stereo DLSS: ... front-end setup`
   before Halcyon's `xrBeginSession`), the logos and intro movie on the 3D cinema screen with its backdrop (no near flat panel),

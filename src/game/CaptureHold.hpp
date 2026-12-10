@@ -11,14 +11,14 @@
 // other frame drew about 1,300 more and a frame was late when an Umbra flood landed on one (research/125 7h, research/128:
 // all late frames but one gone with that capture off). The engine's own MaxUpdateDist did not stop it.
 //
-// `[Performance] captureHoldM` (metres; 0 = off, per game; default 100 on ME2, 0 on ME1 and ME3): a reflection capture whose owner (it sits on the mirror) is farther
+// `[Performance] captureHoldM` (metres; 0 = off, per game; default 100 on ME2 and ME3, 0 on ME1): a reflection capture whose owner (it sits on the mirror) is farther
 // than that from both the player's camera and pawn is switched off with its own SetEnabled; within 80% of it, on again (the
 // engine renders a re-attached capture at once). Only captures this module switched off are switched on: a capture the game
 // disabled stays as the game left it. 2D, cube and portal captures are left alone: their owner is the camera, not the surface
 // that shows its picture, so their distance says nothing about whether that surface is seen.
 //
 // Game thread (the mod's tick). The object list is walked in slices (as game/Reflections does); the kept captures are checked
-// four times a second. A hot reload forgets what it held: a capture held then stays off until the level changes (dev builds).
+// four times a second, and every tick while one is held (a teleport into its room switches it on in that tick). A hot reload forgets what it held: a capture held then stays off until the level changes (dev builds).
 namespace mevr::game::capture_hold {
 
 void Tick(float deltaSeconds);

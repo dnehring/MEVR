@@ -23,12 +23,12 @@ namespace {
 
 constexpr int kSliceObjects = 20000;        // objects examined a tick: a pass over ~110k objects spreads over ~6 ticks
 constexpr float kRescanSeconds = 3.0f;      // between passes (a streamed level's captures are found within this)
-constexpr float kCheckSeconds = 0.25f;      // between distance checks of the kept captures
+constexpr float kCheckSeconds = 0.25f;      // between distance checks while nothing is held (every tick while one is)
 constexpr float kSettingsSeconds = 2.0f;    // between reads of the setting
 constexpr float kReleaseShare = 0.8f;       // on again within this share of the hold distance (no flicker at the edge)
-// The default per game (research/128 section 9): ME2's at 100 m on the owner's yes (2026-12-09), after the Freedom's Progress
-// fight's A/B; ME1 and ME3 off until a level of theirs is measured.
-#if defined(MEVR_GAME_LE2)
+// The default per game (research/128 section 9), each on the owner's yes (2026-12-09) after its A/B: ME2's Freedom's Progress
+// fight and ME3's prologue. ME1 off: its engine keeps its designers' MaxUpdateDist, so the hold found nothing to take there.
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 constexpr float kDefaultHoldM = 100.0f;
 #else
 constexpr float kDefaultHoldM = 0.0f;
@@ -197,8 +197,12 @@ void Tick(float deltaSeconds) {
             FinishPass();
         }
     }
+    // While one is held, every tick: a teleport into its room (ME2's Illusive Man call is a jump of 332 m) switches it on in the
+    // tick the player arrives (or the next, depending on where the move falls in the tick), so its floor shows its last picture
+    // for a frame or two at most [verify, research/128 section 9]. A few captures' distances a tick; nothing held, four times a
+    // second is enough to catch one going far.
     gSinceCheck += deltaSeconds;
-    if (gSinceCheck >= kCheckSeconds) {
+    if (anyHeld || gSinceCheck >= kCheckSeconds) {
         gSinceCheck = 0.0f;
         Check();
     }
