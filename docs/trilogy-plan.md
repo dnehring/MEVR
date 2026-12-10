@@ -290,6 +290,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   seen on both (ME2 161 kept, about 0.4 ms; ME3 436, about 0.8 ms), the second-eye defaults seen (`umbraShareResults=1` on
   both, ME2's `sfrReplayRetry=0`). Left: one-Draw (`sharePassVerified` is never set for LE2 or LE3,
   `plugin/RenderLeversTable.hpp`), the replay, R04 and R05; the "Left" line's first step is done.
+- **The owner, 2026-12-10:** one-Draw and the replay (R02-R05) are parked on ME2 and ME3: "go all in on our hybrid
+  rendering" (Hybrid stereo, research/78-afw-trilogy-feasibility; research/129 is the parked one-Draw plan). The sequels'
+  frame-time work goes to the Hybrid; the Umbra and shader-state rows below still count.
 - **Lives in:** `plugin/RenderLevers`, `plugin/DrawReplay`, `core/vr/ScreenMatrix`, `core/d3d11/ShaderReflect`. The
   recorder and replay are already game-independent; what is per game is an address table and a seam.
 - **Left, ME2 and ME3:** first `keepBoundShaderStates` (R08: the cheapest win, about 5 ms cold on LE1; sample the sequel's

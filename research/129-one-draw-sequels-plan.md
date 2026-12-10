@@ -5,6 +5,10 @@ The owner (2026-12-10): "make a plan for how you would attempt the drawing both 
 another graphic setting option. I want you to include where it will likely struggle in your plan and how you'll measure the
 weak points."
 
+**Parked (the owner, 2026-12-10): "Let's not worry about one draw for now. I think we'll just go all in on our hybrid
+rendering."** The sequels' frame-time work goes to the Hybrid (research/78-afw-trilogy-feasibility); this plan stays as the
+record and is not started.
+
 Nothing here is built. This note is the plan, written so that someone else could carry it out. It builds on:
 
 - [research/37](37-single-pass-stereo.md): ME1's one-Draw design (`[Performance] sharePass = 5`) and every defect the
