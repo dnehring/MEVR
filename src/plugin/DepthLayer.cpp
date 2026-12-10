@@ -1784,6 +1784,11 @@ void CaptureOnly(MevrSeams::DepthLayerFrame const& frame) {
     bool wanted = vfx::WantsDepth();
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     wanted = wanted || gSettings.alternateFrameWarp != 0;
+    // research/78 "The hybrid under our menu": our menu is a quad over a world still drawn in stereo, and this path submits
+    // nothing, so the hybrid keeps its depth there. Without it the hybrid stood down for as long as the menu was open, both
+    // eyes rendered in full, and the render thread's extra 2.5 ms put the owner's PS VR2 over its frame (fpsVR's spikes,
+    // 2026-12-10). The game's own menus still stop it (frame.menuOpen).
+    if (gSettings.alternateFrameWarp != 0 && ourMenu && !frame.menuOpen) next.menuOpen = false;
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2)
     if (frame.gameMode == 4 && skycar::WantsDepth()) {

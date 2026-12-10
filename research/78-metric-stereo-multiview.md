@@ -490,6 +490,32 @@ near the floor still lights it in alternate frames per eye **[open]**. The fix w
 reconstructed depth: `projected` holds the destination's depth keys, and the near layer would go over them, converted to a
 float depth with the destination's terms. Until then, that light is the residue to watch in the headset.
 
+## The hybrid under our menu · 2026-12-10
+
+**The owner's finding** (PS VR2, build 9608ec8b, Hybrid on): fpsVR showed CPU spikes, and the view felt jittery while our menu
+was open. Their log (09:37:25-09:38:00, the menu open for 35 s) put the menu's own cost at 0.46-0.76 ms CPU a frame. fpsVR's
+CPU frametime over the session was a median of 8.2 ms, p90 11.2 and p99 17.9.
+
+**The cause.** The depth layer's capture-only path (`plugin/DepthLayer.cpp`, the frames where the layer itself is off) gates
+the next frame's taps with `core::MayCapture`. That rule refuses a frame with a menu open, ours included, because the layer
+never submits depth under a menu. The hybrid needs those taps to pair its two renders. With our menu open, every frame came
+out "missing" (`[AFW-CHECK] ... check=depth-camera`), so the hybrid stood down and both eyes rendered in full, without the
+levers a Hybrid-off frame has either. Our menu is a quad over a world still drawn in stereo, and the capture-only path
+submits nothing, so it never needed the gate.
+
+**The measure** (ME2, the fake PS VR2, Save 4, hands at the chest by a replayed recording, 20 s frame probes with the menu
+closed and then opened by `mainmenu.request`, the machine quiet unless stated):
+
+| | menu closed | menu open |
+|---|---|---|
+| Hybrid on, before (another session compiling: timings only indicative) | render work 9.57 ms, warping | 12.12 ms (+2.5), warped 0, every frame missing |
+| Hybrid off | 4.16 ms | 4.28 ms, one 12.4 ms spike |
+| Hybrid on, fixed | 3.57 ms, warping | 3.54 ms, warped 179-180 of 180; frame interval max 11.87 ms |
+
+**The fix.** On the capture-only path, when the hybrid is on and the only menu is ours (`main_menu::IsOpen()` without the
+renderer's own `frame.menuOpen`), the capture gate ignores the menu. Halcyon's menu still stops it, and the depth layer's own
+submit path is unchanged. A snapshot with the menu open shows the panel and the world alike in both eyes.
+
 ## AFW with DLSS · 2026-12-08
 
 **The owner's ask** (2026-12-08): AFW without fixed foveated rendering, ideally AFW with DLSS Super Resolution and, on hardware that has it, DLSS Neural Rendering; some players want 120 or 144 Hz with AFW.

@@ -1247,7 +1247,9 @@ turning; snapshots and probes), never worn.
   asked for Hybrid on ME3. (2) reproduced and fixed on 2026-12-10 (research/78 "The effects' depth under the hybrid": each
   eye's power VFX read the other eye's depth on alternate frames, which put ghost hand-shaped light on the floor). Recheck:
   hold a biotic's glow near the floor and the other hand. Is the light only where the hands and the floor really are, and
-  does the floor's light still flicker (the open residue)?
+  does the floor's light still flicker (the open residue)? (3) found and fixed the same day (research/78 "The hybrid under
+  our menu": with our menu open the Hybrid stood down and both eyes rendered in full). Recheck: open the menu in a fight
+  with fpsVR up. Are the CPU frametime and the view as steady as with the menu closed?
 - [ ] Hybrid on ME3 (2026-12-10, research/78-afw-trilogy-feasibility section 10; off by default, our menu's Experimental Hybrid
   Stereo row > Hybrid, then a restart): on foot in a fight (Firebase Dagger) and on the Citadel, turn and walk. Does it look like ME2's Hybrid, with no eye
   that swims, no far detail missing from one eye, and the gun and hands in both? Does it stand down cleanly into a conversation,
