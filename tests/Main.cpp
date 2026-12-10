@@ -11282,6 +11282,14 @@ void TestMenuSettings() {
     CHECK((rt::DlssEyeSize(wideHud, false, {5232, 2944}, {3488, 1960}, 2688, 2880) == ms::Size{5232, 2944}));  // the baseline
     CHECK((rt::DlssEyeSize(wideHud, false, {}, {1792, 1008}, 2688, 2880) == ms::Size{2688, 1512}));            // the headset's
     CHECK((rt::DlssEyeSize(wideHud, true, {}, {}, 2688, 2880) == ms::Size{2688, 1512}));   // no picture yet: the headset's
+    // No baseline and a picture wider than the headset's output (ME3's 3072 x 2216, an eye of 2304 x 2352): DLSS takes no
+    // input larger than its output, so it makes the picture's own size rather than fall back (research/78-afw 10.2).
+    CHECK((rt::DlssEyeSize(eights, false, {}, {3072, 2216}, 2325, 2352) == ms::Size{3072, 2216}));
+    CHECK(rt::DlssEyeAtPictureSize(eights, false, {}, {3072, 2216}, 2325, 2352));
+    CHECK((rt::DlssEyeSize(eights, false, {}, {1536, 1568}, 2325, 2352) == ms::Size{2320, 2352}));   // smaller: the headset's
+    CHECK(!rt::DlssEyeAtPictureSize(eights, false, {}, {1536, 1568}, 2325, 2352));
+    CHECK(!rt::DlssEyeAtPictureSize(eights, false, {2304, 2352}, {3072, 2216}, 2325, 2352));          // a baseline decides
+    CHECK(!rt::DlssEyeAtPictureSize(eights, true, {}, {3072, 2216}, 2325, 2352));                     // DLAA: always the picture
     CHECK((rt::HeadsetSize(wideHud, "dlss-quality", 2688, 2880) == ms::Size{1792, 1008}));
     CHECK((rt::HeadsetSize(wideHud, "dlss-quality", 1820, 1952) == ms::Size{1208, 672}));
     CHECK((rt::HeadsetSize(eights, "dlss-quality", 1820, 1952) == ms::Size{1208, 1304}));

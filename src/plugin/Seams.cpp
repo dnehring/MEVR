@@ -7,6 +7,7 @@
 
 #include "halcyon/MevrSeams.h"
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+#include "core/Log.hpp"
 #include "core/vr/RenderTarget.hpp"
 #include "engine/SettingsFile.hpp"
 #endif
@@ -118,6 +119,16 @@ void EyeImageSize(std::uint32_t sourceWidth, std::uint32_t sourceHeight, std::ui
             {static_cast<int>(std::min(dlss.baseWidth, maxInt)), static_cast<int>(std::min(dlss.baseHeight, maxInt))},
             {static_cast<int>(std::min(sourceWidth, maxInt)), static_cast<int>(std::min(sourceHeight, maxInt))},
             static_cast<int>(std::min(recommendedWidth, maxInt)), static_cast<int>(std::min(recommendedHeight, maxInt)));
+        static bool told = false;   // once a session: the eyes are larger than the tier would make them
+        if (!told && mevr::vr::render_target::DlssEyeAtPictureSize({8, minAspect},
+                dlss.quality == static_cast<int>(mevr::dlss::Quality::DLAA), {static_cast<int>(dlss.baseWidth),
+                static_cast<int>(dlss.baseHeight)}, {static_cast<int>(sourceWidth), static_cast<int>(sourceHeight)},
+                static_cast<int>(recommendedWidth), static_cast<int>(recommendedHeight))) {
+            told = true;
+            mevr::log::Info("stereo DLSS: no saved DLSS size and the picture ({}x{}) is larger than the headset's {}x{}: "
+                "DLSS makes the picture's own size (as DLAA); the menu's DLSS tier sizes the render for the next launch",
+                sourceWidth, sourceHeight, recommendedWidth, recommendedHeight);
+        }
         unsigned w = output.width, h = output.height;
         LimitSequelEyeSize(w, h);
         if (width) *width = w;

@@ -70,10 +70,22 @@ inline Size DlssOutputSize(Shape shape, int recommendedWidth, int recommendedHei
 // baseline ([Stereo] dlssBaseWidth/Height): that size; else the largest game-shaped size within the recommended eye. Until
 // 2026-12-08 the eyes were always the last, so DLAA's 5232 x 2944 was squeezed into 2688 x 1512 eyes on Virtual Desktop's
 // Quest 3 and looked soft (research/78).
+// A picture larger than that last size on either side (no baseline saved: [Stereo] dlssSr set without the menu's tier, which
+// sizes the render) is made at its own size, as DLAA: DLSS takes no input larger than its output, and refused, it fell back
+// to plain eye copies for the session (ME3's 3072 x 2216 against a 2304 x 2352 eye, research/78-afw-trilogy-feasibility 10.2).
 inline Size DlssEyeSize(Shape shape, bool dlaa, Size base, Size source, int recommendedWidth, int recommendedHeight) {
-    if (dlaa && source.width > 0 && source.height > 0) return source;
+    bool const picture = source.width > 0 && source.height > 0;
+    if (dlaa && picture) return source;
     if (!dlaa && base.width > 0 && base.height > 0) return base;
-    return DlssOutputSize(shape, recommendedWidth, recommendedHeight);
+    Size const headset = DlssOutputSize(shape, recommendedWidth, recommendedHeight);
+    if (picture && (source.width > headset.width || source.height > headset.height)) return source;
+    return headset;
+}
+// True when DlssEyeSize gives the picture's own size only because no baseline fits it (the case above).
+inline bool DlssEyeAtPictureSize(Shape shape, bool dlaa, Size base, Size source, int recommendedWidth, int recommendedHeight) {
+    if (dlaa || (base.width > 0 && base.height > 0) || source.width <= 0 || source.height <= 0) return false;
+    Size const headset = DlssOutputSize(shape, recommendedWidth, recommendedHeight);
+    return source.width > headset.width || source.height > headset.height;
 }
 // The slider step a target is (the sequels have no ladder), else "".
 std::string ResolutionChoice(Shape shape, int width, int height, int recommendedWidth, int recommendedHeight);
