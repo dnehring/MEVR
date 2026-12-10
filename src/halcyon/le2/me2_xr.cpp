@@ -1838,6 +1838,7 @@ void RunFrame() noexcept
     afw_host::Output afwOutput = afw_host::Output::Other;
     XrPosef afwMeasuredHead{};
     afw_host::frameEvidence = {};
+    afw_host::eyeDepthPasses = {};   // [MEVR] research/78 "The effects' depth under the hybrid": pass = eye unless Render says
     int mevrDepthMode = 0, mevrDepthPass0Eye = 0;
     ID3D11Texture2D* mevrDepthColour[2] = {};   // AddRef'd here, released after the depth submit
     unsigned long long mevrDepthSeq = 0;

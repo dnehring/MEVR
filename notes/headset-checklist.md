@@ -1244,7 +1244,10 @@ turning; snapshots and probes), never worn.
   script: (1) in the upper part of the view, against tall buildings, patches of texture (tiles) appear for a single frame;
   (2) a biotic's glow lights the off hand too, where no glow is; (3) our menu's performance readout shows bad CPU spikes.
   Each needs a fixture and a measure on the fake headset before a fix (research/78 "Open on mode 5"). Otherwise the owner
-  asked for Hybrid on ME3.
+  asked for Hybrid on ME3. (2) reproduced and fixed on 2026-12-10 (research/78 "The effects' depth under the hybrid": each
+  eye's power VFX read the other eye's depth on alternate frames, which put ghost hand-shaped light on the floor). Recheck:
+  hold a biotic's glow near the floor and the other hand. Is the light only where the hands and the floor really are, and
+  does the floor's light still flicker (the open residue)?
 - [ ] Hybrid on ME3 (2026-12-10, research/78-afw-trilogy-feasibility section 10; off by default, our menu's Experimental Hybrid
   Stereo row > Hybrid, then a restart): on foot in a fight (Firebase Dagger) and on the Citadel, turn and walk. Does it look like ME2's Hybrid, with no eye
   that swims, no far detail missing from one eye, and the gun and hands in both? Does it stand down cleanly into a conversation,

@@ -285,6 +285,16 @@ int main() {
     const auto wider = AdjustHorizontalWindow(eyeFov, 128.0f / 2500.0f);
     const auto aperture = AdjustHorizontalWindow(wider, -128.0f / 2756.0f);
     Check(wider.left < eyeFov.left && wider.right > eyeFov.right, "guard added no horizontal coverage");
+    {   // research/78 "The effects' depth under the hybrid": each eye's effects read its own render's depth
+        EyeDepthPasses const rightFull = HybridEyeDepthPasses(1, true);
+        Check(rightFull.pass[1] == 0 && rightFull.pass[0] == 1, "the right eye full: the eyes did not read their own depth");
+        EyeDepthPasses const leftFull = HybridEyeDepthPasses(0, true);
+        Check(leftFull.pass[0] == 0 && leftFull.pass[1] == 1, "the left eye full: the eyes did not read their own depth");
+        EyeDepthPasses const failed = HybridEyeDepthPasses(1, false);
+        Check(failed.pass[0] == 0 && failed.pass[1] == 0, "a hybrid frame that could not warp shows pass 0 in both eyes");
+        EyeDepthPasses const none = HybridEyeDepthPasses(-1, true);
+        Check(none.pass[0] == 0 && none.pass[1] == 1, "no full eye: pass = eye");
+    }
     Check(std::abs(aperture.left - eyeFov.left) < 0.00001f && std::abs(aperture.right - eyeFov.right) < 0.00001f,
           "cropping the guard must restore the original asymmetric frustum");
     {   // research/78 "The hybrid's outer band": an eye rendered over the eyes' union is cropped back to its own view

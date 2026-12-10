@@ -517,7 +517,12 @@ bool DlssEyeWanted() noexcept {
 
 Frame Render(Renderer const& renderer, int mode, bool eligible, bool freshPair, int pass0Eye, std::uint64_t sequence,
              ID3D11Texture2D* pass0, ID3D11Texture2D* backbuffer, std::uint64_t world) {
-    return Instance().Render(renderer, mode, eligible, freshPair, pass0Eye, sequence, pass0, backbuffer, world);
+    Frame const frame = Instance().Render(renderer, mode, eligible, freshPair, pass0Eye, sequence, pass0, backbuffer, world);
+    // research/78 "The effects' depth under the hybrid": the near render's frame puts the full eye in pass 0 whichever eye it
+    // is, so the effects read by eye took the other eye's depth on every frame the right eye was full (the owner's PS VR2
+    // run, 2026-12-10: a biotic's light on the off hand). A frame without the near render keeps pass = eye.
+    if (frame.foreground) eyeDepthPasses = HybridEyeDepthPasses(frame.actualEye, frame.warped != nullptr);
+    return frame;
 }
 
 void RecordHeadset(Renderer const& renderer, Output output, float const (&position)[3], float const (&orientation)[4]) {

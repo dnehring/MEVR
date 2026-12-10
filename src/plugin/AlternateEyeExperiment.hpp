@@ -74,4 +74,22 @@ struct FrameEvidence {
     bool nativeForeground = false;
 };
 inline thread_local FrameEvidence frameEvidence;
+
+// The depth capture's pass whose depth belongs to each eye this frame, for the power VFX (MevrSeams::EyeEffects; research/78
+// "The effects' depth under the hybrid"). Pass 0 is the frame's first render: under the hybrid the full eye, whichever eye
+// that is (it alternates), and pass 1 the other eye's near render; a hybrid frame that could not warp shows pass 0 in both
+// eyes. The renderers reset it with frameEvidence at each frame's start; the controller's Render sets it.
+struct EyeDepthPasses {
+    int pass[2] = {0, 1};
+};
+inline thread_local EyeDepthPasses eyeDepthPasses;
+// A frame with the near render: the full eye (`fullEye`, pass 0) reads pass 0; the warped eye reads its own near render
+// (pass 1: its hands and gun, nothing past the near range); a frame that could not warp shows pass 0 in both eyes.
+inline EyeDepthPasses HybridEyeDepthPasses(int fullEye, bool warped) noexcept {
+    EyeDepthPasses out;
+    if (fullEye != 0 && fullEye != 1) return out;
+    out.pass[fullEye] = 0;
+    out.pass[1 - fullEye] = warped ? 1 : 0;
+    return out;
+}
 } // namespace mevr::host::alternate_eye

@@ -1616,6 +1616,7 @@ void RunFrame() noexcept
     afw_host::Output afwOutput = afw_host::Output::Other;
     XrPosef afwMeasuredHead{};
     afw_host::frameEvidence = {};
+    afw_host::eyeDepthPasses = {};   // [MEVR] research/78 "The effects' depth under the hybrid": pass = eye unless Render says
 #endif
 
     // SBS this frame? The split bumps a counter each gameplay frame, but it can skip the odd present

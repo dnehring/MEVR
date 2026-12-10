@@ -455,6 +455,41 @@ ME2's Freedom's Progress fight autosave on the fake PS VR2 (5232 × 2944 per eye
    - The near render's base pass got 0.07 ms cheaper, on a target cleared just before it **[verify]** (a fast clear's compression, or the scene).
    - Net, about 0.1 ms of the 1.0 ms Hybrid saves. The whole GPU frame's medians (7.19, 7.45, 6.93 ms) follow the fight's draws (1826, 1947, 1754), not the setting.
 
+## The effects' depth under the hybrid · 2026-12-10
+
+**The owner's finding** (PS VR2 through SteamVR, build 9608ec8b, Hybrid on): a biotic's glow lights the off hand too, where
+no glow is.
+
+**The cause.** Our power VFX (`plugin/Vfx`, drawn into each eye at `MevrSeams::EyeEffects`) read the depth capture's pass by
+the eye's number: pass 0 for the left eye, pass 1 for the right. That holds for a stereo pair. A hybrid frame is different:
+pass 0 is the full eye's render, whichever eye that is (it alternates every frame), and pass 1 is the other eye's clipped
+near render (`AlternateEyeController`'s `MovingHybrid` warps from `pass0`). On each frame where the right eye was full, the
+left eye's effects took the right eye's whole depth, and the right eye's effects took the left eye's near render. Both were
+another eye's viewpoint, and at hand distance the parallax is a hand's width. The effect's light on the room
+(`vfx_draw::Inputs::roomLight`, from the depth's normals) therefore landed as hand-shaped blue ghosts on the floor beside
+the real hands, and their occlusion was off by the same amount. With the left eye full the mapping happened to be right,
+so the light flickered with the alternation.
+
+**The fixture** (ME2, the fake PS VR2, Save 4 at Freedom's Progress, a replayed recording with both hands held in view,
+`mevr vfx dash 1 at 0.15 40`: a test dash held at the player's feet, its light on the hands; snapshots with the frame's full
+eye in their `afw.actualEye`). Before (build-trilogy at 73591649): left eye full, the hands lit in both eyes; right eye full,
+blue hand-shaped silhouettes on the floor in both eyes, and the hands themselves mostly dark.
+
+**The fix.** The controller's `Render` records, for each eye, the pass whose depth is that eye's own
+(`alternate_eye::eyeDepthPasses`, rule `HybridEyeDepthPasses`, tests in `AlternateEyeWarpTests`). On a frame with the
+near render, the full eye reads pass 0 and the warped eye reads its own near render, pass 1. That near render holds only its
+hands and gun, so in the warped eye the light reaches nothing past the near range. On a hybrid frame that could not warp,
+both eyes show pass 0 and read it. Any other frame keeps pass = eye. Both renderers reset the mapping with `frameEvidence`
+at each frame's start, and `EyeEffects` passes the eye's mapped pass to `vfx::DrawEye`.
+
+**After** (the same fixture, four snapshots, two with each eye full): no ghosts on the floor, and the hands are lit in both
+eyes on every frame. Diffing the left eye full against the same eye warped, the hands are identical. What still differs is
+the effect's light on the floor: the full eye lights it, and the warped eye cannot, because its own depth is the near render
+(a bluish fraction of the floor in the diff, against the background's warp edges and the moving clouds). So a strong effect
+near the floor still lights it in alternate frames per eye **[open]**. The fix would give the warped eye the warp's own
+reconstructed depth: `projected` holds the destination's depth keys, and the near layer would go over them, converted to a
+float depth with the destination's terms. Until then, that light is the residue to watch in the headset.
+
 ## AFW with DLSS · 2026-12-08
 
 **The owner's ask** (2026-12-08): AFW without fixed foveated rendering, ideally AFW with DLSS Super Resolution and, on hardware that has it, DLSS Neural Rendering; some players want 120 or 144 Hz with AFW.

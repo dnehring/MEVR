@@ -16,6 +16,7 @@
 #include "plugin/DepthLayer.hpp"
 #endif
 
+#include "plugin/AlternateEyeExperiment.hpp"
 #include "core/Window.hpp"
 #include "plugin/CineScreen.hpp"
 #include "plugin/FootageHold.hpp"
@@ -219,7 +220,7 @@ bool XrRuntimeIsSteamVr() noexcept {
 }
 
 // The power VFX into a world eye (plugin/Vfx). Life-size stereo renders pass 0 for the left eye (its swap is ignored), so the
-// eye's depth is its own pass's.
+// eye's depth is its own pass's; under the hybrid pass 0 is the full eye, whichever it is (the controller's eyeDepthPasses).
 void EyeEffects(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, const float pose[7], const float fov[4]) noexcept {
     if (context == nullptr || image == nullptr || pose == nullptr || fov == nullptr || eye < 0 || eye > 1) {
         return;
@@ -229,7 +230,7 @@ void EyeEffects(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, c
     p.orientation = {pose[3], pose[4], pose[5], pose[6]};
     XrFovf const f{fov[0], fov[1], fov[2], fov[3]};
     __try {
-        mevr::host::vfx::DrawEye(context, eye, eye, image, p, f);
+        mevr::host::vfx::DrawEye(context, eye, mevr::host::alternate_eye::eyeDepthPasses.pass[eye], image, p, f);
 #if defined(MEVR_WITH_HALCYON_LE2)
         mevr::host::skycar::DrawEye(context, eye, image, p, f);
 #endif
