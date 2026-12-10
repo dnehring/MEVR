@@ -228,16 +228,58 @@ What it says:
   old value [verify]). One ME1 run on the Citadel or the SR-1 settles it: `mevr captures` (on ME1 too since this change)
   lists each live capture with its distance; one rendering past its limit is the case for ME1's default. The module itself
   uses the same rows on ME1 (`engine/ReflectCheck`: the class, `bEnabled`, `Owner`, `SetEnabled` and its `bEnable`), so it
-  should run as on ME2 [verify, that run].
+  should run as on ME2. That run follows.
+
+**ME1, measured** (session `2026-12-09_19-48-24-hold-me1`: `tools/fake-headset-session.ps1` on the mevrfake PS VR2 profile,
+this worktree's `build-mono`; John02_89, the Presidium, through the career's quicksave; perf-matrix `captureHoldM` 0 against
+100, two rounds of 12 s under the look replay). Four reflections were live and on: STA70_00's two floors (607 and 639 m off)
+and STA20's car and shop floors (160 and 125 m), each at a rate of 1000, not their packages' 60: Halcyon's own ME1 fix
+(`src/halcyon/le1/pchud.cpp`, `kReflRateTarget`) raises every reflection capture to render every frame, as our
+`game/Reflections` does when the host does not own VR. The module ran first time: at 100 m it held all four and gave them back
+each round (`8 holds, 8 releases`). And it changed nothing that shows: draws a frame 3,095 [2,628..3,562] off against 3,070
+[2,704..3,435] on, render work p99 11.46 against 11.05 ms, over the period 2.1% against 1.0%, no late frames in either; the
+rounds swing by 900 draws whatever the setting (the look's phase through the Presidium). Every one of the four is past its
+designers' `MaxUpdateDist` (40-62.5 m), and ME1's engine honours it: they were not rendering. So on ME1 the hold has nothing to
+take at this place, and its default stays 0.
+
+**ME3, measured** (renderer preview stretches on the mevrfake PS VR2 profile, this worktree's `build-trilogy`).
+- Session `20261209-195320-714-LE3-hold-me3`: the citadel-gameplay fixture, then by console each map the census names.
+  `open BioP_ProEar` stopped on its opening titles (no squad screen to finalize) and stayed in game mode 7, but its two
+  reflections were live: the hearing room's floor (ProEar_200, rate 60, no limit) 162 m from the camera and its ruined copy
+  (ProEar_210, rate 1000, limit 50 m) 168 m off. `open BioP_Lev004` streamed no reflection at its start (Leviathan's dark room
+  is a later level; only a 2D capture, off), `open BioP_Nor` none (the cabin and the conference room stream later).
+- Session `20261209-200111-889-LE3-hold-me3b`: the second career's Save_0001 (the prologue, Shepard on foot) loads with the hearing
+  room's floor live, on, rate 60, 155 m off. perf-matrix `captureHoldM` 0 against 100, two rounds of 12 s under the look
+  replay:
+
+| | captureHoldM 0 (r1, r2) | captureHoldM 100 (r1, r2) |
+|---|---|---|
+| late frames a capture | 150, 123 (16.2%, 12.9%) | 1, 4 |
+| frames over the period | 5.9%, 4.2% | 0.0%, 0.1% |
+| frame interval p90 / p99 (matrix median) | 21.20 / 22.20 ms | 11.27 / 11.53 ms |
+| render work median / p90 / p99 | 6.33 / 10.29 / 12.01 ms | 5.12 / 6.56 / 7.71 ms |
+| GPU median / p90 | 5.20 / 9.64 ms | 4.31 / 5.89 ms |
+| draws median / p90 a frame | 3,362 / 6,407 | 2,463 / 3,713 |
+
+  The same mechanism as ME2's fight, larger: a floor with no limit of its own, at 60 a second, rendered every other frame
+  from 155 m away.
+- Session `20261209-200458-051-LE3-hold-me3c`, the picture: the same save, the world paused, the head held at yaw 0, 90, 180
+  and -90; at each, the left eye with the hold on, off and on again. On against off differs in 0.002-0.012% of pixels (mean
+  difference 2.6-3.0 of 255), on against on in 0.001-0.012% (2.6-2.9): the same noise. The hearing room's floor is not seen
+  from where the save stands Shepard.
+
+ME3's default stays 0 until the owner's yes (a per-game lever default is the owner's call); the numbers are the case for 100.
+Leviathan's dark room and the Normandy's reflections were not live where their maps open, so they are not measured; the
+hold only acts on them past 100 m, and they are rooms of their own.
 
 **What is left.**
 - The way back: the hold is released within 80% of the distance. When ME2 moves the player into the office for the
   Illusive Man's call (a level change in the same persistent world, F7), the capture is switched on at the next check (0.25
   s) and renders in that frame; a first frame of the office floor with the last picture it drew is possible [verify, the
   call's scene with the hold on].
-- ME1 and ME3: the same module runs (one shared module), not measured. ME1's `game/Reflections` raises the same captures'
-  rate when the mod owns VR (not under Halcyon); a level of either game with a far planar reflection measured with and without
-  is the next check before any default there.
+- Whether ME2's engine honours `MaxUpdateDist` at all: ME1's does (above), so ME2's runtime write probably did not reach the
+  probe [verify]. If it does, the hold matters on ME2 only for the three office floors without a limit, which is where it was
+  measured.
 - U5 (the floods' own cost once the capture is gone): the remaining late frames are 0-2 a capture, below the noise of this
   run; not followed.
 

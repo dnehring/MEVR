@@ -213,7 +213,12 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   distance (`on|off <i|all>`, `rate`, `maxdist`, `skip owner|users` to try one), `mevr captures hold` the module's state; the
   log says `capture hold:` at each hold and release. The engine's own `MaxUpdateDist` did nothing on ME2. Every planar
   reflection in the three games (19 on ME1, 9 on ME2, 12 on ME3) is one room's floor, wall, mirror, table or pond, listed with
-  its own limit in research/128 section 9.
+  its own limit in research/128 section 9. ME1 (the Presidium, 2026-12-09): the module held all four far reflections and gave
+  them back, and nothing changed beyond the rounds' spread: each has its designers' `MaxUpdateDist` (40-62.5 m), which ME1's
+  engine honours (Halcyon's ME1 raises every reflection to 1000 a second, `src/halcyon/le1/pchud.cpp`). ME3's prologue (the
+  second career's Save_0001): the hearing room's floor (no limit, 60 a second) renders from 155 m away; at 100 m late frames
+  150 and 123 -> 1 and 4 a 12 s capture, p90 frame 21.2 -> 11.3 ms, draws p90 6,407 -> 3,713, the paused picture the same at
+  four yaws.
 - **On the fake headset with nobody at the machine** the null driver sits at about 31 fps and the GPU at its P3 clock
   (705 MHz, `nvidia-smi`): compare render work, draws and `over %`, never the frame rate; GPU spans only within one stretch.
 - A sequel's renderer preview (ME3) takes one launch per stretch: `launch.ps1 -Kill` refuses a relaunch ("Preview
