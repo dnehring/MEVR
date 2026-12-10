@@ -59,6 +59,14 @@ $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and [IO.Directory]::Exist
 Not `Test-Path`: it throws "Access is denied" on a folder it may not read (`C:\Program Files\WindowsApps`) even with
 `-ErrorAction SilentlyContinue` when `$ErrorActionPreference` is `Stop`, as in build.ps1.
 
+The saved user PATH (the owner's yes, 2026-12-09): its 54 `.dotnet\tools` entries whose folder did not exist were removed, the
+user's own `%USERPROFILE%\.dotnet\tools` kept, every other entry kept in order and the value's kind (REG_EXPAND_SZ) kept: 69
+entries and 7,392 characters to 15 and 566; a new program's PATH 8,998 to 2,172 characters, and cmd finds cmake, git, python
+and node on it. The backup (a `.reg` export of `HKCU\Environment`, the raw value, the removed list) is in
+`%LOCALAPPDATA%\MEVR\path-backup`; `reg import <file>.reg` puts it back. Programs already running keep the PATH they started
+with (the Claude app and its shells until restarted; build.ps1's trim covers them). The other project is being changed to set
+`DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false` (the owner, the same day); if the count of `dotnet-home` entries grows again, it was not.
+
 # Citations
 
 - tools/build.ps1 (the trim, after `function Seconds`), research/128 section 9 (the build it stopped).
