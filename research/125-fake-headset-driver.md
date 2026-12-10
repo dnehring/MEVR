@@ -747,6 +747,30 @@ written before each launch). The 2064 row is the Quest 3 panel's width at ME2's 
     render it once a frame instead of once an eye, or give its commander held visibility, by what the runs show. The quiet
     spot's "13% of frames draw about 3,500 more after the first eye's render" (7e item 4) is likely the same [verify].
 
+## 7i. ME3's Dagger fight at today's defaults on the fake headset (2026-12-09)
+
+The owner: "squeeze the last bit of performance"; ME3's fights were the largest measured gap (7e-7f: 36-38% late on the real
+PS VR2 after held visibility, 2026-12-08). Session `20261209-213147-015-LE3-dagger-probe`: Save 31 then `me3-combat.ps1`
+(BioP_SPDish, Cerberus troopers, god on), the fake PS VR2 (`mevrfake`, `psvr2`, eye 3072x2216) with `-FakeGpuLoadMs 5` (the
+driver measured 5.0 ms each 10 s), this worktree's development build at fdde7cf3's code, still head, two rounds of 15 s, then
+`-SetGpuLoadMs 0` and two more. Scratch `dagger-probe.ps1`.
+
+| GPU load | frame p90 / p99 | late (over %) | render work med / p90 / p99 | GPU med / p90 | draws med / p90 |
+|---|---|---|---|---|---|
+| 5 ms | 11.28 / 16.77 | 0.38 [0.15..0.61] | 8.18 / 9.02 / 10.29 | 6.30 / 8.22 | 6,810 / 6,956 |
+| 0 | 11.25 / 21.43 | 0.38 [0.23..0.53] | 8.12 / 8.80 / 10.40 | 6.93 / 8.16 | 6,780 / 6,902 |
+
+- **Not reproduced.** No bursts (draws p90 within 2% of the median; held visibility's fresh and refused counts 0 at the
+  median), no unready second-eye reads (`#1 unrdy` 0: ME3's own answers since f74cf395), Umbra's second-eye resolve 0.09 ms
+  against 1.7-1.8 ms an eye on the real PS VR2 in 7f, 0 scene captures (`mevr captures`). The slow frames' stacks (the top 35%)
+  differ from the rest by 0.5 ms spread over the scene render: nothing stands out. The GPU load changed nothing.
+- **What it says**: this bed's calm Dagger frame fits with 3 ms to spare; the real headset's 10.1 ms calm frame was most likely
+  Umbra's resolve spinning on results the held GPU had not produced (7b: the real GPU runs 4.4-6.3 ms behind the CPU at the first
+  eye, the fake with 5 ms 2.5-2.8), which the fake's load does not recreate for ME3. And 7e-7f's 36-38% predates ME3's own
+  answers (the second eye waits for its own reads with the GPU kicked after the first eye, f74cf395), which moved exactly those
+  reads. Whether it is still late needs the real PS VR2 at today's defaults (the 7e stretch: `prep.ps1 -RealHeadset`, nobody
+  wearing it) or the owner's play with fpsVR (notes/headset-checklist.md B4).
+
 ## 8. Not in this plan
 
 - Our own OpenXR runtime: full control of timing, but then the thing under test is our model of SteamVR, not SteamVR.
