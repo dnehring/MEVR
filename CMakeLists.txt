@@ -899,6 +899,8 @@ set(MEVR_MOD_SOURCES
     src/game/DepthOfFieldHold.hpp
     src/game/GameVignette.cpp
     src/game/GameVignette.hpp
+    src/game/CaptureHold.cpp
+    src/game/CaptureHold.hpp
     src/game/PoseCovers.cpp
     src/game/PoseCovers.hpp
     src/game/WorldDrawn.cpp

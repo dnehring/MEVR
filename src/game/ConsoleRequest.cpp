@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "game/ConsoleRequest.hpp"
+#include "game/CaptureHold.hpp"
 #include "game/Knockdown.hpp"
 #include "game/HitReaction.hpp"
 #include "game/MountedGun.hpp"
@@ -2128,6 +2129,127 @@ std::string VslotLe2(std::istringstream& words) {
 
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 
+// "mevr captures" on the sequels (research/128 step 2): every live scene capture component in the loaded levels (each renders
+// the world again into its texture, nested in an eye's render), with its rate, its switches and its owner's distance from the
+// player; and the switches that test what a capture costs the frame: `on|off <n|all>` (SetEnabled), `rate <n|all> <fps>`
+// (SetFrameRate), `maxdist <n|all> <uu>` and `skip <n|all> owner|users 0|1` (the engine's own rules: no update past that
+// distance from the view, or while the owner or the texture's users were not rendered), each written then re-attached by
+// SetFrameRate at the capture's own rate. One call each, on the game thread: a re-attach makes a new probe that renders at
+// once (research/47 "Why FrameRate didn't throttle"), so never per tick.
+ue3::ClassRef gCapClass{"Engine.SceneCaptureComponent", ue3::kEveryGame};
+ue3::FieldRef gCapEnabled{"Engine.SceneCaptureComponent", "bEnabled", ue3::kEveryGame};
+ue3::FieldRef gCapRate{"Engine.SceneCaptureComponent", "FrameRate", ue3::kEveryGame};
+ue3::FieldRef gCapMaxDist{"Engine.SceneCaptureComponent", "MaxUpdateDist", ue3::kEveryGame};
+ue3::FieldRef gCapSkipOwner{"Engine.SceneCaptureComponent", "bSkipUpdateIfOwnerOccluded", ue3::kEveryGame};
+ue3::FieldRef gCapSkipUsers{"Engine.SceneCaptureComponent", "bSkipUpdateIfTextureUsersOccluded", ue3::kEveryGame};
+ue3::FieldRef gCapOwner{"Engine.ActorComponent", "Owner", ue3::kEveryGame};
+ue3::FunctionRef gCapSetEnabled{"Engine.SceneCaptureComponent.SetEnabled", ue3::kEveryGame};
+ue3::FunctionRef gCapSetFrameRate{"Engine.SceneCaptureComponent.SetFrameRate", ue3::kEveryGame};
+
+std::vector<ue3::Object*> LiveCaptures() {
+    ue3::Reflection& r = ue3::runtime::Get();
+    constexpr std::uint64_t kTemplateFlags = 0x200 | 0x400;  // ClassDefaultObject | ArchetypeObject
+    std::vector<ue3::Object*> found;
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+        ue3::Object* const o = r.ObjectAt(i);
+        // A class default actor's own subobject (Engine.Default__SceneCaptureReflectActor.SceneCaptureReflectComponent0) is
+        // a template too, without the flags: its path says so.
+        if (o == nullptr || !r.IsAlive(o) || !ue3::IsA(o, gCapClass) || (r.FlagsOf(o) & kTemplateFlags) != 0 ||
+            r.PathName(o).find("Default__") != std::string::npos) {
+            continue;
+        }
+        found.push_back(o);
+    }
+    return found;
+}
+
+bool CaptureSetRate(ue3::Object* capture, float rate) {
+    ue3::Function* const fn = gCapSetFrameRate.Get();
+    if (fn == nullptr) {
+        return false;
+    }
+    ue3::Params p(ue3::runtime::Get(), fn);
+    return p.Set("NewFrameRate", rate) && ue3::runtime::Call(capture, fn, p);
+}
+
+std::string CapturesSequel(ue3::Object* pc, std::istringstream& words) {
+    std::string sub, which, arg1, arg2;
+    words >> sub >> which >> arg1 >> arg2;
+    ue3::Reflection& r = ue3::runtime::Get();
+    std::vector<ue3::Object*> const all = LiveCaptures();
+    auto number = [](std::string const& text) {
+        char* end = nullptr;
+        float const value = std::strtof(text.c_str(), &end);
+        return !text.empty() && end != nullptr && *end == '\0' ? value : -1.0f;
+    };
+    ue3::Object* const pawn = pc != nullptr ? player::Pawn(pc) : nullptr;
+    std::optional<ue3::Vector> const here = pawn != nullptr ? player::Location(pawn) : std::nullopt;
+    if (sub == "hold") {
+        return capture_hold::Status();  // game/CaptureHold: [Performance] captureHoldM and each reflection capture's state
+    }
+    if (sub.empty() || sub == "list") {
+        std::string out = std::format("{} scene captures", all.size());
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            ue3::Object* const c = all[i];
+            ue3::Object* const owner = gCapOwner.Read<ue3::Object*>(c).value_or(nullptr);
+            std::optional<ue3::Vector> const at = owner != nullptr ? player::Location(owner) : std::nullopt;
+            std::string distance = "?";
+            if (at && here) {
+                float const dx = at->x - here->x, dy = at->y - here->y, dz = at->z - here->z;
+                distance = std::format("{:.0f} m", std::sqrt(dx * dx + dy * dy + dz * dz) / 100.0f);
+            }
+            out += std::format("\n  {} {}: enabled {}, rate {:.1f}, maxdist {:.0f}, skip owner {} users {}, owner {} away",
+                i, r.FullName(c), gCapEnabled.ReadBool(c).value_or(false) ? 1 : 0, gCapRate.Read<float>(c).value_or(-1.0f),
+                gCapMaxDist.Read<float>(c).value_or(-1.0f), gCapSkipOwner.ReadBool(c).value_or(false) ? 1 : 0,
+                gCapSkipUsers.ReadBool(c).value_or(false) ? 1 : 0, distance);
+        }
+        return out;
+    }
+    std::vector<ue3::Object*> chosen;
+    if (which == "all") {
+        chosen = all;
+    } else {
+        char* end = nullptr;
+        unsigned long const index = std::strtoul(which.c_str(), &end, 10);
+        if (which.empty() || end == nullptr || *end != '\0' || index >= all.size()) {
+            return std::format("mevr captures {}: no capture '{}' ({} live; `mevr captures` lists them)", sub, which, all.size());
+        }
+        chosen.push_back(all[index]);
+    }
+    int done = 0;
+    for (ue3::Object* const c : chosen) {
+        bool ok = false;
+        if (sub == "on" || sub == "off") {
+            ue3::Function* const fn = gCapSetEnabled.Get();
+            if (fn != nullptr) {
+                ue3::Params p(r, fn);
+                ok = p.SetBool("bEnable", sub == "on") && ue3::runtime::Call(c, fn, p);
+            }
+        } else if (sub == "rate") {
+            float const rate = number(arg1);
+            ok = rate >= 0.0f && CaptureSetRate(c, rate);
+        } else if (sub == "maxdist") {
+            float const distance = number(arg1);
+            float* const field = gCapMaxDist.In<float>(c);
+            if (field != nullptr && distance >= 0.0f) {
+                *field = distance;
+                write_journal::Wrote("ConsoleRequest.captureMaxDist", field, sizeof(float));
+                ok = CaptureSetRate(c, gCapRate.Read<float>(c).value_or(0.0f));
+            }
+        } else if (sub == "skip") {
+            ue3::FieldRef* const field = arg1 == "owner" ? &gCapSkipOwner : arg1 == "users" ? &gCapSkipUsers : nullptr;
+            if (field != nullptr && (arg2 == "0" || arg2 == "1") && field->WriteBool(c, arg2 == "1")) {
+                write_journal::Wrote("ConsoleRequest.captureSkip", c, 0);
+                ok = CaptureSetRate(c, gCapRate.Read<float>(c).value_or(0.0f));
+            }
+        } else {
+            return "mevr captures [list | on|off <n|all> | rate <n|all> <fps> | maxdist <n|all> <uu> | skip <n|all> owner|users 0|1]";
+        }
+        done += ok ? 1 : 0;
+    }
+    return std::format("mevr captures {} {}: {} of {} done", sub, which, done, chosen.size());
+}
+
 // The sequels' saves by script (M1.6 of docs/le2-continuation-plan.md; research/le2-engine-access-discovery.md "A save loaded
 // by script"): SFXEngine.QueueSaveGameCommand(SaveGame_Load = 1, the save's descriptor, no callback), the call the Load
 // screen's Callback_ConfirmLoadGame and the console's QuickLoad (BioPlayerController.ResumeGame, SFXEngine.ResumeGame)
@@ -2649,6 +2771,7 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "instances") return InstancesLe2(words);  // a scene's Kismet start (ME2's lines; the conversations' fixtures, lane FPC3)
     if (verb == "activate") return ActivateLe2(words);
     if (verb == "stream") return StreamSequel(pc, words);  // the streaming levels and a volume's own Touch (lane BETA5)
+    if (verb == "captures") return CapturesSequel(pc, words);  // the level's scene captures and their switches (research/128)
     if (verb == "setloc") return SetLocationLe2(words);
     if (verb == "spawnarch") return SpawnArchetypeLe2(pc, words);  // a fixture's enemy from a pawn archetype (tools/power-arc-cover.ps1)
     if (verb == "vslot") return VslotLe2(words);  // a live object's C++ vtable slot
@@ -3151,6 +3274,9 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
     }
     if (verb == "stream") {
         return StreamSequel(pc, words);  // the streaming levels and a volume's own Touch (lane BETA5)
+    }
+    if (verb == "captures") {
+        return CapturesSequel(pc, words);  // the level's scene captures and their switches (research/128)
     }
     if (verb == "setloc") {
         return SetLocationLe2(words);

@@ -4,9 +4,12 @@
 **The ask.** The owner, 2026-12-09, after research/125 section 7h: "make a plan for how you would approach a fix and document
 where you may anticipate failure points to better assist in future debugging."
 
-**Status.** A plan. Nothing here is built. Section 1 is what the evidence says today (it corrects 7h's first reading); sections
-2-6 are the steps in order, each with what it proves and what to do when it does not; section 7 lists the failure points in
-one table, by symptom, for whoever debugs this later.
+**Status.** Steps 1, 2 and 4 done the same day (section 9): the extra work is the Illusive Man's office floor reflection,
+loaded 332 m from the fight and rendering at 60 a second; `game/CaptureHold` (`[Performance] captureHoldM`) switches it off
+from far away and takes the fight's late frames from 64 to 0-2 a 12 s capture with no change to the picture. Its default is
+the owner's call (0, off, on every game until then). Section 1 is what the evidence said before the runs (it corrects 7h's
+first reading); sections 2-6 are the steps in order, each with what it proves and what to do when it does not; section 7
+lists the failure points in one table, by symptom, for whoever debugs this later.
 
 ## 1. What is known, and how well
 
@@ -146,6 +149,70 @@ In order, cheapest first:
 Step 1 (offline) and step 2 (one launch) come first and decide everything: about an hour together, one game run. Stop and
 report after step 2 if the fix needs a picture trade (rows 3 and 5 of section 5): that is the owner's decision, with the
 snapshot pair and the numbers. Steps 3 and 4 follow only on a cause confirmed in step 2.
+
+## 9. What the runs found (2026-12-09)
+
+All on the fake headset (mevrfake driver, PS VR2 profile, 90 Hz), the owner's Freedom's Progress fight autosave, `mevr god
+on`, 2064 x 1160 an eye, no DLSS, the 10 s look recording looped, this worktree's `build-trilogy` (hot-reload host).
+
+**Step 1 (offline census, `game-data-census` skill, scan kept in the scratchpad).** The levels the save streams hold two
+scene captures. One is a `SceneCaptureReflectComponent` on a `SceneCaptureReflectActor` in `BioA_ProFre_500IlluMan` (the
+Illusive Man's office, loaded during the whole mission for its holographic call): target the office floor's render target,
+`FrameRate` 60, `bSkipUpdateIfTextureUsersOccluded` 1, `MaxUpdateDist` 0. The other is a `SceneCapture2DComponent` in
+`BioD_ProFre_501Veetor` at rate 15 (Veetor's monitors). The reflect probe's CaptureScene (`0x6F9970`, vtable slot
+`0x1179328`) is the function the stacks found nested in the eyes' renders.
+
+**Step 2 (session `20261209-185043-697-LE2-cap-fight`).** A console verb, `mevr captures` (`game/ConsoleRequest`, ME2 and ME3:
+list, `on|off <i|all>`, `rate`, `maxdist`, `skip owner|users`), listed both live captures with their owners' distance from the
+player: the office floor 332 m away, Veetor's 554 m. Switched off by its own `SetEnabled(false)`, the office capture took
+the heavy frames to none, draws from 3,250-3,700 a frame to about 2,600, the render thread's p99 work from
+11.5 to 8.2 ms, and the late frames from 57 to 1 a 12 s capture. Veetor's capture made no measurable difference.
+`MaxUpdateDist` 100 m written and re-attached through `SetFrameRate` changed nothing (ME2 ignores it, or the reattach does
+not reach the render thread's copy; not followed further). So the cause is the office reflection at 60 a second: at 90 Hz
+a frame comes 11.1 ms after the last, short of the gate's 16.7 ms, so it renders on every other frame (the strict
+alternation), and a frame is late when an Umbra flood lands on a frame that also carries it. The 7 to 1 rhythm under the stack sampler is its rate gate at the sampler's slower
+frames.
+
+**Step 3 skipped**: step 2 named the cause and its cost; the host counters would only have restated it.
+
+**Step 4: the fix, `game/CaptureHold`** (every game, the mod's tick, game thread). It finds the live
+`SceneCaptureReflectComponent`s (a sliced walk of the object list every 3 s, class defaults and templates skipped, kept as
+`ue3::Kept`), and four times a second measures the distance from each one's owner (the actor on the mirror) to the player's
+camera and pawn, the nearer of the two. Past `[Performance] captureHoldM` metres it switches the capture off with
+`SetEnabled(false)`; within 80% of that it switches it on again (the engine renders a re-attached capture at once). It only
+ever switches on what it switched off. 2D, cube and portal captures are left alone: their owner is the camera, not the
+surface that shows the picture, so their distance proves nothing. `mevr captures hold` prints the setting and each capture's
+state. Session `20261209-190214-008-LE2-hold-fight`, `tools/perf-matrix.ps1` with `captureHoldM` 0 against 100, two rounds of
+12 s each, alternated:
+
+| | captureHoldM 0 (r1, r2) | captureHoldM 100 (r1, r2) |
+|---|---|---|
+| late frames a capture | 64, 64 (6.3%) | 2, 0 |
+| frames over the period | 2.2%, 3.6% | 0.0%, 0.0% |
+| frame interval p99 (matrix median) | 22.19 ms [22.15..22.23] | 11.51 ms [11.49..11.53] |
+| render work median / p90 / p99 | 5.52 / 7.55 / 11.74 ms | 4.87 / 7.09 / 8.39 ms |
+| GPU median / p90 | 4.35 / 7.14 ms | 4.01 / 5.97 ms |
+| draws median a frame | 3,341 [2,908..3,774] | 2,891 [2,596..3,186] |
+| scene renders a frame | 5.05 | 4.32 |
+
+The module held and released the capture four times by the setting (`4 holds, 3 releases`, the last hold at the end of the
+run), each within the 5 s the script allowed. **The picture**: with the world paused and the head held still (the same yaw
+as the 18:53 snapshot), the left eye with the hold on, off and on again differ in 0.001% of pixels (mean difference 2.3 of
+255, noise): the office floor is never seen from the fight. The black wedge in the 18:53 "on" snapshot did not appear at
+this yaw in any of the three; it was near-camera geometry at another head angle, not the capture.
+
+**What is left.**
+- The default: `captureHoldM` is 0 (off) on every game until the owner says otherwise. 100 m is what was measured; any
+  distance past the largest room a planar reflection sits in works the same here (the office is 332 m off).
+- The way back: the hold is released within 80% of the distance. When ME2 moves the player into the office for the
+  Illusive Man's call (a level change in the same persistent world, F7), the capture is switched on at the next check (0.25
+  s) and renders in that frame; a first frame of the office floor with the last picture it drew is possible [verify, the
+  call's scene with the hold on].
+- ME1 and ME3: the same module runs (one shared module), not measured. ME1's `game/Reflections` raises the same captures'
+  rate when the mod owns VR (not under Halcyon); a level of either game with a far planar reflection measured with and without
+  is the next check before any default there.
+- U5 (the floods' own cost once the capture is gone): the remaining late frames are 0-2 a capture, below the noise of this
+  run; not followed.
 
 ## Sources
 

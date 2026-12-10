@@ -64,6 +64,7 @@
 #endif
 #include "game/SystemSettings.hpp"
 #include "game/GameVignette.hpp"
+#include "game/CaptureHold.hpp"
 #include "game/GameArt.hpp"
 #include "game/HoloProbe.hpp"
 #include "game/ArmFxProbe.hpp"
@@ -2082,6 +2083,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
     }
     game::system_settings::Tick(deltaSeconds, HasMotionBlurProtection(gHost), SecondEyeIsReplay(gHost));  // research/62: conditional menu-return reset
     game::game_vignette::Tick(deltaSeconds, gHostOwnsVr);  // the game's vignette off in VR (research/78 "A moving head")
+    game::capture_hold::Tick(deltaSeconds);  // far planar reflection captures off ([Performance] captureHoldM, research/128)
     if (!gHooked || !gGamepadHooked) {
         gRetryTimer += deltaSeconds;
         if (gRetryTimer >= kStartupRetrySeconds) {
@@ -2683,6 +2685,7 @@ MEVR_MOD_API void MevrModShutdown() {
     gSceneViewHooked = false;
     gGamepadHooked = false;
     game::reflections::Shutdown();
+    game::capture_hold::Shutdown();
     engine::process_event::ClearHandlers();
     game::head_tracking::Shutdown();
     engine::ForgetWorld();

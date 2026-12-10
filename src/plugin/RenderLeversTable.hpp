@@ -255,8 +255,9 @@ inline constexpr Layout kLayout = [] {
 inline constexpr char kGameName[] = "LE1";
 #elif defined(MEVR_GAME_LE2)
 // ME2 (lane R2, research/sequel-render-levers.md "ME2" > Layouts: every offset the levers use was seen in ME2's own code
-// and is ME1's, except the FViewInfo stride; its visible-instance function has ME1's one call shape and nothing in ME2
-// makes a scene capture). A group's `...Verified` flag is set here only after it ran in the game: the two passive groups
+// and is ME1's, except the FViewInfo stride; its visible-instance function has ME1's one call shape. The lane saw no scene
+// capture in ME2, but some levels have them: Freedom's Progress renders the Illusive Man's office floor reflection every
+// other frame from 332 m away, research/128; game/CaptureHold holds such far captures). A group's `...Verified` flag is set here only after it ran in the game: the two passive groups
 // (the accounting, the commander's timing) after a first protected run with their hooks in, a lever after its A/B at
 // the baseline spot ("Measurements"). Until then the group stands down, whatever the rows say.
 // sceneCaptureVerified also waits for someone to read where ME2's final pass gets its viewport (its

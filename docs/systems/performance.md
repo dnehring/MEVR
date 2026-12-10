@@ -201,6 +201,16 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   (2 at 300, 25%) / Strict (2 at 100, 10%), each game's own; under a turning head on ME3 neither budget drew less in calm
   frames than the lever off (research/125 section 7g). ME3's query waits stay on: off, its late frames
   rose from 36% to 45%.
+- **`[Performance] captureHoldM`** (metres, every game, per game; 0 = off, the default on every game until the owner's yes;
+  `game/CaptureHold`, research/128): a level can keep a planar reflection rendering far from the player. ME2's Freedom's
+  Progress keeps the Illusive Man's office loaded 332 m from the fight, its floor's `SceneCaptureReflectComponent` at 60 a
+  second, so at 90 Hz every other frame drew about 1,300 more. The mod switches a reflection capture whose owner is farther
+  than this from the player's camera and pawn off with its own `SetEnabled`, and on again within 80% of it; it never switches
+  on a capture it did not switch off, and leaves 2D, cube and portal captures alone (their owner is the camera, not the
+  mirror). At 100 in that fight: late frames 64 -> 0-2 a 12 s capture, p99 frame 22.2 -> 11.5 ms, render work p99 11.7 ->
+  8.4 ms, the paused picture the same to 0.001% of pixels. `mevr captures` lists every live scene capture with its owner's
+  distance (`on|off <i|all>`, `rate`, `maxdist`, `skip owner|users` to try one), `mevr captures hold` the module's state; the
+  log says `capture hold:` at each hold and release. The engine's own `MaxUpdateDist` did nothing on ME2.
 - **On the fake headset with nobody at the machine** the null driver sits at about 31 fps and the GPU at its P3 clock
   (705 MHz, `nvidia-smi`): compare render work, draws and `over %`, never the frame rate; GPU spans only within one stretch.
 - A sequel's renderer preview (ME3) takes one launch per stretch: `launch.ps1 -Kill` refuses a relaunch ("Preview

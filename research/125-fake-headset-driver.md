@@ -738,7 +738,11 @@ written before each launch). The 2064 row is the Quest 3 panel's width at ME2's 
     made one in these runs (the streamer view off, no scope), and the render levers' capture hooks are not installed on ME2
     (the table's note "nothing in ME2 makes a scene capture" is wrong for this level). One sampled capture; the sampler changes
     the rhythm (7 heavy frames to 1 light under it, 1 to 1 without), so the per-frame count of capture renders is [verify].
-  - **Next: [research/128](128-me2-every-other-frame-fix-plan.md)**, the fix plan with its failure points: name the capture
+  - **Found and fixed (2026-12-09, research/128 section 9):** the capture is the Illusive Man's office floor reflection
+    (`BioA_ProFre_500IlluMan`, rate 60), loaded 332 m from the fight; at 90 Hz its rate gate renders it every other frame.
+    `game/CaptureHold` (`[Performance] captureHoldM`, off until the owner's yes) switches far planar reflections off: late
+    frames 64 -> 0-2 a 12 s capture, p99 frame 22.2 -> 11.5 ms, the picture unchanged.
+  - Was next: [research/128](128-me2-every-other-frame-fix-plan.md), the fix plan with its failure points: name the capture
     from the level's data, turn it off and on by console in one launch (the test of this reading), then hold it out of view,
     render it once a frame instead of once an eye, or give its commander held visibility, by what the runs show. The quiet
     spot's "13% of frames draw about 3,500 more after the first eye's render" (7e item 4) is likely the same [verify].

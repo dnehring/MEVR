@@ -49,12 +49,12 @@ rows the change touches.
 ## Totals
 
 <!-- parity:totals -->
-101 rows.
+102 rows.
 
 | game | shared | adapted | forked | missing | n/a | present and verified (V) | present, unverified (U) |
 |---|---|---|---|---|---|---|---|
-| LE2 | 25 | 57 | 2 | 9 | 6 | 65 | 19 |
-| LE3 | 25 | 57 | 3 | 7 | 8 | 42 | 43 |
+| LE2 | 26 | 57 | 2 | 9 | 6 | 65 | 20 |
+| LE3 | 26 | 57 | 3 | 7 | 8 | 42 | 44 |
 
 Cells not in the ledger's form (`**kind** V|U ...`):
 
@@ -297,6 +297,7 @@ The [technique groups](#renderer-techniques-by-group) summary follows the table.
 | G62 | The gun in either hand (`game/GunHand`, `core/vr/GunHand`, `core/vr/Handedness`, `core/ik/HandMirror`, `engine/BonePose` `Mirror`; HostServices v49 `setGunHand`; research/89; the owner 2026-11-24: the squad's and the powers' controls mirror to the free hand): the free hand draws at a holster, a pass by letting go with the gun hand while both hold it; the host publishes the controllers in role order (the sticks kept), the writer mirrors the hold onto Shepard's left arm (ported from the unmerged left-hand-mode branch); built, unit-tested (tests/GunHandTests.cpp); ME1 V on the fake headset 2026-11-24 (research/89 section 6: the pass, the left-hand hold, the left hand's own draw) | **shared** U: the same (ME2's Prop01 under the right wrist, research/le2-vrik.md) | **shared** U: the same; ME3's Prop01 [verify] | All: on the fake headset `mevr gunhand left` with a gun drawn and a hand replay, the snapshot's left hand on the gun; a replayed left-grip draw at a holster (research/89 section 6); then the headset. |
 | G63 | Traversal, mount and fall (ME1: `BioActiveMount`/`BioActiveFall` observed by `game/Le1Traversal.inc`, the one traversal system's ME1 adapter in `game/Traversal`; research/81 sections 3.4 and 8, T57; the owner's D10 (a)) | **n/a**: ME2 has no mount and fall (its vault and climb are the sequel-only vault row) | **n/a**: ME3's whole-body moves are ladders, vaults, climbs and gap jumps (the sequel-only rows) | ME1 itself: built U (`traversal::Moving()`/`FloorMoving()` through a mount or fall, the cue at `Engine.Pawn.m_vBioMountLocation`), not run in a game: a mount at a volume on the fake headset (Feros `BIOA_FRE34`, 40 volumes), `traversal LE1:` lines and `floor lock: a traversal move began`. |
 | G64 | The squad's power wheel at the right hand, on the right stick click (`core/vr/SquadPowerWheel`, `game/SquadPowerWheel`, host `plugin/PowerWheel` `SquadPowersLayer`, HostServices v51 `setSquadPowerWheel`; its roster `power_wheel::SquadRoster`, Shepard's targeting lent through `power_wheel::Lend`/`TakeLentAim`, the orders `squad_orders::GivePower`, the pause `menu_pause::HoldFor`; docs/systems/powers.md; the owner 2026-12-01, replacing the game's own power wheel on the click): ME1 built U, the layout and one opening unit-tested (`tests/SquadPowerWheelTests.cpp`); at UNC20 (sessions `2026-12-01_10-44-00-squadpowers`, `..._10-48-47-squadpowers2`) the opening refused rightly (Ashley's powers all untrained there, the roster logged), no order seen | **shared** V: one module; the roster ME2's power manager (`Le2Power`, an ammo power not dimmed for Shepard's gun), the order G31's `HenchmanOrderUsePower` + `OnPowerOrdered`; Save 4 on the fake headset (session `20261201-110149-697-LE2-squadpowers`): Jacob and Miranda's four powers on the two sides, the game paused, the lent lock on a factory drone, A cast Jacob's Pull at it (his cooldown 44% 5 s later) | **shared** U: one module; the roster ME3's native powers (`Le3Power`), the order G31's `SquadOrderUsePower` with the target | ME1: a save whose squad has trained powers (an order through `AddUsePower` with a target is [verify]); ME3: the combat fixture with a squad (`me3-combat.ps1` has none yet); then the headset (notes/headset-checklist.md). |
+| G65 | Far planar reflection captures held (`game/CaptureHold`, `[Performance] captureHoldM`, `mevr captures` in `game/ConsoleRequest`; research/128): a reflection capture whose owner is farther than the setting from the player's camera and pawn switched off with its own SetEnabled, on again within 80%; ME1 built U (its `game/Reflections` raises the same captures' rate when the mod owns VR) | **shared** U: one module; Freedom's Progress keeps the Illusive Man's office loaded 332 m from the fight, its floor's capture at 60 a second: off by console, the fight's late frames 57 -> 1 a 12 s capture (session `20261209-185043-697-LE2-cap-fight`); the module's own A/B is research/128 section 9 | **shared** U: one module, not run | ME2: the module's A/B in the fight and a still-pose picture pair, then the owner's default; ME1 and ME3: a level with a planar reflection measured with and without. |
 
 ### Sequel-only systems
 
@@ -659,9 +660,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 82 | 82 | 65 | run 96, out 7, ungated 33, unreferenced 11, unbuilt 4 | 37 of 88 | 93 |
-| LE2 | halcyon-le2 | 85 | 76 | 63 | run 90, ready 8, out 12, ungated 33, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
-| LE3 | halcyon-le3 | 86 | 74 | 64 | run 88, ready 8, out 14, ungated 33, unreferenced 5, unbuilt 3 | 74 of 88 | 3 |
+| LE1 | halcyon-le1 | 82 | 82 | 65 | run 97, out 7, ungated 33, unreferenced 11, unbuilt 4 | 37 of 88 | 93 |
+| LE2 | halcyon-le2 | 85 | 76 | 63 | run 91, ready 8, out 12, ungated 33, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
+| LE3 | halcyon-le3 | 86 | 74 | 64 | run 89, ready 8, out 14, ungated 33, unreferenced 5, unbuilt 3 | 74 of 88 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -936,6 +937,7 @@ Helpers applied, in order:
 | `game/CameraCollision` | run | out | out |
 | `game/CameraProbe` | run | run (ME1-only handles) | run (ME1-only handles) |
 | `game/CameraShake` | run | run | run |
+| `game/CaptureHold` | run | run | run |
 | `game/CockpitPanel` | run | out | out |
 | `game/CockpitProbe` | run | out | out |
 | `game/CollarCap` | run | run | run |

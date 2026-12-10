@@ -134,6 +134,7 @@
     "game/CameraCollision",
     "game/CameraProbe",
     "game/CameraShake",
+    "game/CaptureHold",
     "game/CockpitPanel",
     "game/CockpitProbe",
     "game/CollarCap",
@@ -463,6 +464,7 @@
     "game/CameraCollision",
     "game/CameraProbe",
     "game/CameraShake",
+    "game/CaptureHold",
     "game/CockpitPanel",
     "game/CockpitProbe",
     "game/CollarCap",
@@ -795,6 +797,7 @@
     "game/CameraCollision",
     "game/CameraProbe",
     "game/CameraShake",
+    "game/CaptureHold",
     "game/CockpitPanel",
     "game/CockpitProbe",
     "game/CollarCap",
@@ -1990,6 +1993,29 @@
     }
    },
    "namespace": "game::camera_shake"
+  },
+  "game/CaptureHold": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::capture_hold"
   },
   "game/CockpitPanel": {
    "games": {
