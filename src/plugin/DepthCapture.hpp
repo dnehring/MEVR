@@ -41,6 +41,11 @@ struct Settings {
     // horizontal views, so the full eye holds the warped eye's outer band at this frame's time instead of that eye's last
     // frame (research/78 "The hybrid's outer band"). 0: each eye's own frustum, the band from history.
     bool alternateFrameWarpUnion = true;
+    // [Stereo] alternateFrameWarpEffects (1 by default): under the moving hybrid the near render starts black, and what it draws
+    // past its geometry (effects that write no depth: an ammo power's flames on the gun, glows, holograms) is laid over the
+    // warped eye in place of the full eye's copy, which the warp would put at the background's depth (research/78 "Effects that
+    // write no depth"). Read at attach (the render levers' hook).
+    bool alternateFrameWarpEffects = true;
     // DLSS Super Resolution (dlssSr 1 or 2) turned `on` and the temporal jitter on by itself, the player's own submitDepth and
     // temporalJitter being 0: alternate frame warping may run with it (research/78 "AFW with DLSS"), each frame's whole eye
     // reconstructed before the warp builds the other, and no depth submitted on a warped frame.

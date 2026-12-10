@@ -9,6 +9,7 @@
 #include <wrl/client.h>
 
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 
 namespace mevr::d3d11::alternate_eye {
@@ -78,6 +79,10 @@ struct NearLayer {
     // the near render darkens its last few centimetres against its far plane (research/78 "A moving head"). Zero b: every
     // pixel the near render drew.
     float a{}, b{};
+    // research/78 "Effects that write no depth": the near render began on black, so its colour where it drew no geometry is
+    // its effects (glows, flames, holograms: translucency writes no depth). Laid over the warped background, and remembered
+    // (by tiles) to keep this eye's effects out of the next frame's warp, when this eye is the full one.
+    bool effects{};
 };
 
 inline constexpr char kWarpShader[] = R"hlsl(
@@ -90,7 +95,9 @@ cbuffer Warp : register(b0) {
     float protectedRange, nativeClear;
     uint reprojectHistory;
     uint debugView;   // research/78 "A moving head": each pixel tinted by where it came from
-    float nativeA, nativeB, nativePad0, nativePad1;   // the near render's depth terms; nativeB 0: none given
+    float nativeA, nativeB;   // the near render's depth terms; nativeB 0: none given
+    float effectFloor;        // research/78 "Effects that write no depth": the black near render's brightest channel below this
+    uint nearEffects;         // is no effect; nearEffects: the near render began on black
     // research/78 "AFW with DLSS": the renders' size when the colour is DLSS's larger, unjittered output (else `size`), and
     // the renders' temporal jitter in render pixels (positive down), undone wherever a render-sized image is read.
     uint2 depthSize;
@@ -106,9 +113,13 @@ Texture2D<uint> nearest : register(t5);
 Texture2D<float4> nativeColour : register(t6);
 Texture2D<float> nativeWorld : register(t7);
 Texture2D<float> nativeForeground : register(t8);
+Texture2D<float> sourceEffects : register(t9);    // the full eye's effect tiles from its last near render, dilated (or none)
+Texture2D<float> effectTilesIn : register(t10);   // Dilate's input
 RWTexture2D<uint> projected : register(u0);
 RWTexture2D<float> storedDepth : register(u1);
 RWTexture2D<float4> result : register(u2);
+RWTexture2D<float> effectTiles : register(u3);
+RWTexture2D<float> effectMask : register(u4);
 SamplerState linearClamp : register(s0);
 
 // The render pixel under colour pixel p (the same pixel when the colour is the render's own).
@@ -146,6 +157,59 @@ bool Inside(int2 p) {
     return all(p >= 0) && all(p < int2(size));
 }
 
+// research/78 "Effects that write no depth" (2026-12-09). Translucency writes no depth, so the full eye's glows, the flames an
+// ammo power hangs on the gun and its holograms sit in its colour at the depth of what lies behind them: warped, they landed
+// beside where the warped eye's own render drew them, laid flat on the background. The near render starts black (the render
+// levers' base pass hook), so what it shows where it drew no geometry is its effects. The warped eye lays them over its warped
+// background, and the full eye's pixels its own last near render found effects in (8-pixel tiles, two tiles round them) are
+// not warped: history, or an edge, stands in.
+static const uint kEffectTile = 8;
+// The warp's colour is R8G8B8A8_UNORM holding sRGB-encoded codes (Ready): the floor is a linear brightness, so the brightest
+// channel is decoded first. The game's dark blue background, encoded, read 0.1-0.2 and counted whole (the first game run).
+float EffectWeight(float3 c) {
+    float code = max(c.r, max(c.g, c.b));
+    float light = code <= 0.04045 ? code / 12.92 : pow((code + 0.055) / 1.055, 2.4);
+    return saturate((light - effectFloor) / max(effectFloor, 0.001));
+}
+bool NativeDrawn(int2 r) {
+    float f = nativeForeground[r];
+    float depth = abs(f - nativeClear) > 0.000002 ? f : nativeWorld[r];
+    return depth < 0.999998;
+}
+bool SourceEffect(int2 q) {
+    return sourceEffects[uint2(RenderPixel(q)) / kEffectTile] > 0.5;   // none bound: 0
+}
+float4 WithEffects(int2 p, float4 value) {
+    if (!nearEffects || NativeDrawn(RenderPixel(p))) return value;
+    float2 uv = ((float2(p) + 0.5) * float2(depthSize) / float2(size) + depthShift) / float2(depthSize);
+    float3 e = nativeColour.SampleLevel(linearClamp, uv, 0).rgb;
+    float w = EffectWeight(e);
+    if (w <= 0) return value;
+    value.rgb += e * w * (1 - value.rgb);   // screen: the effect's light over the background, kept below white
+    return Tag(value, float3(0, 1, 0));
+}
+
+[numthreads(8, 8, 1)]
+void Effects(uint3 id : SV_DispatchThreadID) {
+    if (any(id.xy >= depthSize)) return;
+    int2 r = int2(id.xy);
+    if (NativeDrawn(r) || EffectWeight(nativeColour[r].rgb) <= 0) return;
+    effectTiles[id.xy / kEffectTile] = 1;
+}
+
+[numthreads(8, 8, 1)]
+void Dilate(uint3 id : SV_DispatchThreadID) {
+    int2 tiles = int2((depthSize + kEffectTile - 1) / kEffectTile);
+    if (any(int2(id.xy) >= tiles)) return;
+    float found = 0;
+    [unroll] for (int y = -2; y <= 2; ++y) {
+        [unroll] for (int x = -2; x <= 2; ++x) {
+            found = max(found, effectTilesIn[clamp(int2(id.xy) + int2(x, y), int2(0, 0), tiles - 1)]);
+        }
+    }
+    effectMask[id.xy] = found;
+}
+
 [numthreads(8, 8, 1)]
 void Project(uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= size)) return;
@@ -178,7 +242,7 @@ bool SampleCurrent(int2 p, uint key, out float4 value) {
     float4 src = mul(Clip(p, DestinationDepth(key)), destinationToSource);
     if (!(src.w > 0.000001)) return false;
     int2 q = int2(floor(Pixel(src)));
-    if (!Inside(q)) return false;
+    if (!Inside(q) || SourceEffect(q)) return false;
     float expected = Distance(src.z / src.w, sourceA, sourceB);
     float depth = CurrentDepth(q);
     if (SourceNear(depth)) return false;
@@ -205,7 +269,7 @@ void Resolve(uint3 id : SV_DispatchThreadID) {
     }
     float4 value;
     if (SampleCurrent(p, nearest[p], value)) {
-        result[p] = value;
+        result[p] = WithEffects(p, value);
         return;
     }
     // Only background may fill a hole from history. The current eye must not see past it.
@@ -241,8 +305,10 @@ void Resolve(uint3 id : SV_DispatchThreadID) {
         if (d >= 0 && Distance(d, destinationA, destinationB) > 100 && src.w > 0.000001) {
             int2 q = int2(floor(Pixel(src)));
             float expected = Distance(src.z / src.w, sourceA, sourceB);
-            if (!Inside(q) || Distance(CurrentDepth(q), sourceA, sourceB) < expected * 0.97) {
-                result[p] = Tag(historyColour[historyPixel], float3(1, 0, 0));
+            // The full eye's effects are not warped: history shows this eye's own (orange in the debug view).
+            bool effect = Inside(q) && SourceEffect(q);
+            if (!Inside(q) || effect || Distance(CurrentDepth(q), sourceA, sourceB) < expected * 0.97) {
+                result[p] = Tag(historyColour[historyPixel], effect ? float3(1, 0.5, 0) : float3(1, 0, 0));
                 return;
             }
         }
@@ -264,7 +330,7 @@ void Resolve(uint3 id : SV_DispatchThreadID) {
             }
         }
     }
-    result[p] = Tag(background, found ? float3(1, 1, 0) : float3(1, 0, 1));
+    result[p] = WithEffects(p, Tag(background, found ? float3(1, 1, 0) : float3(1, 0, 1)));
 }
 )hlsl";
 
@@ -349,11 +415,16 @@ public:
             XMStoreFloat4x4(&params.historyToDestination, inversePrevious * fromPrevious * b);
             params.reprojectHistory = 1;
         }
+        // research/78 "Effects that write no depth": the near render's effects need its tiles, at the renders' size.
+        UINT const renderWidth = grid ? grid->width : desc.Width, renderHeight = grid ? grid->height : desc.Height;
+        bool const effects = nearLayer && nearLayer->effects && PrepareEffects(renderWidth, renderHeight);
         if (nearLayer) {
             params.protectedRange = nearLayer->range;
             params.nativeClear = nearLayer->depth.clear;
             params.nativeA = nearLayer->a;
             params.nativeB = nearLayer->b;
+            params.effectFloor = effectFloor_;
+            params.nearEffects = effects ? 1u : 0u;
             context->CopyResource(near_.texture.Get(), nearLayer->colour);
         }
         context->UpdateSubresource(constants_.Get(), 0, nullptr, &params, 0, 0);
@@ -365,33 +436,79 @@ public:
         context->CSSetConstantBuffers(0, 1, &constants);
         auto* sampler = linear_.Get();
         context->CSSetSamplers(0, 1, &sampler);
+        // The full eye's effect tiles, found by its own near render last frame (when it was the warped eye).
+        bool const sourceEffects = contiguous && effectValid_[eye] && effectsWidth_ == renderWidth &&
+            effectsHeight_ == renderHeight;
         ID3D11ShaderResourceView* inputs[] = {colour_[eye].read.Get(), depth.world, depth.foreground,
             colour_[1 - eye].read.Get(), depth_[1 - eye].read.Get(), nullptr, nearLayer ? near_.read.Get() : nullptr,
-            nearLayer ? nearLayer->depth.world : nullptr, nearLayer ? nearLayer->depth.foreground : nullptr};
+            nearLayer ? nearLayer->depth.world : nullptr, nearLayer ? nearLayer->depth.foreground : nullptr,
+            sourceEffects ? effectMask_[eye].read.Get() : nullptr, nullptr};
         context->CSSetShaderResources(0, kInputs, inputs);
-        ID3D11UnorderedAccessView* outputs[] = {projected_.write.Get(), depth_[eye].write.Get(), nullptr};
-        context->CSSetUnorderedAccessViews(0, 3, outputs, nullptr);
+        ID3D11UnorderedAccessView* outputs[kOutputs] = {projected_.write.Get(), depth_[eye].write.Get()};
+        context->CSSetUnorderedAccessViews(0, kOutputs, outputs, nullptr);
         context->CSSetShader(project_.Get(), nullptr, 0);
         context->Dispatch((desc.Width + 7) / 8, (desc.Height + 7) / 8, 1);
 
         outputs[0] = outputs[1] = nullptr;
         outputs[2] = result_.write.Get();
-        context->CSSetUnorderedAccessViews(0, 3, outputs, nullptr);
+        context->CSSetUnorderedAccessViews(0, kOutputs, outputs, nullptr);
         inputs[5] = projected_.read.Get();
         context->CSSetShaderResources(5, 1, &inputs[5]);
         context->CSSetShader(resolve_.Get(), nullptr, 0);
         context->Dispatch((desc.Width + 7) / 8, (desc.Height + 7) / 8, 1);
+
+        // This eye's effect tiles, for the frame it is the full eye: tiles with an effect pixel, then two tiles round them.
+        if (effects) {
+            float const zero[4] = {};
+            context->ClearUnorderedAccessViewFloat(effectTiles_.write.Get(), zero);
+            outputs[2] = nullptr;
+            outputs[3] = effectTiles_.write.Get();
+            context->CSSetUnorderedAccessViews(0, kOutputs, outputs, nullptr);
+            context->CSSetShader(effects_.Get(), nullptr, 0);
+            context->Dispatch((renderWidth + 7) / 8, (renderHeight + 7) / 8, 1);
+            outputs[3] = nullptr;
+            outputs[4] = effectMask_[1 - eye].write.Get();
+            context->CSSetUnorderedAccessViews(0, kOutputs, outputs, nullptr);
+            inputs[10] = effectTiles_.read.Get();
+            context->CSSetShaderResources(10, 1, &inputs[10]);
+            context->CSSetShader(dilate_.Get(), nullptr, 0);
+            context->Dispatch((TileCount(renderWidth) + 7) / 8, (TileCount(renderHeight) + 7) / 8, 1);
+        }
+        effectValid_[1 - eye] = effects;
         historyCamera_[eye] = source;
         valid_[eye] = true;
         return result_.texture.Get();
     }
 
-    void ResetHistory() { valid_[0] = valid_[1] = false; }
+    void ResetHistory() { valid_[0] = valid_[1] = false; effectValid_[0] = effectValid_[1] = false; }
     void SetDebugView(bool on) { debugView_ = on; }
+    // research/78 "Effects that write no depth": the black near render's brightest channel, as linear light (0..1), at and below
+    // which a pixel is no effect; twice it, the effect counts whole. ME2's near render: background under 0.05, effects mostly
+    // above 0.1 (2026-12-09).
+    void SetEffectFloor(float floor) { effectFloor_ = floor; }
 
 private:
+    static UINT TileCount(UINT pixels) { return (pixels + 7) / 8; }   // kEffectTile
+
+    bool PrepareEffects(UINT width, UINT height) {
+        if (effectTiles_.texture && effectsWidth_ == width && effectsHeight_ == height) return true;
+        effectsWidth_ = effectsHeight_ = 0;
+        effectValid_[0] = effectValid_[1] = false;
+        D3D11_TEXTURE2D_DESC tiles{};
+        tiles.Width = TileCount(width);
+        tiles.Height = TileCount(height);
+        if (!Create(tiles, DXGI_FORMAT_R32_FLOAT, true, true, effectTiles_) ||
+            !Create(tiles, DXGI_FORMAT_R32_FLOAT, true, true, effectMask_[0]) ||
+            !Create(tiles, DXGI_FORMAT_R32_FLOAT, true, true, effectMask_[1])) return false;
+        effectsWidth_ = width;
+        effectsHeight_ = height;
+        return true;
+    }
+
     bool debugView_ = false;
-    static constexpr UINT kInputs = 9;
+    float effectFloor_ = 0.06f;
+    static constexpr UINT kInputs = 11;
+    static constexpr UINT kOutputs = 5;
     struct Parameters {
         DirectX::XMFLOAT4X4 sourceToDestination, destinationToSource;
         UINT width, height;
@@ -400,7 +517,8 @@ private:
         float protectedRange, nativeClear;
         UINT reprojectHistory;
         UINT debugView;
-        float nativeA, nativeB, nativePad0, nativePad1;
+        float nativeA, nativeB, effectFloor;
+        UINT nearEffects;
         UINT depthWidth, depthHeight;
         float depthShiftX, depthShiftY;
         DirectX::XMFLOAT4X4 destinationToHistory, historyToDestination;
@@ -418,13 +536,13 @@ private:
             context->CSGetShader(&shader, classes, &classCount);
             context->CSGetConstantBuffers(0, 1, &constants);
             context->CSGetShaderResources(0, kInputs, inputs);
-            context->CSGetUnorderedAccessViews(0, 3, outputs);
+            context->CSGetUnorderedAccessViews(0, kOutputs, outputs);
             context->CSGetSamplers(0, 1, &sampler);
         }
         ~State() {
             ID3D11ShaderResourceView* empty[kInputs]{};
             context->CSSetShaderResources(0, kInputs, empty);
-            context->CSSetUnorderedAccessViews(0, 3, outputs, nullptr);
+            context->CSSetUnorderedAccessViews(0, kOutputs, outputs, nullptr);
             context->CSSetShaderResources(0, kInputs, inputs);
             context->CSSetConstantBuffers(0, 1, &constants);
             context->CSSetShader(shader, classes, classCount);
@@ -442,7 +560,7 @@ private:
         UINT classCount{D3D11_SHADER_MAX_INTERFACES};
         ID3D11Buffer* constants{};
         ID3D11ShaderResourceView* inputs[kInputs]{};
-        ID3D11UnorderedAccessView* outputs[3]{};
+        ID3D11UnorderedAccessView* outputs[kOutputs]{};
         ID3D11SamplerState* sampler{};
     };
 
@@ -456,7 +574,12 @@ private:
         ComPtr<ID3D11Device> device;
         context->GetDevice(&device);
         if (device.Get() != device_.Get()) {
+            // A new device: every resource anew, the settings kept (a debug view set before the first warp was wiped here).
+            bool const debugView = debugView_;
+            float const effectFloor = effectFloor_;
             *this = {};
+            debugView_ = debugView;
+            effectFloor_ = effectFloor;
             device_ = device;
             D3D11_BUFFER_DESC d{};
             d.ByteWidth = sizeof(Parameters);
@@ -466,9 +589,10 @@ private:
             linear.AddressU = linear.AddressV = linear.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
             linear.MaxLOD = D3D11_FLOAT32_MAX;
             if (FAILED(device->CreateBuffer(&d, nullptr, &constants_)) || FAILED(device->CreateSamplerState(&linear, &linear_)) ||
-                !Compile("Project", project_) || !Compile("Resolve", resolve_)) return false;
+                !Compile("Project", project_) || !Compile("Resolve", resolve_) || !Compile("Effects", effects_) ||
+                !Compile("Dilate", dilate_)) return false;
         }
-        if (!constants_ || !linear_ || !project_ || !resolve_) return false;
+        if (!constants_ || !linear_ || !project_ || !resolve_ || !effects_ || !dilate_) return false;
         if (width_ == size.Width && height_ == size.Height) return true;
         width_ = height_ = 0;
         near_ = {};
@@ -485,10 +609,13 @@ private:
 
     bool Compile(char const* entry, ComPtr<ID3D11ComputeShader>& shader) {
 #ifdef MEVR_AFW_PRECOMPILED
-        bool const project = std::strcmp(entry, "Project") == 0;
-        auto const* bytes = project ? kAfwProject : kAfwResolve;
-        auto const size = project ? sizeof(kAfwProject) : sizeof(kAfwResolve);
-        return SUCCEEDED(device_->CreateComputeShader(bytes, size, nullptr, &shader));
+        struct Baked { char const* entry; unsigned char const* bytes; std::size_t size; };
+        Baked const baked[] = {{"Project", kAfwProject, sizeof(kAfwProject)}, {"Resolve", kAfwResolve, sizeof(kAfwResolve)},
+                               {"Effects", kAfwEffects, sizeof(kAfwEffects)}, {"Dilate", kAfwDilate, sizeof(kAfwDilate)}};
+        for (Baked const& b : baked) {
+            if (std::strcmp(entry, b.entry) == 0) return SUCCEEDED(device_->CreateComputeShader(b.bytes, b.size, nullptr, &shader));
+        }
+        return false;
 #else
         ComPtr<ID3DBlob> code, errors;
         HRESULT const hr = D3DCompile(kWarpShader, sizeof(kWarpShader) - 1, "AlternateEyeWarp", nullptr, nullptr,
@@ -515,9 +642,12 @@ private:
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11Buffer> constants_;
     ComPtr<ID3D11SamplerState> linear_;
-    ComPtr<ID3D11ComputeShader> project_, resolve_;
+    ComPtr<ID3D11ComputeShader> project_, resolve_, effects_, dilate_;
     Texture colour_[2], depth_[2], projected_, result_, near_;
     UINT nearWidth_{}, nearHeight_{};
+    Texture effectTiles_, effectMask_[2];   // research/78 "Effects that write no depth": per eye, from its last near render
+    UINT effectsWidth_{}, effectsHeight_{};
+    bool effectValid_[2]{};
     Camera historyCamera_[2]{};
     bool valid_[2]{};
     UINT width_{}, height_{};

@@ -384,6 +384,60 @@ Both published designs agree with mode 5 on two points:
 
 OFXR's design notes are GPL-3.0 and can be read for the next steps: a background-mirroring hole fill, halo rejection at silhouettes, and per-eye view states.
 
+## Effects that write no depth · 2026-12-09
+
+**The owner's report** (2026-12-09, mode 5 on the PS VR2): an ammo power's effect on the gun "was hanging on the gun", and under Hybrid Stereo it "almost lays flat"; they expected other overlay effects to do the same.
+
+### What the warp did
+
+1. **Translucency writes no depth.** A glow, the flames an ammo power hangs on the gun and the power's activation hologram are drawn in UE3's translucency pass with depth tested but not written. In the full eye's colour they sit over whatever lies behind them, and its depth there is that background's.
+2. **The warp moved them as background.** Project and Resolve (`core/d3d11/AlternateEyeWarp.hpp`) reproject each full-eye pixel by its depth. An effect on the gun was carried with the background's disparity instead of the gun's. In the warped eye it landed beside its true place, painted onto the wall or the ground behind.
+3. **Each eye is warped every other frame**, so each eye saw the effect at the gun's depth one frame and on the background the next: a flat, doubled effect.
+4. **Reproduced on the fake headset** (Freedom's Progress fight autosave, a pistol held up in view by a replayed recording, Incendiary Ammo equipped from the power wheel and cast; `hybrid-glow3.ps1` in the session scratchpad):
+   - The snapshot JSON's `afw.actualEye` names the full eye of each frame.
+   - On frames where the right eye was warped, a flame that sits at the gun's right edge in the left (full) eye appeared about 1290 px to the left in the right eye. That is the background's shift between the two eyes. The gun's own shift is about 1700 px, so the flame stood about 400 px off the gun.
+   - The activation hologram (the flame icon) floats behind the gun. In the warped eye it came partly from history, which is right, and partly from the warp, at the background's depth.
+   - With two full eyes (`alternateFrameWarp = 0`) the same hologram sits in the same place in each eye as in the full eye under Hybrid. The vertical dark line through the right eye is there too, so it isn't the warp's.
+5. **The near render could not tell an effect from the background.** It draws the warped eye's near range (125 UU) and so has the effects at their true place. But where it drew no geometry it showed the scene colour's stale content, the other render's image blurred by the post-process, not black (`-afw-native-foreground.png`).
+
+### The fix (`[Stereo] alternateFrameWarpEffects = 1`, the default)
+
+1. **The near render starts black.** `plugin/RenderLevers.cpp`:
+   - The render levers mark the near render in `SceneRenderHook` (index 1 with the 125 UU projection, `t_afwClearNear`) while the renderer asks for it (`alternate_eye::clearNearColour`, set by `Grant` in mode 5).
+   - `PrepassHook` (the base pass, `RenderUmbraBasePass`) clears the scene colour to (0, 0, 0, 0) before the pass runs.
+   - It learns the scene colour from the target the near render's base pass leaves bound: `gNearSceneColour`, kept with a reference, logged once.
+   - `alternate_eye::nearColourCleared` tells the warp whether this frame's near render began on black. The first near render after a launch is never cleared, so it never claims to be.
+   - The base pass hook is installed on ME2 when `alternateFrameWarp` and `alternateFrameWarpEffects` are set at attach. The menu's Hybrid Stereo takes a restart anyway.
+2. **Effects over the warped background** (`WithEffects`):
+   - Where the near render drew no geometry, its colour is its effects.
+   - A pixel whose brightest channel, decoded to linear light, is above `effectFloor` (0.06) counts, fully from twice that. The warp's colour is `R8G8B8A8_UNORM` holding sRGB-encoded codes (`Warp::Ready`), so the decode matters: see "In the game" below.
+   - It is laid over the warped or edge-filled pixel with a screen blend: added light, kept below white.
+   - History pixels are left as they are, because history is this eye's own last full frame and already holds its effects.
+3. **The full eye's effects are kept out of the warp:**
+   - After each warp, `Effects` marks the 8-pixel tiles of the warped eye's near render that hold an effect pixel.
+   - `Dilate` widens the marks by two tiles, against a frame's motion.
+   - The next frame that eye is the full one. `SampleCurrent` refuses its marked pixels, and Resolve's history branch takes history wherever the full eye's pixel is marked (orange in the debug view; effect pixels laid on are green).
+   - Without history (the first frame after a reset), an edge stands in.
+4. **Offline** (`mevr-alternate-eye-warp-tests`, WARP): a 240-pixel glow beside the gun at the gun's depth, writing no depth, over the near render's background as ME2 draws it (dark blue, code 0.19, about 0.03 linear).
+   - Without history, the plain warp showed none of it in place and the fix all 240.
+   - With history, the plain warp showed the glow in place and a 240-pixel copy beside it, flat on the wall; the fix showed the glow and no copy.
+   - The near render's background changed no warped pixel. With the floor read against the code (the first game run's bug), it changed 73,008 of 73,728.
+   - The debug view's orange (history taken for an effect) covered 3,169 pixels round the glow, not the eye.
+   - `Warp::Prepare` reset the whole object on its first device, so a debug view or floor set before the first warp was lost. The game sets the debug view before every warp and never saw it; the test did. Prepare now keeps the settings.
+
+### In the game (2026-12-09)
+
+ME2's Freedom's Progress fight autosave on the fake PS VR2 (5232 × 2944 per eye), a pistol held up by a replayed recording, Incendiary Ammo cast; a launch under Hybrid, then one with the debug view (`hybrid-glow4.ps1` in the session scratchpad).
+
+1. **The near render starts black.** The render levers logged the scene colour once (`format 10`, R16G16B16A16_FLOAT, 5232 × 2944). Halcyon's `[AFW]` line counted `blackNearRenders=179` of 179 warped frames.
+2. **What the black near render shows** (`afw-native-foreground.png`, the brightest channel decoded to linear):
+   - Where it drew no geometry, the game's sky and fog are a dark blue. They are not black, because the fog and sky are drawn after the base pass. In frames without a near fire, 95-99% of the whole image (the dark hands and gun included) is under 0.05.
+   - The effects (the flames on the gun, the hologram) lie mostly above 0.1.
+   - A YMIR mech's flamethrower within the near range lit 37% of one frame above 0.06, with its bloom.
+3. **The first run's mask covered the eye.** The debug view showed nearly the whole warped eye orange. The floor had been compared with the 8-bit code: the dark blue background (linear 0.013, code about 0.12) counted as an effect. The warped eye was its own last frame almost everywhere. It looked right in a still frame, but it was not the warp.
+   - One frame gave it away: the full eye carried the red wash of the mech's flamethrower, and the warped eye, all history, did not.
+   - Fixed by decoding the code to linear light before the floor; the offline test now fails without the decode.
+
 ## AFW with DLSS · 2026-12-08
 
 **The owner's ask** (2026-12-08): AFW without fixed foveated rendering, ideally AFW with DLSS Super Resolution and, on hardware that has it, DLSS Neural Rendering; some players want 120 or 144 Hz with AFW.

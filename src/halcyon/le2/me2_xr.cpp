@@ -457,7 +457,9 @@ public:
                  " warped=" + std::to_string(warped_) + " single=" + std::to_string(single_) +
                  " foreground=" + std::to_string(foreground_) + " historyPairs=" + std::to_string(historyPairs_) +
                  " movingHistoryPairs=" + std::to_string(historyMovingPairs_) + " rejected=" + std::to_string(rejected_) +
-                 " missing=" + std::to_string(missing_) + " culledInstances=" + std::to_string(culled - lastCullCount_));
+                 " missing=" + std::to_string(missing_) + " culledInstances=" + std::to_string(culled - lastCullCount_) +
+                 " blackNearRenders=" + std::to_string(afw_host::nearColourClears.load(std::memory_order_relaxed) - lastClears_));
+            lastClears_ = afw_host::nearColourClears.load(std::memory_order_relaxed);
             if (!failures_.empty()) {
                 std::string counts;
                 for (auto const& [check, count] : failures_) {
@@ -506,6 +508,7 @@ public:
     void Reset() {
         afw_host::nextDrawEye.store(-1, std::memory_order_release);
         afw_host::cullDistantInstances.store(false, std::memory_order_release);
+        afw_host::clearNearColour.store(false, std::memory_order_release);   // [MEVR] research/78 "Effects that write no depth"
         ready_ = false;
         foregroundPending_ = false;
         lastEye_ = -1;
@@ -583,8 +586,10 @@ private:
             CompatibleHistory(lastReal_[1 - eye], destination);
         reference_[eye] = first;
         reference_[1 - eye] = destination;
-        // [MEVR] the near render's own depth terms: its layer is used through 90% of the range (research/78 "A moving head")
-        const afw::NearLayer nearLayer{backbuffer, DepthOf(inputs[1]), afw_host::kForegroundFar, second.a, second.b};
+        // [MEVR] the near render's own depth terms: its layer is used through 90% of the range (research/78 "A moving head"),
+        // and its effects when it began on black (research/78 "Effects that write no depth")
+        const afw::NearLayer nearLayer{backbuffer, DepthOf(inputs[1]), afw_host::kForegroundFar, second.a, second.b,
+                                       afw_host::nearColourCleared.load(std::memory_order_relaxed)};
         char const* failure = nullptr;
         ID3D11Texture2D* source = pass0;
 #if defined(MEVR_STEREO_NGX)
@@ -616,6 +621,9 @@ private:
     void Grant(int mode) {
         foregroundPending_ = mode >= 3;
         afw_host::cullDistantInstances.store(mode >= 4, std::memory_order_release);
+        // [MEVR] research/78 "Effects that write no depth": the next near render starts black (the render levers' base pass hook)
+        afw_host::clearNearColour.store(mode == 5 && afw_depth::CurrentSettings().alternateFrameWarpEffects,
+                                        std::memory_order_release);
         afw_host::nextDrawEye.store(nextEye_ + (foregroundPending_ ? afw_host::kForegroundPair : 0) +
                                         (mode == 5 ? afw_host::kAlternate : 0),  // [MEVR] research/78 "A moving head"
                                     std::memory_order_release);
@@ -750,6 +758,7 @@ private:
     std::uint64_t window_{}, lastPair_{}, lastPairMs_{};
     UINT lastPairWidth_{}, lastPairHeight_{};
     unsigned long long lastCullCount_{};
+    unsigned long long lastClears_{};   // [MEVR] research/78 "Effects that write no depth": black near renders at the last line
     unsigned frames_{}, warped_{}, single_{}, foreground_{}, rejected_{}, missing_{};
     unsigned historyPairs_{}, historyMovingPairs_{};
     std::map<std::pair<int, std::string_view>, unsigned> failures_;

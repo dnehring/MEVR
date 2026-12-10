@@ -136,7 +136,7 @@ inline char const* PerGame(std::string_view section, std::string_view key, std::
                                      Same(key, "dlssBaseWidth") || Same(key, "dlssBaseHeight") ||
                                      Same(key, "temporalJitter") || Same(key, "temporalGuides") ||
                                      Same(key, "alternateFrameWarp") || Same(key, "alternateFrameWarpGuard") ||
-                                     Same(key, "alternateFrameWarpUnion")))) {
+                                     Same(key, "alternateFrameWarpUnion") || Same(key, "alternateFrameWarpEffects")))) {
         return "a performance lever: each game's own, from its measurements";
     }
     if (Same(section, "Debug")) {

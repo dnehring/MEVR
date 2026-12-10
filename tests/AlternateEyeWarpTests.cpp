@@ -149,6 +149,134 @@ void CheckMovingHistory(ID3D11Device* device, ID3D11DeviceContext* context) {
           run(empty, currentLeft, currentRight, 0, false, true), "a reset must discard the opposite eye's history");
 }
 
+// research/78 "Effects that write no depth": a glow beside the gun, at the gun's depth, that writes no depth (as translucency
+// doesn't). The full eye carries it at the wall's depth, so the plain warp lays it flat on the wall beside its true place; the
+// near render, started black, carries it alone. With the effects on, the warped eye shows it where its own render does and
+// no copy at the wall's depth (the full eye's glow is kept out of the warp by its last near render's tiles).
+constexpr std::uint32_t kGlow = 0xff00c800u;   // green, laid on by screen
+constexpr std::uint32_t kNativeGun = 0xffd02090u;   // purple: never taken for the glow
+// The near render's "black" as ME2 draws it: a dark blue sky and fog, about 0.03 linear but 0.19 as the 8-bit code the warp
+// reads (the first game run counted it as an effect everywhere, with the floor taken as a code).
+constexpr std::uint32_t kNearBackground = 0xff302418u;
+
+bool OnGlow(float eye, float gun, float rayX, float rayY) {
+    const float x = eye + rayX * kGunZ - gun;
+    return x > -8.0f && x < -5.0f && std::abs(rayY * kGunZ + 7.0f) < 3.0f;   // left of the gun: its copy shows, not behind it
+}
+std::uint32_t Screen(std::uint32_t base, std::uint32_t glow) {
+    std::uint32_t out = 0xff000000u;
+    for (int shift = 0; shift < 24; shift += 8) {
+        const unsigned b = (base >> shift) & 0xffu, g = (glow >> shift) & 0xffu;
+        out |= std::min(255u, b + (g * (255u - b) + 127u) / 255u) << shift;
+    }
+    return out;
+}
+bool IsGlow(std::uint32_t pixel) {
+    const int r = static_cast<int>(pixel & 0xffu), g = static_cast<int>((pixel >> 8) & 0xffu),
+              b = static_cast<int>((pixel >> 16) & 0xffu);
+    return g > std::max(r, b) + 40;
+}
+template <typename Visit> void Rays(Visit visit) {
+    for (UINT y = 0; y < kHeight; ++y) {
+        const float rayY = 1.0f - 2.0f * (static_cast<float>(y) + 0.5f) / kHeight;
+        for (UINT x = 0; x < kWidth; ++x) visit(y * kWidth + x, 2.0f * (static_cast<float>(x) + 0.5f) / kWidth - 1.0f, rayY);
+    }
+}
+Fixture DrawWithGlow(float eye, float gun) {
+    Fixture frame = Draw(eye, gun);
+    Rays([&](UINT i, float rayX, float rayY) {
+        if (frame.colour[i] != kGun && OnGlow(eye, gun, rayX, rayY)) frame.colour[i] = Screen(frame.colour[i], kGlow);
+    });
+    return frame;
+}
+// The near render started black: its gun with its depth, its glow over the game's near-black with none.
+Fixture NearWithGlow(float eye, float gun) {
+    Fixture const full = Draw(eye, gun);
+    Fixture frame;
+    std::fill(frame.colour.begin(), frame.colour.end(), kNearBackground);
+    std::fill(frame.world.begin(), frame.world.end(), 1.0f);
+    Rays([&](UINT i, float rayX, float rayY) {
+        if (full.colour[i] == kGun) {
+            frame.colour[i] = kNativeGun;
+            frame.world[i] = (1.0f - 1.0f / kGunZ) * 125.0f / 124.0f;
+        } else if (OnGlow(eye, gun, rayX, rayY)) {
+            frame.colour[i] = kGlow;
+        }
+    });
+    return frame;
+}
+
+void CheckEffects(ID3D11Device* device, ID3D11DeviceContext* context) {
+    constexpr float left = -3.125f, right = 3.125f, gun = 0.0f;
+    auto run = [&](Warp& warp, float source, float destination, int eye, bool contiguous, bool effects) {
+        auto const frame = DrawWithGlow(source, gun);
+        auto const colour = Upload(device, DXGI_FORMAT_R8G8B8A8_UNORM, frame.colour.data());
+        auto const world = View(device, Upload(device, DXGI_FORMAT_R32_FLOAT, frame.world.data()).Get());
+        auto const foreground = View(device, Upload(device, DXGI_FORMAT_R32_FLOAT, frame.foreground.data()).Get());
+        auto const nearFrame = NearWithGlow(destination, gun);
+        auto const nearColour = Upload(device, DXGI_FORMAT_R8G8B8A8_UNORM, nearFrame.colour.data());
+        auto const nearDepth = View(device, Upload(device, DXGI_FORMAT_R32_FLOAT, nearFrame.world.data()).Get());
+        NearLayer layer{nearColour.Get(), {nearDepth.Get(), nearDepth.Get(), 1.0f}, 125.0f};
+        layer.effects = effects;
+        auto* output = warp.Run(context, colour.Get(), {world.Get(), foreground.Get(), 1.0f}, At(source), At(destination),
+                                eye, contiguous, &layer);
+        Check(output != nullptr, "effects warp failed");
+        return Read(device, context, output);
+    };
+    Warp withEffects, plain;
+    // The right eye warped, with no history: its glow can only come from its own near render, laid over the warped wall.
+    auto const first = run(withEffects, left, right, 0, false, true);   // and its near render's glow is remembered
+    auto const firstPlain = run(plain, left, right, 0, false, false);
+    auto const fixed = run(withEffects, right, left, 1, true, true);   // the right eye full, warped into the left
+    auto const flat = run(plain, right, left, 1, true, false);
+    Fixture reference = DrawWithGlow(right, gun);
+    auto count = [&](std::vector<std::uint32_t> const& pixels, unsigned& ghost, unsigned& glow, unsigned& wanted) {
+        ghost = glow = wanted = 0;
+        for (UINT y = 4; y < kHeight - 4; ++y) {
+            for (UINT x = 8; x < kWidth - 8; ++x) {
+                const auto i = y * kWidth + x;
+                const bool wants = IsGlow(reference.colour[i]), shows = IsGlow(pixels[i]);
+                wanted += wants ? 1u : 0u;
+                glow += wants && shows ? 1u : 0u;
+                ghost += !wants && shows ? 1u : 0u;
+            }
+        }
+    };
+    unsigned ghostFlat, glowFlat, wanted, ghostFixed, glowFixed;
+    count(firstPlain, ghostFlat, glowFlat, wanted);
+    count(first, ghostFixed, glowFixed, wanted);
+    std::printf("effects, no history: glow %u, plain warp shows %u, with effects %u\n", wanted, glowFlat, glowFixed);
+    Check(glowFlat < wanted / 10, "the plain warp put the glow in its place by itself (the test proves nothing)");
+    Check(glowFixed > wanted * 9 / 10, "the near render's glow was not laid over the warped eye");
+    unsigned washed = 0;   // the near render's dark background laid over the warped wall
+    for (std::size_t i = 0; i < first.size(); ++i) washed += first[i] != firstPlain[i] && !IsGlow(first[i]) ? 1u : 0u;
+    std::printf("effects: background pixels changed by the near render %u\n", washed);
+    Check(washed < first.size() / 50, "the near render's dark background was laid over the warped eye as an effect");
+    reference = DrawWithGlow(left, gun);
+    count(flat, ghostFlat, glowFlat, wanted);
+    count(fixed, ghostFixed, glowFixed, wanted);
+    std::printf("effects: glow %u, plain warp shows %u and %u beside it, with effects %u and %u beside it\n", wanted, glowFlat,
+                ghostFlat, glowFixed, ghostFixed);
+    Check(wanted > 100 && ghostFlat > wanted / 2, "the plain warp did not lay the test's glow flat (the test proves nothing)");
+    Check(ghostFixed < wanted / 20, "the full eye's glow was warped flat onto the background");
+    Check(glowFixed > wanted * 9 / 10, "the warped eye lost its glow");
+
+    // The mask stays round the glow: the debug view's orange (history taken for an effect) covers its tiles, not the eye.
+    Warp tinted;
+    tinted.SetDebugView(true);
+    run(tinted, left, right, 0, false, true);
+    auto const tags = run(tinted, right, left, 1, true, true);
+    unsigned orange = 0;
+    for (std::uint32_t const pixel : tags) {
+        const int r = static_cast<int>(pixel & 0xffu), g = static_cast<int>((pixel >> 8) & 0xffu),
+                  b = static_cast<int>((pixel >> 16) & 0xffu);
+        orange += r > g + 40 && g > b + 40 ? 1u : 0u;
+    }
+    std::printf("effects: pixels taken from history for an effect %u of %zu\n", orange, tags.size());
+    Check(orange > 0, "no pixel was kept out of the warp for the full eye's glow");
+    Check(orange < tags.size() / 10, "the effect mask covered the eye, not the glow");
+}
+
 } // namespace
 
 int main() {
@@ -167,6 +295,7 @@ int main() {
     Warp hybrid;
     CheckMovingCameras();
     CheckMovingHistory(device.Get(), context.Get());
+    CheckEffects(device.Get(), context.Get());
     constexpr std::array<float, 2> eyes{-3.125f, 3.125f};
     for (int step = 0; step < 4; ++step) {
         const int eye = step % 2;

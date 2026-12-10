@@ -21,6 +21,14 @@ inline constexpr int kAlternate = 4;
 inline constexpr float kForegroundFar = 125.0f; // 1.25 metres at the metric stereo scale
 inline std::atomic<bool> cullDistantInstances{false};
 inline std::atomic<unsigned long long> distantInstancesCulled{0};
+// research/78 "Effects that write no depth" (2026-12-09): the hybrid's near render starts on a black scene colour, so what it
+// draws past its own geometry (a glow, the flames an ammo power hangs on the gun, a hologram: translucency writes no depth)
+// can be told from the background it would otherwise draw over (the other render's stale colour). Set by the renderer with
+// each grant of mode 5 under [Stereo] alternateFrameWarpEffects; the render levers clear before the near render's base pass.
+inline std::atomic<bool> clearNearColour{false};
+inline std::atomic<unsigned long long> nearColourClears{0};
+// This frame's near render began on black (render thread: written by its render, read by the warp in the same Present).
+inline std::atomic<bool> nearColourCleared{false};
 
 struct HorizontalWindow { float left{}, right{}; };
 

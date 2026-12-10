@@ -211,7 +211,17 @@ On the PS VR2 at 90 Hz in Freedom's Progress, mode 5 warped every frame, still a
 - Its turning p90 fell from 11.1 to 7.5 ms.
 - Frame intervals over 12 ms fell from 8–9% to 0.1% or less while turning.
 
-`[Stereo] alternateFrameWarpDebug = 1` tints each warped pixel by where it came from: red for history, blue for the native near layer, yellow for an extended edge, magenta where nothing was found. ME2's right eye shows a black wedge while turning; it predates AFW and also appears in mode 0. [Measurements, the debug view and what is open](../../research/78-metric-stereo-multiview.md#a-moving-head--2026-12-08) · [ME1 and ME3](../../research/78-afw-trilogy-feasibility.md)
+**Effects that write no depth** (2026-12-09, the owner's ammo glow lying flat). Translucency (a glow, the flames an ammo
+power hangs on the gun, a power's hologram) writes no depth, so the full eye's effects warped with the background's depth
+and lay flat on it beside their place. `[Stereo] alternateFrameWarpEffects = 1` (the default, per game, read at launch):
+the render levers clear the near render's scene colour to black before its base pass (`plugin/RenderLevers.cpp`
+`PrepassHook`), so where it drew no geometry its colour is its effects; the warp lays those over the warped eye (a screen
+blend), and the full eye's pixels in the 8-pixel tiles where that eye's last near render found effects (two tiles round
+them) are not warped: history or an edge stands in. `0` warps them as before. The log says `render levers: the hybrid's near
+render starts black` and the scene colour it learned; Halcyon's `[AFW] mode=` line counts `blackNearRenders=`.
+[research/78 "Effects that write no depth"](../../research/78-metric-stereo-multiview.md#effects-that-write-no-depth--2026-12-09)
+
+`[Stereo] alternateFrameWarpDebug = 1` tints each warped pixel by where it came from: red for history, blue for the native near layer, yellow for an extended edge, magenta where nothing was found, orange for history taken because the full eye had an effect there, green where the near render's effects were laid over. ME2's right eye shows a black wedge while turning; it predates AFW and also appears in mode 0. [Measurements, the debug view and what is open](../../research/78-metric-stereo-multiview.md#a-moving-head--2026-12-08) · [ME1 and ME3](../../research/78-afw-trilogy-feasibility.md)
 
 `tools/le2-halcyon-run/afw-headset.ps1` runs the physical-headset test with a monolithic LE2 build from `build-afw-live`
 or `-BuildDir` (build-mono serves since AFW is in every build). With the headset on and ME2 closed, it loads the Freedom's Progress save and verifies 2500×2500 for both

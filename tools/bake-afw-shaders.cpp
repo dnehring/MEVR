@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
     temp += ".tmp";
     std::ofstream out(temp, std::ios::trunc);
     out << "// Generated from kWarpShader.\n#pragma once\n";
-    for (auto entry : {"Project", "Resolve"}) {
+    for (auto entry : {"Project", "Resolve", "Effects", "Dilate"}) {
         Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
         auto hr = D3DCompile(afw::kWarpShader, sizeof(afw::kWarpShader) - 1, "AlternateEyeWarp", nullptr,
                              nullptr, entry, "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);

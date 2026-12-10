@@ -805,7 +805,8 @@ setting; Hybrid stereo (`[Stereo] alternateFrameWarp = 5`, the owner's setting) 
   three quarters of its cost. The near render's translucency draws every effect in view, near or far (the near culling is
   Umbra's instances; particles and other dynamic primitives are not among them [verify]).
 - **The levers this names**, largest first, none built: (1) in Hybrid's near render, only the effects within its range: most
-  of 0.95 ms, and the same split the see-through effects fix needs (the owner's ammo glow lying flat: section 7k); (2) the
+  of 0.95 ms, and the same split the see-through effects fix needs (the owner's ammo glow lying flat: fixed 2026-12-09 by a
+  black near render, research/78 "Effects that write no depth"); (2) the
   near render's post-process (0.6 ms), whose image Hybrid needs only within the range; (3) each full eye's post-process
   (0.8-0.96 ms) and translucency (1.3-1.5 ms) at 5232 x 2944: settings with a picture cost (bloom, depth of field, effect
   resolution), the owner's call after an A/B.

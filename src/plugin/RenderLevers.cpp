@@ -382,6 +382,8 @@ bool gInstanceLeversOn = false;
 #if defined(MEVR_WITH_HALCYON_LE2)
 thread_local float t_afwCullDistance = 0;
 thread_local unsigned t_afwCulled = 0;
+// research/78 "Effects that write no depth": this render is the hybrid's near render and its colour is to start black.
+thread_local bool t_afwClearNear = false;
 #endif
 
 // ---- Held visibility (core/vr/HeldVisibility, research/125 section 7d) -----------------------------------------------
@@ -1429,10 +1431,57 @@ tDpgLights* gDpgLightsOrig = nullptr;
 tForeground* gForegroundOrig = nullptr;
 tFinish* gFinishOrig = nullptr;
 
+#if defined(MEVR_WITH_HALCYON_LE2)
+// research/78 "Effects that write no depth": the scene colour the hybrid's near render draws into, learned from what its base
+// pass leaves bound (held with a reference: the same texture frame after frame while its size holds), cleared to black before
+// the next near render's base pass. Render thread.
+ID3D11RenderTargetView* gNearSceneColour = nullptr;
+int gNearSceneColourChanges = 0;
+void LearnNearSceneColour(ID3D11DeviceContext* context) {
+    ID3D11RenderTargetView* bound = nullptr;
+    context->OMGetRenderTargets(1, &bound, nullptr);
+    if (bound == gNearSceneColour) {
+        if (bound != nullptr) bound->Release();
+        return;
+    }
+    if (gNearSceneColour != nullptr) gNearSceneColour->Release();
+    gNearSceneColour = bound;   // keeps OMGetRenderTargets' reference
+    if (++gNearSceneColourChanges > 4) return;
+    D3D11_TEXTURE2D_DESC desc{};
+    if (bound != nullptr) {
+        ID3D11Resource* resource = nullptr;
+        bound->GetResource(&resource);
+        ID3D11Texture2D* texture = nullptr;
+        if (resource != nullptr && SUCCEEDED(resource->QueryInterface(IID_PPV_ARGS(&texture)))) {
+            texture->GetDesc(&desc);
+            texture->Release();
+        }
+        if (resource != nullptr) resource->Release();
+    }
+    log::Info("render levers: the hybrid's near render draws into {} (format {}, {}x{}); it starts black from its next render "
+              "(research/78 \"Effects that write no depth\")", bound != nullptr ? "a scene colour" : "no bound target",
+              static_cast<int>(desc.Format), desc.Width, desc.Height);
+}
+#endif
 void PrepassHook(void* renderer) {
     if (t_skipPasses) { gMode3PassesSkipped.fetch_add(1, std::memory_order_relaxed); return; }
-    GpuStageScope const stage(vr::frame_probe::kStageUmbraBase);
-    gPrepassOrig(renderer);
+#if defined(MEVR_WITH_HALCYON_LE2)
+    bool const nearRender = t_afwClearNear && t_captureDepth == 0 && renderer == t_eyeRenderer;
+    ID3D11DeviceContext* const context = gPresentContext;
+    if (nearRender && context != nullptr && gNearSceneColour != nullptr) {
+        float const black[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        context->ClearRenderTargetView(gNearSceneColour, black);
+        alternate_eye::nearColourClears.fetch_add(1, std::memory_order_relaxed);
+        alternate_eye::nearColourCleared.store(true, std::memory_order_relaxed);
+    }
+#endif
+    {
+        GpuStageScope const stage(vr::frame_probe::kStageUmbraBase);
+        gPrepassOrig(renderer);
+    }
+#if defined(MEVR_WITH_HALCYON_LE2)
+    if (nearRender && context != nullptr) LearnNearSceneColour(context);
+#endif
 }
 void BeforeLightsHook(void* renderer) {
     if (t_skipPasses) { return; }
@@ -2260,12 +2309,20 @@ void SceneRenderHook(void* renderer) {
 #if defined(MEVR_WITH_HALCYON_LE2)
         const float savedCullDistance = t_afwCullDistance;
         const unsigned savedCulled = t_afwCulled;
+        const bool savedClearNear = t_afwClearNear;
         t_afwCullDistance = 0;
         t_afwCulled = 0;
-        if (index == 1 && alternate_eye::cullDistantInstances.load(std::memory_order_acquire)) {
+        t_afwClearNear = false;
+        bool const cull = index == 1 && alternate_eye::cullDistantInstances.load(std::memory_order_acquire);
+        bool const clearNear = index == 1 && alternate_eye::clearNearColour.load(std::memory_order_acquire);
+        if (index == 1) alternate_eye::nearColourCleared.store(false, std::memory_order_relaxed);
+        if (cull || clearNear) {
             float p[16];
-            if (ReadRenderProjection(static_cast<std::uint8_t*>(renderer), p))
-                t_afwCullDistance = alternate_eye::ForegroundCullDistance(p);
+            if (ReadRenderProjection(static_cast<std::uint8_t*>(renderer), p)) {
+                float const distance = alternate_eye::ForegroundCullDistance(p);   // > 0: the near render's projection
+                if (cull) t_afwCullDistance = distance;
+                t_afwClearNear = clearNear && distance > 0;
+            }
         }
 #endif
         BeginEyeScissor(index);   // two Draws: each pass its own eye's columns (research/37, the shown columns)
@@ -2275,6 +2332,7 @@ void SceneRenderHook(void* renderer) {
         if (t_afwCulled) alternate_eye::distantInstancesCulled.fetch_add(t_afwCulled, std::memory_order_relaxed);
         t_afwCullDistance = savedCullDistance;
         t_afwCulled = savedCulled;
+        t_afwClearNear = savedClearNear;
 #endif
     }
     if (params != nullptr) {
@@ -3284,21 +3342,39 @@ bool Install(hook::Context& init) {
     // research/125 7j: the frame probe's GPU stages need the other four pass hooks where sharePass stands down. Only with
     // [Performance] gpuStageHooks = 1, read here at attach (a development measurement, never a player's default): with
     // sharePass down they only time their pass (no pass is skipped, no wedge, no recorder to exempt from the scissor).
-    if (!gSharePassReady && haveRender &&
+    bool const stageHooks = !gSharePassReady && haveRender &&
         vr::settings_file::Int(L"Performance", L"gpuStageHooks", 0, mevr::host::SettingsPath().c_str()) != 0 &&
         LeverReady("the GPU stage hooks", {{row::kPrepassViews, kPrepassViewsRva}, {row::kBeforeLights, kBeforeLightsRva},
-            {row::kDpgPass, kDpgPassRva}, {row::kDpgLights, kDpgLightsRva}}, kLayout.sceneRendererVerified)) {
+            {row::kDpgPass, kDpgPassRva}, {row::kDpgLights, kDpgLightsRva}}, kLayout.sceneRendererVerified);
+    // research/78 "Effects that write no depth": ME2's hybrid near render starts black, cleared in the base pass's hook. Under
+    // [Stereo] alternateFrameWarp (any mode: the menu's Hybrid Stereo takes a restart) and alternateFrameWarpEffects (1, the
+    // default), read here at attach like the depth taps above; the renderer asks for the clear only in mode 5.
+#if defined(MEVR_WITH_HALCYON_LE2)
+    bool const nearClear = !gSharePassReady && haveRender &&
+        vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, mevr::host::SettingsPath().c_str()) != 0 &&
+        vr::settings_file::Int(L"Stereo", L"alternateFrameWarpEffects", 1, mevr::host::SettingsPath().c_str()) != 0 &&
+        LeverReady("the hybrid's black near render", {{row::kPrepassViews, kPrepassViewsRva}}, kLayout.sceneRendererVerified);
+#else
+    bool const nearClear = false;
+#endif
+    if (stageHooks || nearClear) {
         auto* const prepass = init.ResolveTyped<tPassVoid>(kPrepassViewsRva);
-        auto* const beforeLights = init.ResolveTyped<tPassVoid>(kBeforeLightsRva);
-        auto* const dpgPass = init.ResolveTyped<tDpgPass>(kDpgPassRva);
-        auto* const dpgLights = init.ResolveTyped<tDpgLights>(kDpgLightsRva);
-        bool const hooked = prepass != nullptr && beforeLights != nullptr && dpgPass != nullptr && dpgLights != nullptr &&
-            hook::Install(init, "RenderUmbraBasePass", prepass, &PrepassHook, gPrepassOrig) &&
-            hook::Install(init, "before-lights pass", beforeLights, &BeforeLightsHook, gBeforeLightsOrig) &&
-            hook::Install(init, "DPG pass", dpgPass, &DpgPassHook, gDpgPassOrig) &&
-            hook::Install(init, "DPG lights", dpgLights, &DpgLightsHook, gDpgLightsOrig);
-        log::Info("render levers: the GPU stage hooks {} on {} ([Performance] gpuStageHooks = 1; research/125 7j)",
-            hooked ? "are installed" : "failed", kGameName);
+        bool const basePass = prepass != nullptr && hook::Install(init, "RenderUmbraBasePass", prepass, &PrepassHook, gPrepassOrig);
+        if (nearClear) {
+            log::Info("render levers: the hybrid's near render {} on {} (the base pass hooked; research/78)",
+                basePass ? "starts black" : "keeps its stale colour: the base pass's hook failed", kGameName);
+        }
+        if (stageHooks) {
+            auto* const beforeLights = init.ResolveTyped<tPassVoid>(kBeforeLightsRva);
+            auto* const dpgPass = init.ResolveTyped<tDpgPass>(kDpgPassRva);
+            auto* const dpgLights = init.ResolveTyped<tDpgLights>(kDpgLightsRva);
+            bool const hooked = basePass && beforeLights != nullptr && dpgPass != nullptr && dpgLights != nullptr &&
+                hook::Install(init, "before-lights pass", beforeLights, &BeforeLightsHook, gBeforeLightsOrig) &&
+                hook::Install(init, "DPG pass", dpgPass, &DpgPassHook, gDpgPassOrig) &&
+                hook::Install(init, "DPG lights", dpgLights, &DpgLightsHook, gDpgLightsOrig);
+            log::Info("render levers: the GPU stage hooks {} on {} ([Performance] gpuStageHooks = 1; research/125 7j)",
+                hooked ? "are installed" : "failed", kGameName);
+        }
     }
     // Scene captures (research/47). Without these a capture's post-process final overwrites the backbuffer as in the stock
     // engine, and takes an eye: a capture is only ever spawned by our own cockpit probe and scope capture, so warn and go on.
