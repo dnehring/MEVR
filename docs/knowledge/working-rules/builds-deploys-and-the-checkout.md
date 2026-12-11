@@ -4,7 +4,7 @@ title: Builds, deploys and the shared checkout
 description: Rules for building and installing the mod when several sessions share one checkout and one game folder - host and mod from the same commit, one owner for the installed build, play builds through tools/play-latest.ps1, history and staging rules for the shared main checkout, pruning landed worktrees, and keeping lanes fast - with the incidents that set each one.
 tags: [process, build, deploy, git, worktrees, lanes]
 status: living
-timestamp: 2026-12-07T02:09:43Z
+timestamp: 2026-12-11T16:30:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-12-07T02:09:43Z }
 ---
 
@@ -64,7 +64,13 @@ only for the run and puts the installed one back, hash for hash.**
   the evening two sessions nearly deployed over the QA build MEVR Setup had installed. Since the lanes started (2026-11-14)
   the coordinator session holds this role; the run tools restore the installed build after each stretch
   ([gotcha](../gotchas/test-run-left-its-build-installed.md), 2026-11-28).
-- How: before any deploy, find out who owns the game folders now (ask the coordinator or the owner). Never build in a tree
+- The claim is a file every agent reads (2026-12-11, since Codex works on the repository beside Claude sessions and the two
+  can't message each other): `tools/deploy-claim.ps1 -Take -Holder "<agent>: <session>"` for a stretch of deploys,
+  `-Release` after; `-Status`, `tools/mevr-status.ps1` and `tools/agent-start.ps1` show it. While it is held,
+  `tools/deploy-asi.ps1` (and `tools/play-latest.ps1`) refuse anyone but the holder (`-Holder` or `$env:MEVR_DEPLOY_HOLDER`),
+  except a runner under the run lock, which restores what it deployed. No claim, no change.
+- How: before any deploy, find out who owns the game folders now (`tools/deploy-claim.ps1 -Status`; else ask the coordinator
+  or the owner). Never build in a tree
   a running game hot-reloads from (the main checkout's `build/` once its `.modpath` points there) without telling whoever
   is playing: a build there lands in their game within a second.
 

@@ -17,11 +17,24 @@ param(
     # Removes everything this script deploys instead.
     [switch]$Remove,
     # Deploys although another session holds the game folder (tools/game-slot.ps1 passes it for its own deploy).
-    [switch]$IgnoreSlot
+    [switch]$IgnoreSlot,
+    # Who deploys, matched against the deploy claim (tools/deploy-claim.ps1); defaults to $env:MEVR_DEPLOY_HOLDER.
+    [string]$Holder = $env:MEVR_DEPLOY_HOLDER
 )
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\common.ps1"
+
+# The deploy claim (tools/deploy-claim.ps1): one agent owns deploying while several work. A runner holding the run lock
+# deploys its own build and restores it after, so the lock lets it through; the game slot's own deploy does too.
+$claimFile = Join-Path $env:LOCALAPPDATA 'MEVR\deploy-owner.json'
+$runLock = Join-Path $env:LOCALAPPDATA 'MEVR\game-run.lock'
+if (-not $IgnoreSlot -and (Test-Path -LiteralPath $claimFile) -and -not (Test-Path -LiteralPath $runLock)) {
+    $claim = Get-Content -LiteralPath $claimFile -Raw | ConvertFrom-Json
+    if ($claim.holder -ne $Holder) {
+        throw "Deploys are claimed by '$($claim.holder)' since $($claim.since) (tools/deploy-claim.ps1 -Status): commit to main and hand that holder your hashes, or deploy as the holder with -Holder '$($claim.holder)' / `$env:MEVR_DEPLOY_HOLDER."
+    }
+}
 
 # The game slot (tools/game-slot.ps1): a session that borrowed the game folder puts every file back as it was when it
 # returns it, so a deploy in between would be undone without a word.

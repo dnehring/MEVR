@@ -4,7 +4,7 @@ title: The owner's decisions - characters, animation and assets
 description: Hair movement, soft-tissue motion on the female bodies, generated animation through the ARDY flow, which assets may ship, and the dance stage kept as an unoffered developer tool.
 tags: [decisions, owner, hair, rig, motion, assets, release]
 status: living
-timestamp: 2026-12-07T02:10:00Z
+timestamp: 2026-12-11T16:30:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-12-07T02:10:00Z }
 ---
 
@@ -44,9 +44,20 @@ contact sheets at the same pose) before it becomes a default**.
 
 # What may ship
 
-- **The skycab's steering grips are the owner's own model** (2026-12-06): they may ship in a players' release as our asset.
-  The cabin mesh, its textures and the patched chase package are the game's: rebuilt on the player's machine, never in the
-  release ([tools/cockpit/skycar/README.md](../../../tools/cockpit/skycar/README.md),
+- **The skycab's steering grips (and hub) are a model the owner generated with Tripo** (2026-12-06, corrected 2026-12-08:
+  not modelled by hand). It is not game-derived, so it may ship in a players' release as our asset (Tripo models go through
+  the skill `tripo-game-ready`). The owner does not model by hand: modelling work (the skycab's near-field parts) is scripted
+  by the agent; never offer "the owner models it" as an option.
+- **The skycab ships our own interior only: no taxi shell, no bundled .NET, no package build on the player's PC**
+  (2026-12-10): "The bundling/build approach with packaging .net for MEVR is not acceptable." The earlier route (a recipe
+  plus a self-contained .NET builder run by MEVR Setup to rebuild the game's cabin on the player's machine, about 170 MB) is
+  rejected. The game draws its own taxi (its exterior is unseen in VR); we ship only our own interior parts (dash, door card,
+  hub collar, grips, flight display, a remodelled hub ring, floor overlay) as our own package attached at run time like the
+  Mako cockpit, hide the game's conflicting parts at run time, and make the level edits (Liara as passenger, her cues, the
+  rear seat) in the mod. Retopologising or re-texturing the game's mesh (through Tripo or otherwise) does not make it ours:
+  the cabin mesh, its textures and the patched chase package never ship and are not rebuilt on the player's machine either.
+  No new player-side .NET tool in a release; the rig's existing builder is a separate matter (ask before extending it).
+  ([tools/cockpit/skycar/README.md](../../../tools/cockpit/skycar/README.md),
   [installer-and-release.md](../../systems/installer-and-release.md) "The moving bodies").
 
 # Developer tools kept unoffered
@@ -61,7 +72,7 @@ contact sheets at the same pose) before it becomes a default**.
 # Citations
 
 - Memories (the owner's notes, kept by the sessions): hair-movement-decisions, jiggle-every-female-armor-reduced,
-  maintain-ardy-motion-flow, feminine-idle-pose-library, skycar-grip-model-owners, dance-stage-tool.
+  maintain-ardy-motion-flow, feminine-idle-pose-library, skycar-grip-model-owners, skycab-own-interior-no-dotnet, dance-stage-tool.
 - [trilogy-hair-plan.md](../../trilogy-hair-plan.md), [research/trilogy-hair.md](../../../research/trilogy-hair.md),
   [research/trilogy-jiggle.md](../../../research/trilogy-jiggle.md), [tools/motion/README.md](../../../tools/motion/README.md),
   [tools/rig/README.md](../../../tools/rig/README.md).

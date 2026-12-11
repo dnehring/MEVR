@@ -31,7 +31,9 @@ param(
     [switch]$NoInstall,
     # Leaves other finished worktrees alone.
     [switch]$NoClean,
-    [string]$Worktree = ''
+    [string]$Worktree = '',
+    # Who installs, for the deploy claim (tools/deploy-claim.ps1); defaults to $env:MEVR_DEPLOY_HOLDER.
+    [string]$Holder = $env:MEVR_DEPLOY_HOLDER
 )
 
 $ErrorActionPreference = 'Stop'
@@ -155,7 +157,8 @@ Step "backed up to $backup"
 
 $version = ([regex]::Match((Get-Content -Raw (Join-Path $Worktree 'CMakeLists.txt')), '(?m)^\s*project\(\s*MEVR\s+VERSION\s+(\d+\.\d+\.\d+)')).Groups[1].Value
 foreach ($game in $Games) {
-    & (Join-Path $Worktree 'tools\deploy-asi.ps1') -Game $game -BuildDir $build | Where-Object { $_ -match 'Deployed|unchanged|Installed' }
+    $claimArgs = @{}; if ($Holder) { $claimArgs.Holder = $Holder }  # an older -Ref's deploy-asi has no -Holder
+    & (Join-Path $Worktree 'tools\deploy-asi.ps1') -Game $game -BuildDir $build @claimArgs | Where-Object { $_ -match 'Deployed|unchanged|Installed' }
     $asi = Join-Path (Get-MELEBinDir $root $game) "ASI\${game}MEVR.asi"
     $shown = (Get-Item $asi).VersionInfo.ProductVersion
     if ($shown -notlike "$version+$($commit.Substring(0, 8))*") { throw "$game's installed ASI says $shown, not $version+$($commit.Substring(0, 10))" }

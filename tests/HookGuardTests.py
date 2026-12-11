@@ -102,6 +102,17 @@ expect('fail hint', 'msb1008' in out, True)
 code, out = run('subagent', '{}')
 expect('subagent note', 'update_plan' in out, True)
 
+# The same knowledge for agents without hooks (AGENTS.md): plain text, no JSON, and 'notes' never waits on stdin.
+r = subprocess.run([sys.executable, '-I', os.path.join(REPO, 'tools', 'hooks', 'guard.py'), 'notes'],
+                   stdin=subprocess.PIPE, capture_output=True, text=True, timeout=60)  # stdin left open: must not block
+expect('notes exit', r.returncode, 0)
+expect('notes are plain text', r.stdout.lstrip().startswith('{'), False)
+expect('notes name the workflow tools', 'tools/mevr-status.ps1' in r.stdout, True)
+code, out = run('hint', 'LINK : fatal error LNK1104: cannot open file')
+expect('hint plain', out.startswith('[mevr hint: file-locked-by-build-or-game]'), True)
+code, out = run('hint', 'something nobody has seen')
+expect('hint none', 'gotchas/index.md' in out, True)
+
 # The owner's local bug reports (research/101 "Local mode"): unread ones are counted and the newest quoted; read ones aren't.
 import tempfile  # noqa: E402
 with tempfile.TemporaryDirectory() as inbox:

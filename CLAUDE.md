@@ -147,6 +147,12 @@ switching frameworks.
   symptom sounds familiar, read `docs/knowledge/gotchas/index.md` before investigating; when one bites again, add the
   date and the new wording there.** New ones follow `docs/knowledge/how-to-write.md`; `python tools/check-okf.py
   docs/knowledge` (ctest `mevr-okf`) checks the bundle.
+- **Every agent works from this file** (2026-12-11: Codex works here beside Claude sessions): [AGENTS.md](AGENTS.md) sends other
+  agents here and maps Claude's tools to theirs. **The owner's decisions and the working rules live in the repository**, never
+  only in one agent's private memory: [owner-decisions](docs/knowledge/owner-decisions/index.md) (product and design rules) and
+  [working-rules](docs/knowledge/working-rules/index.md) (game runs, evidence, builds, deploys, the checkout). Read them before
+  proposing a design; record a new decision there in the same commit (a memory may keep a pointer). Deploys while several
+  agents work: `tools/deploy-claim.ps1`.
 - **Paused work** (2026-11-30): [docs/knowledge/workstreams/paused-work.md](docs/knowledge/workstreams/paused-work.md) is the
   living start page for resuming any stream (one row each, its hand-over page under `paused/`). Resuming one: read its page
   first; landing a change to it: update its page and row in the same commit.

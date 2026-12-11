@@ -67,6 +67,15 @@ $report.locks = $locks
 if ($locks) {
     foreach ($l in $locks) { Say "lock:     $($l.lock) held by $($l.holder) for $($l.age)$($l.cap)$(if ($v.State -eq 'no-game') { ' (no game running: stale? ask its holder before breaking it)' })" }
 } else { Say 'lock:     the game is free (no run lock, no game slot)' }
+# The deploy claim (tools/deploy-claim.ps1): which agent owns deploying into the game folders while several work.
+$claimFile = Join-Path $MevrDataDir 'deploy-owner.json'
+if (Test-Path -LiteralPath $claimFile) {
+    try {
+        $c = Get-Content -Raw -LiteralPath $claimFile | ConvertFrom-Json
+        $report.deployClaim = $c
+        Say "deploy:   claimed by $($c.holder) for $(Age ([datetime]$c.since))$(if ($c.note) { ": $($c.note)" }) (tools/deploy-claim.ps1)"
+    } catch {}
+}
 # The run lock's watchdog: a run it ended in the last 12 hours (run-watchdog.ps1).
 $wd = Join-Path $MevrDataDir 'run-watchdog.json'
 if (Test-Path -LiteralPath $wd) {

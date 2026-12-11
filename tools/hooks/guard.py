@@ -10,6 +10,10 @@
   guard.py subagent   SubagentStart: the rules a subagent in this repository needs (no update_plan, background waits,
                       Edit not scripts, plain git in worktrees, the status and build tools).
 
+For agents without Claude Code's hooks (Codex and others: AGENTS.md), the same knowledge as plain text, run by hand:
+  guard.py notes      what the session start says (no stdin read): run it first, or tools/agent-start.ps1, which does.
+  guard.py hint       a failed command's output on stdin, the known fix of every 'hints' row it matches on stdout.
+
 It reads the hook's JSON on stdin and never blocks anything by accident: any error inside the guard lets the call through
 (exit 0, nothing printed). Tests: tests/HookGuardTests.py (ctest mevr-hook-guard). Rows are data: tools/hooks/rules.json.
 """
@@ -111,7 +115,8 @@ WORKFLOW_NOTE = (
     'tools/mevr-log.ps1 -Game LEn [-Tag x] (what the logs said since your last call); tools/build.ps1 -Tree <tree> '
     '[-Target ...] [-Test] (one build per tree at a time, errors-only summary, a RESULT line, the real exit code); '
     'tools/worktree-init.ps1 (a fresh worktree\'s submodules and libraries); run-lock.ps1 -Take -Wait in the background '
-    'instead of polling a held lock. Wait for background work by its notification, never by sleep-and-read. A system\'s '
+    'instead of polling a held lock; tools/deploy-claim.ps1 -Status (who owns deploys while several agents work, Codex '
+    'included: AGENTS.md). Wait for background work by its notification, never by sleep-and-read. A system\'s '
     'documentation lives in its docs/systems/<area>.md (CLAUDE.md\'s "Systems" table maps them), never in CLAUDE.md; the '
     'test loop (snapshots, replay, console) is the skill test-loop.')
 
@@ -228,9 +233,37 @@ def remember_interpreter():
         pass
 
 
+def plain_notes(cwd=None):
+    """The session start's notes as plain text, for an agent that has no SessionStart hook (AGENTS.md): the same text the
+    hook gives, minus nothing; a worktree missing its submodules gets tools/worktree-init.ps1 run as the hook does."""
+    return run_start({'cwd': cwd or os.getcwd()})['hookSpecificOutput']['additionalContext']
+
+
+def plain_hints(text, rules):
+    """The hints rows a failed command's output matches, one line each ('' when none)."""
+    return '\n'.join(f"[mevr hint: {r['id']}] {with_gotcha(r)}" for r in decide_fail({'output': text}, rules))
+
+
 def main(argv):
     mode = argv[1] if len(argv) > 1 else ''
+    if mode == 'notes':  # never reads stdin: an agent runs it from a terminal
+        try:
+            sys.stdout.reconfigure(errors='replace')  # an owner's quote in a report must not fail a cp1252 console
+        except Exception:
+            pass
+        try:
+            print(plain_notes())
+        except Exception as e:
+            print(f'(the notes could not be gathered: {e})')
+        return 0
     remember_interpreter()
+    if mode == 'hint':
+        try:
+            out = plain_hints(sys.stdin.read(), load_rules())
+            print(out or '(no known fix matches this output: read docs/knowledge/gotchas/index.md)')
+        except Exception:
+            pass
+        return 0
     try:
         raw = sys.stdin.read()
         payload = json.loads(raw) if raw.strip() else {}

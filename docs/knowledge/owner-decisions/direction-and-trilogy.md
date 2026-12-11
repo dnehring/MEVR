@@ -4,7 +4,7 @@ title: The owner's decisions - direction, the trilogy, performance and shipping
 description: What the mod is built on, how ME2 and ME3 relate to ME1, the stereo, performance and HDR rules every game must keep, and how the mod reaches players - each with its date, the owner's reason and where it is built.
 tags: [decisions, owner, trilogy, renderer, performance, release]
 status: living
-timestamp: 2026-12-07T02:10:00Z
+timestamp: 2026-12-11T16:30:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-12-07T02:10:00Z }
 ---
 
@@ -79,6 +79,14 @@ source before acting. Where the owner was quoted, the words are theirs.
   the CPU throttling. Never propose `sharePass = 0`, not as the answer and not as a diagnostic A/B (the owner was emphatic on
   2026-11-25). An eye difference is diagnosed inside the replay: [research/37](../../../research/37-single-pass-stereo.md),
   `tools/eye-diff.ps1`, snapshots. [performance.md](../../systems/performance.md).
+- **On ME2 and ME3, Hybrid stereo, not One-Draw** (2026-12-10): "Let's not worry about one draw for now. I think we'll just go
+  all in on our hybrid rendering." One-Draw and the second eye's replay on the sequels (ledger R02-R05,
+  [research/129](../../../research/129-one-draw-sequels-plan.md)) are parked, not started; don't propose them. Sequel frame-time
+  work goes to Hybrid stereo (`[Stereo] alternateFrameWarp = 5`, the shared `plugin/AlternateEyeController`,
+  research/78-afw-trilogy-feasibility): the owner's ME2 PS VR2 findings, the history edge strip, the union window inside a DLSS
+  tier, the default-on questions. Why: Hybrid measured well on both (ME3 on a fake PS VR2: missed frames to about 0, 1-2 ms off
+  the render thread, GPU saved with DLSS), and One-Draw was a large, risky port. A Hybrid default still needs a measurement
+  and the owner's yes. ME1's `sharePass = 5` (above) is unchanged.
 - **Performance levers may have a default per game, chosen by measurement** (2026-11-16, on the second eye's
   `[Performance] umbraQueryWait`): "I imagine we'd want to consider second-eye settings per game if they are all so
   different." The one exception to "ME1's value is the default", for performance levers only: measure each game (the skill
@@ -114,7 +122,7 @@ source before acting. Where the owner was quoted, the words are theirs.
 - Memories (the owner's notes, kept by the sessions): keep-halcyon-baseline, me2-continues-me1, unify-trilogy-approaches,
   life-size-stereo-every-game, individual-cooldowns-sequels, only-holsters-draw-all-games, one-draw-must-be-fixed,
   perf-settings-per-game, no-windows-hdr-workaround, no-user-runtime-tweaks, dev-settings-are-defaults,
-  standalone-installer, me1-own-loader.
+  standalone-installer, me1-own-loader, hybrid-over-one-draw.
 - [The parity ledger](../../trilogy-parity-ledger.md), [the trilogy plan](../../trilogy-plan.md),
   [research/107](../../../research/107-individual-power-cooldowns.md), [research/30](../../../research/30-metric-stereo.md),
   [research/37](../../../research/37-single-pass-stereo.md).

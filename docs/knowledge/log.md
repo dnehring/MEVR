@@ -99,3 +99,6 @@
 
 ## 2026-12-09
 * **Create**: [A shell's PATH past 8191 characters makes cmd.exe find nothing](gotchas/cmd-path-past-8191.md), after two builds failed in a second with exit 9009 ("'cmake' is not recognized") while PowerShell found cmake; tools/build.ps1 now trims a PATH past 8000 to the folders that exist.
+
+## 2026-12-11
+* **Update**: [The owner's decisions](owner-decisions/index.md): Hybrid stereo, not One-Draw, on ME2 and ME3 (2026-12-10); the skycab ships our own interior only, with no bundled .NET and no package build on the player's PC (2026-12-10); the skycab grips are a Tripo model of the owner's (2026-12-08). These were only in one agent's private memory; the repository is now where every agent (Claude, Codex, others: AGENTS.md) reads the owner's decisions.
