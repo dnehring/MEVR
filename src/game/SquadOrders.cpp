@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "game/SquadOrders.hpp"
+#include "game/BodyCalibration.hpp"
 
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
@@ -156,8 +157,10 @@ void ReadPointer(engine::TrackingFrame const& frame, vr::controllers::State cons
     gPointer = {};
     if (!c.active || !c.left.aimValid) return;
     gPointer.valid = true;
-    gPointer.origin = engine::ToWorld(frame, c.left.aim.position);
-    gPointer.direction = engine::OrientationToWorld(frame, c.left.aim.orientation).forward;
+    // Where the left hand points, the same on every controller (body_calibration::PointingPose; 2026-12-08).
+    XrPosef const pointing = body_calibration::PointingPose(c.left, true).pose;
+    gPointer.origin = engine::ToWorld(frame, pointing.position);
+    gPointer.direction = engine::OrientationToWorld(frame, pointing.orientation).forward;
     double const upm = frame.unitsPerMeter > 0.0 ? frame.unitsPerMeter : engine::kUnitsPerMeter;
     sc::Ray const ray{Metres(gPointer.origin, upm),
         {static_cast<float>(gPointer.direction.x), static_cast<float>(gPointer.direction.y), static_cast<float>(gPointer.direction.z)}};

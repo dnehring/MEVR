@@ -123,6 +123,7 @@ struct Arc {
 };
 Arc gArc;
 bool gCalibratedAim = false;
+body_calibration::PointingSource gPointingSource = body_calibration::PointingSource::AimPose;
 sp::Vec3 gLastDirection{};  // the last traced arc's launch direction (the log lines' pitch)
 double LaunchPitchDeg() { return std::asin(std::clamp(static_cast<double>(gLastDirection.z), -1.0, 1.0)) * 180.0 / std::numbers::pi; }  // the arc leaves along the calibrated pointing line (logged when it changes)
 double gClock = 0.0;
@@ -396,23 +397,15 @@ void Tick(double deltaSeconds, Link const& link) {
             direction = {static_cast<float>(std::cos(pitch) * std::cos(yaw)), static_cast<float>(std::cos(pitch) * std::sin(yaw)),
                 static_cast<float>(std::sin(pitch))};
         } else {
-            // Where the left hand points: the guided calibration's pistol line mirrored to the left grip (the hand's own
-            // pointing, per controller type), else the runtime's aim pose (a fixed guess per runtime: on the owner's PS VR2
-            // 10 degrees over and 19 to the side of where he points, so every level throw met a building; 2026-12-08).
-            XrPosef aimPose = controllers.left.aim;
-            std::optional<vr::calibration::Stance> const stance =
-                controllers.left.gripValid ? body_calibration::CalibratedStanceFor(static_cast<int>(weapon::RangedType::Pistol))
-                                           : std::nullopt;  // the measured pointing, whatever the guns' sight picture (research/126 Q5)
-            if (stance) {
-                vr::calibration::Line const line = vr::calibration::PointingLine(controllers.left.grip, *stance, true);
-                aimPose.position = line.point;
-                if (std::optional<XrQuaternionf> const look = vr::calibration::LookRotation(line.direction)) aimPose.orientation = *look;
+            // Where the left hand points (body_calibration::PointingPose: the calibrated pointing line, else the controller
+            // type's default angle, else the runtime's aim pose; 2026-12-08, the owner's PS VR2).
+            body_calibration::Pointing const pointing = body_calibration::PointingPose(controllers.left, true);
+            XrPosef const aimPose = pointing.pose;
+            if (pointing.source != gPointingSource) {
+                gPointingSource = pointing.source;
+                log::Info("squad place: the arc leaves along {}", body_calibration::Name(pointing.source));
             }
-            if (stance.has_value() != gCalibratedAim) {
-                gCalibratedAim = stance.has_value();
-                log::Info("squad place: the arc leaves along {}", gCalibratedAim ? "the left hand's calibrated pointing line (the pistol stance, mirrored)"
-                                                                                : "the runtime's left aim pose (no calibration for this controller)");
-            }
+            gCalibratedAim = pointing.source != body_calibration::PointingSource::AimPose;
             originM = Metres(engine::ToWorld(*frame, aimPose.position), gUpm);
             engine::Basis const aim = engine::OrientationToWorld(*frame, aimPose.orientation);
             direction = {static_cast<float>(aim.forward.x), static_cast<float>(aim.forward.y), static_cast<float>(aim.forward.z)};
@@ -517,7 +510,7 @@ void Tick(double deltaSeconds, Link const& link) {
     if (step.cancelled) {
         ++gCancelled;
         gLast = std::format("called off for {}: {} (launched {:+.0f} degrees{})", whoName(step.member), step.why, LaunchPitchDeg(),
-            gCalibratedAim ? ", calibrated" : ", the runtime's aim");
+            gCalibratedAim ? ", hand pointing" : ", the runtime's aim");
         if (gArc.landing != sp::Landing::None) {
             // Where the arc stopped (the 2026-12-08 report: every throw "no floor", no arc seen): its flight time, the hit's
             // distance from the hand, the normal, and the hand's height over Shepard's location.
@@ -560,7 +553,7 @@ void Tick(double deltaSeconds, Link const& link) {
         gGivenMember = step.member;
         gLast = std::format("{} for {}, {:.1f} m from Shepard at ({:.0f}, {:.0f}, {:.0f}) (launched {:+.0f} degrees{}{}): {}",
             sp::Name(step.order), whoName(step.member), gArc.fromPlayerM, gArc.point.x, gArc.point.y, gArc.point.z, LaunchPitchDeg(),
-            gCalibratedAim ? ", calibrated" : ", the runtime's aim", gArc.dropped ? ", dropped at a wall" : "", outcome);
+            gCalibratedAim ? ", hand pointing" : ", the runtime's aim", gArc.dropped ? ", dropped at a wall" : "", outcome);
         log::Info("squad place: {}", gLast);
         if (link.haptic != nullptr) link.haptic(kHand, 0.08f, 0.8f);
     }

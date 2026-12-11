@@ -62,9 +62,11 @@ Squad weapons, squad context and orders, placement by the B arc, the squad's idl
   pitch and which line it left along).
 - **The arc leaves along where the hand points, the same on every controller** (2026-12-08, the owner's ME2 report on a PS VR2:
   "the arc for different controllers is not reliable or consistent ... I'm using it in the same way as if it's the Quest
-  controller"): the guided calibration's pistol line, mirrored to the left grip (`vr::calibration::PointingLine`), not the
-  runtime's left aim pose; without a calibration for the controller type, the aim pose as before (log `squad place: the arc
-  leaves along ...`). Why: the runtime's aim pose is a fixed guess per runtime, not the hand's pointing. A Quest's Touch and a
+  controller"): `body_calibration::PointingPose` (since 2026-12-11 every left-hand pointer's: the arc, the power wheel's lock
+  ray, the voice orders' "there", the squad weapons' hand ray): the guided calibration's pistol line, mirrored to the left grip
+  (`vr::calibration::PointingLine`; research/126 Q5: pointing stays calibrated whatever the guns' sight picture), else the
+  controller type's default angle (`vr::gun_hold::DefaultPitch`, research/126 section 3.2, without the Gun angle slider), else
+  the runtime's aim pose (log `squad place: the arc leaves along ...`). Why: the runtime's aim pose is a fixed guess per runtime, not the hand's pointing. A Quest's Touch and a
   PS VR2 Sense under SteamVR's Touch profile put it exactly alike (44.4 degrees under the grip's forward, (0.007, -0.049,
   -0.083) m from it, in the owner's recordings of 2026-10-23, 11-06 and 12-08), while the hand's own pointing differs per
   controller (his calibrations' pistol line: 61 degrees under the grip on the Quest 3, 54 degrees and 19 to the side on the PS

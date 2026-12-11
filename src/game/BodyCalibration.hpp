@@ -4,6 +4,7 @@
 #include "core/ik/Posture.hpp"
 #include "core/ik/TwoHand.hpp"
 #include "core/vr/Calibration.hpp"
+#include "core/vr/Controllers.hpp"
 
 #include <optional>
 #include <string>
@@ -59,6 +60,19 @@ vr::calibration::PlayPosition Position();
 //    whose rifle step wasn't finished, or whose aims disagreed by more than 10 degrees), the long guns get the pistol's.
 //    Nullopt: not calibrated (or [Calibration] use = 0), or the gun in the left hand: the runtime's aim pose.
 std::optional<vr::calibration::Stance> StanceFor(int weaponType);
+// Where a hand points (2026-12-08, the owner on a PS VR2: "the arc for different controllers is not reliable or consistent"):
+// the runtime's aim pose is one fixed guess per runtime (a Quest's Touch and a PS VR2 Sense under SteamVR's Touch profile put
+// it alike, 44.4 degrees under the grip) while the hand's own pointing differs per controller, so every pointing feature
+// (the squad arc, the power wheel's lock and push, the voice orders' "there", the squad weapons' hand ray) takes this: the
+// guided calibration's pistol line (mirrored for the left hand); else, for a known controller type, its default angle
+// (vr::gun_hold::DefaultPitch, without the Gun angle slider); else the aim pose. LOCAL space, as the hand's poses.
+enum class PointingSource { AimPose, TypeDefault, Calibrated };
+struct Pointing {
+    XrPosef pose{};  // -Z along the pointing line, from its point near the grip
+    PointingSource source = PointingSource::AimPose;
+};
+Pointing PointingPose(vr::controllers::Hand const& hand, bool leftHand);
+char const* Name(PointingSource source);
 // The calibrated stances alone, whatever the sight picture (the squad arc's pointing line keeps them, research/126 Q5).
 std::optional<vr::calibration::Stance> CalibratedStanceFor(int weaponType);
 // The fixed grip holds the guns (research/126): no move of the gun's sight onto the eye line, no alignment assist, no

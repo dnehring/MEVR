@@ -12,7 +12,10 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   hand's travel toward a tile or the left stick picks; letting go of X equips (X tapped: a left trigger pinch, a left grip squeeze or X
   again). Equip = `BioPlayerInput.MappedPower` (journalled), which the push casts (the right stick click's tap no longer does, 2026-11-05).
   **The lock and the push** (research/55 section 7, `[PowerWheel] lock*`/`push*`): wheel closed, the left arm raised (`lockReachM` ahead of
-  the eyes), the hostile nearest the left aim ray (`IsHostile`, not dead or dormant, `FastTrace` from the hand; 9 degrees to take, 16 to
+  the eyes), the hostile nearest the left hand's ray (since 2026-12-11 where the hand points, the same on every controller:
+  `body_calibration::PointingPose`'s direction from the aim pose's position, docs/systems/squad.md "The arc leaves along where
+  the hand points"; the push's motion axis, the reach and the lent targeting's reach stay the runtime's aim pose, tuned on it)
+  (`IsHostile`, not dead or dormant, `FastTrace` from the hand; 9 degrees to take, 16 to
   keep, 35 m, 0.35 s of blocked sight; nothing pointed at: the automatic resolver, the best within 30 degrees of the hand or 20 of the
   gaze, `autoLock`) is locked (`UpdateLock`) and marked by the host's `powerlock` quad (brackets facing the eyes); an open
   left hand pushed along its ray (1.6 m/s over 0.10 m, `StepPush`) casts the mapped power with `BioPlayerInput.ActivatePower(nmPower,

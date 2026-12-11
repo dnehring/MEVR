@@ -313,6 +313,50 @@ cal::PlayPosition Position() {
     return gValues.position;
 }
 
+Pointing PointingPose(vr::controllers::Hand const& hand, bool leftHand) {
+    Pointing out;
+    out.pose = hand.aim;
+    if (!hand.gripValid) {
+        return out;
+    }
+    // The pistol stance is the measured pointing of the right hand, whichever hand holds the gun (research/126 Q5: pointing
+    // stays calibrated, whatever the guns' sight picture); PointingLine mirrors it to the left grip.
+    std::optional<cal::Stance> stance;
+    if (Usable() && gValues.pistol) {
+        stance = gValues.pistol;
+        out.source = PointingSource::Calibrated;
+    } else if (!gValues.key.empty()) {
+        // Not calibrated, a known controller type: its default angle (research/126 section 3.2), never the Gun angle slider.
+        std::optional<float> aimPitch;
+        if (hand.aimValid) {
+            aimPitch = gun_hold::AimPosePitch(hand.grip.orientation, hand.aim.orientation);
+        }
+        stance = gun_hold::FixedStance(gun_hold::DefaultPitch(gValues.key, aimPitch));
+        out.source = PointingSource::TypeDefault;
+    }
+    if (!stance) {
+        return out;
+    }
+    cal::Line const line = cal::PointingLine(hand.grip, *stance, leftHand);
+    std::optional<XrQuaternionf> const look = cal::LookRotation(line.direction);
+    if (!look) {
+        out.source = PointingSource::AimPose;
+        return out;
+    }
+    out.pose.position = line.point;
+    out.pose.orientation = *look;
+    return out;
+}
+
+char const* Name(PointingSource source) {
+    switch (source) {
+    case PointingSource::Calibrated: return "the calibrated pointing line (the pistol stance, mirrored for the left hand)";
+    case PointingSource::TypeDefault: return "the controller type's default angle (not calibrated)";
+    case PointingSource::AimPose: break;
+    }
+    return "the runtime's aim pose (no calibration, controller type unknown)";
+}
+
 std::optional<cal::Stance> CalibratedStanceFor(int weaponType) {
     // The gun stances are the right grip's (research/25). With the gun in the left hand (research/89) the runtime's aim pose
     // stands in for them, as it does for an uncalibrated controller.

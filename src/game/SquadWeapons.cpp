@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "game/SquadWeapons.hpp"
+#include "game/BodyCalibration.hpp"
 #include "game/Le2Squad.hpp"
 #include "game/SquadContext.hpp"
 #include "engine/Engine.hpp"
@@ -759,8 +760,10 @@ Survey SurveyPointing(vr::controllers::Hand const& left, hand_calibration::Squad
     Survey survey;
     // Where they are, and what the left hand points at.
     auto const anchor = view_anchor::Current();
-    XrVector3f const handOrigin = left.aim.position;
-    XrVector3f const handDirection = Rotate(left.aim.orientation, {0.0f, 0.0f, -1.0f});
+    // Where the left hand points, the same on every controller (body_calibration::PointingPose; 2026-12-08).
+    XrPosef const pointing = body_calibration::PointingPose(left, true).pose;
+    XrVector3f const handOrigin = pointing.position;
+    XrVector3f const handDirection = Rotate(pointing.orientation, {0.0f, 0.0f, -1.0f});
     std::array<menu::Target, kMaxMembers> targets{};
     for (int i = 0; i < gCount; ++i) {
         MemberInfo& m = gMembers[i];

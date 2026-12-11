@@ -19,6 +19,7 @@
 #include "engine/SettingsFile.hpp"
 #include "game/ArmFxProbe.hpp"
 #include "game/BioticCharge.hpp"
+#include "game/BodyCalibration.hpp"
 #include "game/ConsoleRequest.hpp"
 #include "game/HeadTracking.hpp"
 #include "game/Le3Powers.hpp"
@@ -1203,6 +1204,13 @@ XrVector3f RotateXr(XrQuaternionf q, XrVector3f v) {
     XrVector3f const c = cross(u, t2);
     return {v.x + q.w * t2.x + c.x, v.y + q.w * t2.y + c.y, v.z + q.w * t2.z + c.z};
 }
+// The left hand's targeting ray: where it points (body_calibration::PointingPose, the same on every controller; 2026-12-08),
+// from the aim pose's position, which the reach and the push's motion are tuned on.
+XrPosef LeftTargetingPose(vr::controllers::State const& controllers) {
+    XrPosef pose = controllers.left.aim;
+    pose.orientation = mevr::game::body_calibration::PointingPose(controllers.left, true).pose.orientation;
+    return pose;
+}
 
 // The power the game has mapped (the wheel's equip, or the game's own wheel), if it's one of the player's.
 std::optional<Power> ReadyPower(ue3::Object* controller, ue3::Object* pawn) {
@@ -2359,7 +2367,7 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         auto const& p = gBioPowers[static_cast<std::size_t>(bio::Index(g))];
         if (targeted == nullptr && p && p->info->aim != pw::Aim::None) targeted = &*p;
     }
-    XrPosef const aim = hand ? controllers.left.aim : view.head;
+    XrPosef const aim = hand ? LeftTargetingPose(controllers) : view.head;
     XrVector3f const forwardFlat = HeadForwardFlat(view.head.orientation);
     float const reach = (aim.position.x - view.head.position.x) * forwardFlat.x + (aim.position.z - view.head.position.z) * forwardFlat.z;
     bool const raised = !hand || reach >= s.reachM;
@@ -2812,7 +2820,7 @@ void TickLent(Link const& link, vr::host_view::State const& view, vr::controller
                                    (controllers.left.aim.position.z - view.head.position.z) * forwardFlat.z
                              : 0.0f;
     gLentRaised = hand && reach >= s.reachM;
-    XrPosef const aim = gLentRaised ? controllers.left.aim : view.head;
+    XrPosef const aim = gLentRaised ? LeftTargetingPose(controllers) : view.head;
     double const upm = frame->unitsPerMeter > 0.0 ? frame->unitsPerMeter : engine::kUnitsPerMeter;
     engine::UnrealVector const origin = engine::ToWorld(*frame, aim.position);
     engine::UnrealVector const direction = engine::OrientationToWorld(*frame, aim.orientation).forward;
@@ -2958,7 +2966,7 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
         gSelfPowerGesture = gesture;
         gSelfReadyWhy.clear();
     }
-    XrPosef const aim = hand ? controllers.left.aim : view.head;
+    XrPosef const aim = hand ? LeftTargetingPose(controllers) : view.head;
     // The arm raised: the hand ahead of the eyes (as seen flat).
     XrVector3f const forwardFlat = HeadForwardFlat(view.head.orientation);
     float const reach = (aim.position.x - view.head.position.x) * forwardFlat.x + (aim.position.z - view.head.position.z) * forwardFlat.z;
