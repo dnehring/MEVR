@@ -1866,7 +1866,14 @@ void RunFrame() noexcept
     const int loadMovieState = ME2VR::EngineProbe::ReadLoadMoviePlaybackStateSEH();
     const bool loadMoviePlaying = loadMovieState == 1;
     const bool binkRecentlyActive = ME2VR::D3DCapture::LastBinkFrameAgeMs() < 250ull;
+#if defined(MEVR_ASI)
+    // [MEVR] A video decoding in a conversation the mod holds in the world is a screen in the room (a texture movie: Veetor's
+    // Collector footage on his monitor at Freedom's Progress, the owner's report of 2026-12-10), not a fullscreen movie: the
+    // world stays. A fullscreen movie leaves the conversation mode (game mode 8: the shuttle's, report 2026-11-29-204442).
+    const bool binkFullscreen = binkRecentlyActive && gmRaw >= 5 && gmRaw <= 8 && !(gmRaw == 5 && ::MevrSeams::ConversationInWorld());
+#else
     const bool binkFullscreen = binkRecentlyActive && gmRaw >= 5 && gmRaw <= 8;
+#endif
 #if defined(MEVR_ASI)
     // [MEVR] research/56 "The sequels" (T18): every load ends in mode 6 for 0.3 s with a black picture, which went to ME1's 3D
     // cinema screen between the load's flat panel and the world; kept as the load's movie until it has lasted 0.5 s.
