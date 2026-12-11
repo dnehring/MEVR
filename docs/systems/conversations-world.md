@@ -123,7 +123,10 @@ a lane brief. This file is the long form behind it.
   puts it back; ctest `mevr-le1-save`) writes the career's quicksave at the owner over the game's own `QuickSave` (else `QuickLoad` refuses it: "cannot be
   accessed") and the console's `QuickLoad` loads it (the game must have that career loaded; `write --stream-state MAP:STATE=1`; a player's own quicksave is never replaced; `-Load menu`: `<career>_MEVR.pcsav` through the Load
   screen, which lists saves once at the game's start). Save folder backed up to `%LOCALAPPDATA%\MEVR\save-backups`, `-RestoreSaves`
-  undoes it. A rewound beat (Avina's first meeting) replayed 6 of 6 times; console `QuickSave` makes the after-save. **The walk-up scenes flow**
+  undoes it. A rewound beat (Avina's first meeting) replayed 6 of 6 times; console `QuickSave` makes the after-save. ME2 has
+  the same commands since 2026-12-10 (`tools/le2-save.py plot|diff --rewind-out|write --rewind|--int N=V|--state|--level`, through
+  its strict recipe; the shared part `tools/plot_beats.py`, ctest `mevr-plot-beats`; research/le2-save-adapter.md "Rewinding a
+  beat": the Normandy debriefing from a later autosave by plot int 167 = 11). **The walk-up scenes flow**
   (research/59 "Flowing conversations", 2026-11-09, the owner's cheaper-but-riskier choice; `[Cinematics] worldFlow = all | off`,
   default all, with the world mode; `game/ConversationFlow`): the game plays a conversation start whose first entry is flagged
   `bAmbient` as its own barks (`UBioConversation::StartConversation` takes the first entry of `m_StartingList` whose plot

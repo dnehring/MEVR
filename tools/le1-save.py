@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime
+import importlib.util
 import json
 import math
 import os
@@ -551,9 +552,14 @@ def angle_deg(units: int) -> float:
 # integers in the owner's career. A save from just before it and one from just after give the list (`diff`); putting those
 # values back on any later save (`write --rewind`) makes the beat's conditions read "not yet played". The maps' kept world
 # state (who is dead, moved, looted) is recorded too, and put back only on request (`--with-maps`): it also undoes everything
-# else done in that map since.
+# else done in that map since. The plot's half is the three games' (tools/plot_beats.py, 2026-12-10); the maps are ME1's.
 
-REWIND_FORMAT = 'mevr-le1-rewind 1'
+_beats_spec = importlib.util.spec_from_file_location('mevr_plot_beats', os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                                    'plot_beats.py'))
+beats = sys.modules.setdefault('mevr_plot_beats', importlib.util.module_from_spec(_beats_spec))
+if not hasattr(beats, 'FORMAT'):
+    _beats_spec.loader.exec_module(beats)  # (registered first: its dataclasses look their module up)
+REWIND_FORMAT = beats.FORMAT
 
 
 def serialize(t, value) -> bytes:
@@ -566,10 +572,10 @@ def plot_bits(save: Save) -> set[int]:
     return {i * 32 + b for i, word in enumerate(save.data['plot']['booleans']) for b in range(32) if word >> b & 1}
 
 
-def _changed(a: list, b: list, empty):
-    n = max(len(a), len(b))
-    return {i: (a[i] if i < len(a) else empty) for i in range(n)
-            if (a[i] if i < len(a) else empty) != (b[i] if i < len(b) else empty)}
+def plot_of(save: Save):
+    """The save's plot as tools/plot_beats.py's plain values."""
+    p = save.data['plot']
+    return beats.plot_from_lists(p['booleans'], p['integers'], p['floats'])
 
 
 def _maps(save: Save) -> dict:
@@ -578,21 +584,11 @@ def _maps(save: Save) -> dict:
 
 
 def diff_saves(before: Save, after: Save) -> dict:
-    """What changed from `before` to `after`, as a rewind: each changed value with its value in `before`."""
-    bb, ab = plot_bits(before), plot_bits(after)
-    spec = {
-        'format': REWIND_FORMAT,
-        'character': str(before.data['character_id']),
-        'booleans': {str(i): (i in bb) for i in sorted(bb ^ ab)},
-        'integers': {str(i): v for i, v in _changed(before.data['plot']['integers'], after.data['plot']['integers'], 0).items()},
-        'floats': {str(i): v for i, v in _changed(before.data['plot']['floats'], after.data['plot']['floats'], 0.0).items()},
-        'maps': {},
-        'mapLevels': {},
-    }
-    # The values after the beat, for reading only (a rewind puts back the ones above).
-    for key in ('integers', 'floats'):
-        values = after.data['plot'][key]
-        spec['after' + key.capitalize()] = {i: (values[int(i)] if int(i) < len(values) else 0) for i in spec[key]}
+    """What changed from `before` to `after`, as a rewind: each changed value with its value in `before` (the plot's part
+    tools/plot_beats.py's), and ME1's maps' kept world state."""
+    spec = beats.diff(plot_of(before), plot_of(after), 'LE1', str(before.data['character_id']))
+    spec['maps'] = {}
+    spec['mapLevels'] = {}
     bm, am = _maps(before), _maps(after)
     for name in list(bm) + [m for m in am if m not in bm]:
         b_bytes = serialize('Map', bm[name]) if name in bm else None
@@ -608,28 +604,22 @@ def diff_saves(before: Save, after: Save) -> dict:
 
 
 def apply_rewind(save: Save, spec: dict, with_maps: bool = False) -> list[str]:
-    """Puts a rewind's values back on `save`; the lines say what changed."""
-    if spec.get('format') != REWIND_FORMAT:
-        raise SaveError(f"not a rewind file ({spec.get('format')!r})")
+    """Puts a rewind's values back on `save` (ME1's older files, 'mevr-le1-rewind 1', too); the lines say what changed."""
+    try:
+        edits = beats.rewind_edits(spec, plot_of(save), 'LE1')
+    except beats.BeatError as exc:
+        raise SaveError(str(exc)) from None
     done = []
     if spec.get('character') and spec['character'] != save.data['character_id']:
         done.append(f"warning: the rewind is from career {spec['character']}, this save is {save.data['character_id']}")
-    for i, v in spec['booleans'].items():
-        if save.plot_bool(int(i)) != v:
-            save.set_plot_bool(int(i), v)
-            done.append(f'bool {i} = {int(v)}')
-    for key, setter, values in (('integers', save.set_plot_int, save.data['plot']['integers']),
-                                ('floats', save.set_plot_float, save.data['plot']['floats'])):
-        for i, v in spec[key].items():
-            now = values[int(i)] if int(i) < len(values) else 0
-            if now != v:
-                setter(int(i), v)
-                done.append(f'{key[:-1]} {i} = {v} (was {now})')
+    for e in edits:
+        {'bool': save.set_plot_bool, 'int': save.set_plot_int, 'float': save.set_plot_float}[e.kind](e.index, e.value)
+        done.append(e.line())
     if with_maps:
         ne = save.data.get('no_export')
         if ne is None:
             raise SaveError('this save keeps no world state (a character export)')
-        for name, b64 in spec['maps'].items():
+        for name, b64 in spec.get('maps', {}).items():
             if b64 is None:
                 if name in ne['legacy_maps']:
                     del ne['legacy_maps'][name]
@@ -642,37 +632,13 @@ def apply_rewind(save: Save, spec: dict, with_maps: bool = False) -> list[str]:
 
 
 def load_plot_names(path: str | None = None) -> dict[str, dict[int, str]]:
-    """The plot's names from Trilogy Save Editor's databases/me1_raw_plot_db.ron (reference/; tools/fetch-references.ps1),
-    {'booleans': {id: name}, 'integers': ..., 'floats': ...}; empty when it isn't there."""
-    if path is None:
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'reference', 'trilogy-save-editor',
-                            'databases', 'me1_raw_plot_db.ron')
-    names: dict[str, dict[int, str]] = {'booleans': {}, 'integers': {}, 'floats': {}}
-    try:
-        text = open(path, encoding='utf-8').read()
-    except OSError:
-        return names
-    section = None
-    for line in text.splitlines():
-        head = re.match(r'^\s*(booleans|integers|floats): \{', line)
-        if head:
-            section = head.group(1)
-            continue
-        entry = re.match(r'^\s*(\d+): "(.*)",?\s*$', line)
-        if entry and section:
-            names[section][int(entry.group(1))] = entry.group(2)
-    return names
+    """The plot's names (tools/plot_beats.py: Trilogy Save Editor's me1_raw_plot_db.ron); empty when it isn't there."""
+    return beats.load_names('LE1', path)
 
 
 def describe_rewind(spec: dict, names: dict) -> str:
-    lines = []
-    for key, label in (('booleans', 'bool'), ('integers', 'int'), ('floats', 'float')):
-        for i, v in spec[key].items():
-            name = names[key].get(int(i), '')
-            after = spec.get('after' + key.capitalize(), {}).get(i, '?')
-            shown = f'{int(v)} -> {1 - int(v)}' if key == 'booleans' else f'{v} -> {after}'
-            lines.append(f'  {label} {i:>5}  {shown:<16} {name}')
-    for name, levels in spec['mapLevels'].items():
+    lines = [] if not any(spec.get(k) for k in ('booleans', 'integers', 'floats')) else [beats.describe(spec, names)]
+    for name, levels in spec.get('mapLevels', {}).items():
         state = ('not visited before' if spec['maps'][name] is None else
                  f'{len(levels)} level(s) changed' if levels else 'only its world info changed (streaming states, destination)')
         lines.append(f"  map {name}: {state}{': ' + ', '.join(levels[:8]) if levels else ''}{' ...' if len(levels) > 8 else ''}")

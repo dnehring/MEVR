@@ -2259,6 +2259,8 @@ if (MEVR_BUILD_TESTS)
         add_test(NAME mevr-le1-save COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/Le1SaveTests.py)
         # LE2 save preparation, protected fake-install lifecycle and evidence integrity.
         add_test(NAME mevr-le2-save COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/Le2SaveTests.py)
+        # The story beats shared by the save tools (tools/plot_beats.py: rewind, plot names, hand edits).
+        add_test(NAME mevr-plot-beats COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/PlotBeatsTests.py)
         add_test(NAME mevr-le3-save COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/Le3SaveTests.py)
         # The QA combinations (tools/qa-combos, research/88): the sequels' re-encoder, the spec, the save adapters, the check.
         add_test(NAME mevr-qa-combos COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/QaComboTests.py)

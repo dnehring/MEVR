@@ -199,6 +199,58 @@ class SaveTests(unittest.TestCase):
             with self.assertRaises(le2.SaveError):
                 le2.load_recipe(path)
 
+    def test_beat_rewind_and_write_cli(self):
+        # tools/plot_beats.py through le2-save's CLI: a beat's diff as a rewind, put back on a later save; hand edits and a place.
+        before = self.save
+        after, _ = before.prepare(recipe(before, {"plot.booleans.1": False, "plot.integers.1": 11}))
+        later, _ = after.prepare(recipe(after, {"plot.integers.0": 5}))
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            paths = {name: folder / f"{name}.pcsav" for name in ("before", "after", "later")}
+            for name, save in (("before", before), ("after", after), ("later", later)):
+                paths[name].write_bytes(save.raw)
+            beat = folder / "beat.json"
+
+            def run(*args):
+                return subprocess.run([sys.executable, str(TOOL), *map(str, args)], capture_output=True, text=True)
+
+            proc = run("diff", paths["before"], paths["after"], "--rewind-out", beat)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            spec = json.loads(beat.read_text())
+            self.assertEqual((spec["format"], spec["game"]), ("mevr-rewind 1", "LE2"))
+            self.assertEqual((spec["booleans"], spec["integers"], spec["afterIntegers"]), ({"1": True}, {"1": 7}, {"1": 11}))
+            self.assertEqual(run("diff", paths["before"], paths["after"], "--rewind-out", beat).returncode, 2)  # never overwrites
+            rewound = folder / "rewound.pcsav"
+            proc = run("write", paths["later"], rewound, "--rewind", beat, "--receipt", folder / "receipt.json")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            saved = le2.Save(rewound.read_bytes())
+            self.assertEqual([saved.value(p) for p in ("plot.booleans.1", "plot.integers.1", "plot.integers.0")], [True, 7, 5])
+            self.assertIn("rewind: int 1 = 7 (was 11)", proc.stdout)
+            self.assertEqual(run("write", rewound, folder / "again.pcsav", "--rewind", beat).returncode, 2)  # nothing to write
+            edited = folder / "edited.pcsav"
+            proc = run("write", paths["before"], edited, "--int", "1=3", "--bool", "2=1", "--location", "4", "5", "6", "--yaw", "90")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            saved = le2.Save(edited.read_bytes())
+            self.assertEqual([saved.value(p) for p in ("plot.integers.1", "plot.booleans.2", "location.x", "rotation.yaw")],
+                             [3, True, 4.0, 16384])
+            streamed = folder / "streamed.pcsav"
+            proc = run("write", paths["before"], streamed, "--state", "teststate=1", "--level", "BioD_Test=1")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            saved = le2.Save(streamed.read_bytes())
+            self.assertEqual([saved.value(p) for p in ("streaming_states.0.is_active", "levels.0.should_be_loaded",
+                                                       "levels.0.should_be_visible")], [True, True, True])
+            refused = folder / "refused.pcsav"
+            self.assertEqual(run("write", paths["before"], refused, "--state", "NoSuchState=1").returncode, 2)
+            self.assertEqual(run("write", paths["before"], refused, "--int", "99=1").returncode, 2)  # past the save's integers
+            self.assertFalse(refused.exists())
+            legacy = folder / "legacy.json"
+            legacy.write_text(json.dumps({"format": "mevr-le1-rewind 1", "booleans": {}, "integers": {"1": 1}, "floats": {}}))
+            self.assertEqual(run("write", paths["before"], refused, "--rewind", legacy).returncode, 2)  # ME1's rewind on ME2
+            proc = run("plot", paths["before"], "--int", "1", "--bool", "31")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertRegex(proc.stdout, r"int +1 = 7")
+            self.assertRegex(proc.stdout, r"bool +31 = 1")
+
     def test_cli_exclusive_outputs_receipts_and_failure_cleanup(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)

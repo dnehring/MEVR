@@ -5,11 +5,20 @@ Independent implementation from the format described by Trilogy Save Editor,
 pin 6451f23d1fba62358328dce4e87733970f36ebf1 (CeCILL-2.1). No code copied.
 See research/le2-save-adapter.md for provenance and evidence boundaries.
 No command installs a save or launches the game. Outputs must be new files.
+
+Story beats (the shared design of tools/plot_beats.py, as tools/le1-save.py's; the owner, 2026-12-10):
+  python tools/le2-save.py plot <save> [--bool N] [--int N] [--float N] [--find TEXT]   plot values, with their names
+  python tools/le2-save.py diff <before> <after> --rewind-out beat.json                  what a beat set
+  python tools/le2-save.py write <in> <new> --rewind beat.json                           ... put back: the beat plays again
+  python tools/le2-save.py write <in> <new> [--int 167=11] [--bool N=0|1] [--float N=V] [--location X Y Z] [--yaw DEG]
+      [--state stream_debriefStart=1] [--level BioD_Nor_117DebriefStart=1]   the world's streaming as the save records it
+Every `write` goes through `prepare`'s strict recipe (each edit with its before-value, the input's hash); --receipt keeps it.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import math
 from pathlib import Path
@@ -19,6 +28,10 @@ import sys
 import uuid
 
 UPSTREAM_PIN = "6451f23d1fba62358328dce4e87733970f36ebf1"
+_beats_spec = importlib.util.spec_from_file_location("mevr_plot_beats", Path(__file__).with_name("plot_beats.py"))
+beats = sys.modules.setdefault("mevr_plot_beats", importlib.util.module_from_spec(_beats_spec))
+if not hasattr(beats, "FORMAT"):
+    _beats_spec.loader.exec_module(beats)  # (registered first: its dataclasses look their module up)
 MAX_BYTES = 64 * 1024 * 1024
 MAX_ITEMS = 1000000
 
@@ -411,6 +424,92 @@ def make_receipt(operation, before, after, changes, *, recipe=None, recipe_raw=N
                 byte_identical=before.raw == after.raw)
 
 
+def plot_of(save):
+    """The save's plot as tools/plot_beats.py's plain values."""
+    p = save.data["plot"]
+    return beats.plot_from_lists(p["booleans"], p["integers"], p["floats"])
+
+
+def by_name(rows, text, option):
+    """`NAME=0|1` against a list of named records: (its index, the value)."""
+    name, _, value = text.partition("=")
+    if value not in ("0", "1"):
+        raise SaveError(f"--{option} wants NAME=0|1, not {text!r}")
+    found = [i for i, row in enumerate(rows) if row["name"].lower() == name.lower()]
+    if len(found) != 1:
+        raise SaveError(f"--{option} {name}: {'not in the save' if not found else 'more than once in the save'}")
+    return found[0], value == "1"
+
+
+def beat_recipe(save, edits, location=None, yaw_deg=None, states=(), levels=(), recipe_id="le2-save write"):
+    """A `prepare` recipe for plot edits (tools/plot_beats.py's), the world's streaming states and levels (`NAME=0|1`; a level:
+    loaded and shown, or neither) and a new place: every path with its value now."""
+    paths = {}
+    for text in states:
+        i, on = by_name(save.data["streaming_states"], text, "state")
+        paths[f"streaming_states.{i}.is_active"] = on
+    for text in levels:
+        i, on = by_name(save.data["levels"], text, "level")
+        paths[f"levels.{i}.should_be_loaded"] = on
+        paths[f"levels.{i}.should_be_visible"] = on
+    lists = save.data["plot"]
+    for e in edits:
+        key = {"bool": "booleans", "int": "integers", "float": "floats"}[e.kind]
+        if e.index >= len(lists[key]):
+            raise SaveError(f"plot {key} {e.index}: the save holds {len(lists[key])} (only existing values can be written)")
+        paths[f"plot.{key}.{e.index}"] = e.value
+    if location is not None:
+        for axis, v in zip("xyz", location):
+            paths[f"location.{axis}"] = float(v)
+    if yaw_deg is not None:
+        paths["rotation.yaw"] = int(round(float(yaw_deg) * 65536.0 / 360.0)) % 65536
+    return dict(schema_version=1, id=recipe_id, expected_input_sha256=sha256(save.raw),
+                expect={path: save.value(path) for path in paths}, set=paths)
+
+
+def run_beat_command(args):
+    """`plot` and `write` (tools/plot_beats.py's design); 0 done."""
+    names = beats.load_names("LE2")
+    save = Save.load(args.input)
+    now = plot_of(save)
+    if args.command == "plot":
+        lines = beats.read_values(now, names, args.bool, args.int, args.float, args.find)
+        print("\n".join(lines) if lines else "nothing asked (--bool, --int, --float, --find)")
+        return 0
+    edits = []
+    if args.rewind:
+        spec = json.loads(Path(args.rewind).read_text(encoding="utf-8-sig"))
+        edits += beats.rewind_edits(spec, now, "LE2")
+    edits += beats.assignment_edits(now, args.bool, args.int, args.float)
+    if not edits and args.location is None and args.yaw is None and not args.state and not args.level:
+        raise SaveError("nothing to write (--rewind, --bool, --int, --float, --state, --level, --location, --yaw)")
+    recipe = beat_recipe(save, edits, args.location, args.yaw, args.state, args.level)
+    recipe_raw = (json.dumps(recipe, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    output, changes = save.prepare(recipe)
+    write_outputs(args.output, output.raw, args.receipt,
+                  make_receipt("write", save, output, changes, recipe=recipe, recipe_raw=recipe_raw))
+    for e in edits:
+        print(("rewind: " if args.rewind else "set: ") + e.line(names))
+    for text in args.state:
+        print(f"streaming state: {text}")
+    for text in args.level:
+        print(f"level (loaded and shown): {text}")
+    if args.location is not None or args.yaw is not None:
+        print(f"place: {args.location if args.location is not None else '(kept)'}, yaw {args.yaw if args.yaw is not None else '(kept)'}")
+    print(f"wrote {args.output} ({len(changes)} values)")
+    return 0
+
+
+def write_rewind(before, after, path):
+    """`diff --rewind-out`: the beat between two saves as a rewind file (a new file); its lines printed."""
+    spec = beats.diff(plot_of(before), plot_of(after), "LE2", before.data["player"]["first_name"])
+    with Path(path).open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps(spec, indent=2, allow_nan=False) + "\n")
+    print(beats.describe(spec, beats.load_names("LE2")))
+    print(f"rewind -> {path}")
+    return 0
+
+
 def write_outputs(output, raw, receipt_path, receipt):
     paths = [Path(output).resolve()]
     if receipt_path:
@@ -441,6 +540,25 @@ def main(argv=None):
     compare.add_argument("after")
     compare.add_argument("--json", action="store_true")
     compare.add_argument("--galaxy", action="store_true", help="Include planet records compared by saved ID")
+    compare.add_argument("--rewind-out", help="A new file: the plot values the beat between the two saves set, as before it")
+    plot = commands.add_parser("plot", help="plot values with their names")
+    plot.add_argument("input")
+    plot.add_argument("--bool", type=int, action="append", default=[])
+    plot.add_argument("--int", type=int, action="append", default=[])
+    plot.add_argument("--float", type=int, action="append", default=[])
+    plot.add_argument("--find", help="every value whose name contains this (case ignored)")
+    write = commands.add_parser("write", help="a new save from one, with plot edits, a rewind or a new place")
+    write.add_argument("input")
+    write.add_argument("output")
+    write.add_argument("--bool", action="append", default=[], metavar="N=0|1")
+    write.add_argument("--int", action="append", default=[], metavar="N=V")
+    write.add_argument("--float", action="append", default=[], metavar="N=V")
+    write.add_argument("--rewind", help="a rewind file (diff --rewind-out): its values put back")
+    write.add_argument("--state", action="append", default=[], metavar="NAME=0|1", help="a world streaming state on or off")
+    write.add_argument("--level", action="append", default=[], metavar="NAME=0|1", help="a level loaded and shown, or neither")
+    write.add_argument("--location", type=float, nargs=3, metavar=("X", "Y", "Z"))
+    write.add_argument("--yaw", type=float, metavar="DEG")
+    write.add_argument("--receipt", help="a new file: the recipe's receipt")
     for name in ("roundtrip", "prepare"):
         cmd = commands.add_parser(name)
         cmd.add_argument("input")
@@ -450,8 +568,12 @@ def main(argv=None):
             cmd.add_argument("--recipe", required=True)
     args = parser.parse_args(argv)
     try:
+        if args.command in ("plot", "write"):
+            return run_beat_command(args)
         if args.command == "diff":
             before, after = Save.load(args.before), Save.load(args.after)
+            if args.rewind_out:
+                return write_rewind(before, after, args.rewind_out)
             result = dict(schema_version=1, before_sha256=sha256(before.raw), after_sha256=sha256(after.raw),
                           byte_identical=before.raw == after.raw, changes=diff(before, after))
             if args.galaxy:
@@ -474,7 +596,7 @@ def main(argv=None):
                 write_outputs(args.output, output.raw, args.receipt, result)
         print(json.dumps(result, indent=2, allow_nan=False))
         return 0
-    except (SaveError, OSError, UnicodeError, json.JSONDecodeError) as exc:
+    except (SaveError, beats.BeatError, OSError, UnicodeError, json.JSONDecodeError) as exc:
         print(f"le2-save: {exc}", file=sys.stderr)
         return 2
 

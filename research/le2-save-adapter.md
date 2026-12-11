@@ -57,6 +57,41 @@ Only existing indices may be edited. No insertion, weapon/class reassignment, sq
 
 `roundtrip` validates the entire format/checksum and writes the original bytes unchanged. Its byte identity proves parser coverage and preservation, **not** independent reserialization. `diff` reports semantic field additions/removals/changes and byte identity; byte differences with no semantic changes can still occur when another editor re-encodes strings. Native validation must independently reopen prepared output with Trilogy Save Editor, then load it normally in ME2 and test persistence.
 
+## Rewinding a beat (2026-12-10)
+
+The owner asked (2026-12-10) why ME2's save tool still wasn't as robust as ME1's, after a scene (the Normandy debriefing) could
+only be reached by replaying Freedom's Progress. ME2's tool now has ME1's commands, on one design shared by the games:
+`tools/plot_beats.py` (MIT; ctest `mevr-plot-beats`) holds the rewind format, the plot diff, the plot names and the hand edits;
+each game's tool reads its save and writes it its own way (LE1 in place, LE2 through `prepare`'s recipe).
+
+```text
+python tools/le2-save.py plot SAVE [--bool N] [--int N] [--float N] [--find TEXT]   values with their names
+python tools/le2-save.py diff BEFORE AFTER --rewind-out NEW_BEAT.json               what a beat set (its values before it)
+python tools/le2-save.py write IN NEW_OUT --rewind BEAT.json [--receipt NEW.json]   put back: the beat plays again
+python tools/le2-save.py write IN NEW_OUT [--int N=V] [--bool N=0|1] [--float N=V] [--state NAME=0|1] [--level NAME=0|1]
+                                          [--location X Y Z] [--yaw DEG]
+```
+
+- `write` builds a `prepare` recipe from the save itself (each path's value now as its `expect`, the input's hash), so the
+  strict checks above still hold; `--receipt` keeps the receipt. Outputs are new files.
+- The rewind file is `{"format": "mevr-rewind 1", "game": "LE2", ...}`; ME1's older `mevr-le1-rewind 1` files read as ME1's and
+  are refused on ME2. Names come from Trilogy Save Editor's `me2_raw_plot_db.ron` under `reference/` (numbers only without it).
+- `--state` sets a world streaming state (`streaming_states.N.is_active`) and `--level` a level's loaded and shown flags, by name.
+- Where no save from before the beat exists, the values come from the game data: the scene's level sequence
+  (`tools/conversation-scan ... --sequence <pkg>:Main_Sequence`) and the plot transitions (`--state-events`).
+
+Example, the prologue's debriefing on the Normandy (`norcr0_debriefing_d`): `BioP_ProFre`'s `Non_Mission_Inc` runs transition
+1332 "Choose Debriefing" with parameter 11, which sets plot int 167 (`ME2.Global.Normandy.Debriefing_To_Fire`) to 11, then moves
+the player to `Biop_Nor` at `start_debrief`; `BioD_Nor_117DebriefStart` starts the conversation when it is loaded and visible,
+and transition 1333 clears int 167 at the end. So a Normandy save from after it becomes a before-the-debriefing save:
+
+```text
+python tools/le2-save.py write AutoSave.pcsav %LOCALAPPDATA%\MEVR\beta-fixtures\ME2\normandy-before-debrief.pcsav ^
+    --int 167=11 --state stream_debrief=1 --state stream_debriefStart=1 --level BioD_Nor_117DebriefStart=1
+```
+
+(the arrival `normandy-debrief` in `tools/scene-reach-arrivals.json`, slot 998; `load.ps1 -Fixture normandy-debrief`).
+
 ## Checks performed
 
 `python tests/Le2SaveTests.py`: 13 tests, 12 passing and one optional corpus test skipped when no private corpus is supplied. Coverage includes an independently laid-out synthetic wire fixture, CRC known vector, byte-span isolation, shared plot-word masks, floats/overflow, input hash and before-value enforcement, malformed data, unsupported edits, duplicate keys, CLI receipts, output exclusivity and cleanup after a failed receipt write.
