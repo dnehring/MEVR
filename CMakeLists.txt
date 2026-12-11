@@ -2261,6 +2261,8 @@ if (MEVR_BUILD_TESTS)
         add_test(NAME mevr-le2-save COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/Le2SaveTests.py)
         # The story beats shared by the save tools (tools/plot_beats.py: rewind, plot names, hand edits).
         add_test(NAME mevr-plot-beats COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/PlotBeatsTests.py)
+        # The owner's scene trails replayed through the root lock (tools/scene-trail-replay.py).
+        add_test(NAME mevr-scene-trail-replay COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneTrailReplayTests.py)
         add_test(NAME mevr-le3-save COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/Le3SaveTests.py)
         # The QA combinations (tools/qa-combos, research/88): the sequels' re-encoder, the spec, the save adapters, the check.
         add_test(NAME mevr-qa-combos COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/QaComboTests.py)

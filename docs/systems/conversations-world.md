@@ -805,6 +805,14 @@ code compared) and free to adopt the core:
   request files: `[Debug] requests = 1`, a development build's default) each ended scene's trail is also kept as
   `%LOCALAPPDATA%\MEVR\scene-trails\<yyyymmdd>-<hhmmss>-<mmm>-<scene>.json`, the newest 50; players' machines keep none. The end's log
   line says `kept in the ring as <file> (N absorbed events)`. `tools/pose-census.py calibrate` reads it (the continuity census, below).
+- **A root lock fix checked against the owner's play, no game** (2026-12-10, the owner: "how can you more quickly validate whether
+  your fix is working?"): `python tools/scene-trail-replay.py latest [--scene <name>] | <trail.json>...` replays each stretch where a
+  body was held far off its pawn (`--held-cm` 300) and says how far the drawn body moved in the world beyond the pawn's own moves:
+  `recorded` (what the owner saw), `before` (the anchor fixed in the pawn's frame, the lock before 0a298a31) and `after`
+  (`ik::inertial::KeepAnchorOnTurn` mirrored); a stretch is an `arc` (the bug as played), `held` (a trail from a fixed build) or
+  `moved` (something else: read the trail's events). The Normandy debriefing's trail: Miranda 1281 cm and Jacob 1201 cm as played,
+  both 0 cm after the fix; none of the other 49 trails on the machine held anyone. A change to the lock's rule changes the mirror
+  in the same commit (ctest `mevr-scene-trail-replay`).
 
 ## Stage once: one place per person for the whole conversation (the sequels; lane STAGE1, 2026-11-30)
 
