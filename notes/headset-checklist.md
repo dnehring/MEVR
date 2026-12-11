@@ -1,6 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # What still needs testing in the headset
 
+- [ ] 2026-12-10 **ME2's galaxy map: where it sits and how high** (reports 2026-12-10-203117-LE2; commit 8e48a1da): walk up
+  to the CIC console from different spots and open the map a few times. Expect the map on the projector each time (never metres
+  off), its centre about 14 degrees below your eyes as in ME1, not down at your feet. Too high or too low: `[Galaxy]
+  windowDropDeg` (14; larger is lower, 90 as the game has it). The log's `the window raised N m` line says what it did.
+
 - [ ] 2026-12-09 **Capture hold, in passing** (research/128 section 9; `[Performance] captureHoldM` 100 on ME2 and ME3): no
   session of its own. When ME2's Freedom's Progress ends in the Illusive Man's call, or ME3's prologue walks back past the
   hearing room, the reflective floor looks right from the first frame (no wrong or frozen picture on it). If it ever does,
