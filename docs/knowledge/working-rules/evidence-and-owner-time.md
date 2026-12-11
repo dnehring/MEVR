@@ -43,6 +43,19 @@ oracle that flags the bug, and bring the owner in once, to confirm a fix the ora
   or a burst judged by `tools/eye-pair-check.py`, [research/112](../../../research/112-eye-pair-check.md)), and reasoning
   from what the symptom can and cannot be before picking a lever (culling can hide a mesh but never move it).
 
+# Verify headset stereo before accepting a change to eye submission
+
+**For a change to how the eyes are rendered or submitted, show sustained stereo with a tracked headset while the head is
+still and while it moves. Record wearer acceptance separately from the measurements.**
+
+- The owner called out the missed gate on 2026-12-05 after ME2 Hybrid Stereo flashed flat while they stood still, even
+  though the fake-headset pistol sweep had looked promising. Record the runtime, stereo mode and eye sizes. Use a
+  protected, off-head run to inspect the submitted pairs and check rejection and recovery before asking anyone to wear
+  it. If a rejection follows a clipped render, verify that the recovery preserves stereo depth. Capture the same scene
+  with the head still and moving, and report those results before requesting a wearer verdict on comfort or stability.
+  [AFW recovery gotcha](../gotchas/hybrid-warp-rejection-collapses-stereo.md),
+  [first physical-headset report](../../../research/78-metric-stereo-multiview.md#first-physical-headset-report--2026-12-05).
+
 # During the owner's headset sessions: ask once, and let watchers watch
 
 **Ask for a verdict once, after a show has finished, then wait until the owner speaks. Background watchers may notify

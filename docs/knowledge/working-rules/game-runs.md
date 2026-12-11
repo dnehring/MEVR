@@ -117,6 +117,10 @@ never run it over a slot the owner played under.**
   `tools/replay.ps1 -Inputs` (skill [test-loop](../../../.claude/skills/test-loop/SKILL.md)). Judge a load by the drawn
   world (`tools/game-watch.ps1 -UntilWorld`), never by the console answering
   ([gotcha](../gotchas/console-answers-during-a-stuck-load.md)).
+- For a scripted walking comparison, verify that Shepard's pawn traversed the intended route, including any door
+  interaction, and that the test uses the intended eye height. The owner stopped the 2026-12-04 Citadel DLSS run after
+  seeing apparent camera-only movement, an overly tall viewpoint and a door the script had left closed. A camera sweep
+  can test view motion. Use pawn movement and the completed route to judge gameplay traversal.
 - Pressing Play in Steam by hand (desktop control): on 2026-10-28 the owner asked that an agent press Play itself instead of
   asking them when the scripted launch failed (EA's launcher refused to start the game from inside a job object). Since
   2026-11-03 `tools/launch-game.ps1 -Steam` asks the running Steam for the launch, which is what Play does, and the

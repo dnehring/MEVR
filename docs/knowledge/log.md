@@ -102,3 +102,6 @@
 
 ## 2026-12-11
 * **Update**: [The owner's decisions](owner-decisions/index.md): Hybrid stereo, not One-Draw, on ME2 and ME3 (2026-12-10); the skycab ships our own interior only, with no bundled .NET and no package build on the player's PC (2026-12-10); the skycab grips are a Tripo model of the owner's (2026-12-08). These were only in one agent's private memory; the repository is now where every agent (Claude, Codex, others: AGENTS.md) reads the owner's decisions.
+* **Update**: [The owner's decisions](owner-decisions/index.md) records Miranda's likeness study scope, the Mako and Hammerhead cockpit requirements, the vehicles' seated controls and the opt-in DLSS delivery rule from the earlier sessions.
+* **Update**: [Working rules](working-rules/index.md) records the tracked-headset stereo acceptance gate and how to verify a scripted walking route.
+* **Create**: [Hybrid warp rejection can collapse stereo](gotchas/hybrid-warp-rejection-collapses-stereo.md) and [closed cockpit meshes can still intersect](gotchas/cockpit-mesh-intersections.md), from the 2026-12-05 ME2 headset failure and the Mako cockpit review that ended 2026-11-02.

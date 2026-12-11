@@ -71,6 +71,12 @@ button mapping or control flow goes to the owner as options before it is built o
 
 # Objects in the world
 
+- **Use Mako-style seated controls in the Hammerhead and limit Skycar steering to 90° each way** (November 2026). The
+  owner pointed to Mako V1's seated VRIK and its reuse for the Skycar. Use the seated IK on the tracked driver and align
+  the hands with the physical HOTAS grips. In the Skycar the grips rotate around the fixed hub with steering input.
+  The owner asked for chase-camera defaults on 2026-11-28 while the Hammerhead's manual test was pending, with the Mako
+  explicitly excluded. Confirm driver clearance and full-lock reach in the headset. [T35 vehicle scope](../../trilogy-plan.md#t35-vehicles-the-mako-the-hammerhead-the-atlas-g44),
+  [Skycar chase research](../../le2-skycar-research.md).
 - **ME3's mounted guns are grabbed, not entered** (2026-11-25): the player walks up to an unmanned gun (A never walks Shepard
   to it), closes both hands on its grips, the hands drawn closed on them as on the Mako's controls, and uses it at once; the
   view stays at the player's head; the tracked body never leaves (no driver pose, no enter or exit animation); letting go of

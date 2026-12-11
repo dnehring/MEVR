@@ -1,5 +1,6 @@
 # Rendering and stereo
 
+* [A rejected hybrid warp after a clipped draw can collapse stereo for a frame](hybrid-warp-rejection-collapses-stereo.md) - ME2 flashed flat with the head still on Quest 3 through Virtual Desktop. Check the reason codes and what both eyes receive on a rejected frame (2026-12-05).
 * [Motion blur smears each eye its own way, and keeps coming back](motion-blur-in-stereo.md) - UE3's motion blur takes its velocity from the other eye's view under Halcyon's stereo; bitten 2026-10-07, 2026-10-23, 2026-10-28, 2026-11-02 and 2026-11-06 (back after cinematics), each time under a different report.
 * [BIOEngine.ini's SystemSettings win, the game rewrites them, and a level load re-arms them](system-settings-precedence.md) - DynamicShadows and MotionBlur in GamerSettings.ini are overridden; a loaded level renders with the old values; `scale set` to the stored value changes nothing; a cinematic turns the shadows back on (the shadow keys go again after every return to gameplay); bitten 2026-10-23, 2026-10-28, 2026-11-18.
 * [The engine's dynamic vertex and index rings wrap inside a recorded frame](dynamic-ring-wraps-inside-the-recorded-tail.md) - A DISCARD map inside the recorded tail makes the replay draw from garbage: the strobing right eye.
@@ -83,3 +84,7 @@
 * [Windows.h defines macros that eat ordinary identifiers](windows-h-macros.md) - `SetProp`, `far`, `near`, `min`, `max`... rewrite a name of ours, so one build breaks and another doesn't; bitten three times on 2026-11-04.
 * [MEVR_WITH_HALCYON is ME1's host only](halcyon-host-macros-per-game.md) - The sequels' hosts define `MEVR_WITH_HALCYON_LE2`/`_LE3`; a shared host block under the ME1 guard compiles out of them silently.
 * [A level script waits for a game state the VR mod refuses](script-waits-for-refused-game-state.md) - ME2's cover tutorial polls IsInCover forever while VR refuses the game's cover; census a refused state's checks before shipping the refusal.
+
+# Cockpit assets
+
+* [Closed cockpit meshes can still have intersecting faces and protruding trim](cockpit-mesh-intersections.md) - The Mako cockpit front passed closure and sampled clearance checks, then a triangle-pair audit confirmed crossings. Inspect geometry and the seated view before clearing the repair hold (2026-11-02).

@@ -111,6 +111,12 @@ source before acting. Where the owner was quoted, the words are theirs.
   point to it. Optional packs (textures) are never bundled or downloaded by the mod: the pack's page plus Mass Effect
   Modder's CLI. Pushing and publishing are the owner's. Everything a developer runs by hand for an install must stay
   reproducible by Setup. [installer-and-release.md](../../systems/installer-and-release.md), the skill `release-prep`.
+- **DLSS is an opt-in download in MEVR Setup** (2026-12-05). The owner wanted players to select it per game and install
+  it without compiling or copying DLLs. Keep the ordinary package independent of the DLSS payload and keep NGX support
+  available for developer play builds (`tools/play-latest.ps1 -Dlss`) and releases. Publish the matching shared runtime
+  and per-game renderers through the tagged release workflow. Setup uses the current release's pinned DLSS pre-release
+  and verifies the selected assets. [DLSS Setup](../../dlss-setup.md),
+  [release engineering](../../systems/installer-and-release.md#release-engineering).
 - **MEVR's own loader on all three games** (2026-12-05; ME1 first, ME2 and ME3 the same day after fake-headset runs reached
   gameplay). Why: LEBinkProxy's MinHook snapshots every thread on the PC per hook (about 2 s of stalls at start-up); ours walks
   only the game's threads. A report or install record that still says `loader: lebinkproxy` after this date may be stale:

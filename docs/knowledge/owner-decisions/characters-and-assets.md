@@ -42,6 +42,30 @@ contact sheets at the same pose) before it becomes a default**.
   relax in the retarget, hands placed on the body's surface). What worked is in the motion README, "Arm poses". A posture
   layer was discussed and not built.
 
+# Miranda's likeness study
+
+- **Cover the Lazarus shuttle bay and every Normandy scene with Miranda** (2026-12-04), including optional story and
+  relationship branches. The owner also asked for a private portrait scene with lighting from different angles and a
+  likeness as close as possible to Yvonne Strahovski. Use matched camera and lighting for the original and candidate,
+  and review a spoken line to catch unwanted changes to her expression. The supplied photograph was a review reference.
+  [Research/116, Miranda face texture study](../../../research/116-dlss-super-resolution-and-foveation.md#proposed-me2-miranda-face-texture-study).
+
+# Cockpit assets
+
+- **The Mako concept follows the stock hull** (2026-10-31 to 2026-11-02). Fit the rear to the changing hull contour using
+  the sketches and measured cross-sections. Keep the display surfaces blank for the runtime graphics. The joystick
+  tilts on both axes and twists, and the throttle slides. Check the fitted borders and display UVs against the visible
+  surface. [Mako cockpit system](../../systems/mako.md), [cockpit mesh gotcha](../gotchas/cockpit-mesh-intersections.md).
+- **Lower glass and recessed rear benches on the +20% Mako Hollow Nose concept** (2026-11-07). The owner's "bottom glass
+  section" is the hollow lower nose shell, including its underside and sidewalls. Follow the stock lower-panel boundary.
+  The upper canopy has its own design, which was left open. The supplied rear bench casing is a structural insert. Follow
+  and cover the side-shell contour with its curved window-side edge and recess the seat into the casing. Intentional
+  overlap through the hull at the back of the casing is acceptable. Keep the supplied proportions wherever it fits as a
+  rigid piece and mirror port exactly to starboard.
+- **Keep the Hammerhead's original recessed roof** (November 2026). The owner asked for a display startup like the Mako
+  V2 scope zoom and then asked to restore the roof. The sweep starts under the bezel with the roof and side ribs fixed.
+  [T35 vehicle scope](../../trilogy-plan.md#t35-vehicles-the-mako-the-hammerhead-the-atlas-g44).
+
 # What may ship
 
 - **The skycab's steering grips (and hub) are a model the owner generated with Tripo** (2026-12-06, corrected 2026-12-08:
