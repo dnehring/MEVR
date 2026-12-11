@@ -170,7 +170,7 @@ def test_runs_and_classes():
     check(pc.pose_class(5.0) is None and pc.pose_class(20.0) == 'blend' and pc.pose_class(100.0) == 'root-lock'
           and pc.pose_class(400.0) == 'as-is', 'what the layer does with a pop, by its size')
     check(pc.facing_class(5.0) == 'kept' and pc.facing_class(12.0) == 'eased' and pc.facing_class(40.0) == 'jump', 'and with a facing')
-    check(near(pc.blend_seconds(10.0), 0.4) and near(pc.blend_seconds(1000.0), 2.0) and near(pc.blend_seconds(250.0), 1.74, 0.01),
+    check(near(pc.blend_seconds(10.0), 0.4) and near(pc.blend_seconds(1000.0), 5.0) and near(pc.blend_seconds(250.0), 3.11, 0.01),
           'the blend time stretched to the glide limit')
     check(pc.scene_key('pkg_D.procer_vixen_intro_d_dlg') == 'procer_vixen_intro_d', 'the scene key')
 
@@ -248,8 +248,8 @@ def test_after_layer():
     sim = [(TICK * i, (0.0, 0.0, 100.0)) for i in range(1, 4)] + [(TICK * i, (0.0, 0.0, 250.0)) for i in range(4, 80)]
     events, _ = pc.after_layer((0.0, 0.0, 100.0), sim, TICK)
     blend = [e for e in events if e['kind'] == 'blend']
-    check(blend and near(blend[0]['blendS'], 1.04, 0.02) and not [e for e in events if e['kind'] == 'jump'],
-          f'a 1.5 m gap blends over 1.74 x 150 / 250 s and never moves faster than a body ({events})')
+    check(blend and near(blend[0]['blendS'], 1.86, 0.02) and not [e for e in events if e['kind'] == 'jump'],
+          f'a 1.5 m gap blends over 1.74 x 150 / 140 s and never moves faster than a body ({events})')
     # The root lock off (a mesh without a "pelvis"): a 4 m horizontal jump is the blend's to refuse: as is.
     sim = [(TICK * i, (0.0, 0.0, 100.0)) for i in range(1, 4)] + [(TICK * i, (400.0, 0.0, 100.0)) for i in range(4, 8)]
     check([e['kind'] for e in pc.after_layer((0.0, 0.0, 100.0), sim, TICK, lock=False)[0]] == ['as-is'], 'without the lock, as is')

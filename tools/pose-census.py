@@ -31,7 +31,7 @@ The model (calibrated in research/103 against lane POSE1's measured jumps, every
   - A facing pop: a BioEvtSysTrackSetFacing key that applies an orientation: on the same stage node, the change of fOrientation
     (degrees); onto another node, a re-stage (the place withheld in the world; its turn is the nodes' own, not in these facts).
 Each pop is sorted by what lane POSE1's layer does with it (its defaults): under 8 cm no jump; 8-30 cm blended (worldPoseBlendS
-0.4 s, stretched to worldPoseGlideMS 2.5 m/s); 30 cm-3 m the root lock (worldPoseRootLockM: the body held where it stood, the
+0.4 s, stretched to worldPoseGlideMS 1.4 m/s); 30 cm-3 m the root lock (worldPoseRootLockM: the body held where it stood, the
 walk-in played in place); over 3 m drawn as the game draws it (no blend: a visible teleport); a facing under worldTurnKeepDeg
 10 kept as drawn, else eased at 60 deg/s or carried out out of the player's sight.
 Tests: tests/PoseCensusTests.py (ctest mevr-pose-census).
@@ -64,10 +64,10 @@ JUMP_SPEED_CMS = 300.0
 TURN_DEG = 15.0              # ... a yaw past max(15 deg, 240 deg/s x the tick)
 TURN_SPEED_DEGS = 240.0
 ROOT_LOCK_CM = 30.0          # worldPoseRootLockM
-GLIDE_CMS = 250.0            # worldPoseGlideMS
+GLIDE_CMS = 140.0            # worldPoseGlideMS (a walking pace since 2026-12-10)
 MAX_GAP_CM = 300.0           # ik::inertial::Settings::maxGapUnits: drawn as is
 KEEP_DEG = 10.0              # worldTurnKeepDeg
-BLEND_S, MAX_BLEND_S = 0.4, 2.0
+BLEND_S, MAX_BLEND_S = 0.4, 5.0  # (worldPoseBlendS; Inertial.hpp maxBlendS since 2026-12-10)
 CLASSES = ('blend', 'root-lock', 'as-is')
 FACING_CLASSES = ('kept', 'eased', 'jump')
 

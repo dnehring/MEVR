@@ -65,7 +65,7 @@ void ReadContinuity(ini::File const& file) {
     c.poseBlend = number("worldPoseBlend", 1.0, 0.0, 1.0) != 0.0;
     c.blend.blendS = number("worldPoseBlendS", 0.4, 0.05, 2.0);
     c.blend.speedUnitsPerS = number("worldPoseSpeedMS", 4.0, 0.5, 20.0) * 100.0;
-    c.blend.glideUnitsPerS = number("worldPoseGlideMS", 2.5, 0.5, 20.0) * 100.0;
+    c.blend.glideUnitsPerS = number("worldPoseGlideMS", 1.4, 0.5, 20.0) * 100.0;  // a walking pace (2026-12-10)
     c.blend.method = text("worldPoseBlendKind") == "dead" ? ik::inertial::Method::Dead : ik::inertial::Method::Inertial;
     c.rootLock.on = number("worldPoseRootLock", 1.0, 0.0, 1.0) != 0.0;
     c.rootLock.jumpUnits = number("worldPoseRootLockM", 0.3, 0.05, 5.0) * 100.0;

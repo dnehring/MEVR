@@ -44,8 +44,10 @@ struct Settings {
     double maxTurnVelocityDegPerS = 180.0;
     // A big pop takes longer than blendS: the blend's time is stretched so no bone glides faster than this (the inertial offset's
     // fastest is about 1.74 x0 / T, dead blending's 1.5 x0 / T): the property "no drawn part faster than a body", by construction.
-    double glideUnitsPerS = 250.0;
-    double maxBlendS = 2.0;          // ... but never longer than this
+    // A walking pace, not a run (the owner, 2026-12-10, the Normandy's debriefing: Jacob and Miranda "move just way too fast ... it
+    // shouldn't just be based upon how much time is left to resolve it": 2.5 m/s capped at 2 s took a 3.26 m gap at 2.8 m/s).
+    double glideUnitsPerS = 140.0;
+    double maxBlendS = 5.0;          // ... but never longer than this (a gap past maxGapUnits isn't blended at all)
     // A gap wider than this between the pose drawn and the game's new one is no body's motion (a ragdoll, a broken machine's parts,
     // a teleport of the mesh: the catwalk's sabotaged mech jumped 65 m): the game's pose is taken as it is, no blend.
     double maxGapUnits = 300.0;

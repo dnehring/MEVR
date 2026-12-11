@@ -76,7 +76,7 @@ void ReadContinuitySettings() {
     c.poseBlend = number(L"worldPoseBlend", 1.0, 0.0, 1.0) != 0.0;
     c.blend.blendS = number(L"worldPoseBlendS", 0.4, 0.05, 2.0);
     c.blend.speedUnitsPerS = number(L"worldPoseSpeedMS", 4.0, 0.5, 20.0) * 100.0;
-    c.blend.glideUnitsPerS = number(L"worldPoseGlideMS", 2.5, 0.5, 20.0) * 100.0;
+    c.blend.glideUnitsPerS = number(L"worldPoseGlideMS", 1.4, 0.5, 20.0) * 100.0;  // a walking pace (2026-12-10)
     c.rootLock.on = number(L"worldPoseRootLock", 1.0, 0.0, 1.0) != 0.0;
     c.rootLock.jumpUnits = number(L"worldPoseRootLockM", 0.3, 0.05, 5.0) * 100.0;
     {

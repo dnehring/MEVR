@@ -748,8 +748,8 @@ code compared) and free to adopt the core:
   over `worldPoseBlendS` (0.4 s), the drawn motion's velocity carried in; between pops the game's pose is drawn untouched (the
   gestures, the look-at chain). The face's bones (everything below the head bone) keep the animation's own local transforms on the
   blended head, so the lip sync never lags. The helper bones (the IK targets `LHIK`/`RHIK`, the IK poles `*-Swivel`, `God`, `Camera`)
-  are left out of the pop test. A big pop's blend is stretched so no bone glides faster than `worldPoseGlideMS` (2.5 m/s), at most
-  2 s; a gap wider than 3 m is no body's motion (a broken machine's parts, a teleport: the catwalk's sabotaged mech jumped 65 m) and
+  are left out of the pop test. A big pop's blend is stretched so no bone glides faster than `worldPoseGlideMS` (1.4 m/s, a walking pace since the owner's
+  report of 2026-12-10; 2.5 m/s capped at 2 s before, which took a 3.26 m gap at 2.8 m/s), at most 5 s; a gap wider than 3 m is no body's motion (a broken machine's parts, a teleport: the catwalk's sabotaged mech jumped 65 m) and
   is taken as the game draws it. **The root lock** (`worldPoseRootLock` 1, `worldPoseRootLockM` 0.3; `mevr convo rootlock
   on|off|auto`): a pelvis that jumps more than 0.3 m in one pose (a line's animation starting the body metres off its pawn, the
   stage having expected the pawn on another mark) is drawn where it stood, the whole pose shifted back, until the animation's pelvis

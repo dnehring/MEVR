@@ -226,6 +226,7 @@ void TestDeadBlend() {
     in::Settings set;
     set.method = in::Method::Dead;
     set.blendS = 0.4;
+    set.glideUnitsPerS = 250.0;  // (this pop's 0.4 s unstretched: the method's own behaviour)
     double const dt = 1.0 / 90.0;
     for (int f = 0; f < 10; ++f) {
         body.local[1].translation.y = 100.0 * dt * f;  // moving at 100 units/s
@@ -270,7 +271,7 @@ void TestGlideAndRootLock() {
         }
         body.local[1].translation.x = -240.0;
         double last = 0.0, fastest = 0.0, chosen = 0.0;
-        for (int f = 0; f < 400; ++f) {
+        for (int f = 0; f < 700; ++f) {
             std::vector<Transform> p = body.Component();
             in::Step const st = in::Advance(s, p, body.parents, body.blended, dt, set);
             if (st.popped) chosen = st.blendS;
