@@ -169,6 +169,8 @@ of its finest centre detail once resampled to the display. The two launches' sce
 bound. Each eye still has 1.57 render columns per display column. Owner's verdict in the headset: open
 (`notes/headset-checklist.md`).
 
+### Open on mode 5
+
 - **The black wedge.** This artifact predates AFW: it shows in ME2's right eye while the head turns, in mode 0 too.
   - A turning A/B with heldVisibility 2 and 0 showed it under both values, so today's default did not cause it.
   - In the debug view it sat in the native near layer, within 1.25 m, when the right eye was the clipped pass. It was black in the right eye's full render at index 0 when the right eye was the full eye.
@@ -362,6 +364,13 @@ bound. Each eye still has 1.57 render columns per display column. Owner's verdic
     owner's next DLSS session.
 - **Lights' flares.** Gone under mode 5 at Freedom's Progress, with DLSS ("AFW with DLSS" below); likely the alternating view state's occlusion queries **[verify]**.
 - **The menu: fixed the same evening.** **Display → Experimental Hybrid Stereo** writes mode 5 now (it wrote 4), and reads 4 as on.
+- **The owner's three PS VR2 findings (2026-12-10, build 9608ec8b, Hybrid on).**
+  - (1) Texture tiles for a single frame in the upper view, against tall buildings: open, no fixture yet.
+  - (2) A biotic's glow lit the other hand: fixed, f51d0e56 ("The effects' depth under the hybrid" below). The warped eye's
+    floor light is still weaker than the full eye's (its depth is the near render's only): open.
+  - (3) fpsVR's CPU spikes and the jitter with our menu open: fixed, b42ed507 ("The hybrid under our menu" below).
+  - Both fixes are host code shared with ME3 (`plugin/DepthLayer`, `plugin/Seams`, `plugin/AlternateEyeController`), and
+    measured on ME2 only. ME2 runs b42ed507 since 2026-12-10 14:42; ME3's install (310213ad) predates both.
 
 ### ME1 and ME3, and the "version 4 beta"
 

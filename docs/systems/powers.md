@@ -395,7 +395,9 @@ but three; and the blast landing a moment after the dash, not as it lands.
   `[Vfx] dash = 1` by default since 2026-12-03 (the owner: "turn it on by default"), `mevr vfx feed on|off` live). `mevr vfx dash <m> [at <game s> [holdS]]
   [stay]` tests it without the power (the pawn moved to B at TeleportDelay unless held or `stay`); `[Vfx] on`, `bloom`, `distortUv`,
   `roomLight`. The eyes' depth comes from the depth layer's capture, which runs capture-only for the VFX where the layer is off (the
-  taps copy only while a dash is fresh; hooked at attach only with `[Vfx] dash = 1` or `[Stereo] submitDepth = 1`; not on ME1). The landing is a partial burst at the game's ImpactDelay on the
+  taps copy only while a dash is fresh; hooked at attach only with `[Vfx] dash = 1` or `[Stereo] submitDepth = 1`; not on ME1). Under Hybrid stereo each eye reads its own render's depth (`alternate_eye::
+  eyeDepthPasses`, research/78 "The effects' depth under the hybrid"). Before f51d0e56 the warped eye read the other eye's,
+  which lit the off hand and put hand-shaped light on the floor. The landing is a partial burst at the game's ImpactDelay on the
   target's near side; a body of light in a charge pose lunges ahead of the player with echoes along the path (`Settings::
   projection`; research/86 9.9). **The player dashes** (the owner's choice, 2026-11-23, one behaviour, no setting; research/86
   9.11): the view sweeps from A to B over the last 0.18 s before the game's teleport (`vfx::move`: the host's hold through the

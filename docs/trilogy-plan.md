@@ -325,6 +325,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   10](../research/78-afw-trilogy-feasibility.md#10-as-built-on-me3-2026-12-10)); the menu's Hybrid row shows on ME3, off by
   default. ME1's stays a plan (section 8.2). First run (section 10.1, fake PS VR2, Firebase Dagger): 98.6% of frames warped;
   missed frames 13.6% with it off, none with it on; render work 7.41 to 5.73 ms. Left: the owner's headset.
+- **The owner's PS VR2 findings on ME2's Hybrid (2026-12-10, research/78 "Open on mode 5"):** the effects' depth per eye
+  (f51d0e56) and the Hybrid kept under our menu (b42ed507, fpsVR's spikes) are fixed in shared host code, so ME3 has them
+  too, but they are measured on ME2 only. The one-frame texture tiles against tall buildings are open.
 - **Closes when:** an A/B under a replayed head at one heavy fixture per game (`tools/measure-levers.ps1`) shows each
   lever's cost and a correct second eye (`tools/eye-diff.ps1`).
 - **Waits for:** T07 to measure; R2 and R3 for the addresses. **Who:** R2 and R3 (addresses), PL (the shared module and

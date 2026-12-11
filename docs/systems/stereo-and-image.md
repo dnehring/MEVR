@@ -140,6 +140,14 @@ from this frame's render instead of that eye's last frame, which ghosted and let
 ([research/78 "The hybrid's outer band"](../../research/78-metric-stereo-multiview.md#the-hybrids-outer-band)).
 [Physical-headset report](../../research/78-metric-stereo-multiview.md#first-physical-headset-report--2026-12-05)
 
+**Menus and effects under Hybrid (2026-12-10).** The game's own menus stand the Hybrid down (both eyes render in full). Our
+menu does not, since b42ed507: it is a quad over a world still drawn in stereo. The depth layer's capture-only path ignores our
+menu's `menuOpen` while `alternateFrameWarp` is on. Before that fix, opening our menu cost the owner's PS VR2 its frame
+([research/78 "The hybrid under our menu"](../../research/78-metric-stereo-multiview.md#the-hybrid-under-our-menu--2026-12-10)).
+Each eye's power VFX read the depth of that eye's own render, through `alternate_eye::eyeDepthPasses`, set from each frame's
+full eye. The warped eye's depth is the near render's only, so its room light on the floor is weaker
+([research/78 "The effects' depth under the hybrid"](../../research/78-metric-stereo-multiview.md#the-effects-depth-under-the-hybrid--2026-12-10)).
+
 **ME3 (2026-12-10):** the same Hybrid, off by default (`[Stereo.LE3] alternateFrameWarp = 0`, the same menu row). The
 controller is one host module for both sequels, `plugin/AlternateEyeController` (moved out of ME2's renderer); ME3's renderer
 has ME2's seams: the draw request in its `DrawDetour` (on foot only: game mode 0, no first-person conversation, no 3D screen),

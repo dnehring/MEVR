@@ -1249,9 +1249,10 @@ turning; snapshots and probes), never worn.
   (research/78 "Broken on Quest 3 through Virtual Desktop"); Hybrid set back to off. Recheck there only after its fix.
 - [ ] Hybrid on Virtual Desktop (the line above) can be rechecked now: its broken session had the same 2688x2880 UI draw that the
   foreign-context gate ended (checked by the owner with DLAA and without DLSS, 2026-12-08 23:05-23:15; research/78 "It held").
-- [ ] 2026-12-10, the owner on the PS VR2 through SteamVR (build 9608ec8b, Hybrid on), three findings, none yet reproduced by
-  script: (1) in the upper part of the view, against tall buildings, patches of texture (tiles) appear for a single frame;
-  (2) a biotic's glow lights the off hand too, where no glow is; (3) our menu's performance readout shows bad CPU spikes.
+- [ ] 2026-12-10, the owner on the PS VR2 through SteamVR (build 9608ec8b, Hybrid on), three findings: (1) in the
+  upper part of the view, against tall buildings, patches of texture (tiles) appear for a single frame (open, not yet
+  reproduced); (2) a biotic's glow lights the off hand too, where no glow is; (3) fpsVR shows bad CPU spikes, and the view
+  felt jittery with our menu open. ME2 runs b42ed507 since 2026-12-10 14:42, with the fixes for (2) and (3).
   Each needs a fixture and a measure on the fake headset before a fix (research/78 "Open on mode 5"). Otherwise the owner
   asked for Hybrid on ME3. (2) reproduced and fixed on 2026-12-10 (research/78 "The effects' depth under the hybrid": each
   eye's power VFX read the other eye's depth on alternate frames, which put ghost hand-shaped light on the floor). Recheck:
@@ -1262,7 +1263,7 @@ turning; snapshots and probes), never worn.
 - [ ] Hybrid on ME3 (2026-12-10, research/78-afw-trilogy-feasibility section 10; off by default, our menu's Experimental Hybrid
   Stereo row > Hybrid, then a restart): on foot in a fight (Firebase Dagger) and on the Citadel, turn and walk. Does it look like ME2's Hybrid, with no eye
   that swims, no far detail missing from one eye, and the gun and hands in both? Does it stand down cleanly into a conversation,
-  the 3D screen and the menu? The same three findings as ME2's line above, if they show here too.
+  the 3D screen and the game's own menus, and keep warping under our menu (b42ed507 on; ME3's install 310213ad predates it)? The same three findings as ME2's line above, if they show here too.
 - [ ] DLSS on ME3 (2026-12-10, research/78-afw-trilogy-feasibility section 10.2): until main 9de3b27b, `dlssSr=1` with no
   saved DLSS size fell back to plain eye copies at ME3's 3072x2216 (no DLSS at all; the installed 39501f28 still does). With
   9de3b27b installed: LE3MEVR.log says `stereo DLSS: mode 1 3072x2216 to 3072x2216 per eye`. Is the picture sharp and
