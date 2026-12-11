@@ -49,6 +49,88 @@ bool WalkOverrideOn() {
 
 constexpr double kWalkPushed = 0.3;  // a push the player means (ME1's stickUsed)
 
+// The legs walk while the stick walks him (ME1's MovePlayer, ported 2026-12-10 after the owner's report: "his legs are static and
+// my movement is just jittery"): each walked step writes the pawn's velocity (the walk's legs: the animation tree reads it, and so
+// does the body follower's LegsFollow), zero again once he stops; on ME2 and ME3 Shepard leaves the conversation's gesture mode for
+// the walk (BioPawn.m_bInGestures: the tree's top action node plays the gestures instead of the posture branch, where locomotion
+// lives; the squad's walks do the same, game/AiWalk), back 0.5 s after he stopped or when the scene ends; and the legs stand by leg
+// IK from the walk's own smoothed speed, eased over a quarter of a second (ME1's TrackViewSpeed and cw::StepLegsStand), not from
+// the stick's tilt (the stick pushed against the boundary walked nowhere and dropped the standing legs at once).
+ue3::FieldRef gWalkLegsVelocity{"Engine.Actor", "Velocity", ue3::kEveryGame};
+ue3::FieldRef gWalkLegsGestures{"SFXGame.BioPawn", "m_bInGestures", ue3::kEveryGame};
+struct WalkLegs {
+    ue3::Object* pawn = nullptr;   // the pawn whose velocity and gesture mode the walk wrote
+    bool moving = false;           // its velocity written this walk
+    bool gesturesLeft = false;     // it left the gesture mode for the walk
+    std::uint64_t stoppedMs = 0;   // when the walk last stopped
+    double speedUps = 0.0;         // the walk's speed over the floor, smoothed over a tenth of a second
+    double stand = 1.0;            // how far the legs stand by leg IK (BodyAway's legsStand)
+    unsigned walks = 0, gestureExits = 0;
+    bool logged = false;
+};
+WalkLegs gWalkLegs;
+
+void WalkLegsStep(ue3::Object* pawn, double movedX, double movedY, double dt, bool seated) {
+    double const speed = dt > 0.0 ? std::hypot(movedX, movedY) / dt : 0.0;
+    gWalkLegs.speedUps += (speed - gWalkLegs.speedUps) * std::min(1.0, dt * 10.0);
+    double const wanted = cw::LegsStandWanted({.viewAway = true, .seated = seated, .viewSpeedUps = gWalkLegs.speedUps});
+    gWalkLegs.stand = cw::StepLegsStand(gWalkLegs.stand, wanted, dt);
+    bool const alive = pawn != nullptr && ue3::runtime::IsAlive(pawn);
+    std::uint64_t const now = GetTickCount64();
+    if (alive && speed > 1.0) {
+        if (ue3::Vector* const v = gWalkLegsVelocity.In<ue3::Vector>(pawn)) {
+            *v = ue3::Vector{static_cast<float>(movedX / dt), static_cast<float>(movedY / dt), 0.0f};
+            write_journal::Wrote("SequelWalk.legsVelocity", v, sizeof(*v));
+            if (!gWalkLegs.moving) ++gWalkLegs.walks;
+            gWalkLegs.moving = true;
+            gWalkLegs.pawn = pawn;
+        }
+        if (gWalkLegsGestures.ReadBool(pawn).value_or(false) && gWalkLegsGestures.WriteBool(pawn, false)) {
+            gWalkLegs.gesturesLeft = true;
+            ++gWalkLegs.gestureExits;
+        }
+        if (!gWalkLegs.logged) {
+            gWalkLegs.logged = true;
+            log::Info("conversation world: walk: the legs walk (the pawn's velocity {:.0f} u/s{})", speed,
+                gWalkLegs.gesturesLeft ? "; Shepard left the conversation's gesture mode for the walk" : "");
+        }
+        gWalkLegs.stoppedMs = 0;
+        return;
+    }
+    if (gWalkLegs.moving) {
+        if (alive) {
+            if (ue3::Vector* const v = gWalkLegsVelocity.In<ue3::Vector>(pawn)) {
+                *v = ue3::Vector{};
+                write_journal::Wrote("SequelWalk.legsVelocity", v, sizeof(*v));
+            }
+        }
+        gWalkLegs.moving = false;
+        gWalkLegs.stoppedMs = now;
+    }
+    if (gWalkLegs.gesturesLeft && gWalkLegs.stoppedMs != 0 && now - gWalkLegs.stoppedMs >= 500) {
+        if (alive) gWalkLegsGestures.WriteBool(pawn, true);
+        gWalkLegs.gesturesLeft = false;
+    }
+}
+
+// The scene ended: the velocity zero and the gesture mode back; the legs stand again from the next scene.
+void WalkLegsEnd() {
+    ue3::Object* const pawn = gWalkLegs.pawn;
+    bool const alive = pawn != nullptr && ue3::runtime::IsAlive(pawn);
+    if (alive && gWalkLegs.moving) {
+        if (ue3::Vector* const v = gWalkLegsVelocity.In<ue3::Vector>(pawn)) {
+            *v = ue3::Vector{};
+            write_journal::Wrote("SequelWalk.legsVelocity", v, sizeof(*v));
+        }
+    }
+    if (alive && gWalkLegs.gesturesLeft) gWalkLegsGestures.WriteBool(pawn, true);
+    if (gWalkLegs.walks > 0) {
+        log::Info("conversation world: walk: the legs walked {} times; Shepard left the gesture mode {} times", gWalkLegs.walks,
+            gWalkLegs.gestureExits);
+    }
+    gWalkLegs = {};
+}
+
 // The game's trigger setting (worldMoveTriggers) and the mode the walk runs under (`mevr convo walktriggers` over it).
 int WalkTriggerSetting() {
     return gSettings.moveTriggers ? gSettings.moveTriggerMode : 0;
@@ -137,7 +219,7 @@ std::string WalkWho(char const* what, std::uint32_t serial) {
 }
 
 // A conversation held in the world: the stick walks the pin (Shepard's pawn, put there each camera update).
-void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::controllers::State const& pads, double yawDeg, double dt) {
+void WalkConversationStep(ue3::Object* controller, ue3::Object* pawn, vr::controllers::State const& pads, double yawDeg, double dt) {
     WalkStats& w = gC.walk;
     w.heldS += dt;
     bool const wheelUp = WheelUp(controller);
@@ -228,6 +310,13 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
         return;
     }
     gC.pin = next;
+}
+
+void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::controllers::State const& pads, double yawDeg, double dt) {
+    ue3::Vector const before = gC.pin;
+    WalkConversationStep(controller, pawn, pads, yawDeg, dt);
+    WalkLegsStep(pawn, static_cast<double>(gC.pin.x) - before.x, static_cast<double>(gC.pin.y) - before.y, dt,
+        gC.on && SeatStick(gC.seat, gC.seatPlace));
 }
 
 // The view's place off the pin under `mevr convo walkpin hold` (zero by the rule): SequelConversationWorld adds it to the held place

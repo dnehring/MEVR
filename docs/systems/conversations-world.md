@@ -561,6 +561,23 @@ within `worldDipWithinM` (8 m; `cw::NearestChange`). **Since 2026-11-13 in every
 so arm IK keeps the view's frame (it fell to its third person at the council hearing's opening and the body stayed at the mark
 for the whole scene); what places the player by Shepard's head reads his animated head (`MarkHeadOf`,
 `arm_ik::AnimatedHeadComponent`), never the one our body follower slid; a stick pushed through a cut walks only once let go.
+**On the sequels the legs walk as ME1's** (the owner's report of 2026-12-10, "his legs are static and my movement is just
+jittery"; `SequelWalk.inc` `WalkLegsStep`): each walked step writes the pawn's `Actor.Velocity` (zero once he stops), Shepard
+leaves the conversation's gesture mode for the walk (`BioPawn.m_bInGestures`, as the squad's walks do; back 0.5 s after he stops
+and at the scene's end), and the legs stand by leg IK from the walk's smoothed speed eased over 0.25 s (`cw::LegsStandWanted`,
+`cw::StepLegsStand`), not from the stick's tilt. Log `conversation world: walk: the legs walk ...` and, at the end, `the legs
+walked N times`. A moment's stick walks the view alone and keeps the stick rule.
+**No walk-in past the guard's trigger** (the owner's report of 2026-12-10, Veetor's scene at Freedom's Progress: "a line on the
+ground, so I can't enter into the building"): a scene's place for Shepard whose straight way crosses a trigger edge the walk guard
+stops at (`conversation_walk::GuardedEdgeOnWay`, `cw::OpeningFacts::wayGuarded`) is no walk-in: the player goes there as the stage
+put Shepard (log `the way to the scene's place crosses a trigger's edge the walk guard stops at (<trigger>): no walk-in there`).
+**Walls hide people** (same report; Tali never drawn): out of the player's sight (`SequelContinuity.inc` `OutOfSight`) is outside
+the view cone or behind the level's geometry (FastTrace from the drawn eyes), and a stage-once real move past a wall or a closed
+door is never walked by the AI: it waits until out of sight, then is put there.
+**A video in a conversation held in the world is a screen in the room** (same report: the Collector footage on Veetor's monitor
+went to the flat movie view, and Tali's lines after it with it): ME2's renderer (`me2_xr.cpp`, `[MEVR]`) takes a decoding Bink in
+game mode 5 for a fullscreen movie only when the conversation isn't the mod's in the world (`MevrSeams::ConversationInWorld`); a
+fullscreen movie leaves the conversation mode (game mode 8).
 **The audit set replays tracked hands** (its `hands`, `make-walk-recording.py --plan`): without controllers the fake headset
 never runs arm IK; `eyes-off-body` and a 0.3 m gap are never excused by its baseline (`scene_audit.ABSOLUTE`).
 **A scene the script shows only under its black screen is shown as the walk to it begins** (`cw::ShownEarlyFor`, a table of

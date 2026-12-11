@@ -439,6 +439,10 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   docs/systems/conversations-world.md "The director's placement is kept"): Wilson is at the door from the start and stays there
   (no teleport, no walk up), Jacob with you as before, and Miranda's shot hits Wilson where he stands (he falls there). Seen on
   the fake headset in the scene check (2 plays and the baseline's); is the scene's composition right from where you stand, and is Wilson's door place close enough to the door?
+- [ ] 2026-12-10 ME2, Veetor at Freedom's Progress and walking in scenes (session: First person dialogue fine-tuning; docs/systems/
+  conversations-world.md "On the sequels the legs walk as ME1's"): you reach the building with everyone (no line on the ground), the
+  Collector footage plays on Veetor's monitor in the room, Tali stands with the group after it and her lines stay first person;
+  in any conversation, do Shepard's legs walk with the stick and stand again when you stop, without jitter? Needs a host redeploy.
 - [ ] 2026-12-06 ME2/ME3, far squadmates walk in while talking (off by default: `mevr convo squad talkwalk on`; docs/systems/
   conversations-world.md "Far squadmates walk in while talking"): Jacob's intro on Lazarus from far away; does he walking toward
   you while his lines play read as natural (no hand gestures during the walk: the game's tree can't), is 1.8 m the right place to

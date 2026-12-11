@@ -321,6 +321,7 @@ bool TrackMovedLately(void const* actor, std::uint64_t withinMs) {
 // audit (lane RULES1). One measure for the three games since lane WALK2 (core/vr/WalkGuard).
 using WalkStats = cw::WalkStats;
 std::string WalkSummary(WalkStats const& w, char const* what, std::uint32_t serial);  // (SequelWalk.inc)
+void WalkLegsEnd();  // (SequelWalk.inc: the walk's velocity zero and the gesture mode back at the scene's end)
 std::string LooksJson(std::uint32_t serial);  // the live audit's looks meant for the player (below)
 
 struct Conversation {
@@ -1646,6 +1647,7 @@ void End(conversation_world::Link const& link, char const* why) {
             "conversation", gC.serial);
     }
     ShowTestHidden();
+    WalkLegsEnd();
     CircleEnd(why);
     scene_waits::Forget();
     gDrawnEyes.reset();
@@ -4580,7 +4582,10 @@ conversation_world::BodyAwayState BodyAway() {
     // The legs stand under the player by leg IK (ME1's worldLegs = stand, cw::LegsStandWanted; research/76 Phase 1 item 2: since the
     // owner's rule the sequels' arm IK applies it too): not while the stick walks (the walk's legs) nor seated (the seat's).
     bool const seated = (gC.on && SeatStick(gC.seat, gC.seatPlace)) || (moment && SeatHolding(gM.seat, gM.seatPlace));
-    away.legsStand = cw::LegsStandWanted({.viewAway = true, .seated = seated, .walking = walking});
+    // A conversation: from the walk's own smoothed speed, eased (ME1's TrackViewSpeed; SequelWalk.inc's WalkLegsStep); a moment, whose
+    // stick walks the view alone, by the stick.
+    away.legsStand = moment ? cw::LegsStandWanted({.viewAway = true, .seated = seated, .walking = walking})
+                            : (seated ? 0.0 : gWalkLegs.stand);
     // A seat is a place (research/76 section 11): the seat's frame under the player's upper body, from the cut down to the cut up.
     if (!gSeatFollow) {
         cw::SeatPlaceState const& sp = moment ? gM.seatPlace : gC.seatPlace;
