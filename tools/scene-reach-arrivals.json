@@ -8,7 +8,7 @@
   {"id": "lazarus-100", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\lazarus-90-shuttle-bay.pcsav", "state": 100, "career": "John_32_Vanguard_261126_4c6fa39", "slot": 991}, "loadArgs": ["-AutosaveAtLoad", "-WheelPick", "-1"]},
   {"id": "lazarus-120", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\lazarus-120-minuteman-station.pcsav", "career": "John_32_Vanguard_261126_4c6fa39", "slot": 996}},
   {"id": "freedom-veetor", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\freedoms-progress-before-veetor.pcsav", "career": "VR_31_Soldier_141126_336072f", "slot": 997}},
-  {"id": "normandy-debrief", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\normandy-before-debrief.pcsav", "career": "John_32_Vanguard_261126_4c6fa39", "slot": 998}},
+  {"id": "normandy-debrief", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\normandy-before-debrief-cic.pcsav", "career": "John_32_Vanguard_261126_4c6fa39", "slot": 998}},
   {"id": "open-late", "save": "John_12_Soldier_190924_4ee650d\\Save_0036.pcsav", "open": true}
  ],
  "LE3": [
