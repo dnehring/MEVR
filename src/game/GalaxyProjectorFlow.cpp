@@ -278,9 +278,21 @@ struct Disc {
     float centre[3] = {};
     float normal[3] = {};
     float radiusM = 0.0f;
+    float liftM = 0.0f;  // the window raised over it to [Galaxy] windowDropDeg below the head (vr::galaxy_map::SequelDiscLiftM)
     ue3::Vector centreUU{};
     float radiusUU = 0.0f;
     std::uint32_t sessions = 0, recenters = 0;
+};
+
+// The projector in the world, found by a search of every object (every 2 s on foot); mapped into the room's tracking space
+// every tick on foot (MapDisc), so the map opens where the projector is from where the player stands at that moment. Mapped
+// only every 2 s, the disc lagged the walk up to the console: the owner's first opening on 2026-12-10 put the window 5.6 m
+// ahead (where the disc was a second before, from the deck below) while Shepard stood 2.2 m from the projector.
+struct WorldDisc {
+    bool valid = false;
+    std::array<double, 3> centre{};
+    std::array<double, 3> normal{};
+    double radiusUU = 0.0;
 };
 
 enum class Bridge { None, Opening, Closing };
@@ -325,6 +337,8 @@ RenderHold render;
 MapPov mapPov;
 StereoWindow window;
 Disc disc;
+WorldDisc projector;
+float loggedLiftM = -1.0f;
 bool handlerOn = false;
 bool off = false;           // `mevr galaxy capture off`
 bool postProcess = false;   // the captures without a post-process chain (ME3: any chain left them black; ME2 the same default)
@@ -513,6 +527,7 @@ void ObserveRoom(ue3::Object* pc) {
     render = {};
     mapPov = {};
     disc = {};
+    projector = {};
     holding = false;
     lastProbeMs = 0;
     onFootSinceMs = 0;
@@ -520,10 +535,17 @@ void ObserveRoom(ue3::Object* pc) {
     probe = {};
 }
 
-void MeasureDisc(ue3::Object* pc) {
+// The projector in the world (a search of every object: every 2 s on foot).
+void FindDisc(ue3::Object* pc) {
     Projector const p = FindProjector(pc);
     lastMeasure = p.reason;
-    if (!p.valid || !currentFloor || !currentFloor->valid) return;
+    projector = p.valid ? WorldDisc{true, p.centre, p.normal, p.radiusUU} : WorldDisc{};
+}
+
+// The projector in the room's tracking space from where the player stands now (every tick on foot; `report`: the 2 s search's
+// tick, which logs a disc that moved).
+void MapDisc(bool report, float dropDeg) {
+    if (!projector.valid || !currentFloor || !currentFloor->valid) return;
     if (!player::FloorLockSample().cameraOwned || view_anchor::Held()) {
         lastMeasure = "on foot, but the view isn't the player's own";
         return;
@@ -533,6 +555,7 @@ void MeasureDisc(ue3::Object* pc) {
         lastMeasure = "no tracking frame";
         return;
     }
+    auto const& p = projector;
     auto const at = engine::ToTracking(*frame, {p.centre[0], p.centre[1], p.centre[2]});
     auto const up = engine::DirectionToTracking(*frame, {p.normal[0], p.normal[1], p.normal[2]});
     if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z) || !std::isfinite(up.x) || !std::isfinite(up.y) ||
@@ -550,16 +573,23 @@ void MeasureDisc(ue3::Object* pc) {
         lastMeasure = "the projector's radius in metres is out of range";
         return;
     }
+    // Raised to ME1's look from the head the view was built for (the window's centre at most windowDropDeg below the eyes).
+    XrVector3f const& head = frame->head.position;
+    float const across = std::hypot(at.x - head.x, at.z - head.z);
+    d.liftM = vr::galaxy_map::SequelDiscLiftM(at.y, head.y, across, dropDeg);
     d.sessions = currentFloor->sessions;
     d.recenters = currentFloor->recenters;
     d.valid = true;
+    lastMeasure = "measured";
     float const moved = disc.valid ? std::hypot(d.centre[0] - disc.centre[0], d.centre[1] - disc.centre[1], d.centre[2] - disc.centre[2]) : 1e9f;
-    if (moved > 0.05f) {
+    if (report && (moved > 0.05f || std::fabs(d.liftM - loggedLiftM) > 0.05f)) {
+        loggedLiftM = d.liftM;
         log::Info("{}: the CIC's projector measured on foot: a disc at ({:.2f}, {:.2f}, {:.2f}) m, its normal ({:.2f}, {:.2f}, {:.2f}) "
-                  "({:.0f} degrees off vertical), {:.2f} m in radius (the world's ({:.1f}, {:.1f}, {:.1f}), {:.1f} units)",
+                  "({:.0f} degrees off vertical), {:.2f} m in radius (the world's ({:.1f}, {:.1f}, {:.1f}), {:.1f} units); from the head "
+                  "{:.2f} m across and {:.2f} m below ({:.0f} degrees): the window raised {:.2f} m (windowDropDeg {:.0f})",
             adapter.name, d.centre[0], d.centre[1], d.centre[2], d.normal[0], d.normal[1], d.normal[2],
             std::acos(std::clamp(std::fabs(d.normal[1]), 0.0f, 1.0f)) * 57.29578f, d.radiusM, d.centreUU.x, d.centreUU.y, d.centreUU.z,
-            d.radiusUU);
+            d.radiusUU, across, head.y - at.y, std::atan2(head.y - at.y, std::max(across, 1e-3f)) * 57.29578f, d.liftM, dropDeg);
     }
     disc = d;
 }
@@ -687,6 +717,9 @@ void FillTable(gh::Scene& scene, vr::galaxy_map::Settings const& settings) {
         scene.discCentre[i] = disc.centre[i];
         scene.discNormal[i] = disc.normal[i];
     }
+    // Over a projector lower than ME1's look, the window (and the UI and the ray's plane, which take this disc) raised to it.
+    scene.anchor[1] += disc.liftM;
+    scene.discCentre[1] += disc.liftM;
     scene.windowDisc = 1;
     // ME1's window size on the sequels' smaller projector, its near edge kept ahead of where Shepard stood (the owner, 2026-12-03:
     // ME2's map "much smaller than the Mass Effect 1 based galaxy map"), and the disc the window's height on a wide game window.
@@ -961,12 +994,17 @@ void Tick(Publish publish, std::optional<vr::floor::State> const& floor) {
         if (auto const frame = view_anchor::Current()) held.footFrame = frame;
     }
     if (onFoot) carry = {};  // on foot in this world: the room is measured here (the carry was for a map a load opened)
-    // The projector, measured on foot on the CIC's deck (every 2 s, after a second on foot: ME2's closing passes through a brief
-    // 0 under the closing camera, lane GX4): its disc is where the map's window lies.
+    // The projector, measured on foot on the CIC's deck (after a second on foot: ME2's closing passes through a brief 0 under the
+    // closing camera, lane GX4): found in the world every 2 s, mapped into the room every tick, so its disc (where the map's
+    // window lies) is where the projector is from where the player stands when the map opens.
     onFootSinceMs = !onFoot ? 0 : onFootSinceMs != 0 ? onFootSinceMs : now;
-    if (enabled && onFoot && !holding && now - onFootSinceMs >= 1000 && now - lastProbeMs >= 2000 && RoomVisible(pc)) {
-        lastProbeMs = now;
-        MeasureDisc(pc);
+    if (enabled && onFoot && !holding && now - onFootSinceMs >= 1000) {
+        bool const search = now - lastProbeMs >= 2000 && RoomVisible(pc);
+        if (search) {
+            lastProbeMs = now;
+            FindDisc(pc);
+        }
+        MapDisc(search, settings.windowDropDeg);
     }
     // The depth of field (the adapter's): off from the map's opening (below), back once on foot and settled. Not near the projector
     // on foot any more: on ME2 the engine's DepthOfField False also selects the uber post-process without its tonemapping (Halcyon's

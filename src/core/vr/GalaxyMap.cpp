@@ -103,6 +103,14 @@ float SequelDiscRadiusM(float projectorRadiusM, float windowScale, float standOf
     return std::max(own, std::min(wanted, fits));
 }
 
+float SequelDiscLiftM(float discY, float headY, float horizontalM, float dropDeg) {
+    if (!std::isfinite(discY) || !std::isfinite(headY) || !std::isfinite(horizontalM) || !std::isfinite(dropDeg) || !(dropDeg < 89.9f)) {
+        return 0.0f;
+    }
+    float const target = headY - std::max(horizontalM, 0.0f) * std::tan(std::max(dropDeg, 0.0f) * 0.01745329f);
+    return std::clamp(target - discY, 0.0f, kMaxDiscLiftM);
+}
+
 float ConvergeAlong(float centreAlong, CameraPoint const* points, int count, float tanHalfH, float tanHalfV) {
     float converge = centreAlong > kMinConvergeUU && std::isfinite(centreAlong) ? centreAlong : kDefaultConvergeUU;
     constexpr float kMargin = 1.15f;  // a pivot just outside the frame still has its mesh in it

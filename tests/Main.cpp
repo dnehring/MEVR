@@ -8721,6 +8721,15 @@ void TestGalaxyMap() {
         CHECK(NearD(gm::SequelDiscRadiusM(1.88f, 0.7f, 1.6f, tilt), 1.88 * 0.7, 1e-6));
         CHECK(NearD(gm::SequelDiscRadiusM(1.88f, 0.7f, 0.0f, tilt), 1.88 * 0.7, 1e-6));
         CHECK(NearD(gm::SequelDiscRadiusM(4.0f, 0.7f, 9.0f, tilt), 4.0 * 0.7, 1e-6));
+        // The sequels' window raised to ME1's look: ME2's projector 1.81 m below the head 1.7 m across (47 degrees) is lifted until
+        // its centre is 14 degrees down; ME1's own (0.87 m below at 3.5 m) already is; 90 degrees, or numbers that aren't, leave it.
+        float const lift = gm::SequelDiscLiftM(-1.81f, 0.0f, 1.7f, gm::kMe1WindowDropDeg);
+        CHECK(NearD(-1.81 + lift, -1.7 * std::tan(14.0 * 0.01745329), 1e-4) && lift > 1.3f);
+        CHECK(gm::SequelDiscLiftM(-0.87f, 0.0f, 3.5f, gm::kMe1WindowDropDeg) == 0.0f);
+        CHECK(gm::SequelDiscLiftM(-1.81f, 0.0f, 1.7f, 90.0f) == 0.0f);
+        CHECK(NearD(gm::SequelDiscLiftM(-1.0f, 0.5f, 0.0f, 14.0f), 1.5, 1e-6));  // straight below the head: up to its height
+        CHECK(gm::SequelDiscLiftM(-9.0f, 0.0f, 0.5f, 0.0f) == gm::kMaxDiscLiftM);
+        CHECK(gm::SequelDiscLiftM(std::nanf(""), 0.0f, 1.7f, 14.0f) == 0.0f);
         // The stereo converges on the centre, or on a nearer object in view (at 0.8 of its pivot's distance), never behind or off frame.
         gm::CameraPoint const relay{1000.0f, 100.0f, -50.0f};
         CHECK(NearD(gm::ConvergeAlong(4000.0f, nullptr, 0, 1.0f, 0.6f), 4000.0, 1e-3));

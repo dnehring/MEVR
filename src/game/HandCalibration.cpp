@@ -917,7 +917,9 @@ constexpr char const* kGalaxyBlock =
     "; and size (0: upright over the table, windowWidthM wide). windowBackdrop: how opaque the map's space is behind its\n"
     "; galaxy and stars (0..1; 1 as on the full screen, 0 only the bright parts cover the room). windowScale: the window's size\n"
     "; on the hologram against the projector's own (about its centre). onFootHologram = 1: our model over the projector on\n"
-    "; foot, picked with the trigger; 0: the game's own projector until you open the map at its console.\n"
+    "; foot, picked with the trigger; 0: the game's own projector until you open the map at its console. windowDropDeg (Mass\n"
+    "; Effect 2 and 3, whose projector lies lower): the map's centre at most this many degrees below your eyes, raised to it\n"
+    "; (14: Mass Effect 1's look; 90: on the projector as the game has it).\n"
     "; inWorld = 0: the map opens as the game's, with the hologram on a table in front of you (tableDistanceM / tableBelowM\n"
     "; ahead of and below your eyes, tableRadiusM its size) and the game's map behind it as a screen. hologram = 0: the\n"
     "; game's map on the flat screen only.\n"
@@ -934,6 +936,7 @@ constexpr char const* kGalaxyBlock =
     "windowScale = 0.7\n"
     "onFootHologram = 0\n"
     "windowBackdrop = 0.8\n"
+    "windowDropDeg = 14\n"
     "tableDistanceM = 0.70\n"
     "tableBelowM = 0.45\n"
     "tableRadiusM = 0.48\n"
@@ -2410,6 +2413,9 @@ vr::galaxy_map::Settings ReadGalaxy(Ini const& ini) {
     }
     if (Number(ini, "Galaxy", "windowBackdrop", value)) {
         s.windowBackdrop = static_cast<float>(std::clamp(value, 0.0, 1.0));
+    }
+    if (Number(ini, "Galaxy", "windowDropDeg", value)) {
+        s.windowDropDeg = static_cast<float>(std::clamp(value, 0.0, 90.0));
     }
     return s;
 }

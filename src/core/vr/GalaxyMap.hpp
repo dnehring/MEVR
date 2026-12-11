@@ -119,6 +119,9 @@ struct Settings {
                                    // 0 (default since 2026-11-07, the owner's QA): the game's own projector until the map opens
     float windowBackdrop = 0.8f;   // windowBackdrop: how opaque the map's space (its starfield's black) is, 0..1, as on the full
                                    // screen; below 1 the room shows faintly through it (a hologram); 0: only the bright parts cover
+    float windowDropDeg = 14.0f;   // windowDropDeg (ME2, ME3): the window's centre at most this far below the eyes, in degrees of
+                                   // the look down to it from where the player stands: raised over a lower projector to ME1's
+                                   // look (kMe1WindowDropDeg; the owner, 2026-12-10); 90: on the projector as the game has it
 };
 
 // ---- What the mod publishes ------------------------------------------------------------------------------------------
@@ -187,6 +190,14 @@ inline constexpr float kWindowNearEdgeM = 0.6f;
 // near edge stays kWindowNearEdgeM ahead of the viewer `standOffM` away horizontally from its centre, its plane `tiltRad` off
 // level; never smaller than the projector's own radius x windowScale (what it was before). standOffM unknown (0 or less): that.
 float SequelDiscRadiusM(float projectorRadiusM, float windowScale, float standOffM, float tiltRad);
+// ME1's look down to the map's centre from its console: 0.87 m below the eyes at 3.5 m ahead (research/51 section 8.1), 14 degrees.
+inline constexpr float kMe1WindowDropDeg = 14.0f;
+// The sequels' projector lies lower (ME2's on the console platform's floor: the map's centre 1.8 m below the eyes at 1.7 m, 47
+// degrees, the owner 2026-12-10: "I'm looking down as much... raise it a bit higher up ... like we had in Mass Effect 1"). How far
+// to raise the disc's centre (tracking space, metres, +Y up) so it is at most `dropDeg` below the head `horizontalM` away from it:
+// 0 when it already is (never lowered), when dropDeg is 90 or more, or for values that aren't finite; at most kMaxDiscLiftM.
+inline constexpr float kMaxDiscLiftM = 2.5f;
+float SequelDiscLiftM(float discY, float headY, float horizontalM, float dropDeg);
 
 // The distance the map's stereo window converges on (core/vr/CineScreen: that distance lands on the window's plane, nearer comes
 // out of it): the map's centre, pulled in to the nearest of `points` in view, so a mass relay the camera flies past never comes

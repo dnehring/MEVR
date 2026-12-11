@@ -145,7 +145,13 @@ with our text naming the two-handed back grab (docs/systems/weapons.md "Body hol
 - **The sequels' map on the projector** (`game/GalaxyProjectorFlow`, research/le2-galaxy-table.md; the owner's ME2 session
   2026-12-03): the disc is ME1's size (`vr::galaxy_map::SequelDiscRadiusM`: ME1's hologram 3.01 m x `windowScale`, its near edge
   kept 0.6 m ahead of Shepard's place) and, round on a wide game window, the window `aspect` x the diameter wide so the inscribed
-  disc is that diameter (`WindowWidthForDisc`; ME2's 16:9 window had shown a 1.51 m disc). The stereo converges on the nearest
+  disc is that diameter (`WindowWidthForDisc`; ME2's 16:9 window had shown a 1.51 m disc). The projector is found in the world
+  every 2 s on foot and mapped into the room every tick, so the map opens on it from where the player stands at that moment
+  (mapped every 2 s, the owner's first opening of 2026-12-10 put the window 5.6 m ahead, where the projector had been from the
+  deck below, while Shepard stood 2.2 m from it). Over a projector lower than ME1's look the window, its UI and the ray's plane
+  are raised until the centre is at most `[Galaxy] windowDropDeg` (14, ME1's: 0.87 m below the eyes at 3.5 m) below the head
+  (`SequelDiscLiftM`; ME2's lay on the console platform's floor, 1.8 m below the eyes at 1.7 m, 47 degrees: the owner,
+  2026-12-10, "raise it a bit higher up ... like we had in Mass Effect 1"; 90 leaves it on the projector). The stereo converges on the nearest
   of the map's centre and its objects in view (`ConvergeAlong`: the relay, the selected one, the selectors), so a relay the
   camera passes never comes out crossed. ME2's depth of field stays on: `DepthOfField False` also drops the
   tonemapping (Halcyon's `[DOFWASH]`; the CIC was flat and overlit), and the map opening's fault with it on was the blur body's
