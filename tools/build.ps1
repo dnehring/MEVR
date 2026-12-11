@@ -14,7 +14,11 @@
 #     flags (build: LE1; build-trilogy: -DMEVR_BUILD_LE2=ON -DMEVR_BUILD_LE3=ON; build-mono: those and -DMEVR_HOT_RELOAD=OFF);
 #   - one build per tree at a time across sessions (a named mutex): a second waits instead of fighting over the PDBs
 #     (C1041, LNK1104);
-#   - while a game runs, Idle priority on half the cores, so the game keeps its frame rate; otherwise every core;
+#   - while a game runs (or with -Low), Idle priority and only the CPU's efficiency cores (the upper half of the logical
+#     processors on a CPU without them), every compiler and linker held there by the affinity mask, so the game keeps its
+#     frame rate; otherwise every core. Idle priority alone was not enough: on 2026-12-10 two trees built at Idle across all
+#     24 logical processors of the owner's i9-12900K (4 projects x 8 compilers each) took ME2 on the Normandy from 76 to
+#     22 fps, every step of the render thread 3-4x slower with the same draws (the SMT siblings, the cache, the turbo);
 #   - MSBuild's switches in the form every shell keeps (-nodeReuse:false, -p:EnforceProcessCountAcrossBuilds=false:
 #     gotcha msbuild-cross-build-semaphore);
 #   - the whole log in <tree>\mevr-build.log (and mevr-ctest.log), the errors alone on screen, and one last line
@@ -48,10 +52,64 @@ if ($env:PATH.Length -gt 8000) {
     $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and [IO.Directory]::Exists([Environment]::ExpandEnvironmentVariables($_)) } |
         Select-Object -Unique) -join ';'
 }
+# The logical processors a build may use while a game runs: the efficiency cores (the lowest efficiency class of group 0's
+# CPU sets) on a hybrid CPU, else the upper half. A hex mask for cmd's start /affinity (children inherit it) and the count.
+function Get-BuildCores {
+    $all = [Math]::Min([Environment]::ProcessorCount, 64)
+    $classes = @()
+    try {
+        if (-not ('MevrCpuSets' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class MevrCpuSets {
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetSystemCpuSetInformation(IntPtr info, uint length, out uint returned, IntPtr process, uint flags);
+    // SYSTEM_CPU_SET_INFORMATION: Size at 0, Type at 4 (0: a CPU set), Group at 12, LogicalProcessorIndex at 14,
+    // EfficiencyClass at 18. Group 0's logical processors only (-1: not reported).
+    public static int[] Classes() {
+        int[] classes = new int[64];
+        for (int i = 0; i < 64; ++i) classes[i] = -1;
+        uint need;
+        GetSystemCpuSetInformation(IntPtr.Zero, 0, out need, IntPtr.Zero, 0);
+        if (need == 0) return classes;
+        IntPtr buf = Marshal.AllocHGlobal((int)need);
+        try {
+            if (!GetSystemCpuSetInformation(buf, need, out need, IntPtr.Zero, 0)) return classes;
+            for (int off = 0; off < need; ) {
+                int size = Marshal.ReadInt32(buf, off);
+                if (size <= 0) break;
+                if (Marshal.ReadInt32(buf, off + 4) == 0 && Marshal.ReadInt16(buf, off + 12) == 0) {
+                    int lp = Marshal.ReadByte(buf, off + 14);
+                    if (lp < 64) classes[lp] = Marshal.ReadByte(buf, off + 18);
+                }
+                off += size;
+            }
+        } finally { Marshal.FreeHGlobal(buf); }
+        return classes;
+    }
+}
+'@
+        }
+        $classes = [MevrCpuSets]::Classes()
+    } catch { $classes = @() }
+    $known = @(0..($all - 1) | Where-Object { $classes.Count -gt $_ -and $classes[$_] -ge 0 })
+    $least = if ($known) { ($known | ForEach-Object { $classes[$_] } | Measure-Object -Minimum).Minimum } else { 0 }
+    $most = if ($known) { ($known | ForEach-Object { $classes[$_] } | Measure-Object -Maximum).Maximum } else { 0 }
+    if ($known.Count -eq $all -and $most -gt $least) {
+        $picked = @($known | Where-Object { $classes[$_] -eq $least }); $what = 'efficiency cores'
+    } else {
+        $picked = @([int][Math]::Floor($all / 2)..($all - 1)); $what = 'the upper half of the logical processors'
+    }
+    [uint64]$mask = 0
+    foreach ($i in $picked) { $mask = $mask -bor ([uint64]1 -shl $i) }
+    [pscustomobject]@{ Mask = $mask.ToString('X'); Count = $picked.Count; What = "$($picked.Count) $what ($($picked[0])-$($picked[-1]))" }
+}
 # Runs one command line through a .cmd file (PowerShell 5.1 mangles quotes inside a native argument), its output to $out.
+# -Idle: Idle priority, held to $script:buildCores' processors.
 function Invoke-Cmd([string[]]$argv, [string]$out, [switch]$Idle) {
     $line = ($argv | ForEach-Object { if ($_ -match '[\s"&|<>^]') { '"' + $_ + '"' } else { $_ } }) -join ' '
-    if ($Idle) { $line = 'start "" /b /low /wait ' + $line }
+    if ($Idle) { $line = 'start "" /b /low ' + $(if ($script:buildCores) { "/affinity $($script:buildCores.Mask) " } else { '' }) + '/wait ' + $line }
     $file = Join-Path $treeDir ('mevr-step-' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.cmd')
     [IO.File]::WriteAllText($file, "@echo off`r`n$line > `"$out`" 2>&1`r`nexit /b %errorlevel%`r`n", [Text.Encoding]::Default)
     try { & cmd.exe /d /c "`"$file`""; return $LASTEXITCODE } finally { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue }
@@ -129,11 +187,13 @@ try {
     $gameRuns = [bool](Get-Process MassEffect1, MassEffect2, MassEffect3 -ErrorAction SilentlyContinue)
     $cores = [Environment]::ProcessorCount
     $low = $Low -or $gameRuns
-    $env:CL_MPCount = if ($low) { [Math]::Max(2, [int]($cores / 3)) } else { $cores }
+    $script:buildCores = if ($low) { Get-BuildCores } else { $null }
+    # Held to its cores, two projects at a time each with a compiler per core: more would only queue on the same cores.
+    $env:CL_MPCount = if ($low) { [Math]::Max(1, $script:buildCores.Count) } else { $cores }
     $cmd = @('cmake', '--build', $treeDir, '--config', 'Release')
     if ($Target) { $cmd += '--target'; $cmd += $Target }
-    $cmd += @('--parallel', $(if ($low) { 4 } else { $cores }), '--', '-nodeReuse:false', '-p:EnforceProcessCountAcrossBuilds=false', '-v:minimal', '-nologo')
-    Write-Output "building $treeName [$targetText]$(if ($low) { ' at Idle priority (' + $(if ($gameRuns) { 'a game runs' } else { '-Low' }) + ')' })"
+    $cmd += @('--parallel', $(if ($low) { 2 } else { $cores }), '--', '-nodeReuse:false', '-p:EnforceProcessCountAcrossBuilds=false', '-v:minimal', '-nologo')
+    Write-Output "building $treeName [$targetText]$(if ($low) { ' at Idle priority on ' + $script:buildCores.What + ' (' + $(if ($gameRuns) { 'a game runs' } else { '-Low' }) + ')' })"
     $code = Invoke-Cmd $cmd $log -Idle:$low
     $lines = Get-Content -LiteralPath $log -ErrorAction SilentlyContinue
     $errors = @($lines | Where-Object { $_ -match '\berror (C|LNK|MSB|RC|CS)\d+|fatal error|CMake Error|: error\b' } |
@@ -152,9 +212,9 @@ try {
     # ---- Tests --------------------------------------------------------------------------------------------------------
     if ($Test) {
         $ctestLog = Join-Path $treeDir 'mevr-ctest.log'
-        $t = @('ctest', '-C', 'Release', '--test-dir', $treeDir, '-j', '8', '--output-on-failure')
+        $t = @('ctest', '-C', 'Release', '--test-dir', $treeDir, '-j', $(if ($low) { [string]$script:buildCores.Count } else { '8' }), '--output-on-failure')
         if ($TestRegex) { $t += @('-R', $TestRegex) }
-        $tcode = Invoke-Cmd $t $ctestLog
+        $tcode = Invoke-Cmd $t $ctestLog -Idle:$low
         $tl = Get-Content -LiteralPath $ctestLog -ErrorAction SilentlyContinue
         $summary = $tl | Where-Object { $_ -match 'tests passed|tests failed' } | Select-Object -Last 1
         $failedNames = @($tl | Where-Object { $_ -match '^\s+\d+ - \S+ \((Failed|Timeout|Not Run|SEGFAULT|Exception)' } | ForEach-Object { $_.Trim() })

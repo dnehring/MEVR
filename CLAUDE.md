@@ -172,9 +172,9 @@ switching frameworks.
 
 - Configure: `cmake -S . -B build -G "Visual Studio 17 2022" -A x64`. Build:
   `cmake --build build --config Release --target MEVR-LE1`, producing `build/Release/LE1MEVR.asi`.
-- **Build with `tools/build.ps1 -Tree <tree> [-Check] [-Test]`** (one build per tree at a time, Idle priority while a game
-  runs, errors only, a `RESULT` line, the real exit code). By hand while a game runs: `$env:CL_MPCount=8; cmd /c start "" /b
-  /low /wait cmake --build <dir> --config Release --parallel 4 -- -nodeReuse:false -p:EnforceProcessCountAcrossBuilds=false`
+- **Build with `tools/build.ps1 -Tree <tree> [-Check] [-Test]`** (one build per tree at a time, Idle on the E-cores only while a
+  game runs, errors only, a `RESULT` line, the real exit code). By hand while a game runs: `$env:CL_MPCount=8; cmd /c start "" /b
+  /low /affinity FF0000 /wait cmake --build <dir> --config Release --parallel 2 -- -nodeReuse:false -p:EnforceProcessCountAcrossBuilds=false`
   (keep passing the last switch: a tree configured from an older commit still sets it, gotchas/msbuild-cross-build-semaphore).
   The parallel compiles and the prebuilt third-party cache (`%LOCALAPPDATA%\MEVR\build-cache`):
   [docs/systems/build.md](docs/systems/build.md).

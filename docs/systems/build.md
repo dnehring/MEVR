@@ -17,9 +17,14 @@ What CLAUDE.md's Build section held beyond its short rules. Moved verbatim from 
   before, 384 s with the parallel compiles, 324 s with the cache too (392 s when its configure first builds the entries);
   build-mono about 600 s, 183 s, 165 s. The rest is our own sources compiled per game (about 40% of the compiler's time
   is second and later compiles of a file); it is CPU-bound now (about 19 compiles at once on 24 threads). While a game runs,
-  build at Idle priority on half the cores: `$env:CL_MPCount=8; cmd /c start "" /b /low /wait cmake --build <dir> --config
-  Release --parallel 4 -- -nodeReuse:false -p:EnforceProcessCountAcrossBuilds=false` (a reused MSBuild node keeps Normal
-  priority). **`CMakeLists.txt` no longer sets `EnforceProcessCountAcrossBuilds`** (2026-11-19): a build killed mid-compile
+  build at Idle priority on the efficiency cores only (`tools/build.ps1` finds them from the CPU sets: on the dev machine's
+  i9-12900K logical processors 16-23, mask FF0000): `$env:CL_MPCount=8; cmd /c start "" /b /low /affinity FF0000 /wait cmake
+  --build <dir> --config Release --parallel 2 -- -nodeReuse:false -p:EnforceProcessCountAcrossBuilds=false` (a reused MSBuild
+  node keeps Normal priority and every core; MSBuild, cl and link inherit the mask). **Idle priority alone is not enough**
+  (the owner's ME2 reports of 2026-12-10, "CPU frame time going absolutely berserk"): two trees building at Idle across all
+  24 logical processors (4 projects x 8 compilers) took ME2 on the Normandy from 76 to 22 fps in three minutes, the render
+  thread's every step 3-4x slower with the same draws (the P-cores' SMT siblings, the shared cache and the turbo budget
+  aren't priorities). Builds confined to the E-cores leave the P-cores to the game. **`CMakeLists.txt` no longer sets `EnforceProcessCountAcrossBuilds`** (2026-11-19): a build killed mid-compile
   leaked the machine-wide compile slots it shared, and every later build hung with no cl.exe running
   (gotchas/msbuild-cross-build-semaphore); a tree configured from an older commit still sets it, so keep passing
   `-p:EnforceProcessCountAcrossBuilds=false` (harmless otherwise).
