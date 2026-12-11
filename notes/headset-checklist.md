@@ -6,6 +6,10 @@
   off), its centre about 14 degrees below your eyes as in ME1, not down at your feet. Too high or too low: `[Galaxy]
   windowDropDeg` (14; larger is lower, 90 as the game has it). The log's `the window raised N m` line says what it did.
 
+- [ ] 2026-12-11 **ME1's floors without the planar reflection** (commit 220c0668; `[Performance] planarReflections` 0 on
+  ME1): in C-Sec's hallway by the waiting chairs (STA30_03A) and on the Presidium's tiles, each eye shows the same floor (no
+  reflection that differs between the eyes), and no floor is tinted green. A faint, blurry sheen may stay: the floor
+  material's own, the same in both eyes. `planarReflections = 1` in `[Performance.LE1]` brings the game's back for a compare.
 - [ ] 2026-12-09 **Capture hold, in passing** (research/128 section 9; `[Performance] captureHoldM` 100 on ME2 and ME3): no
   session of its own. When ME2's Freedom's Progress ends in the Illusive Man's call, or ME3's prologue walks back past the
   hearing room, the reflective floor looks right from the first frame (no wrong or frozen picture on it). If it ever does,
