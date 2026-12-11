@@ -445,6 +445,9 @@ void TestSceneRules() {
         hall.riseUnits = 290.0;
         CHECK(cw::DecideOpening(hall, OR::Auto) == O::WalkIn);
         CHECK(cw::DecideOpening(hall, OR::Keep) == O::Stay);
+        cw::OpeningFacts guarded = hall;  // Veetor's building: the guard stops the walk at a trigger's edge on the way
+        guarded.wayGuarded = true;
+        CHECK(cw::DecideOpening(guarded, OR::Auto) == O::Cut);
         cw::OpeningFacts elsewhere = hall;  // behind a wall, on another deck, too far, or nowhere to stand
         elsewhere.sightToMark = false;
         CHECK(cw::DecideOpening(elsewhere, OR::Auto) == O::Cut);

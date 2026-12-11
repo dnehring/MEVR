@@ -103,4 +103,10 @@ std::optional<double> FloorZ(ue3::Object* tracer, cw::Vec3 const& at, bool actor
 // The gathered triggers dropped (a mode changed): gathered again at the next step.
 void ForgetTriggers();
 
+// The first trigger whose edge the guard would stop a walk at on the way from `from` to `to` (Shepard's cylinder every 50 units along
+// the straight way, the step's trigger mode, gathered round the way itself): a walk-in's mark past one is never reached (Veetor's scene
+// at Freedom's Progress, the owner's report of 2026-12-10: the player stopped at the building's line, everyone else inside). None
+// with the guard or its triggers off, or for a step that doesn't move the pawn.
+std::optional<std::string> GuardedEdgeOnWay(Step const& step, cw::Vec3 const& from, cw::Vec3 const& to);
+
 } // namespace mevr::game::conversation_walk

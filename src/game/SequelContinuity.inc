@@ -155,7 +155,19 @@ std::optional<bool> OutOfSight(ue3::Object* actor, ue3::Vector const& place) {
     };
     std::optional<HeadPose> const headPose = HeadPoseOf(actor);
     ik::Vec3 const top = headPose ? headPose->at : ik::Vec3{place.x, place.y, place.z + 70.0};
-    return !seen(top) && !seen(ik::Vec3{place.x, place.y, place.z});
+    ik::Vec3 const middle{place.x, place.y, place.z};
+    bool const topInCone = seen(top), middleInCone = seen(middle);
+    if (!topInCone && !middleInCone) return true;
+    // In the cone but behind a wall is out of sight too (the owner's report of 2026-12-10, Veetor's scene at Freedom's Progress: the
+    // stage moved Tali 30 m from the warehouse past a wall; judged "in sight" by the cone alone, she was walked 30 m through the
+    // level by the AI and never arrived). The level's geometry only (FastTrace): people never hide anyone.
+    ue3::Object* const tracer = player::Pawn(player::Controller());
+    ue3::Vector const eyes{static_cast<float>(frame->headWorld.x), static_cast<float>(frame->headWorld.y),
+        static_cast<float>(frame->headWorld.z)};
+    auto const clear = [&](ik::Vec3 const& p) {
+        return LineOfSight(tracer, eyes, ue3::Vector{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)});
+    };
+    return !(topInCone && clear(top)) && !(middleInCone && clear(middle));
 }
 
 // Whether any of these world points is in the player's sight (the same cone as OutOfSight); nullopt without a view.
@@ -282,6 +294,7 @@ struct PersonMotion {
     std::optional<ue3::Vector> stageAt;
     std::optional<ue3::Vector> homeAt;
     bool pendingReal = false;
+    bool pendingWalled = false;  // the real move's way passes a wall or a closed door (another space): never walked
     std::optional<double> pendingYaw;
     bool wayLogged = false;
     std::optional<double> lastDroppedYaw;  // the stage's last facing dropped (it repeats a word for a few ticks)
@@ -548,6 +561,7 @@ bool StageOnceStep(ue3::Object* actor, PersonMotion& pm, ue3::Vector const& plac
                 pm.pendingPlace = to;
                 pm.pendingPlaceMs = nowMs;
                 pm.pendingReal = true;
+                pm.pendingWalled = f.blocked;
                 pm.pendingYaw = YawDeg(rot);  // the stage's facing for the new node (its facing-only path set it this tick)
                 pm.wayLogged = false;
             }
@@ -1178,12 +1192,16 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                     bool const pastPlayer = pm.pendingReal && gDrawnEyes &&
                         cw::WalkPassesPlayer(Cw(*place), Cw(*pm.pendingPlace), {gDrawnEyes->x, gDrawnEyes->y, gDrawnEyes->z},
                             {gMotion.eyesVx, gMotion.eyesVy, 0.0}, std::max(gSettings.clearUnits, 50.0));
-                    if (pastPlayer) {
+                    // Nor one past a wall or a closed door (another space: the AI's walk there through the level never arrived, Tali in
+                    // Veetor's scene, the owner's report of 2026-12-10): it waits for him to look away too.
+                    bool const walled = pm.pendingReal && pm.pendingWalled;
+                    if (pastPlayer || walled) {
                         if (!pm.wayLogged) {
                             pm.wayLogged = true;
                             ++gMotion.stageOnce.realWaitedForWay;
-                            std::string const detail = std::format("still in sight after {:.1f} s, and its {:.2f} m way passes the player: it "
-                                                                   "waits for him to look away", waited, away / 100.0);
+                            std::string const detail = std::format("still in sight after {:.1f} s, and its {:.2f} m way {}: it "
+                                                                   "waits for him to look away", waited, away / 100.0,
+                                walled ? "passes a wall or a closed door" : "passes the player");
                             NoteTrailEvent(nowMs, pm.name, "place waits", detail);
                             log::Info("conversation world: stage once: {} at {:.1f} s: {}", pm.name, at, detail);
                         }

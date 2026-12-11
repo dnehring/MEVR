@@ -295,6 +295,28 @@ Blocker BlockerBetween(ue3::Object* tracer, ue3::Vector const& from, ue3::Vector
     return out;
 }
 
+std::optional<std::string> GuardedEdgeOnWay(Step const& step, cw::Vec3 const& from, cw::Vec3 const& to) {
+    if (!gSwitches.guard || !step.movesPawn || step.triggerMode == 0 || step.tracer == nullptr) return std::nullopt;
+    double const length = Distance3(from, to);
+    cw::Vec3 const middle{(from.x + to.x) * 0.5, (from.y + to.y) * 0.5, (from.z + to.z) * 0.5};
+    std::vector<Trigger> list;
+    unsigned all = 0;
+    Collect(list, middle, length * 0.5 + 300.0, step.triggerMode == 2, all);
+    if (list.empty()) return std::nullopt;
+    ue3::Vector const extent = Extent(step.tracer);
+    int const samples = std::max(1, static_cast<int>(std::ceil(length / 50.0)));
+    for (Trigger const& t : list) {
+        if (!ue3::runtime::IsAlive(t.actor) || !ue3::runtime::IsAlive(t.component)) continue;
+        bool inside = Overlaps(t, E(from), extent);
+        for (int i = 1; i <= samples; ++i) {
+            double const f = static_cast<double>(i) / samples;
+            cw::Vec3 const p{from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f, from.z + (to.z - from.z) * f};
+            if (Overlaps(t, E(p), extent) != inside) return t.name;
+        }
+    }
+    return std::nullopt;
+}
+
 cw::GuardVerdict GuardStep(Step const& step, cw::Vec3 const& from, cw::Vec3& to) {
     Switches const& t = gSwitches;
     if (!t.guard) return {};

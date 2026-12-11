@@ -1111,6 +1111,10 @@ struct OpeningFacts {
     // down a shaft, 39 m from everyone): no place for the player, who stays (research/114 section 10.6).
     // People standing there count as a floor for a walk-in (they stand on something; the elevator's halls are a set no trace meets).
     int peopleNearMark = -1;
+    // The walk guard would stop the player on the way to the mark (a trigger's edge the level's script listens to): a walk-in there
+    // is never reached, so the player goes there under a dip as the stage put Shepard (Veetor's scene at Freedom's Progress, the
+    // owner's report of 2026-12-10: "There's kind of like a line on the ground, so I can't enter into the building").
+    bool wayGuarded = false;
 };
 struct OpeningLimits {
     double stayUnits = 150.0;        // a mark this near is "where he stands"

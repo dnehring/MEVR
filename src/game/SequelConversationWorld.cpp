@@ -3688,7 +3688,15 @@ void StepScenePlace(ue3::Object* pawn, std::uint64_t now) {
     for (ue3::Object* const o : NearPawns(player::Controller(), ik::Vec3{at.x, at.y, at.z}, 1000.0, 24)) {
         if (auto const p = player::Location(o); p && std::abs(p->z - at.z) <= 300.0) ++facts.peopleNearMark;
     }
+    // The walk guard's triggers on the way there (a walk-in it would stop short of is no walk-in).
+    std::optional<std::string> const guardedEdge =
+        cwalk::GuardedEdgeOnWay(WalkStepFacts(pawn, gC.pin, gC.pin, true, gC.serial), cw::Vec3{gC.pin.x, gC.pin.y, gC.pin.z}, cw::Vec3{at.x, at.y, at.z});
+    facts.wayGuarded = guardedEdge.has_value();
     cw::Opening const place = cw::DecideOpening(facts, cw::OpeningRule::Auto);
+    if (guardedEdge) {
+        log::Info("conversation world: conversation {}: the way to the scene's place crosses a trigger's edge the walk guard stops at ({}): "
+                  "no walk-in there", gC.serial, *guardedEdge);
+    }
     log::Info("conversation world: conversation {}: the scene's place for Shepard rests {:.2f} m from the player ({:+.2f} m up, {}, "
               "between: {}, {}, {} of the scene's people within 10 m): {} (worldStartPlace = scene)", gC.serial, facts.markUnits / 100.0,
         facts.riseUnits / 100.0, facts.sightToMark ? "in sight" : "out of sight", between.name.empty() ? std::string("nothing") : between.name,

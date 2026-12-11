@@ -2286,7 +2286,8 @@ Opening DecideOpening(OpeningFacts const& facts, OpeningRule rule, OpeningLimits
     if (facts.coveredByBlack) {
         return Opening::Cut;
     }
-    if (facts.markUnits <= limits.walkMaxUnits && std::abs(facts.riseUnits) <= limits.riseMaxUnits && facts.sightToMark && floor) {
+    if (facts.markUnits <= limits.walkMaxUnits && std::abs(facts.riseUnits) <= limits.riseMaxUnits && facts.sightToMark && floor &&
+        !facts.wayGuarded) {
         return Opening::WalkIn;
     }
     return Opening::Cut;
