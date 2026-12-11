@@ -2201,6 +2201,9 @@ std::string Captures(ue3::Object* pc, std::istringstream& words) {
                 float const dx = at->x - here->x, dy = at->y - here->y, dz = at->z - here->z;
                 distance = std::format("{:.0f} m", std::sqrt(dx * dx + dy * dy + dz * dz) / 100.0f);
             }
+            if (at) {
+                distance += std::format(" (at {:.0f} {:.0f} {:.0f})", at->x, at->y, at->z);  // a run stands the player there
+            }
             out += std::format("\n  {} {}: enabled {}, rate {:.1f}, maxdist {:.0f}, skip owner {} users {}, owner {} away",
                 i, r.FullName(c), gCapEnabled.ReadBool(c).value_or(false) ? 1 : 0, gCapRate.Read<float>(c).value_or(-1.0f),
                 gCapMaxDist.Read<float>(c).value_or(-1.0f), gCapSkipOwner.ReadBool(c).value_or(false) ? 1 : 0,

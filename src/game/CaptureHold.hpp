@@ -17,6 +17,14 @@
 // disabled stays as the game left it. 2D, cube and portal captures are left alone: their owner is the camera, not the surface
 // that shows its picture, so their distance says nothing about whether that surface is seen.
 //
+// `[Performance] planarReflections` (per game; 0 on ME1, 1 on ME2 and ME3): 0 kills every planar reflection. The engine
+// renders a reflection capture once a frame, from the one eye's view the frame's single scene render has (sharePass 5), and both
+// eyes' floors sample that one picture at their own screen positions, so a reflective floor showed each eye a different
+// reflection (the owner, 2026-12-11, the Citadel's floors, "just like shadows"). Each capture is given a black clear colour
+// (its render target's too), a view distance of 1 cm and no update distance, and stays on: it renders an empty black picture
+// whenever its floor is drawn (the engine's own skip), so its floor adds nothing. Never switched off: one that had not
+// rendered by then kept UE3's green first clear on its floor. At 1 the game's look and on/off state come back.
+//
 // Game thread (the mod's tick). The object list is walked in slices (as game/Reflections does); the kept captures are checked
 // four times a second, and every tick while one is held (a teleport into its room switches it on in that tick). A hot reload forgets what it held: a capture held then stays off until the level changes (dev builds).
 namespace mevr::game::capture_hold {

@@ -1009,6 +1009,11 @@ void CheckFields() {
     CheckField("Engine.SceneCaptureComponent", "FrameRate", SDK_FIELD(USceneCaptureComponent, FrameRate));
     // The scope capture (game/ScopeCapture, research/39).
     CheckField("Engine.SceneCaptureComponent", "MaxUpdateDist", SDK_FIELD(USceneCaptureComponent, MaxUpdateDist));
+    // planarReflections = 0 (game/CaptureHold): each reflection capture blanked before it is switched off.
+    CheckField("Engine.SceneCaptureComponent", "ClearColor", SDK_FIELD(USceneCaptureComponent, ClearColor));
+    CheckField("Engine.SceneCaptureComponent", "MaxViewDistanceOverride", SDK_FIELD(USceneCaptureComponent, MaxViewDistanceOverride));
+    CheckField("Engine.SceneCaptureReflectComponent", "TextureTarget", SDK_FIELD(USceneCaptureReflectComponent, TextureTarget));
+    CheckField("Engine.TextureRenderTarget2D", "ClearColor", SDK_FIELD(UTextureRenderTarget2D, ClearColor));
     CheckField("Engine.SceneCaptureComponent", "PostProcess", SDK_FIELD(USceneCaptureComponent, PostProcess));
     CheckField("Engine.SceneCaptureComponent", "bEnabled", SDK_BOOL(USceneCaptureComponent, bEnabled));
     CheckField("Engine.SceneCaptureComponent", "bEnablePostProcess", SDK_BOOL(USceneCaptureComponent, bEnablePostProcess));
@@ -3237,6 +3242,10 @@ void CheckLe2CaptureRig() {
         SDK_BOOL(USceneCaptureComponent, bSkipUpdateIfTextureUsersOccluded));
     CheckField("Engine.SceneCaptureComponent", "bSkipUpdateIfOwnerOccluded", SDK_BOOL(USceneCaptureComponent, bSkipUpdateIfOwnerOccluded));
     CheckField("Engine.SceneCaptureComponent", "MaxUpdateDist", SDK_FIELD(USceneCaptureComponent, MaxUpdateDist));
+    CheckField("Engine.SceneCaptureComponent", "ClearColor", SDK_FIELD(USceneCaptureComponent, ClearColor));  // game/CaptureHold
+    CheckField("Engine.SceneCaptureComponent", "MaxViewDistanceOverride", SDK_FIELD(USceneCaptureComponent, MaxViewDistanceOverride));
+    CheckField("Engine.SceneCaptureReflectComponent", "TextureTarget", SDK_FIELD(USceneCaptureReflectComponent, TextureTarget));
+    CheckField("Engine.TextureRenderTarget2D", "ClearColor", SDK_FIELD(UTextureRenderTarget2D, ClearColor));
     CheckField("Engine.SceneCaptureComponent", "PostProcess", SDK_FIELD(USceneCaptureComponent, PostProcess));
     CheckField("Engine.SceneCaptureComponent", "FrameRate", SDK_FIELD(USceneCaptureComponent, FrameRate));
     // The generated header documents 0x174 mask 1 (its generator read the game's reflection); the compiled struct places the
@@ -3506,6 +3515,10 @@ void CheckLe3CaptureRig() {
         SDK_BOOL(USceneCaptureComponent, bSkipUpdateIfTextureUsersOccluded));
     CheckField("Engine.SceneCaptureComponent", "bSkipUpdateIfOwnerOccluded", SDK_BOOL(USceneCaptureComponent, bSkipUpdateIfOwnerOccluded));
     CheckField("Engine.SceneCaptureComponent", "MaxUpdateDist", SDK_FIELD(USceneCaptureComponent, MaxUpdateDist));
+    CheckField("Engine.SceneCaptureComponent", "ClearColor", SDK_FIELD(USceneCaptureComponent, ClearColor));  // game/CaptureHold
+    CheckField("Engine.SceneCaptureComponent", "MaxViewDistanceOverride", SDK_FIELD(USceneCaptureComponent, MaxViewDistanceOverride));
+    CheckField("Engine.SceneCaptureReflectComponent", "TextureTarget", SDK_FIELD(USceneCaptureReflectComponent, TextureTarget));
+    CheckField("Engine.TextureRenderTarget2D", "ClearColor", SDK_FIELD(UTextureRenderTarget2D, ClearColor));
     CheckField("Engine.SceneCaptureComponent", "PostProcess", SDK_FIELD(USceneCaptureComponent, PostProcess));
     CheckField("Engine.SceneCaptureComponent", "FrameRate", SDK_FIELD(USceneCaptureComponent, FrameRate));
     // The generated LE3 subclass is four bytes late here. Native SetCaptureParameters

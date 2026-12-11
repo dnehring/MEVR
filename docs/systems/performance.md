@@ -225,6 +225,19 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   second career's Save_0001): the hearing room's floor (no limit, 60 a second) renders from 155 m away; at 100 m late frames
   150 and 123 -> 1 and 4 a 12 s capture, p90 frame 21.2 -> 11.3 ms, draws p90 6,407 -> 3,713, the paused picture the same at
   four yaws.
+- **`[Performance] planarReflections`** (per game; **0 on ME1** since 2026-12-11, the owner: "kill reflections for me1"; 1 on ME2
+  and ME3; `game/CaptureHold`): a reflection capture renders once a frame from the one eye's view the frame's single scene
+  render has (sharePass 5), and both eyes' floors sample that picture at their own screen positions, so the Citadel's
+  reflective floors showed each eye a different reflection, as the shadows did. At 0 every `SceneCaptureReflectComponent` the
+  object passes find (within 3 s of a level or chunk streaming in) gets a black clear colour (the game's alpha kept; its
+  render target's `ClearColor` black too), a view distance of 1 cm and no `MaxUpdateDist`, and stays on: it renders an empty
+  black picture whenever its floor is drawn (the engine's own skip; cheaper than the reflection it replaces). It is never
+  switched off: the first version switched captures off a quarter second after the black look, and one whose floor was out
+  of view had not rendered by then, so its floor kept the render target's first clear, UE3's default green (the Presidium,
+  2026-12-11); a lower rate would not hold either, as Halcyon's REFLRATE puts every reflection capture back to 1000 a
+  second. At 1 the game's look and on/off state come back (a re-attach: it renders the world at once). The distance hold
+  leaves a blanked capture alone. Log `capture hold: ... renders black`; `mevr captures hold` shows each capture's state
+  (`black`), `mevr captures` each capture's place (`at X Y Z`).
 - **On the fake headset with nobody at the machine** the null driver sits at about 31 fps and the GPU at its P3 clock
   (705 MHz, `nvidia-smi`): compare render work, draws and `over %`, never the frame rate; GPU spans only within one stretch.
 - A sequel's renderer preview (ME3) takes one launch per stretch: `launch.ps1 -Kill` refuses a relaunch ("Preview
