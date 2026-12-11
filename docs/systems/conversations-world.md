@@ -753,7 +753,10 @@ code compared) and free to adopt the core:
   is taken as the game draws it. **The root lock** (`worldPoseRootLock` 1, `worldPoseRootLockM` 0.3; `mevr convo rootlock
   on|off|auto`): a pelvis that jumps more than 0.3 m in one pose (a line's animation starting the body metres off its pawn, the
   stage having expected the pawn on another mark) is drawn where it stood, the whole pose shifted back, until the animation's pelvis
-  is back within 5 cm. A mesh not posed for 0.12 s or more starts over. `[Cinematics] worldPoseBlend` (1),
+  is back within 5 cm. The held place is kept in the world while the pawn turns (`ik::inertial::KeepAnchorOnTurn`; the owner's
+  report of 2026-12-10: the debriefing's Jacob and Miranda, held 6.4 m off their pawns, swung round them on 6.4 m circles, one
+  each way, as the pawns turned about 170 degrees): a held person turns where they stand, and a placement still carries them;
+  the pose blend line's `turned in place N deg`. A mesh not posed for 0.12 s or more starts over. `[Cinematics] worldPoseBlend` (1),
   `mevr convo poseblend on|off|auto`; log `scene pose: <mesh>'s skeleton bound: N bones, N of them the face's`, `conversation world:
   pose blend: conversation N: <who>: N pops (the last <bone> N cm / N deg at N s), blended in N of N poses, offsets at most ...,
   N us a pose`.

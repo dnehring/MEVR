@@ -100,6 +100,7 @@ struct PersonStats {
     double maxRefusedUnits = 0.0;
     std::uint64_t locks = 0;        // root locks (a line's start that put the body off its pawn)
     double maxLockUnits = 0.0;      // the largest shift back
+    double lockTurnDeg = 0.0;       // how far the component turned while the lock held (the held body turned in place)
     std::uint64_t lockedPoses = 0;  // poses drawn shifted back
     char const* lastReject = nullptr;
     // The walk-in under the root lock (lane STAGE1): how long the lock held, how far the drawn feet moved meanwhile (component space,

@@ -84,6 +84,8 @@ struct Entry {
     double guardHeldS = 0.0;       // the guard's hold under way: how long, the pelvis's path, the fastest foot (its log line)
     double guardPelvisUnits = 0.0;
     double guardFootMax = 0.0;
+    ik::Affine lastToWorld;        // the component's local-to-world last call: the lock's anchor kept in the world as it turns
+    bool haveToWorld = false;
 };
 
 // The way the walk under the lock takes now: the adapter's for this walk, else the request's default.
@@ -321,6 +323,22 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
     if (e.pelvis >= 0 && e.pelvis < count) {
         ik::Vec3 const raw = pose[static_cast<std::size_t>(e.pelvis)].translation;
         ik::Vec3 const flat{raw.x, raw.y, 0.0};
+        // A held body turns where it stands: the anchor kept where it is in the world as the component turns (the owner's report of
+        // 2026-12-10: the debriefing's held Jacob and Miranda swung round their pawns on 6.4 m circles as the pawns turned).
+        ik::Affine const toWorld = skeleton::LocalToWorld(component);
+        if (e.lock.locked && e.haveToWorld) {
+            ik::Vec3 const was = e.lock.anchor;
+            e.lock.anchor = ik::inertial::KeepAnchorOnTurn(e.lock.anchor, e.lastToWorld, toWorld);
+            e.walkAnchor = ik::inertial::KeepAnchorOnTurn(e.walkAnchor, e.lastToWorld, toWorld);
+            double const r = std::hypot(was.x, was.y);
+            if (r > 1.0) {
+                double const turned = std::abs(std::remainder(std::atan2(e.lock.anchor.y, e.lock.anchor.x) - std::atan2(was.y, was.x),
+                    2.0 * 3.14159265358979323846));
+                e.stats.lockTurnDeg += turned * (180.0 / 3.14159265358979323846);
+            }
+        }
+        e.lastToWorld = toWorld;
+        e.haveToWorld = true;
         ik::inertial::RootLock const before = e.lock;
         ik::Vec3 shift = ik::inertial::StepRootLock(e.lock, raw, stepS > 0.0 ? stepS : 0.0, gRootLock);
         if (e.lock.locks != before.locks) {

@@ -54,6 +54,14 @@ Vec3 StepRootLock(RootLock& state, Vec3 pelvis, double dtS, RootLockLimits const
     return shift;
 }
 
+Vec3 KeepAnchorOnTurn(Vec3 anchor, Affine const& before, Affine const& now) {
+    std::optional<Affine> const inverse = InverseAffine(now);
+    if (!inverse) return anchor;
+    Vec3 const moved = Vec3{now.m[3][0], now.m[3][1], now.m[3][2]} - Vec3{before.m[3][0], before.m[3][1], before.m[3][2]};
+    Vec3 const at = TransformPoint(*inverse, TransformPoint(before, anchor) + moved);
+    return Vec3{at.x, at.y, 0.0};
+}
+
 bool StepSpotGuard(SpotGuard& g, double rawWalkUnitsPerS, double rawFootUnitsPerS, Vec3 world, double dtS, bool locked, bool allowed,
     SpotGuardLimits const& l) {
     double speed = 0.0;

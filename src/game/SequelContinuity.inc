@@ -1370,14 +1370,14 @@ std::string PoseBlendText() {
             if (actor != nullptr && PersonMesh(static_cast<ue3::Object*>(const_cast<void*>(actor))) == p.mesh) who = names.first;
         }
         out += std::format("{}{}: {} pops ({}), blended in {} of {} poses (the longest blend {:.2f} s), offsets at most {:.0f} cm / {:.0f} "
-                           "deg ({}); {} too wide to blend (at most {:.0f} cm); root locks {} (at most {:.0f} cm back, {} poses, {:.2f} s, the "
+                           "deg ({}); {} too wide to blend (at most {:.0f} cm); root locks {} (at most {:.0f} cm back, turned in place {:.0f} deg, {} poses, {:.2f} s, the "
                            "feet moving {:.0f} cm meanwhile; walk-ins held {} poses, {} ends, the widest blended in {:.0f} cm; on the spot "
                            "{:.2f} s, held by the guard {} times, {:.2f} s); {:.0f} us a pose (at most {:.0f}), {} bones ({} the face's){}",
             out.empty() ? "" : "; ", who, p.pops,
             p.pops > 0 ? std::format("the last {} {:.0f} cm / {:.0f} deg at {:.1f} s", p.lastPopName, p.lastPopUnits, p.lastPopDeg, p.lastPopAtS)
                        : std::string("none"),
             p.written, p.calls, p.maxBlendS, p.maxOffsetUnits, p.maxOffsetDeg, p.maxOffsetBone.empty() ? std::string("-") : p.maxOffsetBone,
-            p.refused, p.maxRefusedUnits, p.locks, p.maxLockUnits, p.lockedPoses, p.lockedS, p.lockFootUnits, p.heldPoses, p.holdReleases,
+            p.refused, p.maxRefusedUnits, p.locks, p.maxLockUnits, p.lockTurnDeg, p.lockedPoses, p.lockedS, p.lockFootUnits, p.heldPoses, p.holdReleases,
             p.maxHoldGapUnits, p.onSpotS, p.guards, p.guardS, p.calls > 0 ? p.microsTotal / static_cast<double>(p.calls) : 0.0, p.microsMax,
             p.bones, p.face,
             p.lastReject != nullptr ? std::string(", ") + p.lastReject : std::string());

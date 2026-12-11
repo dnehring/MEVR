@@ -257,6 +257,36 @@ void TestDeadBlend() {
     CHECK(std::string(in::Name(in::Method::Dead)) == "dead" && std::string(in::Name(in::Method::Inertial)) == "inertial");
 }
 
+void TestAnchorKeptOnTurn() {
+    // The debriefing (the owner's report 2026-12-10): a body held 6.4 m ahead of its pawn; the pawn turns 170 degrees in place. The
+    // held body stays where it is in the world (it turns where it stands); a placement still carries it.
+    auto yawed = [](double deg, double x, double y) {
+        double const a = deg * 3.14159265358979323846 / 180.0;
+        mevr::ik::Affine m;
+        m.m[0][0] = std::cos(a); m.m[0][1] = std::sin(a);
+        m.m[1][0] = -std::sin(a); m.m[1][1] = std::cos(a);
+        m.m[3][0] = x; m.m[3][1] = y;
+        return m;
+    };
+    Vec3 const anchor{641.8, 0.9, 0.0};
+    mevr::ik::Affine const before = yawed(273.8, -99.1, 1382.1);
+    Vec3 const worldBefore = mevr::ik::TransformPoint(before, anchor);
+    // Turned in place, step by step as the game did (4 degrees a call): the anchor's world place never moves.
+    Vec3 a = anchor;
+    mevr::ik::Affine last = before;
+    for (int i = 1; i <= 43; ++i) {
+        mevr::ik::Affine const now = yawed(273.8 + 4.0 * i, -99.1, 1382.1);
+        a = in::KeepAnchorOnTurn(a, last, now);
+        last = now;
+        Vec3 const w = mevr::ik::TransformPoint(now, a);
+        CHECK(Near(w.x, worldBefore.x, 1e-6) && Near(w.y, worldBefore.y, 1e-6));
+    }
+    CHECK(Near(a.z, 0.0, 1e-12));
+    // Placed 8 m away, not turned: the anchor stays the same in the component (the body goes with its pawn).
+    Vec3 const placed = in::KeepAnchorOnTurn(anchor, before, yawed(273.8, 700.0, 1382.1));
+    CHECK(Near(placed.x, anchor.x, 1e-9) && Near(placed.y, anchor.y, 1e-9));
+}
+
 void TestGlideAndRootLock() {
     // A line's start pose 2.4 m off (Jacob's 241 cm): the blend's time stretched so nothing glides faster than glideUnitsPerS.
     for (in::Method method : {in::Method::Inertial, in::Method::Dead}) {
@@ -545,6 +575,7 @@ int RunInertialTests() {
     TestVelocityCarried();
     TestDeadBlend();
     TestGlideAndRootLock();
+    TestAnchorKeptOnTurn();
     TestSpotGuard();
     TestSharedVector();
     return gFailures;

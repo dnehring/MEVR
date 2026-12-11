@@ -75,6 +75,12 @@ struct RootLock {
 };
 // The shift (component space, horizontal) to add to every bone this call: zero unless locked.
 Vec3 StepRootLock(RootLock& state, Vec3 pelvis, double dtS, RootLockLimits const& limits = {});
+// The lock's anchor kept where it is in the world while the component turns (the owner's report of 2026-12-10, the Normandy's
+// debriefing: Jacob and Miranda held 6.4 m off their pawns, then the pawns turned about 170 degrees and the held bodies swung round
+// them on 6.4 m circles, one each way). `before` and `now`: the component's local-to-world last call and this one. The component's
+// own move (a placement: the stage putting the pawn on its mark) still carries the anchor with it; only its turn is taken out, so a
+// held person turns where they stand. Flat (z 0), as the anchor. Unchanged if `now` can't be inverted.
+Vec3 KeepAnchorOnTurn(Vec3 anchor, Affine const& before, Affine const& now);
 
 // The on-the-spot guard (research/110 section 12): legs never step on the spot. Under the root lock, a body whose animation steps (a
 // foot moving at least `stepUnitsPerS`, flat, component space, within the last `stepGapS`: a walk's double support between steps)
