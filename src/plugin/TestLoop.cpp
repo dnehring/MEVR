@@ -410,6 +410,7 @@ bool OnPresentThread() {
 
 struct LayerShot {
     bool projection = false;
+    std::uint32_t layerIndex = 0;
     std::string name;
     std::string file;  // planned PNG (empty: not written on its own)
     int eye = -1;      // projection views: 0 left, 1 right
@@ -835,6 +836,7 @@ std::vector<LayerShot> ParseLayers(XrFrameEndInfo const& info) {
                 XrCompositionLayerProjectionView const& view = p->views[v];
                 LayerShot shot;
                 shot.projection = true;
+                shot.layerIndex = i;
                 shot.eye = static_cast<int>(v);
                 shot.name = v == 0 ? "left" : "right";
                 shot.swapchain = view.subImage.swapchain;
@@ -851,6 +853,7 @@ std::vector<LayerShot> ParseLayers(XrFrameEndInfo const& info) {
         } else if (base->type == XR_TYPE_COMPOSITION_LAYER_QUAD) {
             auto const* q = reinterpret_cast<XrCompositionLayerQuad const*>(base);
             LayerShot shot;
+            shot.layerIndex = i;
             shot.swapchain = q->subImage.swapchain;
             shot.rect = q->subImage.imageRect;
             shot.arrayIndex = q->subImage.imageArrayIndex;
@@ -1157,13 +1160,13 @@ void SpectatorEndFrame(XrFrameEndInfo const& info) {
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     std::vector<LayerShot> layers = ParseLayers(info);
     LocateQuads(layers, ReferenceOf(layers), info.displayTime);
-    std::vector<XrSwapchain> projection;
+    std::vector<spectator::ProjectionView> projection;
     std::vector<spectator::Layer> quads;
     for (LayerShot const& l : layers) {
         if (l.projection) {
-            projection.push_back(l.swapchain);
+            projection.push_back({l.eye, l.layerIndex, l.swapchain, l.rect, l.arrayIndex, l.pose, l.fov, l.flags, NameFor(l.swapchain)});
         } else if (l.located) {
-            quads.push_back({l.swapchain, l.rect, l.poseInReference, l.size, l.flags, l.visibility, l.name});
+            quads.push_back({l.swapchain, l.rect, l.arrayIndex, l.poseInReference, l.size, l.flags, l.visibility, l.name});
         }
     }
     ID3D11Texture2D* const picture = spectator::OnEndFrame(projection, quads);

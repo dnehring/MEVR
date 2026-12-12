@@ -160,10 +160,16 @@ constexpr bool kQueryWaitMatters = false;
 #else
 constexpr bool kQueryWaitMatters = true;
 #endif
-std::optional<bool> gEnabledOverride;      // `mevr spectator on|off`, until [Spectator] enabled changes
-std::optional<sp::Camera> gCameraOverride; // `head`, `at`, `follow`, until [Spectator] camera changes
+std::optional<bool> gEnabledOverride;           // `mevr spectator on|off`, until [Spectator] enabled changes
+std::optional<sp::Camera> gCameraOverride;      // `head`, `at`, `follow`, until [Spectator] camera changes
+std::optional<sp::Source> gSourceOverride;      // `eyes`, `capture`, until [Spectator] source changes
+std::optional<sp::ViewFraming> gViewOverride;   // `view full|wide|tight`, until [Spectator] view changes
+std::optional<sp::Stabilize> gStabilizeOverride; // `stab off|gentle|strong`, until [Spectator] stabilize changes
 bool gLastIniEnabled = false;
 sp::Camera gLastIniCamera = sp::kHead;
+sp::Source gLastIniSource = sp::kEyes;
+sp::ViewFraming gLastIniView = sp::kViewFull;
+sp::Stabilize gLastIniStabilize = sp::kStabGentle;
 enum class FreeKind { At, Follow };
 FreeKind gFreeKind = FreeKind::At;
 ue3::Vector gAtLocation{};
@@ -571,6 +577,36 @@ sp::Camera CameraFor(sp::Settings const& settings) {
     return gCameraOverride.value_or(settings.camera);
 }
 
+sp::Source SourceFor(sp::Settings const& settings) {
+    return gSourceOverride.value_or(settings.source);
+}
+
+sp::ViewFraming ViewFor(sp::Settings const& settings) {
+    return gViewOverride.value_or(settings.view);
+}
+
+sp::Stabilize StabilizeFor(sp::Settings const& settings) {
+    return gStabilizeOverride.value_or(settings.stabilize);
+}
+
+char const* ViewName(sp::ViewFraming v) {
+    switch (v) {
+    case sp::kViewFull: return "full";
+    case sp::kViewWide: return "wide";
+    case sp::kViewTight: return "tight";
+    default: return "full";
+    }
+}
+
+char const* StabName(sp::Stabilize s) {
+    switch (s) {
+    case sp::kStabOff: return "off";
+    case sp::kStabGentle: return "gentle";
+    case sp::kStabStrong: return "strong";
+    default: return "gentle";
+    }
+}
+
 std::optional<Aim> AimFor(sp::Settings const& settings, float dt, ue3::Object* controller, ue3::Object* pawn) {
     sp::Camera const camera = CameraFor(settings);
     if (camera != gFollowCamera) {
@@ -675,6 +711,18 @@ void Tick(float deltaSeconds, Link const& link) {
         gLastIniCamera = settings.camera;
         gCameraOverride.reset();
     }
+    if (settings.source != gLastIniSource) {
+        gLastIniSource = settings.source;
+        gSourceOverride.reset();
+    }
+    if (settings.view != gLastIniView) {
+        gLastIniView = settings.view;
+        gViewOverride.reset();
+    }
+    if (settings.stabilize != gLastIniStabilize) {
+        gLastIniStabilize = settings.stabilize;
+        gStabilizeOverride.reset();
+    }
     bool const on = EffectiveEnabled(settings);
     if (gSettingOn != on) {
         gSettingOn = on;
@@ -703,6 +751,39 @@ void Tick(float deltaSeconds, Link const& link) {
             log::Warn("spectator: the host (services older than v24) can't show it: close the game and redeploy the host");
         }
         gStatus = "off (the host is older than v24)";
+        return;
+    }
+    // Default first-person streamer mode (2026-12-12): GPU eye-view mirror on the host. No SceneCapture2DActor, no 3rd
+    // scene render, no hidden head meshes, works identically in gameplay, vehicles, cutscenes, and menus across all 3 games.
+    if (CameraFor(settings) == sp::kHead && SourceFor(settings) == sp::kEyes) {
+        ShowHead("eye-mirror");
+        if (gState.actor != nullptr) {
+            if (gState.world == engine::World() && ReflectionUp()) {
+                Destroy("eye-mirror");
+            } else {
+                Forget("eye-mirror");
+            }
+        }
+        gFollow = {};
+        sp::ViewFraming const view = ViewFor(settings);
+        sp::Stabilize const stab = StabilizeFor(settings);
+        sp::Frame out{};
+        out.state = sp::kEyeMirror;
+        out.camera = sp::kHead;
+        out.width = static_cast<std::uint32_t>(settings.width);
+        out.height = static_cast<std::uint32_t>(settings.height);
+        out.flags = (settings.mirror ? sp::kFlagMirror : 0u) | (settings.layers ? sp::kFlagLayers : 0u);
+        out.presentHz = settings.presentHz;
+        out.viewFraming = static_cast<std::int32_t>(view);
+        out.stabilize = static_cast<std::int32_t>(stab);
+        gLast = out;
+        link.publish(&out);
+        std::string const status = std::format("eye-mirror: {}x{}, view={}, stabilize={}", out.width, out.height, ViewName(view), StabName(stab));
+        gStatus = status;
+        if (status != gLoggedStatus) {
+            log::Info("spectator: {}", status);
+            gLoggedStatus = status;
+        }
         return;
     }
     if (gState.actor != nullptr && gState.world != engine::World()) {
@@ -860,7 +941,53 @@ std::string Command(std::string const& rest) {
     }
     if (verb == "head") {
         gCameraOverride = sp::kHead;
+        if (SourceFor(settings) == sp::kEyes) {
+            return std::format("eye-mirror (head view: view={}, stabilize={})", ViewName(ViewFor(settings)), StabName(StabilizeFor(settings)));
+        }
         return "the head camera (smoothed over " + std::format("{:.2f}", settings.smoothS) + " s)";
+    }
+    if (verb == "eyes") {
+        gSourceOverride = sp::kEyes;
+        gCameraOverride = sp::kHead;
+        return std::format("spectator source: eyes (view={}, stabilize={})", ViewName(ViewFor(settings)), StabName(StabilizeFor(settings)));
+    }
+    if (verb == "capture") {
+        gSourceOverride = sp::kCapture;
+        return "spectator source: SceneCapture2D";
+    }
+    if (verb == "view") {
+        std::string arg;
+        words >> arg;
+        if (arg == "full") {
+            gViewOverride = sp::kViewFull;
+            return "spectator view: full";
+        }
+        if (arg == "wide") {
+            gViewOverride = sp::kViewWide;
+            return "spectator view: wide";
+        }
+        if (arg == "tight") {
+            gViewOverride = sp::kViewTight;
+            return "spectator view: tight";
+        }
+        return "usage: mevr spectator view full | wide | tight";
+    }
+    if (verb == "stab" || verb == "stabilize") {
+        std::string arg;
+        words >> arg;
+        if (arg == "off") {
+            gStabilizeOverride = sp::kStabOff;
+            return "spectator stabilize: off";
+        }
+        if (arg == "gentle") {
+            gStabilizeOverride = sp::kStabGentle;
+            return "spectator stabilize: gentle";
+        }
+        if (arg == "strong") {
+            gStabilizeOverride = sp::kStabStrong;
+            return "spectator stabilize: strong";
+        }
+        return "usage: mevr spectator stab off | gentle | strong";
     }
     if (verb == "at") {
         float x = 0.0f, y = 0.0f, z = 0.0f, yaw = 0.0f, pitch = 0.0f;
@@ -903,7 +1030,7 @@ std::string Command(std::string const& rest) {
     if (verb == "loc") {
         return std::format("spectator: {}", where());
     }
-    return "usage: mevr spectator [status] | on | off | head | at [X Y Z YAW PITCH] | follow [RIGHT FORWARD UP [LOOKUP]] | loc";
+    return "usage: mevr spectator [status] | on | off | head | eyes | capture | view full|wide|tight | stab off|gentle|strong | at [X Y Z YAW PITCH] | follow [RIGHT FORWARD UP [LOOKUP]] | loc";
 #else
     (void)rest;
     return "mevr spectator: not on this game";
@@ -913,11 +1040,14 @@ std::string Command(std::string const& rest) {
 std::string StatusJson() {
     namespace json = vr::test_request;
 #if MEVR_SPECTATOR_GAME
-    return std::format("{{\"status\": {}, \"state\": {}, \"camera\": {}, \"actor\": {}, \"owner\": {}, \"enabled\": {}, \"enabledTicks\": {}, "
+    return std::format("{{\"status\": {}, \"state\": {}, \"camera\": {}, \"source\": {}, \"viewFraming\": {}, \"stabilize\": {}, \"actor\": {}, \"owner\": {}, \"enabled\": {}, \"enabledTicks\": {}, "
                        "\"size\": [{}, {}], \"format\": {}, \"resource\": \"0x{:X}\", \"generation\": {}, \"fovDeg\": {}, \"flags\": {}, "
                        "\"headHidden\": {}, \"fromHead\": {}, \"location\": [{}, {}, {}], \"rotation\": [{}, {}, {}], \"created\": {}, "
                        "\"capturingTicks\": {}, \"povTicks\": {}, \"pose\": {{\"position\": [{}, {}, {}], \"orientation\": [{}, {}, {}, {}]}}}}",
         json::JsonString(gStatus), gLast.state, json::JsonString(gLast.camera == sp::kHead ? "head" : "free"),
+        json::JsonString(gLast.state == sp::kEyeMirror ? "eyes" : "capture"),
+        json::JsonString(ViewName(static_cast<sp::ViewFraming>(gLast.viewFraming))),
+        json::JsonString(StabName(static_cast<sp::Stabilize>(gLast.stabilize))),
         json::JsonString(ue3::runtime::FullName(gState.actor)), json::JsonString(ue3::runtime::FullName(gState.owner)),
         gState.enabled ? "true" : "false", gState.enabledTicks, gLast.width, gLast.height, gLast.pixelFormat, gLast.resource, gLast.generation,
         json::JsonNumber(gState.fovDeg), gLast.flags, gHiddenHead.size(), gLastFromHead ? "true" : "false", json::JsonNumber(gLastLocation.x),
@@ -932,7 +1062,9 @@ std::string StatusJson() {
 
 void LogStats() {
 #if MEVR_SPECTATOR_GAME
-    if (gState.actor != nullptr || gFailed) {
+    if (gLast.state == sp::kEyeMirror) {
+        log::Info("    spectator: {}", gStatus);
+    } else if (gState.actor != nullptr || gFailed) {
         log::Info("    spectator: {}; {} ticks capturing since the last heartbeat, {} of them re-pointed ({} in all, {} from the game's "
                   "camera), pose {:.0f} {:.0f} {:.0f}",
             gStatus, gTicksSinceStats, gPointsSinceStats, gCapturingTicks, gPovTicks, gLastLocation.x, gLastLocation.y, gLastLocation.z);

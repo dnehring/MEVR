@@ -1150,10 +1150,12 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
 - [ ] Flat screen -> world (2026-11-25, research/30 section 10, research/62 "The shadows' return"): the galaxy map's travel and
   return, a menu opening and a flat cutscene's end show black for a moment, never the last picture crossed; after a
   cutscene no shadows in one eye (the log's `the shadows are still as wanted` / `the game turned shadows back on`).
-- [ ] The streamer view (2026-11-23, research/49 "2026-11-23", docs/recording-promo.md): Display > Streamer view on, record
-  2 minutes with OBS Game Capture on each game (a walk, a fight, the omni-tool's map, a conversation): the picture as wide
-  as you see, steady, the hands and the HUD where you see them, the window near 60 fps, and the headset's frame rate with it
-  on against off (fpsVR).
+- [ ] The streamer view (updated 2026-12-12, research/49 "2026-12-12", docs/recording-promo.md): Display > Streamer desktop
+  on (default eye-view mirror, `Full` + `Gentle`), record with OBS Game Capture on foot, in vehicles (Skycar/Hammerhead/Mako),
+  with the omni-tool map and in a 3D cinema cutscene: check asymmetric binocular nasal-edge blend on Quest 3 / PS VR2 (no
+  double-vision in the centre, smooth outer-left blend), vertical perspective (`Full` vs `Wide` vs `Tight`), roll-leveling /
+  damping feel (`Off` vs `Gentle` vs `Strong`, never black borders), quad layers (HUD, sights, reticle) locked to the world,
+  and near-zero headset FPS impact in fpsVR.
 - [ ] Wear the PS VR2 at Eden Prime's heavy spot, on a Presidium walk and in a fight with today's defaults; Claude
   reads fpsVR and the frame probe. (research/35 attempts 41-43)
 - [ ] Motion blur: in the first minutes after a cold launch and after each level change, does one eye smear on its own?

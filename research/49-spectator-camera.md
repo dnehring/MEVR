@@ -251,3 +251,64 @@ query, plugin/UiWorldFigure). Per-game defaults in `ReadSpectator`:
   (no third render), or a cheaper capture on ME3 (fewer draws: a shorter view distance, no dynamic objects far away) [not built].
 - A pitfall on the way: `MEVR_WITH_HALCYON` is ME1's host only; the sequels define `MEVR_WITH_HALCYON_LE2`/`_LE3`. The first two
   builds of the check compiled to "never" on the sequels and measured nothing (B = C).
+
+### 2026-12-12: Eye-view streamer mirror (the default)
+
+During an ME2 headset session in the Skycar (`BioP_Exp1Lvl2`, `SFXVehicleHover_TaxiCab_1`), the owner tried Streamer desktop at
+`90` degrees and reported two problems: it lost vertical dimension, and it wasn't even first person.
+
+**Root causes (confirmed from session logs and snapshots):**
+1. **Not first person in vehicles/cockpits:** `CalcViewDetour` places the headset eyes in the Skycar/Hammerhead cockpit at render
+   time (`GetVehicleSeatPose`) without modifying `CameraCache.POV`. `game/Spectator` read `view_anchor::Current()` (built from
+   `CameraCache.POV`), so `SceneCapture2D` filmed from ~7.1 m behind the Skycar in third person, missing the cockpit and
+   post-processing (which ME2/ME3 captures also skip). Similar gaps affect Hammerhead `bOwnerNoSee`, ME1 Mako `bOnlyOwnerSee`
+   cockpit parts, and ME3 vehicles/mounted guns.
+2. **Vertical FOV crushed in rectilinear 16:9:** `90` degrees horizontal on 16:9 yields only `58.7` degrees vertical (`±29.4°`),
+   whereas a Quest 3 eye spans `99°` vertical (`+44° / −55°`, biased downward toward hands/weapons/cockpit) — losing 41% of the
+   vertical field and `25.6°` below eye level.
+
+**Owner's decision:** replace the default `Streamer desktop` (`camera = head`) across ME1, ME2 and ME3 with a **GPU Eye-View
+Streamer Mirror** (`[Spectator] source = eyes`, default): 16:9, capturing both eyes' horizontal FOV and vertical perspective,
+with gentle border-free stabilization and zero third scene render. `SceneCapture2D` remains for external filming
+(`mevr spectator at` / `follow` or `[Spectator] source = capture`).
+
+**Design & implementation:**
+- **Projection (`core/vr/Spectator` `PlanEyeView`):** computes the binocular horizontal envelope (`min(angleLeft)..max(angleRight)`)
+  and vertical intersection, biases `yCenter` toward the headset's vertical midpoint (preserving the downward view of hands and
+  cockpits), reserves stabilization margins, and maps vertical rays via a smooth cubic vertical extension
+  `ty = yCenter + tanHalfY * (ndcY * (1 + k * ndcY^2))` (`k <= 0.40`). Unlike Panini (which shrinks center VFOV on 16:9 for a
+  fixed horizontal span), cubic vertical extension keeps center slope strictly 1:1 (round faces, undistorted center) and vertical
+  lines strictly straight while pulling ~88° vertical on Quest 3 (`~103° H × 88° V`) or ~76° vertical on a 90° headset into 16:9.
+  Three presets in `[Spectator] view`: `full` (default, cubic vertical extension), `wide` (binocular rectilinear), `tight` (90°
+  rectilinear).
+- **Border-free stabilization (`LevelHorizon`, `StepEyeStabilizer`):** removes head roll about forward (clamped to `12°`/`18°`
+  with zenith fade) and applies critically damped orientation smoothing (`0.08 s` gentle / `0.16 s` strong), then binary-searches
+  16 perimeter rays of the output frame against the binocular eye envelope so stabilization NEVER introduces black borders.
+- **Host GPU compositor (`plugin/Spectator` `ComposeEyeMirror`):**
+  - Copies submitted OpenXR eye swapchains in `OnImageReleased` while `state == kEyeMirror` (supports `RGBA8`/`BGRA8`/`FP16`/
+    `R10G10B10A2` and `Texture2DArray` slices; retains held swapchains across frames and prunes unused ones after 600 frames).
+  - `PSEyeMirror`: uses right eye across center/right (zero stereo ghosting, exact single-eye sight alignment) and blends the
+    left eye converged at `2.5 m` smoothly across the nasal edge (`smoothstep` over 7.6% width, only where the secondary eye has
+    greater margin). Blended overlay projection layers (e.g. LE1 Galaxy Map Hologram) composite on top in submission order.
+  - `VSQuadCurved`: `8×8` tessellated quad vertex shader (`384` verts) solving the exact inverse cubic (`SolveCubicV`) per grid
+    vertex in stabilized camera space so HUD, sights, reticle, wheels and menus stay locked pixel-for-pixel to the world.
+  - **Cinema / flat-screen passthrough:** when no world projection layer is submitted (3D cinema screen cutscenes/conversations,
+    Bink videos, title screen, flat menus — skipping `CinemaBackdrop`'s `"backdrop"` layer), resets stabilization and composites
+    the screen quad aspect-fitted with its `"hud"` overlay, `"mainmenu"`/`"menu"`, and `"fade"` straight through at full quality.
+- **Mod & menu (`game/Spectator`, `HandCalibration`, `MenuSettings`, `MainMenuSettings`, `assets/menu/main.rml`):**
+  - In `source = eyes` + `camera = head`, `game/Spectator::Tick` publishes `kEyeMirror` directly with no `SceneCapture2DActor`,
+    no hidden head meshes, and no `player::Controller()` requirement (works on title screens and loads too).
+  - Display menu rows updated to **Streamer desktop**, **Streamer desktop view** (`Full` / `Wide` / `Tight`), and **Streamer
+    desktop stabilization** (`Off` / `Gentle` / `Strong`).
+
+**Verified (2026-12-12, ME2 on `mevrfake` `quest3-steamvr` profile: asymmetric `54°/40° H`, `+44°/−55° V`; session
+`20261212-153030-023-LE2-streamer-eye`):**
+- On foot (Freedom's Progress, Save 4) and in the Skycar (`BioP_Exp1Lvl2`, `SFXVehicleHover_TaxiCab`): `view=full` rendered
+  `1920×1080` at `103.0° × 88.3°` (`verticalCurve = 0.40`, `stabilize = gentle`), stitching both outer eyes seamlessly with
+  straight verticals, round center, full upper/lower vertical perspective (rooflines/lights and gun/ammo/cockpit hull), and
+  HUD/label quads locked in 3D; `view=wide` (`103.0° × 69.1°`) and `view=tight` (`90° × 58°`) switched live via console.
+- Flat/squad/loading screens switched cleanly to `screen-passthrough: 1920x1080 (quad0)` and back to `eye-mirror`.
+- Cost: `0.036 ms` total CPU per picture (`copies 0.012 ms`, `composite 0.013 ms`, `mirror 0.011 ms`), `60.0` window fps,
+  `0` `SceneCapture2DActor`s created (down from `7.1 ms` / 71 fps on ME2 and 70 fps on ME3).
+- Remaining physical headset check (`notes/headset-checklist.md`): live OBS capture on Quest 3 / PS VR2 verifying asymmetric
+  nasal-edge blend in motion and stabilization feel.

@@ -546,16 +546,17 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Waits for:** T21 on ME3 for a body to look at. **Who:** nobody yet.
 
 #### T20 The spectator mirror, the streamer view [R30]
-- **State:** LE1 verify · LE2 done (fake headset) · LE3 done (fake headset) (audit 2026-11-27)
+- **State:** LE1 verify · LE2 done (fake headset) · LE3 done (fake headset) (audit 2026-11-27; eye-view mirror default 2026-12-12)
   Before: LE1 verify · LE2 verify · LE3 verify (built 2026-11-23, the owner: a streamer view for promotional footage)
-- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** both sequels seen on the
-  fake headset (research/49 2026-11-23: the headset drops to 70 fps while the view is on). Left: a real OBS capture in the
-  headset.
+- **Update 2026-12-12:** Default `[Spectator] source = eyes` replaced the 3rd-render `SceneCapture2D` for `camera = head` across
+  ME1, ME2 and ME3 with a GPU eye-view mirror (16:9 binocular horizontal + smooth cubic vertical extension `view = full`,
+  horizon/damped border-free stabilization `stabilize = gentle`, curved quad layer composite, clean 3D cinema screen passthrough,
+  zero 3rd scene render). `SceneCapture2D` stays for console free-cam (`at`/`follow`) and `source = capture`.
 - **Lives in:** `game/Spectator` (every game, each game's reach), `plugin/Spectator` (every host), `core/vr/Spectator`; seams
   LE1 `MevrBridge::SpectatorPresent`/`SpectatorMirror`, the sequels' `MevrSeams::SpectatorPresent`/`SpectatorMirror`;
-  HostServices v47 `eyeFovs`. How-to: docs/recording-promo.md; record: research/49 "2026-11-23".
-- **Left:** each game's run on the fake headset (the picture against the eye at one pose, the cost, the window's rate); a
-  real OBS recording in the headset on each game (notes/headset-checklist.md).
+  HostServices v47 `eyeFovs`. How-to: docs/recording-promo.md; record: research/49 "2026-12-12".
+- **Left:** real Quest 3 / headset OBS recording checking asymmetric binocular nasal-edge blend, `Full`/`Wide`/`Tight` framing
+  and `Gentle`/`Strong` stabilization feel on foot and in vehicles (notes/headset-checklist.md).
 
 ### Body and weapons
 

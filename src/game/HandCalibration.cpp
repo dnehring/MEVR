@@ -2313,6 +2313,40 @@ vr::spectator::Settings ReadSpectator(Ini const& ini) {
     flag("layers", s.layers);
     flag("viewActor", s.viewActor);
     flag("hideHead", s.hideHead);
+    if (auto const text = ini::Get(ini, "Spectator", "source"); text && !Strip(*text).empty()) {
+        std::string const lower = ini::Lower(Strip(*text));
+        if (lower == "eyes") {
+            s.source = vr::spectator::kEyes;
+        } else if (lower == "capture") {
+            s.source = vr::spectator::kCapture;
+        } else {
+            log::Warn("spectator: can't read source = {} (eyes or capture); eyes kept", *text);
+        }
+    }
+    if (auto const text = ini::Get(ini, "Spectator", "view"); text && !Strip(*text).empty()) {
+        std::string const lower = ini::Lower(Strip(*text));
+        if (lower == "full") {
+            s.view = vr::spectator::kViewFull;
+        } else if (lower == "wide") {
+            s.view = vr::spectator::kViewWide;
+        } else if (lower == "tight") {
+            s.view = vr::spectator::kViewTight;
+        } else {
+            log::Warn("spectator: can't read view = {} (full, wide or tight); full kept", *text);
+        }
+    }
+    if (auto const text = ini::Get(ini, "Spectator", "stabilize"); text && !Strip(*text).empty()) {
+        std::string const lower = ini::Lower(Strip(*text));
+        if (lower == "off" || lower == "0") {
+            s.stabilize = vr::spectator::kStabOff;
+        } else if (lower == "gentle" || lower == "1") {
+            s.stabilize = vr::spectator::kStabGentle;
+        } else if (lower == "strong" || lower == "2") {
+            s.stabilize = vr::spectator::kStabStrong;
+        } else {
+            log::Warn("spectator: can't read stabilize = {} (off, gentle or strong); gentle kept", *text);
+        }
+    }
     if (auto const text = ini::Get(ini, "Spectator", "camera"); text && !Strip(*text).empty()) {
         std::string const lower = ini::Lower(Strip(*text));
         if (lower == "head") {
@@ -2340,7 +2374,16 @@ std::string Describe(vr::spectator::Settings const& s) {
     if (!s.enabled) {
         return "off ([Spectator] enabled = 0)";
     }
-    return std::format("on: {}x{} {} render target, {} across, the {} camera{}, post process {}, near plane {:.0f} units, "
+    if (s.source == vr::spectator::kEyes && s.camera == vr::spectator::kHead) {
+        char const* const viewName = s.view == vr::spectator::kViewWide ? "wide" : s.view == vr::spectator::kViewTight ? "tight" : "full";
+        char const* const stabName = s.stabilize == vr::spectator::kStabOff ? "off"
+                                   : s.stabilize == vr::spectator::kStabStrong ? "strong" : "gentle";
+        return std::format("on (eye-mirror): {}x{}, view {}, stabilize {}, the desktop window {} at {}, our layers {}",
+            s.width, s.height, viewName, stabName, s.mirror ? "shows it" : "keeps Halcyon's mirror",
+            s.presentHz > 0.0f ? std::format("about {:.0f} Hz", s.presentHz) : std::string("Halcyon's mirror rate"),
+            s.layers ? "composited in" : "left out");
+    }
+    return std::format("on (capture): {}x{} {} render target, {} across, the {} camera{}, post process {}, near plane {:.0f} units, "
                        "the desktop window {} at {}, our layers {}, view actor {}, head hidden {}, the Umbra query wait {}",
         s.width, s.height, s.floatTarget ? "float (FloatRGB)" : "8-bit (A8R8G8B8)",
         s.fovAuto ? std::format("the headset's field (auto, at most {:.0f} degrees; {:.0f} until known)", s.fovMaxDeg, s.fovDeg)

@@ -7,26 +7,48 @@
 #include <optional>
 #include <utility>
 
-// The spectator camera (research/49): a mono 16:9 render of the VR experience for stills and video, from a smoothed
-// head pose or a pose set from the console, with our quad layers composited in, shown in the game's desktop window
-// in place of Halcyon's one-eye mirror.
+// The spectator camera / streamer view (research/49): a 16:9 first-person picture of the VR experience for streaming
+// and recording, shown in the game's desktop window in place of Halcyon's one-eye mirror.
 //
-// The mod (game/Spectator) owns the capture: a SceneCapture2DActor with a 16:9 render target, pointed each tick at the
-// camera's pose and published here (HostServices v24, setSpectator). The host (plugin/Spectator) finds the render
-// target's D3D11 texture, draws the frame's quad layers over it from the camera's pose and puts the result in the
-// backbuffer before each Present. This file is what both share, plus the camera's math: engine-agnostic, unit-tested
-// (tests/Main.cpp TestSpectator). Tracking space as core/vr/ScopeCapture (OpenXR axes, Halcyon's app space).
+// Two sources share the host compositor (plugin/Spectator):
+//   - eyes (default for camera = head, 2026-12-12): reprojects the already-rendered left and right VR eyes into 16:9
+//     (combining both eyes' horizontal FOV with smooth vertical-preserving framing and horizon/damped stabilization,
+//     compositing our quad layers over it and passing 3D cinema screen cutscenes straight through at full quality) —
+//     always genuine first person across all vehicles and modes, full post-processing, near-zero FPS cost;
+//   - capture (camera = free for console `at`/`follow`, or [Spectator] source = capture): a SceneCapture2DActor with a
+//     16:9 render target managed by game/Spectator.
+// This file is what mod and host share, plus the camera's math: engine-agnostic, unit-tested (tests/Main.cpp TestSpectator).
 namespace mevr::vr::spectator {
 
-// ---- Settings ([Spectator] in <GAME>MEVR.ini, parsed by the mod) --------------------------------------------------
+// ---- Settings ([Spectator] in settings.ini, parsed by the mod) ------------------------------------------------------
 enum Camera : std::int32_t {
-    kHead = 0,  // the head's world pose, smoothed (video that doesn't shake)
+    kHead = 0,  // the player's first-person view
     kFree = 1,  // a pose set from the console (`mevr spectator at`, `follow`): a replay filmed from outside
+};
+
+enum Source : std::int32_t {
+    kEyes = 0,     // GPU eye-view mirror: reprojected from the submitted VR eyes (default; no 3rd scene render)
+    kCapture = 1,  // SceneCapture2D 3rd render (automatic for camera = free, or [Spectator] source = capture)
+};
+
+enum ViewFraming : std::int32_t {
+    kViewFull = 0,   // full binocular horizontal + smooth cubic vertical extension (center 1:1, straight verticals)
+    kViewWide = 1,   // full binocular horizontal, pure rectilinear 16:9 (biased to the headset's vertical centre)
+    kViewTight = 2,  // narrower 90 deg horizontal rectilinear 16:9 (wider stabilization margin)
+};
+
+enum Stabilize : std::int32_t {
+    kStabOff = 0,     // raw head orientation (no roll leveling or smoothing)
+    kStabGentle = 1,  // horizon roll leveling + light damping (~0.08 s) + small border-free margin
+    kStabStrong = 2,  // horizon roll leveling + calmer damping (~0.16 s) + wider border-free margin
 };
 
 struct Settings {
     bool enabled = false;      // enabled: off by default; off it costs nothing (no actor, no render, no composite)
-    int width = 1920;          // width, height: the render target (16:9 is expected; 3840x2160 allowed)
+    Source source = kEyes;     // source = eyes (default, 2026-12-12) | capture (SceneCapture2D 3rd render)
+    ViewFraming view = kViewFull;      // view = full (default) | wide | tight (eye-mirror 16:9 framing)
+    Stabilize stabilize = kStabGentle; // stabilize = off | gentle (default) | strong (eye-mirror stabilization)
+    int width = 1920;          // width, height: the output / render target (16:9 is expected; 3840x2160 allowed)
     int height = 1080;
     float fovDeg = 85.0f;      // fovDeg: the horizontal field of view, degrees (a number; or `auto`, below)
     bool fovAuto = true;       // fovDeg = auto (the default since 2026-11-23, the owner: "the full FOV of the player"): the
@@ -112,23 +134,61 @@ XrQuaternionf Exp(XrVector3f const& rotationVector);
 // The angle between two orientations, radians.
 float AngleBetween(XrQuaternionf const& a, XrQuaternionf const& b);
 
+// ---- The eye-view streamer mirror (2026-12-12, research/49) ---------------------------------------------------------
+// Projection plan for mapping both rendered VR eyes into a 16:9 desktop frame:
+//   tx = ndcX * tanHalfX
+//   ty = yCenter + tanHalfY * VerticalStretch(ndcY, verticalCurve)
+// VerticalStretch(y, k) = y * (1 + k * y^2) keeps slope 1 at the centre (no squashed faces or circles) and straight
+// vertical lines while smoothly pulling the headset's upper and lower vertical view into 16:9.
+struct EyePlan {
+    bool valid = false;
+    float tanHalfX = 1.0f;
+    float tanHalfY = 0.5625f;
+    float yCenter = 0.0f;
+    float verticalCurve = 0.0f;
+    float envTanL = -1.0f;  // binocular envelope in head tangent space (what left+right together cover)
+    float envTanR = 1.0f;
+    float envTanD = -1.0f;
+    float envTanU = 1.0f;
+    float hFovDeg = 90.0f;
+    float vFovDeg = 58.7f;
+};
+float VerticalStretch(float ndcY, float verticalCurve);
+float VerticalUnstretch(float stretched, float verticalCurve);
+EyePlan PlanEyeView(XrFovf const& left, XrFovf const& right, int width, int height, ViewFraming framing, Stabilize stab);
+
+// Horizon roll-leveling and border-free rotational stabilization for the eye-view mirror.
+struct EyeStabilizer {
+    Follow follow;
+};
+struct StabilizedView {
+    XrQuaternionf orientation{0.0f, 0.0f, 0.0f, 1.0f};  // stabilized camera orientation in app space
+    XrQuaternionf delta{0.0f, 0.0f, 0.0f, 1.0f};        // Conjugate(head) * orientation: maps camera ray -> head ray
+    float clampedFraction = 1.0f;                       // 1.0 when un-clamped; < 1.0 when pulled in to avoid black edges
+};
+void Reset(EyeStabilizer& stabilizer);
+XrQuaternionf LevelHorizon(XrQuaternionf const& orientation, float maxRollDeg);
+StabilizedView StepEyeStabilizer(EyeStabilizer& stabilizer, XrQuaternionf const& headOrientation,
+    float dtS, Stabilize stab, EyePlan const& plan);
+
 // ---- What the mod publishes each tick (mod -> host, HostServices::setSpectator) ------------------------------------
 enum State : std::int32_t {
-    kOff = 0,        // no capture (setting off, no player, a failure): the desktop window keeps Halcyon's mirror
-    kCapturing = 1,  // enabled and pointed this tick
+    kOff = 0,        // no streamer view (setting off, no player in capture mode, a failure): window keeps Halcyon's mirror
+    kCapturing = 1,  // SceneCapture2D enabled and pointed this tick (free-cam or source = capture)
+    kEyeMirror = 2,  // GPU eye-view mirror: the host reprojects the submitted VR eyes + quad layers (no 3rd render)
 };
 
 struct Frame {
     std::uint32_t size = sizeof(Frame);  // the mod's struct size: the host ignores a mismatch
     std::int32_t state = kOff;
     std::int32_t camera = kHead;
-    std::int32_t pixelFormat = 0;      // EPixelFormat of the render target
+    std::int32_t pixelFormat = 0;      // EPixelFormat of the render target (kCapturing)
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::uint64_t resource = 0;        // the render target's FTextureResource* (UTexture.Resource): engine memory
     std::uint64_t generation = 0;      // changes whenever `resource` may have (a new render target)
     std::uint32_t enabledTicks = 0;    // ticks since it was enabled (its first renders aren't there yet)
-    float tanHalfX = 0.0f;             // the frustum's half-angle tangents (symmetric)
+    float tanHalfX = 0.0f;             // the frustum's half-angle tangents (symmetric, kCapturing)
     float tanHalfY = 0.0f;
     XrPosef pose{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};  // tracking space: where it renders from (looks -Z)
     std::uint32_t flags = 0;           // kFlag* below
@@ -138,6 +198,8 @@ struct Frame {
                                        // gives that capture no Umbra query (research/49, 2026-11-07)
     float presentHz = 0.0f;            // Settings::presentHz (2026-11-23): the window's rate while it shows the picture
     float fovDeg = 0.0f;               // the field the capture renders with (for the host's log and snapshot)
+    std::int32_t viewFraming = kViewFull;   // Settings::view (kEyeMirror, 2026-12-12)
+    std::int32_t stabilize = kStabGentle;   // Settings::stabilize (kEyeMirror, 2026-12-12)
 };
 inline constexpr std::uint32_t kFlagMirror = 1u;  // the desktop window shows the picture
 inline constexpr std::uint32_t kFlagLayers = 2u;  // our quad layers are composited in
