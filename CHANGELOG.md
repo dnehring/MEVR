@@ -7,20 +7,25 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
-- In first-person conversations, characters holding a pose can glance toward you without turning their bodies to follow you.
-  The scene keeps control of any look it explicitly directs.
+## 0.5.4 (2026-12-12)
 
+- **Stabilized 16:9 Streamer desktop view (all three games).** Display > Streamer desktop now reprojects both rendered VR eyes
+  directly into a 16:9 picture with minimal frame-rate cost (no third scene render), keeping genuine first person in vehicles
+  (Mako, Hammerhead, Skycab), on foot, and with omni-tool screens, and passing 3D cinema screen cutscenes and flat menus
+  straight through. New **Streamer desktop view** (`Full`, `Wide`, `Tight`; `Full` captures both eyes' width and vertical
+  perspective with a 1:1 centre) and **Streamer desktop stabilization** (`Off`, `Gentle`, `Strong`; levels head roll and
+  smooths small shake without black borders) rows replace the old FOV picker.
 - **Drive the Skycab in first person in Mass Effect 2.** Releases with cockpit assets include the cabin for the
   Lair of the Shadow Broker chase. Grip the holographic wheel to steer, use the right trigger to accelerate and
   the left to brake. Liara sits beside you and your other squadmate rides in the back. Setup installs and repairs
   the cabin without replacing the mission. To keep the original chase camera, set `SkycarFirstPerson=0` under
   `[Experimental]` in settings.ini.
-
-- **First-person conversations keep eye contact in Mass Effect 2 and 3 (and follow your headset eyes in all three games).**
-  Speakers and listeners in Mass Effect 2 and 3 now receive role-based eye contact when the game leaves an NPC without a look-at
-  target (matching Mass Effect 1), bystanders within a glance look at the speaker, and looks aimed at Shepard always track your
-  actual VR eyes in all three games instead of waiting until you move half a metre from Shepard's animated head. Also fixed a
-  facing drift in Mass Effect 2 and 3 where pawn physics could gradually turn an NPC toward a dropped camera-cut facing.
+- **Clearer VR picture: vignette, depth of field, and bloom off in VR (all three games).** Turns off the game's screen-edge
+  vignette (including across level/chain rebuilds), depth of field blur, and bloom glow while keeping the game's colour
+  grading and tonemapping intact. Set `[Display] depthOfField = 1` or `bloom = 1` in `settings.ini` to restore the game's.
+- **Opt-in Hybrid stereo on Mass Effect 2 and 3, and optional DLSS 5 Neural Rendering.** Hybrid stereo (alternate-eye warp) is
+  available in all builds (off by default), works alongside DLSS Super Resolution, keeps power effects aligned per eye, and
+  stays steady while our menu is open. Optional DLSS 5 Neural Rendering with live pass tuning is also available when installed.
 - **DLSS is sharper, and DLAA is gone.** DLSS Super Resolution now sharpens its result and lets the game use the sharper
   texture detail DLSS needs, so Quality keeps as much fine detail as DLAA did while rendering under half the pixels and holding
   90 Hz. DLAA is no longer offered: at a full-size target it missed 90 Hz and blurred more than having DLSS off. A saved DLAA
@@ -46,17 +51,29 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 - **Every gun drawn in one hand sits where the pistol does (Calibrated).** An assault rifle or a sniper rifle in one hand now
   takes your calibrated pistol hold, as the shotgun already did, and eases onto the shouldered rifle hold as your left hand
   takes it. Before, a rifle drawn one-handed pointed well off where the pistol's sight had taught you to look.
-- **Bug reports say what your frame rate was.** Every report made in the game now carries the last 30 seconds of frame
-  timing, in all three games, with nothing to switch on first. REPORT.md says who set the pace: full rate, SteamVR
-  throttling the game, the render thread, the game thread, or something outside the game (the GPU, the compositor, a frame
-  limiter). A report that says "it was laggy" now arrives with the lag in it.
-- **Optional downloads are pinned to your release.** MEVR Setup (and the copy in the game's ASI folder) now downloads DLSS,
-  Enhanced squadmates and the voice model only as the exact files your MEVR release names, checked against their size and
-  SHA-256, without asking GitHub which files are newest. The install record lists which add-on files are installed.
+- **Squad placement arc aims cleanly from your hand and drops to the floor at walls.** The placement arc now leaves along your
+  hand's aim consistently on every controller and drops to the floor at the foot of a wall when you point into one.
 - **A render resolution slider.** Display > Render resolution is now a slider from 50% to 120% of your headset's own eye
   size, in steps of 5%, on all three games. Quality, Balanced and Performance still pick 100%, 85% and 75%; any other
   value shows as Custom. Mass Effect 2 and 3's **Maximum resolution per eye** row and its 3200-pixel ceiling are gone.
   Restart the game after moving the slider.
+- **Bug reports say what your frame rate was.** Every report made in the game now carries the last 30 seconds of frame
+  timing, in all three games, with nothing to switch on first. REPORT.md says who set the pace: full rate, SteamVR
+  throttling the game, the render thread, the game thread, or something outside the game (the GPU, the compositor, a frame
+  limiter). A report that says "it was laggy" now arrives with the lag in it.
+- **First-person conversations (experimental):** speakers and listeners in Mass Effect 2 and 3 keep eye contact when the game
+  leaves an NPC without a look-at target (matching Mass Effect 1), bystanders glance at the speaker, characters holding a pose
+  can glance toward you without turning their bodies, looks aimed at Shepard always track your VR eyes in all three games, and
+  fixed a facing drift and walk-jitter/leg-animation issue in Mass Effect 2 and 3.
+
+## 0.5.3 (2026-12-11)
+
+- **Corrected Enhanced Squadmates downloads for Mass Effect 1 and 2.** Setup now downloads packs that apply to verified
+  stock game files. The corrected packs preserve the reviewed appearance. Use **Download again** if Setup has an older
+  pack cached.
+- **Optional downloads are pinned to your release.** MEVR Setup (and the copy in the game's ASI folder) now downloads DLSS,
+  Enhanced squadmates and the voice model only as the exact files your MEVR release names, checked against their size and
+  SHA-256, without asking GitHub which files are newest. The install record lists which add-on files are installed.
 
 ## 0.5.2 (2026-12-06)
 
