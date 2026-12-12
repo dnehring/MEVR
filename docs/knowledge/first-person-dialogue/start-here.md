@@ -38,6 +38,9 @@ It is **one system for the trilogy**: the rules live in a shared core (`src/core
 
 # Resume here (hand-over of 2026-12-12)
 
+Codex took over dialogue tuning on 2026-12-12. Start with the [debriefing height review](../../../research/normandy-debrief-height.md).
+The installed ME2 build changed during another agent's run. Recheck status before any capture.
+
 Everything the last owner knew is in the repository; nothing lives only in a session's memory or scratchpad.
 
 - **State:** main holds every change (the last: `adece285`, the held-pose rule; the owner pushes). Nothing is in flight: no
