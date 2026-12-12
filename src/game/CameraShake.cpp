@@ -437,6 +437,10 @@ std::string Command(std::string const& args) {
     return StatusJson();
 }
 
+bool BodyShakeOff() {
+    return gViewActive;
+}
+
 std::string StatusJson() {
     std::string shakes;
 #if defined(MEVR_GAME_LE1)
@@ -500,6 +504,10 @@ std::string Command(std::string const&) {
 
 std::string StatusJson() {
     return "null";
+}
+
+bool BodyShakeOff() {
+    return false;
 }
 
 void Shutdown() {}

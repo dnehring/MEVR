@@ -20,8 +20,13 @@
 //   SFXGame.BioAnimNodeBlendByPower of the player's tree (children Idle, Casting, Release, Using; ME1's `Power`, ME2's six
 //   `Power-*` under the `PowerAdd` additives) composes with Casting's, Release's and Using's weight on Idle: the cast plays (its
 //   notifies, the release, the projectile, the cooldown) and nothing of it reaches the drawn pose.
+// - **The body's camera shakes** (2026-12-11, the owner: "even when I disable [the gun kick], it still visually kind of kicks
+//   out of my arm" on the sniper rifle): each SFXGame.BioAnimNodeCameraShake at the top of the player's tree (ME1's CameraShake1-3)
+//   composes with its Additive's weight on primary while game/CameraShake keeps the body's view shake off (VR on foot,
+//   head-tracked, [Comfort] viewShake = 0). The shot's shake additive (FX_SniperFire1-3) moved Root and the Camera bone, so the
+//   body, the gun and LE1's view, back 4-5 cm for 0.1 s on each sniper shot. Every game whose tree has the class.
 //
-// `mevr pose covers [lookat|steps|cast] [on|off|auto]` (off: the broken run), logs `pose covers:`. Game thread.
+// `mevr pose covers [lookat|steps|cast|shake] [on|off|auto]` (off: the broken run), logs `pose covers:`. Game thread.
 namespace mevr::game::pose_covers {
 
 // Once a game tick after arm IK (Mod.cpp): `firstPerson` arm IK drives first person this tick; `stepsWanted` the sequels' start

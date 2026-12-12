@@ -25,6 +25,11 @@ void Tick();
 std::string Command(std::string const& args);
 // Snapshot JSON ("cameraShake").
 std::string StatusJson();
+// Whether the body's camera shakes are off this tick (VR, on foot, head-tracked, `[Comfort] viewShake = 0`): then
+// game/PoseCovers also composes the player's BioAnimNodeCameraShake nodes without their additive. Clearing the camera modes'
+// bIsCameraShakeEnabled alone left it: the additive moves Root and the Camera bone (LE1's view hangs off it), so each sniper shot
+// moved the body, the gun and the view about 4 cm back for 0.1 s (2026-12-11, `mevr camera trace`).
+bool BodyShakeOff();
 void Shutdown();
 
 } // namespace mevr::game::camera_shake

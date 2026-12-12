@@ -157,6 +157,33 @@ skipped, so the game's storm posture, its camera mode and its FOV change never c
    host side: `plugin/FloorLock`).
 3. Write what was found here, under this step.
 
+### 3.5 Found (2026-12-11): the body's shake moves the skeleton itself; covered in the pose
+
+The owner, on the sniper rifle with the gun kick off: "it still visually kind of kicks out of my arm, where it pretty much just
+changes kind of horizontally". Measured on the fake headset (`mevr camera trace`, a replayed standing player firing every 4 s,
+the Citadel, session `2026-12-11_20-04-50-sniper-kick`):
+
+- On each sniper shot every bone under God moved back along the facing by 3.8-5.4 units (cm) in component space, `Root`,
+  `Pelvis`, `Head`, both wrists and the `Camera` bone alike (Camera is God's child, not Root's: the animation moves both),
+  ramping in over about 35 ms, held, and gone at once after about 0.1 s. `God` never moved; nor did the pawn. The gun stayed in
+  the hand (`Prop01` against `RightWrist` within 0.01). The assault rifle: the same, 1.0 unit. The view's yaw kick was 13-15 UU
+  (0.08 degrees), and the screen shakes were at 0 as section 2.2 has them.
+- LE1's view hangs off the Camera bone, and arm IK places the hands in the view's frame: in the headset the body, the gun and
+  the eye all jumped 4-5 cm back against the world on every sniper shot. With `[Comfort] viewShake = 0` the camera modes'
+  `bIsCameraShakeEnabled` was cleared, which stops the mode adding the shake's rotation, but not this.
+- The source (`mevr animtree active` sampled while firing, session `2026-12-11_20-17-03-sniper-tree`; the dump is every game's
+  since this): the tree's top is `CameraShake1 > CameraShake2 > CameraShake3` (`SFXGame.BioAnimNodeCameraShake`, children
+  `primary`, `Additive`, `BasePose`). A shot plays `FX_SniperFire1`, `2` or `3` in one node's `Additive` (weights primary 0.5,
+  Additive 0.5) for under 0.1 s; between shots primary 1, Additive 0. The spine's fire additive (`CB_FireStart` under
+  `CombatActionList` > `FireSequence`, research/76 row A9) is a separate, longer thing.
+
+**Built:** `game/PoseCovers`' fourth owner, `CoverOwner::Shake`: while arm IK drives first person and `game/CameraShake` has the
+body's view shake off (`camera_shake::BodyShakeOff()`: VR, on foot, head-tracked, `[Comfort] viewShake = 0`), each
+`BioAnimNodeCameraShake` composes with its Additive's weight on primary, the tree's state between shakes. The shake plays as the
+game has it (its timing, the flat view's rotation when VR is off); none of it reaches the pose. `mevr pose covers shake off` is
+the broken run. The run's sway (the Run type, section 3.4) is played by the same nodes if it is a body shake at all [verify]:
+then `viewShake = 0` holds the body still there too.
+
 ## Log
 
 - 2026-11-12: sections 1-3 written; `game/CameraShake` built (both settings off by default, menu rows); not yet run in the

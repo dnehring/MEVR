@@ -527,9 +527,10 @@ struct Covers {
     int blendCount = 0;
 };
 // LookAt: the player's own look-at chain; Steps: the sequels' explore start, stop and skid steps; Cast: the power cast's own
-// poses (research/76 section 14, beta blocker B5).
-enum class CoverOwner : int { LookAt = 0, Steps = 1, Cast = 2 };
-inline constexpr int kCoverOwners = 3;
+// poses (research/76 section 14, beta blocker B5); Shake: the body's camera shakes, the additives at the top of the player's tree
+// that push Root and the Camera bone back on a shot (ME1's sniper rifle about 4 cm, 2026-12-11).
+enum class CoverOwner : int { LookAt = 0, Steps = 1, Cast = 2, Shake = 3 };
+inline constexpr int kCoverOwners = 4;
 // Game thread: what the stage covers from the next call on, per owner; Clear stops it.
 void PublishCovers(CoverOwner owner, Covers const& covers);
 void ClearCovers(CoverOwner owner);

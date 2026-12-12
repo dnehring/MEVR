@@ -5127,6 +5127,8 @@ void CheckPoseCovers() {
     // The power cast's cover (research/76 section 14): ME1's and ME2's cast node, its children's names, the blends' names.
     CheckClass<UBioAnimNodeBlendByPower>("SFXGame.BioAnimNodeBlendByPower");
     CheckField("Engine.AnimNode", "NodeName", SDK_FIELD(UAnimNode, NodeName));
+    // The body's camera shakes' cover (game/PoseCovers, 2026-12-11): the shake additives at the top of the player's tree.
+    CheckClass<UBioAnimNodeCameraShake>("SFXGame.BioAnimNodeCameraShake");
 #if defined(MEVR_GAME_LE3)
     // ME3's cast: a power's custom action in the player's custom slots.
     CheckClass<UAnimNodeSlot>("Engine.AnimNodeSlot");

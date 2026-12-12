@@ -198,6 +198,9 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   same way each time. While you hold, the hand shouldn't slide up or down the gun. Then the same with the shotgun, and once
   in Calibrated, where every grab should take the calibrated hold. Ask the reporter whether it now feels like other VR
   shooters.
+- [ ] The sniper rifle stays still (2026-12-11, the owner's "it still visually kind of kicks out of my arm" with gun kick off;
+  research/71 section 3.5): ME1, gun kick off, Running sway off; fire the sniper rifle ten times with one hand and ten with
+  two. Neither the gun, the arm nor the view should jump back on a shot. Then the assault rifle the same way.
 
 ### Squad placement points where the left hand points, on every controller (the owner, 2026-12-08; docs/systems/squad.md)
 - [ ] ME2 on the PS VR2, then on the Quest 3: hold Y, pick on the squad wheel, and point the left hand at the ground a few

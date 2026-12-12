@@ -41,11 +41,9 @@ std::string StatusJson();
 void LogStats();
 // Puts the game's speed ramp and animation rates back (where the objects are still the player's), and stops the
 // pre-stage.
-#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-// `mevr animtree [text]`: logs the player's AnimTree node by node (class, NodeName, children; sequences' AnimSeqName, Rate,
-// playing), only lines holding `text`; returns a summary. Game thread.
+// `mevr animtree [text|active]`: logs the player's AnimTree node by node (class, NodeName, children; sequences' AnimSeqName,
+// Rate, playing), only lines holding `text`; returns a summary. Every game (ME1's shot kick, 2026-12-11). Game thread.
 std::string DumpAnimTree(std::string const& filter);
-#endif
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 // `mevr loco start [game|on]`: the sequels' start and stop steps as the game has them, or their root motion ignored (the
 // default in VR on foot; a test's switch); returns the state. Game thread.

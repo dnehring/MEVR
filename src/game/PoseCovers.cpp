@@ -3,6 +3,7 @@
 
 #include "core/Log.hpp"
 #include "engine/BonePose.hpp"
+#include "game/CameraShake.hpp"
 #include "game/Player.hpp"
 #if defined(MEVR_GAME_LE3)
 #include "game/MountedGun.hpp"
@@ -36,6 +37,10 @@ ue3::ClassRef gLocomotion{"SFXGame.BioAnimNodeLocomotion", ue3::kEveryGame};  //
 // (BIOG_General_Player_O) six, `Power-NoCover`, `Power-LowCover`... each under a BioAnimNodeBlendAdditivePower `PowerAdd`
 // whose BasePose is that node's Idle. ME3's player tree has none (its powers are custom actions).
 ue3::ClassRef gPowerBlend{"SFXGame.BioAnimNodeBlendByPower", ue3::kEveryGame};
+// The body's camera shakes (2026-12-11): ME1's player tree (BIOG_Player_O) begins with three, CameraShake1 > 2 > 3 (children
+// primary, Additive, BasePose; research/71 section 2.1). A shot plays its shake (the sniper rifle's FX_SniperFire1-3) in Additive
+// at weight 0.5 for under 0.1 s, which moves Root and the Camera bone back (4-5 cm on the sniper rifle, 1 cm on the assault rifle).
+ue3::ClassRef gShakeNode{"SFXGame.BioAnimNodeCameraShake", ue3::kEveryGame};
 #if defined(MEVR_GAME_LE3)
 // ME3 casts a power as a custom action (SFXPowerCustomActionBase) whose body stance plays in the player tree's custom slots
 // (BIOG_Combat_Player_O: `Custom_FullBody`, `Custom_Std_Upper`, `Custom_Crouching_Upper`, the cover slots...; children Source,
@@ -77,6 +82,7 @@ struct Part {
 Part gLook;
 Part gSteps;
 Part gCast;
+Part gShake;
 
 std::string NameOf(ue3::Object const* object) {
     ue3::Reflection& r = ue3::runtime::Get();
@@ -182,6 +188,12 @@ void FindPowerNodes(ue3::Object* tree, Part& part) {
 #endif
 }
 
+// The body's camera shakes: each BioAnimNodeCameraShake composes with its Additive's weight on primary, the tree's own state
+// between shakes (primary 1, Additive 0). The shake still plays as the game has it; nothing of it reaches the pose.
+void FindShakeNodes(ue3::Object* tree, Part& part) {
+    FindBlends(tree, part, gShakeNode, [](ChildNames const& names, Moves& to) { MoveChild(to, names, "Additive", "primary"); });
+}
+
 // Whether the cast's nodes are covered this tick: ME1 and ME2 always (their power nodes compose nothing but a cast); ME3 while
 // a power's custom action runs, but the Biotic Charge (its slots also play the other actions: a reload, a melee, a vault).
 bool CastCovered(ue3::Object* pawn) {
@@ -258,6 +270,8 @@ void Step(Part& part, bp::CoverOwner owner, bool wanted, ue3::Object* mesh, ue3:
             part.objects = FindLookAts(tree);
         } else if (owner == bp::CoverOwner::Cast) {
             FindPowerNodes(tree, part);
+        } else if (owner == bp::CoverOwner::Shake) {
+            FindShakeNodes(tree, part);
         } else {
             FindLocomotion(tree, part);
         }
@@ -337,16 +351,20 @@ void Tick(bool firstPerson, bool stepsWanted) {
         "the explore start, stop and skid steps");
     bool const castWanted = (firstPerson || gCast.sw == Switch::On) && gCast.sw != Switch::Off;
     Step(gCast, bp::CoverOwner::Cast, castWanted, mesh, tree, "the power cast's poses", castWanted && CastCovered(pawn));
+    // With the body's view shake off ([Comfort] viewShake = 0, game/CameraShake), its additive is off the pose too.
+    bool const shakeWanted = ((firstPerson && camera_shake::BodyShakeOff()) || gShake.sw == Switch::On) && gShake.sw != Switch::Off;
+    Step(gShake, bp::CoverOwner::Shake, shakeWanted, mesh, tree, "the body's camera shakes");
 }
 
 void Shutdown() {
     Release(gLook, bp::CoverOwner::LookAt, "the player's look-at chain", "unload");
     Release(gSteps, bp::CoverOwner::Steps, "the explore start, stop and skid steps", "unload");
     Release(gCast, bp::CoverOwner::Cast, "the power cast's poses", "unload");
+    Release(gShake, bp::CoverOwner::Shake, "the body's camera shakes", "unload");
 }
 
 std::string Command(std::string const& rest) {
-    // `mevr pose covers [lookat|steps|cast] [on|off|auto]`
+    // `mevr pose covers [lookat|steps|cast|shake] [on|off|auto]`
     std::string which;
     std::string value;
     std::size_t const space = rest.find(' ');
@@ -361,14 +379,15 @@ std::string Command(std::string const& rest) {
         if (which.empty() || which == "lookat") gLook.sw = s;
         if (which.empty() || which == "steps") gSteps.sw = s;
         if (which.empty() || which == "cast") gCast.sw = s;
+        if (which.empty() || which == "shake") gShake.sw = s;
     }
-    return std::format("pose covers: look-at {}; steps {}; cast {}", StatsText(bp::CoverOwner::LookAt, gLook),
-        StatsText(bp::CoverOwner::Steps, gSteps), StatsText(bp::CoverOwner::Cast, gCast));
+    return std::format("pose covers: look-at {}; steps {}; cast {}; shake {}", StatsText(bp::CoverOwner::LookAt, gLook),
+        StatsText(bp::CoverOwner::Steps, gSteps), StatsText(bp::CoverOwner::Cast, gCast), StatsText(bp::CoverOwner::Shake, gShake));
 }
 
 void LogStats() {
-    log::Info("    pose covers: look-at {}; steps {}; cast {}", StatsText(bp::CoverOwner::LookAt, gLook), StatsText(bp::CoverOwner::Steps, gSteps),
-        StatsText(bp::CoverOwner::Cast, gCast));
+    log::Info("    pose covers: look-at {}; steps {}; cast {}; shake {}", StatsText(bp::CoverOwner::LookAt, gLook),
+        StatsText(bp::CoverOwner::Steps, gSteps), StatsText(bp::CoverOwner::Cast, gCast), StatsText(bp::CoverOwner::Shake, gShake));
 }
 
 } // namespace mevr::game::pose_covers

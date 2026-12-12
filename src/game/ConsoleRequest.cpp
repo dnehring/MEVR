@@ -1705,6 +1705,11 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
         std::getline(words, rest);
         return camera_probe::Command(rest);  // `mevr camera trace <seconds>`: the view against the pawn, tick by tick
     }
+    if (verb == "animtree") {  // the player's AnimTree node by node (game/CombatStance; ME1's shot kick, 2026-12-11)
+        std::string rest;
+        std::getline(words, rest);
+        return combat_stance::DumpAnimTree(rest.empty() ? rest : rest.substr(1));
+    }
     if (verb == "contact") {
         std::string rest;
         std::getline(words, rest);

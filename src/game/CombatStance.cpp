@@ -1531,6 +1531,7 @@ void UpdateStick(Link const& link, ue3::Object* pawn, bool onFoot) {
     }
     gStop.wanted = stop;
 }
+#endif  // the sequels (the let-go); the tree's helpers below are every game's (`mevr animtree`)
 
 // `mevr animtree [text]`: the player's AnimTree, node by node (class, NodeName, children's names; a sequence's AnimSeqName,
 // Rate and whether it plays), to the log; only nodes whose line holds `text` (any case). How a sequel's draw and holster nodes
@@ -1564,6 +1565,7 @@ std::string TreeNodeName(ue3::Object const* node) {
     return name ? ue3::runtime::NameText(*name) : std::string();
 }
 
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 // ---- D: the draw rate on the sequels (research/38 "The draw rate on the sequels") -------------------------------------
 
 // ME1's rule ([Hands] drawRate, holsterRate; cs::ClampDrawRate, RateNeedsWrite): while the player's draw or holster sequence
@@ -2232,7 +2234,6 @@ std::string StartLevers(std::string const& which) {
 }
 #endif
 
-#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 std::string DumpAnimTree(std::string const& filter) {
     ue3::Object* const controller = player::Controller();
     ue3::Object* const pawn = controller != nullptr ? player::BioPawn(controller) : nullptr;
@@ -2287,7 +2288,6 @@ std::string DumpAnimTree(std::string const& filter) {
     return std::format("mevr animtree: {} nodes walked, {} logged (`animtree:` lines in the log){}", visited.size(), printed,
         want.empty() ? "" : " matching '" + filter + "'");
 }
-#endif
 
 void Shutdown() {
     engine::bone_pose::ClearStance();

@@ -26,6 +26,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   the gun swings to line it up with your hand, so the gun sits at the same angle between your hands on every grab and stays
   put while you hold it. Before, each grab ended at a different offset. With a calibration (Calibrated), every grab now takes
   your calibrated rifle hold, not only a grab near where your hand was when you calibrated. On all three games.
+- **The sniper rifle no longer jolts your body and view on each shot.** With Running sway off (the default), the game's own
+  camera shake still shoved Shepard's whole body, the gun and your view about 4 cm back for a tenth of a second on every
+  sniper shot (about 1 cm on an assault rifle), even with gun kick off. The body now stays where you are. ME1.
 - **Every gun drawn in one hand sits where the pistol does (Calibrated).** An assault rifle or a sniper rifle in one hand now
   takes your calibrated pistol hold, as the shotgun already did, and eases onto the shouldered rifle hold as your left hand
   takes it. Before, a rifle drawn one-handed pointed well off where the pistol's sight had taught you to look.

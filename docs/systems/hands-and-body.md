@@ -217,6 +217,10 @@ and the Mako's screen shakes (`SFXWeaponStatsBase.FiringShake`/`TightAimFiringSh
 and the body's camera shakes (the AnimTree's `CameraShake` nodes, types Run, Rifle...: `SFXCameraMode.bIsCameraShakeEnabled`
 cleared on the first-person on-foot modes unless `[Comfort] viewShake = 1`); the menu's Comfort > Movement rows Camera
 shake and Running sway. Log `camera shake:`; snapshot `"mod"."cameraShake"`; `mevr shake [screen <0..1> | view on|off]`.
+**The body's shake is off the pose too** (2026-12-11, research/71 section 3.5): the `CameraShake1-3` nodes' additive moves
+Root and the Camera bone, so each sniper shot moved the body, the gun and ME1's view 4-5 cm back for 0.1 s with the gun kick
+off; while the view shake is off in first person, `game/PoseCovers` composes them with no additive (`mevr pose covers shake
+off`: the broken run).
 **The game's camera collision is off in first person** (`game/CameraCollision`, `[Game] cameraCollision`, research/69 "The
 camera that fell to Shepard's knees", 2026-11-11): each camera mode's `bCollisionEnabled` pulled the first-person camera
 (0.5 m ahead of the Camera bone) back to the bone when anything stood just ahead of the face, and Halcyon drew the eye
