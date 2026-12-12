@@ -413,9 +413,14 @@ def test_director(exe):
         check(delta['entries'][1]['actors']['cast']['medianCm'] == 5 and
               cinema['people'][0]['rows'][0][7] is None, 'observer distance and absent bones')
     raw = recording('cinema')
+    diagnostic = 'conversation world: squad: test moved\n'
+    annotated = recording('world').replace('director sample:', diagnostic+'director sample:')
+    notes = observer.extract(annotated)['observation']['interventions']
+    check(notes[1]['afterMs'] == 0 and notes[1]['beforeMs'] == 100, 'log events bounded by samples')
     for bad in (raw+raw, raw.replace('window','lost'), raw.replace('4 window','5 window'),
                 raw.replace('"source": false','"source": true'), raw.replace('"held": false','"held": true'),
-                raw.replace('"ms": 100','"ms": 0'), raw.replace('cinema','world')):
+                raw.replace('"ms": 100','"ms": 0'), raw.replace('cinema','world'),
+                raw.replace('director sample:', diagnostic+'director sample:')):
         try:
             observer.extract(bad)
             check(False, 'invalid capture accepted')

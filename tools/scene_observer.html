@@ -18,7 +18,8 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.45em;bo
 <article><h3>MEVR world</h3><canvas width="540" height="410"></canvas><p></p></article>
 </section>
 <p>World XY in cm · Grid every metre · Dots trace the entry · Lines show pawn facing · The ring marks the speaker</p>
-<table><thead><tr><th>Actor</th><th>Matched samples</th><th>Median 3D gap</th><th>Peak 3D gap</th></tr></thead><tbody></tbody></table>
+<table><thead><tr><th>Actor</th><th>Samples</th><th>Median pawn gap</th><th>Peak pawn gap</th><th>Median head gap</th></tr></thead><tbody></tbody></table>
+<h3>MEVR staging log</h3><div></div>
 <script>
 const [report,left,right]=/*DATA*/;
 const get=q=>document.querySelector(q), select=get('select'), slider=get('input'), button=get('button');
@@ -38,8 +39,12 @@ function entry(){
  const body=get('tbody');body.replaceChildren();
  for(const [name,a] of Object.entries(report.entries[i].actors)){
   const row=body.insertRow();
-  for(const v of [name,a.samples,a.medianCm+' cm',a.maxCm+' cm'])row.insertCell().textContent=v;
+  for(const v of [name,a.samples,a.medianCm+' cm',a.maxCm+' cm',a.headSamples?a.medianHeadCm+' cm':'Unavailable'])row.insertCell().textContent=v;
  }
+ const events=get('div'),start=spans[1][0].ms,end=right[i+1]?.[0].ms??Infinity;
+ events.textContent=report.sources[1].interventions.filter(e=>e.afterMs>=start&&e.afterMs<end)
+  .map(e=>'+'+((e.afterMs-start)/1000).toFixed(2)+' s · '+e.detail).join('\n')||'No staging messages in this entry';
+ events.style.whiteSpace='pre-wrap';
  draw()
 }
 function draw(){

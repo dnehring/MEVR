@@ -9,6 +9,28 @@ import re
 import statistics
 
 
+def interventions(text, frames):
+    """Bracket existing diagnostics by observer samples. Preserve raw evidence and ordering."""
+    rows = []
+    index = -1
+    active = False
+    for line in text.splitlines():
+        if 'director observer: ' in line:
+            active = True
+        elif 'director end: ' in line:
+            break
+        elif 'director sample: ' in line:
+            index += 1
+        elif active and 'conversation world: ' in line:
+            detail = line.split('conversation world: ', 1)[1]
+            match = re.match(r'(squad|circle|stage once|re-stage): |conversation \d+: (opening) ', detail)
+            if match:
+                rows.append(dict(kind=match[1] or match[2], detail=detail,
+                                 afterMs=frames[index]['ms'] if index >= 0 else None,
+                                 beforeMs=frames[index+1]['ms'] if index+1 < len(frames) else None))
+    return rows
+
+
 def extract(text):
     records = [m.groups() for line in text.splitlines()
                if (m := re.search(r'director (observer|sample|end): (.*)$', line))]
@@ -45,10 +67,13 @@ def extract(text):
                 actor['pelvis'] or [None]*3), *(actor['head'] or [None]*3), entry])
     if not lines or not people or (mode == 'world' and not any(f['held'] for f in frames)):
         raise ValueError('Missing dialogue, people or actual world placement')
+    notes = interventions(text, frames)
+    if mode == 'cinema' and notes:
+        raise ValueError('World staging diagnostics in cinema window')
     return dict(kind='mevr-scene-trail', version=2, game=game, ended=1,
                 scenes=[dict(scene=1, conversation=name)], lines=lines, people=list(people.values()),
                 columns='t x y z yaw pelvisX pelvisY pelvisZ headX headY headZ entry'.split(),
-                observation=dict(mode=mode, end=reason, frames=frames,
+                observation=dict(mode=mode, end=reason, frames=frames, interventions=notes,
                                  maxGapMs=max(b['ms']-a['ms'] for a,b in zip(frames,frames[1:])),
                                  digest=hashlib.sha256(json.dumps(records).encode()).hexdigest()))
 
@@ -74,7 +99,7 @@ def actors(span):
                 continue
             if ids.setdefault(tag, actor['id']) != actor['id']:
                 raise ValueError('Ambiguous tag '+tag)
-            result.setdefault(tag, []).append((frame['ms']-span[0]['ms'], actor['at']))
+            result.setdefault(tag, []).append((frame['ms']-span[0]['ms'], actor))
     return result
 
 
@@ -104,10 +129,16 @@ def pair(cinema, world):
                     matches.append((point, y[tag][j][1]))
                     j += 1
             if matches:
-                gaps = [math.dist(p,q) for p,q in matches]
+                positions = [(p['at'], q['at']) for p,q in matches]
+                gaps = [math.dist(p,q) for p,q in positions]
+                heads = [math.dist(p['worldHead'],q['worldHead']) for p,q in matches
+                         if p.get('worldHead') and q.get('worldHead') and not (p.get('hidden') or q.get('hidden'))]
                 row['actors'][tag] = dict(samples=len(gaps), medianCm=round(statistics.median(gaps),2),
-                    maxCm=round(max(gaps),2), cinemaStart=matches[0][0], worldStart=matches[0][1],
-                    cinemaEnd=matches[-1][0], worldEnd=matches[-1][1])
+                    maxCm=round(max(gaps),2), cinemaStart=positions[0][0], worldStart=positions[0][1],
+                    cinemaEnd=positions[-1][0], worldEnd=positions[-1][1], headSamples=len(heads),
+                    medianHeadCm=round(statistics.median(heads),2) if heads else None,
+                    cinemaNetCm=round(math.dist(positions[0][0], positions[-1][0]),2),
+                    worldNetCm=round(math.dist(positions[0][1], positions[-1][1]),2))
         checks.append(row)
     if not any(c['heldFrames'] and c['actors'] for c in checks):
         raise ValueError('No shared held window')
