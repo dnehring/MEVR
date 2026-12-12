@@ -75,7 +75,14 @@ def extract(records, entries=None, geometry=None):
     unreliable = {token for token in ids if audit.face_axis_unknown(token, records)}
     previous, last = None, 0
     settled = audit.settled_flags(records) if geometry is not None else None
+    lower = None
     for index, st in enumerate(records):
+        if index and geometry is not None:
+            prior = records[index-1]
+            if not 0 < st['seconds'] - prior['seconds'] <= POLICY['maxGapS']:
+                lower = None
+            elif prior.get('entry') != st.get('entry'):
+                lower = prior['seconds'] if prior.get('entry') is not None else None
         speaker = [p for p in st['people'] if p.get('role') == 'speaker']
         listener = [p for p in st['people'] if p.get('role') == 'listener']
         if len(speaker) != 1 or len(listener) != 1 or not st['player'].get('eyes') or st['player'].get('yaw') is None:
@@ -99,7 +106,9 @@ def extract(records, entries=None, geometry=None):
                 geometry.append([])
         beats[-1]['samples'].append(sample(st, a, cast, beats[-1]['start']))
         if geometry is not None:
-            geometry[-1].append(spatial.observation(st, a, settled[index]))
+            frame = spatial.observation(st, a, settled[index])
+            frame['lineUpperS'] = t - lower if lower is not None else None
+            geometry[-1].append(frame)
         previous, last = key, t
     return beats
 
@@ -360,18 +369,22 @@ def inventory(folder, since, out=None):
     return result
 
 
-def rank_candidates(exe, beats, plan, geometry, controls=False):
+def rank_candidates(exe, beats, plan, geometry, lines, controls=False):
     spatial.predict(exe, geometry)
     results = []
     for beat, intent, frames in zip(beats, plan, geometry, strict=True):
         decision = decide(beat)
+        line = lines.get(intent['entry'])
+        if intent['match'] == 'entry' and line:
+            intent['speakerWindow'] = director.speaker_window(line, frames)
         row = spatial.rank(beat, intent, decision, frames)
         if controls:
             row['control'] = spatial.displaced_target_control(beat, intent, decision, frames, row)
-        if row['attentionExempt'] and intent['route'] in ('consult', 'local_finding'):
+        preserved = row['attentionExempt'] or row['outsideOnly'] or 'recovered' in row['constraints']
+        if preserved and intent['route'] in ('calibration_only', 'local_finding'):
             intent['preSpatialRoute'] = intent['route']
             intent['route'] = 'preserve'
-        if intent['route'] == 'consult' and any(reason in row['constraints'] for reason in
+        if intent['route'] == 'calibration_only' and any(reason in row['constraints'] for reason in
                 ('authored_formation', 'active_walk', 'authored_action', 'insufficient_geometry_or_dwell')):
             intent['preSpatialRoute'] = intent['route']
             intent['route'] = 'local_review'
@@ -392,9 +405,20 @@ def routing_sweep(plays, poses, scans, qa_percent, predictor=None, controls=Fals
         plan = plan_routes(beats, entries, by_scene[name], qa_percent)
         rows.append(dict(source=play[0]['_file'], plan=plan))
         if predictor:
-            rows[-1]['spatial'] = rank_candidates(predictor, beats, plan, geometry, controls)
+            rows[-1]['spatial'] = rank_candidates(predictor, beats, plan, geometry, by_scene[name], controls)
     return dict(plays=len(rows), routes=Counter(p['route'] for row in rows for p in row['plan']),
                 matches=Counter(p['match'] for row in rows for p in row['plan']), records=rows)
+
+
+def review_indices(plan, model, votes, calibrate):
+    selected = []
+    for i, intent in enumerate(plan):
+        if model == 'gpt-6-luna' and intent['route'] == 'sample':
+            selected.append(i)
+        elif calibrate and intent['route'] == 'calibration_only':
+            if model == 'gpt-6-luna' or votes[i]['gpt-6-luna']['label'] == 'unknown':
+                selected.append(i)
+    return selected
 
 
 def main():
@@ -414,7 +438,8 @@ def main():
     parser.add_argument('--model', action='append', choices=list(PRICES), default=[],
                         help='Explicit benchmark of every beat, bypassing selective routing')
     parser.add_argument('--effort', choices=['none', 'high'], default='none')
-    parser.add_argument('--cascade', action='store_true', help='Only consult Luna for selected beats')
+    parser.add_argument('--cascade', action='store_true', help='Review explicitly selected calibration or QA beats')
+    parser.add_argument('--calibrate-targets', action='store_true', help='Benchmark ambiguous target switches')
     parser.add_argument('--budget-usd', type=float, default=0)
     args = parser.parse_args()
     if args.spatial and not (args.scene and args.poses):
@@ -427,8 +452,10 @@ def main():
         parser.error('Routing sweeps are offline only')
     if args.cascade and not args.poses:
         parser.error('Selective review needs --poses to establish authored context')
-    if not 0 <= args.qa_percent <= 100 or (args.escalate and not args.cascade):
-        parser.error('Use 0 to 100 for sampling and --cascade for escalation')
+    if args.calibrate_targets and not args.cascade:
+        parser.error('--calibrate-targets requires --cascade')
+    if not 0 <= args.qa_percent <= 100 or (args.escalate and not args.calibrate_targets):
+        parser.error('Use 0 to 100 for sampling and --calibrate-targets for escalation')
     if args.inventory_since:
         if args.model or args.cascade or args.scene:
             parser.error('Inventory is a separate offline operation')
@@ -460,6 +487,8 @@ def main():
             if args.spatial:
                 rows = [r for play in summary['records'] for r in play['spatial']]
                 summary['outcomes'] = Counter(r['status'] for r in rows)
+                summary['distinctMoves'] = len({r['moveKey'] for r in rows if r['provisional']})
+                summary['distinctOcclusionStarts'] = len({r['startKey'] for r in rows if 'occlusion' in r['defects']})
                 print('spatial', dict(summary['outcomes']))
                 if args.spatial_controls:
                     summary['injected'] = Counter(r['control']['decision'] for r in rows if r['control'])
@@ -482,6 +511,7 @@ def main():
     decisions = write_decisions(args.out, beats)
     print('deterministic evaluation', decisions)
     report = dict(source=source, beats=beats, expected=expected, local=baseline,
+                  calibrateTargets=args.calibrate_targets, qaPercent=args.qa_percent,
                   decisions=decisions.name, effort=args.effort, models={})
     if args.scene:
         lines = director.authored(play[-1]['conversation'], args.poses, args.scans)
@@ -490,7 +520,7 @@ def main():
         plan = plan_routes(beats, entries, lines, args.qa_percent)
         report['director'] = dict(plan=plan, lines=lines)
         if args.spatial:
-            report['spatial'] = rank_candidates(args.spatial, beats, plan, geometry)
+            report['spatial'] = rank_candidates(args.spatial, beats, plan, geometry, lines)
             print('candidates', dict(Counter(r['decision'] for r in report['spatial'])))
             print(save_snapshot(args.out, dict(source=source, decisions=decisions.name,
                                                 spatial=report['spatial']), 'spatial'))
@@ -512,10 +542,7 @@ def main():
     for model in models:
         indices = list(range(len(beats)))
         if args.cascade:
-            indices = [i for i, r in enumerate(plan) if r['route'] in ('consult', 'sample')]
-            if model == 'gpt-6.1-terra':
-                indices = [i for i in indices if plan[i]['route'] == 'consult'
-                           and votes[i]['gpt-6-luna']['label'] == 'unknown']
+            indices = review_indices(plan, model, votes, args.calibrate_targets)
         results = []
         size = 1 if args.cascade else 8
         for offset in range(0, len(indices), size):

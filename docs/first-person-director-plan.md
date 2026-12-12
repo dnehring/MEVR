@@ -188,3 +188,40 @@ kept formations and actual stereo sightlines. Verify a blocked case and
 a protected counterpart before enabling any translation. Seek independent
 labels for misses among skipped beats and for the six remaining face flags.
 Keep the ME3 elevator through hearing runtime milestone open.
+
+### Adversarial review follow-up, 2026-12-12
+
+Replayed the same 282 plays after scoping cues by actor and observed entry
+timing. Of 1,983 entry matches, 1,698 had an onset bracket. In 401 beats
+at least one cue was on a different actor, 61 had a later cue and 308
+retained unresolved ownership. Counts overlap. The 69/71 degree controls
+now separate time inside and outside a held glance. A recorded return to
+contact removed one Citadel face warning. Five face warnings remain.
+
+All seven Tali proposals shared one start, player position and destination
+across two entries. All now retain the speaker's performance. The original
+occlusion risk remains unresolved. Across 2,426 beats, 1,085 were protected,
+878 lacked evidence, 235 remained unresolved and 228 had no detected defect.
+No recorded beat authorized a change. Two different synthetic blocker
+layouts still produce provisional sites. Of 471 displacement controls,
+218 selected eyes and 253 preserved the action, unchanged from the prior run.
+
+The 22 target switches in 17 plays are calibration-only. Replayed those
+plays with a positive budget and an evaluator stub that fails on invocation.
+Zero calls. The local result stays unknown even with a vote.
+
+| Conversation | Planar risks | Distinct starting pairs | Blocked at both offsets throughout |
+|---|---:|---:|---:|
+| Miranda introduction | 96 | 62 | 92 |
+| Tali introduction | 89 | 9 | 89 |
+| ME3 elevator | 12 | 10 | 12 |
+
+The four remaining Miranda beats had at least one asymmetric sample.
+All were entry 11 with protected focus and uncertain target, starting
+35.6 to 36.8 seconds into the play. Capture 34 to 40 seconds around this
+entry with no forced gaze. Compare against the Tali performance and
+elevator controls.
+The available snapshots did not overlap the recorded stances. No approved
+move remains for an on/off replay. Verify both eyes on synchronized live
+captures and test a second independent, eligible scene family before
+changing staging. Keep the ME3 sequence and Normandy checks open.

@@ -162,19 +162,21 @@ python -I tools/scene-judge.py @sceneArgs --sweep-since 2026-11-28
 ```
 
 The first report shows one play. The sweep is always offline and counts each
-play independently. Read the plan before spending. To consult only on the
-selected play's eligible beats, run the following with a positive budget.
+play independently. Read the plan before spending. The default cascade
+selects nothing. To run an explicit target-switch calibration, use
 
 ```powershell
-python -I tools/scene-judge.py @sceneArgs --cascade --effort high --budget-usd 0.007
+python -I tools/scene-judge.py @sceneArgs --cascade --calibrate-targets --effort high --budget-usd 0.007
 ```
 
 * Local passes, protected targets and clear findings stay local. Incomplete
   observations go to collection. A role mismatch requires checking the join.
 * A focus conflict with repeated usable samples and authored cues in a
-  matched entry can consult Luna. An inferred reply cannot trigger a call.
+  matched entry goes to `calibration_only`. The local decision remains
+  unknown regardless of a model vote. Only `--calibrate-targets` selects
+  those beats for comparison. An inferred reply cannot trigger a call.
   Optional `--qa-percent N` adds a stable sample of eligible passes and
-  protected beats. Its default is zero. Terra requires `--escalate` and
+  protected beats. Its default is zero. Terra requires both calibration and `--escalate` and
   an unknown Luna judgment on a conflict. The models never change the tree.
 * One selected beat per request. The cache hashes the model, reasoning level,
   prompt, schema and normalized evidence. Actor IDs are local to the beat
@@ -243,10 +245,33 @@ python -I tools/scene-judge.py --scene $scene --poses $poses --scans $scans --ou
 
 Sweeps never call a model. Omit both sweep flags for one play. In that mode
 the spatial report is a separate local file. Only the existing explicit
-model options enable model review. Use --cascade for selective review.
+model options enable model review. Use --cascade with an explicit calibration
+or QA selection for selective review. Explicit --model benchmarks every beat.
 The original route survives as preSpatialRoute when a native attention
 exemption or a local constraint removes a consultation or finding.
-Coordinates, cast identities and candidate sites stay local.
+World coordinates, cast identities and candidate sites stay local.
+
+For matched entries, speakerWindow filters placements and gestures by
+speaker slot, observed ownership and the latest plausible line time.
+After an observed entry change within three seconds, elapsed time since
+the preceding sample gives an upper estimate assuming normal playback.
+A gap invalidates it. Keep unresolved tracks and paired gestures. A cue
+can persist after its key because the recording lacks a reliable end time.
+Raw line cues remain available separately. Performance protects the actor's
+head, body and location while allowing a confirmed displaced gaze target.
+
+faceWindows records inclusive sample indices where the face stayed off
+target for five seconds of continuous owed attention. A cut, loss of
+attention or unsettled sample breaks the interval. Preserve observed
+recovery and retain the raw decision for comparison. Read the route as
+attention triage only. A local pass can still have spatial warnings.
+
+Sweep counts group exact initial actor and player coordinates. Distinct
+moves additionally require a different endpoint or starting pair. These
+counts do not establish independent scene families. offsetBlocked tests
+planar sightlines 3.2 cm either side of the recorded view center. This
+assumed separation helps find edge cases for matched stereo capture.
+It cannot measure rendered visibility, depth, walls or user IPD.
 
 The predictor reads one frame per line in --spatial mode. It uses the
 shared mobility, attention, neck, bearing and sidestep functions. Python

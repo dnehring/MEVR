@@ -27,7 +27,12 @@ class SceneJudgeTests(unittest.TestCase):
         lines = {i: dict(export=100+i, speaker=-1, listener=-2, cues=['performance'])
                  for i in [1, 2]}
         plan = j.plan_routes(beats, [1, 2], lines)
-        self.assertEqual([r['route'] for r in plan], ['consult', 'consult'])
+        self.assertEqual([r['route'] for r in plan], ['calibration_only']*2)
+        self.assertEqual(j.review_indices(plan, 'gpt-6-luna', [{}, {}], False), [])
+        self.assertEqual(j.review_indices(plan, 'gpt-6-luna', [{}, {}], True), [0, 1])
+        votes = [{'gpt-6-luna': dict(label=v)} for v in ('aligned', 'unknown')]
+        self.assertEqual(j.review_indices(plan, 'gpt-6.1-terra', votes, False), [])
+        self.assertEqual(j.review_indices(plan, 'gpt-6.1-terra', votes, True), [1])
         fake = dict(rows=[dict(id=0, first=0, last=1, label='aligned', reason='face_tracks')],
                     input=500, output=120, model='gpt-6-luna')
         with tempfile.TemporaryDirectory() as d, patch.object(j, 'request', return_value=fake) as send:
@@ -44,6 +49,25 @@ class SceneJudgeTests(unittest.TestCase):
         self.assertEqual(j.plan_routes(beats, [1, 2], {})[0]['route'], 'collect')
         beats[0]['samples'][1][4] = None
         self.assertEqual(j.plan_routes(beats, [1, 2], lines)[0]['route'], 'collect')
+
+    def test_scoped_cues(self):
+        d = j.director
+        line = d.describe(dict(facings=[dict(actor='Other', keys=[dict(t=0, ori=90, apply=True)])],
+                               gestures=[dict(actor='Speaker', keys=[dict(t=4, gesture='act')]),
+                                         dict(actor='Player', keys=[dict(t=6, gesture='2p_act')])]), {})
+        line.update(speaker=0, speakers=['Main', 'Other'])
+        def cues(latest):
+            return d.speaker_window(line, [dict(lineUpperS=latest, owner=False)])['cues']
+        self.assertEqual(cues(3), [])
+        self.assertEqual(cues(4), ['performance'])
+        self.assertIn('paired_animation', cues(None))
+        line['placements'][0]['actor'] = 'Main'
+        self.assertIn('authored_facing', cues(3))
+        line['placements'][0]['actor'] = 'Unknown'
+        self.assertIn('authored_facing', cues(3))
+        geometry = []
+        j.extract([record(1), record(2, 2), record(3, 2), record(8, 3)], geometry=geometry)
+        self.assertEqual([f['lineUpperS'] for g in geometry for f in g], [None, 1, 2, None])
 
     def test_reply_resolution_needs_unique_edge(self):
         b = dict(actor=1, peer=0, role='listener')
@@ -82,10 +106,11 @@ class SceneJudgeTests(unittest.TestCase):
         beats, labels = j.controls()
         line = dict(speaker=-1, listener=-2, export=10, cues=['performance'])
         plan = j.plan_routes(beats, [1]*len(beats), {1: line})
-        self.assertFalse(any(r['route'] in ('sample', 'consult') for r in plan))
+        self.assertEqual(j.review_indices(plan, 'gpt-6-luna', [{} for _ in beats], False), [])
         self.assertEqual(plan[labels.index('diverted')]['route'], 'local_finding')
         sampled = j.plan_routes(beats, [1]*len(beats), {1: line}, 100)
         self.assertEqual(sampled[labels.index('aligned')]['route'], 'sample')
+        self.assertIn(labels.index('aligned'), j.review_indices(sampled, 'gpt-6-luna', [{} for _ in beats], False))
         self.assertEqual(sampled[labels.index('unknown')]['route'], 'collect')
 
     def test_no_identifiers_or_answers(self):

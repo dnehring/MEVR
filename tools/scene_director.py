@@ -79,9 +79,22 @@ def describe(line, stage, clips=None):
                                        yaw=k.get('ori') if k.get('apply') else None))
     # Separate the first setup at t=0 from subsequent changes. A shot cut alone
     # cannot establish a reveal, a relocation or an instruction to turn.
-    tags = []
+    tags = action_tags(placements, gestures)
     if any(t > 0 for t in cuts) or any((c['t'] or 0) > 0 for c in cameras):
-        tags.append('shot_change')
+        tags.insert(0, 'shot_change')
+    boundaries = sorted(set(cuts + [c['t'] for c in cameras if c['t'] is not None] + [0]))
+    shots = []
+    for start in boundaries:
+        if start < 0 or (line.get('length') and start >= line['length']):
+            continue
+        selected = [i for i, c in enumerate(cameras) if c['t'] == start]
+        shots.append(dict(start=start, cameraIndex=selected[0] if len(selected) == 1 else None))
+    return dict(length=line.get('length'), cameras=cameras, cuts=cuts, gestures=gestures,
+                placements=placements, poses=poses, cues=tags, shots=shots)
+
+
+def action_tags(placements, gestures):
+    tags = []
     if any(p['yaw'] is not None for p in placements):
         tags.append('authored_facing')
     if any((p['t'] or 0) > 0 and p['node'] for p in placements):
@@ -98,15 +111,47 @@ def describe(line, stage, clips=None):
         tags.append('travel_with_placement')
     if any((k.get('gesture') or '').casefold().startswith('2p_') for k in gestures):
         tags.append('paired_animation')
-    boundaries = sorted(set(cuts + [c['t'] for c in cameras if c['t'] is not None] + [0]))
-    shots = []
-    for start in boundaries:
-        if start < 0 or (line.get('length') and start >= line['length']):
-            continue
-        selected = [i for i, c in enumerate(cameras) if c['t'] == start]
-        shots.append(dict(start=start, cameraIndex=selected[0] if len(selected) == 1 else None))
-    return dict(length=line.get('length'), cameras=cameras, cuts=cuts, gestures=gestures,
-                placements=placements, poses=poses, cues=tags, shots=shots)
+    return tags
+
+
+def speaker_window(line, frames):
+    """Latest possible cue time from a bracketed entry change. No inferred clip end."""
+    latest = frames[-1].get('lineUpperS')
+    names = [(n or '').casefold() for n in line.get('speakers', [])]
+    speaker = line.get('speaker')
+    owners = {f.get('owner') for f in frames}
+    counts = defaultdict(int)
+
+    def relevant(event):
+        t = event['t']
+        if latest is not None and t is not None and t > latest:
+            counts['future'] += 1
+            return False
+        actor = (event['actor'] or '').casefold()
+        # Paired actions can constrain both actors even on the partner's track.
+        if (event.get('gesture') or '').casefold().startswith('2p_'):
+            return True
+        if actor == 'speaker':
+            return True
+        if actor == 'player':
+            other = True
+        elif actor == 'owner' and owners == {False} and speaker is not None and speaker >= 0:
+            other = True
+        elif actor == 'owner' and owners == {True}:
+            return True
+        elif (actor and names.count(actor) == 1 and speaker is not None
+              and 0 <= speaker < len(names) and names[speaker]):
+            other = actor != names[speaker]
+        else:
+            counts['unresolved'] += 1
+            return True
+        if other:
+            counts['otherActor'] += 1
+        return not other
+
+    placements = [e for e in line['placements'] if relevant(e)]
+    gestures = [e for e in line['gestures'] if relevant(e)]
+    return dict(cues=action_tags(placements, gestures), latestS=latest, events=dict(counts))
 
 
 def authored(conversation, poses, scans):
@@ -141,6 +186,7 @@ def authored(conversation, poses, scans):
                                         track=describe(lines[rid][0], stage, clips)
                                         if rid and len(lines[rid]) == 1 else None))
             result[index] = dict(export=node, speaker=entry.get('speaker'), listener=entry.get('listener'),
+                                 speakers=convs[0].get('speakers') or [],
                                  replies=options, **describe(lines[node][0], stage, clips))
     return result
 
@@ -184,7 +230,7 @@ def category(intent):
 
 
 def route(beat, label, intent):
-    """Only contradictions with repeated observations merit a paid second opinion."""
+    """Ambiguous target switches can be sampled for calibration only."""
     if intent['match'] == 'role_conflict':
         return 'check_join'
     if label['label'] == 'diverted':
@@ -203,7 +249,7 @@ def route(beat, label, intent):
             return 'collect'
         if intent['match'] != 'entry':
             return 'collect'
-        return 'consult' if intent['cues'] else 'local_review'
+        return 'calibration_only' if intent['cues'] else 'local_review'
     if label['label'] == 'unknown':
         return 'collect'
     return 'preserve' if label['label'] == 'protect' else 'local_pass'

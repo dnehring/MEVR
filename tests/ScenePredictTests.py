@@ -318,15 +318,16 @@ def test_spatial(exe):
     judge = runpy.run_path(os.path.join(HERE, '..', 'tools', 'scene-judge.py'))
     spatial = judge['spatial']
 
-    def probe(angle=0, error=95, walks=True, gap=0, people=(), cues=(), sequence=(), **overrides):
+    def probe(angle=0, error=95, walks=True, gap=0, people=(), cues=(), sequence=(), errors=(), **overrides):
+        times = range(0, 2*len(errors), 2) if errors else (0, 2, 4, 6)
         b = dict(start=0, actor=1, peer=0, role='speaker',
-                 samples=[[s, 2, 0, 0, error, 0, False, None] for s in (0, 2, 4, 6)])
+                 samples=[[s, 2, 0, 0, errors[i] if errors else error, 0, False, None] for i, s in enumerate(times)])
         f = dict(at=[200, 0, 0], eyes=[0, 0, 80], yaw=180-angle, headAbove=75, walks=walks, fixed=False,
                  owner=False, elsewhere=False, composed=False, moving=False, scale=100, gap=gap, bodyTarget=bool(gap),
                  playerYaw=0, settled=True, cut=1, playerDirected=True,
                  others=people, identities=list(range(len(people))))
         f.update(overrides)
-        frames = [dict(f, seconds=s) for s in (0, 2, 4, 6)]
+        frames = [dict(f, seconds=s) for s in times]
         for frame, change in zip(frames, sequence):
             frame.update(change)
         spatial.predict(exe, [frames])
@@ -349,6 +350,18 @@ def test_spatial(exe):
         interrupted = probe(playerYaw=150, sequence=[{key: v} for v in values])
         check('speaker_behind' not in interrupted['defects'], 'behind requires continuity across samples')
     check(probe(angle=60, walks=False)['decision'] == 'head', 'held head within glance')
+    def glance(angles, errors):
+        return probe(walks=False, sequence=[dict(yaw=180-a) for a in angles], errors=errors)
+    outside = glance([71]*4+[69], [95]*4+[5])
+    check(outside['outsideOnly'] and not outside['defects'], 'no debt accumulated outside glance')
+    inside = glance([69]*4+[71], [95]*5)
+    check(inside['decision'] == 'head' and inside['faceWindows'] == [dict(first=0, last=3, recovered=False)],
+          'leave glance without losing the earlier eligible interval')
+    check(glance([69, 69, 71, 69, 69], [95]*5)['decision'] == 'preserve', 'never join two short glances')
+    recovered = probe(errors=[95]*4+[5])
+    check(recovered['decision'] == 'preserve' and 'recovered' in recovered['constraints'], 'natural return')
+    check(probe(cues=['performance'])['decision'] == 'preserve', 'protect ongoing performance')
+    check(probe(cues=['performance'], gap=.6)['decision'] == 'eye_target', 'separate target from pose')
     held = probe(angle=150, walks=False)
     check(held['attentionExempt'] and held['decision'] == 'preserve' and 'face' not in held['defects'],
           'held pose outside glance does not owe a turn or look')
@@ -357,6 +370,16 @@ def test_spatial(exe):
                  dict(settled=False), dict(people=[[None, 0, 0]])):
         check(probe(angle=150, **lock)['decision'] == 'preserve', f'no turn under constraint {lock}')
     crowded = probe(error=10, people=[[100, 0, 0]])
+    check(not probe(error=10, people=[[100, 0, 0]], cues=['performance'])['provisional'],
+          'preserve ongoing performance during occlusion')
+    other = probe(error=10, at=[0, 260, 0], yaw=-90, people=[[0, 130, 0]])
+    check(other['provisional'] and other['choices'][4]['provisionalSite'] != crowded['choices'][4]['provisionalSite'],
+          'separate approach from another direction and range')
+    repeat = probe(error=10, people=[[100, 0, 0]])
+    check(crowded['moveKey'] == repeat['moveKey'] != other['moveKey'], 'group identical site proposals')
+    check(all(all(pair) for pair in crowded['offsetBlocked']), 'centered blocker affects both offsets')
+    side = dict(eyes=[0, 0, 80], playerYaw=0, others=[[100, 40, 0]])
+    check(spatial.planar_pair(side, [200, 0, 0]) == [False, True], 'edge blocker affects one offset')
     check(crowded['provisional'] and crowded['decision'] == 'preserve' and 'occlusion' in crowded['residual'],
           'projected sidestep awaits floor, nav and stereo validation')
     for lock in (dict(owner=True), dict(composed=True), dict(walks=False), dict(cues=['placement_key'])):
