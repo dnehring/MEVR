@@ -260,6 +260,28 @@ pose-matched captures, median RGB error against rendered stereo fell 40% in the 
 reconstructed eye, measured between rows 500 and 1550. Three captures improved on that metric and two worsened. The band
 often narrowed the visible side seams. Duplicated blue glow, occasional forearm fragments, and some background seams remained.
 
+## The game's lens effects (depth of field, bloom)
+
+Off in VR on all three games (the owner, 2026-12-10, after ME2's skycab chase looked blurry: "for VR it's not helpful").
+`game/LensEffects` (ticked from `Mod.cpp`, once a second, game thread) zeroes `DOF_MaxNearBlurAmount`,
+`DOF_MaxFarBlurAmount` and `Bloom_Scale` in `WorldInfo.DefaultPostProcessSettings` and in every PostProcessVolume's
+`Settings` (from `WorldInfo.HighestPriorityPostProcessVolume` down `NextLowerPriorityVolume`), keeping the values the game
+had per world and writing them back when VR is off or the setting says so. Depth of field blurs whatever lies off a flat
+camera's focus, which in a headset reads as a soft level; bloom spreads a glow over each eye's picture.
+
+- **Never through the engine's `DepthOfField` key** (`scale set`, `[SystemSettings]`): on ME2 and ME3 that picks the
+  uber post-process permutation without tonemapping and the picture comes out flat
+  ([gotchas/depth-of-field-off-drops-tonemapping](../knowledge/gotchas/depth-of-field-off-drops-tonemapping.md)). The
+  amounts keep the permutation, so the grade stays.
+- Settings: `[Display] depthOfField = 1` / `bloom = 1` keep the game's (default 0: off). Console (development builds):
+  `mevr lens off` / `game` (an override, at once: the test loop's A/B), `settings` (back to the settings), `status`.
+  Log `lens:` once per world (how many settings, the world's own amounts). ReflectCheck's `CheckLensEffects`.
+- Measured same-pose, game against off (fake headset, 2026-12-10): ME2's skycab chase far field sharper by a Laplacian
+  x4.4 / x5.5 (left / right), contrast +1.6%, mean -5% (bloom's glow), not washed out; ME1's Mako at UNC20 x1.2, median
+  -2%, the cockpit's light panels white without bloom's warm glow; ME3's Citadel unchanged (its settings had the
+  amounts but nothing visible drew from them). Camera-mode post-process settings (a sniper zoom's, ME3's cameras) are not
+  touched yet: a place that still blurs is the next check.
+
 ## One eye against the other (the eye-pair check)
 
 - **A picture problem in one eye only, judged by script** (2026-12-03, [research/112](../../research/112-eye-pair-check.md), after

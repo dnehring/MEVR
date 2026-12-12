@@ -49,12 +49,12 @@ rows the change touches.
 ## Totals
 
 <!-- parity:totals -->
-102 rows.
+103 rows.
 
 | game | shared | adapted | forked | missing | n/a | present and verified (V) | present, unverified (U) |
 |---|---|---|---|---|---|---|---|
-| LE2 | 26 | 57 | 2 | 9 | 6 | 65 | 20 |
-| LE3 | 26 | 57 | 3 | 7 | 8 | 43 | 43 |
+| LE2 | 27 | 57 | 2 | 9 | 6 | 66 | 20 |
+| LE3 | 27 | 57 | 3 | 7 | 8 | 44 | 43 |
 
 Cells not in the ledger's form (`**kind** V|U ...`):
 
@@ -298,6 +298,7 @@ The [technique groups](#renderer-techniques-by-group) summary follows the table.
 | G63 | Traversal, mount and fall (ME1: `BioActiveMount`/`BioActiveFall` observed by `game/Le1Traversal.inc`, the one traversal system's ME1 adapter in `game/Traversal`; research/81 sections 3.4 and 8, T57; the owner's D10 (a)) | **n/a**: ME2 has no mount and fall (its vault and climb are the sequel-only vault row) | **n/a**: ME3's whole-body moves are ladders, vaults, climbs and gap jumps (the sequel-only rows) | ME1 itself: built U (`traversal::Moving()`/`FloorMoving()` through a mount or fall, the cue at `Engine.Pawn.m_vBioMountLocation`), not run in a game: a mount at a volume on the fake headset (Feros `BIOA_FRE34`, 40 volumes), `traversal LE1:` lines and `floor lock: a traversal move began`. |
 | G64 | The squad's power wheel at the right hand, on the right stick click (`core/vr/SquadPowerWheel`, `game/SquadPowerWheel`, host `plugin/PowerWheel` `SquadPowersLayer`, HostServices v51 `setSquadPowerWheel`; its roster `power_wheel::SquadRoster`, Shepard's targeting lent through `power_wheel::Lend`/`TakeLentAim`, the orders `squad_orders::GivePower`, the pause `menu_pause::HoldFor`; docs/systems/powers.md; the owner 2026-12-01, replacing the game's own power wheel on the click): ME1 built U, the layout and one opening unit-tested (`tests/SquadPowerWheelTests.cpp`); at UNC20 (sessions `2026-12-01_10-44-00-squadpowers`, `..._10-48-47-squadpowers2`) the opening refused rightly (Ashley's powers all untrained there, the roster logged), no order seen | **shared** V: one module; the roster ME2's power manager (`Le2Power`, an ammo power not dimmed for Shepard's gun), the order G31's `HenchmanOrderUsePower` + `OnPowerOrdered`; Save 4 on the fake headset (session `20261201-110149-697-LE2-squadpowers`): Jacob and Miranda's four powers on the two sides, the game paused, the lent lock on a factory drone, A cast Jacob's Pull at it (his cooldown 44% 5 s later) | **shared** U: one module; the roster ME3's native powers (`Le3Power`), the order G31's `SquadOrderUsePower` with the target | ME1: a save whose squad has trained powers (an order through `AddUsePower` with a target is [verify]); ME3: the combat fixture with a squad (`me3-combat.ps1` has none yet); then the headset (notes/headset-checklist.md). |
 | G65 | Far planar reflection captures held (`game/CaptureHold`, `[Performance] captureHoldM`, `mevr captures` in `game/ConsoleRequest`; research/128): a reflection capture whose owner is farther than the setting from the player's camera and pawn switched off with its own SetEnabled, on again within 80%; ME1 V, default 0 (it runs, and finds nothing to take: ME1's engine keeps its designers' limits; Halcyon's ME1 and our `game/Reflections` raise the same captures' rate) | **shared** U: one module; Freedom's Progress keeps the Illusive Man's office loaded 332 m from the fight, its floor's capture at 60 a second: off by console, the fight's late frames 57 -> 1 a 12 s capture (session `20261209-185043-697-LE2-cap-fight`); the module at 100 m: 64 -> 0-2, the paused picture unchanged (session `20261209-190214-008-LE2-hold-fight`, research/128 section 9); on by default at 100 m (the owner, 2026-12-09) | **shared** V: one module; 12 planar reflections in the game's data, two without a limit of their own; the prologue's hearing room floor renders from 155 m away: at 100 m late frames 150/123 -> 1/4 a 12 s capture, the paused picture the same at four yaws (sessions `20261209-200111-889-LE3-hold-me3b`, `-200458-051-LE3-hold-me3c`; research/128 section 9); on by default at 100 m (the owner, 2026-12-09) | ME2 and ME3: the way back into a held reflection's room (ME2's Illusive Man call, ME3's prologue) seen in the headset in passing (notes/headset-checklist.md). ME1 (its cell above, built and run): V at the Presidium (session `2026-12-09_19-48-24-hold-me1`): the module held all four far reflections, and nothing changed (each past its designers' limit, which ME1's engine honours); default 0. **Planar reflections off on ME1** (`[Performance] planarReflections` 0 on ME1, 1 on ME2 and ME3; the owner, 2026-12-11: sharePass 5 renders each capture from one eye, so each eye's floor showed a different reflection): every reflection capture keeps rendering, only black (a black clear, 1 cm view distance); V at the Presidium's STA20_04 floor (session `2026-12-11_13-22-02-reflections7`): reflection gone, no green; C-Sec's hallway not yet seen. |
+| G66 | The game's depth of field and bloom off in VR (`game/LensEffects`, `[Display] depthOfField` / `bloom` = 1 keep the game's, `mevr lens off`, `game`, `settings`, `status`; the owner, 2026-12-10, docs/systems/stereo-and-image.md "The game's lens effects"): the amounts zeroed in WorldInfo.DefaultPostProcessSettings and every PostProcessVolume's Settings, never the engine's `DepthOfField` key (gotchas/depth-of-field-off-drops-tonemapping); ME1 V: the Mako at UNC20, far field sharper (Laplacian x1.2), the grade kept (median -2%), bloom's warm glow round the cockpit's light panels gone (session `2026-12-10_22-11-59-lens-le1`) | **shared** V: one module; the skycab chase, same pose, game vs off: far-field Laplacian x4.4 (left) and x5.5 (right), contrast +1.6%, mean -5% (bloom's glow), not washed out (session `20261210-220536-490-LE2-skycab-lens2`) | **shared** V: one module; the Citadel fixture: the world's settings had near 0.1, far 0.3, bloom 0.2 and the picture is the same either way (Laplacian x1.03, grade identical): nothing visible to remove there (session `20261210-220932-877-LE3-lens-le3`) | The owner in the headset on ME2 (notes/headset-checklist.md); ME3 at a place with visible depth of field (a cutscene-free combat area) to see whether ME3 drives it from elsewhere (a camera's post-process settings). |
 
 ### Sequel-only systems
 
@@ -661,9 +662,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 82 | 82 | 65 | run 98, out 7, ungated 32, unreferenced 16, unbuilt 4 | 37 of 88 | 94 |
-| LE2 | halcyon-le2 | 87 | 76 | 70 | run 94, ready 8, out 12, ungated 35, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
-| LE3 | halcyon-le3 | 88 | 74 | 64 | run 90, ready 8, out 14, ungated 32, unreferenced 10, unbuilt 3 | 74 of 88 | 3 |
+| LE1 | halcyon-le1 | 82 | 82 | 65 | run 99, out 7, ungated 32, unreferenced 16, unbuilt 4 | 37 of 88 | 94 |
+| LE2 | halcyon-le2 | 87 | 76 | 70 | run 95, ready 8, out 12, ungated 35, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
+| LE3 | halcyon-le3 | 88 | 74 | 64 | run 91, ready 8, out 14, ungated 32, unreferenced 10, unbuilt 3 | 74 of 88 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -1000,6 +1001,7 @@ Helpers applied, in order:
 | `game/Le3GalaxyRetention` | out | out | run |
 | `game/Le3Gui` | unbuilt | unbuilt | run |
 | `game/Le3Traversal` | unreferenced | unreferenced | run |
+| `game/LensEffects` | run | run | run |
 | `game/Mako` | run | out | out |
 | `game/MakoControls` | run | out | out |
 | `game/MakoGunner` | run | out | out |

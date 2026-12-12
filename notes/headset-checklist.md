@@ -1119,6 +1119,10 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   the HUD panel; the Saren fight's timer still where it was. (research/53 section 5.1, the 2026-11-12 report)
 
 ## 6. Picture and performance (session: VR performance optimization)
+- [ ] Depth of field and bloom off (all three games, 2026-12-10, `game/LensEffects`, docs/systems/stereo-and-image.md "The
+  game's lens effects"): in ME2's skycab chase and any ME2 level, is the far scenery sharp now, and is the picture still
+  graded (not flat or grey)? In ME1's Mako, the cockpit's light panels read white without bloom's warm glow: fine, or
+  keep bloom (`[Display] bloom = 1`)? ME3 anywhere with visible blur left (a camera's own depth of field)?
 - [ ] Held visibility in a fight (ME2 and ME3, 2026-12-08, research/125 section 7e, `[Performance] heldVisibility`, 2 by
   default since 2026-12-08): in the PS VR2, ME3's Firebase Dagger or ME2's warehouse fight, is the stutter less, and does
   anything appear a frame late (a wall, crate or trooper popping in as you turn or as a door opens)? Compare in the menu:

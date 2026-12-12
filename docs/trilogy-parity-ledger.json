@@ -186,6 +186,7 @@
     "game/Le3GalaxyCapture",
     "game/Le3GalaxyRetention",
     "game/Le3Traversal",
+    "game/LensEffects",
     "game/Mako",
     "game/MakoControls",
     "game/MakoGunner",
@@ -521,6 +522,7 @@
     "game/Le3GalaxyCapture",
     "game/Le3GalaxyRetention",
     "game/Le3Traversal",
+    "game/LensEffects",
     "game/Mako",
     "game/MakoControls",
     "game/MakoGunner",
@@ -862,6 +864,7 @@
     "game/Le3GalaxyRetention",
     "game/Le3Gui",
     "game/Le3Traversal",
+    "game/LensEffects",
     "game/Mako",
     "game/MakoControls",
     "game/MakoGunner",
@@ -3231,6 +3234,29 @@
     }
    },
    "namespace": "game::traversal::le3"
+  },
+  "game/LensEffects": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::lens_effects"
   },
   "game/Mako": {
    "games": {

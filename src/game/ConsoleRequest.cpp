@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "game/ConsoleRequest.hpp"
 #include "game/CaptureHold.hpp"
+#include "game/LensEffects.hpp"
 #include "game/Knockdown.hpp"
 #include "game/HitReaction.hpp"
 #include "game/MountedGun.hpp"
@@ -1681,6 +1682,11 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
     if (verb == "stream") {
         return Streams(pawn, words);
     }
+    if (verb == "lens") {
+        std::string sub;
+        words >> sub;
+        return lens_effects::Console(sub);  // game/LensEffects: depth of field and bloom (off, game, status)
+    }
     if (verb == "captures") {
         return Captures(pc, words);  // the level's scene captures and their switches; `hold`: game/CaptureHold (research/128)
     }
@@ -2825,6 +2831,11 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "activate") return ActivateLe2(words);
     if (verb == "stream") return StreamSequel(pc, words);  // the streaming levels and a volume's own Touch (lane BETA5)
     if (verb == "captures") return Captures(pc, words);  // the level's scene captures and their switches (research/128)
+    if (verb == "lens") {
+        std::string sub;
+        words >> sub;
+        return lens_effects::Console(sub);  // game/LensEffects: depth of field and bloom (off, game, status)
+    }
     if (verb == "setloc") return SetLocationLe2(words);
     if (verb == "spawnarch") return SpawnArchetypeLe2(pc, words);  // a fixture's enemy from a pawn archetype (tools/power-arc-cover.ps1)
     if (verb == "vslot") return VslotLe2(words);  // a live object's C++ vtable slot
@@ -3335,6 +3346,11 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
     }
     if (verb == "captures") {
         return Captures(pc, words);  // the level's scene captures and their switches (research/128)
+    }
+    if (verb == "lens") {
+        std::string sub;
+        words >> sub;
+        return lens_effects::Console(sub);  // game/LensEffects: depth of field and bloom (off, game, status)
     }
     if (verb == "setloc") {
         return SetLocationLe2(words);

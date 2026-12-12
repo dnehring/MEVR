@@ -44,7 +44,11 @@ after lane GX2 saw the fault) sends every known proxy to the no-blur body `0x3AA
 (session `20261203-021251-914-LE2-galaxyfix`, Save 36): the map opened, held 1338 frames and closed with the depth of field on,
 no fault, the guard's `0 unknown proxies`, the CIC graded on foot after.
 
-Any new use of `depth_of_field::Hold` on the sequels must keep it to moments whose picture isn't the game's graded world. Conversation DoF (`BioPlayerController.DisableDOF`) is a different route and doesn't touch the tonemap.
+Any new use of `depth_of_field::Hold` on the sequels must keep it to moments whose picture isn't the game's graded world.
+Gameplay's depth of field and bloom are off in VR since 2026-12-10 the other way, at the post-process settings:
+`game/LensEffects` zeroes their amounts in the world's and its volumes' FPostProcessSettings, which keeps the tonemapped
+permutation (docs/systems/stereo-and-image.md "The game's lens effects"; same-pose on ME2's skycab chase: sharper, the grade
+kept). Conversation DoF (`BioPlayerController.DisableDOF`) is a different route and doesn't touch the tonemap.
 
 # Citations
 

@@ -5565,6 +5565,23 @@ void Write(int agree, int mismatches, int notReflected) {
     std::filesystem::rename(temp, path, ec);
 }
 
+// game/LensEffects: the world's post-process settings and its volumes' (all three games: the same FPostProcessSettings).
+void CheckLensEffects() {
+    CheckClass<AWorldInfo>("Engine.WorldInfo");
+    CheckClass<APostProcessVolume>("Engine.PostProcessVolume");
+    CheckField("Engine.WorldInfo", "DefaultPostProcessSettings", SDK_FIELD(AWorldInfo, DefaultPostProcessSettings));
+    CheckField("Engine.WorldInfo", "HighestPriorityPostProcessVolume", SDK_FIELD(AWorldInfo, HighestPriorityPostProcessVolume));
+    CheckField("Engine.PostProcessVolume", "NextLowerPriorityVolume", SDK_FIELD(APostProcessVolume, NextLowerPriorityVolume));
+    CheckField("Engine.PostProcessVolume", "Settings", SDK_FIELD(APostProcessVolume, Settings));
+    long long const defaults = static_cast<long long>(offsetof(AWorldInfo, DefaultPostProcessSettings));
+    auto member = [&](char const* name, long long offset, long long size) {
+        CheckPath("Engine.WorldInfo", {"DefaultPostProcessSettings", name}, SDK_AT(defaults + offset, size));
+    };
+    member("DOF_MaxNearBlurAmount", offsetof(FPostProcessSettings, DOF_MaxNearBlurAmount), sizeof(float));
+    member("DOF_MaxFarBlurAmount", offsetof(FPostProcessSettings, DOF_MaxFarBlurAmount), sizeof(float));
+    member("Bloom_Scale", offsetof(FPostProcessSettings, Bloom_Scale), sizeof(float));
+}
+
 // game/SceneLighting's Watch and its write-back: a person's light environment (all three games).
 void CheckLightEnvironment() {
     CheckClass<UBioDynamicLightEnvironmentComponent>("Engine.BioDynamicLightEnvironmentComponent");
@@ -5637,6 +5654,7 @@ bool Run(hook::Context& context) {
     CheckFunctions();
     CheckParams();
     CheckLightEnvironment();
+    CheckLensEffects();
 #if defined(MEVR_GAME_LE3)
     CheckLe3PhysicalCover();
     CheckLe3EngineAccess();

@@ -30,8 +30,10 @@ out/
 __pycache__/
 *.pyc
 
-# Agent worktrees (Claude Code)
+# Agent worktrees (Claude Code, Codex) and local scratch attachments
 .claude/worktrees/
+.worktrees/
+.codex-attachments/
 
 # Local test folders (a fake game, previews) and release packages (tools/package-release.ps1)
 scratch/
