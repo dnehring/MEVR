@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Offline director simulator
+
 ## Observe original staging and first-person staging separately
 
 In a protected development session on LE2 or LE3, on foot before the
@@ -21,7 +22,7 @@ and fixture receipt independently of the entry sequence.
 ```powershell
 python -I tools/scene_observer.py $cinemaLog --out cinema.json
 python -I tools/scene_observer.py $worldLog --out world.json
-python -I tools/scene_observer.py $cinemaLog --world $worldLog --out pair.json
+python -I tools/scene_observer.py $cinemaLog --world $worldLog --out pair.json --view pair.html
 ```
 
 Use the archived mod logs. Keep them and all generated files private.
@@ -39,9 +40,12 @@ difference, not a verdict on either staging.
 
 Use `compile --baseline --calibrate cinema.json` to require cinema provenance.
 Replay scoring rejects the calibration capture itself and mixed modes.
+Cinema replay takes the recorded opening, applies authored marks including
+Shepard's, and bypasses MEVR attention and staging. No custom paths or
+replacement casts in that mode. The paired HTML shows actual pawn samples
+on a shared scale. Scrub within an entry to compare the same elapsed time.
 Older v2 trails stay in a separate legacy group. The observer log reader
 supports all three games. The live recorder currently covers the sequels.
-
 
 The first implementation runs selected LE1, LE2 and LE3 dialogue routes
 from local package exports. Build `mevr-scene-predict` in build-trilogy.

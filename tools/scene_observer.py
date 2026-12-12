@@ -120,11 +120,21 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)
     parser.add_argument('--world', type=Path, help='compare this world log against the first cinema log')
+    parser.add_argument('--view', type=Path, help='write a private side-by-side HTML review with --world')
     parser.add_argument('--out', required=True, type=Path)
     args = parser.parse_args()
     result = extract(args.log.read_text(encoding='utf-8-sig', errors='replace'))
+    if args.view and not args.world:
+        parser.error('--view needs --world')
     if args.world:
-        result = pair(result, extract(args.world.read_text(encoding='utf-8-sig', errors='replace')))
+        left = result
+        right = extract(args.world.read_text(encoding='utf-8-sig', errors='replace'))
+        result = pair(left, right)
+        if args.view:
+            data = json.dumps([result, windows(left), windows(right)], allow_nan=False).replace('<', r'\u003c')
+            template = Path(__file__).with_name('scene_observer.html').read_text(encoding='utf8')
+            with args.view.open('x', encoding='utf8') as view:
+                view.write(template.replace('/*DATA*/', data))
     payload = json.dumps(result, allow_nan=False, indent=2)
     with args.out.open('x', encoding='utf8') as out:
         out.write(payload)

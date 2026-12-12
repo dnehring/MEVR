@@ -491,6 +491,14 @@ def test_director(exe):
         source.write_text(json.dumps(observation))
         base = sim.compile_scene('LE2','test',path,[path],['E0','R0','E1'],0,source,{'owner':'cast'})
         check(base['calibration']['mode'] == 'cinema', 'cinema provenance')
+        base['events'].insert(0, dict(t=0,kind='mark',actor='player',x=3,y=4))
+        pure = sim.replay(base, None, {'still': [[0,0,0]]}, base['initial'], 30)['runs']['still']
+        check(pure['turns'] == 0 and pure['frames'][-1]['player'] == [3,4], 'original marks without MEVR')
+        try:
+            sim.replay(base, None, motion, base['initial'], 30, True)
+            check(False, 'mixed cinema replay accepted')
+        except ValueError:
+            pass
         for invalid in (observation, trail, observer.extract(recording('world'))):
             try:
                 sim.compare(dict(result, scene=base), invalid, {'owner':'cast'})

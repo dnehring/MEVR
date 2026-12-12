@@ -192,7 +192,7 @@ def sample(points, t):
     return [x+(y-x)*(t-a[0])/(b[0]-a[0]) for x, y in zip(a[1:], b[1:])]
 
 
-def take(scene, cast, path, hz):
+def take(scene, cast, path, hz, cinema=False):
     if not path or any(len(p) != 3 or not all(math.isfinite(v) for v in p) for p in path) or any(
             a[0] >= b[0] for a, b in zip(path, path[1:])):
         raise ValueError('Use increasing [seconds, dx cm, dy cm] waypoints')
@@ -210,7 +210,7 @@ def take(scene, cast, path, hz):
             span = next(spans)
         marks = []
         while event and event['t'] <= t:
-            if (event['kind'] == 'mark' and event.get('actor') in cast and event['actor'] != 'player'
+            if (event['kind'] == 'mark' and event.get('actor') in cast and (cinema or event['actor'] != 'player')
                     and 'x' in event and not event.get('outside')):
                 marks.append(event)
             event = next(events, None)
@@ -225,13 +225,26 @@ def take(scene, cast, path, hz):
     return dict(cast=cast, ticks=ticks)
 
 
+def original_marks(inputs):
+    """Only authored placements. No attention solver or first-person overrides."""
+    people = {name: dict(x=p['x'], y=p['y'], yaw=p['yaw']) for name,p in inputs['cast'].items()}
+    for tick in inputs['ticks']:
+        for mark in tick['marks']:
+            people[mark['actor']].update({k:mark[k] for k in ('x','y','yaw') if k in mark})
+        tick.update(x=people['player']['x'], y=people['player']['y'])
+        yield {name:dict(p, role='authored', began=False, look=False) for name,p in people.items()}
+
+
 def replay(scene, exe, paths, cast, hz, stage_once=False):
     if scene.get('schema') != 1 or not 1 <= hz <= 120 or not paths or 'player' not in cast:
         raise ValueError('Need schema 1, a player origin, paths and a 1–120 Hz clock')
-    takes = [take(scene, cast, path, hz) for path in paths.values()]
+    cinema = (scene.get('calibration') or {}).get('mode') == 'cinema'
+    if cinema and (stage_once or paths != {'still': [[0,0,0]]} or cast != scene['initial']):
+        raise ValueError('Cinema baseline requires recorded opening, authored marks and no user path')
+    takes = [take(scene, cast, path, hz, cinema) for path in paths.values()]
     for item in takes:
         item['stageOnce'] = stage_once
-    results = native(exe, takes)
+    results = [original_marks(takes[0])] if cinema else native(exe, takes)
     runs = {}
     for name, inputs, frames in zip(paths, takes, results, strict=True):
         rows = []
@@ -258,14 +271,14 @@ def bind_trail(game, conversation, expected, actors, trail, aliases):
         raise ValueError('Unordered recorded lines')
     cast = {}
     for actor in actors:
-        if actor == 'player':
+        if actor == 'player' and trail.get('observation', {}).get('mode') != 'cinema':
             continue
         tag = aliases.get(actor, actor)
         people = [p for p in trail['people'] if p['scene'] == serial and (p.get('tag') or '').casefold() == tag]
         if people:
             person = one(people, 'recorded actor')
             cast[actor] = [dict(zip(trail['columns'], row, strict=True)) for row in person['rows']]
-    if not cast or set(aliases)-cast.keys() or len({aliases.get(actor, actor) for actor in cast}) != len(cast):
+    if not (cast.keys()-{'player'}) or set(aliases)-cast.keys() or len({aliases.get(actor, actor) for actor in cast}) != len(cast):
         raise ValueError('Missing or ambiguous cast binding')
     return lines[start:start+len(expected)+1], cast
 
@@ -275,7 +288,7 @@ def compare(report, trail, aliases):
     scene = report['scene']
     calibration = scene.get('calibration') or {}
     observed = trail.get('observation', {})
-    if calibration and calibration.get('mode', 'legacy') != observed.get('mode', 'legacy'):
+    if (calibration or observed) and (calibration.get('mode', 'legacy') != observed.get('mode', 'legacy')):
         raise ValueError('Different calibration and comparison modes. Use scene_observer.py for paired differences.')
     if calibration.get('capture') and calibration['capture'] == observed.get('digest'):
         raise ValueError('Cannot score against the calibration recording')
@@ -299,7 +312,7 @@ def compare(report, trail, aliases):
                 error = [abs(sample(curve,t)[0]-r['pelvisZ']) for r,t in paired if curve[0][0] <= t <= curve[-1][0]
                          and r.get('pelvisZ') is not None]
             distances = []
-            # Player paths cannot move pawn marks in this first model. Compare the first take once.
+            # Compare the first take once. Cinema tracks Shepard's authored marks too.
             frames = next(iter(report['runs'].values()))['frames']
             for r,t in paired:
                 f = frames[min(len(frames)-1, round((span['start']+t)*report['hz']))]
@@ -389,8 +402,6 @@ def main():
         print(len(rows), 'recorded requests,', sum(len(r['alternatives']) for r in reports), 'synthetic alternatives')
     else:
         scene = json.loads(a.scene.read_bytes())
-        if a.stage_once and (scene.get('calibration') or {}).get('mode') == 'cinema':
-            parser.error('MEVR stage-once cannot be applied to a cinema baseline')
         cast = json.loads(a.cast.read_bytes()) if a.cast else scene['initial']
         paths = json.loads(a.paths.read_bytes()) if a.paths else {'still': [[0,0,0]]}
         report = replay(scene, a.exe, paths, cast, a.hz, a.stage_once)

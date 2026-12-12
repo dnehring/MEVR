@@ -120,7 +120,7 @@ function Get-Cards {
 function Pick-Card {
     $cards = @(Get-Cards)
     $topic = $null
-    if ($Game -eq 'LE2' -and $null -ne $script:flow -and $script:flow.PSObject.Properties['probeTopic']) {
+    if (!$Observe -and $Game -eq 'LE2' -and $null -ne $script:flow -and $script:flow.PSObject.Properties['probeTopic']) {
         $topic = [int]$script:flow.probeTopic
         if ($script:taken.Count -eq 0 -and @($cards | Where-Object { $_.reply -eq $topic }).Count -eq 0) {
             if ($script:topicAttempted) { return $false }
@@ -172,7 +172,10 @@ function Take-EyeBurst([string]$at) {
 $from = (ReadLines $log).Count
 $started = Get-Date
 Steer-Note ("conversation walk on {0}: guard {1}, start {2}" -f $name, $Guard, $Start)
-if ($Observe -and ($Start -notin @('a','idle') -or $Moment -or $Stances -or $StartAt -ge 0 -or $LineSeconds -ne 0 -or $EyeBurst)) {
+# Through `powershell -File` a list arrives as one string: lines may also be given as one string split by ' | '.
+if ($Before.Count -eq 1 -and $Before[0] -like '* | *') { $Before = @($Before[0] -split ' \| ') }
+if ($Observe -and ($Start -notin @('a','idle') -or $Moment -or $Stances -or $StartAt -ge 0 -or $LineSeconds -ne 0 -or $EyeBurst -or
+    @($Before | Where-Object { $_ -notmatch '^(walk:|face:|faceat:|sleep:|mevr instances |mevr setloc )' }).Count)) {
     throw 'Observer needs natural A/trigger start, full lines and no scene overrides'
 }
 try {
@@ -190,8 +193,6 @@ try {
     Steer-Hold
     Start-Sleep -Seconds 1
     $prefix = if ($Observe) { 'director observer' } else { 'conversation world' }
-    # Through `powershell -File` a list arrives as one string: lines may also be given as one string split by ' | '.
-    if ($Before.Count -eq 1 -and $Before[0] -like '* | *') { $Before = @($Before[0] -split ' \| ') }
     $walks = @()
     $walkStuck = $false
     foreach ($line in $Before) {

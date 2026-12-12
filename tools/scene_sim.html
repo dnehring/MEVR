@@ -27,7 +27,8 @@ header,nav{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:12px 0
 <script>
 const data=/*REPLAY*/, scene=data.scene, get=id=>document.getElementById(id), profile=get('profile'), slider=get('clock');
 get('game').textContent=scene.game;get('name').textContent=scene.conversation+(data.stageOnce?' · Stage once':' · Authored marks');
-get('basis').textContent=(scene.calibration?'Calibrated from '+scene.calibration.source:'Package timing')+' · Estimated geometry';
+get('basis').textContent=(scene.calibration?'Calibrated from '+scene.calibration.source:'Package timing')+' · Estimated geometry'+
+ (scene.calibration?.mode==='cinema'?' · Cinema baseline · MEVR attention disabled':'');
 for(const key of Object.keys(data.runs))profile.add(new Option(key,key));
 get('issues').textContent='Bindings: '+data.bindings+'. No physics, pathfinding, full skeleton or engine blending. Protected lines suppress simulated attention. Unbound roles: '+(scene.unbound.filter(name=>!data.cast[name]).join(', ')||'none')+'. '+[...new Set(scene.issues)].join(' · ');
 for(const check of data.checks){
@@ -80,7 +81,7 @@ function draw(){
  const f=frames()[+slider.value];motion(f);ctx.clearRect(0,0,820,540);ctx.lineWidth=1;
  const step=100*scale;for(let x=410%step;x<820;x+=step)line([x,0],[x,540],'#233443');
  for(let y=270%step;y<540;y+=step)line([0,y],[820,y],'#233443');
- const all={...f.actors,player:{x:f.player[0],y:f.player[1]}};
+ const all={player:{x:f.player[0],y:f.player[1]},...f.actors};
  ctx.font='16px system-ui';const rows=[];
  for(const [name,a] of Object.entries(all)){
   const p=xy(a.x,a.y),color=name==='player'?'#74dfca':'#ffc381';
