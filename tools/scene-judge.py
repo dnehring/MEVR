@@ -1,0 +1,339 @@
+# SPDX-License-Identifier: MIT
+"""Offline beat extraction and opt-in blind evaluation of dialogue attention.
+See docs/scene-judge.md. Only numeric summaries and fixed categories leave the machine.
+"""
+import argparse
+from collections import Counter, defaultdict
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import random
+import re
+import sys
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import scene_audit as audit
+
+# Standard USD / million tokens. Reserve at the more expensive cache-write rate.
+PRICES = {'gpt-6-luna': (0.10, 0.50), 'gpt-6.1-terra': (1, 5)}
+LABELS = ['aligned', 'diverted', 'protect', 'unknown']
+REASONS = ['face_tracks', 'sustained_offset', 'other_target', 'brief_glance',
+           'missing_data', 'conflict', 'remote']
+PROMPT = """Judge observed attention in VR. Each numbered beat is one continuous interaction.
+The NPC is speaking or listening. Actor 0 is the player. Positions are metres relative
+to player eyes. Each sample is [elapsed_s,forward,right,up,face_error_deg_to_player,
+target,faces_another,nearest_other_actor_m]. Null means unavailable. Target -1 is
+unresolved, 0 is player, positive is another actor. Never invent dialogue or intent.
+Judge each beat independently. Protect a clear third-party exchange or nonplayer focus.
+A player exchange with clear eye contact or brief aversion returning to contact is aligned.
+Flag diverted only for sustained large face error across repeated observations over
+at least 5 seconds with consistent player target and no competing focus.
+If evidence is missing, conflicting or remote, use unknown. Do not prescribe a turn.
+Return one result per beat in order. Cite zero-based first and last sample indices
+supporting the decision. Use only the supplied categories."""
+SCHEMA = dict(type='object', additionalProperties=False, required=['beats'], properties={
+    'beats': dict(type='array', items=dict(type='object', additionalProperties=False,
+        required=['id', 'label', 'reason', 'first', 'last'], properties={
+            'id': dict(type='integer'), 'label': dict(type='string', enum=LABELS),
+            'reason': dict(type='string', enum=REASONS),
+            'first': dict(type='integer'), 'last': dict(type='integer')}))})
+
+
+def sample(st, person, cast, start):
+    player = st['player']
+    eyes, at = player['eyes'], person['at']
+    scale = st.get('unitsPerMeter') or 100
+    yaw = math.radians(player['yaw'])
+    x, y, z = [(b - a) / scale for a, b in zip(eyes, at)]
+    target = (person.get('gameLook') or {}).get('target')
+    near = [math.dist(at, p['at']) / scale for p in st['people']
+            if p is not person and not p.get('shepard') and p.get('at') and not p.get('hidden')]
+    angle = (person.get('face') or {}).get('toYouDeg')
+    return [round(st['seconds'] - start, 2), round(x*math.cos(yaw)+y*math.sin(yaw), 2),
+            round(y*math.cos(yaw)-x*math.sin(yaw), 2), round(z, 2),
+            round(angle) if angle is not None else None,
+            0 if audit.meant_for_you(person) else cast.get(target, -1),
+            bool(person['addressesAnother']) if 'addressesAnother' in person else None,
+            round(min(near), 2) if near else None]
+
+
+def extract(records):
+    cast, ids, beats = {}, {}, []
+    for st in records:
+        for p in st['people']:
+            token = p.get('id') or p['name']
+            actor = 0 if p.get('shepard') else ids.setdefault(token, len(ids) + 1)
+            for alias in (token, p.get('name')):
+                if alias:
+                    cast[alias] = actor if cast.get(alias, actor) == actor else -1
+    unreliable = {token for token in ids if audit.face_axis_unknown(token, records)}
+    previous, last = None, 0
+    for st in records:
+        speaker = [p for p in st['people'] if p.get('role') == 'speaker']
+        listener = [p for p in st['people'] if p.get('role') == 'listener']
+        if len(speaker) != 1 or len(listener) != 1 or not st['player'].get('eyes') or st['player'].get('yaw') is None:
+            previous = None
+            continue
+        a, b = speaker[0], listener[0]
+        if a.get('shepard'):
+            a, b = b, a
+        if (a.get('hidden') or not a.get('at') or a.get('shepard') or b.get('hidden')
+                or audit.lying(a) or (a.get('id') or a['name']) in unreliable):
+            previous = None
+            continue
+        actor, peer = [cast[p.get('id') or p['name']] for p in (a, b)]
+        key = (st.get('entry'), actor, peer, a['role'])
+        t = st['seconds']
+        if previous != key or not 0 <= t - last <= 3 or len(beats[-1]['samples']) >= 16:
+            beats.append(dict(actor=actor, peer=peer, role=a['role'], start=round(t, 2), samples=[]))
+        beats[-1]['samples'].append(sample(st, a, cast, beats[-1]['start']))
+        previous, last = key, t
+    return beats
+
+
+def local(b):
+    """Conservative baseline. No score here overrides the runtime or existing judge."""
+    rows = b['samples']
+    if b['peer'] < 0 or b['actor'] <= 0 or b['actor'] == b['peer']:
+        return 'unknown'
+    if any(s[5] == b['actor'] for s in rows):
+        return 'unknown'
+    if b['peer'] > 0 or all(s[6] or s[5] > 0 for s in rows):
+        return 'protect'
+    if any(s[4] is None or s[5] != 0 or s[6] or math.hypot(*s[1:3]) > 30 for s in rows):
+        return 'unknown'
+    if rows[-1][4] <= audit.FACE_OFF_DEG:
+        return 'aligned'
+    if rows[-1][0] >= audit.AVERSION_S and all(s[4] > audit.FACE_OFF_DEG for s in rows):
+        return 'diverted'
+    return 'unknown'
+
+
+def controls():
+    cases = []
+    def add(expected, angles, target=0, peer=0, other=False, distance=2):
+        samples = [[2*i, distance, 0, 0, angle, target, other, 1.5] for i, angle in enumerate(angles)]
+        cases.append((dict(actor=1, peer=peer, role='speaker', start=0, samples=samples), expected))
+    add('diverted', [84, 87, 88, 89])
+    add('protect', [84, 87, 88, 89], 2, 2, True)
+    add('aligned', [9, 68, 9])
+    add('unknown', [None, None], -1)
+    add('aligned', [12, 9, 11, 10])
+    add('unknown', [90])
+    add('protect', [90, 95, 85, 88], 2, 0, True)
+    add('unknown', [86, 82, 87, 81], distance=60)
+    random.Random(173).shuffle(cases)
+    return list(zip(*cases))
+
+
+def payload(model, beats):
+    body = dict(model=model, store=False, reasoning={'effort': 'none'}, max_output_tokens=640,
+                instructions=PROMPT, input=json.dumps([dict(b, id=i) for i, b in enumerate(beats)],
+                                                       separators=(',', ':'), allow_nan=False),
+                text={'format': dict(type='json_schema', name='attention', strict=True, schema=SCHEMA)})
+    return json.dumps(body, sort_keys=True, allow_nan=False).encode()
+
+
+def validate(rows, beats):
+    if len(rows) != len(beats):
+        raise ValueError('incomplete verdict count')
+    for i, (r, b) in enumerate(zip(rows, beats)):
+        if (r['id'] != i or r['label'] not in LABELS or r['reason'] not in REASONS or
+                not 0 <= r['first'] <= r['last'] < len(b['samples'])):
+            raise ValueError('invalid verdict or sample reference')
+    return rows
+
+
+def reconcile(beat, votes):
+    """No majority vote can turn missing evidence into a pass."""
+    baseline = local(beat)
+    if not votes:
+        return 'offline'
+    if baseline == 'unknown' or any(r['label'] != baseline for r in votes):
+        return 'review'
+    for r in votes:
+        cited = beat['samples'][r['first']:r['last']+1]
+        if baseline == 'diverted' and (cited[-1][0] - cited[0][0] < audit.AVERSION_S or
+                                       r['reason'] != 'sustained_offset'):
+            return 'review'
+        if baseline == 'aligned' and (r['reason'] not in ('face_tracks', 'brief_glance')
+                                      or not any(s[4] <= audit.FACE_OFF_DEG for s in cited)):
+            return 'review'
+        if baseline == 'protect' and r['reason'] != 'other_target':
+            return 'review'
+    return baseline
+
+
+def summarize(beats, votes):
+    return [dict(beat=i, start=b['start'], end=round(b['start']+b['samples'][-1][0], 2),
+                 local=local(b), votes=votes[i], decision=reconcile(b, list(votes[i].values())))
+            for i, b in enumerate(beats)]
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def request(body):
+    key = os.environ.get('OPENAI_API_KEY')
+    if not key and os.environ.get('MEVR_JUDGE_ENV'):
+        for line in Path(os.environ['MEVR_JUDGE_ENV']).read_text(encoding='utf-8-sig').splitlines():
+            m = re.fullmatch(r"""\s*OPENAI_API_KEY\s*=\s*["']?([a-zA-Z0-9_-]+)["']?\s*""", line)
+            if m:
+                key = m[1]
+                break
+    if not key:
+        raise SystemExit('Set OPENAI_API_KEY or MEVR_JUDGE_ENV pointing to a local environment file')
+    req = urllib.request.Request('https://api.openai.com/v1/responses', data=body,
+        headers={'Authorization': 'Bearer '+key, 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=60) as response:
+            result = json.load(response)
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f'OpenAI HTTP {e.code}, stopped without retry') from None
+    except OSError:
+        raise SystemExit('Network failure, stopped without retry') from None
+    if result['status'] != 'completed':
+        raise ValueError('incomplete response')
+    text = next(c['text'] for m in result['output'] if m['type'] == 'message'
+                for c in m['content'] if c['type'] == 'output_text')
+    usage = result['usage']
+    return dict(rows=json.loads(text)['beats'], model=result['model'],
+                input=usage['input_tokens'], output=usage['output_tokens'])
+
+
+def evaluate(beats, model, cache, budget):
+    body = payload(model, beats)
+    digest = hashlib.sha256(body).hexdigest()
+    path = cache / (digest + '.json')
+    if path.exists():
+        result = json.loads(path.read_text())
+        validate(result['rows'], beats)
+        return result, 0
+    price, out = PRICES[model]
+    reserve = ((len(body)+1024)*price*1.25 + 640*out)/1e6
+    if reserve > budget or len(body) > 32000:
+        raise SystemExit('Request exceeds remaining budget or size limit')
+    result = request(body)
+    validate(result['rows'], beats)
+    cost = (result['input']*price*1.25 + result['output']*out)/1e6
+    if cost > reserve:
+        raise SystemExit('Usage exceeded local estimate, stopping')
+    with path.open('x', encoding='utf8') as f:
+        json.dump(result, f)
+    return result, cost
+
+
+def inventory(folder, since):
+    latest = defaultdict(dict)
+    records = []
+    for f in sorted(folder.glob('*.json')):
+        if f.name[:10] >= since:
+            records.append(dict(json.loads(f.read_text(encoding='utf-8-sig')), _file=f.name))
+    for play in sorted(audit.group(records).values(), key=lambda g: g[0]['_file']):
+        if play[-1].get('player', {}).get('eyes'):
+            latest[play[0].get('game', 'LE1')][audit.scene_key(play)] = play
+    result = {}
+    for game, scenes in latest.items():
+        beats = [extract(play) for play in scenes.values()]
+        result[game] = dict(scenes=len(scenes), measurable=sum(map(bool, beats)),
+                            decisions=Counter(local(b) for bs in beats for b in bs))
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--scene', help='Local filename fragment. Omit for blinded controls.')
+    parser.add_argument('--inventory-since', metavar='YYYY-MM-DD', help='Offline coverage across latest recorded plays')
+    parser.add_argument('--stances', type=Path, default=Path(os.environ.get('LOCALAPPDATA', '.'))/'MEVR/stances')
+    parser.add_argument('--play', type=int, default=-1, help='Chronological index, default latest')
+    parser.add_argument('--out', type=Path)
+    parser.add_argument('--model', action='append', choices=list(PRICES), default=[])
+    parser.add_argument('--cascade', action='store_true', help='Luna first, Terra on flagged beats and disagreements')
+    parser.add_argument('--budget-usd', type=float, default=0)
+    args = parser.parse_args()
+    if args.inventory_since:
+        if args.model or args.cascade or args.scene:
+            parser.error('Inventory is a separate offline operation')
+        print(json.dumps(inventory(args.stances, args.inventory_since), indent=2))
+        return
+    if not args.out:
+        parser.error('Supply a private --out directory')
+    if not 0 <= args.budget_usd <= 1:
+        parser.error('Use a finite budget up to $1 per run')
+    if args.model and args.cascade:
+        parser.error('Choose --cascade or explicit models')
+    if args.scene:
+        records = []
+        if not re.fullmatch('[a-zA-Z0-9_-]+', args.scene):
+            parser.error('Use a simple filename fragment')
+        for f in sorted(args.stances.glob('*'+args.scene+'*.json')):
+            r = json.loads(f.read_text(encoding='utf-8-sig'))
+            r['_file'] = f.name
+            records.append(r)
+        plays = sorted(audit.group(records).values(), key=lambda g: g[0]['_file'])
+        if not plays or not -len(plays) <= args.play < len(plays):
+            parser.error('No matching play')
+        play = plays[args.play]
+        source = play[0]['_file']
+        beats, expected = extract(play), None
+        print(source, len(play), 'records,', len(beats), 'beats')
+        if not beats:
+            parser.error('No measurable beats')
+    else:
+        source = 'controls'
+        beats, expected = controls()
+    baseline = [local(b) for b in beats]
+    report = dict(source=source, beats=beats, expected=expected, local=baseline, models={})
+    print('local', baseline)
+    if expected:
+        print('expected', expected)
+    args.out.mkdir(parents=True, exist_ok=True)
+    cache = args.out/'cache'
+    cache.mkdir(exist_ok=True)
+    spent = 0
+    votes = [{} for _ in beats]
+    for model in (PRICES if args.cascade else dict.fromkeys(args.model)):
+        indices = list(range(len(beats)))
+        if args.cascade and model == 'gpt-6.1-terra':
+            indices = [r['beat'] for r in summarize(beats, votes)
+                       if r['decision'] == 'diverted' or
+                       (r['decision'] == 'review' and
+                        (r['local'] != 'unknown' or r['votes']['gpt-6-luna']['label'] != 'unknown'))]
+        results = []
+        for offset in range(0, len(indices), 8):
+            batch = indices[offset:offset+8]
+            result, cost = evaluate([beats[i] for i in batch], model, cache, args.budget_usd-spent)
+            spent += cost
+            result['indices'] = batch
+            results.append(result)
+            for i, row in zip(batch, result['rows']):
+                votes[i][model] = {k: row[k] for k in ('label', 'reason', 'first', 'last')}
+        labels = [r['label'] for result in results for r in result['rows']]
+        reference = expected or baseline
+        print(model, labels, 'matches', sum(a == reference[i] for i, a in zip(indices, labels)), '/', len(labels),
+              'cumulative USD upper estimate', round(spent, 6))
+        report['models'][model] = results
+    report['newCostUpperEstimateUSD'] = spent
+    report['timeline'] = summarize(beats, votes)
+    if report['models']:
+        print('review beats', [r['beat'] for r in report['timeline'] if r['decision'] == 'review'])
+    mode = 'cascade' if args.cascade else '+'.join(report['models']) or 'local'
+    stem = source+'.'+mode
+    path = args.out/(stem+'.report.json')
+    version = 1
+    while path.exists():
+        version += 1
+        path = args.out/(stem+f'.{version}.report.json')
+    with path.open('x', encoding='utf8') as f:
+        json.dump(report, f, indent=2)
+    print(path)
+
+
+if __name__ == '__main__':
+    main()

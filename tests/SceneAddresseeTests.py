@@ -33,4 +33,6 @@ class TestAddressee(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    # Run both static and time-based attention checks in the dialogue test target.
+    SceneJudgeTests = runpy.run_path(str(Path(__file__).with_name('SceneJudgeTests.py')))['SceneJudgeTests']
     unittest.main()
