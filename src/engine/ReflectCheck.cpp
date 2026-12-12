@@ -5504,6 +5504,31 @@ void CheckConversationWalk() {
     PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", PointLocation);
     PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", PointExtent);
     PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", ReturnValue);
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    // game/SequelWalk.inc: walking legs in a held sequel conversation (gesture exit + ExploreLocomotion walk sequence).
+    CheckClass<UBioGestureAnimSetMgr>("SFXGame.BioGestureAnimSetMgr");
+    CheckField("SFXGame.BioGestureAnimSetMgr", "m_nGestureState", SDK_FIELD(UBioGestureAnimSetMgr, m_nGestureState));
+    CheckClass<UBioAnimNodeBlendByAction>("SFXGame.BioAnimNodeBlendByAction");
+    CheckField("SFXGame.BioAnimNodeBlendByAction", "m_eCurrentAnimNode", SDK_FIELD(UBioAnimNodeBlendByAction, m_eCurrentAnimNode));
+    CheckField("Engine.AnimNodeBlendList", "ActiveChildIndex", SDK_FIELD(UAnimNodeBlendList, ActiveChildIndex));
+    CheckFunction("Engine.AnimNodeBlendList.SetActiveChild");
+    PARAM(UAnimNodeBlendList_execSetActiveChild_Parms, "Engine.AnimNodeBlendList.SetActiveChild", ChildIndex);
+    PARAM(UAnimNodeBlendList_execSetActiveChild_Parms, "Engine.AnimNodeBlendList.SetActiveChild", BlendTime);
+    CheckClass<USFXModule_Locomotion>("SFXGame.SFXModule_Locomotion");
+    CheckField("SFXGame.SFXModule_Locomotion", "AnimNode", SDK_FIELD(USFXModule_Locomotion, AnimNode));
+    CheckFunction("SFXGame.SFXModule_Locomotion.SetAcceleration");
+    PARAM(USFXModule_Locomotion_execSetAcceleration_Parms, "SFXGame.SFXModule_Locomotion.SetAcceleration", Acceleration);
+    CheckField("Engine.AnimNodeSequence", "AnimSeq", SDK_FIELD(UAnimNodeSequence, AnimSeq));
+#if defined(MEVR_GAME_LE2)
+    CheckField("SFXGame.BioPawn", "m_pAnimSetMgr", SDK_FIELD(ABioPawn, m_pAnimSetMgr));
+    CheckField("SFXGame.BioPawnBehavior", "m_fDesiredMaxSpeed", SDK_FIELD(UBioPawnBehavior, m_fDesiredMaxSpeed));
+    CheckField("SFXGame.SFXModule_Locomotion", "Pawn", SDK_FIELD(USFXModule_Locomotion, Pawn));
+#elif defined(MEVR_GAME_LE3)
+    CheckField("SFXGame.SFXModule_Gestures", "m_pAnimSetMgr", SDK_FIELD(USFXModule_Gestures, m_pAnimSetMgr));
+    CheckField("SFXGame.BioPawn", "ActionNode", SDK_FIELD(ABioPawn, ActionNode));
+    CheckField("SFXGame.SFXModule_Locomotion", "MyBP", SDK_FIELD(USFXModule_Locomotion, MyBP));
+#endif
+#endif
 }
 
 std::filesystem::path OutputPath() {

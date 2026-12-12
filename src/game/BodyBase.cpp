@@ -707,7 +707,10 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& s, Inputs const& 
     }
     g.lastAsset = s.asset;
     TryFile(e, s);
-    double const speed = Speed(in.pawn);
+    double speed = Speed(in.pawn);
+    if (in.sceneWalkSpeedUps > 0.0 && (!std::isfinite(speed) || in.sceneWalkSpeedUps > speed)) {
+        speed = in.sceneWalkSpeedUps;
+    }
     g.lastSpeed = speed;
     bool const still = std::isfinite(speed) && speed < kStillSpeed;
     engine::bone_pose::BaseCapture const capture = engine::bone_pose::LatestBaseCapture();

@@ -81,6 +81,7 @@ struct Part {
 };
 Part gLook;
 Part gSteps;
+bool gStepsConvoWalk = false;
 Part gCast;
 Part gShake;
 
@@ -160,12 +161,21 @@ void MoveChild(Moves& to, ChildNames const& names, char const* from, char const*
     if (f >= 0 && o >= 0 && f != o) to[static_cast<std::size_t>(f)] = static_cast<std::int8_t>(o);
 }
 
-// The explore tree's locomotion nodes: Start and SkidTurn onto Moving, Stop onto Idle.
-void FindLocomotion(ue3::Object* tree, Part& part) {
-    FindBlends(tree, part, gLocomotion, [](ChildNames const& names, Moves& to) {
-        MoveChild(to, names, "Start", "Moving");
-        MoveChild(to, names, "SkidTurn", "Moving");
-        MoveChild(to, names, "Stop", "Idle");
+// The explore tree's locomotion nodes: on foot, Start and SkidTurn onto Moving, Stop onto Idle; during a held sequel
+// conversation walk (where SFXModule_Locomotion stays inactive), Idle/Start/Stop/SkidTurn all compose onto Moving while
+// SequelWalk advances the walk sequence's position at the player's walk speed.
+void FindLocomotion(ue3::Object* tree, Part& part, bool convoWalk) {
+    FindBlends(tree, part, gLocomotion, [convoWalk](ChildNames const& names, Moves& to) {
+        if (convoWalk) {
+            MoveChild(to, names, "Idle", "Moving");
+            MoveChild(to, names, "Start", "Moving");
+            MoveChild(to, names, "Stop", "Moving");
+            MoveChild(to, names, "SkidTurn", "Moving");
+        } else {
+            MoveChild(to, names, "Start", "Moving");
+            MoveChild(to, names, "SkidTurn", "Moving");
+            MoveChild(to, names, "Stop", "Idle");
+        }
     });
 }
 
@@ -273,7 +283,7 @@ void Step(Part& part, bp::CoverOwner owner, bool wanted, ue3::Object* mesh, ue3:
         } else if (owner == bp::CoverOwner::Shake) {
             FindShakeNodes(tree, part);
         } else {
-            FindLocomotion(tree, part);
+            FindLocomotion(tree, part, gStepsConvoWalk);
         }
         if (part.objects.size() != part.loggedCount) {
             part.loggedCount = part.objects.size();
@@ -333,7 +343,7 @@ std::string StatsText(bp::CoverOwner owner, Part const& part) {
 
 } // namespace
 
-void Tick(bool firstPerson, bool stepsWanted) {
+void Tick(bool firstPerson, bool stepsWanted, bool convoWalk) {
     if (!ue3::runtime::Up()) return;
     ue3::Object* const controller = player::Controller();
     ue3::Object* pawn = controller != nullptr ? player::Pawn(controller) : nullptr;
@@ -347,8 +357,13 @@ void Tick(bool firstPerson, bool stepsWanted) {
     ue3::Object* tree = mesh != nullptr ? gAnimations.Read<ue3::Object*>(mesh).value_or(nullptr) : nullptr;
     if (tree != nullptr && !ue3::IsA(tree, gAnimTree)) tree = nullptr;
     Step(gLook, bp::CoverOwner::LookAt, firstPerson || gLook.sw == Switch::On, mesh, tree, "the player's look-at chain");
-    Step(gSteps, bp::CoverOwner::Steps, stepsWanted || gSteps.sw == Switch::On, mesh, tree,
-        "the explore start, stop and skid steps");
+    bool const wantConvoWalk = convoWalk && !stepsWanted;
+    if (wantConvoWalk != gStepsConvoWalk) {
+        gStepsConvoWalk = wantConvoWalk;
+        gSteps.foundMs = 0;  // rebuild locomotion blend redirection immediately
+    }
+    Step(gSteps, bp::CoverOwner::Steps, stepsWanted || wantConvoWalk || gSteps.sw == Switch::On, mesh, tree,
+        wantConvoWalk ? "the explore walk in a held conversation" : "the explore start, stop and skid steps");
     bool const castWanted = (firstPerson || gCast.sw == Switch::On) && gCast.sw != Switch::Off;
     Step(gCast, bp::CoverOwner::Cast, castWanted, mesh, tree, "the power cast's poses", castWanted && CastCovered(pawn));
     // With the body's view shake off ([Comfort] viewShake = 0, game/CameraShake), its additive is off the pose too.
