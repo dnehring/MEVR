@@ -396,6 +396,30 @@ def test_director(exe):
     sim = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sim)
     import scene_observer as observer
+    import scene_formation as formation
+
+    def formation_case(**changes):
+        person = dict(id=1, at=[300,0,0], foot=[60,0,0], party=True, inScene=True,
+                      floor=True, squad=True, lines=1)
+        person.update(changes)
+        return dict(id='sample',start=[0,0,0],mark=[0,0,0],footEyes=[-30,0,85],
+                    owner=dict(id=-1,at=[-250,0,0]),people=[person])
+
+    normal = formation.predict(Path(exe),formation_case())
+    check(normal['viewer'] == [-30,0,0] and normal['place'] == [0,0,0], 'formation uses eyes and opening uses feet')
+    check(normal['spots'][1]['from'] == [60,0,0] and normal['spots'][1]['restore']=='foot', 'party restored')
+    for changes,action in ((dict(party=False),'director'),(dict(floor=False),'unchanged'),
+                           (dict(foot=[201,0,0]),'unchanged'),(dict(foot=[200,0,0]),'foot'),
+                           (dict(foot=[1001,0,0]),'unchanged'),(dict(foot=[0,0,201]),'unchanged'),
+                           (dict(trackMoved=True),'unchanged')):
+        spot = formation.predict(Path(exe),formation_case(**changes))['spots'][1]
+        check(spot['restore']==action, 'restoration gate '+str(changes))
+    cut = dict(formation_case(),mark=[5000,0,0])
+    check(formation.predict(Path(exe),cut)['spots'][1]['restore']=='unchanged','no restoration on cut')
+    walk = {'from':[0,0,3],'at':[300,400,3],'walk':True,'delayS':1}
+    check(formation.position(walk,0,100,100)==[0,0,3] and
+          formation.position(walk,2,100,100)==[60,80,3] and
+          formation.position(walk,20,100,100)==[240,320,3], 'delay, in-flight movement and stopping short')
 
     def recording(mode, game='LE2'):
         world = mode == 'world'

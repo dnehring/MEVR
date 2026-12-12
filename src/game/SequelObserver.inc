@@ -40,6 +40,19 @@ void ObserveDirector(ue3::Object* controller, bool conversationMode) {
         constexpr auto game = "LE3";
 #endif
         log::Info("director observer: conversation 1 ({}) begins: {} {}", name, o.world ? "world" : "cinema", game);
+        // Use the same last on-foot snapshot as the live placement decision. Never infer
+        // starting positions from the later return or from the navigation destination.
+        if (o.world && gFoot.valid) {
+            std::string squad;
+            for (auto const& m : gFootSquad) {
+                if (!ue3::runtime::IsAlive(m.pawn)) continue;
+                squad += std::format("{}{{\"tag\":\"{}\",\"at\":{},\"party\":{}}}", squad.empty() ? "" : ",",
+                    JsonText(ActorTag(m.pawn)), P3(V(m.at)), PartyTag(LowerTag(m.pawn)));
+            }
+            log::Info("director foot: {{\"player\":{},\"eyes\":{},\"playerAgeMs\":{},\"ageMs\":{},\"squad\":[{}]}}",
+                      P3(V(gFoot.pawn)), gFootPov.valid ? P3(V(gFootPov.location)) : "null",
+                      now - gFoot.ms, now - gFootSquadMs, squad);
+        }
     }
     if (name != o.scene || o.frames >= 6000) return EndObservation("interrupted");
     o.entry = entry;

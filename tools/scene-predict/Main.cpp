@@ -91,6 +91,8 @@ struct Person {
     cw::Vec3 final;   // its place once the circle formed
     bool walked = false;
     double walkUnits = 0.0;
+    std::string restore;
+    double delay = 0.0;
 };
 
 // Whether the circle may walk this person (cw::JoinsCircle over its mobility: seated `walks` false, `fixed` a stunt actor, `kept`
@@ -129,6 +131,14 @@ json::Value Predict(json::Value const& in) {
     out["opening"] = cw::Name(opening);
     out["markM"] = std::round(facts.markUnits) / 100.0;
     out["place"] = Array(place);
+    // StepCircle uses the eyes projected to standing height. Opening and
+    // PutBackSquad measure from the pawn, which can be behind or ahead.
+    cw::Vec3 formationOrigin = place;
+    if (auto const eyes = Point(in.Get("footEyes")); eyes && opening != cw::Opening::Cut) {
+        formationOrigin.x += eyes->x - start->x;
+        formationOrigin.y += eyes->y - start->y;
+        out["viewer"] = Array(formationOrigin);
+    }
 
     // Who speaks how much in what is ahead (cw::LinesAhead over the conversation's graph from its first start entry, the circle's
     // own count): by speaker index, -1 the owner. Without a graph each person's `lines` stands.
@@ -191,6 +201,23 @@ json::Value Predict(json::Value const& in) {
         p.speaker = v.Bool("speaker", p.lines > 0);
         p.fixed = v.Bool("fixed");
         p.kept = v.Bool("kept");
+        // Optional on-foot observations. Mirror PutBackSquad's geometric gates before
+        // building the group. The ordinary scene ledger has no foot snapshot.
+        if (p.squad && v.Has("foot")) {
+            auto const foot = Point(v.Get("foot"));
+            p.restore = "unchanged";
+            if (opening != cw::Opening::Cut && foot && !v.Bool("trackMoved") &&
+                std::hypot(Flat(p.at, *foot), p.at.z - foot->z) >= 100.0 &&
+                Flat(*foot, *start) <= 1000.0 && std::abs(foot->z - start->z) <= 200.0 && v.Bool("floor")) {
+                if (v.Bool("inScene") && !v.Bool("party")) {
+                    p.kept = true;
+                    p.restore = "director";
+                } else {
+                    p.at = *foot;
+                    p.restore = "foot";
+                }
+            }
+        }
         p.onNode = v.Get("node").GetKind() == json::Value::Kind::Number;
         p.stageYaw = v.Bool("stageYaw");
         p.final = p.at;
@@ -225,7 +252,7 @@ json::Value Predict(json::Value const& in) {
         authoredPeople.push_back({p.at, *p.yaw, p.squad, p.speaker, true, !p.walks, false});
         authoredIndex.push_back(i);
     }
-    cw::AuthoredFormationResult const authored = cw::AuthoredFormation(authoredPeople, &place);
+    cw::AuthoredFormationResult const authored = cw::AuthoredFormation(authoredPeople, &formationOrigin);
     out["authored"] = authored.authored ? json::Value(authored.kind) : json::Value();
     bool const keep = authored.authored && !authored.facingYou;
 
@@ -235,8 +262,8 @@ json::Value Predict(json::Value const& in) {
     if (owner && !keep) {
         std::vector<cw::FormationPerson> members;
         for (Person const& p : people) {
-            if (Flat(p.at, place) > cs.maxWalkUnits) continue;
-            if (p.lines == 0 && !p.squad && Flat(p.at, place) > cs.silentNearUnits && Flat(p.at, owner->at) > cs.silentNearUnits) continue;
+            if (Flat(p.at, formationOrigin) > cs.maxWalkUnits) continue;
+            if (p.lines == 0 && !p.squad && Flat(p.at, formationOrigin) > cs.silentNearUnits && Flat(p.at, owner->at) > cs.silentNearUnits) continue;
             members.push_back({p.id, p.at, p.lines == 0 ? cw::FormationRole::Silent : cw::FormationRole::Speaker, p.lines, Moves(p)});
         }
         int primary = -1;
@@ -248,16 +275,24 @@ json::Value Predict(json::Value const& in) {
             }
         }
         if (primary >= 0) members[static_cast<std::size_t>(primary)].role = cw::FormationRole::Primary;
-        cw::ConversationCircle circle = cw::PlanFormation(place, owner->at, members, cs);
+        cw::ConversationCircle circle = cw::PlanFormation(formationOrigin, owner->at, members, cs);
         shape = circle.shape.empty() ? cw::FormationName(circle.people) : circle.shape;
         cw::JoinCircle(circle, owner->id, owner->at, true, cs);
+        int gathered = 0;
+        for (auto const& p : people) {
+            if (!p.restore.empty() && !p.kept) ++gathered;
+        }
+        auto const starts = cw::SquadFormation(formationOrigin, owner->at, gathered, 170.0, 50.0, 1u);
+        std::size_t order = 0;
         for (Person& p : people) {
+            if (!p.restore.empty() && !p.kept) p.delay = 1.0 + starts.at(order++).delaySeconds;
             if (std::none_of(members.begin(), members.end(), [&](cw::FormationPerson const& m) { return m.id == p.id; })) continue;
             if (!Moves(p)) continue;  // (cw::JoinsCircle)
             int const planned = cw::PlannedPlace(circle, p.id);
             cw::CircleSpot const spot = planned >= 0 ? cw::JoinCirclePlace(circle, p.id, p.at, planned, cs)
                                                      : cw::JoinCircle(circle, p.id, p.at, false, cs);
             if (spot.tooFar) continue;
+            if (!p.restore.empty() && Flat(spot.at, p.at) < 100.0) continue;
             p.final = {spot.at.x, spot.at.y, p.at.z};
             p.walked = spot.walk;
             p.walkUnits = spot.walkUnits;
@@ -271,6 +306,12 @@ json::Value Predict(json::Value const& in) {
         s["at"] = Array(p.final);
         s["walk"] = p.walked;
         s["walkM"] = std::round(p.walkUnits) / 100.0;
+        if (!p.restore.empty()) {
+            s["restore"] = p.restore;
+            s["from"] = Array(p.at);
+            s["delayS"] = p.delay;
+            s["lines"] = p.lines;
+        }
         if (p.owner) s["owner"] = true;
         if (p.squad) s["squad"] = true;
         if (p.kept) s["kept"] = true;

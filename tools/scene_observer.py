@@ -44,6 +44,9 @@ def extract(text):
     if reason not in ('exit', 'window') or int(count) != len(records)-2:
         raise ValueError('Incomplete or invalid observation: '+reason)
     frames = [json.loads(row) for _, row in records[1:-1]]
+    foot = [json.loads(line.split('director foot: ', 1)[1]) for line in text.splitlines() if 'director foot: ' in line]
+    if len(foot) > 1 or (foot and mode != 'world'):
+        raise ValueError('Unexpected on-foot snapshot')
     people, lines = {}, []
     last = frames[-1]['ms']
     for i, frame in enumerate(frames):
@@ -73,7 +76,7 @@ def extract(text):
     return dict(kind='mevr-scene-trail', version=2, game=game, ended=1,
                 scenes=[dict(scene=1, conversation=name)], lines=lines, people=list(people.values()),
                 columns='t x y z yaw pelvisX pelvisY pelvisZ headX headY headZ entry'.split(),
-                observation=dict(mode=mode, end=reason, frames=frames, interventions=notes,
+                observation=dict(mode=mode, end=reason, frames=frames, interventions=notes, foot=foot[0] if foot else None,
                                  maxGapMs=max(b['ms']-a['ms'] for a,b in zip(frames,frames[1:])),
                                  digest=hashlib.sha256(json.dumps(records).encode()).hexdigest()))
 
