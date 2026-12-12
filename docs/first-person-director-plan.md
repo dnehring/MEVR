@@ -257,3 +257,36 @@ offset is justified. Next compare alternatives that preserve personal
 space and continuity across the whole handoff. Include the ME1 captain
 and ME3 elevator as controls and distinguish a deliberate look at a
 third party from a missed player cue.
+
+### Whole-conversation optimizer, 2026-12-12
+
+Ran the [placement search](scene-judge.md#whole-conversation-placement-search)
+on the eight original conversations and twelve additional conversations
+across the trilogy. The additional set starts November 1 and includes the
+ME3 walk to trial and hearing. Plays include repeat runs and historical
+builds. These are observations of a finite grid, not independent labels.
+
+| Set | Plays | Samples | Plays without enough geometry | Offsets tested | Rejected previews |
+|---|---:|---:|---:|---:|---:|
+| Original | 282 | 6,650 | 75 | 4,968 | 68 |
+| Additional | 147 | 3,458 | 61 | 2,064 | 6 |
+
+All 7,032 trials translated the observer. No recorded actor was eligible
+for a whole-play shift. Synthetic controls exercised eligible actor and
+observer tracks, protected counterparts, a path crossing, cut boundaries
+and a field-dependent gain. The 74 geometrically promising previews
+included 57 that also passed clearance. No tested placement passed every
+constraint. A preserve decision includes blocked or unmeasurable cases.
+
+In the latest Miranda recording the best rejected comparison moved the
+observer 40 cm back and 20 cm left. Subject coverage rose from 25/33 to
+33/33 and paired coverage from 1/18 to 18/18. The closest actor was
+1.08 m away, compared with 0.92 m recorded and 0.63 m in the previous
+left-only probe. Gains persisted in five stages across the 80, 90 and
+100 degree checks. The player placement at entry 8 and reply constraints
+prevent adopting the comparison.
+
+Next distinguish an initial stage registration from an active scripted
+placement using recorded transforms and timing. Check protected and free
+counterparts across different scene families before narrowing a veto.
+Keep the player and held actors fixed. Runtime placement remains open.

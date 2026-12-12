@@ -20,6 +20,7 @@ import scene_audit as audit
 import scene_director as director
 import scene_spatial as spatial
 import scene_view as view
+import scene_position as position
 
 # Standard USD / million tokens. Reserve at the more expensive cache-write rate.
 PRICES = {'gpt-6-luna': (0.10, 0.50), 'gpt-6.1-terra': (1, 5)}
@@ -393,7 +394,7 @@ def rank_candidates(exe, beats, plan, geometry, lines, controls=False):
     return results
 
 
-def routing_sweep(plays, poses, scans, qa_percent, predictor=None, controls=False, hfov=None):
+def routing_sweep(plays, poses, scans, qa_percent, predictor=None, controls=False, hfov=None, optimize=False):
     """Offline only. Keep plays separate even when they share the same conversation."""
     by_scene, rows = {}, []
     for play in plays:
@@ -407,6 +408,8 @@ def routing_sweep(plays, poses, scans, qa_percent, predictor=None, controls=Fals
         rows.append(dict(source=play[0]['_file'], plan=plan))
         if hfov is not None:
             projection = view.evaluate(play, by_scene[name], hfov)
+            if optimize:
+                projection['optimization'] = position.optimize(play, by_scene[name], projection)
             projection.pop('frames')
             rows[-1]['view'] = projection
         if predictor:
@@ -430,6 +433,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--scene', help='Local filename fragment. Omit for blinded controls.')
     parser.add_argument('--view2d', action='store_true', help='Offline perspective and plan view of recorded actors')
+    parser.add_argument('--optimize', action='store_true', help='Search for a single stable placement across the play')
     parser.add_argument('--horizontal-fov', type=float, help='Reference horizontal field of view in degrees, default 90')
     parser.add_argument('--spatial', type=Path, metavar='PREDICTOR', help='Rank offline candidates with mevr-scene-predict')
     parser.add_argument('--spatial-controls', action='store_true', help='Offline sweep only, inject a displaced gaze target')
@@ -449,6 +453,8 @@ def main():
     parser.add_argument('--calibrate-targets', action='store_true', help='Benchmark ambiguous target switches')
     parser.add_argument('--budget-usd', type=float, default=0)
     args = parser.parse_args()
+    if args.optimize and not (args.view2d and args.poses):
+        parser.error('--optimize requires --view2d and --poses')
     if args.horizontal_fov is not None and (not args.view2d or not 0 < args.horizontal_fov < 180):
         parser.error('--horizontal-fov requires --view2d and a value between 0 and 180')
     if args.view2d and (not args.scene or args.model or args.cascade):
@@ -493,7 +499,15 @@ def main():
         if not plays or not -len(plays) <= args.play < len(plays):
             parser.error('No matching play')
         if args.sweep_since:
-            summary = routing_sweep(plays, args.poses, args.scans, args.qa_percent, args.spatial, args.spatial_controls, hfov)
+            summary = routing_sweep(plays, args.poses, args.scans, args.qa_percent, args.spatial, args.spatial_controls,
+                                    hfov, args.optimize)
+            if args.optimize:
+                searches = [r['view']['optimization'] for r in summary['records']]
+                summary['placements'] = dict(outcomes=Counter(o['outcome'] for o in searches),
+                                             tested=sum(o['tested'] for o in searches),
+                                             untested=sum(not o['tested'] for o in searches),
+                                             rejectedPreviews=sum(bool(o['preview'] and not o['best']) for o in searches))
+                print('placements', dict(summary['placements']))
             if args.view2d:
                 summary['views'] = dict(plays=len(plays), stages=sum(len(r['view']['stages']) for r in summary['records']))
                 for key in ('states', 'repeats', 'sightComparison', 'projectionOnlyLimits'):
@@ -534,6 +548,10 @@ def main():
         lines = director.authored(play[-1]['conversation'], args.poses, args.scans)
         if args.view2d:
             projection = dict(source=source, conversation=play[-1]['conversation'], **view.evaluate(play, lines, hfov))
+            if args.optimize:
+                result = position.optimize(play, lines, projection)
+                projection['optimization'] = result
+                print('placement', result['outcome'], result['tested'], 'tested', result['best'])
             snapshot = save_snapshot(args.out, projection, 'view')
             print('view', snapshot)
             print('timeline', view.render(snapshot.with_suffix('.html'), projection))

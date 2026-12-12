@@ -128,6 +128,29 @@ def sight_limit(game, actor):
     return 'unexplained'
 
 
+def comparable(r):
+    return r['settled'] and all(r.get(k) not in (None, 'unknown', 'remote') for k in ('state', 'left', 'right'))
+
+
+def score_views(frames, keys):
+    """Hold denominators fixed for any later candidate comparison."""
+    common = [r for r in frames if comparable(r)]
+    pairs = [r for r in common if all(v.get('targetState') not in (None, 'unknown', 'remote', 'player')
+             for v in (r, r['alternatives']['left'], r['alternatives']['right']))]
+    scores = {}
+    for key in keys:
+        def at(r):
+            return r if key == 'state' else r['alternatives'].get(key, {})
+        ranges = [at(r)['nearestM'] for r in frames if at(r).get('nearestM') is not None]
+        scores[key] = dict(framed=sum(at(r)['state'] == 'framed' for r in common),
+                           bothFramed=sum(at(r)['state'] == at(r)['targetState'] == 'framed' for r in pairs),
+                           gained=sum(at(r)['state'] == 'framed' and r['state'] != 'framed' for r in common),
+                           lost=sum(at(r)['state'] != 'framed' and r['state'] == 'framed' for r in common),
+                           nearestM=round(min(ranges), 3) if ranges else None,
+                           closeSamples=sum(d < .5 for d in ranges))
+    return len(common), len(pairs), scores
+
+
 def evaluate(records, lines, hfov=90):
     """Never bridge a cut, target handoff, entry boundary or sampling gap."""
     frames, stages = [], []
@@ -189,28 +212,14 @@ def evaluate(records, lines, hfov=90):
                 stage['cues'] = director.speaker_window(line, [dict(owner=p.get('owner'), lineUpperS=stage['lineUpperS'])
                                                                for p in speakers])['cues']
         # Compare only common settled samples. Do not count missing observations as wins.
-        valid = [r for r in segment if r['settled'] and all(r.get(k) not in (None, 'unknown', 'remote')
-                 for k in ('state', 'left', 'right'))]
+        valid = [r for r in segment if comparable(r)]
         stage['comparable'] = len(valid)
         stage['framed'] = {k: sum(r[k] == 'framed' for r in valid) for k in ('state', 'left', 'right')}
         stage['repeat'] = sorted({a['state'] for a, b in zip(segment, segment[1:])
                                   if a['settled'] and b['settled'] and a['state'] == b['state']
                                   and a['state'] not in ('framed', 'unknown', 'remote')})
-    common = [r for r in frames if r['settled'] and all(r.get(k) not in (None, 'unknown', 'remote')
-              for k in ('state', 'left', 'right'))]
-    scores = {}
-    pairs = [r for r in common if all(v.get('targetState') not in (None, 'unknown', 'remote', 'player')
-             for v in [r, *r['alternatives'].values()])]
-    for key, distance in [('state', 'nearestM'), ('left', 'leftNearestM'), ('right', 'rightNearestM')]:
-        ranges = [r[distance] for r in frames if r.get(distance) is not None]
-        scores[key] = dict(framed=sum(r[key] == 'framed' for r in common),
-                           bothFramed=sum(r[key] == 'framed' and r['alternatives'].get(key, r)['targetState'] == 'framed'
-                                          for r in pairs),
-                           gained=sum(r[key] == 'framed' and r['state'] != 'framed' for r in common),
-                           lost=sum(r[key] != 'framed' and r['state'] == 'framed' for r in common),
-                           nearestM=round(min(ranges), 3) if ranges else None,
-                           closeSamples=sum(d < .5 for d in ranges))
-    return dict(hfov=hfov, frames=frames, stages=stages, comparable=len(common), pairs=len(pairs), scores=scores,
+    count, pairs, scores = score_views(frames, ('state', 'left', 'right'))
+    return dict(hfov=hfov, frames=frames, stages=stages, comparable=count, pairs=pairs, scores=scores,
                 sightComparison=Counter(r['comparison'] for r in frames),
                 projectionOnlyLimits=Counter(r['sightLimit'] for r in frames if 'sightLimit' in r),
                 states=Counter(r['state'] for r in frames),

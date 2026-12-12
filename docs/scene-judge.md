@@ -278,6 +278,45 @@ the level-camera assumption. Historical builds, pitch, actual tracking and
 scenery can differ. Clipped, near-plane, remote, missing and unsettled
 samples stay unrated. Agreement is a consistency check only.
 
+## Whole-conversation placement search
+
+Use the same local scene arguments and pose census as above. This search
+requires `--view2d` and `--poses`. It runs offline without model access or
+a game process. The native per-beat predictor is optional.
+
+```powershell
+python -I tools/scene-judge.py @sceneArgs --view2d --optimize
+python -I tools/scene-judge.py @sceneArgs --view2d --optimize --sweep-since 2026-11-28
+```
+
+The recorded arrangement is the baseline. The grid tests 24 offsets at
+20 cm intervals up to 40 cm forward, back and sideways in the opening
+view's axes. Every trial translates the observer path or one eligible
+subject by a constant world vector. Timing, yaw, heights and relative
+motion within each track stay fixed. There is no cut-by-cut repositioning.
+
+* Check role and track ownership across the play. Protect kept formations,
+  paired actions, player placement keys and scripted motion. A reply with
+  several possible tracks conservatively inherits their restrictions.
+  Exclude owners, held actors, changing identities, active walks and
+  authored actor motion. Missing geometry can prevent the entire search.
+* Compare planar separation at samples and along simultaneous linear paths.
+  Reject closer approaches below 95 cm to the observer or 75 cm between
+  actors. Already closer pairs must not get closer. These margins are
+  offline assumptions. Floor, scenery and navigation remain unverified.
+* Reject lost framing of a subject or identified gaze target, a newly
+  obstructed subject or a lost owed glance. Credit gains only on settled
+  samples. Ignore regained subjects lost to the player's own turn.
+  Require consecutive gains in the same stage at the reference field
+  of view and at ±10 degrees where valid. Rank by improved stages,
+  subject gains, pair gains, smaller shift and then greater clearance.
+* The expandable grid identifies the first failing sample where available.
+  Rejection counts can overlap. A star identifies the replayable comparison.
+  When no option qualifies, the best geometrically promising comparison
+  can still be inspected. The report labels it rejected and lists why.
+  The JSON `best` remains null in that case. Even an eligible option is a
+  lead for investigation only. The result never issues gameplay commands.
+
 ## Offline spatial alternatives
 
 Build the mevr-scene-predict target. Use a private output directory and the

@@ -20,6 +20,62 @@ def record(t, entry=1):
 
 
 class SceneJudgeTests(unittest.TestCase):
+    def test_position_search(self):
+        rows = [record(t) for t in (0, 2, 4, 6)]
+        for st in rows:
+            st['people'][0].update(head=[510, 300, 70], at=[510, 300, 0], yaw=-135, walks=True, owner=False)
+        line = dict(speaker=0, listener=-2, export=3, cues=[], placements=[], gestures=[])
+
+        def search():
+            before = json.dumps(rows)
+            report = j.view.evaluate(rows, {1: line})
+            opt = j.position.optimize(rows, {1: line}, report)
+            self.assertEqual(json.dumps(rows), before)
+            self.assertTrue(all('candidate' in r['alternatives'] for r in report['frames']) == bool(opt['preview']))
+            return opt
+
+        result = search()
+        self.assertEqual(result['tested'], 48)
+        self.assertEqual(result['outcome'], 'investigate')
+        self.assertEqual(result['best']['gained'], 3)
+        self.assertGreaterEqual(result['best']['nearestM'], .95)
+        self.assertEqual(search(), result)
+        self.assertTrue(any(c['actor'] and not c['constraints'] for c in result['candidates']))
+        for st in rows:
+            st['people'][0]['walks'] = False
+        line['placements'] = [dict(actor='Player', t=0, node='Node1', yaw=5)]
+        locked = search()
+        self.assertIsNone(locked['best'])
+        self.assertIn('authored_player_mark', locked['preview']['constraints'])
+        self.assertIn('fixed_actor', locked['blocked'][1]['reasons'])
+        rows[-1]['authored'] = dict(kept=True)
+        self.assertIn('kept_formation', search()['preview']['constraints'])
+        rows[-1]['people'][0]['head'] = None
+        self.assertEqual(search()['tested'], 0)
+
+    def test_position_guardrails(self):
+        p = j.position
+        self.assertEqual(p.personal_space([{'a': (-2, 1)}, {'a': (2, 1)}], None, (0, .4)), 1)
+        self.assertIsNone(p.personal_space([{'a': (-2, 1)}, {'a': (2, 1)}], None, (0, -.4)))
+        self.assertEqual(p.losses(dict(state='framed'), dict(state='clipped')), 'lost_subject')
+        self.assertEqual(p.losses(dict(state='behind', targetState='framed'),
+                                  dict(state='framed', targetState='overlap')), 'lost_target')
+        rows = [record(t) for t in (0, 2, 4, 6)]
+        for i, st in enumerate(rows):
+            st['people'][0].update(head=[510, 300, 70], at=[510, 300, 0], owner=True, yaw=-130, walks=True)
+            st['cut'] = i
+        line = dict(speaker=-1, listener=-2, export=3, cues=[], placements=[], gestures=[])
+        result = j.position.optimize(rows, {1: line}, j.view.evaluate(rows, {1: line}))
+        self.assertIsNone(result['preview'])
+        self.assertIn('no_sustained_gain', result['rejected'])
+        for st in rows:
+            st['cut'] = 0
+        # A shift that only works for the nominal field must not qualify.
+        report = j.view.evaluate(rows, {1: line})
+        narrow = {55: [j.view.frame(st, st['people'][0], 55) for st in rows]}
+        result = j.position.evaluate_candidate(rows, report, None, (.4, 0), narrow)
+        self.assertEqual(result['veto'], 'sensitive_gain')
+
     def test_perspective_depth_scale_and_height(self):
         v = j.view
         st = record(3)

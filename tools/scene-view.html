@@ -10,12 +10,21 @@ article{min-width:0}canvas{width:100%;background:#172735;border:1px solid #38506
 button,select{background:#20374a;color:inherit;border:1px solid #45617a;padding:8px;border-radius:5px;max-width:100%}
 button{cursor:pointer}button:hover{background:#31536c}input{width:100%;accent-color:#58d7ca}
 nav{display:flex;align-items:center;gap:12px;margin:12px 0}strong{color:#68e4d3}
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;max-width:490px}
+#grid button{font-size:12px;padding:8px 2px}#grid .valid{border-color:#62dfcc}#grid .compare{border-color:#f3bd76}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:5px;border-bottom:1px solid #2a4052}
 th{color:#a8c1d4;font-weight:500}#track{display:flex;gap:2px;margin-top:16px}#track button{min-width:2px;border:none;height:16px;border-radius:2px;padding:0}
 @media(max-width:850px){section{grid-template-columns:1fr}nav{flex-wrap:wrap}body{margin:12px auto;padding:0 10px}}
 </style>
 <small>MEVR &nbsp; / &nbsp; OFFLINE DIALOGUE STUDY</small>
 <h1 id="title"></h1><p id="meta"></p>
+<details id="search" hidden open><summary id="outcome"></summary>
+<p id="placement"></p><p id="limits"></p>
+<details><summary>Explore placements and exclusions</summary>
+<section><article><h2>Opening offsets · cm</h2><select id="trackChoice" aria-label="Track to move"></select>
+<p>Forward ↑ · Right → · Recorded at center. Only the starred offset has a replay.</p><div id="grid"></div></article>
+<article><h2>Candidate evidence</h2><p id="reason">Select an offset for details. A timed rejection opens its recorded sample.</p>
+<p id="blocked"></p><p id="vetoes"></p></article></section></details></details>
 <nav><button id="prev">← Previous</button><select id="stage" aria-label="Stage"></select><button id="next">Next →</button><strong id="time"></strong><button id="mismatch"></button></nav>
 <section><article><h2>Reference view &nbsp; <select id="offset" aria-label="Viewpoint"><option value="state">Recorded</option><option value="left">40 cm left</option><option value="right">40 cm right</option></select></h2><canvas id="view" width="880" height="495"></canvas></article>
 <article><h2 style="line-height:37px">Plan · rings at 1 m</h2><canvas id="plan" width="530" height="495"></canvas></article></section>
@@ -47,8 +56,48 @@ frames.forEach((f,i)=>{
  const b=document.createElement('button');b.style.flex='1';b.style.background=f.state==='framed'?aqua:['remote','unknown'].includes(f.state)?slate:gold;
  b.title=f.seconds+' s · '+label(f.state);b.setAttribute('aria-label',b.title);b.onclick=()=>show(i);el('track').append(b);
 });
+const opt=data.optimization, views=[['state','Recorded'],['left','40 cm left'],['right','40 cm right']];
+if(opt){
+ el('search').hidden=false;
+ const a=opt.preview, title=opt.best?'Offline candidate':'Rejected comparison';
+ text('outcome',(opt.best?'Investigate placement':'Preserve recording')+'  ·  '+opt.eligible+' eligible of '+opt.tested+' tested');
+ if(a){
+  el('offset').add(new Option(title,'candidate'));views.push(['candidate',title]);
+  const where=[a.forwardCm?(Math.abs(a.forwardCm)+' cm '+(a.forwardCm<0?'back':'forward')):'',
+    a.rightCm?(Math.abs(a.rightCm)+' cm '+(a.rightCm<0?'left':'right')):''].filter(Boolean).join(' and ');
+  text('placement',title+' — '+(a.actor?short(a.actor):'Observer')+' '+where+' from the opening. Sustained gains in stages '+a.stages.map(j=>j+1).join(', ')+'.');
+  text('limits',a.constraints.length?'Rejected for '+a.constraints.map(label).join(', ')+'.':'Requires floor, navigation and sight checks. No live movement.');
+ }else text('limits','No arrangement passed the framing and continuity checks with sufficient evidence.');
+ text('blocked',opt.blocked.map(x=>(x.actor?short(x.actor):'Observer')+' — '+x.reasons.map(label).join(', ')).join(' • '));
+ text('vetoes',Object.entries(opt.rejected).map(([key,n])=>label(key)+' × '+n).join(' • '));
+ const actors=[...new Set(opt.candidates.map(x=>x.actor))],choice=el('trackChoice');
+ actors.forEach((id,i)=>choice.add(new Option(id?short(id):'Observer',i)));
+ choice.hidden=actors.length===0;
+ function grid(){
+  const root=el('grid');root.replaceChildren();
+  const options=opt.candidates.filter(x=>x.actor===actors[+choice.value]);
+  const values=[...new Set(options.map(x=>x.rightCm))].sort((a,b)=>a-b);
+  for(const y of [...values].reverse())for(const x of values){
+   const c=options.find(o=>o.rightCm===x&&o.forwardCm===y),b=document.createElement('button');
+   root.append(b);
+   if(!c){b.textContent='Recorded';b.onclick=()=>{el('offset').value='state';show(+el('slider').value)};continue}
+   const chosen=a&&a.actor===c.actor&&a.forwardCm===y&&a.rightCm===x;
+   b.textContent=(chosen?'★ ':'')+x+' / '+y;
+   b.className=!c.constraints.length?'valid':!c.veto?'compare':'';
+   b.title=c.constraints.map(label).join(', ')||'Eligible for investigation';
+   b.onclick=()=>{
+    const i=c.clearanceFailure??c.sample??(c.stages?stages[c.stages[0]].first:0);
+    text('reason',choice.selectedOptions[0].text+' · right '+x+' cm · forward '+y+' cm · '+b.title+
+      (c.fov?' at '+c.fov+'°':'')+(c.stages?' · '+c.gained+' subject gains · '+c.pairGained+' pair gains':'')+
+      ' · '+frames[i].seconds+' s');
+    el('offset').value=chosen?'candidate':'state';show(i);
+   };
+  }
+ }
+ choice.onchange=grid;grid();
+}
 row('scores',['View','Framed','Pair','Gain','Loss','Nearest m'],true);
-for(const [key,name] of [['state','Recorded'],['left','40 cm left'],['right','40 cm right']]){
+for(const [key,name] of views){
  const s=data.scores[key];row('scores',[name,s.framed+' / '+data.comparable,data.pairs?s.bothFramed+' / '+data.pairs:'—',s.gained,s.lost,fmt(s.nearestM)]);
 }
 function show(i){
@@ -58,7 +107,7 @@ function show(i){
  text('time',f.seconds.toFixed(1)+' s   ·   '+(i+1)+' / '+frames.length);
  text('subject',short(f.focus||'Unknown')+'   ·   '+(s.role||'unknown role')+'   ·   '+label(f.state)+(f.blocker?' behind '+short(f.blocker):'')+'   ·   '+el('offset').selectedOptions[0].text);
  text('note','Gaze target '+(f.target||'unknown')+' ('+label(f.targetState||'unknown')+')   ·   Recorded without player turn '+label(f.unturned)+'   ·   '+(f.settled?'settled':'transition')+'   ·   '+(s.cues?s.cues.map(label).join(', ')||'no action cues':'unverified track')+'   ·   Sight check at recorded position — '+label(base.comparison)+(base.sightLimit?' (level sight test — '+base.sightLimit+')':''));
- text('detail','This stage has '+s.comparable+' comparable samples. Fully framed counts are '+s.framed.state+' recorded, '+s.framed.left+' left and '+s.framed.right+' right. '+(s.repeat.length?'Repeated risk — '+s.repeat.map(label).join(', '):''));
+ text('detail','This stage has '+s.comparable+' comparable samples. Fully framed counts are '+s.framed.state+' recorded, '+s.framed.left+' left, '+s.framed.right+' right'+(opt?.preview?', '+s.framed.candidate+' in the comparison':'')+'. '+(s.repeat.length?'Repeated recorded risk — '+s.repeat.map(label).join(', '):''));
  const v=el('view').getContext('2d'),p=el('plan').getContext('2d');
  v.clearRect(0,0,880,495);p.clearRect(0,0,530,495);
  function line(c,x,y,a,b){c.strokeStyle=ink;c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.stroke()}
