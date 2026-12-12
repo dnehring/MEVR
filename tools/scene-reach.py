@@ -8,6 +8,7 @@ home (tools/scene_data.py: %LOCALAPPDATA%\\MEVR\\scene-data\\<game>\\reach; `sce
                                           [--scanner <conversation-scan.exe>] [--no-nav]
     python -I tools/scene-reach.py route  --game LE2|LE3 --scene <key or conversation name> [as routes]   one route, as JSON
     python -I tools/scene-reach.py preflight --game LE2|LE3 --scene <key ...> [--assume-bool <id=0|1 ...>]   scans only, no save access
+    python -I tools/scene-reach.py branches --game LE2|LE3 --corpus <json> --out <new folder> [--scene <key> --walk <opening> <log>]
     python -I tools/scene-reach.py sample --game LE2|LE3 [--out <folder>] [--per 2]    a sample of every kind and hold, reachable first
     python -I tools/scene-reach.py tally  --game LE2|LE3 [--out <folder>]             the runs' results (results.jsonl) per kind
     python -I tools/scene-reach.py modes  --game LE2|LE3 [--write]    started runs judged again from their stretch's log: a scene
@@ -1036,6 +1037,8 @@ def modes_cmd(argv):
 
 
 def main(argv):
+    if argv and argv[0] == 'branches':
+        return _load('scene_branches', 'scene_branches.py').run(argv[1:], sys.modules[__name__])
     if argv and argv[0] == 'preflight':
         return preflight_cmd(argv[1:])
     cmds = {'routes': routes_cmd, 'route': route_cmd, 'sample': sample_cmd, 'tally': tally_cmd, 'modes': modes_cmd, 'mode': mode_cmd}

@@ -135,3 +135,42 @@ reply 11** on the wheel despite four graph links. Count available choices
 from the live wheel. The two opening predictions held. A naturally
 progressed save is still needed to check the full story state and which
 additional conditions control those choices.
+
+## Select the next recording
+
+Use a private corpus from `scene_corpus.py --compare-all`. Leave off
+`--scene` and `--walk` to rank all matched conversations for one game.
+
+```powershell
+python -I tools/scene-reach.py branches --game LE2 --corpus $corpus --scene procer_vixen_briefing_d --walk $opening $reachLog --out $newFolder
+```
+
+Repeat `--walk` for each verified play. Supply its opening stance file
+and single-run reach transcript containing the cards and final result.
+Check load and restore receipts separately. The tool checks the game,
+conversation, time window and corpus membership. It associates wheel
+observations by opening and earlier picks. A different fixture or path
+can change what is offered. Use observations from comparable builds.
+
+`branches.json` has one best route per scene in `shortlist`, alternatives,
+unresolved targets and search limits. The search requires earlier ordered
+gates to fail, combines direct boolean constraints and stops at unknown
+conditions. It treats booleans as constant. Scripts or transitions can
+invalidate that model (`possibleStateChange`). It skips loops, merges
+equivalent search states and caps the search at 4,096 states per scene.
+Gain counts missing speaking entries on one path. Alternative paths can
+overlap. No route here establishes physical access or first-person mode.
+
+The planner prefers previously offered cards, then graph predictions,
+then possible submenu topics or other unseen cards. Within each group it
+prefers more new entries, fewer picks and fewer assumptions. Only a
+route with observed cards, no repeated pick and no additional downstream
+boolean requirements can produce a runner file. Pass the output folder
+as `-FlowPlans` with `-Picks cover` on the matching protected fixture.
+The runner ranks available cards and may diverge. Confirm the recorded
+entry before refreshing coverage. The planner never writes saves.
+
+The three unobserved opening links in the second briefing were all
+Investigate topics. The active native wheel can exclude topics until
+the submenu opens. Verify that menu separately before attributing the
+missing choices to plot conditions.

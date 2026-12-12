@@ -181,6 +181,20 @@ See [Settings](settings.md) "Waiting on the owner": ratifying the continuity and
 rule's triggers, and the two options left off. Since 2026-12-04 also `worldWatch` (cutscenes with no track for Shepard watched
 in first person) and `worldNoPlace = presence` (the presence table overheard when near and in sight), both off.
 
+# Body and hand offsets during a move, 2026-12-12
+
+The ME2 briefing's entry 18 at 35.9 s showed a 31.07 m eye-to-body gap
+and 31.15/31.04 m grip errors. At 36.4 s after the dip the gaps were
+0.05 m and 0.28/0.29 m. Similar spikes occurred on the moves into entries
+14 and 16. The wider recording set has 27 `moved` samples in ten conversations
+with body and both grip errors over two metres, across ME2 and ME3.
+This is a diagnostic screen. Visibility and duration remain unknown.
+
+Compare a large move and a clean move in consecutive frames, with the
+dip opacity, camera, last drawn body, both grips and render timestamps.
+Determine whether a stale pose is visible after the fade. Keep warnings
+until the first visible frame and subsequent recovery are verified.
+
 # Citations
 
 - `tools/mevr-reports.ps1` (the inbox `%LOCALAPPDATA%\MEVR\reports\inbox`); [the coordinator's lanes](../workstreams/paused/coordinator-lanes.md);

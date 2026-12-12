@@ -436,3 +436,19 @@ contains 1,104 plays across 77 conversations and 16,424 samples. All 1,102
 previous comparison records reproduced unchanged. The three separate
 [motion probes](../research/dialogue-motion-evidence.md) stay outside
 that comparison. No ME3 speaking coverage is inferred from ME2.
+
+### Branch selection, 2026-12-12
+
+The [offline planner](scene-reach-preflight.md) found candidate paths
+in 20 ME2 and three ME3 conversations using the local sequel scans.
+The first live prediction used the same post-call fixture with normal
+interaction and fallback disabled. The runner selected reply 14 from
+entry 13 and recorded entry 16. Rebuilding the corpus retired that target
+and selected reply 15 for entry 17. This second prediction awaits a run.
+
+The new play added 30 samples. All 1,104 earlier comparisons reproduced
+unchanged. Miranda now has 18 distinct speaking entries across four ME2
+conversations, eight in the briefing. The judge passed three beats locally
+and requested evidence for five. The run raised opening and slow gaze
+warnings plus a [body and hand offset during a move](knowledge/first-person-dialogue/open-issues.md).
+Keep this play as coverage with open defects.

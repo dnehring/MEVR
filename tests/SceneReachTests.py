@@ -239,5 +239,37 @@ over = reach.final_mode([held_for, 'conversation world: conversation 2: overhear
 check(over and over['world'], f'a presence-table scene overheard: in the world: {over}')
 check(not reach.final_mode([held_for])['world'], 'a presence-table scene not overheard: not in the world')
 
+branches = reach._load('scene_branches', 'scene_branches.py')
+
+
+def node(*links, flag=-1, param=1):
+    return dict(conditional=flag, conditionalParam=param, fireConditional=False, replies=list(links))
+
+
+def reply(*entries, kind='REPLY_STANDARD'):
+    return dict(node(), entries=list(entries), type=kind)
+
+
+graph = dict(starting=[0, 1, 2], nodes=[node(flag=8), node(0, 1, 2, flag=9), node(), node(3), node(), node()],
+             replyNodes=[reply(3), reply(4), reply(1), reply(5, kind='REPLY_AUTOCONTINUE')])
+graph['nodes'][1]['replyEdges'] = [dict(index=0, category='REPLY_CATEGORY_INVESTIGATE')]
+walks = [(1, [(2, {1, 2})])]
+plans = branches.plan(graph, {3, 4, 5}, walks)
+best = plans['routes'][0]
+check(best['target'] == 4 and best['picks'] == (1,) and best['tier'] == 'observed-cards',
+      'prefer a known card over a larger unverified menu branch')
+check(best['assumedBools'] == {8: 0, 9: 1}, 'first passing start requires earlier tests to fail')
+check('loop' in plans['limits'] and plans['routes'][1]['picks'] == (0,)
+      and plans['routes'][1]['gain'] == [3, 5] and plans['routes'][1]['tier'] == 'check-menu',
+      'loop bounded, automatic reply skipped, topic left for a menu check')
+check(all(p['tier'] != 'observed-cards' for p in branches.plan(graph, {3, 5}, walks)['routes']),
+      'covered entries retire their recording plan')
+check('wheel-mismatch' in branches.plan(graph, {4}, [(1, [(44, {44})])])['limits'],
+      'reject mismatched wheel evidence')
+graph['replyNodes'][1].update(conditional=8, conditionalParam=1)
+check(branches.plan(graph, {4}, walks)['unresolved'] == [4], 'conflicting reply requirement')
+graph['nodes'][0]['fireConditional'] = True
+check(branches.plan(graph, {3}, walks)['unresolved'] == [3], 'unknown earlier function blocks later opening')
+
 print('scene-reach tests:', 'FAILED %d' % len(failures) if failures else 'all passed')
 sys.exit(1 if failures else 0)
