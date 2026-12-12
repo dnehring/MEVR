@@ -177,16 +177,26 @@ double DistanceToZone(Vec3 point, SupportZone const& zone) {
     return std::min(DistanceToSegment(point, zone.start, zone.end), Length(point - zone.foregrip));
 }
 
-std::optional<Vec3> CapturedSpan(Quat rear, Vec3 rearPosition, Vec3 supportPosition, double length, double minDistance) {
-    if (!Finite(rear) || !Finite(rearPosition) || !Finite(supportPosition) || !std::isfinite(length) || !std::isfinite(minDistance)) {
-        return std::nullopt;
+Vec3 SpanAlongBarrel(Vec3 foregripInHand, Vec3 barrelInHand, double distance, double minAlong, double maxAlong) {
+    if (!Finite(foregripInHand) || !std::isfinite(distance) || std::isnan(minAlong) || std::isnan(maxAlong)) {
+        return foregripInHand;
     }
-    Vec3 const delta = supportPosition - rearPosition;
-    double const distance = Length(delta);
-    if (distance < std::max(minDistance, 0.5) || !(length > 0.5)) {
-        return std::nullopt;
+    Vec3 axis = Finite(barrelInHand) && Length(barrelInHand) > 1e-9 ? Normalize(barrelInHand) : Vec3{};
+    if (Length(axis) < 0.5) {
+        if (Length(foregripInHand) < 1e-9) {
+            return foregripInHand;
+        }
+        axis = Normalize(foregripInHand);
     }
-    return Rotate(Conjugate(Normalize(rear)), delta) * (length / distance);
+    // The rail: the foregrip's offset across the bore line, kept; the place along it chosen so the span is `distance`
+    // long (forward of the rear hand), then kept on the gun.
+    Vec3 const across = foregripInHand - axis * Dot(foregripInHand, axis);
+    double const acrossSquared = Dot(across, across);
+    double along = std::sqrt(std::max(distance * distance - acrossSquared, 0.0));
+    double const hi = maxAlong;
+    double const lo = std::min(minAlong, hi);
+    along = std::clamp(along, lo, hi);
+    return across + axis * along;
 }
 
 NativeIk ClassifyNativeIk(double strength) {

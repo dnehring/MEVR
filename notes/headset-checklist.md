@@ -192,6 +192,11 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
 - [ ] Calibrated: draw each long gun one-handed: does its sight come up where the pistol's does, then settle onto the rifle
   hold as the left hand takes it, with no jump? Ask the reporter (the hand offset "not something they can predict") which of
   the two they keep.
+- [ ] Two hands (2026-12-11, the player's "the offset varies every time" note; weapons.md "Two hands on the gun"): with the
+  assault rifle in Fixed grip, grab the foregrip ten times from different sides, then at the muzzle and near the magazine.
+  The left hand should stay where your controller is and the gun should swing to it in a tenth of a second, the same way each
+  time. Sliding the hand along the barrel shouldn't turn the gun. Then the same with the shotgun, and once in Calibrated.
+  Ask the reporter whether it now feels like other VR shooters.
 
 ### Squad placement points where the left hand points, on every controller (the owner, 2026-12-08; docs/systems/squad.md)
 - [ ] ME2 on the PS VR2, then on the Quest 3: hold Y, pick on the squad wheel, and point the left hand at the ground a few

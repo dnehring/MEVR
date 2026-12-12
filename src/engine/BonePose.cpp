@@ -273,10 +273,10 @@ thread_local bool tStanceLeftOnGun = false;
 thread_local int tStanceRightHand = -1;
 thread_local ik::Transform tStanceLeftInRight;
 
-// The span captured when the current hold began (ik::CapturedSpan; the writer's thread).
-thread_local std::uint32_t tCapturedHold = 0;
-thread_local std::optional<ik::Vec3> tCapturedSpan;
-thread_local bool tCapturedCalibrated = false;
+// The current hold (the writer's thread): its serial, and the guided calibration's span if it took that at its first write
+// (Support::useCalibratedSpan), kept while the hold blends out after a release.
+thread_local std::uint32_t tHeldHold = 0;
+thread_local std::optional<ik::Vec3> tHoldCalibratedSpan;
 
 // The support grip on this write's goals (Request::support). Measures the left goal's distance from
 // the grab zone (a capsule along the gun and the foregrip; at the one-hand pose while not held; at the
@@ -292,25 +292,39 @@ SupportSample ApplySupport(Support const& s, double handScale, ik::ArmGoal& left
     ik::Quat const one = right.rotation;
     ik::Vec3 const controller = left.wrist;
     double const minSpan = s.minSpanMeters * unitsPerMeter;
-    // Two-hand aim swings the line from the right hand to where the left took hold (captured at the
-    // hold's first write, on the one-hand pose), not to the foregrip: no swing when taking hold. Kept
-    // while the hold blends out after a release, so letting go doesn't swing it either.
-    if (s.hold != 0 && s.hold != tCapturedHold) {
-        tCapturedHold = s.hold;
-        bool const calibrated = s.useCalibratedSpan && std::isfinite(s.calibratedSpan.x) && std::isfinite(s.calibratedSpan.y) &&
-            std::isfinite(s.calibratedSpan.z) && ik::Length(s.calibratedSpan) > std::max(minSpan, 0.5);
-        tCapturedCalibrated = s.twoHandAim && calibrated;
-        tCapturedSpan = !s.twoHandAim ? std::nullopt
-            : calibrated            ? std::optional<ik::Vec3>(s.calibratedSpan)
-                                    : ik::CapturedSpan(one, right.wrist, controller, ik::Length(span), minSpan);
+    // Two-hand aim puts the gun through the left hand (a player's note, 2026-12-11): the hand's place on the gun is the
+    // foregrip slid along the barrel to the hand's distance (ik::SpanAlongBarrel, kept on the gun), and the barrel turns so
+    // that place lies on the line between the hands. So the left hand stays where the controller is and the gun meets it
+    // with the same offset on every grab; taking hold anywhere along the barrel turns the gun only by the hand's height and
+    // side off that rail, eased in over the blend. A hold that began near the calibrated left-hand place keeps the guided
+    // calibration's relation instead, as decided at its first write and kept while it blends out after a release.
+    if (s.hold != 0 && s.hold != tHeldHold) {
+        tHeldHold = s.hold;
+        bool const calibrated = s.twoHandAim && s.useCalibratedSpan && std::isfinite(s.calibratedSpan.x) &&
+            std::isfinite(s.calibratedSpan.y) && std::isfinite(s.calibratedSpan.z) && ik::Length(s.calibratedSpan) > std::max(minSpan, 0.5);
+        tHoldCalibratedSpan = calibrated ? std::optional<ik::Vec3>(s.calibratedSpan) : std::nullopt;
     } else if (s.hold == 0 && blend <= 0.0) {
-        tCapturedHold = 0;
-        tCapturedSpan.reset();
-        tCapturedCalibrated = false;
+        tHeldHold = 0;
+        tHoldCalibratedSpan.reset();
     }
-    ik::Vec3 const aimSpan = tCapturedSpan ? *tCapturedSpan : span;
-    out.captured = tCapturedSpan.has_value();
-    out.calibrated = out.captured && tCapturedCalibrated;
+    out.calibrated = tHoldCalibratedSpan.has_value();
+    double const reach = ik::Length(controller - right.wrist);
+    ik::Vec3 aimSpan = span;  // the left hand's place on the gun (the right hand's axes, scaled)
+    if (s.twoHandAim && std::isfinite(reach) && reach > 1e-6) {
+        if (tHoldCalibratedSpan) {
+            aimSpan = ik::Normalize(*tHoldCalibratedSpan) * reach;
+        } else {
+            double minAlong = 0.0;
+            double maxAlong = std::numeric_limits<double>::infinity();
+            if (s.hasGun && ik::Length(s.barrel) > 1e-9) {
+                ik::Vec3 const axis = ik::Normalize(s.barrel);
+                double const foregripAlong = ik::Dot(span, axis);
+                maxAlong = std::max(ik::Dot(s.muzzle * handScale, axis), foregripAlong);
+                minAlong = std::min(s.frontMeters * unitsPerMeter, foregripAlong);
+            }
+            aimSpan = ik::SpanAlongBarrel(span, s.hasGun ? s.barrel : ik::Vec3{}, reach, minAlong, maxAlong);
+        }
+    }
     std::optional<ik::Quat> two;
     if (s.twoHandAim) {
         two = ik::TwoHandRotation(one, aimSpan, right.wrist, controller, minSpan);
@@ -354,7 +368,9 @@ SupportSample ApplySupport(Support const& s, double handScale, ik::ArmGoal& left
     right.rotation = rotation;
     out.twoHand = two.has_value();
     out.swingDegrees = ik::AngleBetween(one, rotation) * 180.0 / 3.14159265358979323846;
-    ik::Vec3 const onGun = right.wrist + ik::Rotate(rotation, span);
+    // The left hand's place on the gun: where it took hold along the rail with two-hand aim (the controller itself once
+    // the blend is in, unless past the gun's ends), else the foregrip (a pistol cupped from below, or hands too close).
+    ik::Vec3 const onGun = right.wrist + ik::Rotate(rotation, two ? aimSpan : span);
     left.wrist = controller + (onGun - controller) * blend;
     if (s.hasRotation) {
         ik::Quat const hand = ik::Normalize(rotation * s.foregrip.rotation);
@@ -1096,8 +1112,8 @@ void Write(Mesh* self, float deltaTime) {
         std::isfinite(shift.z) && ik::Length(shift) > 0.0) {
         goals[1].wrist = goals[1].wrist + shift;
         if (support && haveGoal[0]) {
-            // Held: all of it (the line between the hands, and the span captured at the grab, stay as they
-            // are); blending out after a release: fading with the blend.
+            // Held: all of it (the line between the hands stays as it is); blending out after a release: fading
+            // with the blend.
             double const blend = std::clamp(std::isfinite(request.support.blend) ? request.support.blend : 0.0, 0.0, 1.0);
             goals[0].wrist = goals[0].wrist + shift * (request.support.hold != 0 ? 1.0 : blend);
         }

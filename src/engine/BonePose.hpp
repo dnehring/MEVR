@@ -103,9 +103,9 @@ struct Support {
     // the vent's receiver zone, core/ik/Vent).
     bool hasUp = false;
     ik::Vec3 up;
-    // + 1 for each new hold (0: not held). At a hold's first write the line from the right hand to where
-    // the left hand took hold is captured as the span two-hand aim swings (ik::CapturedSpan), so taking
-    // hold anywhere in the zone doesn't swing the gun; the left hand still goes to the foregrip.
+    // + 1 for each new hold (0: not held). Two-hand aim puts the gun through the left hand: its place on the gun is the
+    // foregrip slid along the barrel (ik::SpanAlongBarrel), so the hand stays where it took hold and the gun meets it with
+    // the same offset on every grab (2026-12-11). A hold's first write decides whether it takes the calibrated span.
     std::uint32_t hold = 0;
     // The guided calibration (game/body_calibration, research/25): the player's own rifle stance, the left
     // wrist from the right in the right hand bone's axes (component units). With `useCalibratedSpan` (the left
@@ -351,8 +351,7 @@ struct SupportSample {
     bool gunFrame = false;
     double upMeters = 0.0;
     double sideMeters = 0.0;
-    bool captured = false;         // two-hand aim swings the span captured when this hold began
-    bool calibrated = false;       // ...which is the guided calibration's (Support::useCalibratedSpan)
+    bool calibrated = false;       // two-hand aim keeps the guided calibration's span (Support::useCalibratedSpan)
     double blend = 0.0;
     bool twoHand = false;          // the barrel swung toward the left hand
     double swingDegrees = 0.0;     // how far the right hand turned for it

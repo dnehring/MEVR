@@ -349,8 +349,8 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
 - **Fixed grip** (the usual VR-shooter hold): one gun frame for every weapon, in either hand, the barrel a fixed pitch below the
   controller's grip forward with no yaw (`gun_hold::FixedStance`, a turn about the grip's +X, its own mirror for the left hand).
   The gun stays in the hand: no move of its sight onto the eye line (arm IK's `StanceShift`), no sights alignment assist or pull
-  to the eye (`game/Sights` turns `assist` off), no calibrated two-hand span (`TwoHanded` nullopt: the two-hand aim keeps the
-  line captured at the grab, from the rear hand to the front hand), no pivot at the stock point (`StockPoint` nullopt; the
+  to the eye (`game/Sights` turns `assist` off), no calibrated two-hand span (`TwoHanded` nullopt: the two-hand aim points the
+  gun through the left hand, from the rear hand to the front hand, "Two hands on the gun" below), no pivot at the stock point (`StockPoint` nullopt; the
   shoulder zone still decides "at the shoulder"). The dot, the scope's picture and the shots' convergence stay.
 - **The pitch**: the controller type's default (`gun_hold::DefaultPitch`, keyed by `vr::calibration::ProfileKey`, from the owner's
   natural pistol holds: Touch on Quest 2/3 61, Touch Pro 70, Touch through SteamVR 66, PS VR2's Sense through SteamVR 56; any
@@ -368,6 +368,27 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   once per change; the menu's `main menu: the Gun angle is +N from the calibrated pistol hold ...`. Snapshot
   `"mod"."calibration"`: `sightPicture`, `fixedGrip`, `gunAngleDeg`, `fixedPitchDeg`, and `stancePitchYawDeg` (the four guns'
   barrel pitch and yaw below the grip as they stand that tick: one value four times is one sight picture).
+
+## Two hands on the gun: the gun through the left hand
+
+Since 2026-12-11, a player's note: "in most VR mods and games when you grab the foregrip, the foregrip X/horizontal position
+snaps directly to the hand. In this mod, it looks like the hand snaps a bit toward the foregrip, and the foregrip also snaps
+towards the hand, so the offset varies every time". Both sight pictures, every game; `engine/BonePose`'s `ApplySupport`, the
+shared core `ik::SpanAlongBarrel` (core/ik/TwoHand, unit-tested in `TestSupportZone`).
+
+- **Before:** a hold captured the line from the right hand to wherever the left controller took hold (`ik::CapturedSpan`, so
+  the gun didn't swing at the grab: research/19 section 11), and the drawn left hand went to the gun's one foregrip point. The
+  gun then kept that grab's angle to the hands' line for the whole hold while the hand was drawn off the controller, by a
+  different amount on every grab.
+- **Now:** the left hand's place on the gun is the foregrip slid along the barrel (a rail at the foregrip's height and side
+  off the bore), at the hand's distance from the right hand, kept between the grab zone's front (`supportFrontM`) and the
+  muzzle. The barrel turns so that place lies on the line between the hands (`ik::TwoHandRotation`), eased in over the grip's
+  0.1 s blend. The drawn left hand stays where the controller is, the gun meets it with the same offset on every grab, and
+  sliding the hand along the barrel doesn't turn the gun; only the hand's height and side off the rail do. Past either end
+  of the gun the hand is drawn at the end.
+- **Calibrated span:** a hold that began within 8 cm of the guided calibration's left-hand place (Calibrated only) keeps the
+  calibrated relation between the hands instead (`useCalibratedSpan`), the left hand also drawn at the controller.
+- **Log:** the support grip's heartbeat names the line: `two-hand aim (through the left hand)` or `(the calibrated line)`.
 
 ## The scope capture
 

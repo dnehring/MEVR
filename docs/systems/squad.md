@@ -25,7 +25,7 @@ Squad weapons, squad context and orders, placement by the B arc, the squad's idl
   wheels are other UIs the mod can't open, steer or preselect; Halcyon's ME3 renderer knows its wheel by LB held), ME1
   with both hands on the gun (since 2026-11-15), the Mako (boost), menus; log `squad: left trigger pulled: the game's
   own LB (...)`. **The left grip never opens it** (since 2026-10-22): it's only the support grip (grab zone: a capsule
-  along the gun, `ik::MakeSupportZone`, `[Controls] supportZone`; the grab's line captured, `ik::CapturedSpan`) and
+  along the gun, `ik::MakeSupportZone`, `[Controls] supportZone`; the gun through the left hand, `ik::SpanAlongBarrel`) and
   grenades. On the sequels `game/SquadWeapons` reads the squad (each henchman's inventory chain) for squad context,
   orders and voice, and `GiveWeapon` switches a squadmate's weapon with `BioPlayerController.OrderWeaponSwitch`
   (`game/Le2SquadWeapons.inc`). `core/vr/SquadMenu` is the shared, unit-tested part (the routing, the pointing, the

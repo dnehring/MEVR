@@ -463,7 +463,7 @@ void LogStats() {
                            "swing {:.1f} degrees, left wrist {:.1f} units from its goal",
             gLastSample->distanceMeters, gLastSample->foregripMeters, gLastSample->alongMeters, gLastSample->blend,
             gLastSample->twoHand ? "two-hand aim" : "one-hand aim",
-            gLastSample->calibrated ? " (the calibrated line)" : gLastSample->captured ? " (the grab's line)" : "",
+            gLastSample->calibrated ? " (the calibrated line)" : gLastSample->twoHand ? " (through the left hand)" : "",
             gLastSample->swingDegrees, gLastSample->leftErrorUnits);
     }
     std::optional<bool> const zoomed = weapon::Zoomed();
