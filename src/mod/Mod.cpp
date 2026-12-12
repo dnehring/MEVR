@@ -2686,6 +2686,7 @@ MEVR_MOD_API void MevrModShutdown() {
     gGamepadHooked = false;
     game::reflections::Shutdown();
     game::capture_hold::Shutdown();
+    game::game_vignette::Shutdown();
     engine::process_event::ClearHandlers();
     game::head_tracking::Shutdown();
     engine::ForgetWorld();

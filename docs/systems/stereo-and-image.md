@@ -61,9 +61,13 @@ How each eye is rendered and what is done to its image before it is submitted. M
 **The game's vignette is off in VR** (the owner, 2026-12-08; `game/GameVignette`, every game). The uber post-process
 darkens each eye by its position on the image, centred on the image rather than where the eye looks. In ME2 on the PS VR2
 each eye's floor fell from about 100 in the middle to about 52 at its outer edge (8-bit snapshot means), and the same
-place in the world was darkened differently in each eye. The mod sends `set SFXUberPostProcessEffect EnableVignette False`
-in each new world once it is drawn (ME1, ME2 and ME3 share the class and switch) and logs `vignette: the game's vignette
-off in this world`. On the sequels "drawn" is `game/WorldDrawn`'s clock; where it stays silent (ME3's Citadel hub, whose
+place in the world was darkened differently in each eye. On every tick in VR the mod clears `SFXUberPostProcessEffect`'s
+`EnableVignette` directly through reflection on `Engine.DefaultPostProcess`, `LocalPlayer.PlayerPostProcess` and
+`LocalPlayer.PlayerPostProcessChains` (ME1's `TouchPlayerPostProcessChain` forces `EnableVignette` back on whenever it
+rebuilds `PlayerPostProcess` after level load or transitions, caught on `BIOA_UNC20`, 2026-12-11), logging
+`vignette: cleared EnableVignette on ...`; it also sends `set SFXUberPostProcessEffect EnableVignette False` once per new
+world once it is drawn (ME1, ME2 and ME3 share the class and switch) for the class default and unattached chains, logging
+`vignette: the game's vignette off in this world`. On the sequels "drawn" is `game/WorldDrawn`'s clock; where it stays silent (ME3's Citadel hub, whose
 player mesh never moves its LastRenderTime) the line goes after 10 s in the world all the same, and again at 20 and 30 s
 (a property write, never a `scale set`). Measured on the PS VR2 at one pose each, the outer edge's brightness against the
 middle's with the module's switch and with the vignette put back on: ME1 1.31 and 0.80 (left, right) against 0.98 and

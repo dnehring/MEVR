@@ -5502,6 +5502,20 @@ void CheckLightEnvironment() {
 #endif
 }
 
+// game/GameVignette: active post-process chains and SFXUberPostProcessEffect.EnableVignette (all three games).
+void CheckGameVignette() {
+    CheckClass<UPostProcessChain>("Engine.PostProcessChain");
+    CheckClass<USFXUberPostProcessEffect>("Engine.SFXUberPostProcessEffect");
+    CheckField("Engine.Engine", "GamePlayers", SDK_FIELD(UEngine, GamePlayers));
+    CheckField("Engine.Engine", "DefaultPostProcess", SDK_FIELD(UEngine, DefaultPostProcess));
+    CheckField("Engine.LocalPlayer", "PlayerPostProcess", SDK_FIELD(ULocalPlayer, PlayerPostProcess));
+    CheckField("Engine.LocalPlayer", "PlayerPostProcessChains", SDK_FIELD(ULocalPlayer, PlayerPostProcessChains));
+    CheckElement("Engine.LocalPlayer", "PlayerPostProcessChains", static_cast<long long>(sizeof(UPostProcessChain*)));
+    CheckField("Engine.PostProcessChain", "Effects", SDK_FIELD(UPostProcessChain, Effects));
+    CheckElement("Engine.PostProcessChain", "Effects", static_cast<long long>(sizeof(UPostProcessEffect*)));
+    CheckField("Engine.SFXUberPostProcessEffect", "EnableVignette", SDK_BOOL(USFXUberPostProcessEffect, EnableVignette));
+}
+
 } // namespace
 
 bool Run(hook::Context& context) {
@@ -5581,6 +5595,7 @@ bool Run(hook::Context& context) {
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     CheckLeave();
 #endif
+    CheckGameVignette();
     CheckSamples();
     CheckMemory();
     ue3::runtime::FlushNotes();

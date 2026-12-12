@@ -661,9 +661,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 82 | 82 | 65 | run 97, out 7, ungated 33, unreferenced 11, unbuilt 4 | 37 of 88 | 94 |
-| LE2 | halcyon-le2 | 86 | 76 | 63 | run 91, ready 8, out 12, ungated 33, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
-| LE3 | halcyon-le3 | 87 | 74 | 64 | run 89, ready 8, out 14, ungated 33, unreferenced 5, unbuilt 3 | 74 of 88 | 3 |
+| LE1 | halcyon-le1 | 82 | 82 | 65 | run 98, out 7, ungated 32, unreferenced 11, unbuilt 4 | 37 of 88 | 94 |
+| LE2 | halcyon-le2 | 86 | 76 | 63 | run 92, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
+| LE3 | halcyon-le3 | 87 | 74 | 64 | run 90, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 74 of 88 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -962,7 +962,7 @@ Helpers applied, in order:
 | `game/GalaxyRay` | out | run | run |
 | `game/GameArt` | run | run | out |
 | `game/GameMenuRequest` | run | run (ME1-only handles) | run (ME1-only handles) |
-| `game/GameVignette` | ungated | ungated | ungated |
+| `game/GameVignette` | run | run | run |
 | `game/GamepadBridge` | ungated | ungated | ungated |
 | `game/GamepadMapping` | ungated | ungated | ungated |
 | `game/GuiCursor` | run | run | run |
