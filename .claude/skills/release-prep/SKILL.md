@@ -18,8 +18,9 @@ ctest -C Release --test-dir build-mono                # package-release runs thi
 python tools/check-spdx.py                             # every file we own has its SPDX line (--summary for counts)
 python tools/check-okf.py docs/knowledge               # the gotchas bundle
 ```
-While a game runs, build at Idle priority (CLAUDE.md "Build"). Player deploys have **one owner session**: don't deploy
-over the game folder from a release lane; `deploy-asi.ps1` refuses while `tools/game-slot.ps1` holds it.
+While a game runs, build at Idle priority (`tools/build.ps1`; CLAUDE.md "Build"). Player deploys have **one owner session**:
+don't deploy over the game folder from a release lane; check `tools/deploy-claim.ps1 -Status` (`deploy-asi.ps1` refuses while
+another holder holds `deploy-claim.ps1` or `tools/game-slot.ps1`), and check `tools/le2-halcyon-run/run-lock.ps1 -Status`.
 
 ## 2. Version and changelog
 

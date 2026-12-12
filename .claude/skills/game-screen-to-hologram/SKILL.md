@@ -28,7 +28,7 @@ has nothing (the galaxy hologram on foot, before the map opens).
 
 ## 2. Reach it without a save
 
-The fake headset (`tools/fake-headset.ps1 -On`), Steam's launch with no Enter
+Take `tools/le2-halcyon-run/run-lock.ps1 -Take` first (and release it after), or run inside `tools/fake-headset-session.ps1` so saves, inis and the installed build are restored. The fake headset (`tools/fake-headset.ps1 -On`), Steam's launch with no Enter
 (`steam.exe -applaunch 1328670 -game 1 -autoterminate`, wait for `framesRunning` in `testloop.status`), then from the title:
 `open BIOA_NOR00` (the Normandy; not NOR10), `streamlevelin <sublevel>` for decks that aren't streamed (the cargo hold:
 `BIOA_NOR10_11_*`), `mevr setloc X Y Z` and `set BioPlayerController Rotation (Pitch=0,Yaw=..,Roll=0)`, then open the screen:
@@ -67,7 +67,8 @@ world** (a backdrop stage, `GUI_UIWorld`), not the level, while any of its panel
 - **Host**: place the panel once per opening, fixed in the room (`world_ui::Place`, or `galaxy_holo::DiscPose` for a tilted
   surface), draw it as a premultiplied quad, feed the game pointer the whole window on that plane (`world_ui::WholeWindow` +
   `game_pointer::NoteGameUiQuad`). A HostServices struct that grows means host and mod deploy together and the version goes up:
-  tell the other sessions (ListAgents, SendMessage) and update the `host-mod-match` memory.
+  check `tools/deploy-claim.ps1 -Status`, note the ABI/struct bump in the handoff (and `SendMessage` peers if available), and
+  keep `docs/knowledge/working-rules/builds-deploys-and-the-checkout.md` current.
 - **Halcyon seams** (`[MEVR]`, declared in `mevr_bridge.h`): render the mode as on foot (galaxy: `GalaxyHologram`/`GalaxyHeld`;
   GUI: `liveWorldGui` from `WorldUiActive`), hold the view at render time (`GalaxyViewSwapBegin/End` around the main view's
   `CalcSceneView`, which takes either hold). Never write the held view into `CameraCache.POV` after `UpdateCamera`: the game's Flash

@@ -32,15 +32,21 @@ Electronics 84); `level: {map, via: open}`; hostiles by a console line (`mevr sp
 # ME2 (ME3: add -Game LE3 -RendererPreview to all four)
 tools\le2-halcyon-run\run-lock.ps1 -Status
 tools\le2-halcyon-run\prep.ps1 -Holder <you>
-tools\le2-halcyon-run\launch.ps1 -Holder <you>
-tools\qa-combos\run.ps1 -Holder <you> -Spec tools\qa-combos\specs\le2-vanguard-charge.json [-NoCast]
-#   ... your own checks in the same stretch (the combination is loaded and equipped) ...
-tools\le2-halcyon-run\restore.ps1 -Holder <you>
+try {
+    tools\le2-halcyon-run\launch.ps1 -Holder <you>
+    tools\qa-combos\run.ps1 -Holder <you> -Spec tools\qa-combos\specs\le2-vanguard-charge.json [-NoCast]
+    #   ... your own checks in the same stretch (the combination is loaded and equipped) ...
+} finally {
+    tools\le2-halcyon-run\finish.ps1 -Holder <you>
+}
 
 # ME1: the lock by hand, the runner inside a fake-headset session (skill fake-headset-run), the dev build
 tools\le2-halcyon-run\run-lock.ps1 -Take -Holder <you> -Note qa-combos
-tools\fake-headset-session.ps1 -Tag qa -BuildDir build-trilogy -Command "tools\qa-combos\run.ps1 -Game LE1 -Spec tools\qa-combos\specs\le1-soldier-throw.json"
-tools\le2-halcyon-run\run-lock.ps1 -Release -Holder <you>
+try {
+    tools\fake-headset-session.ps1 -Tag qa -BuildDir build-trilogy -Command "tools\qa-combos\run.ps1 -Game LE1 -Spec tools\qa-combos\specs\le1-soldier-throw.json"
+} finally {
+    tools\le2-halcyon-run\run-lock.ps1 -Release -Holder <you>
+}
 ```
 
 `-Matrix <file> -KeepGoing` runs every spec of that game in a matrix. Results: `<stretch>\qa-combos-<time>\<id>\` (ME1:
