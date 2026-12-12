@@ -50,6 +50,7 @@ param(
     [int]$StartInput = 0,
     [ValidateSet('on', 'off')][string]$Guard = 'on',
     [ValidateSet('auto', 'all', 'script', 'off')][string]$Triggers = 'auto',
+    [ValidateSet('cinema','world')][string]$Observe,
     [int]$Wheels = 2,
     [double]$PushS = 3.0,
     [double]$Seconds = 60,
@@ -171,13 +172,24 @@ function Take-EyeBurst([string]$at) {
 $from = (ReadLines $log).Count
 $started = Get-Date
 Steer-Note ("conversation walk on {0}: guard {1}, start {2}" -f $name, $Guard, $Start)
-Steer-Note ('world: ' + (Steer-Ask 'mevr convo world on').Trim())
-Steer-Note ('guard: ' + (Steer-Ask "mevr convo walkguard $Guard").Trim())
-Steer-Note ('triggers: ' + (Steer-Ask "mevr convo walktriggers $Triggers").Trim())
-if ($Stances) { Steer-Note ('stances: ' + (Steer-Ask 'mevr convo stances on').Trim()) }
-Steer-Hold
-Start-Sleep -Seconds 1
+if ($Observe -and ($Start -notin @('a','idle') -or $Moment -or $Stances -or $StartAt -ge 0 -or $LineSeconds -ne 0 -or $EyeBurst)) {
+    throw 'Observer needs natural A/trigger start, full lines and no scene overrides'
+}
 try {
+    if ($Observe) {
+        $wanted = if ($Observe -eq 'cinema') { 'off' } else { 'on' }
+        Steer-Note ('world: ' + (Steer-Ask "mevr convo world $wanted").Trim())
+        $armed = Steer-Ask "mevr convo observe $Observe"
+        if ($armed -notmatch 'observer armed') { throw "Observer failed: $armed" }
+    } else {
+        Steer-Note ('world: ' + (Steer-Ask 'mevr convo world on').Trim())
+        Steer-Note ('guard: ' + (Steer-Ask "mevr convo walkguard $Guard").Trim())
+        Steer-Note ('triggers: ' + (Steer-Ask "mevr convo walktriggers $Triggers").Trim())
+        if ($Stances) { Steer-Note ('stances: ' + (Steer-Ask 'mevr convo stances on').Trim()) }
+    }
+    Steer-Hold
+    Start-Sleep -Seconds 1
+    $prefix = if ($Observe) { 'director observer' } else { 'conversation world' }
     # Through `powershell -File` a list arrives as one string: lines may also be given as one string split by ' | '.
     if ($Before.Count -eq 1 -and $Before[0] -like '* | *') { $Before = @($Before[0] -split ' \| ') }
     $walks = @()
@@ -247,7 +259,7 @@ try {
         $hit = $null
         while ($one -ne 'wait' -and ((Get-Date) - $t0).TotalSeconds -lt $BeginWaitS) {
             Start-Sleep -Milliseconds 500
-            $hit = @(ReadLines $log | Select-Object -Skip $mark | Select-String 'conversation world: conversation \d+ \((.+?)\) begins: (.+)$' | Select-Object -First 1)
+            $hit = @(ReadLines $log | Select-Object -Skip $mark | Select-String "$($prefix): conversation \d+ \((.+?)\) begins: (.+)$" | Select-Object -First 1)
             if ($hit.Count -gt 0) { $hit = $hit[0]; break }
             $hit = $null
         }
@@ -275,7 +287,7 @@ try {
     $deadline = if ($began -or $Start -eq 'wait') { (Get-Date).AddSeconds($Seconds) } else { Get-Date }
     if (-not ($began -or $Start -eq 'wait')) { Steer-Note 'no conversation began: the scene is not played' }
     # A push during the first lines (whatever the wheel: a scene may have none), once the opening has settled.
-    if ($began -or $Start -eq 'wait') {
+    if (!$Observe -and ($began -or $Start -eq 'wait')) {
         Start-Sleep -Seconds 4
         Steer-Note ("the first lines: push forward: {0}" -f (Steer-Ask ("mevr convo walk 0 1 {0}" -f $PushS)).Trim())
         Start-Sleep -Milliseconds ([int]($PushS * 1000 + 300))
@@ -295,6 +307,11 @@ try {
             continue
         }
         $card = WheelCard
+        if ($Observe) {
+            if (@(ReadLines $log | Select-Object -Skip $from | Select-String 'director end: ').Count) { break }
+            if ($card -ge 0) { Pick-Card | Out-Null }
+            continue
+        }
         if ($card -lt 0) {
             if ((Pace-Poll -Cards $script:lastCards) -eq 'ended') { break }
             continue
@@ -327,12 +344,18 @@ try {
         param([scriptblock]$step)
         try { & $step } catch { Write-Host "putting back failed: $($_.Exception.Message) at $(($_.InvocationInfo.PositionMessage -replace '\s+', ' ').Trim())" }
     }
-    & $back { Steer-Note ('walking at the end: ' + (Steer-Ask 'mevr convo walking').Trim()) }
-    & $back { Steer-Ask 'mevr convo walk off' | Out-Null }
+    if ($Observe) {
+        & $back { Steer-Note ((Steer-Ask 'mevr convo observe off').Trim()) }
+    } else {
+        & $back { Steer-Note ('walking at the end: ' + (Steer-Ask 'mevr convo walking').Trim()) }
+        & $back { Steer-Ask 'mevr convo walk off' | Out-Null }
+    }
     if ($StandEye -le 0) { & $back { Steer-Stop } }  # (with -StandEye after the world mode is given back: conversation-world.ps1's reason)
     if ($Stances) { & $back { Steer-Note ('stances back: ' + (Steer-Ask 'mevr convo stances auto').Trim()) } }
-    & $back { Steer-Note ('guard back: ' + (Steer-Ask 'mevr convo walkguard on').Trim()) }
-    & $back { Steer-Note ('triggers back: ' + (Steer-Ask 'mevr convo walktriggers auto').Trim()) }
+    if (!$Observe) {
+        & $back { Steer-Note ('guard back: ' + (Steer-Ask 'mevr convo walkguard on').Trim()) }
+        & $back { Steer-Note ('triggers back: ' + (Steer-Ask 'mevr convo walktriggers auto').Trim()) }
+    }
     & $back { Steer-Note ('world back: ' + (Steer-Ask 'mevr convo world auto').Trim()) }
     if ($StandEye -gt 0) { Start-Sleep -Milliseconds 500; & $back { Steer-Stop } }
     $lines = @(ReadLines $log | Select-Object -Skip $from | Select-String 'conversation world: (walk:|conversation \d+ \(|conversation \d+: (opening|the stick|the walk|overheard)|moment \d+: (the stick|the walk|a matinee)|scene \d+: the walk|the test stick|conversation \d+: .*after|conversation \d+: .*: on the 3D screen|moment \d+: .* after)') |
@@ -341,7 +364,7 @@ try {
     # The scene's final mode (lane RUNS2): the begin line says `shown in the world` before the presence rules at the opening ran,
     # and they can send it to the 3D screen a moment later (procer_illusive_intro_d): reach.json keeps the begin's as modeAtBegin.
     $reachFile = Join-Path $out 'reach.json'
-    if ($reach -and $reach.began -and (Test-Path -LiteralPath $reachFile)) {
+    if (!$Observe -and $reach -and $reach.began -and (Test-Path -LiteralPath $reachFile)) {
         $final = & python -I (Join-Path $script:SteerRoot 'tools\scene-reach.py') mode --file (Join-Path $out 'walk.txt') --conversation $reach.conversation 2>&1 | Select-Object -Last 1
         try { $final = $final | ConvertFrom-Json } catch { $final = $null }
         if ($final -and $final.mode) {

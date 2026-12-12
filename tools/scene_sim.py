@@ -176,6 +176,8 @@ def compile_scene(game, name, poses, scans, path, wait, calibration=None, aliase
         raise ValueError('No timed entries')
     return dict(schema=1, game=game, conversation=name, path=path, seconds=clock, initial=initial,
                 calibration=dict(source=calibration.name, sha256=hashlib.sha256(calibration.read_bytes()).hexdigest(),
+                                 mode=trail.get('observation', {}).get('mode', 'legacy'),
+                                 capture=trail.get('observation', {}).get('digest'),
                                  spans=calibrated, bindings=bindings) if calibration else None,
                 unbound=sorted(set(tags)-initial.keys()), events=sorted(events, key=lambda e: e['t']),
                 spans=spans, curves=curves, issues=issues)
@@ -271,6 +273,12 @@ def bind_trail(game, conversation, expected, actors, trail, aliases):
 def compare(report, trail, aliases):
     """Measure line onset drift and same-line residuals without shifting authored key times."""
     scene = report['scene']
+    calibration = scene.get('calibration') or {}
+    observed = trail.get('observation', {})
+    if calibration and calibration.get('mode', 'legacy') != observed.get('mode', 'legacy'):
+        raise ValueError('Different calibration and comparison modes. Use scene_observer.py for paired differences.')
+    if calibration.get('capture') and calibration['capture'] == observed.get('digest'):
+        raise ValueError('Cannot score against the calibration recording')
     spans = [s for s in scene['spans'] if s['line'].startswith('E')]
     expected = [int(s['line'][1:]) for s in spans]
     lines, cast = bind_trail(scene['game'], scene['conversation'], expected, report['cast'], trail, aliases)
@@ -339,6 +347,7 @@ def main():
     build.add_argument('--path', nargs='+', required=True)
     build.add_argument('--wait', type=float, default=0, help='synthetic wheel wait, seconds')
     build.add_argument('--calibrate', type=Path, help='one scene trail for opening geometry and silent auto timing')
+    build.add_argument('--baseline', action='store_true', help='require a cinema observer calibration')
     build.add_argument('--alias', nargs=2, action='append', default=[], metavar=('ROLE','TAG'))
     play = sub.add_parser('replay')
     play.add_argument('scene', type=Path)
@@ -363,6 +372,8 @@ def main():
         if len(aliases) != len(a.alias) or (aliases and not a.calibrate):
             parser.error('Supply unique aliases with --calibrate')
         scene = compile_scene(a.game, a.scene, a.poses, a.scans, a.path, a.wait, a.calibrate, aliases)
+        if a.baseline and (scene.get('calibration') or {}).get('mode') != 'cinema':
+            parser.error('--baseline requires --calibrate with a cinema observation')
         with a.out.open('x', encoding='utf8') as f:
             f.write(encode(scene))
         print(a.scene, round(scene['seconds'], 3), 's,', len(scene['events']), 'events,',
@@ -378,6 +389,8 @@ def main():
         print(len(rows), 'recorded requests,', sum(len(r['alternatives']) for r in reports), 'synthetic alternatives')
     else:
         scene = json.loads(a.scene.read_bytes())
+        if a.stage_once and (scene.get('calibration') or {}).get('mode') == 'cinema':
+            parser.error('MEVR stage-once cannot be applied to a cinema baseline')
         cast = json.loads(a.cast.read_bytes()) if a.cast else scene['initial']
         paths = json.loads(a.paths.read_bytes()) if a.paths else {'still': [[0,0,0]]}
         report = replay(scene, a.exe, paths, cast, a.hz, a.stage_once)

@@ -1,5 +1,47 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Offline director simulator
+## Observe original staging and first-person staging separately
+
+In a protected development session on LE2 or LE3, on foot before the
+interaction, select `mevr convo world off` then `mevr convo observe cinema`.
+For the second take, use a fresh session, `world on` and `observe world`.
+Use the same save, approach and replies. Stop with `mevr convo observe off`
+before restoring the world override. The observer never starts the scene,
+picks a reply or writes actor state. It records one conversation at tick
+entry, before the current frame's world correction. The host, fake headset
+and cinema renderer still run. Cinema measures original dialogue staging
+inside MEVR, without claiming a stock executable-only run.
+
+For natural A or trigger routes add `-Observe cinema` or `-Observe world`
+to a single `scene-reach.ps1` play with `-NoFallback -LineSeconds 0`.
+The driver can answer wheels. It omits in-dialogue stick tests and skips.
+An observed start is separate from normal coverage. Check the reply log
+and fixture receipt independently of the entry sequence.
+
+```powershell
+python -I tools/scene_observer.py $cinemaLog --out cinema.json
+python -I tools/scene_observer.py $worldLog --out world.json
+python -I tools/scene_observer.py $cinemaLog --world $worldLog --out pair.json
+```
+
+Use the archived mod logs. Keep them and all generated files private.
+One sample per 100 ms or entry change, up to 6000 samples. A window
+end is a prefix. Missing ends, lost frames, mode contamination and world
+captures without actual holds fail extraction. The trail view uses seconds
+relative to the final sample. Raw frames retain elapsed milliseconds,
+world pawn XYZ and head positions in rounded cm, yaw in degrees, component
+pelvis and head, actor IDs, dialogue roles, NPC look data and the game
+camera cache with UE rotator units. Missing bones are null. The camera
+cache is not the headset pose. Pairing compares matching entry occurrences
+by elapsed time within 100 ms, using unique actor tags and 3D pawn gaps.
+Report unequal tails and unmatched actors separately. A gap measures a
+difference, not a verdict on either staging.
+
+Use `compile --baseline --calibrate cinema.json` to require cinema provenance.
+Replay scoring rejects the calibration capture itself and mixed modes.
+Older v2 trails stay in a separate legacy group. The observer log reader
+supports all three games. The live recorder currently covers the sequels.
+
 
 The first implementation runs selected LE1, LE2 and LE3 dialogue routes
 from local package exports. Build `mevr-scene-predict` in build-trilogy.

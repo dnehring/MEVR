@@ -63,6 +63,7 @@ param(
     [string]$BuildDir = '',
     [double]$Seconds = 45,
     [switch]$Plan,
+    [ValidateSet('cinema','world')][string]$Observe,
     [switch]$NoFallback,
     [switch]$Learn,
     [string[]]$Open = @(),
@@ -87,6 +88,10 @@ $runner = Join-Path $tools 'le2-halcyon-run'
 . (Join-Path $runner 'lock-budget.ps1')
 . (Join-Path $tools 'common.ps1')   # Invoke-FileRetry
 $Scene =@($Scene | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($Observe -and ($Game -eq 'LE1' -or !$NoFallback -or $Learn -or $Scene.Count -ne 1 -or $Plays -ne 1 -or
+    $Setup.Count -or $StartAt -ge 0 -or $LineSeconds -ne 0 -or $Spawn -or $NearScene -or $EyeBurst)) {
+    throw '-Observe requires one sequel scene, -NoFallback -LineSeconds 0 and no setup, start, spawn or eye overrides'
+}
 if ($FixtureRecipe -and ($Game -ne 'LE2' -or $Learn -or $Scene.Count -ne 1 -or $Plays -ne 1)) {
     throw '-FixtureRecipe needs a single LE2 fixture route and one play'
 }
@@ -418,6 +423,7 @@ function Write-Result($r, [hashtable]$extra) {
     if ($script:PlayFrom) { $line.since = $script:PlayFrom }
     if ($r.start) { $line.plannedStart = "$($r.package).$($r.start)" }
     if ($script:Streamed) { $line.streamed = $true }   # its level streamed in by the runner (Stream-In), not by the player's walk
+    if ($Observe) { $line.observer = $Observe }
     if ($Setup.Count) { $line.setup = @($Setup) }
     if ($script:BodyBase) { $line.bodyBase = $script:BodyBase }
     # The commit the game played (tools/run-build.ps1's stamp in the tree), so a result says which fixes it had.
@@ -558,6 +564,7 @@ function Play-Route($r) {
     if ($r.presence) { Write-Host ("presence at the opening: {0}{1}" -f $r.presence, $(if ($r.nearScene) { ' (-NearScene: walked to the scene, the start fired there; not the player''s way in)' } else { '' })) }
     $cw = @{ Holder = $Holder; Game = $Game; Start = $startText; Stances = $true; Tag = $tag; Seconds = $Seconds; Before = [string[]]$before;
         Expect = ($r.name -split '\.')[-1]; Pitch = [double]$r.pitch; BeginWaitS = 10; Picks = $Picks; StartAt = $StartAt; LineSeconds = $LineSeconds }
+    if ($Observe) { $cw.Observe = $Observe; $cw.Stances = $false }
     if ($EyeBurst) { $cw.EyeBurst = $true }
     if ($FlowPlans) {
         $flowPlan = Join-Path $FlowPlans ("{0}.json" -f $r.key)
@@ -575,7 +582,7 @@ function Play-Route($r) {
         engage = $r.engage; engageHow = $r.engageHow; spawn = [bool]$spawned;
         attempts = @($reach.attempts | ForEach-Object { "$($_.start -replace '^fire:Engine\.SequenceOp:', 'fire:'): $(if ($_.began) { 'began ' + $_.conversation } else { 'nothing' })" }) }
     if ($reach.began -and $reach.rightScene) {
-        $extra.outcome = 'started'
+        $extra.outcome = if ($Observe) { 'observed-start' } else { 'started' }
         $extra.mode = $reach.mode
         $extra.world = [bool]$reach.world
         $extra.by = $(if ($reach.start -eq 'a') { 'A' } elseif ($reach.start -eq 'idle') { 'the trigger' } elseif ($reach.start -eq $fires[-1]) { 'the start fired' } else { 'the event fired' })

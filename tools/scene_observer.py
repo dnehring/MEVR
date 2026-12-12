@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: MIT
+"""Extract a single private observer recording or compare matched entry windows."""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import statistics
+
+
+def extract(text):
+    records = [m.groups() for line in text.splitlines()
+               if (m := re.search(r'director (observer|sample|end): (.*)$', line))]
+    if len(records) < 4 or records[0][0] != 'observer' or records[-1][0] != 'end':
+        raise ValueError('Need a complete observer log with multiple samples')
+    start = re.fullmatch(r'conversation 1 \((.+)\) begins: (cinema|world) (LE[123])', records[0][1])
+    if not start or any(k != 'sample' for k, _ in records[1:-1]):
+        raise ValueError('Expected one observation per log')
+    name, mode, game = start.groups()
+    count, reason = records[-1][1].split()
+    if reason not in ('exit', 'window') or int(count) != len(records)-2:
+        raise ValueError('Incomplete or invalid observation: '+reason)
+    frames = [json.loads(row) for _, row in records[1:-1]]
+    people, lines = {}, []
+    last = frames[-1]['ms']
+    for i, frame in enumerate(frames):
+        ms = frame['ms']
+        if frame['frame'] != i or (ms <= frames[i-1]['ms'] if i else ms != 0):
+            raise ValueError('Missing or unordered samples')
+        if mode == 'cinema' and (frame['held'] is not False or frame['source'] is not False):
+            raise ValueError('MEVR intervention in cinema recording')
+        t = (ms-last)/1000
+        entry = frame['entry']
+        if entry >= 0 and (not lines or entry != lines[-1]['entry']):
+            lines.append(dict(scene=1, entry=entry, t=t))
+        seen = set()
+        for actor in frame['people']:
+            key = actor['id']
+            person = people.setdefault(key, dict(scene=1, tag=actor['tag'], rows=[]))
+            if key < 0 or key in seen or person['tag'] != actor['tag']:
+                raise ValueError('Unstable actor identity')
+            seen.add(key)
+            person['rows'].append([t, *actor['at'], actor['yaw'], *(
+                actor['pelvis'] or [None]*3), *(actor['head'] or [None]*3), entry])
+    if not lines or not people or (mode == 'world' and not any(f['held'] for f in frames)):
+        raise ValueError('Missing dialogue, people or actual world placement')
+    return dict(kind='mevr-scene-trail', version=2, game=game, ended=1,
+                scenes=[dict(scene=1, conversation=name)], lines=lines, people=list(people.values()),
+                columns='t x y z yaw pelvisX pelvisY pelvisZ headX headY headZ entry'.split(),
+                observation=dict(mode=mode, end=reason, frames=frames,
+                                 maxGapMs=max(b['ms']-a['ms'] for a,b in zip(frames,frames[1:])),
+                                 digest=hashlib.sha256(json.dumps(records).encode()).hexdigest()))
+
+
+def windows(trail):
+    spans = []
+    for frame in trail['observation']['frames']:
+        if frame['entry'] < 0:
+            continue
+        if not spans or spans[-1][0]['entry'] != frame['entry']:
+            spans.append([])
+        spans[-1].append(frame)
+    return spans
+
+
+def actors(span):
+    result = {}
+    ids = {}
+    for frame in span:
+        for actor in frame['people']:
+            tag = actor['tag'].casefold()
+            if not tag or tag == 'none':
+                continue
+            if ids.setdefault(tag, actor['id']) != actor['id']:
+                raise ValueError('Ambiguous tag '+tag)
+            result.setdefault(tag, []).append((frame['ms']-span[0]['ms'], actor['at']))
+    return result
+
+
+def pair(cinema, world):
+    if (cinema['game'], cinema['scenes']) != (world['game'], world['scenes']) or [
+            x['observation']['mode'] for x in (cinema, world)] != ['cinema', 'world']:
+        raise ValueError('Expected cinema and world for the same scene')
+    left, right = windows(cinema), windows(world)
+    checks = []
+    for a,b in zip(left,right):
+        if a[0]['entry'] != b[0]['entry']:
+            raise ValueError('Divergent dialogue routes')
+        row = dict(entry=a[0]['entry'], onsetDeltaMs=b[0]['ms']-a[0]['ms'],
+                   heldFrames=sum(f['held'] for f in b), actors={})
+        x,y = actors(a),actors(b)
+        row['unmatched'] = sorted(x.keys() ^ y.keys())
+        for tag in sorted(x.keys() & y.keys()):
+            # One-to-one nearest samples within one nominal tick, never across entries.
+            matches = []
+            j = 0
+            for t, point in x[tag]:
+                if j == len(y[tag]):
+                    break
+                while j+1 < len(y[tag]) and abs(y[tag][j+1][0]-t) < abs(y[tag][j][0]-t):
+                    j += 1
+                if abs(y[tag][j][0]-t) <= 100:
+                    matches.append((point, y[tag][j][1]))
+                    j += 1
+            if matches:
+                gaps = [math.dist(p,q) for p,q in matches]
+                row['actors'][tag] = dict(samples=len(gaps), medianCm=round(statistics.median(gaps),2),
+                    maxCm=round(max(gaps),2), cinemaStart=matches[0][0], worldStart=matches[0][1],
+                    cinemaEnd=matches[-1][0], worldEnd=matches[-1][1])
+        checks.append(row)
+    if not any(c['heldFrames'] and c['actors'] for c in checks):
+        raise ValueError('No shared held window')
+    return dict(game=cinema['game'], scene=cinema['scenes'][0]['conversation'], entries=checks,
+                unmatchedTail=[len(left)-len(checks),len(right)-len(checks)],
+                sources=[{k:v for k,v in t['observation'].items() if k != 'frames'} for t in (cinema,world)])
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('log', type=Path)
+    parser.add_argument('--world', type=Path, help='compare this world log against the first cinema log')
+    parser.add_argument('--out', required=True, type=Path)
+    args = parser.parse_args()
+    result = extract(args.log.read_text(encoding='utf-8-sig', errors='replace'))
+    if args.world:
+        result = pair(result, extract(args.world.read_text(encoding='utf-8-sig', errors='replace')))
+    payload = json.dumps(result, allow_nan=False, indent=2)
+    with args.out.open('x', encoding='utf8') as out:
+        out.write(payload)

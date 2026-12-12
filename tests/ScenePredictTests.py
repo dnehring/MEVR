@@ -395,6 +395,37 @@ def test_director(exe):
     spec = importlib.util.spec_from_file_location('sim', os.path.join(HERE, '..', 'tools', 'scene_sim.py'))
     sim = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sim)
+    import scene_observer as observer
+
+    def recording(mode, game='LE2'):
+        world = mode == 'world'
+        lines = [f'director observer: conversation 1 (BioConversation test) begins: {mode} {game}']
+        for i in range(4):
+            actor = dict(tag='cast', id=1, at=[17 + 3*world, 15 + 4*world, 0], yaw=0, pelvis=None, head=None)
+            lines.append('director sample: '+json.dumps(dict(frame=i, ms=i*100, entry=i//2, held=world,
+                                                            source=world, people=[actor])))
+        return '\n'.join(lines+['director end: 4 window'])
+
+    for game in ('LE1', 'LE2', 'LE3'):
+        cinema = observer.extract(recording('cinema', game))
+        world = observer.extract(recording('world', game))
+        delta = observer.pair(cinema, world)
+        check(delta['entries'][1]['actors']['cast']['medianCm'] == 5 and
+              cinema['people'][0]['rows'][0][7] is None, 'observer distance and absent bones')
+    raw = recording('cinema')
+    for bad in (raw+raw, raw.replace('window','lost'), raw.replace('4 window','5 window'),
+                raw.replace('"source": false','"source": true'), raw.replace('"held": false','"held": true'),
+                raw.replace('"ms": 100','"ms": 0'), raw.replace('cinema','world')):
+        try:
+            observer.extract(bad)
+            check(False, 'invalid capture accepted')
+        except ValueError:
+            pass
+    try:
+        observer.pair(observer.extract(raw), world)
+        check(False, 'cross-game observation accepted')
+    except ValueError:
+        pass
     program = Path(exe)
     mark = dict(distanceCm=2300, riseCm=0, floor=False, sight=False, guarded=False, people=1,
                 local=True, recentBlack=False)
@@ -456,6 +487,16 @@ def test_director(exe):
         result = sim.replay(aligned, program, motion, aligned['initial'], 30)
         measured = sim.compare(result, trail, {'owner':'cast'})
         check(measured[1]['driftS'] == 0 and measured[0]['actors']['owner']['medianXYCm'] == 0, 'trail clock')
+        observation = observer.extract(raw)
+        source.write_text(json.dumps(observation))
+        base = sim.compile_scene('LE2','test',path,[path],['E0','R0','E1'],0,source,{'owner':'cast'})
+        check(base['calibration']['mode'] == 'cinema', 'cinema provenance')
+        for invalid in (observation, trail, observer.extract(recording('world'))):
+            try:
+                sim.compare(dict(result, scene=base), invalid, {'owner':'cast'})
+                check(False, 'reuse or mixed mode validation')
+            except ValueError:
+                pass
         trail['lines'] *= 2
         try:
             sim.compare(result, trail, {'owner':'cast'})

@@ -4021,6 +4021,10 @@ std::string PeopleShown(ue3::Object* conversation, ue3::Object* pawn, int* hidde
     return people.empty() ? std::string("none but Shepard") : people;
 }
 
+#ifdef MEVR_MOD_DLL
+#include "SequelObserver.inc"
+#endif
+
 void Tick(conversation_world::Link const& link) {
     // A tick that holds no view in the world says so to the host's floor lock (StepHeldHeight says the word when one is held).
     struct HeldWordEnd {
@@ -4042,6 +4046,9 @@ void Tick(conversation_world::Link const& link) {
     engine::conversation_hooks::SetMoveTrackProvider(WorldWanted() && gSourceOn ? &OnMoveTrack : nullptr);
     auto const mode = controller != nullptr ? player::GameMode(controller) : std::nullopt;
     bool const conversationMode = mode && engine::adapter::IsConversationMode(*mode);
+#ifdef MEVR_MOD_DLL
+    if (gObserver.armed) ObserveDirector(controller, conversationMode);
+#endif
     if (world_drawn::Now(1500)) {
         if (gDrawnSinceMs == 0) gDrawnSinceMs = GetTickCount64();
     } else {
@@ -5065,6 +5072,21 @@ std::string Console(std::string_view args) {
                                                                                            : "live (the floor lock's on foot, every frame)");
     }
 #ifdef MEVR_MOD_DLL
+    if (a == "observe off") {
+        EndObservation("window");
+        return "observer off";
+    }
+    if (a == "observe cinema" || a == "observe world") {
+        auto* const pc = player::Controller();
+        bool const world = a == "observe world";
+        if (gObserver.armed || !pc || player::GameMode(pc).value_or(-1) != 0 || !player::Pawn(pc) ||
+            gC.on || gM.on || WorldWanted() != world || gCutProbe != CutProbe::Off)
+            return "observer refused: set matching world mode on foot with probes off";
+        gObserver = {};
+        gObserver.world = world;
+        gObserver.armed = true;
+        return "observer armed";
+    }
     if (a == "cutprobe trace" || a == "cutprobe resume" || a == "cutprobe placement" || a == "cutprobe off") {
         gCutProbe = a == "cutprobe placement" ? CutProbe::Placement : a == "cutprobe resume" ? CutProbe::Resume :
             a == "cutprobe trace" ? CutProbe::Trace : CutProbe::Off;
