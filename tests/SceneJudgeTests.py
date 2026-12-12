@@ -60,6 +60,56 @@ class SceneJudgeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 j.validate(rows, beats)
 
+    def test_sustained_window_and_recovery(self):
+        b = j.extract([record(t) for t in (0, 1, 3, 6, 7)])[0]
+        for sample in b['samples'][1:4]:
+            sample[4] = 75
+        self.assertEqual(j.decide(b), dict(label='diverted', reason='sustained_offset', first=1, last=3))
+        b['samples'][3][0] = 5.99
+        self.assertEqual(j.local(b), 'aligned')
+        b['samples'][3][0] = 6.01
+        self.assertEqual(j.decide(b)['reason'], 'discontinuous')
+        b['samples'][3][0] = 6
+        b['samples'][1][5] = 9
+        self.assertEqual(j.decide(b)['reason'], 'target_change')
+
+    def test_replay_and_tampering(self):
+        beats, _ = j.controls()
+        with tempfile.TemporaryDirectory() as d:
+            empty = j.write_decisions(Path(d), [])
+            self.assertEqual(json.loads(empty.read_text())['status'], 'insufficient_evidence')
+            first = j.write_decisions(Path(d), beats)
+            self.assertEqual(first, j.write_decisions(Path(d), json.loads(json.dumps(beats))))
+            first.write_text('corrupt')
+            with self.assertRaises(ValueError):
+                j.write_decisions(Path(d), beats)
+
+    def test_votes_cannot_change_decision(self):
+        beats = j.extract([record(1)])
+        offline = j.summarize(beats, [{}])[0]
+        challenged = j.summarize(beats, [{'judge': dict(label='protect')}])[0]
+        self.assertEqual(challenged['decision'], offline['decision'])
+        self.assertEqual(challenged['advisory'], 'review')
+
+    def test_effort_and_budget(self):
+        beats, _ = j.controls()
+        normal = json.loads(j.payload('gpt-6-luna', beats))
+        high = json.loads(j.payload('gpt-6-luna', beats, 'high'))
+        self.assertEqual(high['input'], normal['input'])
+        self.assertEqual(high['reasoning'], {'effort': 'high'})
+        with tempfile.TemporaryDirectory() as d, patch.object(j, 'request') as send:
+            with self.assertRaises(SystemExit):
+                j.evaluate(beats, 'gpt-6-luna', Path(d), .003, 'high')
+            send.assert_not_called()
+
+    def test_offline_file_survives_failed_judge(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(j, 'request', side_effect=SystemExit), \
+                patch.object(j.sys, 'argv', ['judge', '--out', d, '--model', 'gpt-6-luna', '--budget-usd', '.01']):
+            with self.assertRaises(SystemExit):
+                j.main()
+            result = json.loads(next(Path(d).glob('*.decisions.json')).read_text())
+            self.assertEqual(len(result['timeline']), 8)
+
     def test_offline_budget_and_cache(self):
         b = j.extract([record(1)])
         fake = dict(rows=[dict(id=0, first=0, last=0, label='aligned', reason='face_tracks')],

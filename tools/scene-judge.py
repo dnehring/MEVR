@@ -95,22 +95,80 @@ def extract(records):
     return beats
 
 
-def local(b):
-    """Conservative baseline. No score here overrides the runtime or existing judge."""
+POLICY = dict(version='attention-1', faceDeg=audit.FACE_OFF_DEG,
+              durationS=audit.AVERSION_S, maxGapS=3, rangeM=audit.FACE_REACH_UNITS / 100)
+
+
+def decide(b):
+    """Fixed decision tree. Never consume a model vote or mutate the observations."""
     rows = b['samples']
+
+    def result(label, reason, first=0, last=None):
+        return dict(label=label, reason=reason, first=first if rows else None,
+                    last=(len(rows)-1 if last is None else last) if rows else None)
+
+    if not rows:
+        return result('unknown', 'empty')
     if b['peer'] < 0 or b['actor'] <= 0 or b['actor'] == b['peer']:
-        return 'unknown'
-    if any(s[5] == b['actor'] for s in rows):
-        return 'unknown'
-    if b['peer'] > 0 or all(s[6] or s[5] > 0 for s in rows):
-        return 'protect'
-    if any(s[4] is None or s[5] != 0 or s[6] or math.hypot(*s[1:3]) > 30 for s in rows):
-        return 'unknown'
-    if rows[-1][4] <= audit.FACE_OFF_DEG:
-        return 'aligned'
-    if rows[-1][0] >= audit.AVERSION_S and all(s[4] > audit.FACE_OFF_DEG for s in rows):
-        return 'diverted'
-    return 'unknown'
+        return result('unknown', 'ambiguous_role')
+    for i, s in enumerate(rows):
+        if (not all(isinstance(x, (float, int)) and math.isfinite(x) for x in s[:4])
+                or (i and not 0 <= s[0] - rows[i-1][0] <= POLICY['maxGapS'])):
+            return result('unknown', 'discontinuous', max(i-1, 0), i)
+        if s[5] == b['actor']:
+            return result('unknown', 'self_target', i, i)
+    if b['peer'] > 0:
+        return result('protect', 'other_participant')
+    if all(s[6] or (s[5] is not None and s[5] > 0) for s in rows):
+        return result('protect', 'other_focus')
+    for i, s in enumerate(rows):
+        if s[5] is None or s[5] < 0:
+            return result('unknown', 'missing_target', i, i)
+        if s[5] != 0 or s[6]:
+            return result('unknown', 'target_change')
+        if s[4] is None or not 0 <= s[4] <= 180:
+            return result('unknown', 'missing_face', i, i)
+        if math.hypot(*s[1:3]) > POLICY['rangeM']:
+            return result('unknown', 'remote', i, i)
+    # Preserve a sustained miss even if the actor later re-establishes contact.
+    onset = None
+    for i, s in enumerate(rows):
+        if s[4] <= POLICY['faceDeg']:
+            onset = None
+        elif onset is None:
+            onset = i
+        elif s[0] - rows[onset][0] >= POLICY['durationS']:
+            return result('diverted', 'sustained_offset', onset, i)
+    if onset is None:
+        return result('aligned', 'contact_at_end')
+    return result('unknown', 'short_offset', onset)
+
+
+def local(b):
+    return decide(b)['label']
+
+
+def write_decisions(folder, beats):
+    """Persist the authoritative evaluation before any optional network request."""
+    raw = json.dumps(beats, sort_keys=True, allow_nan=False).encode()
+    data = dict(policy=POLICY, evidenceSHA256=hashlib.sha256(raw).hexdigest(),
+                status='measured' if beats else 'insufficient_evidence',
+                timeline=[dict(beat=i, start=b['start'], actor=b['actor'], **decide(b))
+                          for i, b in enumerate(beats)])
+    return save_snapshot(folder, data, 'decisions')
+
+
+def save_snapshot(folder, data, kind):
+    encoded = json.dumps(data, sort_keys=True, indent=2, allow_nan=False).encode()
+    digest = hashlib.sha256(encoded).hexdigest()
+    path = folder / (digest + '.' + kind + '.json')
+    if path.exists():
+        if path.read_bytes() != encoded:
+            raise ValueError('Decision file integrity mismatch')
+    else:
+        with path.open('xb') as f:
+            f.write(encoded)
+    return path
 
 
 def controls():
@@ -130,8 +188,9 @@ def controls():
     return list(zip(*cases))
 
 
-def payload(model, beats):
-    body = dict(model=model, store=False, reasoning={'effort': 'none'}, max_output_tokens=640,
+def payload(model, beats, effort='none'):
+    body = dict(model=model, store=False, reasoning={'effort': effort},
+                max_output_tokens=640 if effort == 'none' else 8192,
                 instructions=PROMPT, input=json.dumps([dict(b, id=i) for i, b in enumerate(beats)],
                                                        separators=(',', ':'), allow_nan=False),
                 text={'format': dict(type='json_schema', name='attention', strict=True, schema=SCHEMA)})
@@ -170,7 +229,8 @@ def reconcile(beat, votes):
 
 def summarize(beats, votes):
     return [dict(beat=i, start=b['start'], end=round(b['start']+b['samples'][-1][0], 2),
-                 local=local(b), votes=votes[i], decision=reconcile(b, list(votes[i].values())))
+                 local=local(b), votes=votes[i], decision=local(b),
+                 advisory=reconcile(b, list(votes[i].values())))
             for i, b in enumerate(beats)]
 
 
@@ -204,11 +264,12 @@ def request(body):
                 for c in m['content'] if c['type'] == 'output_text')
     usage = result['usage']
     return dict(rows=json.loads(text)['beats'], model=result['model'],
+                reasoningTokens=(usage.get('output_tokens_details') or {}).get('reasoning_tokens'),
                 input=usage['input_tokens'], output=usage['output_tokens'])
 
 
-def evaluate(beats, model, cache, budget):
-    body = payload(model, beats)
+def evaluate(beats, model, cache, budget, effort='none'):
+    body = payload(model, beats, effort)
     digest = hashlib.sha256(body).hexdigest()
     path = cache / (digest + '.json')
     if path.exists():
@@ -216,7 +277,7 @@ def evaluate(beats, model, cache, budget):
         validate(result['rows'], beats)
         return result, 0
     price, out = PRICES[model]
-    reserve = ((len(body)+1024)*price*1.25 + 640*out)/1e6
+    reserve = ((len(body)+1024)*price*1.25 + json.loads(body)['max_output_tokens']*out)/1e6
     if reserve > budget or len(body) > 32000:
         raise SystemExit('Request exceeds remaining budget or size limit')
     result = request(body)
@@ -229,7 +290,7 @@ def evaluate(beats, model, cache, budget):
     return result, cost
 
 
-def inventory(folder, since):
+def inventory(folder, since, out=None):
     latest = defaultdict(dict)
     records = []
     for f in sorted(folder.glob('*.json')):
@@ -238,11 +299,18 @@ def inventory(folder, since):
     for play in sorted(audit.group(records).values(), key=lambda g: g[0]['_file']):
         if play[-1].get('player', {}).get('eyes'):
             latest[play[0].get('game', 'LE1')][audit.scene_key(play)] = play
-    result = {}
+    result, manifest = {}, {}
+    if out:
+        out.mkdir(parents=True, exist_ok=True)
     for game, scenes in latest.items():
         beats = [extract(play) for play in scenes.values()]
+        if out:
+            manifest[game] = {play[0]['_file']: write_decisions(out, bs).name
+                              for play, bs in zip(scenes.values(), beats)}
         result[game] = dict(scenes=len(scenes), measurable=sum(map(bool, beats)),
                             decisions=Counter(local(b) for bs in beats for b in bs))
+    if out:
+        result['manifest'] = save_snapshot(out, dict(since=since, plays=manifest), 'manifest').name
     return result
 
 
@@ -254,13 +322,14 @@ def main():
     parser.add_argument('--play', type=int, default=-1, help='Chronological index, default latest')
     parser.add_argument('--out', type=Path)
     parser.add_argument('--model', action='append', choices=list(PRICES), default=[])
+    parser.add_argument('--effort', choices=['none', 'high'], default='none')
     parser.add_argument('--cascade', action='store_true', help='Luna first, Terra on flagged beats and disagreements')
     parser.add_argument('--budget-usd', type=float, default=0)
     args = parser.parse_args()
     if args.inventory_since:
         if args.model or args.cascade or args.scene:
             parser.error('Inventory is a separate offline operation')
-        print(json.dumps(inventory(args.stances, args.inventory_since), indent=2))
+        print(json.dumps(inventory(args.stances, args.inventory_since, args.out), indent=2))
         return
     if not args.out:
         parser.error('Supply a private --out directory')
@@ -284,16 +353,19 @@ def main():
         beats, expected = extract(play), None
         print(source, len(play), 'records,', len(beats), 'beats')
         if not beats:
-            parser.error('No measurable beats')
+            print('Insufficient evidence. No model calls.')
     else:
         source = 'controls'
         beats, expected = controls()
     baseline = [local(b) for b in beats]
-    report = dict(source=source, beats=beats, expected=expected, local=baseline, models={})
+    args.out.mkdir(parents=True, exist_ok=True)
+    decisions = write_decisions(args.out, beats)
+    print('deterministic evaluation', decisions)
+    report = dict(source=source, beats=beats, expected=expected, local=baseline,
+                  decisions=decisions.name, effort=args.effort, models={})
     print('local', baseline)
     if expected:
         print('expected', expected)
-    args.out.mkdir(parents=True, exist_ok=True)
     cache = args.out/'cache'
     cache.mkdir(exist_ok=True)
     spent = 0
@@ -302,13 +374,13 @@ def main():
         indices = list(range(len(beats)))
         if args.cascade and model == 'gpt-6.1-terra':
             indices = [r['beat'] for r in summarize(beats, votes)
-                       if r['decision'] == 'diverted' or
-                       (r['decision'] == 'review' and
+                       if r['advisory'] == 'diverted' or
+                       (r['advisory'] == 'review' and
                         (r['local'] != 'unknown' or r['votes']['gpt-6-luna']['label'] != 'unknown'))]
         results = []
         for offset in range(0, len(indices), 8):
             batch = indices[offset:offset+8]
-            result, cost = evaluate([beats[i] for i in batch], model, cache, args.budget_usd-spent)
+            result, cost = evaluate([beats[i] for i in batch], model, cache, args.budget_usd-spent, args.effort)
             spent += cost
             result['indices'] = batch
             results.append(result)
@@ -322,8 +394,10 @@ def main():
     report['newCostUpperEstimateUSD'] = spent
     report['timeline'] = summarize(beats, votes)
     if report['models']:
-        print('review beats', [r['beat'] for r in report['timeline'] if r['decision'] == 'review'])
+        print('review beats', [r['beat'] for r in report['timeline'] if r['advisory'] == 'review'])
     mode = 'cascade' if args.cascade else '+'.join(report['models']) or 'local'
+    if args.effort != 'none':
+        mode += '.' + args.effort
     stem = source+'.'+mode
     path = args.out/(stem+'.report.json')
     version = 1

@@ -42,11 +42,18 @@ No automatic retries. A failure after submission can incur charges.
 [Standard API rates](https://developers.openai.com/api/docs/pricing/) used here
 are $0.10/$0.50 for Luna and $1/$5 for Terra per million input/output tokens.
 The local guard reserves the serialized request byte count plus 1,024 tokens
-at 1.25 times input price and 640 output tokens per batch. It accounts for
+at 1.25 times input price and 640 output tokens per batch (8,192 including
+reasoning tokens for high effort). It accounts for
 completed requests using reported token counts with the input premium.
 This is an estimate, not a provider billing limit. Check rates before scaling.
 
 ## Read the report
+
+The versioned local decision tree is authoritative for this offline evaluation.
+It runs before the network step. The report's `decision` is deterministic and
+`advisory` records the model cross-check. Older pilot reports used `decision`
+for the cross-check and `local` for the rule result. An API error can interrupt
+the advisory report. The local decisions file survives.
 
 Each beat covers a stable speaker/listener pair and entry, split at unusable
 records, gaps over three seconds, clock reversal or 16 samples. The index is
@@ -95,3 +102,46 @@ including reruns. No game launch or headset review was part of this pilot.
 Next, repeat with different batch order, hold out entire scene families and
 compare with human labels. Keep uncertain cases separate. Add camera, gesture
 and stage-event timing before judging authored intent or ranking adaptations.
+
+## Deterministic replay and high reasoning
+
+The `attention-1` tree checks roles, observation gaps, other targets, missing
+measurements and distance before measuring face alignment. It records the first
+uninterrupted offset above 35 degrees lasting at least five seconds, even if
+contact resumes later. A target switch makes that beat uncertain. A long gap
+breaks the measurement. Each decision includes a reason and zero-based sample
+range. Unknown is a valid result. It never counts as a pass.
+
+```powershell
+python -I tools/scene-judge.py --inventory-since 2026-11-28 --out scratch/tree-a
+python -I tools/scene-judge.py --inventory-since 2026-11-28 --out scratch/tree-b
+python -I tools/scene-judge.py --out scratch/high-a --model gpt-6-luna --effort high --budget-usd 0.015
+```
+
+The first two commands are offline. Compare the manifest filenames. Each hashes
+the mapping from the first record of each selected play to a decision file whose
+hash includes policy, input digest and results. Identical normalized evidence and
+policy give reproducible decisions. Keep the original evidence for replay. The
+latest-play selection can change with new captures. On December 12 both passes
+matched across 72 selected scenes, 266 beats in 45 scenes and explicit insufficient
+evidence in 27. Of the 266, 163 were unknown.
+
+The third command is the paid control run. Add `--scene` for a recording. Use
+separate directories for independent calls. The following compares the exact
+same input batches with the original Luna cache. Controls are scored against
+expected labels. Other rows measure agreement with the local tree only.
+
+| Case | Beats | None | High A | High B | High labels changed |
+|---|---:|---:|---:|---:|---:|
+| Controls | 8 | 7 | 8 | 8 | 0 |
+| Miranda introduction | 15 | 11 | 13 | 12 | 1 |
+| Tower contact | 10 | 9 | 6 | 8 | 2 |
+| Wilson introduction | 5 | 4 | 5 | 5 | 0 |
+| Opening elevator | 16 | 15 | 14 | 14 | 0 |
+
+The 16 fresh calls used 13,980 reasoning tokens and cost an estimated $0.0101.
+Miranda beat 0 changed between unknown and protect. Tower beats 1 and 9 changed
+between aligned and unknown. The remaining 43 recorded labels agreed across
+both high runs. This comparison measures repeatability, not human-rated quality.
+Keep the high-effort option for review. A fitted classifier would need independent
+labels, with scene families held out for validation.
