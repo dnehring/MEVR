@@ -4,7 +4,7 @@ title: First-person dialogue - open issues
 description: Everything known to be wrong, unverified or undecided in first-person conversations on 2026-12-01 - the owner's reports, the lanes' follow-ups, what was never seen in the game - each with its evidence and the check that would close it. Updated in every landing that moves one.
 tags: [conversations, first-person, status, open-issues]
 status: living
-timestamp: 2026-12-01T18:30:00Z
+timestamp: 2026-12-11T23:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-12-01T18:30:00Z }
 ---
 
@@ -140,6 +140,28 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     2026-12-03, none on 2026-12-04). A "where the player stands" class stays in the older records: speakers who cannot turn (seated:
     Thane at the bar, the Illusive Man; stunt actors: Avina at 141 degrees) with the player behind them. Not changed: whether such a
     speaker should turn (a swivel, a stunt actor's facing) or the player engage in front of them is the owner's call.
+
+# Owed from the block of 2026-12-06 to 12-11 (gathered 2026-12-11)
+
+The second block's work and the owner's reports since, as one list (research/121 sections 6-8 hold the block's evidence).
+
+| item | state | the check that closes it |
+|---|---|---|
+| The Normandy debriefing's arcs (Miranda, Jacob, report of 2026-12-10) | fixed by rule (`0a298a31`, a held body turns where it stands); checked offline only: the owner's trail replayed by `tools/scene-trail-replay.py`, 1281 and 1201 cm as played, 0 cm after | the owner's next play of a scene that holds people far away, then `scene-trail-replay.py latest` reads "held"; or the debriefing replayed once a save can start it in first person (next row) |
+| A save before the debriefing | `normandy-before-debrief-cic.pcsav` (a beta fixture, slot 998; arrival `normandy-debrief`) starts the debriefing on load, but on the 3D screen (a conversation already running at load is not taken into first person) and its shot stalled 3 min | the owner's choice: a console verb that sets plot values, then the debriefing started on foot; or first person taking over a conversation running at load |
+| Miranda and Jacob under the floor in the debriefing (owner, 2026-12-10) | not explained: their pawns 1.9 m below Shepard's place, the drawn pelvis 6.4 m off the pawn; stage once put them on marks 9-10 m away out of sight at 9.1 s, the root locks (641 and 608 cm) came at or before it | offline from the trail and the log: whether the trail's pelvis is the drawn one, and which of stage once and the root lock moved them below the deck |
+| The director's placement kept (`56b1c7de`, lent squadmates, Wilson) | checked in 2 plays; not confirmed by the owner; Wilson's later re-staging onto the door's node is still dropped (he stands 1.5 m from Miranda); his pose-jump at the shot unexplained (item 11) | the owner's headset; a snapshot pair at the shot |
+| Far squadmates walk in while talking (`5b7dd64b`, `925d7867`, off) | its A/B was stopped by the owner before it ran (Jacob's intro, Miranda's meeting, Tali's intro; off, on, range 3) | the A/B, then the headset line (notes/headset-checklist.md, 2026-12-06) |
+| The hide hold (`febd68c7`, key off) | built, never reached in a run; for a person the script hides in the player's sight (`omghub_greeter_c` 1 of 1, `procer_vixen_shuttle` 1 of 17, `profre_tali_intro` 2 of 74) | one run of those scenes with the key on: no `vanished-in-view` |
+| Veetor at Freedom's Progress (`7e5929da`, `98aefbd6`, `8c56b8fe`, `d9e9120c`) | walk-in refused past the guarded trigger, walls hide people, the footage a screen in the room, the legs walk; the footage moment was not reached in the check | the owner's headset; report 2026-12-06-003901-LE2's hand and body jitter while walking is not investigated |
+| The circle's walk keeps the eyes' clearance (`85cedcf9`) | unit-tested, not exercised in the game | a sweep play with a circle walk past the player |
+| ME3's prologue (`proear_elevator_v`, `proear_trial_m`, `proear_walk2trial_m`) | unplayable: stunt actors in sight not drawn, Shepard's body off the eyes in the elevator's walk-in, a look at his body at the hearing's end; every ME3 player's first scenes | ours; reached through the caught load (research/121 section 4) |
+| One-scene faults | `twrhub_main_contact_d` head 100 deg off its look (item 12b); `nor10_oculon_approach` (item 12a); `omghub_shisk_d` too-close 1 play; `sta30_girard` pose-jump 1 play | each needs reach, then an eye sheet |
+| ME1's lighting | ME1's people report no light environment the mod reads (2 runs, 0 readings) | an in-game probe listing a person's components' classes |
+| `worldSquadOwnerClear` (`01e66312`, off) | moot since `4d69d1a7` (the hideout's case was the origin-parked pawn) | drop it, or the owner's yes |
+| Reach at scale | ME2 581 and ME3 757 conversation scenes against about 30 and 15 judged; the reach chain (`scene-reach.py` routes, the scene ledger, the cutscene census) was lost in the 2026-12-05 drive cleanup | rebuild it; ME2's save tool (`tools/le2-save.py write`, `0d24e93c`) now writes plot and place for a scene's start |
+| The decision pack (2026-12-06, research/119 "For the owner") | waiting: the provisional body base, the moment-end pop-in (a, b or c), the vantage (A to D), the levers `worldWatch` (ME3 546, ME2 166, ME1 58 cutscenes) and `worldNoPlace = presence` (265 scenes, 121 of them conversations) | the owner's answers |
+| People who can't turn (`face-off-you`: Wilson, Avina, Thane, Samara, Benezia) | the owner's rule: the speaker turns, or the player engages in front | the owner's answer |
 
 # Never seen in the headset
 
