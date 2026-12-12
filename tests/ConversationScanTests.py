@@ -38,7 +38,7 @@ def main():
         checked.append(label)
 
     result = run(['--self-test', '--game', 'LE2'])
-    check('18 synthetic inspection checks passed' in result.stdout, 'synthetic property invariants')
+    check('21 synthetic inspection checks passed' in result.stdout, 'synthetic property invariants')
     for options in (['--game'], ['--game', 'LE4'], ['--game', 'LE1', '--game', 'LE2']):
         run(['unused', 'unused', *options], expected=2)
     for mode in ('--wheels', '--vo-extract', '--references'):

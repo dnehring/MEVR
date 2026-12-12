@@ -5,6 +5,15 @@ This tool reads installed packages with LegendaryExplorerCore and writes private
 
 LE1 remains the default. Explicit `--game LE2` enables bounded LE2 package inspection, checks each opened package's game identity, and adds LE2 conversation/interrupt information. It requires a **new output file outside the input package directory**, preventing ordinary accidental overwrite of package files or previous evidence. Keep outputs in a private directory without links into the installation. Failure or no results in LE2 scan/class/sequence modes returns a nonzero status; partial output after an error is not a complete catalog.
 
+## Start prerequisites
+
+Plain scans expose `noGestures` on starts with that flag set. A
+`SeqCond_CompareBool` step in `via.chain` carries `storyBool` only when
+the Bool link has exactly one reference to a directly indexed
+`BioSeqVar_StoryManagerBool`. Missing fields leave the source unresolved.
+See [scene preflight](../../docs/scene-reach-preflight.md) for the
+ordered entry checks and hypothetical flag inputs.
+
 ## Speaker indices
 
 The conversation, pose, hands and wheel readers share `Scan.SpeakerTags`. ME3 uses

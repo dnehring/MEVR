@@ -111,6 +111,40 @@ check(diag['startInput'] == 1 and diag['plotChecks'] == [door['via']['chain'][0]
 check(not reach.prerequisites(actor)['plotChecks'], 'never join sibling branch gates')
 check(reach.prerequisites(dict(actor, path='Other'))['startInput'] is None, 'do not infer a slot from an incomplete chain')
 
+flagged = dict(actor, noGestures=True, via=dict(actor['via'], chain=[
+    dict(actor['via']['chain'][0], storyBool=0), actor['via']['chain'][1]]))
+diag = reach.prerequisites(flagged, {0: 0})
+check(diag['noGestures'] and diag['assumptionConflicts'] == [0], 'direct bool branch contradicts hypothetical input')
+check(not reach.prerequisites(flagged, {0: 1})['assumptionConflicts'], 'matching input agrees')
+check(not reach.prerequisites(door, {0: 1})['assumptionConflicts'], 'state check index is not a direct story bool')
+check(not reach.prerequisites(actor, {0: 0})['assumptionConflicts'], 'old scan missing bool source stays unresolved')
+gates = dict(starting=[1, 0, 2, 3], nodes=[
+    dict(conditional=4, fireConditional=False, conditionalParam=0, replies=[1]),
+    dict(conditional=7, fireConditional=False, conditionalParam=1, replies=[2, 3]),
+    dict(conditional=-1, ambient=True, replies=[]), dict(conditional=-1)])
+
+
+def possible(flags):
+    return [e['entry'] for e in reach.entry_scenarios(gates, flags) if e['possibleFirst']]
+
+
+check(possible({}) == [1, 0, 2], 'unknown gates are possible until first unconditional start')
+check(possible({7: 1, 4: 0}) == [1], 'authored list order beats numeric index')
+check(possible({7: 0, 4: 0}) == [0], 'bool false condition passes')
+check(possible({7: 0, 4: 1}) == [2], 'ambient fallback after both gates fail')
+for args in [[], ['1=2'], ['1=0', '1=1'], ['1=0', '--assume-bool', '1=1']]:
+    try:
+        reach.preflight_cmd(['--game', 'LE2', '--scene', 'test', '--assume-bool'] + args)
+    except SystemExit as e:
+        check('assum' in str(e), 'bad gate inputs rejected before scanning')
+    else:
+        check(False, 'rejected bad gate inputs')
+unknown = dict(starting=[-1, 0, 1], nodes=[dict(conditional=7, fireConditional=True, conditionalParam=1),
+                                          dict(conditional=-1)])
+cases = reach.entry_scenarios(unknown, {7: 0})
+check([e['passes'] for e in cases] == [None, None, True] and all(e['possibleFirst'] for e in cases),
+      'bad index and conditional function cannot be resolved by boolean assumptions')
+
 # 5. The arrival: visible in a save, then a ride a run saw, then the map's own load before a save that only stands on the map.
 saves = [{'id': 'save:a', 'save': 'a', 'map': 'test', 'location': [0, 0, 0], 'visible': ['biod_test_200'], 'loaded': [], 'learned': True},
          {'id': 'ride-1', 'save': 'b', 'route': ['mevr convo pick 1'], 'map': 'test', 'location': [0, 0, 0], 'visible': ['biod_test_100'],

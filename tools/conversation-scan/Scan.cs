@@ -272,6 +272,7 @@ internal static class Scan
             // opening is a cut (cw::OpeningFacts::coveredByBlack).
             if (props.GetProp<BoolProperty>("m_bBlackOut")?.Value == true) record["blackOut"] = true;
             if (props.GetProp<BoolProperty>("m_bFadeIn")?.Value == true) record["fadeIn"] = true;
+            if (props.GetProp<BoolProperty>("m_bNoGestures")?.Value == true) record["noGestures"] = true;
         }
         foreach (ExportEntry variable in Linked(pcc, props, "Owner"))
         {
@@ -578,6 +579,17 @@ internal static class Scan
                         {
                             step["plot"] = plot.Value;
                         }
+                        // A local comparison can read a plot bool directly. Do not resolve
+                        // named variables or infer a value from an ambiguous link.
+                        if (at.ClassName == "SeqCond_CompareBool")
+                        {
+                            if (SingleLink(at.GetProperties(), "Bool") is int index && pcc.GetEntry(index) is ExportEntry variable
+                                && variable.ClassName == "BioSeqVar_StoryManagerBool"
+                                && variable.GetProperties().GetProp<IntProperty>("m_nIndex") is { Value: >= 0 } flag)
+                            {
+                                step["storyBool"] = flag.Value;
+                            }
+                        }
                         chain.Add(step);
                         entered = parent[at.UIndex].input;
                         if (at.UIndex == start.UIndex)
@@ -733,7 +745,20 @@ internal static class Scan
         }
     }
 
+    internal static int? SingleLink(PropertyCollection props, string linkDesc)
+    {
+        var refs = LinkIndices(props, linkDesc).Take(2).ToArray();
+        return refs.Length == 1 ? refs[0] : null;
+    }
+
     private static IEnumerable<ExportEntry> Linked(IMEPackage pcc, PropertyCollection props, string linkDesc)
+    {
+        foreach (int index in LinkIndices(props, linkDesc))
+            if (pcc.GetEntry(index) is ExportEntry variable)
+                yield return variable;
+    }
+
+    private static IEnumerable<int> LinkIndices(PropertyCollection props, string linkDesc)
     {
         foreach (StructProperty link in props.GetProp<ArrayProperty<StructProperty>>("VariableLinks") ?? new ArrayProperty<StructProperty>("VariableLinks"))
         {
@@ -743,10 +768,7 @@ internal static class Scan
             }
             foreach (ObjectProperty v in link.GetProp<ArrayProperty<ObjectProperty>>("LinkedVariables") ?? new ArrayProperty<ObjectProperty>("LinkedVariables"))
             {
-                if (pcc.GetEntry(v.Value) is ExportEntry variable)
-                {
-                    yield return variable;
-                }
+                yield return v.Value;
             }
         }
     }

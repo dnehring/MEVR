@@ -7,7 +7,7 @@ home (tools/scene_data.py: %LOCALAPPDATA%\\MEVR\\scene-data\\<game>\\reach; `sce
     python -I tools/scene-reach.py routes --game LE2|LE3 --scans <folder or .jsonl ...> [--doors <dump>] [--out <folder>]
                                           [--scanner <conversation-scan.exe>] [--no-nav]
     python -I tools/scene-reach.py route  --game LE2|LE3 --scene <key or conversation name> [as routes]   one route, as JSON
-    python -I tools/scene-reach.py preflight --game LE2|LE3 --scene <key ...>   start prerequisites from scans only, no save access
+    python -I tools/scene-reach.py preflight --game LE2|LE3 --scene <key ...> [--assume-bool <id=0|1 ...>]   scans only, no save access
     python -I tools/scene-reach.py sample --game LE2|LE3 [--out <folder>] [--per 2]    a sample of every kind and hold, reachable first
     python -I tools/scene-reach.py tally  --game LE2|LE3 [--out <folder>]             the runs' results (results.jsonl) per kind
     python -I tools/scene-reach.py modes  --game LE2|LE3 [--write]    started runs judged again from their stretch's log: a scene
@@ -52,7 +52,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '..'))
@@ -477,7 +476,7 @@ def reach_start(starts, engage=None):
     return matches[0] if len(matches) == 1 else selected
 
 
-def prerequisites(start):
+def prerequisites(start, assumptions=None):
     """One upstream path observed by the scanner. Branch outputs are evidence, never plot writes."""
     via = start.get('via') or {}
     chain = via.get('chain') or []
@@ -486,13 +485,44 @@ def prerequisites(start):
                   eventName=via.get('eventName'), owner=start.get('owner'), ownerTag=start.get('ownerTag'),
                   originator=via.get('originator'), activatesOwner=owner_activation(start),
                   chainEndsAtStart=complete, startInput=chain[-1].get('input') if complete else None,
-                  steps=[], plotChecks=[])
+                  steps=[], plotChecks=[], noGestures=start.get('noGestures'), assumptionConflicts=[])
     for op in chain[:-1] if complete else chain:
-        step = {k: op[k] for k in ('class', 'input', 'plot', 'out') if k in op}
+        step = {k: op[k] for k in ('class', 'input', 'plot', 'storyBool', 'out') if k in op}
         result['steps'].append(step)
         if 'PMCheck' in (op.get('class') or ''):
             result['plotChecks'].append(step)
+        if op.get('class') == 'SeqCond_CompareBool' and 'storyBool' in op:
+            result['plotChecks'].append(step)
+            flag = op['storyBool']
+            if flag in (assumptions or {}) and op.get('out') in ('True', 'False'):
+                if assumptions[flag] != (op['out'] == 'True'):
+                    result['assumptionConflicts'].append(flag)
     return result
+
+
+def entry_scenarios(conv, assumptions):
+    """Only direct story bools are evaluated. Unknown earlier gates can still win."""
+    nodes = conv.get('nodes') or []
+    entries = []
+    stopped = False
+    for i in conv.get('starting') or []:
+        node = nodes[i] if type(i) is int and 0 <= i < len(nodes) else {}
+        index, arg = node.get('conditional'), node.get('conditionalParam')
+        gate, passed = 'unknown', None
+        if index == -1:
+            gate, passed = 'ungated', True
+        elif type(index) is int and index >= 0:
+            if node.get('fireConditional') is True:
+                gate = 'function'
+            elif node.get('fireConditional') is False and arg in (0, 1):
+                gate = 'bool'
+                if index in assumptions:
+                    passed = assumptions[index] == arg
+        entries.append(dict(entry=i, gate=gate, index=index, param=arg, passes=passed,
+                            ambient=node.get('ambient'), replyLinks=len(node['replies']) if 'replies' in node else None,
+                            possibleFirst=not stopped and passed is not False))
+        stopped |= passed is True
+    return entries
 
 
 def fires_of(start):
@@ -698,25 +728,41 @@ def preflight_cmd(argv):
     keys = options(argv, '--scene')
     if game not in GAMES or not keys:
         sys.exit('preflight --game LE2|LE3 --scene <key ...>')
-    with tempfile.TemporaryDirectory() as folder:
-        doors = option(argv, '--doors', SD.doors(game))
-        rows = scenes_of(game, options(argv, '--scans') or [SD.scans(game)],
-                         doors if os.path.exists(doors) else None, folder)
+    assumptions = {}
+    if argv.count('--assume-bool') > 1 or ('--assume-bool' in argv and not options(argv, '--assume-bool')):
+        sys.exit('Supply all assumptions after one --assume-bool')
+    for pair in options(argv, '--assume-bool'):
+        if not re.fullmatch(r'[0-9]+=[01]', pair):
+            sys.exit('Expected --assume-bool <id=0|1 ...>')
+        index = int(pair[:-2])
+        if index in assumptions:
+            sys.exit('Duplicate boolean assumption')
+        assumptions[index] = int(pair[-1])
+    # The runner cache omits the conversation graph. Read it in memory here.
+    ledger = _load('scene_ledger', 'scene-ledger.py')
+    paths = ledger.scan_files(options(argv, '--scans') or [SD.scans(game)])
+    if not paths:
+        sys.exit('--scans: no scan files')
+    doors = option(argv, '--doors', SD.doors(game))
+    rows = ledger.sequel_census(game, paths, ledger.load_doors(game, doors if os.path.exists(doors) else None))
     unknown = set(keys) - rows.keys()
     if unknown:
         sys.exit('Unknown scene keys: ' + ', '.join(sorted(unknown)))
     engages = ledger_engages(game, argv)
     for key in keys:
         starts = rows[key]['starts']
+        if rows[key]['conv'].get('game') != game or any(s.get('game') != game for s in starts):
+            sys.exit('Mismatched or missing game in scan for ' + key)
         engage = engages.get(f'{game}:{key}') if '--near-scene' not in argv else None
         chosen = reach_start(starts, engage)
         report = dict(game=game, key=key, status='no-start', alternatives=[])
         if chosen and (ROMANCE.search(chosen['package']) or ROMANCE.search(key)):
             report['status'] = 'refused'
         elif chosen:
-            report.update(status='unverified', selected=prerequisites(chosen),
+            report.update(status='unverified', selected=prerequisites(chosen, assumptions),
+                          assumedBools=assumptions, startingEntries=entry_scenarios(rows[key]['conv'], assumptions),
                           ownerTargetUnresolved=by_owner(engage) and not (owner_activation(chosen) and same_binding(chosen, engage)),
-                          alternatives=[prerequisites(s) for s in starts if s is not chosen])
+                          alternatives=[prerequisites(s, assumptions) for s in starts if s is not chosen])
             if engage and engage.get('package') == chosen['package']:
                 report['ledgerCast'] = dict(squadSlots=engage.get('squad'),
                                             actors=[p.get('tag') for p in engage.get('people') or [] if p.get('tag')])

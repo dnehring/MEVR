@@ -30,6 +30,16 @@ internal static class InspectionTests
         });
         Check(string.Join(",", oldTags) == "?,A", "ME1 and ME2 unresolved slots retain indices");
         Check(Scan.SpeakerTags(new PropertyCollection()).Count == 0, "missing list stays empty");
+        var linked = new ArrayProperty<ObjectProperty>("LinkedVariables") { new ObjectProperty(42) };
+        var vars = new PropertyCollection {
+            new ArrayProperty<StructProperty>("VariableLinks") {
+                new StructProperty("Link", new PropertyCollection { new StrProperty("Bool", "LinkDesc"), linked })
+            }
+        };
+        Check(Scan.SingleLink(vars, "bool") == 42, "one variable on a matching input");
+        Check(Scan.SingleLink(vars, "Other") == null, "missing input has no source");
+        linked.Add(new ObjectProperty(0));
+        Check(Scan.SingleLink(vars, "Bool") == null, "second unresolved reference prevents an unambiguous binding");
         var entry = new PropertyCollection
         {
             new StringRefProperty(4567, "srText"), new IntProperty(99, "nExportID"),

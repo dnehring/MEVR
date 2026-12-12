@@ -437,7 +437,8 @@ function Play-Route($r) {
         if ($r.prerequisites) {
             $p = $r.prerequisites
             $steps = @($p.steps | ForEach-Object {
-                $index = if ($null -ne $_.plot) { "[$($_.plot)]" } else { '' }
+                $index = if ($null -ne $_.storyBool) { "[story bool $($_.storyBool)]" }
+                         elseif ($null -ne $_.plot) { "[$($_.plot)]" } else { '' }
                 "$($_.class)$index -> $($_.out)"
             })
             $chain = if ($p.chainEndsAtStart) { ($steps + "start input $($p.startInput)") -join ', ' } else { 'incomplete chain' }
