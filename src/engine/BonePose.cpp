@@ -15,7 +15,6 @@
 #include "engine/HairPose.hpp"
 #if defined(MEVR_GAME_LE2)
 #include "game/FirewalkerCrewPose.hpp"
-#include "game/SkycarPassenger.hpp"
 #include "game/SkycarSeat.hpp"
 #endif
 #if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
@@ -2163,7 +2162,6 @@ void UpdateSkelPoseHook(Mesh* self, float deltaTime, unsigned tickFaceFx, unsign
 #endif
 #if defined(MEVR_GAME_LE2)
         game::firewalker_crew::AfterPose(self);
-        game::skycar_passenger::AfterPose(self);  // Liara in the skycab's passenger seat (research/130 step 4)
         game::skycar_seat::AfterPassengerPose(self);
 #endif
         if (hair_pose::Wants(self)) {
