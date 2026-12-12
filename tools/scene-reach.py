@@ -7,6 +7,7 @@ home (tools/scene_data.py: %LOCALAPPDATA%\\MEVR\\scene-data\\<game>\\reach; `sce
     python -I tools/scene-reach.py routes --game LE2|LE3 --scans <folder or .jsonl ...> [--doors <dump>] [--out <folder>]
                                           [--scanner <conversation-scan.exe>] [--no-nav]
     python -I tools/scene-reach.py route  --game LE2|LE3 --scene <key or conversation name> [as routes]   one route, as JSON
+    python -I tools/scene-reach.py preflight --game LE2|LE3 --scene <key ...>   start prerequisites from scans only, no save access
     python -I tools/scene-reach.py sample --game LE2|LE3 [--out <folder>] [--per 2]    a sample of every kind and hold, reachable first
     python -I tools/scene-reach.py tally  --game LE2|LE3 [--out <folder>]             the runs' results (results.jsonl) per kind
     python -I tools/scene-reach.py modes  --game LE2|LE3 [--write]    started runs judged again from their stretch's log: a scene
@@ -51,6 +52,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '..'))
@@ -438,14 +440,59 @@ def nav_for(game, open_map, nav_dir, scanner, cache):
 
 # ---- A scene's route ------------------------------------------------------------------------------------------------------------
 
-def reach_start(starts):
+def owner_activation(s):
+    via = s.get('via') or {}
+    owner = (s.get('owner') or '').split('.')[-1]
+    return (bool(owner) and via.get('eventClass') in USE_EVENTS and via.get('originator') == owner
+            and bool(s.get('ownerAt')) and via.get('originatorAt') == s['ownerAt'])
+
+
+def by_owner(engage):
+    return bool(engage and engage.get('engageKnown') is not False and engage.get('start')
+                and engage.get('engageHow') == 'by A')
+
+
+def same_binding(start, engage):
+    owner = engage.get('owner') or {}
+    return (engage.get('package') == start['package'] and owner.get('level') == start.get('ownerAt')
+            and bool(owner.get('tag')) and owner['tag'].lower() == (start.get('ownerTag') or '').lower())
+
+
+def reach_start(starts, engage=None):
     """The start a player reaches best: a use or a touch with its place, else one with a script before it, else any."""
     def rank(s):
         via = s.get('via') or {}
         ev = via.get('eventClass') or ''
         return (ev in USE_EVENTS and bool(via.get('originatorAt')), ev in TOUCH_EVENTS and bool(via.get('originatorAt')),
                 bool(via.get('firstOp')), bool(s.get('stageAt') or s.get('ownerAt')), not (s.get('packageFile') or '').count('\\DLC\\'))
-    return max(starts, key=rank) if starts else None
+    selected = max(starts, key=rank) if starts else None
+    if not selected or not by_owner(engage) or owner_activation(selected):
+        return selected
+    # The ledger aims A at the owner. A different use (e.g. a door) can lead
+    # to the same conversation via a different gate. Keep the fallback on
+    # the owner's branch only when the binding is unambiguous.
+    keys = ('package', 'packageSha256', 'owner', 'ownerAt', 'ownerTag')
+    matches = [s for s in starts if owner_activation(s) and same_binding(s, engage)
+               and all(s.get(k) == selected.get(k) for k in keys)]
+    return matches[0] if len(matches) == 1 else selected
+
+
+def prerequisites(start):
+    """One upstream path observed by the scanner. Branch outputs are evidence, never plot writes."""
+    via = start.get('via') or {}
+    chain = via.get('chain') or []
+    complete = bool(chain) and chain[-1].get('op') == start['path']
+    result = dict(package=start['package'], start=start['path'], event=via.get('eventClass'),
+                  eventName=via.get('eventName'), owner=start.get('owner'), ownerTag=start.get('ownerTag'),
+                  originator=via.get('originator'), activatesOwner=owner_activation(start),
+                  chainEndsAtStart=complete, startInput=chain[-1].get('input') if complete else None,
+                  steps=[], plotChecks=[])
+    for op in chain[:-1] if complete else chain:
+        step = {k: op[k] for k in ('class', 'input', 'plot', 'out') if k in op}
+        result['steps'].append(step)
+        if 'PMCheck' in (op.get('class') or ''):
+            result['plotChecks'].append(step)
+    return result
 
 
 def fires_of(start):
@@ -466,7 +513,7 @@ def route_of(game, row, found, opens, levels, nav_dir, scanner, navs, use_nav=Tr
     it to the 3D screen; the route says so (`nearScene`). engage: the scene ledger's row (scenes.jsonl: `start`, `engageHow`,
     `engageKnown`, research/117 section 6): the player stands where a player starts the scene (by A before its owner, past its
     trigger, before its stage) instead of the route's own guess; a start that is not the player's (`engageKnown` false) keeps it."""
-    st = reach_start(row['starts'])
+    st = reach_start(row['starts'], None if near_scene else engage)
     out = {'id': f"{game}:{row['key']}", 'key': row['key'], 'name': row['name'], 'game': game, 'kind': row['kind'],
            'hold': row.get('hold', []), 'startFlags': row.get('start', []), 'world': row.get('world', False)}
     if prediction:
@@ -486,6 +533,7 @@ def route_of(game, row, found, opens, levels, nav_dir, scanner, navs, use_nav=Tr
     if ROMANCE.search(package) or ROMANCE.search(row['key']):
         out.update({'reach': 'refused', 'why': 'a romance scene: never reached by this tool (the standing rule)'})
         return out
+    out['prerequisites'] = prerequisites(st)
     at = via.get('originatorAt') if ev in USE_EVENTS | TOUCH_EVENTS else None
     people = st.get('stageAt') or owner
     if near_scene and people:
@@ -645,6 +693,49 @@ def out_dir(argv, game):
     return option(argv, '--out', SD.reach(game))
 
 
+def preflight_cmd(argv):
+    game = option(argv, '--game')
+    keys = options(argv, '--scene')
+    if game not in GAMES or not keys:
+        sys.exit('preflight --game LE2|LE3 --scene <key ...>')
+    with tempfile.TemporaryDirectory() as folder:
+        doors = option(argv, '--doors', SD.doors(game))
+        rows = scenes_of(game, options(argv, '--scans') or [SD.scans(game)],
+                         doors if os.path.exists(doors) else None, folder)
+    unknown = set(keys) - rows.keys()
+    if unknown:
+        sys.exit('Unknown scene keys: ' + ', '.join(sorted(unknown)))
+    engages = ledger_engages(game, argv)
+    for key in keys:
+        starts = rows[key]['starts']
+        engage = engages.get(f'{game}:{key}') if '--near-scene' not in argv else None
+        chosen = reach_start(starts, engage)
+        report = dict(game=game, key=key, status='no-start', alternatives=[])
+        if chosen and (ROMANCE.search(chosen['package']) or ROMANCE.search(key)):
+            report['status'] = 'refused'
+        elif chosen:
+            report.update(status='unverified', selected=prerequisites(chosen),
+                          ownerTargetUnresolved=by_owner(engage) and not (owner_activation(chosen) and same_binding(chosen, engage)),
+                          alternatives=[prerequisites(s) for s in starts if s is not chosen])
+            if engage and engage.get('package') == chosen['package']:
+                report['ledgerCast'] = dict(squadSlots=engage.get('squad'),
+                                            actors=[p.get('tag') for p in engage.get('people') or [] if p.get('tag')])
+        print(json.dumps(report))
+    return 0
+
+
+def ledger_engages(game, argv):
+    engages = {}
+    scenes_file = os.path.join(SD.ledger(game), 'scenes.jsonl')
+    if os.path.exists(scenes_file) and '--route-stand' not in argv:
+        with open(scenes_file, encoding='utf-8') as records:
+            for t in records:
+                s = json.loads(t)
+                engages[s['id']] = {k: s.get(k) for k in ('start', 'engageHow', 'engageKnown', 'package',
+                                                          'owner', 'squad', 'people')}
+    return engages
+
+
 def build_routes(argv, only=None):
     game = option(argv, '--game')
     if game not in GAMES:
@@ -661,12 +752,7 @@ def build_routes(argv, only=None):
     if os.path.exists(pred_file):
         preds = {p['id']: p for p in (json.loads(t) for t in open(pred_file, encoding='utf-8'))}
     # The ledger's engage places (research/117 section 6); --route-stand keeps the route's own guess.
-    engages = {}
-    scenes_file = os.path.join(SD.ledger(game), 'scenes.jsonl')
-    if os.path.exists(scenes_file) and '--route-stand' not in argv:
-        for t in open(scenes_file, encoding='utf-8'):
-            s = json.loads(t)
-            engages[s['id']] = {k: s.get(k) for k in ('start', 'engageHow', 'engageKnown')}
+    engages = ledger_engages(game, argv)
     found = arrivals(game, folder)
     opens = [a for a in found if a.get('open')]
     levels = persistent_levels(game)
@@ -904,6 +990,8 @@ def modes_cmd(argv):
 
 
 def main(argv):
+    if argv and argv[0] == 'preflight':
+        return preflight_cmd(argv[1:])
     cmds = {'routes': routes_cmd, 'route': route_cmd, 'sample': sample_cmd, 'tally': tally_cmd, 'modes': modes_cmd, 'mode': mode_cmd}
     if not argv or argv[0] not in cmds:
         print(__doc__)

@@ -85,12 +85,45 @@ check([f['text'] for f in fires] == ['BioD_Test_100.TheWorld.Seq.Gate_0', 'BioD_
       'the fires: the event\'s first action, then the start itself')
 check(fires[0]['input'] == 1 and fires[1]['input'] == 0, "the first action's own input, the start's input 0")
 
+# A used door and a used actor can reach the same dialogue through different gates.
+binding = dict(package='BioD_Test_100', packageSha256='one', owner='World.Actor_2', ownerAt=[1, 2, 3], ownerTag='NPC')
+door = dict(binding, path='Door.Start', via=dict(
+    eventClass='SFXSeqEvt_SFXDoorInteraction', originator='Door_0', originatorAt=[300, 0, 0],
+    firstOp='Door.Check', chain=[{'class': 'BioSeqAct_PMCheckState', 'plot': 0, 'out': 'False'},
+                                 {'class': 'SeqAct_RandomSwitch', 'out': 'Link 2'}, {'op': 'Door.Start', 'input': 1}]))
+actor = dict(binding, path='Talk.Start', via=dict(
+    eventClass='BioSeqEvt_OnPlayerActivate', originator='Actor_2', originatorAt=[1, 2, 3],
+    firstOp='Talk.Check', chain=[{'class': 'SeqCond_CompareBool', 'out': 'True'}, {'op': 'Talk.Start', 'input': 0}]))
+aim = dict(engageHow='by A', engageKnown=True, start=[10, 5, 3],
+           package='BioD_Test_100', owner=dict(tag='npc', level=[1, 2, 3]))
+check(reach.reach_start([door, actor], aim) is actor, 'use the owner activation when aiming A at the owner')
+check(reach.reach_start([door, actor]) is door, 'without a ledger aim keep the normal ranking')
+check(reach.reach_start([door, actor], dict(aim, engageKnown=False)) is door, 'an unknown aim cannot redirect the start')
+check(reach.reach_start([door, actor], dict(aim, owner=None)) is door, 'no owner evidence, no redirection')
+check(reach.reach_start([door, actor], dict(aim, package='other')) is door, 'a stale ledger must not redirect the start')
+check(reach.reach_start([door, actor, dict(actor, path='Talk.Other')], aim) is door, 'two actor starts stay unresolved')
+for changed in [dict(packageSha256='two'), dict(package='BioD_Test_200'), dict(ownerAt=[3, 2, 1]),
+                dict(owner='World.Other_2'), dict(via=dict(actor['via'], originator='Other_2'))]:
+    check(reach.reach_start([door, dict(actor, **changed)], aim) is door, 'keep a different binding separate')
+diag = reach.prerequisites(door)
+check(diag['startInput'] == 1 and diag['plotChecks'] == [door['via']['chain'][0]]
+      and len(diag['steps']) == 2, 'preserve false branches, plot zero, nonzero start input and intermediate steps')
+check(not reach.prerequisites(actor)['plotChecks'], 'never join sibling branch gates')
+check(reach.prerequisites(dict(actor, path='Other'))['startInput'] is None, 'do not infer a slot from an incomplete chain')
+
 # 5. The arrival: visible in a save, then a ride a run saw, then the map's own load before a save that only stands on the map.
 saves = [{'id': 'save:a', 'save': 'a', 'map': 'test', 'location': [0, 0, 0], 'visible': ['biod_test_200'], 'loaded': [], 'learned': True},
          {'id': 'ride-1', 'save': 'b', 'route': ['mevr convo pick 1'], 'map': 'test', 'location': [0, 0, 0], 'visible': ['biod_test_100'],
           'loaded': ['biod_test_100'], 'learned': True},
          {'id': 'open', 'save': 'c', 'open': True, 'map': 'other', 'location': [0, 0, 0], 'visible': [], 'loaded': []}]
 opens = [s for s in saves if s.get('open')]
+test_row = dict(key='test', name='test_dlg', kind='stage', starts=[door, actor])
+test_route = reach.route_of('LE2', test_row, saves, opens, {}, '.', None, {}, use_nav=False, engage=aim)
+check(test_route['use'] == actor['ownerAt'] and test_route['start'] == actor['path']
+      and test_route['fires'][0]['text'].endswith('Talk.Check')
+      and test_route['prerequisites']['activatesOwner'], 'approach and fallback match the same start')
+test_route = reach.route_of('LE2', test_row, saves, opens, {}, '.', None, {}, use_nav=False, engage=aim, near_scene=True)
+check(test_route['start'] == door['path'], 'the near-scene diagnostic ignores the ledger aim')
 got, how = reach.choose_arrival('BioD_Test_100', [0, 0, 0], saves, 'BioP_Test', opens)
 check(got['id'] == 'ride-1' and how == 'seen', f'a ride a run saw stream the package (got {got["id"]}, {how})')
 saves[0]['visible'] = ['biod_test_100']

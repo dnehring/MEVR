@@ -386,6 +386,7 @@ function Write-Result($r, [hashtable]$extra) {
     if ($script:PlayIndex -gt 0) { $line.play = $script:PlayIndex }
     if ($RunId) { $line.run = $RunId }
     if ($script:PlayFrom) { $line.since = $script:PlayFrom }
+    if ($r.start) { $line.plannedStart = "$($r.package).$($r.start)" }
     if ($script:Streamed) { $line.streamed = $true }   # its level streamed in by the runner (Stream-In), not by the player's walk
     if ($Setup.Count) { $line.setup = @($Setup) }
     if ($script:BodyBase) { $line.bodyBase = $script:BodyBase }
@@ -433,6 +434,19 @@ function Play-Route($r) {
     }
     $startText = ($starts -join ' || ')
     if ($Plan) {
+        if ($r.prerequisites) {
+            $p = $r.prerequisites
+            $steps = @($p.steps | ForEach-Object {
+                $index = if ($null -ne $_.plot) { "[$($_.plot)]" } else { '' }
+                "$($_.class)$index -> $($_.out)"
+            })
+            $chain = if ($p.chainEndsAtStart) { ($steps + "start input $($p.startInput)") -join ', ' } else { 'incomplete chain' }
+            $binding = ("{0} {1}" -f $p.ownerTag, $p.owner).Trim()
+            $trigger = ("{0} {1}" -f $p.event, $p.eventName).Trim()
+            if (!$binding) { $binding = 'unknown owner' }
+            if (!$trigger) { $trigger = 'unknown event' }
+            Write-Host ("authored path (unverified) {0} via {1}, {2}" -f $binding, $trigger, $chain)
+        }
         Write-Host ("{0} ({1}; {2}): {3} {4}; route [{5}]; walk {6} m from {7}; start {8}" -f $r.id, $r.kind, ($r.hold -join ','), $r.reach,
             $save, (@($r.arrival.route) -join '; '), $r.approach.lengthM, $r.approach.from, $startText)
         return
