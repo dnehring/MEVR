@@ -158,7 +158,9 @@ def arrivals(game, out_dir, config=None):
         a = dict(a)
         info = None
         if a.get('save'):
-            if not (a.get('route') or a.get('open')):
+            # A save that arrives at a wheel requires the configured reply. Its saved
+            # visible levels cannot establish a second, on-foot arrival.
+            if not (a.get('route') or a.get('open')) or '-ArriveAtWheel' in a.get('loadArgs', []):
                 listed.add(a['save'].lower())
             path = os.path.join(root, a['save'])
             info = read_save(game, path, cache) if os.path.exists(path) else None

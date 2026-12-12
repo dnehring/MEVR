@@ -361,6 +361,23 @@ uses the 90-degree reference. Multiple matching actors in one sample remain
 ambiguous even if only one is visible. The recorded role cannot be transferred
 to a visible double without separate identity evidence.
 
+Use **Matched entries** to measure recording progress. For each game and
+conversation, intersect the authored speaking indices with those observed
+while a single matching actor was speaking, visible by flag and upright.
+Listening on a reply can retain the previous entry index and adds no
+speaking coverage. Replays count once per index. Expand a row for covered,
+missing and unmatched indices. An unmatched index needs a binding check.
+An index match alone does not prove line completion, visibility on screen
+or that a branch can be reached during normal play.
+
+**Owner only** is a separate diagnostic for unnamed owners. All scanned
+starts must agree on the object name and coordinates. A sample must have
+no alias match, one upright, non-hidden owner speaking on an owner entry,
+the same object name and a start position within one game unit of the
+export (recordings round positions). Never add a generic actor number as
+a global alias. Use a curated `--stances` directory to exclude unverified
+loads. The corpus cannot infer a successful load from a stance alone.
+
 Optional `--compare-all` evaluates the optimizer on every recorded non-moment
 conversation in the supplied games. The JSON keeps one result per play
 including missing joins. Unplayed graphs supply static controls only.

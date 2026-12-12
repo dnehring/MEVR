@@ -415,6 +415,8 @@ function Shorten-Path($path, [double]$units) {
 }
 
 function Play-Route($r) {
+    $script:Streamed = $false
+    $script:BodyBase = $null
     if ($r.reach -in @('none', 'refused') -or -not $r.arrival -or -not $r.stand) {
         $why = if ($r.why) { $r.why } else { 'no arrival or place' }
         Write-Host "##### $($r.id): no route ($($r.reach): $why)"
@@ -442,6 +444,10 @@ function Play-Route($r) {
     $loadArgs = @($(if ($r.arrival.loadArgs) { $r.arrival.loadArgs } elseif ($listed.Count) { $listed[0].loadArgs }) |
         Where-Object { $_ } | ForEach-Object { [string]$_ })
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'load.ps1') @mode -Save $save @loadArgs 2>&1 | Select-Object -Last 2 | ForEach-Object { Write-Host $_ }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Result $r @{ outcome = 'load-failed'; detail = "load.ps1 exited $LASTEXITCODE before the approach. Check the load receipt." }
+        return
+    }
     if ((Wait-World) -ne 0) { Write-Result $r @{ outcome = 'load-failed'; detail = "the world was not drawn after loading $save" }; return }
     foreach ($line in @($r.arrival.route) | Where-Object { $_ }) {
         Write-Host ("route: {0} -> {1}" -f $line, (Console-Line $line))
@@ -468,7 +474,6 @@ function Play-Route($r) {
     $lr = Get-Route $r.key $live
     $pkg = $r.package.ToLowerInvariant()
     $drawn = $chunks.visible.Count -eq 0 -or $chunks.visible -contains $pkg
-    $script:Streamed = $false
     $walkable = $lr.approach -and ($lr.approach.from -eq 'here' -or ($lr.approach.teleport -and $lr.approach.from -ne 'line' -and
         $chunks.visible -contains "$($lr.approach.fromPackage)".ToLowerInvariant()))
     if (-not $drawn -and -not $walkable -and (Stream-In $r.package)) {
@@ -565,7 +570,9 @@ try {
         foreach ($a in $todo) {
             Write-Host "##### learn $($a.id): $($a.save); $(@($a.route) -join '; ')"
             if ($Plan) { continue }
-            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'load.ps1') @mode -Save $a.save 2>&1 | Select-Object -Last 1 | ForEach-Object { Write-Host $_ }
+            $loadArgs = @($a.loadArgs | Where-Object { $_ })
+            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'load.ps1') @mode -Save $a.save @loadArgs 2>&1 | Select-Object -Last 1 | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) { Write-Host "learn $($a.id): load.ps1 failed. Check the load receipt."; continue }
             if ((Wait-World) -ne 0) { Write-Host "learn $($a.id): the world was not drawn after the load"; continue }
             $ok = $true
             foreach ($line in @($a.route)) {

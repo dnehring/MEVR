@@ -4,6 +4,7 @@ import argparse
 from collections import Counter, defaultdict
 import html
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -28,13 +29,31 @@ def actor_match(p, names):
     return label in names or pawn in names
 
 
-def observed(play, names):
+def owner_speaking(st, row):
+    """Corroborate a scene-local owner without turning a reused object ID into a cast alias."""
+    if st.get('entry') not in row.get('ownerEntries', []):
+        return False
+    actors = [p for p in st['people'] if p.get('owner')]
+    if len(actors) != 1:
+        return False
+    p = actors[0]
+    start = p.get('start')
+    return (p.get('role') == 'speaker' and not p.get('hidden') and not audit.lying(p)
+            and p.get('id') == row['ownerId'] and bool(start)
+            and math.dist(start, row['ownerAt']) <= 1.0)
+
+
+def observed(play, names, row=None):
     counts, ranges, frames = Counter(), [], Counter()
     entries = set()
+    speaking = set()
+    owner_entries = set()
     for st in play:
         matches = [p for p in st['people'] if actor_match(p, names)]
         if not matches:
             counts['absent'] += 1
+            if row and owner_speaking(st, row):
+                owner_entries.add(st['entry'])
             continue
         if len(matches) != 1:
             counts['ambiguous'] += 1
@@ -49,22 +68,36 @@ def observed(play, names):
         counts[role] += 1
         if role in ('speaker', 'listener') and st.get('entry') is not None:
             entries.add(st['entry'])
+            if role == 'speaker':
+                speaking.add(st['entry'])
         projected = view.frame(st, actor, 90)
         frames[projected['state']] += 1
         if projected.get('distanceM') is not None:
             ranges.append(projected['distanceM'])
     return dict(source=play[0]['_file'], samples=len(play), counts=counts, framing=frames,
-                entries=sorted(entries), nearestM=min(ranges, default=None))
+                entries=sorted(entries), speaking=sorted(speaking), ownerOnly=sorted(owner_entries),
+                nearestM=min(ranges, default=None))
+
+
+def coverage(row):
+    """Count distinct matching entry indices once across all plays of this conversation."""
+    authored = set(row.get('speakers', []))
+    recorded = {e for play in row['plays'] for e in play['speaking']}
+    return dict(covered=sorted(recorded & authored), missing=sorted(authored - recorded),
+                unmatched=sorted(recorded - authored))
 
 
 def inventory(game, poses, scans, tags, voice, tokens, compare=None):
     owners = defaultdict(set)
+    starts = defaultdict(set)
     if not scans.is_dir() or not any(scans.glob('*.jsonl')):
         raise ValueError('Missing start bindings directory')
     for f in sorted(scans.glob('*.jsonl')):
         for r in director.records(f, ['start']):
             if r.get('game') == game and r.get('conv'):
                 owners[canonical(r['conv'])].add((r.get('ownerTag') or '').casefold())
+                starts[canonical(r['conv'])].add(((r.get('owner') or '').split('.')[-1],
+                                                  tuple(r.get('ownerAt') or [])))
     convs, tracks, clips, summary = {}, defaultdict(list), {}, None
     for r in director.records(poses, ['conversation', 'line', 'anim', 'summary']):
         if r.get('game') != game:
@@ -136,6 +169,11 @@ def inventory(game, poses, scans, tags, voice, tokens, compare=None):
         rows[key] = dict(game=game, conversation=key, evidence=category, speakers=spoken,
                          listeners=heard, voice=radio, owner=-1 in slots, entries=len(entries),
                          trackFacts=facts, repeatedEdges=repeated, timedEntries=timed, plays=[])
+        if owners[key] == {''} and len(starts[key]) == 1:
+            actor, at = next(iter(starts[key]))
+            if actor and len(at) == 3:
+                rows[key].update(ownerId=actor, ownerAt=at,
+                                 ownerEntries=[i for i, e in enumerate(entries) if e.get('speaker') == -1])
     return rows, summary
 
 
@@ -171,12 +209,14 @@ def build(sources, stances, tags, voice, tokens, names, compare_all=False):
         if key not in rows and not any(actor_match(p, names) for st in play for p in st['people']):
             continue
         row = rows.setdefault(key, dict(game=game, conversation=key, evidence='recordOnly', plays=[]))
-        row['plays'].append(observed(play, names))
+        row['plays'].append(observed(play, names, row))
     result = [r for rows in tables.values() for r in rows.values()]
     for row in result:
         row['counts'] = sum((p['counts'] for p in row['plays']), Counter())
         row['framing'] = sum((p['framing'] for p in row['plays']), Counter())
         row['activeEntries'] = sorted({e for p in row['plays'] for e in p['entries']})
+        row['coverage'] = coverage(row)
+        row['ownerOnly'] = sorted({e for p in row['plays'] for e in p['ownerOnly']})
     return dict(scans=summaries, comparisons=comparisons, rows=sorted(result, key=lambda r: (
         -len(r['plays']), -len(r.get('speakers', [])), r['game'], r['conversation'])))
 
@@ -191,8 +231,11 @@ def render(report):
         speaker_count = sum(bool(r.get('speakers')) for r in scenes)
         samples = sum(r['counts'].get('speaker', 0) for r in scenes)
         captures = sum(r['counts'].get('speaker', 0) > 0 for r in scenes)
+        covered = sum(len(r['coverage']['covered']) for r in scenes)
+        total = sum(len(r.get('speakers', [])) for r in scenes)
         summary.append(f'<article><b>{html.escape(game)} · {len(scenes)} leads</b><br>{speaker_count} conversations with a speaking role'
-                       f'<br>{samples:,} recorded speaker samples in {captures} conversations</article>')
+                       f'<br>{samples:,} recorded speaker samples in {captures} conversations'
+                       f'<br>{covered:,} of {total:,} distinct speaking entries matched</article>')
     comparisons = report['comparisons']
     if comparisons:
         tested = sum(bool(r.get('tested')) for r in comparisons)
@@ -204,11 +247,12 @@ def render(report):
         columns = [r['game'], r['conversation'].split('.')[-1], r['evidence'], len(r.get('speakers', [])),
                    len(r.get('listeners', [])), t.get('initial', 0), t.get('timed_or_multiple', 0),
                    len(r.get('repeatedEdges', [])), t.get('paired', 0), len(r['plays']), c.get('speaker', 0),
-                   c.get('listener', 0), c.get('ambiguous', 0)]
+                   c.get('listener', 0), c.get('ambiguous', 0), len(r['coverage']['covered']), len(r['ownerOnly'])]
         cells = [html.escape(str(x)) for x in columns]
         facts = dict(speakerEntries=r.get('speakers', []), listenerEntries=r.get('listeners', []),
                      voiceEntries=r.get('voice', []), matchingReplies=r.get('repeatedEdges', []),
                      timedOrMultiple=r.get('timedEntries', []), observedEntries=r['activeEntries'],
+                     speakingCoverage=r['coverage'], ownerOnlyEntries=r['ownerOnly'],
                      sampleCounts=c, projectedHeads=r['framing'])
         cells[1] = ('<details><summary>'+cells[1]+'</summary><pre>'+
                     html.escape(json.dumps(facts, indent=2))+'</pre></details>')
@@ -227,12 +271,14 @@ tr:hover{background:#20374a}input{padding:.5rem;width:20rem}</style>
 Matching replies repeat an entry's zero-time key on a possible branch. Paired actions can overlap either category.
 A name or binding alone does not confirm a role.</p>
 <p>Recorded samples count unambiguous roles. Duplicate actors stay separate. A role says nothing about line of sight.
-Expand a conversation for entry indices and recorded evidence. Counts include repeated plays.</p>
+Matched entries require the same speaking role in the recording and script. Each counts once per conversation.
+Owner-only entries match an unnamed scene owner by object and starting position. They give no character credit.
+Expand a conversation for missing and unmatched indices. Sample counts include repeated plays.</p>
 <input type="search" aria-label="Filter rows" placeholder="Filter by game, conversation or evidence"
 oninput="for(const r of document.querySelectorAll('tbody tr'))r.hidden=![r.cells[0],r.querySelector('summary'),r.cells[2]].some(c=>c.textContent.toLowerCase().includes(this.value.toLowerCase()))">
 <table><thead><tr>""" + ''.join('<th>'+x+'</th>' for x in ['Game', 'Conversation', 'Evidence', 'Speaker entries',
         'Listener entries', 'Zero-time', 'Timed or multiple', 'Matching replies', 'Paired', 'Plays', 'Speaker samples',
-        'Listener samples', 'Ambiguous samples']) + '</tr></thead><tbody>'+''.join(rows)+'</tbody></table>'
+        'Listener samples', 'Ambiguous samples', 'Matched entries', 'Owner only']) + '</tr></thead><tbody>'+''.join(rows)+'</tbody></table>'
 
 
 def main():

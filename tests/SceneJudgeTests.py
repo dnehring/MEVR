@@ -70,6 +70,30 @@ class SceneJudgeTests(unittest.TestCase):
         self.assertFalse(corpus.actor_match(dict(name='Example_Father', id='Pawn_Example_Other_2'),
                                             {'example', 'pawn_example'}))
 
+    def test_speaker_coverage_excludes_replies_duplicates_and_unmatched_entries(self):
+        records = [record(i, entry=e) for i, e in enumerate([0, 0, 1, 2, 3])]
+        records[0]['_file'] = 'example'
+        records[2]['people'][0]['role'] = 'listener'
+        records[3]['people'].append(dict(records[3]['people'][0]))
+        play = corpus.observed(records, {'private2'})
+        self.assertEqual(play['entries'], [0, 1, 3])
+        self.assertEqual(corpus.coverage(dict(speakers=[0, 1, 2], plays=[play, play])),
+                         dict(covered=[0], missing=[1, 2], unmatched=[3]))
+
+    def test_owner_evidence_stays_local_to_the_scene(self):
+        st = record(0)
+        st['_file'] = 'sample'
+        actor = st['people'][0]
+        actor.update(owner=True, start=[1, 2, 3])
+        row = dict(ownerEntries=[1], ownerId=actor['id'], ownerAt=[1, 2, 3.3])
+        play = corpus.observed([st], {'example'}, row)
+        self.assertEqual(play['ownerOnly'], [1])
+        self.assertFalse(play['speaking'])
+        for change in [dict(ownerEntries=[2]), dict(ownerId='other'), dict(ownerAt=[0, 5, 0])]:
+            self.assertFalse(corpus.owner_speaking(st, dict(row, **change)))
+        st['people'][1]['owner'] = True
+        self.assertFalse(corpus.owner_speaking(st, row))
+
     def test_corpus_requires_explicit_speaker_binding(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

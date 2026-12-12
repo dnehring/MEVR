@@ -7,6 +7,8 @@ Run: python -I tests/SceneReachTests.py (ctest mevr-scene-reach)."""
 import importlib.util
 import os
 import sys
+import tempfile
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('scene_reach', os.path.join(HERE, '..', 'tools', 'scene-reach.py'))
@@ -19,6 +21,20 @@ def check(ok, what):
     if not ok:
         failures.append(what)
         print('FAILED:', what)
+
+
+with tempfile.TemporaryDirectory() as root:
+    os.mkdir(os.path.join(root, 'Test'))
+    wheel = os.path.join('Test', 'Save_0001.pcsav')
+    foot = os.path.join('Test', 'Save_0002.pcsav')
+    for rel in (wheel, foot):
+        open(os.path.join(root, rel), 'wb').close()
+    rides = [dict(id=f'ride{i}', save=wheel, route=[f'pick {i}'], loadArgs=['-ArriveAtWheel']) for i in (0, 1)]
+    info = dict(map='test', location=[0, 0, 0], visible=['room'], loaded=['room'])
+    with patch.object(reach, 'save_root', return_value=root), patch.object(reach, 'read_save', return_value=info):
+        found = reach.arrivals('LE3', root, {'LE3': rides})
+    check([r['id'] for r in found] == ['ride0', 'ride1', 'save:Test/Save_0002.pcsav'],
+          'a wheel arrival needs its route, ordinary saves remain direct')
 
 
 def node(name, at, cls='PathNode', package='BioD_Test_100'):
