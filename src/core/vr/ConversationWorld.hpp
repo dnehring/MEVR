@@ -1395,14 +1395,14 @@ bool NoteEyeFromHead(EyeFromHead& state, Vec3 const& sample, double leanUnits, E
 // The eyes from his head bone: the learned place, else `fallback` (each game's measure).
 Vec3 EyeFromHeadOr(EyeFromHead const& state, Vec3 const& fallback);
 
-// The eyes stand-in (ME1's worldLookEyes, research/69 "Heads that look past the player" and "Heads at the drawn eyes"): while
-// Shepard's head as the scene animates it stands away from where the player's eyes are drawn (flat; `onUnits` to switch on,
-// under `offUnits` to switch off again), a look-at target at the drawn eyes takes his place, so a look the game aims at him
-// reaches the player. With his body under the player his head bone is 0.07-0.17 m from the eyes (ME1's measure). `on` is the
-// stand-in's state before this step; the result is its state after it.
+// The eyes stand-in (ME1's worldLookEyes, research/69 "Heads that look past the player" and "Heads at the drawn eyes"): a
+// look-at target at the player's drawn VR eyes takes Shepard's place so every look aimed at him lands on the player's actual
+// eyes (X, Y and Z, even while walking or leaning 0.3-0.5 m from Shepard's animated head). When `onUnits <= 0` (the default
+// since 2026-12-11), the stand-in stays active whenever worldLookEyes is on; with a positive threshold, `onUnits` switches it
+// on and under `offUnits` switches it off again. `on` is the stand-in's state before this step; the result is its state after.
 struct EyesStandInLimits {
-    double onUnits = 50.0;
-    double offUnits = 35.0;
+    double onUnits = 0.0;
+    double offUnits = 0.0;
 };
 bool EyesStandIn(bool on, double flatUnits, EyesStandInLimits const& limits = {});
 

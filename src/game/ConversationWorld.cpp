@@ -55,6 +55,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -2989,7 +2990,7 @@ ue3::Object* RoleLook(Stay& st, ue3::Object* listed, ue3::Object* speaker, ue3::
     }
     std::optional<double> off;
     if (partner != nullptr) {
-        auto const theirs = partner == player ? std::optional<ik::Vec3>{gC.hold} : [&]() -> std::optional<ik::Vec3> {
+        auto const theirs = partner == player ? std::optional<ik::Vec3>{PlayerEyes()} : [&]() -> std::optional<ik::Vec3> {
             auto const at = player::Location(partner);
             return at ? std::optional<ik::Vec3>{V(*at)} : std::nullopt;
         }();
@@ -3893,25 +3894,14 @@ std::vector<ue3::Object*> EyesPeople() {
     return out;
 }
 
-// Each tick before the looks: whether Shepard's body stands away from the player's eyes (his head bone half a metre from where
-// they are drawn, flat; with him again under 0.35 m), and if so the eyes at the player's, the game's own looks at Shepard moved
-// to them at their rank. Measured from the drawn eyes, not the held place (the game's camera, 0.43 m ahead of them): with his
-// body under the player his head bone is 0.07-0.17 m from the eyes (research/69 "Heads at the drawn eyes"). In a conversation
-// and in a moment.
+// Each tick before the looks: while worldLookEyes is on (cw::EyesStandIn), keep a BioLookAtTarget at the player's drawn eyes
+// and move any look targeting Shepard to it at its own rank so eye contact meets the headset eyes in X, Y and Z. In a
+// conversation and in a moment.
 void StepEyes() {
     bool away = false;
     ue3::Object* const shep = ShepardPawn();
     if (gEyesOverride.value_or(gSettings.lookEyes) && gC.world && shep != nullptr && ue3::runtime::IsAlive(shep)) {
-        // (The stage's head, not the drawn one: the body follower draws his body under the player in every scene in the world
-        // since 2026-11-13, and whether the game's looks at "Shepard" read his drawn or his animated head is [verify]; deciding
-        // by the stage's head, the stand-in covers either.)
-        auto const head = MarkHeadOf(shep);
-        auto const at = head ? std::optional<ik::Vec3>{head->at} : [&]() -> std::optional<ik::Vec3> {
-            auto const p = player::Location(shep);
-            return p ? std::optional<ik::Vec3>{V(*p)} : std::nullopt;
-        }();
-        ik::Vec3 const eyes = PlayerEyes();
-        away = at && std::hypot(at->x - eyes.x, at->y - eyes.y) > (gEyesOn ? 35.0 : 50.0);
+        away = cw::EyesStandIn(gEyesOn, 0.0);
     }
     if (!away) {
         if (gEyesOn) {
@@ -3928,7 +3918,7 @@ void StepEyes() {
     PutAt(eyes, PlayerEyes());  // where the player's eyes are drawn (with the head's tracking), not the game's camera
     if (!gEyesOn) {
         gEyesOn = true;
-        log::Info("convo: eyes: Shepard's body stands away from the player's view: heads that look at him look at the player's eyes");
+        log::Info("convo: eyes: heads that look at Shepard look at the player's drawn eyes");
     }
     for (ue3::Object* const actor : EyesPeople()) {
         if (actor == nullptr || IsShepardPawn(actor) || !ue3::runtime::IsAlive(actor) || !IsShepardPawn(RawLookTarget(actor))) {

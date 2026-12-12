@@ -95,10 +95,12 @@ FacingStep StepSceneFacing(FacingState& state, FacingFacts const& facts, FacingL
     // turn" (else an eased turn's last few degrees would be taken in one tick).
     bool const sameWait = state.pending && std::abs(Wrap(facts.actualYawDeg - *state.pending)) < 1.0;
     bool const sameGoal = !state.pending && state.goal && std::abs(Wrap(facts.actualYawDeg - *state.goal)) < 1.0;
-    bool const gradual = !sameWait && !sameGoal && moved <= std::max(2.0, 360.0 * dt);  // the game turning it (ME1's test)
-    if (gradual) {
-        state.shownYaw = facts.actualYawDeg;
-        step.event = moved > 0.05 ? FacingEvent::Followed : FacingEvent::None;
+    bool const smallMove = !sameWait && !sameGoal && moved <= std::max(2.0, 360.0 * dt);  // the game turning it (ME1's test)
+    if (smallMove) {
+        if (!facts.ignoreGradual) {
+            state.shownYaw = facts.actualYawDeg;
+            step.event = moved > 0.05 ? FacingEvent::Followed : FacingEvent::None;
+        }
     } else {
         step.sceneTurnDeg = moved;
         if (facts.cameraBearingDeg) {
@@ -170,6 +172,11 @@ FacingStep StepSceneFacing(FacingState& state, FacingFacts const& facts, FacingL
         step.event = FacingEvent::Reface;
     }
     double const target = a.turning ? a.goalYawDeg : state.goal ? *state.goal : state.shownYaw;
+    if (a.turning) {
+        step.goalYawDeg = a.goalYawDeg;
+    } else if (state.goal) {
+        step.goalYawDeg = *state.goal;
+    }
     state.shownYaw = Wrap(state.shownYaw + TurnStepDeg(Wrap(target - state.shownYaw), dt, limits.turnDegPerS));
     // (Arrived: the eased step lands on the goal itself, so nothing is left for a snap.)
     if (state.goal && std::abs(Wrap(*state.goal - state.shownYaw)) < 0.05) state.goal.reset();

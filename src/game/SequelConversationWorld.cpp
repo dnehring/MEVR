@@ -197,9 +197,14 @@ struct Settings {
     int moveTriggerMode = 2;     // worldMoveTriggers: 1 every trigger (ME1's), 2 (the sequels' default) only those the script listens to
     // When the stick walks is one rule, the owner's of 2026-11-28 (research/97 section 5.6; cw::DecideWalk): the wheel up keeps the
     // stick, and the seat, the black, a ride and a scene action hold it; the circle follows a walk-and-talk (cw::FollowSceneWalk).
-    // ME1's worldLookEyes (research/69 "Heads that look past the player"): while Shepard's head stands away from the drawn eyes, a
-    // look-at target at the eyes takes the game's looks at him (EyesStep below).
+    // ME1's worldLookEyes (research/69 "Heads that look past the player"): a look-at target at the player's drawn VR eyes takes
+    // Shepard's place so looks aimed at him reach the player's actual eyes (EyesStep below).
     bool lookEyes = true;
+    // ME1's role-based look-at (worldTurn = roles, worldGlanceDeg, worldGlanceKeepDeg, worldLookRank; RoleLookStep in SequelContinuity.inc):
+    // when the game leaves an NPC without a look-at target, speaker and listener look at each other and bystanders glance within glanceDeg.
+    double glanceDeg = 70.0;
+    double glanceKeepDeg = 85.0;
+    std::int32_t lookRank = 100;
     // ME1's worldStances (research/69 "Stances from above"): the scene from above written by itself (StanceStep below).
     bool stances = false;
     // ME1's worldWalkAlong (research/69 "Walking along"): a moment's matinee waits for a player who falls behind.
@@ -617,6 +622,9 @@ void RefreshSettings() {
         gSettings.remoteShotM = std::clamp(static_cast<double>(vr::settings_file::Int(L"Cinematics", L"worldRemoteShotM", 30, path.c_str())), 5.0, 1000.0);
     }
     gSettings.lookEyes = vr::settings_file::Int(L"Cinematics", L"worldLookEyes", 1, path.c_str()) != 0;
+    gSettings.glanceDeg = std::clamp(static_cast<double>(vr::settings_file::Int(L"Cinematics", L"worldGlanceDeg", 70, path.c_str())), 0.0, 180.0);
+    gSettings.glanceKeepDeg = std::clamp(static_cast<double>(vr::settings_file::Int(L"Cinematics", L"worldGlanceKeepDeg", 85, path.c_str())), 0.0, 180.0);
+    gSettings.lookRank = std::clamp(static_cast<std::int32_t>(vr::settings_file::Int(L"Cinematics", L"worldLookRank", 100, path.c_str())), 0, 99999);
     gCameraFile = vr::settings_file::Int(L"Cinematics", L"worldCamera", 0, path.c_str()) != 0;
     gSettings.stances = vr::settings_file::Int(L"Cinematics", L"worldStances", 0, path.c_str()) != 0;
     gSettings.walkAlong = vr::settings_file::Int(L"Cinematics", L"worldWalkAlong", 1, path.c_str()) != 0;
@@ -1081,25 +1089,28 @@ std::vector<ue3::Object*> NearPawns(ue3::Object* controller, ik::Vec3 const& at,
     return out;
 }
 
-// ---- The eyes stand-in (ME1's StepEyes, worldLookEyes; core cw::EyesStandIn): while Shepard's head as the scene animates it
-// stands half a metre (flat) from where the player's eyes are drawn, a look-at target of the game's own kind
-// (SFXGame.BioLookAtTarget, made once, kept at the drawn eyes) takes his place: each look the game aims at his pawn is moved to
-// it at its own rank (ME2: BioPawn.SetLookAtTarget; ME3: SFXModule_LookAt.ChangeTarget), and given back when his head is with
-// the eyes again or the scene ends. Pinned under the player (every opening on the sequels) his head stays within ME1's 0.5 m:
-// it acts in moments (the script walks him) and when the player's own steps or lean take the eyes away from his body.
+// ---- The eyes stand-in (ME1's StepEyes, worldLookEyes; core cw::EyesStandIn): a look-at target of the game's own kind
+// (SFXGame.BioLookAtTarget, made once, kept at the player's drawn VR eyes) takes Shepard's place while worldLookEyes is on:
+// each look the game aims at Shepard's pawn (or ConversationPlayer) is moved to it at its own rank (ME2: BioPawn.SetLookAtTarget;
+// ME3: SFXModule_LookAt.ChangeTarget), and given back when the stand-in turns off or the scene ends.
 ue3::ClassRef gEyesClass{"SFXGame.BioLookAtTarget", ue3::kEveryGame};
 ue3::FunctionRef gActorSpawn{"Engine.Actor.Spawn", ue3::kEveryGame};
 ue3::FieldRef gActorStatic{"Engine.Actor", "bStatic", ue3::kEveryGame};
 ue3::FieldRef gActorNoDelete{"Engine.Actor", "bNoDelete", ue3::kEveryGame};
 struct EyesState {
+    struct Touched {
+        ue3::Kept actor;
+        ue3::Kept original;      // shepard or conversationPlayer, restored on GiveBackEyes
+    };
     ue3::Kept target;            // the BioLookAtTarget (alive across scenes; made again after a level change)
     bool failed = false;         // could not be made (logged once)
-    bool on = false;             // this tick: his head is away and the eyes stand in for him
+    bool on = false;             // this tick: the drawn-eyes target stands in for Shepard
     unsigned swapped = 0;        // looks moved to the eyes (this scene)
     unsigned refused = 0;        // ... the game kept its own
     unsigned given = 0;          // ... given back to him
     double gapUnits = -1.0;      // his head from the drawn eyes, flat, last step
     std::vector<void const*> logged;
+    std::vector<Touched> touched;  // actors whose look we moved, kept so GiveBackEyes works even if gC.controller dies
 };
 EyesState gEyesState;
 std::optional<bool> gEyesOverride;  // `mevr convo eyes on|off` (an A/B); unset: [Cinematics] worldLookEyes
@@ -1216,16 +1227,27 @@ std::string PortraitGazeConsole(std::string_view args) {
 }
 #endif
 
-// Every look at the eyes back to Shepard's pawn, at its own rank.
+// Every look at the eyes back to its original Shepard target, at its own rank.
 void GiveBackEyes(std::vector<ue3::Object*> const& people, ue3::Object* shepard, char const* why) {
     ue3::Object* const eyes = gEyesState.target.Live();
-    if (eyes == nullptr) return;
-    unsigned given = 0;
-    for (ue3::Object* const actor : people) {
-        LookNow const look = LookOf(actor);
-        if (!look.known || look.target != eyes) continue;
-        if (shepard != nullptr && ue3::runtime::IsAlive(shepard) && SetLookRanked(actor, shepard, look.rank)) ++given;
+    if (eyes == nullptr) {
+        gEyesState.touched.clear();
+        return;
     }
+    unsigned given = 0;
+    std::vector<ue3::Object*> done;
+    auto const giveBack = [&](ue3::Object* actor, ue3::Object* orig) {
+        if (actor == nullptr || !ue3::runtime::IsAlive(actor)) return;
+        if (std::find(done.begin(), done.end(), actor) != done.end()) return;
+        done.push_back(actor);
+        LookNow const look = LookOf(actor);
+        if (!look.known || look.target != eyes) return;
+        ue3::Object* const back = orig != nullptr && ue3::runtime::IsAlive(orig) ? orig : shepard;
+        if (back != nullptr && ue3::runtime::IsAlive(back) && SetLookRanked(actor, back, look.rank)) ++given;
+    };
+    for (EyesState::Touched const& t : gEyesState.touched) giveBack(t.actor.Live(), t.original.Live());
+    for (ue3::Object* const actor : people) giveBack(actor, shepard);
+    gEyesState.touched.clear();
     gEyesState.given += given;
     if (given != 0) {
         log::Info("conversation world: eyes: {} look{} at the player's eyes given back to Shepard ({})", given, given == 1 ? "" : "s", why);
@@ -1236,10 +1258,12 @@ void GiveBackEyes(std::vector<ue3::Object*> const& people, ue3::Object* shepard,
 void EyesStep(ue3::Object* controller, std::vector<ue3::Object*> const& people, std::optional<ik::Vec3> const& drawnEyes,
     char const* scene, std::uint32_t serial) {
     ue3::Object* const shepard = controller != nullptr ? player::Pawn(controller) : nullptr;
+    ue3::Object* const conversationPlayer = gC.on && gC.controller != nullptr && ue3::runtime::IsAlive(gC.controller)
+        ? ConversationPlayer(gC.controller) : nullptr;
     bool const wanted = gEyesOverride.value_or(gSettings.lookEyes);
     std::optional<ik::Vec3> const head = ShepardSceneHead(shepard);
     gEyesState.gapUnits = head && drawnEyes ? std::hypot(head->x - drawnEyes->x, head->y - drawnEyes->y) : -1.0;
-    bool const away = wanted && head && drawnEyes && cw::EyesStandIn(gEyesState.on, gEyesState.gapUnits);
+    bool const away = wanted && drawnEyes && cw::EyesStandIn(gEyesState.on, gEyesState.gapUnits);
     if (!away) {
         if (gEyesState.on) {
             gEyesState.on = false;
@@ -1255,15 +1279,34 @@ void EyesStep(ue3::Object* controller, std::vector<ue3::Object*> const& people, 
     PutEyesAt(eyes, *drawnEyes);  // where the player's eyes are drawn (the head's tracking in it), not the game's camera
     if (!gEyesState.on) {
         gEyesState.on = true;
-        log::Info("conversation world: {} {}: eyes: Shepard's head stands {:.2f} m from the player's drawn eyes: heads that look at him "
-                  "look at the player's eyes", scene, serial, gEyesState.gapUnits / 100.0);
+        if (gEyesState.gapUnits >= 0.0) {
+            log::Info("conversation world: {} {}: eyes: Shepard's head stands {:.2f} m from the player's drawn eyes: heads that look at him "
+                      "look at the player's eyes", scene, serial, gEyesState.gapUnits / 100.0);
+        } else {
+            log::Info("conversation world: {} {}: eyes: heads that look at Shepard look at the player's drawn eyes", scene, serial);
+        }
     }
     for (ue3::Object* const actor : people) {
-        if (actor == nullptr || actor == shepard || !ue3::runtime::IsAlive(actor)) continue;
+        if (actor == nullptr || actor == shepard || actor == conversationPlayer || !ue3::runtime::IsAlive(actor)) continue;
         LookNow const look = LookOf(actor);
-        if (!look.known || look.target == nullptr || look.target != shepard) continue;
+        bool const atShepard = look.target != nullptr &&
+            (look.target == shepard || (conversationPlayer != nullptr && look.target == conversationPlayer));
+        if (!look.known || !atShepard) continue;
         bool const moved = SetLookRanked(actor, eyes, look.rank) && LookOf(actor).target == eyes;
-        moved ? ++gEyesState.swapped : ++gEyesState.refused;
+        if (moved) {
+            ++gEyesState.swapped;
+            bool tracked = false;
+            for (EyesState::Touched& t : gEyesState.touched) {
+                if (t.actor.Live() == actor) {
+                    t.original = ue3::Kept(look.target);
+                    tracked = true;
+                    break;
+                }
+            }
+            if (!tracked) gEyesState.touched.push_back({ue3::Kept(actor), ue3::Kept(look.target)});
+        } else {
+            ++gEyesState.refused;
+        }
         if (std::find(gEyesState.logged.begin(), gEyesState.logged.end(), actor) == gEyesState.logged.end()) {
             gEyesState.logged.push_back(actor);
             log::Info("conversation world: {} {}: eyes: {}'s look at Shepard (rank {}) {}", scene, serial, ue3::runtime::FullName(actor),
@@ -1282,6 +1325,7 @@ void EyesEnd(ue3::Object* controller, std::vector<ue3::Object*> const& people, c
     gEyesState.on = false;
     gEyesState.swapped = gEyesState.refused = gEyesState.given = 0;
     gEyesState.logged.clear();
+    gEyesState.touched.clear();
 }
 
 // The first-person eyes from Shepard's head bone (ME1's eyeFromHead; core cw::NoteEyeFromHead): learned on foot from the game's
@@ -1599,6 +1643,8 @@ void StartAtPutBack(char const* why);         // (below, `mevr convo startat`: a
 void CircleEnd(char const* why);              // (game/SequelCircle.inc)
 void ContinuityAfterCamera(ue3::Object* controller);  // (game/SequelContinuity.inc)
 void ContinuityEnd(char const* why);
+void RoleLookStep(ue3::Object* controller, ue3::Object* pawn, std::vector<ue3::Object*> const& people, std::optional<ik::Vec3> const& drawnEyes);
+void ReleaseRoleLooks(char const* why);
 bool CircleWalking(void const* actor);
 bool CircleComposing();
 bool StancesOn();
@@ -1643,8 +1689,11 @@ void End(conversation_world::Link const& link, char const* why) {
         if (StancesOn()) log::Info("conversation world: {}", WriteStance("end", false));
         ue3::Object* const controller = player::Controller();
         ue3::Object* const conversation = gC.controller != nullptr && ue3::runtime::IsAlive(gC.controller) ? gC.controller : nullptr;
-        EyesEnd(controller, conversation != nullptr ? Speakers(conversation, ConversationPlayer(conversation)) : std::vector<ue3::Object*>{},
-            "conversation", gC.serial);
+        std::vector<ue3::Object*> const people = conversation != nullptr ? Speakers(conversation, ConversationPlayer(conversation)) : std::vector<ue3::Object*>{};
+        ReleaseRoleLooks("the conversation ended");
+        EyesEnd(controller, people, "conversation", gC.serial);
+    } else {
+        ReleaseRoleLooks("the conversation ended");
     }
     ShowTestHidden();
     WalkLegsEnd();
@@ -4501,9 +4550,11 @@ void Tick(conversation_world::Link const& link) {
         StepHeadDriveTick("conversation", gC.serial, pawn, withHim, SeatHolding(gC.seat, gC.seatPlace), gDrawnEyes, false, nullptr);
     }
     if (gC.placed) {
-        // The looks at the player's drawn eyes (ME1's worldLookEyes), the broken runs' hides, the records from above.
+        // The looks at the player's drawn eyes (ME1's worldLookEyes), ME1's role-based look-at (worldTurn = roles), the broken runs'
+        // hides, and the records from above.
         std::vector<ue3::Object*> const people = Speakers(gC.controller, ConversationPlayer(gC.controller));
         EyesStep(controller, people, gDrawnEyes, "conversation", gC.serial);
+        if (!gC.skipped) RoleLookStep(controller, pawn, people, gDrawnEyes);
         StepCircle(controller, pawn, now);  // the conversational circle and the squad's formation (game/SequelCircle.inc)
         ApplyTestHides(controller, gOwner.Read<ue3::Object*>(gC.controller).value_or(nullptr));
         StanceStep(people);

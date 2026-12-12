@@ -28,6 +28,7 @@ struct ContinuitySettings {
     ik::inertial::Settings blend;
     ik::inertial::RootLockLimits rootLock;  // worldPoseRootLock (1), worldPoseRootLockM (0.3)
     bool facing = true;
+    cw::TurnRule turnRule = cw::TurnRule::Roles;
     cw::FacingLimits facingLimits;
     double turnWithinUnits = 400.0;
     cw::MotionLimits motion;
@@ -84,7 +85,8 @@ void ReadContinuitySettings() {
         vr::settings_file::String(L"Cinematics", L"worldTurn", L"roles", text, static_cast<DWORD>(std::size(text)), path.c_str());
         std::string narrow;
         for (wchar_t const* p = text; *p != 0; ++p) narrow.push_back(static_cast<char>(*p & 0x7F));
-        c.facing = cw::ParseTurnRule(narrow, cw::TurnRule::Roles) != cw::TurnRule::Off;  // look and always: the roles' rule here
+        c.turnRule = cw::ParseTurnRule(narrow, cw::TurnRule::Roles);
+        c.facing = c.turnRule != cw::TurnRule::Off;  // look and always: the roles' rule here
     }
     c.facingLimits.turnDegPerS = number(L"worldTurnDegPerS", 60.0, 10.0, 1000.0);
     c.facingLimits.keepDeg = number(L"worldTurnKeepDeg", 10.0, 0.0, 90.0);
@@ -401,8 +403,8 @@ bool CircleTouched(ue3::Object const* actor) {
     return false;
 }
 
-// Turned to `yawDeg` as drawn now: the pawn's rotation and its desired rotation (ME1's SetRotation and SetDesired: else the pawn's
-// physics turns it back within the tick).
+// Turned to `yawDeg` as drawn now: the pawn's rotation and its desired rotation (ME1's SetRotation and BioSetDesiredRotation with
+// bForce=true: else the pawn's physics keeps pulling it back toward the stage's dropped facing over the following ticks).
 void TurnBodyTo(ue3::Object* actor, ue3::Rotator const& now, double yawDeg) {
     ue3::Rotator r = now;
     r.yaw = static_cast<std::int32_t>(std::lround(yawDeg * 65536.0 / 360.0));
@@ -412,7 +414,7 @@ void TurnBodyTo(ue3::Object* actor, ue3::Rotator const& now, double yawDeg) {
     }
     if (ue3::Function* const desired = gBioSetDesiredRotation.Get(); desired != nullptr && player::IsBioPawn(actor)) {
         ue3::Params p(ue3::runtime::Get(), desired);
-        if (p.Valid() && p.Set("rDesiredRotation", r) && p.SetBool("bForce", false)) ue3::runtime::Call(actor, desired, p);
+        if (p.Valid() && p.Set("rDesiredRotation", r) && p.SetBool("bForce", true)) ue3::runtime::Call(actor, desired, p);
     }
 }
 
@@ -601,6 +603,7 @@ std::optional<ue3::Vector> WalkInMark(ue3::Object* actor, PersonMotion const& pm
 // whatever the game names the line's listener. Never for the squad nor someone the circle placed (their facings are the player's
 // formation's). Its look is then not the player's: no re-face for him, and the audit doesn't owe it to him.
 bool AddressesAnotherNow(ue3::Object* actor, ue3::Vector const& place, ue3::Object* pawn, ue3::Object* player) {
+    if (gMotion.serial != gC.serial) return false;
     auto const it = gMotion.people.find(actor);
     if (it == gMotion.people.end() || !it->second.sceneYaw || !gDrawnEyes || IsSquad(actor) || CircleTouched(actor)) return false;
     PersonMotion const& pm = it->second;
@@ -617,6 +620,205 @@ bool AddressesAnotherNow(ue3::Object* actor, ue3::Vector const& place, ue3::Obje
         }
     }
     return cw::AddressesAnother(Cw(pm.stageAt.value_or(place)), *pm.sceneYaw, playerAt, others, gContinuity.stageOnce.targetDeg);
+}
+
+// ---- Role-based eye contact (ME1's RoleLook, cw::AttendAs, worldTurn = roles; 2026-12-11, Miranda report 2026-12-11-195024-LE2) ----
+// When the game leaves an NPC without a look-at target during a held first-person conversation, the speaker and the one spoken to
+// look at each other (aimed at the player's drawn-eyes BioLookAtTarget when the partner is Shepard), and bystanders glance at the
+// speaker within worldGlanceDeg. Any game-authored look-at target stands (our targets go at worldLookRank 100, below the game's 99999),
+// and anyone the scene composed to address another NPC (AddressesAnotherNow) keeps the scene's focus.
+struct RoleLookPerson {
+    ue3::Kept actor;                     // kept across ticks (safe release even if gC.controller dies before End)
+    cw::RoleState role;
+    ue3::Object const* rolePartner = nullptr;
+    ue3::Object* lookOurs = nullptr;     // semantic target we gave (pawn for player, or other actor)
+    ue3::Object* rawOurs = nullptr;      // exact UE3 object written (eyesTarget or partner)
+    std::int32_t rankOurs = 0;           // rank actually stored by the engine when our target was accepted
+    ue3::Object* lookWanted = nullptr;
+    ue3::Object* lookGame = nullptr;
+    ue3::Object* heard = nullptr;
+    double lookWantedS = 0.0;
+    double lookRetryS = 0.0;
+};
+struct RoleLookScene {
+    std::uint32_t serial = 0;
+    std::map<void const*, RoleLookPerson> people;
+    unsigned looksGame = 0, looksSet = 0, glances = 0, looksRefused = 0, heardOnly = 0;
+};
+RoleLookScene gRoleLooks;
+
+void ReleaseRoleLooks(char const* why) {
+    unsigned released = 0;
+    ue3::Object* const eyesTarget = gEyesState.target.Live();
+    for (auto& [key, st] : gRoleLooks.people) {
+        (void)key;
+        ue3::Object* const actor = st.actor.Live();
+        if (actor == nullptr || st.rawOurs == nullptr) continue;
+        LookNow const look = LookOf(actor);
+        bool const stillOurs = look.known && look.rank == st.rankOurs &&
+            (look.target == st.rawOurs || (st.lookOurs != nullptr && eyesTarget != nullptr && look.target == eyesTarget));
+        if (stillOurs && SetLookRanked(actor, nullptr, st.rankOurs)) ++released;
+    }
+    if (gRoleLooks.looksSet + gRoleLooks.looksRefused + released != 0) {
+        log::Info("conversation world: role look: conversation {}: {} set ({} glances), {} game-authored kept, {} refused, {} released ({})",
+            gRoleLooks.serial, gRoleLooks.looksSet, gRoleLooks.glances, gRoleLooks.looksGame, gRoleLooks.looksRefused, released, why);
+    }
+    gRoleLooks = {};
+}
+
+void RoleLookStep(ue3::Object* /*controller*/, ue3::Object* pawn, std::vector<ue3::Object*> const& people,
+    std::optional<ik::Vec3> const& drawnEyes) {
+    ReadContinuitySettings();
+    if (!gC.on || !gC.placed || gC.skipped || gC.controller == nullptr || !ue3::runtime::IsAlive(gC.controller)) return;
+    if (pawn == nullptr || !ue3::runtime::IsAlive(pawn)) return;
+    if (gContinuity.turnRule != cw::TurnRule::Roles) {
+        if (!gRoleLooks.people.empty()) ReleaseRoleLooks("worldTurn is no longer roles");
+        return;
+    }
+    if (gRoleLooks.serial != gC.serial) {
+        if (!gRoleLooks.people.empty()) ReleaseRoleLooks("a new conversation began");
+        gRoleLooks.serial = gC.serial;
+    }
+    ue3::Object* const conversationPlayer = ConversationPlayer(gC.controller);
+    ue3::Object* const speaker = gSpeakerNow.Read<ue3::Object*>(gC.controller).value_or(nullptr);
+    ue3::Object* listener = gListenerNow.Read<ue3::Object*>(gC.controller).value_or(nullptr);
+    bool const shepardSpeaks = speaker != nullptr && (speaker == pawn || speaker == conversationPlayer);
+    if (listener == conversationPlayer || (listener == nullptr && speaker != nullptr && !shepardSpeaks)) listener = pawn;
+    ue3::Object* const speakerNow = shepardSpeaks ? pawn : speaker;
+    ue3::Object* const eyesTarget = gEyesState.on ? gEyesState.target.Live() : nullptr;
+    auto const id = [](ue3::Object const* o) { return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(o)); };
+    double const nowS = static_cast<double>(GetTickCount64() - gC.startMs) / 1000.0;
+    double const fromMark = std::hypot(gC.pin.x - gC.markAt.x, gC.pin.y - gC.markAt.y);
+    double const markGate = StageOnceOn() ? 1e9 : fromMark;
+    constexpr double kDegPerRad = 180.0 / 3.14159265358979323846;
+
+    for (ue3::Object* const actor : people) {
+        if (actor == nullptr || actor == pawn || actor == conversationPlayer || !ue3::runtime::IsAlive(actor) || !IsPerson(actor) ||
+            gActorHiddenRead.ReadBool(actor).value_or(false)) {
+            continue;
+        }
+        LookNow const look = LookOf(actor);
+        if (!CanLook(actor, look)) continue;
+        auto const place = player::Location(actor);
+        auto const rot = player::Rotation(actor);
+        if (!place || !rot) continue;
+
+        RoleLookPerson& st = gRoleLooks.people[actor];
+        if (st.actor.Live() != actor) st.actor = ue3::Kept(actor);
+        ue3::Object* const rawTarget = look.target;
+        bool const isPlayerTarget = rawTarget != nullptr &&
+            (rawTarget == pawn || rawTarget == conversationPlayer || (eyesTarget != nullptr && rawTarget == eyesTarget));
+        // Keep ownership across EyesStep's pawn <-> eyesTarget alias in both directions.
+        if (st.lookOurs == pawn && look.known && look.rank == st.rankOurs &&
+            (rawTarget == pawn || (eyesTarget != nullptr && rawTarget == eyesTarget))) {
+            st.rawOurs = rawTarget;
+        }
+        bool const isOurs = st.rawOurs != nullptr && rawTarget == st.rawOurs && look.known && look.rank == st.rankOurs;
+        ue3::Object* const semanticGame = isPlayerTarget ? pawn : rawTarget;
+        ue3::Object* const authored = rawTarget != nullptr && !isOurs ? semanticGame : nullptr;
+
+        cw::Role const role = cw::RoleOf(id(actor), id(speakerNow), id(listener));
+        if (authored != nullptr) {
+            if (authored != st.lookGame) {
+                st.lookGame = authored;
+                ++gRoleLooks.looksGame;
+                log::Info("conversation world: role look: at {:.1f} s {} ({}) looks at {} by the game's own look-at (rank {}): left to it",
+                    nowS, DisplayName(actor, pawn), cw::Name(role), authored == pawn ? std::string("the player") : ShortName(authored), look.rank);
+            }
+            st.lookOurs = nullptr;
+            st.rawOurs = nullptr;
+            st.rankOurs = 0;
+            st.lookWanted = nullptr;
+            st.role = {};
+            continue;
+        }
+        st.lookGame = nullptr;
+
+        ue3::Object* partner = reinterpret_cast<ue3::Object*>(static_cast<std::uintptr_t>(cw::PartnerOf(id(actor), id(speakerNow), id(listener))));
+        if (partner != nullptr && !ue3::runtime::IsAlive(partner)) partner = nullptr;
+        if (role != cw::Role::Bystander && partner == pawn && AddressesAnotherNow(actor, *place, pawn, conversationPlayer)) partner = nullptr;
+
+        std::optional<double> off;
+        double flatDist = 1e9;
+        if (partner != nullptr) {
+            std::optional<ik::Vec3> theirs;
+            if (partner == pawn) {
+                if (drawnEyes) {
+                    theirs = *drawnEyes;
+                } else if (auto const at = player::Location(pawn)) {
+                    theirs = V(*at);
+                }
+            } else if (auto const at = player::Location(partner)) {
+                theirs = V(*at);
+            }
+            if (theirs) {
+                double const dx = theirs->x - place->x, dy = theirs->y - place->y;
+                flatDist = std::hypot(dx, dy);
+                if (flatDist > 20.0) {
+                    off = std::remainder(std::atan2(dy, dx) * kDegPerRad - YawDeg(*rot), 360.0);
+                }
+            }
+        }
+        if (partner != st.rolePartner) {
+            st.rolePartner = partner;
+            st.role = {};
+        }
+        std::optional<HeadPose> const head = HeadPoseOf(actor);
+        double const headAbove = head ? head->at.z - place->z : 1e9;
+        bool const bodyFor = role != cw::Role::Bystander && partner == pawn && player::IsBioPawn(actor) &&
+            flatDist <= gContinuity.turnWithinUnits && cw::MayReface(markGate, headAbove);
+        cw::RoleLimits limits;
+        limits.glanceDeg = gSettings.glanceDeg;
+        limits.glanceKeepDeg = gSettings.glanceKeepDeg;
+        cw::RoleAttention const attend = cw::AttendAs(st.role, role, id(actor), off, bodyFor, limits);
+        ue3::Object* const wanted = attend.look ? partner : nullptr;
+        if (role == cw::Role::Bystander && partner != nullptr && off && !attend.look && st.heard != partner) {
+            st.heard = partner;
+            ++gRoleLooks.heardOnly;
+            log::Info("conversation world: role look: at {:.1f} s {} (bystander) hears {} {:.0f} deg off its facing, outside a glance ({:.0f} deg): no look",
+                nowS, DisplayName(actor, pawn), partner == pawn ? std::string("the player") : ShortName(partner), std::abs(*off), gSettings.glanceDeg);
+        }
+        if (wanted != st.lookWanted) {
+            st.lookWanted = wanted;
+            st.lookWantedS = nowS;
+        }
+        ue3::Object* const desiredRaw = wanted == pawn && eyesTarget != nullptr ? eyesTarget : wanted;
+        bool const needsWrite = wanted != st.lookOurs || (wanted != nullptr && (!isOurs || st.rawOurs != desiredRaw));
+        if (needsWrite && nowS - st.lookWantedS >= attend.delayS && nowS >= st.lookRetryS) {
+            if (wanted == nullptr) {
+                if (isOurs) SetLookRanked(actor, nullptr, st.rankOurs);
+                st.lookOurs = nullptr;
+                st.rawOurs = nullptr;
+                st.rankOurs = 0;
+            } else {
+                bool const called = SetLookRanked(actor, desiredRaw, gSettings.lookRank);
+                LookNow const after = called ? LookOf(actor) : look;
+                if (called && after.known && after.target == desiredRaw) {
+                    bool const changed = wanted != st.lookOurs;
+                    st.lookOurs = wanted;
+                    st.rawOurs = desiredRaw;
+                    st.rankOurs = after.rank;
+                    if (changed) {
+                        ++gRoleLooks.looksSet;
+                        if (role == cw::Role::Bystander) ++gRoleLooks.glances;
+                        st.heard = nullptr;
+                        log::Info("conversation world: role look: at {:.1f} s {} ({}) looks at {}: {:.0f} deg off its body's facing{}",
+                            nowS, DisplayName(actor, pawn), cw::Name(role), wanted == pawn ? std::string("the player") : ShortName(wanted),
+                            off ? std::abs(*off) : 0.0, role == cw::Role::Bystander ? " (a glance; its body stays)" : "");
+                    }
+                } else {
+                    st.lookOurs = nullptr;
+                    st.rawOurs = nullptr;
+                    st.rankOurs = 0;
+                    st.lookRetryS = nowS + 0.5;
+                    if (gRoleLooks.looksRefused++ == 0) {
+                        log::Info("conversation world: role look: at {:.1f} s {}'s look at {} was refused by the game (asked rank {}, held rank {}): asked again every half second",
+                            nowS, DisplayName(actor, pawn), wanted == pawn ? std::string("the player") : ShortName(wanted), gSettings.lookRank, after.rank);
+                    }
+                }
+            }
+        }
+    }
 }
 
 void LogWalkIn(PersonMotion const& pm, double atS, std::int32_t entry, std::uint64_t nowMs, char const* what, std::string const& detail) {
@@ -912,9 +1114,10 @@ void ContinuityAfterCamera(ue3::Object* controller) {
             facts.actualYawDeg = YawDeg(*rot);
             facts.dtS = std::clamp(dt, 0.0, 0.1);
             if (!pm.sceneYaw && !walking) pm.sceneYaw = facts.actualYawDeg;  // (the scene's composition as first drawn)
-            // Stage once: a facing the stage sets at once while its node for the person is not where the person stands (a dropped
-            // re-stage, the circle's or the squad's place, a real move still waiting) is that other place's facing: dropped, the body
-            // keeps the facing drawn (the look-at chain and ME1's re-face for the player below still turn it).
+            // Stage once: a facing the stage sets while its node for the person is not where the person stands (a dropped re-stage, the
+            // circle's or the squad's place, a real move still waiting) is that other place's facing: a jump is retargeted if it points
+            // at someone from the node, else dropped; a small per-tick physics/track drift toward a dropped facing is held at shownYaw so
+            // it cannot ratchet the body away from the player tick by tick (2026-12-11, Miranda report 2026-12-11-195024-LE2).
             bool retargeted = false;
             if (forAnotherPlace && pm.facing.have && !walking && !MovedByUsLately(actor, 500)) {
                 double const jump = std::abs(std::remainder(facts.actualYawDeg - pm.facing.shownYaw, 360.0));
@@ -978,6 +1181,8 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                     if (auto const after = player::Rotation(actor)) rot = after;
                     facts.actualYawDeg = toward ? *toward : pm.facing.shownYaw;
                     retargeted = toward.has_value();
+                } else {
+                    facts.ignoreGradual = true;
                 }
             }
             facts.nowS = at;
@@ -1101,7 +1306,7 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                 std::string const detail = sceneWord
                     ? std::format("the scene's facing {:.0f} deg at once, {:.0f} deg from the one drawn ({:.0f})", facts.actualYawDeg,
                           step.sceneTurnDeg, step.yawDeg)
-                    : std::format("from {:.0f} deg toward {:.0f}", step.yawDeg, pm.facing.goal ? *pm.facing.goal : step.yawDeg);
+                    : std::format("from {:.0f} deg toward {:.0f}", step.yawDeg, step.goalYawDeg.value_or(pm.facing.goal.value_or(step.yawDeg)));
                 NoteTrailEvent(nowMs, pm.name, what, detail);
                 if (sceneWord) {
                     TrailAbsorbed a;

@@ -178,6 +178,77 @@ void TestFacingHeldAndReface() {
     // ... and home 3 s after its last line with him (no bearing any more).
     double const home = Run(r, std::nullopt, actual, 6.0, now, limits, maxStep);
     CHECK(Off(home, 0.0) < 2.0);
+    // Re-face populates goalYawDeg with the attention target (not empty/shownYaw).
+    {
+        cw::FacingState rg;
+        cw::FacingFacts rgf;
+        rgf.dtS = 0.05;
+        rgf.actualYawDeg = 0.0;
+        rgf.playerBearingDeg = 120.0;
+        cw::StepSceneFacing(rg, rgf, limits);
+        cw::FacingStep began;
+        for (int i = 0; i < 25; ++i) {
+            rgf.nowS += rgf.dtS;
+            rgf.actualYawDeg = rg.shownYaw;
+            began = cw::StepSceneFacing(rg, rgf, limits);
+            if (began.event == cw::FacingEvent::Reface) break;
+        }
+        CHECK(began.event == cw::FacingEvent::Reface && began.goalYawDeg && Off(*began.goalYawDeg, 80.0) < 1e-6);
+    }
+    // ignoreGradual prevents both sub-threshold (+3 deg/tick) and sub-0.05 deg/tick pawn physics drift from ratcheting shownYaw
+    // away, while still writing shownYaw back and allowing StepAttention re-face and Home return.
+    {
+        cw::FacingState ig;
+        cw::FacingFacts igf;
+        igf.dtS = 1.0 / 90.0;
+        igf.actualYawDeg = -3.0;
+        cw::StepSceneFacing(ig, igf, limits);
+        for (int i = 0; i < 40; ++i) {
+            igf.nowS += igf.dtS;
+            igf.actualYawDeg = ig.shownYaw + 3.0;  // <= max(2, 360*dt) = 4.0 deg
+            igf.ignoreGradual = true;
+            cw::FacingStep const st = cw::StepSceneFacing(ig, igf, limits);
+            CHECK(st.event == cw::FacingEvent::None && st.write && Off(st.yawDeg, -3.0) < 1e-6);
+        }
+        CHECK(Off(ig.shownYaw, -3.0) < 1e-6);
+        // Even 0.04 deg/tick drift (below 0.05 write epsilon) stays anchored at -3.0 and writes back once accumulated > 0.05.
+        double drifted = -3.0;
+        bool wroteBack = false;
+        for (int i = 0; i < 5; ++i) {
+            igf.nowS += igf.dtS;
+            drifted += 0.04;
+            igf.actualYawDeg = drifted;
+            igf.ignoreGradual = true;
+            cw::FacingStep const st = cw::StepSceneFacing(ig, igf, limits);
+            CHECK(st.event == cw::FacingEvent::None && Off(st.yawDeg, -3.0) < 1e-6);
+            if (st.write) {
+                wroteBack = true;
+                drifted = st.yawDeg;
+            }
+        }
+        CHECK(wroteBack && Off(ig.shownYaw, -3.0) < 1e-6);
+        // Re-face toward the player (at 120 deg) and return Home still work cleanly under ignoreGradual = true.
+        bool refaced = false;
+        for (int i = 0; i < 360; ++i) {
+            igf.nowS += igf.dtS;
+            igf.actualYawDeg = ig.shownYaw;
+            igf.playerBearingDeg = 120.0;
+            igf.ignoreGradual = true;
+            cw::FacingStep const st = cw::StepSceneFacing(ig, igf, limits);
+            if (st.event == cw::FacingEvent::Reface) refaced = true;
+        }
+        CHECK(refaced && Off(ig.shownYaw, 80.0) < 2.0);
+        bool homed = false;
+        for (int i = 0; i < 540; ++i) {
+            igf.nowS += igf.dtS;
+            igf.actualYawDeg = ig.shownYaw;
+            igf.playerBearingDeg.reset();
+            igf.ignoreGradual = true;
+            cw::FacingStep const st = cw::StepSceneFacing(ig, igf, limits);
+            if (st.event == cw::FacingEvent::Home) homed = true;
+        }
+        CHECK(homed && Off(ig.shownYaw, -3.0) < 2.0);
+    }
     // keepDeg 0 and hold off: every facing set at once is eased (ME1's rule without the continuity's drop).
     cw::FacingLimits me1;
     me1.keepDeg = 0.0;

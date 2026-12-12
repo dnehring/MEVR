@@ -7,6 +7,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **First-person conversations keep eye contact in Mass Effect 2 and 3 (and follow your headset eyes in all three games).**
+  Speakers and listeners in Mass Effect 2 and 3 now receive role-based eye contact when the game leaves an NPC without a look-at
+  target (matching Mass Effect 1), bystanders within a glance look at the speaker, and looks aimed at Shepard always track your
+  actual VR eyes in all three games instead of waiting until you move half a metre from Shepard's animated head. Also fixed a
+  facing drift in Mass Effect 2 and 3 where pawn physics could gradually turn an NPC toward a dropped camera-cut facing.
 - **DLSS is sharper, and DLAA is gone.** DLSS Super Resolution now sharpens its result and lets the game use the sharper
   texture detail DLSS needs, so Quality keeps as much fine detail as DLAA did while rendering under half the pixels and holding
   90 Hz. DLAA is no longer offered: at a full-size target it missed 90 Hz and blurred more than having DLSS off. A saved DLAA

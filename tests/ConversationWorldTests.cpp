@@ -1526,13 +1526,18 @@ void TestEyes() {
     CHECK(std::abs(e.eye.x - 24.5) < 1e-9 && std::abs(e.eye.z - 13.5) < 1e-9);
     CHECK(cw::EyeFromHeadOr(e, {8.9, 1.7, 29.3}).x == e.eye.x);
 
-    // The eyes stand-in (ME1's 50 units on, 35 off): his body under the player (0.07-0.17 m) never; a walk or lean away does.
-    CHECK(!cw::EyesStandIn(false, 17.0));
-    CHECK(!cw::EyesStandIn(false, 50.0));
-    CHECK(cw::EyesStandIn(false, 51.0));
-    CHECK(cw::EyesStandIn(true, 40.0));   // hysteresis: still away
-    CHECK(!cw::EyesStandIn(true, 35.0));  // with him again
-    CHECK(!cw::EyesStandIn(true, std::nan("")));
+    // The eyes stand-in: default (onUnits 0) always uses the drawn-eyes target regardless of flat gap; an explicit threshold keeps
+    // ME1's hysteresis (50 units on, 35 off).
+    CHECK(cw::EyesStandIn(false, 0.0));
+    CHECK(cw::EyesStandIn(false, 17.0));
+    CHECK(cw::EyesStandIn(false, std::nan("")));
+    cw::EyesStandInLimits const gapLimits{50.0, 35.0};
+    CHECK(!cw::EyesStandIn(false, 17.0, gapLimits));
+    CHECK(!cw::EyesStandIn(false, 50.0, gapLimits));
+    CHECK(cw::EyesStandIn(false, 51.0, gapLimits));
+    CHECK(cw::EyesStandIn(true, 40.0, gapLimits));   // hysteresis: still away
+    CHECK(!cw::EyesStandIn(true, 35.0, gapLimits));  // with him again
+    CHECK(!cw::EyesStandIn(true, std::nan(""), gapLimits));
 
     // The view sits with him (ME1's StepSeat numbers): standing learns 75 units; 15 under it he sits and the view follows his
     // head down at 1 m/s outside 4 units; 8 under standing he is up again and the view comes up; crouched never sits.

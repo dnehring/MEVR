@@ -1263,3 +1263,31 @@ keep "first person until the acted-on line", then the 3D screen.
   2026-12-06: which of the two limits option C would have to relax, and by how much); the opening's line `the opening's cut is a walk to the vantage`; the marker's `convo: marker: ... a place
   to watch the scene from`; the stance record's `start` block `vantage`, `vantages`, `vantagesNone`; the end line's `vantage
   (worldVantage): n walks to one, m cuts with none`. Unit tests: `TestVantage` in `tests/ConversationWorldTests.cpp`.
+
+## Eye contact on the sequels and the drawn-eyes target (all three games; 2026-12-11)
+
+- **Why** (the owner's report `2026-12-11-195024-LE2`, Miranda on the Normandy, `norvx_relationship_00_h_dlg`): in ME2's second
+  conversation Miranda stood ~1.9 m in front of the player at ~57 deg off facing the desk with zero head or eye turn. Three causes:
+  (1) ME1's role-based look-at (`RoleLook` / `cw::AttendAs`) had never been ported to `game/SequelConversationWorld` — `EyesStep`
+  only redirected an *existing* game look-at targeting Shepard, so when the game cleared or omitted `m_oLookAtData.m_oTarget`,
+  nothing gave the speaker/listener a look-at target on the player; (2) `cw::EyesStandIn` waited for a 0.50 m flat gap between
+  Shepard's animated head and the player's drawn VR eyes, so while walking or leaning 0.35-0.49 m off (plus vertical eye-height
+  difference), looks aimed at Shepard's animated head rather than the headset eyes; (3) after `StageOnce` dropped a facing meant
+  for another stage node (`119 deg`), `TurnBodyTo`'s `BioSetDesiredRotation(..., bForce = false)` let pawn physics turn Miranda
+  ~4 deg/tick, slipping under `StepSceneFacing`'s `max(2, 360 * dt)` gradual-turn check and ratcheting `shownYaw` from -3 to 120 deg.
+- **What changed**:
+  - **Role-based eye contact on ME2 and ME3** (`game/SequelContinuity.inc` `RoleLookStep` / `ReleaseRoleLooks`, through
+    `game/SequelLook.inc` `LookOf` / `SetLookRanked`): when `worldTurn = roles` (the default) and the game leaves an NPC without a
+    look-at target, `cw::AttendAs` assigns the speaker and listener to look at each other (directly at the drawn-eyes
+    `BioLookAtTarget` when looking at the player, and skipping anyone composed to address another NPC via `AddressesAnotherNow`) and
+    bystanders within `worldGlanceDeg` (70; keep `worldGlanceKeepDeg` 85) to glance at the speaker, at `worldLookRank` (100, so
+    game-authored rank-99999 looks stand). Released on scene end before `EyesEnd`. Logs `conversation world: role look:`.
+  - **Drawn-eyes `BioLookAtTarget` always active while `worldLookEyes = 1`** (all three games; `cw::EyesStandInLimits` default
+    `onUnits = 0.0, offUnits = 0.0`, `cw::EyesStandIn` returns true when `onUnits <= 0`; ME1 `StepEyes` now calls `cw::EyesStandIn`
+    and ME1 `RoleLook` measures off-angle to `PlayerEyes()`, not `gC.hold`; sequels' `EyesStep` also redirects looks aimed at
+    `ConversationPlayer`).
+  - **No stage-once facing ratchet** (`TurnBodyTo` passes `bForce = true` on all three games; `cw::FacingFacts::ignoreGradual` keeps
+    sub-threshold per-tick pawn yaw drift from advancing `shownYaw` when `forAnotherPlace` holds; `cw::FacingStep::goalYawDeg`
+    fixes the `re-face` log showing the start yaw twice).
+- **Tests**: `tests/ConversationWorldTests.cpp` (`cw::EyesStandIn` default always-on and explicit 50/35 hysteresis),
+  `tests/SceneContinuityTests.cpp` (`ignoreGradual` anti-ratchet and `FacingStep::goalYawDeg` on `Reface`).

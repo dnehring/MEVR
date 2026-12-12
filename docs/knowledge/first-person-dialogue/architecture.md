@@ -62,7 +62,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-01T18:30:00Z }
 | Mode, menu, set pieces to the 3D screen | `cw::ParseMode`, `cw::IsSetPiece`, `cw::NoPlaceForPlayer` (generated tables) | `game/ConversationWorld` `LoadSettings` | `SequelConversationWorld.cpp` settings, presence table |
 | The opening (accept, cut, start place) | `cw::DecideOpening` | `ConversationWorld.cpp` | `.cpp` (`worldStartPlace`) |
 | People kept in place | `cw::Insists` | keep-in-place in `ConversationWorld.cpp` | `.cpp` + `engine/ConversationHooks` |
-| Who looks at whom | `cw::RoleOf`, `AttendAs` | `ConversationWorld.cpp` (`SetLookAtTarget` at rank 100) | `SequelLook.inc` |
+| Who looks at whom | `cw::RoleOf`, `AttendAs`, `EyesStandIn` | `ConversationWorld.cpp` (`RoleLook`, `StepEyes`) | `SequelLook.inc` + `SequelContinuity.inc` (`RoleLookStep`), `SequelConversationWorld.cpp` (`EyesStep`) |
 | Facing and re-face for the player | `SceneContinuity`: `StepSceneFacing`, `JudgeCameraCheat`, `StepAttention`, `MayReface` | `ConversationContinuityLe1.inc` | `SequelContinuity.inc` |
 | Pose pops (blend, root lock, walk-in) | `core/ik/Inertial` | `engine/ScenePose` via `ConversationContinuityLe1.inc` | `engine/ScenePose` via `SequelContinuity.inc` |
 | Stage once | `StageOnce`: `SpaceOf`, `JudgeRestage`, `FacingForAnotherPlace`, `WalkPassesPlayer` | none (ME1 has no re-stage onto another node) | `SequelContinuity.inc` (`StageOnceStep`) |

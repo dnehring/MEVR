@@ -296,7 +296,7 @@ void TurnBodyTo(ue3::Object* actor, ue3::Rotator const& now, double yawDeg) {
     if (p.Valid() && p.Set("NewRotation", r)) {
         ue3::runtime::Call(actor, gSetRotation.Get(), p);
     }
-    SetDesired(actor, now, yawDeg, false);
+    SetDesired(actor, now, yawDeg, true);
 }
 
 // ME1's facing through the core (KeepInPlace, worldTurn = roles; the walk's own facing and the game's turn are KeepInPlace's).

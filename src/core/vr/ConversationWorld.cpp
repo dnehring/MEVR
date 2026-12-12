@@ -2958,6 +2958,7 @@ Vec3 EyeFromHeadOr(EyeFromHead const& state, Vec3 const& fallback) {
 }
 
 bool EyesStandIn(bool on, double flatUnits, EyesStandInLimits const& limits) {
+    if (limits.onUnits <= 0.0) return true;
     if (!std::isfinite(flatUnits)) return false;
     return flatUnits > (on ? limits.offUnits : limits.onUnits);
 }

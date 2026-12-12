@@ -116,6 +116,7 @@ struct FacingFacts {
     double dtS = 0.0;
     double nowS = 0.0;
     bool own = false;              // a real walk turns it (ours, the circle's, a track's): the body is the walk's
+    bool ignoreGradual = false;    // do not adopt small per-tick pawn yaw drift as "the game's own turn" (e.g. stage-once held on another node)
     // The bearing from the person to the player's drawn eyes, given only while it attends to the player and its body may re-face
     // for him (one of the pair, near, not seated, not where the stage composed Shepard: cw::MayReface).
     std::optional<double> playerBearingDeg;
@@ -129,6 +130,7 @@ struct FacingFacts {
 };
 struct FacingStep {
     double yawDeg = 0.0;           // the facing to draw
+    std::optional<double> goalYawDeg;  // the target yaw of a turn in progress (re-face, home, eased)
     bool write = false;            // it differs from the game's (write it, and the pawn's desired rotation)
     FacingEvent event = FacingEvent::None;
     double sceneTurnDeg = 0.0;     // a facing set at once: how far from the one drawn

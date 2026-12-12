@@ -80,7 +80,8 @@ LookNow LookOf(ue3::Object* actor) {
     ue3::Object* const holder = LookHolder(actor);
     if (holder == nullptr) return out;
     out.known = true;
-    out.target = LookTargetField().Read<ue3::Object*>(holder).value_or(nullptr);
+    ue3::Object* const raw = LookTargetField().Read<ue3::Object*>(holder).value_or(nullptr);
+    out.target = raw != nullptr && ue3::runtime::IsAlive(raw) ? raw : nullptr;
     out.rank = LookRankField().Read<std::int32_t>(holder).value_or(0);
     if (auto const links = LookControllersField().ElementsOf(holder, 32);
         links && links->count > 0 && links->stride == static_cast<std::int32_t>(sizeof(void*))) {
@@ -88,4 +89,16 @@ LookNow LookOf(ue3::Object* actor) {
         if (last != nullptr && ue3::runtime::IsAlive(last)) out.aim = gLookTargetLocation.Read<ue3::Vector>(last);
     }
     return out;
+}
+
+// Whether `SetLookRanked` can give `actor` a look-at target: on ME3 the actor must carry an SFXModule_LookAt (`look.known`);
+// on ME2 `BioPawn.SetLookAtTarget` lazily creates `m_oLookAtData` on first call, so any live BioPawn is eligible even while
+// `m_oLookAtData` is still null.
+bool CanLook(ue3::Object* actor, LookNow const& look) {
+#if defined(MEVR_GAME_LE3)
+    (void)actor;
+    return look.known;
+#else
+    return look.known || (actor != nullptr && ue3::runtime::IsAlive(actor) && player::IsBioPawn(actor));
+#endif
 }
