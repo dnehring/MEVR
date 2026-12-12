@@ -1,5 +1,8 @@
 # Update Log
 
+## 2026-12-12
+* Updated [settings writes during loads](gotchas/mod-settings-appended-after-xr-ready.md) with the ME3 eye height writes and the scene runner's load refusal check.
+
 ## 2026-10-30
 * **Init**: Created the bundle ([Open Knowledge Format 0.2](https://okf.md/spec/)): this log, the root index, [How to add a gotcha](how-to-write.md), the [gotchas](gotchas/index.md) directory and `tools/check-okf.py` (ctest `mevr-okf`).
 * **Create**: [Motion blur smears each eye its own way](gotchas/motion-blur-in-stereo.md), after it bit for the third time (2026-10-07 judder, 2026-10-23 shimmer, 2026-10-28 shifting assets), with [BIOEngine.ini's SystemSettings precedence](gotchas/system-settings-precedence.md) and [the LE console's silences](gotchas/le-console-quirks.md) it depends on.

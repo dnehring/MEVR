@@ -329,3 +329,63 @@ the setup relaxation. In the character census only the introduction had
 a matching zero-time player key on an explicit Miranda entry and reply.
 Seek another witnessed repeat and retain the timed and paired controls
 before using any relaxation in gameplay. No runtime placement was changed.
+
+### Recorded coverage on 2026-12-12
+
+Four protected fake-headset sessions tried nine distinct conversations
+in thirteen attempts. All four restores reported zero differences. Retain
+only two new plays for the geometry comparison. Both are the second ME3
+Citadel meeting. They used a verified normal load, map travel, level
+streaming and a scripted start after a blocked walk. They exercise the
+first-person scene and wheel, with scripted player movement. Neither proves
+that a player can walk up to the meeting or that the opening was captured
+in full. The two reply policies reached the same 15 owner speaking indices.
+
+| Measurement | Coverage picks | First picks |
+| --- | ---: | ---: |
+| Samples | 59 | 58 |
+| Framed at 90 degrees | 57 | 56 |
+| Comparable samples framed | 55 of 55 | 55 of 55 |
+| Nearest comparable distance | 1.592 m | 1.623 m |
+| Facing change of 40 degrees | 88.5 s | 89.4 s |
+| First hidden sample at the exit | 100.6 s | 101.5 s |
+
+Both turns coincide with entry 27's authored facing, performance and
+clip travel. Preserve the turn pending visual review. The owner becomes
+hidden during the reply and remains hidden on entry 28. Two samples per
+play have unknown projection. Check the authored exit against a continuous
+view through that handoff before calling it a visual defect. Both searches
+preserved placement with no eligible offsets. No model calls were needed.
+
+The owner matched by object, start position and entry, without a character
+tag. Count 15 owner-only entries once. Confirmed alias coverage stays at
+10 speaking entries across three ME2 scenes and zero in ME3. All 1,100
+previous comparison records were unchanged. The private replay set now has
+1,102 plays and 16,378 samples across 76 conversations.
+
+#### Capture gaps
+
+* ME2 briefing and loyalty contact reached the start but did not begin.
+  Reconstruct the briefing prerequisites in the tutorial gate notes and
+  verify the participating cast before repeating the contact. Niket started
+  on the cinema screen after a blocked approach. Check player presence
+  from a mission save before attempting a placement change.
+* ME3 first meeting and casino did not start. Apartment travel ended
+  7.74 m short on its verified retry. The investigation still needs a
+  verified load. Use a progressed save with the expected actor present.
+* The first ME3 sweep continued after a settings hash refusal and a
+  subsequent docking-wheel timeout. The latter reached the wrong dialogue,
+  dropped through the level and stopped drawing the world. Exclude the
+  whole sweep. The runner now stops each failed route and excludes wheel
+  saves from generic on-foot arrivals. The new route for the third meeting
+  was checked in plan mode only.
+* Each of three ME3 sessions saw an INI hash change on its second load
+  with the save unchanged. The patched runner refused both later instances
+  before approach. Each refusal coincided with saving a newly measured
+  standing eye height for the load's outfit. Keep the hash check. A later successful
+  load does not validate an earlier refusal.
+
+Rebuild from the pre-sweep baseline plus the two verified play windows
+in the private receipts. Match game, exact conversation, time and world
+mode. Use the curated directory with both tools in [scene-judge.md](scene-judge.md).
+The raw stance directory also includes the rejected first attempt.

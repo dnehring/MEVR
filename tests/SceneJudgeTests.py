@@ -88,6 +88,7 @@ class SceneJudgeTests(unittest.TestCase):
         row = dict(ownerEntries=[1], ownerId=actor['id'], ownerAt=[1, 2, 3.3])
         play = corpus.observed([st], {'example'}, row)
         self.assertEqual(play['ownerOnly'], [1])
+        self.assertEqual(play['counts'], {'noAlias': 1})
         self.assertFalse(play['speaking'])
         for change in [dict(ownerEntries=[2]), dict(ownerId='other'), dict(ownerAt=[0, 5, 0])]:
             self.assertFalse(corpus.owner_speaking(st, dict(row, **change)))

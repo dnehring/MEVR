@@ -51,7 +51,7 @@ def observed(play, names, row=None):
     for st in play:
         matches = [p for p in st['people'] if actor_match(p, names)]
         if not matches:
-            counts['absent'] += 1
+            counts['noAlias'] += 1
             if row and owner_speaking(st, row):
                 owner_entries.add(st['entry'])
             continue

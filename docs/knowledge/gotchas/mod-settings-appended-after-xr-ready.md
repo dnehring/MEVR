@@ -6,13 +6,14 @@ tags: [test-loop, runner, settings, le2]
 status: stable
 timestamp: 2026-11-17T09:20:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-17T09:20:00Z }
-bitten: [2026-11-15, 2026-11-16, 2026-11-17, 2026-11-19, 2026-11-24]
+bitten: [2026-11-15, 2026-11-16, 2026-11-17, 2026-11-19, 2026-11-24, 2026-12-12]
 ---
 
 # Symptom
 
 | where | words |
 |---|---|
+| 2026-12-12, three ME3 dialogue stretches | Second load refused on the INI hash with the save unchanged. The log reported a new standing eye height saved during each load. |
 | `tools/le2-halcyon-run/load.ps1`, the first load after a prep (or a redeploying prep) | `Save or runtime artifact changed during load` |
 | its receipt (`<session>\load-*\receipt.json`) | `"passed": false`, `"saveUnchanged": true`, `"artifactsUnchanged": false`, with `transitionObserved`, `gameplayObserved` and `descriptorMatched` all true: the save loaded |
 | the lanes' workaround | "wait about 45 s at the title", or load again (the second load passed) |
@@ -23,6 +24,14 @@ bitten: [2026-11-15, 2026-11-16, 2026-11-17, 2026-11-19, 2026-11-24]
 and loaded; ME3's renderer preview once, on 2026-11-15, before its launch waited (below).
 
 # Cause
+
+In the ME3 dialogue runs the title had settled. After travel the next load
+used a different outfit. Each refusal overlapped a new per-mesh eye height
+write (11:37:37, 12:04:43, 12:10:55 local). Later verified loads reported
+that the saved measurement stood. Compare the receipt window with the body
+scale log. Keep the failed receipt and verify a fresh load before recording.
+`scene-reach.ps1` now skips the approach on a nonzero load exit even if
+the world is drawn. See the [recorded coverage](../../first-person-director-plan.md).
 
 `prep.ps1` writes `ASI\LE2MEVR.ini` afresh on every prep: `[Debug] openxrRuntime` only. The mod fills it in on its
 first tick (`game/HandCalibration.cpp` `Refresh`: every missing block appended, then key migrations by
