@@ -86,6 +86,17 @@ Add-Type -Namespace MevrFake -Name Ini -MemberDefinition @'
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 public static extern bool WritePrivateProfileStringW(string section, string key, string value, string file);
 '@
+# One key's value in the shared settings.ini's first [$Section] ($null when it has none).
+function Get-SharedKey([string]$Path, [string]$Section, [string]$Key) {
+    $in = $false
+    foreach ($line in [IO.File]::ReadAllLines($Path, (New-Object System.Text.UTF8Encoding($false)))) {
+        $t = $line.Trim()
+        if ($t.StartsWith('[')) { if ($in) { return $null }; $in = ($t -ieq "[$Section]"); continue }
+        if ($in -and $line -match "^\s*$([regex]::Escape($Key))\s*=\s*(.*?)\s*$") { return $Matches[1] }
+    }
+    return $null
+}
+
 # One key of the shared settings.ini set ('' removes it), every other line kept byte for byte (UTF-8 without a BOM, as the
 # mod writes it; never WritePrivateProfileString, which rewrites the whole file through the ANSI code page).
 function Set-SharedKey([string]$Path, [string]$Section, [string]$Key, [string]$Value) {
@@ -118,14 +129,33 @@ function Set-SharedKey([string]$Path, [string]$Section, [string]$Key, [string]$V
 # the host only as a change against its taken copy (settings-taken\LE1MEVR.ini, core/vr/SettingsFile Sync): once a taken copy
 # held the pin, a run's pin was no change, and the game came up on the machine's Virtual Desktop runtime (xrGetSystem -35,
 # no VR, 2026-12-11; gotchas/openxr-runtime-pin-taken-copy).
+#
+# Only for the game this run's -SteamRoot holds (its LE1MEVR.ini there): a run against a scratch Steam root (the self-tests)
+# never touches the owner's settings.ini. -On keeps what [Debug.LE1] openxrRuntime held before (shared-pin-undo.json in the
+# backup folder, written once); -Off puts that back. Without a record -Off removes only a pin equal to SteamVR's manifest.
 function Set-ModRuntime([string]$Manifest) {
+    if (-not (Test-Path -LiteralPath $modIni)) { "no deployed LE1MEVR.ini at ${modIni}: the game's OpenXR runtime is not pinned"; return }
     # A PowerShell $null becomes "" for a .NET string parameter (the key is then written empty); NullString is the real null,
     # which makes WritePrivateProfileString delete the key.
     $value = if ($Manifest) { $Manifest } else { [NullString]::Value }
-    $shared = Join-Path $env:LOCALAPPDATA 'MEVR\settings.ini'
-    if (Test-Path -LiteralPath $shared) { Set-SharedKey $shared 'Debug.LE1' 'openxrRuntime' $Manifest }
-    if (-not (Test-Path -LiteralPath $modIni)) { "no deployed LE1MEVR.ini at ${modIni}: the game's OpenXR runtime stays the machine's active one"; return }
     [MevrFake.Ini]::WritePrivateProfileStringW('Debug', 'openxrRuntime', $value, $modIni) | Out-Null
+    $shared = Join-Path $env:LOCALAPPDATA 'MEVR\settings.ini'
+    if (-not (Test-Path -LiteralPath $shared)) { return }
+    $undo = Join-Path $backupDir 'shared-pin-undo.json'
+    if ($Manifest) {
+        if (-not (Test-Path -LiteralPath $undo)) {
+            $before = Get-SharedKey $shared 'Debug.LE1' 'openxrRuntime'
+            New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+            Write-Json $undo ([pscustomobject]@{ had = ($null -ne $before); value = $before })
+        }
+        Set-SharedKey $shared 'Debug.LE1' 'openxrRuntime' $Manifest
+    } elseif (Test-Path -LiteralPath $undo) {
+        $u = Read-Json $undo
+        Set-SharedKey $shared 'Debug.LE1' 'openxrRuntime' $(if ($u.had) { [string]$u.value } else { '' })
+        Remove-Item -LiteralPath $undo -Force
+    } elseif ((Get-SharedKey $shared 'Debug.LE1' 'openxrRuntime') -eq (Join-Path $SteamVRRoot 'steamxr_win64.json')) {
+        Set-SharedKey $shared 'Debug.LE1' 'openxrRuntime' ''
+    }
 }
 
 function Read-Json($path) { Get-Content -LiteralPath $path -Raw | ConvertFrom-Json }
