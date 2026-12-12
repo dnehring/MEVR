@@ -22,15 +22,22 @@ def interventions(text, frames):
         elif 'director sample: ' in line:
             index += 1
         elif active and 'ai walk: ' in line:
+            detail = line.split('ai walk: ',1)[1]
+            retry = re.match(r"(.+)'s goal cleared by the AI at once([:;])", detail)
+            end = re.match(r"(.+) (arrived|stalled) \(", detail)
             goal = re.search(r" walks [\d.]+ m to \((-?\d+), (-?\d+), (-?\d+)\) with the game's AI", line)
-            if goal:
-                rows.append(dict(kind='walk goal',detail=line.split('ai walk: ',1)[1],
-                                 at=list(map(int,goal.groups())),
-                                 afterMs=frames[index]['ms'] if index >= 0 else None,
+            if goal or retry or end:
+                if goal:
+                    event = dict(kind='walk goal', actor=detail.split(' walks ',1)[0], at=list(map(int,goal.groups())))
+                elif retry:
+                    event = dict(kind='retry' if retry[2]==':' else 'refused', actor=retry[1])
+                else:
+                    event = dict(kind=end[2], actor=end[1])
+                rows.append(dict(**event, detail=detail, afterMs=frames[index]['ms'] if index >= 0 else None,
                                  beforeMs=frames[index+1]['ms'] if index+1 < len(frames) else None))
         elif active and 'conversation world: ' in line:
             detail = line.split('conversation world: ', 1)[1]
-            match = re.match(r'(squad|circle|stage once|re-stage): |conversation \d+: (opening) ', detail)
+            match = re.match(r'(squad|circle|stage once|re-stage): |conversation \d+: (opening|the scene\'s place for Shepard rests) ', detail)
             if match:
                 rows.append(dict(kind=match[1] or match[2], detail=detail,
                                  afterMs=frames[index]['ms'] if index >= 0 else None,

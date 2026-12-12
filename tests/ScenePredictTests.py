@@ -398,6 +398,7 @@ def test_director(exe):
     import scene_observer as observer
     import scene_formation as formation
     import scene_transfer as transfer
+    import scene_events as events
 
     def formation_case(**changes):
         person = dict(id=1, at=[300,0,0], foot=[60,0,0], party=True, inScene=True,
@@ -435,6 +436,29 @@ def test_director(exe):
     foot = dict(player=[0,0,0],eyes=[-30,0,90],playerAgeMs=25,ageMs=25,
                 squad=[dict(tag='helper',at=[60,0,0],party=True)])
     inputs,tags,missing = formation.request(reference,foot,graph,0)
+    requests = [dict(ms=0,kind='walk goal',at=[500,0,0]),dict(ms=500,kind='retry'),
+                dict(ms=1000,kind='stalled'),dict(ms=2000,kind='walk goal',at=[-500,0,0]),
+                dict(ms=3000,kind='place',at=[90,0,0])]
+    positions,trace = events.run([0,0,0],requests,[500,1000,1900,2500,3000,4000])
+    check([p[0] for p in positions]==[22.5,45,45,22.5,90,90] and trace[1]['state']=='retrying',
+          'retry, stall, superseding command and instantaneous placement')
+    for bad in ('arrived','stalled','retry','refused'):
+        try:
+            events.run([0,0,0],[dict(ms=0,kind=bad)],[])
+            check(False,'accepted outcome without active command')
+        except ValueError:
+            pass
+    moved = [dict(group[0],at=[900,0,0]),*group[1:]]
+    stage = dict(reference,observation=dict(mode='cinema',frames=[
+        opening,dict(opening,ms=1200),dict(opening,entry=1,ms=1300,people=moved),
+        dict(opening,entry=1,ms=2250,people=moved),dict(opening,entry=1,ms=2350,people=moved)]))
+    estimate = events.forecast(Path(exe),stage,foot,graph)
+    check(estimate['placementMs']==1200 and estimate['clear'][0]['ms']==2300 and
+          estimate['clear'][0]['decision']=='walk in' and estimate['blocked'][0]['decision']=='cut',
+          'retain short opening and branch only after a stable request')
+    walkin = events.forecast(Path(exe),stage,dict(foot,player=[-900,0,0],eyes=[-930,0,90]),graph)
+    check(walkin['opening']=='walk in' and walkin['cast']['player']['at'][0]==-900 and walkin['mark'][0]==0,
+          'walk-in marker and stationary body are independent')
     prediction = formation.predict(Path(exe),inputs)
     check(not missing and tags[1]=='helper' and prediction['spots'][1]['lines']==1,
           'formation uses graph lookahead and on-foot tags')
@@ -497,6 +521,11 @@ def test_director(exe):
     check(notes[1]['afterMs'] == 0 and notes[1]['beforeMs'] == 100, 'log events bounded by samples')
     goal = "ai walk: Actor walks 1.23 m to (3, -4, 5) with the game's AI\n"
     actual = observer.extract(recording('world').replace('director sample:',goal+'director sample:',1))
+    cycle = goal+"ai walk: Actor's goal cleared by the AI at once: the precise step instead\nai walk: Actor stalled (stalled)\n"
+    replay = observer.extract(recording('world').replace('director sample:',cycle+'director sample:',1))
+    mapped,unknown = events.commands(replay,{'Actor':'helper'},[])
+    check([e['kind'] for e in mapped['helper']]==['walk goal','retry','stalled'] and not unknown and
+          events.commands(replay,{},[])[1]==['Actor'], 'preserve command lifecycle and require explicit bindings')
     plan = dict(spots=[dict(at=[0,0,5],walk=True,restore='foot')])
     check(formation.goal_check(plan,actual)['singleGoalXYCm']==5,'logged goal scored independently')
     plan['spots'] *= 2
