@@ -579,3 +579,48 @@ inputs cannot predict AI progress. Test changes against fresh moving
 examples before drawing conclusions about the other games or changing
 player behavior. Private reports live under `scratch/director-transfer-01`
 with `Approaches.html` and `Approaches.json` as the batch summary.
+
+## Event simulation and independent holdout, 2026-12-12
+
+`scene_events.py` reuses native formation, later placement and StageOnce
+decisions. See [the simulator guide](director-simulator.md) for assumptions.
+No movement constants or game behavior changed. Rechecked seven prior
+takes and kept both clear and blocked scenarios, including their failures.
+
+* The stationary walk-in pin eliminated the 254 cm player error on the
+  negative approach. All three approach player paths matched. The briefing
+  stayed exact. On the earlier straight-on introduction, Jacob's straight
+  path peaked at 48 cm and finished 6 cm off. The prior detour peaked at
+  34 cm. The new event model uses straight segments.
+* On the oblique approach, even the recorded retry and stall left Jacob
+  127 cm off. With constant speed he has already reached the modeled
+  stopping point by the stall. A stall report can lag the loss of progress.
+* Veetor's door mixed three decisions. The walk guard made Shepard's
+  otherwise visible destination a cut after a second at rest. A wall
+  separated Jacob from his later mark. Miranda's move was dropped.
+  The blocked scenario matched Shepard throughout and Jacob at the end
+  while missing Miranda by up to 12.10 m. The clear scenario missed
+  Shepard by 12.58 m. Neither is a complete reconstruction.
+* In diagnostic replay, the logged command and staging sequence reduced
+  peak errors from 750 to 178 cm for Jacob and 675 to 222 cm for Miranda
+  relative to the clear forecast. This is conditional on observed events.
+* Tali's last opening sample at 1,219 ms let us score 81 held samples.
+  The forecast incorrectly issued two walks (peak errors of 348 and
+  309 cm). Replaying the absence of commands matched both restored
+  squadmates. Keep the frozen two-second result unscored.
+
+Held-out Samara check after implementation (scripted Normandy start,
+same save, two protected plays, unchanged hashes, zero restore differences).
+Samara's root matched across 216 scored samples. The forecast assumed
+the opening was visible and called a walk-in. Shepard was 15.41 m off
+throughout. Runtime logged a mesh 4.62 m along the sightline and a cut.
+The clear and blocked columns both use the same opening. They vary only
+later marks. A separate native opening sensitivity check with sight
+disabled removed that error but also turned the correct Miranda walk-in
+and Tali walk-in into cuts. Do not select the best branch after scoring.
+
+Private reports under `scratch/director-transfer-01` include `Events.html`
+(eight takes), `OpeningSensitivity.json` and the paired `Samara.html`.
+Next verify offline sight and guarded-edge facts independently of outcomes,
+then test command eligibility and progress on an unseen moving group.
+Pose, gaze, natural approaches to Samara and trilogy-wide parity remain open.

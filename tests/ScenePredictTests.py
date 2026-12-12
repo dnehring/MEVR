@@ -459,6 +459,20 @@ def test_director(exe):
     walkin = events.forecast(Path(exe),stage,dict(foot,player=[-900,0,0],eyes=[-930,0,90]),graph)
     check(walkin['opening']=='walk in' and walkin['cast']['player']['at'][0]==-900 and walkin['mark'][0]==0,
           'walk-in marker and stationary body are independent')
+    scene = [dict(conversation='BioConversation test')]
+    source = dict(stage,scenes=scene,observation=dict(stage['observation'],digest='cinema'))
+    take = dict(source,observation=dict(mode='world',digest='test',interventions=[],
+                frames=[dict(f,held=True) for f in source['observation']['frames']]))
+    before = json.dumps(estimate)
+    report = events.compare(estimate,source,take,{})
+    check(json.dumps(estimate)==before and report['actors']['player']['forecast']['clear']['error']['lastCm']==900
+          and report['actors']['player']['forecast']['blocked']['error']['lastCm']==0 and
+          '<polyline' in events.review([report]),'both scenarios survive scoring even when only one fits')
+    try:
+        events.forecast(Path(exe),reference,foot,graph)
+        check(False,'truncated opening treated as a short entry')
+    except ValueError:
+        pass
     prediction = formation.predict(Path(exe),inputs)
     check(not missing and tags[1]=='helper' and prediction['spots'][1]['lines']==1,
           'formation uses graph lookahead and on-foot tags')

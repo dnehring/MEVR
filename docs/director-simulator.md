@@ -114,6 +114,52 @@ and can miss earlier movement. Inspect the paired timeline and walk log for
 stalls, resets and later changes of mark. An early entry change remains
 visible as unscored even when the game completed the scene.
 
+## Simulate movement events
+
+Use the same cinema export and a raw world log from the same approach.
+Supply explicit pawn-class and stage-name bindings to the tags in the
+observer. Leave out bindings for actors with no commands. Compare takes
+in a private, standalone error plot.
+
+```powershell
+python -I tools/scene_events.py --cinema cinema.json --world-log $worldLog --poses $poses --bind PawnClass actor_tag --bind StageName actor_tag --out take.json
+python -I tools/scene_events.py review take.json another.json --html events.html
+```
+
+**Forecast.** Only the on-foot snapshot from the world log reaches the
+forecast. It uses the original cinema cast and conversation graph. The
+walk-in boundary follows the mark while the stationary pawn and eyes
+remain on foot. A cut moves the pawn. The first entry supplies the last
+sample at or before 2 s. When the entry changes earlier, the last sample
+of the opening is also the start of scoring. This separate experiment
+leaves the original frozen transfer benchmark intact.
+
+Later cinema root changes stand in for stage requests. For the player,
+check one second of rest within 25 cm and changes over 150 cm using the
+sequel scene-place rule. The timer can expire between samples. The report
+records when the later sample confirmed it. Evaluate later placement and
+cast restaging with the native director under two assumptions, clear or
+blocked throughout. Both assume floor and immediate placement for accepted
+stage moves. A real scene can mix both, with trigger edges, unseen walls,
+delays and dropped requests. Neither branch is selected by outcome.
+
+**Command replay.** This diagnostic substitutes observed walk requests,
+retries, arrivals, stalls and placement messages. Times use the midpoint
+between adjacent observer samples. Placement uses the last matching
+cinema mark by the end of that interval. Missing bindings suppress replay.
+Check raw logs for unsupported messages and ambiguous actor names. A retry
+continues toward the same goal. A terminal event freezes the simulated
+position, even for an arrival. A new walk starts from there. A placement
+cancels a walk. No measured world endpoint is substituted. This does not
+predict when the AI will stall.
+
+Compare the traces on each take's elapsed clock, with matching entry
+order and visible held samples only. Both modes use straight movement
+at 45 cm/s stopping 85 cm short. The earlier 68 cm detour experiment is
+separate. Unmodeled actors, changes of visibility, clock drift, unmatched
+AI outcomes and missing geometry limit interpretation. XY agreement alone
+cannot establish correct animation, facing or headset comfort.
+
 ## Scope
 
 The first implementation runs selected LE1, LE2 and LE3 dialogue routes
