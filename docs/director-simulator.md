@@ -35,8 +35,13 @@ pelvis and head, actor IDs, dialogue roles, NPC look data and the game
 camera cache with UE rotator units. Missing bones are null. The camera
 cache is not the headset pose. Pairing compares matching entry occurrences
 by elapsed time within 100 ms, using unique actor tags and 3D pawn gaps.
-Report unequal tails and unmatched actors separately. A gap measures a
-difference, not a verdict on either staging.
+Review unequal tails and unmatched actors separately. A gap measures
+displacement between modes. It does not establish whether an intervention
+improved composition. Peak gaps can reflect one sample straddling a cut.
+The report includes head distances for available, non-hidden pairs and
+brackets existing opening, squad, circle and restaging log lines with
+adjacent sample times. This is partial diagnostic coverage. The display
+uses the preceding sample time for each log line.
 
 Use `compile --baseline --calibrate cinema.json` to require cinema provenance.
 Replay scoring rejects the calibration capture itself and mixed modes.
@@ -46,6 +51,8 @@ replacement casts in that mode. The paired HTML shows actual pawn samples
 on a shared scale. Scrub within an entry to compare the same elapsed time.
 Older v2 trails stay in a separate legacy group. The observer log reader
 supports all three games. The live recorder currently covers the sequels.
+
+## Scope
 
 The first implementation runs selected LE1, LE2 and LE3 dialogue routes
 from local package exports. Build `mevr-scene-predict` in build-trilogy.

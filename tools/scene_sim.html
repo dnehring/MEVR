@@ -35,7 +35,7 @@ for(const check of data.checks){
  const box=get('checks');box.hidden=false;
  const title=document.createElement('strong');title.textContent=check.source;box.append(title);
  for(const row of check.lines){
-  const text=document.createElement('p');text.textContent=row.line+' · drift '+row.driftS+' s · '+Object.entries(row.actors).map(([name,r])=>name+' '+(r.xySamples?r.medianXYCm+' cm':'unmeasured')+(r.pelvisSamples?' (pelvis MAE '+r.pelvisMaeCm+' cm)':'')).join(' · ');box.append(text)
+  const text=document.createElement('p');text.textContent=row.line+' · drift '+row.driftS+' s · '+Object.entries(row.actors).map(([name,r])=>name+' '+(r.xySamples?r.medianXYCm+' cm median, '+r.maxXYCm+' cm peak':'unmeasured')+(r.pelvisSamples?' (pelvis MAE '+r.pelvisMaeCm+' cm)':'')).join(' · ');box.append(text)
  }
 }
 const canvas=get('map'),ctx=canvas.getContext('2d'),points=[];

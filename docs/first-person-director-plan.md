@@ -477,3 +477,44 @@ warnings despite having no cuts. The menu probe had no audit findings.
 See [transition evidence](../research/dialogue-motion-evidence.md) for
 the alternate placement and tracking tests. Keep experimental runs separate
 from the ordinary recording set.
+
+### Independent staging calibration, 2026-12-12
+
+The [passive observer](director-simulator.md) recorded five protected LE2
+plays. Each group used matching save hashes, natural A starts, full lines,
+no stick input during dialogue and a fresh process per take. All five load
+receipts passed with unchanged saves and zero restore differences. The
+first introduction setup attempt referenced a cleared temporary slot and
+never loaded. Rebuilding the arrival with the state converter and checking
+the previous hash fixed setup. No player defaults changed.
+
+* Briefing, cinema and world through exit, 287 and 286 samples. Same
+  wheel replies 14, 16 and 11 and observed entries 13, 16, 18 and 19.
+  Miranda's pawn matched at all paired samples. Her per-entry median
+  head gap was 3.6 to 4.6 cm. Shepard's median pawn gap was 18 cm,
+  consistent with the logged return to the approach position. Different
+  wheel delays remain in the onset differences.
+* Introduction, matched windows of 164 and 160 samples, entries 0, 1,
+  2, 7 and 8. Entry onsets were within 32 ms. The longest sampling gap
+  in either pair was 141 ms. At entry 2 Jacob's median gap was 304 cm,
+  Shepard's 145 cm, Wilson's 12 cm and Miranda's zero. The world run
+  first put Jacob back about 179 cm toward his approach position. He
+  then walked about 136 cm net and stopped 82 cm short of the formation
+  target. These are vectors. Cinema kept him on the opening mark until
+  entry 7. The earlier walk residual measures only the second step.
+* A separate 167-sample cinema window checked the first three entries
+  against a timeline calibrated from the first cinema window. At 30 Hz,
+  with authored marks including Shepard and MEVR attention disabled,
+  peak XY error was zero at rounded centimetre precision over 404 matched
+  actor samples. Maximum absolute onset drift was 16 ms. Pelvis height
+  mean absolute errors were 0.09 cm for the owner over seven samples
+  and 1.43 cm for Wilson over 32. This tests repeatability at sampled
+  times, with the opening and silent-edge timing supplied. It does not
+  validate continuous animation, shots or unobserved graph nodes.
+
+Next predict squad restoration, formation targets and stopping distance
+from pre-conversation state, then score independently against world
+captures. Keep observed goals out of prediction. Check why graph entry 6
+has no sampled onset before extending the calibrated route through entry 8.
+LE1 needs a recorder adapter. LE3 needs live validation. The ordinary
+scene suites, headset review and broader baseline coverage remain open.

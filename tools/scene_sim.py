@@ -321,6 +321,7 @@ def compare(report, trail, aliases):
                     distances.append(math.hypot(a['x']-r['x'], a['y']-r['y']))
             check['actors'][actor] = dict(xySamples=len(distances), pelvisSamples=len(error),
                 medianXYCm=round(statistics.median(distances), 2) if distances else None,
+                maxXYCm=round(max(distances), 2) if distances else None,
                 pelvisMaeCm=round(statistics.mean(error), 2) if error else None)
         checks.append(check)
     return checks

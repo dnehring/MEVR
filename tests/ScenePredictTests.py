@@ -492,6 +492,7 @@ def test_director(exe):
         result = sim.replay(aligned, program, motion, aligned['initial'], 30)
         measured = sim.compare(result, trail, {'owner':'cast'})
         check(measured[1]['driftS'] == 0 and measured[0]['actors']['owner']['medianXYCm'] == 0, 'trail clock')
+        check(measured[0]['actors']['owner']['maxXYCm'] == 0, 'peak placement error')
         observation = observer.extract(raw)
         source.write_text(json.dumps(observation))
         base = sim.compile_scene('LE2','test',path,[path],['E0','R0','E1'],0,source,{'owner':'cast'})
