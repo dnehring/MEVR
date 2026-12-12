@@ -1304,3 +1304,15 @@ keep "first person until the acted-on line", then the 3D screen.
     fixes the `re-face` log showing the start yaw twice).
 - **Tests**: `tests/ConversationWorldTests.cpp` (`cw::EyesStandIn` default always-on and explicit 50/35 hysteresis),
   `tests/SceneContinuityTests.cpp` (`ignoreGradual` anti-ratchet and `FacingStep::goalYawDeg` on `Reface`).
+
+### Player attention by role and mobility (2026-12-12)
+
+`core/vr/SceneIntent` shares `PlanAttention` between the live adapters, audits and predictor. Lying people,
+another addressee and remote actors have no obligation to look. Held actors and bystanders owe a glance only in
+front. A free speaker or listener can turn when the existing staging, range and dwell rules allow. The game's
+own look target wins. `AttendToPlayer` keeps bystander hysteresis and the pair's timing. On the sequels, an
+aim at Shepard from a displaced stage node also respects a held body. The adapters leave NPC-to-NPC targets alone.
+
+Run `python -I tools/scene-attention.py build-mono/Release/mevr-scene-predict.exe` to compare isolated decisions
+with the Python audit using recorded poses. See [the debriefing study](../../research/normandy-debrief-height.md)
+for the ME2 development-only plot command and the placement log.

@@ -133,6 +133,13 @@ def test_input_rule():
             'starts': [{'package': 'BioD_Tst_200Hub', 'stageAt': [0, 0, 0], 'stageYaw': 90.0, 'ownerAt': [10, 0, 0]}]}
     s = ledger.scene_input('LE3', row3, {}, {})
     check(s['markFrom'] == 'before the stage' and abs(s['mark'][1] - 100) < 1, f"ME3's mark before its stage: {s['mark']}")
+    direct = dict(row3['starts'][0], ownerClass='SFXStuntActor', owner='Level.CustomName')
+    by_tag = dict(row3['starts'][0], ownerAt=None, ownerTag='guest')
+    cast = {direct['package']: [('SFXStuntActor_4', 'guest', [10, 0, 0], 90)]}
+    inputs = [ledger.scene_input('LE3', dict(row3, starts=[start]), cast, {}) for start in (direct, by_tag)]
+    ledger.mark_fixed([s] + inputs)
+    check(all(i['owner'].get('fixed') for i in inputs), 'preserve owner class and tag-resolved actor identity')
+    check(not s['owner'].get('fixed'), 'unknown owners remain unclassified')
     check(ledger.scene_input('LE3', {'key': 'x', 'conv': {}, 'starts': []}, {}, {}) is None, 'no start: no input')
     # The squad by rule (research/115): a hench_ tag in many maps or a slot tag is the squad; ME2's Wilson, a hench_ tag in one
     # map, is a person of his scene (placed on a node), not a squadmate.
@@ -289,6 +296,12 @@ def main():
         print('usage: ScenePredictTests.py <mevr-scene-predict.exe>')
         return 2
     test_predictor(sys.argv[1])
+    distant = scene('distant', [0, 0, 0], owner={'id': 0, 'at': [450, 0, 0], 'yaw': 0})
+    forecast = predict(sys.argv[1], [distant])['distant']
+    check(not forecast['looks'][0]['turns'] and 'face-off-you' in rules(forecast), 'outside the live turn radius')
+    probe = subprocess.run([sys.argv[1], '--attention'], text=True, capture_output=True, check=True,
+                           input='75 0 0 0 100 150\n75 1 0 0 100 150\n45 0 0 0 60 150\n75 1 0 1 20 150\n')
+    check(probe.stdout.splitlines() == ['0 0 0', '1 1 1', '1 1 0', '0 0 0'], 'held, free, seated and other target')
     test_input_rule()
     test_rows_calibration_diff()
     test_canary_windows()

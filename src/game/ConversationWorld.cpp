@@ -336,12 +336,12 @@ struct Settings {
     float voiceGain = 1.0f;
     // (60 and 25 until 2026-11-10 evening: the chain's own reach is about 84 degrees, the head taking all but the eyes' 25,
     // and people who stand side by side talk with their heads turned.)
-    float turnComfortDeg = 80.0f;      // the look-at chain's business up to here (worldTurnComfortDeg)
-    float turnSettleDeg = 40.0f;       // a body turn ends with the target this far off (worldTurnSettleDeg)
+    float turnComfortDeg = cw::kRoleComfortDeg;
+    float turnSettleDeg = cw::kRoleSettleDeg;
     // By their part (worldTurn = roles) a body re-faces only for the player (the one person the scene could not compose),
     // while he stands within worldTurnWithinM, and goes back to the facing the scene composed worldTurnHomeS after the
     // last line that engaged it with him (negative: it stays turned).
-    float turnWithinM = 4.0f;
+    float turnWithinM = cw::kRoleRangeM;
     float turnHomeS = 3.0f;
     float turnDwellS = 1.0f;           // ... and begins after the target was outside for this long (worldTurnDwellS)
     // How a body re-faces (worldTurnWay = desired | game | slide): desired: the pawn's own desired rotation, which its physics
@@ -2952,18 +2952,25 @@ void ReleaseLooks(char const* why) {
     }
 }
 
-// Whom `st` looks at by its part in the line (worldTurn = roles; research/69 "Who attends to whom"). `listed`: the
-// conversation's own look-at list's target for it, if any. Returns whom it looks at now; `mayTurn`: whether its body may
-// re-face toward that one (never a bystander's).
+cw::Mobility AttentionMobility(Stay const& st, std::optional<double> above) {
+    auto const physics = gWalkPhysics.Read<std::uint8_t>(st.actor);
+    return cw::MobilityOf(above, st.tracked || authored_moment::TrackMoves(st.actor) || (physics && *physics != 1));
+}
+
+// The conversation's own listed target wins. Otherwise supply a look according to the actor's role.
 ue3::Object* RoleLook(Stay& st, ue3::Object* listed, ue3::Object* speaker, ue3::Object* listener, ue3::Object* player, double bodyYaw,
     double nowS, bool& mayTurn) {
     auto const id = [](ue3::Object const* o) { return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(o)); };
     cw::Role const role = cw::RoleOf(id(st.actor), id(speaker), id(listener));
     // Its body may re-face only as one of the pair, only toward the player, only while he stands near: everyone else was
     // placed and faced by the scene (the ceremony's first line turned Udina right round toward a player 8 m behind him).
-    auto const bodyFor = [&](ue3::Object const* whom) {
+    auto const planForPlayer = [&](double off) {
         ik::Vec3 const to = PlayerEyes() - st.place;
-        return role != cw::Role::Bystander && whom == player && std::hypot(to.x, to.y) <= gSettings.turnWithinM * kUnitsPerMeter;
+        double const distance = std::hypot(to.x, to.y);
+        auto const head = HeadOf(st.actor);
+        auto const mobility = AttentionMobility(st, head ? std::optional<double>(head->at.z - st.place.z) : std::nullopt);
+        return cw::PlanAttention(mobility, role == cw::Role::Bystander, false, off, distance,
+            cw::InRefaceRange(distance, gSettings.turnWithinM * kUnitsPerMeter) && !gC.staged, gSettings.glanceDeg);
     };
     mayTurn = false;
     // A target the game itself gives (the conversation's list, an authored look-at track) stands in place of the part's.
@@ -2980,7 +2987,7 @@ ue3::Object* RoleLook(Stay& st, ue3::Object* listed, ue3::Object* speaker, ue3::
         st.lookWanted = nullptr;
         st.role = {};
         RestoreReach(st);
-        mayTurn = bodyFor(authored);
+        mayTurn = authored == player && planForPlayer(0.0).canTurn;
         return authored;
     }
     st.lookGame = nullptr;
@@ -3008,7 +3015,9 @@ ue3::Object* RoleLook(Stay& st, ue3::Object* listed, ue3::Object* speaker, ue3::
     cw::RoleLimits limits;
     limits.glanceDeg = gSettings.glanceDeg;
     limits.glanceKeepDeg = gSettings.glanceKeepDeg;
-    cw::RoleAttention const attend = cw::AttendAs(st.role, role, id(st.actor), off, bodyFor(partner), limits);
+    cw::RoleAttention const attend = partner == player && player != nullptr
+        ? cw::AttendToPlayer(st.role, role, id(st.actor), off, planForPlayer(off.value_or(180.0)), limits)
+        : cw::AttendAs(st.role, role, id(st.actor), off, false, limits);
     ue3::Object* const wanted = attend.look ? partner : nullptr;
     if (role == cw::Role::Bystander && partner != nullptr && off && !attend.look && st.heard != partner) {
         st.heard = partner;
@@ -3053,7 +3062,7 @@ ue3::Object* RoleLook(Stay& st, ue3::Object* listed, ue3::Object* speaker, ue3::
     } else {
         RestoreReach(st);
     }
-    mayTurn = bodyFor(st.lookOurs);
+    mayTurn = st.lookOurs == player && player != nullptr && partner == player && attend.bodyMayTurn;
     return st.lookOurs;
 }
 
@@ -4381,16 +4390,16 @@ void StepAudit(ue3::Object* speaker, ue3::Object* listener) {
         // or one held in the director's pose (the circle can't walk it: the owner, 2026-12-11) only within a glance of its body's
         // facing, never one a staged scene faces to another of its people.
         bool meant = false;
+        auto const head = HeadOf(actor);
         if (atPlayer) {
             auto const at = player::Location(actor);
             auto const rot = player::Rotation(actor);
             bool const pair = actor == speaker || actor == listener;
-            std::string notWalker;
             double const offBody = at && rot ? std::abs(YawDiffDeg(std::atan2(eyes.y - at->y, eyes.x - at->x) * kRadToDeg, YawDeg(*rot))) : 0.0;
-            meant = cw::LookOwedToPlayer(!pair || !CanWalk(st, notWalker), offBody, pair && at ? addressesAnother(actor, *at) : false,
-                at ? std::hypot(eyes.x - at->x, eyes.y - at->y) : 0.0);
+            auto const mobility = AttentionMobility(st, head && at ? std::optional<double>(head->at.z - at->z) : std::nullopt);
+            meant = cw::PlanAttention(mobility, !pair, pair && at && addressesAnother(actor, *at), offBody,
+                at ? std::hypot(eyes.x - at->x, eyes.y - at->y) : 0.0, false, gSettings.glanceDeg).owed;
         }
-        auto const head = HeadOf(actor);
         looks.push_back({reinterpret_cast<std::uintptr_t>(actor), st.name, meant,
             head ? std::optional<double>(AngleDeg(head->axis[0], eyes - head->at)) : std::nullopt});
         if (!atPlayer) {

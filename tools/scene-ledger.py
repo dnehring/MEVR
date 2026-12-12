@@ -277,12 +277,14 @@ def scene_input(game, row, pawns, doors, party=None, slots=None, track_squad=Non
     node_at = {i: at for i, at in nodes}
     mark = node_at.get(1) or stage
     owner_at = st.get('ownerAt')
+    owner_name = (st.get('owner') or '').rsplit('.', 1)[-1]
     owner_tag = (st.get('ownerTag') or '').lower()
     owner_yaw = st.get('ownerYaw')
     if owner_at is None and owner_tag:
         p = find_pawn(pawns, package, owner_tag, mark)
         if p:
             owner_at, owner_yaw = p[2], p[3]
+            owner_name = p[0]
     mark_from = 'node1' if 1 in node_at else 'stage' if stage else None
     if mark_from == 'stage' and owner_at is not None and stage_yaw is not None and flat(owner_at, stage) < 60.0:
         # A stage on its owner's own place (ME3's talk-to stages, no node mesh): Shepard's mark 1 m before it along its facing
@@ -332,6 +334,11 @@ def scene_input(game, row, pawns, doors, party=None, slots=None, track_squad=Non
     owner = None
     if owner_at is not None:
         owner = {'id': 0, 'speakerIndex': -1, 'at': owner_at, 'tag': owner_tag}
+        # The owner is a speaker too. Preserve both direct export identity and tag-resolved identity.
+        if owner_name:
+            owner['name'] = owner_name
+        if st.get('ownerClass'):
+            owner['class'] = st['ownerClass']
         if owner_yaw is not None:
             owner['yaw'] = owner_yaw
         if owner_tag in speakers:
@@ -398,7 +405,7 @@ def mark_fixed(inputs):
     `fixed`, so the predictor's circle leaves them (cw::JoinsCircle, research/117 "who moves")."""
     for i in inputs:
         for p in [i.get('owner')] + i.get('people', []):
-            if p and str(p.get('name', '')).startswith('SFXStuntActor'):
+            if p and (p.get('class') == 'SFXStuntActor' or str(p.get('name', '')).startswith('SFXStuntActor')):
                 p['fixed'] = True
 
 

@@ -123,6 +123,10 @@ doc section appended, T49 appended, CHANGELOG appended, [Settings](settings.md) 
 
 # Citations
 
+- [Attention and census comparison](../../../research/normandy-debrief-height.md#attention-across-scenes).
+  `python -I tools/scene-attention.py build-trilogy/Release/mevr-scene-predict.exe` uses a fresh state per
+  recorded body. Replay the time-dependent boundaries with `tests/SceneIntentTests.cpp`.
+
 - [docs/scene-confidence-plan.md](../../scene-confidence-plan.md) (the steps: reach, rules and canaries, repeated runs, headset
   pass, ME1's batch); research/98 (the ledger, sections 10-12), research/99 (reach), research/103 (the census), research/96 and
   97 (the sequels' audits).

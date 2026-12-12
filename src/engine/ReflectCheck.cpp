@@ -2601,6 +2601,9 @@ void CheckFunctions() {
         "SFXGame.BioPlayerController.SaveGame",
         "SFXGame.BioWorldInfo.GetGlobalVariables",        // mevr plot (lane BETA9: a level's state)
         "SFXGame.BioGlobalVariableTable.GetInt",
+#if defined(MEVR_MOD_DLL)
+        "SFXGame.BioGlobalVariableTable.SetInt",
+#endif
         "SFXGame.BioGlobalVariableTable.GetBool",
         "Engine.SkeletalMeshComponent.GetBoneNames",      // engine/skeleton (M3)
         "Engine.SkeletalMeshComponent.GetBoneLocation",
@@ -4929,6 +4932,12 @@ void CheckSequelConversationExit() {
     CheckField("SFXGame.BioActorBehavior", "bActive", SDK_BOOL(UBioActorBehavior, bActive));
     CheckField("Engine.Actor", "oBioComponent", SDK_FIELD(AActor, oBioComponent));
     PARAM(APawn_execSetDesiredSpeed_Parms, "Engine.Pawn.SetDesiredSpeed", fSpeedScaling);  // game/AiWalk's ME2 speed
+#if defined(MEVR_MOD_DLL)
+    CheckField("SFXGame.BioGlobalVariableTable", "IntVariables", SDK_FIELD(UBioGlobalVariableTable, IntVariables));
+    PARAM(UBioGlobalVariableTable_execSetInt_Parms, "SFXGame.BioGlobalVariableTable.SetInt", nIndex);
+    PARAM(UBioGlobalVariableTable_execSetInt_Parms, "SFXGame.BioGlobalVariableTable.SetInt", nValue);
+    PARMS(UBioGlobalVariableTable_execSetInt_Parms, "SFXGame.BioGlobalVariableTable.SetInt");
+#endif
     // game/AiWalk's ME2 walk (the Kismet's MoveToGoal to a navigation point; lane EXIT3), its end, and the points.
     CheckClass<ASFXAI_Core>("SFXGame.SFXAI_Core");
     CheckFunction("SFXGame.SFXAI_Core.MoveToGoal");

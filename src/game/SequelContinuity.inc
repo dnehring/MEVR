@@ -90,11 +90,11 @@ void ReadContinuitySettings() {
     }
     c.facingLimits.turnDegPerS = number(L"worldTurnDegPerS", 60.0, 10.0, 1000.0);
     c.facingLimits.keepDeg = number(L"worldTurnKeepDeg", 10.0, 0.0, 90.0);
-    c.facingLimits.attention.comfortDeg = number(L"worldTurnComfortDeg", 80.0, 5.0, 180.0);
-    c.facingLimits.attention.settleDeg = number(L"worldTurnSettleDeg", 40.0, 0.0, 90.0);
+    c.facingLimits.attention.comfortDeg = number(L"worldTurnComfortDeg", cw::kRoleComfortDeg, 5.0, 180.0);
+    c.facingLimits.attention.settleDeg = number(L"worldTurnSettleDeg", cw::kRoleSettleDeg, 0.0, 90.0);
     c.facingLimits.attention.dwellS = number(L"worldTurnDwellS", 1.0, 0.0, 30.0);
     c.facingLimits.homeS = number(L"worldTurnHomeS", 3.0, -1.0, 600.0);
-    c.turnWithinUnits = number(L"worldTurnWithinM", 4.0, 0.0, 100.0) * 100.0;
+    c.turnWithinUnits = number(L"worldTurnWithinM", cw::kRoleRangeM, 0.0, 100.0) * 100.0;
     c.motion.minTurnDeg = number(L"worldPoseJumpDeg", 15.0, 1.0, 180.0);
     c.motion.minBoneUnits = number(L"worldPoseJumpCm", 8.0, 1.0, 100.0);
     c.trail = number(L"worldSceneTrail", 1.0, 0.0, 1.0) != 0.0;
@@ -765,12 +765,15 @@ void RoleLookStep(ue3::Object* /*controller*/, ue3::Object* pawn, std::vector<ue
         }
         std::optional<HeadPose> const head = HeadPoseOf(actor);
         double const headAbove = head ? head->at.z - place->z : 1e9;
-        bool const bodyFor = role != cw::Role::Bystander && partner == pawn && player::IsBioPawn(actor) &&
-            flatDist <= gContinuity.turnWithinUnits && cw::MayReface(markGate, headAbove);
         cw::RoleLimits limits;
         limits.glanceDeg = gSettings.glanceDeg;
         limits.glanceKeepDeg = gSettings.glanceKeepDeg;
-        cw::RoleAttention const attend = cw::AttendAs(st.role, role, id(actor), off, bodyFor, limits);
+        cw::RoleAttention const attend = partner == pawn
+            ? cw::AttendToPlayer(st.role, role, id(actor), off,
+                cw::PlanAttention(AttentionMobility(actor, headAbove), role == cw::Role::Bystander,
+                    false, off.value_or(180.0), flatDist,
+                    cw::InRefaceRange(flatDist, gContinuity.turnWithinUnits) && cw::MayReface(markGate, headAbove), limits.glanceDeg), limits)
+            : cw::AttendAs(st.role, role, id(actor), off, false, limits);
         ue3::Object* const wanted = attend.look ? partner : nullptr;
         if (role == cw::Role::Bystander && partner != nullptr && off && !attend.look && st.heard != partner) {
             st.heard = partner;
@@ -1143,6 +1146,7 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                                 names.push_back("the player (Shepard's mark)");
                             }
                         }
+                        auto const playerNodes = nodes.size();
                         for (ue3::Object* const other : Speakers(gC.controller, player)) {
                             if (other == actor || other == pawn || other == player || other == nullptr || !ue3::runtime::IsAlive(other)) continue;
                             if (auto const there = player::Location(other)) {
@@ -1158,6 +1162,9 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                             cw::Vec3 const& f = faceAt[static_cast<std::size_t>(i)];
                             toward = std::atan2(f.y - place->y, f.x - place->x) * (180.0 / 3.14159265358979323846);
                             target = names[static_cast<std::size_t>(i)];
+                            // A stage node aimed at Shepard must not turn a held pose toward the headset.
+                            // Keep the original node in the search so another actor cannot win by substitution.
+                            if (static_cast<std::size_t>(i) < playerNodes && !CircleCanWalk(actor)) toward.reset();
                         }
                     }
                     // (The stage repeats its word each tick for a while: one decision per word, within a degree.)
@@ -1171,7 +1178,8 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                                                                "node {:.2f} m from where it stands: {}",
                             facts.actualYawDeg, jump, pm.stageAt ? std::hypot(pm.stageAt->x - place->x, pm.stageAt->y - place->y) / 100.0 : 0.0,
                             toward ? std::format("it points at {}: faced from here, {:.0f} deg", target, *toward)
-                                   : std::format("it points at nobody: dropped, it keeps {:.0f}", pm.facing.shownYaw));
+                                   : std::format("{}: dropped, it keeps {:.0f}", target.empty() ? "it points at nobody" :
+                                         "the scene holds its pose", pm.facing.shownYaw));
                         NoteTrailEvent(nowMs, pm.name, toward ? "facing of another place retargeted" : "facing of another place dropped", detail);
                         if (pm.facingsLogged++ < 8) {
                             log::Info("conversation world: stage once: {} at {:.1f} s (entry {}, shot {}): {}", pm.name, at, entry, gShots, detail);
@@ -1208,7 +1216,9 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                 // (ME1's rule holds the re-face while the player stands on Shepard's mark, where the stage's facings face him; with
                 // stage once those facings are another place's and dropped or faced from here, so the re-face runs wherever he stands.)
                 double const markGate = StageOnceOn() ? 1e9 : fromMark;
-                if (std::hypot(dx, dy) <= gContinuity.turnWithinUnits && std::hypot(dx, dy) > 20.0 && cw::MayReface(markGate, headAbove)) {
+                double const distance = std::hypot(dx, dy);
+                if (cw::InRefaceRange(distance, gContinuity.turnWithinUnits) &&
+                    cw::PlanAttention(AttentionMobility(actor, headAbove), false, false, 0.0, distance, cw::MayReface(markGate, headAbove)).canTurn) {
                     facts.playerBearingDeg = std::atan2(dy, dx) * kDegPerRad;
                 }
             }
@@ -1373,6 +1383,16 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                 double const faceYaw = pm.pendingReal && pm.pendingYaw ? *pm.pendingYaw : YawDeg(*rot);
                 if (OutOfSight(actor, *place).value_or(false)) {
                     bool const put = PutPersonAt(actor, *pm.pendingPlace, faceYaw);
+#if defined(MEVR_MOD_DLL)
+                    // Preserve placement evidence even when the rolling trail no longer covers the opening.
+                    // The pin and camera are different reference points. Neither measures the floor.
+                    auto const observed = player::Location(actor);
+                    log::Info("conversation world: placement: scene {} at {:.2f} s {} accepted={} pawn ({:.1f},{:.1f},{:.1f}) "
+                              "requested ({:.1f},{:.1f},{:.1f}) observed {} player pin Z {:.1f} camera Z {:.1f}",
+                        gC.serial, at, pm.name, put, place->x, place->y, place->z, pm.pendingPlace->x, pm.pendingPlace->y,
+                        pm.pendingPlace->z, observed ? std::format("({:.1f},{:.1f},{:.1f})", observed->x, observed->y, observed->z)
+                                                    : std::string("unknown"), gC.pin.z, gC.held.z);
+#endif
                     if (put) {
                         ++pm.placeUnseen;
                         ++gMotion.placeUnseen;

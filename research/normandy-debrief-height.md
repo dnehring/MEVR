@@ -50,3 +50,69 @@ pin and held view separately, and the final feet transformed through the matchin
 matrix. Trace the floor under each foot on the game thread and keep misses distinct from drops.
 Compare the first loss of clearance against placement, pose and camera changes with a stereo
 pair at the same instant. Keep the director's marks and poses intact pending that comparison.
+
+## On-foot setup
+
+The owner approved an on-foot trigger on 2026-12-12. The ME2 development DLL alone accepts
+`mevr plot set-int <index> <expected> <new>`. It checks the loaded array bounds, calls the game's
+`GetInt`, refuses an unexpected value, calls `SetInt` and reads back. The edit affects live plot state
+and can enter an autosave. Use the sequel runner with a backed-up career, the game lock and restoration.
+Keep the original load behavior for every player. No scene identifier enters the runtime rules.
+
+1. Private arrival `normandy-on-foot` uses slot 999. Recreate its source in the ME2 beta fixture folder with
+   `python -I tools/le2-save.py write IN NEW --int 167=0 --state stream_debrief=0 --state stream_debriefStart=0 --level BioD_Nor_117DebriefStart=0`.
+   IN is `normandy-before-debrief.pcsav`, NEW is `normandy-on-foot-v1.pcsav`. Verified the new SHA-256
+   equals the original receipt's input hash and plot int 167 reads zero. The original coordinates are intact.
+2. With the test world conversation setting enabled, use `load.ps1 -Holder $holder -Game LE2 -Fixture normandy-on-foot`.
+   Require the drawn Normandy world, mode 0 and at least three seconds on foot. Check `mevr stream chunks`
+   for the start level still hidden and `mevr plot int 167` for 0. Abort on disagreement.
+3. Issue `mevr plot set-int 167 0 11`. Only proceed on `mevr plot: verified int 167 = 11 (was 0)`.
+   If the game has not already started the scene, issue `mevr stream show BioD_Nor_117DebriefStart on`.
+   This tests the level's own trigger [verify]. If it stalls, record the stream state and first entry before
+   changing anything. Success requires a first-person opening, line progression and return to mode 0.
+4. Read `conversation world: placement:` for the out-of-sight moves. Development DLLs record the pre-move,
+   requested and observed pawn positions plus player pin and camera Z even after the rolling window expires.
+   Foot clearance and eye images remain separate checks. Restore the career even on failure.
+
+## Attention across scenes
+
+On 2026-12-12, `python -I tools/scene-attention.py build-mono/Release/mevr-scene-predict.exe --since 2026-11-20`
+compared each eligible stance with a hypothetical player target, default thresholds, a fresh glance and
+permission to re-face if mobile. The Python judge supplies the addressee fact and independently checks
+look obligation and body eligibility. Each row needs eyes, position, head, yaw, role and walking status.
+Counts include repeated samples. These are policy checks, not observed fixes or independent training examples.
+
+| Game | Conversations | Samples | Held pair in front | Held pair outside | Free pair |
+|---|---:|---:|---:|---:|---:|
+| ME1 | 33 | 9,006 | 477 | 81 | 1,932 |
+| ME2 | 35 | 24,859 | 2,449 | 2,727 | 3,204 |
+| ME3 | 27 | 9,567 | 693 | 1,001 | 0 |
+
+Zero disagreements across 43,432 samples. Pair columns exclude bystanders, remote people, other addressees
+and lying poses. All visible ME3 speakers and listeners sampled were stunt actors. A mobile ME3 speaker,
+the timing of head movements, and whether the adapter read the intended target require live evidence.
+Use `tools/scene-check.ps1 -Since f05f1c4c -Plan` to see the required game sets.
+
+### Census comparison
+
+The first pass over existing ledger inputs reported every evaluated speaker standing, including ME3.
+`scene_input` had discarded the owner's class and name before `mark_fixed` ran. The scanner already
+supplies the class for direct references. A tag lookup supplies the resolved pawn name. Preserve both
+routes, and leave unresolved owners alone. The live actor test still comes from the engine.
+
+The forecast also used 60/25 degrees and lacked the live range gate. It now shares the existing 80/40
+defaults and a horizontal range above 20 through 400 cm. At 450 cm a synthetic speaker facing away
+changed from turn allowed to body held. This range correction alone changed no saved predictions.
+
+To reproduce, use the same scan, doors and default start settings in both checkouts, with separate
+output directories. Compare the JSONL predictions by id, and count owners marked fixed in scenes.jsonl.
+
+```powershell
+python -I tools/scene-ledger.py run --game $game --scans "$root\scan" --doors "$root\doors.txt" --exe build-trilogy/Release/mevr-scene-predict.exe --out "build-trilogy/audit-$game"
+```
+
+Here `$root` is the game's scene-data folder. With the owner metadata restored, 267 of 599 ME3 inputs
+had fixed owners and 251 scenes changed look predictions. Of 299 evaluated ME3 looks, 251 were fixed and
+48 standing. ME1 (251 inputs) and ME2 (426) had no prediction changes. Opening, positions and finding
+lists were unchanged for all 1,276 inputs. These results improve classification. They do not show a
+reduction in observed failures. Shared ledger files were left intact.

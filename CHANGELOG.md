@@ -7,6 +7,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- In first-person conversations, characters holding a pose can glance toward you without turning their bodies to follow you.
+  The scene keeps control of any look it explicitly directs.
+
 - **Drive the Skycab in first person in Mass Effect 2.** Releases with cockpit assets include the cabin for the
   Lair of the Shadow Broker chase. Grip the holographic wheel to steer, use the right trigger to accelerate and
   the left to brake. Liara sits beside you and your other squadmate rides in the back. Setup installs and repairs

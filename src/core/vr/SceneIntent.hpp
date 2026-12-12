@@ -45,9 +45,29 @@ inline bool TurnsBody(Mobility mobility) { return mobility == Mobility::Standing
 // keeps the place too.
 inline bool JoinsCircle(Mobility mobility) { return mobility == Mobility::Standing; }
 
+// Only controls attention supplied by the mod. A look supplied by the scene always survives.
+enum class AttentionReason : std::uint8_t { Lying, OtherAddressee, Remote, Held, Bystander, Composed, Free };
+struct AttentionPlan {
+    AttentionReason reason;
+    bool owed;     // what the audit expects at this angle
+    bool canTurn;  // permission, never an instruction to pivot
+};
+AttentionPlan PlanAttention(Mobility mobility, bool bystander, bool addressesAnother, double offDeg,
+    double distanceUnits, bool allowReface, double glanceDeg = 70.0);
+RoleAttention AttendToPlayer(RoleState& state, Role role, std::uint64_t who, std::optional<double> off,
+    AttentionPlan plan, RoleLimits const& limits);
+
+// Gameplay overrides the generic AttentionLimits defaults. Keep the forecast on the same values.
+inline constexpr float kRoleComfortDeg = 80.0f;
+inline constexpr float kRoleSettleDeg = 40.0f;
+inline constexpr float kRoleRangeM = 4.0f;
+inline bool InRefaceRange(double distanceUnits, double withinUnits = kRoleRangeM * 100.0) {
+    return distanceUnits > 20.0 && distanceUnits <= withinUnits;
+}
+
 struct FaceLimits {
-    double comfortDeg = 60.0;     // cw::AttentionLimits::comfortDeg: the body re-faces past this
-    double settleDeg = 25.0;      // ... and stops this far off
+    double comfortDeg = kRoleComfortDeg;
+    double settleDeg = kRoleSettleDeg;
     double neckReachDeg = 85.0;   // the face follows the body's bearing this far past the body (fitted, see above)
     double restDeg = 10.0;        // where a face on its target rests (the records' median off a target in front of the body)
     double faceOffDeg = 35.0;     // scene_audit FACE_OFF_DEG: a face meant for the player this far off his eyes is a finding

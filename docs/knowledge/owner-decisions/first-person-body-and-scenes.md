@@ -63,6 +63,11 @@ there for the rest.
   conversations stay first person until the acted-on line, then the 3D screen.
   [conversations-world.md](../../systems/conversations-world.md) "The romance ride".
 
+- **Use shared scene decisions** (2026-12-12). The owner asked for "a holistic solution and avoiding one off rules",
+  like a decision tree or random forest. Decide from observable scene facts and test the same policy against different
+  conversations. The owner approved a development console command for on-foot plot setup so the runner can exercise
+  natural starts while the existing rule for conversations already running at load stays intact.
+
 # Citations
 
 - Memories (the owner's notes, kept by the sessions): no-authored-shepard-in-first-person, scene-actions-player-performed,

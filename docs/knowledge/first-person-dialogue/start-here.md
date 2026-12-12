@@ -47,8 +47,8 @@ Everything the last owner knew is in the repository; nothing lives only in a ses
   open branch, worktree or game run. ME2's installed build was `6e3f6e5290` on 2026-12-11 (`tools/mevr-status.ps1 -Has <commit>`
   says whether a commit is in it).
 - **What is owed, in one list:** [Open issues](open-issues.md) "Owed from the block of 2026-12-06 to 12-11", each row with the
-  check that closes it. Two owner questions wait there: the debriefing save (a plot-setting console verb, or first person taking
-  over a conversation running at load) and the decision pack (research/119 "For the owner").
+  check that closes it. The owner approved on-foot setup on 2026-12-12. Use the development DLL and
+  [the trigger procedure](../../../research/normandy-debrief-height.md#on-foot-setup). The decision pack remains open.
 - **The owner's newest rules:** [Owner rules](owner-rules.md) "The people" (2026-12-11: a person held in the director's pose
   is not turned; a look is owed only within its front).
 - **The data the tools read** (scans, doors, scene ledger, reach routes, cutscene census, the runner's history):

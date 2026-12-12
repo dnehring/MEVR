@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: MIT -->
 # What still needs testing in the headset
 
+- [ ] 2026-12-12 **First-person attention**. After scripted checks, move beside a held speaker and behind them.
+  Their body should stay in its authored pose. A nearby free speaker should still follow you after the usual delay.
+  Check a line addressed to another character for unwanted attention to the player.
+
 - [ ] 2026-12-10 **ME2's galaxy map: where it sits and how high** (reports 2026-12-10-203117-LE2; commit 8e48a1da): walk up
   to the CIC console from different spots and open the map a few times. Expect the map on the projector each time (never metres
   off), its centre about 14 degrees below your eyes as in ME1, not down at your feet. Too high or too low: `[Galaxy]

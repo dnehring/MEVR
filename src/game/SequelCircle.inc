@@ -342,6 +342,13 @@ bool FloorUnder(ue3::Object* tracer, ue3::Object* pawn, ue3::Vector const& at) {
     return !LineOfSight(tracer, at, ue3::Vector{at.x, at.y, at.z - half - 60.0f});  // something is hit: a floor
 }
 
+// Use the already sampled head for attention. Re-reading the skeleton here would cost another
+// head lookup for every participant, and could disagree with the sample the audit just took.
+cw::Mobility AttentionMobility(ue3::Object* actor, std::optional<double> above) {
+    auto const physics = gWalkPhysics.Read<std::uint8_t>(actor);
+    return cw::MobilityOf(above, !player::IsBioPawn(actor) || (physics && *physics != 1) || TrackMovedLately(actor, 300));
+}
+
 // Whether the game's AI can walk this person: a pawn (ME3's stunt actors have no AI), on the ground and standing.
 bool CanCircleWalk(ue3::Object* actor, std::string& why) {
     if (!player::IsBioPawn(actor)) {

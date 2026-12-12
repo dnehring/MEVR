@@ -1801,6 +1801,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   first person 2 s in (docs/systems/conversations-world.md "The screen to the world after a movie"). ME3's rides after a movie not
   run; the headset check owed.
 
+- 2026-12-12. T49 attention now uses the same mobility and role decision for live player attention, the audit and the forecast.
+  [Evidence and remaining checks](../research/normandy-debrief-height.md#attention-across-scenes). No change to cinema defaults.
+
 #### T50 Audio: two ears, and sounds placed where they are [G37, G38]
 - **State:** LE1 done · LE2 n/a (two ears) / build (placement) · LE3 n/a / build (audit 2026-11-27)
   Before: LE1 done · LE2 check first · LE3 check first

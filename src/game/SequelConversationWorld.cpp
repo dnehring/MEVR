@@ -2721,9 +2721,10 @@ void AuditStep(ue3::Object* controller, ue3::Object* pawn, std::vector<ue3::Obje
             auto const rot = player::Rotation(actor);
             double const offBody = rot ? std::abs(std::remainder(std::atan2(eyes.y - place->y, eyes.x - place->x) * (180.0 / 3.14159265358979323846) -
                 YawDeg(*rot), 360.0)) : 0.0;
-            meant = cw::LookOwedToPlayer((actor != speaker && actor != listener) || !CircleCanWalk(actor), offBody,
-                actor == speaker || actor == listener ? AddressesAnotherNow(actor, *place, pawn, conversationPlayer) : false,
-                std::hypot(eyes.x - place->x, eyes.y - place->y));
+            bool const pair = actor == speaker || actor == listener;
+            auto const mobility = AttentionMobility(actor, pose ? std::optional<double>(pose->at.z - place->z) : std::nullopt);
+            meant = cw::PlanAttention(mobility, !pair, pair && AddressesAnotherNow(actor, *place, pawn, conversationPlayer),
+                offBody, std::hypot(eyes.x - place->x, eyes.y - place->y), false, gSettings.glanceDeg).owed;
         }
         looks.push_back({reinterpret_cast<std::uintptr_t>(actor), name, meant,
             pose ? std::optional<double>(AngleDeg(pose->axis[kFaceAxis], eyes - pose->at)) : std::nullopt});

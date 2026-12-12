@@ -53,7 +53,7 @@ rg -o --no-filename "\"world[A-Za-z]+\"[^)]{0,40}" src/game src/core src/plugin 
 |---|---|---|
 | `worldStay`, `worldStaySource` | 1, 1 | people kept where they stand; the stage's placements withheld at the source |
 | `worldTurn` | `roles` | attention by part in the line (`RoleLook` on all three games since 2026-12-11); `look`, `always`, `off` (the game's facings, at once) |
-| `worldGlanceDeg`, `worldGlanceKeepDeg`, `worldLookRank` | 70, 85, 100 | a bystander glances at the speaker within 70 deg (kept to 85); role look-at rank 100 (below the game's 99999) |
+| `worldGlanceDeg`, `worldGlanceKeepDeg`, `worldLookRank` | 70, 85, 100 | A bystander starts a glance within 70 degrees and keeps it to 85. A held speaker or listener can receive a fallback look toward the player within 70 degrees and keeps the pair's response time. Rank 100 leaves the game's 99999 in control. |
 | `worldLookEyes` | 1 | keep a `BioLookAtTarget` at the player's drawn VR eyes so every look at Shepard meets the headset eyes (all three games; always on since 2026-12-11) |
 | `worldLookReach` (ME1) | 0 | a stronger look-at chain for the pair; 0 keeps the game's authored strength |
 | `worldTurnKeepDeg` | 10 | a facing the stage sets within this of the drawn one is dropped |

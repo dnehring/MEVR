@@ -33,7 +33,29 @@ char const* Name(Mobility mobility) {
 Mobility MobilityOf(std::optional<double> headAboveUnits, bool fixedFacing, bool walks, MobilityLimits const& limits) {
     if (headAboveUnits && *headAboveUnits < limits.lyingHeadUnits) return Mobility::Lying;
     if (headAboveUnits ? *headAboveUnits < limits.seatedHeadUnits : !walks) return Mobility::Seated;
-    return fixedFacing ? Mobility::Fixed : Mobility::Standing;
+    return fixedFacing || !walks ? Mobility::Fixed : Mobility::Standing;
+}
+
+AttentionPlan PlanAttention(Mobility mobility, bool bystander, bool addressesAnother, double offDeg,
+    double distanceUnits, bool allowReface, double glanceDeg) {
+    using R = AttentionReason;
+    if (mobility == Mobility::Lying) return {R::Lying, false, false};
+    if (addressesAnother) return {R::OtherAddressee, false, false};
+    if (!LookOwedToPlayer(false, offDeg, false, distanceUnits)) return {R::Remote, false, false};
+    if (bystander || !TurnsBody(mobility)) {
+        return {bystander ? R::Bystander : R::Held, LookOwedToPlayer(true, offDeg, false, distanceUnits, glanceDeg), false};
+    }
+    return allowReface ? AttentionPlan{R::Free, true, true} : AttentionPlan{R::Composed, true, false};
+}
+
+RoleAttention AttendToPlayer(RoleState& state, Role role, std::uint64_t who, std::optional<double> off,
+    AttentionPlan plan, RoleLimits const& limits) {
+    // Preserve the bystander's existing wider release angle and the pair's own response time.
+    if (!plan.owed && plan.reason != AttentionReason::Bystander) {
+        state = {};
+        return {};
+    }
+    return AttendAs(state, role, who, off, plan.canTurn, limits);
 }
 
 double SettledBodyOffDeg(double offDeg, bool turnsForPlayer, FaceLimits const& limits) {
@@ -51,10 +73,11 @@ LookForecast ForecastLook(IntentPerson const& person, Vec3 const& eyes, std::spa
     double const off = BearingOffDeg(person.at, person.sceneYawDeg, eyes);
     f.addressesAnother = !person.bystander && person.mobility != Mobility::Lying &&
                          AddressesAnother(person.at, person.sceneYawDeg, playerAt, others);
-    f.owed = person.mobility != Mobility::Lying &&
-             LookOwedToPlayer(person.bystander || !TurnsBody(person.mobility), off, f.addressesAnother,  // (held: the owner, 2026-12-11)
-                 std::hypot(person.at.x - eyes.x, person.at.y - eyes.y));
-    f.turns = f.owed && !person.bystander && TurnsBody(person.mobility) && !playerOnMark;
+    double const distance = std::hypot(person.at.x - eyes.x, person.at.y - eyes.y);
+    auto const plan = PlanAttention(person.mobility, person.bystander, f.addressesAnother, off, distance,
+        !playerOnMark && InRefaceRange(distance));
+    f.owed = plan.owed;
+    f.turns = plan.canTurn;
     f.bodyOffDeg = SettledBodyOffDeg(off, f.turns, limits);
     f.faceOffDeg = ExpectedFaceOffDeg(off, f.turns, limits);
     f.faceOff = f.owed && f.faceOffDeg > limits.faceOffDeg;

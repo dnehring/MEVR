@@ -86,6 +86,9 @@
 #include "game/BioticGod.hpp"
 #include "game/PoseCovers.hpp"
 #include "core/WriteJournal.hpp"
+#if defined(MEVR_GAME_LE2) && defined(MEVR_MOD_DLL)
+#include "game/PlotEdit.hpp"
+#endif
 #include "mod/GameplayActions.hpp"
 
 #include <Windows.h>
@@ -2453,7 +2456,7 @@ std::string WriteSave(ue3::Object* pc, ue3::Object* engine, std::istringstream& 
 
 // "mevr plot int|bool <index>" (lane BETA9): one plot value as the game reads it (BioWorldInfo.GetGlobalVariables, then the
 // table's GetInt or GetBool): a script's check of a level's state (Lazarus's ProCer_LevelState is int 477, the in-squad bools
-// 21, 22, 1665). Reads only.
+// 21, 22, 1665). Only a development DLL also accepts an explicit compare-and-set.
 ue3::FunctionRef gGlobalVariables{"SFXGame.BioWorldInfo.GetGlobalVariables", ue3::kEveryGame};
 ue3::FunctionRef gPlotInt{"SFXGame.BioGlobalVariableTable.GetInt", ue3::kEveryGame};
 ue3::FunctionRef gPlotBool{"SFXGame.BioGlobalVariableTable.GetBool", ue3::kEveryGame};
@@ -2480,14 +2483,47 @@ std::string GodMode(ue3::Object* pc, std::istringstream& words) {
     return std::format("mevr god: Controller.bGodMode = {}", gGodMode.ReadBool(pc).value_or(false) ? "true" : "false");
 }
 
-std::string ReadPlot(ue3::Object* pc, std::istringstream& words) {
+#if defined(MEVR_MOD_DLL)
+std::string EditPlotInt(ue3::Object* variables, std::istringstream& words) {
+    static ue3::FunctionRef setter{"SFXGame.BioGlobalVariableTable.SetInt", ue3::kEveryGame};
+    static ue3::FieldRef ints{"SFXGame.BioGlobalVariableTable", "IntVariables", ue3::kEveryGame};
+    auto const edit = plot_edit::Parse(words);
+    if (!edit) return "mevr plot set-int <index> <expected> <new>";
+    auto const entries = ints.ElementsOf(variables, 65536);
+    if (!entries || entries->stride != 4)
+        return "mevr plot: no such loaded int slot";
+    auto* const set = setter.Get();
+    auto* const get = gPlotInt.Get();
+    if (!set || !get) return "mevr plot: SetInt/GetInt unavailable";
+    auto const read = [&]() -> std::optional<std::int32_t> {
+        ue3::Params p(ue3::runtime::Get(), get);
+        if (!p.Valid() || !p.Set("nIndex", edit->index) || !ue3::runtime::Call(variables, get, p)) return {};
+        return p.Return<std::int32_t>();
+    };
+    return plot_edit::Apply(*edit, entries->count, read, [&]() {
+        ue3::Params p(ue3::runtime::Get(), set);
+        if (!p.Valid() || !p.Set("nIndex", edit->index) || !p.Set("nValue", edit->desired)) return false;
+        bool const called = ue3::runtime::Call(variables, set, p);
+        write_journal::Wrote("ConsoleRequest.plotSetInt", variables, 0);
+        return called;
+    });
+}
+#endif
+
+std::string PlotCommand(ue3::Object* pc, std::istringstream& words) {
     std::string kind;
     int index = -1;
-    if (!(words >> kind >> index) || index < 0 || (kind != "int" && kind != "bool")) {
+    words >> kind;
+#if defined(MEVR_MOD_DLL)
+    bool const editing = kind == "set-int";
+#else
+    constexpr bool editing = false;
+#endif
+    if (!editing && (!(words >> index) || index < 0 || (kind != "int" && kind != "bool"))) {
         return "mevr plot int|bool <index>";
     }
     ue3::Function* const table = gGlobalVariables.Get();
-    ue3::Function* const get = kind == "int" ? gPlotInt.Get() : gPlotBool.Get();
+    ue3::Function* const get = kind == "bool" ? gPlotBool.Get() : gPlotInt.Get();
     ue3::Object* const world = pc != nullptr ? gActorWorldInfo.Read<ue3::Object*>(pc).value_or(nullptr) : nullptr;
     if (table == nullptr || get == nullptr || world == nullptr) {
         return "mevr plot: BioWorldInfo.GetGlobalVariables or the table's GetInt/GetBool isn't there (see the 'reflect:' lines)";
@@ -2498,6 +2534,9 @@ std::string ReadPlot(ue3::Object* pc, std::istringstream& words) {
     if (variables == nullptr) {
         return "mevr plot: no plot table";
     }
+#if defined(MEVR_MOD_DLL)
+    if (editing) return EditPlotInt(variables, words);
+#endif
     ue3::Params parms(ue3::runtime::Get(), get);
     if (!parms.Set("nIndex", static_cast<std::int32_t>(index)) || !ue3::runtime::Call(variables, get, parms)) {
         return "mevr plot: the table's call failed";
@@ -3069,7 +3108,7 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         return WriteSave(pc, ue3::runtime::GameEngine(), words);  // a fixture the game writes (Save_0990..0999)
     }
     if (verb == "plot") {
-        return ReadPlot(pc, words);  // one plot int or bool (a level's state)
+        return PlotCommand(pc, words);
     }
     if (verb == "god") {
         return GodMode(pc, words);  // Controller.bGodMode (the console's `god` needs a cheat manager the game hasn't)

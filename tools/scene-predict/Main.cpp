@@ -34,7 +34,6 @@
 #include "core/Json.hpp"
 #include "core/vr/ConversationWorld.hpp"
 #include "core/vr/SceneIntent.hpp"
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -43,6 +42,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace cw = mevr::vr::conversation_world;
@@ -380,6 +380,20 @@ json::Value Predict(json::Value const& in) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // Batch input from scene-attention.py. The live decision and the independent Python judge must agree.
+    if (argc == 2 && std::string_view(argv[1]) == "--attention") {
+        double head, angle, distance;
+        bool walks, spectator, elsewhere;
+        while (std::cin >> head) {
+            if (!(std::cin >> walks >> spectator >> elsewhere >> angle >> distance)) return 2;
+            auto const mobility = cw::MobilityOf(head, false, walks);
+            auto const p = cw::PlanAttention(mobility, spectator, elsewhere, angle, distance, true);
+            cw::RoleState state;
+            auto const a = cw::AttendToPlayer(state, spectator ? cw::Role::Bystander : cw::Role::Speaker, 1, angle, p, {});
+            std::cout << p.owed << ' ' << a.look << ' ' << a.bodyMayTurn << '\n';
+        }
+        return std::cin.eof() ? 0 : 2;
+    }
     if (argc != 3) {
         std::fprintf(stderr, "usage: mevr-scene-predict <scenes.jsonl> <predictions.jsonl>\n");
         return 2;
