@@ -80,6 +80,13 @@ inline constexpr char kShowFlagBitsPerWord[] = "show flags' bits per word";
 // ME3 only (Layout::umbraCommandGate): a dword the commander's command() tests first. Not in kRowNames: LE1 and ME2 have
 // no such gate, so their tables have no row of this name.
 inline constexpr char kUmbraCommandGate[] = "Umbra command gate";
+// Sequels only (LE2/LE3 AFW in-engine pre-translucency HDR warp): not in kRowNames (LE1 uses One Draw replay, not AFW).
+inline constexpr char kRenderFog[] = "FSceneRenderer::RenderFog";
+inline constexpr char kRenderDistortion[] = "FSceneRenderer::RenderDistortion";
+inline constexpr char kRenderTranslucency[] = "FSceneRenderer::RenderTranslucency";
+inline constexpr char kRenderDpgPostProcess[] = "FSceneRenderer::RenderDPGPostProcess";
+inline constexpr char kFinishSceneColor[] = "FSceneRenderTargets::FinishRenderingSceneColor";
+inline constexpr char kFinishSceneDepth[] = "FSceneRenderTargets::FinishRenderingSceneDepth";
 } // namespace row
 
 // Every row name the module asks for (the tests check each one is a row of LE1's table).
@@ -130,6 +137,10 @@ struct Layout {
     std::size_t viewTranslatedViewProj = 0x1D0;
     std::size_t viewPreViewTranslation = 0x250;
     std::size_t viewViewProj = 0x260;
+    // AFW in-engine pre-translucency warp (LE2/LE3): FViewInfo::PrimitiveViewRelevanceMap TArray offset (Data+0, Num+8),
+    // and whether FinishRenderingSceneDepth takes (GSceneRenderTargets*, FResolveParams*) (LE3) vs (GSceneRenderTargets*) (LE2).
+    std::size_t viewRelevanceMapOffset = 0;
+    bool finishSceneDepthTakesParams = false;
     // otherEyeWedge: the D3D11 RHI's user-pointer draw in progress, as BeginDrawIndexedPrimitiveUP (LE1 0x99A000) stores it
     // and EndDrawIndexedPrimitiveUP (0x99DEB0) draws it: the vertex data, the vertex count and the vertex stride.
     std::size_t rhiUpVertexData = 0x534;
@@ -295,6 +306,8 @@ inline constexpr Layout kLayout = [] {
     // run in the game: the group is hooked only with the development spike's [Stereo] submitDepth = 1, so its first run is
     // research/80 section 8.1's (lane DEP4 set this before that run, against the file's rule, so the run can happen at all).
     l.depthTapsVerified = true;
+    l.viewRelevanceMapOffset = 0x520;
+    l.finishSceneDepthTakesParams = false;
     TryReadGroups(l);
     return l;
 }();
@@ -342,6 +355,8 @@ inline constexpr Layout kLayout = [] {
     // through 0x3685C0) are left untapped by the renderer guard. Not yet run in the game: as on LE2 (lane DEP4), set before
     // the first run (lane DEP5) since the group is hooked only with the development spike's [Stereo] submitDepth = 1.
     l.depthTapsVerified = true;
+    l.viewRelevanceMapOffset = 0x540;
+    l.finishSceneDepthTakesParams = true;
     TryReadGroups(l);
     return l;
 }();
@@ -370,6 +385,12 @@ inline constexpr std::uintptr_t kTranslucencyCheckRva = Row(row::kTranslucencyCh
 inline constexpr std::uintptr_t kBeforeLightsRva = Row(row::kBeforeLights);         // only when GSkipBeforeLights == 0
 inline constexpr std::uintptr_t kDpgPassRva = Row(row::kDpgPass);                   // (renderer, dpg, uint* dirty): the lights
 inline constexpr std::uintptr_t kDpgLightsRva = Row(row::kDpgLights);               // (renderer, dpg, flag, uint* dirty, arg5): translucency etc.
+inline constexpr std::uintptr_t kRenderFogRva = Row(row::kRenderFog);               // (renderer, dpg): HeightFog pass (sequels)
+inline constexpr std::uintptr_t kRenderDistortionRva = Row(row::kRenderDistortion); // (renderer, dpg): distortion/refraction pass (sequels)
+inline constexpr std::uintptr_t kRenderTranslucencyRva = Row(row::kRenderTranslucency); // (renderer, dpg): translucent pass (sequels)
+inline constexpr std::uintptr_t kRenderDpgPostProcessRva = Row(row::kRenderDpgPostProcess); // (renderer, dpg, preTranslucency) (sequels)
+inline constexpr std::uintptr_t kFinishSceneColorRva = Row(row::kFinishSceneColor); // (GSceneRenderTargets*, ResolveParams*) (sequels)
+inline constexpr std::uintptr_t kFinishSceneDepthRva = Row(row::kFinishSceneDepth); // (GSceneRenderTargets* [, ResolveParams*]) (sequels)
 inline constexpr std::uintptr_t kForegroundRva = Row(row::kForeground);             // (renderer, 2, int* out, uint* dirty, arg5)
 inline constexpr std::uintptr_t kFinishRva = Row(row::kFinish);                     // (renderer, flag, dirty)
 inline constexpr std::uintptr_t kCaptureSceneRva = Row(row::kCaptureScene);         // (capture info, main renderer): per capture, in the loop at the top of the scene render (research/47)

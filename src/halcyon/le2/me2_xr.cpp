@@ -2693,16 +2693,27 @@ void RunFrame() noexcept
                 const bool mevrEffects = !mevrScreenNow && !sfrLockedCine;   // [MEVR] research/86 9.12: not the 3D or a head-locked screen
                 ID3D11Texture2D* eyeSources[2] = {leftSrc, rightSrc};
 #if defined(MEVR_STEREO_NGX)
-                bool const srWorld = mevrEffects && mevrLife && mevrPair.mode == 2 && stereoSource &&
-                    !g_sfrSourceTag.Held() && sfrTrackingValid && gmRaw == 0 && !ME2VR::Menu::IsOpen() &&
-                    leftSrc == pass0 && rightSrc == backbuffer;
-                if (srWorld) MevrSequelUpscale::PrepareEyeCopies(g_ctx, g_session, mevrGuideWorld, capSeq, swap ? 1 : 0,
-                                                               g_aerSwapW, g_aerSwapH, eyeSources);
+                bool const srBase = mevrEffects && mevrLife && mevrPair.mode == 2 && stereoSource &&
+                    !g_sfrSourceTag.Held() && sfrTrackingValid && gmRaw == 0 && !ME2VR::Menu::IsOpen();
+                bool const srInEngineAfw = srBase && afwFrame.inEngine && pass0 != nullptr && backbuffer != nullptr;
+                bool const srWorld = srBase && !afwFrame.inEngine && leftSrc == pass0 && rightSrc == backbuffer;
+                if (srWorld) {
+                    MevrSequelUpscale::PrepareEyeCopies(g_ctx, g_session, mevrGuideWorld, capSeq, swap ? 1 : 0,
+                                                        g_aerSwapW, g_aerSwapH, eyeSources);
+                } else if (srInEngineAfw) {
+                    // Pass 0 rendered afwFrame.actualEye and Pass 1 completed 1 - actualEye with unified full-range depth.
+                    ID3D11Texture2D* pairSources[2] = {pass0, backbuffer};
+                    MevrSequelUpscale::PrepareEyeCopies(g_ctx, g_session, mevrGuideWorld, capSeq, afwFrame.actualEye,
+                                                        g_aerSwapW, g_aerSwapH, pairSources);
+                    const bool realInPass0 = afwFrame.actualEye == (swap ? 1 : 0);
+                    eyeSources[0] = realInPass0 ? pairSources[0] : pairSources[1];
+                    eyeSources[1] = realInPass0 ? pairSources[1] : pairSources[0];
+                }
 #endif
                 CopyTextureToEyeFullFrame(swap ? 1 : 0, eyeSources[0], +convPx, &uploadTag[swap ? 1 : 0], mevrEffects);
                 CopyTextureToEyeFullFrame(swap ? 0 : 1, eyeSources[1], -convPx, &uploadTag[swap ? 0 : 1], mevrEffects);
 #if defined(MEVR_STEREO_NGX)
-                if (srWorld || (afwFrame.warped && afw_host::DlssEyeWanted())) ::MevrSeams::StereoDlssTiming(g_ctx, 3);
+                if (srWorld || srInEngineAfw || (afwFrame.warped && afw_host::DlssEyeWanted())) ::MevrSeams::StereoDlssTiming(g_ctx, 3);
 #endif
                 {
                     static float s_lastLoggedConv = -999.0f;
@@ -2843,10 +2854,10 @@ void RunFrame() noexcept
                     if (::MevrSeams::DepthLayerActive())
                     {
                         mevrDepthPair = stereoSource && !g_sfrSourceTag.Held() && !sfrLockedCine;
-                        mevrDepthWarped = afwFrame.warped != nullptr;   // [MEVR] research/78 "AFW with DLSS"
-                        mevrDepthHybrid = mevrDepthWarped || afwFrame.foreground;
+                        mevrDepthWarped = afwFrame.warped != nullptr && !afwFrame.inEngine;   // [MEVR] inEngine has unified full-range depth in both eyes
+                        mevrDepthHybrid = mevrDepthWarped || (afwFrame.foreground && !afwFrame.inEngine);
                         mevrDepthMode = mevrLife ? mevrPair.mode : 0;
-                        mevrDepthPass0Eye = swap ? 1 : 0;
+                        mevrDepthPass0Eye = afwFrame.inEngine ? afwFrame.actualEye : (swap ? 1 : 0);
                         mevrDepthSeq = capSeq;
                         mevrDepthColour[0] = leftSrc;
                         mevrDepthColour[1] = rightSrc;

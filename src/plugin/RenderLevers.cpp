@@ -21,7 +21,9 @@
 #endif
 #include "plugin/DrawReplay.hpp"
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+#include "core/d3d11/AlternateEyeWarp.hpp"     // HdrOpaqueWarp: in-engine pre-translucency HDR warp
 #include "plugin/AlternateEyeExperiment.hpp"   // the hybrid stereo's request seam (research/78)
+#include "plugin/DepthCapture.hpp"             // capture::SceneDepthTexture fallback
 #endif
 #include "plugin/Renderer.hpp"
 #include "plugin/Colour.hpp"     // colour::WiredSteamVr: ME2's automatic query waits (kLayout.queryWaitsOffOnWiredSteamVr)
@@ -382,8 +384,85 @@ bool gInstanceLeversOn = false;
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 thread_local float t_afwCullDistance = 0;
 thread_local unsigned t_afwCulled = 0;
+thread_local unsigned t_afwAdmitted = 0;
 // research/78 "Effects that write no depth": this render is the hybrid's near render and its colour is to start black.
 thread_local bool t_afwClearNear = false;
+// AFW in-engine pre-translucency HDR opaque warp: active on this eye render, and whether Hook A/B already fired in DPG 1.
+thread_local bool t_afwInEngine = false;
+thread_local bool t_afwPreTranslucencyDone = false;
+
+// Verified LE2/LE3 FPrimitiveViewRelevance bits: bTranslucentRelevance (12), bDistortionRelevance (15), bUsesSceneColor (22).
+inline constexpr std::uint32_t kAfwAdmitRelevanceMask = 0x00001000u | 0x00008000u | 0x00400000u;
+
+// Pass 0's PrimitiveViewRelevanceMap snapshot (render thread only): O(1) bit-test in Pass 1's UmbraInstanceVisibleHook,
+// with a GetViewRelevance (vtable +0x60) fallback for outer-eye-wedge primitives unseen in Pass 0.
+std::vector<std::uint64_t> gAfwPass0SeenBits;
+std::vector<std::uint64_t> gAfwPass0AdmitBits;
+std::size_t gAfwPass0RelevanceCount = 0;
+
+inline bool AfwBitGet(std::vector<std::uint64_t> const& bits, std::size_t index) noexcept {
+    return (bits[index >> 6] & (1ull << (index & 63u))) != 0;
+}
+inline void AfwBitSet(std::vector<std::uint64_t>& bits, std::size_t index) noexcept {
+    bits[index >> 6] |= (1ull << (index & 63u));
+}
+
+bool AfwSnapshotPass0RelevanceSEH(std::uint8_t* renderer) noexcept {
+    if (kLayout.viewRelevanceMapOffset == 0) return false;
+    __try {
+        auto* const views = *reinterpret_cast<std::uint8_t* const*>(renderer + kRendererViews);
+        if (views == nullptr || *reinterpret_cast<int const*>(renderer + kRendererViews + 8) < 1) return false;
+        auto* const data = *reinterpret_cast<std::uint32_t const* const*>(views + kLayout.viewRelevanceMapOffset);
+        int const count = *reinterpret_cast<int const*>(views + kLayout.viewRelevanceMapOffset + 8);
+        if (data == nullptr || count <= 0 || count > 2000000) return false;
+        std::size_t const words = (static_cast<std::size_t>(count) + 63u) >> 6;
+        if (gAfwPass0SeenBits.size() < words) {
+            gAfwPass0SeenBits.resize(words, 0);
+            gAfwPass0AdmitBits.resize(words, 0);
+        }
+        std::memset(gAfwPass0SeenBits.data(), 0, words * sizeof(std::uint64_t));
+        std::memset(gAfwPass0AdmitBits.data(), 0, words * sizeof(std::uint64_t));
+        for (int i = 0; i < count; ++i) {
+            std::uint32_t const mask = data[i];
+            if (mask != 0) {
+                AfwBitSet(gAfwPass0SeenBits, static_cast<std::size_t>(i));
+                if ((mask & kAfwAdmitRelevanceMask) != 0)
+                    AfwBitSet(gAfwPass0AdmitBits, static_cast<std::size_t>(i));
+            }
+        }
+        gAfwPass0RelevanceCount = static_cast<std::size_t>(count);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        gAfwPass0RelevanceCount = 0;
+        return false;
+    }
+}
+
+bool AfwShouldAdmitDistantSEH(void* record, std::uint8_t* view) noexcept {
+    __try {
+        auto* const rec = static_cast<void* const*>(record);
+        auto* const primInfo = static_cast<std::uint8_t const*>(rec[0]);
+        if (primInfo != nullptr) {
+            int const id = *reinterpret_cast<int const*>(primInfo + 0x30);
+            if (id >= 0 && static_cast<std::size_t>(id) < gAfwPass0RelevanceCount &&
+                AfwBitGet(gAfwPass0SeenBits, static_cast<std::size_t>(id))) {
+                return AfwBitGet(gAfwPass0AdmitBits, static_cast<std::size_t>(id));
+            }
+        }
+        void* const proxy = rec[1];
+        if (proxy == nullptr || view == nullptr) return false;
+        using GetViewRelevanceFn = std::uint32_t*(__fastcall*)(void* proxy, std::uint32_t* outMask, void* view);
+        auto* const vtbl = *reinterpret_cast<void* const* const*>(proxy);
+        if (vtbl == nullptr) return false;
+        auto const fn = reinterpret_cast<GetViewRelevanceFn>(vtbl[0x60 / sizeof(void*)]);
+        if (fn == nullptr) return false;
+        std::uint32_t mask = 0;
+        std::uint32_t const* const ret = fn(proxy, &mask, view);
+        return ret != nullptr && ((*ret) & kAfwAdmitRelevanceMask) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 #endif
 
 // ---- Held visibility (core/vr/HeldVisibility, research/125 section 7d) -----------------------------------------------
@@ -457,8 +536,12 @@ int UmbraInstanceVisibleHook(void* commander, void* record, float distanceSq, st
             if (marks && t_renderIndex == 1 && t_afwCullDistance > 0 && std::isfinite(distanceSq)) {
                 const float limit = t_afwCullDistance + radius;
                 if (distanceSq > limit * limit) {
-                    ++t_afwCulled;
-                    return 0;
+                    if (t_afwInEngine && AfwShouldAdmitDistantSEH(record, view)) {
+                        ++t_afwAdmitted;
+                    } else {
+                        ++t_afwCulled;
+                        return 0;
+                    }
                 }
             }
             if (gAfwInstanceHookOnly)
@@ -1463,6 +1546,323 @@ void LearnNearSceneColour(ID3D11DeviceContext* context) {
               "(research/78 \"Effects that write no depth\")", bound != nullptr ? "a scene colour" : "no bound target",
               static_cast<int>(desc.Format), desc.Width, desc.Height);
 }
+
+// ---- AFW in-engine pre-translucency HDR opaque warp (LE2/LE3, render thread) ------------------------------------------
+using tRenderFog = std::uint32_t(void* renderer, int dpg);
+using tRenderDistortion = std::uint32_t(void* renderer, std::uint32_t dpg);
+using tRenderTranslucency = std::uint32_t(void* renderer, std::uint32_t dpg);
+using tRenderDpgPostProcess = std::uint32_t(void* renderer, std::uint32_t dpg, std::uint32_t preTranslucency);
+using tFinishSceneColor = void(void* sceneRenderTargets, void const* resolveParams);
+using tFinishSceneDepthNoParams = void(void* sceneRenderTargets);
+using tFinishSceneDepthParams = void(void* sceneRenderTargets, void const* resolveParams);
+
+tRenderFog* gRenderFogOrig = nullptr;
+tRenderDistortion* gRenderDistortionOrig = nullptr;
+tRenderTranslucency* gRenderTranslucencyOrig = nullptr;
+tRenderDpgPostProcess* gRenderDpgPostProcessOrig = nullptr;
+bool gInEngineHooksInstalled = false;
+
+struct AfwInEngineState {
+    mevr::d3d11::alternate_eye::HdrOpaqueWarp warp;
+    ID3D11Texture2D* sceneColorTex = nullptr;
+    ID3D11Texture2D* sceneDepthTex = nullptr;
+    bool pass0Ready = false;
+    mevr::d3d11::alternate_eye::Camera pass0Cam{};
+    float pass0FullP10 = 0.0f, pass0FullP14 = 0.0f;
+    UINT pass0ViewX = 0, pass0ViewY = 0, pass0ViewW = 0, pass0ViewH = 0;
+    std::uint64_t lastPass0Ms = 0;
+    int lastFullEye = -1;
+    int targetLogs = 0;
+    int failLogs = 0;
+    int okLogs = 0;
+};
+AfwInEngineState& InEngineState() {
+    // Heap-allocated so D3D11 COM release never runs during DLL_PROCESS_DETACH.
+    static auto& state = *new AfwInEngineState;
+    return state;
+}
+
+bool IsAfwDepthFormat(DXGI_FORMAT f) noexcept {
+    switch (f) {
+    case DXGI_FORMAT_R24G8_TYPELESS:
+    case DXGI_FORMAT_D24_UNORM_S8_UINT:
+    case DXGI_FORMAT_R32_TYPELESS:
+    case DXGI_FORMAT_D32_FLOAT:
+    case DXGI_FORMAT_R32G8X24_TYPELESS:
+    case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void LearnAfwSceneTargets(ID3D11DeviceContext* context) noexcept {
+    if (context == nullptr) return;
+    auto& s = InEngineState();
+    ID3D11RenderTargetView* rtv = nullptr;
+    ID3D11DepthStencilView* dsv = nullptr;
+    context->OMGetRenderTargets(1, &rtv, &dsv);
+    bool changed = false;
+    D3D11_TEXTURE2D_DESC cDesc{}, dDesc{};
+    if (rtv != nullptr) {
+        ID3D11Resource* res = nullptr;
+        rtv->GetResource(&res);
+        ID3D11Texture2D* tex = nullptr;
+        if (res != nullptr && SUCCEEDED(res->QueryInterface(IID_PPV_ARGS(&tex)))) {
+            tex->GetDesc(&cDesc);
+            if (cDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT && cDesc.SampleDesc.Count == 1 && cDesc.Width >= 256) {
+                if (tex != s.sceneColorTex) {
+                    if (s.sceneColorTex != nullptr) s.sceneColorTex->Release();
+                    s.sceneColorTex = tex;
+                    s.sceneColorTex->AddRef();
+                    changed = true;
+                }
+            }
+            tex->Release();
+        }
+        if (res != nullptr) res->Release();
+        rtv->Release();
+    }
+    if (dsv != nullptr) {
+        ID3D11Resource* res = nullptr;
+        dsv->GetResource(&res);
+        ID3D11Texture2D* tex = nullptr;
+        if (res != nullptr && SUCCEEDED(res->QueryInterface(IID_PPV_ARGS(&tex)))) {
+            tex->GetDesc(&dDesc);
+            if (IsAfwDepthFormat(dDesc.Format) && dDesc.SampleDesc.Count == 1 && dDesc.Width >= 256) {
+                if (tex != s.sceneDepthTex) {
+                    if (s.sceneDepthTex != nullptr) s.sceneDepthTex->Release();
+                    s.sceneDepthTex = tex;
+                    s.sceneDepthTex->AddRef();
+                    changed = true;
+                }
+            }
+            tex->Release();
+        }
+        if (res != nullptr) res->Release();
+        dsv->Release();
+    }
+    if (changed && s.targetLogs < 6) {
+        ++s.targetLogs;
+        if (s.sceneColorTex) s.sceneColorTex->GetDesc(&cDesc);
+        if (s.sceneDepthTex) s.sceneDepthTex->GetDesc(&dDesc);
+        log::Info("render levers: AFW in-engine scene targets learned: colour fmt {} {}x{}, depth fmt {} {}x{}",
+                  static_cast<int>(cDesc.Format), cDesc.Width, cDesc.Height,
+                  static_cast<int>(dDesc.Format), dDesc.Width, dDesc.Height);
+    }
+}
+
+struct AfwViewData {
+    mevr::d3d11::alternate_eye::Camera cam{};
+    float p10 = 0.0f, p14 = 0.0f;
+    UINT vx = 0, vy = 0, vw = 0, vh = 0;
+};
+
+bool ReadAfwViewDataSEH(std::uint8_t* renderer, AfwViewData& out) noexcept {
+    __try {
+        auto* const views = *reinterpret_cast<std::uint8_t* const*>(renderer + kRendererViews);
+        if (views == nullptr || *reinterpret_cast<int const*>(renderer + kRendererViews + 8) < 1) return false;
+        float p[16];
+        std::memcpy(p, views + kViewProjectionMatrix, sizeof(p));
+        if (!(std::abs(p[15]) <= 0.00001f && std::abs(p[11]) >= 0.001f &&
+              std::isfinite(p[10]) && std::isfinite(p[11]) && std::isfinite(p[14]) && std::abs(p[14]) >= 0.001f))
+            return false;
+        std::memcpy(out.cam.view.tvp.data(), views + kViewTranslatedViewProj, sizeof(out.cam.view.tvp));
+        std::memcpy(out.cam.view.preViewTranslation.data(), views + kViewPreViewTranslation, sizeof(out.cam.view.preViewTranslation));
+        out.cam.a = p[10] / p[11];
+        out.cam.b = p[14];
+        out.p10 = p[10];
+        out.p14 = p[14];
+        int const vx = *reinterpret_cast<int const*>(views + 0x74);
+        int const vy = *reinterpret_cast<int const*>(views + 0x78);
+        int const vw = *reinterpret_cast<int const*>(views + 0x7C);
+        int const vh = *reinterpret_cast<int const*>(views + 0x80);
+        if (vx < 0 || vy < 0 || vw <= 0 || vh <= 0) return false;
+        out.vx = static_cast<UINT>(vx);
+        out.vy = static_cast<UINT>(vy);
+        out.vw = static_cast<UINT>(vw);
+        out.vh = static_cast<UINT>(vh);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void AfwMul4x4(float* out, float const* a, float const* b) noexcept {
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c) {
+            float v = 0.0f;
+            for (int k = 0; k < 4; ++k) v += a[r * 4 + k] * b[k * 4 + c];
+            out[r * 4 + c] = v;
+        }
+}
+
+bool AfwInverse4x4(float const* m, float* out) noexcept {
+    float inv[16];
+    inv[0] = m[5]*m[10]*m[15] - m[5]*m[11]*m[14] - m[9]*m[6]*m[15] + m[9]*m[7]*m[14] + m[13]*m[6]*m[11] - m[13]*m[7]*m[10];
+    inv[4] = -m[4]*m[10]*m[15] + m[4]*m[11]*m[14] + m[8]*m[6]*m[15] - m[8]*m[7]*m[14] - m[12]*m[6]*m[11] + m[12]*m[7]*m[10];
+    inv[8] = m[4]*m[9]*m[15] - m[4]*m[11]*m[13] - m[8]*m[5]*m[15] + m[8]*m[7]*m[13] + m[12]*m[5]*m[11] - m[12]*m[7]*m[9];
+    inv[12] = -m[4]*m[9]*m[14] + m[4]*m[10]*m[13] + m[8]*m[5]*m[14] - m[8]*m[6]*m[13] - m[12]*m[5]*m[10] + m[12]*m[6]*m[9];
+    inv[1] = -m[1]*m[10]*m[15] + m[1]*m[11]*m[14] + m[9]*m[2]*m[15] - m[9]*m[3]*m[14] - m[13]*m[2]*m[11] + m[13]*m[3]*m[10];
+    inv[5] = m[0]*m[10]*m[15] - m[0]*m[11]*m[14] - m[8]*m[2]*m[15] + m[8]*m[3]*m[14] + m[12]*m[2]*m[11] - m[12]*m[3]*m[10];
+    inv[9] = -m[0]*m[9]*m[15] + m[0]*m[11]*m[13] + m[8]*m[1]*m[15] - m[8]*m[3]*m[13] - m[12]*m[1]*m[11] + m[12]*m[3]*m[9];
+    inv[13] = m[0]*m[9]*m[14] - m[0]*m[10]*m[13] - m[8]*m[1]*m[14] + m[8]*m[2]*m[13] + m[12]*m[1]*m[10] - m[12]*m[2]*m[9];
+    inv[2] = m[1]*m[6]*m[15] - m[1]*m[7]*m[14] - m[5]*m[2]*m[15] + m[5]*m[3]*m[14] + m[13]*m[2]*m[7] - m[13]*m[3]*m[6];
+    inv[6] = -m[0]*m[6]*m[15] + m[0]*m[7]*m[14] + m[4]*m[2]*m[15] - m[4]*m[3]*m[14] - m[12]*m[2]*m[7] + m[12]*m[3]*m[6];
+    inv[10] = m[0]*m[5]*m[15] - m[0]*m[7]*m[13] - m[4]*m[1]*m[15] + m[4]*m[3]*m[13] + m[12]*m[1]*m[7] - m[12]*m[3]*m[5];
+    inv[14] = -m[0]*m[5]*m[14] + m[0]*m[6]*m[13] + m[4]*m[1]*m[14] - m[4]*m[2]*m[13] - m[12]*m[1]*m[6] + m[12]*m[2]*m[5];
+    inv[3] = -m[1]*m[6]*m[11] + m[1]*m[7]*m[10] + m[5]*m[2]*m[11] - m[5]*m[3]*m[10] - m[9]*m[2]*m[7] + m[9]*m[3]*m[6];
+    inv[7] = m[0]*m[6]*m[11] - m[0]*m[7]*m[10] - m[4]*m[2]*m[11] + m[4]*m[3]*m[10] + m[8]*m[2]*m[7] - m[8]*m[3]*m[6];
+    inv[11] = -m[0]*m[5]*m[11] + m[0]*m[7]*m[9] + m[4]*m[1]*m[11] - m[4]*m[3]*m[9] - m[8]*m[1]*m[7] + m[8]*m[3]*m[5];
+    inv[15] = m[0]*m[5]*m[10] - m[0]*m[6]*m[9] - m[4]*m[1]*m[10] + m[4]*m[2]*m[9] + m[8]*m[1]*m[6] - m[8]*m[2]*m[5];
+    float det = m[0]*inv[0] + m[1]*inv[4] + m[2]*inv[8] + m[3]*inv[12];
+    if (!std::isfinite(det) || std::fabs(det) < 1e-25f) return false;
+    det = 1.0f / det;
+    for (int i = 0; i < 16; ++i) out[i] = inv[i] * det;
+    return true;
+}
+
+bool RestorePass1ViewFullFarSEH(std::uint8_t* renderer, float fullP10, float fullP14,
+                                std::array<float, 16> const& destTvp) noexcept {
+    __try {
+        auto* const views = *reinterpret_cast<std::uint8_t* const*>(renderer + kRendererViews);
+        if (views == nullptr || *reinterpret_cast<int const*>(renderer + kRendererViews + 8) < 1) return false;
+        auto* const proj = reinterpret_cast<float*>(views + kViewProjectionMatrix);
+        auto* const vm = reinterpret_cast<float const*>(views + kViewViewMatrix);
+        auto* const vp = reinterpret_cast<float*>(views + kViewViewProj);
+        auto* const tvp = reinterpret_cast<float*>(views + kViewTranslatedViewProj);
+        proj[10] = fullP10;
+        proj[14] = fullP14;
+        AfwMul4x4(vp, vm, proj);
+        std::memcpy(tvp, destTvp.data(), sizeof(float) * 16);
+        // Refresh the 3 canonical cached inverse matrices (LE2/LE3 FSceneView layout: 0x210, 0x2A0, 0x2E0).
+        float inv[16];
+        if (AfwInverse4x4(tvp, inv)) std::memcpy(views + 0x210, inv, sizeof(inv));
+        if (AfwInverse4x4(proj, inv)) std::memcpy(views + 0x2A0, inv, sizeof(inv));
+        if (AfwInverse4x4(vp, inv)) std::memcpy(views + 0x2E0, inv, sizeof(inv));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void AfwResolveEngineTargetsSEH() noexcept {
+    if (gExe == nullptr || kSceneRenderTargetsRva == 0) return;
+#pragma pack(push, 4)
+    struct ResolveParams {
+        int cubeFace = 0;
+        int x1 = -1, y1 = -1, x2 = -1, y2 = -1;
+        void* dest = nullptr;
+    };
+#pragma pack(pop)
+    static_assert(offsetof(ResolveParams, dest) == 0x14);
+    ResolveParams const fullRect{};
+    void* const targets = gExe + kSceneRenderTargetsRva;
+    static int resolveFaults = 0;
+    __try {
+        if (kFinishSceneDepthRva != 0) {
+            if (kLayout.finishSceneDepthTakesParams) {
+                reinterpret_cast<tFinishSceneDepthParams*>(gExe + kFinishSceneDepthRva)(targets, &fullRect);
+            } else {
+                reinterpret_cast<tFinishSceneDepthNoParams*>(gExe + kFinishSceneDepthRva)(targets);
+            }
+        }
+        if (kFinishSceneColorRva != 0) {
+            reinterpret_cast<tFinishSceneColor*>(gExe + kFinishSceneColorRva)(targets, &fullRect);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        if (++resolveFaults <= 4) {
+            log::Warn("render levers: AFW in-engine scene target resolve faulted ({})", resolveFaults);
+        }
+    }
+}
+
+void AfwPreTranslucencyBoundary(void* renderer) noexcept {
+    if (!t_afwInEngine || t_afwPreTranslucencyDone || t_captureDepth != 0 || renderer != t_eyeRenderer) return;
+    t_afwPreTranslucencyDone = true;
+    ID3D11DeviceContext* const context = gPresentContext;
+    if (context == nullptr) return;
+    auto& s = InEngineState();
+    LearnAfwSceneTargets(context);
+    ID3D11Texture2D* const colorTex = s.sceneColorTex;
+    ID3D11Texture2D* const depthTex = s.sceneDepthTex != nullptr ? s.sceneDepthTex : depth_layer::capture::SceneDepthTexture();
+    if (colorTex == nullptr || depthTex == nullptr) return;
+    AfwViewData vd{};
+    if (!ReadAfwViewDataSEH(static_cast<std::uint8_t*>(renderer), vd)) return;
+
+    if (t_renderIndex == 0) {
+        if (alternate_eye::IsForegroundProjection(vd.cam.a, vd.cam.b)) return;
+        AfwSnapshotPass0RelevanceSEH(static_cast<std::uint8_t*>(renderer));
+        if (s.warp.CapturePass0(context, colorTex, depthTex, vd.vw, vd.vh)) {
+            s.pass0Cam = vd.cam;
+            s.pass0FullP10 = vd.p10;
+            s.pass0FullP14 = vd.p14;
+            s.pass0ViewX = vd.vx;
+            s.pass0ViewY = vd.vy;
+            s.pass0ViewW = vd.vw;
+            s.pass0ViewH = vd.vh;
+            s.pass0Ready = true;
+        }
+        return;
+    }
+
+    if (t_renderIndex == 1 && s.pass0Ready && alternate_eye::IsForegroundProjection(vd.cam.a, vd.cam.b)) {
+        namespace afw = mevr::d3d11::alternate_eye;
+        int const eye = afw::EyeOf(s.pass0Cam, vd.cam);
+        if (eye < 0) {
+            alternate_eye::inEngineFallbacks.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        afw::Camera const dest = afw::WithDepthTerms(vd.cam, s.pass0Cam.a, s.pass0Cam.b);
+        auto const now = GetTickCount64();
+        bool const useHistory = s.lastFullEye == (1 - eye) && now - s.lastPass0Ms <= 100 &&
+                                s.warp.HasCompatibleHistory(1 - eye, dest);
+        bool const debugView = alternate_eye::inEngineDebugView.load(std::memory_order_relaxed);
+        char const* failReason = nullptr;
+        if (!s.warp.InjectPass1(context, colorTex, depthTex, s.pass0Cam, dest, alternate_eye::kForegroundFar,
+                                vd.cam.a, vd.cam.b, eye, useHistory, debugView, vd.vx, vd.vy, vd.vw, vd.vh, &failReason)) {
+            alternate_eye::inEngineFallbacks.fetch_add(1, std::memory_order_relaxed);
+            if (s.failLogs < 8) {
+                ++s.failLogs;
+                log::Warn("render levers: AFW in-engine InjectPass1 failed ({})", failReason ? failReason : "unknown");
+            }
+            return;
+        }
+        if (!RestorePass1ViewFullFarSEH(static_cast<std::uint8_t*>(renderer), s.pass0FullP10, s.pass0FullP14, dest.view.tvp)) {
+            alternate_eye::inEngineFallbacks.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        AfwResolveEngineTargetsSEH();
+        s.lastFullEye = eye;
+        s.lastPass0Ms = now;
+        alternate_eye::inEngineActualEye.store(eye, std::memory_order_relaxed);
+        alternate_eye::inEngineHistoryUsed.store(useHistory, std::memory_order_relaxed);
+        alternate_eye::inEngineWarpedThisFrame.store(true, std::memory_order_release);
+        alternate_eye::inEngineWarps.fetch_add(1, std::memory_order_relaxed);
+        if (s.okLogs < 2) {
+            ++s.okLogs;
+            log::Info("render levers: AFW in-engine pre-translucency HDR warp active (eye {}, {}x{}, history {})",
+                      eye, vd.vw, vd.vh, useHistory ? "yes" : "warming");
+        }
+    }
+}
+
+std::uint32_t RenderFogHook(void* renderer, int dpg) {
+    if (dpg == 1) AfwPreTranslucencyBoundary(renderer);
+    return gRenderFogOrig(renderer, dpg);
+}
+std::uint32_t RenderDistortionHook(void* renderer, std::uint32_t dpg) {
+    if (dpg == 1) AfwPreTranslucencyBoundary(renderer);
+    return gRenderDistortionOrig(renderer, dpg);
+}
+std::uint32_t RenderTranslucencyHook(void* renderer, std::uint32_t dpg) {
+    if (dpg == 1) AfwPreTranslucencyBoundary(renderer);
+    return gRenderTranslucencyOrig(renderer, dpg);
+}
+std::uint32_t RenderDpgPostProcessHook(void* renderer, std::uint32_t dpg, std::uint32_t preTranslucency) {
+    if (dpg == 1 && preTranslucency == 0) AfwPreTranslucencyBoundary(renderer);
+    return gRenderDpgPostProcessOrig(renderer, dpg, preTranslucency);
+}
 #endif
 void PrepassHook(void* renderer) {
     if (t_skipPasses) { gMode3PassesSkipped.fetch_add(1, std::memory_order_relaxed); return; }
@@ -1482,6 +1882,8 @@ void PrepassHook(void* renderer) {
     }
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     if (nearRender && context != nullptr) LearnNearSceneColour(context);
+    if (t_afwInEngine && t_captureDepth == 0 && renderer == t_eyeRenderer && context != nullptr)
+        LearnAfwSceneTargets(context);
 #endif
 }
 void BeforeLightsHook(void* renderer) {
@@ -2310,19 +2712,34 @@ void SceneRenderHook(void* renderer) {
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
         const float savedCullDistance = t_afwCullDistance;
         const unsigned savedCulled = t_afwCulled;
+        const unsigned savedAdmitted = t_afwAdmitted;
         const bool savedClearNear = t_afwClearNear;
+        const bool savedInEngine = t_afwInEngine;
+        const bool savedPreTransDone = t_afwPreTranslucencyDone;
         t_afwCullDistance = 0;
         t_afwCulled = 0;
+        t_afwAdmitted = 0;
         t_afwClearNear = false;
+        t_afwInEngine = false;
+        t_afwPreTranslucencyDone = false;
+        bool const wantInEngine = gInEngineHooksInstalled && alternate_eye::inEngineWarp.load(std::memory_order_acquire);
         bool const cull = index == 1 && alternate_eye::cullDistantInstances.load(std::memory_order_acquire);
         bool const clearNear = index == 1 && alternate_eye::clearNearColour.load(std::memory_order_acquire);
+        if (index == 0) {
+            InEngineState().pass0Ready = false;
+            alternate_eye::inEngineWarpedThisFrame.store(false, std::memory_order_relaxed);
+            alternate_eye::inEngineActualEye.store(-1, std::memory_order_relaxed);
+            alternate_eye::inEngineHistoryUsed.store(false, std::memory_order_relaxed);
+            t_afwInEngine = wantInEngine;
+        }
         if (index == 1) alternate_eye::nearColourCleared.store(false, std::memory_order_relaxed);
-        if (cull || clearNear) {
+        if (cull || clearNear || (index == 1 && wantInEngine)) {
             float p[16];
             if (ReadRenderProjection(static_cast<std::uint8_t*>(renderer), p)) {
                 float const distance = alternate_eye::ForegroundCullDistance(p);   // > 0: the near render's projection
                 if (cull) t_afwCullDistance = distance;
-                t_afwClearNear = clearNear && distance > 0;
+                t_afwInEngine = wantInEngine && distance > 0 && InEngineState().pass0Ready;
+                t_afwClearNear = !t_afwInEngine && clearNear && distance > 0;
             }
         }
 #endif
@@ -2331,9 +2748,13 @@ void SceneRenderHook(void* renderer) {
         EndEyeScissor();
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
         if (t_afwCulled) alternate_eye::distantInstancesCulled.fetch_add(t_afwCulled, std::memory_order_relaxed);
+        if (t_afwAdmitted) alternate_eye::inEngineAdmittedInstances.fetch_add(t_afwAdmitted, std::memory_order_relaxed);
         t_afwCullDistance = savedCullDistance;
         t_afwCulled = savedCulled;
+        t_afwAdmitted = savedAdmitted;
         t_afwClearNear = savedClearNear;
+        t_afwInEngine = savedInEngine;
+        t_afwPreTranslucencyDone = savedPreTransDone;
 #endif
     }
     if (params != nullptr) {
@@ -3352,9 +3773,19 @@ bool Install(hook::Context& init) {
     // [Stereo] alternateFrameWarp (any mode: the menu's Hybrid Stereo takes a restart) and alternateFrameWarpEffects (1, the
     // default), read here at attach like the depth taps above; the renderer asks for the clear only in mode 5.
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
-    bool const nearClear = !gSharePassReady && haveRender &&
-        vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, mevr::host::SettingsPath().c_str()) != 0 &&
-        vr::settings_file::Int(L"Stereo", L"alternateFrameWarpEffects", 1, mevr::host::SettingsPath().c_str()) != 0 &&
+    bool const afwOnAtAttach = !gSharePassReady && haveRender &&
+        vr::settings_file::Int(L"Stereo", L"alternateFrameWarp", 0, mevr::host::SettingsPath().c_str()) != 0;
+    bool const wantInEngineAttach = afwOnAtAttach &&
+        vr::settings_file::Int(L"Stereo", L"alternateFrameWarpInEngine", 1, mevr::host::SettingsPath().c_str()) != 0 &&
+        LeverReady("AFW in-engine pre-translucency HDR warp",
+            {{row::kPrepassViews, kPrepassViewsRva}, {row::kRenderFog, kRenderFogRva},
+             {row::kRenderDistortion, kRenderDistortionRva}, {row::kRenderTranslucency, kRenderTranslucencyRva},
+             {row::kRenderDpgPostProcess, kRenderDpgPostProcessRva}, {row::kFinishSceneColor, kFinishSceneColorRva},
+             {row::kFinishSceneDepth, kFinishSceneDepthRva}, {row::kSceneRenderTargets, kSceneRenderTargetsRva}},
+            kLayout.sceneRendererVerified && kLayout.viewRelevanceMapOffset != 0);
+    bool const nearClear = afwOnAtAttach &&
+        (wantInEngineAttach ||
+         vr::settings_file::Int(L"Stereo", L"alternateFrameWarpEffects", 1, mevr::host::SettingsPath().c_str()) != 0) &&
         LeverReady("the hybrid's black near render", {{row::kPrepassViews, kPrepassViewsRva}}, kLayout.sceneRendererVerified);
 #else
     bool const nearClear = false;
@@ -3366,6 +3797,22 @@ bool Install(hook::Context& init) {
             log::Info("render levers: the hybrid's near render {} on {} (the base pass hooked; research/78)",
                 basePass ? "starts black" : "keeps its stale colour: the base pass's hook failed", kGameName);
         }
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+        if (wantInEngineAttach && basePass) {
+            auto* const rFog = init.ResolveTyped<tRenderFog>(kRenderFogRva);
+            auto* const rDist = init.ResolveTyped<tRenderDistortion>(kRenderDistortionRva);
+            auto* const rTrans = init.ResolveTyped<tRenderTranslucency>(kRenderTranslucencyRva);
+            auto* const rDpgPp = init.ResolveTyped<tRenderDpgPostProcess>(kRenderDpgPostProcessRva);
+            gInEngineHooksInstalled = rFog != nullptr && rDist != nullptr && rTrans != nullptr && rDpgPp != nullptr &&
+                hook::Install(init, "FSceneRenderer::RenderFog", rFog, &RenderFogHook, gRenderFogOrig) &&
+                hook::Install(init, "FSceneRenderer::RenderDistortion", rDist, &RenderDistortionHook, gRenderDistortionOrig) &&
+                hook::Install(init, "FSceneRenderer::RenderTranslucency", rTrans, &RenderTranslucencyHook, gRenderTranslucencyOrig) &&
+                hook::Install(init, "FSceneRenderer::RenderDPGPostProcess", rDpgPp, &RenderDpgPostProcessHook, gRenderDpgPostProcessOrig);
+            alternate_eye::inEngineHooksReady.store(gInEngineHooksInstalled, std::memory_order_release);
+            log::Info("render levers: AFW in-engine pre-translucency HDR warp {} on {} ([Stereo] alternateFrameWarpInEngine = 1)",
+                      gInEngineHooksInstalled ? "hooked" : "failed to hook", kGameName);
+        }
+#endif
         if (stageHooks) {
             auto* const beforeLights = init.ResolveTyped<tPassVoid>(kBeforeLightsRva);
             auto* const dpgPass = init.ResolveTyped<tDpgPass>(kDpgPassRva);

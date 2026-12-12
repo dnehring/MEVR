@@ -538,6 +538,10 @@ bool OffersPeek() {
     return true;
 }
 
+ID3D11Texture2D* SceneDepthTexture() noexcept {
+    return gSceneDepth.Get();
+}
+
 bool PeekAlternateEye(bool single, std::uint64_t sequence, D3D11_TEXTURE2D_DESC const& colour, EyeDepth (&eyes)[2],
                       char const** failure) {
     auto reject = [failure](char const* reason) {

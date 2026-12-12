@@ -46,6 +46,10 @@ struct Settings {
     // warped eye in place of the full eye's copy, which the warp would put at the background's depth (research/78 "Effects that
     // write no depth"). Read at attach (the render levers' hook).
     bool alternateFrameWarpEffects = true;
+    // [Stereo] alternateFrameWarpInEngine (1 by default): move the AFW mode-5 opaque warp inside Pass 1 right before
+    // RenderFog/RenderDistortion/RenderTranslucency on linear HDR SceneColor + D24S8 SceneDepth so UE3 renders all
+    // translucency and distortion at every distance natively for both eyes. Set to 0 to use the legacy post-Present warp.
+    bool alternateFrameWarpInEngine = true;
     // DLSS Super Resolution (dlssSr 1 or 2) turned `on` and the temporal jitter on by itself, the player's own submitDepth and
     // temporalJitter being 0: alternate frame warping may run with it (research/78 "AFW with DLSS"), each frame's whole eye
     // reconstructed before the warp builds the other, and no depth submitted on a warped frame.
@@ -160,6 +164,8 @@ bool OffersPeek();
 // Read only actual scene renders from this Present. With a single draw the left-copy latch has no pair.
 bool PeekAlternateEye(bool single, std::uint64_t sequence, D3D11_TEXTURE2D_DESC const& colour, EyeDepth (&eyes)[2],
                       char const** failure = nullptr);
+// The live scene depth texture learned at the foreground clear (render thread; nullptr until learned).
+ID3D11Texture2D* SceneDepthTexture() noexcept;
 // The two renders PeekAlternateEye returned, joined with their raster record (MevrMetricView::MatchRaster): each eye's
 // temporal jitter, and what the guides need of a peeked eye (research/78 "AFW with DLSS"). False: no record for them.
 bool AlternateEyeGuides(std::uint64_t world, D3D11_TEXTURE2D_DESC const& colour, EyeDepth (&eyes)[2]);

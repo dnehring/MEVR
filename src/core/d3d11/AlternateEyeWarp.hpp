@@ -45,6 +45,44 @@ inline Camera Unjittered(Camera camera, float jitterX, float jitterY) {
     }
     return camera;
 }
+
+// Convert a near-clipped device depth to full-range device depth (both UE3 forward-Z: depth = a + b / dist).
+inline float ConvertNearToFullDeviceDepth(float nearDepth, float nearA, float nearB, float fullA, float fullB) noexcept {
+    float const clamped = nearB < 0.0f ? (nearDepth < nearA + nearB / 1000000.0f ? nearDepth : nearA + nearB / 1000000.0f)
+                                       : (nearDepth > nearA + nearB / 1000000.0f ? nearDepth : nearA + nearB / 1000000.0f);
+    float const dist = nearB / (clamped - nearA);
+    float const safeDist = dist > 0.001f ? dist : 0.001f;
+    float const full = fullA + fullB / safeDist;
+    return full < 0.0f ? 0.0f : (full > 1.0f ? 1.0f : full);
+}
+
+inline bool CompatibleHistory(Camera const& previous, Camera const& current) noexcept {
+    if (previous.a != current.a || previous.b != current.b) return false;
+    auto const& a = previous.view.tvp;
+    auto const& b = current.view.tvp;
+    auto dot = [](auto const& u, int x, auto const& v, int y) {
+        return u[x] * v[y] + u[x + 4] * v[y + 4] + u[x + 8] * v[y + 8];
+    };
+    constexpr float cutCosine = 0.9848f;  // 10 degrees in one pair
+    const float forwardAgreement = dot(a, 3, b, 3);
+    if (!(forwardAgreement >= cutCosine)) return false;
+    for (int axis : {0, 1}) {
+        const float length = dot(a, axis, a, axis);
+        const float offset = dot(a, axis, a, 3);
+        const float currentOffset = dot(b, axis, b, 3);
+        if (!(std::abs(length - dot(b, axis, b, axis)) <= 0.001f &&
+              std::abs(offset - currentOffset) <= 0.001f)) return false;
+        const float agreement = dot(a, axis, b, axis) - offset * dot(a, 3, b, axis) -
+            currentOffset * dot(a, axis, b, 3) + offset * currentOffset * forwardAgreement;
+        if (!(agreement >= cutCosine * (length - offset * offset))) return false;
+    }
+    float distanceSquared = 0.0f;
+    for (std::size_t i = 0; i < current.view.preViewTranslation.size(); ++i) {
+        const float delta = current.view.preViewTranslation[i] - previous.view.preViewTranslation[i];
+        distanceSquared += delta * delta;
+    }
+    return distanceSquared <= 25.0f * 25.0f;
+}
 // Which eye a render was (0 left, 1 right), from where its camera sits against the other eye's camera of the same frame:
 // the right eye lies further along the other camera's image x axis. -1 when the origins are under 1 unit (1 cm at the metric
 // scale) apart: the same eye twice.
@@ -236,8 +274,9 @@ void Project(uint3 id : SV_DispatchThreadID) {
 float DestinationDepth(uint key) {
     return destinationB < 0 ? asfloat(key) : 1 - asfloat(key);
 }
-bool SampleCurrent(int2 p, uint key, out float4 value) {
+bool SampleCurrentWithDepth(int2 p, uint key, out float4 value, out float outSrcDepth) {
     value = 0;
+    outSrcDepth = 1.0;
     if (key == 0xffffffffu) return false;
     float4 src = mul(Clip(p, DestinationDepth(key)), destinationToSource);
     if (!(src.w > 0.000001)) return false;
@@ -249,7 +288,12 @@ bool SampleCurrent(int2 p, uint key, out float4 value) {
     float actual = Distance(depth, sourceA, sourceB);
     if (!(abs(actual - expected) <= max(1, expected * 0.03))) return false;
     value = colour[q];
+    outSrcDepth = depth;
     return true;
+}
+bool SampleCurrent(int2 p, uint key, out float4 value) {
+    float unusedDepth;
+    return SampleCurrentWithDepth(p, key, value, unusedDepth);
 }
 
 [numthreads(8, 8, 1)]
@@ -331,6 +375,103 @@ void Resolve(uint3 id : SV_DispatchThreadID) {
         }
     }
     result[p] = WithEffects(p, Tag(background, found ? float3(1, 1, 0) : float3(1, 0, 1)));
+}
+
+// In-engine pre-translucency HDR opaque warp: writes linear HDR SceneColor (SV_Target0) and unified full-range
+// D24S8 depth (SV_Depth, StencilEnable=FALSE) directly into Pass 1 before RenderFog/RenderDistortion/RenderTranslucency.
+struct FullscreenOut {
+    float4 pos : SV_Position;
+};
+FullscreenOut FullscreenVS(uint vid : SV_VertexID) {
+    FullscreenOut o;
+    float2 uv = float2((vid << 1) & 2, vid & 2);
+    o.pos = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+    return o;
+}
+struct HdrDepthOut {
+    float4 colour : SV_Target0;
+    float depth : SV_Depth;
+};
+HdrDepthOut ResolveHdrAndDepthPS(FullscreenOut input) {
+    HdrDepthOut o;
+    int2 p = int2(input.pos.xy);
+    if (protectedRange > 0) {
+        float depth = nativeWorld[p];
+        if (depth < 0.999998) {
+            float dist = Distance(depth, nativeA, nativeB);
+            if (nativeB == 0 || dist <= protectedRange * 0.9) {
+                o.colour = Tag(nativeColour[p], float3(0, 0.3, 1));
+                o.depth = saturate(destinationA + destinationB / max(dist, 0.001));
+                return o;
+            }
+        }
+    }
+    float4 value;
+    float srcDepth;
+    uint key = nearest[p];
+    if (SampleCurrentWithDepth(p, key, value, srcDepth)) {
+        o.colour = value;
+        o.depth = srcDepth >= 0.999998 ? 1.0 : saturate(DestinationDepth(key));
+        return o;
+    }
+    if (haveHistory) {
+        float d = historyDepth[p];
+        int2 historyPixel = p;
+        if (reprojectHistory) {
+            float estimate = DeviceDepth(destinationA, destinationA, destinationB);
+            float bestError = 1.0;
+            d = -1;
+            [loop] for (int iteration = 0; iteration < 6; ++iteration) {
+                float4 old = mul(Clip(p, estimate), destinationToHistory);
+                if (!(old.w > 0.000001)) break;
+                int2 q = int2(floor(Pixel(old)));
+                if (!Inside(q) || historyDepth[q] < 0) break;
+                float4 now = mul(Clip(q, historyDepth[q]), historyToDestination);
+                if (!(now.w > 0.000001)) break;
+                estimate = now.z / now.w;
+                float2 miss = abs(Pixel(now) - (float2(p) + 0.5));
+                float error = max(miss.x, miss.y);
+                if (error <= bestError) {
+                    bestError = error;
+                    historyPixel = q;
+                    d = estimate;
+                    if (error <= 0.5) break;
+                }
+            }
+        }
+        float4 src = mul(Clip(p, d), destinationToSource);
+        if (d >= 0 && Distance(d, destinationA, destinationB) > 100 && src.w > 0.000001) {
+            int2 q = int2(floor(Pixel(src)));
+            float expected = Distance(src.z / src.w, sourceA, sourceB);
+            if (!Inside(q) || Distance(CurrentDepth(q), sourceA, sourceB) < expected * 0.97) {
+                o.colour = Tag(historyColour[historyPixel], float3(1, 0, 0));
+                o.depth = saturate(d);
+                return o;
+            }
+        }
+    }
+    uint farthest = 0;
+    bool found = false;
+    float foundSrcDepth = 1.0;
+    float4 background = SourceNear(CurrentDepth(p)) ? float4(0, 0, 0, 1) : colour[p];
+    [loop] for (int step = 1; step <= 96; step *= 2) {
+        [unroll] for (int side = 0; side < 4; ++side) {
+            int2 offset = side == 0 ? int2(-step, 0) : side == 1 ? int2(step, 0) : side == 2 ? int2(0, -step) : int2(0, step);
+            int2 q = clamp(p + offset, int2(0, 0), int2(size) - 1);
+            uint qKey = nearest[q];
+            float qSrcDepth;
+            if (qKey >= farthest && SampleCurrentWithDepth(q, qKey, value, qSrcDepth)) {
+                farthest = qKey;
+                background = value;
+                foundSrcDepth = qSrcDepth;
+                found = true;
+            }
+        }
+    }
+    o.colour = Tag(background, found ? float3(1, 1, 0) : float3(1, 0, 1));
+    o.depth = found ? (foundSrcDepth >= 0.999998 ? 1.0 : saturate(DestinationDepth(farthest)))
+                    : (SourceNear(CurrentDepth(p)) ? 1.0 : saturate(CurrentDepth(p)));
+    return o;
 }
 )hlsl";
 
@@ -651,6 +792,448 @@ private:
     Camera historyCamera_[2]{};
     bool valid_[2]{};
     UINT width_{}, height_{};
+};
+
+// In-engine pre-translucency HDR opaque warp: captures Pass 0's pure-opaque linear HDR SceneColor (R16G16B16A16_FLOAT)
+// and D24S8 SceneDepth before RenderFog, then inside Pass 1 before RenderFog/RenderDistortion/RenderTranslucency writes
+// the warped opaque HDR colour (SV_Target0) and unified full-range depth (SV_Depth, StencilEnable=FALSE) directly into
+// the engine's SceneColor and SceneDepth textures so UE3 renders all translucency and distortion natively for both eyes.
+class HdrOpaqueWarp {
+public:
+    bool CapturePass0(ID3D11DeviceContext* context, ID3D11Texture2D* sceneColor, ID3D11Texture2D* sceneDepth,
+                      UINT viewWidth, UINT viewHeight) {
+        if (!context || !sceneColor || !sceneDepth || !viewWidth || !viewHeight) return false;
+        D3D11_TEXTURE2D_DESC cDesc{}, dDesc{};
+        sceneColor->GetDesc(&cDesc);
+        sceneDepth->GetDesc(&dDesc);
+        if (cDesc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT || cDesc.SampleDesc.Count != 1 || dDesc.SampleDesc.Count != 1)
+            return false;
+        if (viewWidth > cDesc.Width || viewHeight > cDesc.Height || viewWidth > dDesc.Width || viewHeight > dDesc.Height)
+            return false;
+        if (!Prepare(context, cDesc, dDesc, viewWidth, viewHeight)) return false;
+        context->CopyResource(pass0Color_.texture.Get(), sceneColor);
+        context->CopyResource(pass0Depth_.texture.Get(), sceneDepth);
+        return true;
+    }
+
+    bool InjectPass1(ID3D11DeviceContext* context, ID3D11Texture2D* engineSceneColor, ID3D11Texture2D* engineSceneDepth,
+                     Camera const& source, Camera const& destination, float nearRange, float nearA, float nearB,
+                     int eye, bool useHistory, bool debugView, UINT viewX, UINT viewY, UINT viewWidth, UINT viewHeight,
+                     char const** failure = nullptr) {
+        using namespace DirectX;
+        auto reject = [failure](char const* reason) -> bool {
+            if (failure) *failure = reason;
+            return false;
+        };
+        if (!context || !engineSceneColor || !engineSceneDepth || (eye != 0 && eye != 1)) return reject("hdr-input");
+        D3D11_TEXTURE2D_DESC cDesc{}, dDesc{};
+        engineSceneColor->GetDesc(&cDesc);
+        engineSceneDepth->GetDesc(&dDesc);
+        if (cDesc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT || cDesc.SampleDesc.Count != 1 || dDesc.SampleDesc.Count != 1)
+            return reject("hdr-format");
+        if (cDesc.Width != colorW_ || cDesc.Height != colorH_ || dDesc.Width != depthW_ || dDesc.Height != depthH_ ||
+            viewWidth != viewW_ || viewHeight != viewH_)
+            return reject("hdr-size-mismatch");
+        if (!EnsureEngineViews(engineSceneColor, cDesc.Format, engineSceneDepth, dDesc.Format))
+            return reject("hdr-engine-views");
+
+        XMMATRIX const a = Matrix(source.view), b = Matrix(destination.view);
+        XMVECTOR da, db;
+        XMMATRIX const inverseA = XMMatrixInverse(&da, a), inverseB = XMMatrixInverse(&db, b);
+        if (!std::isfinite(XMVectorGetX(da)) || !std::isfinite(XMVectorGetX(db)) ||
+            std::abs(XMVectorGetX(da)) < 1e-8f || std::abs(XMVectorGetX(db)) < 1e-8f)
+            return reject("hdr-camera-inverse");
+
+        Parameters params{};
+        auto const& from = source.view.preViewTranslation;
+        auto const& to = destination.view.preViewTranslation;
+        XMMATRIX const delta = XMMatrixTranslation(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        XMMATRIX const reverse = XMMatrixTranslation(from[0] - to[0], from[1] - to[1], from[2] - to[2]);
+        XMStoreFloat4x4(&params.sourceToDestination, inverseA * delta * b);
+        XMStoreFloat4x4(&params.destinationToSource, inverseB * reverse * a);
+        params.width = viewW_;
+        params.height = viewH_;
+        params.depthWidth = viewW_;
+        params.depthHeight = viewH_;
+        params.sourceA = source.a;
+        params.sourceB = source.b;
+        params.destinationA = destination.a;
+        params.destinationB = destination.b;
+        params.foregroundClear = 1.0f;
+        params.protectedRange = nearRange;
+        params.nativeClear = 1.0f;
+        params.nativeA = nearA;
+        params.nativeB = nearB;
+        params.debugView = debugView ? 1u : 0u;
+        params.haveHistory = useHistory && valid_[1 - eye] ? 1u : 0u;
+        if (params.haveHistory) {
+            auto const& old = historyCamera_[1 - eye].view;
+            auto const& historic = old.preViewTranslation;
+            XMMATRIX const previous = Matrix(old);
+            XMVECTOR det;
+            XMMATRIX const inversePrevious = XMMatrixInverse(&det, previous);
+            if (!std::isfinite(XMVectorGetX(det)) || std::abs(XMVectorGetX(det)) < 1e-8f) {
+                params.haveHistory = 0u;
+            } else {
+                XMMATRIX const toPrevious = XMMatrixTranslation(historic[0] - to[0], historic[1] - to[1], historic[2] - to[2]);
+                XMMATRIX const fromPrevious = XMMatrixTranslation(to[0] - historic[0], to[1] - historic[1], to[2] - historic[2]);
+                XMStoreFloat4x4(&params.destinationToHistory, inverseB * toPrevious * previous);
+                XMStoreFloat4x4(&params.historyToDestination, inversePrevious * fromPrevious * b);
+                params.reprojectHistory = 1u;
+            }
+        }
+
+        // Copy Pass 1's <1.25 m native opaque color & depth to scratch before binding engine targets as outputs.
+        context->CopyResource(nearColor_.texture.Get(), engineSceneColor);
+        context->CopyResource(nearDepth_.texture.Get(), engineSceneDepth);
+        context->CopyResource(historyColor_[eye].texture.Get(), pass0Color_.texture.Get());
+        context->UpdateSubresource(constants_.Get(), 0, nullptr, &params, 0, 0);
+
+        FullState restore(context);
+        // Unbind engine targets before CS/PS SRV reads to avoid any D3D11 resource hazard.
+        ID3D11RenderTargetView* nullRtv = nullptr;
+        context->OMSetRenderTargets(1, &nullRtv, nullptr);
+
+        UINT const clear[] = {0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu};
+        context->ClearUnorderedAccessViewUint(projected_.write.Get(), clear);
+        auto* constants = constants_.Get();
+        context->CSSetConstantBuffers(0, 1, &constants);
+        ID3D11ShaderResourceView* csInputs[kInputs] = {
+            historyColor_[eye].read.Get(), pass0Depth_.read.Get(), pass0Depth_.read.Get(),
+            historyColor_[1 - eye].read.Get(), historyDepth_[1 - eye].read.Get(), nullptr,
+            nearColor_.read.Get(), nearDepth_.read.Get(), nearDepth_.read.Get(), nullptr, nullptr
+        };
+        context->CSSetShaderResources(0, kInputs, csInputs);
+        ID3D11UnorderedAccessView* csOutputs[2] = {projected_.write.Get(), historyDepth_[eye].write.Get()};
+        context->CSSetUnorderedAccessViews(0, 2, csOutputs, nullptr);
+        context->CSSetShader(project_.Get(), nullptr, 0);
+        context->Dispatch((viewW_ + 7) / 8, (viewH_ + 7) / 8, 1);
+
+        ID3D11UnorderedAccessView* nullUavs[2] = {};
+        context->CSSetUnorderedAccessViews(0, 2, nullUavs, nullptr);
+        ID3D11ShaderResourceView* nullSrvs[kInputs] = {};
+        context->CSSetShaderResources(0, kInputs, nullSrvs);
+
+        // Fullscreen PS writes SV_Target0 (engine SceneColor) and SV_Depth (engine SceneDepth, stencil untouched).
+        ID3D11RenderTargetView* outRtv = engineColorRtv_.Get();
+        context->OMSetRenderTargets(1, &outRtv, engineDepthDsv_.Get());
+        float const blendFactor[4] = {0.f, 0.f, 0.f, 0.f};
+        context->OMSetBlendState(blend_.Get(), blendFactor, 0xffffffffu);
+        context->OMSetDepthStencilState(depthWriteOnly_.Get(), 0);
+        context->RSSetState(raster_.Get());
+        D3D11_VIEWPORT vp{static_cast<float>(viewX), static_cast<float>(viewY),
+                          static_cast<float>(viewW_), static_cast<float>(viewH_), 0.0f, 1.0f};
+        context->RSSetViewports(1, &vp);
+        context->IASetInputLayout(nullptr);
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context->VSSetShader(fullscreenVs_.Get(), nullptr, 0);
+        context->PSSetShader(resolvePs_.Get(), nullptr, 0);
+        context->PSSetConstantBuffers(0, 1, &constants);
+        csInputs[5] = projected_.read.Get();
+        context->PSSetShaderResources(0, kInputs, csInputs);
+        context->Draw(3, 0);
+
+        context->PSSetShaderResources(0, kInputs, nullSrvs);
+        context->OMSetRenderTargets(1, &nullRtv, nullptr);
+
+        historyCamera_[eye] = source;
+        valid_[eye] = true;
+        return true;
+    }
+
+    bool HasCompatibleHistory(int targetEye, Camera const& destination) const noexcept {
+        return (targetEye == 0 || targetEye == 1) && valid_[targetEye] &&
+               CompatibleHistory(historyCamera_[targetEye], destination);
+    }
+
+    void ResetHistory() noexcept { valid_[0] = valid_[1] = false; }
+
+private:
+    static constexpr UINT kInputs = 11;
+    struct Parameters {
+        DirectX::XMFLOAT4X4 sourceToDestination, destinationToSource;
+        UINT width, height;
+        float sourceA, sourceB, destinationA, destinationB, foregroundClear;
+        UINT haveHistory;
+        float protectedRange, nativeClear;
+        UINT reprojectHistory;
+        UINT debugView;
+        float nativeA, nativeB, effectFloor;
+        UINT nearEffects;
+        UINT depthWidth, depthHeight;
+        float depthShiftX, depthShiftY;
+        DirectX::XMFLOAT4X4 destinationToHistory, historyToDestination;
+    };
+    static_assert(sizeof(Parameters) % 16 == 0);
+
+    struct Texture {
+        ComPtr<ID3D11Texture2D> texture;
+        ComPtr<ID3D11ShaderResourceView> read;
+        ComPtr<ID3D11UnorderedAccessView> write;
+    };
+
+    struct DepthFormats {
+        DXGI_FORMAT tex = DXGI_FORMAT_UNKNOWN;
+        DXGI_FORMAT srv = DXGI_FORMAT_UNKNOWN;
+        DXGI_FORMAT dsv = DXGI_FORMAT_UNKNOWN;
+    };
+
+    static DepthFormats MapDepthFormat(DXGI_FORMAT f) noexcept {
+        switch (f) {
+        case DXGI_FORMAT_R24G8_TYPELESS:
+        case DXGI_FORMAT_D24_UNORM_S8_UINT:
+        case DXGI_FORMAT_R24_UNORM_X8_TYPELESS:
+            return {DXGI_FORMAT_R24G8_TYPELESS, DXGI_FORMAT_R24_UNORM_X8_TYPELESS, DXGI_FORMAT_D24_UNORM_S8_UINT};
+        case DXGI_FORMAT_R32_TYPELESS:
+        case DXGI_FORMAT_D32_FLOAT:
+        case DXGI_FORMAT_R32_FLOAT:
+            return {DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_D32_FLOAT};
+        case DXGI_FORMAT_R32G8X24_TYPELESS:
+        case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
+        case DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS:
+            return {DXGI_FORMAT_R32G8X24_TYPELESS, DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS, DXGI_FORMAT_D32_FLOAT_S8X24_UINT};
+        default:
+            return {};
+        }
+    }
+
+    struct FullState {
+        explicit FullState(ID3D11DeviceContext* c) : ctx(c) {
+            ctx->CSGetShader(&cs, csClasses, &csClassCount);
+            ctx->CSGetConstantBuffers(0, 1, &csCb);
+            ctx->CSGetShaderResources(0, kInputs, csSrvs);
+            ctx->CSGetUnorderedAccessViews(0, 2, csUavs);
+            ctx->VSGetShader(&vs, vsClasses, &vsClassCount);
+            ctx->PSGetShader(&ps, psClasses, &psClassCount);
+            ctx->PSGetConstantBuffers(0, 1, &psCb);
+            ctx->PSGetShaderResources(0, kInputs, psSrvs);
+            ctx->IAGetInputLayout(&il);
+            ctx->IAGetPrimitiveTopology(&topo);
+            ctx->RSGetState(&rs);
+            ctx->RSGetViewports(&vpCount, vps);
+            ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, rtvs, &dsv);
+            ctx->OMGetBlendState(&bs, blendFactor, &sampleMask);
+            ctx->OMGetDepthStencilState(&dss, &stencilRef);
+        }
+        ~FullState() {
+            ID3D11ShaderResourceView* empty[kInputs]{};
+            ID3D11UnorderedAccessView* emptyUav[2]{};
+            ctx->CSSetShaderResources(0, kInputs, empty);
+            ctx->PSSetShaderResources(0, kInputs, empty);
+            ctx->CSSetUnorderedAccessViews(0, 2, emptyUav, nullptr);
+            ctx->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, rtvs, dsv);
+            ctx->OMSetBlendState(bs, blendFactor, sampleMask);
+            ctx->OMSetDepthStencilState(dss, stencilRef);
+            ctx->RSSetState(rs);
+            ctx->RSSetViewports(vpCount, vps);
+            ctx->IASetInputLayout(il);
+            ctx->IASetPrimitiveTopology(topo);
+            ctx->VSSetShader(vs, vsClasses, vsClassCount);
+            ctx->PSSetShader(ps, psClasses, psClassCount);
+            ctx->PSSetConstantBuffers(0, 1, &psCb);
+            ctx->PSSetShaderResources(0, kInputs, psSrvs);
+            ctx->CSSetUnorderedAccessViews(0, 2, csUavs, nullptr);
+            ctx->CSSetShaderResources(0, kInputs, csSrvs);
+            ctx->CSSetConstantBuffers(0, 1, &csCb);
+            ctx->CSSetShader(cs, csClasses, csClassCount);
+            if (cs) cs->Release();
+            for (UINT i = 0; i < csClassCount; ++i) if (csClasses[i]) csClasses[i]->Release();
+            if (csCb) csCb->Release();
+            for (auto* p : csSrvs) if (p) p->Release();
+            for (auto* p : csUavs) if (p) p->Release();
+            if (vs) vs->Release();
+            for (UINT i = 0; i < vsClassCount; ++i) if (vsClasses[i]) vsClasses[i]->Release();
+            if (ps) ps->Release();
+            for (UINT i = 0; i < psClassCount; ++i) if (psClasses[i]) psClasses[i]->Release();
+            if (psCb) psCb->Release();
+            for (auto* p : psSrvs) if (p) p->Release();
+            if (il) il->Release();
+            if (rs) rs->Release();
+            for (auto* p : rtvs) if (p) p->Release();
+            if (dsv) dsv->Release();
+            if (bs) bs->Release();
+            if (dss) dss->Release();
+        }
+        ID3D11DeviceContext* ctx{};
+        ID3D11ComputeShader* cs{};
+        ID3D11ClassInstance* csClasses[D3D11_SHADER_MAX_INTERFACES]{};
+        UINT csClassCount{D3D11_SHADER_MAX_INTERFACES};
+        ID3D11Buffer* csCb{};
+        ID3D11ShaderResourceView* csSrvs[kInputs]{};
+        ID3D11UnorderedAccessView* csUavs[2]{};
+        ID3D11VertexShader* vs{};
+        ID3D11ClassInstance* vsClasses[D3D11_SHADER_MAX_INTERFACES]{};
+        UINT vsClassCount{D3D11_SHADER_MAX_INTERFACES};
+        ID3D11PixelShader* ps{};
+        ID3D11ClassInstance* psClasses[D3D11_SHADER_MAX_INTERFACES]{};
+        UINT psClassCount{D3D11_SHADER_MAX_INTERFACES};
+        ID3D11Buffer* psCb{};
+        ID3D11ShaderResourceView* psSrvs[kInputs]{};
+        ID3D11InputLayout* il{};
+        D3D11_PRIMITIVE_TOPOLOGY topo{};
+        ID3D11RasterizerState* rs{};
+        D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+        UINT vpCount{D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE};
+        ID3D11RenderTargetView* rtvs[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
+        ID3D11DepthStencilView* dsv{};
+        ID3D11BlendState* bs{};
+        float blendFactor[4]{};
+        UINT sampleMask{0xffffffffu};
+        ID3D11DepthStencilState* dss{};
+        UINT stencilRef{};
+    };
+
+    static DirectX::XMMATRIX Matrix(vr::motion_capture::View const& view) {
+        DirectX::XMFLOAT4X4 rows;
+        std::memcpy(&rows, view.tvp.data(), sizeof(rows));
+        return DirectX::XMLoadFloat4x4(&rows);
+    }
+
+    bool EnsureEngineViews(ID3D11Texture2D* colorTex, DXGI_FORMAT colorFmt, ID3D11Texture2D* depthTex, DXGI_FORMAT depthFmt) {
+        if (colorTex != cachedEngineColor_ || !engineColorRtv_) {
+            engineColorRtv_.Reset();
+            cachedEngineColor_ = nullptr;
+            D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
+            rtvDesc.Format = colorFmt;
+            rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+            if (FAILED(device_->CreateRenderTargetView(colorTex, &rtvDesc, &engineColorRtv_))) return false;
+            cachedEngineColor_ = colorTex;
+        }
+        if (depthTex != cachedEngineDepth_ || !engineDepthDsv_) {
+            engineDepthDsv_.Reset();
+            cachedEngineDepth_ = nullptr;
+            auto const df = MapDepthFormat(depthFmt);
+            if (df.dsv == DXGI_FORMAT_UNKNOWN) return false;
+            D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
+            dsvDesc.Format = df.dsv;
+            dsvDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+            dsvDesc.Flags = 0; // writable depth
+            if (FAILED(device_->CreateDepthStencilView(depthTex, &dsvDesc, &engineDepthDsv_))) return false;
+            cachedEngineDepth_ = depthTex;
+        }
+        return true;
+    }
+
+    bool CreateTex(UINT w, UINT h, DXGI_FORMAT texFmt, DXGI_FORMAT srvFmt, bool read, bool write, Texture& out) {
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = w;
+        d.Height = h;
+        d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+        d.Format = texFmt;
+        d.BindFlags = (read ? D3D11_BIND_SHADER_RESOURCE : 0) | (write ? D3D11_BIND_UNORDERED_ACCESS : 0);
+        out = {};
+        if (FAILED(device_->CreateTexture2D(&d, nullptr, &out.texture))) return false;
+        if (read) {
+            D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
+            sd.Format = srvFmt;
+            sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+            sd.Texture2D.MipLevels = 1;
+            if (FAILED(device_->CreateShaderResourceView(out.texture.Get(), &sd, &out.read))) return false;
+        }
+        if (write && FAILED(device_->CreateUnorderedAccessView(out.texture.Get(), nullptr, &out.write))) return false;
+        return true;
+    }
+
+    bool CompileShaders() {
+#ifdef MEVR_AFW_PRECOMPILED
+        return SUCCEEDED(device_->CreateComputeShader(kAfwProject, sizeof(kAfwProject), nullptr, &project_)) &&
+               SUCCEEDED(device_->CreateVertexShader(kAfwFullscreenVS, sizeof(kAfwFullscreenVS), nullptr, &fullscreenVs_)) &&
+               SUCCEEDED(device_->CreatePixelShader(kAfwResolveHdrAndDepthPS, sizeof(kAfwResolveHdrAndDepthPS), nullptr, &resolvePs_));
+#else
+        auto compile = [](char const* entry, char const* target, ComPtr<ID3DBlob>& blob) {
+            ComPtr<ID3DBlob> errors;
+            HRESULT const hr = D3DCompile(kWarpShader, sizeof(kWarpShader) - 1, "AlternateEyeWarp", nullptr, nullptr,
+                                          entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &blob, &errors);
+            if (FAILED(hr) && errors) OutputDebugStringA(static_cast<char const*>(errors->GetBufferPointer()));
+            return SUCCEEDED(hr);
+        };
+        ComPtr<ID3DBlob> csBlob, vsBlob, psBlob;
+        return compile("Project", "cs_5_0", csBlob) &&
+               compile("FullscreenVS", "vs_5_0", vsBlob) &&
+               compile("ResolveHdrAndDepthPS", "ps_5_0", psBlob) &&
+               SUCCEEDED(device_->CreateComputeShader(csBlob->GetBufferPointer(), csBlob->GetBufferSize(), nullptr, &project_)) &&
+               SUCCEEDED(device_->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &fullscreenVs_)) &&
+               SUCCEEDED(device_->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &resolvePs_));
+#endif
+    }
+
+    bool Prepare(ID3D11DeviceContext* context, D3D11_TEXTURE2D_DESC const& cDesc, D3D11_TEXTURE2D_DESC const& dDesc,
+                 UINT viewW, UINT viewH) {
+        auto const df = MapDepthFormat(dDesc.Format);
+        if (df.tex == DXGI_FORMAT_UNKNOWN) return false;
+        ComPtr<ID3D11Device> device;
+        context->GetDevice(&device);
+        if (device.Get() != device_.Get()) {
+            *this = {};
+            device_ = device;
+            D3D11_BUFFER_DESC cb{};
+            cb.ByteWidth = sizeof(Parameters);
+            cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            D3D11_RASTERIZER_DESC rs{};
+            rs.FillMode = D3D11_FILL_SOLID;
+            rs.CullMode = D3D11_CULL_NONE;
+            rs.DepthClipEnable = FALSE;
+            D3D11_BLEND_DESC bs{};
+            bs.RenderTarget[0].BlendEnable = FALSE;
+            bs.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+            D3D11_DEPTH_STENCIL_DESC ds{};
+            ds.DepthEnable = TRUE;
+            ds.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+            ds.DepthFunc = D3D11_COMPARISON_ALWAYS;
+            ds.StencilEnable = FALSE; // preserve UE3's 8-bit stencil plane untouched
+            if (FAILED(device->CreateBuffer(&cb, nullptr, &constants_)) ||
+                FAILED(device->CreateRasterizerState(&rs, &raster_)) ||
+                FAILED(device->CreateBlendState(&bs, &blend_)) ||
+                FAILED(device->CreateDepthStencilState(&ds, &depthWriteOnly_)) ||
+                !CompileShaders()) return false;
+        }
+        if (!constants_ || !project_ || !fullscreenVs_ || !resolvePs_) return false;
+        if (colorW_ == cDesc.Width && colorH_ == cDesc.Height && depthW_ == dDesc.Width && depthH_ == dDesc.Height &&
+            viewW_ == viewW && viewH_ == viewH && depthFmt_ == df.tex) return true;
+        colorW_ = colorH_ = depthW_ = depthH_ = viewW_ = viewH_ = 0;
+        depthFmt_ = DXGI_FORMAT_UNKNOWN;
+        engineColorRtv_.Reset();
+        engineDepthDsv_.Reset();
+        cachedEngineColor_ = cachedEngineDepth_ = nullptr;
+        ResetHistory();
+        if (!CreateTex(cDesc.Width, cDesc.Height, cDesc.Format, cDesc.Format, true, false, pass0Color_) ||
+            !CreateTex(cDesc.Width, cDesc.Height, cDesc.Format, cDesc.Format, true, false, nearColor_) ||
+            !CreateTex(dDesc.Width, dDesc.Height, df.tex, df.srv, true, false, pass0Depth_) ||
+            !CreateTex(dDesc.Width, dDesc.Height, df.tex, df.srv, true, false, nearDepth_) ||
+            !CreateTex(cDesc.Width, cDesc.Height, cDesc.Format, cDesc.Format, true, false, historyColor_[0]) ||
+            !CreateTex(cDesc.Width, cDesc.Height, cDesc.Format, cDesc.Format, true, false, historyColor_[1]) ||
+            !CreateTex(viewW, viewH, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT, true, true, historyDepth_[0]) ||
+            !CreateTex(viewW, viewH, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT, true, true, historyDepth_[1]) ||
+            !CreateTex(viewW, viewH, DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R32_UINT, true, true, projected_))
+            return false;
+        colorW_ = cDesc.Width;
+        colorH_ = cDesc.Height;
+        depthW_ = dDesc.Width;
+        depthH_ = dDesc.Height;
+        viewW_ = viewW;
+        viewH_ = viewH;
+        depthFmt_ = df.tex;
+        return true;
+    }
+
+    ComPtr<ID3D11Device> device_;
+    ComPtr<ID3D11Buffer> constants_;
+    ComPtr<ID3D11RasterizerState> raster_;
+    ComPtr<ID3D11BlendState> blend_;
+    ComPtr<ID3D11DepthStencilState> depthWriteOnly_;
+    ComPtr<ID3D11ComputeShader> project_;
+    ComPtr<ID3D11VertexShader> fullscreenVs_;
+    ComPtr<ID3D11PixelShader> resolvePs_;
+    ComPtr<ID3D11RenderTargetView> engineColorRtv_;
+    ComPtr<ID3D11DepthStencilView> engineDepthDsv_;
+    ID3D11Texture2D* cachedEngineColor_{};
+    ID3D11Texture2D* cachedEngineDepth_{};
+    Texture pass0Color_, pass0Depth_, nearColor_, nearDepth_;
+    Texture historyColor_[2], historyDepth_[2], projected_;
+    Camera historyCamera_[2]{};
+    bool valid_[2]{};
+    UINT colorW_{}, colorH_{}, depthW_{}, depthH_{}, viewW_{}, viewH_{};
+    DXGI_FORMAT depthFmt_{DXGI_FORMAT_UNKNOWN};
 };
 
 } // namespace mevr::d3d11::alternate_eye

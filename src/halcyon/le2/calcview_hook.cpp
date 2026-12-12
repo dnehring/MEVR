@@ -216,7 +216,7 @@ thread_local bool t_afwForeground = false;
 // (research/78 "A moving head").
 thread_local float t_mevrEyeWorldZ = 0.0f;
 
-bool SetAfwForegroundProjection(std::uintptr_t sv, MevrMetricView::ViewFields const& f) noexcept
+bool SetAfwForegroundProjection(std::uintptr_t sv, MevrMetricView::ViewFields const& f, float fullDepthAB[2] = nullptr) noexcept
 {
     __try {
         auto* const p = reinterpret_cast<float*>(sv + f.projection);
@@ -224,6 +224,10 @@ bool SetAfwForegroundProjection(std::uintptr_t sv, MevrMetricView::ViewFields co
         const float nearUU = -p[14] / p[10];
         constexpr float farUU = mevr::host::alternate_eye::kForegroundFar;
         if (!(nearUU > 0.0f && nearUU < farUU * 0.5f)) return true;
+        if (fullDepthAB != nullptr) {
+            fullDepthAB[0] = p[10] / p[11];
+            fullDepthAB[1] = p[14];
+        }
         p[10] = farUU / (farUU - nearUU);
         p[14] = -nearUU * p[10];
         MevrMetricView::Mul4x4(reinterpret_cast<float*>(sv + f.viewProjection),
@@ -1716,9 +1720,14 @@ void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, vo
             ApplyFov(svu);
 #if defined(MEVR_ASI)
             // [MEVR] mode 2: the GPU matrix through this eye's own frustum (the CPU's window stays the symmetric one)
-            if (mevrMetric && t_afwForeground && !SetAfwForegroundProjection(svu, mevrFields))
+            float afwFullDepthAB[2] = {};
+            const bool afwClipped = mevrMetric && t_afwForeground;
+            if (afwClipped && !SetAfwForegroundProjection(svu, mevrFields, afwFullDepthAB))
                 mevrLog("[AFW] the foreground projection write faulted");
-            if (mevrMetric) ::MevrMetricView::ApplyEyeFrustum(svu, mevrFields, mevrPlan, t_replay, MevrRenderZoom(), mevrLog);
+            const float* afwRasterAB = (afwClipped && afwFullDepthAB[1] != 0.0f &&
+                                        mevr::host::alternate_eye::inEngineWarp.load(std::memory_order_relaxed))
+                                           ? afwFullDepthAB : nullptr;
+            if (mevrMetric) ::MevrMetricView::ApplyEyeFrustum(svu, mevrFields, mevrPlan, t_replay, MevrRenderZoom(), mevrLog, afwRasterAB);
 #endif
             // [SFRCONV DECOUPLE 2026-07-20] convergence is NO LONGER applied at render (ported from ME1's
             // final fix). A render-side per-pass projection shift moves the pass-drawn/mirrored HUD along

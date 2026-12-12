@@ -446,6 +446,20 @@ inline constexpr Entry kTable[] = {
     {"DPG pass", 0x34A660, Kind::Function,
         "48 89 5C 24 20 55 56 57 48 83 EC 40 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 30 48", 0, 0, "render levers"},
     {"DPG lights", 0x34A0B0, Kind::Function, "4C 8B DC 55 56 57 41 56 49 8D 6B A9 48 81 EC A8", 0, 0, "render levers"},
+    // AFW in-engine pre-translucency HDR warp (research/78): snapshot pure-opaque HDR+depth on pass 0, inject warped opaque
+    // HDR + unified full-range depth before Fog/Distortion/Translucency/PostProcess on pass 1.
+    {"FSceneRenderer::RenderFog", 0x239230, Kind::Function,
+        "48 8B C4 57 41 54 41 55 41 56 41 57 48 81 EC 90 00 00 00 48 C7 40 98 FE", 0, 0, "render levers"},
+    {"FSceneRenderer::RenderDistortion", 0x1F8D40, Kind::Function,
+        "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC D0 00 00 00 48 C7 45 E7 FE FF FF", 0, 0, "render levers"},
+    {"FSceneRenderer::RenderTranslucency", 0x3CFDC0, Kind::Function,
+        "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 68 FC FF FF 48 81 EC 60 04 00 00 48 C7 45 50", 0, 0, "render levers"},
+    {"FSceneRenderer::RenderDPGPostProcess", 0x34B0D0, Kind::Function,
+        "4C 8B DC 55 57 41 54 41 55 41 56 41 57 48 81 EC A8 00 00 00 33 ED 45 8B", 0, 0, "render levers"},
+    {"FSceneRenderTargets::FinishRenderingSceneColor", 0x35F790, Kind::Function,
+        "40 53 48 83 EC 20 48 8B D9 4C 8B CA 48 8B 0D ??", 0, 0, "render levers"},
+    {"FSceneRenderTargets::FinishRenderingSceneDepth", 0x35F7D0, Kind::Function,
+        "48 83 EC 48 83 3D ?? ?? ?? ?? 00 48 8B D1 74 41", 0, 0, "render levers"},
     {"FD3D11BoundShaderState constructor", 0x98ECD0, Kind::Function, "4C 8B DC 4D 89 4B 20 49 89 53 10 49 89 4B 08 55", 0, 0,
         "render levers"},
     {"UmbraCommander visible instance", 0x3F3ED0, Kind::Function, "40 53 55 56 57 41 54 41 56 41 57 48 81 EC A0 00", 0, 0,
@@ -542,6 +556,12 @@ inline constexpr std::uint32_t kTranslucencyCheck = 0x3600A0;
 inline constexpr std::uint32_t kBeforeLights = 0x351020;
 inline constexpr std::uint32_t kDpgPass = 0x366F20;
 inline constexpr std::uint32_t kDpgLights = 0x366960;
+inline constexpr std::uint32_t kRenderFog = 0x250B30;
+inline constexpr std::uint32_t kRenderDistortion = 0x210A90;
+inline constexpr std::uint32_t kRenderTranslucency = 0x3E4FF0;
+inline constexpr std::uint32_t kRenderDpgPostProcess = 0x367880;
+inline constexpr std::uint32_t kFinishSceneColor = 0x375700;
+inline constexpr std::uint32_t kFinishSceneDepth = 0x375740;
 inline constexpr std::uint32_t kForeground = 0x366280;
 inline constexpr std::uint32_t kFinish = 0x3675D0;
 // The globals that branch reads (LE1 0x178779C, 0x1795D38, 0x167D49C, 0x164C720).
@@ -746,6 +766,18 @@ inline constexpr Entry kTable[] = {
     {"DPG pass", kDpgPass, Kind::Function,
         "48 89 5C 24 20 55 56 57 48 83 EC 40 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 30 48", 0, 0, "render levers"},
     {"DPG lights", kDpgLights, Kind::Function, "4C 8B DC 55 56 57 41 56 49 8D 6B A9 48 81 EC A8", 0, 0, "render levers"},
+    {"FSceneRenderer::RenderFog", kRenderFog, Kind::Function,
+        "48 8B C4 57 41 54 41 55 41 56 41 57 48 81 EC 90 00 00 00 48 C7 40 98 FE", 0, 0, "render levers"},
+    {"FSceneRenderer::RenderDistortion", kRenderDistortion, Kind::Function,
+        "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC D0 00 00 00 48 C7 45 E7 FE FF FF", 0, 0, "render levers"},
+    {"FSceneRenderer::RenderTranslucency", kRenderTranslucency, Kind::Function,
+        "40 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 81 EC 80 00 00 00 48 C7 45 C8 FE FF", 0, 0, "render levers"},
+    {"FSceneRenderer::RenderDPGPostProcess", kRenderDpgPostProcess, Kind::Function,
+        "4C 8B DC 55 57 41 54 41 55 41 56 41 57 48 81 EC A8 00 00 00 33 ED 45 8B", 0, 0, "render levers"},
+    {"FSceneRenderTargets::FinishRenderingSceneColor", kFinishSceneColor, Kind::Function,
+        "40 53 48 83 EC 20 48 8B D9 4C 8B CA 48 8B 0D ??", 0, 0, "render levers"},
+    {"FSceneRenderTargets::FinishRenderingSceneDepth", kFinishSceneDepth, Kind::Leaf,
+        "83 3D ?? ?? ?? ?? ?? 4C 8B D1 74 21 48 8B 0D ?? ?? ?? ?? ?? ?? CA 49 8B", 0, 0, "render levers"},
     {"foreground pass", kForeground, Kind::Function,
         "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 E9 ?? ?? ?? ?? 00 00 00 48 C7 45 AF FE FF FF", 0, 0,
         "render levers"},

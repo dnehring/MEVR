@@ -14,16 +14,25 @@ int main(int argc, char** argv) {
     temp += ".tmp";
     std::ofstream out(temp, std::ios::trunc);
     out << "// Generated from kWarpShader.\n#pragma once\n";
-    for (auto entry : {"Project", "Resolve", "Effects", "Dilate"}) {
+    struct ShaderSpec { char const* entry; char const* profile; };
+    ShaderSpec const specs[] = {
+        {"Project", "cs_5_0"},
+        {"Resolve", "cs_5_0"},
+        {"Effects", "cs_5_0"},
+        {"Dilate", "cs_5_0"},
+        {"FullscreenVS", "vs_5_0"},
+        {"ResolveHdrAndDepthPS", "ps_5_0"},
+    };
+    for (auto const& spec : specs) {
         Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
         auto hr = D3DCompile(afw::kWarpShader, sizeof(afw::kWarpShader) - 1, "AlternateEyeWarp", nullptr,
-                             nullptr, entry, "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+                             nullptr, spec.entry, spec.profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
         if (FAILED(hr)) {
             if (errors) std::fwrite(errors->GetBufferPointer(), 1, errors->GetBufferSize(), stderr);
             return 2;
         }
         auto bytes = static_cast<unsigned char const*>(code->GetBufferPointer());
-        out << "inline constexpr unsigned char kAfw" << entry << "[] = {";
+        out << "inline constexpr unsigned char kAfw" << spec.entry << "[] = {";
         for (std::size_t i = 0; i < code->GetBufferSize(); ++i) {
             if (i % 24 == 0) out << '\n';
             out << static_cast<unsigned>(bytes[i]) << ',';

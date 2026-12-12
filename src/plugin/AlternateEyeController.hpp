@@ -31,6 +31,7 @@ struct Frame {
     int actualEye = 0;                   // the eye rendered in full
     bool single = false;                 // one engine render this frame
     bool foreground = false;             // the other render was the near pass (its image is not an eye)
+    bool inEngine = false;               // Pass 1 ran in-engine pre-translucency HDR warp + native translucency + full depth
 };
 
 // What the headset was shown, counted per second against whether the head moved ([AFW-HEADSET]).

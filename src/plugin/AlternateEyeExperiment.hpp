@@ -29,6 +29,19 @@ inline std::atomic<bool> clearNearColour{false};
 inline std::atomic<unsigned long long> nearColourClears{0};
 // This frame's near render began on black (render thread: written by its render, read by the warp in the same Present).
 inline std::atomic<bool> nearColourCleared{false};
+// AFW in-engine pre-translucency HDR opaque warp: Pass 0 snapshots pure-opaque linear HDR SceneColor+SceneDepth before
+// RenderFog; Pass 1 admits distant translucent/distortion/SceneColor primitives, hardware-clips >1.25 m opaque geometry in
+// BasePass, then injects warped opaque HDR + unified full-range SceneDepth and restores Pass 1's full far plane right before
+// RenderFog/RenderDistortion/RenderTranslucency/UberPostProcess.
+inline std::atomic<bool> inEngineWarp{false};         // requested by controller (mode 5 + [Stereo] alternateFrameWarpInEngine)
+inline std::atomic<bool> inEngineHooksReady{false};   // set by RenderLevers once pre-translucency hooks installed
+inline std::atomic<bool> inEngineDebugView{false};    // [Stereo] alternateFrameWarpDebug mirror for RenderLevers
+inline std::atomic<bool> inEngineWarpedThisFrame{false}; // set by Pass 1 Hook B; consumed/cleared by AlternateEyeController
+inline std::atomic<int> inEngineActualEye{-1};           // full eye (0/1) that Pass 0 rendered when inEngineWarpedThisFrame is true
+inline std::atomic<bool> inEngineHistoryUsed{false};     // whether Pass 1 Hook B used pure-opaque HDR history this frame
+inline std::atomic<unsigned long long> inEngineWarps{0}; // telemetry: total Pass 1 in-engine warps succeeded
+inline std::atomic<unsigned long long> inEngineAdmittedInstances{0}; // telemetry: distant translucent/distortion instances admitted
+inline std::atomic<unsigned long long> inEngineFallbacks{0};         // telemetry: Pass 1 Hook B could not inject (fell back)
 
 struct HorizontalWindow { float left{}, right{}; };
 

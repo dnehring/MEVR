@@ -36,7 +36,9 @@ public:
         host_ = host;
         world_ = world;   // research/78 "AFW with DLSS": the raster record's world
         if (!eligible) { Reset(); return {}; }
-        warp_.SetDebugView(afw_depth::CurrentSettings().alternateFrameWarpDebug);   // research/78 "A moving head"
+        bool const dbg = afw_depth::CurrentSettings().alternateFrameWarpDebug;
+        warp_.SetDebugView(dbg);   // research/78 "A moving head"
+        inEngineDebugView.store(dbg, std::memory_order_relaxed);
         if (mode != lastMode_) {
             Reset();
             lastMode_ = mode;
@@ -62,7 +64,30 @@ public:
         if (pair) {
             afw::Camera first, second;
             const bool cameras = ReadCamera(inputs[0], first) && ReadCamera(inputs[1], second);
-            if (mode == 5 && cameras && IsForegroundProjection(second.a, second.b)) {
+            bool const inEngineDone = mode == 5 && inEngineWarpedThisFrame.exchange(false, std::memory_order_acq_rel);
+            if (mode == 5 && cameras && inEngineDone) {
+                int eye = inEngineActualEye.load(std::memory_order_relaxed);
+                if (eye != 0 && eye != 1) eye = afw::EyeOf(first, second);
+                if (eye == 0 || eye == 1) {
+                    if (eye == lastEye_) ReportFailure("same-eye-twice", sequence);
+                    reference_[eye] = first;
+                    reference_[1 - eye] = second;
+                    lastReal_[eye] = first;
+                    haveReal_[eye] = true;
+                    lastPairMs_ = now;
+                    nextEye_ = 1 - eye;
+                    lastEye_ = eye;
+                    historyPairs_ += inEngineHistoryUsed.load(std::memory_order_relaxed) ? 1u : 0u;
+                    result = {backbuffer, pass0, eye, false, true, true};
+                    mevr::host::testloop::OnAfwForegroundSource(backbuffer);
+                    Grant(mode);
+                } else {
+                    result.foreground = true;
+                    ReportFailure("same-eye-origin", sequence, &first, &second);
+                    ++rejected_;
+                    Reset();
+                }
+            } else if (mode == 5 && cameras && IsForegroundProjection(second.a, second.b)) {
                 // research/78 "A moving head": this frame's own two cameras, no stored pair to match.
                 result = MovingHybrid(first, second, inputs, pass0, backbuffer, sequence, now);
                 result.foreground = true;
@@ -164,13 +189,22 @@ public:
         if (!window_) window_ = now;
         if (now - window_ >= 2000) {
             const auto culled = distantInstancesCulled.load(std::memory_order_relaxed);
+            const auto ieWarps = inEngineWarps.load(std::memory_order_relaxed);
+            const auto ieAdmit = inEngineAdmittedInstances.load(std::memory_order_relaxed);
+            const auto ieFails = inEngineFallbacks.load(std::memory_order_relaxed);
             Log("[AFW] mode=" + std::to_string(mode) + " eligible=" + std::to_string(frames_) +
                 " warped=" + std::to_string(warped_) + " single=" + std::to_string(single_) +
                 " foreground=" + std::to_string(foreground_) + " historyPairs=" + std::to_string(historyPairs_) +
                 " movingHistoryPairs=" + std::to_string(historyMovingPairs_) + " rejected=" + std::to_string(rejected_) +
                 " missing=" + std::to_string(missing_) + " culledInstances=" + std::to_string(culled - lastCullCount_) +
-                " blackNearRenders=" + std::to_string(nearColourClears.load(std::memory_order_relaxed) - lastClears_));
+                " blackNearRenders=" + std::to_string(nearColourClears.load(std::memory_order_relaxed) - lastClears_) +
+                " inEngineWarps=" + std::to_string(ieWarps - lastInEngineWarps_) +
+                " admittedTrans=" + std::to_string(ieAdmit - lastInEngineAdmitted_) +
+                " inEngineFails=" + std::to_string(ieFails - lastInEngineFails_));
             lastClears_ = nearColourClears.load(std::memory_order_relaxed);
+            lastInEngineWarps_ = ieWarps;
+            lastInEngineAdmitted_ = ieAdmit;
+            lastInEngineFails_ = ieFails;
             if (!failures_.empty()) {
                 std::string counts;
                 for (auto const& [check, count] : failures_) {
@@ -220,6 +254,8 @@ public:
         nextDrawEye.store(-1, std::memory_order_release);
         cullDistantInstances.store(false, std::memory_order_release);
         clearNearColour.store(false, std::memory_order_release);   // research/78 "Effects that write no depth"
+        inEngineWarp.store(false, std::memory_order_release);
+        inEngineWarpedThisFrame.store(false, std::memory_order_release);
         ready_ = false;
         foregroundPending_ = false;
         lastEye_ = -1;
@@ -336,8 +372,12 @@ private:
     void Grant(int mode) {
         foregroundPending_ = mode >= 3;
         cullDistantInstances.store(mode >= 4, std::memory_order_release);
-        // research/78 "Effects that write no depth": the next near render starts black (the render levers' base pass hook)
-        clearNearColour.store(mode == 5 && afw_depth::CurrentSettings().alternateFrameWarpEffects, std::memory_order_release);
+        bool const useInEngine = mode == 5 && afw_depth::CurrentSettings().alternateFrameWarpInEngine &&
+                                 inEngineHooksReady.load(std::memory_order_acquire);
+        inEngineWarp.store(useInEngine, std::memory_order_release);
+        // research/78 "Effects that write no depth": legacy black near render only when in-engine HDR warp is off
+        clearNearColour.store(!useInEngine && mode == 5 && afw_depth::CurrentSettings().alternateFrameWarpEffects,
+                              std::memory_order_release);
         nextDrawEye.store(nextEye_ + (foregroundPending_ ? kForegroundPair : 0) +
                               (mode == 5 ? kAlternate : 0),  // research/78 "A moving head"
                           std::memory_order_release);
@@ -375,34 +415,7 @@ private:
     }
 
     static bool CompatibleHistory(afw::Camera const& previous, afw::Camera const& current) {
-        if (previous.a != current.a || previous.b != current.b) return false;
-        auto const& a = previous.view.tvp;
-        auto const& b = current.view.tvp;
-        // The UE3 perspective matrix's W column contains the forward vector. In the XY columns, squared lengths and dot
-        // products with forward preserve focal lengths and off-axis offsets through rotation.
-        auto dot = [](auto const& u, int x, auto const& v, int y) {
-            return u[x] * v[y] + u[x + 4] * v[y + 4] + u[x + 8] * v[y + 8];
-        };
-        constexpr float cutCosine = 0.9848f;  // 10 degrees in one pair
-        const float forwardAgreement = dot(a, 3, b, 3);
-        if (!(forwardAgreement >= cutCosine)) return false;
-        for (int axis : {0, 1}) {
-            const float length = dot(a, axis, a, axis);
-            const float offset = dot(a, axis, a, 3);
-            const float currentOffset = dot(b, axis, b, 3);
-            if (!(std::abs(length - dot(b, axis, b, axis)) <= 0.001f &&
-                  std::abs(offset - currentOffset) <= 0.001f)) return false;
-            // Remove the perspective offset before checking rotation about the forward axis.
-            const float agreement = dot(a, axis, b, axis) - offset * dot(a, 3, b, axis) -
-                currentOffset * dot(a, axis, b, 3) + offset * currentOffset * forwardAgreement;
-            if (!(agreement >= cutCosine * (length - offset * offset))) return false;
-        }
-        float distanceSquared = 0.0f;
-        for (std::size_t i = 0; i < current.view.preViewTranslation.size(); ++i) {
-            const float delta = current.view.preViewTranslation[i] - previous.view.preViewTranslation[i];
-            distanceSquared += delta * delta;
-        }
-        return distanceSquared <= 25.0f * 25.0f;
+        return afw::CompatibleHistory(previous, current);
     }
 
     // Component indices 0..15 describe the translated view-projection matrix.
@@ -474,6 +487,9 @@ private:
     UINT lastPairWidth_{}, lastPairHeight_{};
     unsigned long long lastCullCount_{};
     unsigned long long lastClears_{};   // research/78 "Effects that write no depth": black near renders at the last line
+    unsigned long long lastInEngineWarps_{};
+    unsigned long long lastInEngineAdmitted_{};
+    unsigned long long lastInEngineFails_{};
     unsigned frames_{}, warped_{}, single_{}, foreground_{}, rejected_{}, missing_{};
     unsigned historyPairs_{}, historyMovingPairs_{};
     std::map<std::pair<int, std::string_view>, unsigned> failures_;
@@ -509,7 +525,7 @@ bool UnionWindowWanted() noexcept {
 
 bool DlssEyeWanted() noexcept {
 #if defined(MEVR_STEREO_NGX)
-    return afw_depth::AlternateEyeSrWanted();
+    return afw_depth::AlternateEyeSrWanted() && !inEngineWarp.load(std::memory_order_relaxed);
 #else
     return false;
 #endif

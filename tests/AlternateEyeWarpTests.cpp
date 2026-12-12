@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#include <DirectXPackedVector.h>
 
 namespace {
 using namespace mevr::d3d11::alternate_eye;
@@ -277,6 +278,139 @@ void CheckEffects(ID3D11Device* device, ID3D11DeviceContext* context) {
     Check(orange < tags.size() / 10, "the effect mask covered the eye, not the glow");
 }
 
+void CheckHdrOpaqueWarp(ID3D11Device* device, ID3D11DeviceContext* context) {
+    // 1. CPU depth-conversion helper precision check (LE2 observed projection terms).
+    constexpr float fullA = 0.999f, fullB = -9.99f;
+    constexpr float nearA = 125.0f / 115.0f, nearB = -10.0f * nearA;
+    for (float dist : {15.0f, 37.5f, 80.0f, 110.0f}) {
+        float const nearDev = nearA + nearB / dist;
+        float const fullDev = ConvertNearToFullDeviceDepth(nearDev, nearA, nearB, fullA, fullB);
+        float const recovered = fullB / (fullDev - fullA);
+        Check(std::abs(recovered - dist) < 0.01f, "near-to-full device depth conversion lost accuracy");
+    }
+
+    // 2. Real D3D11 GPU check: R16G16B16A16_FLOAT HDR SceneColor + R24G8_TYPELESS SceneDepth with stencil = 0x5A.
+    D3D11_TEXTURE2D_DESC cDesc{};
+    cDesc.Width = kWidth;
+    cDesc.Height = kHeight;
+    cDesc.MipLevels = cDesc.ArraySize = cDesc.SampleDesc.Count = 1;
+    cDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    cDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+
+    D3D11_TEXTURE2D_DESC dDesc = cDesc;
+    dDesc.Format = DXGI_FORMAT_R24G8_TYPELESS;
+    dDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+
+    auto makeColor = [&](float r, float g, float b, float a) {
+        std::vector<DirectX::PackedVector::HALF> data(kWidth * kHeight * 4);
+        auto const hr = DirectX::PackedVector::XMConvertFloatToHalf(r);
+        auto const hg = DirectX::PackedVector::XMConvertFloatToHalf(g);
+        auto const hb = DirectX::PackedVector::XMConvertFloatToHalf(b);
+        auto const ha = DirectX::PackedVector::XMConvertFloatToHalf(a);
+        for (std::size_t i = 0; i < kWidth * kHeight; ++i) {
+            data[i * 4 + 0] = hr; data[i * 4 + 1] = hg; data[i * 4 + 2] = hb; data[i * 4 + 3] = ha;
+        }
+        D3D11_SUBRESOURCE_DATA init{data.data(), kWidth * 8, 0};
+        ComPtr<ID3D11Texture2D> tex;
+        Check(SUCCEEDED(device->CreateTexture2D(&cDesc, &init, &tex)), "create HDR color failed");
+        return tex;
+    };
+    auto makeDepthStencil = [&](float depthVal, std::uint8_t stencilVal) {
+        std::uint32_t const d24 = static_cast<std::uint32_t>(std::clamp(depthVal, 0.0f, 1.0f) * 16777215.0f + 0.5f) & 0x00FFFFFFu;
+        std::uint32_t const packed = d24 | (static_cast<std::uint32_t>(stencilVal) << 24);
+        std::vector<std::uint32_t> data(kWidth * kHeight, packed);
+        D3D11_SUBRESOURCE_DATA init{data.data(), kWidth * 4, 0};
+        ComPtr<ID3D11Texture2D> tex;
+        Check(SUCCEEDED(device->CreateTexture2D(&dDesc, &init, &tex)), "create R24G8 depth failed");
+        return tex;
+    };
+
+    // Pass 0: bright HDR opaque wall (R=2.5, G=0.5, B=0.25, A=0.75) at 300 UU.
+    float const wallFullDepth = fullA + fullB / kWallZ;
+    auto pass0Color = makeColor(2.5f, 0.5f, 0.25f, 0.75f);
+    auto pass0Depth = makeDepthStencil(wallFullDepth, 0x00);
+
+    // Pass 1: native near gun on left half (x < kWidth/2) at 50 UU (R=0.2, G=3.0, B=0.4, A=0.9), clear on right half;
+    // stencil = 0x5A everywhere to prove ResolveHdrAndDepthPS preserves the 8-bit stencil plane.
+    float const gunNearDepth = nearA + nearB / 50.0f;
+    float const gunFullDepth = fullA + fullB / 50.0f;
+    std::vector<DirectX::PackedVector::HALF> p1ColorData(kWidth * kHeight * 4);
+    std::vector<std::uint32_t> p1DepthData(kWidth * kHeight);
+    std::uint32_t const nearD24 = static_cast<std::uint32_t>(gunNearDepth * 16777215.0f + 0.5f) & 0x00FFFFFFu;
+    std::uint32_t const clearD24 = 0x00FFFFFFu;
+    for (UINT y = 0; y < kHeight; ++y) {
+        for (UINT x = 0; x < kWidth; ++x) {
+            std::size_t const i = y * kWidth + x;
+            bool const nearHalf = x < kWidth / 2;
+            p1ColorData[i * 4 + 0] = DirectX::PackedVector::XMConvertFloatToHalf(nearHalf ? 0.2f : 0.0f);
+            p1ColorData[i * 4 + 1] = DirectX::PackedVector::XMConvertFloatToHalf(nearHalf ? 3.0f : 0.0f);
+            p1ColorData[i * 4 + 2] = DirectX::PackedVector::XMConvertFloatToHalf(nearHalf ? 0.4f : 0.0f);
+            p1ColorData[i * 4 + 3] = DirectX::PackedVector::XMConvertFloatToHalf(nearHalf ? 0.9f : 0.0f);
+            p1DepthData[i] = (nearHalf ? nearD24 : clearD24) | (0x5Au << 24);
+        }
+    }
+    D3D11_SUBRESOURCE_DATA p1cInit{p1ColorData.data(), kWidth * 8, 0};
+    D3D11_SUBRESOURCE_DATA p1dInit{p1DepthData.data(), kWidth * 4, 0};
+    ComPtr<ID3D11Texture2D> pass1Color, pass1Depth;
+    Check(SUCCEEDED(device->CreateTexture2D(&cDesc, &p1cInit, &pass1Color)), "create pass1 HDR color failed");
+    Check(SUCCEEDED(device->CreateTexture2D(&dDesc, &p1dInit, &pass1Depth)), "create pass1 R24G8 depth failed");
+
+    Camera cam0 = WithDepthTerms(At(-3.125f), fullA, fullB);
+    Camera cam1 = WithDepthTerms(At(+3.125f), fullA, fullB);
+    HdrOpaqueWarp hdrWarp;
+    Check(hdrWarp.CapturePass0(context, pass0Color.Get(), pass0Depth.Get(), kWidth, kHeight), "CapturePass0 failed");
+    char const* fail = nullptr;
+    Check(hdrWarp.InjectPass1(context, pass1Color.Get(), pass1Depth.Get(), cam0, cam1, 125.0f, nearA, nearB,
+                              0, false, false, 0, 0, kWidth, kHeight, &fail), "InjectPass1 failed");
+
+    // Read back HDR color and R24G8 depth+stencil.
+    D3D11_TEXTURE2D_DESC cStageDesc = cDesc;
+    cStageDesc.BindFlags = 0; cStageDesc.Usage = D3D11_USAGE_STAGING; cStageDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    D3D11_TEXTURE2D_DESC dStageDesc = dDesc;
+    dStageDesc.BindFlags = 0; dStageDesc.Usage = D3D11_USAGE_STAGING; dStageDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ComPtr<ID3D11Texture2D> cStage, dStage;
+    Check(SUCCEEDED(device->CreateTexture2D(&cStageDesc, nullptr, &cStage)), "create HDR staging failed");
+    Check(SUCCEEDED(device->CreateTexture2D(&dStageDesc, nullptr, &dStage)), "create depth staging failed");
+    context->CopyResource(cStage.Get(), pass1Color.Get());
+    context->CopyResource(dStage.Get(), pass1Depth.Get());
+
+    D3D11_MAPPED_SUBRESOURCE cm{}, dm{};
+    Check(SUCCEEDED(context->Map(cStage.Get(), 0, D3D11_MAP_READ, 0, &cm)), "map HDR color failed");
+    Check(SUCCEEDED(context->Map(dStage.Get(), 0, D3D11_MAP_READ, 0, &dm)), "map R24G8 depth failed");
+
+    auto readHalf4 = [&](UINT x, UINT y, float out[4]) {
+        auto const* row = reinterpret_cast<DirectX::PackedVector::HALF const*>(static_cast<unsigned char const*>(cm.pData) + y * cm.RowPitch);
+        for (int k = 0; k < 4; ++k) out[k] = DirectX::PackedVector::XMConvertHalfToFloat(row[x * 4 + k]);
+    };
+    auto readDS = [&](UINT x, UINT y, float& outD, std::uint8_t& outS) {
+        auto const* row = reinterpret_cast<std::uint32_t const*>(static_cast<unsigned char const*>(dm.pData) + y * dm.RowPitch);
+        std::uint32_t const v = row[x];
+        outD = static_cast<float>(v & 0x00FFFFFFu) / 16777215.0f;
+        outS = static_cast<std::uint8_t>(v >> 24);
+    };
+
+    // Near half sample (x=64, y=96): native HDR color preserved, near depth converted to full range, stencil preserved.
+    float cNear[4]{}, dNear{}; std::uint8_t sNear{};
+    readHalf4(64, 96, cNear);
+    readDS(64, 96, dNear, sNear);
+    Check(std::abs(cNear[1] - 3.0f) < 0.05f && std::abs(cNear[3] - 0.9f) < 0.05f, "HDR near colour was not preserved");
+    Check(std::abs(dNear - gunFullDepth) < 0.001f, "near depth was not converted to full-range device depth");
+    Check(sNear == 0x5A, "8-bit stencil was modified on near pixel");
+
+    // Far half sample (x=300, y=96): warped Pass 0 HDR color (>1.0 preserved!), wall depth synthesized, stencil preserved.
+    float cFar[4]{}, dFar{}; std::uint8_t sFar{};
+    readHalf4(300, 96, cFar);
+    readDS(300, 96, dFar, sFar);
+    Check(std::abs(cFar[0] - 2.5f) < 0.05f && std::abs(cFar[3] - 0.75f) < 0.05f, "warped HDR colour was not preserved");
+    Check(std::abs(dFar - wallFullDepth) < 0.002f, "warped far depth did not match wall full-range depth");
+    Check(sFar == 0x5A, "8-bit stencil was modified on far pixel");
+
+    context->Unmap(cStage.Get(), 0);
+    context->Unmap(dStage.Get(), 0);
+    std::printf("HdrOpaqueWarp GPU check OK (near d=%.5f/s=0x%02X, far d=%.5f/s=0x%02X, HDR=%.2f)\n",
+                dNear, sNear, dFar, sFar, cFar[0]);
+}
+
 } // namespace
 
 int main() {
@@ -320,6 +454,7 @@ int main() {
     CheckMovingCameras();
     CheckMovingHistory(device.Get(), context.Get());
     CheckEffects(device.Get(), context.Get());
+    CheckHdrOpaqueWarp(device.Get(), context.Get());
     constexpr std::array<float, 2> eyes{-3.125f, 3.125f};
     for (int step = 0; step < 4; ++step) {
         const int eye = step % 2;

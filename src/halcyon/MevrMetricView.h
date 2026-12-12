@@ -455,7 +455,7 @@ inline int ReadCpuWindow(std::uintptr_t sv, ViewFields const& f, float* tanH, fl
 // markers). After the last edit that rebuilds the products (the renderer's FOV fill) and before its [INVMAT] refresh.
 // Returns 1 written, 0 orthographic or not mode 2 (untouched), -1 fault. `orig`: the game's p8, p9, p11, p0, p5.
 inline int WriteEyeFrustum(std::uintptr_t sv, ViewFields const& f, Pass const& p, float zoom, float orig[5],
-                           std::array<float,2> const& jitter, RasterView* raster) noexcept
+                           std::array<float,2> const& jitter, RasterView* raster, float const* rasterDepthAB = nullptr) noexcept
 {
     __try
     {
@@ -476,6 +476,10 @@ inline int WriteEyeFrustum(std::uintptr_t sv, ViewFields const& f, Pass const& p
         Mul4x4(TVPM, TVM, P);
         if (raster) {
             std::memcpy(raster->tvp.data(), TVPM, sizeof(raster->tvp));
+            if (rasterDepthAB != nullptr) {
+                for (int row = 0; row < 4; ++row) raster->tvp[4 * row + 2] = rasterDepthAB[0] * raster->tvp[4 * row + 3];
+                raster->tvp[14] += rasterDepthAB[1];
+            }
             std::memcpy(raster->originOffset.data(), reinterpret_cast<void const*>(sv + f.preViewTranslation),
                         sizeof(raster->originOffset));
         }
@@ -485,7 +489,8 @@ inline int WriteEyeFrustum(std::uintptr_t sv, ViewFields const& f, Pass const& p
 }
 
 template <typename LogFn>
-void ApplyEyeFrustum(std::uintptr_t sv, ViewFields const& f, Plan const& plan, bool replay, float zoom, LogFn log) noexcept
+void ApplyEyeFrustum(std::uintptr_t sv, ViewFields const& f, Plan const& plan, bool replay, float zoom, LogFn log,
+                     float const* rasterDepthAB = nullptr) noexcept
 {
     const int pass = replay ? 1 : 0;
     g_written[pass].valid.store(false, std::memory_order_relaxed);   // until this pass's frustum is written below
@@ -530,7 +535,7 @@ void ApplyEyeFrustum(std::uintptr_t sv, ViewFields const& f, Plan const& plan, b
     }
     float orig[5] = {};
     RasterView raster;
-    const int wrote = WriteEyeFrustum(sv, f, p, zoom, orig, plan.jitterNdc, plan.guideDraw ? &raster : nullptr);
+    const int wrote = WriteEyeFrustum(sv, f, p, zoom, orig, plan.jitterNdc, plan.guideDraw ? &raster : nullptr, rasterDepthAB);
     if (wrote <= 0)
     {
         if (wrote < 0) log("[MEVR-STEREO] eye frustum failed: SEH caught a fault");

@@ -232,6 +232,7 @@ void LoadSettings() {
     gSettings.alternateFrameWarpDebug = vr::settings_file::Int(L"Stereo", L"alternateFrameWarpDebug", 0, path.c_str()) != 0;
     gSettings.alternateFrameWarpUnion = vr::settings_file::Int(L"Stereo", L"alternateFrameWarpUnion", 1, path.c_str()) != 0;
     gSettings.alternateFrameWarpEffects = vr::settings_file::Int(L"Stereo", L"alternateFrameWarpEffects", 1, path.c_str()) != 0;
+    gSettings.alternateFrameWarpInEngine = vr::settings_file::Int(L"Stereo", L"alternateFrameWarpInEngine", 1, path.c_str()) != 0;
 #endif
 #if defined(MEVR_STEREO_NGX)
     gDlssMode = vr::settings_file::Int(L"Stereo", L"dlssSr", 0, path.c_str());
