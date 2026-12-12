@@ -441,13 +441,25 @@ def test_director(exe):
     observed = dict(reference,observation=dict(mode='world',frames=[dict(opening,held=True)]))
     scores,_ = formation.score(reference,observed,prediction,tags,0,45,85)
     check(scores[0]['actors']['helper']['motionCm']==240, 'scoring cannot feed actor outcome into prediction')
-    frozen = dict(transfer.FROZEN, scene='test', game='LE2', world='w', cinema='c',
+    frozen = dict(transfer.FROZEN, scene='test', game='LE2', world='w', cinema='c', spots=[],
                   roster='observed', unboundSquad=[], opening='stay', shape='triangle', commands={},
                   paths={'helper':[[0,60,0,0]]},
                   detours={'helper':[[0,60,0,0]],'player':[[0,100,0,0]]})
     capture = dict(game='LE2',observation=dict(mode='world',digest='w',foot=foot,interventions=[],
                    frames=[dict(opening,ms=t,held=True) for t in (0,2000,2100)]))
     metrics = transfer.batch([(frozen,capture)])['cases'][0]['actors']
+    scene_id = [dict(conversation='BioConversation short')]
+    short = dict(reference,scenes=scene_id,observation=dict(mode='cinema',digest='short',
+                 frames=[opening,dict(opening,entry=1,ms=1250)]))
+    short_run = dict(capture,scenes=scene_id)
+    miss = transfer.short_opening(short,short_run)
+    check(miss['nextEntryMs']==1250 and 'Unscored' in transfer.review([miss]),
+          'unsupported short openings remain visible without fitting a new time')
+    try:
+        transfer.short_opening(dict(reference,scenes=scene_id),short_run)
+        check(False,'incomplete capture counted as a short opening')
+    except ValueError:
+        pass
     check(metrics['helper']['samples']==2 and metrics['helper']['paths']['medianCm']==240 and
           metrics['player']['paths']['peakCm']==100, 'transfer includes stationary and player errors')
     for cases in ([(frozen,capture)]*2,[(dict(frozen,stopCm=10),capture)],[(dict(frozen,world='wrong'),capture)]):
@@ -489,6 +501,11 @@ def test_director(exe):
     check(formation.goal_check(plan,actual)['singleGoalXYCm']==5,'logged goal scored independently')
     plan['spots'] *= 2
     check(formation.goal_check(plan,actual)['singleGoalXYCm'] is None,'multiple walks remain unbound')
+    issued = [dict(kind='walk goal',detail=name+' walks 1 m',at=[x,0,0])
+              for name,x in [('B',0),('A',3),('A',0)]]
+    counts = transfer.destinations(plan,issued)
+    check(counts['exactXY']==1 and counts['subsequent']==1 and counts['initialActors']==2,
+          'do not match duplicate goals or later commands as initial destinations')
     for bad in (raw+raw, raw.replace('window','lost'), raw.replace('4 window','5 window'),
                 raw.replace('"source": false','"source": true'), raw.replace('"held": false','"held": true'),
                 raw.replace('"ms": 100','"ms": 0'), raw.replace('cinema','world'),

@@ -546,3 +546,36 @@ known input staging and estimates only the held segment. Next hold
 these parameters fixed across different approaches, include a second
 moving group, and measure whether the detour helps on unseen paths.
 Keep the failed pawn-origin forecast for comparison.
+
+## Frozen formation validation, 2026-12-12
+
+Seven additional protected LE2 plays with the development recorder and
+fake headset passed the save checks. Used the c3d7edc8 predictor with
+the four inputs above unchanged. No in-dialogue stick movement. Three
+natural Miranda approaches shared the earlier cinema reference and save.
+The two roughly symmetric approaches changed position and facing together.
+The third was selected to exercise a walk after both controls produced none.
+These are targeted failure probes, unsuitable for estimating prevalence.
+
+| Case | Opening and first goals | Visible held XY error from 2 s onward |
+| --- | --- | --- |
+| Miranda, about +40° from original facing | Stay, no squad walk | All four actors matched at logged precision across 148 samples |
+| Miranda, about −40° | Walk in, no squad walk | Three non-player actors matched. Shepard stayed 254 cm from prediction throughout 144 samples |
+| Miranda, about +21° | Stay, Jacob's requested point matched | Jacob moved 68 cm against 195 cm predicted. Both routes ended 127 cm off. Other actors matched |
+| Veetor's door, natural paired plays | Stay, both initial points matched as a group | Jacob peaked at 750 cm and finished 541 cm off. Miranda peaked and finished 675 cm off. Shepard shifted 1,258 cm |
+| Tali introduction, scripted walk-up pair | First cinema entry changed by 1.25 s | Unscored. Squad restoration moved Miranda 790 cm and Jacob 570 cm |
+
+Separate the walk-in boundary mark from the held player's actual position.
+The predictor used the mark for both. On the oblique approach the AI cleared
+Jacob's goal, retried and stalled 212 cm from the request. The modeled stop
+already leaves 85 cm. At the door both initial requests came before 1 s,
+both walks stalled, Miranda got a separate step-aside and the group later
+changed position under a fade. The curved route reduced Miranda's peak by
+less than 1 cm and left Jacob's peak unchanged on both moving takes.
+
+Next model the opening, early requests, retry or stall and subsequent
+staging as separate events. Preserve uncertain outcomes where the offline
+inputs cannot predict AI progress. Test changes against fresh moving
+examples before drawing conclusions about the other games or changing
+player behavior. Private reports live under `scratch/director-transfer-01`
+with `Approaches.html` and `Approaches.json` as the batch summary.

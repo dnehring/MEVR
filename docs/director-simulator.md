@@ -92,6 +92,28 @@ visible, held samples after the selected time. Compare the restoration-only,
 instant goal, straight and curved errors separately. A small settled
 error can hide a poor route.
 
+## Compare takes without tuning
+
+Run the forecast above for each supported approach. Repeat `--case` for
+each forecast and the world recording used for its starting conditions.
+Include an observed early transition with `--short-opening` and its cinema
+and world recordings. Supply fresh output names.
+
+```powershell
+python -I tools/scene_transfer.py --case forecast.json world.json --case other-forecast.json other-world.json --short-opening short-cinema.json short-world.json --out validation.json --html validation.html
+```
+
+The batch rejects changed placement, speed, stop or clearance, mismatched
+world digests and repeated world recordings. A shared cinema reference is
+allowed. Check save identity, route and entry order separately. Compare the
+first requested XY point per AI actor as a multiset at logged precision.
+This tests destinations only. Later commands are counted separately.
+Use the per-actor peak and last errors to check execution, including the
+player and stationary controls. Excursion starts at the first scored sample
+and can miss earlier movement. Inspect the paired timeline and walk log for
+stalls, resets and later changes of mark. An early entry change remains
+visible as unscored even when the game completed the scene.
+
 ## Scope
 
 The first implementation runs selected LE1, LE2 and LE3 dialogue routes
