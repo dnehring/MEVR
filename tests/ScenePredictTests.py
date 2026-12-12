@@ -397,6 +397,7 @@ def test_director(exe):
     spec.loader.exec_module(sim)
     import scene_observer as observer
     import scene_formation as formation
+    import scene_transfer as transfer
 
     def formation_case(**changes):
         person = dict(id=1, at=[300,0,0], foot=[60,0,0], party=True, inScene=True,
@@ -440,6 +441,21 @@ def test_director(exe):
     observed = dict(reference,observation=dict(mode='world',frames=[dict(opening,held=True)]))
     scores,_ = formation.score(reference,observed,prediction,tags,0,45,85)
     check(scores[0]['actors']['helper']['motionCm']==240, 'scoring cannot feed actor outcome into prediction')
+    frozen = dict(transfer.FROZEN, scene='test', game='LE2', world='w', cinema='c',
+                  roster='observed', unboundSquad=[], opening='stay', shape='triangle', commands={},
+                  paths={'helper':[[0,60,0,0]]},
+                  detours={'helper':[[0,60,0,0]],'player':[[0,100,0,0]]})
+    capture = dict(game='LE2',observation=dict(mode='world',digest='w',foot=foot,interventions=[],
+                   frames=[dict(opening,ms=t,held=True) for t in (0,2000,2100)]))
+    metrics = transfer.batch([(frozen,capture)])['cases'][0]['actors']
+    check(metrics['helper']['samples']==2 and metrics['helper']['paths']['medianCm']==240 and
+          metrics['player']['paths']['peakCm']==100, 'transfer includes stationary and player errors')
+    for cases in ([(frozen,capture)]*2,[(dict(frozen,stopCm=10),capture)],[(dict(frozen,world='wrong'),capture)]):
+        try:
+            transfer.batch(cases)
+            check(False,'invalid transfer comparison accepted')
+        except ValueError:
+            pass
     for invalid in (dict(foot,ageMs=5001),dict(foot,eyes=None),dict(foot,squad=foot['squad']*2)):
         try:
             formation.request(reference,invalid,graph,0)
