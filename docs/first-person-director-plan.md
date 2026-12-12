@@ -225,3 +225,35 @@ The available snapshots did not overlap the recorded stances. No approved
 move remains for an on/off replay. Verify both eyes on synchronized live
 captures and test a second independent, eligible scene family before
 changing staging. Keep the ME3 sequence and Normandy checks open.
+
+### 2D and world-space follow-up, 2026-12-12
+
+Use the [reference view](scene-judge.md#2d-and-world-space-evaluation) for
+offline development. The owner proposed evaluating distance and framing in
+2D. Stereo capture is no longer a prerequisite for comparing candidates.
+Keep live route and headset checks for changes reaching gameplay.
+
+The same 282 plays from eight conversations across the trilogy contained
+6,650 recorded samples in 3,168 stages. The 90-degree reference and recorded
+sight flag agreed on 5,485 samples. There were 309 projection-only positives,
+133 record-only positives and 723 unrated samples. Of the first 309, 121
+fell outside the current horizontal sight limit and eight beyond 12 m.
+The remaining 180 need more evidence. All 52 elevator projection-only
+positives fell outside one of these limits under the level-view assumption.
+
+In the December 6 10:14 Miranda play, 34 observations yielded 18 stages.
+At 28.6 seconds Jacob spoke from 54 degrees left at 0.90 m. In the
+reference view he was off frame. At 33.6 seconds Miranda was framed and
+looking toward Jacob. Across 33 comparable samples a 40 cm left offset
+raised subject coverage from 25 to 33 and pair coverage from 1/18 to
+18/18. Nearest actor distance fell from 0.92 to 0.63 m. The four earlier
+entry 11 edge warnings had Miranda framed with positive recorded sight
+at both sampled times. The centerline warnings alone do not justify moving her.
+
+Across 105 Miranda plays the left offset improved the subject count in
+32, reduced it in 22 and tied in 51. It also reduced coverage across the
+Tali plays from 1,378 to 1,329 of 1,572 comparable samples. No general
+offset is justified. Next compare alternatives that preserve personal
+space and continuity across the whole handoff. Include the ME1 captain
+and ME3 elevator as controls and distinguish a deliberate look at a
+third party from a missed player cue.

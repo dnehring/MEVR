@@ -1,0 +1,88 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dialogue study</title>
+<style>
+*{box-sizing:border-box}body{background:#101922;color:#e3edf4;font:15px/1.5 system-ui;margin:24px auto;padding:0 24px;max-width:1300px}
+h1{font-size:25px;margin:3px 0}h2{font-size:16px;margin:8px 0}p{margin:4px 0 12px;color:#afc2d2}
+small{letter-spacing:2px;color:#58d7ca}section{display:grid;grid-template-columns:1.65fr 1fr;gap:18px}
+article{min-width:0}canvas{width:100%;background:#172735;border:1px solid #385064;display:block}
+button,select{background:#20374a;color:inherit;border:1px solid #45617a;padding:8px;border-radius:5px;max-width:100%}
+button{cursor:pointer}button:hover{background:#31536c}input{width:100%;accent-color:#58d7ca}
+nav{display:flex;align-items:center;gap:12px;margin:12px 0}strong{color:#68e4d3}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:5px;border-bottom:1px solid #2a4052}
+th{color:#a8c1d4;font-weight:500}#track{display:flex;gap:2px;margin-top:16px}#track button{min-width:2px;border:none;height:16px;border-radius:2px;padding:0}
+@media(max-width:850px){section{grid-template-columns:1fr}nav{flex-wrap:wrap}body{margin:12px auto;padding:0 10px}}
+</style>
+<small>MEVR &nbsp; / &nbsp; OFFLINE DIALOGUE STUDY</small>
+<h1 id="title"></h1><p id="meta"></p>
+<nav><button id="prev">← Previous</button><select id="stage" aria-label="Stage"></select><button id="next">Next →</button><strong id="time"></strong><button id="mismatch"></button></nav>
+<section><article><h2>Reference view &nbsp; <select id="offset" aria-label="Viewpoint"><option value="state">Recorded</option><option value="left">40 cm left</option><option value="right">40 cm right</option></select></h2><canvas id="view" width="880" height="495"></canvas></article>
+<article><h2 style="line-height:37px">Plan · rings at 1 m</h2><canvas id="plan" width="530" height="495"></canvas></article></section>
+<div id="track"></div><input type="range" id="slider" aria-label="Recorded sample" value="0" min="0">
+<p>Recorded timeline · Teal marks a framed subject. Amber flags a framing risk. Grey indicates missing or remote evidence. Each bar is one sample.</p>
+<h2 id="subject"></h2><p id="note"></p>
+<section><article><h2>Recorded cast</h2><table id="people"></table></article>
+<article><h2>Whole-play comparison</h2><table id="scores"></table></article></section>
+<p id="detail"></p>
+<p>Pair counts require both the subject and a uniquely identified gaze target in frame. Level 16∶9 projection with estimated heads and torsos. Lines of sight exclude scenery and props. Side offsets test sensitivity to distance and framing. They do not establish a walkable location.</p>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id), frames=data.frames, stages=data.stages;
+const aqua='#62dfcc',gold='#f3bd76',slate='#8298ab',ink='#355166';
+const text=(id,x)=>el(id).textContent=x, fmt=x=>x==null?'—':x.toFixed(2);
+const label=x=>x.replaceAll('_',' '), short=x=>x.startsWith('SFXPawn_')?x.slice(8).replace(/_\d+$/,''):x;
+function row(id,values,head=false){
+ const tr=el(id).insertRow();
+ for(const value of values){const cell=document.createElement(head?'th':'td');cell.textContent=value;tr.append(cell)}
+}
+text('title',data.conversation);text('meta',data.source+'  ·  '+data.hfov+'° horizontal  ·  '+frames.length+' samples  ·  '+stages.length+' stages');
+el('slider').max=frames.length-1;
+const differences=frames.map((f,i)=>['record_only','projection_only'].includes(f.comparison)?i:-1).filter(i=>i>=0);
+text('mismatch',differences.length?'Next sight discrepancy ('+differences.length+')':'No rated discrepancies');
+el('mismatch').disabled=!differences.length;
+el('mismatch').onclick=()=>{el('offset').value='state';show(differences.find(i=>i>+el('slider').value)??differences[0])};
+stages.forEach((s,i)=>el('stage').add(new Option((i+1)+'   /   '+s.start+' s    ·    '+short(s.subject||'Unknown')+'    ·    Entry '+(s.entry??'—'),i)));
+frames.forEach((f,i)=>{
+ const b=document.createElement('button');b.style.flex='1';b.style.background=f.state==='framed'?aqua:['remote','unknown'].includes(f.state)?slate:gold;
+ b.title=f.seconds+' s · '+label(f.state);b.setAttribute('aria-label',b.title);b.onclick=()=>show(i);el('track').append(b);
+});
+row('scores',['View','Framed','Pair','Gain','Loss','Nearest m'],true);
+for(const [key,name] of [['state','Recorded'],['left','40 cm left'],['right','40 cm right']]){
+ const s=data.scores[key];row('scores',[name,s.framed+' / '+data.comparable,data.pairs?s.bothFramed+' / '+data.pairs:'—',s.gained,s.lost,fmt(s.nearestM)]);
+}
+function show(i){
+ const base=frames[i],s=stages[base.stage],offset=el('offset').value;
+ const f=offset==='state'?base:{...base,...(base.alternatives[offset]||{cast:[],focus:null,state:'unknown',blocker:null})};
+ el('stage').value=f.stage;el('slider').value=i;
+ text('time',f.seconds.toFixed(1)+' s   ·   '+(i+1)+' / '+frames.length);
+ text('subject',short(f.focus||'Unknown')+'   ·   '+(s.role||'unknown role')+'   ·   '+label(f.state)+(f.blocker?' behind '+short(f.blocker):'')+'   ·   '+el('offset').selectedOptions[0].text);
+ text('note','Gaze target '+(f.target||'unknown')+' ('+label(f.targetState||'unknown')+')   ·   Recorded without player turn '+label(f.unturned)+'   ·   '+(f.settled?'settled':'transition')+'   ·   '+(s.cues?s.cues.map(label).join(', ')||'no action cues':'unverified track')+'   ·   Sight check at recorded position — '+label(base.comparison)+(base.sightLimit?' (level sight test — '+base.sightLimit+')':''));
+ text('detail','This stage has '+s.comparable+' comparable samples. Fully framed counts are '+s.framed.state+' recorded, '+s.framed.left+' left and '+s.framed.right+' right. '+(s.repeat.length?'Repeated risk — '+s.repeat.map(label).join(', '):''));
+ const v=el('view').getContext('2d'),p=el('plan').getContext('2d');
+ v.clearRect(0,0,880,495);p.clearRect(0,0,530,495);
+ function line(c,x,y,a,b){c.strokeStyle=ink;c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.stroke()}
+ function ring(c,x,y,r,color,fill){c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.strokeStyle=c.fillStyle=color;fill?c.fill():c.stroke()}
+ for(let j=1;j<3;j++){line(v,0,165*j,880,165*j);line(v,880*j/3,0,880*j/3,495)}
+ for(let j=1;j<=5;j++)ring(p,265,306,54*j,ink,false);
+ for(let j of [-1,1])line(p,265,306,265+j*306*Math.tan(data.hfov*Math.PI/360),0);
+ ring(p,265,306,6,'white',true);v.font=p.font='17px system-ui';
+ el('people').replaceChildren();row('people',['Actor','Role','Head m','Bearing','Recorded face','Recorded sight'],true);
+ for(const a of [...f.cast].sort((a,b)=>b.depth-a.depth)){
+  const color=a.id===f.focus?aqua:a.id===f.blocker?gold:slate;
+  const name=short(a.name);row('people',[name,a.role,fmt(a.distance),Math.round(a.bearing)+'°',a.faceOff==null?'—':Math.round(a.faceOff)+'°',a.inSight??'—']);
+  const x=265+a.right*54,y=306-a.depth*54;
+  ring(p,x,y,10,color,true);p.fillText(name,Math.max(3,Math.min(x+12,520-p.measureText(name).width)),y-6);
+  if(!a.box)continue;
+  for(const [u,t,w,h] of [a.torso,a.box]){
+   v.fillStyle=color+'38';v.strokeStyle=color;v.lineWidth=2;v.fillRect((u-w)*880,(t-h)*495,w*1760,h*990);v.strokeRect((u-w)*880,(t-h)*495,w*1760,h*990)
+  }
+  const [u,t,w,h]=a.box;
+  if(u>=0&&u<=1&&t>=0&&t<=1){v.fillStyle=color;v.fillText(name,Math.max(5,Math.min(u*880-25,870-v.measureText(name).width)),Math.max(21,(t-h)*495-8))}
+ }
+}
+el('slider').oninput=e=>show(+e.target.value);el('stage').onchange=e=>show(stages[+e.target.value].first);
+el('offset').onchange=()=>show(+el('slider').value);
+el('prev').onclick=()=>show(Math.max(0,+el('slider').value-1));el('next').onclick=()=>show(Math.min(frames.length-1,+el('slider').value+1));
+show(0);
+</script></html>

@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scene_audit as audit
 import scene_director as director
 import scene_spatial as spatial
+import scene_view as view
 
 # Standard USD / million tokens. Reserve at the more expensive cache-write rate.
 PRICES = {'gpt-6-luna': (0.10, 0.50), 'gpt-6.1-terra': (1, 5)}
@@ -392,7 +393,7 @@ def rank_candidates(exe, beats, plan, geometry, lines, controls=False):
     return results
 
 
-def routing_sweep(plays, poses, scans, qa_percent, predictor=None, controls=False):
+def routing_sweep(plays, poses, scans, qa_percent, predictor=None, controls=False, hfov=None):
     """Offline only. Keep plays separate even when they share the same conversation."""
     by_scene, rows = {}, []
     for play in plays:
@@ -404,6 +405,10 @@ def routing_sweep(plays, poses, scans, qa_percent, predictor=None, controls=Fals
         beats = extract(play, entries, geometry)
         plan = plan_routes(beats, entries, by_scene[name], qa_percent)
         rows.append(dict(source=play[0]['_file'], plan=plan))
+        if hfov is not None:
+            projection = view.evaluate(play, by_scene[name], hfov)
+            projection.pop('frames')
+            rows[-1]['view'] = projection
         if predictor:
             rows[-1]['spatial'] = rank_candidates(predictor, beats, plan, geometry, by_scene[name], controls)
     return dict(plays=len(rows), routes=Counter(p['route'] for row in rows for p in row['plan']),
@@ -424,6 +429,8 @@ def review_indices(plan, model, votes, calibrate):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--scene', help='Local filename fragment. Omit for blinded controls.')
+    parser.add_argument('--view2d', action='store_true', help='Offline perspective and plan view of recorded actors')
+    parser.add_argument('--horizontal-fov', type=float, help='Reference horizontal field of view in degrees, default 90')
     parser.add_argument('--spatial', type=Path, metavar='PREDICTOR', help='Rank offline candidates with mevr-scene-predict')
     parser.add_argument('--spatial-controls', action='store_true', help='Offline sweep only, inject a displaced gaze target')
     parser.add_argument('--sweep-since', help='Offline routing over matching plays since YYYY-MM-DD')
@@ -442,6 +449,11 @@ def main():
     parser.add_argument('--calibrate-targets', action='store_true', help='Benchmark ambiguous target switches')
     parser.add_argument('--budget-usd', type=float, default=0)
     args = parser.parse_args()
+    if args.horizontal_fov is not None and (not args.view2d or not 0 < args.horizontal_fov < 180):
+        parser.error('--horizontal-fov requires --view2d and a value between 0 and 180')
+    if args.view2d and (not args.scene or args.model or args.cascade):
+        parser.error('--view2d needs a recorded scene and runs offline only')
+    hfov = (args.horizontal_fov or 90) if args.view2d else None
     if args.spatial and not (args.scene and args.poses):
         parser.error('--spatial needs a recorded scene and --poses')
     if args.spatial_controls and not (args.spatial and args.sweep_since):
@@ -481,7 +493,12 @@ def main():
         if not plays or not -len(plays) <= args.play < len(plays):
             parser.error('No matching play')
         if args.sweep_since:
-            summary = routing_sweep(plays, args.poses, args.scans, args.qa_percent, args.spatial, args.spatial_controls)
+            summary = routing_sweep(plays, args.poses, args.scans, args.qa_percent, args.spatial, args.spatial_controls, hfov)
+            if args.view2d:
+                summary['views'] = dict(plays=len(plays), stages=sum(len(r['view']['stages']) for r in summary['records']))
+                for key in ('states', 'repeats', 'sightComparison', 'projectionOnlyLimits'):
+                    summary[key] = sum((r['view'][key] for r in summary['records']), Counter())
+                    print(key, dict(summary[key]))
             args.out.mkdir(parents=True, exist_ok=True)
             print('plays', summary['plays'], 'routes', dict(summary['routes']), 'matches', dict(summary['matches']))
             if args.spatial:
@@ -515,6 +532,11 @@ def main():
                   decisions=decisions.name, effort=args.effort, models={})
     if args.scene:
         lines = director.authored(play[-1]['conversation'], args.poses, args.scans)
+        if args.view2d:
+            projection = dict(source=source, conversation=play[-1]['conversation'], **view.evaluate(play, lines, hfov))
+            snapshot = save_snapshot(args.out, projection, 'view')
+            print('view', snapshot)
+            print('timeline', view.render(snapshot.with_suffix('.html'), projection))
         if args.poses and not lines:
             print('Warning: no unambiguous authored tracks matched this conversation.')
         plan = plan_routes(beats, entries, lines, args.qa_percent)

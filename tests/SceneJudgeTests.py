@@ -20,6 +20,70 @@ def record(t, entry=1):
 
 
 class SceneJudgeTests(unittest.TestCase):
+    def test_perspective_depth_scale_and_height(self):
+        v = j.view
+        st = record(3)
+        actor = st['people'][0]
+        actor['head'] = [400, 400, 70]
+        center = v.frame(st, actor, 90)
+        self.assertEqual(center['cast'][0]['box'][:2], [.5, .5])
+        self.assertEqual(center['distanceM'], 2)
+        self.assertEqual(v.sight_limit('LE3', dict(center['cast'][0], distance=13)), 'range')
+        self.assertEqual(v.sight_limit('LE3', dict(center['cast'][0], right=1.5)), 'horizontal')
+        self.assertEqual(v.sight_limit('LE2', dict(center['cast'][0], up=.9)), 'vertical')
+        self.assertEqual(v.sight_limit('LE1', dict(center['cast'][0], up=.9)), 'unexplained')
+        other = dict(name='observer', role='bystander', head=[400, 500, 70], at=[400, 500, 0])
+        st['people'].append(other)
+        actor['gameLook']['target'] = 'observer'
+        self.assertEqual(v.frame(st, actor, 90)['targetState'], 'overlap')
+        duplicate = dict(other, id='other2')
+        st['people'].append(duplicate)
+        self.assertEqual(v.frame(st, actor, 90)['targetState'], 'unknown')
+        st['people'].pop()
+        self.assertEqual(v.frame(st, actor, 90)['state'], 'framed')
+        other['head'] = [400, 300, 70]
+        self.assertEqual(v.frame(st, actor, 90)['blocker'], 'observer')
+        other['head'][2] = 20
+        self.assertEqual(v.frame(st, actor, 90)['state'], 'framed')
+        other['hidden'] = True
+        st['unitsPerMeter'] = 50
+        self.assertEqual(v.frame(st, actor, 90)['distanceM'], 4)
+        actor['head'] = [160, 400, 70]
+        self.assertEqual(v.frame(st, actor, 90)['state'], 'off_frame')
+        self.assertEqual(v.frame(st, actor, 120)['state'], 'framed')
+        actor['head'] = [400, 100, 70]
+        self.assertEqual(v.frame(st, actor, 90)['state'], 'behind')
+        actor['head'] = None
+        self.assertEqual(v.frame(st, actor, 90)['state'], 'unknown')
+        st['player']['eyes'] = None
+        self.assertEqual(v.frame(st, actor, 90)['state'], 'unknown')
+
+    def test_view_stages_and_offsets(self):
+        rows = [record(t) for t in (0, 2, 4, 6, 8, 10, 12, 18)]
+        for st in rows:
+            st['people'][0].update(at=[460, 250, 0], head=[460, 250, 70])
+            st['cut'] = int(st['seconds'] >= 6)
+        rows[4]['people'][0]['gameLook']['target'] = 'other'
+        rows[4]['people'][0]['inSight'] = True
+        rows[5]['people'][0]['role'], rows[5]['people'][1]['role'] = 'listener', 'speaker'
+        rows[-1]['player'].update(yaw=-90, turnedDeg=-180)
+        before = json.dumps(rows)
+        result = j.view.evaluate(rows, {})
+        self.assertEqual(json.dumps(rows), before)
+        self.assertEqual([s['first'] for s in result['stages']], [0, 3, 4, 5, 6, 7])
+        self.assertEqual(result['stages'][0]['repeat'], ['off_frame'])
+        self.assertEqual(result['stages'][3]['role'], 'listener')
+        self.assertEqual(result['frames'][-1]['unturned'], 'off_frame')
+        self.assertEqual(result['frames'][-1]['state'], 'behind')
+        self.assertEqual(result['sightComparison']['record_only'], 1)
+        self.assertEqual(result['sightComparison']['unrated'], 7)
+        self.assertGreater(result['scores']['left']['gained'], 0)
+        self.assertLess(result['scores']['left']['nearestM'], result['scores']['state']['nearestM'])
+        self.assertEqual(result['frames'][0]['alternatives']['left']['state'], 'framed')
+        with tempfile.TemporaryDirectory() as d:
+            page = j.view.render(Path(d)/'test.html', dict(result, source='</script>', conversation='example'))
+            self.assertNotIn('"</script>"', page.read_text(encoding='utf8'))
+
     def test_routing_and_incremental_cache(self):
         beats = j.extract([record(1), record(2), record(3, 2), record(4, 2)])
         for b in beats:

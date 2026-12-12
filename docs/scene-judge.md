@@ -234,6 +234,50 @@ Zero-budget replay hit the cache. Deliberately changing one beat in the
 synthetic test required only one new request. Next compare selected and
 skipped cases with independent labels before expanding the routing policy.
 
+## 2D and world-space evaluation
+
+Run the reference view locally using the scene arguments above. Pose tracks
+are optional. Without them, stage cues remain unverified. No predictor
+binary, headset, game session or API key is needed. Model flags are rejected.
+
+```powershell
+python -I tools/scene-judge.py @sceneArgs --view2d
+python -I tools/scene-judge.py @sceneArgs --view2d --horizontal-fov 110
+python -I tools/scene-judge.py @sceneArgs --view2d --sweep-since 2026-11-28
+```
+
+Open the private .view.html file printed for a single play. The slider
+and timeline move by recorded sample, with no interpolation. The stage
+menu follows entry, cut, speaker, listener and gaze-target changes. Gaps
+over three seconds and timing resets break continuity. A repeated risk
+requires two adjacent settled samples in the same stage. The sweep saves
+per-play counts and stage summaries in the routes JSON. Treat both HTML
+and JSON as private recordings. Use a fresh output folder for a new version.
+
+The reference is a level 16∶9 camera at recorded eye height with the
+recorded player yaw and a configurable horizontal field of view, default
+90 degrees. Compare the same frame with the player's turn subtracted if
+recorded. The map uses forward and right distances in metres. It plots
+heads, while nearest distance uses horizontal pawn origins. Head and upper
+torso boxes are 20 × 26 and 46 × 54 cm respectively. A nearer box covering
+the subject's projected head center indicates possible overlap. Geometry
+excludes hidden and prone actors, walls, props and missing heads.
+
+Score the speaker, or the listener on a player reply. Pair coverage also
+requires a uniquely identified non-player gaze target. Missing actors,
+unsettled samples and remote subjects cannot count as wins. Compare only
+the same eligible samples across the three views. Each alternative translates
+the entire observer path 40 cm along the opening lateral axis, retaining yaw
+and actor tracks. Compare gains, losses and proximity. This is a sensitivity
+test. It cannot establish a safe route, an intended camera or a gameplay fix.
+
+Use the discrepancy button to compare the recorded view with inSight.
+Both the current LE1 and sequel adapters use a 12 m limit, head orientation,
+a narrower view cone and a trace. The report checks range and cone under
+the level-camera assumption. Historical builds, pitch, actual tracking and
+scenery can differ. Clipped, near-plane, remote, missing and unsettled
+samples stay unrated. Agreement is a consistency check only.
+
 ## Offline spatial alternatives
 
 Build the mevr-scene-predict target. Use a private output directory and the
