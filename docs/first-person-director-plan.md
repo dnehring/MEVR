@@ -93,7 +93,9 @@ as well as the owner, so those rows stay separate. All branches count, including
 | ME3 | 599 | 21,622 | 0 | 0 | 0 |
 
 The last two columns exclude possible defaults. ME3 had no comparable explicit rows with
-an opening look. Investigate the actor mapping before drawing conclusions there. An opening
+an opening look. None of the 599 ME3 inputs supplied additional actors or owner aliases.
+ME1 supplied them in 54 and 39 scenes respectively, ME2 in 109 and 26. Trace the ME3
+stunt actor mapping from the scan to the ledger before judging those rows. An opening
 forecast does not establish the actor's gaze on a later line. No reachability or order is implied.
 
 For paired checks use ME1 `sta20_family_argue` actor 1 entries 0 and 5, and actor 0 entries 1

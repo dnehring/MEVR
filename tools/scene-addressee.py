@@ -57,8 +57,11 @@ def audit(root, output):
         predictions[p['id']] = p
     actions = [Counter(), Counter()]
     switching = missing = total = unresolved = 0
+    with_people = with_alias = 0
     for scene in read(root / 'scenes.jsonl'):
         total += 1
+        with_people += bool(scene['people'])
+        with_alias += 'also' in (scene.get('owner') or {})
         targets = defaultdict(set)
         prediction = predictions.get(scene['id'])
         missing += prediction is None
@@ -70,7 +73,8 @@ def audit(root, output):
             if output:
                 print(json.dumps(row), file=output)
         switching += any(len(t) > 1 for t in targets.values())
-    print(root.name, dict(scenes=total, missingPredictions=missing, unknownRoles=unresolved,
+    print(root.name, dict(scenes=total, scenesWithOtherActors=with_people, scenesWithOwnerAlias=with_alias,
+                          missingPredictions=missing, unknownRoles=unresolved,
                           scenesWithBothExplicitTargets=switching,
                           explicit=dict(actions[0]), possibleDefault=dict(actions[1])))
 
