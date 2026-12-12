@@ -18,10 +18,12 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.45em;bo
 <article><h3>MEVR world</h3><canvas width="540" height="410"></canvas><p></p></article>
 </section>
 <p>World XY in cm · Grid every metre · Dots trace the entry · Lines show pawn facing · The ring marks the speaker</p>
+<aside></aside>
+<h3>Cinema to world differences</h3>
 <table><thead><tr><th>Actor</th><th>Samples</th><th>Median pawn gap</th><th>Peak pawn gap</th><th>Median head gap</th></tr></thead><tbody></tbody></table>
 <h3>MEVR staging log</h3><div></div>
 <script>
-const [report,left,right]=/*DATA*/;
+const [report,left,right,forecast]=/*DATA*/;
 const get=q=>document.querySelector(q), select=get('select'), slider=get('input'), button=get('button');
 get('h1').textContent=report.game+' · '+report.scene;
 report.entries.forEach((e,i)=>select.add(new Option('E'+e.entry+' · '+(i+1),i)));
@@ -32,6 +34,17 @@ function entry(){
  spans=[left[i],right[i]];
  slider.max=Math.min(...spans.map(s=>s.at(-1).ms-s[0].ms));slider.value=0;
  const all=spans.flat().flatMap(f=>f.people);
+ if(forecast){
+  for(const keys of Object.values(forecast.detours))for(const [,x,y] of keys||[])all.push({at:[x,y]});
+  for(const spot of forecast.spots)if(spot.walk)all.push(spot);
+  const note=get('aside');
+  note.style.whiteSpace='pre-line';note.style.color='#c3b4ff';
+  note.textContent=['Predicted XY error against MEVR · median / peak',
+   ...Object.entries(forecast.checks[i].actors).map(([name,a])=>
+    name+' · straight '+a.motionCm+' / '+a.peakMotionCm+' cm'+(a.detourCm==null?' · detour unavailable':' · detour '+a.detourCm+' / '+a.peakDetourCm+' cm')),
+   ...(forecast.spots.some(a=>a.walk)?['Purple path and square show the forecast · Cross marks the requested destination']:[])
+  ].join('\n')
+ }
  const extent=k=>{let lo=Infinity,hi=-Infinity;for(const a of all){lo=Math.min(lo,a.at[k]);hi=Math.max(hi,a.at[k])}return [(lo+hi)/2,hi-lo]};
  const [x,w]=extent(0),[y,h]=extent(1);
  scale=Math.min(330/Math.max(w,300),310/Math.max(h,300));
@@ -57,6 +70,26 @@ function draw(){
   for(let y=205%(100*scale);y<410;y+=100*scale)ctx.fillRect(0,y,540,1);
   el.querySelector('p').textContent='Sample '+((f.ms-s[0].ms)/1000).toFixed(3)+' s · '+(f.held?'Held':'Unheld')+' · E'+f.entry;
   if(Math.abs(f.ms-t)>100){el.querySelector('p').textContent='No nearby sample';return}
+  if(i===1&&forecast){
+   ctx.strokeStyle='#c3b4ff';ctx.lineWidth=2;
+   for(const spot of forecast.spots.filter(a=>a.walk)){
+    const keys=forecast.detours[forecast.tags[spot.id]];
+    if(!keys)continue;
+    const [x,y]=xy(spot);
+    ctx.beginPath();ctx.moveTo(x-6,y-6);ctx.lineTo(x+6,y+6);ctx.moveTo(x+6,y-6);ctx.lineTo(x-6,y+6);ctx.stroke();
+    const points=keys.map(([time,...at])=>[time,...xy({at})]);
+    ctx.beginPath();ctx.setLineDash([4,4]);
+    for(const [,u,v] of points)ctx.lineTo(u,v);
+    ctx.stroke();ctx.setLineDash([]);
+    const elapsed=(f.ms-forecast.placementMs)/1000;
+    if(elapsed<0)continue;
+    const j=points.findIndex(p=>p[0]>elapsed);
+    const [ta,ax,ay]=points[j<0?points.length-1:j-1];
+    const [tb,bx,by]=points[j]||points.at(-1);
+    const t=tb===ta?0:(elapsed-ta)/(tb-ta);
+    ctx.strokeRect(ax+t*(bx-ax)-11,ay+t*(by-ay)-11,22,22)
+   }
+  }
   for(const a of f.people){
    const [x,y]=xy(a),angle=a.yaw*Math.PI/180;
    ctx.fillStyle=ctx.strokeStyle=a.tag==='player'?'#75e1ce':'#ffc486';

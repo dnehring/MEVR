@@ -420,6 +420,32 @@ def test_director(exe):
     check(formation.position(walk,0,100,100)==[0,0,3] and
           formation.position(walk,2,100,100)==[60,80,3] and
           formation.position(walk,20,100,100)==[240,320,3], 'delay, in-flight movement and stopping short')
+    straight = formation.path(walk,100,100)
+    check(formation.around_player(straight,[500,0,0],100,60)==straight, 'clear path unchanged')
+    curve = formation.around_player(straight,[120,160,0],100,60)
+    check(len(curve)>3 and curve[-1][0]>straight[-1][0] and curve[-1][1:]==straight[-1][1:] and
+          formation.along(curve,0.5)==walk['from'], 'player detour preserves delay and endpoint')
+    check(formation.around_player(straight,[240,320,0],100,60) is None, 'blocked endpoint stays unresolved')
+    group = [dict(id=i,tag=t,at=[x,0,0],yaw=0,hidden=False)
+             for i,(t,x) in enumerate([('player',0),('host',-200),('helper',300)])]
+    opening = dict(ms=0,entry=0,owner=1,people=group)
+    graph = dict(name='test',speakers=['helper'],entries=[dict(speaker=0,replies=[])],replies=[])
+    reference = dict(game='LE2',scenes=['test'],observation=dict(mode='cinema',frames=[opening]))
+    foot = dict(player=[0,0,0],eyes=[-30,0,90],playerAgeMs=25,ageMs=25,
+                squad=[dict(tag='helper',at=[60,0,0],party=True)])
+    inputs,tags,missing = formation.request(reference,foot,graph,0)
+    prediction = formation.predict(Path(exe),inputs)
+    check(not missing and tags[1]=='helper' and prediction['spots'][1]['lines']==1,
+          'formation uses graph lookahead and on-foot tags')
+    observed = dict(reference,observation=dict(mode='world',frames=[dict(opening,held=True)]))
+    scores,_ = formation.score(reference,observed,prediction,tags,0,45,85)
+    check(scores[0]['actors']['helper']['motionCm']==240, 'scoring cannot feed actor outcome into prediction')
+    for invalid in (dict(foot,ageMs=5001),dict(foot,eyes=None),dict(foot,squad=foot['squad']*2)):
+        try:
+            formation.request(reference,invalid,graph,0)
+            check(False,'invalid formation evidence accepted')
+        except ValueError:
+            pass
 
     def recording(mode, game='LE2'):
         world = mode == 'world'
@@ -441,6 +467,12 @@ def test_director(exe):
     annotated = recording('world').replace('director sample:', diagnostic+'director sample:')
     notes = observer.extract(annotated)['observation']['interventions']
     check(notes[1]['afterMs'] == 0 and notes[1]['beforeMs'] == 100, 'log events bounded by samples')
+    goal = "ai walk: Actor walks 1.23 m to (3, -4, 5) with the game's AI\n"
+    actual = observer.extract(recording('world').replace('director sample:',goal+'director sample:',1))
+    plan = dict(spots=[dict(at=[0,0,5],walk=True,restore='foot')])
+    check(formation.goal_check(plan,actual)['singleGoalXYCm']==5,'logged goal scored independently')
+    plan['spots'] *= 2
+    check(formation.goal_check(plan,actual)['singleGoalXYCm'] is None,'multiple walks remain unbound')
     for bad in (raw+raw, raw.replace('window','lost'), raw.replace('4 window','5 window'),
                 raw.replace('"source": false','"source": true'), raw.replace('"held": false','"held": true'),
                 raw.replace('"ms": 100','"ms": 0'), raw.replace('cinema','world'),

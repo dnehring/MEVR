@@ -518,3 +518,31 @@ captures. Keep observed goals out of prediction. Check why graph entry 6
 has no sampled onset before extending the calibrated route through entry 8.
 LE1 needs a recorder adapter. LE3 needs live validation. The ordinary
 scene suites, headset review and broader baseline coverage remain open.
+
+### Opening formation forecast, 2026-12-12
+
+[Formation replay](director-simulator.md) now uses pre-dialogue positions
+and the original staging reference. Three new protected LE2 world plays
+had matching fixture hashes within each scene, passed load receipts and
+zero restore differences. No runtime staging rules changed.
+
+* First attempt with only pawn coordinates predicted a destination about
+  91 cm off. StepCircle measures from the eyes while PutBackSquad checks
+  distances from the pawn. The observer now records both before staging.
+* A fresh introduction window gave the original 2.18 m requested walk
+  within 1 cm of the logged goal. Jacob was restored and Wilson stayed
+  at the director's mark. At entry 2 the restoration-only median XY error
+  for Jacob was 138.54 cm. The motion estimate reduced it to 5.83 cm.
+  Entry 1 still peaked at 47.89 cm straight or 34.28 cm with the optional
+  player detour. The latter was explored after inspecting this walk.
+* The briefing control through exit had no squadmates in the runtime
+  log, no predicted squad walk and no logged walk. Shepard and Miranda
+  matched at rounded XY precision in all four scored entries.
+
+The two-second placement, 45 cm/s speed, 85 cm stopping distance and
+68 cm combined clearance are hypotheses informed by prior movement,
+not estimates of universal engine constants. The forecast assumes
+known input staging and estimates only the held segment. Next hold
+these parameters fixed across different approaches, include a second
+moving group, and measure whether the detour helps on unseen paths.
+Keep the failed pawn-origin forecast for comparison.

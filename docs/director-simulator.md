@@ -52,6 +52,46 @@ on a shared scale. Scrub within an entry to compare the same elapsed time.
 Older v2 trails stay in a separate legacy group. The observer log reader
 supports all three games. The live recorder currently covers the sequels.
 
+## Predict the first formation
+
+Use fresh world captures with the on-foot snapshot and a separate cinema
+recording of the same route. Extract both as above. The predictor uses
+the last on-foot pawn, view and roster, one original cinema frame and
+the exported conversation graph. Only scoring reads the world frames
+and AI commands. No network, LLM or saved per-scene destinations.
+
+```powershell
+python -I tools/scene_formation.py --cinema cinema.json --world world.json --poses $poses --placement-ms 2000 --speed-cm-s 45 --stop-cm 85 --clearance-cm 68 --out forecast.json
+python -I tools/scene_observer.py $cinemaLog --world $worldLog --formation forecast.json --out comparison.json --view comparison.html
+```
+
+The new overlay checks both recording digests. Purple shows the predicted
+path and position. The cross is the predicted goal. The log below the
+viewer shows the actual command when available. Goal distance is only
+reported for a single predicted walk and a single logged command. Multiple
+commands need actor binding. An empty roster can mean no active companions
+or missing data. Check the live squad log. Missing or hidden cast members
+are excluded and unmatched squad tags are reported.
+
+The native predictor applies the sequel restoration gates, counts lines
+ahead and invokes the existing formation and circle decisions. Restoration
+uses distance to Shepard. Formation uses the on-foot view projected to
+standing height as an estimate of the held eyes. The first conversation's
+squad delay includes the one-second gathering wait. The model assumes a
+visible, mobile cast on level ground without scripted movement or a cut
+under a dip. It does not predict late joins, updated headset position,
+navigation mesh, other obstacles, retries or regathering.
+
+The example uses a fixed two-second opening hypothesis for both scenes.
+Choose a time inside the first cinema entry. Speed and stopping distance
+are explicit experimental inputs. The optional curved path takes the
+shorter tangent route around a stationary player, using two nominal 34 cm
+pawn radii here. A blocked endpoint gives no curved estimate. All path
+keys are seconds from placement followed by XYZ in cm. Scores cover
+visible, held samples after the selected time. Compare the restoration-only,
+instant goal, straight and curved errors separately. A small settled
+error can hide a poor route.
+
 ## Scope
 
 The first implementation runs selected LE1, LE2 and LE3 dialogue routes

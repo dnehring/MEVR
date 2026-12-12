@@ -21,6 +21,13 @@ def interventions(text, frames):
             break
         elif 'director sample: ' in line:
             index += 1
+        elif active and 'ai walk: ' in line:
+            goal = re.search(r" walks [\d.]+ m to \((-?\d+), (-?\d+), (-?\d+)\) with the game's AI", line)
+            if goal:
+                rows.append(dict(kind='walk goal',detail=line.split('ai walk: ',1)[1],
+                                 at=list(map(int,goal.groups())),
+                                 afterMs=frames[index]['ms'] if index >= 0 else None,
+                                 beforeMs=frames[index+1]['ms'] if index+1 < len(frames) else None))
         elif active and 'conversation world: ' in line:
             detail = line.split('conversation world: ', 1)[1]
             match = re.match(r'(squad|circle|stage once|re-stage): |conversation \d+: (opening) ', detail)
@@ -73,12 +80,13 @@ def extract(text):
     notes = interventions(text, frames)
     if mode == 'cinema' and notes:
         raise ValueError('World staging diagnostics in cinema window')
+    identity = [records, foot] if foot else records
     return dict(kind='mevr-scene-trail', version=2, game=game, ended=1,
                 scenes=[dict(scene=1, conversation=name)], lines=lines, people=list(people.values()),
                 columns='t x y z yaw pelvisX pelvisY pelvisZ headX headY headZ entry'.split(),
                 observation=dict(mode=mode, end=reason, frames=frames, interventions=notes, foot=foot[0] if foot else None,
                                  maxGapMs=max(b['ms']-a['ms'] for a,b in zip(frames,frames[1:])),
-                                 digest=hashlib.sha256(json.dumps(records).encode()).hexdigest()))
+                                 digest=hashlib.sha256(json.dumps(identity).encode()).hexdigest()))
 
 
 def windows(trail):
@@ -155,17 +163,23 @@ if __name__ == '__main__':
     parser.add_argument('log', type=Path)
     parser.add_argument('--world', type=Path, help='compare this world log against the first cinema log')
     parser.add_argument('--view', type=Path, help='write a private side-by-side HTML review with --world')
+    parser.add_argument('--formation', type=Path, help='overlay a matching scene_formation.py forecast')
     parser.add_argument('--out', required=True, type=Path)
     args = parser.parse_args()
     result = extract(args.log.read_text(encoding='utf-8-sig', errors='replace'))
     if args.view and not args.world:
         parser.error('--view needs --world')
+    if args.formation and not args.view:
+        parser.error('--formation needs --view')
     if args.world:
         left = result
         right = extract(args.world.read_text(encoding='utf-8-sig', errors='replace'))
         result = pair(left, right)
         if args.view:
-            data = json.dumps([result, windows(left), windows(right)], allow_nan=False).replace('<', r'\u003c')
+            forecast = json.loads(args.formation.read_bytes()) if args.formation else None
+            if forecast and [forecast[k] for k in ('cinema','world')] != [s['digest'] for s in result['sources']]:
+                parser.error('Forecast belongs to different recordings')
+            data = json.dumps([result, windows(left), windows(right), forecast], allow_nan=False).replace('<', r'\u003c')
             template = Path(__file__).with_name('scene_observer.html').read_text(encoding='utf8')
             with args.view.open('x', encoding='utf8') as view:
                 view.write(template.replace('/*DATA*/', data))
