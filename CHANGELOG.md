@@ -7,6 +7,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+## 0.5.3 (2026-12-11)
+
+- **Corrected Enhanced Squadmates downloads for Mass Effect 1 and 2.** Setup now downloads packs that apply to verified
+  stock game files. The corrected packs preserve the reviewed appearance. Use **Download again** if Setup has an older
+  pack cached.
 - **Optional downloads are pinned to your release.** MEVR Setup (and the copy in the game's ASI folder) now downloads DLSS,
   Enhanced squadmates and the voice model only as the exact files your MEVR release names, checked against their size and
   SHA-256, without asking GitHub which files are newest. The install record lists which add-on files are installed.
