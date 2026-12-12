@@ -128,9 +128,9 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     stage once and the stay rule, so he stands 1.5 m from Miranda at his opening mark rather than on the door's node. **Open:
     `pose-jump` on Wilson at 9.4-10.4 s** (2 of 2 plays since 56b1c7de, not in the baseline): 5 pose jumps of 9-14 cm (head),
     none of place or facing, while his body stays at its mark, his head goes down to the floor, and he is out of the player's
-    sight (`inSight` false). It is likely his fall at Miranda's shot (in the old staging he fell mid-walk), but no frame pair or
-    animation name shows it yet: a snapshot pair at the shot settles whether it is the game's hit reaction (then into the
-    baseline) or a snap of ours.
+    sight (`inSight` false). On 2026-12-12 the fastest pelvis descent in three plays overlapped the authored transition,
+    with zero pawn drift. See [motion evidence](../../../research/dialogue-motion-evidence.md). Keep the warning until
+    contiguous frames and higher-rate head samples establish whether a separate snap remains during the fall.
 12. **Faces after the owed-look rule (2026-12-04).** `face-off-you` was the commonest finding in the ledger (ME1 11 scenes, ME2
     and ME3 7 each). Re-judged with only the looks owed to the player (`cw::LookOwedToPlayer`, `cw::AddressesAnother`) and 5 s of
     gaze aversion, the records since 2026-12-03 keep five: (a) `nor10_oculon_approach` BioPawn_2 never turned toward the player
@@ -156,7 +156,7 @@ The second block's work and the owner's reports since, as one list (research/121
 | A save before the debriefing | Slot 998 stalled at load. The [on-foot trigger](../../../research/normandy-debrief-height.md#on-foot-setup) in slot 999 verified mode 0 and the write on 2026-12-12. Mode 6 fell back to cinema after six seconds. No dialogue. | Trace stream dependencies and the start event offline before retrying. Require first-person opening, advancing lines and return to gameplay. |
 | Attention to the player | [Shared policy](../../../research/normandy-debrief-height.md#attention-across-scenes) checked offline across three games. | Verify a mobile speaker, a held pose across a turn, an authored look at another actor and a bystander crossing the glance boundaries in game. |
 | Miranda and Jacob under the floor in the debriefing (owner, 2026-12-10) | [Offline review](../../../research/normandy-debrief-height.md), 2026-12-12. The 1.90 m was camera to pawn. Root lock corrects horizontal motion. The retained bone samples are in component space and begin after all four placements per person. Cause open. | Capture the first 40 s with world feet against local floor, pawn and camera separately, and stereo images across the first failure. |
-| The director's placement kept (`56b1c7de`, lent squadmates, Wilson) | checked in 2 plays; not confirmed by the owner; Wilson's later re-staging onto the door's node is still dropped (he stands 1.5 m from Miranda); his pose-jump at the shot unexplained (item 11) | the owner's headset; a snapshot pair at the shot |
+| The director's placement kept (`56b1c7de`, lent squadmates, Wilson) | checked in 2 plays, awaiting owner confirmation. Wilson stays 1.5 m from Miranda. The authored fall matches the timing of the descent, with a head warning still open (item 11) | the owner's headset and contiguous head motion through the fall |
 | Far squadmates walk in while talking (`5b7dd64b`, `925d7867`, off) | its A/B was stopped by the owner before it ran (Jacob's intro, Miranda's meeting, Tali's intro; off, on, range 3): `tools\scene-ab.ps1 -Plan tools\scene-ab-plans\talkwalk.json` runs it in one stretch | the A/B, then the headset line (notes/headset-checklist.md, 2026-12-06) |
 | The hide hold (`febd68c7`, key off) | built, never reached in a run; for a person the script hides in the player's sight (`omghub_greeter_c` 1 of 1, `procer_vixen_shuttle` 1 of 17, `profre_tali_intro` 2 of 74) | one run of those scenes with the key on: no `vanished-in-view` |
 | Veetor at Freedom's Progress (`7e5929da`, `98aefbd6`, `8c56b8fe`, `d9e9120c`) | walk-in refused past the guarded trigger, walls hide people, the footage a screen in the room, the legs walk; the footage moment was not reached in the check | the owner's headset; report 2026-12-06-003901-LE2's hand and body jitter while walking is not investigated |

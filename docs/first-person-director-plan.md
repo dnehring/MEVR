@@ -420,3 +420,19 @@ both failures. Keep these open for runtime investigation.
 The [scene preflight](scene-reach-preflight.md) now separates interactions
 and their fallback branches. One further protected briefing attempt verified
 the corrected interaction but produced no new recording.
+
+### Controlled briefing and motion checks, 2026-12-12
+
+Two [temporary story states](scene-reach-preflight.md) then opened the
+briefing through A. The first contributed 36 samples and the second 10.
+Miranda was framed in 42, remote in three and off frame in one. Across
+13 beats the local judge passed six and requested more evidence for seven.
+Both placements were preserved. No model calls were made.
+
+The 270-conversation search now has Miranda speaking evidence for 17
+distinct entries across four ME2 conversations, up from ten across three.
+Seven of the briefing's 24 target entries are covered. The wider comparison
+contains 1,104 plays across 77 conversations and 16,424 samples. All 1,102
+previous comparison records reproduced unchanged. The three separate
+[motion probes](../research/dialogue-motion-evidence.md) stay outside
+that comparison. No ME3 speaking coverage is inferred from ME2.

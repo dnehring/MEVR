@@ -53,6 +53,8 @@
 # not-streamed | approach-blocked | no-route | refused | load-failed; `python -I tools/scene-reach.py tally --game <game>` counts them
 # per kind), each run's folder conversation-walk-reach-<time> in the stretch's session folder (reach.json, walk.txt, steer.txt,
 # findings.txt). What each arrival streamed: <game>\reach\arrivals-seen.json there (used by later routes).
+# -FixtureRecipe <file>  prepare a new LE2 test slot from a hash-bound le2-save.py recipe.
+# One direct fixture and one play only. A populated slot is never overwritten in this mode.
 param(
     [string]$Holder = '',
     [ValidateSet('LE2', 'LE3')][string]$Game = 'LE2',
@@ -73,6 +75,7 @@ param(
     [double]$LineSeconds = 5,
     [double]$ApproachM = 0,
     [string]$RunId = '',
+    [string]$FixtureRecipe = '',
     [switch]$EyeBurst,
     [string[]]$Setup = @(),
     [switch]$Spawn
@@ -84,6 +87,9 @@ $runner = Join-Path $tools 'le2-halcyon-run'
 . (Join-Path $runner 'lock-budget.ps1')
 . (Join-Path $tools 'common.ps1')   # Invoke-FileRetry
 $Scene =@($Scene | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($FixtureRecipe -and ($Game -ne 'LE2' -or $Learn -or $Scene.Count -ne 1 -or $Plays -ne 1)) {
+    throw '-FixtureRecipe needs a single LE2 fixture route and one play'
+}
 $Open = @($Open | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($Scene.Count -eq 0 -and -not $Learn) { throw '-Scene <key or conversation name> (python -I tools/scene-reach.py sample --game <game> lists candidates), or -Learn' }
 if (-not $BuildDir) { $BuildDir = Join-Path $top 'build-trilogy' }
@@ -112,11 +118,34 @@ function Get-Route([string]$name, [string[]]$live = @()) {
 
 # The save an arrival loads: its own (loaded only), or its fixture written into the run's slot 990-999.
 function Arrival-Save($a) {
+    if ($FixtureRecipe -and ($a.save -or !$a.fixture -or $null -ne $a.fixture.state)) {
+        throw '-FixtureRecipe requires a direct fixture without a state conversion'
+    }
     if ($a.save) { return $a.save }
     $f = $a.fixture
     if (-not $f -or $f.slot -lt 990 -or $f.slot -gt 999) { throw "arrival $($a.id): a fixture needs a slot 990-999 (the run's own)" }
     $name = 'Save_0{0}.pcsav' -f $f.slot
     $target = Join-Path (Join-Path $saves $f.career) $name
+    if ($FixtureRecipe) {
+        $from = [Environment]::ExpandEnvironmentVariables($f.from)
+        $script:RecipeHash = (Get-FileHash -LiteralPath $FixtureRecipe -ErrorAction Stop).Hash
+        if (Test-Path -LiteralPath $target) { throw 'Fixture slot occupied' }
+        Write-Host "fixture recipe SHA256 $script:RecipeHash"
+        if (!$Plan) {
+            . (Join-Path $runner 'session-common.ps1')
+            $session = Read-RunSession $Holder 'LE2' $false
+            $receipt = Join-Path $session.session ("fixture-{0}.json" -f [guid]::NewGuid())
+            & python -I (Join-Path $tools 'le2-save.py') prepare $from $target --recipe $FixtureRecipe --receipt $receipt | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw 'Fixture preparation failed' }
+            $proof = Get-Content -Raw -LiteralPath $receipt -ErrorAction Stop | ConvertFrom-Json
+            if ($proof.recipe_sha256 -ne $script:RecipeHash) { throw 'Recipe changed during preparation' }
+            if ($proof.output_sha256 -ne (Get-FileHash -LiteralPath $target -ErrorAction Stop).Hash) {
+                throw 'Prepared fixture differs from receipt'
+            }
+            Write-Host "Private fixture receipt: $receipt"
+        }
+        return (Join-Path $f.career $name)
+    }
     if ($Plan) { return (Join-Path $f.career $name) }
     if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target }   # an earlier scene's (the run's own slot)
     $from = [Environment]::ExpandEnvironmentVariables($f.from)
@@ -385,6 +414,7 @@ function Write-Result($r, [hashtable]$extra) {
         arrival = $(if ($r.arrival) { $r.arrival.id } else { $null }); when = (Get-Date -Format 's') }
     if ($script:PlayIndex -gt 0) { $line.play = $script:PlayIndex }
     if ($RunId) { $line.run = $RunId }
+    if ($script:RecipeHash) { $line.fixtureRecipeSha256 = $script:RecipeHash }
     if ($script:PlayFrom) { $line.since = $script:PlayFrom }
     if ($r.start) { $line.plannedStart = "$($r.package).$($r.start)" }
     if ($script:Streamed) { $line.streamed = $true }   # its level streamed in by the runner (Stream-In), not by the player's walk
@@ -434,7 +464,7 @@ function Play-Route($r) {
     }
     $startText = ($starts -join ' || ')
     if ($Plan) {
-        if ($r.prerequisites) {
+        if ($r.prerequisites -and !($NoFallback -and $r.method -in @('use','touch'))) {
             $p = $r.prerequisites
             $steps = @($p.steps | ForEach-Object {
                 $index = if ($null -ne $_.storyBool) { "[story bool $($_.storyBool)]" }
@@ -626,6 +656,7 @@ try {
                 $why = "$($_.Exception.Message) at $(($_.InvocationInfo.PositionMessage -replace '\s+', ' ').Trim())"
                 Write-Host "scene $name not played: $why"
                 Write-Host $_.ScriptStackTrace
+                if ($Plan -and $FixtureRecipe) { throw }
                 if (-not $Plan) { Write-Result $r @{ outcome = 'not-started'; detail = "runner: $why" } }
             }
             if ($Plan) { break }

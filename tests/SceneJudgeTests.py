@@ -11,6 +11,7 @@ spec = importlib.util.spec_from_file_location('judge', Path(__file__).resolve().
 j = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(j)
 import scene_corpus as corpus
+import scene_motion as motion
 
 
 def record(t, entry=1):
@@ -21,6 +22,53 @@ def record(t, entry=1):
 
 
 class SceneJudgeTests(unittest.TestCase):
+    def test_motion_uses_exact_scene_and_line_clock(self):
+        actor = dict(scene=2, name='Actor', tag='npc',
+                     rows=[[t, 3, 4, 5, z, z+30, 7, 0] for t, z in [(-1, 80), (-.9, 70), (-.8, 60)]])
+        event = dict(scene=2, who='Actor', what='pose-jump', entry=7, t=-.9, detail='head 10 cm')
+        trail = dict(columns=['t','x','y','z','pelvisZ','headZ','entry','cut'], poseBlend=True,
+                     people=[dict(actor, scene=1), actor], lines=[dict(scene=2, t=-1, entry=7)],
+                     events=[event, dict(event, scene=1), dict(event, t=-1.2)])
+
+        def evaluate():
+            return motion.compare(trail, 2, 7, 'NPC', [(0, 80), (.2, 60)])
+
+        result = evaluate()
+        self.assertEqual(result['pelvisMaeCm'], 0)
+        self.assertEqual(result['fastestPelvis']['cmPerS'], -100)
+        self.assertEqual(motion.fastest_vertical([(0, 0), (.2, 5), (.3, 1)])['cmPerS'], -40)
+        self.assertEqual([e['t'] for e in result['jumps']], [.1])
+        actor['rows'][1][-1] = 1
+        with self.assertRaises(ValueError):
+            evaluate()
+        actor['rows'][1][-1] = 0
+        trail['people'].append(dict(actor, name='Double'))
+        with self.assertRaises(ValueError):
+            evaluate()
+
+    def test_motion_clip_rejects_ambiguous_and_retimed_tracks(self):
+        key = dict(t=0, transSet='Set', trans='Move', weight=1, rate=1)
+        anim = dict(kind='anim', game='LE2', set='Set', seq='Move', rotationOnly=False,
+                    rateScale=1, fps=30, frames=5, step=3, pelvis=[0,0,90,0,0,65,0,0,50])
+        rows = [dict(kind='conversation', game='LE2', name='scene', entries=[dict(exportId=1)]),
+                dict(kind='line', game='LE2', conversation='scene', node=1,
+                     gestures=[dict(actor='NPC', keys=[key])]), anim]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'poses'
+
+            def match():
+                path.write_text(''.join(json.dumps(row)+'\n' for row in rows))
+                return motion.transition(path, 'LE2', 'scene', 0, 'npc')
+
+            self.assertEqual(match()['curve'][-1], (4/30, 50))
+            key['rate'] = 2
+            with self.assertRaises(ValueError):
+                match()
+            key['rate'] = 1
+            rows.append(anim)
+            with self.assertRaises(ValueError):
+                match()
+
     def test_continuity_requires_same_actor_entry_and_distinct_plays(self):
         a, b, c = record(1, 0), record(2, 1), record(3, 1)
         for st in (a, b, c):

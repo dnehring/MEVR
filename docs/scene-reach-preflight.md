@@ -66,8 +66,7 @@ The verified ME2 state-120 fixture targeted Miranda at 1.4 m. The normal
 interaction and both scripted attempts on the NPC chat branch produced no
 conversation or stance samples. The log confirmed activation of the local
 boolean comparison and the conversation start. This establishes routing
-only. Next inspect the local boolean's source and the conversation entry
-conditions against a naturally progressed arrival. The door's plot checks
+only. The controlled tests below isolate two entry conditions. The door's plot checks
 do not establish that the NPC chat is available. The other briefing still
 needs its own runtime check. The protected session restored with zero
 differences.
@@ -109,11 +108,30 @@ The nearest-event scan alone misses that alternate incoming edge.
 | Set | Set | 0 | 4 |
 
 All four combinations were checked offline against the plain scan and
-the starting list independently inspected with the hands census. The
-unverified fixture may have reached an ambient entry. No observed flag
-values establish this. Next use a naturally progressed arrival after the
-Illusive Man call and before the Miranda follow-up. Verify 2247 set and
-2249 clear, then use A with `-NoFallback` and check for entry 13, the owner,
-and actual first-person samples. A direct fallback to the false branch
-would conflict with this setup. The integer plot command does not apply
-to story booleans.
+the starting list independently inspected with the hands census. The base
+fixture has both flags clear. Its lack of a recording cannot prove entry 20.
+
+### Controlled checks with the normal interaction
+
+For one direct LE2 fixture and one play, pass a private `le2-save.py prepare`
+recipe to the protected runner. Use the base file's SHA256 as
+`expected_input_sha256`, require both booleans false in `expect`, and
+set `plot.booleans.2247` true in `set`. For the second run also set
+`plot.booleans.2249` true. Keep the source and both receipts private.
+
+```powershell
+powershell -NoProfile -File tools/scene-reach.ps1 -Game LE2 -Scene procer_vixen_briefing_d -NoFallback -FixtureRecipe $recipe -Plan
+```
+
+Planning checks the route, recipe file hash and vacant slot. Only run
+without `-Plan` inside a protected LE2 session with its `-Holder`. Preparation
+validates the recipe and writes a fresh temporary save. The reach result
+records the recipe hash. Use a separate restored session for each scenario.
+
+On 2026-12-12 both reached Miranda by walking and pressing A. Both played
+in first person. With only 2247 set the recording opened at entry 13
+with four cards (12–15). With both set it opened at entry 0 with **only
+reply 11** on the wheel despite four graph links. Count available choices
+from the live wheel. The two opening predictions held. A naturally
+progressed save is still needed to check the full story state and which
+additional conditions control those choices.

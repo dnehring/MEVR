@@ -31,6 +31,8 @@
 #                          play as authored (a line's matinee, Shepard's walk in it).
 # -Skip                    with -Replies, a line without a wheel is skipped too (`mevr convo exit skip`; ME3's SkipNode).
 # -Pitch, -Yaw             the replayed head pitched (negative: down) or turned right that far for the whole run.
+# -AfterStartYaw           replace the replayed yaw after the start input, so gaze can select an interaction
+#                          before watching a different actor. Absolute replay angle, positive to the right.
 # -Before 'line', ...      console lines run before the start (`god`, `mevr setloc ...`, a broken run's switch such as `mevr convo
 #                          circle ownerwalks on`); `sleep:<s>` waits that long. -Finally lines run at the end (the switch off).
 # -During 'line', ...      console lines run once the scene is under way, at the first snapshot (-Every seconds after the
@@ -66,7 +68,8 @@ param(
     [double]$Yaw = 0.0,
     [string[]]$During = @(),
     [double]$StandEye = 0.0,
-    [double]$LineSeconds = 0
+    [double]$LineSeconds = 0,
+    [ValidateRange(-180,180)][double]$AfterStartYaw
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\common.ps1"
@@ -130,6 +133,12 @@ try {
         Steer-Note ('activate: ' + (Steer-Ask "mevr activate 0 $StartInput").Trim())
     } else {
         throw "-Start: a or fire:<Class>:<text>"
+    }
+    if ($PSBoundParameters.ContainsKey('AfterStartYaw')) {
+        Start-Sleep -Milliseconds 1100
+        $script:SteerYaw = $AfterStartYaw
+        Steer-Hold
+        Steer-Note "after start: replay yaw $AfterStartYaw degrees"
     }
     $deadline = (Get-Date).AddSeconds($Seconds)
     $n = 0
