@@ -27,7 +27,6 @@ and a positive per-invocation budget for any cache miss.
 
 ```powershell
 python -I tools/scene-judge.py --out $out --model gpt-6-luna --model gpt-6.1-terra --budget-usd 0.04
-python -I tools/scene-judge.py --out $out --cascade --scene procer_vixen_intro_d_dlg --budget-usd 0.04
 ```
 
 Model inputs contain numeric IDs, NPC role, time, relative position in metres,
@@ -70,9 +69,8 @@ are validated. The timeline joins votes by original beat, with seconds from
 the recording. Read `protect` as leave the other focus alone, `aligned` as
 compatible with player contact and `diverted` as a possible sustained mismatch.
 Review unresolved cases, conflicting votes and unsupported citations.
-Cascade uses Luna first and consults Terra on suspected diversions and
-disagreements. Joint unknowns stay unresolved. Terra sees only selected beats,
-so compare against both explicit models before relying on cascade.
+Use [selective routing](#selective-routing) for ongoing review. Explicit
+`--model` benchmarks intentionally bypass it and evaluate all beats.
 
 ## Pilot evidence
 
@@ -145,3 +143,91 @@ between aligned and unknown. The remaining 43 recorded labels agreed across
 both high runs. This comparison measures repeatability, not human-rated quality.
 Keep the high-effort option for review. A fitted classifier would need independent
 labels, with scene families held out for validation.
+
+## Selective routing
+
+The December 12 routing update supersedes the original pilot cascade. Start
+with the local pass. Use the private pose census for the scene's package family
+and the same game's plain scan directory. The scanner reads installed packages
+offline. Use a new output filename for each scan. The example assumes a built
+scanner, ME2 BioGame path and private output folder.
+
+```powershell
+$scans = Join-Path $env:LOCALAPPDATA 'MEVR/scene-data/LE2/scan'
+$poses = Join-Path $out 'ProCer.jsonl'
+& $scanner $bioGame $poses --pose-census --game LE2 --only ProCer --threads 4
+$sceneArgs = @('--scene','procer_vixen_intro_d_dlg','--poses',$poses,'--scans',$scans,'--out',$out)
+python -I tools/scene-judge.py @sceneArgs
+python -I tools/scene-judge.py @sceneArgs --sweep-since 2026-11-28
+```
+
+The first report shows one play. The sweep is always offline and counts each
+play independently. Read the plan before spending. To consult only on the
+selected play's eligible beats, run the following with a positive budget.
+
+```powershell
+python -I tools/scene-judge.py @sceneArgs --cascade --effort high --budget-usd 0.007
+```
+
+* Local passes, protected targets and clear findings stay local. Incomplete
+  observations go to collection. A role mismatch requires checking the join.
+* A focus conflict with repeated usable samples and authored cues in a
+  matched entry can consult Luna. An inferred reply cannot trigger a call.
+  Optional `--qa-percent N` adds a stable sample of eligible passes and
+  protected beats. Its default is zero. Terra requires `--escalate` and
+  an unknown Luna judgment on a conflict. The models never change the tree.
+* One selected beat per request. The cache hashes the model, reasoning level,
+  prompt, schema and normalized evidence. Actor IDs are local to the beat
+  and the time origin is zero. Only fixed cue categories join the anonymized
+  measurements. Private animation names, cameras, stage coordinates and
+  graph identifiers remain local. Exact repeats reuse the response. No
+  similarity-based reuse. A zero budget rejects an uncached request.
+
+## Director tracks and validation
+
+The local director snapshot joins the full conversation name and entry's
+export ID to one line matinee. A named camera switch resolves against the
+stage nodes only when a unique geometry is available. The two nearest nodes
+to its horizontal axis are candidates. Neither vertical framing, field of
+view, camera interpolation nor actual visibility is established. Director
+cuts without a simultaneous named switch keep their camera unknown.
+
+Line time and recording time remain separate. A reply retains the preceding
+entry index. Infer its track only if a unique direct graph edge reaches the
+next observed NPC entry within three seconds. Skips can invalidate this
+inference. Do not substitute the preceding entry's animation.
+
+The classifier uses paired animation tags, stage placements, facing keys,
+shot changes and interaction roles. Staged motion requires a later placement
+and a clip with at least 30 cm of horizontal pelvis excursion for the same
+track actor. This whole-clip measurement is a cue, not observed world travel.
+Disabled tracks and invalid or zero-weight gesture keys are ignored.
+No scene ID selects a policy. Demonstrations, emotional reactions and reveals
+require more evidence than a camera cut or gesture alone.
+
+Three package filters (ME2 ProCer and TwrHub, ME3 ProEar) covered 118
+conversation records, 2,730 line records and 989 animations without package
+failures. Across the four test conversations, 310 of 315 enabled entry
+camera keys resolved to stage coordinates. Their 236 matched entry tracks
+carried 617 animation keys. Latest recorded plays gave the following.
+
+| Scene | Beats | Entry | Inferred reply | Unresolved | Example classification |
+|---|---:|---:|---:|---:|---|
+| Miranda introduction | 15 | 12 | 3 | 0 | 5 staged exchanges, 1 staged motion |
+| Wilson introduction | 5 | 4 | 1 | 0 | 1 third-party exchange |
+| Tower contact | 10 | 7 | 3 | 0 | 4 staged motion |
+| Opening elevator | 16 | 10 | 4 | 2 | 3 paired actions |
+
+No consultation was selected on those four plays. Across all 120 recorded
+plays since November 28, including repeated tests and possible canaries,
+1,420 beats yielded 656 needing evidence, 522 preserved, 239 local passes,
+two local findings and one consultation. Miranda accounted for 105 plays.
+This measures workload. It does not measure recall or confirm scene quality.
+
+At 27.5 s in the December 6 08:30 Miranda recording, the target stayed
+on the player while the other-facing flag cleared. Luna high returned
+aligned across samples 0–2. The tree retained unknown. The single request
+used 450 input and 81 output tokens, about $0.000097 at the pilot estimate.
+Zero-budget replay hit the cache. Deliberately changing one beat in the
+synthetic test required only one new request. Next compare selected and
+skipped cases with independent labels before expanding the routing policy.

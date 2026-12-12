@@ -20,6 +20,74 @@ def record(t, entry=1):
 
 
 class SceneJudgeTests(unittest.TestCase):
+    def test_routing_and_incremental_cache(self):
+        beats = j.extract([record(1), record(2), record(3, 2), record(4, 2)])
+        for b in beats:
+            b['samples'][0][6] = True
+        lines = {i: dict(export=100+i, speaker=-1, listener=-2, cues=['performance'])
+                 for i in [1, 2]}
+        plan = j.plan_routes(beats, [1, 2], lines)
+        self.assertEqual([r['route'] for r in plan], ['consult', 'consult'])
+        fake = dict(rows=[dict(id=0, first=0, last=1, label='aligned', reason='face_tracks')],
+                    input=500, output=120, model='gpt-6-luna')
+        with tempfile.TemporaryDirectory() as d, patch.object(j, 'request', return_value=fake) as send:
+            def run():
+                for b, intent in zip(beats, plan):
+                    j.evaluate([j.isolated(b, intent)], 'gpt-6-luna', Path(d), .01)
+            run()
+            self.assertEqual(send.call_count, 1)  # same evidence at different times
+            beats[0]['samples'][0][4] += 1
+            run()
+            run()
+            self.assertEqual(send.call_count, 2)
+            self.assertNotIn(b'private', send.call_args.args[0])
+        self.assertEqual(j.plan_routes(beats, [1, 2], {})[0]['route'], 'collect')
+        beats[0]['samples'][1][4] = None
+        self.assertEqual(j.plan_routes(beats, [1, 2], lines)[0]['route'], 'collect')
+
+    def test_reply_resolution_needs_unique_edge(self):
+        b = dict(actor=1, peer=0, role='listener')
+        d = j.director
+        reply = dict(index=2, export=9, next=[3], track=dict(cues=['performance']))
+        line = dict(replies=[reply], cues=['shot_change'])
+        self.assertEqual(d.classify(b, 0, {0: line})['match'], 'reply_unidentified')
+        self.assertEqual(d.classify(b, 0, {0: line}, 3)['cues'], ['performance'])
+        line['replies'].append(dict(reply, index=4))
+        self.assertEqual(d.classify(b, 0, {0: line}, 3)['match'], 'reply_unidentified')
+
+    def test_tracks_and_stage(self):
+        d = j.director
+        def track(actor):
+            return dict(actor=actor, keys=[dict(t=1, gesture='Move', gestureSet='Actors')])
+        line = dict(length=3, cuts=[0, 1], cameras=[dict(cam='CAM', t=0), dict(t=2, disabled=True)],
+                    gestures=[track('A'), dict(track('B'), disabled=True)],
+                    facings=[dict(actor='B', keys=[dict(t=1, node='Node2')])])
+        stage = dict(cam=dict(at=[0, 0, 0], yaw=90), node2=dict(at=[0, 50, 0]))
+        r = d.describe(line, stage, {('actors', 'move'): 55})
+        self.assertEqual(len(r['shots']), 2)
+        self.assertEqual(r['cameras'][0]['nearestAxis'], [(0, 'node2')])
+        self.assertNotIn('travel_with_placement', r['cues'])
+        line['facings'][0]['actor'] = 'A'
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)/'tracks.jsonl'
+            items = [dict(links='x'*80, kind='anim', set='Actors', seq='Move', pelvis=[0, 0, 0, 55, 0, 0]),
+                     dict(kind='conversation', name='Example', entries=[dict(exportId=7)]),
+                     dict(line, kind='line', conversation='Example', node=7)]
+            src.write_text(''.join(json.dumps(i)+'\n' for i in items))
+            info = d.authored('BioConversation Example', [src], [])
+            self.assertIn('travel_with_placement', info[0]['cues'])
+            self.assertNotIn('at', info[0]['cameras'][0])
+
+    def test_local_findings_and_sampling(self):
+        beats, labels = j.controls()
+        line = dict(speaker=-1, listener=-2, export=10, cues=['performance'])
+        plan = j.plan_routes(beats, [1]*len(beats), {1: line})
+        self.assertFalse(any(r['route'] in ('sample', 'consult') for r in plan))
+        self.assertEqual(plan[labels.index('diverted')]['route'], 'local_finding')
+        sampled = j.plan_routes(beats, [1]*len(beats), {1: line}, 100)
+        self.assertEqual(sampled[labels.index('aligned')]['route'], 'sample')
+        self.assertEqual(sampled[labels.index('unknown')]['route'], 'collect')
+
     def test_no_identifiers_or_answers(self):
         b = j.extract([record(1)])[0]
         self.assertEqual(b['samples'][0][1:4], [2, 0, -.7])

@@ -68,6 +68,10 @@ Build, offline checks, live evidence, headset comfort and release acceptance are
 
 ## First execution
 
+The [selective review and director track update](scene-judge.md#selective-routing)
+adds offline camera, animation and dialogue graph analysis. It records
+uncertainty and advisory judgments separately from the player's game.
+
 2026-12-12, stages 1, 2, 4 and 5. Built the matching ME2 development pair and ran the
 [on-foot setup](../research/normandy-debrief-height.md#first-protected-trial-2026-12-12).
 Setup succeeded up to the trigger. The scene never produced dialogue. Live attention, support

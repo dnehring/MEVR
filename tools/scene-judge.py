@@ -17,6 +17,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scene_audit as audit
+import scene_director as director
 
 # Standard USD / million tokens. Reserve at the more expensive cache-write rate.
 PRICES = {'gpt-6-luna': (0.10, 0.50), 'gpt-6.1-terra': (1, 5)}
@@ -61,7 +62,7 @@ def sample(st, person, cast, start):
             round(min(near), 2) if near else None]
 
 
-def extract(records):
+def extract(records, entries=None):
     cast, ids, beats = {}, {}, []
     for st in records:
         for p in st['people']:
@@ -90,6 +91,8 @@ def extract(records):
         t = st['seconds']
         if previous != key or not 0 <= t - last <= 3 or len(beats[-1]['samples']) >= 16:
             beats.append(dict(actor=actor, peer=peer, role=a['role'], start=round(t, 2), samples=[]))
+            if entries is not None:
+                entries.append(st.get('entry'))
         beats[-1]['samples'].append(sample(st, a, cast, beats[-1]['start']))
         previous, last = key, t
     return beats
@@ -194,6 +197,10 @@ def payload(model, beats, effort='none'):
                 instructions=PROMPT, input=json.dumps([dict(b, id=i) for i, b in enumerate(beats)],
                                                        separators=(',', ':'), allow_nan=False),
                 text={'format': dict(type='json_schema', name='attention', strict=True, schema=SCHEMA)})
+    if any('cues' in b for b in beats):
+        body['instructions'] += (' Cues describe authored events somewhere on the entry, '
+                                 'without exact synchronization to samples. A cut or gesture '
+                                 'alone cannot establish who should receive a look.')
     return json.dumps(body, sort_keys=True, allow_nan=False).encode()
 
 
@@ -290,6 +297,39 @@ def evaluate(beats, model, cache, budget, effort='none'):
     return result, cost
 
 
+def isolated(beat, intent):
+    """Stable per-beat API evidence, independent of absolute time and unrelated actors."""
+    ids = {-1: -1, 0: 0}
+
+    def alias(actor):
+        return ids.setdefault(actor, len(ids)-1)
+
+    actor, peer = alias(beat['actor']), alias(beat['peer'])
+    rows = [s[:5] + [alias(s[5])] + s[6:] for s in beat['samples']]
+    return dict(actor=actor, peer=peer, role=beat['role'], start=0, samples=rows, cues=intent['cues'])
+
+
+def plan_routes(beats, entries, lines, qa_percent=0):
+    plan = []
+    for i, (beat, entry) in enumerate(zip(beats, entries, strict=True)):
+        next_entry = None
+        if beat['role'] == 'listener' and i+1 < len(beats):
+            following = beats[i+1]
+            gap = following['start'] - beat['start'] - beat['samples'][-1][0]
+            if following['role'] == 'speaker' and 0 <= gap <= POLICY['maxGapS']:
+                next_entry = entries[i+1]
+        intent = director.classify(beat, entry, lines, next_entry)
+        intent['category'] = director.category(intent)
+        route = director.route(beat, decide(beat), intent)
+        if (qa_percent and route in ('local_pass', 'preserve') and intent['match'] == 'entry'
+                and all(s[4] is not None and s[5] is not None and s[5] >= 0 for s in beat['samples'])):
+            raw = json.dumps(isolated(beat, intent), sort_keys=True).encode()
+            if int(hashlib.sha256(raw).hexdigest(), 16) % 100 < qa_percent:
+                route = 'sample'
+        plan.append(dict(beat=i, route=route, **intent))
+    return plan
+
+
 def inventory(folder, since, out=None):
     latest = defaultdict(dict)
     records = []
@@ -314,18 +354,47 @@ def inventory(folder, since, out=None):
     return result
 
 
+def routing_sweep(plays, poses, scans, qa_percent):
+    """Offline only. Keep plays separate even when they share the same conversation."""
+    by_scene, rows = {}, []
+    for play in plays:
+        name = play[-1]['conversation']
+        if name not in by_scene:
+            by_scene[name] = director.authored(name, poses, scans)
+        entries = []
+        beats = extract(play, entries)
+        plan = plan_routes(beats, entries, by_scene[name], qa_percent)
+        rows.append(dict(source=play[0]['_file'], plan=plan))
+    return dict(plays=len(rows), routes=Counter(p['route'] for row in rows for p in row['plan']),
+                matches=Counter(p['match'] for row in rows for p in row['plan']), records=rows)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--scene', help='Local filename fragment. Omit for blinded controls.')
+    parser.add_argument('--sweep-since', help='Offline routing over matching plays since YYYY-MM-DD')
+    parser.add_argument('--poses', type=Path, action='append', default=[], help='Private pose census JSONL')
+    parser.add_argument('--scans', type=Path, action='append', default=[], help='Plain scan file or directory')
+    parser.add_argument('--qa-percent', type=int, default=0, help='Stable optional audit sample, 0 to 100')
+    parser.add_argument('--escalate', action='store_true', help='Allow Terra after unresolved Luna consults')
     parser.add_argument('--inventory-since', metavar='YYYY-MM-DD', help='Offline coverage across latest recorded plays')
     parser.add_argument('--stances', type=Path, default=Path(os.environ.get('LOCALAPPDATA', '.'))/'MEVR/stances')
     parser.add_argument('--play', type=int, default=-1, help='Chronological index, default latest')
     parser.add_argument('--out', type=Path)
-    parser.add_argument('--model', action='append', choices=list(PRICES), default=[])
+    parser.add_argument('--model', action='append', choices=list(PRICES), default=[],
+                        help='Explicit benchmark of every beat, bypassing selective routing')
     parser.add_argument('--effort', choices=['none', 'high'], default='none')
-    parser.add_argument('--cascade', action='store_true', help='Luna first, Terra on flagged beats and disagreements')
+    parser.add_argument('--cascade', action='store_true', help='Only consult Luna for selected beats')
     parser.add_argument('--budget-usd', type=float, default=0)
     args = parser.parse_args()
+    if (args.poses or args.scans or args.qa_percent or args.cascade or args.sweep_since) and not args.scene:
+        parser.error('Selective review and director tracks require a recorded scene')
+    if args.sweep_since and (args.cascade or args.model):
+        parser.error('Routing sweeps are offline only')
+    if args.cascade and not args.poses:
+        parser.error('Selective review needs --poses to establish authored context')
+    if not 0 <= args.qa_percent <= 100 or (args.escalate and not args.cascade):
+        parser.error('Use 0 to 100 for sampling and --cascade for escalation')
     if args.inventory_since:
         if args.model or args.cascade or args.scene:
             parser.error('Inventory is a separate offline operation')
@@ -342,15 +411,24 @@ def main():
         if not re.fullmatch('[a-zA-Z0-9_-]+', args.scene):
             parser.error('Use a simple filename fragment')
         for f in sorted(args.stances.glob('*'+args.scene+'*.json')):
+            if args.sweep_since and f.name[:10] < args.sweep_since:
+                continue
             r = json.loads(f.read_text(encoding='utf-8-sig'))
             r['_file'] = f.name
             records.append(r)
         plays = sorted(audit.group(records).values(), key=lambda g: g[0]['_file'])
         if not plays or not -len(plays) <= args.play < len(plays):
             parser.error('No matching play')
+        if args.sweep_since:
+            summary = routing_sweep(plays, args.poses, args.scans, args.qa_percent)
+            args.out.mkdir(parents=True, exist_ok=True)
+            print('plays', summary['plays'], 'routes', dict(summary['routes']), 'matches', dict(summary['matches']))
+            print(save_snapshot(args.out, summary, 'routes'))
+            return
         play = plays[args.play]
         source = play[0]['_file']
-        beats, expected = extract(play), None
+        entries = []
+        beats, expected = extract(play, entries), None
         print(source, len(play), 'records,', len(beats), 'beats')
         if not beats:
             print('Insufficient evidence. No model calls.')
@@ -363,6 +441,15 @@ def main():
     print('deterministic evaluation', decisions)
     report = dict(source=source, beats=beats, expected=expected, local=baseline,
                   decisions=decisions.name, effort=args.effort, models={})
+    if args.scene:
+        lines = director.authored(play[-1]['conversation'], args.poses, args.scans)
+        if args.poses and not lines:
+            print('Warning: no unambiguous authored tracks matched this conversation.')
+        plan = plan_routes(beats, entries, lines, args.qa_percent)
+        report['director'] = dict(plan=plan, lines=lines)
+        print('routes', dict(Counter(r['route'] for r in plan)))
+        print('director', save_snapshot(args.out, dict(source=source, decisions=decisions.name,
+                                                       plan=plan, lines=lines), 'director'))
     print('local', baseline)
     if expected:
         print('expected', expected)
@@ -370,18 +457,26 @@ def main():
     cache.mkdir(exist_ok=True)
     spent = 0
     votes = [{} for _ in beats]
-    for model in (PRICES if args.cascade else dict.fromkeys(args.model)):
+    models = list(dict.fromkeys(args.model))
+    if args.cascade:
+        models = ['gpt-6-luna']
+        if args.escalate:
+            models.append('gpt-6.1-terra')
+    for model in models:
         indices = list(range(len(beats)))
-        if args.cascade and model == 'gpt-6.1-terra':
-            indices = [r['beat'] for r in summarize(beats, votes)
-                       if r['advisory'] == 'diverted' or
-                       (r['advisory'] == 'review' and
-                        (r['local'] != 'unknown' or r['votes']['gpt-6-luna']['label'] != 'unknown'))]
+        if args.cascade:
+            indices = [i for i, r in enumerate(plan) if r['route'] in ('consult', 'sample')]
+            if model == 'gpt-6.1-terra':
+                indices = [i for i in indices if plan[i]['route'] == 'consult'
+                           and votes[i]['gpt-6-luna']['label'] == 'unknown']
         results = []
-        for offset in range(0, len(indices), 8):
-            batch = indices[offset:offset+8]
-            result, cost = evaluate([beats[i] for i in batch], model, cache, args.budget_usd-spent, args.effort)
+        size = 1 if args.cascade else 8
+        for offset in range(0, len(indices), size):
+            batch = indices[offset:offset+size]
+            evidence = [isolated(beats[i], plan[i]) if args.cascade else beats[i] for i in batch]
+            result, cost = evaluate(evidence, model, cache, args.budget_usd-spent, args.effort)
             spent += cost
+            result['cached'] = cost == 0
             result['indices'] = batch
             results.append(result)
             for i, row in zip(batch, result['rows']):
