@@ -290,3 +290,42 @@ Next distinguish an initial stage registration from an active scripted
 placement using recorded transforms and timing. Check protected and free
 counterparts across different scene families before narrowing a veto.
 Keep the player and held actors fixed. Runtime placement remains open.
+
+### Character baseline and player marks, 2026-12-12
+
+The [character census](scene-judge.md#character-corpus) scanned 490 LE1,
+1,136 LE2 and 2,037 LE3 conversation graphs. No conversation packages failed.
+Three referenced animations in LE1 and eight in LE3 were missing. Miranda
+filters returned 270 leads including name-only matches. Of those, 224 LE2
+and 25 LE3 graphs explicitly assign a possible speaking role. A squad slot
+can be conditional. ME3 has no identified Miranda recordings here.
+
+| Recorded ME2 conversation | Plays | Miranda speaker samples | Listener samples |
+|---|---:|---:|---:|
+| Introduction | 105 | 1,720 | 717 |
+| Tali introduction | 102 | 129 | 0 |
+| Veetor door | 19 | 25 | 0 |
+| Shuttle | 17 | Ambiguous | Ambiguous |
+
+In 462 shuttle samples two different bodies shared one Miranda ID. The
+hidden copy spoke in 191. Preserve this as an identity issue. Two more
+graphs had 17 recorded plays with no matching Miranda actor at all.
+Prioritize the briefing for a new speaking case, the epilogue and huddle
+timed player keys as contrasts, and the ME3 resolution for paired actions.
+
+The whole archive supplied 1,100 non-moment plays in 75 conversations
+(16,261 samples). Six hundred plays supported 14,400 offset trials.
+The other 500 supplied no placement trial. The previous 429 plays had
+no qualifying candidate. With the repeated setup check, 37 introductions
+matched the signature and 29 had an observer offset to investigate.
+Four different offsets won across six recording dates. Only 14 of 29
+selected the latest play's 40 cm back and 20 cm left. The remaining 19
+original conversations still had no eligible shift.
+
+Of 671 additional plays across 55 other conversations, one LE1
+`sta90_captain_dlg` play gained four paired samples with a 20 cm right
+offset. It had no repeated setup. No second family independently verified
+the setup relaxation. In the character census only the introduction had
+a matching zero-time player key on an explicit Miranda entry and reply.
+Seek another witnessed repeat and retain the timed and paired controls
+before using any relaxation in gameplay. No runtime placement was changed.

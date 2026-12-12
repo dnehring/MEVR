@@ -10,6 +10,7 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location('judge', Path(__file__).resolve().parents[1]/'tools/scene-judge.py')
 j = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(j)
+import scene_corpus as corpus
 
 
 def record(t, entry=1):
@@ -20,6 +21,70 @@ def record(t, entry=1):
 
 
 class SceneJudgeTests(unittest.TestCase):
+    def test_repeated_player_mark(self):
+        rows = [record(2*t, entry=e) for t, e in enumerate([0, 1, 1, 1, 1, 2])]
+        for i, st in enumerate(rows):
+            st['player'].update(boundary=[400, 200, 0], sceneWants=[400, 200, -85] if i else None)
+            st['people'][0].update(head=[510, 300, 70], at=[510, 300, 0], yaw=-135, walks=False, owner=True)
+            st['people'][1]['yaw'] = 179 if i == 0 else -179
+            if i in (3, 4):
+                st['people'][0]['role'], st['people'][1]['role'] = 'listener', 'speaker'
+        rows[4]['people'][0]['gameLook'] = dict(target='Other')
+        empty = dict(export=1, speaker=-1, listener=-2, cues=[], placements=[], gestures=[])
+        key = dict(t=0, actor='Player', node='mark', yaw=15)
+        reply = dict(index=7, next=[2], track=dict(empty, placements=[dict(key)]))
+        entry = dict(empty, placements=[key], replies=[reply])
+        lines = {0: empty, 1: entry, 2: empty}
+
+        def check():
+            return j.position.optimize(rows, lines, j.view.evaluate(rows, lines))
+
+        result = check()
+        self.assertTrue(result['marks']['repeatedSetup'])
+        self.assertEqual(result['marks']['events'][1]['replyIndex'], 7)
+        self.assertEqual(result['outcome'], 'investigate')
+        self.assertEqual(result['tested'], 24)
+        for obj, field, value in [(key, 't', .1), (key, 'yaw', 30), (key, 'node', 'second'),
+                                  (rows[2]['people'][1], 'at', [450, 200, 0]),
+                                  (rows[2]['people'][1], 'yaw', 110),
+                                  (rows[1]['player'], 'sceneWants', [450, 200, -85]),
+                                  (rows[3]['player'], 'boundary', [450, 200, 0]),
+                                  (rows[5], 'seconds', 14), (rows[0]['player'], 'sceneWants', [400, 200, -85]),
+                                  (entry, 'replies', [reply, dict(reply, index=8)])]:
+            old, obj[field] = obj[field], value
+            self.assertFalse(check()['marks']['repeatedSetup'], field)
+            self.assertIsNone(check()['best'], field)
+            obj[field] = old
+        rows[1]['staged'] = True
+        self.assertIsNone(check()['best'])
+
+    def test_character_corpus_keeps_ambiguous_actors_separate(self):
+        st = record(1)
+        st['_file'] = 'example'
+        actor = st['people'][0]
+        actor.update(id='Pawn_Example_13', name='Example', hidden=True)
+        st['people'].append(dict(actor, role='bystander', hidden=False))
+        result = corpus.observed([st], {'pawn_example'})
+        self.assertEqual(result['counts'], {'ambiguous': 1, 'hiddenSpeaker': 1})
+        self.assertFalse(result['framing'])
+        self.assertFalse(corpus.actor_match(dict(name='Example_Father', id='Pawn_Example_Other_2'),
+                                            {'example', 'pawn_example'}))
+
+    def test_corpus_requires_explicit_speaker_binding(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            scan = root/'scan'
+            scan.mkdir()
+            items = [dict(kind='conversation', name=n, speakers=['other', 'example'], replies=[],
+                          entries=[dict(speaker=slot, listener=-2)]) for n, slot in
+                     [('a', 1), ('b', 0), ('c', -1), ('d', -1)]]
+            items.append(dict(kind='summary', conversations=4))
+            (root/'poses').write_text(''.join(json.dumps(dict(r, game='LE2'))+'\n' for r in items))
+            (scan/'starts.jsonl').write_text(''.join(json.dumps(dict(kind='start', game='LE2', conv=n, ownerTag=t))+'\n'
+                                                      for n, t in [('c','example'),('d','example'),('d','other')]))
+            rows, _ = corpus.inventory('LE2', root/'poses', scan, {'example'}, set(), set())
+            self.assertEqual([rows[k]['evidence'] for k in 'abcd'], ['speaker','binding','speaker','binding'])
+
     def test_position_search(self):
         rows = [record(t) for t in (0, 2, 4, 6)]
         for st in rows:

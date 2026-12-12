@@ -504,6 +504,7 @@ def main():
             if args.optimize:
                 searches = [r['view']['optimization'] for r in summary['records']]
                 summary['placements'] = dict(outcomes=Counter(o['outcome'] for o in searches),
+                                             repeatedSetup=sum(o['marks']['repeatedSetup'] for o in searches),
                                              tested=sum(o['tested'] for o in searches),
                                              untested=sum(not o['tested'] for o in searches),
                                              rejectedPreviews=sum(bool(o['preview'] and not o['best']) for o in searches))

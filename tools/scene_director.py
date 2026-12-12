@@ -154,27 +154,34 @@ def speaker_window(line, frames):
     return dict(cues=action_tags(placements, gestures), latestS=latest, events=dict(counts))
 
 
+def index_clip(clips, r):
+    p = r.get('pelvis') or []
+    if len(p) >= 6 and len(p) % 3 == 0:
+        key = (r['set'].casefold(), r['seq'].casefold())
+        value = round(max(math.dist(p[:2], p[i:i+2]) for i in range(0, len(p), 3)), 2)
+        clips[key] = value if clips.get(key, value) == value else None
+
+
 def authored(conversation, poses, scans):
     name = conversation.removeprefix('BioConversation ').casefold()
     convs, lines, clips = [], defaultdict(list), {}
     for path in poses:
         for r in records(path, ['conversation', 'line', 'anim']):
             if r['kind'] == 'anim':
-                p = r.get('pelvis') or []
-                if len(p) >= 6 and len(p) % 3 == 0:
-                    key = (r['set'].casefold(), r['seq'].casefold())
-                    value = round(max(math.dist(p[:2], p[i:i+2]) for i in range(0, len(p), 3)), 2)
-                    clips[key] = value if clips.get(key, value) == value else None
+                index_clip(clips, r)
             elif r['kind'] == 'conversation' and r['name'].casefold() == name:
                 convs.append(r)
             elif r['kind'] == 'line' and r['conversation'].casefold() == name:
                 lines[r['node']].append(r)
     if len(convs) != 1:
         return {}
-    stage = stage_for(name, scans)
+    return bind_entries(convs[0], lines, stage_for(name, scans), clips)
+
+
+def bind_entries(conv, lines, stage, clips):
     result = {}
-    replies = convs[0].get('replies', [])
-    for index, entry in enumerate(convs[0]['entries']):
+    replies = conv.get('replies', [])
+    for index, entry in enumerate(conv['entries']):
         node = entry.get('exportId')
         if node and len(lines[node]) == 1:
             options = []
@@ -186,7 +193,7 @@ def authored(conversation, poses, scans):
                                         track=describe(lines[rid][0], stage, clips)
                                         if rid and len(lines[rid]) == 1 else None))
             result[index] = dict(export=node, speaker=entry.get('speaker'), listener=entry.get('listener'),
-                                 speakers=convs[0].get('speakers') or [],
+                                 speakers=conv.get('speakers') or [],
                                  replies=options, **describe(lines[node][0], stage, clips))
     return result
 

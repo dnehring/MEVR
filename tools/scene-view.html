@@ -20,6 +20,7 @@ th{color:#a8c1d4;font-weight:500}#track{display:flex;gap:2px;margin-top:16px}#tr
 <h1 id="title"></h1><p id="meta"></p>
 <details id="search" hidden open><summary id="outcome"></summary>
 <p id="placement"></p><p id="limits"></p>
+<details id="marks"><summary>Player placement evidence</summary><table id="events"></table></details>
 <details><summary>Explore placements and exclusions</summary>
 <section><article><h2>Opening offsets · cm</h2><select id="trackChoice" aria-label="Track to move"></select>
 <p>Forward ↑ · Right → · Recorded at center. Only the starred offset has a replay.</p><div id="grid"></div></article>
@@ -59,6 +60,13 @@ frames.forEach((f,i)=>{
 const opt=data.optimization, views=[['state','Recorded'],['left','40 cm left'],['right','40 cm right']];
 if(opt){
  el('search').hidden=false;
+ const evidence=opt.marks;
+ el('marks').hidden=!evidence?.events.length;
+ if(evidence?.events.length){
+  el('marks').querySelector('summary').textContent=evidence.repeatedSetup?'Repeated player setup · inspect evidence':'Player placement evidence · no confirmed repeat';
+  row('events',['Time','Entry','Track','Key','Observation','Pawn travel','Turn'],true);
+  for(const e of evidence.events)row('events',[frames[e.first].seconds+' s',e.entry,e.reply?'Reply '+(e.replyIndex??'?'):'Line',label(e.kind),label(e.reason||'unverified'),e.travelCm==null?'—':e.travelCm+' cm',e.turnDeg==null?'—':e.turnDeg+'°']);
+ }
  const a=opt.preview, title=opt.best?'Offline candidate':'Rejected comparison';
  text('outcome',(opt.best?'Investigate placement':'Preserve recording')+'  ·  '+opt.eligible+' eligible of '+opt.tested+' tested');
  if(a){

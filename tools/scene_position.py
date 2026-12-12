@@ -4,6 +4,7 @@ from collections import Counter
 import math
 
 import scene_audit as audit
+import scene_marks as marks
 import scene_spatial as spatial
 import scene_view as view
 
@@ -17,9 +18,22 @@ def visible(st):
     return [p for p in st['people'] if not p.get('shepard') and not p.get('hidden') and not audit.lying(p)]
 
 
-def restrictions(records, lines, report, actor):
+def restrictions(records, lines, report, actor, evidence=None):
     """Reject moving a track whose ownership, timing or geometry is uncertain."""
     reasons = set()
+    confirmed = evidence['events'] if actor is None and evidence and evidence['repeatedSetup'] else []
+    line_samples, reply_samples = set(), set()
+    for e in confirmed:
+        indices = range(e['first'], e['last']+1)
+        if e['reply']:
+            reply_samples.update(indices)
+            # The entry index stays on the preceding line during Shepard's reply.
+            # Do not apply the same witnessed key to both tracks.
+            previous = e['first']-1
+            if previous in line_samples and records[previous].get('entry') == e['entry']:
+                line_samples.update(indices)
+        else:
+            line_samples.update(indices)
     for i, (st, row) in enumerate(zip(records, report['frames'], strict=True)):
         line = lines.get(st.get('entry'))
         stage = report['stages'][row['stage']]
@@ -35,7 +49,7 @@ def restrictions(records, lines, report, actor):
             reasons.add('missing_origin')
         if not line:
             continue
-        if stage.get('role') == 'listener':
+        if stage.get('role') == 'listener' and i not in reply_samples:
             # The active reply is not necessarily the entry's own performance.
             replies = line.get('replies', [])
             following = stage['last']+1
@@ -53,6 +67,8 @@ def restrictions(records, lines, report, actor):
             reasons.add('paired_action')
         if actor is None:
             # Translation preserves all cast tracks but can break a player mark.
+            if i in line_samples:
+                continue
             for e in line['placements'] + line['gestures']:
                 if (e.get('actor') or '').casefold() != 'player':
                     continue
@@ -197,13 +213,14 @@ def evaluate_candidate(records, report, actor, shift, sample_views):
 def optimize(records, lines, report):
     """Attach a ranked diagnostic to a projection. Never mutate source records."""
     options, blocked = [], []
+    evidence = marks.evidence(records, lines, report)
     yaw = records[0]['player'].get('yaw')
     actors = sorted({r['focus'] for r in report['frames'] if r.get('focus')})
     hfov = report['hfov']
     checks = {f: [view.frame(st, view.subject(st), f) for st in records]
               for f in (hfov-10, hfov+10) if 0 < f < 180}
     for actor in [None, *actors]:
-        reasons = restrictions(records, lines, report, actor)
+        reasons = restrictions(records, lines, report, actor, evidence)
         if reasons:
             blocked.append(dict(actor=actor, reasons=reasons))
             # Keep a diagnostic observer comparison even on a protected stage.
@@ -243,5 +260,6 @@ def optimize(records, lines, report):
             stage['framed']['candidate'] = sum(r['alternatives']['candidate']['state'] == 'framed'
                                                for r in segment if view.comparable(r))
     return dict(outcome='investigate' if winner else 'preserve', best=winner, preview=preview, tested=len(options),
+                marks=evidence,
                 eligible=len(eligible), blocked=blocked, checks=list(checks),
                 rejected=Counter(reason for o in options for reason in o['constraints']), candidates=options)

@@ -317,6 +317,55 @@ motion within each track stay fixed. There is no cut-by-cut repositioning.
   The JSON `best` remains null in that case. Even an eligible option is a
   lead for investigation only. The result never issues gameplay commands.
 
+### Repeated stage setup
+
+An initial player key is ambiguous. A line and its reply can each repeat
+the same setup. In an optimized report expand **Player placement evidence**
+to inspect the entry, inferred reply, key class, pawn travel and turn.
+`sceneWants` is the last location requested by a withheld placement or
+move track. It can persist. Use Shepard's pawn transform to measure what
+actually moved. A stationary camera cannot establish this.
+
+Only consider relaxing the observer placement veto when separate tracks
+share one zero-time node and yaw, without player action keys. Require a
+fresh request followed by the same request, a unique outgoing reply edge
+where applicable, a stable boundary and a horizontal request within 5 cm
+of it. Check the same pawn from the sample before through the sample
+after each occurrence, within 5 cm and 5 degrees. A gap over three seconds,
+a cut or a changed or missing request breaks the comparison. Keep actor,
+formation, action and clearance checks. The thresholds are exploratory.
+The result only admits an offset to offline investigation.
+
+## Character corpus
+
+Use a complete, separate pose export for each game and its plain scan
+directory. Supply exact actor tags and recorded aliases. A numeric pawn
+instance suffix is optional. Name tokens find leads, never a speaking
+role. Radio tags are separate. All output stays local under a new private
+directory. The example includes ME1 as a control.
+
+```powershell
+$data = Join-Path $env:LOCALAPPDATA 'MEVR/scene-data'
+python -I tools/scene_corpus.py --compare-all `
+  --source LE1 $le1Poses "$data/LE1/scan" --source LE2 $le2Poses "$data/LE2/scan" `
+  --source LE3 $le3Poses "$data/LE3/scan" --tag hench_vixen --tag procer_vixen `
+  --tag procer_miranda --tag global_miranda --voice radio_global_miranda `
+  --token miranda --token vixen --alias Miranda --alias SFXPawn_Miranda --out $newFolder
+```
+
+Filter corpus.html by name, game or evidence. Expand a row for the authored
+entry indices, possible repeated keys and observations. Speaker and listener
+counts use explicit graph slots or the owner when all known start bindings
+agree on the character. A conditional squad line may never run. Head framing
+uses the 90-degree reference. Multiple matching actors in one sample remain
+ambiguous even if only one is visible. The recorded role cannot be transferred
+to a visible double without separate identity evidence.
+
+Optional `--compare-all` evaluates the optimizer on every recorded non-moment
+conversation in the supplied games. The JSON keeps one result per play
+including missing joins. Unplayed graphs supply static controls only.
+For a timed review, select the source play in the single-scene tool above.
+
 ## Offline spatial alternatives
 
 Build the mevr-scene-predict target. Use a private output directory and the
