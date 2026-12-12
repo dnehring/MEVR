@@ -38,6 +38,8 @@ It is **one system for the trilogy**: the rules live in a shared core (`src/core
 
 # Resume here (hand-over of 2026-12-12)
 
+Follow the [trilogy execution plan](../../first-person-director-plan.md) from 2026-12-12.
+
 Codex took over dialogue tuning on 2026-12-12. Start with the [debriefing height review](../../../research/normandy-debrief-height.md).
 The installed ME2 build changed during another agent's run. Recheck status before any capture.
 

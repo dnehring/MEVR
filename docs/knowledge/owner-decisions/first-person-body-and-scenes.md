@@ -70,6 +70,10 @@ there for the rest.
 
 # Citations
 
+- 2026-12-12. The owner agreed to the [trilogy plan](../../first-person-director-plan.md) and asked to
+  "first create Comprehensive plan and then execute it". Start with live attention and placement,
+  then use the ME3 opening to test the systems together. New player controls still need a decision.
+
 - Memories (the owner's notes, kept by the sessions): no-authored-shepard-in-first-person, scene-actions-player-performed,
   first-person-scene-staging, no-dip-within-one-space, dialogue-tuning-owner, romance-ride-parked,
   fp-conversations-sequels-in-release.
