@@ -8,6 +8,8 @@
 #       [-FaceYaw <deg>] [-Seconds 40] [-Every 6] [-Walk 0] [-Tag what] [-Stances] [-Hide body|person] [-Hands view|chest]
 #       [-StartInput 0] [-Before 'console line', ...] [-Finally 'console line', ...] [-Pick <position>] [-Replies] [-Skip]
 #       [-Pitch <deg>] [-Yaw <deg>] [-StandEye <m>] [-LineSeconds 5]
+# -Start plot:<fixture>:<map>:<level>:<index>:<expected>:<desired>
+#                          LE2 development only, protected career. See research/normandy-debrief-height.md.
 #
 # -LineSeconds <s>         each line moves on after that long and the run ends once the conversation is over (line-pace.ps1;
 #                          0, the default: every line its length, the run its whole -Seconds).
@@ -104,7 +106,21 @@ try {
         Start-Sleep -Milliseconds 1500
     }
     if (-not [double]::IsNaN($FaceYaw)) { Steer-Face -Yaw $FaceYaw -NoCheck; Start-Sleep -Milliseconds 800 }
-    if ($Start -eq 'a') {
+    if ($Start -match '^plot:([\w-]+):(\w+):(\w+):(\d+):(-?\d+):(-?\d+)$') {
+        $spec = $Matches.Clone()
+        if ($Game -ne 'LE2' -or $World -ne 'on') { throw 'Plot starts require LE2 in world mode' }
+        . "$PSScriptRoot\session-common.ps1"
+        . "$PSScriptRoot\load-common.ps1"
+        . "$PSScriptRoot\plot-start.ps1"
+        . "$PSScriptRoot\..\owner-calibration.ps1"
+        $null = Read-RunSession $Holder LE2 $false
+        if (Close-FirstRunMenuLe2 $out) { Steer-Hold }
+        Start-PlotScene $Holder $spec[1] $spec[2] $spec[3] $spec[4] $spec[5] $spec[6]
+        & powershell -NoProfile -File "$PSScriptRoot\..\game-watch.ps1" -UntilWorld -TimeoutS 60
+        if ($LASTEXITCODE) { throw 'World failed after plot start' }
+        Assert-RunLock $Holder
+        Steer-Note ('after plot start: ' + (Steer-Ask "mevr stream chunks $($spec[3])").Trim())
+    } elseif ($Start -eq 'a') {
         $selected = @(ReadLines $log | Select-Object -Skip $from | Select-String 'interact: (A would use|nothing to use)' | Select-Object -Last 1 |
             ForEach-Object { $_.Line })
         Steer-Note ('interact: ' + ($selected -join ''))

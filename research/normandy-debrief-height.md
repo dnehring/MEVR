@@ -74,6 +74,28 @@ Keep the original load behavior for every player. No scene identifier enters the
    requested and observed pawn positions plus player pin and camera Z even after the rolling window expires.
    Foot clearance and eye images remain separate checks. Restore the career even on failure.
 
+### First protected trial, 2026-12-12
+
+Matching development host and module at `304201c6`, session `20261212-042206-048-LE2-dialogue-onfoot`.
+After prep, launch and the verified slot 999 load, the runner used these arguments.
+
+```powershell
+tools\le2-halcyon-run\conversation-world.ps1 -Holder $holder -Start plot:normandy-on-foot:BioP_Nor:BioD_Nor_117DebriefStart:167:0:11 -Seconds 82 -Every 8 -LineSeconds 60 -StandEye 1.869 -Hands chest -Tag onfoot -Stances -Replies
+```
+
+The drawn world, on-foot checks and descriptor passed. The level was absent before and after
+the verified write at 04:23:26.936. At 04:23:28.491 both requested streaming flags changed to 1.
+At 04:23:28.615 the mod held the view for a scripted moment. At 04:23:34.652 it found no Shepard
+track and returned to cinema. Mode 6 persisted through the last sample. Three sampled stereo pairs
+showed the same empty room on screen. No placement hook calls, dialogue stances or return to gameplay.
+Finish restored the autosave, removed the staged slot and verified zero differences. The game lock
+was released and SteamVR and the fake headset were off.
+
+The original run recorded requested flags only. The runner now queries actual streaming state after
+the world check. Before retrying, trace the start event and its dependencies offline, including the
+two streaming states in [the older recipe](le2-save-adapter.md). Neither the missing track nor the
+empty room establishes the cause. Keep the cinema fallback unchanged.
+
 ## Attention across scenes
 
 On 2026-12-12, `python -I tools/scene-attention.py build-mono/Release/mevr-scene-predict.exe --since 2026-11-20`

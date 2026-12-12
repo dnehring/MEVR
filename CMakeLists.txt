@@ -2346,6 +2346,7 @@ if (MEVR_BUILD_TESTS)
         add_test(NAME mevr-session-ledger COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SessionLedgerTests.py)
         # The scoreboard by distinct scene (tools/scene-scoreboard.py): playable, clean, the light's markers.
         add_test(NAME mevr-scene-scoreboard COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneScoreboardTests.py)
+        add_test(NAME mevr-scene-addressee COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneAddresseeTests.py)
         # Which scene checks a change calls for (tools/scene-select.py, research/114 section 9): each path's class, a game's checks.
         add_test(NAME mevr-scene-select COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneSelectTests.py)
         # How much dialogue is seen in first person (tools/scene-coverage.py, research/114 section 10) over made-up log lines.
@@ -2388,6 +2389,8 @@ if (MEVR_BUILD_TESTS)
     # tools/fake-headset-session.ps1; 2026-11-28), on a made-up ASI folder.
     add_test(NAME mevr-installed-build COMMAND powershell -NoProfile -ExecutionPolicy Bypass
         -File ${CMAKE_CURRENT_SOURCE_DIR}/tests/InstalledBuildTests.ps1)
+    add_test(NAME mevr-scene-plot-start COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+        -File ${CMAKE_CURRENT_SOURCE_DIR}/tests/PlotStartTests.ps1)
     # Publishing a release (tools/publish-release.ps1, used by release.yml): the pinned add-ons before the code, nothing
     # published replaced or deleted; against a made-up GitHub (a function named gh), no network.
     add_test(NAME mevr-publish-release COMMAND powershell -NoProfile -ExecutionPolicy Bypass

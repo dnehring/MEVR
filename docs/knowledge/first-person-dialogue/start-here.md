@@ -45,9 +45,9 @@ The installed ME2 build changed during another agent's run. Recheck status befor
 
 Everything the last owner knew is in the repository; nothing lives only in a session's memory or scratchpad.
 
-- **State:** main holds every change (the last: `adece285`, the held-pose rule; the owner pushes). Nothing is in flight: no
-  open branch, worktree or game run. ME2's installed build was `6e3f6e5290` on 2026-12-11 (`tools/mevr-status.ps1 -Has <commit>`
-  says whether a commit is in it).
+- **State on 2026-12-12:** [Execution results and next controls](../../first-person-director-plan.md#first-execution).
+  The slot 999 run verified the plot write and fell back to cinema before dialogue. The protected run ended
+  with zero restoration differences. ME2 returned to `30b33a1b81`. Recheck with `tools/mevr-status.ps1`.
 - **What is owed, in one list:** [Open issues](open-issues.md) "Owed from the block of 2026-12-06 to 12-11", each row with the
   check that closes it. The owner approved on-foot setup on 2026-12-12. Use the development DLL and
   [the trigger procedure](../../../research/normandy-debrief-height.md#on-foot-setup). The decision pack remains open.

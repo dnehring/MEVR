@@ -64,3 +64,40 @@ and update the issue register. Use the repository run lock and backup/restore sc
 stretch. Stop after two failed attempts at a step and diagnose offline. Log the commit, fixture,
 settings, entry conditions, observed outcome and restoration result. Keep raw assets and saves private.
 Build, offline checks, live evidence, headset comfort and release acceptance are separate milestones.
+
+## First execution
+
+2026-12-12, stages 1, 2, 4 and 5. Built the matching ME2 development pair and ran the
+[on-foot setup](../research/normandy-debrief-height.md#first-protected-trial-2026-12-12).
+Setup succeeded up to the trigger. The scene never produced dialogue. Live attention, support
+under the feet and headset feel remain unverified. The run ledger called for a phase change,
+so the next work used offline controls. Player settings and runtime policy stayed unchanged.
+
+The scoreboard window from November 28 to the pre-run check on December 12 had 696 plays of
+72 judged scenes across builds, variants and deliberate canaries. Of 65 clean at least once,
+28 were repeatedly clean, 16 had one clean play only and 21 mixed clean and other outcomes.
+16 scenes had both playable and blocking outcomes. These overlapping measures cannot estimate
+the failure rate of the installed build. Use a matched build and route for acceptance.
+
+Run `python -I tools/scene-addressee.py <ledger-directory> ...` on the scene-ledger outputs.
+Use `--rows <new-private-file>` for individual decisions. The audit joins dialogue roles to the
+opening forecast by actor, including the owner's speaker-list alias. A self-reference, unresolved
+actor or missing forecast gives insufficient evidence. A target disagreement requests review.
+Changing the listener never authorizes body rotation. The scanner uses -1 for missing properties
+as well as the owner, so those rows stay separate. All branches count, including silent entries.
+
+| Game | Scenes | Entries | Scenes with one speaker addressing both targets explicitly | Forecast expects player despite other listener | Forecast omits player despite player listener |
+|---|---:|---:|---:|---:|---:|
+| ME1 | 251 | 9,989 | 8 | 31 | 45 |
+| ME2 | 426 | 12,762 | 5 | 19 | 0 |
+| ME3 | 599 | 21,622 | 0 | 0 | 0 |
+
+The last two columns exclude possible defaults. ME3 had no comparable explicit rows with
+an opening look. Investigate the actor mapping before drawing conclusions there. An opening
+forecast does not establish the actor's gaze on a later line. No reachability or order is implied.
+
+For paired checks use ME1 `sta20_family_argue` actor 1 entries 0 and 5, and actor 0 entries 1
+and 2 for the reverse disagreement. Use ME2 `citprs_udina_d` actor 1 entries 1 and 5 as a second
+case. Confirm the actual branch, authored gaze and timing before labeling any error. Keep
+`norjk_starter_h` out of tuning for an independent check. Movement, environment, embodiment,
+the ME3 sequence and model evaluation remain open.

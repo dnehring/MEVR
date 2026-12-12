@@ -6,6 +6,8 @@ keep the rest from it (the second first-person block, docs/first-person-quality-
 - playable (the owner's metric, 2026-12-04): some play of the scene with no finding in scene_audit.ABSOLUTE and none of
   severity 3.
 - clean: some playable play with none of the composition classes (face-off-you, in-a-line, too-close, speaker-behind).
+- repeatedClean: at least two plays, all clean. Mixed results stay visible even after a successful retry.
+  Counts describe the selected window, which can contain different builds, starts and deliberate canaries.
 - a class's count: the playable scenes with that class in some play; the unplayable scenes by the rule that blocks them.
 
   python tools/scene-scoreboard.py                       # since 2026-11-28, every game
@@ -62,11 +64,20 @@ def board(scenes, absolute):
     playable, clean = set(), set()
     blocked = collections.Counter()
     classes = collections.Counter()
+    repeated_clean = mixed_clean = mixed_blocking = single_clean = 0
+    recurring = collections.Counter()
     for name, plays in scenes.items():
         ok = [rules for _, rules in plays if not blocking(rules, absolute)]
+        clean_count = sum(not set(COMPOSITION).intersection(rules) for rules in ok)
+        repeated_clean += len(plays) >= 2 and clean_count == len(plays)
+        single_clean += len(plays) == clean_count == 1
+        mixed_clean += 0 < clean_count < len(plays)
+        mixed_blocking += 0 < len(ok) < len(plays)
+        hits = collections.Counter(rule for _, rules in plays for rule in blocking(rules, absolute))
+        recurring.update(rule for rule, count in hits.items() if count >= 2)
         if ok:
             playable.add(name)
-            if any(not (set(rules) & set(COMPOSITION)) for rules in ok):
+            if clean_count:
                 clean.add(name)
             seen = set().union(*(set(rules) for _, rules in plays))
             for c in COMPOSITION:
@@ -84,6 +95,8 @@ def board(scenes, absolute):
     director_lit = sum(1 for rules in last if '_custom' in rules)
     return {'judged': len(scenes), 'playable': len(playable), 'clean': len(clean), 'relit': relit, 'lightJudged': lit_judged,
             'directorLit': director_lit,
+            'repeatedClean': repeated_clean, 'singleClean': single_clean, 'mixedClean': mixed_clean,
+            'mixedBlocking': mixed_blocking, 'recurringBlockers': dict(recurring.most_common()),
             'plays': sum(len(p) for p in scenes.values()),
             'unplayable': dict(blocked.most_common()), 'composition': {c: classes.get(c, 0) for c in COMPOSITION}}
 
@@ -97,7 +110,8 @@ def scoreboard(since=SINCE, until=None, games=GAMES):
         scenes = plays_by_scene(sw.read_stances(sw.STANCES, since, until, g), audit)
         out[g] = board(scenes, audit.ABSOLUTE)
         detail[g] = scenes
-    out['all'] = {k: sum(out[g][k] for g in games) for k in ('judged', 'playable', 'clean', 'plays')}
+    out['all'] = {k: sum(out[g][k] for g in games) for k in
+                  ('judged', 'playable', 'clean', 'plays', 'repeatedClean', 'singleClean', 'mixedClean', 'mixedBlocking')}
     return out, detail, audit
 
 
@@ -118,6 +132,9 @@ def main(argv=None):
     for g in a.games:
         b = out[g]
         print(f"{g}: judged {b['judged']} ({b['plays']} plays), playable {b['playable']}, clean {b['clean']}")
+        print(f"   clean at least once: {b['repeatedClean']} repeated all clean, {b['singleClean']} single play, "
+              f"{b['mixedClean']} mixed. Both blocked and playable: {b['mixedBlocking']}")
+        print(f"   blockers in two or more plays of the same scene: {b['recurringBlockers'] or 'none'}")
         print(f"   unplayable by rule: {b['unplayable'] or 'none'}")
         print(f"   playable scenes with a composition class: {b['composition']}")
         print(f"   relit in the last play: {b['relit']} of {b['lightJudged']} scenes whose records carry the light "

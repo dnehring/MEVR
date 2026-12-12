@@ -45,7 +45,17 @@ check(b['clean'] == 3, f"clean {b['clean']} (e has a composition class)")
 check(b['unplayable'] == {'eyes-off-body': 1}, f"unplayable {b['unplayable']}")
 check(b['composition']['in-a-line'] == 1, f"composition {b['composition']}")
 
-# Only the last play decides the light: an earlier relit play followed by a level-lit one is not relit.
+# Count repeated failures once per scene and retain them across successful retries.
+history = {'retry': [(1, {'eyes-off-body': 1}), (2, {'eyes-off-body': 2}), (3, {})],
+           'clean': [(1, {}), (2, {})], 'once': [(1, {})], 'mixed': [(1, {}), (2, {'in-a-line': 1})],
+           'bad': [(1, {'pose-jump': 3}), (2, {'pose-jump': 3})]}
+counts = sb.board(history, ABSOLUTE)
+check((counts['clean'], counts['repeatedClean'], counts['singleClean'], counts['mixedClean']) == (4, 1, 1, 2),
+      'repeat evidence partitions historical clean scenes')
+check(counts['mixedBlocking'] == 1 and counts['recurringBlockers'] == {'eyes-off-body': 1, 'pose-jump': 1},
+      'a successful retry must not hide recurring blockers')
+
+# Only the last play decides the light.
 b = sb.board({'x': [(1.0, {'_light': 0, 'relit': 2}), (2.0, {'_light': 0})]}, ABSOLUTE)
 check(b['relit'] == 0 and b['lightJudged'] == 1, f"last play: relit {b['relit']} judged {b['lightJudged']}")
 
