@@ -259,10 +259,13 @@ def scan_to(exe, src, dst, extra, say, dry):
     code = run([exe, src, tmp] + extra, say, dry)
     if dry:
         return 0
-    if code != 0 or not os.path.exists(tmp):
+    if code != 0:
         if os.path.exists(tmp):
             os.remove(tmp)
-        return code or 1
+        return code
+    if not os.path.exists(tmp):
+        # The scanner succeeded with nothing to record and wrote no file (ME3's DLC_CON_GUN01: 0 records): an empty scan.
+        open(tmp, 'w').close()
     os.replace(tmp, dst)
     return 0
 

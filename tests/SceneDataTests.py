@@ -100,8 +100,11 @@ def main():
               not os.path.exists(os.path.join(sd.scans('LE2'), 'dlc-DLC_B.jsonl.partial')), 'a failed scan leaves nothing')
         check(not sd.made('LE2', 'scans'), 'the step stays unmade (no base.jsonl)')
         check(any('FAILED' in t for t in lines), 'the failure said')
-        write(scanner, '@echo off\r\necho {"from": "%~1"}> "%~2"\r\n')
+        # DLC_B now succeeds with nothing to record and writes no file (ME3's DLC_CON_GUN01): an empty scan, not a failure.
+        write(scanner, '@echo off\r\necho %1 | findstr /c:"DLC_B" >nul && exit /b 0\r\necho {"from": "%~1"}> "%~2"\r\n')
         check(sd.rebuild(['LE2'], only=('scans',), say=lambda t: None) == 0 and sd.made('LE2', 'scans'), 'a second rebuild makes it')
+        b = os.path.join(sd.scans('LE2'), 'dlc-DLC_B.jsonl')
+        check(os.path.exists(b) and os.path.getsize(b) == 0, 'a scan with nothing to record is an empty file')
         check(os.path.exists(os.path.join(home, 'scanner', 'conversation-scan.bat')), 'the scanner kept in the home')
         lines = []
         sd.rebuild(['LE2'], only=('scans',), say=lines.append)
