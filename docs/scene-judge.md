@@ -378,6 +378,32 @@ export (recordings round positions). Never add a generic actor number as
 a global alias. Use a curated `--stances` directory to exclude unverified
 loads. The corpus cannot infer a successful load from a stance alone.
 
+### Review continuity across plays
+
+In a single `--view2d` timeline, open **Continuity review** and select the
+times on a row to see the recorded samples before and at a finding. The
+first pose jump has its own recorded time. Later increments of the running
+counter lack individual timestamps. A facing cue appears only for a unique
+speaker on a matched entry when the recorded jump time equals the sample
+time at recording precision. The cue describes the line, and may occur at
+a different instant within it. It never clears an audit warning.
+
+For an actor previously in sight, distinguish an explicit hidden flag
+from a missing object. An identity gap means that a single matching name
+at the exact previous position lost its object ID. This can happen when
+the participant list changes to a bystander list. It cannot establish
+whether that actor remained visible.
+
+With `--compare-all`, inspect `recurring` in the corpus JSON or expand a
+character row for `recurringContinuity`. Groups use game, conversation,
+object ID, adjacent entry indices, role and observation type. The same
+group must occur in at least two different source plays. Sample indices
+are zero-based within the indicated source. Cut changes, dips, sampling
+gaps over three seconds and unbounded jump reports cannot establish repeats.
+A jump between samples can count when both samples bracket its timestamp
+with the same visible object, role and entry. It receives no cue attribution.
+These are repeated observations, not independent votes on quality.
+
 Optional `--compare-all` evaluates the optimizer on every recorded non-moment
 conversation in the supplied games. The JSON keeps one result per play
 including missing joins. Unplayed graphs supply static controls only.

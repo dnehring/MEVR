@@ -151,6 +151,65 @@ def score_views(frames, keys):
     return len(common), len(pairs), scores
 
 
+def continuity(records, frames, stages):
+    """Context for existing audit flags. Never downgrade a finding based on track metadata."""
+    events = []
+
+    def cast(st):
+        return st['people'] + (st.get('others') or [])
+
+    def add(i, actor, kind, observed, detail):
+        st = records[i]
+        prev = records[i-1] if i else None
+        linked = bool(prev and 0 < st['seconds'] - prev['seconds'] <= 3
+                      and prev.get('cut') == st.get('cut') and st.get('tag') not in ('begin', 'after-dip', 'moment-begin'))
+        key = actor.get('id') if actor else None
+        matches = [p for p in cast(st) if key and p.get('id') == key]
+        earlier = [p for p in cast(prev) if key and p.get('id') == key] if linked else []
+        stable = len(earlier) == 1 and (len(matches) == 1 or (kind in ('missing', 'identity_gap') and not matches))
+        timing = 'sample' if observed == st['seconds'] else 'unresolved'
+        if (stable and len(matches) == 1 and isinstance(observed, (float, int))
+                and prev['seconds'] < observed < st['seconds'] and prev.get('entry') == st.get('entry')
+                and earlier[0].get('role') == matches[0].get('role')
+                and not earlier[0].get('hidden') and not matches[0].get('hidden')):
+            timing = 'bracketed'
+        stage = stages[frames[i]['stage']]
+        cues = []
+        if (kind == 'turn' and stable and observed == st['seconds'] and stage['subject'] == key
+                and stage.get('match') == 'entry' and stage['role'] == 'speaker'):
+            cues = stage.get('cues', [])
+        events.append(dict(index=i, before=i-1 if linked else None, seconds=st['seconds'], observed=observed,
+                           actor=key, kind=kind, detail=detail, entry=st.get('entry'),
+                           previousEntry=prev.get('entry') if linked else None,
+                           role=actor.get('role') if actor else None, cues=cues,
+                           timing=timing, comparable=stable and timing != 'unresolved' and st.get('entry') is not None
+                           and prev.get('entry') is not None))
+
+    # The motion counter is cumulative. Only its first event has a timestamp and actor.
+    for st, _, who in audit.motion_findings(records):
+        motion = st['motion']
+        detail = motion.get('poseJumpWhat') or 'unknown'
+        actors = [p for p in cast(st) if who and who in (p.get('name'), p.get('id'))]
+        add(next(i for i, sample in enumerate(records) if sample is st),
+            actors[0] if len(actors) == 1 else None, 'turn' if detail.startswith('yaw ') else 'pose',
+            motion.get('poseJumpAtS'), detail)
+    for i, (prev, st) in enumerate(zip(records, records[1:]), 1):
+        for actor in audit.vanished_in_view(prev, st):
+            kind, detail = 'missing', 'Object not found in next sample'
+            if any(identity(p) == identity(actor) and p.get('hidden') for p in cast(st)):
+                kind, detail = 'hidden', 'Hidden flag set'
+            elif actor.get('id') and actor.get('name') and point(actor.get('at')):
+                # A participant can move to the less detailed bystander list at the end
+                # of a scene. Flag loss of identity without asserting it is the same pawn.
+                named = [p for p in cast(st) if p.get('name') == actor['name']]
+                if (len(named) == 1 and not named[0].get('id') and not named[0].get('hidden')
+                        and named[0].get('at') == actor['at']
+                        and sum(p.get('name') == actor['name'] for p in cast(prev)) == 1):
+                    kind, detail = 'identity_gap', 'Same name and position without an object ID'
+            add(i, actor, kind, st['seconds'], detail)
+    return sorted(events, key=lambda e: e['index'])
+
+
 def evaluate(records, lines, hfov=90):
     """Never bridge a cut, target handoff, entry boundary or sampling gap."""
     frames, stages = [], []
@@ -220,6 +279,7 @@ def evaluate(records, lines, hfov=90):
                                   and a['state'] not in ('framed', 'unknown', 'remote')})
     count, pairs, scores = score_views(frames, ('state', 'left', 'right'))
     return dict(hfov=hfov, frames=frames, stages=stages, comparable=count, pairs=pairs, scores=scores,
+                continuity=continuity(records, frames, stages),
                 sightComparison=Counter(r['comparison'] for r in frames),
                 projectionOnlyLimits=Counter(r['sightLimit'] for r in frames if 'sightLimit' in r),
                 states=Counter(r['state'] for r in frames),

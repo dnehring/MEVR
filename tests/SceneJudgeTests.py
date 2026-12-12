@@ -21,6 +21,66 @@ def record(t, entry=1):
 
 
 class SceneJudgeTests(unittest.TestCase):
+    def test_continuity_requires_same_actor_entry_and_distinct_plays(self):
+        a, b, c = record(1, 0), record(2, 1), record(3, 1)
+        for st in (a, b, c):
+            st['people'][0]['inSight'] = True
+            st['cut'] = 1
+        b['motion'] = c['motion'] = dict(poseJumps=1, poseJumpWho='private1',
+                                         poseJumpAtS=2, poseJumpWhat='yaw 40 deg')
+        c['people'][0]['hidden'] = True
+        frames = [dict(stage=0)] * 3
+        stages = [dict(subject='private1', match='entry', role='speaker', cues=['authored_facing'])]
+
+        def flags():
+            return j.view.continuity([a, b, c], frames, stages)
+
+        events = flags()
+        self.assertEqual([e['kind'] for e in events], ['turn', 'hidden'])
+        self.assertEqual(events[0]['cues'], ['authored_facing'])
+        self.assertFalse(events[1]['cues'])
+        play = dict(source='a', game='LE3', conversation='example', continuity=events)
+        self.assertFalse(corpus.recurring([play, play, dict(play, source='b', game='LE2')]))
+        second = dict(play, source='b', continuity=[dict(events[0], seconds=5, cues=[]),
+                                                   dict(events[1], entry=2)])
+        result = corpus.recurring([play, second])
+        self.assertEqual(len(result), 1)
+        self.assertFalse(result[0]['commonCues'])
+        b['motion']['poseJumpAtS'] = 1.5
+        self.assertFalse(flags()[0]['cues'])
+        self.assertFalse(flags()[0]['comparable'])
+        a['entry'] = 1
+        self.assertEqual(flags()[0]['timing'], 'bracketed')
+        self.assertTrue(flags()[0]['comparable'])
+        self.assertFalse(flags()[0]['cues'])
+        a['people'][0]['role'] = 'listener'
+        self.assertFalse(flags()[0]['comparable'])
+        c['cut'] = 2
+        self.assertEqual(len(flags()), 1)
+        c['cut'] = 1
+        c['seconds'] = 8
+        self.assertIsNone(flags()[1]['before'])
+        self.assertFalse(flags()[1]['comparable'])
+
+    def test_bystander_transition_is_an_identity_gap(self):
+        a, b = record(1), record(2)
+        actor = a['people'][0]
+        actor['inSight'] = True
+        b['people'].pop(0)
+        b['others'] = [dict(name=actor['name'], at=actor['at'])]
+
+        def events():
+            return j.view.continuity([a, b], [dict(stage=0)] * 2, [{}])
+
+        self.assertEqual(events()[0]['kind'], 'identity_gap')
+        b['others'].append(dict(b['others'][0]))
+        self.assertEqual(events()[0]['kind'], 'missing')
+        b['others'].pop()
+        b['others'][0]['at'] = [1, 2, 3]
+        self.assertEqual(events()[0]['kind'], 'missing')
+        b['others'][0].update(id=actor['id'], name='New subtitle')
+        self.assertFalse(events())
+
     def test_repeated_player_mark(self):
         rows = [record(2*t, entry=e) for t, e in enumerate([0, 1, 1, 1, 1, 2])]
         for i, st in enumerate(rows):

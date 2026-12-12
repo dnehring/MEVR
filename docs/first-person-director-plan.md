@@ -389,3 +389,34 @@ Rebuild from the pre-sweep baseline plus the two verified play windows
 in the private receipts. Match game, exact conversation, time and world
 mode. Use the curated directory with both tools in [scene-judge.md](scene-judge.md).
 The raw stance directory also includes the rejected first attempt.
+
+### Continuity review across the trilogy
+
+Replaying those 1,102 plays found 53 jump or disappearance observations. Of those, 36
+had enough timing and identity information to compare across recordings.
+Five groups repeated. All earlier role counts and placement results stayed
+the same.
+
+* ME3 repeated the turn on the transition from entry 29 to 27 and the
+  explicit hidden flag during entry 27 in both Citadel plays. Only the turn
+  shared authored facing, performance and clip travel cues.
+* ME2 repeated two bystander identity gaps during the transition from
+  entry 52 to 0 in Tali's introduction, each across three plays. In the
+  two inspected plays with both actors, Jacob and Miranda moved from the
+  participant list to the bystander list at identical recorded positions.
+  Their object IDs disappeared. Verify visibility before changing staging.
+* ME1 produced nine observations with no repeat meeting these criteria.
+  Preserve the original audit warnings in all games.
+* ME2 also repeated a pose jump for Wilson as a bystander in the
+  introduction's entry 2 across 19 plays. The head displacement was
+  9–14 cm. Eighteen events fell at 9.4–9.5 seconds and one at 10.5.
+  All were bracketed by samples, so none acquired a speaker cue.
+
+The archived audit still fails on Wilson's jump in both ME2 baseline
+plays and a 73 cm hand discrepancy in one of two ME3 refugee leader
+plays. Replaying the same windows with the previous judge reproduced
+both failures. Keep these open for runtime investigation.
+
+The [scene preflight](scene-reach-preflight.md) now separates interactions
+and their fallback branches. One further protected briefing attempt verified
+the corrected interaction but produced no new recording.

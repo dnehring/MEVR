@@ -59,4 +59,15 @@ level position agree. Ambiguity leaves the existing ranking intact.
 Evidence comes from `conversation-scan/Scan.cs` (`Upstream`),
 `scene-ledger.py` and `scene-reach.py` in `tools`. See the
 [recorded coverage](first-person-director-plan.md) for the original runs.
-Live confirmation of the corrected routes remains open.
+
+## Live check on 2026-12-12
+
+The verified ME2 state-120 fixture targeted Miranda at 1.4 m. The normal
+interaction and both scripted attempts on the NPC chat branch produced no
+conversation or stance samples. The log confirmed activation of the local
+boolean comparison and the conversation start. This establishes routing
+only. Next inspect the local boolean's source and the conversation entry
+conditions against a naturally progressed arrival. The door's plot checks
+do not establish that the NPC chat is available. The other briefing still
+needs its own runtime check. The protected session restored with zero
+differences.

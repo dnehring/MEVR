@@ -18,6 +18,9 @@ th{color:#a8c1d4;font-weight:500}#track{display:flex;gap:2px;margin-top:16px}#tr
 </style>
 <small>MEVR &nbsp; / &nbsp; OFFLINE DIALOGUE STUDY</small>
 <h1 id="title"></h1><p id="meta"></p>
+<details id="continuity" hidden open><summary>Continuity review</summary>
+<p>Jump to the recorded samples. A matching cue is context only. An identity gap leaves visibility unresolved.</p>
+<table id="flags"></table></details>
 <details id="search" hidden open><summary id="outcome"></summary>
 <p id="placement"></p><p id="limits"></p>
 <details id="marks"><summary>Player placement evidence</summary><table id="events"></table></details>
@@ -48,6 +51,21 @@ function row(id,values,head=false){
 }
 text('title',data.conversation);text('meta',data.source+'  ·  '+data.hfov+'° horizontal  ·  '+frames.length+' samples  ·  '+stages.length+' stages');
 el('slider').max=frames.length-1;
+if(data.continuity?.length){
+ el('continuity').hidden=false;
+ row('flags',['Samples','Entry','Object','Observation','Speaker cues'],true);
+ for(const e of data.continuity){
+  const timing=e.observed!=null&&e.observed!==e.seconds?' at '+e.observed+' s':'';
+  row('flags',['',e.entry??'—',e.actor??'Unresolved',e.detail+timing,e.cues.map(label).join(', ')||'—']);
+  for(const i of [e.before,e.index]){
+   if(i==null)continue;
+   const button=document.createElement('button');
+   button.textContent=frames[i].seconds+' s';
+   button.onclick=()=>{el('offset').value='state';show(i)};
+   el('flags').rows[el('flags').rows.length-1].cells[0].append(button);
+  }
+ }
+}
 const differences=frames.map((f,i)=>['record_only','projection_only'].includes(f.comparison)?i:-1).filter(i=>i>=0);
 text('mismatch',differences.length?'Next sight discrepancy ('+differences.length+')':'No rated discrepancies');
 el('mismatch').disabled=!differences.length;

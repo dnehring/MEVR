@@ -177,6 +177,28 @@ def inventory(game, poses, scans, tags, voice, tokens, compare=None):
     return rows, summary
 
 
+def recurring(comparisons):
+    """Group by scene, actor and entry transition, never by elapsed time or display name."""
+    groups = defaultdict(dict)
+    fields = ('actor', 'previousEntry', 'entry', 'role', 'kind', 'timing')
+    for play in comparisons:
+        for event in play.get('continuity', []):
+            if not event['comparable']:
+                continue
+            key = (play['game'], play['conversation'], *(event[k] for k in fields))
+            groups[key].setdefault(play['source'], []).append(event)
+    result = []
+    for (game, conversation, *values), sources in groups.items():
+        if len(sources) < 2:
+            continue
+        events = [e for group in sources.values() for e in group]
+        common = set.intersection(*(set(e['cues']) for e in events))
+        result.append(dict(game=game, conversation=conversation, **dict(zip(fields, values)),
+                           plays=len(sources), commonCues=sorted(common),
+                           samples={src: [e['index'] for e in group] for src, group in sources.items()}))
+    return result
+
+
 def build(sources, stances, tags, voice, tokens, names, compare_all=False):
     tables, summaries, bindings = {}, {}, {}
     games = {s[0] for s in sources}
@@ -203,6 +225,7 @@ def build(sources, stances, tags, voice, tokens, names, compare_all=False):
             check = dict(game=game, conversation=key, source=play[0]['_file'], samples=len(play), joined=bool(lines))
             if lines:
                 report = view.evaluate(play, lines)
+                check['continuity'] = report['continuity']
                 opt = position.optimize(play, lines, report)
                 check.update({k: opt[k] for k in ('outcome', 'marks', 'tested', 'eligible', 'best', 'blocked')})
             comparisons.append(check)
@@ -217,13 +240,16 @@ def build(sources, stances, tags, voice, tokens, names, compare_all=False):
         row['activeEntries'] = sorted({e for p in row['plays'] for e in p['entries']})
         row['coverage'] = coverage(row)
         row['ownerOnly'] = sorted({e for p in row['plays'] for e in p['ownerOnly']})
-    return dict(scans=summaries, comparisons=comparisons, rows=sorted(result, key=lambda r: (
+    return dict(scans=summaries, comparisons=comparisons, recurring=recurring(comparisons), rows=sorted(result, key=lambda r: (
         -len(r['plays']), -len(r.get('speakers', [])), r['game'], r['conversation'])))
 
 
 def render(report):
     rows = []
     summary = []
+    flags = defaultdict(list)
+    for event in report.get('recurring', []):
+        flags[event['game'], event['conversation']].append(event)
     for game in report['scans']:
         scenes = [r for r in report['rows'] if r['game'] == game]
         if not scenes:
@@ -250,6 +276,7 @@ def render(report):
                    c.get('listener', 0), c.get('ambiguous', 0), len(r['coverage']['covered']), len(r['ownerOnly'])]
         cells = [html.escape(str(x)) for x in columns]
         facts = dict(speakerEntries=r.get('speakers', []), listenerEntries=r.get('listeners', []),
+                     recurringContinuity=flags[r['game'], r['conversation']],
                      voiceEntries=r.get('voice', []), matchingReplies=r.get('repeatedEdges', []),
                      timedOrMultiple=r.get('timedEntries', []), observedEntries=r['activeEntries'],
                      speakingCoverage=r['coverage'], ownerOnlyEntries=r['ownerOnly'],
@@ -273,6 +300,8 @@ A name or binding alone does not confirm a role.</p>
 <p>Recorded samples count unambiguous roles. Duplicate actors stay separate. A role says nothing about line of sight.
 Matched entries require the same speaking role in the recording and script. Each counts once per conversation.
 Owner-only entries match an unnamed scene owner by object and starting position. They give no character credit.
+Recurring continuity flags in the details require the same object and entry transition in at least two plays.
+Shared cues describe the track and do not dismiss an audit finding.
 Expand a conversation for missing and unmatched indices. Sample counts include repeated plays.</p>
 <input type="search" aria-label="Filter rows" placeholder="Filter by game, conversation or evidence"
 oninput="for(const r of document.querySelectorAll('tbody tr'))r.hidden=![r.cells[0],r.querySelector('summary'),r.cells[2]].some(c=>c.textContent.toLowerCase().includes(this.value.toLowerCase()))">

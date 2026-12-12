@@ -149,6 +149,22 @@ def walk_findings(records):
             break
     return out
 
+def vanished_in_view(before, after):
+    """Match by object where possible. Subtitle labels can change between samples."""
+    if after.get('tag') == 'after-dip' or (before.get('cut') is not None and before.get('cut') != after.get('cut')):
+        return
+    shown = {q.get('id') or q.get('name') for q in after['people'] + (after.get('others') or [])
+             if not q.get('hidden')}
+    eyes = before['player'].get('eyes') or before['player'].get('at')
+    # Bystander records end at 20 m. Do not count someone walking out of that range.
+    near = [q for q in (before.get('others') or []) if eyes and q.get('at') and math.dist(q['at'][:2], eyes[:2]) < 1500]
+    for q in before['people'] + near:
+        if q.get('shepard') or q.get('hidden') or not q.get('inSight'):
+            continue
+        if (q.get('id') or q.get('name')) not in shown:
+            yield q
+
+
 def motion_findings(records):
     """[(record, detail, who)] of the pose-jump property: the first record whose `motion.poseJumps` (a scene's total so far) reaches
     POSE_JUMPS, with the last record's totals (the sequels' records since lane POSE1); none for records without `motion`."""
@@ -931,19 +947,9 @@ def findings(records):
     # Someone in sight and shown in a record, gone or hidden in the next, the next not after a dip (an `after-dip` record, or one
     # the mod wrote on a cut: its `cut` counter changed). Bystanders (`others`) count too: a pop in view is a pop.
     for before, after in zip(records, records[1:]):
-        if after.get('tag') in ('after-dip',) or (before.get('cut') is not None and before.get('cut') != after.get('cut')):
-            continue
-        # Keyed by the actor (`id`) where the record has one: a person's name changes once the subtitles name it (BioPawn_7 became
-        # "Ambassador Udina" between two records of the council hearing, 2026-11-20, lane FPC5: a vanish that never happened).
-        shown_after = {q.get('id') or q['name']: q for q in after['people'] + (after.get('others') or []) if not q.get('hidden')}
-        eyes = before['player'].get('eyes') or before['player']['at']
-        near = [q for q in (before.get('others') or []) if q.get('at') and math.dist(q['at'][:2], eyes[:2]) < 1500]
-        for q in before['people'] + near:  # (the bystanders' list ends at 20 m: one walking out of it is no pop)
-            if q.get('shepard') or q.get('hidden') or not q.get('inSight'):
-                continue
-            if (q.get('id') or q['name']) not in shown_after:
-                add('vanished-in-view', after, q['name'], f"in sight at {before.get('seconds', 0.0):.1f} s ({before.get('tag', '?')}), "
-                    f"gone at {after.get('seconds', 0.0):.1f} s ({after.get('tag', '?')}) with no dip between")
+        for q in vanished_in_view(before, after):
+            add('vanished-in-view', after, q['name'], f"in sight at {before.get('seconds', 0.0):.1f} s ({before.get('tag', '?')}), "
+                f"gone at {after.get('seconds', 0.0):.1f} s ({after.get('tag', '?')}) with no dip between")
     if len(gap_records) >= 2:
         st, worst = max(gap_records, key=lambda r: r[1])
         add('eyes-off-body', st, 'Shepard', f"{len(gap_records)} records at {BODY_AWAY_M} m or more, at most {worst:.2f} m")
