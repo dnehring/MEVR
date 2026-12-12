@@ -49,7 +49,7 @@ namespace mevr::game::sequel_conversation_world {
 
 // The camera-update handler; after ue3::runtime::Up.
 void TryStartup();
-void Tick(conversation_world::Link const& link);
+void Tick(float deltaSeconds, conversation_world::Link const& link);
 void Shutdown(conversation_world::Link const& link);
 // `mevr convo world [status | on | off | auto]`: the setting for this session, and what the last conversation did.
 std::string Console(std::string_view args);
@@ -59,6 +59,9 @@ bool InWorld();
 bool WantsHooks();
 // A moment's first-person view is up (a level cutscene a matinee walks Shepard in; ME1's conversation_world::MomentViewOn).
 bool MomentViewOn();
+// True while the player is actively walking during a held sequel conversation (PoseCovers composes ExploreLocomotion onto Moving).
+bool WalkLegsMoving();
+
 // The body under the player in a conversation shown in the world or a moment (ME1's conversation_world::BodyAway, which on the
 // sequels answers with this: arm IK and the body follower).
 conversation_world::BodyAwayState BodyAway();

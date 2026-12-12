@@ -30,8 +30,9 @@
 namespace mevr::game::pose_covers {
 
 // Once a game tick after arm IK (Mod.cpp): `firstPerson` arm IK drives first person this tick; `stepsWanted` the sequels' start
-// and stop steps are refused this tick (combat_stance::StartStepsActive).
-void Tick(bool firstPerson, bool stepsWanted);
+// and stop steps are refused this tick (combat_stance::StartStepsActive); `convoWalk` the player is walking during a held
+// sequel conversation (Idle/Start/Stop/SkidTurn composed onto Moving so the walk cycle drives the legs).
+void Tick(bool firstPerson, bool stepsWanted, bool convoWalk = false);
 void Shutdown();
 std::string Command(std::string const& rest);
 // The heartbeat's line.

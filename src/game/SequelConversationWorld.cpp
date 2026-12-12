@@ -330,6 +330,7 @@ bool TrackMovedLately(void const* actor, std::uint64_t withinMs) {
 using WalkStats = cw::WalkStats;
 std::string WalkSummary(WalkStats const& w, char const* what, std::uint32_t serial);  // (SequelWalk.inc)
 void WalkLegsEnd();  // (SequelWalk.inc: the walk's velocity zero and the gesture mode back at the scene's end)
+bool WalkLegsActive();  // (SequelWalk.inc: our own walk drives Velocity/Acceleration on Shepard's pawn)
 std::string LooksJson(std::uint32_t serial);  // the live audit's looks meant for the player (below)
 
 struct Conversation {
@@ -2091,13 +2092,16 @@ void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*pa
     // back after the fact is what no hook covers: ME2's gesture walks (root motion) and ME2's stage placements while its
     // placement function is not pinned.
     if (ue3::Object* const pawn = player::Pawn(controller); gSettings.shepardStays && pawn != nullptr && setLocation != nullptr) {
-        if (auto const at = player::Location(pawn); at && Distance(*at, gC.pin) > 2.0) {
+        bool const walking = WalkLegsActive();
+        double const pinLimit = walking ? 0.05 : 2.0;
+        if (auto const at = player::Location(pawn); at && Distance(*at, gC.pin) > pinLimit) {
             // Where the drawn scene has Shepard (research/96): each update's move of the game's own (a gesture walk's root
             // motion, undone here every update, so it never adds up on his pawn) summed; the scene's Shepard is the stage's mark
             // plus that walk (a root motion is relative: the authored walk from where the scene put him).
             // A step of a walk, not a placement (those are the source hook's), nor the opening's own placement at the stage's mark
-            // being undone (the first put-backs of a Stay or a walk-in: it is not a walk).
-            if (Distance(*at, gC.pin) < 300.0 && Distance(*at, gC.markAt) > 5.0) {
+            // being undone (the first put-backs of a Stay or a walk-in: it is not a walk), nor physWalking integrating our own
+            // walk Velocity/Acceleration.
+            if (!walking && Distance(*at, gC.pin) < 300.0 && Distance(*at, gC.markAt) > 5.0) {
                 gC.gameWalk.x += at->x - gC.pin.x;
                 gC.gameWalk.y += at->y - gC.pin.y;
                 gC.gameWalk.z += at->z - gC.pin.z;
@@ -2111,7 +2115,7 @@ void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*pa
             move.Set("NewLocation", gC.pin);
             ue3::runtime::Call(pawn, setLocation, move);
             write_journal::Wrote("ConversationWorld.pin", pawn, 0);
-            if (move.Return<bool>().value_or(false) && gC.pinned++ == 0) {
+            if (!walking && move.Return<bool>().value_or(false) && gC.pinned++ == 0) {
                 log::Info("conversation world: conversation {}: Shepard moved {:.0f} units by what no source hook withholds ({}): "
                           "put back where the player is", gC.serial, Distance(*at, gC.pin),
                     TrackMovedLately(pawn, 500) ? "a move track" : "a gesture's root motion or a placement");
@@ -3221,7 +3225,7 @@ void EndMoment(conversation_world::Link const& link, char const* why, bool publi
 }
 
 // One tick of the cinematic mode with the world wanted: true while the moment holds the view (the caller returns).
-bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, std::optional<std::uint8_t> mode) {
+bool TickMoment(float deltaSeconds, conversation_world::Link const& link, ue3::Object* controller, std::optional<std::uint8_t> mode) {
     bool const cinematic = mode && engine::adapter::GameMode(*mode) == engine::adapter::Mode::Cinematic;
     if (!cinematic || !WorldWanted() || link.publish == nullptr) {
         // Into a conversation shown in the world, its opening publishes this tick: no "off" between the two.
@@ -3343,7 +3347,9 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
             return false;
         }
     }
-    double const dt = std::clamp(static_cast<double>(now - gM.stepMs) / 1000.0, 0.0, 0.1);
+    double const dt = deltaSeconds > 0.0f && std::isfinite(deltaSeconds)
+        ? std::clamp(static_cast<double>(deltaSeconds), 0.0, 0.1)
+        : std::clamp(static_cast<double>(now - gM.stepMs) / 1000.0, 0.0, 0.1);
     gM.stepMs = now;
     // A moment held in the world: its lighting tracks off and the people they light in the level's light, as a conversation's.
     if (!gM.provisional && gSettings.lightingOff) scene_lighting::Hold("a moment held in the world");
@@ -4025,7 +4031,7 @@ std::string PeopleShown(ue3::Object* conversation, ue3::Object* pawn, int* hidde
 #include "SequelObserver.inc"
 #endif
 
-void Tick(conversation_world::Link const& link) {
+void Tick(float deltaSeconds, conversation_world::Link const& link) {
     // A tick that holds no view in the world says so to the host's floor lock (StepHeldHeight says the word when one is held).
     struct HeldWordEnd {
         ~HeldWordEnd() {
@@ -4136,7 +4142,7 @@ void Tick(conversation_world::Link const& link) {
         End(link, !conversationMode ? "the game left its conversation mode" : !WorldWanted() ? "the world mode is off" : "an older host");
         StepFootage(controller, mode);  // a remote shot: the 3D screen at half rate (research/85; PublishArmed sends it)
         // A level cutscene that walks Shepard (a moment, ME1's worldMoments = view): its own held view.
-        if (TickMoment(link, controller, mode)) return;
+        if (TickMoment(deltaSeconds, link, controller, mode)) return;
         std::uint64_t const nowMs = GetTickCount64();
         bool const armed = WorldWanted() && mode && *mode == 0 && gOnFootSinceMs != 0 && nowMs - gOnFootSinceMs >= 3000 && gFootPov.valid;
         bool const handover = gEndedShownMs != 0 && nowMs - gEndedShownMs < 300 && mode && !conversationMode;
@@ -4509,7 +4515,11 @@ void Tick(conversation_world::Link const& link) {
         // ME1's worldMove (SequelWalk.inc): the left stick along the head's facing, inside the circle, never into people, on the
         // floor, not through walls nor across a trigger's edge; when it walks is cw::DecideWalk's (the wheel, the latch, the seat, the
         // black, a ride, a scene action: the owner's rule of 2026-11-28).
-        double const dt = std::clamp(static_cast<double>(now - gC.stepMs) / 1000.0, 0.0, 0.1);
+        // Use the engine's per-tick deltaSeconds (like ME1's MovePlayer), never GetTickCount64() whose 15.6 ms timer quantization
+        // stepped the view 0, 2.2, 0, 2.2 uu on alternating frames at 90-144 fps and drove +-2-5 cm sawtooth hand jitter.
+        double const dt = deltaSeconds > 0.0f && std::isfinite(deltaSeconds)
+            ? std::clamp(static_cast<double>(deltaSeconds), 0.0, 0.1)
+            : std::clamp(static_cast<double>(now - gC.stepMs) / 1000.0, 0.0, 0.1);
         vr::controllers::State const pads = vr::controllers::Latest();
         vr::host_view::State const view = vr::host_view::Latest();
         auto const frame = HeldFrame();
@@ -4668,6 +4678,10 @@ MomentFacts Moment() {
     return m;
 }
 
+bool WalkLegsMoving() {
+    return gWalkLegs.moving;
+}
+
 conversation_world::BodyAwayState BodyAway() {
     // ME1's worldBody = player (research/69 "The body in scenes in the world", "The body that stayed at the mark"): in every
     // conversation shown in the world and in a moment, the body is the player's, slid by the body follower to where the view
@@ -4692,6 +4706,7 @@ conversation_world::BodyAwayState BodyAway() {
     // stick walks the view alone, by the stick.
     away.legsStand = moment ? cw::LegsStandWanted({.viewAway = true, .seated = seated, .walking = walking})
                             : (seated ? 0.0 : gWalkLegs.stand);
+    away.walkSpeedUps = seated ? 0.0 : (moment ? (walking ? gSettings.speedUnitsPerS : 0.0) : gWalkLegs.speedUps);
     // A seat is a place (research/76 section 11): the seat's frame under the player's upper body, from the cut down to the cut up.
     if (!gSeatFollow) {
         cw::SeatPlaceState const& sp = moment ? gM.seatPlace : gC.seatPlace;

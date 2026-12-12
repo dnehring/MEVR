@@ -61,6 +61,9 @@ struct Inputs {
     std::uint32_t seatSerial = 0;
     // A native traversal move (ME2's vault; TraversalBody()): the base's legs whatever the pawn's speed (the move's root motion).
     bool traversal = false;
+    // Held-scene walk speed over the floor (units a second; conversation_world::BodyAwayState::walkSpeedUps): lets BodyBase
+    // release the legs to the walk animation while walking in a held conversation even if Actor.Velocity was zeroed by physics.
+    double sceneWalkSpeedUps = 0.0;
 };
 
 // Arm IK: the base for this tick (Request::basePose), when the setting is on and a base is known; else learning.

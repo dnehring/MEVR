@@ -1968,6 +1968,7 @@ void Drive(double deltaSeconds) {
         in.seatedBody = scene.seatedBody;
         in.seatSerial = scene.seatSerial;
         in.traversal = body_base::TraversalBody();
+        in.sceneWalkSpeedUps = scene.walkSpeedUps;
         body_base::Fill(request, base, in);
         // The stepping legs (research/79, `[Body] baseMovingLegs = steps`): the legs below the hips from planted, stepping feet.
         if (body_base::SteppingWanted() && info->legs[kLeft] && info->legs[kRight]) {
@@ -2169,6 +2170,13 @@ void Drive(double deltaSeconds) {
                 if (arm.target != engine::bone_pose::Target::Component) continue;
                 arm.wrist = ik::Apply(*toNext, arm.wrist);
                 if (arm.hasRotation) arm.rotation = ik::Normalize(toNext->rotation * arm.rotation);
+            }
+            if (request.torso.enabled && !request.torso.goal.relative) {
+                request.torso.goal.head = ik::Apply(*toNext, request.torso.goal.head);
+                if (request.torso.goal.bodyMoves) request.torso.goal.bodyAt = ik::Apply(*toNext, request.torso.goal.bodyAt);
+                ik::Vec3 fwd = ik::Rotate(toNext->rotation, request.torso.goal.forward);
+                fwd = fwd - request.body.up * ik::Dot(fwd, request.body.up);
+                request.torso.goal.forward = ik::Normalize(fwd, request.torso.goal.forward);
             }
             request.gunShift = ik::Rotate(toNext->rotation, request.gunShift);
             ++gNextFramePredicted;

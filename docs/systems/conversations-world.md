@@ -568,12 +568,21 @@ within `worldDipWithinM` (8 m; `cw::NearestChange`). **Since 2026-11-13 in every
 so arm IK keeps the view's frame (it fell to its third person at the council hearing's opening and the body stayed at the mark
 for the whole scene); what places the player by Shepard's head reads his animated head (`MarkHeadOf`,
 `arm_ik::AnimatedHeadComponent`), never the one our body follower slid; a stick pushed through a cut walks only once let go.
-**On the sequels the legs walk as ME1's** (the owner's report of 2026-12-10, "his legs are static and my movement is just
-jittery"; `SequelWalk.inc` `WalkLegsStep`): each walked step writes the pawn's `Actor.Velocity` (zero once he stops), Shepard
-leaves the conversation's gesture mode for the walk (`BioPawn.m_bInGestures`, as the squad's walks do; back 0.5 s after he stops
-and at the scene's end), and the legs stand by leg IK from the walk's smoothed speed eased over 0.25 s (`cw::LegsStandWanted`,
-`cw::StepLegsStand`), not from the stick's tilt. Log `conversation world: walk: the legs walk ...` and, at the end, `the legs
-walked N times`. A moment's stick walks the view alone and keeps the stick rule.
+**On the sequels the legs walk as ME1's** (the owner's reports of 2026-12-06 and 2026-12-10, missing leg walk animation and
+hand/body jitter while walking in first-person dialogue; `SequelWalk.inc` `WalkConversationStep`/`WalkLegsStep`, `PoseCovers`,
+`BodyBase`, `ArmIk`): `sequel_conversation_world::Tick` steps with the engine's `deltaSeconds` (not quantized `GetTickCount64`
+ticks), `WalkConversationStep` moves Shepard's pawn immediately via `SetLocation` each walked tick with an axis-aligned
+wall-slide fallback (matching ME1's `MovePlayer`, with a 0.05 uu pin tolerance while walking so `OnUpdateCamera` never snaps
+back against `physWalking`), and `ArmIk`'s `GoalsInNextFrame` shifts the torso goal alongside the hands. For the walking legs,
+each walked step updates the pawn's `Velocity`, `Acceleration`, `bIsWalking`, `fMoveMag`, `m_fDesiredMaxSpeed` and
+`SFXModule_Locomotion.SetAcceleration` (restored on stop/end), exits the conversation's gesture branch via
+`BioGestureAnimSetMgr.m_nGestureState` and `BioAnimNodeBlendByAction` (`Posture` child 0, restored 0.5 s after stop or at scene
+end), feeds `BodyAwayState::walkSpeedUps` into `game/BodyBase` so `BodyBase` releases the leg bones (`weights.legs -> 0.00`)
+even if physics zeroed `Actor.Velocity` before `ArmIk` ticked, redirects `ExploreLocomotion` (`BioAnimNodeLocomotion`) onto
+`Moving` during `UpdateSkelPose` through `game/PoseCovers`, and advances the `EX_Walk` `AnimNodeSequence` via `SetPosition` at
+the walk's speed while `cw::LegsStandWanted`/`cw::StepLegsStand` eases leg IK stand down over 0.25 s. Log
+`conversation world: walk: the legs walk ...` and, at the end, `the legs walked N times`. A moment's stick walks the view alone
+and keeps the stick rule.
 **No walk-in past the guard's trigger** (the owner's report of 2026-12-10, Veetor's scene at Freedom's Progress: "a line on the
 ground, so I can't enter into the building"): a scene's place for Shepard whose straight way crosses a trigger edge the walk guard
 stops at (`conversation_walk::GuardedEdgeOnWay`, `cw::OpeningFacts::wayGuarded`) is no walk-in: the player goes there as the stage

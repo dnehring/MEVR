@@ -60,6 +60,9 @@ struct BodyAwayState {
     // How far the legs stand by leg IK (1) instead of playing the script's walk animation in place (0): 1 while the view
     // rests, 0 while it moves (the stick, the guided walk), eased; 0 with [Cinematics] worldLegs = walk.
     double legsStand = 0.0;
+    // The held scene's smoothed walk speed over the floor (units a second): lets game/BodyBase release the legs to the walk
+    // animation even when the game's own physics zeroed Actor.Velocity before ArmIk ticked.
+    double walkSpeedUps = 0.0;
     // The player's head drives Shepard (the owner's "Your head drives him", 2026-11-20; core cw::StepHeadDrive): a held scene with
     // the view with him (his pawn under the view), not seated, not under a dip. Arm IK keeps the view's frame (first person)
     // whatever his animated head does, on foot or not, and the torso bends up to ik::kHeadDriveBendDegrees to put his head at the

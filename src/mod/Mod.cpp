@@ -2203,7 +2203,8 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
 #endif
         // What the player's tree composes in first person, covered (research/76 Phase 1: his look-at chain, the sequels' steps).
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-        game::pose_covers::Tick(game::arm_ik::FirstPerson(), game::combat_stance::StartStepsActive());
+        game::pose_covers::Tick(game::arm_ik::FirstPerson(), game::combat_stance::StartStepsActive(),
+            game::sequel_conversation_world::WalkLegsMoving());
 #else
         game::pose_covers::Tick(game::arm_ik::FirstPerson(), false);
 #endif
@@ -2367,7 +2368,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::sequel_conversation_world::NoteMainMenu(MEVR_HOST_HAS(mainMenu) && gHost->mainMenu != nullptr &&
             (gHost->mainMenu() & kMainMenuOpen) != 0);
         if (game::sequel_conversation_world::WantsPoseHook()) EnsureBonePoseHook();
-        game::sequel_conversation_world::Tick(ConversationWorldLink());
+        game::sequel_conversation_world::Tick(deltaSeconds, ConversationWorldLink());
         // Scene actions (research/75): after the scene's tick, the player performs Shepard's scripted hand action in a held scene.
         {
             game::holsters::Link const haptics = HolsterLink();

@@ -8835,6 +8835,7 @@ BodyAwayState BodyAway() {
     away.on = true;
     away.riseUnits = gC.detached ? gC.detachedAt.z - at->z : 0.0;  // (at the mark, or walked with the pawn: the pawn's floor)
     away.legsStand = gSettings.legsStand && !seated ? gLegsStand : 0.0;  // seated: the seat's legs
+    away.walkSpeedUps = seated ? 0.0 : gViewSpeed;
     if (!gSeatFollow) {
         away.seatCapture = gSeatPlace.phase == cw::SeatPhase::SittingDown;
         away.seatedBody = cw::SeatedBody(gSeatPlace);
