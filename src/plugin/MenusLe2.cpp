@@ -11,6 +11,7 @@
 
 #include "core/Log.hpp"
 #include "game/GamepadMapping.hpp"
+#include "plugin/HudPanel.hpp"
 #include "plugin/Renderer.hpp"
 #include "plugin/TestLoop.hpp"
 #include "plugin/XrHost.hpp"
@@ -23,7 +24,6 @@
 #include "core/vr/WorldUi.hpp"
 #include "plugin/Calibration.hpp"
 #include "plugin/GamePointer.hpp"
-#include "plugin/HudPanel.hpp"
 #include "plugin/MainMenu.hpp"
 #include "plugin/OmniToolRail.hpp"
 #include "plugin/UiWorldFigure.hpp"
@@ -554,6 +554,10 @@ std::string SystemName() {
 namespace MevrSeams {
 
 bool WorldUiOwnsGui(int mode) noexcept {
+    // Only suppress the flat menu panel while the HUD panel can redirect and draw the game's UI.
+    if (!mevr::host::hud_panel::LastEngaged()) {
+        return false;
+    }
     // ME1's handover (research/69 item 38, xr_session.cpp's `gameMode == 7 && ConversationHandover()`): a GUI screen the game
     // opens as a conversation shown in the world ends (Opold's shop) keeps the world's presentation, not a frame of the flat
     // panel, until the mod puts the screen in the room or the 150 ms pass (research/le2-conversations-in-world.md 7.4).

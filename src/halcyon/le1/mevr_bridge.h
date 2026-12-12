@@ -75,6 +75,8 @@ bool CockpitLook() noexcept;
 // Render thread (draw hooks): UI draws go to the HUD panel. Armed by OverlayLayers for the frame
 // after a head-tracked world frame, while the panel is on.
 bool HudPanelArmed() noexcept;
+// Present thread: whether the HUD panel's texture, swapchain and shader pipeline are usable.
+bool HudPanelUsable() noexcept;
 // The galaxy window's Flash draws may precede the eye-copy boundary. Its panel
 // owns those backbuffer draws independently of the stereo mirror (research/51).
 bool HudPanelCapturesEarlyUi() noexcept;

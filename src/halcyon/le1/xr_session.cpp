@@ -3830,12 +3830,16 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
             s_lgTick = 0;   // next mode-7 entry logs immediately (tick 0)
         }
     }
-    // [MEVR] research/53: one of the game's screens stands in the room (the shop, the minigame...): a live in-world GUI.
-    const unsigned mevrWorldUi = MELEVR::MevrBridge::WorldUiOwnership(gameMode);   // [MEVR] active OR eligible pending ownership
+    // [MEVR] research/53: one of the game's screens stands in the room (the shop, the minigame...): a live in-world GUI,
+    // only while the HUD panel can actually redirect and draw the game's UI (otherwise fall back to the flat panel).
+    const bool sfr2CfgOn = cfg.sfr2Enabled && !cfg.stereoEnabled && !cfg.aerEnabled && !cfg.dibrEnabled;
+    const bool mevrHudPanelReady = mevr::vr::presentation::WorldUiPanelReady(
+        cfg.hudPanel, sfr2CfgOn, MELEVR::MevrBridge::HudPanelUsable());
+    const unsigned mevrWorldUi = mevrHudPanelReady ? MELEVR::MevrBridge::WorldUiOwnership(gameMode) : 0u;   // [MEVR] active OR eligible pending ownership
     if ((mevrWorldUi & 3u) != 0) liveWorldGui = true;   // [MEVR] mode 7 reservation; mode 10 still requires active publication
     // [MEVR] research/69 item 38: a GUI screen straight after a conversation in the world (Opold's shop, through a mode-0 tick):
     // the room's until the mod publishes it, not the flat panel for its first frame (0.07 s, 1 of 6 plays).
-    if (gameMode == 7 && MELEVR::MevrBridge::ConversationHandover()) liveWorldGui = true;
+    if (mevrHudPanelReady && gameMode == 7 && MELEVR::MevrBridge::ConversationHandover()) liveWorldGui = true;
     // [SFR] gate feed MOVED below the cine decision ([SFRGATE-LATCH 2026-08-12]): it used to be fed
     // the RAW mode byte here, which flaps 7/8/-1 mid-cutscene - the presentation held (CINEFLAPFIX)
     // but SfrModeAllowsReplay returns false for all three, so every blip killed the SECOND EYE pass
@@ -3938,7 +3942,7 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
     cineIn.inMovie      = inMovie;
     cineIn.liveWorldGui = liveWorldGui;
     cineIn.manualFlat   = g_flatCineCopyActive.load(std::memory_order_acquire);
-    cineIn.sfr2CfgOn    = cfg.sfr2Enabled && !cfg.stereoEnabled && !cfg.aerEnabled && !cfg.dibrEnabled;
+    cineIn.sfr2CfgOn    = sfr2CfgOn;
     cineIn.frontEndScreen = frontEndHold && cineIn.sfr2CfgOn && MELEVR::MevrBridge::FrontEndOnScreen();   // [MEVR] research/56
     cineIn.frontEndBoot   = cineIn.frontEndScreen && MELEVR::MevrBridge::FrontEndBeforeTitle();             // [MEVR] research/56
     CineDecision cine = DecideCine(cineIn, cfg);
@@ -5063,7 +5067,7 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
     bool submitted = false;
     // [MEVR] research/57: keep the last clean eyes while the opening call/classification/UI redirection catches up.
     // Do not acquire or overwrite eye images while holding: reuse their last released image and its exact projection.
-    const bool mevrHoldWorldUi = !frontEndHold && !forceFlatCine && MELEVR::MevrBridge::WorldUiHoldFrame(gameMode);
+    const bool mevrHoldWorldUi = mevrHudPanelReady && !frontEndHold && !forceFlatCine && MELEVR::MevrBridge::WorldUiHoldFrame(gameMode);
     bool sfrPairSubmitted = false;  // [FREEZETAG] the captured-pair path fed the eyes this present (fresh OR held);
                                     // false when the hold expired and the submit fell through to the live mono
                                     // path - live pixels must never inherit a frozen tag.

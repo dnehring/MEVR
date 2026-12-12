@@ -42,6 +42,12 @@ int RunWorldUiReturnTests() {
     CHECK(!pr::WorldGuiOwnsView(7, true, true)); // never override the front end
     for (int mode : {-1, 0, 5, 6, 8, 9, 255}) CHECK(!pr::WorldGuiOwnsView(mode, true, false));
     CHECK(pr::WorldGuiOwnsView(10, true, false)); // same ownership rule for the admitted minigame
+    // WorldUi suppresses the flat panel only while the HUD panel can actually redirect and draw the UI.
+    CHECK(pr::WorldUiPanelReady(true, true, true));
+    CHECK(!pr::WorldUiPanelReady(false, true, true)); // hudPanel off
+    CHECK(!pr::WorldUiPanelReady(true, false, true)); // non-SFR stereo mode (AER/Mono/DIBR)
+    CHECK(!pr::WorldUiPanelReady(true, true, false)); // panel swapchain refused / texture or pipeline failed
+    CHECK(!pr::WorldGuiOwnsView(7, pr::WorldUiPanelReady(true, false, true), false));
 
     CHECK(!view.Observe({101, 201}));
     CHECK(view.Remember(0, true, false)); // after party selection, only destination foot view is saved

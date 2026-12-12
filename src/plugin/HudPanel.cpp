@@ -457,6 +457,7 @@ XrSession gLayerSession = XR_NULL_HANDLE;
 std::uint64_t gLastFrameMs = 0;
 bool gLoggedPanel = false;
 std::uint64_t gNextPanelLogMs = 0;
+std::atomic<bool> gLastEngaged{true};  // Layer()'s last engaged verdict (any thread: WorldUiOwnsGui guard)
 
 } // namespace
 
@@ -849,6 +850,10 @@ bool Usable() noexcept {
     return !gPanelSwapchain.Refused() && !gPanel.failed && !(gPipeline.tried && !gPipeline.ready);
 }
 
+bool LastEngaged() noexcept {
+    return gLastEngaged.load(std::memory_order_acquire);
+}
+
 ID3D11Texture2D* Texture() noexcept {
     return gPanel.texture.Get();
 }
@@ -1062,6 +1067,7 @@ void Place(XrQuaternionf const& head, bool headValid, overlay::PanelSettings con
 
 void ForgetSession() noexcept {
     gPanelSwapchain.Forget();
+    gLastEngaged.store(true, std::memory_order_release);
 }
 
 XrCompositionLayerQuad const* Layer(Frame const& frame) noexcept {
@@ -1077,6 +1083,7 @@ XrCompositionLayerQuad const* Layer(Frame const& frame) noexcept {
         gLayerSession = frame.session;
     }
     bool const engaged = frame.enabled && frame.stereo && Usable();
+    gLastEngaged.store(engaged, std::memory_order_release);
     Draws const draws = TakeDraws();
     overlay::PanelSettings settings;
     settings.distance = std::clamp(frame.distanceM, 0.5f, 5.0f);

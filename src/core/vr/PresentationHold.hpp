@@ -24,6 +24,12 @@ inline constexpr bool WorldGuiOwnsView(int mode, bool owned, bool frontEnd) {
     return owned && !frontEnd && (mode == 7 || mode == 10);
 }
 
+// A room or wrist GUI may suppress the flat menu panel only while the HUD panel can actually
+// redirect and draw the game's UI; otherwise the UI stays baked fullscreen into both eyes with no pointer.
+inline constexpr bool WorldUiPanelReady(bool hudPanelOn, bool stereoRedirect, bool panelUsable) {
+    return hudPanelOn && stereoRedirect && panelUsable;
+}
+
 class FrontEnd {
 public:
     // Gameplay ends the start-up's front end once it lasts this many frames (the title's camera flight goes 6, 0 for a

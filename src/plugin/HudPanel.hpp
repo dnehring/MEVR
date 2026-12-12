@@ -58,6 +58,7 @@ bool HasTexture() noexcept;                 // made (UI drew into it)
 bool Ready() noexcept;                      // made with its tint: windows of it can be blitted
 bool HasTarget() noexcept;                  // its render target exists (cleared at a frame's end)
 bool Usable() noexcept;                     // its texture, swapchain and pipeline haven't failed
+bool LastEngaged() noexcept;                // any thread: Layer()'s last engaged verdict (enabled && stereo && Usable)
 ID3D11Texture2D* Texture() noexcept;        // for a readback probe
 
 // The colour correction of the game's UI (LE1's plugin/Colour, research/27): its shader prelude (compiled in front of

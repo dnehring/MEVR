@@ -496,6 +496,10 @@ bool HudPanelArmed() noexcept {
     return hud_panel::Armed();
 }
 
+bool HudPanelUsable() noexcept {
+    return hud_panel::Usable();
+}
+
 bool HudPanelCapturesEarlyUi() noexcept {
     return gGalaxyEarlyUi.load(std::memory_order_acquire);
 }
@@ -1258,7 +1262,11 @@ unsigned OverlayLayers(OverlayFrame const& frame, void const** layersOut, unsign
         galaxy.headValid = frame.headValid;
         galaxy.head = {ToQuat(frame.headOrientation), ToVec(frame.headPosition)};
         for (int e = 0; e < 2; ++e) {
-            galaxy.eyes[e] = {ToQuat(frame.eyeOrientation[e]), ToVec(frame.eyePosition[e])};
+            // Match the world projection layer's roll-removed pose when it is active so a second
+            // XrCompositionLayerProjection never disagrees with layer 0 on roll (as SequelSquadLayers).
+            galaxy.eyes[e] = frame.projectionValid
+                ? XrPosef{ToQuat(frame.projectionOrientation[e]), ToVec(frame.projectionPosition[e])}
+                : XrPosef{ToQuat(frame.eyeOrientation[e]), ToVec(frame.eyePosition[e])};
             XrFovf const fov{frame.projectionFov[e][0], frame.projectionFov[e][1], frame.projectionFov[e][2], frame.projectionFov[e][3]};
             bool const sane = fov.angleRight - fov.angleLeft > 0.5f && fov.angleUp - fov.angleDown > 0.5f;
             galaxy.fov[e] = sane ? fov : XrFovf{-0.785398f, 0.785398f, 0.785398f, -0.785398f};
@@ -1268,8 +1276,9 @@ unsigned OverlayLayers(OverlayFrame const& frame, void const** layersOut, unsign
         if (XrCompositionLayerBaseHeader const* layer = mevr::host::galaxy_hologram::Layer(galaxy); layer != nullptr && count < capacity) {
             layersOut[count++] = layer;
         }
-        // Squad placement's arc and ring while the right B is held (game/SquadPlace, HostServices v32).
-        {
+        // Squad placement's arc/ring (game/SquadPlace, HostServices v32) and first-person walk-end floor marker:
+        // only over a live world projection layer, tagged with its roll-removed eye poses.
+        if (frame.worldFrame && frame.projectionValid && !frame.menuOpen) {
             mevr::host::squad_place_draw::Frame place;
             place.session = galaxy.session;
             place.appSpace = galaxy.appSpace;
@@ -1278,7 +1287,7 @@ unsigned OverlayLayers(OverlayFrame const& frame, void const** layersOut, unsign
             place.headValid = galaxy.headValid;
             place.head = galaxy.head;
             for (int e = 0; e < 2; ++e) {
-                place.eyes[e] = galaxy.eyes[e];
+                place.eyes[e] = {ToQuat(frame.projectionOrientation[e]), ToVec(frame.projectionPosition[e])};
                 place.fov[e] = galaxy.fov[e];
             }
             place.eyeWidth = galaxy.eyeWidth;

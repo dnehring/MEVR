@@ -661,7 +661,7 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 82 | 82 | 65 | run 97, out 7, ungated 33, unreferenced 11, unbuilt 4 | 37 of 88 | 93 |
+| LE1 | halcyon-le1 | 82 | 82 | 65 | run 97, out 7, ungated 33, unreferenced 11, unbuilt 4 | 37 of 88 | 94 |
 | LE2 | halcyon-le2 | 86 | 76 | 63 | run 91, ready 8, out 12, ungated 33, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
 | LE3 | halcyon-le3 | 87 | 74 | 64 | run 89, ready 8, out 14, ungated 33, unreferenced 5, unbuilt 3 | 74 of 88 | 3 |
 <!-- /parity:summary -->
@@ -1204,6 +1204,7 @@ Each renderer's own seams (`MevrBridge`, its tree's `mevr_bridge.h`): the per-re
 | `HudPanelTarget` | yes | - | - |
 | `HudPanelTintBlends` | yes | - | - |
 | `HudPanelTintTarget` | yes | - | - |
+| `HudPanelUsable` | yes | - | - |
 | `InterpolateDestinationWritten` | yes | - | - |
 | `JournalFloorViewWrite` | yes | yes | - |
 | `MenuMouseFromOs` | yes | - | - |
