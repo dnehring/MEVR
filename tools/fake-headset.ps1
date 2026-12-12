@@ -86,12 +86,45 @@ Add-Type -Namespace MevrFake -Name Ini -MemberDefinition @'
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 public static extern bool WritePrivateProfileStringW(string section, string key, string value, string file);
 '@
-# [Debug] openxrRuntime in the deployed LE1MEVR.ini: the runtime manifest the game's process uses; '' removes the key.
+# One key of the shared settings.ini set ('' removes it), every other line kept byte for byte (UTF-8 without a BOM, as the
+# mod writes it; never WritePrivateProfileString, which rewrites the whole file through the ANSI code page).
+function Set-SharedKey([string]$Path, [string]$Section, [string]$Key, [string]$Value) {
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $text = [IO.File]::ReadAllText($Path, $utf8)
+    $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.AddRange([string[]]($text -split "`r?`n"))
+    $start = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i].Trim() -ieq "[$Section]") { $start = $i; break } }
+    if ($start -lt 0) {
+        if (-not $Value) { return }
+        while ($lines.Count -gt 0 -and $lines[$lines.Count - 1] -eq '') { $lines.RemoveAt($lines.Count - 1) }
+        $lines.Add(''); $lines.Add("[$Section]"); $lines.Add("$Key = $Value"); $lines.Add('')
+    } else {
+        $end = $lines.Count
+        for ($i = $start + 1; $i -lt $lines.Count; $i++) { if ($lines[$i].TrimStart().StartsWith('[')) { $end = $i; break } }
+        $at = -1
+        for ($i = $start + 1; $i -lt $end; $i++) { if ($lines[$i] -match "^\s*$([regex]::Escape($Key))\s*=") { $at = $i; break } }
+        if ($at -ge 0 -and $Value) { $lines[$at] = "$Key = $Value" }
+        elseif ($at -ge 0) { $lines.RemoveAt($at) }
+        elseif ($Value) { $lines.Insert($start + 1, "$Key = $Value") }
+        else { return }
+    }
+    [IO.File]::WriteAllText($Path, ($lines -join $nl), $utf8)
+}
+
+# [Debug] openxrRuntime: the runtime manifest the game's process uses; '' removes the key. Written to the deployed LE1MEVR.ini
+# and to the shared settings.ini's [Debug.LE1], which is what the host reads (plugin/HalcyonBridge). The old file alone reached
+# the host only as a change against its taken copy (settings-taken\LE1MEVR.ini, core/vr/SettingsFile Sync): once a taken copy
+# held the pin, a run's pin was no change, and the game came up on the machine's Virtual Desktop runtime (xrGetSystem -35,
+# no VR, 2026-12-11; gotchas/openxr-runtime-pin-taken-copy).
 function Set-ModRuntime([string]$Manifest) {
-    if (-not (Test-Path -LiteralPath $modIni)) { "no deployed LE1MEVR.ini at ${modIni}: the game's OpenXR runtime stays the machine's active one"; return }
     # A PowerShell $null becomes "" for a .NET string parameter (the key is then written empty); NullString is the real null,
     # which makes WritePrivateProfileString delete the key.
     $value = if ($Manifest) { $Manifest } else { [NullString]::Value }
+    $shared = Join-Path $env:LOCALAPPDATA 'MEVR\settings.ini'
+    if (Test-Path -LiteralPath $shared) { Set-SharedKey $shared 'Debug.LE1' 'openxrRuntime' $Manifest }
+    if (-not (Test-Path -LiteralPath $modIni)) { "no deployed LE1MEVR.ini at ${modIni}: the game's OpenXR runtime stays the machine's active one"; return }
     [MevrFake.Ini]::WritePrivateProfileStringW('Debug', 'openxrRuntime', $value, $modIni) | Out-Null
 }
 

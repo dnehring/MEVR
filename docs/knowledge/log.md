@@ -105,3 +105,4 @@
 * **Update**: [The owner's decisions](owner-decisions/index.md) records Miranda's likeness study scope, the Mako and Hammerhead cockpit requirements, the vehicles' seated controls and the opt-in DLSS delivery rule from the earlier sessions.
 * **Update**: [Working rules](working-rules/index.md) records the tracked-headset stereo acceptance gate and how to verify a scripted walking route.
 * **Create**: [Hybrid warp rejection can collapse stereo](gotchas/hybrid-warp-rejection-collapses-stereo.md) and [closed cockpit meshes can still intersect](gotchas/cockpit-mesh-intersections.md), from the 2026-12-05 ME2 headset failure and the Mako cockpit review that ended 2026-11-02.
+* **Create**: [The fake headset's runtime pin reached the host only as a change against its taken copy](gotchas/openxr-runtime-pin-taken-copy.md): two ME1 fake-headset runs came up flat on Virtual Desktop's runtime; `tools/fake-headset.ps1` now pins the shared settings.ini too.
