@@ -100,8 +100,10 @@ def main():
               not os.path.exists(os.path.join(sd.scans('LE2'), 'dlc-DLC_B.jsonl.partial')), 'a failed scan leaves nothing')
         check(not sd.made('LE2', 'scans'), 'the step stays unmade (no base.jsonl)')
         check(any('FAILED' in t for t in lines), 'the failure said')
-        # DLC_B now succeeds with nothing to record and writes no file (ME3's DLC_CON_GUN01): an empty scan, not a failure.
-        write(scanner, '@echo off\r\necho %1 | findstr /c:"DLC_B" >nul && exit /b 0\r\necho {"from": "%~1"}> "%~2"\r\n')
+        # DLC_B now has nothing to record: the real scanner says so and exits 1 on a sequel (ME3's DLC_CON_GUN01): an empty scan
+        # for a DLC, not a failure.
+        write(scanner, '@echo off\r\necho %1 | findstr /c:"DLC_B" >nul && (echo 16 packages read ^(0 failed^), 0 records -^> %2& exit /b 1)\r\n'
+                       'echo {"from": "%~1"}> "%~2"\r\n')
         check(sd.rebuild(['LE2'], only=('scans',), say=lambda t: None) == 0 and sd.made('LE2', 'scans'), 'a second rebuild makes it')
         b = os.path.join(sd.scans('LE2'), 'dlc-DLC_B.jsonl')
         check(os.path.exists(b) and os.path.getsize(b) == 0, 'a scan with nothing to record is an empty file')

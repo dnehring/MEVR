@@ -30,6 +30,7 @@ Tests: tests/SceneDataTests.py (ctest mevr-scene-data). MEVR_SCENE_DATA override
 import datetime
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -256,9 +257,19 @@ def run(cmd, say, dry):
 def scan_to(exe, src, dst, extra, say, dry):
     """One scanner call into dst.partial, renamed only when it succeeded (a half-written scan never counts as made)."""
     tmp = dst + '.partial'
-    code = run([exe, src, tmp] + extra, say, dry)
+    cmd = [exe, src, tmp] + extra
+    say('  $ ' + subprocess.list2cmdline(cmd))
     if dry:
         return 0
+    done = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, errors='replace')
+    out = done.stdout or ''
+    for t in out.splitlines():
+        say(t)
+    code = done.returncode
+    # The scanner fails a sequel's scan with no records (a whole game with none is broken); one DLC folder with none is real
+    # (ME3's DLC_CON_GUN01: 16 packages, 0 records). Only a DLC's, only with no package failed.
+    if code == 1 and os.path.basename(dst).startswith('dlc-') and re.search(r'\(0 failed\), 0 records ->', out):
+        code = 0
     if code != 0:
         if os.path.exists(tmp):
             os.remove(tmp)
