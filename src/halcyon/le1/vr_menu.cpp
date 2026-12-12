@@ -215,7 +215,7 @@ DWORD WINAPI HookedXInputGetState(DWORD idx, XINPUT_STATE* state) noexcept
             const bool menuUi = MenuOwnsLook();   // [DECOUPLEMENU] give the axes back to menus
             if (c.decoupledPitch && !menuUi) state->Gamepad.sThumbRY = 0;  // head owns look up/down; stick only turns (yaw)
             if (c.decoupledYaw   && !menuUi) state->Gamepad.sThumbRX = 0;  // head owns turning; stick only tilts (pitch)
-            if (c.moveFollowsHead) RotateMoveStickByHeadLook(&state->Gamepad);   // [MOVEFIX] run where you look
+            if (c.moveFollowsHead && !menuUi) RotateMoveStickByHeadLook(&state->Gamepad);   // [MOVEFIX][MEVR] run where you look; not in menus/wheels (WorldUi keeps headLook live)
         }
     }
     return r;
@@ -244,7 +244,7 @@ DWORD WINAPI HookedXInputGetStateEx(DWORD idx, XINPUT_STATE* state) noexcept
             const bool menuUi = MenuOwnsLook();   // [DECOUPLEMENU]
             if (c.decoupledPitch && !menuUi) state->Gamepad.sThumbRY = 0;
             if (c.decoupledYaw   && !menuUi) state->Gamepad.sThumbRX = 0;
-            if (c.moveFollowsHead) RotateMoveStickByHeadLook(&state->Gamepad);   // [MOVEFIX]
+            if (c.moveFollowsHead && !menuUi) RotateMoveStickByHeadLook(&state->Gamepad);   // [MOVEFIX][MEVR]
         }
     }
     return r;

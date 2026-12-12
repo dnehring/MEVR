@@ -190,9 +190,10 @@ bool MenuOwnsLook() noexcept
         s_lastMs = now;
         s_cached = (ME2VR::D3DCapture::GetMenuMode());
 #if defined(MEVR_ASI)
-        // [MEVR] a game screen of ours on the wrist leaves the GUI mode unflat (GetMenuMode false): its stick is still the menu's
+        // [MEVR] a game screen of ours on the wrist or the 3D galaxy projector leaves GetMenuMode false: its sticks are still the menu's
         const int gm = ME2VR::D3DCapture::GetAutoGameMode();
-        s_cached = s_cached || (gm == 7 && ::ME2VR::MevrBridge::WorldUiOwnsGui(gm));
+        s_cached = s_cached || (gm == 7 && ::ME2VR::MevrBridge::WorldUiOwnsGui(gm)) ||
+                   ((gm == 9 || gm == 10) && ::MevrSeams::GalaxyOwnsPresentation(gm));
 #endif
     }
     return s_cached;
@@ -268,7 +269,7 @@ DWORD WINAPI HookedXInputGetState(DWORD idx, XINPUT_STATE* state) noexcept
         if (g_open) ZeroMemory(&state->Gamepad, sizeof(XINPUT_GAMEPAD));
         else
         {
-            if (g_moveFollowsHead.load(std::memory_order_relaxed)) RotateMoveStickByHeadLook(&state->Gamepad);
+            if (g_moveFollowsHead.load(std::memory_order_relaxed) && !MenuOwnsLook()) RotateMoveStickByHeadLook(&state->Gamepad);  // [MEVR] WorldUi/Galaxy keep headLook live: don't rotate menu scrolling
             ApplyStickDecouple(&state->Gamepad);
         }
     }
@@ -289,7 +290,7 @@ DWORD WINAPI HookedXInputGetStateEx(DWORD idx, XINPUT_STATE* state) noexcept
         if (g_open) ZeroMemory(&state->Gamepad, sizeof(XINPUT_GAMEPAD));
         else
         {
-            if (g_moveFollowsHead.load(std::memory_order_relaxed)) RotateMoveStickByHeadLook(&state->Gamepad);
+            if (g_moveFollowsHead.load(std::memory_order_relaxed) && !MenuOwnsLook()) RotateMoveStickByHeadLook(&state->Gamepad);  // [MEVR] WorldUi/Galaxy keep headLook live: don't rotate menu scrolling
             ApplyStickDecouple(&state->Gamepad);
         }
     }

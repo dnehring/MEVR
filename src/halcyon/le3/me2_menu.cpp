@@ -146,8 +146,10 @@ bool MenuOwnsLook() noexcept
     if (now - s_lastMs >= 50)
     {
         s_lastMs = now;
+        const int gm = ME2VR::D3DCapture::GetAutoGameMode();
         s_cached = (ME2VR::D3DCapture::GetMenuMode() || ME2VR::EngineProbe::IsGalaxyMapOpen() ||
-                       ME2VR::EngineProbe::IsMenuInputOwned());
+                       ME2VR::EngineProbe::IsMenuInputOwned() || ::MevrSeams::WorldUiOwnsGui(gm) ||
+                       ::MevrSeams::GalaxyOwnsPresentation(gm));
     }
     return s_cached;
 }
@@ -215,7 +217,7 @@ inline void PostProcessPad(XINPUT_STATE* state) noexcept
 {
     if (state == nullptr) return;
     if (g_open) { ZeroMemory(&state->Gamepad, sizeof(XINPUT_GAMEPAD)); return; }
-    if (g_moveFollowsHead.load(std::memory_order_relaxed)) RotateMoveStickByHeadLook(&state->Gamepad);
+    if (g_moveFollowsHead.load(std::memory_order_relaxed) && !MenuOwnsLook()) RotateMoveStickByHeadLook(&state->Gamepad);  // [MEVR] WorldUi/Galaxy keep headLook live: don't rotate menu scrolling
     ApplyStickDecouple(&state->Gamepad);
 }
 
