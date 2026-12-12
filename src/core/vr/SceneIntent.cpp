@@ -52,7 +52,8 @@ LookForecast ForecastLook(IntentPerson const& person, Vec3 const& eyes, std::spa
     f.addressesAnother = !person.bystander && person.mobility != Mobility::Lying &&
                          AddressesAnother(person.at, person.sceneYawDeg, playerAt, others);
     f.owed = person.mobility != Mobility::Lying &&
-             LookOwedToPlayer(person.bystander, off, f.addressesAnother, std::hypot(person.at.x - eyes.x, person.at.y - eyes.y));
+             LookOwedToPlayer(person.bystander || !TurnsBody(person.mobility), off, f.addressesAnother,  // (held: the owner, 2026-12-11)
+                 std::hypot(person.at.x - eyes.x, person.at.y - eyes.y));
     f.turns = f.owed && !person.bystander && TurnsBody(person.mobility) && !playerOnMark;
     f.bodyOffDeg = SettledBodyOffDeg(off, f.turns, limits);
     f.faceOffDeg = ExpectedFaceOffDeg(off, f.turns, limits);

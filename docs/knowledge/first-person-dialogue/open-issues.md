@@ -138,8 +138,13 @@ ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <
     stays 96 degrees off (the look-at chain, not the body); (c) Avina, an ME3 stunt actor that keeps its facing, 5.6-5.8 s at 38
     degrees; (d) Tali's re-introduction, Miranda's look from 156 degrees reaching 54; (e) older: Lazarus's Miranda (5 of 22 on
     2026-12-03, none on 2026-12-04). A "where the player stands" class stays in the older records: speakers who cannot turn (seated:
-    Thane at the bar, the Illusive Man; stunt actors: Avina at 141 degrees) with the player behind them. Not changed: whether such a
-    speaker should turn (a swivel, a stunt actor's facing) or the player engage in front of them is the owner's call.
+    Thane at the bar, the Illusive Man; stunt actors: Avina at 141 degrees) with the player behind them. **Decided 2026-12-11** (the
+    owner, owner-rules "the people"): a person held in the director's pose is not turned toward the player, and a look is owed to it
+    only within a glance of its front. The judge and the mod's live audit apply it (`holds_pose`, `cw::LookOwedToPlayer`'s
+    `bodyHeld`); re-judged over the records since 2026-11-20 it cleared Avina (30 of 31 plays), Lazarus's Miranda (7 of 12), Thane
+    (3), Samara (1) and Kirrahe (1). Still owed, real faults: (a) Oculon BioPawn_2; (b) the Illium contact, seated with the player in
+    front and her face 96 degrees off (the look-at chain); (d) Tali's re-introduction, Miranda (12); Wilson (9, 50 degrees off,
+    within his front); Benezia (18, ME1, staged: minor).
 
 # Owed from the block of 2026-12-06 to 12-11 (gathered 2026-12-11)
 
@@ -161,7 +166,7 @@ The second block's work and the owner's reports since, as one list (research/121
 | `worldSquadOwnerClear` (`01e66312`, off) | moot since `4d69d1a7` (the hideout's case was the origin-parked pawn) | drop it, or the owner's yes |
 | Reach at scale | ME2 581 and ME3 757 conversation scenes against about 30 and 15 judged; the reach chain (`scene-reach.py` routes, the scene ledger, the cutscene census), lost in the 2026-12-05 drive cleanup, was rebuilt on 2026-12-11 in its durable home (`tools/scene_data.py`: ME2 577 routes, ME3 755; ME2's runner history kept, 31 runs; ME3's lost) | sweeps to grow the proven pools (ME2 5, ME3 0); ME2's save tool (`tools/le2-save.py write`, `0d24e93c`) now writes plot and place for a scene's start |
 | The decision pack (2026-12-06, research/119 "For the owner") | waiting: the provisional body base, the moment-end pop-in (a, b or c), the vantage (A to D), the levers `worldWatch` (ME3 546, ME2 166, ME1 58 cutscenes) and `worldNoPlace = presence` (265 scenes, 121 of them conversations) | the owner's answers |
-| People who can't turn (`face-off-you`: Wilson, Avina, Thane, Samara, Benezia) | the owner's rule: the speaker turns, or the player engages in front | the owner's answer |
+| People who can't turn (`face-off-you`: Wilson, Avina, Thane, Samara, Benezia) | decided 2026-12-11: a person held in the director's pose is not turned; a look is owed only within its front (judge and live audit; item 12) | the faults left: Oculon, the Illium contact, Tali's re-introduction's Miranda, Wilson |
 
 # Never seen in the headset
 

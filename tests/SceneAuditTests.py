@@ -135,6 +135,32 @@ near_b = [record(t, tag, 0.08, [ahead(10), bystander(40, 60)]) for t, tag in ((0
 check(any(f['rule'] == 'face-off-you' and f['who'] == 'Jacob' for f in sa.findings(near_b)), 'a bystander within a glance does')
 
 
+# A speaker held in the director's pose (the owner, 2026-12-11: Thane at his window, Samara meditating): the circle can't walk it
+# (`walks` false) or, in older records, its head is a seated one's. Past a glance of its body's facing it owes no look, as a
+# bystander; within it, judged as before. A speaker the circle can walk owes the look wherever the player stands.
+def posed(off_body, face, walks=False, head_z=170.0):
+    p = person('Samara', (150.0, 0.0), face, head_z=head_z)
+    p['yaw'] = 180.0 - off_body
+    if walks is not None:
+        p['walks'] = walks
+    return p
+
+
+def plays(*people):
+    return [record(t, tag, 0.08, list(people)) for t, tag in ((0.0, 'begin'), (2.0, 'opening'), (5.0, 'line-3'))]
+
+
+check(not any(f['who'] == 'Samara' for f in sa.findings(plays(posed(110, 60)))), 'a held speaker past a glance owes no look')
+check(any(f['rule'] == 'face-off-you' and f['who'] == 'Samara' for f in sa.findings(plays(posed(40, 60)))),
+      'a held speaker within a glance does')
+check(not any(f['who'] == 'Samara' for f in sa.findings(plays(posed(110, 60, walks=None, head_z=55.0)))),
+      'a seated speaker in a record without `walks` is held')
+check(any(f['rule'] == 'face-off-you' and f['who'] == 'Samara' for f in sa.findings(plays(posed(110, 60, walks=True)))),
+      'a speaker the circle can walk owes the look wherever the player stands')
+held_look = with_looks(plays(posed(110, 60)), a_look('off', who='Samara', settleS=-1.0, nearestDeg=96))
+check(not any(f['who'] == 'Samara' for f in sa.findings(held_look)), "the per-look path leaves a held speaker's look past a glance")
+
+
 # Udina before the Council (the owner's example): the game names the player his listener, but the staged scene faces him to the
 # Council 16.5 m ahead and away from the player: his look is the Council's (no face-off-you, no speaker-behind); faced toward the
 # player, it is the player's; an unstaged record without the mod's word is judged as before.

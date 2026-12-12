@@ -53,10 +53,20 @@ void TestForecast() {
     cw::IntentPerson p{{200.0, 0.0, 0.0}, 0.0, cw::Mobility::Standing, false};
     cw::LookForecast f = cw::ForecastLook(p, eyes, playerAt, nobody, false);
     CHECK(f.owed && f.turns && !f.faceOff && f.bodyOffDeg == 25.0);
-    // The same speaker seated (Joker in his chair): the face stops 95 short.
+    // The same speaker seated (Joker in his chair) with the player behind it: the chair holds the director's pose, and a look from
+    // behind its front is no look owed (the owner, 2026-12-11: Thane, Samara); in front of it, owed, and the neck reaches.
     p.mobility = cw::Mobility::Seated;
     f = cw::ForecastLook(p, eyes, playerAt, nobody, false);
-    CHECK(f.owed && !f.turns && f.faceOff && std::abs(f.faceOffDeg - 95.0) < 1e-6);
+    CHECK(!f.owed && !f.turns && !f.faceOff && std::abs(f.faceOffDeg - 95.0) < 1e-6);
+    p.sceneYawDeg = 140.0;  // the player 40 degrees off its front
+    f = cw::ForecastLook(p, eyes, playerAt, nobody, false);
+    CHECK(f.owed && !f.turns && !f.faceOff);
+    p.mobility = cw::Mobility::Fixed;  // a stunt actor the same
+    p.sceneYawDeg = 0.0;
+    CHECK(!cw::ForecastLook(p, eyes, playerAt, nobody, false).owed);
+    p.sceneYawDeg = 140.0;
+    CHECK(cw::ForecastLook(p, eyes, playerAt, nobody, false).owed);
+    p.sceneYawDeg = 0.0;
     // Standing, but the player stands where the stage composed Shepard: the composition is the stage's.
     p.mobility = cw::Mobility::Standing;
     f = cw::ForecastLook(p, eyes, playerAt, nobody, true);

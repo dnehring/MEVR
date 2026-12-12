@@ -2714,13 +2714,14 @@ void AuditStep(ue3::Object* controller, ue3::Object* pawn, std::vector<ue3::Obje
         bool const atShepard = look.target != nullptr && (look.target == pawn || look.target == conversationPlayer);
         bool const atPlayer = atShepard || (look.target != nullptr && look.target == eyesTarget);
         // Owed to the player (cw::LookOwedToPlayer, the owner's 2026-12-04 caution): the speaker's or the one spoken to, a bystander's
-        // only within a glance of its body's facing, never one the scene faces to another of its people (AddressesAnotherNow).
+        // or one held in the director's pose (the circle can't walk it: the owner, 2026-12-11) only within a glance of its body's
+        // facing, never one the scene faces to another of its people (AddressesAnotherNow).
         bool meant = false;
         if (atPlayer) {
             auto const rot = player::Rotation(actor);
             double const offBody = rot ? std::abs(std::remainder(std::atan2(eyes.y - place->y, eyes.x - place->x) * (180.0 / 3.14159265358979323846) -
                 YawDeg(*rot), 360.0)) : 0.0;
-            meant = cw::LookOwedToPlayer(actor != speaker && actor != listener, offBody,
+            meant = cw::LookOwedToPlayer((actor != speaker && actor != listener) || !CircleCanWalk(actor), offBody,
                 actor == speaker || actor == listener ? AddressesAnotherNow(actor, *place, pawn, conversationPlayer) : false,
                 std::hypot(eyes.x - place->x, eyes.y - place->y));
         }

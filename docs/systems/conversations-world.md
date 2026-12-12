@@ -329,7 +329,10 @@ a lane brief. This file is the long form behind it.
   than half its turn made in that time), near (within 35, never within 20) or short (ended in its turn's time, or still turning);
   **only looks owed to the player** (`cw::LookOwedToPlayer`, the owner's 2026-12-04 caution "make sure we don't go too wild with
   the ruleset"): the speaker's and the one spoken to, a bystander's only within `worldGlanceDeg`'s 70 degrees of its body's facing
-  (its body never turns: Jacob looking at Shepard from 95 degrees off his), never one **the scene faces to another of its people**
+  (its body never turns: Jacob looking at Shepard from 95 degrees off his), **the same for a speaker or one spoken to held in the
+  director's pose** (since 2026-12-11, the owner: Thane at his window, Samara meditating; the circle can't walk it: seated, a stunt
+  actor, off the ground, on a matinee's track; the records' `walks` false, `scene_audit.holds_pose`; re-judged over the records
+  since 2026-11-20 it cleared 44 of the face-off-you findings: Avina 30, Lazarus's Miranda 7, Thane 3, Samara 1), never one **the scene faces to another of its people**
   (`cw::AddressesAnother`: the scene's own facing for the person points within 30 degrees at another of the scene's people, up to
   30 m, and the player's drawn eyes and Shepard's mark both lie more than 60 degrees off it; Udina before the Council, whose lines
   the game gives the player as their listener: the sequels by the stage's last facing for the person, `AddressesAnotherNow`, which

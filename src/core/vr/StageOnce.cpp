@@ -134,10 +134,10 @@ bool AddressesAnother(Vec3 const& from, double sceneYawDeg, std::span<Vec3 const
     return true;
 }
 
-bool LookOwedToPlayer(bool bystander, double playerOffBodyDeg, bool addressesAnother, double distanceUnits, double glanceDeg,
+bool LookOwedToPlayer(bool bodyHeld, double playerOffBodyDeg, bool addressesAnother, double distanceUnits, double glanceDeg,
     double reachUnits) {
     if (addressesAnother || distanceUnits > reachUnits) return false;
-    return !bystander || std::abs(playerOffBodyDeg) <= glanceDeg;
+    return !bodyHeld || std::abs(playerOffBodyDeg) <= glanceDeg;
 }
 
 bool WalkPassesPlayer(Vec3 const& from, Vec3 const& to, Vec3 const& eyes, Vec3 const& walkVelocity, double clearUnits, double aheadS) {

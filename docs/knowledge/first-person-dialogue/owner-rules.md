@@ -68,6 +68,11 @@ given so it can be found in [Architecture](architecture.md) and [Settings](setti
 - **An authored formation is never changed "in any capacity"** (2026-11-22, Kirrahe's speech): nobody in it is movable, the
   squad included (`worldAuthoredHold`). An audience the scene faces at a speaker is kept; a group the scene points at Shepard
   faces the player (Tali's quarians: "I'm the threat"); seated people keep their seats.
+- **A person holding the director's pose is not turned toward the player** (2026-12-11, Thane and Samara: "a lot of these are from
+  the director"): someone the circle can't walk (seated, a stunt actor with no AI, off the ground, on a matinee's track) keeps the
+  pose the scene gave them, and their head turns only as far as it reaches from it. A look at the player is owed to them only
+  within a glance of their body's facing, as a bystander's: standing outside their front is the player's choice of place, never
+  face-off-you (`scene_audit.holds_pose`, `cw::LookOwedToPlayer`'s `bodyHeld`).
 - **Continuity: no drawn pops** (2026-11-29, Jacob on Lazarus: "characters would almost have discrete animation frames";
   "Ideally I want a robust fix"): a robust layer, not a closeness rule. Yes the same day to dropping the camera's cheats and to
   carrying real re-stages out of the player's sight (lane POSE1).

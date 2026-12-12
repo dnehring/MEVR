@@ -4378,14 +4378,16 @@ void StepAudit(ue3::Object* speaker, ue3::Object* listener) {
         bool const atShepard = IsShepardPawn(target);
         bool const atPlayer = atShepard || (target != nullptr && target == gEyes);
         // Owed to the player (cw::LookOwedToPlayer, the owner's 2026-12-04 caution): the speaker's or the one spoken to, a bystander's
-        // only within a glance of its body's facing, never one a staged scene faces to another of its people.
+        // or one held in the director's pose (the circle can't walk it: the owner, 2026-12-11) only within a glance of its body's
+        // facing, never one a staged scene faces to another of its people.
         bool meant = false;
         if (atPlayer) {
             auto const at = player::Location(actor);
             auto const rot = player::Rotation(actor);
             bool const pair = actor == speaker || actor == listener;
+            std::string notWalker;
             double const offBody = at && rot ? std::abs(YawDiffDeg(std::atan2(eyes.y - at->y, eyes.x - at->x) * kRadToDeg, YawDeg(*rot))) : 0.0;
-            meant = cw::LookOwedToPlayer(!pair, offBody, pair && at ? addressesAnother(actor, *at) : false,
+            meant = cw::LookOwedToPlayer(!pair || !CanWalk(st, notWalker), offBody, pair && at ? addressesAnother(actor, *at) : false,
                 at ? std::hypot(eyes.x - at->x, eyes.y - at->y) : 0.0);
         }
         auto const head = HeadOf(actor);

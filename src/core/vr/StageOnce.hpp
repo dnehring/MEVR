@@ -90,12 +90,14 @@ int PointedAt(Vec3 const& from, double yawDeg, std::span<Vec3 const> candidates,
 bool AddressesAnother(Vec3 const& from, double sceneYawDeg, std::span<Vec3 const> playerAt, std::span<Vec3 const> others,
     double maxDeg = 30.0, double awayDeg = 60.0, double reachUnits = 3000.0);
 
-// Whether a look at the player is owed to him (the audit's `meant`, judged by face-off-you): the speaker's or the one spoken to, a
-// bystander's only where its head reaches him with its body as the scene composed it (within `glanceDeg` of the body's facing: its
-// body never turns, ME1's worldGlanceDeg), never one whose stage faces it to another (AddressesAnother), and never one past
-// `reachUnits` from the player's eyes (`distanceUnits`, flat; 2026-12-04: the Illusive Man's pawn in his own set 283 m from the
-// player, who sees his hologram in the QEC room, profre_illusive_d). (scene_audit.py owed_look.)
-bool LookOwedToPlayer(bool bystander, double playerOffBodyDeg, bool addressesAnother, double distanceUnits = 0.0, double glanceDeg = 70.0,
+// Whether a look at the player is owed to him (the audit's `meant`, judged by face-off-you): the speaker's or the one spoken to; one
+// whose body is held (`bodyHeld`: a bystander's, or someone the scene holds in the director's pose, the circle unable to walk it:
+// seated, a stunt actor, off the ground, on a matinee's track; the owner, 2026-12-11, Thane and Samara) only where its head reaches
+// him with its body as the scene composed it (within `glanceDeg` of the body's facing: its body never turns, ME1's worldGlanceDeg);
+// never one whose stage faces it to another (AddressesAnother), and never one past `reachUnits` from the player's eyes
+// (`distanceUnits`, flat; 2026-12-04: the Illusive Man's pawn in his own set 283 m from the player, who sees his hologram in the QEC
+// room, profre_illusive_d). (scene_audit.py owed_look, holds_pose.)
+bool LookOwedToPlayer(bool bodyHeld, double playerOffBodyDeg, bool addressesAnother, double distanceUnits = 0.0, double glanceDeg = 70.0,
     double reachUnits = 3000.0);
 
 // Whether a walk straight from `from` to `to` passes the player: within `clearUnits` (flat) of the drawn eyes or of where the player's

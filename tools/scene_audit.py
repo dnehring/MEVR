@@ -459,17 +459,34 @@ def addresses_another(st, p):
     return all(math.dist(q[:2], frm[:2]) < 30.0 or _yaw_off(frm, q, p['yaw']) > ADDRESS_AWAY_DEG for q in player)
 
 
+SEATED_HEAD_UNITS = 62.0  # cw::MobilityLimits::seatedHeadUnits: a head this near its place's height sits (55 in a chair, 70-82 standing)
+
+
+def holds_pose(p):
+    """The scene holds p in the director's pose (the owner, 2026-12-11: Thane at his window, Samara meditating): the circle can't walk
+    it (the records' `walks` false: a stunt actor with no AI, seated, off the ground, on a matinee's track), or, in records without
+    `walks`, its head is a seated one's. cw::LookOwedToPlayer's `bodyHeld` (a bystander's or this)."""
+    if p.get('walks') is False:
+        return True
+    head, at = p.get('head'), p.get('at')
+    return bool(head and at) and head[2] - at[2] < SEATED_HEAD_UNITS
+
+
 def owed_look(st, p, at_player=None):
     """cw::LookOwedToPlayer's twin: a look at the player (meant_for_you, or `at_player`: the mod's per-look list says so) owed to him:
-    the speaker's or the one spoken to (unless the scene faces it to another, addresses_another), a bystander's only within GLANCE_DEG
-    of its body's facing (its body never turns). face-off-you judges these only."""
+    the speaker's or the one spoken to (unless the scene faces it to another, addresses_another), a bystander's or one held in the
+    director's pose (holds_pose) only within GLANCE_DEG of its body's facing (its body never turns: standing outside its front is the
+    player's choice of place, the owner's 2026-12-11 rule). face-off-you judges these only."""
     if not (meant_for_you(p) if at_player is None else at_player):
         return False
     eyes = st['player'].get('eyes') or st['player']['at']
     if p.get('at') and math.dist(p['at'][:2], eyes[:2]) > FACE_REACH_UNITS:
         return False
     if p.get('role') in ('speaker', 'listener'):
-        return not addresses_another(st, p)
+        if addresses_another(st, p):
+            return False
+        if not holds_pose(p):
+            return True
     if p.get('yaw') is None or not p.get('at'):
         return True
     return _yaw_off(p['at'], eyes, p['yaw']) <= GLANCE_DEG
@@ -554,7 +571,7 @@ def authored_formation(st):
     for p in st['people']:
         if p.get('shepard') or p.get('hidden') or not p.get('at') or p.get('yaw') is None or not is_person(p['name']):
             continue
-        seated = bool(p.get('head')) and p['head'][2] - p['at'][2] < 62.0
+        seated = bool(p.get('head')) and p['head'][2] - p['at'][2] < SEATED_HEAD_UNITS
         folks.append({'name': p['name'], 'at': p['at'], 'yaw': p['yaw'], 'squad': bool(p.get('squad')), 'seated': seated,
                       'owner': bool(p.get('owner')), 'focus': bool(p.get('owner')) or p.get('role') == 'speaker'})
     for q in st.get('others') or []:
