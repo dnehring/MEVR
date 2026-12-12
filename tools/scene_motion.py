@@ -34,10 +34,14 @@ def transition(path, game, conversation, entry, tag):
     key = one((k for track in line['gestures'] if not track.get('disabled')
                and (track.get('actor') or '').casefold() == tag.casefold()
                for k in track['keys'] if not k.get('invalid') and k.get('weight', 1) > 0), 'actor key')
+    return transition_curve(key, records('anim'))
+
+
+def transition_curve(key, animations):
     if (not key.get('transSet') or not key.get('trans') or key.get('rate') != 1 or key.get('weight') != 1
             or key.get('gesture') or any(key.get(k) for k in ('startOffset', 'endOffset', 'chain', 'dynSets'))):
         raise ValueError('Requires a simple, full-weight transition at native rate')
-    clip = one((r for r in records('anim') if r['set'].casefold() == key['transSet'].casefold()
+    clip = one((r for r in animations if r['set'].casefold() == key['transSet'].casefold()
                 and r['seq'].casefold() == key['trans'].casefold()), 'transition clip')
     if clip.get('rotationOnly') is not False or clip.get('rateScale') != 1:
         raise ValueError('Unsupported translation or rate policy')

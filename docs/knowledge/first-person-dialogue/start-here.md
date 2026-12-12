@@ -8,6 +8,15 @@ timestamp: 2026-12-12T00:30:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-12-01T18:30:00Z }
 ---
 
+# Current work
+
+The [offline director simulator](../../director-simulator.md) is the primary
+workstream as of 2026-12-12. Resume with the missing movement of the second
+squadmate and verify the same approach on unrelated conversations. Preserve
+the uncalibrated prediction and use separate recordings for calibration and
+comparison. The [execution plan](../../first-person-director-plan.md) lists
+the remaining runtime checks.
+
 # What it is
 
 First-person dialogue (the code says "conversations in the world") lets the player stand inside a conversation or

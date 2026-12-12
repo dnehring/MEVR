@@ -1,0 +1,123 @@
+<!-- SPDX-License-Identifier: MIT -->
+# Offline director simulator
+
+The first implementation runs selected LE1, LE2 and LE3 dialogue routes
+from local package exports. Build `mevr-scene-predict` in build-trilogy.
+Keep every input and generated file private. The simulator has no game,
+headset, network or model dependency during replay.
+
+## Compile and replay
+
+Use a pose census and the matching conversation scan for the same game.
+Use the fully qualified conversation name from the census. Every output
+file or replay folder must be new.
+
+```powershell
+$scene = 'procer_vixen_intro_d_d.procer_vixen_intro_d_dlg'
+python -I tools/scene_sim.py compile --game LE2 --scene $scene --poses $poses --scans $scan --path E0 R0 E1 R1 E2 --out $timeline
+python -I tools/scene_sim.py replay $timeline --out $folder
+```
+
+Open the generated `index.html` locally. Scrub the line clock, step one
+sample, or choose an event or a point on the clip chart. Change player
+paths without changing the time. The adjacent `replay.json` holds the
+inputs and per-tick results. Existing compiled timelines can be replayed
+without the original packages.
+
+Use `E13 R14 E16 R16 E18 R19 E19 R11 E12` or
+`E0 R0 E1 R1 E2 R2 E3 R3 E4 R11 E12` for
+`procer_vixen_briefing_d_d.procer_vixen_briefing_d_dlg`. The compiler
+checks ordered entry/reply adjacency including automatic edges. It cannot
+establish plot eligibility or active wheel membership. Use [branch
+selection](scene-reach-preflight.md) for those checks. A silent automatic
+edge consumes no time. Other choices take an optional synthetic
+`--wait 2` seconds each. Line lengths come from package tracks.
+
+* `--paths` takes a JSON object of named paths. Each waypoint contains
+  seconds and world X/Y offsets in cm relative to the starting player.
+  The sampler interpolates linearly and holds the endpoints. Example
+  `{"still":[[0,0,0]],"cross":[[0,0,0],[1.8,0,-270],[4.5,0,-270],[7,0,0]]}`.
+  Paths do not test collision, navigation, comfort or whether the game
+  would accept the movement.
+* `--cast` replaces the entire inferred cast. Start from the timeline's
+  `initial` object. Each lowercase actor key has x, y, yaw in degrees,
+  and a boolean `free` for body turns. Set `squad` explicitly for a
+  confirmed squadmate. The player is required. Without overrides, Node1
+  is the player, Node2 the owner and subsequent nodes the speaker list
+  in order. These are hypotheses, particularly weak in LE1. Missing
+  roles remain unresolved. Default bodies are fixed. The simulator treats
+  authored mark and animation keys conservatively, protecting their actor
+  for the entire line. Real engine targeting, rank refusals and bone-level
+  constraints can differ.
+* `--stage-once` uses the shared stage space, restage and facing gates.
+  It assumes an unobstructed, fixed opening space. A real move is applied
+  instantly. The default comparison follows authored NPC marks. Neither
+  mode moves the simulated player to a camera or stage mark. Player marks
+  remain events. The player follows the selected input path.
+* `--hz` defaults to 30. Native replay uses the same role, glance,
+  attention dwell and fallback turn functions as the game. Identifiers
+  for staggered bystander glances are deterministic offline ordinals.
+  State resets between paths. Commands are predicted decisions, not
+  measurements of a rendered face.
+* Simple full-weight, native-rate transition clips with unambiguous
+  translation data supply pelvis height relative to the mesh. Other
+  gestures and starting poses remain instructions. The chart never
+  interpolates gaps between clips. Keys outside the line are retained
+  for inspection and excluded from execution. Full skeletal blending,
+  scripted events, dynamic animation selection, IK and rendering remain
+  outside this model.
+
+## Calibration and validation
+
+Keep the original timeline. Compile a second with `--calibrate $trailA
+--alias owner procer_vixen`. This uses first recorded pawn samples within
+150 ms of the first entry and replaces timing only between consecutive
+entries linked by a silent automatic reply. It never scales animation time.
+Replay each timeline with `--trail $trailB --trail $trailC --alias owner
+procer_vixen`. Comparisons require the same game, conversation, ordered
+entry sequence and unambiguous actor tags. Repeated calibration files
+are refused by hash. Check that different files really are separate plays.
+Position errors compare sampled XY at the same time within each line.
+Timing drift uses the first observed entry as zero. Trail timestamps can
+start after the actual line onset.
+
+To capture **placement decisions** in an already protected development
+sequel run, use `-Setup 'mevr convo cutprobe trace'`. The log records
+the inputs before StepScenePlace chooses a destination. This is the
+rested placement request only. It does not include every raw engine call.
+
+```powershell
+python -I tools/scene_sim.py placements $savedLog --vary --out $newFile
+```
+
+The original request is evaluated through DecideOpening and the experimental
+KeepLocalCast gate. Six optional alternatives each vary one field. They
+are sensitivity checks and may be physically impossible combinations.
+
+## First measurements, 2026-12-12
+
+* One protected briefing capture at entry 16 requested a move of 37.13 m.
+  It lacked a floor and had zero nearby people. Live and replay both
+  stayed. With only the count changed to one the existing rule cut and
+  the experimental rule stayed. With only floor support added both cut.
+  The live positive case for this guard is still open.
+* In two separate introduction recordings, uncalibrated entry 2 started
+  1.928 and 1.898 seconds late relative to entry 0. Calibration on a
+  third recording reduced those errors to 0.080 and 0.050 seconds.
+  The median opening XY error for the owner fell from 119.63 cm to zero.
+  This checks repeatability within one route, not unseen conversations.
+* With calibrated starting positions, explicit squad membership and
+  stage once, Wilson's median entry 0 error fell from 127.29 cm to zero
+  in the blend-on comparison. Jacob still had median entry 2 errors
+  of 129.93 and 136.73 cm. Next capture actual movement requests and
+  distinguish squad follow, navigation and animation travel. Validate
+  on a second scene before changing behavior.
+* In a synthetic free-owner briefing test, crossing behind and staying
+  there produced one turn. A brief crossing, retreat and stationary
+  control produced none. These are model outputs. No gaze fix is claimed.
+* Cole in LE1 and the Normandy communications scene in LE3 compiled
+  and played entry 0. Each had an unbound role. No live parity claim.
+* On this machine the median of seven four-path batches at 30 Hz was
+  about 114 ms for the calibrated introduction and 205 ms for the
+  free-owner briefing. This covers sampling, native process startup,
+  decisions and result parsing, excluding compilation and HTML output.

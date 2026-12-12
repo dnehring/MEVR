@@ -16,12 +16,14 @@ def records(path, kinds):
                     yield item
 
 
-def stage_for(name, scans):
+def stage_for(name, scans, game=None):
     """An unresolved or ambiguous stage has no usable coordinates."""
     candidates = {}
     for path in scans:
         for src in sorted(path.glob('*.jsonl')) if path.is_dir() else [path]:
             for r in records(src, ['start']):
+                if game is not None and r.get('game', game) != game:
+                    continue
                 if (r.get('conv') or '').casefold() != name or not r.get('stageNodes'):
                     continue
                 nodes = {n['name'].casefold(): n for n in r['stageNodes']}

@@ -3766,7 +3766,7 @@ void StepScenePlace(ue3::Object* pawn, std::uint64_t now) {
         cwalk::GuardedEdgeOnWay(WalkStepFacts(pawn, gC.pin, gC.pin, true, gC.serial), cw::Vec3{gC.pin.x, gC.pin.y, gC.pin.z}, cw::Vec3{at.x, at.y, at.z});
     facts.wayGuarded = guardedEdge.has_value();
 #ifdef MEVR_MOD_DLL
-    if (gCutProbe != CutProbe::Off && !facts.floorAtMark && facts.markUnits > 1000.0) {
+    if (gCutProbe != CutProbe::Off) {
         bool local = false;
         for (auto* actor : Speakers(gC.controller, ConversationPlayer(gC.controller))) {
             if (actor == pawn || !IsPerson(actor)) continue;
@@ -3779,7 +3779,13 @@ void StepScenePlace(ue3::Object* pawn, std::uint64_t now) {
             }
             local = true;
         }
-        bool const keep = cw::KeepLocalCast(facts, local, gBlackMs != 0 && now - gBlackMs <= 1500);
+        bool const recentBlack = gBlackMs != 0 && now - gBlackMs <= 1500;
+        // Capture inputs before either placement decision. Coordinates in game units (cm).
+        log::Info("director input: {{\"scene\":{},\"ms\":{},\"entry\":{},\"placement\":{{\"distanceCm\":{},\"riseCm\":{},"
+                  "\"floor\":{},\"sight\":{},\"guarded\":{},\"people\":{},\"local\":{},\"recentBlack\":{}}}}}",
+            gC.serial, now - gC.startMs, gEntryNow.Read<std::int32_t>(gC.controller).value_or(-1),
+            facts.markUnits, facts.riseUnits, facts.floorAtMark, facts.sightToMark, facts.wayGuarded, facts.peopleNearMark, local, recentBlack);
+        bool const keep = cw::KeepLocalCast(facts, local, recentBlack);
         log::Info("cut probe: destination {:.2f} m, nearby people {}, cast local {}, would stay {}, placement enabled {}",
             facts.markUnits / 100.0, facts.peopleNearMark, local, keep, gCutProbe == CutProbe::Placement);
         if (keep && gCutProbe == CutProbe::Placement) return;

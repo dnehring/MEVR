@@ -5,6 +5,16 @@ Agreed 2026-12-12. Codex owns dialogue tuning. This is the execution plan for
 [T49](trilogy-plan.md) alongside the [issue register](knowledge/first-person-dialogue/open-issues.md)
 and [confidence plan](scene-confidence-plan.md). The ME3 opening is the first end-to-end milestone.
 
+## Current priority
+
+On 2026-12-12 the owner asked to “make the offline director simulator our
+primary workstream”. Repeated launches, approach walks and dialogue waits
+limit iteration. Start with Miranda's introduction and briefing. Keep
+scene names in test data only. Run package timelines and replay captured
+inputs through shared C++ decisions before booking new game time.
+See the [simulator guide and measured limits](director-simulator.md).
+The ME3 opening remains the broader acceptance milestone.
+
 ## Outcome and constraints
 
 The player can look and move naturally as Shepard while understanding who is speaking, what they

@@ -390,11 +390,86 @@ def test_spatial(exe):
           'a safe parallel path')
 
 
+def test_director(exe):
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location('sim', os.path.join(HERE, '..', 'tools', 'scene_sim.py'))
+    sim = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sim)
+    program = Path(exe)
+    mark = dict(distanceCm=2300, riseCm=0, floor=False, sight=False, guarded=False, people=1,
+                local=True, recentBlack=False)
+    results = sim.native(program, [dict(placement=dict(mark, **changes)) for changes in
+                                   ({}, {'local': False}, {'floor': True}, {'recentBlack': True}, {'people': 0})])
+    check(results[0] == {'current': 'cut', 'placement': 'stay'}, 'extra cannot justify an unsupported destination')
+    check(all(r['current'] == r['placement'] for r in results[1:]), 'preserve control decisions')
+    probe, = sim.placements(program, [dict(placement=dict(mark, people=0))], True)
+    check(probe['inputs']['placement']['people'] == 0 and len(probe['alternatives']) == 6
+          and [a['changed'] for a in probe['alternatives'] if a['decisions'] == results[0]] == ['people'],
+          'only the nearby-people variation changes the placement policy result')
+    graph = dict(starting=[0], entries=[dict(exportId=1, speaker=-1, listener=-2, replies=[0]),
+                                       dict(exportId=2, speaker=-1, listener=-2, replies=[])],
+                 replies=[dict(type='REPLY_AUTOCONTINUE', entries=[1], exportId=3)])
+    try:
+        list(sim.route(graph, ['E0', 'R0', 'E0']))
+        check(False, 'unlinked jump refused')
+    except ValueError:
+        pass
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder)/'data'
+        start = dict(kind='start', conv='test', stageNodes=[dict(name='Node1', at=[-140,0,0], yaw=0),
+                                                          dict(name='Node2', at=[0,0,0], yaw=0)])
+        rows = [start, dict(kind='conversation', game='LE2', name='test', speakers=[], **graph),
+                dict(kind='line', game='LE2', conversation='test', node=1, length=2, cuts=[.7], gestures=[]),
+                dict(kind='line', game='LE2', conversation='test', node=2, length=1, gestures=[],
+                     facings=[dict(actor='Owner', keys=[dict(t=0, node='Node2', apply=True, ori=15),
+                                                      dict(t=1.1, node='Node1', apply=True, ori=90)])])]
+        path.write_text(''.join(json.dumps(r)+'\n' for r in rows))
+        compiled = sim.compile_scene('LE2', 'test', path, [path], ['E0','R0','E1'], 3)
+        check(compiled['seconds'] == 3 and compiled['events'][-1]['outside'], 'auto edge has no wait, late key flagged')
+        cast = compiled['initial']
+        motion = {'still': [[0,0,0]], 'retreat': [[0,0,0],[.5,-400,0]], 'repeat': [[0,0,0]]}
+        held = sim.replay(compiled, program, motion, cast, 30)['runs']
+        check(held['still']['turns'] == 0, 'conservative held binding')
+        cast['owner']['free'] = True
+        runs = sim.replay(compiled, program, motion, cast, 30)['runs']
+        check(runs['still'] == runs['repeat'], 'state isolated between deterministic takes')
+        check(runs['still']['turns'] == 1 and runs['retreat']['turns'] == 0, 'movement changes reface decision')
+        frames = runs['still']['frames']
+        check(not any(f['actors']['owner']['began'] for f in frames[:30]), 'respect dwell')
+        check(all(f['actors']['owner']['protected'] and f['actors']['owner']['yaw'] == 15 for f in frames[60:]),
+              'authored yaw survives simulated input')
+        check(frames[21]['actors']['owner']['x'] == 0, 'a camera cut does not move the actor')
+        compiled['events'][-2].update(x=120)
+        literal = sim.replay(compiled, program, motion, cast, 30)['runs']['still']['frames'][60]
+        staged = sim.replay(compiled, program, motion, cast, 30, True)['runs']['still']['frames'][60]
+        check(literal['actors']['owner']['x'] == 120 and staged['actors']['owner']['x'] == 0,
+              'native stage-once rule suppresses a nearby displacement')
+        trail = dict(kind='mevr-scene-trail', version=2, game='LE2', ended=1,
+                     scenes=[dict(scene=1, conversation='BioConversation test')],
+                     lines=[dict(scene=1, t=-2.4, entry=0), dict(scene=1, t=-1, entry=1)],
+                     columns=['t','x','y','yaw','entry'],
+                     people=[dict(scene=1, tag='cast', rows=[[-2.4,17,15,0,0],[-1,0,0,15,1]])])
+        source = Path(folder)/'trail'
+        source.write_text(json.dumps(trail))
+        aligned = sim.compile_scene('LE2','test',path,[path],['E0','R0','E1'],0,source,{'owner':'cast'})
+        check(aligned['seconds'] == 2.4 and aligned['initial']['owner']['x'] == 17, 'auto timing and first position')
+        result = sim.replay(aligned, program, motion, aligned['initial'], 30)
+        measured = sim.compare(result, trail, {'owner':'cast'})
+        check(measured[1]['driftS'] == 0 and measured[0]['actors']['owner']['medianXYCm'] == 0, 'trail clock')
+        trail['lines'] *= 2
+        try:
+            sim.compare(result, trail, {'owner':'cast'})
+            check(False, 'ambiguous sequence rejected')
+        except ValueError:
+            pass
+
+
 def main():
     if len(sys.argv) < 2 or not os.path.exists(sys.argv[1]):
         print('usage: ScenePredictTests.py <mevr-scene-predict.exe>')
         return 2
     test_predictor(sys.argv[1])
+    test_director(sys.argv[1])
     test_spatial(sys.argv[1])
     distant = scene('distant', [0, 0, 0], owner={'id': 0, 'at': [450, 0, 0], 'yaw': 0})
     forecast = predict(sys.argv[1], [distant])['distant']

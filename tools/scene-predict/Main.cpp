@@ -32,6 +32,7 @@
 // The thresholds are tools/scene_audit.py's (TOO_CLOSE_M 0.5, LINE_NEAR_M 6, CLEAR_M 0.4) and the mod's (CircleSettings,
 // OpeningLimits, worldMoveLeashM 4); the eyes are the player's place (the view offset is a few centimetres flat).
 #include "core/Json.hpp"
+#include "Director.hpp"
 #include "core/vr/ConversationWorld.hpp"
 #include "core/vr/SceneIntent.hpp"
 #include <algorithm>
@@ -449,6 +450,7 @@ json::Value SpatialFacts(json::Value const& input) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--director") return director::Run();
     if (argc == 2 && std::string_view(argv[1]) == "--spatial") {
         std::string line;
         while (std::getline(std::cin, line)) {

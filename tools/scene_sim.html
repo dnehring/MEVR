@@ -1,0 +1,102 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Director replay</title>
+<style>
+*{box-sizing:border-box}body{background:#101720;color:#e3edf4;margin:auto;padding:24px;max-width:1260px;font:15px/1.5 system-ui}
+h1{font-size:22px;overflow-wrap:anywhere;margin:6px 0}h2{font-size:16px;margin:6px 0 12px}
+small,p{color:#a4bacb}main{display:grid;grid-template-columns:1.65fr 1fr;gap:16px}section,aside{background:#182432;padding:16px;border:1px solid #314452;border-radius:10px}
+canvas{width:100%;background:#111c28;border-radius:5px}button,select{color:#e3edf4;background:#263e52;padding:7px;border:1px solid #486175;border-radius:5px;font:inherit;cursor:pointer}
+header,nav{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:12px 0}input{flex:1;min-width:100px;accent-color:#6bddcb}
+#actors{white-space:pre-wrap;min-height:130px;font:14px/1.6 monospace}#events{max-height:290px;overflow:auto}#events button{display:block;width:100%;text-align:left;background:none;border:none;border-radius:0;border-bottom:1px solid #34465c;overflow-wrap:anywhere;font-size:13px}
+#events .active{background:#2a4653;color:#81e4ce}#events .excluded{color:#e9a588}strong{color:#74dfca}b{color:#ffc381}
+@media(max-width:800px){main{grid-template-columns:1fr}body{padding:10px}}
+</style>
+<header><strong id="game"></strong> / DIRECTOR REPLAY <select id="profile" aria-label="Player path"></select></header>
+<h1 id="name"></h1>
+<p><span id="basis"></span> · <strong>Player</strong> · <b>Cast</b> · Dashed lines show predicted attention. Each grid square is one metre.</p>
+<main><section><canvas width="820" height="540" id="map"></canvas>
+<nav><button id="play">Play</button><button id="prev" aria-label="Previous frame">−</button><button id="next" aria-label="Next frame">+</button><strong id="time"></strong>
+<input type="range" id="clock" value="0" min="0" aria-label="Time"></nav>
+<h2>Sampled state</h2><div id="actors"></div>
+<h2 id="motionTitle">Clip pelvis height · cm</h2>
+<canvas id="motion" width="820" height="178"></canvas><small id="clip"></small></section>
+<aside><h2>Director events</h2><div id="events"></div><p>Choose an event to seek. Orange events outside the line are excluded.</p>
+<details open><summary>Evidence limits</summary><p id="issues"></p></details></aside></main>
+<section id="checks" hidden><h2>Recorded comparisons</h2>
+<p>Drift is predicted minus recorded entry onset, relative to the first entry. Distance is median horizontal error within the same line. Pelvis error uses only matching clip samples.</p></section>
+<script>
+const data=/*REPLAY*/, scene=data.scene, get=id=>document.getElementById(id), profile=get('profile'), slider=get('clock');
+get('game').textContent=scene.game;get('name').textContent=scene.conversation+(data.stageOnce?' · Stage once':' · Authored marks');
+get('basis').textContent=(scene.calibration?'Calibrated from '+scene.calibration.source:'Package timing')+' · Estimated geometry';
+for(const key of Object.keys(data.runs))profile.add(new Option(key,key));
+get('issues').textContent='Bindings: '+data.bindings+'. No physics, pathfinding, full skeleton or engine blending. Protected lines suppress simulated attention. Unbound roles: '+(scene.unbound.filter(name=>!data.cast[name]).join(', ')||'none')+'. '+[...new Set(scene.issues)].join(' · ');
+for(const check of data.checks){
+ const box=get('checks');box.hidden=false;
+ const title=document.createElement('strong');title.textContent=check.source;box.append(title);
+ for(const row of check.lines){
+  const text=document.createElement('p');text.textContent=row.line+' · drift '+row.driftS+' s · '+Object.entries(row.actors).map(([name,r])=>name+' '+(r.xySamples?r.medianXYCm+' cm':'unmeasured')+(r.pelvisSamples?' (pelvis MAE '+r.pelvisMaeCm+' cm)':'')).join(' · ');box.append(text)
+ }
+}
+const canvas=get('map'),ctx=canvas.getContext('2d'),points=[];
+for(const run of Object.values(data.runs))for(const f of run.frames){points.push(f.player);for(const a of Object.values(f.actors))points.push([a.x,a.y])}
+function bounds(i){let lo=Infinity,hi=-Infinity;for(const p of points){lo=Math.min(lo,p[i]);hi=Math.max(hi,p[i])}return [(lo+hi)*.5,hi-lo]}
+const [mx,w]=bounds(0),[my,h]=bounds(1),scale=Math.min(650/Math.max(350,w),410/Math.max(230,h));
+const xy=(x,y)=>[410+(x-mx)*scale,270+(y-my)*scale];
+const frames=()=>data.runs[profile.value].frames;
+const plot=get('motion'),pen=plot.getContext('2d');
+function motion(f){
+ const curves=scene.curves;
+ if(!curves.length){
+  get('motionTitle').textContent='No supported pelvis curve';plot.hidden=true;return
+ }
+ const x=t=>42+755*t/scene.seconds;
+ let low=0,high=0;
+ for(const c of curves)for(const [,z] of c.curve){low=Math.min(low,z);high=Math.max(high,z)}
+ const y=z=>145-123*(z-low)/Math.max(1,high-low);
+ pen.clearRect(0,0,820,178);pen.font='15px system-ui';pen.fillStyle='#bcd1dd';
+ for(const z of [low,high])pen.fillText(Math.round(z),4,y(z)+5);
+ const active=[];
+ curves.forEach((c,i)=>{
+  pen.beginPath();pen.strokeStyle=['#71dfc9','#ffc381','#c7adff'][i%3];pen.lineWidth=3;
+  for(const [t,z] of c.curve)if(c.start+t<=c.end)pen.lineTo(x(c.start+t),y(z));
+  pen.stroke();
+  if(f.t>=c.start+c.curve[0][0]&&f.t<Math.min(c.end,c.start+c.curve.at(-1)[0]))active.push(c.actor+' · '+c.clip)
+ });
+ pen.fillText('0 s',42,168);pen.fillText(scene.seconds.toFixed(1)+' s',750,168);
+ pen.fillStyle='#f1faff';pen.fillRect(x(f.t),0,2,150);
+ get('clip').textContent=active.join(' / ')||'Gaps have no sampled transition.'
+}
+plot.onclick=e=>{stop();slider.value=Math.round((e.offsetX/plot.clientWidth*820-42)/755*scene.seconds*data.hz);draw()};
+slider.max=frames().length-1;
+function line(a,b,color){ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke()}
+let playing=false,origin;
+function stop(){playing=false;get('play').textContent='Play'}
+const buttons=scene.events.map(e=>{
+ const btn=document.createElement('button');btn.textContent=e.t.toFixed(2)+'  '+e.line+'  '+e.kind+'  '+(e.actor||'')+' '+(e.node||e.pose||e.value?.camera||e.key?.trans||e.key?.gesture||e.speaker||'');
+ if(e.outside)btn.className='excluded';
+ btn.onclick=()=>{stop();slider.value=Math.ceil(e.t*data.hz);draw()};get('events').append(btn);return btn
+});
+function draw(){
+ const f=frames()[+slider.value];motion(f);ctx.clearRect(0,0,820,540);ctx.lineWidth=1;
+ const step=100*scale;for(let x=410%step;x<820;x+=step)line([x,0],[x,540],'#233443');
+ for(let y=270%step;y<540;y+=step)line([0,y],[820,y],'#233443');
+ const all={...f.actors,player:{x:f.player[0],y:f.player[1]}};
+ ctx.font='16px system-ui';const rows=[];
+ for(const [name,a] of Object.entries(all)){
+  const p=xy(a.x,a.y),color=name==='player'?'#74dfca':'#ffc381';
+  if(a.look&&all[a.target]){ctx.setLineDash([6,6]);line(p,xy(all[a.target].x,all[a.target].y),'#86a8c9');ctx.setLineDash([])}
+  ctx.fillStyle=color;ctx.beginPath();ctx.arc(...p,10,0,2*Math.PI);ctx.fill();
+  if(a.yaw!==undefined){const angle=a.yaw*Math.PI/180;ctx.lineWidth=3;line(p,[p[0]+32*Math.cos(angle),p[1]+32*Math.sin(angle)],color);ctx.lineWidth=1;
+   rows.push(name+' · '+a.role+' · '+(a.protected?'protected':a.look?'looks at '+a.target:'no predicted look')+(a.distanceCm?' · '+(a.distanceCm/100).toFixed(2)+' m':'')+(f.pelvisZ[name]!==undefined?' · pelvis '+f.pelvisZ[name]+' cm':''))}
+  ctx.fillText(name,Math.min(810-ctx.measureText(name).width,p[0]+13),p[1]-13)
+ }
+ get('time').textContent=f.line+' · '+f.t.toFixed(2)+' s';
+ const actions=frames().slice(0,+slider.value+1).flatMap(r=>Object.entries(r.actors).filter(([,a])=>a.began||a.restage).map(([n,a])=>r.t.toFixed(2)+' s · '+n+' · '+(a.restage||'turn begins')));
+ get('actors').textContent=rows.concat([''],actions.slice(-3)).join('\n');
+ buttons.forEach((btn,i)=>btn.classList.toggle('active',scene.events[i].line===f.line&&!scene.events[i].outside))
+}
+function animate(now){if(!playing)return;slider.value=Math.floor((now-origin)*data.hz/1000);draw();if(+slider.value>=+slider.max)stop();else requestAnimationFrame(animate)}
+get('play').onclick=()=>{if(playing){stop();return}if(+slider.value===+slider.max)slider.value=0;origin=performance.now()-slider.value*1000/data.hz;playing=true;get('play').textContent='Pause';requestAnimationFrame(animate)};
+get('prev').onclick=()=>{stop();slider.stepDown();draw()};get('next').onclick=()=>{stop();slider.stepUp();draw()};
+slider.oninput=()=>{stop();draw()};profile.onchange=draw;draw()
+</script></html>
