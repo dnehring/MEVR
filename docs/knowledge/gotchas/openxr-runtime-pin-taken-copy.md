@@ -40,7 +40,7 @@ and the owner's `LE1MEVR.ini` holding no pin: a pin in the taken copy alone is t
 # Fix in place
 
 `tools/fake-headset.ps1` `Set-ModRuntime` (2026-12-11) writes the pin into the shared `settings.ini`'s `[Debug.LE1]` as well as
-the old file, and `-Off` takes it out of both (`Set-SharedKey`: one line changed, every other byte kept; never
+the old file, and `-Off` takes it out of the old file and puts back what the shared key held before (`shared-pin-undo.json` in the backup folder, 19dc457e; without a record only a pin equal to SteamVR's manifest goes); a run against a scratch Steam root (no LE1MEVR.ini there) never touches the shared file (`Set-SharedKey`: one line changed, every other byte kept; never
 `WritePrivateProfileString` on the shared file). The stale line was taken out of the taken copy by hand. The sequels' runners
 never met it: their prep writes `[Debug] shared = 0`, so the game reads its own file alone.
 
