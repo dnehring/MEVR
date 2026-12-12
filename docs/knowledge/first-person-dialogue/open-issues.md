@@ -190,6 +190,11 @@ and 31.15/31.04 m grip errors. At 36.4 s after the dip the gaps were
 with body and both grip errors over two metres, across ME2 and ME3.
 This is a diagnostic screen. Visibility and duration remain unknown.
 
+Two briefing moves used nearby background people as support at floorless
+marks. The [development placement and tracking probes](../../../research/dialogue-motion-evidence.md)
+are separate. Repeat runs had no cut and left the placement guard inactive.
+Require a positive case and a supported move control before promotion.
+
 Compare a large move and a clean move in consecutive frames, with the
 dip opacity, camera, last drawn body, both grips and render timestamps.
 Determine whether a stale pose is visible after the fade. Keep warnings

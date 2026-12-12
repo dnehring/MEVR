@@ -98,6 +98,7 @@ function WheelCard {
 # the fewest lines to a target line), then the wheel's order; once every card was taken, a reply that ends the conversation.
 # tools/scene-flow.py's choose() is the same rule (its plan prints the lines this should play).
 $script:taken = @{}
+$script:topicAttempted = $false
 $script:flow = if ($FlowPlan) { Get-Content -LiteralPath $FlowPlan -Raw | ConvertFrom-Json } else { $null }
 function Flow-Rank([int]$reply) {
     if ($null -eq $script:flow) { return $null }
@@ -117,6 +118,17 @@ function Get-Cards {
 }
 function Pick-Card {
     $cards = @(Get-Cards)
+    $topic = $null
+    if ($Game -eq 'LE2' -and $null -ne $script:flow -and $script:flow.PSObject.Properties['probeTopic']) {
+        $topic = [int]$script:flow.probeTopic
+        if ($script:taken.Count -eq 0 -and @($cards | Where-Object { $_.reply -eq $topic }).Count -eq 0) {
+            if ($script:topicAttempted) { return $false }
+            $script:topicAttempted = $true
+            Steer-Note ("menu probe R{0}: {1}" -f $topic, (Steer-Ask "mevr thespian investigate $topic").Trim())
+            $cards = @(Get-Cards)
+            if (@($cards | Where-Object { $_.reply -eq $topic }).Count -eq 0) { return $false }
+        }
+    }
     if ($cards.Count -eq 0) { return $false }
     $order = $cards
     if ($Picks -eq 'cover') {
@@ -129,6 +141,7 @@ function Pick-Card {
             @{ Expression = { $_.position } })
     }
     foreach ($c in $order) {
+        if ($null -ne $topic -and $script:taken.Count -eq 0 -and $c.reply -ne $topic) { continue }
         $answer = (Steer-Ask "mevr convo pick $($c.position)").Trim()
         if ($answer -match 'picked position \d+ at wheel location \d+: called') {
             $script:taken[$c.reply] = 1 + $(if ($script:taken.ContainsKey($c.reply)) { $script:taken[$c.reply] } else { 0 })

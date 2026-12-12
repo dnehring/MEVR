@@ -1409,6 +1409,31 @@ std::string Command(std::string const& rest) {
         words >> position;
         return Commit(*live, position, "pick");
     }
+#if defined(MEVR_MOD_DLL) && defined(MEVR_GAME_LE2)
+    // A development capture may request navigation to an off-wheel topic. The movie owns
+    // the submenu and its contents. Never send a navigation sentinel to QueueReply.
+    if (verb == "investigate") {
+        int topic = -1;
+        auto* const select = gSelectEntry.Get();
+        if (!(words >> topic) || topic < 0 || !select || !live->wheelUp || !live->handler ||
+            live->conversation != LiveConversation() || live->handler != LiveWheelHandler() ||
+            gInvestigateShown.ReadBool(live->handler).value_or(true) || OtherUiOwnsInput() || gPending.active)
+            return "thespian: no active main wheel";
+        if (std::none_of(live->cards.begin(), live->cards.end(), [&](Card const& c) {
+                return c.reply == topic && !c.offered && c.category == kCategoryInvestigate && c.style != kStyleIllegal;
+            })) return "thespian: no matching off-wheel topic";
+        for (int location = 0; location < 6; ++location) {
+            auto const* slot = gSlotsUsed.At<std::int32_t>(live->handler, location);
+            if (!slot || *slot != -3) continue;
+            ue3::Params parms(ue3::runtime::Get(), select);
+            if (parms.Valid() && parms.Set("nWheelLocation", static_cast<std::uint8_t>(location)) &&
+                ue3::runtime::Call(live->handler, select, parms))
+                return "thespian: requested Investigate";
+            break;
+        }
+        return "thespian: no Investigate navigation";
+    }
+#endif
     if (verb == "stick") {
         // The reply at a position taken as the stick and A take it: the handler's SelectConversationEntry on the wheel
         // location that holds the card. Shepard's recording plays. LE2 also supports an active Investigate submenu.

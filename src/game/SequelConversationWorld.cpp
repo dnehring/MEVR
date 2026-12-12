@@ -15,6 +15,9 @@
 #include "core/ik/Rigid.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/ConversationWorld.hpp"
+#ifdef MEVR_MOD_DLL
+#include "core/vr/CutRecovery.hpp"
+#endif
 #include "core/vr/HostView.hpp"
 #include "core/vr/SceneContinuity.hpp"
 #include "core/vr/SceneIntent.hpp"
@@ -2896,6 +2899,10 @@ void ReleaseHeadDrive(char const* why) {
 
 // One tick of a held scene: `withHim` (the view with him), `seated` (StepSeat has him), the drawn eyes; `otherHide`: the
 // scene's own rule hides him now (a moment's view apart from him), which a release of this rule hands him to.
+#ifdef MEVR_MOD_DLL
+enum class CutProbe { Off, Trace, Resume, Placement };
+CutProbe gCutProbe = CutProbe::Off;
+#endif
 void StepHeadDriveTick(char const* kind, std::uint32_t serial, ue3::Object* pawn, bool withHim, bool seated,
     std::optional<ik::Vec3> const& eyes, bool torsoOnly, bool* otherHide) {
     std::uint64_t const now = GetTickCount64();
@@ -2920,7 +2927,20 @@ void StepHeadDriveTick(char const* kind, std::uint32_t serial, ue3::Object* pawn
     facts.headFromEyesM = head && eyes ? std::hypot(head->at.x - eyes->x, head->at.y - eyes->y) / 100.0
                                        : std::numeric_limits<double>::quiet_NaN();
     facts.dtS = dt;
-    cw::HeadDriveStep const step = cw::StepHeadDrive(gHead.state, facts);
+    cw::HeadDriveStep step = cw::StepHeadDrive(gHead.state, facts);
+#ifdef MEVR_MOD_DLL
+    if (gCutProbe != CutProbe::Off && gC.on && !gM.on && !torsoOnly && gHead.cutMs && now - gHead.cutMs <= 700) {
+        double const gap = head && eyes ? std::hypot(head->at.x - eyes->x, head->at.y - eyes->y, head->at.z - eyes->z) / 100.0 : -1.0;
+        bool const ready = cw::MayResumeDrive(facts, gHead.state, gap);
+        if (ready && gCutProbe == CutProbe::Resume) step.drive = true;
+        auto const hands = arm_ik::MeasureHands();
+        auto const ago = facts.scene ? DrawnAgoS(player::Controller(), player::Mesh(pawn)) : std::nullopt;
+        log::Info("cut probe: scene {} cut {} ms {} elapsed {} gap {:.3f} left {:.3f} right {:.3f} age {:.3f} ready {} drive {}",
+            serial, gCutSerial, now, now - gHead.cutMs, gap,
+            hands && hands->valid[0] ? hands->fromGripM[0] : -1.0, hands && hands->valid[1] ? hands->fromGripM[1] : -1.0,
+            ago.value_or(-1.0), ready, step.drive);
+    }
+#endif
     gHead.gapM = facts.headFromEyesM;
     gHead.drive = step.drive;
     gHead.torsoOnly = step.drive && torsoOnly;
@@ -3745,6 +3765,26 @@ void StepScenePlace(ue3::Object* pawn, std::uint64_t now) {
     std::optional<std::string> const guardedEdge =
         cwalk::GuardedEdgeOnWay(WalkStepFacts(pawn, gC.pin, gC.pin, true, gC.serial), cw::Vec3{gC.pin.x, gC.pin.y, gC.pin.z}, cw::Vec3{at.x, at.y, at.z});
     facts.wayGuarded = guardedEdge.has_value();
+#ifdef MEVR_MOD_DLL
+    if (gCutProbe != CutProbe::Off && !facts.floorAtMark && facts.markUnits > 1000.0) {
+        bool local = false;
+        for (auto* actor : Speakers(gC.controller, ConversationPlayer(gC.controller))) {
+            if (actor == pawn || !IsPerson(actor)) continue;
+            auto const pos = player::Location(actor);
+            if (!pos || gActorHiddenRead.ReadBool(actor).value_or(true) ||
+                std::hypot(pos->x - gC.pin.x, pos->y - gC.pin.y) > 1000.0 || std::abs(pos->z - gC.pin.z) > 300.0 ||
+                std::hypot(pos->x - at.x, pos->y - at.y) <= 1000.0) {
+                local = false;
+                break;
+            }
+            local = true;
+        }
+        bool const keep = cw::KeepLocalCast(facts, local, gBlackMs != 0 && now - gBlackMs <= 1500);
+        log::Info("cut probe: destination {:.2f} m, nearby people {}, cast local {}, would stay {}, placement enabled {}",
+            facts.markUnits / 100.0, facts.peopleNearMark, local, keep, gCutProbe == CutProbe::Placement);
+        if (keep && gCutProbe == CutProbe::Placement) return;
+    }
+#endif
     cw::Opening const place = cw::DecideOpening(facts, cw::OpeningRule::Auto);
     if (guardedEdge) {
         log::Info("conversation world: conversation {}: the way to the scene's place crosses a trigger's edge the walk guard stops at ({}): "
@@ -5018,6 +5058,13 @@ std::string Console(std::string_view args) {
         return std::format("conversation world: the held view's height: {}", gEyeHeightOld ? "old (eased toward the player's: a broken run)"
                                                                                            : "live (the floor lock's on foot, every frame)");
     }
+#ifdef MEVR_MOD_DLL
+    if (a == "cutprobe trace" || a == "cutprobe resume" || a == "cutprobe placement" || a == "cutprobe off") {
+        gCutProbe = a == "cutprobe placement" ? CutProbe::Placement : a == "cutprobe resume" ? CutProbe::Resume :
+            a == "cutprobe trace" ? CutProbe::Trace : CutProbe::Off;
+        return std::format("conversation world: {}", a);
+    }
+#endif
     if (a.rfind("headdrive", 0) == 0) {
         // `mevr convo headdrive [on|off|auto]`: the player's head drives Shepard in a held scene (on by rule); off is the old
         // rule's broken run (his body the animation's wherever it leans: eyes-off-body must catch it).

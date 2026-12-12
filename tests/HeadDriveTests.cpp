@@ -14,6 +14,7 @@
 #include "core/ik/Rigid.hpp"
 #include "core/ik/TorsoPose.hpp"
 #include "core/vr/ConversationWorld.hpp"
+#include "core/vr/CutRecovery.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -209,6 +210,42 @@ Run Reported(char const* name, Run const& r) {
 
 int RunHeadDriveTests() {
     gFailures = 0;
+    {
+        cw::OpeningFacts mark;
+        mark.known = true;
+        mark.markUnits = 2300;
+        mark.sightToMark = false;
+        mark.floorAtMark = false;
+        mark.peopleNearMark = 1;
+        CHECK(cw::DecideOpening(mark, cw::OpeningRule::Auto) == cw::Opening::Cut);
+        CHECK(cw::KeepLocalCast(mark, true, false));
+        CHECK(!cw::KeepLocalCast(mark, false, false));
+        CHECK(!cw::KeepLocalCast(mark, true, true));
+        mark.floorAtMark = true;
+        CHECK(!cw::KeepLocalCast(mark, true, false));
+        mark.floorAtMark = false;
+        mark.markUnits = 324;
+        CHECK(!cw::KeepLocalCast(mark, true, false));
+    }
+    {
+        cw::HeadDriveFacts facts;
+        facts.scene = facts.withHim = facts.dip = true;
+        cw::HeadDriveState state;
+        CHECK(!cw::StepHeadDrive(state, facts).drive);
+        CHECK(cw::MayResumeDrive(facts, state, 0.1));
+        CHECK(!cw::MayResumeDrive(facts, state, 0.4));
+        CHECK(!cw::MayResumeDrive(facts, state, 31.0));
+        CHECK(!cw::MayResumeDrive(facts, state, -1.0));
+        CHECK(!cw::MayResumeDrive(facts, state, std::numeric_limits<double>::quiet_NaN()));
+        state.hidden = true;
+        CHECK(!cw::MayResumeDrive(facts, state, 0.1));
+        state.hidden = false;
+        facts.seated = true;
+        CHECK(!cw::MayResumeDrive(facts, state, 0.1));
+        facts.seated = false;
+        facts.withHim = false;
+        CHECK(!cw::MayResumeDrive(facts, state, 0.1));
+    }
     // Standing straight with the player: nothing to do, nothing hidden.
     {
         Run const r = Reported("standing", Simulate(0.0, 0.0, kHeadDriveBendDegrees, false));

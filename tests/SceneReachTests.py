@@ -264,6 +264,10 @@ check('loop' in plans['limits'] and plans['routes'][1]['picks'] == (0,)
       'loop bounded, automatic reply skipped, topic left for a menu check')
 check(all(p['tier'] != 'observed-cards' for p in branches.plan(graph, {3, 5}, walks)['routes']),
       'covered entries retire their recording plan')
+menu = branches.plan(graph, {3}, [(1, [(0, {0}, True)])])
+check(menu['routes'][0]['tier'] == 'check-menu', 'topic after navigation is not a main-wheel card')
+direct = branches.plan(graph, {3}, [(1, [(0, {0, 1}, False)])])
+check(direct['routes'][0]['tier'] == 'observed-cards', 'active wheel can offer an investigate category directly')
 check('wheel-mismatch' in branches.plan(graph, {4}, [(1, [(44, {44})])])['limits'],
       'reject mismatched wheel evidence')
 graph['replyNodes'][1].update(conditional=8, conditionalParam=1)

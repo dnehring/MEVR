@@ -444,7 +444,7 @@ in 20 ME2 and three ME3 conversations using the local sequel scans.
 The first live prediction used the same post-call fixture with normal
 interaction and fallback disabled. The runner selected reply 14 from
 entry 13 and recorded entry 16. Rebuilding the corpus retired that target
-and selected reply 15 for entry 17. This second prediction awaits a run.
+and selected reply 15 for entry 17, verified below.
 
 The new play added 30 samples. All 1,104 earlier comparisons reproduced
 unchanged. Miranda now has 18 distinct speaking entries across four ME2
@@ -452,3 +452,18 @@ conversations, eight in the briefing. The judge passed three beats locally
 and requested evidence for five. The run raised opening and slow gaze
 warnings plus a [body and hand offset during a move](knowledge/first-person-dialogue/open-issues.md).
 Keep this play as coverage with open defects.
+
+### Branch verification and placement controls, 2026-12-12
+
+Reply 15 led to entry 17 as predicted. A repeat of entry 16 and the
+[Investigate probe](scene-reach-preflight.md) added two more plays.
+Coverage now spans 1,108 plays and 16,534 samples, with all 1,105 prior
+comparisons unchanged. The briefing has 13 of 24 speaking entries and
+the wider ME2 set has 23 Miranda entries across four conversations.
+The local judge passed 17 beats and requested evidence for nine. It
+preserved all three placements. Both main-wheel runs still raised gaze
+warnings despite having no cuts. The menu probe had no audit findings.
+
+See [transition evidence](../research/dialogue-motion-evidence.md) for
+the alternate placement and tracking tests. Keep experimental runs separate
+from the ordinary recording set.

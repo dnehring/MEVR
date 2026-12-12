@@ -54,13 +54,17 @@ def read_walk(opening, log, row, key):
             or not any(p['source'] == opening.name for p in row['plays'])):
         raise ValueError('Walk does not match a recorded first-person opening')
     wheels = []
+    navigation = False
     for line in lines:
+        if 'menu probe R' in line:
+            navigation = True
         match = re.search(r'reply \(\w+\): card (\d+), reply (\d+) .*?the cards: ([\d:R ]+)\)', line)
         if match:
             cards = dict(re.findall(r'(\d+):R(\d+)', match[3]))
             if cards.get(match[1]) != match[2]:
                 raise ValueError('Chosen card missing from wheel')
-            wheels.append((int(match[2]), set(map(int, cards.values()))))
+            wheels.append((int(match[2]), set(map(int, cards.values())), navigation))
+            navigation = False
     if not wheels:
         raise ValueError('No recorded picks')
     return record['entry'], wheels
@@ -87,7 +91,7 @@ def plan(conv, missing, walks=()):
             continue
         path = path + (entry,)
         relevant = [w for start, w in walks if start == path[0] and len(w) > len(picks)
-                    and tuple(c for c, _ in w[:len(picks)]) == picks]
+                    and tuple(wheel[0] for wheel in w[:len(picks)]) == picks]
         # Preserve observed prefixes when a shorter, untested path rejoins the same line.
         state = (path[0], entry, tuple(sorted(flags.items())), picks if relevant else None,
                  frozenset(evidence), mutable)
@@ -126,9 +130,11 @@ def plan(conv, missing, walks=()):
                 continue
             next_picks, proof = picks, evidence
             if not auto:
-                if any(i in w[len(picks)][1] for w in relevant):
+                # A submenu observation never promotes a topic to a main-wheel card.
+                observed = [w[len(picks)] for w in relevant if i in w[len(picks)][1]]
+                if any(len(w) < 3 or not w[2] for w in observed):
                     label = 'offered'
-                elif categories.get(i) == 'REPLY_CATEGORY_INVESTIGATE':
+                elif observed or categories.get(i) == 'REPLY_CATEGORY_INVESTIGATE':
                     label = 'submenu'
                 else:
                     label = 'unseen-card' if relevant else 'graph'
@@ -148,7 +154,10 @@ def run(argv, reach):
     parser.add_argument('--scans', nargs='+')
     parser.add_argument('--walk', type=Path, nargs=2, action='append', metavar=('OPENING', 'LOG'))
     parser.add_argument('--out', required=True, type=Path)
+    parser.add_argument('--probe-menu', action='store_true', help='LE2 development only, probe the first topic')
     args = parser.parse_args(argv)
+    if args.probe_menu and (args.game != 'LE2' or not args.scene or not args.walk):
+        parser.error('--probe-menu needs LE2, one scene and recorded wheel evidence')
     if args.walk and not args.scene:
         parser.error('--walk requires one --scene')
     ledger = reach._load('scene_ledger', 'scene-ledger.py')
@@ -162,6 +171,7 @@ def run(argv, reach):
         if conv.get('game') == args.game:
             matches[conv['name'].casefold()].append((key, data))
     reports = []
+    walks = []
     for row in json.loads(args.corpus.read_bytes())['rows']:
         if row['game'] != args.game:
             continue
@@ -193,13 +203,17 @@ def run(argv, reach):
     args.out.mkdir(parents=True, exist_ok=False)
     (args.out/'branches.json').write_text(json.dumps(result, indent=2), encoding='utf8')
     for report in reports:
-        # The runner ranks only selectable cards. Never export a menu probe as a runnable plan.
         best = next((s for s in report.get('routes', []) if s['tier'] == 'observed-cards'), None)
+        if args.probe_menu:
+            best = next((s for s in report.get('routes', []) if s['evidence'][:1] == ('submenu',)
+                         and any(start == s['opening'] for start, _ in walks)), None)
         if best and len(set(best['picks'])) == len(best['picks']):
             key = report['key']
             if not re.fullmatch('[a-zA-Z0-9_]+', key):
                 continue
             flow = dict(target=best, rank={r: i for i, r in enumerate(best['picks'])}, ends=[])
+            if args.probe_menu:
+                flow['probeTopic'] = best['picks'][0]
             (args.out/(key+'.json')).write_text(json.dumps(flow, indent=2), encoding='utf8')
     print(dict(collections.Counter(s['status'] for s in reports)))
     return 0

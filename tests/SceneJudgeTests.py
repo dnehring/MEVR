@@ -22,6 +22,18 @@ def record(t, entry=1):
 
 
 class SceneJudgeTests(unittest.TestCase):
+    def test_cut_pairs_and_missing_measurements(self):
+        import scene_cut
+        def tick(t, left, right, drive='false'):
+            return (f'cut probe: scene 1 cut 2 ms {500+t} elapsed {t} gap 0.2 left {left} right {right} '
+                    f'age 0.01 ready true drive {drive}')
+        report, = scene_cut.read([tick(0, 21, 21), tick(45, -1, 3), tick(80, .1, .3, 'true'), tick(400, .8, .8)])
+        self.assertEqual(report['driveMs'], 80)
+        self.assertEqual(report['lastLargeOffsetMs'], 45)
+        self.assertEqual(report['peakGrip40to400M'], .3)
+        self.assertEqual(report['measuredPairs'], 1)
+        self.assertIsNone(scene_cut.read([tick(0, -1, -1)])[0]['driveMs'])
+
     def test_motion_uses_exact_scene_and_line_clock(self):
         actor = dict(scene=2, name='Actor', tag='npc',
                      rows=[[t, 3, 4, 5, z, z+30, 7, 0] for t, z in [(-1, 80), (-.9, 70), (-.8, 60)]])

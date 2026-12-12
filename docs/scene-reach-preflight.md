@@ -170,7 +170,24 @@ as `-FlowPlans` with `-Picks cover` on the matching protected fixture.
 The runner ranks available cards and may diverge. Confirm the recorded
 entry before refreshing coverage. The planner never writes saves.
 
+### Investigate probes on development ME2
+
 The three unobserved opening links in the second briefing were all
 Investigate topics. The active native wheel can exclude topics until
-the submenu opens. Verify that menu separately before attributing the
-missing choices to plot conditions.
+the submenu opens. To test this case add `--probe-menu` to the one-scene
+command with its recorded walk. This explicitly requests an experimental
+plan for the **first wheel only**. Check the opening and assumptions in
+the generated file before using the corresponding fixture with `-FlowPlans`.
+
+The LE2 development command `mevr thespian investigate <reply index>`
+requires a matching off-wheel topic and the native Investigate slot.
+It asks the movie to navigate to that slot. It never queues the topic.
+The runner rereads the cards and requires the requested reply to be
+selectable before picking. If navigation fails it leaves the wheel alone.
+Later wheels use the ordinary coverage policy. A topic seen after menu
+navigation stays separate from main-wheel evidence in future plans.
+
+On 2026-12-12 the follow-up opened at entry 0 and the menu exposed replies
+0, 4 and 7. The runner picked 0, then 1. At the third wheel reply 4 was
+outside the active menu. The runner selected 2, then 11. Recorded entries
+1–4 count toward coverage. The projected entries 5 and 6 remain open.
