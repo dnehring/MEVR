@@ -184,6 +184,13 @@ game has it (its timing, the flat view's rotation when VR is off); none of it re
 the broken run. The run's sway (the Run type, section 3.4) is played by the same nodes if it is a body shake at all [verify]:
 then `viewShake = 0` holds the body still there too.
 
+**Checked on the fake headset** (2026-12-11, session `2026-12-11_21-20-14-sniper-ab4`, the clean build 7df1cb29, a replay firing
+the sniper rifle every 4 s, an 18 s trace each way in one run): covered (`shake auto`), 4 shots, Root, Head and the Camera bone
+within 0.08 units of their median and no wrist excursion over 1 unit; the cover released (`shake off`), the same 4 shots moved
+Root, Head, both wrists and the Camera bone 3.8-5.4 units back. The gun in the hand kept to its wrist (within 0.5) both ways. The
+log: `pose covers: the body's camera shakes: 3 found on the player's tree`; 92 shot ticks covered. Two earlier tries came up
+without VR (gotchas/openxr-runtime-pin-taken-copy). The feel is the owner's (notes/headset-checklist.md).
+
 ## Log
 
 - 2026-11-12: sections 1-3 written; `game/CameraShake` built (both settings off by default, menu rows); not yet run in the
