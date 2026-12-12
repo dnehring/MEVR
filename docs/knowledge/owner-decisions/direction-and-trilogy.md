@@ -4,7 +4,7 @@ title: The owner's decisions - direction, the trilogy, performance and shipping
 description: What the mod is built on, how ME2 and ME3 relate to ME1, the stereo, performance and HDR rules every game must keep, and how the mod reaches players - each with its date, the owner's reason and where it is built.
 tags: [decisions, owner, trilogy, renderer, performance, release]
 status: living
-timestamp: 2026-12-11T16:30:00Z
+timestamp: 2026-12-12T22:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-12-07T02:10:00Z }
 ---
 
@@ -100,6 +100,15 @@ source before acting. Where the owner was quoted, the words are theirs.
 - **No runtime tweaks asked of players** (2026-11-07, the Quest stuck at half rate after a load): "we cannot expect the end
   user to disable ASW in meta debug tool or anything like that. We need to handle this case." Frame-rate and pacing fixes live
   in the mod; a user-side tweak (ASW, the Oculus Debug Tool, SteamVR or Link settings) may be named only as a diagnostic.
+- **Streamer desktop is a stabilized 16:9 eye-view mirror capturing both eyes and vertical perspective** (2026-12-12, after an
+  ME2 Skycar session where `SceneCapture2D` at 90 degrees lost vertical dimension and fell behind the vehicle in third person):
+  the owner chose the GPU eye-view mirror ("16:9, yes. If also just a little stabilized as well. Ideally we would better capture
+  vertical so that the viewer has a good sense of the entire perspective (not just a single eye FOV)"). Default
+  `[Spectator] source = eyes`, `view = full` (full binocular width + smooth cubic vertical extension with 1:1 centre),
+  `stabilize = gentle` (horizon roll-leveling + light border-free damping), compositing our quad layers and passing 3D cinema
+  screens/menus straight through at full quality with zero third scene render across ME1, ME2 and ME3. `SceneCapture2D` stays
+  for console external cameras (`mevr spectator at` / `follow`) and `[Spectator] source = capture`.
+  [research/49](../../../research/49-spectator-camera.md), [recording-promo.md](../../recording-promo.md).
 
 # Shipping
 
@@ -131,4 +140,4 @@ source before acting. Where the owner was quoted, the words are theirs.
   standalone-installer, me1-own-loader, hybrid-over-one-draw.
 - [The parity ledger](../../trilogy-parity-ledger.md), [the trilogy plan](../../trilogy-plan.md),
   [research/107](../../../research/107-individual-power-cooldowns.md), [research/30](../../../research/30-metric-stereo.md),
-  [research/37](../../../research/37-single-pass-stereo.md).
+  [research/37](../../../research/37-single-pass-stereo.md), [research/49](../../../research/49-spectator-camera.md).

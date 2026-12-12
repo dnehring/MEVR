@@ -208,6 +208,230 @@ void Step(Follow& follow, XrPosef const& target, float dtS, float smoothS) {
     follow.pose.orientation = Normalize(Multiply(Exp(e), targetQ));
 }
 
+namespace {
+
+bool ValidFov(XrFovf const& f) {
+    float const limit = 85.0f * kDegToRad;
+    auto const ok = [limit](float a) { return std::isfinite(a) && std::abs(a) <= limit; };
+    return ok(f.angleLeft) && ok(f.angleRight) && ok(f.angleUp) && ok(f.angleDown) &&
+        f.angleLeft < f.angleRight - 0.05f && f.angleDown < f.angleUp - 0.05f;
+}
+
+float Dot3(XrVector3f const& a, XrVector3f const& b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+bool FitsEnvelope(XrQuaternionf const& delta, EyePlan const& plan) {
+    static constexpr float kPerimeter[16][2] = {
+        {-1.0f, -1.0f}, {-0.5f, -1.0f}, {0.0f, -1.0f}, {0.5f, -1.0f}, {1.0f, -1.0f},
+        {-1.0f, -0.5f}, {1.0f, -0.5f}, {-1.0f, 0.0f}, {1.0f, 0.0f}, {-1.0f, 0.5f}, {1.0f, 0.5f},
+        {-1.0f, 1.0f}, {-0.5f, 1.0f}, {0.0f, 1.0f}, {0.5f, 1.0f}, {1.0f, 1.0f},
+    };
+    constexpr float kEps = 0.002f;
+    float const loX = plan.envTanL + kEps;
+    float const hiX = plan.envTanR - kEps;
+    float const loY = plan.envTanD + kEps;
+    float const hiY = plan.envTanU - kEps;
+    for (auto const& pt : kPerimeter) {
+        float const tx = pt[0] * plan.tanHalfX;
+        float const ty = plan.yCenter + plan.tanHalfY * VerticalStretch(pt[1], plan.verticalCurve);
+        float const invLen = 1.0f / std::sqrt(tx * tx + ty * ty + 1.0f);
+        XrVector3f const dHead = Rotate(delta, {tx * invLen, ty * invLen, -invLen});
+        if (!(dHead.z < -0.05f)) {
+            return false;
+        }
+        float const hx = dHead.x / -dHead.z;
+        float const hy = dHead.y / -dHead.z;
+        if (hx < loX || hx > hiX || hy < loY || hy > hiY) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+float VerticalStretch(float ndcY, float verticalCurve) {
+    float const k = verticalCurve > 0.0f && std::isfinite(verticalCurve) ? verticalCurve : 0.0f;
+    return ndcY * (1.0f + k * ndcY * ndcY);
+}
+
+float VerticalUnstretch(float stretched, float verticalCurve) {
+    float const k = verticalCurve > 0.0f && std::isfinite(verticalCurve) ? verticalCurve : 0.0f;
+    if (!(k > 1e-5f) || !std::isfinite(stretched)) {
+        return stretched;
+    }
+    float const absV = std::abs(stretched);
+    float y = (absV * k > 1.0f) ? std::copysign(std::cbrt(absV / k), stretched)
+                                : stretched / (1.0f + k * stretched * stretched);
+    for (int i = 0; i < 4; ++i) {
+        float const f = y * (1.0f + k * y * y) - stretched;
+        float const df = 1.0f + 3.0f * k * y * y;
+        y -= f / df;
+    }
+    return y;
+}
+
+EyePlan PlanEyeView(XrFovf const& left, XrFovf const& right, int width, int height, ViewFraming framing, Stabilize stab) {
+    EyePlan plan{};
+    bool const leftOk = ValidFov(left);
+    bool const rightOk = ValidFov(right);
+    if (!leftOk && !rightOk) {
+        return plan;
+    }
+    XrFovf const l = leftOk ? left : right;
+    XrFovf const r = rightOk ? right : left;
+    float const envL = std::min(l.angleLeft, r.angleLeft);
+    float const envR = std::max(l.angleRight, r.angleRight);
+    float envD = std::max(l.angleDown, r.angleDown);
+    float envU = std::min(l.angleUp, r.angleUp);
+    if (envD >= envU - 0.1f) {
+        envD = r.angleDown;
+        envU = r.angleUp;
+    }
+    plan.envTanL = std::tan(envL);
+    plan.envTanR = std::tan(envR);
+    plan.envTanD = std::tan(envD);
+    plan.envTanU = std::tan(envU);
+
+    float const aspect = (width > 0 && height > 0) ? static_cast<float>(width) / static_cast<float>(height) : (16.0f / 9.0f);
+    float marginH = (stab == kStabStrong ? 5.5f : stab == kStabGentle ? 2.5f : 0.0f) * kDegToRad;
+    float marginV = (stab == kStabStrong ? 6.5f : stab == kStabGentle ? 3.5f : 0.0f) * kDegToRad;
+    float const symHalfH = std::min(-envL, envR);
+    float const halfV = 0.5f * (envU - envD);
+    if (!(symHalfH > 0.1f) || !(halfV > 0.1f)) {
+        return plan;
+    }
+    marginH = std::min(marginH, 0.25f * symHalfH);
+    marginV = std::min(marginV, 0.25f * halfV);
+
+    float const availHalfH = std::max(symHalfH - marginH, 10.0f * kDegToRad);
+    float halfH = availHalfH;
+    if (framing == kViewFull) {
+        halfH = std::min(availHalfH, 58.0f * kDegToRad);
+    } else if (framing == kViewWide) {
+        halfH = std::min(availHalfH, 56.0f * kDegToRad);
+    } else {
+        halfH = std::min(availHalfH, 45.0f * kDegToRad);
+    }
+    float tanHalfX = std::tan(halfH);
+
+    float const usableUpAngle = std::max(5.0f * kDegToRad, envU - marginV);
+    float const usableDownAngle = -std::max(5.0f * kDegToRad, -envD - marginV);
+    float const usableU = std::tan(usableUpAngle);
+    float const usableD = std::tan(usableDownAngle);
+    float const availHalfY = 0.5f * (usableU - usableD);
+    if (!(availHalfY > 0.05f)) {
+        return plan;
+    }
+
+    float const rectTanHalfY = tanHalfX / aspect;
+    float tanHalfY = rectTanHalfY;
+    if (tanHalfY > availHalfY) {
+        tanHalfY = availHalfY;
+        tanHalfX = tanHalfY * aspect;
+    }
+
+    constexpr float kMaxCurve = 0.40f;
+    float curve = 0.0f;
+    if (framing == kViewFull) {
+        float const need = availHalfY / tanHalfY - 1.0f;
+        curve = std::clamp(need, 0.0f, kMaxCurve);
+    }
+    float const edgeHalfY = tanHalfY * (1.0f + curve);
+    float const idealCenter = 0.5f * (usableU + usableD);
+    float const loCenter = usableD + edgeHalfY;
+    float const hiCenter = usableU - edgeHalfY;
+    float const yCenter = loCenter <= hiCenter ? std::clamp(idealCenter, loCenter, hiCenter) : 0.5f * (loCenter + hiCenter);
+
+    plan.valid = true;
+    plan.tanHalfX = tanHalfX;
+    plan.tanHalfY = tanHalfY;
+    plan.yCenter = yCenter;
+    plan.verticalCurve = curve;
+    plan.hFovDeg = 2.0f * std::atan(tanHalfX) / kDegToRad;
+    plan.vFovDeg = (std::atan(yCenter + edgeHalfY) - std::atan(yCenter - edgeHalfY)) / kDegToRad;
+    return plan;
+}
+
+void Reset(EyeStabilizer& stabilizer) {
+    stabilizer.follow = Follow{};
+}
+
+XrQuaternionf LevelHorizon(XrQuaternionf const& orientation, float maxRollDeg) {
+    XrQuaternionf const q = Normalize(orientation);
+    if (!(maxRollDeg > 0.0f) || !std::isfinite(maxRollDeg)) {
+        return q;
+    }
+    XrVector3f const fwd = Rotate(q, {0.0f, 0.0f, -1.0f});
+    XrVector3f const right = Rotate(q, {1.0f, 0.0f, 0.0f});
+    XrVector3f const up = Rotate(q, {0.0f, 1.0f, 0.0f});
+    // Project world up (0, 1, 0) perpendicular to the view forward direction.
+    XrVector3f const projUp{-fwd.y * fwd.x, 1.0f - fwd.y * fwd.y, -fwd.y * fwd.z};
+    float const len = Length(projUp);
+    if (!(len > 0.15f)) {
+        return q;  // looking nearly straight up or down: keep raw orientation to avoid zenith spin
+    }
+    XrVector3f const idealUp{projUp.x / len, projUp.y / len, projUp.z / len};
+    float const alpha = std::atan2(-Dot3(idealUp, right), Dot3(idealUp, up));
+    float const fade = std::clamp((len - 0.15f) / 0.30f, 0.0f, 1.0f);
+    float const maxRollRad = maxRollDeg * kDegToRad;
+    float const clamped = std::clamp(alpha * fade, -maxRollRad, maxRollRad);
+    return Normalize(Multiply(q, Exp({0.0f, 0.0f, clamped})));
+}
+
+StabilizedView StepEyeStabilizer(EyeStabilizer& stabilizer, XrQuaternionf const& headOrientation,
+    float dtS, Stabilize stab, EyePlan const& plan) {
+    XrQuaternionf const headQ = Normalize(headOrientation);
+    StabilizedView out{};
+    out.orientation = headQ;
+    out.delta = {0.0f, 0.0f, 0.0f, 1.0f};
+    out.clampedFraction = 1.0f;
+    if (stab == kStabOff || !plan.valid) {
+        Snap(stabilizer.follow, {headQ, {0.0f, 0.0f, 0.0f}});
+        return out;
+    }
+    float const maxRollDeg = stab == kStabStrong ? 15.0f : 12.0f;
+    float const smoothS = stab == kStabStrong ? 0.16f : 0.08f;
+    XrQuaternionf const target = LevelHorizon(headQ, maxRollDeg);
+    if (!stabilizer.follow.valid || AngleBetween(stabilizer.follow.pose.orientation, target) > 1.0f) {
+        Snap(stabilizer.follow, {target, {0.0f, 0.0f, 0.0f}});
+    } else {
+        Step(stabilizer.follow, {target, {0.0f, 0.0f, 0.0f}}, dtS, smoothS);
+    }
+    XrQuaternionf const rawDelta = Normalize(Multiply(Conjugate(headQ), stabilizer.follow.pose.orientation));
+    if (FitsEnvelope(rawDelta, plan)) {
+        out.orientation = stabilizer.follow.pose.orientation;
+        out.delta = rawDelta;
+        return out;
+    }
+    XrQuaternionf const identity{0.0f, 0.0f, 0.0f, 1.0f};
+    if (!FitsEnvelope(identity, plan)) {
+        Snap(stabilizer.follow, {headQ, {0.0f, 0.0f, 0.0f}});
+        out.clampedFraction = 0.0f;
+        return out;
+    }
+    XrVector3f const rotVec = Log(rawDelta);
+    float lo = 0.0f;
+    float hi = 1.0f;
+    for (int i = 0; i < 10; ++i) {
+        float const mid = 0.5f * (lo + hi);
+        XrQuaternionf const cand = Exp({rotVec.x * mid, rotVec.y * mid, rotVec.z * mid});
+        if (FitsEnvelope(cand, plan)) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    XrQuaternionf const clampedDelta = Exp({rotVec.x * lo, rotVec.y * lo, rotVec.z * lo});
+    XrQuaternionf const clampedOri = Normalize(Multiply(headQ, clampedDelta));
+    stabilizer.follow.pose.orientation = clampedOri;
+    out.orientation = clampedOri;
+    out.delta = clampedDelta;
+    out.clampedFraction = lo;
+    return out;
+}
+
 void Publish(Frame const& frame) {
     std::lock_guard lock(gMutex);
     Frame f = frame;

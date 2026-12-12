@@ -852,16 +852,15 @@ void Settings::Read(menu::Values& v) {
     flag("wrist_status", ini.Num("Hud", "wristStatus", 1.0f) != 0.0f);
     flag("gun_status", ini.Num("Hud", "gunStatus", 1.0f) != 0.0f);
     flag("interact_label", ini.Num("Interact", "label", 1.0f) != 0.0f);
-    // The streamer view (research/49): the spectator's switch and its field; a number not offered shows as the nearest.
+    // The streamer view (research/49, 2026-12-12): the eye-view mirror's switch, 16:9 framing, and stabilization.
     flag("streamer", ini.Num("Spectator", "enabled", 0.0f) != 0.0f);
     {
-        std::string const fov = Lower(ini.Text("Spectator", "fovDeg", "auto"));
-        std::optional<double> const deg = fov == "auto" ? std::nullopt : ini::Number(fov);
-        if (!deg) {
-            v.texts["streamer_fov"] = "auto";
-        } else {
-            v.texts["streamer_fov"] = *deg >= 95.0 ? "100" : *deg >= 87.5 ? "90" : "85";
-        }
+        std::string const view = Lower(ini.Text("Spectator", "view", "full"));
+        v.texts["streamer_view"] = (view == "wide" || view == "tight") ? view : std::string("full");
+        std::string const stab = Lower(ini.Text("Spectator", "stabilize", "gentle"));
+        v.texts["streamer_stab"] = (stab == "off" || stab == "0") ? std::string("off")
+                                 : (stab == "strong" || stab == "2") ? std::string("strong")
+                                                                     : std::string("gentle");
     }
     v.texts["sight_pistol"] = ms::SightKind(ini.Text("Sights", "pistol", "dot"), "dot");
     v.texts["sight_shotgun"] = ms::SightKind(ini.Text("Sights", "shotgun", "dot"), "dot");
@@ -1465,9 +1464,12 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         Put("Interact", "label", onOff("interact_label"), true);
     } else if (key == "streamer") {
         Put("Spectator", "enabled", onOff("streamer"), true);  // the mod re-reads the file within a second
-    } else if (key == "streamer_fov") {
-        std::string const fov = v.Text("streamer_fov");
-        Put("Spectator", "fovDeg", fov == "100" || fov == "90" || fov == "85" ? fov : std::string("auto"), true);
+    } else if (key == "streamer_view") {
+        std::string const view = v.Text("streamer_view");
+        Put("Spectator", "view", view == "wide" || view == "tight" ? view : std::string("full"), true);
+    } else if (key == "streamer_stab") {
+        std::string const stab = v.Text("streamer_stab");
+        Put("Spectator", "stabilize", stab == "off" || stab == "strong" ? stab : std::string("gentle"), true);
     } else if (key == "scope_grade") {
         Put("Sights", "scopeCapturePost", onOff("scope_grade"), true);  // the mod applies it to the next scope capture it makes
     } else if (key == "turn") {

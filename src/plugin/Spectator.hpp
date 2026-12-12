@@ -27,10 +27,24 @@ struct IDXGISwapChain;
 // The snapshot (plugin/TestLoop) stages the picture as `<stamp>-spectator.png`. Nothing runs while the mod isn't capturing.
 namespace mevr::host::spectator {
 
+// One projection view (left or right eye) submitted this frame in xrEndFrame.
+struct ProjectionView {
+    int eye = 0;  // 0 left, 1 right
+    std::uint32_t layerIndex = 0;  // xrEndFrame layer order (groups eyes of the same projection layer)
+    XrSwapchain swapchain = XR_NULL_HANDLE;
+    XrRect2Di rect{};
+    std::uint32_t arrayIndex = 0;
+    XrPosef pose{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
+    XrFovf fov{};
+    XrCompositionLayerFlags flags = 0;
+    std::string name;
+};
+
 // One quad layer of the frame, located in the eyes' space (Halcyon's app space; plugin/TestLoop locates them).
 struct Layer {
     XrSwapchain swapchain = XR_NULL_HANDLE;
     XrRect2Di rect{};
+    std::uint32_t arrayIndex = 0;
     XrPosef pose{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
     XrExtent2Df size{};
     XrCompositionLayerFlags flags = 0;
@@ -44,13 +58,13 @@ void OnSessionCreated();
 void NoteFrame(std::uint64_t pairArm, float floatWhiteScale);
 // The capture publish a Draw renders (MevrBridge::NoteDrawArm, game thread).
 void NoteDrawArm(std::uint64_t arm);
-// True while the mod is capturing (cheap: an atomic, refreshed each frame by NoteFrame). Any thread.
+// True while the mod wants the streamer picture (cheap: an atomic, refreshed each frame by NoteFrame). Any thread.
 bool Wanted();
 // A swapchain image right before its release (Halcyon's through the wrapped release, ours through OnImageWritten).
 void OnImageReleased(XrSwapchain swapchain, ID3D11Texture2D* image);
-// At xrEndFrame, before the runtime's: the frame's projection swapchains (never copied) and its located quad layers.
+// At xrEndFrame, before the runtime's: the frame's projection views and its located quad layers.
 // Returns the picture if one was made this frame (for the snapshot), else null.
-ID3D11Texture2D* OnEndFrame(std::vector<XrSwapchain> const& projectionSwapchains, std::vector<Layer> const& layers);
+ID3D11Texture2D* OnEndFrame(std::vector<ProjectionView> const& projectionViews, std::vector<Layer> const& layers);
 // Before the window's Present: the picture into the backbuffer (if the mod wants it there and one was made).
 void MirrorPresent(IDXGISwapChain* swapChain);
 // Before the renderer's mirror throttle, each window Present (2026-11-23): -1 when the picture doesn't own the window or

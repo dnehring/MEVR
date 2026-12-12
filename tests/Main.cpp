@@ -8937,6 +8937,62 @@ void TestSpectator() {
         CHECK(shown(45.0, 60.0f, 450) == 450);
         CHECK(shown(90.0, 0.0f, 90) == 90);
     }
+    // Eye-view streamer mirror (2026-12-12): binocular vertical-preserving 16:9 plan, cubic vertical round-trip,
+    // horizon roll-leveling and border-free stabilization.
+    {
+        // VerticalStretch / VerticalUnstretch exact round-trip across center and far off-screen values.
+        for (float k : {0.0f, 0.2f, 0.35f, 0.40f}) {
+            for (float y : {-2.5f, -1.0f, -0.5f, 0.0f, 0.5f, 1.0f, 2.5f}) {
+                float const s = sp::VerticalStretch(y, k);
+                float const back = sp::VerticalUnstretch(s, k);
+                CHECK(NearD(back, y, 1e-5));
+            }
+        }
+        // Quest 3 asymmetric binocular FOV (-54..40 left, -40..54 right, +44..-55 vertical).
+        float const d = 3.14159265358979f / 180.0f;
+        XrFovf const q3L{-54.0f * d, 40.0f * d, 44.0f * d, -55.0f * d};
+        XrFovf const q3R{-40.0f * d, 54.0f * d, 44.0f * d, -55.0f * d};
+        sp::EyePlan const full = sp::PlanEyeView(q3L, q3R, 1920, 1080, sp::kViewFull, sp::kStabGentle);
+        sp::EyePlan const wide = sp::PlanEyeView(q3L, q3R, 1920, 1080, sp::kViewWide, sp::kStabGentle);
+        sp::EyePlan const tight = sp::PlanEyeView(q3L, q3R, 1920, 1080, sp::kViewTight, sp::kStabGentle);
+        CHECK(full.valid && wide.valid && tight.valid);
+        // Binocular width beats a single eye's 80 deg symmetric limit, and Full captures substantially more vertical than Tight.
+        CHECK(full.hFovDeg > 100.0f && full.vFovDeg > 84.0f);
+        CHECK(full.verticalCurve > 0.25f && wide.verticalCurve == 0.0f && tight.verticalCurve == 0.0f);
+        CHECK(wide.vFovDeg > tight.vFovDeg + 10.0f && full.vFovDeg > wide.vFovDeg + 12.0f);
+        // Center stays exact 1:1 (tanHalfY == tanHalfX / (16/9)), and yCenter shifts downward to match Quest 3's -55/+44 bias.
+        CHECK(NearD(full.tanHalfY, full.tanHalfX * 9.0 / 16.0, 1e-4));
+        CHECK(full.yCenter < -0.10f);
+        // Horizon roll leveling removes a 10-degree head tilt while keeping forward identical.
+        XrQuaternionf const yawPitch = sp::Multiply(AxisAngle(0, 1, 0, 25), AxisAngle(1, 0, 0, -10));
+        XrQuaternionf const tilted = sp::Multiply(yawPitch, AxisAngle(0, 0, 1, -10));
+        XrQuaternionf const leveled = sp::LevelHorizon(tilted, 12.0f);
+        XrVector3f const fwdBefore = sp::Rotate(tilted, {0.0f, 0.0f, -1.0f});
+        XrVector3f const fwdAfter = sp::Rotate(leveled, {0.0f, 0.0f, -1.0f});
+        CHECK(NearD(fwdBefore.x, fwdAfter.x, 1e-4) && NearD(fwdBefore.y, fwdAfter.y, 1e-4) && NearD(fwdBefore.z, fwdAfter.z, 1e-4));
+        CHECK(sp::AngleBetween(leveled, yawPitch) * kDeg < 0.15);
+        // Stabilization damps a sudden yaw jump and always stays strictly inside the binocular envelope (zero black borders).
+        sp::EyeStabilizer stab;
+        sp::StepEyeStabilizer(stab, tilted, 1.0f / 90.0f, sp::kStabGentle, full);
+        XrQuaternionf const jumped = sp::Multiply(AxisAngle(0, 1, 0, 45), AxisAngle(1, 0, 0, -10));  // 20 deg sudden turn
+        sp::StabilizedView const stepped = sp::StepEyeStabilizer(stab, jumped, 1.0f / 90.0f, sp::kStabGentle, full);
+        CHECK(stepped.clampedFraction < 1.0f && stepped.clampedFraction > 0.0f);
+        // Verify all 4 output corners of the stabilized camera land strictly inside the binocular envelope.
+        for (float nx : {-1.0f, 1.0f}) {
+            for (float ny : {-1.0f, 1.0f}) {
+                float const tx = nx * full.tanHalfX;
+                float const ty = full.yCenter + full.tanHalfY * sp::VerticalStretch(ny, full.verticalCurve);
+                float const inv = 1.0f / std::sqrt(tx * tx + ty * ty + 1.0f);
+                XrVector3f const dh = sp::Rotate(stepped.delta, {tx * inv, ty * inv, -inv});
+                CHECK(dh.z < -0.05f);
+                float const hx = dh.x / -dh.z, hy = dh.y / -dh.z;
+                CHECK(hx >= full.envTanL && hx <= full.envTanR && hy >= full.envTanD && hy <= full.envTanU);
+            }
+        }
+        // kStabOff returns the exact raw head orientation with identity delta.
+        sp::StabilizedView const raw = sp::StepEyeStabilizer(stab, tilted, 1.0f / 90.0f, sp::kStabOff, full);
+        CHECK(sp::AngleBetween(raw.orientation, tilted) * kDeg < 1e-3 && raw.clampedFraction == 1.0f);
+    }
 }
 
 void TestSceneCaptureScope() {
@@ -11185,6 +11241,10 @@ void TestMenuSettings() {
         }
     }
     CHECK(ms::Find("crouch") != nullptr && ms::Find("crouch")->type == ms::Type::Flag);
+    CHECK(ms::Find("streamer_view") != nullptr && ms::Find("streamer_view")->type == ms::Type::Choice &&
+        std::string_view(ms::Find("streamer_view")->text) == "full");
+    CHECK(ms::Find("streamer_stab") != nullptr && ms::Find("streamer_stab")->type == ms::Type::Choice &&
+        std::string_view(ms::Find("streamer_stab")->text) == "gentle");
     CHECK(ms::Find("section") != nullptr && ms::Find("section")->local);
     CHECK(ms::Find("nonsense") == nullptr);
     ms::Field const* trim = ms::Find("trim_pitch");
