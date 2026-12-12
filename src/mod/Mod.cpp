@@ -93,6 +93,10 @@
 #include "game/FirewalkerCrewPose.hpp"
 #include "game/Le2GalaxyCapture.hpp"
 #include "game/SkycarSeat.hpp"
+#include "game/SkycarHide.hpp"
+#include "game/SkycarRestyle.hpp"
+#include "game/SkycarShell.hpp"
+#include "game/SkycarPassenger.hpp"
 #include "ue3/Handles.hpp"
 #endif
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
@@ -2177,6 +2181,15 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         // A shot's kick of the gun model (research/24 section 8): this tick's, for arm IK's request.
         game::gun_kick::Tick(deltaSeconds);
 #if defined(MEVR_GAME_LE2)
+        // The console's faces in our material: the car's bytes watched, then the fills armed (v54; research/130 5g).
+        game::skycar_restyle::SetHost(MEVR_HOST_HAS(copyVertexBuffer) ? gHost->copyVertexBuffer : nullptr,
+            MEVR_HOST_HAS(armVertexFill) ? gHost->armVertexFill : nullptr, MEVR_HOST_HAS(vertexFillsDone) ? gHost->vertexFillsDone : nullptr);
+        game::skycar_hide::SetHost(MEVR_HOST_HAS(findIndexBuffer) ? gHost->findIndexBuffer : nullptr,
+            MEVR_HOST_HAS(editIndexBuffer) ? gHost->editIndexBuffer : nullptr);
+        if (game::skycar_shell::Tick()) EnsureBonePoseHook();  // the player's own cutscene car on the taxi, Liara in it (research/130)
+        if (MEVR_HOST_HAS(setSkycarTaxi) && gHost->setSkycarTaxi) gHost->setSkycarTaxi(game::skycar_shell::AttachedTaxi());
+        if (MEVR_HOST_HAS(setSkycarCinematicMenu) && gHost->setSkycarCinematicMenu)
+            gHost->setSkycarCinematicMenu(game::skycar_passenger::CinematicMenu());
         game::skycar_seat::Tick(deltaSeconds, MEVR_HOST_HAS(readSkycarSeat) ? gHost->readSkycarSeat : nullptr,
             game::arm_ik::Enabled());
         if (game::skycar_seat::Current()) EnsureBonePoseHook();
@@ -2645,6 +2658,9 @@ MEVR_MOD_API void MevrModShutdown() {
     game::mako_controls::Shutdown(exiting, gHost != nullptr && MEVR_HOST_HAS(setMakoControls) ? gHost->setMakoControls : nullptr);
 #if defined(MEVR_GAME_LE2)
     game::skycar_seat::Stop(exiting);
+    if (gHost && MEVR_HOST_HAS(setSkycarTaxi) && gHost->setSkycarTaxi) gHost->setSkycarTaxi(0);
+    if (gHost && MEVR_HOST_HAS(setSkycarCinematicMenu) && gHost->setSkycarCinematicMenu) gHost->setSkycarCinematicMenu(false);
+    game::skycar_shell::Stop(exiting);
 #if defined(MEVR_GAME_LE2)
     game::skycar_seat::ResetPassenger(exiting);
 #endif

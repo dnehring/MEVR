@@ -40,13 +40,16 @@ tUmbraBounds* gUmbraBounds = nullptr;
 std::atomic<unsigned> gUmbraFaults{0};
 bool gInstalled = false;
 std::atomic<int> gInFlight{0};
-std::atomic<void const*> gMeshes[kMaxMeshes];
+// The player's slots (Pad) first, then kMaxOtherMeshes for each other owner (PadOther); each slot its own pad.
+constexpr int kSlots = kMaxMeshes + kMaxOtherMeshes * static_cast<int>(Other::Count);
+std::atomic<void const*> gMeshes[kSlots];
+std::atomic<float> gSlotPad[kSlots];
 std::atomic<float> gPad{0.0f};
 std::atomic<unsigned> gPadded{0};
 // Each mesh's bounds as we last left them (game thread only): the engine's UpdateBounds can return without computing
 // anything (an actor under a matinee's physics after a few ticks), and bounds still holding our last result are not
 // padded a second time.
-float gLast[kMaxMeshes][7] = {};
+float gLast[kSlots][7] = {};
 // PrimitiveComponent.Bounds (a BoxSphereBounds: Origin, BoxExtent, SphereRadius; 28 bytes), resolved on the game thread at
 // Install; -1: not found, nothing is padded.
 std::int32_t gBoundsOffset = -1;
@@ -110,11 +113,11 @@ void UpdateBoundsHook(void* component) {
     gInFlight.fetch_add(1, std::memory_order_acquire);
     __try {
         gOrig(component);
-        float const pad = gPad.load(std::memory_order_relaxed);
-        if (component != nullptr && pad > 0.0f && gBoundsOffset >= 0) {
-            for (int i = 0; i < kMaxMeshes; ++i) {
+        if (component != nullptr && gBoundsOffset >= 0) {
+            for (int i = 0; i < kSlots; ++i) {
                 if (gMeshes[i].load(std::memory_order_relaxed) == component) {
-                    PadBounds(component, pad, i);
+                    float const pad = gSlotPad[i].load(std::memory_order_relaxed);
+                    if (pad > 0.0f) PadBounds(component, pad, i);
                     break;
                 }
             }
@@ -191,6 +194,22 @@ void Pad(void const* const* meshes, int count, float padUnits) {
             std::memset(gLast[i], 0, sizeof(gLast[i]));  // another mesh in this slot: nothing of ours to recognise
             gMeshes[i].store(mesh, std::memory_order_relaxed);
         }
+        gSlotPad[i].store(on ? padUnits : 0.0f, std::memory_order_relaxed);
+    }
+}
+
+void PadOther(Other owner, void const* const* meshes, int count, float padUnits) {
+    if (owner >= Other::Count) return;
+    bool const on = meshes != nullptr && count > 0 && std::isfinite(padUnits) && padUnits > 0.0f;
+    int const first = kMaxMeshes + kMaxOtherMeshes * static_cast<int>(owner);
+    for (int k = 0; k < kMaxOtherMeshes; ++k) {
+        int const i = first + k;
+        void const* const mesh = on && k < count ? meshes[k] : nullptr;
+        if (gMeshes[i].load(std::memory_order_relaxed) != mesh) {
+            std::memset(gLast[i], 0, sizeof(gLast[i]));
+            gMeshes[i].store(mesh, std::memory_order_relaxed);
+        }
+        gSlotPad[i].store(on ? padUnits : 0.0f, std::memory_order_relaxed);
     }
 }
 

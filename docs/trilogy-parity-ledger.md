@@ -661,9 +661,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 82 | 82 | 65 | run 98, out 7, ungated 32, unreferenced 11, unbuilt 4 | 37 of 88 | 94 |
-| LE2 | halcyon-le2 | 86 | 76 | 63 | run 92, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
-| LE3 | halcyon-le3 | 87 | 74 | 64 | run 90, ready 8, out 14, ungated 32, unreferenced 5, unbuilt 3 | 74 of 88 | 3 |
+| LE1 | halcyon-le1 | 82 | 82 | 65 | run 98, out 7, ungated 32, unreferenced 16, unbuilt 4 | 37 of 88 | 94 |
+| LE2 | halcyon-le2 | 87 | 76 | 70 | run 94, ready 8, out 12, ungated 35, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
+| LE3 | halcyon-le3 | 88 | 74 | 64 | run 90, ready 8, out 14, ungated 32, unreferenced 10, unbuilt 3 | 74 of 88 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -709,6 +709,7 @@ defined in the tool's header:
 | `HeadsetTour` | yes | yes | yes |
 | `HudPanel` | yes | yes | yes |
 | `HudPieceLayers` | yes | yes | yes |
+| `IndexEdit` | - | yes | yes |
 | `KeptLocks` | yes | yes | yes |
 | `Le3SceneCapture` | - | - | yes |
 | `MainMenu` | yes | yes | yes |
@@ -820,12 +821,16 @@ Helpers applied, in order:
 
 | HostServices field | LE1 | LE2 | LE3 |
 |---|---|---|---|
+| `armVertexFill` | - | BuildServices | - |
 | `askVoiceModel` | WithVoice | WithVoice | WithVoice |
 | `beginScriptCall` | WithCrashBreadcrumbs | WithCrashBreadcrumbs | WithCrashBreadcrumbs |
 | `calibration` | WithLe1Modules | WithMenus | WithMenus |
 | `controllers` | WithRenderer | WithRenderer | WithRenderer |
+| `copyVertexBuffer` | - | BuildServices | - |
+| `editIndexBuffer` | - | BuildServices | - |
 | `endScriptCall` | WithCrashBreadcrumbs | WithCrashBreadcrumbs | WithCrashBreadcrumbs |
 | `eyeFovs` | WithSpectator | WithSpectator | WithSpectator |
+| `findIndexBuffer` | - | BuildServices | - |
 | `floor` | WithRenderer | WithRenderer | WithRenderer |
 | `hapticContinuous` | WithRenderer | WithRenderer | WithRenderer |
 | `hapticPulse` | WithRenderer | WithRenderer | WithRenderer |
@@ -860,6 +865,8 @@ Helpers applied, in order:
 | `setProcessEventCallback` | BaseServices | BaseServices | BaseServices |
 | `setScopeCapture` | WithScopeCapture | WithScopeCapture | WithScopeCapture |
 | `setSight` | WithSights | WithSights | WithSights |
+| `setSkycarCinematicMenu` | - | BuildServices | - |
+| `setSkycarTaxi` | - | BuildServices | - |
 | `setSpectator` | WithSpectator | WithSpectator | WithSpectator |
 | `setSquadPlace` | BuildServices | BuildServices | BuildServices |
 | `setSquadPowerWheel` | BuildServices | BuildServices | BuildServices |
@@ -886,6 +893,7 @@ Helpers applied, in order:
 | `takeVoiceLine` | WithVoice | WithVoice | WithVoice |
 | `takeVoiceModelAnswer` | WithVoice | WithVoice | WithVoice |
 | `thespianInputBlocked` | - | - | BuildServices |
+| `vertexFillsDone` | - | BuildServices | - |
 | `view` | WithRenderer | WithRenderer | WithRenderer |
 | `voiceCommand` | WithVoice | WithVoice | WithVoice |
 | `voiceState` | WithVoice | WithVoice | WithVoice |
@@ -917,6 +925,7 @@ Helpers applied, in order:
 | `engine/ReflectCheck` | run | run | run |
 | `engine/ScenePose` | ungated | ungated | ungated |
 | `engine/SceneView` | ungated | ungated | ungated |
+| `engine/SeatPose` | unreferenced | ungated | unreferenced |
 | `engine/SelectionGaze` | ungated | ungated | ungated |
 | `engine/ShadowOptions` | ungated | ungated | ungated |
 | `engine/Skeleton` | run | run | run |
@@ -1019,7 +1028,11 @@ Helpers applied, in order:
 | `game/SequelCooldowns` | out | run | run |
 | `game/Sights` | run | run | run |
 | `game/SkeletonProbe` | run | run (ME1-only handles) | run (ME1-only handles) |
+| `game/SkycarHide` | unreferenced | ungated | unreferenced |
+| `game/SkycarPassenger` | unreferenced | run | unreferenced |
+| `game/SkycarRestyle` | unreferenced | ungated | unreferenced |
 | `game/SkycarSeat` | unreferenced | run | unreferenced |
+| `game/SkycarShell` | unreferenced | run | unreferenced |
 | `game/SoundPlace` | run | ready | ready |
 | `game/Spectator` | run | run | run |
 | `game/Sprint` | run | run | run |

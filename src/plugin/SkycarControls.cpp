@@ -4,6 +4,7 @@
 #include "core/Log.hpp"
 #include "core/vr/DepthLayer.hpp"
 #include "core/vr/HostView.hpp"
+#include "core/vr/SkycarKeyboard.hpp"
 #include "core/d3d11/Blit.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "halcyon/le2/engine_probe.h"
@@ -65,6 +66,25 @@ Model LoadModel() {
     if (!input.read(reinterpret_cast<char*>(model.vertices.data()), model.vertices.size() * sizeof(Vertex)) ||
         !input.read(reinterpret_cast<char*>(model.textures.data()), model.textures.size()) ||
         input.peek() != std::char_traits<char>::eof()) return {};
+    // v022 placed both contact markers at the top. Use the middle cross
+    // sections of layer zero for both controller capture and seated wrists.
+    if (h.vertices == 43860 && std::abs(h.grips[0][2] + .29248f) < .001f &&
+        std::abs(h.grips[1][2] + .29098f) < .001f) {
+        constexpr float centers[2][3]{{.6266f,-.2014f,-.3891f},{.6253f,.2316f,-.3891f}};
+        std::memcpy(h.grips, centers, sizeof centers);
+    }
+    // Passenger seat relative to the driver's seated eye on Chassis (centimetres).
+    auto panel = [&](float layer, auto position) {
+        auto corner = [&](float u, float v) {
+            auto const p = (position(u,v) + Vec3{.1456,95.1159,-65.8144}) * .01;
+            model.vertices.push_back({{float(p.x),float(p.y),float(p.z)}, {u,v}, layer, 1.f});
+        };
+        corner(0,0); corner(1,0); corner(1,1);
+        corner(0,0); corner(1,1); corner(0,1);
+    };
+    panel(4, skycar_keyboard::Key);
+    panel(5, [](double u, double v) { return Vec3{55.+5.*v, (u-.5)*44., 33.+23.*v}; });
+    h.vertices = static_cast<std::uint32_t>(model.vertices.size());
     log::Info("LE2 Skycar: loaded {} electronics triangles", h.vertices / 3);
     return model;
 }
@@ -111,6 +131,7 @@ Vec3 ToCabin(Seat const& seat, XrVector3f const& point) {
 }
 
 std::atomic<float> gAngle{0.f};
+std::atomic<bool> gCinematicMenu{false};
 struct HoldSample {
     std::uintptr_t taxi{};
     std::uint64_t at{};
@@ -139,6 +160,8 @@ cbuffer Frame : register(b0) {
     float4 axis;  // w = sin(wheel angle)
     float4 depth; // d = x + y / distance; z is tolerance in metres
     float4 screen; // inverse viewport, depth UV scale
+    float4 gauges; // the flight display's live values, 0..1: speed, thrust, attitude, altitude
+    float4 readout; // x = the speed in km/h
 };
 Texture2DArray Artwork : register(t0);
 Texture2D WorldDepth : register(t1);
@@ -164,6 +187,86 @@ Varying VS(VertexIn i) {
     o.metres = o.pos.w;
     return o;
 }
+// The flight display's live parts (layer 1), in its artwork's pixels (1600 x 720, y down: tools/cockpit/skycar/
+// flight-display.ps1 draws the still parts at the same coordinates). Coverage in [0, 1] of the lit ink at p.
+float Capsule(float2 p, float2 a, float2 b, float halfWidth) {
+    float2 ab = b - a;
+    float t = saturate(dot(p - a, ab) / dot(ab, ab));
+    return saturate(halfWidth + .75 - length(p - a - ab * t));
+}
+float Digit(float2 p, uint n) {
+    // Seven segments in an 18 x 32 box (a top, b c right, d bottom, e f left, g middle), 4 pixels thick.
+    static const uint masks[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+    uint m = masks[n % 10];
+    float c = 0;
+    if (m & 1) c = max(c, Capsule(p, float2(2, 0), float2(16, 0), 2));
+    if (m & 2) c = max(c, Capsule(p, float2(18, 2), float2(18, 14), 2));
+    if (m & 4) c = max(c, Capsule(p, float2(18, 18), float2(18, 30), 2));
+    if (m & 8) c = max(c, Capsule(p, float2(2, 32), float2(16, 32), 2));
+    if (m & 16) c = max(c, Capsule(p, float2(0, 18), float2(0, 30), 2));
+    if (m & 32) c = max(c, Capsule(p, float2(0, 2), float2(0, 14), 2));
+    if (m & 64) c = max(c, Capsule(p, float2(2, 16), float2(16, 16), 2));
+    return c;
+}
+float Bar(float2 p, float x, float y, float width, float value) {
+    float2 lo = float2(x + 1, y + 1), hi = float2(x + 1 + (width - 2) * saturate(value), y + 8);
+    float2 inside = min(p - lo, hi - p) + .5;
+    return value > .005 ? saturate(min(inside.x, inside.y)) * (130. / 255.) : 0;
+}
+float Gauges(float2 uv) {
+    float2 p = float2(uv.x * 1600, (1 - uv.y) * 720);
+    float light = 0;
+    // Speed: the arc's twelve segments round (325, 599), radius 100, 11 wide, from 189 degrees every 13, each 10 long.
+    float2 d = p - float2(325, 599);
+    float r = length(d);
+    float angle = degrees(atan2(d.y, d.x));
+    if (angle < 0) angle += 360;
+    float k = floor((angle - 189) / 13);
+    if (k >= 0 && k < 12 && k < round(gauges.x * 12)) {
+        float along = angle - (189 + 13 * k);
+        float edge = min(along, 10 - along) * radians(1) * r;
+        light = max(light, saturate(6.25 - abs(r - 100)) * saturate(edge + .5) * (229. / 255.));
+    }
+    // The number inside the arc, above 'SPD': three digits centred at x 325, blank leading zeros.
+    uint kmh = (uint)clamp(round(readout.x), 0, 999);
+    [unroll] for (uint place = 0; place < 3; ++place) {
+        uint divisor = place == 0 ? 100 : place == 1 ? 10 : 1;
+        if (place < 2 && kmh < divisor) continue;
+        light = max(light, Digit(p - float2(291 + 25 * place, 537), (kmh / divisor) % 10) * (231. / 255.));
+    }
+    light = max(light, Bar(p, 1227, 445, 167, gauges.y));   // THRUST
+    light = max(light, Bar(p, 1227, 507, 151, gauges.z));   // ATTITUDE (level at half)
+    light = max(light, Bar(p, 1227, 569, 150, gauges.w));   // ALTITUDE
+    return light;
+}
+float panelBox(float2 p, float2 center, float2 halfSize) {
+    float2 d = abs(p-center)-halfSize;
+    return 1-smoothstep(-.003,.003,max(d.x,d.y));
+}
+float passengerPanel(float2 p, float layer) {
+    float2 edge = min(p,1-p);
+    float result = .042 + .45*(1-smoothstep(.003,.011,min(edge.x,edge.y*.5)));
+    if (layer == 4) {
+        float2 cell = frac(p*float2(12,5));
+        float key = panelBox(cell,.5,float2(.445,.43));
+        float shine = saturate(1-length((p-readout.yz)*float2(8,3)));
+        return result + key*(.17+.64*shine*readout.w)
+            + .2*panelBox(cell,float2(.36,.68),float2(.19,.035));
+    }
+    float2 r = (p-float2(.28,.52))*float2(1.91,1);
+    float radius = length(r);
+    result += .5*(1-smoothstep(.004,.012,abs(radius-.30)));
+    result += .29*(1-smoothstep(.012,.021,abs(radius-.24)))*step(.22,frac(atan2(r.y,r.x)*3.82));
+    result += .18*panelBox(p,float2(.28,.52),float2(.14,.011));
+    result += .35*panelBox(p,float2(.28,.52),float2(.006,.14));
+    float row = floor(p.y*7.);
+    if (row>0 && row<6) {
+        float width = .07+.09*frac(row*.37)+.025*readout.w;
+        result += .12*panelBox(p,float2(.72,(row+.5)/7.),float2(.21,.059));
+        result += .38*panelBox(p,float2(.54+width,(row+.5)/7.),float2(width,.012));
+    }
+    return result + .43*panelBox(p,float2(.34,.935),float2(.28,.009));
+}
 float4 PS(Varying i) : SV_Target {
     if (depth.y != 0) {
         uint w, h;
@@ -174,18 +277,80 @@ float4 PS(Varying i) : SV_Target {
         if (raw > 0 && abs(q) > 1e-8 && depth.y / q > 0 && depth.y / q + depth.z < i.metres) discard;
     }
     float strength = i.style.y;
+    if (i.style.x >= 4) strength *= passengerPanel(i.uv, i.style.x);
     if (i.style.x < 3) {
         float4 px = Artwork.Sample(Linear, float3(i.uv, i.style.x));
         float light = max(px.r, max(px.g, px.b));
-        strength *= i.style.x == 0 ? px.a * (.10 + .90 * light) : saturate(light * 1.3) * px.a;
+        if (i.style.x == 1) light = max(light, Gauges(i.uv));
+        strength *=i.style.x == 0 ? px.a * (.10 + .90 * light) : saturate(light * 1.3) * px.a;
     }
     return float4(float3(1.0, .205, .028) * strength, 0);
 }
 )";
 
 struct Constants {
-    float vp[4][4], toRoom[3][4], pivot[4], axis[4], depth[4], screen[4];
+    float vp[4][4], toRoom[3][4], pivot[4], axis[4], depth[4], screen[4], gauges[4], readout[4];
 };
+static_assert(sizeof(Constants) % 16 == 0);
+
+// The flight display's live values (the owner, 2026-12-10: the gauges should be active), from the taxi's own motion on the
+// render thread: its speed from the driver seat's travel between frames, its pitch from the cabin's forward axis, its
+// height within the lowest and highest of this ride, and the thrust the game is given.
+// The arc full: the taxi tops out near 540 km/h with the throttle held (the log's peak 537 and 541 in two fake-headset
+// runs, 2026-12-10), so the last segment lights only at full speed.
+constexpr double kSpeedFullScaleKmh = 600.0;
+constexpr double kAltitudeSpanMin = 40.0;      // metres: the height bar's range never narrower than this
+constexpr double kAttitudeFullDeg = 30.0;      // nose this far up fills the bar (down empties it), level at half
+std::atomic<float> gThrottle{0.f};
+struct Telemetry {
+    std::uintptr_t taxi{};
+    LARGE_INTEGER at{};
+    Vec3 last{};
+    double kmh{}, thrust{}, low{}, high{}, peak{};
+    bool started{};
+};
+Telemetry gTelemetry;
+
+void UpdateGauges(Seat const& seat, Constants& data) {
+    auto& t = gTelemetry;
+    LARGE_INTEGER now{}, frequency{};
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&frequency);
+    const Vec3 metres = seat.eye * (1.0 / engine::kUnitsPerMeter);
+    const double dt = t.started ? double(now.QuadPart - t.at.QuadPart) / double(frequency.QuadPart) : 0.0;
+    if (!t.started || t.taxi != seat.cabin.vehicle || dt > .5 || ik::Length(metres - t.last) > 30.0) {
+        t = {};
+        t.taxi = seat.cabin.vehicle;
+        t.low = t.high = metres.z;
+        t.started = true;
+        t.at = now;
+        t.last = metres;
+    } else if (dt > .002) {   // the second eye of a frame reads the same seat: integrate once a frame
+        const double follow = 1.0 - std::exp(-dt / .25);
+        t.kmh += (ik::Length(metres - t.last) / dt * 3.6 - t.kmh) * follow;
+        t.thrust += (std::max(0.f, gThrottle.load(std::memory_order_relaxed)) - t.thrust) * (1.0 - std::exp(-dt / .12));
+        t.at = now;
+        t.last = metres;
+        t.low = std::min(t.low, metres.z);
+        t.high = std::max(t.high, metres.z);
+        if (t.kmh > t.peak + 25.0) {
+            t.peak = t.kmh;
+            log::Info("LE2 Skycar: gauges: speed peak {:.0f} km/h (full scale {:.0f})", t.peak, kSpeedFullScaleKmh);
+        }
+    }
+    const auto forward = V(seat.cabin.axes[0]);
+    const double pitch = std::atan2(forward.z, std::hypot(forward.x, forward.y)) * (180.0 / std::numbers::pi);
+    const double span = std::max(t.high - t.low, kAltitudeSpanMin);
+    data.gauges[0] = static_cast<float>(std::clamp(t.kmh / kSpeedFullScaleKmh, 0.0, 1.0));
+    data.gauges[1] = static_cast<float>(std::clamp(t.thrust, 0.0, 1.0));
+    data.gauges[2] = static_cast<float>(std::clamp(.5 + .5 * pitch / kAttitudeFullDeg, 0.0, 1.0));
+    data.gauges[3] = static_cast<float>(std::clamp((metres.z - t.low) / span, 0.0, 1.0));
+    data.readout[0] = static_cast<float>(t.kmh);
+    auto const keys = skycar_keyboard::At(GetTickCount64() * .001);
+    data.readout[1] = float(keys.u);
+    data.readout[2] = float(keys.v);
+    data.readout[3] = float(keys.press);
+}
 struct Gpu {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3DDeviceContextState> contextState;
@@ -389,6 +554,69 @@ std::optional<float> Steering(vr::controllers::State const& hands, bool allowed,
     return std::clamp(total / (held * kMaxAngle), -1.f, 1.f);
 }
 
+namespace {
+using CreatePS = HRESULT (STDMETHODCALLTYPE*)(ID3D11Device*, void const*, SIZE_T, ID3D11ClassLinkage*, ID3D11PixelShader**);
+using BindPS = void (STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11PixelShader*, ID3D11ClassInstance* const*, UINT);
+CreatePS createPS = nullptr;
+BindPS bindPS = nullptr;
+constexpr GUID amberKey{0x41bc48d2,0x1b11,0x494c,{0x96,0xb8,0x72,0xc9,0x30,0x41,0xd8,0x5a}};
+std::atomic<ID3D11PixelShader*> consolePS{};
+std::atomic<bool> amberSeen{false};
+
+// Only this exact LE2 CarControl particle program. The replacement checksum
+// corresponds to the two emissive RGB changes in the old local amber preview.
+HRESULT STDMETHODCALLTYPE CaptureConsole(ID3D11Device* device, void const* bytes, SIZE_T size,
+    ID3D11ClassLinkage* linkage, ID3D11PixelShader** out) {
+    HRESULT hr = createPS(device,bytes,size,linkage,out);
+    if (size != 5984 || !bytes || linkage || FAILED(hr) || !out || !*out) return hr;
+    auto* data = static_cast<unsigned char const*>(bytes);
+    uint64_t hash = 14695981039346656037ull;
+    for (size_t i=0; i<size; ++i) hash = (hash ^ data[i])*1099511628211ull;
+    if (hash != 0x70f09a05eebb65d6ull) return hr;
+    unsigned char copy[5984];
+    std::memcpy(copy,data,size);
+    constexpr float highlights[]{15.f,5.f,.48f}, glow[]{6.2f,2.25f,.21f};
+    constexpr unsigned char digest[]{0xcd,0x38,0x7c,0x2f,0xb4,0x27,0x43,0x35,0x92,0x67,0x5d,0xf5,0x76,0x7a,0x9d,0xec};
+    std::memcpy(copy+5188,highlights,sizeof highlights);
+    std::memcpy(copy+5228,glow,sizeof glow);
+    std::memcpy(copy+4,digest,sizeof digest);
+    ComPtr<ID3D11PixelShader> amber;
+    if (SUCCEEDED(createPS(device,copy,size,nullptr,amber.GetAddressOf())) && amber && amber.Get()!=*out &&
+        SUCCEEDED((*out)->SetPrivateDataInterface(amberKey,amber.Get()))) {
+        consolePS.store(*out);
+        log::Info("Skycab: CarControl amber variant ready");
+    } else log::Warn("Skycab: using stock CarControl color");
+    return hr;
+}
+
+void STDMETHODCALLTYPE BindConsole(ID3D11DeviceContext* ctx, ID3D11PixelShader* shader,
+    ID3D11ClassInstance* const* instances, UINT count) {
+    // The pointer is only a fast filter. The original shader owns its twin,
+    // so an address reused for another shader cannot trigger the swap.
+    if (shader && shader == consolePS.load(std::memory_order_relaxed) && gCinematicMenu.load(std::memory_order_relaxed)) {
+        ComPtr<ID3D11PixelShader> amber;
+        UINT size = sizeof(ID3D11PixelShader*);
+        if (SUCCEEDED(shader->GetPrivateData(amberKey,&size,amber.GetAddressOf())) && amber) {
+            if (!amberSeen.exchange(true)) log::Info("Skycab: binding amber CarControl in chase");
+            return bindPS(ctx,amber.Get(),instances,count);
+        }
+    }
+    bindPS(ctx,shader,instances,count);
+}
+}
+
+void InstallAmber(hook::Context& init, ID3D11Device* device, ID3D11DeviceContext* ctx) {
+    if (!Installed()) return;
+    auto* create = (*reinterpret_cast<void***>(device))[15]; // ID3D11Device::CreatePixelShader
+    auto* bind = (*reinterpret_cast<void***>(ctx))[9]; // ID3D11DeviceContext::PSSetShader
+    if (hook::Install(init,"Skycab CreatePixelShader",create,reinterpret_cast<void*>(&CaptureConsole),reinterpret_cast<void**>(&createPS)))
+        hook::Install(init,"Skycab PSSetShader",bind,reinterpret_cast<void*>(&BindConsole),reinterpret_cast<void**>(&bindPS));
+}
+
+void SetCinematicMenu(bool active) {
+    gCinematicMenu.store(active, std::memory_order_relaxed);
+}
+
 void ShowSteering(float stick) noexcept {
     const float angle = std::clamp(stick, -1.f, 1.f) * kMaxAngle;
     const float previous = gAngle.exchange(angle, std::memory_order_relaxed);
@@ -402,6 +630,10 @@ void ShowSteering(float stick) noexcept {
             log::Info("LE2 Skycar: steering projection reached {:+.1f} degrees", angle * (180.f / std::numbers::pi_v<float>));
         }
     }
+}
+
+void ShowThrottle(float stick) noexcept {
+    gThrottle.store(std::isfinite(stick) ? std::clamp(stick, -1.f, 1.f) : 0.f, std::memory_order_relaxed);
 }
 
 bool ReadDriverSeat(vr::skycar_seat::Frame* frame) noexcept {
@@ -507,6 +739,7 @@ bool Draw(Seat const& seat, ID3D11DeviceContext* context, int eye, ID3D11Texture
     const auto angle = gAngle.load(std::memory_order_relaxed);
     data.pivot[3] = std::cos(angle);
     data.axis[3] = std::sin(angle);
+    UpdateGauges(seat, data);
     data.screen[0] = 1.f / desc.Width;
     data.screen[1] = 1.f / desc.Height;
     depth_layer::capture::Peek peek{};
@@ -541,7 +774,8 @@ bool Draw(Seat const& seat, ID3D11DeviceContext* context, int eye, ID3D11Texture
     ID3D11ShaderResourceView* views[] = {gpu.artwork.Get(), depth};
     context->PSSetShaderResources(0, 2, views);
     context->PSSetSamplers(0, 1, gpu.sampler.GetAddressOf());
-    context->Draw(model.header.vertices, 0);
+    // The final two quads are the procedural fallback. Never draw them over the game's emitter.
+    context->Draw(model.header.vertices - (gCinematicMenu.load(std::memory_order_relaxed) ? 12u : 0u), 0);
     context1->SwapDeviceContextState(previous.Get(), nullptr);
     return true;
 }

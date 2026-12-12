@@ -10,6 +10,7 @@
 #include "core/vr/Controllers.hpp"
 #include "core/vr/FirewalkerSeat.hpp"
 #include "engine/Skeleton.hpp"
+#include "engine/ProcessEvent.hpp"
 #include "engine/SettingsFile.hpp"
 #include "game/Player.hpp"
 #include "ue3/Handles.hpp"
@@ -35,6 +36,7 @@ ue3::FieldRef gInitialPlayer{"SFXGame.BioPlayerSquad", "m_InitialPlayerPawn", ue
 ue3::ClassRef gPlayerClass{"SFXGame.SFXPawn_Player", ue3::kEveryGame};
 ue3::FieldRef gLocation{"Engine.Actor", "Location", ue3::kEveryGame};
 ue3::FieldRef gRotation{"Engine.Actor", "Rotation", ue3::kEveryGame};
+ue3::FieldRef gVelocity{"Engine.Actor", "Velocity", ue3::kEveryGame};
 ue3::FieldRef gHidden{"Engine.Actor", "bHidden", ue3::kEveryGame};
 ue3::FieldRef gHiddenGame{"Engine.PrimitiveComponent", "HiddenGame", ue3::kEveryGame};
 ue3::FieldRef gComponents{"Engine.Actor", "AllComponents", ue3::kEveryGame};
@@ -191,9 +193,41 @@ void Place(ue3::Object* pawn, ue3::Object* mesh, engine::Basis const& cabin, eng
     Refresh(pawn, true);
 }
 
+
+ue3::FunctionRef gCameraUpdate{"Engine.Camera.UpdateCamera", ue3::kEveryGame};
+vr::skycar_seat::ReadFrame lateRead{};
+bool cameraRegistered{};
+bool cameraFresh{};
+
+// Move the already posed body as a single rigid transform after physics.
+// No second IK tick or speculative integration of this frame's velocity.
+void AlignDriver(ue3::Object*, ue3::Function*, void*, void*) {
+    if (!lateRead || !gCurrent || gSeat.firewalker || !gSeat.moved) return;
+    auto* taxi = gSeat.taxi.Live();
+    auto* pawn = gSeat.pawn.Live();
+    auto* mesh = gSeat.mesh.Live();
+    vr::skycar_seat::Frame frame{};
+    if (!taxi || !pawn || !mesh || !lateRead(&frame) || frame.taxi != reinterpret_cast<std::uintptr_t>(taxi)) return;
+    auto eye = V(frame.eye);
+    auto const prior = gCurrent->eye;
+    double const distance = std::hypot(eye.x-prior.x, eye.y-prior.y, eye.z-prior.z);
+    if (!std::isfinite(distance) || distance > 2000.) return;
+    cameraFresh = true;
+    static ULONGLONG report{};
+    if (auto now = GetTickCount64(); now >= report) {
+        report = now + 3000;
+        log::Info("LE2 Skycar: camera seat correction {:.1f} cm", distance);
+    }
+    if (distance < .01) return;
+    engine::Basis const cabin{V(frame.axes[0]), V(frame.axes[1]), V(frame.axes[2])};
+    Place(pawn, mesh, cabin, eye);
+}
+
 } // namespace
 
 void Stop(bool exiting) {
+    lateRead = nullptr;
+    cameraFresh = false;
     gCurrent.reset();
     if (!exiting) {
         if (gSeat.shown) {
@@ -291,7 +325,33 @@ void Tick(float deltaSeconds, vr::skycar_seat::ReadFrame read, bool poseEnabled)
         gReported = nullptr;
     }
     engine::Basis const cabin{V(frame.axes[0]), V(frame.axes[1]), V(frame.axes[2])};
-    const auto eye = V(frame.eye);
+    if (!firewalker && !cameraRegistered) {
+        if (auto* fn = gCameraUpdate.Get()) {
+            engine::process_event::AddPostHandler(fn, &AlignDriver);
+            cameraRegistered = true;
+        }
+    }
+    lateRead = firewalker ? nullptr : read;
+    bool const useLead = firewalker || !cameraFresh;
+    cameraFresh = false;
+    // Keep the previous prediction for Hammerhead and missing camera callbacks.
+    static const int leadPercent = vr::settings_file::Int(L"Experimental", L"SkycarSeatLead", 100, engine::SettingsFile().c_str());
+    auto eye = V(frame.eye);
+    engine::UnrealVector ahead{};
+    if (auto const velocity = gVelocity.Read<ue3::Vector>(taxi); useLead && velocity && deltaSeconds > 0.f && deltaSeconds < .1f) {
+        double const lead = deltaSeconds * leadPercent / 100.0;
+        ahead = {velocity->x * lead, velocity->y * lead, velocity->z * lead};
+        eye.x += ahead.x;
+        eye.y += ahead.y;
+        eye.z += ahead.z;
+        static ULONGLONG nextLog{};
+        if (auto const now = GetTickCount64(); now >= nextLog) {
+            nextLog = now + 5000;
+            log::Info("LE2 {}: seat lead {:.1f} cm at {:.1f} m/s ({}% of a {:.1f} ms frame)", firewalker ? "Hammerhead" : "Skycar",
+                std::hypot(velocity->x, velocity->y, velocity->z) * lead, std::hypot(velocity->x, velocity->y, velocity->z) / 100.0,
+                leadPercent, deltaSeconds * 1000.f);
+        }
+    }
     Place(pawn, mesh, cabin, eye);
     const auto fromEye = [&](engine::UnrealVector local) {
         auto const off = engine::Apply(cabin, local);
@@ -312,7 +372,8 @@ void Tick(float deltaSeconds, vr::skycar_seat::ReadFrame read, bool poseEnabled)
         seat.knee[side] = fromEye(firewalker ? vr::firewalker_seat::knees[side] : engine::UnrealVector{55, right, -58});
         seat.heel[side] = fromEye({ankle.x, ankle.y, ankle.z - cockpit_probe::kAnkleAboveHeelM * engine::kUnitsPerMeter});
         seat.fixedAnkle[side] = fromEye(ankle);
-        seat.grip[side] = V(frame.grip[side]);
+        auto const grip = V(frame.grip[side]);
+        seat.grip[side] = {grip.x + ahead.x, grip.y + ahead.y, grip.z + ahead.z};
         seat.axis[side] = V(frame.tangent[side]);
         seat.holdWeight[side] = gSeat.grip[side].Step(deltaSeconds, (frame.held & (1u << side)) != 0, {.12, .15});
         seat.held[side] = seat.holdWeight[side] > 0.0;

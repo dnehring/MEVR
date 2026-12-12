@@ -143,9 +143,9 @@ internal static class PassengerPatch
         var mount = new Vector3(t[0].GetSingle()-.06574f,-t[1].GetSingle()-.26040f,t[2].GetSingle()+.62530f)*100;
         if (alignToChassis)
         {
-            var mesh = p.FindExport("MEVR_Skycar_Taxi");
+            var mesh = p.FindExport("MEVR_Skycar_Taxi") ?? p.FindExport("biog_veh_taxi.InGame.VEH_TXI_MDL");
             if (mesh?.ClassName != "SkeletalMesh")
-                throw new InvalidDataException("Chassis alignment requires the replacement taxi mesh.");
+                throw new InvalidDataException("Chassis alignment requires a supported taxi mesh.");
             var root = ObjectBinary.From<SkeletalMesh>(mesh).RefSkeleton[0];
             if (root.Name != "Chassis")
                 throw new InvalidDataException("The taxi root must be Chassis.");

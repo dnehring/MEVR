@@ -29,6 +29,12 @@ inline constexpr int kMaxMeshes = 16;  // the body, its pose followers, the held
 // The meshes whose bounds grow by `padUnits` on every side as the engine computes them (count 0 or a pad of 0: none).
 // Game thread.
 void Pad(void const* const* meshes, int count, float padUnits);
+// Other bodies posed away from their reference pose, each set by its own owner (Pad above is the player's, rewritten every
+// tick by game/ArmIk). The skycab's passenger (game/SkycarPassenger): a head whose box is its standing pose's, a metre above
+// where she sits, culled when the view looks down past it.
+enum class Other { SkycarPassenger, SkycarRear, Count };
+inline constexpr int kMaxOtherMeshes = 4;
+void PadOther(Other owner, void const* const* meshes, int count, float padUnits);
 
 struct Stats {
     unsigned padded = 0;  // bounds padded since the last Take

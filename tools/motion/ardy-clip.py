@@ -1444,11 +1444,64 @@ def cmd_metrics(a) -> int:
 
 # ---- self-test ---------------------------------------------------------------------------------------------------------
 
+SEAT_TRACKS = ("Pelvis LowerBack Chest Chest1 Chest2 Neck Head "
+               "RightCollar RightShoulder RightElbow RightWrist LeftCollar LeftShoulder LeftElbow LeftWrist "
+               "RightHip RightKnee RightAnkle LeftHip LeftKnee LeftAnkle").split()
+
+
+def portable_seat(doc):
+    """Only the mapped local rotations that SeatPose reads. No reference bones, positions or file metadata."""
+    import math
+    if (doc.get("format") != FORMAT or doc.get("version") != 1 or
+            doc.get("source", {}).get("generator") != "ARDY" or doc.get("motion") != "seat-passenger" or
+            doc.get("fps") != 20 or len(doc["clip"]) != 160 or doc.get("loop") is not None):
+        raise ValueError("Expected the reviewed eight-second ARDY seat take")
+    names = doc["skeleton"]["bones"]
+    if [row[0] for row in doc["retarget"]["map"]] != SEAT_TRACKS or len(set(names)) != len(names):
+        raise ValueError("Unexpected seat mapping")
+    indices = [names.index(name) for name in SEAT_TRACKS]
+    frames = []
+    for frame in doc["clip"]:
+        rotations = [frame["local"][i] for i in indices]
+        if any(len(q) != 4 or not .999 < math.hypot(*q) < 1.001 for q in rotations):
+            raise ValueError("Invalid seat rotation")
+        frames.append({"root": [0, 0, 0], "local": rotations})
+    if any(len({tuple(f["local"][i]) for f in frames}) < 2 for i in range(len(indices))):
+        raise ValueError("Unexpected constant reference track")
+    return {"format": FORMAT, "version": 1, "name": "seat-passenger", "fps": 20, "frames": len(frames),
+            "skeleton": {"bones": SEAT_TRACKS}, "retarget": {"map": [[n] for n in SEAT_TRACKS]}, "clip": frames}
+
+
+def cmd_seat_payload(a):
+    result = portable_seat(json.loads(a.source.read_text(encoding="utf-8")))
+    a.output.write_text(json.dumps(result, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+    print(f"{a.output.name}: {len(SEAT_TRACKS)} tracks, {len(result['clip'])} frames")
+    return 0
+
+
+def test_seat_payload():
+    names = ["discard"] + SEAT_TRACKS[::-1]
+    doc = {"format": FORMAT, "version": 1, "motion": "seat-passenger", "source": {"generator": "ARDY"},
+           "fps": 20, "skeleton": {"bones": names}, "retarget": {"map": [[n] for n in SEAT_TRACKS]},
+           "clip": [{"local": [[(i+j)*1e-5, 0, 0, 1] for j in range(len(names))]} for i in range(160)]}
+    result = portable_seat(doc)
+    assert "discard" not in json.dumps(result) and "source" not in result
+    assert result["clip"][37]["local"] == doc["clip"][37]["local"][1:][::-1]
+    doc["clip"][0]["local"][1] = [0]*4
+    try:
+        portable_seat(doc)
+    except ValueError:
+        return
+    raise AssertionError("zero quaternion accepted")
+
+
+
 def cmd_self_test(a) -> int:
     """Synthetic Core motion onto a synthetic ME-named skeleton whose rest rotations are random and whose arms hang in an
     A pose: every aligned bone must point where Core's does (the retarget's one promise), the hips must land on Core's."""
     import numpy as np
     from scipy.spatial.transform import Rotation as R
+    test_seat_payload()
     rng = np.random.default_rng(5)
     # Core rest offsets (ARDY axes: Y up, Z forward, the right side at -X), metres.
     off = {"Hips": [0, 0.95, 0], "Spine": [0, 0.1, 0], "Spine1": [0, 0.1, 0], "Spine2": [0, 0.1, 0], "Spine3": [0, 0.1, 0],
@@ -1762,10 +1815,13 @@ def main(argv=None) -> int:
     c.add_argument("--source-fps", type=float, default=120.0)
     ph = sub.add_parser("phase", help="write loop.footfall (where each foot lands in the loop) into existing clips")
     ph.add_argument("clip", nargs="+")
+    seat = sub.add_parser("seat-payload")
+    seat.add_argument("source", type=Path)
+    seat.add_argument("output", type=Path)
     sub.add_parser("self-test")
     a = ap.parse_args(argv)
     return {"generate": cmd_generate, "skeleton": cmd_skeleton, "retarget": cmd_retarget, "metrics": cmd_metrics,
-            "import-cmu": cmd_import_cmu, "phase": cmd_phase, "self-test": cmd_self_test}[a.cmd](a)
+            "import-cmu": cmd_import_cmu, "phase": cmd_phase, "seat-payload": cmd_seat_payload, "self-test": cmd_self_test}[a.cmd](a)
 
 
 if __name__ == "__main__":

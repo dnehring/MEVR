@@ -5,6 +5,7 @@
 #include "core/Log.hpp"
 #include "core/Window.hpp"
 #include "engine/SettingsFile.hpp"
+#include "engine/SkycabInstalled.hpp"
 #include "halcyon/le2/calcview_hook.h"
 #include "halcyon/le2/d3d_capture.h"
 #include "halcyon/le2/dxgi_proxy.h"
@@ -68,7 +69,7 @@ void Attach() {
     PinRuntime();  // before its device hook asks which runtime this is (the SteamVR device-flag fix)
     const auto settings = engine::SettingsFile();
     const bool skycarFirstPerson = !settings.empty() &&
-        mevr::vr::settings_file::Int(L"Experimental", L"SkycarFirstPerson", 0, settings.c_str()) == 1;
+        mevr::vr::settings_file::Int(L"Experimental", L"SkycarFirstPerson", engine::SkycabInstalled() ? 1 : 0, settings.c_str()) == 1;
     ME2VR::EngineProbe::SetSkycarFirstPersonEnabled(skycarFirstPerson);
     if (skycarFirstPerson) log::Info("LE2 Skycar: experimental driver-seat camera enabled");
 

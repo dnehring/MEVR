@@ -7,6 +7,12 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Drive the Skycab in first person in Mass Effect 2.** Releases with cockpit assets include the cabin for the
+  Lair of the Shadow Broker chase. Grip the holographic wheel to steer, use the right trigger to accelerate and
+  the left to brake. Liara sits beside you and your other squadmate rides in the back. Setup installs and repairs
+  the cabin without replacing the mission. To keep the original chase camera, set `SkycarFirstPerson=0` under
+  `[Experimental]` in settings.ini.
+
 - **First-person conversations keep eye contact in Mass Effect 2 and 3 (and follow your headset eyes in all three games).**
   Speakers and listeners in Mass Effect 2 and 3 now receive role-based eye contact when the game leaves an NPC without a look-at
   target (matching Mass Effect 1), bystanders within a glance look at the speaker, and looks aimed at Shepard always track your

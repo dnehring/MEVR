@@ -404,6 +404,13 @@ void AdoptOurFiles(Transaction& tx, Payload const& payload, fs::path const& setu
         targets.push_back(paths::kCockpitScript);
         targets.push_back(paths::kCockpitPackage);
     }
+    // Adopt the pair only with the MEVR package present. Older lab installs had a standalone .sky.
+    if (layout.game == GameId::LE2 && fs::exists(layout.Full("Game/ME2/BioGame/CookedPCConsole/BIOG_MEVR_Skycab.pcc"), ec)) {
+        targets.push_back("Game/ME2/BioGame/CookedPCConsole/BIOG_MEVR_Skycab.pcc");
+        targets.push_back("Game/ME2/Binaries/Win64/ASI/SkycarCockpit.sky");
+        targets.push_back("Game/ME2/Binaries/Win64/ASI/SkycarPassenger.mevrclip.json");
+        tx.AdoptTocEntry("Game/ME2/BioGame/PCConsoleTOC.bin", "BioGame\\CookedPCConsole\\BIOG_MEVR_Skycab.pcc");
+    }
     for (std::string const& rel : targets) {
         if (fs::exists(layout.Full(rel), ec) && tx.Data().Find(rel) == nullptr) {
             tx.AdoptAdded(rel);
@@ -500,6 +507,26 @@ bool PrepareDlss(Layout const& layout, Payload& payload, DlssDownload& download,
         return false;
     }
     return true;
+}
+
+bool InstallSkycab(Transaction& tx, Payload const& payload) {
+    auto const folder = payload.dir / L"skycab";
+    std::error_code ec;
+    if (!fs::exists(folder, ec) && !ec) return true;
+    auto const package = folder / L"BIOG_MEVR_Skycab.pcc";
+    auto const controls = folder / L"SkycarCockpit.sky";
+    auto const passenger = folder / L"SkycarPassenger.mevrclip.json";
+    auto const size = fs::file_size(package, ec);
+    if (ec || !size || size > 0xffffffffull || fs::file_size(controls, ec) < 64 || ec ||
+        fs::file_size(passenger, ec) < 64 || ec) {
+        tx.Fail("The Skycab package, controls or passenger animation is incomplete. Download the release again.");
+        return false;
+    }
+    return tx.CopyIn(package, "Game/ME2/BioGame/CookedPCConsole/BIOG_MEVR_Skycab.pcc") &&
+           tx.CopyIn(controls, "Game/ME2/Binaries/Win64/ASI/SkycarCockpit.sky") &&
+           tx.CopyIn(passenger, "Game/ME2/Binaries/Win64/ASI/SkycarPassenger.mevrclip.json") &&
+           tx.SetTocEntry("Game/ME2/BioGame/PCConsoleTOC.bin", "BioGame\\CookedPCConsole\\BIOG_MEVR_Skycab.pcc",
+                          static_cast<std::uint32_t>(size));
 }
 
 // The Mako's cockpit (research/47): the package, its TOC entry (without one the game never loads it) and the script the mod runs
@@ -806,7 +833,7 @@ Outcome Install(Layout const& layout, Payload const& source, InstallOptions cons
     if (spec.cockpit) {
         ok = ok && InstallCockpit(tx, payload);
     }
-    if (layout.game == GameId::LE2) ok = ok && InstallHammerhead(tx, payload);
+    if (layout.game == GameId::LE2) ok = ok && InstallHammerhead(tx, payload) && InstallSkycab(tx, payload);
     if (spec.voice) {
         ok = ok && InstallVoiceDll(tx, payload);
     }
@@ -1192,7 +1219,7 @@ Outcome Repair(Layout const& layout, Payload const& source, std::function<void(s
     if (spec.cockpit) {
         ok = InstallCockpit(tx, payload) && ok;
     }
-    if (layout.game == GameId::LE2) ok = InstallHammerhead(tx, payload) && ok;
+    if (layout.game == GameId::LE2) ok = InstallHammerhead(tx, payload) && InstallSkycab(tx, payload) && ok;
     // The moving bodies' TOC entries after "verify files", or the bodies built again; never a reason for Repair to fail.
     if (spec.bodies) {
         std::size_t const errorsBefore = tx.Errors().size();

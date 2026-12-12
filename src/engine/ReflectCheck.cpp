@@ -3274,6 +3274,58 @@ void CheckLe2CaptureRig() {
     CheckFunction("Engine.Actor.Destroy");
     PARAM(AActor_execDestroy_Parms, "Engine.Actor.Destroy", ReturnValue);
     PARMS(AActor_execDestroy_Parms, "Engine.Actor.Destroy");
+    // game/SkycarShell (research/130): the player's own cutscene car carried onto the taxi's chassis, the taxi's mesh hidden.
+    CheckClass<ASkeletalMeshActorSpawnable>("Engine.SkeletalMeshActorSpawnable");
+    CheckField("Engine.PrimitiveComponent", "LightEnvironment", SDK_FIELD(UPrimitiveComponent, LightEnvironment));
+    PARAM(USkeletalMeshComponent_execAttachComponent_Parms, "Engine.SkeletalMeshComponent.AttachComponent", Component);
+    PARAM(USkeletalMeshComponent_execAttachComponent_Parms, "Engine.SkeletalMeshComponent.AttachComponent", BoneName);
+    PARAM(USkeletalMeshComponent_execAttachComponent_Parms, "Engine.SkeletalMeshComponent.AttachComponent", RelativeLocation);
+    PARAM(USkeletalMeshComponent_execAttachComponent_Parms, "Engine.SkeletalMeshComponent.AttachComponent", RelativeRotation);
+    PARAM(USkeletalMeshComponent_execAttachComponent_Parms, "Engine.SkeletalMeshComponent.AttachComponent", RelativeScale);
+    PARMS(USkeletalMeshComponent_execAttachComponent_Parms, "Engine.SkeletalMeshComponent.AttachComponent");
+    PARAM(USkeletalMeshComponent_execDetachComponent_Parms, "Engine.SkeletalMeshComponent.DetachComponent", Component);
+    PARAM(AActor_execDetachComponent_Parms, "Engine.Actor.DetachComponent", ExComponent);
+    PARAM(UPrimitiveComponent_execSetLightEnvironment_Parms, "Engine.PrimitiveComponent.SetLightEnvironment", NewLightEnvironment);
+    PARAM(AActor_execSetPhysics_Parms, "Engine.Actor.SetPhysics", newPhysics);
+    PARAM(AActor_execSetCollision_Parms, "Engine.Actor.SetCollision", bNewColActors);
+    PARAM(UPrimitiveComponent_execSetActorCollision_Parms, "Engine.PrimitiveComponent.SetActorCollision", NewCollideActors);
+    PARAM(UPrimitiveComponent_execSetBlockRigidBody_Parms, "Engine.PrimitiveComponent.SetBlockRigidBody", bNewBlockRigidBody);
+    PARAM(UPrimitiveComponent_execSetTraceBlocking_Parms, "Engine.PrimitiveComponent.SetTraceBlocking", NewBlockZeroExtent);
+    CheckElement("Engine.MaterialInstanceConstant", "ScalarParameterValues", sizeof(FScalarParameterValue));
+    CheckPath("Engine.MaterialInstanceConstant", {"ScalarParameterValues", "ParameterName"}, SDK_AT(offsetof(FScalarParameterValue, ParameterName), 8));
+    CheckPath("Engine.MaterialInstanceConstant", {"ScalarParameterValues", "ParameterValue"}, SDK_AT(offsetof(FScalarParameterValue, ParameterValue), 4));
+    // game/SkycarPassenger (research/130 step 4): Liara's body, head and headgear copied from her pawn onto the taxi.
+    CheckClass<UAnimSequence>("Engine.AnimSequence");
+    CheckClass<UParticleSystem>("Engine.ParticleSystem");
+    CheckField("Engine.AnimSequence", "CompressedByteStream", SDK_AT(offsetof(UAnimSequence, CompressedByteStream), 20));
+    CheckField("Engine.AnimSequence", "CompressedTrackOffsets", SDK_FIELD(UAnimSequence, CompressedTrackOffsets));
+    CheckField("Engine.AnimSequence", "m_pBioAnimSetData", SDK_FIELD(UAnimSequence, m_pBioAnimSetData));
+    CheckField("Engine.AnimSequence", "NumFrames", SDK_FIELD(UAnimSequence, NumFrames));
+    CheckField("Engine.AnimSequence", "RotationCompressionFormat", SDK_FIELD(UAnimSequence, RotationCompressionFormat));
+    CheckField("Engine.AnimSequence", "KeyEncodingFormat", SDK_FIELD(UAnimSequence, KeyEncodingFormat));
+    CheckField("Engine.BioAnimSetData", "TrackBoneNames", SDK_FIELD(UBioAnimSetData, TrackBoneNames));
+    CheckField("Engine.WorldInfo", "MyEmitterPool", SDK_FIELD(AWorldInfo, MyEmitterPool));
+    // LE2 particle fields in the compiled SDK are eight bytes early (see CheckLe2OmniTool).
+    CheckField("Engine.ParticleSystemComponent", "Template", SDK_AT(offsetof(UParticleSystemComponent, Template) + 8, 8));
+    PARMS(UParticleSystemComponent_execDeactivateSystem_Parms, "Engine.ParticleSystemComponent.DeactivateSystem");
+    PARAM(UPrimitiveComponent_execSetScale_Parms, "Engine.PrimitiveComponent.SetScale", NewScale);
+    PARAM(AEmitterPool_execSpawnEmitterMeshAttachment_Parms, "Engine.EmitterPool.SpawnEmitterMeshAttachment", EmitterTemplate);
+    PARAM(AEmitterPool_execSpawnEmitterMeshAttachment_Parms, "Engine.EmitterPool.SpawnEmitterMeshAttachment", Mesh);
+    PARAM(AEmitterPool_execSpawnEmitterMeshAttachment_Parms, "Engine.EmitterPool.SpawnEmitterMeshAttachment", AttachPointName);
+    PARMS(AEmitterPool_execSpawnEmitterMeshAttachment_Parms, "Engine.EmitterPool.SpawnEmitterMeshAttachment");
+    PARAM(AEmitterPool_execSpawnEmitterMeshAttachment_Parms, "Engine.EmitterPool.SpawnEmitterMeshAttachment", RelativeLoc);
+    PARAM(AEmitterPool_execSpawnEmitterMeshAttachment_Parms, "Engine.EmitterPool.SpawnEmitterMeshAttachment", RelativeRot);
+    PARAM(AEmitterPool_execSpawnEmitterMeshAttachment_Parms, "Engine.EmitterPool.SpawnEmitterMeshAttachment", ReturnValue);
+    CheckField("SFXGame.SFXPawn_Henchman", "HelmetMesh", SDK_FIELD(ASFXPawn_Henchman, HelmetMesh));
+    PARAM(UMeshComponent_execGetMaterial_Parms, "Engine.MeshComponent.GetMaterial", ReturnValue);
+    PARAM(UMeshComponent_execSetMaterial_Parms, "Engine.MeshComponent.SetMaterial", ElementIndex);
+    PARAM(UMeshComponent_execSetMaterial_Parms, "Engine.MeshComponent.SetMaterial", Material);
+    PARAM(UMeshComponent_execGetNumElements_Parms, "Engine.MeshComponent.GetNumElements", ReturnValue);
+    CheckField("Engine.SkeletalMeshComponent", "ParentAnimComponent", SDK_FIELD(USkeletalMeshComponent, ParentAnimComponent));
+    // ... and our own parts (BIOG_MEVR_Skycab) on a second carrier beside it.
+    CheckClass<ADynamicSMActor_Spawnable>("Engine.DynamicSMActor_Spawnable");
+    PARAM(UStaticMeshComponent_execSetStaticMesh_Parms, "Engine.StaticMeshComponent.SetStaticMesh", NewMesh);
+    PARMS(UStaticMeshComponent_execSetStaticMesh_Parms, "Engine.StaticMeshComponent.SetStaticMesh");
     CheckFunction("Engine.Actor.ForceUpdateComponents");
     PARAM(AActor_execForceUpdateComponents_Parms, "Engine.Actor.ForceUpdateComponents", bCollisionUpdate);
     PARAM(AActor_execForceUpdateComponents_Parms, "Engine.Actor.ForceUpdateComponents", bTransformOnly);

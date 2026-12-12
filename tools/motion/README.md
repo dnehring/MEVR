@@ -497,3 +497,12 @@ apartment (research/trilogy-hair.md "Footage").
 - Skeleton TSVs come from the player's game files: they stay local, never committed or shipped. A shipped clip carries only
   bone names and our rotations.
 - `skeleton-export` links Legendary Explorer's library: GPL-3.0-only, like `tools/conversation-scan`.
+
+### Portable seat take
+
+Run `python tools/motion/ardy-clip.py seat-payload <retargeted-seat-file> <output>/SkycarPassenger.mevrclip.json`
+after retargeting the existing ARDY seat-passenger take. This packaging step does not generate motion.
+It preserves all 160 frames at 20 Hz and the 21 mapped rotations in each frame. The vehicle supplies the seat
+anchor and the game supplies its own skeleton. Do not distribute the development JSON, TSV or source captures.
+The release script checks the reviewed compact file hash. Regeneration with another take needs another review.
+The driver loads the package file from ASI. A named developer clip remains an explicit console override.

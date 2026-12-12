@@ -450,17 +450,20 @@ std::filesystem::path ClipFile(std::string const& name) {
 void Place(Driven& d);
 
 std::shared_ptr<ik::clip::Clip const> LoadClip(std::string const& name, std::string* error) {
-    std::filesystem::path const file = ClipFile(name);
+    return LoadInstalledClip(ClipFile(name), error);
+}
+
+std::shared_ptr<ik::clip::Clip const> ReadClip(std::filesystem::path const& file, std::string* error) {
     std::ifstream in(file, std::ios::binary);
     if (!in) {
-        *error = "no clip file " + file.string() + " (tools/motion/ardy-clip.py retarget writes it)";
+        *error = "cannot open animation clip " + file.filename().generic_string();
         return nullptr;
     }
     std::string const text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     std::optional<json::Value> const parsed = json::Parse(text, error);
     std::optional<ik::clip::Clip> loaded = parsed ? ik::clip::Load(*parsed, error) : std::nullopt;
     if (!loaded) {
-        *error = file.string() + ": " + *error;
+        *error = file.filename().generic_string() + ": " + *error;
         return nullptr;
     }
     return std::make_shared<ik::clip::Clip const>(std::move(*loaded));
@@ -953,6 +956,14 @@ void Shutdown() {
     engine::clip_pose::SetTimeScale(1.0);
     engine::hair_pose::SetTimeScale(1.0);
     PutBack("shutdown");
+}
+
+std::shared_ptr<ik::clip::Clip const> LoadInstalledClip(std::filesystem::path const& file, std::string* error) {
+    return ReadClip(file, error);
+}
+
+std::shared_ptr<ik::clip::Clip const> LoadClipFile(std::string const& name, std::string* error) {
+    return LoadClip(name, error);
 }
 
 } // namespace mevr::game::anim_driver

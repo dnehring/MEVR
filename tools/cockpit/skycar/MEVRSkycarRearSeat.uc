@@ -118,7 +118,10 @@ function CaptureAppearance(BioPawn Member)
     CopyPart(HeadView, Member.HeadMesh);
     CopyPart(HairView, Member.m_oHairMesh);
     Hench = SFXPawn_Henchman(Member);
-    if (Hench != None && Hench.HelmetMesh != None && !Hench.HelmetMesh.HiddenGame)
+    // The chase hides the live party. Keep Miranda's breather on the seated
+    // copy even if her gameplay component was already hidden at capture.
+    if (Hench != None && Hench.HelmetMesh != None &&
+        (!Hench.HelmetMesh.HiddenGame || Member.Tag == 'hench_vixen'))
     {
         CopyPart(HelmetView, Hench.HelmetMesh);
     }
@@ -126,6 +129,8 @@ function CaptureAppearance(BioPawn Member)
     {
         CopyPart(HelmetView, None);
     }
+    if (Member.Tag == 'hench_vixen' && HelmetView.SkeletalMesh == None)
+        HelmetView.SetSkeletalMesh(SkeletalMesh(DynamicLoadObject("BIOG_HMF_HGR_MIR_R.LGTa.HMF_HGR_LGTa_MDL", class'SkeletalMesh', true)));
     HeadView.SetParentAnimComponent(BodyView);
     HairView.SetParentAnimComponent(BodyView);
     HelmetView.SetParentAnimComponent(BodyView);
@@ -193,12 +198,13 @@ function FitAfterFirstPose()
 {
     local vector Hip;
     local vector Delta;
-    local rotator Ignored;
     if (Fitted || BodyView.MatchRefBone('Pelvis') == -1)
         return;
-    MountedTaxi.Mesh.TransformToBoneSpace('Chassis', BodyView.GetBoneLocation('Pelvis'), Ignored, Hip, Ignored);
-    Delta = SeatHip - Hip;
-    if (VSize(Delta) < 35.0)
+    // Measure from the seated actor, independent of the vehicle's previous-frame
+    // chassis transform. Legion's root differs by over 40 cm from the human rig.
+    Hip = (BodyView.GetBoneLocation('Pelvis') - Location) << Rotation;
+    Delta = SeatHip - (MountOffset + (Hip >> SeatRotation));
+    if (VSize(Delta) < 35.0 || (OccupantTag == 'hench_geth' && VSize(Delta) < 65.0))
     {
         MountOffset += Delta;
         PlaceSeat();

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "game/SquadWeapons.hpp"
+#include "game/SkycarPassenger.hpp"
 #include "game/BodyCalibration.hpp"
 #include "game/Le2Squad.hpp"
 #include "game/SquadContext.hpp"
@@ -218,6 +219,9 @@ void ReadLe2Members(double deltaSeconds, std::optional<std::uint8_t> mode) {
         auto* const pawn = args.Return<ue3::Object*>().value_or(nullptr);
 #endif
         if (pawn == playerPawn || !ue3::runtime::IsAlive(pawn) || !ue3::IsA(pawn, gLe2Henchman)) continue;
+#if defined(MEVR_GAME_LE2)
+        skycar_passenger::ObserveSquadmate(world, pawn);
+#endif
         auto& member = gMembers[gCount++];
         member.key = reinterpret_cast<std::uintptr_t>(pawn);
         member.squadIndex = i;

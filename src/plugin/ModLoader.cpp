@@ -9,12 +9,17 @@
 #include "core/vr/CameraDiagnostic.hpp"
 #include "plugin/CrashBreadcrumbs.hpp"
 #include "plugin/PresentHook.hpp"
+#if defined(MEVR_WITH_HALCYON_LE2)
+#include "plugin/IndexEdit.hpp"
+#endif
 #include "plugin/ProcessEventHook.hpp"
 #include "engine/SettingsFile.hpp"
 
 #if defined(MEVR_WITH_HALCYON_LE2)
 #include "plugin/MotionBlurGuard.hpp"
 #include "plugin/SkycarControls.hpp"
+#include "halcyon/le2/engine_probe.h"
+#include "engine/SkycabInstalled.hpp"
 #include "plugin/FirewalkerDriver.hpp"
 #endif
 #if defined(MEVR_WITH_HALCYON_LE3)
@@ -687,6 +692,15 @@ HostServices BuildServices() {
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2)
     services.motionBlurProtected = &motion_blur_guard::ProtectsGameplay;  // the menu-return reapply stands down while it protects
+    if (engine::SkycabInstalled()) {
+        services.findIndexBuffer = &index_edit::Find;   // v53: the skycab's hidden triangles (game/SkycarHide, research/130)
+        services.editIndexBuffer = &index_edit::Queue;
+        services.copyVertexBuffer = &index_edit::Copy;   // v54: the console's faces in our material (game/SkycarRestyle, research/130 5g)
+        services.armVertexFill = &index_edit::ArmFill;
+        services.vertexFillsDone = &index_edit::Fills;
+    }
+    services.setSkycarTaxi = &ME2VR::EngineProbe::SetAttachedSkycar;
+    services.setSkycarCinematicMenu = &skycar::SetCinematicMenu;
     services.readSkycarSeat = [](vr::skycar_seat::Frame* frame) {
         return firewalker_driver::Read(frame) || skycar::ReadDriverSeat(frame);
     };

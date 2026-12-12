@@ -202,10 +202,10 @@ internal static class SteeringHubPatch
         return material;
     }
 
-    private static Image Flat(byte r, byte g, byte b) =>
+    internal static Image Flat(byte r, byte g, byte b) =>
         Image.LoadFromRaw(Enumerable.Range(0, 16 * 16).SelectMany(_ => new[] {b,g,r}).ToArray(), PixelFormat.RGB, 16, 16);
 
-    private static ExportEntry CreateTexture(IMEPackage package, string name, Image pixels, bool srgb)
+    internal static ExportEntry CreateTexture(IMEPackage package, string name, Image pixels, bool srgb)
     {
         var group = new NameReference("TEXTUREGROUP_Environment", 1025);
         var export = NativeTexture.CreateTexture(package, name, pixels.mipMaps[0].origWidth,

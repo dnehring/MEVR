@@ -37,6 +37,7 @@
 #include "engine/GameAdapter.hpp"
 #include "game/GamepadMapping.hpp"
 #include "plugin/Colour.hpp"
+#include "plugin/IndexEdit.hpp"
 #include "plugin/CrashBreadcrumbs.hpp"
 #include "plugin/EyeCopy.hpp"
 #include "plugin/FloorLock.hpp"
@@ -445,6 +446,7 @@ void WrapSessionFunctions(void** acquireSwapchainImage, void** waitSwapchainImag
 // The frame-breakdown probe's steps (plugin/PerfProbe): MevrSeams' optional perf group. The pacing module's Present marks go
 // first, as in LE1's MevrBridge::PerfPresentBegin/End (plugin/PerfProbeLe1.cpp).
 void PerfPresentBegin(ID3D11DeviceContext* context) noexcept {
+    mevr::host::index_edit::Apply(context);  // the mod's queued index buffer edits (v53), before the frame is drawn on
     mevr::host::quest_pacing::PresentBegin();
     mevr::host::perf::SeamPresentBegin(context);
 }
@@ -746,8 +748,10 @@ DWORD MergeMotionControllers(DWORD index, XINPUT_STATE* state, DWORD result) noe
 #endif
     if (!controllers.active && !kept && !mevr::host::menus_le2::PadWanted()) {  // our menu or the calibration has the pad (M4)
 #if defined(MEVR_WITH_HALCYON_LE2)
-        const float stick = skycarAllowed && result == ERROR_SUCCESS ? static_cast<float>(state->Gamepad.sThumbLX) / 32767.f : 0.f;
+        const float stick = skycarAllowed && result == ERROR_SUCCESS ? static_cast<float>(state->Gamepad.sThumbRX) / 32767.f : 0.f;
         mevr::host::skycar::ShowSteering(stick);
+        mevr::host::skycar::ShowThrottle(skycarAllowed && result == ERROR_SUCCESS
+            ? static_cast<float>(state->Gamepad.sThumbLY) / 32767.f : 0.f);
 #endif
         return result;
     }
@@ -779,16 +783,44 @@ DWORD MergeMotionControllers(DWORD index, XINPUT_STATE* state, DWORD result) noe
         // MenusLe2's OnFrameBegun), kept from the game; R3 waits for L3 as L3 for R3 (the owner's L3 + R3 priority).
         pad = mevr::host::pad_merge::Merge(pad, controllers, renderer, GetTickCount64());
 #if defined(MEVR_WITH_HALCYON_LE2)
+        // ME2's hover vehicles (the taxi and the Hammerhead, SFXVehicleHover) turn toward the controller's rotation, which
+        // the right stick's X turns; the left stick's X strafes (the owner, 2026-12-06: a full wheel turn only slid the taxi
+        // sideways and did nothing under way). A held taxi wheel is a turn rate on RX, and the strafe is held at zero.
+        auto const turn = [&pad](float steer) {
+            pad.sThumbRX = static_cast<SHORT>(std::lround(std::clamp(steer, -1.f, 1.f) * 32767.f));
+            pad.sThumbLX = 0;
+        };
         if (hotas.leverHeld) pad.sThumbLY = static_cast<SHORT>(std::lround(hotas.throttle * 32767.f));
         if (hotas.stickHeld) pad.sThumbLX = static_cast<SHORT>(std::lround(hotas.steer * 32767.f));
-        if (skycarSteer) pad.sThumbLX = static_cast<SHORT>(std::lround(*skycarSteer * 32767.f));
+        if (skycarSteer) {
+            // Compensate for the taxi look stick response. Smooth at center,
+            // 45 degrees sends 72%, both locks still reach exactly 100%.
+            float const x = *skycarSteer;
+            turn(x * (1.88f - .88f * std::abs(x)));
+        }
+        if (skycarAllowed && mevr::host::skycar::WantsDepth()) {
+            // The fitted taxi drives like a car (the owner, 2026-12-06): the physical right trigger is the throttle and the
+            // left the brake, as forward and back thrust on the left stick's Y; the game's own LT boost and RT fire are
+            // kept from it, and the brake wins when both are held.
+            auto const& physicalLeft = controllers.gunInLeft ? controllers.right : controllers.left;
+            auto const& physicalRight = controllers.gunInLeft ? controllers.left : controllers.right;
+            constexpr float kDead = .05f;
+            float const brake = physicalLeft.trigger > kDead ? physicalLeft.trigger : 0.f;
+            float const throttle = physicalRight.trigger > kDead ? physicalRight.trigger : 0.f;
+            if (brake > 0.f) pad.sThumbLY = static_cast<SHORT>(std::lround(-brake * 32767.f));
+            else if (throttle > 0.f) pad.sThumbLY = static_cast<SHORT>(std::lround(throttle * 32767.f));
+            pad.bLeftTrigger = 0;
+            pad.bRightTrigger = 0;
+        }
 #endif
     }
     sb::game::PadMerged(mode, controllers.active, pad);
     // Neutral while our menu or the calibration has it; after, what was held then is kept from the game until let go.
     mevr::host::menus_le2::FilterPad(realPad ? &state->Gamepad : nullptr, pad);
 #if defined(MEVR_WITH_HALCYON_LE2)
-    mevr::host::skycar::ShowSteering(skycarAllowed ? static_cast<float>(pad.sThumbLX) / 32767.f : 0.f);
+    // The display and hand targets follow the physical wheel, before input compensation.
+    mevr::host::skycar::ShowSteering(skycarAllowed ? skycarSteer.value_or(static_cast<float>(pad.sThumbRX) / 32767.f) : 0.f);
+    mevr::host::skycar::ShowThrottle(skycarAllowed ? static_cast<float>(pad.sThumbLY) / 32767.f : 0.f);
 #endif
     sb::game::PadFiltered(mode, renderer.ownMenuOpen, pad);
     if (std::memcmp(&pad, &sb::gLastPad, sizeof pad) != 0) {

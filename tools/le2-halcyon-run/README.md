@@ -248,10 +248,11 @@ the quiet time under an exclusive writer, a file that never stands still, lost o
 wrong-build and truncated dump metadata, and rejecting hosts without the dump-only gate. They do not replace the
 first protected native launch and hash-verified restoration acceptance.
 
-## The skycab chase without a save: `skycar-chase.ps1`
+## The skycab chase and crash transition `skycar-chase.ps1`
 
 ```powershell
 tools\le2-halcyon-run\skycar-chase.ps1 [-Holder <session name>] [-Squad1 5] [-Squad2 -1] [-NoOpen]
+tools\le2-halcyon-run\skycar-chase.ps1 -Holder <session name> -ChaseSave <career/Save_0996.pcsav> -Squad1 6 -CheckExit
 ```
 
 Opens Lair of the Shadow Broker's taxi chase (`BioP_Exp1Lvl2`) in the running ME2 and stops once Shepard drives the taxi
@@ -263,6 +264,14 @@ whether `[Experimental] SkycarFirstPerson=1` is set in `%LOCALAPPDATA%\MEVR\sett
 launch) and changes nothing. It refuses while `game-run.lock` is held by anyone but `-Holder`. The owner playing with no lock
 held runs it with no arguments. Then `skycar-liara.ps1` replays Liara's warnings in the taxi. Transcript in
 `%LOCALAPPDATA%\MEVR\skycar-chase\`.
+
+For an exit regression test, start at the title screen in a protected session. Stage a copy of the chase chapter
+in an unused runner slot (990–999). Pass its career-relative path to `-ChaseSave`. The script checks the native
+save descriptor and waits for the chase map. A chapter can arrive at squad selection instead of on foot.
+Without `-CheckExit`, driving stays under the player's control. With it, the map's `ce endcarchase` event starts
+the crash sequence immediately. Success requires a cinematic or movie followed by two samples of Shepard on
+foot in game mode 0. Check the transcript for both restored companions. This shortcut leaves driving, retries
+and headset comfort untested.
 
 ## Loads that never finish: `tools\game-watch.ps1`
 

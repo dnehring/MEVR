@@ -1742,6 +1742,8 @@ bool InDrivableVehicle(std::uintptr_t* pawnOut) noexcept
     return true;
 }
 
+static std::atomic<std::uintptr_t> g_attachedSkycar{0};
+void SetAttachedSkycar(std::uintptr_t taxi) noexcept { g_attachedSkycar.store(taxi, std::memory_order_release); }
 static std::atomic_bool g_skycarFirstPerson{false};
 
 void SetSkycarFirstPersonEnabled(bool enabled) noexcept
@@ -2222,12 +2224,13 @@ static bool ReadVehicleSeatPose(VehicleSeatPose& pose, SkycarCabin* skycar) noex
     std::uintptr_t component{};
     if (SafeReadPtr(pawn + 0x458, &component) && component > 0x10000) {
         __try {
-            if (skycar) {
+            {
                 std::uintptr_t mesh{};
                 char model[64]{};
                 if (!SafeReadPtr(component + 0x25c, &mesh) || mesh < 0x10000 ||
                     !ReadSfxName(*reinterpret_cast<const volatile unsigned long long*>(mesh + kObjNameOff), model, sizeof model) ||
-                    std::strcmp(model, "MEVR_Skycar_Taxi") != 0) return false;
+                    (std::strcmp(model, "MEVR_Skycar_Taxi") != 0 &&
+                     pawn != g_attachedSkycar.load(std::memory_order_acquire))) return false;
             }
             const auto* m = reinterpret_cast<const volatile float*>(component + 0xc0);
             std::uintptr_t bones{};
@@ -2257,7 +2260,7 @@ static bool ReadVehicleSeatPose(VehicleSeatPose& pose, SkycarCabin* skycar) noex
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {}
     }
-    if (skycar) return false;
+    if (skycar || pawn != g_attachedSkycar.load(std::memory_order_acquire)) return false;
     pose.x = position[0] + forward * cp * cy + right * (sr * sp * cy - cr * sy) - up * (cr * sp * cy + sr * sy);
     pose.y = position[1] + forward * cp * sy + right * (sr * sp * sy + cr * cy) + up * (sr * cy - cr * sp * sy);
     pose.z = position[2] + forward * sp - right * sr * cp + up * cr * cp;

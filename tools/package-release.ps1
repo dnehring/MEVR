@@ -21,6 +21,7 @@
 #                           packaging's build\cockpit-hull) and cockpit.txt (tools/cockpit/place.py --script); MEVR Setup
 #                           puts the package in CookedPCConsole with its PCConsoleTOC.bin entry. -NoCockpit leaves it out.
 #     payload\hammerhead\*  LE2 Firewalker mission and crew animation patches for MEVR Setup. -NoCockpit leaves these out.
+#     payload\skycab\*      LE2 cabin, controls and passenger motion from dist\inputs\skycab or -SkycabDirectory.
 #     payload\voice\MEVR-Voice.dll  the voice orders' recognizer interface (research/54; statically linked with Moonshine
 #                           Voice's library, MIT: its licence goes in licenses\). MEVR Setup puts it in ASI\voice with the
 #                           mod; the runtime and models it needs are optional content the setup downloads (install/Voice,
@@ -91,6 +92,7 @@ param(
     [switch]$SkipTests,
     [switch]$LexSdkPermission,
     [string]$CockpitPackage = '',
+    [string]$SkycabDirectory = '',
     [switch]$NoCockpit,
     [switch]$NoVoice,
     [switch]$NoAudio,
@@ -549,6 +551,10 @@ if (-not $NoCockpit) {
     Write-Output ("Cockpit: {0} ({1:N1} MB)" -f $CockpitPackage, ((Get-Item $CockpitPackage).Length / 1MB))
 }
 if (!$NoCockpit -and $Games -contains 'LE2') {
+    # Prebuilt own-interior files only. Never copy the developer's chase package or a builder.
+    $skyArgs = @{ Destination = (Join-Path $payload 'skycab') }
+    if ($SkycabDirectory) { $skyArgs.Source = $SkycabDirectory }
+    & (Join-Path $repo 'tools\cockpit\skycar\stage-skycab.ps1') @skyArgs
     $hammerheadDir = New-Item -ItemType Directory -Force (Join-Path $payload 'hammerhead')
     $hashes = @{
         'Firewalker.delta' = 'CA70098807FA76FD0F564EFC35D170779EED67DB35D36E42C5F6586BF92CCB39'

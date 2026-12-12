@@ -68,10 +68,23 @@ contact sheets at the same pose) before it becomes a default**.
 
 # What may ship
 
+- **Skycab and Hammerhead cockpit profile exception** (2026-12-11). The owner said "I think for this and the hammerhead
+  we'll make exceptions" after reviewing the sampled v022 dash profile. Keep the authored cockpit surfaces fitted to
+  measurements or cross sections of the original vehicles. Preserve the v022 dashboard and its UVs without requiring a
+  new profile solely because of the fit method. This exception is limited to those two cockpit profiles. Keep the source
+  records, use the player's own exterior and retain the Hammerhead's existing local patch route. The other asset and
+  release checks still apply. See [the Skycab review](../../../research/130-skycab-own-interior.md#8-passenger-portability-and-v022-provenance-review-2026-12-11).
+
 - **The skycab's steering grips (and hub) are a model the owner generated with Tripo** (2026-12-06, corrected 2026-12-08:
   not modelled by hand). It is not game-derived, so it may ship in a players' release as our asset (Tripo models go through
   the skill `tripo-game-ready`). The owner does not model by hand: modelling work (the skycab's near-field parts) is scripted
   by the agent; never offer "the owner models it" as an option.
+- **Skycab interior glass and steering grip height** (2026-12-11). The owner found the interior reflection
+  jarring while driving and requested "10% of the original" after the 20% test. Apply that fraction to both
+  reflection intensity and opacity on the cockpit instance. Preserve the shared cinematic material.
+  The hands were "almost like 4 inches too high". Use the middle of each v022 grip for capture and hand IK
+  while preserving the wheel axis and hub. See research/130 section 14.
+
 - **The skycab ships our own interior only: no taxi shell, no bundled .NET, no package build on the player's PC**
   (2026-12-10): "The bundling/build approach with packaging .net for MEVR is not acceptable." The earlier route (a recipe
   plus a self-contained .NET builder run by MEVR Setup to rebuild the game's cabin on the player's machine, about 170 MB) is

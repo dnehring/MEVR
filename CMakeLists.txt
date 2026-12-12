@@ -618,6 +618,8 @@ set(MEVR_MOD_SOURCES
     src/engine/BonePose.cpp
     src/engine/BonePose.hpp
     src/engine/ClipPose.cpp
+    src/engine/SeatPose.cpp
+    src/engine/SeatPose.hpp
     src/game/FirewalkerCrewPose.cpp
     src/engine/ClipPose.hpp
     src/engine/HairPose.cpp
@@ -665,6 +667,16 @@ set(MEVR_MOD_SOURCES
     src/engine/XrToUnreal.hpp
     src/game/ArmIk.cpp
     src/game/SkycarSeat.cpp
+    src/game/SkycarShell.cpp
+    src/game/SkycarShell.hpp
+    src/game/SkycarHide.cpp
+    src/game/SkycarHide.hpp
+    src/game/SkycarHideTable.inc
+    src/game/SkycarRestyle.cpp
+    src/game/SkycarRestyle.hpp
+    src/game/SkycarRestyleTable.inc
+    src/game/SkycarPassenger.cpp
+    src/game/SkycarPassenger.hpp
     src/game/ArmIk.hpp
     src/game/BodyFollow.cpp
     src/game/BodyFollow.hpp
@@ -1371,6 +1383,7 @@ function(mevr_add_plugin game)
             src/plugin/KeptLocks.cpp src/plugin/KeptLocks.hpp   # the quit-time lock guard, as LE1's (research/36)
             src/plugin/MotionBlurGuard.cpp src/plugin/MotionBlurGuard.hpp   # ME1's and ME3's (research/le2-motion-blur-guard.md)
             src/plugin/HalcyonSequelBridge.cpp src/plugin/HalcyonSequelBridge.hpp src/plugin/SequelOverlays.cpp
+            src/plugin/IndexEdit.cpp src/plugin/IndexEdit.hpp   # the mod's index buffer edits (v53, research/130)
             src/plugin/ConversationUi.cpp src/plugin/ConversationUi.hpp   # a conversation's subtitle and wheel on their quads
             src/plugin/Seams.cpp src/halcyon/MevrSeams.h src/plugin/RecenterTilt.cpp src/plugin/RecenterTilt.hpp
             src/core/vr/Recenter.cpp src/core/vr/Recenter.hpp
@@ -1480,6 +1493,7 @@ function(mevr_add_plugin game)
             src/plugin/MotionBlurGuard.cpp src/plugin/MotionBlurGuard.hpp
             src/plugin/HalcyonLe3Bridge.cpp src/plugin/RendererLe3.cpp src/halcyon/le3/mevr_bridge.h
             src/plugin/HalcyonSequelBridge.cpp src/plugin/HalcyonSequelBridge.hpp src/plugin/SequelOverlays.cpp
+            src/plugin/IndexEdit.cpp src/plugin/IndexEdit.hpp   # the mod's index buffer edits (v53, research/130)
             src/plugin/ConversationUi.cpp src/plugin/ConversationUi.hpp
             src/plugin/HdrDisplayPolicy.cpp src/plugin/HdrDisplayPolicy.hpp
             src/plugin/GameThreadCalls.cpp src/plugin/XrHost.cpp src/plugin/FloorLock.cpp src/plugin/PadMerge.cpp

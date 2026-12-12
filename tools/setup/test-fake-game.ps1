@@ -208,6 +208,10 @@ if (-not $Payload) {
         [IO.File]::WriteAllBytes((Join-Path $Payload 'cockpit\BIOG_MEVR_Cockpit.pcc'), [byte[]](@(0xC1, 0x83, 0x2A, 0x9E) + (1..4092 | ForEach-Object { 0 })))
         [IO.File]::WriteAllText((Join-Path $Payload 'cockpit\cockpit.txt'), "# stand-in cockpit script (test-fake-game.ps1)`r`n")
     }
+    $sky = New-Item -ItemType Directory -Force (Join-Path $Payload "skycab")
+    [IO.File]::WriteAllBytes((Join-Path $sky.FullName "SkycarPassenger.mevrclip.json"), [byte[]]::new(192))
+    [IO.File]::WriteAllBytes((Join-Path $sky.FullName "SkycarCockpit.sky"), [byte[]]::new(128))
+    [IO.File]::WriteAllBytes((Join-Path $sky.FullName "BIOG_MEVR_Skycab.pcc"), [byte[]]::new(4096))
     # The moving bodies' builder (install/Bodies): the stand-in (tools/setup/FakeRig.cpp: small packages, their index and
     # bodies.json, as `mevr-rig bodies` writes them; the fake games have no packages to rig) with the real plans list.
     $fakeRig = Join-Path $Build 'fake-rig\Release\mevr-rig.exe'
@@ -584,11 +588,27 @@ function Test-Sequel([string]$game) {
     Check ((Get-Content -Raw (Join-Path $w 'steam_appid.txt')) -eq '1328670') "${game}: steam_appid.txt"
     $sequelToc = Join-Path $root "Game\ME$n\BioGame\PCConsoleTOC.bin"
     $sequelTocGame = Join-Path $scratch "toc-$game.bin"
+    $withSky = $game -eq "LE2" -and (Test-Path (Join-Path $Payload "skycab"))
+    $skyFile = Join-Path $w "ASI\SkycarCockpit.sky"
+    $skySeat = Join-Path $w "ASI\SkycarPassenger.mevrclip.json"
+    $skyPcc = Join-Path $root "Game\ME$n\BioGame\CookedPCConsole\BIOG_MEVR_Skycab.pcc"
+    if ($withSky) {
+        Check ((Test-Path $skyFile) -and (Test-Path $skyPcc)) "LE2: Skycab pair installed"
+        $skyHash = (Get-FileHash $skyFile).Hash
+        $seatHash = (Get-FileHash (Join-Path $Payload "skycab\SkycarPassenger.mevrclip.json")).Hash
+        Check ((Get-FileHash $skySeat).Hash -eq $seatHash) "LE2: installed passenger motion matches release"
+        Remove-Item -LiteralPath $skySeat
+        Check (($skyHash -eq (Get-FileHash (Join-Path $Payload "skycab\SkycarCockpit.sky")).Hash) -and
+               ((Get-FileHash $skyPcc).Hash -eq (Get-FileHash (Join-Path $Payload "skycab\BIOG_MEVR_Skycab.pcc")).Hash)) "LE2: both Skycab payload hashes match"
+        $skyToc = (Get-FileHash $sequelToc).Hash
+        Remove-Item -LiteralPath $skyFile
+    } else { Check (!(Test-Path $skyFile) -and !(Test-Path $skyPcc) -and !(Test-Path $skySeat)) "No Skycab outside LE2 payload" }
     if ($withRig) {
         # The moving bodies: both packages in its CookedPCConsole, their TOC entries, the index in %LOCALAPPDATA%.
         $cooked = Join-Path $root "Game\ME$n\BioGame\CookedPCConsole"
         Check ((Get-Item (Join-Path $cooked "MEVR_Bodies_$game.pcc")).Length -eq 4096 -and (Get-Item (Join-Path $cooked 'MEVR_Miranda.pcc')).Length -eq 4096) "${game}: the moving bodies' packages (and Miranda's hair)"
         $grows = (Toc-EntryBytes "BioGame\CookedPCConsole\MEVR_Bodies_$game.pcc") + (Toc-EntryBytes 'BioGame\CookedPCConsole\MEVR_Miranda.pcc')
+        if ($withSky) { $grows += Toc-EntryBytes "BioGame\CookedPCConsole\BIOG_MEVR_Skycab.pcc" }
         Check ((Get-Item $sequelToc).Length -eq (Get-Item $sequelTocGame).Length + $grows) "${game}: PCConsoleTOC.bin: two entries more"
         Check (Test-Path (Join-Path $setupLocal "MEVR\rig\$game\MEVR_Bodies_$game.json")) "${game}: the moving bodies' index in %LOCALAPPDATA%\MEVR\rig\$game"
         $sequelTocInstalled = (Get-FileHash $sequelToc).Hash
@@ -619,7 +639,7 @@ function Test-Sequel([string]$game) {
     Copy-Item $LauncherBinkDll (Join-Path $w 'bink2w64.dll') -Force
     Copy-Item $LauncherBinkDll (Join-Path $launcher 'bink2w64.dll') -Force
     Remove-Item (Join-Path $w 'ASI\menu\main.rcss')
-    if ($withRig) { Copy-Item $sequelTocGame $sequelToc -Force }  # and the game's own TOC
+    if ($withSky -or $withRig) { Copy-Item $sequelTocGame $sequelToc -Force }  # and the game's own TOC
     Run-Setup @('--status') | Out-Null
     $st = Get-Content -Raw $cli
     Check ($st -match "(?m)^needs repair: .*Game/ME$n/Binaries/Win64/bink2w64\.dll" -and $st -match '(?m)^needs repair: .*Game/Launcher/bink2w64\.dll' -and $st -match '(?m)^needs repair: .*main\.rcss') "${game}: status after `"verify files`": both loaders and the menu file need repair"
@@ -627,6 +647,8 @@ function Test-Sequel([string]$game) {
     Check ((Run-Setup @('--repair')) -eq 0) "${game}: repair"
     Run-Setup @('--status') | Out-Null
     Check ((Get-Content -Raw $cli) -match '(?m)^needs repair: nothing') "${game}: status after repair: nothing to repair"
+    if ($withSky) { Check ((Get-FileHash $skySeat).Hash -eq $seatHash) "LE2: passenger motion repaired" }
+    if ($withSky) { Check (((Get-FileHash $skyFile).Hash -eq $skyHash) -and ((Get-FileHash $sequelToc).Hash -eq $skyToc)) "LE2: Skycab controls and TOC repaired" }
     if ($withRig) { Check ((Get-FileHash $sequelToc).Hash -eq $sequelTocInstalled) "${game}: repair: the moving bodies' TOC entries back" }
     Check ((Get-Item (Join-Path $w 'bink2w64.dll')).VersionInfo.FileDescription -like 'MEVR ASI loader*' -and
         (Get-Item (Join-Path $launcher 'bink2w64.dll')).VersionInfo.FileDescription -like 'MEVR ASI loader*' -and (Test-Path (Join-Path $w 'ASI\menu\main.rcss'))) "${game}: repair: both loaders and the menu file back"

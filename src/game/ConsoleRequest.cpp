@@ -16,6 +16,7 @@
 #include "game/SequelConversationWorld.hpp"
 #include "game/SceneAction.hpp"
 #include "game/SkycarSeat.hpp"
+#include "game/SkycarShell.hpp"
 #include "game/ConversationExit.hpp"
 #include "game/ConversationFlow.hpp"
 #include "game/AuthoredMoment.hpp"
@@ -3231,6 +3232,11 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::string rest;
         std::getline(words, rest);
         return scene_action::Console(rest);  // `mevr action ...`: scene actions (research/75-scene-actions.md)
+    }
+    if (verb == "skycarshell") {
+        std::string rest;
+        std::getline(words, rest);
+        return skycar_shell::Command(rest);  // the player's own cutscene car on the taxi (research/130)
     }
     if (verb == "skycarliara") {
         std::string mode;

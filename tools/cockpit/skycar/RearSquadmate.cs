@@ -65,7 +65,8 @@ internal static class RearSquadmate
 
         using var registration = JsonDocument.Parse(File.ReadAllText(Path.Combine(assets, "rear-registration.json")));
         var seat = registration.RootElement;
-        var chassis = ObjectBinary.From<SkeletalMesh>(chase.FindExport("MEVR_Skycar_Taxi")).RefSkeleton[0];
+        var chassis = ObjectBinary.From<SkeletalMesh>(chase.FindExport("MEVR_Skycar_Taxi") ??
+            chase.FindExport("biog_veh_taxi.InGame.VEH_TXI_MDL")).RefSkeleton[0];
         if (chassis.Name != "Chassis" || seat.GetProperty("seat").GetString() != "Rt_BackSeat")
             throw new InvalidDataException("Rear seat registration must be on the taxi's chassis.");
         var props = new PropertyCollection

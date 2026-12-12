@@ -114,7 +114,7 @@ struct Event;
 // `controllers`. The controller-aim branch had {view, setHandAim}; the review-fix branch (commit
 // f95d01d) had {u32 controllerStateSize, setProcessEventCallback}. Version 4 is their merge. So a
 // mod reads nothing past `controllers` from a v3 host: `view` and `setHandAim` only from v4 on.
-inline constexpr int kHostServicesVersion = 52;
+inline constexpr int kHostServicesVersion = 56;
 
 // HostServices::mainMenu's bits (v16).
 inline constexpr std::uint32_t kMainMenuOpen = 1u;   // our main menu is open
@@ -533,6 +533,33 @@ struct HostServices {
     // no points forgets it. Any thread.
     std::uint32_t armShellPointSize = 0;
     void (*setArmShell)(vr::vfx::ArmShellHeader const* header, vr::vfx::ShellPoint const* points, std::uint32_t count) = nullptr;
+
+    // v53: triangles of an engine mesh hidden through its D3D11 index buffer (plugin/IndexEdit; game/SkycarHide, research/130).
+    // findIndexBuffer: from the first call on, the host watches the buffers the game creates for an index buffer of `byteWidth`
+    // bytes whose initial bytes hash (FNV-1a 64) to `hash`, and returns the newest one met so far (an ID3D11Buffer*, AddRef'd: the
+    // caller releases it), else null. Call it early (before the level that loads the mesh) and again when the mesh is wanted.
+    // editIndexBuffer: the host does it on the render thread before its next Present (the device is single-threaded: never from
+    // the game thread): it writes the original (the creation bytes of a found buffer, else a read-back) with the listed triangles
+    // collapsed; no triangles (count 0) puts the original back. `indexSize` is 2 or 4. False if refused (an immutable buffer, not
+    // an index buffer). Any thread.
+    void* (*findIndexBuffer)(std::uint32_t byteWidth, std::uint64_t hash) = nullptr;
+    bool (*editIndexBuffer)(void* buffer, std::uint32_t indexSize, std::uint32_t const* triangles, std::uint32_t count) = nullptr;
+
+    // v54: an engine mesh's faces drawn by a mesh of ours (plugin/IndexEdit; game/SkycarRestyle, research/130 5g).
+    // copyVertexBuffer: from the first call on, the host watches for a vertex buffer of `byteWidth` bytes whose initial bytes
+    // hash (FNV-1a 64) to `hash`, and copies the newest one's creation bytes into `out` (`byteWidth` bytes; an index buffer
+    // findIndexBuffer watches is served too); false while none was met. Call it early, before the level that loads the mesh.
+    // armVertexFill: from now on a vertex buffer the game creates whose last `count` records of `stride` bytes each begin with
+    // `match`'s `prefix` bytes is created with those replaced by `replace`'s (count * prefix bytes each; the host copies them).
+    // The same match armed again updates its replacement. Returns an id, 0 if refused (four armed). vertexFillsDone: how many
+    // buffers fill `id` changed. Any thread.
+    bool (*copyVertexBuffer)(std::uint32_t byteWidth, std::uint64_t hash, void* out) = nullptr;
+    int (*armVertexFill)(std::uint32_t stride, std::uint32_t prefix, std::uint32_t count, void const* match, void const* replace) = nullptr;
+    unsigned (*vertexFillsDone)(int id) = nullptr;
+    // v55: only the live taxi whose cockpit the mod has attached. Zero on detach.
+    void (*setSkycarTaxi)(std::uintptr_t) = nullptr;
+    // v56: the local chase provides its own CarControl emitter.
+    void (*setSkycarCinematicMenu)(bool) = nullptr;
 };
 
 using ArmShellPublish = void (*)(vr::vfx::ArmShellHeader const*, vr::vfx::ShellPoint const*, std::uint32_t);

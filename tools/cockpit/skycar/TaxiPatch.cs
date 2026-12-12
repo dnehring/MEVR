@@ -59,17 +59,25 @@ internal static class TaxiPatch
         GLTF.QueryMeshes(gltf, out var skins, out var statics);
         if (attachCabin ? skins.Any() || statics.Count() != 1 : skins.Count() != 1 || statics.Any())
             throw new InvalidDataException("Unexpected skinned or static mesh count in the cabin export.");
-        // Each prototype finish inherits the game's own skinned-mesh material and shader map.
+        // Each prototype finish inherits the game's own skinned-mesh material and shader map. The near-field's four
+        // (blender/export_taxi.py) only when the export has them: the lab's v013 export has the first six.
+        var named = gltf.LogicalMaterials.Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var (label, rgb) in new[]
         {
             ("MEVR_Skycar_Graphite", (R: (byte)55, G: (byte)52, B: (byte)51)),
             ("MEVR_Skycar_Satin", (R: (byte)126, G: (byte)117, B: (byte)105)),
             ("MEVR_Skycar_Amber", (R: (byte)244, G: (byte)126, B: (byte)38)),
-        })
+            ("MEVR_Skycar_Leather", (R: (byte)60, G: (byte)60, B: (byte)63)),
+            ("MEVR_Skycar_Stitch", (R: (byte)231, G: (byte)229, B: (byte)223)),
+            ("MEVR_Skycar_Floor", (R: (byte)69, G: (byte)68, B: (byte)69)),
+            ("MEVR_Skycar_Dash", (R: (byte)52, G: (byte)52, B: (byte)55)),
+        }.Where((x, i) => i < 3 || named.Contains(x.Item1)))
         {
             var material = CreateSwatch(p, p.GetUExport(original.Materials[1]), label, rgb);
             materials.Add(label,material.UIndex);
         }
+        if (named.Any(n => !materials.ContainsKey(n)))
+            throw new InvalidDataException("Unknown material in the cabin export: " + string.Join(", ", named.Where(n => !materials.ContainsKey(n))));
 
         var originalAliases = new Dictionary<int, NameReference>();
         foreach (var (label, index) in materials.Where(x => original.Materials.Contains(x.Value)))
@@ -116,6 +124,12 @@ internal static class TaxiPatch
         if (lod.NumVertices == 0 || lod.NumVertices > 65536 || lod.IndexBuffer.Any(i=>i>=lod.NumVertices)
             || lod.Sections.Length != materials.Count || model.Materials.Any(i => !materials.ContainsValue(i)))
             throw new InvalidDataException("Bad mesh indices, material assignments, or slot count.");
+        // The slots in the fixed order the later passes count on (interior-build: 0 body, 1 roof, 2 glass, 3 graphite,
+        // 4 satin, 5 amber, then the near-field's 6 leather, 7 stitch, 8 floor, 9 dash).
+        int[] order = Labels.Where(materials.ContainsKey).Select(l => materials[l]).ToArray();
+        if (!model.Materials.SequenceEqual(order))
+            throw new InvalidDataException("The cabin export's material slots are out of order: " +
+                string.Join(", ", model.Materials.Select(i => materials.First(m => m.Value == i).Key)));
         ushort Map(ushort index) => checked((ushort)boneMap[index]);
         lod.ActiveBoneIndices = lod.ActiveBoneIndices.Select(Map).Distinct().Order().ToArray();
         lod.RequiredBones = Enumerable.Range(0, original.RefSkeleton.Length).Select(i=>checked((byte)i)).ToArray();
@@ -204,9 +218,13 @@ internal static class TaxiPatch
         mount.WriteProperty(new BoolProperty(true,"bUpdateSkelWhenNotRendered"));
     }
 
+    private static readonly string[] Labels = ["MEVR_Skycar_Body", "MEVR_Skycar_Roof", "MEVR_Skycar_Glass", "MEVR_Skycar_Graphite",
+        "MEVR_Skycar_Satin", "MEVR_Skycar_Amber", "MEVR_Skycar_Leather", "MEVR_Skycar_Stitch", "MEVR_Skycar_Floor", "MEVR_Skycar_Dash"];
+
+    // Every finish of ours draws with the game's interior material here; interior-build gives each its own.
     private static int NativeFinish(int material, IReadOnlyDictionary<string,int> knownMaterials) =>
-        material == knownMaterials["MEVR_Skycar_Graphite"] || material == knownMaterials["MEVR_Skycar_Satin"] ||
-        material == knownMaterials["MEVR_Skycar_Amber"] ? knownMaterials["MEVR_Skycar_Roof"] : material;
+        knownMaterials.Where(m => m.Key is not ("MEVR_Skycar_Body" or "MEVR_Skycar_Roof" or "MEVR_Skycar_Glass"))
+            .Any(m => m.Value == material) ? knownMaterials["MEVR_Skycar_Roof"] : material;
 
     private static ExportEntry CreateSwatch(IMEPackage p, ExportEntry source, string label, (byte R,byte G,byte B) rgb)
     {

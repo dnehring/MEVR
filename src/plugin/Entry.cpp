@@ -40,6 +40,8 @@
 #if defined(MEVR_WITH_HALCYON_LE2)
 #include "plugin/GameThreadCalls.hpp"
 #include "plugin/HalcyonLe2.hpp"
+#include "plugin/IndexEdit.hpp"
+#include "engine/SkycabInstalled.hpp"
 #include "plugin/MotionBlurGuard.hpp"
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
@@ -458,6 +460,7 @@ extern "C" __declspec(dllexport) bool SpiOnAttach(spi::Interface* InterfacePtr) 
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2)
     mevr::host::motion_blur_guard::Install(init);  // ME1's and ME3's guard (research/le2-motion-blur-guard.md)
+    if (mevr::engine::SkycabInstalled()) mevr::host::index_edit::Install(init);  // the skycab's hidden triangles: CreateBuffer hooked at the first Present (research/130)
 #endif
 #if defined(MEVR_WITH_HALCYON_LE3)
     if (!gEngineProbe) mevr::host::motion_blur_guard::Install(init);

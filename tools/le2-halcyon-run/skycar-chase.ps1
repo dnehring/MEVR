@@ -9,20 +9,23 @@
 #   4. the drawn world awaited once more, then `mevr state`, `mevr skycarliara status`.
 # Liara rides along because the mission seats her, whatever the squad. No story state: the map opened bare skips the plot
 # flags a playthrough sets (for those, the chapter save local-tools\lair-skycar-source\le2-game-v002\skycar-test-chapter.pcsav
-# loaded with load.ps1). The first-person cabin is experimental: [Experimental] SkycarFirstPerson=1 in %LOCALAPPDATA%\MEVR\settings.ini, and the
+# staged in a protected runner slot and loaded with -ChaseSave). The first-person cabin is experimental: [Experimental] SkycarFirstPerson=1 in %LOCALAPPDATA%\MEVR\settings.ini, and the
 # lane's fitted chase package (its Set-SkycarPackage.ps1) for the modified cabin; the script only says whether the flag is on.
 # Then skycar-liara.ps1 replays Liara's warnings in the loaded taxi.
 #
-#   tools\le2-halcyon-run\skycar-chase.ps1 [-Holder <you>] [-Squad1 5] [-Squad2 -1] [-NoOpen] [-TimeoutS 150]
+#   tools\le2-halcyon-run\skycar-chase.ps1 [-Holder <you>] [-Squad1 5] [-Squad2 -1] [-NoOpen | -ChaseSave career/file.pcsav] [-CheckExit] [-TimeoutS 150]
 #
 # -Holder: needed when game-run.lock is held (it must be yours: a request file reaches whatever game runs); the owner playing
 #   without a lock leaves it out. -NoOpen: the map is already open (on the squad screen or later).
-# The transcript goes to %LOCALAPPDATA%\MEVR\skycar-chase\<time>.txt. Exit 0 in the taxi, 1 otherwise.
+# -CheckExit skips driving via the map's endcarchase event and requires on-foot play after the cinematic.
+# The transcript goes to %LOCALAPPDATA%\MEVR\skycar-chase\<time>.txt. Exit 0 at the requested destination, 1 otherwise.
 param(
     [string]$Holder = '',
     [int]$Squad1 = 5,
     [int]$Squad2 = -1,
     [switch]$NoOpen,
+    [string]$ChaseSave,
+    [switch]$CheckExit,
     [int]$TimeoutS = 150
 )
 $ErrorActionPreference = 'Stop'
@@ -80,8 +83,28 @@ if (Test-Path -LiteralPath $settings) {
 Say ('first-person cabin: ' + $(if ($flag -eq 1) { 'on (SkycarFirstPerson=1)' } else {
     "off (SkycarFirstPerson=1 under [Experimental] in $settings turns it on; read when the game starts)" }))
 
-Say ('before: ' + (Ask 'mevr state'))
-if (-not $NoOpen) {
+$before = Ask 'mevr state'
+Say ('before: ' + $before)
+if ($ChaseSave) {
+    if ($NoOpen -or $before -notmatch 'world World entrymenu\.TheWorld;') { throw 'Load a chase save from the title screen only, without -NoOpen' }
+    . "$PSScriptRoot\load-common.ps1"
+    $parts = $ChaseSave -split '[\\/]'
+    if ($parts.Count -ne 2) { throw 'Expected career/filename.pcsav' }
+    $save = Get-LoadDescriptor $parts[0] $parts[1] LE2
+    $root = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BioWare\Mass Effect Legendary Edition\Save\ME2'
+    if (-not (Test-Path -LiteralPath (Join-Path $root $ChaseSave) -PathType Leaf)) { throw 'Chase save missing' }
+    $load = Ask "mevr load $($save.career) $($save.name) $($save.index) $($save.type)"
+    if ($load -notmatch 'mevr load: queued ') { throw "Load refused: $load" }
+    $until = (Get-Date).AddSeconds($TimeoutS)
+    do {
+        Start-Sleep -Seconds 1
+        $arrival = Ask 'mevr state'
+        if ((OnMap $arrival) -and (Mode $arrival) -in 4,7) { break }
+        if ((Get-Date) -ge $until) { throw "No chase arrival: $arrival" }
+    } while ($true)
+    $desc = (Ask 'mevr savedesc') -split '\r?\n' | Where-Object { $_ -match '^mevr savedesc:' }
+    if (-not $desc -or -not (Test-LoadDescriptor $save (ConvertFrom-LoadDescriptor $desc))) { throw "Wrong save: $desc" }
+} elseif (-not $NoOpen) {
     Say "open $Map"
     $null = Ask "open $Map" 20
     WaitWorld "open $Map"
@@ -100,8 +123,9 @@ while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 2  # the screen's movie up before its handler is written
         Say ('squad: ' + (Ask "set BioSFHandler_PCPartySelection m_nPartyMember1 $Squad1"))
         Say ('squad: ' + (Ask "set BioSFHandler_PCPartySelection m_nPartyMember2 $Squad2"))
-        Say ('party: ' + (Ask 'mevr omni party'))
-        $partyDone = $true
+        $reply = Ask 'mevr omni party'
+        Say ('party: ' + $reply)
+        $partyDone = $reply -match 'FinalizeParty\(true, 0\) called'
         Start-Sleep -Seconds 4
         continue
     }
@@ -120,6 +144,29 @@ $state = Ask 'mevr state'
 Say "after: $state"
 if (InTaxi $state) {
     Say ('liara: ' + (Ask 'mevr skycarliara status'))
+    if ($CheckExit) {
+        if (-not (OnMap $state) -or (Mode $state) -ne 4) { throw 'Not driving in the chase map' }
+        Say ('ending: ' + (Ask 'ce endcarchase'))
+        $until = (Get-Date).AddSeconds($TimeoutS)
+        $seenCinema = $false
+        $walking = 0
+        while ((Get-Date) -lt $until) {
+            Start-Sleep -Seconds 3
+            $state = Ask 'mevr state'
+            if ((OnMap $state) -and (Mode $state) -in 6,8) { $seenCinema = $true }
+            if ($seenCinema -and (OnMap $state) -and (Mode $state) -eq 0 -and $state -match 'pawn SFXPawn_Player') {
+                $walking++
+                if ($walking -ge 2) {
+                    Say (Ask 'mevr instances SFXGame.SFXPawn_Henchman')
+                    Say "RESULT on foot after the crash: $state; transcript $out"
+                    exit 0
+                }
+            } else { $walking = 0 }
+        }
+        Say (Ask 'mevr instances SFXGame.SFXPawn_Henchman')
+        Say "RESULT chase exit failed: $state; transcript $out"
+        exit 1
+    }
     Say "RESULT in the taxi (game mode $(Mode $state)); transcript $out"
     exit 0
 }

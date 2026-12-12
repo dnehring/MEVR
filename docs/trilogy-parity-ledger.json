@@ -112,6 +112,7 @@
     "engine/ReflectCheck",
     "engine/ScenePose",
     "engine/SceneView",
+    "engine/SeatPose",
     "engine/SelectionGaze",
     "engine/ShadowOptions",
     "engine/Skeleton",
@@ -213,7 +214,11 @@
     "game/SequelCooldowns",
     "game/Sights",
     "game/SkeletonProbe",
+    "game/SkycarHide",
+    "game/SkycarPassenger",
+    "game/SkycarRestyle",
     "game/SkycarSeat",
+    "game/SkycarShell",
     "game/SoundPlace",
     "game/Spectator",
     "game/Sprint",
@@ -442,6 +447,7 @@
     "engine/ReflectCheck",
     "engine/ScenePose",
     "engine/SceneView",
+    "engine/SeatPose",
     "engine/SelectionGaze",
     "engine/ShadowOptions",
     "engine/Skeleton",
@@ -543,7 +549,11 @@
     "game/SequelCooldowns",
     "game/Sights",
     "game/SkeletonProbe",
+    "game/SkycarHide",
+    "game/SkycarPassenger",
+    "game/SkycarRestyle",
     "game/SkycarSeat",
+    "game/SkycarShell",
     "game/SoundPlace",
     "game/Spectator",
     "game/Sprint",
@@ -611,6 +621,7 @@
     "HeadsetTour",
     "HudPanel",
     "HudPieceLayers",
+    "IndexEdit",
     "KeptLocks",
     "MainMenu",
     "MainMenuSettings",
@@ -776,6 +787,7 @@
     "engine/ReflectCheck",
     "engine/ScenePose",
     "engine/SceneView",
+    "engine/SeatPose",
     "engine/SelectionGaze",
     "engine/ShadowOptions",
     "engine/Skeleton",
@@ -878,7 +890,11 @@
     "game/SequelCooldowns",
     "game/Sights",
     "game/SkeletonProbe",
+    "game/SkycarHide",
+    "game/SkycarPassenger",
+    "game/SkycarRestyle",
     "game/SkycarSeat",
+    "game/SkycarShell",
     "game/SoundPlace",
     "game/Spectator",
     "game/Sprint",
@@ -946,6 +962,7 @@
     "HeadsetTour",
     "HudPanel",
     "HudPieceLayers",
+    "IndexEdit",
     "KeptLocks",
     "Le3SceneCapture",
     "MainMenu",
@@ -1489,6 +1506,29 @@
     }
    },
    "namespace": "engine::scene_view"
+  },
+  "engine/SeatPose": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    }
+   },
+   "namespace": "engine::seat_pose"
   },
   "engine/SelectionGaze": {
    "games": {
@@ -3836,6 +3876,75 @@
    },
    "namespace": "game::skeleton_probe"
   },
+  "game/SkycarHide": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    }
+   },
+   "namespace": "game::skycar_hide"
+  },
+  "game/SkycarPassenger": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    }
+   },
+   "namespace": "game::skycar_passenger"
+  },
+  "game/SkycarRestyle": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    }
+   },
+   "namespace": "game::skycar_restyle"
+  },
   "game/SkycarSeat": {
    "games": {
     "LE1": {
@@ -3858,6 +3967,29 @@
     }
    },
    "namespace": "game::skycar_seat"
+  },
+  "game/SkycarShell": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    }
+   },
+   "namespace": "game::skycar_shell"
   },
   "game/SoundPlace": {
    "games": {
@@ -5390,12 +5522,16 @@
   },
   "LE2": {
    "fields": {
+    "armVertexFill": "BuildServices",
     "askVoiceModel": "WithVoice",
     "beginScriptCall": "WithCrashBreadcrumbs",
     "calibration": "WithMenus",
     "controllers": "WithRenderer",
+    "copyVertexBuffer": "BuildServices",
+    "editIndexBuffer": "BuildServices",
     "endScriptCall": "WithCrashBreadcrumbs",
     "eyeFovs": "WithSpectator",
+    "findIndexBuffer": "BuildServices",
     "floor": "WithRenderer",
     "hapticContinuous": "WithRenderer",
     "hapticPulse": "WithRenderer",
@@ -5427,6 +5563,8 @@
     "setProcessEventCallback": "BaseServices",
     "setScopeCapture": "WithScopeCapture",
     "setSight": "WithSights",
+    "setSkycarCinematicMenu": "BuildServices",
+    "setSkycarTaxi": "BuildServices",
     "setSpectator": "WithSpectator",
     "setSquadPlace": "BuildServices",
     "setSquadPowerWheel": "BuildServices",
@@ -5450,6 +5588,7 @@
     "takeGuiEvents": "WithMenus",
     "takeVoiceLine": "WithVoice",
     "takeVoiceModelAnswer": "WithVoice",
+    "vertexFillsDone": "BuildServices",
     "view": "WithRenderer",
     "voiceCommand": "WithVoice",
     "voiceState": "WithVoice"
