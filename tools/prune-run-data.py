@@ -16,7 +16,8 @@ What goes (without --apply it only lists):
                         never perf captures: small, and cited as measurements)
 
 A folder's age is its newest file anywhere below it, so one a run still writes into is never old. Junctions and symlinks
-are removed as links, never followed. Never touches saves, settings, calibration, the build cache or anything else.
+are removed as links, never followed. Never touches saves, settings, calibration, the build cache, the scene tools' data
+(scene-data: tools/scene_data.py) or anything else.
 """
 import argparse
 import json

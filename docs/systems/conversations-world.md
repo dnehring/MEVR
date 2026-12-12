@@ -513,7 +513,8 @@ a lane brief. This file is the long form behind it.
 - **Any scene on demand:** `tools/scene-reach.ps1 -Holder <you> -Game LE2|LE3 -Scene <ledger key>` (research/99): the route from
   `tools/scene-reach.py` (the save, fixture, ride or the game's own `open` that brings the start's package; the nav graph's walk up
   from a door or a node, or from where the arrival left the player; how a player starts it), then conversation-walk.ps1 with the
-  records; one line per run in `scratch\scene-reach\<game>\results.jsonl`. No console word was added for it.
+  records; one line per run in `%LOCALAPPDATA%\MEVR\scene-data\<game>\reach\results.jsonl` (the scene tools' durable home,
+  below). No console word was added for it.
 - **The census of the sequels' scenes:** `tools/sequel-scene-census.py --game LE2|LE3 <plain scans>` (ME1's kinds and verdicts,
   the sequels' verdict, and per scene the classes that hold the player still: seat, ride, black, action, pace, far, trigger,
   wheel; moments; start positions, with `--doors <SFXDoor class dump>` research/96's: the scene's own door, a door the player opens,
@@ -954,7 +955,16 @@ and the sweep samples the scenes proven to start in the world (`scene-sweep.py p
 them": `python -I tools/scene-ledger.py run --game LE1|LE2|LE3 --scans <scan folder> --doors <door class dump> [--out <folder>]`
 prints the predicted error rate per kind and rule over every scene shown in the world, the calibration per rule against every
 scene played (hit and false-alarm rates; the places' errors; the rules only the game shows with their per-scene frequency) and a
-play-next list, and writes one row per scene (`ledger.csv`, `ledger.jsonl`) into `scratch\scene-ledger\<game>` (game data).
+play-next list, and writes one row per scene (`ledger.csv`, `ledger.jsonl`) into `%LOCALAPPDATA%\MEVR\scene-data\<game>\ledger`
+(game data).
+**The scene tools' durable home** (2026-12-11, the owner, after a drive cleanup took the reach chain from `scratch\` on 2026-12-05:
+gotchas/scene-data-lost-in-a-cleanup): `tools/scene_data.py` (PowerShell `Get-MevrSceneData`, `tools/common.ps1`) owns
+`%LOCALAPPDATA%\MEVR\scene-data\<game>\{scan, doors.txt, ledger, reach, cutscene}`, shared by every worktree; the ledger, scene-reach,
+the sweep, the session ledger, the headset tour and offline-gap read and write there by default. `python -I tools/scene_data.py
+status` says what is there; `rebuild [--games LE2] [--only scans,doors,ledger,routes,cutscenes] [--force]` makes again whatever is
+missing (the scans 1-3 min a game, the routes longer: the nav graphs) and keeps the scanner it ran in `scanner\`. The runner's
+history (`reach\results.jsonl`, the proven pool; `reach\arrivals-seen.json`) can't be made again: a dated copy a day goes to
+`history\`, and the guard row `scene-data-delete` refuses deleting the folder.
 `diff <before> <after>` lists the scenes whose predicted findings rose or fell between two runs (before and after a change to the
 core's rules); `inventory` counts what was ever played and judged. **The predictor** is the mod's own code:
 `tools/scene-predict` (`mevr-scene-predict`, every tree) runs `cw::DecideOpening`, `cw::SquadFormation`, `cw::AuthoredFormation`,

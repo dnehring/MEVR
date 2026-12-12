@@ -10,7 +10,7 @@ play to play, the reach failures kept apart from the mod's, the eye check, and t
     python -I tools/scene-sweep.py report --run <sweep folder> [--previous <sweep folder>|none] [--stances <dir>]
     python -I tools/scene-sweep.py estimate --run <sweep folder>     what the samples would cost, no game
 
-sample: the candidates are the scenes a runner can start: ME2 and ME3 the scene-reach routes (scratch/scene-reach/<game>/routes.jsonl:
+sample: the candidates are the scenes a runner can start: ME2 and ME3 the scene-reach routes (tools/scene_data.py's <game>\\reach\\routes.jsonl:
 a route with an arrival and a place to stand, not refused; a scene whose last reach run failed to reach it, not-streamed,
 approach-blocked, load-failed or no-route, is left out unless --retry), ME1 the conversation sweep's plan (its `smoke` scenes; the
 3D screen's set pieces and the barks are not first person). Each candidate is in its kind's stratum and in each hold stratum it has
@@ -75,6 +75,9 @@ def _load(name, file):
     return mod
 
 
+SD = _load('mevr_scene_data', 'scene_data.py')   # the scene tools' durable data (scans, ledger, routes, results)
+
+
 def read_jsonl(path):
     out = []
     if not os.path.exists(path):
@@ -105,12 +108,12 @@ def bare(name):
 # ---------------------------------------------------------------------------------------------------------------------- sample
 
 def ledger_rows(game, ledger=None):
-    path = ledger or os.path.join(ROOT, 'scratch', 'scene-ledger', game.lower(), 'ledger.jsonl')
+    path = ledger or os.path.join(SD.ledger(game), 'ledger.jsonl')
     return {bare(r.get('key')): r for r in read_jsonl(path)}
 
 
 def last_outcomes(game, results=None):
-    path = results or os.path.join(ROOT, 'scratch', 'scene-reach', game.lower(), 'results.jsonl')
+    path = results or SD.results(game)
     last = {}
     for r in read_jsonl(path):
         last[bare(r.get('key'))] = r.get('outcome')
@@ -131,7 +134,7 @@ def proven(game, results=None, me1_results=None):
                 rows.append((bare(r.get('conversation')), r.get('outcome') == 'played', bool((r.get('summary') or {}).get('world')),
                              r.get('outcome') != 'played'))
     else:
-        path = results or os.path.join(ROOT, 'scratch', 'scene-reach', game.lower(), 'results.jsonl')
+        path = results or SD.results(game)
         for r in read_jsonl(path):
             rows.append((bare(r.get('key')), r.get('outcome') == 'started', bool(r.get('world')), r.get('outcome') in REACH_FAILED))
     state = {}
@@ -170,7 +173,7 @@ def candidates(game, routes=None, ledger=None, results=None, me1_plan=None, retr
                                 'map': level['map']})
     else:
         last = last_outcomes(game, results)
-        path = routes or os.path.join(ROOT, 'scratch', 'scene-reach', game.lower(), 'routes.jsonl')
+        path = routes or SD.routes(game)
         for r in read_jsonl(path):
             if r.get('reach') in ('none', 'refused') or not r.get('arrival') or not r.get('stand'):
                 continue
@@ -460,7 +463,7 @@ def plays_of(run, game, audit, stances_dir):
             used[p['_bare']] += 1
             p['records'] = got[i] if i < len(got) else None
     else:
-        lines = [r for r in read_jsonl(os.path.join(ROOT, 'scratch', 'scene-reach', game.lower(), 'results.jsonl'))
+        lines = [r for r in read_jsonl(SD.results(game))
                  if r.get('run') == run['id']]
         for r in lines:
             s = by_key.get(bare(r['key']), {'key': r['key'], 'kind': r.get('kind', '?'), 'hold': r.get('hold', [])})

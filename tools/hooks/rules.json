@@ -38,6 +38,13 @@
       "unless": "<|\\|\\s*(python3?|py)\\b",
       "message": "Python with no script and no input waits on stdin: the call hangs until its timeout (gotcha bitten 4 times). Write the script to a file and run python -I <file>, or pass -c \"...\".",
       "gotcha": "docs/knowledge/gotchas/bash-python-stdin-repl.md"
+    },
+    {
+      "id": "scene-data-delete",
+      "tools": ["Bash", "PowerShell"],
+      "pattern": "(remove-item|(^|[;&|(\\s])(rm|rmdir|rd|ri|del|erase)\\s|rmtree|::delete\\s*\\(|cleanmgr)[^\\n;&|]*scene-data",
+      "message": "This deletes the scene tools' data (%LOCALAPPDATA%\\MEVR\\scene-data, tools/scene_data.py): the scans, the scene ledger, scene-reach's routes and the runner's history (reach/results.jsonl, the proven pool, which nothing can make again). A drive cleanup took it from scratch/ on 2026-12-05 and the sequels' proven pools read 0 for a block; the owner asked (2026-12-11) that it can't be destroyed. Leave it. To make a part again: python -I tools/scene_data.py rebuild [--games LE2] [--only routes] --force. To see its size: python -I tools/scene_data.py status.",
+      "gotcha": "docs/knowledge/gotchas/scene-data-lost-in-a-cleanup.md"
     }
   ],
   "hints": [

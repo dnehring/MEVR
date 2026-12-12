@@ -5,7 +5,9 @@
 and commit that"): one command that starts any scene the scene ledger lists (research/98), on ME2 or ME3, the way a player would
 reach it, with no hand-made save; a sample of every kind started by the command alone, including a held conversation with a black
 screen, a moving ride, a seat and a walk-and-talk. Identifiers, places and counts only: no game text. Everything the tools write is
-game data (`scratch\scene-reach\<game>`).
+game data (`scratch\scene-reach\<game>` until 2026-12-11; since then the scene tools' durable home
+`%LOCALAPPDATA%\MEVR\scene-data\<game>\reach`, tools/scene_data.py, after a drive cleanup took scratch's copy: steps 1 and 2 below
+are `python -I tools/scene_data.py rebuild`).
 
 **Read first:** research/98 (the ledger, the census's kinds and holds), research/96 and research/97 (the fixtures, `mevr instances`,
 `activate`, `setloc`, `fire:` starts), research/81 section 9 (the scanner's `--nav-graph`), the skills `sequel-run` and

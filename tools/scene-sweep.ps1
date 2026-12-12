@@ -73,6 +73,7 @@ $top = Split-Path $tools -Parent
 $runner = Join-Path $tools 'le2-halcyon-run'
 $sweepPy = Join-Path $tools 'scene-sweep.py'
 . (Join-Path $runner 'lock-budget.ps1')
+. (Join-Path $tools 'common.ps1')   # Get-MevrSceneData
 $Games = @($Games | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToUpperInvariant() } | Where-Object { $_ })
 $Games = @('LE1', 'LE2', 'LE3' | Where-Object { $Games -contains $_ })
 $Include = @($Include | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -188,7 +189,7 @@ function Play-Sequel([string]$g) {
                 Save-Run
                 # A load that never drew the world leaves the game on its loading screen: every scene after it fails the same way
                 # until the watchdog ends the run 10 minutes on (the night of 2026-12-05). End the stretch now; the next one launches anew.
-                $last = Join-Path (Split-Path $tools -Parent) "scratch\scene-reach\$($g.ToLowerInvariant())\results.jsonl"
+                $last = Join-Path (Get-MevrSceneData $g 'reach') 'results.jsonl'
                 $tail = if (Test-Path $last) { Get-Content -LiteralPath $last -Tail 1 } else { '' }
                 if ($tail -match '"key":"' + [regex]::Escape($key) + '"' -and $tail -match '"outcome":"load-failed"' -and $tail -match 'not drawn after') {
                     Say "${g}: ${key}: the world was not drawn after its load: this stretch ends (the next one launches the game again)"

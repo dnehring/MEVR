@@ -2,13 +2,13 @@
 """The headset tour's stop list and its summary (research/113-headset-tour.md; the driver is tools/headset-tour.ps1).
 
   python -I tools/headset-tour.py plan --games LE1,LE2,LE3 [--per-kind 1] [--only-started] [--max 15]
-        [--keys LE2:arvend_hackett_d,LE1:jug20_wrex] [--from-sweep <sweep run folder>] [--reach-dir <scratch/scene-reach>]
+        [--keys LE2:arvend_hackett_d,LE1:jug20_wrex] [--from-sweep <sweep run folder>] [--reach-dir <folder of <game>/routes.jsonl>]
         [--out <tour.json>]
   python -I tools/headset-tour.py summary <run folder> [--checklist notes/headset-checklist.md]
   python -I tools/headset-tour.py self-test
 
 plan: one stop per scene the owner should look at, each with what the driver does to reach it and the question to answer:
-  ME2/ME3  tools/scene-reach.py's routes (scratch/scene-reach/<game>/routes.jsonl, in this checkout or the main one) with
+  ME2/ME3  tools/scene-reach.py's routes (the durable home's <game>/reach/routes.jsonl, tools/scene_data.py) with
            their last result (results.jsonl): one scene per kind and per hold class (seat, ride, black), preferring a scene
            whose last play started it in the world (`outcome: started`, `world: true`); --only-started takes nothing else.
            Then the sequels' audit sets (tools/conversation-audit-set-le2.json, -le3.json) for a kind the routes didn't give.
@@ -75,9 +75,20 @@ def main_checkout() -> Path:
     return REPO
 
 
-def default_reach_dir() -> Path:
-    here = REPO / 'scratch' / 'scene-reach'
-    return here if here.is_dir() else main_checkout() / 'scratch' / 'scene-reach'
+def default_reach_dir() -> Path | None:
+    """None: the scene tools' durable home (tools/scene_data.py), shared by every checkout."""
+    return None
+
+
+def game_reach(reach_dir: Path | None, game: str) -> Path:
+    """A game's routes and results: <reach_dir>/<game> when one is given (--reach-dir), else the durable home's <game>/reach."""
+    if reach_dir is not None:
+        return reach_dir / game.lower()
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('mevr_scene_data', REPO / 'tools' / 'scene_data.py')
+    sd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sd)
+    return Path(sd.reach(game))
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -225,9 +236,9 @@ def score(result: dict | None) -> int:
     return 3
 
 
-def sequel_stops(game: str, reach_dir: Path, per_kind: int, only_started: bool) -> list[dict]:
-    routes = read_jsonl(reach_dir / game.lower() / 'routes.jsonl')
-    last = last_results(read_jsonl(reach_dir / game.lower() / 'results.jsonl'))
+def sequel_stops(game: str, reach_dir: Path | None, per_kind: int, only_started: bool) -> list[dict]:
+    routes = read_jsonl(game_reach(reach_dir, game) / 'routes.jsonl')
+    last = last_results(read_jsonl(game_reach(reach_dir, game) / 'results.jsonl'))
     candidates = []
     for r in routes:
         if r.get('noplace'):
@@ -294,15 +305,15 @@ def me1_stops(sample: Path, first_slot: int = 80, career: str = 'John02', why: s
 
 # ---- The plan ------------------------------------------------------------------------------------------------------------
 
-def find_stop(game: str, key: str, reach_dir: Path, why: str = '') -> dict | None:
+def find_stop(game: str, key: str, reach_dir: Path | None, why: str = '') -> dict | None:
     key = short_key(key)
     if game == 'LE1':
         for st in me1_stops(REPO / 'tools' / 'conversation-headset-sample.json', why=why):
             if st['key'] == key:
                 return st
         return None
-    last = last_results(read_jsonl(reach_dir / game.lower() / 'results.jsonl'))
-    for r in read_jsonl(reach_dir / game.lower() / 'routes.jsonl'):
+    last = last_results(read_jsonl(game_reach(reach_dir, game) / 'results.jsonl'))
+    for r in read_jsonl(game_reach(reach_dir, game) / 'routes.jsonl'):
         if r.get('key') == key or (r.get('name') or '').lower().startswith(key.lower() + '_'):
             st = route_stop(r, last.get(r.get('key')), why)
             if st:

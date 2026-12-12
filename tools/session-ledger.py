@@ -239,7 +239,7 @@ def metrics(now, since):
         out['proven'][g] = _safe(lambda: len(sw.proven(g)))
     for g in ('LE2', 'LE3'):
         def reach():
-            rows = sw.read_jsonl(os.path.join(REPO, 'scratch', 'scene-reach', g.lower(), 'results.jsonl'))
+            rows = sw.read_jsonl(sw.SD.results(g))
             recent = [r for r in rows if r.get('when') and parse_time(r['when']) >= since]
             return {'all': reach_counts(rows), 'since': reach_counts(recent)}
         out['reach'][g] = _safe(reach)

@@ -46,7 +46,7 @@ Running it with no arguments prints every mode. `<cooked>` is a game's `CookedPC
 | Scenes where Shepard's hands act (drink, press, take, salute...) | `conversation-scan <BioGame> scratch\hands-census\le3.jsonl --hands-census --game LE3 [--threads 4]` | `python tools/hands-census.py summarize <le1> <le2> <le3> --out scratch\hands-census`, `show`, `names <scenes.jsonl> drink` |
 | The scenes the player performs (generated table) | hands census | `python tools/scene-actions.py table <le2> <le3> [--kinds drink] [--write]` |
 | Scenes where someone acts on Shepard (to the 3D screen) | hands census | `python tools/acted-on-scenes.py table <le1> <le2> <le3> [--write]` |
-| Every ME1 level cutscene (director track), its kind | hands census `--game LE1` | `python tools/cutscene-census.py summarize scratch\cutscene\le1-hands.jsonl --out scratch\cutscene` |
+| Every ME1 level cutscene (director track), its kind | hands census `--game LE1` | `python -I tools/scene_data.py rebuild --games LE1 --only cutscenes` (into `%LOCALAPPDATA%\MEVR\scene-data\le1\cutscene`; any game) |
 | Every wheel, card and reply line (Thespian), names list | `conversation-scan <cooked> scratch\thespian\lines.jsonl --wheels` (LE1 only) | `python tools/thespian-census.py lines.jsonl [--cases ...] [--vo-list ...] [--names]` |
 | Recorded lines as WAV for a bench | `conversation-scan <ISACT folder> <out folder> --vo-extract <list.tsv>` (LE1 only) | `tools/thespian-vo-bench.py` |
 | Ladders, cover move flags, traversal classes | `conversation-scan <BioGame> scratch\traversal\le3.jsonl --traversal-census --game LE3` | totals print and end the file |

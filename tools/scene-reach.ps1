@@ -49,10 +49,10 @@
 # -Learn [-Open BioP_A,BioP_B]  no scene: each ride of tools/scene-reach-arrivals.json (and each map named, loaded by the game's own
 #            `open` from the game's open arrival) loaded and read: what it streams and where it leaves the player, into
 #            arrivals-seen.json (then `python -I tools/scene-reach.py routes --game <game>` again).
-# Results: one line per scene appended to scratch\scene-reach\<game>\results.jsonl (outcome: started | other-scene | not-started |
+# Results: one line per scene appended to the durable home's <game>\reach\results.jsonl (tools/scene_data.py) (outcome: started | other-scene | not-started |
 # not-streamed | approach-blocked | no-route | refused | load-failed; `python -I tools/scene-reach.py tally --game <game>` counts them
 # per kind), each run's folder conversation-walk-reach-<time> in the stretch's session folder (reach.json, walk.txt, steer.txt,
-# findings.txt). What each arrival streamed: scratch\scene-reach\<game>\arrivals-seen.json (used by later routes).
+# findings.txt). What each arrival streamed: <game>\reach\arrivals-seen.json there (used by later routes).
 param(
     [string]$Holder = '',
     [ValidateSet('LE2', 'LE3')][string]$Game = 'LE2',
@@ -87,8 +87,7 @@ $Scene =@($Scene | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim()
 $Open = @($Open | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($Scene.Count -eq 0 -and -not $Learn) { throw '-Scene <key or conversation name> (python -I tools/scene-reach.py sample --game <game> lists candidates), or -Learn' }
 if (-not $BuildDir) { $BuildDir = Join-Path $top 'build-trilogy' }
-$outDir = Join-Path $top ("scratch\scene-reach\{0}" -f $Game.ToLowerInvariant())
-New-Item -ItemType Directory -Force $outDir | Out-Null
+$outDir = Get-MevrSceneData $Game 'reach'   # the durable home (tools/scene_data.py), never scratch/
 $results = Join-Path $outDir 'results.jsonl'
 $seenFile = Join-Path $outDir 'arrivals-seen.json'
 $saves = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("BioWare\Mass Effect Legendary Edition\Save\{0}" -f $(if ($Game -eq 'LE3') { 'ME3' } else { 'ME2' }))

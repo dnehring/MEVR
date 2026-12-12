@@ -29,6 +29,15 @@ function Get-MELEBinDir([string]$GameRoot, [string]$Game) {
 
 $MevrDataDir = Join-Path $env:LOCALAPPDATA 'MEVR'
 
+# A game's folder in the scene tools' durable home (tools/scene_data.py's twin: %LOCALAPPDATA%\MEVR\scene-data\<game>\<part>,
+# MEVR_SCENE_DATA overrides; parts scan, ledger, reach, cutscene). Never scratch/: a drive cleanup took the reach chain there.
+function Get-MevrSceneData([string]$Game, [string]$Part = 'reach') {
+    $home_ = if ($env:MEVR_SCENE_DATA) { $env:MEVR_SCENE_DATA } else { Join-Path $env:LOCALAPPDATA 'MEVR\scene-data' }
+    $dir = Join-Path $home_ (Join-Path $Game.ToLowerInvariant() $Part)
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    return $dir
+}
+
 # Runs a file step again when it fails with "access denied" (5) or "in use" (32): a file just written is busy for a moment
 # (antivirus, the game reading it; gotchas/fresh-file-busy-for-a-moment, src/install/Manifest.cpp's Retrying). Two runner
 # scenes of the 2026-12-04 sweep died of it ("runner: Access is denied", research/114 section 11). Other errors throw at once.

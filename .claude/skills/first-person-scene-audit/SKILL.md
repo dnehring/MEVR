@@ -48,9 +48,9 @@ the installed build in a `finally`.
 8. **Last, after every game run of a scene (a check, a sweep, a reach run, the owner's own report reproduced): feed it back to the
    offline model** (the owner, 2026-12-06: "anytime we do these manual runs, we just augment the offline scene"). The run's stance
    records are what the ledger calibrates against, so: rerun the ledger (section 00, about 4 min a sequel; it reads every record in
-   `%LOCALAPPDATA%\MEVR\stances`), then `python -I tools/offline-gap.py --ledger <the folder holding le2\, le3\ ...> --games <g>`
-   (the ledger's default `--out` is `scratch\scene-ledger\<game>`, so `--ledger scratch\scene-ledger`; a folder named otherwise
-   reads as no scenes and prints nothing) and read the run's scenes in it. Each miss on a played scene is (a) the player's place, (b) the people's places or (c) the rule or the model:
+   `%LOCALAPPDATA%\MEVR\stances`), then `python -I tools/offline-gap.py --games <g>` (no `--ledger`: the ledger's default
+   `--out`, the scene tools' durable home `%LOCALAPPDATA%\MEVR\scene-data\<game>\ledger`; `--ledger <folder holding le2\, le3\>` for
+   another, where a folder named otherwise reads as no scenes and prints nothing) and read the run's scenes in it. Each miss on a played scene is (a) the player's place, (b) the people's places or (c) the rule or the model:
    a (c) the run explained (a rule found, an owner's ruling) goes into the predictor's input or model (`tools/scene-ledger.py`
    `scene_input`, `tools/scene-predict/Main.cpp`) with its case in tests/ScenePredictTests.py, in the same landing as the mod's
    change, and `scene-ledger.py diff` says how many scenes it moves (the count the owner gets). Example: Miranda's first meeting
@@ -110,14 +110,19 @@ is excused: `scene_audit.merge_plays`).
 The owner's question "which scenes are troublesome, without playing them" has one command per game:
 
 ```powershell
-python -I tools/scene-ledger.py run --game LE2 --scans scratch\scn1\le2 --doors scratch\scn1\le2-doors.txt [--out <folder>]
+python -I tools/scene_data.py status                      # what the durable home holds (%LOCALAPPDATA%\MEVR\scene-data)
+python -I tools/scene_data.py rebuild --games LE2          # makes the scans, doors, ledger, routes, cutscene census that are missing
+python -I tools/scene_data.py rebuild --games LE2 --only ledger --force    # the ledger again after a change to the mod's rules
 ```
+
+(By hand: `python -I tools/scene-ledger.py run --game LE2 --scans <home>\le2\scan --doors <home>\le2\doors.txt [--out <folder>]`.)
+Never keep the chain's data in `scratch\`: a drive cleanup took it on 2026-12-05 (gotchas/scene-data-lost-in-a-cleanup).
 
 It needs the plain scans with `pawn` records and `stageNodes` (the scanner since research/98: build it privately, skill
 `game-data-census`; base and each DLC, one file each, research/98 section 2), the doors' class dump (`SFXDoor`; ME1 `BioDoor`) and
 `mevr-scene-predict` (`tools/build.ps1 -Tree build -Target mevr-scene-predict`; the ledger runs the newest of build, build-mono,
 build-trilogy). It prints, and writes into
-`scratch\scene-ledger\<game>` (game data):
+`%LOCALAPPDATA%\MEVR\scene-data\<game>\ledger` (game data):
 1. **the predicted error rate** per kind and rule over the scenes shown in the world (`too-close`, `speaker-hidden`, `in-a-line`,
    `doorway`, `unreachable`, `walk-out`, the opening's `cut`, and the scene-intent model's `face-off-you` and `speaker-behind`:
    `core/vr/SceneIntent`, research/117 section 5): the mod's own `cw::` functions over the scene's places from the files;
@@ -173,8 +178,8 @@ first 25 s of a scene (scene-reach's `-Seconds`; the scene ends when the runner 
 A scene the regression sets don't hold is reached by its route, never by a hand-made save:
 
 ```powershell
-# offline, once per game (the scans of research/98 section 2 in scratch\scn1\<game>; the nav graphs are scanned on demand)
-python -I tools/scene-reach.py routes --game LE2 --doors scratch\scn1\le2-doors.txt --scanner <private conversation-scan.exe>
+# offline, once per game (tools/scene_data.py rebuild makes the scans, doors and routes; the nav graphs are scanned on demand)
+python -I tools/scene-reach.py routes --game LE2                 # again after a run learned arrivals (the durable home's paths)
 python -I tools/scene-reach.py sample --game LE2 --per 2        # per kind and per hold (black, ride, seat, a walk-and-talk)
 python -I tools/scene-reach.py route --game LE2 --scene <key>    # one route as JSON (what the runner will do)
 # in the game (the run lock taken first: tools\le2-halcyon-run\run-lock.ps1 -Take -Wait -Holder <you>, in the background)
@@ -188,7 +193,7 @@ and how a player starts it (A at the event's originator; the trigger walked into
 first action, then the start action). The runner checks `mevr stream chunks` before putting the player anywhere (never into a level
 that isn't drawn), `mevr setloc` only to the walk's first point, then walks with the stick (`walk:X,Y` lines), faces the thing
 (`face:<yaw>`), presses A, and plays the scene with `conversation-walk.ps1 -Stances` (the walk check at each wheel). Each run is one
-line of `scratch\scene-reach\<game>\results.jsonl` (outcome and why); what each ride or `open` streamed is learned into
+line of `%LOCALAPPDATA%\MEVR\scene-data\<game>\reach\results.jsonl` (outcome and why; history nothing can make again); what each ride or `open` streamed is learned into
 `arrivals-seen.json` and used by the next routes (run `routes` again). Never a romance scene (refused by rule); never
 `streamlevelin` or `mevr stream touch`. The failure classes and the counts per kind: research/99.
 

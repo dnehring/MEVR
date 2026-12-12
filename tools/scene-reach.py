@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Any scene on demand (docs/scene-confidence-plan.md step 1, lane REACH1, 2026-11-28; research/99-scene-reach.md): for each scene
 the scene ledger lists (tools/scene-ledger.py), a "route" a runner can drive the way a player reaches it, from the game files and
-the saves this machine has. Identifiers and places only; everything this writes is game data (scratch/scene-reach/<game>).
+the saves this machine has. Identifiers and places only; everything this writes is game data, kept in the scene tools' durable
+home (tools/scene_data.py: %LOCALAPPDATA%\\MEVR\\scene-data\\<game>\\reach; `scene_data.py rebuild` makes the routes again).
 
     python -I tools/scene-reach.py routes --game LE2|LE3 --scans <folder or .jsonl ...> [--doors <dump>] [--out <folder>]
                                           [--scanner <conversation-scan.exe>] [--no-nav]
@@ -75,6 +76,9 @@ def _load(name, file):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+SD = _load('mevr_scene_data', 'scene_data.py')   # where the scans, the ledger and the routes live
 
 
 def flat(a, b):
@@ -272,7 +276,7 @@ def choose_arrival(package, at, found, open_map, opens):
 # ---- The way up: the nav graph ------------------------------------------------------------------------------------------------
 
 def find_scanner(arg):
-    for c in [arg, os.environ.get('MEVR_SCANNER')] + sorted(glob.glob(os.path.join(ROOT, 'scratch', '*', '*', 'conversation-scan.exe'))) + \
+    for c in [SD.scanner(arg)] + sorted(glob.glob(os.path.join(ROOT, 'scratch', '*', '*', 'conversation-scan.exe'))) + \
             sorted(glob.glob(os.path.join(ROOT, '..', '..', '..', 'scratch', '*', '*', 'conversation-scan.exe'))):
         if c and os.path.exists(c):
             return os.path.abspath(c)
@@ -636,7 +640,7 @@ def options(argv, name):
 
 
 def out_dir(argv, game):
-    return option(argv, '--out', os.path.join(ROOT, 'scratch', 'scene-reach', game.lower()))
+    return option(argv, '--out', SD.reach(game))
 
 
 def build_routes(argv, only=None):
@@ -645,18 +649,18 @@ def build_routes(argv, only=None):
         sys.exit('--game LE2 or LE3 (ME1: research/99 section 7)')
     folder = out_dir(argv, game)
     os.makedirs(folder, exist_ok=True)
-    scans = options(argv, '--scans') or [os.path.join(ROOT, 'scratch', 'scn1', game.lower())]
+    scans = options(argv, '--scans') or [SD.scans(game)]
     doors = option(argv, '--doors')
-    if doors is None and os.path.exists(os.path.join(ROOT, 'scratch', 'scn1', f'{game.lower()}-doors.txt')):
-        doors = os.path.join(ROOT, 'scratch', 'scn1', f'{game.lower()}-doors.txt')
+    if doors is None and os.path.exists(SD.doors(game)):
+        doors = SD.doors(game)
     rows = scenes_of(game, scans, doors, folder)
     preds = {}
-    pred_file = os.path.join(ROOT, 'scratch', 'scene-ledger', game.lower(), 'predictions.jsonl')
+    pred_file = os.path.join(SD.ledger(game), 'predictions.jsonl')
     if os.path.exists(pred_file):
         preds = {p['id']: p for p in (json.loads(t) for t in open(pred_file, encoding='utf-8'))}
     # The ledger's engage places (research/117 section 6); --route-stand keeps the route's own guess.
     engages = {}
-    scenes_file = os.path.join(ROOT, 'scratch', 'scene-ledger', game.lower(), 'scenes.jsonl')
+    scenes_file = os.path.join(SD.ledger(game), 'scenes.jsonl')
     if os.path.exists(scenes_file) and '--route-stand' not in argv:
         for t in open(scenes_file, encoding='utf-8'):
             s = json.loads(t)
@@ -702,7 +706,7 @@ def routes_cmd(argv):
     print('  method: ' + ', '.join(f'{k} {v}' for k, v in method.most_common()))
     nav = collections.Counter((r.get('approach') or {}).get('from') == 'line' for r in routes if r.get('approach'))
     print(f'  approach: nav graph {nav[False]}, a straight line (no navigation there) {nav[True]}')
-    print(f'-> {folder}\\routes.jsonl (game data: keep it in scratch)')
+    print(f'-> {folder}\\routes.jsonl (game data: never commit it)')
     return 0
 
 

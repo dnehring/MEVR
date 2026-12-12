@@ -18,7 +18,7 @@ them.
                                         baseline excuses, by A / fallback / set (the reach runner's results.jsonl, the set's entry
                                         windows); per rule the per-scene frequency; one line per play with its run
 
-`run` writes into --out (default scratch/scene-ledger/<game>; everything there is game data: keep it in scratch):
+`run` writes into --out (default the durable home's <game>\\ledger, tools/scene_data.py; game data: never commit it):
   scenes.jsonl       the predictor's input per scene (tools/scene-predict: the census's places, the conversation's graph)
   predictions.jsonl  the predictor's answer per scene (the mod's own functions: core/vr/ConversationWorld)
   ledger.jsonl/.csv  one row per scene: the census's facts, the predicted findings and risk, every observed play
@@ -79,6 +79,7 @@ def _load(name, file):
     return module
 
 
+SD = _load('mevr_scene_data', 'scene_data.py')   # the scene tools' durable data (scans, ledger, routes, results)
 census = _load('sequel_scene_census', 'sequel-scene-census.py')
 me1 = _load('conversation_scan_sorter', 'conversation-scan.py')
 audit = _load('scene_audit', 'scene_audit.py')
@@ -939,7 +940,7 @@ def run(argv):
     paths = scan_files(options(argv, '--scans'))
     if not paths:
         sys.exit('--scans: no scan files')
-    folder = option(argv, '--out', os.path.join(ROOT, 'scratch', 'scene-ledger', game.lower()))
+    folder = option(argv, '--out', SD.ledger(game))
     os.makedirs(folder, exist_ok=True)
     doors = load_doors(game, option(argv, '--doors'))
     scenes = me1_census(paths, doors) if game == 'LE1' else sequel_census(game, paths, doors)
@@ -1042,7 +1043,7 @@ def inventory(argv):
 
 def reach_windows(game):
     """[(since, until, result)] of tools/scene-reach.ps1's runs (results.jsonl: the run's folder time to its line's `when`)."""
-    path = os.path.join(ROOT, 'scratch', 'scene-reach', game.lower(), 'results.jsonl')
+    path = SD.results(game)
     out = []
     if not os.path.exists(path):
         return out
@@ -1149,7 +1150,7 @@ def plays_cmd(argv):
         if isinstance(st, dict) and 'player' in st and 'people' in st and 'number' in st:
             st['_file'] = path
             stances.append(st)
-    ledger_file = option(argv, '--ledger', os.path.join(ROOT, 'scratch', 'scene-ledger', game.lower(), 'ledger.jsonl'))
+    ledger_file = option(argv, '--ledger', os.path.join(SD.ledger(game), 'ledger.jsonl'))
     kinds = {}
     if os.path.exists(ledger_file):
         for text in open(ledger_file, encoding='utf-8'):

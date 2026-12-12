@@ -131,6 +131,15 @@ that didn't contain a peer's newer commit; it was off main until the release ses
 landing needed: the swap refuses if main moved, files with local edits get a three-way merge in place (CRLF kept), and a
 failure after the move is rolled back. Merge main into the branch and build first.
 
+# Data a tool reads again never lives in scratch/
+
+The owner, 2026-12-11, after a drive cleanup took the reach chain from `scratch\` on 2026-12-05 and the sequels' proven pools read
+0 for a block: "build it so it won't be destroyed". `scratch\` is throw-away: any session or cleanup may empty it. Data a tool reads
+on a later run (inputs it would take an hour to make again, a runner's history that nothing can make again) goes to
+`%LOCALAPPDATA%\MEVR\<the tool's folder>`, with a README there saying what it is, a command that makes it again, and a guard row
+refusing its deletion when losing it would cost more than a rebuild. The scene tools' is `scene-data` (tools/scene_data.py;
+gotchas/scene-data-lost-in-a-cleanup). A cleanup of the drive asks before deleting anything under `%LOCALAPPDATA%\MEVR`.
+
 # Prune a worktree as soon as its work has landed
 
 **When a lane's or agent's commits are on main and it is finished:

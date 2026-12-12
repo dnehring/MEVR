@@ -210,18 +210,20 @@ try:
         {'key': 'scene20_d', 'outcome': 'started', 'run': 'another-run', 'since': t(1500), 'when': t(1600)},
         {'key': 'scene33_d', 'outcome': 'not-started', 'play': 1, 'run': run['id'], 'since': t(1700), 'when': t(1750),
          'detail': 'no start began it'}]
-    scratch_results = os.path.join(sw.ROOT, 'scratch', 'scene-reach', 'le2', 'results.jsonl')
-    # (the report reads the reach results from the repository's scratch folder: point it at ours for the test)
-    sw_root = sw.ROOT
-    sw.ROOT = folder
+    # (the report reads the reach results from the scene tools' durable home, tools/scene_data.py: point it at ours for the test)
+    old_home = os.environ.get('MEVR_SCENE_DATA')
+    os.environ['MEVR_SCENE_DATA'] = os.path.join(folder, 'scene-data')
     sw.SESSIONS = sessions
-    os.makedirs(os.path.join(folder, 'scratch', 'scene-reach', 'le2'))
-    write_jsonl(os.path.join(folder, 'scratch', 'scene-reach', 'le2', 'results.jsonl'), reach_rows)
+    os.makedirs(sw.SD.reach('LE2'))
+    write_jsonl(sw.SD.results('LE2'), reach_rows)
 
     a = Args()
     a.run, a.previous, a.stances = run_dir, 'none', stances
     code = sw.report_cmd(a)
-    sw.ROOT = sw_root
+    if old_home is None:
+        os.environ.pop('MEVR_SCENE_DATA', None)
+    else:
+        os.environ['MEVR_SCENE_DATA'] = old_home
     text = open(os.path.join(run_dir, 'report.md'), encoding='utf-8').read()
     summary = json.load(open(os.path.join(run_dir, 'summary.json'), encoding='utf-8'))
     tour = json.load(open(os.path.join(run_dir, 'tour-candidates.json'), encoding='utf-8'))

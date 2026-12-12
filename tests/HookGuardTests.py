@@ -45,6 +45,11 @@ expect('msbuild /p in bash', pre('cmake --build build-mono --config Release --ta
        'msys-msbuild-switch')
 expect('python alone', pre('cd tools && python'), 'python-stdin-repl')
 expect('python -I alone', pre('python -I 2>&1'), 'python-stdin-repl')
+expect('Remove-Item of the scene data', pre('Remove-Item -Recurse -Force "$env:LOCALAPPDATA' + BS + 'MEVR' + BS + 'scene-data"',
+                                            tool='PowerShell'), 'scene-data-delete')
+expect('rm -rf of the scene data', pre('rm -rf "$LOCALAPPDATA/MEVR/scene-data/le2/reach"'), 'scene-data-delete')
+expect('shutil.rmtree of the scene data', pre('python -c "import shutil; shutil.rmtree(r\'C:/x/MEVR/scene-data\')"'),
+       'scene-data-delete')
 
 # ---- deny rows: near misses that must pass ----
 expect('heredoc without backslashes', pre("python - <<'EOF'\nprint('hello')\nEOF"), None)
@@ -60,6 +65,9 @@ expect('python -c', pre('python -c "print(1)"'), None)
 expect('python from a pipe', pre('cat x.json | python -m json.tool'), None)
 expect('python with input', pre('python < script.py'), None)
 expect('python heredoc without backslash', pre("python - <<'EOF'\nprint(1)\nEOF"), None)
+expect('reading the scene data', pre('ls "$LOCALAPPDATA/MEVR/scene-data/le2/reach"'), None)
+expect('the scene data rebuild', pre('python -I tools/scene_data.py rebuild --games LE2 --force'), None)
+expect('removing something else, then listing the scene data', pre('rm -f x.txt; ls "$LOCALAPPDATA/MEVR/scene-data"'), None)
 expect('no command', guard.decide_pre({'tool_name': 'Bash', 'tool_input': {}}, RULES), None)
 expect('other tools', guard.decide_pre({'tool_name': 'Read', 'tool_input': {'command': 'sleep 99'}}, RULES), None)
 

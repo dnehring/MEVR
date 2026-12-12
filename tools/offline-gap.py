@@ -15,7 +15,8 @@ Reads a scene-ledger run's folder (scenes.jsonl: the predictor's inputs; ledger.
 3. The observed-only rules: how often (plays, scenes), and simple offline predicates tested against the records (catch and false
    alarms per play), with the true geometry and with the ledger's own inputs.
 
-Usage: python -I tools/offline-gap.py --ledger scratch/scene-ledger/<day> [--games LE2,LE3] [--stances <dir>] [--exe <predictor>]
+Usage: python -I tools/offline-gap.py [--ledger <folder of <game>/ ledgers>] [--games LE2,LE3] [--stances <dir>] [--exe <predictor>]
+       (no --ledger: the scene tools' durable home's <game>/ledger, tools/scene_data.py)
        [--out <scratch folder>] [--json <file>]
 Outputs are game data (positions, scene names): keep them in scratch.
 """
@@ -482,9 +483,8 @@ def report_game(game, folder, plays, exe, out):
 
 
 def main(argv):
-    folder = ledger.option(argv, '--ledger')
-    if not folder:
-        sys.exit(__doc__)
+    # A folder holding <game>\ ledgers, or (the default) the scene tools' durable home's <game>\ledger (tools/scene_data.py).
+    folder = ledger.option(argv, '--ledger', 'home')
     games = (ledger.option(argv, '--games') or 'LE1,LE2,LE3').split(',')
     exe = ledger.predictor_exe(ledger.option(argv, '--exe'))
     out = ledger.option(argv, '--out', os.path.join(ROOT, 'scratch', 'offline-gap'))
@@ -493,7 +493,7 @@ def main(argv):
     plays = load_plays(ledger.stances_dir(argv), set(games), windows)
     lines, data = [], {}
     for game in games:
-        sub = os.path.join(folder, game.lower())
+        sub = ledger.SD.ledger(game) if folder == 'home' else os.path.join(folder, game.lower())
         if not os.path.exists(os.path.join(sub, 'scenes.jsonl')):
             continue
         g_lines, data[game] = report_game(game, sub, plays, exe, out)
