@@ -107,7 +107,11 @@ or a patch applied with `git apply --cached`) and check `git diff --cached` hold
 hunks lines off below another session's uncommitted hunk, and main's `CMakeLists.txt` stopped configuring. The reliable
 form: build the file's blob from the working copy with the others' hunks taken out, `git hash-object -w`, then
 `git update-index --cacheinfo`; check every line of the last commit's file is still there, and parse-check
-(`cmake -S <clean worktree>`) before telling anyone main is good.
+(`cmake -S <clean worktree>`) before telling anyone main is good. Bit again on 2026-12-11 (d2854754, fixed in 6e3f6e52): a
+whole-path `git add src/engine/BonePose.cpp` took another session's include of an uncommitted header; the shared `build` tree
+compiled it (the header was in the working tree), and only `play-latest`'s clean worktree failed (C1083). A green build in the
+shared checkout proves nothing about main: check `git status` for others' modified files before staging, and `git diff
+--cached` hunk by hunk.
 
 **List a new source in CMake, and add its call sites, only once it compiles.** Bit twice in an hour on 2026-11-05: a draft
 listed in `CMakeLists.txt` broke every peer's next mod build. A build that fails in a peer's files may be their
