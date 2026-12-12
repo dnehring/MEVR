@@ -348,8 +348,7 @@ internal static class PoseCensus
         {
             ["kind"] = "conversation",
             ["name"] = export.InstancedFullPath,
-            ["speakers"] = (props?.GetProp<ArrayProperty<StructProperty>>("m_SpeakerList") ?? new ArrayProperty<StructProperty>("m_SpeakerList"))
-                .Select(s => s.GetProp<NameProperty>("sSpeakerTag")?.Value.Instanced ?? "?").ToList(),
+            ["speakers"] = Scan.SpeakerTags(props),
             ["starting"] = props?.GetProp<ArrayProperty<IntProperty>>("m_StartingList")?.Select(e => e.Value).ToList() ?? new List<int>(),
             ["entries"] = entries,
             ["replies"] = replies,

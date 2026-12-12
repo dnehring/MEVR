@@ -162,12 +162,21 @@ internal static class Scan
         return !(upper.EndsWith("_SND") || upper.EndsWith("_ART") || upper.EndsWith("_LIGHT") || upper.StartsWith("TEXTURES"));
     }
 
+    // Preserve array positions, including duplicate and unresolved slots. Dialogue
+    // graph indices refer to these slots, not the order actors appear in the level.
+    internal static List<string> SpeakerTags(PropertyCollection props)
+    {
+        if (props?.GetProp<ArrayProperty<NameProperty>>("m_aSpeakerList") is { } names)
+            return names.Select(n => n.Value.Instanced).ToList();
+        return props?.GetProp<ArrayProperty<StructProperty>>("m_SpeakerList")
+            ?.Select(s => s.GetProp<NameProperty>("sSpeakerTag")?.Value.Instanced ?? "?").ToList() ?? new List<string>();
+    }
+
     private static Dictionary<string, object> Conversation(IMEPackage pcc, ExportEntry export)
     {
         PropertyCollection props = export.GetProperties();
         var entries = props.GetProp<ArrayProperty<StructProperty>>("m_EntryList");
         var replies = props.GetProp<ArrayProperty<StructProperty>>("m_ReplyList");
-        var speakers = props.GetProp<ArrayProperty<StructProperty>>("m_SpeakerList");
         var intimacy = new SortedDictionary<int, int>();
         var styles = new SortedDictionary<string, int>();
         int ambient = 0, unskippable = 0;
@@ -231,7 +240,7 @@ internal static class Scan
             ["name"] = export.InstancedFullPath,
             ["entries"] = entries?.Count ?? 0,
             ["replies"] = replies?.Count ?? 0,
-            ["speakers"] = speakers?.Select(s => s.GetProp<NameProperty>("sSpeakerTag")?.Value.Instanced ?? "?").ToList() ?? new List<string>(),
+            ["speakers"] = SpeakerTags(props),
             ["intimacy"] = intimacy.ToDictionary(p => p.Key.ToString(), p => p.Value),
             ["styles"] = styles,
             ["ambient"] = ambient,

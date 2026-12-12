@@ -52,6 +52,15 @@ def scene(id, start, mark=None, owner=None, people=(), **more):
 
 def test_predictor(exe):
     owner = {'id': 0, 'at': [300, 0, 0]}
+    candidates = [dict(scene('range', [0, 0, 0], owner=owner), squad=2), scene('alone', [0, 0, 0], owner=owner)]
+    with tempfile.TemporaryDirectory() as tmp:
+        results = predict(exe, candidates)
+        # A synthetic finding unique to the original two-slot forecast must survive the comparison.
+        results['range']['findings'].append(dict(rule='only-at-two'))
+        rows = ledger.squad_range(candidates, results, exe, tmp)
+        check(len(rows) == 1 and len(rows[0]['byCount']) == 3 and 'only-at-two' in rows[0]['conditional']
+              and 'only-at-two' not in rows[0]['common'] and candidates[0]['squad'] == 2,
+              'squad sensitivity includes zero and preserves original forecast')
     out = predict(exe, [
         # The mark a step away: stay; the owner 3 m off, nobody else: nothing to find.
         scene('stay', [0, 0, 0], mark=[50, 0, 0], owner=owner),
@@ -140,6 +149,19 @@ def test_input_rule():
     ledger.mark_fixed([s] + inputs)
     check(all(i['owner'].get('fixed') for i in inputs), 'preserve owner class and tag-resolved actor identity')
     check(not s['owner'].get('fixed'), 'unknown owners remain unclassified')
+    tagged = dict(row3, conv={'speakers': ['hench_a', 'missing', 'guest']},
+                  starts=[dict(direct, ownerTag='hench_a')])
+    cast = {direct['package']: [('Guest', 'guest', [200, 0, 0], 90, 'SFXStuntActor')]}
+    s = ledger.scene_input('LE3', tagged, cast, {}, party={'hench_a'}, track_squad={'hench_a'})
+    ledger.mark_fixed([s])
+    check(s['owner']['also'] == 0 and s['squad'] == 0, 'do not also place the owner in the squad')
+    check(s['people'][0]['fixed'] and s['people'][0]['speakerIndex'] == 2,
+          'custom actor name retains stunt class and slot past an unresolved speaker')
+    check(ledger.missing_slots({'nodes': [{'speaker': -1, 'listener': -2}]}) == set(),
+          'owner and player do not require array slots')
+    check(ledger.missing_slots({'speakers': ['guest', '?'], 'nodes': [
+        {'speaker': 0, 'listener': 1}, {'speaker': 2, 'listener': -2}]}) == {1, 2},
+          'warn on unresolved and out-of-range slots, including listeners')
     check(ledger.scene_input('LE3', {'key': 'x', 'conv': {}, 'starts': []}, {}, {}) is None, 'no start: no input')
     # The squad by rule (research/115): a hench_ tag in many maps or a slot tag is the squad; ME2's Wilson, a hench_ tag in one
     # map, is a person of his scene (placed on a node), not a squadmate.
@@ -157,7 +179,7 @@ def test_input_rule():
           f"the squad's tag and slot counted, Wilson a person: squad {s['squad']}, people {s['people']}")
     s = ledger.scene_input('LE2', roww, pawnsw, {})
     check(s['squad'] == 2 and s['people'] == [], f"without a party every hench tag is the squad (the rule before): {s['squad']}")
-    # ME3's squad acts through tracks, not its speaker lists (research/115 finding 6): a squadmate's or a slot's gesture or facing
+    # A squadmate's or a slot's gesture or facing
     # counts it for the scene, once however many tracks; a disabled track, a person of the scene and Shepard do not.
     lines = {('BioD_Cit_200.cit_garrus_d', 1): {'gestures': [{'actor': 'hench_garrus'}, {'actor': 'Hench_Garrus'}],
                                                'facings': [{'actor': 'hench_liara', 'disabled': True}]},

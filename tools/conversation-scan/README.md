@@ -5,6 +5,15 @@ This tool reads installed packages with LegendaryExplorerCore and writes private
 
 LE1 remains the default. Explicit `--game LE2` enables bounded LE2 package inspection, checks each opened package's game identity, and adds LE2 conversation/interrupt information. It requires a **new output file outside the input package directory**, preventing ordinary accidental overwrite of package files or previous evidence. Keep outputs in a private directory without links into the installation. Failure or no results in LE2 scan/class/sequence modes returns a nonzero status; partial output after an error is not a complete catalog.
 
+## Speaker indices
+
+The conversation, pose, hands and wheel readers share `Scan.SpeakerTags`. ME3 uses
+`m_aSpeakerList` (names), ME1 and ME2 use `m_SpeakerList` (structs with `sSpeakerTag`).
+Preserve slot order. Negative indices identify roles separately. ME3 scans made
+before the 2026-12-12 correction can contain empty lists despite nonnegative graph
+indices. Rebuild affected inputs before interpreting dialogue or party coverage.
+The list covers alternative branches and cannot establish simultaneous presence.
+
 ## Build and check
 
 Use .NET 10, the Windows desktop runtime and the locally installed LegendaryExplorer assemblies. `LexDir` points to the directory containing `LegendaryExplorerCore.dll`. Build into a new private directory rather than replacing another agent's scanner. The project references external assemblies without copying them into source control.

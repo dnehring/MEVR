@@ -46,6 +46,8 @@ The installed ME2 build changed during another agent's run. Recheck status befor
 Everything the last owner knew is in the repository; nothing lives only in a session's memory or scratchpad.
 
 - **State on 2026-12-12:** [Execution results and next controls](../../first-person-director-plan.md#first-execution).
+  [ME3 cast correction](../../first-person-director-plan.md#cast-correction) refreshed the shared scanner,
+  plain ME3 scans and ledger. Check the elevator's target timing before tuning bearing rules.
   The slot 999 run verified the plot write and fell back to cinema before dialogue. The protected run ended
   with zero restoration differences. ME2 returned to `30b33a1b81`. Recheck with `tools/mevr-status.ps1`.
 - **What is owed, in one list:** [Open issues](open-issues.md) "Owed from the block of 2026-12-06 to 12-11", each row with the

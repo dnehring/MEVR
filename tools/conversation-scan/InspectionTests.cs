@@ -18,6 +18,18 @@ internal static class InspectionTests
             ++checks;
             if (!condition) throw new InvalidOperationException("Inspection test failed: " + description);
         }
+        var tags = Scan.SpeakerTags(new PropertyCollection {
+            new ArrayProperty<NameProperty>("m_aSpeakerList") { new NameProperty("B"), new NameProperty("A"), new NameProperty("B") }
+        });
+        Check(string.Join(",", tags) == "B,A,B", "ME3 speaker slots retain order and duplicates");
+        var oldTags = Scan.SpeakerTags(new PropertyCollection {
+            new ArrayProperty<StructProperty>("m_SpeakerList") {
+                new StructProperty("Speaker", new PropertyCollection()),
+                new StructProperty("Speaker", new PropertyCollection { new NameProperty("A", "sSpeakerTag") })
+            }
+        });
+        Check(string.Join(",", oldTags) == "?,A", "ME1 and ME2 unresolved slots retain indices");
+        Check(Scan.SpeakerTags(new PropertyCollection()).Count == 0, "missing list stays empty");
         var entry = new PropertyCollection
         {
             new StringRefProperty(4567, "srText"), new IntProperty(99, "nExportID"),

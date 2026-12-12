@@ -110,8 +110,7 @@ def r2(x):
 # ---- Who is who --------------------------------------------------------------------------------------------------------------
 
 def party_tags(convs, lines):
-    """The squadmates' tags, by rule from the data: a hench_ tag that speaks, or has a track, in PARTY_MAPS maps or more (ME3's
-    speaker lists hold no squadmate: their tracks do)."""
+    """The squadmates' tags by rule from the data, a hench_ tag speaking or tracked in PARTY_MAPS maps or more."""
     maps = collections.defaultdict(set)
     for c in convs.values():
         for s in c.get('speakers') or []:
@@ -837,7 +836,7 @@ def _perms(n, m):
 def bystanders_near(pawns, package, owner_at, people_tags):
     if not pawns or owner_at is None:
         return []
-    near = [(flat(at, owner_at), name, at, yaw) for (name, tag, at, yaw) in pawns.get(package, [])
+    near = [(flat(at, owner_at), name, at, yaw) for (name, tag, at, yaw, *_) in pawns.get(package, [])
             if tag not in people_tags and not tag.startswith('hench') and 50.0 < flat(at, owner_at) <= BYSTANDER_UNITS]
     near.sort(key=lambda x: x[0])
     return [(name, tuple(at), yaw) for _, name, at, yaw in near[:BYSTANDER_MAX]]

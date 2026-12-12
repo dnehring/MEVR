@@ -837,8 +837,7 @@ internal static class HandsCensus
         public Dictionary<string, object> Conversation(ExportEntry conversation)
         {
             PropertyCollection props = Props(conversation);
-            var speakers = (props?.GetProp<ArrayProperty<StructProperty>>("m_SpeakerList") ?? new ArrayProperty<StructProperty>("m_SpeakerList"))
-                .Select(s => s.GetProp<NameProperty>("sSpeakerTag")?.Value.Instanced ?? "?").ToList();
+            var speakers = Scan.SpeakerTags(props);
             var entries = new Dictionary<string, object>();
             var entryIds = new List<int?>();  // by m_EntryList index (m_nCurrentEntry), null where a node has no ID
             var entryReplies = new List<List<int>>();  // each entry's replies (ReplyListNew's nIndex: m_ReplyList indices)

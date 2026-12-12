@@ -5,7 +5,7 @@ and what to play next. The owner's question: "which scenes are troublesome, with
 
     python -I tools/scene-ledger.py inventory [--stances <dir>] [--logs <log> ...] [--keep-canaries]
     python -I tools/scene-ledger.py run --game LE1|LE2|LE3 --scans <folder or .jsonl ...> [--doors <class dump>] [--out <folder>]
-                                        [--exe <mevr-scene-predict.exe>] [--stances <dir>] [--logs <log> ...] [--top N] [--keep-canaries]
+                                        [--exe <mevr-scene-predict.exe>] [--stances <dir>] [--logs <log> ...] [--top N] [--keep-canaries] [--squad-range]
                                         [--pose-census <conversation-scan --pose-census .jsonl> [--trails <ring folder>]
                                          [--rigs <conversation-scan --rig-census .jsonl ...>] [--composition]]
 
@@ -21,6 +21,7 @@ them.
 `run` writes into --out (default the durable home's <game>\\ledger, tools/scene_data.py; game data: never commit it):
   scenes.jsonl       the predictor's input per scene (tools/scene-predict: the census's places, the conversation's graph)
   predictions.jsonl  the predictor's answer per scene (the mod's own functions: core/vr/ConversationWorld)
+  squad-range.jsonl  optional (--squad-range) findings by hypothetical squad count, from zero to the forecast
   ledger.jsonl/.csv  one row per scene: the census's facts, the predicted findings and risk, every observed play
   report.txt         the predicted error rates per kind and rule, the calibration per rule, the play-next list (also printed)
 `diff` lists the scenes whose predicted findings rose or fell between two runs (before and after a change to the mod's rules:
@@ -150,13 +151,14 @@ def scan_files(args):
 
 
 def load_pawns(paths):
-    """Placed people by package: [(name, tag, at, yaw)] (the scan's `pawn` records)."""
+    """Placed people by package: [(name, tag, at, yaw, class)] (the scan's `pawn` records)."""
     pawns = collections.defaultdict(list)
     for path in paths:
         for text in open(path, encoding='utf-8'):
             if text.startswith('{"kind":"pawn"'):
                 r = json.loads(text)
-                pawns[r['package']].append((r['name'].split('.')[-1], (r.get('tag') or '').lower(), r['at'], r.get('yaw') or 0.0))
+                pawns[r['package']].append((r['name'].split('.')[-1], (r.get('tag') or '').lower(),
+                                            r['at'], r.get('yaw') or 0.0, r.get('class')))
     return pawns
 
 
@@ -232,10 +234,18 @@ def find_pawn(pawns, package, tag, near):
     return min(found, key=lambda p: flat(p[2], near) if near is not None else 0.0)
 
 
+def missing_slots(conv):
+    """Nonnegative speaker and listener indices must address the scanned tag array."""
+    tags = conv.get('speakers') or []
+    return {index for n in conv.get('nodes') or [] for index in (n.get('speaker'), n.get('listener'))
+            if isinstance(index, int) and index >= 0 and
+            (index >= len(tags) or not tags[index] or tags[index] == '?')}
+
+
 def party_from_speakers(scenes, party_maps, slots):
     """The squadmates' tags by rule from the data (research/115's rule, tools/scene-composition.py party_tags, from the speakers
     alone): a hench_ tag speaking in party_maps maps or more. ME2's Wilson (1 map), Joker (9) and EDI (8) speak with hench_ tags
-    and are people of their scenes, not the squad; ME3's speaker lists hold no squadmate at all."""
+    and are people of their scenes. Older ME3 scans omitted the speaker list."""
     maps = collections.defaultdict(set)
     for row in scenes.values():
         conv = row.get('conv') or {}
@@ -248,8 +258,8 @@ def party_from_speakers(scenes, party_maps, slots):
 
 
 def squad_from_tracks(lines, party, slots, norm, scene_key):
-    """{scene key: the squadmates' tags} from its lines' tracks (gestures and facings): ME3's squad acts through them while its
-    speaker lists hold none (research/115 finding 6). lines: the pose census's {(conversation, export): line}; party: the
+    """{scene key: the squadmates' tags} from its lines' tracks (gestures and facings), including silent bystanders.
+    lines: the pose census's {(conversation, export): line}; party: the
     squadmates' tags (scene-composition.py party_tags: speakers and tracks), with the slot tags (slots); norm and scene_key the
     pose census's."""
     out = collections.defaultdict(set)
@@ -280,11 +290,14 @@ def scene_input(game, row, pawns, doors, party=None, slots=None, track_squad=Non
     owner_name = (st.get('owner') or '').rsplit('.', 1)[-1]
     owner_tag = (st.get('ownerTag') or '').lower()
     owner_yaw = st.get('ownerYaw')
+    owner_class = st.get('ownerClass')
     if owner_at is None and owner_tag:
         p = find_pawn(pawns, package, owner_tag, mark)
         if p:
             owner_at, owner_yaw = p[2], p[3]
             owner_name = p[0]
+            if len(p) > 4 and p[4]:
+                owner_class = p[4]
     mark_from = 'node1' if 1 in node_at else 'stage' if stage else None
     if mark_from == 'stage' and owner_at is not None and stage_yaw is not None and flat(owner_at, stage) < 60.0:
         # A stage on its owner's own place (ME3's talk-to stages, no node mesh): Shepard's mark 1 m before it along its facing
@@ -322,23 +335,26 @@ def scene_input(game, row, pawns, doors, party=None, slots=None, track_squad=Non
     squad_tags = set(track_squad or ())
     people = []
     for i, tag in enumerate(speakers):
+        if owner_at is not None and tag == owner_tag:
+            squad_tags.discard(tag)
+            continue
         if ('hench' in tag) if party is None else (tag in party or bool(slots and slots.match(tag))):
             squad_tags.add(tag)
-            continue
-        if tag == owner_tag:
             continue
         p = find_pawn(pawns, package, tag, focus)
         if p is None:
             continue
         people.append({'id': i + 1, 'speakerIndex': i, 'name': p[0], 'tag': tag, 'at': p[2], 'yaw': p[3]})
+        if len(p) > 4 and p[4]:
+            people[-1]['class'] = p[4]
     owner = None
     if owner_at is not None:
         owner = {'id': 0, 'speakerIndex': -1, 'at': owner_at, 'tag': owner_tag}
         # The owner is a speaker too. Preserve both direct export identity and tag-resolved identity.
         if owner_name:
             owner['name'] = owner_name
-        if st.get('ownerClass'):
-            owner['class'] = st['ownerClass']
+        if owner_class:
+            owner['class'] = owner_class
         if owner_yaw is not None:
             owner['yaw'] = owner_yaw
         if owner_tag in speakers:
@@ -444,6 +460,26 @@ def add_intent(inputs, path):
             i['playerAt'] = dom['shepard']
         changed += 1
     return changed
+
+
+def squad_range(inputs, predictions, exe, folder):
+    """A cast list can span mutually exclusive branches. Vary only the generic formation
+    slots. This measures sensitivity, without claiming a particular party is present."""
+    import tempfile
+    variants = [dict(s, id=f"{s['id']}#{n}", squad=n) for s in inputs for n in range(s['squad'])]
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        alternatives = predict(variants, exe, tmp) if variants else {}
+    rows = []
+    for s in inputs:
+        key, size = s['id'], s['squad']
+        if not size:
+            continue
+        attempts = [alternatives[f'{key}#{n}'] for n in range(size)] + [predictions[key]]
+        rules = [{f['rule'] for f in p['findings']} for p in attempts]
+        common = set.intersection(*rules)
+        rows.append(dict(id=key, byCount=[sorted(r) for r in rules], common=sorted(common),
+                         conditional=sorted(set.union(*rules) - common)))
+    return rows
 
 
 def predict(inputs, exe, folder):
@@ -958,7 +994,7 @@ def run(argv):
     track_squad = {}
     if option(argv, '--pose-census'):
         # With the lines' tracks: the composition's own party rule (speakers and tracks), and each scene's squad from its tracks
-        # too, so the predictor stands the squad the composition measures (ME3's squad speaks through tracks alone).
+        # too, so the predictor stands the squad the composition measures.
         pc = _load('pose_census', 'pose-census.py')
         pc_convs, pc_lines, _anims, _ = pc.load(option(argv, '--pose-census'))
         party = comp_rules.party_tags(pc_convs, pc_lines)
@@ -968,7 +1004,14 @@ def run(argv):
     mark_fixed(inputs)
     if option(argv, '--intent'):
         print(f'intent: {add_intent(inputs, option(argv, "--intent"))} scenes with their dominant composition\'s facings and seats')
-    preds = predict(inputs, predictor_exe(option(argv, '--exe')), folder)
+    exe = predictor_exe(option(argv, '--exe'))
+    preds = predict(inputs, exe, folder)
+    if '--squad-range' in argv:
+        sensitivity = squad_range(inputs, preds, exe, folder)
+        with open(os.path.join(folder, 'squad-range.jsonl'), 'w', encoding='utf-8') as out:
+            for row in sensitivity:
+                print(json.dumps(row), file=out)
+        print(f"squad count changes finding classes in {sum(bool(r['conditional']) for r in sensitivity)} of {len(sensitivity)} scenes with formation slots")
     by_id = {i['id']: i for i in inputs}
     logs = options(argv, '--logs') or default_logs()
     windows = [] if '--keep-canaries' in argv else canary_windows()
@@ -980,6 +1023,10 @@ def run(argv):
     rows = build_rows(game, scenes, preds, plays)
     report = [f'{game}: the scene ledger ({len(paths)} scan files; {len(logs)} logs; records from {stances_dir(argv)}; '
               f'{len(windows)} broken runs\' windows left out)']
+    incomplete = sum(bool(missing_slots(s.get('conv') or {})) for s in scenes.values())
+    if incomplete:
+        report.append(f'WARNING: {incomplete} conversations reference missing speaker slots. '
+                      'Check scan freshness before trusting cast, squad and gaze predictions.')
     report += rates(rows, predicted)
     report += calibration(rows, by_id, preds, plays, game, pose_plays)
     report.append(f'play next (the riskiest scenes shown in the world, the unplayed first):')
@@ -999,7 +1046,7 @@ def run(argv):
     write(rows, folder, report, extra)
     print('\n'.join(report))
     print(f'-> {folder} (ledger.csv, ledger.jsonl, report.txt, scenes.jsonl, predictions.jsonl'
-          f'{", compositions.jsonl" if extra else ""}: game data, keep it in scratch)')
+          f'{", compositions.jsonl" if extra else ""}{", squad-range.jsonl" if "--squad-range" in argv else ""}: game data, keep private)')
     return 0
 
 

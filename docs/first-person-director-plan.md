@@ -92,10 +92,10 @@ as well as the owner, so those rows stay separate. All branches count, including
 | ME2 | 426 | 12,762 | 5 | 19 | 0 |
 | ME3 | 599 | 21,622 | 0 | 0 | 0 |
 
-The last two columns exclude possible defaults. ME3 had no comparable explicit rows with
+The last two columns exclude possible defaults. The original ME3 scan had no comparable explicit rows with
 an opening look. None of the 599 ME3 inputs supplied additional actors or owner aliases.
-ME1 supplied them in 54 and 39 scenes respectively, ME2 in 109 and 26. Trace the ME3
-stunt actor mapping from the scan to the ledger before judging those rows. An opening
+ME1 supplied them in 54 and 39 scenes respectively, ME2 in 109 and 26. See the
+[cast correction](#cast-correction) below for the rerun. An opening
 forecast does not establish the actor's gaze on a later line. No reachability or order is implied.
 
 For paired checks use ME1 `sta20_family_argue` actor 1 entries 0 and 5, and actor 0 entries 1
@@ -103,3 +103,48 @@ and 2 for the reverse disagreement. Use ME2 `citprs_udina_d` actor 1 entries 1 a
 case. Confirm the actual branch, authored gaze and timing before labeling any error. Keep
 `norjk_starter_h` out of tuning for an independent check. Movement, environment, embodiment,
 the ME3 sequence and model evaluation remain open.
+
+## Cast correction
+
+2026-12-12, compared with `e0cbc80f`. The scanner used the struct array for all three games.
+ME3 uses a name array. All four readers now use the same slot-preserving decoder. The ledger
+retains the actor class when resolving a tag and removes the owner from the generic squad
+formation. It warns when a graph references missing speaker slots.
+
+The fresh ME3 plain scan covered 21 files. Comparing record multisets after dropping only
+the conversation speaker lists found no other changes. Of 3,562 conversation records, 1,970
+carried 8,294 speaker slots. In the nonambient ledger, 448 conversations with missing slots
+fell to zero. The shared scanner, ME3 plain scans and ledger were refreshed after verified
+backup under the scene-data home's `history/before-cast-20261212`. Rebuild old pose, hands
+and wheel inputs separately when using them. No route or playback baseline was replaced.
+
+For each game run `tools/scene-ledger.py run` with its scans, doors, predictor, a private
+`--out` and `--squad-range`. Then run `tools/scene-addressee.py` on the new ledger.
+The optional `squad-range.jsonl` lists finding classes by formation size, starting at zero.
+The party can vary between branches. The range tests the count of generic slots only.
+It does not identify the actual roster, and the same class can refer to different people.
+
+| Game | Scenes with generic slots | Finding classes change with count | Predicted findings changed from prior checkpoint |
+|---|---:|---:|---:|
+| ME1 | 131 | 25 | 1 scene, among six with a duplicate owner removed |
+| ME2 | 170 | 50 | 0 scenes |
+| ME3 | 172 | 74 | 116 scenes |
+
+The extra range pass left standard prediction files byte-identical in all games. On ME3
+the ledger placed 161 additional actors across 111 scenes. All were fixed stunt actors.
+Ten scenes resolved an owner alias. Of 6,316 explicit entry pairs, 516 now support a
+comparison and agree on the player target. The other 5,800 lack sufficient evidence.
+No ME3 speaker switching between both explicit targets was established in this subset.
+
+### Elevator control
+
+The same 13 ME3 scenes with 131 recorded plays caught two of five observed alignment
+issues after the correction, up from zero, with no false alarms for that class.
+One new `speaker-behind` alert disagreed with the audit. Both findings at
+`proear_elevator_v` survived all three squad counts. All three plays recorded alignment
+issues. The December 6 stance records for actor 2 show 148 degrees at 10.8 s and
+150 degrees at 11.8 s. Only the latter had a player look target. The judge needs two
+consecutive qualifying samples. The forecast uses a static bearing toward the owner
+and cannot observe that timing. Retain the disagreement. Compare timed target and
+bearing together on another scene before changing any rule. The newly predicted risks
+are offline leads. No new runtime or comfort acceptance follows from this comparison.

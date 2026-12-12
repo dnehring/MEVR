@@ -198,7 +198,7 @@ internal static class Wheels
                         ["package"] = package,
                         ["banks"] = banks.ToList(),
                         ["starting"] = props.GetProp<ArrayProperty<IntProperty>>("m_StartingList")?.Select(x => x.Value).ToList() ?? new List<int>(),
-                        ["speakers"] = props.GetProp<ArrayProperty<StructProperty>>("m_SpeakerList")?.Select(s => s.GetProp<NameProperty>("sSpeakerTag")?.Value.Instanced ?? "?").ToList() ?? new List<string>(),
+                        ["speakers"] = Scan.SpeakerTags(props),
                         ["entries"] = entries,
                         ["replies"] = replies,
                         ["waves"] = waves,
