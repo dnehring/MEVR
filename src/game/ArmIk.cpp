@@ -876,9 +876,6 @@ constexpr double kMaxStanceShiftMeters = 0.20;
 // The body down to the head (TorsoGoal::crouchMaxDrop): this much deeper than the player's own head went down, for the
 // skeleton's own differences from the neck model (research/29 "A run never lowers the body").
 constexpr double kCrouchDropMarginMeters = 0.02;
-// A left hand that takes hold this close to where it sat on the rifle when calibrating (tracking meters) holds
-// the gun at the calibrated relation to the hands' line; elsewhere the grab's own line is kept (no swing).
-constexpr double kCalibratedGrabMeters = 0.08;
 std::string gLoggedStance;  // once per gun and stance: how far the sight line moved the gun
 
 double ComponentScale(ik::Affine const& worldToComponent) {
@@ -939,9 +936,8 @@ std::optional<ik::Vec3> StanceShift(weapon::Grip const& grip, ik::Vec3 const& up
     return shift;
 }
 
-// The two-handed grip from the calibrated rifle stance: the span two-hand aim keeps (used for a hold that begins
-// with the left hand near where it sat when calibrating), and the left hand's rotation on the gun when the
-// animation offers none.
+// The two-handed grip from the calibrated rifle stance: the span two-hand aim keeps (every hold, wherever on the gun the
+// left hand took it: one fixed relation, 2026-12-11), and the left hand's rotation on the gun when the animation offers none.
 void CalibrateSupport(engine::bone_pose::Request& request, hand_targets::Targets const& targets,
     vr::controllers::State const& controllers, ik::Affine const& worldToComponent, ik::Quat const& componentRotation) {
     auto const stance = body_calibration::TwoHanded();
@@ -960,11 +956,7 @@ void CalibrateSupport(engine::bone_pose::Request& request, hand_targets::Targets
     engine::bone_pose::Support& s = request.support;
     s.calibratedSpan = ik::Rotate(ik::Conjugate(rightHand),
         ik::TransformPoint(worldToComponent, {l.x, l.y, l.z}) - ik::TransformPoint(worldToComponent, {r.x, r.y, r.z}));
-    if (controllers.left.gripValid) {
-        XrVector3f const& g = controllers.left.grip.position;
-        double const away = std::hypot(g.x - left.position.x, g.y - left.position.y, g.z - left.position.z);
-        s.useCalibratedSpan = away <= kCalibratedGrabMeters;
-    }
+    s.useCalibratedSpan = true;
     if (!s.hasRotation && gAnatomy[kLeft]) {
         ik::Quat const grip = ik::Normalize(ik::Conjugate(componentRotation) * hand_targets::WorldRotation(targets.body, left.orientation));
         ik::Quat const hand = ik::HandFromGrip(grip, hand_calibration::Trim(kLeft), *gAnatomy[kLeft]);

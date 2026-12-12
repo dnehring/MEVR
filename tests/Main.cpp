@@ -9489,46 +9489,36 @@ void TestSupportZone() {
     CHECK(NearD(DistanceToSegment({13.0, 4.0, 0.0}, {0.0, 0.0, 0.0}, {10.0, 0.0, 0.0}), 5.0, 1e-12));
     CHECK(NearD(DistanceToSegment({3.0, 4.0, 0.0}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}), 5.0, 1e-12));
 
-    // The gun through the left hand (a player's note, 2026-12-11: the offset between the hand and the foregrip varied with
-    // every grab while the grab's line was captured). The hand's place is the foregrip slid along the barrel.
+    // One fixed relation between the hands and the gun (the owner, 2026-12-11): wherever the left hand takes hold, the gun's
+    // foregrip goes onto the line from the rear hand to it, so the barrel keeps the same angle to the hands' line on every
+    // grab (the grab's line captured gave each grab its own), and a hand moving along that line while held doesn't move the
+    // gun (the hand slid along the barrel to its distance did, as the hands moved).
     Quat const hand = FromTo({1.0, 0.0, 0.0}, {0.6, 0.8, 0.0});
     Vec3 const rearAt{1.0, 2.0, 3.0};
     Vec3 const b = Normalize(barrel);
-    double const muzzleAlong = Dot(muzzle, b);
-    Vec3 const across = lhik - b * Dot(lhik, b);  // the foregrip's height and side off the bore line
-    auto const onRail = [&](Vec3 grabbed) {
-        double const reach = Length(grabbed - rearAt);
-        Vec3 const place = SpanAlongBarrel(lhik, barrel, reach, 5.0, muzzleAlong);
-        auto const two = TwoHandRotation(hand, place, rearAt, grabbed, 8.0);
+    double const foregripAngle = std::acos(std::clamp(Dot(Normalize(lhik), b), -1.0, 1.0));
+    auto const held = [&](Vec3 grabbed) {
+        auto const two = TwoHandRotation(hand, lhik, rearAt, grabbed, 8.0);
         CHECK(two.has_value());
-        CHECK(NearD(Length(place), reach, 1e-9));
         if (two) {
-            CHECK(Length(rearAt + Rotate(*two, place) - grabbed) < 1e-6);  // the drawn hand is where the controller is
-            Vec3 const inGun = Rotate(Conjugate(*two), grabbed - rearAt);
-            CHECK(Length((inGun - b * Dot(inGun, b)) - across) < 1e-6);   // ...at the foregrip's offset from the bore
+            Vec3 const line = Normalize(grabbed - rearAt);
+            CHECK(Length(Normalize(Rotate(*two, lhik)) - line) < 1e-9);  // the foregrip on the hands' line
+            double const barrelToLine = std::acos(std::clamp(Dot(Normalize(Rotate(*two, barrel)), line), -1.0, 1.0));
+            CHECK(NearD(barrelToLine, foregripAngle, 1e-9));              // the same angle on every grab
         }
         return two;
     };
-    // Grabbed exactly at the foregrip, and further up the barrel at its height and side: the gun doesn't turn.
-    auto const atForegrip = onRail(rearAt + Rotate(hand, lhik));
-    CHECK(atForegrip && AngleBetween(*atForegrip, hand) < 1e-6);
-    Vec3 const upBarrelAt = rearAt + Rotate(hand, across + b * 35.0);
-    auto const upBarrel = onRail(upBarrelAt);
-    CHECK(upBarrel && AngleBetween(*upBarrel, hand) < 1e-6);
-    // ...where aiming the foregrip itself at that hand swung the gun (research/19 section 11).
-    auto const fromForegrip = TwoHandRotation(hand, lhik, rearAt, upBarrelAt, 8.0);
-    CHECK(fromForegrip && AngleBetween(*fromForegrip, hand) > 0.1);
-    // Grabbed off the rail, three times in different places: the gun meets the hand, the same offset each time.
-    onRail(rearAt + Vec3{30.0, 10.0, -12.0});
-    onRail(rearAt + Rotate(hand, lhik + Vec3{2.0, 3.0, -4.0}));
-    onRail(rearAt + Rotate(hand, across + b * 40.0 + Vec3{-5.0, 1.0, 6.0}));
-    // Kept on the gun: past the muzzle the place stops there; behind the front of the zone, at it.
-    CHECK(NearD(Dot(SpanAlongBarrel(lhik, barrel, 200.0, 5.0, muzzleAlong), b), muzzleAlong, 1e-9));
-    CHECK(NearD(Dot(SpanAlongBarrel(lhik, barrel, 1.0, 5.0, muzzleAlong), b), 5.0, 1e-9));
-    // No barrel: along the foregrip's own line; anything not finite: the foregrip.
-    Vec3 const plain{4.0, 0.0, -3.0};
-    CHECK(Length(SpanAlongBarrel(plain, {0.0, 0.0, 0.0}, 10.0, 0.0, std::numeric_limits<double>::infinity()) - plain * 2.0) < 1e-9);
-    CHECK(Length(SpanAlongBarrel(lhik, barrel, std::nan(""), 5.0, muzzleAlong) - lhik) < 1e-12);
+    auto const atForegrip = held(rearAt + Rotate(hand, lhik));
+    CHECK(atForegrip && AngleBetween(*atForegrip, hand) < 1e-6);  // grabbed at the foregrip: no turn
+    Vec3 const grabs[] = {rearAt + Vec3{30.0, 10.0, -12.0}, rearAt + Rotate(hand, lhik + Vec3{2.0, 3.0, -4.0}),
+        rearAt + Rotate(hand, b * 40.0 + Vec3{-5.0, 1.0, 6.0})};
+    for (Vec3 const& grabbed : grabs) {
+        auto const first = held(grabbed);
+        // Held, the hand moves nearer and farther along the same line: the gun stays put.
+        auto const nearer = held(rearAt + (grabbed - rearAt) * 0.7);
+        auto const farther = held(rearAt + (grabbed - rearAt) * 1.4);
+        CHECK(first && nearer && farther && AngleBetween(*first, *nearer) < 1e-9 && AngleBetween(*first, *farther) < 1e-9);
+    }
 
     // Through the pad mapping (host side, unchanged): the zone's distance against its radii.
     using namespace mevr::game::gamepad;

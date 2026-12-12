@@ -105,17 +105,6 @@ double DistanceToSegment(Vec3 point, Vec3 a, Vec3 b);
 // radius is the caller's: within it, the grip takes the gun).
 double DistanceToZone(Vec3 point, SupportZone const& zone);
 
-// The off hand's place on the gun when it is `distance` from the rear hand (in the rear hand's axes): the foregrip slid
-// along the barrel, a rail at the foregrip's own height and side off the bore line, so two-hand aim
-// (TwoHandRotation with this span) puts the gun's rail through the off hand wherever along the gun it took hold. The
-// offset between the hand and the gun is then the same on every grab (a player's note, 2026-12-11: the hand snapped
-// toward the foregrip and the foregrip toward the hand, by a different amount each time, when the grab's line was
-// captured instead). Grabbing along the barrel turns the gun only by the hand's height and side off the rail, not by
-// how far along it is (research/19 section 11's 30-60 degree swing, aiming the foregrip itself at a hand far up the
-// barrel). The place along the barrel is kept within `minAlong`..`maxAlong` (units along the barrel from the rear hand;
-// the gun's extent), so the span's length is `distance` only inside it. `barrelInHand` any length; a zero or
-// non-finite barrel slides along the foregrip's own line. Returns `foregripInHand` when anything isn't finite.
-Vec3 SpanAlongBarrel(Vec3 foregripInHand, Vec3 barrelInHand, double distance, double minAlong, double maxAlong);
 
 // The AnimTree's own off-hand IK (LE1: the SkelControlLimb `LeftArm`, LeftWrist -> LHIK;
 // research/18) by its ControlStrength: off at or below 0.01 (the engine skips it below 1e-5), on

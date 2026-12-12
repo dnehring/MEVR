@@ -15,6 +15,7 @@
 #include "engine/HairPose.hpp"
 #if defined(MEVR_GAME_LE2)
 #include "game/FirewalkerCrewPose.hpp"
+#include "game/SkycarPassenger.hpp"
 #include "game/SkycarSeat.hpp"
 #endif
 #if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
@@ -275,6 +276,7 @@ thread_local ik::Transform tStanceLeftInRight;
 
 // The current hold (the writer's thread): its serial, and the guided calibration's span if it took that at its first write
 // (Support::useCalibratedSpan), kept while the hold blends out after a release.
+// (The two-hand aim's rule is in ApplySupport.)
 thread_local std::uint32_t tHeldHold = 0;
 thread_local std::optional<ik::Vec3> tHoldCalibratedSpan;
 
@@ -292,12 +294,12 @@ SupportSample ApplySupport(Support const& s, double handScale, ik::ArmGoal& left
     ik::Quat const one = right.rotation;
     ik::Vec3 const controller = left.wrist;
     double const minSpan = s.minSpanMeters * unitsPerMeter;
-    // Two-hand aim puts the gun through the left hand (a player's note, 2026-12-11): the hand's place on the gun is the
-    // foregrip slid along the barrel to the hand's distance (ik::SpanAlongBarrel, kept on the gun), and the barrel turns so
-    // that place lies on the line between the hands. So the left hand stays where the controller is and the gun meets it
-    // with the same offset on every grab; taking hold anywhere along the barrel turns the gun only by the hand's height and
-    // side off that rail, eased in over the blend. A hold that began near the calibrated left-hand place keeps the guided
-    // calibration's relation instead, as decided at its first write and kept while it blends out after a release.
+    // Two-hand aim (the owner, 2026-12-11): one fixed relation between the hands and the gun, wherever on the gun the left
+    // hand took hold. The barrel turns so the gun's foregrip lies on the line from the right hand to the left controller
+    // (with the guided calibration, Calibrated: the calibrated span instead), eased in over the blend, and the drawn left
+    // hand goes to the foregrip and stays there while held. Not the grab's line captured (before 2026-12-11: a different
+    // offset on every grab), nor the hand slid along the barrel to its distance (c44f3eb2: the hand slid up and down the gun
+    // as the hands moved). The calibrated span is decided at a hold's first write and kept while it blends out.
     if (s.hold != 0 && s.hold != tHeldHold) {
         tHeldHold = s.hold;
         bool const calibrated = s.twoHandAim && s.useCalibratedSpan && std::isfinite(s.calibratedSpan.x) &&
@@ -308,23 +310,7 @@ SupportSample ApplySupport(Support const& s, double handScale, ik::ArmGoal& left
         tHoldCalibratedSpan.reset();
     }
     out.calibrated = tHoldCalibratedSpan.has_value();
-    double const reach = ik::Length(controller - right.wrist);
-    ik::Vec3 aimSpan = span;  // the left hand's place on the gun (the right hand's axes, scaled)
-    if (s.twoHandAim && std::isfinite(reach) && reach > 1e-6) {
-        if (tHoldCalibratedSpan) {
-            aimSpan = ik::Normalize(*tHoldCalibratedSpan) * reach;
-        } else {
-            double minAlong = 0.0;
-            double maxAlong = std::numeric_limits<double>::infinity();
-            if (s.hasGun && ik::Length(s.barrel) > 1e-9) {
-                ik::Vec3 const axis = ik::Normalize(s.barrel);
-                double const foregripAlong = ik::Dot(span, axis);
-                maxAlong = std::max(ik::Dot(s.muzzle * handScale, axis), foregripAlong);
-                minAlong = std::min(s.frontMeters * unitsPerMeter, foregripAlong);
-            }
-            aimSpan = ik::SpanAlongBarrel(span, s.hasGun ? s.barrel : ik::Vec3{}, reach, minAlong, maxAlong);
-        }
-    }
+    ik::Vec3 const aimSpan = tHoldCalibratedSpan ? *tHoldCalibratedSpan : span;  // what two-hand aim puts on the hands' line
     std::optional<ik::Quat> two;
     if (s.twoHandAim) {
         two = ik::TwoHandRotation(one, aimSpan, right.wrist, controller, minSpan);
@@ -368,9 +354,8 @@ SupportSample ApplySupport(Support const& s, double handScale, ik::ArmGoal& left
     right.rotation = rotation;
     out.twoHand = two.has_value();
     out.swingDegrees = ik::AngleBetween(one, rotation) * 180.0 / 3.14159265358979323846;
-    // The left hand's place on the gun: where it took hold along the rail with two-hand aim (the controller itself once
-    // the blend is in, unless past the gun's ends), else the foregrip (a pistol cupped from below, or hands too close).
-    ik::Vec3 const onGun = right.wrist + ik::Rotate(rotation, two ? aimSpan : span);
+    // The left hand on the gun's foregrip (one place per gun, wherever it took hold).
+    ik::Vec3 const onGun = right.wrist + ik::Rotate(rotation, span);
     left.wrist = controller + (onGun - controller) * blend;
     if (s.hasRotation) {
         ik::Quat const hand = ik::Normalize(rotation * s.foregrip.rotation);
@@ -2178,6 +2163,7 @@ void UpdateSkelPoseHook(Mesh* self, float deltaTime, unsigned tickFaceFx, unsign
 #endif
 #if defined(MEVR_GAME_LE2)
         game::firewalker_crew::AfterPose(self);
+        game::skycar_passenger::AfterPose(self);  // Liara in the skycab's passenger seat (research/130 step 4)
         game::skycar_seat::AfterPassengerPose(self);
 #endif
         if (hair_pose::Wants(self)) {

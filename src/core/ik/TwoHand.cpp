@@ -177,27 +177,6 @@ double DistanceToZone(Vec3 point, SupportZone const& zone) {
     return std::min(DistanceToSegment(point, zone.start, zone.end), Length(point - zone.foregrip));
 }
 
-Vec3 SpanAlongBarrel(Vec3 foregripInHand, Vec3 barrelInHand, double distance, double minAlong, double maxAlong) {
-    if (!Finite(foregripInHand) || !std::isfinite(distance) || std::isnan(minAlong) || std::isnan(maxAlong)) {
-        return foregripInHand;
-    }
-    Vec3 axis = Finite(barrelInHand) && Length(barrelInHand) > 1e-9 ? Normalize(barrelInHand) : Vec3{};
-    if (Length(axis) < 0.5) {
-        if (Length(foregripInHand) < 1e-9) {
-            return foregripInHand;
-        }
-        axis = Normalize(foregripInHand);
-    }
-    // The rail: the foregrip's offset across the bore line, kept; the place along it chosen so the span is `distance`
-    // long (forward of the rear hand), then kept on the gun.
-    Vec3 const across = foregripInHand - axis * Dot(foregripInHand, axis);
-    double const acrossSquared = Dot(across, across);
-    double along = std::sqrt(std::max(distance * distance - acrossSquared, 0.0));
-    double const hi = maxAlong;
-    double const lo = std::min(minAlong, hi);
-    along = std::clamp(along, lo, hi);
-    return across + axis * along;
-}
 
 NativeIk ClassifyNativeIk(double strength) {
     if (!std::isfinite(strength)) {

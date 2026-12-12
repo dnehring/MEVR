@@ -1052,12 +1052,12 @@ deliberate input that needs no such guard.
   sliding along the barrel): the animation's own hand placement on that gun, the fingers wrapped, the
   same place every time. Sliding would need a hand pose for every point, and with the foregrip's offset
   below the bore it would tilt the gun as the hand slid.
-- **Superseded 2026-12-11** (a player's note: the hand-to-foregrip offset varied with every grab; docs/systems/weapons.md
-  "Two hands on the gun"): the left hand is no longer moved to the foregrip and the grab's line is no longer captured. The
-  hand's place is the foregrip slid along the barrel to the hand (`ik::SpanAlongBarrel`), the barrel turns through it, and
-  the hand stays at the controller. Sliding along the barrel keeps the foregrip's offset below the bore, so it doesn't tilt
-  the gun (the objection in the bullet above), and a grab far up the barrel no longer swings it. The two bullets here
-  are the record of what came before.
+- **Superseded 2026-12-11** (a player's note: the hand-to-foregrip offset varied with every grab; then the owner: grab
+  anywhere and the hand should go to one fixed place; docs/systems/weapons.md "Two hands on the gun"): the grab's line is
+  no longer captured. The left hand still goes to the foregrip, and the barrel turns so the foregrip lies on the line between
+  the hands, eased in: one fixed relation. The swing at a grab away from the foregrip, the reason for the capture below, is
+  accepted. A version that slid the hand's place along the barrel to its distance (c44f3eb2) was replaced the same day: the
+  hand slid up and down the gun as the hands moved. The bullet below is the record of what came before.
 - **No swing on taking hold** (`ik::CapturedSpan`, `bone_pose::Support::hold`): at a hold's first write
   the direction from the right hand to where the left hand took hold, in the right hand's axes, becomes
   the span two-hand aim swings onto the line between the hands. So the gun stays put when you grab
