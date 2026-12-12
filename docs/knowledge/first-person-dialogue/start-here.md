@@ -4,7 +4,7 @@ title: First-person dialogue - start here
 description: The entry point for any session or agent that touches first-person conversations and scenes on ME1, ME2 or ME3 - what the system is, who owns it, what to read for each kind of task, and the rules of engagement before changing it.
 tags: [conversations, first-person, onboarding, me1, me2, me3]
 status: living
-timestamp: 2026-12-01T18:30:00Z
+timestamp: 2026-12-12T00:30:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-12-01T18:30:00Z }
 ---
 
@@ -23,10 +23,11 @@ It is **one system for the trilogy**: the rules live in a shared core (`src/core
 
 # Who owns it
 
-- **Since 2026-12-01 one session owns all fine-tuning:** "First person dialogue fine-tuning"
-  (`local_6a7fb00c-f033-4671-a25d-8df8ff0d897e`). A session that wants to change how scenes are staged, drawn or walked
-  sends the change there (SendMessage to that id) instead of editing the files below; the owner may also brief a new lane
-  through it.
+- **One agent at a time owns all fine-tuning** (the owner, 2026-12-01: two sessions editing game/ConversationWorld,
+  game/SequelConversationWorld and core/vr/* collide). From 2026-12-01 to 12-12 it was the session "First person dialogue
+  fine-tuning" (`local_6a7fb00c-f033-4671-a25d-8df8ff0d897e`); on 2026-12-12 the owner said another agent will continue, and
+  that session handed over with nothing in flight ("Resume here" below). The agent the owner names next owns it; any other
+  session that wants to change how scenes are staged, drawn or walked sends the change to that agent instead of editing.
 - The trilogy coordinator ("ME Unification") ran every dialogue lane until then (FPC1-10, POSE1, CENSUS1/2, STAGE1,
   ME1CONT, WALK2, HEIGHT1/2, RUNS2, SEAT2) and handed over with nothing in flight.
 - Adjacent streams with their own hand-over pages, asked before touching their files: ME2's black box and per-shot lighting
@@ -34,6 +35,30 @@ It is **one system for the trilogy**: the rules live in a shared core (`src/core
   moments ([page](../workstreams/paused/me2-intro-thespian-and-body-in-moments.md)), seats like the Mako
   ([page](../workstreams/paused/seats-like-the-mako.md)), Thespian mode
   ([page](../workstreams/paused/thespian-names-and-menu-toggle.md)).
+
+# Resume here (hand-over of 2026-12-12)
+
+Everything the last owner knew is in the repository; nothing lives only in a session's memory or scratchpad.
+
+- **State:** main holds every change (the last: `adece285`, the held-pose rule; the owner pushes). Nothing is in flight: no
+  open branch, worktree or game run. ME2's installed build was `6e3f6e5290` on 2026-12-11 (`tools/mevr-status.ps1 -Has <commit>`
+  says whether a commit is in it).
+- **What is owed, in one list:** [Open issues](open-issues.md) "Owed from the block of 2026-12-06 to 12-11", each row with the
+  check that closes it. Two owner questions wait there: the debriefing save (a plot-setting console verb, or first person taking
+  over a conversation running at load) and the decision pack (research/119 "For the owner").
+- **The owner's newest rules:** [Owner rules](owner-rules.md) "The people" (2026-12-11: a person held in the director's pose
+  is not turned; a look is owed only within its front).
+- **The data the tools read** (scans, doors, scene ledger, reach routes, cutscene census, the runner's history):
+  `%LOCALAPPDATA%\MEVR\scene-data`, `python -I tools/scene_data.py status` (all three games rebuilt 2026-12-11; ME3's runner
+  history was lost in the 2026-12-05 cleanup). Never keep data a tool reads again in `scratch\` (working-rules).
+- **The time audit:** `tools/session-ledger.py` (research/119), its ledgers in `%LOCALAPPDATA%\MEVR\session-ledger` since
+  2026-12-12. Block `block-20261206` is still the open one, with no open problem and SWITCH PHASE due; `report --out <file>`
+  lists every problem and the parked ones (the dialogue ones are all in Open issues; the skycab rows are another stream's).
+  Start a new block with `open <id>`, or keep this one.
+- **Tools made in the last block:** `tools/scene-rejudge.py` (the judge before and after a change over every recorded play),
+  `tools/scene-ab.ps1` with `tools/scene-ab-plans/` (an A/B of a setting in one stretch; the talk-walk plan still to run),
+  `tools/scene-trail-replay.py` (an owner's scene trail replayed through the rules offline), `tools/le2-save.py` (an ME2 save
+  that starts a scene), `tools/scene_data.py`.
 
 # Read this for your task
 

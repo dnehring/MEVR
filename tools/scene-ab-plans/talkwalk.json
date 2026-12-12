@@ -1,0 +1,12 @@
+{
+  "about": "The owner's ask of 2026-12-06: far squadmates walk in while talking and catch up out of sight (worldSquadTalkWalk, off by default; landed 5b7dd64b + 925d7867). Each scene with it off (A) and on (B); Tali's intro also on with the catch-up's walking range at 3 m (C). Stopped by the owner mid-run on 2026-12-06; still to run. SPDX-License-Identifier: MIT",
+  "plays": [
+    {"scene": "procer_leading_intro_d", "arm": "A", "setup": ["mevr convo squad talkwalk off", "mevr convo squad talkwalk range auto"]},
+    {"scene": "procer_leading_intro_d", "arm": "B", "setup": ["mevr convo squad talkwalk on", "mevr convo squad talkwalk range auto"]},
+    {"scene": "procer_vixen_intro_d", "arm": "A", "setup": ["mevr convo squad talkwalk off", "mevr convo squad talkwalk range auto"]},
+    {"scene": "procer_vixen_intro_d", "arm": "B", "setup": ["mevr convo squad talkwalk on", "mevr convo squad talkwalk range auto"]},
+    {"scene": "profre_tali_intro_d", "arm": "A", "setup": ["mevr convo squad talkwalk off", "mevr convo squad talkwalk range auto"]},
+    {"scene": "profre_tali_intro_d", "arm": "B", "setup": ["mevr convo squad talkwalk on", "mevr convo squad talkwalk range auto"]},
+    {"scene": "profre_tali_intro_d", "arm": "C", "setup": ["mevr convo squad talkwalk on", "mevr convo squad talkwalk range 3"]}
+  ]
+}

@@ -15,8 +15,9 @@ says SWITCH PHASE. `report` writes the session's story.
   python tools/session-ledger.py tick --note "after the ME3 rerun"
   python tools/session-ledger.py report --out research/119-night.md
 
-Storage: scratch/session-ledger/<id>.jsonl (one event per line) and scratch/session-ledger/current.txt naming the open
-ledger, so no command needs an id. The hooks: tools/le2-halcyon-run/finish.ps1 and scene-sweep.ps1's ME1 stretch tick at
+Storage: <home>/<id>.jsonl (one event per line) and <home>/current.txt naming the open ledger, so no command needs an id.
+<home> is %LOCALAPPDATA%/MEVR/session-ledger (MEVR_SESSION_LEDGER overrides; scratch/session-ledger until 2026-12-12, adopted
+from there once: scratch/ is throw-away, docs/knowledge/working-rules "Data a tool reads again never lives in scratch/"). The hooks: tools/le2-halcyon-run/finish.ps1 and scene-sweep.ps1's ME1 stretch tick at
 every stretch's end; tools/hooks/guard.py puts `check` into the context at every session start and compaction.
 """
 import argparse
@@ -30,7 +31,30 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, '..'))
-DEFAULT_ROOT = os.path.join(REPO, 'scratch', 'session-ledger')
+OLD_ROOT = os.path.join(REPO, 'scratch', 'session-ledger')
+
+
+def home():
+    """The ledgers' durable folder (tools/hooks/guard.py and the runners' ticks find it the same way)."""
+    return os.environ.get('MEVR_SESSION_LEDGER') or os.path.join(os.environ.get('LOCALAPPDATA', REPO), 'MEVR', 'session-ledger')
+
+
+def adopt_old(root, old=OLD_ROOT):
+    """Copy the ledgers kept in scratch/ before 2026-12-12 into the home once (never over a file the home has)."""
+    if not os.path.isdir(old) or os.path.isfile(os.path.join(root, 'current.txt')):
+        return 0
+    os.makedirs(root, exist_ok=True)
+    n = 0
+    for name in os.listdir(old):
+        src, dst = os.path.join(old, name), os.path.join(root, name)
+        if os.path.isfile(src) and not os.path.exists(dst):
+            with open(src, 'rb') as f, open(dst, 'wb') as g:
+                g.write(f.read())
+            n += 1
+    return n
+
+
+DEFAULT_ROOT = home()
 GAMES = ('LE1', 'LE2', 'LE3')
 BUDGETS = {'runner': 45, 'feature': 60, 'scene': 20}
 SCENE_WIDE = 10           # a scene's finding that stands for this many scenes gets the wider budget
@@ -592,6 +616,8 @@ def main(argv=None):
     r.add_argument('--out')
     a = p.parse_args(argv)
     now = parse_time(a.now) if a.now else datetime.datetime.now().replace(microsecond=0)
+    if a.root == DEFAULT_ROOT:
+        adopt_old(a.root)
     led = Ledger(a.root, now)
     if a.cmd == 'start':
         return cmd_start(led, a)

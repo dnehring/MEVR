@@ -18,7 +18,7 @@ tools/conversation-audit-set.json) stay the regression gate; the sweep finds wha
 
 ## 2. The sample (`tools/scene-sweep.py sample`)
 
-1. **Candidates** are the scenes a runner can start. ME2, ME3: the scene-reach routes (`scratch/scene-reach/<game>/routes.jsonl`,
+1. **Candidates** are the scenes a runner can start. ME2, ME3: the scene-reach routes (`%LOCALAPPDATA%/MEVR/scene-data/<game>/reach/routes.jsonl`, `scratch/` until 2026-12-11,
    tools/scene-reach.py routes): an arrival, a place to stand, not refused; a scene whose last reach run failed (`not-streamed`,
    `approach-blocked`, `load-failed`, `no-route`, `refused`) is left out unless `--retry`, so a sweep doesn't spend its time on the
    runner's known failures. ME1: the conversation sweep's plan (`%LOCALAPPDATA%\MEVR\sweep\plan.json`, research/69 "The sweep:

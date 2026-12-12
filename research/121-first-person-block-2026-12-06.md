@@ -4,7 +4,8 @@
 The block of `docs/first-person-quality-block-plan.md` (the owner's "Yes, run it", 2026-12-05; quality first on all three
 games), run from 01:21 to 07:20 on 2026-12-06 (6 of its 16 hours) and ended early on purpose: the scenes the runner reaches are close to
 saturated, and what is left is the owner's decisions and scenes the runner cannot reach (section 7). The time and every problem
-are in the session ledger (`scratch/session-ledger/block-20261206.jsonl`, `tools/session-ledger.py report`).
+are in the session ledger (`block-20261206.jsonl`, in `scratch/session-ledger` then, `%LOCALAPPDATA%/MEVR/session-ledger` since
+2026-12-12; `tools/session-ledger.py report`).
 
 ## Headline: the board by cause
 

@@ -171,7 +171,8 @@ def reports_note(reports):
 def ledger_note(main):
     """The open session ledger's `check` (tools/session-ledger.py, research/119), so the open problem, its minutes and the
     rules come back into the context at every session start and compaction; '' when no ledger is open."""
-    if not main or not os.path.isfile(os.path.join(main, 'scratch', 'session-ledger', 'current.txt')):
+    home = os.environ.get('MEVR_SESSION_LEDGER') or os.path.join(os.environ.get('LOCALAPPDATA', ''), 'MEVR', 'session-ledger')
+    if not main or not os.path.isfile(os.path.join(home, 'current.txt')):   # (session-ledger.py home(); scratch/ until 2026-12-12)
         return ''
     import subprocess
     try:

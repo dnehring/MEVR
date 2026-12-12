@@ -45,7 +45,8 @@ try {
 # The session ledger (tools/session-ledger.py, research/119): every stretch's end is a tick while a ledger is open. Never fails
 # the finish.
 function Invoke-LedgerTick {
-    if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\scratch\session-ledger\current.txt'))) { return }
+    $ledgerHome = if ($env:MEVR_SESSION_LEDGER) { $env:MEVR_SESSION_LEDGER } else { Join-Path $env:LOCALAPPDATA 'MEVR\session-ledger' }  # (session-ledger.py home())
+    if (-not (Test-Path -LiteralPath (Join-Path $ledgerHome 'current.txt'))) { return }
     try {
         & python -I (Join-Path $PSScriptRoot '..\session-ledger.py') tick --note "finish $Game" 2>&1 | Select-Object -Last 3 | ForEach-Object { "ledger: $_" }
     } catch { "ledger: the tick failed: $($_.Exception.Message)" }

@@ -16,7 +16,9 @@ Climb only as far as the question needs; say what question a game run answers be
    (both before landing). Dialogue tests: WalkGuardTests, StageOnceTests, SceneTrailRingTests, the conversation-world tests,
    ctests `mevr-scene-predict`, `mevr-stage-once-plan`, `mevr-pose-census`, `mevr-sequel-scene-census`, `mevr-scene-canaries`,
    `mevr-le1-save`.
-2. **Offline predictors** (minutes, no game; game data goes to `scratch\`, never the repository; the skill
+2. **Offline predictors** (minutes, no game; game data never goes into the repository. The inputs they read again (scans,
+   doors, the ledger, the reach routes, the cutscene census, the runner's history) live in `%LOCALAPPDATA%\MEVR\scene-data`:
+   `python -I tools/scene_data.py status | rebuild`, never `scratch\`, which any cleanup may empty; the skill
    `first-person-scene-audit` walks through them):
    - `python -I tools/scene-ledger.py run --game LE1|LE2|LE3 --scans <scan folder> --doors <door dump>`: every scene's
      predicted findings, the error rate per kind and rule, the play-next list; `diff <before> <after>` after a rule change.

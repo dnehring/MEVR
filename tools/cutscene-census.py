@@ -9,8 +9,9 @@ tools/conversation-scan/README.md): each scene's groups, tracks, director cuts (
 actors' move tracks at the level's origin and carry their places in the animations), the actors' placed locations (`at`), the
 events before it (`upstream`, with a trigger's or a use's `originatorAt`) and what follows it out of its sequence (`after`).
 
-  python tools/cutscene-census.py summarize scratch/cutscene/le1-hands.jsonl [--out scratch/cutscene] [--top 6]
-  python tools/cutscene-census.py show scratch/cutscene/cutscenes.jsonl <text>     the classified cutscenes whose path holds it
+  python tools/cutscene-census.py summarize <hands.jsonl> [--out <folder>] [--top 6]
+      (tools/scene_data.py rebuild --only cutscenes runs it into %LOCALAPPDATA%/MEVR/scene-data/<game>/cutscene)
+  python tools/cutscene-census.py show <cutscene folder>/cutscenes.jsonl <text>     the classified cutscenes whose path holds it
   python tools/cutscene-census.py --self-test
 
 Outputs (game data: keep them in scratch/, gitignored): cutscenes.jsonl (one record per cutscene), cutscenes.csv, summary.json.

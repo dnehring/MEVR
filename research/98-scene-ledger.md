@@ -49,6 +49,7 @@ dotnet build tools/conversation-scan/ConversationScan.csproj -c Release -o <priv
 <private-build>\conversation-scan.exe "<ME2>\BioGame\CookedPCConsole" scratch\scn1\le2-doors.txt --game LE2 --class-dump SFXDoor
 # 3. the predictor (once per tree; the ledger finds build-trilogy's, build-mono's or build's)
 powershell -NoProfile -File tools\build.ps1 -Tree build-trilogy -Target mevr-scene-predict
+# (since 2026-12-11 steps 1-4 are `python -I tools/scene_data.py rebuild`, into %LOCALAPPDATA%\MEVR\scene-data\<game>)
 # 4. the ledger: prints the report, writes scratch\scene-ledger\le2\{ledger.csv, ledger.jsonl, report.txt, scenes.jsonl, predictions.jsonl}
 python -I tools/scene-ledger.py run --game LE2 --scans scratch\scn1\le2 --doors scratch\scn1\le2-doors.txt
 # 5. before and after a change to the mod's rules (core/vr/ConversationWorld): rebuild mevr-scene-predict, run into another folder

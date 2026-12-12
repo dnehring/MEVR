@@ -151,7 +151,7 @@ layer, research/le2-conversations-in-world.md section 21), ask the census, which
 ```powershell
 conversation-scan <ME2>\BioGame scratch\pose-census\le2.jsonl --game LE2 --pose-census --threads 6        # the facts, seconds
 conversation-scan <ME2>\BioGame scratch\pose-census\le2-rigs.jsonl --game LE2 --rig-census --threads 6    # each person's mesh
-python -I tools/pose-census.py run --game LE2 --census scratch\pose-census\le2.jsonl --scans scratch\scn1\le2 --doors scratch\scn1\le2-doors.txt --rigs scratch\pose-census\le2-rigs.jsonl [--tick 0.0111]
+python -I tools/pose-census.py run --game LE2 --census scratch\pose-census\le2.jsonl --scans %LOCALAPPDATA%\MEVR\scene-data\le2\scan --doors %LOCALAPPDATA%\MEVR\scene-data\le2\doors.txt --rigs scratch\pose-census\le2-rigs.jsonl [--tick 0.0111]
 python -I tools/pose-census.py scene --census scratch\pose-census\le2.jsonl <scene key> [--scans ...] [--rigs ...]   # one scene, line by line
 python -I tools/pose-census.py calibrate --census scratch\pose-census\le2.jsonl --logs <LE2MEVR.log ...> [--rigs ...]  # against the game (ME1: le1.jsonl and a session's LE1MEVR.log, --trails "")
 ```
@@ -205,10 +205,10 @@ start). `tools/scene-flow.py` reads the conversation's graph from the plain scan
 `stage-once-plan.py` (`plan.jsonl`):
 
 ```powershell
-python -I tools/scene-flow.py targets --scans scratch\scn1\le2 --predicted scratch\walkins\le2-walk2\plan.jsonl --event carry
-python -I tools/scene-flow.py plan --scans scratch\scn1\le2 --scene <key> --predicted <plan.jsonl> [--toward E5,E7] --out scratch\scene-flow\le2\plans\<key>.json
+python -I tools/scene-flow.py targets --scans %LOCALAPPDATA%\MEVR\scene-data\le2\scan --predicted scratch\walkins\le2-walk2\plan.jsonl --event carry
+python -I tools/scene-flow.py plan --scans %LOCALAPPDATA%\MEVR\scene-data\le2\scan --scene <key> --predicted <plan.jsonl> [--toward E5,E7] --out scratch\scene-flow\le2\plans\<key>.json
 tools\scene-reach.ps1 -Holder <you> -Game LE2 -Scene <key> -NoPrep -Seconds 120 -Picks cover -FlowPlans scratch\scene-flow\le2\plans
-python -I tools/scene-flow.py report --scans scratch\scn1\le2 --scene <key> --predicted <plan.jsonl> --log <LE2MEVR.log> [--plan <plan.json>]
+python -I tools/scene-flow.py report --scans %LOCALAPPDATA%\MEVR\scene-data\le2\scan --scene <key> --predicted <plan.jsonl> --log <LE2MEVR.log> [--plan <plan.json>]
 ```
 
 `targets` ranks the scenes by whether their predicted lines (a carry, a stand, a re-stage) are reachable from the first start;
@@ -224,7 +224,7 @@ taken, a reply that ends the conversation.
 - **A scene that went to the 3D screen** (no trails, no records): scene-reach prints `presence at the opening: ...` before it; a
   `3d-screen?` there means Shepard stands over 15 m from the owner. `-NearScene` walks the player to the scene's people instead.
 - **ME1:** `tools\conversation-from-save.ps1 ... -Picks cover [-FlowPlan <plan.json>]` (cards taken by the stick, `mevr thespian
-  stick`; `scene-flow.py plan --scans scratch\scn1\le1`).
+  stick`; `scene-flow.py plan --scans %LOCALAPPDATA%\MEVR\scene-data\le1\scan`).
 - **The walk-in rules** in `scene_audit.py`: `walk-on-spot` (legs on the spot 0.5 s+), `walk-in-off-mark` (a carry 50 cm+ off its
   mark); canary `walkin-on-spot` in ME2's set (none yet for the mark: no scene the set reaches carries in the game). Under any way
   but `lock`, ScenePose's on-the-spot guard holds legs that would step in place (research/110 section 12): a `walk-on-spot` there

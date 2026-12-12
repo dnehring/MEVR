@@ -118,7 +118,7 @@ if ($Plan) {
 function Take-Lock([string]$g) {
     # The session ledger's rule (docs/first-person-quality-block-plan.md phase 0): no game run without an open problem. Only a
     # ledger written in the last 24 h counts; a session that keeps none passes -NoLedger.
-    $ledgerDir = Join-Path $top 'scratch\session-ledger'
+    $ledgerDir = if ($env:MEVR_SESSION_LEDGER) { $env:MEVR_SESSION_LEDGER } else { Join-Path $env:LOCALAPPDATA 'MEVR\session-ledger' }  # (session-ledger.py home())
     $current = Join-Path $ledgerDir 'current.txt'
     if (-not $NoLedger -and (Test-Path $current)) {
         $ledgerId = (Get-Content -Raw $current).Trim()
@@ -259,7 +259,8 @@ function Play-Me1 {
         } finally {
             & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'run-lock.ps1') -Release -Holder $Holder 2>&1 | ForEach-Object { Write-Host $_ }
             # The session ledger's tick at the stretch's end (research/119; ME2 and ME3 tick in finish.ps1).
-            if (Test-Path -LiteralPath (Join-Path $tools '..\scratch\session-ledger\current.txt')) {
+            $ledgerHome = if ($env:MEVR_SESSION_LEDGER) { $env:MEVR_SESSION_LEDGER } else { Join-Path $env:LOCALAPPDATA 'MEVR\session-ledger' }
+            if (Test-Path -LiteralPath (Join-Path $ledgerHome 'current.txt')) {
                 try { & python -I (Join-Path $tools 'session-ledger.py') tick --note 'finish LE1' 2>&1 | Select-Object -Last 3 | ForEach-Object { Write-Host "ledger: $_" } } catch { }
             }
         }

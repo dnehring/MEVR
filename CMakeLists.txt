@@ -2341,6 +2341,8 @@ if (MEVR_BUILD_TESTS)
         add_test(NAME mevr-scene-sweep COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneSweepTests.py)
         # The scene tools' durable home (tools/scene_data.py, 2026-12-11): paths, the runner's history kept, the rebuild's order.
         add_test(NAME mevr-scene-data COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneDataTests.py)
+        # The judge before and after a change over the recorded plays (tools/scene-rejudge.py, 2026-12-12): its self-test.
+        add_test(NAME mevr-scene-rejudge COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/scene-rejudge.py self-test)
         add_test(NAME mevr-session-ledger COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SessionLedgerTests.py)
         # The scoreboard by distinct scene (tools/scene-scoreboard.py): playable, clean, the light's markers.
         add_test(NAME mevr-scene-scoreboard COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneScoreboardTests.py)

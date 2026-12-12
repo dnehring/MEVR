@@ -65,8 +65,8 @@ Each stop is `{id, game, key, kind, holds, source, title, check, how, lastOutcom
   `John02_<slot>` that `tools/conversation-sweep.py saves` wrote, played by `conversation-from-save.ps1 -All -Only <slot>`.
 
 Sources and choice:
-- ME2/ME3: `scratch/scene-reach/<game>/routes.jsonl` (this checkout's, else the main checkout's; `--reach-dir` names
-  another) with the last line per key of `results.jsonl`. Scored: started in the world 0, started on the screen 1, never
+- ME2/ME3: `scratch/scene-reach/<game>/routes.jsonl` until 2026-12-11, since then the scene tools' durable home
+  `%LOCALAPPDATA%/MEVR/scene-data/<game>/reach/routes.jsonl` (tools/scene_data.py; `--reach-dir` names another) with the last line per key of `results.jsonl`. Scored: started in the world 0, started on the screen 1, never
   played 2, anything else 3; `--only-started` keeps 0 and 1. One route per kind, then one per hold class not yet covered
   (`--per-kind N` for more), then from `tools/conversation-audit-set-<game>.json` one stop for each kind the routes didn't
   give (an audit stop's start is the set's `start`, its place the set's `before` and `faceYaw`).

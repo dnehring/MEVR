@@ -144,17 +144,23 @@ with tempfile.TemporaryDirectory() as inbox:
 import shutil  # noqa: E402
 import tempfile  # noqa: E402
 fake_main = tempfile.mkdtemp(prefix='mevr-hook-ledger-')
+kept_env = os.environ.get('MEVR_SESSION_LEDGER')
+os.environ['MEVR_SESSION_LEDGER'] = os.path.join(fake_main, 'session-ledger')   # (the ledger's durable home, not scratch/)
 try:
     expect('no ledger note without current.txt', guard.ledger_note(fake_main), '')
-    os.makedirs(os.path.join(fake_main, 'scratch', 'session-ledger'))
+    os.makedirs(os.path.join(fake_main, 'session-ledger'))
     os.makedirs(os.path.join(fake_main, 'tools'))
     shutil.copy(os.path.join(REPO, 'tools', 'session-ledger.py'), os.path.join(fake_main, 'tools'))
-    with open(os.path.join(fake_main, 'scratch', 'session-ledger', 'current.txt'), 'w') as f:
+    with open(os.path.join(fake_main, 'session-ledger', 'current.txt'), 'w') as f:
         f.write('night-test\n')
     note = guard.ledger_note(fake_main)
     expect('ledger note says a ledger is open', 'A session ledger is open' in note, True)
     expect('ledger note carries the rules', 'The rules' in note, True)
 finally:
+    if kept_env is None:
+        os.environ.pop('MEVR_SESSION_LEDGER', None)
+    else:
+        os.environ['MEVR_SESSION_LEDGER'] = kept_env
     shutil.rmtree(fake_main, ignore_errors=True)
 
 # Every row compiles and has the fields it needs.
