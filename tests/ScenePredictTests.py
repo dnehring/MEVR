@@ -10,6 +10,7 @@ import io
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -313,11 +314,65 @@ def test_canary_windows():
     check('| framed | 2 | 3 | 3 (100%) | 1 (1) / 1 (1) / 1 (1) |' in table, f'the kind row:\n{table}')
 
 
+def test_spatial(exe):
+    judge = runpy.run_path(os.path.join(HERE, '..', 'tools', 'scene-judge.py'))
+    spatial = judge['spatial']
+
+    def probe(angle=0, error=95, walks=True, gap=0, people=(), cues=(), sequence=(), **overrides):
+        b = dict(start=0, actor=1, peer=0, role='speaker',
+                 samples=[[s, 2, 0, 0, error, 0, False, None] for s in (0, 2, 4, 6)])
+        f = dict(at=[200, 0, 0], eyes=[0, 0, 80], yaw=180-angle, headAbove=75, walks=walks, fixed=False,
+                 owner=False, elsewhere=False, composed=False, moving=False, scale=100, gap=gap, bodyTarget=bool(gap),
+                 playerYaw=0, settled=True, cut=1, playerDirected=True,
+                 others=people, identities=list(range(len(people))))
+        f.update(overrides)
+        frames = [dict(f, seconds=s) for s in (0, 2, 4, 6)]
+        for frame, change in zip(frames, sequence):
+            frame.update(change)
+        spatial.predict(exe, [frames])
+        args = (b, dict(match='entry', cues=cues), judge['decide'](b), frames)
+        row = spatial.rank(*args)
+        before = json.dumps(frames)
+        control = spatial.displaced_target_control(*args, row)
+        check(before == json.dumps(frames), 'control preserves original evidence')
+        row['control'] = control
+        return row
+
+    check(probe(error=10)['decision'] == 'preserve', 'clear exchange remains intact')
+    check(probe(error=10)['control']['decision'] == 'eye_target', 'control detects injected displacement')
+    check(probe(gap=.6)['decision'] == 'eye_target', 'displaced body target first')
+    check(probe(angle=120)['decision'] == 'head', 'neck reaches within 35 degrees without a body turn')
+    check(probe(angle=121)['decision'] == 'body', 'body only beyond head reach')
+    check('speaker_behind' in probe(playerYaw=150)['defects'], 'directed speaker behind player')
+    check('speaker_behind' not in probe(playerYaw=150, playerDirected=False)['defects'], 'third party behind player')
+    for key, values in [('playerDirected', [True, False, True, False]), ('cut', [1, 2, 3, 4])]:
+        interrupted = probe(playerYaw=150, sequence=[{key: v} for v in values])
+        check('speaker_behind' not in interrupted['defects'], 'behind requires continuity across samples')
+    check(probe(angle=60, walks=False)['decision'] == 'head', 'held head within glance')
+    held = probe(angle=150, walks=False)
+    check(held['attentionExempt'] and held['decision'] == 'preserve' and 'face' not in held['defects'],
+          'held pose outside glance does not owe a turn or look')
+    for lock in (dict(elsewhere=True), dict(composed=True), dict(cues=['authored_facing']),
+                 dict(cues=['paired_animation']), dict(moving=True), dict(headAbove=None), dict(at=[401, 0, 0]),
+                 dict(settled=False), dict(people=[[None, 0, 0]])):
+        check(probe(angle=150, **lock)['decision'] == 'preserve', f'no turn under constraint {lock}')
+    crowded = probe(error=10, people=[[100, 0, 0]])
+    check(crowded['provisional'] and crowded['decision'] == 'preserve' and 'occlusion' in crowded['residual'],
+          'projected sidestep awaits floor, nav and stereo validation')
+    for lock in (dict(owner=True), dict(composed=True), dict(walks=False), dict(cues=['placement_key'])):
+        check(not probe(error=10, people=[[100, 0, 0]], **lock)['provisional'], f'no reposition {lock}')
+    check(spatial.swept_distance([0, 0], [200, 0], [100, -200], [100, 200]) == 0,
+          'two crossing paths with clear endpoints')
+    check(spatial.swept_distance([0, 0], [200, 0], [10, 90], [140, 90]) == 90,
+          'a safe parallel path')
+
+
 def main():
     if len(sys.argv) < 2 or not os.path.exists(sys.argv[1]):
         print('usage: ScenePredictTests.py <mevr-scene-predict.exe>')
         return 2
     test_predictor(sys.argv[1])
+    test_spatial(sys.argv[1])
     distant = scene('distant', [0, 0, 0], owner={'id': 0, 'at': [450, 0, 0], 'yaw': 0})
     forecast = predict(sys.argv[1], [distant])['distant']
     check(not forecast['looks'][0]['turns'] and 'face-off-you' in rules(forecast), 'outside the live turn radius')

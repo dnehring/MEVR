@@ -377,9 +377,88 @@ json::Value Predict(json::Value const& in) {
     return out;
 }
 
+// Recorded beats are an offline probe. Use the same mobility, neck, turn and
+// ring geometry as the adapters. Static geometry cannot certify a live path.
+json::Value SpatialFacts(json::Value const& input) {
+    auto out = json::Value::Object();
+    out["known"] = false;
+    auto const validPoint = [](json::Value const& v) {
+        if (!v.IsArray() || v.Items().size() != 3) return false;
+        for (auto const& n : v.Items())
+            if (n.GetKind() != json::Value::Kind::Number || !std::isfinite(n.AsNumber())) return false;
+        return true;
+    };
+    if (!validPoint(input.Get("eyes")) || !validPoint(input.Get("at")) || !input.Get("others").IsArray())
+        return out;
+    for (auto const& p : input.Get("others").Items())
+        if (!validPoint(p)) return out;
+    auto const eyes = Point(input.Get("eyes"));
+    auto const at = Point(input.Get("at"));
+    if (!eyes || !at || input.Get("yaw").GetKind() != json::Value::Kind::Number ||
+        input.Get("headAbove").GetKind() != json::Value::Kind::Number ||
+        input.Get("walks").GetKind() != json::Value::Kind::Bool) return out;
+    auto const mobility = cw::MobilityOf(input.Number("headAbove"), input.Bool("fixed"), input.Bool("walks"));
+    double const range = Flat(*eyes, *at);
+    double const yaw = std::atan2(eyes->y - at->y, eyes->x - at->x) * 180.0 / 3.14159265358979323846;
+    double const delta = std::remainder(yaw - input.Number("yaw"), 360.0);
+    double const angle = std::abs(delta);
+    auto const attention = cw::PlanAttention(mobility, false, input.Bool("elsewhere"), angle, range,
+                                             !input.Bool("composed") && cw::InRefaceRange(range));
+    cw::FaceLimits const limits;
+    out["known"] = true;
+    out["mobility"] = cw::Name(mobility);
+    out["owed"] = attention.owed;
+    out["turnAllowed"] = attention.canTurn && angle > limits.comfortDeg;
+    out["turnDeg"] = std::copysign(angle - cw::SettledBodyOffDeg(angle, attention.canTurn), delta);
+    out["headResidual"] = cw::ExpectedFaceOffDeg(angle, false);
+    out["turnResidual"] = cw::ExpectedFaceOffDeg(angle, attention.canTurn);
+    if (input.Get("playerYaw").GetKind() == json::Value::Kind::Number)
+        out["behind"] = cw::SpeakerBehind(*eyes, input.Number("playerYaw"), *at);
+    std::vector<cw::Vec3> others;
+    for (auto const& v : input.Get("others").Items()) {
+        if (auto p = Point(v)) others.push_back(*p);
+    }
+    std::vector<cw::Vec3> points{*eyes, *at};
+    points.insert(points.end(), others.begin(), others.end());
+    bool const blocked = cw::LineOfSightBlocked(points, 0, 1, kClearUnits);
+    out["blocked"] = blocked;
+    out["near"] = range < kTooCloseUnits;
+    auto sites = json::Value::Array();
+    if ((blocked || range < kTooCloseUnits) && cw::JoinsCircle(mobility) && !input.Bool("composed") &&
+        !input.Bool("owner", true) && attention.owed) {
+        cw::WaySettings const way;
+        auto const candidates = cw::AsideCandidates(*eyes, *at, *at, {}, others, way);
+        for (auto const& p : candidates) {
+            points[1] = p;
+            if (cw::LineOfSightBlocked(points, 0, 1, kClearUnits)) continue;
+            // Do not clear this speaker by screening another person.
+            bool hides = false;
+            for (auto const& q : others) {
+                if (cw::LineOfSightBlocked({*eyes, q, p}, 0, 1, kClearUnits)) {
+                    hides = true;
+                    break;
+                }
+            }
+            if (!hides) sites.Push(Array(p));
+        }
+    }
+    out["sites"] = std::move(sites);
+    return out;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--spatial") {
+        std::string line;
+        while (std::getline(std::cin, line)) {
+            std::string error;
+            auto const input = json::Parse(line, &error);
+            if (!input || !input->IsObject()) return 2;
+            std::cout << json::Write(SpatialFacts(*input), 0) << '\n';
+        }
+        return std::cin.eof() ? 0 : 2;
+    }
     // Batch input from scene-attention.py. The live decision and the independent Python judge must agree.
     if (argc == 2 && std::string_view(argv[1]) == "--attention") {
         double head, angle, distance;

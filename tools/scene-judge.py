@@ -18,6 +18,7 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scene_audit as audit
 import scene_director as director
+import scene_spatial as spatial
 
 # Standard USD / million tokens. Reserve at the more expensive cache-write rate.
 PRICES = {'gpt-6-luna': (0.10, 0.50), 'gpt-6.1-terra': (1, 5)}
@@ -62,7 +63,7 @@ def sample(st, person, cast, start):
             round(min(near), 2) if near else None]
 
 
-def extract(records, entries=None):
+def extract(records, entries=None, geometry=None):
     cast, ids, beats = {}, {}, []
     for st in records:
         for p in st['people']:
@@ -73,7 +74,8 @@ def extract(records, entries=None):
                     cast[alias] = actor if cast.get(alias, actor) == actor else -1
     unreliable = {token for token in ids if audit.face_axis_unknown(token, records)}
     previous, last = None, 0
-    for st in records:
+    settled = audit.settled_flags(records) if geometry is not None else None
+    for index, st in enumerate(records):
         speaker = [p for p in st['people'] if p.get('role') == 'speaker']
         listener = [p for p in st['people'] if p.get('role') == 'listener']
         if len(speaker) != 1 or len(listener) != 1 or not st['player'].get('eyes') or st['player'].get('yaw') is None:
@@ -93,7 +95,11 @@ def extract(records, entries=None):
             beats.append(dict(actor=actor, peer=peer, role=a['role'], start=round(t, 2), samples=[]))
             if entries is not None:
                 entries.append(st.get('entry'))
+            if geometry is not None:
+                geometry.append([])
         beats[-1]['samples'].append(sample(st, a, cast, beats[-1]['start']))
+        if geometry is not None:
+            geometry[-1].append(spatial.observation(st, a, settled[index]))
         previous, last = key, t
     return beats
 
@@ -354,7 +360,26 @@ def inventory(folder, since, out=None):
     return result
 
 
-def routing_sweep(plays, poses, scans, qa_percent):
+def rank_candidates(exe, beats, plan, geometry, controls=False):
+    spatial.predict(exe, geometry)
+    results = []
+    for beat, intent, frames in zip(beats, plan, geometry, strict=True):
+        decision = decide(beat)
+        row = spatial.rank(beat, intent, decision, frames)
+        if controls:
+            row['control'] = spatial.displaced_target_control(beat, intent, decision, frames, row)
+        if row['attentionExempt'] and intent['route'] in ('consult', 'local_finding'):
+            intent['preSpatialRoute'] = intent['route']
+            intent['route'] = 'preserve'
+        if intent['route'] == 'consult' and any(reason in row['constraints'] for reason in
+                ('authored_formation', 'active_walk', 'authored_action', 'insufficient_geometry_or_dwell')):
+            intent['preSpatialRoute'] = intent['route']
+            intent['route'] = 'local_review'
+        results.append(row)
+    return results
+
+
+def routing_sweep(plays, poses, scans, qa_percent, predictor=None, controls=False):
     """Offline only. Keep plays separate even when they share the same conversation."""
     by_scene, rows = {}, []
     for play in plays:
@@ -362,9 +387,12 @@ def routing_sweep(plays, poses, scans, qa_percent):
         if name not in by_scene:
             by_scene[name] = director.authored(name, poses, scans)
         entries = []
-        beats = extract(play, entries)
+        geometry = [] if predictor else None
+        beats = extract(play, entries, geometry)
         plan = plan_routes(beats, entries, by_scene[name], qa_percent)
         rows.append(dict(source=play[0]['_file'], plan=plan))
+        if predictor:
+            rows[-1]['spatial'] = rank_candidates(predictor, beats, plan, geometry, controls)
     return dict(plays=len(rows), routes=Counter(p['route'] for row in rows for p in row['plan']),
                 matches=Counter(p['match'] for row in rows for p in row['plan']), records=rows)
 
@@ -372,6 +400,8 @@ def routing_sweep(plays, poses, scans, qa_percent):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--scene', help='Local filename fragment. Omit for blinded controls.')
+    parser.add_argument('--spatial', type=Path, metavar='PREDICTOR', help='Rank offline candidates with mevr-scene-predict')
+    parser.add_argument('--spatial-controls', action='store_true', help='Offline sweep only, inject a displaced gaze target')
     parser.add_argument('--sweep-since', help='Offline routing over matching plays since YYYY-MM-DD')
     parser.add_argument('--poses', type=Path, action='append', default=[], help='Private pose census JSONL')
     parser.add_argument('--scans', type=Path, action='append', default=[], help='Plain scan file or directory')
@@ -387,6 +417,10 @@ def main():
     parser.add_argument('--cascade', action='store_true', help='Only consult Luna for selected beats')
     parser.add_argument('--budget-usd', type=float, default=0)
     args = parser.parse_args()
+    if args.spatial and not (args.scene and args.poses):
+        parser.error('--spatial needs a recorded scene and --poses')
+    if args.spatial_controls and not (args.spatial and args.sweep_since):
+        parser.error('--spatial-controls requires --spatial and --sweep-since')
     if (args.poses or args.scans or args.qa_percent or args.cascade or args.sweep_since) and not args.scene:
         parser.error('Selective review and director tracks require a recorded scene')
     if args.sweep_since and (args.cascade or args.model):
@@ -420,15 +454,23 @@ def main():
         if not plays or not -len(plays) <= args.play < len(plays):
             parser.error('No matching play')
         if args.sweep_since:
-            summary = routing_sweep(plays, args.poses, args.scans, args.qa_percent)
+            summary = routing_sweep(plays, args.poses, args.scans, args.qa_percent, args.spatial, args.spatial_controls)
             args.out.mkdir(parents=True, exist_ok=True)
             print('plays', summary['plays'], 'routes', dict(summary['routes']), 'matches', dict(summary['matches']))
+            if args.spatial:
+                rows = [r for play in summary['records'] for r in play['spatial']]
+                summary['outcomes'] = Counter(r['status'] for r in rows)
+                print('spatial', dict(summary['outcomes']))
+                if args.spatial_controls:
+                    summary['injected'] = Counter(r['control']['decision'] for r in rows if r['control'])
+                    print('injected', dict(summary['injected']))
             print(save_snapshot(args.out, summary, 'routes'))
             return
         play = plays[args.play]
         source = play[0]['_file']
         entries = []
-        beats, expected = extract(play, entries), None
+        geometry = [] if args.spatial else None
+        beats, expected = extract(play, entries, geometry), None
         print(source, len(play), 'records,', len(beats), 'beats')
         if not beats:
             print('Insufficient evidence. No model calls.')
@@ -447,6 +489,11 @@ def main():
             print('Warning: no unambiguous authored tracks matched this conversation.')
         plan = plan_routes(beats, entries, lines, args.qa_percent)
         report['director'] = dict(plan=plan, lines=lines)
+        if args.spatial:
+            report['spatial'] = rank_candidates(args.spatial, beats, plan, geometry)
+            print('candidates', dict(Counter(r['decision'] for r in report['spatial'])))
+            print(save_snapshot(args.out, dict(source=source, decisions=decisions.name,
+                                                spatial=report['spatial']), 'spatial'))
         print('routes', dict(Counter(r['route'] for r in plan)))
         print('director', save_snapshot(args.out, dict(source=source, decisions=decisions.name,
                                                        plan=plan, lines=lines), 'director'))

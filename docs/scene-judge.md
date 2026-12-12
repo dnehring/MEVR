@@ -231,3 +231,40 @@ used 450 input and 81 output tokens, about $0.000097 at the pilot estimate.
 Zero-budget replay hit the cache. Deliberately changing one beat in the
 synthetic test required only one new request. Next compare selected and
 skipped cases with independent labels before expanding the routing policy.
+
+## Offline spatial alternatives
+
+Build the mevr-scene-predict target. Use a private output directory and the
+same pose export and scan folder as the director join.
+
+```powershell
+python -I tools/scene-judge.py --scene $scene --poses $poses --scans $scans --out $out --spatial build-trilogy/Release/mevr-scene-predict.exe --sweep-since 2026-11-28 --spatial-controls
+```
+
+Sweeps never call a model. Omit both sweep flags for one play. In that mode
+the spatial report is a separate local file. Only the existing explicit
+model options enable model review. Use --cascade for selective review.
+The original route survives as preSpatialRoute when a native attention
+exemption or a local constraint removes a consultation or finding.
+Coordinates, cast identities and candidate sites stay local.
+
+The predictor reads one frame per line in --spatial mode. It uses the
+shared mobility, attention, neck, bearing and sidestep functions. Python
+groups samples within a beat and ranks eligible alternatives by remaining
+issues, then intervention cost. Ties prefer preservation, eye target, head,
+body and finally translation. Cinema remains under the presence policy.
+Scores describe a forecast over recorded time. They cannot drive a live
+actor because later samples are unavailable at the start of a line.
+
+Read constraints and each choice's veto before interpreting preserve.
+A held person may glance within reach. An actor facing someone else,
+a kept formation, a transition or an unconfirmed track can prevent changes.
+The offline estimates allow a second of dwell before turning at 60 degrees/s
+and optimistic travel at 1.4 m/s. A provisional site survived planar
+clearance, sightline and swept path tests only. Every site still requires
+live floor, wall, navigation, animation and both-eye checks.
+
+The optional control copies aligned, entry-matched beats with no recorded
+defect and injects a body target displaced 60 cm from the eyes. It leaves
+the recorded pose and timing intact. Counts include short and protected
+examples. Use these to exercise vetoes, never as human quality labels.

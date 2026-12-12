@@ -153,3 +153,38 @@ consecutive qualifying samples. The forecast uses a static bearing toward the ow
 and cannot observe that timing. Retain the disagreement. Compare timed target and
 bearing together on another scene before changing any rule. The newly predicted risks
 are offline leads. No new runtime or comfort acceptance follows from this comparison.
+
+### Spatial replay across the trilogy, 2026-12-12
+
+The [offline spatial comparison](scene-judge.md#offline-spatial-alternatives)
+now covers 282 historical plays and 2,426 measurable beats. Miranda, Wilson,
+tower contact and elevator use November 28 onward. Tali, Normandy captain,
+Citadel first visit and Avina use November 12 onward. Includes repeated
+builds, possible canaries and six Tali plays without measurable beats.
+CitHub pose scans lacked nine named animations in LE2 and one in LE3.
+
+| Outcome on recorded beats | Count |
+|---|---:|
+| Protected | 1,084 |
+| Insufficient evidence | 878 |
+| Unresolved | 229 |
+| No detected defect | 228 |
+| Verify a route in game | 7 |
+
+All retained the recorded action. Overlapping warnings included 197 planar
+occlusion risks, 29 sustained speakers behind the player, six close contacts
+and six face offsets. Six additional Avina offsets fell outside the held
+glance range and owed no look. The timed bearing comparison and the existing
+audit agreed by play on 13 positives and 269 negatives. They share inputs
+and rules. Neither flagged the elevator. The static disagreement remains.
+
+Of 471 synthetic displacements, 218 selected an eye correction and 253
+retained the scene. The sweep proposed 22 consultations and made zero calls.
+The prior 1,276 static predictions remained byte-identical. The native and
+Python attention checks agreed across 43,432 probes.
+
+Next inspect the seven historical Tali sidestep proposals against newer
+kept formations and actual stereo sightlines. Verify a blocked case and
+a protected counterpart before enabling any translation. Seek independent
+labels for misses among skipped beats and for the six remaining face flags.
+Keep the ME3 elevator through hearing runtime milestone open.
