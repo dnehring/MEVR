@@ -48,6 +48,8 @@ if ($Tarball) {
     # answer and held the 0.5.4 release run (Invoke-WebRequest waits forever by default).
     $uris = @("https://openal-soft.org/openal-releases/$name",
               "https://github.com/dnehring/MEVR/releases/download/openal-soft-$Version/$name")
+    # On a GitHub runner our copy first: openal-soft.org never answered one (the 0.5.4 run here, and a fork's run).
+    if ($env:GITHUB_ACTIONS -eq 'true') { [array]::Reverse($uris) }
     $got = $false
     foreach ($uri in $uris) {
         foreach ($try in 1..2) {
