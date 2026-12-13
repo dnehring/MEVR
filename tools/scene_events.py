@@ -43,7 +43,7 @@ def run(start, events, samples):
             if target is None:
                 raise ValueError('Retry without a request')
             state = 'retrying'
-        elif kind in ('stalled','arrived','refused'):
+        elif kind in ('stalled','arrived','refused','obstructed'):
             if target is None:
                 raise ValueError('Outcome without a request')
             state, target = kind, None
@@ -92,26 +92,54 @@ def changes(cinema, sample, actors):
     return sorted(marks,key=lambda m:m['ms'])
 
 
-def scenario(exe, cast, marks, blocked):
+def scenario(exe, cast, marks, blocked, region=None, walks=None):
     """Two visibility extremes, never a choice based on the observed outcome."""
     pin = cast['player']['at']
     ticks, decisions = [], []
+    people = {k:dict(x=v['at'][0],y=v['at'][1],free=False,yaw=0,squad=v['squad']) for k,v in cast.items()}
+    def replay():
+        return native(exe,[dict(stageOnce=True,cast=people,ticks=ticks)])[0]
+    placed = {}
+    def position(who, ms):
+        if who in placed:
+            return placed[who]
+        return run(cast[who]['at'],walks.get(who,[]),[ms])[0][0]
     for mark in marks:
         t, tag, at = mark['ms'], mark['actor'], mark['at']
+        evidence = {}
         if tag=='player':
             facts = dict(distanceCm=math.dist(pin[:2],at[:2]), riseCm=at[2]-pin[2], floor=True,
                          sight=not blocked, guarded=False, people=0, local=False, recentBlack=False)
+            if region:
+                hit = region.trace(pin,at,64)
+                floor = region.trace([*at[:2],at[2]+60],[*at[:2],at[2]-150])
+                edges = region.crossings(pin,at)
+                others = [position(k,t) for k in cast if k!='player']
+                near = sum(math.dist(p[:2],at[:2])<=1000 and abs(p[2]-at[2])<=300 for p in others)
+                facts.update(sight=hit is None, floor=floor is not None, people=min(24,near),
+                             guarded=any(edge['touch'] for edge in edges))
+                evidence = dict(origin=pin,hit=hit,floorHit=floor,crossings=edges,facts=facts)
             decision = native(exe,[dict(placement=facts)])[0]['current']
             if decision=='cut':
                 pin = at
-            decisions.append(dict(mark,decision=decision))
+            decisions.append(dict(mark,decision=decision,**evidence))
         else:
             if not ticks or ticks[-1]['t'] != t/1000:
                 ticks.append(dict(t=t/1000,x=pin[0],y=pin[1],marks=[]))
+            if region:
+                origin = position(tag,t)
+                hit = region.trace(origin,at,50)
+                blocked = hit is not None
+                evidence = dict(origin=origin,hit=hit,fromRest=region.trace(cast[tag]['at'],at,50))
             ticks[-1]['marks'].append(dict(actor=tag,x=at[0],y=at[1],blocked=blocked))
-    if ticks:
-        people = {k:dict(x=v['at'][0],y=v['at'][1],free=False,yaw=0,squad=v['squad']) for k,v in cast.items()}
-        rows = native(exe,[dict(stageOnce=True,cast=people,ticks=ticks)])[0]
+            if region:
+                # Accepted earlier placements change the next ray origin.
+                decision = replay()[-1][tag]['restage']
+                if decision=='a real move':
+                    placed[tag] = at
+                decisions.append(dict(mark,decision=decision,**evidence))
+    if ticks and not region:
+        rows = replay()
         by_time = {round(t['t']*1000):row for t,row in zip(ticks,rows,strict=True)}
         for mark in marks:
             if mark['actor']!='player':
@@ -119,7 +147,7 @@ def scenario(exe, cast, marks, blocked):
     return sorted(decisions,key=lambda m:m['ms'])
 
 
-def forecast(exe, cinema, foot, graph):
+def forecast(exe, cinema, foot, graph, region=None):
     # This function cannot access world samples or AI messages.
     spans = windows(cinema)
     if not spans or (len(spans)==1 and spans[0][-1]['ms']<FROZEN['placementMs']):
@@ -129,6 +157,9 @@ def forecast(exe, cinema, foot, graph):
     sample = max(f['ms'] for f in first if f['ms']<=time)
     data,tags,missing = formation.request(cinema,foot,graph,sample)
     data['startPlace'] = 'foot'  # Keep the walk-in boundary separate from the stationary pawn.
+    if region:
+        opening_rays = region.sight(data['start'],data['mark'])
+        data['sightToMark'] = not all(opening_rays)
     plan = formation.predict(exe,data)
     cast = {'player':dict(at=plan['place'],squad=False)}
     walks = {}
@@ -137,11 +168,22 @@ def forecast(exe, cinema, foot, graph):
         if 'restore' in spot or spot.get('owner'):
             cast[tag] = dict(at=spot.get('from',spot['at']),squad=bool(spot.get('squad')))
             if spot['walk'] and 'restore' in spot:
-                walks[tag] = [dict(ms=time+1000*spot['delayS'],kind='walk goal',at=spot['at'])]
+                issued = time+1000*spot['delayS']
+                walks[tag] = [dict(ms=issued,kind='walk goal',at=spot['at'])]
+                if region:
+                    start = cast[tag]['at']
+                    goal = [*spot['at'][:2],start[2]]
+                    hit = region.sweep(start,goal)
+                    if hit and hit['cm'] < math.dist(start,goal)-FROZEN['stopCm']:
+                        walks[tag].append(dict(ms=issued+1000*hit['cm']/FROZEN['speedCmS'],
+                                               kind='obstructed',hit=hit))
     marks = changes(cinema,sample,cast)
+    branches = (dict(geometry=scenario(exe,cast,marks,None,region,walks), environment=region.info,
+                     openingRays=opening_rays, start=data['start']) if region else
+                dict(clear=scenario(exe,cast,marks,False),blocked=scenario(exe,cast,marks,True)))
     return dict(sampleMs=sample, placementMs=time, opening=plan['opening'], mark=data['mark'],
                 cast=cast, unbound=missing, walks=walks, marks=marks,
-                clear=scenario(exe,cast,marks,False), blocked=scenario(exe,cast,marks,True),
+                **branches,
                 pathModel='straight', speedCmS=FROZEN['speedCmS'],stopCm=FROZEN['stopCm'])
 
 
@@ -197,7 +239,7 @@ def compare(plan,cinema,world,bindings):
     for tag,actor in plan['cast'].items():
         visible = [(ms,c[tag]['at']) for ms,c in frames if tag in c and not c[tag]['hidden']]
         row = scores[tag] = dict(samples=len(visible))
-        for branch in ('clear','blocked'):
+        for branch in (('geometry',) if 'geometry' in plan else ('clear','blocked')):
             moves = [dict(m,kind='place') for m in plan[branch] if m['actor']==tag and
                      m['decision'] in ('a real move','cut')]
             # A staging move cancels any pending opening request.
@@ -217,8 +259,11 @@ def measure(start, events, visible):
                 series=[[t,round(e,2)] for (t,_),e in zip(visible,errors,strict=True)])
 
 
-def review(results):
+def review(results, baselines=()):
     """Render comparison plots with separate legends for predictions and replay."""
+    prior = {r['world']:r for r in baselines}
+    if baselines and (len(prior)!=len(baselines) or set(prior)!={r['world'] for r in results}):
+        raise ValueError('Need one baseline per recording')
     page = ['''<!doctype html><meta charset="utf-8"><title>Director movement validation</title>
 <style>
 body{background:#101b26;color:#dfeaf6;font:16px/1.55 system-ui;max-width:940px;margin:3em auto;padding:0 2em}
@@ -226,23 +271,52 @@ h2{border-top:1px solid #52718e;padding-top:1em;margin-top:2em}h3{margin-bottom:
 svg{width:100%;max-height:140px;background:#172637}summary{cursor:pointer}b{color:#f9bd79}
 </style><h1>Director movement validation</h1>
 <p>Horizontal error over time in cm. Each actor has its own scale. Values below are peak / last.
-The two forecasts assume all later routes are clear or all blocked. Replay uses recorded requests,
+Geometry uses static collision, scripted trigger volumes and straight walks. Clear and Blocked are
+alternative assumptions for later routes when no geometry is supplied. Replay uses recorded requests,
 outcomes and placement events and cannot count as a prediction. Times use each recording's own start.</p>''']
+    if prior:
+        page.append('<p>Baseline is the previous clear-route forecast on identical recording windows. '
+                    'Overlapping lines indicate equal errors.</p>')
     for result in results:
         plan = result['plan']
+        old = prior.get(result['world'])
+        if old and (old['cinema']!=result['cinema'] or old['assumptions']!=result['assumptions'] or
+                    old['actors'].keys()!=result['actors'].keys()):
+            raise ValueError('Incompatible baseline')
         name = result['scene'][0]['conversation'].split('.')[0].removeprefix('BioConversation ')
         page.append(f'<h2>{escape(result["game"])} · {escape(name)} · {escape(result["world"][:8])}</h2>'
-                    f'<p>{escape(plan["opening"])} · start {escape(str(plan["cast"]["player"]["at"]))} · '
+                    f'<p>{escape(plan["opening"])} · start {escape(str(plan.get("start",plan["cast"]["player"]["at"])))} · '
                     f'placement {plan["placementMs"]} ms · {len(plan["marks"])} changes of mark</p>')
+        if 'geometry' in plan:
+            counts = plan['environment']['counts']
+            rays = ['clear' if h is None else f'{h["cm"]} cm' for h in plan['openingRays']]
+            page.append(f'<p>Opening rays · {" / ".join(rays)}<br>{counts["triangles"]:,} triangles · '
+                        f'{counts["triggers"]} volumes · {counts["missing"]} unresolved references · '
+                        f'{counts.get("noReference",0)} components without explicit mesh · '
+                        f'{counts["noHull"]} missing hulls across selected packages</p>')
+            for mark in plan['geometry']:
+                reasons = [edge['name'] for edge in mark.get('crossings',[]) if edge['touch']]
+                if mark['hit']:
+                    reasons.append(mark['hit']['name'])
+                page.append(f'<div>{mark["ms"]/1000:.2f}s · {escape(mark["actor"])} · '
+                            f'{escape(mark["decision"])} · {escape(", ".join(reasons) or "no static blocker")}</div>')
         if result['unmapped'] or plan['unbound']:
             page.append('<b>Missing bindings · '+escape(str(result['unmapped']+plan['unbound']))+'</b>')
         for tag,row in result['actors'].items():
+            if old and old['actors'][tag]['samples']!=row['samples']:
+                raise ValueError('Different baseline sample counts')
             page.append(f'<h3>{escape(tag)} · {row["samples"]} samples</h3>')
             if not row['samples']:
                 continue
-            traces = [('Clear','#69dcd2',row['forecast']['clear']),('Blocked','#efbb6a',row['forecast']['blocked'])]
+            traces = [(k.title(),color,row['forecast'][k]) for k,color in
+                      [('clear','#69dcd2'),('blocked','#efbb6a'),('geometry','#69dcd2')] if k in row['forecast']]
             if 'commandReplay' in row:
                 traces.append(('Replay','#c8a5ff',row['commandReplay']))
+            if old:
+                base = old['actors'][tag]['forecast']['clear']
+                if [t for t,_ in base['series']]!=[t for t,_ in traces[0][2]['series']]:
+                    raise ValueError('Different baseline sample times')
+                traces.insert(0,('Baseline','#efbb6a',base))
             peak = max(r['error']['peakCm'] for _,_,r in traces)
             labels,lines = [],[]
             for label,color,r in traces:
@@ -252,7 +326,8 @@ outcomes and placement events and cannot count as a prediction. Times use each r
                 first,last = series[0][0],series[-1][0]
                 if peak:
                     points = ' '.join(f'{900*(t-first)/max(1,last-first):.1f},{125-120*e/peak:.1f}' for t,e in series)
-                    lines.append(f'<polyline points="{points}" fill="none" stroke="{color}" stroke-width="2.5"/>')
+                    dash = 'stroke-dasharray="5 5"' if label=='Replay' else ''
+                    lines.append(f'<polyline points="{points}" fill="none" stroke="{color}" stroke-width="2.5" {dash}/>')
             page.append(' &nbsp; '.join(labels))
             if peak:
                 page.append('<svg viewBox="0 0 900 130">'+''.join(lines)+'</svg>'
@@ -268,12 +343,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     if sys.argv[1:2] == ['review']:
         parser.add_argument('reports',nargs='+',type=Path)
+        parser.add_argument('--baseline',nargs='+',type=Path,default=[])
         parser.add_argument('--html',required=True,type=Path)
         args = parser.parse_args(sys.argv[2:])
         reports = [json.loads(path.read_bytes()) for path in args.reports]
         if len({r['world'] for r in reports})!=len(reports):
             parser.error('Repeated world recording')
-        html = review(reports)
+        html = review(reports,[json.loads(path.read_bytes()) for path in args.baseline])
         with args.html.open('x',encoding='utf8') as out:
             out.write(html)
         return
@@ -281,6 +357,7 @@ def main():
         parser.add_argument('--'+key,type=Path,required=True)
     parser.add_argument('--exe',type=Path,default=Path('build-trilogy/Release/mevr-scene-predict.exe'))
     parser.add_argument('--bind',nargs=2,action='append',default=[],metavar=('CLASS_OR_NAME','TAG'))
+    parser.add_argument('--geometry',type=Path,help='private collision region for this take')
     args = parser.parse_args()
     if len(dict(args.bind))!=len(args.bind):
         parser.error('Repeated class binding')
@@ -289,7 +366,11 @@ def main():
     name = cinema['scenes'][0]['conversation'].removeprefix('BioConversation ').casefold()
     graph = formation.one((g for g in formation.scene_director.records(args.poses,['conversation'])
                            if g['name'].casefold()==name and g['game']==cinema['game']), 'conversation')
-    plan = forecast(args.exe,cinema,world['observation']['foot'],graph)
+    region = None
+    if args.geometry:
+        from scene_geometry import Region
+        region = Region(args.geometry,cinema['game'])
+    plan = forecast(args.exe,cinema,world['observation']['foot'],graph,region)
     result = compare(plan,cinema,world,dict(args.bind))
     with args.out.open('x',encoding='utf8') as out:
         json.dump(result,out,allow_nan=False,indent=2)

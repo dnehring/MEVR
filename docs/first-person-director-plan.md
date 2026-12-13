@@ -624,3 +624,45 @@ Private reports under `scratch/director-transfer-01` include `Events.html`
 Next verify offline sight and guarded-edge facts independently of outcomes,
 then test command eligibility and progress on an unseen moving group.
 Pose, gaze, natural approaches to Samara and trilogy-wide parity remain open.
+
+## Static geometry check, 2026-12-12
+
+Replayed eight prior LE2 takes with the same cinema and world digests,
+actor sets and score times. This is a regression set. Samara and Veetor
+motivated the model. No new live plays, fitted constants, scene-name
+branches or player changes. See [the geometry workflow](director-simulator.md#use-offline-geometry).
+
+| Held XY peak error | Earlier clear forecast | Static geometry |
+| --- | ---: | ---: |
+| Samara, player | 1,541 cm | 0 cm |
+| Veetor's door, player | 1,258 cm | 0 cm |
+| Veetor's door, Jacob | 750 cm | 114 cm |
+| Veetor's door, Miranda | 675 cm | 168 cm |
+
+Shepard matched to recorded precision across 1,331 scored samples. Other
+actor peaks outside these two takes were unchanged. The oblique approach
+still misses Jacob by 127 cm. Tali still has two spurious walks. One
+direct ray alone falsely predicted a cut there. The higher sightlines
+in the runtime's existing rule were both clear.
+
+Samara's opening cut follows from three obstructed rays. The predicted
+first hit at 55 cm disagrees with the game's 462 cm and the collection
+identifier differs. The static scan includes multiple hits. Retain the
+first result. Check level visibility and collision filtering before
+treating the mesh identity as verified.
+
+At Veetor's door, the simulator drops Miranda's stage move, finds floor
+and sight but a scripted trigger crossing for Shepard, then finds the
+wall for Jacob. Both the trigger and wall identifiers match the log.
+Without the body sweep Jacob passes through the wall before the later
+request and the model drops his move. With the sweep he finishes on the
+correct side and reaches the later mark. Miranda's later step-aside
+and the original AI timing remain unresolved.
+
+LE1 NOR10 and LE3 Cat002 package checks extracted 640 and 3,514
+mesh instances respectively. Short normal rays through sampled triangle
+centres intersected in 10/10 and 11/11 checks. These check the data path
+only. Next validate against fresh moving groups, actual loaded level
+sets and paired evidence in the other games, and test which proposed
+walks should be issued before tuning speed. The private comparison is
+`scratch/director-transfer-01/Geometry.html`.

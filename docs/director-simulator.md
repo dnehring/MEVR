@@ -160,6 +160,55 @@ separate. Unmodeled actors, changes of visibility, clock drift, unmatched
 AI outcomes and missing geometry limit interpretation. XY agreement alone
 cannot establish correct animation, facing or headset comfort.
 
+## Use offline geometry
+
+Use the existing read-only [conversation scanner](../tools/conversation-scan/README.md)
+and Python with NumPy. Set `$cooked` to the game's CookedPCConsole,
+`$scanner` to the private scanner build, `$poses` to the pose census and
+`$worldLog` to the archived log. Work with fresh private output paths.
+This example uses the Normandy pair exported under scratch.
+
+```powershell
+python -I tools/scene_geometry.py --cinema scratch/cinema.json --world scratch/world.json --cooked $cooked --packages "Bio[APD]_Nor.pcc" "Bio[APD]_Nor_2*.pcc" --margin-cm 1300 --out scratch/region.json
+& $scanner $cooked scratch/region.jsonl.gz --geometry scratch/region.json --game LE2
+python -I tools/scene_events.py --cinema scratch/cinema.json --world-log $worldLog --poses $poses --geometry scratch/region.jsonl.gz --out scratch/with-geometry.json
+python -I tools/scene_events.py review scratch/with-geometry.json --baseline scratch/take.json --html scratch/geometry.html
+python -I tests/SceneGeometryTests.py
+```
+
+Use the appropriate level family for each case (for example,
+`Bio[APD]_ProFre*.pcc` for Freedom's Progress). Include walk and stage
+name bindings as above when replaying commands. The optional baseline
+is a prior no-geometry event report for the same recordings. The reviewer
+checks digests, frozen inputs, actor sets and scored sample times.
+
+The bounds use the original cast and pre-dialogue roster, never the later
+world positions. The example margin is extraction padding. Enlarge it if
+a query leaves the box. An empty mesh set, wrong game, incomplete scan
+or out-of-bounds trace fails instead of silently assuming clear space.
+Inspect omitted components and hull counts before reading a miss as clear.
+
+* Opening sight uses the sequels' three InSight segments. From pawn and
+  mark heights plus 64 cm, try the direct line, raise the target 80 cm,
+  then also raise the source 60 cm. Any clear segment gives sight.
+* Later player marks use a direct head-height obstruction, a vertical
+  floor probe, predicted nearby cast and trigger edges. The guard samples
+  at most 50 cm apart with a 34 × 34 × 90 cm half-extent. Only volumes
+  linked to an authored touch event without an explicit disable count.
+  Script state, remaining uses and runtime streaming are unknown.
+* Straight walking stops at the earlier of the modeled stop and the
+  first static contact of a square 34 cm half-width section 50 cm above
+  the pawn centre. The subsequent chest ray starts there. A contact is
+  evidence against that straight path, not proof the AI stalls. Native
+  placement and StageOnce still decide which requests to accept.
+
+StaticMeshActor and StaticMeshCollectionActor collision triangles and
+convex trigger volumes are supported across the three games. Dynamic
+doors, other collision primitives, BSP, navigation and loaded sublevel
+state are incomplete or absent. Raw mesh traces approximate engine
+collision filtering. The event adapter currently applies sequel staging
+assumptions. Check LE1 policy and paired recordings before claiming parity.
+
 ## Scope
 
 The first implementation runs selected LE1, LE2 and LE3 dialogue routes

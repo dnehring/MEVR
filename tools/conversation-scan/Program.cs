@@ -18,6 +18,7 @@ internal static class Program
     {
         if (args.Length < 2)
         {
+            Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out.jsonl.gz> --geometry <region.json> --game LE1|LE2|LE3  local static collision and trigger hulls");
             Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out.jsonl> [--game LE1|LE2|LE3 (LE3: --script, --class-dump and --sequence only)] [--lex-dir <Legendary Explorer nightly>] [--only <text>]");
             Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out.jsonl> --wheels [--only <file text>] [--isb <ISACT folder>]  every line as text (Thespian mode, research/70)");
             Console.Error.WriteLine("conversation-scan <ISACT folder> <out folder> --vo-extract <list.tsv>  lines' recordings as WAV (Thespian mode's bench, research/70)");
@@ -113,6 +114,8 @@ internal static class Program
                 || output.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("LE2 and LE3 inspection require a new output file outside the input package directory.");
         }
+        if (args.Contains("--geometry"))
+            return Geometry.Run(args[0], args[1], args.SkipWhile(a => a != "--geometry").Skip(1).First());
         if (args.SkipWhile(a => a != "--pose-probe").Skip(1).FirstOrDefault() is { } probe)
         {
             return PoseCensus.Probe(args[0], args[1], probe);

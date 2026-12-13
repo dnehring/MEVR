@@ -5,6 +5,24 @@ This tool reads installed packages with LegendaryExplorerCore and writes private
 
 LE1 remains the default. Explicit `--game LE2` enables bounded LE2 package inspection, checks each opened package's game identity, and adds LE2 conversation/interrupt information. It requires a **new output file outside the input package directory**, preventing ordinary accidental overwrite of package files or previous evidence. Keep outputs in a private directory without links into the installation. Failure or no results in LE2 scan/class/sequence modes returns a nonzero status; partial output after an error is not a complete catalog.
 
+## Static dialogue geometry
+
+`conversation-scan <CookedPCConsole> <new.jsonl.gz> --geometry <region.json> --game LE1|LE2|LE3`
+reads a manifest with `packages` (explicit PCC filenames in the input
+directory), `min` and `max` (world XYZ in cm). See the
+[director workflow](../../docs/director-simulator.md#use-offline-geometry)
+for region selection. Each selected package must match the game. Include
+the persistent package and sublevels that provide imported meshes. Imports
+require one full-path match across the selected files.
+
+The gzip stream contains region metadata, static mesh collision triangles
+as base64 little-endian XYZ float triples, trigger brush hulls and final
+counts. A missing footer invalidates the scan. The geometry is private
+game data. Keep it under scratch and outside release or test fixtures.
+The counters for absent references, unresolved imports and missing hulls
+cover selected packages before spatial filtering. Some components provide
+no explicit mesh. This scan does not reconstruct inherited references.
+
 ## Start prerequisites
 
 Plain scans expose `noGestures` on starts with that flag set. A
