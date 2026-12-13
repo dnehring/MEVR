@@ -134,7 +134,7 @@ internal static class Geometry
                         if (points.Count==0) continue;
                         meshes++;
                         triangles+=points.Count/3;
-                        Write(new {kind="mesh", file,name,component,
+                        Write(new {kind="mesh", file,name,component,asset=package.GetEntry(id).InstancedFullPath,
                             xyz=Convert.ToBase64String(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(points)))});
                     }
                 }

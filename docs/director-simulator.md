@@ -289,6 +289,30 @@ by the same target in a single entry. The ID alone cannot tell whether
 the game refused a look. Check the accompanying role log. A controller
 may keep reporting an aim during an interruption.
 
+## Check attention to props before scoring eye contact
+
+Rebuild the geometry scan with asset paths. Use matched observer exports
+and the same game's pose census. For example, in PowerShell run
+
+```powershell
+python -I tools/scene_props.py --cinema cinema.json --world world.json --actor $tag --poses $poses --geometry region.gz --ring-degrees 2 --out props.json
+```
+
+The tool joins the actor tag to enabled gesture tracks. The Owner alias
+requires matching actor IDs within each recording. Missing or ambiguous
+lines remain unknown. Check transition keys before interpreting a starting
+pose. A start pose followed by an exit key does not establish continued use.
+
+For each matched head sample the center ray and eight rays on a ring
+each report the nearest static collision within 150 cm by default.
+`direct` counts center hits. `anyProbe` counts samples where any of
+those rays hit that instance. Repeat with narrower angles to check
+sensitivity. The ring samples discrete directions, not a solid cone.
+Collision geometry omits some visible surfaces and moving objects.
+Use the combination of pose, timing and spatial agreement as evidence
+for review. A missed ray, a prop name or a low head pitch alone cannot
+establish attention. Do not infer pupil direction from a head bone.
+
 ## Scope
 
 The first implementation runs selected LE1, LE2 and LE3 dialogue routes

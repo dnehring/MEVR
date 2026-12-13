@@ -765,3 +765,24 @@ the gaze audit based on a paired comparison.
 The [navigation check](scene-goal.md) tests directed connectivity and
 endpoint occupancy separately. The endpoint hypothesis needs a new
 opening in another location before it can guide movement policy.
+
+## 2026-12-12 · Briefing workstation
+
+The owner suggested checking whether Miranda was looking at her computer.
+The pose census shows sustained standing typing on the Owner track in
+entries 13 and 14. Entry 0 starts with the same pose and cues its exit at
+0.095 s. Both recordings identify Miranda as Owner. The static mesh in
+front of her is Computer02. See the private `Workstation.html` alongside
+the [matched gaze reports](director-simulator.md#check-attention-to-props-before-scoring-eye-contact).
+
+| Computer contact over 119 matched samples | Center | Center or 2° ring | Center or 3° ring | Center or 5° ring |
+| --- | ---: | ---: | ---: | ---: |
+| Cinema | 29 | 118 | 119 | 119 |
+| World | 26 | 76 | 102 | 106 |
+
+Treat the downward pose as likely task attention. The prior reduction
+in player alignment error is not a quality verdict. No explicit eye
+target was established. Test preserving a sustained prop action when
+the role code would supply a player look. Release that protection when
+the action ends. Verify the exit timing and another prop interaction
+before changing a runtime default.

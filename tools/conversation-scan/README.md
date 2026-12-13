@@ -15,6 +15,10 @@ for region selection. Each selected package must match the game. Include
 the persistent package and sublevels that provide imported meshes. Imports
 require one full-path match across the selected files.
 
+Each mesh carries the referenced asset path in `asset`. Keep `file` and
+`component` with it to distinguish instances of the same prop. Older
+regions need a fresh scan for `scene_props.py`.
+
 The gzip stream contains region metadata, static mesh collision triangles
 as base64 little-endian XYZ float triples, trigger brush hulls and final
 counts. A missing footer invalidates the scan. The geometry is private

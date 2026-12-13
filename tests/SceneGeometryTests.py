@@ -13,6 +13,7 @@ import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 import scene_events as events
+import scene_props as props
 from scene_geometry import Hull, Region, region_spec
 
 
@@ -38,6 +39,31 @@ def region(game='LE2', records=None):
 
 
 class SpatialTests(unittest.TestCase):
+    def test_prop_probes_count_once_and_separate_a_near_miss(self):
+        records = fixture('LE2')
+        records[1].update(asset='Panel',component=3,file='room')
+        r = region(records=records)
+        actor = dict(worldHead=[0,0,0],faceForward=[2,0,0])
+        key = ('room',3,'Panel')
+        self.assertEqual(props.contacts(r,actor,150,5),(key,{key}))
+        self.assertEqual(props.contacts(r,actor,90,5),(None,set()))
+        actor['worldHead'] = [0,205,0]
+        self.assertEqual(props.contacts(r,actor,150,5),(None,{key}))
+
+    def test_pose_exit_is_separate_from_sustained_action(self):
+        rows = [dict(kind='conversation',name='test',entries=[dict(exportId=i) for i in (1,2)])]
+        for i in (1,2):
+            keys = [] if i==1 else [dict(t=0.1,trans='Exit')]
+            rows.append(dict(kind='line',conversation='test',node=i,
+                             gestures=[dict(actor='Owner',startPose='Work',keys=keys)]))
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)/'test.jsonl'
+            path.write_text('\n'.join(json.dumps(dict(r,game='LE3')) for r in rows))
+            tracks = props.gestures(path,'LE3','test','guest',True)
+            self.assertFalse(tracks[0][0]['changes'])
+            self.assertEqual(tracks[1][0]['changes'][0]['trans'],'Exit')
+            self.assertEqual(props.gestures(path,'LE3','test','guest',False)[0],[])
+
     def test_trilogy(self):
         for game in ('LE1','LE2','LE3'):
             r = region(game)
