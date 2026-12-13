@@ -1,7 +1,7 @@
 # Update Log
 
 ## 2026-12-13
-* Recorded [the OpenAL Soft download that stalled the v0.5.4 release](gotchas/openal-download-stalls-release.md) and the per-attempt transfer deadline.
+* Recorded [the OpenAL Soft packaging stalls in v0.5.4 and v0.5.5](gotchas/openal-download-stalls-release.md), including the gap in logging after the first mirror attempt.
 
 ## 2026-12-12
 * Recorded [the startup failure with no display on adapter zero](gotchas/startup-without-adapter-output.md) and the monitor-on comparison.
