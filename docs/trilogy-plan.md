@@ -1811,9 +1811,12 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** answered:
   `MassEffect2.exe` and `MassEffect3.exe` have no OpenAL32 reference and carry Wwise strings (checked 2026-11-27), so OpenAL
   Soft is n/a on both; the sound placement (G38) is missing, on Wwise, with no design yet.
-- **Lives in:** `plugin/OpenAlSoft`, `engine/VoicePlace`, `game/SoundPlace`.
-- **Left:** check `MassEffect2.exe` and `MassEffect3.exe` imports for OpenAL32: both are believed to play through
-  Wwise, which would make the OpenAL Soft switch n/a and mean a placement hook of its own. No plan covers that hook.
+- **Reopened 2026-12-13 (the owner wants two-ear audio on ME2 and ME3):** both exes export Wwise's API by name (308
+  `AK::SoundEngine` functions: `SetBusConfig`, `SetPanningRule`, `Query::GetListenerPosition`, ...), so the sequels get it by
+  virtual speakers: Wwise renders 7.1.4 to an endpoint we present, OpenAL Soft's loopback device binauralizes it.
+  [research/131](../research/131-sequel-3d-audio-wwise.md) is the plan, steps 1-7 (step 1 a probe run).
+- **Lives in:** `plugin/OpenAlSoft`, `engine/VoicePlace`, `game/SoundPlace`; the sequels' renderer (research/131) not yet.
+- **Left:** research/131 steps 1-7; placement (G38) after its step 1 says whether Wwise already places the voices.
 - **Who:** nobody yet.
 
 ### Shipping
