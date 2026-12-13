@@ -43,10 +43,28 @@ $kept = Join-Path $out $name
 if ($Tarball) {
     Copy-Item -LiteralPath $Tarball -Destination $kept -Force
 } elseif (-not (Test-Path $kept)) {
-    $uri = "https://openal-soft.org/openal-releases/$name"
-    Write-Output "  $uri"
-    Invoke-WebRequest -Uri $uri -OutFile "$kept.part"
-    Move-Item "$kept.part" $kept -Force
+    # openal-soft.org first, then the same file on MEVR's own pre-release openal-soft-<version> (the pinned SHA-256 below
+    # checks either). Every try has a timeout: on 2026-12-13 the download from a GitHub runner hung for 33 minutes with no
+    # answer and held the 0.5.4 release run (Invoke-WebRequest waits forever by default).
+    $uris = @("https://openal-soft.org/openal-releases/$name",
+              "https://github.com/dnehring/MEVR/releases/download/openal-soft-$Version/$name")
+    $got = $false
+    foreach ($uri in $uris) {
+        foreach ($try in 1..2) {
+            Write-Output "  $uri (try $try)"
+            try {
+                Invoke-WebRequest -Uri $uri -OutFile "$kept.part" -TimeoutSec 60 -UseBasicParsing
+                Move-Item "$kept.part" $kept -Force
+                $got = $true
+                break
+            } catch {
+                Write-Output "    failed: $($_.Exception.Message)"
+                Remove-Item -LiteralPath "$kept.part" -Force -ErrorAction SilentlyContinue
+            }
+        }
+        if ($got) { break }
+    }
+    if (-not $got) { throw "could not download $name from $($uris -join ' or ')" }
 }
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $kept).Hash.ToLowerInvariant()
 if ($hash -ne $pinned[$Version]) {
