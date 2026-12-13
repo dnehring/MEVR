@@ -67,3 +67,9 @@ Freeze both forecasts before scoring another location. Seek both a clear
 goal without a local anchor and an occupied goal with a connected anchor.
 Check whether the game accepts either, including the actual goal actor
 and movement state. No runtime or player setting depends on these results.
+
+Two further checks used the last pre-exit poses from the Tali introduction
+and the logged exit destination. Both targets were connected and clear.
+The quarian leader and Tali travelled 3.77 and 4.73 m respectively before
+the game hid them out of sight. These are exit commands to a navigation
+node with no arrival verdict. Keep them outside the opening-walk score.

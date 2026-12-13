@@ -1,6 +1,7 @@
 # Update Log
 
 ## 2026-12-12
+* Recorded [the startup failure with no display on adapter zero](gotchas/startup-without-adapter-output.md) and the monitor-on comparison.
 * Updated [settings writes during loads](gotchas/mod-settings-appended-after-xr-ready.md) with the ME3 eye height writes and the scene runner's load refusal check.
 
 ## 2026-10-30

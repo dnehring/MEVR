@@ -1,5 +1,7 @@
 # Rendering and stereo
 
+* [Startup fails before the first tick with no display on adapter zero](startup-without-adapter-output.md) - LE2 read 0x24 twice before a save load. Compare the HDR display enumeration with a working launch before investigating the scene.
+
 * [A rejected hybrid warp after a clipped draw can collapse stereo for a frame](hybrid-warp-rejection-collapses-stereo.md) - ME2 flashed flat with the head still on Quest 3 through Virtual Desktop. Check the reason codes and what both eyes receive on a rejected frame (2026-12-05).
 * [Motion blur smears each eye its own way, and keeps coming back](motion-blur-in-stereo.md) - UE3's motion blur takes its velocity from the other eye's view under Halcyon's stereo; bitten 2026-10-07, 2026-10-23, 2026-10-28, 2026-11-02 and 2026-11-06 (back after cinematics), each time under a different report.
 * [BIOEngine.ini's SystemSettings win, the game rewrites them, and a level load re-arms them](system-settings-precedence.md) - DynamicShadows and MotionBlur in GamerSettings.ini are overridden; a loaded level renders with the old values; `scale set` to the stored value changes nothing; a cinematic turns the shadows back on (the shadow keys go again after every return to gameplay); bitten 2026-10-23, 2026-10-28, 2026-11-18.

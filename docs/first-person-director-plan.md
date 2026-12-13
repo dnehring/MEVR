@@ -736,3 +736,32 @@ The successful introduction never switched and gets no retry score.
 These are retrospective checks. Investigate missing collision or a
 different stop condition at the door before fitting clearance. Predicting
 early goal release from navigation data remains open.
+
+## 2026-12-12 · Matched head directions and goal support
+
+The protected LE2 runs at 18:47 and 18:53 entered the briefing via A
+and followed entries 13 and 14. Both restored with zero differences.
+See the [display startup check](knowledge/gotchas/startup-without-adapter-output.md)
+before repeating. Private comparison in `scratch/director-transfer-01/MirandaMatched.html`.
+
+| Entry 13 time | Cinema pitch | World pitch | Cinema projected error | World error |
+| --- | --- | --- | --- | --- |
+| 1.859 s | −32.4° | −21.1° | 45.4° | 26.2° |
+| 3.937 s | −32.3° | −25.1° | 58.3° | 35.4° |
+
+The body yaw matched at both points. World alignment improved by a
+median 21.94° across 87 pairs in entry 13 and 19.72° across 32 in
+entry 14. The head was already pitched down in cinema. This comparison
+does not identify the intended object of attention. Keep the pose and
+the existing rank. Entry 0 still needs a matched control.
+
+The role log reports a refusal at 6.9 s (asked 100, held 99999).
+The target ID disappeared for nine samples at 7.000–7.875 s, with aim
+still available in seven, and returned at 7.984 s. The next entry also
+begins without a target. Check these windows against authored beats
+before treating a temporary release as a defect. Do not suppress
+the gaze audit based on a paired comparison.
+
+The [navigation check](scene-goal.md) tests directed connectivity and
+endpoint occupancy separately. The endpoint hypothesis needs a new
+opening in another location before it can guide movement policy.

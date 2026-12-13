@@ -3,7 +3,7 @@
 
     python -I tools/scene_gaze.py <opening.json> <tick.json> ... [--out private.json]
 
-    python -I tools/scene_gaze.py cinema.json --world world.json [--out private.json]
+    python -I tools/scene_gaze.py cinema.json --world world.json [--out private.json] [--view report.html]
 
 The second form takes two single-observation exports from scene_observer.py.
 Missing axes stay unknown. These are samples, not durations or pupil directions.
@@ -11,8 +11,10 @@ Angles are in degrees. A negative pitch difference means below the reference.
 """
 import argparse
 from collections import Counter
+from html import escape
 import json
 import math
+import statistics
 from pathlib import Path
 import sys
 
@@ -115,10 +117,47 @@ def observed(person, eyes=None):
     to_eyes = direction(head, eyes) if head and eyes else None
     def angle(a, b):
         return separation(a, b) if a and b else None
-    return forward, dict(rank=person.get('lookRank'), aimKnown=to_aim is not None,
+    return forward, dict(rank=person.get('lookRank'), target=person.get('look'), aimKnown=to_aim is not None,
                          facePitch=forward[1] if forward else None,
                          faceToAim=angle(forward, to_aim), faceToPriorEyes=angle(forward, to_eyes),
                          aimToPriorEyes=angle(to_aim, to_eyes))
+
+
+def transfer(face, root_delta, head, eyes, error):
+    """How would the cinema head direction fare on the world body, at this same eye point?"""
+    ray = direction(head, eyes) if head and eyes else None
+    if not face or not ray or error is None:
+        return None
+    yaw, pitch = face
+    projected = (yaw + root_delta if yaw is not None else None, pitch)
+    baseline = separation(projected, ray)
+    return dict(cinemaOnWorldDeg=baseline, gainDeg=round(baseline-error, 2))
+
+
+def target_gaps(samples):
+    """Bound a sampled loss by the same live target on both sides, within one entry."""
+    anchor = None
+    absent = []
+    gaps = []
+    previous = None
+    for row in samples:
+        t = row['worldEntryMs']
+        target = row['world']['target']
+        # At 100 ms cadence, avoid bridging hidden actors and dropped samples.
+        if previous is not None and t-previous > 200:
+            anchor, absent = None, []
+        previous = t
+        if target == -1:
+            if anchor:
+                absent.append(row)
+            continue
+        if absent and anchor['world']['target'] == target:
+            gaps.append(dict(lastPresentMs=anchor['worldEntryMs'], firstMissingMs=absent[0]['worldEntryMs'],
+                             lastMissingMs=absent[-1]['worldEntryMs'], returnedMs=t,
+                             ranks=sorted({s['world']['rank'] for s in absent if s['world']['rank'] is not None}),
+                             aimSamples=sum(s['world']['aimKnown'] for s in absent), samples=len(absent)))
+        anchor, absent = (row if target is not None else None), []
+    return gaps
 
 
 def compare(cinema, world):
@@ -146,11 +185,70 @@ def compare(cinema, world):
                     continue
                 f, c = observed(a)
                 g, w = observed(b, held[u].get('eyes'))
+                delta = (b['yaw'] - a['yaw'] + 180) % 360 - 180
+                proxy = transfer(f, delta, b.get('worldHead'), held[u].get('eyes'), w['faceToPriorEyes'])
                 samples.append(dict(cinemaEntryMs=t, worldEntryMs=u, cinema=c, world=w,
-                                    rootYawDelta=(b['yaw'] - a['yaw'] + 180) % 360 - 180,
+                                    rootYawDelta=delta, transfer=proxy,
                                     faceDelta=separation(f, g) if f and g else None))
             actor['pairedAxes'] = sum(s['faceDelta'] is not None for s in samples)
+            actor['targetGaps'] = target_gaps(samples)
+            gains = [s['transfer']['gainDeg'] for s in samples if s['transfer']]
+            actor['eyeComparisons'] = len(gains)
+            actor['medianGainDeg'] = round(statistics.median(gains), 2) if gains else None
     return report
+
+
+def review(report):
+    """Compare only matched samples. Gaps in measured directions stay blank."""
+    page = ['''<!doctype html><meta charset="utf-8"><title>Dialogue head direction</title>
+<style>body{background:#102033;color:#e1edf6;max-width:940px;margin:4vw auto;padding:12px;
+font:16px/1.6 system-ui}h2{margin:2em 0 0}svg{width:100%;background:#0a1726}
+text{fill:#aabfd1;font-size:13px}small{color:#aabfd1}b{margin-right:18px}</style>
+<h1>Head direction in dialogue</h1>''',
+            escape(report['game']+' · '+report['scene']),
+            '<p>Each dot is a matched sample. Both directions are measured against the same '
+            'first-person eye position. Cinema uses the recorded head direction rotated with '
+            'the body and projected from the first-person head position. Lower angles mean '
+            'closer alignment. These angles cannot establish who should receive a look.</p>']
+    for entry in report['entries']:
+        for tag,actor in entry['actors'].items():
+            if 'gaze' not in actor:
+                continue
+            page.append(f'<h2>Entry {entry["entry"]} · {escape(tag)}</h2>')
+            rows = [r for r in actor['gaze'] if r['transfer']]
+            if not rows:
+                page.append('No paired head axes with measured eyes.')
+                continue
+            page.append(f'<p>{len(rows)} comparisons · median reduction in error '
+                        f'{actor["medianGainDeg"]:+.1f}°</p>')
+            series = [('Cinema projection','#f5bb6b',lambda r:r['transfer']['cinemaOnWorldDeg']),
+                      ('First person','#58d8cc',lambda r:r['world']['faceToPriorEyes']),
+                      ('Aim point','#c7a5ff',lambda r:r['world']['aimToPriorEyes'])]
+            page.extend(f'<b style="color:{color}">{label}</b>' for label,color,_ in series)
+            end = max(1,rows[-1]['worldEntryMs'])
+            top = max(30,30*math.ceil(max(value(r) or 0 for _,_,value in series for r in rows)/30))
+            page.append('<svg viewBox="0 0 900 245">')
+            for y in (0,1,2):
+                pos = 210-y*95
+                page.append(f'<text x="3" y="{pos+4}">{top*y/2:g}°</text>'
+                            f'<path stroke="#34495d" d="M48 {pos}H880"/>')
+            for i in range(6):
+                page.append(f'<text text-anchor="middle" x="{48+i*166}" y="235">{end*i/5000:.1f}s</text>')
+            for label,color,value in series:
+                for r in rows:
+                    angle = value(r)
+                    if angle is not None:
+                        ms = r['worldEntryMs']
+                        page.append(f'<circle cx="{48+830*ms/end:.2f}" cy="{210-190*angle/top:.2f}" '
+                                    f'r="2.6" fill="{color}"><title>{label} · {ms} ms · {angle}°</title></circle>')
+            page.append('</svg><small>Seconds since entry began · hover for sample values</small>')
+            for gap in actor['targetGaps']:
+                ranks = ', '.join(map(str,gap['ranks'])) or 'unknown'
+                page.append(f'<p>Target absent from {gap["firstMissingMs"]/1000:.2f} s through '
+                            f'{gap["lastMissingMs"]/1000:.2f} s · same target seen again at '
+                            f'{gap["returnedMs"]/1000:.2f} s · rank {escape(ranks)} · '
+                            f'aim readable in {gap["aimSamples"]}/{gap["samples"]} samples</p>')
+    return '\n'.join(page)
 
 
 if __name__ == '__main__':
@@ -158,12 +256,18 @@ if __name__ == '__main__':
     parser.add_argument('inputs', type=Path, nargs='+')
     parser.add_argument('--world', type=Path)
     parser.add_argument('--out', type=Path)
+    parser.add_argument('--view', type=Path, help='private paired head-direction chart')
     args = parser.parse_args()
+    if args.view and not args.world:
+        parser.error('--view requires --world')
     if args.world and len(args.inputs) != 1:
         parser.error('--world requires exactly one cinema export')
     inputs = [json.loads(path.read_bytes()) for path in args.inputs]
     report = compare(inputs[0], json.loads(args.world.read_bytes())) if args.world else diagnose(inputs)
     text = json.dumps(report, indent=2, allow_nan=False)
+    if args.view:
+        with args.view.open('x', encoding='utf-8') as output:
+            output.write(review(report))
     if args.out:
         with args.out.open('x', encoding='utf-8') as output:
             output.write(text + '\n')

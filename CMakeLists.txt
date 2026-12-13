@@ -2322,6 +2322,7 @@ if (MEVR_BUILD_TESTS)
         # The rules over first-person scenes' stance records (tools/scene_audit.py, research/69 "Auditing scenes by rule").
         add_test(NAME mevr-scene-audit COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneAuditTests.py)
         add_test(NAME mevr-scene-gaze COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneGazeTests.py)
+        add_test(NAME mevr-scene-goal COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneGoalTests.py)
         # The continuity census (tools/pose-census.py, research/103): the pops a line's poses and facings predict, over synthetic
         # lines, and the calibration's log and trail-ring readers.
         add_test(NAME mevr-pose-census COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/PoseCensusTests.py)

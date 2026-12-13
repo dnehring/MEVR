@@ -88,6 +88,38 @@ def trail(mode):
 
 
 class ObserverGazeTests(unittest.TestCase):
+    def test_missing_target_can_retain_an_aim(self):
+        cinema, world = trail('cinema'), trail('world')
+        frames = world['observation']['frames']
+        for frame, target in zip(frames, (0, -1, -1, 0)):
+            frame['people'][0]['look'] = target
+        def gaps():
+            return gaze.compare(cinema, world)['entries'][0]['actors']['guest']['targetGaps']
+        self.assertEqual(gaps(), [dict(lastPresentMs=0, firstMissingMs=120, lastMissingMs=240,
+                                       returnedMs=360, ranks=[9], aimSamples=2, samples=2)])
+        frames[3]['people'][0]['look'] = 2
+        self.assertEqual(gaps(), [])
+        frames[3]['people'][0]['look'] = 0
+        frames[1]['people'][0]['hidden'] = True
+        self.assertEqual(gaps(), [])
+
+    def test_transfer_uses_world_root_and_eye_ray(self):
+        cinema, world = trail('cinema'), trail('world')
+        for frame in world['observation']['frames']:
+            frame['people'][0]['yaw'] = 120
+            frame['eyes'] = [0, 100, 75]
+        frames = world['observation']['frames']
+        frames[0]['eyes'] = None
+        frames[1]['eyes'] = [100, 0, 75]
+        actor = gaze.compare(cinema, world)['entries'][0]['actors']['guest']
+        self.assertEqual(actor['eyeComparisons'], 3)
+        self.assertIsNone(actor['gaze'][0]['transfer'])
+        self.assertEqual(actor['gaze'][1]['transfer']['gainDeg'], 90)
+        self.assertEqual(actor['medianGainDeg'], -90)
+        chart = gaze.review(gaze.compare(cinema, world))
+        self.assertEqual(chart.count('<circle '), 9)
+        self.assertIn('-90.0°', chart)
+
     def test_paired_directions_and_previous_eyes(self):
         cinema, world = trail('cinema'), trail('world')
         frames = world['observation']['frames']
@@ -114,6 +146,8 @@ class ObserverGazeTests(unittest.TestCase):
             del f['people'][0]['faceForward']
         actor = gaze.compare(cinema, world)['entries'][0]['actors']['guest']
         self.assertEqual(actor['pairedAxes'], 0)
+        self.assertIsNone(actor['medianGainDeg'])
+        self.assertIn('No paired head axes', gaze.review(gaze.compare(cinema, world)))
         self.assertTrue(all(r['faceDelta'] is None for r in actor['gaze']))
         world['game'] = 'LE1'
         with self.assertRaises(ValueError):

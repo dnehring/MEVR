@@ -259,6 +259,10 @@ the next command, terminal event or predicted actor/player relocation.
 Positive timing error means late. The switch itself remains unknown
 before the run. Keep this result separate from the opening forecast.
 
+Use [first-walk goal support](scene-goal.md) for a separate estimate of
+early release from the directed floor graph and static endpoint clearance.
+Score it only after the forecast has been saved.
+
 ## Checking an apparent gaze miss
 
 Run `python -I tools/scene_gaze.py opening.json tick1.json tick2.json --out private.json`
@@ -274,6 +278,16 @@ and, during held world frames, the previously drawn eyes. Match by entry
 and actor within 100 ms. Compare faceDelta and signed face pitches with
 faceToAim and faceToPriorEyes. A head axis cannot measure pupil direction.
 Legacy pairs with zero pairedAxes give no evidence of matching gaze.
+
+Add `--view private.html` for a chart. Transfer the cinema head axis
+by the change in body yaw and place it at the observed world head.
+Compare both directions against the same drawn eye ray. Positive
+`gainDeg` means the world head points closer to the player. This assumes
+upright bodies and measures alignment, not intended attention. The median
+includes transitions. `targetGaps` records a missing target ID bounded
+by the same target in a single entry. The ID alone cannot tell whether
+the game refused a look. Check the accompanying role log. A controller
+may keep reporting an aim during an interruption.
 
 ## Scope
 
