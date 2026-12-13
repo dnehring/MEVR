@@ -436,6 +436,31 @@ def test_director(exe):
                          [(300,[50,0,0]),(800,[0,0,0]),(900,[7,0,0]),(1200,[8,0,0]),(3100,[10,0,0])])
     check(audit[0]['quietMs']==2000 and audit[0]['samples']==4,'progress resets at retry and eight cm')
 
+    class Corridor:
+        def __init__(self,wall=None):
+            self.wall = wall
+
+        def sweep(self,start,end):
+            return dict(cm=self.wall) if self.wall is not None else None
+
+    step = nav.precise_step([0,0,0],[200,0,0],[600,0,30],Corridor(150))
+    check(step['reason']=='player clearance' and step['route'][-1]==[4.4,132,0,0] and
+          step['terminalAfterMs']==6267,'30 cm/s precise step stalls after last full progress interval')
+    check(nav.precise_step([0,0,0],[200,0,0],[600,0,0],Corridor(50))['reason']=='static obstruction',
+          'wall before player')
+    check('route' not in nav.precise_step([0,0,0],[50,0,0],[600,0,0],Corridor()),
+          'decline an approaching overlap')
+    clear = nav.precise_step([0,0,0],[100,0,300],[85,0,0],Corridor())
+    check(clear['outcome']=='arrived' and clear['terminalAfterMs']==2000,'precise arrival on separate floor')
+    switch = request+[dict(ms=800,kind='retry')]
+    samples = [(500,[99,0,0]),(1800,[30,0,0]),(2400,[48,0,0]),(2800,[99,0,0])]
+    prefix = nav.retry_score(clear,switch,samples,2800)
+    actual = nav.retry_score(clear,switch+[dict(ms=2700,kind='stalled')],samples,3000)
+    check(prefix['expectedMs']==actual['expectedMs']==2800 and actual['timingErrorMs']==100 and
+          actual['samples']==2 and actual['error']['peakCm']==0,'outcome only censors and checks retry prediction')
+    check(nav.retry_score(clear,request,samples,3000) is None and
+          nav.retry_score(clear,switch,samples,700) is None,'no switch or prior placement excludes retry scoring')
+
     def formation_case(**changes):
         person = dict(id=1, at=[300,0,0], foot=[60,0,0], party=True, inScene=True,
                       floor=True, squad=True, lines=1)

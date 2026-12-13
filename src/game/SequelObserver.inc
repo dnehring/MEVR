@@ -81,11 +81,19 @@ void ObserveDirector(ue3::Object* controller, bool conversationMode) {
         }
         auto const pose = HeadPoseOf(actor);
         auto const look = actor == gShepardPawn ? LookNow{} : LookOf(actor);
+        // Same head-bone axis as the stance audit. Preserve direction precision
+        // in both modes. This is a proxy for the face, not the pupils.
+        std::string forward = "null";
+        if (pose) {
+            auto const& v = pose->axis[kFaceAxis];
+            if (std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::hypot(v.x,v.y,v.z)>0.0)
+                forward = std::format("[{:.6f},{:.6f},{:.6f}]",v.x,v.y,v.z);
+        }
         cast += std::format("{}{{\"id\":{},\"tag\":\"{}\",\"at\":{},\"yaw\":{:.3f},\"pelvis\":{},\"head\":{},"
-            "\"worldHead\":{},\"hidden\":{},\"look\":{},\"aim\":{}}}", cast.empty() ? "" : ",", id(actor),
+            "\"worldHead\":{},\"hidden\":{},\"look\":{},\"aim\":{},\"faceForward\":{},\"lookRank\":{}}}", cast.empty() ? "" : ",", id(actor),
             actor == gShepardPawn ? "player" : JsonText(ActorTag(actor)), P3(V(*at)), YawDeg(*rot), hip, skull,
             pose ? P3(pose->at) : "null", gActorHiddenRead.ReadBool(actor).value_or(false), look.known ? id(look.target) : -1,
-            look.aim ? P3(V(*look.aim)) : "null");
+            look.aim ? P3(V(*look.aim)) : "null", forward, look.known ? std::to_string(look.rank) : "null");
     }
     auto* const camera = player::Camera(controller);
     auto const pov = camera ? player::CameraPov(camera) : std::nullopt;
@@ -93,8 +101,12 @@ void ObserveDirector(ue3::Object* controller, bool conversationMode) {
     if (pov && pov->location && pov->rotation && pov->fov)
         view = std::format("{{\"at\":{},\"rotator\":[{},{},{}],\"fov\":{}}}", P3(V(*pov->location)),
             pov->rotation->pitch, pov->rotation->yaw, pov->rotation->roll, *pov->fov);
-    log::Info("director sample: {{\"frame\":{},\"ms\":{},\"entry\":{},\"held\":{},\"source\":{},\"speaker\":{},"
+    bool const held = gC.on && gC.placed && !gC.skipped;
+    // At tick entry these are the last drawn eyes. Never substitute camera
+    // position or carry a previous conversation's player view into cinema.
+    auto const eyes = o.world && held && gDrawnEyes ? P3(*gDrawnEyes) : "null";
+    log::Info("director sample: {{\"frame\":{},\"ms\":{},\"entry\":{},\"held\":{},\"eyes\":{},\"source\":{},\"speaker\":{},"
         "\"listener\":{},\"owner\":{},\"camera\":{},\"people\":[{}]}}", o.frames++, now - o.start, entry,
-        gC.on && gC.placed && !gC.skipped, WorldWanted() && gSourceOn, id(gSpeakerNow.Read<ue3::Object*>(conversation).value_or(nullptr)),
+        held, eyes, WorldWanted() && gSourceOn, id(gSpeakerNow.Read<ue3::Object*>(conversation).value_or(nullptr)),
         id(gListenerNow.Read<ue3::Object*>(conversation).value_or(nullptr)), id(gOwner.Read<ue3::Object*>(conversation).value_or(nullptr)), view, cast);
 }

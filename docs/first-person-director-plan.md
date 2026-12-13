@@ -701,3 +701,38 @@ face axes, aimed target and authored animation at the same entry and
 time before proposing any turn. Wilson's head jump near 9.5 s recurred
 in seven introductions. Samara had no judged looks in this check.
 Preserve the held-pose rule. No player-facing changes.
+
+## 2026-12-12 · Briefing gaze and direct movement
+
+Private reviews in `scratch/director-transfer-01` are `Miranda.html`
+and `Navigation.html`. Six LE2 briefing takes opening at entry 13 had
+only 2–4° of horizontal error at 1.9 s. Perfect yaw would still leave
+24–26° of vertical error. At 3.9 s the head missed the eyes by about
+36°, with 30–32° between face and aim and 6–9° between aim and eyes.
+Two entry 0 openings had only about 2° of head error at 3.9 s with a
+similar aim offset. This argues against a general change to target
+height, rank or turning.
+
+Six archived cinema/world pairs supplied 2,327 visible held actor
+matches and zero paired face axes. After startup triage, record matched
+entry 13 and entry 0 controls with the new observer. Check the head
+pitch in both modes at 1.9 and 3.9 s. If they agree, preserve the
+authored pose. If they diverge, isolate the look command and animation
+timing before changing behavior. Preserve looks at other actors.
+
+Eight archived geometry runs reproduced every prior forecast score
+and XY error series. Three first walks switched to a direct step.
+Given the switch time, all three predicted stalls. Signed timing error
+is predicted minus recorded. The medians and peaks cover only the
+visible part of that attempt.
+
+| Walk | Median / peak XY error | Timing error |
+| --- | --- | --- |
+| Oblique introduction, Jacob | 0.92 / 7.24 cm | −0.19 s |
+| Door, Miranda | 1.43 / 18.63 cm | −0.74 s |
+| Door, Jacob | 1.26 / 50.70 cm | +2.22 s |
+
+The successful introduction never switched and gets no retry score.
+These are retrospective checks. Investigate missing collision or a
+different stop condition at the door before fitting clearance. Predicting
+early goal release from navigation data remains open.

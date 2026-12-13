@@ -226,6 +226,9 @@ def forecast(exe, cinema, foot, graph, region=None, scan=None, package=None):
                                                kind='obstructed',hit=hit))
     marks = changes(cinema,sample,cast)
     routes = {k:navigation.alternatives(cast[k]['at'],plan['place'],events,region) for k,events in walks.items()}
+    if region and cinema['game']=='LE2':
+        for tag,options in routes.items():
+            options['ifRetry'] = navigation.precise_step(cast[tag]['at'],plan['place'],walks[tag][0]['at'],region)
     branches = (dict(geometry=scenario(exe,cast,marks,None,region,walks), environment=region.info,
                      openingRays=opening_rays, start=data['start']) if region else
                 dict(clear=scenario(exe,cast,marks,False),blocked=scenario(exe,cast,marks,True)))
@@ -297,6 +300,11 @@ def compare(plan,cinema,world,bindings):
                 until = min((m['ms'] for m in plan[branch] if m['actor'] in ('player',tag) and
                              m['decision'] in ('cut','a real move')), default=math.inf)
                 row['forecast'][branch]['alternatives'] = navigation.evaluate(plan['navigation'][tag],visible,until)
+                step = plan['navigation'][tag].get('ifRetry')
+                if step and not unknown:
+                    score = navigation.retry_score(step,logged.get(tag,[]),visible,until)
+                    if score:
+                        row['conditionalRetry'] = score
         if not unknown:
             row['commandReplay'] = measure(actor['at'],logged.get(tag,[]),visible)
             full = [(f['ms'],a['at']) for f in world['observation']['frames'] if f['held']
@@ -401,6 +409,13 @@ outcomes and placement events and cannot count as a prediction. Times use each r
                         if errors:
                             page.append(f'<div>First walk · {escape(branch)} · {escape(key)} · '
                                         f'{errors["peakCm"]} / {errors["lastCm"]} cm</div>')
+                score = row.get('conditionalRetry')
+                if score and score['error']:
+                    step = nav['ifRetry']
+                    err = score['error']
+                    page.append(f'<div>Given retry at {score["retryMs"]/1000:.2f} s · {escape(step["reason"])} · '
+                                f'expected {escape(step["outcome"])} at {score["expectedMs"]/1000:.2f} s · '
+                                f'{err["peakCm"]} / {err["lastCm"]} cm through first attempt</div>')
             for attempt in row.get('progress',[]):
                 if attempt.get('samples'):
                     page.append(f'<div>Recorded {escape(attempt["outcome"])} · {attempt["quietMs"]/1000:.2f} s '

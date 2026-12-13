@@ -245,6 +245,36 @@ terminal event. Sparse or hidden samples can overstate inactivity. These
 diagnostics cannot select the winning route or establish why an AI goal
 was cleared. The original geometry forecast remains the primary route.
 
+With LE2 geometry, `plan.navigation[tag].ifRetry` also projects the
+direct step if MoveToGoal clears early. Use the opening actor, player
+and requested destination. Stop at the first static hit, player clearance
+or 25 cm arrival tolerance. Decline an approaching initial overlap.
+The speed estimate comes from EXIT2 (30 cm/s). On a blocked step start
+the two-second timeout at the last full 8 cm of simulated progress.
+
+`actors[tag].conditionalRetry` uses the midpoint of a recorded first
+retry bracket as its clock. It does not use the recorded destination,
+speed or endpoint. Score visible held samples from that point up to
+the next command, terminal event or predicted actor/player relocation.
+Positive timing error means late. The switch itself remains unknown
+before the run. Keep this result separate from the opening forecast.
+
+## Checking an apparent gaze miss
+
+Run `python -I tools/scene_gaze.py opening.json tick1.json tick2.json --out private.json`
+on chronological stance files from one take. Compare the face direction
+to the reported aim and drawn eyes separately. `yawOnlyFloor` is the
+minimum angular miss at the current head position and pitch, even with
+perfect yaw. Keep the settled and held-pose flags when interpreting it.
+
+For matched observer exports use
+`python -I tools/scene_gaze.py cinema.json --world world.json --out pair.json`.
+The passive sequel observer records the world-space head axis, look rank
+and, during held world frames, the previously drawn eyes. Match by entry
+and actor within 100 ms. Compare faceDelta and signed face pitches with
+faceToAim and faceToPriorEyes. A head axis cannot measure pupil direction.
+Legacy pairs with zero pairedAxes give no evidence of matching gaze.
+
 ## Scope
 
 The first implementation runs selected LE1, LE2 and LE3 dialogue routes
