@@ -1,5 +1,8 @@
 # Update Log
 
+## 2026-12-13
+* Recorded [the OpenAL Soft download that stalled the v0.5.4 release](gotchas/openal-download-stalls-release.md) and the per-attempt transfer deadline.
+
 ## 2026-12-12
 * Recorded [the startup failure with no display on adapter zero](gotchas/startup-without-adapter-output.md) and the monitor-on comparison.
 * Updated [settings writes during loads](gotchas/mod-settings-appended-after-xr-ready.md) with the ME3 eye height writes and the scene runner's load refusal check.

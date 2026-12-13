@@ -43,19 +43,20 @@ $kept = Join-Path $out $name
 if ($Tarball) {
     Copy-Item -LiteralPath $Tarball -Destination $kept -Force
 } elseif (-not (Test-Path $kept)) {
-    # openal-soft.org first, then the same file on MEVR's own pre-release openal-soft-<version> (the pinned SHA-256 below
-    # checks either). Every try has a timeout: on 2026-12-13 the download from a GitHub runner hung for 33 minutes with no
-    # answer and held the 0.5.4 release run (Invoke-WebRequest waits forever by default).
+    # The source is available upstream and on MEVR's openal-soft-<version> pre-release (the pinned SHA-256 checks either).
+    # Use a total transfer deadline: the 0.5.4 runner hung on its first Invoke-WebRequest even with -TimeoutSec 60.
     $uris = @("https://openal-soft.org/openal-releases/$name",
               "https://github.com/dnehring/MEVR/releases/download/openal-soft-$Version/$name")
-    # On a GitHub runner our copy first: openal-soft.org never answered one (the 0.5.4 run here, and a fork's run).
+    # Start with the mirror on GitHub runners, where the upstream download has stalled.
     if ($env:GITHUB_ACTIONS -eq 'true') { [array]::Reverse($uris) }
+    $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
     $got = $false
     foreach ($uri in $uris) {
         foreach ($try in 1..2) {
             Write-Output "  $uri (try $try)"
             try {
-                Invoke-WebRequest -Uri $uri -OutFile "$kept.part" -TimeoutSec 60 -UseBasicParsing
+                & $curl -q --fail --silent --show-error --location --proto '=https' --connect-timeout 15 --max-time 60 --output "$kept.part" $uri
+                if ($LASTEXITCODE -ne 0) { throw "curl exited with code $LASTEXITCODE" }
                 Move-Item "$kept.part" $kept -Force
                 $got = $true
                 break

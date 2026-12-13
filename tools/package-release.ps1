@@ -568,11 +568,10 @@ if ($NeuralRendering) {
     & (Join-Path $PSScriptRoot 'stage-neural-rendering.ps1') -ReleaseDir $dist -NoBuild:$NoBuild
 }
 
-# The content packs' pins in payload\downloads.json: MEVR Setup downloads only these files, checked against these sizes
-# and hashes (install/Downloads). DLSS (since 0.5.5) and the squadmates from the archives staged in dist\<tag> when there
-# are any (tools/publish-release.ps1 publishes them before the code), else from the published release; the voice model
-# from its published release. DLSS must be pinned (unless -NoDlss); another pack that can't be pinned is left out with a
-# warning (Setup then looks it up as before 0.5.3).
+# MEVR Setup checks each download against the size and SHA-256 in payload\downloads.json. Prefer the published DLSS
+# archive so local rebuilds of the same tag cannot shadow it. A staged DLSS archive can seed an unpublished tag.
+# Squadmates pins can come from staged or published archives. The voice model pin comes from its published release.
+# DLSS must be pinned (unless -NoDlss); another pack that can't be pinned is left out with a warning.
 function Get-PublishedAssets([string]$ReleaseTag) {
     $headers = @{ 'User-Agent' = 'MEVR-package-release' }
     # CI's runners share addresses: unauthenticated, the API's 60 an hour can run out and drop the pins (release.yml sets it).
@@ -594,11 +593,10 @@ $product = (Get-Item -LiteralPath (Join-Path $out 'MEVR-Setup.exe')).VersionInfo
 $downloads = [pscustomobject][ordered]@{ schema = 1; version = $Version; productVersion = $product }
 if (-not $NoDlss) {
     $local = Join-Path $repo "dist\$DlssTag\MEVR-DLSS.zip"
-    $dlss = if (Test-Path -LiteralPath $local -PathType Leaf) {
-        [ordered]@{ name = 'MEVR-DLSS.zip'; size = (Get-Item -LiteralPath $local).Length
+    $dlss = (Get-PublishedAssets $DlssTag)['MEVR-DLSS.zip']
+    if (-not $dlss -and (Test-Path -LiteralPath $local -PathType Leaf)) {
+        $dlss = [ordered]@{ name = 'MEVR-DLSS.zip'; size = (Get-Item -LiteralPath $local).Length
             sha256 = (Get-FileHash -LiteralPath $local -Algorithm SHA256).Hash.ToLowerInvariant() }
-    } else {
-        (Get-PublishedAssets $DlssTag)['MEVR-DLSS.zip']
     }
     if (-not $dlss) {
         Stop-Packaging "the DLSS release $DlssTag has no MEVR-DLSS.zip, neither staged in dist\$DlssTag (tools/package-dlss.ps1) nor published. Publish it first (a $DlssTag tag runs .github/workflows/dlss.yml) or pass -NoDlss."
