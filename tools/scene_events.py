@@ -10,6 +10,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scene_formation as formation
+import scene_navigation as navigation
 from scene_observer import extract, windows
 from scene_sim import native
 from scene_transfer import FROZEN, describe
@@ -147,7 +148,43 @@ def scenario(exe, cast, marks, blocked, region=None, walks=None):
     return sorted(decisions,key=lambda m:m['ms'])
 
 
-def forecast(exe, cinema, foot, graph, region=None):
+def nearby(scan, game, name, owner, represented, package=None):
+    """Hypothetical bystanders from the level's placed pawns. Never merge alternate starts."""
+    starts, actors = set(), {}
+    with scan.open(encoding='utf-8-sig') as source:
+        for line in source:
+            if '"pawn"' not in line and '"start"' not in line:
+                continue
+            row = json.loads(line)
+            if row.get('game','LE1')!=game:
+                continue
+            level = (row.get('package') or '').casefold()
+            if row.get('kind')=='start' and (row.get('conv') or '').casefold()==name.casefold() and level:
+                starts.add(level)
+            if row.get('kind')!='pawn' or not level:
+                continue
+            tag = (row.get('tag') or '').casefold()
+            if tag in represented or tag.startswith('hench_') or not row.get('name'):
+                continue
+            at,yaw = row.get('at'),row.get('yaw')
+            if not at or len(at)!=3 or yaw is None or not all(math.isfinite(v) for v in [*at,yaw]):
+                continue
+            distance = math.dist(owner,at)
+            if distance>1200:
+                continue
+            key = (level,row['name'].casefold())
+            actor = dict(name=row['name'],at=at,yaw=yaw,tag=tag,distanceCm=distance)
+            if actors.setdefault(key,actor)!=actor:
+                raise ValueError('Conflicting package actor records')
+    if package:
+        starts &= {package.casefold()}
+    level = formation.one(starts,'unambiguous conversation start package')
+    candidates = sorted((a for (pkg,_),a in actors.items() if pkg==level),
+                        key=lambda a:(a['distanceCm'],a['name']))
+    return dict(package=level,candidates=candidates[:24],omitted=max(0,len(candidates)-24))
+
+
+def forecast(exe, cinema, foot, graph, region=None, scan=None, package=None):
     # This function cannot access world samples or AI messages.
     spans = windows(cinema)
     if not spans or (len(spans)==1 and spans[0][-1]['ms']<FROZEN['placementMs']):
@@ -160,7 +197,17 @@ def forecast(exe, cinema, foot, graph, region=None):
     if region:
         opening_rays = region.sight(data['start'],data['mark'])
         data['sightToMark'] = not all(opening_rays)
+    context = {}
+    if scan:
+        represented = {a['tag'].casefold() for f in first for a in f['people']}
+        represented.update(a['tag'].casefold() for a in foot['squad'])
+        context = nearby(scan,cinema['game'],graph['name'],data['owner']['at'],represented,package)
+        data['bystanders'] = context['candidates']
     plan = formation.predict(exe,data)
+    if scan:
+        if plan.get('bystanders')!=len(data['bystanders']):
+            raise ValueError('Predictor did not accept bystanders. Rebuild mevr-scene-predict.')
+        context.update(authored=plan['authored'],hold=plan['holdFormation'])
     cast = {'player':dict(at=plan['place'],squad=False)}
     walks = {}
     for spot in plan['spots']:
@@ -178,11 +225,12 @@ def forecast(exe, cinema, foot, graph, region=None):
                         walks[tag].append(dict(ms=issued+1000*hit['cm']/FROZEN['speedCmS'],
                                                kind='obstructed',hit=hit))
     marks = changes(cinema,sample,cast)
+    routes = {k:navigation.alternatives(cast[k]['at'],plan['place'],events,region) for k,events in walks.items()}
     branches = (dict(geometry=scenario(exe,cast,marks,None,region,walks), environment=region.info,
                      openingRays=opening_rays, start=data['start']) if region else
                 dict(clear=scenario(exe,cast,marks,False),blocked=scenario(exe,cast,marks,True)))
     return dict(sampleMs=sample, placementMs=time, opening=plan['opening'], mark=data['mark'],
-                cast=cast, unbound=missing, walks=walks, marks=marks,
+                cast=cast, unbound=missing, walks=walks, marks=marks, nearby=context, navigation=routes,
                 **branches,
                 pathModel='straight', speedCmS=FROZEN['speedCmS'],stopCm=FROZEN['stopCm'])
 
@@ -245,8 +293,15 @@ def compare(plan,cinema,world,bindings):
             # A staging move cancels any pending opening request.
             walks = [e for e in plan['walks'].get(tag,[]) if not moves or e['ms']<moves[0]['ms']]
             row.setdefault('forecast',{})[branch] = measure(actor['at'],walks+moves,visible)
+            if tag in plan.get('navigation',{}):
+                until = min((m['ms'] for m in plan[branch] if m['actor'] in ('player',tag) and
+                             m['decision'] in ('cut','a real move')), default=math.inf)
+                row['forecast'][branch]['alternatives'] = navigation.evaluate(plan['navigation'][tag],visible,until)
         if not unknown:
             row['commandReplay'] = measure(actor['at'],logged.get(tag,[]),visible)
+            full = [(f['ms'],a['at']) for f in world['observation']['frames'] if f['held']
+                    for a in f['people'] if not a['hidden'] and a['tag'].casefold()==tag]
+            row['progress'] = navigation.progress(logged.get(tag,[]),full)
     return dict(game=world['game'],scene=world['scenes'],cinema=cinema['observation']['digest'],
                 world=world['observation']['digest'],assumptions=FROZEN,plan=plan,bindings=bindings,
                 unmapped=unknown,actors=scores)
@@ -275,7 +330,7 @@ Geometry uses static collision, scripted trigger volumes and straight walks. Cle
 alternative assumptions for later routes when no geometry is supplied. Replay uses recorded requests,
 outcomes and placement events and cannot count as a prediction. Times use each recording's own start.</p>''']
     if prior:
-        page.append('<p>Baseline is the previous clear-route forecast on identical recording windows. '
+        page.append('<p>Baseline is the previous geometry forecast when available, otherwise the clear route, on identical recording windows. '
                     'Overlapping lines indicate equal errors.</p>')
     for result in results:
         plan = result['plan']
@@ -287,6 +342,11 @@ outcomes and placement events and cannot count as a prediction. Times use each r
         page.append(f'<h2>{escape(result["game"])} · {escape(name)} · {escape(result["world"][:8])}</h2>'
                     f'<p>{escape(plan["opening"])} · start {escape(str(plan.get("start",plan["cast"]["player"]["at"])))} · '
                     f'placement {plan["placementMs"]} ms · {len(plan["marks"])} changes of mark</p>')
+        if plan.get('nearby'):
+            ctx = plan['nearby']
+            state = 'hold formation' if ctx['hold'] else 'normal formation rules'
+            page.append(f'<p>Package estimate · {len(ctx["candidates"])} nearby candidates · '
+                        f'{escape(ctx["authored"] or "no arrangement detected")} · {state}</p>')
         if 'geometry' in plan:
             counts = plan['environment']['counts']
             rays = ['clear' if h is None else f'{h["cm"]} cm' for h in plan['openingRays']]
@@ -313,7 +373,8 @@ outcomes and placement events and cannot count as a prediction. Times use each r
             if 'commandReplay' in row:
                 traces.append(('Replay','#c8a5ff',row['commandReplay']))
             if old:
-                base = old['actors'][tag]['forecast']['clear']
+                earlier = old['actors'][tag]['forecast']
+                base = earlier['geometry'] if 'geometry' in earlier else earlier['clear']
                 if [t for t,_ in base['series']]!=[t for t,_ in traces[0][2]['series']]:
                     raise ValueError('Different baseline sample times')
                 traces.insert(0,('Baseline','#efbb6a',base))
@@ -332,6 +393,18 @@ outcomes and placement events and cannot count as a prediction. Times use each r
             if peak:
                 page.append('<svg viewBox="0 0 900 130">'+''.join(lines)+'</svg>'
                             f'<small>{first/1000:g} to {last/1000:g} s · scale 0 to {peak} cm</small>')
+            if tag in plan.get('navigation',{}):
+                nav = plan['navigation'][tag]
+                page.append('<p>Player clearance · '+escape(nav['contact'])+' · '+escape(nav.get('detour','no detour tested'))+'</p>')
+                for branch,r in row['forecast'].items():
+                    for key,errors in r.get('alternatives',{}).items():
+                        if errors:
+                            page.append(f'<div>First walk · {escape(branch)} · {escape(key)} · '
+                                        f'{errors["peakCm"]} / {errors["lastCm"]} cm</div>')
+            for attempt in row.get('progress',[]):
+                if attempt.get('samples'):
+                    page.append(f'<div>Recorded {escape(attempt["outcome"])} · {attempt["quietMs"]/1000:.2f} s '
+                                f'since last 8 cm of progress · {attempt["leftCm"]} cm from goal</div>')
             for label,_,r in traces:
                 if r['events']:
                     page.append('<div>'+label+' · '+' → '.join(f'{e["ms"]/1000:.2f}s {escape(e["kind"])}'
@@ -358,7 +431,11 @@ def main():
     parser.add_argument('--exe',type=Path,default=Path('build-trilogy/Release/mevr-scene-predict.exe'))
     parser.add_argument('--bind',nargs=2,action='append',default=[],metavar=('CLASS_OR_NAME','TAG'))
     parser.add_argument('--geometry',type=Path,help='private collision region for this take')
+    parser.add_argument('--nearby-scan',type=Path,help='estimate bystanders from a private plain conversation scan')
+    parser.add_argument('--start-package',help='select one package when several start this conversation')
     args = parser.parse_args()
+    if args.start_package and not args.nearby_scan:
+        parser.error('--start-package requires --nearby-scan')
     if len(dict(args.bind))!=len(args.bind):
         parser.error('Repeated class binding')
     cinema = json.loads(args.cinema.read_bytes())
@@ -370,7 +447,7 @@ def main():
     if args.geometry:
         from scene_geometry import Region
         region = Region(args.geometry,cinema['game'])
-    plan = forecast(args.exe,cinema,world['observation']['foot'],graph,region)
+    plan = forecast(args.exe,cinema,world['observation']['foot'],graph,region,args.nearby_scan,args.start_package)
     result = compare(plan,cinema,world,dict(args.bind))
     with args.out.open('x',encoding='utf8') as out:
         json.dump(result,out,allow_nan=False,indent=2)

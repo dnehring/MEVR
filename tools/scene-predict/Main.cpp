@@ -12,6 +12,7 @@
 //   mark        [x, y, z] Shepard's mark at the opening (a stage's node), or null: no stage, he stays where he stands
 //   sightToMark the census's guess of a clear line from where he engages to the mark (no door between, the same walking region)
 //   owner       {id, at, yaw?} the conversation's owner (the one the player talks to), or null
+//   bystanders [{at, yaw}] optional nearby nonparticipants used only to recognize authored arrangements
 //   people      [{id, at, yaw?, lines, squad, walks, speaker, fixed?, kept?}] the conversation's other people where the opening has them
 //               (not Shepard, not the owner); `lines` their lines on the graph, `walks` false for one that can't walk (seated); `kept`
 //               a squadmate who speaks and whom the stage puts on a node: the director's placement, kept (not in `squad`'s count)
@@ -241,20 +242,29 @@ json::Value Predict(json::Value const& in) {
 
     // The scene's own arrangement (worldAuthored = keep): an audience or a rank keeps everyone where the scene put them.
     std::vector<cw::AuthoredPerson> authoredPeople;
-    std::vector<int> authoredIndex;  // -1 the owner, else an index into people
     if (owner && owner->yaw) {
         authoredPeople.push_back({owner->at, *owner->yaw, false, true, true, false, true});
-        authoredIndex.push_back(-1);
     }
     for (int i = 0; i < static_cast<int>(people.size()); ++i) {
         Person const& p = people[static_cast<std::size_t>(i)];
         if (!p.yaw) continue;
         authoredPeople.push_back({p.at, *p.yaw, p.squad, p.speaker, true, !p.walks, false});
-        authoredIndex.push_back(i);
+    }
+    // NearPawns can complete a deliberately staged audience. They must never
+    // occupy circle slots, contribute dialogue lines or receive walk goals.
+    if (in.Has("bystanders")) {
+        auto const before = authoredPeople.size();
+        for (auto const& v : in.Get("bystanders").Items()) {
+            auto const at = Point(v.Get("at"));
+            if (!at || v.Get("yaw").GetKind() != json::Value::Kind::Number) continue;
+            authoredPeople.push_back({*at, v.Number("yaw"), false, false, false, false, false});
+        }
+        out["bystanders"] = static_cast<int>(authoredPeople.size() - before);
     }
     cw::AuthoredFormationResult const authored = cw::AuthoredFormation(authoredPeople, &formationOrigin);
     out["authored"] = authored.authored ? json::Value(authored.kind) : json::Value();
     bool const keep = authored.authored && !authored.facingYou;
+    if (in.Has("bystanders")) out["holdFormation"] = keep;
 
     // The conversational circle (ME1's clusters, the sequels' the same: game/SequelCircle.inc SequelClusters, FormSequelCircle).
     cw::CircleSettings const cs;  // the defaults are both modules' ([Cinematics] worldCircle*)

@@ -399,6 +399,42 @@ def test_director(exe):
     import scene_formation as formation
     import scene_transfer as transfer
     import scene_events as events
+    import scene_navigation as nav
+
+    # Same display tag, different placed actors. Alternates from another level
+    # must never be merged into a larger formation.
+    with tempfile.TemporaryDirectory() as folder:
+        scan = Path(folder)/'scan.jsonl'
+        rows = [dict(game='LE2',kind='start',package=p,conv='meeting') for p in ('A','B')]
+        rows += [dict(game='LE2',kind='pawn',package='A',name=f'person{i}',tag=tag,at=[x,0,0],yaw=180)
+                 for i,(x,tag) in enumerate([(200,'guard'),(300,'guard'),(400,'lead'),(1201,'other')])]
+        scan.write_text('\n'.join(json.dumps(r) for r in rows+[rows[2]]),encoding='utf8')
+        try:
+            events.nearby(scan,'LE2','meeting',[0,0,0],{'lead'})
+            check(False,'ambiguous start package accepted')
+        except ValueError:
+            pass
+        audience = events.nearby(scan,'LE2','meeting',[0,0,0],{'lead'},'A')['candidates']
+        check(len(audience)==2 and audience[0]['name']!=audience[1]['name'],'nearby actors by object identity')
+    arrangement = dict(id='group',start=[0,900,0],mark=[0,900,0],owner=dict(id=-1,at=[0,0,0],yaw=0),
+                       people=[dict(id=1,at=[400,0,0],yaw=180,lines=0)])
+    for size in (0,1,2):
+        r = formation.predict(Path(exe),dict(arrangement,bystanders=audience[:size]))
+        check(r['holdFormation']==(size==2) and len(r['spots'])==2 and r['bystanders']==size,
+              'bystanders can complete an audience without receiving positions')
+
+    request = [dict(ms=300,kind='walk goal',at=[600,0,0])]
+    options = nav.alternatives([0,0,0],[200,0,0],request)
+    check(set(options['routes'])=={'stop','pass'} and abs(options['routes']['stop'][-1][1]-132)<1e-6 and
+          options['ifStoppedMs']==5233,'independent stop and pass alternatives with a delayed stall')
+    check('stop' not in nav.alternatives([0,0,0],[50,0,0],request)['routes'],
+          'initial overlap is not a new collision')
+    obstruction = dict(ms=1000,kind='obstructed',hit=dict(cm=31.5))
+    check(not nav.alternatives([0,0,0],[200,0,0],request+[obstruction])['routes'],
+          'wall first excludes player contact')
+    audit = nav.progress(request+[dict(ms=800,kind='retry'),dict(ms=3200,kind='stalled')],
+                         [(300,[50,0,0]),(800,[0,0,0]),(900,[7,0,0]),(1200,[8,0,0]),(3100,[10,0,0])])
+    check(audit[0]['quietMs']==2000 and audit[0]['samples']==4,'progress resets at retry and eight cm')
 
     def formation_case(**changes):
         person = dict(id=1, at=[300,0,0], foot=[60,0,0], party=True, inScene=True,

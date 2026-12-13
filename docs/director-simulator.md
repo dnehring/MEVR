@@ -209,6 +209,42 @@ state are incomplete or absent. Raw mesh traces approximate engine
 collision filtering. The event adapter currently applies sequel staging
 assumptions. Check LE1 policy and paired recordings before claiming parity.
 
+## Check movement eligibility and clearance
+
+Add `--nearby-scan` with the same game's private plain scan to
+`scene_events.py`. If the conversation starts in several packages,
+select a known one with `--start-package` (without the extension).
+Keep the original geometry report for comparison. This example reuses
+the log, geometry and census from the preceding steps.
+
+```powershell
+python -I tools/scene_events.py --cinema scratch/cinema.json --world-log $worldLog --poses $poses --geometry scratch/region.jsonl.gz --nearby-scan $scan --out scratch/nearby.json
+python -I tools/scene_events.py review scratch/nearby.json --baseline scratch/with-geometry.json --html scratch/nearby.html
+```
+
+The scanner estimates up to 24 nearby pawns within 12 m of the owner
+in that start package. Match by package and object path. Exclude tags
+represented by the opening cast or on-foot squad and the henchman prefix.
+Two other pawns can share a tag. They only contribute to the native
+authored formation check, with no speaking role or walk target.
+Presence, visibility, seating, streaming, live facing and spawned pawns
+remain unknown. The option assumes the candidates are present and
+standing. Compare both forecasts before acting on a change.
+
+For straight walks entering the stationary player's 68 cm clearance,
+the report also compares stopping at contact with a tangent route around
+the player. Check the proposed curve against static geometry when supplied.
+If the actor starts inside clearance, only the separating route is tested.
+A wall encountered first or a later placement limits the comparison.
+The event forecast stays independent of the measured errors.
+
+`ifStoppedMs` is a conditional timeout estimate, two seconds after the
+simulated contact. Separately, replay resets progress at a logged retry
+and measures the time from the last sampled 8 cm displacement to the
+terminal event. Sparse or hidden samples can overstate inactivity. These
+diagnostics cannot select the winning route or establish why an AI goal
+was cleared. The original geometry forecast remains the primary route.
+
 ## Scope
 
 The first implementation runs selected LE1, LE2 and LE3 dialogue routes

@@ -666,3 +666,38 @@ only. Next validate against fresh moving groups, actual loaded level
 sets and paired evidence in the other games, and test which proposed
 walks should be issued before tuning speed. The private comparison is
 `scratch/director-transfer-01/Geometry.html`.
+
+## Bystanders and first-walk alternatives, 2026-12-12
+
+The same eight recordings now have an optional start-package estimate
+of nearby people ([workflow](director-simulator.md#check-movement-eligibility-and-clearance)).
+Tali's runtime named an audience of three. The observer captured the
+leader but left out two nearby actors sharing a tag. Zero or one extra
+person yielded two predicted squad walks. Both together let the existing
+native rule recognize the audience and suppress both walks. This removed
+the 348 and 309 cm peak errors across 81 samples each. All other scored
+XY series stayed identical to the prior geometry forecast. This is a
+retrospective check. Verify against an unseen group before relying on
+package membership as a proxy for live presence.
+
+First-walk diagnostics in `scratch/director-transfer-01/Movement.html`
+use the previous speed, stopping distance and clearance. On the oblique
+approach Jacob's stop-at-contact alternative gave 31 cm peak and 7 cm
+final error. Going around was clear of static collision but ended 127 cm
+off. In the original introduction he started inside the clearance and
+passed successfully, with the tangent route finishing 6 cm off. At
+Veetor's door the wall came first for Jacob and blocked Miranda's proposed
+detour. The three recorded stalls came 1.94, 1.95 and 2.28 seconds after
+the last measured progress. Treat stop versus pass as unresolved.
+
+The separate Liara lane planned a scripted upstream event, then LE2
+failed at startup before the first game tick or save load. Restoration
+verified zero differences. The crash at LE2 +0x98C7EA remains unexplained.
+No Liara comparison resulted. Retain the launch evidence for triage.
+
+The lane's offline review found Miranda's opening gaze flagged in eight
+briefing recordings, including two stationary controls. Check head and
+face axes, aimed target and authored animation at the same entry and
+time before proposing any turn. Wilson's head jump near 9.5 s recurred
+in seven introductions. Samara had no judged looks in this check.
+Preserve the held-pose rule. No player-facing changes.
