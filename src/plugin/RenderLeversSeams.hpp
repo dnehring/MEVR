@@ -55,6 +55,7 @@ inline bool StereoFrameActive() noexcept {
     return false;
 }
 inline void NotifyOneDrawPass0Complete() noexcept {}
+inline void NoteRenderedEye0Camera(float const*, float const*) noexcept {}
 inline std::atomic<bool> g_oneDrawStereo{false};
 
 } // namespace seam

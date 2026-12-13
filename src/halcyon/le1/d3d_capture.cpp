@@ -332,6 +332,8 @@ unsigned long long g_stereoPublishedPairCount = 0;
 // [CAPTUREPOSE] Head-look arm captured with each texture bank. This is the ownership link that
 // the old submit-time live RenderHook stamp was missing.
 unsigned long long g_stereoPairArm[kStereoPassBanks] = {};
+unsigned long long g_stereoPairLiveArm[kStereoPassBanks] = {};
+bool g_stereoPairResolved[kStereoPassBanks] = {};
 
 constexpr UINT kSavedVertexBufferCount = 8;
 constexpr UINT kSavedConstantBufferCount = 16;
@@ -2400,7 +2402,12 @@ bool EnsureStereoPassTextures(const D3D11_TEXTURE2D_DESC& srcDesc) noexcept
     g_stereoPublishedBank = -1;
     g_stereoWriteHasPass0 = false;
     g_stereoPublishedPairCount = 0;
-    for (int bank = 0; bank < kStereoPassBanks; ++bank) g_stereoPairArm[bank] = 0;
+    for (int bank = 0; bank < kStereoPassBanks; ++bank)
+    {
+        g_stereoPairArm[bank] = 0;
+        g_stereoPairLiveArm[bank] = 0;
+        g_stereoPairResolved[bank] = false;
+    }
 
     bool created = true;
     for (int bank = 0; bank < kStereoPassBanks; ++bank)
@@ -4144,6 +4151,7 @@ std::atomic<unsigned> g_sfrComposThisPresent{0};
 // write can change the snapshot, so skipping clean ones is lossless by construction.
 std::atomic_bool g_sfrBbDirty{false};
 std::atomic_bool g_sfrPass0Captured{false};
+std::atomic<unsigned long long> g_renderedPairArm{0};   // [MEVR] true eye-0 FSceneRenderer arm, set on render thread
 std::atomic<unsigned> g_sfrCapLogs{0};
 // [CLEANVRCINE] cine pass-boundary mode (published per frame by xr_session = Stereo 2 active in a
 // convo/cutscene). Conversations run a DIFFERENT post chain - the gameplay composite hash never
@@ -4344,6 +4352,7 @@ void SfrOnPresent() noexcept           // render thread, from PresentHook (befor
     g_sfrCineBbBatches = 0;   // render-thread only, reset per present
     g_sfrCineInBbBatch = nullptr;
     g_sfrPass0Captured.store(false, std::memory_order_release);
+    g_renderedPairArm.store(0ull, std::memory_order_release);
     g_sfrComposThisPresent.store(0, std::memory_order_release);
     g_sfrCapturePresentsLeft.fetch_sub(1, std::memory_order_acq_rel);
 }
@@ -7861,12 +7870,21 @@ void NotifySfrReplayEnqueued() noexcept
 void NotifyOneDrawPass0Complete() noexcept
 {
     // Render thread: one-Draw pass 0 just finished onto the backbuffer and pass 1 is about to replay.
-    // Capture pass 0 directly so tails with zero ClearDepthStencilView calls (e.g. WorldUi shop in mode 7)
-    // still publish stereo pairs and keep MevrHudPanelDraw armed.
-    if (!SfrCaptureArmed() || g_sfrPass0Captured.load(std::memory_order_acquire))
+    // Always capture pass 0 here whenever the backbuffer was dirtied (or not yet captured), overwriting
+    // any stale pre-pass-0 depth-clear snapshot of the previous frame (essential when the tail has zero
+    // depth clears, e.g. WorldUi shop in mode 7) and clearing g_sfrBbDirty so pass 1's foreground clear
+    // doesn't perform a redundant backbuffer copy.
+    if (!SfrCaptureArmed())
+        return;
+    if (!g_sfrBbDirty.load(std::memory_order_acquire) && g_sfrPass0Captured.load(std::memory_order_acquire))
         return;
     g_sfrBbDirty.store(false, std::memory_order_relaxed);
     SfrOnSceneDepthClear();
+}
+
+void SetRenderedPairArm(unsigned long long arm) noexcept
+{
+    g_renderedPairArm.store(arm, std::memory_order_release);
 }
 
 bool PreallocateStereoPassTextures() noexcept
@@ -7918,16 +7936,57 @@ bool CaptureStereoPass(int pass) noexcept
         }
         if (pass == 0)
         {
-            // Both SFR passes reuse one main-pass head-look latch. Stamp it when pass 0's pixels
-            // enter this bank, then publish that metadata only when pass 1 completes the pair.
-            g_stereoPairArm[g_stereoWriteBank] =
-                static_cast<unsigned long long>(MELEVR::RenderHook::GetPairArmSeq());
+            // [MEVR] Stamp with the arm resolved directly from the FSceneRenderer that rendered eye 0 on this
+            // render thread, instead of reading the game thread's live g_pairArmSeq atomic (which races ahead
+            // by 1 frame under UE3's one-frame thread lag and caused 1-frame head-turn pose jumps).
+            const unsigned long long renderedArm = g_renderedPairArm.load(std::memory_order_acquire);
+            const unsigned long long liveArm = static_cast<unsigned long long>(MELEVR::RenderHook::GetPairArmSeq());
+            g_stereoPairArm[g_stereoWriteBank] = (renderedArm != 0ull) ? renderedArm : liveArm;
+            g_stereoPairLiveArm[g_stereoWriteBank] = liveArm;
+            g_stereoPairResolved[g_stereoWriteBank] = (renderedArm != 0ull);
             g_stereoWriteHasPass0 = true;
         }
         else if (g_stereoWriteHasPass0)
         {
-            g_stereoPublishedBank = g_stereoWriteBank;
+            const int bank = g_stereoWriteBank;
+            g_stereoPublishedBank = bank;
             ++g_stereoPublishedPairCount;
+
+            // Periodic diagnostic (dev channels only): count how often live g_pairArmSeq had already raced ahead
+            // on published stereo pairs (measured once per published pair, ignoring overwritten pre-pass-0 clears).
+            if (MELEVR::MevrBridge::DevChannels())
+            {
+                static uint64_t s_armLogMs = 0;
+                static unsigned s_armTotal = 0, s_armRaced = 0, s_armUnmatched = 0;
+                static unsigned long long s_armMaxLead = 0;
+                ++s_armTotal;
+                const unsigned long long stampedArm = g_stereoPairArm[bank];
+                const unsigned long long liveArm = g_stereoPairLiveArm[bank];
+                if (!g_stereoPairResolved[bank])
+                {
+                    ++s_armUnmatched;
+                }
+                else if (liveArm != stampedArm)
+                {
+                    ++s_armRaced;
+                    const unsigned long long lead = liveArm > stampedArm ? (liveArm - stampedArm) : (stampedArm - liveArm);
+                    if (lead > s_armMaxLead) s_armMaxLead = lead;
+                }
+                const uint64_t nowMs = GetTickCount64();
+                if (s_armLogMs == 0) s_armLogMs = nowMs;
+                if (nowMs - s_armLogMs >= 10000)
+                {
+                    char line[224];
+                    std::snprintf(line, sizeof(line),
+                        "[MEVR-ARMRACE] published pairs in %.1f s: total=%u racedFixed=%u unmatched=%u maxLiveLead=%llu",
+                        (nowMs - s_armLogMs) / 1000.0, s_armTotal, s_armRaced, s_armUnmatched, s_armMaxLead);
+                    LogLine(line);
+                    s_armTotal = s_armRaced = s_armUnmatched = 0;
+                    s_armMaxLead = 0;
+                    s_armLogMs = nowMs;
+                }
+            }
+
             if (g_stereoPublishedPairCount <= 16 || (g_stereoPublishedPairCount % 120) == 1)
             {
                 LogLine("[PASSCAP] published complete stereo pair count=" +

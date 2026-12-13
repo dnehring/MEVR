@@ -9022,6 +9022,41 @@ void TestSceneCaptureScope() {
     CHECK(!sc::SceneDepthMatchesEye(2118, 1920, 4, 1792, 1920, true, 1792, 1920));  // MSAA rejected when single-sample required
     CHECK(sc::SceneDepthMatchesEye(2118, 1920, 4, 1792, 1920, true, 1792, 1920, false));  // LE3 MSAA-allowed variant
     CHECK(!sc::SceneDepthMatchesEye(1792, 1920, 1, 0, 1920, true, 1792, 1920));
+    // Drawn-camera arm resolution: when the game thread has already advanced to frame N+1 before frame N renders,
+    // matching the render thread's ViewMatrix + PreViewTranslation resolves frame N's exact arm (never N+1).
+    {
+        auto makeRec = [](std::uint64_t seq, std::uint64_t arm, float yawRad, float x) {
+            sc::DrawnCameraRecord r{};
+            r.seq = seq;
+            r.arm = arm;
+            float const c = std::cos(yawRad), s = std::sin(yawRad);
+            r.rot[0] = c; r.rot[1] = -s; r.rot[2] = 0.0f;
+            r.rot[3] = s; r.rot[4] = c;  r.rot[5] = 0.0f;
+            r.rot[6] = 0.0f; r.rot[7] = 0.0f; r.rot[8] = 1.0f;
+            r.pos[0] = x; r.pos[1] = 100.0f; r.pos[2] = 350.0f;
+            return r;
+        };
+        sc::DrawnCameraRecord const ring[4] = {
+            makeRec(10, 500, 0.00f, 10.0f),
+            makeRec(11, 501, 0.05f, 10.0f),  // game thread already built N+1 (~2.9 deg turned)
+            makeRec(12, 502, 0.05f, 10.0f),  // still head duplicate of 501
+            makeRec(13, 503, 0.05f, 10.0f),  // still head duplicate of 501
+        };
+        std::uint64_t matched = 0;
+        // Render thread draws frame 10 while game thread already wrote 11..13 -> must pick arm 500, seq 10!
+        CHECK(sc::MatchDrawnCameraArm(ring, 4, ring[0].rot, ring[0].pos, 9, &matched) == 500);
+        CHECK(matched == 10);
+        // Still head across frames 11..13 -> FIFO picks 11 (arm 501), then 12 (arm 502), then 13 (arm 503).
+        CHECK(sc::MatchDrawnCameraArm(ring, 4, ring[1].rot, ring[1].pos, 10, &matched) == 501);
+        CHECK(matched == 11);
+        CHECK(sc::MatchDrawnCameraArm(ring, 4, ring[2].rot, ring[2].pos, 11, &matched) == 502);
+        CHECK(matched == 12);
+        CHECK(sc::MatchDrawnCameraArm(ring, 4, ring[3].rot, ring[3].pos, 12, &matched) == 503);
+        CHECK(matched == 13);
+        // Unrelated camera (e.g. reflection or cut not in ring) -> 0.
+        auto const other = makeRec(99, 999, 1.2f, -500.0f);
+        CHECK(sc::MatchDrawnCameraArm(ring, 4, other.rot, other.pos, 13, &matched) == 0);
+    }
 }
 
 void TestScopeCapture() {

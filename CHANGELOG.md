@@ -9,6 +9,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## 0.5.4 (2026-12-12)
 
+- **Smooth head-turning in Mass Effect 1.** Fixed a race between the game thread and render thread where fast frames could
+  stamp a finished eye pair with the next frame's head pose, causing severe jitter when turning your head left and right even
+  at a locked frame rate. Each rendered eye-0 view now resolves its exact pose arm directly from the scene renderer's camera.
 - **Clean reflective floors and working in-world shops from conversations in Mass Effect 1.** Turning planar reflections off
   (the default) now skips the reflection render completely and clears the floor's reflection texture to black, eliminating
   single-eye hologram reflections and mismatched character reflections on reflective floors like the Presidium Emporium.

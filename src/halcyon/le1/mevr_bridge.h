@@ -475,4 +475,8 @@ void InterpolateDestinationWritten(void* interpolateMode, void* toMode, float co
 // [MEVR] Render thread, in one-Draw (sharePass 5) right after pass 0 finishes and before pass 1 replays:
 // ensures pass 0 is captured even when the replayed tail contains no ClearDepthStencilView (e.g. WorldUi shop in mode 7).
 void NotifyOneDrawPass0Complete() noexcept;
+
+// [MEVR] Render thread, at eye-0 SceneRenderHook entry: resolves the exact pose arm that built this FSceneRenderer
+// from its ViewMatrix rot[9] and -PreViewTranslation pos[3] and publishes it to D3DCapture::SetRenderedPairArm.
+void NoteRenderedEye0Camera(float const rot[9], float const pos[3]) noexcept;
 }

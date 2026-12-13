@@ -662,7 +662,7 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 82 | 82 | 66 | run 99, out 7, ungated 32, unreferenced 16, unbuilt 4 | 37 of 88 | 95 |
+| LE1 | halcyon-le1 | 82 | 82 | 66 | run 99, out 7, ungated 32, unreferenced 16, unbuilt 4 | 37 of 88 | 96 |
 | LE2 | halcyon-le2 | 87 | 76 | 70 | run 95, ready 8, out 12, ungated 35, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
 | LE3 | halcyon-le3 | 88 | 74 | 64 | run 91, ready 8, out 14, ungated 32, unreferenced 10, unbuilt 3 | 74 of 88 | 3 |
 <!-- /parity:summary -->
@@ -1231,6 +1231,7 @@ Each renderer's own seams (`MevrBridge`, its tree's `mevr_bridge.h`): the per-re
 | `NoteHudPanelDraw` | yes | - | - |
 | `NoteHudPanelTint` | yes | - | - |
 | `NotePixelShaderCreated` | yes | - | - |
+| `NoteRenderedEye0Camera` | declared | - | - |
 | `NotifyOneDrawPass0Complete` | declared | - | - |
 | `OnFlatQuad` | yes | - | - |
 | `OnGalaxyHologram` | yes | - | - |

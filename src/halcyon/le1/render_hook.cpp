@@ -22,6 +22,7 @@
 #include "le1_game.h"
 #include "mevr_bridge.h"   // [MEVR] PerEyeViewState
 #include "vr_config.h"
+#include "core/vr/SceneCaptureScope.hpp"   // [MEVR] DrawnCameraRecord / MatchDrawnCameraArm
 
 using MELEVR::Logger::LogLine;
 
@@ -1949,6 +1950,14 @@ struct MevrDrawnSlot
 };
 MevrDrawnSlot g_mevrDrawn[64];
 
+// [MEVR] Sequential game-thread drawn-camera ring so the render thread can match its FSceneRenderer's
+// ViewMatrix + PreViewTranslation back to the exact arm that built it, without racing live g_pairArmSeq.
+constexpr size_t kMevrDrawnRingSize = 32;
+std::mutex g_mevrDrawnRingMutex;
+mevr::vr::scene_capture::DrawnCameraRecord g_mevrDrawnRing[kMevrDrawnRingSize]{};
+uint64_t g_mevrDrawnRingSeq = 0;
+uint64_t g_mevrLastConsumedSeq = 0;  // render thread only
+
 bool ReadDrawnCameraSEH(void* fsv, float rot[9], float pos[3]) noexcept
 {
     __try
@@ -1967,7 +1976,7 @@ bool ReadDrawnCameraSEH(void* fsv, float rot[9], float pos[3]) noexcept
     }
 }
 
-void MevrRecordDrawnCamera(void* fsv, uint64_t arm) noexcept
+void MevrRecordDrawnCamera(void* fsv, uint64_t arm, bool recordRing) noexcept
 {
     if (arm == 0ull) return;
     float rot[9], pos[3];
@@ -1978,6 +1987,17 @@ void MevrRecordDrawnCamera(void* fsv, uint64_t arm) noexcept
     for (int i = 0; i < 9; ++i) s.rot[i] = rot[i];
     for (int i = 0; i < 3; ++i) s.pos[i] = pos[i];
     s.arm.store(arm, std::memory_order_release);
+
+    if (recordRing)
+    {
+        std::lock_guard<std::mutex> lock(g_mevrDrawnRingMutex);
+        const uint64_t seq = ++g_mevrDrawnRingSeq;
+        auto& entry = g_mevrDrawnRing[(seq - 1ull) % kMevrDrawnRingSize];
+        entry.seq = seq;
+        entry.arm = arm;
+        for (int i = 0; i < 9; ++i) entry.rot[i] = rot[i];
+        for (int i = 0; i < 3; ++i) entry.pos[i] = pos[i];
+    }
 }
 }  // namespace
 namespace MELEVR::MevrBridge
@@ -2431,7 +2451,7 @@ int RefreshInverseSlotsSEH(void* fsv, const InvSlot* slots, int count) noexcept
     __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 
-void PostProcessPerspectiveFsv(void* fsv, bool aerPrimaryView = false) noexcept
+void PostProcessPerspectiveFsv(void* fsv, bool aerPrimaryView = false, bool recordRing = false) noexcept
 {
     if (fsv == nullptr || !IsPerspectiveSEH(fsv)) return;
 
@@ -2648,7 +2668,7 @@ void PostProcessPerspectiveFsv(void* fsv, bool aerPrimaryView = false) noexcept
         {
             if (ApplyHeadRotation(fsv, yawRad, pitchRad)) invmatPitchRad = pitchRad;
         }
-        if (!t_fvcReplay) MevrRecordDrawnCamera(fsv, g_pairArmSeq.load(std::memory_order_acquire));   // [MEVR] research/111
+        if (!t_fvcReplay) MevrRecordDrawnCamera(fsv, g_pairArmSeq.load(std::memory_order_acquire), recordRing);   // [MEVR] research/111
     }
 
     // [SFRCONV 2026-07-20 FINAL] convergence is NO LONGER applied at render AT ALL (ApplyConvergenceSEH
@@ -2850,8 +2870,8 @@ bool TryP1LayoutStereo(std::uintptr_t retRva,
     const bool leftNudged = ApplyEyeOffsetAER(fsvLeft, -he);
     const bool rightNudged = ApplyEyeOffsetAER(fsvRight, +he);
 
-    PostProcessPerspectiveFsv(fsvLeft);
-    PostProcessPerspectiveFsv(fsvRight);
+    PostProcessPerspectiveFsv(fsvLeft, false, true);
+    PostProcessPerspectiveFsv(fsvRight, false, false);
 
     if (logSample)
     {
@@ -2951,7 +2971,7 @@ void* __fastcall HookCalcSceneView(void* a1, void* a2, void* a3, void* a4, void*
 
     void* fsv = g_origCalc(a1, a2, a3, a4, a5, a6);
     // In AER only the primary view is shifted and stamped. Outside AER preserve established behavior.
-    if (!aerEnabled || isPrimary) PostProcessPerspectiveFsv(fsv, aerEnabled && isPrimary);
+    if (!aerEnabled || isPrimary) PostProcessPerspectiveFsv(fsv, aerEnabled && isPrimary, retRva == kGameplayCalcSceneViewReturnRva);
     return fsv;
 }
 
@@ -3333,6 +3353,24 @@ bool MevrDrawnCamera(uint64_t arm, float rot[9], float origin[3]) noexcept   // 
     for (int i = 0; i < 3; ++i) origin[i] = s.pos[i];
     std::atomic_thread_fence(std::memory_order_acquire);
     return s.arm.load(std::memory_order_acquire) == arm;
+}
+
+uint64_t ResolveRenderedCameraArm(const float rot[9], const float pos[3]) noexcept
+{
+    if (rot == nullptr || pos == nullptr) return 0ull;
+    mevr::vr::scene_capture::DrawnCameraRecord snap[kMevrDrawnRingSize];
+    {
+        std::lock_guard<std::mutex> lock(g_mevrDrawnRingMutex);
+        std::memcpy(snap, g_mevrDrawnRing, sizeof(snap));
+    }
+    uint64_t matchedSeq = 0;
+    const uint64_t arm = mevr::vr::scene_capture::MatchDrawnCameraArm(
+        snap, kMevrDrawnRingSize, rot, pos, g_mevrLastConsumedSeq, &matchedSeq);
+    if (arm != 0ull && matchedSeq > g_mevrLastConsumedSeq)
+    {
+        g_mevrLastConsumedSeq = matchedSeq;
+    }
+    return arm;
 }
 
 // [CINETILT] read-and-reset for the [CINEJIT] per-second line: last camera tilt + the largest

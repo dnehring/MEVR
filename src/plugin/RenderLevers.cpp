@@ -2460,6 +2460,33 @@ bool ReadHeldView(void* renderer, std::uint8_t** view, hv::ViewPose* pose) noexc
     }
 }
 
+// Eye-0 FSceneView camera (same layout as Halcyon LE1's ReadDrawnCameraSEH: ViewMatrix +0x90, PreViewTranslation +0x250),
+// read from FSceneRenderer::Views[0] on the render thread under SEH so Halcyon can resolve the exact pose arm that built it.
+bool ReadRenderedEye0CameraSEH(void* renderer, float rot[9], float pos[3]) noexcept {
+    __try {
+        auto* const r = static_cast<std::uint8_t*>(renderer);
+        auto* const views = *reinterpret_cast<std::uint8_t* const*>(r + kRendererViews);
+        if (views == nullptr || *reinterpret_cast<int const*>(r + kRendererViews + 8) <= 0) {
+            return false;
+        }
+        float vm[16];
+        float pvt[3];
+        std::memcpy(vm, views + kViewViewMatrix, sizeof(vm));
+        std::memcpy(pvt, views + kViewPreViewTranslation, sizeof(pvt));
+        for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < 3; ++j) {
+                rot[3 * i + j] = vm[4 * j + i];
+            }
+        }
+        pos[0] = -pvt[0];
+        pos[1] = -pvt[1];
+        pos[2] = -pvt[2];
+        return std::isfinite(rot[0]) && std::isfinite(pos[0]) && std::isfinite(pos[1]) && std::isfinite(pos[2]);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 // An eye render (index 0 or 1) begins: its held set, or none (the lever off, no view read).
 void BeginHeldVisibility(void* renderer, int index) {
     t_heldEye = nullptr;
@@ -2580,8 +2607,18 @@ void SceneRenderHook(void* renderer) {
     if (gDepthTapsHooked) {
         TellRenderDepth(RenderPhase::Begin, renderer, nullptr, 0);   // research/80: the eye render's slot
     }
-    if (index == 0 && stereoNow) {
-        LearnEyeTarget(targetInfo);
+    if (index == 0) {
+        if (stereoNow) {
+            LearnEyeTarget(targetInfo);
+        }
+        if constexpr (kOneDrawSeams) {
+            if (Verified(kLayout.sceneRendererVerified)) {
+                float rot[9], pos[3];
+                if (ReadRenderedEye0CameraSEH(renderer, rot, pos)) {
+                    seam::NoteRenderedEye0Camera(rot, pos);
+                }
+            }
+        }
     }
     gRenderThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     bool const eyeHistory = BeginEyeHistory(renderer, index);

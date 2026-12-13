@@ -617,6 +617,12 @@ std::uint64_t Pass1Records() {
 void NotifyOneDrawPass0Complete() noexcept {
     MELEVR::D3DCapture::NotifyOneDrawPass0Complete();
 }
+void NoteRenderedEye0Camera(float const rot[9], float const pos[3]) noexcept {
+    uint64_t const arm = MELEVR::RenderHook::ResolveRenderedCameraArm(rot, pos);
+    if (arm != 0ull) {
+        MELEVR::D3DCapture::SetRenderedPairArm(static_cast<unsigned long long>(arm));
+    }
+}
 bool NewestPass1View(Pass1View* out) {
     std::lock_guard<std::mutex> const lock(gPass1Mutex);
     if (gPass1Next == 0) return false;

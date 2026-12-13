@@ -65,6 +65,11 @@ void NotifySfrReplayEnqueued() noexcept;
 // (e.g. a WorldUi shop screen in mode 7 where no foreground DPG clear runs).
 void NotifyOneDrawPass0Complete() noexcept;
 
+// [MEVR] render thread, at eye-0 SceneRenderHook entry: records the exact pose arm resolved from the
+// FSceneRenderer's own ViewMatrix/PreViewTranslation so CaptureStereoPass(0) stamps the pair with the arm
+// that actually rendered those pixels instead of racing the game thread's live g_pairArmSeq atomic.
+void SetRenderedPairArm(unsigned long long arm) noexcept;
+
 // [CLEANVRCINE] cine pass-boundary mode: convo/cutscene post chains never run the gameplay composite
 // shader the pass-0 boundary keys on, so cine switches the boundary to a composite-independent
 // backbuffer-batch trigger. Published per frame from xr_session (Stereo 2 + cine context).

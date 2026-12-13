@@ -101,6 +101,10 @@ uint64_t GetPairArmSeq() noexcept;
 // every view edit: rot = the world->view 3x3 as column-vector rows (rot[3*i+j] = VM[4*j+i]), origin = ViewOrigin (UU).
 // False when that arm's record was overwritten or is being written.
 bool MevrDrawnCamera(uint64_t arm, float rot[9], float origin[3]) noexcept;
+// [MEVR] Render thread: resolve the exact pose arm that built the FSceneRenderer currently being rendered (matched by
+// its eye-0 ViewMatrix rot[9] and -PreViewTranslation pos[3] against the game thread's sequential drawn-camera ring).
+// Prevents stamping rendered pixels with a live g_pairArmSeq that the game thread already advanced to frame N+1.
+uint64_t ResolveRenderedCameraArm(const float rot[9], const float pos[3]) noexcept;
 // [CINETILT] last cine camera tilt (deg) + max per-frame camera basis rotation since the previous
 // call (deg, reset on read). Feeds the [CINEJIT] per-second line.
 void ReadCineCamTelemetry(float& tiltDeg, float& camStepDegMax) noexcept;

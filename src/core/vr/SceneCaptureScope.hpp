@@ -6,6 +6,8 @@
 // state for a capture's passes: the rules for it, free of the engine so the tests can read them (plugin/RenderLevers
 // holds the thread-local state and the hooks).
 
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 namespace mevr::vr::scene_capture {
@@ -60,6 +62,109 @@ constexpr bool SceneDepthMatchesEye(std::uint32_t texW, std::uint32_t texH, std:
     if (requireSingleSample && samples != 1) return false;
     if (texW == eyeW && texH == eyeH) return true;
     return texW >= eyeW && texH >= eyeH && haveViewport && vpW == eyeW && vpH == eyeH;
+}
+
+// One pass-0 FSceneView camera built on the game thread, paired with the exact pose arm it latched.
+// UE3 allows the game thread to run one frame ahead of the render thread, so reading a single live pair-arm atomic on
+// the render thread at CaptureStereoPass(0) races whenever the game thread starts frame N+1 before frame N finishes
+// rendering (tagging frame N's pixels with frame N+1's pose -> 1-frame head-turn jitter). Matching the render thread's
+// FSceneRenderer ViewMatrix + PreViewTranslation against this ring resolves the exact arm that built those pixels.
+struct DrawnCameraRecord {
+    std::uint64_t seq = 0;  // strictly increasing game-thread Draw sequence (0 = empty)
+    std::uint64_t arm = 0;  // latched head pose arm
+    float rot[9]{};         // world->view 3x3 (rot[3*i+j] = VM[4*j+i])
+    float pos[3]{};         // -PreViewTranslation (UU)
+};
+
+inline std::uint64_t MatchDrawnCameraArm(DrawnCameraRecord const* records, std::size_t count, float const rot[9],
+    float const pos[3], std::uint64_t lastConsumedSeq, std::uint64_t* matchedSeqOut = nullptr) {
+    if (records == nullptr || count == 0 || rot == nullptr || pos == nullptr) {
+        return 0;
+    }
+    auto errorsOf = [&](DrawnCameraRecord const& r, float& rotErr, float& posErr) {
+        rotErr = 0.0f;
+        for (int i = 0; i < 9; ++i) {
+            float const d = std::fabs(r.rot[i] - rot[i]);
+            if (d > rotErr) rotErr = d;
+        }
+        posErr = 0.0f;
+        for (int i = 0; i < 3; ++i) {
+            float const d = std::fabs(r.pos[i] - pos[i]);
+            if (d > posErr) posErr = d;
+        }
+    };
+    // Pass 1: exact unconsumed match (bit-identical or within tiny float noise). On a still head where multiple
+    // unconsumed frames share the same camera, prefer the oldest seq > lastConsumedSeq to preserve strict FIFO order.
+    constexpr float kExactRot = 1e-4f;
+    constexpr float kExactPos = 0.05f;
+    bool haveExact = false;
+    std::size_t exactIdx = 0;
+    float exactRot = 0.0f;
+    float exactPos = 0.0f;
+    for (std::size_t i = 0; i < count; ++i) {
+        DrawnCameraRecord const& r = records[i];
+        if (r.seq <= lastConsumedSeq || r.arm == 0) continue;
+        float rErr = 0.0f, pErr = 0.0f;
+        errorsOf(r, rErr, pErr);
+        if (rErr > kExactRot || pErr > kExactPos) continue;
+        if (!haveExact) {
+            haveExact = true;
+            exactIdx = i;
+            exactRot = rErr;
+            exactPos = pErr;
+            continue;
+        }
+        // Treat entries that are both near-identical to the query as a tie and break ties by oldest seq (FIFO).
+        bool const tied = std::fabs(rErr - exactRot) <= 1e-6f && std::fabs(pErr - exactPos) <= 1e-3f;
+        if (tied ? (r.seq < records[exactIdx].seq)
+                 : (rErr * 100.0f + pErr < exactRot * 100.0f + exactPos)) {
+            exactIdx = i;
+            exactRot = rErr;
+            exactPos = pErr;
+        }
+    }
+    if (haveExact) {
+        if (matchedSeqOut != nullptr) *matchedSeqOut = records[exactIdx].seq;
+        return records[exactIdx].arm;
+    }
+    // Pass 2: loose fallback across all valid records (tolerates minor drift or a re-rendered frame), preferring
+    // unconsumed records when scores are close.
+    constexpr float kLooseRot = 5e-3f;
+    constexpr float kLoosePos = 2.0f;
+    bool haveLoose = false;
+    std::size_t looseIdx = 0;
+    float looseScore = 0.0f;
+    for (std::size_t i = 0; i < count; ++i) {
+        DrawnCameraRecord const& r = records[i];
+        if (r.seq == 0 || r.arm == 0) continue;
+        float rErr = 0.0f, pErr = 0.0f;
+        errorsOf(r, rErr, pErr);
+        if (rErr > kLooseRot || pErr > kLoosePos) continue;
+        float const score = rErr * 100.0f + pErr * 0.01f;
+        if (!haveLoose) {
+            haveLoose = true;
+            looseIdx = i;
+            looseScore = score;
+            continue;
+        }
+        bool const curUnconsumed = r.seq > lastConsumedSeq;
+        bool const bestUnconsumed = records[looseIdx].seq > lastConsumedSeq;
+        if (std::fabs(score - looseScore) <= 1e-4f) {
+            if (curUnconsumed != bestUnconsumed ? curUnconsumed
+                : (curUnconsumed ? r.seq < records[looseIdx].seq : r.seq > records[looseIdx].seq)) {
+                looseIdx = i;
+                looseScore = score;
+            }
+        } else if (score < looseScore) {
+            looseIdx = i;
+            looseScore = score;
+        }
+    }
+    if (haveLoose) {
+        if (matchedSeqOut != nullptr) *matchedSeqOut = records[looseIdx].seq;
+        return records[looseIdx].arm;
+    }
+    return 0;
 }
 
 }  // namespace mevr::vr::scene_capture

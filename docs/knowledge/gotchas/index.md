@@ -1,5 +1,6 @@
 # Rendering and stereo
 
+* [Stamping LE1 stereo pairs from live g_pairArmSeq races UE3's one-frame thread lag and jitters head turns](le1-pair-arm-game-render-race.md) - ME1 jittered during left-right head turns at a locked 72 fps (`[MEVR-TAGDEPTH]` flipping 1/2 `408/311`): `CaptureStereoPass(0)` read the game thread's live `g_pairArmSeq` after frame `N+1` overwrote it; eye-0 `SceneRenderHook` now resolves the exact arm from `FSceneRenderer::Views[0]` (`[MEVR-ARMRACE]`, `unmatched=0`); bitten 2026-11-28 and 2026-12-12.
 * [Startup fails before the first tick with no display on adapter zero](startup-without-adapter-output.md) - LE2 read 0x24 twice before a save load. Compare the HDR display enumeration with a working launch before investigating the scene.
 
 * [A rejected hybrid warp after a clipped draw can collapse stereo for a frame](hybrid-warp-rejection-collapses-stereo.md) - ME2 flashed flat with the head still on Quest 3 through Virtual Desktop. Check the reason codes and what both eyes receive on a rejected frame (2026-12-05).

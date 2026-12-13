@@ -4956,6 +4956,7 @@
     "NoteHudPanelDraw",
     "NoteHudPanelTint",
     "NotePixelShaderCreated",
+    "NoteRenderedEye0Camera",
     "NotifyOneDrawPass0Complete",
     "OnFlatQuad",
     "OnGalaxyHologram",
