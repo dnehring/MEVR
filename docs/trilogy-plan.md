@@ -1814,7 +1814,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Reopened 2026-12-13 (the owner wants two-ear audio on ME2 and ME3):** both exes export Wwise's API by name (308
   `AK::SoundEngine` functions: `SetBusConfig`, `SetPanningRule`, `Query::GetListenerPosition`, ...), so the sequels get it by
   virtual speakers: Wwise renders 7.1.4 to an endpoint we present, OpenAL Soft's loopback device binauralizes it.
-  [research/131](../research/131-sequel-3d-audio-wwise.md) is the plan, steps 1-7 (step 1 a probe run).
+  [research/131](../research/131-sequel-3d-audio-wwise.md) is the plan, steps 1-7 (step 1 a probe run). Open as [issue 9](https://github.com/dnehring/MEVR/issues/9) (the owner, 2026-12-13: parked, not now).
 - **Lives in:** `plugin/OpenAlSoft`, `engine/VoicePlace`, `game/SoundPlace`; the sequels' renderer (research/131) not yet.
 - **Left:** research/131 steps 1-7; placement (G38) after its step 1 says whether Wwise already places the voices.
 - **Who:** nobody yet.
