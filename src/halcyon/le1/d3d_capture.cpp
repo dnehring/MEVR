@@ -4774,9 +4774,32 @@ void STDMETHODCALLTYPE ClearDepthStencilViewHook(ID3D11DeviceContext* ctx, ID3D1
             {
                 D3D11_TEXTURE2D_DESC sfrDesc = {};
                 sfrTex->GetDesc(&sfrDesc);
-                if (sfrDesc.SampleDesc.Count == 1 &&
-                    sfrDesc.Width == g_sceneRenderW.load(std::memory_order_acquire) &&
-                    sfrDesc.Height == g_sceneRenderH.load(std::memory_order_acquire))
+                const UINT eyeW = g_sceneRenderW.load(std::memory_order_acquire);
+                const UINT eyeH = g_sceneRenderH.load(std::memory_order_acquire);
+                bool match = sfrDesc.SampleDesc.Count == 1 && eyeW != 0 && eyeH != 0 &&
+                             sfrDesc.Width == eyeW && sfrDesc.Height == eyeH;
+                if (!match && sfrDesc.SampleDesc.Count == 1 && eyeW != 0 && eyeH != 0 &&
+                    sfrDesc.Width >= eyeW && sfrDesc.Height >= eyeH && ctx != nullptr)
+                {
+                    // [MEVR] A wider SceneCapture2D (e.g. Follow Shepard spectator 2118x1192 with 1792x1920 eyes)
+                    // widens UE3's shared FSceneRenderTargets depth buffer; accept it when the active viewport matches the eye.
+                    D3D11_VIEWPORT vp = {};
+                    UINT nvp = 1;
+                    ctx->RSGetViewports(&nvp, &vp);
+                    if (nvp >= 1 && static_cast<UINT>(vp.Width) == eyeW && static_cast<UINT>(vp.Height) == eyeH)
+                    {
+                        match = true;
+                        static std::atomic<UINT> s_oversizedW{0}, s_oversizedH{0};
+                        if (s_oversizedW.exchange(sfrDesc.Width, std::memory_order_relaxed) != sfrDesc.Width ||
+                            s_oversizedH.exchange(sfrDesc.Height, std::memory_order_relaxed) != sfrDesc.Height)
+                        {
+                            LogLine("[ME2PORT] accepted oversized pooled scene depth clear " +
+                                    std::to_string(sfrDesc.Width) + "x" + std::to_string(sfrDesc.Height) +
+                                    " with eye viewport " + std::to_string(eyeW) + "x" + std::to_string(eyeH));
+                        }
+                    }
+                }
+                if (match)
                 {
                     static std::atomic<int> s_me2PortLogged{0};
                     if (s_me2PortLogged.exchange(1, std::memory_order_relaxed) == 0)
@@ -7833,6 +7856,17 @@ void NotifySfrReplayEnqueued() noexcept
     // Game thread: a replay was just enqueued; keep the render-side capture machine armed for the
     // next few presents (renewed every replay frame, so it disarms itself soon after SFR stops).
     g_sfrCapturePresentsLeft.store(4, std::memory_order_release);
+}
+
+void NotifyOneDrawPass0Complete() noexcept
+{
+    // Render thread: one-Draw pass 0 just finished onto the backbuffer and pass 1 is about to replay.
+    // Capture pass 0 directly so tails with zero ClearDepthStencilView calls (e.g. WorldUi shop in mode 7)
+    // still publish stereo pairs and keep MevrHudPanelDraw armed.
+    if (!SfrCaptureArmed() || g_sfrPass0Captured.load(std::memory_order_acquire))
+        return;
+    g_sfrBbDirty.store(false, std::memory_order_relaxed);
+    SfrOnSceneDepthClear();
 }
 
 bool PreallocateStereoPassTextures() noexcept

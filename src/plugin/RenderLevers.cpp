@@ -2351,6 +2351,7 @@ void OneDrawSecondEye(std::uint8_t* renderer) {
     t_replayToRightHalf = false;
     auto const* jitter = replayView.hasRasterKey ? replayView.jitterNdc : nullptr;
     TellEyeRender(0, first, jitter);   // research/78: the first eye's depth is final here
+    seam::NotifyOneDrawPass0Complete();  // pass 0 is complete on the backbuffer; capture it even if the tail has no depth clear
     BeginEyeScissor(1);
     t_wedgeReplay = true;   // otherEyeWedge 2: the replayed boxes' marked queries become ours (research/111)
     int const rc = ReplayDrawsSEH(renderer, first, second);
@@ -2809,12 +2810,18 @@ void CaptureSceneHook(void* captureInfo, void* mainRenderer) {
     ++t_captureDepth;
     std::uint32_t const drawsBefore = Draws();
 #if defined(MEVR_WITH_HALCYON)
-    // The UI world's squad member (research/57 section 7): our capture of it renders the UI world's scene, not the eye's.
-    ui_world_figure::CaptureSwap const figure = ui_world_figure::BeginCapture(captureInfo, mainRenderer);
-    if (!figure.skip) {
-        gCaptureSceneOrig(captureInfo, mainRenderer);
+    // planarReflections = 0 (game/CaptureHold -> HostServices v57): clear blanked reflection targets to black and skip
+    // their scene render so dynamic pawns and translucent holograms never reflect into the floor.
+    if (ui_world_figure::SkipBlankedCapture(captureInfo, gPresentContext)) {
+        // nothing rendered; leave t_captureDraws unchanged and restore eye render state below
+    } else {
+        // The UI world's squad member (research/57 section 7): our capture of it renders the UI world's scene, not the eye's.
+        ui_world_figure::CaptureSwap const figure = ui_world_figure::BeginCapture(captureInfo, mainRenderer);
+        if (!figure.skip) {
+            gCaptureSceneOrig(captureInfo, mainRenderer);
+        }
+        ui_world_figure::EndCapture(mainRenderer, figure);
     }
-    ui_world_figure::EndCapture(mainRenderer, figure);
 #else
     gCaptureSceneOrig(captureInfo, mainRenderer);
 #endif

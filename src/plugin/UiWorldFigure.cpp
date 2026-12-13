@@ -16,7 +16,10 @@
 #include <atomic>
 #include <cstring>
 #include <format>
+#include <mutex>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace mevr::host::ui_world_figure {
 
@@ -89,9 +92,61 @@ std::atomic<bool> gLoggedUmbraSkip{false};
 std::atomic<std::uint64_t> gSpectatorUmbraSkips{0};
 std::atomic<bool> gLoggedSpectatorSkip{false};
 
+// HostServices v57: planar reflection captures blanked by [Performance] planarReflections = 0 (game/CaptureHold).
+// Both CaptureUmbraCameraHook (game thread) and SkipBlankedCapture (render thread) read this list.
+std::mutex gBlankedMutex;
+std::vector<vr::scene_capture::BlankedTarget> gBlanked;
+std::atomic<bool> gHasBlanked{false};
+std::atomic<std::uint64_t> gBlankedClearGen{0};
+std::atomic<std::uint64_t> gBlankedUmbraSkips{0};
+std::atomic<std::uint64_t> gBlankedRenderSkips{0};
+
+std::optional<vr::scene_capture::BlankedTarget> FindBlanked(std::uint64_t target) {
+    if (target == 0 || !gHasBlanked.load(std::memory_order_acquire)) {
+        return std::nullopt;
+    }
+    std::lock_guard<std::mutex> const lock(gBlankedMutex);
+    for (auto const& e : gBlanked) {
+        if (e.target == target) {
+            return e;
+        }
+    }
+    return std::nullopt;
+}
+
+struct BlankedRtv {
+    std::uint64_t resource = 0;
+    ComPtr<ID3D11Texture2D> texture;
+    ComPtr<ID3D11RenderTargetView> rtv;
+    int tries = 0;
+    bool gaveUp = false;
+};
+// Guarded by gBlankedRtvMutex so Forget() can release COM objects immediately on teardown; pruned whenever gBlankedClearGen advances.
+std::mutex gBlankedRtvMutex;
+std::unordered_map<std::uint64_t, BlankedRtv> gBlankedRtvs;
+std::uint64_t gBlankedRtvGen = 0;
+sc::TexturePath gBlankedHint;
+
+DXGI_FORMAT BlankedRtvFormat(DXGI_FORMAT fmt) {
+    switch (fmt) {
+    case DXGI_FORMAT_R8G8B8A8_TYPELESS: return DXGI_FORMAT_R8G8B8A8_UNORM;
+    case DXGI_FORMAT_B8G8R8A8_TYPELESS: return DXGI_FORMAT_B8G8R8A8_UNORM;
+    case DXGI_FORMAT_R16G16B16A16_TYPELESS: return DXGI_FORMAT_R16G16B16A16_FLOAT;
+    case DXGI_FORMAT_R32G32B32A32_TYPELESS: return DXGI_FORMAT_R32G32B32A32_FLOAT;
+    case DXGI_FORMAT_R10G10B10A2_TYPELESS: return DXGI_FORMAT_R10G10B10A2_UNORM;
+    default: return DXGI_FORMAT_UNKNOWN;  // concrete format: pass nullptr desc to CreateRenderTargetView
+    }
+}
+
 void CaptureUmbraCameraHook(void* captureInfo, void* umbra, void* family) {
     std::uint64_t const ours = OurTarget();
-    std::uint64_t const probeTarget = (ours != 0 || vr::spectator::Latest(kFreshMs).target != 0) ? ProbeTarget(captureInfo) : 0;
+    bool const checkBlanked = gHasBlanked.load(std::memory_order_acquire);
+    std::uint64_t const probeTarget =
+        (ours != 0 || checkBlanked || vr::spectator::Latest(kFreshMs).target != 0) ? ProbeTarget(captureInfo) : 0;
+    if (checkBlanked && FindBlanked(probeTarget).has_value()) {
+        gBlankedUmbraSkips.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
     // The spectator's capture (research/49, 2026-11-07): Umbra's query pipeline runs across consecutive resolves, so a capture
     // from another place fed the eyes' next resolve its visibility. With the head camera in the room during a cutscene, the
     // cutscene lost whole meshes (Chakwas's hair, one eye's mesh in the conduit scene). Without a query of its own the probe
@@ -271,6 +326,114 @@ void EndCapture(void* mainRenderer, CaptureSwap const& swap) {
     }
 }
 
+void SetBlankedCaptures(vr::scene_capture::BlankedTarget const* list, std::uint32_t count) {
+    constexpr std::uint32_t kMaxBlanked = 64;
+    if (list == nullptr) count = 0;
+    if (count > kMaxBlanked) count = kMaxBlanked;
+    {
+        std::lock_guard<std::mutex> const lock(gBlankedMutex);
+        gBlanked.assign(list, list + count);
+        gHasBlanked.store(!gBlanked.empty(), std::memory_order_release);
+    }
+    gBlankedClearGen.fetch_add(1, std::memory_order_release);
+}
+
+bool SkipBlankedCapture(void* captureInfo, ID3D11DeviceContext* context) {
+    std::uint64_t const gen = gBlankedClearGen.load(std::memory_order_acquire);
+    if (gen != gBlankedRtvGen) {
+        std::vector<vr::scene_capture::BlankedTarget> active;
+        {
+            std::lock_guard<std::mutex> const lock(gBlankedMutex);
+            active = gBlanked;
+        }
+        std::lock_guard<std::mutex> const rtvLock(gBlankedRtvMutex);
+        for (auto it = gBlankedRtvs.begin(); it != gBlankedRtvs.end(); ) {
+            bool kept = false;
+            for (auto const& e : active) {
+                if (e.target == it->first && e.resource == it->second.resource) {
+                    kept = true;
+                    break;
+                }
+            }
+            it = kept ? std::next(it) : gBlankedRtvs.erase(it);
+        }
+        gBlankedRtvGen = gen;
+    }
+    if (!gHasBlanked.load(std::memory_order_acquire)) {
+        return false;
+    }
+    std::uint64_t probe = 0;
+    std::uint64_t const target = ProbeTarget(captureInfo, &probe);
+    std::optional<vr::scene_capture::BlankedTarget> const entry = FindBlanked(target);
+    if (!entry) {
+        return false;
+    }
+    std::int32_t pending = 0;
+    if (!gInstalled || !ReadI32(probe + kProbeUmbraPendingOffset, pending) || pending != 0) {
+        // An Umbra query was kicked before CaptureUmbraCameraHook saw this target: let one render consume it cleanly.
+        return false;
+    }
+    if (context == nullptr || entry->resource == 0 || entry->width == 0 || entry->height == 0) {
+        return false;
+    }
+    std::lock_guard<std::mutex> const rtvLock(gBlankedRtvMutex);
+    BlankedRtv& slot = gBlankedRtvs[entry->target];
+    if (slot.resource != entry->resource) {
+        slot = BlankedRtv{};
+        slot.resource = entry->resource;
+    }
+    if (slot.rtv == nullptr) {
+        if (slot.gaveUp) {
+            return false;
+        }
+        ++slot.tries;
+        ComPtr<ID3D11Device> device;
+        context->GetDevice(&device);
+        if (device == nullptr) {
+            return false;
+        }
+        scope_capture_source::NoteDevice(device.Get());
+        D3D11_TEXTURE2D_DESC desc{};
+        ID3D11Texture2D* const found =
+            scope_capture_source::FindTargetTexture(entry->resource, entry->width, entry->height, gBlankedHint, &desc);
+        if (found == nullptr) {
+            if (slot.tries >= kResolveTries) {
+                slot.gaveUp = true;
+                log::Warn("capture hold: no {}x{} D3D11 texture found behind reflection target {:#x} resource {:#x} in {} frames",
+                    entry->width, entry->height, entry->target, entry->resource, slot.tries);
+            }
+            return false;
+        }
+        slot.texture.Attach(found);
+        if ((desc.BindFlags & D3D11_BIND_RENDER_TARGET) == 0) {
+            slot.gaveUp = true;
+            slot.texture.Reset();
+            log::Warn("capture hold: reflection target {:#x} texture isn't a render target (bind 0x{:X})", entry->target, desc.BindFlags);
+            return false;
+        }
+        DXGI_FORMAT const rtvFmt = BlankedRtvFormat(desc.Format);
+        D3D11_RENDER_TARGET_VIEW_DESC rd{};
+        rd.Format = rtvFmt;
+        rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+        rd.Texture2D.MipSlice = 0;
+        HRESULT const hr = device->CreateRenderTargetView(
+            slot.texture.Get(), rtvFmt != DXGI_FORMAT_UNKNOWN ? &rd : nullptr, slot.rtv.GetAddressOf());
+        if (FAILED(hr) || slot.rtv == nullptr) {
+            slot.gaveUp = true;
+            slot.texture.Reset();
+            log::Warn("capture hold: CreateRenderTargetView failed for reflection target {:#x} format {} (hr 0x{:X})",
+                entry->target, static_cast<int>(desc.Format), static_cast<unsigned>(hr));
+            return false;
+        }
+        log::Info("capture hold: reflection target {:#x} ({}x{}, format {}) cleared to black and its scene render skipped (planarReflections = 0)",
+            entry->target, desc.Width, desc.Height, static_cast<int>(desc.Format));
+    }
+    float const black[4] = {0.0f, 0.0f, 0.0f, entry->alpha};
+    context->ClearRenderTargetView(slot.rtv.Get(), black);
+    gBlankedRenderSkips.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
 std::optional<Picture> ForFrame(ID3D11Device* device, float backdrop) {
     std::optional<wu::State> const state = wu::Latest(kFreshMs);
     if (device == nullptr || !state || state->figure == 0 || state->figureResource == 0 || state->figureWidth == 0 ||
@@ -341,14 +504,21 @@ std::optional<Picture> ForFrame(ID3D11Device* device, float backdrop) {
 void Forget() {
     gTexture = Texture{};
     gTextureFound.store(false, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> const rtvLock(gBlankedRtvMutex);
+        gBlankedRtvs.clear();
+    }
+    gBlankedClearGen.fetch_add(1, std::memory_order_release);
 }
 
 std::string StatusJson() {
     std::uint64_t const last = gLastSwapMs.load(std::memory_order_relaxed);
     return std::format("{{\"hooked\": {}, \"umbraSkips\": {}, \"pendingRenders\": {}, \"seen\": {}, \"swaps\": {}, \"skips\": {}, "
+                       "\"blankedUmbraSkips\": {}, \"blankedRenderSkips\": {}, "
                        "\"sceneOffset\": {}, \"uiScene\": \"{:#x}\", \"levelScene\": \"{:#x}\", \"lastSwapAgoMs\": {}, \"shown\": {}, \"texture\": {}}}",
         gInstalled ? "true" : "false", gUmbraSkips.load(std::memory_order_relaxed), gPendingRenders.load(std::memory_order_relaxed),
         gSeen.load(std::memory_order_relaxed), gSwaps.load(std::memory_order_relaxed), gSkips.load(std::memory_order_relaxed),
+        gBlankedUmbraSkips.load(std::memory_order_relaxed), gBlankedRenderSkips.load(std::memory_order_relaxed),
         gOffsetShown.load(std::memory_order_relaxed), gUiScene.load(std::memory_order_relaxed), gLevelScene.load(std::memory_order_relaxed),
         last != 0 ? static_cast<long long>(GetTickCount64() - last) : -1LL, gShown.load(std::memory_order_relaxed),
         gTextureFound.load(std::memory_order_relaxed) ? "true" : "false");

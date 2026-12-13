@@ -3,6 +3,7 @@
 #include "game/WorldUi.hpp"
 
 #include "core/Log.hpp"
+#include "core/WriteJournal.hpp"
 #include "engine/ProcessEvent.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "core/vr/HudPieces.hpp"
@@ -101,6 +102,8 @@ ue3::ClassRef gShopHandlerClass{"SFXGame.BioSFHandler_Shop"};
 ue3::FieldRef gShopActor{"SFXGame.BioSFHandler_Shop", "m_shop"};
 ue3::FunctionRef gUpdateCamera{"Engine.Camera.UpdateCamera", ue3::kEveryGame};
 ue3::FieldRef gWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame}; // existing ReflectCheck row
+ue3::FieldRef gPlayerField{"Engine.PlayerController", "Player", ue3::kEveryGame};
+ue3::FieldRef gNearClipPlane{"Engine.LocalPlayer", "NearClipPlane", ue3::kEveryGame};
 
 // Shepard's view on foot (the last camera update in mode 0), and the player camera's POV fields while a screen is up: the host
 // puts the former into the latter for the main view's render only (the shop's own camera looks at a backdrop stage elsewhere).
@@ -109,6 +112,7 @@ struct Hold {
     ue3::Vector location{};
     ue3::Rotator rotation{};
     float fov = 90.0f;
+    float footNear = 10.0f;  // LocalPlayer.NearClipPlane on foot (a shop opened from a conversation leaves the director's 114 uu)
     std::optional<engine::TrackingFrame> footFrame;  // the tracking frame of that view (the anchor's conversion while held)
     vr::host_view::State footView;
     float rawZ = 0.0f;
@@ -515,7 +519,27 @@ void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*pa
         gHold.location.z = static_cast<float>(vr::host_view::HoldBaseZ(view, gHold.rawZ,
             basis.right.z, basis.up.z, basis.forward.z));
         gHold.fov = *pov->fov;
+        if (ue3::Object* const local = gPlayerField.Read<ue3::Object*>(controller).value_or(nullptr)) {
+            if (auto const nearPlane = gNearClipPlane.Read<float>(local); nearPlane && std::isfinite(*nearPlane) && *nearPlane > 0.5f && *nearPlane < 50.0f) {
+                gHold.footNear = *nearPlane;
+            }
+        }
         gHold.haveView = true;
+    } else if (gScreenUp && gHold.haveView && !gCockpit.valid && mode && wu::ScreenMode(*mode)) {
+        // A shop opened straight from a conversation keeps BioCameraBehaviorConversation and its director NearClipPlane
+        // (e.g. 114 units = 1.14 m), clipping nearby geometry while Shepard's on-foot view is held behind the kiosk.
+        if (ue3::Object* const local = gPlayerField.Read<ue3::Object*>(controller).value_or(nullptr)) {
+            if (float* const plane = static_cast<float*>(gNearClipPlane.Address(local));
+                plane != nullptr && std::isfinite(*plane) && *plane != gHold.footNear) {
+                static float s_lastNearLogged = 0.0f;
+                if (*plane != s_lastNearLogged) {
+                    s_lastNearLogged = *plane;
+                    log::Info("world ui: screen camera near plane is {:.1f} units; keeping on-foot near plane ({:.1f})", *plane, gHold.footNear);
+                }
+                *plane = gHold.footNear;
+                write_journal::Wrote("WorldUi.nearClipPlane", plane, sizeof(float));
+            }
+        }
     }
 }
 

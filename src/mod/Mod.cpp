@@ -2089,7 +2089,9 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
     game::system_settings::Tick(deltaSeconds, HasMotionBlurProtection(gHost), SecondEyeIsReplay(gHost));  // research/62: conditional menu-return reset
     game::game_vignette::Tick(deltaSeconds, gHostOwnsVr);  // the game's vignette off in VR (research/78 "A moving head")
     game::lens_effects::Tick(deltaSeconds, gHostOwnsVr);   // depth of field and bloom off in VR (the owner, 2026-12-10)
-    game::capture_hold::Tick(deltaSeconds);  // far planar reflection captures off ([Performance] captureHoldM, research/128)
+    auto const blankedPub = gHostOwnsVr && gHost != nullptr && gHost->blankedCaptureSize == sizeof(vr::scene_capture::BlankedTarget)
+        ? BlankedCapturesPublisher(gHost) : nullptr;
+    game::capture_hold::Tick(deltaSeconds, blankedPub);  // far planar reflection captures off ([Performance] captureHoldM, research/128)
     if (!gHooked || !gGamepadHooked) {
         gRetryTimer += deltaSeconds;
         if (gRetryTimer >= kStartupRetrySeconds) {

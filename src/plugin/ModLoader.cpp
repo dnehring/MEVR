@@ -7,8 +7,12 @@
 #include "engine/GameAdapter.hpp"
 #include "mod/ModApi.hpp"
 #include "core/vr/CameraDiagnostic.hpp"
+#include "core/vr/SceneCaptureScope.hpp"
 #include "plugin/CrashBreadcrumbs.hpp"
 #include "plugin/PresentHook.hpp"
+#if defined(MEVR_WITH_HALCYON)
+#include "plugin/UiWorldFigure.hpp"
+#endif
 #if defined(MEVR_WITH_HALCYON_LE2)
 #include "plugin/IndexEdit.hpp"
 #endif
@@ -580,6 +584,8 @@ HostServices WithLe1Modules(HostServices services) {
     services.calibrationStateSize = static_cast<std::uint32_t>(sizeof(vr::calibration::HostState));
     services.calibration = &HostCalibration;
     services.mainMenu = &HostMainMenu;
+    services.blankedCaptureSize = static_cast<std::uint32_t>(sizeof(vr::scene_capture::BlankedTarget));
+    services.setBlankedCaptures = &ui_world_figure::SetBlankedCaptures;
     return services;
 }
 // A mod that's gone can't aim: the wheel panel settings go, the pad mapping forgets the two-handed grip
@@ -593,6 +599,7 @@ void ForgetLe1ModState() {
     vr::mako_controls::Reset();  // no lever or stick without the mod
     vr::spectator::Reset();      // the desktop window gets Halcyon's mirror back
     world_ui::Forget();         // the game's screens and pending ownership go back to Halcyon's panel
+    ui_world_figure::SetBlankedCaptures(nullptr, 0);
 }
 #endif
 

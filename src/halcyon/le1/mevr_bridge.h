@@ -471,4 +471,8 @@ bool ConstantFpEye(void* mode, float* fwd, float* right, float* up) noexcept;
 // move, so the blend goes from where the view was to where it ends. Off with [Hands] blendFix = 0 (upstream). Logged
 // once per newly written destination.
 void InterpolateDestinationWritten(void* interpolateMode, void* toMode, float const before[3]) noexcept;
+
+// [MEVR] Render thread, in one-Draw (sharePass 5) right after pass 0 finishes and before pass 1 replays:
+// ensures pass 0 is captured even when the replayed tail contains no ClearDepthStencilView (e.g. WorldUi shop in mode 7).
+void NotifyOneDrawPass0Complete() noexcept;
 }

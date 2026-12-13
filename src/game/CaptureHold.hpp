@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "core/vr/SceneCaptureScope.hpp"
+
+#include <cstdint>
 #include <string>
 
 // The game's planar reflection captures held while the player is far from them (research/128, every game).
@@ -29,7 +32,8 @@
 // four times a second, and every tick while one is held (a teleport into its room switches it on in that tick). A hot reload forgets what it held: a capture held then stays off until the level changes (dev builds).
 namespace mevr::game::capture_hold {
 
-void Tick(float deltaSeconds);
+using BlankedPublisher = void (*)(vr::scene_capture::BlankedTarget const* list, std::uint32_t count);
+void Tick(float deltaSeconds, BlankedPublisher publishBlanked = nullptr);
 // `mevr captures hold` (game/ConsoleRequest): the setting and each reflection capture's state.
 std::string Status();
 // Every capture this module switched off switched on again (the setting turned off); game thread.

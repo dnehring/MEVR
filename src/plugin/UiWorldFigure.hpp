@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "core/vr/SceneCaptureScope.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -39,6 +41,13 @@ struct CaptureSwap {
 };
 CaptureSwap BeginCapture(void* captureInfo, void* mainRenderer);
 void EndCapture(void* mainRenderer, CaptureSwap const& swap);
+
+// HostServices v57: planar reflection captures blanked by [Performance] planarReflections = 0 (game/CaptureHold).
+// Any thread; null or count 0 clears the list.
+void SetBlankedCaptures(vr::scene_capture::BlankedTarget const* list, std::uint32_t count);
+// Render thread (plugin/RenderLevers::CaptureSceneHook): if `captureInfo` belongs to a blanked reflection capture and has no
+// pending Umbra query, clears its D3D11 render target to black and returns true so the capture's scene render is skipped.
+bool SkipBlankedCapture(void* captureInfo, ID3D11DeviceContext* context);
 
 // The figure's picture for this frame's world UI panel (Present thread), or nullopt: no figure wanted, the capture hasn't rendered
 // the UI world lately, or its texture isn't found. One per game's adapter: LE1's (plugin/UiWorldFigure.cpp, our capture) and

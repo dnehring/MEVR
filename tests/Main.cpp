@@ -9012,6 +9012,16 @@ void TestSceneCaptureScope() {
     CHECK(sc::EyeDrawsIssued(5100, 100, 1000) == 4000);
     CHECK(sc::EyeDrawsIssued(100, 0xFFFFFF00u, 0) == 356);
     CHECK(sc::EyeDrawsIssued(100, 50, 60) == 0);
+    // Pooled scene depth clear matching: exact size always passes; oversized pooled target (e.g. 2118x1920 widened by a
+    // 2118x1192 SceneCapture2D when the eye backbuffer is 1792x1920) passes only when the active viewport matches the eye.
+    CHECK(sc::SceneDepthMatchesEye(1792, 1920, 1, 1792, 1920, false, 0, 0));
+    CHECK(sc::SceneDepthMatchesEye(2118, 1920, 1, 1792, 1920, true, 1792, 1920));
+    CHECK(!sc::SceneDepthMatchesEye(2118, 1920, 1, 1792, 1920, true, 2118, 1192));  // SceneCapture2D's own viewport
+    CHECK(!sc::SceneDepthMatchesEye(2048, 2048, 1, 1792, 1920, true, 2048, 2048));  // shadow map
+    CHECK(!sc::SceneDepthMatchesEye(2118, 1920, 1, 1792, 1920, false, 0, 0));       // no viewport
+    CHECK(!sc::SceneDepthMatchesEye(2118, 1920, 4, 1792, 1920, true, 1792, 1920));  // MSAA rejected when single-sample required
+    CHECK(sc::SceneDepthMatchesEye(2118, 1920, 4, 1792, 1920, true, 1792, 1920, false));  // LE3 MSAA-allowed variant
+    CHECK(!sc::SceneDepthMatchesEye(1792, 1920, 1, 0, 1920, true, 1792, 1920));
 }
 
 void TestScopeCapture() {

@@ -2777,6 +2777,26 @@ void SfrMaybeCapturePass0AtClear(ID3D11DeviceContext* ctx, ID3D11DepthStencilVie
                                  " (height differs; capture would otherwise be lost = flat)");
             }
         }
+        if (!sceneSized && rw != 0 && rh != 0 && dd.Width >= rw && dd.Height >= rh)
+        {
+            // [MEVR] A wider SceneCapture2D (e.g. Follow Shepard spectator 2118x1192 with 1792x1920 eyes)
+            // widens UE3's shared FSceneRenderTargets depth buffer; accept it when the active viewport matches the eye.
+            D3D11_VIEWPORT vp = {};
+            UINT nvp = 1;
+            ctx->RSGetViewports(&nvp, &vp);
+            if (nvp >= 1 && static_cast<UINT>(vp.Width) == rw && static_cast<UINT>(vp.Height) == rh)
+            {
+                sceneSized = true;
+                static UINT s_ovW = 0, s_ovH = 0;
+                if (s_ovW != dd.Width || s_ovH != dd.Height)
+                {
+                    s_ovW = dd.Width; s_ovH = dd.Height;
+                    ME2VR::Log::Line("[SFR] accepted oversized pooled scene depth clear " +
+                                     std::to_string(dd.Width) + "x" + std::to_string(dd.Height) +
+                                     " with eye viewport " + std::to_string(rw) + "x" + std::to_string(rh));
+                }
+            }
+        }
         if (sceneSized) g_scSceneSized.fetch_add(1, std::memory_order_relaxed);
         // [CINECLEAR] In-engine cutscenes (Tuchanka reaper run, measured) render their scene into a
         // DIFFERENT-sized depth target than gameplay: scene-sized clears dropped to 0 the moment the

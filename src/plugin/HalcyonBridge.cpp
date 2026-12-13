@@ -22,6 +22,7 @@
 #include "core/xr/Floor.hpp"
 #include "core/xr/Input.hpp"
 #include "game/GamepadMapping.hpp"
+#include "halcyon/le1/d3d_capture.h"
 #include "halcyon/le1/le1_game.h"
 #include "halcyon/le1/render_hook.h"
 #include "plugin/HdrDisplayPolicy.hpp"
@@ -612,6 +613,9 @@ bool FindPass1View(float const viewOrigin[3], float const forward[3], Pass1View*
 std::uint64_t Pass1Records() {
     std::lock_guard<std::mutex> const lock(gPass1Mutex);
     return gPass1Next;
+}
+void NotifyOneDrawPass0Complete() noexcept {
+    MELEVR::D3DCapture::NotifyOneDrawPass0Complete();
 }
 bool NewestPass1View(Pass1View* out) {
     std::lock_guard<std::mutex> const lock(gPass1Mutex);

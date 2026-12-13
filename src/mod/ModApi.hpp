@@ -106,6 +106,9 @@ struct ArmShellHeader;
 namespace vr::vfx::bolt {
 struct Event;
 }
+namespace vr::scene_capture {
+struct BlankedTarget;
+}
 
 // Fields are only ever appended: a mod reads the fields of every version up to the host's (and
 // its own), so a newer mod still runs on an older host, without what the older host lacks.
@@ -114,7 +117,7 @@ struct Event;
 // `controllers`. The controller-aim branch had {view, setHandAim}; the review-fix branch (commit
 // f95d01d) had {u32 controllerStateSize, setProcessEventCallback}. Version 4 is their merge. So a
 // mod reads nothing past `controllers` from a v3 host: `view` and `setHandAim` only from v4 on.
-inline constexpr int kHostServicesVersion = 56;
+inline constexpr int kHostServicesVersion = 57;
 
 // HostServices::mainMenu's bits (v16).
 inline constexpr std::uint32_t kMainMenuOpen = 1u;   // our main menu is open
@@ -560,7 +563,21 @@ struct HostServices {
     void (*setSkycarTaxi)(std::uintptr_t) = nullptr;
     // v56: the local chase provides its own CarControl emitter.
     void (*setSkycarCinematicMenu)(bool) = nullptr;
+
+    // v57: planar reflection captures blanked by [Performance] planarReflections = 0 (game/CaptureHold -> plugin/UiWorldFigure,
+    // plugin/RenderLevers): the host skips their Umbra camera query and scene render after clearing their D3D11 texture to black.
+    // The mod calls it only if blankedCaptureSize matches its sizeof(BlankedTarget). Null or count 0 clears the list. Any thread.
+    std::uint32_t blankedCaptureSize = 0;
+    void (*setBlankedCaptures)(vr::scene_capture::BlankedTarget const* list, std::uint32_t count) = nullptr;
 };
+
+using BlankedCapturesPublish = void (*)(vr::scene_capture::BlankedTarget const*, std::uint32_t);
+// The host's v57 blanked-capture publisher, or null from an older host (CaptureHold then keeps its BlackLook fallback only).
+inline auto BlankedCapturesPublisher(HostServices const* host) -> BlankedCapturesPublish {
+    return host != nullptr && host->version >= 57 &&
+        host->servicesSize >= offsetof(HostServices, setBlankedCaptures) + sizeof(HostServices::setBlankedCaptures)
+        ? host->setBlankedCaptures : nullptr;
+}
 
 using ArmShellPublish = void (*)(vr::vfx::ArmShellHeader const*, vr::vfx::ShellPoint const*, std::uint32_t);
 // The host's v52 arm shell publisher, or null from an older host (the probe then draws the game's debug lines only).

@@ -54,6 +54,7 @@ inline std::uint64_t Pass1Records() noexcept {
 inline bool StereoFrameActive() noexcept {
     return false;
 }
+inline void NotifyOneDrawPass0Complete() noexcept {}
 inline std::atomic<bool> g_oneDrawStereo{false};
 
 } // namespace seam

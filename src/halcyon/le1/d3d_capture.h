@@ -60,6 +60,11 @@ bool PreallocateStereoPassTextures() noexcept;
 // next few presents. All actual copying happens on the render thread (draw/clear/present hooks).
 void NotifySfrReplayEnqueued() noexcept;
 
+// [MEVR] render thread, in one-Draw (sharePass 5) right after pass 0 finishes and before pass 1 replays:
+// guarantees pass 0 is captured into the stereo bank even when the replayed tail contains no depth clear
+// (e.g. a WorldUi shop screen in mode 7 where no foreground DPG clear runs).
+void NotifyOneDrawPass0Complete() noexcept;
+
 // [CLEANVRCINE] cine pass-boundary mode: convo/cutscene post chains never run the gameplay composite
 // shader the pass-0 boundary keys on, so cine switches the boundary to a composite-independent
 // backbuffer-batch trigger. Published per frame from xr_session (Stereo 2 + cine context).

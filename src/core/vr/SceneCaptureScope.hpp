@@ -38,4 +38,28 @@ constexpr std::uint32_t EyeDrawsIssued(std::uint32_t after, std::uint32_t before
     return inCaptures < issued ? issued - inCaptures : 0;
 }
 
+// A planar reflection capture blanked by [Performance] planarReflections = 0 (game/CaptureHold -> host v57).
+// MaxViewDistanceOverride = 1 cm alone leaves dynamic skeletal-mesh pawns and translucent holograms rendering into the
+// reflection target; the host skips the capture's Umbra query and scene render after clearing its D3D11 target to black.
+struct BlankedTarget {
+    std::uint64_t target = 0;    // UTextureRenderTarget2D* (matches FSceneCaptureProbe + 0x1C on LE1)
+    std::uint64_t resource = 0;  // FTextureRenderTarget2DResource* (Engine.Texture.Resource)
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    float alpha = 1.0f;          // kept from TextureRenderTarget2D.ClearColor[3]
+};
+
+// Whether a depth texture clear belongs to the eye's scene pass. Exact match always qualifies. When a wider SceneCapture2D
+// (e.g. a 2118x1192 spectator camera with a 1792x1920 eye backbuffer) widens UE3's shared FSceneRenderTargets buffer to
+// max(eyeW, captureW) x max(eyeH, captureH), the eye still renders with a viewport matching eyeW x eyeH; checking that
+// viewport accepts the pooled eye depth clear while still rejecting shadow maps and the SceneCapture2D's own clears.
+constexpr bool SceneDepthMatchesEye(std::uint32_t texW, std::uint32_t texH, std::uint32_t samples,
+    std::uint32_t eyeW, std::uint32_t eyeH, bool haveViewport, std::uint32_t vpW, std::uint32_t vpH,
+    bool requireSingleSample = true) {
+    if (eyeW == 0 || eyeH == 0) return false;
+    if (requireSingleSample && samples != 1) return false;
+    if (texW == eyeW && texH == eyeH) return true;
+    return texW >= eyeW && texH >= eyeH && haveViewport && vpW == eyeW && vpH == eyeH;
+}
+
 }  // namespace mevr::vr::scene_capture

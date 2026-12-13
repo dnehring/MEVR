@@ -251,6 +251,40 @@ struct Stream {
     unsigned bigDiscardsInTail = 0;   // large dynamic buffers discarded after the tail mark (a ring that wrapped mid-tail)
     unsigned bigDiscardsUnshadowed = 0;   // of those, without a shadow copy: the tail isn't replayable
     unsigned elided = 0;                  // research/118 stage 2: state sets left out of the recording (repeats)
+    static constexpr unsigned kMaxTrackedDsvs = 8;
+    ClearDepthArgs armedDepthClears[kMaxTrackedDsvs]{}; // depth clears between BeginRecording and MarkTail
+    unsigned armedDepthClearCount = 0;
+    void* tailDsvs[kMaxTrackedDsvs]{};                  // distinct non-null DSVs bound inside the recorded tail
+    unsigned tailDsvCount = 0;
+    bool hasTailDepthClear = false;                     // true when the recorded tail itself contains at least one D3D11_CLEAR_DEPTH
+
+    void NoteArmedDepthClear(ID3D11DepthStencilView* view, UINT flags, FLOAT depth, UINT8 stencil) {
+        if (view == nullptr || (flags & D3D11_CLEAR_DEPTH) == 0) return;
+        for (unsigned i = 0; i < armedDepthClearCount; ++i) {
+            if (armedDepthClears[i].view == view) {
+                armedDepthClears[i] = {view, flags, depth, stencil};
+                return;
+            }
+        }
+        if (armedDepthClearCount < kMaxTrackedDsvs) {
+            armedDepthClears[armedDepthClearCount++] = {view, flags, depth, stencil};
+        }
+    }
+    void NoteTailDsv(ID3D11DepthStencilView* view) {
+        if (view == nullptr) return;
+        for (unsigned i = 0; i < tailDsvCount; ++i) {
+            if (tailDsvs[i] == view) return;
+        }
+        if (tailDsvCount < kMaxTrackedDsvs) {
+            tailDsvs[tailDsvCount++] = view;
+        }
+    }
+    bool TailUsesDsv(void* view) const {
+        for (unsigned i = 0; i < tailDsvCount; ++i) {
+            if (tailDsvs[i] == view) return true;
+        }
+        return false;
+    }
     std::unordered_map<void*, unsigned> bigDiscards;  // large dynamic buffers discarded, per buffer
     // Research/37 (the strobe): a large dynamic buffer discarded inside the tail. Its contents just before the discard
     // (what the tail's earlier draws read) were copied on the GPU into `shadow`; the replay binds the shadow for the
@@ -266,6 +300,9 @@ struct Stream {
         tail = SIZE_MAX;
         entries = tailEntries = draws = updates = textureUpdates = mapsCopied = mapsSkipped = 0;
         unsupported = unsupportedSlot = bigUpdates = bigDiscardsInTail = bigDiscardsUnshadowed = elided = 0;
+        armedDepthClearCount = 0;
+        tailDsvCount = 0;
+        hasTailDepthClear = false;
         bigDiscards.clear();
         shadows.clear();
     }
@@ -1214,6 +1251,7 @@ void STDMETHODCALLTYPE OMSetRenderTargetsHook(ID3D11DeviceContext* c, UINT count
     ID3D11DepthStencilView* depth) {
     if (t_recording != nullptr) {
         RecordPointers(*t_recording, Op::OMSetRenderTargets, 0, 0, count, reinterpret_cast<void* const*>(views), depth, true);
+        t_recording->NoteTailDsv(depth);
         ElideForget(true);   // the runtime unbinds the new targets' resources from every shader-resource slot
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, ID3D11RenderTargetView* const*, ID3D11DepthStencilView*)>(
@@ -1310,9 +1348,15 @@ void STDMETHODCALLTYPE ClearDepthStencilViewHook(ID3D11DeviceContext* c, ID3D11D
         auto* const a = RecordStruct<ClearDepthArgs>(*t_recording, Op::ClearDepthStencilView);
         *a = {view, flags, depth, stencil};
         Hold(view);
+        if ((flags & D3D11_CLEAR_DEPTH) != 0) {
+            t_recording->hasTailDepthClear = true;
+        }
         if (t_recording == &gStreams[0] && c == gContext) {
             TapDepthClear(c, view, flags, depth, 0);   // research/78: before the clear empties it
         }
+    } else if (t_armed != nullptr && (flags & D3D11_CLEAR_DEPTH) != 0 && c == gContext) {
+        t_armed->NoteArmedDepthClear(view, flags, depth, stencil);
+        Hold(view);
     }
     ViaOurs const via;
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11DepthStencilView*, UINT, FLOAT, UINT8)>(kClearDepthStencilView)(
@@ -1655,10 +1699,19 @@ void NoteUpdateSubresource(ID3D11DeviceContext* c, ID3D11Resource* resource, uns
 }
 void NoteClearDepthStencilView(ID3D11DeviceContext* c, ID3D11DepthStencilView* view, unsigned flags, float depth,
     unsigned char stencil) {
-    if (!NoteWanted(c)) return;
+    if (!NoteWanted(c)) {
+        if (t_recording == nullptr && t_armed != nullptr && t_viaOurs == 0 && c == gContext && (flags & D3D11_CLEAR_DEPTH) != 0) {
+            t_armed->NoteArmedDepthClear(view, flags, depth, stencil);
+            Hold(view);
+        }
+        return;
+    }
     auto* const a = RecordStruct<ClearDepthArgs>(*t_recording, Op::ClearDepthStencilView);
     *a = {view, flags, depth, stencil};
     Hold(view);
+    if ((flags & D3D11_CLEAR_DEPTH) != 0) {
+        t_recording->hasTailDepthClear = true;
+    }
     if (t_recording == &gStreams[0]) {
         TapDepthClear(c, view, flags, depth, 0);   // research/78: Halcyon's hook runs before the real clear
     }
@@ -3366,6 +3419,22 @@ int Replay(ViewFields const& first, ViewFields const& second, bool rightHalf) {
         ReplayingTail() { t_replayingTail = true; }
         ~ReplayingTail() { t_replayingTail = false; }
     } const replayingTail;
+    if (!s.hasTailDepthClear && s.armedDepthClearCount != 0) {
+        // Modes without a foreground DPG pass (e.g. a WorldUi shop screen in mode 7) have zero depth clears inside
+        // the recorded tail: replay any pre-tail clear of a DSV the tail actually binds so the second eye starts clean.
+        for (unsigned i = 0; i < s.armedDepthClearCount; ++i) {
+            auto const& clr = s.armedDepthClears[i];
+            if (clr.view != nullptr && s.TailUsesDsv(clr.view)) {
+                static bool s_loggedPreTailClear = false;
+                if (!s_loggedPreTailClear) {
+                    s_loggedPreTailClear = true;
+                    log::Info("draw replay: tail had no depth clear; issuing pre-tail scene depth clear before replaying the second eye");
+                }
+                Live<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11DepthStencilView*, UINT, FLOAT, UINT8)>(kClearDepthStencilView)(
+                    gContext, static_cast<ID3D11DepthStencilView*>(clr.view), clr.flags, clr.depth, clr.stencil);
+            }
+        }
+    }
     ScreenBegin(gContext);
     while (cursor.Next()) {
         while (nextSwitch < s.shadows.size() && s.shadows[nextSwitch].atEntry <= entryIndex) {

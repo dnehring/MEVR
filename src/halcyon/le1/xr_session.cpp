@@ -4482,14 +4482,19 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
     // the pair keeps publishing instead of freezing on the last gameplay image.
     // [MEVR] research/59: a conversation in the world still renders through the conversation camera's post chain: same boundary.
     const bool mevrConvoWorld = (gameMode == 5 || gameMode == 6) && MELEVR::MevrBridge::ConversationWorldOrComing();   // [MEVR] research/69: 6 too
-    MELEVR::D3DCapture::SetSfrCineBoundary(sfr2Active && (cinematicContext || mevrConvoWorld));
+    // [MEVR] A WorldUi screen opened straight from a conversation (e.g. a merchant's shop) keeps BioCameraBehaviorConversation
+    // as the active camera mode in gameMode 7: keep the cine boundary (for 2-Draw fallback) and clear bConstrainAspectRatio so
+    // the 16:9 letterbox bars never appear behind the shop kiosk.
+    const bool mevrConvoCameraInWorldGui = liveWorldGui && haveCineMode &&
+        (std::strstr(cineModeName, "Conversation") != nullptr || std::strstr(cineModeName, "Cinematic") != nullptr);
+    MELEVR::D3DCapture::SetSfrCineBoundary(sfr2Active && (cinematicContext || mevrConvoWorld || mevrConvoCameraInWorldGui));
     // [NOLETTERBOX] while a VR cine is live in Stereo 2, clear LE1's cine-camera 16:9 aspect
     // constraint each frame at Draw entry (render_hook), so the cine renders FULL-FRAME exactly
     // like gameplay - which is what LE2/LE3 cine always did and why they never needed a band crop,
     // a UI squash, or an aspect probe. Flat cine (movies) keeps engine-default behaviour.
     // [MEVR] research/69 "A moment on foot": a matinee's own camera in game mode 0 letterboxes too (Chellik's bump).
     const bool mevrMomentOnFoot = gameMode == 0 && MELEVR::MevrBridge::ConversationInWorld();
-    MELEVR::RenderHook::SetCineUnconstrain(sfr2Active && (vrCineActive || mevrConvoWorld || mevrMomentOnFoot));   // [MEVR] research/59: no 16:9 bars
+    MELEVR::RenderHook::SetCineUnconstrain(sfr2Active && (vrCineActive || mevrConvoWorld || mevrMomentOnFoot || liveWorldGui));   // [MEVR] research/59: no 16:9 bars
     // Per-eye UI dup runs on the game draw thread; give it a cheap flag for "SBS stereo is the active
     // submit path" so it only fires in stereo (not AER/mono/DIBR, which render one full-frame eye).
     MELEVR::D3DCapture::SetStereoUiActive(stereoActive);

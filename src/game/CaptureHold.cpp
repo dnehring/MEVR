@@ -54,6 +54,9 @@ ue3::FieldRef gMaxUpdateDist{"Engine.SceneCaptureComponent", "MaxUpdateDist", ue
 ue3::FieldRef gSkipUsers{"Engine.SceneCaptureComponent", "bSkipUpdateIfTextureUsersOccluded", ue3::kEveryGame};
 ue3::FieldRef gSkipOwner{"Engine.SceneCaptureComponent", "bSkipUpdateIfOwnerOccluded", ue3::kEveryGame};
 ue3::FieldRef gTextureTarget{"Engine.SceneCaptureReflectComponent", "TextureTarget", ue3::kEveryGame};
+ue3::FieldRef gTextureResource{"Engine.Texture", "Resource", ue3::kEveryGame};
+ue3::FieldRef gTargetSizeX{"Engine.TextureRenderTarget2D", "SizeX", ue3::kEveryGame};
+ue3::FieldRef gTargetSizeY{"Engine.TextureRenderTarget2D", "SizeY", ue3::kEveryGame};
 ue3::FieldRef gTargetClear{"Engine.TextureRenderTarget2D", "ClearColor", ue3::kEveryGame};
 ue3::FieldRef gOwner{"Engine.ActorComponent", "Owner", ue3::kEveryGame};
 ue3::FunctionRef gSetEnabled{"Engine.SceneCaptureComponent.SetEnabled", ue3::kEveryGame};
@@ -94,6 +97,42 @@ unsigned gBlanked = 0;
 void const* gWorld = nullptr;
 unsigned gHolds = 0;
 unsigned gReleases = 0;
+BlankedPublisher gPublishBlanked = nullptr;
+std::vector<vr::scene_capture::BlankedTarget> gPublishedBlanked;
+ue3::Object* Target(ue3::Object* capture);
+
+bool SameBlanked(vr::scene_capture::BlankedTarget const& a, vr::scene_capture::BlankedTarget const& b) {
+    return a.target == b.target && a.resource == b.resource && a.width == b.width && a.height == b.height && a.alpha == b.alpha;
+}
+
+void PublishBlanked() {
+    if (gPublishBlanked == nullptr) return;
+    std::vector<vr::scene_capture::BlankedTarget> next;
+    if (!gReflections) {
+        for (Entry const& e : gEntries) {
+            if (e.blank != Blank::Black) continue;
+            ue3::Object* const c = e.capture.Live();
+            ue3::Object* const t = c != nullptr ? Target(c) : nullptr;
+            if (t == nullptr) continue;
+            std::int32_t const w = gTargetSizeX.Read<std::int32_t>(t).value_or(0);
+            std::int32_t const h = gTargetSizeY.Read<std::int32_t>(t).value_or(0);
+            if (w <= 0 || h <= 0) continue;
+            vr::scene_capture::BlankedTarget item;
+            item.target = reinterpret_cast<std::uint64_t>(t);
+            item.resource = gTextureResource.Read<std::uint64_t>(t).value_or(0);
+            item.width = static_cast<std::uint32_t>(w);
+            item.height = static_cast<std::uint32_t>(h);
+            item.alpha = e.game.haveTarget ? e.game.targetClear[3] : 1.0f;
+            next.push_back(item);
+        }
+    }
+    if (next.size() == gPublishedBlanked.size() &&
+        std::equal(next.begin(), next.end(), gPublishedBlanked.begin(), SameBlanked)) {
+        return;
+    }
+    gPublishedBlanked = std::move(next);
+    gPublishBlanked(gPublishedBlanked.data(), static_cast<std::uint32_t>(gPublishedBlanked.size()));
+}
 
 void ReadSettings() {
     std::wstring const path = engine::SettingsFile().wstring();
@@ -321,7 +360,8 @@ void BlankAll() {
 
 } // namespace
 
-void Tick(float deltaSeconds) {
+void Tick(float deltaSeconds, BlankedPublisher publishBlanked) {
+    gPublishBlanked = publishBlanked;
     if (!ue3::runtime::Up()) return;
     gSinceSettings += deltaSeconds;
     if (gSinceSettings >= kSettingsSeconds) {
@@ -335,11 +375,15 @@ void Tick(float deltaSeconds) {
         gPass.clear();
         gCursor = -1;
         gSinceScan = kRescanSeconds;
+        PublishBlanked();
     }
     if (world == nullptr) return;
     bool const anyHeld = std::any_of(gEntries.begin(), gEntries.end(), [](Entry const& e) { return e.held; });
     bool const anyBlank = std::any_of(gEntries.begin(), gEntries.end(), [](Entry const& e) { return e.blank != Blank::None; });
-    if (gHoldM <= 0.0f && gReflections && !anyHeld && !anyBlank) return;  // off, and nothing to give back
+    if (gHoldM <= 0.0f && gReflections && !anyHeld && !anyBlank) {
+        PublishBlanked();
+        return;  // off, and nothing to give back
+    }
     if (gCursor < 0) {
         gSinceScan += deltaSeconds;
         if (gSinceScan >= kRescanSeconds) {
@@ -357,6 +401,7 @@ void Tick(float deltaSeconds) {
         }
     }
     if (!gReflections || anyBlank) BlankAll();
+    PublishBlanked();
     // While one is held, every tick: a teleport into its room (ME2's Illusive Man call is a jump of 332 m) switches it on in the
     // tick the player arrives (or the next, depending on where the move falls in the tick), so its floor shows its last picture
     // for a frame or two at most [verify, research/128 section 9]. A few captures' distances a tick; nothing held, four times a
@@ -394,9 +439,15 @@ void ReleaseAll() {
             ++gReleases;
         }
     }
+    PublishBlanked();
 }
 
 void Shutdown() {
+    if (gPublishBlanked != nullptr && !gPublishedBlanked.empty()) {
+        gPublishBlanked(nullptr, 0);
+    }
+    gPublishedBlanked.clear();
+    gPublishBlanked = nullptr;
     gEntries.clear();
     gPass.clear();
     gCursor = -1;
