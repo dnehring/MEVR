@@ -4,6 +4,9 @@
 # asset already published is never replaced and a different one stops everything; content packs come from dist\<tag>; a
 # published v<version> leaves everything alone; a package whose checksums or pins are wrong publishes nothing.
 $ErrorActionPreference = 'Stop'
+# CTest started from PowerShell 7 (CI's pwsh steps) hands Windows PowerShell 5 its PSModulePath: Get-FileHash, a script
+# function of the Utility module, then doesn't autoload. Import this process's own module; never change the module paths.
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop
 $repo = Split-Path -Parent $PSScriptRoot
 $script = Join-Path $repo 'tools\publish-release.ps1'
 $root = Join-Path $env:TEMP ("mevr-tests-$PID\publish-release")

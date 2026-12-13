@@ -2,6 +2,9 @@
 # tools/installed-build.ps1 on a made-up ASI folder (ctest mevr-installed-build): what a test run's deploy replaces, adds and
 # removes is put back, the inis, the voice models and the installer's folders are left alone, a second restore does nothing.
 $ErrorActionPreference = 'Stop'
+# CTest started from PowerShell 7 (CI's pwsh steps) hands Windows PowerShell 5 its PSModulePath: Get-FileHash, a script
+# function of the Utility module, then doesn't autoload. Import this process's own module; never change the module paths.
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\installed-build.ps1')
 $root = Join-Path $env:TEMP ("mevr-tests-$PID\installed-build")
 if (Test-Path -LiteralPath $root) { Remove-Item -Recurse -Force -LiteralPath $root }
