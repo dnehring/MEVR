@@ -7,18 +7,17 @@
 #   tools\publish-release.ps1 -Version 0.5.3 [-Dir dist] [-Target <full commit sha>] [-VerifyTag] [-DryRun]
 #
 # What it checks before it changes anything:
-#   - the main ZIP, its checksums file and the release notes; downloads.json in the ZIP: this version, its productVersion,
-#     the DLSS section's tag dlss-v<version>, every DLSS ZIP here against its pin and the DLSS checksums file;
-#   - every pinned add-on (DLSS, Enhanced squadmates, the voice model): an asset already published with that name must have
-#     the pin's size and SHA-256 (GitHub's digest). A different one is never replaced: the script stops (a changed pack is
-#     a new tag, e.g. squadmates-v3). A pinned asset not yet published is uploaded from here (DLSS) or <Dir>\<tag>\ (the
-#     content packs, e.g. dist\squadmates-v2\), else the script stops;
+#   - the main ZIP, its checksums file and the release notes; downloads.json in the ZIP: this version, its productVersion;
+#   - every pinned add-on (the DLSS plugin's dlss-<N> since 0.5.5, Enhanced squadmates, the voice model): an asset already
+#     published with that name must have the pin's size and SHA-256 (GitHub's digest). A different one is never replaced:
+#     the script stops (a changed pack is a new tag, e.g. squadmates-v3, dlss-2). A pinned asset not yet published is
+#     uploaded from <Dir>\<tag>\ (e.g. dist\dlss-1\, dist\squadmates-v2\), else the script stops;
 #   - v<version> already published (by hand, or a CI run before): nothing is changed, the script says so and succeeds.
 # Then it creates the missing add-on releases (--prerelease --latest=false) or uploads their missing assets, reads each one
 # back against the pins, creates v<version> (--latest) with the ZIP, its checksums and the notes, and reads that back.
 # It never deletes a release, a tag or an asset: every release that pinned an add-on keeps working.
 #
-# -Target: the commit new tags point at (dlss-v<version>, and v<version> unless -VerifyTag). Default: the commit of the local
+# -Target: the commit new tags point at (an add-on not yet published, and v<version> unless -VerifyTag). Default: the commit of the local
 # tag v<version>. -VerifyTag: v<version> is already on GitHub (CI: the pushed tag started the run). -DryRun: every check,
 # then says what it would publish.
 param(
@@ -76,7 +75,6 @@ function Get-Digest($Asset) {
 $main = Need (Join-Path $Dir "$stem.zip")
 $sums = Need (Join-Path $Dir "$stem-SHA256SUMS.txt")
 $notes = Need (Join-Path $Dir "$stem-release-notes.md")
-$dlssSums = Need (Join-Path $Dir "$stem-DLSS-SHA256SUMS.txt")
 if ((Get-Item -LiteralPath $notes).Length -eq 0) { throw 'the release notes are empty' }
 if (Compare-Object -CaseSensitive @("$(Hash $main)  $stem.zip") @(Get-Content -LiteralPath $sums)) {
     throw "$stem-SHA256SUMS.txt doesn't match $stem.zip"
@@ -103,18 +101,14 @@ function Pin([string]$Name, $Entry) {
     return [pscustomobject]@{ Name = $Name; Size = [long]$Entry.size; Sha256 = "$($Entry.sha256)" }
 }
 $addOns = New-Object System.Collections.Generic.List[object]
-if (-not $downloads.dlss) { throw 'downloads.json has no DLSS section (tools/stage-dlss.ps1 writes it)' }
-if ($downloads.dlss.tag -cne "dlss-v$Version") { throw "the DLSS pins are for $($downloads.dlss.tag), not dlss-v$Version" }
-$dlssPins = @(Pin "$stem-DLSS-Runtime.zip" $downloads.dlss.runtime)
-foreach ($p in $downloads.dlss.games.PSObject.Properties) {
-    if ($p.Name -cnotmatch '^LE[123]$') { throw "downloads.json's DLSS section names an unknown game $($p.Name)" }
-    $dlssPins += Pin "$stem-DLSS-$($p.Name).zip" $p.Value
-}
-$dlssLines = foreach ($pin in $dlssPins) { "$(Hash (Need (Join-Path $Dir $pin.Name)))  $($pin.Name)" }
-if (Compare-Object -CaseSensitive @($dlssLines) @(Get-Content -LiteralPath $dlssSums)) { throw "$stem-DLSS-SHA256SUMS.txt doesn't match the DLSS ZIPs" }
-$addOns.Add([pscustomobject]@{ Tag = $downloads.dlss.tag; Pins = $dlssPins; From = $Dir; Extra = @($dlssSums)
-    Title = "MEVR $Version DLSS"
-    Notes = "The optional NVIDIA DLSS Super Resolution files for MEVR $Version. MEVR Setup downloads them from here when DLSS is selected; you don't need to download anything from this page." })
+if ($downloads.dlss) {
+    # The DLSS plugin's own release dlss-<N> (since 0.5.5; .github/workflows/dlss.yml publishes it from tools/package-dlss.ps1).
+    if ("$($downloads.dlss.tag)" -cnotmatch '^dlss-\d{1,4}$') { throw "the DLSS pin is for $($downloads.dlss.tag), not a dlss-<N> release" }
+    $addOns.Add([pscustomobject]@{ Tag = $downloads.dlss.tag; Pins = @(Pin 'MEVR-DLSS.zip' $downloads.dlss)
+        From = (Join-Path $Dir $downloads.dlss.tag); Extra = @()
+        Title = "MEVR DLSS ($($downloads.dlss.tag))"
+        Notes = "The optional NVIDIA DLSS Super Resolution component for MEVR. MEVR Setup downloads it from here when DLSS is selected; you don't need to download anything from this page." })
+} else { Write-Warning 'downloads.json pins no DLSS: Setup offers none' }
 if ($downloads.squadmates) {
     $pins = foreach ($p in $downloads.squadmates.games.PSObject.Properties) { Pin "MEVR-Squadmates-$($p.Name).zip" $p.Value }
     $addOns.Add([pscustomobject]@{ Tag = $downloads.squadmates.tag; Pins = @($pins); From = (Join-Path $Dir $downloads.squadmates.tag); Extra = @()
@@ -130,7 +124,7 @@ if ($downloads.voiceModel) {
 foreach ($a in $addOns) {
     if ("$($a.Tag)" -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$' -or $a.Tag -match '^v\d') { throw "the add-on tag '$($a.Tag)' isn't an add-on's (never v<version>)" }
 }
-Write-Output "package ${stem}: checked (main ZIP, checksums, notes, $($dlssPins.Count) DLSS ZIPs; pins for $(($addOns | ForEach-Object { $_.Tag }) -join ', '))"
+Write-Output "package ${stem}: checked (main ZIP, checksums, notes; pins for $(($addOns | ForEach-Object { $_.Tag }) -join ', '))"
 
 # ---- What GitHub has ---------------------------------------------------------------------------------------------------
 $existing = Get-Release $tag

@@ -11,8 +11,10 @@
 #include "core/vr/RenderTarget.hpp"
 #include "engine/SettingsFile.hpp"
 #endif
-#if defined(MEVR_STEREO_NGX) && (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))
+#if defined(MEVR_STEREO_NGX)
 #include "core/d3d11/StereoDlss.hpp"
+#endif
+#if defined(MEVR_STEREO_NGX) && (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))
 #include "plugin/DepthLayer.hpp"
 #endif
 
@@ -76,7 +78,7 @@ void LimitSequelGameSize(unsigned& width, unsigned& height) noexcept {
     namespace rt = mevr::vr::render_target;
     namespace sf = mevr::vr::settings_file;
     auto const file = mevr::engine::SettingsFile();
-    unsigned const mode = sf::Int(L"Stereo", L"dlssSr", 0, file.c_str());
+    unsigned const mode = mevr::dlss::Available() ? sf::Int(L"Stereo", L"dlssSr", 0, file.c_str()) : 0u;  // no plugin: off
     if (mode != 1 && mode != 2) return;
     unsigned baseW = sf::Int(L"Stereo", L"dlssBaseWidth", 0, file.c_str());
     unsigned baseH = sf::Int(L"Stereo", L"dlssBaseHeight", 0, file.c_str());

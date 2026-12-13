@@ -14,6 +14,10 @@
   ME1): in C-Sec's hallway by the waiting chairs (STA30_03A) and on the Presidium's tiles, each eye shows the same floor (no
   reflection that differs between the eyes), and no floor is tinted green. A faint, blurry sheen may stay: the floor
   material's own, the same in both eyes. `planarReflections = 1` in `[Performance.LE1]` brings the game's back for a compare.
+- [ ] 2026-12-13 **DLSS through the plugin** (0.5.5: `ASI\ngx\MEVR-DLSS.dll` beside the ordinary host, docs/systems/
+  installer-and-release.md): install 0.5.5 with DLSS over a 0.5.4 DLSS install (Setup's Update), on ME1 and ME2. Expect the log
+  `DLSS plugin: dlss-1 (0.5.5)`, the DLSS rows in Display > Image quality, Full eye and Fixed foveated looking and timing as in
+  0.5.4 (same Halton jitter, same frame time), and with the plugin removed the rows gone and the game rendering without DLSS.
 - [ ] 2026-12-09 **Capture hold, in passing** (research/128 section 9; `[Performance] captureHoldM` 100 on ME2 and ME3): no
   session of its own. When ME2's Freedom's Progress ends in the Illusive Man's call, or ME3's prologue walks back past the
   hearing room, the reflective floor looks right from the first frame (no wrong or frozen picture on it). If it ever does,

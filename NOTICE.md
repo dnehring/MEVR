@@ -91,17 +91,20 @@ Windows' `d3dcompiler_47.dll`. The ASI loader is our own `bink2w64.dll` (`src/lo
 MEVR-Setup), or ME3Tweaks' LEBinkProxy if Mod Manager installed it (used, never shipped).
 
 **DLSS Super Resolution (optional, since 0.5.1).** The release ZIP's ASIs contain no NVIDIA code. The optional DLSS
-downloads, which MEVR Setup fetches only when the player selects DLSS for a game, are separate release assets:
+download, which MEVR Setup fetches only when the player selects DLSS, is a release of its own since 0.5.5 (`dlss-<N>`,
+`MEVR-DLSS.zip`):
 
-- `MEVR-<version>-DLSS-<game>.zip`: that game's ASI built with the NGX client from the
+- `MEVR-DLSS.dll`: the plugin the ASIs load, built with the NGX client from the
   [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS/tree/v310.9.16) (v310.9.16), under NVIDIA's RTX SDK licence, and with
   the fixed-foveation crop geometry and D3D11 compositor of
-  [ClarkCheekyKent's CheekyFoveatedDLSS](https://github.com/ClarkCheekyKent/CheekyFoveatedDLSS/tree/v0.7.0) (GPL-3.0).
-- `MEVR-<version>-DLSS-Runtime.zip`: NVIDIA's redistributable `nvngx_dlss.dll` from the same SDK, unmodified, with
-  NVIDIA's licence text (`LICENSE.txt`) beside it.
+  [ClarkCheekyKent's CheekyFoveatedDLSS](https://github.com/ClarkCheekyKent/CheekyFoveatedDLSS/tree/v0.7.0) (GPL-3.0),
+  which makes the plugin GPL-3.0 as a whole (`CheekyFoveatedDLSS-GPL-3.0.txt` beside it).
+- `nvngx_dlss.dll`: NVIDIA's redistributable runtime from the same SDK, unmodified, with NVIDIA's licence text
+  (`NVIDIA-RTX-SDK.txt`) beside it.
 
-NVIDIA, DLSS and RTX are trademarks of NVIDIA Corporation. The SDK is not in the repository: a release build reads it from
-`reference/nvidia-dlss` (`tools/package-release.ps1`, `tools/stage-dlss.ps1`).
+(0.5.1-0.5.4 shipped the same code inside per-game ASIs, `MEVR-<version>-DLSS-<game>.zip`, and the runtime in
+`MEVR-<version>-DLSS-Runtime.zip`.) NVIDIA, DLSS and RTX are trademarks of NVIDIA Corporation. The SDK is not in the
+repository: the DLSS release's build reads it from `reference/nvidia-dlss` (`tools/package-dlss.ps1`).
 
 ## The release package and the setup (research/33)
 

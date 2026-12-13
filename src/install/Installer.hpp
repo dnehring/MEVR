@@ -56,13 +56,13 @@ struct Payload {
     std::filesystem::path RigDir() const { return dir / L"rig"; }
     std::filesystem::path RigExe() const { return RigDir() / L"mevr-rig.exe"; }
     bool HasRig() const;
-    std::filesystem::path dlssHostDir;
-    std::filesystem::path dlssRuntimeDir;
-    std::filesystem::path Dlss() const { return dlssHostDir.empty() ? dir / L"dlss" : dlssHostDir; }
-    std::filesystem::path DlssAsi(GameId game) const { return Dlss() / Asi(game).filename(); }
-    std::filesystem::path DlssRuntime() const {
-        return (dlssRuntimeDir.empty() ? dir / L"dlss" : dlssRuntimeDir) / L"nvngx_dlss.dll";
-    }
+    // The DLSS plugin (since 0.5.5): MEVR-DLSS.dll and NVIDIA's nvngx_dlss.dll, both installed in ASI\ngx\ beside the
+    // ordinary host. From payload\dlss in a local package, else from the release dlss-<N> that payload\downloads.json pins
+    // (install/DlssDownload sets dlssDir to the verified, extracted archive). The same files for every game.
+    std::filesystem::path dlssDir;
+    std::filesystem::path Dlss() const { return dlssDir.empty() ? dir / L"dlss" : dlssDir; }
+    std::filesystem::path DlssRuntime() const { return Dlss() / L"nvngx_dlss.dll"; }
+    std::filesystem::path DlssPlugin() const { return Dlss() / L"MEVR-DLSS.dll"; }
     bool HasDlss(GameId game) const;
     bool CanInstallDlss(GameId game) const;
 };

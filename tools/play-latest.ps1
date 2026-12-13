@@ -104,6 +104,7 @@ if ($Dlss -or -not (Test-Path (Join-Path $build 'CMakeCache.txt'))) {
     Native { cmake -S $Worktree -B $build -G 'Visual Studio 17 2022' -A x64 -DMEVR_HOT_RELOAD=OFF -DMEVR_BUILD_LE2=ON -DMEVR_BUILD_LE3=ON @ngxOptions } 'configure'
 }
 $targets = @($Games | ForEach-Object { "MEVR-$_" }) + 'MEVR-Setup'
+if ($Dlss) { $targets += 'MEVR-DLSS' }  # the DLSS plugin every host loads from ASI\ngx (since 0.5.5)
 if (Test-Path (Join-Path $Worktree 'external\moonshine-voice\lib\moonshine.lib')) { $targets += 'MEVR-Voice' }
 if ($Tests) { $targets += 'mevr-test-programs' }
 Step "building $($targets -join ', ')"
@@ -148,8 +149,10 @@ foreach ($game in $Games) {
         $p = Join-Path $asiDir $f; if (Test-Path $p) { Copy-Item $p $to }
     }
     if ($Dlss) {
-        $p = Join-Path $asiDir 'ngx\nvngx_dlss.dll'
-        if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $to }
+        foreach ($f in 'ngx\nvngx_dlss.dll', 'ngx\MEVR-DLSS.dll') {
+            $p = Join-Path $asiDir $f
+            if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $to }
+        }
     }
 }
 Get-ChildItem $backups -Directory | Sort-Object Name -Descending | Select-Object -Skip 3 | Remove-Item -Recurse -Force
@@ -165,11 +168,13 @@ foreach ($game in $Games) {
     if ($Dlss) {
         $builtAsi = Join-Path $build "Release\${game}MEVR.asi"
         if ((Get-FileHash -LiteralPath $asi).Hash -ne (Get-FileHash -LiteralPath $builtAsi).Hash) {
-            throw "$game's installed ASI differs from the NVIDIA NGX build."
+            throw "$game's installed ASI differs from the build."
         }
+        # The plugin and NVIDIA's runtime beside the ordinary host (since 0.5.5), as MEVR Setup installs them.
         $ngxDir = Join-Path (Split-Path $asi) 'ngx'
         New-Item -ItemType Directory -Force $ngxDir | Out-Null
         Copy-Item -LiteralPath $runtime -Destination $ngxDir -Force
+        Copy-Item -LiteralPath (Join-Path $build 'Release\MEVR-DLSS.dll') -Destination $ngxDir -Force
     }
     Step "$game installed: $shown"
 }

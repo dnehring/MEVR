@@ -93,7 +93,9 @@ vignette while turning is separate (docs/systems/input-and-movement.md).
 
 ## DLSS Super Resolution's levers
 
-- The NGX builds (`tools/play-latest.ps1 -Dlss`) reconstruct each eye with DLSS (`core/d3d11/StereoDlss`, `plugin/DepthLayer`;
+- With the DLSS plugin installed (`ASI\ngx\MEVR-DLSS.dll`, since 0.5.5 in every build: `plugin/DlssLoader`,
+  docs/systems/installer-and-release.md; `tools/play-latest.ps1 -Dlss` locally) the host reconstructs each eye with DLSS
+  (`core/d3d11/StereoDlss` in the plugin, `plugin/DepthLayer`;
   [research/116](../../research/116-dlss-super-resolution-and-foveation.md)): `[Stereo] dlssSr` 1 full eye, 2 fixed foveated;
   `dlssSrQuality` 0 Quality, 1 Performance, 2 Ultra Performance, 3 DLAA, 4 Balanced, 5 Ultra Quality (77% per axis, on
   Quality's NGX feature or DLAA's where Quality's range stops short; research/78 "Ultra Quality"); the menu offers 5, 0, 1, 2. **DLAA

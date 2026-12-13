@@ -2673,32 +2673,35 @@ void TestBodies() {
 void TestDownloads() {
     using namespace mevr::install;
     std::string const sha(64, 'a');
-    std::string const good = R"({"schema": 1, "version": "0.5.3", "productVersion": "0.5.3+abc",
-        "dlss": {"tag": "dlss-v0.5.3", "runtime": {"size": 10, "sha256": ")" + sha + R"("},
-                 "games": {"LE1": {"size": 11, "sha256": ")" + sha + R"("}}},
+    std::string const good = R"({"schema": 1, "version": "0.5.5", "productVersion": "0.5.5+abc",
+        "dlss": {"tag": "dlss-1", "name": "MEVR-DLSS.zip", "size": 10, "sha256": ")" + sha + R"("},
         "squadmates": {"tag": "squadmates-v2", "games": {"LE2": {"name": "MEVR-Squadmates-LE2.zip", "size": 12, "sha256": ")" + sha + R"("}}},
         "voiceModel": {"tag": "voice-model-1", "name": "model.gguf", "size": 13, "sha256": ")" + sha + R"("}})";
     auto const m = downloads::Parse(good);
-    ICHECK(m && m->dlss && m->dlss->runtime.name == "MEVR-0.5.3-DLSS-Runtime.zip" && m->dlss->games.at(GameId::LE1).name == "MEVR-0.5.3-DLSS-LE1.zip" &&
-           m->dlss->games.at(GameId::LE1).tag == "dlss-v0.5.3" && m->squadmates.at(GameId::LE2).size == 12 && m->squadmatesTag == "squadmates-v2" &&
-           m->voiceModel && m->voiceModel->size == 13);
-    ICHECK(m && downloads::Url("https://github.com/dnehring/MEVR", m->dlss->runtime) ==
-                    "https://github.com/dnehring/MEVR/releases/download/dlss-v0.5.3/MEVR-0.5.3-DLSS-Runtime.zip");
-    ICHECK(m && downloads::Url("https://example.com/x/y", m->dlss->runtime).empty());
-    // One bad pin refuses the whole list: a DLSS tag of another version, a short hash, a squadmate pack for another game,
-    // a version that isn't x.y.z, a size of 0, a tag that isn't plain.
+    ICHECK(m && m->dlss && m->dlss->name == "MEVR-DLSS.zip" && m->dlss->tag == "dlss-1" && m->dlss->size == 10 &&
+           m->squadmates.at(GameId::LE2).size == 12 && m->squadmatesTag == "squadmates-v2" && m->voiceModel && m->voiceModel->size == 13);
+    ICHECK(m && downloads::Url("https://github.com/dnehring/MEVR", *m->dlss) ==
+                    "https://github.com/dnehring/MEVR/releases/download/dlss-1/MEVR-DLSS.zip");
+    ICHECK(m && downloads::Url("https://example.com/x/y", *m->dlss).empty());
+    // One bad pin refuses the whole list: a DLSS release that isn't dlss-<N> (0.5.4's per-version dlss-v<version> among them),
+    // another DLSS archive name, a short hash, a squadmate pack for another game, a version that isn't x.y.z, a size of 0,
+    // a tag that isn't plain.
     auto bad = [&](std::string const& from, std::string const& to) {
         std::string text = good;
         text.replace(text.find(from), from.size(), to);
         return !downloads::Parse(text).has_value();
     };
-    ICHECK(bad("\"dlss-v0.5.3\"", "\"dlss-v0.5.2\""));
+    ICHECK(bad("\"dlss-1\"", "\"dlss-v0.5.5\""));
+    ICHECK(bad("\"dlss-1\"", "\"dlss-\""));
+    ICHECK(bad("\"dlss-1\"", "\"dlss-1x\""));
+    ICHECK(bad("\"MEVR-DLSS.zip\"", "\"MEVR-0.5.5-DLSS-LE1.zip\""));
+    ICHECK(!bad("\"dlss-1\"", "\"dlss-12\""));
     ICHECK(bad("\"size\": 13, \"sha256\": \"" + sha, "\"size\": 13, \"sha256\": \"" + sha.substr(1)));
     ICHECK(bad("MEVR-Squadmates-LE2.zip", "MEVR-Squadmates-LE3.zip"));
-    ICHECK(bad("\"version\": \"0.5.3\"", "\"version\": \"0.5\""));
+    ICHECK(bad("\"version\": \"0.5.5\"", "\"version\": \"0.5\""));
     ICHECK(bad("\"size\": 12", "\"size\": 0"));
     ICHECK(bad("\"tag\": \"voice-model-1\"", "\"tag\": \"../x\""));
-    ICHECK(downloads::Parse(R"({"schema": 1, "version": "0.5.3", "productVersion": "0.5.3+abc"})").has_value());  // no add-ons
+    ICHECK(downloads::Parse(R"({"schema": 1, "version": "0.5.5", "productVersion": "0.5.5+abc"})").has_value());  // no add-ons
     // The Setup copy in ASI reads ASI\downloads.json; the downloaded release payload\downloads.json first.
     fs::path const base = mevr::tests::TempRoot() / L"mevr-downloads";
     std::error_code ec;

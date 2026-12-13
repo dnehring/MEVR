@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: MIT
 # A tag v<version> builds the release with tools/package-release.ps1 (every check: a clean tree, the tag against CMake's
 # version, the binaries' versions and commit, check-spdx, ctest). The publish job then runs tools/publish-release.ps1, the
-# same script as a release by hand: every add-on the main ZIP's payload/downloads.json pins goes up first as a pre-release
-# (dlss-v<version> with the DLSS ZIPs and their checksums; the content packs, e.g. squadmates-v2 and voice-model-1, must
-# already be published and match their pins), then v<version> as the latest release. Nothing published is replaced or
-# deleted; a v<version> already published by hand is left as it is. Keep the symbols in Actions.
+# same script as a release by hand: every add-on the main ZIP's payload/downloads.json pins must already be published as a
+# pre-release and match its pin (the DLSS plugin's dlss-<N>, .github/workflows/dlss.yml, since 0.5.5; the content packs, e.g.
+# squadmates-v3 and voice-model-1), then v<version> goes up as the latest release. Push dlss-<N> before a tag that pins it.
+# Nothing published is replaced or deleted; a v<version> already published by hand is left as it is. Keep the symbols in
+# Actions.
 #
 # Code signing (docs/code-signing.md): SignPath Foundation's free signing for open-source projects. Once the repository
 # has the variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG and SIGNPATH_SIGNING_POLICY_SLUG and the secret
-# SIGNPATH_API_TOKEN (the project's default artifact configuration is used), the setup, both LE1 hosts, bink2w64.dll
+# SIGNPATH_API_TOKEN (the project's default artifact configuration is used), the setup, the LE1 host, bink2w64.dll
 # and MEVR-Voice.dll go to SignPath, the run waits for the owner to approve the request there (up to three hours),
 # and the zip, the checksums and the symbols are made from the signed files. Without those settings the release is
 # built unsigned, as before. SignPath's side is set up from .signpath/artifact-configuration.xml.
@@ -48,22 +49,6 @@ jobs:
       - name: Submodules the players' build needs (not LExSDKv2)
         run: git submodule update --init --depth 1 external/OpenXR-SDK external/RmlUi external/freetype
 
-      - name: NVIDIA DLSS SDK v310.9.16
-        uses: actions/checkout@v4
-        with:
-          repository: NVIDIA/DLSS
-          ref: 9981c6350dc58c0ce21f024fd65e31e851c31689
-          path: reference/nvidia-dlss
-          persist-credentials: false
-
-      - name: Fixed foveated DLSS v0.7.0
-        uses: actions/checkout@v4
-        with:
-          repository: ClarkCheekyKent/CheekyFoveatedDLSS
-          ref: 02545c5e2c30a84e207d119e50aab09a96a102db
-          path: reference/cheeky-dlss
-          persist-credentials: false
-
       - name: Python (the checks and two ctest tests)
         uses: actions/setup-python@v5
         with:
@@ -81,14 +66,14 @@ jobs:
           if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+)$') { throw "The tag $env:TAG isn't v<major>.<minor>.<patch>" }
           "version=$($Matches[1])" >> $env:GITHUB_OUTPUT
 
-      - name: Build and test the ordinary renderer and optional DLSS renderer
+      - name: Build and test
         shell: pwsh
         env:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}  # reading the published add-ons' pins (the API's unauthenticated limit is shared)
         run: ./tools/package-release.ps1 -Tag $env:TAG -NoCockpit -NoRig
 
-      - name: Test on-demand DLSS installation and offline repair
+      - name: Test MEVR Setup's DLSS download, installation and offline repair
         shell: pwsh
         run: python ./tools/setup/test-dlss-component.py "dist/MEVR-${{ steps.version.outputs.version }}" build-mono/fake-game/Release/MassEffect1.exe
 
@@ -99,15 +84,13 @@ jobs:
         shell: pwsh
         run: |
           $out = 'build-mono/Release'
-          $ngx = 'build-mono-ngx/Release'
           $stage = Join-Path $env:RUNNER_TEMP 'unsigned'
           New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item "$ngx/MEVR-Setup.exe", "$out/bink2w64.dll", "$out/MEVR-Voice.dll" $stage
+          Copy-Item "$out/MEVR-Setup.exe", "$out/bink2w64.dll", "$out/MEVR-Voice.dll" $stage
           # SignPath's list of PE extensions has no .asi: the same file goes under a .dll name and comes back renamed.
           Copy-Item "$out/LE1MEVR.asi" (Join-Path $stage 'LE1MEVR.asi.dll')
-          Copy-Item "$ngx/LE1MEVR.asi" (Join-Path $stage 'LE1MEVR-dlss.asi.dll')
           # Every binary carries the same ProductVersion (<version>+<commit>); the artifact configuration checks it.
-          "productVersion=$((Get-Item "$ngx/MEVR-Setup.exe").VersionInfo.ProductVersion)" >> $env:GITHUB_OUTPUT
+          "productVersion=$((Get-Item "$out/MEVR-Setup.exe").VersionInfo.ProductVersion)" >> $env:GITHUB_OUTPUT
           "stage=$stage" >> $env:GITHUB_OUTPUT
 
       - name: Upload the unsigned binaries for SignPath
@@ -140,13 +123,11 @@ jobs:
         shell: pwsh
         run: |
           $out = 'build-mono/Release'
-          $ngx = 'build-mono-ngx/Release'
           $signed = Join-Path $env:RUNNER_TEMP 'signed'
           $map = [ordered]@{
-            'MEVR-Setup.exe' = "$ngx/MEVR-Setup.exe"
+            'MEVR-Setup.exe' = "$out/MEVR-Setup.exe"
             'bink2w64.dll' = "$out/bink2w64.dll"
             'LE1MEVR.asi.dll' = "$out/LE1MEVR.asi"
-            'LE1MEVR-dlss.asi.dll' = "$ngx/LE1MEVR.asi"
             'MEVR-Voice.dll' = "$out/MEVR-Voice.dll"
           }
           foreach ($from in $map.Keys) {
@@ -176,9 +157,7 @@ jobs:
           name: MEVR-${{ steps.version.outputs.version }}
           path: |
             dist/MEVR-${{ steps.version.outputs.version }}.zip
-            dist/MEVR-${{ steps.version.outputs.version }}-DLSS-*.zip
             dist/MEVR-${{ steps.version.outputs.version }}-SHA256SUMS.txt
-            dist/MEVR-${{ steps.version.outputs.version }}-DLSS-SHA256SUMS.txt
             dist/MEVR-${{ steps.version.outputs.version }}-release-notes.md
           if-no-files-found: error
           retention-days: 90
@@ -222,7 +201,7 @@ jobs:
           name: MEVR-${{ needs.package.outputs.version }}
           path: release
 
-      - name: Verify and publish (the pinned add-ons first, then the code as latest)
+      - name: Verify and publish (the pinned add-ons checked, then the code as latest)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

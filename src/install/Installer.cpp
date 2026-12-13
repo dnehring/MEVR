@@ -82,31 +82,33 @@ bool CopyTree(Transaction& tx, fs::path const& from, std::string const& relative
 }
 
 constexpr char kDlssTarget[] = "/ngx/nvngx_dlss.dll";
+constexpr char kDlssPluginTarget[] = "/ngx/MEVR-DLSS.dll";
 
 bool InstallDlssRuntime(Transaction& tx, Payload const& payload) {
-    // Which DLSS release this install uses (the install record's addOns): the release's pins, when it has them.
+    // Which DLSS release this install uses (the install record's addOns): the release's pin, when it has one. 0.5.2-0.5.4
+    // recorded a runtime and a renderer per version (dlss-v<version>); both go.
     tx.Data().ForgetAddOn("dlss-runtime");
     tx.Data().ForgetAddOn("dlss-renderer");
+    tx.Data().ForgetAddOn("dlss");
     if (tx.Data().dlss) {
         if (auto const list = downloads::Read(payload.dir); list && list->dlss) {
             auto const& d = *list->dlss;
-            tx.Data().RecordAddOn({"dlss-runtime", d.runtime.tag, d.runtime.name, d.runtime.sha256});
-            if (auto const r = d.games.find(tx.Where().game); r != d.games.end()) {
-                tx.Data().RecordAddOn({"dlss-renderer", r->second.tag, r->second.name, r->second.sha256});
-            }
+            tx.Data().RecordAddOn({"dlss", d.tag, d.name, d.sha256});
         }
     }
+    auto const& asi = tx.Where().Paths().asi;
     return tx.Data().dlss
-        ? tx.CopyIn(payload.DlssRuntime(), tx.Where().Paths().asi + kDlssTarget, false, "dlss")
+        ? tx.CopyIn(payload.DlssRuntime(), asi + kDlssTarget, false, "dlss") &&
+              tx.CopyIn(payload.DlssPlugin(), asi + kDlssPluginTarget, false, "dlss")
         : tx.RemoveContent("dlss");
 }
 
 bool FinishDlssSwitch(Transaction& tx, Payload const& payload) {
+    // The ordinary host and menu either way (since 0.5.5 DLSS is the plugin beside them; this also puts the ordinary host
+    // back over 0.5.4's whole DLSS renderer).
     auto const& p = tx.Where().Paths();
-    bool const enabled = tx.Data().dlss;
-    auto const host = enabled ? payload.DlssAsi(tx.Where().game) : payload.Asi(tx.Where().game);
-    auto const menu = (enabled ? payload.Dlss() : payload.Menu()) / "main.rml";
-    if (!tx.CopyIn(host, p.modAsi) || !tx.CopyIn(menu, p.asi + "/menu/main.rml") || !InstallDlssRuntime(tx, payload))
+    if (!tx.CopyIn(payload.Asi(tx.Where().game), p.modAsi) || !tx.CopyIn(payload.Menu() / "main.rml", p.asi + "/menu/main.rml") ||
+        !InstallDlssRuntime(tx, payload))
         return false;
     tx.Data().dlssChangePending = false;
     return tx.Save();
@@ -594,8 +596,7 @@ bool Payload::HasAudio() const {
 
 bool Payload::HasDlss(GameId game) const {
     std::error_code ec;
-    return fs::is_regular_file(DlssAsi(game), ec) && fs::is_regular_file(DlssRuntime(), ec) &&
-           fs::is_regular_file(Dlss() / "main.rml", ec);
+    return Has(game) && fs::is_regular_file(DlssPlugin(), ec) && fs::is_regular_file(DlssRuntime(), ec);
 }
 
 bool Payload::HasRig() const {
@@ -807,9 +808,9 @@ Outcome Install(Layout const& layout, Payload const& source, InstallOptions cons
     bool ok = InstallLoader(tx, payload, bink);
     ok = ok && InstallLauncherLoader(tx, layout, payload);
     ok = ok && MoveUpstreamAside(tx, upstream);
-    ok = ok && tx.CopyIn(dlss ? payload.DlssAsi(layout.game) : payload.Asi(layout.game), p.modAsi);
+    ok = ok && tx.CopyIn(payload.Asi(layout.game), p.modAsi);   // with DLSS too: its plugin goes in ngx (InstallDlssRuntime)
     ok = ok && CopyTree(tx, payload.Fonts(), p.asi + "/fonts");
-    ok = ok && CopyTree(tx, payload.Menu(), p.asi + "/menu", dlss ? payload.Dlss() / "main.rml" : fs::path{});
+    ok = ok && CopyTree(tx, payload.Menu(), p.asi + "/menu", fs::path{});
     auto const squadmates = character_textures::PreviewDirectory(payload.dir, layout.game);
     if (fs::is_regular_file(squadmates / "manifest.json", ec)) {
         auto const destination = character_textures::PreviewDirectory(layout.Asi(), layout.game);
@@ -1053,7 +1054,7 @@ Outcome InstallDlssComponent(Layout const& layout, Payload const& source, fs::pa
     if (!tx.Load()) return Finish(tx, false);
     auto const& p = layout.Paths();
     auto const current = detect::FileVersion(layout.Full(p.modAsi));
-    auto const candidate = detect::FileVersion(payload.HasDlss(layout.game) ? payload.DlssAsi(layout.game) : payload.Asi(layout.game));
+    auto const candidate = detect::FileVersion(payload.Asi(layout.game));
     if (!Installed(tx) || !current || !candidate || current->ToString() != candidate->ToString())
         return Error("Use Install to update this game to the matching MEVR host version first.");
     if (!payload.HasDlss(layout.game)) {
@@ -1099,8 +1100,8 @@ Outcome Repair(Layout const& layout, Payload const& source, std::function<void(s
         auto const error = neuralBundle.Prepare(payload, progress, cancel);
         if (!error.empty()) return Error(error);
     }
-    fs::path const host = dlss ? payload.DlssAsi(layout.game) : payload.Asi(layout.game);
-    fs::path const menu = (dlss ? payload.Dlss() : payload.Menu()) / "main.rml";
+    fs::path const host = payload.Asi(layout.game);
+    fs::path const menu = payload.Menu() / "main.rml";
     if (tx.Data().dlssChangePending && !FinishDlssSwitch(tx, payload)) return Finish(tx, false);
     std::error_code ec;
     bool ok = true;
@@ -1158,7 +1159,7 @@ Outcome Repair(Layout const& layout, Payload const& source, std::function<void(s
             from = host;
         } else if (path == p.asi + "/menu/main.rml") {
             from = menu;
-        } else if (dlss && path == p.asi + kDlssTarget) {
+        } else if (dlss && (path == p.asi + kDlssTarget || path == p.asi + kDlssPluginTarget)) {
             ok = InstallDlssRuntime(tx, payload) && ok;
             continue;
         } else if (path == p.bink) {
@@ -1209,7 +1210,8 @@ Outcome Repair(Layout const& layout, Payload const& source, std::function<void(s
     ok = missingFromTree(payload.Fonts(), p.asi + "/fonts") && ok;
     ok = missingFromTree(payload.Menu(), p.asi + "/menu") && ok;
     if (hasSquadmates) ok = missingFromTree(squadmates, squadmateDir) && ok;
-    if (dlss && !tx.Data().Find(p.asi + kDlssTarget)) ok = InstallDlssRuntime(tx, payload) && ok;
+    if (dlss && (!tx.Data().Find(p.asi + kDlssTarget) || !tx.Data().Find(p.asi + kDlssPluginTarget)))
+        ok = InstallDlssRuntime(tx, payload) && ok;
     if (ok && repairNeural) ok = neuralBundle.Install(tx, payload);
     if (ok && !tx.Data().neuralRendering && neural::HasInstalledFiles(tx)) ok = tx.RemoveContent(neural::kContent);
     if (fs::exists(payload.dir / downloads::kFile, ec)) ok = tx.CopyIn(payload.dir / downloads::kFile, p.asi + "/" + downloads::kFile) && ok;

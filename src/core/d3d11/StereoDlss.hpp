@@ -11,6 +11,11 @@ namespace mevr::dlss {
 // Quality's feature (whose driver range admits it) or else DLAA's.
 enum class Quality { Quality, Performance, UltraPerformance, DLAA, Balanced, UltraQuality };
 bool FixedFoveaSupported();
+// The mod's hosts (plugin/DlssLoader.cpp, since 0.5.5): whether the DLSS plugin (ASI\ngx\MEVR-DLSS.dll, the release dlss-<N>)
+// is installed and speaks this build's interface; loaded on the first ask. Without it every DLSS setting reads as off.
+// PluginStatus is the line the log and the menu show. Not in the plugin itself (StereoDlss.cpp is the plugin).
+bool Available();
+char const* PluginStatus();
 struct Grid {
     UINT width, height, targetWidth, targetHeight;
     bool fixedFovea;

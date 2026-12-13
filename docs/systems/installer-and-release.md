@@ -160,17 +160,35 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   the target `mevr-test-programs` before ctest: a test's program goes in it (ctest `mevr-test-programs-listed` names one
   that isn't, `tools/check-test-programs.py`).
 - **The add-ons a release pins** (since 0.5.3, `install/Downloads`): the main ZIP's `payload\downloads.json` names every
-  optional download by release tag, file, size and SHA-256: `dlss` (the pre-release `dlss-v<version>`, built with the code,
-  so its renderers' ProductVersion is the release's: `productVersion`), `squadmates` (a content pack's tag, e.g.
+  optional download by release tag, file, size and SHA-256: `dlss` (the DLSS plugin's own pre-release `dlss-<N>`,
+  `MEVR-DLSS.zip`: see "DLSS Super Resolution, a plugin of its own" below), `squadmates` (a content pack's tag, e.g.
   `squadmates-v2`, one ZIP per game), `voiceModel` (e.g. `voice-model-1/model.gguf`). MEVR Setup downloads only those files,
   checked against the pin, with no release listing asked; a malformed file is refused whole. Install and Repair copy it to
   `ASI\downloads.json`, so the game's copy of Setup (Optional content) uses the same pins. A file without a pin (a payload
   from before 0.5.3, a fork) falls back to the lookups of 0.5.2; `[Voice] modelUrl`/`modelSha256` in `MEVR-Setup.ini` win
-  over the pin. The install record keeps what was installed: `MEVR-install.json` `addOns` (`dlss-runtime`, `dlss-renderer`,
-  `squadmates`: id, tag, file, SHA-256). Publishing never replaces or deletes a published add-on: a changed pack is a new
-  tag, so every older release keeps downloading exactly what it pinned. `tools/publish-release.ps1` publishes the missing
-  add-ons as pre-releases (the updater takes only `releases/latest`), reads every pin back, then `v<version>`
-  (docs/release-checklist.md "Publishing"; ctest `mevr-publish-release`).
+  over the pin. The install record keeps what was installed: `MEVR-install.json` `addOns` (`dlss`, `squadmates`: id, tag,
+  file, SHA-256; 0.5.2-0.5.4's `dlss-runtime` and `dlss-renderer` are dropped at the next DLSS install, repair or update).
+  Publishing never replaces or deletes a published add-on: a changed pack is a new tag, so every older release keeps
+  downloading exactly what it pinned. `tools/publish-release.ps1` publishes the missing add-ons as pre-releases (the updater
+  takes only `releases/latest`), reads every pin back, then `v<version>` (docs/release-checklist.md "Publishing"; ctest
+  `mevr-publish-release`).
+- **DLSS Super Resolution, a plugin of its own** (since 0.5.5, the owner, 2026-12-13: the code release must not wait on
+  DLSS). Every game's ordinary host carries DLSS's paths (`MEVR_STEREO_NGX`, `plugin/DlssLoader.cpp`) and links nothing of
+  NVIDIA's; it loads `ASI\ngx\MEVR-DLSS.dll` once, through the C interface `core/d3d11/DlssPluginApi.h` (`MevrDlssGetApi`,
+  `MEVR_DLSS_ABI` 1), and logs `DLSS plugin: <its version>` or why not. Without the plugin `dlss::Available()` is false:
+  `[Stereo] dlssSr` reads as 0 everywhere (the renderer, the sequels' size limit, the menu) and the menu hides its DLSS rows.
+  The plugin (`src/core/d3d11/DlssPlugin.cpp` over `StereoDlss.cpp`, with CheekyFoveatedDLSS's fixed foveation: GPL-3.0 as a
+  whole) is built in `build-mono-ngx` by `tools/package-dlss.ps1 -Tag dlss-<N>` into `dist\dlss-<N>\MEVR-DLSS.zip` (the plugin,
+  NVIDIA's `nvngx_dlss.dll` v310.9.16, their licences, `DLSS.md`); a `dlss-*` tag runs `.github/workflows/dlss.yml`, which
+  publishes it as a pre-release. A code release pins it with `package-release.ps1 -DlssTag` (default the newest, `dlss-1`;
+  the package stops if that release isn't published or staged; `-NoDlss` leaves DLSS out). So: a new `dlss-<N>` only when the
+  plugin, its interface, NVIDIA's runtime or the foveation changes; push it and let it publish before the `v<version>` tag that
+  pins it. A change to `MevrDlssApi` raises `MEVR_DLSS_ABI` and needs a new `dlss-<N>` in the same release (an old plugin is
+  refused by ABI, never half-used). MEVR Setup (`install/DlssDownload`) downloads the one ZIP for every game, installs both
+  DLLs in `ASI\ngx` (content `dlss`) beside the ordinary host and menu, and moves a 0.5.4 install of the old per-game DLSS
+  renderer back to the ordinary host (`FinishDlssSwitch`); `tools/setup/test-dlss-component.py` (CI, the release workflow)
+  checks every path with a stand-in archive or `--dlss-zip`. Locally: `tools/play-latest.ps1 -Dlss` builds the plugin and
+  copies it and the runtime beside the hosts.
   The build uses SignPath Foundation when the repository has the SignPath variables and token (docs/code-signing.md,
   `.signpath/artifact-configuration.xml`). Every binary's ProductName is "MEVR" (SignPath's rule; Setup finds our loader
   by "MEVR" in it). Setup's icon:

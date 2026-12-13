@@ -3,13 +3,16 @@
 // GitHub releases, named by its release tag and file name and pinned by size and SHA-256 when the release was packaged.
 // Setup trusts these pins, never a release's asset listing at download time (the owner, 2026-12-06):
 //
-//   { "schema": 1, "version": "0.5.3", "productVersion": "0.5.3+<commit>",
-//     "dlss":       { "tag": "dlss-v0.5.3", "runtime": {"size": N, "sha256": "..."}, "games": {"LE1": {...}, ...} },
+//   { "schema": 1, "version": "0.5.5", "productVersion": "0.5.5+<commit>",
+//     "dlss":       { "tag": "dlss-1", "name": "MEVR-DLSS.zip", "size": N, "sha256": "..." },
 //     "squadmates": { "tag": "squadmates-v2", "games": {"LE1": {"name": "MEVR-Squadmates-LE1.zip", "size": N, "sha256": "..."}} },
 //     "voiceModel": { "tag": "voice-model-1", "name": "model.gguf", "size": N, "sha256": "..." } }
 //
-// DLSS is built with the code (one pre-release per code release, its renderer's build the main one's); the squadmates and the
-// voice model are content packs with their own tags, which a code release pins. Every section is optional.
+// Since 0.5.5 DLSS is a content pack like the squadmates and the voice model: the plugin MEVR-DLSS.dll and NVIDIA's
+// nvngx_dlss.dll in one ZIP of its own release dlss-<N> (tools/package-dlss.ps1), which every game's ordinary host loads
+// from ASI\ngx\ (plugin/DlssLoader.cpp); a code release pins the newest. Until 0.5.4 DLSS was whole renderers built with each
+// code release (dlss-v<version>): those lists don't parse here, and an install of one moves to the plugin at its update.
+// Every section is optional.
 #pragma once
 
 #include "install/Game.hpp"
@@ -32,16 +35,12 @@ struct Asset {
     bool Valid() const;
 };
 
-struct Dlss {
-    std::string tag;
-    Asset runtime;
-    std::map<GameId, Asset> games;  // the renderer per game
-};
+inline constexpr char kDlssArchive[] = "MEVR-DLSS.zip";
 
 struct Manifest {
-    std::string version;         // "0.5.3"
-    std::string productVersion;  // "0.5.3+<commit>": the main build's (DLSS's renderer must carry the same)
-    std::optional<Dlss> dlss;
+    std::string version;         // "0.5.5"
+    std::string productVersion;  // "0.5.5+<commit>": the main build's
+    std::optional<Asset> dlss;   // MEVR-DLSS.zip in the release dlss-<N>
     std::optional<std::string> squadmatesTag;
     std::map<GameId, Asset> squadmates;
     std::optional<Asset> voiceModel;

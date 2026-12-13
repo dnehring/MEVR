@@ -42,10 +42,9 @@ What comes next, and what in this release still needs testing in a headset:
 |------|------------|---------|
 | `{{zip}}` | The release: MEVR Setup and the mod | `{{zip_sha256}}` |
 
-The optional DLSS files are a separate pre-release,
-[`dlss-v{{version}}`](https://github.com/dnehring/MEVR/releases/tag/dlss-v{{version}}): {{dlss_assets}}. MEVR Setup
-downloads them from there only when you select DLSS, and checks each one against the checksum in the release ZIP. Their
-SHA-256 checksums are also in `MEVR-{{version}}-DLSS-SHA256SUMS.txt` there.
+DLSS Super Resolution is a separate pre-release,
+[`{{dlss_tag}}`](https://github.com/dnehring/MEVR/releases/tag/{{dlss_tag}}) (`MEVR-DLSS.zip`). MEVR Setup downloads it
+from there only when you select DLSS, and checks it against the checksum in the release ZIP.
 
 Built from commit `{{commit}}` (tag `v{{version}}`). Source code: https://github.com/dnehring/MEVR, GPL-3.0. Fan
 project, not affiliated with or endorsed by EA or BioWare.

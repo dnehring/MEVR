@@ -182,8 +182,9 @@ Outcome Apply(Layout const& layout, Payload const& payload, fs::path const& inst
         auto& prepared = payloads[Index(candidate)];
         auto const failure = downloads[Index(candidate)].Prepare(prepared, candidate, progress, cancel);
         if (!failure.empty()) return error(std::string(Spec(candidate).name) + ": " + failure);
-        if (!MatchesVersion(prepared.DlssAsi(candidate), kVersion))
-            return error(std::string("This update needs a matching DLSS component for ") + Spec(candidate).name);
+        // The DLSS plugin of the release's pin (dlss-<N>, since 0.5.5): any code version's host loads it.
+        if (!prepared.HasDlss(candidate))
+            return error(std::string("This update's DLSS component is incomplete for ") + Spec(candidate).name);
     }
     if (cancel && cancel->load()) return error("Update cancelled. Nothing was installed.");
     for (GameId candidate : kAllGames) {

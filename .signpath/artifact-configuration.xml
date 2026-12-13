@@ -4,7 +4,8 @@
   into the project's artifact configuration there; this file is the reviewed source of it.
 
   The artifact is the zip .github/workflows/release.yml uploads: MEVR-Setup.exe, bink2w64.dll, MEVR-Voice.dll, and LE1MEVR.asi under the
-  name LE1MEVR.asi.dll, plus the optional NVIDIA NGX build as LE1MEVR-dlss.asi.dll. The workflow restores both ASI names.
+  name LE1MEVR.asi.dll, which the workflow renames back. (Until 0.5.4 also the NVIDIA NGX build as LE1MEVR-dlss.asi.dll: since
+  0.5.5 DLSS is the plugin MEVR-DLSS.dll of its own release, .github/workflows/dlss.yml, unsigned so far.)
   Every file must say product name "MEVR" and the ProductVersion the workflow passes in ("version": <version>+<commit>,
   the binaries' own, from CMake's project(VERSION) and the build's commit).
 -->
@@ -17,7 +18,6 @@
       <include path="MEVR-Setup.exe" />
       <include path="bink2w64.dll" />
       <include path="LE1MEVR.asi.dll" />
-      <include path="LE1MEVR-dlss.asi.dll" />
       <include path="MEVR-Voice.dll" />
       <for-each>
         <authenticode-sign description="MEVR: VR for Mass Effect Legendary Edition" description-url="https://github.com/dnehring/MEVR" />

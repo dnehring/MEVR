@@ -54,22 +54,15 @@ std::optional<Manifest> Parse(std::string_view text) {
         return std::nullopt;
 
     if (json::Value const& d = v->Get("dlss"); !d.IsNull()) {
-        Dlss dlss;
-        dlss.tag = d.String("tag");
-        // DLSS is built with the code: its release is this version's own (or, before 0.5.2, the code's tag).
-        if (dlss.tag != "dlss-v" + m.version && dlss.tag != "v" + m.version) return std::nullopt;
-        std::string const stem = "MEVR-" + m.version + "-DLSS-";
-        auto runtime = ReadAsset(d.Get("runtime"), dlss.tag, stem + "Runtime.zip");
-        if (!runtime) return std::nullopt;
-        dlss.runtime = *runtime;
-        for (auto const& [key, entry] : d.Get("games").Members()) {
-            auto const game = ParseGame(key);
-            auto asset = ReadAsset(entry, dlss.tag, stem + key + ".zip");
-            if (!game || !asset) return std::nullopt;
-            dlss.games[*game] = *asset;
-        }
-        if (dlss.games.empty()) return std::nullopt;
-        m.dlss = std::move(dlss);
+        // The DLSS plugin's own release dlss-<N> (since 0.5.5): one archive, whatever the code's version.
+        std::string const tag = d.String("tag");
+        auto const number = std::string_view(tag).substr(std::min<std::size_t>(tag.size(), 5));
+        if (!tag.starts_with("dlss-") || number.empty() || number.size() > 4 ||
+            !std::all_of(number.begin(), number.end(), [](unsigned char c) { return std::isdigit(c); }))
+            return std::nullopt;
+        auto asset = ReadAsset(d, tag);
+        if (!asset || asset->name != kDlssArchive) return std::nullopt;
+        m.dlss = *asset;
     }
     if (json::Value const& s = v->Get("squadmates"); !s.IsNull()) {
         std::string const tag = s.String("tag");

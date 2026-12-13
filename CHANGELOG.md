@@ -7,6 +7,16 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+## 0.5.5 (2026-12-13)
+
+- **DLSS Super Resolution is now a separate download.** DLSS used to come as a full, separately built copy of each game's
+  mod. It is now a small add-on (`MEVR-DLSS.zip`) with its own release, which every version of the mod loads. Nothing changes in
+  how you get it: select **DLSS Super Resolution** under *What goes in* in MEVR Setup, and Setup downloads, checks and installs
+  it. Installs that already use DLSS move to the add-on automatically at this update, and keep their DLSS settings. Without
+  the add-on, the DLSS rows stay hidden in the VR menu and the game renders as before.
+- **More reliable releases.** The release build no longer waits on openal-soft.org, which didn't answer GitHub's servers;
+  it downloads OpenAL Soft's source from MEVR's own copy (checked against the same SHA-256).
+
 ## 0.5.4 (2026-12-12)
 
 - **Smooth head-turning in Mass Effect 1.** Fixed a race between the game thread and render thread where fast frames could

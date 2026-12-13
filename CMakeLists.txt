@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.27)
 # The one version number (docs/release-checklist.md section 5). Change it here only: the generated header below carries
 # it into the C++ and .rc files, tools/package-release.ps1 reads it from this line and refuses binaries that disagree,
 # and the release is tagged v<version>.
-project(MEVR VERSION 0.5.4 LANGUAGES C CXX)
+project(MEVR VERSION 0.5.5 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -74,6 +74,18 @@ if (MEVR_NGX_SDK)
     endif ()
     add_executable(mevr-ngx-probe tools/ngx-probe/Main.cpp)
     target_link_libraries(mevr-ngx-probe PRIVATE mevr-ngx d3d11)
+    # The DLSS plugin (since 0.5.5): MEVR-DLSS.dll, its own release dlss-<N> (tools/package-dlss.ps1, .github/workflows/dlss.yml).
+    # Every game's host loads it from ASI\ngx\ (plugin/DlssLoader.cpp) through core/d3d11/DlssPluginApi.h; the hosts themselves
+    # never link NVIDIA's SDK. With CheekyFoveatedDLSS in (GPL-3.0) the plugin is GPL-3.0 as a whole (NOTICE.md).
+    set(MEVR_DLSS_RELEASE "dlss (local build)" CACHE STRING "The DLSS plugin's release tag, shown in the mod's log")
+    add_library(MEVR-DLSS SHARED src/core/d3d11/DlssPlugin.cpp src/core/d3d11/DlssPluginApi.h)
+    target_include_directories(MEVR-DLSS PRIVATE src)
+    target_compile_definitions(MEVR-DLSS PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN
+        "MEVR_DLSS_PLUGIN_VERSION=\"${MEVR_DLSS_RELEASE} (${PROJECT_VERSION})\"")
+    target_link_libraries(MEVR-DLSS PRIVATE mevr-ngx d3d11)
+    target_compile_options(MEVR-DLSS PRIVATE /W4 /WX /permissive- /utf-8 /Zi)
+    target_link_options(MEVR-DLSS PRIVATE /DEBUG)  # its PDB goes in the DLSS release's symbols (tools/package-dlss.ps1)
+    mevr_pdb_name_only(MEVR-DLSS)
 endif ()
 # Development: a small stable host ASI plus <GAME>MEVR_mod.dll, which the host reloads whenever
 # it changes, so the game can keep running between builds. Release: one self-contained ASI.
@@ -1593,8 +1605,10 @@ function(mevr_add_plugin game)
         target_link_libraries(${host} PRIVATE OpenXR::openxr_loader d3dcompiler)
         target_compile_definitions(${host} PRIVATE MEVR_MONOLITHIC)
     endif ()
-    if (MEVR_NGX_SDK AND (with_halcyon OR with_halcyon_le2 OR with_halcyon_le3))
-        target_link_libraries(${host} PRIVATE mevr-ngx)
+    # DLSS Super Resolution's paths in every renderer's host (since 0.5.5): they run when the DLSS plugin is installed
+    # (plugin/DlssLoader.cpp loads ASI\ngx\MEVR-DLSS.dll); the host links nothing of NVIDIA's.
+    if (with_halcyon OR with_halcyon_le2 OR with_halcyon_le3)
+        target_sources(${host} PRIVATE src/plugin/DlssLoader.cpp)
         target_compile_definitions(${host} PRIVATE MEVR_STEREO_NGX)
         if (with_halcyon)
             target_compile_definitions(halcyon-le1 PRIVATE MEVR_STEREO_NGX)

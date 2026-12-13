@@ -95,10 +95,12 @@ The two facts behind most of this list:
 
 ### DLSS Super Resolution
 
-- [ ] **[U] Verify the published DLSS assets.** Since 0.5.2 the DLSS ZIPs are a release of their own: the pre-release
-  `dlss-v<version>` (not marked latest, so the updater never offers it), published **before** `v<version>`. Since 0.5.3
-  the main ZIP's `payload/downloads.json` pins it (its `dlss` section: tag, each ZIP's size and SHA-256) with the other
-  add-ons (below). Setup offers DLSS only for games listed there. Publishing: see "Publishing" below.
+- [ ] **[U] The DLSS release the code pins is published.** Since 0.5.5 DLSS is a plugin with a release of its own, the
+  pre-release `dlss-<N>` (`MEVR-DLSS.zip`; `tools/package-dlss.ps1`, `.github/workflows/dlss.yml` on a `dlss-*` tag), shared
+  by every code release that pins it (`package-release.ps1 -DlssTag`, default the newest). A code release needs a new
+  `dlss-<N>` only when the plugin, `MEVR_DLSS_ABI`, NVIDIA's runtime or the foveation changed: then push that tag first and
+  wait for its publish before the `v<version>` tag (the package stops when the pinned DLSS release isn't published).
+  (0.5.2-0.5.4: a pre-release `dlss-v<version>` of whole per-game renderers built with each code release.)
 
 ### Publishing (since 0.5.3: one pinned list, the add-ons first)
 
@@ -322,7 +324,7 @@ The owner decided these on 2026-11-04 (asked one by one); the rows below say wha
   **From 0.4.0 (the owner, 2026-11-20) the symbols zip is not uploaded:** players never need it and its PDBs record the build
   machine's paths (the Windows user's temp folder). `package-release.ps1 -Zip` still makes it, with its SHA-256 beside it;
   keep each release's somewhere durable off this disk (a PDB fits only its exact build). The release page gets the
-  main and DLSS ZIPs, `SHA256SUMS` and the notes. (0.1.0-0.3.2's symbols zips are still on their release pages.)
+  main ZIP, `SHA256SUMS` and the notes (the DLSS plugin's symbols: `dist\dlss-<N>\MEVR-DLSS-symbols.zip`, the same rule). (0.1.0-0.3.2's symbols zips are still on their release pages.)
 - [x] **[C] Player docs**: a Controls section; supported headsets and the six controller profiles (README lists three);
   "LE1 only" stated in the release README and the setup; "What Install changes" missing the cockpit package and the TOC
   edit; Steam's "verify files" also drops the cockpit's TOC entry; the DRAFT marker in `docs/release-readme.md`.

@@ -235,7 +235,8 @@ void LoadSettings() {
     gSettings.alternateFrameWarpInEngine = vr::settings_file::Int(L"Stereo", L"alternateFrameWarpInEngine", 1, path.c_str()) != 0;
 #endif
 #if defined(MEVR_STEREO_NGX)
-    gDlssMode = vr::settings_file::Int(L"Stereo", L"dlssSr", 0, path.c_str());
+    // Without the DLSS plugin (MEVR Setup's DLSS option, since 0.5.5) a saved dlssSr is off: nothing below sizes for it.
+    gDlssMode = dlss::Available() ? vr::settings_file::Int(L"Stereo", L"dlssSr", 0, path.c_str()) : 0;
     const auto walkCapture = vr::settings_file::Int(L"Stereo", L"dlssSrWalkCapture", 0, path.c_str());
     gWalkFullView = walkCapture == 2;
     if (walkCapture)

@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: MIT
+# A tag dlss-<N> builds the DLSS plugin's own release with tools/package-dlss.ps1 (MEVR-DLSS.dll against NVIDIA's DLSS SDK
+# v310.9.16 with CheekyFoveatedDLSS v0.7.0, NVIDIA's runtime and the licences, in MEVR-DLSS.zip) and publishes it as a
+# pre-release: the updater never takes it for the code. Players' releases pin it (tools/package-release.ps1 -DlssTag) and
+# MEVR Setup downloads it only when DLSS is selected, so a new dlss-<N> is needed only when the plugin, its interface
+# (MEVR_DLSS_ABI), the runtime or the foveation change (docs/systems/installer-and-release.md). Push the tag and let this
+# publish before the code release that pins it. A dlss-<N> already published is left as it is: a changed plugin is a new tag.
+#
+# Unsigned: MEVR-DLSS.dll isn't in SignPath's artifact configuration (.signpath/artifact-configuration.xml) and has no version
+# resource for its product check; add both before signing it (docs/code-signing.md).
+name: DLSS release
+
+on:
+  push:
+    tags: ['dlss-*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package ${{ github.ref_name }}
+    if: ${{ !github.event.deleted }}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          lfs: false
+
+      - name: Submodules the build configures with (not LExSDKv2)
+        run: git submodule update --init --depth 1 external/OpenXR-SDK external/RmlUi external/freetype
+
+      - name: NVIDIA DLSS SDK v310.9.16
+        uses: actions/checkout@v4
+        with:
+          repository: NVIDIA/DLSS
+          ref: 9981c6350dc58c0ce21f024fd65e31e851c31689
+          path: reference/nvidia-dlss
+          persist-credentials: false
+
+      - name: Fixed foveated DLSS v0.7.0
+        uses: actions/checkout@v4
+        with:
+          repository: ClarkCheekyKent/CheekyFoveatedDLSS
+          ref: 02545c5e2c30a84e207d119e50aab09a96a102db
+          path: reference/cheeky-dlss
+          persist-credentials: false
+
+      - name: Python (CMake's configure runs the build-info scripts)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build MEVR-DLSS.dll
+        shell: pwsh
+        run: ./tools/package-dlss.ps1 -Tag $env:GITHUB_REF_NAME
+
+      - name: Keep the release
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.ref_name }}
+          path: |
+            dist/${{ github.ref_name }}/MEVR-DLSS.zip
+            dist/${{ github.ref_name }}/MEVR-DLSS-SHA256SUMS.txt
+            dist/${{ github.ref_name }}/release-notes.md
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Keep the symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.ref_name }}-symbols
+          path: dist/${{ github.ref_name }}/MEVR-DLSS-symbols.zip
+          if-no-files-found: error
+          retention-days: 90
+
+  publish:
+    name: Publish ${{ github.ref_name }}
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download the release
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ github.ref_name }}
+          path: release
+
+      - name: Publish the pre-release (never replaces a published one)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^dlss-[0-9]{1,4}$ ]] || { echo "the tag $TAG isn't dlss-<N>"; exit 1; }
+          (cd release && sha256sum -c MEVR-DLSS-SHA256SUMS.txt)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "$TAG is already published: nothing changed."
+            exit 0
+          fi
+          gh release create "$TAG" release/MEVR-DLSS.zip release/MEVR-DLSS-SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --latest=false --title "MEVR DLSS ($TAG)" --notes-file release/release-notes.md
+          want=$(cut -d' ' -f1 release/MEVR-DLSS-SHA256SUMS.txt)
+          got=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | select(.name=="MEVR-DLSS.zip") | .digest')
+          [ "$got" = "sha256:$want" ] || { echo "MEVR-DLSS.zip reads back as $got, not sha256:$want"; exit 1; }
+          echo "$TAG published: MEVR-DLSS.zip sha256:$want"

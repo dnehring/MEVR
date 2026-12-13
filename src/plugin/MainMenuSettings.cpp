@@ -403,7 +403,7 @@ void Settings::Read(menu::Values& v) {
     };
     auto afwConflict = "";
 #if defined(MEVR_STEREO_NGX)
-    auto const nextDlss = std::atoi(ini.Text("Stereo", "dlssSr", "0").c_str());
+    auto const nextDlss = dlss::Available() ? std::atoi(ini.Text("Stereo", "dlssSr", "0").c_str()) : 0;
     // research/78 "AFW with DLSS": the hybrid reconstructs its whole eye with DLSS's full eye; fixed foveation stays apart.
     if (nextDlss == 2) afwConflict = "Set DLSS Super Resolution to Full eye or Off to enable Hybrid Stereo.";
 #endif
@@ -426,7 +426,7 @@ void Settings::Read(menu::Values& v) {
 #endif
 #if defined(MEVR_STEREO_NGX)
     auto readDlss = [&](bool ready, int width, int height, int liveW, int liveH) {
-        flag("dlss_available", true);
+        flag("dlss_available", dlss::Available());   // the plugin installed (MEVR Setup's DLSS option): else no DLSS rows
         flag("dlss_ready", ready);
         flag("dlss_foveated", dlss::FixedFoveaSupported());
         v.texts["dlss_mode"] = ini.Text("Stereo", "dlssSr", "0");
@@ -1189,7 +1189,7 @@ bool Settings::SetDlssResolution(std::string_view preset, std::string_view choic
     auto const& path = mevr::host::SettingsPath();
     auto const target = renderer::GetRenderTarget();
     rt::Shape const shape{target.multiple, target.minAspect};
-    int const mode = sf::Int(L"Stereo", L"dlssSr", 0, path.c_str());
+    int const mode = dlss::Available() ? static_cast<int>(sf::Int(L"Stereo", L"dlssSr", 0, path.c_str())) : 0;
     ms::Size const saved{
         static_cast<int>(sf::Int(L"Stereo", L"dlssBaseWidth", 0, path.c_str())),
         static_cast<int>(sf::Int(L"Stereo", L"dlssBaseHeight", 0, path.c_str()))};
@@ -1228,7 +1228,7 @@ bool Settings::SetResolution(std::string const& choice) {
 #if defined(MEVR_STEREO_NGX)
     namespace sf = vr::settings_file;
     auto const& path = mevr::host::SettingsPath();
-    if (sf::Int(L"Stereo", L"dlssSr", 0, path.c_str())) {
+    if (dlss::Available() && sf::Int(L"Stereo", L"dlssSr", 0, path.c_str())) {
         unsigned const tier = sf::Int(L"Stereo", L"dlssSrQuality", 0, path.c_str());
         bool const sized = SetDlssResolution(kDlssSizes[std::min(tier, 5u)], choice);
         if (sized) Flush(true);

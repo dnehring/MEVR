@@ -69,18 +69,15 @@ $stage = Join-Path $root 'content'
 $squadLE1 = Join-Path $stage 'MEVR-Squadmates-LE1.zip'; Put $squadLE1 'squadmates LE1'
 $squadLE2 = Join-Path $stage 'MEVR-Squadmates-LE2.zip'; Put $squadLE2 'squadmates LE2'
 $model = Join-Path $stage 'model.gguf'; Put $model 'model'
+$dlssZip = Join-Path $stage 'MEVR-DLSS.zip'; Put $dlssZip 'dlss plugin'
 function Pin([string]$file) { [ordered]@{ name = (Split-Path -Leaf $file); size = (Get-Item -LiteralPath $file).Length; sha256 = (Hash $file) } }
 function New-Package([string]$dir, [scriptblock]$Edit) {
     New-Item -ItemType Directory -Force $dir | Out-Null
-    $dlss = [ordered]@{ tag = 'dlss-v9.8.7'; games = [ordered]@{} }
-    $sumLines = @()
-    foreach ($k in 'Runtime', 'LE1') {
-        $f = Join-Path $dir "MEVR-9.8.7-DLSS-$k.zip"; Put $f "dlss $k"
-        $p = Pin $f; $p.Remove('name')
-        if ($k -eq 'Runtime') { $dlss.runtime = $p } else { $dlss.games[$k] = $p }
-        $sumLines += "$(Hash $f)  MEVR-9.8.7-DLSS-$k.zip"
-    }
-    [IO.File]::WriteAllLines((Join-Path $dir 'MEVR-9.8.7-DLSS-SHA256SUMS.txt'), $sumLines)
+    # The DLSS plugin's own release (since 0.5.5), staged in dist\dlss-3 as tools/package-dlss.ps1 leaves it.
+    New-Item -ItemType Directory -Force (Join-Path $dir 'dlss-3') | Out-Null
+    Copy-Item $dlssZip (Join-Path $dir 'dlss-3')
+    $dlss = Pin $dlssZip
+    $dlss.Insert(0, 'tag', 'dlss-3')
     $downloads = [ordered]@{ schema = 1; version = '9.8.7'; productVersion = '9.8.7+0123abc'; dlss = $dlss
         squadmates = [ordered]@{ tag = 'squadmates-v2'; games = [ordered]@{ LE1 = (Pin $squadLE1) } }
         voiceModel = [ordered]@{ tag = 'voice-model-1'; name = 'model.gguf'; size = (Get-Item $model).Length; sha256 = (Hash $model) } }
@@ -95,16 +92,16 @@ function New-Package([string]$dir, [scriptblock]$Edit) {
     Put (Join-Path $dir 'MEVR-9.8.7-release-notes.md') '# MEVR 9.8.7'
 }
 
-# 1. A new release: DLSS first as a pre-release (with its checksums), then the code as latest; the packs already up.
+# 1. A new release: an unpublished DLSS release first as a pre-release, then the code as latest; the packs already up.
 $good = Join-Path $root 'good'; New-Package $good
 Reset-GitHub
 $dry = Publish $good -Dry
-Check ($dry.Ok -and $dry.Out -match 'create pre-release dlss-v9\.8\.7' -and $global:ghCalls.Count -eq 0) "a dry run plans and publishes nothing ($($dry.Out))"
+Check ($dry.Ok -and $dry.Out -match 'create pre-release dlss-3' -and $global:ghCalls.Count -eq 0) "a dry run plans and publishes nothing ($($dry.Out))"
 $r = Publish $good
 Check $r.Ok "publishes ($($r.Out))"
-Check ($global:ghCalls.Count -eq 2 -and $global:ghCalls[0] -like 'release create dlss-v9.8.7 *' -and $global:ghCalls[1] -like 'release create v9.8.7 *') "the DLSS release before the code ($($global:ghCalls -join ' | '))"
+Check ($global:ghCalls.Count -eq 2 -and $global:ghCalls[0] -like 'release create dlss-3 *' -and $global:ghCalls[1] -like 'release create v9.8.7 *') "the DLSS release before the code ($($global:ghCalls -join ' | '))"
 Check ($global:ghCalls[0] -match '--prerelease' -and $global:ghCalls[0] -match '--latest=false' -and $global:ghCalls[0] -match "--target $sha") 'DLSS: a pre-release, never latest, at the release commit'
-Check ((@($global:ghReleases['dlss-v9.8.7'].assets | ForEach-Object { $_.name }) -join ',') -eq 'MEVR-9.8.7-DLSS-Runtime.zip,MEVR-9.8.7-DLSS-LE1.zip,MEVR-9.8.7-DLSS-SHA256SUMS.txt') 'DLSS: its ZIPs and checksums'
+Check ((@($global:ghReleases['dlss-3'].assets | ForEach-Object { $_.name }) -join ',') -eq 'MEVR-DLSS.zip') 'DLSS: its one ZIP'
 Check ($global:ghLatest -eq 'v9.8.7' -and -not $global:ghReleases['v9.8.7'].prerelease) 'the code is the latest release'
 Check ($global:ghReleases['squadmates-v2'].assets.Count -eq 1 -and $global:ghReleases['voice-model-1'].assets.Count -eq 1) 'the published packs untouched'
 
@@ -141,15 +138,20 @@ Reset-GitHub
 $r = Publish $missing
 Check (-not $r.Ok -and $r.Out -match 'neither published nor in' -and $global:ghCalls.Count -eq 0) "an unpublished, unstaged pack stops it ($($r.Out))"
 
-# 6. A package whose DLSS checksums don't match its ZIPs, or whose pins are for another version: nothing published.
+# 6. A staged DLSS ZIP that isn't the pinned one, or a pin in 0.5.4's per-version form: nothing published.
 $bad = Join-Path $root 'bad'; New-Package $bad
-Put (Join-Path $bad 'MEVR-9.8.7-DLSS-LE1.zip') 'another build'
+Put (Join-Path $bad 'dlss-3\MEVR-DLSS.zip') 'another build'
 Reset-GitHub
 $r = Publish $bad
-Check (-not $r.Ok -and $r.Out -match "DLSS-SHA256SUMS.txt doesn't match" -and $global:ghCalls.Count -eq 0) "wrong DLSS checksums stop it ($($r.Out))"
-$other = Join-Path $root 'other'; New-Package $other { param($d, $dir) $d.dlss.tag = 'dlss-v9.8.6' }
+Check (-not $r.Ok -and $r.Out -match "doesn't match its pin" -and $global:ghCalls.Count -eq 0) "a DLSS ZIP other than the pinned one stops it ($($r.Out))"
+$other = Join-Path $root 'other'; New-Package $other { param($d, $dir) $d.dlss.tag = 'dlss-v9.8.7' }
 $r = Publish $other
-Check (-not $r.Ok -and $r.Out -match 'dlss-v9\.8\.6' -and $global:ghCalls.Count -eq 0) "another version's DLSS pins stop it ($($r.Out))"
+Check (-not $r.Ok -and $r.Out -match 'dlss-v9\.8\.7' -and $global:ghCalls.Count -eq 0) "0.5.4's per-version DLSS pin stops it ($($r.Out))"
+# A DLSS release published before (the usual case: the code pins the newest dlss-<N>): left as it is.
+Reset-GitHub
+$global:ghReleases['dlss-3'] = @{ prerelease = $true; assets = @((Asset $dlssZip)) }
+$r = Publish $good
+Check ($r.Ok -and $global:ghCalls.Count -eq 1 -and $global:ghCalls[0] -like 'release create v9.8.7 *') "a published DLSS release is only read ($($global:ghCalls -join ' | '))"
 
 # 7. An add-on published as a full release would be taken for the code by the updater: stop.
 Reset-GitHub

@@ -48,7 +48,7 @@ Windows SmartScreen or an antivirus may warn about the setup, because releases a
 ### Optional content (in MEVR Setup)
 
 - **DLSS Super Resolution** on a GeForce RTX card: select it under **What goes in** before **Install**. Setup downloads
-  the files for that game from the release and keeps them for Repair.
+  the DLSS component (its own release) once, installs it beside the mod and keeps it for Repair.
 - **Voice orders** (all three games): Setup downloads the speech recognizer and its models into the game's folder.
 - **Enhanced squadmates** (experimental): optional squadmate texture packs, downloaded per game
   ([how it works](docs/character-textures.md)).

@@ -14,22 +14,15 @@ namespace mevr::install {
 namespace {
 namespace fs = std::filesystem;
 
-struct DownloadList {
-    std::string productVersion;
-    downloads::Asset runtime, renderer;
-};
-
 constexpr std::uint64_t kMaxArchive = 256ull << 20;
 
-// The DLSS section of the release's pinned add-ons (install/Downloads: payload\downloads.json, its tag dlss-v<version>),
-// for a game whose renderer it has and whose main build is the one the list was made with.
-std::optional<DownloadList> ReadDownloads(Payload const& payload, GameId game) {
+// The DLSS pin of the release's add-ons (install/Downloads: payload\downloads.json): MEVR-DLSS.zip of the release dlss-<N>
+// (since 0.5.5 the plugin and NVIDIA's runtime, the same for every game and every code version that speaks its interface).
+std::optional<downloads::Asset> ReadDownloads(Payload const& payload, GameId game) {
+    if (!payload.Has(game)) return std::nullopt;
     auto const list = downloads::Read(payload.dir);
-    if (!list || !list->dlss || detect::ReadIdentity(payload.Asi(game)).productVersion != list->productVersion) return std::nullopt;
-    auto const renderer = list->dlss->games.find(game);
-    if (renderer == list->dlss->games.end() || list->dlss->runtime.size > kMaxArchive || renderer->second.size > kMaxArchive)
-        return std::nullopt;
-    return DownloadList{list->productVersion, list->dlss->runtime, renderer->second};
+    if (!list || !list->dlss || list->dlss->size > kMaxArchive) return std::nullopt;
+    return list->dlss;
 }
 
 std::string PrepareArchive(std::string const& url, std::string const& label, downloads::Asset const& asset,
@@ -74,8 +67,8 @@ DlssDownload::~DlssDownload() {
 std::string DlssDownload::Prepare(Payload& payload, GameId game, updates::Progress const& progress,
     std::atomic<bool> const* cancel) {
     if (payload.HasDlss(game)) return {};
-    auto const list = ReadDownloads(payload, game);
-    if (!list) return "The selected game's DLSS component requires the complete DLSS-enabled setup package.";
+    auto const pin = ReadDownloads(payload, game);
+    if (!pin) return "This release doesn't name a DLSS component to download.";
     if (cancel && cancel->load()) return "DLSS download cancelled.";
     auto const local = LocalDataDir();
     if (local.empty()) return "Couldn't find the DLSS download cache folder.";
@@ -88,17 +81,11 @@ std::string DlssDownload::Prepare(Payload& payload, GameId game, updates::Progre
         fs::create_directories(directory.parent_path());
         if (!fs::create_directory(directory)) return "Couldn't create a fresh DLSS download workspace.";
         workspace_ = directory;
-        auto error = PrepareArchive(downloads::Url(updates::kDefaultRepo, list->runtime), "the NVIDIA DLSS runtime", list->runtime,
-            workspace_, workspace_ / L"runtime", progress, cancel);
-        if (error.empty()) {
-            error = PrepareArchive(downloads::Url(updates::kDefaultRepo, list->renderer),
-                std::string("the DLSS renderer for ") + Spec(game).name, list->renderer, workspace_, workspace_ / L"renderer", progress, cancel);
-        }
+        auto const error = PrepareArchive(downloads::Url(updates::kDefaultRepo, *pin), "NVIDIA DLSS (" + pin->tag + ")", *pin,
+            workspace_, workspace_ / L"dlss", progress, cancel);
         if (!error.empty()) return error;
-        payload.dlssRuntimeDir = workspace_ / L"runtime";
-        payload.dlssHostDir = workspace_ / L"renderer";
-        if (!payload.HasDlss(game) || detect::ReadIdentity(payload.DlssAsi(game)).productVersion != list->productVersion)
-            return "The verified DLSS download is incomplete or doesn't match the release's renderer.";
+        payload.dlssDir = workspace_ / L"dlss";
+        if (!payload.HasDlss(game)) return "The verified DLSS download is incomplete (no MEVR-DLSS.dll or nvngx_dlss.dll).";
         return {};
     } catch (std::exception const& e) {
         return "Couldn't prepare the DLSS component. " + std::string(e.what());

@@ -1,5 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""Exercise the extracted DLSS package on temporary trilogy installations with isolated AppData."""
+"""Exercise MEVR Setup's DLSS component on temporary trilogy installations with isolated AppData.
+
+Since 0.5.5 DLSS is a content pack: MEVR-DLSS.zip (the plugin MEVR-DLSS.dll and NVIDIA's nvngx_dlss.dll) in its own release
+dlss-<N>, pinned by the main release's payload/downloads.json and installed in ASI/ngx beside the ordinary host. This test
+copies an extracted release, pins a DLSS archive in the copy (the real one with --dlss-zip, else a stand-in: Setup only
+moves and verifies the files) and serves it from a local server, then checks every path Setup takes.
+"""
 
 import argparse
 import ctypes
@@ -16,13 +22,44 @@ import threading
 import time
 import zipfile
 
+TAG = "dlss-1"
+ARCHIVE = "MEVR-DLSS.zip"
+FILES = ("MEVR-DLSS.dll", "nvngx_dlss.dll")
+
 
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def exercise(package, fake_exe, work, server_url, routes, requests):
+def stand_in_archive(path):
+    with zipfile.ZipFile(path, "w") as zipped:
+        zipped.writestr("MEVR-DLSS.dll", b"MZ stand-in DLSS plugin")
+        zipped.writestr("nvngx_dlss.dll", b"MZ stand-in NVIDIA runtime")
+        zipped.writestr("NVIDIA-RTX-SDK.txt", b"licence")
+
+
+def exercise(source, fake_exe, work, server_url, routes, requests, dlss_zip):
+    # The release copy with this archive pinned (the main release's own pin, when it has one, is another archive).
+    package = work / "release"
+    shutil.copytree(source, package)
+    payload = package / "payload"
+    assert not (payload / "dlss").exists(), "The main release must not contain the DLSS plugin"
+    assert not any(payload.glob("dlss*.json")), "0.5.2's DLSS list must be gone"
+    archive = work / ARCHIVE
+    if dlss_zip:
+        shutil.copyfile(dlss_zip, archive)
+    else:
+        stand_in_archive(archive)
+    downloads = json.loads((payload / "downloads.json").read_bytes())
+    downloads["dlss"] = {"tag": TAG, "name": ARCHIVE, "size": archive.stat().st_size, "sha256": digest(archive)}
+    (payload / "downloads.json").write_text(json.dumps(downloads, indent=2), encoding="utf-8")
+    extracted = work / "dlss-files"
+    with zipfile.ZipFile(archive) as zipped:
+        assert set(FILES) <= set(zipped.namelist()), zipped.namelist()
+        zipped.extractall(extracted)
+    url = f"/github.com/dnehring/MEVR/releases/download/{TAG}/{ARCHIVE}"
+
     game = work / "Mass Effect Legendary Edition"
     win64 = game / "Game/ME1/Binaries/Win64"
     win64.mkdir(parents=True)
@@ -37,40 +74,17 @@ def exercise(package, fake_exe, work, server_url, routes, requests):
     settings = local / "settings.ini"
     settings.write_bytes(b"[Stereo.LE1]\r\ndlssSr=0\r\n")
     original_settings = digest(settings)
-    payload = package / "payload"
-    assert not (payload / "dlss").exists(), "The main release must not contain the optional binaries"
-    # Since 0.5.3 one pinned list of every add-on (payload\downloads.json); DLSS is its "dlss" section.
-    downloads = json.loads((payload / "downloads.json").read_bytes())
-    assert not (payload / "dlss-downloads.json").exists(), "0.5.2's DLSS list must be gone"
-    version = downloads["version"]
-    index = downloads["dlss"]
-    tag = index["tag"]
-    assert tag == f"dlss-v{version}", f"unexpected DLSS release tag {tag}"
-    prefix = f"/github.com/dnehring/MEVR/releases/download/{tag}/MEVR-{version}-DLSS-"
-    components = {}
-    archives = {}
-    for key, entry in {"Runtime": index["runtime"], **index["games"]}.items():
-        archive = package.parent / f"MEVR-{version}-DLSS-{key}.zip"
-        assert archive.stat().st_size == entry["size"] and digest(archive) == entry["sha256"]
-        name = "nvngx_dlss.dll" if key == "Runtime" else f"{key}MEVR.asi"
-        expected = {name, "LICENSE.txt" if key == "Runtime" else "main.rml"}
-        components[key] = work / key
-        with zipfile.ZipFile(archive) as zipped:
-            assert set(zipped.namelist()) == expected
-            zipped.extractall(components[key])
-        archives[key] = archive
-    component = components["LE1"]
-    runtime_source = components["Runtime"] / "nvngx_dlss.dll"
     asi = win64 / "ASI"
     host = asi / "LE1MEVR.asi"
     menu = asi / "menu/main.rml"
-    dll = asi / "ngx/nvngx_dlss.dll"
+    ngx = asi / "ngx"
+    dll, plugin = ngx / "nvngx_dlss.dll", ngx / "MEVR-DLSS.dll"
     manifest = asi / "MEVR-install.json"
     output = work / "setup.log"
 
-    def run(*args, success=True):
+    def run(*args, success=True, setup=package):
         output.unlink(missing_ok=True)
-        invocation = [package / "MEVR-Setup.exe", *args, "--game", game, "--out", output, "--test-server", server_url]
+        invocation = [setup / "MEVR-Setup.exe", *args, "--game", game, "--out", output, "--test-server", server_url]
         result = subprocess.run(invocation, env=dict(os.environ, LOCALAPPDATA=str(local.parent)),
                                 timeout=120, creationflags=subprocess.CREATE_NO_WINDOW, check=False)
         log = output.read_text(encoding="utf-8-sig") if output.exists() else ""
@@ -78,61 +92,60 @@ def exercise(package, fake_exe, work, server_url, routes, requests):
             raise RuntimeError(f"Setup {args} returned {result.returncode}\n{log}")
         return log
 
-    def check_variant(enabled):
-        selected = component if enabled else payload
-        assert digest(host) == digest(selected / "LE1MEVR.asi")
-        assert digest(menu) == digest((selected if enabled else payload / "menu") / "main.rml")
-        record = json.loads(manifest.read_bytes())
+    def check_variant(enabled, win=win64, name="LE1MEVR.asi"):
+        # The ordinary host and menu either way: DLSS is the plugin beside them.
+        here = win / "ASI"
+        assert digest(here / name) == digest(payload / name)
+        assert digest(here / "menu/main.rml") == digest(payload / "menu/main.rml")
+        record = json.loads((here / "MEVR-install.json").read_bytes())
         assert record.get("dlss", False) == enabled
-        # The install record names the DLSS release files in use (addOns), and the game's copy of Setup keeps the pins.
         add_ons = {a["id"]: a for a in record.get("addOns", [])}
+        assert "dlss-runtime" not in add_ons and "dlss-renderer" not in add_ons, add_ons
         if enabled:
-            assert digest(dll) == digest(runtime_source)
-            assert add_ons["dlss-runtime"] == {"id": "dlss-runtime", "tag": tag, "name": f"MEVR-{version}-DLSS-Runtime.zip",
-                                               "sha256": index["runtime"]["sha256"]}, add_ons
-            assert add_ons["dlss-renderer"]["sha256"] == index["games"]["LE1"]["sha256"], add_ons
+            for f in FILES:
+                assert digest(here / "ngx" / f) == digest(extracted / f), f
+            assert add_ons["dlss"] == {"id": "dlss", "tag": TAG, "name": ARCHIVE, "sha256": downloads["dlss"]["sha256"]}, add_ons
         else:
-            assert "dlss-runtime" not in add_ons and "dlss-renderer" not in add_ons, add_ons
-        assert digest(asi / "downloads.json") == digest(payload / "downloads.json")
+            assert "dlss" not in add_ons, add_ons
+            assert not (here / "ngx/MEVR-DLSS.dll").exists()
+        assert digest(here / "downloads.json") == digest(payload / "downloads.json")
 
     install = ("--install", "--no-bodies", "--no-settings")
     run(*install)
     check_variant(False)
     assert not dll.exists() and not requests
-    print("PASS fresh install defaults to the ordinary renderer")
+    print("PASS fresh install is the ordinary host without the DLSS plugin")
 
-    dll.parent.mkdir()
+    ngx.mkdir()
     dll.write_bytes(b"pre-existing local runtime")
     before = digest(manifest)
-    runtime_url, renderer_url = prefix + "Runtime.zip", prefix + "LE1.zip"
     assert "404" in run(*install, "--dlss", success=False)
-    assert requests == [runtime_url]
+    assert requests == [url]
     assert digest(manifest) == before and dll.read_bytes() == b"pre-existing local runtime"
     check_variant(False)
 
-    routes[runtime_url] = archives["Runtime"]
     bad_archive = work / "damaged.zip"
-    shutil.copyfile(archives["LE1"], bad_archive)
+    shutil.copyfile(archive, bad_archive)
     with bad_archive.open("r+b") as stream:
         first = stream.read(1)[0]
         stream.seek(0)
         stream.write(bytes([first ^ 1]))
-    routes[renderer_url] = bad_archive
+    routes[url] = bad_archive
     requests.clear()
     assert "SHA-256" in run(*install, "--dlss", success=False)
-    assert requests == [runtime_url, renderer_url]
+    assert requests == [url]
     assert digest(manifest) == before and dll.read_bytes() == b"pre-existing local runtime"
     check_variant(False)
     print("PASS unavailable and corrupted downloads leave the installation intact")
 
-    routes[renderer_url] = archives["LE1"]
+    routes[url] = archive
     requests.clear()
     run(*install, "--dlss")
-    assert requests == [renderer_url], "The verified runtime must be reused"
+    assert requests == [url]
     check_variant(True)
     assert "dlss-full-eye" in menu.read_text(encoding="utf-8")
     assert not (local / "ngx").exists()
-    print("PASS opt-in installs the matching host, menu and game-local runtime")
+    print("PASS opt-in installs the DLSS plugin and runtime beside the ordinary host")
     routes.clear()
     requests.clear()
 
@@ -159,30 +172,48 @@ def exercise(package, fake_exe, work, server_url, routes, requests):
                     original.terminate()
 
     verify_restart(win64 / "MassEffect1.exe", "LE1")
-    for path in (host, menu, dll):
+    for path in (host, menu, dll, plugin):
         path.write_bytes(b"damaged")
     run("--repair")
     check_variant(True)
     run("--apply-update")
     check_variant(True)
     assert digest(settings) == original_settings and not requests
-    print("PASS offline repair and update reuse verified downloads and preserve the choice and settings")
+    print("PASS offline repair and update reuse the verified download and keep the choice and settings")
 
-    # A legacy release still has a valid core payload. Its installer input lacks the optional files.
-    legacy = work / "legacy-payload"
-    legacy.mkdir()
-    for name in ("bink2w64.dll", "LE1MEVR.asi"):
-        shutil.copyfile(payload / name, legacy / name)
-    (legacy / "fonts").mkdir()
-    (legacy / "menu").mkdir()
-    before = digest(manifest)
-    log = run(*install, "--payload", legacy, success=False)
-    assert "complete DLSS-enabled setup package" in log
-    assert digest(manifest) == before
+    # 0.5.2-0.5.4 installed a whole DLSS renderer per version and recorded it as dlss-runtime and dlss-renderer: an update
+    # puts the ordinary host back and the plugin beside it.
+    state = json.loads(manifest.read_bytes())
+    state["addOns"] = [a for a in state.get("addOns", []) if a["id"] != "dlss"] + [
+        {"id": "dlss-runtime", "tag": "dlss-v0.5.4", "name": "MEVR-0.5.4-DLSS-Runtime.zip", "sha256": "a" * 64},
+        {"id": "dlss-renderer", "tag": "dlss-v0.5.4", "name": "MEVR-0.5.4-DLSS-LE1.zip", "sha256": "b" * 64}]
+    manifest.write_text(json.dumps(state), encoding="utf-8")
+    host.write_bytes(b"0.5.4's DLSS renderer")
+    plugin.unlink()
+    run("--apply-update")
     check_variant(True)
-    print("PASS incomplete update is rejected before changing the installation")
+    print("PASS an install of 0.5.4's DLSS renderer moves to the ordinary host and the plugin")
 
-    # Mimic a switch interrupted after recording the choice, before replacing the host and menu.
+    # A release that pins no DLSS can't install it: refused before anything changes.
+    legacy = work / "legacy"
+    shutil.copytree(package, legacy)
+    listing = json.loads((legacy / "payload/downloads.json").read_bytes())
+    listing.pop("dlss")
+    (legacy / "payload/downloads.json").write_text(json.dumps(listing), encoding="utf-8")
+    shutil.rmtree(local / "dlss-downloads", ignore_errors=True)
+    plugin.unlink()
+    before = digest(manifest)
+    log = run("--repair", success=False, setup=legacy)
+    assert "doesn't name a DLSS component" in log, log
+    assert digest(manifest) == before and not requests
+    routes[url] = archive
+    run("--repair")   # this release: the cache was emptied, so it downloads again
+    assert requests == [url], requests
+    check_variant(True)
+    requests.clear()
+    print("PASS a release without a DLSS pin is refused before changing the installation")
+
+    # Mimic a switch interrupted after recording the choice, before the files changed.
     state = json.loads(manifest.read_bytes())
     state.update(dlss=False, dlssChangePending=True)
     manifest.write_text(json.dumps(state), encoding="utf-8")
@@ -195,17 +226,18 @@ def exercise(package, fake_exe, work, server_url, routes, requests):
 
     run(*install, "--no-dlss")
     check_variant(False)
-    assert dll.read_bytes() == b"pre-existing local runtime" and not requests
+    assert dll.read_bytes() == b"pre-existing local runtime"
     run(*install, "--dlss")
     run("--uninstall")
-    assert dll.read_bytes() == b"pre-existing local runtime" and not host.exists()
+    assert dll.read_bytes() == b"pre-existing local runtime" and not host.exists() and not plugin.exists()
     assert digest(settings) == original_settings
     dll.unlink()
     run(*install, "--dlss")
     check_variant(True)
     run("--uninstall")
-    assert not dll.exists() and not menu.exists() and not host.exists()
+    assert not dll.exists() and not plugin.exists() and not menu.exists() and not host.exists()
     print("PASS deselection and uninstall restore prior files and remove newly installed files")
+    requests.clear()
 
     for number in (2, 3):
         key = f"LE{number}"
@@ -219,29 +251,23 @@ def exercise(package, fake_exe, work, server_url, routes, requests):
         exe = sequel / f"MassEffect{number}.exe"
         shutil.copyfile(fake_exe, exe)
         run(*install, "--for", key)
-        binary, runtime = sequel / "ASI" / name, sequel / "ASI/ngx/nvngx_dlss.dll"
-        assert digest(binary) == digest(payload / name) and not runtime.exists() and not requests
-        component = components[key]
-        url = prefix + key + ".zip"
-        routes[url] = archives[key]
+        check_variant(False, sequel, name)
         run("--install-dlss-component", "--for", key)
-        assert digest(binary) == digest(component / name) and digest(runtime) == digest(runtime_source)
-        assert requests == [url], "A second game must only download its renderer"
-        requests.clear()
-        routes.clear()
+        check_variant(True, sequel, name)
+        assert not requests, "Every game shares the one verified download"
         verify_restart(exe, key)
-        binary.unlink()
-        runtime.unlink()
+        for f in FILES:
+            (sequel / "ASI/ngx" / f).unlink()
         run("--repair", "--for", key)
-        assert digest(binary) == digest(component / name) and digest(runtime) == digest(runtime_source)
+        check_variant(True, sequel, name)
         run("--apply-update", "--for", key)
-        assert digest(sequel / "ASI/menu/main.rml") == digest(component / "main.rml")
+        check_variant(True, sequel, name)
         run(*install, "--for", key, "--no-dlss")
-        assert digest(binary) == digest(payload / name) and not runtime.exists()
+        check_variant(False, sequel, name)
         run(*install, "--for", key, "--dlss")
-        assert digest(binary) == digest(component / name)
+        check_variant(True, sequel, name)
         run("--uninstall", "--for", key)
-        assert not binary.exists() and not runtime.exists() and not requests
+        assert not (sequel / "ASI" / name).exists() and not (sequel / "ASI/ngx/MEVR-DLSS.dll").exists() and not requests
         print(f"PASS {key} component-only install, restart, repair, update, deselection and uninstall")
 
 
@@ -249,6 +275,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path, help="extracted release containing MEVR-Setup.exe")
     parser.add_argument("fake_exe", type=Path, help="MassEffect1.exe from the mevr-fake-game target")
+    parser.add_argument("--dlss-zip", type=Path, help="a real MEVR-DLSS.zip (tools/package-dlss.ps1); else a stand-in")
     args = parser.parse_args()
     routes, requests = {}, []
 
@@ -274,7 +301,8 @@ if __name__ == "__main__":
         thread.start()
         try:
             exercise(args.package.resolve(), args.fake_exe.resolve(), Path(temporary),
-                     f"http://127.0.0.1:{server.server_port}", routes, requests)
+                     f"http://127.0.0.1:{server.server_port}", routes, requests,
+                     args.dlss_zip.resolve() if args.dlss_zip else None)
         finally:
             server.shutdown()
             thread.join()

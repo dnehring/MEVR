@@ -2,14 +2,15 @@
 # DLSS Super Resolution in Mass Effect Legendary Edition
 
 1. Extract the MEVR release ZIP. Open the extracted `MEVR-Setup.exe` and choose **Install**.
-2. Select the games you want to install. Under **What goes in**, turn on **DLSS Super Resolution** for each of those games that should have it. Click **Install**. Setup downloads and verifies the matching renderer and menu for each selected game. It downloads the NVIDIA runtime once and reuses it for other games.
+2. Select the games you want to install. Under **What goes in**, turn on **DLSS Super Resolution** for each of those games that should have it. Click **Install**. Setup downloads the DLSS component (`MEVR-DLSS.zip`, its own release) once, checks it, and installs it beside the mod for each selected game.
 3. Launch the game with your headset connected. In ME1 use a saved Stereo 2 profile with automatic game resolution. In ME2 and ME3 use life-size stereo with per-eye frusta. Open **Display → Image quality**, select **Full eye** and choose **Quality**. **Restart required** shows the saved preset and game resolution. Save your game, then choose **Restart game** and confirm, or quit and relaunch manually. After a reconstructed pair reaches the eye copies, the menu reports the preset used in gameplay.
 
 The component is optional and starts off on a fresh install. It requires a GeForce RTX GPU and a driver that supports DLSS Super Resolution. Builds that include CheekyFoveatedDLSS also offer **Fixed foveated**.
 
-For a local development build, use `tools/play-latest.ps1 -Games LE1 -Dlss -NoInstall`. It uses the NVIDIA SDK in
-`reference/nvidia-dlss` and includes fixed foveation when `reference/cheeky-dlss` is present. Keep `-Dlss` when updating that
-game with `play-latest`. The NGX and ordinary builds use separate build directories.
+For a local development build, use `tools/play-latest.ps1 -Games LE1 -Dlss -NoInstall`. It builds the DLSS plugin
+(`MEVR-DLSS.dll`) with the NVIDIA SDK in `reference/nvidia-dlss`, including fixed foveation when `reference/cheeky-dlss` is
+present, and installs it with NVIDIA's runtime in `ASI\ngx` beside the game's mod. Every build of the mod uses the plugin when
+it is there; without it, the DLSS settings stay hidden.
 
 In ME2 and ME3, enabling DLSS uses the game's configured render resolution as the full-resolution target. Quality uses about two-thirds in each dimension, Performance one-half and Ultra Performance one-third. DLAA (100% of the target) is no longer offered: at a full-size target it cost more than it gave back (research/78 "Exhausting DLSS"), and a saved DLAA becomes Quality the next time DLSS is turned on. DLSS's output is sharpened (RCAS at 0.5) and the game's textures use the sharper mip levels DLSS needs (NVIDIA's recommended bias, not with fixed foveation); `[Stereo] dlssSrSharpness` and `dlssMipBias` in the settings file change them. The settings menu shows the current game input and the full-resolution target. To change that target, select a different **Render resolution** in Display. The OpenXR eye images are made at that full-resolution target, the size DLSS reconstructs to, so the DLSS result goes into the eyes unscaled. (Before 2026-12-08 they were made at the headset's recommended width, and a 5232 × 2944 result was squeezed into 2688 × 1512 eyes; research/78.) Without a stored target the eyes, and the reconstruction, follow the headset's recommended size, which the OpenXR runtime controls. ME1 derives its presets from the headset recommendation. Choose your settings, then restart to apply them.
 
@@ -17,7 +18,7 @@ Both sequels align the upscaling presets to eight pixels and respect each game's
 
 The **Render resolution** slider in Display sets that full-resolution target as a percentage of the headset's own eye size, from 50% to 120% in steps of 5. With DLSS on, the DLSS preset then scales the game's input down from it. 0.5.2's **Maximum resolution per eye** row and its 3200-pixel ceiling were removed on 2026-12-06: the slider is the one size control, and only Direct3D 11's largest texture side (16384 pixels) still bounds the target.
 
-To stop using SR, select **Off** and restart. ME2 and ME3 restore the saved full-resolution target. ME1 keeps the last input resolution. To remove the component, close the game, open the extracted Setup, turn the component off and click **Install** again. **Repair** in the extracted Setup restores missing or changed files using the verified download cache when available. Updates keep your per-game DLSS selection and download the matching renderer for the new release.
+To stop using SR, select **Off** and restart. ME2 and ME3 restore the saved full-resolution target. ME1 keeps the last input resolution. To remove the component, close the game, open the extracted Setup, turn the component off and click **Install** again. **Repair** in the extracted Setup restores missing or changed files using the verified download cache when available. Updates keep your per-game DLSS selection and download the DLSS component again only when the new release names a newer one.
 
 ## Experimental DLSS 5 Neural Rendering on RTX 50 Series
 

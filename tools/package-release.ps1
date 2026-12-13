@@ -11,9 +11,10 @@
 #                           FSR 1, the OpenXR loader and its jsoncpp, our MIT text, the fonts' OFL)
 #     payload\LE1MEVR.asi   the monolithic mod (build-mono: -DMEVR_HOT_RELOAD=OFF)
 #     payload\downloads.json  the release's pinned add-ons (install/Downloads, since 0.5.3): each optional download's
-#                           release tag, file, size and SHA-256 (the DLSS ZIPs of dlss-v<version> from stage-dlss.ps1, the
-#                           Enhanced squadmates packs, the voice model). MEVR Setup downloads only these; Install copies it to
-#                           ASI\ for the game's copy of Setup. tools/publish-release.ps1 publishes the add-ons before the code.
+#                           release tag, file, size and SHA-256 (the DLSS plugin's MEVR-DLSS.zip of -DlssTag, a release of its
+#                           own since 0.5.5: tools/package-dlss.ps1; the Enhanced squadmates packs; the voice model). MEVR Setup
+#                           downloads only these; Install copies it to ASI\ for the game's copy of Setup. Every add-on is
+#                           published before the code (tools/publish-release.ps1 checks each against its pin).
 #     payload\bink2w64.dll  our ASI loader (src/loader)
 #     payload\fonts\*       the menu's fonts with their OFL licences
 #     payload\menu\*        the in-game menu's documents and the setup's own page
@@ -55,7 +56,6 @@
 #     /PDBALTPATH, CMakeLists.txt). **For the owner's archive, never uploaded** (the owner, 2026-11-20, from 0.4.0): players
 #     never need them, and a PDB records the build machine's paths (the Windows user's temp folder among them). A PDB fits
 #     only the exact build it came from, so keep each release's symbols zip somewhere durable (dist\ is gitignored).
-#   also: dist\MEVR-<version>-DLSS-Runtime.zip and dist\MEVR-<version>-DLSS-<game>.zip for each packaged game
 #   with -Zip: dist\MEVR-<version>.zip, dist\MEVR-<version>-SHA256SUMS.txt and dist\MEVR-<version>-release-notes.md
 #     (.github/release-notes-template.md with this version's CHANGELOG.md entry): the three a GitHub release gets; and
 #     dist\MEVR-<version>-symbols.zip for the archive (its SHA-256 in dist\MEVR-<version>-symbols.sha256.txt).
@@ -97,8 +97,10 @@ param(
     [switch]$NoVoice,
     [switch]$NoAudio,
     [switch]$NoRig,
-    # Reuse a matching NGX build instead of building the DLSS component in build-mono-ngx.
-    [string]$DlssBuild = '',
+    # The DLSS plugin's release this one pins (tools/package-dlss.ps1, published before the code; dist\<tag>\MEVR-DLSS.zip
+    # staged by package-dlss in this checkout is used first). -NoDlss leaves DLSS out (Setup then offers none).
+    [ValidatePattern('^dlss-\d{1,4}$')][string]$DlssTag = 'dlss-1',
+    [switch]$NoDlss,
     [switch]$NeuralRendering,
     # Prepared game folders (LE1, LE2, LE3) for the experimental Enhanced squadmates setting.
     [string]$EnhancedSquadmates = '',
@@ -118,8 +120,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $buildDir = Join-Path $repo 'build-mono'
-$buildDlss = -not $DlssBuild -and -not $NoBuild
-if (-not $DlssBuild) { $DlssBuild = Join-Path $repo 'build-mono-ngx' }
 
 # Native tools write warnings to stderr (git, CMake), which Windows PowerShell 5.1 turns into terminating errors under
 # 'Stop': run them under 'Continue' and judge them by $LASTEXITCODE.
@@ -173,17 +173,7 @@ $releaseGames = @('LE1') + $sequels
 $baseCache = Join-Path $buildDir 'CMakeCache.txt'
 if ((Test-Path -LiteralPath $baseCache) -and
     (Select-String -LiteralPath $baseCache -Pattern '^MEVR_NGX_SDK:[^=]+=.+' -Quiet)) {
-    Stop-Packaging 'build-mono must be the ordinary renderer. Use build-mono-ngx for the optional NVIDIA NGX hosts.'
-}
-if ($buildDlss) {
-    $dlssSdk = Join-Path $repo 'reference/nvidia-dlss'
-    if (-not (Test-Path -LiteralPath (Join-Path $dlssSdk 'lib/Windows_x86_64/rel/nvngx_dlss.dll') -PathType Leaf)) {
-        Stop-Packaging 'the release requires DLSS Super Resolution. Provide the NVIDIA v310.9.16 SDK in reference/nvidia-dlss or pass -DlssBuild with a matching build.'
-    }
-    $cheeky = Join-Path $repo 'reference/cheeky-dlss'
-    if (-not (Test-Path -LiteralPath (Join-Path $cheeky 'src/foveation.cpp') -PathType Leaf)) { $cheeky = '' }
-} elseif (-not (Test-Path -LiteralPath (Join-Path $DlssBuild 'CMakeCache.txt') -PathType Leaf)) {
-    Stop-Packaging "the release requires a built DLSS component at $DlssBuild. Build the release first or pass -DlssBuild."
+    Stop-Packaging 'build-mono must link nothing of NVIDIA''s: DLSS is the plugin of its own release (tools/package-dlss.ps1, build-mono-ngx).'
 }
 # The hard gate for a sequel in -Games, asked early: right after configuring (before a long build) and, with -NoBuild,
 # before anything else about the sequel. The same rule as the gate before packaging (Test-LinksLexSdk below, T04): the
@@ -298,18 +288,6 @@ if (-not $NoBuild) {
     if (-not $SkipTests) { $targets += 'mevr-test-programs' }  # everything ctest runs (CMakeLists.txt)
     Invoke-Native { cmake --build $buildDir --config Release --parallel --target $targets }
     if ($LASTEXITCODE -ne 0) { throw 'build failed' }
-    if ($buildDlss) {
-        $gameOptions = @('LE1', 'LE2', 'LE3' | ForEach-Object {
-            $enabled = if ($_ -in $releaseGames) { 'ON' } else { 'OFF' }
-            "-DMEVR_BUILD_$_=$enabled"
-        })
-        $dlssTargets = @($releaseGames | ForEach-Object { "MEVR-$_" }) + 'MEVR-Setup'
-        Invoke-Native { cmake -S $repo -B $DlssBuild -G 'Visual Studio 17 2022' -A x64 -DMEVR_HOT_RELOAD=OFF -DMEVR_MAIN_MENU=ON `
-            -DMEVR_LE1_LESDK=OFF -DMEVR_LE2_LESDK=OFF -DMEVR_LE3_LESDK=OFF @gameOptions "-DMEVR_NGX_SDK=$dlssSdk" "-DMEVR_CHEEKY_SOURCE=$cheeky" }
-        if ($LASTEXITCODE -ne 0) { throw 'DLSS release configure failed' }
-        Invoke-Native { cmake --build $DlssBuild --config Release --parallel --target $dlssTargets }
-        if ($LASTEXITCODE -ne 0) { throw 'DLSS release build failed' }
-    }
     if (-not $NoRig) {
         # The moving bodies' builder, published self-contained (Rig.csproj's players' build), this version and commit in it.
         $rigVersion = "$Version+$head$(if ($dirty.Count -gt 0) { '-dirty' })"
@@ -344,12 +322,6 @@ foreach ($sequel in $sequels) { $binaries += "${sequel}MEVR.asi" }
 if (-not $NoVoice) { $binaries += 'MEVR-Voice.dll' }
 foreach ($f in $binaries) {
     if (-not (Test-Path (Join-Path $out $f))) { throw "Not built: $(Join-Path $out $f)" }
-}
-$dlssFiles = @('MEVR-Setup.exe', 'MEVR-Setup.pdb')
-foreach ($game in $releaseGames) { $dlssFiles += "${game}MEVR.asi", "${game}MEVR.pdb" }
-foreach ($f in $dlssFiles) {
-    $file = Join-Path $DlssBuild "Release/$f"
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { Stop-Packaging "DLSS release artifact missing: $file" }
 }
 
 # ---- The binaries are this version, built from this commit ---------------------------------------------------------
@@ -592,19 +564,15 @@ if ($sequels.Count -gt 0) {
     Write-Warning "This package offers $($sequels -join ' and ') to players (MEVR-Setup.ini [Setup] games): the owner decides when a sequel ships."
 }
 [IO.File]::WriteAllText((Join-Path $dist 'MEVR-Setup.ini'), $ini)
-& (Join-Path $PSScriptRoot 'stage-dlss.ps1') -ReleaseDir $dist -Build $DlssBuild -DownloadAssets
 if ($NeuralRendering) {
     & (Join-Path $PSScriptRoot 'stage-neural-rendering.ps1') -ReleaseDir $dist -NoBuild:$NoBuild
 }
-$dlssAssets = foreach ($name in @('Runtime') + $releaseGames) {
-    "$dist-DLSS-$name.zip"
-}
 
-# The content packs' pins in payload\downloads.json (stage-dlss wrote its DLSS section): MEVR Setup downloads only these
-# files, checked against these sizes and hashes (install/Downloads). The squadmates from the archives staged in dist\<tag>
-# when there are any (tools/publish-release.ps1 publishes them before the code), else from the published release; the
-# voice model from its published release. A pack that can't be pinned is left out with a warning (Setup then looks it up
-# as before 0.5.3).
+# The content packs' pins in payload\downloads.json: MEVR Setup downloads only these files, checked against these sizes
+# and hashes (install/Downloads). DLSS (since 0.5.5) and the squadmates from the archives staged in dist\<tag> when there
+# are any (tools/publish-release.ps1 publishes them before the code), else from the published release; the voice model
+# from its published release. DLSS must be pinned (unless -NoDlss); another pack that can't be pinned is left out with a
+# warning (Setup then looks it up as before 0.5.3).
 function Get-PublishedAssets([string]$ReleaseTag) {
     $headers = @{ 'User-Agent' = 'MEVR-package-release' }
     # CI's runners share addresses: unauthenticated, the API's 60 an hour can run out and drop the pins (release.yml sets it).
@@ -622,7 +590,21 @@ function Get-PublishedAssets([string]$ReleaseTag) {
     return $found
 }
 $downloadsFile = Join-Path $dist 'payload\downloads.json'
-$downloads = Get-Content -Raw -LiteralPath $downloadsFile | ConvertFrom-Json
+$product = (Get-Item -LiteralPath (Join-Path $out 'MEVR-Setup.exe')).VersionInfo.ProductVersion
+$downloads = [pscustomobject][ordered]@{ schema = 1; version = $Version; productVersion = $product }
+if (-not $NoDlss) {
+    $local = Join-Path $repo "dist\$DlssTag\MEVR-DLSS.zip"
+    $dlss = if (Test-Path -LiteralPath $local -PathType Leaf) {
+        [ordered]@{ name = 'MEVR-DLSS.zip'; size = (Get-Item -LiteralPath $local).Length
+            sha256 = (Get-FileHash -LiteralPath $local -Algorithm SHA256).Hash.ToLowerInvariant() }
+    } else {
+        (Get-PublishedAssets $DlssTag)['MEVR-DLSS.zip']
+    }
+    if (-not $dlss) {
+        Stop-Packaging "the DLSS release $DlssTag has no MEVR-DLSS.zip, neither staged in dist\$DlssTag (tools/package-dlss.ps1) nor published. Publish it first (a $DlssTag tag runs .github/workflows/dlss.yml) or pass -NoDlss."
+    }
+    $downloads | Add-Member -NotePropertyName dlss -NotePropertyValue ([ordered]@{ tag = $DlssTag; name = $dlss.name; size = $dlss.size; sha256 = $dlss.sha256 })
+}
 $squadDir = Join-Path $repo "dist\$SquadmateTag"
 $published = $null
 $squadGames = [ordered]@{}
@@ -649,7 +631,7 @@ if ($model) {
     Write-Warning "the voice model $VoiceModelTag/$VoiceModelAsset isn't published with a SHA-256: not pinned"
 }
 [IO.File]::WriteAllText($downloadsFile, ($downloads | ConvertTo-Json -Depth 6))
-Write-Output "Pinned add-ons (payload\downloads.json): DLSS $($downloads.dlss.tag); squadmates $(if ($squadGames.Count) { "$SquadmateTag ($($squadGames.Keys -join ', '))" } else { 'none' }); voice model $(if ($model) { $VoiceModelTag } else { 'none' })"
+Write-Output "Pinned add-ons (payload\downloads.json): DLSS $(if ($NoDlss) { 'none' } else { $DlssTag }); squadmates $(if ($squadGames.Count) { "$SquadmateTag ($($squadGames.Keys -join ', '))" } else { 'none' }); voice model $(if ($model) { $VoiceModelTag } else { 'none' })"
 
 # The symbols: the PDBs and the exact binaries they belong to, next to the players' folder.
 $symbols = Join-Path $repo "dist\MEVR-$Version-symbols"
@@ -657,15 +639,6 @@ if (Test-Path $symbols) { Remove-Item -Recurse -Force $symbols }
 New-Item -ItemType Directory -Force $symbols | Out-Null
 foreach ($f in $pdbs + $binaries) {
     Copy-Item (Join-Path $out $f) $symbols
-}
-$dlssSymbols = New-Item -ItemType Directory -Path (Join-Path $symbols 'dlss')
-foreach ($game in $releaseGames) {
-    foreach ($ext in 'asi','pdb') {
-        Copy-Item -LiteralPath (Join-Path $DlssBuild "Release/${game}MEVR.$ext") -Destination $dlssSymbols.FullName
-    }
-}
-foreach ($name in 'MEVR-Setup.exe','MEVR-Setup.pdb') {
-    Copy-Item -LiteralPath (Join-Path $DlssBuild "Release/$name") -Destination $symbols -Force
 }
 $symbolsNote = "MEVR $Version (commit $head): the PDBs of the release's binaries, and the binaries they match.`r`n" +
     "For symbolising the stacks in players' crash reports (crash-breadcrumbs.txt, minidumps): point the debugger's symbol`r`n" +
@@ -677,7 +650,6 @@ Get-ChildItem -Recurse -File $dist | ForEach-Object {
     '{0,-40} {1,12:N0}  {2}' -f $_.FullName.Substring($dist.Length + 1), $_.Length, (Get-FileHash $_.FullName).Hash.Substring(0, 16)
 }
 Write-Output "Symbols: $symbols"
-$dlssAssets | ForEach-Object { Write-Output "Optional DLSS asset for the pre-release dlss-v${Version}: $_" }
 if (-not $stagedSquadmates) {
     Write-Output 'Optional squadmate downloads are staged separately. Use -SquadmateDownloads and -SquadmateAssetsOnly to stage reviewed archives.'
 }
@@ -695,14 +667,12 @@ if ($Zip) {
     Write-Output ("Symbols zip: {0} ({1:N1} MB): for your archive, not for the release page (keep it somewhere durable)" -f
         $symbolsZip, ((Get-Item $symbolsZip).Length / 1MB))
 
-    # Checksums of what each release page gets, as sha256sum writes them (sha256sum -c MEVR-<version>-SHA256SUMS.txt). Two
-    # releases since 0.5.2: v<version> the code (the main ZIP), dlss-v<version> a pre-release with the optional DLSS ZIPs.
+    # The checksum of what the release page gets, as sha256sum writes it (sha256sum -c MEVR-<version>-SHA256SUMS.txt). The
+    # DLSS plugin's release has its own (tools/package-dlss.ps1).
     $sumLine = { param($file) '{0}  {1}' -f (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path -Leaf $file) }
     $sumsPath = Join-Path $repo "dist\MEVR-$Version-SHA256SUMS.txt"
     [IO.File]::WriteAllText($sumsPath, ((& $sumLine $zipPath) + "`n"))
-    $dlssSumsPath = Join-Path $repo "dist\MEVR-$Version-DLSS-SHA256SUMS.txt"
-    [IO.File]::WriteAllText($dlssSumsPath, ((($dlssAssets | ForEach-Object { & $sumLine $_ }) -join "`n") + "`n"))
-    Write-Output "Checksums: $sumsPath (release v$Version), $dlssSumsPath (pre-release dlss-v$Version)"
+    Write-Output "Checksums: $sumsPath (release v$Version)"
 
     # The release notes: the template with this version's CHANGELOG.md entry (between its '## ' heading and the next).
     $changelog = @(Get-Content (Join-Path $repo 'CHANGELOG.md'))
@@ -729,7 +699,7 @@ if ($Zip) {
         '{{changes}}'        = $changes
         '{{zip}}'            = (Split-Path -Leaf $zipPath)
         '{{zip_sha256}}'     = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-        '{{dlss_assets}}'    = ($dlssAssets | ForEach-Object { '`{0}`' -f (Split-Path -Leaf $_) }) -join ', '
+        '{{dlss_tag}}'       = $DlssTag
     }
     foreach ($key in $values.Keys) { $notes = $notes.Replace($key, $values[$key]) }
     $notesPath = Join-Path $repo "dist\MEVR-$Version-release-notes.md"
