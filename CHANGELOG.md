@@ -9,6 +9,14 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## 0.5.4 (2026-12-12)
 
+- **Clean reflective floors and working in-world shops from conversations in Mass Effect 1.** Turning planar reflections off
+  (the default) now skips the reflection render completely and clears the floor's reflection texture to black, eliminating
+  single-eye hologram reflections and mismatched character reflections on reflective floors like the Presidium Emporium.
+  Opening a shop straight from a conversation now keeps stereo rendering, removes the 16:9 letterbox bars and close-clipping,
+  and stands the purchase screen in physical space as a kiosk instead of falling back to a head-locked full-screen display.
+- **Stereo rendering stays intact with wider capture targets (all three games).** Fixed a bug where widening UE3's shared
+  depth buffer (such as when using a 16:9 capture camera on headsets with tall eye aspect ratios) caused eye depth clears
+  to be missed and dropped VR rendering to mono.
 - **Stabilized 16:9 Streamer desktop view (all three games).** Display > Streamer desktop now reprojects both rendered VR eyes
   directly into a 16:9 picture with minimal frame-rate cost (no third scene render), keeping genuine first person in vehicles
   (Mako, Hammerhead, Skycab), on foot, and with omni-tool screens, and passing 3D cinema screen cutscenes and flat menus
