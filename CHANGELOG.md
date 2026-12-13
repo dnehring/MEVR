@@ -31,9 +31,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   the left to brake. Liara sits beside you and your other squadmate rides in the back. Setup installs and repairs
   the cabin without replacing the mission. To keep the original chase camera, set `SkycarFirstPerson=0` under
   `[Experimental]` in settings.ini.
-- **Clearer VR picture: vignette, depth of field, and bloom off in VR (all three games).** Turns off the game's screen-edge
-  vignette (including across level/chain rebuilds), depth of field blur, and bloom glow while keeping the game's colour
-  grading and tonemapping intact. Set `[Display] depthOfField = 1` or `bloom = 1` in `settings.ini` to restore the game's.
+- **Clearer VR picture: vignette, depth of field, bloom, and film grain off in VR (all three games).** Turns off the game's
+  screen-edge vignette (including across level/chain rebuilds), depth of field blur, bloom glow, and camera-mode post-process
+  film grain while keeping the game's colour grading and tonemapping intact, and sharpens the in-world shop window. Set
+  `[Display] depthOfField = 1` or `bloom = 1` in `settings.ini` to restore the game's.
 - **Opt-in Hybrid stereo on Mass Effect 2 and 3, and optional DLSS 5 Neural Rendering.** Hybrid stereo (alternate-eye warp) is
   available in all builds (off by default), works alongside DLSS Super Resolution, keeps power effects aligned per eye, and
   stays steady while our menu is open. Optional DLSS 5 Neural Rendering with live pass tuning is also available when installed.
