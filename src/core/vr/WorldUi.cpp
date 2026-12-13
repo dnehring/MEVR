@@ -228,9 +228,9 @@ Rect DefaultCrop(Screen screen) {
 #else
     switch (screen) {
     case Screen::Shop:
-        // Measured 2026-11-04 (the Normandy's requisitions officer): the item picture, the item card and the lists span stage
-        // x 0.17..0.83, the whole height (the title "Store" at the top, the back button at the bottom right).
-        return {0.14f, 0.0f, 0.86f, 1.0f};
+        // Measured 2026-11-04 (Normandy) & 2026-12-12 (Citadel Emporium, mouse & gamepad prompts): Store, item preview, cards,
+        // credits and (B) Back span stage x 0.177..0.858, y 0.046..0.946; 0.135..0.880 gives balanced framing inside the window.
+        return {0.135f, 0.0f, 0.880f, 1.0f};
     case Screen::Loot:
         // Measured 2026-11-04 (a real container on UNC20): "Recovered Items", the list, the value and the two buttons span stage
         // x 0.317..0.683, y 0.064..0.922; the rest was an empty backdrop over the container. With a margin.
@@ -249,6 +249,21 @@ float RoomWidth(Screen screen, float widthM) {
         return widthM * (crop.u1 - crop.u0);
     }
     return widthM;
+}
+
+float RoomBelowM(Screen screen, float belowM) {
+    if (screen == Screen::Shop) {
+        return std::min(belowM, 0.22f);
+    }
+    return belowM;
+}
+
+std::uint32_t PanelScaleFactor(std::uint32_t width, std::uint32_t height) {
+    std::uint32_t const longest = std::max(width, height);
+    if (longest == 0) {
+        return 1u;
+    }
+    return std::clamp<std::uint32_t>((longest + kNativePanelMaxPx - 1u) / kNativePanelMaxPx, 1u, 4u);
 }
 
 Rect WristCrop(Screen screen) {

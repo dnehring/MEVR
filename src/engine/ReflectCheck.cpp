@@ -5565,7 +5565,8 @@ void Write(int agree, int mismatches, int notReflected) {
     std::filesystem::rename(temp, path, ec);
 }
 
-// game/LensEffects: the world's post-process settings and its volumes' (all three games: the same FPostProcessSettings).
+// game/LensEffects: the world's post-process settings, volumes, LocalPlayer overrides, active film grain, and camera-mode
+// ModifyPostProcessSettings handlers (all three games: the same FPostProcessSettings).
 void CheckLensEffects() {
     CheckClass<AWorldInfo>("Engine.WorldInfo");
     CheckClass<APostProcessVolume>("Engine.PostProcessVolume");
@@ -5580,6 +5581,54 @@ void CheckLensEffects() {
     member("DOF_MaxNearBlurAmount", offsetof(FPostProcessSettings, DOF_MaxNearBlurAmount), sizeof(float));
     member("DOF_MaxFarBlurAmount", offsetof(FPostProcessSettings, DOF_MaxFarBlurAmount), sizeof(float));
     member("Bloom_Scale", offsetof(FPostProcessSettings, Bloom_Scale), sizeof(float));
+    {
+        Sdk b = SDK_BOOL(FPostProcessSettings, bEnableVignette);
+        b.offset += defaults;
+        CheckPath("Engine.WorldInfo", {"DefaultPostProcessSettings", "bEnableVignette"}, b);
+    }
+    {
+        Sdk b = SDK_BOOL(FPostProcessSettings, bEnableFilmGrain);
+        b.offset += defaults;
+        CheckPath("Engine.WorldInfo", {"DefaultPostProcessSettings", "bEnableFilmGrain"}, b);
+    }
+    CheckField("Engine.LocalPlayer", "CurrentPPInfo", SDK_FIELD(ULocalPlayer, CurrentPPInfo));
+    CheckPath("Engine.LocalPlayer", {"CurrentPPInfo", "LastSettings"},
+        SDK_AT(offsetof(ULocalPlayer, CurrentPPInfo) + offsetof(FCurrentPostProcessVolumeInfo, LastSettings),
+               sizeof(FCurrentPostProcessVolumeInfo::LastSettings)));
+    CheckField("Engine.LocalPlayer", "PostProcessSettingsOverride", SDK_FIELD(ULocalPlayer, PostProcessSettingsOverride));
+    CheckField("Engine.LocalPlayer", "bOverridePostProcessSettings", SDK_BOOL(ULocalPlayer, bOverridePostProcessSettings));
+    CheckField("Engine.SFXUberPostProcessEffect", "EnableFilmgrain", SDK_BOOL(USFXUberPostProcessEffect, EnableFilmgrain));
+    CheckField("Engine.UberPostProcessEffect", "EnableNewFilmGrain", SDK_BOOL(UUberPostProcessEffect, EnableNewFilmGrain));
+
+    CheckFunction("SFXGame.SFXCameraMode.ModifyPostProcessSettings");
+    PARAM(USFXCameraMode_eventModifyPostProcessSettings_Parms, "SFXGame.SFXCameraMode.ModifyPostProcessSettings", PPSettings);
+    CheckFunction("SFXGame.BioCameraBehaviorConversation.ModifyPostProcessSettings");
+    PARAM(UBioCameraBehaviorConversation_eventModifyPostProcessSettings_Parms,
+          "SFXGame.BioCameraBehaviorConversation.ModifyPostProcessSettings", PPSettings);
+    CheckFunction("SFXGame.BioCameraBehaviorConversation.InternalModifyPostProcessSettings");
+    PARAM(UBioCameraBehaviorConversation_execInternalModifyPostProcessSettings_Parms,
+          "SFXGame.BioCameraBehaviorConversation.InternalModifyPostProcessSettings", PPSettings);
+    CheckFunction("SFXGame.BioCameraZoom.ModifyPostProcessSettings");
+    PARAM(UBioCameraZoom_execModifyPostProcessSettings_Parms, "SFXGame.BioCameraZoom.ModifyPostProcessSettings", PPSettings);
+#if defined(MEVR_GAME_LE1)
+    CheckFunction("SFXGame.SFXCameraMode_Interpolate.ModifyPostProcessSettings");
+    PARAM(USFXCameraMode_Interpolate_execModifyPostProcessSettings_Parms,
+          "SFXGame.SFXCameraMode_Interpolate.ModifyPostProcessSettings", PPSettings);
+    CheckFunction("SFXGame.SFXCameraMode_TightAim.ModifyPostProcessSettings");
+    PARAM(USFXCameraMode_TightAim_execModifyPostProcessSettings_Parms,
+          "SFXGame.SFXCameraMode_TightAim.ModifyPostProcessSettings", PPSettings);
+#elif defined(MEVR_GAME_LE2)
+    CheckFunction("SFXGame.SFXCameraMode_SniperZoom.ModifyPostProcessSettings");
+    PARAM(USFXCameraMode_SniperZoom_execModifyPostProcessSettings_Parms,
+          "SFXGame.SFXCameraMode_SniperZoom.ModifyPostProcessSettings", PPSettings);
+#elif defined(MEVR_GAME_LE3)
+    CheckFunction("SFXGame.SFXCameraMode_TightAim.ModifyPostProcessSettings");
+    PARAM(USFXCameraMode_TightAim_eventModifyPostProcessSettings_Parms,
+          "SFXGame.SFXCameraMode_TightAim.ModifyPostProcessSettings", PPSettings);
+    CheckFunction("SFXGame.SFXCameraMode_SniperAim.ModifyPostProcessSettings");
+    PARAM(USFXCameraMode_SniperAim_execModifyPostProcessSettings_Parms,
+          "SFXGame.SFXCameraMode_SniperAim.ModifyPostProcessSettings", PPSettings);
+#endif
 }
 
 // game/SceneLighting's Watch and its write-back: a person's light environment (all three games).

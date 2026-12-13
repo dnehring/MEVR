@@ -516,6 +516,7 @@ void TryInstallScriptHooks() {
     game::galaxy_dump::TryStartup();  // the galaxy map's Flash calls, traced on request (research/51 section 8)
     game::le3_galaxy_retention::Startup(*gInit);
     game::world_ui::TryStartup();  // the camera-update handler that holds Shepard's view while a game screen stands in the room
+    game::lens_effects::TryStartup();  // camera-mode ModifyPostProcessSettings handlers (conversation/shop/zoom DOF, bloom, grain)
     game::ai_walk::TryStartup();  // the shared AI walk's movement-ban answer (ME1), before the CallFunction hook goes in
 #if !defined(MEVR_GAME_LE3)
     game::conversation_world::TryStartup();  // ... and the one that holds it through a conversation in the world (research/59)
@@ -2708,6 +2709,7 @@ MEVR_MOD_API void MevrModShutdown() {
     game::reflections::Shutdown();
     game::capture_hold::Shutdown();
     game::game_vignette::Shutdown();
+    game::lens_effects::Shutdown();
     engine::process_event::ClearHandlers();
     game::head_tracking::Shutdown();
     engine::ForgetWorld();

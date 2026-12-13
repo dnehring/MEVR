@@ -108,6 +108,9 @@ constexpr float kDegToRad = kPi / 180.0f;
 float gPanelBackdrop = 0.0f;  // the world UI's backdrop for this frame's panel blit (research/53; 0: the HUD as it is)
 // The UI world's squad member behind the world UI's panel this frame (research/57 section 7; nullopt: none).
 std::optional<mevr::host::ui_world_figure::Picture> gPanelFigure;
+// Clean dark-glass window backdrop for WorldUi screens with no UI-world figure and no Flash background (ME1's shop).
+float gPanelWindowRect[4] = {};
+float gPanelWindowBackdrop = 0.0f;
 constexpr float kGalaxyUiWidthM = 1.50f;  // the game's UI frame over the galaxy hologram's table (its travel box ~1 m of it)
 
 // Logs a line to our log and to Halcyon's (one-shots that belong next to Halcyon's [XRSUBMIT] lines).
@@ -317,6 +320,11 @@ hud_panel::BlitOptions BlitOptionsFor(QuadSwapchain const& swapchain) {
             options.figureGamma = gPanelFigure->decodeGamma;
             options.figure = gPanelFigure->srv;
         }
+    } else if (panel && gPanelWindowBackdrop > 0.0f) {
+        for (int i = 0; i < 4; ++i) {
+            options.windowRect[i] = gPanelWindowRect[i];
+        }
+        options.windowBackdrop = gPanelWindowBackdrop;
     }
     return options;
 }
@@ -833,6 +841,20 @@ unsigned OverlayLayers(OverlayFrame const& frame, void const** layersOut, unsign
     }
     gPanelBackdrop = worldShown ? std::max(worldShown->backdrop, 1.0f / 256.0f) : 0.0f;
     gPanelFigure = worldShown && device != nullptr ? mevr::host::ui_world_figure::ForFrame(device.Get(), gPanelBackdrop) : std::nullopt;
+    gPanelWindowBackdrop = 0.0f;
+    if (worldShown && !gPanelFigure && mevr::vr::world_ui::NeedsWindowBackdrop(worldShown->screen)) {
+        auto const pw = static_cast<float>(hud_panel::Width());
+        auto const ph = static_cast<float>(hud_panel::Height());
+        float const w = (worldShown->part.u1 - worldShown->part.u0) * pw;
+        float const h = (worldShown->part.v1 - worldShown->part.v0) * ph;
+        if (w > 1.0f && h > 1.0f) {
+            gPanelWindowRect[0] = worldShown->part.u0 * pw;
+            gPanelWindowRect[1] = worldShown->part.v0 * ph;
+            gPanelWindowRect[2] = 1.0f / w;
+            gPanelWindowRect[3] = 1.0f / h;
+            gPanelWindowBackdrop = std::clamp(worldShown->backdrop, 0.0f, 1.0f);
+        }
+    }
     if ((frame.worldFrame || screenUi) && engaged && uiToPanel && hud_panel::HasTexture() && count < capacity && device != nullptr &&
         (!worldUiPending || worldUi) && (!worldUi || worldShown)) {
         hud_panel::NoteDrawsLastFrame(draws);

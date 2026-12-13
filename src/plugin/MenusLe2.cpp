@@ -218,6 +218,19 @@ WorldUiPanel BeforePanel(MevrSeams::OverlayFrame const& frame, unsigned panelWid
     }
     out.owns = gWorldUiOwns;
     out.backdrop = gWorldShown ? std::max(gWorldShown->backdrop, 1.0f / 256.0f) : 0.0f;  // LE1's gPanelBackdrop
+    if (gWorldShown && vr::world_ui::NeedsWindowBackdrop(gWorldShown->screen) && panelWidth > 1 && panelHeight > 1) {
+        auto const pw = static_cast<float>(panelWidth);
+        auto const ph = static_cast<float>(panelHeight);
+        float const w = (gWorldShown->part.u1 - gWorldShown->part.u0) * pw;
+        float const h = (gWorldShown->part.v1 - gWorldShown->part.v0) * ph;
+        if (w > 1.0f && h > 1.0f) {
+            out.windowRect[0] = gWorldShown->part.u0 * pw;
+            out.windowRect[1] = gWorldShown->part.v0 * ph;
+            out.windowRect[2] = 1.0f / w;
+            out.windowRect[3] = 1.0f / h;
+            out.windowBackdrop = std::clamp(gWorldShown->backdrop, 0.0f, 1.0f);
+        }
+    }
 #else
     (void)frame, (void)panelWidth, (void)panelHeight;
 #endif

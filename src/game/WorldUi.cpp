@@ -934,7 +934,7 @@ void Tick(Link const& link) {
     state.visibleScreens = visibleScreens;
     state.widthM = wu::RoomWidth(screen, settings.widthM);  // the loot keeps the stage's scale, its empty sides cut
     state.distanceM = settings.distanceM;
-    state.belowM = settings.belowM;
+    state.belowM = wu::RoomBelowM(screen, settings.belowM);
     state.backdrop = settings.backdrop;
     bool const fromWheel = std::any_of(panels.begin(), panels.end(), [](OpenPanel const& o) { return o.visible && ScreenOf(o.tag) == wu::Screen::MenuBrowser; });
     if (!wu::UseAnchor(origin)) {

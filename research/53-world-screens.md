@@ -457,3 +457,58 @@ development targets and the monolithic players' target built successfully; all u
 See research/51 section 8.4's build receipt for exact commands and warning policies. No headset or runtime result is
 claimed: follow the dated landing checklist, then regress the normal airlock
 squad pick, shop/omni-tool, Mako and extraction screens.
+
+## 8. Shop window fidelity, backdrop, framing and conversation post-processing (2026-12-12)
+
+The owner reported (from Citadel Emporium and Morlan's shop, inbox report `2026-12-12-204737-LE1`) that buying from a
+vendor in ME1 showed depth blur and post-processing that were supposed to be disabled, and asked for the purchase menu
+with its preview to appear in high fidelity in a clean window like the equipment/squad/upgrades screens.
+
+**Root causes measured in the owner's log and on the fake headset:**
+
+1. **Conversation DOF stayed active behind the shop.** Opening `shop` directly from a vendor dialogue
+   (`sta20_emporium_shopkeep_dlg` or `sta60_black_market_dlg`) transitions `gameMode` 5 -> 7 while keeping
+   `BioCameraBehaviorConversation` as `CurrentCameraMode`. `ConversationWorld` restores `DepthOfField=True` when mode 5
+   ends, and `BioCameraBehaviorConversation.ModifyPostProcessSettings` injects `DOF_MaxNearBlurAmount = 0.9`,
+   `DOF_MaxFarBlurAmount = 0.8`, and `bEnableVignette = true` every frame after `WorldInfo`/`PostProcessVolume` blending.
+2. **Active-chain film grain.** `BIOEngine.ini` ships `FilmGrain=True`, and ME1's `TouchPlayerPostProcessChain` rebuilds
+   `Transient.SFXUberPostProcessEffect_N` with `EnableFilmgrain = true` and `EnableNewFilmGrain = true` on conversation
+   and shop transitions.
+3. **Half-resolution HUD panel.** `HudPanel.cpp` clamped the panel scale factor to `2..4`, halving a `1792x1920` game
+   window to `896x960` and shrinking the cropped shop to `645x503` (~9.9 PPD on Quest 3).
+4. **No opaque window backdrop in `PCShop`.** Unlike `Inventory`/`CharacterRecord` (which composite `UiWorldFigure` under
+   Flash), `PCShop` renders its item previews in 2D (`m_pShopImages2DA`) and leaves 45.1% of pixels at `alpha = 0` and
+   45.9% semi-transparent, letting the room bleed through cards and text.
+5. **Low counter framing.** At `belowM = 0.50`, a `1.20 x 0.91 m` shop window at `0.95 m` clipped `Buyback`, `(B) Back`,
+   Credits, and the bottom of the item preview below -45 degrees.
+
+**Fixes:**
+
+- `game/LensEffects` (`TryStartup()`/`Shutdown()`, trilogy-wide LE1/LE2/LE3) hooks camera-mode `ModifyPostProcessSettings`
+  (`SFXCameraMode`, `BioCameraBehaviorConversation` + `InternalModifyPostProcessSettings`, `BioCameraZoom`, plus
+  per-game aim/interpolate modes) to strip DOF, bloom, film grain and vignette on transient `PPSettings` out-params, clears
+  `LocalPlayer.CurrentPPInfo.LastSettings` / `PostProcessSettingsOverride`, and clears `EnableFilmgrain` /
+  `EnableNewFilmGrain` on active post-process chains (`[Display] filmGrain = 0` by default, `1` keeps the game's),
+  restoring originals on `mevr lens game` or VR off. All new symbols carry `ReflectCheck` rows across LE1/LE2/LE3.
+- `world_ui::PanelScaleFactor` keeps 1:1 native panel resolution up to 2880 px (2x..4x above 2880 px), raising shop to
+  `1335x1007` and Equipment/Squad to `1792x1007`.
+- `world_ui::NeedsWindowBackdrop` (`Screen::Shop`) enables a dark Mass Effect glass window with subtle bottom glow and a
+  2.5-px cyan hairline frame inside `HudPanel.cpp`'s pixel shader (`figureParams.z`, opacity `0.94` at default
+  `backdrop = 0.80`, `sizeof(PanelParams)` unchanged at 128 bytes), wired in both `HalcyonOverlays` and `MenusLe2` /
+  `SequelOverlays`.
+- `DefaultCrop(Screen::Shop)` refined to stage x `0.135..0.880`, and `world_ui::RoomBelowM` caps `Screen::Shop` vertical
+  drop to `0.22 m`.
+
+**Fake-headset verification (`2026-12-12_21-51-52-shop-verify-final2`, Citadel Emporium `John00_98.pcsav`):**
+
+- Entered `sta20_emporium_shopkeep_dlg` -> `"I'd like to buy something."` -> `"[View Armor]"` so the shop opened directly
+  from the conversation with `BioCameraBehaviorConversation_2` still active (`mevr calltrace 2 ModifyPostProcess`
+  confirmed).
+- `lens: stripped camera-mode post-process on BioCameraBehaviorConversation ... (was near blur 0.9, far blur 0.8, bloom
+  0, grain off, vignette on)` and `SFXUberPostProcessEffect_10` verified `EnableFilmgrain: false, EnableNewFilmGrain: false`.
+- Same-pose A/B (`shop-final-lens-off` vs `mevr lens game` `shop-final-lens-game`): left/right world Laplacian `533.02 /
+  522.72` vs `232.81 / 232.04` (**2.29x / 2.25x sharper**), contrast +3.0% (`std 44.12 / 44.22` vs `42.84 / 42.99`), mean
+  -1.9% (`93.92` vs `95.78`), colour grade preserved.
+- Shop panel: `1335x1007` (`1.20 x 0.91 m` at `(-0.24, -0.22, -0.92) m`), entire window (`Store`, Explorer VIII preview,
+  cards, Credits, `Buy/Sell/Buyback`, `(B) Back`) comfortably unclipped inside both eyes; HUD panel blit `0.029 ms` GPU
+  per draw. ReflectCheck reported 0 new mismatches. Headset acceptance pending.

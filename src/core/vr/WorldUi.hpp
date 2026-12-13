@@ -145,6 +145,15 @@ struct Settings {
 inline constexpr bool ShowsFigure(Screen screen) {
     return screen == Screen::Inventory || screen == Screen::XMods || screen == Screen::CharacterRecord;
 }
+// Screens whose Flash movie draws no full backdrop of its own (in the flat game the UI world sat behind them without a squad
+// member): composite a clean dark Mass Effect glass window behind the shown part, matching Equipment/Squad's clean window.
+inline constexpr bool NeedsWindowBackdrop(Screen screen) {
+    return screen == Screen::Shop;
+}
+// Integer box-filter downscale factor for the HUD / world-UI panel swapchain: full native 1:1 up to kNativePanelMaxPx on the
+// longest side so cropped game screens (shop, equipment, squad, journal) stay crisp in VR, downscaling 4K+ panels by 2x..4x.
+inline constexpr std::uint32_t kNativePanelMaxPx = 2880;
+std::uint32_t PanelScaleFactor(std::uint32_t width, std::uint32_t height);
 // State::figure: what stands behind the screen's UI. ME1: our scene capture of the UI world (research/57 section 7). The
 // sequels: the game's own render of its UI world (the screen keeps asking for it; the renderer holds the eyes on the level and
 // hands the host its frame: research/57 section 12, MevrSeams::WorldUiFigure).
@@ -306,6 +315,10 @@ std::string ScreenList(std::uint32_t bits);
 // The width the screen's shown part stands at in the room: `widthM` ([WorldUi] widthM) is the whole stage's for a screen that
 // keeps the stage's scale (loot: a narrow frame on an empty stage keeps its size, the empty sides gone), else its crop's.
 float RoomWidth(Screen screen, float widthM);
+// How far below eye level a screen's centre stands in the room: the shop is taller than a 16:9 stage (0.91 m at widthM 1.20),
+// so at the default 0.50 m counter drop its bottom (Buyback, Back, item base) fell past -45 deg; capped to keep the whole
+// window comfortably in view.
+float RoomBelowM(Screen screen, float belowM);
 
 struct Panel {
     XrPosef pose{};  // its centre; it faces +Z (toward the eyes)

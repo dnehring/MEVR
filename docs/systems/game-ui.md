@@ -187,11 +187,18 @@ with our text naming the two-handed back grab (docs/systems/weapons.md "Body hol
   A `bFullScreen` panel makes the game render that UI world (a blurred
   backdrop stage, its own camera) instead of the level: cleared on our screens while they stand in the room (journalled, put back
   if ours goes down). Shepard's view on foot is held at render time through the galaxy map's `CalcSceneView` seam; one `[MEVR]` seam
-  in xr_session.cpp sets Halcyon's `liveWorldGui` while `MevrBridge::WorldUiActive()`. The game's UI goes to the HUD panel, shown as
-  the 16:9 stage's part (`DefaultCrop`; the shop's x 0.14..0.86), placed once per opening `distanceM` (0.95) ahead toward what it
-  belongs to (the shop: its vendor, the pawn nearest `BioSFHandler_Shop.m_shop`; loot: the container or body its inventory belongs
-  to; the minigame: its handler's `m_oDependent`; a screen a use opens: what A would have used) at counter height (`belowM` 0.50), `widthM` 1.20,
-  its dark parts at `backdrop` 0.80; the game pointer maps the whole window on its plane (`WholeWindow`). Mode 10 also needs the
+  in xr_session.cpp sets Halcyon's `liveWorldGui` while `MevrBridge::WorldUiActive()`. The game's UI goes to the HUD panel
+  at native 1:1 resolution up to 2880 px (`world_ui::PanelScaleFactor`, 2x..4x only above 2880 px; raised from forced 2x on
+  2026-12-12, taking the shop from 645x503 to 1335x1007 and Equipment/Squad from 896x503 to 1792x1007 at 0.029 ms GPU per
+  blit), shown as the 16:9 stage's part (`DefaultCrop`; the shop's x 0.135..0.880), placed once per opening `distanceM` (0.95)
+  ahead toward what it belongs to (the shop: its vendor, the pawn nearest `BioSFHandler_Shop.m_shop`; loot: the container or
+  body its inventory belongs to; the minigame: its handler's `m_oDependent`; a screen a use opens: what A would have used) at
+  counter height (`belowM` 0.50, capped for `Screen::Shop` to 0.22 m by `world_ui::RoomBelowM` so the 1.20 x 0.91 m shop
+  window stays unclipped in view), `widthM` 1.20, its dark parts at `backdrop` 0.80. Screens whose Flash movie draws no
+  background (`world_ui::NeedsWindowBackdrop`: `Screen::Shop`, whose 2D item preview `m_pShopImages2DA` sits on transparent
+  pixels) receive a clean dark Mass Effect glass window backdrop and cyan hairline frame in `HudPanel.cpp`'s shader
+  (`figureParams.z`, opacity `saturate(backdrop + 0.14 + border * 0.06)` = 0.94 at default `backdrop = 0.80`, zero extra
+  swapchains or scene captures); the game pointer maps the whole window on its plane (`WholeWindow`). Mode 10 also needs the
   `[MEVR]` seam in render_hook.cpp's `SfrModeAllowsReplay`. Tools: `mevr panel`, `mevr gui <Equipment|Squad|Codex|Journal|Map|Menu>`,
   `mevr classes <text>`, `mevr instances <Class> [text]`, `mevr loot <n>`, `mevr lootcorpse <n>`. Eden Prime's real loot and minigame
   cases: research/53 section 5. Logs `world ui:`; snapshot `"mod"."worldUi"`.

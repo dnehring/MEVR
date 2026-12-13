@@ -8491,11 +8491,26 @@ void TestWorldUi() {
     CHECK(skillRoom.u0 == 0.0f && skillRoom.u1 == 1.0f);
     wu::Rect const shopWrist = wu::WristCrop(wu::Screen::Shop);
     CHECK(shopWrist.u0 == wu::DefaultCrop(wu::Screen::Shop).u0);
+    // Shop needs a clean window backdrop (no Flash background of its own) and crops with margin around Store..Back (0.177..0.858).
+    CHECK(wu::NeedsWindowBackdrop(wu::Screen::Shop) && !wu::NeedsWindowBackdrop(wu::Screen::Inventory) &&
+          !wu::NeedsWindowBackdrop(wu::Screen::CharacterRecord) && !wu::NeedsWindowBackdrop(wu::Screen::None));
+    CHECK(shopWrist.u0 < 0.177f && shopWrist.u1 > 0.858f && shopWrist.v0 == 0.0f && shopWrist.v1 == 1.0f);
+    // PanelScaleFactor keeps native 1:1 resolution up to 2880 px (crisp cropped shop/equipment/squad screens) and downscales 4K+.
+    CHECK(wu::PanelScaleFactor(0, 0) == 1u);
+    CHECK(wu::PanelScaleFactor(1792, 1920) == 1u);
+    CHECK(wu::PanelScaleFactor(2496, 2688) == 1u);
+    CHECK(wu::PanelScaleFactor(2688, 2880) == 1u);
+    CHECK(wu::PanelScaleFactor(3840, 2160) == 2u);
+    CHECK(wu::PanelScaleFactor(6000, 3000) == 3u);
+    CHECK(wu::PanelScaleFactor(16000, 16000) == 4u);
     // The loot shows its frame (measured: stage x 0.317..0.683, y 0.064..0.922) at the whole stage's scale.
     wu::Rect const loot = wu::DefaultCrop(wu::Screen::Loot);
     CHECK(loot.u0 < 0.317f && loot.u1 > 0.683f && loot.v0 < 0.064f && loot.v1 > 0.922f && loot.u0 > 0.2f && loot.u1 < 0.8f);
     CHECK(std::fabs(wu::RoomWidth(wu::Screen::Loot, 1.2f) - 1.2f * (loot.u1 - loot.u0)) < 1e-5f);
     CHECK(wu::RoomWidth(wu::Screen::Shop, 1.2f) == 1.2f);
+    CHECK(NearD(wu::RoomBelowM(wu::Screen::Shop, 0.50f), 0.22, 1e-6));
+    CHECK(NearD(wu::RoomBelowM(wu::Screen::Shop, 0.15f), 0.15, 1e-6));
+    CHECK(NearD(wu::RoomBelowM(wu::Screen::Loot, 0.50f), 0.50, 1e-6));
     // The fan's picture: wide at the panel's edge, a point at the emitter, brighter there, premultiplied.
     std::vector<std::uint32_t> const fan = wu::BeamPixels(64, 0.6f, 0.8f, 1.0f);
     CHECK(fan.size() == 64u * 64u);

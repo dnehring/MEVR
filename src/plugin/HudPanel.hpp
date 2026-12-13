@@ -100,6 +100,10 @@ struct BlitOptions {
     float figureRect[4] = {};                       // its origin (source pixels), 1/width, 1/height
     float figureOpacity = 0.0f;
     float figureGamma = 1.0f;
+    // Clean dark-glass window backdrop when no UI-world figure stands behind a WorldUi screen (e.g. ME1's shop):
+    // windowRect is origin + inverse size in source pixels; windowBackdrop is its opacity (0: none).
+    float windowRect[4] = {};
+    float windowBackdrop = 0.0f;
     std::uint32_t colourSeed = 3;                   // the colour correction's dither pattern (2 the HUD panel, 3 the rest)
     // Called with the image written (before its release) and the panel texture: a readback probe ([MENUVIS]).
     void (*probe)(ID3D11DeviceContext*, ID3D11Texture2D* image, ID3D11Texture2D* panel) = nullptr;
@@ -166,6 +170,8 @@ struct Frame {
     float figureRect[4] = {};
     float figureOpacity = 0.0f;
     float figureGamma = 1.0f;
+    float windowRect[4] = {};
+    float windowBackdrop = 0.0f;
     // Called after the panel was drawn (`shown`: its quad goes out) and before it's cleared for the next frame's UI: where
     // windows of this frame's UI are blitted onto quads of their own (the HUD pieces). Null: nothing.
     void (*beforeClear)(void* user, bool shown) = nullptr;

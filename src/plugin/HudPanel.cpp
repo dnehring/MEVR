@@ -5,6 +5,7 @@
 #include "plugin/HudPanel.hpp"
 
 #include "core/Log.hpp"
+#include "core/vr/WorldUi.hpp"
 #include "plugin/Renderer.hpp"
 #include "plugin/TestLoop.hpp"
 
@@ -213,12 +214,28 @@ float4 PSMain(VSOut i) : SV_Target {
     }
     // The UI world's picture behind the game's UI over the 16:9 stage (research/57 section 7: the equipment and squad screens'
     // squad member): figureRect its origin and inverse size in source pixels, figureParams its opacity and decode gamma.
+    // When no figure texture is bound and figureParams.z > 0, draw a clean dark Mass Effect glass window over figureRect
+    // (for screens like ME1's shop whose Flash movie has no background fill of its own).
     float4 under = 0;
     if (figureParams.x > 0.0) {
         float2 uv = (float2(base) + 0.5 * float(f) - figureRect.xy) * figureRect.zw;
         if (all(uv >= 0.0) && all(uv <= 1.0)) {
             float3 fc = pow(max(figure.SampleLevel(figureSampler, uv, 0).rgb, 0.0), figureParams.y);
             under = float4(fc * figureParams.x, figureParams.x);
+        }
+    } else if (figureParams.z > 0.0) {
+        float2 uv = (float2(base) + 0.5 * float(f) - figureRect.xy) * figureRect.zw;
+        if (all(uv >= 0.0) && all(uv <= 1.0)) {
+            float bottomGlow = smoothstep(0.55, 1.0, uv.y);
+            float centerGlow = 1.0 - saturate(abs(uv.x - 0.5) * 1.6);
+            float3 topCol = float3(0.0028, 0.0070, 0.017);
+            float3 botCol = float3(0.007, 0.028, 0.080);
+            float3 bg = lerp(topCol, botCol, bottomGlow * (0.45 + 0.55 * centerGlow));
+            float2 edgePx = min(uv, 1.0 - uv) / max(figureRect.zw, 1e-6);
+            float border = 1.0 - step(2.5, min(edgePx.x, edgePx.y));
+            bg = lerp(bg, float3(0.06, 0.24, 0.48), border * 0.85);
+            float ba = saturate(figureParams.z + 0.14 + border * 0.06);
+            under = float4(bg * ba, ba);
         }
     }
     float aOut = a + under.a * (1.0 - a);
@@ -244,8 +261,8 @@ struct PanelParams {
     float params[4];        // linear source (1/0), white scale, the world UI's backdrop (0: none), 0
     std::int32_t window[4]; // blit: the window's origin (source pixels), 0, 0; grid: 0, 0, cell width, cell height
     std::int32_t masks[3][4];  // each x0, y0, x1, y1 (source pixels); x1 <= x0: none
-    float figureRect[4];       // the UI world's picture (research/57 section 7): the stage's origin (source pixels), 1/width, 1/height
-    float figureParams[4];     // its opacity (0: none), decode gamma, 0, 0
+    float figureRect[4];       // the UI world's picture or clean window backdrop: origin (source pixels), 1/width, 1/height
+    float figureParams[4];     // figure opacity (0: none), decode gamma, clean window backdrop opacity (0: none), 0
 };
 static_assert(sizeof(PanelParams) == 128);
 
@@ -899,6 +916,11 @@ ID3D11Texture2D* Blit(ID3D11DeviceContext* context, ID3D11Device* device, QuadSw
             }
             params.figureParams[0] = options.figureOpacity;
             params.figureParams[1] = options.figureGamma;
+        } else if (options.windowBackdrop > 0.0f) {
+            for (int i = 0; i < 4; ++i) {
+                params.figureRect[i] = options.windowRect[i];
+            }
+            params.figureParams[2] = std::clamp(options.windowBackdrop, 0.0f, 1.0f);
         }
         context->UpdateSubresource(gPipeline.params.Get(), 0, nullptr, &params, 0, 0);
         StateGuard guard(context);
@@ -986,7 +1008,7 @@ UINT Factor() noexcept {
 
 bool Render(ID3D11DeviceContext* context, ID3D11Device* device, XrSession session, float whiteScale, Masks const& masks,
     BlitOptions const& options) noexcept {
-    UINT const factor = std::clamp<UINT>(static_cast<UINT>(std::lround(gPanel.width / 1400.0)), 2u, 4u);
+    UINT const factor = mevr::vr::world_ui::PanelScaleFactor(gPanel.width, gPanel.height);
     std::uint32_t const width = std::max<std::uint32_t>(gPanel.width / factor, 16);
     std::uint32_t const height = std::max<std::uint32_t>(gPanel.height / factor, 16);
     if (!quad_swapchain::Ensure(session, gPanelSwapchain, width, height, "HUD panel", "hud")) {
@@ -1107,6 +1129,11 @@ XrCompositionLayerQuad const* Layer(Frame const& frame) noexcept {
             }
             options.figureOpacity = std::clamp(frame.figureOpacity, 0.0f, 1.0f);
             options.figureGamma = frame.figureGamma;
+        } else if (frame.windowBackdrop > 0.0f) {
+            for (int i = 0; i < 4; ++i) {
+                options.windowRect[i] = frame.windowRect[i];
+            }
+            options.windowBackdrop = std::clamp(frame.windowBackdrop, 0.0f, 1.0f);
         }
         if (Render(frame.context, frame.device, frame.session, frame.whiteScale, frame.screenUi && !frame.screenMasks ? Masks{} : frame.masks, options)) {
             float const width = std::clamp(frame.widthM, 0.3f, 4.0f);

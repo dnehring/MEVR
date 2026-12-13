@@ -177,6 +177,11 @@ unsigned OverlayLayers(const OverlayFrame& frame, const void** layersOut, unsign
                     panel.figureRect[3] = 1.0f / ph;
                     panel.figureOpacity = figure->opacity;
                     panel.figureGamma = figure->decodeGamma;
+                } else if (worldUi.windowBackdrop > 0.0f) {
+                    for (int i = 0; i < 4; ++i) {
+                        panel.windowRect[i] = worldUi.windowRect[i];
+                    }
+                    panel.windowBackdrop = worldUi.windowBackdrop;
                 }
             }
 #endif

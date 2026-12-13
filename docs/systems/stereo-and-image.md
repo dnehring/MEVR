@@ -262,25 +262,43 @@ often narrowed the visible side seams. Duplicated blue glow, occasional forearm 
 
 ## The game's lens effects (depth of field, bloom)
 
-Off in VR on all three games (the owner, 2026-12-10, after ME2's skycab chase looked blurry: "for VR it's not helpful").
-`game/LensEffects` (ticked from `Mod.cpp`, once a second, game thread) zeroes `DOF_MaxNearBlurAmount`,
-`DOF_MaxFarBlurAmount` and `Bloom_Scale` in `WorldInfo.DefaultPostProcessSettings` and in every PostProcessVolume's
-`Settings` (from `WorldInfo.HighestPriorityPostProcessVolume` down `NextLowerPriorityVolume`), keeping the values the game
-had per world and writing them back when VR is off or the setting says so. Depth of field blurs whatever lies off a flat
-camera's focus, which in a headset reads as a soft level; bloom spreads a glow over each eye's picture.
+Off in VR on all three games (the owner, 2026-12-10, after ME2's skycab chase looked blurry: "for VR it's not helpful";
+extended 2026-12-12 after ME1's vendor shop opened from a conversation still blurred the room with conversation DOF and
+film grain). `game/LensEffects` (`TryStartup()` / `Shutdown()` wired in `Mod.cpp`, ticked once a second on the game
+thread) suppresses lens effects across three layers without disabling tonemapping:
 
+- **World & volume settings:** zeroes `DOF_MaxNearBlurAmount`, `DOF_MaxFarBlurAmount` and `Bloom_Scale` in
+  `WorldInfo.DefaultPostProcessSettings`, every PostProcessVolume's `Settings` (`HighestPriorityPostProcessVolume` down
+  `NextLowerPriorityVolume`), and `LocalPlayer.CurrentPPInfo.LastSettings` / `PostProcessSettingsOverride`, keeping the
+  game's original values per world and restoring them when VR is off or the setting says so.
+- **Camera-mode post-processing (`ModifyPostProcessSettings` post-handlers):** hooks `SFXCameraMode`,
+  `BioCameraBehaviorConversation` (and `InternalModifyPostProcessSettings`), `BioCameraZoom` on all three games, plus
+  game-specific aim/interpolate modes (LE1 `SFXCameraMode_Interpolate` / `SFXCameraMode_TightAim`, LE2
+  `SFXCameraMode_SniperZoom`, LE3 `SFXCameraMode_TightAim` / `SFXCameraMode_SniperAim`). Strips `DOF_MaxNearBlurAmount`,
+  `DOF_MaxFarBlurAmount`, `Bloom_Scale`, `bEnableFilmGrain` and `bEnableVignette` on transient `PPSettings` out-params
+  before the engine blends them — including when a vendor shop opens directly out of a conversation and leaves
+  `BioCameraBehaviorConversation` as `CurrentCameraMode` after `ConversationWorld` restores `DepthOfField=True`.
+- **Active-chain film grain (`[Display] filmGrain = 0`):** clears `SFXUberPostProcessEffect.EnableFilmgrain` and
+  `UberPostProcessEffect.EnableNewFilmGrain` on `DefaultPostProcess`, `PlayerPostProcess` and `PlayerPostProcessChains`,
+  catching ME1's `TouchPlayerPostProcessChain` rebuilds on conversation/shop transitions and restoring each effect's
+  original value on `mevr lens game` or VR off.
 - **Never through the engine's `DepthOfField` key** (`scale set`, `[SystemSettings]`): on ME2 and ME3 that picks the
   uber post-process permutation without tonemapping and the picture comes out flat
   ([gotchas/depth-of-field-off-drops-tonemapping](../knowledge/gotchas/depth-of-field-off-drops-tonemapping.md)). The
   amounts keep the permutation, so the grade stays.
-- Settings: `[Display] depthOfField = 1` / `bloom = 1` keep the game's (default 0: off). Console (development builds):
-  `mevr lens off` / `game` (an override, at once: the test loop's A/B), `settings` (back to the settings), `status`.
-  Log `lens:` once per world (how many settings, the world's own amounts). ReflectCheck's `CheckLensEffects`.
-- Measured same-pose, game against off (fake headset, 2026-12-10): ME2's skycab chase far field sharper by a Laplacian
-  x4.4 / x5.5 (left / right), contrast +1.6%, mean -5% (bloom's glow), not washed out; ME1's Mako at UNC20 x1.2, median
-  -2%, the cockpit's light panels white without bloom's warm glow; ME3's Citadel unchanged (its settings had the
-  amounts but nothing visible drew from them). Camera-mode post-process settings (a sniper zoom's, ME3's cameras) are not
-  touched yet: a place that still blurs is the next check.
+- Settings: `[Display] depthOfField = 1` / `bloom = 1` / `filmGrain = 1` keep the game's (all default 0: off). Console
+  (development builds): `mevr lens off` / `game` (an override, at once: the test loop's A/B), `settings` (back to the
+  settings), `status`. Log `lens:` once per world (how many settings, camera hooks, the world's own amounts), once per
+  first stripped camera mode and separately for `BioCameraBehaviorConversation`. ReflectCheck's `CheckLensEffects`.
+- Measured same-pose, game against off (fake headset):
+  - 2026-12-10: ME2's skycab chase far field sharper by a Laplacian x4.4 / x5.5 (left / right), contrast +1.6%, mean -5%
+    (bloom's glow), not washed out; ME1's Mako at UNC20 x1.2, median -2%, the cockpit's light panels white without bloom's
+    warm glow; ME3's Citadel unchanged (its settings had the amounts but nothing visible drew from them).
+  - 2026-12-12: ME1's Emporium shop opened directly from `sta20_emporium_shopkeep_dlg` with `BioCameraBehaviorConversation`
+    still active behind the shop (`was near blur 0.9, far blur 0.8`): world Laplacian sharper by x2.29 / x2.25
+    (left / right: 533.0 / 522.7 against 232.8 / 232.0), contrast +3.0% (std 44.1 / 44.2 against 42.8 / 43.0), mean -1.9%
+    (93.9 against 95.8), `EnableFilmgrain: false` and `EnableNewFilmGrain: false` on the rebuilt
+    `SFXUberPostProcessEffect`, colour grade intact.
 
 ## One eye against the other (the eye-pair check)
 

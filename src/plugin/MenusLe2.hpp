@@ -42,8 +42,10 @@ unsigned Layers(MevrSeams::OverlayFrame const& frame, ID3D11Device* device, void
 // where plugin/WorldUi places it (on the left wrist, its fan of light under it) instead of in front of the body: LE1's
 // HalcyonOverlays' world-UI path.
 struct WorldUiPanel {
-    bool owns = false;      // the panel takes the game's UI this frame for a screen of ours (shown, placed or not yet)
-    float backdrop = 0.0f;  // its dark parts' opacity (the screen's; LE1's gPanelBackdrop)
+    bool owns = false;           // the panel takes the game's UI this frame for a screen of ours (shown, placed or not yet)
+    float backdrop = 0.0f;       // its dark parts' opacity (the screen's; LE1's gPanelBackdrop)
+    float windowRect[4] = {};    // clean dark-glass window rect (origin + inverse size in panel pixels) when no figure is bound
+    float windowBackdrop = 0.0f; // clean window backdrop opacity (0: none)
 };
 // OverlayLayers, before the HUD panel is drawn: this frame's screen (plugin/WorldUi's Current, from the head and the left
 // wrist), panelWidth x panelHeight the panel texture (the game's UI frame).
