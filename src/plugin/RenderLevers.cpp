@@ -2460,6 +2460,7 @@ bool ReadHeldView(void* renderer, std::uint8_t** view, hv::ViewPose* pose) noexc
     }
 }
 
+#if defined(MEVR_WITH_HALCYON)
 // Eye-0 FSceneView camera (same layout as Halcyon LE1's ReadDrawnCameraSEH: ViewMatrix +0x90, PreViewTranslation +0x250),
 // read from FSceneRenderer::Views[0] on the render thread under SEH so Halcyon can resolve the exact pose arm that built it.
 bool ReadRenderedEye0CameraSEH(void* renderer, float rot[9], float pos[3]) noexcept {
@@ -2481,11 +2482,12 @@ bool ReadRenderedEye0CameraSEH(void* renderer, float rot[9], float pos[3]) noexc
         pos[0] = -pvt[0];
         pos[1] = -pvt[1];
         pos[2] = -pvt[2];
-        return std::isfinite(rot[0]) && std::isfinite(pos[0]) && std::isfinite(pos[1]) && std::isfinite(pos[2]);
+        return vr::scene_capture::DrawnCameraFinite(rot, pos);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
 }
+#endif
 
 // An eye render (index 0 or 1) begins: its held set, or none (the lever off, no view read).
 void BeginHeldVisibility(void* renderer, int index) {
@@ -2611,14 +2613,16 @@ void SceneRenderHook(void* renderer) {
         if (stereoNow) {
             LearnEyeTarget(targetInfo);
         }
-        if constexpr (kOneDrawSeams) {
-            if (Verified(kLayout.sceneRendererVerified)) {
-                float rot[9], pos[3];
-                if (ReadRenderedEye0CameraSEH(renderer, rot, pos)) {
-                    seam::NoteRenderedEye0Camera(rot, pos);
-                }
+#if defined(MEVR_WITH_HALCYON)
+        if (Verified(kLayout.sceneRendererVerified)) {
+            float rot[9], pos[3];
+            if (ReadRenderedEye0CameraSEH(renderer, rot, pos)) {
+                seam::NoteRenderedEye0Camera(rot, pos);
+            } else {
+                seam::NoteRenderedEye0Camera(nullptr, nullptr);
             }
         }
+#endif
     }
     gRenderThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     bool const eyeHistory = BeginEyeHistory(renderer, index);

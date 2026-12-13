@@ -619,9 +619,7 @@ void NotifyOneDrawPass0Complete() noexcept {
 }
 void NoteRenderedEye0Camera(float const rot[9], float const pos[3]) noexcept {
     uint64_t const arm = MELEVR::RenderHook::ResolveRenderedCameraArm(rot, pos);
-    if (arm != 0ull) {
-        MELEVR::D3DCapture::SetRenderedPairArm(static_cast<unsigned long long>(arm));
-    }
+    MELEVR::D3DCapture::SetRenderedPairArm(static_cast<unsigned long long>(arm));
 }
 bool NewestPass1View(Pass1View* out) {
     std::lock_guard<std::mutex> const lock(gPass1Mutex);

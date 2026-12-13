@@ -36,6 +36,7 @@ namespace sc = vr::scope_capture;
 constexpr unsigned kResolveTries = 240;      // frames per render target before giving up on finding its texture
 constexpr std::uint32_t kWarmupTicks = 3;    // without a pair arm: ticks after enabling before the texture counts
 constexpr std::uint64_t kPictureFreshMs = 200;
+constexpr std::uint64_t kEyeMirrorFreshMs = 3000;
 constexpr double kStatsSeconds = 10.0;
 
 // ---- Shaders ----------------------------------------------------------------------------------------------------------
@@ -154,26 +155,11 @@ float4 PSEyeMirror(V i) : SV_Target {
             (dSec.x / sW - secFov.x) / max(secFov.y - secFov.x, 1e-5),
             (secFov.w - dSec.y / sW) / max(secFov.w - secFov.z, 1e-5));
         float4 colS = SampleEye(texSec, secRect, uvS, eyeFlags.z > 0.5);
-        bool primIn = (dPrim.z < -1e-4) && (uvP.x >= 0.0 && uvP.x <= 1.0 && uvP.y >= 0.0 && uvP.y <= 1.0);
-        bool secIn = (dSec.z < -1e-4) && (uvS.x >= 0.0 && uvS.x <= 1.0 && uvS.y >= 0.0 && uvS.y <= 1.0);
-        float b = 0.0;
-        if (!primIn && secIn) {
-            b = 1.0;
-        } else if (primIn && secIn) {
-            float mxP = min(uvP.x, 1.0 - uvP.x);
-            float mxS = min(uvS.x, 1.0 - uvS.x);
-            float advX = smoothstep(0.02, 0.06, mxS - mxP);
-            float bx = (1.0 - smoothstep(0.004, 0.080, mxP)) * advX;
-            float myP = min(uvP.y, 1.0 - uvP.y);
-            float myS = min(uvS.y, 1.0 - uvS.y);
-            float advY = smoothstep(0.02, 0.06, myS - myP);
-            float by = (1.0 - smoothstep(0.004, 0.080, myP)) * advY;
-            b = max(bx, by);
-        } else if (!primIn && !secIn) {
-            float dP = max(max(-uvP.x, uvP.x - 1.0), max(-uvP.y, uvP.y - 1.0));
-            float dS = max(max(-uvS.x, uvS.x - 1.0), max(-uvS.y, uvS.y - 1.0));
-            b = (dS < dP) ? 1.0 : 0.0;
-        }
+        float mP = (dPrim.z < -1e-4) ? min(min(uvP.x, 1.0 - uvP.x), min(uvP.y, 1.0 - uvP.y)) : -1.0;
+        float mS = (dSec.z  < -1e-4) ? min(min(uvS.x, 1.0 - uvS.x), min(uvS.y, 1.0 - uvS.y)) : -1.0;
+        float edgeFade = 1.0 - smoothstep(0.0, 0.06, mP);
+        float adv = smoothstep(0.0, 0.02, mS - mP);
+        float b = edgeFade * adv;
         outCol = lerp(colP, colS, b);
     }
     if (eyeFlags.w > 0.5) outCol.a = 1.0;
@@ -449,11 +435,13 @@ std::optional<CopyFormat> CopyFormatFor(DXGI_FORMAT format) {
 
 // ---- State -----------------------------------------------------------------------------------------------------------
 struct LayerCopy {
-    ComPtr<ID3D11Texture2D> texture;
+    // One ArraySize=1 Texture2D per slice so every sliceSrv uses D3D11_SRV_DIMENSION_TEXTURE2D (matching HLSL Texture2D).
+    std::vector<ComPtr<ID3D11Texture2D>> sliceTextures;
     std::vector<ComPtr<ID3D11ShaderResourceView>> sliceSrvs;
     UINT width = 0;
     UINT height = 0;
     UINT arraySize = 0;
+    UINT mipLevels = 1;
     DXGI_FORMAT sourceFormat = DXGI_FORMAT_UNKNOWN;
     bool needsSrgbDecode = false;
     bool isStatic = false;
@@ -517,9 +505,10 @@ std::uint64_t gShownSinceStats = 0;
 std::uint64_t gSkippedSinceStats = 0;
 bool gLoggedPace = false;
 
+// Metadata only — never hold a persistent RTV on swapchain buffer 0 or DXGI ResizeBuffers fails with INVALID_CALL.
 struct Backbuffer {
     ID3D11Texture2D* identity = nullptr;  // identity only
-    ComPtr<ID3D11RenderTargetView> rtv;
+    DXGI_FORMAT rtvFormat = DXGI_FORMAT_UNKNOWN;
     bool encode = false;
     bool isFloat = false;
     UINT width = 0;
@@ -696,17 +685,21 @@ LayerCopy* StaticCopy(ID3D11Device* device, XrSwapchain swapchain) {
     td.Usage = D3D11_USAGE_IMMUTABLE;
     td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     D3D11_SUBRESOURCE_DATA data{pixels.data(), width * 4u, 0};
+    ComPtr<ID3D11Texture2D> tex;
     ComPtr<ID3D11ShaderResourceView> srv;
-    if (FAILED(device->CreateTexture2D(&td, &data, copy.texture.ReleaseAndGetAddressOf())) ||
-        FAILED(device->CreateShaderResourceView(copy.texture.Get(), nullptr, srv.GetAddressOf()))) {
+    if (FAILED(device->CreateTexture2D(&td, &data, tex.GetAddressOf())) ||
+        FAILED(device->CreateShaderResourceView(tex.Get(), nullptr, srv.GetAddressOf()))) {
         copy.failed = true;
         return nullptr;
     }
+    copy.sliceTextures.clear();
+    copy.sliceTextures.push_back(std::move(tex));
     copy.sliceSrvs.clear();
     copy.sliceSrvs.push_back(std::move(srv));
     copy.width = width;
     copy.height = height;
     copy.arraySize = 1;
+    copy.mipLevels = 1;
     copy.needsSrgbDecode = false;
     copy.isStatic = true;
     copy.written = true;
@@ -894,8 +887,8 @@ ID3D11Texture2D* ComposeEyeMirror(sp::Frame const& latest, std::vector<Projectio
     // Find a D3D11 device from any copied swapchain or the desktop window.
     ComPtr<ID3D11Device> deviceRef;
     for (auto const& [swapchain, copy] : gCopies) {
-        if (copy.texture != nullptr) {
-            copy.texture->GetDevice(deviceRef.GetAddressOf());
+        if (!copy.sliceTextures.empty() && copy.sliceTextures[0] != nullptr) {
+            copy.sliceTextures[0]->GetDevice(deviceRef.GetAddressOf());
             break;
         }
     }
@@ -955,17 +948,109 @@ ID3D11Texture2D* ComposeEyeMirror(sp::Frame const& latest, std::vector<Projectio
     std::string drawn;
     std::size_t layersDrawn = 0;
 
-    if (!groups.empty()) {
-        // ---- World VR eyes path ----
-        EyeGroup const& base = groups.front();
-        ProjectionView const* const prim = base.right != nullptr ? base.right : base.left;
-        XrFovf const leftFov = base.left != nullptr ? base.left->fov : prim->fov;
-        XrFovf const rightFov = base.right != nullptr ? base.right->fov : prim->fov;
-        sp::EyePlan plan = sp::PlanEyeView(leftFov, rightFov, static_cast<int>(outW), static_cast<int>(outH), framing, stab);
-        if (!plan.valid) {
-            plan = sp::PlanEyeView(prim->fov, prim->fov, static_cast<int>(outW), static_cast<int>(outH), framing, stab);
+    // Find the first opaque (non-blended) world projection group. Blended overlay projections alone (e.g.
+    // GalaxyHologram over an opaque flat screen quad) stay in the screen passthrough path so they draw over the screen.
+    std::size_t baseGroupIdx = SIZE_MAX;
+    for (std::size_t gi = 0; gi < groups.size(); ++gi) {
+        if ((groups[gi].flags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT) == 0) {
+            baseGroupIdx = gi;
+            break;
         }
-        if (!plan.valid) {
+    }
+
+    auto planForGroup = [&](EyeGroup const& g, sp::Stabilize useStab, XrQuaternionf& outHeadOri, sp::EyePlan& outPlan) -> bool {
+        ProjectionView const* const prim = g.right != nullptr ? g.right : g.left;
+        if (prim == nullptr) return false;
+        outHeadOri = (g.left != nullptr && g.right != nullptr)
+            ? sp::MidpointOrientation(g.left->pose.orientation, g.right->pose.orientation)
+            : sp::Normalize(prim->pose.orientation);
+        XrQuaternionf const invHead = sp::Conjugate(outHeadOri);
+        XrFovf const leftFov = g.left != nullptr
+            ? sp::ProjectFovIntoFrame(g.left->fov, sp::Multiply(invHead, sp::Normalize(g.left->pose.orientation)))
+            : sp::ProjectFovIntoFrame(prim->fov, sp::Multiply(invHead, sp::Normalize(prim->pose.orientation)));
+        XrFovf const rightFov = g.right != nullptr
+            ? sp::ProjectFovIntoFrame(g.right->fov, sp::Multiply(invHead, sp::Normalize(g.right->pose.orientation)))
+            : leftFov;
+        outPlan = sp::PlanEyeView(leftFov, rightFov, static_cast<int>(outW), static_cast<int>(outH), framing, useStab);
+        if (!outPlan.valid) {
+            outPlan = sp::PlanEyeView(prim->fov, prim->fov, static_cast<int>(outW), static_cast<int>(outH), framing, useStab);
+        }
+        return outPlan.valid;
+    };
+
+    auto drawEyeGroup = [&](EyeGroup const& g, sp::EyePlan const& usePlan, XrPosef const& useCamPose, bool blend, bool countAsOverlay) {
+        ProjectionView const* const gPrim = g.right != nullptr ? g.right : g.left;
+        LayerCopy const* const gPrimCopy = g.right != nullptr ? g.rightCopy : g.leftCopy;
+        ProjectionView const* const gSec = (g.right != nullptr && g.left != nullptr) ? g.left : nullptr;
+        LayerCopy const* const gSecCopy = gSec != nullptr ? g.leftCopy : nullptr;
+        ID3D11ShaderResourceView* const primSrv = (gPrim != nullptr && gPrimCopy != nullptr) ? SrvFor(*gPrimCopy, gPrim->arrayIndex) : nullptr;
+        ID3D11ShaderResourceView* const secSrv = (gSec != nullptr && gSecCopy != nullptr) ? SrvFor(*gSecCopy, gSec->arrayIndex) : primSrv;
+        if (primSrv == nullptr) {
+            return;
+        }
+        EyeParams ep{};
+        ep.eyeProj[0] = usePlan.tanHalfX;
+        ep.eyeProj[1] = usePlan.tanHalfY;
+        ep.eyeProj[2] = usePlan.yCenter;
+        ep.eyeProj[3] = usePlan.verticalCurve;
+        XrQuaternionf const qPrim = sp::Normalize(sp::Multiply(sp::Conjugate(sp::Normalize(gPrim->pose.orientation)), useCamPose.orientation));
+        ep.qCamToPrim[0] = qPrim.x;
+        ep.qCamToPrim[1] = qPrim.y;
+        ep.qCamToPrim[2] = qPrim.z;
+        ep.qCamToPrim[3] = qPrim.w;
+        ep.primFov[0] = std::tan(gPrim->fov.angleLeft);
+        ep.primFov[1] = std::tan(gPrim->fov.angleRight);
+        ep.primFov[2] = std::tan(gPrim->fov.angleDown);
+        ep.primFov[3] = std::tan(gPrim->fov.angleUp);
+        SubImageUvRect(gPrim->rect, gPrimCopy->width, gPrimCopy->height, true, ep.primRect);
+        if (gSec != nullptr && secSrv != nullptr) {
+            XrQuaternionf const secNorm = sp::Normalize(gSec->pose.orientation);
+            XrQuaternionf const qSec = sp::Normalize(sp::Multiply(sp::Conjugate(secNorm), useCamPose.orientation));
+            ep.qCamToSec[0] = qSec.x;
+            ep.qCamToSec[1] = qSec.y;
+            ep.qCamToSec[2] = qSec.z;
+            ep.qCamToSec[3] = qSec.w;
+            XrVector3f const posDiff{gPrim->pose.position.x - gSec->pose.position.x,
+                gPrim->pose.position.y - gSec->pose.position.y,
+                gPrim->pose.position.z - gSec->pose.position.z};
+            XrVector3f const eyeDeltaSec = sp::Rotate(sp::Conjugate(secNorm), posDiff);
+            ep.eyeDelta[0] = eyeDeltaSec.x;
+            ep.eyeDelta[1] = eyeDeltaSec.y;
+            ep.eyeDelta[2] = eyeDeltaSec.z;
+            ep.eyeDelta[3] = 2.5f;  // convergence distance (m) for outer nasal-edge blend
+            ep.secFov[0] = std::tan(gSec->fov.angleLeft);
+            ep.secFov[1] = std::tan(gSec->fov.angleRight);
+            ep.secFov[2] = std::tan(gSec->fov.angleDown);
+            ep.secFov[3] = std::tan(gSec->fov.angleUp);
+            SubImageUvRect(gSec->rect, gSecCopy->width, gSecCopy->height, true, ep.secRect);
+            ep.eyeFlags[0] = 1.0f;
+            ep.eyeFlags[2] = gSecCopy->needsSrgbDecode ? 1.0f : 0.0f;
+        } else {
+            ep.qCamToSec[3] = 1.0f;
+            ep.eyeFlags[0] = 0.0f;
+        }
+        bool const premultiplied = blend && (g.flags & XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT) == 0;
+        ep.eyeFlags[1] = gPrimCopy->needsSrgbDecode ? 1.0f : 0.0f;
+        ep.eyeFlags[3] = blend ? 0.0f : 1.0f;
+        SetEyeParams(context.Get(), ep);
+        Bind(context.Get(), gPipeline.vsFull.Get(), gPipeline.psEyeMirror.Get(),
+            !blend ? gPipeline.opaque.Get() : premultiplied ? gPipeline.premultiplied.Get() : gPipeline.straight.Get());
+        ID3D11ShaderResourceView* const srvs[2] = {primSrv, secSrv};
+        context->PSSetShaderResources(0, 2, srvs);
+        context->Draw(3, 0);
+        if (countAsOverlay) {
+            ++layersDrawn;
+            drawn += (drawn.empty() ? "" : ", ") + (gPrim->name.empty() ? std::string("proj") : gPrim->name);
+        }
+    };
+
+    if (baseGroupIdx != SIZE_MAX) {
+        // ---- World VR eyes path ----
+        EyeGroup const& base = groups[baseGroupIdx];
+        ProjectionView const* const prim = base.right != nullptr ? base.right : base.left;
+        XrQuaternionf headOri{0.0f, 0.0f, 0.0f, 1.0f};
+        sp::EyePlan plan{};
+        if (!planForGroup(base, stab, headOri, plan)) {
             Reason("waiting: eye FOV not valid yet");
             return nullptr;
         }
@@ -987,7 +1072,7 @@ ID3D11Texture2D* ComposeEyeMirror(sp::Frame const& latest, std::vector<Projectio
             }
         }
         gLastEyeTime = now;
-        sp::StabilizedView const sv = sp::StepEyeStabilizer(gStabilizer, prim->pose.orientation, dtS, stab, plan);
+        sp::StabilizedView const sv = sp::StepEyeStabilizer(gStabilizer, headOri, dtS, stab, plan);
         XrPosef const camPose{sv.orientation, prim->pose.position};
 
         {
@@ -999,109 +1084,64 @@ ID3D11Texture2D* ComposeEyeMirror(sp::Frame const& latest, std::vector<Projectio
             D3D11_RECT const scissor{0, 0, static_cast<LONG>(gPicture.width), static_cast<LONG>(gPicture.height)};
             context->RSSetScissorRects(1, &scissor);
 
-            // Base world projection layer + any blended overlay projection layers (e.g. Galaxy Map Hologram).
+            // Base opaque world eyes first, then overlay projections and located quads in true OpenXR layerIndex order.
+            drawEyeGroup(base, plan, camPose, false, false);
+
+            struct DrawItem {
+                std::uint32_t layerIndex = 0;
+                bool isGroup = false;
+                std::size_t idx = 0;
+            };
+            std::vector<DrawItem> items;
             for (std::size_t gi = 0; gi < groups.size(); ++gi) {
-                EyeGroup const& g = groups[gi];
-                ProjectionView const* const gPrim = g.right != nullptr ? g.right : g.left;
-                LayerCopy const* const gPrimCopy = g.right != nullptr ? g.rightCopy : g.leftCopy;
-                ProjectionView const* const gSec = (g.right != nullptr && g.left != nullptr) ? g.left : nullptr;
-                LayerCopy const* const gSecCopy = gSec != nullptr ? g.leftCopy : nullptr;
-                ID3D11ShaderResourceView* const primSrv = SrvFor(*gPrimCopy, gPrim->arrayIndex);
-                ID3D11ShaderResourceView* const secSrv = gSec != nullptr ? SrvFor(*gSecCopy, gSec->arrayIndex) : primSrv;
-                if (primSrv == nullptr) {
-                    continue;
-                }
-                EyeParams ep{};
-                ep.eyeProj[0] = plan.tanHalfX;
-                ep.eyeProj[1] = plan.tanHalfY;
-                ep.eyeProj[2] = plan.yCenter;
-                ep.eyeProj[3] = plan.verticalCurve;
-                XrQuaternionf const qPrim = sp::Normalize(sp::Multiply(sp::Conjugate(sp::Normalize(gPrim->pose.orientation)), camPose.orientation));
-                ep.qCamToPrim[0] = qPrim.x;
-                ep.qCamToPrim[1] = qPrim.y;
-                ep.qCamToPrim[2] = qPrim.z;
-                ep.qCamToPrim[3] = qPrim.w;
-                ep.primFov[0] = std::tan(gPrim->fov.angleLeft);
-                ep.primFov[1] = std::tan(gPrim->fov.angleRight);
-                ep.primFov[2] = std::tan(gPrim->fov.angleDown);
-                ep.primFov[3] = std::tan(gPrim->fov.angleUp);
-                SubImageUvRect(gPrim->rect, gPrimCopy->width, gPrimCopy->height, true, ep.primRect);
-                if (gSec != nullptr && secSrv != nullptr) {
-                    XrQuaternionf const secNorm = sp::Normalize(gSec->pose.orientation);
-                    XrQuaternionf const qSec = sp::Normalize(sp::Multiply(sp::Conjugate(secNorm), camPose.orientation));
-                    ep.qCamToSec[0] = qSec.x;
-                    ep.qCamToSec[1] = qSec.y;
-                    ep.qCamToSec[2] = qSec.z;
-                    ep.qCamToSec[3] = qSec.w;
-                    XrVector3f const posDiff{gPrim->pose.position.x - gSec->pose.position.x,
-                        gPrim->pose.position.y - gSec->pose.position.y,
-                        gPrim->pose.position.z - gSec->pose.position.z};
-                    XrVector3f const eyeDeltaSec = sp::Rotate(sp::Conjugate(secNorm), posDiff);
-                    ep.eyeDelta[0] = eyeDeltaSec.x;
-                    ep.eyeDelta[1] = eyeDeltaSec.y;
-                    ep.eyeDelta[2] = eyeDeltaSec.z;
-                    ep.eyeDelta[3] = 2.5f;  // convergence distance (m) for outer nasal-edge blend
-                    ep.secFov[0] = std::tan(gSec->fov.angleLeft);
-                    ep.secFov[1] = std::tan(gSec->fov.angleRight);
-                    ep.secFov[2] = std::tan(gSec->fov.angleDown);
-                    ep.secFov[3] = std::tan(gSec->fov.angleUp);
-                    SubImageUvRect(gSec->rect, gSecCopy->width, gSecCopy->height, true, ep.secRect);
-                    ep.eyeFlags[0] = 1.0f;
-                    ep.eyeFlags[2] = gSecCopy->needsSrgbDecode ? 1.0f : 0.0f;
-                } else {
-                    ep.qCamToSec[3] = 1.0f;
-                    ep.eyeFlags[0] = 0.0f;
-                }
-                bool const blend = gi > 0 && (g.flags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT) != 0;
-                bool const premultiplied = blend && (g.flags & XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT) == 0;
-                ep.eyeFlags[1] = gPrimCopy->needsSrgbDecode ? 1.0f : 0.0f;
-                ep.eyeFlags[3] = blend ? 0.0f : 1.0f;
-                SetEyeParams(context.Get(), ep);
-                Bind(context.Get(), gPipeline.vsFull.Get(), gPipeline.psEyeMirror.Get(),
-                    !blend ? gPipeline.opaque.Get() : premultiplied ? gPipeline.premultiplied.Get() : gPipeline.straight.Get());
-                ID3D11ShaderResourceView* const srvs[2] = {primSrv, secSrv};
-                context->PSSetShaderResources(0, 2, srvs);
-                context->Draw(3, 0);
-                if (gi > 0) {
-                    ++layersDrawn;
-                    drawn += (drawn.empty() ? "" : ", ") + (gPrim->name.empty() ? std::string("proj") : gPrim->name);
+                if (gi != baseGroupIdx) {
+                    items.push_back({groups[gi].layerIndex, true, gi});
                 }
             }
-
-            // Quad layers (HUD, reticle, sights, menus, dialogue) projected through the exact same curved camera.
             if ((latest.flags & sp::kFlagLayers) != 0) {
-                Params params{};
-                params.proj[0] = plan.tanHalfX;
-                params.proj[1] = plan.tanHalfY;
-                params.proj[2] = plan.yCenter;
-                params.proj[3] = plan.verticalCurve;
-                for (Layer const& layer : layers) {
-                    if (layer.name == "vignette" || layer.visibility == XR_EYE_VISIBILITY_LEFT) {
+                for (std::size_t li = 0; li < layers.size(); ++li) {
+                    Layer const& layer = layers[li];
+                    if (!layer.located || layer.name == "vignette" || layer.visibility == XR_EYE_VISIBILITY_LEFT) {
                         continue;
                     }
-                    LayerCopy* const copy = LookupCopy(device, layer.swapchain);
-                    ID3D11ShaderResourceView* const srv = copy != nullptr ? SrvFor(*copy, layer.arrayIndex) : nullptr;
-                    if (srv == nullptr) {
-                        continue;
-                    }
-                    if (!QuadCameraCorners(layer, camPose, params.corners)) {
-                        continue;
-                    }
-                    SubImageUvRect(layer.rect, copy->width, copy->height, false, params.uvRect);
-                    bool const blend = (layer.flags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT) != 0;
-                    bool const premultiplied = blend && (layer.flags & XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT) == 0;
-                    params.mode[0] = 0.0f;
-                    params.mode[1] = 1.0f;
-                    params.mode[2] = blend ? 0.0f : 1.0f;
-                    params.mode[3] = copy->needsSrgbDecode ? 1.0f : 0.0f;
-                    SetParams(context.Get(), params);
-                    Bind(context.Get(), gPipeline.vsQuadCurved.Get(), gPipeline.psQuad.Get(),
-                        !blend ? gPipeline.opaque.Get() : premultiplied ? gPipeline.premultiplied.Get() : gPipeline.straight.Get());
-                    context->PSSetShaderResources(0, 1, &srv);
-                    context->Draw(384, 0);  // 8x8 grid = 64 quads * 6 verts
-                    ++layersDrawn;
-                    drawn += (drawn.empty() ? "" : ", ") + (layer.name.empty() ? std::string("quad") : layer.name);
+                    items.push_back({layer.layerIndex, false, li});
                 }
+            }
+            std::stable_sort(items.begin(), items.end(),
+                [](DrawItem const& a, DrawItem const& b) { return a.layerIndex < b.layerIndex; });
+
+            Params params{};
+            params.proj[0] = plan.tanHalfX;
+            params.proj[1] = plan.tanHalfY;
+            params.proj[2] = plan.yCenter;
+            params.proj[3] = plan.verticalCurve;
+            for (DrawItem const& item : items) {
+                if (item.isGroup) {
+                    EyeGroup const& g = groups[item.idx];
+                    bool const blend = (g.flags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT) != 0;
+                    drawEyeGroup(g, plan, camPose, blend, true);
+                    continue;
+                }
+                Layer const& layer = layers[item.idx];
+                LayerCopy* const copy = LookupCopy(device, layer.swapchain);
+                ID3D11ShaderResourceView* const srv = copy != nullptr ? SrvFor(*copy, layer.arrayIndex) : nullptr;
+                if (srv == nullptr || !QuadCameraCorners(layer, camPose, params.corners)) {
+                    continue;
+                }
+                SubImageUvRect(layer.rect, copy->width, copy->height, false, params.uvRect);
+                bool const blend = (layer.flags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT) != 0;
+                bool const premultiplied = blend && (layer.flags & XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT) == 0;
+                params.mode[0] = 0.0f;
+                params.mode[1] = 1.0f;
+                params.mode[2] = blend ? 0.0f : 1.0f;
+                params.mode[3] = copy->needsSrgbDecode ? 1.0f : 0.0f;
+                SetParams(context.Get(), params);
+                Bind(context.Get(), gPipeline.vsQuadCurved.Get(), gPipeline.psQuad.Get(),
+                    !blend ? gPipeline.opaque.Get() : premultiplied ? gPipeline.premultiplied.Get() : gPipeline.straight.Get());
+                context->PSSetShaderResources(0, 1, &srv);
+                context->Draw(384, 0);  // 8x8 grid = 64 quads * 6 verts
+                ++layersDrawn;
+                drawn += (drawn.empty() ? "" : ", ") + (layer.name.empty() ? std::string("quad") : layer.name);
             }
         }
 
@@ -1129,17 +1169,24 @@ ID3D11Texture2D* ComposeEyeMirror(sp::Frame const& latest, std::vector<Projectio
         return gPicture.texture.Get();
     }
 
-    // ---- Cinema screen / flat menu / transition passthrough path (no world projection layer) ----
+    // ---- Cinema screen / flat menu / transition passthrough path (no opaque world projection layer) ----
     sp::Reset(gStabilizer);
     gHaveEyeTime = false;
+    bool const showLayers = (latest.flags & sp::kFlagLayers) != 0;
     Layer const* screenLayer = nullptr;
     LayerCopy* screenCopy = nullptr;
-    Layer const* hudLayer = nullptr;
-    LayerCopy* hudCopy = nullptr;
     Layer const* menuLayer = nullptr;
     LayerCopy* menuCopy = nullptr;
     Layer const* fadeLayer = nullptr;
     LayerCopy* fadeCopy = nullptr;
+    struct PassOverlay {
+        std::uint32_t layerIndex = 0;
+        enum class Kind { QuadOnScreen, Menu, Fade, BlendedProj } kind = Kind::QuadOnScreen;
+        Layer const* layer = nullptr;
+        LayerCopy const* copy = nullptr;
+        std::size_t groupIdx = 0;
+    };
+    std::vector<PassOverlay> overlays;
     for (Layer const& layer : layers) {
         if (layer.name == "vignette" || layer.visibility == XR_EYE_VISIBILITY_LEFT) {
             continue;
@@ -1148,25 +1195,38 @@ ID3D11Texture2D* ComposeEyeMirror(sp::Frame const& latest, std::vector<Projectio
         if (copy == nullptr || SrvFor(*copy, layer.arrayIndex) == nullptr) {
             continue;
         }
-        if (layer.name == "hud") {
-            hudLayer = &layer;
-            hudCopy = copy;
-        } else if (layer.name == "mainmenu" || layer.name == "menu") {
+        bool const opaque = (layer.flags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT) == 0;
+        if (layer.name == "mainmenu" || layer.name == "menu") {
             menuLayer = &layer;
             menuCopy = copy;
         } else if (layer.name == "fade") {
             fadeLayer = &layer;
             fadeCopy = copy;
+        } else if (layer.name == "hud" || layer.name == "gamepointer" || layer.name == "wheel" ||
+                   layer.name == "convosub" || layer.name == "label") {
+            overlays.push_back({layer.layerIndex, PassOverlay::Kind::QuadOnScreen, &layer, copy, 0});
         } else if (layer.name.empty() || layer.name.rfind("quad", 0) == 0) {
-            bool const opaque = (layer.flags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT) == 0;
             bool const preferRight = layer.visibility == XR_EYE_VISIBILITY_RIGHT || layer.visibility == XR_EYE_VISIBILITY_BOTH;
-            if (screenLayer == nullptr || (opaque && preferRight)) {
-                screenLayer = &layer;
-                screenCopy = copy;
+            if (opaque) {
+                if (screenLayer == nullptr || preferRight) {
+                    screenLayer = &layer;
+                    screenCopy = copy;
+                }
+            } else {
+                overlays.push_back({layer.layerIndex, PassOverlay::Kind::QuadOnScreen, &layer, copy, 0});
             }
         }
     }
-    if (screenLayer == nullptr && menuLayer == nullptr && fadeLayer == nullptr) {
+    if (menuLayer != nullptr && menuCopy != nullptr) {
+        overlays.push_back({menuLayer->layerIndex, PassOverlay::Kind::Menu, menuLayer, menuCopy, 0});
+    }
+    if (fadeLayer != nullptr && fadeCopy != nullptr) {
+        overlays.push_back({fadeLayer->layerIndex, PassOverlay::Kind::Fade, fadeLayer, fadeCopy, 0});
+    }
+    for (std::size_t gi = 0; gi < groups.size(); ++gi) {
+        overlays.push_back({groups[gi].layerIndex, PassOverlay::Kind::BlendedProj, nullptr, nullptr, gi});
+    }
+    if (screenLayer == nullptr && (!showLayers || overlays.empty())) {
         Reason("waiting: no eye or screen image copied yet");
         return nullptr;
     }
@@ -1221,23 +1281,36 @@ ID3D11Texture2D* ComposeEyeMirror(sp::Frame const& latest, std::vector<Projectio
             return copy.height > 0 ? static_cast<float>(copy.width) / static_cast<float>(copy.height) : (16.0f / 9.0f);
         };
 
-        D3D11_VIEWPORT screenVp{0.0f, 0.0f, static_cast<float>(gPicture.width), static_cast<float>(gPicture.height), 0.0f, 1.0f};
+        D3D11_VIEWPORT const fullVp{0.0f, 0.0f, static_cast<float>(gPicture.width), static_cast<float>(gPicture.height), 0.0f, 1.0f};
+        D3D11_VIEWPORT screenVp = fullVp;
         if (screenLayer != nullptr && screenCopy != nullptr) {
             screenVp = AspectViewport(gPicture.width, gPicture.height, layerAspect(*screenLayer, *screenCopy), 1.0f);
             drawQuad2D(*screenLayer, *screenCopy, screenVp, true);
         }
-        bool const showLayers = (latest.flags & sp::kFlagLayers) != 0;
-        if (showLayers && hudLayer != nullptr && hudCopy != nullptr) {
-            drawQuad2D(*hudLayer, *hudCopy, screenVp, false);
-        }
-        if (showLayers && menuLayer != nullptr && menuCopy != nullptr) {
-            D3D11_VIEWPORT const menuVp = AspectViewport(gPicture.width, gPicture.height,
-                layerAspect(*menuLayer, *menuCopy), screenLayer != nullptr ? 0.88f : 0.94f);
-            drawQuad2D(*menuLayer, *menuCopy, menuVp, false);
-        }
-        if (showLayers && fadeLayer != nullptr && fadeCopy != nullptr) {
-            D3D11_VIEWPORT const fullVp{0.0f, 0.0f, static_cast<float>(gPicture.width), static_cast<float>(gPicture.height), 0.0f, 1.0f};
-            drawQuad2D(*fadeLayer, *fadeCopy, fullVp, false);
+        if (showLayers) {
+            std::stable_sort(overlays.begin(), overlays.end(),
+                [](PassOverlay const& a, PassOverlay const& b) { return a.layerIndex < b.layerIndex; });
+            for (PassOverlay const& ov : overlays) {
+                if (ov.kind == PassOverlay::Kind::QuadOnScreen && ov.layer != nullptr && ov.copy != nullptr) {
+                    drawQuad2D(*ov.layer, *ov.copy, screenVp, false);
+                } else if (ov.kind == PassOverlay::Kind::Menu && ov.layer != nullptr && ov.copy != nullptr) {
+                    D3D11_VIEWPORT const menuVp = AspectViewport(gPicture.width, gPicture.height,
+                        layerAspect(*ov.layer, *ov.copy), screenLayer != nullptr ? 0.88f : 0.94f);
+                    drawQuad2D(*ov.layer, *ov.copy, menuVp, false);
+                } else if (ov.kind == PassOverlay::Kind::Fade && ov.layer != nullptr && ov.copy != nullptr) {
+                    drawQuad2D(*ov.layer, *ov.copy, fullVp, false);
+                } else if (ov.kind == PassOverlay::Kind::BlendedProj) {
+                    EyeGroup const& g = groups[ov.groupIdx];
+                    ProjectionView const* const gPrim = g.right != nullptr ? g.right : g.left;
+                    XrQuaternionf projHeadOri{0.0f, 0.0f, 0.0f, 1.0f};
+                    sp::EyePlan projPlan{};
+                    if (gPrim != nullptr && planForGroup(g, sp::kStabOff, projHeadOri, projPlan)) {
+                        context->RSSetViewports(1, &fullVp);
+                        XrPosef const projCam{projHeadOri, gPrim->pose.position};
+                        drawEyeGroup(g, projPlan, projCam, true, true);
+                    }
+                }
+            }
         }
     }
 
@@ -1345,8 +1418,8 @@ void OnImageReleased(XrSwapchain swapchain, ID3D11Texture2D* image) {
     }
     ComPtr<ID3D11Device> device;
     image->GetDevice(device.GetAddressOf());
-    if (copy.texture == nullptr || copy.width != desc.Width || copy.height != desc.Height || copy.arraySize != desc.ArraySize ||
-        copy.sourceFormat != desc.Format) {
+    if (copy.sliceTextures.empty() || copy.width != desc.Width || copy.height != desc.Height || copy.arraySize != desc.ArraySize ||
+        copy.mipLevels != desc.MipLevels || copy.sourceFormat != desc.Format) {
         auto const format = CopyFormatFor(desc.Format);
         if (!format) {
             copy.failed = true;
@@ -1354,33 +1427,32 @@ void OnImageReleased(XrSwapchain swapchain, ID3D11Texture2D* image) {
             return;
         }
         D3D11_TEXTURE2D_DESC td = desc;
+        td.ArraySize = 1;  // each slice gets its own Texture2D so HLSL Texture2D SRVs always match dimension
         td.Format = format->storage;
         td.Usage = D3D11_USAGE_DEFAULT;
         td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
         td.CPUAccessFlags = 0;
         td.MiscFlags = 0;
-        if (FAILED(device->CreateTexture2D(&td, nullptr, copy.texture.ReleaseAndGetAddressOf()))) {
-            copy.failed = true;
-            log::Warn("spectator: no copy of a {}x{} swapchain (format {}): left out of the picture", desc.Width, desc.Height, static_cast<int>(desc.Format));
-            return;
-        }
+        copy.sliceTextures.clear();
         copy.sliceSrvs.clear();
+        copy.sliceTextures.resize(desc.ArraySize);
         copy.sliceSrvs.resize(desc.ArraySize);
         for (UINT slice = 0; slice < desc.ArraySize; ++slice) {
+            if (FAILED(device->CreateTexture2D(&td, nullptr, copy.sliceTextures[slice].GetAddressOf()))) {
+                copy.failed = true;
+                copy.sliceTextures.clear();
+                copy.sliceSrvs.clear();
+                log::Warn("spectator: no copy of a {}x{} swapchain (format {}, slice {}): left out of the picture",
+                    desc.Width, desc.Height, static_cast<int>(desc.Format), slice);
+                return;
+            }
             D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
             sd.Format = format->view;
-            if (desc.ArraySize == 1) {
-                sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-                sd.Texture2D.MipLevels = desc.MipLevels;
-            } else {
-                sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-                sd.Texture2DArray.MipLevels = desc.MipLevels;
-                sd.Texture2DArray.FirstArraySlice = slice;
-                sd.Texture2DArray.ArraySize = 1;
-            }
-            if (FAILED(device->CreateShaderResourceView(copy.texture.Get(), &sd, copy.sliceSrvs[slice].GetAddressOf()))) {
+            sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+            sd.Texture2D.MipLevels = desc.MipLevels;
+            if (FAILED(device->CreateShaderResourceView(copy.sliceTextures[slice].Get(), &sd, copy.sliceSrvs[slice].GetAddressOf()))) {
                 copy.failed = true;
-                copy.texture.Reset();
+                copy.sliceTextures.clear();
                 copy.sliceSrvs.clear();
                 log::Warn("spectator: no SRV of format {} on {}x{} swapchain slice {}", static_cast<int>(format->view), desc.Width, desc.Height, slice);
                 return;
@@ -1389,12 +1461,23 @@ void OnImageReleased(XrSwapchain swapchain, ID3D11Texture2D* image) {
         copy.width = desc.Width;
         copy.height = desc.Height;
         copy.arraySize = desc.ArraySize;
+        copy.mipLevels = desc.MipLevels;
         copy.sourceFormat = desc.Format;
         copy.needsSrgbDecode = format->needsSrgbDecode;
     }
     ComPtr<ID3D11DeviceContext> context;
     device->GetImmediateContext(context.GetAddressOf());
-    context->CopyResource(copy.texture.Get(), image);
+    if (desc.ArraySize == 1) {
+        context->CopyResource(copy.sliceTextures[0].Get(), image);
+    } else {
+        UINT const mips = desc.MipLevels != 0 ? desc.MipLevels : 1u;
+        for (UINT slice = 0; slice < desc.ArraySize; ++slice) {
+            for (UINT mip = 0; mip < mips; ++mip) {
+                context->CopySubresourceRegion(copy.sliceTextures[slice].Get(), mip, 0, 0, 0, image,
+                    D3D11CalcSubresource(mip, slice, mips), nullptr);
+            }
+        }
+    }
     copy.written = true;
     gCopyMs += Ms(begin);
 }
@@ -1408,15 +1491,20 @@ ID3D11Texture2D* OnEndFrame(std::vector<ProjectionView> const& projectionViews, 
         }
     }
     PruneUnusedCopies(projectionViews, layers);
-    gPictureMirror = false;
     if (!Wanted()) {
+        gPictureMirror = false;
         return nullptr;
     }
     auto const begin = std::chrono::steady_clock::now();
     sp::Frame const latest = LatestFrame();
     if (latest.state == sp::kEyeMirror) {
-        return ComposeEyeMirror(latest, projectionViews, layers, begin);
+        ID3D11Texture2D* const pic = ComposeEyeMirror(latest, projectionViews, layers, begin);
+        if (pic == nullptr && (latest.flags & sp::kFlagMirror) == 0) {
+            gPictureMirror = false;
+        }
+        return pic;
     }
+    gPictureMirror = false;
     if (latest.state != sp::kCapturing || latest.width == 0 || latest.height == 0) {
         Reason("no render target yet");
         return nullptr;
@@ -1445,8 +1533,8 @@ ID3D11Texture2D* OnEndFrame(std::vector<ProjectionView> const& projectionViews, 
     ID3D11Device* device = nullptr;
     ComPtr<ID3D11Device> deviceRef;
     for (auto const& [swapchain, copy] : gCopies) {
-        if (copy.texture != nullptr) {
-            copy.texture->GetDevice(deviceRef.GetAddressOf());
+        if (!copy.sliceTextures.empty() && copy.sliceTextures[0] != nullptr) {
+            copy.sliceTextures[0]->GetDevice(deviceRef.GetAddressOf());
             break;
         }
     }
@@ -1506,7 +1594,7 @@ ID3D11Texture2D* OnEndFrame(std::vector<ProjectionView> const& projectionViews, 
         // Our layers over it, in submission order, from where the capture rendered.
         if ((rendered->flags & sp::kFlagLayers) != 0) {
             for (Layer const& layer : layers) {
-                if (layer.name == "vignette" || layer.visibility == XR_EYE_VISIBILITY_LEFT) {
+                if (!layer.located || layer.name == "vignette" || layer.visibility == XR_EYE_VISIBILITY_LEFT) {
                     continue;  // the comfort vignette isn't part of the view; one eye's layers: the right eye's
                 }
                 LayerCopy* const copy = LookupCopy(device, layer.swapchain);
@@ -1558,8 +1646,12 @@ ID3D11Texture2D* OnEndFrame(std::vector<ProjectionView> const& projectionViews, 
     return gPicture.texture.Get();
 }
 
+std::uint64_t PictureFreshMs() {
+    return gEyeMirror.load(std::memory_order_relaxed) ? kEyeMirrorFreshMs : kPictureFreshMs;
+}
+
 bool OwnsWindow() {
-    return gPictureMirror && gPicture.srv != nullptr && GetTickCount64() - gPictureMs <= kPictureFreshMs && gPipeline.ready;
+    return gPictureMirror && gPicture.srv != nullptr && GetTickCount64() - gPictureMs <= PictureFreshMs() && gPipeline.ready;
 }
 
 int PresentDecision() {
@@ -1606,7 +1698,7 @@ void MirrorPresent(IDXGISwapChain* swapChain) {
             gWindowDevice = d.Get();
         }
     }
-    if (!gPictureMirror || gPicture.srv == nullptr || swapChain == nullptr || GetTickCount64() - gPictureMs > kPictureFreshMs ||
+    if (!gPictureMirror || gPicture.srv == nullptr || swapChain == nullptr || GetTickCount64() - gPictureMs > PictureFreshMs() ||
         !gPipeline.ready) {
         return;
     }
@@ -1617,35 +1709,39 @@ void MirrorPresent(IDXGISwapChain* swapChain) {
     }
     ComPtr<ID3D11Device> device;
     backbuffer->GetDevice(device.GetAddressOf());
-    if (gBackbuffer.identity != backbuffer.Get()) {
+    D3D11_TEXTURE2D_DESC desc{};
+    backbuffer->GetDesc(&desc);
+    if (gBackbuffer.identity != backbuffer.Get() || gBackbuffer.width != desc.Width || gBackbuffer.height != desc.Height ||
+        gBackbuffer.format != desc.Format) {
         gBackbuffer = Backbuffer{};
         gBackbuffer.identity = backbuffer.Get();
-        D3D11_TEXTURE2D_DESC desc{};
-        backbuffer->GetDesc(&desc);
         gBackbuffer.width = desc.Width;
         gBackbuffer.height = desc.Height;
         gBackbuffer.format = desc.Format;
-        D3D11_RENDER_TARGET_VIEW_DESC rd{};
-        rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
         switch (desc.Format) {
-        case DXGI_FORMAT_R8G8B8A8_TYPELESS: rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; gBackbuffer.encode = true; break;
-        case DXGI_FORMAT_B8G8R8A8_TYPELESS: rd.Format = DXGI_FORMAT_B8G8R8A8_UNORM; gBackbuffer.encode = true; break;
+        case DXGI_FORMAT_R8G8B8A8_TYPELESS: gBackbuffer.rtvFormat = DXGI_FORMAT_R8G8B8A8_UNORM; gBackbuffer.encode = true; break;
+        case DXGI_FORMAT_B8G8R8A8_TYPELESS: gBackbuffer.rtvFormat = DXGI_FORMAT_B8G8R8A8_UNORM; gBackbuffer.encode = true; break;
         case DXGI_FORMAT_R8G8B8A8_UNORM:
         case DXGI_FORMAT_B8G8R8A8_UNORM:
-        case DXGI_FORMAT_R10G10B10A2_UNORM: rd.Format = desc.Format; gBackbuffer.encode = true; break;
+        case DXGI_FORMAT_R10G10B10A2_UNORM: gBackbuffer.rtvFormat = desc.Format; gBackbuffer.encode = true; break;
         case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
-        case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB: rd.Format = desc.Format; break;
-        case DXGI_FORMAT_R16G16B16A16_FLOAT: rd.Format = desc.Format; gBackbuffer.isFloat = true; break;
+        case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB: gBackbuffer.rtvFormat = desc.Format; break;
+        case DXGI_FORMAT_R16G16B16A16_FLOAT: gBackbuffer.rtvFormat = desc.Format; gBackbuffer.isFloat = true; break;
         default: gBackbuffer.failed = true; break;
-        }
-        if (!gBackbuffer.failed && FAILED(device->CreateRenderTargetView(backbuffer.Get(), &rd, gBackbuffer.rtv.GetAddressOf()))) {
-            gBackbuffer.failed = true;
         }
         log::Info("spectator: the desktop window's backbuffer is {}x{} format {}: {}", desc.Width, desc.Height, static_cast<int>(desc.Format),
             gBackbuffer.failed ? "not drawn into (Halcyon's mirror stays)"
                                : gBackbuffer.isFloat ? "linear (scRGB)" : gBackbuffer.encode ? "sRGB-encoded by the shader" : "sRGB view");
     }
-    if (gBackbuffer.failed || gBackbuffer.rtv == nullptr) {
+    if (gBackbuffer.failed) {
+        return;
+    }
+    // Transient RTV: never keep a reference to swapchain buffer 0 across Present so ResizeBuffers / Alt+Enter succeeds.
+    D3D11_RENDER_TARGET_VIEW_DESC rd{};
+    rd.Format = gBackbuffer.rtvFormat;
+    rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+    ComPtr<ID3D11RenderTargetView> bbRtv;
+    if (FAILED(device->CreateRenderTargetView(backbuffer.Get(), &rd, bbRtv.GetAddressOf())) || bbRtv == nullptr) {
         return;
     }
     ComPtr<ID3D11DeviceContext> context;
@@ -1653,7 +1749,7 @@ void MirrorPresent(IDXGISwapChain* swapChain) {
     {
         StateGuard const guard(context.Get());
         float const black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-        context->ClearRenderTargetView(gBackbuffer.rtv.Get(), black);
+        context->ClearRenderTargetView(bbRtv.Get(), black);
         // Letterboxed: the picture's aspect, as large as the backbuffer allows, centred.
         float const bw = static_cast<float>(gBackbuffer.width), bh = static_cast<float>(gBackbuffer.height);
         float const aspect = static_cast<float>(gPicture.width) / static_cast<float>(gPicture.height);
@@ -1663,7 +1759,7 @@ void MirrorPresent(IDXGISwapChain* swapChain) {
             w = bh * aspect;
         }
         D3D11_VIEWPORT const viewport{std::floor(0.5f * (bw - w)), std::floor(0.5f * (bh - h)), std::floor(w), std::floor(h), 0.0f, 1.0f};
-        ID3D11RenderTargetView* const rtv = gBackbuffer.rtv.Get();
+        ID3D11RenderTargetView* const rtv = bbRtv.Get();
         context->OMSetRenderTargets(1, &rtv, nullptr);
         context->RSSetViewports(1, &viewport);
         D3D11_RECT const scissor{0, 0, static_cast<LONG>(gBackbuffer.width), static_cast<LONG>(gBackbuffer.height)};

@@ -117,15 +117,36 @@ std::optional<vr::scene_capture::BlankedTarget> FindBlanked(std::uint64_t target
 struct BlankedRtv {
     std::uint64_t resource = 0;
     ComPtr<ID3D11Texture2D> texture;
-    ComPtr<ID3D11RenderTargetView> rtv;
+    std::vector<ComPtr<ID3D11RenderTargetView>> rtvs;
     int tries = 0;
     bool gaveUp = false;
 };
-// Guarded by gBlankedRtvMutex so Forget() can release COM objects immediately on teardown; pruned whenever gBlankedClearGen advances.
+// Guarded by gBlankedRtvMutex so SetBlankedCaptures() and Forget() release COM objects immediately without waiting for
+// another scene capture to run. Lock order: never acquire gBlankedMutex while holding gBlankedRtvMutex.
 std::mutex gBlankedRtvMutex;
 std::unordered_map<std::uint64_t, BlankedRtv> gBlankedRtvs;
-std::uint64_t gBlankedRtvGen = 0;
+std::atomic<std::uint64_t> gBlankedRtvGen{0};
 sc::TexturePath gBlankedHint;
+
+bool IsBlankedGaveUp(std::uint64_t target, std::uint64_t resource) {
+    std::lock_guard<std::mutex> const rtvLock(gBlankedRtvMutex);
+    auto const it = gBlankedRtvs.find(target);
+    return it != gBlankedRtvs.end() && it->second.resource == resource && it->second.gaveUp;
+}
+
+void PruneBlankedRtvsLocked(std::vector<vr::scene_capture::BlankedTarget> const& active, std::uint64_t gen) {
+    for (auto it = gBlankedRtvs.begin(); it != gBlankedRtvs.end(); ) {
+        bool kept = false;
+        for (auto const& e : active) {
+            if (e.target == it->first && e.resource == it->second.resource) {
+                kept = true;
+                break;
+            }
+        }
+        it = kept ? std::next(it) : gBlankedRtvs.erase(it);
+    }
+    gBlankedRtvGen.store(gen, std::memory_order_release);
+}
 
 DXGI_FORMAT BlankedRtvFormat(DXGI_FORMAT fmt) {
     switch (fmt) {
@@ -143,9 +164,11 @@ void CaptureUmbraCameraHook(void* captureInfo, void* umbra, void* family) {
     bool const checkBlanked = gHasBlanked.load(std::memory_order_acquire);
     std::uint64_t const probeTarget =
         (ours != 0 || checkBlanked || vr::spectator::Latest(kFreshMs).target != 0) ? ProbeTarget(captureInfo) : 0;
-    if (checkBlanked && FindBlanked(probeTarget).has_value()) {
-        gBlankedUmbraSkips.fetch_add(1, std::memory_order_relaxed);
-        return;
+    if (checkBlanked) {
+        if (auto const blanked = FindBlanked(probeTarget); blanked && !IsBlankedGaveUp(blanked->target, blanked->resource)) {
+            gBlankedUmbraSkips.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
     }
     // The spectator's capture (research/49, 2026-11-07): Umbra's query pipeline runs across consecutive resolves, so a capture
     // from another place fed the eyes' next resolve its visibility. With the head camera in the room during a cutscene, the
@@ -330,34 +353,29 @@ void SetBlankedCaptures(vr::scene_capture::BlankedTarget const* list, std::uint3
     constexpr std::uint32_t kMaxBlanked = 64;
     if (list == nullptr) count = 0;
     if (count > kMaxBlanked) count = kMaxBlanked;
+    std::vector<vr::scene_capture::BlankedTarget> active(list, list + count);
+    std::uint64_t gen = 0;
     {
         std::lock_guard<std::mutex> const lock(gBlankedMutex);
-        gBlanked.assign(list, list + count);
+        gBlanked = active;
         gHasBlanked.store(!gBlanked.empty(), std::memory_order_release);
+        gen = gBlankedClearGen.fetch_add(1, std::memory_order_acq_rel) + 1;
     }
-    gBlankedClearGen.fetch_add(1, std::memory_order_release);
+    // Prune stale reflection RTVs/textures immediately so COM refs never stay pinned in VRAM on levels with no captures.
+    std::lock_guard<std::mutex> const rtvLock(gBlankedRtvMutex);
+    PruneBlankedRtvsLocked(active, gen);
 }
 
 bool SkipBlankedCapture(void* captureInfo, ID3D11DeviceContext* context) {
     std::uint64_t const gen = gBlankedClearGen.load(std::memory_order_acquire);
-    if (gen != gBlankedRtvGen) {
+    if (gen != gBlankedRtvGen.load(std::memory_order_acquire)) {
         std::vector<vr::scene_capture::BlankedTarget> active;
         {
             std::lock_guard<std::mutex> const lock(gBlankedMutex);
             active = gBlanked;
         }
         std::lock_guard<std::mutex> const rtvLock(gBlankedRtvMutex);
-        for (auto it = gBlankedRtvs.begin(); it != gBlankedRtvs.end(); ) {
-            bool kept = false;
-            for (auto const& e : active) {
-                if (e.target == it->first && e.resource == it->second.resource) {
-                    kept = true;
-                    break;
-                }
-            }
-            it = kept ? std::next(it) : gBlankedRtvs.erase(it);
-        }
-        gBlankedRtvGen = gen;
+        PruneBlankedRtvsLocked(active, gen);
     }
     if (!gHasBlanked.load(std::memory_order_acquire)) {
         return false;
@@ -382,7 +400,7 @@ bool SkipBlankedCapture(void* captureInfo, ID3D11DeviceContext* context) {
         slot = BlankedRtv{};
         slot.resource = entry->resource;
     }
-    if (slot.rtv == nullptr) {
+    if (slot.rtvs.empty()) {
         if (slot.gaveUp) {
             return false;
         }
@@ -412,24 +430,43 @@ bool SkipBlankedCapture(void* captureInfo, ID3D11DeviceContext* context) {
             return false;
         }
         DXGI_FORMAT const rtvFmt = BlankedRtvFormat(desc.Format);
-        D3D11_RENDER_TARGET_VIEW_DESC rd{};
-        rd.Format = rtvFmt;
-        rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-        rd.Texture2D.MipSlice = 0;
-        HRESULT const hr = device->CreateRenderTargetView(
-            slot.texture.Get(), rtvFmt != DXGI_FORMAT_UNKNOWN ? &rd : nullptr, slot.rtv.GetAddressOf());
-        if (FAILED(hr) || slot.rtv == nullptr) {
+        bool const msaa = desc.SampleDesc.Count > 1;
+        UINT const mips = (msaa || desc.MipLevels == 0) ? 1u : desc.MipLevels;
+        bool ok = true;
+        HRESULT lastHr = S_OK;
+        for (UINT mip = 0; mip < mips; ++mip) {
+            D3D11_RENDER_TARGET_VIEW_DESC rd{};
+            rd.Format = rtvFmt != DXGI_FORMAT_UNKNOWN ? rtvFmt : desc.Format;
+            if (msaa) {
+                rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2DMS;
+            } else {
+                rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+                rd.Texture2D.MipSlice = mip;
+            }
+            ComPtr<ID3D11RenderTargetView> mipRtv;
+            D3D11_RENDER_TARGET_VIEW_DESC const* descPtr = (rtvFmt != DXGI_FORMAT_UNKNOWN || mips > 1) ? &rd : nullptr;
+            lastHr = device->CreateRenderTargetView(slot.texture.Get(), descPtr, mipRtv.GetAddressOf());
+            if (FAILED(lastHr) || mipRtv == nullptr) {
+                ok = false;
+                break;
+            }
+            slot.rtvs.push_back(std::move(mipRtv));
+        }
+        if (!ok || slot.rtvs.empty()) {
             slot.gaveUp = true;
+            slot.rtvs.clear();
             slot.texture.Reset();
-            log::Warn("capture hold: CreateRenderTargetView failed for reflection target {:#x} format {} (hr 0x{:X})",
-                entry->target, static_cast<int>(desc.Format), static_cast<unsigned>(hr));
+            log::Warn("capture hold: CreateRenderTargetView failed for reflection target {:#x} format {} mips {} (hr 0x{:X})",
+                entry->target, static_cast<int>(desc.Format), mips, static_cast<unsigned>(lastHr));
             return false;
         }
-        log::Info("capture hold: reflection target {:#x} ({}x{}, format {}) cleared to black and its scene render skipped (planarReflections = 0)",
-            entry->target, desc.Width, desc.Height, static_cast<int>(desc.Format));
+        log::Info("capture hold: reflection target {:#x} ({}x{}, format {}, {} mip(s)) cleared to black and its scene render skipped (planarReflections = 0)",
+            entry->target, desc.Width, desc.Height, static_cast<int>(desc.Format), mips);
     }
     float const black[4] = {0.0f, 0.0f, 0.0f, entry->alpha};
-    context->ClearRenderTargetView(slot.rtv.Get(), black);
+    for (auto const& rtv : slot.rtvs) {
+        context->ClearRenderTargetView(rtv.Get(), black);
+    }
     gBlankedRenderSkips.fetch_add(1, std::memory_order_relaxed);
     return true;
 }

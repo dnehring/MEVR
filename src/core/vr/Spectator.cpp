@@ -251,6 +251,69 @@ bool FitsEnvelope(XrQuaternionf const& delta, EyePlan const& plan) {
 
 } // namespace
 
+XrQuaternionf MidpointOrientation(XrQuaternionf const& a, XrQuaternionf const& b) {
+    XrQuaternionf const qa = Normalize(a);
+    XrQuaternionf qb = Normalize(b);
+    float const dot = qa.x * qb.x + qa.y * qb.y + qa.z * qb.z + qa.w * qb.w;
+    if (dot < 0.0f) {
+        qb = {-qb.x, -qb.y, -qb.z, -qb.w};
+    }
+    return Normalize({qa.x + qb.x, qa.y + qb.y, qa.z + qb.z, qa.w + qb.w});
+}
+
+XrFovf ProjectFovIntoFrame(XrFovf const& eyeFov, XrQuaternionf const& eyeToHead) {
+    if (!ValidFov(eyeFov)) {
+        return eyeFov;
+    }
+    XrQuaternionf const q = Normalize(eyeToHead);
+    if (std::abs(q.x) < 1e-6f && std::abs(q.y) < 1e-6f && std::abs(q.z) < 1e-6f) {
+        return eyeFov;
+    }
+    float const tL = std::tan(eyeFov.angleLeft);
+    float const tR = std::tan(eyeFov.angleRight);
+    float const tD = std::tan(eyeFov.angleDown);
+    float const tU = std::tan(eyeFov.angleUp);
+    float const tMX = 0.5f * (tL + tR);
+    float const tMY = 0.5f * (tD + tU);
+    auto project = [&](float tx, float ty, float& ax, float& ay) -> bool {
+        XrVector3f const r = Rotate(q, {tx, ty, -1.0f});
+        if (!(r.z < -1e-4f)) return false;
+        ax = std::atan(r.x / (-r.z));
+        ay = std::atan(r.y / (-r.z));
+        return std::isfinite(ax) && std::isfinite(ay);
+    };
+    // Inscribed bounds across each edge (corners + midpoint) so every projected pixel stays inside the eye's texture.
+    float const leftPts[3][2] = {{tL, tD}, {tL, tMY}, {tL, tU}};
+    float const rightPts[3][2] = {{tR, tD}, {tR, tMY}, {tR, tU}};
+    float const downPts[3][2] = {{tL, tD}, {tMX, tD}, {tR, tD}};
+    float const upPts[3][2] = {{tL, tU}, {tMX, tU}, {tR, tU}};
+    float outL = -1.5f, outR = 1.5f, outD = -1.5f, outU = 1.5f;
+    bool okL = false, okR = false, okD = false, okU = false;
+    for (int i = 0; i < 3; ++i) {
+        float ax = 0.0f, ay = 0.0f;
+        if (project(leftPts[i][0], leftPts[i][1], ax, ay)) {
+            outL = okL ? std::max(outL, ax) : ax;
+            okL = true;
+        }
+        if (project(rightPts[i][0], rightPts[i][1], ax, ay)) {
+            outR = okR ? std::min(outR, ax) : ax;
+            okR = true;
+        }
+        if (project(downPts[i][0], downPts[i][1], ax, ay)) {
+            outD = okD ? std::max(outD, ay) : ay;
+            okD = true;
+        }
+        if (project(upPts[i][0], upPts[i][1], ax, ay)) {
+            outU = okU ? std::min(outU, ay) : ay;
+            okU = true;
+        }
+    }
+    if (!okL || !okR || !okD || !okU || !(outL < outR - 0.05f) || !(outD < outU - 0.05f)) {
+        return eyeFov;
+    }
+    return {outL, outR, outU, outD};
+}
+
 float VerticalStretch(float ndcY, float verticalCurve) {
     float const k = verticalCurve > 0.0f && std::isfinite(verticalCurve) ? verticalCurve : 0.0f;
     return ndcY * (1.0f + k * ndcY * ndcY);

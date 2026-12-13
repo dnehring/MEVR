@@ -133,6 +133,11 @@ XrVector3f Log(XrQuaternionf const& q);
 XrQuaternionf Exp(XrVector3f const& rotationVector);
 // The angle between two orientations, radians.
 float AngleBetween(XrQuaternionf const& a, XrQuaternionf const& b);
+// Normalized shortest-arc midpoint between two orientations (for canted per-eye poses).
+XrQuaternionf MidpointOrientation(XrQuaternionf const& a, XrQuaternionf const& b);
+// Projects an eye's asymmetric FOV into a common head frame (eyeToHead = Conjugate(head) * eye), returning
+// the inscribed angular bounds in head tangent space (bit-identical to eyeFov when eyeToHead is identity).
+XrFovf ProjectFovIntoFrame(XrFovf const& eyeFov, XrQuaternionf const& eyeToHead);
 
 // ---- The eye-view streamer mirror (2026-12-12, research/49) ---------------------------------------------------------
 // Projection plan for mapping both rendered VR eyes into a 16:9 desktop frame:

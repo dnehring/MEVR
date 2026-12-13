@@ -1165,8 +1165,8 @@ void SpectatorEndFrame(XrFrameEndInfo const& info) {
     for (LayerShot const& l : layers) {
         if (l.projection) {
             projection.push_back({l.eye, l.layerIndex, l.swapchain, l.rect, l.arrayIndex, l.pose, l.fov, l.flags, NameFor(l.swapchain)});
-        } else if (l.located) {
-            quads.push_back({l.swapchain, l.rect, l.arrayIndex, l.poseInReference, l.size, l.flags, l.visibility, l.name});
+        } else {
+            quads.push_back({l.layerIndex, l.located, l.swapchain, l.rect, l.arrayIndex, l.poseInReference, l.size, l.flags, l.visibility, l.name});
         }
     }
     ID3D11Texture2D* const picture = spectator::OnEndFrame(projection, quads);

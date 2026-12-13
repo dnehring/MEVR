@@ -29,6 +29,7 @@
 #include "vr_menu.h"
 #include "xr_session.h"
 #include "MinHook.h"
+#include "core/vr/SceneCaptureScope.hpp"   // [MEVR] SceneDepthMatchesEye
 
 // Clean vtable-slot capture, authored from the proven research pattern (raw VirtualProtect
 // slot swap - no MinHook needed for FlatMono). Step 0b-1 only LOGS what it captures; the
@@ -4151,6 +4152,7 @@ std::atomic<unsigned> g_sfrComposThisPresent{0};
 // write can change the snapshot, so skipping clean ones is lossless by construction.
 std::atomic_bool g_sfrBbDirty{false};
 std::atomic_bool g_sfrPass0Captured{false};
+std::atomic_bool g_sfrOneDrawPass0Taken{false};         // [MEVR] NotifyOneDrawPass0Complete already captured eye 0 this present
 std::atomic<unsigned long long> g_renderedPairArm{0};   // [MEVR] true eye-0 FSceneRenderer arm, set on render thread
 std::atomic<unsigned> g_sfrCapLogs{0};
 // [CLEANVRCINE] cine pass-boundary mode (published per frame by xr_session = Stereo 2 active in a
@@ -4300,7 +4302,12 @@ void SfrOnSceneDepthClear() noexcept   // render thread, from ClearDepthStencilV
 
 void SfrOnPresent() noexcept           // render thread, from PresentHook (before the real present)
 {
-    if (!SfrCaptureArmed()) return;
+    if (!SfrCaptureArmed())
+    {
+        g_renderedPairArm.store(0ull, std::memory_order_release);
+        g_sfrOneDrawPass0Taken.store(false, std::memory_order_release);
+        return;
+    }
     const bool hadPass0 = g_sfrPass0Captured.load(std::memory_order_acquire);
     const bool dumpNow = hadPass0 && g_sfrDumpArmed.exchange(false, std::memory_order_acq_rel);
     if (dumpNow && g_gameSwapChain != nullptr)
@@ -4352,6 +4359,7 @@ void SfrOnPresent() noexcept           // render thread, from PresentHook (befor
     g_sfrCineBbBatches = 0;   // render-thread only, reset per present
     g_sfrCineInBbBatch = nullptr;
     g_sfrPass0Captured.store(false, std::memory_order_release);
+    g_sfrOneDrawPass0Taken.store(false, std::memory_order_release);
     g_renderedPairArm.store(0ull, std::memory_order_release);
     g_sfrComposThisPresent.store(0, std::memory_order_release);
     g_sfrCapturePresentsLeft.fetch_sub(1, std::memory_order_acq_rel);
@@ -4771,6 +4779,7 @@ void STDMETHODCALLTYPE ClearDepthStencilViewHook(ID3D11DeviceContext* ctx, ID3D1
     //     snapshots per present) with zero information loss (a clear with no backbuffer write in
     //     between cannot change what the snapshot would hold).
     if (dsv != nullptr && (flags & D3D11_CLEAR_DEPTH) != 0 && SfrCaptureArmed() &&
+        !g_sfrOneDrawPass0Taken.load(std::memory_order_acquire) &&
         g_sfrBbDirty.load(std::memory_order_relaxed))
     {
         ID3D11Resource* sfrRes = nullptr;
@@ -4785,8 +4794,8 @@ void STDMETHODCALLTYPE ClearDepthStencilViewHook(ID3D11DeviceContext* ctx, ID3D1
                 sfrTex->GetDesc(&sfrDesc);
                 const UINT eyeW = g_sceneRenderW.load(std::memory_order_acquire);
                 const UINT eyeH = g_sceneRenderH.load(std::memory_order_acquire);
-                bool match = sfrDesc.SampleDesc.Count == 1 && eyeW != 0 && eyeH != 0 &&
-                             sfrDesc.Width == eyeW && sfrDesc.Height == eyeH;
+                bool match = mevr::vr::scene_capture::SceneDepthMatchesEye(
+                    sfrDesc.Width, sfrDesc.Height, sfrDesc.SampleDesc.Count, eyeW, eyeH, false, 0.0f, 0.0f, 0.0f, 0.0f);
                 if (!match && sfrDesc.SampleDesc.Count == 1 && eyeW != 0 && eyeH != 0 &&
                     sfrDesc.Width >= eyeW && sfrDesc.Height >= eyeH && ctx != nullptr)
                 {
@@ -4795,7 +4804,13 @@ void STDMETHODCALLTYPE ClearDepthStencilViewHook(ID3D11DeviceContext* ctx, ID3D1
                     D3D11_VIEWPORT vp = {};
                     UINT nvp = 1;
                     ctx->RSGetViewports(&nvp, &vp);
-                    if (nvp >= 1 && static_cast<UINT>(vp.Width) == eyeW && static_cast<UINT>(vp.Height) == eyeH)
+                    ID3D11RenderTargetView* omRtv = nullptr;
+                    ctx->OMGetRenderTargets(1, &omRtv, nullptr);
+                    const bool hasColorRtv = (omRtv != nullptr);
+                    if (omRtv != nullptr) omRtv->Release();
+                    if (mevr::vr::scene_capture::SceneDepthMatchesEye(
+                            sfrDesc.Width, sfrDesc.Height, sfrDesc.SampleDesc.Count, eyeW, eyeH,
+                            nvp >= 1, vp.TopLeftX, vp.TopLeftY, vp.Width, vp.Height, hasColorRtv))
                     {
                         match = true;
                         static std::atomic<UINT> s_oversizedW{0}, s_oversizedH{0};
@@ -5499,6 +5514,7 @@ void SfrNoteQuadDraw(ID3D11DeviceContext* context, UINT primIndexOrVertexCount) 
         // as the fallback for presents whose composites are invisible to this hook (deferred-recorded);
         // the g_gameContext check makes this a no-op there, so it can never make things worse.
         if (context == g_gameContext &&
+            !g_sfrOneDrawPass0Taken.load(std::memory_order_acquire) &&
             g_sfrCineBoundary.load(std::memory_order_relaxed) &&
             g_sfrComposThisPresent.load(std::memory_order_acquire) == 1)
         {
@@ -5565,7 +5581,8 @@ void SfrCineNoteDraw(ID3D11DeviceContext* context) noexcept
     {
         g_sfrCineInBbBatch = context;
         const unsigned batch = ++g_sfrCineBbBatches;
-        if (batch == 2 && !g_sfrPass0Captured.load(std::memory_order_acquire))
+        if (batch == 2 && !g_sfrPass0Captured.load(std::memory_order_acquire) &&
+            !g_sfrOneDrawPass0Taken.load(std::memory_order_acquire))
         {
             SfrOnSceneDepthClear();               // capture pass 0 NOW (backbuffer = pass 0 final)
         }
@@ -7870,16 +7887,15 @@ void NotifySfrReplayEnqueued() noexcept
 void NotifyOneDrawPass0Complete() noexcept
 {
     // Render thread: one-Draw pass 0 just finished onto the backbuffer and pass 1 is about to replay.
-    // Always capture pass 0 here whenever the backbuffer was dirtied (or not yet captured), overwriting
-    // any stale pre-pass-0 depth-clear snapshot of the previous frame (essential when the tail has zero
-    // depth clears, e.g. WorldUi shop in mode 7) and clearing g_sfrBbDirty so pass 1's foreground clear
-    // doesn't perform a redundant backbuffer copy.
+    // Unconditionally capture pass 0 at this exact eye boundary (overwriting any stale pre-pass-0 clear of
+    // frame N-1 even if SfrNoteBackbufferDraw missed dirtying g_sfrBbDirty), clear g_sfrBbDirty, and latch
+    // g_sfrOneDrawPass0Taken so pass 1's depth clears and composite draws never overwrite or duplicate pass 0.
     if (!SfrCaptureArmed())
-        return;
-    if (!g_sfrBbDirty.load(std::memory_order_acquire) && g_sfrPass0Captured.load(std::memory_order_acquire))
         return;
     g_sfrBbDirty.store(false, std::memory_order_relaxed);
     SfrOnSceneDepthClear();
+    if (g_sfrPass0Captured.load(std::memory_order_acquire))
+        g_sfrOneDrawPass0Taken.store(true, std::memory_order_release);
 }
 
 void SetRenderedPairArm(unsigned long long arm) noexcept

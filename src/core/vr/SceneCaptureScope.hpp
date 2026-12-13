@@ -51,17 +51,25 @@ struct BlankedTarget {
     float alpha = 1.0f;          // kept from TextureRenderTarget2D.ClearColor[3]
 };
 
+constexpr bool IsPowerOfTwo(std::uint32_t v) {
+    return v != 0 && (v & (v - 1)) == 0;
+}
+
 // Whether a depth texture clear belongs to the eye's scene pass. Exact match always qualifies. When a wider SceneCapture2D
 // (e.g. a 2118x1192 spectator camera with a 1792x1920 eye backbuffer) widens UE3's shared FSceneRenderTargets buffer to
-// max(eyeW, captureW) x max(eyeH, captureH), the eye still renders with a viewport matching eyeW x eyeH; checking that
-// viewport accepts the pooled eye depth clear while still rejecting shadow maps and the SceneCapture2D's own clears.
+// max(eyeW, captureW) x max(eyeH, captureH), the eye still renders with a viewport matching eyeW x eyeH at origin (0,0);
+// checking that viewport accepts the pooled eye depth clear while rejecting square power-of-two shadow maps (e.g. 2048x2048)
+// cleared while a prior eye viewport is still bound, and rejecting the SceneCapture2D's own clears.
 constexpr bool SceneDepthMatchesEye(std::uint32_t texW, std::uint32_t texH, std::uint32_t samples,
-    std::uint32_t eyeW, std::uint32_t eyeH, bool haveViewport, std::uint32_t vpW, std::uint32_t vpH,
-    bool requireSingleSample = true) {
+    std::uint32_t eyeW, std::uint32_t eyeH, bool haveViewport, float vpX, float vpY, float vpW, float vpH,
+    bool hasColorRtv = true, bool requireSingleSample = true) {
     if (eyeW == 0 || eyeH == 0) return false;
     if (requireSingleSample && samples != 1) return false;
     if (texW == eyeW && texH == eyeH) return true;
-    return texW >= eyeW && texH >= eyeH && haveViewport && vpW == eyeW && vpH == eyeH;
+    if (texW < eyeW || texH < eyeH || !haveViewport) return false;
+    if (texW == texH && IsPowerOfTwo(texW) && (eyeW != eyeH || !hasColorRtv)) return false;
+    return vpX == 0.0f && vpY == 0.0f &&
+           vpW == static_cast<float>(eyeW) && vpH == static_cast<float>(eyeH);
 }
 
 // One pass-0 FSceneView camera built on the game thread, paired with the exact pose arm it latched.
@@ -76,12 +84,31 @@ struct DrawnCameraRecord {
     float pos[3]{};         // -PreViewTranslation (UU)
 };
 
+inline bool DrawnCameraFinite(float const rot[9], float const pos[3]) {
+    if (rot == nullptr || pos == nullptr) {
+        return false;
+    }
+    for (int i = 0; i < 9; ++i) {
+        if (!std::isfinite(rot[i])) return false;
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (!std::isfinite(pos[i])) return false;
+    }
+    return true;
+}
+
 inline std::uint64_t MatchDrawnCameraArm(DrawnCameraRecord const* records, std::size_t count, float const rot[9],
     float const pos[3], std::uint64_t lastConsumedSeq, std::uint64_t* matchedSeqOut = nullptr) {
-    if (records == nullptr || count == 0 || rot == nullptr || pos == nullptr) {
+    if (matchedSeqOut != nullptr) {
+        *matchedSeqOut = 0;
+    }
+    if (records == nullptr || count == 0 || !DrawnCameraFinite(rot, pos)) {
         return 0;
     }
-    auto errorsOf = [&](DrawnCameraRecord const& r, float& rotErr, float& posErr) {
+    auto errorsOf = [&](DrawnCameraRecord const& r, float& rotErr, float& posErr) -> bool {
+        if (!DrawnCameraFinite(r.rot, r.pos)) {
+            return false;
+        }
         rotErr = 0.0f;
         for (int i = 0; i < 9; ++i) {
             float const d = std::fabs(r.rot[i] - rot[i]);
@@ -92,77 +119,95 @@ inline std::uint64_t MatchDrawnCameraArm(DrawnCameraRecord const* records, std::
             float const d = std::fabs(r.pos[i] - pos[i]);
             if (d > posErr) posErr = d;
         }
+        return true;
     };
-    // Pass 1: exact unconsumed match (bit-identical or within tiny float noise). On a still head where multiple
-    // unconsumed frames share the same camera, prefer the oldest seq > lastConsumedSeq to preserve strict FIFO order.
+
+    // Bound still-head FIFO ties to UE3's pipeline window (newestSeq - 3) so orphaned unrendered CalcSceneView
+    // entries from boot/loads cannot pin still-head matching arbitrarily far behind.
+    std::uint64_t newestSeq = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (records[i].seq > newestSeq && records[i].arm != 0) {
+            newestSeq = records[i].seq;
+        }
+    }
+    constexpr std::uint64_t kMaxStillFifoLag = 3;
+    std::uint64_t const minUnconsumedSeq =
+        (newestSeq > kMaxStillFifoLag && (newestSeq - kMaxStillFifoLag) > lastConsumedSeq)
+            ? (newestSeq - kMaxStillFifoLag)
+            : (lastConsumedSeq + 1);
+
+    // Pass 1: exact unconsumed match (FSceneRenderer copies FSceneView byte-for-byte).
+    // Two-pass min-score then oldest-seq tie-break so selection is completely independent of ring slot order.
     constexpr float kExactRot = 1e-4f;
     constexpr float kExactPos = 0.05f;
     bool haveExact = false;
-    std::size_t exactIdx = 0;
-    float exactRot = 0.0f;
-    float exactPos = 0.0f;
+    float bestScore = 0.0f;
     for (std::size_t i = 0; i < count; ++i) {
         DrawnCameraRecord const& r = records[i];
-        if (r.seq <= lastConsumedSeq || r.arm == 0) continue;
+        if (r.seq < minUnconsumedSeq || r.arm == 0) continue;
         float rErr = 0.0f, pErr = 0.0f;
-        errorsOf(r, rErr, pErr);
-        if (rErr > kExactRot || pErr > kExactPos) continue;
-        if (!haveExact) {
+        if (!errorsOf(r, rErr, pErr) || rErr > kExactRot || pErr > kExactPos) continue;
+        float const score = rErr * 100.0f + pErr;
+        if (!haveExact || score < bestScore) {
             haveExact = true;
-            exactIdx = i;
-            exactRot = rErr;
-            exactPos = pErr;
-            continue;
-        }
-        // Treat entries that are both near-identical to the query as a tie and break ties by oldest seq (FIFO).
-        bool const tied = std::fabs(rErr - exactRot) <= 1e-6f && std::fabs(pErr - exactPos) <= 1e-3f;
-        if (tied ? (r.seq < records[exactIdx].seq)
-                 : (rErr * 100.0f + pErr < exactRot * 100.0f + exactPos)) {
-            exactIdx = i;
-            exactRot = rErr;
-            exactPos = pErr;
+            bestScore = score;
         }
     }
     if (haveExact) {
-        if (matchedSeqOut != nullptr) *matchedSeqOut = records[exactIdx].seq;
-        return records[exactIdx].arm;
+        constexpr float kTieEps = 1e-3f;
+        std::size_t bestIdx = 0;
+        bool picked = false;
+        for (std::size_t i = 0; i < count; ++i) {
+            DrawnCameraRecord const& r = records[i];
+            if (r.seq < minUnconsumedSeq || r.arm == 0) continue;
+            float rErr = 0.0f, pErr = 0.0f;
+            if (!errorsOf(r, rErr, pErr) || rErr > kExactRot || pErr > kExactPos) continue;
+            float const score = rErr * 100.0f + pErr;
+            if (score <= bestScore + kTieEps && (!picked || r.seq < records[bestIdx].seq)) {
+                picked = true;
+                bestIdx = i;
+            }
+        }
+        if (picked) {
+            if (matchedSeqOut != nullptr) *matchedSeqOut = records[bestIdx].seq;
+            return records[bestIdx].arm;
+        }
     }
-    // Pass 2: loose fallback across all valid records (tolerates minor drift or a re-rendered frame), preferring
-    // unconsumed records when scores are close.
-    constexpr float kLooseRot = 5e-3f;
-    constexpr float kLoosePos = 2.0f;
-    bool haveLoose = false;
-    std::size_t looseIdx = 0;
-    float looseScore = 0.0f;
+
+    // Pass 2: exact match across already-consumed records (e.g. a re-rendered frame), preferring the newest seq
+    // and leaving matchedSeqOut = 0 so lastConsumedSeq is never moved backward or prematurely advanced onto a
+    // future unconsumed frame during slow head turns.
+    bool haveConsumed = false;
+    float bestConsumedScore = 0.0f;
     for (std::size_t i = 0; i < count; ++i) {
         DrawnCameraRecord const& r = records[i];
-        if (r.seq == 0 || r.arm == 0) continue;
+        if (r.seq == 0 || r.seq > lastConsumedSeq || r.arm == 0) continue;
         float rErr = 0.0f, pErr = 0.0f;
-        errorsOf(r, rErr, pErr);
-        if (rErr > kLooseRot || pErr > kLoosePos) continue;
-        float const score = rErr * 100.0f + pErr * 0.01f;
-        if (!haveLoose) {
-            haveLoose = true;
-            looseIdx = i;
-            looseScore = score;
-            continue;
-        }
-        bool const curUnconsumed = r.seq > lastConsumedSeq;
-        bool const bestUnconsumed = records[looseIdx].seq > lastConsumedSeq;
-        if (std::fabs(score - looseScore) <= 1e-4f) {
-            if (curUnconsumed != bestUnconsumed ? curUnconsumed
-                : (curUnconsumed ? r.seq < records[looseIdx].seq : r.seq > records[looseIdx].seq)) {
-                looseIdx = i;
-                looseScore = score;
-            }
-        } else if (score < looseScore) {
-            looseIdx = i;
-            looseScore = score;
+        if (!errorsOf(r, rErr, pErr) || rErr > kExactRot || pErr > kExactPos) continue;
+        float const score = rErr * 100.0f + pErr;
+        if (!haveConsumed || score < bestConsumedScore) {
+            haveConsumed = true;
+            bestConsumedScore = score;
         }
     }
-    if (haveLoose) {
-        if (matchedSeqOut != nullptr) *matchedSeqOut = records[looseIdx].seq;
-        return records[looseIdx].arm;
+    if (haveConsumed) {
+        constexpr float kTieEps = 1e-3f;
+        std::size_t consumedIdx = 0;
+        bool picked = false;
+        for (std::size_t i = 0; i < count; ++i) {
+            DrawnCameraRecord const& r = records[i];
+            if (r.seq == 0 || r.seq > lastConsumedSeq || r.arm == 0) continue;
+            float rErr = 0.0f, pErr = 0.0f;
+            if (!errorsOf(r, rErr, pErr) || rErr > kExactRot || pErr > kExactPos) continue;
+            float const score = rErr * 100.0f + pErr;
+            if (score <= bestConsumedScore + kTieEps && (!picked || r.seq > records[consumedIdx].seq)) {
+                picked = true;
+                consumedIdx = i;
+            }
+        }
+        if (picked) {
+            return records[consumedIdx].arm;
+        }
     }
     return 0;
 }

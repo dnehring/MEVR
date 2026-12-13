@@ -1968,7 +1968,7 @@ bool ReadDrawnCameraSEH(void* fsv, float rot[9], float pos[3]) noexcept
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < 3; ++j) rot[3 * i + j] = VM[4 * j + i];
         pos[0] = -pvt[0]; pos[1] = -pvt[1]; pos[2] = -pvt[2];
-        return true;
+        return mevr::vr::scene_capture::DrawnCameraFinite(rot, pos);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {

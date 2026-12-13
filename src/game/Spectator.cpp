@@ -926,9 +926,24 @@ std::string Command(std::string const& rest) {
     std::string verb;
     words >> verb;
     sp::Settings const settings = hand_calibration::GetSpectator();
-    auto const where = [] {
-        return std::format("at {:.0f} {:.0f} {:.0f}, yaw {:.1f} pitch {:.1f} degrees", gLastLocation.x, gLastLocation.y, gLastLocation.z,
-            gLastRotation.yaw / kUnitsPerDegree, gLastRotation.pitch / kUnitsPerDegree);
+    auto const currentPose = [] {
+        ue3::Vector loc = gLastLocation;
+        ue3::Rotator rot = gLastRotation;
+        if (gLast.state == sp::kEyeMirror) {
+            ue3::Object* const controller = player::Controller();
+            ue3::Object* const cam = controller != nullptr ? player::Camera(controller) : nullptr;
+            if (auto const pov = cam != nullptr ? player::CameraPov(cam) : std::nullopt;
+                pov && pov->location != nullptr && pov->rotation != nullptr) {
+                loc = *pov->location;
+                rot = *pov->rotation;
+            }
+        }
+        return std::pair{loc, rot};
+    };
+    auto const where = [&] {
+        auto const [loc, rot] = currentPose();
+        return std::format("at {:.0f} {:.0f} {:.0f}, yaw {:.1f} pitch {:.1f} degrees", loc.x, loc.y, loc.z,
+            rot.yaw / kUnitsPerDegree, rot.pitch / kUnitsPerDegree);
     };
     if (verb.empty() || verb == "status") {
         return std::format("spectator: {}; {} ({}); last pose {}", gStatus, EffectiveEnabled(settings) ? "on" : "off",
@@ -993,8 +1008,9 @@ std::string Command(std::string const& rest) {
         float x = 0.0f, y = 0.0f, z = 0.0f, yaw = 0.0f, pitch = 0.0f;
         if (!(words >> x)) {
             // No numbers: stay where the camera is now.
-            gAtLocation = gLastLocation;
-            gAtRotation = {gLastRotation.pitch, gLastRotation.yaw, 0};
+            auto const [loc, rot] = currentPose();
+            gAtLocation = loc;
+            gAtRotation = {rot.pitch, rot.yaw, 0};
         } else if (words >> y >> z >> yaw >> pitch) {
             gAtLocation = {x, y, z};
             gAtRotation = {static_cast<std::int32_t>(std::lround(pitch * kUnitsPerDegree)), static_cast<std::int32_t>(std::lround(yaw * kUnitsPerDegree)), 0};

@@ -9007,6 +9007,23 @@ void TestSpectator() {
         // kStabOff returns the exact raw head orientation with identity delta.
         sp::StabilizedView const raw = sp::StepEyeStabilizer(stab, tilted, 1.0f / 90.0f, sp::kStabOff, full);
         CHECK(sp::AngleBetween(raw.orientation, tilted) * kDeg < 1e-3 && raw.clampedFraction == 1.0f);
+        // Canted per-eye poses (e.g. Quest Pro +-10 deg yaw cant): midpoint is centered and projecting each eye's
+        // canted FOV into the midpoint head frame produces a symmetric [-53, +53] binocular envelope (no right smear).
+        XrQuaternionf const leftCant = sp::Exp({0.0f, 10.0f * d, 0.0f});
+        XrQuaternionf const rightCant = sp::Exp({0.0f, -10.0f * d, 0.0f});
+        XrQuaternionf const mid = sp::MidpointOrientation(leftCant, rightCant);
+        CHECK(sp::AngleBetween(mid, {0.0f, 0.0f, 0.0f, 1.0f}) * kDeg < 1e-3);
+        XrFovf const qpL{-43.0f * d, 53.0f * d, 48.0f * d, -48.0f * d};
+        XrFovf const qpR{-53.0f * d, 43.0f * d, 48.0f * d, -48.0f * d};
+        XrFovf const projL = sp::ProjectFovIntoFrame(qpL, sp::Multiply(sp::Conjugate(mid), leftCant));
+        XrFovf const projR = sp::ProjectFovIntoFrame(qpR, sp::Multiply(sp::Conjugate(mid), rightCant));
+        CHECK(NearD(projL.angleLeft / d, -53.0, 2.5) && NearD(projR.angleRight / d, 53.0, 2.5));
+        sp::EyePlan const qpPlan = sp::PlanEyeView(projL, projR, 1920, 1080, sp::kViewFull, sp::kStabGentle);
+        CHECK(qpPlan.valid && NearD(-qpPlan.envTanL, qpPlan.envTanR, 0.05));
+        // Identity eyeToHead returns bit-identical FOV.
+        XrFovf const ident = sp::ProjectFovIntoFrame(q3R, {0.0f, 0.0f, 0.0f, 1.0f});
+        CHECK(ident.angleLeft == q3R.angleLeft && ident.angleRight == q3R.angleRight &&
+              ident.angleUp == q3R.angleUp && ident.angleDown == q3R.angleDown);
     }
 }
 
@@ -9028,15 +9045,19 @@ void TestSceneCaptureScope() {
     CHECK(sc::EyeDrawsIssued(100, 0xFFFFFF00u, 0) == 356);
     CHECK(sc::EyeDrawsIssued(100, 50, 60) == 0);
     // Pooled scene depth clear matching: exact size always passes; oversized pooled target (e.g. 2118x1920 widened by a
-    // 2118x1192 SceneCapture2D when the eye backbuffer is 1792x1920) passes only when the active viewport matches the eye.
-    CHECK(sc::SceneDepthMatchesEye(1792, 1920, 1, 1792, 1920, false, 0, 0));
-    CHECK(sc::SceneDepthMatchesEye(2118, 1920, 1, 1792, 1920, true, 1792, 1920));
-    CHECK(!sc::SceneDepthMatchesEye(2118, 1920, 1, 1792, 1920, true, 2118, 1192));  // SceneCapture2D's own viewport
-    CHECK(!sc::SceneDepthMatchesEye(2048, 2048, 1, 1792, 1920, true, 2048, 2048));  // shadow map
-    CHECK(!sc::SceneDepthMatchesEye(2118, 1920, 1, 1792, 1920, false, 0, 0));       // no viewport
-    CHECK(!sc::SceneDepthMatchesEye(2118, 1920, 4, 1792, 1920, true, 1792, 1920));  // MSAA rejected when single-sample required
-    CHECK(sc::SceneDepthMatchesEye(2118, 1920, 4, 1792, 1920, true, 1792, 1920, false));  // LE3 MSAA-allowed variant
-    CHECK(!sc::SceneDepthMatchesEye(1792, 1920, 1, 0, 1920, true, 1792, 1920));
+    // 2118x1192 SceneCapture2D, or 1920x1920 from a 1080p capture, when the eye backbuffer is 1792x1920) passes only when
+    // the active viewport matches the eye at origin (0,0) and rejects square power-of-two shadow maps (e.g. 2048x2048).
+    CHECK(sc::SceneDepthMatchesEye(1792, 1920, 1, 1792, 1920, false, 0.0f, 0.0f, 0.0f, 0.0f));
+    CHECK(sc::SceneDepthMatchesEye(2118, 1920, 1, 1792, 1920, true, 0.0f, 0.0f, 1792.0f, 1920.0f));
+    CHECK(sc::SceneDepthMatchesEye(1920, 1920, 1, 1792, 1920, true, 0.0f, 0.0f, 1792.0f, 1920.0f));  // 1080p widened pool (non-PoT)
+    CHECK(!sc::SceneDepthMatchesEye(2118, 1920, 1, 1792, 1920, true, 0.0f, 0.0f, 2118.0f, 1192.0f)); // SceneCapture2D viewport
+    CHECK(!sc::SceneDepthMatchesEye(2048, 2048, 1, 1792, 1920, true, 0.0f, 0.0f, 1792.0f, 1920.0f)); // square PoT shadow map w/ stale eye vp
+    CHECK(!sc::SceneDepthMatchesEye(4096, 4096, 1, 2048, 2048, true, 0.0f, 0.0f, 2048.0f, 2048.0f, false)); // square eye + depth-only PoT shadow
+    CHECK(!sc::SceneDepthMatchesEye(2118, 1920, 1, 1792, 1920, true, 100.0f, 0.0f, 1792.0f, 1920.0f)); // non-zero viewport origin
+    CHECK(!sc::SceneDepthMatchesEye(2118, 1920, 1, 1792, 1920, true, 0.0f, 0.0f, 1792.5f, 1920.0f));   // fractional viewport width
+    CHECK(!sc::SceneDepthMatchesEye(2118, 1920, 1, 1792, 1920, false, 0.0f, 0.0f, 0.0f, 0.0f));        // no viewport
+    CHECK(!sc::SceneDepthMatchesEye(2118, 1920, 4, 1792, 1920, true, 0.0f, 0.0f, 1792.0f, 1920.0f));   // MSAA rejected
+    CHECK(!sc::SceneDepthMatchesEye(1792, 1920, 1, 0, 1920, true, 0.0f, 0.0f, 1792.0f, 1920.0f));
     // Drawn-camera arm resolution: when the game thread has already advanced to frame N+1 before frame N renders,
     // matching the render thread's ViewMatrix + PreViewTranslation resolves frame N's exact arm (never N+1).
     {
@@ -9068,6 +9089,26 @@ void TestSceneCaptureScope() {
         CHECK(matched == 12);
         CHECK(sc::MatchDrawnCameraArm(ring, 4, ring[3].rot, ring[3].pos, 12, &matched) == 503);
         CHECK(matched == 13);
+        // Re-rendered already-consumed camera -> returns arm 503 with matched == 0 (never moves lastConsumedSeq).
+        CHECK(sc::MatchDrawnCameraArm(ring, 4, ring[3].rot, ring[3].pos, 13, &matched) == 503);
+        CHECK(matched == 0);
+        // Slow head turn (~0.25 deg) whose own frame is missing must NOT match and consume future frame N+1.
+        auto const slowTurn = makeRec(14, 504, 0.05f - 0.0043f, 10.0f);
+        CHECK(sc::MatchDrawnCameraArm(ring, 4, slowTurn.rot, slowTurn.pos, 10, &matched) == 0);
+        CHECK(matched == 0);
+        // NaN record in ring cannot win Pass 1, and NaN query returns 0.
+        sc::DrawnCameraRecord nanRing[2] = {makeRec(20, 600, 0.0f, 10.0f), makeRec(21, 601, 0.0f, 10.0f)};
+        nanRing[0].rot[4] = std::numeric_limits<float>::quiet_NaN();
+        CHECK(sc::MatchDrawnCameraArm(nanRing, 2, nanRing[1].rot, nanRing[1].pos, 19, &matched) == 601);
+        CHECK(matched == 21);
+        CHECK(sc::MatchDrawnCameraArm(nanRing, 2, nanRing[0].rot, nanRing[0].pos, 19, &matched) == 0);
+        // Still-head FIFO lag cap: orphaned unrendered seqs (1..10) cannot pin matching 10 frames behind newestSeq (14).
+        sc::DrawnCameraRecord const lagRing[6] = {
+            makeRec(1, 701, 0.0f, 10.0f), makeRec(2, 702, 0.0f, 10.0f), makeRec(11, 711, 0.0f, 10.0f),
+            makeRec(12, 712, 0.0f, 10.0f), makeRec(13, 713, 0.0f, 10.0f), makeRec(14, 714, 0.0f, 10.0f),
+        };
+        CHECK(sc::MatchDrawnCameraArm(lagRing, 6, lagRing[0].rot, lagRing[0].pos, 0, &matched) == 711);
+        CHECK(matched == 11);
         // Unrelated camera (e.g. reflection or cut not in ring) -> 0.
         auto const other = makeRec(99, 999, 1.2f, -500.0f);
         CHECK(sc::MatchDrawnCameraArm(ring, 4, other.rot, other.pos, 13, &matched) == 0);

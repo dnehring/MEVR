@@ -42,6 +42,8 @@ struct ProjectionView {
 
 // One quad layer of the frame, located in the eyes' space (Halcyon's app space; plugin/TestLoop locates them).
 struct Layer {
+    std::uint32_t layerIndex = 0;  // xrEndFrame submission order
+    bool located = true;           // false when xrLocateSpace failed (e.g. head-locked menu with untracked HMD)
     XrSwapchain swapchain = XR_NULL_HANDLE;
     XrRect2Di rect{};
     std::uint32_t arrayIndex = 0;

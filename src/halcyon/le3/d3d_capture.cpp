@@ -12,6 +12,7 @@
 #include "logger.h"
 #include "me2_menu.h"
 #include "me2_xr.h"
+#include "core/vr/SceneCaptureScope.hpp"   // [MEVR] SceneDepthMatchesEye
 
 #include <d3d11.h>
 #include <dxgi.h>
@@ -2777,14 +2778,19 @@ void SfrMaybeCapturePass0AtClear(ID3D11DeviceContext* ctx, ID3D11DepthStencilVie
                                  " (height differs; capture would otherwise be lost = flat)");
             }
         }
-        if (!sceneSized && rw != 0 && rh != 0 && dd.Width >= rw && dd.Height >= rh)
+        if (!sceneSized && rw != 0 && rh != 0 && dd.SampleDesc.Count == 1 && dd.Width >= rw && dd.Height >= rh)
         {
             // [MEVR] A wider SceneCapture2D (e.g. Follow Shepard spectator 2118x1192 with 1792x1920 eyes)
             // widens UE3's shared FSceneRenderTargets depth buffer; accept it when the active viewport matches the eye.
             D3D11_VIEWPORT vp = {};
             UINT nvp = 1;
             ctx->RSGetViewports(&nvp, &vp);
-            if (nvp >= 1 && static_cast<UINT>(vp.Width) == rw && static_cast<UINT>(vp.Height) == rh)
+            ID3D11RenderTargetView* omRtv = nullptr;
+            ctx->OMGetRenderTargets(1, &omRtv, nullptr);
+            const bool hasColorRtv = (omRtv != nullptr);
+            if (omRtv != nullptr) omRtv->Release();
+            if (mevr::vr::scene_capture::SceneDepthMatchesEye(dd.Width, dd.Height, dd.SampleDesc.Count, rw, rh,
+                    nvp >= 1, vp.TopLeftX, vp.TopLeftY, vp.Width, vp.Height, hasColorRtv))
             {
                 sceneSized = true;
                 static UINT s_ovW = 0, s_ovH = 0;
