@@ -3,16 +3,21 @@
 # 2026-12-16: ME3's pause stops the game posing him, so the hand stood still and nothing could be touched). With a stretch open
 # (prep.ps1, launch.ps1, load.ps1) and Shepard on foot: opens the Mission Computer (`mevr omni computer`), holds the replayed
 # right hand at two places 0.2 m apart, and compares Shepard's drawn fingertip in the two snapshots, once with our posing off
-# (`mevr pose paused off`: ME3's broken run) and once on. Then, with it on, a fingertip press on the menu's Journal button,
-# aimed by the drawn fingertip (make-rail-press-recording.py --probe, --body): the Journal must open. ME2 poses him itself: its
+# (`mevr pose paused off`: ME3's broken run) and once on. Then, with it on, fingertip presses on the menu's Options and Journal,
+# aimed by the drawn fingertip (make-rail-press-recording.py --probe, --body): each must open its page. ME2 poses him itself: its
 # hand must move in both modes and ours must pose nothing. Results in the stretch's session folder, paused-hands-<time>\.
 #
-#   tools\le2-halcyon-run\paused-hands.ps1 -Holder <you> [-Game LE3] [-Modes off,on] [-NoPress] [-Press 0.395:0.43]
+#   tools\le2-halcyon-run\paused-hands.ps1 -Holder <you> [-Game LE3] [-Modes off,on] [-NoPress] [-AimOnly] [-Press Options=0.62:0.5,Journal=0.46:0.445]
+# -Press: name=u:v,... of the menu's screen. At 0.70 m wide it never hangs nearer the eyes than 0.61 m, on every game
+# (world_ui::WristPlace; leaning in takes it along), near the end of Shepard's drawn arm, so the hand is held in line with
+# the forearm (--held 35): with the wrist bent down the finger ends a few cm short, on ME2 and ME3 alike. -AimOnly measures
+# the reach and presses nothing.
 param(
     [Parameter(Mandatory)][string]$Holder,
     [ValidateSet('LE2', 'LE3')][string]$Game = 'LE3',
     [string]$Modes = 'off,on',
-    [string]$Press = '0.395:0.43',
+    [string]$Press = 'Options=0.62:0.5,Journal=0.46:0.445',
+    [switch]$AimOnly,
     [switch]$NoPress
 )
 $ErrorActionPreference = 'Stop'
@@ -70,6 +75,53 @@ function Verdict([string]$what, [bool]$ok, [string]$detail) {
 }
 function Posed { if ((Ask 'mevr pose paused') -match '(\d+) ticks posed') { return [int]$Matches[1] } else { return -1 } }
 
+# The screen's quad in a snapshot, as make-rail-press-recording.py takes it.
+function ScreenAt($snap) {
+    $quad = @($snap.Json.layers | Where-Object { $_.name -eq 'hud' })[0]
+    if (-not $quad) { throw 'no screen layer in the snapshot' }
+    return @($quad.pose.position | ForEach-Object { Num $_ }) + @((@($quad.pose.orientation | ForEach-Object { Num $_ }) -join ',')) +
+        @($quad.size | ForEach-Object { Num $_ })
+}
+# A press on (u:v) of the menu by Shepard's drawn fingertip. It is held 2 cm in front of the point first, the aim corrected by
+# where the last snapshot drew it until it is within 8 mm (the hand's offset from the controller changes across the reach); a
+# miss that stays is the drawn arm's reach, and the verdict says how far.
+function TryPress([string]$name, [string]$uv, $snap, [string]$opens) {
+    $recorder = Join-Path $W 'tools\make-rail-press-recording.py'
+    $miss = 1.0
+    $was = 2.0
+    for ($pass = 0; $pass -lt 5; $pass++) {
+        $file = Join-Path $out "probe-$name-$pass.mevrrec"
+        $at = ScreenAt $snap
+        $more = if ($pass) { @('--body', $snap.Path, '--depth', '0.02') } else { @() }
+        $said = & python $recorder $file 30 none @at --probe $uv --held 35 @more
+        if ($LASTEXITCODE) { throw 'the probe recording failed' }
+        $line = @($said | Where-Object { $_ -match '^tip meant at ' })[0]
+        $meant = @(($line -replace '^tip meant at ', '') -split ' ' | ForEach-Object { [double]$_ })
+        Replay @('-Path', $file, '-Loop'); Start-Sleep -Seconds 6
+        $snap = Snap "ph-probe-$name-$pass"
+        $miss = Apart $snap.Json.omniRail.target.tip $meant
+        Write-Output "$name probe ${pass}: the drawn fingertip is $(Num ($miss * 100)) cm from where it was meant"
+        if ($pass -and ($miss -lt 0.008 -or [math]::Abs($was - $miss) -lt 0.002)) { break }
+        $was = $miss
+    }
+    if ($AimOnly) {
+        Verdict "$name is within the drawn arm's reach" ($miss -lt 0.008) "$(Num ($miss * 100)) cm from 2 cm in front of it"
+        return
+    }
+    $file = Join-Path $out "press-$name.mevrrec"
+    $at = ScreenAt $snap
+    $said = & python $recorder $file 14 "6:${uv},10:${uv}" @at --held 35 --body $snap.Path
+    if ($LASTEXITCODE) { throw 'the press recording failed' }
+    Add-Content -LiteralPath (Join-Path $out 'console.txt') -Value $said
+    $mark = (ReadLog).Count
+    Replay @('-Path', $file)
+    $opened = WaitLog $mark $opens 15
+    $touched = @(ReadLog | Select-Object -Skip $mark | Where-Object { $_ -match 'fingertip pressed at' })
+    $text = "aimed to $(Num ($miss * 100)) cm; " + $(if ($touched.Count) { $touched[0].Trim() } else { 'the fingertip never reached the surface' })
+    Verdict "a fingertip press opens the $name" ($null -ne $opened) ("$text; " + $(if ($opened) { $opened.Trim() } else { 'nothing opened' }))
+    $null = Snap "ph-pressed-$name"
+}
+
 # The right hand beside the raised left wrist, near and 0.2 m farther off.
 $near = Join-Path $out 'near.mevrrec'
 $far = Join-Path $out 'far.mevrrec'
@@ -113,25 +165,23 @@ try {
         elseif ($Game -eq 'LE3') { Verdict 'on: the hand follows' ($tip -gt 0.5 * $hand -and $ours -gt 100) $text }
         else { Verdict "${mode}: ME2 poses him itself" ($tip -gt 0.5 * $hand -and $ours -eq 0) $text }
         if ($mode -eq 'on' -and -not $NoPress) {
-            $quad = @($b.Json.layers | Where-Object { $_.name -eq 'hud' })[0]
-            if (-not $quad) { throw 'no screen layer in the snapshot' }
-            $at = @($quad.pose.position | ForEach-Object { Num $_ }) + @((@($quad.pose.orientation | ForEach-Object { Num $_ }) -join ',')) + @($quad.size | ForEach-Object { Num $_ })
-            $probe = Join-Path $out 'probe.mevrrec'
-            $null = & python (Join-Path $W 'tools\make-rail-press-recording.py') $probe 30 none @at --probe $Press
-            if ($LASTEXITCODE) { throw 'the probe recording failed' }
-            Replay @('-Path', $probe, '-Loop'); Start-Sleep -Seconds 6
-            $p = Snap 'ph-probe'
-            $quad = @($p.Json.layers | Where-Object { $_.name -eq 'hud' })[0]
-            $at = @($quad.pose.position | ForEach-Object { Num $_ }) + @((@($quad.pose.orientation | ForEach-Object { Num $_ }) -join ',')) + @($quad.size | ForEach-Object { Num $_ })
-            $pressing = Join-Path $out 'press.mevrrec'
-            $said = & python (Join-Path $W 'tools\make-rail-press-recording.py') $pressing 14 "6:$Press,10:$Press" @at --body $p.Path
-            if ($LASTEXITCODE) { throw 'the press recording failed' }
-            Add-Content -LiteralPath (Join-Path $out 'console.txt') -Value $said
-            $mark = (ReadLog).Count
-            Replay @('-Path', $pressing)
-            $opened = WaitLog $mark 'Journal (takes over|up)' 15
-            Verdict 'a fingertip press opens the Journal' ($null -ne $opened) $(if ($opened) { $opened.Trim() } else { 'nothing opened' })
-            $null = Snap 'ph-pressed'
+            $first = $true
+            foreach ($item in ($Press -split ',')) {
+                $name, $uv = $item -split '=', 2
+                if (-not $first) {  # back to the menu for the next one
+                    $mark = (ReadLog).Count
+                    $null = Ask 'mevr omni close'
+                    $null = WaitLog $mark 'world ui: .* down' 10
+                    Replay @('-Path', $near, '-Loop'); Start-Sleep -Seconds 4
+                    $mark = (ReadLog).Count
+                    $null = Ask 'mevr omni computer'
+                    if (-not (WaitLog $mark 'world ui: MenuBrowser up' 15)) { throw "the pause menu didn't come up again for $name" }
+                    Start-Sleep -Seconds 4
+                    $b = Snap "ph-again-$name"
+                }
+                $first = $false
+                TryPress $name $uv $b 'world ui: (?!MenuBrowser)\w+ .*(takes over|up)'
+            }
         }
         $mark = (ReadLog).Count
         $null = Ask 'mevr omni close'

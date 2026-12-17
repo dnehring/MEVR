@@ -89,6 +89,18 @@ menu up):
 | ME3, on | 0.20 m | 3,605 |
 | ME2, on | 0.20 m | 0 (the game poses him) |
 
+Then the touch itself (session `20261217-000854-405-LE3-paused-hands`): the drawn right fingertip pressed Options
+(`the right fingertip pressed at (1904, 1107) px`, `world ui: Options takes over from MenuBrowser`), and Journal after it
+(`Journal takes over from MenuBrowser`).
+
+**The menu hangs near the end of the drawn arm, on every game.** A screen 0.70 m wide on the wrist is never nearer the eyes
+than 0.61 m (`world_ui::WristPlace`, `WristNearest`), and leaning in takes it along. Shepard's arm ends 69 cm from the
+shoulder (55.2 cm with the 1.25 stretch). Upright, with the wrist bent down so that the controller points level, the
+fingertip ended short: 1.1 cm from its mark on Options and 1.1 on Journal in ME3, 0.0 and 2.5 in ME2 (the mark 2 cm in front
+of the screen). With the hand in line with the raised forearm (`make-rail-press-recording.py --held 35`) it got there
+exactly. So the earlier ME3 runs that pressed nothing were the replayed hand's pose, not the pause. A smaller screen
+(our menu's Comfort > Game screens > Omni-tool screen size) hangs nearer.
+
 ## Hot-reload restoration gate
 
 `MevrModPrepareUnload` is an optional exported preflight. LE3 attempts the same captured

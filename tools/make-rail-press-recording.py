@@ -24,7 +24,14 @@ controller's point above, so presses aimed at the controller's point miss. Two f
                 records the drawn fingertip ("omniRail"."target"."tip"), the drawn target ("at") and the replayed right aim pose.
   --body FILE   such a snapshot's JSON: every press and tap moves the right aim pose by (the aim pose - the drawn fingertip),
                 so the drawn fingertip comes where the controller's would have; a tap aims at the snapshot's drawn target.
-                Probe near where you press (the offset changes across the reach)."""
+                Probe near where you press (the offset changes across the reach).
+  --depth M     with --probe: hold the fingertip M metres in front of the point instead of 0.08 (its output line "tip meant
+                at" is where it should come; with --body, the snapshot's "tip" against it is what the correction left).
+  --held DEG    the right controller as a hand reaching up holds it: pointing DEG degrees up (35: in line with a forearm raised
+                to a screen before the eyes), the grip tilted back 44 degrees from where it points and 9 cm behind (recordings
+                of real controllers, 2026). Without it grip and aim share one level orientation, which no hand does:
+                Shepard's fingers hang straight down and his straight arm ends 14 cm short of a wrist screen's far side
+                (research/le3-menu-pause.md). The same DEG in the probe and in the presses."""
 import importlib.util
 import json
 import math
@@ -42,6 +49,16 @@ WRIST_OFFSET, TIP_AHEAD, lerp, smooth, head_quat = _mwr.WRIST_OFFSET, _mwr.TIP_A
 args = list(sys.argv)
 probe = None
 body = None
+depth = 0.08
+held = None
+if "--held" in args:
+    i = args.index("--held")
+    held = math.radians(float(args[i + 1]))
+    del args[i:i + 2]
+if "--depth" in args:
+    i = args.index("--depth")
+    depth = float(args[i + 1])
+    del args[i:i + 2]
 if "--probe" in args:
     i = args.index("--probe")
     probe = tuple(float(x) for x in args[i + 1].split(':'))
@@ -159,7 +176,7 @@ for i in range(n):
             right = lerp(front, right_rest, smooth((d - 0.6) / 0.8))
     if probe is not None:
         # --probe u:v: 8 cm in front of the point from 2 s (once the wrist is up) to the end.
-        front = aim_for(point(probe[0], probe[1], 0.08))
+        front = aim_for(point(probe[0], probe[1], depth))
         d = t - 2.0
         if 0.0 <= d < 1.0:
             right = lerp(right_rest, front, smooth(d))
@@ -170,6 +187,12 @@ for i in range(n):
     left_aim = (*IDENTITY, left[0], left[1] + 0.05, left[2] - 0.02)
     right_grip = (*IDENTITY, right[0], right[1] - 0.05, right[2] + 0.02)
     right_aim = (*IDENTITY, *right)
+    if held is not None:
+        c, s = math.cos(held), math.sin(held)
+        tilt = 0.5 * held + math.asin(0.378)
+        right_aim = (math.sin(0.5 * held), 0.0, 0.0, math.cos(0.5 * held), *right)
+        right_grip = (math.sin(tilt), 0.0, 0.0, math.cos(tilt), right[0] + 0.007, right[1] - 0.023 * c - 0.094 * s,
+                      right[2] - 0.023 * s + 0.094 * c)
     buttons = (1 << 4) | (1 << 5)
     frames.append(FRAME.pack(int(t * 1e9), 3, *eyes[0], *fov, *eyes[1], *fov, buttons, 0.0, 0.0, 0.0, 0.0, *left_grip, *left_aim,
                              buttons, 0.0, 0.0, 0.0, 0.0, *right_grip, *right_aim))
@@ -180,5 +203,7 @@ with open(out, 'wb') as f:
 for (tp, u, v) in presses:
     print(f"press at {tp} s on ({u:.2f}, {v:.2f}): fingertip at {tuple(round(c, 3) for c in point(u, v, 0.0))}")
 if probe is not None:
-    print(f"probe: the right aim pose held at {tuple(round(c, 3) for c in aim_for(point(probe[0], probe[1], 0.08)))} from 3 s, 8 cm "
+    print("tip meant at " + " ".join(f"{c:.4f}" for c in point(probe[0], probe[1], depth)))
+    print(f"probe: the right aim pose held at {tuple(round(c, 3) for c in aim_for(point(probe[0], probe[1], depth)))} from 3 s, "
+          f"{depth * 100:.0f} cm "
           f"in front of ({probe[0]:.2f}, {probe[1]:.2f}): snapshot it, then --body <the snapshot's .json>")
