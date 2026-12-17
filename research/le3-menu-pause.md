@@ -63,6 +63,32 @@ restore is not successful cleanup: the coordinator must resolve it in the owned 
 before unload/restore acceptance. This rare transition needs native evidence rather than
 an unconditional field-write fallback.
 
+## ME3's pause poses nobody: the hands on the omni-tool (2026-12-16)
+
+The owner: "in me3 when I engage in the pause menu with the left hand on the omni tool the game actually pauses, so I can't use
+my hand to engage with the menu".
+
+**Cause.** The three games pause with `WorldInfo.bPlayersOnly`. ME1 and ME2 still tick the player, so his mesh is posed each
+tick and arm IK's write-back goes on; ME3's engine poses no skeletal mesh at all. The owner's logs of 2026-12-13, per 30 s
+heartbeat with the Mission Computer (`MenuBrowser`) on the wrist: ME2 2,159 poses of the player's mesh, ME3 **0**
+(`arm IK writeback: 0 UpdateSkelPose calls`), while arm IK itself went on predicting goals. Shepard's drawn arm, the omni-tool
+on it, the screen projected from it and the fingertip that touches it all hang on those bones, so all stood still
+(research/95 section 2.4 had measured the same zero for ME3's focus pause).
+
+**Fix.** `game/PausedBody` (rule `core/vr/PausedBody`, unit-tested): while `bPlayersOnly` is set, arm IK drives first person and
+the pose writer wrote nothing for two ticks, the mod calls `Engine.SkeletalMeshComponent.ForceSkelUpdate` on his mesh once a
+tick, at the end of the mod's tick. The world stays paused; his animation tree doesn't advance. Shared code for the three games:
+it never acts on ME1 and ME2, which pose him themselves. It covers every `bPlayersOnly` pause (the wheels too).
+
+**Check** (`tools/le2-halcyon-run/paused-hands.ps1`, the fake headset, 2026-12-16; the replayed right hand moved 0.20 m with the
+menu up):
+
+| | drawn fingertip moved | ticks posed by the mod |
+|---|---|---|
+| ME3, `mevr pose paused off` (as before) | 0.00 m | 0 |
+| ME3, on | 0.20 m | 3,605 |
+| ME2, on | 0.20 m | 0 (the game poses him) |
+
 ## Hot-reload restoration gate
 
 `MevrModPrepareUnload` is an optional exported preflight. LE3 attempts the same captured

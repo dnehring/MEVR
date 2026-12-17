@@ -123,12 +123,12 @@ try {
             $p = Snap 'ph-probe'
             $quad = @($p.Json.layers | Where-Object { $_.name -eq 'hud' })[0]
             $at = @($quad.pose.position | ForEach-Object { Num $_ }) + @((@($quad.pose.orientation | ForEach-Object { Num $_ }) -join ',')) + @($quad.size | ForEach-Object { Num $_ })
-            $press = Join-Path $out 'press.mevrrec'
-            $said = & python (Join-Path $W 'tools\make-rail-press-recording.py') $press 14 "6:$Press,10:$Press" @at --body $p.Path
+            $pressing = Join-Path $out 'press.mevrrec'
+            $said = & python (Join-Path $W 'tools\make-rail-press-recording.py') $pressing 14 "6:$Press,10:$Press" @at --body $p.Path
             if ($LASTEXITCODE) { throw 'the press recording failed' }
             Add-Content -LiteralPath (Join-Path $out 'console.txt') -Value $said
             $mark = (ReadLog).Count
-            Replay @('-Path', $press)
+            Replay @('-Path', $pressing)
             $opened = WaitLog $mark 'Journal (takes over|up)' 15
             Verdict 'a fingertip press opens the Journal' ($null -ne $opened) $(if ($opened) { $opened.Trim() } else { 'nothing opened' })
             $null = Snap 'ph-pressed'

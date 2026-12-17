@@ -28,7 +28,7 @@ Squad weapons, squad context and orders, placement by the B arc, the squad's idl
   `Console_WeaponWheelAndQuickPower1`, the wheel from 0.3 s of holding and quick power 1 (`TryUsePower 0`) from a tap, so a
   short pull cast a power. `gamepad::HoldForWheel` (host, `Options::wheelHold`, set on foot by the sequels' bridge) keeps LB
   down from a pull on foot until the game leaves that mode for the wheel, at most 1.5 s; a real pad's LB still taps. Check:
-  `tools/le2-halcyon-run/trigger-wheel.ps1`. **The left grip never opens it** (since 2026-10-22): it's only the support grip (grab zone: a capsule
+  `tools/le2-halcyon-run/trigger-wheel.ps1` (passed on ME2 and ME3, 2026-12-16). **The left grip never opens it** (since 2026-10-22): it's only the support grip (grab zone: a capsule
   along the gun, `ik::MakeSupportZone`, `[Controls] supportZone`; the foregrip on the line between the hands, docs/systems/weapons.md "Two hands on the gun") and
   grenades. On the sequels `game/SquadWeapons` reads the squad (each henchman's inventory chain) for squad context,
   orders and voice, and `GiveWeapon` switches a squadmate's weapon with `BioPlayerController.OrderWeaponSwitch`
