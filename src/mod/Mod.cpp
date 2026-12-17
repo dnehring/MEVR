@@ -2203,8 +2203,8 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::skycar_seat::Tick(deltaSeconds, MEVR_HOST_HAS(readSkycarSeat) ? gHost->readSkycarSeat : nullptr,
             game::arm_ik::Enabled());
         if (game::skycar_seat::Current()) EnsureBonePoseHook();
-#endif
         game::hammerhead_scope::Tick(deltaSeconds);  // the Hammerhead's gun-camera zoom on its windshield (R3)
+#endif
         if (game::cockpit_probe::FixedSeatPoseActive()) {
             EnsureBonePoseHook();
         }

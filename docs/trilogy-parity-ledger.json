@@ -2764,7 +2764,7 @@
      "legacy": false,
      "me1OnlyHandles": false,
      "part": false,
-     "status": "out"
+     "status": "unreferenced"
     },
     "LE2": {
      "legacy": false,
@@ -2776,7 +2776,7 @@
      "legacy": false,
      "me1OnlyHandles": false,
      "part": false,
-     "status": "out"
+     "status": "unreferenced"
     }
    },
    "namespace": "game::hammerhead_scope"
