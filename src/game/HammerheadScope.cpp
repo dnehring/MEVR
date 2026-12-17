@@ -60,6 +60,7 @@ struct Parts {
 struct State {
     std::optional<bool> override;  // `mevr hhscope on|off`, `auto` back to the setting
     std::optional<float> forced;   // `mevr hhscope zoom <field>`: a field without the click (tests)
+    bool anyView = false;          // `mevr hhscope anyview`: run without the host's cockpit drawn (tests, the chase view)
     float lens = kDefaultLens;
     Parts parts;
     ue3::Object* lastPawn = nullptr;
@@ -243,7 +244,7 @@ void Tick(float deltaSeconds) {
         return;
     }
 
-    bool const cockpit = Visible(g.parts.cabin);
+    bool const cockpit = g.anyView || Visible(g.parts.cabin);
     if (!cockpit) {
         if (g.field > 0.0f || g.progress > 0.0f) {
             g.field = 0.0f;
@@ -310,6 +311,8 @@ std::string Command(std::string_view args) {
         g.override = verb == "on";
     } else if (verb == "auto") {
         g.override.reset();
+    } else if (verb == "anyview") {
+        g.anyView = value != "off";
     } else if (verb == "zoom") {
         if (value.empty() || value == "auto") g.forced.reset();
         else if (value == "off") g.forced = 0.0f;
@@ -325,7 +328,7 @@ std::string Command(std::string_view args) {
             return "usage: mevr hhscope lens <units 0..2000>";
         g.lens = units;
     } else if (!verb.empty() && verb != "status") {
-        return "usage: mevr hhscope [status|on|off|auto|zoom [30|12|5|off|auto]|lens <units>]";
+        return "usage: mevr hhscope [status|on|off|auto|anyview [off]|zoom [30|12|5|off|auto]|lens <units>]";
     }
     return Status();
 }

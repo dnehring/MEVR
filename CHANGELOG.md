@@ -7,6 +7,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **The Hammerhead's windshield has a zoom camera in Mass Effect 2's Firewalker mission.** In the cockpit, click the right
+  stick: the windshield shows a magnified picture along the cannon's aim, with a crosshair. Click again for 12° and 5°, and once
+  more to see out of the window again, as in the Mako. MEVR Setup adds it to an installed cockpit on Install or Repair.
 ## 0.5.5 (2026-12-13)
 
 - **DLSS Super Resolution is now a separate download.** DLSS used to come as a full, separately built copy of each game's

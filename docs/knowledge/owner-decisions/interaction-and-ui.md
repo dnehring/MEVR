@@ -77,6 +77,10 @@ button mapping or control flow goes to the owner as options before it is built o
   The owner asked for chase-camera defaults on 2026-11-28 while the Hammerhead's manual test was pending, with the Mako
   explicitly excluded. Confirm driver clearance and full-lock reach in the headset. [T35 vehicle scope](../../trilogy-plan.md#t35-vehicles-the-mako-the-hammerhead-the-atlas-g44),
   [Skycar chase research](../../le2-skycar-research.md).
+- **The Hammerhead's live display zooms as the Mako V2 does** (2026-12-16, the owner chose "Mako V2 style zoom" over an
+  always-on picture or a rear view): driving stays see-through, the right stick's click steps a magnified gun-camera picture
+  along the cannon's aim over the windshield (30, 12, 5 degrees, off) with a reticle over its centre, then back.
+  [mako.md "The Hammerhead's gun-camera zoom"](../../systems/mako.md#the-hammerheads-gun-camera-zoom).
 - **ME3's mounted guns are grabbed, not entered** (2026-11-25): the player walks up to an unmanned gun (A never walks Shepard
   to it), closes both hands on its grips, the hands drawn closed on them as on the Mako's controls, and uses it at once; the
   view stays at the player's head; the tracked body never leaves (no driver pose, no enter or exit animation); letting go of

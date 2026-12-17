@@ -92,3 +92,31 @@ Aiming, driving and riding in the cockpit. Moved verbatim from CLAUDE.md on 2026
   skipped) and fires the machine gun in bursts and the cannon at heavy targets or crowds (`gunnerCrowd` 3 within
   `gunnerCrowdRadiusM` 6); the stick's thumbstick or the free right hand aiming (finger on the trigger, ray out the front) takes it
   at once, back after `gunnerHandbackS` 3. `mevr gunner [wake <n>]`; log `mako gunner:`; snapshot `"mod"."makoGunner"`.
+
+## The Hammerhead's gun-camera zoom
+
+ME2's Hammerhead (Firewalker's `BioD_N7DriveBy`, the cockpit MEVR Setup installs) takes the Mako V2's zoom (the owner,
+2026-12-16): driving stays see-through; the right stick's click steps a magnified picture along the cannon's aim over the whole
+windshield, 30, 12, 5 degrees, then off (ME1's `ZoomTick` fields), with a red reticle over its centre.
+
+- **The surface is the package's** (v056, `tools/hammerhead/scope`: `dotnet run --project tools/hammerhead/scope -c Release --
+  <v055 mission> <v056 mission>`, then `--verify`): 20 `HH56Scope` rows cut by height from the forward display's film and the nose
+  glass as the driver's eye sees them, lifted 0.35 units toward the eye, both windings, UVs a camera's picture (u from y/x, v from
+  z/x over the windshield's ±61° by −25° to +19.5°, aspect 4.417), all sharing the `HH56Scope` material instance (the cockpit's
+  unlit `HH43EmissiveTexturedMaterial`, its `Texture` the mod's); `HH56Reticle` a red cross 1.4° wide in front of the picture's
+  centre. All hidden in the package; the host's cockpit code (`UpdateHammerheadCockpit`) never touches them.
+- **The picture is the mod's** (`game/HammerheadScope`, ME2 only; rules `core/vr/HammerheadScope`, unit-tested): with the
+  cabin drawn, R3 steps the field; a scene capture of its own (`game/SceneCaptureRig`, 1536×348, no post-process chain as every
+  sequel capture) stands 350 units ahead of the eye along the controller's rotation (the cannon's aim) and renders into the rows'
+  material; the rows sweep in from the top over 0.42 s, the reticle once whole, and out over 0.3 s, the capture parked when none
+  show. Another pawn, the cockpit hidden or a level change drops it.
+- `[Hammerhead] scope = 0` turns it off. `mevr hhscope [status|on|off|auto|anyview [off]|zoom 30|12|5|off|auto|lens <units>]`
+  (`anyview`: run without the host's cockpit drawn, a test of the capture from the chase view); log `hammerhead scope:`.
+- **In the game** (fake headset, 2026-12-16, `BioP_N7DriveBy` by console): the rows found on the vehicle, the material showing
+  the capture (1536×348), 30 then 5 degrees with all 20 rows and the reticle, `zoom off` back to see-through with the capture
+  parked. Seen only from the chase view (`anyview`): on that machine the host's cockpit did not attach at all, with v055's
+  package as much as v056's (no `Firewalker cockpit attached` line, `[Experimental] HammerheadFirstPerson = 1`), so the
+  picture on the windshield, its alignment and the R3 press are the headset's to check.
+- **Setup:** `assets/hammerhead/Scope.delta` makes v056 of v055 (`tools/hammerhead/build-patch.py --scope-only`), after
+  `Firewalker.delta` on a stock mission or alone over an installed v055 (no stock backup needed; checked on a fake game,
+  2026-12-16; `tools/hammerhead/test-setup.py --cockpit-mission`).

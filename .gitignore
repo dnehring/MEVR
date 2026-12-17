@@ -14,6 +14,8 @@ tools/cockpit/package/obj/
 tools/cockpit/skycar/bin/
 tools/cockpit/skycar/obj/
 tools/conversation-scan/bin/
+tools/hammerhead/scope/bin/
+tools/hammerhead/scope/obj/
 tools/conversation-scan/obj/
 tools/motion/skeleton-export/bin/
 tools/motion/skeleton-export/obj/
