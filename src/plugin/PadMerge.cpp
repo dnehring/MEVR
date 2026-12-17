@@ -165,6 +165,7 @@ XINPUT_GAMEPAD Merge(XINPUT_GAMEPAD const& real, vr::controllers::State const& c
     options.gateRightClick = renderer.gateRightClick;  // host-only, never across the boundary (lane D2's gate; LE1 false)
     options.keepPowerClick = renderer.keepPowerClick;  // host-only too (the sequels': their R3 opens the area map; LE1 false)
     options.keepCrouchClick = renderer.keepCrouchClick;  // host-only too (the sequels': their L3 is the map's; LE1 false)
+    options.wheelHold = renderer.wheelHold;  // host-only too (the sequels': their LB's tap casts quick power 1; LE1 false)
     if (renderer.conversationTriggers || renderer.orbitalTriggers || renderer.vehicleControls) {
         options = ConversationTriggers(options);  // ME2's native LT/RT pair for interrupts and orbital scanning
     }

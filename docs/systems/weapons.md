@@ -241,12 +241,18 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
     a trigger pull; ME2's Lazarus tutorial (LS10) waits for a reload after the first clips (research/le2-tutorial-gates.md).
 - The reload by hand (the hip pouch and the receiver, `[Reload] enabled`) stays off until its gesture is redesigned with the
   owner (research/thermal-clips.md; a per-weapon rack like Shepard's own reload, the owner 2026-11-29).
-- **Found, not fixed:** the left trigger reaches the sequels as LB (`[Controls] leftTrigger = lb`), whose tap is
-  `TryUsePower 0` (`Console_WeaponWheelAndQuickPower1`): a pull shorter than 0.3 s may cast quick power 1 [verify with a call
-  trace].
+- **The left trigger never casts on the sequels** (2026-12-16): it reaches them as LB (`[Controls] leftTrigger = lb`), whose tap
+  is quick power 1; a short pull is now held until the weapon wheel is up (docs/systems/squad.md "Squad weapons and the left
+  trigger").
 
 ## Gun sights
 
+- **Every gun the sequels have is typed** (2026-12-16; `weapon::RangedType`, `game/Weapon` `DescribeForSupport`): ME2's
+  submachine guns by their own base class (`SFXWeapon_AutoPistol_Base`; ME3's is `SFXWeapon_SMG_Base`) and both games' heavy
+  weapons (`SFXHeavyWeapon`). Untyped, they had no sight and no calibrated hold. Both borrow the assault rifle's profile
+  (`weapon::PresentationProfile`: its calibration, its `[Sights] assaultRifle`); a heavy weapon is two-handed
+  (`weapon::TwoHanded`: the shoulder lock), an SMG is not. Log `weapon: ... (SMG)` / `(heavy weapon)`; `mevr weapon smg|heavy`
+  draws one; check `tools/le2-halcyon-run/trigger-wheel.ps1`.
 - LE1 gun sights ([research/21](../../research/21-sights-and-scopes.md), HostServices v13): a collimated red
   dot / holo per gun (a quad 50 m out along the sight line, `eyeVisibility` = the eye looking through the
   window) and a 4x picture-in-picture scope on the sniper rifle (a disc at the eyepiece for the aiming

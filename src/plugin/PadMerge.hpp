@@ -73,6 +73,8 @@ struct Renderer {
     // (game::gamepad::Options::keepCrouchClick): the sequels' (the owner, 2026-11-18: ME2's L3 is the area map's and its
     // objective locator, ME3's a point of interest's); LE1 leaves it false (ME1's L3 is the game's own crouch toggle).
     bool keepCrouchClick = false;
+    // On foot where LB's tap is a quick power (game::gamepad::Options::wheelHold): the sequels'; LE1 leaves it false.
+    bool wheelHold = false;
     // The game's conversation mode is up and its triggers are the interrupts' (ME2: LT Paragon, RT Renegade; M5.2,
     // research/le2-cinema.md): ConversationTriggers below, and no trigger owner of the host's this poll. LE1 leaves it false.
     bool conversationTriggers = false;

@@ -80,7 +80,9 @@ ue3::ClassRef gHeavyPistol{"SFXGame.SFXWeapon_Pistol_Base", ue3::kEveryGame};
 ue3::ClassRef gSmg{"SFXGame.SFXWeapon_SMG_Base", ue3::kEveryGame};
 #else
 ue3::ClassRef gHeavyPistol{"SFXGame.SFXWeapon_HeavyPistol_Base", ue3::kEveryGame};
+ue3::ClassRef gSmg{"SFXGame.SFXWeapon_AutoPistol_Base", ue3::kEveryGame};  // ME2's name for its submachine guns
 #endif
+ue3::ClassRef gHeavyWeapon{"SFXGame.SFXHeavyWeapon", ue3::kEveryGame};
 ue3::ClassRef gShotgun{"SFXGame.SFXWeapon_Shotgun_Base", ue3::kEveryGame};
 #endif
 ue3::FieldRef gPawnWeapon{"Engine.Pawn", "Weapon", ue3::kEveryGame};
@@ -453,6 +455,7 @@ char const* TypeName(int type) {
     case 2: return "assault rifle";
     case 3: return "sniper rifle";
     case 4: return "SMG";
+    case 5: return "heavy weapon";
     default: return "unknown type";
     }
 }
@@ -468,10 +471,10 @@ void DescribeForSupport(Live const& live, Resolved& r) {
         r.rangedType = static_cast<int>(RangedType::Pistol);
     } else if (ue3::IsA(live.weapon, gShotgun)) {
         r.rangedType = static_cast<int>(RangedType::Shotgun);
-#if defined(MEVR_GAME_LE3)
     } else if (ue3::IsA(live.weapon, gSmg)) {
         r.rangedType = static_cast<int>(RangedType::Smg);
-#endif
+    } else if (ue3::IsA(live.weapon, gHeavyWeapon)) {
+        r.rangedType = static_cast<int>(RangedType::Heavy);
     }
 #else
     if (gGetRangedWeaponType != nullptr) {
@@ -1196,7 +1199,7 @@ std::optional<engine::UnrealVector> AmmoSocketAsDrawn() {
 
 RangedType Type() {
 #if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-    if (gResolved && gResolved->verified && gResolved->rangedType >= 0 && gResolved->rangedType <= static_cast<int>(RangedType::Smg)) {
+    if (gResolved && gResolved->verified && gResolved->rangedType >= 0 && gResolved->rangedType <= static_cast<int>(RangedType::Heavy)) {
         return static_cast<RangedType>(gResolved->rangedType);
     }
 #endif

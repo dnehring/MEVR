@@ -121,6 +121,7 @@ char const* WeaponName(int weapon) {
     case 2: return "assault rifle";
     case 3: return "sniper rifle";
     case 4: return "SMG";  // family label only: its borrowed settings profile is 2
+    case 5: return "heavy weapon";  // likewise
     default: return "unknown";
     }
 }

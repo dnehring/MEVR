@@ -291,6 +291,18 @@ bool ApplyCloseLatch(CloseLatch& latch, XINPUT_GAMEPAD& pad) {
     return latch.buttons != 0 || latch.leftTrigger || latch.rightTrigger;
 }
 
+bool HoldForWheel(WheelHold& hold, bool down, bool onFoot, std::uint64_t nowMs) {
+    if (down && !hold.down && onFoot && nowMs != 0) {
+        hold.holding = true;
+        hold.pressMs = nowMs;
+    }
+    hold.down = down;
+    if (hold.holding && (!onFoot || nowMs < hold.pressMs || nowMs - hold.pressMs >= kWheelHoldMaxMs)) {
+        hold.holding = false;  // the wheel is up (or something else took the mode), or it never came
+    }
+    return down || hold.holding;
+}
+
 bool GateClick(ClickGate& g, bool click, bool otherClick, std::uint64_t nowMs) {
     using Phase = ClickGate::Phase;
     bool const pressed = click && !g.down;
@@ -530,7 +542,10 @@ XINPUT_GAMEPAD FromControllers(vr::controllers::State const& input, Latches& lat
     }
     if (latches.left == LeftGrip::Shoulder && options.gripShoulder) buttons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
     bool const leftTriggerDown = Latch(latches.leftTrigger, l.trigger);
-    if (options.leftTriggerShoulder && leftTriggerDown && !options.squadPowers) buttons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
+    if (HoldForWheel(latches.wheelHold, options.leftTriggerShoulder && leftTriggerDown && !options.squadPowers, options.wheelHold,
+            state.timeMs)) {
+        buttons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
+    }
     if (latches.left == LeftGrip::Support && options.supportAims) pad.bLeftTrigger = 255;
     // The right grip is RB, except a squeeze that began at a body holster (Options::rightGripFree) or
     // while the grip holds the gun (Options::rightGripHolds): that one stays off RB until the grip

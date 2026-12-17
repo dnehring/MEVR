@@ -28,6 +28,10 @@ int RunCalibrationWeaponTests() {
     }
     CHECK(native::RangedType::Smg != native::RangedType::AssaultRifle);
     CHECK(native::PresentationProfile(native::RangedType::Smg) == 2);
+    CHECK(native::PresentationProfile(native::RangedType::Heavy) == 2);
+    CHECK(native::TwoHanded(native::RangedType::Heavy) && native::TwoHanded(native::RangedType::Shotgun));
+    CHECK(!native::TwoHanded(native::RangedType::Smg) && !native::TwoHanded(native::RangedType::Pistol) &&
+          !native::TwoHanded(native::RangedType::Unknown));
     CHECK(native::PresentationProfile(native::RangedType::Unknown) == -1);
     CHECK(native::PresentationProfile(static_cast<native::RangedType>(99)) == -1);
     w::Model model;

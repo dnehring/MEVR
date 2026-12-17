@@ -273,12 +273,11 @@
 			<div class="srow" data-class-disabled="!(cine_convo == 'screen' || cine_cut == 'screen')"><div class="slab">Screen distance</div><input type="range" min="1" max="6" step="0.1" data-value="cine_distance"/><div class="sval">{{cine_distance_text}}</div></div>
 			<div class="srow" data-class-disabled="!(cine_convo == 'screen' || cine_cut == 'screen')"><div class="slab">3D depth</div><input type="range" min="0" max="150" step="5" data-value="cine_depth"/><div class="sval">{{cine_depth_text}}</div></div>
 		</div>
-		<div class="group" data-class-disabled="le2">
+		<div class="group">
 			<div class="gtitle"><span>Game screens</span><div class="gline"/></div>
-			<div class="hint" data-if="le2">Not available in {{game_title}} yet.</div>
 			<div class="row"><div class="rl"><div class="rlab">Game screens in the room</div><div class="rdesc">Shops, loot, the journal, the map and the game's other full-screen menus stand in the room where they open; point at them to use them. Off: on a flat screen with the world gone.</div></div>
 				<button class="tog" data-class-on="world_ui" data-event-click="toggle('world_ui')"><div class="knob"/></button></div>
-			<div class="row" data-class-disabled="!world_ui"><div class="rl"><div class="rlab">Omni-tool screens</div><div class="rdesc">Your equipment, squad, journal, codex, map, the game menu and the hacking screen: projected from your left wrist, with a menu beside them to switch (tap your left wrist to open it), or standing in the room</div></div>
+			<div class="row" data-class-disabled="!world_ui"><div class="rl"><div class="rlab">Omni-tool screens</div><div class="rdesc" data-if="!le2">Your equipment, squad, journal, codex, map, the game menu and the hacking screen: projected from your left wrist, with a menu beside them to switch (tap your left wrist to open it), or standing in the room</div><div class="rdesc" data-if="le2">Your squad, journal, codex, map and the game menu: projected from your left wrist, with a menu beside them to switch (tap your left wrist to open it), or standing in the room</div></div>
 				<div class="seg"><button class="segb" data-class-on="wrist_screen == 'wrist'" data-event-click="pick('wrist_screen','wrist')">On my wrist</button><button class="segb" data-class-on="wrist_screen == 'room'" data-event-click="pick('wrist_screen','room')">In the room</button></div></div>
 			<div class="srow" data-class-disabled="!world_ui || wrist_screen != 'wrist'"><div class="slab">Wrist screen size</div><input type="range" min="0.4" max="1" step="0.05" data-value="wrist_width"/><div class="sval">{{wrist_width_text}}</div></div>
 			<div class="row"><div class="rl"><div class="rlab">Galaxy map hologram</div><div class="rdesc">On the Normandy the galaxy map stands as a hologram over the CIC's projector: walk up and point to pick a destination. Off: the game's flat map.</div></div>
@@ -295,12 +294,11 @@
 	<div data-if="section == 'controls'">
 		<div class="stitle">Controls</div>
 		<div class="sdesc">Your hands are Shepard's hands.</div>
-		<div class="group" data-class-disabled="le2">
+		<div class="group">
 			<div class="gtitle"><span>Weapons</span><div class="gline"/></div>
-			<div class="hint" data-if="le2">Not available in {{game_title}} yet.</div>
 			<div class="row"><div class="rl"><div class="rlab">Grip holds the gun</div><div class="rdesc">Squeeze to carry it; let go at its holster to put it away</div></div>
 				<button class="tog" data-class-on="grip_holds" data-event-click="toggle('grip_holds')"><div class="knob"/></button></div>
-			<div class="row"><div class="rl"><div class="rlab">Body holsters</div><div class="rdesc">Pistol at the right hip, assault rifle over the right shoulder, shotgun at the left hip, sniper rifle over the left shoulder</div></div>
+			<div class="row"><div class="rl"><div class="rlab">Body holsters</div><div class="rdesc" data-if="!le2">Pistol at the right hip, assault rifle over the right shoulder, shotgun at the left hip, sniper rifle over the left shoulder</div><div class="rdesc" data-if="le2">Pistol at the right hip, submachine gun at the front of the right thigh, assault rifle over the right shoulder, shotgun at the left hip, sniper rifle over the left shoulder; a heavy weapon comes off your back with both hands</div></div>
 				<button class="tog" data-class-on="holsters" data-event-click="toggle('holsters')"><div class="knob"/></button></div>
 			<div class="srow"><div class="slab">Holster buzz</div><input type="range" min="0" max="100" step="5" data-value="holster_buzz"/><div class="sval">{{holster_buzz_text}}</div></div>
 		</div>
@@ -313,7 +311,7 @@
 		</div>
 		<div class="group">
 			<div class="gtitle"><span>Combat</span><div class="gline"/></div>
-			<div class="row" data-class-disabled="le2"><div class="rl"><div class="rlab">Physical grenades and melee</div><div class="rdesc">{{guide_grenade}} Strike fast at an enemy to melee.</div><div class="note" data-if="throwables_note != ''">{{throwables_note}}</div></div>
+			<div class="row"><div class="rl"><div class="rlab" data-if="!le2">Physical grenades and melee</div><div class="rlab" data-if="le2">Physical melee</div><div class="rdesc" data-if="!le2">{{guide_grenade}} Strike fast at an enemy to melee.</div><div class="rdesc" data-if="le2">Strike fast at an enemy to melee.</div><div class="note" data-if="throwables_note != '' &amp;&amp; !le2">{{throwables_note}}</div></div>
 				<button class="tog" data-class-on="throwables" data-event-click="toggle('throwables')"><div class="knob"/></button></div>
 			<div class="row" data-class-disabled="le2"><div class="rl"><div class="rlab">Vent by racking the gun</div><div class="rdesc">When the gun runs hot, squeeze the left grip on its top just ahead of your right hand and pull back fast: the heat is gone at once (a change to the game's rules)</div></div>
 				<button class="tog" data-class-on="vent" data-event-click="toggle('vent')"><div class="knob"/></button></div>
@@ -325,9 +323,9 @@
 		</div>
 		<div class="group">
 			<div class="gtitle"><span>Weapon drawn</span><div class="gline"/></div>
-			<div class="row" data-class-disabled="le2"><div class="rl"><div class="rlab">Steady view</div><div class="rdesc">Drawing, holstering, aiming and sprinting leave your eyes where they are</div></div>
+			<div class="row"><div class="rl"><div class="rlab">Steady view</div><div class="rdesc">Drawing, holstering, aiming and sprinting leave your eyes where they are</div></div>
 				<button class="tog" data-class-on="constant_eye" data-event-click="toggle('constant_eye')"><div class="knob"/></button></div>
-			<div class="srow" data-class-disabled="le2"><div class="slab">Draw speed</div><input type="range" min="1" max="10" step="0.5" data-value="draw_rate"/><div class="sval">{{draw_rate_text}}</div></div>
+			<div class="srow"><div class="slab">Draw speed</div><input type="range" min="1" max="10" step="0.5" data-value="draw_rate"/><div class="sval">{{draw_rate_text}}</div></div>
 			<div class="row"><div class="rl"><div class="rlab">Weapon sight picture</div><div class="rdesc">Fixed grip: every gun sits in your hand at the same angle, so the sights come up where you expect without looking. Calibrated: the holds your calibration measured, the gun moved onto your eye line.</div></div>
 				<div class="seg"><button class="segb" data-class-on="sight_picture == 'fixed'" data-event-click="pick('sight_picture','fixed')">Fixed grip</button><button class="segb" data-class-on="sight_picture == 'calibrated'" data-event-click="pick('sight_picture','calibrated')">Calibrated</button></div></div>
 			<div class="srow" data-if="sight_picture == 'fixed'" data-class-disabled="!gun_angle_ready"><div class="slab">Gun angle</div><input type="range" min="-25" max="25" step="1" data-value="gun_angle"/><div class="sval">{{gun_angle_text}}</div></div>
@@ -691,25 +689,24 @@
 				<button class="tog" data-class-on="wrist_status" data-event-click="toggle('wrist_status')"><div class="knob"/></button></div>
 			<div class="row"><div class="rl"><div class="rlab">Weapon panel on the gun</div><div class="rdesc" data-if="!le2">The gun's heat and your grenades on top of the drawn gun, out of the HUD</div><div class="rdesc" data-if="le2">Magazine and reserve ammo beside the weapon’s ammo-power hologram</div></div>
 				<button class="tog" data-class-on="gun_status" data-event-click="toggle('gun_status')"><div class="knob"/></button></div>
-			<div class="row" data-class-disabled="le2"><div class="rl"><div class="rlab">Prompts at the object</div><div class="rdesc">What A will use (a door, a console, a person) is named where it is, big enough to read. Off: small on the HUD.</div></div>
+			<div class="row"><div class="rl"><div class="rlab">Prompts at the object</div><div class="rdesc">What A will use (a door, a console, a person) is named where it is, big enough to read. Off: small on the HUD.</div></div>
 				<button class="tog" data-class-on="interact_label" data-event-click="toggle('interact_label')"><div class="knob"/></button></div>
 		</div>
-		<div class="group" data-class-disabled="le2">
+		<div class="group">
 			<div class="gtitle"><span>Sights</span><div class="gline"/></div>
-			<div class="hint" data-if="le2">Not available in {{game_title}} yet.</div>
 			<div class="row"><div class="rl"><div class="rlab">Pistol</div><div class="rdesc">Seen by the eye you aim with: a red dot, or a holo ring around a dot</div></div>
 				<div class="seg"><button class="segb" data-class-on="sight_pistol == 'dot'" data-event-click="pick('sight_pistol','dot')">Red dot</button><button class="segb" data-class-on="sight_pistol == 'holo'" data-event-click="pick('sight_pistol','holo')">Holo</button><button class="segb" data-class-on="sight_pistol == 'none'" data-event-click="pick('sight_pistol','none')">None</button></div></div>
 			<div class="row"><div class="rl"><div class="rlab">Shotgun</div><div class="rdesc">The same choice for the shotgun</div></div>
 				<div class="seg"><button class="segb" data-class-on="sight_shotgun == 'dot'" data-event-click="pick('sight_shotgun','dot')">Red dot</button><button class="segb" data-class-on="sight_shotgun == 'holo'" data-event-click="pick('sight_shotgun','holo')">Holo</button><button class="segb" data-class-on="sight_shotgun == 'none'" data-event-click="pick('sight_shotgun','none')">None</button></div></div>
-			<div class="row"><div class="rl"><div class="rlab">Assault rifle</div><div class="rdesc">A sight, or the rifle's own small scope</div></div>
+			<div class="row"><div class="rl"><div class="rlab">Assault rifle</div><div class="rdesc" data-if="!le2">A sight, or the rifle's own small scope</div><div class="rdesc" data-if="le2">The same choice for assault rifles, submachine guns and heavy weapons</div></div>
 				<div class="seg"><button class="segb" data-class-on="sight_rifle == 'dot'" data-event-click="pick('sight_rifle','dot')">Red dot</button><button class="segb" data-class-on="sight_rifle == 'scope'" data-event-click="pick('sight_rifle','scope')">Scope 1.5×</button><button class="segb" data-class-on="sight_rifle == 'holo'" data-event-click="pick('sight_rifle','holo')">Holo</button><button class="segb" data-class-on="sight_rifle == 'none'" data-event-click="pick('sight_rifle','none')">None</button></div></div>
-			<div class="row"><div class="rl"><div class="rlab">Sniper rifle</div><div class="rdesc">The game's own scope view and zoom; flick the right stick to zoom while aiming down it</div></div>
+			<div class="row"><div class="rl"><div class="rlab">Sniper rifle</div><div class="rdesc" data-if="!le2">The game's own scope view and zoom; flick the right stick to zoom while aiming down it</div><div class="rdesc" data-if="le2">A scope at 3.5×; flick the right stick for 7× while aiming down it</div></div>
 				<div class="seg"><button class="segb" data-class-on="sight_sniper == 'scope'" data-event-click="pick('sight_sniper','scope')">Scope</button><button class="segb" data-class-on="sight_sniper == 'dot'" data-event-click="pick('sight_sniper','dot')">Red dot</button><button class="segb" data-class-on="sight_sniper == 'holo'" data-event-click="pick('sight_sniper','holo')">Holo</button><button class="segb" data-class-on="sight_sniper == 'none'" data-event-click="pick('sight_sniper','none')">None</button></div></div>
 			<div class="row"><div class="rl"><div class="rlab">Sight alignment help</div><div class="rdesc">Raised to your eye, the gun eases the sight onto your line of view</div></div>
 				<button class="tog" data-class-on="sight_assist" data-event-click="toggle('sight_assist')"><div class="knob"/></button></div>
 			<div class="row"><div class="rl"><div class="rlab">Shots land on the dot</div><div class="rdesc">Each shot aims at whatever the sight line points at, near or far</div></div>
 				<button class="tog" data-class-on="sight_converge" data-event-click="toggle('sight_converge')"><div class="knob"/></button></div>
-			<div class="row"><div class="rl"><div class="rlab">Scope picture in the game's colours</div><div class="rdesc">The zoomed picture gets the game's colour grade, with a dark speckle in shadows. Off: clean, plainer colours. From the next loading screen.</div></div>
+			<div class="row" data-class-disabled="le2"><div class="rl"><div class="rlab">Scope picture in the game's colours</div><div class="rdesc">The zoomed picture gets the game's colour grade, with a dark speckle in shadows. Off: clean, plainer colours. From the next loading screen.</div></div>
 				<button class="tog" data-class-on="scope_grade" data-event-click="toggle('scope_grade')"><div class="knob"/></button></div>
 		</div>
 	</div>
@@ -852,7 +849,7 @@
 				<div class="gtitle"><span>Diagnostics</span><div class="gline"/></div>
 				<div class="row"><div class="rl"><div class="rlab">Report a problem</div><div class="rdesc">Saves the logs, settings and a summary for your AI assistant or an issue in a zip on your Desktop, in the background. Nothing is sent: open it after the game</div><div class="note" data-if="report_msg != ''">{{report_msg}}</div></div>
 					<button class="btn" data-event-click="cmd('report')"><div class="sweep"/><div class="bi i-report"/><span>Report</span><div class="tick"/></button></div>
-				<div class="row" data-class-disabled="le2"><div class="rl"><div class="rlab">With the latest snapshot</div><div class="rdesc">Take one first (below) if the problem is something you see</div></div>
+				<div class="row"><div class="rl"><div class="rlab">With the latest snapshot</div><div class="rdesc">Take one first (below) if the problem is something you see</div></div>
 					<button class="tog" data-class-on="report_snapshot" data-event-click="toggle('report_snapshot')"><div class="knob"/></button></div>
 				<div class="row" data-class-disabled="le2"><div class="rl"><div class="rlab">With the latest frame timing</div><div class="rdesc">For stutter or a low frame rate: measure first (below)</div></div>
 					<button class="tog" data-class-on="report_perf" data-event-click="toggle('report_perf')"><div class="knob"/></button></div>

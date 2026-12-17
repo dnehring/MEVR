@@ -870,7 +870,8 @@ std::vector<std::pair<std::string, std::string>> GuideTexts(GuideInput const& in
                                                            "second.") + (in.meleeFist ? " With your weapon away, punch with your "
                                                                                         "right fist: squeeze the grip and the trigger."
                                                                                       : "")
-                                             : std::string("Off (Controls > Physical grenades and melee)."));
+                                             : std::string(in.le2 ? "Off (Controls > Physical melee)."
+                                                                  : "Off (Controls > Physical grenades and melee)."));
 
     // ---- Powers (research/55): the wheel at the left hand, the lock and the push, the self-cast gestures ----
     std::string const gameWheel = power == "r3" ? "the right stick click is your squad's powers only"
@@ -1083,9 +1084,4 @@ std::map<std::string, std::string> ParseSection(std::string_view lines) {
 }
 
 // LE3 presentation foundation: reject unsupported writes even if an old document or queued event requests one.
-bool UnavailableInLe3Presentation(std::string_view key) {
-    return key.starts_with("thespian_") || key.starts_with("voice_") ||
-        key.starts_with("mic") || key == "world_ui" || key == "wrist_screen" || key == "wrist_width" || key == "galaxy_holo";
-}
-
 } // namespace mevr::vr::menu_settings

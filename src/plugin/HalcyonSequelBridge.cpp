@@ -770,6 +770,9 @@ DWORD MergeMotionControllers(DWORD index, XINPUT_STATE* state, DWORD result) noe
     // The left stick click is the crouch toggle on foot (the mod's, ME1's L3: the owner, 2026-11-18), kept from the game as L3,
     // which is ME2's Console_ShowMap too and ME3's NavAssistanceOrCoverTurn.
     renderer.keepCrouchClick = true;
+    // The left trigger is the weapon wheel's LB on foot, held until the wheel is up: a short pull was the game's LB tap, quick
+    // power 1 (gamepad::HoldForWheel).
+    renderer.wheelHold = mevr::engine::adapter::GameMode(mode) == mevr::engine::adapter::Mode::OnFoot;
     // The interrupts (M5.2, research/le2-cinema.md): in the conversation mode the triggers are the game's LT (Paragon) and
     // RT (Renegade), as on a pad; nothing of ours keeps them (pad_merge::ConversationTriggers).
     renderer.conversationTriggers = mevr::engine::adapter::IsConversationMode(mode);

@@ -650,9 +650,7 @@ void StepAssist(sv::Settings const& settings, sv::Sight const& drawn, vr::aim_ra
     // (vr::ads::MayShoulder; the owner, 2026-11-18: a sniper rifle held one-handed locked into the shoulder).
     bool const wasShoulder = gAtShoulder;
     gAtShoulder = false;
-    weapon::RangedType const family = weapon::Type();
-    bool const twoHanded = family == weapon::RangedType::AssaultRifle || family == weapon::RangedType::Shotgun ||
-                           family == weapon::RangedType::Sniper;
+    bool const twoHanded = weapon::TwoHanded(weapon::Type());
     if (!ads::MayShoulder(twoHanded, support_grip::Held())) {
         gInZone = false;  // the zone's hysteresis starts afresh with both hands on the gun
     } else if (settings.shoulderAds) {

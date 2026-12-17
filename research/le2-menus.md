@@ -97,6 +97,15 @@ also writes `le2-section-*.png` and `le2-advanced-*.png`, the pages as ME2 shows
 | Advanced: Depth of field | greyed | ME2's `[VR] DisableDof` drives nothing since upstream hid it (its GamerSettings write took the tonemapping off: me2_menu.cpp `[DOFWASH]`) |
 | Advanced: Performance, Game UI, Profiles; Diagnostics' Report, Measure frame timing, Reset | greyed | LE1's renderer, MEVR Setup (M7.2) |
 
+**2026-12-16: the rows whose modules came to the sequels since are no longer greyed** (Game screens; Weapons: grip holds,
+holsters, buzz; Physical melee, without ME1's grenades; Steady view; Draw speed; Prompts at the object; Sights; the report's
+latest snapshot). ME3 also ignored every write from the Voice, Thespian and Game screens rows
+(`UnavailableInLe3Presentation`, from before those modules ran there); that guard is gone. Still greyed: Left trigger (one
+choice on the sequels: the game's wheel), Vent, Mako, the hold-to-talk key, Sound, Steady cutscenes, HUD placement, the scope
+picture's colours (the sequels' captures take no post-process), the Recenter key, Depth of field, the right eye's edge, View
+shape, Small-object culling, Dynamic shadows, Profiles, Conversation wheel, Mission overlays, Optional content, Measure frame
+timing, Reset.
+
 ### The pause on ME2
 
 ME2 has no `Engine.WorldInfo.PauseGame`. ME1's is one line, `bPlayersOnly = bPause` (LE1's script), and ME2's own weapon

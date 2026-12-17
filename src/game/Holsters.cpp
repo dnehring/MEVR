@@ -1696,6 +1696,20 @@ std::string DrawByName(std::string_view name) {
     if (name == "away") {
         return PutAway("the console");
     }
+    // `mevr weapon heavy`: the heavy weapon as the two-handed back grab draws it (tests: its sight and hold).
+    if (name == "heavy") {
+        std::string why;
+        std::optional<Game> const game = gStarted ? ReadGame(why) : std::nullopt;
+        if (!game) {
+            return gStarted ? why : "the holsters aren't started (no script functions yet)";
+        }
+        ReadCarried(*game);
+        if (!gCarried.heavyCarried) {
+            return "no heavy weapon is carried";
+        }
+        DrawHeavy(*game, Link{}, 0.0, 0.0);
+        return "drawing the heavy weapon (the 'holsters:' log line says how)";
+    }
     // `mevr weapon follow on|off` (tests: T25's before and after in one launch): the draw-follow, on by default.
     if (name == "follow" || name.rfind("follow ", 0) == 0) {
         std::string_view const state = name.size() > 7 ? name.substr(7) : std::string_view();
@@ -1709,7 +1723,7 @@ std::string DrawByName(std::string_view name) {
 #endif
     std::optional<Weapon> const weapon = slots::ParseWeapon(name);
     if (!weapon || *weapon == Weapon::None) {
-        return kUsed > slots::kSmgSlot ? "usage: mevr weapon pistol|shotgun|assault|sniper|smg" : "usage: mevr weapon pistol|shotgun|assault|sniper";
+        return kUsed > slots::kSmgSlot ? "usage: mevr weapon pistol|shotgun|assault|sniper|smg|heavy|away" : "usage: mevr weapon pistol|shotgun|assault|sniper";
     }
     if (!gStarted) {
         return "the holsters aren't started (no script functions yet)";

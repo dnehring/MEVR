@@ -1658,6 +1658,7 @@ void PublishStatus() {
     char const* type = "none";
     switch (game::weapon::Type()) {
     case game::weapon::RangedType::Smg: type = "SMG"; break;
+    case game::weapon::RangedType::Heavy: type = "heavy weapon"; break;
     case game::weapon::RangedType::Pistol: type = "pistol"; break;
     case game::weapon::RangedType::Shotgun: type = "shotgun"; break;
     case game::weapon::RangedType::AssaultRifle: type = "assault rifle"; break;

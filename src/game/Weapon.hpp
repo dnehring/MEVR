@@ -82,9 +82,14 @@ ue3::Object* HeldObject();
 std::optional<engine::UnrealVector> AmmoSocketAsDrawn();
 // Its ranged family (LE1 GetRangedWeaponType; sequels' native classes), read once per
 // weapon.
-enum class RangedType { Pistol = 0, Shotgun = 1, AssaultRifle = 2, Sniper = 3, Smg = 4, Unknown = -1 };
+enum class RangedType { Pistol = 0, Shotgun = 1, AssaultRifle = 2, Sniper = 3, Smg = 4, Heavy = 5, Unknown = -1 };
+// Held with both hands: the shoulder lock's and the shouldered stock's rule (vr::ads::MayShoulder). An SMG or a pistol never.
+constexpr bool TwoHanded(RangedType family) {
+    return family == RangedType::AssaultRifle || family == RangedType::Shotgun || family == RangedType::Sniper ||
+           family == RangedType::Heavy;
+}
 RangedType Type();
-// Native family and presentation profile are separate: SMGs borrow the rifle's existing calibration
+// Native family and presentation profile are separate: SMGs and the sequels' heavy weapons borrow the rifle's existing calibration
 // and default sight geometry. Model identity still selects per-weapon optic overrides; this is never
 // a native eligibility or holster-slot mapping. Unknown remains unsupported.
 constexpr int PresentationProfile(RangedType family) {
@@ -94,6 +99,7 @@ constexpr int PresentationProfile(RangedType family) {
     case RangedType::AssaultRifle: return 2;
     case RangedType::Sniper: return 3;
     case RangedType::Smg: return 2;
+    case RangedType::Heavy: return 2;
     default: return -1;
     }
 }

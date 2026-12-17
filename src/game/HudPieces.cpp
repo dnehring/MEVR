@@ -54,6 +54,7 @@ char const* TypeName() {
     case weapon::RangedType::AssaultRifle: return "assault rifle";
     case weapon::RangedType::Sniper: return "sniper rifle";
     case weapon::RangedType::Smg: return "SMG";
+    case weapon::RangedType::Heavy: return "heavy weapon";
     case weapon::RangedType::Unknown: break;
     }
     return "gun";

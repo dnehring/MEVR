@@ -10,6 +10,15 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 - **The Hammerhead's windshield has a zoom camera in Mass Effect 2's Firewalker mission.** In the cockpit, click the right
   stick: the windshield shows a magnified picture along the cannon's aim, with a crosshair. Click again for 12° and 5°, and once
   more to see out of the window again, as in the Mako. MEVR Setup adds it to an installed cockpit on Install or Repair.
+- **Submachine guns and heavy weapons get a sight and your calibrated hold in Mass Effect 2 and 3.** Mass Effect 2's SMGs and
+  both games' heavy weapons were not recognised as guns of a kind, so they had no red dot and ignored your calibration. They
+  now use the assault rifle's. (Mass Effect 3's SMGs already did.)
+- **A quick pull of the left trigger no longer casts a power in Mass Effect 2 and 3.** It opens the weapon wheel, as a longer
+  pull does.
+- **More settings can be changed in Mass Effect 2 and 3's VR menu.** Body holsters, grip holds, holster buzz, physical melee,
+  steady view, draw speed, sights, prompts at the object and the game screens in the room worked there but were greyed out.
+  In Mass Effect 3, changes on the Voice page are now saved too.
+
 ## 0.5.5 (2026-12-13)
 
 - **DLSS Super Resolution is now a separate download.** DLSS used to come as a full, separately built copy of each game's

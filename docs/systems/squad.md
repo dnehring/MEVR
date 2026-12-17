@@ -24,7 +24,11 @@ Squad weapons, squad context and orders, placement by the B arc, the squad's idl
   since). **Everywhere else the pull is the game's own LB, whose hold opens the same wheel**: ME2 and ME3 always (their
   wheels are other UIs the mod can't open, steer or preselect; Halcyon's ME3 renderer knows its wheel by LB held), ME1
   with both hands on the gun (since 2026-11-15), the Mako (boost), menus; log `squad: left trigger pulled: the game's
-  own LB (...)`. **The left grip never opens it** (since 2026-10-22): it's only the support grip (grab zone: a capsule
+  own LB (...)`. **A short pull there opens the wheel too** (2026-12-16): the sequels' LB is
+  `Console_WeaponWheelAndQuickPower1`, the wheel from 0.3 s of holding and quick power 1 (`TryUsePower 0`) from a tap, so a
+  short pull cast a power. `gamepad::HoldForWheel` (host, `Options::wheelHold`, set on foot by the sequels' bridge) keeps LB
+  down from a pull on foot until the game leaves that mode for the wheel, at most 1.5 s; a real pad's LB still taps. Check:
+  `tools/le2-halcyon-run/trigger-wheel.ps1`. **The left grip never opens it** (since 2026-10-22): it's only the support grip (grab zone: a capsule
   along the gun, `ik::MakeSupportZone`, `[Controls] supportZone`; the foregrip on the line between the hands, docs/systems/weapons.md "Two hands on the gun") and
   grenades. On the sequels `game/SquadWeapons` reads the squad (each henchman's inventory chain) for squad context,
   orders and voice, and `GiveWeapon` switches a squadmate's weapon with `BioPlayerController.OrderWeaponSwitch`

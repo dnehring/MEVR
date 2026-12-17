@@ -58,8 +58,7 @@ session is uncommitted or on a branch.
 
 - Nothing of afa2a69b, 3a5c89ab, 41fa92d6, 7a6f13ec has run in the game (the owner checks in the headset).
 - ME3: none of it run (Y/B, the reload, the tutorial skip; ME3's Earth prologue checks).
-- Found, not fixed: the left trigger reaches the sequels as LB, whose tap is `TryUsePower 0` (quick power 1): a pull under
-  0.3 s may cast a power [verify with `mevr calltrace`].
+- The left trigger's short pull casting quick power 1: fixed 2026-12-16 (docs/systems/squad.md, `gamepad::HoldForWheel`).
 - The weapon wheel: with biotics by gesture equipped, the left trigger is the biotics' focus whenever the left hand is free,
   the weapon wheel only with the hand on the foregrip ("unreliable" to the owner). Undecided (below).
 - A partial magazine still reloads only by B; the reload by hand (`[Reload] enabled`) stays off until its gesture is
@@ -74,8 +73,7 @@ session is uncommitted or on a branch.
    section 9 (the tutorial skip).
 2. Ask the owner how B, Y, the power wheel toggle and "use your biotics" felt in the headset; fix from the LE2 log
    (`reload: B:`, `squad place:`, `holsters: the right stick click`, `voice:` lines).
-3. The LT tap: `mevr calltrace 10 tryusepower` on ME2 with a short left-trigger pull; if it casts, keep LB from the game on a
-   tap shorter than 0.3 s (game/SquadWeapons' trigger route) or send only the hold.
+3. Done 2026-12-16: the LT tap (`tools/le2-halcyon-run/trigger-wheel.ps1` checks it).
 4. The weapon wheel decision (below), then implement in `squad_menu::RouteTrigger` / game/PowerWheel's biotics focus.
 5. ME3 checks: `tools/le2-halcyon-run` with `-Game LE3 -RendererPreview` (skill `sequel-run`): B reload, Y placement, the Earth
    prologue's cover checks.

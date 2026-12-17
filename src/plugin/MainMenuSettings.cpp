@@ -1301,9 +1301,6 @@ void Settings::ClearCullTenths() {
 }
 
 void Settings::Write(std::string const& key, menu::Values const& v, bool final) {
-#if defined(MEVR_WITH_HALCYON_LE3)
-    if (ms::UnavailableInLe3Presentation(key)) return;
-#endif
     for (auto const& f : vr::manual_calibration::kFields) {
         if (key != f.menu) continue;
         auto const cal = calibration::GetSummary();

@@ -573,6 +573,37 @@ void TestSupportGrip() {
     state.left.trigger = 0.0f;
     pad = FromControllers(state, latches, options);
     CHECK((pad.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) == 0);
+    // The sequels on foot (wheelHold): a pull of any length is LB until the wheel is up, never the tap that casts quick power 1.
+    {
+        auto const step = [&](float trigger, bool onFoot, std::uint64_t ms) {
+            state.left.trigger = trigger;
+            state.timeMs = ms;
+            options.wheelHold = onFoot;
+            return (FromControllers(state, latches, options).wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) != 0;
+        };
+        latches = {};
+        CHECK(step(1.0f, true, 1000));
+        CHECK(step(0.0f, true, 1050));    // let go at once: still LB
+        CHECK(step(0.0f, true, 1400));    // past the game's 0.3 s, the wheel not up yet
+        CHECK(!step(0.0f, false, 1420));  // the wheel is up: let go, so it closes
+        CHECK(!step(0.0f, true, 1500));   // back on foot: nothing left over
+        CHECK(step(1.0f, true, 2000));    // a hold: LB through the wheel, until let go
+        CHECK(step(1.0f, false, 2400));
+        CHECK(step(1.0f, false, 9000));
+        CHECK(!step(0.0f, false, 9100));
+        CHECK(step(1.0f, true, 10000));   // the wheel never comes: let go at the cap
+        CHECK(step(0.0f, true, 10000 + kWheelHoldMaxMs - 1));
+        CHECK(!step(0.0f, true, 10000 + kWheelHoldMaxMs));
+        CHECK(step(1.0f, true, 20000));   // the mod takes the trigger mid-pull (the biotics' focus armed): still no tap
+        options.leftTriggerShoulder = false;
+        CHECK(step(1.0f, true, 20050));
+        CHECK(!step(1.0f, false, 20400));
+        options.leftTriggerShoulder = true;
+        CHECK(step(1.0f, false, 30000));  // off foot (a menu's page button): as pressed
+        CHECK(!step(0.0f, false, 30040));
+        options.wheelHold = false;
+        state.timeMs = 0;
+    }
     // ...and across the host boundary.
     {
         Options wheel;

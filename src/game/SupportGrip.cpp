@@ -238,11 +238,9 @@ double gStockWeight = 0.0;
 bool gStockGoal = false;
 bool gLoggedStock = false;
 
-// A two-handed gun (assault rifle, shotgun, sniper rifle; ads::MayShoulder's rule).
+// A two-handed gun (weapon::TwoHanded; ads::MayShoulder's rule).
 bool TwoHandedGun() {
-    weapon::RangedType const family = weapon::Type();
-    return family == weapon::RangedType::AssaultRifle || family == weapon::RangedType::Shotgun ||
-           family == weapon::RangedType::Sniper;
+    return weapon::TwoHanded(weapon::Type());
 }
 
 // The guided calibration's own foregrip point (research/25): where the player's left hand sat on the rifle when

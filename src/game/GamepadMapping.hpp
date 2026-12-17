@@ -244,11 +244,26 @@ struct SupportGrip {
 // One step with the left grip's latched state. Pure; tested offline.
 LeftGrip UpdateSupportGrip(SupportGrip& grip, bool gripDown, SupportInput const& input);
 
+// The left trigger as LB on the sequels, on foot (Options::wheelHold): their LB is Console_WeaponWheelAndQuickPower1, the weapon
+// wheel from 0.3 s of holding and quick power 1 from a shorter tap (TryUsePower 0), so a short pull cast a power and spent its
+// cooldown. The trigger only ever opens the weapon wheel (the owner, 2026-11-18): a pull that begins on foot keeps LB down until
+// the wheel is up (the game leaves the on-foot mode), so the game never sees a tap. Where the wheel can't open, for at most
+// kWheelHoldMaxMs: well past 0.3 s because the game counts in its own time, which an adrenaline rush slows.
+struct WheelHold {
+    bool down = false;      // the trigger last step
+    bool holding = false;   // LB is kept down for this pull
+    std::uint64_t pressMs = 0;
+};
+inline constexpr std::uint64_t kWheelHoldMaxMs = 1500;
+// One step: `down` whether the trigger is LB now, `onFoot` Options::wheelHold. Returns whether LB is down. Pure; tested offline.
+bool HoldForWheel(WheelHold& hold, bool down, bool onFoot, std::uint64_t nowMs);
+
 // Grip buttons use hysteresis so a half-squeezed grip doesn't chatter.
 struct Latches {
     bool leftGrip = false;
     bool rightGrip = false;
     bool leftTrigger = false;  // as a button (Options::leftTriggerShoulder)
+    WheelHold wheelHold;       // ...held until the weapon wheel is up (Options::wheelHold)
     SupportGrip support;
     LeftGrip left = LeftGrip::Open;  // the last step's answer
     // The body holsters (game/holsters): the current right-grip squeeze began while
@@ -358,6 +373,9 @@ struct Options {
     bool gripShoulder = true;
     // The left trigger is LB (the weapon wheel) instead of LT.
     bool leftTriggerShoulder = false;
+    // A pull of it is held as LB until the weapon wheel opens (HoldForWheel). Not across the boundary: the host sets it. The
+    // sequels' hosts do, on foot; LE1 leaves it off (the mod opens ME1's wheel itself).
+    bool wheelHold = false;
     // The right hand is at a body holster (game/holsters): a NEW right-grip squeeze isn't RB (the
     // power wheel) until the grip opens. A squeeze already held stays RB.
     bool rightGripFree = false;

@@ -1849,6 +1849,12 @@ sits 24-34 units (cm) ahead of Shepard's head bone on ME2 and ME3; ME1's about 4
   running; a real squat still takes the body down with you.
 
 ### ME2
+- [ ] 2026-12-16, an SMG (any class but the Soldier) and a heavy weapon, ME2 and ME3's heavy weapon: each has a red dot and sits
+  in the hand as the assault rifle does after your calibration. Does the dot sit right on the SMG and on the heavy weapon?
+- [ ] 2026-12-16, a quick pull of the left trigger on foot (ME2, ME3): the weapon wheel flashes up and goes, no power is cast.
+  Held: the wheel stays, as before. With a hand on the foregrip too.
+- [ ] 2026-12-16, the menu on ME2 and ME3: Controls > Weapons, Physical melee, Steady view, Draw speed, Comfort's Game screens,
+  HUD & sights' Sights and Prompts at the object can be changed, and each change does what it says. ME3: the Voice page too.
 - [ ] 2026-11-18 squad weapons, the game's wheel only (research/19 section 13; built offline, not run in the game): on foot with
   Miranda and Jacob, pull the left trigger with your left hand open: ME2's own weapon wheel at your left hand (hold the trigger
   to keep it), never our cards-and-tiles menu; give a squadmate a weapon there and see it in their hands. The same with both
