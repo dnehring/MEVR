@@ -195,6 +195,7 @@
     "game/MenuPause",
     "game/MountedGun",
     "game/OmniTool",
+    "game/PausedBody",
     "game/Player",
     "game/PoseCovers",
     "game/Posture",
@@ -532,6 +533,7 @@
     "game/MenuPause",
     "game/MountedGun",
     "game/OmniTool",
+    "game/PausedBody",
     "game/Player",
     "game/PoseCovers",
     "game/Posture",
@@ -875,6 +877,7 @@
     "game/MenuPause",
     "game/MountedGun",
     "game/OmniTool",
+    "game/PausedBody",
     "game/Player",
     "game/PoseCovers",
     "game/Posture",
@@ -3444,6 +3447,29 @@
     }
    },
    "namespace": "game::omni_tool"
+  },
+  "game/PausedBody": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::paused_body"
   },
   "game/Player": {
    "games": {

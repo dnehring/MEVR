@@ -124,6 +124,7 @@
 #include "game/GalaxyMap.hpp"
 #include "game/WorldUi.hpp"
 #include "game/WorldDrawn.hpp"
+#include "game/PausedBody.hpp"
 #include "game/PoseCovers.hpp"
 #include "game/AiWalk.hpp"
 #include "game/TutorialHints.hpp"
@@ -1875,6 +1876,7 @@ void Heartbeat() {
         game::hair::LogStats();
         game::combat_stance::LogStats();
         game::pose_covers::LogStats();
+        game::paused_body::LogStats();
         game::knockdown::LogStats();
         game::hit_reaction::LogStats();
         game::sprint::LogStats();
@@ -2411,6 +2413,8 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
 #endif
         game::sound_place::Tick(deltaSeconds);  // on foot: people near the player and the gun heard from where they are (research/69 A1, A2)
 #endif
+        // Shepard's body posed by us while a pause stops the game posing him (ME3): after everything that publishes a pose.
+        game::paused_body::Tick();
         game::head_tracking::OnTickEnd();
     }
     PublishStatus();

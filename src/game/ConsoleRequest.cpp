@@ -86,6 +86,7 @@
 #include "game/ZoomedShots.hpp"
 #include "game/SequelCooldowns.hpp"
 #include "game/BioticGod.hpp"
+#include "game/PausedBody.hpp"
 #include "game/PoseCovers.hpp"
 #include "core/WriteJournal.hpp"
 #if defined(MEVR_GAME_LE2) && defined(MEVR_MOD_DLL)
@@ -1153,7 +1154,8 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
         std::string rest;
         std::getline(words, rest);
         if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
-        return sub == "covers" ? pose_covers::Command(rest) : std::string("usage: mevr pose covers [lookat|steps] [on|off|auto]");
+        return sub == "covers" ? pose_covers::Command(rest) : sub == "paused" ? paused_body::Command(rest)
+            : std::string("usage: mevr pose covers [lookat|steps] [on|off|auto] | paused [on|off|auto]");
     }
     if (verb == "collar") {
         // `mevr collar ...`: the cap over the hidden head's open collar (research/29 "The collar cap").
@@ -2913,7 +2915,8 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
         std::string rest;
         std::getline(words, rest);
         if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
-        return sub == "covers" ? pose_covers::Command(rest) : std::string("usage: mevr pose covers [lookat|steps] [on|off|auto]");
+        return sub == "covers" ? pose_covers::Command(rest) : sub == "paused" ? paused_body::Command(rest)
+            : std::string("usage: mevr pose covers [lookat|steps] [on|off|auto] | paused [on|off|auto]");
     }
     if (verb == "loco") return LocomotionLe3(pc, words);  // ME3's start and stop steps' timers (read; `set` for a test)
     if (verb == "reload") { std::string rest; std::getline(words, rest); return reload::Command(rest); }
@@ -3199,7 +3202,8 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::string rest;
         std::getline(words, rest);
         if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
-        return sub == "covers" ? pose_covers::Command(rest) : std::string("usage: mevr pose covers [lookat|steps] [on|off|auto]");
+        return sub == "covers" ? pose_covers::Command(rest) : sub == "paused" ? paused_body::Command(rest)
+            : std::string("usage: mevr pose covers [lookat|steps] [on|off|auto] | paused [on|off|auto]");
     }
     if (verb == "loco") {  // `mevr loco start [game|on]`: the start and stop nodes' root motion (research/38 "ME2's late start")
         std::string sub, which;

@@ -930,6 +930,8 @@ set(MEVR_MOD_SOURCES
     src/game/LensEffects.hpp
     src/game/CaptureHold.cpp
     src/game/CaptureHold.hpp
+    src/game/PausedBody.cpp
+    src/game/PausedBody.hpp
     src/game/PoseCovers.cpp
     src/game/PoseCovers.hpp
     src/game/WorldDrawn.cpp

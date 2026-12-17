@@ -4,6 +4,7 @@
 
 #include "core/DevChannels.hpp"
 #include "core/vr/PauseOwner.hpp"
+#include "core/vr/PausedBody.hpp"
 #include "core/DiskBudget.hpp"
 #include "core/Ini.hpp"
 #include "core/PngFile.hpp"
@@ -13452,6 +13453,32 @@ void TestScreenReticle() {
 }
 
 // Saved pause state must never leak into the next world, including a failed restore followed by retry.
+// Shepard posed by us while a pause stops the game posing him (ME3), never while the game does it itself (ME1, ME2).
+void TestPausedBody() {
+    namespace pb = mevr::vr::paused_body;
+    pb::State s;
+    std::uint64_t writes = 100;
+    // Not paused: the game poses him each tick, or not at all (out of view): never ours.
+    for (int i = 0; i < 5; ++i) CHECK(!pb::Step(s, false, true, ++writes));
+    for (int i = 0; i < 5; ++i) CHECK(!pb::Step(s, false, true, writes));
+    // ME1 and ME2 paused: the game goes on posing him.
+    for (int i = 0; i < 5; ++i) CHECK(!pb::Step(s, true, true, ++writes));
+    // ME3 paused: nothing written for two ticks, then ours each tick; our own writes don't count as the game's.
+    CHECK(!pb::Step(s, true, true, writes));
+    for (int i = 0; i < 5; ++i) {
+        CHECK(pb::Step(s, true, true, writes));
+        pb::Posed(s, ++writes);
+    }
+    // The game poses him again, still paused, then stops again.
+    CHECK(!pb::Step(s, true, true, ++writes));
+    CHECK(!pb::Step(s, true, true, writes));
+    CHECK(pb::Step(s, true, true, writes));
+    // The pause ends, or the hands aren't driven: at once.
+    CHECK(!pb::Step(s, false, true, writes));
+    CHECK(!pb::Step(s, true, false, writes));
+    CHECK(!s.posing && s.still == 0);
+}
+
 void TestPauseOwner() {
     mevr::vr::PauseOwner owner;
     unsigned calls = 0;
@@ -13673,6 +13700,7 @@ int main() {
     TestStickChordFirst();
     TestGameMenuRequest();
     TestPauseOwner();
+    TestPausedBody();
     TestSquadContext();
     TestSquadGesture();
     TestSquadParser();

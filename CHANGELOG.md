@@ -10,6 +10,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 - **The Hammerhead's windshield has a zoom camera in Mass Effect 2's Firewalker mission.** In the cockpit, click the right
   stick: the windshield shows a magnified picture along the cannon's aim, with a crosshair. Click again for 12° and 5°, and once
   more to see out of the window again, as in the Mako. MEVR Setup adds it to an installed cockpit on Install or Repair.
+- **Your hands work in Mass Effect 3's pause menu.** Mass Effect 3 froze Shepard's arms while the game was paused, so the menu
+  on the omni-tool stayed where it opened and couldn't be touched. The arms now follow your controllers there, as in Mass
+  Effect 1 and 2.
 - **Submachine guns and heavy weapons get a sight and your calibrated hold in Mass Effect 2 and 3.** Mass Effect 2's SMGs and
   both games' heavy weapons were not recognised as guns of a kind, so they had no red dot and ignored your calibration. They
   now use the assault rifle's. (Mass Effect 3's SMGs already did.)

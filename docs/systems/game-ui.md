@@ -215,7 +215,10 @@ with our text naming the two-handed back grab (docs/systems/weapons.md "Body hol
   `[WorldUi] omniTool`, `game/OmniTool`: `BIOG_V_T_Omni_Tool_Z`'s orange gauntlet and display through
   `BioVisualEffect.CreateCrustEffect`, its particle systems moved onto Shepard's mesh at the same bones, since the minigame's
   `bPlayersOnly` ticks only the player's actors); arm IK runs while a wrist screen is up (`view_anchor::Hold`, the on-foot frame,
-  with its saved floor reference and scale; the rendered hold carries the corrected base, research/58 section 7);
+  with its saved floor reference and scale; the rendered hold carries the corrected base, research/58 section 7); ME3's pause
+  poses nobody, not even the player, so there the mod poses Shepard itself each paused tick (`game/PausedBody`,
+  `core/vr/PausedBody`: `ForceSkelUpdate` on his mesh while `bPlayersOnly` is set and the pose writer wrote nothing for two
+  ticks; shared code, idle on ME1 and ME2; `mevr pose paused [on|off|auto]`, log `paused body:`, research/le3-menu-pause.md);
   the screen and its now orange fan project from the display's rendered place (`State::emitter`, grew again), `wristAboveM` 0.10.
   Half-Life: Alyx's way is the model for working it by hand. `mevr skillgame start [type] [difficulty] [n]` opens the minigame on any placeable without a save
   (the level's `BioSkillGame.InitializeSkillGame`); `mevr panel SkillGame invoke PreGameButtonBOnPress` cancels it. **The puzzle is played with a touch d-pad**
