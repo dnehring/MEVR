@@ -1,5 +1,8 @@
 # Update Log
 
+## 2026-12-16
+* **Create**: [ME2 and ME3 against ME1](audits/trilogy-2026-12-16.md), read at main 95990ef5 with no game run; it replaces the verdicts of the 2026-11-18 audits.
+
 ## 2026-12-13
 * Recorded [the OpenAL Soft packaging stalls in v0.5.4 and v0.5.5](gotchas/openal-download-stalls-release.md), including the gap in logging after the first mirror attempt.
 
