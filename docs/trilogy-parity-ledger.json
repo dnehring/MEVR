@@ -166,6 +166,7 @@
     "game/GunKick",
     "game/Hair",
     "game/HairLook",
+    "game/HammerheadScope",
     "game/HandAim",
     "game/HandCalibration",
     "game/HandContact",
@@ -502,6 +503,7 @@
     "game/GunKick",
     "game/Hair",
     "game/HairLook",
+    "game/HammerheadScope",
     "game/HandAim",
     "game/HandCalibration",
     "game/HandContact",
@@ -843,6 +845,7 @@
     "game/GunKick",
     "game/Hair",
     "game/HairLook",
+    "game/HammerheadScope",
     "game/HandAim",
     "game/HandCalibration",
     "game/HandContact",
@@ -2751,6 +2754,29 @@
     }
    },
    "namespace": "game::hair_look"
+  },
+  "game/HammerheadScope": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "out"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "out"
+    }
+   },
+   "namespace": "game::hammerhead_scope"
   },
   "game/HandAim": {
    "games": {

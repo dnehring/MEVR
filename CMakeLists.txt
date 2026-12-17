@@ -680,6 +680,9 @@ set(MEVR_MOD_SOURCES
     src/game/ArmIk.cpp
     src/game/SkycarSeat.cpp
     src/game/SkycarShell.cpp
+    src/game/HammerheadScope.cpp
+    src/game/HammerheadScope.hpp
+    src/core/vr/HammerheadScope.hpp
     src/game/SkycarShell.hpp
     src/game/SkycarHide.cpp
     src/game/SkycarHide.hpp
@@ -1935,6 +1938,7 @@ if (MEVR_BUILD_TESTS)
         tests/SceneHandsTests.cpp
         tests/BasePoseTests.cpp
         tests/SeatedBodyTests.cpp
+        tests/HammerheadScopeTests.cpp
         tests/SteppingTests.cpp
         tests/SceneActionTests.cpp
         tests/CrouchAnchorTests.cpp

@@ -531,6 +531,7 @@ if (!$NoCockpit -and $Games -contains 'LE2') {
     $hashes = @{
         'Firewalker.delta' = 'CA70098807FA76FD0F564EFC35D170779EED67DB35D36E42C5F6586BF92CCB39'
         'Terminal.delta' = '75B030022E0347467376FAFA66A27EC32137F281DA9898D7C298C04F6CED2C85'
+        'Scope.delta' = '78DC410A063D659B76B1EA980D6A59132CA52270A291EDB514439E09A8FE47C6'
     }
     foreach ($name in $hashes.Keys) {
         $patch = Join-Path $repo "assets/hammerhead/$name"

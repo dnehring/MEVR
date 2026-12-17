@@ -18,6 +18,7 @@
 #include "game/SceneAction.hpp"
 #include "game/SkycarSeat.hpp"
 #include "game/SkycarShell.hpp"
+#include "game/HammerheadScope.hpp"
 #include "game/ConversationExit.hpp"
 #include "game/ConversationFlow.hpp"
 #include "game/AuthoredMoment.hpp"
@@ -3287,6 +3288,11 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::string rest;
         std::getline(words, rest);
         return skycar_shell::Command(rest);  // the player's own cutscene car on the taxi (research/130)
+    }
+    if (verb == "hhscope") {
+        std::string rest;
+        std::getline(words, rest);
+        return hammerhead_scope::Command(rest);  // the Hammerhead's gun-camera zoom (game/HammerheadScope)
     }
     if (verb == "skycarliara") {
         std::string mode;

@@ -9,8 +9,10 @@ import subprocess
 import tempfile
 
 STOCK = "9ae65ee2921c8be34441e7c816a96c44cc3158a52c5ddcf1e11dcd879290de32"
-FITTED = "05fd618aa716a5c3e5f4ca33aab92cbc1cdf1cbb98f7159887e1cf68811ef10f"
-TABLE = "728b3e5b6222048c992d9f04c686a0685973ca826131d5eda40cf14d56f6df1a"
+COCKPIT = "05fd618aa716a5c3e5f4ca33aab92cbc1cdf1cbb98f7159887e1cf68811ef10f"  # v055, what 0.5.x installed
+FITTED = "10225b39d9d06e495e87546c5ef183128594266d76b8342855019fd356e4ffca"  # v056, with the scope rows
+COCKPIT_TABLE = "728b3e5b6222048c992d9f04c686a0685973ca826131d5eda40cf14d56f6df1a"
+TABLE = "8a1ea1c4bc211378a3e7559027248c55882ad05039cdb17fa337e10b6046dbd2"
 CLIP = "5832bc0a9bb74590826704a11acfe7d671ad5dd11104a9ece0657f5930931ed0"
 
 
@@ -22,6 +24,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("stock-mission", "stock-toc", "payload", "setup", "stand-in-exe", "bink"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--cockpit-mission", type=Path, help="the v055 cockpit: also test the upgrade from it")
     args = parser.parse_args()
     if hash_file(args.stock_mission) != STOCK:
         parser.error("Supply an original LE2 Firewalker mission")
@@ -56,6 +59,20 @@ def main():
         setup("--install", "--no-settings", "--source", "Steam")
         assert hash_file(mission) == FITTED and hash_file(table) == TABLE and hash_file(clip) == CLIP
         print("Install reproduced the reviewed mission, DLC index and terminal motion.")
+        if args.cockpit_mission:
+            # An earlier Setup's v055 cockpit, its DLC entry, no stock backup in reach: the install adds only the scope.
+            if hash_file(args.cockpit_mission) != COCKPIT:
+                parser.error("--cockpit-mission must be the v055 cockpit")
+            shutil.copyfile(args.cockpit_mission, mission)
+            entry = bytearray(table.read_bytes())
+            at = entry.index(b"CookedPCConsole\\BioD_N7DriveBy.pcc\0")
+            entry[at - 24:at - 20] = args.cockpit_mission.stat().st_size.to_bytes(4, "little")
+            entry[at - 20:at] = hashlib.sha1(args.cockpit_mission.read_bytes()).digest()
+            table.write_bytes(entry)
+            assert hash_file(table) == COCKPIT_TABLE
+            setup("--install", "--no-settings", "--source", "Steam")
+            assert hash_file(mission) == FITTED and hash_file(table) == TABLE and hash_file(clip) == CLIP
+            print("Install over the v055 cockpit added the scope.")
         shutil.copyfile(args.stock_mission, mission)
         shutil.copyfile(args.stock_toc, table)
         clip.unlink()

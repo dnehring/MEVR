@@ -97,6 +97,7 @@
 #include "game/SkycarHide.hpp"
 #include "game/SkycarRestyle.hpp"
 #include "game/SkycarShell.hpp"
+#include "game/HammerheadScope.hpp"
 #include "game/SkycarPassenger.hpp"
 #include "ue3/Handles.hpp"
 #endif
@@ -2200,6 +2201,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
             game::arm_ik::Enabled());
         if (game::skycar_seat::Current()) EnsureBonePoseHook();
 #endif
+        game::hammerhead_scope::Tick(deltaSeconds);  // the Hammerhead's gun-camera zoom on its windshield (R3)
         if (game::cockpit_probe::FixedSeatPoseActive()) {
             EnsureBonePoseHook();
         }
@@ -2669,6 +2671,7 @@ MEVR_MOD_API void MevrModShutdown() {
     if (gHost && MEVR_HOST_HAS(setSkycarCinematicMenu) && gHost->setSkycarCinematicMenu) gHost->setSkycarCinematicMenu(false);
     game::skycar_shell::Stop(exiting);
 #if defined(MEVR_GAME_LE2)
+    game::hammerhead_scope::Stop(exiting);
     game::skycar_seat::ResetPassenger(exiting);
 #endif
 #endif

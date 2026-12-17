@@ -3226,6 +3226,26 @@ void CheckSequelWalk() {
     CheckField("Engine.Actor", "Acceleration", SDK_FIELD(AActor, Acceleration));
 }
 
+// game/HammerheadScope: the gun-camera zoom on the Hammerhead's windshield (the cockpit package's v056 rows on the chassis, their
+// shared material instance given the capture's target; the capture itself is CheckLe2CaptureRig's).
+void CheckLe2HammerheadScope() {
+    CheckField("Engine.Pawn", "Mesh", SDK_FIELD(APawn, Mesh));
+    CheckField("Engine.SkeletalMeshComponent", "Attachments", SDK_FIELD(USkeletalMeshComponent, Attachments), true);
+    CheckElement("Engine.SkeletalMeshComponent", "Attachments", sizeof(FAttachment));
+    CheckPath("Engine.SkeletalMeshComponent", {"Attachments", "Component"}, SDK_AT(offsetof(FAttachment, Component), 8));
+    CheckField("Engine.StaticMeshComponent", "StaticMesh", SDK_FIELD(UStaticMeshComponent, StaticMesh));
+    CheckField("Engine.PrimitiveComponent", "HiddenGame", SDK_BOOL(UPrimitiveComponent, HiddenGame));
+    CheckField("Engine.MeshComponent", "Materials", SDK_FIELD(UMeshComponent, Materials));
+    CheckField("Engine.MaterialInstanceConstant", "TextureParameterValues", SDK_FIELD(UMaterialInstanceConstant, TextureParameterValues));
+    CheckElement("Engine.MaterialInstanceConstant", "TextureParameterValues", sizeof(FTextureParameterValue));
+    CheckPath("Engine.MaterialInstanceConstant", {"TextureParameterValues", "ParameterName"}, SDK_AT(offsetof(FTextureParameterValue, ParameterName), 8));
+    CheckClass<UMaterialInstanceConstant>("Engine.MaterialInstanceConstant");
+    PARAM(UPrimitiveComponent_execSetHidden_Parms, "Engine.PrimitiveComponent.SetHidden", NewHidden);
+    PARAM(UMaterialInstanceConstant_execSetTextureParameterValue_Parms, "Engine.MaterialInstanceConstant.SetTextureParameterValue", ParameterName);
+    PARAM(UMaterialInstanceConstant_execSetTextureParameterValue_Parms, "Engine.MaterialInstanceConstant.SetTextureParameterValue", Value);
+    PARMS(UMaterialInstanceConstant_execSetTextureParameterValue_Parms, "Engine.MaterialInstanceConstant.SetTextureParameterValue");
+}
+
 // The galaxy map over the CIC's projector (game/GalaxyProjectorFlow, ME2's adapter game/Le2GalaxyCapture): the shared
 // SceneCaptureRig's classes, fields and functions (CheckLe3CaptureRig's list, ME2's SDK), the projector's actor and mesh, the
 // console's point of interest, the streaming levels, the galaxy game mode's camera and its centre object, SetHidden.
@@ -5718,6 +5738,7 @@ bool Run(hook::Context& context) {
     CheckThespian();
     CheckLe2Squad();
     CheckLe2CaptureRig();
+    CheckLe2HammerheadScope();
     CheckLe2GalaxyRay();
     CheckLe2BioticCharge();
 #endif

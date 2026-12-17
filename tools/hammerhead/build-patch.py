@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: MIT
-"""Build the LE2 release patch from the stock and reviewed Firewalker mission cooks."""
+"""Build the LE2 release patches from the stock and reviewed Firewalker mission cooks.
+
+Firewalker.delta: stock -> the v055 cockpit; Terminal.delta: the v055 cockpit -> the terminal pose clip; Scope.delta: the v055
+cockpit -> v056 (the gun-camera scope rows, tools/hammerhead/scope). Setup applies Scope.delta after Firewalker.delta, and on
+its own to an installed v055. `--scope-only <v055> <v056>` makes Scope.delta alone."""
 import argparse
 import ctypes
 from ctypes import wintypes
@@ -12,6 +16,7 @@ COCKPIT = "05fd618aa716a5c3e5f4ca33aab92cbc1cdf1cbb98f7159887e1cf68811ef10f"
 
 
 TERMINAL = "5832bc0a9bb74590826704a11acfe7d671ad5dd11104a9ece0657f5930931ed0"
+SCOPED = "10225b39d9d06e495e87546c5ef183128594266d76b8342855019fd356e4ffca"
 
 
 class DeltaInput(ctypes.Structure):
@@ -20,14 +25,18 @@ class DeltaInput(ctypes.Structure):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stock", type=Path)
-    parser.add_argument("cockpit", type=Path)
-    parser.add_argument("terminal", type=Path)
+    parser.add_argument("paths", type=Path, nargs="+", help="<stock> <cockpit> <terminal> [<scoped>], or with --scope-only <cockpit> <scoped>")
+    parser.add_argument("--scope-only", action="store_true")
     parser.add_argument("--output", type=Path, default=Path("build/hammerhead"))
     args = parser.parse_args()
-    for path, expected in ((args.stock, STOCK), (args.cockpit, COCKPIT), (args.terminal, TERMINAL)):
-        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
-            parser.error(f"Unexpected mission SHA-256 for {path}")
+    names = ("cockpit", "scoped") if args.scope_only else ("stock", "cockpit", "terminal", "scoped")
+    if not (len(names) - (0 if args.scope_only else 1) <= len(args.paths) <= len(names)):
+        parser.error("expected " + " ".join(f"<{n}>" for n in names))
+    given = dict(zip(names, args.paths))
+    expected_of = {"stock": STOCK, "cockpit": COCKPIT, "terminal": TERMINAL, "scoped": SCOPED}
+    for name, path in given.items():
+        if hashlib.sha256(path.read_bytes()).hexdigest() != expected_of[name]:
+            parser.error(f"Unexpected SHA-256 for {name} {path}")
 
     lib = ctypes.WinDLL("msdelta", use_last_error=True)
     path_type = wintypes.LPCWSTR
@@ -38,8 +47,13 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     # The second patch uses the fitted mission as its base, including when Setup
     # adopts an already-fitted local cockpit that lacks the terminal pose file.
-    for source, target, expected, name in ((args.stock, args.cockpit, COCKPIT, "Firewalker.delta"),
-                                           (args.cockpit, args.terminal, TERMINAL, "Terminal.delta")):
+    pairs = []
+    if "stock" in given:
+        pairs += [(given["stock"], given["cockpit"], COCKPIT, "Firewalker.delta"),
+                  (given["cockpit"], given["terminal"], TERMINAL, "Terminal.delta")]
+    if "scoped" in given:
+        pairs.append((given["cockpit"], given["scoped"], SCOPED, "Scope.delta"))
+    for source, target, expected, name in pairs:
         with tempfile.TemporaryDirectory(dir=args.output) as tmp:
             patch = Path(tmp) / name
             restored = Path(tmp) / "result"

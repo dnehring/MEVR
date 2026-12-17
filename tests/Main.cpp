@@ -13195,6 +13195,8 @@ int RunThespianTests();
 // tests/TraversalTests.cpp: the vault's double A, its record, view and cue (core/vr/Traversal, research/le2-traversal.md).
 int RunTraversalTests();
 int RunGoalStepTests();
+// tests/HammerheadScopeTests.cpp: the Hammerhead's gun-camera zoom (core/vr/HammerheadScope).
+int RunHammerheadScopeTests();
 // tests/HandContactTests.cpp: the hand stopped at other characters' bodies (core/ik/HandContact, research/73).
 int RunHandContactTests();
 // tests/ContactShapesTests.cpp: the hands' shapes fitted to each model (core/ik/ContactShapes, research/104).
@@ -13517,6 +13519,7 @@ int main() {
     gFailures += RunSquadGazeTests();
     gFailures += RunBodySpheresTests();
     gFailures += RunBodyStandInTests();
+    gFailures += RunHammerheadScopeTests();
     gFailures += RunClubBoostTests();
     gFailures += RunHairChainTests();
     gFailures += RunJiggleTests();

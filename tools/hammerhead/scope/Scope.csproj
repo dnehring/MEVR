@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: MIT -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- The Legendary Explorer nightly ME3Tweaks Mod Manager keeps in the repository's mod-manager folder (gitignored). -->
+    <LexDir>$(MSBuildThisFileDirectory)../../../mod-manager/ME3TweaksModManager/data/ExternalTools/Legendary Explorer (Nightly)</LexDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+    <Reference Include="LegendaryExplorerCore" HintPath="$(LexDir)/LegendaryExplorerCore.dll" Private="false" />
+    <Reference Include="Serilog" HintPath="$(LexDir)/Serilog.dll" Private="false" />
+  </ItemGroup>
+</Project>
