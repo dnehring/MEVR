@@ -41,6 +41,8 @@ try {
     tools\le2-halcyon-run\prep.ps1 -Holder $h [-Tag what] [-Diagnostics] [-CalibrationKey owner] [-BuildDir <dir>]   # default build-trilogy
     #   [-FakeDriver mevrfake -HeadsetProfile psvr2]: our driver, 90 Hz unattended while frames fit the period (research/125)
     #   [-FakeGpuLoadMs 5]: with it, the GPU held at each present as on a wired headset (research/125 7b; live: fake-headset.ps1 -SetGpuLoadMs)
+    #   [-HammerheadCockpit]: ME2's Hammerhead from its cockpit. A run reads only its own ASI ini ([Debug] shared = 0): a setting
+    #   it needs goes there (prep's switches, or appended within the stretch), never into settings.ini (gotchas/sequel-run-ignores-settings-ini)
     tools\le2-halcyon-run\launch.ps1 -Holder $h            # Steam's -game 2, waits for XR and the mod's settings to settle
     tools\le2-halcyon-run\load.ps1 -Holder $h [-Save <career>\<file>.pcsav]   # default: VR Shepard's Save 4, Freedom's Progress
     # ... checks ...

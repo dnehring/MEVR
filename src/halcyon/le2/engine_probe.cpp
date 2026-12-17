@@ -1985,18 +1985,34 @@ bool ReadCabinEye(std::uintptr_t pawn, std::uintptr_t c, VehicleSeatPose &pose, 
 }
 } // namespace
 
+// [MEVR] Why the cockpit is not attached, logged when it changes (the attach line says when it is).
+static void NoteCabinGate(const char *why) noexcept
+{
+    static const char *last = nullptr;
+    if (why == last) return;
+    last = why;
+    if (why) ME2VR::Log::Line(std::string("[MEVR] Firewalker cockpit not attached: ") + why);
+}
+
 void UpdateHammerheadCockpit(bool enabled, int opticMode) noexcept
 {
     std::uintptr_t pawn{};
-    if (enabled && !CalcViewHook::GetCinematic() && !D3DCapture::GetMenuMode() && InDrivableVehicle(&pawn))
+    const bool cinematic = CalcViewHook::GetCinematic(), menu = D3DCapture::GetMenuMode();
+    if (enabled && !cinematic && !menu && InDrivableVehicle(&pawn))
     {
         // A cinematic can take the camera while the controller still possesses its vehicle.
         std::uintptr_t pc{}, camera{}, target{}, pending{};
         if (!SafeReadPtr(GetPrimaryLocalPlayer() + 0x68, &pc) || !SafeReadPtr(pc + 0x6A0, &camera) ||
             !SafeReadPtr(camera + 0x410, &target) || !SafeReadPtr(camera + 0x448, &pending) ||
             (target != pawn && target != pc) || (pending && pending != pawn && pending != pc))
+        {
             pawn = 0;
+            NoteCabinGate("the camera's view target is another actor");
+        }
     }
+    else if (std::uintptr_t vehicle{}; InDrivableVehicle(&vehicle))
+        NoteCabinGate(!enabled ? "the setting is off ([Experimental] HammerheadFirstPerson)"
+                      : cinematic ? "a cinematic has the camera" : "the menu mode is on");
     VehicleSeatPose currentEye{};
     HammerheadBasis basis{};
     if (pawn && pawn == gCabin.pawn && !ReadCabinEye(pawn, gCabin.parts[0].component, currentEye, &basis)) pawn = 0;
@@ -2024,11 +2040,15 @@ void UpdateHammerheadCockpit(bool enabled, int opticMode) noexcept
     if (!gCabin.pawn)
     {
         CabinView found{};
-        if (!FindCabin(pawn, found) || !FindPrimSetHiddenFn() || !FindSetOwnerNoSeeFn())
-            return;
+        if (!FindCabin(pawn, found)) { NoteCabinGate("the vehicle has no cockpit parts (FindCabin)"); return; }
+        if (!FindPrimSetHiddenFn() || !FindSetOwnerNoSeeFn()) { NoteCabinGate("SetHidden or SetOwnerNoSee not found"); return; }
         VehicleSeatPose pose{};
         if (!ReadCabinEye(pawn, found.parts[0].component, pose, &basis))
+        {
+            NoteCabinGate("the cabin's eye is not where the chassis puts it (ReadCabinEye)");
             return;
+        }
+        NoteCabinGate(nullptr);
         gCabin = found;
         FpSetOwnerNoSee(gCabin.stock, true);
     }

@@ -17,6 +17,7 @@ param(
     [switch]$Diagnostics,
     [switch]$FirstVrStart,                                   # LE2: let the host's first-VR-start rule size the render target
     [switch]$SubmitDepth,                                    # LE2 VR, LE3 -RendererPreview: [Stereo] submitDepth = 1, per-eye depth on the world layer (research/80)
+    [switch]$HammerheadCockpit,                              # LE2: [Experimental] HammerheadFirstPerson = 1, the Hammerhead driven from its cockpit (docs/systems/mako.md)
     [ValidateRange(0, 5)][int]$PreviewAlternateFrameWarp = 0,     # LE3 -RendererPreview: [Stereo] alternateFrameWarp, the hybrid stereo's mode (research/78 section 8.1)
     [ValidateRange(0, 2)][int]$PreviewDlssSr = 0,                 # LE3 -RendererPreview, an NGX -BuildDir: [Stereo] dlssSr (1 full eye, 2 fixed foveated; research/78-afw 10.2)
     [ValidateSet('', '-1', '0')][string]$PreviewHdrDisplay = '',   # LE3 -RendererPreview: [Colour] hdrDisplay from the first frame ('0': the display's own HDR answer, the float frame on an HDR desktop)
@@ -37,7 +38,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($RealHeadset) {
-    if ($DesktopDump -or $EngineProbe -or $EngineRequests -or $RendererPreview -or $Diagnostics -or $FirstVrStart -or $SubmitDepth -or $CalibrationKey -or $BuildDir) {
+    if ($DesktopDump -or $EngineProbe -or $EngineRequests -or $RendererPreview -or $Diagnostics -or $FirstVrStart -or $SubmitDepth -or $HammerheadCockpit -or $CalibrationKey -or $BuildDir) {
         throw '-RealHeadset takes no other mode, build or setting: the installed build runs as the owner has it'
     }
     . "$PSScriptRoot\session-common.ps1"
@@ -83,6 +84,7 @@ if ($RealHeadset) {
 if ($PreviewEyeFrustum -and $PreviewSharedWindow) { throw 'Give -PreviewEyeFrustum (the default) or -PreviewSharedWindow, not both' }
 if ($FirstVrStart -and $Game -ne 'LE2') { throw '-FirstVrStart is for LE2 runs (the LE3 preview fixes its size with -PreviewRenderSize)' }
 if ($SubmitDepth -and ($DesktopDump -or ($Game -eq 'LE3' -and -not $RendererPreview))) { throw '-SubmitDepth is for LE2 VR runs and LE3 -RendererPreview runs (research/80)' }
+if ($HammerheadCockpit -and $Game -ne 'LE2') { throw '-HammerheadCockpit is for LE2 runs (the Hammerhead is ME2''s)' }
 if ($PreviewAlternateFrameWarp -and -not ($Game -eq 'LE3' -and $RendererPreview)) { throw '-PreviewAlternateFrameWarp is for LE3 -RendererPreview runs (LE2: tools/le2-halcyon-run/afw-sweep.ps1)' }
 if ($PreviewDlssSr -and -not ($Game -eq 'LE3' -and $RendererPreview)) { throw '-PreviewDlssSr is for LE3 -RendererPreview runs' }
 if ($CalibrationKey -and ($Game -ne 'LE2' -or $DesktopDump)) { throw '-CalibrationKey is for LE2 VR runs' }
@@ -263,7 +265,10 @@ $calibrationLine = if ($CalibrationKey) { "calibrationKey = $CalibrationKey`r`n"
 # -SubmitDepth: [Stereo] submitDepth = 1 (read at the host's attach by the render levers' depth taps and at the XR instance by
 # the depth layer; research/80 section 6.3), in this file because the run reads it alone.
 $depthLines = if ($SubmitDepth) { "[Stereo]`r`nsubmitDepth = 1`r`n" } else { '' }
-[IO.File]::WriteAllText("$b\ASI\${Game}MEVR.ini", "[Debug]`r`nshared = 0`r`nopenxrRuntime = $steamvr`r`n$calibrationLine$firstStart[Menu]`r`ncontrolsShown = 1`r`n$depthLines")
+# -HammerheadCockpit: the Hammerhead drives from the chase camera unless this is on (the owner, 2026-11-28); the player's
+# settings.ini says so for the owner, but a run reads this file alone, so without it the cockpit never attaches in a run.
+$cockpitLines = if ($HammerheadCockpit) { "[Experimental]`r`nHammerheadFirstPerson = 1`r`n" } else { '' }
+[IO.File]::WriteAllText("$b\ASI\${Game}MEVR.ini", "[Debug]`r`nshared = 0`r`nopenxrRuntime = $steamvr`r`n$calibrationLine$firstStart[Menu]`r`ncontrolsShown = 1`r`n$depthLines$cockpitLines")
 $ini = Join-Path $b 'MELE2VR.ini'
 if ($Diagnostics -and (Test-Path -LiteralPath $ini)) {
     $t = [IO.File]::ReadAllText($ini) -replace '(?m)^Diagnostics=0', 'Diagnostics=1'

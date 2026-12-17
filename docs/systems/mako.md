@@ -114,9 +114,11 @@ windshield, 30, 12, 5 degrees, then off (ME1's `ZoomTick` fields), with a red re
   (`anyview`: run without the host's cockpit drawn, a test of the capture from the chase view); log `hammerhead scope:`.
 - **In the game** (fake headset, 2026-12-16, `BioP_N7DriveBy` by console): the rows found on the vehicle, the material showing
   the capture (1536×348), 30 then 5 degrees with all 20 rows and the reticle, `zoom off` back to see-through with the capture
-  parked. Seen only from the chase view (`anyview`): on that machine the host's cockpit did not attach at all, with v055's
-  package as much as v056's (no `Firewalker cockpit attached` line, `[Experimental] HammerheadFirstPerson = 1`), so the
-  picture on the windshield, its alignment and the R3 press are the headset's to check.
+  parked. Then from the driver's seat (a second run, the cockpit on through `prep.ps1 -HammerheadCockpit`: a run reads its
+  own ini, gotchas/sequel-run-ignores-settings-ini): the picture fills the windshield under the top display with the reticle
+  over its centre, 30 and 5 degrees each magnifying the ground ahead the see-through view shows (no controllers: the aim
+  straight ahead, the vehicle nose-down), the vehicle's roll kept. Seen: the windshield's centre strut darkens a band down
+  the middle of the picture. Left for the headset: the R3 press, the picture against where shots land, the strut band.
 - **Setup:** `assets/hammerhead/Scope.delta` makes v056 of v055 (`tools/hammerhead/build-patch.py --scope-only`), after
   `Firewalker.delta` on a stock mission or alone over an installed v055 (no stock backup needed; checked on a fake game,
   2026-12-16; `tools/hammerhead/test-setup.py --cockpit-mission`).
