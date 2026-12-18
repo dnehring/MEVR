@@ -128,6 +128,37 @@ Vec3 ShoulderGrip(ShoulderFrame const& frame, Vec3 up, Vec3 stock, bool mirror) 
     return frame.origin + frame.right * x + u * stock.y - frame.forward * stock.z;
 }
 
+double StockKept(double distance, double full, double none) {
+    if (!std::isfinite(distance) || !std::isfinite(full) || !std::isfinite(none)) {
+        return distance;
+    }
+    full = std::max(full, 0.0);
+    if (distance <= full) {
+        return 0.0;
+    }
+    if (none <= full || distance >= none) {
+        return distance;
+    }
+    // On t in [0, 1] across the band: 0 with slope 0 at `full`, `none` with slope 1 at `none`.
+    double const span = none - full;
+    double const t = (distance - full) / span;
+    double const t2 = t * t;
+    double const t3 = t2 * t;
+    return std::clamp(none * (3.0 * t2 - 2.0 * t3) + span * (t3 - t2), 0.0, distance);
+}
+
+Vec3 StockPulled(Vec3 grip, Vec3 stock, double full, double none) {
+    if (!Finite(grip) || !Finite(stock)) {
+        return grip;
+    }
+    Vec3 const away = grip - stock;
+    double const distance = Length(away);
+    if (distance < 1e-9) {
+        return stock;
+    }
+    return stock + away * (StockKept(distance, full, none) / distance);
+}
+
 bool OnGun(Vec3 point, Vec3 barrelInHand, Vec3 muzzleInHand) {
     if (!Finite(point) || !Finite(barrelInHand) || !Finite(muzzleInHand) || Length(barrelInHand) < 1e-9 ||
         Length(point) < kForegripMinSpan) {

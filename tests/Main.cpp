@@ -11309,6 +11309,31 @@ void TestCalibration() {
     CHECK(mevr::ik::Shouldered(torsoFrame.origin, torsoFrame.forward, up, onShoulder, false, shoulderZone));
     CHECK(mevr::ik::Length(mevr::ik::ShoulderGrip(torsoFrame, up, shoulderStock) - onShoulder) < 1e-9);
     CHECK(mevr::ik::Length(mevr::ik::ShoulderGrip(torsoFrame, up, shoulderStock, true) - (eyes + Vec3{-0.18, -0.20, 0.05})) < 1e-9);
+    // The stock's pull is gradual (research/133: the grip jumped 11-38 cm onto the stock point at the zone's edge): onto
+    // it within 3 cm, none from 12 cm, continuous, never decreasing, never past the stock point, the slope bounded.
+    CHECK(mevr::ik::StockKept(0.0) == 0.0 && mevr::ik::StockKept(0.03) == 0.0);
+    CHECK(mevr::ik::StockKept(0.12) == 0.12 && mevr::ik::StockKept(0.30) == 0.30);
+    {
+        double last = 0.0;
+        double steepest = 0.0;
+        bool ordered = true;
+        for (int i = 1; i <= 2000; ++i) {
+            double const d = 0.15 * i / 2000.0;
+            double const kept = mevr::ik::StockKept(d);
+            ordered = ordered && kept >= last - 1e-12 && kept <= d + 1e-12;
+            steepest = std::max(steepest, (kept - last) / (0.15 / 2000.0));
+            last = kept;
+        }
+        CHECK(ordered);
+        CHECK(steepest < 1.85);  // no step anywhere: the pulled grip moves at most 1.85 times as fast as the hand
+    }
+    CHECK(std::abs(mevr::ik::StockKept(0.12 - 1e-6) - (0.12 - 1e-6)) < 1e-8);  // slope 1 into the band's end
+    CHECK(mevr::ik::StockKept(0.05, 0.05, 0.05) == 0.0 && mevr::ik::StockKept(0.06, 0.05, 0.05) == 0.06);  // an empty band
+    Vec3 const stockAt = onShoulder;
+    CHECK(mevr::ik::Length(mevr::ik::StockPulled(stockAt + Vec3{0.02, 0.0, 0.0}, stockAt) - stockAt) < 1e-12);
+    CHECK(mevr::ik::Length(mevr::ik::StockPulled(stockAt + Vec3{0.0, 0.15, 0.0}, stockAt) - (stockAt + Vec3{0.0, 0.15, 0.0})) < 1e-12);
+    Vec3 const halfway = mevr::ik::StockPulled(stockAt + Vec3{0.0, 0.0, -0.075}, stockAt);  // ahead of the shoulder, in the band
+    CHECK(std::abs(halfway.x - stockAt.x) < 1e-12 && halfway.z < stockAt.z && halfway.z > stockAt.z - 0.075);
     // Turned with the torso too: the frame and the shoulder point turn with it.
     mevr::ik::ShoulderFrame const allTurned = mevr::ik::ShoulderFrameOf(eyes, headTurned, up, headTurned);
     CHECK(allTurned.valid && mevr::ik::Length(allTurned.origin - eyes) < 1e-9 && mevr::ik::Length(allTurned.forward - headTurned) < 1e-9);

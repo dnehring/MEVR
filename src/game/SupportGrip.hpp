@@ -96,9 +96,10 @@ gamepad::Options PadOptions();
 ik::ShoulderFrame ShoulderFrameAt(XrPosef const& head);
 // The shouldered stock ([Controls] shoulderStock, the owner, 2026-12-02: "the buttstock would almost go to my chest"):
 // while a two-handed gun (ik::MayShoulder) is held with both hands and the gun hand's grip is at the calibrated shoulder,
-// the gun hand's grip (tracking meters) is moved onto the calibrated stock point in the shoulder's frame, blended in and
+// the gun hand's grip (tracking meters) is pulled toward the calibrated stock point in the shoulder's frame, blended in and
 // out over kStockBlendSeconds, so the gun pivots at the shoulder and points from it toward the support hand; else `grip`
-// as it is. hand_targets places Shepard's gun hand from it.
+// as it is. The pull is gradual by the controller's distance from the stock point (ik::StockPulled, research/133): onto it
+// within 3 cm, none from 12 cm, so the grip never jumps there. hand_targets places Shepard's gun hand from it.
 inline constexpr double kStockBlendSeconds = 0.15;
 XrVector3f StockGrip(XrPosef const& head, XrVector3f grip);
 // 0 off .. 1 the grip fully on the shoulder point.

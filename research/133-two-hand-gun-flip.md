@@ -69,3 +69,19 @@ controller). Not in the menu.
    more than a few degrees at the edge. Test: replay the recordings above (the swing at the edge under 5 degrees).
 3. Independently of either: the two-hand line from grip point to grip point (the right fist on the controller, the left
    controller's grip position) instead of wrist to wrist, so turning a controller does not turn the barrel.
+
+## The fix: a gradual stock (the owner's choice, 2026-12-17: "Gradual stock")
+
+Fix 2, with the band ending at the zone's tolerance rather than 8 cm. `ik::StockPulled` (core/ik/TwoHand) pulls the gun
+hand's grip toward the stock point by its distance from it: onto the point within 3 cm (`kStockFullMeters`), no pull from
+12 cm (`kStockNoneMeters`, the tolerance of `ShoulderZoneAround`), a cubic Hermite between, continuous in value and slope,
+never decreasing and never past the stock point (the pulled grip moves at most 1.8 times as fast as the hand, radially).
+`support_grip::StockGrip` applies it under the zone's eased weight as before. Since the pull is nil wherever the zone's edge
+is (12 cm and more from the stock point), the zone switching on or off no longer moves the gun; the stock holds only a
+hand that is actually at the shoulder. Tests: `StockKept` / `StockPulled` in mevr-tests.
+
+Replayed over the recordings with the scan above (the head frame, left squeeze as "both hands"): the largest extra barrel
+swing in one frame, beyond the controllers' own turn, went from 5.3 / 9.3 / 3.0 / 1.4 degrees (the owner's 2026-12-08
+sessions) and 1.1 / 2.7 (reports 12-04, 12-12) to 0.0 / 0.0 / 0.0 / 0.0 and 0.9 / 0.3. In the owner's 12-08 sessions the
+controller sat 11-21 cm from the stock point while "at the shoulder" (p10-p90), so the stock now rarely acts there; in the
+two reports' recordings it sat 4-8 cm away and keeps a partial pull. Fix 3 (grip-to-grip line) is not made.

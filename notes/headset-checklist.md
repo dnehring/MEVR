@@ -191,6 +191,12 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
 
 ## 1. Newest (2026-11-03 to 11-05)
 
+### The gradual shoulder stock (2026-12-17; research/133; docs/systems/weapons.md "The shouldered stock")
+- [ ] Calibrated, any game: hold the assault rifle and the sniper rifle with both hands, shoulder them and aim slowly left and
+  right, then lower the right hand off the shoulder and back: does the gun follow without ever flipping? With the right hand
+  on the shoulder, does the stock still feel planted there (it now holds only within a few centimetres of the calibrated
+  point)?
+
 ### The weapon sight picture (the owner, 2026-12-08; research/126; docs/systems/weapons.md "The weapon sight picture")
 - [ ] Fixed grip (Controls > Weapon drawn), any game, each controller type: draw the pistol, then the assault rifle, shotgun
   and sniper rifle, and point each at a mark without looking down the sight: does the dot sit where you expect, the same for

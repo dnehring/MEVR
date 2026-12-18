@@ -441,7 +441,8 @@ XrVector3f StockGrip(XrPosef const& head, XrVector3f grip) {
     if (!stock || !frame.valid) {
         return grip;
     }
-    ik::Vec3 const at = ik::ShoulderGrip(frame, {0.0, 1.0, 0.0}, *stock, gun_hand::GunInLeft());
+    // Pulled gradually by the controller's distance from the stock point (research/133), never moved there outright.
+    ik::Vec3 const at = ik::StockPulled({grip.x, grip.y, grip.z}, ik::ShoulderGrip(frame, {0.0, 1.0, 0.0}, *stock, gun_hand::GunInLeft()));
     double const w = vr::ads::Smooth(static_cast<float>(gStockWeight));
     return {static_cast<float>(grip.x + (at.x - grip.x) * w), static_cast<float>(grip.y + (at.y - grip.y) * w),
         static_cast<float>(grip.z + (at.z - grip.z) * w)};

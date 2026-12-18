@@ -327,11 +327,14 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   the zone turned with the head: 45 degrees of head turn carried it off a grip that stayed on the shoulder and toward the chest.
 - **The gun pivots at the shoulder** (`[Controls] shoulderStock = 1`, on, the owner's yes 2026-12-02 to try): with both hands
   on a two-handed gun (assault rifle, shotgun, sniper rifle) and the gun hand's grip in that zone, `support_grip::StockGrip`
-  moves the grip hand_targets gives Shepard's gun hand onto the guided calibration's stock point (`rifleStock`) in the same
-  frame (mirrored for a gun in the left hand), eased over 0.15 s (`kStockBlendSeconds`, smoothstep). The two-hand aim then
+  pulls the grip hand_targets gives Shepard's gun hand toward the guided calibration's stock point (`rifleStock`) in the same
+  frame (mirrored for a gun in the left hand), eased over 0.15 s (`kStockBlendSeconds`, smoothstep). **The pull is gradual**
+  (2026-12-17, research/133: a player's two-handed guns "flipped" as the grip jumped 11-38 cm onto the stock point at the
+  zone's edge): `ik::StockPulled` puts the grip on the stock point within 3 cm of it, leaves it alone from 12 cm (the zone's
+  tolerance, so the zone switching moves no gun), a smooth monotone curve between. The two-hand aim then
   points the barrel from the shoulder toward the left hand; the right controller only fires. The zone test still reads the real
   controller, so the anchor can't hold itself on. No stock point measured: nothing changes. Log `support grip: the stock on
-  the shoulder` / `off the shoulder`. Every game (shared module). Tests: `ShoulderFrameOf` / `ShoulderGrip` in mevr-tests.
+  the shoulder` / `off the shoulder`. Every game (shared module). Tests: `ShoulderFrameOf` / `ShoulderGrip` / `StockKept` / `StockPulled` in mevr-tests.
 - **A shotgun in one hand is held like the pistol** (`[Controls] shotgunOneHanded = 1`; the owner, 2026-12-02: one-handed
   it pitched down, "necessary for biotic builds"). The long guns take the guided calibration's rifle stance, measured
   shouldered with both hands, the right wrist cocked: held out alone, that frame pointed the barrel down. For a shotgun

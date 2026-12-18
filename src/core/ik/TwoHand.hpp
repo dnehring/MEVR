@@ -72,6 +72,17 @@ ShoulderFrame ShoulderFrameOf(Vec3 eye, Vec3 headForward, Vec3 up, std::optional
 // The right grip at the shoulder: the calibrated stock point (`stock`: x right, y up, z back, meters, as ShoulderZoneAround)
 // placed in `frame`. A gun in the left hand mirrors it (`mirror`: x left).
 Vec3 ShoulderGrip(ShoulderFrame const& frame, Vec3 up, Vec3 stock, bool mirror = false);
+// The shouldered stock's pull, gradual by the gun hand's distance from the stock point (research/133: a player's two-handed
+// guns flipped as the grip jumped 11-38 cm onto the stock point at the zone's edge). StockKept is the distance from the
+// stock point the pulled grip keeps: 0 within `full` (the grip on the stock point), `distance` itself from `none` on (no
+// pull), a cubic Hermite between that is continuous in value and slope, never decreasing and never above `distance`, so
+// the grip never jumps, never moves against the hand, and never crosses the stock point; its slope peaks near 1.8 for the
+// defaults. `none` is the zone's tolerance (ShoulderZoneAround), so crossing the zone's edge moves no gun.
+inline constexpr double kStockFullMeters = 0.03;
+inline constexpr double kStockNoneMeters = 0.12;
+double StockKept(double distance, double full = kStockFullMeters, double none = kStockNoneMeters);
+// `grip` pulled toward `stock` along their line to StockKept's distance; `grip` as it is when not finite.
+Vec3 StockPulled(Vec3 grip, Vec3 stock, double full = kStockFullMeters, double none = kStockNoneMeters);
 
 // Along the barrel from the rear hand, and how far off the barrel's line (units), for logs and for
 // deciding whether two hands define the gun's axis.
