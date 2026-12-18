@@ -27,6 +27,7 @@ constexpr std::uint64_t kStaleMs = 1000;  // a request not renewed for this long
 
 std::array<std::atomic<ue3::Object const*>, kMaxPeople> gWanted{};
 std::atomic<bool> gBroken{false};
+std::atomic<DWORD> gPublishThread{0};
 ik::inertial::Settings gSettings;
 ik::inertial::RootLockLimits gRootLock;
 bool gWalkInHold = false;  // Request::walkInHold (lane STAGE1)
@@ -110,13 +111,14 @@ void NoteAbsorbed(Absorbed a) {
     while (q.size() > kMaxAbsorbed) q.pop_front();
 }
 
-bool ReadGuarded(ue3::Object* mesh, skeleton::BoneAtom* out, int capacity, int* count) {
+bool ReadGuarded(ue3::Object* mesh, skeleton::BoneAtom* out, int capacity, int* count, ik::Affine* outToWorld) {
     __try {
         std::span<skeleton::BoneAtom> const bases = skeleton::SpaceBases(mesh);
         int const n = static_cast<int>(bases.size());
         if (n <= 0 || n > capacity) return false;
         for (int i = 0; i < n; ++i) out[i] = bases[static_cast<std::size_t>(i)];
         *count = n;
+        *outToWorld = skeleton::LocalToWorld(mesh);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         gBroken.store(true);
@@ -188,6 +190,9 @@ bool Bind(ue3::Object* mesh, Entry& e) {
     e.beforeWalk.clear();
     e.guardCounted = false;
     e.haveRawFeet = false;
+    e.haveToWorld = false;
+    e.walkSerial = 0;
+    e.chosenFor = 0;
     int face = 0;
     if (head >= 0) {
         std::vector<std::uint8_t> under(static_cast<std::size_t>(count), 0);
@@ -215,6 +220,7 @@ double SecondsSincePublish() {
 } // namespace
 
 void Publish(Request request) {
+    gPublishThread.store(GetCurrentThreadId(), std::memory_order_release);
     if (gQpcPerSecond == 0.0) {
         LARGE_INTEGER f;
         QueryPerformanceFrequency(&f);
@@ -268,7 +274,9 @@ bool Wants(ue3::Object const* component) {
 }
 
 void AfterPose(ue3::Object* component, float /*deltaTime*/) {
-    if (gBroken.load() || GetTickCount64() - gPublishedMs > kStaleMs) return;
+    if (gBroken.load() || GetCurrentThreadId() != gPublishThread.load(std::memory_order_acquire)) return;
+    std::uint64_t const nowMs = GetTickCount64();
+    if (nowMs >= gPublishedMs && nowMs - gPublishedMs > kStaleMs) return;
     auto const found = Entries().find(component);
     if (found == Entries().end()) return;
     Entry& e = found->second;
@@ -280,11 +288,11 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
         ++gRejected;
         return;
     }
-    // (Game thread only: plain statics, no thread_local, so a game that never publishes gets no TLS of this file.)
-    static std::array<skeleton::BoneAtom, kMaxBones> atoms{};
-    static std::vector<ik::Transform> pose;
+    thread_local std::array<skeleton::BoneAtom, kMaxBones> atoms{};
+    thread_local std::vector<ik::Transform> pose;
     int count = 0;
-    if (!ReadGuarded(component, atoms.data(), kMaxBones, &count) || count != e.boneCount) {
+    ik::Affine toWorld;
+    if (!ReadGuarded(component, atoms.data(), kMaxBones, &count, &toWorld) || count != e.boneCount) {
         e.stats.lastReject = "the pose can't be read (not composed yet, or another bone count)";
         ++gRejected;
         return;
@@ -327,7 +335,6 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
         ik::Vec3 const flat{raw.x, raw.y, 0.0};
         // A held body turns where it stands: the anchor kept where it is in the world as the component turns (the owner's report of
         // 2026-12-10: the debriefing's held Jacob and Miranda swung round their pawns on 6.4 m circles as the pawns turned).
-        ik::Affine const toWorld = skeleton::LocalToWorld(component);
         if (e.lock.locked && e.haveToWorld) {
             ik::Vec3 const was = e.lock.anchor;
             e.lock.anchor = ik::inertial::KeepAnchorOnTurn(e.lock.anchor, e.lastToWorld, toWorld);
@@ -391,7 +398,7 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
     // its walk, the steps stop, the lock lets go or a way that holds takes over. A sway (the feet planted) is not held. Every way but
     // Release; off only for the lock A/B (Request::stepOnSpot).
     bool const guard = ik::inertial::StepSpotGuard(e.guard, rawFlatSpeed, rawFootSpeed,
-        ik::TransformPoint(skeleton::LocalToWorld(component), ik::Vec3{}), stepS, e.lock.locked, !gStepOnSpot && way != WalkIn::Release);
+        ik::TransformPoint(toWorld, ik::Vec3{}), stepS, e.lock.locked, !gStepOnSpot && way != WalkIn::Release);
     if (e.guard.inPlace && !e.wasInPlace && e.lastDrawn.size() == static_cast<std::size_t>(count)) e.beforeWalk = e.lastDrawn;
     e.wasInPlace = e.guard.inPlace;
     // The walk-in held (Request::walkInHold, lane STAGE1; WalkIn::Stand, research/110; the guard): while the lock holds and the
@@ -456,7 +463,7 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
     bool const onSpot = e.guard.inPlace && !e.holding;
     if (onSpot) e.stats.onSpotS += stepS;
     if (e.holding) {
-        static std::vector<ik::Transform> animated;
+        thread_local std::vector<ik::Transform> animated;
         animated.assign(pose.begin(), pose.end());
         for (int i = 0; i < count; ++i) {
             std::size_t const u = static_cast<std::size_t>(i);

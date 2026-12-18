@@ -89,14 +89,21 @@ double Wrap(double a) {
     return a <= -std::numbers::pi ? a + 2.0 * std::numbers::pi : a;
 }
 
+// Marks `root` and every descendant in a single O(N) parents-first pass (replaces O(N*depth) IsAncestor loops).
+void FillSubtreeMask(std::span<int const> parents, int root, std::vector<unsigned char>& in) {
+    int const count = static_cast<int>(parents.size());
+    in.assign(parents.size(), 0);
+    if (root < 0 || root >= count) return;
+    in[root] = 1;
+    for (int i = root + 1; i < count; ++i) {
+        in[i] = parents[i] >= 0 ? in[parents[i]] : 0;
+    }
+}
+
 // Turns `bone` and everything below it about the bone's own position.
 void TurnSubtree(std::span<Transform> pose, std::span<int const> parents, int bone, Quat delta, std::vector<unsigned char>& in) {
     int const count = static_cast<int>(pose.size());
-    in.assign(pose.size(), 0);
-    in[bone] = 1;
-    for (int i = bone + 1; i < count; ++i) {
-        in[i] = parents[i] >= 0 ? in[parents[i]] : 0;
-    }
+    FillSubtreeMask(parents, bone, in);
     Vec3 const pivot = pose[bone].translation;
     for (int i = bone; i < count; ++i) {
         if (in[i]) {
@@ -417,31 +424,34 @@ TorsoResult PoseTorso(std::span<Transform> pose, std::span<int const> parents, T
             Vec3 const target = goalHead + up * above;
             double const spine = Length(reference - bottom);
             Vec3 const toTarget = target - bottom;
-            double const bendLimit = std::clamp(goal.maxBendDegrees, 0.0, 89.0) / kDegrees;
+            double const bendLimit = SafeClamp(goal.maxBendDegrees, 0.0, 89.0, 0.0) / kDegrees;
             double const across = std::min(Length(Horizontal(toTarget, up)), spine * std::sin(bendLimit));
             // How far the reference would stand above its target with the spine leaning toward it (+: too high).
-            double const gap = std::sqrt(std::max(0.0, spine * spine - across * across)) - Dot(toTarget, up);
-            double const slack = std::isfinite(goal.crouchSlack) ? std::max(0.0, goal.crouchSlack) : 0.0;
-            double const loose = std::isfinite(goal.crouchLoose) ? std::clamp(goal.crouchLoose, 0.0, 1.0) : 0.0;
-            double wanted = gap - loose * std::clamp(gap, -slack, slack);
+            double const gap = std::sqrt(SafeMax(spine * spine - across * across, 0.0)) - Dot(toTarget, up);
+            double const slack = SafeMax(goal.crouchSlack, 0.0);
+            double const loose = SafeClamp(goal.crouchLoose, 0.0, 1.0, 0.0);
+            double wanted = gap - loose * SafeClamp(gap, -slack, slack, 0.0);
             // A hair of a gap is the skeleton's own (an eye a millimetre off its average): nothing moves for it, and the
             // move grows from zero past it (no step).
             double const deadband = spine * kCrouchDeadbandFraction;
             wanted = std::abs(wanted) > deadband ? std::copysign(std::abs(wanted) - deadband, wanted) : 0.0;
-            double const legsDrop = std::isfinite(goal.maxDrop) ? std::max(0.0, goal.maxDrop) : 0.0;
+            double const legsDrop = SafeMax(goal.maxDrop, 0.0);
             // No deeper than the player's own head went down (TorsoGoal::crouchMaxDrop: a pose higher than standing, as ME2's
-            // run holds him, is the animation's, not the player crouching).
-            double const headDrop = std::isnan(goal.crouchMaxDrop) ? std::numeric_limits<double>::infinity()
-                                                                    : std::max(0.0, goal.crouchMaxDrop);
+            // run holds him, is the animation's, not the player crouching). Infinity or NaN: no limit.
+            double const headDrop = (std::isnan(goal.crouchMaxDrop)
+                || (std::isinf(goal.crouchMaxDrop) && goal.crouchMaxDrop > 0.0))
+                ? std::numeric_limits<double>::infinity()
+                : SafeMax(goal.crouchMaxDrop, 0.0);
             double const maxDrop = std::min(legsDrop, headDrop);
-            double const maxRise = std::isfinite(goal.maxRise) ? std::max(0.0, goal.maxRise) : 0.0;
-            double const lift = std::clamp(-wanted, -maxDrop, maxRise);
+            double const maxRise = SafeMax(goal.maxRise, 0.0);
+            double const lift = SafeClamp(-wanted, -maxDrop, maxRise, 0.0);
             result.crouchGap = gap;
             result.liftLimited = lift != -wanted;
             result.liftByHead = wanted > headDrop && headDrop < legsDrop;
             if (std::isfinite(lift) && lift != 0.0) {
+                FillSubtreeMask(parents, goal.body, in);
                 for (int i = goal.body; i < count; ++i) {
-                    if (IsAncestor(parents, goal.body, i)) {
+                    if (in[i]) {
                         base[i].translation = base[i].translation + up * lift;
                     }
                 }
@@ -500,70 +510,131 @@ TorsoResult PoseTorso(std::span<Transform> pose, std::span<int const> parents, T
     // from where it is now.
     thread_local std::vector<Transform> work;
     int const joints = static_cast<int>(chain.spine.size());
-    // A seat (TorsoGoal::seated): the shoulders' aim refined until the reference itself is at the goal: spread over a curved spine,
-    // a lean of 25-35 degrees left the head bone 9-15 units off the goal the shoulders were aimed for (tests/SeatedBodyTests.cpp).
-    // On foot the single solve, as before.
+    // A seat (TorsoGoal::seated): refine the shoulders' aim & hip slide on ONLY the <=10 probe bones
+    // (spine joints + shoulders + head references), then apply the converged hip slide and run ONE full-skeleton
+    // 3-pass TurnSubtree (bit-for-bit identical to repeating full-skeleton sweeps up to 21x, ~20x faster).
     int const refinements = goal.seated && bend <= maxBend ? kSeatRefinements : 0;
-    for (int refine = 0; refine <= refinements; ++refine) {
-        work.assign(base.begin(), base.end());
-        for (int pass = 0; pass < kPasses; ++pass) {
-            for (int k = 0; k < joints; ++k) {
-                int const bone = chain.spine[k];
-                Vec3 const at = work[bone].translation;
-                Vec3 const nowFacing = Facing(work, left, right, up, facing);
-                Quat const turn = About(up, SignedAngle(nowFacing, facing, up));
-                Vec3 const mid = Midpoint(work, left.upper, right.upper);
-                Quat const lean = FromTo(Rotate(turn, mid - at), reachable - at);
-                double const share = 1.0 / static_cast<double>(joints - k);
-                TurnSubtree(work, parents, bone, Fraction(Normalize(lean * turn), share), in);
+    if (refinements > 0) {
+        thread_local std::vector<int> probeBones;
+        thread_local std::vector<Vec3> probeBase;
+        thread_local std::vector<Vec3> probePos;
+        thread_local std::vector<unsigned char> probeUnderBody;
+        thread_local std::vector<unsigned char> probeUnderSpine;  // flat [joints * probeCount]
+        probeBones.clear();
+        for (int k = 0; k < joints; ++k) probeBones.push_back(chain.spine[k]);
+        int const leftProbe = static_cast<int>(probeBones.size());
+        probeBones.push_back(left.upper);
+        int const rightProbe = static_cast<int>(probeBones.size());
+        probeBones.push_back(right.upper);
+        int const refStart = static_cast<int>(probeBones.size());
+        for (int bone : goal.reference) {
+            if (bone >= 0) probeBones.push_back(bone);
+        }
+        int const probeCount = static_cast<int>(probeBones.size());
+        probeBase.resize(static_cast<std::size_t>(probeCount));
+        probePos.resize(static_cast<std::size_t>(probeCount));
+        probeUnderBody.resize(static_cast<std::size_t>(probeCount));
+        probeUnderSpine.assign(static_cast<std::size_t>(joints * probeCount), 0);
+        for (int p = 0; p < probeCount; ++p) {
+            probeBase[static_cast<std::size_t>(p)] = base[static_cast<std::size_t>(probeBones[static_cast<std::size_t>(p)])].translation;
+            probeUnderBody[static_cast<std::size_t>(p)] = goal.body >= 0 && IsAncestor(parents, goal.body, probeBones[static_cast<std::size_t>(p)]) ? 1 : 0;
+        }
+        for (int k = 0; k < joints; ++k) {
+            int const spineBone = chain.spine[k];
+            for (int p = 0; p < probeCount; ++p) {
+                if (IsAncestor(parents, spineBone, probeBones[static_cast<std::size_t>(p)])) {
+                    probeUnderSpine[static_cast<std::size_t>(k * probeCount + p)] = 1;
+                }
             }
         }
-        if (refine == refinements) {
-            break;
-        }
-        Vec3 reached = referenceIn(work);
-        bool moved = false;
-        // The seat again with the reach the lean really has (a curving spine shortens it: 61.8 to 55 units at 38 degrees), so the
-        // hips move as far as the leaning spine needs; then solved again from there.
-        if (goal.body >= 0) {
-            seated_body::HipsInput again;
-            again.bottom = pivot;
-            again.reference = reached;
-            again.goal = aim;
-            again.up = up;
-            again.forward = result.hipsFacing;
-            again.tolerance = goal.seatTolerance;
-            again.maxRise = std::max(0.0, (std::isfinite(goal.seatMaxRise) ? goal.seatMaxRise : 0.0) - result.seatRise);
-            seated_body::HipsResult const placed = seated_body::PlaceHips(again);
-            if (placed.ok && Length(placed.move) > 1e-6) {
-                for (int i = goal.body; i < count; ++i) {
-                    if (IsAncestor(parents, goal.body, i)) {
-                        base[i].translation = base[i].translation + placed.move;
+        Vec3 totalSeatMove{};
+        for (int refine = 0; refine < refinements; ++refine) {
+            for (int p = 0; p < probeCount; ++p) {
+                probePos[static_cast<std::size_t>(p)] = probeUnderBody[static_cast<std::size_t>(p)]
+                    ? probeBase[static_cast<std::size_t>(p)] + totalSeatMove
+                    : probeBase[static_cast<std::size_t>(p)];
+            }
+            for (int pass = 0; pass < kPasses; ++pass) {
+                for (int k = 0; k < joints; ++k) {
+                    Vec3 const at = probePos[static_cast<std::size_t>(k)];
+                    Vec3 const across = probePos[static_cast<std::size_t>(rightProbe)] - probePos[static_cast<std::size_t>(leftProbe)];
+                    Vec3 const nowFacing = Normalize(Horizontal(Cross(across, up), up), facing);
+                    Quat const turn = About(up, SignedAngle(nowFacing, facing, up));
+                    Vec3 const mid = (probePos[static_cast<std::size_t>(leftProbe)] + probePos[static_cast<std::size_t>(rightProbe)]) * 0.5;
+                    Quat const lean = FromTo(Rotate(turn, mid - at), reachable - at);
+                    double const share = 1.0 / static_cast<double>(joints - k);
+                    Quat const delta = Fraction(Normalize(lean * turn), share);
+                    unsigned char const* const under = probeUnderSpine.data() + static_cast<std::size_t>(k * probeCount);
+                    for (int p = 0; p < probeCount; ++p) {
+                        if (under[p]) {
+                            probePos[static_cast<std::size_t>(p)] = at + Rotate(delta, probePos[static_cast<std::size_t>(p)] - at);
+                        }
                     }
                 }
-                Vec3 const flat = placed.move - up * placed.rise;
-                pivot = pivot + placed.move;
-                reachable = reachable + placed.move;
-                result.seatRise += placed.rise;
-                result.bodyShift = result.bodyShift + flat;
-                result.wantedBodyShift = result.wantedBodyShift + flat;
-                bodyMoved = true;
-                reached = reached + placed.move;
-                moved = true;  // solved again from the moved body
+            }
+            Vec3 reachedSum{};
+            for (int p = refStart; p < probeCount; ++p) {
+                reachedSum = reachedSum + probePos[static_cast<std::size_t>(p)];
+            }
+            Vec3 reached = reachedSum * (1.0 / references);
+            bool moved = false;
+            if (goal.body >= 0) {
+                seated_body::HipsInput again;
+                again.bottom = pivot;
+                again.reference = reached;
+                again.goal = aim;
+                again.up = up;
+                again.forward = result.hipsFacing;
+                again.tolerance = goal.seatTolerance;
+                again.maxRise = SafeMax((std::isfinite(goal.seatMaxRise) ? goal.seatMaxRise : 0.0) - result.seatRise, 0.0);
+                seated_body::HipsResult const placed = seated_body::PlaceHips(again);
+                if (placed.ok && Length(placed.move) > 1e-6) {
+                    totalSeatMove = totalSeatMove + placed.move;
+                    Vec3 const flat = placed.move - up * placed.rise;
+                    pivot = pivot + placed.move;
+                    reachable = reachable + placed.move;
+                    result.seatRise += placed.rise;
+                    result.bodyShift = result.bodyShift + flat;
+                    result.wantedBodyShift = result.wantedBodyShift + flat;
+                    bodyMoved = true;
+                    reached = reached + placed.move;
+                    moved = true;
+                }
+            }
+            if (!moved && Length(aim - reached) < kSeatRefineUnits) {
+                break;
+            }
+            reachable = pivot + Rotate(FromTo(reached - pivot, aim - pivot), reachable - pivot);
+        }
+        if (goal.body >= 0 && Length(totalSeatMove) > 1e-9) {
+            FillSubtreeMask(parents, goal.body, in);
+            for (int i = goal.body; i < count; ++i) {
+                if (in[i]) {
+                    base[i].translation = base[i].translation + totalSeatMove;
+                }
             }
         }
-        // The reference's direction from the bottom joint onto the goal's: the shoulders' aim turned by what is still missing.
-        if (!moved && Length(aim - reached) < kSeatRefineUnits) {
-            break;
+    }
+    work.assign(base.begin(), base.end());
+    for (int pass = 0; pass < kPasses; ++pass) {
+        for (int k = 0; k < joints; ++k) {
+            int const bone = chain.spine[k];
+            Vec3 const at = work[bone].translation;
+            Vec3 const nowFacing = Facing(work, left, right, up, facing);
+            Quat const turn = About(up, SignedAngle(nowFacing, facing, up));
+            Vec3 const mid = Midpoint(work, left.upper, right.upper);
+            Quat const lean = FromTo(Rotate(turn, mid - at), reachable - at);
+            double const share = 1.0 / static_cast<double>(joints - k);
+            TurnSubtree(work, parents, bone, Fraction(Normalize(lean * turn), share), in);
         }
-        reachable = pivot + Rotate(FromTo(reached - pivot, aim - pivot), reachable - pivot);
     }
     if (goal.seated) {
         result.seatGap = Length(aim - pivot) - Length(referenceIn(work) - pivot);
     }
     if (goal.keepBone >= 0 && goal.keepBone < count) {
+        FillSubtreeMask(parents, goal.keepBone, in);
         for (int i = goal.keepBone; i < count; ++i) {
-            if (IsAncestor(parents, goal.keepBone, i)) {
+            if (in[i]) {
                 work[i] = pose[i];
             }
         }
@@ -577,8 +648,9 @@ TorsoResult PoseTorso(std::span<Transform> pose, std::span<int const> parents, T
     }
     int bones = 0;
     int const written = bodyMoved ? goal.body : chain.spine.front();
+    FillSubtreeMask(parents, written, in);
     for (int i = written; i < count; ++i) {
-        if (IsAncestor(parents, written, i)) {
+        if (in[i]) {
             pose[i] = work[i];
             ++bones;
         }
@@ -631,11 +703,11 @@ LegRoom LegsRoom(std::span<Transform const> pose, std::span<ArmChain const> legs
         double const height = Dot(hip - ankle, u);
         double const aside = Length(Horizontal(hip - ankle, u));
         auto const reach = [&](double fraction) {
-            double const r = std::clamp(fraction, 0.0, 1.0) * length;
-            return std::sqrt(std::max(0.0, r * r - aside * aside));
+            double const r = SafeClamp(fraction, 0.0, 1.0, 0.0) * length;
+            return std::sqrt(SafeMax(r * r - aside * aside, 0.0));
         };
-        double const drop = std::max(0.0, height - reach(foldFraction));
-        double const rise = std::max(0.0, reach(straightFraction) - height);
+        double const drop = SafeMax(height - reach(foldFraction), 0.0);
+        double const rise = SafeMax(reach(straightFraction) - height, 0.0);
         room.drop = any ? std::min(room.drop, drop) : drop;
         room.rise = any ? std::min(room.rise, rise) : rise;
         any = true;

@@ -25,6 +25,19 @@ inline double Length(Vec3 a) { return std::sqrt(Dot(a, a)); }
 // Unit vector, or `fallback` when `a` is (nearly) zero.
 Vec3 Normalize(Vec3 a, Vec3 fallback = {0.0, 0.0, -1.0});
 
+// NaN-safe scalar bounds: unlike std::max(v, lo) / std::clamp(v, lo, hi), a NaN input never propagates NaN.
+// SafeClamp clamps +/-inf to [lo, hi] and maps NaN to fallback; SafeMax maps non-finite values to lo.
+inline double SafeMax(double v, double lo) noexcept {
+    return std::isfinite(v) && v > lo ? v : lo;
+}
+inline double SafeClamp(double v, double lo, double hi, double fallback) noexcept {
+    if (std::isnan(v)) return fallback;
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+inline double SafeClamp(double v, double lo, double hi) noexcept {
+    return SafeClamp(v, lo, hi, lo);
+}
+
 // Body heading (yaw about +Y, radians; 0 = -Z, positive = turned left) that follows the head
 // only once the head turns past a deadzone, so looking around doesn't twist the torso, and
 // slowly re-centers under the head while the head holds still.

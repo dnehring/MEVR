@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include "engine/BodyBounds.hpp"
 
+#include "core/Exe.hpp"
 #include "core/Hook.hpp"
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
 #include "engine/Addresses.hpp"
+#include "engine/NativeHook.hpp"
 #include "ue3/Runtime.hpp"
 
 #include <Windows.h>
@@ -35,11 +37,9 @@ constexpr std::uint32_t kUmbraBoundsRva = addresses::kPrimitiveUmbraBounds;
 using tUpdateBounds = void(void* component);
 using tUmbraBounds = void(void* component);
 
-tUpdateBounds* gOrig = nullptr;  // written before the hook goes live (core/Hook)
+NativeHook<tUpdateBounds> gHook;
 tUmbraBounds* gUmbraBounds = nullptr;
 std::atomic<unsigned> gUmbraFaults{0};
-bool gInstalled = false;
-std::atomic<int> gInFlight{0};
 // The player's slots (Pad) first, then kMaxOtherMeshes for each other owner (PadOther); each slot its own pad.
 constexpr int kSlots = kMaxMeshes + kMaxOtherMeshes * static_cast<int>(Other::Count);
 std::atomic<void const*> gMeshes[kSlots];
@@ -64,12 +64,6 @@ void ResolveFields() {
     gBoundsOffset = bounds && bounds->kind == ue3::Kind::Struct && bounds->elementSize == 28 ? bounds->offset : -1;
 }
 
-bool IsFunctionStart(void* address) {
-    DWORD64 imageBase = 0;
-    auto const* const entry = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(address), &imageBase, nullptr);
-    return entry != nullptr && imageBase + entry->BeginAddress == reinterpret_cast<DWORD64>(address);
-}
-
 std::string EntryBytes(void const* address) {
     auto const* const bytes = static_cast<unsigned char const*>(address);
     std::string text;
@@ -79,23 +73,36 @@ std::string EntryBytes(void const* address) {
     return text;
 }
 
+bool GrowBoundsGuarded(void* component, float pad, int slot, float** outExtent) noexcept {
+    __try {
+        auto* const bounds = reinterpret_cast<float*>(static_cast<std::uint8_t*>(component) + gBoundsOffset);
+        float* const extent = bounds + 3;
+        float* const radius = bounds + 6;
+        if (std::memcmp(bounds, gLast[slot], sizeof(gLast[slot])) == 0) {
+            return false;  // still our last result: the engine computed nothing this call
+        }
+        if (!std::isfinite(extent[0]) || !std::isfinite(extent[1]) || !std::isfinite(extent[2]) || !std::isfinite(*radius)) {
+            return false;
+        }
+        extent[0] += pad;
+        extent[1] += pad;
+        extent[2] += pad;
+        *radius += pad * 1.7320508f;  // the sphere still holds the box's corners
+        std::memcpy(gLast[slot], bounds, sizeof(gLast[slot]));
+        *outExtent = extent;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 // The box and the sphere the engine just computed, grown by the pad on every side.
 void PadBounds(void* component, float pad, int slot) {
-    auto* const bounds = reinterpret_cast<float*>(static_cast<std::uint8_t*>(component) + gBoundsOffset);
-    float* const extent = bounds + 3;
-    float* const radius = bounds + 6;
-    if (std::memcmp(bounds, gLast[slot], sizeof(gLast[slot])) == 0) {
-        return;  // still our last result: the engine computed nothing this call
-    }
-    if (!std::isfinite(extent[0]) || !std::isfinite(extent[1]) || !std::isfinite(extent[2]) || !std::isfinite(*radius)) {
+    float* extent = nullptr;
+    if (!GrowBoundsGuarded(component, pad, slot, &extent)) {
         return;
     }
-    extent[0] += pad;
-    extent[1] += pad;
-    extent[2] += pad;
-    *radius += pad * 1.7320508f;  // the sphere still holds the box's corners
     write_journal::Wrote("BodyBounds.pad", extent, 4 * sizeof(float));
-    std::memcpy(gLast[slot], bounds, sizeof(gLast[slot]));
     gPadded.fetch_add(1, std::memory_order_relaxed);
     if (gUmbraBounds != nullptr) {
         __try {
@@ -110,9 +117,9 @@ void PadBounds(void* component, float pad, int slot) {
 // No C++ objects with destructors here, so __finally keeps the in-flight count right even when an exception unwinds
 // through the engine's call.
 void UpdateBoundsHook(void* component) {
-    gInFlight.fetch_add(1, std::memory_order_acquire);
+    gHook.Enter();
     __try {
-        gOrig(component);
+        gHook.Orig()(component);
         if (component != nullptr && gBoundsOffset >= 0) {
             for (int i = 0; i < kSlots; ++i) {
                 if (gMeshes[i].load(std::memory_order_relaxed) == component) {
@@ -123,23 +130,18 @@ void UpdateBoundsHook(void* component) {
             }
         }
     } __finally {
-        gInFlight.fetch_sub(1, std::memory_order_release);
+        gHook.Leave();
     }
 }
 
 } // namespace
 
 bool Install(hook::Context& init) {
-    if (gInstalled) {
+    if (gHook.Installed()) {
         return true;
     }
     if (kUpdateBoundsRva == 0) {
         return false;  // another game: no address
-    }
-    void* const target = init.Resolve(kUpdateBoundsRva);
-    if (target == nullptr || !IsFunctionStart(target)) {
-        log::Error("body bounds: UpdateBounds at {} is not a function start; not hooking", target);
-        return false;
     }
     ResolveFields();
     if (gBoundsOffset < 0) {
@@ -147,42 +149,35 @@ bool Install(hook::Context& init) {
         return false;
     }
     void* const umbra = kUmbraBoundsRva != 0 ? init.Resolve(kUmbraBoundsRva) : nullptr;
-    gUmbraBounds = umbra != nullptr && IsFunctionStart(umbra) ? reinterpret_cast<tUmbraBounds*>(umbra) : nullptr;
-    log::Info("body bounds: UpdateBounds at {} (entry bytes {}); Bounds at +0x{:X}; Umbra's box from Bounds at {}{}", target,
-        EntryBytes(target), gBoundsOffset, umbra, gUmbraBounds != nullptr ? "" : " (not a function start: Umbra keeps the tight box)");
-    if (!hook::Install(init, kHookName, reinterpret_cast<tUpdateBounds*>(target), &UpdateBoundsHook, gOrig)) {
-        log::Error("body bounds: the UpdateBounds hook failed");
+    gUmbraBounds = umbra != nullptr && exe::IsFunctionStart(umbra) ? reinterpret_cast<tUmbraBounds*>(umbra) : nullptr;
+    void* target = nullptr;
+    if (!gHook.Install(init, kHookName, kUpdateBoundsRva, &UpdateBoundsHook, &target)) {
+        gUmbraBounds = nullptr;
         return false;
     }
-    gInstalled = true;
-    log::Info("hooked {}", kHookName);
+    log::Info("body bounds: hooked {} at {} (entry bytes {}); Bounds at +0x{:X}; Umbra's box from Bounds at {}{}", kHookName, target,
+        EntryBytes(target), gBoundsOffset, umbra, gUmbraBounds != nullptr ? "" : " (not a function start: Umbra keeps the tight box)");
     return true;
 }
 
 bool Uninstall(hook::Context& init, bool waitForCalls) {
     Pad(nullptr, 0, 0.0f);
-    if (!gInstalled) {
+    for (int o = 0; o < static_cast<int>(Other::Count); ++o) {
+        PadOther(static_cast<Other>(o), nullptr, 0, 0.0f);
+    }
+    if (!gHook.Installed()) {
         return true;
     }
-    if (!hook::Uninstall(init, kHookName)) {
-        return false;  // still live, and still calling gOrig
+    bool const drained = gHook.Uninstall(init, kHookName, waitForCalls);
+    if (drained) {
+        gUmbraBounds = nullptr;
+        log::Info("unhooked {}", kHookName);
     }
-    gInstalled = false;
-    // A call already inside the detour finishes with the old code: this module must outlive it.
-    for (int i = 0; waitForCalls && i < 200 && gInFlight.load() > 0; ++i) {
-        Sleep(1);
-    }
-    bool const drained = gInFlight.load() == 0;
-    if (!drained && waitForCalls) {
-        log::Error("body bounds: {} UpdateBounds call(s) still in the hook 200 ms after unhooking", gInFlight.load());
-    }
-    gUmbraBounds = nullptr;
-    log::Info("unhooked {}", kHookName);
     return drained;
 }
 
 bool Installed() {
-    return gInstalled;
+    return gHook.Installed();
 }
 
 void Pad(void const* const* meshes, int count, float padUnits) {

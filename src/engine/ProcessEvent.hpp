@@ -16,8 +16,10 @@ namespace mevr::engine::process_event {
 // Out-parameters in `parms` can be modified here.
 using Handler = void (*)(ue3::Object* context, ue3::Function* function, void* parms, void* result);
 
-// Register handlers before Install; the table is read without locking while hooked.
+// Register handlers at startup or dynamically; the RCU dispatch table is read lock-free while hooked.
 void AddPostHandler(ue3::Function* function, Handler handler);
+// Drops entries whose streamed UFunction* has been unloaded (called on world change).
+void PruneDead();
 void ClearHandlers();
 
 // A development trace (game/call_trace): sees every ProcessEvent (native code calling script) after it ran, before the

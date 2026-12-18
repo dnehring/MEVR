@@ -3,6 +3,7 @@
 
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
+#include "core/WriteJournal.hpp"
 #include "core/vr/HitReaction.hpp"
 #include "core/vr/HostView.hpp"
 #include "core/vr/Knockdown.hpp"
@@ -75,8 +76,8 @@ bool gRefuseFile = true;        // [Body] hitReactions = 0 (the default)
 bool gHapticFile = true;        // [Body] hitHaptic = 1 (the default)
 std::uint64_t gSettingsMs = 0;
 bool gFirstPerson = false;      // the tick's facts, for the handlers (all on the game thread)
-ue3::Object* gPawn = nullptr;
-ue3::Object* gController = nullptr;
+ue3::Kept gPawn;
+ue3::Kept gController;
 std::uint64_t gRefused = 0, gLetThrough = 0, gGotThrough = 0, gPulses = 0;
 std::uint64_t gPendingPulses = 0;
 std::uint64_t gLastPulseMs = 0;
@@ -118,8 +119,9 @@ void NoteRefused(std::string what) {
 #if defined(MEVR_GAME_LE1)
 // After BioPawnBehavior.PlayDamageAnim (from ProxyTakeDamage): the player's flag cleared before the AnimTree's next tick reads it.
 void OnPlayDamageAnim(ue3::Object* context, ue3::Function*, void*) {
-    if (context == nullptr || gPawn == nullptr || !ue3::runtime::IsAlive(gPawn)) return;
-    if (gBehavior.Read<ue3::Object*>(gPawn).value_or(nullptr) != context) return;  // another pawn's
+    ue3::Object* const pawn = gPawn.Live();
+    if (context == nullptr || pawn == nullptr) return;
+    if (gBehavior.Read<ue3::Object*>(pawn).value_or(nullptr) != context) return;  // another pawn's
     hr::Facts const facts{.refuse = Refusing(), .firstPerson = gFirstPerson, .players = true};
     if (!hr::Refuse(facts)) {
         ++gLetThrough;
@@ -154,10 +156,11 @@ Verdict& Judge(ue3::Object* action) {
 
 // After BioCustomAction.CanDoCustomAction: a flinch the player's pawn would start answers false.
 void OnCanDo(ue3::Object* context, ue3::Function*, void* result) {
-    if (context == nullptr || result == nullptr || gPawn == nullptr) return;
+    ue3::Object* const pawn = gPawn.Live();
+    if (context == nullptr || result == nullptr || pawn == nullptr) return;
     auto* const answer = static_cast<std::uint32_t*>(result);
     if ((*answer & 1u) == 0) return;  // the game said no already
-    if (gActionPawn.Read<ue3::Object*>(context).value_or(nullptr) != gPawn) return;  // another pawn's action
+    if (gActionPawn.Read<ue3::Object*>(context).value_or(nullptr) != pawn) return;  // another pawn's action
     Verdict& v = Judge(context);
     if (!v.flinch) return;
     hr::Facts const facts{.refuse = Refusing(), .firstPerson = gFirstPerson, .players = true};
@@ -166,6 +169,7 @@ void OnCanDo(ue3::Object* context, ue3::Function*, void* result) {
         return;
     }
     *answer = 0;
+    write_journal::Wrote("HitReaction.canDo", answer, sizeof(*answer));
     if (!v.logged) {
         v.logged = true;
         log::Info("hit reaction: the game's flinch {} refused for Shepard in VR first person (BioCustomAction.CanDoCustomAction answered "
@@ -176,16 +180,18 @@ void OnCanDo(ue3::Object* context, ue3::Function*, void* result) {
 }
 
 ue3::Object* CurrentAction() {
-    if (gPawn == nullptr) return nullptr;
+    ue3::Object* const pawn = gPawn.Live();
+    if (pawn == nullptr) return nullptr;
 #if defined(MEVR_GAME_LE2)
-    std::int32_t const id = gController != nullptr ? gActionId.Read<std::uint8_t>(gController).value_or(0) : 0;
+    ue3::Object* const controller = gController.Live();
+    std::int32_t const id = controller != nullptr ? gActionId.Read<std::uint8_t>(controller).value_or(0) : 0;
 #else
-    std::int32_t const id = gActionId.Read<std::int32_t>(gPawn).value_or(0);
+    std::int32_t const id = gActionId.Read<std::int32_t>(pawn).value_or(0);
 #endif
     ue3::Function* const fn = gGetAction.Get();
     if (id == 0 || fn == nullptr) return nullptr;
     ue3::Params p(ue3::runtime::Get(), fn);
-    if (!p.Valid() || !ue3::runtime::Call(gPawn, fn, p) || p.ReturnBool() != true) return nullptr;
+    if (!p.Valid() || !ue3::runtime::Call(pawn, fn, p) || p.ReturnBool() != true) return nullptr;
     ue3::Object* const action = p.Get<ue3::Object*>("pAction").value_or(nullptr);
     return action != nullptr && ue3::runtime::IsAlive(action) ? action : nullptr;
 }
@@ -193,14 +199,15 @@ ue3::Object* CurrentAction() {
 
 std::vector<ue3::Object*> OtherPawns() {
     std::vector<ue3::Object*> out;
-    if (gPawn == nullptr) return out;
-    ue3::Object* const world = gWorldInfo.Read<ue3::Object*>(gPawn).value_or(nullptr);
+    ue3::Object* const pawn = gPawn.Live();
+    if (pawn == nullptr) return out;
+    ue3::Object* const world = gWorldInfo.Read<ue3::Object*>(pawn).value_or(nullptr);
     if (world == nullptr) return out;
     int guard = 0;
     for (ue3::Object* p = gPawnList.Read<ue3::Object*>(world).value_or(nullptr); p != nullptr && guard < 512;
          p = gNextPawn.Read<ue3::Object*>(p).value_or(nullptr), ++guard) {
         if (!ue3::runtime::IsAlive(p)) break;  // a torn-down level's freed pawn: its NextPawn is garbage
-        if (p != gPawn) out.push_back(p);
+        if (p != pawn) out.push_back(p);
     }
     return out;
 }
@@ -242,20 +249,22 @@ void Tick(float deltaSeconds, Link const& link) {
     (void)deltaSeconds;
     if (!gStarted || !ue3::runtime::Up()) return;
     RefreshSettings();
-    gController = player::Controller();
-    gPawn = gController != nullptr ? player::Pawn(gController) : nullptr;
+    ue3::Object* const controller = player::Controller();
+    ue3::Object* const pawn = controller != nullptr ? player::Pawn(controller) : nullptr;
+    gController = controller != nullptr ? ue3::Kept(controller) : ue3::Kept();
+    gPawn = pawn != nullptr ? ue3::Kept(pawn) : ue3::Kept();
     auto const mode = head_tracking::GameMode();
-    bool const alive = gPawn != nullptr && ue3::runtime::IsAlive(gPawn) && gHealth.Read<std::int32_t>(gPawn).value_or(1) > 0;
+    bool const alive = pawn != nullptr && ue3::runtime::IsAlive(pawn) && gHealth.Read<std::int32_t>(pawn).value_or(1) > 0;
     gFirstPerson = link.vr && vr::host_view::Latest().valid && mode && *mode == 0 && alive;
     bool const refusing = Refusing() && gFirstPerson;
     (void)refusing;  // ME1 reads it in its handler, not here
 #if defined(MEVR_GAME_LE2)
     // The partial physics blend at a hit (BioPawn.DoPhysicsBodyImpact: SetRigidBodyMode and an impulse on the hit bone) off on the
     // player's pawn while refusing; put back otherwise.
-    if (refusing && gPawn != nullptr) {
-        if (!gPhysicsOff || gPhysicsOff.Live() != gPawn) {
-            if (gPhysicsHits.ReadBool(gPawn).value_or(false) && gPhysicsHits.WriteBool(gPawn, false)) {
-                gPhysicsOff = ue3::Kept(gPawn);
+    if (refusing && pawn != nullptr) {
+        if (!gPhysicsOff || gPhysicsOff.Live() != pawn) {
+            if (gPhysicsHits.ReadBool(pawn).value_or(false) && gPhysicsHits.WriteBool(pawn, false)) {
+                gPhysicsOff = ue3::Kept(pawn);
                 log::Info("hit reaction: ME2's physics hit reactions off on Shepard's pawn (BioPawn.bCanPlayPhysicsHitReactions)");
             }
         }
@@ -315,7 +324,8 @@ void Shutdown(bool exiting) {
 #if !defined(MEVR_GAME_LE1)
     gVerdicts.clear();
 #endif
-    gPawn = gController = nullptr;
+    gPawn = ue3::Kept();
+    gController = ue3::Kept();
     gFirstPerson = false;
 }
 
@@ -327,10 +337,11 @@ std::string Console(std::string_view args) {
         gOverride = verb == "auto" ? std::nullopt : std::optional<bool>(verb == "refuse");
         return std::format("hit reaction: {} (this session; `game` is the broken run)", Refusing() ? "the flinch refused" : "the game's flinch");
     }
+    ue3::Object* const pawn = gPawn.Live();
     if (verb == "pawns") {
         std::string out = "hit reaction: pawns:";
         auto const pawns = OtherPawns();
-        auto const self = gPawn != nullptr ? gLocation.Read<ue3::Vector>(gPawn) : std::nullopt;
+        auto const self = pawn != nullptr ? gLocation.Read<ue3::Vector>(pawn) : std::nullopt;
         for (std::size_t i = 0; i < pawns.size(); ++i) {
             auto const at = gLocation.Read<ue3::Vector>(pawns[i]);
             double const d = self && at ? std::hypot(at->x - self->x, at->y - self->y, at->z - self->z) / 100.0 : -1.0;
@@ -352,13 +363,13 @@ std::string Console(std::string_view args) {
         std::string typePath;  // optional: a damage type class ("SFXGame.SFXDamageType_AssaultRifle"; ME3's weapons list none)
         words >> damage >> index >> typePath;
         auto const pawns = OtherPawns();
-        if (damage <= 0.0 || index >= pawns.size() || gPawn == nullptr) {
+        if (damage <= 0.0 || index >= pawns.size() || pawn == nullptr) {
             return std::format("usage: mevr flinch hit <damage> <n> [damage type class] (n of the {} pawns `mevr flinch pawns` lists)", pawns.size());
         }
         ue3::Object* const shooter = pawns[index];
         ue3::Object* const instigator = gPawnController.Read<ue3::Object*>(shooter).value_or(nullptr);
         ue3::Function* const take = gTakeDamage.Get() != nullptr
-            ? ue3::runtime::Get().FindFunction(reinterpret_cast<ue3::Struct const*>(ue3::runtime::Get().ClassOf(gPawn)), "TakeDamage")
+            ? ue3::runtime::Get().FindFunction(reinterpret_cast<ue3::Struct const*>(ue3::runtime::Get().ClassOf(pawn)), "TakeDamage")
             : nullptr;
         ue3::Object* type = nullptr;
         if (ue3::Object* const weapon = gWeapon.Read<ue3::Object*>(shooter).value_or(nullptr)) {
@@ -371,7 +382,7 @@ std::string Console(std::string_view args) {
             type = reinterpret_cast<ue3::Object*>(ue3::runtime::Get().FindClass(typePath));
             if (type == nullptr) return std::format("hit reaction: no class {}", typePath);
         }
-        auto const self = gLocation.Read<ue3::Vector>(gPawn);
+        auto const self = gLocation.Read<ue3::Vector>(pawn);
         auto const from = gLocation.Read<ue3::Vector>(shooter);
         if (take == nullptr || instigator == nullptr || !self || !from) {
             return std::format("hit reaction: missing {}", take == nullptr ? "TakeDamage on Shepard's class"
@@ -385,32 +396,33 @@ std::string Console(std::string_view args) {
         bool const set = p.Valid() && p.Set("DamageAmount", static_cast<float>(damage)) && p.Set("EventInstigator", instigator) &&
                          p.Set("HitLocation", *self) && p.Set("Momentum", momentum) && p.Set("DamageCauser", shooter);
         if (type != nullptr) p.Set("DamageType", type);
-        float const healthBefore = static_cast<float>(gHealth.Read<std::int32_t>(gPawn).value_or(-1));
-        bool const called = set && ue3::runtime::Call(gPawn, take, p);
+        float const healthBefore = static_cast<float>(gHealth.Read<std::int32_t>(pawn).value_or(-1));
+        bool const called = set && ue3::runtime::Call(pawn, take, p);
         return std::format("hit reaction: {}.TakeDamage({:.0f}) from [{}] {} with {} {}; health {:.0f} -> {}; flinches refused {}",
             ue3::runtime::Get().NameText(ue3::runtime::Get().OuterOf(reinterpret_cast<ue3::Object const*>(take))), damage, index,
             ue3::runtime::Get().NameText(shooter), type != nullptr ? ue3::runtime::Get().NameText(type) : std::string("no damage type"),
-            called ? "called" : "NOT called", healthBefore, gHealth.Read<std::int32_t>(gPawn).value_or(-1), gRefused - refusedBefore);
+            called ? "called" : "NOT called", healthBefore, gHealth.Read<std::int32_t>(pawn).value_or(-1), gRefused - refusedBefore);
     }
     if (verb == "play") {
         int id = -1;
         words >> id;
-        if (id <= 0 || gPawn == nullptr) return "usage: mevr flinch play <id> (a custom action id: `mevr knockdown actions`)";
+        if (id <= 0 || pawn == nullptr) return "usage: mevr flinch play <id> (a custom action id: `mevr knockdown actions`)";
         std::uint64_t const refusedBefore = gRefused;
 #if defined(MEVR_GAME_LE2)
+        ue3::Object* const controller = gController.Live();
         ue3::Function* const fn = gPlayReaction.Get();
         if (fn == nullptr) return "hit reaction: SFXPawn_Player.PlayAnimatedReaction not found";
         ue3::Params p(ue3::runtime::Get(), fn);
-        bool const set = p.Valid() && p.Set("CustomAction", static_cast<std::uint8_t>(id)) && p.Set("InstigatedBy", gController) &&
+        bool const set = p.Valid() && p.Set("CustomAction", static_cast<std::uint8_t>(id)) && p.Set("InstigatedBy", controller) &&
                          p.SetBool("bPlayImpact", true);
-        bool const called = set && ue3::runtime::Call(gPawn, fn, p);
+        bool const called = set && ue3::runtime::Call(pawn, fn, p);
         char const* const what = "SFXPawn_Player.PlayAnimatedReaction";
 #else
         ue3::Function* const fn = gStartAction.Get();
         if (fn == nullptr) return "hit reaction: BioPawn.StartCustomAction not found";
         ue3::Params p(ue3::runtime::Get(), fn);
         bool const set = p.Valid() && p.Set("NewAction", static_cast<std::int32_t>(id));
-        bool const called = set && ue3::runtime::Call(gPawn, fn, p);
+        bool const called = set && ue3::runtime::Call(pawn, fn, p);
         char const* const what = "BioPawn.StartCustomAction";
 #endif
         return std::format("hit reaction: {}({}) {} (returned {}); flinches refused {}", what, id, called ? "called" : "NOT called",

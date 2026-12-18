@@ -539,37 +539,243 @@ void CheckTypes() {
     });
 }
 
-#if defined(MEVR_GAME_LE1)
-
-void CheckClasses() {
+// Metadata rows identical across LE1, LE2, and LE3 (deduplicated from per-game tables).
+void CheckCommonMetadata() {
     CheckClass<UObject>("Core.Object");
     CheckClass<UFunction>("Core.Function");
     CheckClass<UClass>("Core.Class");
     CheckClass<AActor>("Engine.Actor");
+    CheckClass<APlayerController>("Engine.PlayerController");
+    CheckClass<ACamera>("Engine.Camera");
+    CheckClass<UWorld>("Engine.World");
+    CheckClass<AWeapon>("Engine.Weapon");
+    CheckClass<USkeletalMeshComponent>("Engine.SkeletalMeshComponent");
+    CheckClass<USkeletalMesh>("Engine.SkeletalMesh");
+    CheckClass<USkeletalMeshSocket>("Engine.SkeletalMeshSocket");
+    CheckClass<UParticleSystemComponent>("Engine.ParticleSystemComponent");
+    CheckClass<USceneCaptureComponent>("Engine.SceneCaptureComponent");
+    CheckClass<USceneCaptureReflectComponent>("Engine.SceneCaptureReflectComponent");
+    CheckClass<USceneCapture2DComponent>("Engine.SceneCapture2DComponent");
+    CheckClass<ASceneCapture2DActor>("Engine.SceneCapture2DActor");
+    CheckClass<UTextureRenderTarget2D>("Engine.TextureRenderTarget2D");
+    CheckClass<AInterpActor>("Engine.InterpActor");
+    CheckClass<UStaticMeshComponent>("Engine.StaticMeshComponent");
+    CheckClass<UEngine>("Engine.Engine");
+    CheckClass<ABioPawn>("SFXGame.BioPawn");
+    CheckClass<ABioPlayerController>("SFXGame.BioPlayerController");
+    CheckClass<ASFXCameraNativeBase>("SFXGame.SFXCameraNativeBase");
+    CheckClass<USFXCameraMode>("SFXGame.SFXCameraMode");
+    CheckClass<USFXCameraMode_Interpolate>("SFXGame.SFXCameraMode_Interpolate");
+    CheckClass<ASFXInventoryManager>("SFXGame.SFXInventoryManager");
+    CheckClass<USFXModule_AimAssist>("SFXGame.SFXModule_AimAssist");
+    CheckClass<USFXGameModeManager>("SFXGame.SFXGameModeManager");
+    CheckClass<USFXGameModeBase>("SFXGame.SFXGameModeBase");
+    CheckClass<USFXGameModePowerWheel>("SFXGame.SFXGameModePowerWheel");
+    CheckClass<UBioCameraBehaviorGalaxy>("SFXGame.BioCameraBehaviorGalaxy");
+    CheckClass<UBioPlayerSelection>("SFXGame.BioPlayerSelection");
+    CheckClass<AEmitter>("Engine.Emitter");
+    CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
+    CheckField("Engine.Pawn", "DesiredRotation", SDK_FIELD(APawn, DesiredRotation));
+    CheckField("Engine.Actor", "Modules", SDK_FIELD(AActor, Modules));
+    CheckField("Engine.Actor", "Owner", SDK_FIELD(AActor, Owner));
+    CheckField("Engine.Actor", "bHidden", SDK_BOOL(AActor, bHidden));
+    CheckField("Engine.Actor", "LastRenderTime", SDK_FIELD(AActor, LastRenderTime));
+    CheckField("Engine.PrimitiveComponent", "HiddenGame", SDK_BOOL(UPrimitiveComponent, HiddenGame));
+    CheckField("SFXGame.BioPawn", "m_oHairMesh", SDK_FIELD(ABioPawn, m_oHairMesh));
+    CheckField("Engine.Pawn", "GroundSpeed", SDK_FIELD(APawn, GroundSpeed));
+    CheckField("SFXGame.BioPawn", "StormSpeed", SDK_FIELD(ABioPawn, StormSpeed));
+    CheckField("SFXGame.BioPawn", "CombatGroundSpeed", SDK_FIELD(ABioPawn, CombatGroundSpeed));
+    CheckField("SFXGame.BioPlayerController", "bWantsToStorm", SDK_FIELD(ABioPlayerController, bWantsToStorm));
+    CheckField("Engine.WorldInfo", "bPlayersOnly", SDK_BOOL(AWorldInfo, bPlayersOnly));
+    CheckField("Engine.Pawn", "AccelRate", SDK_FIELD(APawn, AccelRate));
+    CheckField("Engine.Pawn", "bIsWalking", SDK_BOOL(APawn, bIsWalking));
+    CheckField("Engine.Actor", "Tag", SDK_FIELD(AActor, Tag));
+    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_nCurrentState", SDK_FIELD(UBioCameraBehaviorGalaxy, m_nCurrentState));
+    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCenterObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCenterObject));
+    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCrossHairObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCrossHairObject));
+    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pSelectedObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pSelectedObject));
+    CheckField("Engine.Actor", "Acceleration", SDK_FIELD(AActor, Acceleration));
+    CheckField("SFXGame.BioConversation", "m_EntryList", SDK_FIELD(UBioConversation, m_EntryList));
+    CheckField("SFXGame.BioConversation", "m_ReplyList", SDK_FIELD(UBioConversation, m_ReplyList));
+    CheckField("SFXGame.BioConversation", "m_StartingList", SDK_FIELD(UBioConversation, m_StartingList));
+    CheckField("SFXGame.BioSFHandler_Conversation", "m_bDisplayingWheel", SDK_BOOL(UBioSFHandler_Conversation, m_bDisplayingWheel));
+    CheckField("SFXGame.BioSFHandler_Conversation", "m_bDisplayInvestigateSubMenu", SDK_BOOL(UBioSFHandler_Conversation, m_bDisplayInvestigateSubMenu));
+    CheckField("Engine.SeqAct_Delay", "Duration", SDK_FIELD(USeqAct_Delay, Duration));
+    CheckField("Engine.Controller", "Pawn", SDK_FIELD(AController, Pawn));
+    CheckField("Engine.Pawn", "Weapon", SDK_FIELD(APawn, Weapon));
+    CheckField("Engine.Pawn", "InvManager", SDK_FIELD(APawn, InvManager));
+    CheckField("Engine.Pawn", "bIsCrouched", SDK_BOOL(APawn, bIsCrouched));
+    CheckField("Engine.Pawn", "bWantsToCrouch", SDK_BOOL(APawn, bWantsToCrouch));
+    CheckField("Engine.PlayerController", "PlayerCamera", SDK_FIELD(APlayerController, PlayerCamera));
+    CheckField("Engine.PlayerController", "PlayerInput", SDK_FIELD(APlayerController, PlayerInput));
+    CheckField("Engine.Camera", "CameraCache", SDK_FIELD(ACamera, CameraCache));
+    CheckField("Engine.Camera", "PCOwner", SDK_FIELD(ACamera, PCOwner));
+    CheckField("Engine.Camera", "bEnableFading", SDK_BOOL(ACamera, bEnableFading));
+    CheckField("Engine.Camera", "FadeAmount", SDK_FIELD(ACamera, FadeAmount));
+    CheckField("Engine.WorldInfo", "TimeSeconds", SDK_FIELD(AWorldInfo, TimeSeconds));
+    CheckField("Engine.WorldInfo", "StreamingLevels", SDK_FIELD(AWorldInfo, StreamingLevels));
+    CheckField("Engine.LevelStreaming", "PackageName", SDK_FIELD(ULevelStreaming, PackageName));
+    CheckField("Engine.LevelStreaming", "LoadedLevel", SDK_FIELD(ULevelStreaming, LoadedLevel));
+    CheckField("Engine.LevelStreaming", "bShouldBeLoaded", SDK_BOOL(ULevelStreaming, bShouldBeLoaded));
+    CheckField("Engine.LevelStreaming", "bShouldBeVisible", SDK_BOOL(ULevelStreaming, bShouldBeVisible));
+    CheckField("Engine.LevelStreaming", "bIsVisible", SDK_BOOL(ULevelStreaming, bIsVisible));
+    CheckField("Engine.PlayerInput", "RawJoyLookRight", SDK_FIELD(UPlayerInput, RawJoyLookRight));
+    CheckField("Engine.PlayerInput", "RawJoyLookUp", SDK_FIELD(UPlayerInput, RawJoyLookUp));
+    CheckField("Engine.Weapon", "Mesh", SDK_FIELD(AWeapon, Mesh));
+    CheckField("Engine.ActorComponent", "Owner", SDK_FIELD(UActorComponent, Owner));
+    CheckField("Engine.SkeletalMeshComponent", "SkeletalMesh", SDK_FIELD(USkeletalMeshComponent, SkeletalMesh));
+    CheckField("Engine.SkeletalMeshComponent", "ParentAnimComponent", SDK_FIELD(USkeletalMeshComponent, ParentAnimComponent));
+    PARAM(USkeletalMeshComponent_execSetParentAnimComponent_Parms, "Engine.SkeletalMeshComponent.SetParentAnimComponent", NewParentAnimComp);
+    CheckClass<ASkeletalMeshActor>("Engine.SkeletalMeshActor");
+    CheckField("Engine.SkeletalMeshActor", "SkeletalMeshComponent", SDK_FIELD(ASkeletalMeshActor, SkeletalMeshComponent));
+    CheckField("Engine.SkeletalMesh", "Sockets", SDK_FIELD(USkeletalMesh, Sockets));
+    CheckField("Engine.PlayerController", "Player", SDK_FIELD(APlayerController, Player));
+    CheckField("Engine.LocalPlayer", "NearClipPlane", SDK_FIELD(ULocalPlayer, NearClipPlane));
+    CheckField("Engine.MaterialInstance", "Parent", SDK_FIELD(UMaterialInstance, Parent));
+    CheckField("Engine.SkeletalMeshSocket", "SocketName", SDK_FIELD(USkeletalMeshSocket, SocketName));
+    CheckField("Engine.SkeletalMeshSocket", "BoneName", SDK_FIELD(USkeletalMeshSocket, BoneName));
+    CheckField("Engine.SkeletalMeshSocket", "RelativeLocation", SDK_FIELD(USkeletalMeshSocket, RelativeLocation));
+    CheckField("Engine.SkeletalMeshSocket", "RelativeRotation", SDK_FIELD(USkeletalMeshSocket, RelativeRotation));
+    CheckClass<ACoverLink>("Engine.CoverLink");
+    CheckField("Engine.CoverLink", "Slots", SDK_FIELD(ACoverLink, Slots));
+    CheckField("Engine.SceneCaptureComponent", "FrameRate", SDK_FIELD(USceneCaptureComponent, FrameRate));
+    CheckField("Engine.SceneCaptureComponent", "MaxUpdateDist", SDK_FIELD(USceneCaptureComponent, MaxUpdateDist));
+    CheckField("Engine.SceneCaptureComponent", "ClearColor", SDK_FIELD(USceneCaptureComponent, ClearColor));
+    CheckField("Engine.SceneCaptureComponent", "MaxViewDistanceOverride", SDK_FIELD(USceneCaptureComponent, MaxViewDistanceOverride));
+    CheckField("Engine.SceneCaptureReflectComponent", "TextureTarget", SDK_FIELD(USceneCaptureReflectComponent, TextureTarget));
+    CheckField("Engine.TextureRenderTarget2D", "ClearColor", SDK_FIELD(UTextureRenderTarget2D, ClearColor));
+    CheckField("Engine.SceneCaptureComponent", "PostProcess", SDK_FIELD(USceneCaptureComponent, PostProcess));
+    CheckField("Engine.SceneCaptureComponent", "bEnabled", SDK_BOOL(USceneCaptureComponent, bEnabled));
+    CheckField("Engine.SceneCaptureComponent", "bEnablePostProcess", SDK_BOOL(USceneCaptureComponent, bEnablePostProcess));
+    CheckField("Engine.SceneCaptureComponent", "bEnableFog", SDK_BOOL(USceneCaptureComponent, bEnableFog));
+    CheckField("Engine.SceneCaptureComponent", "bSkipUpdateIfOwnerOccluded", SDK_BOOL(USceneCaptureComponent, bSkipUpdateIfOwnerOccluded));
+    CheckField("Engine.SceneCaptureActor", "SceneCapture", SDK_FIELD(ASceneCaptureActor, SceneCapture));
+    CheckField("Engine.Actor", "bStatic", SDK_BOOL(AActor, bStatic));
+    CheckField("Engine.Actor", "bNoDelete", SDK_BOOL(AActor, bNoDelete));
+    CheckField("Engine.Texture", "Resource", SDK_FIELD(UTexture, Resource));
+    CheckField("Engine.Actor", "Base", SDK_FIELD(AActor, Base));
+    CheckField("Engine.Actor", "BaseBoneName", SDK_FIELD(AActor, BaseBoneName));
+    CheckField("Engine.DynamicSMActor", "StaticMeshComponent", SDK_FIELD(ADynamicSMActor, StaticMeshComponent));
+    CheckField("Engine.StaticMeshComponent", "StaticMesh", SDK_FIELD(UStaticMeshComponent, StaticMesh));
+    CheckField("Engine.TextureRenderTarget2D", "SizeX", SDK_FIELD(UTextureRenderTarget2D, SizeX));
+    CheckField("Engine.TextureRenderTarget2D", "SizeY", SDK_FIELD(UTextureRenderTarget2D, SizeY));
+    CheckField("Engine.TextureRenderTarget2D", "Format", SDK_FIELD(UTextureRenderTarget2D, Format));
+    CheckField("Engine.Engine", "DefaultUIScenePostProcess", SDK_FIELD(UEngine, DefaultUIScenePostProcess));
+    CheckField("Engine.Player", "Actor", SDK_FIELD(UPlayer, Actor));
+    CheckField("SFXGame.BioPawn", "CoverType", SDK_FIELD(ABioPawn, CoverType));
+    CheckField("Engine.Pawn", "EyeHeight", SDK_FIELD(APawn, EyeHeight));
+    CheckField("Engine.Pawn", "BaseEyeHeight", SDK_FIELD(APawn, BaseEyeHeight));
+    CheckField("SFXGame.BioPawn", "CoverAction", SDK_FIELD(ABioPawn, CoverAction));
+    CheckField("SFXGame.SFXGameModeManager", "GameModes", SDK_FIELD(USFXGameModeManager, GameModes));
+    CheckField("SFXGame.SFXGameModeManager", "CurrentMode", SDK_FIELD(USFXGameModeManager, CurrentMode));
+    CheckField("SFXGame.SFXGameModeBase", "bIsActive", SDK_BOOL(USFXGameModeBase, bIsActive));
+    CheckField("SFXGame.SFXInventoryManager", "WeaponRecoilOffset", SDK_FIELD(ASFXInventoryManager, WeaponRecoilOffset));
+    CheckField("SFXGame.SFXInventoryManager", "TotalRecoil", SDK_FIELD(ASFXInventoryManager, TotalRecoil));
+    CheckField("SFXGame.SFXModule_AimAssist", "LastZoomSnapTarget", SDK_FIELD(USFXModule_AimAssist, LastZoomSnapTarget));
+    CheckField("SFXGame.SFXCameraNativeBase", "CurrentCameraMode", SDK_FIELD(ASFXCameraNativeBase, CurrentCameraMode));
+    CheckField("SFXGame.SFXCameraMode_Interpolate", "To", SDK_FIELD(USFXCameraMode_Interpolate, To));
+    CheckField("SFXGame.SFXCameraMode", "m_pov", SDK_FIELD(USFXCameraMode, m_pov));
+    CheckField("SFXGame.SFXCameraMode", "Offset", SDK_FIELD(USFXCameraMode, Offset));
+    CheckField("SFXGame.SFXCameraMode", "HookOffset", SDK_FIELD(USFXCameraMode, HookOffset));
+    CheckField("SFXGame.SFXCameraMode", "HookName", SDK_FIELD(USFXCameraMode, HookName));
+    CheckField("SFXGame.SFXCameraMode", "bCollisionEnabled", SDK_BOOL(USFXCameraMode, bCollisionEnabled));
+    CheckField("SFXGame.SFXCameraMode", "bIsCameraShakeEnabled", SDK_BOOL(USFXCameraMode, bIsCameraShakeEnabled));
+    CheckField("Engine.Actor", "Velocity", SDK_FIELD(AActor, Velocity));
+    CheckField("Engine.WorldInfo", "TimeDilation", SDK_FIELD(AWorldInfo, TimeDilation));
+    CheckField("SFXGame.BioPlayerController", "MoveStickWalkThreshold", SDK_FIELD(ABioPlayerController, MoveStickWalkThreshold));
+    CheckField("SFXGame.BioPlayerController", "MoveStickRunThreshold", SDK_FIELD(ABioPlayerController, MoveStickRunThreshold));
+    CheckField("Engine.PlayerInput", "RawJoyUp", SDK_FIELD(UPlayerInput, RawJoyUp));
+    CheckField("Engine.PlayerInput", "RawJoyRight", SDK_FIELD(UPlayerInput, RawJoyRight));
+    CheckField("Engine.PlayerController", "bIgnoreMoveInput", SDK_FIELD(APlayerController, bIgnoreMoveInput));
+    CheckField("SFXGame.BioPlayerController", "m_oPlayerSelection", SDK_FIELD(ABioPlayerController, m_oPlayerSelection));
+    CheckField("SFXGame.BioPlayerSelection", "m_oCurrentSelectionTarget", SDK_FIELD(UBioPlayerSelection, m_oCurrentSelectionTarget));
+    PARAM(USkeletalMeshComponent_execSetSkeletalMesh_Parms, "Engine.SkeletalMeshComponent.SetSkeletalMesh", NewMesh);
+    PARAM(USkeletalMeshComponent_execSetSkeletalMesh_Parms, "Engine.SkeletalMeshComponent.SetSkeletalMesh", bKeepSpaceBases);
+    PARAM(UMaterialInstanceConstant_execSetScalarParameterValue_Parms, "Engine.MaterialInstanceConstant.SetScalarParameterValue", ParameterName);
+    PARAM(UMaterialInstanceConstant_execSetScalarParameterValue_Parms, "Engine.MaterialInstanceConstant.SetScalarParameterValue", Value);
+    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", InSocketName);
+    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", OutLocation);
+    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", OutRotation);
+    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", Space);
+    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", ReturnValue);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", HitNormal);
+    PARAM(USequenceOp_execForceActivateInput_Parms, "Engine.SequenceOp.ForceActivateInput", InputIdx);
+    PARAM(USkeletalMeshComponent_execHideBone_Parms, "Engine.SkeletalMeshComponent.HideBone", BoneIndex);
+    PARAM(USkeletalMeshComponent_execHideBone_Parms, "Engine.SkeletalMeshComponent.HideBone", PhysBodyOption);
+    PARAM(USkeletalMeshComponent_execUnHideBone_Parms, "Engine.SkeletalMeshComponent.UnHideBone", BoneIndex);
+    PARAM(USkeletalMeshComponent_execIsBoneHidden_Parms, "Engine.SkeletalMeshComponent.IsBoneHidden", BoneIndex);
+    PARAM(USkeletalMeshComponent_execIsBoneHidden_Parms, "Engine.SkeletalMeshComponent.IsBoneHidden", ReturnValue);
+    PARAM(ABioPawn_execIsUsingPower_Parms, "SFXGame.BioPawn.IsUsingPower", ReturnValue);
+    PARAM(AActor_execSetLocation_Parms, "Engine.Actor.SetLocation", NewLocation);
+    PARAM(UBioSFHandler_Conversation_execSelectConversationEntry_Parms, "SFXGame.BioSFHandler_Conversation.SelectConversationEntry", nWheelLocation);
+    PARAM(AActor_execDestroy_Parms, "Engine.Actor.Destroy", ReturnValue);
+    PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", nmPower);
+    PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", pPawn);
+    PARAM(ABioPlayerController_execGetAdjustedAimFor_Parms, "SFXGame.BioPlayerController.GetAdjustedAimFor", ReturnValue);
+    PARAM(AActor_execSetRotation_Parms, "Engine.Actor.SetRotation", NewRotation);
+    PARAM(AActor_execSetRotation_Parms, "Engine.Actor.SetRotation", ReturnValue);
+    PARAM(APlayerController_eventGetFOVAngle_Parms, "Engine.PlayerController.GetFOVAngle", ReturnValue);
+    PARAM(USceneCaptureComponent_execSetFrameRate_Parms, "Engine.SceneCaptureComponent.SetFrameRate", NewFrameRate);
+    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnClass);
+    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnOwner);
+    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnLocation);
+    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", bNoCollisionFail);
+    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", ReturnValue);
+    PARAM(AActor_execForceUpdateComponents_Parms, "Engine.Actor.ForceUpdateComponents", bCollisionUpdate);
+    PARAM(AActor_execForceUpdateComponents_Parms, "Engine.Actor.ForceUpdateComponents", bTransformOnly);
+    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InSizeX);
+    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InSizeY);
+    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InFormat);
+    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InClearColor);
+    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", bOnlyRenderOnce);
+    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", ReturnValue);
+    PARAM(USceneCaptureComponent_execSetEnabled_Parms, "Engine.SceneCaptureComponent.SetEnabled", bEnable);
+    PARAM(USceneCapture2DComponent_execSetView_Parms, "Engine.SceneCapture2DComponent.SetView", NewLocation);
+    PARAM(USceneCapture2DComponent_execSetView_Parms, "Engine.SceneCapture2DComponent.SetView", NewRotation);
+    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewTextureTarget);
+    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewFOV);
+    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewNearPlane);
+    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewFarPlane);
+    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", ObjectName);
+    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", ObjectClass);
+    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", MayFail);
+    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", ReturnValue);
+    PARAM(AActor_execSetPhysics_Parms, "Engine.Actor.SetPhysics", newPhysics);
+    PARAM(AActor_execSetHidden_Parms, "Engine.Actor.SetHidden", bNewHidden);
+    PARAM(UMeshComponent_execGetMaterial_Parms, "Engine.MeshComponent.GetMaterial", ElementIndex);
+    PARAM(UMeshComponent_execGetMaterial_Parms, "Engine.MeshComponent.GetMaterial", ReturnValue);
+    PARAM(UMeshComponent_execSetMaterial_Parms, "Engine.MeshComponent.SetMaterial", ElementIndex);
+    PARAM(UMeshComponent_execSetMaterial_Parms, "Engine.MeshComponent.SetMaterial", Material);
+    PARAM(UMeshComponent_execCreateAndSetMaterialInstanceConstant_Parms, "Engine.MeshComponent.CreateAndSetMaterialInstanceConstant", ElementIndex);
+    PARAM(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand", Command);
+    PARAM(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand", bWriteToLog);
+    PARAM(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand", ReturnValue);
+    PARAM(USkeletalMeshComponent_execMatchRefBone_Parms, "Engine.SkeletalMeshComponent.MatchRefBone", BoneName);
+    PARAM(USkeletalMeshComponent_execMatchRefBone_Parms, "Engine.SkeletalMeshComponent.MatchRefBone", ReturnValue);
+    PARAM(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation", BoneName);
+    PARAM(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation", Space);
+    PARAM(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation", ReturnValue);
+    PARAM(ABioPawn_execIsInCover_Parms, "SFXGame.BioPawn.IsInCover", ReturnValue);
+    PARAM(ABioPawn_execIsInCoverLeaning_Parms, "SFXGame.BioPawn.IsInCoverLeaning", ReturnValue);
+}
+
+#if defined(MEVR_GAME_LE1)
+
+void CheckClasses() {
     CheckClass<AStaticMeshActorBase>("Engine.StaticMeshActorBase");
     CheckClass<ADynamicSMActor>("Engine.DynamicSMActor");
     CheckClass<ASpeedTreeActor>("Engine.SpeedTreeActor");
-    CheckClass<APawn>("Engine.Pawn");
     CheckClass<AController>("Engine.Controller");
-    CheckClass<APlayerController>("Engine.PlayerController");
-    CheckClass<ACamera>("Engine.Camera");
-    CheckClass<AWorldInfo>("Engine.WorldInfo");
-    CheckClass<UWorld>("Engine.World");  // stage 3: engine::World()
     CheckClass<ULevel>("Engine.Level");  // game/ConversationExit: a person's own level, streamed out
     CheckClass<AInventoryManager>("Engine.InventoryManager");
-    CheckClass<AWeapon>("Engine.Weapon");
     CheckClass<AProjectile>("Engine.Projectile");
     CheckClass<UPlayerInput>("Engine.PlayerInput");
     CheckClass<UActorComponent>("Engine.ActorComponent");
     CheckClass<UPrimitiveComponent>("Engine.PrimitiveComponent");
     CheckClass<UMeshComponent>("Engine.MeshComponent");
-    CheckClass<USkeletalMeshComponent>("Engine.SkeletalMeshComponent");
-    CheckClass<USkeletalMesh>("Engine.SkeletalMesh");
-    CheckClass<USkeletalMeshSocket>("Engine.SkeletalMeshSocket");
     CheckClass<UAnimNode>("Engine.AnimNode");
     CheckClass<UMaterialInstance>("Engine.MaterialInstance");  // game/scope_parts' material log (research/21 section 14)
     CheckClass<UMaterialInstanceConstant>("Engine.MaterialInstanceConstant");
-    CheckClass<UParticleSystemComponent>("Engine.ParticleSystemComponent");
     CheckClass<UParticleSystem>("Engine.ParticleSystem");
     CheckClass<UParticleEmitter>("Engine.ParticleEmitter");
     CheckClass<UParticleModuleMeshMaterial>("Engine.ParticleModuleMeshMaterial");
@@ -590,21 +796,14 @@ void CheckClasses() {
     CheckClass<UBioAnimNodeBlendByAction>("SFXGame.BioAnimNodeBlendByAction");  // game/ConversationWorld: who can walk (research/69)
     CheckClass<USkelControlBase>("Engine.SkelControlBase");
     CheckClass<USkelControlLimb>("Engine.SkelControlLimb");
-    CheckClass<USceneCaptureComponent>("Engine.SceneCaptureComponent");
-    CheckClass<USceneCaptureReflectComponent>("Engine.SceneCaptureReflectComponent");
     // The scope capture (game/ScopeCapture, research/39).
-    CheckClass<USceneCapture2DComponent>("Engine.SceneCapture2DComponent");
     CheckClass<ASceneCaptureActor>("Engine.SceneCaptureActor");
-    CheckClass<ASceneCapture2DActor>("Engine.SceneCapture2DActor");
     CheckClass<UTexture>("Engine.Texture");
-    CheckClass<UTextureRenderTarget2D>("Engine.TextureRenderTarget2D");
     // The cockpit probe (game/CockpitProbe, research/47).
-    CheckClass<AInterpActor>("Engine.InterpActor");
     CheckClass<AKActor>("Engine.KActor");
     CheckClass<AKActorSpawnable>("Engine.KActorSpawnable");
     CheckClass<AStaticMeshActor>("Engine.StaticMeshActor");
     CheckClass<UStaticMesh>("Engine.StaticMesh");
-    CheckClass<UStaticMeshComponent>("Engine.StaticMeshComponent");
     CheckClass<UMaterial>("Engine.Material");
     CheckClass<UMaterialExpressionTextureSampleParameter>("Engine.MaterialExpressionTextureSampleParameter");
     CheckClass<UTexture2D>("Engine.Texture2D");
@@ -612,7 +811,6 @@ void CheckClasses() {
     CheckClass<USeqEvent_RemoteEvent>("Engine.SeqEvent_RemoteEvent");  // `mevr vehicle event`
     CheckClass<UBioSFHandler_PartySelection>("SFXGame.BioSFHandler_PartySelection");  // `mevr vehicle party`
     CheckClass<USFXGameModeVehicle>("SFXGame.SFXGameModeVehicle");  // `mevr vehicle exit`
-    CheckClass<UEngine>("Engine.Engine");
     CheckClass<UGameEngine>("Engine.GameEngine");
     CheckClass<UPlayer>("Engine.Player");
     CheckClass<ULocalPlayer>("Engine.LocalPlayer");
@@ -621,28 +819,17 @@ void CheckClasses() {
     CheckClass<UBioSFPanel>("Engine.BioSFPanel");
     CheckClass<UBioSFHandler_Conversation>("SFXGame.BioSFHandler_Conversation");  // game/ConversationWorld: the dialogue wheel
     CheckClass<UBioSFManager>("Engine.BioSFManager");
-    CheckClass<ABioPawn>("SFXGame.BioPawn");
     CheckClass<ABioTriggerStream>("SFXGame.BioTriggerStream");  // mevr stream
     CheckClass<UBioSeqAct_SetStreamingState>("SFXGame.BioSeqAct_SetStreamingState");  // mevr stream state (research/59)
-    CheckClass<ABioPlayerController>("SFXGame.BioPlayerController");
     CheckClass<ABioAiController>("SFXGame.BioAiController");  // game/ConversationWorld: walking to marks
     CheckClass<UBioSeqData_MoveToPoint>("SFXGame.BioSeqData_MoveToPoint");
     CheckClass<UBioPlayerInput>("SFXGame.BioPlayerInput");
-    CheckClass<ASFXCameraNativeBase>("SFXGame.SFXCameraNativeBase");
-    CheckClass<USFXCameraMode>("SFXGame.SFXCameraMode");
-    CheckClass<USFXCameraMode_Interpolate>("SFXGame.SFXCameraMode_Interpolate");
     CheckClass<USFXCameraMode_VehicleTightAim>("SFXGame.SFXCameraMode_VehicleTightAim");
     CheckClass<USFXCameraMode_VehicleTightAimEx>("SFXGame.SFXCameraMode_VehicleTightAimEx");
     CheckClass<USFXCameraInput>("SFXGame.SFXCameraInput");
-    CheckClass<ASFXInventoryManager>("SFXGame.SFXInventoryManager");
-    CheckClass<USFXModule_AimAssist>("SFXGame.SFXModule_AimAssist");
-    CheckClass<USFXGameModeManager>("SFXGame.SFXGameModeManager");
-    CheckClass<USFXGameModeBase>("SFXGame.SFXGameModeBase");
     CheckClass<USFXGameModeDefault>("SFXGame.SFXGameModeDefault");
     CheckClass<USFXGameModeWeaponWheel>("SFXGame.SFXGameModeWeaponWheel");
     // game/GameMenuRequest (research/28): the active mode's ShowMenuGui, by CurrentMode's class.
-    CheckClass<USFXGameModeVehicle>("SFXGame.SFXGameModeVehicle");
-    CheckClass<USFXGameModePowerWheel>("SFXGame.SFXGameModePowerWheel");
     CheckClass<USFXGameModeCommand>("SFXGame.SFXGameModeCommand");
     CheckClass<USFXGameModePhoto>("SFXGame.SFXGameModePhoto");
     CheckClass<UGFxMovieInfo>("GFxUI.GFxMovieInfo");  // game/GameArt (research/57): the movies' bytes
@@ -662,10 +849,8 @@ void CheckClasses() {
     CheckClass<ABioGrenadeProjectileBallistic>("SFXGame.BioGrenadeProjectileBallistic");
     CheckClass<UMassEffectGuiManager>("SFXGame.MassEffectGuiManager");
     CheckClass<UBioSFHandler_HUD>("SFXGame.BioSFHandler_HUD");
-    CheckClass<UBioCameraBehaviorGalaxy>("SFXGame.BioCameraBehaviorGalaxy");  // the galaxy hologram (research/51 section 8)
     CheckClass<ABioSPGame>("SFXGame.BioSPGame");
     CheckClass<UBio2DA>("Engine.Bio2DA");
-    CheckClass<UBioPlayerSelection>("SFXGame.BioPlayerSelection");  // game/interact (research/40)
     CheckClass<UBioSFHandler_GalaxyMap>("SFXGame.BioSFHandler_GalaxyMap");
     CheckClass<UBioSFHandler_Shop>("SFXGame.BioSFHandler_Shop");  // game/WorldUi: the shop's vendor
     CheckClass<UBioSFHandler_Loot>("SFXGame.BioSFHandler_Loot");  // game/WorldUi: the loot's container
@@ -673,7 +858,6 @@ void CheckClasses() {
     CheckClass<ABioVisualEffect>("SFXGame.BioVisualEffect");  // game/OmniTool
     CheckClass<UBioSeqEvt_ArtPlaceableUsed>("SFXGame.BioSeqEvt_ArtPlaceableUsed");
     CheckClass<UBioArtPlaceableBehavior>("SFXGame.BioArtPlaceableBehavior");
-    CheckClass<AEmitter>("Engine.Emitter");  // the CIC projector's own hologram, hidden while ours shows
     CheckClass<UBioSeqAct_Delay>("SFXGame.BioSeqAct_Delay");  // the galaxy map's opening wait
     // game/mako (research/44): the Mako's turret aimed by the controller.
     CheckClass<ABioVehicleBase>("SFXGame.BioVehicleBase");
@@ -740,21 +924,11 @@ void CheckModuleDistributionFields() {
 void CheckFields() {
     CheckModuleDistributionFields();
     // Engine
-    CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
-    CheckField("Engine.Pawn", "DesiredRotation", SDK_FIELD(APawn, DesiredRotation));  // game/ArmIk: the hands' predicted turn (research/84)
     CheckField("Engine.Actor", "Location", SDK_FIELD(AActor, Location));
-    CheckField("Engine.Actor", "Physics", SDK_FIELD(AActor, Physics));
-    CheckField("Engine.Actor", "Modules", SDK_FIELD(AActor, Modules));
-    CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
-    CheckField("Engine.Actor", "Owner", SDK_FIELD(AActor, Owner));
-    CheckField("Engine.Actor", "AllComponents", SDK_FIELD(AActor, AllComponents));  // the cockpit probe's `ride`
     CheckField("Engine.Actor", "bDeleteMe", SDK_BOOL(AActor, bDeleteMe));
     CheckField("Engine.Vehicle", "Driver", SDK_FIELD(AVehicle, Driver));  // `mevr vehicle why`
-    CheckField("Engine.Actor", "bHidden", SDK_BOOL(AActor, bHidden));
     CheckField("Engine.PlayerController", "bCinematicMode", SDK_BOOL(APlayerController, bCinematicMode));  // game/AuthoredMoment
     CheckField("Engine.Actor", "bCollideActors", SDK_BOOL(AActor, bCollideActors));  // the Mako's gunner skips dormant pawns
-    CheckField("Engine.Actor", "LastRenderTime", SDK_FIELD(AActor, LastRenderTime));  // mevr crowd
-    CheckField("Engine.PrimitiveComponent", "HiddenGame", SDK_BOOL(UPrimitiveComponent, HiddenGame));
     CheckField("Engine.PrimitiveComponent", "bOnlyOwnerSee", SDK_BOOL(UPrimitiveComponent, bOnlyOwnerSee));  // the seated driver
     // The Mako's thrusters (game/MakoControls): longer, pitched by the stick.
     CheckField("SFXGame.BioPlayerController", "bJumpJetsOn", SDK_FIELD(ABioPlayerController, bJumpJetsOn));
@@ -766,18 +940,10 @@ void CheckFields() {
     CheckField("SFXGame.BioVehicleWheeled", "bJumping", SDK_BOOL(ABioVehicleWheeled, bJumping));
     CheckField("SFXGame.BioVehicleWheeled", "bBoosting", SDK_BOOL(ABioVehicleWheeled, bBoosting));
     CheckField("SFXGame.BioPawn", "m_oHeadMesh", SDK_FIELD(ABioPawn, m_oHeadMesh));
-    CheckField("SFXGame.BioPawn", "m_oHairMesh", SDK_FIELD(ABioPawn, m_oHairMesh));
     CheckField("SFXGame.BioPawn", "m_oHeadGearMesh", SDK_FIELD(ABioPawn, m_oHeadGearMesh));
     CheckField("SFXGame.BioPawn", "m_oVisorMesh", SDK_FIELD(ABioPawn, m_oVisorMesh));
     CheckField("SFXGame.BioPawn", "m_oFacePlateMesh", SDK_FIELD(ABioPawn, m_oFacePlateMesh));
-    CheckField("Engine.Pawn", "Health", SDK_FIELD(APawn, Health));
-    CheckField("Engine.Pawn", "GroundSpeed", SDK_FIELD(APawn, GroundSpeed));  // game/sprint
-    CheckField("SFXGame.BioPawn", "StormSpeed", SDK_FIELD(ABioPawn, StormSpeed));
     CheckField("SFXGame.BioPawn", "CombatStormSpeed", SDK_FIELD(ABioPawn, CombatStormSpeed));
-    CheckField("SFXGame.BioPawn", "CombatGroundSpeed", SDK_FIELD(ABioPawn, CombatGroundSpeed));  // game/sprint: the drawn run
-    CheckField("SFXGame.BioPlayerController", "bWantsToStorm", SDK_FIELD(ABioPlayerController, bWantsToStorm));  // StormOn's intent
-    CheckField("Engine.Pawn", "Controller", SDK_FIELD(APawn, Controller));  // a squadmate's AI for a power order (research/54)
-    CheckField("Engine.WorldInfo", "bPlayersOnly", SDK_BOOL(AWorldInfo, bPlayersOnly));
     CheckField("Engine.WorldInfo", "bPlayersOnlyPending", SDK_BOOL(AWorldInfo, bPlayersOnlyPending));
     CheckField("SFXGame.BioWorldInfo", "m_bPausedByFocusLoss", SDK_BOOL(ABioWorldInfo, m_bPausedByFocusLoss));  // game/FocusPause
     // The UI world's squad member behind the equipment and squad screens (game/UiWorldFigure, research/57 section 7).
@@ -800,8 +966,6 @@ void CheckFields() {
     CheckField("SFXGame.BioLookAt", "m_Controllers", SDK_FIELD(UBioLookAt, m_Controllers));
     // game/ConversationWorld's walk to a mark by the engine's walking (research/69 "Walking to marks"; Acceleration and
     // Physics have rows above).
-    CheckField("Engine.Pawn", "AccelRate", SDK_FIELD(APawn, AccelRate));
-    CheckField("Engine.Pawn", "bIsWalking", SDK_BOOL(APawn, bIsWalking));
     // ... and by the AI: the behaviour's AI enable counters the walk raises (BioAiController.CanUseStack reads them).
     CheckField("Engine.Actor", "oBioComponent", SDK_FIELD(AActor, oBioComponent));
     CheckField("SFXGame.BioPawn", "m_bInGestures", SDK_BOOL(ABioPawn, m_bInGestures));  // ... and its legs (out of the gesture mode)
@@ -817,20 +981,14 @@ void CheckFields() {
     CheckField("SFXGame.BioCameraBehaviorConversation", "m_fNearPlane", SDK_FIELD(UBioCameraBehaviorConversation, m_fNearPlane));
     CheckField("SFXGame.BioCameraBehaviorConversation", "CAMERA_FOV", SDK_FIELD(UBioCameraBehaviorConversation, CAMERA_FOV));
     CheckField("Engine.Actor", "Instigator", SDK_FIELD(AActor, Instigator));
-    CheckField("Engine.Actor", "Tag", SDK_FIELD(AActor, Tag));
     // The galaxy hologram (game/GalaxyMap, research/51 section 8).
     CheckField("Engine.WorldInfo", "Game", SDK_FIELD(AWorldInfo, Game));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pDynamicObjects", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pDynamicObjects));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_sSelectableObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_sSelectableObject));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_nCurrentState", SDK_FIELD(UBioCameraBehaviorGalaxy, m_nCurrentState));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCenterObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCenterObject));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCrossHairObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCrossHairObject));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pSelectedObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pSelectedObject));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pSelectedCluster", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pSelectedCluster));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pSelectedSystem", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pSelectedSystem));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pClusterTable", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pClusterTable));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pRelayTable", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pRelayTable));
-    CheckField("Engine.Actor", "Acceleration", SDK_FIELD(AActor, Acceleration));
     CheckField("SFXGame.BioSFHandler_GalaxyMap", "m_bWaitingForMsgBox", SDK_BOOL(UBioSFHandler_GalaxyMap, m_bWaitingForMsgBox));
     CheckField("Engine.BioSFManager", "m_lstPanels", SDK_FIELD(UBioSFManager, m_lstPanels));  // game/WorldUi (research/53)
     CheckField("Engine.BioSFManager", "m_FocusPanel", SDK_FIELD(UBioSFManager, m_FocusPanel));
@@ -863,15 +1021,12 @@ void CheckFields() {
     CheckField("SFXGame.BioConversation", "m_aFSPrevPositions", SDK_FIELD(UBioConversation, m_aFSPrevPositions));
     CheckField("SFXGame.BioConversation", "m_sCurrentSubTitle", SDK_FIELD(UBioConversation, m_sCurrentSubTitle));
     CheckField("SFXGame.BioConversation", "m_nCurrentEntry", SDK_FIELD(UBioConversation, m_nCurrentEntry));
-    CheckField("SFXGame.BioConversation", "m_sCurrentSubTitle", SDK_FIELD(UBioConversation, m_sCurrentSubTitle));  // game/ConversationFlow: a flowed line's subtitle
     CheckField("SFXGame.BioConversation", "m_nSubtitlesMode", SDK_FIELD(UBioConversation, m_nSubtitlesMode));
     CheckField("SFXGame.BioWorldInfo", "m_Subtitles", SDK_FIELD(ABioWorldInfo, m_Subtitles));
     CheckField("SFXGame.BioSubtitles", "m_CurrentRenderMode", SDK_FIELD(UBioSubtitles, m_CurrentRenderMode));
     CheckField("SFXGame.BioConversation", "bUseFixedCameras", SDK_BOOL(UBioConversation, bUseFixedCameras));
     // game/ConversationFlow (research/59 "Flowing conversations"): the chain starts' entries flagged ambient before the level's
     // script starts them, the live conversation's interrupt range.
-    CheckField("SFXGame.BioConversation", "m_EntryList", SDK_FIELD(UBioConversation, m_EntryList));
-    CheckField("SFXGame.BioConversation", "m_ReplyList", SDK_FIELD(UBioConversation, m_ReplyList));
     CheckField("SFXGame.BioConversation", "m_fInterruptRange", SDK_FIELD(UBioConversation, m_fInterruptRange));
     CheckField("SFXGame.BioConversation", "m_bAmbient", SDK_BOOL(UBioConversation, m_bAmbient));
     CheckClass<UBioSeqAct_StartConversation>("SFXGame.BioSeqAct_StartConversation");
@@ -879,45 +1034,19 @@ void CheckFields() {
     CheckField("SFXGame.BioSeqAct_StartConversation", "m_fInterruptRange", SDK_FIELD(UBioSeqAct_StartConversation, m_fInterruptRange));
     CheckField("SFXGame.BioWorldInfo", "m_fConversationInterruptDistance", SDK_FIELD(ABioWorldInfo, m_fConversationInterruptDistance));
     // research/69: a flowed chain protected from barks (the newcomer's starts), the walk's triggers.
-    CheckField("SFXGame.BioConversation", "m_StartingList", SDK_FIELD(UBioConversation, m_StartingList));
     CheckField("SFXGame.BioConversation", "m_pKismetStart", SDK_FIELD(UBioConversation, m_pKismetStart));
-    CheckClass<ATrigger>("Engine.Trigger");
-    CheckClass<ATriggerVolume>("Engine.TriggerVolume");
-    CheckField("SFXGame.BioSFHandler_Conversation", "m_bDisplayingWheel", SDK_BOOL(UBioSFHandler_Conversation, m_bDisplayingWheel));
     CheckField("SFXGame.BioSFHandler_Conversation", "m_bSlotsUsed", SDK_FIELD(UBioSFHandler_Conversation, m_bSlotsUsed));
     CheckField("SFXGame.BioSFHandler_Conversation", "m_aReplyLocations", SDK_FIELD(UBioSFHandler_Conversation, m_aReplyLocations));  // game/Thespian: mevr thespian stick
     // game/Thespian (research/70): the live wheel's replies and the conversation's state around a commit.
-    CheckField("SFXGame.BioSFHandler_Conversation", "m_bDisplayInvestigateSubMenu", SDK_BOOL(UBioSFHandler_Conversation, m_bDisplayInvestigateSubMenu));
     CheckField("SFXGame.BioConversation", "m_lstCurrentReplyIndices", SDK_FIELD(UBioConversation, m_lstCurrentReplyIndices));
     CheckField("SFXGame.BioConversation", "m_nSelectedReply", SDK_FIELD(UBioConversation, m_nSelectedReply));
     CheckField("SFXGame.BioConversation", "m_nDelayedReplyChoice", SDK_FIELD(UBioConversation, m_nDelayedReplyChoice));
     CheckField("SFXGame.BioConversation", "m_fRemainingVOLength", SDK_FIELD(UBioConversation, m_fRemainingVOLength));
     CheckField("SFXGame.BioConversation", "m_fShowRepliesOffset", SDK_FIELD(UBioConversation, m_fShowRepliesOffset));
-    CheckField("Engine.SeqAct_Delay", "Duration", SDK_FIELD(USeqAct_Delay, Duration));
-    CheckField("Engine.SequenceEvent", "Originator", SDK_FIELD(USequenceEvent, Originator));
-    CheckField("Engine.Controller", "Pawn", SDK_FIELD(AController, Pawn));
     CheckField("Engine.Pawn", "Mesh", SDK_FIELD(APawn, Mesh));
-    CheckField("Engine.Pawn", "Weapon", SDK_FIELD(APawn, Weapon));
-    CheckField("Engine.Pawn", "InvManager", SDK_FIELD(APawn, InvManager));
-    CheckField("Engine.Pawn", "NextPawn", SDK_FIELD(APawn, NextPawn));
-    CheckField("Engine.Pawn", "bIsCrouched", SDK_BOOL(APawn, bIsCrouched));
-    CheckField("Engine.PrimitiveComponent", "bOwnerNoSee", SDK_BOOL(UPrimitiveComponent, bOwnerNoSee));  // mevr convo people
-    CheckField("Engine.PrimitiveComponent", "bOnlyOwnerSee", SDK_BOOL(UPrimitiveComponent, bOnlyOwnerSee));
-    CheckField("Engine.Pawn", "bWantsToCrouch", SDK_BOOL(APawn, bWantsToCrouch));
-    CheckField("Engine.PlayerController", "PlayerCamera", SDK_FIELD(APlayerController, PlayerCamera));
-    CheckField("Engine.PlayerController", "PlayerInput", SDK_FIELD(APlayerController, PlayerInput));
     CheckField("Engine.PlayerController", "m_oCachedScaleFormManager", SDK_FIELD(APlayerController, m_oCachedScaleFormManager));
     CheckField("Engine.PlayerController", "HiddenActors", SDK_FIELD(APlayerController, HiddenActors));
     CheckElement("Engine.PlayerController", "HiddenActors", sizeof(AActor*));
-    CheckField("Engine.Camera", "CameraCache", SDK_FIELD(ACamera, CameraCache));
-    CheckField("Engine.Camera", "PCOwner", SDK_FIELD(ACamera, PCOwner));
-    CheckField("Engine.Camera", "bEnableFading", SDK_BOOL(ACamera, bEnableFading));  // a matinee's fade in a held moment (game/ConversationWorld)
-    CheckField("Engine.Camera", "FadeAmount", SDK_FIELD(ACamera, FadeAmount));
-    CheckField("Engine.WorldInfo", "PawnList", SDK_FIELD(AWorldInfo, PawnList));
-    CheckField("Engine.Pawn", "CylinderComponent", SDK_FIELD(APawn, CylinderComponent));  // the Mako's gunner: a target's size
-    CheckField("Engine.CylinderComponent", "CollisionRadius", SDK_FIELD(UCylinderComponent, CollisionRadius));
-    CheckField("Engine.CylinderComponent", "CollisionHeight", SDK_FIELD(UCylinderComponent, CollisionHeight));
-    CheckField("Engine.WorldInfo", "TimeSeconds", SDK_FIELD(AWorldInfo, TimeSeconds));  // mevr crowd
     CheckField("SFXGame.BioEpicPawnBehavior", "m_powers", SDK_FIELD(UBioEpicPawnBehavior, m_powers));  // the squad context (research/54)
     CheckField("SFXGame.BioPower", "m_nmPower", SDK_FIELD(UBioPower, m_nmPower));
     CheckField("SFXGame.BioPower", "m_fCooldownRemaining", SDK_FIELD(UBioPower, m_fCooldownRemaining));
@@ -938,65 +1067,30 @@ void CheckFields() {
     CheckField("SFXGame.BioSeqAct_SetStreamingState", "NewValue", SDK_BOOL(UBioSeqAct_SetStreamingState, NewValue));
     CheckField("Engine.LevelStreaming", "VirtualChunkName", SDK_FIELD(ULevelStreaming, VirtualChunkName));
     // `mevr vehicle levels` and `event` (the cockpit probe, research/47)
-    CheckField("Engine.WorldInfo", "StreamingLevels", SDK_FIELD(AWorldInfo, StreamingLevels));
-    CheckField("Engine.LevelStreaming", "PackageName", SDK_FIELD(ULevelStreaming, PackageName));
-    CheckField("Engine.LevelStreaming", "LoadedLevel", SDK_FIELD(ULevelStreaming, LoadedLevel));
-    CheckField("Engine.LevelStreaming", "bShouldBeLoaded", SDK_BOOL(ULevelStreaming, bShouldBeLoaded));
-    CheckField("Engine.LevelStreaming", "bShouldBeVisible", SDK_BOOL(ULevelStreaming, bShouldBeVisible));
-    CheckField("Engine.LevelStreaming", "bIsVisible", SDK_BOOL(ULevelStreaming, bIsVisible));
     CheckField("Engine.LevelStreaming", "bHasLoadRequestPending", SDK_BOOL(ULevelStreaming, bHasLoadRequestPending));
     CheckField("Engine.SeqEvent_RemoteEvent", "EventName", SDK_FIELD(USeqEvent_RemoteEvent, EventName));
     CheckField("Engine.WorldInfo", "WorldGravityZ", SDK_FIELD(AWorldInfo, WorldGravityZ));
-    CheckField("Engine.PlayerInput", "RawJoyLookRight", SDK_FIELD(UPlayerInput, RawJoyLookRight));
-    CheckField("Engine.PlayerInput", "RawJoyLookUp", SDK_FIELD(UPlayerInput, RawJoyLookUp));
-    CheckField("Engine.Weapon", "Mesh", SDK_FIELD(AWeapon, Mesh));
     CheckField("Engine.Projectile", "Speed", SDK_FIELD(AProjectile, Speed));
-    CheckField("Engine.ActorComponent", "Owner", SDK_FIELD(UActorComponent, Owner));
     // engine/VoicePlace's census (research/69 A2): each sound source's cue, and whether its component spatializes.
     CheckField("Engine.AudioComponent", "SoundCue", SDK_FIELD(UAudioComponent, SoundCue));
     CheckField("Engine.AudioComponent", "CurrentUseSpatialization", SDK_FIELD(UAudioComponent, CurrentUseSpatialization), true);
     CheckField("Engine.PrimitiveComponent", "LocalToWorld", SDK_FIELD(UPrimitiveComponent, LocalToWorld), true);
-    CheckField("Engine.SkeletalMeshComponent", "SkeletalMesh", SDK_FIELD(USkeletalMeshComponent, SkeletalMesh));
     CheckField("Engine.SkeletalMeshComponent", "AnimTreeTemplate", SDK_FIELD(USkeletalMeshComponent, AnimTreeTemplate));
-    CheckField("Engine.SkeletalMeshComponent", "Animations", SDK_FIELD(USkeletalMeshComponent, Animations));
     CheckField("Engine.SkeletalMeshComponent", "SpaceBases", SDK_FIELD(USkeletalMeshComponent, SpaceBases), true);
-    CheckField("Engine.SkeletalMeshComponent", "ParentAnimComponent", SDK_FIELD(USkeletalMeshComponent, ParentAnimComponent));
-    CheckField("SFXGame.BioPawn", "m_oHairMesh", SDK_FIELD(ABioPawn, m_oHairMesh));  // game/Hair
     // game/Hair on ME1 (docs/trilogy-hair-plan.md section 12): a rigged body's followers re-attached (its head is m_oHeadMesh).
-    PARAM(USkeletalMeshComponent_execSetParentAnimComponent_Parms, "Engine.SkeletalMeshComponent.SetParentAnimComponent", NewParentAnimComp);
-    CheckField("Engine.Actor", "AllComponents", SDK_FIELD(AActor, AllComponents));  // game/Hair: a body's other followers
     // game/Hair: the clubs' skeletal mesh actors (core/ik/ClubBoost) and which club levels are loaded.
-    CheckClass<ASkeletalMeshActor>("Engine.SkeletalMeshActor");
-    CheckField("Engine.SkeletalMeshActor", "SkeletalMeshComponent", SDK_FIELD(ASkeletalMeshActor, SkeletalMeshComponent));
-    CheckField("Engine.WorldInfo", "StreamingLevels", SDK_FIELD(AWorldInfo, StreamingLevels));
-    CheckField("Engine.LevelStreaming", "PackageName", SDK_FIELD(ULevelStreaming, PackageName));
-    CheckField("Engine.LevelStreaming", "LoadedLevel", SDK_FIELD(ULevelStreaming, LoadedLevel));
     CheckField("Engine.SkeletalMeshComponent", "bConsiderAllBodiesForBounds", SDK_BOOL(USkeletalMeshComponent, bConsiderAllBodiesForBounds));
     CheckField("Engine.SkeletalMeshComponent", "Attachments", SDK_FIELD(USkeletalMeshComponent, Attachments), true);
     CheckField("Engine.SkeletalMesh", "Bounds", SDK_FIELD(USkeletalMesh, Bounds));
     CheckField("Engine.SkeletalMesh", "RefSkeleton", SDK_FIELD(USkeletalMesh, RefSkeleton), true);
-    CheckField("Engine.SkeletalMesh", "Sockets", SDK_FIELD(USkeletalMesh, Sockets));
     // game/sights' near plane and game/scope_parts' material log (research/21 section 14).
-    CheckField("Engine.PlayerController", "Player", SDK_FIELD(APlayerController, Player));
-    CheckField("Engine.LocalPlayer", "NearClipPlane", SDK_FIELD(ULocalPlayer, NearClipPlane));
     CheckField("Engine.MeshComponent", "Materials", SDK_FIELD(UMeshComponent, Materials));
     CheckField("Engine.SkeletalMesh", "Materials", SDK_FIELD(USkeletalMesh, Materials), true);
-    CheckField("Engine.MaterialInstance", "Parent", SDK_FIELD(UMaterialInstance, Parent));
     CheckField("Engine.MaterialInstanceConstant", "ScalarParameterValues", SDK_FIELD(UMaterialInstanceConstant, ScalarParameterValues));
     CheckField("Engine.MaterialInstanceConstant", "VectorParameterValues", SDK_FIELD(UMaterialInstanceConstant, VectorParameterValues));
     CheckField("Engine.MaterialInstanceConstant", "TextureParameterValues", SDK_FIELD(UMaterialInstanceConstant, TextureParameterValues));
-    CheckField("Engine.SkeletalMeshSocket", "SocketName", SDK_FIELD(USkeletalMeshSocket, SocketName));
-    CheckField("Engine.SkeletalMeshSocket", "BoneName", SDK_FIELD(USkeletalMeshSocket, BoneName));
-    CheckField("Engine.SkeletalMeshSocket", "RelativeLocation", SDK_FIELD(USkeletalMeshSocket, RelativeLocation));
-    CheckField("Engine.SkeletalMeshSocket", "RelativeRotation", SDK_FIELD(USkeletalMeshSocket, RelativeRotation));
     CheckField("Engine.SkeletalMeshSocket", "RelativeScale", SDK_FIELD(USkeletalMeshSocket, RelativeScale));
-    CheckField("Engine.AnimTree", "SkelControlLists", SDK_FIELD(UAnimTree, SkelControlLists));
-    CheckClass<ACoverLink>("Engine.CoverLink");  // the squad orders' retreat to cover (research/54)
-    CheckField("Engine.CoverLink", "Slots", SDK_FIELD(ACoverLink, Slots));
     CheckField("Engine.CoverLink", "bDisabled", SDK_BOOL(ACoverLink, bDisabled));
-    CheckField("Engine.SkelControlBase", "NextControl", SDK_FIELD(USkelControlBase, NextControl));
-    CheckField("Engine.SkelControlBase", "ControlName", SDK_FIELD(USkelControlBase, ControlName));
-    CheckField("Engine.SkelControlBase", "ControlStrength", SDK_FIELD(USkelControlBase, ControlStrength));
     CheckField("Engine.SkelControlBase", "StrengthTarget", SDK_FIELD(USkelControlBase, StrengthTarget));
     CheckField("Engine.SkelControlBase", "bSetStrengthFromAnimNode", SDK_BOOL(USkelControlBase, bSetStrengthFromAnimNode));
     CheckField("Engine.SkelControlLimb", "EffectorLocationSpace", SDK_FIELD(USkelControlLimb, EffectorLocationSpace));
@@ -1006,34 +1100,18 @@ void CheckFields() {
     CheckField("Engine.SkelControlLimb", "BoneAxis", SDK_FIELD(USkelControlLimb, BoneAxis));
     CheckField("Engine.SkelControlLimb", "JointAxis", SDK_FIELD(USkelControlLimb, JointAxis));
     CheckField("Engine.SkelControlLimb", "bInvertJointAxis", SDK_BOOL(USkelControlLimb, bInvertJointAxis));
-    CheckField("Engine.SceneCaptureComponent", "FrameRate", SDK_FIELD(USceneCaptureComponent, FrameRate));
     // The scope capture (game/ScopeCapture, research/39).
-    CheckField("Engine.SceneCaptureComponent", "MaxUpdateDist", SDK_FIELD(USceneCaptureComponent, MaxUpdateDist));
     // planarReflections = 0 (game/CaptureHold): each reflection capture blanked before it is switched off.
-    CheckField("Engine.SceneCaptureComponent", "ClearColor", SDK_FIELD(USceneCaptureComponent, ClearColor));
-    CheckField("Engine.SceneCaptureComponent", "MaxViewDistanceOverride", SDK_FIELD(USceneCaptureComponent, MaxViewDistanceOverride));
-    CheckField("Engine.SceneCaptureReflectComponent", "TextureTarget", SDK_FIELD(USceneCaptureReflectComponent, TextureTarget));
-    CheckField("Engine.TextureRenderTarget2D", "ClearColor", SDK_FIELD(UTextureRenderTarget2D, ClearColor));
-    CheckField("Engine.SceneCaptureComponent", "PostProcess", SDK_FIELD(USceneCaptureComponent, PostProcess));
-    CheckField("Engine.SceneCaptureComponent", "bEnabled", SDK_BOOL(USceneCaptureComponent, bEnabled));
-    CheckField("Engine.SceneCaptureComponent", "bEnablePostProcess", SDK_BOOL(USceneCaptureComponent, bEnablePostProcess));
-    CheckField("Engine.SceneCaptureComponent", "bEnableFog", SDK_BOOL(USceneCaptureComponent, bEnableFog));
     CheckField("Engine.SceneCaptureComponent", "bEnableParticles", SDK_BOOL(USceneCaptureComponent, bEnableParticles));
     CheckField("Engine.SceneCaptureComponent", "bUseMainScenePostProcessSettings",
         SDK_BOOL(USceneCaptureComponent, bUseMainScenePostProcessSettings));
     CheckField("Engine.SceneCaptureComponent", "bSkipUpdateIfTextureUsersOccluded",
         SDK_BOOL(USceneCaptureComponent, bSkipUpdateIfTextureUsersOccluded));
-    CheckField("Engine.SceneCaptureComponent", "bSkipUpdateIfOwnerOccluded", SDK_BOOL(USceneCaptureComponent, bSkipUpdateIfOwnerOccluded));
     CheckField("Engine.SceneCapture2DComponent", "TextureTarget", SDK_FIELD(USceneCapture2DComponent, TextureTarget));
     CheckField("Engine.SceneCapture2DComponent", "FieldOfView", SDK_FIELD(USceneCapture2DComponent, FieldOfView));
-    CheckField("Engine.SceneCaptureActor", "SceneCapture", SDK_FIELD(ASceneCaptureActor, SceneCapture));
-    CheckField("Engine.Actor", "bStatic", SDK_BOOL(AActor, bStatic));
-    CheckField("Engine.Actor", "bNoDelete", SDK_BOOL(AActor, bNoDelete));
-    CheckField("Engine.Texture", "Resource", SDK_FIELD(UTexture, Resource));
     // The cockpit probe (game/CockpitProbe, research/47).
     CheckField("Engine.Actor", "bMovable", SDK_BOOL(AActor, bMovable));
     CheckField("Engine.Actor", "Role", SDK_FIELD(AActor, Role));
-    CheckField("Engine.Actor", "Base", SDK_FIELD(AActor, Base));
     CheckField("Engine.Emitter", "ParticleSystemComponent", SDK_FIELD(AEmitter, ParticleSystemComponent));  // game/OmniTool
     CheckField("Engine.ParticleSystemComponent", "Template", SDK_FIELD(UParticleSystemComponent, Template));  // game/OmniTool
     // Omni-tool discovery and live component parameter route (2026-11-09).
@@ -1073,13 +1151,10 @@ void CheckFields() {
     CheckPath("SFXGame.BioVisualEffect", {"m_CachedInstanceParameters", "fCurrentValue"}, SDK_AT(offsetof(FCachedInstanceParameter, fCurrentValue), 4));
     CheckPath("SFXGame.BioVisualEffect", {"m_CachedInstanceParameters", "OffsetInfo"}, SDK_AT(offsetof(FCachedInstanceParameter, OffsetInfo), 16));
     CheckPath("SFXGame.BioVisualEffect", {"m_CachedInstanceParameters", "bInited"}, SDK_BOOL(FCachedInstanceParameter, bInited));
-    CheckField("Engine.Actor", "BaseBoneName", SDK_FIELD(AActor, BaseBoneName));  // game/OmniTool
     CheckField("Engine.Actor", "RelativeLocation", SDK_FIELD(AActor, RelativeLocation));  // game/OmniTool
     CheckField("Engine.Actor", "RelativeRotation", SDK_FIELD(AActor, RelativeRotation));  // game/OmniTool
-    CheckField("Engine.DynamicSMActor", "StaticMeshComponent", SDK_FIELD(ADynamicSMActor, StaticMeshComponent));
     CheckField("Engine.DynamicSMActor", "LightEnvironment", SDK_FIELD(ADynamicSMActor, LightEnvironment));
     CheckField("Engine.StaticMeshActor", "StaticMeshComponent", SDK_FIELD(AStaticMeshActor, StaticMeshComponent));
-    CheckField("Engine.StaticMeshComponent", "StaticMesh", SDK_FIELD(UStaticMeshComponent, StaticMesh));
     CheckField("Engine.MaterialInstance", "bHasStaticPermutationResource", SDK_BOOL(UMaterialInstance, bHasStaticPermutationResource));
     CheckField("Engine.Material", "Expressions", SDK_FIELD(UMaterial, Expressions));
     CheckField("Engine.Material", "EmissiveColor", SDK_FIELD(UMaterial, EmissiveColor));
@@ -1092,13 +1167,9 @@ void CheckFields() {
     CheckField("Engine.Material", "bUsedWithLightEnvironments", SDK_BOOL(UMaterial, bUsedWithLightEnvironments));
     CheckField("Engine.MaterialExpressionTextureSampleParameter", "ParameterName", SDK_FIELD(UMaterialExpressionTextureSampleParameter, ParameterName));
     CheckPath("Engine.Material", {"EmissiveColor", "Expression"}, SDK_AT(offsetof(UMaterial, EmissiveColor) + offsetof(FMaterialInput, Expression), 8));
-    CheckField("Engine.TextureRenderTarget2D", "SizeX", SDK_FIELD(UTextureRenderTarget2D, SizeX));
-    CheckField("Engine.TextureRenderTarget2D", "SizeY", SDK_FIELD(UTextureRenderTarget2D, SizeY));
-    CheckField("Engine.TextureRenderTarget2D", "Format", SDK_FIELD(UTextureRenderTarget2D, Format));
     CheckField("Engine.TextureRenderTarget2D", "bForceLinearGamma", SDK_BOOL(UTextureRenderTarget2D, bForceLinearGamma));
     CheckField("Engine.SceneCapture2DComponent", "bUpdateMatrices", SDK_BOOL(USceneCapture2DComponent, bUpdateMatrices));
     CheckField("Engine.SceneCapture2DComponent", "ViewMatrix", SDK_FIELD(USceneCapture2DComponent, ViewMatrix));
-    CheckField("Engine.MeshComponent", "Materials", SDK_FIELD(UMeshComponent, Materials));
     CheckField("Engine.PrimitiveComponent", "LightEnvironment", SDK_FIELD(UPrimitiveComponent, LightEnvironment));
     CheckField("Engine.LightEnvironmentComponent", "bEnabled", SDK_BOOL(ULightEnvironmentComponent, bEnabled));
     CheckField("Engine.Texture", "SRGB", SDK_BOOL(UTexture, SRGB));
@@ -1112,40 +1183,21 @@ void CheckFields() {
     CheckField("Engine.Texture2D", "MipTailBaseIdx", SDK_FIELD(UTexture2D, MipTailBaseIdx));
     CheckField("Engine.Texture2D", "Mips", SDK_FIELD(UTexture2D, Mips));
     CheckPath("Engine.MaterialInstanceConstant", {"TextureParameterValues", "ParameterValue"}, SDK_AT(offsetof(FTextureParameterValue, ParameterValue), 8));
-    CheckField("Engine.PlayerController", "Player", SDK_FIELD(APlayerController, Player));
-    CheckField("Engine.LocalPlayer", "PlayerPostProcess", SDK_FIELD(ULocalPlayer, PlayerPostProcess));
-    CheckField("Engine.Engine", "DefaultPostProcess", SDK_FIELD(UEngine, DefaultPostProcess));
-    CheckField("Engine.Engine", "DefaultUIScenePostProcess", SDK_FIELD(UEngine, DefaultUIScenePostProcess));
-    CheckField("Engine.Engine", "GamePlayers", SDK_FIELD(UEngine, GamePlayers));
-    CheckField("Engine.Player", "Actor", SDK_FIELD(UPlayer, Actor));
     CheckField("Engine.BioSFHandler", "oPanel", SDK_FIELD(UBioSFHandler, oPanel));
-    CheckField("Engine.BioSFPanel", "MovieRef", SDK_FIELD(UBioSFPanel, MovieRef));
     CheckField("Engine.BioSFPanel", "fMovieAspectRatio", SDK_FIELD(UBioSFPanel, fMovieAspectRatio));
     CheckField("Engine.BioSFPanel", "bUsingGamepad", SDK_BOOL(UBioSFPanel, bUsingGamepad));
     // SFXGame
-    CheckField("SFXGame.BioPawn", "CoverType", SDK_FIELD(ABioPawn, CoverType));
     CheckField("SFXGame.BioPawn", "CoverNormal", SDK_FIELD(ABioPawn, CoverNormal));  // VR cover: the facing for the damage cone
-    CheckField("Engine.Pawn", "EyeHeight", SDK_FIELD(APawn, EyeHeight));  // VR cover: the shooter's eyes
-    CheckField("Engine.Pawn", "BaseEyeHeight", SDK_FIELD(APawn, BaseEyeHeight));  // VR cover: Shepard's crouched eyes (23 s7.8)
     // `mevr cover hit`: a weapon's damage object, Shepard's shields.
     CheckField("SFXGame.BioWeapon", "m_pDamage", SDK_FIELD(ABioWeapon, m_pDamage));
     CheckField("SFXGame.BioActorBehavior", "m_oShield", SDK_FIELD(UBioActorBehavior, m_oShield));
     CheckField("SFXGame.BioShield", "m_pAttributes", SDK_FIELD(UBioShield, m_pAttributes));
     CheckField("SFXGame.BioAttributesShield", "m_DamageCapacity", SDK_FIELD(UBioAttributesShield, m_DamageCapacity));
-    CheckField("SFXGame.BioPawn", "CoverAction", SDK_FIELD(ABioPawn, CoverAction));
     CheckField("SFXGame.BioPawn", "CoverTestAngle", SDK_FIELD(ABioPawn, CoverTestAngle));
     CheckField("SFXGame.BioPawn", "m_oBehavior", SDK_FIELD(ABioPawn, m_oBehavior));
     CheckField("SFXGame.BioPlayerController", "GameModeManager", SDK_FIELD(ABioPlayerController, GameModeManager));
     CheckField("SFXGame.BioPlayerController", "bStorming", SDK_BOOL(ABioPlayerController, bStorming));
-    CheckField("SFXGame.SFXGameModeManager", "GameModes", SDK_FIELD(USFXGameModeManager, GameModes));
-    CheckField("SFXGame.SFXGameModeManager", "CurrentMode", SDK_FIELD(USFXGameModeManager, CurrentMode));
-    CheckField("SFXGame.SFXGameModeBase", "bIsActive", SDK_BOOL(USFXGameModeBase, bIsActive));  // game/GameMenuRequest
     CheckField("SFXGame.SFXGameModeBase", "Priority", SDK_FIELD(USFXGameModeBase, Priority));
-    CheckField("SFXGame.SFXInventoryManager", "WeaponRecoilOffset", SDK_FIELD(ASFXInventoryManager, WeaponRecoilOffset));
-    CheckField("SFXGame.SFXInventoryManager", "TotalRecoil", SDK_FIELD(ASFXInventoryManager, TotalRecoil));
-    CheckField("SFXGame.SFXModule_AimAssist", "LastZoomSnapTarget", SDK_FIELD(USFXModule_AimAssist, LastZoomSnapTarget));
-    CheckField("SFXGame.SFXCameraNativeBase", "CurrentCameraMode", SDK_FIELD(ASFXCameraNativeBase, CurrentCameraMode));
-    CheckField("SFXGame.SFXCameraMode_Interpolate", "To", SDK_FIELD(USFXCameraMode_Interpolate, To));
     // The host's blend fix (plugin/HalcyonBridge, research/38 B) reads these at fixed offsets.
     CheckField("SFXGame.SFXCameraMode_Interpolate", "From", SDK_FIELD(USFXCameraMode_Interpolate, From));
     CheckField("SFXGame.SFXCameraMode_Interpolate", "RotationOffset", SDK_FIELD(USFXCameraMode_Interpolate, RotationOffset));
@@ -1154,15 +1206,9 @@ void CheckFields() {
     CheckField("SFXGame.SFXCameraMode_Interpolate", "CurrentTime", SDK_FIELD(USFXCameraMode_Interpolate, CurrentTime));
     CheckField("SFXGame.SFXCameraMode_Interpolate", "bComplete", SDK_BOOL(USFXCameraMode_Interpolate, bComplete));
     CheckField("SFXGame.SFXCameraMode", "Input", SDK_FIELD(USFXCameraMode, Input));
-    CheckField("SFXGame.SFXCameraMode", "m_pov", SDK_FIELD(USFXCameraMode, m_pov));
-    CheckField("SFXGame.SFXCameraMode", "Offset", SDK_FIELD(USFXCameraMode, Offset));
-    CheckField("SFXGame.SFXCameraMode", "HookOffset", SDK_FIELD(USFXCameraMode, HookOffset));
     CheckField("SFXGame.SFXCameraMode", "LastHookPos", SDK_FIELD(USFXCameraMode, LastHookPos));
-    CheckField("SFXGame.SFXCameraMode", "HookName", SDK_FIELD(USFXCameraMode, HookName));
     CheckField("SFXGame.SFXCameraMode", "bFirstPerson", SDK_BOOL(USFXCameraMode, bFirstPerson));
-    CheckField("SFXGame.SFXCameraMode", "bCollisionEnabled", SDK_BOOL(USFXCameraMode, bCollisionEnabled));  // game/CameraCollision
     // game/CameraShake (research/71): the body's camera shakes per mode, the guns' and the Mako's screen shakes.
-    CheckField("SFXGame.SFXCameraMode", "bIsCameraShakeEnabled", SDK_BOOL(USFXCameraMode, bIsCameraShakeEnabled));
     CheckField("SFXGame.SFXWeaponStatsBase", "FiringShake", SDK_FIELD(USFXWeaponStatsBase, FiringShake));
     CheckField("SFXGame.SFXWeaponStatsBase", "TightAimFiringShake", SDK_FIELD(USFXWeaponStatsBase, TightAimFiringShake));
     CheckField("SFXGame.BioVehicleWheeled", "JumpShake", SDK_FIELD(ABioVehicleWheeled, JumpShake));
@@ -1225,15 +1271,9 @@ void CheckFields() {
     CheckField("SFXGame.BioActivePower", "m_bBlendInPowerAnimations", SDK_BOOL(UBioActivePower, m_bBlendInPowerAnimations));
     CheckField("SFXGame.BioActivePower", "m_bBlendOutPowerAnimations", SDK_BOOL(UBioActivePower, m_bBlendOutPowerAnimations));
     // game/combat_stance (research/38): the AnimTree walk, the draw rate, the speed ramp, the walking speed.
-    CheckField("Engine.AnimNode", "NodeName", SDK_FIELD(UAnimNode, NodeName));
-    CheckField("Engine.AnimNode", "NodeTickTag", SDK_FIELD(UAnimNode, NodeTickTag));
-    CheckField("Engine.AnimNodeBlendBase", "Children", SDK_FIELD(UAnimNodeBlendBase, Children));
     CheckField("Engine.AnimNodeSequence", "AnimSeqName", SDK_FIELD(UAnimNodeSequence, AnimSeqName));
     CheckField("Engine.AnimNodeSequence", "Rate", SDK_FIELD(UAnimNodeSequence, Rate));
-    CheckField("Engine.AnimNodeSequence", "CurrentTime", SDK_FIELD(UAnimNodeSequence, CurrentTime));
     CheckField("Engine.AnimNodeSequence", "bPlaying", SDK_BOOL(UAnimNodeSequence, bPlaying));
-    CheckField("Engine.Actor", "Velocity", SDK_FIELD(AActor, Velocity));
-    CheckField("Engine.WorldInfo", "TimeDilation", SDK_FIELD(AWorldInfo, TimeDilation));  // game/AnimDriver: the move's time
     // game/mako (research/44)
     CheckField("SFXGame.BioVehicleBase", "m_oBehavior", SDK_FIELD(ABioVehicleBase, m_oBehavior));
     CheckField("SFXGame.BioVehicleBehaviorBase", "m_aVehicleWeaponInfo", SDK_FIELD(UBioVehicleBehaviorBase, m_aVehicleWeaponInfo));
@@ -1271,11 +1311,6 @@ void CheckFields() {
     CheckField("SFXGame.BioPawnBehavior", "m_eAnimStopState", SDK_FIELD(UBioPawnBehavior, m_eAnimStopState));
     CheckField("SFXGame.BioPawnBehavior", "m_eAnimSkidState", SDK_FIELD(UBioPawnBehavior, m_eAnimSkidState));
     CheckField("SFXGame.BioPlayerController", "MoveStickIdleThreshold", SDK_FIELD(ABioPlayerController, MoveStickIdleThreshold));
-    CheckField("SFXGame.BioPlayerController", "MoveStickWalkThreshold", SDK_FIELD(ABioPlayerController, MoveStickWalkThreshold));
-    CheckField("SFXGame.BioPlayerController", "MoveStickRunThreshold", SDK_FIELD(ABioPlayerController, MoveStickRunThreshold));
-    CheckField("Engine.PlayerInput", "RawJoyUp", SDK_FIELD(UPlayerInput, RawJoyUp));
-    CheckField("Engine.PlayerInput", "RawJoyRight", SDK_FIELD(UPlayerInput, RawJoyRight));
-    CheckField("Engine.PlayerController", "bIgnoreMoveInput", SDK_FIELD(APlayerController, bIgnoreMoveInput));
     CheckField("Engine.Pawn", "DesiredSpeed", SDK_FIELD(APawn, DesiredSpeed));
     CheckField("SFXGame.BioEpicPawnBehavior", "Squad", SDK_FIELD(UBioEpicPawnBehavior, Squad));
     CheckField("SFXGame.BioActorBehavior", "ActorGameName", SDK_FIELD(UBioActorBehavior, ActorGameName));
@@ -1315,11 +1350,8 @@ void CheckFields() {
     CheckField("SFXGame.BioSFHandler_HUD", "nAngle", SDK_FIELD(UBioSFHandler_HUD, nAngle));
     CheckField("SFXGame.BioSFHandler_HUD", "nLastAngle", SDK_FIELD(UBioSFHandler_HUD, nLastAngle));
     // game/interact (research/40): what A would use, and where it is.
-    CheckField("SFXGame.BioPlayerController", "m_oPlayerSelection", SDK_FIELD(ABioPlayerController, m_oPlayerSelection));
-    CheckField("SFXGame.BioPlayerSelection", "m_oCurrentSelectionTarget", SDK_FIELD(UBioPlayerSelection, m_oCurrentSelectionTarget));
     CheckField("SFXGame.BioPlayerSelection", "m_bCurrentSelectionIsCombatTarget",
         SDK_BOOL(UBioPlayerSelection, m_bCurrentSelectionIsCombatTarget));
-    CheckField("Engine.Actor", "CollisionComponent", SDK_FIELD(AActor, CollisionComponent));
     CheckField("Engine.PrimitiveComponent", "Bounds", SDK_FIELD(UPrimitiveComponent, Bounds), true);
     // game/cockpit_probe's `mevr vehicle size` (research/47): a mesh's size in the world.
     CheckField("Engine.Actor", "DrawScale", SDK_FIELD(AActor, DrawScale));
@@ -1384,7 +1416,6 @@ void CheckPaths() {
     CheckPath("Engine.SkeletalMeshComponent", {"Attachments", "RelativeLocation"}, SDK_AT(offsetof(FAttachment, RelativeLocation), sizeof(FVector)));
     CheckPath("Engine.SkeletalMeshComponent", {"Attachments", "RelativeRotation"}, SDK_AT(offsetof(FAttachment, RelativeRotation), sizeof(FRotator)));
     CheckPath("Engine.SkeletalMeshComponent", {"Attachments", "RelativeScale"}, SDK_AT(offsetof(FAttachment, RelativeScale), sizeof(FVector)));
-    CheckElement("Engine.AnimNodeBlendBase", "Children", sizeof(FAnimBlendChild));  // game/combat_stance (research/38)
     CheckPath("Engine.AnimNodeBlendBase", {"Children", "Name"}, SDK_AT(offsetof(FAnimBlendChild, Name), 8));
     CheckPath("Engine.AnimNodeBlendBase", {"Children", "Anim"}, SDK_AT(offsetof(FAnimBlendChild, Anim), 8));
     CheckPath("Engine.AnimNodeBlendBase", {"Children", "Weight"}, SDK_AT(offsetof(FAnimBlendChild, Weight), 4));
@@ -1409,7 +1440,6 @@ void CheckPaths() {
     CheckPath("SFXGame.BioBaseSquad", {"Members", "eFormation"}, SDK_AT(offsetof(FMemberData, eFormation), 1));
     // game/ConversationWorld: a scripted walk that waits for the player (research/69 "Walking along").
     CheckField("Engine.SeqAct_Interp", "bPaused", SDK_BOOL(USeqAct_Interp, bPaused));
-    CheckField("Engine.SeqAct_Interp", "bIsPlaying", SDK_BOOL(USeqAct_Interp, bIsPlaying));
     CheckField("Engine.SeqAct_Interp", "GroupInst", SDK_FIELD(USeqAct_Interp, GroupInst));
     CheckField("Engine.InterpGroupInst", "GroupActor", SDK_FIELD(UInterpGroupInst, GroupActor));
     CheckField("Engine.InterpGroupInst", "TrackInst", SDK_FIELD(UInterpGroupInst, TrackInst));
@@ -1756,8 +1786,6 @@ void CheckParams() {
     PARAM(AController_execPointReachable_Parms, "Engine.Controller.PointReachable", ReturnValue);
     PARMS(AController_execPointReachable_Parms, "Engine.Controller.PointReachable");
     // game/Hair (docs/trilogy-hair-plan.md): a rigged hairstyle put on its hair component
-    PARAM(USkeletalMeshComponent_execSetSkeletalMesh_Parms, "Engine.SkeletalMeshComponent.SetSkeletalMesh", NewMesh);
-    PARAM(USkeletalMeshComponent_execSetSkeletalMesh_Parms, "Engine.SkeletalMeshComponent.SetSkeletalMesh", bKeepSpaceBases);
     PARMS(USkeletalMeshComponent_execSetSkeletalMesh_Parms, "Engine.SkeletalMeshComponent.SetSkeletalMesh");
     PARAM(UParticleSystemComponent_execSetFloatParameter_Parms, "Engine.ParticleSystemComponent.SetFloatParameter", ParameterName);
     PARAM(UParticleSystemComponent_execSetFloatParameter_Parms, "Engine.ParticleSystemComponent.SetFloatParameter", Param);
@@ -1768,19 +1796,12 @@ void CheckParams() {
     PARAM(UParticleSystemComponent_execSetColorParameter_Parms, "Engine.ParticleSystemComponent.SetColorParameter", ParameterName);
     PARAM(UParticleSystemComponent_execSetColorParameter_Parms, "Engine.ParticleSystemComponent.SetColorParameter", Param);
     PARMS(UParticleSystemComponent_execSetColorParameter_Parms, "Engine.ParticleSystemComponent.SetColorParameter");
-    PARAM(UMaterialInstanceConstant_execSetScalarParameterValue_Parms, "Engine.MaterialInstanceConstant.SetScalarParameterValue", ParameterName);
-    PARAM(UMaterialInstanceConstant_execSetScalarParameterValue_Parms, "Engine.MaterialInstanceConstant.SetScalarParameterValue", Value);
     PARMS(UMaterialInstanceConstant_execSetScalarParameterValue_Parms, "Engine.MaterialInstanceConstant.SetScalarParameterValue");
 
     PARAM(ABioVisualEffect_execSetScalarParameter_Parms, "SFXGame.BioVisualEffect.SetScalarParameter", sParameter);
     PARAM(ABioVisualEffect_execSetScalarParameter_Parms, "SFXGame.BioVisualEffect.SetScalarParameter", fValue);
     PARMS(ABioVisualEffect_execSetScalarParameter_Parms, "SFXGame.BioVisualEffect.SetScalarParameter");
     PARAM(ABioWeaponRanged_execGetMuzzleLoc_Parms, "SFXGame.BioWeaponRanged.GetMuzzleLoc", ReturnValue);
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", InSocketName);
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", OutLocation);
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", OutRotation);
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", Space);
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", ReturnValue);
     PARAM(ABioWeaponRanged_execGetRangedWeaponType_Parms, "SFXGame.BioWeaponRanged.GetRangedWeaponType", ReturnValue);
     PARAM(ABioWeaponRanged_execGetPlayerAimError_Parms, "SFXGame.BioWeaponRanged.GetPlayerAimError", Accuracy);
     PARAM(ABioWeaponRanged_execGetPlayerAimError_Parms, "SFXGame.BioWeaponRanged.GetPlayerAimError", ReturnValue);
@@ -1788,32 +1809,11 @@ void CheckParams() {
     PARAM(ABioGrenadeProjectile_execSetVelocity_Parms, "SFXGame.BioGrenadeProjectile.SetVelocity", vVelocity);
     PARAM(ABioGrenade_eventLaunchGrenadeAtPoint_Parms, "SFXGame.BioGrenade.LaunchGrenadeAtPoint", vTarget);
     PARAM(ABioGrenade_eventLaunchGrenadeAtPoint_Parms, "SFXGame.BioGrenade.LaunchGrenadeAtPoint", ReturnValue);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", HitLocation);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", HitNormal);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceEnd);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceStart);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", bTraceActors);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", Extent);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", ReturnValue);
-    PARAM(USequenceOp_execForceActivateInput_Parms, "Engine.SequenceOp.ForceActivateInput", InputIdx);
-    PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", InComponent);
-    PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", PointLocation);
-    PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", PointExtent);
-    PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", ReturnValue);
-    PARAM(AActor_execFastTrace_Parms, "Engine.Actor.FastTrace", TraceEnd);  // `mevr vehicle trace`
-    PARAM(AActor_execFastTrace_Parms, "Engine.Actor.FastTrace", TraceStart);
-    PARAM(AActor_execFastTrace_Parms, "Engine.Actor.FastTrace", ReturnValue);
-    PARAM(USkeletalMeshComponent_execHideBone_Parms, "Engine.SkeletalMeshComponent.HideBone", BoneIndex);
-    PARAM(USkeletalMeshComponent_execHideBone_Parms, "Engine.SkeletalMeshComponent.HideBone", PhysBodyOption);
-    PARAM(USkeletalMeshComponent_execUnHideBone_Parms, "Engine.SkeletalMeshComponent.UnHideBone", BoneIndex);
-    PARAM(USkeletalMeshComponent_execIsBoneHidden_Parms, "Engine.SkeletalMeshComponent.IsBoneHidden", BoneIndex);
-    PARAM(USkeletalMeshComponent_execIsBoneHidden_Parms, "Engine.SkeletalMeshComponent.IsBoneHidden", ReturnValue);
     PARAM(ABioGrenade_eventLaunchGrenadeAtActor_Parms, "SFXGame.BioGrenade.LaunchGrenadeAtActor", oTarget);
     PARAM(ABioGrenade_eventLaunchGrenadeAtActor_Parms, "SFXGame.BioGrenade.LaunchGrenadeAtActor", ReturnValue);
     PARAM(ABioGrenade_eventLaunchGrenade_Parms, "SFXGame.BioGrenade.LaunchGrenade", vVelocity);
     PARAM(ABioGrenade_eventLaunchGrenade_Parms, "SFXGame.BioGrenade.LaunchGrenade", ReturnValue);
     PARAM(ABioPawn_execIsUsingPower_Parms, "SFXGame.BioPawn.IsUsingPower", bIgnoreWeaponPowers);
-    PARAM(ABioPawn_execIsUsingPower_Parms, "SFXGame.BioPawn.IsUsingPower", ReturnValue);
     PARAM(UBioPower_execIsEnabled_Parms, "SFXGame.BioPower.IsEnabled", ReturnValue);  // the power wheel (research/55)
     PARAM(UBioPower_execGetPowerIcon_Parms, "SFXGame.BioPower.GetPowerIcon", ReturnValue);  // the power wheel: the game's own icons
     PARAM(UBioPower_execIsRequiredResourceAvailable_Parms, "SFXGame.BioPower.IsRequiredResourceAvailable", ReturnValue);  // game/CockpitPanel
@@ -1841,7 +1841,6 @@ void CheckParams() {
     PARAM(ABioPawn_execIsHostile_Parms, "SFXGame.BioPawn.IsHostile", Other);
     PARAM(ABioPawn_execIsHostile_Parms, "SFXGame.BioPawn.IsHostile", ReturnValue);
     PARAM(UBioEpicPawnBehavior_execGetPercentHealth_Parms, "SFXGame.BioEpicPawnBehavior.GetPercentHealth", ReturnValue);
-    PARAM(AActor_execSetLocation_Parms, "Engine.Actor.SetLocation", NewLocation);
     PARAM(AActor_execSetLocation_Parms, "Engine.Actor.SetLocation", ReturnValue);
     PARAM(UBioSFPanel_execSetMovieVisibility_Parms, "Engine.BioSFPanel.SetMovieVisibility", bVisible);
     PARAM(UBioSFPanel_execGetVariableFloat_Parms, "Engine.BioSFPanel.GetVariableFloat", sPath);
@@ -1859,7 +1858,6 @@ void CheckParams() {
     PARAM(ABioWorldInfo_execCheckConditional_Parms, "SFXGame.BioWorldInfo.CheckConditional", ReturnValue);
     PARAM(UBioArtPlaceableBehavior_eventOnArtPlaceableUsed_Parms, "SFXGame.BioArtPlaceableBehavior.OnArtPlaceableUsed", User);
     PARAM(UBioSFHandler_GalaxyMap_execTravelConfirm_Parms, "SFXGame.BioSFHandler_GalaxyMap.TravelConfirm", nContext);
-    PARAM(UBioSFHandler_Conversation_execSelectConversationEntry_Parms, "SFXGame.BioSFHandler_Conversation.SelectConversationEntry", nWheelLocation);
     PARAM(UBioConversation_execGetReplyText_Parms, "SFXGame.BioConversation.GetReplyText", nIndex);
     PARAM(UBioConversation_execGetReplyText_Parms, "SFXGame.BioConversation.GetReplyText", bParse);
     PARAM(UBioConversation_execGetReplyText_Parms, "SFXGame.BioConversation.GetReplyText", ReturnValue);
@@ -1875,7 +1873,6 @@ void CheckParams() {
     PARAM(UBioConversation_execGetEntryText_Parms, "SFXGame.BioConversation.GetEntryText", bParse);
     PARAM(UBioConversation_execGetEntryText_Parms, "SFXGame.BioConversation.GetEntryText", ReturnValue);
     PARAM(UBioSFHandler_Conversation_execUpdateConversationOptions_Parms, "SFXGame.BioSFHandler_Conversation.UpdateConversationOptions", oConversation);
-    PARAM(AActor_execDestroy_Parms, "Engine.Actor.Destroy", ReturnValue);
     PARAM(ABioBaseSquad_execGetSquadSize_Parms, "SFXGame.BioBaseSquad.GetSquadSize", ReturnValue);
     PARAM(ABioBaseSquad_execGetMember_Parms, "SFXGame.BioBaseSquad.GetMember", nIndex);
     PARAM(ABioBaseSquad_execGetMember_Parms, "SFXGame.BioBaseSquad.GetMember", ReturnValue);
@@ -1897,8 +1894,6 @@ void CheckParams() {
     PARAM(ABioBaseSquad_execSetSquadFollowFormation_Parms, "SFXGame.BioBaseSquad.SetSquadFollowFormation", iSquadMember);
     PARAM(ABioBaseSquad_execSetMemberHoldPosition_Parms, "SFXGame.BioBaseSquad.SetMemberHoldPosition", nIndex);
     PARAM(ABioBaseSquad_execSetMemberHoldPosition_Parms, "SFXGame.BioBaseSquad.SetMemberHoldPosition", vPosition);
-    PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", nmPower);
-    PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", pPawn);
     PARAM(ABioAiController_execAddUsePower_Parms, "SFXGame.BioAiController.AddUsePower", nmPower);
     PARAM(ABioAiController_execAddUsePower_Parms, "SFXGame.BioAiController.AddUsePower", oTarget);
     PARAM(ABioAiController_execAddUsePower_Parms, "SFXGame.BioAiController.AddUsePower", bOrderedByPlayer);
@@ -1921,7 +1916,6 @@ void CheckParams() {
     PARAM(USFXGameModeBase_execShowMenuGui_Parms, "SFXGame.SFXGameModeBase.ShowMenuGui", ReturnValue);
     PARAM(APlayerController_execGetScaleFormManager_Parms, "Engine.PlayerController.GetScaleFormManager", ReturnValue);
     PARAM(USFXGameModeDefault_execSwitchToWeapon_Parms, "SFXGame.SFXGameModeDefault.SwitchToWeapon", Slot);
-    PARAM(ABioPlayerController_execGetAdjustedAimFor_Parms, "SFXGame.BioPlayerController.GetAdjustedAimFor", ReturnValue);
     PARAM(ABioWeaponRanged_execGetAdjustedAim_Parms, "SFXGame.BioWeaponRanged.GetAdjustedAim", StartFireLoc);
     PARAM(APawn_eventGetWeaponStartTraceLocation_Parms, "Engine.Pawn.GetWeaponStartTraceLocation", ReturnValue);
     // Stage 2: hand aim reads BioPawn's override's block through its own parameter (the old code assumed Engine.Pawn's).
@@ -1933,44 +1927,14 @@ void CheckParams() {
     PARAM(UBioVehicleBehaviorBase_execSetDesiredTurretAimPoint_Parms, "SFXGame.BioVehicleBehaviorBase.SetDesiredTurretAimPoint",
         vTargetLocation);
     PARAM(UBioVehicleBehaviorBase_execSetDesiredTurretAimPoint_Parms, "SFXGame.BioVehicleBehaviorBase.SetDesiredTurretAimPoint", ReturnValue);
-    PARAM(AActor_execSetRotation_Parms, "Engine.Actor.SetRotation", NewRotation);
-    PARAM(AActor_execSetRotation_Parms, "Engine.Actor.SetRotation", ReturnValue);
     PARAM(AController_eventGetPlayerViewPoint_Parms, "Engine.PlayerController.GetPlayerViewPoint", out_Location);
     PARAM(AController_eventGetPlayerViewPoint_Parms, "Engine.PlayerController.GetPlayerViewPoint", out_Rotation);
-    PARAM(APlayerController_eventGetFOVAngle_Parms, "Engine.PlayerController.GetFOVAngle", ReturnValue);
-    PARAM(USceneCaptureComponent_execSetFrameRate_Parms, "Engine.SceneCaptureComponent.SetFrameRate", NewFrameRate);
     // ScopeCapture (research/39).
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnClass);
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnOwner);
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnLocation);
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", bNoCollisionFail);
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", ReturnValue);
-    PARAM(AActor_execForceUpdateComponents_Parms, "Engine.Actor.ForceUpdateComponents", bCollisionUpdate);
-    PARAM(AActor_execForceUpdateComponents_Parms, "Engine.Actor.ForceUpdateComponents", bTransformOnly);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InSizeX);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InSizeY);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InFormat);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InClearColor);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", bOnlyRenderOnce);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", ReturnValue);
-    PARAM(USceneCaptureComponent_execSetEnabled_Parms, "Engine.SceneCaptureComponent.SetEnabled", bEnable);
-    PARAM(USceneCapture2DComponent_execSetView_Parms, "Engine.SceneCapture2DComponent.SetView", NewLocation);
-    PARAM(USceneCapture2DComponent_execSetView_Parms, "Engine.SceneCapture2DComponent.SetView", NewRotation);
-    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewTextureTarget);
-    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewFOV);
-    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewNearPlane);
-    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewFarPlane);
     // The cockpit probe (research/47).
-    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", ObjectName);
-    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", ObjectClass);
-    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", MayFail);
-    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", ReturnValue);
     PARAM(AActor_execSetDrawScale_Parms, "Engine.Actor.SetDrawScale", NewScale);
-    PARAM(AActor_execSetPhysics_Parms, "Engine.Actor.SetPhysics", newPhysics);
     PARAM(AActor_execSetCollision_Parms, "Engine.Actor.SetCollision", bNewColActors);
     PARAM(AActor_execSetCollision_Parms, "Engine.Actor.SetCollision", bNewBlockActors);
     PARAM(AActor_execSetCollision_Parms, "Engine.Actor.SetCollision", bNewIgnoreEncroachers);
-    PARAM(AActor_execSetHidden_Parms, "Engine.Actor.SetHidden", bNewHidden);
     PARAM(ABioPawn_execRequestTurnInPlace_Parms, "SFXGame.BioPawn.RequestTurnInPlace", rDesDir);
     PARAM(ABioPawn_execRequestTurnInPlace_Parms, "SFXGame.BioPawn.RequestTurnInPlace", ReturnValue);
     PARAM(ABioPawn_execSetLookAtTarget_Parms, "SFXGame.BioPawn.SetLookAtTarget", oTarget);
@@ -1978,7 +1942,6 @@ void CheckParams() {
     PARAM(ABioPawn_execSetLookAtTarget_Parms, "SFXGame.BioPawn.SetLookAtTarget", nRank);
     PARAM(ABioPawn_execSetDesiredRotation_Parms, "SFXGame.BioPawn.SetDesiredRotation", rDesiredRotation);
     PARAM(ABioPawn_execSetDesiredRotation_Parms, "SFXGame.BioPawn.SetDesiredRotation", bForce);
-    PARAM(UPrimitiveComponent_execSetHidden_Parms, "Engine.PrimitiveComponent.SetHidden", NewHidden);
     PARAM(UPrimitiveComponent_execSetLightEnvironment_Parms, "Engine.PrimitiveComponent.SetLightEnvironment", NewLightEnvironment);
     PARAM(UPrimitiveComponent_execSetRBAngularVelocity_Parms, "Engine.PrimitiveComponent.SetRBAngularVelocity", NewAngVel);
     PARAM(UPrimitiveComponent_execSetRBAngularVelocity_Parms, "Engine.PrimitiveComponent.SetRBAngularVelocity", bAddToCurrent);
@@ -1996,13 +1959,8 @@ void CheckParams() {
     PARAM(UStaticMeshComponent_execSetStaticMesh_Parms, "Engine.StaticMeshComponent.SetStaticMesh", NewMesh);
     PARAM(UStaticMeshComponent_execSetStaticMesh_Parms, "Engine.StaticMeshComponent.SetStaticMesh", bForce);
     PARAM(UStaticMeshComponent_execSetStaticMesh_Parms, "Engine.StaticMeshComponent.SetStaticMesh", ReturnValue);
-    PARAM(UMeshComponent_execGetMaterial_Parms, "Engine.MeshComponent.GetMaterial", ElementIndex);
-    PARAM(UMeshComponent_execGetMaterial_Parms, "Engine.MeshComponent.GetMaterial", ReturnValue);
-    PARAM(UMeshComponent_execSetMaterial_Parms, "Engine.MeshComponent.SetMaterial", ElementIndex);
-    PARAM(UMeshComponent_execSetMaterial_Parms, "Engine.MeshComponent.SetMaterial", Material);
     PARAM(UMeshComponent_execGetNumElements_Parms, "Engine.MeshComponent.GetNumElements", ReturnValue);
     PARAM(UMeshComponent_execGetUnscaledBounds_Parms, "Engine.MeshComponent.GetUnscaledBounds", UnscaledBounds);
-    PARAM(UMeshComponent_execCreateAndSetMaterialInstanceConstant_Parms, "Engine.MeshComponent.CreateAndSetMaterialInstanceConstant", ElementIndex);
     PARAM(UMeshComponent_execCreateAndSetMaterialInstanceConstant_Parms, "Engine.MeshComponent.CreateAndSetMaterialInstanceConstant", ReturnValue);
     PARAM(UMaterialInstanceConstant_execSetParent_Parms, "Engine.MaterialInstanceConstant.SetParent", NewParent);
     PARAM(UMaterialInstanceConstant_execSetTextureParameterValue_Parms, "Engine.MaterialInstanceConstant.SetTextureParameterValue", ParameterName);
@@ -2025,18 +1983,8 @@ void CheckParams() {
     PARAM(UBioSFHandler_PartySelection_execFinalizeParty_Parms, "SFXGame.BioSFHandler_PartySelection.FinalizeParty", bAPressed);
     PARAM(UBioSFHandler_PartySelection_execFinalizeParty_Parms, "SFXGame.BioSFHandler_PartySelection.FinalizeParty", nContext);
     PARAM(UBioSFHandler_PartySelection_execFinalizeParty_Parms, "SFXGame.BioSFHandler_PartySelection.FinalizeParty", bYPressed);
-    PARAM(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand", Command);
-    PARAM(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand", bWriteToLog);
-    PARAM(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand", ReturnValue);
-    PARAM(USkeletalMeshComponent_execMatchRefBone_Parms, "Engine.SkeletalMeshComponent.MatchRefBone", BoneName);
-    PARAM(USkeletalMeshComponent_execMatchRefBone_Parms, "Engine.SkeletalMeshComponent.MatchRefBone", ReturnValue);
-    PARAM(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation", BoneName);
-    PARAM(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation", Space);
-    PARAM(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation", ReturnValue);
     PARAM(USkeletalMeshComponent_execGetBoneNames_Parms, "Engine.SkeletalMeshComponent.GetBoneNames", BoneNames);
     PARAM(ABioPawn_execShouldCrouch_Parms, "SFXGame.BioPawn.ShouldCrouch", bCrouch);
-    PARAM(ABioPawn_execIsInCover_Parms, "SFXGame.BioPawn.IsInCover", ReturnValue);
-    PARAM(ABioPawn_execIsInCoverLeaning_Parms, "SFXGame.BioPawn.IsInCoverLeaning", ReturnValue);
     // VR cover reads these in the damage call's frame while it asks IsInCover.
     PARAM(UBioPawnBehavior_execProxyTakeDamage_Parms, "SFXGame.BioPawnBehavior.ProxyTakeDamage", InstigatedBy);
     PARAM(UBioPawnBehavior_execProxyTakeDamage_Parms, "SFXGame.BioPawnBehavior.ProxyTakeDamage", HitLocation);
@@ -2169,59 +2117,33 @@ void CheckParams() {
 // world), the console, the reflection fix's capture class, and the equipped weapon of the LE2 observers (lane C's first
 // reads, research/le2-engine-access-discovery.md "P1a").
 void CheckClasses() {
-    CheckClass<UObject>("Core.Object");
-    CheckClass<UFunction>("Core.Function");
-    CheckClass<UClass>("Core.Class");
     CheckClass<UProperty>("Core.Property");
     CheckClass<UBoolProperty>("Core.BoolProperty");
     CheckClass<UStructProperty>("Core.StructProperty");
     CheckClass<UObjectProperty>("Core.ObjectProperty");
     CheckClass<UArrayProperty>("Core.ArrayProperty");
-    CheckClass<AActor>("Engine.Actor");
-    CheckClass<APawn>("Engine.Pawn");
     CheckClass<AController>("Engine.Controller");
-    CheckClass<APlayerController>("Engine.PlayerController");
-    CheckClass<ACamera>("Engine.Camera");
-    CheckClass<UEngine>("Engine.Engine");
     CheckClass<UGameEngine>("Engine.GameEngine");
     CheckClass<UPlayer>("Engine.Player");
     CheckClass<ULocalPlayer>("Engine.LocalPlayer");
     CheckClass<ASFXWeapon_NativeBase>("SFXGame.SFXWeapon_NativeBase");  // game/Weapon, game/Sights: the zoom flag
     CheckClass<ASFXHeavyWeapon>("SFXGame.SFXHeavyWeapon");  // game/Holsters: a let-go heavy weapon goes back (no slot)
-    CheckClass<AWorldInfo>("Engine.WorldInfo");
-    CheckClass<UWorld>("Engine.World");
     CheckClass<UActorComponent>("Engine.ActorComponent");
-    CheckClass<USceneCaptureComponent>("Engine.SceneCaptureComponent");
-    CheckClass<USceneCaptureReflectComponent>("Engine.SceneCaptureReflectComponent");
-    CheckClass<ABioPlayerController>("SFXGame.BioPlayerController");
-    CheckClass<USFXGameModeManager>("SFXGame.SFXGameModeManager");
-    CheckClass<USFXGameModeBase>("SFXGame.SFXGameModeBase");
     CheckClass<USFXGameModeDefault>("SFXGame.SFXGameModeDefault");
     CheckClass<USFXGameModeVehicle>("SFXGame.SFXGameModeVehicle");          // game/GameMenuRequest (M4): the modes by class
-    CheckClass<USFXGameModePowerWheel>("SFXGame.SFXGameModePowerWheel");
     CheckClass<USFXGameModeWeaponWheel>("SFXGame.SFXGameModeWeaponWheel");
     CheckClass<USFXGameModeCommand>("SFXGame.SFXGameModeCommand");
-    CheckClass<ABioPawn>("SFXGame.BioPawn");
     CheckClass<ASFXPawn_Player>("SFXGame.SFXPawn_Player");
     CheckClass<ABioWorldInfo>("SFXGame.BioWorldInfo");
     CheckClass<ASFXWeapon>("SFXGame.SFXWeapon");
     CheckClass<USFXEngine>("SFXGame.SFXEngine");                  // a save loaded by script (mevr load, M1.6)
     CheckClass<USFXSFHandler_Load>("SFXGame.SFXSFHandler_Load");  // ... its descriptor, as the Load screen lists it
     // M3 (research/le2-vrik.md): the skeleton, the camera's hook, arm IK
-    CheckClass<USkeletalMeshComponent>("Engine.SkeletalMeshComponent");
-    CheckClass<USkeletalMesh>("Engine.SkeletalMesh");
-    CheckClass<USkeletalMeshSocket>("Engine.SkeletalMeshSocket");
     CheckClass<UAnimTree>("Engine.AnimTree");
     CheckClass<USkelControlBase>("Engine.SkelControlBase");
     CheckClass<USkelControlLimb>("Engine.SkelControlLimb");
-    CheckClass<ASFXCameraNativeBase>("SFXGame.SFXCameraNativeBase");
-    CheckClass<USFXCameraMode>("SFXGame.SFXCameraMode");
-    CheckClass<USFXCameraMode_Interpolate>("SFXGame.SFXCameraMode_Interpolate");
-    CheckClass<ASFXInventoryManager>("SFXGame.SFXInventoryManager");  // game/ViewLevel: the shots' recoil
-    CheckClass<USFXModule_AimAssist>("SFXGame.SFXModule_AimAssist");  // ... and aim assist's friction and adhesion
     CheckClass<ASFXPlayerCamera>("SFXGame.SFXPlayerCamera");          // game/CameraShake: the camera's shake modifiers
     CheckClass<UCameraModifier>("Engine.CameraModifier");
-    CheckClass<AWeapon>("Engine.Weapon");  // game/Weapon (M3.3): ME2's guns are SFXWeapon on Engine.Weapon
     CheckClass<UCylinderComponent>("Engine.CylinderComponent");  // game/Player's floor-lock sample (M2)
     // game/ScreenReticle (M2): the crosshair's movie hidden while the hand reticle stands in for it
     CheckClass<UBioSFManager>("Engine.BioSFManager");
@@ -2232,8 +2154,6 @@ void CheckClasses() {
     // read-only discovery of the effect's brightness parameters (as LE1's rows)
     CheckClass<UBioVFXTemplate>("SFXGame.BioVFXTemplate");
     CheckClass<ABioVisualEffect>("SFXGame.BioVisualEffect");
-    CheckClass<AEmitter>("Engine.Emitter");
-    CheckClass<UParticleSystemComponent>("Engine.ParticleSystemComponent");
     CheckClass<UParticleSystem>("Engine.ParticleSystem");
     CheckClass<UParticleEmitter>("Engine.ParticleEmitter");
     CheckClass<UParticleLODLevel>("Engine.ParticleLODLevel");
@@ -2248,12 +2168,10 @@ void CheckClasses() {
     CheckClass<UDistributionFloatConstant>("Engine.DistributionFloatConstant");
     CheckClass<UDistributionVectorConstant>("Engine.DistributionVectorConstant");
     CheckClass<UMeshComponent>("Engine.MeshComponent");
-    CheckClass<UStaticMeshComponent>("Engine.StaticMeshComponent");
     CheckClass<UStaticMesh>("Engine.StaticMesh");
     CheckClass<UMaterialInstance>("Engine.MaterialInstance");
     CheckClass<UMaterialInstanceConstant>("Engine.MaterialInstanceConstant");
     // game/Posture and game/VrCover (research/23 section 7): ME1's cover system on ME2
-    CheckClass<ACoverLink>("Engine.CoverLink");
     CheckClass<ASFXGame>("SFXGame.SFXGame");
     CheckClass<USFXDamageType>("SFXGame.SFXDamageType");
     CheckClass<USFXModule_Damage>("SFXGame.SFXModule_Damage");
@@ -2266,12 +2184,8 @@ void CheckClasses() {
 
 void CheckFields() {
     // game/SequelConversationWorld's black-move rule: the game's fade to black (research/le2-conversations-in-world.md 7.3)
-    CheckField("Engine.Camera", "bEnableFading", SDK_BOOL(ACamera, bEnableFading));
-    CheckField("Engine.Camera", "FadeAmount", SDK_FIELD(ACamera, FadeAmount));
     // game/Sights, game/Weapon (M3.3, research/le2-vrik.md "The sights on the sequels"): the near plane for the scope's pull,
     // the zoom flag set for one aim-error call, the sniper's zoom
-    CheckField("Engine.PlayerController", "Player", SDK_FIELD(APlayerController, Player));
-    CheckField("Engine.LocalPlayer", "NearClipPlane", SDK_FIELD(ULocalPlayer, NearClipPlane));
     CheckField("SFXGame.SFXWeapon_NativeBase", "bIsZoomed", SDK_BOOL(ASFXWeapon_NativeBase, bIsZoomed));
     // game/ZoomedShots: the shouldered shot's accuracy, measured after each zoomed update
     CheckField("SFXGame.SFXInventoryManager", "Accuracy", SDK_FIELD(ASFXInventoryManager, Accuracy));
@@ -2283,24 +2197,12 @@ void CheckFields() {
     CheckField("SFXGame.BioPlayerController", "m_currentOrder", SDK_FIELD(ABioPlayerController, m_currentOrder));
     CheckField("SFXGame.SFXWeapon", "ZoomFOV", SDK_FIELD(ASFXWeapon, ZoomFOV));
     // ue3::runtime (the local player controller) and engine::World()'s path
-    CheckField("Engine.Engine", "GamePlayers", SDK_FIELD(UEngine, GamePlayers));
-    CheckField("Engine.Player", "Actor", SDK_FIELD(UPlayer, Actor));
-    CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
     // game/Player's reads on every game (head tracking, hand aim's aim query)
-    CheckField("Engine.Controller", "Pawn", SDK_FIELD(AController, Pawn));
     CheckField("Engine.Controller", "bGodMode", SDK_BOOL(AController, bGodMode));  // mevr god (lane BETA9)
     CheckField("Engine.Actor", "Location", SDK_FIELD(AActor, Location));
-    CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
-    CheckField("Engine.PlayerController", "PlayerCamera", SDK_FIELD(APlayerController, PlayerCamera));
-    CheckField("Engine.Camera", "PCOwner", SDK_FIELD(ACamera, PCOwner));
-    CheckField("Engine.Camera", "CameraCache", SDK_FIELD(ACamera, CameraCache));
     CheckField("SFXGame.BioPlayerController", "GameModeManager2", SDK_FIELD(ABioPlayerController, GameModeManager2));
-    CheckField("SFXGame.SFXGameModeManager", "CurrentMode", SDK_FIELD(USFXGameModeManager, CurrentMode));
-    CheckField("SFXGame.SFXGameModeManager", "GameModes", SDK_FIELD(USFXGameModeManager, GameModes));
     // M4 (research/le2-menus.md): the main menu's pause (game/MenuPause: ME2's weapon wheel pauses with bPlayersOnly) and its
     // Game menu and Holster buttons (game/GameMenuRequest: the mode that has the input)
-    CheckField("Engine.WorldInfo", "bPlayersOnly", SDK_BOOL(AWorldInfo, bPlayersOnly));
-    CheckField("SFXGame.SFXGameModeBase", "bIsActive", SDK_BOOL(USFXGameModeBase, bIsActive));
     CheckField("SFXGame.SFXGameModeBase", "Priority", SDK_FIELD(USFXGameModeBase, Priority));
     // ... and the omni-tool's entries: the pages of ME2's pause menu (its browser wheel)
     CheckField("Engine.PlayerController", "m_oCachedScaleFormManager", SDK_FIELD(APlayerController, m_oCachedScaleFormManager));
@@ -2309,9 +2211,7 @@ void CheckFields() {
     CheckPath("SFXGame.BioSFHandler_BrowserWheel", {"lstPages", "Tag"}, SDK_AT(offsetof(FBWPageStruct, Tag), 8));
     CheckPath("SFXGame.BioSFHandler_BrowserWheel", {"lstPages", "Type"}, SDK_AT(offsetof(FBWPageStruct, Type), 1));
     // the reflection fix (game/Reflections, our renderer only)
-    CheckField("Engine.SceneCaptureComponent", "FrameRate", SDK_FIELD(USceneCaptureComponent, FrameRate));
     // the equipped weapon and its ammunition (research/le2-engine-access-discovery.md "P1a": lane C's first reads)
-    CheckField("Engine.Pawn", "Weapon", SDK_FIELD(APawn, Weapon));
     CheckField("SFXGame.SFXWeapon", "AmmoUsedCount", SDK_FIELD(ASFXWeapon, AmmoUsedCount));
     CheckField("SFXGame.SFXWeapon", "CurrentSpareAmmo", SDK_FIELD(ASFXWeapon, CurrentSpareAmmo));
     CheckField("SFXGame.SFXWeapon", "MagSize", SDK_FIELD(ASFXWeapon, MagSize));
@@ -2321,49 +2221,21 @@ void CheckFields() {
     CheckField("SFXGame.SFXWeapon", "bWeaponCanBeReloaded", SDK_BOOL(ASFXWeapon, bWeaponCanBeReloaded));
     // M3 (research/le2-vrik.md): the body (game/Player, engine/skeleton, engine/BonePose, the skeleton and camera probes)
     CheckField("Engine.Pawn", "Mesh", SDK_FIELD(APawn, Mesh));
-    CheckField("Engine.Actor", "Velocity", SDK_FIELD(AActor, Velocity));
-    CheckField("Engine.ActorComponent", "Owner", SDK_FIELD(UActorComponent, Owner));
     CheckField("Engine.PrimitiveComponent", "LocalToWorld", SDK_FIELD(UPrimitiveComponent, LocalToWorld), true);
-    CheckField("Engine.SkeletalMeshComponent", "SkeletalMesh", SDK_FIELD(USkeletalMeshComponent, SkeletalMesh));
     CheckField("Engine.SkeletalMeshComponent", "AnimTreeTemplate", SDK_FIELD(USkeletalMeshComponent, AnimTreeTemplate));
-    CheckField("Engine.SkeletalMeshComponent", "Animations", SDK_FIELD(USkeletalMeshComponent, Animations));
     CheckField("Engine.SkeletalMeshComponent", "SpaceBases", SDK_FIELD(USkeletalMeshComponent, SpaceBases), true);
-    CheckField("Engine.SkeletalMeshComponent", "ParentAnimComponent", SDK_FIELD(USkeletalMeshComponent, ParentAnimComponent));
-    CheckField("SFXGame.BioPawn", "m_oHairMesh", SDK_FIELD(ABioPawn, m_oHairMesh));  // game/Hair
     CheckField("SFXGame.BioPawn", "HeadMesh", SDK_FIELD(ABioPawn, HeadMesh));  // game/Hair: rigged bodies' followers
-    CheckField("Engine.Actor", "AllComponents", SDK_FIELD(AActor, AllComponents));  // game/Hair: a body's other followers
     // game/Hair: the clubs' skeletal mesh actors (core/ik/ClubBoost) and which club levels are loaded.
-    CheckClass<ASkeletalMeshActor>("Engine.SkeletalMeshActor");
-    CheckField("Engine.SkeletalMeshActor", "SkeletalMeshComponent", SDK_FIELD(ASkeletalMeshActor, SkeletalMeshComponent));
-    CheckField("Engine.WorldInfo", "StreamingLevels", SDK_FIELD(AWorldInfo, StreamingLevels));
-    CheckField("Engine.LevelStreaming", "PackageName", SDK_FIELD(ULevelStreaming, PackageName));
-    CheckField("Engine.LevelStreaming", "LoadedLevel", SDK_FIELD(ULevelStreaming, LoadedLevel));
-    PARAM(USkeletalMeshComponent_execSetParentAnimComponent_Parms, "Engine.SkeletalMeshComponent.SetParentAnimComponent", NewParentAnimComp);
     // game/HairLook on ME2 (the same rows as ME3's).
-    PARAM(UMeshComponent_execGetMaterial_Parms, "Engine.MeshComponent.GetMaterial", ElementIndex);
-    PARAM(UMeshComponent_execCreateAndSetMaterialInstanceConstant_Parms, "Engine.MeshComponent.CreateAndSetMaterialInstanceConstant", ElementIndex);
-    PARAM(UMaterialInstanceConstant_execSetScalarParameterValue_Parms, "Engine.MaterialInstanceConstant.SetScalarParameterValue", ParameterName);
     PARAM(UMaterialInstanceConstant_execSetVectorParameterValue_Parms, "Engine.MaterialInstanceConstant.SetVectorParameterValue", Value);
     PARAM(UMaterialInterface_execGetScalarParameterValue_Parms, "Engine.MaterialInterface.GetScalarParameterValue", OutValue);
-    CheckField("Engine.MaterialInstance", "Parent", SDK_FIELD(UMaterialInstance, Parent));
     CheckField("Engine.MaterialExpressionParameter", "ParameterName", SDK_FIELD(UMaterialExpressionParameter, ParameterName));
     CheckField("Engine.RvrEffectsMaterialUser", "m_pBaseMaterial", SDK_FIELD(URvrEffectsMaterialUser, m_pBaseMaterial));
     PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnRotation);  // game/Hair spawn
     PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", ActorTemplate);
     CheckFunction("Engine.SequenceOp.ForceActivateInput");  // game/Hair fire
-    PARAM(USequenceOp_execForceActivateInput_Parms, "Engine.SequenceOp.ForceActivateInput", InputIdx);
-    CheckField("Engine.PrimitiveComponent", "HiddenGame", SDK_BOOL(UPrimitiveComponent, HiddenGame));  // game/Hair
     CheckField("Engine.SkeletalMeshComponent", "Attachments", SDK_FIELD(USkeletalMeshComponent, Attachments), true);
     CheckField("Engine.SkeletalMesh", "RefSkeleton", SDK_FIELD(USkeletalMesh, RefSkeleton), true);
-    CheckField("Engine.SkeletalMesh", "Sockets", SDK_FIELD(USkeletalMesh, Sockets));
-    CheckField("Engine.SkeletalMeshSocket", "SocketName", SDK_FIELD(USkeletalMeshSocket, SocketName));
-    CheckField("Engine.SkeletalMeshSocket", "BoneName", SDK_FIELD(USkeletalMeshSocket, BoneName));
-    CheckField("Engine.SkeletalMeshSocket", "RelativeLocation", SDK_FIELD(USkeletalMeshSocket, RelativeLocation));
-    CheckField("Engine.SkeletalMeshSocket", "RelativeRotation", SDK_FIELD(USkeletalMeshSocket, RelativeRotation));
-    CheckField("Engine.AnimTree", "SkelControlLists", SDK_FIELD(UAnimTree, SkelControlLists));
-    CheckField("Engine.SkelControlBase", "NextControl", SDK_FIELD(USkelControlBase, NextControl));
-    CheckField("Engine.SkelControlBase", "ControlName", SDK_FIELD(USkelControlBase, ControlName));
-    CheckField("Engine.SkelControlBase", "ControlStrength", SDK_FIELD(USkelControlBase, ControlStrength));
     CheckField("Engine.SkelControlLimb", "EffectorLocationSpace", SDK_FIELD(USkelControlLimb, EffectorLocationSpace));
     CheckField("Engine.SkelControlLimb", "EffectorSpaceBoneName", SDK_FIELD(USkelControlLimb, EffectorSpaceBoneName));
     CheckField("Engine.SkelControlLimb", "JointTargetLocationSpace", SDK_FIELD(USkelControlLimb, JointTargetLocationSpace));
@@ -2371,42 +2243,19 @@ void CheckFields() {
     CheckField("Engine.SkelControlLimb", "BoneAxis", SDK_FIELD(USkelControlLimb, BoneAxis));
     CheckField("Engine.SkelControlLimb", "JointAxis", SDK_FIELD(USkelControlLimb, JointAxis));
     CheckField("Engine.SkelControlLimb", "bInvertJointAxis", SDK_BOOL(USkelControlLimb, bInvertJointAxis));
-    CheckField("SFXGame.SFXCameraNativeBase", "CurrentCameraMode", SDK_FIELD(ASFXCameraNativeBase, CurrentCameraMode));
-    CheckField("SFXGame.SFXCameraMode_Interpolate", "To", SDK_FIELD(USFXCameraMode_Interpolate, To));
-    CheckField("SFXGame.SFXCameraMode", "m_pov", SDK_FIELD(USFXCameraMode, m_pov));
-    CheckField("SFXGame.SFXCameraMode", "Offset", SDK_FIELD(USFXCameraMode, Offset));
-    CheckField("SFXGame.SFXCameraMode", "HookOffset", SDK_FIELD(USFXCameraMode, HookOffset));
-    CheckField("SFXGame.SFXCameraMode", "HookName", SDK_FIELD(USFXCameraMode, HookName));
-    CheckField("SFXGame.SFXCameraMode", "bCollisionEnabled", SDK_BOOL(USFXCameraMode, bCollisionEnabled));  // game/CameraProbe's trace
     // game/ViewLevel (M3.1: no camera recoil on ME2 either, research/le2-vrik-audit.md)
-    CheckField("Engine.Actor", "Physics", SDK_FIELD(AActor, Physics));
-    CheckField("Engine.Actor", "Modules", SDK_FIELD(AActor, Modules));
-    CheckField("Engine.Pawn", "InvManager", SDK_FIELD(APawn, InvManager));
-    CheckField("Engine.PlayerController", "PlayerInput", SDK_FIELD(APlayerController, PlayerInput));
-    CheckField("Engine.PlayerInput", "RawJoyLookRight", SDK_FIELD(UPlayerInput, RawJoyLookRight));
-    CheckField("Engine.PlayerInput", "RawJoyLookUp", SDK_FIELD(UPlayerInput, RawJoyLookUp));
-    CheckField("SFXGame.BioPawn", "CoverType", SDK_FIELD(ABioPawn, CoverType));
-    CheckField("SFXGame.BioPawn", "CoverAction", SDK_FIELD(ABioPawn, CoverAction));
-    CheckField("SFXGame.SFXInventoryManager", "WeaponRecoilOffset", SDK_FIELD(ASFXInventoryManager, WeaponRecoilOffset));
-    CheckField("SFXGame.SFXInventoryManager", "TotalRecoil", SDK_FIELD(ASFXInventoryManager, TotalRecoil));
-    CheckField("SFXGame.SFXModule_AimAssist", "LastZoomSnapTarget", SDK_FIELD(USFXModule_AimAssist, LastZoomSnapTarget));
     // game/CameraShake (M3.1): the body's camera shakes, the screen shakes' two camera modifiers
-    CheckField("SFXGame.SFXCameraMode", "bIsCameraShakeEnabled", SDK_BOOL(USFXCameraMode, bIsCameraShakeEnabled));
     CheckField("SFXGame.SFXPlayerCamera", "ScreenShakeModifier", SDK_FIELD(ASFXPlayerCamera, ScreenShakeModifier));
     CheckField("Engine.Camera", "CameraShakeCamMod", SDK_FIELD(ACamera, CameraShakeCamMod));
     CheckField("Engine.CameraModifier", "bDisabled", SDK_BOOL(UCameraModifier, bDisabled));
     // game/ArmIk (M3.2): the body's bounds, the AnimTree's own off-hand IK
-    CheckField("Engine.Actor", "AllComponents", SDK_FIELD(AActor, AllComponents));
     CheckField("Engine.SkeletalMeshComponent", "bConsiderAllBodiesForBounds", SDK_BOOL(USkeletalMeshComponent, bConsiderAllBodiesForBounds));
     CheckField("Engine.SkelControlBase", "StrengthTarget", SDK_FIELD(USkelControlBase, StrengthTarget));
     CheckField("Engine.SkelControlBase", "bSetStrengthFromAnimNode", SDK_BOOL(USkelControlBase, bSetStrengthFromAnimNode));
     // game/Weapon (M3.3): the gun's model and its muzzle socket
-    CheckField("Engine.Weapon", "Mesh", SDK_FIELD(AWeapon, Mesh));
     CheckField("SFXGame.SFXWeapon", "MuzzleSocketName", SDK_FIELD(ASFXWeapon, MuzzleSocketName));
     CheckField("Engine.SkeletalMesh", "Bounds", SDK_FIELD(USkeletalMesh, Bounds));
     // game/Player's floor-lock sample (M2): the floor under the pawn
-    CheckField("Engine.Pawn", "CylinderComponent", SDK_FIELD(APawn, CylinderComponent));
-    CheckField("Engine.CylinderComponent", "CollisionHeight", SDK_FIELD(UCylinderComponent, CollisionHeight));
     // game/ScreenReticle (M2): the GUI manager's panels, each panel's handlers and movie, ME2's crosshair handler
     CheckField("Engine.BioSFManager", "m_lstPanels", SDK_FIELD(UBioSFManager, m_lstPanels));
     CheckField("Engine.BioSFPanel", "ScriptHandlers", SDK_FIELD(UBioSFPanel, ScriptHandlers));
@@ -2422,9 +2271,6 @@ void CheckFields() {
     // the engine's 64), and our layer's offsets, the engine's own reflection, are the right ones: they read the omni-tool's
     // particle systems (OmniArm_2sec, OmniHand_2sec) and their emitters' modules in the game (2026-11-14 23:46,
     // research/le2-menus.md "ME2's omni-tool").
-    CheckField("Engine.Actor", "Base", SDK_FIELD(AActor, Base));
-    CheckField("Engine.Actor", "Owner", SDK_FIELD(AActor, Owner));
-    CheckField("Engine.Actor", "BaseBoneName", SDK_FIELD(AActor, BaseBoneName));
     CheckField("Engine.Actor", "RelativeLocation", SDK_FIELD(AActor, RelativeLocation));
     CheckField("Engine.Actor", "RelativeRotation", SDK_FIELD(AActor, RelativeRotation));
     CheckField("Engine.Emitter", "ParticleSystemComponent", SDK_FIELD(AEmitter, ParticleSystemComponent));
@@ -2444,8 +2290,6 @@ void CheckFields() {
     CheckField("Engine.DistributionFloatParameterBase", "ParamMode", SDK_FIELD(UDistributionFloatParameterBase, ParamMode));
     CheckField("Engine.DistributionVectorParameterBase", "ParamModes", SDK_FIELD(UDistributionVectorParameterBase, ParamModes));
     CheckField("Engine.MeshComponent", "Materials", SDK_FIELD(UMeshComponent, Materials));
-    CheckField("Engine.StaticMeshComponent", "StaticMesh", SDK_FIELD(UStaticMeshComponent, StaticMesh));
-    CheckField("Engine.MaterialInstance", "Parent", SDK_FIELD(UMaterialInstance, Parent));
     CheckField("Engine.MaterialInstanceConstant", "ScalarParameterValues", SDK_FIELD(UMaterialInstanceConstant, ScalarParameterValues));
     CheckField("Engine.MaterialInstanceConstant", "VectorParameterValues", SDK_FIELD(UMaterialInstanceConstant, VectorParameterValues));
     CheckField("SFXGame.BioVisualEffect", "m_CachedInstanceParameters", SDK_FIELD(ABioVisualEffect, m_CachedInstanceParameters));
@@ -2457,8 +2301,6 @@ void CheckFields() {
     // Actor.WorldInfo, the player selection and Camera.UpdateCamera in the checks of traversal and the script packages)
     CheckField("Engine.BioSFPanel", "bFullScreen", SDK_BOOL(UBioSFPanel, bFullScreen));
     // game/Posture (research/23 section 7): the physical crouch, the cover state, the sprint
-    CheckField("Engine.Pawn", "bIsCrouched", SDK_BOOL(APawn, bIsCrouched));
-    CheckField("Engine.Pawn", "bWantsToCrouch", SDK_BOOL(APawn, bWantsToCrouch));
     CheckField("SFXGame.BioPlayerController", "bStorming", SDK_BOOL(ABioPlayerController, bStorming));
     CheckField("SFXGame.BioPlayerController", "m_bEnableStormToCover", SDK_BOOL(ABioPlayerController, m_bEnableStormToCover));
     // game/Melee (ME1's melee by gesture on ME2): the held weapon's melee power, found in the behaviour's powers for its cooldown
@@ -2469,13 +2311,6 @@ void CheckFields() {
     CheckField("SFXGame.BioPawn", "CurrentLink", SDK_FIELD(ABioPawn, CurrentLink));
     CheckField("SFXGame.BioPawn", "CurrentSlotIdx", SDK_FIELD(ABioPawn, CurrentSlotIdx));
     // game/VrCover: the shooter, the pawns, the damage type's defaults, Shepard's health and shields (`mevr cover hit`)
-    CheckField("Engine.Pawn", "EyeHeight", SDK_FIELD(APawn, EyeHeight));
-    CheckField("Engine.Pawn", "BaseEyeHeight", SDK_FIELD(APawn, BaseEyeHeight));  // Shepard's crouched eyes (research/23 7.8)
-    CheckField("Engine.Pawn", "NextPawn", SDK_FIELD(APawn, NextPawn));
-    CheckField("Engine.Pawn", "Controller", SDK_FIELD(APawn, Controller));
-    CheckField("Engine.WorldInfo", "PawnList", SDK_FIELD(AWorldInfo, PawnList));
-    CheckField("Engine.WorldInfo", "TimeDilation", SDK_FIELD(AWorldInfo, TimeDilation));  // game/AnimDriver: the move's time
-    CheckField("Engine.Actor", "bHidden", SDK_BOOL(AActor, bHidden));
     CheckField("SFXGame.SFXDamageType", "bIgnoresCoverDirection", SDK_BOOL(USFXDamageType, bIgnoresCoverDirection));
     CheckField("SFXGame.SFXDamageType", "bDamagesFriends", SDK_BOOL(USFXDamageType, bDamagesFriends));
     CheckField("SFXGame.SFXDamageType", "bHealthDamage", SDK_BOOL(USFXDamageType, bHealthDamage));
@@ -2487,10 +2322,6 @@ void CheckFields() {
     CheckField("SFXGame.SFXShield_Base", "ShieldRegenTimer", SDK_FIELD(ASFXShield_Base, ShieldRegenTimer));
     CheckField("SFXGame.SFXShield_Base", "bFastCoverRegen", SDK_BOOL(ASFXShield_Base, bFastCoverRegen));
     // game/Sprint: one sprint for the trilogy (the faster run; StormOn's intent withdrawn)
-    CheckField("SFXGame.BioPlayerController", "bWantsToStorm", SDK_FIELD(ABioPlayerController, bWantsToStorm));
-    CheckField("Engine.Pawn", "GroundSpeed", SDK_FIELD(APawn, GroundSpeed));
-    CheckField("SFXGame.BioPawn", "CombatGroundSpeed", SDK_FIELD(ABioPawn, CombatGroundSpeed));
-    CheckField("SFXGame.BioPawn", "StormSpeed", SDK_FIELD(ABioPawn, StormSpeed));
 }
 
 void CheckPaths() {
@@ -2697,14 +2528,8 @@ void CheckFunctions() {
 
 void CheckParams() {
     // game/Hair (docs/trilogy-hair-plan.md): a rigged hairstyle put on its hair component
-    PARAM(USkeletalMeshComponent_execSetSkeletalMesh_Parms, "Engine.SkeletalMeshComponent.SetSkeletalMesh", NewMesh);
-    PARAM(USkeletalMeshComponent_execSetSkeletalMesh_Parms, "Engine.SkeletalMeshComponent.SetSkeletalMesh", bKeepSpaceBases);
     PARMS(USkeletalMeshComponent_execSetSkeletalMesh_Parms, "Engine.SkeletalMeshComponent.SetSkeletalMesh");
     // ...loaded if the level didn't bring it
-    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", ObjectName);
-    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", ObjectClass);
-    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", MayFail);
-    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", ReturnValue);
     PARMS(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject");
     // engine/SelectionGaze: both selection functions take nothing (the hook's void(this) signature, as ME3's)
     CheckParmsSize("SFXGame.BioPlayerSelection.UpdateSelection", 0);
@@ -2719,7 +2544,6 @@ void CheckParams() {
     PARAM(ABioPawn_execIsReloading_Parms, "SFXGame.BioPawn.IsReloading", bCheckReloadRequest);
     PARAM(ABioPawn_execIsReloading_Parms, "SFXGame.BioPawn.IsReloading", ReturnValue);
     PARAM(ABioPawn_execInCombat_Parms, "SFXGame.BioPawn.InCombat", ReturnValue);
-    PARAM(ABioPawn_execIsUsingPower_Parms, "SFXGame.BioPawn.IsUsingPower", ReturnValue);
     PARMS(ABioPawn_execIsUsingPower_Parms, "SFXGame.BioPawn.IsUsingPower");
     // game/Melee: TryMelee takes nothing; the busy pawn's question; the fist's cast (the power wheel's too); the hit's reads
     PARMS(USFXGameModeDefault_execTryMelee_Parms, "SFXGame.SFXGameModeDefault.TryMelee");
@@ -2748,11 +2572,6 @@ void CheckParams() {
     PARMS(USFXGameModeDefault_execTryReload_Parms, "SFXGame.SFXGameModeDefault.TryReload");
     PARAM(UBioPawnBehavior_execSetActionState_Parms, "SFXGame.BioPawnBehavior.SetActionState", eState);
     PARAM(UObject_execGetStateName_Parms, "Core.Object.GetStateName", ReturnValue);
-    PARAM(USkeletalMeshComponent_execHideBone_Parms, "Engine.SkeletalMeshComponent.HideBone", BoneIndex);
-    PARAM(USkeletalMeshComponent_execHideBone_Parms, "Engine.SkeletalMeshComponent.HideBone", PhysBodyOption);
-    PARAM(USkeletalMeshComponent_execUnHideBone_Parms, "Engine.SkeletalMeshComponent.UnHideBone", BoneIndex);
-    PARAM(USkeletalMeshComponent_execIsBoneHidden_Parms, "Engine.SkeletalMeshComponent.IsBoneHidden", BoneIndex);
-    PARAM(USkeletalMeshComponent_execIsBoneHidden_Parms, "Engine.SkeletalMeshComponent.IsBoneHidden", ReturnValue);
     // game/GameMenuRequest (M4.3): the back-out's B
     PARAM(USFXGameModeBase_execGuiKey_Parms, "SFXGame.SFXGameModeBase.GuiKey", Event);
     PARAM(UBioSFHandler_eventHandleInputEvent_Parms, "Engine.BioSFHandler.HandleInputEvent", Event);
@@ -2765,8 +2584,6 @@ void CheckParams() {
     PARAM(UParticleSystemComponent_execSetVectorParameter_Parms, "Engine.ParticleSystemComponent.SetVectorParameter", Param);
     PARAM(UParticleSystemComponent_execSetColorParameter_Parms, "Engine.ParticleSystemComponent.SetColorParameter", ParameterName);
     PARAM(UParticleSystemComponent_execSetColorParameter_Parms, "Engine.ParticleSystemComponent.SetColorParameter", Param);
-    PARAM(UMaterialInstanceConstant_execSetScalarParameterValue_Parms, "Engine.MaterialInstanceConstant.SetScalarParameterValue", ParameterName);
-    PARAM(UMaterialInstanceConstant_execSetScalarParameterValue_Parms, "Engine.MaterialInstanceConstant.SetScalarParameterValue", Value);
     PARAM(ABioVisualEffect_execSetScalarParameter_Parms, "SFXGame.BioVisualEffect.SetScalarParameter", sParameter);
     PARAM(ABioVisualEffect_execSetScalarParameter_Parms, "SFXGame.BioVisualEffect.SetScalarParameter", fValue);
     PARAM(ASFXWeapon_execGetWeaponRecoil_Parms, "SFXGame.SFXWeapon.GetWeaponRecoil", ReturnValue);
@@ -2775,29 +2592,16 @@ void CheckParams() {
     PARMS(ASFXWeapon_execGetMuzzleLoc_Parms, "SFXGame.SFXWeapon.GetMuzzleLoc");
     PARAM(ASFXWeapon_execGetPhysicalFireStartLoc_Parms, "SFXGame.SFXWeapon.GetPhysicalFireStartLoc", ReturnValue);
     PARMS(ASFXWeapon_execGetPhysicalFireStartLoc_Parms, "SFXGame.SFXWeapon.GetPhysicalFireStartLoc");
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", InSocketName);
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", OutLocation);
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", OutRotation);
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", Space);
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", ReturnValue);
     PARAM(ABioPawn_execGetWeaponStartTraceLocation_Parms, "SFXGame.BioPawn.GetWeaponStartTraceLocation", ReturnValue);
-    PARAM(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand", Command);
-    PARAM(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand", bWriteToLog);
-    PARAM(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand", ReturnValue);
     PARMS(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand");
     PARAM(APlayerController_eventGetPlayerViewPoint_Parms, "Engine.PlayerController.GetPlayerViewPoint", out_Location);
     PARAM(APlayerController_eventGetPlayerViewPoint_Parms, "Engine.PlayerController.GetPlayerViewPoint", out_Rotation);
     PARMS(APlayerController_eventGetPlayerViewPoint_Parms, "Engine.PlayerController.GetPlayerViewPoint");
-    PARAM(APlayerController_eventGetFOVAngle_Parms, "Engine.PlayerController.GetFOVAngle", ReturnValue);
     PARMS(APlayerController_eventGetFOVAngle_Parms, "Engine.PlayerController.GetFOVAngle");
-    PARAM(ABioPlayerController_execGetAdjustedAimFor_Parms, "SFXGame.BioPlayerController.GetAdjustedAimFor", ReturnValue);
     PARMS(ABioPlayerController_execGetAdjustedAimFor_Parms, "SFXGame.BioPlayerController.GetAdjustedAimFor");
     PARAM(ASFXWeapon_execGetAdjustedAim_Parms, "SFXGame.SFXWeapon.GetAdjustedAim", ReturnValue);
     PARMS(ASFXWeapon_execGetAdjustedAim_Parms, "SFXGame.SFXWeapon.GetAdjustedAim");
-    PARAM(USceneCaptureComponent_execSetFrameRate_Parms, "Engine.SceneCaptureComponent.SetFrameRate", NewFrameRate);
     PARMS(USceneCaptureComponent_execSetFrameRate_Parms, "Engine.SceneCaptureComponent.SetFrameRate");
-    PARAM(AActor_execSetRotation_Parms, "Engine.Actor.SetRotation", NewRotation);
-    PARAM(AActor_execSetRotation_Parms, "Engine.Actor.SetRotation", ReturnValue);
     PARMS(AActor_execSetRotation_Parms, "Engine.Actor.SetRotation");
     PARAM(ASFXWeapon_execGetMagazineSize_Parms, "SFXGame.SFXWeapon.GetMagazineSize", ReturnValue);
     PARMS(ASFXWeapon_execGetMagazineSize_Parms, "SFXGame.SFXWeapon.GetMagazineSize");
@@ -2807,12 +2611,7 @@ void CheckParams() {
     PARMS(USFXEngine_execQueueSaveGameCommand_Parms, "SFXGame.SFXEngine.QueueSaveGameCommand");
     PARAM(USFXEngine_execGetCurrentSaveDescriptor_Parms, "SFXGame.SFXEngine.GetCurrentSaveDescriptor", ReturnValue);
     PARMS(USFXEngine_execGetCurrentSaveDescriptor_Parms, "SFXGame.SFXEngine.GetCurrentSaveDescriptor");
-    PARAM(USkeletalMeshComponent_execMatchRefBone_Parms, "Engine.SkeletalMeshComponent.MatchRefBone", BoneName);
-    PARAM(USkeletalMeshComponent_execMatchRefBone_Parms, "Engine.SkeletalMeshComponent.MatchRefBone", ReturnValue);
     PARMS(USkeletalMeshComponent_execMatchRefBone_Parms, "Engine.SkeletalMeshComponent.MatchRefBone");
-    PARAM(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation", BoneName);
-    PARAM(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation", Space);
-    PARAM(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation", ReturnValue);
     PARMS(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation");
     PARAM(USkeletalMeshComponent_execGetBoneNames_Parms, "Engine.SkeletalMeshComponent.GetBoneNames", BoneNames);
     PARMS(USkeletalMeshComponent_execGetBoneNames_Parms, "Engine.SkeletalMeshComponent.GetBoneNames");
@@ -2821,9 +2620,7 @@ void CheckParams() {
     PARMS(APawn_execShouldCrouch_Parms, "Engine.Pawn.ShouldCrouch");
     PARAM(USFXGameModeDefault_execTryExitCover_Parms, "SFXGame.SFXGameModeDefault.TryExitCover", bForceExit);
     PARAM(USFXGameModeDefault_execTryExitCover_Parms, "SFXGame.SFXGameModeDefault.TryExitCover", ReturnValue);
-    PARAM(ABioPawn_execIsInCover_Parms, "SFXGame.BioPawn.IsInCover", ReturnValue);
     PARMS(ABioPawn_execIsInCover_Parms, "SFXGame.BioPawn.IsInCover");
-    PARAM(ABioPawn_execIsInCoverLeaning_Parms, "SFXGame.BioPawn.IsInCoverLeaning", ReturnValue);
     PARMS(ABioPawn_execIsInCoverLeaning_Parms, "SFXGame.BioPawn.IsInCoverLeaning");
     PARAM(ABioPawn_execIsInAnimatedTransition_Parms, "SFXGame.BioPawn.IsInAnimatedTransition", ReturnValue);
     PARAM(ABioPlayerController_execFindPlayerCover_Parms, "SFXGame.BioPlayerController.FindPlayerCover", ReturnValue);
@@ -2838,13 +2635,6 @@ void CheckParams() {
     PARAM(ACoverLink_execGetSlotRotation_Parms, "Engine.CoverLink.GetSlotRotation", SlotIdx);
     PARAM(ACoverLink_execGetSlotRotation_Parms, "Engine.CoverLink.GetSlotRotation", ReturnValue);
     PARMS(ACoverLink_execGetSlotRotation_Parms, "Engine.CoverLink.GetSlotRotation");
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", HitLocation);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", HitNormal);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceEnd);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceStart);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", bTraceActors);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", Extent);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", ReturnValue);
     PARMS(AActor_execTrace_Parms, "Engine.Actor.Trace");
     PARAM(ABioPawn_execIsHostile_Parms, "SFXGame.BioPawn.IsHostile", Other);
     PARAM(ABioPawn_execIsHostile_Parms, "SFXGame.BioPawn.IsHostile", ReturnValue);
@@ -2856,7 +2646,6 @@ void CheckParams() {
     PARAM(USFXModule_Damage_execSFXTakeDamage_Parms, "SFXGame.SFXModule_Damage.SFXTakeDamage", DamageCauser);
     PARAM(USFXModule_DamagePlayer_execSFXTakeDamage_Parms, "SFXGame.SFXModule_DamagePlayer.SFXTakeDamage", Damage);
     PARAM(USFXModule_DamagePlayer_execSFXTakeDamage_Parms, "SFXGame.SFXModule_DamagePlayer.SFXTakeDamage", InstigatedBy);
-    PARAM(AActor_execSetLocation_Parms, "Engine.Actor.SetLocation", NewLocation);
     PARAM(AActor_execSetLocation_Parms, "Engine.Actor.SetLocation", ReturnValue);
     // game/GameMenuRequest (M4.3): ME2's pause menu pages
     PARAM(UBioSFHandler_BrowserWheel_eventShowSelectedPanel_Parms, "SFXGame.BioSFHandler_BrowserWheel.ShowSelectedPanel", nPanel);
@@ -2872,7 +2661,6 @@ void CheckParams() {
 
 // ME2 native dialogue adapter (research/70): reply lists, wheel slots and reflected calls.
 void CheckThespian() {
-    CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
     CheckField("SFXGame.BioWorldInfo", "m_oCurrentConversation", SDK_FIELD(ABioWorldInfo, m_oCurrentConversation));
     CheckField("SFXGame.BioConversation", "m_pSpeaker", SDK_FIELD(UBioConversation, m_pSpeaker));
     CheckField("SFXGame.BioConversation", "m_pConversationPlayer", SDK_FIELD(UBioConversation, m_pConversationPlayer));
@@ -2882,7 +2670,6 @@ void CheckThespian() {
     CheckField("SFXGame.BioConversation", "m_SpeakerList", SDK_FIELD(UBioConversation, m_SpeakerList));
     CheckElement("SFXGame.BioConversation", "m_SpeakerList", sizeof(FBioDialogSpeaker));
     CheckPath("SFXGame.BioConversation", {"m_SpeakerList", "aSpeaker"}, SDK_AT(offsetof(FBioDialogSpeaker, aSpeaker), 8));
-    CheckField("Engine.LocalPlayer", "NearClipPlane", SDK_FIELD(ULocalPlayer, NearClipPlane));  // the director's near plane kept off
     CheckField("Engine.Camera", "bConstrainAspectRatio", SDK_BOOL(ACamera, bConstrainAspectRatio));  // no letterbox while held
     // game/SequelConversationWorld's moments: a camera of the scene's own has the view, and Shepard's pawn hidden.
     CheckPath("Engine.Camera", {"ViewTarget", "Target"}, SDK_AT(offsetof(ACamera, ViewTarget) + offsetof(FTViewTarget, Target), 8));
@@ -2901,18 +2688,11 @@ void CheckThespian() {
     CheckField("SFXGame.BioEpicPawnBehavior", "m_nStackEnabled", SDK_FIELD(UBioEpicPawnBehavior, m_nStackEnabled));
     CheckFunction("SFXGame.BioActorBehavior.AbilityEnable");
     CheckField("SFXGame.BioConversation", "m_nCurrentEntry", SDK_FIELD(UBioConversation, m_nCurrentEntry));
-    CheckField("SFXGame.BioConversation", "m_EntryList", SDK_FIELD(UBioConversation, m_EntryList));
-    CheckField("SFXGame.BioConversation", "m_StartingList", SDK_FIELD(UBioConversation, m_StartingList));  // `mevr convo startat` (a test)
-    CheckField("SFXGame.BioConversation", "m_ReplyList", SDK_FIELD(UBioConversation, m_ReplyList));
-    CheckField("SFXGame.BioSFHandler_Conversation", "m_bDisplayingWheel", SDK_BOOL(UBioSFHandler_Conversation, m_bDisplayingWheel));
-    CheckField("SFXGame.BioSFHandler_Conversation", "m_bDisplayInvestigateSubMenu", SDK_BOOL(UBioSFHandler_Conversation, m_bDisplayInvestigateSubMenu));
     CheckField("SFXGame.BioConversation", "m_lstCurrentReplyIndices", SDK_FIELD(UBioConversation, m_lstCurrentReplyIndices));
     CheckField("SFXGame.BioConversation", "m_nSelectedReply", SDK_FIELD(UBioConversation, m_nSelectedReply));
     CheckField("SFXGame.BioConversation", "m_nDelayedReplyChoice", SDK_FIELD(UBioConversation, m_nDelayedReplyChoice));
     CheckField("SFXGame.BioConversation", "m_fRemainingVOLength", SDK_FIELD(UBioConversation, m_fRemainingVOLength));
     CheckField("SFXGame.BioConversation", "m_fShowRepliesOffset", SDK_FIELD(UBioConversation, m_fShowRepliesOffset));
-    CheckField("Engine.PlayerController", "m_oCachedScaleFormManager", SDK_FIELD(APlayerController, m_oCachedScaleFormManager));
-    CheckField("Engine.BioSFHandler", "oPanel", SDK_FIELD(UBioSFHandler, oPanel));
     CheckField("SFXGame.BioSFHandler_Conversation", "m_nSlotsUsed", SDK_FIELD(UBioSFHandler_Conversation, m_nSlotsUsed));
     CheckPath("SFXGame.BioConversation", {"m_EntryList", "ReplyListNew"}, SDK_AT(offsetof(FBioDialogEntryNode, ReplyListNew), 16));
     CheckPath("SFXGame.BioConversation", {"m_EntryList", "ReplyListNew", "nIndex"}, SDK_AT(offsetof(FBioDialogReplyListDetails, nIndex), 4));
@@ -2932,7 +2712,6 @@ void CheckThespian() {
     CheckFunction("SFXGame.BioWorldInfo.EndCurrentConversation");
     CheckFunction("SFXGame.MassEffectGuiManager.GetConversationHandler");
     PARAM(UBioSFPanel_execInvokeMethod_Parms, "Engine.BioSFPanel.InvokeMethod", sMethodName);
-    PARAM(UBioSFHandler_Conversation_execSelectConversationEntry_Parms, "SFXGame.BioSFHandler_Conversation.SelectConversationEntry", nWheelLocation);
     PARAM(UBioConversation_execGetReplyText_Parms, "SFXGame.BioConversation.GetReplyText", nIndex);
     PARAM(UBioConversation_execGetReplyText_Parms, "SFXGame.BioConversation.GetReplyText", bParse);
     PARAM(UBioConversation_execGetReplyText_Parms, "SFXGame.BioConversation.GetReplyText", ReturnValue);
@@ -2956,10 +2735,6 @@ void CheckThespian() {
 // custom action they start.
 // M6 B/C: live inventory and explicit-target native squad order parameter layouts.
 void CheckLe2Squad() {
-    CheckField("Engine.Pawn", "InvManager", SDK_FIELD(APawn, InvManager));
-    CheckField("Engine.InventoryManager", "InventoryChain", SDK_FIELD(AInventoryManager, InventoryChain));
-    CheckField("Engine.Inventory", "Inventory", SDK_FIELD(AInventory, Inventory));
-    CheckField("Engine.Pawn", "Weapon", SDK_FIELD(APawn, Weapon));
     CheckField("SFXGame.BioPawn", "PowerManager", SDK_FIELD(ABioPawn, PowerManager));
     CheckField("SFXGame.SFXPowerManager", "Powers", SDK_FIELD(USFXPowerManager, Powers));
     CheckField("SFXGame.SFXPower", "PowerName", SDK_FIELD(USFXPower, PowerName));
@@ -2981,8 +2756,6 @@ void CheckLe2Squad() {
     PARAM(ABioPlayerController_eventHenchmanOrderHoldPosition_Parms, "SFXGame.BioPlayerController.HenchmanOrderHoldPosition", vLocation);
     PARMS(ABioPlayerController_eventHenchmanOrderHoldPosition_Parms, "SFXGame.BioPlayerController.HenchmanOrderHoldPosition");
     CheckFunction("SFXGame.BioPlayerController.SquadOrderUsePower");
-    PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", nmPower);
-    PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", pPawn);
     PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", nQueue);
     PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", bShowIndicator);
     PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", pDesiredTarget);
@@ -3015,7 +2788,6 @@ void CheckLe2Squad() {
     // the two timers `mevr cooldowns status` prints.
     CheckField("SFXGame.SFXPower", "UsesSharedCooldown", SDK_BOOL(USFXPower, UsesSharedCooldown));
     CheckField("SFXGame.SFXPower", "OldPower", SDK_FIELD(USFXPower, OldPower));
-    CheckField("SFXGame.BioPower", "m_fCooldownRemaining", SDK_FIELD(UBioPower, m_fCooldownRemaining));
     CheckField("SFXGame.BioPower", "m_fTotalCooldownTime", SDK_FIELD(UBioPower, m_fTotalCooldownTime));
     CheckField("SFXGame.SFXPowerManager", "m_fSharedCooldownRemaining", SDK_FIELD(USFXPowerManager, m_fSharedCooldownRemaining));
     CheckField("SFXGame.SFXPowerManager", "m_fSharedCooldownTotal", SDK_FIELD(USFXPowerManager, m_fSharedCooldownTotal));
@@ -3056,7 +2828,6 @@ void CheckLe2Squad() {
 // game/SquadAck on the sequels (the AI's own answer to an order, a vocalization event) and game/SquadContext's "a fight is
 // on" (engine::adapter::kInCombatClass): ME2's on its GameInfo.
 void CheckSequelSquadAck() {
-    CheckField("Engine.WorldInfo", "Game", SDK_FIELD(AWorldInfo, Game));
     CheckField("SFXGame.SFXGame", "bInCombat", SDK_BOOL(ASFXGame, bInCombat));
     CheckFunction("SFXGame.SFXGame.TriggerVocalizationEvent");
     PARAM(ASFXGame_eventTriggerVocalizationEvent_Parms, "SFXGame.SFXGame.TriggerVocalizationEvent", VocalizationID);
@@ -3067,15 +2838,11 @@ void CheckSequelSquadAck() {
 }
 
 void CheckTraversal() {
-    CheckClass<ACoverLink>("Engine.CoverLink");
     CheckClass<ASFXPlayerController>("SFXGame.SFXPlayerController");
-    CheckClass<UBioPlayerSelection>("SFXGame.BioPlayerSelection");
     CheckClass<UBioCustomAction_CoverClimbMantleBase>("SFXGame.BioCustomAction_CoverClimbMantleBase");
     CheckField("Engine.WorldInfo", "CoverList", SDK_FIELD(AWorldInfo, CoverList));
-    CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
     CheckField("Engine.Actor", "bBlockActors", SDK_BOOL(AActor, bBlockActors));
     CheckField("Engine.CoverLink", "NextCoverLink", SDK_FIELD(ACoverLink, NextCoverLink));
-    CheckField("Engine.CoverLink", "Slots", SDK_FIELD(ACoverLink, Slots));
     CheckElement("Engine.CoverLink", "Slots", static_cast<long long>(sizeof(FCoverSlot)));
     CheckPath("Engine.CoverLink", {"Slots", "bCanMantle"}, SDK_BOOL(FCoverSlot, bCanMantle));
     CheckPath("Engine.CoverLink", {"Slots", "bCanClimbUp"}, SDK_BOOL(FCoverSlot, bCanClimbUp));
@@ -3090,15 +2857,10 @@ void CheckTraversal() {
     CheckField("SFXGame.BioPlayerController", "RemappedJoyRight", SDK_FIELD(ABioPlayerController, RemappedJoyRight));
     CheckField("SFXGame.BioPlayerController", "m_fClimbMantleDistanceThreshold", SDK_FIELD(ABioPlayerController, m_fClimbMantleDistanceThreshold));
     CheckField("SFXGame.BioPlayerController", "m_fClimbMantleFaceAngleThreshold", SDK_FIELD(ABioPlayerController, m_fClimbMantleFaceAngleThreshold));
-    CheckField("SFXGame.BioPlayerController", "m_oPlayerSelection", SDK_FIELD(ABioPlayerController, m_oPlayerSelection));
     CheckField("SFXGame.BioPlayerController", "CustomActions", SDK_FIELD(ABioPlayerController, CustomActions));
     CheckField("SFXGame.SFXPlayerController", "CurrentCustomAction", SDK_FIELD(ASFXPlayerController, CurrentCustomAction));
-    CheckField("SFXGame.BioPlayerSelection", "m_oCurrentSelectionTarget", SDK_FIELD(UBioPlayerSelection, m_oCurrentSelectionTarget));
     CheckField("SFXGame.BioPlayerSelection", "m_bCurrentSelectionIsCombatTarget", SDK_BOOL(UBioPlayerSelection, m_bCurrentSelectionIsCombatTarget));
-    CheckField("Engine.PlayerController", "bIgnoreMoveInput", SDK_FIELD(APlayerController, bIgnoreMoveInput));
     CheckField("Engine.PlayerController", "bIgnoreLookInput", SDK_FIELD(APlayerController, bIgnoreLookInput));
-    CheckField("SFXGame.BioPawn", "CurrentLink", SDK_FIELD(ABioPawn, CurrentLink));
-    CheckField("Engine.Pawn", "Weapon", SDK_FIELD(APawn, Weapon));
     // LExSDKv2 compiles these two 8 bytes early (its FBodyStance packs to 9 bytes, the game's to 12); its header's own comments say 0xFC
     // and 0xF0, which is where our layer finds them (the run of 2026-11-14 read the played stance there).
     CheckField("SFXGame.BioCustomAction_CoverClimbMantleBase", "m_CurrentBodyStance", SDK_AT(0xFC, 1));
@@ -3131,8 +2893,6 @@ void CheckTraversal() {
     for (char const* function : functions) {
         CheckFunction(function);
     }
-    CheckField("Engine.PlayerInput", "RawJoyUp", SDK_FIELD(UPlayerInput, RawJoyUp));
-    CheckField("Engine.PlayerInput", "RawJoyRight", SDK_FIELD(UPlayerInput, RawJoyRight));
     CheckField("SFXGame.BioPlayerInput", "MoveStickMag", SDK_FIELD(UBioPlayerInput, MoveStickMag));
     PARAM(ABioPlayerController_execCanPerformMantle_Parms, "SFXGame.BioPlayerController.CanPerformMantle", CoverInfo);
     PARAM(ABioPlayerController_execCanPerformMantle_Parms, "SFXGame.BioPlayerController.CanPerformMantle", ReturnValue);
@@ -3142,13 +2902,6 @@ void CheckTraversal() {
     PARAM(ASFXPlayerController_execClimbCover_Parms, "SFXGame.SFXPlayerController.ClimbCover", CovInfo);
     PARAM(ACoverLink_execGetSlotLocation_Parms, "Engine.CoverLink.GetSlotLocation", SlotIdx);
     PARAM(ACoverLink_execGetSlotLocation_Parms, "Engine.CoverLink.GetSlotLocation", ReturnValue);
-    PARAM(ACoverLink_execGetSlotRotation_Parms, "Engine.CoverLink.GetSlotRotation", SlotIdx);
-    PARAM(ACoverLink_execGetSlotRotation_Parms, "Engine.CoverLink.GetSlotRotation", ReturnValue);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceEnd);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceStart);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", HitLocation);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", ReturnValue);
-    PARAM(AActor_execSetLocation_Parms, "Engine.Actor.SetLocation", NewLocation);
 }
 
 // game/GameMenuRequest's Leave (research/28 "Leave"; the owner's answer to question 16, 2026-11-17): LeaveWorld's own walk over
@@ -3160,7 +2913,6 @@ void CheckLeave() {
     CheckClass<USequenceReference>("Engine.SequenceReference");
     CheckClass<USeqAct_Log>("Engine.SeqAct_Log");
     CheckClass<USeqAct_Gate>("Engine.SeqAct_Gate");
-    CheckClass<ASFXGame>("SFXGame.SFXGame");
     CheckField("Engine.Sequence", "SequenceObjects", SDK_FIELD(USequence, SequenceObjects));
     CheckField("Engine.Sequence", "NestedSequences", SDK_FIELD(USequence, NestedSequences));
     CheckField("Engine.SequenceReference", "oSequenceReference", SDK_FIELD(USequenceReference, oSequenceReference));
@@ -3169,11 +2921,6 @@ void CheckLeave() {
     CheckPath("Engine.SequenceOp", {"OutputLinks", "Links", "LinkedOp"}, SDK_AT(offsetof(FSeqOpOutputInputLink, LinkedOp), 8));
     CheckPath("Engine.SequenceOp", {"OutputLinks", "Links", "InputLinkIdx"}, SDK_AT(offsetof(FSeqOpOutputInputLink, InputLinkIdx), 4));
     CheckField("Engine.SeqAct_Gate", "bOpen", SDK_BOOL(USeqAct_Gate, bOpen));
-    CheckField("Engine.SequenceEvent", "bEnabled", SDK_BOOL(USequenceEvent, bEnabled));
-    CheckField("Engine.SequenceEvent", "TriggerCount", SDK_FIELD(USequenceEvent, TriggerCount));
-    CheckField("Engine.SequenceEvent", "MaxTriggerCount", SDK_FIELD(USequenceEvent, MaxTriggerCount));
-    CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
-    CheckField("Engine.WorldInfo", "Game", SDK_FIELD(AWorldInfo, Game));
     CheckFunction("Engine.WorldInfo.GetGameSequence");
     PARAM(AWorldInfo_execGetGameSequence_Parms, "Engine.WorldInfo.GetGameSequence", ReturnValue);
     CheckFunction("SFXGame.SFXGameModeBase.LeaveWorld");
@@ -3189,9 +2936,6 @@ void CheckLeave() {
 // game/CombatStance's walk on ME2 (section C; engine::adapter::kWalkOwnerClass, kWalkStepFlags): the pawn's speed and
 // acceleration, its behaviour's move control (the start, stop and skid steps and their flags), the walking mode.
 void CheckSequelWalk() {
-    CheckField("Engine.Actor", "Velocity", SDK_FIELD(AActor, Velocity));
-    CheckField("Engine.Pawn", "AccelRate", SDK_FIELD(APawn, AccelRate));
-    CheckField("SFXGame.BioPawn", "m_oBehavior", SDK_FIELD(ABioPawn, m_oBehavior));
     CheckField("SFXGame.BioPawnBehavior", "m_eAnimStartState", SDK_FIELD(UBioPawnBehavior, m_eAnimStartState));
     CheckField("SFXGame.BioPawnBehavior", "m_eAnimStopState", SDK_FIELD(UBioPawnBehavior, m_eAnimStopState));
     CheckField("SFXGame.BioPawnBehavior", "m_eAnimSkidState", SDK_FIELD(UBioPawnBehavior, m_eAnimSkidState));
@@ -3206,7 +2950,6 @@ void CheckSequelWalk() {
     CheckFunctionsNamed("PlayerMoveCombatOrExplore");
     CheckField("SFXGame.BioPawn", "fMoveMag", SDK_FIELD(ABioPawn, fMoveMag));
     // The response's first ticks (game/CombatStance StepStartTrace): the facing the pawn turns to and the mesh's root motion mode.
-    CheckField("Engine.Pawn", "DesiredRotation", SDK_FIELD(APawn, DesiredRotation));
     CheckField("Engine.SkeletalMeshComponent", "RootMotionMode", SDK_FIELD(USkeletalMeshComponent, RootMotionMode));
     // ... and the animation nodes' root motion requests (BioPawn.RootMotionOverride's list), answered with RMM_Ignore for the
     // explore tree's start and stop nodes in VR on foot as on ME3 (game/CombatStance UpdateStartSteps; research/38 "ME2's late
@@ -3217,30 +2960,15 @@ void CheckSequelWalk() {
     CheckPath("SFXGame.BioPawn", {"RootMotionOverrides", "RMMode"}, SDK_AT(offsetof(FRootMotionOverrideEntry, RMMode), 1));
     CheckClass<UBioAnimNodeLocomotionStart>("SFXGame.BioAnimNodeLocomotionStart");
     CheckClass<UBioAnimNodeLocomotionStop>("SFXGame.BioAnimNodeLocomotionStop");
-    CheckField("Engine.AnimNode", "NodeName", SDK_FIELD(UAnimNode, NodeName));  // the requests' nodes named in the trace
-    CheckField("Engine.PlayerInput", "RawJoyUp", SDK_FIELD(UPlayerInput, RawJoyUp));
-    CheckField("Engine.PlayerInput", "RawJoyRight", SDK_FIELD(UPlayerInput, RawJoyRight));
-    CheckField("SFXGame.BioPlayerController", "MoveStickWalkThreshold", SDK_FIELD(ABioPlayerController, MoveStickWalkThreshold));
-    CheckField("SFXGame.BioPlayerController", "MoveStickRunThreshold", SDK_FIELD(ABioPlayerController, MoveStickRunThreshold));
-    CheckField("Engine.Pawn", "bIsWalking", SDK_BOOL(APawn, bIsWalking));
-    CheckField("Engine.Actor", "Acceleration", SDK_FIELD(AActor, Acceleration));
 }
 
 // game/HammerheadScope: the gun-camera zoom on the Hammerhead's windshield (the cockpit package's v056 rows on the chassis, their
 // shared material instance given the capture's target; the capture itself is CheckLe2CaptureRig's).
 void CheckLe2HammerheadScope() {
-    CheckField("Engine.Pawn", "Mesh", SDK_FIELD(APawn, Mesh));
-    CheckField("Engine.SkeletalMeshComponent", "Attachments", SDK_FIELD(USkeletalMeshComponent, Attachments), true);
-    CheckElement("Engine.SkeletalMeshComponent", "Attachments", sizeof(FAttachment));
     CheckPath("Engine.SkeletalMeshComponent", {"Attachments", "Component"}, SDK_AT(offsetof(FAttachment, Component), 8));
-    CheckField("Engine.StaticMeshComponent", "StaticMesh", SDK_FIELD(UStaticMeshComponent, StaticMesh));
-    CheckField("Engine.PrimitiveComponent", "HiddenGame", SDK_BOOL(UPrimitiveComponent, HiddenGame));
-    CheckField("Engine.MeshComponent", "Materials", SDK_FIELD(UMeshComponent, Materials));
     CheckField("Engine.MaterialInstanceConstant", "TextureParameterValues", SDK_FIELD(UMaterialInstanceConstant, TextureParameterValues));
     CheckElement("Engine.MaterialInstanceConstant", "TextureParameterValues", sizeof(FTextureParameterValue));
     CheckPath("Engine.MaterialInstanceConstant", {"TextureParameterValues", "ParameterName"}, SDK_AT(offsetof(FTextureParameterValue, ParameterName), 8));
-    CheckClass<UMaterialInstanceConstant>("Engine.MaterialInstanceConstant");
-    PARAM(UPrimitiveComponent_execSetHidden_Parms, "Engine.PrimitiveComponent.SetHidden", NewHidden);
     PARAM(UMaterialInstanceConstant_execSetTextureParameterValue_Parms, "Engine.MaterialInstanceConstant.SetTextureParameterValue", ParameterName);
     PARAM(UMaterialInstanceConstant_execSetTextureParameterValue_Parms, "Engine.MaterialInstanceConstant.SetTextureParameterValue", Value);
     PARMS(UMaterialInstanceConstant_execSetTextureParameterValue_Parms, "Engine.MaterialInstanceConstant.SetTextureParameterValue");
@@ -3250,27 +2978,10 @@ void CheckLe2HammerheadScope() {
 // SceneCaptureRig's classes, fields and functions (CheckLe3CaptureRig's list, ME2's SDK), the projector's actor and mesh, the
 // console's point of interest, the streaming levels, the galaxy game mode's camera and its centre object, SetHidden.
 void CheckLe2CaptureRig() {
-    CheckClass<UTextureRenderTarget2D>("Engine.TextureRenderTarget2D");
-    CheckClass<USceneCapture2DComponent>("Engine.SceneCapture2DComponent");
-    CheckClass<ASceneCapture2DActor>("Engine.SceneCapture2DActor");
-    CheckField("Engine.SceneCaptureActor", "SceneCapture", SDK_FIELD(ASceneCaptureActor, SceneCapture));
-    CheckField("Engine.Actor", "bStatic", SDK_BOOL(AActor, bStatic));
-    CheckField("Engine.Actor", "bNoDelete", SDK_BOOL(AActor, bNoDelete));
-    CheckField("Engine.SceneCaptureComponent", "bEnabled", SDK_BOOL(USceneCaptureComponent, bEnabled));
-    CheckField("Engine.SceneCaptureComponent", "bEnablePostProcess", SDK_BOOL(USceneCaptureComponent, bEnablePostProcess));
-    CheckField("Engine.SceneCaptureComponent", "bEnableFog", SDK_BOOL(USceneCaptureComponent, bEnableFog));
     CheckField("Engine.SceneCaptureComponent", "bUseMainScenePostProcessSettings",
         SDK_BOOL(USceneCaptureComponent, bUseMainScenePostProcessSettings));
     CheckField("Engine.SceneCaptureComponent", "bSkipUpdateIfTextureUsersOccluded",
         SDK_BOOL(USceneCaptureComponent, bSkipUpdateIfTextureUsersOccluded));
-    CheckField("Engine.SceneCaptureComponent", "bSkipUpdateIfOwnerOccluded", SDK_BOOL(USceneCaptureComponent, bSkipUpdateIfOwnerOccluded));
-    CheckField("Engine.SceneCaptureComponent", "MaxUpdateDist", SDK_FIELD(USceneCaptureComponent, MaxUpdateDist));
-    CheckField("Engine.SceneCaptureComponent", "ClearColor", SDK_FIELD(USceneCaptureComponent, ClearColor));  // game/CaptureHold
-    CheckField("Engine.SceneCaptureComponent", "MaxViewDistanceOverride", SDK_FIELD(USceneCaptureComponent, MaxViewDistanceOverride));
-    CheckField("Engine.SceneCaptureReflectComponent", "TextureTarget", SDK_FIELD(USceneCaptureReflectComponent, TextureTarget));
-    CheckField("Engine.TextureRenderTarget2D", "ClearColor", SDK_FIELD(UTextureRenderTarget2D, ClearColor));
-    CheckField("Engine.SceneCaptureComponent", "PostProcess", SDK_FIELD(USceneCaptureComponent, PostProcess));
-    CheckField("Engine.SceneCaptureComponent", "FrameRate", SDK_FIELD(USceneCaptureComponent, FrameRate));
     // The generated header documents 0x174 mask 1 (its generator read the game's reflection); the compiled struct places the
     // bitfield four bytes late, as ME3's (CheckLe3CaptureRig). Compare with the documented offset, not the compiled one.
     Guard("native-layout", "SceneCapture2DComponent.bUpdateMatrices", [&] {
@@ -3278,24 +2989,10 @@ void CheckLe2CaptureRig() {
         Add("native-layout", "SceneCapture2DComponent.bUpdateMatrices", info && Matches(*info, info->offset, Sdk{0x174, 1, 4}), Ours(info),
             "LE2 SDK header: +0x174 mask 1 (the compiled struct is 4 bytes late)");
     });
-    CheckField("Engine.Texture", "Resource", SDK_FIELD(UTexture, Resource));
-    CheckField("Engine.TextureRenderTarget2D", "Format", SDK_FIELD(UTextureRenderTarget2D, Format));
     // game/ScopeCapture reads its render target's size too (the scope's zoomed render on ME2, research/39).
-    CheckField("Engine.TextureRenderTarget2D", "SizeX", SDK_FIELD(UTextureRenderTarget2D, SizeX));
-    CheckField("Engine.TextureRenderTarget2D", "SizeY", SDK_FIELD(UTextureRenderTarget2D, SizeY));
-    CheckField("Engine.PlayerController", "Player", SDK_FIELD(APlayerController, Player));
-    CheckField("Engine.LocalPlayer", "PlayerPostProcess", SDK_FIELD(ULocalPlayer, PlayerPostProcess));
-    CheckField("Engine.Engine", "DefaultPostProcess", SDK_FIELD(UEngine, DefaultPostProcess));
-    CheckField("Engine.Engine", "DefaultUIScenePostProcess", SDK_FIELD(UEngine, DefaultUIScenePostProcess));
     CheckFunction("Engine.Actor.Spawn");
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnClass);
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnOwner);
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnLocation);
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", bNoCollisionFail);
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", ReturnValue);
     PARMS(AActor_execSpawn_Parms, "Engine.Actor.Spawn");
     CheckFunction("Engine.Actor.Destroy");
-    PARAM(AActor_execDestroy_Parms, "Engine.Actor.Destroy", ReturnValue);
     PARMS(AActor_execDestroy_Parms, "Engine.Actor.Destroy");
     // game/SkycarShell (research/130): the player's own cutscene car carried onto the taxi's chassis, the taxi's mesh hidden.
     CheckClass<ASkeletalMeshActorSpawnable>("Engine.SkeletalMeshActorSpawnable");
@@ -3309,7 +3006,6 @@ void CheckLe2CaptureRig() {
     PARAM(USkeletalMeshComponent_execDetachComponent_Parms, "Engine.SkeletalMeshComponent.DetachComponent", Component);
     PARAM(AActor_execDetachComponent_Parms, "Engine.Actor.DetachComponent", ExComponent);
     PARAM(UPrimitiveComponent_execSetLightEnvironment_Parms, "Engine.PrimitiveComponent.SetLightEnvironment", NewLightEnvironment);
-    PARAM(AActor_execSetPhysics_Parms, "Engine.Actor.SetPhysics", newPhysics);
     PARAM(AActor_execSetCollision_Parms, "Engine.Actor.SetCollision", bNewColActors);
     PARAM(UPrimitiveComponent_execSetActorCollision_Parms, "Engine.PrimitiveComponent.SetActorCollision", NewCollideActors);
     PARAM(UPrimitiveComponent_execSetBlockRigidBody_Parms, "Engine.PrimitiveComponent.SetBlockRigidBody", bNewBlockRigidBody);
@@ -3319,7 +3015,6 @@ void CheckLe2CaptureRig() {
     CheckPath("Engine.MaterialInstanceConstant", {"ScalarParameterValues", "ParameterValue"}, SDK_AT(offsetof(FScalarParameterValue, ParameterValue), 4));
     // game/SkycarPassenger (research/130 step 4): Liara's body, head and headgear copied from her pawn onto the taxi.
     CheckClass<UAnimSequence>("Engine.AnimSequence");
-    CheckClass<UParticleSystem>("Engine.ParticleSystem");
     CheckField("Engine.AnimSequence", "CompressedByteStream", SDK_AT(offsetof(UAnimSequence, CompressedByteStream), 20));
     CheckField("Engine.AnimSequence", "CompressedTrackOffsets", SDK_FIELD(UAnimSequence, CompressedTrackOffsets));
     CheckField("Engine.AnimSequence", "m_pBioAnimSetData", SDK_FIELD(UAnimSequence, m_pBioAnimSetData));
@@ -3340,69 +3035,37 @@ void CheckLe2CaptureRig() {
     PARAM(AEmitterPool_execSpawnEmitterMeshAttachment_Parms, "Engine.EmitterPool.SpawnEmitterMeshAttachment", RelativeRot);
     PARAM(AEmitterPool_execSpawnEmitterMeshAttachment_Parms, "Engine.EmitterPool.SpawnEmitterMeshAttachment", ReturnValue);
     CheckField("SFXGame.SFXPawn_Henchman", "HelmetMesh", SDK_FIELD(ASFXPawn_Henchman, HelmetMesh));
-    PARAM(UMeshComponent_execGetMaterial_Parms, "Engine.MeshComponent.GetMaterial", ReturnValue);
-    PARAM(UMeshComponent_execSetMaterial_Parms, "Engine.MeshComponent.SetMaterial", ElementIndex);
-    PARAM(UMeshComponent_execSetMaterial_Parms, "Engine.MeshComponent.SetMaterial", Material);
     PARAM(UMeshComponent_execGetNumElements_Parms, "Engine.MeshComponent.GetNumElements", ReturnValue);
-    CheckField("Engine.SkeletalMeshComponent", "ParentAnimComponent", SDK_FIELD(USkeletalMeshComponent, ParentAnimComponent));
     // ... and our own parts (BIOG_MEVR_Skycab) on a second carrier beside it.
     CheckClass<ADynamicSMActor_Spawnable>("Engine.DynamicSMActor_Spawnable");
     PARAM(UStaticMeshComponent_execSetStaticMesh_Parms, "Engine.StaticMeshComponent.SetStaticMesh", NewMesh);
     PARMS(UStaticMeshComponent_execSetStaticMesh_Parms, "Engine.StaticMeshComponent.SetStaticMesh");
     CheckFunction("Engine.Actor.ForceUpdateComponents");
-    PARAM(AActor_execForceUpdateComponents_Parms, "Engine.Actor.ForceUpdateComponents", bCollisionUpdate);
-    PARAM(AActor_execForceUpdateComponents_Parms, "Engine.Actor.ForceUpdateComponents", bTransformOnly);
     PARMS(AActor_execForceUpdateComponents_Parms, "Engine.Actor.ForceUpdateComponents");
     CheckFunction("Engine.TextureRenderTarget2D.Create");
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InSizeX);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InSizeY);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InFormat);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InClearColor);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", bOnlyRenderOnce);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", ReturnValue);
     PARMS(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create");
     CheckFunction("Engine.SceneCaptureComponent.SetEnabled");
-    PARAM(USceneCaptureComponent_execSetEnabled_Parms, "Engine.SceneCaptureComponent.SetEnabled", bEnable);
     PARMS(USceneCaptureComponent_execSetEnabled_Parms, "Engine.SceneCaptureComponent.SetEnabled");
     CheckFunction("Engine.SceneCaptureComponent.SetFrameRate");
-    PARAM(USceneCaptureComponent_execSetFrameRate_Parms, "Engine.SceneCaptureComponent.SetFrameRate", NewFrameRate);
     PARMS(USceneCaptureComponent_execSetFrameRate_Parms, "Engine.SceneCaptureComponent.SetFrameRate");
     CheckFunction("Engine.SceneCapture2DComponent.SetView");
-    PARAM(USceneCapture2DComponent_execSetView_Parms, "Engine.SceneCapture2DComponent.SetView", NewLocation);
-    PARAM(USceneCapture2DComponent_execSetView_Parms, "Engine.SceneCapture2DComponent.SetView", NewRotation);
     PARMS(USceneCapture2DComponent_execSetView_Parms, "Engine.SceneCapture2DComponent.SetView");
     CheckFunction("Engine.SceneCapture2DComponent.SetCaptureParameters");
-    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewTextureTarget);
-    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewFOV);
-    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewNearPlane);
-    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewFarPlane);
     PARMS(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters");
     // The projector, the console and the CIC's art level (game/GalaxyProjectorFlow's FindProjector, ProjectorJson).
-    CheckClass<AInterpActor>("Engine.InterpActor");
     CheckClass<ASFXPointOfInterest>("SFXGame.SFXPointOfInterest");
     CheckClass<ULevelStreaming>("Engine.LevelStreaming");
-    CheckField("Engine.Actor", "Tag", SDK_FIELD(AActor, Tag));
-    CheckField("Engine.DynamicSMActor", "StaticMeshComponent", SDK_FIELD(ADynamicSMActor, StaticMeshComponent));
     CheckField("Engine.PrimitiveComponent", "Bounds", SDK_FIELD(UPrimitiveComponent, Bounds), true);
     // `mevr convo zone` (a trigger volume's box: the runner's spawn outside it, research/119): the collision component's bounds.
     CheckPath("Engine.PrimitiveComponent", {"Bounds", "Origin"},
         SDK_AT(offsetof(UPrimitiveComponent, Bounds) + offsetof(FBoxSphereBounds, Origin), sizeof(FVector)));
     CheckPath("Engine.PrimitiveComponent", {"Bounds", "BoxExtent"},
         SDK_AT(offsetof(UPrimitiveComponent, Bounds) + offsetof(FBoxSphereBounds, BoxExtent), sizeof(FVector)));
-    CheckField("Engine.WorldInfo", "StreamingLevels", SDK_FIELD(AWorldInfo, StreamingLevels));
-    CheckField("Engine.LevelStreaming", "PackageName", SDK_FIELD(ULevelStreaming, PackageName));
-    CheckField("Engine.LevelStreaming", "LoadedLevel", SDK_FIELD(ULevelStreaming, LoadedLevel));
-    CheckField("Engine.LevelStreaming", "bIsVisible", SDK_BOOL(ULevelStreaming, bIsVisible));
-    CheckField("Engine.LevelStreaming", "bShouldBeLoaded", SDK_BOOL(ULevelStreaming, bShouldBeLoaded));
-    CheckField("Engine.LevelStreaming", "bShouldBeVisible", SDK_BOOL(ULevelStreaming, bShouldBeVisible));
     // The map camera's centre (MapCentre): the galaxy game mode's GalaxyCam.
     CheckClass<USFXGameModeGalaxy>("SFXGame.SFXGameModeGalaxy");
-    CheckClass<UBioCameraBehaviorGalaxy>("SFXGame.BioCameraBehaviorGalaxy");
     CheckField("SFXGame.SFXGameModeGalaxy", "GalaxyCam", SDK_FIELD(USFXGameModeGalaxy, GalaxyCam));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCenterObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCenterObject));
     // The room's own projector hologram hidden while the map's window lies on it.
     CheckFunction("Engine.Actor.SetHidden");
-    PARAM(AActor_execSetHidden_Parms, "Engine.Actor.SetHidden", bNewHidden);
     PARMS(AActor_execSetHidden_Parms, "Engine.Actor.SetHidden");
     // `mevr galaxy exit` (the map's own close for a test).
     CheckClass<UBioSFHandler_GalaxyMap>("SFXGame.BioSFHandler_GalaxyMap");
@@ -3412,13 +3075,8 @@ void CheckLe2CaptureRig() {
     // and `ship` (the map's ship, camera, relay and selectors for galaxy-steps.ps1's steer), the opening's probe and the
     // GalaxyMap sequence's opening wait (BioSeqAct_Delay_0's Duration, shortened in the CIC as ME1's).
     CheckClass<ALensFlareSource>("Engine.LensFlareSource");
-    CheckField("Engine.Actor", "LastRenderTime", SDK_FIELD(AActor, LastRenderTime));
-    CheckField("Engine.WorldInfo", "TimeSeconds", SDK_FIELD(AWorldInfo, TimeSeconds));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCameraObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCameraObject));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pSelectedObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pSelectedObject));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCrossHairObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCrossHairObject));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pMassRelayObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pMassRelayObject));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_nCurrentState", SDK_FIELD(UBioCameraBehaviorGalaxy, m_nCurrentState));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCurrentSystem", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCurrentSystem));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCurrentPlanet", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCurrentPlanet));
     for (char const* selectors : {"m_GalaxySelectors", "m_ClusterSelectors", "m_SystemSelectors"}) {
@@ -3429,7 +3087,6 @@ void CheckLe2CaptureRig() {
     CheckClass<USeqAct_Interp>("Engine.SeqAct_Interp");
     CheckField("Engine.SeqAct_Interp", "Position", SDK_FIELD(USeqAct_Interp, Position));
     CheckClass<USeqAct_Delay>("Engine.SeqAct_Delay");
-    CheckField("Engine.SeqAct_Delay", "Duration", SDK_FIELD(USeqAct_Delay, Duration));
     CheckField("Engine.SeqAct_Delay", "RemainingTime", SDK_FIELD(USeqAct_Delay, RemainingTime));
     // `mevr galaxy capture tab-left|tab-right` (ME2's: the map's own LB/RB, a test's way to pick a cluster).
     CheckFunction("SFXGame.SFXGameModeGalaxy.TabLeft");
@@ -3447,13 +3104,10 @@ void CheckLe2CaptureRig() {
 // mouse diagnostic, and the orbit's scanner reticle aimed by the ray.
 void CheckLe2GalaxyRay() {
     CheckFunction("Engine.Actor.SetLocation");
-    PARAM(AActor_execSetLocation_Parms, "Engine.Actor.SetLocation", NewLocation);
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_fZoomTime", SDK_FIELD(UBioCameraBehaviorGalaxy, m_fZoomTime));
     CheckClass<UBioSFHandler_PCGalaxyMap>("SFXGame.BioSFHandler_PCGalaxyMap");
     CheckField("SFXGame.BioSFHandler_GalaxyMap", "m_fLeftStickX", SDK_FIELD(UBioSFHandler_GalaxyMap, m_fLeftStickX));
     CheckField("SFXGame.BioSFHandler_GalaxyMap", "m_fLeftStickY", SDK_FIELD(UBioSFHandler_GalaxyMap, m_fLeftStickY));
-    CheckClass<AInterpActor>("Engine.InterpActor");
-    CheckField("Engine.BioSFHandler", "oPanel", SDK_FIELD(UBioSFHandler, oPanel));
     CheckField("Engine.BioSFPanel", "bUsingGamepad", SDK_BOOL(UBioSFPanel, bUsingGamepad));
     CheckClass<USFXGameModeOrbital>("SFXGame.SFXGameModeOrbital");
     CheckField("SFXGame.SFXGameModeOrbital", "ReticleRot", SDK_FIELD(USFXGameModeOrbital, ReticleRot));
@@ -3461,24 +3115,13 @@ void CheckLe2GalaxyRay() {
     CheckField("SFXGame.SFXGameModeOrbital", "ReticleRotMaxClamp", SDK_FIELD(USFXGameModeOrbital, ReticleRotMaxClamp));
     CheckField("SFXGame.SFXGameModeOrbital", "ReticleEffect", SDK_FIELD(USFXGameModeOrbital, ReticleEffect));
     CheckField("SFXGame.SFXGameModeOrbital", "ProbeActive", SDK_BOOL(USFXGameModeOrbital, ProbeActive));
-    CheckField("SFXGame.BioPlayerController", "GameModeManager2", SDK_FIELD(ABioPlayerController, GameModeManager2));
-    CheckField("SFXGame.SFXGameModeManager", "GameModes", SDK_FIELD(USFXGameModeManager, GameModes));
-    CheckField("Engine.ActorComponent", "Owner", SDK_FIELD(UActorComponent, Owner));
-    CheckField("Engine.PrimitiveComponent", "LocalToWorld", SDK_FIELD(UPrimitiveComponent, LocalToWorld), true);
-    CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
 }
 
 // game/BioticCharge: the Charge's check said (the selection it reads, the target's render age, its class's answer), the stand-in
 // for a check that runs after our cast, the hit moved to the arrival (the caster's timer, the slow motion's entry). The Charge's
 // own script (SFXGameContent_Powers, BioP_Char) isn't in the SDK: its fields are resolved by name when its class is in memory.
 void CheckLe2BioticCharge() {
-    CheckField("Engine.Actor", "LastRenderTime", SDK_FIELD(AActor, LastRenderTime));
-    CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
     CheckField("Engine.Actor", "CustomTimeDilation", SDK_FIELD(AActor, CustomTimeDilation));
-    CheckField("Engine.WorldInfo", "TimeSeconds", SDK_FIELD(AWorldInfo, TimeSeconds));
-    CheckField("Engine.WorldInfo", "Game", SDK_FIELD(AWorldInfo, Game));
-    CheckField("SFXGame.BioPlayerController", "m_oPlayerSelection", SDK_FIELD(ABioPlayerController, m_oPlayerSelection));
-    CheckField("SFXGame.BioPlayerSelection", "m_oCurrentSelectionTarget", SDK_FIELD(UBioPlayerSelection, m_oCurrentSelectionTarget));
     CheckField("SFXGame.SFXGame", "TimeDilationCurves", SDK_FIELD(ASFXGame, TimeDilationCurves));
     CheckElement("SFXGame.SFXGame", "TimeDilationCurves", sizeof(FTimeDilationStruct));
     CheckPath("SFXGame.SFXGame", {"TimeDilationCurves", "TotalTime"}, SDK_AT(offsetof(FTimeDilationStruct, TotalTime), 4));
@@ -3501,8 +3144,6 @@ void CheckLe2BioticCharge() {
 // game/CombatStance's walk on ME3 (section C; engine::adapter::kWalkOwnerClass): the pawn's speed and acceleration, the
 // pawn's own move control states (ME3 keeps them on BioPawn and has no flags for them), the walking mode.
 void CheckSequelWalk() {
-    CheckField("Engine.Actor", "Velocity", SDK_FIELD(AActor, Velocity));
-    CheckField("Engine.Pawn", "AccelRate", SDK_FIELD(APawn, AccelRate));
     CheckField("SFXGame.BioPawn", "m_eAnimStartState", SDK_FIELD(ABioPawn, m_eAnimStartState));
     CheckField("SFXGame.BioPawn", "m_eAnimStopState", SDK_FIELD(ABioPawn, m_eAnimStopState));
     CheckField("SFXGame.BioPawn", "m_eAnimSkidState", SDK_FIELD(ABioPawn, m_eAnimSkidState));
@@ -3536,18 +3177,10 @@ void CheckSequelWalk() {
     // The speed from the push (game/CombatStance, research/38): ME3's move functions, their output and the push they read.
     CheckFunctionsNamed("PlayerMoveExplore");
     CheckFunctionsNamed("PlayerMoveCombat");
-    CheckField("Engine.PlayerInput", "RawJoyUp", SDK_FIELD(UPlayerInput, RawJoyUp));
-    CheckField("Engine.PlayerInput", "RawJoyRight", SDK_FIELD(UPlayerInput, RawJoyRight));
-    CheckField("Engine.PlayerController", "bIgnoreMoveInput", SDK_FIELD(APlayerController, bIgnoreMoveInput));
     CheckField("SFXGame.BioPlayerController", "MoveStickIdleThreshold", SDK_FIELD(ABioPlayerController, MoveStickIdleThreshold));
-    CheckField("SFXGame.BioPlayerController", "MoveStickWalkThreshold", SDK_FIELD(ABioPlayerController, MoveStickWalkThreshold));
-    CheckField("SFXGame.BioPlayerController", "MoveStickRunThreshold", SDK_FIELD(ABioPlayerController, MoveStickRunThreshold));
-    CheckField("Engine.Pawn", "bIsWalking", SDK_BOOL(APawn, bIsWalking));
-    CheckField("Engine.Actor", "Acceleration", SDK_FIELD(AActor, Acceleration));
     CheckField("SFXGame.BioPawn", "m_fDesiredMaxSpeed", SDK_FIELD(ABioPawn, m_fDesiredMaxSpeed));
     CheckField("SFXGame.BioPawn", "fMoveMag", SDK_FIELD(ABioPawn, fMoveMag));
     // The response's first ticks (game/CombatStance StepStartTrace): the facing the pawn turns to and the mesh's root motion mode.
-    CheckField("Engine.Pawn", "DesiredRotation", SDK_FIELD(APawn, DesiredRotation));
     CheckField("Engine.SkeletalMeshComponent", "RootMotionMode", SDK_FIELD(USkeletalMeshComponent, RootMotionMode));
     // ... and the animation nodes' root motion requests (BioPawn.RootMotionOverride's list).
     CheckField("SFXGame.BioPawn", "RootMotionOverrides", SDK_FIELD(ABioPawn, RootMotionOverrides));
@@ -3574,28 +3207,10 @@ void CheckSequelSquadAck() {
 
 // Shared SceneCaptureRig, checked against LE3 metadata before native use.
 void CheckLe3CaptureRig() {
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCenterObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCenterObject));
-    CheckClass<UTextureRenderTarget2D>("Engine.TextureRenderTarget2D");
-    CheckClass<USceneCapture2DComponent>("Engine.SceneCapture2DComponent");
-    CheckClass<ASceneCapture2DActor>("Engine.SceneCapture2DActor");
-    CheckField("Engine.SceneCaptureActor", "SceneCapture", SDK_FIELD(ASceneCaptureActor, SceneCapture));
-    CheckField("Engine.Actor", "bStatic", SDK_BOOL(AActor, bStatic));
-    CheckField("Engine.Actor", "bNoDelete", SDK_BOOL(AActor, bNoDelete));
-    CheckField("Engine.SceneCaptureComponent", "bEnabled", SDK_BOOL(USceneCaptureComponent, bEnabled));
-    CheckField("Engine.SceneCaptureComponent", "bEnablePostProcess", SDK_BOOL(USceneCaptureComponent, bEnablePostProcess));
-    CheckField("Engine.SceneCaptureComponent", "bEnableFog", SDK_BOOL(USceneCaptureComponent, bEnableFog));
     CheckField("Engine.SceneCaptureComponent", "bUseMainScenePostProcessSettings",
         SDK_BOOL(USceneCaptureComponent, bUseMainScenePostProcessSettings));
     CheckField("Engine.SceneCaptureComponent", "bSkipUpdateIfTextureUsersOccluded",
         SDK_BOOL(USceneCaptureComponent, bSkipUpdateIfTextureUsersOccluded));
-    CheckField("Engine.SceneCaptureComponent", "bSkipUpdateIfOwnerOccluded", SDK_BOOL(USceneCaptureComponent, bSkipUpdateIfOwnerOccluded));
-    CheckField("Engine.SceneCaptureComponent", "MaxUpdateDist", SDK_FIELD(USceneCaptureComponent, MaxUpdateDist));
-    CheckField("Engine.SceneCaptureComponent", "ClearColor", SDK_FIELD(USceneCaptureComponent, ClearColor));  // game/CaptureHold
-    CheckField("Engine.SceneCaptureComponent", "MaxViewDistanceOverride", SDK_FIELD(USceneCaptureComponent, MaxViewDistanceOverride));
-    CheckField("Engine.SceneCaptureReflectComponent", "TextureTarget", SDK_FIELD(USceneCaptureReflectComponent, TextureTarget));
-    CheckField("Engine.TextureRenderTarget2D", "ClearColor", SDK_FIELD(UTextureRenderTarget2D, ClearColor));
-    CheckField("Engine.SceneCaptureComponent", "PostProcess", SDK_FIELD(USceneCaptureComponent, PostProcess));
-    CheckField("Engine.SceneCaptureComponent", "FrameRate", SDK_FIELD(USceneCaptureComponent, FrameRate));
     // The generated LE3 subclass is four bytes late here. Native SetCaptureParameters
     // (60AEF0C4, RVA 0x700500) saves/sets/restores mask 1 at +0x174 around its update.
     // Compare that independent native contract, not the incorrect compiled SDK bitfield.
@@ -3605,75 +3220,38 @@ void CheckLe3CaptureRig() {
             info && Matches(*info, info->offset, Sdk{0x174, 1, 4}), Ours(info),
             "native SetCaptureParameters RVA 0x700500: +0x174 mask 1");
     });
-    CheckField("Engine.Texture", "Resource", SDK_FIELD(UTexture, Resource));
-    CheckField("Engine.TextureRenderTarget2D", "Format", SDK_FIELD(UTextureRenderTarget2D, Format));
     // game/ScopeCapture reads its render target's size too (the scope's zoomed render on ME3, research/39).
-    CheckField("Engine.TextureRenderTarget2D", "SizeX", SDK_FIELD(UTextureRenderTarget2D, SizeX));
-    CheckField("Engine.TextureRenderTarget2D", "SizeY", SDK_FIELD(UTextureRenderTarget2D, SizeY));
-    CheckField("Engine.PlayerController", "Player", SDK_FIELD(APlayerController, Player));
-    CheckField("Engine.LocalPlayer", "PlayerPostProcess", SDK_FIELD(ULocalPlayer, PlayerPostProcess));
-    CheckField("Engine.Engine", "DefaultPostProcess", SDK_FIELD(UEngine, DefaultPostProcess));
-    CheckField("Engine.Engine", "DefaultUIScenePostProcess", SDK_FIELD(UEngine, DefaultUIScenePostProcess));
     CheckFunction("Engine.Actor.Spawn");
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnClass);
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnOwner);
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnLocation);
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", bNoCollisionFail);
-    PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", ReturnValue);
     PARMS(AActor_execSpawn_Parms, "Engine.Actor.Spawn");
     CheckFunction("Engine.Actor.Destroy");
-    PARAM(AActor_execDestroy_Parms, "Engine.Actor.Destroy", ReturnValue);
     PARMS(AActor_execDestroy_Parms, "Engine.Actor.Destroy");
     CheckFunction("Engine.Actor.ForceUpdateComponents");
-    PARAM(AActor_execForceUpdateComponents_Parms, "Engine.Actor.ForceUpdateComponents", bCollisionUpdate);
-    PARAM(AActor_execForceUpdateComponents_Parms, "Engine.Actor.ForceUpdateComponents", bTransformOnly);
     PARMS(AActor_execForceUpdateComponents_Parms, "Engine.Actor.ForceUpdateComponents");
     CheckFunction("Engine.TextureRenderTarget2D.Create");
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InSizeX);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InSizeY);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InFormat);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", InClearColor);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", bOnlyRenderOnce);
-    PARAM(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create", ReturnValue);
     PARMS(UTextureRenderTarget2D_execCreate_Parms, "Engine.TextureRenderTarget2D.Create");
     CheckFunction("Engine.SceneCaptureComponent.SetEnabled");
-    PARAM(USceneCaptureComponent_execSetEnabled_Parms, "Engine.SceneCaptureComponent.SetEnabled", bEnable);
     PARMS(USceneCaptureComponent_execSetEnabled_Parms, "Engine.SceneCaptureComponent.SetEnabled");
     CheckFunction("Engine.SceneCaptureComponent.SetFrameRate");
-    PARAM(USceneCaptureComponent_execSetFrameRate_Parms, "Engine.SceneCaptureComponent.SetFrameRate", NewFrameRate);
     PARMS(USceneCaptureComponent_execSetFrameRate_Parms, "Engine.SceneCaptureComponent.SetFrameRate");
     CheckFunction("Engine.SceneCapture2DComponent.SetView");
-    PARAM(USceneCapture2DComponent_execSetView_Parms, "Engine.SceneCapture2DComponent.SetView", NewLocation);
-    PARAM(USceneCapture2DComponent_execSetView_Parms, "Engine.SceneCapture2DComponent.SetView", NewRotation);
     PARMS(USceneCapture2DComponent_execSetView_Parms, "Engine.SceneCapture2DComponent.SetView");
     CheckFunction("Engine.SceneCapture2DComponent.SetCaptureParameters");
-    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewTextureTarget);
-    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewFOV);
-    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewNearPlane);
-    PARAM(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters", NewFarPlane);
     PARMS(USceneCapture2DComponent_execSetCaptureParameters_Parms, "Engine.SceneCapture2DComponent.SetCaptureParameters");
     // The CIC's own projector hologram (its GalaxyMapProxy InterpActor and the emitters over it), hidden while the map's window
     // lies on it (game/Le3GalaxyCapture).
-    CheckClass<AEmitter>("Engine.Emitter");
     CheckFunction("Engine.Actor.SetHidden");
-    PARAM(AActor_execSetHidden_Parms, "Engine.Actor.SetHidden", bNewHidden);
     PARMS(AActor_execSetHidden_Parms, "Engine.Actor.SetHidden");
     // The map scene's lens flares, hidden while the view is held in the CIC (the blue band over the
     // pit), and `mevr galaxy capture flares` / `ship` (lane GX3).
     CheckClass<ALensFlareSource>("Engine.LensFlareSource");
-    CheckField("Engine.Actor", "LastRenderTime", SDK_FIELD(AActor, LastRenderTime));
-    CheckField("Engine.WorldInfo", "TimeSeconds", SDK_FIELD(AWorldInfo, TimeSeconds));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCameraObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCameraObject));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pSelectedObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pSelectedObject));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pMassRelayObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pMassRelayObject));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_aSelectableActors", SDK_FIELD(UBioCameraBehaviorGalaxy, m_aSelectableActors));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCrossHairObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCrossHairObject));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pMapCurrentObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pMapCurrentObject));
     // What the map's opening waits for (game/Le3GalaxyCapture's opening probe, read only).
     CheckClass<USeqAct_Interp>("Engine.SeqAct_Interp");
     CheckField("Engine.SeqAct_Interp", "Position", SDK_FIELD(USeqAct_Interp, Position));
     CheckClass<USeqAct_Delay>("Engine.SeqAct_Delay");
-    CheckField("Engine.SeqAct_Delay", "Duration", SDK_FIELD(USeqAct_Delay, Duration));
     CheckField("Engine.SeqAct_Delay", "RemainingTime", SDK_FIELD(USeqAct_Delay, RemainingTime));
     // (`mevr galaxy capture ship`'s m_nCurrentState, m_pCurrentSystem and m_pCurrentPlanet: CheckFields' rows.)
 }
@@ -3688,16 +3266,10 @@ void CheckLe3CaptureRig() {
 // game/GalaxyRay on ME3 (lane GXR): the ray's pick and the movie's mouse diagnostic.
 void CheckLe3GalaxyRay() {
     CheckFunction("Engine.Actor.SetLocation");
-    PARAM(AActor_execSetLocation_Parms, "Engine.Actor.SetLocation", NewLocation);
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_aSelectableActors", SDK_FIELD(UBioCameraBehaviorGalaxy, m_aSelectableActors));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pSelectedObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pSelectedObject));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCrossHairObject", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCrossHairObject));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_nCurrentState", SDK_FIELD(UBioCameraBehaviorGalaxy, m_nCurrentState));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_fZoomTime", SDK_FIELD(UBioCameraBehaviorGalaxy, m_fZoomTime));
     CheckClass<UBioSFHandler_PCGalaxyMap>("SFXGame.BioSFHandler_PCGalaxyMap");
     CheckField("SFXGame.BioSFHandler_GalaxyMap", "m_fLeftStickX", SDK_FIELD(UBioSFHandler_GalaxyMap, m_fLeftStickX));
     CheckField("SFXGame.BioSFHandler_GalaxyMap", "m_fLeftStickY", SDK_FIELD(UBioSFHandler_GalaxyMap, m_fLeftStickY));
-    CheckClass<AInterpActor>("Engine.InterpActor");
     CheckField("SFXGame.SFXGUIMovieLegacyAdapter", "oPanel", SDK_FIELD(USFXGUIMovieLegacyAdapter, oPanel));
     CheckField("SFXGame.SFXGUIMovie", "bUsingGamepad", SDK_BOOL(USFXGUIMovie, bUsingGamepad));
     CheckFunction("SFXGame.BioSFHandler_GalaxyMap.SelectGalaxyItem");  // the map's A (game/GalaxyRay's SendA on ME3)
@@ -3705,11 +3277,6 @@ void CheckLe3GalaxyRay() {
 }
 
 void CheckLe3EngineAccess() {
-    CheckClass<APlayerController>("Engine.PlayerController");
-    CheckClass<ACamera>("Engine.Camera");
-    CheckClass<USceneCaptureComponent>("Engine.SceneCaptureComponent");
-    CheckClass<USceneCaptureReflectComponent>("Engine.SceneCaptureReflectComponent");
-    CheckField("Engine.Camera", "PCOwner", SDK_FIELD(ACamera, PCOwner));
     CheckFunction("Engine.Camera.UpdateCamera");
     CheckFunction("Engine.PlayerController.GetPlayerViewPoint");
     CheckFunction("Engine.PlayerController.GetFOVAngle");
@@ -3718,7 +3285,6 @@ void CheckLe3EngineAccess() {
     CheckParam("Engine.PlayerController.GetPlayerViewPoint", "out_Rotation",
         SDK_FIELD(APlayerController_eventGetPlayerViewPoint_Parms, out_rotation));
     PARMS(APlayerController_eventGetPlayerViewPoint_Parms, "Engine.PlayerController.GetPlayerViewPoint");
-    PARAM(APlayerController_eventGetFOVAngle_Parms, "Engine.PlayerController.GetFOVAngle", ReturnValue);
     PARMS(APlayerController_eventGetFOVAngle_Parms, "Engine.PlayerController.GetFOVAngle");
 }
 
@@ -3728,8 +3294,6 @@ void CheckLe3EngineAccess() {
 void CheckLe3OmniTool() {
     CheckClass<URvrClientEffectManager>("SFXGame.RvrClientEffectManager");
     CheckClass<URvrClientEffectMulti>("SFXGame.RvrClientEffectMulti");
-    CheckClass<UParticleSystemComponent>("Engine.ParticleSystemComponent");
-    CheckField("Engine.ActorComponent", "Owner", SDK_FIELD(UActorComponent, Owner));
     CheckFunction("SFXGame.RvrClientEffectManager.GetClientEffectManager");
     PARAM(URvrClientEffectManager_execGetClientEffectManager_Parms, "SFXGame.RvrClientEffectManager.GetClientEffectManager", ReturnValue);
     CheckFunction("SFXGame.RvrClientEffectManager.Start");
@@ -3774,7 +3338,6 @@ void CheckLe3WorldUi() {
     PARAM(USFXGUIMovie_execSendMouseEvent_Parms, "SFXGame.SFXGUIMovie.SendMouseEvent", nEventID);
     PARMS(USFXGUIMovie_execSendMouseEvent_Parms, "SFXGame.SFXGUIMovie.SendMouseEvent");
     CheckField("SFXGame.SFXGUIMovie", "m_bMouseVisibleWhenFocused", SDK_BOOL(USFXGUIMovie, m_bMouseVisibleWhenFocused));
-    CheckField("SFXGame.SFXGUIMovie", "bUsingGamepad", SDK_BOOL(USFXGUIMovie, bUsingGamepad));
     CheckFunction("GFxUI.GFxMovie.GetVariableNumber");  // `mevr guimouse` on a movie that isn't a legacy adapter (War Assets)
     PARAM(UGFxMovie_execGetVariableNumber_Parms, "GFxUI.GFxMovie.GetVariableNumber", Path);
     PARAM(UGFxMovie_execGetVariableNumber_Parms, "GFxUI.GFxMovie.GetVariableNumber", ReturnValue);
@@ -3804,7 +3367,6 @@ void CheckLe3ScreenReticle() {
     CheckFunction("SFXGame.SFXGUIMovie.GetVisible");
     PARAM(USFXGUIMovie_execGetVisible_Parms, "SFXGame.SFXGUIMovie.GetVisible", ReturnValue);
     PARMS(USFXGUIMovie_execGetVisible_Parms, "SFXGame.SFXGUIMovie.GetVisible");
-    CheckField("Engine.Pawn", "Weapon", SDK_FIELD(APawn, Weapon));
     CheckClass<ASFXWeapon>("SFXGame.SFXWeapon");
     CheckField("SFXGame.SFXWeapon", "GUIReticleClass", SDK_FIELD(ASFXWeapon, GUIReticleClass));
     CheckField("SFXGame.SFXWeapon", "GUIZoomReticleClass", SDK_FIELD(ASFXWeapon, GUIZoomReticleClass));
@@ -3814,7 +3376,6 @@ void CheckLe3ScreenReticle() {
 // game/MountedGun (research/le3-mounted-guns.md): the manned gun, its look-at controls, the fixture's enter, leave and fire.
 void CheckLe3MountedGun() {
     CheckClass<ASFXVehicle_MountedGun>("SFXGame.SFXVehicle_MountedGun");
-    CheckClass<AWorldInfo>("Engine.WorldInfo");
     CheckField("Engine.Vehicle", "Driver", SDK_FIELD(AVehicle, Driver));
     // The SDK's struct for this class packs 4 bytes short from Loadout on (offsetof gives 0x77C for oSkelControlGun); the
     // offsets its own header comments give (0x780, 0x788, 0x7DC) are the game's, and ours: those are the reference here.
@@ -3823,17 +3384,7 @@ void CheckLe3MountedGun() {
     CheckField("SFXGame.SFXVehicle_MountedGun", "oSkelControlGun", SDK_AT(0x780, 8));
     CheckField("SFXGame.SFXVehicle_MountedGun", "oSkelControlShield", SDK_AT(0x788, 8));
     CheckField("Engine.SkelControlLookAt", "TargetLocation", SDK_FIELD(USkelControlLookAt, TargetLocation));
-    CheckField("Engine.Actor", "Base", SDK_FIELD(AActor, Base));
     CheckField("Engine.Actor", "bHardAttach", SDK_BOOL(AActor, bHardAttach));  // section 15: a gun on a moving base keeps the player
-    CheckField("Engine.Actor", "bStatic", SDK_BOOL(AActor, bStatic));
-    CheckField("Engine.Actor", "bHidden", SDK_BOOL(AActor, bHidden));
-    CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
-    CheckField("Engine.WorldInfo", "StreamingLevels", SDK_FIELD(AWorldInfo, StreamingLevels));
-    CheckField("Engine.LevelStreaming", "PackageName", SDK_FIELD(ULevelStreaming, PackageName));
-    CheckField("Engine.LevelStreaming", "LoadedLevel", SDK_FIELD(ULevelStreaming, LoadedLevel));
-    CheckField("Engine.LevelStreaming", "bShouldBeLoaded", SDK_BOOL(ULevelStreaming, bShouldBeLoaded));
-    CheckField("Engine.LevelStreaming", "bShouldBeVisible", SDK_BOOL(ULevelStreaming, bShouldBeVisible));
-    CheckField("Engine.LevelStreaming", "bIsVisible", SDK_BOOL(ULevelStreaming, bIsVisible));
     CheckField("Engine.Controller", "bFire", SDK_FIELD(AController, bFire));
     CheckFunction("SFXGame.SFXVehicle_MountedGun.Tick");
     PARAM(ASFXVehicle_MountedGun_execTick_Parms, "SFXGame.SFXVehicle_MountedGun.Tick", DeltaTime);
@@ -3845,39 +3396,21 @@ void CheckLe3MountedGun() {
     CheckFunction("SFXGame.SFXVehicle_MountedGun.DriverLeave");
     PARAM(ASFXVehicle_MountedGun_execDriverLeave_Parms, "SFXGame.SFXVehicle_MountedGun.DriverLeave", bForceLeave);
     PARAM(ASFXVehicle_MountedGun_execDriverLeave_Parms, "SFXGame.SFXVehicle_MountedGun.DriverLeave", ReturnValue);
-    CheckFunction("Engine.Actor.SetLocation");
-    PARAM(AActor_execSetLocation_Parms, "Engine.Actor.SetLocation", NewLocation);
     // First person at the gun and its grips (research/le3-mounted-guns.md section 8).
     CheckField("SFXGame.SFXVehicle_MountedGun", "YawClamp", SDK_AT(0x7C0, 4));
     CheckField("SFXGame.SFXVehicle_MountedGun", "MaxPitchAngle", SDK_AT(0x7B4, 4));
-    CheckField("Engine.Pawn", "CylinderComponent", SDK_FIELD(APawn, CylinderComponent));
-    CheckField("Engine.CylinderComponent", "CollisionHeight", SDK_FIELD(UCylinderComponent, CollisionHeight));
-    CheckField("Engine.SkeletalMeshComponent", "Animations", SDK_FIELD(USkeletalMeshComponent, Animations));
-    CheckField("Engine.AnimTree", "SkelControlLists", SDK_FIELD(UAnimTree, SkelControlLists));
-    CheckField("Engine.SkelControlBase", "NextControl", SDK_FIELD(USkelControlBase, NextControl));
-    CheckField("Engine.Actor", "AllComponents", SDK_FIELD(AActor, AllComponents));
-    CheckField("Engine.PrimitiveComponent", "HiddenGame", SDK_BOOL(UPrimitiveComponent, HiddenGame));
-    CheckFunction("Engine.PrimitiveComponent.SetHidden");
-    PARAM(UPrimitiveComponent_execSetHidden_Parms, "Engine.PrimitiveComponent.SetHidden", NewHidden);
-    CheckFunction("Engine.Camera.UpdateCamera");
     // Walk up and grip (section 12): the hand-back's turn of the controller and the pawn.
-    CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
     CheckFunction("Engine.Actor.SetRotation");
-    PARAM(AActor_execSetRotation_Parms, "Engine.Actor.SetRotation", NewRotation);
     // The body never leaves (section 13): the driver's 'Driving' blend kept at the on-foot tree, his base moved to the gun actor.
     CheckClass<UAnimNodeBlendBase>("Engine.AnimNodeBlendBase");
     CheckClass<UAnimNodeBlend>("Engine.AnimNodeBlend");
-    CheckField("Engine.AnimNodeBlendBase", "Children", SDK_FIELD(UAnimNodeBlendBase, Children));
-    CheckElement("Engine.AnimNodeBlendBase", "Children", sizeof(FAnimBlendChild));
     CheckPath("Engine.AnimNodeBlendBase", {"Children", "Anim"}, SDK_FIELD(FAnimBlendChild, Anim));
-    CheckField("Engine.AnimNode", "NodeName", SDK_FIELD(UAnimNode, NodeName));
     CheckField("Engine.AnimNodeBlend", "Child2Weight", SDK_FIELD(UAnimNodeBlend, Child2Weight));
     CheckField("Engine.AnimNodeBlend", "Child2WeightTarget", SDK_FIELD(UAnimNodeBlend, Child2WeightTarget));
     CheckFunction("Engine.AnimNodeBlend.SetBlendTarget");
     PARAM(UAnimNodeBlend_execSetBlendTarget_Parms, "Engine.AnimNodeBlend.SetBlendTarget", BlendTarget);
     PARAM(UAnimNodeBlend_execSetBlendTarget_Parms, "Engine.AnimNodeBlend.SetBlendTarget", BlendTime);
     CheckField("Engine.Actor", "BaseSkelComponent", SDK_FIELD(AActor, BaseSkelComponent));
-    CheckField("Engine.Actor", "BaseBoneName", SDK_FIELD(AActor, BaseBoneName));
     CheckFunction("Engine.Actor.SetBase");
     PARAM(AActor_execSetBase_Parms, "Engine.Actor.SetBase", NewBase);
     // ...and the exit's animation (custom action 14, started by PlaceExitingDriver) ended as it starts.
@@ -3886,15 +3419,12 @@ void CheckLe3MountedGun() {
     CheckField("SFXGame.BioPawn", "CurrentCustomAction", SDK_FIELD(ABioPawn, CurrentCustomAction));
     // The owner's answers (research/le3-mounted-guns.md section 14): `mevr mountgun sockets` reads whether the gun mesh is drawn.
     CheckField("Engine.PrimitiveComponent", "LastRenderTime", SDK_FIELD(UPrimitiveComponent, LastRenderTime));
-    CheckField("Engine.WorldInfo", "TimeSeconds", SDK_FIELD(AWorldInfo, TimeSeconds));
 }
 
 void CheckLe3PhysicalCover() {
-    CheckClass<ACoverLink>("Engine.CoverLink");
     CheckClass<ASFXPawn_PlayerParty>("SFXGame.SFXPawn_PlayerParty");
     CheckField("SFXGame.BioPawn", "CurrentLink", SDK_FIELD(ABioPawn, CurrentLink));
     CheckField("SFXGame.BioPawn", "CurrentSlotIdx", SDK_FIELD(ABioPawn, CurrentSlotIdx));
-    CheckField("Engine.CoverLink", "Slots", SDK_FIELD(ACoverLink, Slots));
     CheckElement("Engine.CoverLink", "Slots", sizeof(FCoverSlot));
     CheckPath("Engine.CoverLink", {"Slots", "bUnsafeCover"}, SDK_BOOL(FCoverSlot, bUnsafeCover));
     CheckPath("Engine.CoverLink", {"Slots", "bEnabled"}, SDK_BOOL(FCoverSlot, bEnabled));
@@ -3922,12 +3452,9 @@ void CheckLe3PhysicalCover() {
     PARAM(ACoverLink_execGetSlotRotation_Parms, "Engine.CoverLink.GetSlotRotation", bForceUseOffset);
     PARAM(ACoverLink_execGetSlotRotation_Parms, "Engine.CoverLink.GetSlotRotation", ReturnValue);
     PARMS(ACoverLink_execGetSlotRotation_Parms, "Engine.CoverLink.GetSlotRotation");
-    PARAM(ABioPawn_execIsInCover_Parms, "SFXGame.BioPawn.IsInCover", ReturnValue);
     PARMS(ABioPawn_execIsInCover_Parms, "SFXGame.BioPawn.IsInCover");
-    PARAM(ABioPawn_execIsInCoverLeaning_Parms, "SFXGame.BioPawn.IsInCoverLeaning", ReturnValue);
     PARMS(ABioPawn_execIsInCoverLeaning_Parms, "SFXGame.BioPawn.IsInCoverLeaning");
     // game/Posture: the HUD's "take cover" prompt hidden again while the snapping is refused (ME2's ShowCoverWidget follow-up).
-    CheckClass<USFXGUIInteraction>("SFXGame.SFXGUIInteraction");
     CheckFunction("SFXGame.SFXGUIInteraction.ShowCoverWidget");
     PARAM(USFXGUIInteraction_eventShowCoverWidget_Parms, "SFXGame.SFXGUIInteraction.ShowCoverWidget", oPlayerController);
     PARMS(USFXGUIInteraction_eventShowCoverWidget_Parms, "SFXGame.SFXGUIInteraction.ShowCoverWidget");
@@ -3955,16 +3482,6 @@ void CheckLe3PhysicalCover() {
 // ME1's level camera, gun kick and camera shakes on ME3 (game/ViewLevel, game/GunKick, game/CameraShake; the trilogy
 // parity ledger's G09-G11): ME2's names, which ME3 keeps. The rows the other ME3 tables don't already have.
 void CheckLe3ViewLevel() {
-    CheckClass<ASFXInventoryManager>("SFXGame.SFXInventoryManager");  // the shots' recoil queue
-    CheckClass<USFXModule_AimAssist>("SFXGame.SFXModule_AimAssist");  // aim assist's friction and adhesion
-    CheckField("Engine.Actor", "Modules", SDK_FIELD(AActor, Modules));
-    CheckField("Engine.PlayerController", "PlayerInput", SDK_FIELD(APlayerController, PlayerInput));
-    CheckField("Engine.PlayerInput", "RawJoyLookRight", SDK_FIELD(UPlayerInput, RawJoyLookRight));
-    CheckField("Engine.PlayerInput", "RawJoyLookUp", SDK_FIELD(UPlayerInput, RawJoyLookUp));
-    CheckField("SFXGame.SFXInventoryManager", "WeaponRecoilOffset", SDK_FIELD(ASFXInventoryManager, WeaponRecoilOffset));
-    CheckField("SFXGame.SFXInventoryManager", "TotalRecoil", SDK_FIELD(ASFXInventoryManager, TotalRecoil));
-    CheckField("SFXGame.SFXModule_AimAssist", "LastZoomSnapTarget", SDK_FIELD(USFXModule_AimAssist, LastZoomSnapTarget));
-    CheckField("SFXGame.BioPawn", "CoverAction", SDK_FIELD(ABioPawn, CoverAction));
     CheckFunction("SFXGame.SFXInventoryManager.SetWeaponRecoil");
     CheckFunction("SFXGame.SFXModule_AimAssist.ViewFriction");
     PARAM(USFXModule_AimAssist_execViewFriction_Parms, "SFXGame.SFXModule_AimAssist.ViewFriction", ReturnValue);
@@ -3975,7 +3492,6 @@ void CheckLe3ViewLevel() {
     PARAM(ASFXWeapon_execGetWeaponRecoil_Parms, "SFXGame.SFXWeapon.GetWeaponRecoil", ReturnValue);
     PARMS(ASFXWeapon_execGetWeaponRecoil_Parms, "SFXGame.SFXWeapon.GetWeaponRecoil");
     // game/CameraShake: the camera modes' body shakes and the camera's two shake modifiers.
-    CheckField("SFXGame.SFXCameraMode", "bIsCameraShakeEnabled", SDK_BOOL(USFXCameraMode, bIsCameraShakeEnabled));
     CheckField("SFXGame.SFXPlayerCamera", "ScreenShakeModifier", SDK_FIELD(ASFXPlayerCamera, ScreenShakeModifier));
     CheckField("Engine.Camera", "CameraShakeCamMod", SDK_FIELD(ACamera, CameraShakeCamMod));
     CheckField("Engine.CameraModifier", "bDisabled", SDK_BOOL(UCameraModifier, bDisabled));
@@ -4004,22 +3520,15 @@ void CheckLe3HeavyLoot() {
     CheckClass<ASFXDroppedPickup>("SFXGame.SFXDroppedPickup");
     CheckClass<ADroppedPickup>("Engine.DroppedPickup");
     CheckClass<ASFXWeaponFactory>("SFXGame.SFXWeaponFactory");
-    CheckClass<UBioPlayerSelection>("SFXGame.BioPlayerSelection");
     CheckFunction("SFXGame.SFXHeavyWeapon.PutDownWeapon");
     CheckFunction("SFXGame.BioPlayerController.SwitchWeapon");
     PARAM(ABioPlayerController_eventSwitchWeapon_Parms, "SFXGame.BioPlayerController.SwitchWeapon", oWpn);
-    CheckField("Engine.Pawn", "InvManager", SDK_FIELD(APawn, InvManager));
     CheckField("Engine.InventoryManager", "PendingWeapon", SDK_FIELD(AInventoryManager, PendingWeapon));
-    CheckField("Engine.Actor", "Owner", SDK_FIELD(AActor, Owner));
     CheckField("Engine.Actor", "Location", SDK_FIELD(AActor, location));
-    CheckField("Engine.Actor", "Velocity", SDK_FIELD(AActor, Velocity));
     CheckField("Engine.Actor", "LifeSpan", SDK_FIELD(AActor, LifeSpan));
-    CheckField("Engine.Actor", "Physics", SDK_FIELD(AActor, Physics));
     CheckField("Engine.DroppedPickup", "Inventory", SDK_FIELD(ADroppedPickup, Inventory));
     CheckField("Engine.DroppedPickup", "InventoryClass", SDK_FIELD(ADroppedPickup, InventoryClass));
     CheckField("SFXGame.SFXWeaponFactory", "WeaponClass", SDK_FIELD(ASFXWeaponFactory, WeaponClass));
-    CheckField("SFXGame.BioPlayerController", "m_oPlayerSelection", SDK_FIELD(ABioPlayerController, m_oPlayerSelection));
-    CheckField("SFXGame.BioPlayerSelection", "m_oCurrentSelectionTarget", SDK_FIELD(UBioPlayerSelection, m_oCurrentSelectionTarget));
     CheckFunction("SFXGame.BioPawn.SetWeaponImmediately");
     PARAM(ABioPawn_eventSetWeaponImmediately_Parms, "SFXGame.BioPawn.SetWeaponImmediately", Wpn);
     PARAM(ABioPawn_eventSetWeaponImmediately_Parms, "SFXGame.BioPawn.SetWeaponImmediately", ReturnValue);
@@ -4032,10 +3541,7 @@ void CheckLe3HeavyLoot() {
     CheckFunction("SFXGame.BioPlayerController.TryUse");
     PARAM(ABioPlayerController_execTryUse_Parms, "SFXGame.BioPlayerController.TryUse", Selection);
     PARAM(ABioPlayerController_execTryUse_Parms, "SFXGame.BioPlayerController.TryUse", ReturnValue);
-    CheckFunction("Engine.Actor.SetLocation");
-    PARAM(AActor_execSetLocation_Parms, "Engine.Actor.SetLocation", NewLocation);
     CheckFunction("Engine.Actor.SetPhysics");
-    PARAM(AActor_execSetPhysics_Parms, "Engine.Actor.SetPhysics", newPhysics);
     CheckFunction("Engine.DroppedPickup.SetPickupMesh");
     CheckFunction("SFXGame.SFXDroppedPickup.SetPickupMesh");
 }
@@ -4044,44 +3550,25 @@ void CheckLe3HeavyLoot() {
 // The common Run gate requires runtime::Up(); the default LE3 layout remains disabled until
 // native discovery is complete. These rows use the LE3 SDK as an independent comparison side.
 void CheckClasses() {
-    CheckClass<USFXGameModeBase>("SFXGame.SFXGameModeBase");
     CheckClass<UWwiseEvent>("WwiseAudio.WwiseEvent");  // game/Melee: the omni-blade's sounds
-    CheckClass<USFXGameModePowerWheel>("SFXGame.SFXGameModePowerWheel");  // game/Holsters: the right stick click's hold
     CheckClass<USFXGameModeGalaxy>("SFXGame.SFXGameModeGalaxy");
     CheckClass<USFXGameModeOrbital>("SFXGame.SFXGameModeOrbital");
-    CheckClass<UBioCameraBehaviorGalaxy>("SFXGame.BioCameraBehaviorGalaxy");
     CheckClass<USFXSystem>("SFXGame.SFXSystem");
     CheckClass<UBioPlanet>("SFXGame.BioPlanet");
     CheckClass<UBioSeqAct_OrbitalGame>("SFXGame.BioSeqAct_OrbitalGame");
-    CheckClass<UObject>("Core.Object");
-    CheckClass<UFunction>("Core.Function");
-    CheckClass<UClass>("Core.Class");
     CheckClass<UProperty>("Core.Property");
     CheckClass<UBoolProperty>("Core.BoolProperty");
     CheckClass<UStructProperty>("Core.StructProperty");
     CheckClass<UObjectProperty>("Core.ObjectProperty");
     CheckClass<UArrayProperty>("Core.ArrayProperty");
-    CheckClass<AActor>("Engine.Actor");
-    CheckClass<APawn>("Engine.Pawn");
-    CheckClass<UEngine>("Engine.Engine");
-    CheckClass<UWorld>("Engine.World");
-    CheckClass<ABioPlayerController>("SFXGame.BioPlayerController");
-    CheckClass<USFXGameModeManager>("SFXGame.SFXGameModeManager");
-    CheckClass<ASFXWeapon>("SFXGame.SFXWeapon");
-    CheckClass<AWeapon>("Engine.Weapon");
     CheckClass<ASFXWeapon_NativeBase>("SFXGame.SFXWeapon_NativeBase");
     CheckClass<ASFXWeapon_Pistol_Base>("SFXGame.SFXWeapon_Pistol_Base");
     CheckClass<ASFXWeapon_SMG_Base>("SFXGame.SFXWeapon_SMG_Base");
     CheckClass<ASFXWeapon_AssaultRifle_Base>("SFXGame.SFXWeapon_AssaultRifle_Base");
     CheckClass<ASFXWeapon_Shotgun_Base>("SFXGame.SFXWeapon_Shotgun_Base");
     CheckClass<ASFXWeapon_SniperRifle_Base>("SFXGame.SFXWeapon_SniperRifle_Base");
-    CheckClass<ASFXHeavyWeapon>("SFXGame.SFXHeavyWeapon");  // game/Holsters: a heavy weapon in hand refuses a slot's grab
-    CheckClass<USkeletalMeshComponent>("Engine.SkeletalMeshComponent");
-    CheckClass<USkeletalMesh>("Engine.SkeletalMesh");
-    CheckClass<USkeletalMeshSocket>("Engine.SkeletalMeshSocket");
     CheckClass<ABioWorldInfo>("SFXGame.BioWorldInfo");
     CheckClass<ABioBaseSquad>("SFXGame.BioBaseSquad");
-    CheckClass<ABioPawn>("SFXGame.BioPawn");
     CheckClass<ASFXPawn_Henchman>("SFXGame.SFXPawn_Henchman");
     CheckClass<ASFXAI_Henchman>("SFXGame.SFXAI_Henchman");
     CheckClass<USFXPowerManager>("SFXGame.SFXPowerManager");
@@ -4110,13 +3597,8 @@ void CheckLe3Dialogue() {
     CheckField("SFXGame.BioConversationController", "m_fRemainingVOAudioLength", SDK_FIELD(UBioConversationController, m_fRemainingVOAudioLength));
     CheckField("SFXGame.BioConversationController", "m_fShowRepliesOffset", SDK_FIELD(UBioConversationController, m_fShowRepliesOffset));
     CheckField("SFXGame.BioConversationController", "m_sCurrentSubTitle", SDK_FIELD(UBioConversationController, m_sCurrentSubTitle));
-    CheckField("SFXGame.BioConversation", "m_EntryList", SDK_FIELD(UBioConversation, m_EntryList));
-    CheckField("SFXGame.BioConversation", "m_StartingList", SDK_FIELD(UBioConversation, m_StartingList));  // `mevr convo startat` (a test)
-    CheckField("SFXGame.BioConversation", "m_ReplyList", SDK_FIELD(UBioConversation, m_ReplyList));
     CheckField("SFXGame.BioSFHandler_Conversation", "m_nSlotsUsed", SDK_FIELD(UBioSFHandler_Conversation, m_nSlotsUsed));
     CheckField("SFXGame.BioConversationController", "m_bConversationEnded", SDK_BOOL(UBioConversationController, m_bConversationEnded));
-    CheckField("SFXGame.BioSFHandler_Conversation", "m_bDisplayingWheel", SDK_BOOL(UBioSFHandler_Conversation, m_bDisplayingWheel));
-    CheckField("SFXGame.BioSFHandler_Conversation", "m_bDisplayInvestigateSubMenu", SDK_BOOL(UBioSFHandler_Conversation, m_bDisplayInvestigateSubMenu));
     CheckPath("SFXGame.BioConversation", {"m_EntryList", "ReplyListNew"}, SDK_AT(offsetof(FBioDialogEntryNode, ReplyListNew), 16));
     CheckPath("SFXGame.BioConversation", {"m_EntryList", "ReplyListNew", "nIndex"}, SDK_AT(offsetof(FBioDialogReplyListDetails, nIndex), 4));
     CheckPath("SFXGame.BioConversation", {"m_ReplyList", "bUnskippable"}, SDK_BOOL(FBioDialogReplyNode, bUnskippable));
@@ -4149,7 +3631,6 @@ void CheckLe3Dialogue() {
     PARAM(USFXGUIInteraction_execGetConversationHandler_Parms, "SFXGame.SFXGUIInteraction.GetConversationHandler", ReturnValue);
     PARMS(USFXGUIInteraction_execGetConversationHandler_Parms, "SFXGame.SFXGUIInteraction.GetConversationHandler");
     CheckFunction("SFXGame.BioSFHandler_Conversation.SelectConversationEntry");
-    PARAM(UBioSFHandler_Conversation_execSelectConversationEntry_Parms, "SFXGame.BioSFHandler_Conversation.SelectConversationEntry", nWheelLocation);
     PARAM(UBioSFHandler_Conversation_execSelectConversationEntry_Parms, "SFXGame.BioSFHandler_Conversation.SelectConversationEntry", ReturnValue);
     PARMS(UBioSFHandler_Conversation_execSelectConversationEntry_Parms, "SFXGame.BioSFHandler_Conversation.SelectConversationEntry");
     CheckFunction("SFXGame.BioSFHandler_Conversation.UpdateConversationOptions");
@@ -4177,59 +3658,30 @@ void CheckFields() {
     CheckLe3CaptureRig();
     CheckLe3GalaxyRay();
     // game/VrCover (lane CV2): the floor under the player, for each judged hit's detail
-    CheckField("Engine.Pawn", "CylinderComponent", SDK_FIELD(APawn, CylinderComponent));
     // game/SequelConversationWorld's RideBase (and game/OmniTool): what Shepard stands on (research/le2-conversations-in-world.md 7)
-    CheckField("Engine.Actor", "Base", SDK_FIELD(AActor, Base));
     // game/SequelConversationWorld's black-move rule: the game's fade to black (research/le2-conversations-in-world.md 7.3)
-    CheckField("Engine.Camera", "bEnableFading", SDK_BOOL(ACamera, bEnableFading));
-    CheckField("Engine.Camera", "FadeAmount", SDK_FIELD(ACamera, FadeAmount));
     // game/VrCover: the shooter's eyes, and Shepard's crouched eyes (research/23 section 7.8)
-    CheckField("Engine.Pawn", "EyeHeight", SDK_FIELD(APawn, EyeHeight));
-    CheckField("Engine.Pawn", "BaseEyeHeight", SDK_FIELD(APawn, BaseEyeHeight));
-    CheckField("Engine.CylinderComponent", "CollisionHeight", SDK_FIELD(UCylinderComponent, CollisionHeight));
-    CheckField("Engine.LocalPlayer", "NearClipPlane", SDK_FIELD(ULocalPlayer, NearClipPlane));  // game/Sights: the scope's pull
-    CheckField("Engine.SkeletalMeshComponent", "SkeletalMesh", SDK_FIELD(USkeletalMeshComponent, SkeletalMesh));
     // L3 menu pause: native override owns admission; this bit is observed, never forced.
-    CheckField("Engine.WorldInfo", "bPlayersOnly", SDK_BOOL(AWorldInfo, bPlayersOnly));
-    CheckField("Engine.WorldInfo", "GRI", SDK_FIELD(AWorldInfo, GRI));
     CheckField("SFXGame.SFXGRI", "bPauseForCommand", SDK_BOOL(ASFXGRI, bPauseForCommand));
     CheckField("Engine.SkeletalMeshComponent", "SpaceBases", SDK_FIELD(USkeletalMeshComponent, SpaceBases));
     CheckField("Engine.SkeletalMeshComponent", "LocalAtoms", SDK_FIELD(USkeletalMeshComponent, LocalAtoms));
-    CheckField("Engine.SkeletalMeshComponent", "ParentAnimComponent", SDK_FIELD(USkeletalMeshComponent, ParentAnimComponent));
-    CheckField("SFXGame.BioPawn", "m_oHairMesh", SDK_FIELD(ABioPawn, m_oHairMesh));  // game/Hair
     PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnRotation);  // game/Hair spawn
     PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", ActorTemplate);
     CheckFunction("Engine.SequenceOp.ForceActivateInput");  // game/Hair fire
-    PARAM(USequenceOp_execForceActivateInput_Parms, "Engine.SequenceOp.ForceActivateInput", InputIdx);
     CheckClass<ASFXStuntActor>("SFXGame.SFXStuntActor");  // game/Hair: ME3 conversation characters
     CheckField("SFXGame.SFXStuntActor", "BodyMesh", SDK_FIELD(ASFXStuntActor, BodyMesh));
     CheckField("SFXGame.SFXStuntActor", "HairMesh", SDK_FIELD(ASFXStuntActor, HairMesh));
     CheckField("SFXGame.SFXStuntActor", "HeadMesh", SDK_FIELD(ASFXStuntActor, HeadMesh));  // game/Hair: rigged bodies' followers
     CheckField("SFXGame.BioPawn", "HeadMesh", SDK_FIELD(ABioPawn, HeadMesh));
-    CheckField("Engine.Actor", "AllComponents", SDK_FIELD(AActor, AllComponents));  // game/Hair: a body's other followers
     // game/Hair: the clubs' skeletal mesh actors (core/ik/ClubBoost) and which club levels are loaded.
-    CheckClass<ASkeletalMeshActor>("Engine.SkeletalMeshActor");
-    CheckField("Engine.SkeletalMeshActor", "SkeletalMeshComponent", SDK_FIELD(ASkeletalMeshActor, SkeletalMeshComponent));
-    CheckField("Engine.WorldInfo", "StreamingLevels", SDK_FIELD(AWorldInfo, StreamingLevels));
-    CheckField("Engine.LevelStreaming", "PackageName", SDK_FIELD(ULevelStreaming, PackageName));
-    CheckField("Engine.LevelStreaming", "LoadedLevel", SDK_FIELD(ULevelStreaming, LoadedLevel));
-    PARAM(USkeletalMeshComponent_execSetParentAnimComponent_Parms, "Engine.SkeletalMeshComponent.SetParentAnimComponent", NewParentAnimComp);
     // game/HairLook: a hair's own material instance and its master material's parameters.
-    PARAM(UMeshComponent_execGetMaterial_Parms, "Engine.MeshComponent.GetMaterial", ElementIndex);
-    PARAM(UMeshComponent_execGetMaterial_Parms, "Engine.MeshComponent.GetMaterial", ReturnValue);
-    PARAM(UMeshComponent_execSetMaterial_Parms, "Engine.MeshComponent.SetMaterial", ElementIndex);
-    PARAM(UMeshComponent_execSetMaterial_Parms, "Engine.MeshComponent.SetMaterial", Material);
-    PARAM(UMeshComponent_execCreateAndSetMaterialInstanceConstant_Parms, "Engine.MeshComponent.CreateAndSetMaterialInstanceConstant", ElementIndex);
     PARAM(UMeshComponent_execCreateAndSetMaterialInstanceConstant_Parms, "Engine.MeshComponent.CreateAndSetMaterialInstanceConstant", ReturnValue);
-    PARAM(UMaterialInstanceConstant_execSetScalarParameterValue_Parms, "Engine.MaterialInstanceConstant.SetScalarParameterValue", ParameterName);
-    PARAM(UMaterialInstanceConstant_execSetScalarParameterValue_Parms, "Engine.MaterialInstanceConstant.SetScalarParameterValue", Value);
     PARAM(UMaterialInstanceConstant_execSetVectorParameterValue_Parms, "Engine.MaterialInstanceConstant.SetVectorParameterValue", ParameterName);
     PARAM(UMaterialInstanceConstant_execSetVectorParameterValue_Parms, "Engine.MaterialInstanceConstant.SetVectorParameterValue", Value);
     PARAM(UMaterialInterface_execGetScalarParameterValue_Parms, "Engine.MaterialInterface.GetScalarParameterValue", ParameterName);
     PARAM(UMaterialInterface_execGetScalarParameterValue_Parms, "Engine.MaterialInterface.GetScalarParameterValue", OutValue);
     PARAM(UMaterialInterface_execGetVectorParameterValue_Parms, "Engine.MaterialInterface.GetVectorParameterValue", ParameterName);
     PARAM(UMaterialInterface_execGetVectorParameterValue_Parms, "Engine.MaterialInterface.GetVectorParameterValue", OutValue);
-    CheckField("Engine.MaterialInstance", "Parent", SDK_FIELD(UMaterialInstance, Parent));
     CheckField("Engine.MaterialExpressionParameter", "ParameterName", SDK_FIELD(UMaterialExpressionParameter, ParameterName));
     CheckField("Engine.MaterialExpressionScalarParameter", "DefaultValue", SDK_FIELD(UMaterialExpressionScalarParameter, DefaultValue));
     CheckField("Engine.MaterialExpressionVectorParameter", "DefaultValue", SDK_FIELD(UMaterialExpressionVectorParameter, DefaultValue));
@@ -4237,16 +3689,13 @@ void CheckFields() {
     // game/AnimDriver: a cutscene's way of animating a stunt actor (its body's MatineeAnim node), for the hair and jiggle bench.
     CheckClass<USFXModule_Gestures>("SFXGame.SFXModule_Gestures");
     CheckField("SFXGame.SFXModule_Gestures", "m_bInMatinee", SDK_BOOL(USFXModule_Gestures, m_bInMatinee));
-    CheckField("Engine.WorldInfo", "TimeDilation", SDK_FIELD(AWorldInfo, TimeDilation));  // game/AnimDriver: the move's time
     CheckClass<UAnimSequence>("Engine.AnimSequence");
     CheckClass<UAnimSet>("Engine.AnimSet");
     CheckField("Engine.AnimSet", "Sequences", SDK_FIELD(UAnimSet, Sequences));
     CheckField("Engine.AnimSequence", "SequenceName", SDK_FIELD(UAnimSequence, SequenceName));
     CheckField("Engine.AnimSequence", "SequenceLength", SDK_FIELD(UAnimSequence, SequenceLength));
     CheckClass<UAnimNodeSequence>("Engine.AnimNodeSequence");
-    CheckField("Engine.AnimNode", "NodeName", SDK_FIELD(UAnimNode, NodeName));
     CheckField("Engine.AnimObject", "SkelComponent", SDK_FIELD(UAnimObject, SkelComponent));
-    CheckField("Engine.AnimNodeSequence", "CurrentTime", SDK_FIELD(UAnimNodeSequence, CurrentTime));
     CheckField("Engine.SkeletalMeshComponent", "AnimSets", SDK_FIELD(USkeletalMeshComponent, AnimSets));
     CheckField("Engine.SkeletalMeshComponent", "bAnimSetUpdated", SDK_BOOL(USkeletalMeshComponent, bAnimSetUpdated));
     CheckFunction("Engine.AnimNodeSequence.SetAnim");
@@ -4259,15 +3708,9 @@ void CheckFields() {
     CheckFunction("Engine.AnimNodeSequence.SetPosition");
     PARAM(UAnimNodeSequence_execSetPosition_Parms, "Engine.AnimNodeSequence.SetPosition", NewTime);
     PARAM(UAnimNodeSequence_execSetPosition_Parms, "Engine.AnimNodeSequence.SetPosition", bFireNotifies);
-    CheckField("Engine.PrimitiveComponent", "HiddenGame", SDK_BOOL(UPrimitiveComponent, HiddenGame));  // game/Hair
     CheckField("Engine.SkeletalMeshComponent", "Attachments", SDK_FIELD(USkeletalMeshComponent, Attachments));
     CheckField("Engine.SkeletalMeshComponent", "LocalToWorld", SDK_FIELD(USkeletalMeshComponent, LocalToWorld));
     CheckField("Engine.SkeletalMesh", "RefSkeleton", SDK_FIELD(USkeletalMesh, RefSkeleton));
-    CheckField("Engine.SkeletalMesh", "Sockets", SDK_FIELD(USkeletalMesh, Sockets));
-    CheckField("Engine.SkeletalMeshSocket", "SocketName", SDK_FIELD(USkeletalMeshSocket, SocketName));
-    CheckField("Engine.SkeletalMeshSocket", "BoneName", SDK_FIELD(USkeletalMeshSocket, BoneName));
-    CheckField("Engine.SkeletalMeshSocket", "RelativeLocation", SDK_FIELD(USkeletalMeshSocket, RelativeLocation));
-    CheckField("Engine.SkeletalMeshSocket", "RelativeRotation", SDK_FIELD(USkeletalMeshSocket, RelativeRotation));
 
     CheckField("SFXGame.SFXGameModeBase", "Bindings", SDK_FIELD(USFXGameModeBase, Bindings));
     CheckField("SFXGame.SFXGameModeBase", "LocalizedBindings", SDK_FIELD(USFXGameModeBase, LocalizedBindings));
@@ -4276,30 +3719,18 @@ void CheckFields() {
     CheckClass<UBioTierManager>("SFXGame.BioTierManager");
     CheckField("SFXGame.BioTierManager", "bReevaluateStreaming", SDK_BOOL(UBioTierManager, bReevaluateStreaming));
     CheckClass<ULevelStreaming>("Engine.LevelStreaming");
-    CheckField("Engine.WorldInfo", "StreamingLevels", SDK_FIELD(AWorldInfo, StreamingLevels));
-    CheckField("Engine.LevelStreaming", "PackageName", SDK_FIELD(ULevelStreaming, PackageName));
-    CheckField("Engine.LevelStreaming", "LoadedLevel", SDK_FIELD(ULevelStreaming, LoadedLevel));
-    CheckField("Engine.LevelStreaming", "bShouldBeLoaded", SDK_BOOL(ULevelStreaming, bShouldBeLoaded));
-    CheckField("Engine.LevelStreaming", "bShouldBeVisible", SDK_BOOL(ULevelStreaming, bShouldBeVisible));
-    CheckField("Engine.LevelStreaming", "bIsVisible", SDK_BOOL(ULevelStreaming, bIsVisible));
     CheckField("Engine.LevelStreaming", "bHasLoadRequestPending", SDK_BOOL(ULevelStreaming, bHasLoadRequestPending));
     CheckField("Engine.LevelStreaming", "bHasUnloadRequestPending", SDK_BOOL(ULevelStreaming, bHasUnloadRequestPending));
     CheckField("SFXGame.BioWorldInfo", "m_WorldStreamingStates", SDK_FIELD(ABioWorldInfo, m_WorldStreamingStates));
     CheckElement("SFXGame.BioWorldInfo", "m_WorldStreamingStates", static_cast<long long>(sizeof(FWorldStreamingState)));
     CheckPath("SFXGame.BioWorldInfo", {"m_WorldStreamingStates", "Name"}, SDK_AT(offsetof(FWorldStreamingState, Name), 8));
     CheckPath("SFXGame.BioWorldInfo", {"m_WorldStreamingStates", "Enabled"}, SDK_BOOL(FWorldStreamingState, Enabled));
-    CheckField("Engine.Actor", "Tag", SDK_FIELD(AActor, Tag));
-    CheckClass<AInterpActor>("Engine.InterpActor");
     CheckClass<ASFXPointOfInterest>("SFXGame.SFXPointOfInterest");
-    CheckClass<UStaticMeshComponent>("Engine.StaticMeshComponent");
-    CheckField("Engine.DynamicSMActor", "StaticMeshComponent", SDK_FIELD(ADynamicSMActor, StaticMeshComponent));
-    CheckField("Engine.StaticMeshComponent", "StaticMesh", SDK_FIELD(UStaticMeshComponent, StaticMesh));
     CheckField("Engine.PrimitiveComponent", "LocalToWorld", SDK_FIELD(UPrimitiveComponent, LocalToWorld));
     CheckPath("Engine.PrimitiveComponent", {"Bounds", "BoxExtent"},
         SDK_AT(offsetof(UPrimitiveComponent, Bounds) + offsetof(FBoxSphereBounds, BoxExtent), sizeof(FVector)));
     CheckPath("Engine.PrimitiveComponent", {"Bounds", "Origin"},  // `mevr convo zone` (research/119)
         SDK_AT(offsetof(UPrimitiveComponent, Bounds) + offsetof(FBoxSphereBounds, Origin), sizeof(FVector)));
-    CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_nCurrentState", SDK_FIELD(UBioCameraBehaviorGalaxy, m_nCurrentState));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_nActiveWorld", SDK_FIELD(UBioCameraBehaviorGalaxy, m_nActiveWorld));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCurrentSystem", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCurrentSystem));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_pCurrentPlanet", SDK_FIELD(UBioCameraBehaviorGalaxy, m_pCurrentPlanet));
@@ -4310,7 +3741,6 @@ void CheckFields() {
     CheckField("Engine.Actor", "LatentActions", SDK_FIELD(AActor, LatentActions));
     CheckField("SFXGame.BioSeqAct_OrbitalGame", "CurrentPlanet", SDK_FIELD(UBioSeqAct_OrbitalGame, CurrentPlanet));
     CheckField("SFXGame.BioSeqAct_OrbitalGame", "Planet", SDK_FIELD(UBioSeqAct_OrbitalGame, Planet));
-    CheckField("SFXGame.SFXGameModeBase", "bIsActive", SDK_BOOL(USFXGameModeBase, bIsActive));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_bCanDoSystemScan", SDK_BOOL(UBioCameraBehaviorGalaxy, m_bCanDoSystemScan));
     CheckField("SFXGame.BioCameraBehaviorGalaxy", "m_bPaused", SDK_BOOL(UBioCameraBehaviorGalaxy, m_bPaused));
     CheckField("SFXGame.SFXSystem", "m_bReapersChasePlayer", SDK_BOOL(USFXSystem, m_bReapersChasePlayer));
@@ -4321,43 +3751,18 @@ void CheckFields() {
     CheckField("SFXGame.SFXGameModeOrbital", "ImpactActive", SDK_BOOL(USFXGameModeOrbital, ImpactActive));
     CheckField("SFXGame.SFXGameModeOrbital", "bRescaling", SDK_BOOL(USFXGameModeOrbital, bRescaling));
     CheckField("SFXGame.SFXGameModeOrbital", "bExiting", SDK_BOOL(USFXGameModeOrbital, bExiting));
-    CheckField("Engine.Actor", "Physics", SDK_FIELD(AActor, Physics));
-    CheckField("Engine.Actor", "Velocity", SDK_FIELD(AActor, Velocity));
-    CheckField("Engine.Pawn", "bWantsToCrouch", SDK_BOOL(APawn, bWantsToCrouch));
-    CheckField("Engine.Pawn", "bIsCrouched", SDK_BOOL(APawn, bIsCrouched));
-    CheckField("Engine.Pawn", "GroundSpeed", SDK_FIELD(APawn, GroundSpeed));
-    CheckField("SFXGame.BioPawn", "CurrentCustomAction", SDK_FIELD(ABioPawn, CurrentCustomAction));
-    CheckField("SFXGame.BioPawn", "CoverType", SDK_FIELD(ABioPawn, CoverType));
-    CheckField("SFXGame.BioPawn", "StormSpeed", SDK_FIELD(ABioPawn, StormSpeed));
     CheckField("SFXGame.BioPawn", "bStorming", SDK_BOOL(ABioPawn, bStorming));
-    CheckField("SFXGame.BioPawn", "CombatGroundSpeed", SDK_FIELD(ABioPawn, CombatGroundSpeed));  // game/Sprint: the drawn run
-    CheckField("SFXGame.BioPlayerController", "bWantsToStorm", SDK_FIELD(ABioPlayerController, bWantsToStorm));  // StormOn's intent
-    CheckField("SFXGame.BioPlayerController", "m_oPlayerSelection", SDK_FIELD(ABioPlayerController, m_oPlayerSelection));
-    CheckField("SFXGame.BioPlayerSelection", "m_oCurrentSelectionTarget", SDK_FIELD(UBioPlayerSelection, m_oCurrentSelectionTarget));
-    CheckField("Engine.PlayerController", "PlayerCamera", SDK_FIELD(APlayerController, PlayerCamera));
     CheckField("Engine.Camera", "bLockedFOV", SDK_BOOL(ACamera, bLockedFOV));
     CheckField("Engine.Camera", "bConstrainAspectRatio", SDK_BOOL(ACamera, bConstrainAspectRatio));  // game/SequelConversationWorld: no letterbox in a held conversation
     // game/SequelConversationWorld's moments: a camera of the scene's own has the view, and Shepard's pawn hidden.
     CheckPath("Engine.Camera", {"ViewTarget", "Target"}, SDK_AT(offsetof(ACamera, ViewTarget) + offsetof(FTViewTarget, Target), 8));
-    CheckField("Engine.Actor", "bHidden", SDK_BOOL(AActor, bHidden));
     // ... and where the walk of Shepard's move track ends (the floor marker): its position curve's last key.
     CheckPath("Engine.InterpTrackMove", {"PosTrack", "Points"}, SDK_AT(offsetof(UInterpTrackMove, PosTrack) + offsetof(FInterpCurveVector, Points), 16));
     CheckPath("Engine.InterpTrackMove", {"PosTrack", "Points", "InVal"}, SDK_AT(offsetof(FInterpCurvePointVector, InVal), 4));
     CheckField("Engine.Camera", "LockedFOV", SDK_FIELD(ACamera, LockedFOV));
-    CheckField("Engine.Camera", "CameraCache", SDK_FIELD(ACamera, CameraCache));
-    CheckField("SFXGame.SFXCameraNativeBase", "CurrentCameraMode", SDK_FIELD(ASFXCameraNativeBase, CurrentCameraMode));
-    CheckField("SFXGame.SFXCameraMode_Interpolate", "To", SDK_FIELD(USFXCameraMode_Interpolate, To));
     // game/CameraProbe's trace (the parity ledger's G12 check, lane FP3): the camera mode's collision with the world.
-    CheckClass<ASFXCameraNativeBase>("SFXGame.SFXCameraNativeBase");
-    CheckClass<USFXCameraMode>("SFXGame.SFXCameraMode");
-    CheckClass<USFXCameraMode_Interpolate>("SFXGame.SFXCameraMode_Interpolate");
-    CheckField("SFXGame.SFXCameraMode", "bCollisionEnabled", SDK_BOOL(USFXCameraMode, bCollisionEnabled));
     CheckField("SFXGame.SFXCameraMode", "Input", SDK_FIELD(USFXCameraMode, Input));
     // game/CameraProbe's mode line on ME3 too (lane AU5: the eye on a draw, the constant eye's facts).
-    CheckField("SFXGame.SFXCameraMode", "m_pov", SDK_FIELD(USFXCameraMode, m_pov));
-    CheckField("SFXGame.SFXCameraMode", "Offset", SDK_FIELD(USFXCameraMode, Offset));
-    CheckField("SFXGame.SFXCameraMode", "HookOffset", SDK_FIELD(USFXCameraMode, HookOffset));
-    CheckField("SFXGame.SFXCameraMode", "HookName", SDK_FIELD(USFXCameraMode, HookName));
     CheckField("SFXGame.SFXCameraInput", "MaxCameraRotationSpeed", SDK_FIELD(USFXCameraInput, MaxCameraRotationSpeed));
     CheckField("SFXGame.SFXCameraInput", "CameraSensitivity", SDK_FIELD(USFXCameraInput, CameraSensitivity));
     CheckField("SFXGame.SFXCameraInput", "TimeToReachFullSpeed", SDK_FIELD(USFXCameraInput, TimeToReachFullSpeed));
@@ -4365,18 +3770,8 @@ void CheckFields() {
     CheckLe3Dialogue();
     CheckLe3Cooldowns();
     CheckLe3HeavyLoot();
-    CheckField("Engine.Engine", "GamePlayers", SDK_FIELD(UEngine, GamePlayers));
-    CheckField("Engine.Player", "Actor", SDK_FIELD(UPlayer, Actor));
-    CheckField("Engine.Controller", "Pawn", SDK_FIELD(AController, Pawn));
-    CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
-    CheckField("Engine.Actor", "Location", SDK_FIELD(AActor, location));
-    CheckField("Engine.Pawn", "Weapon", SDK_FIELD(APawn, Weapon));
-    CheckField("Engine.Weapon", "Mesh", SDK_FIELD(AWeapon, Mesh));
     CheckField("SFXGame.SFXWeapon", "MuzzleSocketName", SDK_FIELD(ASFXWeapon, MuzzleSocketName));
-    CheckField("SFXGame.SFXWeapon_NativeBase", "bIsZoomed", SDK_BOOL(ASFXWeapon_NativeBase, bIsZoomed));
     CheckField("SFXGame.BioPlayerController", "GameModeManager2", SDK_FIELD(ABioPlayerController, GameModeManager2));
-    CheckField("SFXGame.SFXGameModeManager", "CurrentMode", SDK_FIELD(USFXGameModeManager, CurrentMode));
-    CheckField("SFXGame.SFXGameModeManager", "GameModes", SDK_FIELD(USFXGameModeManager, GameModes));
     CheckField("SFXGame.SFXWeapon", "MagSize", SDK_FIELD(ASFXWeapon, MagSize));
     CheckField("SFXGame.SFXWeapon", "AmmoUsedCount", SDK_FIELD(ASFXWeapon, AmmoUsedCount));
     CheckField("SFXGame.SFXWeapon", "CurrentSpareAmmo", SDK_FIELD(ASFXWeapon, CurrentSpareAmmo));
@@ -4386,11 +3781,7 @@ void CheckFields() {
     CheckField("SFXGame.SFXWeapon", "bWeaponCanBeReloaded", SDK_BOOL(ASFXWeapon, bWeaponCanBeReloaded));
     CheckField("SFXGame.SFXWeapon", "bInfiniteAmmo", SDK_BOOL(ASFXWeapon, bInfiniteAmmo));
     CheckField("Engine.Inventory", "InvManager", SDK_FIELD(AInventory, InvManager));
-    CheckField("Engine.InventoryManager", "PendingWeapon", SDK_FIELD(AInventoryManager, PendingWeapon));
     CheckField("Engine.Actor", "Instigator", SDK_FIELD(AActor, Instigator));
-    CheckField("Engine.Pawn", "Controller", SDK_FIELD(APawn, Controller));
-    CheckField("Engine.Pawn", "InvManager", SDK_FIELD(APawn, InvManager));
-    CheckField("Engine.Pawn", "Health", SDK_FIELD(APawn, Health));
     CheckField("Engine.Pawn", "HealthMax", SDK_FIELD(APawn, HealthMax));
     CheckField("Engine.InventoryManager", "InventoryChain", SDK_FIELD(AInventoryManager, InventoryChain));
     CheckField("Engine.Inventory", "Inventory", SDK_FIELD(AInventory, Inventory));
@@ -4490,14 +3881,6 @@ void CheckFunctions() {
     // game/Sights and game/ScopeParts (research/le2-vrik.md "The sights on the sequels"): the sight line's trace, a scope's
     // aimed fire, the lens part hidden
     CheckFunction("Engine.Actor.Trace");
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", HitLocation);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", HitNormal);  // game/HandContact: the walls in the gun's way (research/73 section 5)
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceEnd);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceStart);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", bTraceActors);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", Extent);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", ReturnValue);
-    CheckField("Engine.Actor", "Owner", SDK_FIELD(AActor, Owner));  // game/HandContact: the player's own things, passed over
     CheckFunction("SFXGame.SFXWeapon.GetPlayerAimError");
     PARAM(ASFXWeapon_execGetPlayerAimError_Parms, "SFXGame.SFXWeapon.GetPlayerAimError", Accuracy);
     PARAM(ASFXWeapon_execGetPlayerAimError_Parms, "SFXGame.SFXWeapon.GetPlayerAimError", ReturnValue);
@@ -4521,8 +3904,6 @@ void CheckFunctions() {
     PARAM(AActor_execPlaySound_Parms, "Engine.Actor.PlaySound", InSoundCue);
     PARAM(AActor_execPlaySound_Parms, "Engine.Actor.PlaySound", SoundLocation);
     CheckField("SFXGame.BioPawn", "bHACKStopCustomActionInstantly", SDK_BOOL(ABioPawn, bHACKStopCustomActionInstantly));
-    CheckFunction("SFXGame.BioPlayerController.SwitchWeapon");  // game/Holsters' sequel draw (a holster grab, `mevr weapon <family>`)
-    PARAM(ABioPlayerController_eventSwitchWeapon_Parms, "SFXGame.BioPlayerController.SwitchWeapon", oWpn);
     CheckFunction("SFXGame.SFXPawn_PlayerParty.SwapDrawAnim");  // ... the drawn gun into the hand at once ([Holsters] swapAtGrab)
     CheckFunction("SFXGame.SFXGameModeDefault.TryHolster");     // ... resolved, never called on ME3 (it only leaves cover)
     CheckFunction("SFXGame.SFXInventoryManager.SetCurrentWeapon");  // ... ME3's holster: the put-down into no weapon (le3PutAway)
@@ -4532,7 +3913,6 @@ void CheckFunctions() {
     PARAM(ABioPawn_execIsReloading_Parms, "SFXGame.BioPawn.IsReloading", bCheckReloadRequest);
     PARAM(ABioPawn_execIsReloading_Parms, "SFXGame.BioPawn.IsReloading", ReturnValue);
     CheckFunction("SFXGame.BioPawn.IsUsingPower");
-    PARAM(ABioPawn_execIsUsingPower_Parms, "SFXGame.BioPawn.IsUsingPower", ReturnValue);
     CheckFunction("SFXGame.BioPawn.IsInAnimatedTransition");
     PARAM(ABioPawn_execIsInAnimatedTransition_Parms, "SFXGame.BioPawn.IsInAnimatedTransition", ReturnValue);
     CheckFunction("SFXGame.BioPawn.IsPerformingCustomAction");
@@ -4557,13 +3937,8 @@ void CheckFunctions() {
     PARMS(USFXGameModePowerWheel_execExitPowerWheel_Parms, "SFXGame.SFXGameModePowerWheel.ExitPowerWheel");
     PARAM(UObject_execGetStateName_Parms, "Core.Object.GetStateName", ReturnValue);
     CheckFunction("Engine.SkeletalMeshComponent.HideBone");
-    PARAM(USkeletalMeshComponent_execHideBone_Parms, "Engine.SkeletalMeshComponent.HideBone", BoneIndex);
-    PARAM(USkeletalMeshComponent_execHideBone_Parms, "Engine.SkeletalMeshComponent.HideBone", PhysBodyOption);
     CheckFunction("Engine.SkeletalMeshComponent.UnHideBone");
-    PARAM(USkeletalMeshComponent_execUnHideBone_Parms, "Engine.SkeletalMeshComponent.UnHideBone", BoneIndex);
     CheckFunction("Engine.SkeletalMeshComponent.IsBoneHidden");
-    PARAM(USkeletalMeshComponent_execIsBoneHidden_Parms, "Engine.SkeletalMeshComponent.IsBoneHidden", BoneIndex);
-    PARAM(USkeletalMeshComponent_execIsBoneHidden_Parms, "Engine.SkeletalMeshComponent.IsBoneHidden", ReturnValue);
     CheckFunction("Engine.SkeletalMeshComponent.GetBoneLocation");
     CheckFunction("SFXGame.BioWorldInfo.PauseGame");
     PARAM(ABioWorldInfo_execPauseGame_Parms, "SFXGame.BioWorldInfo.PauseGame", bPause);
@@ -4589,7 +3964,6 @@ void CheckFunctions() {
     CheckParmsSize("SFXGame.BioPlayerSelection.UpdateSelection", 0);
     CheckNativeTarget("SFXGame.BioPlayerSelection.FindCurrentSelectionTarget");
     CheckParmsSize("SFXGame.BioPlayerSelection.FindCurrentSelectionTarget", 0);
-    CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
     CheckFunction("Engine.Pawn.ShouldCrouch");
     CheckFunction("Engine.Pawn.IsDead");
     // game/Melee's enemy in reach (the trilogy's one path): ME3's BioPawn has no IsHostile of its own
@@ -4606,7 +3980,6 @@ void CheckFunctions() {
     CheckNativeTarget("SFXGame.SFXGUIMovie.GetUIString");
     CheckFunction("GFxUI.GFxValue.GetDisplayMatrix");
     CheckFunction("SFXGame.SFXPowerCustomActionBase.IsValidTarget");
-    CheckFunction("Engine.Actor.SetRotation");
     CheckFunction("Engine.PlayerController.IsMoveInputIgnored");
     CheckFunction("SFXGame.SFXWeapon.GetMagazineSize");
     CheckFunction("SFXGame.SFXWeapon.GetAmmoCountInMagazine");
@@ -4634,26 +4007,14 @@ void CheckFunctions() {
 
 void CheckParams() {
     // game/Hair (docs/trilogy-hair-plan.md): a rigged hairstyle put on its hair component
-    PARAM(USkeletalMeshComponent_execSetSkeletalMesh_Parms, "Engine.SkeletalMeshComponent.SetSkeletalMesh", NewMesh);
-    PARAM(USkeletalMeshComponent_execSetSkeletalMesh_Parms, "Engine.SkeletalMeshComponent.SetSkeletalMesh", bKeepSpaceBases);
     PARMS(USkeletalMeshComponent_execSetSkeletalMesh_Parms, "Engine.SkeletalMeshComponent.SetSkeletalMesh");
     // ...loaded if the level didn't bring it
-    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", ObjectName);
-    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", ObjectClass);
-    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", MayFail);
-    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", ReturnValue);
     PARMS(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject");
-    PARAM(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation", BoneName);
-    PARAM(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation", Space);
-    PARAM(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation", ReturnValue);
     PARMS(USkeletalMeshComponent_execGetBoneLocation_Parms, "Engine.SkeletalMeshComponent.GetBoneLocation");
-    PARAM(USkeletalMeshComponent_execMatchRefBone_Parms, "Engine.SkeletalMeshComponent.MatchRefBone", BoneName);
-    PARAM(USkeletalMeshComponent_execMatchRefBone_Parms, "Engine.SkeletalMeshComponent.MatchRefBone", ReturnValue);
     PARMS(USkeletalMeshComponent_execMatchRefBone_Parms, "Engine.SkeletalMeshComponent.MatchRefBone");
 
     PARAM(ABioPlayerController_execGetAdjustedAimFor_Parms, "SFXGame.BioPlayerController.GetAdjustedAimFor", W);
     PARAM(ABioPlayerController_execGetAdjustedAimFor_Parms, "SFXGame.BioPlayerController.GetAdjustedAimFor", StartFireLoc);
-    PARAM(ABioPlayerController_execGetAdjustedAimFor_Parms, "SFXGame.BioPlayerController.GetAdjustedAimFor", ReturnValue);
     PARMS(ABioPlayerController_execGetAdjustedAimFor_Parms, "SFXGame.BioPlayerController.GetAdjustedAimFor");
     PARAM(ASFXWeapon_execGetAdjustedAim_Parms, "SFXGame.SFXWeapon.GetAdjustedAim", StartFireLoc);
     PARAM(ASFXWeapon_execGetAdjustedAim_Parms, "SFXGame.SFXWeapon.GetAdjustedAim", ReturnValue);
@@ -4665,11 +4026,6 @@ void CheckParams() {
     PARMS(ASFXWeapon_execGetMuzzleLoc_Parms, "SFXGame.SFXWeapon.GetMuzzleLoc");
     PARAM(ASFXWeapon_execGetPhysicalFireStartLoc_Parms, "SFXGame.SFXWeapon.GetPhysicalFireStartLoc", ReturnValue);
     PARMS(ASFXWeapon_execGetPhysicalFireStartLoc_Parms, "SFXGame.SFXWeapon.GetPhysicalFireStartLoc");
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", InSocketName);
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", OutLocation);
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", OutRotation);
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", Space);
-    PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", ReturnValue);
     PARMS(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation");
 
     CheckParmsSize("SFXGame.SFXGameModeGalaxy.ScanSystem", 0);
@@ -4695,8 +4051,6 @@ void CheckParams() {
     PARAM(USFXPowerCustomActionBase_execIsValidTarget_Parms, "SFXGame.SFXPowerCustomActionBase.IsValidTarget", oTarget);
     PARAM(USFXPowerCustomActionBase_execIsValidTarget_Parms, "SFXGame.SFXPowerCustomActionBase.IsValidTarget", ReturnValue);
     PARMS(USFXPowerCustomActionBase_execIsValidTarget_Parms, "SFXGame.SFXPowerCustomActionBase.IsValidTarget");
-    PARAM(AActor_execSetRotation_Parms, "Engine.Actor.SetRotation", NewRotation);
-    PARAM(AActor_execSetRotation_Parms, "Engine.Actor.SetRotation", ReturnValue);
     PARMS(AActor_execSetRotation_Parms, "Engine.Actor.SetRotation");
     PARAM(APlayerController_eventIsMoveInputIgnored_Parms, "Engine.PlayerController.IsMoveInputIgnored", ReturnValue);
     PARMS(APlayerController_eventIsMoveInputIgnored_Parms, "Engine.PlayerController.IsMoveInputIgnored");
@@ -4721,8 +4075,6 @@ void CheckParams() {
     PARAM(ABioPlayerController_eventHenchmanOrderAttackTarget_Parms, "SFXGame.BioPlayerController.HenchmanOrderAttackTarget", oTargetActor);
     PARAM(ABioPlayerController_eventHenchmanOrderAttackTarget_Parms, "SFXGame.BioPlayerController.HenchmanOrderAttackTarget", eInputMethod);
     PARMS(ABioPlayerController_eventHenchmanOrderAttackTarget_Parms, "SFXGame.BioPlayerController.HenchmanOrderAttackTarget");
-    PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", nmPower);
-    PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", pPawn);
     PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", nQueue);
     PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", bShowIndicator);
     PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", pDesiredSelectionTarget);
@@ -4758,9 +4110,6 @@ void CheckParams() {
     PARMS(USFXEngine_execGetCurrentSaveDescriptor_Parms, "SFXGame.SFXEngine.GetCurrentSaveDescriptor");
     CheckSaveDescriptor("SFXGame.SFXEngine.QueueSaveGameCommand", "SaveDescriptor");
     CheckSaveDescriptor("SFXGame.SFXEngine.GetCurrentSaveDescriptor", "ReturnValue");
-    PARAM(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand", Command);
-    PARAM(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand", bWriteToLog);
-    PARAM(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand", ReturnValue);
     PARMS(APlayerController_execConsoleCommand_Parms, "Engine.PlayerController.ConsoleCommand");
 }
 
@@ -4782,11 +4131,6 @@ void CheckLeave() {
     CheckPath("Engine.SequenceOp", {"OutputLinks", "Links", "LinkedOp"}, SDK_AT(offsetof(FSeqOpOutputInputLink, LinkedOp), 8));
     CheckPath("Engine.SequenceOp", {"OutputLinks", "Links", "InputLinkIdx"}, SDK_AT(offsetof(FSeqOpOutputInputLink, InputLinkIdx), 4));
     CheckField("Engine.SeqAct_Gate", "bOpen", SDK_BOOL(USeqAct_Gate, bOpen));
-    CheckField("Engine.SequenceEvent", "bEnabled", SDK_BOOL(USequenceEvent, bEnabled));
-    CheckField("Engine.SequenceEvent", "TriggerCount", SDK_FIELD(USequenceEvent, TriggerCount));
-    CheckField("Engine.SequenceEvent", "MaxTriggerCount", SDK_FIELD(USequenceEvent, MaxTriggerCount));
-    CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
-    CheckField("Engine.WorldInfo", "GRI", SDK_FIELD(AWorldInfo, GRI));
     CheckFunction("Engine.WorldInfo.GetGameSequence");
     PARAM(AWorldInfo_execGetGameSequence_Parms, "Engine.WorldInfo.GetGameSequence", ReturnValue);
     CheckFunction("SFXGame.SFXGameModeBase.LeaveWorld");
@@ -5352,7 +4696,6 @@ void CheckTraversalSystem() {
 
 // game/HitReaction (lane HIT1, research/92-hit-flinch.md, every game): the hit flinch refused for the player in VR first person.
 void CheckHitReaction() {
-    CheckField("Engine.Pawn", "Health", SDK_FIELD(APawn, Health));
     CheckField("Engine.Pawn", "Controller", SDK_FIELD(APawn, Controller));
     CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
     CheckField("Engine.WorldInfo", "PawnList", SDK_FIELD(AWorldInfo, PawnList));
@@ -5516,13 +4859,9 @@ void CheckConversationWalk() {
     CheckClass<APawn>("Engine.Pawn");
     CheckClass<ATrigger>("Engine.Trigger");
     CheckClass<ATriggerVolume>("Engine.TriggerVolume");
-    CheckField("Engine.Actor", "CollisionComponent", SDK_FIELD(AActor, CollisionComponent));
     CheckField("Engine.Pawn", "CylinderComponent", SDK_FIELD(APawn, CylinderComponent));
     CheckField("Engine.CylinderComponent", "CollisionRadius", SDK_FIELD(UCylinderComponent, CollisionRadius));
     CheckField("Engine.CylinderComponent", "CollisionHeight", SDK_FIELD(UCylinderComponent, CollisionHeight));
-    PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", InComponent);
-    PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", PointLocation);
-    PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", PointExtent);
     PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", ReturnValue);
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     // game/SequelWalk.inc: walking legs in a held sequel conversation (gesture exit + ExploreLocomotion walk sequence).
@@ -5716,6 +5055,7 @@ bool Run(hook::Context& context) {
     CheckGlobals(init);
     CheckRvas(init);
     CheckTypes();
+    CheckCommonMetadata();
     CheckClasses();
     CheckFields();
     CheckPaths();

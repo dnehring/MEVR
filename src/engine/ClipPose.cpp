@@ -25,6 +25,7 @@ namespace {
 constexpr int kMaxBones = 512;
 
 std::atomic<ue3::Object const*> gWanted{nullptr};
+std::atomic<DWORD> gPublishThread{0};
 ue3::Object* gBody = nullptr;
 std::shared_ptr<ik::clip::Clip const> gClip;
 double gRate = 1.0;
@@ -168,6 +169,7 @@ double Smoothstep(double x) {
 } // namespace
 
 void Play(ue3::Object* body, std::shared_ptr<ik::clip::Clip const> clip, double rate, double startSeconds) {
+    gPublishThread.store(GetCurrentThreadId(), std::memory_order_release);
     // A new clip blends in over kBlendS from what the body showed: the clip playing before on the same body, else the game's
     // own animation. A clip that started at once snapped the whole pose in one frame, and the hair simulation took the head's
     // jump as a kick (the owner, 2026-11-19: the hair "re-triggers" when the animation restarts). A clip half faded out
@@ -250,7 +252,8 @@ bool Wants(ue3::Object const* component) {
 }
 
 void AfterPose(ue3::Object* component, float deltaTime) {
-    if (component != gBody || gClip == nullptr || gBroken.load()) {
+    if (GetCurrentThreadId() != gPublishThread.load(std::memory_order_acquire) ||
+        component != gBody || gClip == nullptr || gBroken.load()) {
         return;
     }
     ++gStats.calls;
@@ -319,15 +322,21 @@ void AfterPose(ue3::Object* component, float deltaTime) {
             ? ik::clip::SecondsAtPhase(*gFromClip, ik::clip::GaitPhase(*gClip, gSeconds)) : gFromSeconds + advance;
         from = ik::clip::At(*gFromClip, gFromSeconds);
     }
-    for (std::size_t k = 0; k < binding->mapped.size(); ++k) {
+    for (std::size_t k = 0; k < binding->mapped.size() && k < sample.locals.size(); ++k) {
         if (binding->stanced && !binding->played[k]) {
             continue;  // the game's (a stance's upper body)
         }
-        ik::Quat& bone = local[static_cast<std::size_t>(binding->mapped[k])].rotation;
+        int const mappedBone = binding->mapped[k];
+        if (mappedBone < 0 || mappedBone >= count) {
+            continue;
+        }
+        ik::Quat& bone = local[static_cast<std::size_t>(mappedBone)].rotation;
         if (weight < 1.0) {
             // From the clip before (the same bone by name), else the game's own pose of it.
             int const f = from && k < gFromIndex.size() ? gFromIndex[k] : -1;
-            ik::Quat const base = f >= 0 ? from->locals[static_cast<std::size_t>(f)] : bone;
+            ik::Quat const base = f >= 0 && static_cast<std::size_t>(f) < from->locals.size()
+                ? from->locals[static_cast<std::size_t>(f)]
+                : bone;
             bone = ik::Slerp(base, sample.locals[k], weight);
         } else {
             bone = sample.locals[k];
@@ -343,7 +352,9 @@ void AfterPose(ue3::Object* component, float deltaTime) {
     {
         std::size_t const r = static_cast<std::size_t>(binding->root);
         gStats.rootBefore = world[r].translation;
-        gStats.pelvisBefore = world[static_cast<std::size_t>(binding->mapped.front())].translation;
+        if (!binding->mapped.empty() && binding->mapped.front() >= 0 && binding->mapped.front() < count) {
+            gStats.pelvisBefore = world[static_cast<std::size_t>(binding->mapped.front())].translation;
+        }
         ik::Transform rootWorld = world[r];
         rootWorld.translation = {world[r].translation.x + sample.root.x, world[r].translation.y + sample.root.y, sample.root.z};
         int const p = binding->parents[r];

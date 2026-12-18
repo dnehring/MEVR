@@ -3,8 +3,10 @@
 
 #include "core/Hook.hpp"
 #include "core/Log.hpp"
+#include "core/WriteJournal.hpp"
 #include "engine/Addresses.hpp"
 #include "engine/GameAdapter.hpp"
+#include "engine/NativeHook.hpp"
 
 #include <Windows.h>
 
@@ -26,9 +28,7 @@ constexpr std::size_t kFrameLocals = adapter::kFrame.locals;
 
 using tExec = void(void* self, void* frame, void* result);
 
-tExec* gOrig = nullptr;  // written before the hook goes live (core/Hook)
-bool gInstalled = false;
-std::atomic<int> gInFlight{0};
+NativeHook<tExec> gHook;
 std::atomic<SetActiveProvider> gProvider{nullptr};
 std::atomic<void const*> gFunction{nullptr};
 std::atomic<unsigned> gCalls{0};
@@ -77,14 +77,9 @@ void StepOverCall(void* frame) {
         ++code;
         gNatives[kDebugInfo](object, frame, nullptr);
     }
+    write_journal::Wrote("ExitHooks.frameCode", f + kFrameCode, sizeof(void*));
 }
 #endif
-
-bool IsFunctionStart(void* address) {
-    DWORD64 imageBase = 0;
-    auto const* const entry = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(address), &imageBase, nullptr);
-    return entry != nullptr && imageBase + entry->BeginAddress == reinterpret_cast<DWORD64>(address);
-}
 
 // The frame's Node and Locals, guarded (a frame is the engine's: never trust it blindly).
 bool ReadFrame(void const* frame, void const** node, void const** locals) {
@@ -109,7 +104,7 @@ bool Ask(SetActiveProvider provider, void const* self, void const* parms) {
 
 // No C++ objects with destructors here: __finally keeps the in-flight count right whatever unwinds through the engine's call.
 void ExecSetActiveHook(void* self, void* frame, void* result) {
-    gInFlight.fetch_add(1, std::memory_order_acquire);
+    gHook.Enter();
     __try {
         gCalls.fetch_add(1, std::memory_order_relaxed);
         bool withhold = false;
@@ -144,26 +139,21 @@ void ExecSetActiveHook(void* self, void* frame, void* result) {
         if (withhold) {
             gWithheld.fetch_add(1, std::memory_order_relaxed);  // not run: ProcessEvent returns as after it
         } else {
-            gOrig(self, frame, result);
+            gHook.Orig()(self, frame, result);
         }
     } __finally {
-        gInFlight.fetch_sub(1, std::memory_order_release);
+        gHook.Leave();
     }
 }
 
 } // namespace
 
 bool Install(hook::Context& init) {
-    if (gInstalled) {
+    if (gHook.Installed()) {
         return true;
     }
     if (kRva == 0) {
         log::Warn("exit hooks: no address for this game: people leaving a conversation are not held");
-        return false;
-    }
-    void* const target = init.Resolve(kRva);
-    if (target == nullptr || !IsFunctionStart(target)) {
-        log::Error("exit hooks: {} is not a function start; not hooking {}", target, kHookName);
         return false;
     }
 #if defined(MEVR_GAME_LE3)
@@ -172,13 +162,11 @@ bool Install(hook::Context& init) {
         log::Warn("exit hooks: no GNatives: BioSeqAct_SetActive's calls can't be held (only ProcessEvent's)");
     }
 #endif
-    gInstalled = hook::Install(init, kHookName, reinterpret_cast<tExec*>(target), &ExecSetActiveHook, gOrig);
-    if (gInstalled) {
-        log::Info("hooked {}", kHookName);
-    } else {
-        log::Error("exit hooks: the {} hook failed", kHookName);
+    if (!gHook.Install(init, kHookName, kRva, &ExecSetActiveHook)) {
+        return false;
     }
-    return gInstalled;
+    log::Info("hooked {}", kHookName);
+    return true;
 }
 
 bool Uninstall(hook::Context& init, bool waitForCalls) {
@@ -186,26 +174,18 @@ bool Uninstall(hook::Context& init, bool waitForCalls) {
 #if defined(MEVR_GAME_LE3)
     gScriptProvider.store(nullptr, std::memory_order_relaxed);
 #endif
-    if (gInstalled) {
-        if (!hook::Uninstall(init, kHookName)) {
-            return false;  // still live, and still calling gOrig
-        }
-        gInstalled = false;
+    if (!gHook.Installed()) {
+        return true;
+    }
+    bool const drained = gHook.Uninstall(init, kHookName, waitForCalls);
+    if (!gHook.Installed()) {
         log::Info("unhooked {}", kHookName);
-    }
-    // A call already inside the detour finishes with the old code: this module must outlive it.
-    for (int i = 0; waitForCalls && i < 200 && gInFlight.load() > 0; ++i) {
-        Sleep(1);
-    }
-    bool const drained = gInFlight.load() == 0;
-    if (!drained && waitForCalls) {
-        log::Error("exit hooks: {} call(s) still in the hook 200 ms after unhooking", gInFlight.load());
     }
     return drained;
 }
 
 bool Installed() {
-    return gInstalled;
+    return gHook.Installed();
 }
 
 void SetProvider(SetActiveProvider provider, void const* function) {

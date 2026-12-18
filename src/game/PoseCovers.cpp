@@ -70,9 +70,9 @@ ue3::FieldRef gNodeName{"Engine.AnimNode", "NodeName", ue3::kEveryGame};  // the
 enum class Switch { Auto, On, Off };
 struct Part {
     Switch sw = Switch::Auto;
-    ue3::Object const* tree = nullptr;  // the tree the objects below were found in
+    ue3::Kept tree;  // the tree the objects below were found in
     ULONGLONG foundMs = 0;
-    std::vector<ue3::Object*> objects;  // controls (look-at) or locomotion nodes (steps)
+    std::vector<ue3::Kept> objects;  // controls (look-at) or locomotion nodes (steps)
     std::vector<std::array<std::int8_t, bp::kMaxCoverChildren>> to;  // steps: each node's moves
     bool published = false;
     bool loggedFound = false;
@@ -90,8 +90,8 @@ std::string NameOf(ue3::Object const* object) {
     return r.NameText(r.ClassOf(object));
 }
 
-std::vector<ue3::Object*> FindLookAts(ue3::Object* tree) {
-    std::vector<ue3::Object*> out;
+std::vector<ue3::Kept> FindLookAts(ue3::Object* tree) {
+    std::vector<ue3::Kept> out;
     auto const lists = gLists.ElementsOf(tree);
     if (!lists) return out;
     for (std::int32_t i = 0; i < lists->count; ++i) {
@@ -99,9 +99,10 @@ std::vector<ue3::Object*> FindLookAts(ue3::Object* tree) {
         for (ue3::Object* control = gControlHead.Read<ue3::Object*>(lists->At(i)).value_or(nullptr);
              control != nullptr && depth < kMaxControlsPerList;
              control = gNextControl.Read<ue3::Object*>(control).value_or(nullptr), ++depth) {
+            if (!ue3::runtime::IsAlive(control)) continue;
             if (ue3::IsA(control, gLookAtClass) && out.size() < static_cast<std::size_t>(bp::kMaxCoverControls) &&
-                std::find(out.begin(), out.end(), control) == out.end()) {
-                out.push_back(control);
+                std::none_of(out.begin(), out.end(), [&](ue3::Kept const& k) { return k.Raw() == control; })) {
+                out.emplace_back(control);
             }
         }
     }
@@ -125,7 +126,7 @@ void FindBlends(ue3::Object* tree, Part& part, ue3::ClassRef& cls, Rule const& r
         stack.pop_back();
         if (node == nullptr || std::find(visited.begin(), visited.end(), node) != visited.end()) continue;
         visited.push_back(node);
-        if (!ue3::IsA(node, gBlendBase)) continue;
+        if (!ue3::runtime::IsAlive(node) || !ue3::IsA(node, gBlendBase)) continue;
         std::optional<ue3::Elements> const children = gChildren.ElementsOf(node, kMaxChildren);
         if (!children) continue;
         if (ue3::IsA(node, cls) && part.objects.size() < static_cast<std::size_t>(bp::kMaxCoverBlends) &&
@@ -138,7 +139,7 @@ void FindBlends(ue3::Object* tree, Part& part, ue3::ClassRef& cls, Rule const& r
             to.fill(-1);
             rule(names, to);
             if (std::any_of(to.begin(), to.end(), [](std::int8_t t) { return t >= 0; })) {
-                part.objects.push_back(node);
+                part.objects.emplace_back(node);
                 part.to.push_back(to);
             }
         }
@@ -260,7 +261,7 @@ void Release(Part& part, bp::CoverOwner owner, char const* what, char const* why
         log::Info("pose covers: {} as the game composes it again ({})", what, why);
     }
     part.published = false;
-    part.tree = nullptr;
+    part.tree = ue3::Kept();
     part.objects.clear();
     part.to.clear();
 }
@@ -273,8 +274,8 @@ void Step(Part& part, bp::CoverOwner owner, bool wanted, ue3::Object* mesh, ue3:
         return;
     }
     ULONGLONG const now = GetTickCount64();
-    if (tree != part.tree || now - part.foundMs > kRefindMs) {
-        part.tree = tree;
+    if (tree != part.tree.Live() || now - part.foundMs > kRefindMs) {
+        part.tree = ue3::Kept(tree);
         part.foundMs = now;
         if (owner == bp::CoverOwner::LookAt) {
             part.objects = FindLookAts(tree);
@@ -288,7 +289,9 @@ void Step(Part& part, bp::CoverOwner owner, bool wanted, ue3::Object* mesh, ue3:
         if (part.objects.size() != part.loggedCount) {
             part.loggedCount = part.objects.size();
             std::string names;
-            for (ue3::Object* o : part.objects) {
+            for (ue3::Kept const& k : part.objects) {
+                ue3::Object* const o = k.Live();
+                if (o == nullptr) continue;
                 names += std::format("{}{} '{}'", names.empty() ? "" : ", ", NameOf(o),
                     owner == bp::CoverOwner::LookAt ? ue3::runtime::NameText(gControlName.Read<ue3::Name>(o).value_or(ue3::Name{}))
                                                     : ue3::runtime::NameText(gNodeName.Read<ue3::Name>(o).value_or(ue3::Name{})));
@@ -305,7 +308,11 @@ void Step(Part& part, bp::CoverOwner owner, bool wanted, ue3::Object* mesh, ue3:
     c.mesh = mesh;
     c.tree = tree;
     for (std::size_t i = 0; i < part.objects.size(); ++i) {
-        ue3::Object* const o = part.objects[i];
+        ue3::Object* const o = part.objects[i].Live();
+        if (o == nullptr) {
+            part.foundMs = 0;  // re-scan next tick
+            continue;
+        }
         if (owner == bp::CoverOwner::LookAt) {
             c.controls[static_cast<std::size_t>(c.controlCount++)] = o;
             continue;
@@ -355,7 +362,7 @@ void Tick(bool firstPerson, bool stepsWanted, bool convoWalk) {
 #endif
     ue3::Object* const mesh = pawn != nullptr && ue3::runtime::IsAlive(pawn) ? player::Mesh(pawn) : nullptr;
     ue3::Object* tree = mesh != nullptr ? gAnimations.Read<ue3::Object*>(mesh).value_or(nullptr) : nullptr;
-    if (tree != nullptr && !ue3::IsA(tree, gAnimTree)) tree = nullptr;
+    if (tree != nullptr && (!ue3::runtime::IsAlive(tree) || !ue3::IsA(tree, gAnimTree))) tree = nullptr;
     Step(gLook, bp::CoverOwner::LookAt, firstPerson || gLook.sw == Switch::On, mesh, tree, "the player's look-at chain");
     bool const wantConvoWalk = convoWalk && !stepsWanted;
     if (wantConvoWalk != gStepsConvoWalk) {

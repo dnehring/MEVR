@@ -43,14 +43,24 @@ constexpr std::size_t kMeshBonePositionOffset = 0x20;     // FMeshBone::BonePos.
 constexpr unsigned kExNativeParm = 0x29;            // EExprToken
 constexpr unsigned kExLocalOutVariable = 0x48;
 
-// Resolved once on the game thread (TryStartup), then only read: the UpdateSkelPose hook reads the
-// pose through these from whatever thread it runs on, so nothing here resolves lazily.
+// Resolved once on the game thread (TryStartup), guarded by gFieldsLock so Shutdown() cannot clear
+// gFields while a pose-hook thread holds a copy.
+SRWLOCK gFieldsLock = SRWLOCK_INIT;
 Fields gFields;
 std::atomic<bool> gFieldsReady{false};
 bool gToldMissing = false;
 
-Fields const* Ready() {
-    return gFieldsReady.load(std::memory_order_acquire) ? &gFields : nullptr;
+std::optional<Fields> Ready() {
+    if (!gFieldsReady.load(std::memory_order_acquire)) {
+        return std::nullopt;
+    }
+    AcquireSRWLockShared(&gFieldsLock);
+    std::optional<Fields> out;
+    if (gFieldsReady.load(std::memory_order_relaxed)) {
+        out = gFields;
+    }
+    ReleaseSRWLockShared(&gFieldsLock);
+    return out;
 }
 
 template <class T>
@@ -118,19 +128,22 @@ void ResolveFields() {
         gToldMissing = true;
         log::Warn("skeleton: {} not found through our reflection layer: what reads them stays off", missing);
     }
+    AcquireSRWLockExclusive(&gFieldsLock);
     gFields = f;
     gFieldsReady.store(true, std::memory_order_release);
+    ReleaseSRWLockExclusive(&gFieldsLock);
 }
 
 // The asset's RefSkeleton as raw bytes and a bone count.
 struct RawBones {
+    ue3::Object const* asset = nullptr;
     std::byte const* data = nullptr;
     int count = 0;
 };
 
 RawBones Bones(ue3::Object const* mesh) {
-    Fields const* const f = Ready();
-    if (!kSupported || f == nullptr || mesh == nullptr || f->skeletalMesh < 0 || f->refSkeleton < 0) {
+    std::optional<Fields> const f = Ready();
+    if (!kSupported || !f || mesh == nullptr || f->skeletalMesh < 0 || f->refSkeleton < 0) {
         return {};
     }
     auto const* const asset = Read<ue3::Object const*>(mesh, f->skeletalMesh);
@@ -141,7 +154,7 @@ RawBones Bones(ue3::Object const* mesh) {
     if (array.data == nullptr || array.count <= 0 || array.count > 4096) {
         return {};
     }
-    return {array.data, array.count};
+    return {asset, array.data, array.count};
 }
 
 std::uint64_t NameAt(RawBones const& bones, int index) {
@@ -183,17 +196,20 @@ bool TryStartup() {
 }
 
 void Shutdown() {
+    AcquireSRWLockExclusive(&gFieldsLock);
     gFieldsReady.store(false, std::memory_order_release);
     gFields = {};
+    ReleaseSRWLockExclusive(&gFieldsLock);
     gToldMissing = false;
-    gGetBoneNames.Reset();
-    gGetBoneLocation.Reset();
-    gMatchRefBone.Reset();
 }
 
 Fields ResolvedFields() {
-    Fields const* const f = Ready();
-    return f != nullptr ? *f : Fields{};
+    return Ready().value_or(Fields{});
+}
+
+RefBonesView ReadRefBonesView(ue3::Object const* mesh) {
+    RawBones const bones = Bones(mesh);
+    return {bones.asset, bones.data, bones.count};
 }
 
 ik::Transform ToTransform(BoneAtom const& atom) {
@@ -250,8 +266,8 @@ std::uint64_t RefBoneKey(ue3::Object const* mesh, int index) {
 }
 
 std::span<BoneAtom> SpaceBases(ue3::Object* mesh) {
-    Fields const* const f = Ready();
-    if (!kSupported || f == nullptr || mesh == nullptr || f->spaceBases < 0) {
+    std::optional<Fields> const f = Ready();
+    if (!kSupported || !f || mesh == nullptr || f->spaceBases < 0) {
         return {};
     }
     // Declared TArray<Matrix>: really FBoneAtom (see the header).
@@ -264,8 +280,8 @@ std::span<BoneAtom> SpaceBases(ue3::Object* mesh) {
 
 ik::Affine LocalToWorld(ue3::Object const* mesh) {
     ik::Affine affine;
-    Fields const* const f = Ready();
-    if (!kSupported || f == nullptr || mesh == nullptr || f->localToWorld < 0) {
+    std::optional<Fields> const f = Ready();
+    if (!kSupported || !f || mesh == nullptr || f->localToWorld < 0) {
         return affine;
     }
     // FMatrix: four FPlanes (X, Y, Z, W), row by row.
@@ -280,8 +296,8 @@ ik::Affine LocalToWorld(ue3::Object const* mesh) {
 }
 
 ue3::Object* PoseParent(ue3::Object const* mesh) {
-    Fields const* const f = Ready();
-    if (!kSupported || f == nullptr || mesh == nullptr || f->parentAnimComponent < 0) {
+    std::optional<Fields> const f = Ready();
+    if (!kSupported || !f || mesh == nullptr || f->parentAnimComponent < 0) {
         return nullptr;
     }
     return Read<ue3::Object*>(mesh, f->parentAnimComponent);
@@ -304,8 +320,8 @@ ik::Quat FromRotator(int pitch, int yaw, int roll) {
 }
 
 std::optional<Socket> FindSocket(ue3::Object const* mesh, std::uint64_t socketName) {
-    Fields const* const f = Ready();
-    if (!kSupported || f == nullptr || socketName == 0 || f->socketBone < 0 || f->socketLocation < 0 || f->socketRotation < 0) {
+    std::optional<Fields> const f = Ready();
+    if (!kSupported || !f || socketName == 0 || f->socketBone < 0 || f->socketLocation < 0 || f->socketRotation < 0) {
         return std::nullopt;
     }
     ue3::TArray<ue3::Object*> const sockets = SocketsOf(*f, mesh);
@@ -329,8 +345,8 @@ std::optional<Socket> FindSocket(ue3::Object const* mesh, std::uint64_t socketNa
 
 std::vector<NamedSocket> Sockets(ue3::Object const* mesh) {
     std::vector<NamedSocket> out;
-    Fields const* const f = Ready();
-    if (!kSupported || f == nullptr) {
+    std::optional<Fields> const f = Ready();
+    if (!kSupported || !f) {
         return out;
     }
     for (ue3::Object const* socket : SocketsOf(*f, mesh)) {
@@ -346,8 +362,8 @@ std::vector<NamedSocket> Sockets(ue3::Object const* mesh) {
 }
 
 std::optional<Attachment> FindAttachment(ue3::Object const* mesh, ue3::Object const* component) {
-    Fields const* const f = Ready();
-    if (!kSupported || f == nullptr || mesh == nullptr || component == nullptr || f->attachments < 0 || f->attachmentSize <= 0
+    std::optional<Fields> const f = Ready();
+    if (!kSupported || !f || mesh == nullptr || component == nullptr || f->attachments < 0 || f->attachmentSize <= 0
         || f->attachmentComponent < 0 || f->attachmentBone < 0 || f->attachmentLocation < 0 || f->attachmentRotation < 0
         || f->attachmentScale < 0) {
         return std::nullopt;
@@ -384,8 +400,8 @@ std::optional<Attachment> FindAttachment(ue3::Object const* mesh, ue3::Object co
 
 std::vector<Attached> Attachments(ue3::Object const* mesh, int max) {
     std::vector<Attached> out;
-    Fields const* const f = Ready();
-    if (!kSupported || f == nullptr || mesh == nullptr || f->attachments < 0 || f->attachmentSize <= 0 || f->attachmentComponent < 0) {
+    std::optional<Fields> const f = Ready();
+    if (!kSupported || !f || mesh == nullptr || f->attachments < 0 || f->attachmentSize <= 0 || f->attachmentComponent < 0) {
         return out;
     }
     auto const attachments = Read<ue3::TArray<std::uint8_t>>(mesh, f->attachments);

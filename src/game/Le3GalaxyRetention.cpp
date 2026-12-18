@@ -9,6 +9,7 @@
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
 #include "engine/Addresses.hpp"
+#include "engine/NativeHook.hpp"
 #include <Windows.h>
 #include <atomic>
 
@@ -17,9 +18,7 @@ namespace {
 using namespace le3_galaxy;
 constexpr char kHook[] = "UBioTierManager::ReevaluateStreaming";
 using Reevaluate = void(ue3::Object*, int);
-Reevaluate* original = nullptr;
-bool installed = false;
-std::atomic<unsigned> inFlight{0};
+engine::NativeHook<Reevaluate> gHook;
 ue3::ClassRef managerClass{"SFXGame.BioTierManager", ue3::kEveryGame};
 ue3::ClassRef streamingClass{"Engine.LevelStreaming", ue3::kEveryGame};
 ue3::FieldRef reevaluate{"SFXGame.BioTierManager", "bReevaluateStreaming", ue3::kEveryGame};
@@ -142,21 +141,17 @@ void GuardAfter(bool rebuilt) {
     }
 }
 void Detour(ue3::Object* tierManager, int force) {
-    inFlight.fetch_add(1, std::memory_order_acquire);
+    gHook.Enter();
     __try {
         int const rebuilt = WillRebuild(tierManager, force);
-        original(tierManager, force);
+        gHook.Orig()(tierManager, force);
         if (rebuilt >= 0) GuardAfter(rebuilt != 0);
-    } __finally { inFlight.fetch_sub(1, std::memory_order_release); }
+    } __finally { gHook.Leave(); }
 }
 }
 void Startup(hook::Context& hooks) {
-    if (installed || !managerClass.Get() || !reevaluate.Get()) return;
-    auto* const at = hooks.ResolveTyped<Reevaluate>(engine::addresses::le3::kReevaluateStreaming);
-    DWORD64 imageBase = 0;
-    auto const* const entry = at ? RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(at), &imageBase, nullptr) : nullptr;
-    if (!entry || imageBase + entry->BeginAddress != reinterpret_cast<DWORD64>(at)) return;
-    installed = hook::Install(hooks, kHook, at, &Detour, original);
+    if (gHook.Installed() || !managerClass.Get() || !reevaluate.Get()) return;
+    (void)gHook.Install(hooks, kHook, engine::addresses::le3::kReevaluateStreaming, &Detour);
 }
 bool Armed() { return lease.deadline != 0 && GetTickCount64() < lease.deadline && SameLevel(); }
 bool CicArtVisible(ue3::Object* pc) {
@@ -171,7 +166,7 @@ std::string Arm(ue3::Object* pc, bool production) {
         if (lease.mapSeen || GetTickCount64() < lease.deadline || lease.owned) return "already armed";
         lease = {};
     }
-    if (!installed || player::GameMode(pc) != 0) return "requires the installed hook, on foot";
+    if (!gHook.Installed() || player::GameMode(pc) != 0) return "requires the installed hook, on foot";
     auto* const world = Object(pc, "Engine.Actor", "WorldInfo");
     auto* const level = CicLevel(world);
     if (!level || !Object(level, "Engine.LevelStreaming", "LoadedLevel") ||
@@ -190,7 +185,7 @@ std::string ArmInMap(ue3::Object* pc) {
         Release("re-armed for a map open after a load");
     }
     auto const mode = player::GameMode(pc);
-    if (!installed || !mode || !engine::adapter::IsMapMode(*mode)) return "requires the installed hook, in the map's mode";
+    if (!gHook.Installed() || !mode || !engine::adapter::IsMapMode(*mode)) return "requires the installed hook, in the map's mode";
     auto* const world = Object(pc, "Engine.Actor", "WorldInfo");
     auto* const level = CicLevel(world);
     if (!level || !Object(level, "Engine.LevelStreaming", "LoadedLevel") || ReadBool(level, "Engine.LevelStreaming", "bIsVisible") != true)
@@ -233,22 +228,19 @@ bool Kept() {
 }
 bool Shutdown(hook::Context& hooks, bool exiting) {
     if (!exiting) Release("shutdown"); else lease = {};
-    if (installed && !hook::Uninstall(hooks, kHook)) return false;
-    installed = false;
-    for (int i = 0; !exiting && inFlight.load() && i < 200; ++i) Sleep(1);
-    return inFlight.load() == 0;
+    return gHook.Uninstall(hooks, kHook, !exiting);
 }
 std::string Command(ue3::Object* pc, std::string const& action) {
     if (action == "off") Release("command-off");
     else if (action == "on") {
         if (lease.deadline) return "galaxy retention: already armed; use off first";
         auto const probe = ObserveProjector(pc);
-        if (!installed || !probe.Bool("available") || !probe.Bool("trackingAvailable") || player::GameMode(pc) != 0)
+        if (!gHook.Installed() || !probe.Bool("available") || !probe.Bool("trackingAvailable") || player::GameMode(pc) != 0)
             return "galaxy retention: requires installed hook and a measured on-foot CIC projector";
         if (auto const refused = Arm(pc, false); !refused.empty()) return "galaxy retention: " + refused;
     } else if (!action.empty() && action != "state") return "usage: mevr galaxy retain on|off|state";
     auto out = json::Value::Object();
-    out["installed"] = installed; out["armed"] = lease.deadline != 0;
+    out["installed"] = gHook.Installed(); out["armed"] = lease.deadline != 0;
     out["mapSeen"] = lease.mapSeen; out["ownsRequests"] = lease.owned;
     out["holds"] = static_cast<int>(holds); out["rebuilds"] = static_cast<int>(rebuilds);
     out["reason"] = last; out["presentationVerified"] = false;

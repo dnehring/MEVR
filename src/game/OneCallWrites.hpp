@@ -32,6 +32,12 @@ struct Writes {
     }
     bool AddFloat(float* at, float value) { return Add(at, std::bit_cast<std::uint32_t>(value)); }
     bool AddInt(std::int32_t* at, std::int32_t value) { return Add(at, static_cast<std::uint32_t>(value)); }
+    bool AddFlag(void* object, std::int32_t offset, std::uint32_t mask, bool value) {
+        if (object == nullptr || offset < 0 || mask == 0) {
+            return false;
+        }
+        return Add(static_cast<std::uint8_t*>(object) + offset, value ? mask : 0u, mask);
+    }
 };
 
 using Thunk = void (*)(void* context);
@@ -40,21 +46,23 @@ using Thunk = void (*)(void* context);
 // what they were afterwards (never expected: the __finally runs whatever the call does).
 inline int Call(Writes& writes, Thunk call, void* context) {
     int const n = writes.count;
+    int applied = 0;
     __try {
         for (int i = 0; i < n; ++i) {
             Write& w = writes.list[static_cast<std::size_t>(i)];
             w.was = *w.word;
             *w.word = (*w.word & ~w.mask) | (w.value & w.mask);
+            applied = i + 1;
         }
         call(context);
     } __finally {
-        for (int i = n - 1; i >= 0; --i) {
+        for (int i = applied - 1; i >= 0; --i) {
             Write const& w = writes.list[static_cast<std::size_t>(i)];
             *w.word = (*w.word & ~w.mask) | (w.was & w.mask);
         }
     }
     int wrong = 0;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < applied; ++i) {
         Write const& w = writes.list[static_cast<std::size_t>(i)];
         wrong += ((*w.word ^ w.was) & w.mask) != 0 ? 1 : 0;
     }

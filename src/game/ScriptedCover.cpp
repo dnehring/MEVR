@@ -131,7 +131,7 @@ void RefreshSettings() {
 // ---- State ---------------------------------------------------------------------------------------------------------------
 bool gStarted = false;
 bool gReady = false;               // every name found
-ue3::Object* gPlayerPawn = nullptr; // this tick's player pawn while it can be answered
+ue3::Kept gPlayerPawn;             // this tick's player pawn while it can be answered
 std::string gWhyNot = "not started";
 void const* gWorld = nullptr;
 std::unordered_map<ue3::Function const*, bool> gKismetCallers;  // a caller function: a Kismet op's Activated?
@@ -141,7 +141,7 @@ struct Counts {
 } gCounts, gTotals;
 #if !defined(MEVR_GAME_LE1)
 bool gEntryReady = false;             // the cover entry's names found and its question answered
-ue3::Object* gEntryPawn = nullptr;    // the player's pawn (names ready, the hook in): its cover entries judged
+ue3::Kept gEntryPawn;                 // the player's pawn (names ready, the hook in): its cover entries judged
 unsigned gEntriesRefused = 0, gEntriesRefusedTotal = 0;  // this period's, and before it
 #endif
 
@@ -352,7 +352,7 @@ bool IsKismetActivated(ue3::Function const* caller) {
 // BioPawn.IsInCover inside a Kismet op's Activated (ME2's SFXSeqAct_IsInCover, ME3's SFXSeqCond_IsInCover): true for the
 // player when the body has taken cover at a slot near them. The game's own true is left alone (never in VR on foot).
 bool OnIsInCover(ue3::Object* context, ue3::Function* /*function*/, ue3::Function* caller, std::uint8_t* /*locals*/, void* result) {
-    if (result == nullptr || context == nullptr || context != gPlayerPawn || !IsKismetActivated(caller)) {
+    if (result == nullptr || context == nullptr || context != gPlayerPawn.Live() || !IsKismetActivated(caller)) {
         return false;
     }
     ++gCounts.scriptAsked;
@@ -383,7 +383,7 @@ bool OnIsInCover(ue3::Object* context, ue3::Function* /*function*/, ue3::Functio
 // SFXSeqAct_ForcePlayerIntoCover then goes on as the game's code has it: Shepard where it put him, its own outputs set.
 // Whether the player's cover entry would be refused now (the status and the test verb).
 bool EntryRefusing() {
-    return gEntryPawn != nullptr && sc::DecideEntry({posture::NoCoverWanted(), vr::controllers::Latest().active, true, true}) == sc::Entry::Refused;
+    return gEntryPawn.Live() != nullptr && sc::DecideEntry({posture::NoCoverWanted(), vr::controllers::Latest().active, true, true}) == sc::Entry::Refused;
 }
 
 bool OnCoverEntryGate(ue3::Object* context, ue3::Function* /*function*/, ue3::Function* caller, std::uint8_t* locals, void* result) {
@@ -393,7 +393,7 @@ bool OnCoverEntryGate(ue3::Object* context, ue3::Function* /*function*/, ue3::Fu
     sc::EntryAsk ask;
     ask.noCover = posture::NoCoverWanted();
     ask.vr = vr::controllers::Latest().active;
-    ask.player = context == gEntryPawn;
+    ask.player = context == gEntryPawn.Live();
     ask.inEntry = true;
     if (sc::DecideEntry(ask) != sc::Entry::Refused) {
         return false;
@@ -491,11 +491,12 @@ bool WantsHook() {
 
 void AfterNativeCheck(void* actionAddress) {
     auto* const action = static_cast<ue3::Object*>(actionAddress);
-    if (gPlayerPawn == nullptr || !gReady || !ue3::runtime::IsAlive(action)) {
+    ue3::Object* const playerPawn = gPlayerPawn.Live();
+    if (playerPawn == nullptr || !gReady || !ue3::runtime::IsAlive(action)) {
         return;
     }
     ue3::Object* const pawn = PawnOf(gCheckPawn.Read<ue3::Object*>(action).value_or(nullptr));
-    if (pawn != gPlayerPawn) {
+    if (pawn != playerPawn) {
         return;  // another pawn's question: the game's answer
     }
     std::optional<ue3::Elements> const outputs = gOutputLinks.ElementsOf(action, 16);
@@ -560,23 +561,23 @@ void Tick() {
     if (gReady && gOn) {
         NoteStep();
     }
-    gEntryPawn = gEntryReady && engine::call_function::Installed() ? pawn : nullptr;
+    gEntryPawn = gEntryReady && engine::call_function::Installed() && pawn != nullptr ? ue3::Kept(pawn) : ue3::Kept();
     if (!gReady) {
-        gPlayerPawn = nullptr;
+        gPlayerPawn = ue3::Kept();
     } else if (!gOn) {
-        gPlayerPawn = nullptr;
+        gPlayerPawn = ue3::Kept();
         gWhyNot = "off ([Cover] scripted = 0)";
     } else if (!engine::call_function::Installed()) {
-        gPlayerPawn = nullptr;
+        gPlayerPawn = ue3::Kept();
         gWhyNot = "the CallFunction hook isn't in yet";
     } else if (pawn == nullptr) {
-        gPlayerPawn = nullptr;
+        gPlayerPawn = ue3::Kept();
         gWhyNot = "no player pawn";
     } else if (!posture::RefusingCover()) {
-        gPlayerPawn = nullptr;
+        gPlayerPawn = ue3::Kept();
         gWhyNot = "the game's own cover applies (not VR on foot, or [Hands] noCover = 0)";
     } else {
-        gPlayerPawn = pawn;
+        gPlayerPawn = ue3::Kept(pawn);
         gWhyNot = "active";
     }
 #endif
@@ -586,13 +587,13 @@ std::string StatusJson() {
 #if !defined(MEVR_GAME_LE1)
     return std::format("{{\"active\": {}, \"why\": \"{}\", \"reachM\": {:.2f}, \"scriptAsked\": {}, \"scriptYes\": {}, \"nativeAsked\": {}, "
                        "\"nativeYes\": {}, \"entryRefusing\": {}, \"entriesRefused\": {}}}",
-        gPlayerPawn != nullptr ? "true" : "false", gWhyNot, gSettings.reachM, gTotals.scriptAsked + gCounts.scriptAsked,
+        gPlayerPawn.Live() != nullptr ? "true" : "false", gWhyNot, gSettings.reachM, gTotals.scriptAsked + gCounts.scriptAsked,
         gTotals.scriptYes + gCounts.scriptYes, gTotals.nativeAsked + gCounts.nativeAsked, gTotals.nativeYes + gCounts.nativeYes,
         EntryRefusing() ? "true" : "false", gEntriesRefusedTotal + gEntriesRefused);
 #else
     return std::format("{{\"active\": {}, \"why\": \"{}\", \"reachM\": {:.2f}, \"scriptAsked\": {}, \"scriptYes\": {}, \"nativeAsked\": {}, "
                        "\"nativeYes\": {}}}",
-        gPlayerPawn != nullptr ? "true" : "false", gWhyNot, gSettings.reachM, gTotals.scriptAsked + gCounts.scriptAsked,
+        gPlayerPawn.Live() != nullptr ? "true" : "false", gWhyNot, gSettings.reachM, gTotals.scriptAsked + gCounts.scriptAsked,
         gTotals.scriptYes + gCounts.scriptYes, gTotals.nativeAsked + gCounts.nativeAsked, gTotals.nativeYes + gCounts.nativeYes);
 #endif
 }
@@ -728,7 +729,10 @@ std::string Console(std::string_view args) {
 }
 
 void Shutdown() {
-    gPlayerPawn = nullptr;
+    gPlayerPawn = {};
+#if !defined(MEVR_GAME_LE1)
+    gEntryPawn = {};
+#endif
     gKismetCallers.clear();
     gNearSlots.clear();
     gNearIds.clear();

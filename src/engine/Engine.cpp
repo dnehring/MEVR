@@ -7,6 +7,8 @@
 #include "core/Log.hpp"
 #include "ue3/Runtime.hpp"
 
+#include <Windows.h>
+
 #include <atomic>
 #include <optional>
 
@@ -14,6 +16,7 @@ namespace mevr::engine {
 namespace {
 
 // The path from the GameEngine to the world, frozen by ResolveWorld (game thread) before anything reads it.
+// Guarded by gPathLock so ForgetWorld() cannot zero gPath while an off-thread caller (e.g. BonePose) is reading it.
 struct WorldPath {
     ue3::Object* engine = nullptr;
     std::uint32_t gamePlayers = 0;  // Engine.Engine.GamePlayers (TArray<LocalPlayer*>)
@@ -21,6 +24,7 @@ struct WorldPath {
     std::uint32_t worldInfo = 0;    // Engine.Actor.WorldInfo
     ue3::Class* world = nullptr;    // Engine.World
 };
+SRWLOCK gPathLock = SRWLOCK_INIT;
 WorldPath gPath;
 std::atomic<bool> gResolved{false};
 bool gToldMissing = false;
@@ -30,17 +34,28 @@ void const* Find(char const** how) {
         *how = "not resolved";
         return nullptr;
     }
+    WorldPath path{};
+    AcquireSRWLockShared(&gPathLock);
+    bool const ok = gResolved.load(std::memory_order_relaxed) && gPath.engine != nullptr;
+    if (ok) {
+        path = gPath;
+    }
+    ReleaseSRWLockShared(&gPathLock);
+    if (!ok) {
+        *how = "not resolved";
+        return nullptr;
+    }
     using ue3::Reflection;
-    auto const players = Reflection::Read<ue3::TArray<ue3::Object*>>(gPath.engine, gPath.gamePlayers);
+    auto const players = Reflection::Read<ue3::TArray<ue3::Object*>>(path.engine, path.gamePlayers);
     ue3::Object* const player = players.Valid(0) ? players.data[0] : nullptr;
-    ue3::Object* const controller = player != nullptr ? Reflection::Read<ue3::Object*>(player, gPath.actor) : nullptr;
-    ue3::Object* const worldInfo = controller != nullptr ? Reflection::Read<ue3::Object*>(controller, gPath.worldInfo) : nullptr;
+    ue3::Object* const controller = player != nullptr ? Reflection::Read<ue3::Object*>(player, path.actor) : nullptr;
+    ue3::Object* const worldInfo = controller != nullptr ? Reflection::Read<ue3::Object*>(controller, path.worldInfo) : nullptr;
     if (worldInfo == nullptr) {
         *how = "no player controller";
         return nullptr;
     }
     // An actor's outer is its level, the level's is the world (GWorld).
-    if (ue3::Object* const world = ue3::runtime::Get().OuterOfA(worldInfo, gPath.world)) {
+    if (ue3::Object* const world = ue3::runtime::Get().OuterOfA(worldInfo, path.world)) {
         *how = "WorldInfo's outer World";
         return world;
     }
@@ -79,15 +94,19 @@ bool ResolveWorld() {
         }
         return false;
     }
+    AcquireSRWLockExclusive(&gPathLock);
     gPath = {engine, static_cast<std::uint32_t>(players->offset), static_cast<std::uint32_t>(actor->offset),
         static_cast<std::uint32_t>(worldInfo->offset), world};
     gResolved.store(true, std::memory_order_release);
+    ReleaseSRWLockExclusive(&gPathLock);
     return true;
 }
 
 void ForgetWorld() {
+    AcquireSRWLockExclusive(&gPathLock);
     gResolved.store(false, std::memory_order_release);
     gPath = {};
+    ReleaseSRWLockExclusive(&gPathLock);
     gToldMissing = false;
 }
 

@@ -80,7 +80,7 @@ Output Step(State& state, Settings const& s, Input const& in) {
     Quat const toLocal = Conjugate(frameRot);
     Vec3 const centre = in.frame.translation + Rotate(frameRot, s.centre);
     Vec3 const gravityLocal = Rotate(toLocal, in.gravity);
-    double const intensity = std::clamp(s.intensity, 0.0, kMaxIntensity);
+    double const intensity = SafeClamp(s.intensity, 0.0, kMaxIntensity, 0.0);
     if (!state.started || in.reset || !Finite(centre) || in.dt > kMaxStepS) {
         Reset(state, centre, gravityLocal);
         return out;
@@ -143,8 +143,8 @@ Output Step(State& state, Settings const& s, Input const& in) {
     }
     // Shown: depth as a translation; lateral and vertical part translation, part a turn about the pivot that carries the
     // centre by the same distance (lever = the centre's distance from the pivot).
-    double const lever = std::max(0.01, Length(s.centre));
-    double const rho = std::clamp(s.rotationShare, 0.0, 1.0);
+    double const lever = SafeMax(Length(s.centre), 0.01);
+    double const rho = SafeClamp(s.rotationShare, 0.0, 1.0, 0.0);
     out.translation = {out.shown.x, (1.0 - rho) * out.shown.y, (1.0 - rho) * out.shown.z};
     // A centre ahead on +x: a turn about +z moves it toward +y, a turn about +y toward -z.
     Quat const yaw = AxisAngle({0.0, 0.0, 1.0}, rho * out.shown.y / lever);

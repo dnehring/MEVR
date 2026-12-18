@@ -133,7 +133,7 @@ struct Steered {
     double wentOffRealS = 0.0;          // ... and on the steady clock
     double nearestM = 1e9;              // the nearest it came to the target's chest
     std::string seekingWas;             // "AcquiredTarget" / "bSeekingEnabled" switched off, or empty
-    ue3::Object* seekTarget = nullptr;  // ME2: the AcquiredTarget it had
+    ue3::Kept seekTarget;               // ME2: the AcquiredTarget it had
     bool seekWas = false;               // ME3: the bSeekingEnabled it had (false for a cast at a place)
     bool handedBack = false;            // at the way's end: the game's own arrival (a target) or its Explode called (a place)
     bool seekRestored = false;
@@ -220,10 +220,10 @@ void SwitchSeeking(Steered& f, ue3::Object* projectile, bool on) {
 #if defined(MEVR_GAME_LE2)
     auto* const target = reinterpret_cast<ue3::Object**>(base);
     if (!on) {
-        f.seekTarget = *target;
+        f.seekTarget = ue3::Kept(*target);
         *target = nullptr;
     } else {
-        *target = f.seekTarget;
+        *target = f.seekTarget.Live();
     }
     write_journal::Wrote("PowerArc.AcquiredTarget", target, sizeof(*target));
 #else

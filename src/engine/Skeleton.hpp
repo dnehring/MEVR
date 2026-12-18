@@ -4,7 +4,9 @@
 #include "core/ik/Rigid.hpp"
 #include "engine/XrToUnreal.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <string>
@@ -82,6 +84,25 @@ struct RefSkeleton {
     std::vector<int> parents;        // -1 for the root
     std::vector<ik::Transform> local;  // each bone's rest transform relative to its parent (game units), as stored
 };
+
+// Fast non-allocating view of a mesh's RefSkeleton array: read once per pose callback to avoid
+// repeating Ready() + SkeletalMesh + RefSkeleton pointer chases for every RefBoneKey() check.
+struct RefBonesView {
+    ue3::Object const* asset = nullptr;
+    std::byte const* data = nullptr;
+    int count = 0;
+
+    bool Valid() const noexcept { return data != nullptr && count > 0; }
+    std::uint64_t Key(int index) const noexcept {
+        if (data == nullptr || index < 0 || index >= count) {
+            return 0;
+        }
+        std::uint64_t name = 0;
+        std::memcpy(&name, data + static_cast<std::size_t>(index) * 0x50u, sizeof(name));
+        return name;
+    }
+};
+RefBonesView ReadRefBonesView(ue3::Object const* mesh);
 
 // The mesh asset's reference skeleton; nullopt if unsupported or the mesh has none.
 std::optional<RefSkeleton> ReadRefSkeleton(ue3::Object const* mesh);

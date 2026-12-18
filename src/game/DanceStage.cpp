@@ -98,15 +98,15 @@ struct RawArray {
 };
 
 struct Dancer {
-    ue3::Object* actor = nullptr;
-    ue3::Object* body = nullptr;
-    ue3::Object* node = nullptr;
-    ue3::Object* gestures = nullptr;
+    ue3::Kept actor;
+    ue3::Kept body;
+    ue3::Kept node;
+    ue3::Kept gestures;
     bool gesturesWas = false;
     bool hiddenWas = false;
     RawArray oldSets{};
     void* ourSets = nullptr;
-    ue3::Object* set = nullptr;   // the set we added to the body's AnimSets
+    ue3::Kept set;   // the set we added to the body's AnimSets
     int slot = 0;
     int dance = 0;                // index into Dances()
     ue3::Vector home{};           // where she stood when added (a romance scene stages her on the bed)
@@ -120,15 +120,17 @@ double gCycleS = 30.0;            // `mevr dance cycle <s>|off`: each dancer to 
 // game/Hair treats our dancers as a club's people (its size and jiggle).
 void PublishDancers() {
     std::vector<ue3::Object*> actors;
-    for (auto const& d : gDancers) actors.push_back(d.actor);
+    for (auto const& d : gDancers) {
+        if (ue3::Object* const actor = d.actor.Live()) actors.push_back(actor);
+    }
     hair::SetDancers(actors);
 }
 ue3::Object const* gWorld = nullptr;
-ue3::Object* gLoadedSet = nullptr;
+ue3::Kept gLoadedSet;
 // Levels asked in by `mevr dance stream`: loaded hidden, their Kismet events switched off, then shown, so a romance level's
 // scene never starts (its level-loaded event put the game in its cinematic with its music, 2026-11-26).
 struct PendingLevel {
-    ue3::Object* streaming = nullptr;
+    ue3::Kept streaming;
     std::string package;   // lower case
     double waitedS = 0.0;
 };
@@ -138,8 +140,9 @@ std::string Lower(std::string s);
 std::string PathOf(ue3::Object const* o);
 // Our set, still ours: a freed object's memory can hold another object (CLAUDE.md, ue3::Kept).
 bool SetLive() {
-    return gLoadedSet != nullptr && ue3::runtime::IsAlive(gLoadedSet) && ue3::runtime::Get().IsA(gLoadedSet, gAnimSetClass.Get()) &&
-           PathOf(gLoadedSet).find("MEVR_Dances_") != std::string::npos;
+    ue3::Object* const set = gLoadedSet.Live();
+    return set != nullptr && ue3::runtime::Get().IsA(set, gAnimSetClass.Get()) &&
+           PathOf(set).find("MEVR_Dances_") != std::string::npos;
 }
 
 std::string Lower(std::string s) {
@@ -179,8 +182,8 @@ bool Call(ue3::FunctionRef& ref, ue3::Object* on, void (*fill)(ue3::Params&, voi
 // `mevr dance room restore`, `stop`, or a level change (their objects gone). Shepard's cabin: the bed, the dressers, the
 // lamp, the chair.
 struct Prop {
-    ue3::Object* actor = nullptr;
-    ue3::Object* component = nullptr;  // a StaticMeshCollectionActor holds a room's many meshes (the walls too): only the component is hidden
+    ue3::Kept actor;
+    ue3::Kept component;  // a StaticMeshCollectionActor holds a room's many meshes (the walls too): only the component is hidden
     bool hiddenWas = false;
     bool collideWas = false;
     bool blockWas = false;
@@ -190,30 +193,30 @@ constexpr float kRoomMaxExtent = 160.0f;  // half the longest side of a prop's b
 constexpr float kRoomDefaultRadius = 220.0f;
 
 bool IsDancerActor(ue3::Object const* o) {
-    return std::any_of(gDancers.begin(), gDancers.end(), [&](Dancer const& d) { return d.actor == o; });
+    return o != nullptr && std::any_of(gDancers.begin(), gDancers.end(), [&](Dancer const& d) { return d.actor.Live() == o; });
 }
 
 void RoomRestore() {
-    ue3::Reflection& r = ue3::runtime::Get();
     for (Prop const& p : gRoom) {
-        if (p.actor == nullptr || !r.IsAlive(p.actor)) continue;
-        if (p.component != nullptr) {
-            if (r.IsAlive(p.component)) {
+        ue3::Object* const actor = p.actor.Live();
+        if (actor == nullptr) continue;
+        if (p.component) {
+            if (ue3::Object* const component = p.component.Live()) {
                 bool const hide = p.hiddenWas;
-                Call(gComponentSetHidden, p.component, [](ue3::Params& q, void const* a) { q.SetBool("NewHidden", *static_cast<bool const*>(a)); }, &hide);
+                Call(gComponentSetHidden, component, [](ue3::Params& q, void const* a) { q.SetBool("NewHidden", *static_cast<bool const*>(a)); }, &hide);
             }
             continue;
         }
         struct Col {
             bool collide, block;
         } col{p.collideWas, p.blockWas};
-        Call(gSetCollision, p.actor, [](ue3::Params& q, void const* a) {
+        Call(gSetCollision, actor, [](ue3::Params& q, void const* a) {
             q.SetBool("bNewColActors", static_cast<Col const*>(a)->collide);
             q.SetBool("bNewBlockActors", static_cast<Col const*>(a)->block);
             q.SetBool("bNewIgnoreEncroachers", false);
         }, &col);
         bool const hide = p.hiddenWas;
-        Call(gSetHidden, p.actor, [](ue3::Params& q, void const* a) { q.SetBool("bNewHidden", *static_cast<bool const*>(a)); }, &hide);
+        Call(gSetHidden, actor, [](ue3::Params& q, void const* a) { q.SetBool("bNewHidden", *static_cast<bool const*>(a)); }, &hide);
     }
     gRoom.clear();
 }
@@ -241,7 +244,9 @@ std::string Room(std::istringstream& words) {
     }
     std::vector<ue3::Vector> centres;
     for (Dancer const& d : gDancers) {
-        if (auto const at = player::Location(d.actor)) centres.push_back(*at);
+        if (ue3::Object* const actor = d.actor.Live()) {
+            if (auto const at = player::Location(actor)) centres.push_back(*at);
+        }
     }
     if (centres.empty()) {
         return "dance room: nobody dances (add a dancer first)";
@@ -278,15 +283,15 @@ std::string Room(std::istringstream& words) {
         }
         if (sub == "clear" && collection) {
             Prop p;
-            p.actor = actor;
-            p.component = o;
+            p.actor = ue3::Kept(actor);
+            p.component = ue3::Kept(o);
             p.hiddenWas = gHiddenGame.ReadBool(o).value_or(false);
             gRoom.push_back(p);
             bool const hide = true;
             Call(gComponentSetHidden, o, [](ue3::Params& q, void const* a) { q.SetBool("NewHidden", *static_cast<bool const*>(a)); }, &hide);
-        } else if (sub == "clear" && std::none_of(gRoom.begin(), gRoom.end(), [&](Prop const& p) { return p.actor == actor; })) {
+        } else if (sub == "clear" && std::none_of(gRoom.begin(), gRoom.end(), [&](Prop const& p) { return p.actor.Live() == actor; })) {
             Prop p;
-            p.actor = actor;
+            p.actor = ue3::Kept(actor);
             p.hiddenWas = gHidden.ReadBool(actor).value_or(false);
             p.collideWas = gCollideActors.ReadBool(actor).value_or(false);
             p.blockWas = gBlockActors.ReadBool(actor).value_or(false);
@@ -328,12 +333,13 @@ std::vector<Dance> Dances() {
             }
         }
     };
-    if (SetLive()) {
-        add(gLoadedSet);
+    ue3::Object* const loadedSet = SetLive() ? gLoadedSet.Live() : nullptr;
+    if (loadedSet != nullptr) {
+        add(loadedSet);
     }
     for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
-        if (o != nullptr && o != gLoadedSet && r.IsAlive(o) && r.IsA(o, setClass) && PathOf(o).find("Default__") == std::string::npos) {
+        if (o != nullptr && o != loadedSet && r.IsAlive(o) && r.IsA(o, setClass) && PathOf(o).find("Default__") == std::string::npos) {
             add(o);
         }
     }
@@ -360,7 +366,7 @@ std::string Stream(std::string const& package) {
         gLevelShouldLoad.WriteBool(level, true);
         gLevelShouldShow.WriteBool(level, false);
         write_journal::Wrote("DanceStage.stream", level, 0);
-        gPending.push_back({level, want, 0.0});
+        gPending.push_back({ue3::Kept(level), want, 0.0});
         return package + ": loading hidden; its events go off and it shows once loaded";
     }
     return "no streaming level named " + package + " in this world";
@@ -371,12 +377,13 @@ void StepPending(double deltaSeconds) {
     ue3::Reflection& r = ue3::runtime::Get();
     for (auto it = gPending.begin(); it != gPending.end();) {
         it->waitedS += deltaSeconds;
-        if (!r.IsAlive(it->streaming) || it->waitedS > 60.0) {
+        ue3::Object* const streaming = it->streaming.Live();
+        if (streaming == nullptr || it->waitedS > 60.0) {
             log::Info("dance stage: {} never loaded", it->package);
             it = gPending.erase(it);
             continue;
         }
-        if (gLevelLoaded.Read<ue3::Object*>(it->streaming).value_or(nullptr) == nullptr) {
+        if (gLevelLoaded.Read<ue3::Object*>(streaming).value_or(nullptr) == nullptr) {
             ++it;
             continue;
         }
@@ -389,8 +396,8 @@ void StepPending(double deltaSeconds) {
                 if (gEventEnabled.WriteBool(o, false)) ++off;
             }
         }
-        write_journal::Wrote("DanceStage.events", it->streaming, 0);
-        gLevelShouldShow.WriteBool(it->streaming, true);
+        write_journal::Wrote("DanceStage.events", streaming, 0);
+        gLevelShouldShow.WriteBool(streaming, true);
         log::Info("dance stage: {} loaded: {} Kismet event(s) switched off, now shown", it->package, off);
         it = gPending.erase(it);
     }
@@ -430,8 +437,9 @@ std::string Load() {
         return "mevr dance load: DynamicLoadObject's parameters couldn't be set";
     }
     ue3::runtime::Call(controller, gDynamicLoadObject.Get(), p);
-    gLoadedSet = p.Return<ue3::Object*>().value_or(nullptr);
-    if (gLoadedSet == nullptr) {
+    ue3::Object* const loaded = p.Return<ue3::Object*>().value_or(nullptr);
+    gLoadedSet = ue3::Kept(loaded);
+    if (loaded == nullptr) {
         return "couldn't load " + path + " (tools/dance-stage/build.ps1 builds and installs it; the game must be restarted after an install: its TOC)";
     }
     // The set as it came in, and filled from the package where it came in empty: the package's sequences (its own exports,
@@ -453,7 +461,7 @@ std::string Load() {
         return a != nullptr ? a->count : -1;
     };
     auto fill = [&](ue3::FieldRef& f, void const* src, std::int32_t n, std::size_t stride) {
-        RawArray* const a = static_cast<RawArray*>(f.Address(gLoadedSet));
+        RawArray* const a = static_cast<RawArray*>(f.Address(loaded));
         if (a == nullptr || a->count > 0 || n <= 0 || src == nullptr) return false;
         void* const mem = ue3::memory::Malloc(static_cast<std::size_t>(n) * stride);
         if (mem == nullptr) return false;
@@ -463,7 +471,7 @@ std::string Load() {
         return true;
     };
     std::string facts = std::format(" (as loaded: {} sequence(s), {} track(s), {} translation bone(s); the package holds {} sequence(s), set data {})",
-        count(gSetSequences, gLoadedSet), count(gSetTracks, gLoadedSet), count(gSetTranslation, gLoadedSet), sequences.size(), data != nullptr ? "found" : "none");
+        count(gSetSequences, loaded), count(gSetTracks, loaded), count(gSetTranslation, loaded), sequences.size(), data != nullptr ? "found" : "none");
     if (fill(gSetSequences, sequences.data(), static_cast<std::int32_t>(sequences.size()), sizeof(ue3::Object*))) facts += "; sequences filled";
     if (data != nullptr) {
         if (RawArray const* const t = static_cast<RawArray const*>(gDataTracks.Address(data))) {
@@ -473,7 +481,7 @@ std::string Load() {
             if (fill(gSetTranslation, t->data, t->count, sizeof(ue3::Name))) facts += "; translation bones filled";
         }
     }
-    std::string out = "loaded " + PathOf(gLoadedSet) + facts + ":";
+    std::string out = "loaded " + PathOf(loaded) + facts + ":";
     for (Dance const& d : Dances()) {
         out += std::format("\n  {} ({:.1f} s)", PathOf(d.sequence), gSequenceLength.Read<float>(d.sequence).value_or(0.0f));
     }
@@ -491,7 +499,7 @@ Character Find(std::string const& what, ue3::Object* world) {
     ue3::Reflection& r = ue3::runtime::Get();
     std::string const key = Lower(what);
     auto taken = [&](ue3::Object* a) {
-        return std::any_of(gDancers.begin(), gDancers.end(), [&](Dancer const& d) { return d.actor == a; });
+        return std::any_of(gDancers.begin(), gDancers.end(), [&](Dancer const& d) { return d.actor.Live() == a; });
     };
     if (ue3::Class* const cls = gStuntClass.Get()) {
         for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
@@ -574,7 +582,8 @@ RawArray* SetsOf(ue3::Object* body) {
 
 // The body's own sets plus `set` (ours, in engine memory), unless it already has it.
 bool AddSet(Dancer& d, ue3::Object* set) {
-    RawArray* const sets = SetsOf(d.body);
+    ue3::Object* const body = d.body.Live();
+    RawArray* const sets = body != nullptr ? SetsOf(body) : nullptr;
     if (sets == nullptr) {
         return false;
     }
@@ -602,23 +611,27 @@ bool AddSet(Dancer& d, ue3::Object* set) {
         ue3::memory::Free(d.ourSets);
     }
     d.ourSets = grown;
-    d.set = set;
-    gMeshAnimSetUpdated.WriteBool(d.body, true);
+    d.set = ue3::Kept(set);
+    gMeshAnimSetUpdated.WriteBool(body, true);
     return true;
 }
 
 void Play(Dancer& d, Dance const& dance) {
+    ue3::Object* const node = d.node.Live();
+    if (node == nullptr) {
+        return;
+    }
     AddSet(d, dance.set);
     auto const name = gSequenceName.Read<ue3::Name>(dance.sequence);
     if (!name) {
         return;
     }
     ue3::Name const seqName = *name;
-    Call(gSetAnim, d.node, [](ue3::Params& p, void const* a) { p.Set("Sequence", *static_cast<ue3::Name const*>(a)); }, &seqName);
+    Call(gSetAnim, node, [](ue3::Params& p, void const* a) { p.Set("Sequence", *static_cast<ue3::Name const*>(a)); }, &seqName);
     struct Args {
         float rate;
     } args{static_cast<float>(d.rate)};
-    Call(gPlayAnim, d.node, [](ue3::Params& p, void const* a) {
+    Call(gPlayAnim, node, [](ue3::Params& p, void const* a) {
         p.SetBool("bLoop", true);
         p.Set("InRate", static_cast<Args const*>(a)->rate);
         p.Set("StartTime", 0.0f);
@@ -664,10 +677,11 @@ std::optional<float> SurfaceUnder(ue3::Object* tracer, ue3::Object* self, float 
 // On the arc in front of the player (or on the bed ahead), facing them, at the height of the surface there: the player's own
 // height above their floor kept (whatever the actor's origin is, it stands as the player's does).
 void Place(Dancer& d) {
+    ue3::Object* const actor = d.actor.Live();
     ue3::Object* const pawn = PlayerPawn();
     auto const at = pawn != nullptr ? player::Location(pawn) : std::nullopt;
     auto const facing = pawn != nullptr ? player::Rotation(pawn) : std::nullopt;
-    if (!at || !facing) {
+    if (actor == nullptr || !at || !facing) {
         return;
     }
     bool const bed = d.slot == kBedSlot;
@@ -676,12 +690,12 @@ void Place(Dancer& d) {
         // (the hits within 1 m of the nearest one), facing the player. Her own spot can't be used: a romance level keeps its
         // actors at the origin until its matinee moves them.
         // The floor under the player, else the most common surface around (the player's own collision can answer the trace).
-        auto floor = SurfaceUnder(pawn, d.actor, at->x, at->y, at->z);
+        auto floor = SurfaceUnder(pawn, actor, at->x, at->y, at->z);
         if (!floor) {
             std::vector<float> around;
             for (int k = 0; k < 16; ++k) {
                 double const a = k * kPi / 8.0;
-                if (auto z = SurfaceUnder(pawn, d.actor, at->x + static_cast<float>(60.0 * std::cos(a)), at->y + static_cast<float>(60.0 * std::sin(a)), at->z)) {
+                if (auto z = SurfaceUnder(pawn, actor, at->x + static_cast<float>(60.0 * std::cos(a)), at->y + static_cast<float>(60.0 * std::sin(a)), at->z)) {
                     around.push_back(*z);
                 }
             }
@@ -697,7 +711,7 @@ void Place(Dancer& d) {
         for (float dx = -reach; dx <= reach; dx += step) {
             for (float dy = -reach; dy <= reach; dy += step) {
                 if (dx * dx + dy * dy > reach * reach || dx * dx + dy * dy < 40.0f * 40.0f) continue;
-                auto const z = SurfaceUnder(pawn, d.actor, at->x + dx, at->y + dy, at->z);
+                auto const z = SurfaceUnder(pawn, actor, at->x + dx, at->y + dy, at->z);
                 if (z && *z - *floor >= 30.0f && *z - *floor <= 80.0f) hits.push_back({at->x + dx, at->y + dy, *z});
             }
         }
@@ -721,21 +735,21 @@ void Place(Dancer& d) {
         ue3::Rotator face{};
         face.yaw = static_cast<std::int32_t>(std::lround(toward * 65536.0 / (2.0 * kPi))) & 0xFFFF;
         bool const hide = false;
-        Call(gSetHidden, d.actor, [](ue3::Params& p, void const* a) { p.SetBool("bNewHidden", *static_cast<bool const*>(a)); }, &hide);
-        if (ue3::Vector* const place = gLocation.In<ue3::Vector>(d.actor)) {
+        Call(gSetHidden, actor, [](ue3::Params& p, void const* a) { p.SetBool("bNewHidden", *static_cast<bool const*>(a)); }, &hide);
+        if (ue3::Vector* const place = gLocation.In<ue3::Vector>(actor)) {
             *place = to;
-            write_journal::Wrote("DanceStage.location", d.actor, sizeof(ue3::Vector));
+            write_journal::Wrote("DanceStage.location", place, sizeof(ue3::Vector));
         }
         struct U {
             bool collision, transform;
         } u{false, true};
-        Call(gForceUpdate, d.actor, [](ue3::Params& p, void const* a) {
+        Call(gForceUpdate, actor, [](ue3::Params& p, void const* a) {
             p.SetBool("bCollisionUpdate", static_cast<U const*>(a)->collision);
             p.SetBool("bTransformOnly", static_cast<U const*>(a)->transform);
         }, &u);
-        Call(gSetRotation, d.actor, [](ue3::Params& p, void const* a) { p.Set("NewRotation", *static_cast<ue3::Rotator const*>(a)); }, &face);
+        Call(gSetRotation, actor, [](ue3::Params& p, void const* a) { p.Set("NewRotation", *static_cast<ue3::Rotator const*>(a)); }, &face);
         log::Info("dance stage: {} placed on the bed at ({:.0f}, {:.0f}, {:.0f}): {} of {} surface hits there, {:.0f} units over the floor",
-            PathOf(d.actor), to.x, to.y, to.z, n, hits.size(), sz - *floor);
+            PathOf(actor), to.x, to.y, to.z, n, hits.size(), sz - *floor);
         return;
     }
     int const side = bed || d.slot == 0 ? 0 : ((d.slot % 2 == 1) ? 1 : -1) * ((d.slot + 1) / 2);
@@ -744,60 +758,59 @@ void Place(Dancer& d) {
     ue3::Vector to = *at;
     to.x += static_cast<float>(std::cos(yaw) * distanceM * engine::kUnitsPerMeter);
     to.y += static_cast<float>(std::sin(yaw) * distanceM * engine::kUnitsPerMeter);
-    auto const playerFloor = SurfaceUnder(pawn, d.actor, at->x, at->y, at->z);
-    auto const there = SurfaceUnder(pawn, d.actor, to.x, to.y, at->z);
+    auto const playerFloor = SurfaceUnder(pawn, actor, at->x, at->y, at->z);
+    auto const there = SurfaceUnder(pawn, actor, to.x, to.y, at->z);
     if (playerFloor && there) {
         to.z = at->z + (*there - *playerFloor);
     }
-    log::Info("dance stage: {} placed {} at ({:.0f}, {:.0f}, {:.0f}){}", PathOf(d.actor), bed ? "on the bed" : std::format("in slot {}", d.slot),
+    log::Info("dance stage: {} placed {} at ({:.0f}, {:.0f}, {:.0f}){}", PathOf(actor), bed ? "on the bed" : std::format("in slot {}", d.slot),
         to.x, to.y, to.z, playerFloor && there ? std::format(", {:.0f} units over the player's floor", *there - *playerFloor) : std::string(", no surface found: the player's height"));
     ue3::Rotator face{};
     face.yaw = static_cast<std::int32_t>(std::lround((yaw + kPi) * 65536.0 / (2.0 * kPi))) & 0xFFFF;
     bool const hide = false;
-    Call(gSetHidden, d.actor, [](ue3::Params& p, void const* a) { p.SetBool("bNewHidden", *static_cast<bool const*>(a)); }, &hide);
+    Call(gSetHidden, actor, [](ue3::Params& p, void const* a) { p.SetBool("bNewHidden", *static_cast<bool const*>(a)); }, &hide);
     ue3::Params move(ue3::runtime::Get(), gSetLocation.Get());
     bool placed = false;
     if (gSetLocation.Get() != nullptr) {
         move.Set("NewLocation", to);
-        ue3::runtime::Call(d.actor, gSetLocation.Get(), move);
+        ue3::runtime::Call(actor, gSetLocation.Get(), move);
         placed = move.Return<bool>().value_or(false);
     }
     if (!placed) {
         // SetLocation refuses a far move into another part of the level (game/Hair's bring): written directly.
-        if (ue3::Vector* const place = gLocation.In<ue3::Vector>(d.actor)) {
+        if (ue3::Vector* const place = gLocation.In<ue3::Vector>(actor)) {
             *place = to;
-            write_journal::Wrote("DanceStage.location", d.actor, sizeof(ue3::Vector));
+            write_journal::Wrote("DanceStage.location", place, sizeof(ue3::Vector));
             struct U {
                 bool collision, transform;
             } u{false, true};
-            Call(gForceUpdate, d.actor, [](ue3::Params& p, void const* a) {
+            Call(gForceUpdate, actor, [](ue3::Params& p, void const* a) {
                 p.SetBool("bCollisionUpdate", static_cast<U const*>(a)->collision);
                 p.SetBool("bTransformOnly", static_cast<U const*>(a)->transform);
             }, &u);
         }
     }
-    Call(gSetRotation, d.actor, [](ue3::Params& p, void const* a) { p.Set("NewRotation", *static_cast<ue3::Rotator const*>(a)); }, &face);
+    Call(gSetRotation, actor, [](ue3::Params& p, void const* a) { p.Set("NewRotation", *static_cast<ue3::Rotator const*>(a)); }, &face);
 }
 
 void PutBack(Dancer& d) {
-    ue3::Reflection& r = ue3::runtime::Get();
-    if (d.node != nullptr && r.IsAlive(d.node)) {
-        Call(gStopAnim, d.node, nullptr, nullptr);
+    if (ue3::Object* const node = d.node.Live()) {
+        Call(gStopAnim, node, nullptr, nullptr);
     }
-    if (d.body != nullptr && r.IsAlive(d.body)) {
-        if (RawArray* const sets = SetsOf(d.body); sets != nullptr && d.ourSets != nullptr && sets->data == d.ourSets) {
+    if (ue3::Object* const body = d.body.Live()) {
+        if (RawArray* const sets = SetsOf(body); sets != nullptr && d.ourSets != nullptr && sets->data == d.ourSets) {
             *sets = d.oldSets;
             write_journal::Wrote("DanceStage.animSets", sets, sizeof(RawArray));
-            gMeshAnimSetUpdated.WriteBool(d.body, true);
+            gMeshAnimSetUpdated.WriteBool(body, true);
             ue3::memory::Free(d.ourSets);
         }
     }
-    if (d.gestures != nullptr && r.IsAlive(d.gestures)) {
-        gInMatinee.WriteBool(d.gestures, d.gesturesWas);
+    if (ue3::Object* const gestures = d.gestures.Live()) {
+        gInMatinee.WriteBool(gestures, d.gesturesWas);
     }
-    if (d.actor != nullptr && r.IsAlive(d.actor) && d.hiddenWas) {
+    if (ue3::Object* const actor = d.actor.Live(); actor != nullptr && d.hiddenWas) {
         bool const hide = true;
-        Call(gSetHidden, d.actor, [](ue3::Params& p, void const* a) { p.SetBool("bNewHidden", *static_cast<bool const*>(a)); }, &hide);
+        Call(gSetHidden, actor, [](ue3::Params& p, void const* a) { p.SetBool("bNewHidden", *static_cast<bool const*>(a)); }, &hide);
     }
 }
 
@@ -883,17 +896,18 @@ std::string Add(std::istringstream& words) {
         }
     }
     Dancer d;
-    d.actor = c.actor;
-    d.body = c.body;
-    d.node = node;
+    d.actor = ue3::Kept(c.actor);
+    d.body = ue3::Kept(c.body);
+    d.node = ue3::Kept(node);
     d.slot = slot;
     d.dance = dance;
     d.rate = rate;
     d.hiddenWas = gHidden.ReadBool(c.actor).value_or(false);
-    d.gestures = Gestures(c.actor);
-    if (d.gestures != nullptr) {
-        d.gesturesWas = gInMatinee.ReadBool(d.gestures).value_or(false);
-        gInMatinee.WriteBool(d.gestures, true);  // the gestures stand down, as in a cutscene
+    ue3::Object* const gestures = Gestures(c.actor);
+    d.gestures = ue3::Kept(gestures);
+    if (gestures != nullptr) {
+        d.gesturesWas = gInMatinee.ReadBool(gestures).value_or(false);
+        gInMatinee.WriteBool(gestures, true);  // the gestures stand down, as in a cutscene
     }
     std::string const shown = ShowComponents(c.actor);
     log::Info("dance stage: {}'s components:{}", PathOf(c.actor), shown);
@@ -903,7 +917,7 @@ std::string Add(std::istringstream& words) {
     Play(d, dances[static_cast<std::size_t>(dance)]);
     gDancers.push_back(d);
     PublishDancers();
-    std::string const line = std::format("{} (body {}) dances {} in slot {} (rate {:.2f})", PathOf(d.actor), PathOf(player::SkeletalMesh(d.body)),
+    std::string const line = std::format("{} (body {}) dances {} in slot {} (rate {:.2f})", PathOf(c.actor), PathOf(player::SkeletalMesh(c.body)),
         PathOf(dances[static_cast<std::size_t>(dance)].sequence), slot, rate);
     log::Info("dance stage: {}", line);
     return line;
@@ -960,8 +974,11 @@ std::string Command(std::string const& args) {
         };
         std::string const key = Lower(who);
         for (Dancer& d : gDancers) {
-            if (Lower(PathOf(d.actor) + " " + PathOf(player::SkeletalMesh(d.body))).find(key) == std::string::npos) continue;
-            ue3::Object* const head = (verb == "hair" ? gStuntHair : gStuntHead).Read<ue3::Object*>(d.actor).value_or(nullptr);
+            ue3::Object* const actor = d.actor.Live();
+            ue3::Object* const body = d.body.Live();
+            if (actor == nullptr || body == nullptr) continue;
+            if (Lower(PathOf(actor) + " " + PathOf(player::SkeletalMesh(body))).find(key) == std::string::npos) continue;
+            ue3::Object* const head = (verb == "hair" ? gStuntHair : gStuntHead).Read<ue3::Object*>(actor).value_or(nullptr);
             ue3::Object* mesh = find(gSkelMeshClass.Get(), meshText);
             if (mesh == nullptr && meshText.find('.') != std::string::npos) {
                 mesh = LoadByPath(meshText, gSkelMeshClass.Get());  // not in memory: loaded from its package by the full path
@@ -982,13 +999,13 @@ std::string Command(std::string const& args) {
             }
             if (gSetParentAnim.Get() != nullptr) {
                 ue3::Params a(r, gSetParentAnim.Get());
-                a.Set("NewParentAnimComp", d.body);
+                a.Set("NewParentAnimComp", body);
                 ue3::runtime::Call(head, gSetParentAnim.Get(), a);
             }
             bool const hide = false;
             Call(gComponentSetHidden, head, [](ue3::Params& p, void const* x) { p.SetBool("NewHidden", *static_cast<bool const*>(x)); }, &hide);
             write_journal::Wrote("DanceStage.head", head, 0);
-            return std::format("{}: {} {} with {}", PathOf(d.actor), verb, PathOf(mesh), mat != nullptr ? PathOf(mat) : std::string("its own material"));
+            return std::format("{}: {} {} with {}", PathOf(actor), verb, PathOf(mesh), mat != nullptr ? PathOf(mat) : std::string("its own material"));
         }
         return "nobody dancing holds '" + who + "'";
     }
@@ -997,8 +1014,11 @@ std::string Command(std::string const& args) {
         words >> who;
         std::string const key = Lower(who);
         for (Dancer& d : gDancers) {
-            if (Lower(PathOf(d.actor) + " " + PathOf(player::SkeletalMesh(d.body))).find(key) != std::string::npos) {
-                return PathOf(d.actor) + ":" + ShowComponents(d.actor);
+            ue3::Object* const actor = d.actor.Live();
+            ue3::Object* const body = d.body.Live();
+            if (actor == nullptr || body == nullptr) continue;
+            if (Lower(PathOf(actor) + " " + PathOf(player::SkeletalMesh(body))).find(key) != std::string::npos) {
+                return PathOf(actor) + ":" + ShowComponents(actor);
             }
         }
         return "nobody dancing holds '" + who + "'";
@@ -1008,11 +1028,14 @@ std::string Command(std::string const& args) {
         words >> who >> where;
         std::string const key = Lower(who);
         for (Dancer& d : gDancers) {
-            std::string const text = Lower(PathOf(d.actor) + " " + PathOf(player::SkeletalMesh(d.body)));
+            ue3::Object* const actor = d.actor.Live();
+            ue3::Object* const body = d.body.Live();
+            if (actor == nullptr || body == nullptr) continue;
+            std::string const text = Lower(PathOf(actor) + " " + PathOf(player::SkeletalMesh(body)));
             if (!key.empty() && text.find(key) == std::string::npos) continue;
             d.slot = where == "bed" ? kBedSlot : std::atoi(where.c_str());
             Place(d);
-            return PathOf(d.actor) + (d.slot == kBedSlot ? " moved onto the bed" : std::format(" moved to slot {}", d.slot));
+            return PathOf(actor) + (d.slot == kBedSlot ? " moved onto the bed" : std::format(" moved to slot {}", d.slot));
         }
         return "mevr dance move <who> <slot | bed>: nobody dancing holds '" + who + "'";
     }
@@ -1029,11 +1052,11 @@ std::string Command(std::string const& args) {
         }
         std::string out;
         for (Dancer& d : gDancers) {
-            if (!ue3::runtime::IsAlive(d.node)) continue;
+            if (d.node.Live() == nullptr) continue;
             d.dance = (d.dance + 1) % static_cast<int>(dances.size());
             d.sinceChangeS = 0.0;
             Play(d, dances[static_cast<std::size_t>(d.dance)]);
-            out += std::format("\n  {} dances {}", PathOf(d.actor), PathOf(dances[static_cast<std::size_t>(d.dance)].sequence));
+            out += std::format("\n  {} dances {}", PathOf(d.actor.Live()), PathOf(dances[static_cast<std::size_t>(d.dance)].sequence));
         }
         return "next:" + out;
     }
@@ -1058,10 +1081,9 @@ void Tick(double deltaSeconds) {
     if (gDancers.empty()) {
         return;
     }
-    ue3::Reflection& r = ue3::runtime::Get();
     bool gone = PlayerWorld() != gWorld;
     for (Dancer const& d : gDancers) {
-        gone = gone || !r.IsAlive(d.actor) || !r.IsAlive(d.body) || !r.IsAlive(d.node);
+        gone = gone || d.actor.Live() == nullptr || d.body.Live() == nullptr || d.node.Live() == nullptr;
     }
     if (gone) {
         gRoom.clear();     // their props are gone with the level too
@@ -1080,16 +1102,16 @@ void Tick(double deltaSeconds) {
             d.sinceChangeS = 0.0;
             d.dance = (d.dance + 1) % static_cast<int>(dances.size());
             Play(d, dances[static_cast<std::size_t>(d.dance)]);
-            log::Info("dance stage: {} goes on to {}", PathOf(d.actor), PathOf(dances[static_cast<std::size_t>(d.dance)].sequence));
+            log::Info("dance stage: {} goes on to {}", PathOf(d.actor.Live()), PathOf(dances[static_cast<std::size_t>(d.dance)].sequence));
         }
     }
 }
 
 std::string StatusJson() {
-    std::string out = std::format("{{\"dancers\": {}, \"set\": \"{}\", \"list\": [", gDancers.size(), PathOf(gLoadedSet));
+    std::string out = std::format("{{\"dancers\": {}, \"set\": \"{}\", \"list\": [", gDancers.size(), PathOf(gLoadedSet.Live()));
     for (std::size_t i = 0; i < gDancers.size(); ++i) {
         Dancer const& d = gDancers[i];
-        out += std::format("{}{{\"actor\": \"{}\", \"slot\": {}, \"dance\": {}}}", i == 0 ? "" : ", ", PathOf(d.actor), d.slot, d.dance);
+        out += std::format("{}{{\"actor\": \"{}\", \"slot\": {}, \"dance\": {}}}", i == 0 ? "" : ", ", PathOf(d.actor.Live()), d.slot, d.dance);
     }
     return out + "]}";
 }
@@ -1097,7 +1119,7 @@ std::string StatusJson() {
 void Shutdown() {
     gPending.clear();
     StopAll("shutdown");
-    gLoadedSet = nullptr;
+    gLoadedSet = {};
 }
 
 } // namespace mevr::game::dance_stage

@@ -69,7 +69,7 @@ bool StillPanel(ue3::Object* panel) {
 #endif
 #if defined(MEVR_GAME_LE2)
 ue3::FunctionRef gSetMovieVisibility{"Engine.BioSFPanel.SetMovieVisibility", ue3::kEveryGame};
-std::vector<ue3::Object*> gHiddenBrowsers;  // still on the native stack so Back can return to them
+std::vector<ue3::Kept> gHiddenBrowsers;  // still on the native stack so Back can return to them
 
 bool SetMovieVisibility(ue3::Object* panel, bool visible) {
     auto* const fn = gSetMovieVisibility.Get();
@@ -79,8 +79,10 @@ bool SetMovieVisibility(ue3::Object* panel, bool visible) {
 }
 
 void RestoreBrowsers() {
-    for (auto* const panel : gHiddenBrowsers) {
-        SetMovieVisibility(panel, true);
+    for (auto const& kept : gHiddenBrowsers) {
+        if (ue3::Object* const panel = kept.Live()) {
+            SetMovieVisibility(panel, true);
+        }
     }
     gHiddenBrowsers.clear();
 }
@@ -161,7 +163,7 @@ bool gWristUp = false;   // ... and it's projected from the wrist (arm IK runs, 
 // locker's equipment, the squad selection at the airlock) stands toward it.
 constexpr std::uint64_t kUsedWithinMs = 3000;
 struct Used {
-    ue3::Object* target = nullptr;
+    ue3::Kept target;
     std::uint64_t ms = 0;
 };
 Used gUsed;
@@ -175,7 +177,7 @@ bool gOpeningSawGui = false;
 // under a blue gradient, its own camera) instead of the level; with the flag cleared the level renders behind the screen
 // (measured 2026-11-04 at the shop, research/53). Cleared on every screen of ours open while ours stands in the room (the map
 // opens over the main wheel: both full screen), set again on those still open if ours goes down.
-std::vector<ue3::Object*> gClearedPanels;
+std::vector<ue3::Kept> gClearedPanels;
 
 // The sequels' figure (research/57 section 12): a screen of ours whose squad member stands in the game's UI world (the squad
 // record's Shepard, the loadout's and the armour locker's) keeps asking for it (ME3's SFXGUIMovie.m_bRequiresUIWorld, ME2's
@@ -193,9 +195,10 @@ bool KeepsUiWorld(wu::Settings const& settings, wu::Screen screen) {
 
 void RestoreFullScreen() {
     int restored = 0;
-    for (ue3::Object* const panel : gClearedPanels) {
+    for (ue3::Kept const& kept : gClearedPanels) {
+        ue3::Object* const panel = kept.Live();
 #if defined(MEVR_GAME_LE3)
-        if (panel != nullptr && ue3::runtime::IsAlive(panel)) {  // never filled on ME3 (no bFullScreen)
+        if (panel != nullptr) {  // never filled on ME3 (no bFullScreen)
 #else
         if (StillPanel(panel)) {
 #endif
@@ -276,7 +279,16 @@ struct OpenPanel {
 // stretch). A movie that shows its squad member in the game's UI world (m_bRequiresUIWorld: the squad record's Shepard) keeps
 // asking for it: its frame is the picture behind the screen (KeepsUiWorld, research/57 section 12).
 ue3::FieldRef gRequiresUiWorld{"SFXGame.SFXGUIMovie", "m_bRequiresUIWorld", ue3::kEveryGame};
-OpenPanel gLe3Parent;  // game thread; cleared when the GUI mode ends and forgotten on a room change
+struct KeptOpenPanel {
+    ue3::Kept panel;
+    std::string tag;
+    bool fullScreen = false;
+    bool visible = false;
+    bool focus = false;
+    ue3::Kept handler;
+    bool uiWorld = false;
+};
+KeptOpenPanel gLe3Parent;  // game thread; cleared when the GUI mode ends and forgotten on a room change
 // A movie kept from an earlier tick (gLe3Parent, gUiWorldCleared) is checked to still be one before anything is called on it:
 // IsAlive only says its GObjects slot holds that address, which a new object of another class can take after the movie was
 // freed, and runtime::Call doesn't check the class.
@@ -292,8 +304,8 @@ bool StillMovie(ue3::Object* movie) {
 // our screens without a squad member in it are told the game's own way (the native setter, never a raw write) that they don't
 // need it while they stand in the room, and told again that they do when ours goes down.
 ue3::FunctionRef gSetRequiresUiWorld{"SFXGame.SFXGUIMovie.SetRequiresUIWorld", ue3::kEveryGame};
-std::vector<ue3::Object*> gUiWorldCleared;  // game thread
-std::vector<ue3::Object*> gUiWorldAskedAgain;  // ... of those, the ones whose script asked for the UI world again (logged once)
+std::vector<ue3::Kept> gUiWorldCleared;     // game thread
+std::vector<ue3::Kept> gUiWorldAskedAgain;  // ... of those, the ones whose script asked for the UI world again (logged once)
 unsigned gUiWorldClearedAgain = 0;           // times told again (the heartbeat's world ui line)
 
 bool SetRequiresUiWorld(ue3::Object* movie, bool required) {
@@ -305,8 +317,8 @@ bool SetRequiresUiWorld(ue3::Object* movie, bool required) {
 
 void RestoreUiWorld() {
     int restored = 0;
-    for (ue3::Object* const movie : gUiWorldCleared) {
-        if (SetRequiresUiWorld(movie, true)) ++restored;
+    for (ue3::Kept const& kept : gUiWorldCleared) {
+        if (ue3::Object* const movie = kept.Live(); movie != nullptr && SetRequiresUiWorld(movie, true)) ++restored;
     }
     if (restored > 0) {
         log::Info("world ui: {} of the game's screens ask for its UI world again (SFXGUIMovie.SetRequiresUIWorld(true))", restored);
@@ -334,12 +346,19 @@ std::vector<OpenPanel> OpenPanels(ue3::Object* /*controller*/) {
     top.uiWorld = gRequiresUiWorld.ReadBool(focus).value_or(false);
     wu::Screen const screen = ScreenOf(top.tag);
     bool const dialog = screen == wu::FromTag("MessageBox");  // avoid Windows.h's MessageBox macro at the enum's use site
-    if (dialog && gLe3Parent.panel != nullptr && gLe3Parent.panel != focus && StillMovie(gLe3Parent.panel)) {
-        OpenPanel parent = gLe3Parent;
+    ue3::Object* const parentPanel = gLe3Parent.panel.Live();
+    if (dialog && parentPanel != nullptr && parentPanel != focus && StillMovie(parentPanel)) {
+        OpenPanel parent;
+        parent.panel = parentPanel;
+        parent.tag = gLe3Parent.tag;
+        parent.fullScreen = gLe3Parent.fullScreen;
+        parent.visible = gLe3Parent.visible;
         parent.focus = false;
-        open.push_back(parent);
+        parent.handler = gLe3Parent.handler.Live();
+        parent.uiWorld = gLe3Parent.uiWorld;
+        open.push_back(std::move(parent));
     } else if (!dialog && screen != wu::Screen::None) {
-        gLe3Parent = top;
+        gLe3Parent = {ue3::Kept(top.panel), top.tag, top.fullScreen, top.visible, top.focus, ue3::Kept(top.handler), top.uiWorld};
     }
     open.push_back(std::move(top));
     return open;
@@ -385,7 +404,7 @@ std::vector<OpenPanel> OpenPanels(ue3::Object* controller) {
 constexpr float kVendorUnits = 250.0f;
 struct Vendor {
     std::uint32_t opening = 0;
-    ue3::Object* pawn = nullptr;
+    ue3::Kept pawn;
 };
 Vendor gVendor;
 std::uint32_t gAnchorLogged = 0;  // the opening whose anchor was logged (loot, a use)
@@ -396,7 +415,7 @@ ue3::Object* NearestPawn(ue3::Vector const& at, ue3::Object* player) {
     float bestD = kVendorUnits;
     for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
-        if (o == nullptr || o == player || !player::IsBioPawn(o) || !r.IsAlive(o) || r.NameText(o).starts_with("Default__")) {
+        if (o == nullptr || o == player || !r.IsAlive(o) || !player::IsBioPawn(o) || r.NameText(o).starts_with("Default__")) {
             continue;
         }
         if (auto const p = player::Location(o)) {
@@ -414,7 +433,10 @@ ue3::Object* NearestPawn(ue3::Vector const& at, ue3::Object* player) {
 ue3::Object* OwningActor(ue3::Object* o) {
     ue3::Reflection& r = ue3::runtime::Get();
     for (int depth = 0; o != nullptr && depth < 8; ++depth, o = r.OuterOf(o)) {
-        if (ue3::IsA(o, gActorClass) && r.IsAlive(o)) {
+        if (!r.IsAlive(o)) {
+            break;
+        }
+        if (ue3::IsA(o, gActorClass)) {
             return o;
         }
     }
@@ -425,7 +447,7 @@ ue3::Object* OwningActor(ue3::Object* o) {
 // for a screen a use opens (not from the main wheel), the thing that was used.
 std::optional<ue3::Vector> AnchorOf(wu::Screen screen, ue3::Object* handler, ue3::Object* controller, std::uint32_t opening,
     bool fromWheel) {
-    if (screen == wu::Screen::Loot && handler != nullptr && ue3::IsA(handler, gLootHandlerClass) && ue3::runtime::IsAlive(handler)) {
+    if (screen == wu::Screen::Loot && handler != nullptr && ue3::runtime::IsAlive(handler) && ue3::IsA(handler, gLootHandlerClass)) {
         ue3::Object* const inventory = gLootInventory.Read<ue3::Object*>(handler).value_or(nullptr);
         if (ue3::Object* const owner = inventory != nullptr ? OwningActor(inventory) : nullptr) {
             if (gAnchorLogged != opening) {
@@ -435,7 +457,7 @@ std::optional<ue3::Vector> AnchorOf(wu::Screen screen, ue3::Object* handler, ue3
             return player::Location(owner);
         }
     }
-    if (screen == wu::Screen::SkillGame && handler != nullptr && ue3::IsA(handler, gSkillGameHandlerClass) && ue3::runtime::IsAlive(handler)) {
+    if (screen == wu::Screen::SkillGame && handler != nullptr && ue3::runtime::IsAlive(handler) && ue3::IsA(handler, gSkillGameHandlerClass)) {
         ue3::Object* const dependent = gSkillGameDependent.Read<ue3::Object*>(handler).value_or(nullptr);
         if (ue3::Object* const owner = dependent != nullptr ? OwningActor(dependent) : nullptr) {
             if (gAnchorLogged != opening) {
@@ -457,27 +479,28 @@ std::optional<ue3::Vector> AnchorOf(wu::Screen screen, ue3::Object* handler, ue3
         screen == wu::Screen::Shop || screen == wu::Screen::ChoiceGUI || screen == wu::Screen::Terminal ||
         ((screen == wu::Screen::Inventory || screen == wu::Screen::XMods) && !fromWheel);
 #endif
-    if (usedScreen && gUsedAtOpening.target != nullptr && ue3::runtime::IsAlive(gUsedAtOpening.target)) {
+    if (ue3::Object* const usedTarget = usedScreen ? gUsedAtOpening.target.Live() : nullptr) {
         if (gAnchorLogged != opening) {
             gAnchorLogged = opening;
-            log::Info("world ui: the {} screen opened by using {}", wu::Name(screen), ue3::runtime::FullName(gUsedAtOpening.target));
+            log::Info("world ui: the {} screen opened by using {}", wu::Name(screen), ue3::runtime::FullName(usedTarget));
         }
-        return player::Location(gUsedAtOpening.target);
+        return player::Location(usedTarget);
     }
-    if (screen == wu::Screen::Shop && handler != nullptr && ue3::IsA(handler, gShopHandlerClass) && ue3::runtime::IsAlive(handler)) {
+    if (screen == wu::Screen::Shop && handler != nullptr && ue3::runtime::IsAlive(handler) && ue3::IsA(handler, gShopHandlerClass)) {
         ue3::Object* const shop = gShopActor.Read<ue3::Object*>(handler).value_or(nullptr);
         auto const at = shop != nullptr && ue3::runtime::IsAlive(shop) ? player::Location(shop) : std::nullopt;
         if (!at) {
             return std::nullopt;
         }
         if (gVendor.opening != opening) {
-            gVendor = {opening, NearestPawn(*at, player::Pawn(controller))};
+            ue3::Object* const vendorPawn = NearestPawn(*at, player::Pawn(controller));
+            gVendor = {opening, ue3::Kept(vendorPawn)};
             ue3::Reflection& r = ue3::runtime::Get();
-            log::Info("world ui: the shop's vendor: {}", gVendor.pawn != nullptr ? r.FullName(gVendor.pawn)
-                                                                                : std::string("none near its shop actor (the screen faces the shop actor)"));
+            log::Info("world ui: the shop's vendor: {}", vendorPawn != nullptr ? r.FullName(vendorPawn)
+                                                                               : std::string("none near its shop actor (the screen faces the shop actor)"));
         }
-        if (gVendor.pawn != nullptr && ue3::runtime::IsAlive(gVendor.pawn)) {
-            if (auto const v = player::Location(gVendor.pawn)) {
+        if (ue3::Object* const vendorPawn = gVendor.pawn.Live()) {
+            if (auto const v = player::Location(vendorPawn)) {
                 return v;
             }
         }
@@ -780,7 +803,7 @@ void Tick(Link const& link) {
         ue3::Object* const selection = controller != nullptr ? gPlayerSelection.Read<ue3::Object*>(controller).value_or(nullptr) : nullptr;
         ue3::Object* const target = selection != nullptr ? gCurrentTarget.Read<ue3::Object*>(selection).value_or(nullptr) : nullptr;
         if (target != nullptr && ue3::runtime::IsAlive(target)) {
-            gUsed = {target, GetTickCount64()};
+            gUsed = {ue3::Kept(target), GetTickCount64()};
         }
     }
     if (link.setState == nullptr || !settings.on || !mode || !wu::ScreenMode(*mode)) {
@@ -834,8 +857,9 @@ void Tick(Link const& link) {
 #endif
     }
 #if defined(MEVR_GAME_LE2)
-    std::erase_if(gHiddenBrowsers, [&](ue3::Object* panel) {
-        return std::none_of(browsers.begin(), browsers.end(), [&](OpenPanel const* browser) { return browser->panel == panel; });
+    std::erase_if(gHiddenBrowsers, [&](ue3::Kept const& kept) {
+        ue3::Object* const panel = kept.Live();
+        return panel == nullptr || std::none_of(browsers.begin(), browsers.end(), [&](OpenPanel const* browser) { return browser->panel == panel; });
     });
     bool const fromBrowser = !browsers.empty() &&
         (base == nullptr || wu::FromTag(base->tag) == wu::Screen::MenuBrowser || base == browserPage);
@@ -892,7 +916,8 @@ void Tick(Link const& link) {
 #else
     bool gameRendersUiWorld = KeepsUiWorld(settings, screen) && base->fullScreen;
     if (!gameRendersUiWorld && KeepsUiWorld(settings, screen)) {
-        auto const cleared = std::find(gClearedPanels.begin(), gClearedPanels.end(), base->panel);
+        auto const cleared = std::find_if(gClearedPanels.begin(), gClearedPanels.end(),
+            [&](ue3::Kept const& k) { return k.Live() == base->panel; });
         if (cleared != gClearedPanels.end() && StillPanel(base->panel) && gPanelFullScreen.WriteBool(base->panel, true)) {
             gClearedPanels.erase(cleared);
             gameRendersUiWorld = true;
@@ -910,13 +935,14 @@ void Tick(Link const& link) {
     if (!matched && gOpening.Pending() && screen != wu::Screen::MenuBrowser) CancelOpening(link);
     auto const origin = gOpeningSource.Observe(*mode, screen, visibleScreens);
     bool const railOpening = origin == vr::game_menu::Origin::OmniRail;
-    std::erase_if(gClearedPanels, [&](ue3::Object* p) {
-        return std::none_of(panels.begin(), panels.end(), [&](OpenPanel const& o) { return o.panel == p; });  // closed since
+    std::erase_if(gClearedPanels, [&](ue3::Kept const& kept) {
+        ue3::Object* const p = kept.Live();
+        return p == nullptr || std::none_of(panels.begin(), panels.end(), [&](OpenPanel const& o) { return o.panel == p; });  // closed since
     });
     for (OpenPanel const& o : panels) {
         bool const keepsUiWorld = &o == base && gameRendersUiWorld;  // the sequels' figure shown: its UI world stays
         if (o.fullScreen && ScreenOf(o.tag) != wu::Screen::None && !keepsUiWorld && gPanelFullScreen.WriteBool(o.panel, false)) {
-            gClearedPanels.push_back(o.panel);
+            gClearedPanels.push_back(ue3::Kept(o.panel));
             log::Info("world ui: the {} screen isn't full screen any more: the level renders behind it, not the game's UI world", o.tag);
         }
 #if defined(MEVR_GAME_LE3)
@@ -924,14 +950,14 @@ void Tick(Link const& link) {
         // the flag again as a page opens in the same movie (research/le3-native-gui.md item 5), so a movie already told is
         // told again whenever it reads true again; else the void came back behind the next page.
         if (o.uiWorld && ScreenOf(o.tag) != wu::Screen::None && !keepsUiWorld && SetRequiresUiWorld(o.panel, false)) {
-            if (std::find(gUiWorldCleared.begin(), gUiWorldCleared.end(), o.panel) == gUiWorldCleared.end()) {
-                gUiWorldCleared.push_back(o.panel);
+            if (std::none_of(gUiWorldCleared.begin(), gUiWorldCleared.end(), [&](ue3::Kept const& k) { return k.Live() == o.panel; })) {
+                gUiWorldCleared.push_back(ue3::Kept(o.panel));
                 log::Info("world ui: the {} screen doesn't ask for the game's UI world any more (SFXGUIMovie.SetRequiresUIWorld(false)): "
                           "the level renders behind it", o.tag);
             } else {
                 ++gUiWorldClearedAgain;
-                if (std::find(gUiWorldAskedAgain.begin(), gUiWorldAskedAgain.end(), o.panel) == gUiWorldAskedAgain.end()) {
-                    gUiWorldAskedAgain.push_back(o.panel);
+                if (std::none_of(gUiWorldAskedAgain.begin(), gUiWorldAskedAgain.end(), [&](ue3::Kept const& k) { return k.Live() == o.panel; })) {
+                    gUiWorldAskedAgain.push_back(ue3::Kept(o.panel));
                     log::Info("world ui: the {} screen asked for the game's UI world again (its script, as a page opened): told again "
                               "it doesn't", o.tag);
                 }
@@ -948,7 +974,7 @@ void Tick(Link const& link) {
         ++gS.opening;
         gS.screen = wu::Name(screen);
         std::uint64_t const now = GetTickCount64();
-        gUsedAtOpening = wu::UseAnchor(origin) && gUsed.target != nullptr && now - gUsed.ms < kUsedWithinMs ? gUsed : Used{};
+        gUsedAtOpening = wu::UseAnchor(origin) && gUsed.target.Live() != nullptr && now - gUsed.ms < kUsedWithinMs ? gUsed : Used{};
     }
     wu::State state;
     state.active = 1;
@@ -988,13 +1014,14 @@ void Tick(Link const& link) {
     if (onWrist && fromBrowser) {
         // Back from a child can push a fresh browser over the old one. Only the current page's movie belongs on the wrist.
         for (auto const* browser : browsers) {
-            auto const hidden = std::find(gHiddenBrowsers.begin(), gHiddenBrowsers.end(), browser->panel);
+            auto const hidden = std::find_if(gHiddenBrowsers.begin(), gHiddenBrowsers.end(),
+                [&](ue3::Kept const& k) { return k.Live() == browser->panel; });
             if (browser == base) {
                 if (hidden != gHiddenBrowsers.end() && SetMovieVisibility(browser->panel, true)) {
                     gHiddenBrowsers.erase(hidden);
                 }
             } else if (browser->visible && hidden == gHiddenBrowsers.end() && SetMovieVisibility(browser->panel, false)) {
-                gHiddenBrowsers.push_back(browser->panel);
+                gHiddenBrowsers.push_back(ue3::Kept(browser->panel));
             }
         }
     } else {
@@ -1013,8 +1040,8 @@ void Tick(Link const& link) {
     state.wristAboveM = settings.wristAboveM;
     state.wristTowardM = settings.wristTowardM;
     // The bypass puzzle being played: the host keeps the game pointer off its screen and shows the d-pad (research/53 section 6.3).
-    bool const puzzle = screen == wu::Screen::SkillGame && base->handler != nullptr && ue3::IsA(base->handler, gSkillGameHandlerClass) &&
-                        ue3::runtime::IsAlive(base->handler) && gSkillGameActive.ReadBool(base->handler).value_or(false);
+    bool const puzzle = screen == wu::Screen::SkillGame && base->handler != nullptr && ue3::runtime::IsAlive(base->handler) &&
+                        ue3::IsA(base->handler, gSkillGameHandlerClass) && gSkillGameActive.ReadBool(base->handler).value_or(false);
     state.puzzle = puzzle ? 1 : 0;
     if (puzzle != gPuzzleLogged) {
         gPuzzleLogged = puzzle;

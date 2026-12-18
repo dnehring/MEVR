@@ -127,6 +127,56 @@ public:
         *out = host_.value_or(spi::Game::Launcher);
         return host_ ? spi::Return::Success : spi::Return::FailureGeneric;
     }
+    // POD-only SEH helper so an uncommitted/guard page in an executable section returns no match instead of faulting.
+    static bool FindPatternInSectionGuarded(std::uint8_t const* data, std::size_t size,
+        std::uint8_t const* bytes, std::uint8_t const* mask, std::size_t patLen, std::size_t* outOffset) noexcept {
+        if (patLen == 0 || size < patLen) {
+            return false;
+        }
+        __try {
+            std::size_t const limit = size - patLen;
+            for (std::size_t i = 0; i <= limit; ++i) {
+                bool match = true;
+                for (std::size_t j = 0; j < patLen; ++j) {
+                    if (mask[j] != 0 && data[i + j] != bytes[j]) {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) {
+                    *outOffset = i;
+                    return true;
+                }
+            }
+            return false;
+        } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION || GetExceptionCode() == EXCEPTION_GUARD_PAGE
+                ? EXCEPTION_EXECUTE_HANDLER
+                : EXCEPTION_CONTINUE_SEARCH) {
+            return false;
+        }
+    }
+
+    static bool ValidatePeHeaders(std::uint8_t const* base, IMAGE_NT_HEADERS64 const** outNt) noexcept {
+        if (base == nullptr || outNt == nullptr) {
+            return false;
+        }
+        auto const* const dos = reinterpret_cast<IMAGE_DOS_HEADER const*>(base);
+        if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < static_cast<LONG>(sizeof(IMAGE_DOS_HEADER))
+            || dos->e_lfanew > 0x100000) {
+            return false;
+        }
+        auto const* const nt = reinterpret_cast<IMAGE_NT_HEADERS64 const*>(base + dos->e_lfanew);
+        if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
+            return false;
+        }
+        std::uint64_t const minImage = static_cast<std::uint64_t>(dos->e_lfanew) + sizeof(IMAGE_NT_HEADERS64);
+        if (nt->OptionalHeader.SizeOfImage <= minImage) {
+            return false;
+        }
+        *outNt = nt;
+        return true;
+    }
+
     spi::Return FindPattern(void** out, char* text) override {
         if (out == nullptr || text == nullptr) {
             return spi::Return::FailureInvalidParam;
@@ -138,16 +188,29 @@ public:
             return tooLong ? spi::Return::FailurePatternTooLong : spi::Return::FailurePatternInvalid;
         }
         auto* const base = reinterpret_cast<std::uint8_t*>(GetModuleHandleW(nullptr));
-        auto const* const dos = reinterpret_cast<IMAGE_DOS_HEADER const*>(base);
-        auto const* const nt = reinterpret_cast<IMAGE_NT_HEADERS64 const*>(base + dos->e_lfanew);
+        IMAGE_NT_HEADERS64 const* nt = nullptr;
+        if (!ValidatePeHeaders(base, &nt)) {
+            return spi::Return::FailureGeneric;
+        }
+        std::vector<std::uint8_t> maskBytes(pattern->mask.size());
+        for (std::size_t k = 0; k < pattern->mask.size(); ++k) {
+            maskBytes[k] = pattern->mask[k] ? 1u : 0u;
+        }
+        std::uint64_t const imageSize = nt->OptionalHeader.SizeOfImage;
         IMAGE_SECTION_HEADER const* section = IMAGE_FIRST_SECTION(nt);
         for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
-            if ((section->Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0) {
+            if ((section->Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0 || section->Misc.VirtualSize == 0) {
                 continue;
             }
-            std::span<std::uint8_t const> const memory(base + section->VirtualAddress, section->Misc.VirtualSize);
-            if (auto const at = mevr::loader::FindPattern(memory, *pattern)) {
-                *out = base + section->VirtualAddress + *at;
+            std::uint64_t const start = section->VirtualAddress;
+            std::uint64_t const end = start + section->Misc.VirtualSize;
+            if (end < start || end > imageSize) {
+                continue;
+            }
+            std::size_t offset = 0;
+            if (FindPatternInSectionGuarded(base + section->VirtualAddress, section->Misc.VirtualSize,
+                    pattern->bytes.data(), maskBytes.data(), pattern->bytes.size(), &offset)) {
+                *out = base + section->VirtualAddress + offset;
                 return spi::Return::Success;
             }
         }
@@ -241,11 +304,15 @@ void Attach(Plugin& plugin) {
         Log("%s faulted in SpiOnAttach (exception 0x%08lX): left unattached", Narrow(plugin.name).c_str(), fault);
         return;
     }
+    if (!ok) {
+        Log("%s returned false from SpiOnAttach: left unattached", Narrow(plugin.name).c_str());
+        return;
+    }
     {
         std::lock_guard const lock(gPluginsMutex);
         plugin.attached = true;
     }
-    Log("%s attached%s", Narrow(plugin.name).c_str(), ok ? "" : " (it reported a failure)");
+    Log("%s attached", Narrow(plugin.name).c_str());
 }
 
 DWORD WINAPI AttachThread(void* parameter) {
@@ -272,16 +339,24 @@ void AttachAll(bool preload) {
 // The .text of the exe on disk vs in memory (research/33): done once most samples differ.
 bool WaitForDecryption(DWORD timeoutMs) {
     auto* const base = reinterpret_cast<std::uint8_t const*>(GetModuleHandleW(nullptr));
-    auto const* const dos = reinterpret_cast<IMAGE_DOS_HEADER const*>(base);
-    auto const* const nt = reinterpret_cast<IMAGE_NT_HEADERS64 const*>(base + dos->e_lfanew);
+    IMAGE_NT_HEADERS64 const* nt = nullptr;
+    if (!SharedInterface::ValidatePeHeaders(base, &nt)) {
+        Log("invalid PE headers: not waiting for decryption");
+        return true;
+    }
     IMAGE_SECTION_HEADER const* text = nullptr;
     bool protectedExe = false;
+    std::uint64_t const imageSize = nt->OptionalHeader.SizeOfImage;
     IMAGE_SECTION_HEADER const* section = IMAGE_FIRST_SECTION(nt);
     for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
         char name[9]{};
         std::memcpy(name, section->Name, 8);
         if (std::strcmp(name, ".text") == 0) {
-            text = section;
+            std::uint64_t const start = section->VirtualAddress;
+            std::uint64_t const end = start + section->Misc.VirtualSize;
+            if (end >= start && end <= imageSize) {
+                text = section;
+            }
         } else if (std::strcmp(name, ".ooa") == 0) {
             protectedExe = true;  // EA's DRM section
         }
@@ -308,6 +383,8 @@ bool WaitForDecryption(DWORD timeoutMs) {
     }
     ULONGLONG const start = GetTickCount64();
     int polls = 0;
+    int prevDiffering = -1;
+    int stablePolls = 0;
     for (;;) {
         int differing = 0;
         for (std::size_t i = 0; i < offsets.size(); ++i) {
@@ -321,10 +398,29 @@ bool WaitForDecryption(DWORD timeoutMs) {
         }
         ++polls;
         if (LooksDecrypted(differing, static_cast<int>(offsets.size()))) {
-            Log("the exe's code is decrypted (%d of %zu samples differ from the file; %d polls, %llu ms)", differing, offsets.size(), polls,
-                GetTickCount64() - start);
-            return true;
+            // Wait for decryption progress to stabilize (3 consecutive non-increasing polls ~10 ms apart, or
+            // all samples decrypted confirmed on the next poll) so we do not race the final ~10% tail.
+            if (differing == prevDiffering) {
+                ++stablePolls;
+            } else {
+                prevDiffering = differing;
+                stablePolls = 0;
+            }
+            int const neededStable = differing == static_cast<int>(offsets.size()) ? 1 : 3;
+            if (stablePolls >= neededStable) {
+                Log("the exe's code is decrypted (%d of %zu samples differ from the file; %d polls, %llu ms)", differing, offsets.size(), polls,
+                    GetTickCount64() - start);
+                return true;
+            }
+            if (GetTickCount64() - start > timeoutMs) {
+                Log("the exe's code decrypted (%d of %zu samples differ) at timeout (%lu ms): attaching", differing, offsets.size(), timeoutMs);
+                return true;
+            }
+            Sleep(10);
+            continue;
         }
+        prevDiffering = -1;
+        stablePolls = 0;
         if (GetTickCount64() - start > timeoutMs) {
             Log("the exe's code still looks encrypted after %lu ms (%d of %zu samples differ): attaching anyway", timeoutMs, differing,
                 offsets.size());
@@ -474,7 +570,7 @@ DWORD WINAPI Run(void*) {
 
 } // namespace
 
-BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
     switch (reason) {
     case DLL_PROCESS_ATTACH: {
         DisableThreadLibraryCalls(instance);
@@ -487,29 +583,34 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
     }
     case DLL_PROCESS_DETACH: {
         // As LEBinkProxy does (our host treats it as the process exiting; it has usually shut down in its
-        // ExitProcess hook already). Nothing here blocks: the process may be exiting while our thread was killed
-        // holding a lock (during the 60 s DRM wait, say), and waiting for it would hang the exit. A lock that's taken
-        // means skipping that step.
-        std::vector<Plugin> attached;
+        // ExitProcess hook already). Nothing here blocks or heap-allocates: copy detach points into a fixed
+        // stack buffer under try_to_lock so process termination cannot deadlock on the heap or CRT locks.
+        constexpr std::size_t kMaxDetach = 64;
+        spi::AttachPoint detachPoints[kMaxDetach]{};
+        std::size_t detachCount = 0;
         {
             std::unique_lock lock(gPluginsMutex, std::try_to_lock);
             if (lock.owns_lock()) {
                 for (Plugin const& p : gPlugins) {
-                    if (p.attached && p.onDetach != nullptr) {
-                        attached.push_back(p);
+                    if (p.attached && p.onDetach != nullptr && detachCount < kMaxDetach) {
+                        detachPoints[detachCount++] = p.onDetach;
                     }
                 }
             }
         }
-        for (Plugin const& p : attached) {
+        for (std::size_t i = 0; i < detachCount; ++i) {
             DWORD fault = 0;
-            CallGuarded(p.onDetach, gInterface, &fault);
+            CallGuarded(detachPoints[i], gInterface, &fault);
         }
-        TryLog("detached");
-        std::unique_lock lock(gLogMutex, std::try_to_lock);
-        if (lock.owns_lock() && gLog != nullptr) {
-            std::fclose(gLog);
-            gLog = nullptr;
+        // Only flush/close CRT FILE* on explicit FreeLibrary (reserved == nullptr); during OS process
+        // termination (reserved != nullptr) another thread may have been killed holding the CRT _lock_file.
+        if (reserved == nullptr) {
+            TryLog("detached");
+            std::unique_lock lock(gLogMutex, std::try_to_lock);
+            if (lock.owns_lock() && gLog != nullptr) {
+                std::fclose(gLog);
+                gLog = nullptr;
+            }
         }
         break;
     }

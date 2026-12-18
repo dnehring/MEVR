@@ -55,6 +55,7 @@
 #include <cstdint>
 #include <format>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -123,6 +124,8 @@ struct SkeletonInfo {
     std::vector<int> gunBones;
     // The camera hook bones (`Camera`, `God`; research/18): the writer never writes them.
     std::vector<int> cameraHooks;
+    // Immutable topology shared with engine/BonePose without per-tick vector copies.
+    std::shared_ptr<engine::bone_pose::SkeletonTopology const> topology;
 };
 std::optional<SkeletonInfo> gSkeleton;
 
@@ -638,6 +641,32 @@ SkeletonInfo const* Skeleton(ue3::Object* mesh) {
                 ? std::string("none found (the gun stays in the right hand)")
                 : std::format("{} from {}", info.gunBones.size(), info.bones.names[static_cast<std::size_t>(info.gunBones.front())]));
     }
+    {
+        auto topo = std::make_shared<engine::bone_pose::SkeletonTopology>();
+        topo->boneCount = info.boneCount;
+        topo->parents = info.bones.parents;
+        topo->keep.reserve(info.cameraHooks.size());
+        topo->keepKeys.reserve(info.cameraHooks.size());
+        topo->keepMask.assign(static_cast<std::size_t>(info.boneCount), 0);
+        for (int bone : info.cameraHooks) {
+            if (bone >= 0 && bone < info.boneCount) {
+                topo->keep.push_back(bone);
+                topo->keepKeys.push_back(info.bones.keys[static_cast<std::size_t>(bone)]);
+                topo->keepMask[static_cast<std::size_t>(bone)] = 1;
+            }
+        }
+        if (info.torso) {
+            topo->torsoChain = *info.torso;
+            topo->torsoKeys.reserve(topo->torsoChain.spine.size() + 2);
+            for (int bone : topo->torsoChain.spine) {
+                topo->torsoKeys.push_back(info.bones.keys[static_cast<std::size_t>(bone)]);
+            }
+            for (int bone : topo->torsoChain.collars) {
+                topo->torsoKeys.push_back(bone >= 0 ? info.bones.keys[static_cast<std::size_t>(bone)] : 0);
+            }
+        }
+        info.topology = std::move(topo);
+    }
     gSkeleton = std::move(info);
     return &*gSkeleton;
 }
@@ -1078,13 +1107,9 @@ void DriveSeated(vehicle_seat::Seat const& seat, bool poseHands = true) {
     engine::bone_pose::Request request;
     request.mesh = mesh;
     request.boneCount = info->boneCount;
-    request.parents = info->bones.parents;
+    request.topology = info->topology;
     request.body = *frame;
     request.head = info->head;
-    request.keep = info->cameraHooks;
-    for (int bone : info->cameraHooks) {
-        request.keepKeys.push_back(info->bones.keys[bone]);
-    }
     request.maxStretch = hand_calibration::ArmStretch();
     std::string driven;
     ik::Vec3 const up = frame->up;
@@ -1403,13 +1428,9 @@ void Drive(double deltaSeconds) {
     engine::bone_pose::Request request;
     request.mesh = mesh;
     request.boneCount = info->boneCount;
-    request.parents = info->bones.parents;
+    request.topology = info->topology;
     request.body = *frame;
     request.head = info->head;
-    request.keep = info->cameraHooks;
-    for (int bone : info->cameraHooks) {
-        request.keepKeys.push_back(info->bones.keys[bone]);
-    }
     // Where these goals are computed (engine/bone_pose GoalFrame, research/le2-vrik.md "Arm IK across root-motion steps"): the
     // mesh's frame now and the camera's hook bone in the pose they are computed against, so the writer keeps them with the
     // camera when a root-motion step moves the component under them (ME2's vault).
@@ -1485,13 +1506,7 @@ void Drive(double deltaSeconds) {
             engine::bone_pose::Torso& t = request.torso;
             if (body_follow::Fill(targets, *worldToComponent, *frame, body->pawn, bones, deltaSeconds, t.goal)) {
                 t.enabled = true;
-                t.chain = *info->torso;
-                for (int bone : t.chain.spine) {
-                    t.keys.push_back(info->bones.keys[bone]);
-                }
-                for (int bone : t.chain.collars) {
-                    t.keys.push_back(bone >= 0 ? info->bones.keys[bone] : 0);
-                }
+                // Chain and bone-name keys are shared via request.topology (built once per skeleton asset).
                 torso = true;
             }
         }
@@ -2174,6 +2189,23 @@ void Drive(double deltaSeconds) {
                 request.torso.goal.forward = ik::Normalize(fwd, request.torso.goal.forward);
             }
             request.gunShift = ik::Rotate(toNext->rotation, request.gunShift);
+            if (request.contact.enabled) {
+                for (ik::hand_contact::Capsule& capsule : request.contact.capsules) {
+                    capsule.a = ik::Apply(*toNext, capsule.a);
+                    capsule.b = ik::Apply(*toNext, capsule.b);
+                }
+                for (ik::hand_contact::Wall& wall : request.contact.walls) {
+                    wall.point = ik::Apply(*toNext, wall.point);
+                    wall.normal = ik::Normalize(ik::Rotate(toNext->rotation, wall.normal), wall.normal);
+                }
+                for (ik::hand_contact::Wall& wall : request.contact.freeWalls) {
+                    wall.point = ik::Apply(*toNext, wall.point);
+                    wall.normal = ik::Normalize(ik::Rotate(toNext->rotation, wall.normal), wall.normal);
+                }
+            }
+            if (request.bodyScale.Active()) {
+                request.bodyScale.pivot = ik::Apply(*toNext, request.bodyScale.pivot);
+            }
             ++gNextFramePredicted;
             if (!gNextFrameLogged) {
                 gNextFrameLogged = true;

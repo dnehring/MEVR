@@ -44,7 +44,7 @@ using FramePostHandler = void (*)(ue3::Object* context, ue3::Function* function,
 // Per-invocation bracket around the existing hook body, including skip/answer/early return and
 // exceptions. Enter returns an opaque identity; Leave runs in reverse registration order in __finally.
 // Leave must be noexcept and validate any temporary writes before restoring them. Direct ProcessEvent
-// calls are outside this seam. Register before Install; false refuses invalid/over-capacity entries.
+// calls are outside this seam. Safe to register before or after Install (RCU table); false refuses invalid/over-capacity entries.
 using ScopedCall = mevr::CallScope<ue3::Object, ue3::Function>;
 bool AddScopedHandler(ue3::Function* function, ScopedCall::Enter enter, ScopedCall::Leave leave);
 // Inside a ScopedCall::Enter only (as AnswerCallerObject inside an AnswerHandler): the calling frame's Object (the object
@@ -54,7 +54,7 @@ bool AddScopedHandler(ue3::Function* function, ScopedCall::Enter enter, ScopedCa
 ue3::Object* ScopedCallerObject();
 ue3::Function* ScopedCallerFunction();
 
-// Register before Install; the table is read without locking while hooked.
+// Safe to register before or after Install; hot-path readers use lock-free RCU snapshots.
 void AddPostHandler(ue3::Function* function, Handler handler);
 void AddFramePostHandler(ue3::Function* function, FramePostHandler handler);
 // Only for a function without parameters (the caller checks with our reflection layer), as AddSkipHandler.
@@ -66,6 +66,8 @@ ue3::Object* AnswerCallerObject();
 // consumes the call's EX_EndFunctionParms token, as the engine's own parameter loop would, and runs nothing else. If
 // that token isn't the next bytecode byte the call runs as normal (logged once).
 void AddSkipHandler(ue3::Function* function, SkipHandler handler);
+// Drops entries whose streamed UFunction* has been unloaded (called on world change).
+void PruneDead();
 void ClearHandlers();
 
 // A development trace (game/call_trace): sees every script call before it runs, with the frame's Node (the calling

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core/ik/ArmLength.hpp"
+#include "core/ik/Ik.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -34,7 +35,7 @@ double ReachWeight(double meters, double nearMeters, double fadeMeters) {
         return 1.0;
     }
     double const fade = std::isfinite(fadeMeters) && fadeMeters > 1e-6 ? fadeMeters : 1e-6;
-    double const t = std::clamp((meters - nearMeters) / fade, 0.0, 1.0);
+    double const t = SafeClamp((meters - nearMeters) / fade, 0.0, 1.0, 0.0);
     return t * t * (3.0 - 2.0 * t);
 }
 
@@ -42,7 +43,7 @@ double ScaledReach(double full, double weight) {
     if (!std::isfinite(full) || !std::isfinite(weight)) {
         return 1.0;
     }
-    return 1.0 + (full - 1.0) * std::clamp(weight, 0.0, 1.0);
+    return 1.0 + (full - 1.0) * SafeClamp(weight, 0.0, 1.0, 0.0);
 }
 
 } // namespace mevr::ik

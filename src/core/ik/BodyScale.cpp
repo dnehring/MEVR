@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core/ik/BodyScale.hpp"
+#include "core/ik/Ik.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -48,12 +49,12 @@ std::optional<double> Factor(double viewEyeHeight, double shepardEyeHeight, doub
     if (!(unitsPerMeter > 0.0) || !Plausible(viewEyeHeight, unitsPerMeter) || !Plausible(shepardEyeHeight, unitsPerMeter)) {
         return std::nullopt;
     }
-    return std::clamp(viewEyeHeight / shepardEyeHeight, kMin, kMax);
+    return SafeClamp(viewEyeHeight / shepardEyeHeight, kMin, kMax, 1.0);
 }
 
 double Approach(double current, double target, double ratePerSecond, double dt) {
-    double const step = std::max(0.0, ratePerSecond) * std::max(0.0, dt);
-    return current + std::clamp(target - current, -step, step);
+    double const step = SafeMax(ratePerSecond, 0.0) * SafeMax(dt, 0.0);
+    return current + SafeClamp(target - current, -step, step, 0.0);
 }
 
 double Resume(double current, double target, double ratePerSecond, double dt, double idleSeconds, bool fixedTarget) {

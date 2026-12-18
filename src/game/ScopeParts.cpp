@@ -58,7 +58,7 @@ ue3::Function* gIsBoneHidden = nullptr;
 bool gLookedUp = false;
 bool gAvailable = false;
 
-ue3::Object* gMesh = nullptr;          // the component the bones below were hidden on
+ue3::Kept gMesh;                       // the component the bones below were hidden on
 std::vector<int> gHidden;              // bones this module hid (not ones the game had hidden)
 std::vector<std::string> gHiddenNames;
 std::string gWantedKey;                // the list and sight bone the hidden set was chosen for
@@ -119,7 +119,7 @@ std::string ObjectText(ue3::Object const* object) {
 std::string MaterialText(ue3::Object* material) {
     std::string out = ObjectText(material);
     ue3::Object* at = material;
-    for (int depth = 0; depth < 3 && at != nullptr && ue3::IsA(at, gMaterialInstance); ++depth) {
+    for (int depth = 0; depth < 3 && at != nullptr && ue3::runtime::IsAlive(at) && ue3::IsA(at, gMaterialInstance); ++depth) {
         if (ue3::IsA(at, gMaterialInstanceConstant)) {
             std::string scalars;
             if (auto const list = gScalars.ElementsOf(at, 256)) {
@@ -186,11 +186,12 @@ void LogMaterials(ue3::Object* mesh, char const* weapon) {
 #endif
 
 void RestoreNow(char const* why) {
-    if (gMesh != nullptr && !gHidden.empty()) {
-        bool const alive = ue3::runtime::Up() && ue3::runtime::IsAlive(gMesh) && gUnHideBone != nullptr;
+    if (gMesh && !gHidden.empty()) {
+        ue3::Object* const liveMesh = ue3::runtime::Up() && gUnHideBone != nullptr ? gMesh.Live() : nullptr;
+        bool const alive = liveMesh != nullptr;
         if (alive) {
             for (int bone : gHidden) {
-                Unhide(gMesh, bone);
+                Unhide(liveMesh, bone);
             }
             ++gRestores;
         }
@@ -202,7 +203,7 @@ void RestoreNow(char const* why) {
             log::Info("sights: {} {} again ({})", alive ? "showed" : "couldn't show (the gun's mesh is gone)", names, why);
         }
     }
-    gMesh = nullptr;
+    gMesh = ue3::Kept();
     gHidden.clear();
     gHiddenNames.clear();
     gWantedKey.clear();
@@ -226,11 +227,11 @@ void Update(bool up, std::vector<std::string> const& wanted, std::optional<std::
     if (!LookUp()) {
         return;
     }
-    if (mesh != gMesh) {
+    if (mesh != gMesh.Live()) {
         if (!gHidden.empty()) {
             RestoreNow(mesh == nullptr ? "the gun was put away" : "another gun");
         }
-        gMesh = nullptr;
+        gMesh = ue3::Kept();
         gWantedKey.clear();
     }
     std::string key;
@@ -265,7 +266,7 @@ void Update(bool up, std::vector<std::string> const& wanted, std::optional<std::
     }
     sv::HideChoice const choice = sv::PartsToHide(bones->names, bones->parents, sightBone, wanted);
     gWantedKey = key;
-    gMesh = mesh;
+    gMesh = ue3::Kept(mesh);
     std::vector<std::string> already;
     for (std::size_t index : choice.bones) {
         int const bone = static_cast<int>(index);
@@ -315,7 +316,7 @@ void Shutdown(bool exiting) {
     if (!exiting) {
         RestoreNow("the mod unloads");
     }
-    gMesh = nullptr;
+    gMesh = ue3::Kept();
     gHidden.clear();
     gHiddenNames.clear();
     gWantedKey.clear();

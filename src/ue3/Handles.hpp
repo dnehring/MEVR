@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <type_traits>
 
 namespace mevr::ue3 {
 
@@ -25,6 +26,10 @@ inline constexpr Reach kEveryGame = Reach::EveryGame;
 
 namespace detail {
 bool Resolvable(Reach reach);
+// Generation counter bumped on world change (NoteWorld) and Shutdown: auto-invalidates every ClassRef,
+// FunctionRef, and FieldRef in O(1) while preserving constexpr constructors and trivial destructibility.
+std::uint32_t HandleEpoch() noexcept;
+void BumpHandleEpoch() noexcept;
 }
 
 // A class by "Package.Name".
@@ -33,13 +38,14 @@ public:
     explicit constexpr ClassRef(char const* path, Reach reach = Reach::Modules) : path_(path), reach_(reach) {}
     Class* Get();
     char const* Path() const { return path_; }
-    void Reset() { cls_ = nullptr, tried_ = false; }
+    void Reset() { cls_ = nullptr, tried_ = false, epoch_ = 0; }
 
 private:
     char const* path_;
     Reach reach_;
     Class* cls_ = nullptr;
     bool tried_ = false;
+    std::uint32_t epoch_ = 0;
 };
 
 // A function declared on exactly that class: "Engine.Actor.SetRotation".
@@ -49,13 +55,14 @@ public:
     Function* Get();
     char const* Path() const { return path_; }
     Reach Reaches() const { return reach_; }
-    void Reset() { function_ = nullptr, tried_ = false; }
+    void Reset() { function_ = nullptr, tried_ = false, epoch_ = 0; }
 
 private:
     char const* path_;
     Reach reach_;
     Function* function_ = nullptr;
     bool tried_ = false;
+    std::uint32_t epoch_ = 0;
 };
 
 // The elements of an array field (a TArray of structs or pointers), with the element's size from
@@ -83,47 +90,95 @@ public:
     char const* Name() const { return name_; }
     // How far it resolves: its own reach, or its outer field's or function's.
     Reach Reaches() const { return outer_ != nullptr ? outer_->Reaches() : function_ != nullptr ? function_->Reaches() : reach_; }
-    void Reset() { info_.reset(), inner_.reset(), owner_ = nullptr, tried_ = false; }
+    void Reset() { info_.reset(), inner_.reset(), owner_ = nullptr, toldMisfit_ = false, tried_ = false, epoch_ = 0; }
 
     // The field inside `object` (or inside a struct value at `base` for a struct member), or
     // nullptr: unresolved, a null object, or a size that isn't sizeof(T).
     // A class's field also needs `object` to be one of that class (Fits).
-    template <class T>
-    T* In(void const* base) {
-        PropertyInfo const* const info = Get();
-        if (info == nullptr || base == nullptr || info->kind == Kind::Bool
-            || info->elementSize * info->arrayDim < static_cast<std::int32_t>(sizeof(T)) || !Fits(base)) {
+    // Passing a UObject-derived pointer directly to a struct-member or parameter FieldRef is refused
+    // (prevents C5-class bugs where callers forget `outer.Address(object)`).
+    template <class T, class Ptr>
+    T* In(Ptr base) {
+        if (!AcceptsBase<Ptr>()) {
             return nullptr;
         }
-        return reinterpret_cast<T*>(static_cast<std::uint8_t*>(const_cast<void*>(base)) + info->offset);
+        return InRaw<T>(static_cast<void const*>(base));
     }
-    // The value, or nullopt.
     template <class T>
-    std::optional<T> Read(void const* base) {
+    T* In(ObjectView const& view) {
+        PropertyInfo const* const info = Get();
+        if (info == nullptr || !view || info->kind == Kind::Bool
+            || info->elementSize * info->arrayDim < static_cast<std::int32_t>(sizeof(T)) || !FitsClass(view.cls)) {
+            return nullptr;
+        }
+        return reinterpret_cast<T*>(static_cast<std::uint8_t*>(static_cast<void*>(view.object)) + info->offset);
+    }
+
+    // The value, or nullopt.
+    template <class T, class Ptr>
+    std::optional<T> Read(Ptr base) {
         T const* const p = In<T>(base);
         return p != nullptr ? std::optional<T>(*p) : std::nullopt;
     }
+    template <class T>
+    std::optional<T> Read(ObjectView const& view) {
+        T const* const p = In<T>(view);
+        return p != nullptr ? std::optional<T>(*p) : std::nullopt;
+    }
+
     // Where a struct field's value starts (for its members' FieldRefs), or nullptr.
-    void* Address(void const* base) { return In<std::uint8_t>(base); }
+    template <class Ptr>
+    void* Address(Ptr base) { return In<std::uint8_t>(base); }
+    void* Address(ObjectView const& view) { return In<std::uint8_t>(view); }
+
     // Element `index` of a static array field (`T Foo[4]`), or nullptr: unresolved, out of range, or an
     // element size that isn't sizeof(T).
-    template <class T>
-    T* At(void const* base, std::int32_t index) {
-        PropertyInfo const* const info = Get();
-        if (info == nullptr || base == nullptr || info->kind == Kind::Bool || index < 0 || index >= info->arrayDim
-            || info->elementSize != static_cast<std::int32_t>(sizeof(T)) || !Fits(base)) {
+    template <class T, class Ptr>
+    T* At(Ptr base, std::int32_t index) {
+        if (!AcceptsBase<Ptr>()) {
             return nullptr;
         }
-        return reinterpret_cast<T*>(static_cast<std::uint8_t*>(const_cast<void*>(base)) + info->offset) + index;
+        return AtRaw<T>(static_cast<void const*>(base), index);
+    }
+    template <class T>
+    T* At(ObjectView const& view, std::int32_t index) {
+        PropertyInfo const* const info = Get();
+        if (info == nullptr || !view || info->kind == Kind::Bool || index < 0 || index >= info->arrayDim
+            || info->elementSize != static_cast<std::int32_t>(sizeof(T)) || !FitsClass(view.cls)) {
+            return nullptr;
+        }
+        return reinterpret_cast<T*>(static_cast<std::uint8_t*>(static_cast<void*>(view.object)) + info->offset) + index;
     }
 
     // Bool fields (bitfields: the property's mask in the uint32 at its offset).
-    std::optional<bool> ReadBool(void const* base);
-    bool WriteBool(void* base, bool value);
+    template <class Ptr>
+    std::optional<bool> ReadBool(Ptr base) {
+        if (!AcceptsBase<Ptr>()) {
+            return std::nullopt;
+        }
+        return ReadBoolRaw(static_cast<void const*>(base));
+    }
+    std::optional<bool> ReadBool(ObjectView const& view);
+
+    template <class Ptr>
+    bool WriteBool(Ptr base, bool value) {
+        if (!AcceptsBase<Ptr>()) {
+            return false;
+        }
+        return WriteBoolRaw(static_cast<void*>(base), value);
+    }
+    bool WriteBool(ObjectView const& view, bool value);
 
     // An array field's elements, or nullopt: unresolved, not an array, or an empty or implausible
     // array (more than `maxCount` elements, a null buffer with elements).
-    std::optional<Elements> ElementsOf(void const* base, std::int32_t maxCount = 4096);
+    template <class Ptr>
+    std::optional<Elements> ElementsOf(Ptr base, std::int32_t maxCount = 4096) {
+        if (!AcceptsBase<Ptr>()) {
+            return std::nullopt;
+        }
+        return ElementsOfRaw(static_cast<void const*>(base), maxCount);
+    }
+    std::optional<Elements> ElementsOf(ObjectView const& view, std::int32_t maxCount = 4096);
     // The array's inner property (its element), resolved with the field.
     PropertyInfo const* Inner();
 
@@ -133,8 +188,60 @@ public:
     // the engine's purge of an object whose empty array a camera-shake restore had set to 1, 2026-11-19,
     // research/le2-reload-crash.md). Refused, and said once per field in the log.
     bool Fits(void const* base);
+    // Zero-SEH class check for ObjectView (class fields only; struct-member/parameter fields return false).
+    bool FitsClass(Class const* cls);
 
 private:
+    template <class Ptr>
+    static constexpr bool IsUObjectPointer() noexcept {
+        if constexpr (!std::is_pointer_v<Ptr>) {
+            return false;
+        } else {
+            using Pointee = std::remove_cv_t<std::remove_pointer_t<Ptr>>;
+            if constexpr (std::is_class_v<Pointee>) {
+                return std::is_same_v<Pointee, Object> || std::is_base_of_v<Object, Pointee>;
+            } else {
+                return false;
+            }
+        }
+    }
+
+    template <class Ptr>
+    bool AcceptsBase() {
+        if constexpr (IsUObjectPointer<Ptr>()) {
+            if (outer_ != nullptr || function_ != nullptr) {
+                ReportMisusedObjectBase();
+                return false;
+            }
+        }
+        return true;
+    }
+
+    template <class T>
+    T* InRaw(void const* base) {
+        PropertyInfo const* const info = Get();
+        if (info == nullptr || base == nullptr || info->kind == Kind::Bool
+            || info->elementSize * info->arrayDim < static_cast<std::int32_t>(sizeof(T)) || !Fits(base)) {
+            return nullptr;
+        }
+        return reinterpret_cast<T*>(static_cast<std::uint8_t*>(const_cast<void*>(base)) + info->offset);
+    }
+
+    template <class T>
+    T* AtRaw(void const* base, std::int32_t index) {
+        PropertyInfo const* const info = Get();
+        if (info == nullptr || base == nullptr || info->kind == Kind::Bool || index < 0 || index >= info->arrayDim
+            || info->elementSize != static_cast<std::int32_t>(sizeof(T)) || !Fits(base)) {
+            return nullptr;
+        }
+        return reinterpret_cast<T*>(static_cast<std::uint8_t*>(const_cast<void*>(base)) + info->offset) + index;
+    }
+
+    std::optional<bool> ReadBoolRaw(void const* base);
+    bool WriteBoolRaw(void* base, bool value);
+    std::optional<Elements> ElementsOfRaw(void const* base, std::int32_t maxCount);
+    void ReportMisusedObjectBase();
+
     FieldRef* outer_ = nullptr;
     FunctionRef* function_ = nullptr;
     char const* classPath_ = nullptr;
@@ -145,6 +252,7 @@ private:
     std::optional<PropertyInfo> info_;
     std::optional<PropertyInfo> inner_;  // Kind::Array: the element's property
     bool tried_ = false;
+    std::uint32_t epoch_ = 0;
 };
 
 // IsA against a handle's class (false if it doesn't resolve).

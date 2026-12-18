@@ -90,7 +90,7 @@ Link gLink;
 
 // A cover slot that vaults or climbs, found on the cover list.
 struct Slot {
-    ue3::Object* link = nullptr;  // compared and called only while alive
+    ue3::Kept link;               // identity-checked across ticks (slot cache & traversal calls)
     int index = -1;
     std::string name;             // "CoverLink_10 slot 0"
     tv::Vec3 at{};
@@ -437,74 +437,77 @@ void RefreshSlots(ue3::Object* pawn, double now) {
     unsigned links = 0;
     while (link != nullptr && links < 4096 && slots.size() < kMaxSlots) {
         ++links;
-        if (ue3::runtime::IsAlive(link)) {
-            auto const linkAt = player::Location(link);
-            bool inBubble = true;
-            if (pawnAt && linkAt) {
-                double const dx = linkAt->x - pawnAt->x;
-                double const dy = linkAt->y - pawnAt->y;
-                double const dz = linkAt->z - pawnAt->z;
-                inBubble = (dx * dx + dy * dy + dz * dz) <= (kLinkBubbleUnits * kLinkBubbleUnits);
-            }
-            if (inBubble) {
-                ue3::Vector const curLoc = linkAt.value_or(ue3::Vector{});
-                ue3::Rotator const curRot = player::Rotation(link).value_or(ue3::Rotator{});
-                if (std::optional<ue3::Elements> const elements = gLinkSlots.ElementsOf(link, 256)) {
-                    for (std::int32_t i = 0; i < elements->count && slots.size() < kMaxSlots; ++i) {
-                        void const* const slot = elements->At(i);
-                        bool const mantle = gSlotCanMantle.ReadBool(slot).value_or(false);
-                        bool const climb = gSlotCanClimbUp.ReadBool(slot).value_or(false);
-                        if ((!mantle && !climb) || !gSlotEnabled.ReadBool(slot).value_or(true)) {
+        if (!ue3::runtime::IsAlive(link)) {
+            link = ObjectField(link, gNextCoverLink);
+            continue;  // skip RF_PendingKill CoverLinks; FieldRef::Read guards NextCoverLink
+        }
+        auto const linkAt = player::Location(link);
+        bool inBubble = true;
+        if (pawnAt && linkAt) {
+            double const dx = linkAt->x - pawnAt->x;
+            double const dy = linkAt->y - pawnAt->y;
+            double const dz = linkAt->z - pawnAt->z;
+            inBubble = (dx * dx + dy * dy + dz * dz) <= (kLinkBubbleUnits * kLinkBubbleUnits);
+        }
+        if (inBubble) {
+            ue3::Vector const curLoc = linkAt.value_or(ue3::Vector{});
+            ue3::Rotator const curRot = player::Rotation(link).value_or(ue3::Rotator{});
+            if (std::optional<ue3::Elements> const elements = gLinkSlots.ElementsOf(link, 256)) {
+                for (std::int32_t i = 0; i < elements->count && slots.size() < kMaxSlots; ++i) {
+                    void const* const slot = elements->At(i);
+                    bool const mantle = gSlotCanMantle.ReadBool(slot).value_or(false);
+                    bool const climb = gSlotCanClimbUp.ReadBool(slot).value_or(false);
+                    if ((!mantle && !climb) || !gSlotEnabled.ReadBool(slot).value_or(true)) {
+                        continue;
+                    }
+                    auto const key = std::make_pair(link, static_cast<int>(i));
+                    auto it = gSlotGeoCache.find(key);
+                    bool const hitValid = it != gSlotGeoCache.end() && it->second.linkKept.Live() == link &&
+                        it->second.linkLoc.x == curLoc.x && it->second.linkLoc.y == curLoc.y && it->second.linkLoc.z == curLoc.z &&
+                        it->second.linkRot.pitch == curRot.pitch && it->second.linkRot.yaw == curRot.yaw && it->second.linkRot.roll == curRot.roll;
+                    if (!hitValid) {
+                        std::optional<tv::Vec3> const at = SlotLocation(link, i);
+                        std::optional<double> const yaw = SlotYaw(link, i);
+                        if (!at || !yaw) {
                             continue;
                         }
-                        auto const key = std::make_pair(link, static_cast<int>(i));
-                        auto it = gSlotGeoCache.find(key);
-                        bool const hitValid = it != gSlotGeoCache.end() && it->second.linkKept.Live() == link &&
-                            it->second.linkLoc.x == curLoc.x && it->second.linkLoc.y == curLoc.y && it->second.linkLoc.z == curLoc.z &&
-                            it->second.linkRot.pitch == curRot.pitch && it->second.linkRot.yaw == curRot.yaw && it->second.linkRot.roll == curRot.roll;
-                        if (!hitValid) {
-                            std::optional<tv::Vec3> const at = SlotLocation(link, i);
-                            std::optional<double> const yaw = SlotYaw(link, i);
-                            if (!at || !yaw) {
-                                continue;
-                            }
-                            CachedSlotGeo geo{ue3::Kept(link), curLoc, curRot, *at, *yaw, {}, std::nullopt};
-                            void const* const target = gSlotMantleTarget.Address(slot);
-                            ue3::Object* const targetLink = target != nullptr ? gTargetActor.Read<ue3::Object*>(target).value_or(nullptr) : nullptr;
-                            int const targetIndex = target != nullptr ? gTargetSlotIdx.Read<std::int32_t>(target).value_or(-1) : -1;
-                            if (targetLink != nullptr && targetIndex >= 0 && ue3::runtime::IsAlive(targetLink)) {
-                                geo.target = std::format("{} slot {}", ShortName(targetLink), targetIndex);
-                                geo.targetAt = SlotLocation(targetLink, targetIndex);
-                            }
-                            it = gSlotGeoCache.insert_or_assign(key, std::move(geo)).first;
+                        CachedSlotGeo geo{ue3::Kept(link), curLoc, curRot, *at, *yaw, {}, std::nullopt};
+                        void const* const target = gSlotMantleTarget.Address(slot);
+                        ue3::Object* const targetLink = target != nullptr ? gTargetActor.Read<ue3::Object*>(target).value_or(nullptr) : nullptr;
+                        int const targetIndex = target != nullptr ? gTargetSlotIdx.Read<std::int32_t>(target).value_or(-1) : -1;
+                        if (targetLink != nullptr && targetIndex >= 0 && ue3::runtime::IsAlive(targetLink)) {
+                            geo.target = std::format("{} slot {}", ShortName(targetLink), targetIndex);
+                            geo.targetAt = SlotLocation(targetLink, targetIndex);
                         }
-                        Slot s;
-                        s.link = link;
-                        s.index = i;
-                        s.name = std::format("{} slot {}", ShortName(link), i);
-                        s.kind = mantle ? tv::Kind::Vault : tv::Kind::ClimbUp;
-                        s.at = it->second.at;
-                        s.yaw = it->second.yaw;
-                        s.target = it->second.target;
-                        s.targetAt = it->second.targetAt;
-                        slots.push_back(std::move(s));
+                        it = gSlotGeoCache.insert_or_assign(key, std::move(geo)).first;
                     }
+                    Slot s;
+                    s.link = ue3::Kept(link);
+                    s.index = i;
+                    s.name = std::format("{} slot {}", ShortName(link), i);
+                    s.kind = mantle ? tv::Kind::Vault : tv::Kind::ClimbUp;
+                    s.at = it->second.at;
+                    s.yaw = it->second.yaw;
+                    s.target = it->second.target;
+                    s.targetAt = it->second.targetAt;
+                    slots.push_back(std::move(s));
                 }
             }
         }
         link = ObjectField(link, gNextCoverLink);
     }
     // Keep each slot's traced top and gNear's slot index across refreshes.
-    ue3::Object* const nearLink = (gNear.slot >= 0 && static_cast<std::size_t>(gNear.slot) < gSlots.size()) ? gSlots[gNear.slot].link : nullptr;
+    ue3::Object* const nearLink = (gNear.slot >= 0 && static_cast<std::size_t>(gNear.slot) < gSlots.size()) ? gSlots[gNear.slot].link.Live() : nullptr;
     int const nearIndex = nearLink != nullptr ? gSlots[gNear.slot].index : -1;
     int remappedNear = -1;
     for (std::size_t si = 0; si < slots.size(); ++si) {
         Slot& s = slots[si];
-        if (nearLink != nullptr && s.link == nearLink && s.index == nearIndex) {
+        ue3::Object* const sRaw = s.link.Raw();
+        if (nearLink != nullptr && sRaw == nearLink && s.index == nearIndex) {
             remappedNear = static_cast<int>(si);
         }
         for (Slot const& old : gSlots) {
-            if (old.link == s.link && old.index == s.index) {
+            if (old.link.Live() == sRaw && old.index == s.index) {
                 s.topZ = old.topZ;
                 s.topTried = old.topTried;
             }
@@ -625,7 +628,11 @@ bool FillInfo(ue3::FieldRef& info, ue3::Params& parms, Slot const& slot) {
     ue3::Vector const at{static_cast<float>(slot.at.x), static_cast<float>(slot.at.y), static_cast<float>(slot.at.z)};
     ue3::Vector const out{static_cast<float>(-std::cos(y)), static_cast<float>(-std::sin(y)), 0.0f};  // away from the cover
     ue3::Vector const along{static_cast<float>(-std::sin(y)), static_cast<float>(std::cos(y)), 0.0f};
-    std::memcpy(base + link->offset, &slot.link, sizeof(ue3::Object*));  // a 4-byte packed struct: memcpy, not a pointer store
+    ue3::Object* const linkObj = slot.link.Live();
+    if (linkObj == nullptr) {
+        return false;
+    }
+    std::memcpy(base + link->offset, &linkObj, sizeof(ue3::Object*));  // a 4-byte packed struct: memcpy, not a pointer store
     std::memcpy(base + lt->offset, &index, sizeof index);
     std::memcpy(base + rt->offset, &index, sizeof index);
     std::memcpy(base + pct->offset, &zero, sizeof zero);
@@ -664,7 +671,7 @@ std::optional<bool> GameAdmits(ue3::Object* pc, Slot const& slot, std::optional<
     ue3::PropertyInfo const* const flag = gCanMantleOutside.Get();
     float* const joyUp = gRemappedJoyUp.In<float>(pc);
     float* const joyRight = gRemappedJoyRight.In<float>(pc);
-    if (fn == nullptr || flag == nullptr || flag->boolMask == 0 || joyUp == nullptr || joyRight == nullptr || !ue3::runtime::IsAlive(slot.link)) {
+    if (fn == nullptr || flag == nullptr || flag->boolMask == 0 || joyUp == nullptr || joyRight == nullptr || slot.link.Live() == nullptr) {
         return std::nullopt;
     }
     ue3::Params parms(ue3::runtime::Get(), fn);
@@ -748,7 +755,7 @@ bool CallMove(ue3::Object* pc, Slot const& slot) {
         gIgnoreMove.Read<std::uint8_t>(pc).value_or(1) != 0) return false;
     bool const climb = slot.kind == tv::Kind::ClimbUp;
     ue3::Function* const fn = climb ? gClimbCoverRef.Get() : gMantleCoverRef.Get();
-    if (fn == nullptr || !ue3::runtime::IsAlive(slot.link)) {
+    if (fn == nullptr || slot.link.Live() == nullptr) {
         return false;
     }
     ue3::Params parms(ue3::runtime::Get(), fn);
@@ -1688,7 +1695,7 @@ std::string Command(std::string const& args, Link const& link) {
         words >> linkName >> index >> back >> side >> turn;
         RefreshSlots(pawn, Now());
         for (Slot const& s : gSlots) {
-            if (ShortName(s.link) == linkName && s.index == index) {
+            if (ue3::Object* const liveLink = s.link.Live(); liveLink != nullptr && ShortName(liveLink) == linkName && s.index == index) {
                 double const y = s.yaw * kPi / 180.0;
                 tv::Vec3 const to{s.at.x - std::cos(y) * back * 100.0 - std::sin(y) * side * 100.0,
                     s.at.y - std::sin(y) * back * 100.0 + std::cos(y) * side * 100.0, s.at.z + 2.0};

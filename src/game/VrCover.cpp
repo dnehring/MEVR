@@ -290,20 +290,42 @@ vc::Settings gSettings;
 // ---- State --------------------------------------------------------------------------------------------------------------
 bool gStarted = false;
 bool gHandlersReady = false;
-ue3::Object* gPlayerPawn = nullptr;  // this tick's player pawn, while it can be judged
+ue3::Kept gPlayerPawn;  // this tick's player pawn, while it can be judged
 std::string gWhyNot = "not started";
 std::uint8_t const* gAnsweredLocals = nullptr;  // the damage call's frame we said "in cover" to
 #if defined(MEVR_GAME_LE1)
-// The cover normal held during one damage call.
-ue3::Vector* gHeldNormal = nullptr;
+// The cover normal held during one damage call (scoped stack on CallFunction's __finally, fallback on outer call).
+struct Le1DamageFrame {
+    std::uint64_t token = 0;
+    ue3::Kept pawn;
+    std::uint8_t const* locals = nullptr;
+    ue3::Vector savedNormal{};
+    bool held = false;
+};
+thread_local std::array<Le1DamageFrame, 8> gLe1Frames;
+thread_local unsigned gLe1Depth = 0;
+thread_local std::uint64_t gLe1Serial = 0;
+ue3::Kept gHeldPawn;
 ue3::Vector gSavedNormal{};
+bool gHeldNormal = false;
 #endif
 #if defined(MEVR_GAME_LE2)
 vc::Vec3 gAnsweredNormal;          // the hiding surface's facing for the answered call (from the cover toward the player)
 bool gFacingPending = false;       // GetSlotRotation's answer still to give in that call
-ue3::Object** gHeldLink = nullptr; // BioPawn.CurrentLink while it holds CoverLink's defaults
-ue3::Object* gLinkDefaults = nullptr;
-std::unordered_map<ue3::Class const*, ue3::Object*> gDamageDefaults;  // each SFXDamageType class's default object
+struct Le2DamageFrame {
+    std::uint64_t token = 0;
+    ue3::Kept pawn;
+    std::uint8_t const* locals = nullptr;
+    vc::Vec3 normal{};
+    bool facingPending = false;
+    bool heldLink = false;
+};
+thread_local std::array<Le2DamageFrame, 8> gLe2Frames;
+thread_local unsigned gLe2Depth = 0;
+thread_local std::uint64_t gLe2Serial = 0;
+ue3::Kept gHeldLinkPawn;           // fallback if damage ran outside CallFunction
+ue3::Kept gLinkDefaults;
+std::unordered_map<ue3::Class const*, ue3::Kept> gDamageDefaults;  // each SFXDamageType class's default object
 std::uint64_t gDefaultsScanMs = 0;
 bool gToldNoDefaults = false;
 std::uint64_t gSlotAnswers = 0;
@@ -320,7 +342,7 @@ Shelter gShelter;
 constexpr std::uint64_t kShelterEveryMs = 250;
 constexpr double kShelterRangeM = 40.0;      // hostiles further than this aren't judged
 constexpr int kShelterMaxHostiles = 16;      // the nearest this many
-ue3::Object* gShelterAs = nullptr;           // `mevr cover regen as <n>`: this pawn stands in for the hostiles (tests)
+ue3::Kept gShelterAs;                        // `mevr cover regen as <n>`: this pawn stands in for the hostiles (tests)
 std::uint64_t gShelterAnswerMs = 0;          // the last tick the shield's two questions were answered
 struct Recharge {
     std::uint64_t asked = 0, answered = 0, exposed = 0, noHostile = 0, noCloseCover = 0, gameCover = 0, waits = 0;
@@ -777,11 +799,52 @@ vc::Verdict JudgeHit(ue3::Object* pawn, std::uint8_t const* locals) {
 #endif
 
 #if defined(MEVR_GAME_LE1)
+Le1DamageFrame* Le1Frame() {
+    return gLe1Depth > 0 && gLe1Depth <= gLe1Frames.size() ? &gLe1Frames[gLe1Depth - 1] : nullptr;
+}
+
+void RestoreNormalBody(ue3::Kept const& pawnKept, ue3::Vector const& saved) {
+    if (!ue3::runtime::Up()) return;
+    ue3::Object* const pawn = pawnKept.Live();
+    if (pawn == nullptr) return;
+    if (ue3::Vector* const normal = gCoverNormal.In<ue3::Vector>(pawn)) {
+        *normal = saved;
+        write_journal::Wrote("VrCover.coverNormal", normal, sizeof(*normal));
+    }
+}
+
+void RestoreNormalGuarded(ue3::Kept const& pawnKept, ue3::Vector const& saved) noexcept {
+    __try {
+        RestoreNormalBody(pawnKept, saved);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+std::uint64_t Le1EnterDamage(ue3::Object* /*context*/, ue3::Function*) {
+    ++gLe1Depth;
+    std::uint64_t const token = ++gLe1Serial;
+    if (auto* const frame = Le1Frame()) {
+        *frame = {};
+        frame->token = token;
+    }
+    return token;
+}
+
+void Le1LeaveDamage(ue3::Object* /*context*/, ue3::Function*, std::uint64_t token) noexcept {
+    if (auto* const frame = Le1Frame(); frame != nullptr && frame->token == token) {
+        if (frame->held) {
+            RestoreNormalGuarded(frame->pawn, frame->savedNormal);
+        }
+        *frame = {};
+    }
+    if (gLe1Depth > 0) --gLe1Depth;
+}
+
 void PutBack() {
-    if (gHeldNormal != nullptr) {
-        *gHeldNormal = gSavedNormal;
-        write_journal::Wrote("VrCover.coverNormal", gHeldNormal, sizeof(*gHeldNormal));
-        gHeldNormal = nullptr;
+    if (gHeldNormal) {
+        RestoreNormalGuarded(gHeldPawn, gSavedNormal);
+        gHeldPawn = ue3::Kept();
+        gHeldNormal = false;
     }
     gAnsweredLocals = nullptr;
 }
@@ -790,7 +853,7 @@ void PutBack() {
 // shot's shooter, with the cover's facing in CoverNormal for the game's cone.
 bool OnIsInCover(ue3::Object* context, ue3::Function* /*function*/, ue3::Function* caller, std::uint8_t* locals, void* result) {
     if (caller == nullptr || caller != gDamageFn.Get() || locals == nullptr || result == nullptr || context == nullptr ||
-        context != gPlayerPawn || !gSettings.on) {
+        context != gPlayerPawn.Live() || !gSettings.on) {
         return false;
     }
     vc::Verdict const verdict = JudgeHit(context, locals);
@@ -801,21 +864,35 @@ bool OnIsInCover(ue3::Object* context, ue3::Function* /*function*/, ue3::Functio
     if (normal == nullptr) {
         return false;
     }
-    if (gHeldNormal == nullptr) {
-        gSavedNormal = *normal;
+    if (auto* const frame = Le1Frame()) {
+        if (!frame->held) {
+            frame->savedNormal = *normal;
+            frame->pawn = ue3::Kept(context);
+            frame->held = true;
+        }
+        frame->locals = locals;
+    } else {
+        if (!gHeldNormal) {
+            gSavedNormal = *normal;
+            gHeldPawn = ue3::Kept(context);
+            gHeldNormal = true;
+        }
+        gAnsweredLocals = locals;
     }
-    gHeldNormal = normal;
     *normal = ToUe(verdict.coverNormal);
     write_journal::Wrote("VrCover.coverNormal", normal, sizeof(*normal));
-    gAnsweredLocals = locals;
     *static_cast<std::uint32_t*>(result) = 1;
     return true;
 }
 
 // BioPawn.IsInCoverLeaning, right after: not leaning out (the head was hidden).
 bool OnIsInCoverLeaning(ue3::Object* context, ue3::Function* /*function*/, ue3::Function* caller, std::uint8_t* locals, void* result) {
-    if (caller == nullptr || caller != gDamageFn.Get() || locals == nullptr || locals != gAnsweredLocals || result == nullptr ||
-        context != gPlayerPawn) {
+    if (caller == nullptr || caller != gDamageFn.Get() || locals == nullptr || result == nullptr ||
+        context != gPlayerPawn.Live()) {
+        return false;
+    }
+    std::uint8_t const* const answered = Le1Frame() != nullptr ? Le1Frame()->locals : gAnsweredLocals;
+    if (locals != answered) {
         return false;
     }
     *static_cast<std::uint32_t*>(result) = 0;
@@ -824,11 +901,56 @@ bool OnIsInCoverLeaning(ue3::Object* context, ue3::Function* /*function*/, ue3::
 #endif
 
 #if defined(MEVR_GAME_LE2)
+Le2DamageFrame* Le2Frame() {
+    return gLe2Depth > 0 && gLe2Depth <= gLe2Frames.size() ? &gLe2Frames[gLe2Depth - 1] : nullptr;
+}
+
+void RestoreLinkBody(ue3::Kept const& pawnKept) {
+    if (!ue3::runtime::Up()) return;
+    ue3::Object* const pawn = pawnKept.Live();
+    if (pawn == nullptr) return;
+    ue3::Object** const link = gCurrentLink.In<ue3::Object*>(pawn);
+    if (link != nullptr && static_cast<bool>(gLinkDefaults) && *link == gLinkDefaults.Raw()) {
+        *link = nullptr;  // held only while it was None
+        write_journal::Wrote("VrCover.currentLink", link, sizeof(*link));
+    }
+}
+
+void RestoreLinkGuarded(ue3::Kept const& pawnKept) noexcept {
+    __try {
+        RestoreLinkBody(pawnKept);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+std::uint64_t Le2EnterDamage(ue3::Object* /*context*/, ue3::Function*) {
+    ++gLe2Depth;
+    std::uint64_t const token = ++gLe2Serial;
+    if (auto* const frame = Le2Frame()) {
+        *frame = {};
+        frame->token = token;
+    }
+    return token;
+}
+
+void Le2LeaveDamage(ue3::Object* /*context*/, ue3::Function*, std::uint64_t token) noexcept {
+    if (auto* const frame = Le2Frame(); frame != nullptr && frame->token == token) {
+        if (frame->heldLink) {
+            RestoreLinkGuarded(frame->pawn);
+        }
+        *frame = {};
+    }
+    if (gLe2Depth > 0) --gLe2Depth;
+}
+
 void PutBackLink() {
-    if (gHeldLink != nullptr) {
-        *gHeldLink = nullptr;  // held only while it was None
-        write_journal::Wrote("VrCover.currentLink", gHeldLink, sizeof(*gHeldLink));
-        gHeldLink = nullptr;
+    if (auto* const frame = Le2Frame(); frame != nullptr && frame->heldLink) {
+        RestoreLinkGuarded(frame->pawn);
+        frame->heldLink = false;
+    }
+    if (gHeldLinkPawn) {
+        RestoreLinkGuarded(gHeldLinkPawn);
+        gHeldLinkPawn = ue3::Kept();
     }
 }
 
@@ -845,7 +967,9 @@ ue3::Object* DamageDefaults(ue3::Class const* cls) {
         return nullptr;
     }
     if (auto const found = gDamageDefaults.find(cls); found != gDamageDefaults.end()) {
-        return found->second;
+        if (ue3::Object* const live = found->second.Live()) {
+            return live;
+        }
     }
     std::uint64_t const now = GetTickCount64();
     ue3::Class* const base = gSfxDamageTypeClass.Get();
@@ -856,18 +980,18 @@ ue3::Object* DamageDefaults(ue3::Class const* cls) {
     ue3::Reflection& r = ue3::runtime::Get();
     for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
-        if (o != nullptr && (r.FlagsOf(o) & kClassDefaultFlag) != 0 && r.IsA(o, base)) {
-            gDamageDefaults[r.ClassOf(o)] = o;
+        if (o != nullptr && r.IsAlive(o) && (r.FlagsOf(o) & kClassDefaultFlag) != 0 && r.IsA(o, base)) {
+            gDamageDefaults[r.ClassOf(o)] = ue3::Kept(o);
         }
     }
     auto const found = gDamageDefaults.find(cls);
-    return found != gDamageDefaults.end() ? found->second : nullptr;
+    return found != gDamageDefaults.end() ? found->second.Live() : nullptr;
 }
 
 // CoverLink's class default object (never in a level; its Slots array is empty).
 ue3::Object* LinkDefaults() {
-    if (gLinkDefaults != nullptr) {
-        return gLinkDefaults;
+    if (ue3::Object* const live = gLinkDefaults.Live()) {
+        return live;
     }
     ue3::Class* const cls = gCoverLinkClass.Get();
     if (cls == nullptr) {
@@ -876,19 +1000,19 @@ ue3::Object* LinkDefaults() {
     ue3::Reflection& r = ue3::runtime::Get();
     for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
-        if (o != nullptr && r.ClassOf(o) == cls && (r.FlagsOf(o) & kClassDefaultFlag) != 0) {
-            gLinkDefaults = o;
+        if (o != nullptr && r.IsAlive(o) && r.ClassOf(o) == cls && (r.FlagsOf(o) & kClassDefaultFlag) != 0) {
+            gLinkDefaults = ue3::Kept(o);
             break;
         }
     }
-    return gLinkDefaults;
+    return gLinkDefaults.Live();
 }
 
 // The shields' tick asks `!IsInCoverLeaning() && IsInCover()` for its owner while the wait before recharge runs (bFastCoverRegen
 // set): for the VR player behind cover, not leaning (here) and in cover (OnShieldInCover), so the game takes its own extra
 // decrement. The game's own cover keeps its own answers.
 bool OnShieldLeaning(ue3::Object* context, std::uint8_t* locals, void* result) {
-    if (!gRechargeReady || !gRecharge || !gSettings.on || context == nullptr || context != gPlayerPawn || locals == nullptr ||
+    if (!gRechargeReady || !gRecharge || !gSettings.on || context == nullptr || context != gPlayerPawn.Live() || locals == nullptr ||
         result == nullptr) {
         return false;
     }
@@ -906,7 +1030,7 @@ bool OnShieldLeaning(ue3::Object* context, std::uint8_t* locals, void* result) {
     return true;
 }
 bool OnShieldInCover(ue3::Object* context, std::uint8_t* locals, void* result) {
-    if (locals == nullptr || locals != gShelterLocals || context == nullptr || context != gPlayerPawn || result == nullptr) {
+    if (locals == nullptr || locals != gShelterLocals || context == nullptr || context != gPlayerPawn.Live() || result == nullptr) {
         return false;
     }
     gShelterLocals = nullptr;
@@ -924,23 +1048,32 @@ bool OnIsInCoverLeaning(ue3::Object* context, ue3::Function* /*function*/, ue3::
         return OnShieldLeaning(context, locals, result);
     }
     if (caller == nullptr || caller != gDamageFn.Get() || locals == nullptr || result == nullptr || context == nullptr ||
-        context != gPlayerPawn || !gSettings.on) {
+        context != gPlayerPawn.Live() || !gSettings.on) {
         return false;
     }
-    PutBack();  // a call that left without its post-handler
+    if (Le2Frame() == nullptr) {
+        PutBack();  // fallback when called outside CallFunction's scoped handler
+    }
     if (CallBool(context, gIsInCoverFn)) {
         ++gCounts.gameCover;
         return false;
     }
-    if (gLinkDefaults == nullptr) {
+    if (LinkDefaults() == nullptr) {
         return false;  // the startup said why
     }
     vc::Verdict const verdict = JudgeHit(context, locals);
     if (!verdict.Covered()) {
         return false;
     }
-    gAnsweredLocals = locals;
-    gAnsweredNormal = verdict.coverNormal;
+    if (auto* const frame = Le2Frame()) {
+        frame->pawn = ue3::Kept(context);
+        frame->locals = locals;
+        frame->normal = verdict.coverNormal;
+        frame->facingPending = false;
+    } else {
+        gAnsweredLocals = locals;
+        gAnsweredNormal = verdict.coverNormal;
+    }
     *static_cast<std::uint32_t*>(result) = 0;
     return true;
 }
@@ -951,8 +1084,10 @@ bool OnIsInCover(ue3::Object* context, ue3::Function* /*function*/, ue3::Functio
     if (caller != nullptr && caller == gShieldTickFn.Get()) {
         return OnShieldInCover(context, locals, result);
     }
-    if (caller == nullptr || caller != gDamageFn.Get() || locals == nullptr || locals != gAnsweredLocals || result == nullptr ||
-        context != gPlayerPawn) {
+    auto* const frame = Le2Frame();
+    std::uint8_t const* const answered = frame != nullptr ? frame->locals : gAnsweredLocals;
+    if (caller == nullptr || caller != gDamageFn.Get() || locals == nullptr || locals != answered || result == nullptr ||
+        context != gPlayerPawn.Live()) {
         return false;
     }
     ue3::Class const* const damageType = gDamageType.Read<ue3::Class*>(locals).value_or(nullptr);
@@ -964,21 +1099,30 @@ bool OnIsInCover(ue3::Object* context, ue3::Function* /*function*/, ue3::Functio
             log::Warn("vr cover: the damage type {} has no default object we can read: such a hit isn't answered (taken whole)",
                 damageType != nullptr ? ue3::runtime::Get().NameText(reinterpret_cast<ue3::Object const*>(damageType)) : "None");
         }
-        gAnsweredLocals = nullptr;  // IsInCoverLeaning said false, as the game's own answer is for a VR player
+        if (frame != nullptr) frame->locals = nullptr;
+        else gAnsweredLocals = nullptr;
         return false;
     }
     if (!*ignores) {
-        ue3::Object** const link = gCurrentLink.In<ue3::Object*>(context);
+        ue3::Object* const linkDefaults = LinkDefaults();
+        ue3::Object** const link = linkDefaults != nullptr ? gCurrentLink.In<ue3::Object*>(context) : nullptr;
         if (link == nullptr) {
-            gAnsweredLocals = nullptr;
+            if (frame != nullptr) frame->locals = nullptr;
+            else gAnsweredLocals = nullptr;
             return false;
         }
         if (*link == nullptr) {
-            *link = gLinkDefaults;
+            *link = linkDefaults;
             write_journal::Wrote("VrCover.currentLink", link, sizeof(*link));
-            gHeldLink = link;
+            if (frame != nullptr) {
+                frame->pawn = ue3::Kept(context);
+                frame->heldLink = true;
+            } else {
+                gHeldLinkPawn = ue3::Kept(context);
+            }
         }
-        gFacingPending = true;
+        if (frame != nullptr) frame->facingPending = true;
+        else gFacingPending = true;
     }
     *static_cast<std::uint32_t*>(result) = 1;
     return true;
@@ -988,16 +1132,21 @@ bool OnIsInCover(ue3::Object* context, ue3::Function* /*function*/, ue3::Functio
 // Vector(rotation) against the shot (`dot < -0.3`), so the rotation points from the player into the cover: the reversed
 // normal, as ME1's `-CoverNormal`.
 void OnGetSlotRotation(ue3::Object* /*context*/, ue3::Function* /*function*/, ue3::Function* caller, std::uint8_t* locals, void* result) {
-    if (!gFacingPending || caller == nullptr || caller != gDamageFn.Get() || locals == nullptr || locals != gAnsweredLocals ||
+    auto* const frame = Le2Frame();
+    bool const pending = frame != nullptr ? frame->facingPending : gFacingPending;
+    std::uint8_t const* const answered = frame != nullptr ? frame->locals : gAnsweredLocals;
+    if (!pending || caller == nullptr || caller != gDamageFn.Get() || locals == nullptr || locals != answered ||
         result == nullptr) {
         return;
     }
-    double const yaw = std::atan2(-gAnsweredNormal.y, -gAnsweredNormal.x);  // radians
+    vc::Vec3 const normal = frame != nullptr ? frame->normal : gAnsweredNormal;
+    double const yaw = std::atan2(-normal.y, -normal.x);  // radians
     std::int32_t rotation[3] = {0, static_cast<std::int32_t>(std::lround(yaw * 32768.0 / std::numbers::pi)), 0};  // pitch, yaw, roll
     std::memcpy(result, rotation, sizeof(rotation));
     write_journal::Wrote("VrCover.slotRotation", result, sizeof(rotation));
     ++gSlotAnswers;
-    gFacingPending = false;
+    if (frame != nullptr) frame->facingPending = false;
+    else gFacingPending = false;
     PutBackLink();
 }
 #endif
@@ -1072,7 +1221,15 @@ bool TryStartup() {
 #endif
     engine::call_function::AddAnswerHandler(inCover, &OnIsInCover);
     engine::call_function::AddAnswerHandler(leaning, &OnIsInCoverLeaning);
-    engine::call_function::AddPostHandler(damage, &OnDamageDone);
+#if defined(MEVR_GAME_LE1)
+    if (!engine::call_function::AddScopedHandler(damage, &Le1EnterDamage, &Le1LeaveDamage)) {
+        engine::call_function::AddPostHandler(damage, &OnDamageDone);
+    }
+#else
+    if (!engine::call_function::AddScopedHandler(damage, &Le2EnterDamage, &Le2LeaveDamage)) {
+        engine::call_function::AddPostHandler(damage, &OnDamageDone);
+    }
+#endif
     gHandlersReady = true;
 #if defined(MEVR_GAME_LE2)
     log::Info("vr cover: SFXGame.ModifyDamage's IsInCoverLeaning and IsInCover are answered for the player in VR, and its cone's "
@@ -1101,29 +1258,29 @@ void Tick() {
     ue3::Object* const controller = player::Controller();
     ue3::Object* const pawn = controller != nullptr ? player::BioPawn(controller) : nullptr;
     if (!gHandlersReady) {
-        gPlayerPawn = nullptr;
+        gPlayerPawn = ue3::Kept();
         gWhyNot = gStarted ? "unavailable (see the log)" : "the script packages aren't loaded";
     } else if (!engine::call_function::Installed()) {
-        gPlayerPawn = nullptr;
+        gPlayerPawn = ue3::Kept();
         gWhyNot = "the CallFunction hook isn't in yet";
     } else if (!gSettings.on) {
-        gPlayerPawn = nullptr;
+        gPlayerPawn = ue3::Kept();
         gWhyNot = "off ([Cover] protect = 0)";
     } else if (pawn == nullptr) {
-        gPlayerPawn = nullptr;
+        gPlayerPawn = ue3::Kept();
         gWhyNot = "no player pawn";
     } else if (!posture::RefusingCover()) {
-        gPlayerPawn = nullptr;
+        gPlayerPawn = ue3::Kept();
         gWhyNot = "the game's own cover applies (not VR on foot, or [Hands] noCover = 0)";
     } else {
-        gPlayerPawn = pawn;
+        gPlayerPawn = ue3::Kept(pawn);
         gWhyNot = "active";
     }
 #endif
 #if defined(MEVR_GAME_LE2)
     gShelterLocals = nullptr;  // never held between ticks
-    if (gShelterAs != nullptr && !ue3::runtime::IsAlive(gShelterAs)) {
-        gShelterAs = nullptr;
+    if (gShelterAs && gShelterAs.Live() == nullptr) {
+        gShelterAs = ue3::Kept();
     }
     TickRecharge(pawn);
 #endif
@@ -1134,7 +1291,7 @@ std::string StatusJson() {
                        "\"coneCut\": {}, \"exposed\": {}, \"coverTooFar\": {}, \"overhead\": {}, \"noShooter\": {}, \"noView\": {}, "
                        "\"gameCover\": {}, \"crouchedEyes\": {}, \"crouchedCovered\": {}, \"crouchedUnread\": {}, \"crouchOverride\": {}, "
                        "\"last\": \"{}\", \"recharge\": {}}}",
-        gPlayerPawn != nullptr, gWhyNot, gSettings.on, gSettings.reachM, gCounts.judged, gCounts.covered, gCounts.coneCut,
+        gPlayerPawn.Live() != nullptr, gWhyNot, gSettings.on, gSettings.reachM, gCounts.judged, gCounts.covered, gCounts.coneCut,
         gCounts.exposed, gCounts.tooFar, gCounts.overhead, gCounts.noShooter, gCounts.noView, gCounts.gameCover, gCounts.crouchedEyes,
         gCounts.crouchedCovered, gCounts.crouchedUnread, gCrouchOverride ? (*gCrouchOverride ? "\"on\"" : "\"off\"") : "null", [] {
             std::string s;
@@ -1268,7 +1425,7 @@ ue3::Object* DamageModule(ue3::Object* pawn) {
     ue3::TArray<ue3::Object*> const* const modules = gModules.In<ue3::TArray<ue3::Object*>>(pawn);
     for (int i = 0; modules != nullptr && i < modules->Count(); ++i) {
         ue3::Object* const module = modules->data[i];
-        if (module != nullptr && ue3::IsA(module, gDamageModuleClass)) {
+        if (module != nullptr && ue3::runtime::IsAlive(module) && ue3::IsA(module, gDamageModuleClass)) {
             return module;
         }
     }
@@ -1285,6 +1442,9 @@ std::pair<float, float> HealthAndShields(ue3::Object* pawn) {
     int guard = 0;
     for (ue3::Object* item = manager != nullptr ? gInventoryChain.Read<ue3::Object*>(manager).value_or(nullptr) : nullptr;
          item != nullptr && guard < 64; item = gInventoryNext.Read<ue3::Object*>(item).value_or(nullptr), ++guard) {
+        if (!ue3::runtime::IsAlive(item)) {
+            continue;  // skip RF_PendingKill items; FieldRef::Read guards Next traversal
+        }
         if (ue3::IsA(item, gShieldClass)) {
             shields = std::max(shields, 0.0f) + gCurrentShields.Read<float>(item).value_or(0.0f);
         }
@@ -1298,7 +1458,8 @@ ue3::Class* FriendlyFireType() {
     DamageDefaults(gSfxDamageTypeClass.Get());  // fills the table
     ue3::Class* best = nullptr;
     std::string bestName;
-    for (auto const& [cls, defaults] : gDamageDefaults) {
+    for (auto const& [cls, defaultsKept] : gDamageDefaults) {
+        ue3::Object* const defaults = defaultsKept.Live();
         if (defaults == nullptr || !gDamagesFriends.ReadBool(defaults).value_or(false) || !gHealthDamage.ReadBool(defaults).value_or(false) ||
             gIgnoresCoverDirection.ReadBool(defaults).value_or(true)) {
             continue;
@@ -1319,7 +1480,7 @@ ue3::Object* PlayerShield(ue3::Object* pawn) {
     for (ue3::Object* item = manager != nullptr ? gInventoryChain.Read<ue3::Object*>(manager).value_or(nullptr) : nullptr;
          item != nullptr && guard < 64; item = gInventoryNext.Read<ue3::Object*>(item).value_or(nullptr), ++guard) {
         if (!ue3::runtime::IsAlive(item)) {
-            return nullptr;
+            continue;  // skip RF_PendingKill items; FieldRef::Read guards Next traversal
         }
         if (ue3::IsA(item, gShieldClass)) {
             return item;
@@ -1346,8 +1507,9 @@ void JudgeShelter(ue3::Object* pawn, Shelter& out, std::string* detail = nullptr
     settings.on = true;
     settings.unitsPerMeter = frame->unitsPerMeter;
     int judged = 0;
+    ue3::Object* const shelterAs = gShelterAs.Live();
     for (ue3::Object* p : Pawns(pawn)) {
-        if (gShelterAs != nullptr ? p != gShelterAs : !Hostile(pawn, p)) {
+        if (shelterAs != nullptr ? p != shelterAs : !Hostile(pawn, p)) {
             continue;
         }
         Shooter const shooter = FromPawn(p);
@@ -1372,7 +1534,7 @@ void JudgeShelter(ue3::Object* pawn, Shelter& out, std::string* detail = nullptr
     out.why = vc::Shelter(out.count);
     out.text = std::format("{} ({} hostile{} judged{}: {} hidden by cover within {:.2f} m, {} in the open, {} beyond far walls, {} "
                            "overhead; {})",
-        vc::Name(out.why), out.count.hostiles, out.count.hostiles == 1 ? "" : "s", gShelterAs != nullptr ? ", a test stand-in" : "",
+        vc::Name(out.why), out.count.hostiles, out.count.hostiles == 1 ? "" : "s", shelterAs != nullptr ? ", a test stand-in" : "",
         out.count.covered, gSettings.reachM, out.count.exposed, out.count.blockedFar, out.count.overhead,
         EyesText(judging, read, ToVec(frame->headWorld), settings.unitsPerMeter));
 }
@@ -1636,13 +1798,13 @@ std::string Console(std::string_view args) {
             std::string who;
             words >> who;
             if (who == "off") {
-                gShelterAs = nullptr;
+                gShelterAs = ue3::Kept();
             } else {
                 std::size_t const index = static_cast<std::size_t>(std::strtoul(who.c_str(), nullptr, 10));
                 if (index >= pawns.size()) {
                     return std::format("mevr cover regen as: no pawn {} ({} listed)", who, pawns.size());
                 }
-                gShelterAs = pawns[index];
+                gShelterAs = ue3::Kept(pawns[index]);
             }
             gShelter.atMs = 0;
         }
@@ -1650,12 +1812,13 @@ std::string Console(std::string_view args) {
         Shelter now;
         std::string detail;
         JudgeShelter(pawn, now, &detail);
+        ue3::Object* const shelterAs = gShelterAs.Live();
         return std::format("vr cover regen ({}; recharge {}): shield {}, its wait {:.2f} s, the game's fast regen in cover {}, "
                            "shields {:.1f}; behind cover now: {}{}{}; last wait: {}",
             gWhyNot, gRecharge ? "on" : "off", NameOf(shield),
             shield != nullptr ? gShieldRegenTimer.Read<float>(shield).value_or(-1.0f) : -1.0f,
             shield != nullptr ? (gFastCoverRegen.ReadBool(shield).value_or(false) ? "on" : "off") : "?",
-            HealthAndShields(pawn).second, now.text, gShelterAs != nullptr ? " (as " + NameOf(gShelterAs) + ")" : std::string(),
+            HealthAndShields(pawn).second, now.text, shelterAs != nullptr ? " (as " + NameOf(shelterAs) + ")" : std::string(),
             detail, gLastWait);
     }
     if (sub == "put") {
@@ -1812,7 +1975,12 @@ std::string Console(std::string_view args) {
 void Shutdown() {
 #if defined(MEVR_VR_COVER)
     PutBack();
-    gPlayerPawn = nullptr;
+    gPlayerPawn = ue3::Kept();
+#if defined(MEVR_GAME_LE2)
+    gShelterAs = ue3::Kept();
+    gLinkDefaults = ue3::Kept();
+    gDamageDefaults.clear();
+#endif
 #endif
 }
 

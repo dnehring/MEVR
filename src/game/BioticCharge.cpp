@@ -14,6 +14,8 @@
 #include "ue3/Reflect.hpp"
 #include "ue3/Runtime.hpp"
 
+#include <excpt.h>
+
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -63,11 +65,13 @@ ue3::FieldRef gSelectionTarget{"SFXGame.BioPlayerSelection", "m_oCurrentSelectio
 bool gImpactOnArrival = true;
 int gImpactOverride = -1;  // `mevr powerwheel charge impact on|off` (this session)
 double gHookCheckAtS = 0.0;
+std::uint32_t gHookEpoch = 0;
 ue3::Function* gHookedCanStart = nullptr;
 ue3::Function* gHookedValidate = nullptr;
 ue3::Function* gHookedStartPhase = nullptr;
 ue3::Function* gHookedImpact = nullptr;
 bool gHookedHuman = false;
+ue3::Function* gHookedCanStartScope = nullptr;
 bool gToldNoSetTimer = false;
 
 // Our last cast.
@@ -83,7 +87,7 @@ std::optional<std::string> gInsideVerdict;
 
 // The check running now, as ValidateTarget answered it (called only for a hostile target).
 struct Check {
-    ue3::Object* script = nullptr;
+    ue3::Kept script;
     bool validated = false;
     bool valid = false;
     float renderAge = -1.0f;
@@ -93,9 +97,10 @@ Check gCheck;
 // The lock's target standing in for the game's selection during a check that ran after our call.
 struct StandIn {
     ue3::Kept selection;
-    ue3::Object** slot = nullptr;
-    ue3::Object* game = nullptr;
-    ue3::Object* target = nullptr;
+    ue3::Kept game;
+    ue3::Kept target;
+    bool active = false;
+    bool hadGame = false;
 };
 StandIn gStandIn;
 
@@ -173,18 +178,41 @@ std::optional<bool> Chargeable(ue3::Object* target) {
     return p.ReturnBool();
 }
 
-void PutBack() {
-    if (gStandIn.slot != nullptr && gStandIn.selection.Live() != nullptr && *gStandIn.slot == gStandIn.target) {
-        *gStandIn.slot = gStandIn.game;
-        write_journal::Wrote("BioticCharge.SelectionTarget", gStandIn.slot, sizeof(*gStandIn.slot));
+void PutBackBody() {
+    if (!gStandIn.active || !ue3::runtime::Up()) {
+        gStandIn = {};
+        return;
+    }
+    if (ue3::Object* const selection = gStandIn.selection.Live()) {
+        if (ue3::Object** const slot = gSelectionTarget.In<ue3::Object*>(selection);
+            slot != nullptr && *slot == gStandIn.target.Raw()) {
+            *slot = gStandIn.hadGame ? gStandIn.game.Live() : nullptr;
+            write_journal::Wrote("BioticCharge.SelectionTarget", slot, sizeof(*slot));
+        }
     }
     gStandIn = {};
 }
 
+void PutBack() noexcept {
+    __try {
+        PutBackBody();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        gStandIn = {};
+    }
+}
+
+std::uint64_t EnterCanStart(ue3::Object* /*script*/, ue3::Function* /*function*/) {
+    return 1;
+}
+
+void LeaveCanStart(ue3::Object* /*script*/, ue3::Function* /*function*/, std::uint64_t /*token*/) noexcept {
+    PutBack();
+}
+
 // A check of the Charge that runs after our call returned (the cast went on a tick later): the lock's target is the selection it
-// reads, as inside the call (game/PowerWheel's Cast), and put back as it returns.
+// reads, as inside the call (game/PowerWheel's Cast), and put back in CanStartPower's __finally scope.
 void StandInForLateCheck() {
-    if (gPending.inside || gPending.checked || NowS() - gPending.atS > kStandInS || gStandIn.slot != nullptr) {
+    if (gPending.inside || gPending.checked || NowS() - gPending.atS > kStandInS || gStandIn.active) {
         return;
     }
     ue3::Object* const target = gPending.target.Live();
@@ -194,7 +222,8 @@ void StandInForLateCheck() {
     if (target == nullptr || slot == nullptr || *slot == target) {
         return;
     }
-    gStandIn = {ue3::Kept(selection), slot, *slot, target};
+    ue3::Object* const prior = *slot;
+    gStandIn = {ue3::Kept(selection), prior != nullptr ? ue3::Kept(prior) : ue3::Kept(), ue3::Kept(target), true, prior != nullptr};
     *slot = target;
     write_journal::Wrote("BioticCharge.SelectionTarget", slot, sizeof(*slot));
     ++gStoodIn;
@@ -216,7 +245,7 @@ void OnValidate(ue3::Object* script, ue3::Function* /*function*/, void* result) 
     if (script == nullptr || result == nullptr || pawn == nullptr || ReadObject(gCaster, script) != pawn) {
         return;
     }
-    gCheck.script = script;
+    gCheck.script = ue3::Kept(script);
     gCheck.validated = true;
     gCheck.valid = *static_cast<std::uint32_t const*>(result) != 0;
     ue3::Object* const target = ReadObject(gCachedTarget, script);
@@ -231,14 +260,14 @@ void OnValidate(ue3::Object* script, ue3::Function* /*function*/, void* result) 
 }
 
 void Verdict(ue3::Object* script, bool admitted) {
-    bool const stoodIn = gStandIn.slot != nullptr;
+    bool const stoodIn = gStandIn.active;
     PutBack();  // the stand-in ends with the check
     ue3::Object* const pawn = PlayerPawn();
     if (script == nullptr || pawn == nullptr || ReadObject(gCaster, script) != pawn) {
         gCheck = {};
         return;
     }
-    Check const check = gCheck.script == script ? gCheck : Check{};
+    Check const check = gCheck.script.Live() == script ? gCheck : Check{};
     gCheck = {};
     ++gChecks;
     double const since = NowS() - gPending.atS;
@@ -401,11 +430,12 @@ void OnImpactCall(ue3::Object* script, ue3::Function* /*function*/, void* /*resu
 }
 
 // Both hooks: native code calls these through ProcessEvent (the timers, ActivatePower), script through CallFunction.
-void HookOne(ue3::FunctionRef& ref, ue3::Function*& hooked, engine::process_event::Handler event, engine::call_function::Handler call) {
+// Returns the live UFunction* resolved on this check (or nullptr if its streamed class is unloaded).
+ue3::Function* HookOne(ue3::FunctionRef& ref, ue3::Function*& hooked, engine::process_event::Handler event, engine::call_function::Handler call) {
     ref.Reset();
     ue3::Function* const fn = ref.Get();
     if (fn == nullptr || fn == hooked) {
-        return;
+        return fn;
     }
     if (event != nullptr) {
         engine::process_event::AddPostHandler(fn, event);
@@ -413,9 +443,19 @@ void HookOne(ue3::FunctionRef& ref, ue3::Function*& hooked, engine::process_even
     engine::call_function::AddPostHandler(fn, call);
     hooked = fn;
     log::Info("biotic charge: watching {}", ref.Path());
+    return fn;
 }
 
 void Hook() {
+    std::uint32_t const epoch = ue3::detail::HandleEpoch();
+    if (gHookEpoch != epoch) {
+        gHookEpoch = epoch;
+        gHookedCanStart = nullptr;
+        gHookedValidate = nullptr;
+        gHookedStartPhase = nullptr;
+        gHookedImpact = nullptr;
+        gHookedCanStartScope = nullptr;
+    }
     if (!gHookedHuman) {
         if (ue3::Function* const human = gHumanFn.Get()) {
             gHookedHuman = engine::call_function::AddScopedHandler(human, &EnterHuman, &LeaveHuman);
@@ -426,10 +466,15 @@ void Hook() {
             }
         }
     }
-    HookOne(gCanStartFn, gHookedCanStart, &OnCanStartEvent, &OnCanStartCall);
-    HookOne(gValidateFn, gHookedValidate, nullptr, &OnValidate);
-    HookOne(gStartPhaseFn, gHookedStartPhase, &OnStartPhaseEvent, &OnStartPhaseCall);
-    HookOne(gImpactFn, gHookedImpact, &OnImpactEvent, &OnImpactCall);
+    ue3::Function* const canStart = HookOne(gCanStartFn, gHookedCanStart, &OnCanStartEvent, &OnCanStartCall);
+    if (canStart != nullptr && gHookedCanStartScope != canStart) {
+        if (engine::call_function::AddScopedHandler(canStart, &EnterCanStart, &LeaveCanStart)) {
+            gHookedCanStartScope = canStart;
+        }
+    }
+    (void)HookOne(gValidateFn, gHookedValidate, nullptr, &OnValidate);
+    (void)HookOne(gStartPhaseFn, gHookedStartPhase, &OnStartPhaseEvent, &OnStartPhaseCall);
+    (void)HookOne(gImpactFn, gHookedImpact, &OnImpactEvent, &OnImpactCall);
 }
 
 } // namespace
@@ -442,7 +487,7 @@ void Tick() {
     if (!ue3::runtime::Up()) {
         return;
     }
-    if (gStandIn.slot != nullptr) {
+    if (gStandIn.active) {
         PutBack();  // a check that never reported
     }
     double const now = NowS();
@@ -498,6 +543,13 @@ void Shutdown() {
     PutBack();
     gPending = {};
     gCheck = {};
+    gHookEpoch = 0;
+    gHookedCanStart = nullptr;
+    gHookedValidate = nullptr;
+    gHookedStartPhase = nullptr;
+    gHookedImpact = nullptr;
+    gHookedCanStartScope = nullptr;
+    gHookedHuman = false;
 }
 
 #else  // ME1 has no Charge; ME3's is its own (game/Le3Powers)

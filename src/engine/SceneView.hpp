@@ -20,8 +20,8 @@ using BeforePrimaryView = void (*)();
 
 // False if this game has no known address or the address isn't a function start.
 bool Install(hook::Context& init, BeforePrimaryView before);
-// False: the hook couldn't be removed, so this DLL must stay loaded.
-bool Uninstall(hook::Context& init);
+// False: the hook couldn't be removed or a call was still in flight, so this DLL must stay loaded.
+bool Uninstall(hook::Context& init, bool waitForCalls = true);
 
 // True on the game thread while the frame's player view is being built.
 bool InPrimaryView();

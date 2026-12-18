@@ -17,13 +17,19 @@ namespace mevr::ik {
 // `root` and every bone below it, in index order, without the bones in `exclude` and anything below them.
 // `parents[i]` is bone i's parent (-1 for the root); a bone whose parent doesn't come before it is never included.
 std::vector<int> Subtree(std::span<int const> parents, int root, std::span<int const> exclude = {});
+// Zero-allocation scratch overloads for hot per-frame callers (e.g. Fingers::Apply).
+void SubtreeInto(std::span<int const> parents, int root, std::span<int const> exclude, std::vector<int>& out,
+    std::vector<char>& scratch);
 
 // `bones` with each one's parent (`boneParents[i]` is bones[i]'s), e.g. from Subtree.
 std::vector<int> ParentsOf(std::span<int const> parents, std::span<int const> bones);
+void ParentsOfInto(std::span<int const> parents, std::span<int const> bones, std::vector<int>& out);
 
 // Each bone's transform in its parent's frame (bones[i] in pose[boneParents[i]]). Empty if the sizes differ, an index
 // is out of range or a bone has no parent.
 std::vector<Transform> CaptureRelative(std::span<Transform const> pose, std::span<int const> bones, std::span<int const> boneParents);
+void CaptureRelativeInto(std::span<Transform const> pose, std::span<int const> bones, std::span<int const> boneParents,
+    std::vector<Transform>& out);
 
 // Puts each bone back at `relative[i]` in its parent's frame, in the order given (parents first, so a grafted bone's
 // children follow it). False (nothing written) if the sizes differ or an index is out of range.

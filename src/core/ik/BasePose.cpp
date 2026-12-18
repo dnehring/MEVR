@@ -231,8 +231,11 @@ Result Apply(std::span<Transform> pose, std::span<int const> parents, std::span<
         }
         return std::clamp(std::isfinite(v) ? v : 0.0, 0.0, 1.0);
     };
-    std::vector<Transform> const animated(pose.begin(), pose.end());
-    std::vector<char> changed(n, 0);
+    thread_local std::vector<Transform> animated;
+    thread_local std::vector<char> changed;
+    thread_local std::vector<char> below;
+    animated.assign(pose.begin(), pose.end());
+    changed.assign(n, 0);
     int body = -1;
     for (std::size_t i = 0; i < n; ++i) {
         int const p = parents[i];
@@ -256,7 +259,7 @@ Result Apply(std::span<Transform> pose, std::span<int const> parents, std::span<
             Transform target = base.relative[i];
             if (groups[i] == Group::Root) {
                 // Its place stays the animation's (the slide sets it), unless a seat's frame holds it (rootPlace).
-                double const place = std::clamp(std::isfinite(w.rootPlace) ? w.rootPlace : 0.0, 0.0, 1.0);
+                double const place = SafeClamp(w.rootPlace, 0.0, 1.0, 0.0);
                 target.translation = anim.translation + (base.relative[i].translation - anim.translation) * place;
                 target.scale = anim.scale;
             }
@@ -289,16 +292,19 @@ Result Apply(std::span<Transform> pose, std::span<int const> parents, std::span<
         if (std::isfinite(animFloor) && std::isfinite(newFloor)) {
             double const shift = (animFloor - newFloor) * legs;
             if (std::abs(shift) > 1e-9) {
-                for (std::size_t i = 0; i < n; ++i) {
-                    if (groups[i] != Group::None && Below(parents, static_cast<int>(i), body)) {
-                        pose[i].translation = pose[i].translation + u * shift;
-                        changed[i] = 1;
-                    }
+                // Single O(N) parents-first pass replaces repeated O(depth) Below() ancestor walks.
+                below.assign(n, 0);
+                below[static_cast<std::size_t>(body)] = 1;
+                for (std::size_t i = static_cast<std::size_t>(body) + 1u; i < n; ++i) {
+                    int const p = parents[i];
+                    below[i] = p >= 0 ? below[static_cast<std::size_t>(p)] : 0;
                 }
-                // None bones hanging below the body's root (a kept bone there would be refused by the writer anyway) follow.
-                for (std::size_t i = 0; i < n; ++i) {
-                    if (groups[i] == Group::None && Below(parents, static_cast<int>(i), body) && static_cast<int>(i) != body) {
+                for (std::size_t i = static_cast<std::size_t>(body); i < n; ++i) {
+                    if (below[i] != 0) {
                         pose[i].translation = pose[i].translation + u * shift;
+                        if (groups[i] != Group::None) {
+                            changed[i] = 1;
+                        }
                     }
                 }
                 result.floorShift = shift;

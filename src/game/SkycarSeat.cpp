@@ -9,6 +9,7 @@
 #include "core/ik/TwoHand.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/FirewalkerSeat.hpp"
+#include "engine/BonePose.hpp"
 #include "engine/Skeleton.hpp"
 #include "engine/ProcessEvent.hpp"
 #include "engine/SettingsFile.hpp"
@@ -240,11 +241,15 @@ void Stop(bool exiting) {
             // The mission may have already put Shepard somewhere else on a cut or retry.
             if (gSeat.moved) {
                 if (auto* at = gLocation.In<ue3::Vector>(pawn); at &&
-                    std::hypot(at->x - gSeat.placed.x, at->y - gSeat.placed.y, at->z - gSeat.placed.z) < 1.0)
+                    std::hypot(at->x - gSeat.placed.x, at->y - gSeat.placed.y, at->z - gSeat.placed.z) < 1.0) {
                     *at = gSeat.location;
+                    write_journal::Wrote("Skycar.driverLocation(restore)", at, sizeof(*at));
+                }
                 if (auto* turn = gRotation.In<ue3::Rotator>(pawn); turn && turn->pitch == gSeat.turned.pitch &&
-                    turn->yaw == gSeat.turned.yaw && turn->roll == gSeat.turned.roll)
+                    turn->yaw == gSeat.turned.yaw && turn->roll == gSeat.turned.roll) {
                     *turn = gSeat.rotation;
+                    write_journal::Wrote("Skycar.driverRotation(restore)", turn, sizeof(*turn));
+                }
             }
             if (gSeat.shown && player::Pawn(player::Controller()) != pawn) Hide(pawn, gSetHidden, "bNewHidden", gSeat.hidden);
             Refresh(pawn, false);
@@ -559,7 +564,23 @@ bool BindNativeOwner(bool enabled) {
     return false;
 }
 
+int gPassengerPostSlot = -1;
+std::atomic<bool> gPassengerFaceBroken{false};
+
+void SyncPassengerPostSlot(ue3::Object const* mesh) {
+    if (mesh == nullptr) {
+        if (gPassengerPostSlot >= 0) engine::bone_pose::SetPostPoseMesh(gPassengerPostSlot, nullptr);
+        return;
+    }
+    if (gPassengerPostSlot < 0) {
+        gPassengerPostSlot = engine::bone_pose::RegisterPostPose(&AfterPassengerPose, mesh);
+    } else {
+        engine::bone_pose::SetPostPoseMesh(gPassengerPostSlot, mesh);
+    }
+}
+
 void EndFaceRelay() {
+    SyncPassengerPostSlot(nullptr);
     if (gPassenger.restoreOffscreen) {
         if (auto* source = gPassenger.faceSource.Live()) gUpdateOffscreen.WriteBool(source, false);
     }
@@ -616,12 +637,17 @@ bool SampleNativeFace(ue3::Object* active, float dt) {
 } // namespace
 
 void ResetPassenger(bool exiting) {
+    if (gPassengerPostSlot >= 0) {
+        engine::bone_pose::UnregisterPostPose(gPassengerPostSlot);
+        gPassengerPostSlot = -1;
+    }
     if (!exiting) {
         ContinueTapLoop(false);
         if (gPassenger.savedOwnerVar.Raw()) BindNativeOwner(false);
         EndFaceRelay();
     }
     gPassengerThread.store(0, std::memory_order_release);
+    gPassengerFaceBroken.store(false, std::memory_order_release);
     gPassenger = {};
 }
 
@@ -673,39 +699,75 @@ bool TickPassenger(float deltaSeconds) {
     }
     bool const relay = mode == PassengerMode::Pawn && SampleNativeFace(active, deltaSeconds);
     gPassengerThread.store(relay ? GetCurrentThreadId() : 0, std::memory_order_release);
+    SyncPassengerPostSlot(relay ? gPassenger.body.Live() : nullptr);
     return relay;
 }
 
-void AfterPassengerPose(ue3::Object* mesh) {
-    if (gPassengerThread.load(std::memory_order_acquire) != GetCurrentThreadId() ||
-        mesh != gPassenger.body.Raw() || gPassenger.faceBones.empty()) return;
+namespace {
+bool ApplyPassengerFaceGuarded(ue3::Object* mesh, Passenger::FaceBone const* bones, std::size_t boneCount, float weight,
+    double* outFaceAngle, double* outJawAngle) {
     using namespace engine::skeleton;
-    auto const pose = SpaceBases(mesh);
-    if (static_cast<std::size_t>(gPassenger.faceBones.back().index) >= pose.size()) return;
-    std::array<ik::Transform, 128> nativeLocals;
-    if (gPassenger.faceBones.size() > nativeLocals.size()) return;
-    // Read locals before moving any parent in component space.
-    for (std::size_t i = 0; i < gPassenger.faceBones.size(); ++i) {
-        auto const& bone = gPassenger.faceBones[i];
-        if (RefBoneKey(mesh, bone.index) != bone.key || pose[bone.index].scale <= 0.f ||
-            pose[bone.parent].scale <= 0.f) return;
-        nativeLocals[i] = ik::Relative(ToTransform(pose[bone.index]), ToTransform(pose[bone.parent]));
+    __try {
+        auto const pose = SpaceBases(mesh);
+        if (boneCount == 0 || boneCount > 128) return false;
+        RefBonesView const refBones = ReadRefBonesView(mesh);
+        if (!refBones.Valid()) return false;
+        ik::Transform nativeLocals[128];
+        int lowest = static_cast<int>(pose.size());
+        int highest = -1;
+        // Read locals before moving any parent in component space.
+        for (std::size_t i = 0; i < boneCount; ++i) {
+            auto const& bone = bones[i];
+            if (bone.index < 0 || bone.parent < 0 ||
+                static_cast<std::size_t>(bone.index) >= pose.size() ||
+                static_cast<std::size_t>(bone.parent) >= pose.size() ||
+                refBones.Key(bone.index) != bone.key ||
+                pose[bone.index].scale <= 0.f || pose[bone.parent].scale <= 0.f) {
+                return false;
+            }
+            nativeLocals[i] = ik::Relative(ToTransform(pose[bone.index]), ToTransform(pose[bone.parent]));
+        }
+        double faceAngle = 0.0;
+        double jawAngle = 0.0;
+        for (std::size_t i = 0; i < boneCount; ++i) {
+            auto const& bone = bones[i];
+            auto const& original = nativeLocals[i];
+            auto const offset = bone.local.translation - original.translation;
+            auto const rotation = ik::Slerp(original.rotation, bone.local.rotation, weight);
+            auto const translation = original.translation + offset * weight;
+            double const angle = ik::AngleBetween(original.rotation, rotation);
+            faceAngle = (std::max)(faceAngle, angle);
+            if (bone.jaw) jawAngle = angle;
+            pose[bone.index] = ToAtom(ik::Compose({rotation, translation, original.scale}, ToTransform(pose[bone.parent])));
+            lowest = (std::min)(lowest, bone.index);
+            highest = (std::max)(highest, bone.index);
+        }
+        if (highest >= lowest) {
+            write_journal::Wrote("Skycar.passengerFace", &pose[static_cast<std::size_t>(lowest)],
+                static_cast<std::size_t>(highest - lowest + 1) * sizeof(BoneAtom));
+        }
+        *outFaceAngle = faceAngle;
+        *outJawAngle = jawAngle;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        gPassengerFaceBroken.store(true, std::memory_order_release);
+        return false;
     }
-    float const weight = gPassenger.faceWeight;
-    gPassenger.faceAngle = 0.0;
-    gPassenger.jawAngle = 0.0;
-    for (std::size_t i = 0; i < gPassenger.faceBones.size(); ++i) {
-        auto const& bone = gPassenger.faceBones[i];
-        auto const& original = nativeLocals[i];
-        auto const offset = bone.local.translation - original.translation;
-        auto const rotation = ik::Slerp(original.rotation, bone.local.rotation, weight);
-        auto const translation = original.translation + offset * weight;
-        double const angle = ik::AngleBetween(original.rotation, rotation);
-        gPassenger.faceAngle = std::max(gPassenger.faceAngle, angle);
-        if (bone.jaw) gPassenger.jawAngle = angle;
-        pose[bone.index] = ToAtom(ik::Compose({rotation, translation, original.scale}, ToTransform(pose[bone.parent])));
+}
+} // namespace
+
+void AfterPassengerPose(ue3::Object* mesh) {
+    if (gPassengerFaceBroken.load(std::memory_order_acquire) ||
+        gPassengerThread.load(std::memory_order_acquire) != GetCurrentThreadId() ||
+        mesh != gPassenger.body.Raw() || gPassenger.faceBones.empty()) return;
+    double faceAngle = 0.0;
+    double jawAngle = 0.0;
+    if (ApplyPassengerFaceGuarded(mesh, gPassenger.faceBones.data(), gPassenger.faceBones.size(), gPassenger.faceWeight,
+            &faceAngle, &jawAngle)) {
+        gPassenger.faceAngle = faceAngle;
+        gPassenger.jawAngle = jawAngle;
+        ++gPassenger.faceWrites;
     }
-    ++gPassenger.faceWrites;
 }
 
 std::string PassengerCommand(std::string_view mode) {

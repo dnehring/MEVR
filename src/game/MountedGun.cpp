@@ -1629,6 +1629,27 @@ void FindNear(ue3::Object* pawn) {
 // doesn't get) through the renderer's head offsets of that frame, kept in the gun actor's frame. The grips in the gun's aim
 // frame (as PlaceSeat derives them), the gun's aim as it stands. Then the game's own route mans it.
 int gOurUse = 0;  // > 0 while the mod calls the gun's Used itself (the console's enter, grabRoute = use): the game's route (section 14)
+
+bool CallRuntimeWithOurUse(ue3::Object* gun, ue3::Function* fn, ue3::Params* parms) {
+    ++gOurUse;
+    bool called = false;
+    __try {
+        called = ue3::runtime::Call(gun, fn, *parms);
+    } __finally {
+        --gOurUse;
+    }
+    return called;
+}
+
+void RunWithOurUse(void (*fn)(void*), void* ctx) {
+    ++gOurUse;
+    __try {
+        fn(ctx);
+    } __finally {
+        --gOurUse;
+    }
+}
+
 bool Man(ue3::Object* controller, ue3::Object* pawn, ue3::Object* gun, engine::TrackingFrame const& frame, bool byA = false) {
     vr::host_view::State const view = vr::host_view::Latest(1000);
     auto const pov = player::CameraPov(player::Camera(controller));
@@ -1680,9 +1701,7 @@ bool Man(ue3::Object* controller, ue3::Object* pawn, ue3::Object* gun, engine::T
     if (fn != nullptr) {
         ue3::Params parms(ue3::runtime::Get(), fn);
         parms.Set(byUse ? "User" : "P", pawn);
-        ++gOurUse;
-        called = ue3::runtime::Call(gun, fn, parms);
-        --gOurUse;
+        called = CallRuntimeWithOurUse(gun, fn, &parms);
         if (parms.ReturnSpec() != nullptr) returned = parms.ReturnBool().value_or(false) ? "1" : "0";
     }
     log::Info("mounted gun: {} {}: manned through its {} (called {}, returned {}); the view held where "
@@ -2738,9 +2757,15 @@ std::string Command(std::string const& rest) {
             return Place(gun, ini::Number(metres).value_or(1.2));
         }
         if (verb == "enter") {  // the game's own use: custom action 13, then DriverEnter (the mod's call: never refused, section 14)
-            ++gOurUse;
-            std::string const text = CallOnGun(gun, gUsed, "User", "Used");
-            --gOurUse;
+            std::string text;
+            struct EnterCtx {
+                ue3::Object* gun;
+                std::string* out;
+            } ctx{gun, &text};
+            RunWithOurUse([](void* raw) {
+                auto* const c = static_cast<EnterCtx*>(raw);
+                *c->out = CallOnGun(c->gun, gUsed, "User", "Used");
+            }, &ctx);
             return text;
         }
         if (verb == "use") {  // Used as A calls it: in VR on foot it mans the gun where the player stands or is refused (section 14)

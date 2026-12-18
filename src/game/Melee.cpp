@@ -2,6 +2,7 @@
 #include "game/Melee.hpp"
 
 #include "core/Log.hpp"
+#include "core/WriteJournal.hpp"
 #include "core/ik/BodySlots.hpp"
 #include "core/ik/Throwing.hpp"
 #include "core/vr/Controllers.hpp"
@@ -13,6 +14,7 @@
 #include "game/BodyCalibration.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/Holsters.hpp"
+#include "game/OneCallWrites.hpp"
 #include "game/Player.hpp"
 #include "game/PowerVfx.hpp"
 #include "game/SupportGrip.hpp"
@@ -595,17 +597,26 @@ ue3::FieldRef gStopInstantly{"SFXGame.BioPawn", "bHACKStopCustomActionInstantly"
 double gStrikeAt = -1e9;   // the last instant strike (the hand's flare)
 int gBioticClass = -1;     // the heavy action's family as last seen: 1 biotic (Adept, Vanguard), 0 the omni-blade, -1 not yet
 struct Context {
-    ue3::Object* world = nullptr;
-    ue3::Object* pc = nullptr;
-    ue3::Object* pawn = nullptr;
-    ue3::Object* weapon = nullptr;
+    ue3::Kept world;
+    ue3::Kept pc;
+    ue3::Kept pawn;
+    ue3::Kept weapon;
     std::uint64_t generation = 0;
     std::uint8_t mode = 255;
-    bool operator==(Context const&) const = default;
+    bool operator==(Context const& other) const {
+        auto const same = [](ue3::Kept const& a, ue3::Kept const& b) {
+            ue3::Object* const la = a.Live();
+            ue3::Object* const lb = b.Live();
+            if (la != lb) return false;
+            return la != nullptr || (static_cast<bool>(a) == static_cast<bool>(b) && !a);
+        };
+        return same(world, other.world) && same(pc, other.pc) && same(pawn, other.pawn) && same(weapon, other.weapon) &&
+            generation == other.generation && mode == other.mode;
+    }
 };
 Context gContext;
 Link const* gLink = nullptr;  // the staged Link of the call in progress (Tick, Request): the host's context for admission
-ue3::Object* gObserved = nullptr;
+ue3::Kept gObserved;
 bool gAwaiting = false;
 Intent gIntent = Intent::Light;
 double gDeadline = 0;
@@ -633,38 +644,42 @@ std::optional<bool> Bool(ue3::Object* owner, ue3::FunctionRef& ref) {
 Context ReadContext(Link const& link) {
     Context out;
     out.generation = link.input.generation;
-    out.pc = player::Controller();
-    if (!ue3::runtime::IsAlive(out.pc)) { out.pc = nullptr; return out; }
-    out.pawn = player::BioPawn(out.pc);
-    if (!ue3::runtime::IsAlive(out.pawn)) out.pawn = nullptr;
-    if (out.pawn) out.weapon = Live(gWeapon, out.pawn);
-    out.world = Live(gWorld, out.pc);
-    out.mode = player::GameMode(out.pc).value_or(255);
+    ue3::Object* const pc = player::Controller();
+    if (!ue3::runtime::IsAlive(pc)) { return out; }
+    out.pc = ue3::Kept(pc);
+    ue3::Object* const pawn = player::BioPawn(pc);
+    if (ue3::runtime::IsAlive(pawn)) {
+        out.pawn = ue3::Kept(pawn);
+        out.weapon = ue3::Kept(Live(gWeapon, pawn));
+    }
+    out.world = ue3::Kept(Live(gWorld, pc));
+    out.mode = player::GameMode(pc).value_or(255);
     return out;
 }
 void RefreshContext(Link const& link) {
     auto const context = ReadContext(link);
     if (!(context == gContext)) {
-        if (gAwaiting || gObserved != nullptr) SetStatus("observation cancelled: scene/actor/mode changed (native action not modified)");
+        if (gAwaiting || gObserved.Live() != nullptr) SetStatus("observation cancelled: scene/actor/mode changed (native action not modified)");
         gAwaiting = false;
-        gObserved = nullptr;
+        gObserved = {};
         gPending = {};
         gGestures.Reset();
-        if (context.pawn != gContext.pawn) gBioticClass = -1;  // another pawn: its class's family seen afresh
+        if (context.pawn.Live() != gContext.pawn.Live()) gBioticClass = -1;  // another pawn: its class's family seen afresh
         gContext = context;
     }
 }
 // nullopt = failed query; nullptr = native reports no current action.
 std::optional<ue3::Object*> CurrentAction() {
-    if (gContext.pawn == nullptr) return std::nullopt;
+    ue3::Object* const pawn = gContext.pawn.Live();
+    if (pawn == nullptr) return std::nullopt;
     auto* fn = gGetAction.Get();
     ue3::Params params(ue3::runtime::Get(), fn);
-    if (!params.Valid() || !ue3::runtime::Call(gContext.pawn, fn, params)) return std::nullopt;
+    if (!params.Valid() || !ue3::runtime::Call(pawn, fn, params)) return std::nullopt;
     auto const has = params.ReturnBool();
     if (!has) return std::nullopt;
     if (!*has) return static_cast<ue3::Object*>(nullptr);
     auto* action = params.Get<ue3::Object*>("pAction").value_or(nullptr);
-    if (!ue3::runtime::IsAlive(action) || !ue3::IsA(action, gActionClass) || Live(gActionPawn, action) != gContext.pawn)
+    if (!ue3::runtime::IsAlive(action) || !ue3::IsA(action, gActionClass) || Live(gActionPawn, action) != pawn)
         return std::nullopt;
     return action;
 }
@@ -676,20 +691,23 @@ char const* Refusal(Link const& link, int hand) {
         return "host context blocks melee";
     if (hand < 0 || hand > 1 || !link.input.hands[static_cast<std::size_t>(hand)].available ||
         link.allowRequest == nullptr || !link.allowRequest(hand)) return "hand ownership blocks melee";
-    if (gContext.world == nullptr || gContext.pc == nullptr || gContext.pawn == nullptr || gContext.mode != 0)
+    ue3::Object* const world = gContext.world.Live();
+    ue3::Object* const pc = gContext.pc.Live();
+    ue3::Object* const pawn = gContext.pawn.Live();
+    if (world == nullptr || pc == nullptr || pawn == nullptr || gContext.mode != 0)
         return "not ordinary Shepard gameplay";
     // The movement facts through the one admission read (game/Player), asked in this function's own order of reasons.
     namespace admit = player::admission;
-    if (!player::MovementAdmitted(gContext.pc, gContext.pawn, admit::kMoveInput | admit::kAlive))
+    if (!player::MovementAdmitted(pc, pawn, admit::kMoveInput | admit::kAlive))
         return "movement ignored, dead, or unavailable native guard";
-    auto* input = Live(gPlayerInput, gContext.pc);
+    auto* input = Live(gPlayerInput, pc);
     if (!ue3::IsA(input, gBioPlayerInput) || Bool(input, gIsCombatEnabledFn) != true) return "combat input unavailable";
-    if (!player::MovementAdmitted(gContext.pc, gContext.pawn, admit::kOutOfCover | admit::kNoCoverAction | admit::kNotStorming))
+    if (!player::MovementAdmitted(pc, pawn, admit::kOutOfCover | admit::kNoCoverAction | admit::kNotStorming))
         return "contextual cover/storm melee requires separate intent";
     auto const current = CurrentAction();
-    if (!current || *current != nullptr || gAwaiting || gObserved != nullptr) return "native action or unresolved admission pending";
-    if (Bool(gContext.pc, gReloading) != false || Bool(gContext.pc, gZoomed) != false) return "reload or zoom blocks melee";
-    auto* weapon = Live(gWeapon, gContext.pawn);
+    if (!current || *current != nullptr || gAwaiting || gObserved.Live() != nullptr) return "native action or unresolved admission pending";
+    if (Bool(pc, gReloading) != false || Bool(pc, gZoomed) != false) return "reload or zoom blocks melee";
+    auto* weapon = Live(gWeapon, pawn);
     if (weapon == nullptr && hand == kRight) return nullptr;  // the weapon away: the right fist's omni-blade (DispatchFist)
     if (!ue3::IsA(weapon, gWeaponClass)) return "no supported drawn weapon";
     auto* fn = gState.Get();
@@ -707,7 +725,8 @@ std::string InstantStrike(Intent intent);  // below
 void PlayBladeSwing();                      // below: the omni-blade's strike sound
 
 void Observe() {
-    if (!gAwaiting && gObserved == nullptr) {
+    ue3::Object* const observed = gObserved.Live();
+    if (!gAwaiting && observed == nullptr) {
         gPending = {};
         return;
     }
@@ -716,13 +735,13 @@ void Observe() {
         SetStatus("native action observation unavailable");
         if (gPending.armed) log::Info("melee: instant strike dropped: {}", gStatus);
         gAwaiting = false;
-        gObserved = nullptr;
+        gObserved = {};
         gPending = {};
         return;
     }
-    if (gObserved != nullptr && *current != gObserved) {
+    if (observed != nullptr && *current != observed) {
         SetStatus("observed action left current slot; impact/damage/completion not established");
-        gObserved = nullptr;
+        gObserved = {};
     }
     if (gAwaiting && *current != nullptr) {
         bool const matches = ue3::IsA(*current, gIntent == Intent::Heavy ? gHeavyClass : gLightClass);
@@ -738,11 +757,12 @@ void Observe() {
             log::Info("melee: instant strike caught {:.0f} ms after the request: {}", 1000.0 * late, how);
             return;
         }
+        ue3::Object* const pawn = gContext.pawn.Live();
         SetStatus(std::format("observed {} action {} id {} (impact not established)", matches ? "requested family" : "different family",
-            ue3::runtime::FullName(*current), gCurrentAction.Read<std::int32_t>(gContext.pawn).value_or(-1)));
+            ue3::runtime::FullName(*current), pawn != nullptr ? gCurrentAction.Read<std::int32_t>(pawn).value_or(-1) : -1));
         if (gPending.armed) log::Info("melee: instant strike dropped: {}", gStatus);
         gPending = {};
-        gObserved = *current;
+        gObserved = ue3::Kept(*current);
         gAwaiting = false;
     } else if (gAwaiting && Now() >= gDeadline) {
         SetStatus("dispatched; no action start observed in admission window");
@@ -762,11 +782,13 @@ std::optional<Game> ReadGame(std::string& why) {
         return std::nullopt;
     }
     RefreshContext(*gLink);
-    if (gContext.pc == nullptr || gContext.pawn == nullptr) {
+    ue3::Object* const pc = gContext.pc.Live();
+    ue3::Object* const pawn = gContext.pawn.Live();
+    if (pc == nullptr || pawn == nullptr) {
         why = "not ordinary Shepard gameplay";
         return std::nullopt;
     }
-    return Game{gContext.pc, gContext.pawn, nullptr, nullptr};
+    return Game{pc, pawn, nullptr, nullptr};
 }
 
 bool Drawn(Game const& game) {
@@ -787,14 +809,15 @@ MeleePower FindMeleePower(Game const&, bool) {
 
 std::optional<std::string> DispatchWeapon(Game const&, MeleePower const&, Intent intent, int hand, std::string& why) {
     Link const& link = *gLink;
+    ue3::Object* const pc = gContext.pc.Live();
     auto* get = gGetMode.Get();
     ue3::Params modeParams(ue3::runtime::Get(), get);
-    if (!modeParams.Valid() || !ue3::runtime::Call(gContext.pc, get, modeParams)) {
+    if (pc == nullptr || !modeParams.Valid() || !ue3::runtime::Call(pc, get, modeParams)) {
         why = "no native game mode";
         return std::nullopt;
     }
     auto* mode = modeParams.Return<ue3::Object*>().value_or(nullptr);
-    if (!ue3::runtime::IsAlive(mode) || !ue3::IsA(mode, gModeClass) || ue3::runtime::Get().OuterOf(mode) != gContext.pc) {
+    if (!ue3::runtime::IsAlive(mode) || !ue3::IsA(mode, gModeClass) || ue3::runtime::Get().OuterOf(mode) != pc) {
         why = "native game mode owner mismatch";
         return std::nullopt;
     }
@@ -858,17 +881,34 @@ std::string InstantStrike(Intent intent) {
     }
     // The end at once: the game's own interrupt, as SFXSeqAct_InterruptCustomAction makes it (the flag set around the call).
     bool interrupted = false;
-    if (auto* fn = gInterrupt.Get()) {
+    ue3::Object* const pawn = gContext.pawn.Live();
+    if (auto* fn = gInterrupt.Get(); fn != nullptr && pawn != nullptr) {
         ue3::Params params(ue3::runtime::Get(), fn);
-        if (params.Valid() && params.Size() == 0 && gStopInstantly.WriteBool(gContext.pawn, true)) {
-            interrupted = ue3::runtime::Call(gContext.pawn, fn, params);
-            gStopInstantly.WriteBool(gContext.pawn, false);
+        ue3::PropertyInfo const* const prop = gStopInstantly.Get();
+        if (params.Valid() && params.Size() == 0 && prop != nullptr && prop->kind == ue3::Kind::Bool && prop->boolMask != 0 &&
+            gStopInstantly.Fits(pawn)) {
+            one_call::Writes writes;
+            if (writes.AddFlag(pawn, prop->offset, prop->boolMask, true)) {
+                write_journal::Wrote("Melee.bHACKStopCustomActionInstantly",
+                    static_cast<std::uint8_t*>(static_cast<void*>(pawn)) + prop->offset, sizeof(std::uint32_t));
+                struct Ctx {
+                    ue3::Object* pawn;
+                    ue3::Function* fn;
+                    ue3::Params* params;
+                    bool ok;
+                } ctx{pawn, fn, &params, false};
+                one_call::Call(writes, [](void* raw) {
+                    auto* const c = static_cast<Ctx*>(raw);
+                    c->ok = ue3::runtime::Call(c->pawn, c->fn, *c->params);
+                }, &ctx);
+                interrupted = ctx.ok;
+            }
         }
     }
     auto const after = CurrentAction();
     bool const ended = after && *after == nullptr;
     gAwaiting = false;
-    gObserved = ended ? nullptr : action;  // still running: watched as any action, the game ends it
+    gObserved = ended ? ue3::Kept{} : ue3::Kept{action};  // still running: watched as any action, the game ends it
     if (heavy) gStrikeAt = Now();  // the fist's look flares (the weapon's melee has no hand look)
     if (heavy && gBioticClass == 0 && impact) PlayBladeSwing();  // the swing the cut animation would have sounded
     gLandedNow = impact;
@@ -886,20 +926,21 @@ std::optional<std::string> DispatchFist(Game const&, MeleePower const&, Enemy co
         why = "context changed before dispatch";
         return std::nullopt;
     }
-    if (gContext.weapon != nullptr) {
+    if (gContext.weapon.Live() != nullptr) {
         why = "a weapon came into the hand";
         return std::nullopt;
     }
+    ue3::Object* const pc = gContext.pc.Live();
     auto* fn = gStartSynced.Get();
     ue3::Params params(ue3::runtime::Get(), fn);
-    if (!params.Valid() || !params.Set("NewAction", kHeavyMeleeAction)) {
+    if (pc == nullptr || !params.Valid() || !params.Set("NewAction", kHeavyMeleeAction)) {
         why = "unexpected StartCustomActionWithSyncPartner signature";
         return std::nullopt;
     }
     gIntent = Intent::Heavy;
     gAwaiting = true;
     gDeadline = Now() + 0.35;
-    if (!ue3::runtime::Call(gContext.pc, fn, params)) {
+    if (!ue3::runtime::Call(pc, fn, params)) {
         gAwaiting = false;
         why = "dispatch failed";
         return std::nullopt;
@@ -992,6 +1033,9 @@ Enemy FindEnemy(Game const& game, engine::TrackingFrame const* frame, ik::Vec3 h
     engine::UnrealVector const me = LocationOf(game.pawn);
     int guard = 0;
     for (ue3::Object* p = ObjectOf(gPawnList, world); p != nullptr && guard < 512; p = ObjectOf(gNextPawn, p), ++guard) {
+        if (!ue3::runtime::IsAlive(p)) {
+            continue;  // skip RF_PendingKill nodes without dropping live pawns behind them
+        }
         if (p == game.pawn || !player::IsBioPawn(p)) {
             continue;
         }
@@ -1242,8 +1286,8 @@ ue3::ClassRef gWwiseEventClass{"WwiseAudio.WwiseEvent", ue3::kEveryGame};
 ue3::FunctionRef gPlaySoundFn{"Engine.Actor.PlaySound", ue3::kEveryGame};
 struct BladeSounds {
     ue3::Kept arm, swing, end;
-    ue3::Object* pawn = nullptr;  // the pawn they were found for (searched again for another, or after a level change)
-    ue3::Object* world = nullptr;
+    ue3::Kept pawn;  // the pawn they were found for (searched again for another, or after a level change)
+    ue3::Kept world;
     bool searched = false;
 };
 BladeSounds gBladeSounds;
@@ -1266,8 +1310,8 @@ bool EndsWithNoCase(std::string_view text, std::string_view tail) {
 // One walk of the loaded objects for the three events, once per pawn and level. Game thread.
 void FindBladeSounds(ue3::Object* pawn, ue3::Object* world) {
     gBladeSounds = {};
-    gBladeSounds.pawn = pawn;
-    gBladeSounds.world = world;
+    gBladeSounds.pawn = ue3::Kept(pawn);
+    gBladeSounds.world = ue3::Kept(world);
     gBladeSounds.searched = true;
     ue3::Class* const cls = gWwiseEventClass.Get();
     if (cls == nullptr || pawn == nullptr) return;
@@ -1299,10 +1343,10 @@ void FindBladeSounds(ue3::Object* pawn, ue3::Object* world) {
 
 // One of them at the right hand (the pawn's place without a tracking frame). Game thread.
 void PlayBladeSound(ue3::Kept const& sound) {
-    ue3::Object* const pawn = gBladeSounds.pawn;
+    ue3::Object* const pawn = gBladeSounds.pawn.Live();
     ue3::Object* const event = sound.Live();
     ue3::Function* const fn = gPlaySoundFn.Get();
-    if (event == nullptr || fn == nullptr || !ue3::runtime::IsAlive(pawn)) return;
+    if (event == nullptr || fn == nullptr || pawn == nullptr) return;
     ue3::Params params(ue3::runtime::Get(), fn);
     if (!params.Valid() || !params.Set("InSoundCue", event)) return;
     params.SetBool("bNotReplicated", true);
@@ -1321,9 +1365,10 @@ void PlayBladeSwing() {
 
 // The fist's edges for the omni-blade: closing arms it, opening ends it (not more than one every 0.25 s).
 void BladeSoundEdges(bool fist, bool omniBlade, ue3::Object* pawn) {
-    if (pawn != gBladeSounds.pawn || (pawn != nullptr && gContext.world != gBladeSounds.world && gContext.world != nullptr) ||
+    ue3::Object* const world = gContext.world.Live();
+    if (pawn != gBladeSounds.pawn.Live() || (pawn != nullptr && world != gBladeSounds.world.Live() && world != nullptr) ||
         !gBladeSounds.searched) {
-        if (pawn != nullptr && gContext.world != nullptr) FindBladeSounds(pawn, gContext.world);
+        if (pawn != nullptr && world != nullptr) FindBladeSounds(pawn, world);
     }
     bool const was = gFistWas;
     gFistWas = fist;
@@ -1525,7 +1570,7 @@ bool BIsGameButton() {
 
 bool Busy() {
 #if defined(MEVR_GAME_LE3)
-    return gAwaiting || gObserved != nullptr;
+    return gAwaiting || gObserved.Live() != nullptr;
 #else
     return false;
 #endif
@@ -1697,7 +1742,8 @@ void Shutdown() {
     gContext = {};
     gLink = nullptr;
     gAwaiting = false;
-    gObserved = nullptr;
+    gObserved = {};
+    gBladeSounds = {};
 #endif
 }
 

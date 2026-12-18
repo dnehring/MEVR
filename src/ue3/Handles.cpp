@@ -4,15 +4,35 @@
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
 
+#include <atomic>
 #include <cstring>
 
 namespace mevr::ue3 {
+namespace {
+std::atomic<std::uint32_t> gHandleEpoch{1};
+} // namespace
 
 bool detail::Resolvable(Reach reach) {
     return reach == Reach::EveryGame ? runtime::Up() : runtime::Ready();
 }
 
+std::uint32_t detail::HandleEpoch() noexcept {
+    return gHandleEpoch.load(std::memory_order_acquire);
+}
+
+void detail::BumpHandleEpoch() noexcept {
+    std::uint32_t next = gHandleEpoch.fetch_add(1u, std::memory_order_acq_rel) + 1u;
+    if (next == 0u) {
+        gHandleEpoch.compare_exchange_strong(next, 1u, std::memory_order_acq_rel);
+    }
+}
+
 Class* ClassRef::Get() {
+    std::uint32_t const ep = detail::HandleEpoch();
+    if (epoch_ != ep) {
+        Reset();
+        epoch_ = ep;
+    }
     if (!tried_ && detail::Resolvable(reach_)) {
         tried_ = true;
         cls_ = runtime::Get().FindClass(path_);
@@ -25,6 +45,11 @@ Class* ClassRef::Get() {
 }
 
 Function* FunctionRef::Get() {
+    std::uint32_t const ep = detail::HandleEpoch();
+    if (epoch_ != ep) {
+        Reset();
+        epoch_ = ep;
+    }
     if (!tried_ && detail::Resolvable(reach_)) {
         tried_ = true;
         function_ = runtime::Get().FindFunction(path_);
@@ -37,6 +62,11 @@ Function* FunctionRef::Get() {
 }
 
 PropertyInfo const* FieldRef::Get() {
+    std::uint32_t const ep = detail::HandleEpoch();
+    if (epoch_ != ep) {
+        Reset();
+        epoch_ = ep;
+    }
     if (!tried_ && detail::Resolvable(Reaches())) {
         Reflection& r = runtime::Get();
         Struct const* owner = nullptr;
@@ -87,18 +117,64 @@ PropertyInfo const* FieldRef::Inner() {
     return &*inner_;
 }
 
-std::optional<Elements> FieldRef::ElementsOf(void const* base, std::int32_t maxCount) {
+void FieldRef::ReportMisusedObjectBase() {
+    if (!toldMisfit_) {
+        toldMisfit_ = true;
+        log::Warn("reflect: {} {}.{} refused on a UObject* base (expected struct/parameter address via outer.Address(obj))",
+            function_ != nullptr ? "parameter" : "struct field",
+            outer_ != nullptr ? outer_->Name() : function_ != nullptr ? function_->Path() : "?", name_);
+    }
+}
+
+std::optional<Elements> FieldRef::ElementsOfRaw(void const* base, std::int32_t maxCount) {
     PropertyInfo const* const inner = Inner();
-    TArray<std::uint8_t> const* const array = inner != nullptr ? In<TArray<std::uint8_t>>(base) : nullptr;
+    TArray<std::uint8_t> const* const array = inner != nullptr ? InRaw<TArray<std::uint8_t>>(base) : nullptr;
     if (array == nullptr || array->count < 0 || array->count > maxCount || (array->data == nullptr && array->count > 0)) {
         return std::nullopt;
     }
     return Elements{array->data, array->count, inner->elementSize};
 }
 
-bool FieldRef::Fits(void const* base) {
-    if (outer_ != nullptr || function_ != nullptr || owner_ == nullptr || base == nullptr) {
+std::optional<Elements> FieldRef::ElementsOf(ObjectView const& view, std::int32_t maxCount) {
+    PropertyInfo const* const inner = Inner();
+    TArray<std::uint8_t> const* const array = inner != nullptr ? In<TArray<std::uint8_t>>(view) : nullptr;
+    if (array == nullptr || array->count < 0 || array->count > maxCount || (array->data == nullptr && array->count > 0)) {
+        return std::nullopt;
+    }
+    return Elements{array->data, array->count, inner->elementSize};
+}
+
+bool FieldRef::FitsClass(Class const* cls) {
+    if (outer_ != nullptr || function_ != nullptr) {
+        ReportMisusedObjectBase();
+        return false;
+    }
+    if (epoch_ != detail::HandleEpoch() || !tried_) {
+        (void)Get();
+    }
+    if (owner_ == nullptr || cls == nullptr) {
+        return false;
+    }
+    if (cls == owner_ || runtime::Get().IsChildOf(cls, owner_)) {
         return true;
+    }
+    if (!toldMisfit_) {
+        toldMisfit_ = true;
+        log::Warn("reflect: field {}.{} refused on ObjectView ({}): not an object of that class",
+            classPath_, name_, runtime::FullName(cls));
+    }
+    return false;
+}
+
+bool FieldRef::Fits(void const* base) {
+    if (outer_ != nullptr || function_ != nullptr || base == nullptr) {
+        return true;
+    }
+    if (epoch_ != detail::HandleEpoch() || !tried_) {
+        (void)Get();
+    }
+    if (owner_ == nullptr) {
+        return false;
     }
     struct Check {
         Object const* object;
@@ -136,7 +212,7 @@ bool FieldRef::Fits(void const* base) {
     return false;
 }
 
-std::optional<bool> FieldRef::ReadBool(void const* base) {
+std::optional<bool> FieldRef::ReadBoolRaw(void const* base) {
     PropertyInfo const* const info = Get();
     if (info == nullptr || base == nullptr || info->kind != Kind::Bool || info->boolMask == 0 || !Fits(base)) {
         return std::nullopt;
@@ -146,7 +222,17 @@ std::optional<bool> FieldRef::ReadBool(void const* base) {
     return (word & info->boolMask) != 0;
 }
 
-bool FieldRef::WriteBool(void* base, bool value) {
+std::optional<bool> FieldRef::ReadBool(ObjectView const& view) {
+    PropertyInfo const* const info = Get();
+    if (info == nullptr || !view || info->kind != Kind::Bool || info->boolMask == 0 || !FitsClass(view.cls)) {
+        return std::nullopt;
+    }
+    std::uint32_t word = 0;
+    std::memcpy(&word, static_cast<std::uint8_t const*>(static_cast<void const*>(view.object)) + info->offset, sizeof(word));
+    return (word & info->boolMask) != 0;
+}
+
+bool FieldRef::WriteBoolRaw(void* base, bool value) {
     PropertyInfo const* const info = Get();
     if (info == nullptr || base == nullptr || info->kind != Kind::Bool || info->boolMask == 0 || !Fits(base)) {
         return false;
@@ -154,6 +240,17 @@ bool FieldRef::WriteBool(void* base, bool value) {
     auto* const word = reinterpret_cast<std::uint32_t*>(static_cast<std::uint8_t*>(base) + info->offset);
     *word = value ? (*word | info->boolMask) : (*word & ~info->boolMask);
     write_journal::Wrote(name_, word);  // the field's name: a literal from the handle's declaration
+    return true;
+}
+
+bool FieldRef::WriteBool(ObjectView const& view, bool value) {
+    PropertyInfo const* const info = Get();
+    if (info == nullptr || !view || info->kind != Kind::Bool || info->boolMask == 0 || !FitsClass(view.cls)) {
+        return false;
+    }
+    auto* const word = reinterpret_cast<std::uint32_t*>(static_cast<std::uint8_t*>(static_cast<void*>(view.object)) + info->offset);
+    *word = value ? (*word | info->boolMask) : (*word & ~info->boolMask);
+    write_journal::Wrote(name_, word);
     return true;
 }
 

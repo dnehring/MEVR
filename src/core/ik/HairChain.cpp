@@ -200,11 +200,12 @@ StepStats Step(Chain& chain, Settings settings, Input const& input) {
         double const turn = AngleBetween(anchor.rotation, chain.lastAnchor.rotation);
         reset = !(jump <= kResetJumpM) || !(turn <= kResetTurnRad);
     }
-    // Lower joints resting with the upper body (Settings::followBody): their animated targets blended toward the pose the
-    // body bone carries, relative poses recorded at a reset.
-    std::span<Transform const> animated = input.animated;
-    std::vector<Transform> blended;
-    double const follow = std::clamp(settings.followBody, 0.0, 1.0);
+    // Lower joints resting with the upper body (Settings::followBody): blend only the chain's own bones
+    // (avoiding a full ~7 KB skeleton copy per chain per frame).
+    thread_local std::vector<Transform> chainBlended;
+    thread_local std::vector<Vec3> target;
+    bool useBlended = false;
+    double const follow = SafeClamp(settings.followBody, 0.0, 1.0, 0.0);
     if (follow > 0.0 && chain.body >= 0 && chain.body < count && chain.bones.size() >= 2) {
         Transform const& body = input.animated[static_cast<std::size_t>(chain.body)];
         bool const valid = std::all_of(chain.bones.begin(), chain.bones.end(), [&](int b) { return b >= 0 && b < count; });
@@ -217,20 +218,35 @@ StepStats Step(Chain& chain, Settings settings, Input const& input) {
                     chain.followRest.push_back(Relative(input.animated[static_cast<std::size_t>(b)], body));
                 }
             }
-            blended.assign(input.animated.begin(), input.animated.end());
-            std::size_t const n = chain.bones.size();
-            for (std::size_t i = 1; i < n; ++i) {
-                double const f = follow * static_cast<double>(i) / static_cast<double>(n - 1);
+            std::size_t const bn = chain.bones.size();
+            chainBlended.resize(bn);
+            chainBlended[0] = input.animated[static_cast<std::size_t>(chain.bones[0])];
+            for (std::size_t i = 1; i < bn; ++i) {
+                double const f = follow * static_cast<double>(i) / static_cast<double>(bn - 1);
                 Transform const carried = Compose(chain.followRest[i], body);
-                Transform& t = blended[static_cast<std::size_t>(chain.bones[i])];
+                Transform t = input.animated[static_cast<std::size_t>(chain.bones[i])];
                 t.translation = t.translation + (carried.translation - t.translation) * f;
                 t.rotation = Slerp(t.rotation, carried.rotation, f);
+                chainBlended[i] = t;
             }
-            animated = blended;
+            useBlended = true;
         }
     }
-    std::vector<Vec3> target;
-    if (!TargetsOf(chain, animated, target)) {
+    bool haveTargets = false;
+    if (useBlended) {
+        target.clear();
+        for (Transform const& bt : chainBlended) {
+            target.push_back(bt.translation);
+        }
+        Transform const& l = chainBlended.back();
+        Transform const& p = chainBlended[chainBlended.size() - 2];
+        Vec3 const offsetInParent = Rotate(Conjugate(p.rotation), l.translation - p.translation);
+        target.push_back(l.translation + Rotate(l.rotation, offsetInParent));
+        haveTargets = std::all_of(target.begin(), target.end(), [](Vec3 const& v) { return Finite(v); });
+    } else {
+        haveTargets = TargetsOf(chain, input.animated, target);
+    }
+    if (!haveTargets) {
         return stats;  // the pose doesn't hold this chain's bones: leave it
     }
     chain.lastAnchor = anchor;
@@ -266,23 +282,24 @@ StepStats Step(Chain& chain, Settings settings, Input const& input) {
     chain.carry = total - steps * kStep;
     stats.substeps = steps;
 
-    double const keep = std::pow(1.0 - std::clamp(settings.damping, 0.0, 1.0), kStep * 60.0);
-    double const pull = 1.0 - std::pow(1.0 - std::clamp(settings.stiffness, 0.0, 1.0), kStep * 60.0);
-    double const felt = std::clamp(settings.inertia, 0.0, 1.0);
-    double const maxBend = std::clamp(settings.maxBendDeg, 0.0, 179.0) * 3.14159265358979323846 / 180.0;
+    double const keep = std::pow(1.0 - SafeClamp(settings.damping, 0.0, 1.0, 0.0), kStep * 60.0);
+    double const pull = 1.0 - std::pow(1.0 - SafeClamp(settings.stiffness, 0.0, 1.0, 0.0), kStep * 60.0);
+    double const felt = SafeClamp(settings.inertia, 0.0, 1.0, 0.0);
+    double const maxBend = SafeClamp(settings.maxBendDeg, 0.0, 179.0, 0.0) * 3.14159265358979323846 / 180.0;
     Vec3 const gravity = Normalize(settings.down, {0.0, 0.0, -1.0}) * (settings.gravity * kStep * kStep);
-    double const drag = std::clamp(settings.windDrag * kStep, 0.0, 1.0);
+    double const drag = SafeClamp(settings.windDrag * kStep, 0.0, 1.0, 0.0);
     Vec3 const windStep = settings.windMS * kStep;
 
-    // The animated points between steps: `from` is the pose at the last step's time (lastTarget), `target` this call's, `total`
-    // seconds apart; step s lands at s * kStep after `from`. A call too short for a step keeps `from` (its motion isn't lost:
-    // the next call's steps span both), and the time after the last step is carried (2026-11-19: spreading a call's motion
-    // evenly over however many steps it got made 120 and 240 fps disagree by 3.7 cm in the bench).
-    std::vector<Vec3> const from = chain.lastTarget.size() == n ? chain.lastTarget : target;
-    std::vector<Vec3> before = from;
-    std::vector<Vec3> now(n);
-    std::vector<double> lengths(n, 0.0);
-    std::vector<Vec3> animDir(n);
+    // The animated points between steps: reuse thread_local scratch buffers (zero per-frame heap allocs).
+    std::vector<Vec3> const& from = chain.lastTarget.size() == n ? chain.lastTarget : target;
+    thread_local std::vector<Vec3> before;
+    thread_local std::vector<Vec3> now;
+    thread_local std::vector<double> lengths;
+    thread_local std::vector<Vec3> animDir;
+    before.assign(from.begin(), from.end());
+    now.resize(n);
+    lengths.assign(n, 0.0);
+    animDir.resize(n);
     for (int s = 1; s <= steps; ++s) {
         double const t = total > 0.0 ? (std::min)(1.0, s * kStep / total) : 1.0;
         for (std::size_t i = 0; i < n; ++i) {

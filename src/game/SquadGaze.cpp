@@ -7,6 +7,7 @@
 #include "core/vr/SquadGaze.hpp"
 #include "engine/GameAdapter.hpp"
 #include "engine/SettingsFile.hpp"
+#include "game/CdoSpawn.hpp"
 #include "game/ConversationWorld.hpp"
 #include "game/Player.hpp"
 #include "game/SquadContext.hpp"
@@ -140,7 +141,7 @@ std::string gSettingsText;
 struct Mate {
     ue3::Kept pawn;
     ue3::Kept point;                 // its BioLookAtTarget for points round the room (made on first need)
-    ue3::Object* given = nullptr;    // the target we gave its chain (nullptr: none)
+    ue3::Kept given;                 // the target we gave its chain (empty: none)
     sg::Kind kind = sg::Kind::Rest;
     std::uint64_t target = 0;
     sg::Vec3 at;
@@ -211,19 +212,13 @@ ue3::Object* EnsurePoint(Mate& m, ue3::Object* controller, sg::Vec3 const& at) {
         ue3::Object* const o = r.ObjectAt(i);
         if (o != nullptr && r.ClassOf(o) == cls && (r.FlagsOf(o) & 0x200) != 0) defaults = o;  // RF_ClassDefaultObject
     }
-    bool const wasStatic = defaults != nullptr && gActorStatic.ReadBool(defaults).value_or(false);
-    bool const wasNoDelete = defaults != nullptr && gActorNoDelete.ReadBool(defaults).value_or(false);
-    if (wasStatic) gActorStatic.WriteBool(defaults, false);
-    if (wasNoDelete) gActorNoDelete.WriteBool(defaults, false);
     ue3::Params p(r, spawn);
     p.Set("SpawnClass", cls);
     p.Set("SpawnOwner", controller);
     p.Set("SpawnLocation", ue3::Vector{static_cast<float>(at.x * kUnitsPerM), static_cast<float>(at.y * kUnitsPerM),
                                        static_cast<float>(at.z * kUnitsPerM)});
     p.SetBool("bNoCollisionFail", true);
-    ue3::runtime::Call(controller, spawn, p);
-    if (wasStatic) gActorStatic.WriteBool(defaults, true);
-    if (wasNoDelete) gActorNoDelete.WriteBool(defaults, true);
+    cdo_spawn::CallSpawnClearingCdoFlags(controller, spawn, p, defaults, gActorStatic, gActorNoDelete, "SquadGaze.default CDO");
     ue3::Object* const made = p.Return<ue3::Object*>().value_or(nullptr);
     if (made == nullptr || !ue3::IsA(made, gPointClass)) {
         gPointFailed = true;
@@ -240,8 +235,9 @@ void ReleaseAll(char const* why) {
     unsigned released = 0;
     for (Mate& m : gMates) {
         ue3::Object* const pawn = m.pawn.Live();
-        if (pawn != nullptr && m.given != nullptr && LookOf(pawn).target == m.given && SetLook(pawn, nullptr, gSettings.rank)) ++released;
-        m.given = nullptr;
+        ue3::Object* const given = m.given.Live();
+        if (pawn != nullptr && given != nullptr && LookOf(pawn).target == given && SetLook(pawn, nullptr, gSettings.rank)) ++released;
+        m.given = {};
         m.kind = sg::Kind::Rest;
     }
     gReleased += released;
@@ -308,8 +304,9 @@ void Apply(Mate& m, ue3::Object* pawn, ue3::Object* controller, ue3::Object* pla
     // A squadmate's chain may not exist until its first look (ME2's henchmen read no BioLookAt on foot, 2026-12-05): the first
     // set makes it, so an unknown chain counts as a free one.
     Look const now = LookOf(pawn);
+    ue3::Object* const given = m.given.Live();
     // Ours: no target, or the one we gave at our rank (the game may aim at the same pawn at its own rank).
-    bool const ours = now.target == nullptr || (m.given != nullptr && now.target == m.given && now.rank <= gSettings.rank);
+    bool const ours = now.target == nullptr || (given != nullptr && now.target == given && now.rank <= gSettings.rank);
     if (!ours) {
         if (!m.yielded) {
             m.yielded = true;
@@ -317,7 +314,7 @@ void Apply(Mate& m, ue3::Object* pawn, ue3::Object* controller, ue3::Object* pla
             log::Info("squad gaze: {}: the game's own look holds it ({} at rank {}): left alone", m.name,
                       ue3::runtime::FullName(now.target), now.rank);
         }
-        m.given = nullptr;
+        m.given = {};
         m.kind = sg::Kind::Rest;
         return;
     }
@@ -327,7 +324,7 @@ void Apply(Mate& m, ue3::Object* pawn, ue3::Object* controller, ue3::Object* pla
     }
     bool const samePoint = c.kind != sg::Kind::Around ||
         (std::abs(c.at.x - m.at.x) < 1e-6 && std::abs(c.at.y - m.at.y) < 1e-6 && std::abs(c.at.z - m.at.z) < 1e-6);
-    if (c.kind == m.kind && c.target == m.target && samePoint && (c.kind == sg::Kind::Rest || now.target == m.given)) return;
+    if (c.kind == m.kind && c.target == m.target && samePoint && (c.kind == sg::Kind::Rest || now.target == given)) return;
     ue3::Object* want = nullptr;
     switch (c.kind) {
     case sg::Kind::Rest: break;
@@ -343,7 +340,7 @@ void Apply(Mate& m, ue3::Object* pawn, ue3::Object* controller, ue3::Object* pla
     m.target = c.target;
     m.at = c.at;
     if (want == now.target) {
-        m.given = want;  // already there (a new point for the same stand-in: moved above)
+        m.given = ue3::Kept(want);  // already there (a new point for the same stand-in: moved above)
         return;
     }
     bool const called = SetLook(pawn, want, gSettings.rank);
@@ -351,7 +348,7 @@ void Apply(Mate& m, ue3::Object* pawn, ue3::Object* controller, ue3::Object* pla
     bool const set = called && after.known && after.target == want;
     if (set) {
         ++gGiven;
-        m.given = want;
+        m.given = ue3::Kept(want);
     } else {
         ++gRefused;
         if (gRefused <= 3) {

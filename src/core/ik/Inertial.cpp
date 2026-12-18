@@ -81,7 +81,7 @@ bool StepSpotGuard(SpotGuard& g, double rawWalkUnitsPerS, double rawFootUnitsPer
     }
     if (!jumped) {
         g.walks = rawWalkUnitsPerS >= l.walkUnitsPerS;
-        g.sinceStepS = rawFootUnitsPerS >= l.stepUnitsPerS ? 0.0 : g.sinceStepS + std::max(dtS, 0.0);
+        g.sinceStepS = rawFootUnitsPerS >= l.stepUnitsPerS ? 0.0 : g.sinceStepS + SafeMax(dtS, 0.0);
     }
     g.steps = g.sinceStepS < l.stepGapS;
     bool const stepping = g.walks && g.steps;  // a walk (the feet stepping), not a sway (the feet planted)
@@ -281,11 +281,11 @@ Step Advance(State& state, std::span<Transform> pose, std::span<int const> paren
     if (state.method == Method::Dead) {
         // The pose carried on along its decaying velocity (its integral: v (1 - e^(-k t)) / k), blended toward the game's by a
         // smoothstep of the time over blendS.
-        state.deadS += std::max(dtS, 0.0);
+        state.deadS += SafeMax(dtS, 0.0);
         state.blendingS = state.deadS;
-        double const k = 0.6931471805599453 / std::max(settings.deadDecayS, 0.01);
+        double const k = 0.6931471805599453 / SafeMax(settings.deadDecayS, 0.01);
         double const carried = (1.0 - std::exp(-k * state.deadS)) / k;
-        double const x = std::clamp(state.deadS / std::max(state.blendS, 0.02), 0.0, 1.0);
+        double const x = SafeClamp(state.deadS / SafeMax(state.blendS, 0.02), 0.0, 1.0, 0.0);
         double const alpha = x * x * (3.0 - 2.0 * x);
         state.drawnLocal.resize(n);
         state.drawnComponent.resize(n);
@@ -332,7 +332,7 @@ Step Advance(State& state, std::span<Transform> pose, std::span<int const> paren
         most = std::max({most, Length(o.move), Length(o.turn) * kDeg});
         mostRate = std::max({mostRate, Length(o.moveRate), Length(o.turnRate) * kDeg});
     }
-    state.blendingS += std::max(dtS, 0.0);
+    state.blendingS += SafeMax(dtS, 0.0);
     // The drawn pose: each blended bone's local transform with its offset, composed down the skeleton.
     state.drawnLocal.resize(n);
     state.drawnComponent.resize(n);

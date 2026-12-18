@@ -73,10 +73,10 @@ struct RawArray {
 };
 
 struct Driven {
-    ue3::Object* actor = nullptr;
-    ue3::Object* body = nullptr;
-    ue3::Object* node = nullptr;       // the body's MatineeAnim AnimNodeSequence
-    ue3::Object* gestures = nullptr;   // its gestures module (m_bInMatinee set while driven), or null
+    ue3::Kept actor;
+    ue3::Kept body;
+    ue3::Kept node;                    // the body's MatineeAnim AnimNodeSequence
+    ue3::Kept gestures;                // its gestures module (m_bInMatinee set while driven), or empty
     bool gesturesWas = false;
     RawArray oldSets{};                // the body's own AnimSets, put back at the end
     void* ourSets = nullptr;           // the array we gave it (engine memory)
@@ -115,7 +115,7 @@ std::optional<Driven> gDriven;
 constexpr double kTurnRadPerS = 240.0 * 3.14159265358979323846 / 180.0;
 // The character's own facing when it was first driven: a clip's `turn` is from it, not from where the last clip left it (so
 // 0, 90 and 180 are facing the player, side-on and facing away whatever played before).
-ue3::Object* gBaseActor = nullptr;
+ue3::Kept gBaseActor;
 double gBaseYaw = 0.0;
 double gSlowmo = 1.0;  // `mevr anim slowmo`: our clip, hair and walk all at this share of real time (footage)
 ue3::Object const* gWorld = nullptr;
@@ -293,25 +293,24 @@ void PutBack(char const* why) {
         return;
     }
     Driven& d = *gDriven;
-    ue3::Reflection& r = ue3::runtime::Get();
     if (d.clip != nullptr || d.follow) {
         engine::clip_pose::Stop();
     }
-    if (d.node != nullptr && r.IsAlive(d.node)) {
-        CallNode(gStopAnim, d.node, nullptr, nullptr);
+    if (ue3::Object* const node = d.node.Live()) {
+        CallNode(gStopAnim, node, nullptr, nullptr);
     }
-    if (d.body != nullptr && r.IsAlive(d.body)) {
-        if (RawArray* const sets = SetsOf(d.body); sets != nullptr && sets->data == d.ourSets) {
+    if (ue3::Object* const body = d.body.Live()) {
+        if (RawArray* const sets = SetsOf(body); sets != nullptr && sets->data == d.ourSets) {
             *sets = d.oldSets;
             write_journal::Wrote("AnimDriver.animSets", sets, sizeof(RawArray));
-            gMeshAnimSetUpdated.WriteBool(d.body, true);
+            gMeshAnimSetUpdated.WriteBool(body, true);
             ue3::memory::Free(d.ourSets);
         }
     }
-    if (d.gestures != nullptr && r.IsAlive(d.gestures)) {
-        gInMatinee.WriteBool(d.gestures, d.gesturesWas);
+    if (ue3::Object* const gestures = d.gestures.Live()) {
+        gInMatinee.WriteBool(gestures, d.gesturesWas);
     }
-    log::Info("anim driver: {} stopped ({}); its own animation sets put back", PathOf(d.actor), why);
+    log::Info("anim driver: {} stopped ({}); its own animation sets put back", PathOf(d.actor.Live()), why);
     gDriven.reset();
 }
 
@@ -394,18 +393,19 @@ std::string Play(std::istringstream& words) {
     }
     static_cast<ue3::Object**>(ours)[count] = set;
     Driven d;
-    d.actor = actor;
-    d.body = body;
-    d.node = node;
+    d.actor = ue3::Kept(actor);
+    d.body = ue3::Kept(body);
+    d.node = ue3::Kept(node);
     d.oldSets = *sets;
     d.ourSets = ours;
     *sets = RawArray{ours, count + 1, count + 1};
     write_journal::Wrote("AnimDriver.animSets", sets, sizeof(RawArray));
     gMeshAnimSetUpdated.WriteBool(body, true);
-    d.gestures = FindGestures(actor);
-    if (d.gestures != nullptr) {
-        d.gesturesWas = gInMatinee.ReadBool(d.gestures).value_or(false);
-        gInMatinee.WriteBool(d.gestures, true);  // the gestures stand down, as in a cutscene
+    ue3::Object* const gestures = FindGestures(actor);
+    d.gestures = ue3::Kept(gestures);
+    if (gestures != nullptr) {
+        d.gesturesWas = gInMatinee.ReadBool(gestures).value_or(false);
+        gInMatinee.WriteBool(gestures, true);  // the gestures stand down, as in a cutscene
     }
     ue3::Name const seqName = *name;
     CallNode(gSetAnim, node, [](ue3::Params& p, void const* a) { p.Set("Sequence", *static_cast<ue3::Name const*>(a)); }, &seqName);
@@ -522,8 +522,8 @@ std::string PlayClip(std::istringstream& words) {
     }
     engine::clip_pose::Play(body, clip, rate);
     Driven d;
-    d.actor = actor;
-    d.body = body;
+    d.actor = ue3::Kept(actor);
+    d.body = ue3::Kept(body);
     d.clip = clip;
     d.sequence = "clip " + clip->name;
     d.rate = rate;
@@ -531,8 +531,8 @@ std::string PlayClip(std::istringstream& words) {
     d.rangeM = std::max(0.5, range);
     d.origin = player::Location(actor).value_or(ue3::Vector{});
     double const nowYaw = static_cast<double>(player::Rotation(actor).value_or(ue3::Rotator{}).yaw) * (2.0 * kPi / 65536.0);
-    if (actor != gBaseActor) {
-        gBaseActor = actor;
+    if (actor != gBaseActor.Live()) {
+        gBaseActor = ue3::Kept(actor);
         gBaseYaw = nowYaw;
     }
     d.yaw = gBaseYaw + turnDeg * kPi / 180.0;
@@ -609,9 +609,9 @@ std::string PlayStance(std::istringstream& words) {
     gDriven->stance = true;
     gDriven->sequence = std::format("stance {} (hips {:+.0f} deg, lower back {:.2f} of it)", gDriven->clip->name, stance.turnDeg,
         stance.twistShare);
-    log::Info("anim driver: {} stands in the {}", PathOf(gDriven->actor), gDriven->sequence);
+    log::Info("anim driver: {} stands in the {}", PathOf(gDriven->actor.Live()), gDriven->sequence);
     return std::format("{} stands in the {}: the body the clip's, the arms put on the game's gun, the head the game's look",
-        PathOf(gDriven->actor), gDriven->sequence);
+        PathOf(gDriven->actor.Live()), gDriven->sequence);
 }
 
 // `mevr anim move <who> [set] [clip ...]`: the set's runs (tools/motion/README.md "The movement driver"): by default the
@@ -680,8 +680,8 @@ std::string PlayMove(std::istringstream& words) {
     if (d.moveSet.empty()) {
         return "none of the set's clips could be loaded:" + missing;
     }
-    d.actor = character.actor;
-    d.body = character.body;
+    d.actor = ue3::Kept(character.actor);
+    d.body = ue3::Kept(character.body);
     d.follow = true;
     d.chooser.emplace(std::move(gaits));
     d.sequence = "move " + set;
@@ -696,15 +696,20 @@ std::string PlayMove(std::istringstream& words) {
 // The movement driver's tick: measure, pick, play. In the world's time: the engine's tick is real time, the pawn moves in
 // the world's (TimeDilation: `slomo` for footage, the game's own slow motion).
 void TickMove(Driven& d, double deltaSeconds) {
+    ue3::Object* const actor = d.actor.Live();
+    ue3::Object* const body = d.body.Live();
+    if (actor == nullptr || body == nullptr) {
+        return;
+    }
     double const dilation = std::clamp(static_cast<double>(gTimeDilation.Read<float>(gWorld).value_or(1.0f)), 0.0, 4.0);
     double const dt = std::min(deltaSeconds * dilation, 0.1);
-    auto const at = player::Location(d.actor);
+    auto const at = player::Location(actor);
     if (!at || !d.chooser) {
         return;
     }
     // Her facing: the follow AI moves a squadmate diagonally or sideways while she faces Shepard, and a forward run slid
     // that way looked wrong (the owner, 2026-12-05). The chooser picks by the direction of travel against it.
-    auto const facing = player::Rotation(d.actor);
+    auto const facing = player::Rotation(actor);
     d.motion = d.sampler.Update(at->x, at->y, dt,
         facing ? static_cast<double>(facing->yaw) * (2.0 * kPi / 65536.0) : ik::locomotion::Sampler::kNoFacing);
     int const want = d.chooser->Update(d.motion, dt);
@@ -719,7 +724,7 @@ void TickMove(Driven& d, double deltaSeconds) {
                 auto const& now = d.moveSet[static_cast<std::size_t>(d.shown)];
                 start = ik::clip::SecondsAtPhase(*next, ik::clip::GaitPhase(*now, engine::clip_pose::GetStats().seconds));
             }
-            engine::clip_pose::Play(d.body, next, d.chooser->Rate(d.motion), start);
+            engine::clip_pose::Play(body, next, d.chooser->Rate(d.motion), start);
         }
         // A timeline of the run (at most one a dwell, 0.45 s): what she shows, for what speed and turn.
         log::Info("anim driver: move: {} for {:.2f} m/s, curvature {:+.3f}/m, direction {:+.0f} deg{}",
@@ -735,25 +740,27 @@ void TickMove(Driven& d, double deltaSeconds) {
 }
 
 std::string MoveStatus(Driven const& d) {
+    ue3::Object* const actor = d.actor.Live();
     engine::clip_pose::Stats const st = engine::clip_pose::GetStats();
     double const k = d.motion.curvature;
     return std::format("{} moves with the game ({}): {:.2f} m/s, curvature {:+.3f}/m{}, direction {:+.0f} deg; shows {}{}; {} switch(es); "
-                       "{} pose updates, {} written{}", PathOf(d.actor), d.sequence, d.motion.speedMS, k,
+                       "{} pose updates, {} written{}", PathOf(actor), d.sequence, d.motion.speedMS, k,
         std::abs(k) > 0.02 ? std::format(" ({:.1f} m to her {})", 1.0 / std::abs(k), k > 0.0 ? "left" : "right") : std::string(),
         d.motion.direction * 180.0 / kPi,
         d.shown >= 0 ? d.moveSet[static_cast<std::size_t>(d.shown)]->name : std::string("the game's own animation"),
         d.shown >= 0 ? std::format(" at rate {:.2f}", d.moveRate) : (st.releasing ? std::string(" (fading out)") : std::string()),
         d.switches, st.calls, st.written, st.lastReject != nullptr ? std::string(", last refusal: ") + st.lastReject : std::string()) +
            [&] {
-               auto const at = player::Location(d.actor);
+               auto const at = actor != nullptr ? player::Location(actor) : std::nullopt;
                return at ? std::format("; at ({:.0f}, {:.0f}, {:.0f})", at->x, at->y, at->z) : std::string();
            }();
 }
 
 void Place(Driven& d) {
+    ue3::Object* const actor = d.actor.Live();
     ue3::Function* const setLocation = gSetLocation.Get();
     ue3::Function* const setRotation = gSetRotation.Get();
-    if (setLocation == nullptr || setRotation == nullptr) {
+    if (actor == nullptr || setLocation == nullptr || setRotation == nullptr) {
         return;
     }
     double const facing = d.shownFacing;
@@ -766,12 +773,12 @@ void Place(Driven& d) {
     }
     ue3::Params move(ue3::runtime::Get(), setLocation);
     move.Set("NewLocation", to);
-    ue3::runtime::Call(d.actor, setLocation, move);
+    ue3::runtime::Call(actor, setLocation, move);
     ue3::Rotator rot{};
     rot.yaw = static_cast<std::int32_t>(std::lround(facing * 65536.0 / (2.0 * kPi))) & 0xFFFF;
     ue3::Params turn(ue3::runtime::Get(), setRotation);
     turn.Set("NewRotation", rot);
-    ue3::runtime::Call(d.actor, setRotation, turn);
+    ue3::runtime::Call(actor, setRotation, turn);
 }
 
 } // namespace
@@ -842,7 +849,7 @@ std::string Command(std::string const& args) {
     if (d.clip != nullptr) {
         engine::clip_pose::Stats const st = engine::clip_pose::GetStats();
         return std::format("{} plays {} at {:.2f} s{}; {} pose updates, {} written, {} of the clip's bones found{}{}; walk {:.2f} m/s, "
-                           "{:.2f} m along, {} turn(s)", PathOf(d.actor), d.sequence, st.seconds, d.paused ? " (paused)" : "", st.calls,
+                           "{:.2f} m along, {} turn(s)", PathOf(d.actor.Live()), d.sequence, st.seconds, d.paused ? " (paused)" : "", st.calls,
             st.written, st.mappedFound, st.lastReject != nullptr ? std::string(", last refusal: ") + st.lastReject : std::string(),
             st.broken ? ", the stage STOPPED after an access violation" : "", d.walkMS, d.along, d.turns) +
                (d.stance ? std::format("; hips turned {:+.1f} deg from the clip's, chest {:+.1f}; hands {:.1f} cm short of the gun",
@@ -851,13 +858,14 @@ std::string Command(std::string const& args) {
                    st.rootBefore.x, st.rootBefore.y, st.rootBefore.z, st.rootAfter.x, st.rootAfter.y, st.rootAfter.z,
                    st.pelvisBefore.x, st.pelvisBefore.y, st.pelvisBefore.z);
     }
+    ue3::Object* const node = d.node.Live();
     if (verb == "pause" || verb == "resume") {
         d.paused = verb == "pause";
         float const rate = d.paused ? 0.0f : static_cast<float>(d.rate);
         struct A {
             float rate, time;
-        } a{rate, gNodeTime.Read<float>(d.node).value_or(0.0f)};
-        CallNode(gPlayAnim, d.node, [](ue3::Params& p, void const* x) {
+        } a{rate, node != nullptr ? gNodeTime.Read<float>(node).value_or(0.0f) : 0.0f};
+        CallNode(gPlayAnim, node, [](ue3::Params& p, void const* x) {
             p.SetBool("bLoop", true);
             p.Set("InRate", static_cast<A const*>(x)->rate);
             p.Set("StartTime", static_cast<A const*>(x)->time);
@@ -867,15 +875,15 @@ std::string Command(std::string const& args) {
     if (verb == "at") {
         float seconds = 0.0f;
         words >> seconds;
-        CallNode(gSetPosition, d.node, [](ue3::Params& p, void const* x) {
+        CallNode(gSetPosition, node, [](ue3::Params& p, void const* x) {
             p.Set("NewTime", *static_cast<float const*>(x));
             p.SetBool("bFireNotifies", false);
         }, &seconds);
         return std::format("at {:.2f} s", seconds);
     }
     if (verb.empty() || verb == "status") {
-        return std::format("{} plays {} at {:.2f} s{}, rate {:.2f}; walk {:.2f} m/s, {:.2f} m along, {} turn(s)", PathOf(d.actor), d.sequence,
-            gNodeTime.Read<float>(d.node).value_or(-1.0f), d.paused ? " (paused)" : "", d.rate, d.walkMS, d.along, d.turns);
+        return std::format("{} plays {} at {:.2f} s{}, rate {:.2f}; walk {:.2f} m/s, {:.2f} m along, {} turn(s)", PathOf(d.actor.Live()), d.sequence,
+            node != nullptr ? gNodeTime.Read<float>(node).value_or(-1.0f) : -1.0f, d.paused ? " (paused)" : "", d.rate, d.walkMS, d.along, d.turns);
     }
     return "mevr anim [list <text> | play <who> <sequence> [rate] [walk m/s] [range m] | clip <who> <clip> [rate] [walk m/s | auto] [range m] [turn deg] | move <who> [me2 | me3] [clip ...] | stance <who> [clip | me2 | me3] [turn deg] [twist] | at <s> | pause | resume | stop | status]";
 }
@@ -884,10 +892,9 @@ void Tick(double deltaSeconds) {
     if (!gDriven) {
         return;
     }
-    ue3::Reflection& r = ue3::runtime::Get();
     Driven& d = *gDriven;
-    if (PlayerWorld() != gWorld || !r.IsAlive(d.actor) || !r.IsAlive(d.body) ||
-        (d.clip == nullptr && !d.follow && !r.IsAlive(d.node))) {
+    if (PlayerWorld() != gWorld || d.actor.Live() == nullptr || d.body.Live() == nullptr ||
+        (d.clip == nullptr && !d.follow && d.node.Live() == nullptr)) {
         if (d.clip != nullptr || d.follow) {
             engine::clip_pose::Stop();
         }
@@ -945,11 +952,11 @@ std::string StatusJson() {
     Driven const& d = *gDriven;
     if (d.follow) {
         return std::format("{{\"driving\": true, \"actor\": \"{}\", \"sequence\": \"{}\", \"speedMS\": {:.3f}, \"curvature\": {:.4f}, "
-                           "\"directionDeg\": {:.1f}, \"shows\": \"{}\", \"rate\": {:.3f}, \"switches\": {}}}", PathOf(d.actor), d.sequence, d.motion.speedMS,
+                           "\"directionDeg\": {:.1f}, \"shows\": \"{}\", \"rate\": {:.3f}, \"switches\": {}}}", PathOf(d.actor.Live()), d.sequence, d.motion.speedMS,
             d.motion.curvature, d.motion.direction * 180.0 / kPi, d.shown >= 0 ? d.moveSet[static_cast<std::size_t>(d.shown)]->name : std::string(), d.moveRate, d.switches);
     }
     return std::format("{{\"driving\": true, \"actor\": \"{}\", \"sequence\": \"{}\", \"rate\": {:.3f}, \"walkMS\": {:.3f}, \"alongM\": {:.3f}, \"turns\": {}}}",
-        PathOf(d.actor), d.sequence, d.rate, d.walkMS, d.along, d.turns);
+        PathOf(d.actor.Live()), d.sequence, d.rate, d.walkMS, d.along, d.turns);
 }
 
 void Shutdown() {
@@ -957,6 +964,7 @@ void Shutdown() {
     engine::clip_pose::SetTimeScale(1.0);
     engine::hair_pose::SetTimeScale(1.0);
     PutBack("shutdown");
+    gBaseActor = {};
 }
 
 std::shared_ptr<ik::clip::Clip const> LoadInstalledClip(std::filesystem::path const& file, std::string* error) {

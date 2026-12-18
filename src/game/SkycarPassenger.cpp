@@ -10,6 +10,7 @@
 #include <cstring>
 #include "core/vr/SkycarKeyboard.hpp"
 #include "engine/BodyBounds.hpp"
+#include "engine/BonePose.hpp"
 #include "engine/SeatPose.hpp"
 #include "engine/SettingsFile.hpp"
 #include "game/AnimDriver.hpp"
@@ -94,6 +95,7 @@ struct State {
     ue3::Kept cinematic, emitter;
     std::array<ue3::Kept, kParts> carriers, components;
     engine::seat_pose::Seat pose;
+    int postSlot = -1;
     ULONGLONG retryAt = 0;
     std::string why = "not made";
     std::string loggedWhy;
@@ -137,7 +139,7 @@ ue3::Object* FindLiara() {
     ue3::Reflection& r = ue3::runtime::Get();
     for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
-        if (o == nullptr || !ue3::IsA(o, gBioPawn) || !r.IsAlive(o)) continue;
+        if (o == nullptr || !r.IsAlive(o) || !ue3::IsA(o, gBioPawn)) continue;
         bool const byClass = Lower(r.NameText(r.ClassOf(o))).starts_with("sfxpawn_liara");
         auto const tag = gTag.Read<std::uint64_t>(o);
         bool const byTag = tag && Lower(ue3::runtime::NameText(*tag)) == "hench_liara";
@@ -214,6 +216,10 @@ void DropSeat(State& seat, engine::body_bounds::Other owner) {
     }
     seat.taxiMesh = ue3::Kept{};
     seat.pose = engine::seat_pose::Seat{};
+    if (seat.postSlot >= 0) {
+        engine::bone_pose::UnregisterPostPose(seat.postSlot);
+        seat.postSlot = -1;
+    }
     engine::body_bounds::PadOther(owner, nullptr, 0, 0.0f);
 }
 
@@ -357,6 +363,7 @@ void MakeRear(ue3::Object* controller, ue3::Object* taxiMesh, std::uint64_t bone
         DropSeat(rear, engine::body_bounds::Other::SkycarRear);
         return;
     }
+    rear.postSlot = engine::bone_pose::RegisterPostPose(&AfterPose, body);
     std::array<void const*, kParts> padded{body};
     int count = 1;
     for (Part part : {kHead,kHair,kHelmet}) {
@@ -591,6 +598,7 @@ bool Make(ue3::Object* controller, ue3::Object* taxiMesh, std::uint64_t bone) {
         DropParts();
         return false;
     }
+    g.postSlot = engine::bone_pose::RegisterPostPose(&AfterPose, body);
     if (g.clipName == kClip) {
         g.pose.adjust = Tap;
         log::Info("LE2 Skycar keyboard: right arm {}, index {}", g.pose.rightArm.has_value(), g.pose.indexTip);

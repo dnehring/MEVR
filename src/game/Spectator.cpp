@@ -9,6 +9,7 @@
 #include "engine/Engine.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "engine/GameAdapter.hpp"
+#include "game/CdoSpawn.hpp"
 #include "game/ConversationWorld.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/HeadTracking.hpp"
@@ -118,9 +119,9 @@ struct LinearColor {
 
 struct State {
     void const* world = nullptr;
-    ue3::Object* actor = nullptr;
-    ue3::Object* component = nullptr;
-    ue3::Object* target = nullptr;
+    ue3::Kept actor;
+    ue3::Kept component;
+    ue3::Kept target;
     int width = 0;
     int height = 0;
     bool targetFloat = false;
@@ -133,7 +134,7 @@ struct State {
     float rate = 0.0f;
     bool postProcess = true;
     bool reattach = false;
-    ue3::Object* owner = nullptr;  // the capture actor's Owner we set (viewActor)
+    ue3::Kept owner;  // the capture actor's Owner we set (viewActor)
 };
 State gState;
 std::uint64_t gGenerations = 0;
@@ -184,8 +185,8 @@ ue3::Rotator gLastRotation{};
 bool gLastFromHead = false;
 
 // The head hide (hideHead): the pawn's head meshes and their HiddenGame before.
-ue3::Object* gHiddenPawn = nullptr;
-std::vector<std::pair<ue3::Object*, bool>> gHiddenHead;
+ue3::Kept gHiddenPawn;
+std::vector<std::pair<ue3::Kept, bool>> gHiddenHead;
 
 void Fail(std::string why) {
     gFailed = true;
@@ -206,8 +207,9 @@ ue3::Object* DefaultObject(ue3::Class* cls) {
     return nullptr;
 }
 
-bool Still(ue3::Object* object, ue3::ClassRef& cls) {
-    return object != nullptr && gState.world == engine::World() && ue3::runtime::IsAlive(object) && ue3::IsA(object, cls);
+bool Still(ue3::Kept const& kept, ue3::ClassRef& cls) {
+    ue3::Object* const object = kept.Live();
+    return object != nullptr && gState.world == engine::World() && ue3::IsA(object, cls);
 }
 
 bool Call(ue3::Object* object, ue3::FunctionRef& function, ue3::Params& params) {
@@ -227,7 +229,7 @@ bool WriteField(ue3::FieldRef& field, ue3::Object* object, T value, char const* 
 
 bool SetEnabled(bool on) {
     ue3::Params p(ue3::runtime::Get(), gSetEnabled.Get());
-    if (!p.SetBool("bEnable", on) || !Call(gState.component, gSetEnabled, p)) {
+    if (!p.SetBool("bEnable", on) || !Call(gState.component.Live(), gSetEnabled, p)) {
         return false;
     }
     gState.enabled = on;
@@ -242,7 +244,7 @@ bool FlushComponents() {
     ue3::Params update(ue3::runtime::Get(), gForceUpdate.Get());
     update.SetBool("bCollisionUpdate", false);
     update.SetBool("bTransformOnly", !gState.reattach);
-    if (!Call(gState.actor, gForceUpdate, update)) {
+    if (!Call(gState.actor.Live(), gForceUpdate, update)) {
         return false;
     }
     gState.reattach = false;
@@ -286,31 +288,23 @@ ue3::Object* SpawnActor(ue3::Object* controller, ue3::Vector const& at) {
     if (defaults == nullptr || gSpawn.Get() == nullptr) {
         return nullptr;
     }
-    bool const wasStatic = gStatic.ReadBool(defaults).value_or(false);
-    bool const wasNoDelete = gNoDelete.ReadBool(defaults).value_or(false);
-    if (wasStatic || wasNoDelete) {  // Spawn refuses those: cleared on the defaults for the call (research/39 section 2)
-        gStatic.WriteBool(defaults, false);
-        gNoDelete.WriteBool(defaults, false);
-    }
     ue3::Params p(ue3::runtime::Get(), gSpawn.Get());
     p.Set("SpawnClass", cls);
     p.Set("SpawnOwner", controller);
     p.Set("SpawnLocation", at);
     p.SetBool("bNoCollisionFail", true);
-    Call(controller, gSpawn, p);
-    if (wasStatic || wasNoDelete) {
-        gStatic.WriteBool(defaults, wasStatic);
-        gNoDelete.WriteBool(defaults, wasNoDelete);
-    }
+    cdo_spawn::CallSpawnClearingCdoFlags(controller, gSpawn.Get(), p, defaults, gStatic, gNoDelete, "Spectator.default CDO");
     ue3::Object* const actor = p.Return<ue3::Object*>().value_or(nullptr);
     return ue3::IsA(actor, gActorClass) ? actor : nullptr;
 }
 
 bool SetParameters(float fovDeg, float nearUnits, float farUnits) {
+    ue3::Object* const target = gState.target.Live();
+    ue3::Object* const component = gState.component.Live();
     ue3::Params p(ue3::runtime::Get(), gSetParameters.Get());
-    bool const ok = p.Set("NewTextureTarget", gState.target) && p.Set("NewFOV", fovDeg) && p.Set("NewNearPlane", nearUnits) &&
+    bool const ok = target != nullptr && p.Set("NewTextureTarget", target) && p.Set("NewFOV", fovDeg) && p.Set("NewNearPlane", nearUnits) &&
         p.Set("NewFarPlane", farUnits);
-    if (!ok || !Call(gState.component, gSetParameters, p)) {
+    if (!ok || !Call(component, gSetParameters, p)) {
         return false;
     }
     gState.fovDeg = fovDeg;
@@ -322,7 +316,7 @@ bool SetParameters(float fovDeg, float nearUnits, float farUnits) {
 
 bool SetFrameRate(float rate) {
     ue3::Params p(ue3::runtime::Get(), gSetFrameRate.Get());
-    if (!p.Set("NewFrameRate", rate) || !Call(gState.component, gSetFrameRate, p)) {
+    if (!p.Set("NewFrameRate", rate) || !Call(gState.component.Live(), gSetFrameRate, p)) {
         return false;
     }
     gState.rate = rate;
@@ -336,7 +330,10 @@ float CaptureRate(sp::Settings const& settings) {
 }
 
 void ConfigureComponent(ue3::Object* controller, sp::Settings const& settings) {
-    ue3::Object* const c = gState.component;
+    ue3::Object* const c = gState.component.Live();
+    if (c == nullptr) {
+        return;
+    }
     gUpdateMatrices.WriteBool(c, false);     // else each update puts the actor's transform back (research/47)
     gSkipUsersOccluded.WriteBool(c, false);  // nothing renders our texture
     gSkipOwnerOccluded.WriteBool(c, false);  // nor the invisible actor
@@ -364,7 +361,7 @@ bool NewTarget(sp::Settings const& settings) {
     if (target == nullptr) {
         return false;
     }
-    gState.target = target;
+    gState.target = ue3::Kept{target};
     gState.width = settings.width;
     gState.height = settings.height;
     gState.targetFloat = settings.floatTarget;
@@ -411,22 +408,23 @@ bool Create(sp::Settings const& settings, ue3::Vector const& at, float fovDeg) {
         Fail("TextureRenderTarget2D.Create returned no render target");
         return false;
     }
-    gState.actor = SpawnActor(controller, at);
-    if (gState.actor == nullptr) {
+    ue3::Object* const actor = SpawnActor(controller, at);
+    if (actor == nullptr) {
         gState = State{};
         Fail("Actor.Spawn returned no SceneCapture2DActor");
         return false;
     }
-    ue3::Object* const component = gSceneCapture.Read<ue3::Object*>(gState.actor).value_or(nullptr);
+    gState.actor = ue3::Kept{actor};
+    ue3::Object* const component = gSceneCapture.Read<ue3::Object*>(actor).value_or(nullptr);
     if (!ue3::IsA(component, gComponentClass)) {
-        Fail(std::format("the spawned {} has no SceneCapture2DComponent ({})", ue3::runtime::FullName(gState.actor),
+        Fail(std::format("the spawned {} has no SceneCapture2DComponent ({})", ue3::runtime::FullName(actor),
             ue3::runtime::FullName(component)));
         ue3::Params p(ue3::runtime::Get(), gDestroy.Get());
-        Call(gState.actor, gDestroy, p);
+        Call(actor, gDestroy, p);
         gState = State{};
         return false;
     }
-    gState.component = component;
+    gState.component = ue3::Kept{component};
     gState.enabled = gEnabled.ReadBool(component).value_or(true);
     ConfigureComponent(controller, settings);
     if ((gState.enabled && !SetEnabled(false)) || !SetFrameRate(CaptureRate(settings)) ||
@@ -437,7 +435,7 @@ bool Create(sp::Settings const& settings, ue3::Vector const& at, float fovDeg) {
     }
     FlushComponents();
     ++gCreated;
-    log::Info("spectator: created {} with {} ({}x{}, {:.0f} degrees across, near plane {:.0f} units)", ue3::runtime::FullName(gState.actor),
+    log::Info("spectator: created {} with {} ({}x{}, {:.0f} degrees across, near plane {:.0f} units)", ue3::runtime::FullName(actor),
         ue3::runtime::FullName(component), settings.width, settings.height, fovDeg, settings.nearUnits);
     return true;
 }
@@ -445,12 +443,12 @@ bool Create(sp::Settings const& settings, ue3::Vector const& at, float fovDeg) {
 // The head meshes back as they were (game thread, the pawn still ours).
 void ShowHead(char const* why) {
     if (gHiddenHead.empty()) {
-        gHiddenPawn = nullptr;
+        gHiddenPawn = {};
         return;
     }
     unsigned restored = 0;
-    for (auto const& [component, before] : gHiddenHead) {
-        if (ue3::runtime::IsAlive(component) && gPrimitiveSetHidden.Get() != nullptr) {
+    for (auto const& [kept, before] : gHiddenHead) {
+        if (ue3::Object* const component = kept.Live(); component != nullptr && gPrimitiveSetHidden.Get() != nullptr) {
             ue3::Params p(ue3::runtime::Get(), gPrimitiveSetHidden.Get());
             p.SetBool("NewHidden", before);
             Call(component, gPrimitiveSetHidden, p);
@@ -459,26 +457,26 @@ void ShowHead(char const* why) {
     }
     log::Info("spectator: the pawn's {} head mesh{} shown again ({})", restored, restored == 1 ? "" : "es", why);
     gHiddenHead.clear();
-    gHiddenPawn = nullptr;
+    gHiddenPawn = {};
 }
 
 // The head camera sits inside the head: its meshes hidden for all views (the eyes never see them: Halcyon's head hide,
 // bOwnerNoSee, game_camera.cpp [FPSHEAD]), since a capture's view doesn't leave out the pawn's bOwnerNoSee parts.
 void HideHead(ue3::Object* pawn) {
-    if (pawn == gHiddenPawn) {
+    if (pawn != nullptr && pawn == gHiddenPawn.Live()) {
         return;
     }
     ShowHead("another pawn");
     if (pawn == nullptr || !ue3::IsA(pawn, gBioPawnClass) || gPrimitiveSetHidden.Get() == nullptr) {
         return;
     }
-    gHiddenPawn = pawn;
+    gHiddenPawn = ue3::Kept{pawn};
     for (ue3::FieldRef& field : gHeadMeshes) {
         ue3::Object* const part = field.Read<ue3::Object*>(pawn).value_or(nullptr);
         if (part == nullptr || !ue3::runtime::IsAlive(part)) {
             continue;
         }
-        gHiddenHead.emplace_back(part, gHiddenGame.ReadBool(part).value_or(false));
+        gHiddenHead.emplace_back(ue3::Kept{part}, gHiddenGame.ReadBool(part).value_or(false));
         ue3::Params p(ue3::runtime::Get(), gPrimitiveSetHidden.Get());
         p.SetBool("NewHidden", true);
         Call(part, gPrimitiveSetHidden, p);
@@ -489,38 +487,40 @@ void HideHead(ue3::Object* pawn) {
 
 void Destroy(char const* why) {
     if (Still(gState.actor, gActorClass)) {
+        ue3::Object* const actor = gState.actor.Live();
         if (gState.enabled && Still(gState.component, gComponentClass)) {
             SetEnabled(false);
         }
         ue3::Params p(ue3::runtime::Get(), gDestroy.Get());
-        Call(gState.actor, gDestroy, p);
-        log::Info("spectator: destroyed {} ({})", ue3::runtime::FullName(gState.actor), why);
+        Call(actor, gDestroy, p);
+        log::Info("spectator: destroyed {} ({})", ue3::runtime::FullName(actor), why);
     }
     gState = State{};
     gHavePointed = false;
 }
 
 void Forget(char const* why) {
-    if (gState.actor != nullptr) {
+    if (gState.actor) {
         log::Info("spectator: forgot the capture ({}): its objects went with the old level", why);
     }
     gState = State{};
     gHavePointed = false;
     gHiddenHead.clear();  // the old level's pawn and meshes are gone with it
-    gHiddenPawn = nullptr;
+    gHiddenPawn = {};
     gFollow = {};
 }
 
 // The capture actor owned by the pawn (viewActor; research/49 section 3): Actor.SetOwner through ProcessEvent changes
 // nothing (research/47), so the field, journalled; the full re-attach carries it into the next probe.
 void SetOwner(ue3::Object* pawn) {
-    if (gState.actor == nullptr || pawn == gState.owner) {
+    ue3::Object* const actor = gState.actor.Live();
+    if (actor == nullptr || pawn == gState.owner.Live()) {
         return;
     }
-    if (ue3::Object** const field = gOwner.In<ue3::Object*>(gState.actor)) {
+    if (ue3::Object** const field = gOwner.In<ue3::Object*>(actor)) {
         *field = pawn;
         write_journal::Wrote("Spectator.owner", field, sizeof(*field));
-        gState.owner = pawn;
+        gState.owner = ue3::Kept{pawn};
         gState.reattach = true;
         log::Info("spectator: the capture is owned by {}", ue3::runtime::FullName(pawn));
     }
@@ -685,7 +685,7 @@ std::optional<Aim> AimFor(sp::Settings const& settings, float dt, ue3::Object* c
 
 bool Point(Aim const& aim) {
     ue3::Params view(ue3::runtime::Get(), gSetView.Get());
-    if (!view.Set("NewLocation", aim.location) || !view.Set("NewRotation", aim.rotation) || !Call(gState.component, gSetView, view)) {
+    if (!view.Set("NewLocation", aim.location) || !view.Set("NewRotation", aim.rotation) || !Call(gState.component.Live(), gSetView, view)) {
         return false;
     }
     return FlushComponents();
@@ -729,7 +729,7 @@ void Tick(float deltaSeconds, Link const& link) {
         gFailed = false;
         if (!on) {
             ShowHead("the spectator is off");
-            if (gState.actor != nullptr) {
+            if (gState.actor) {
                 Destroy("the spectator is off");
             }
             gFollow = {};
@@ -757,7 +757,7 @@ void Tick(float deltaSeconds, Link const& link) {
     // scene render, no hidden head meshes, works identically in gameplay, vehicles, cutscenes, and menus across all 3 games.
     if (CameraFor(settings) == sp::kHead && SourceFor(settings) == sp::kEyes) {
         ShowHead("eye-mirror");
-        if (gState.actor != nullptr) {
+        if (gState.actor) {
             if (gState.world == engine::World() && ReflectionUp()) {
                 Destroy("eye-mirror");
             } else {
@@ -786,10 +786,10 @@ void Tick(float deltaSeconds, Link const& link) {
         }
         return;
     }
-    if (gState.actor != nullptr && gState.world != engine::World()) {
+    if (gState.actor && gState.world != engine::World()) {
         Forget("a new level");
     }
-    if (gState.actor != nullptr &&
+    if (gState.actor &&
         (!Still(gState.actor, gActorClass) || !Still(gState.component, gComponentClass) || !Still(gState.target, gTargetClass))) {
         if (Still(gState.actor, gActorClass)) {
             Destroy("its component or render target is gone");
@@ -818,11 +818,11 @@ void Tick(float deltaSeconds, Link const& link) {
         log::Info("spectator: the headset's field is {:.1f} degrees across (fovDeg = auto, at most {:.0f})", fov, settings.fovMaxDeg);
     }
     std::optional<Aim> const aim = !gFailed ? AimFor(settings, dt, controller, pawn) : std::nullopt;
-    if (aim && gState.actor == nullptr && !gFailed) {
+    if (aim && !gState.actor && !gFailed) {
         Create(settings, aim->location, fov);
     }
     bool capturing = false;
-    if (gState.actor != nullptr && aim) {
+    if (gState.actor && aim) {
         if (gState.width != settings.width || gState.height != settings.height || gState.targetFloat != settings.floatTarget) {
             if (NewTarget(settings)) {
                 gState.fovDeg = 0.0f;  // re-sent below with the new target
@@ -836,7 +836,7 @@ void Tick(float deltaSeconds, Link const& link) {
         }
         if (settings.viewActor) {
             SetOwner(pawn);
-        } else if (gState.owner != nullptr) {
+        } else if (gState.owner) {
             SetOwner(controller);
         }
         if (!gState.enabled && SetEnabled(true)) {
@@ -878,14 +878,15 @@ void Tick(float deltaSeconds, Link const& link) {
     sp::Frame out{};
     std::string status;
     if (capturing) {
+        ue3::Object* const target = gState.target.Live();
         Aim const& shown = gHavePointed ? gPointed : *aim;  // the pose the picture was rendered from
         out.state = sp::kCapturing;
         out.camera = CameraFor(settings);
         out.pixelFormat = gState.targetFloat ? sp::kPixelFormatFloatRGB : sp::kPixelFormatA8R8G8B8;
-        out.width = static_cast<std::uint32_t>(gSizeX.Read<std::int32_t>(gState.target).value_or(gState.width));
-        out.height = static_cast<std::uint32_t>(gSizeY.Read<std::int32_t>(gState.target).value_or(gState.height));
-        out.resource = gResource.Read<std::uint64_t>(gState.target).value_or(0);
-        out.target = reinterpret_cast<std::uint64_t>(gState.target);
+        out.width = static_cast<std::uint32_t>(target != nullptr ? gSizeX.Read<std::int32_t>(target).value_or(gState.width) : gState.width);
+        out.height = static_cast<std::uint32_t>(target != nullptr ? gSizeY.Read<std::int32_t>(target).value_or(gState.height) : gState.height);
+        out.resource = target != nullptr ? gResource.Read<std::uint64_t>(target).value_or(0) : 0;
+        out.target = reinterpret_cast<std::uint64_t>(target);
         out.generation = gState.generation;
         out.enabledTicks = gState.enabledTicks;
         out.tanHalfX = sp::TanHalfX(gState.fovDeg);
@@ -1064,7 +1065,7 @@ std::string StatusJson() {
         json::JsonString(gLast.state == sp::kEyeMirror ? "eyes" : "capture"),
         json::JsonString(ViewName(static_cast<sp::ViewFraming>(gLast.viewFraming))),
         json::JsonString(StabName(static_cast<sp::Stabilize>(gLast.stabilize))),
-        json::JsonString(ue3::runtime::FullName(gState.actor)), json::JsonString(ue3::runtime::FullName(gState.owner)),
+        json::JsonString(ue3::runtime::FullName(gState.actor.Live())), json::JsonString(ue3::runtime::FullName(gState.owner.Live())),
         gState.enabled ? "true" : "false", gState.enabledTicks, gLast.width, gLast.height, gLast.pixelFormat, gLast.resource, gLast.generation,
         json::JsonNumber(gState.fovDeg), gLast.flags, gHiddenHead.size(), gLastFromHead ? "true" : "false", json::JsonNumber(gLastLocation.x),
         json::JsonNumber(gLastLocation.y), json::JsonNumber(gLastLocation.z), gLastRotation.pitch, gLastRotation.yaw, gLastRotation.roll, gCreated,
@@ -1080,7 +1081,7 @@ void LogStats() {
 #if MEVR_SPECTATOR_GAME
     if (gLast.state == sp::kEyeMirror) {
         log::Info("    spectator: {}", gStatus);
-    } else if (gState.actor != nullptr || gFailed) {
+    } else if (gState.actor || gFailed) {
         log::Info("    spectator: {}; {} ticks capturing since the last heartbeat, {} of them re-pointed ({} in all, {} from the game's "
                   "camera), pose {:.0f} {:.0f} {:.0f}",
             gStatus, gTicksSinceStats, gPointsSinceStats, gCapturingTicks, gPovTicks, gLastLocation.x, gLastLocation.y, gLastLocation.z);
@@ -1094,13 +1095,13 @@ void Shutdown(bool exiting) {
 #if MEVR_SPECTATOR_GAME
     if (!exiting && ReflectionUp()) {
         ShowHead("the mod shuts down");
-        if (gState.actor != nullptr) {
+        if (gState.actor) {
             Destroy("the mod shuts down");
         }
     }
     gState = State{};
     gHiddenHead.clear();
-    gHiddenPawn = nullptr;
+    gHiddenPawn = {};
     gFailed = false;
     gFailure.clear();
     gFailedWorld = nullptr;

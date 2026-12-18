@@ -5,6 +5,7 @@
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
 #include "engine/Addresses.hpp"
+#include "engine/NativeHook.hpp"
 
 #include <Windows.h>
 
@@ -33,18 +34,10 @@ constexpr std::uint32_t kUpdateSelectionRva = addresses::kUpdateSelection;
 // LE2 and LE3 search in a separate void(this) body (LE2 0xAC0530, LE3 0xA9BF90). Its provider supplies the controller's
 // rotation, not CameraCache.POV.Rotation. Both paths share the swap/restore lifetime.
 
-tUpdateSelection* gOrig = nullptr;  // written before the hook goes live (core/Hook)
-bool gInstalled = false;
-std::atomic<int> gInFlight{0};
+NativeHook<tUpdateSelection> gHook;
 std::atomic<Provider> gProvider{nullptr};
 std::atomic<unsigned> gCalls{0};
 std::atomic<unsigned> gSwapped{0};
-
-bool IsFunctionStart(void* address) {
-    DWORD64 imageBase = 0;
-    auto const* const entry = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(address), &imageBase, nullptr);
-    return entry != nullptr && imageBase + entry->BeginAddress == reinterpret_cast<DWORD64>(address);
-}
 
 // The provider's answer, guarded: a fault there means no swap, never a fault in the engine's tick.
 bool Ask(Provider provider, void const* selection, Swap& swap) {
@@ -63,38 +56,41 @@ void UpdateSelectionHook(void* selection) {
 #else
 int UpdateSelectionHook(void* selection, float deltaSeconds) {
 #endif
-    gInFlight.fetch_add(1, std::memory_order_acquire);
+    gHook.Enter();
     gCalls.fetch_add(1, std::memory_order_relaxed);
     Swap swap;
     Provider const provider = gProvider.load(std::memory_order_relaxed);
     bool const swapping = provider != nullptr && selection != nullptr && Ask(provider, selection, swap);
     ue3::Vector savedLocation;
     ue3::Rotator savedRotation;
-    if (swapping) {
-        savedLocation = *swap.povLocation;
-        savedRotation = *swap.povRotation;
-        *swap.povLocation = swap.location;
-        *swap.povRotation = swap.rotation;
-        write_journal::Wrote("SelectionGaze.povLocation", swap.povLocation);
-        write_journal::Wrote("SelectionGaze.povRotation", swap.povRotation);
-        gSwapped.fetch_add(1, std::memory_order_relaxed);
-    }
+    bool wroteSwap = false;
 #if !defined(MEVR_GAME_LE2) && !defined(MEVR_GAME_LE3)
     int result = 0;
 #endif
     __try {
+        if (swapping) {
+            savedLocation = *swap.povLocation;
+            savedRotation = *swap.povRotation;
+            *swap.povLocation = swap.location;
+            *swap.povRotation = swap.rotation;
+            wroteSwap = true;
+            write_journal::Wrote("SelectionGaze.povLocation", swap.povLocation);
+            write_journal::Wrote("SelectionGaze.povRotation", swap.povRotation);
+            gSwapped.fetch_add(1, std::memory_order_relaxed);
+        }
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-        gOrig(selection);
+        gHook.Orig()(selection);
 #else
-        result = gOrig(selection, deltaSeconds);
+        result = gHook.Orig()(selection, deltaSeconds);
 #endif
     } __finally {
-        if (swapping) {
+        if (wroteSwap) {
             *swap.povLocation = savedLocation;
             *swap.povRotation = savedRotation;
+            write_journal::Wrote("SelectionGaze.restoreLocation", swap.povLocation);
             write_journal::Wrote("SelectionGaze.restore", swap.povRotation);
         }
-        gInFlight.fetch_sub(1, std::memory_order_release);
+        gHook.Leave();
     }
 #if !defined(MEVR_GAME_LE2) && !defined(MEVR_GAME_LE3)
     return result;
@@ -104,50 +100,34 @@ int UpdateSelectionHook(void* selection, float deltaSeconds) {
 } // namespace
 
 bool Install(hook::Context& init) {
-    if (gInstalled) {
+    if (gHook.Installed()) {
         return true;
     }
     if constexpr (kUpdateSelectionRva == 0) {
         log::Warn("interact: no address for this game's selection update: the game chooses what A uses from its camera");
         return false;
     }
-    void* const target = init.Resolve(kUpdateSelectionRva);
-    if (target == nullptr || !IsFunctionStart(target)) {
-        log::Error("interact: the selection update at {} is not a function start; not hooking", target);
+    if (!gHook.Install(init, kHookName, kUpdateSelectionRva, &UpdateSelectionHook)) {
         return false;
     }
-    if (!hook::Install(init, kHookName, reinterpret_cast<tUpdateSelection*>(target), &UpdateSelectionHook, gOrig)) {
-        log::Error("interact: the selection update hook failed: the game chooses what A uses from its camera");
-        return false;
-    }
-    gInstalled = true;
     log::Info("hooked {}", kHookName);
     return true;
 }
 
 bool Uninstall(hook::Context& init, bool waitForCalls) {
     gProvider.store(nullptr, std::memory_order_relaxed);
-    if (!gInstalled) {
+    if (!gHook.Installed()) {
         return true;
     }
-    if (!hook::Uninstall(init, kHookName)) {
-        return false;  // still live, and still calling gOrig
+    bool const drained = gHook.Uninstall(init, kHookName, waitForCalls);
+    if (!gHook.Installed()) {
+        log::Info("unhooked {}", kHookName);
     }
-    gInstalled = false;
-    // A call already inside the detour finishes with the old code: this module must outlive it.
-    for (int i = 0; waitForCalls && i < 200 && gInFlight.load() > 0; ++i) {
-        Sleep(1);
-    }
-    bool const drained = gInFlight.load() == 0;
-    if (!drained && waitForCalls) {
-        log::Error("interact: {} selection update call(s) still in the hook 200 ms after unhooking", gInFlight.load());
-    }
-    log::Info("unhooked {}", kHookName);
     return drained;
 }
 
 bool Installed() {
-    return gInstalled;
+    return gHook.Installed();
 }
 
 void SetProvider(Provider provider) {

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "engine/ConversationHooks.hpp"
 
+#include "core/Exe.hpp"
 #include "core/Hook.hpp"
 #include "core/Log.hpp"
 #include "engine/Addresses.hpp"
+#include "engine/NativeHook.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Runtime.hpp"
 
@@ -51,16 +53,12 @@ constexpr std::size_t kTrackPlaceSlot = 0x390;
 using tInterruptConversation = void(void* worldInfo, void* newcomer);
 using tMoveTrack = int(void* actor, void* track, void* instance, float time, float delta);  // UBOOL: whether it moved
 
-tSetPositionRotator* gOrigPlace = nullptr;  // written before the hook goes live (core/Hook)
-tInterruptConversation* gOrigInterrupt = nullptr;
-tMoveTrack* gOrigMove = nullptr;
-bool gMoveInstalled = false;
+NativeHook<tSetPositionRotator> gPlaceHook;
+NativeHook<tInterruptConversation> gInterruptHook;
+NativeHook<tMoveTrack> gMoveHook;
 std::atomic<MoveTrackProvider> gMove{nullptr};
 std::atomic<unsigned> gTrackMoves{0};
 std::atomic<unsigned> gTrackKept{0};
-bool gPlaceInstalled = false;
-bool gInterruptInstalled = false;
-std::atomic<int> gInFlight{0};
 std::atomic<KeepProvider> gKeep{nullptr};
 std::atomic<InterruptProvider> gInterrupt{nullptr};
 std::atomic<unsigned> gPlacements{0};
@@ -68,12 +66,6 @@ std::atomic<unsigned> gKept{0};
 std::atomic<unsigned> gFacings{0};
 std::atomic<unsigned> gInterrupts{0};
 std::atomic<unsigned> gRefused{0};
-
-bool IsFunctionStart(void* address) {
-    DWORD64 imageBase = 0;
-    auto const* const entry = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(address), &imageBase, nullptr);
-    return entry != nullptr && imageBase + entry->BeginAddress == reinterpret_cast<DWORD64>(address);
-}
 
 // The providers' answers, guarded: a fault there means the game's own behaviour, never a fault in the engine's code.
 bool AskKeep(KeepProvider provider, void const* conversation, void const* actor, float const* location) {
@@ -110,7 +102,7 @@ void SetPositionRotatorHook(void* conversation, void* actor, float* location, vo
 #else
 void SetPositionRotatorHook(void* conversation, void* actor, float* location, void* rotation) {
 #endif
-    gInFlight.fetch_add(1, std::memory_order_acquire);
+    gPlaceHook.Enter();
     __try {
         float zero[3] = {0.0f, 0.0f, 0.0f};
         float* place = location;
@@ -126,32 +118,32 @@ void SetPositionRotatorHook(void* conversation, void* actor, float* location, vo
             gFacings.fetch_add(1, std::memory_order_relaxed);
         }
 #if defined(MEVR_GAME_LE3)
-        gOrigPlace(conversation, actor, place, rotation, dropToFloor);
+        gPlaceHook.Orig()(conversation, actor, place, rotation, dropToFloor);
 #else
-        gOrigPlace(conversation, actor, place, rotation);
+        gPlaceHook.Orig()(conversation, actor, place, rotation);
 #endif
     } __finally {
-        gInFlight.fetch_sub(1, std::memory_order_release);
+        gPlaceHook.Leave();
     }
 }
 
 void InterruptConversationHook(void* worldInfo, void* newcomer) {
-    gInFlight.fetch_add(1, std::memory_order_acquire);
+    gInterruptHook.Enter();
     __try {
         gInterrupts.fetch_add(1, std::memory_order_relaxed);
         InterruptProvider const provider = gInterrupt.load(std::memory_order_relaxed);
         if (provider != nullptr && worldInfo != nullptr && AskInterrupt(provider, worldInfo, newcomer)) {
             gRefused.fetch_add(1, std::memory_order_relaxed);
         } else {
-            gOrigInterrupt(worldInfo, newcomer);
+            gInterruptHook.Orig()(worldInfo, newcomer);
         }
     } __finally {
-        gInFlight.fetch_sub(1, std::memory_order_release);
+        gInterruptHook.Leave();
     }
 }
 
 int MoveTrackHook(void* actor, void* track, void* instance, float time, float delta) {
-    gInFlight.fetch_add(1, std::memory_order_acquire);
+    gMoveHook.Enter();
     int moved = 0;
     __try {
         gTrackMoves.fetch_add(1, std::memory_order_relaxed);
@@ -159,10 +151,10 @@ int MoveTrackHook(void* actor, void* track, void* instance, float time, float de
         if (provider != nullptr && actor != nullptr && AskMove(provider, actor, track, instance, time)) {
             gTrackKept.fetch_add(1, std::memory_order_relaxed);
         } else {
-            moved = gOrigMove(actor, track, instance, time, delta);
+            moved = gMoveHook.Orig()(actor, track, instance, time, delta);
         }
     } __finally {
-        gInFlight.fetch_sub(1, std::memory_order_release);
+        gMoveHook.Leave();
     }
     return moved;
 }
@@ -171,23 +163,15 @@ int MoveTrackHook(void* actor, void* track, void* instance, float time, float de
 
 bool Install(hook::Context& init) {
     // The move track's hook is its own: the other two work without it.
-    if (!gMoveInstalled && kMoveTrackRva != 0) {
-        void* const move = init.Resolve(kMoveTrackRva);
-        if (move != nullptr && IsFunctionStart(move)) {
-            gMoveInstalled = hook::Install(init, kMoveTrackHookName, reinterpret_cast<tMoveTrack*>(move), &MoveTrackHook, gOrigMove);
-            if (gMoveInstalled) {
-                log::Info("hooked {}", kMoveTrackHookName);
-            } else {
-                log::Error("convo hooks: the {} hook failed", kMoveTrackHookName);
-            }
-        } else {
-            log::Error("convo hooks: {} is not a function start; not hooking {}", move, kMoveTrackHookName);
+    if (!gMoveHook.Installed() && kMoveTrackRva != 0) {
+        if (gMoveHook.Install(init, kMoveTrackHookName, kMoveTrackRva, &MoveTrackHook)) {
+            log::Info("hooked {}", kMoveTrackHookName);
         }
     }
     // The interruption is optional (a game without it has no flowed chains to protect: ME3's is another function, ME2's isn't
     // pinned); the placement isn't.
     constexpr bool kInterrupts = kInterruptConversationRva != 0;
-    if (gPlaceInstalled && (gInterruptInstalled || !kInterrupts)) {
+    if (gPlaceHook.Installed() && (gInterruptHook.Installed() || !kInterrupts)) {
         return true;
     }
     if (kSetPositionRotatorRva == 0) {
@@ -196,79 +180,46 @@ bool Install(hook::Context& init) {
     }
     void* const place = init.Resolve(kSetPositionRotatorRva);
     void* const interrupt = kInterrupts ? init.Resolve(kInterruptConversationRva) : nullptr;
-    if (place == nullptr || !IsFunctionStart(place) || (kInterrupts && (interrupt == nullptr || !IsFunctionStart(interrupt)))) {
+    if (place == nullptr || !exe::IsFunctionStart(place) || (kInterrupts && (interrupt == nullptr || !exe::IsFunctionStart(interrupt)))) {
         log::Error("convo hooks: {} or {} is not a function start; not hooking", place, interrupt);
         return false;
     }
-    if (!gPlaceInstalled) {
-        gPlaceInstalled = hook::Install(init, kPlaceHookName, reinterpret_cast<tSetPositionRotator*>(place), &SetPositionRotatorHook, gOrigPlace);
-        if (gPlaceInstalled) {
-            log::Info("hooked {}", kPlaceHookName);
-        } else {
-            log::Error("convo hooks: the {} hook failed", kPlaceHookName);
-        }
+    if (!gPlaceHook.Installed() && gPlaceHook.Install(init, kPlaceHookName, kSetPositionRotatorRva, &SetPositionRotatorHook)) {
+        log::Info("hooked {}", kPlaceHookName);
     }
-    if (kInterrupts && !gInterruptInstalled) {
-        gInterruptInstalled = hook::Install(init, kInterruptHookName, reinterpret_cast<tInterruptConversation*>(interrupt),
-            &InterruptConversationHook, gOrigInterrupt);
-        if (gInterruptInstalled) {
-            log::Info("hooked {}", kInterruptHookName);
-        } else {
-            log::Error("convo hooks: the {} hook failed", kInterruptHookName);
-        }
+    if (kInterrupts && !gInterruptHook.Installed() &&
+        gInterruptHook.Install(init, kInterruptHookName, kInterruptConversationRva, &InterruptConversationHook)) {
+        log::Info("hooked {}", kInterruptHookName);
     }
-    return gPlaceInstalled && (gInterruptInstalled || !kInterrupts);
+    return gPlaceHook.Installed() && (gInterruptHook.Installed() || !kInterrupts);
 }
 
 bool Uninstall(hook::Context& init, bool waitForCalls) {
     gKeep.store(nullptr, std::memory_order_relaxed);
     gInterrupt.store(nullptr, std::memory_order_relaxed);
     gMove.store(nullptr, std::memory_order_relaxed);
-    bool removed = true;
-    if (gMoveInstalled) {
-        if (hook::Uninstall(init, kMoveTrackHookName)) {
-            gMoveInstalled = false;
-            log::Info("unhooked {}", kMoveTrackHookName);
-        } else {
-            removed = false;
-        }
+    bool ok = true;
+    if (gMoveHook.Installed()) {
+        ok = gMoveHook.Uninstall(init, kMoveTrackHookName, waitForCalls) && ok;
+        if (!gMoveHook.Installed()) log::Info("unhooked {}", kMoveTrackHookName);
     }
-    if (gPlaceInstalled) {
-        if (hook::Uninstall(init, kPlaceHookName)) {
-            gPlaceInstalled = false;
-            log::Info("unhooked {}", kPlaceHookName);
-        } else {
-            removed = false;  // still live, and still calling gOrigPlace
-        }
+    if (gPlaceHook.Installed()) {
+        ok = gPlaceHook.Uninstall(init, kPlaceHookName, waitForCalls) && ok;
+        if (!gPlaceHook.Installed()) log::Info("unhooked {}", kPlaceHookName);
     }
-    if (gInterruptInstalled) {
-        if (hook::Uninstall(init, kInterruptHookName)) {
-            gInterruptInstalled = false;
-            log::Info("unhooked {}", kInterruptHookName);
-        } else {
-            removed = false;
-        }
+    if (gInterruptHook.Installed()) {
+        ok = gInterruptHook.Uninstall(init, kInterruptHookName, waitForCalls) && ok;
+        if (!gInterruptHook.Installed()) log::Info("unhooked {}", kInterruptHookName);
     }
-    if (!removed) {
-        return false;
-    }
-    // A call already inside a detour finishes with the old code: this module must outlive it.
-    for (int i = 0; waitForCalls && i < 200 && gInFlight.load() > 0; ++i) {
-        Sleep(1);
-    }
-    bool const drained = gInFlight.load() == 0;
-    if (!drained && waitForCalls) {
-        log::Error("convo hooks: {} call(s) still in a hook 200 ms after unhooking", gInFlight.load());
-    }
-    return drained;
+    return ok;
 }
 
 bool Installed() {
-    return gPlaceInstalled && (gInterruptInstalled || kInterruptConversationRva == 0);
+    return gPlaceHook.Installed() && (gInterruptHook.Installed() || kInterruptConversationRva == 0);
 }
 
 bool MoveTrackInstalled() {
-    return gMoveInstalled;
+    return gMoveHook.Installed();
 }
 
 void SetKeepProvider(KeepProvider provider) {
@@ -292,7 +243,7 @@ bool MoveTrackPlace(void const* track, void const* instance, float time, float p
         auto const* const table = *reinterpret_cast<void* const* const*>(track);
         auto* const get = reinterpret_cast<tGetLocationAtTime*>(table[kTrackPlaceSlot / sizeof(void*)]);
         // The slot must point into the game's own code (a function start), or the layout is not the one read.
-        if (get == nullptr || !IsFunctionStart(reinterpret_cast<void*>(get))) {
+        if (get == nullptr || !exe::IsFunctionStart(reinterpret_cast<void const*>(get))) {
             return false;
         }
         float at[4] = {0.0f, 0.0f, 0.0f, 0.0f};

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "engine/NameLookup.hpp"
 
+#include "core/Exe.hpp"
 #include "core/Hook.hpp"
 #include "core/Log.hpp"
 #include "engine/Addresses.hpp"
@@ -16,12 +17,6 @@ namespace {
 using tNameFromText = void*(void* out, wchar_t const* text, int find);
 tNameFromText* gNameFromText = nullptr;
 constexpr int kFindOnly = 0;  // EFindName::FNAME_Find
-
-bool IsFunctionStart(void* address) {
-    DWORD64 imageBase = 0;
-    auto const* const entry = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(address), &imageBase, nullptr);
-    return entry != nullptr && imageBase + entry->BeginAddress == reinterpret_cast<DWORD64>(address);
-}
 
 bool CallGuarded(ue3::Name* out, wchar_t const* text) {
     __try {
@@ -42,7 +37,7 @@ bool Resolve(hook::Context& init) {
         return false;  // another game: no address
     }
     void* const target = init.Resolve(addresses::kNameFromText);
-    if (target == nullptr || !IsFunctionStart(target)) {
+    if (target == nullptr || !exe::IsFunctionStart(target)) {
         log::Warn("names: the engine's name lookup at {} is not a function start: names from text are unavailable", target);
         return false;
     }

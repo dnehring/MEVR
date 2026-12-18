@@ -172,6 +172,7 @@ set(MEVR_CORE_LIB_SOURCES
     src/core/Json.cpp src/core/Json.hpp
     src/core/Log.cpp src/core/Log.hpp
     src/core/PngFile.cpp src/core/PngFile.hpp
+    src/core/RcuFunctionTable.hpp
     src/core/UpdateNotice.cpp src/core/UpdateNotice.hpp
     src/core/Version.cpp src/core/Version.hpp
     src/core/Window.cpp src/core/Window.hpp
@@ -637,6 +638,7 @@ set(MEVR_MOD_SOURCES
     src/engine/BodyBounds.cpp src/engine/BodyBounds.hpp
     src/engine/ShadowOptions.cpp src/engine/ShadowOptions.hpp
     src/engine/NameLookup.cpp
+    src/engine/NativeHook.hpp
     src/engine/VoicePlace.cpp src/engine/VoicePlace.hpp
     src/engine/CoverAcquire.cpp src/engine/CoverAcquire.hpp
     src/engine/SelectionGaze.cpp src/engine/SelectionGaze.hpp
@@ -686,6 +688,7 @@ set(MEVR_MOD_SOURCES
     src/game/Traversal.cpp src/game/Traversal.hpp
     src/game/Le2Traversal.cpp src/game/Le2Traversal.hpp
     src/game/Le3Traversal.cpp src/game/Le3Traversal.hpp
+    src/game/CdoSpawn.hpp
     src/game/OneCallWrites.hpp
     src/game/WorldTrace.cpp src/game/WorldTrace.hpp
     src/game/TraversalClimb.cpp src/game/TraversalClimb.hpp
@@ -1647,6 +1650,13 @@ if (MEVR_BUILD_TESTS)
     target_compile_options(mevr-batch4-tests PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
     add_dependencies(mevr-tests mevr-batch4-tests)
     add_test(NAME mevr-batch4 COMMAND mevr-batch4-tests)
+    add_executable(mevr-batch5-tests tests/Batch5Tests.cpp)
+    target_include_directories(mevr-batch5-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(mevr-batch5-tests PRIVATE mevr-core mevr-ue3 mevr-ik OpenXR::headers)
+    target_compile_definitions(mevr-batch5-tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(mevr-batch5-tests PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
+    add_dependencies(mevr-tests mevr-batch5-tests)
+    add_test(NAME mevr-batch5 COMMAND mevr-batch5-tests)
     add_executable(mevr-quest-pacing-host-tests tests/QuestPacingHostTests.cpp
         src/plugin/QuestPacing.cpp src/core/vr/QuestPacing.cpp src/core/Ini.cpp src/core/vr/TestRequest.cpp)
     target_include_directories(mevr-quest-pacing-host-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})

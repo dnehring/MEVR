@@ -27,6 +27,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -88,6 +89,14 @@ struct Entry {
     // saved; learning goes on, `borrowed` set), so the game's idle stops playing on the chest (research/76, T55).
     ik::StillPose provisionalLearner{kLearn};
     bool provisional = false;
+    // Immutable payload shared with engine/BonePose so steady-state ticks copy a shared_ptr instead of ~8 KB of vectors.
+    std::uint64_t baseVersion = 0;
+    std::shared_ptr<engine::bone_pose::BasePosePayload const> payload;
+    std::uint64_t builtVersion = 0;
+    std::uintptr_t payloadWeapon = 0;
+    bool payloadGripKnown = false;
+    bool payloadSeated = false;
+    std::uint32_t payloadSeatSerial = 0;
 };
 
 struct State {
@@ -249,6 +258,7 @@ std::string ApplyClip(Entry& e, Skeleton const& s) {
 
 void Known(Entry& e, Skeleton const& s, std::string const& source) {
     e.known = true;
+    ++e.baseVersion;
     e.source = source + ApplyClip(e, s);
     log::Info("body base: Shepard's body posed from its base pose ({}: {})", e.source, e.key.empty() ? "a mesh built at run time" : e.key);
 }
@@ -317,6 +327,7 @@ bool TakeBorrowed(Entry& e, bp::Base const& own) {
     e.base = std::move(out);
     e.known = true;
     e.borrowed = true;
+    ++e.baseVersion;
     e.source = std::format("borrowed from {} ({} bones' rotations over this mesh's own offsets) until its own is learned", e.borrowFrom, taken);
     e.borrowing.reset();
     log::Info("body base: Shepard's body posed from its base pose ({}: {})", e.source, e.key.empty() ? "a mesh built at run time" : e.key);
@@ -738,6 +749,7 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& s, Inputs const& 
                         e.known = true;
                         e.borrowed = true;  // learning goes on; a learned base replaces it
                         e.provisional = true;
+                        ++e.baseVersion;
                         e.provisionalLearner.Reset();
                         e.source = std::format("provisional: the scene's own pose frozen ({}; nothing saved or borrowable), until a base "
                             "is learned", st == ik::StillPose::State::Still ? "a still frame" : "the frame after 3 s");
@@ -792,6 +804,7 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& s, Inputs const& 
                     if (st == ik::StillPose::State::Still) {
                         grip.known = true;
                         grip.base = capture.base;
+                        ++e.baseVersion;
                         log::Info("body base: the grip for weapon {:#x} learned ({} bones held in the hand)", in.weaponKey, e.gripFeed.size());
                         e.gripLearner.Reset();
                     } else if (st == ik::StillPose::State::TimedOut) {
@@ -825,6 +838,7 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& s, Inputs const& 
                 e.seat = capture.base;
                 e.seatKnown = true;
                 e.seatSerial = in.seatSerial;
+                ++e.baseVersion;
                 log::Info("body base: seat {:#x}: the seat's place and height taken from where the game sat him (the call's pose {}); "
                           "the standing base over it, the legs sat by leg IK, never the game's sitting pose", in.seatSerial,
                     fresh ? "this tick" : "before");
@@ -847,21 +861,32 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& s, Inputs const& 
         w.feetOnFloor = false;
         g.legs = 1.0;
     }
+    if (!e.payload || e.builtVersion != e.baseVersion || e.payloadWeapon != in.weaponKey ||
+        e.payloadGripKnown != gripKnown || e.payloadSeated != seated || (seated && e.payloadSeatSerial != e.seatSerial)) {
+        auto built = std::make_shared<engine::bone_pose::BasePosePayload>();
+        built->groups = e.groups;
+        built->base = e.base;
+        if (gripBase != nullptr) {
+            for (int b : e.gripFeed) {
+                std::size_t const i = static_cast<std::size_t>(b);
+                built->base.relative[i] = gripBase->relative[i];
+                built->base.valid[i] = gripBase->valid[i];
+            }
+        }
+        if (seated) {
+            bp::Base sat = bp::Seated(built->base, e.seat, e.groups);
+            if (!sat.Empty()) built->base = std::move(sat);
+        }
+        e.payload = std::move(built);
+        e.builtVersion = e.baseVersion;
+        e.payloadWeapon = in.weaponKey;
+        e.payloadGripKnown = gripKnown;
+        e.payloadSeated = seated;
+        e.payloadSeatSerial = e.seatSerial;
+    }
     engine::bone_pose::BasePose& out = request.basePose;
     out.enabled = true;
-    out.groups = e.groups;
-    out.base = e.base;
-    if (gripBase != nullptr) {
-        for (int b : e.gripFeed) {
-            std::size_t const i = static_cast<std::size_t>(b);
-            out.base.relative[i] = gripBase->relative[i];
-            out.base.valid[i] = gripBase->valid[i];
-        }
-    }
-    if (seated) {
-        bp::Base sat = bp::Seated(out.base, e.seat, e.groups);
-        if (!sat.Empty()) out.base = std::move(sat);
-    }
+    out.payload = e.payload;
     out.weights = w;
     g.lastWeights = w;
     g.lastApplied = true;

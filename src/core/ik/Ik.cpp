@@ -43,7 +43,7 @@ double BodyYaw::Update(double headYaw, double deltaSeconds) {
         yaw_ = WrapAngle(headYaw + deadzone_);
     } else {
         // Ease back under the head, at a fraction of the remaining offset per second.
-        double const step = std::clamp(recenterRate_ * deltaSeconds, 0.0, 1.0);
+        double const step = SafeClamp(recenterRate_ * deltaSeconds, 0.0, 1.0, 0.0);
         yaw_ = WrapAngle(yaw_ + offset * step);
     }
     return yaw_;
@@ -83,10 +83,10 @@ UpperBody EstimateUpperBody(Vec3 headPosition, double bodyYaw, BodyProportions c
 TwoBoneResult SolveTwoBone(Vec3 root, Vec3 target, double upper, double lower, Vec3 pole) {
     TwoBoneResult out;
     constexpr double kMinBone = 1e-4;
-    if (!(upper >= kMinBone) || !(lower >= kMinBone)) {
+    if (!(upper >= kMinBone) || !(lower >= kMinBone) || !std::isfinite(upper) || !std::isfinite(lower)) {
         // Not an arm: a collapsed chain at the root, aimed at the target.
         out.mid = root;
-        out.end = root + Normalize(target - root) * std::max(upper + lower, 0.0);
+        out.end = root + Normalize(target - root) * SafeMax(upper + lower, 0.0);
         return out;
     }
     Vec3 const toTarget = target - root;
@@ -94,8 +94,8 @@ TwoBoneResult SolveTwoBone(Vec3 root, Vec3 target, double upper, double lower, V
     double const maxReach = upper + lower;
     double const minReach = std::abs(upper - lower);
     double const distance = Length(toTarget);
-    out.reached = distance <= maxReach && distance >= minReach;
-    double const d = std::clamp(distance, minReach + 1e-6, maxReach - 1e-6);
+    out.reached = std::isfinite(distance) && distance <= maxReach && distance >= minReach;
+    double const d = SafeClamp(distance, minReach + 1e-6, maxReach - 1e-6, maxReach - 1e-6);
 
     // The bend direction: the pole's offset from the root-target line.
     Vec3 const toPole = pole - root;
@@ -111,8 +111,8 @@ TwoBoneResult SolveTwoBone(Vec3 root, Vec3 target, double upper, double lower, V
     bend = Normalize(bend);
 
     // Law of cosines for the angle at the root.
-    double const cosA = std::clamp((upper * upper + d * d - lower * lower) / (2.0 * upper * d), -1.0, 1.0);
-    double const sinA = std::sqrt(1.0 - cosA * cosA);
+    double const cosA = SafeClamp((upper * upper + d * d - lower * lower) / (2.0 * upper * d), -1.0, 1.0, 1.0);
+    double const sinA = std::sqrt(SafeMax(1.0 - cosA * cosA, 0.0));
     out.mid = root + dir * (cosA * upper) + bend * (sinA * upper);
     out.end = root + dir * d;
     return out;

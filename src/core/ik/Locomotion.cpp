@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core/ik/Locomotion.hpp"
+#include "core/ik/Ik.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -89,7 +90,7 @@ int Chooser::Best(Motion m) const {
 }
 
 int Chooser::Update(Motion m, double dtS) {
-    dtS = std::max(dtS, 0.0);
+    dtS = SafeMax(dtS, 0.0);
     if (current_ < 0) {
         candidate_ = -1;
         fastS_ = m.speedMS >= settings_.startMS ? fastS_ + dtS : 0.0;

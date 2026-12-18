@@ -4,6 +4,7 @@
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
 #include "engine/GameAdapter.hpp"
+#include "ue3/Handles.hpp"
 #include "ue3/Memory.hpp"
 #include "ue3/Pattern.hpp"
 
@@ -31,7 +32,7 @@ bool gToldPending = false;
 std::string gStatus = "not started";
 Reflection gReflection;
 Found gFound;
-std::uintptr_t gPoolBases[16]{};
+void const* gLastWorld = nullptr;
 Object* gEngine = nullptr;
 std::int32_t gGamePlayersOffset = -1;  // Engine.Engine.GamePlayers
 std::int32_t gActorOffset = -1;        // Engine.Player.Actor
@@ -234,22 +235,26 @@ bool TryObjects(Layout const& layout, std::uintptr_t address, std::string& why, 
 }
 
 bool TryNames(std::uintptr_t poolsAddress, std::uint32_t count, Universe& universe, std::string& why) {
-    count = std::min<std::uint32_t>(count, static_cast<std::uint32_t>(std::size(gPoolBases)));
+    count = std::min<std::uint32_t>(count, 16u);
+    std::uintptr_t probeBases[16]{};
     struct Copy {
         std::uintptr_t from;
         std::uint32_t count;
-    } copy{poolsAddress, count};
+        std::uintptr_t* dst;
+    } copy{poolsAddress, count, probeBases};
     bool const copied = Guarded(
         [](void* context) {
             auto* c = static_cast<Copy*>(context);
-            std::memcpy(gPoolBases, reinterpret_cast<void const*>(c->from), c->count * sizeof(std::uintptr_t));
+            std::memcpy(c->dst, reinterpret_cast<void const*>(c->from), c->count * sizeof(std::uintptr_t));
         },
         &copy);
-    if (!copied || gPoolBases[0] == 0) {
+    if (!copied || probeBases[0] == 0) {
         why = copied ? "pool 0 is null" : "reading the pools faulted";
         return false;
     }
-    universe.pools = {gPoolBases, count};
+    // Point directly at the live engine pool array so pools allocated later during level loads are visible immediately
+    // (matching SafeNames.cpp rather than freezing a startup snapshot).
+    universe.pools = {reinterpret_cast<std::uintptr_t const*>(poolsAddress), count};
     Reflection probe(universe);
     NamesCheck check{&probe, false, 0, -1};
     if (!Guarded(&CheckNames, &check) || !check.ok) {
@@ -484,20 +489,23 @@ std::string const& Status() {
     return gStatus;
 }
 
-void NoteWorld(void const* world) {
-    static void const* last = nullptr;
-    if (world == last) {
-        return;
+bool NoteWorld(void const* world) {
+    if (world == gLastWorld) {
+        return false;
     }
-    last = world;
+    gLastWorld = world;
     if (gReady) {
         gReflection.ForgetClassIndex();
+        detail::BumpHandleEpoch();
     }
+    return true;
 }
 
 void Shutdown() {
     gTried = gReady = gTransient = gToldPending = false;
     gPendingTries = 0;
+    gLastWorld = nullptr;
+    detail::BumpHandleEpoch();
     memory::Use({});
     gStatus = "not started";
     gReflection = Reflection();
@@ -605,21 +613,8 @@ Object* LocalPlayerController() {
 }
 
 bool IsAlive(Object const* object) {
-    if (!gReady || object == nullptr) {
-        return false;
-    }
-    // A pointer kept across a level change can point into memory the engine has already given back (a crash at
-    // `open BIOA_NOR00` from the title, 2026-11-03: the Mako controls' IsAlive read a freed pawn's index), so the read is
-    // guarded: a fault means gone.
-    struct Check {
-        Object const* object;
-        bool alive;
-    } check{object, false};
-    bool const read = Guarded([](void* context) {
-        auto* const c = static_cast<Check*>(context);
-        c->alive = gReflection.IsAlive(c->object);
-    }, &check);
-    return read && check.alive;
+    // Reflection::IsAlive already guards its single header read with SEH (no nested Guarded frame).
+    return gReady && object != nullptr && gReflection.IsAlive(object);
 }
 
 std::string FullName(Object const* object) {
@@ -644,17 +639,11 @@ Kept::Kept(Object* object) {
     if (!runtime::gReady || object == nullptr) {
         return;
     }
-    struct Take {
-        Object const* object;
-        Reflection::Identity identity;
-    } take{object, {}};
-    // Guarded as IsAlive is: the pointer may already be memory the engine gave back.
-    if (runtime::Guarded([](void* context) {
-            auto* const t = static_cast<Take*>(context);
-            t->identity = runtime::gReflection.IdentityOf(t->object);
-        }, &take) && take.identity.object != nullptr) {
+    // IdentityOf guards its single header read with SEH (no nested Guarded frame).
+    Reflection::Identity const id = runtime::gReflection.IdentityOf(object);
+    if (id.object != nullptr) {
         object_ = object;
-        identity_ = take.identity;
+        identity_ = id;
     }
 }
 
@@ -662,15 +651,21 @@ Object* Kept::Live() const {
     if (!runtime::gReady || object_ == nullptr) {
         return nullptr;
     }
-    struct Check {
-        Reflection::Identity const* identity;
-        bool same;
-    } check{&identity_, false};
-    bool const read = runtime::Guarded([](void* context) {
-        auto* const c = static_cast<Check*>(context);
-        c->same = runtime::gReflection.StillSame(*c->identity);
-    }, &check);
-    return read && check.same ? object_ : nullptr;
+    // StillSame checks GObjects[index] == object before entering a single SEH header read.
+    return runtime::gReflection.StillSame(identity_) ? object_ : nullptr;
+}
+
+ObjectView ObjectView::From(Object* object) {
+    if (!runtime::gReady || object == nullptr) {
+        return {};
+    }
+    Reflection::Identity const id = runtime::gReflection.IdentityOf(object);
+    return id.object != nullptr ? ObjectView{object, id.cls} : ObjectView{};
+}
+
+ObjectView ObjectView::From(Kept const& kept) {
+    Object* const live = kept.Live();
+    return live != nullptr ? ObjectView{live, kept.ClassPtr()} : ObjectView{};
 }
 
 } // namespace mevr::ue3

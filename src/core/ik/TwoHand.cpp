@@ -25,7 +25,7 @@ bool Finite(Quat q) {
 Quat Slerp(Quat a, Quat b, double t) {
     a = Normalize(a);
     b = Normalize(b);
-    t = std::clamp(t, 0.0, 1.0);
+    t = SafeClamp(t, 0.0, 1.0, 0.0);
     double dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
     if (dot < 0.0) {  // the short way round
         b = {-b.x, -b.y, -b.z, -b.w};
@@ -34,7 +34,7 @@ Quat Slerp(Quat a, Quat b, double t) {
     if (dot > 0.9995) {  // nearly the same: a normalized lerp
         return Normalize(Quat{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t});
     }
-    double const angle = std::acos(std::clamp(dot, -1.0, 1.0));
+    double const angle = std::acos(SafeClamp(dot, -1.0, 1.0, 1.0));
     double const s = std::sin(angle);
     double const wa = std::sin((1.0 - t) * angle) / s;
     double const wb = std::sin(t * angle) / s;
@@ -49,7 +49,7 @@ std::optional<Quat> TwoHandRotation(Quat rear, Vec3 spanInHand, Vec3 rearPositio
     }
     Vec3 const delta = supportPosition - rearPosition;
     double const distance = Length(delta);
-    if (distance < std::max(minDistance, 0.5) || Length(spanInHand) < 0.5) {
+    if (distance < SafeMax(minDistance, 0.5) || Length(spanInHand) < 0.5) {
         return std::nullopt;  // coincident or crossing hands can't define the gun's axis
     }
     rear = Normalize(rear);
@@ -87,9 +87,9 @@ ShoulderZone ShoulderZoneAround(Vec3 stock, double tolerance) {
     double const drop = -stock.y;
     double const ahead = -stock.z;
     ShoulderZone zone;
-    zone.minDrop = std::max(0.0, drop - t);
+    zone.minDrop = SafeMax(drop - t, 0.0);
     zone.maxDrop = drop + t;
-    zone.maxSide = std::max(std::abs(stock.x) + t, 0.20);
+    zone.maxSide = SafeMax(std::abs(stock.x) + t, 0.20);
     zone.minForward = ahead - t;
     zone.maxForward = ahead + t + 0.05;
     return zone;
@@ -132,7 +132,7 @@ double StockKept(double distance, double full, double none) {
     if (!std::isfinite(distance) || !std::isfinite(full) || !std::isfinite(none)) {
         return distance;
     }
-    full = std::max(full, 0.0);
+    full = SafeMax(full, 0.0);
     if (distance <= full) {
         return 0.0;
     }
@@ -144,7 +144,7 @@ double StockKept(double distance, double full, double none) {
     double const t = (distance - full) / span;
     double const t2 = t * t;
     double const t3 = t2 * t;
-    return std::clamp(none * (3.0 * t2 - 2.0 * t3) + span * (t3 - t2), 0.0, distance);
+    return SafeClamp(none * (3.0 * t2 - 2.0 * t3) + span * (t3 - t2), 0.0, distance, 0.0);
 }
 
 Vec3 StockPulled(Vec3 grip, Vec3 stock, double full, double none) {
@@ -189,10 +189,10 @@ std::optional<SupportZone> MakeSupportZone(Vec3 rearPosition, Quat rearRotation,
     Vec3 const muzzle = rearPosition + Rotate(r, muzzleInHand * scale);
     double const muzzleAlong = Dot(muzzle - rearPosition, barrel);
     // The bore line at `frontUnits` along the barrel from the hand (never past the muzzle).
-    double const front = std::min(std::max(frontUnits, 0.0), std::max(muzzleAlong, 0.0));
+    double const front = std::min(SafeMax(frontUnits, 0.0), SafeMax(muzzleAlong, 0.0));
     SupportZone zone;
     zone.start = muzzle + barrel * (front - muzzleAlong);
-    zone.end = muzzle + barrel * std::max(pastUnits, 0.0);
+    zone.end = muzzle + barrel * SafeMax(pastUnits, 0.0);
     zone.foregrip = rearPosition + Rotate(r, foregripInHand * scale);
     return zone;
 }
@@ -200,7 +200,7 @@ std::optional<SupportZone> MakeSupportZone(Vec3 rearPosition, Quat rearRotation,
 double DistanceToSegment(Vec3 point, Vec3 a, Vec3 b) {
     Vec3 const ab = b - a;
     double const lengthSquared = Dot(ab, ab);
-    double const t = lengthSquared > 1e-12 ? std::clamp(Dot(point - a, ab) / lengthSquared, 0.0, 1.0) : 0.0;
+    double const t = lengthSquared > 1e-12 ? SafeClamp(Dot(point - a, ab) / lengthSquared, 0.0, 1.0, 0.0) : 0.0;
     return Length(point - (a + ab * t));
 }
 

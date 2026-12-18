@@ -127,13 +127,13 @@ double gNow = 0.0;  // seconds since startup (the mod's ticks)
 // ---- A: the tree ------------------------------------------------------------------------------------------------
 
 struct Tree {
-    ue3::Object const* mesh = nullptr;
-    void const* tree = nullptr;  // the walked AnimTree (compared by address)
+    ue3::Kept mesh;
+    ue3::Kept tree;  // the walked AnimTree
     std::vector<engine::bone_pose::StanceNode> combat;
-    ue3::Object* nonCombatAnim = nullptr;  // node 0's NonCombat child: does it tick at zero weight?
-    std::vector<ue3::Object*> draws;       // the WeaponEquip node's Draw sequences
-    std::vector<ue3::Object*> holsters;    // ...and Holster sequences
-    std::string drawNames;                 // for the log
+    ue3::Kept nonCombatAnim;                // node 0's NonCombat child: does it tick at zero weight?
+    std::vector<ue3::Kept> draws;           // the WeaponEquip node's Draw sequences
+    std::vector<ue3::Kept> holsters;        // ...and Holster sequences
+    std::string drawNames;                  // for the log
     std::string holsterNames;
     int nodes = 0;
     bool weaponEquip = false;
@@ -203,8 +203,8 @@ bool gLearning = false;        // captures requested this tick
 // The walk's speed ramps (the pawn behaviour's) and acceleration (the pawn's): the game's own values, kept to put back, and ours
 // (cs::WantedRamp).
 struct Ramp {
-    ue3::Object* behavior = nullptr;
-    ue3::Object* pawn = nullptr;
+    ue3::Kept behavior;
+    ue3::Kept pawn;
     bool written = false;
     cs::WalkRamp saved;  // the game's
     cs::WalkRamp wrote;  // ours
@@ -248,7 +248,7 @@ Stop gStop;
 
 // The start, stop and skid steps: the game's flags kept to put back, each only if still ours.
 struct Steps {
-    ue3::Object* behavior = nullptr;
+    ue3::Kept behavior;
     bool written = false;
     std::array<bool, 3> saved{};  // the game's m_bEnableStartAnim, m_bEnableStopAnim, m_bEnableSkidAnim
     int writes = 0;
@@ -314,7 +314,7 @@ bool gDrawn = false;
 bool gSwitching = false;
 
 struct RateWrite {
-    ue3::Object* sequence = nullptr;
+    ue3::Kept sequence;
     float original = 1.0f;
     float wrote = 1.0f;
 };
@@ -382,13 +382,13 @@ std::string NodeName(ue3::Object const* node) {
 }
 
 // The AnimNodeSequences at or under `node` (a few levels: the WeaponEquip child's sequence may be wrapped).
-void Sequences(ue3::Object* node, int depth, std::vector<ue3::Object*>& out, std::string& names) {
-    if (node == nullptr || depth > 4 || out.size() >= 8) {
+void Sequences(ue3::Object* node, int depth, std::vector<ue3::Kept>& out, std::string& names) {
+    if (node == nullptr || depth > 4 || out.size() >= 8 || !ue3::runtime::IsAlive(node)) {
         return;
     }
     if (ue3::IsA(node, gSequenceClass)) {
-        if (std::find(out.begin(), out.end(), node) == out.end()) {
-            out.push_back(node);
+        if (std::none_of(out.begin(), out.end(), [node](ue3::Kept const& k) { return k.Live() == node; })) {
+            out.emplace_back(node);
             std::optional<ue3::Name> const seq = gSeqName.Read<ue3::Name>(node);
             names += std::format("{}{} ({})", names.empty() ? "" : ", ", NodeName(node), seq ? ue3::runtime::NameText(*seq) : std::string("?"));
         }
@@ -405,7 +405,7 @@ void Sequences(ue3::Object* node, int depth, std::vector<ue3::Object*>& out, std
 }
 
 void Walk(ue3::Object* node, std::vector<ue3::Object const*>& visited, Tree& tree) {
-    if (node == nullptr || static_cast<int>(visited.size()) >= kMaxNodes ||
+    if (node == nullptr || static_cast<int>(visited.size()) >= kMaxNodes || !ue3::runtime::IsAlive(node) ||
         std::find(visited.begin(), visited.end(), node) != visited.end()) {
         return;
     }
@@ -438,7 +438,7 @@ void Walk(ue3::Object* node, std::vector<ue3::Object const*>& visited, Tree& tre
             n.nonCombat = nonCombat;
             n.combat = combat;
             if (tree.combat.empty()) {
-                tree.nonCombatAnim = gChildAnim.Read<ue3::Object*>(children->At(nonCombat)).value_or(nullptr);
+                tree.nonCombatAnim = ue3::Kept(gChildAnim.Read<ue3::Object*>(children->At(nonCombat)).value_or(nullptr));
             }
             tree.combat.push_back(n);
         }
@@ -466,24 +466,25 @@ void ForgetRates() {
     gRates.clear();
 }
 
-void WalkTree(ue3::Object const* mesh, ue3::Object* root) {
+void WalkTree(ue3::Object* mesh, ue3::Object* root) {
     Tree tree;
-    tree.mesh = mesh;
-    tree.tree = root;
+    tree.mesh = ue3::Kept(mesh);
+    tree.tree = ue3::Kept(root);
     std::vector<ue3::Object const*> visited;
     visited.reserve(512);
     Walk(root, visited, tree);
     tree.nodes = static_cast<int>(visited.size());
-    if (root != gTree.tree) {
+    ue3::Object* const prevTree = gTree.tree.Live();
+    if (root != prevTree) {
         ForgetRates();
     }
-    bool const changed = root != gTree.tree || tree.combat.size() != gTree.combat.size() || tree.draws.size() != gTree.draws.size();
+    bool const changed = root != prevTree || tree.combat.size() != gTree.combat.size() || tree.draws.size() != gTree.draws.size();
     gTree = std::move(tree);
     gLastWalk = gNow;
     if (changed) {
         log::Info("stance: the player's AnimTree {} ({} nodes): {} CombatMode node{} with NonCombat and Combat children{}; "
                   "WeaponEquip {} (Draw: {}; Holster: {})",
-            ue3::runtime::FullName(static_cast<ue3::Object const*>(gTree.tree)), gTree.nodes, gTree.combat.size(),
+            ue3::runtime::FullName(root), gTree.nodes, gTree.combat.size(),
             gTree.combat.size() == 1 ? "" : "s", gTree.combat.empty() ? " (the explore stance can't apply)" : "",
             gTree.weaponEquip ? "found" : "NOT found", gTree.drawNames.empty() ? "none" : gTree.drawNames,
             gTree.holsterNames.empty() ? "none" : gTree.holsterNames);
@@ -729,11 +730,13 @@ void UpdateStance(double deltaSeconds, Link const& link, ue3::Object* controller
     bool const wanted = walk && settings.exploreStance;
     // A tree we no longer walk (a level loaded into a cutscene or conversation, the pawn gone) may be freed: its nodes
     // are never read again, nor the rates we wrote into them restored.
-    if (!walk && gTree.tree != nullptr && (mesh != gTree.mesh || root != gTree.tree)) {
+    ue3::Object* const liveTree = gTree.tree.Live();
+    ue3::Object* const liveMesh = gTree.mesh.Live();
+    if (!walk && gTree.tree && (mesh != liveMesh || root != liveTree)) {
         ForgetRates();
         gTree = {};
     }
-    if (walk && (root != gTree.tree || mesh != gTree.mesh ||
+    if (walk && (root != liveTree || mesh != liveMesh ||
                       (stats.rejected != gRejectsSeen && gNow - gLastWalk >= kRewalkSeconds))) {
         WalkTree(mesh, root);
     }
@@ -754,7 +757,7 @@ void UpdateStance(double deltaSeconds, Link const& link, ue3::Object* controller
     in.scoped = Lower(gModeClass).find("sniper") != std::string::npos;
     in.storming = controller != nullptr && gStorming.ReadBool(controller).value_or(false);
     in.stanceWhileStorming = settings.exploreStanceStorm;
-    in.node = wanted && !gTree.combat.empty() && gTree.tree == root;
+    in.node = wanted && !gTree.combat.empty() && gTree.tree.Live() == root;
     in.hook = engine::bone_pose::Installed();
     in.orderKnown = stats.order != static_cast<int>(cs::OrderCheck::Order::Unknown);
     in.orderInside = stats.order == static_cast<int>(cs::OrderCheck::Order::Inside);
@@ -819,8 +822,9 @@ void UpdateStance(double deltaSeconds, Link const& link, ue3::Object* controller
                     h.leftInRight = learned->leftInRight;
                 }
             }
-            if (!gTree.draws.empty() && time != nullptr && playing != nullptr && playing->kind == ue3::Kind::Bool) {
-                s.drawSequence = gTree.draws.front();
+            if (ue3::Object* const drawSeq = !gTree.draws.empty() ? gTree.draws.front().Live() : nullptr;
+                drawSeq != nullptr && time != nullptr && playing != nullptr && playing->kind == ue3::Kind::Bool) {
+                s.drawSequence = drawSeq;
                 s.currentTimeOffset = static_cast<std::uint32_t>(time->offset);
                 s.playingOffset = static_cast<std::uint32_t>(playing->offset);
                 s.playingMask = playing->boolMask;
@@ -834,8 +838,8 @@ void UpdateStance(double deltaSeconds, Link const& link, ue3::Object* controller
     }
 
     // While active: does the explore branch tick at weight 0 (research/38 A, [verify])? And the 10 s line.
-    if (gWhy == cs::Why::Active && gTree.nonCombatAnim != nullptr) {
-        if (std::optional<std::int32_t> const t = gNodeTickTag.Read<std::int32_t>(gTree.nonCombatAnim)) {
+    if (ue3::Object* const nonCombatAnim = gWhy == cs::Why::Active ? gTree.nonCombatAnim.Live() : nullptr) {
+        if (std::optional<std::int32_t> const t = gNodeTickTag.Read<std::int32_t>(nonCombatAnim)) {
             if (gHaveNonCombatTag) {
                 ++gNonCombatTicks;
                 gNonCombatTicked += *t != gNonCombatTag ? 1u : 0u;
@@ -928,14 +932,15 @@ void Put(float* field, float value, char const* what) {
 #if defined(MEVR_GAME_LE1)
 // Puts the game's walk back, each value only if it is still ours (the game may have set its own since).
 void RestoreRamp(char const* why, bool playerCheck) {
-    if (gRamp.behavior == nullptr || !gRamp.written) {
+    ue3::Object* const behavior = gRamp.behavior.Live();
+    ue3::Object* const pawn = gRamp.pawn.Live();
+    if (!gRamp.behavior || !gRamp.written) {
         gRamp = {};
         return;
     }
     bool restored = false;
-    if ((!playerCheck || IsPlayersBehavior(gRamp.behavior)) && ue3::runtime::IsAlive(gRamp.behavior) && gRamp.pawn != nullptr &&
-        ue3::runtime::IsAlive(gRamp.pawn)) {
-        RampFields const f = FieldsOf(gRamp.behavior, gRamp.pawn);
+    if (behavior != nullptr && pawn != nullptr && (!playerCheck || IsPlayersBehavior(behavior))) {
+        RampFields const f = FieldsOf(behavior, pawn);
         if (f.Ok()) {
             auto const back = [](float* field, float wrote, float saved) {
                 if (*field == wrote) {
@@ -970,10 +975,10 @@ void UpdateRamp(Link const& link, ue3::Object* pawn, bool onFoot) {
         RestoreRamp(why, true);
         return;
     }
-    if (behavior != gRamp.behavior || pawn != gRamp.pawn) {
+    if (behavior != gRamp.behavior.Live() || pawn != gRamp.pawn.Live()) {
         RestoreRamp("the pawn changed", true);
-        gRamp.behavior = behavior;
-        gRamp.pawn = pawn;
+        gRamp.behavior = ue3::Kept(behavior);
+        gRamp.pawn = ue3::Kept(pawn);
     }
     RampFields const f = FieldsOf(behavior, pawn);
     if (!f.Ok()) {
@@ -1016,13 +1021,15 @@ void UpdateRamp(Link const& link, ue3::Object* pawn, bool onFoot) {
 #else
 // The sequels: the pawn's acceleration back, if it is still ours.
 void RestoreRamp(char const* why, bool playerCheck) {
-    if (gRamp.pawn == nullptr || !gRamp.written) {
+    if (!gRamp.pawn || !gRamp.written) {
         gRamp = {};
         return;
     }
     bool restored = false;
-    if ((!playerCheck || IsPlayersBehavior(gRamp.behavior)) && ue3::runtime::IsAlive(gRamp.pawn)) {
-        if (float* const rate = gPawnAccelRate.In<float>(gRamp.pawn); rate != nullptr) {
+    ue3::Object* const pawn = gRamp.pawn.Live();
+    ue3::Object* const behavior = gRamp.behavior.Live();
+    if (pawn != nullptr && (!playerCheck || IsPlayersBehavior(behavior))) {
+        if (float* const rate = gPawnAccelRate.In<float>(pawn); rate != nullptr) {
             if (*rate == gRamp.wrote.accelRate) {
                 Put(rate, gRamp.saved.accelRate, "CombatStance.accelRate(restore)");
             }
@@ -1049,10 +1056,10 @@ void UpdateRamp(Link const& link, ue3::Object* pawn, bool onFoot) {
         RestoreRamp(why, true);
         return;
     }
-    if (owner != gRamp.behavior || pawn != gRamp.pawn) {
+    if (owner != gRamp.behavior.Live() || pawn != gRamp.pawn.Live()) {
         RestoreRamp("the pawn changed", true);
-        gRamp.behavior = owner;
-        gRamp.pawn = pawn;
+        gRamp.behavior = ue3::Kept(owner);
+        gRamp.pawn = ue3::Kept(pawn);
     }
     RampFields const f = FieldsOf(owner, pawn);
     if (!f.Ok()) {
@@ -1578,13 +1585,13 @@ std::string TreeNodeName(ue3::Object const* node) {
 // (engine::adapter::kDrawSequencePrefix, kHolsterSequencePrefix), every slot channel's read again each tick (a channel plays one
 // animation, then another).
 ue3::ClassRef gTreeSlot{"Engine.AnimNodeSlot", ue3::kEveryGame};
-std::vector<ue3::Object*> gSlotSequences;  // every AnimNodeSequence in a slot's channel
-void const* gSlotTree = nullptr;
+std::vector<ue3::Kept> gSlotSequences;  // every AnimNodeSequence in a slot's channel
+ue3::Kept gSlotTree;
 double gSlotWalked = -1e9;
 std::string gDrawLogged;  // the sequences whose first write was logged (once per tree)
 
 void WalkSlots(ue3::Object* node, std::vector<ue3::Object const*>& visited) {
-    if (node == nullptr || visited.size() >= static_cast<std::size_t>(kMaxNodes) ||
+    if (node == nullptr || visited.size() >= static_cast<std::size_t>(kMaxNodes) || !ue3::runtime::IsAlive(node) ||
         std::find(visited.begin(), visited.end(), node) != visited.end()) {
         return;
     }
@@ -1600,7 +1607,7 @@ void WalkSlots(ue3::Object* node, std::vector<ue3::Object const*>& visited) {
     for (std::int32_t i = 0; i < children->count; ++i) {
         ue3::Object* const child = gTreeChildAnim.Read<ue3::Object*>(children->At(i)).value_or(nullptr);
         bool take = false;
-        if (child != nullptr && ue3::IsA(child, gTreeSequence)) {
+        if (child != nullptr && ue3::runtime::IsAlive(child) && ue3::IsA(child, gTreeSequence)) {
             // ME3: channel i of a slot (0 is its Source), whatever it plays now; ME2: a sequence that is a draw or a holster (its
             // BioAnimNodeBlendByWeaponEquip nodes' Draw and Holster children, ME1's WeaponEquip node's form).
             std::optional<ue3::Name> const seqName = gTreeSeqName.Read<ue3::Name>(child);
@@ -1608,15 +1615,16 @@ void WalkSlots(ue3::Object* node, std::vector<ue3::Object const*>& visited) {
             take = (slot && i > 0) || name.starts_with(engine::adapter::kDrawSequencePrefix) ||
                 name.starts_with(engine::adapter::kHolsterSequencePrefix);
         }
-        if (take && std::find(gSlotSequences.begin(), gSlotSequences.end(), child) == gSlotSequences.end()) {
-            gSlotSequences.push_back(child);
+        if (take && std::none_of(gSlotSequences.begin(), gSlotSequences.end(), [child](ue3::Kept const& k) { return k.Live() == child; })) {
+            gSlotSequences.emplace_back(child);
         }
         WalkSlots(child, visited);
     }
 }
 
 void RestoreSequelRate(RateWrite const& w) {
-    float* const rate = gTreeSeqRate.In<float>(w.sequence);
+    ue3::Object* const seq = w.sequence.Live();
+    float* const rate = seq != nullptr ? gTreeSeqRate.In<float>(seq) : nullptr;
     if (rate != nullptr && *rate == w.wrote) {
         *rate = w.original;
         write_journal::Wrote("CombatStance.drawRate(restore)", rate, sizeof(float));
@@ -1625,28 +1633,32 @@ void RestoreSequelRate(RateWrite const& w) {
 
 void UpdateSequelRates(bool wanted, double drawRate, double holsterRate, ue3::Object* mesh) {
     ue3::Object* const root = mesh != nullptr ? gTreeAnimations.Read<ue3::Object*>(mesh).value_or(nullptr) : nullptr;
-    if (root != gSlotTree) {
+    if (root != gSlotTree.Live()) {
         gRates.clear();  // a tree going away: dropped, not restored (its nodes may be gone)
         gSlotSequences.clear();
-        gSlotTree = root;
+        gSlotTree = ue3::Kept(root);
         gSlotWalked = -1e9;
         gDrawLogged.clear();
     }
     if (root != nullptr && gNow - gSlotWalked >= kRewalkSeconds) {
-        std::vector<ue3::Object*> before = gSlotSequences;
+        std::size_t const beforeSize = gSlotSequences.size();
         gSlotSequences.clear();
         std::vector<ue3::Object const*> visited;
         visited.reserve(512);
         WalkSlots(root, visited);
         gSlotWalked = gNow;
-        if (gSlotSequences.size() != before.size()) {
+        if (gSlotSequences.size() != beforeSize) {
             log::Info("draw: the player's AnimTree ({} nodes): {} sequences where the draw ({}*) and the holster ({}*) play (slot "
                       "channels, the WeaponEquip nodes' Draw and Holster)", visited.size(), gSlotSequences.size(), engine::adapter::kDrawSequencePrefix,
                 engine::adapter::kHolsterSequencePrefix);
         }
     }
-    for (ue3::Object* const seq : gSlotSequences) {
-        auto const written = std::find_if(gRates.begin(), gRates.end(), [seq](RateWrite const& w) { return w.sequence == seq; });
+    for (ue3::Kept const& keptSeq : gSlotSequences) {
+        ue3::Object* const seq = keptSeq.Live();
+        if (seq == nullptr) {
+            continue;
+        }
+        auto const written = std::find_if(gRates.begin(), gRates.end(), [seq](RateWrite const& w) { return w.sequence.Live() == seq; });
         bool const playing = gTreeSeqPlaying.ReadBool(seq).value_or(false);
         float* const rate = gTreeSeqRate.In<float>(seq);
         double want = 0.0;
@@ -1667,7 +1679,7 @@ void UpdateSequelRates(bool wanted, double drawRate, double holsterRate, ue3::Ob
                 written->original = original;
                 written->wrote = *rate;
             } else {
-                gRates.push_back({seq, original, *rate});
+                gRates.push_back({ue3::Kept(seq), original, *rate});
             }
             if (gDrawLogged.find("|" + name + "|") == std::string::npos) {
                 gDrawLogged += "|" + name + "|";
@@ -1687,15 +1699,15 @@ void UpdateSequelRates(bool wanted, double drawRate, double holsterRate, ue3::Ob
 std::array<ue3::FieldRef*, 3> const kStepFlags{&gEnableStartAnim, &gEnableStopAnim, &gEnableSkidAnim};
 
 void RestoreSteps(char const* why) {
-    if (gSteps.behavior == nullptr || !gSteps.written) {
+    if (!gSteps.behavior || !gSteps.written) {
         gSteps = {.why = gSteps.why};
         return;
     }
     bool restored = false;
-    if (IsPlayersBehavior(gSteps.behavior)) {
+    if (ue3::Object* const behavior = gSteps.behavior.Live(); behavior != nullptr && IsPlayersBehavior(behavior)) {
         for (std::size_t i = 0; i < kStepFlags.size(); ++i) {
-            if (gSteps.saved[i] && !kStepFlags[i]->ReadBool(gSteps.behavior).value_or(true)) {
-                kStepFlags[i]->WriteBool(gSteps.behavior, true);  // journalled by FieldRef
+            if (gSteps.saved[i] && !kStepFlags[i]->ReadBool(behavior).value_or(true)) {
+                kStepFlags[i]->WriteBool(behavior, true);  // journalled by FieldRef
             }
         }
         restored = true;
@@ -1722,9 +1734,9 @@ void UpdateSteps(Link const& link, ue3::Object* pawn, bool onFoot) {
         RestoreSteps(why);
         return;
     }
-    if (behavior != gSteps.behavior) {
+    if (behavior != gSteps.behavior.Live()) {
         RestoreSteps("the pawn changed");
-        gSteps.behavior = behavior;
+        gSteps.behavior = ue3::Kept(behavior);
     }
     bool wrote = false;
     for (std::size_t i = 0; i < kStepFlags.size(); ++i) {
@@ -1777,11 +1789,11 @@ ue3::FieldRef gPawnOverrideMode{gPawnOverrides, "RMMode"};
 constexpr std::uint8_t kRootMotionIgnore = 2;  // ERootMotionMode RMM_Ignore
 
 struct Answered {
-    ue3::Object* node = nullptr;
+    ue3::Kept node;
     std::uint8_t mode = 0;  // what the node asked for
 };
 struct StartSteps {
-    ue3::Object* pawn = nullptr;
+    ue3::Kept pawn;
     std::vector<Answered> answered;  // the requests we answer now
     std::uint64_t starts = 0;        // requests answered
     std::uint64_t stops = 0;
@@ -1797,13 +1809,13 @@ StartSteps gStart;
 // Gives the requests we answered that are still in the pawn's list their own mode back.
 void RestoreStarts(char const* why) {
     std::size_t restored = 0;
-    if (gStart.pawn != nullptr && !gStart.answered.empty() && ue3::runtime::IsAlive(gStart.pawn)) {
-        if (std::optional<ue3::Elements> const entries = gPawnOverrides.ElementsOf(gStart.pawn, 64)) {
+    if (ue3::Object* const pawn = gStart.pawn.Live(); pawn != nullptr && !gStart.answered.empty()) {
+        if (std::optional<ue3::Elements> const entries = gPawnOverrides.ElementsOf(pawn, 64)) {
             for (std::int32_t i = 0; i < entries->count; ++i) {
                 void* const entry = entries->At(i);
                 ue3::Object* const node = gPawnOverrideNode.Read<ue3::Object*>(entry).value_or(nullptr);
                 std::uint8_t* const mode = gPawnOverrideMode.In<std::uint8_t>(entry);
-                auto const ours = std::find_if(gStart.answered.begin(), gStart.answered.end(), [node](Answered const& a) { return a.node == node; });
+                auto const ours = std::find_if(gStart.answered.begin(), gStart.answered.end(), [node](Answered const& a) { return a.node.Live() == node; });
                 if (ours != gStart.answered.end() && mode != nullptr && *mode == kRootMotionIgnore) {
                     *mode = ours->mode;
                     write_journal::Wrote("CombatStance.stepRootMotion(restore)", mode, 1);
@@ -1832,9 +1844,9 @@ void UpdateStartSteps(Link const& link, ue3::Object* pawn, bool onFoot) {
 #if defined(MEVR_GAME_LE3)
     gSteps.why = gStart.why;  // ME3 has no flags: the heartbeat's start/stop steps are these
 #endif
-    if (pawn != gStart.pawn) {
+    if (pawn != gStart.pawn.Live()) {
         RestoreStarts("the pawn changed");
-        gStart.pawn = pawn;
+        gStart.pawn = ue3::Kept(pawn);
     }
     gStart.active = why == nullptr;
     if (gStart.active) gStart.activeMs = GetTickCount64();
@@ -1852,12 +1864,15 @@ void UpdateStartSteps(Link const& link, ue3::Object* pawn, bool onFoot) {
         void* const entry = entries->At(i);
         ue3::Object* const node = gPawnOverrideNode.Read<ue3::Object*>(entry).value_or(nullptr);
         std::uint8_t* const mode = gPawnOverrideMode.In<std::uint8_t>(entry);
-        bool const start = node != nullptr && ue3::IsA(node, gLocomotionStart);
-        if (mode == nullptr || (!start && (node == nullptr || !ue3::IsA(node, gLocomotionStop)))) {
+        if (mode == nullptr || node == nullptr || !ue3::runtime::IsAlive(node)) {
             continue;
         }
-        auto const known = std::find_if(gStart.answered.begin(), gStart.answered.end(), [node](Answered const& a) { return a.node == node; });
-        Answered a{node, known != gStart.answered.end() ? known->mode : *mode};
+        bool const start = ue3::IsA(node, gLocomotionStart);
+        if (!start && !ue3::IsA(node, gLocomotionStop)) {
+            continue;
+        }
+        auto const known = std::find_if(gStart.answered.begin(), gStart.answered.end(), [node](Answered const& a) { return a.node.Live() == node; });
+        Answered a{ue3::Kept(node), known != gStart.answered.end() ? known->mode : *mode};
         if (*mode != kRootMotionIgnore) {
             a.mode = *mode;  // the node's request (again, or a new one)
             *mode = kRootMotionIgnore;
@@ -1883,7 +1898,8 @@ void UpdateStartSteps(Link const& link, ue3::Object* pawn, bool onFoot) {
 // ---- D ------------------------------------------------------------------------------------------------------------
 
 void RestoreRate(RateWrite const& w) {
-    float* const rate = gSeqRate.In<float>(w.sequence);
+    ue3::Object* const seq = w.sequence.Live();
+    float* const rate = seq != nullptr ? gSeqRate.In<float>(seq) : nullptr;
     if (rate != nullptr && *rate == w.wrote) {
         *rate = w.original;
         write_journal::Wrote("CombatStance.drawRate(restore)", rate, sizeof(float));
@@ -1891,17 +1907,20 @@ void RestoreRate(RateWrite const& w) {
 }
 
 void UpdateRates(bool wanted, double drawRate, double holsterRate) {
-    std::vector<ue3::Object*> sequences = gTree.draws;
-    sequences.insert(sequences.end(), gTree.holsters.begin(), gTree.holsters.end());
-    for (std::size_t i = 0; i < sequences.size(); ++i) {
-        ue3::Object* const seq = sequences[i];
-        double const want = i < gTree.draws.size() ? drawRate : holsterRate;  // the holster its own, faster (2026-11-06)
+    std::size_t const drawCount = gTree.draws.size();
+    std::size_t const total = drawCount + gTree.holsters.size();
+    for (std::size_t i = 0; i < total; ++i) {
+        ue3::Object* const seq = (i < drawCount ? gTree.draws[i] : gTree.holsters[i - drawCount]).Live();
+        if (seq == nullptr) {
+            continue;
+        }
+        double const want = i < drawCount ? drawRate : holsterRate;  // the holster its own, faster (2026-11-06)
         bool const playing = gSeqPlaying.ReadBool(seq).value_or(false);
         float* const rate = gSeqRate.In<float>(seq);
         if (rate == nullptr) {
             continue;
         }
-        auto const written = std::find_if(gRates.begin(), gRates.end(), [seq](RateWrite const& w) { return w.sequence == seq; });
+        auto const written = std::find_if(gRates.begin(), gRates.end(), [seq](RateWrite const& w) { return w.sequence.Live() == seq; });
         if (playing && gEvent.open) {
             gEvent.sawSequence = true;
             gEvent.maxRate = std::max(gEvent.maxRate, *rate);
@@ -1916,7 +1935,7 @@ void UpdateRates(bool wanted, double drawRate, double holsterRate) {
                 written->original = original;
                 written->wrote = *rate;
             } else {
-                gRates.push_back({seq, original, *rate});
+                gRates.push_back({ue3::Kept(seq), original, *rate});
             }
         } else if (written != gRates.end() && (!playing || !wanted)) {
             RestoreRate(*written);
@@ -2131,8 +2150,9 @@ void Tick(double deltaSeconds, Link const& link) {
     hand_calibration::CombatStance const settings = hand_calibration::GetCombatStance();
     double const rate = cs::ClampDrawRate(settings.drawRate);
     double const holsterRate = cs::ClampHolsterRate(settings.holsterRate);
+    ue3::Object* const liveTree = gTree.tree.Live();
     bool const rateWanted = (rate > 1.0005 || holsterRate > 1.0005) && link.headTrackedView && onFoot && mesh != nullptr &&
-        gAnimations.Read<ue3::Object*>(mesh).value_or(nullptr) == gTree.tree && gTree.tree != nullptr;
+        liveTree != nullptr && gAnimations.Read<ue3::Object*>(mesh).value_or(nullptr) == liveTree;
     UpdateRates(rateWanted, rate, holsterRate);
 #elif defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     if (!gStarted || !ue3::runtime::Up()) {
@@ -2301,7 +2321,8 @@ void Shutdown() {
         ue3::Object* const pc = player::Controller();
         ue3::Object* const pawn = pc != nullptr ? player::BioPawn(pc) : nullptr;
         ue3::Object* const mesh = pawn != nullptr ? player::Mesh(pawn) : nullptr;
-        if (mesh != nullptr && gTree.tree != nullptr && gAnimations.Read<ue3::Object*>(mesh).value_or(nullptr) == gTree.tree) {
+        if (ue3::Object* const liveTree = gTree.tree.Live();
+            mesh != nullptr && liveTree != nullptr && gAnimations.Read<ue3::Object*>(mesh).value_or(nullptr) == liveTree) {
             for (RateWrite const& w : gRates) {
                 RestoreRate(w);
             }
@@ -2322,13 +2343,11 @@ void Shutdown() {
 #endif
         RestoreStarts("the mod unloads");
         for (RateWrite const& w : gRates) {
-            if (ue3::runtime::IsAlive(w.sequence)) {
-                RestoreSequelRate(w);
-            }
+            RestoreSequelRate(w);
         }
     }
     gSlotSequences.clear();
-    gSlotTree = nullptr;
+    gSlotTree = {};
     gSlotWalked = -1e9;
     gDrawLogged.clear();
     gGetWalkingSpeedMode = nullptr;

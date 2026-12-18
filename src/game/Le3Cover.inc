@@ -146,7 +146,7 @@ void Le3LogAnswer(bool borrowed, ue3::Object* link, int index) {
 bool Le3AnswerCover(ue3::Object* context, ue3::Function*, ue3::Function* caller, std::uint8_t* locals, void* result) {
     auto* frame = Le3Frame();
     if (!frame || gLe3Depth >= gLe3Frames.size() || frame->object != context || !locals || !result || caller != gDamageFn.Get() ||
-        context != gPlayerPawn || !gSettings.on || !posture::RefusingCover() || !posture::PhysicalMovementAllowed()) return false;
+        context != gPlayerPawn.Live() || !gSettings.on || !posture::RefusingCover() || !posture::PhysicalMovementAllowed()) return false;
     if (frame->lease.active) return false; // no second borrow in the same invocation
     if (CallBool(context, gIsInCoverFn)) { ++gCounts.gameCover; return false; }
     auto verdict = JudgeHit(context, locals);

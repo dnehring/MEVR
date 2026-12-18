@@ -12,6 +12,7 @@
 #include "engine/Engine.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/HandCalibration.hpp"
+#include "game/OneCallWrites.hpp"
 #include "game/Player.hpp"
 #include "game/Le2Squad.hpp"
 #include "game/PowerWheel.hpp"
@@ -334,15 +335,25 @@ std::string CallMove(ue3::Object* controller, int index, engine::UnrealVector co
     std::optional<ue3::Vector> const from = player::Location(controller);
     engine::UnrealVector const origin = from ? engine::UnrealVector{from->x, from->y, from->z} : gPointer.origin;
     engine::UnrealRotation const toward = engine::ToRotation(Sub(point, origin));
-    ue3::Rotator const saved = *rotation;
-    *rotation = {toward.pitch, toward.yaw, saved.roll};
-    write_journal::Wrote("SquadOrders.Rotation (toward the point)", rotation);
-    ue3::Params parms(ue3::runtime::Get(), gMoveToFn.Get());
+    ue3::Function* const moveFn = gMoveToFn.Get();
+    ue3::Params parms(ue3::runtime::Get(), moveFn);
     parms.Set("iSquadMember", static_cast<std::int32_t>(index));
-    bool const called = ue3::runtime::Call(controller, gMoveToFn.Get(), parms);
-    *rotation = saved;
-    write_journal::Wrote("SquadOrders.Rotation (restored)", rotation);
-    return CallResult(parms, called);
+    one_call::Writes writes;
+    writes.AddInt(&rotation->pitch, toward.pitch);
+    writes.AddInt(&rotation->yaw, toward.yaw);
+    write_journal::Wrote("SquadOrders.Rotation (toward the point)", rotation, sizeof(*rotation));
+    struct MoveCall {
+        ue3::Object* controller;
+        ue3::Function* fn;
+        ue3::Params* parms;
+        bool called;
+    } ctx{controller, moveFn, &parms, false};
+    one_call::Call(writes, [](void* raw) {
+        auto* const c = static_cast<MoveCall*>(raw);
+        c->called = ue3::runtime::Call(c->controller, c->fn, *c->parms);
+    }, &ctx);
+    write_journal::Wrote("SquadOrders.Rotation (restored)", rotation, sizeof(*rotation));
+    return CallResult(parms, ctx.called);
 #endif
 }
 

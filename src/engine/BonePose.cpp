@@ -13,11 +13,7 @@
 #include "engine/Engine.hpp"
 #include "engine/ClipPose.hpp"
 #include "engine/HairPose.hpp"
-#if defined(MEVR_GAME_LE2)
-#include "game/FirewalkerCrewPose.hpp"
-#include "game/SkycarPassenger.hpp"
-#include "game/SkycarSeat.hpp"
-#endif
+#include "engine/NativeHook.hpp"
 #if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 #include "engine/ScenePose.hpp"
 #endif
@@ -59,10 +55,50 @@ constexpr std::uint32_t kUpdateSkelPoseRva = addresses::kUpdateSkelPose;
 // (this, DeltaTime, bTickFaceFX); callers also set r9, which the function never reads. All four
 // register arguments are passed through unchanged.
 using tUpdateSkelPose = void(Mesh* self, float deltaTime, unsigned tickFaceFx, unsigned unused);
-tUpdateSkelPose* gOrig = nullptr;  // written before the hook goes live (core/Hook)
-bool gInstalled = false;
+NativeHook<tUpdateSkelPose> gHook;
 std::uintptr_t gModuleBase = 0;
-std::atomic<int> gInFlight{0};
+
+// Fixed-slot post-pose mesh registry (runs after scene_pose, before hair_pose).
+// Fast path checks gActivePostCount lock-free; when non-zero, snapshots matching callbacks
+// onto the stack under a brief shared SRWLOCK so mesh/fn pairs can never tear across slot reuse,
+// and invokes them outside the lock.
+struct PostPoseSlot {
+    ue3::Object const* mesh = nullptr;  // guarded by gPostLock
+    PostPoseFn fn = nullptr;            // guarded by gPostLock
+    bool used = false;                  // guarded by gPostLock
+};
+SRWLOCK gPostLock = SRWLOCK_INIT;
+std::array<PostPoseSlot, kMaxPostPoseSlots> gPostSlots{};
+std::atomic<int> gActivePostCount{0};
+
+void RunPostPoseSlots(Mesh* self) {
+    if (self == nullptr || gActivePostCount.load(std::memory_order_acquire) <= 0) {
+        return;
+    }
+    std::array<PostPoseFn, kMaxPostPoseSlots> matched{};
+    int count = 0;
+    AcquireSRWLockShared(&gPostLock);
+    for (PostPoseSlot const& slot : gPostSlots) {
+        if (slot.used && slot.mesh == self && slot.fn != nullptr) {
+            matched[static_cast<std::size_t>(count++)] = slot.fn;
+        }
+    }
+    ReleaseSRWLockShared(&gPostLock);
+    for (int i = 0; i < count; ++i) {
+        matched[static_cast<std::size_t>(i)](self);
+    }
+}
+
+void ClearAllPostPoseSlots() {
+    AcquireSRWLockExclusive(&gPostLock);
+    for (PostPoseSlot& slot : gPostSlots) {
+        slot.mesh = nullptr;
+        slot.fn = nullptr;
+        slot.used = false;
+    }
+    gActivePostCount.store(0, std::memory_order_release);
+    ReleaseSRWLockExclusive(&gPostLock);
+}
 
 // A request is only good for the mesh it was made for: the same component address, owned by the
 // same actor, in the same world, and recent. Across a level load the mod doesn't tick, and a new
@@ -201,12 +237,6 @@ void Reject(char const* why) {
     gLastReject.store(why, std::memory_order_relaxed);
 }
 
-bool IsFunctionStart(void* address) {
-    DWORD64 imageBase = 0;
-    auto const* const entry = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(address), &imageBase, nullptr);
-    return entry != nullptr && imageBase + entry->BeginAddress == reinterpret_cast<DWORD64>(address);
-}
-
 std::string EntryBytes(void const* address) {
     auto const* const bytes = static_cast<unsigned char const*>(address);
     std::string text;
@@ -258,9 +288,23 @@ bool ResolveOwner() {
     return true;
 }
 
+bool ReadOwnerGuarded(Mesh const* mesh, std::uint32_t offset, void const** out) noexcept {
+    __try {
+        *out = ue3::Reflection::Read<void const*>(mesh, offset);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *out = nullptr;
+        return false;
+    }
+}
+
 void const* OwnerOf(Mesh const* mesh) {
     std::int32_t const offset = gOwnerOffset.load(std::memory_order_acquire);
-    return mesh != nullptr && offset >= 0 ? ue3::Reflection::Read<void const*>(mesh, static_cast<std::uint32_t>(offset)) : nullptr;
+    if (mesh == nullptr || offset < 0) {
+        return nullptr;
+    }
+    void const* owner = nullptr;
+    return ReadOwnerGuarded(mesh, static_cast<std::uint32_t>(offset), &owner) ? owner : nullptr;
 }
 
 void const* CurrentWorld() {
@@ -378,15 +422,23 @@ std::string Text(ik::Vec3 const& v) {
 }
 
 // The step between the goals' frame and this call (component now <- component then), or nullopt: none, or below the rule's
-// `units`, or the rule off. Logs the first kMaxStepLines steps seen in detail, whatever the rule.
-std::optional<ik::Transform> StepSince(Request const& request, Mesh const* mesh, std::span<ik::Transform const> pose) {
+// `units`, or the rule off. All lock-taking stats updates and logging are deferred into `out` (committed after __try).
+struct DeferredStep {
+    bool valid = false;
+    ik::Step step;
+    bool logLine = false;
+    bool rooted = false;
+    ik::Vec3 rootMove;
+    bool viewOnAnchor = false;
+    StepRule rule = StepRule::Off;
+};
+
+std::optional<ik::Transform> StepSince(Request const& request, Mesh const* mesh, skeleton::RefBonesView const& refBones,
+    std::span<ik::Transform const> pose, StepSettings const& settings, DeferredStep& out) {
     GoalFrame const& f = request.frame;
     if (!f.valid) {
         return std::nullopt;
     }
-    AcquireSRWLockShared(&gStepLock);
-    StepSettings const settings = gStepSettings;
-    ReleaseSRWLockShared(&gStepLock);
     int const count = static_cast<int>(pose.size());
     ik::StepInput in;
     in.rule = settings.rule;
@@ -394,50 +446,35 @@ std::optional<ik::Transform> StepSince(Request const& request, Mesh const* mesh,
     in.viewOnAnchor = f.viewOnAnchor;
     in.componentThen = f.componentToWorld;
     in.componentNow = skeleton::LocalToWorld(mesh);
-    in.anchorKnown = f.anchor >= 0 && f.anchor < count && skeleton::RefBoneKey(mesh, f.anchor) == f.anchorKey;
+    in.anchorKnown = f.anchor >= 0 && f.anchor < count && refBones.Key(f.anchor) == f.anchorKey;
     in.anchorThen = f.anchorAt;
     in.anchorNow = in.anchorKnown ? pose[static_cast<std::size_t>(f.anchor)].translation : ik::Vec3{};
     ik::Step const step = ik::FindStep(in);
-    AcquireSRWLockExclusive(&gStepLock);
-    ++gStepStats.writes;
-    gStepStats.steps += step.seen ? 1 : 0;
-    gStepStats.corrected += step.toNow ? 1 : 0;
-    if (std::isfinite(step.anchorUnits)) {
-        gStepStats.maxAnchorUnits = (std::max)(gStepStats.maxAnchorUnits, step.anchorUnits);
-        ++gStepStats.byAnchor[step.anchorUnits < 1.0 ? 0 : step.anchorUnits < 5.0 ? 1 : step.anchorUnits < 20.0 ? 2 : 3];
-    }
-    if (std::isfinite(step.componentUnits)) {
-        gStepStats.maxComponentUnits = (std::max)(gStepStats.maxComponentUnits, step.componentUnits);
-    }
-    gStepStats.lastAnchorUnits = std::isfinite(step.anchorUnits) ? step.anchorUnits : -1.0;
-    gStepStats.lastCorrected = step.toNow.has_value();
-    ReleaseSRWLockExclusive(&gStepLock);
+    out.valid = true;
+    out.step = step;
+    out.viewOnAnchor = f.viewOnAnchor;
+    out.rule = settings.rule;
     if (step.seen && step.anchorUnits > kStepLineUnits && gStepLines.fetch_add(1, std::memory_order_relaxed) < kMaxStepLines) {
-        bool const rooted = f.root >= 0 && f.root < count;
-        ik::Vec3 const rootMove = rooted ? pose[static_cast<std::size_t>(f.root)].translation - f.rootAt : ik::Vec3{};
-        log::Info("arm IK: a step between the goals and the write: the camera's bone moved {:.1f} units {} and the root {} in "
-                  "component space, the mesh {:.1f} units in the world; rule {}{}: {}",
-            step.anchorUnits, Text(step.anchorMove), rooted ? Text(rootMove) : std::string("(unknown)"), step.componentUnits,
-            StepRuleName(settings.rule), f.viewOnAnchor ? "" : " (the view isn't on it)",
-            step.toNow ? std::format("the goals solved {:.1f} units off, in their own frame", ik::Length(step.toNow->translation))
-                       : std::string("the goals as published"));
+        out.logLine = true;
+        out.rooted = f.root >= 0 && f.root < count;
+        out.rootMove = out.rooted ? pose[static_cast<std::size_t>(f.root)].translation - f.rootAt : ik::Vec3{};
     }
     return step.toNow;
 }
 
 // The gun's bones for the left hand (Request::mirror) as published: in range, the same names, the first hanging on the right
 // hand bone and each other one below an earlier one.
-bool MirrorBonesMatch(Mesh* mesh, Request const& request, int count, int rightHand) {
+bool MirrorBonesMatch(skeleton::RefBonesView const& refBones, Request const& request, std::span<int const> parents, int count, int rightHand) {
     Mirror const& m = request.mirror;
     if (m.gunCount <= 0 || m.gunCount > kMaxGunBones || rightHand < 0 || rightHand >= count) {
         return false;
     }
     for (int k = 0; k < m.gunCount; ++k) {
         int const bone = m.gunBones[static_cast<std::size_t>(k)];
-        if (bone < 0 || bone >= count || skeleton::RefBoneKey(mesh, bone) != m.gunKeys[static_cast<std::size_t>(k)]) {
+        if (bone < 0 || bone >= count || refBones.Key(bone) != m.gunKeys[static_cast<std::size_t>(k)]) {
             return false;
         }
-        int const parent = request.parents[static_cast<std::size_t>(bone)];
+        int const parent = parents[static_cast<std::size_t>(bone)];
         bool const hangs = k == 0 ? parent == rightHand
                                   : std::find(m.gunBones.begin(), m.gunBones.begin() + k, parent) != m.gunBones.begin() + k;
         if (!hangs) {
@@ -448,6 +485,9 @@ bool MirrorBonesMatch(Mesh* mesh, Request const& request, int count, int rightHa
 }
 
 // Copies the request for `self`, or false if there's nothing to write for it.
+// Uses full struct copy-assignment (`copy = gRequest`): std::vector copy-assignment reuses destination
+// capacity with zero allocations in steady state, shared_ptr fields are O(1) refcount copies, and any
+// future field added to Request is automatically copied without needing a manual line here.
 bool TakeRequest(Mesh const* self, Request& copy) {
     void const* const owner = OwnerOf(self);
     void const* const world = CurrentWorld();
@@ -466,51 +506,7 @@ bool TakeRequest(Mesh const* self, Request& copy) {
         matches = stale == nullptr;
     }
     if (matches) {
-        copy.mesh = gRequest.mesh;
-        copy.boneCount = gRequest.boneCount;
-        copy.parents.assign(gRequest.parents.begin(), gRequest.parents.end());
-        copy.body = gRequest.body;
-        copy.arms = gRequest.arms;
-        copy.torso.enabled = gRequest.torso.enabled;
-        copy.torso.chain.spine.assign(gRequest.torso.chain.spine.begin(), gRequest.torso.chain.spine.end());
-        copy.torso.chain.collars = gRequest.torso.chain.collars;
-        copy.torso.keys.assign(gRequest.torso.keys.begin(), gRequest.torso.keys.end());
-        copy.torso.goal = gRequest.torso.goal;
-        copy.torso.collars = gRequest.torso.collars;
-        copy.maxStretch = gRequest.maxStretch;
-        copy.forearmTwist = gRequest.forearmTwist;  // the forearm's twist (research/14); Arm's thumb rides in `arms`
-        copy.head = gRequest.head;
-        copy.support = gRequest.support;
-        // Never copied since 24fed58 (2026-10-22): the writer's thread-local copy kept its zero, so the sight alignment
-        // assist and the calibrated stance's move of the gun never reached the pose (found 2026-10-31, research/43).
-        copy.gunShift = gRequest.gunShift;
-        copy.gunKick = gRequest.gunKick;  // a new field must be copied here (see gunShift above)
-        copy.mirror = gRequest.mirror;
-        copy.fingers = gRequest.fingers;
-        copy.legs = gRequest.legs;
-        copy.keep.assign(gRequest.keep.begin(), gRequest.keep.end());
-        copy.keepKeys.assign(gRequest.keepKeys.begin(), gRequest.keepKeys.end());
-        copy.bodyScale = gRequest.bodyScale;
-        copy.eyes = gRequest.eyes;
-        copy.frame = gRequest.frame;
-        copy.contact.enabled = gRequest.contact.enabled;
-        copy.contact.capsules.assign(gRequest.contact.capsules.begin(), gRequest.contact.capsules.end());
-        copy.contact.handRadius = gRequest.contact.handRadius;
-        // The base pose (research/76 Phase 2): assign() keeps the writer's thread-local buffers.
-        copy.basePose.enabled = gRequest.basePose.enabled;
-        copy.basePose.groups.assign(gRequest.basePose.groups.begin(), gRequest.basePose.groups.end());
-        copy.basePose.base.relative.assign(gRequest.basePose.base.relative.begin(), gRequest.basePose.base.relative.end());
-        copy.basePose.base.valid.assign(gRequest.basePose.base.valid.begin(), gRequest.basePose.base.valid.end());
-        copy.basePose.weights = gRequest.basePose.weights;
-        copy.basePose.capture = gRequest.basePose.capture;
-        copy.contact.hands = gRequest.contact.hands;
-        copy.contact.gun = gRequest.contact.gun;
-        copy.contact.gunBarrel = gRequest.contact.gunBarrel;
-        copy.contact.gunMuzzle = gRequest.contact.gunMuzzle;
-        copy.contact.gunRadius = gRequest.contact.gunRadius;
-        copy.contact.walls.assign(gRequest.contact.walls.begin(), gRequest.contact.walls.end());
-        copy.contact.freeWalls.assign(gRequest.contact.freeWalls.begin(), gRequest.contact.freeWalls.end());
-        copy.contact.otherHand = gRequest.contact.otherHand;
+        copy = gRequest;
     }
     ReleaseSRWLockShared(&gRequestLock);
     if (stale != nullptr) {
@@ -671,12 +667,14 @@ void ApplyContact(Request const& request, std::span<ik::Transform const> pose, b
         : result.capsule == gunIndex && gunIndex >= 0 ? hc::Part::Gun : partOf(result.capsule);
 }
 
-// Pre-read snapshot and deferred outputs for Write(), so Write() itself never acquires gSampleLock inside __try.
-// This eliminates SEH self-deadlock on AV, fixes the gTwist data race, and reduces 16+ lock cycles per frame to 2.
+// Pre-read snapshot and deferred outputs for Write(), so Write() itself never acquires ANY lock
+// (gRequestLock, gSampleLock, gStepLock, or log mutex) inside __try.
+// This eliminates SEH self-deadlock on AV, fixes the gTwist data race, and collapses lock cycles per frame.
 struct WriteContext {
     std::optional<SceneHands> sceneHands;
     std::optional<double> lastBodyTurnDegrees;
     std::array<TwistState, 2> twistIn{};
+    StepSettings stepSettings;
 };
 struct WriteOutputs {
     bool hasUnscaled = false;
@@ -710,6 +708,8 @@ struct WriteOutputs {
     FingersSample fingers;
     bool hasMirrorHand = false;
     ik::Transform mirrorHand;
+    DeferredStep deferredStep;
+    bool hasKick = false;
     KickSample kick;
 
     void Clear() {
@@ -730,24 +730,37 @@ struct WriteOutputs {
         hasSeatedLegs = false;
         hasFingers = false;
         hasMirrorHand = false;
+        deferredStep = {};
+        hasKick = false;
         kick = {};
     }
 };
+thread_local Request tRequest;
 thread_local WriteContext tWriteIn;
 thread_local WriteOutputs tWriteOut;
 
-void Write(Mesh* self, float deltaTime) {
-    thread_local Request request;
+void Write(Mesh* self, float deltaTime, Request& request) {
     thread_local std::vector<ik::Transform> pose;
-    if (!TakeRequest(self, request)) {
-        return;  // republished for another mesh meanwhile
-    }
+    thread_local std::vector<std::uint8_t> fallbackKeepMask;
+    // Resolve shared immutable topology (or inline fallback vectors for standalone tests).
+    SkeletonTopology const* const topo = request.topology.get();
+    std::span<int const> const parents = topo != nullptr && !topo->parents.empty()
+        ? std::span<int const>(topo->parents)
+        : std::span<int const>(request.parents);
+    std::span<int const> const keep = topo != nullptr && request.keep.empty()
+        ? std::span<int const>(topo->keep)
+        : std::span<int const>(request.keep);
+    std::span<std::uint64_t const> const keepKeys = topo != nullptr && request.keepKeys.empty()
+        ? std::span<std::uint64_t const>(topo->keepKeys)
+        : std::span<std::uint64_t const>(request.keepKeys);
     // The same skeleton as when the request was made: bone count, pose size and the chains' names.
+    // One RefBonesView lookup replaces ~25-70 redundant RefBoneKey() pointer chases per pose write.
     Mesh* const mesh = self;
-    int const count = skeleton::RefBoneCount(mesh);
+    skeleton::RefBonesView const refBones = skeleton::ReadRefBonesView(mesh);
+    int const count = refBones.Valid() ? refBones.count : skeleton::RefBoneCount(mesh);
     std::span<skeleton::BoneAtom> const bases = skeleton::SpaceBases(mesh);
     if (count != request.boneCount || static_cast<int>(bases.size()) != count ||
-        static_cast<int>(request.parents.size()) != count) {
+        static_cast<int>(parents.size()) != count) {
         Reject(bases.empty() ? "pose not computed" : "skeleton changed (bone count)");
         return;
     }
@@ -757,7 +770,7 @@ void Write(Mesh* self, float deltaTime) {
         }
         int const bones[3] = {arm.chain.upper, arm.chain.fore, arm.chain.hand};
         for (int i = 0; i < 3; ++i) {
-            if (bones[i] < 0 || bones[i] >= count || skeleton::RefBoneKey(mesh, bones[i]) != arm.keys[i]) {
+            if (bones[i] < 0 || bones[i] >= count || refBones.Key(bones[i]) != arm.keys[i]) {
                 Reject("skeleton changed (arm bone names)");
                 return;
             }
@@ -769,22 +782,33 @@ void Write(Mesh* self, float deltaTime) {
         }
         int const bones[3] = {leg.chain.upper, leg.chain.fore, leg.chain.hand};
         for (int i = 0; i < 3; ++i) {
-            if (bones[i] < 0 || bones[i] >= count || skeleton::RefBoneKey(mesh, bones[i]) != leg.keys[i]) {
+            if (bones[i] < 0 || bones[i] >= count || refBones.Key(bones[i]) != leg.keys[i]) {
                 Reject("skeleton changed (leg bone names)");
                 return;
             }
         }
     }
-    if (request.keepKeys.size() != request.keep.size()) {
+    if (keepKeys.size() != keep.size()) {
         Reject("kept bones without names");
         return;
     }
-    for (std::size_t k = 0; k < request.keep.size(); ++k) {
-        int const bone = request.keep[k];
-        if (bone < 0 || bone >= count || skeleton::RefBoneKey(mesh, bone) != request.keepKeys[k]) {
+    for (std::size_t k = 0; k < keep.size(); ++k) {
+        int const bone = keep[k];
+        if (bone < 0 || bone >= count || refBones.Key(bone) != keepKeys[k]) {
             Reject("skeleton changed (kept bone names)");
             return;
         }
+    }
+    // O(1) kept-bone membership mask (precomputed in SkeletonTopology, else built in thread_local scratch).
+    std::span<std::uint8_t const> keepMask;
+    if (topo != nullptr && request.keep.empty() && static_cast<int>(topo->keepMask.size()) == count) {
+        keepMask = topo->keepMask;
+    } else {
+        fallbackKeepMask.assign(static_cast<std::size_t>(count), 0);
+        for (int bone : keep) {
+            fallbackKeepMask[static_cast<std::size_t>(bone)] = 1;
+        }
+        keepMask = fallbackKeepMask;
     }
     pose.resize(bases.size());
     for (std::size_t i = 0; i < bases.size(); ++i) {
@@ -797,7 +821,7 @@ void Write(Mesh* self, float deltaTime) {
     {
         double floorZ = std::numeric_limits<double>::infinity();
         for (int i = 0; i < count; ++i) {
-            if (std::find(request.keep.begin(), request.keep.end(), i) == request.keep.end()) {
+            if (keepMask[static_cast<std::size_t>(i)] == 0) {
                 floorZ = (std::min)(floorZ, pose[static_cast<std::size_t>(i)].translation.z);
             }
         }
@@ -864,7 +888,7 @@ void Write(Mesh* self, float deltaTime) {
     // The whole animated pose (AnimatedPose) and, for the mod's learning, each bone in its parent's frame (the base pose).
     {
         if (request.basePose.capture) {
-            std::optional<ik::base_pose::Base> captured = ik::base_pose::Capture(pose, request.parents);
+            std::optional<ik::base_pose::Base> captured = ik::base_pose::Capture(pose, parents);
             if (captured && !captured->Empty()) {
                 tWriteOut.baseCapture = std::move(captured);
             }
@@ -889,7 +913,7 @@ void Write(Mesh* self, float deltaTime) {
     // A step between the goals and this call (GoalFrame, StepRule; research/le2-vrik.md "Arm IK across root-motion steps"):
     // everything below is solved in the goals' own frame (the animated pose moved there) and moved back before the write. The
     // samples above stay in this call's frame (the mod reads them with the next tick's LocalToWorld).
-    std::optional<ik::Transform> const step = StepSince(request, mesh, pose);
+    std::optional<ik::Transform> const step = StepSince(request, mesh, refBones, pose, tWriteIn.stepSettings, tWriteOut.deferredStep);
     if (step) {
         ik::Transform const back = ik::Inverse(*step);
         for (ik::Transform& bone : pose) {
@@ -897,7 +921,7 @@ void Write(Mesh* self, float deltaTime) {
         }
         animatedFloorZ = std::numeric_limits<double>::infinity();
         for (int i = 0; i < count; ++i) {
-            if (std::find(request.keep.begin(), request.keep.end(), i) == request.keep.end()) {
+            if (keepMask[static_cast<std::size_t>(i)] == 0) {
                 animatedFloorZ = (std::min)(animatedFloorZ, pose[static_cast<std::size_t>(i)].translation.z);
             }
         }
@@ -905,7 +929,7 @@ void Write(Mesh* self, float deltaTime) {
     // The kept bones as the animation left them (before basePose::Apply too), to tell whether any solve moved one.
     thread_local std::vector<ik::Transform> kept;
     kept.clear();
-    for (int bone : request.keep) {
+    for (int bone : keep) {
         kept.push_back(pose[bone]);
     }
     // The base pose (research/76 Phase 2): the still pose that is the player's body under the solvers, the animation's only where
@@ -913,13 +937,18 @@ void Write(Mesh* self, float deltaTime) {
     int baseFirst = -1;  // the lowest bone the base pose changed (-1: none or not applied)
     thread_local std::vector<ik::Transform> preBase;  // the animated pose in the goals' frame, for the scene's hands below
     std::span<ik::Transform const> animatedPose = pose;
+    BasePosePayload const* const bpPayload = request.basePose.payload.get();
+    std::span<ik::base_pose::Group const> const baseGroups = bpPayload != nullptr
+        ? std::span<ik::base_pose::Group const>(bpPayload->groups)
+        : std::span<ik::base_pose::Group const>(request.basePose.groups);
+    ik::base_pose::Base const& baseRef = bpPayload != nullptr ? bpPayload->base : request.basePose.base;
     if (BasePose const& bp = request.basePose; bp.enabled) {
         preBase.assign(pose.begin(), pose.end());
         animatedPose = preBase;
-        if (static_cast<int>(bp.groups.size()) != count || static_cast<int>(bp.base.relative.size()) != count) {
+        if (static_cast<int>(baseGroups.size()) != count || static_cast<int>(baseRef.relative.size()) != count) {
             Reject("base pose for another skeleton (bone count)");
         } else {
-            ik::base_pose::Result const r = ik::base_pose::Apply(pose, request.parents, bp.groups, bp.base, bp.weights, request.body.up);
+            ik::base_pose::Result const r = ik::base_pose::Apply(pose, parents, baseGroups, baseRef, bp.weights, request.body.up);
             if (!r.ok) {
                 Reject("base pose refused");
             } else {
@@ -961,16 +990,20 @@ void Write(Mesh* self, float deltaTime) {
     SceneHandsSample sceneSample;
     TorsoSample torso;
     Torso const& t = request.torso;
+    ik::TorsoChain const& torsoChain = topo != nullptr && t.keys.empty() ? topo->torsoChain : t.chain;
+    std::span<std::uint64_t const> const torsoKeys = topo != nullptr && t.keys.empty()
+        ? std::span<std::uint64_t const>(topo->torsoKeys)
+        : std::span<std::uint64_t const>(t.keys);
     if (t.enabled) {
         // The same skeleton: the spine and clavicle names as when the request was made.
-        bool same = t.keys.size() == t.chain.spine.size() + 2;
-        for (std::size_t k = 0; same && k < t.chain.spine.size(); ++k) {
-            int const bone = t.chain.spine[k];
-            same = bone >= 0 && bone < count && skeleton::RefBoneKey(mesh, bone) == t.keys[k];
+        bool same = torsoKeys.size() == torsoChain.spine.size() + 2;
+        for (std::size_t k = 0; same && k < torsoChain.spine.size(); ++k) {
+            int const bone = torsoChain.spine[k];
+            same = bone >= 0 && bone < count && refBones.Key(bone) == torsoKeys[k];
         }
         for (int side = 0; same && side < 2; ++side) {
-            int const bone = t.chain.collars[side];
-            same = bone < 0 || (bone < count && skeleton::RefBoneKey(mesh, bone) == t.keys[t.chain.spine.size() + side]);
+            int const bone = torsoChain.collars[side];
+            same = bone < 0 || (bone < count && refBones.Key(bone) == torsoKeys[torsoChain.spine.size() + side]);
         }
         if (!same) {
             Reject("skeleton changed (spine bone names)");
@@ -1012,11 +1045,11 @@ void Write(Mesh* self, float deltaTime) {
             if (tWriteIn.lastBodyTurnDegrees) {
                 goal.lastBodyTurnDegrees = *tWriteIn.lastBodyTurnDegrees;
             }
-            torso.result = ik::PoseTorso(pose, request.parents, t.chain, request.arms[0].chain, request.arms[1].chain, body, goal);
+            torso.result = ik::PoseTorso(pose, parents, torsoChain, request.arms[0].chain, request.arms[1].chain, body, goal);
             if (!torso.result.ok) {
                 Reject(torso.result.error);
             } else {
-                first = (std::min)(first, torso.result.firstBone >= 0 ? torso.result.firstBone : t.chain.spine.front());
+                first = (std::min)(first, torso.result.firstBone >= 0 ? torso.result.firstBone : torsoChain.spine.front());
                 body.forward = torso.result.facing;
                 body.right = ik::Normalize(ik::Cross(body.up, body.forward), body.right);
             }
@@ -1026,13 +1059,13 @@ void Write(Mesh* self, float deltaTime) {
     // is out of reach; the body (the base pose's groups, never Camera, God or what hangs off them) comes down as far as the feet
     // need, at most Leg::stepDropMax, before the arms reach for the controllers and the legs for the feet.
     if (Leg const& l0 = request.legs[0], &l1 = request.legs[1]; baseFirst >= 0 && l0.enabled && l0.steps && l1.enabled && l1.steps &&
-        request.basePose.groups.size() == static_cast<std::size_t>(count)) {
+        baseGroups.size() == static_cast<std::size_t>(count)) {
         std::array<ik::ArmChain, 2> const chains{l0.chain, l1.chain};
         std::array<ik::Vec3, 2> ankles;
         bool usable = true;
         for (int side : {0, 1}) {
             Leg const& leg = request.legs[side];
-            auto const g = ik::stepping::StepLegGoal(pose, request.parents, leg.chain, leg.ankle, leg.footForward, leg.footPitch,
+            auto const g = ik::stepping::StepLegGoal(pose, parents, leg.chain, leg.ankle, leg.footForward, leg.footPitch,
                 leg.stepRaise, body);
             usable = usable && g.has_value();
             if (g) ankles[side] = g->wrist;
@@ -1041,7 +1074,7 @@ void Write(Mesh* self, float deltaTime) {
         if (drop > 0.01) {
             ik::Vec3 const down = ik::Normalize(body.up, {0.0, 0.0, 1.0}) * drop;
             for (int i = 0; i < count; ++i) {
-                if (request.basePose.groups[static_cast<std::size_t>(i)] != ik::base_pose::Group::None) {
+                if (baseGroups[static_cast<std::size_t>(i)] != ik::base_pose::Group::None) {
                     pose[static_cast<std::size_t>(i)].translation = pose[static_cast<std::size_t>(i)].translation - down;
                     first = (std::min)(first, i);
                 }
@@ -1092,10 +1125,10 @@ void Write(Mesh* self, float deltaTime) {
                 sceneSample.sides[side] = r;
             }
         }
-        if (arm.target == Target::Component && t.enabled && t.collars && t.chain.collars[side] >= 0) {
-            torso.collars[side] = ik::PoseCollar(pose, request.parents, t.chain.collars[side], arm.chain, goal.wrist);
+        if (arm.target == Target::Component && t.enabled && t.collars && torsoChain.collars[side] >= 0) {
+            torso.collars[side] = ik::PoseCollar(pose, parents, torsoChain.collars[side], arm.chain, goal.wrist);
             if (torso.collars[side] > 0.0) {
-                first = (std::min)(first, t.chain.collars[side]);
+                first = (std::min)(first, torsoChain.collars[side]);
             }
         }
         if (!scened && arm.target == Target::Component && arm.reachScale != 1.0 && std::isfinite(arm.reachScale) &&
@@ -1121,7 +1154,7 @@ void Write(Mesh* self, float deltaTime) {
     // rotation) and the free hand's into role order, for the support grip, the sight assist, the kick and the contact below,
     // which work as for a right hand; the hands are mirrored back onto Shepard's arms after them. Off: nothing changes.
     Mirror const& mirror = request.mirror;
-    bool const mirrored = mirror.enabled && haveGoal[0] && goals[0].hasRotation && MirrorBonesMatch(mesh, request, count, rightHand) &&
+    bool const mirrored = mirror.enabled && haveGoal[0] && goals[0].hasRotation && MirrorBonesMatch(refBones, request, parents, count, rightHand) &&
         ik::hand_mirror::GunPlane(ik::Transform{}, mirror.barrel, mirror.up, mirror.muzzle).has_value();
     if (mirror.enabled && !mirrored) {
         Reject("the gun in the left hand: its bones or its grip don't match (nothing written)");
@@ -1232,7 +1265,7 @@ void Write(Mesh* self, float deltaTime) {
         goal.twist.hasThumb = arm.hasThumb;
         goal.twist.thumbInHand = arm.thumbInHand;
         goal.twist.previous = twistFresh ? twist.last.added : std::numeric_limits<double>::quiet_NaN();
-        ik::ArmResult const result = ik::PoseArm(pose, request.parents, arm.chain, side, body, goal);
+        ik::ArmResult const result = ik::PoseArm(pose, parents, arm.chain, side, body, goal);
         if (result.ok && result.twist.measured) {
             tWriteOut.hasTwist[side] = true;
             tWriteOut.twistOut[side] = {self, twistNow, result.twist};
@@ -1300,7 +1333,7 @@ void Write(Mesh* self, float deltaTime) {
         goal.pole = leg.knee - pose[leg.chain.upper].translation;
         if (leg.steps) {
             // Stepped (research/79): the foot where the mod's stepper planted it or carries it through its swing.
-            auto const stepped = ik::stepping::StepLegGoal(pose, request.parents, leg.chain, leg.ankle, leg.footForward, leg.footPitch,
+            auto const stepped = ik::stepping::StepLegGoal(pose, parents, leg.chain, leg.ankle, leg.footForward, leg.footPitch,
                 leg.stepRaise, body);
             if (!stepped) {
                 Reject("stepped leg not usable");
@@ -1362,7 +1395,7 @@ void Write(Mesh* self, float deltaTime) {
             }
             goal = *under;
         }
-        ik::ArmResult const result = ik::PoseArm(pose, request.parents, leg.chain, side, body, goal);
+        ik::ArmResult const result = ik::PoseArm(pose, parents, leg.chain, side, body, goal);
         if (!result.ok) {
             Reject(result.error);
             continue;
@@ -1387,14 +1420,14 @@ void Write(Mesh* self, float deltaTime) {
         bool same = n == hand.keyCount && n > 0;
         for (int i = 0; same && i < n; ++i) {
             int const bone = bones[static_cast<std::size_t>(i)];
-            same = bone >= 0 && bone < count && skeleton::RefBoneKey(mesh, bone) == hand.keys[static_cast<std::size_t>(i)];
+            same = bone >= 0 && bone < count && refBones.Key(bone) == hand.keys[static_cast<std::size_t>(i)];
         }
         if (!same) {
             fingersSample.skipped[side] = true;
             Reject("skeleton changed (finger bone names)");
             continue;
         }
-        int const written = ik::fingers::Apply(pose, request.parents, hand.bones, hand.axes, hand.curl, request.fingers.fullCurlDegrees);
+        int const written = ik::fingers::Apply(pose, parents, hand.bones, hand.axes, hand.curl, request.fingers.fullCurlDegrees);
         fingersSample.bonesWritten[side] = written;
         if (written > 0) {
             for (int f = 0; f < ik::fingers::kFingerCount; ++f) {
@@ -1414,7 +1447,7 @@ void Write(Mesh* self, float deltaTime) {
     if (scale.Active()) {
         int root = -1;
         for (int i = 0; i < count; ++i) {
-            if (std::find(request.keep.begin(), request.keep.end(), i) != request.keep.end()) {
+            if (keepMask[static_cast<std::size_t>(i)] != 0) {
                 continue;
             }
             pose[static_cast<std::size_t>(i)] = ik::body_scale::Apply(scale, pose[static_cast<std::size_t>(i)]);
@@ -1430,8 +1463,8 @@ void Write(Mesh* self, float deltaTime) {
     // The kept bones are never written: their entries stay the animation's, bit for bit, whatever
     // the solves did (they only move one that hangs under a bone they turn).
     bool movedKept = false;
-    for (std::size_t k = 0; k < request.keep.size(); ++k) {
-        ik::Transform const& now = pose[request.keep[k]];
+    for (std::size_t k = 0; k < keep.size(); ++k) {
+        ik::Transform const& now = pose[keep[k]];
         ik::Transform const& was = kept[k];
         movedKept = movedKept || now.translation.x != was.translation.x || now.translation.y != was.translation.y ||
             now.translation.z != was.translation.z || now.rotation.x != was.rotation.x || now.rotation.y != was.rotation.y ||
@@ -1466,7 +1499,7 @@ void Write(Mesh* self, float deltaTime) {
         tWriteOut.mirrorHand = written;
     }
     for (int i = first; i < count; ++i) {
-        if (std::find(request.keep.begin(), request.keep.end(), i) == request.keep.end()) {
+        if (keepMask[static_cast<std::size_t>(i)] == 0) {
             bases[i] = skeleton::ToAtom(pose[i]);
         }
     }
@@ -1475,12 +1508,17 @@ void Write(Mesh* self, float deltaTime) {
     gWrites.fetch_add(1, std::memory_order_relaxed);
     gTotalWrites.fetch_add(1, std::memory_order_relaxed);
     gFirstWriteReady.store(true, std::memory_order_release);
+    tWriteOut.hasKick = true;
     tWriteOut.kick = kickSample;
 }
 
-// Pre-reads shared sample inputs once before entering __try, and commits all deferred write outputs + kick under one
-// exclusive SRWLOCK after __try/__except so an AV inside Write() can never deadlock gSampleLock.
-void PrepareWriteContext(Mesh const* self) {
+// Pre-reads request, step settings, and shared sample inputs once before entering __try, and commits all
+// deferred write outputs, step stats, and kick under locks after __try/__except so an AV inside Write()
+// can never deadlock any SRWLOCK or log mutex.
+bool PrepareWriteContext(Mesh const* self) {
+    if (!TakeRequest(self, tRequest)) {
+        return false;
+    }
     ULONGLONG const now = GetTickCount64();
     tWriteIn = {};
     AcquireSRWLockShared(&gSampleLock);
@@ -1494,11 +1532,44 @@ void PrepareWriteContext(Mesh const* self) {
     tWriteIn.twistIn[0] = gTwist[0];
     tWriteIn.twistIn[1] = gTwist[1];
     ReleaseSRWLockShared(&gSampleLock);
+    AcquireSRWLockShared(&gStepLock);
+    tWriteIn.stepSettings = gStepSettings;
+    ReleaseSRWLockShared(&gStepLock);
     tWriteOut.Clear();
+    return true;
 }
 
 void CommitWriteOutputs(Mesh const* self) {
+    tRequest.topology.reset();
+    tRequest.basePose.payload.reset();
     ULONGLONG const now = GetTickCount64();
+    if (tWriteOut.deferredStep.valid) {
+        ik::Step const& step = tWriteOut.deferredStep.step;
+        AcquireSRWLockExclusive(&gStepLock);
+        ++gStepStats.writes;
+        gStepStats.steps += step.seen ? 1 : 0;
+        gStepStats.corrected += step.toNow ? 1 : 0;
+        if (std::isfinite(step.anchorUnits)) {
+            gStepStats.maxAnchorUnits = (std::max)(gStepStats.maxAnchorUnits, step.anchorUnits);
+            ++gStepStats.byAnchor[step.anchorUnits < 1.0 ? 0 : step.anchorUnits < 5.0 ? 1 : step.anchorUnits < 20.0 ? 2 : 3];
+        }
+        if (std::isfinite(step.componentUnits)) {
+            gStepStats.maxComponentUnits = (std::max)(gStepStats.maxComponentUnits, step.componentUnits);
+        }
+        gStepStats.lastAnchorUnits = std::isfinite(step.anchorUnits) ? step.anchorUnits : -1.0;
+        gStepStats.lastCorrected = step.toNow.has_value();
+        ReleaseSRWLockExclusive(&gStepLock);
+        if (tWriteOut.deferredStep.logLine) {
+            log::Info("arm IK: a step between the goals and the write: the camera's bone moved {:.1f} units {} and the root {} in "
+                      "component space, the mesh {:.1f} units in the world; rule {}{}: {}",
+                step.anchorUnits, Text(step.anchorMove),
+                tWriteOut.deferredStep.rooted ? Text(tWriteOut.deferredStep.rootMove) : std::string("(unknown)"),
+                step.componentUnits, StepRuleName(tWriteOut.deferredStep.rule),
+                tWriteOut.deferredStep.viewOnAnchor ? "" : " (the view isn't on it)",
+                step.toNow ? std::format("the goals solved {:.1f} units off, in their own frame", ik::Length(step.toNow->translation))
+                           : std::string("the goals as published"));
+        }
+    }
     AcquireSRWLockExclusive(&gSampleLock);
     if (tWriteOut.hasUnscaled) {
         gUnscaled = tWriteOut.unscaled;
@@ -1578,14 +1649,16 @@ void CommitWriteOutputs(Mesh const* self) {
         gMirrorHand = tWriteOut.mirrorHand;
         gMirrorTimeMs = now;
     }
-    if (gKicks.mesh != self) {
-        gKicks.mesh = self;
-        gKicks.latest = {};
-    }
-    gKicks.previous = gKicks.latest;
-    gKicks.latest = tWriteOut.kick;
-    if (tWriteOut.kick.kicked) {
-        ++gKicks.kickedWrites;
+    if (tWriteOut.hasKick) {
+        if (gKicks.mesh != self) {
+            gKicks.mesh = self;
+            gKicks.latest = {};
+        }
+        gKicks.previous = gKicks.latest;
+        gKicks.latest = tWriteOut.kick;
+        if (tWriteOut.kick.kicked) {
+            ++gKicks.kickedWrites;
+        }
     }
     ReleaseSRWLockExclusive(&gSampleLock);
 }
@@ -1593,9 +1666,11 @@ void CommitWriteOutputs(Mesh const* self) {
 // No C++ objects here, so it can catch an access violation: writes then stop for good instead of
 // taking the game down.
 void WriteGuarded(Mesh* self, float deltaTime) {
-    PrepareWriteContext(self);
+    if (!PrepareWriteContext(self)) {
+        return;
+    }
     __try {
-        Write(self, deltaTime);
+        Write(self, deltaTime, tRequest);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         gBroken.store(true);
         gMesh.store(nullptr);
@@ -1650,19 +1725,20 @@ HandCapture gHandCapture;  // game thread
 
 // The arms' bones as published: in range, parents first, the same names (no C++ objects: called under __try).
 bool HandsMatch(Mesh const* self, StanceHands const& h) {
-    int const count = skeleton::RefBoneCount(self);
-    if (h.count <= 0 || h.count > kMaxStanceHandBones || count <= 0) {
+    skeleton::RefBonesView const refBones = skeleton::ReadRefBonesView(self);
+    int const count = refBones.count;
+    if (h.count <= 0 || h.count > kMaxStanceHandBones || !refBones.Valid()) {
         return false;
     }
     for (int i = 0; i < h.count; ++i) {
         int const bone = h.bones[static_cast<std::size_t>(i)];
         int const parent = h.parents[static_cast<std::size_t>(i)];
-        if (bone < 0 || bone >= count || parent < 0 || parent >= bone || skeleton::RefBoneKey(self, bone) != h.keys[static_cast<std::size_t>(i)]) {
+        if (bone < 0 || bone >= count || parent < 0 || parent >= bone || refBones.Key(bone) != h.keys[static_cast<std::size_t>(i)]) {
             return false;
         }
     }
     return h.leftHand >= 0 && h.leftHand < count && h.rightHand >= 0 && h.rightHand < count &&
-        skeleton::RefBoneKey(self, h.leftHand) == h.leftKey && skeleton::RefBoneKey(self, h.rightHand) == h.rightKey;
+        refBones.Key(h.leftHand) == h.leftKey && refBones.Key(h.rightHand) == h.rightKey;
 }
 
 // Reads and writes the game's memory: no C++ objects with destructors, so it can catch an access violation.
@@ -1965,7 +2041,8 @@ void PartReject(char const* why) {
 // Reads and writes the gun's pose: no C++ objects with destructors, so it can catch an access violation.
 void PartPostGuarded(Mesh* self, WeaponPart const& p) {
     __try {
-        int const count = skeleton::RefBoneCount(self);
+        skeleton::RefBonesView const refBones = skeleton::ReadRefBonesView(self);
+        int const count = refBones.Valid() ? refBones.count : skeleton::RefBoneCount(self);
         std::span<skeleton::BoneAtom> const bases = skeleton::SpaceBases(self);
         if (count != p.boneCount || static_cast<int>(bases.size()) != count || p.count <= 0 || p.count > kMaxWeaponPartBones) {
             PartReject(bases.empty() ? "the gun's pose isn't computed" : "the gun's skeleton changed (bone count)");
@@ -1973,7 +2050,7 @@ void PartPostGuarded(Mesh* self, WeaponPart const& p) {
         }
         for (int i = 0; i < p.count; ++i) {
             int const bone = p.bones[static_cast<std::size_t>(i)];
-            if (bone < 0 || bone >= count || skeleton::RefBoneKey(self, bone) != p.keys[static_cast<std::size_t>(i)]) {
+            if (bone < 0 || bone >= count || refBones.Key(bone) != p.keys[static_cast<std::size_t>(i)]) {
                 PartReject("the gun's skeleton changed (the part's bone names)");
                 return;
             }
@@ -2239,7 +2316,7 @@ __declspec(noinline) void UpdateSkelPoseCovered(Mesh* self, float deltaTime, uns
 __declspec(noinline) void UpdateSkelPoseWithStance(Mesh* self, float deltaTime, unsigned tickFaceFx, unsigned unused) {
     StanceCall stance;
     StancePre(self, deltaTime, stance);
-    gOrig(self, deltaTime, tickFaceFx, unused);
+    gHook.Orig()(self, deltaTime, tickFaceFx, unused);
     StancePost(stance);
     if (stance.active && stance.s.hands.count > 0) {
         StanceHandsGuarded(self, stance);
@@ -2253,14 +2330,14 @@ __declspec(noinline) void UpdateSkelPoseCovered(Mesh* self, float deltaTime, uns
     if (stance) {
         UpdateSkelPoseWithStance(self, deltaTime, tickFaceFx, unused);
     } else {
-        gOrig(self, deltaTime, tickFaceFx, unused);
+        gHook.Orig()(self, deltaTime, tickFaceFx, unused);
     }
     CoverPost(covers);
 }
 
 void UpdateSkelPoseHook(Mesh* self, float deltaTime, unsigned tickFaceFx, unsigned unused) {
     std::uintptr_t const caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-    gInFlight.fetch_add(1, std::memory_order_acquire);
+    gHook.Enter();
     __try {
         tStanceLeftOnGun = false;
         if (self != nullptr && self == gTurretMesh.load(std::memory_order_acquire)) {
@@ -2272,7 +2349,7 @@ void UpdateSkelPoseHook(Mesh* self, float deltaTime, unsigned tickFaceFx, unsign
         } else if (stance) {
             UpdateSkelPoseWithStance(self, deltaTime, tickFaceFx, unused);
         } else {
-            gOrig(self, deltaTime, tickFaceFx, unused);
+            gHook.Orig()(self, deltaTime, tickFaceFx, unused);
         }
         if (self != nullptr && self == gPartMesh.load(std::memory_order_acquire)) {
             PartPost(self);  // the vent's rack: one part of the held gun moved (research/45 section 6)
@@ -2285,17 +2362,13 @@ void UpdateSkelPoseHook(Mesh* self, float deltaTime, unsigned tickFaceFx, unsign
             scene_pose::AfterPose(self, deltaTime);  // a held scene's people never pop (lanes POSE1, ME1CONT): before the hair reacts
         }
 #endif
-#if defined(MEVR_GAME_LE2)
-        game::firewalker_crew::AfterPose(self);
-        game::skycar_passenger::AfterPose(self);  // Liara in the skycab's passenger seat (research/130 step 4)
-        game::skycar_seat::AfterPassengerPose(self);
-#endif
+        RunPostPoseSlots(self);  // gameplay post-pose callbacks (e.g. LE2 skycar / Firewalker crew), before hair reacts
         if (hair_pose::Wants(self)) {
             hair_pose::AfterPose(self, deltaTime);  // hair on simulated bone chains (docs/trilogy-hair-plan.md)
         }
         AfterUpdateSkelPose(self, deltaTime, caller);
     } __finally {
-        gInFlight.fetch_sub(1, std::memory_order_release);
+        gHook.Leave();
     }
 }
 
@@ -2353,6 +2426,65 @@ std::string Slots(Slot (&slots)[4], bool rva) {
 
 } // namespace
 
+int RegisterPostPose(PostPoseFn fn, ue3::Object const* mesh) {
+    if (fn == nullptr) {
+        return -1;
+    }
+    AcquireSRWLockExclusive(&gPostLock);
+    int handle = -1;
+    for (int i = 0; i < kMaxPostPoseSlots; ++i) {
+        if (!gPostSlots[static_cast<std::size_t>(i)].used) {
+            PostPoseSlot& slot = gPostSlots[static_cast<std::size_t>(i)];
+            slot.used = true;
+            slot.fn = fn;
+            slot.mesh = mesh;
+            if (mesh != nullptr) {
+                gActivePostCount.fetch_add(1, std::memory_order_release);
+            }
+            handle = i;
+            break;
+        }
+    }
+    ReleaseSRWLockExclusive(&gPostLock);
+    return handle;
+}
+
+void SetPostPoseMesh(int slotIndex, ue3::Object const* mesh) {
+    if (slotIndex < 0 || slotIndex >= kMaxPostPoseSlots) {
+        return;
+    }
+    AcquireSRWLockExclusive(&gPostLock);
+    PostPoseSlot& slot = gPostSlots[static_cast<std::size_t>(slotIndex)];
+    if (slot.used && slot.mesh != mesh) {
+        ue3::Object const* const prev = slot.mesh;
+        slot.mesh = mesh;
+        if (prev == nullptr && mesh != nullptr) {
+            gActivePostCount.fetch_add(1, std::memory_order_release);
+        } else if (prev != nullptr && mesh == nullptr) {
+            gActivePostCount.fetch_sub(1, std::memory_order_release);
+        }
+    }
+    ReleaseSRWLockExclusive(&gPostLock);
+}
+
+void UnregisterPostPose(int slotIndex) {
+    if (slotIndex < 0 || slotIndex >= kMaxPostPoseSlots) {
+        return;
+    }
+    AcquireSRWLockExclusive(&gPostLock);
+    PostPoseSlot& slot = gPostSlots[static_cast<std::size_t>(slotIndex)];
+    if (slot.used) {
+        ue3::Object const* const prev = slot.mesh;
+        slot.mesh = nullptr;
+        slot.fn = nullptr;
+        slot.used = false;
+        if (prev != nullptr) {
+            gActivePostCount.fetch_sub(1, std::memory_order_release);
+        }
+    }
+    ReleaseSRWLockExclusive(&gPostLock);
+}
+
 bool Install(hook::Context& init) {
     if (kUpdateSkelPoseRva == 0) {
         log::Warn("arm IK: no UpdateSkelPose address for this game; arm writeback unavailable");
@@ -2363,7 +2495,7 @@ bool Install(hook::Context& init) {
         return false;
     }
     void* const target = init.Resolve(kUpdateSkelPoseRva);
-    if (target == nullptr || !IsFunctionStart(target)) {
+    if (target == nullptr || !exe::IsFunctionStart(target)) {
         log::Error("arm IK: UpdateSkelPose at {} is not a function start; not hooking", target);
         return false;
     }
@@ -2372,56 +2504,43 @@ bool Install(hook::Context& init) {
         log::Warn("arm IK: Engine.ActorComponent.Owner not found through our reflection layer; arm writeback stays idle");
     }
     log::Info("arm IK: UpdateSkelPose at {} (entry bytes {})", target, EntryBytes(target));
-    if (!hook::Install(init, kHookName, reinterpret_cast<tUpdateSkelPose*>(target), &UpdateSkelPoseHook, gOrig)) {
-        log::Error("arm IK: UpdateSkelPose hook failed");
-        return false;
-    }
-    gInstalled = true;
-    log::Info("hooked {}", kHookName);
-    return true;
+    return gHook.Install(init, kHookName, kUpdateSkelPoseRva, &UpdateSkelPoseHook);
 }
 
 bool Uninstall(hook::Context& init, bool waitForCalls) {
-    if (!gInstalled) {
+    if (!gHook.Installed()) {
         return true;
     }
     Clear();
     ClearStance();
     ClearTurret();
     ClearWeaponPart();
-    if (!hook::Uninstall(init, kHookName)) {
-        return false;  // still live, and still calling gOrig
-    }
-    gInstalled = false;
-    // A call already inside the detour finishes with the old code: this module must outlive it.
-    for (int i = 0; waitForCalls && i < 200 && gInFlight.load() > 0; ++i) {
-        Sleep(1);
-    }
-    bool const drained = gInFlight.load() == 0;
-    if (!drained && waitForCalls) {
-        log::Error("arm IK: {} UpdateSkelPose call(s) still in the hook 200 ms after unhooking", gInFlight.load());
-    }
-    gBroken = false;
-    gStanceBroken = false;
-    gPartBroken = false;
-    gPartStats = {};
-    gPartMemory = {};
-    gOrder.Reset();
-    gStanceStats = {};
     for (int o = 0; o < kCoverOwners; ++o) {
-        gCoverMesh[o].store(nullptr);
-        gCoverBroken[o].store(false);
-        gCoverStats[o] = {};
+        ClearCovers(static_cast<CoverOwner>(o));
     }
-    gHandCapture = {};
-    gFirstWriteLogged = false;
-    gFirstWriteReady = false;
-    log::Info("unhooked {}", kHookName);
+    ClearAllPostPoseSlots();
+    bool const drained = gHook.Uninstall(init, kHookName, waitForCalls);
+    if (drained) {
+        gBroken = false;
+        gStanceBroken = false;
+        gPartBroken = false;
+        gPartStats = {};
+        gPartMemory = {};
+        gOrder.Reset();
+        gStanceStats = {};
+        for (int o = 0; o < kCoverOwners; ++o) {
+            gCoverBroken[o].store(false);
+            gCoverStats[o] = {};
+        }
+        gHandCapture = {};
+        gFirstWriteLogged = false;
+        gFirstWriteReady = false;
+    }
     return drained;
 }
 
 bool Installed() {
-    return gInstalled;
+    return gHook.Installed();
 }
 
 void Publish(Request request) {
@@ -2775,7 +2894,7 @@ std::uint64_t TotalWrites() {
 }
 
 void LogStats() {
-    if (!gInstalled) {
+    if (!gHook.Installed()) {
         return;
     }
     unsigned const calls = gCalls.exchange(0);

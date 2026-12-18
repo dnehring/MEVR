@@ -662,9 +662,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 82 | 78 | 67 | run 103, out 8, ungated 37, unreferenced 15, unbuilt 5 | 37 of 88 | 96 |
-| LE2 | halcyon-le2 | 85 | 80 | 71 | run 101, ready 6, out 11, ungated 40, unreferenced 5, unbuilt 5 | 73 of 88 | 5 |
-| LE3 | halcyon-le3 | 84 | 78 | 65 | run 97, ready 6, out 13, ungated 36, unreferenced 12, unbuilt 4 | 74 of 88 | 3 |
+| LE1 | halcyon-le1 | 82 | 78 | 67 | run 105, out 8, ungated 35, unreferenced 15, unbuilt 5 | 37 of 88 | 96 |
+| LE2 | halcyon-le2 | 85 | 80 | 71 | run 103, ready 6, out 11, ungated 38, unreferenced 5, unbuilt 5 | 73 of 88 | 5 |
+| LE3 | halcyon-le3 | 84 | 78 | 65 | run 99, ready 6, out 13, ungated 34, unreferenced 12, unbuilt 4 | 74 of 88 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -891,7 +891,7 @@ Helpers applied, in order:
 |---|---|---|---|
 | `engine/BodyBounds` | run | run | run |
 | `engine/BonePose` | run | run | run |
-| `engine/CallFunction` | ungated | ungated | ungated |
+| `engine/CallFunction` | run | run | run |
 | `engine/ClipPose` | ungated | ungated | ungated |
 | `engine/CodeDump` | ungated | ungated | ungated |
 | `engine/ConversationHooks` | run | run | run |
@@ -906,7 +906,7 @@ Helpers applied, in order:
 | `engine/Legacy` | unbuilt | unbuilt | unbuilt |
 | `engine/NameLookup` | ungated | ungated | ungated |
 | `engine/NativesDump` | run | run | run |
-| `engine/ProcessEvent` | ungated | ungated | ungated |
+| `engine/ProcessEvent` | run | run | run |
 | `engine/ReflectCheck` | run | run | run |
 | `engine/ScenePose` | ungated | ungated | ungated |
 | `engine/SceneView` | ungated | ungated | ungated |

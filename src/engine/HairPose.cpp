@@ -176,11 +176,12 @@ void AddCapsules(ue3::Object* mesh, std::vector<hc::BonePart> const& parts, doub
     if (mesh == nullptr || parts.empty()) {
         return;
     }
-    WorldPose pose;
+    thread_local WorldPose pose;
     if (!ReadWorld(mesh, unitsPerMeter, pose)) {
         return;
     }
-    std::vector<ik::Vec3> positions(pose.bones.size());
+    thread_local std::vector<ik::Vec3> positions;
+    positions.resize(pose.bones.size());
     for (std::size_t i = 0; i < pose.bones.size(); ++i) {
         positions[i] = pose.bones[i].translation;
     }

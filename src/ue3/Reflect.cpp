@@ -10,17 +10,39 @@
 namespace mevr::ue3 {
 namespace {
 
-// Whether an object's header can be read at all. A pointer kept across a level change may point at freed memory, and the
-// engine gives whole blocks back to the system: the read itself then faults (2026-11-10: the conversation flow's restore
-// at a hot reload, eight levels after it had flagged its conversations; the game ended). A function of its own: __try
-// can't share one with objects that have destructors.
-bool HeaderReadable(void const* object, std::size_t bytes) {
+// Single-SEH POD header readers: a pointer kept across a level change may point at freed memory, and the
+// engine gives whole blocks back to the system. Reading the header fields directly in one __try avoids both
+// faulting and entering two nested SEH frames (Runtime::Guarded -> HeaderReadable).
+struct AliveHeader {
+    std::int32_t index = -1;
+    std::uint64_t flags = 0;
+};
+
+struct ObjectHeader {
+    std::int32_t index = -1;
+    std::uint64_t flags = 0;
+    Class const* cls = nullptr;
+    Name name{};
+};
+
+bool ReadAliveHeader(void const* object, Layout const& l, AliveHeader& out) noexcept {
     __try {
-        auto const* const b = static_cast<unsigned char const volatile*>(object);
-        unsigned char const first = b[0];  // the reads are the test
-        unsigned char const last = b[bytes - 1];
-        (void)first;
-        (void)last;
+        auto const* const b = static_cast<std::uint8_t const*>(object);
+        std::memcpy(&out.index, b + l.objectIndex, sizeof(out.index));
+        std::memcpy(&out.flags, b + l.objectFlags, sizeof(out.flags));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool ReadObjectHeader(void const* object, Layout const& l, ObjectHeader& out) noexcept {
+    __try {
+        auto const* const b = static_cast<std::uint8_t const*>(object);
+        std::memcpy(&out.index, b + l.objectIndex, sizeof(out.index));
+        std::memcpy(&out.flags, b + l.objectFlags, sizeof(out.flags));
+        std::memcpy(&out.cls, b + l.objectClass, sizeof(out.cls));
+        std::memcpy(&out.name, b + l.objectName, sizeof(out.name));
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -156,28 +178,41 @@ bool Reflection::IsAlive(Object const* object) const {
     if (object == nullptr) {
         return false;
     }
-    // The index and the flags sit in the object's first bytes: if those can't be read, the object is gone.
-    std::size_t const header = std::max<std::size_t>(u_.layout.objectIndex + 4u, u_.layout.objectFlags + 8u);
-    if (!HeaderReadable(object, header)) {
+    AliveHeader h{};
+    if (!ReadAliveHeader(object, u_.layout, h)) {
         return false;
     }
-    std::int32_t const index = IndexOf(object);
-    if (ObjectAt(index) != object) {
+    if (ObjectAt(h.index) != object) {
         return false;
     }
-    return (FlagsOf(object) & u_.layout.pendingKillFlag) == 0;
+    return (h.flags & u_.layout.pendingKillFlag) == 0;
 }
 
 Reflection::Identity Reflection::IdentityOf(Object const* object) const {
-    if (!IsAlive(object)) {
+    if (object == nullptr) {
         return {};
     }
-    return Identity{object, IndexOf(object), ClassOf(object), NameOf(object)};
+    ObjectHeader h{};
+    if (!ReadObjectHeader(object, u_.layout, h)) {
+        return {};
+    }
+    if (ObjectAt(h.index) != object || (h.flags & u_.layout.pendingKillFlag) != 0) {
+        return {};
+    }
+    return Identity{object, h.index, h.cls, h.name};
 }
 
 bool Reflection::StillSame(Identity const& identity) const {
-    return identity.object != nullptr && IsAlive(identity.object) && IndexOf(identity.object) == identity.index &&
-        ClassOf(identity.object) == identity.cls && NameOf(identity.object) == identity.name;
+    // Fast-path before SEH: if the GObjects slot no longer holds this pointer, exit with zero SEH frames.
+    if (identity.object == nullptr || ObjectAt(identity.index) != identity.object) {
+        return false;
+    }
+    ObjectHeader h{};
+    if (!ReadObjectHeader(identity.object, u_.layout, h)) {
+        return false;
+    }
+    return h.index == identity.index && (h.flags & u_.layout.pendingKillFlag) == 0 &&
+        h.cls == identity.cls && h.name == identity.name;
 }
 
 Class* Reflection::ClassClass() {
@@ -449,12 +484,34 @@ std::vector<ParamSpec> Reflection::Parameters(Function const* f) {
     return params;
 }
 
+Reflection::CachedParams const* Reflection::CachedParameters(Function const* f) {
+    if (f == nullptr) {
+        return nullptr;
+    }
+    if (auto const it = params_.find(f); it != params_.end()) {
+        return &it->second;
+    }
+    CachedParams entry;
+    entry.specs = Parameters(f);
+    entry.end = ParmsSize(f);
+    for (std::size_t i = 0; i < entry.specs.size(); ++i) {
+        ParamSpec const& spec = entry.specs[i];
+        entry.end = std::max(entry.end, spec.offset + spec.size);
+        if (entry.returnIndex < 0 && (spec.flags & property_flags::kReturnParm) != 0) {
+            entry.returnIndex = static_cast<std::int32_t>(i);
+        }
+    }
+    auto const [it, _] = params_.emplace(f, std::move(entry));
+    return &it->second;
+}
+
 void Reflection::Forget() {
     classClass_ = functionClass_ = propertyClass_ = structClass_ = nullptr;
     classes_.clear();
     indexedCount_ = -1;
     kinds_.clear();
     properties_.clear();
+    params_.clear();
 }
 
 void Reflection::ForgetClassIndex() {
@@ -462,6 +519,7 @@ void Reflection::ForgetClassIndex() {
     indexedCount_ = -1;
     kinds_.clear();
     properties_.clear();
+    params_.clear();
 }
 
 std::vector<std::string> Reflection::TakeNotes() {

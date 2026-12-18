@@ -2233,7 +2233,10 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
     // A load's new world can free the old level's classes while GObjects' count stays put: the class index starts over
     // (every game; gotchas/stale-class-index).
     void const* const tickWorld = engine::World();
-    ue3::runtime::NoteWorld(tickWorld);
+    if (ue3::runtime::NoteWorld(tickWorld)) {
+        engine::process_event::PruneDead();
+        engine::call_function::PruneDead();
+    }
     TickCtxGuard const tickCtxGuard(tickWorld);
     (void)ActionGeneration();
     PollHotkeys();
@@ -2685,7 +2688,8 @@ MEVR_MOD_API void MevrModShutdown() {
     }
 #endif
     if (gInit && gSceneViewHooked) {
-        removed(engine::scene_view::Uninstall(*gInit), "the CalcSceneView hook couldn't be removed");
+        removed(engine::scene_view::Uninstall(*gInit, !exiting),
+            "the CalcSceneView hook couldn't be removed, or a call was still inside it");
     }
     if (gInit && gGamepadHooked) {
         removed(game::gamepad_bridge::Uninstall(*gInit), "an XInput hook couldn't be removed");

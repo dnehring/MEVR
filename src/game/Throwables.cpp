@@ -331,6 +331,15 @@ void CallVoid(ue3::Object* object, ue3::Function* function) {
     ue3::runtime::Call(object, function, parms);
 }
 
+void CallVoidAllowingDraw(ue3::Object* object, ue3::Function* function) {
+    holsters::AllowGameDraw(true);
+    __try {
+        CallVoid(object, function);
+    } __finally {
+        holsters::AllowGameDraw(false);
+    }
+}
+
 struct Game {
     ue3::Object* controller = nullptr;  // a BioPlayerController
     ue3::Object* pawn = nullptr;        // a BioPawn
@@ -1068,9 +1077,7 @@ void Tick(double deltaSeconds, Link const& link) {
             if (!drawn && settings.drawForThrow) {
                 // With the weapon away it only draws it (DrawPrimaryWeapon), which holsters' onlyHolstersDraw lets through
                 // for this call: taking a grenade is ours.
-                holsters::AllowGameDraw(true);
-                CallVoid(game->mode, gUseGrenade);
-                holsters::AllowGameDraw(false);
+                CallVoidAllowingDraw(game->mode, gUseGrenade);
             }
             break;
         }

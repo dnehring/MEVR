@@ -16,6 +16,7 @@
 #include "engine/Skeleton.hpp"
 #include "engine/SettingsFile.hpp"
 #include "engine/XrToUnreal.hpp"
+#include "game/CdoSpawn.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/InputArbiter.hpp"
 #include "game/Mako.hpp"
@@ -225,7 +226,7 @@ ue3::FunctionRef gBioExitVehicle{"SFXGame.BioPlayerController.BioExitVehicle"};
 // `mevr vehicle fire`: RB's own cannon press and release (Console_FireVehicleCannon), released `kFireHoldS` later.
 ue3::FunctionRef gFireCannon{"SFXGame.SFXGameModeVehicle.FireCannon"};
 ue3::FunctionRef gStopFiringCannon{"SFXGame.SFXGameModeVehicle.StopFiringCannon"};
-ue3::Object* gFiringMode = nullptr;
+ue3::Kept gFiringMode;
 double gFireReleaseAt = -1.0;
 // `mevr vehicle fire mg`: the machine gun, RT's FireWeapon (SFXGameModeBase's exec, the vehicle mode's), released by StopFiringWeapon.
 ue3::FunctionRef gFireWeapon{"SFXGame.SFXGameModeBase.FireWeapon"};
@@ -234,7 +235,7 @@ bool gFiringMg = false;
 // `mevr vehicle angvel X Y Z`: SetRBAngularVelocity with that raw vector (replacing the body's), and 0.25 s later the
 // vehicle's pitch, yaw and roll change logged: which way each world axis turns it, in which units (research/47).
 ue3::FunctionRef gSetAngVel{"Engine.PrimitiveComponent.SetRBAngularVelocity"};
-ue3::Object* gAngVelVehicle = nullptr;
+ue3::Kept gAngVelVehicle;
 double gAngVelAt = -1.0;
 ue3::Rotator gAngVelFrom{};
 ue3::Vector gAngVelAsked{};
@@ -376,8 +377,8 @@ struct Ride {
     std::uint64_t seatSequence = 0;
     int seatSamples = 0;
     int seatPlaced = 0;
-    ue3::Object* vehicle = nullptr;            // the vehicle whose components are hidden from the eyes
-    std::vector<std::pair<ue3::Object*, bool>> hidden;  // each primitive component and its bOwnerNoSee before
+    ue3::Kept vehicle;                         // the vehicle whose components are hidden from the eyes
+    std::vector<std::pair<ue3::Kept, bool>> hidden;  // each primitive component and its bOwnerNoSee before
     bool chaseValid = false;
     ue3::Vector chaseLocation{};
     ue3::Rotator chaseRotation{};
@@ -444,9 +445,9 @@ struct PanelLayout {
 PanelLayout gPanelLayout;
 // The lamps' instances as last set on Repair_Base: its component, each element's colour (-1: not set by us), the instances.
 struct PanelLamps {
-    ue3::Object* component = nullptr;
+    ue3::Kept component;
     std::array<int, 32> shown{};
-    std::array<ue3::Object*, vr::cockpit_panel::kColours> instances{};  // by vr::cockpit_panel::Colour
+    std::array<ue3::Kept, vr::cockpit_panel::kColours> instances{};  // by vr::cockpit_panel::Colour
     bool toldMissing = false;
 };
 PanelLamps gPanelLamps;
@@ -466,9 +467,9 @@ SwitchLayout gSwitchLayout;
 // The switch's glow as last set on Joystick_Base: its component, which instance (0 its own orange, 1 the blue copy; -1 not set
 // by us) and the two instances once loaded.
 struct SwitchLamp {
-    ue3::Object* component = nullptr;
+    ue3::Kept component;
     int shown = -1;
-    std::array<ue3::Object*, 2> instances{};
+    std::array<ue3::Kept, 2> instances{};
     bool toldMissing = false;
 };
 SwitchLamp gSwitchLamp;
@@ -479,16 +480,16 @@ SwitchLamp gSwitchLamp;
 // out of the captures), the head's meshes hidden (the eye is inside the head), placed each camera update with its hips on the
 // H-point and the vehicle's rotation; game/arm_ik poses the legs to the heels and the hands to the controls (CurrentSeat).
 struct SeatedDriver {
-    ue3::Object* pawn = nullptr;
-    ue3::Object* vehicle = nullptr;
-    ue3::Object* mesh = nullptr;
+    ue3::Kept pawn;
+    ue3::Kept vehicle;
+    ue3::Kept mesh;
     void const* world = nullptr;  // a new level: the old pointers are never called
     bool wasHidden = true;
-    ue3::Object* ownerBefore = nullptr;
+    ue3::Kept ownerBefore;
     bool ownerSet = false;
-    std::vector<std::pair<ue3::Object*, bool>> onlyOwner;  // each primitive and its bOnlyOwnerSee before
-    std::vector<std::pair<ue3::Object*, bool>> head;       // the head's meshes and their HiddenGame before
-    std::vector<std::pair<ue3::Object*, ue3::Object*>> lit;  // each primitive lit by the vehicle's light environment, and its own
+    std::vector<std::pair<ue3::Kept, bool>> onlyOwner;  // each primitive and its bOnlyOwnerSee before
+    std::vector<std::pair<ue3::Kept, bool>> head;       // the head's meshes and their HiddenGame before
+    std::vector<std::pair<ue3::Kept, ue3::Kept>> lit;   // each primitive lit by the vehicle's light environment, and its own
     bool haveHips = false;
     bool hipsPlaced = false;
     ik::Vec3 hips{};  // the hips' midpoint in the mesh's component space (game/arm_ik)
@@ -574,7 +575,7 @@ void SetActorHidden(ue3::Object* actor, bool hidden);
 void ClearAim(char const* why);
 void HideFromCaptures();
 std::string MapName(ue3::Object* controller);
-ue3::Object* gLoadedMesh = nullptr;  // what `load` last returned; nothing holds it: checked alive before use
+ue3::Kept gLoadedMesh;               // what `load` last returned; nothing holds it: checked alive before use
 std::string gLastError = "none";
 bool gLoggedMoveFailure = false;
 bool gLoggedFirstPlace = false;
@@ -676,22 +677,12 @@ ue3::Object* SpawnActor(ue3::Object* controller, ue3::Class* cls, ue3::Vector co
     if (defaults == nullptr || gSpawn.Get() == nullptr) {
         return nullptr;
     }
-    bool const wasStatic = gStatic.ReadBool(defaults).value_or(false);
-    bool const wasNoDelete = gNoDelete.ReadBool(defaults).value_or(false);
-    if (wasStatic || wasNoDelete) {
-        gStatic.WriteBool(defaults, false);    // journalled by the handle
-        gNoDelete.WriteBool(defaults, false);
-    }
     ue3::Params p = ParamsOf(gSpawn);
     p.Set("SpawnClass", cls);
     p.Set("SpawnOwner", controller);
     p.Set("SpawnLocation", at);
     p.SetBool("bNoCollisionFail", true);
-    Call(controller, gSpawn, p);
-    if (wasStatic || wasNoDelete) {
-        gStatic.WriteBool(defaults, wasStatic);
-        gNoDelete.WriteBool(defaults, wasNoDelete);
-    }
+    cdo_spawn::CallSpawnClearingCdoFlags(controller, gSpawn.Get(), p, defaults, gStatic, gNoDelete, "CockpitRuntime.default CDO");
     return p.Return<ue3::Object*>().value_or(nullptr);
 }
 
@@ -949,8 +940,8 @@ ue3::Object* LoadObject(std::string const& path, ue3::Class* cls) {
 // By exact path or object name, else the best row whose path holds the text; a dotted path nothing loaded matches exactly
 // goes to the engine's loader; empty: what `load` last returned, else the best row of all.
 ue3::Object* FindMesh(std::string const& name) {
-    if (name.empty() && gLoadedMesh != nullptr && ue3::runtime::IsAlive(gLoadedMesh) && ue3::IsA(gLoadedMesh, gStaticMesh)) {
-        return gLoadedMesh;
+    if (ue3::Object* const loaded = name.empty() ? gLoadedMesh.Live() : nullptr; loaded != nullptr && ue3::IsA(loaded, gStaticMesh)) {
+        return loaded;
     }
     std::string const lower = Lower(name);
     std::vector<MeshRow> const rows = MeshRows(lower);
@@ -962,7 +953,7 @@ ue3::Object* FindMesh(std::string const& name) {
     if (name.find('.') != std::string::npos) {
         if (ue3::Object* const loaded = LoadObject(name, gStaticMesh.Get()); ue3::IsA(loaded, gStaticMesh)) {
             log::Info("cockpit probe: loaded {}", ue3::runtime::FullName(loaded));
-            gLoadedMesh = loaded;
+            gLoadedMesh = ue3::Kept(loaded);
             return loaded;
         }
     }
@@ -992,7 +983,7 @@ std::string DoLoad(std::istringstream& words) {
     }
     bool const isMesh = ue3::IsA(loaded, gStaticMesh);
     if (isMesh) {
-        gLoadedMesh = loaded;
+        gLoadedMesh = ue3::Kept(loaded);
     }
     std::string report = std::format("loaded {}; {} objects before, {} now", ue3::runtime::FullName(loaded), before, R().ObjectCount());
     if (isMesh) {
@@ -2074,7 +2065,7 @@ void HideVehicle(ue3::Object* vehicle) {
     if (!components) {
         return;
     }
-    gRide.vehicle = vehicle;
+    gRide.vehicle = ue3::Kept(vehicle);
     // The turret stays in view over the cabin ([Cockpit] showTurret; research/47 "The cannon over the cabin"): the cockpit's eye sits
     // under it, so its barrels show at the top of the windshield and the shots come from there.
     bool const keepTurret = hand_calibration::GetCockpit().turret && !gAim.hideTurret;
@@ -2082,14 +2073,14 @@ void HideVehicle(ue3::Object* vehicle) {
     int kept = 0;
     for (std::int32_t i = 0; i < components->count; ++i) {
         ue3::Object* const component = *static_cast<ue3::Object**>(components->At(i));
-        if (!ue3::IsA(component, gPrimitiveComponent)) {
+        if (component == nullptr || !ue3::runtime::IsAlive(component) || !ue3::IsA(component, gPrimitiveComponent)) {
             continue;
         }
         if (keepTurret && OnTurretMount(mesh, component)) {
             ++kept;
             continue;
         }
-        gRide.hidden.emplace_back(component, gOwnerNoSee.ReadBool(component).value_or(false));
+        gRide.hidden.emplace_back(ue3::Kept(component), gOwnerNoSee.ReadBool(component).value_or(false));
         ue3::Params noSee = ParamsOf(gSetOwnerNoSee);
         noSee.SetBool("bNewOwnerNoSee", true);
         Call(component, gSetOwnerNoSee, noSee);
@@ -2099,16 +2090,16 @@ void HideVehicle(ue3::Object* vehicle) {
 }
 
 void ShowVehicle() {
-    if (gRide.vehicle != nullptr && ue3::runtime::IsAlive(gRide.vehicle)) {
-        for (auto const& [component, before] : gRide.hidden) {
-            if (ue3::runtime::IsAlive(component)) {
+    if (gRide.vehicle.Live() != nullptr) {
+        for (auto const& [keptComp, before] : gRide.hidden) {
+            if (ue3::Object* const component = keptComp.Live()) {
                 ue3::Params noSee = ParamsOf(gSetOwnerNoSee);
                 noSee.SetBool("bNewOwnerNoSee", before);
                 Call(component, gSetOwnerNoSee, noSee);
             }
         }
     }
-    gRide.vehicle = nullptr;
+    gRide.vehicle = {};
     gRide.hidden.clear();
 }
 
@@ -2144,29 +2135,30 @@ void ShowDriver(ue3::Object* vehicle) {
         return;
     }
     gSeated = {};
-    gSeated.pawn = driver;
-    gSeated.vehicle = vehicle;
+    gSeated.pawn = ue3::Kept(driver);
+    gSeated.vehicle = ue3::Kept(vehicle);
     gSeated.world = engine::World();
-    gSeated.mesh = gPawnMesh.Read<ue3::Object*>(driver).value_or(nullptr);
+    gSeated.mesh = ue3::Kept(gPawnMesh.Read<ue3::Object*>(driver).value_or(nullptr));
     gSeated.wasHidden = gHiddenField.ReadBool(driver).value_or(true);
-    gSeated.ownerBefore = gOwnerField.Read<ue3::Object*>(driver).value_or(nullptr);
+    ue3::Object* const ownerBefore = gOwnerField.Read<ue3::Object*>(driver).value_or(nullptr);
+    gSeated.ownerBefore = ue3::Kept(ownerBefore);
     for (ue3::FieldRef& field : gHeadMeshes) {
         ue3::Object* const part = field.Read<ue3::Object*>(driver).value_or(nullptr);
-        bool const listed = std::any_of(gSeated.head.begin(), gSeated.head.end(), [&](auto const& h) { return h.first == part; });
+        bool const listed = std::any_of(gSeated.head.begin(), gSeated.head.end(), [&](auto const& h) { return h.first.Live() == part; });
         if (part != nullptr && !listed && ue3::runtime::IsAlive(part)) {
-            gSeated.head.emplace_back(part, gHiddenGame.ReadBool(part).value_or(false));
+            gSeated.head.emplace_back(ue3::Kept(part), gHiddenGame.ReadBool(part).value_or(false));
             SetComponentHidden(part, true);
         }
     }
-    if (gSeated.ownerBefore != vehicle) {
+    if (ownerBefore != vehicle) {
         SetOwnerOf(driver, vehicle);
         gSeated.ownerSet = true;
     }
     if (auto const components = gAllComponents.ElementsOf(driver)) {
         for (std::int32_t i = 0; i < components->count; ++i) {
             ue3::Object* const component = *static_cast<ue3::Object**>(components->At(i));
-            if (ue3::IsA(component, gPrimitiveComponent)) {
-                gSeated.onlyOwner.emplace_back(component, gOnlyOwnerSee.ReadBool(component).value_or(false));
+            if (component != nullptr && ue3::runtime::IsAlive(component) && ue3::IsA(component, gPrimitiveComponent)) {
+                gSeated.onlyOwner.emplace_back(ue3::Kept(component), gOnlyOwnerSee.ReadBool(component).value_or(false));
                 SetOnlyOwnerSee(component, true);
             }
         }
@@ -2176,10 +2168,12 @@ void ShowDriver(ue3::Object* vehicle) {
     ue3::Object* const vehicleMesh = gPawnMesh.Read<ue3::Object*>(vehicle).value_or(nullptr);
     ue3::Object* const vehicleLight = vehicleMesh != nullptr ? gPrimitiveLightEnvironment.Read<ue3::Object*>(vehicleMesh).value_or(nullptr) : nullptr;
     if (vehicleLight != nullptr && gSetLightEnvironment.Get() != nullptr) {
-        for (auto const& [component, before] : gSeated.onlyOwner) {
+        for (auto const& [keptComp, before] : gSeated.onlyOwner) {
+            ue3::Object* const component = keptComp.Live();
+            if (component == nullptr) continue;
             ue3::Object* const own = gPrimitiveLightEnvironment.Read<ue3::Object*>(component).value_or(nullptr);
             if (own != nullptr && own != vehicleLight) {
-                gSeated.lit.emplace_back(component, own);
+                gSeated.lit.emplace_back(ue3::Kept(component), ue3::Kept(own));
                 SetLightEnvironmentOf(component, vehicleLight);
             }
         }
@@ -2188,7 +2182,7 @@ void ShowDriver(ue3::Object* vehicle) {
     ++gSeated.shown;
     log::Info("cockpit probe: seat: {} shown in the seat (it was {}hidden, owned by {}{}); {} primitives eyes-only, {} of the head's meshes hidden; "
               "its light environment {}",
-        ue3::runtime::FullName(driver), gSeated.wasHidden ? "" : "not ", ue3::runtime::FullName(gSeated.ownerBefore),
+        ue3::runtime::FullName(driver), gSeated.wasHidden ? "" : "not ", ue3::runtime::FullName(ownerBefore),
         gSeated.ownerSet ? ", now the vehicle" : "", gSeated.onlyOwner.size(), gSeated.head.size(),
         gSeated.lit.empty() ? std::string("its own (no vehicle light environment)") : std::format("the vehicle's ({} {})",
             ue3::runtime::FullName(vehicleLight), gSeated.lit.size() == 1 ? "primitive" : std::format("{} primitives", gSeated.lit.size())));
@@ -2197,30 +2191,31 @@ void ShowDriver(ue3::Object* vehicle) {
 // Undone as found. Still the vehicle's driver (the cockpit turned off, a cutscene): hidden again at the vehicle's origin, as the
 // game keeps it; out of the vehicle the game has already shown and placed it, so only the components' flags go back.
 void HideDriver() {
-    if (gSeated.pawn == nullptr) {
+    if (!gSeated.pawn) {
         return;
     }
-    ue3::Object* const driver = gSeated.pawn;
-    if (ue3::runtime::IsAlive(driver)) {
-        for (auto const& [part, before] : gSeated.head) {
-            if (ue3::runtime::IsAlive(part)) {
+    if (ue3::Object* const driver = gSeated.pawn.Live()) {
+        for (auto const& [keptPart, before] : gSeated.head) {
+            if (ue3::Object* const part = keptPart.Live()) {
                 SetComponentHidden(part, before);
             }
         }
-        for (auto const& [component, before] : gSeated.onlyOwner) {
-            if (ue3::runtime::IsAlive(component)) {
+        for (auto const& [keptComp, before] : gSeated.onlyOwner) {
+            if (ue3::Object* const component = keptComp.Live()) {
                 SetOnlyOwnerSee(component, before);
             }
         }
-        for (auto const& [component, own] : gSeated.lit) {
-            if (ue3::runtime::IsAlive(component) && ue3::runtime::IsAlive(own)) {
+        for (auto const& [keptComp, keptOwn] : gSeated.lit) {
+            ue3::Object* const component = keptComp.Live();
+            ue3::Object* const own = keptOwn.Live();
+            if (component != nullptr && own != nullptr) {
                 SetLightEnvironmentOf(component, own);
             }
         }
-        ue3::Object* const vehicle = gSeated.vehicle;
-        bool const driving = vehicle != nullptr && ue3::runtime::IsAlive(vehicle) && gVehicleDriver.Read<ue3::Object*>(vehicle).value_or(nullptr) == driver;
-        if (gSeated.ownerSet && gOwnerField.Read<ue3::Object*>(driver).value_or(nullptr) == vehicle) {
-            SetOwnerOf(driver, gSeated.ownerBefore);
+        ue3::Object* const vehicle = gSeated.vehicle.Live();
+        bool const driving = vehicle != nullptr && gVehicleDriver.Read<ue3::Object*>(vehicle).value_or(nullptr) == driver;
+        if (gSeated.ownerSet && vehicle != nullptr && gOwnerField.Read<ue3::Object*>(driver).value_or(nullptr) == vehicle) {
+            SetOwnerOf(driver, gSeated.ownerBefore.Live());
         }
         if (driving) {
             if (auto const at = player::Location(vehicle); at) {
@@ -2241,25 +2236,26 @@ void HideDriver() {
 void SeatTick(ue3::Object* vehicle) {
     bool const want = vehicle != nullptr && hand_calibration::GetCockpit().seated && gSeatLayout.set && gPrimitiveSetHidden.Get() != nullptr &&
         gSetOnlyOwnerSee.Get() != nullptr && gSetHidden.Get() != nullptr;
-    if (gSeated.pawn != nullptr && gSeated.world != engine::World()) {
+    if (gSeated.pawn && gSeated.world != engine::World()) {
         gSeated = {};
     }
-    if (gSeated.pawn != nullptr) {
-        bool const same = want && gSeated.vehicle == vehicle && gVehicleDriver.Read<ue3::Object*>(vehicle).value_or(nullptr) == gSeated.pawn &&
-            ue3::runtime::IsAlive(gSeated.pawn);
+    if (gSeated.pawn) {
+        ue3::Object* const livePawn = gSeated.pawn.Live();
+        bool const same = want && livePawn != nullptr && gSeated.vehicle.Live() == vehicle &&
+            gVehicleDriver.Read<ue3::Object*>(vehicle).value_or(nullptr) == livePawn;
         if (!same) {
             HideDriver();
         }
     }
-    if (want && gSeated.pawn == nullptr) {
+    if (want && !gSeated.pawn) {
         ShowDriver(vehicle);
     }
-    if (gSeated.pawn != nullptr) {
+    if (ue3::Object* const livePawn = gSeated.pawn.Live()) {
         bool const posed = gSeated.posedAt >= 0.0 && Now() - gSeated.posedAt < 0.5 &&
             (!gSeatLayout.lockHip || gSeated.hipsPlaced);
-        if (posed != gSeated.visible || (gAim.optics && gHiddenField.ReadBool(gSeated.pawn) == posed)) {
-            SetActorHidden(gSeated.pawn, !posed);
-            FlushActor(gSeated.pawn, false);
+        if (posed != gSeated.visible || (gAim.optics && gHiddenField.ReadBool(livePawn) == posed)) {
+            SetActorHidden(livePawn, !posed);
+            FlushActor(livePawn, false);
         }
         if (posed != gSeated.visible) {
             gSeated.visible = posed;
@@ -2280,8 +2276,8 @@ constexpr double kLockedSeatHeadBehindEyeM = 0.16;
 constexpr double kMaxSeatReclineDeg = 35.0;
 
 void PlaceDriver(engine::Basis const& frame, engine::UnrealVector const& eye, double upm, ue3::Rotator const& turn) {
-    ue3::Object* const driver = gSeated.pawn;
-    if (driver == nullptr || !ue3::runtime::IsAlive(driver)) {
+    ue3::Object* const driver = gSeated.pawn.Live();
+    if (driver == nullptr) {
         return;
     }
     ue3::Vector* const atField = gActorLocation.In<ue3::Vector>(driver);
@@ -2292,8 +2288,8 @@ void PlaceDriver(engine::Basis const& frame, engine::UnrealVector const& eye, do
     // The hips and the head bone from the actor, along its own axes (forward, right, up; world units).
     engine::UnrealVector local{};
     std::optional<engine::UnrealVector> headLocal;
-    if (gSeated.haveHips && gSeated.mesh != nullptr) {
-        ik::Affine const toWorld = engine::skeleton::LocalToWorld(gSeated.mesh);
+    if (ue3::Object* const mesh = gSeated.haveHips ? gSeated.mesh.Live() : nullptr) {
+        ik::Affine const toWorld = engine::skeleton::LocalToWorld(mesh);
         engine::Basis const was = engine::ToBasis(engine::UnrealRotation{turnField->pitch, turnField->yaw, turnField->roll});
         auto const fromActor = [&](ik::Vec3 const& component) {
             ik::Vec3 const w = ik::TransformPoint(toWorld, component);
@@ -2468,7 +2464,7 @@ std::string DoPanel(std::istringstream& words) {
     }
     layout.set = true;
     gPanelLayout = layout;
-    gPanelLamps.component = nullptr;  // the lamps are set afresh
+    gPanelLamps.component = {};  // the lamps are set afresh
     std::string report = std::format("panel: the extraction handle {:.2f} {:.2f} {:.2f} m from the eye (right, forward, up), a {:.0f}-degree pull",
         layout.gripM.x, layout.gripM.y, layout.gripM.z, layout.pullDeg);
     if (!leverOnly) {
@@ -2522,7 +2518,7 @@ std::string DoSwitch(std::istringstream& words) {
     }
     layout.set = true;
     gSwitchLayout = layout;
-    gSwitchLamp.component = nullptr;
+    gSwitchLamp.component = {};
     gSwitchLamp.shown = -1;
     std::string const report = std::format("switch: the auto-turret switch {:.2f} {:.2f} {:.2f} m from the eye (right, forward, up), a {:.0f}-degree "
         "throw, its lamp {}", layout.pivotM.x, layout.pivotM.y, layout.pivotM.z, layout.onDeg,
@@ -2612,8 +2608,8 @@ bool RideMode(std::optional<std::uint8_t> mode) {
 }
 
 void KeepScopeDriverVisible(ue3::Object* controller) {
-    if (!gAim.nativeScope || !gSeated.visible || gSeated.world != engine::World() ||
-        !ue3::runtime::IsAlive(gSeated.pawn)) return;
+    ue3::Object* const seatedPawn = gSeated.pawn.Live();
+    if (!gAim.nativeScope || !gSeated.visible || gSeated.world != engine::World() || seatedPawn == nullptr) return;
 
     auto const elements = gCameraHiddenActors.ElementsOf(controller, 512);
     auto* const list = gCameraHiddenActors.In<ue3::TArray<ue3::Object*>>(controller);
@@ -2624,7 +2620,7 @@ void KeepScopeDriverVisible(ue3::Object* controller) {
     // seated cabin there. Keep every other entry, and use the current
     // game-thread array without allocating or keeping its buffer.
     auto* const end = list->end();
-    auto* const kept = std::remove(list->begin(), end, gSeated.pawn);
+    auto* const kept = std::remove(list->begin(), end, seatedPawn);
     if (kept == end) return;
     std::fill(kept, end, nullptr);
     list->count = static_cast<std::int32_t>(kept - list->begin());
@@ -2716,7 +2712,7 @@ void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*pa
             ++gRide.partPlacements;
         }
     }
-    if (gSeated.pawn != nullptr && gSeated.vehicle == pawn) {
+    if (gSeated.pawn.Live() != nullptr && gSeated.vehicle.Live() == pawn) {
         PlaceDriver(frame, eye, upm, *turn);
         KeepScopeDriverVisible(controller);
     }
@@ -2764,16 +2760,16 @@ void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*pa
 // Each mod tick: the vehicle's body hidden while riding, shown again otherwise; the parts owned by the vehicle (the pawn) so the
 // eyes see them and the captures don't.
 void RideTick() {
-    if (!gRide.on && gRide.vehicle == nullptr && gSeated.pawn == nullptr) {
+    if (!gRide.on && !gRide.vehicle && !gSeated.pawn) {
         return;
     }
     ue3::Object* const controller = player::Controller();
     ue3::Object* const pawn = controller != nullptr ? player::Pawn(controller) : nullptr;
     bool const inVehicle = gRide.on && ue3::IsA(pawn, gVehicleBase) && RideMode(player::GameMode(controller));
-    if (gRide.vehicle != nullptr && (!inVehicle || pawn != gRide.vehicle)) {
+    if (gRide.vehicle && (!inVehicle || pawn != gRide.vehicle.Live())) {
         ShowVehicle();
     }
-    if (inVehicle && gRide.vehicle == nullptr) {
+    if (inVehicle && !gRide.vehicle) {
         gRide.seated = false;  // a new seat with each entry
         // The centre screen's chase camera hangs on the controller's yaw: behind the Mako from the start, then it follows
         // the Mako's turns ([Cockpit] followCamera, game/MakoControls).
@@ -2839,7 +2835,7 @@ std::string DoRide(std::istringstream& words) {
             at ? at->x : 0.0f, at ? at->y : 0.0f, at ? at->z : 0.0f, turn ? deg(turn->pitch) : 0.0, turn ? deg(turn->yaw) : 0.0, turn ? deg(turn->roll) : 0.0,
             gRide.chaseLocation.x, gRide.chaseLocation.y, gRide.chaseLocation.z, deg(gRide.chaseRotation.pitch), deg(gRide.chaseRotation.yaw), deg(gRide.chaseRotation.roll)) +
             std::format("\n  seat: {}{}, {} placements, the hips {}; visible {}, anchor {}, slide back {:.3f} m", gSeatLayout.set ? "" : "no layout; ",
-                gSeated.pawn != nullptr ? ue3::runtime::FullName(gSeated.pawn) + " shown" : std::string("nobody shown"), gSeated.placements,
+                gSeated.pawn.Live() != nullptr ? ue3::runtime::FullName(gSeated.pawn.Live()) + " shown" : std::string("nobody shown"), gSeated.placements,
                 gSeated.haveHips ? std::format("at ({:.1f} {:.1f} {:.1f}) in the mesh", gSeated.hips.x, gSeated.hips.y, gSeated.hips.z) : std::string("not sampled yet"),
                 gSeated.visible, gSeatLayout.lockHip ? "locked" : "head-aligned", gSeated.slideBackM);
     }
@@ -3692,7 +3688,7 @@ std::string MapName(ue3::Object* controller) {
 } // namespace
 
 #if defined(MEVR_DEV_TOOLS)
-std::vector<ue3::Object*> gFoundPawns;  // `mevr vehicle pawns`' list, for `hit`
+std::vector<ue3::Kept> gFoundPawns;  // `mevr vehicle pawns`' list, for `hit`
 
 // `mevr vehicle guns` (measuring for research/47 "The cannon over the cabin"): the ridden Mako's weapons (its behavior's
 // m_aVehicleWeaponInfo), each with its turret index, its actor's place and each primitive component's from the cockpit's eye
@@ -3719,7 +3715,7 @@ std::string FromEye(engine::UnrealVector const& at) {
 }
 
 std::string Guns() {
-    ue3::Object* const vehicle = gRide.vehicle != nullptr && ue3::runtime::IsAlive(gRide.vehicle) ? gRide.vehicle : nullptr;
+    ue3::Object* const vehicle = gRide.vehicle.Live();
     if (vehicle == nullptr) {
         return "mevr vehicle guns: not riding in a vehicle (the cockpit's ride)";
     }
@@ -4083,7 +4079,7 @@ std::string DevVehicleCommand(std::string const& line) {
         gFoundPawns.clear();
         std::string out = std::format("{} pawns:", found.size());
         for (std::size_t i = 0; i < found.size() && i < 25; ++i) {
-            gFoundPawns.push_back(found[i].second);
+            gFoundPawns.emplace_back(found[i].second);
             ue3::Object* const c = gPawnControllerField.Read<ue3::Object*>(found[i].second).value_or(nullptr);
             out += std::format("\n  {}: {} at {:.0f} m, controller {}", i, r.FullName(found[i].second), found[i].first, r.NameText(c));
         }
@@ -4100,8 +4096,8 @@ std::string DevVehicleCommand(std::string const& line) {
         ue3::Object* const behavior = gVehicleBehavior.Read<ue3::Object*>(pawn).value_or(nullptr);
         ue3::Reflection& r = R();
         ue3::Function* const take = behavior != nullptr ? r.FindFunction(r.ClassOf(behavior), "TakeDamage") : nullptr;
-        ue3::Object* const by = shooter >= 0 && static_cast<std::size_t>(shooter) < gFoundPawns.size() && r.IsAlive(gFoundPawns[static_cast<std::size_t>(shooter)])
-                                    ? gFoundPawns[static_cast<std::size_t>(shooter)] : nullptr;
+        ue3::Object* const by = shooter >= 0 && static_cast<std::size_t>(shooter) < gFoundPawns.size()
+                                    ? gFoundPawns[static_cast<std::size_t>(shooter)].Live() : nullptr;
         ue3::Object* const byController = by != nullptr ? gPawnControllerField.Read<ue3::Object*>(by).value_or(nullptr) : nullptr;
         // ME1's hits carry a BioDamageType object (pDamage); one the game has loaded (a weapon's), else none.
         ue3::Object* damage = nullptr;
@@ -4162,10 +4158,11 @@ std::string DevVehicleCommand(std::string const& line) {
         float metres = 30.0f;
         words >> index >> metres;
         ue3::Reflection& r = R();
-        if (index < 0 || static_cast<std::size_t>(index) >= gFoundPawns.size() || !r.IsAlive(gFoundPawns[static_cast<std::size_t>(index)])) {
+        ue3::Object* const who = index >= 0 && static_cast<std::size_t>(index) < gFoundPawns.size()
+            ? gFoundPawns[static_cast<std::size_t>(index)].Live() : nullptr;
+        if (who == nullptr) {
             return Refuse("usage: mevr vehicle bring <n from `mevr vehicle pawns`> [metres ahead]");
         }
-        ue3::Object* const who = gFoundPawns[static_cast<std::size_t>(index)];
         auto const at = player::Location(pawn);
         auto const turn = player::Rotation(pawn);
         ue3::Function* const setLocation = r.FindFunction(r.ClassOf(who), "SetLocation");
@@ -4321,7 +4318,7 @@ std::string DevVehicleCommand(std::string const& line) {
         p.Set("NewAngVel", v);
         p.SetBool("bAddToCurrent", false);
         Call(mesh, gSetAngVel, p);
-        gAngVelVehicle = pawn;
+        gAngVelVehicle = ue3::Kept(pawn);
         gAngVelAt = Now() + 0.25;
         gAngVelFrom = {turn->pitch, turn->yaw, turn->roll};
         gAngVelAsked = v;
@@ -4358,7 +4355,7 @@ std::string DevVehicleCommand(std::string const& line) {
         }
         ue3::Params p = ParamsOf(mg ? gFireWeapon : gFireCannon);
         Call(mode, mg ? gFireWeapon : gFireCannon, p);
-        gFiringMode = mode;
+        gFiringMode = ue3::Kept(mode);
         gFiringMg = mg;
         gFireReleaseAt = Now() + hold;
         std::string const report = std::format("{} called (as {}), released in {:.1f} s: the `mako: shot` lines say where it went",
@@ -4490,11 +4487,11 @@ ue3::FieldRef gHealthCurrent{"SFXGame.BioAttributesEpicPawn", "m_HealthCurrent"}
 constexpr char const* kGlowParentPath = "EngineBuildings.ProcBuildingSimpleMaterial";
 
 struct HazardElement {
-    ue3::Object* actor = nullptr;
-    ue3::Object* component = nullptr;
+    ue3::Kept actor;
+    ue3::Kept component;
     int index = 0;
-    ue3::Object* original = nullptr;  // the element's material before
-    ue3::Object* mic = nullptr;       // ours on it
+    ue3::Kept original;               // the element's material before
+    ue3::Kept mic;                    // ours on it
     bool lamp = false;
 };
 
@@ -4504,7 +4501,7 @@ struct Hazard {
     bool applied = false;
     void const* world = nullptr;  // a new level: the old elements are gone with it, never touched
     std::vector<HazardElement> elements;
-    ue3::Object* red = nullptr;
+    ue3::Kept red;
     // The glow parent's parameter names, learnt from the package's own lamp instances (there is no name-from-text lookup).
     bool namesKnown = false;
     ue3::Name diffuseName{};
@@ -4689,11 +4686,12 @@ bool HazardApply(vr::cockpit_hazard::Settings const& settings) {
         return false;
     }
     float const* const red = vr::cockpit_hazard::kRed;
-    gHazard.red = CreateTarget(4, 4, false, LinearColor{red[0], red[1], red[2], red[3]});
-    if (gHazard.red == nullptr) {
+    ue3::Object* const redTarget = CreateTarget(4, 4, false, LinearColor{red[0], red[1], red[2], red[3]});
+    if (redTarget == nullptr) {
         gHazard.why = "TextureRenderTarget2D.Create returned no render target";
         return false;
     }
+    gHazard.red = ue3::Kept(redTarget);
     vr::cockpit_hazard::Levels const levels = vr::cockpit_hazard::LevelsAt(1.0f);
     gHazard.lamps = 0;
     gHazard.washed = 0;
@@ -4716,9 +4714,9 @@ bool HazardApply(vr::cockpit_hazard::Settings const& settings) {
         parent.Set("NewParent", glowParent);
         Call(mic, gSetParent, parent);
         SetTextureParameter(mic, gHazard.diffuseName, texture);
-        SetTextureParameter(mic, gHazard.lightName, gHazard.red);
+        SetTextureParameter(mic, gHazard.lightName, redTarget);
         SetBrightness(mic, pick.lamp ? levels.lamp : levels.wash);
-        gHazard.elements.push_back({pick.part->actor, pick.part->component, pick.index, pick.material, mic, pick.lamp});
+        gHazard.elements.push_back({ue3::Kept(pick.part->actor), ue3::Kept(pick.part->component), pick.index, ue3::Kept(pick.material), ue3::Kept(mic), pick.lamp});
         ++(pick.lamp ? gHazard.lamps : gHazard.washed);
         if (std::find(touched.begin(), touched.end(), pick.part->actor) == touched.end()) {
             touched.push_back(pick.part->actor);
@@ -4743,16 +4741,19 @@ void HazardRestore(char const* why) {
     int restored = 0;
     bool const sameWorld = gHazard.world == engine::World();
     for (HazardElement const& element : gHazard.elements) {
-        if (!sameWorld || !ue3::runtime::IsAlive(element.component) || element.original == nullptr || !ue3::runtime::IsAlive(element.original)) {
+        ue3::Object* const comp = element.component.Live();
+        ue3::Object* const orig = element.original.Live();
+        if (!sameWorld || comp == nullptr || orig == nullptr) {
             continue;
         }
         ue3::Params set = ParamsOf(gSetMaterial);
         set.Set("ElementIndex", element.index);
-        set.Set("Material", element.original);
-        Call(element.component, gSetMaterial, set);
+        set.Set("Material", orig);
+        Call(comp, gSetMaterial, set);
         ++restored;
-        if (std::find(touched.begin(), touched.end(), element.actor) == touched.end()) {
-            touched.push_back(element.actor);
+        if (ue3::Object* const actor = element.actor.Live();
+            actor != nullptr && std::find(touched.begin(), touched.end(), actor) == touched.end()) {
+            touched.push_back(actor);
         }
     }
     for (ue3::Object* const actor : touched) {
@@ -4764,7 +4765,7 @@ void HazardRestore(char const* why) {
         log::Info("cockpit hazard: the cabin's own lights back ({}; {} of {} elements restored)", why, restored, gHazard.elements.size());
     }
     gHazard.elements.clear();
-    gHazard.red = nullptr;  // nothing holds it now: the next garbage collection takes it
+    gHazard.red = {};  // nothing holds it now: the next garbage collection takes it
     gHazard.applied = false;
 }
 
@@ -4772,14 +4773,14 @@ void HazardTick() {
     vr::cockpit_hazard::Settings const settings = hand_calibration::GetCockpit().hazard;
     if (gHazard.world != engine::World()) {
         gHazard.elements.clear();  // the old level's objects are gone: nothing to put back
-        gHazard.red = nullptr;
+        gHazard.red = {};
         gHazard.applied = false;
         gHazard.alarm = false;
         gHazard.health.reset();
         gHazard.world = engine::World();
     }
     bool const cockpit = std::any_of(gParts.begin(), gParts.end(), [](Part const& part) { return PartAlive(part); });
-    ue3::Object* const vehicle = Riding() && gRide.vehicle != nullptr && ue3::runtime::IsAlive(gRide.vehicle) ? gRide.vehicle : nullptr;
+    ue3::Object* const vehicle = Riding() ? gRide.vehicle.Live() : nullptr;
     if (vehicle != nullptr && Now() - gHazard.lastRead >= 0.1) {
         gHazard.lastRead = Now();
         if (auto const hull = ReadHull(vehicle)) {
@@ -4827,7 +4828,7 @@ void HazardTick() {
     }
     // A part rebuilt under us (a new seat, the script ran again): put back what's left and apply afresh next tick.
     for (HazardElement const& element : gHazard.elements) {
-        if (!ue3::runtime::IsAlive(element.component) || !ue3::runtime::IsAlive(element.mic)) {
+        if (element.component.Live() == nullptr || element.mic.Live() == nullptr) {
             HazardRestore("the cockpit's parts changed");
             return;
         }
@@ -4835,7 +4836,9 @@ void HazardTick() {
     vr::cockpit_hazard::Levels const levels =
         vr::cockpit_hazard::LevelsAt(vr::cockpit_hazard::Flash(Now() - gHazard.since, settings.periodS));
     for (HazardElement const& element : gHazard.elements) {
-        SetBrightness(element.mic, element.lamp ? levels.lamp : levels.wash);
+        if (ue3::Object* const mic = element.mic.Live()) {
+            SetBrightness(mic, element.lamp ? levels.lamp : levels.wash);
+        }
     }
 }
 
@@ -4869,7 +4872,7 @@ std::string DoHazard(std::string const& rest) {
     if (sub == "health") {
         double fraction = -1.0;
         words >> fraction;
-        ue3::Object* const vehicle = gRide.vehicle != nullptr && ue3::runtime::IsAlive(gRide.vehicle) ? gRide.vehicle : nullptr;
+        ue3::Object* const vehicle = gRide.vehicle.Live();
         if (vehicle == nullptr || !(fraction >= 0.0 && fraction <= 1.0)) {
             return "usage: mevr cockpit hazard health <0..1> (while riding in the Mako)";
         }
@@ -5320,12 +5323,14 @@ bool OpticsR3Available() {
 }
 
 bool FixedSeatPoseActive() {
-    return gSeatLayout.lockHip && gSeated.mesh != nullptr && Riding() && gRide.haveEye && gSeated.world == engine::World();
+    return gSeatLayout.lockHip && gSeated.mesh.Live() != nullptr && Riding() && gRide.haveEye && gSeated.world == engine::World();
 }
 
 
 std::optional<Seat> CurrentSeat() {
-    if (gSeated.pawn == nullptr || gSeated.mesh == nullptr || !Riding() || !gRide.haveEye || !gSeatLayout.set || gSeated.world != engine::World()) {
+    ue3::Object* const seatedPawn = gSeated.pawn.Live();
+    ue3::Object* const seatedMesh = gSeated.mesh.Live();
+    if (seatedPawn == nullptr || seatedMesh == nullptr || !Riding() || !gRide.haveEye || !gSeatLayout.set || gSeated.world != engine::World()) {
         return std::nullopt;
     }
     auto const at = [](engine::UnrealVector const& m) {
@@ -5333,8 +5338,8 @@ std::optional<Seat> CurrentSeat() {
         return engine::UnrealVector{gRide.eyeWorld.x + off.x, gRide.eyeWorld.y + off.y, gRide.eyeWorld.z + off.z};
     };
     Seat seat;
-    seat.driver = gSeated.pawn;
-    seat.mesh = gSeated.mesh;
+    seat.driver = seatedPawn;
+    seat.mesh = seatedMesh;
     mako_controls::Pose const pose = mako_controls::CurrentPose();
     seat.held[0] = pose.leverHeld;
     seat.held[1] = pose.stickHeld;
@@ -5397,7 +5402,7 @@ std::optional<Seat> CurrentSeat() {
 }
 
 void NoteSeatHips(ue3::Object const* mesh, ik::Vec3 const& hips, std::optional<ik::Vec3> const& head) {
-    if (mesh != nullptr && mesh == gSeated.mesh) {
+    if (mesh != nullptr && mesh == gSeated.mesh.Live()) {
         gSeated.hips = hips;
         gSeated.haveHips = true;
         gSeated.haveHeadBone = head.has_value();
@@ -5510,16 +5515,17 @@ bool ShowSwitchLamp(bool on) {
     if (base == nullptr) {
         return false;
     }
-    if (gSwitchLamp.component != base->component) {
-        gSwitchLamp.component = base->component;
+    if (gSwitchLamp.component.Live() != base->component) {
+        gSwitchLamp.component = ue3::Kept(base->component);
         gSwitchLamp.shown = -1;
     }
     int const index = on ? 1 : 0;
     if (gSwitchLamp.shown == index) {
         return true;
     }
-    ue3::Object*& instance = gSwitchLamp.instances[static_cast<std::size_t>(index)];
-    if (instance == nullptr || !ue3::runtime::IsAlive(instance)) {
+    ue3::Kept& keptInst = gSwitchLamp.instances[static_cast<std::size_t>(index)];
+    ue3::Object* instance = keptInst.Live();
+    if (instance == nullptr) {
         std::string const path = on ? "BIOG_MEVR_Cockpit.Joystick_TurretLamp_On_MIC" : "BIOG_MEVR_Cockpit.Joystick_TurretLamp_MIC";
         instance = LoadObject(path, gMic.Get());
         if (instance == nullptr) {
@@ -5529,6 +5535,7 @@ bool ShowSwitchLamp(bool on) {
             }
             return false;
         }
+        keptInst = ue3::Kept(instance);
     }
     ue3::Params set = ParamsOf(gSetMaterial);
     set.Set("ElementIndex", gSwitchLayout.lamp);
@@ -5553,8 +5560,8 @@ bool ShowPanelLamps(vr::cockpit_panel::Colour const* colours, int count) {
     if (base == nullptr) {
         return false;
     }
-    if (gPanelLamps.component != base->component) {
-        gPanelLamps.component = base->component;
+    if (gPanelLamps.component.Live() != base->component) {
+        gPanelLamps.component = ue3::Kept(base->component);
         gPanelLamps.shown.fill(-1);
     }
     bool changed = false;
@@ -5566,8 +5573,9 @@ bool ShowPanelLamps(vr::cockpit_panel::Colour const* colours, int count) {
             gPanelLamps.shown[static_cast<std::size_t>(element)] == colour) {
             continue;
         }
-        ue3::Object*& instance = gPanelLamps.instances[static_cast<std::size_t>(colour)];
-        if (instance == nullptr || !ue3::runtime::IsAlive(instance)) {
+        ue3::Kept& keptInst = gPanelLamps.instances[static_cast<std::size_t>(colour)];
+        ue3::Object* instance = keptInst.Live();
+        if (instance == nullptr) {
             vr::cockpit_panel::Colour const c = colours[i];
             std::string const path = c == vr::cockpit_panel::Colour::Off ? std::string("BIOG_MEVR_Cockpit.Light_Off_MIC")
                                                                         : std::format("BIOG_MEVR_Cockpit.Light_{}_Glow_MIC", vr::cockpit_panel::Name(c));
@@ -5579,6 +5587,7 @@ bool ShowPanelLamps(vr::cockpit_panel::Colour const* colours, int count) {
                 }
                 return false;
             }
+            keptInst = ue3::Kept(instance);
         }
         ue3::Params set = ParamsOf(gSetMaterial);
         set.Set("ElementIndex", element);
@@ -5687,23 +5696,23 @@ void Tick(std::optional<std::uint32_t> recenters) {
     HazardTick();
     ZoomTick();
 #if defined(MEVR_DEV_TOOLS)
-    if (gAngVelVehicle != nullptr && Now() >= gAngVelAt) {
-        if (ue3::runtime::IsAlive(gAngVelVehicle)) {
-            if (auto const turn = player::Rotation(gAngVelVehicle)) {
+    if (gAngVelVehicle && Now() >= gAngVelAt) {
+        if (ue3::Object* const vehicle = gAngVelVehicle.Live()) {
+            if (auto const turn = player::Rotation(vehicle)) {
                 auto const d = [](int a, int b) { return std::remainder((a - b) * 360.0 / 65536.0, 360.0); };
                 log::Info("mevr vehicle: angvel ({}, {}, {}) for 0.25 s: pitch {:+.1f} yaw {:+.1f} roll {:+.1f} deg (from pitch {:.1f} yaw {:.1f} roll {:.1f})",
                     gAngVelAsked.x, gAngVelAsked.y, gAngVelAsked.z, d(turn->pitch, gAngVelFrom.pitch), d(turn->yaw, gAngVelFrom.yaw),
                     d(turn->roll, gAngVelFrom.roll), gAngVelFrom.pitch * 360.0 / 65536.0, gAngVelFrom.yaw * 360.0 / 65536.0, gAngVelFrom.roll * 360.0 / 65536.0);
             }
         }
-        gAngVelVehicle = nullptr;
+        gAngVelVehicle = {};
     }
-    if (gFiringMode != nullptr && Now() >= gFireReleaseAt) {
-        if (ue3::runtime::IsAlive(gFiringMode)) {
+    if (gFiringMode && Now() >= gFireReleaseAt) {
+        if (ue3::Object* const mode = gFiringMode.Live()) {
             ue3::Params p = ParamsOf(gFiringMg ? gStopFiringWeapon : gStopFiringCannon);
-            Call(gFiringMode, gFiringMg ? gStopFiringWeapon : gStopFiringCannon, p);
+            Call(mode, gFiringMg ? gStopFiringWeapon : gStopFiringCannon, p);
         }
-        gFiringMode = nullptr;
+        gFiringMode = {};
         gFiringMg = false;
     }
 #endif
@@ -5743,7 +5752,7 @@ std::string DevReticleReport() {
         ue3::runtime::FullName(gAim.reticle), ue3::runtime::FullName(gAim.reticleComponent),
         ue3::runtime::FullName(gOwnerField.Read<ue3::Object*>(gAim.reticle).value_or(nullptr)),
         ue3::runtime::FullName(player::Pawn(controller)),
-        ue3::runtime::FullName(gCameraViewTargetActor.Read<ue3::Object*>(player::Camera(controller)).value_or(nullptr)),
+        ue3::runtime::FullName(gCameraViewTargetActor.Read<ue3::Object*>(gCameraViewTarget.Address(player::Camera(controller))).value_or(nullptr)),
         gHiddenField.ReadBool(gAim.reticle).value_or(false), gOwnerNoSee.ReadBool(gAim.reticleComponent).value_or(false),
         gAim.parked, gAim.showInEyes);
 }
@@ -5795,7 +5804,14 @@ void Shutdown(bool exiting) {
     gAnchor = {};
     gState = State{};
     gSettings = Settings{};
-    gLoadedMesh = nullptr;
+    gLoadedMesh = {};
+    gFiringMode = {};
+    gAngVelVehicle = {};
+#if defined(MEVR_DEV_TOOLS)
+    gFoundPawns.clear();
+#endif
+    gPanelLamps = {};
+    gSwitchLamp = {};
     gLastError = "none";
     gLoggedMoveFailure = gLoggedFirstPlace = gLoggedFlatFallback = false;
     for (ue3::ClassRef* const c : {&gActorClass, &gPawnClassRef, &gInterpActor, &gKActor, &gKActorSpawnable, &gStaticMeshActor, &gDynamicSmActor, &gStaticMesh, &gStaticMeshComponent,

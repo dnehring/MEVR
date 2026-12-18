@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core/ik/Posture.hpp"
+#include "core/ik/Ik.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -79,7 +80,7 @@ double LeanDepthLimit(double standingEye, std::optional<double> crouchedFraction
         std::isfinite(standingEye) && standingEye > 0.0) {
         limit = std::min(limit, (1.0 - *crouchedFraction) * standingEye - kCrouchedReachMeters);
     }
-    return std::max(limit, 0.0);
+    return SafeMax(limit, 0.0);
 }
 
 CrouchEvent CrouchDetector::Update(std::optional<double> fraction, double deltaSeconds, CrouchParams const& params) {
@@ -92,7 +93,7 @@ CrouchEvent CrouchDetector::Update(std::optional<double> fraction, double deltaS
         dwell_ = 0.0;
         return CrouchEvent::None;
     }
-    dwell_ += std::max(deltaSeconds, 0.0);
+    dwell_ += SafeMax(deltaSeconds, 0.0);
     if (dwell_ < params.dwellSeconds) {
         return CrouchEvent::None;
     }

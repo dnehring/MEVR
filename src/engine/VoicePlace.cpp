@@ -4,6 +4,7 @@
 #include "core/Hook.hpp"
 #include "core/Log.hpp"
 #include "engine/Addresses.hpp"
+#include "engine/NativeHook.hpp"
 #include "ue3/Runtime.hpp"
 
 #include <Windows.h>
@@ -53,9 +54,7 @@ using tSetVector = void(void* isact, void* handle, float const* xyz);
 using tEntityVolume = void(void* isact, void* handle, float volume, std::uint64_t zero);
 using tStreamVolume = void(void* isact, void* handle, float volume);
 
-tUpdate* gOrig = nullptr;  // written before the hook goes live (core/Hook)
-bool gInstalled = false;
-std::atomic<int> gInFlight{0};
+NativeHook<tUpdate> gHook;
 
 // Each publisher's list (replaced whole by its Set) and who of it was heard since its last TakeHeard. Written and read on
 // the game thread; the lock because the hook reads the lists.
@@ -115,12 +114,6 @@ void ResolveFields() {
     gOwnerOffset = owner && owner->kind == ue3::Kind::Object ? owner->offset : -1;
     gCueOffset = cue && cue->kind == ue3::Kind::Object ? cue->offset : -1;
     gSpatialOffset = spatial && spatial->kind == ue3::Kind::Int ? spatial->offset : -1;
-}
-
-bool IsFunctionStart(void* address) {
-    DWORD64 imageBase = 0;
-    auto const* const entry = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(address), &imageBase, nullptr);
-    return entry != nullptr && imageBase + entry->BeginAddress == reinterpret_cast<DWORD64>(address);
 }
 
 bool IsCode(void const* address) {
@@ -335,23 +328,22 @@ void Place(void* source) {
     }
 }
 
-void UpdateGuarded(void* source) {
-    __try {
-        gOrig(source);
-    } __finally {
-        gInFlight.fetch_sub(1, std::memory_order_release);
-    }
-}
-
-void UpdateHook(void* source) {
-    gInFlight.fetch_add(1, std::memory_order_acquire);
-    UpdateGuarded(source);  // the count is given back there, whatever unwinds through the engine's call
+void UpdateBody(void* source) {
+    gHook.Orig()(source);
     gUpdates.fetch_add(1, std::memory_order_relaxed);
     gAllUpdates.fetch_add(1, std::memory_order_relaxed);
     if (source != nullptr && (gTotal.load(std::memory_order_relaxed) > 0 || gCensusUntilMs.load(std::memory_order_relaxed) != 0)) {
-        gInFlight.fetch_add(1, std::memory_order_acquire);
         Place(source);
-        gInFlight.fetch_sub(1, std::memory_order_release);
+    }
+}
+
+// Keep UpdateHook free of C++ destructors so __finally holds inFlight across BOTH gOrig and Place().
+void UpdateHook(void* source) {
+    gHook.Enter();
+    __try {
+        UpdateBody(source);
+    } __finally {
+        gHook.Leave();
     }
 }
 
@@ -368,27 +360,21 @@ char const* Name(Publisher publisher) {
 }
 
 bool Install(hook::Context& init) {
-    if (gInstalled) {
+    if (gHook.Installed()) {
         return true;
     }
     if (kUpdateRva == 0) {
         return false;  // another game: no address
-    }
-    void* const target = init.Resolve(kUpdateRva);
-    if (target == nullptr || !IsFunctionStart(target)) {
-        log::Error("voice place: the sound source's Update at {} is not a function start; not hooking", target);
-        return false;
     }
     ResolveFields();
     if (gOwnerOffset < 0) {
         log::Warn("voice place: ActorComponent.Owner not found through our reflection layer: voices stay as the game mixes them");
         return false;
     }
-    if (!hook::Install(init, kHookName, reinterpret_cast<tUpdate*>(target), &UpdateHook, gOrig)) {
-        log::Error("voice place: the sound source Update hook failed");
+    void* target = nullptr;
+    if (!gHook.Install(init, kHookName, kUpdateRva, &UpdateHook, &target)) {
         return false;
     }
-    gInstalled = true;
     log::Info("hooked {} at {} (ActorComponent.Owner at +0x{:X}; the census reads AudioComponent.SoundCue {} and "
               "CurrentUseSpatialization {})", kHookName, target, gOwnerOffset,
         gCueOffset >= 0 ? std::format("at +0x{:X}", gCueOffset) : std::string("(not found)"),
@@ -401,26 +387,18 @@ bool Uninstall(hook::Context& init, bool waitForCalls) {
         Set(static_cast<Publisher>(p), nullptr, 0);
     }
     gCensusUntilMs.store(0, std::memory_order_relaxed);
-    if (!gInstalled) {
+    if (!gHook.Installed()) {
         return true;
     }
-    if (!hook::Uninstall(init, kHookName)) {
-        return false;  // still live, and still calling gOrig
+    bool const drained = gHook.Uninstall(init, kHookName, waitForCalls);
+    if (!gHook.Installed()) {
+        log::Info("unhooked {}", kHookName);
     }
-    gInstalled = false;
-    for (int i = 0; waitForCalls && i < 200 && gInFlight.load() > 0; ++i) {
-        Sleep(1);
-    }
-    bool const drained = gInFlight.load() == 0;
-    if (!drained && waitForCalls) {
-        log::Error("voice place: {} Update call(s) still in the hook 200 ms after unhooking", gInFlight.load());
-    }
-    log::Info("unhooked {}", kHookName);
     return drained;
 }
 
 bool Installed() {
-    return gInstalled;
+    return gHook.Installed();
 }
 
 void Set(Voice const* voices, int count) {

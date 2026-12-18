@@ -9,6 +9,7 @@
 #include "core/ik/Rigid.hpp"
 #include "engine/Skeleton.hpp"
 #include "engine/XrToUnreal.hpp"
+#include "game/CdoSpawn.hpp"
 #include "game/Player.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Runtime.hpp"
@@ -312,22 +313,12 @@ ue3::Object* SpawnCarrier(ue3::Object* controller, ue3::Vector const& at) {
     if (defaults == nullptr || gSpawn.Get() == nullptr) {
         return nullptr;
     }
-    bool const wasStatic = gStatic.ReadBool(defaults).value_or(false);
-    bool const wasNoDelete = gNoDelete.ReadBool(defaults).value_or(false);
-    if (wasStatic || wasNoDelete) {
-        gStatic.WriteBool(defaults, false);
-        gNoDelete.WriteBool(defaults, false);
-    }
     ue3::Params p(ue3::runtime::Get(), gSpawn.Get());
     p.Set("SpawnClass", cls);
     p.Set("SpawnOwner", controller);
     p.Set("SpawnLocation", at);
     p.SetBool("bNoCollisionFail", true);
-    ue3::runtime::Call(controller, gSpawn.Get(), p);
-    if (wasStatic || wasNoDelete) {
-        gStatic.WriteBool(defaults, wasStatic);
-        gNoDelete.WriteBool(defaults, wasNoDelete);
-    }
+    cdo_spawn::CallSpawnClearingCdoFlags(controller, gSpawn.Get(), p, defaults, gStatic, gNoDelete, "CollarCap.default CDO");
     ue3::Object* const actor = p.Return<ue3::Object*>().value_or(nullptr);
     return ue3::IsA(actor, gKActorSpawnable) ? actor : nullptr;
 }
@@ -607,9 +598,10 @@ std::string Command(std::string const& args) {
             ue3::runtime::FullName(owner), owner ? (gActorHidden.ReadBool(owner).value_or(false) ? 1 : 0) : -1,
             gHiddenGame.ReadBool(c).value_or(false) ? 1 : 0, gOwnerNoSee.ReadBool(c).value_or(false) ? 1 : 0, b ? b->radius : -1.0f, neck);
     }
+    ue3::Object* const liveStaticMesh = g.staticMesh.Live();
     return std::format("collar cap: {}; {} ({}); {}; mesh {}, material {}, bone {}, radius {:.3f} m, thick {:.3f} m, up {:.3f} m, "
         "forward {:.3f} m; made {}, shown {}, hidden {}",
-        drawn, On() ? "on" : "off", g.shown ? "shown" : "hidden", g.why, g.staticMesh ? ue3::runtime::FullName(g.staticMesh.Raw()) : g.settings.mesh,
+        drawn, On() ? "on" : "off", g.shown ? "shown" : "hidden", g.why, liveStaticMesh != nullptr ? ue3::runtime::FullName(liveStaticMesh) : g.settings.mesh,
         g.settings.material, g.settings.bone, g.settings.radiusM, g.settings.thickM, g.settings.upM, g.settings.forwardM,
         g.made, g.shows, g.hides);
 }

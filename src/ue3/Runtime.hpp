@@ -76,9 +76,9 @@ Object* LocalPlayerController();
 // A live GObjects entry, not pending kill (see engine::IsAlive for when that check means anything).
 bool IsAlive(Object const* object);
 // The world the game is in now (the mod's tick passes engine::World()): another one than last time drops the reflection's
-// classes-by-name index, which a load can leave holding a level's freed classes while GObjects' count stays put
-// (Reflection::ForgetClassIndex; gotchas/stale-class-index). Game thread.
-void NoteWorld(void const* world);
+// classes-by-name index and bumps the handle epoch so cached *Ref handles re-resolve cleanly (Reflection::ForgetClassIndex;
+// gotchas/stale-class-index). Returns true when the world changed. Game thread.
+bool NoteWorld(void const* world);
 
 // "Class Engine.Actor" or "None" (null, or the layer is off), as the log lines print objects.
 std::string FullName(Object const* object);
@@ -108,11 +108,23 @@ public:
     Object* Live() const;
     // The pointer as kept (to compare or log; never to read or write through).
     Object* Raw() const { return object_; }
+    Class const* ClassPtr() const { return identity_.cls; }
     explicit operator bool() const { return object_ != nullptr; }
 
 private:
     Object* object_ = nullptr;
     Reflection::Identity identity_;
+};
+
+// A single-tick validated handle to a live UObject + its UClass. Passing ObjectView to FieldRef
+// verifies class membership against the already-validated cls without repeating SEH per field read.
+struct ObjectView {
+    Object* object = nullptr;
+    Class const* cls = nullptr;
+
+    explicit operator bool() const noexcept { return object != nullptr && cls != nullptr; }
+    static ObjectView From(Object* object);
+    static ObjectView From(Kept const& kept);
 };
 
 } // namespace mevr::ue3

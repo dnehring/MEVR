@@ -4,6 +4,7 @@
 #include "core/Hook.hpp"
 #include "core/Log.hpp"
 #include "engine/Addresses.hpp"
+#include "engine/NativeHook.hpp"
 
 #include <Windows.h>
 
@@ -28,17 +29,9 @@ constexpr std::uint32_t kApplyRva = 0;  // ME2 has no such path, ME3 another one
 #endif
 
 using tApply = void(void* profile, void* options);
-tApply* gOrig = nullptr;
-bool gInstalled = false;
-std::atomic<int> gInFlight{0};
+NativeHook<tApply> gHook;
 std::atomic<unsigned> gCalls{0};
 std::atomic<unsigned> gCleared{0};
-
-bool IsFunctionStart(void* address) {
-    DWORD64 imageBase = 0;
-    auto const* const entry = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(address), &imageBase, nullptr);
-    return entry != nullptr && imageBase + entry->BeginAddress == reinterpret_cast<DWORD64>(address);
-}
 
 // The copy is read the same way the original options would be; the player's own stay as they are. The copy needs no
 // write journal entry: it is our stack, not engine memory.
@@ -52,60 +45,50 @@ bool Prepare(void const* options, unsigned char (&copy)[kOptionsBytes]) {
 }
 
 void ApplyHook(void* profile, void* options) {
-    gInFlight.fetch_add(1, std::memory_order_acquire);
+    gHook.Enter();
     gCalls.fetch_add(1, std::memory_order_relaxed);
     __try {
         if (options == nullptr) {
-            gOrig(profile, options);
+            gHook.Orig()(profile, options);
         } else {
             unsigned char copy[kOptionsBytes];
             if (!Prepare(options, copy)) {
-                gOrig(profile, options);  // unreadable: fall back to original without touching it outside SEH
+                gHook.Orig()(profile, options);  // unreadable: fall back to original without touching it outside SEH
             } else {
                 std::uint32_t flags = 0;
                 std::memcpy(&flags, copy + kFlagsOffset, sizeof flags);
                 if ((flags & kShadowBit) != 0) gCleared.fetch_add(1, std::memory_order_relaxed);
                 flags &= ~kShadowBit;
                 std::memcpy(copy + kFlagsOffset, &flags, sizeof flags);
-                gOrig(profile, copy);
+                gHook.Orig()(profile, copy);
             }
         }
     } __finally {
-        gInFlight.fetch_sub(1, std::memory_order_release);
+        gHook.Leave();
     }
 }
 
 }  // namespace
 
 bool Install(hook::Context& init) {
-    if (gInstalled) return true;
-    if (kApplyRva == 0) return false;
-    void* const target = init.Resolve(kApplyRva);
-    if (target == nullptr || !IsFunctionStart(target)) {
-        log::Error("shadow options: ApplyGraphicsOptions at {} is not a function start; shadows stay switched off after each return only",
-            target);
-        return false;
-    }
-    if (!hook::Install(init, kHookName, reinterpret_cast<tApply*>(target), &ApplyHook, gOrig)) {
-        log::Error("shadow options: the ApplyGraphicsOptions hook failed");
-        return false;
-    }
-    gInstalled = true;
+    if (gHook.Installed()) return true;
+    void* target = nullptr;
+    if (!gHook.Install(init, kHookName, kApplyRva, &ApplyHook, &target)) return false;
     log::Info("shadow options: hooked {} at {}: every re-apply of the graphics options keeps shadows off (the saved profile untouched)",
         kHookName, target);
     return true;
 }
 
 bool Uninstall(hook::Context& init, bool waitForCalls) {
-    if (!gInstalled) return true;
-    if (!hook::Uninstall(init, kHookName)) return false;
-    gInstalled = false;
-    for (int i = 0; waitForCalls && i < 200 && gInFlight.load() > 0; ++i) Sleep(1);
-    log::Info("shadow options: unhooked {} ({} re-applies, {} with the player's shadows on)", kHookName, gCalls.load(), gCleared.load());
-    return gInFlight.load() == 0;
+    if (!gHook.Installed()) return true;
+    bool const drained = gHook.Uninstall(init, kHookName, waitForCalls);
+    if (!gHook.Installed()) {
+        log::Info("shadow options: unhooked {} ({} re-applies, {} with the player's shadows on)", kHookName, gCalls.load(), gCleared.load());
+    }
+    return drained;
 }
 
-bool Installed() { return gInstalled; }
+bool Installed() { return gHook.Installed(); }
 unsigned Cleared() { return gCleared.load(std::memory_order_relaxed); }
 unsigned Calls() { return gCalls.load(std::memory_order_relaxed); }
 

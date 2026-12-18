@@ -10,6 +10,7 @@
 #include "core/vr/TestRequest.hpp"
 #include "engine/Addresses.hpp"
 #include "engine/BonePose.hpp"
+#include "engine/NativeHook.hpp"
 #include "engine/ProcessEvent.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/BodyCalibration.hpp"
@@ -90,9 +91,7 @@ ue3::FunctionRef gTrace{"Engine.Actor.Trace"};
 
 constexpr char kFireHook[] = "ABioWeaponRanged::TickFire";
 using TickFire = void(ue3::Object*, float);
-TickFire* gTickFireOrig = nullptr;
-bool gFireHooked = false;
-std::atomic<unsigned> gFireInFlight{0};
+engine::NativeHook<TickFire> gFireHook;
 struct FireContext {
     ue3::Object* weapon;
     bool hasStart = false;
@@ -100,12 +99,16 @@ struct FireContext {
 thread_local FireContext* gFire = nullptr;
 
 void TickFireHook(ue3::Object* weapon, float dt) {
-    ++gFireInFlight;
+    gFireHook.Enter();
     FireContext context{weapon};
-    FireContext* const previous = std::exchange(gFire, &context);
-    gTickFireOrig(weapon, dt);
-    gFire = previous;
-    --gFireInFlight;
+    FireContext* const previous = gFire;
+    gFire = &context;
+    __try {
+        gFireHook.Orig()(weapon, dt);
+    } __finally {
+        gFire = previous;
+        gFireHook.Leave();
+    }
 }
 #endif
 
@@ -164,7 +167,7 @@ struct Start {
 // One BioSkelControl_TurretConstrained of the vehicle's AnimTree: what SetDesiredTurretAimPoint wrote into it for our
 // point, and whether the next look found it unchanged.
 struct TurretControl {
-    ue3::Object* control = nullptr;
+    ue3::Kept control;
     std::string name;
     bool yaw = false;
     bool pitch = false;
@@ -179,8 +182,8 @@ Why gWhy = Why::NotInMako;
 Why gLoggedWhy = Why::NotInMako;
 bool gWhyLogged = false;
 double gWhyLoggedAt = -1e9;
-ue3::Object* gVehicle = nullptr;
-ue3::Object* gVehicleBehavior = nullptr;
+ue3::Kept gVehicle;
+ue3::Kept gVehicleBehavior;
 std::string gVehicleName;
 Aim gAim;
 Start gStart;
@@ -400,18 +403,21 @@ void FindTurretControls(ue3::Object* vehicle) {
     std::array<TurretControl, kMaxTurrets> found{};
     ue3::Object* const mesh = player::Mesh(vehicle);
     ue3::Object* const tree = mesh != nullptr ? gAnimations.Read<ue3::Object*>(mesh).value_or(nullptr) : nullptr;
-    if (tree != nullptr && ue3::IsA(tree, gAnimTree)) {
+    if (tree != nullptr && ue3::runtime::IsAlive(tree) && ue3::IsA(tree, gAnimTree)) {
         if (auto const lists = gSkelControlLists.ElementsOf(tree)) {
             for (std::int32_t i = 0; i < lists->count && count < kMaxTurrets; ++i) {
                 int depth = 0;
                 for (ue3::Object* control = gControlHead.Read<ue3::Object*>(lists->At(i)).value_or(nullptr);
                      control != nullptr && depth < kMaxControlsPerList && count < kMaxTurrets;
                      control = gNextControl.Read<ue3::Object*>(control).value_or(nullptr), ++depth) {
+                    if (!ue3::runtime::IsAlive(control)) {
+                        continue;  // skip RF_PendingKill controls; FieldRef::Read guards NextControl
+                    }
                     if (!ue3::IsA(control, gTurretControl)) {
                         continue;
                     }
                     TurretControl& t = found[static_cast<std::size_t>(count++)];
-                    t.control = control;
+                    t.control = ue3::Kept(control);
                     t.name = ue3::runtime::NameText(gControlName.Read<ue3::Name>(control).value_or(ue3::Name{}));
                     t.yaw = gConstrainYaw.ReadBool(control).value_or(false);
                     t.pitch = gConstrainPitch.ReadBool(control).value_or(false);
@@ -424,7 +430,7 @@ void FindTurretControls(ue3::Object* vehicle) {
     for (int i = 0; i < count; ++i) {
         for (int k = 0; k < gControlCount; ++k) {
             TurretControl const& old = gControls[static_cast<std::size_t>(k)];
-            if (old.control == found[static_cast<std::size_t>(i)].control && old.oursValid) {
+            if (old.control.Live() == found[static_cast<std::size_t>(i)].control.Raw() && old.oursValid) {
                 found[static_cast<std::size_t>(i)].oursValid = true;
                 found[static_cast<std::size_t>(i)].ours = old.ours;
                 found[static_cast<std::size_t>(i)].oursSeam = old.oursSeam;
@@ -467,8 +473,9 @@ void CheckTurretHeld() {
 // controls is remembered (the held check, and the pose seam re-asserts it before the vehicle's pose).
 void AimTurrets(ue3::Object* behavior, Seam seam) {
     // Never while the vehicle is being left or empty (see gTurretVehicleController).
-    if (gVehicle == nullptr || !ue3::runtime::IsAlive(gVehicle) || gTurretVehicleController.Read<ue3::Object*>(gVehicle).value_or(nullptr) == nullptr ||
-        gTurretVehicleDriver.Read<ue3::Object*>(gVehicle).value_or(nullptr) == nullptr) {
+    ue3::Object* const vehicle = gVehicle.Live();
+    if (vehicle == nullptr || gTurretVehicleController.Read<ue3::Object*>(vehicle).value_or(nullptr) == nullptr ||
+        gTurretVehicleDriver.Read<ue3::Object*>(vehicle).value_or(nullptr) == nullptr) {
         gTurretCallsSkippedNoDriver.fetch_add(1, std::memory_order_relaxed);
         return;
     }
@@ -503,16 +510,20 @@ void AimTurrets(ue3::Object* behavior, Seam seam) {
     }
     // What the native wrote into the controls: ours to hold.
     engine::bone_pose::Turret publish;
-    ue3::Object* const mesh = player::Mesh(gVehicle);
+    ue3::Object* const mesh = player::Mesh(vehicle);
     for (int i = 0; i < gControlCount; ++i) {
         TurretControl& t = gControls[static_cast<std::size_t>(i)];
-        if (auto const desired = gDesiredBoneRotation.Read<ue3::Rotator>(t.control)) {
+        ue3::Object* const ctrl = t.control.Live();
+        if (ctrl == nullptr) {
+            continue;
+        }
+        if (auto const desired = gDesiredBoneRotation.Read<ue3::Rotator>(ctrl)) {
             t.ours = *desired;
             t.seen = *desired;
             t.oursValid = true;
             t.oursSeam = seam;
             if (publish.count < static_cast<int>(publish.controls.size())) {
-                publish.controls[static_cast<std::size_t>(publish.count++)] = {t.control, desired->pitch, desired->yaw, desired->roll};
+                publish.controls[static_cast<std::size_t>(publish.count++)] = {ctrl, desired->pitch, desired->yaw, desired->roll};
             }
         }
     }
@@ -540,8 +551,8 @@ void ForgetVehicle() {
         engine::bone_pose::ClearTurret();
         gTurretPublished = false;
     }
-    gVehicle = nullptr;
-    gVehicleBehavior = nullptr;
+    gVehicle = ue3::Kept();
+    gVehicleBehavior = ue3::Kept();
     gVehicleName.clear();
     gTurretCount = 0;
     gControlCount = 0;
@@ -556,19 +567,21 @@ void ForgetVehicle() {
 
 // Inside the world tick, after the vehicle's own Tick: the same aim, so it lands after whatever the vehicle's tick did.
 void OnVehicleTick(ue3::Object* context, ue3::Function* /*function*/, void* /*parms*/, void* /*result*/) {
-    if (context == nullptr || context != gVehicle) {
+    ue3::Object* const vehicle = gVehicle.Live();
+    if (context == nullptr || context != vehicle) {
         return;
     }
     gPawnTicks.fetch_add(1, std::memory_order_relaxed);
     gLastPawnTickMs = GetTickCount64();
+    ue3::Object* const behavior = gVehicleBehavior.Live();
     if (!gSettings.turret || (gSettings.turretSeam & 2) == 0 || !gAim.valid || GetTickCount64() - gAim.atMs > kAimFreshMs ||
-        gVehicleBehavior == nullptr || !ue3::runtime::IsAlive(gVehicleBehavior)) {
+        behavior == nullptr) {
         return;
     }
     // Did the mod tick's value survive the world tick up to here (the vehicle's own tick included)?
-    FindTurretControls(gVehicle);
+    FindTurretControls(vehicle);
     CheckTurretHeld();
-    AimTurrets(gVehicleBehavior, Seam::PawnTick);
+    AimTurrets(behavior, Seam::PawnTick);
 }
 
 // GetMuzzleLoc falls back to the instigator's location when the socket is unavailable.
@@ -590,7 +603,7 @@ std::optional<ue3::Vector> MuzzleSocket(ue3::Object* weapon, ue3::Object* vehicl
 // Native TickFire asks for the start with CurrentWeapon empty even while the cannon fires.
 // The scoped fire context identifies the gun independently of the pawn's selected Weapon.
 void OnVehicleStartTrace(ue3::Object* context, ue3::Function* /*function*/, void* parms, void* /*result*/) {
-    if (context == nullptr || context != gVehicle) {
+    if (context == nullptr || context != gVehicle.Live()) {
         return;
     }
     ue3::Vector* const at = gVehicleStartReturn.In<ue3::Vector>(parms);
@@ -646,10 +659,7 @@ bool TryStartup(hook::Context& init) {
     if (ue3::Function* const start = gVehicleStartTrace.Get()) {
         engine::process_event::AddPostHandler(start, &OnVehicleStartTrace);
         gStartTraceHandled = true;
-        auto* const fire = init.ResolveTyped<TickFire>(engine::addresses::kRangedTickFire);
-        if (fire != nullptr && hook::Install(init, kFireHook, fire, &TickFireHook, gTickFireOrig)) {
-            gFireHooked = true;
-        } else {
+        if (!gFireHook.Install(init, kFireHook, engine::addresses::kRangedTickFire, &TickFireHook)) {
             log::Warn("mako: fire tick unavailable; muzzle correction needs an explicit weapon in the start query");
         }
     } else {
@@ -665,11 +675,7 @@ bool TryStartup(hook::Context& init) {
 
 bool UninstallFireHook(hook::Context& init, bool waitForCalls) {
 #if defined(MEVR_GAME_LE1)
-    if (!gFireHooked) return true;
-    if (!hook::Uninstall(init, kFireHook)) return false;
-    gFireHooked = false;
-    for (int i = 0; waitForCalls && i < 200 && gFireInFlight.load() > 0; ++i) Sleep(1);
-    return !waitForCalls || gFireInFlight.load() == 0;
+    return gFireHook.Uninstall(init, kFireHook, waitForCalls);
 #else
     (void)init;
     (void)waitForCalls;
@@ -680,8 +686,9 @@ bool UninstallFireHook(hook::Context& init, bool waitForCalls) {
 #if defined(MEVR_GAME_LE1)
 // The turret model, from the mod's tick (after the world tick; the pose seam carries it into the next frame's pose).
 void AimTurretModel() {
-    if (gSettings.turret && (gSettings.turretSeam & 1) != 0 && gVehicleBehavior != nullptr && ue3::runtime::IsAlive(gVehicleBehavior)) {
-        AimTurrets(gVehicleBehavior, Seam::ModTick);
+    ue3::Object* const behavior = gVehicleBehavior.Live();
+    if (gSettings.turret && (gSettings.turretSeam & 1) != 0 && behavior != nullptr) {
+        AimTurrets(behavior, Seam::ModTick);
     } else if (gTurretPublished && (!gSettings.turret || (gSettings.turretSeam & 4) == 0)) {
         engine::bone_pose::ClearTurret();
         gTurretPublished = false;
@@ -742,7 +749,7 @@ void Tick(double deltaSeconds, Link const& link) {
     if (!inVehicle) {
         gGunnerAims = false;
         gHeadAims = false;
-        if (gVehicle != nullptr) {
+        if (gVehicle) {
             log::Info("mako: left {}", gVehicleName);
             ForgetVehicle();
             mako_gunner::Stop("left the Mako");
@@ -755,13 +762,14 @@ void Tick(double deltaSeconds, Link const& link) {
         LogWhy(Why::NotInMako, now);
         return;
     }
-    if (pawn != gVehicle) {
+    if (pawn != gVehicle.Live()) {
         ForgetVehicle();
-        gVehicle = pawn;
+        gVehicle = ue3::Kept(pawn);
         gVehicleName = ue3::runtime::FullName(pawn);
-        gVehicleBehavior = Behavior(pawn);
-        if (gVehicleBehavior != nullptr) {
-            FindTurretIndices(gVehicleBehavior);
+        ue3::Object* const behavior = Behavior(pawn);
+        gVehicleBehavior = behavior != nullptr ? ue3::Kept(behavior) : ue3::Kept();
+        if (behavior != nullptr) {
+            FindTurretIndices(behavior);
         } else if (!gLoggedNoBehavior) {
             gLoggedNoBehavior = true;
             log::Warn("mako: the vehicle has no BioVehicleBehaviorBase (m_oBehavior): the turret model keeps the game's aim");
@@ -769,7 +777,7 @@ void Tick(double deltaSeconds, Link const& link) {
         FindTurretControls(pawn);
         log::Info("mako: driving {} (behavior {}, {} turret{} from the weapons' info, {} turret control{} in the AnimTree, the vehicle's "
                   "Tick {}, its shot start {})",
-            gVehicleName, gVehicleBehavior != nullptr ? "found" : "missing", gTurretCount, gTurretCount == 1 ? "" : "s", gControlCount,
+            gVehicleName, behavior != nullptr ? "found" : "missing", gTurretCount, gTurretCount == 1 ? "" : "s", gControlCount,
             gControlCount == 1 ? "" : "s", gVehicleTickHandled ? "hooked" : "not hooked", gStartTraceHandled ? "hooked" : "not hooked");
     }
 
@@ -793,8 +801,9 @@ void Tick(double deltaSeconds, Link const& link) {
     // The turret controls as the world tick left them, against what we last wrote.
     FindTurretControls(pawn);
     CheckTurretHeld();
-    if (gVehicleBehavior != nullptr && gTurretCount <= 1) {
-        FindTurretIndices(gVehicleBehavior);  // the weapons arrive a moment after the vehicle
+    ue3::Object* const liveBehavior = gVehicleBehavior.Live();
+    if (liveBehavior != nullptr && gTurretCount <= 1) {
+        FindTurretIndices(liveBehavior);  // the weapons arrive a moment after the vehicle
     }
     if (gVehicleTickHandled && !gLoggedPawnTickMissing && gLastPawnTickMs == 0 && gCounts.motionTicks > 300) {
         gLoggedPawnTickMissing = true;
@@ -815,7 +824,7 @@ void Tick(double deltaSeconds, Link const& link) {
     // aiming hand takes the gun.
     mako_gunner::Inputs gunnerIn;
     gunnerIn.vehicle = pawn;
-    gunnerIn.behavior = gVehicleBehavior;
+    gunnerIn.behavior = liveBehavior;
     gunnerIn.controller = controller;
     // Riding in the cockpit the hands drive, so the head aims (the owner, 2026-11-18), unless the auto-turret switch on the stick's
     // base gives the turret to the gunner; then nothing of the player's takes it back but the switch.
@@ -968,11 +977,12 @@ std::optional<engine::UnrealVector> LastShotStart(std::uint64_t maxAgeMs) {
 }
 
 std::optional<TurretAim> CurrentTurretAim() {
-    if (!gAim.valid || GetTickCount64() - gAim.atMs > kAimFreshMs || gVehicle == nullptr || !ue3::runtime::IsAlive(gVehicle)) {
+    ue3::Object* const vehicle = gVehicle.Live();
+    if (!gAim.valid || GetTickCount64() - gAim.atMs > kAimFreshMs || vehicle == nullptr) {
         return std::nullopt;
     }
-    auto const at = player::Location(gVehicle);
-    auto const turn = player::Rotation(gVehicle);
+    auto const at = player::Location(vehicle);
+    auto const turn = player::Rotation(vehicle);
     if (!at || !turn) {
         return std::nullopt;
     }
@@ -995,7 +1005,7 @@ std::optional<TurretAim> CurrentTurretAim() {
 bool ShotRotation(ue3::Rotator const& game, ue3::Rotator& out) {
 #if defined(MEVR_GAME_LE1)
     ULONGLONG const now = GetTickCount64();
-    if (!gAim.valid || now - gAim.atMs > kAimFreshMs || gVehicle == nullptr) {
+    if (!gAim.valid || now - gAim.atMs > kAimFreshMs || gVehicle.Live() == nullptr) {
         return false;
     }
     bool const fromStart = gStart.valid && now - gStart.atMs <= kStartFreshMs && (gFire == nullptr || gFire->hasStart);

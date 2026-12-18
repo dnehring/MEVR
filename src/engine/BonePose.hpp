@@ -15,6 +15,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -288,8 +289,28 @@ StepStats GetStepStats();
 // (ik::base_pose::Apply, the feet put back on the animated floor), and the torso, the legs, the arms and the fingers are solved
 // from there. Never Camera, God or what hangs off them (the groups say None). `capture`: this call's animated pose (each bone in
 // its parent's frame, before the base) goes to LatestBaseCapture() for the mod's learning.
+// Immutable per-skeleton topology shared between publisher (game/ArmIk) and writer (engine/BonePose),
+// built once per skeleton asset to avoid per-tick vector copies and give O(1) kept-bone lookups.
+struct SkeletonTopology {
+    int boneCount = 0;
+    std::vector<int> parents;
+    std::vector<int> keep;
+    std::vector<std::uint64_t> keepKeys;
+    std::vector<std::uint8_t> keepMask;  // size == boneCount; 1 if bone is in `keep`
+    ik::TorsoChain torsoChain;
+    std::vector<std::uint64_t> torsoKeys;
+};
+
+// Immutable base-pose payload shared between game/BodyBase and engine/BonePose,
+// eliminating per-tick ~8 KB copies of group classifications and relative transforms.
+struct BasePosePayload {
+    std::vector<ik::base_pose::Group> groups;
+    ik::base_pose::Base base;
+};
+
 struct BasePose {
     bool enabled = false;
+    std::shared_ptr<BasePosePayload const> payload;  // preferred shared payload; fallback fields below used by tests
     std::vector<ik::base_pose::Group> groups;  // per bone (ik::base_pose::Classify)
     ik::base_pose::Base base;
     ik::base_pose::Weights weights;
@@ -299,6 +320,7 @@ struct BasePose {
 struct Request {
     ue3::Object const* mesh = nullptr;  // the SkeletalMeshComponent: compared by address only, never dereferenced
     int boneCount = 0;
+    std::shared_ptr<SkeletonTopology const> topology;  // preferred shared topology; fallback vectors below used by tests
     std::vector<int> parents;
     ik::BodyFrame body;  // component space
     std::array<Arm, 2> arms;  // 0 left, 1 right
@@ -593,7 +615,19 @@ struct BaseCapture {
 // Game thread (copied).
 BaseCapture LatestBaseCapture();
 
-// LE1 only: false (logged) for other games or if the address isn't a function start.
+// Post-pose mesh callback registry: lets gameplay modules run a pose pass on a specific
+// SkeletalMeshComponent inside UpdateSkelPose (right after scene_pose, before hair_pose)
+// without engine/BonePose including any game/ headers.
+using PostPoseFn = void (*)(ue3::Object* mesh);
+inline constexpr int kMaxPostPoseSlots = 12;
+// Registers a callback (and optional initial mesh). Returns a slot handle (0..kMaxPostPoseSlots-1) or -1 if full.
+int RegisterPostPose(PostPoseFn fn, ue3::Object const* mesh = nullptr);
+// Updates the target mesh for a registered slot (nullptr pauses it). Cheap fast-path when unchanged.
+void SetPostPoseMesh(int slot, ue3::Object const* mesh);
+// Releases a registered slot.
+void UnregisterPostPose(int slot);
+
+// LE1/LE2/LE3: false (logged) if unsupported or the address isn't a function start.
 bool Install(hook::Context& init);
 // Removes the hook and waits (up to 200 ms, if `waitForCalls`) for calls still inside it. False
 // if the hook couldn't be removed or a call is still inside: this DLL must stay loaded.

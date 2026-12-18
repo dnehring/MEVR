@@ -165,7 +165,7 @@ Vec3 Anchor::Update(Vec3 neutralEye, double deltaSeconds) {
         y_ = neutralEye.y;
         initialized_ = true;
     } else if (heightSeconds_ > 0.0) {
-        double const k = 1.0 - std::exp(-std::max(deltaSeconds, 0.0) / heightSeconds_);
+        double const k = 1.0 - std::exp(-SafeMax(deltaSeconds, 0.0) / heightSeconds_);
         y_ += (neutralEye.y - y_) * k;
     } else {
         y_ = neutralEye.y;
@@ -252,7 +252,7 @@ void Machine::UpdateHolding(Input const& input, Step& step) {
         }
     } else if (earlyAge_ >= 0.0) {
         // The grab buffer: a squeeze begun just before the hand reached a slot, still held, is taken there on arrival (Early).
-        earlyAge_ += std::max(input.deltaSeconds, 0.0);
+        earlyAge_ += SafeMax(input.deltaSeconds, 0.0);
         bool const reaching = reachEmpty_ && input.held == Weapon::None;
         if (!input.gripDown || phase_ != Phase::Grab || (earlyAge_ > buffer && !reaching)) {
             earlyAge_ = -1.0;
@@ -289,7 +289,7 @@ void Machine::UpdateHolding(Input const& input, Step& step) {
                 // (where it was let go says what was meant). A new squeeze before then keeps it.
                 phase_ = Phase::Returning;
                 returning_ = gun;
-                returnLeft_ = ownSlot || emptySlot ? 0.0 : std::max(input.releaseGrace, 0.0);
+                returnLeft_ = ownSlot || emptySlot ? 0.0 : SafeMax(input.releaseGrace, 0.0);
                 returnWaited_ = 0.0;
                 returnAwaitsDraw_ = input.held == Weapon::None;
                 act(Action::ReturnArmed, inSlot_, gun);
@@ -305,7 +305,7 @@ void Machine::UpdateHolding(Input const& input, Step& step) {
             act(Action::ReturnCancelled, -1, returning_);  // the gun changed
             phase_ = Phase::Idle;
         } else if (input.held == Weapon::None) {
-            returnWaited_ += std::max(input.deltaSeconds, 0.0);
+            returnWaited_ += SafeMax(input.deltaSeconds, 0.0);
             if (!returnAwaitsDraw_ || returnWaited_ > kReturnWaitForDrawSeconds) {
                 act(Action::ReturnCancelled, -1, returning_);  // put away already, or never came out
                 phase_ = Phase::Idle;
@@ -318,7 +318,7 @@ void Machine::UpdateHolding(Input const& input, Step& step) {
             step.returnWaitsForSwitch = true;  // TryHolster would be ignored mid-switch: wait for its end
         } else {
             returnAwaitsDraw_ = false;
-            returnLeft_ -= std::max(input.deltaSeconds, 0.0);
+            returnLeft_ -= SafeMax(input.deltaSeconds, 0.0);
             if (returnLeft_ <= 0.0) {
                 act(Action::Return, -1, returning_);
                 phase_ = Phase::Idle;
@@ -455,7 +455,7 @@ Step Machine::Update(Input const& given) {
 
 Slot BackGrabZone(Layout const& layout, bool left) {
     Slot const& shoulder = layout.slots[left ? 3 : 1];
-    return {left ? "backLeft" : "backRight", Weapon::None, shoulder.offset, std::max(shoulder.radius, 0.20) + 0.04};
+    return {left ? "backLeft" : "backRight", Weapon::None, shoulder.offset, SafeMax(shoulder.radius, 0.20) + 0.04};
 }
 
 void BackGrab::Reset() {
@@ -532,11 +532,11 @@ bool LostHand::Keeps(double seconds, double deltaSeconds) const {
     if (!have_ || !(seconds > 0.0)) {
         return false;
     }
-    return std::max(lostSeconds_, 0.0) + std::max(deltaSeconds, 0.0) <= seconds;
+    return SafeMax(lostSeconds_, 0.0) + SafeMax(deltaSeconds, 0.0) <= seconds;
 }
 
 Vec3 LostHand::Kept(Frame const& frame, double deltaSeconds) {
-    lostSeconds_ = std::max(lostSeconds_, 0.0) + std::max(deltaSeconds, 0.0);
+    lostSeconds_ = SafeMax(lostSeconds_, 0.0) + SafeMax(deltaSeconds, 0.0);
     return frame.anchor + YawRight(frame.yaw) * body_.x + Vec3{0.0, body_.y, 0.0} + YawForward(frame.yaw) * body_.z;
 }
 
@@ -562,7 +562,7 @@ float Scaled(double strength, double level) {
     if (!(strength > 0.0)) {
         return 0.0f;
     }
-    return static_cast<float>(std::clamp(strength * 2.0 * level, 0.0, 1.0));
+    return static_cast<float>(SafeClamp(strength * 2.0 * level, 0.0, 1.0, 0.0));
 }
 
 } // namespace
@@ -571,7 +571,7 @@ double Depth(double distance, double radius) {
     if (!(radius > 0.0) || !std::isfinite(distance) || distance < 0.0) {
         return 0.0;
     }
-    return std::clamp(1.0 - distance / radius, 0.0, 1.0);
+    return SafeClamp(1.0 - distance / radius, 0.0, 1.0, 0.0);
 }
 
 Buzz Contact(double depth, double strength, bool holding) {
@@ -632,7 +632,7 @@ void StandingHeight::Update(double eyeHeight, double deltaSeconds) {
     if (!(value_ > 0.0)) {
         value_ = eyeHeight;
     } else if (eyeHeight > value_) {
-        value_ += (eyeHeight - value_) * (1.0 - std::exp(-std::max(deltaSeconds, 0.0) / kRiseSeconds));
+        value_ += (eyeHeight - value_) * (1.0 - std::exp(-SafeMax(deltaSeconds, 0.0) / kRiseSeconds));
     }
 }
 

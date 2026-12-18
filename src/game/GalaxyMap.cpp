@@ -104,14 +104,14 @@ constexpr float kClusterUnits = 630.0f;
 constexpr float kNearConsoleUnits = 900.0f;  // the hologram shows on foot within this of the console (the CIC)
 
 struct Console {
-    ue3::Object* usable = nullptr;
-    ue3::Object* behavior = nullptr;
+    ue3::Kept usable;
+    ue3::Kept behavior;
     ue3::Kept notNormandyWorld;
     std::uint64_t lastSearchMs = 0;
-    std::vector<ue3::Object*> projector;  // the game's own hologram's actors (BIOA_NOR10_03_PLC's InterpActor_0 and Emitter_71)
-    ue3::Object* hologram = nullptr;       // of those, the mesh (the InterpActor): the disc the window lies on
+    std::vector<ue3::Kept> projector;      // the game's own hologram's actors (BIOA_NOR10_03_PLC's InterpActor_0 and Emitter_71)
+    ue3::Kept hologram;                    // of those, the mesh (the InterpActor): the disc the window lies on
     bool projectorHidden = false;
-    ue3::Object* openingDelay = nullptr;   // the sequence's opening wait (BioSeqAct_Delay_0)
+    ue3::Kept openingDelay;                // the sequence's opening wait (BioSeqAct_Delay_0)
     float openingOriginalS = 0.0f;
     bool openingShortened = false;
     vr::galaxy_map::ConsoleUse use;        // the console was used (OnArtPlaceableUsed: A pressed at it, or our pick)
@@ -189,14 +189,14 @@ RenderHold gRenderHold;
 
 // The galaxy map's live Flash handler, found again only when it goes (a scan of every object; not every tick).
 struct HandlerCache {
-    ue3::Object* handler = nullptr;
+    ue3::Kept handler;
     std::uint64_t scannedMs = 0;
 };
 HandlerCache gHandler;
 
 // A pick being carried out: the cross-hair is on the object; once the game selects it, the click.
 struct PendingPick {
-    ue3::Object* target = nullptr;
+    ue3::Kept target;
     std::string label;
     std::uint64_t startedMs = 0;
     int stage = 0;  // 0 waiting for the selection, 1 cursor moved (click next tick), 2 done
@@ -205,13 +205,13 @@ struct PendingPick {
 
 struct State {
     bool published = false;
-    ue3::Object* behavior = nullptr;
+    ue3::Kept behavior;
     bool loggedMissing = false;
     int lastState = -1;
     int lastCount = -1;
     // Per opening: the relay routes (by actor name) read from the tables.
     bool routesRead = false;
-    ue3::Object* routesBehavior = nullptr;  // the map camera the routes (and the cluster rows) were read for
+    ue3::Kept routesBehavior;               // the map camera the routes (and the cluster rows) were read for
     std::vector<std::pair<std::string, std::string>> routes;
     std::optional<PendingPick> pick;
     std::uint64_t ticks = 0;
@@ -230,18 +230,20 @@ bool Resolved() {
 
 // The newest live instance (an idle one from an earlier opening may linger, research/51 section 8).
 ue3::Object* FindBehavior() {
-    if (gS.behavior != nullptr && ue3::runtime::IsAlive(gS.behavior)) {
-        return gS.behavior;
+    if (ue3::Object* const live = gS.behavior.Live()) {
+        return live;
     }
-    gS.behavior = nullptr;
+    gS.behavior = {};
     ue3::Reflection& r = ue3::runtime::Get();
+    ue3::Object* found = nullptr;
     for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
-        if (o != nullptr && ue3::IsA(o, gCameraGalaxy) && r.IsAlive(o) && !r.NameText(o).starts_with("Default__")) {
-            gS.behavior = o;
+        if (o != nullptr && r.IsAlive(o) && ue3::IsA(o, gCameraGalaxy) && !r.NameText(o).starts_with("Default__")) {
+            found = o;
         }
     }
-    return gS.behavior;
+    gS.behavior = ue3::Kept(found);
+    return found;
 }
 
 ue3::Object* ObjectField(ue3::FieldRef& field, ue3::Object* o) {
@@ -472,7 +474,7 @@ void StartPick(std::uint32_t id, ue3::Object* behavior, ue3::Object* game) {
     } else {
         log::Info("galaxy hologram: pick '{}': already selected; activating it", label);
     }
-    gS.pick = PendingPick{target, label, GetTickCount64(), 0, 0};
+    gS.pick = PendingPick{ue3::Kept(target), label, GetTickCount64(), 0, 0};
 }
 
 void StepPick(ue3::Object* behavior, HWND window) {
@@ -481,14 +483,15 @@ void StepPick(ue3::Object* behavior, HWND window) {
     }
     PendingPick& p = *gS.pick;
     ++p.ticks;
-    if (!ue3::runtime::IsAlive(p.target) || GetTickCount64() - p.startedMs > 2000) {
+    ue3::Object* const target = p.target.Live();
+    if (target == nullptr || GetTickCount64() - p.startedMs > 2000) {
         log::Info("galaxy hologram: pick '{}' abandoned ({} after {} ticks)", p.label,
-                  ue3::runtime::IsAlive(p.target) ? "the game didn't select it" : "the object went", p.ticks);
+                  target != nullptr ? "the game didn't select it" : "the object went", p.ticks);
         gS.pick.reset();
         return;
     }
     if (p.stage == 0) {
-        if (ObjectField(gSelectedObject, behavior) == p.target) {
+        if (ObjectField(gSelectedObject, behavior) == target) {
             PostCursor(window, false);
             p.stage = 1;
         }
@@ -584,12 +587,11 @@ void SaveVisibility() {
 // The galaxy map's console: the GalaxyMap sequence's art-placeable event's originator (BIOA_NOR10_03_DSG's BioUseable_0) and its
 // behaviour, whose OnArtPlaceableUsed is what pressing A at it does. Looked for every 3 s until found (only on the Normandy).
 bool FindConsole() {
-    if (gConsole.usable != nullptr && ue3::runtime::IsAlive(gConsole.usable) && gConsole.behavior != nullptr &&
-        ue3::runtime::IsAlive(gConsole.behavior)) {
+    if (gConsole.usable.Live() != nullptr && gConsole.behavior.Live() != nullptr) {
         return true;
     }
-    gConsole.usable = nullptr;
-    gConsole.behavior = nullptr;
+    gConsole.usable = {};
+    gConsole.behavior = {};
     void const* const world = engine::World();
     auto* const worldObj = static_cast<ue3::Object*>(const_cast<void*>(world));
     if (worldObj == nullptr || gConsole.notNormandyWorld.Live() == worldObj) {
@@ -612,45 +614,50 @@ bool FindConsole() {
         }
     }
     gConsole.lastSearchMs = now;
+    ue3::Object* usable = nullptr;
     ue3::Object* sequence = nullptr;
-    for (std::int32_t i = 0, n = r.ObjectCount(); i < n && gConsole.usable == nullptr; ++i) {
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n && usable == nullptr; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
-        if (o != nullptr && ue3::IsA(o, gArtUsedEvent) && r.IsAlive(o) && r.NameText(r.OuterOf(o)) == "GalaxyMap") {
-            gConsole.usable = ObjectField(gOriginator, o);
+        if (o != nullptr && r.IsAlive(o) && ue3::IsA(o, gArtUsedEvent) && r.NameText(r.OuterOf(o)) == "GalaxyMap") {
+            usable = ObjectField(gOriginator, o);
             sequence = r.OuterOf(o);
         }
     }
+    gConsole.usable = ue3::Kept(usable);
     // The opening wait: the sequence's own (not a sub-sequence's) longest delay.
-    gConsole.openingDelay = nullptr;
+    ue3::Object* openingDelay = nullptr;
     gConsole.openingShortened = false;
     float longest = 0.0f;
     for (std::int32_t i = 0, n = r.ObjectCount(); sequence != nullptr && gBioDelayClass.Get() != nullptr && i < n; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
-        if (o != nullptr && ue3::IsA(o, gBioDelayClass) && r.IsAlive(o) && r.OuterOf(o) == sequence) {
+        if (o != nullptr && r.IsAlive(o) && ue3::IsA(o, gBioDelayClass) && r.OuterOf(o) == sequence) {
             if (auto const d = gDelayDuration.Read<float>(o); d && *d > longest) {
                 longest = *d;
-                gConsole.openingDelay = o;
+                openingDelay = o;
             }
         }
     }
-    if (gConsole.openingDelay != nullptr) {
+    gConsole.openingDelay = ue3::Kept(openingDelay);
+    if (openingDelay != nullptr) {
         // 0.1 s or less: shortened by us before a reload; put back as shipped.
         gConsole.openingOriginalS = longest > 0.1f ? longest : kOpeningAsShippedS;
         gConsole.openingShortened = longest <= 0.1f;
-        log::Info("galaxy hologram: the map's opening wait is {} ({:.2f} s{})", r.FullName(gConsole.openingDelay), longest,
+        log::Info("galaxy hologram: the map's opening wait is {} ({:.2f} s{})", r.FullName(openingDelay), longest,
                   gConsole.openingShortened ? ", already shortened" : "");
     }
-    for (std::int32_t i = 0, n = r.ObjectCount(); gConsole.usable != nullptr && i < n && gConsole.behavior == nullptr; ++i) {
+    ue3::Object* behavior = nullptr;
+    for (std::int32_t i = 0, n = r.ObjectCount(); usable != nullptr && i < n && behavior == nullptr; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
-        if (o != nullptr && ue3::IsA(o, gArtBehavior) && r.IsAlive(o) && r.OuterOf(o) == gConsole.usable) {
-            gConsole.behavior = o;
+        if (o != nullptr && r.IsAlive(o) && ue3::IsA(o, gArtBehavior) && r.OuterOf(o) == usable) {
+            behavior = o;
         }
     }
-    if (gConsole.usable != nullptr && gConsole.behavior != nullptr) {
-        auto const at = player::Location(gConsole.usable);
+    gConsole.behavior = ue3::Kept(behavior);
+    if (usable != nullptr && behavior != nullptr) {
+        auto const at = player::Location(usable);
         gConsole.projector.clear();
         gConsole.projectorHidden = false;
-        gConsole.hologram = nullptr;
+        gConsole.hologram = {};
         for (std::int32_t i = 0, n = r.ObjectCount(); at && i < n; ++i) {
             ue3::Object* const o = r.ObjectAt(i);
             if (o == nullptr || !r.IsAlive(o) || !(ue3::IsA(o, gEmitterClass) || ue3::IsA(o, gInterpActorClass)) ||
@@ -660,18 +667,18 @@ bool FindConsole() {
             if (auto const p = player::Location(o);
                 p && std::sqrt((p->x - at->x) * (p->x - at->x) + (p->y - at->y) * (p->y - at->y) + (p->z - at->z) * (p->z - at->z)) <
                          kProjectorUnits) {
-                gConsole.projector.push_back(o);
-                if (gConsole.hologram == nullptr && ue3::IsA(o, gInterpActorClass)) {
-                    gConsole.hologram = o;
+                gConsole.projector.push_back(ue3::Kept(o));
+                if (!gConsole.hologram && ue3::IsA(o, gInterpActorClass)) {
+                    gConsole.hologram = ue3::Kept(o);
                 }
                 log::Info("galaxy hologram: the game's own hologram: {} (hidden while ours shows)", r.FullName(o));
             }
         }
-        log::Info("galaxy hologram: the galaxy map's console is {} at ({:.0f}, {:.0f}, {:.0f})", r.FullName(gConsole.usable), at ? at->x : 0.0f,
+        log::Info("galaxy hologram: the galaxy map's console is {} at ({:.0f}, {:.0f}, {:.0f})", r.FullName(usable), at ? at->x : 0.0f,
                   at ? at->y : 0.0f, at ? at->z : 0.0f);
         return true;
     }
-    gConsole.usable = nullptr;
+    gConsole.usable = {};
     return false;
 }
 
@@ -756,8 +763,8 @@ bool ObserveRoom(ue3::Object* controller) {
     if (!gRoomReference.Observe({reinterpret_cast<std::uintptr_t>(world), reinterpret_cast<std::uintptr_t>(controller)})) return false;
     // A controller replacement can leave the old console alive in this world. Return our
     // edits before dropping its references; never call into an actor from an outgoing world.
-    if (world != nullptr && gConsole.usable != nullptr && ue3::runtime::IsAlive(gConsole.usable) &&
-        ObjectField(gWorldInfo, gConsole.usable) == world) {
+    if (ue3::Object* const usable = gConsole.usable.Live(); world != nullptr && usable != nullptr &&
+        ObjectField(gWorldInfo, usable) == world) {
         HideProjector(false);
         ShortenOpening(false);
     }
@@ -770,9 +777,9 @@ bool ObserveRoom(ue3::Object* controller) {
     gOpen = {};
     gAwaySinceMs = 0;
     gSeenAtTable = false;
-    gS.behavior = nullptr;
+    gS.behavior = {};
     gS.scene = {};
-    gS.routesBehavior = nullptr;
+    gS.routesBehavior = {};
     gS.routesRead = false;
     gRowsRead = false;
     gWindow.window.Reset("the player/world changed");
@@ -790,8 +797,8 @@ struct WorldDisc {
     bool measured = false;
 };
 std::optional<WorldDisc> HologramDisc() {
-    ue3::Object* const actor = gConsole.hologram;
-    if (actor == nullptr || !ue3::runtime::IsAlive(actor)) {
+    ue3::Object* const actor = gConsole.hologram.Live();
+    if (actor == nullptr) {
         return std::nullopt;
     }
     auto const at = player::Location(actor);
@@ -821,7 +828,8 @@ bool PlaceInWorld(gh::Scene& scene, vr::galaxy_map::Settings const& settings) {
     // Never bootstrap a held view from CameraCache.POV: that is now the map or director's
     // camera. The last actual CIC frame works even while the renderer still shows a movie.
     auto const frame = !gHold.active && player::FloorLockSample().cameraOwned ? view_anchor::Current() : gHold.footFrame;
-    auto const at = gConsole.usable != nullptr ? player::Location(gConsole.usable) : std::nullopt;
+    ue3::Object* const usable = gConsole.usable.Live();
+    auto const at = usable != nullptr ? player::Location(usable) : std::nullopt;
     // While the view is held the table stays where it was when the map opened: the player camera is the map's then (the held
     // view goes in at render time only), so it doesn't say where the CIC is; nor can the player move.
     if (frame && at && !(gHold.active && gLastAnchor.valid)) {
@@ -908,18 +916,19 @@ std::optional<gh::MapModel> OnFootModel(ue3::Object* behavior, ue3::Object* worl
 // Pressing A at the console, for the player: the map opens; the view stays held (the camera handler) through its opening.
 bool OpenMap(ue3::Object* controller) {
     ue3::Object* const pawn = player::Pawn(controller);
+    ue3::Object* const behavior = gConsole.behavior.Live();
     ue3::Function* const f = gArtUsed.Get();
-    if (pawn == nullptr || f == nullptr || gConsole.behavior == nullptr) {
+    if (pawn == nullptr || f == nullptr || behavior == nullptr) {
         return false;
     }
     ue3::Reflection& r = ue3::runtime::Get();
     ue3::Params p(r, f);
-    return p.Valid() && p.Set("User", pawn) && ue3::runtime::Call(gConsole.behavior, f, p);
+    return p.Valid() && p.Set("User", pawn) && ue3::runtime::Call(behavior, f, p);
 }
 
 ue3::Object* LiveHandler() {
-    if (gHandler.handler != nullptr && ue3::runtime::IsAlive(gHandler.handler) && ue3::IsA(gHandler.handler, gGalaxyHandler)) {
-        return gHandler.handler;
+    if (ue3::Object* const live = gHandler.handler.Live(); live != nullptr && ue3::IsA(live, gGalaxyHandler)) {
+        return live;
     }
     std::uint64_t const now = GetTickCount64();
     if (gHandler.scannedMs != 0 && now - gHandler.scannedMs < 500) {
@@ -930,11 +939,11 @@ ue3::Object* LiveHandler() {
     ue3::Object* handler = nullptr;
     for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
-        if (o != nullptr && ue3::IsA(o, gGalaxyHandler) && r.IsAlive(o) && !r.NameText(o).starts_with("Default__")) {
+        if (o != nullptr && r.IsAlive(o) && ue3::IsA(o, gGalaxyHandler) && !r.NameText(o).starts_with("Default__")) {
             handler = o;  // the newest (an older one may linger)
         }
     }
-    gHandler.handler = handler;
+    gHandler.handler = ue3::Kept(handler);
     return handler;
 }
 
@@ -954,8 +963,8 @@ bool InvokeFlash(ue3::Object* handler, char const* method) {
 
 // The map's opening wait shortened (in the CIC) or put back.
 void ShortenOpening(bool shorten) {
-    ue3::Object* const node = gConsole.openingDelay;
-    if (node == nullptr || gConsole.openingShortened == shorten || !ue3::runtime::IsAlive(node)) {
+    ue3::Object* const node = gConsole.openingDelay.Live();
+    if (node == nullptr || gConsole.openingShortened == shorten) {
         return;
     }
     float* const duration = gDelayDuration.In<float>(node);
@@ -971,7 +980,7 @@ void ShortenOpening(bool shorten) {
 // BioArtPlaceableBehavior.OnArtPlaceableUsed, after the game's: the CIC's console was used (A at it, or our pick), so the map's
 // opening (game mode 6) is held like a pick's.
 void OnConsoleUsed(ue3::Object* behavior, ue3::Function* /*function*/, void* /*parms*/, void* /*result*/) {
-    if (behavior != nullptr && behavior == gConsole.behavior) {
+    if (behavior != nullptr && behavior == gConsole.behavior.Live()) {
         gConsole.use.Used(GetTickCount64());
     }
 }
@@ -1036,8 +1045,9 @@ void HideProjector(bool hide) {
     }
     ue3::Reflection& r = ue3::runtime::Get();
     int done = 0;
-    for (ue3::Object* const o : gConsole.projector) {
-        if (o == nullptr || !ue3::runtime::IsAlive(o)) {
+    for (ue3::Kept const& kept : gConsole.projector) {
+        ue3::Object* const o = kept.Live();
+        if (o == nullptr) {
             continue;
         }
         ue3::Params p(r, f);
@@ -1189,9 +1199,9 @@ void Tick(Link const& link) {
         Forget(link, "no map camera");
         return;
     }
-    if (behavior != gS.routesBehavior) {
+    if (behavior != gS.routesBehavior.Live()) {
         // A new map camera (a level load): its tables are read again when needed.
-        gS.routesBehavior = behavior;
+        gS.routesBehavior = ue3::Kept(behavior);
         gS.routesRead = false;
         gRowsRead = false;
     }
@@ -1199,7 +1209,8 @@ void Tick(Link const& link) {
         // On foot only near the console (the CIC); nothing is read further away.
         ue3::Object* const pawn = player::Pawn(controller);
         auto const pawnAt = pawn != nullptr ? player::Location(pawn) : std::nullopt;
-        auto const consoleAt = FindConsole() ? player::Location(gConsole.usable) : std::nullopt;
+        ue3::Object* const usable = FindConsole() ? gConsole.usable.Live() : nullptr;
+        auto const consoleAt = usable != nullptr ? player::Location(usable) : std::nullopt;
         if (!pawnAt || !consoleAt || std::hypot(pawnAt->x - consoleAt->x, pawnAt->y - consoleAt->y) > kNearConsoleUnits) {
             Forget(link, "away from the galaxy map's console");
             return;
@@ -1401,6 +1412,8 @@ void Shutdown(Link const& link, bool exiting) {
         }
     }
     gWindow.window.Shutdown(exiting);
+    gConsole = Console{};
+    gHandler = HandlerCache{};
     gS = State{};
 }
 

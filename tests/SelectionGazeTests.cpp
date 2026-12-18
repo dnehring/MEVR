@@ -4,7 +4,10 @@
 #include <cstdio>
 
 namespace mevr::log { void Write(std::string_view, std::string_view) {} }
-namespace mevr::exe { void* Resolve(std::uintptr_t) { return nullptr; } }
+namespace mevr::exe {
+void* Resolve(std::uintptr_t) { return nullptr; }
+bool IsFunctionStart(void const*) { return false; }
+}
 namespace mevr::hook {
 bool Install(Context&, char const*, void*, void*, void**) { return false; }
 bool Uninstall(Context&, char const*) { return false; }
@@ -53,12 +56,12 @@ bool CallWithFault() {
 void Restored() {
     CHECK(location.x == 1 && location.y == 2 && location.z == 3);
     CHECK(rotation.pitch == 4 && rotation.yaw == 5 && rotation.roll == 6);
-    CHECK(gaze::gInFlight.load() == 0);
+    CHECK(gaze::gHook.InFlight() == 0);
 }
 }
 
 int main() {
-    gaze::gOrig = &Native;
+    gaze::gHook.SetOrigForTest(&Native);
     gaze::SetProvider(nullptr); Call(&selection); Restored();
     gaze::SetProvider(&Provide); expectSwap = true; Call(&selection); Restored();
     nativeFault = true; CHECK(CallWithFault()); Restored(); nativeFault = false;

@@ -141,14 +141,21 @@ struct ArmRotations {
 
 // Carries both segments through the same oriented bend plane: direction alone leaves the roll
 // free, and independent shortest-arc swings can spin the elbow when a segment passes opposite its
-// animated direction.
-ArmRotations OrientArm(Vec3 oldUpper, Vec3 oldLower, Vec3 upper, Vec3 lower, Quat oldShoulder) {
+// animated direction. Uses the continuous pole-plane normal Cross(pole, reachDir) at full extension
+// and full fold (where reachDir = Normalize(upper + lower)) so crossing either singularity never
+// flips the elbow 180 degrees regardless of segment length ratio.
+ArmRotations OrientArm(Vec3 oldUpper, Vec3 oldLower, Vec3 upper, Vec3 lower, Vec3 pole, Quat oldShoulder) {
     Vec3 const oldNormal = ArmPlaneNormal(oldUpper, oldLower, oldShoulder);
-    Vec3 normal = Cross(Normalize(upper), Normalize(lower));
+    Vec3 const upperDir = Normalize(upper);
+    Vec3 normal = Cross(upperDir, Normalize(lower));
     if (Length(normal) < 1e-4) {
-        // A straight new arm (target out of reach): keep the animated plane as far as the new
-        // direction allows.
-        normal = oldNormal - Normalize(upper) * Dot(oldNormal, Normalize(upper));
+        // Continuous limit of Cross(upper, lower) = (u * sinA) * d * Cross(pole, reachDir) at both
+        // full extension (d -> u + l) and full fold (d -> |u - l|+), valid even when lower >= upper.
+        Vec3 const reachDir = Normalize(upper + lower, upperDir);
+        normal = Cross(pole, reachDir);
+        if (Length(normal) < 1e-4) {
+            normal = oldNormal - upperDir * Dot(oldNormal, upperDir);
+        }
         if (Length(normal) < 1e-4) {
             normal = ArmPlaneNormal(upper, lower, oldShoulder);
         }
@@ -348,7 +355,7 @@ ArmResult PoseArm(std::span<Transform> pose, std::span<int const> parents, ArmCh
     TwoBoneResult const solved = SolveTwoBone(shoulder, goal.wrist, upperLength * stretch, lowerLength * stretch,
         shoulder + pole * upperLength);
     ArmRotations const rotations = OrientArm(elbow - shoulder, wrist - elbow, solved.mid - shoulder, solved.end - solved.mid,
-        upperBone.rotation);
+        pole, upperBone.rotation);
     Quat const handDelta = goal.hasRotation ? Normalize(Normalize(goal.rotation) * Conjugate(Normalize(handBone.rotation)))
                                             : rotations.lower;
 

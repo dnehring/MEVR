@@ -4,9 +4,12 @@
 #include "game/Player.hpp"
 #include "core/Json.hpp"
 #include "core/Log.hpp"
+#include "core/WriteJournal.hpp"
 #include "core/ik/Clip.hpp"
+#include "engine/BonePose.hpp"
 #include "engine/Skeleton.hpp"
 #include "ue3/Handles.hpp"
+#include "ue3/Runtime.hpp"
 #include <Windows.h>
 #include <algorithm>
 #include <array>
@@ -19,25 +22,74 @@
 namespace mevr::game::firewalker_crew {
 namespace {
 struct Seat {
-    ue3::Object* actor{};
-    ue3::Object* body{};
-    ue3::Object* asset{};
+    ue3::Kept actor;
+    ue3::Kept body;
+    ue3::Kept asset;
     std::vector<int> parents;
     std::vector<int> tracks;
     int pelvis{-1};
     std::vector<ik::Transform> world;
     std::vector<ik::Transform> local;
     unsigned frames{};
+    int postSlot{-1};
 };
 std::array<Seat,2> seats;
 std::optional<ik::clip::Clip> clip;
 ik::Vec3 anchor{};
-ue3::Object* lastVehicle{};
+ue3::Kept lastVehicle;
 ULONGLONG nextSearch{};
 ULONGLONG nextRefresh{};
 bool attempted{};
 std::atomic<DWORD> gameThread{};
+std::atomic<bool> gBroken{false};
+constexpr int kMaxBones = 512;
 constexpr char seatClass[]="BioD_N7DriveBy.HH50CrewSeat";
+
+void ClearPostSlot(Seat& s) {
+    if (s.postSlot >= 0) {
+        engine::bone_pose::UnregisterPostPose(s.postSlot);
+        s.postSlot = -1;
+    }
+}
+
+void SyncPostSlot(Seat& s) {
+    ue3::Object const* const mesh = s.body.Raw();
+    if (mesh == nullptr) {
+        if (s.postSlot >= 0) engine::bone_pose::SetPostPoseMesh(s.postSlot, nullptr);
+        return;
+    }
+    if (s.postSlot < 0) {
+        s.postSlot = engine::bone_pose::RegisterPostPose(&AfterPose, mesh);
+    } else {
+        engine::bone_pose::SetPostPoseMesh(s.postSlot, mesh);
+    }
+}
+
+bool ReadPoseGuarded(ue3::Object* body, ue3::Object const* expectedAsset, engine::skeleton::BoneAtom* out, int expectedCount) {
+    __try {
+        if (player::SkeletalMesh(body) != expectedAsset) return false;
+        auto const atoms = engine::skeleton::SpaceBases(body);
+        if (static_cast<int>(atoms.size()) != expectedCount) return false;
+        for (int i = 0; i < expectedCount; ++i) out[i] = atoms[static_cast<std::size_t>(i)];
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        gBroken.store(true, std::memory_order_release);
+        return false;
+    }
+}
+
+bool WritePoseGuarded(ue3::Object* body, engine::skeleton::BoneAtom const* in, int expectedCount) {
+    __try {
+        auto atoms = engine::skeleton::SpaceBases(body);
+        if (static_cast<int>(atoms.size()) != expectedCount) return false;
+        for (int i = 0; i < expectedCount; ++i) atoms[static_cast<std::size_t>(i)] = in[i];
+        write_journal::Wrote("FirewalkerCrew.bones", atoms.data(), atoms.size_bytes());
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        gBroken.store(true, std::memory_order_release);
+        return false;
+    }
+}
 
 void LoadClip() {
     attempted=true;
@@ -68,13 +120,13 @@ void FindSeats(ue3::Object* vehicle) {
         if (!actor || !r.IsAlive(actor) || !r.IsA(actor,type) || bound.Read<ue3::Object*>(actor).value_or(nullptr)!=vehicle ||
             !external.ReadBool(actor).value_or(false)) continue;
         int slot=which.Read<int>(actor).value_or(-1);
-        if(slot>=0 && slot<2) seats[slot].actor=actor;
+        if(slot>=0 && slot<2) seats[slot].actor=ue3::Kept{actor};
     }
 }
 
 bool Bind(Seat& s,ue3::Object* body,ue3::Object* asset) {
     auto ref=engine::skeleton::ReadRefSkeleton(body);
-    if(!ref || ref->parents.size()<10 || ref->parents.size()>512) return false;
+    if(!ref || ref->parents.size()<10 || ref->parents.size()>kMaxBones) return false;
     s.tracks.assign(ref->names.size(),-1);
     s.pelvis=-1;
     for(size_t i=0;i<ref->names.size();i++){
@@ -87,7 +139,8 @@ bool Bind(Seat& s,ue3::Object* body,ue3::Object* asset) {
     s.parents=std::move(ref->parents);
     s.world.resize(s.parents.size());
     s.local.resize(s.parents.size());
-    s.asset=asset;s.body=body;s.frames=0;
+    s.asset=ue3::Kept{asset};s.body=ue3::Kept{body};s.frames=0;
+    SyncPostSlot(s);
     log::Info("Firewalker terminal bound {} bones on {}",s.parents.size(),ue3::runtime::FullName(asset));
     return true;
 }
@@ -97,58 +150,72 @@ bool Tick() {
     gameThread.store(GetCurrentThreadId(),std::memory_order_relaxed);
     auto* pc=player::Controller();
     auto* vehicle=pc && player::GameMode(pc)==4 ? player::Pawn(pc) : nullptr;
-    if(vehicle!=lastVehicle){seats={};lastVehicle=vehicle;nextSearch=0;nextRefresh=0;}
+    if(vehicle!=lastVehicle.Live()){
+        for(auto& s:seats){ClearPostSlot(s);s={};}
+        lastVehicle=ue3::Kept{vehicle};nextSearch=0;nextRefresh=0;
+    }
     if(!vehicle) return false;
     auto now=GetTickCount64();
-    if(now<nextRefresh) return seats[0].body || seats[1].body;
+    if(now<nextRefresh) return seats[0].body.Raw()!=nullptr || seats[1].body.Raw()!=nullptr;
     nextRefresh=now+250;
-    auto& r=ue3::runtime::Get();
-    for(auto& s:seats) if(s.actor && !r.IsAlive(s.actor)) s={};
-    if((!seats[0].actor || !seats[1].actor) && now>=nextSearch){FindSeats(vehicle);nextSearch=now+1000;}
-    if(!seats[0].actor && !seats[1].actor) return false;
+    for(auto& s:seats) if(s.actor && !s.actor.Live()){ClearPostSlot(s);s={};}
+    if((!seats[0].actor.Live() || !seats[1].actor.Live()) && now>=nextSearch){FindSeats(vehicle);nextSearch=now+1000;}
+    if(!seats[0].actor.Live() && !seats[1].actor.Live()) return false;
     if(!attempted) LoadClip();
     if(!clip) return false;
     ue3::FieldRef showing{seatClass,"Showing",ue3::kEveryGame};
     ue3::FieldRef mesh{seatClass,"BodyView",ue3::kEveryGame};
     for(auto& s:seats){
-        if(!s.actor || !showing.ReadBool(s.actor).value_or(false)){s.body=nullptr;continue;}
-        auto* body=mesh.Read<ue3::Object*>(s.actor).value_or(nullptr);
+        auto* actor=s.actor.Live();
+        if(!actor || !showing.ReadBool(actor).value_or(false)){s.body={};SyncPostSlot(s);continue;}
+        auto* body=mesh.Read<ue3::Object*>(actor).value_or(nullptr);
         auto* asset=body?player::SkeletalMesh(body):nullptr;
-        if(!asset){s.body=nullptr;continue;}
-        if(s.asset!=asset || s.body!=body) {
-            s.body=nullptr;
+        if(!asset){s.body={};SyncPostSlot(s);continue;}
+        if(s.asset.Live()!=asset || s.body.Live()!=body) {
+            s.body={};
+            SyncPostSlot(s);
             Bind(s,body,asset);
         }
     }
-    return seats[0].body || seats[1].body;
+    return seats[0].body.Raw()!=nullptr || seats[1].body.Raw()!=nullptr;
 }
 
 void AfterPose(ue3::Object* body) {
-    if(GetCurrentThreadId()!=gameThread.load(std::memory_order_relaxed) || !body) return;
+    if(gBroken.load(std::memory_order_acquire) || GetCurrentThreadId()!=gameThread.load(std::memory_order_relaxed) || !body) return;
+    thread_local std::array<engine::skeleton::BoneAtom, kMaxBones> atoms{};
     for(size_t slot=0;slot<seats.size();slot++){
         auto& s=seats[slot];
-        if(s.body!=body || !clip) continue;
-        auto atoms=engine::skeleton::SpaceBases(body);
-        if(atoms.size()!=s.parents.size() || player::SkeletalMesh(body)!=s.asset) continue;
+        if(s.body.Raw()!=body || !clip) continue;
+        int const count = static_cast<int>(s.parents.size());
+        if(count<=0 || count>kMaxBones || s.pelvis<0 || s.pelvis>=count) continue;
+        if(!ReadPoseGuarded(body, s.asset.Raw(), atoms.data(), count)) continue;
         auto sample=ik::clip::At(*clip,GetTickCount64()*.001+slot*10.5);
-        for(size_t i=0;i<atoms.size();i++){
-            s.world[i]=engine::skeleton::ToTransform(atoms[i]);
-            auto p=s.parents[i];
-            s.local[i]=p<0?s.world[i]:ik::Relative(s.world[i],s.world[p]);
-            if(s.tracks[i]>=0) s.local[i].rotation=sample.locals[s.tracks[i]];
+        for(int i=0;i<count;i++){
+            std::size_t const u=static_cast<std::size_t>(i);
+            s.world[u]=engine::skeleton::ToTransform(atoms[u]);
+            auto p=s.parents[u];
+            s.local[u]=p<0?s.world[u]:ik::Relative(s.world[u],s.world[static_cast<std::size_t>(p)]);
+            int const tr=s.tracks[u];
+            if(tr>=0 && static_cast<std::size_t>(tr)<sample.locals.size()) s.local[u].rotation=sample.locals[static_cast<std::size_t>(tr)];
         }
-        for(size_t i=0;i<atoms.size();i++){
-            auto p=s.parents[i];
-            s.world[i]=p<0?s.local[i]:ik::Compose(s.local[i],s.world[p]);
+        for(int i=0;i<count;i++){
+            std::size_t const u=static_cast<std::size_t>(i);
+            auto p=s.parents[u];
+            s.world[u]=p<0?s.local[u]:ik::Compose(s.local[u],s.world[static_cast<std::size_t>(p)]);
         }
-        auto shift=anchor-s.world[s.pelvis].translation;
-        for(size_t i=0;i<atoms.size();i++){
-            s.world[i].translation=s.world[i].translation+shift;
-            atoms[i]=engine::skeleton::ToAtom(s.world[i]);
+        auto shift=anchor-s.world[static_cast<std::size_t>(s.pelvis)].translation;
+        for(int i=0;i<count;i++){
+            std::size_t const u=static_cast<std::size_t>(i);
+            s.world[u].translation=s.world[u].translation+shift;
+            atoms[u]=engine::skeleton::ToAtom(s.world[u]);
         }
-        if(++s.frames==1) log::Info("Firewalker terminal posing seat {} with pelvis at {:.1f},{:.1f},{:.1f}",slot,anchor.x,anchor.y,anchor.z);
+        if(WritePoseGuarded(body, atoms.data(), count) && ++s.frames==1)
+            log::Info("Firewalker terminal posing seat {} with pelvis at {:.1f},{:.1f},{:.1f}",slot,anchor.x,anchor.y,anchor.z);
     }
 }
-void Shutdown(){seats={};lastVehicle=nullptr;clip.reset();attempted=false;nextRefresh=0;gameThread.store(0);}
+void Shutdown(){
+    for(auto& s:seats){ClearPostSlot(s);s={};}
+    lastVehicle={};clip.reset();attempted=false;nextRefresh=0;gameThread.store(0);gBroken.store(false);
+}
 }
 #endif

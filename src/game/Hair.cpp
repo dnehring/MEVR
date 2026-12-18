@@ -386,15 +386,15 @@ Parts const* PartsOf(ue3::Object* mesh) {
 // ---- Rigged stand-ins (ME3's Miranda) --------------------------------------------------------------------------------
 
 struct Swapped {
-    ue3::Object* component = nullptr;
-    ue3::Object* original = nullptr;  // the mesh it had
-    ue3::Object* standIn = nullptr;
+    ue3::Kept component;
+    ue3::Kept original;               // the mesh it had
+    ue3::Kept standIn;
     bool byName = false;              // a rigged body from MEVR_Bodies_<GAME>'s index, not the hand table
     bool club = false;                // its club copy (the dancers' baked shape)
 };
 std::vector<Swapped> gSwapped;
-std::unordered_map<ue3::Object*, ue3::Object*> gBodyMaterial;  // `mevr hair body`: a body component's material before
-std::unordered_map<std::string, ue3::Object*> gStandInObjects;  // rigged path -> object (this level)
+std::vector<std::pair<ue3::Kept, ue3::Kept>> gBodyMaterial;  // `mevr hair body`: a body component's material before
+std::unordered_map<std::string, ue3::Kept> gStandInObjects;  // rigged path -> object (this level)
 std::unordered_map<std::string, bool> gStandInMissing;          // logged once per level
 
 ue3::Object* FindLoaded(std::string const& path) {
@@ -433,9 +433,10 @@ ue3::Object* LoadMesh(std::string const& path) {
 }
 
 ue3::Object* StandInFor(std::string const& riggedPath) {
-    auto it = gStandInObjects.find(riggedPath);
-    if (it != gStandInObjects.end() && ue3::runtime::IsAlive(it->second)) {
-        return it->second;
+    if (auto it = gStandInObjects.find(riggedPath); it != gStandInObjects.end()) {
+        if (ue3::Object* const live = it->second.Live()) {
+            return live;
+        }
     }
     if (gStandInMissing.contains(riggedPath)) {
         return nullptr;
@@ -451,7 +452,7 @@ ue3::Object* StandInFor(std::string const& riggedPath) {
         log::Warn("hair: the rigged stand-in {} isn't loaded and couldn't be loaded: the hairstyle stays the game's", riggedPath);
         return nullptr;
     }
-    gStandInObjects[riggedPath] = found;
+    gStandInObjects[riggedPath] = ue3::Kept(found);
     log::Info("hair: the rigged stand-in {} found ({})", riggedPath, how);
     return found;
 }
@@ -609,13 +610,15 @@ bool Wear(ue3::Object* component, ue3::Object* asset, ue3::Object* standIn, bool
     // A stand-in replaced by a later one keeps the first original, so putting back restores the game's.
     ue3::Object* original = asset;
     for (auto it = gSwapped.begin(); it != gSwapped.end(); ++it) {
-        if (it->component == component) {
-            original = it->original;
+        if (it->component.Live() == component) {
+            if (ue3::Object* const liveOrig = it->original.Live()) {
+                original = liveOrig;
+            }
             gSwapped.erase(it);
             break;
         }
     }
-    gSwapped.push_back({component, original, standIn, byName, club});
+    gSwapped.push_back({ue3::Kept(component), ue3::Kept(original), ue3::Kept(standIn), byName, club});
     log::Info("hair: {:#x} wears {} instead of {} (rigged{}: its hair or body can move)", reinterpret_cast<std::uintptr_t>(component),
         PathOf(standIn), PathOf(original), club ? ", the club copy from the rigged bodies' index" : byName ? ", from the rigged bodies' index" : "");
     return true;
@@ -631,12 +634,12 @@ bool ApplyStandIn(ue3::Object* component, ue3::Object* asset, bool body, bool cl
     }
     ue3::Object* game = asset;  // the game's own mesh behind a stand-in of ours
     for (Swapped const& s : gSwapped) {
-        if (s.component == component && s.standIn == asset) {
+        if (s.component.Live() == component && s.standIn.Live() == asset) {
             if (!body) {
                 return false;  // a hair already ours
             }
-            if (ue3::runtime::IsAlive(s.original)) {
-                game = s.original;
+            if (ue3::Object* const liveOrig = s.original.Live()) {
+                game = liveOrig;
             }
             break;
         }
@@ -686,7 +689,7 @@ char const* Describe(ClubRig rig) {
 bool WearsClubCopy(ue3::Object* body) {
     ue3::Object* const worn = player::SkeletalMesh(body);
     for (Swapped const& s : gSwapped) {
-        if (s.component == body && s.standIn == worn) {
+        if (s.component.Live() == body && s.standIn.Live() == worn) {
             return s.club;
         }
     }
@@ -714,15 +717,20 @@ void ReattachEveryone();
 void PutBackStandIns(char const* why) {
     int put = 0;
     for (Swapped const& s : gSwapped) {
-        if (ue3::runtime::IsAlive(s.component)) {
-            hair_look::PutBack(s.component);  // its own material instance dropped: the mesh's material again
-            auto kept = gBodyMaterial.find(s.component);
-            if (kept != gBodyMaterial.end() && ue3::runtime::IsAlive(kept->second)) {
-                hair_look::SetMaterial(s.component, kept->second);  // the outfit's own material back (`mevr hair body`)
+        ue3::Object* const comp = s.component.Live();
+        if (comp != nullptr) {
+            hair_look::PutBack(comp);  // its own material instance dropped: the mesh's material again
+            auto const kept = std::find_if(gBodyMaterial.begin(), gBodyMaterial.end(),
+                [comp](auto const& entry) { return entry.first.Live() == comp; });
+            if (kept != gBodyMaterial.end()) {
+                if (ue3::Object* const mat = kept->second.Live()) {
+                    hair_look::SetMaterial(comp, mat);  // the outfit's own material back (`mevr hair body`)
+                }
             }
         }
-        if (ue3::runtime::IsAlive(s.component) && ue3::runtime::IsAlive(s.original) && player::SkeletalMesh(s.component) == s.standIn) {
-            put += SetMesh(s.component, s.original) ? 1 : 0;
+        ue3::Object* const orig = s.original.Live();
+        if (comp != nullptr && orig != nullptr && player::SkeletalMesh(comp) == s.standIn.Live()) {
+            put += SetMesh(comp, orig) ? 1 : 0;
         }
     }
     ReattachEveryone();  // a body put back: its followers map to it again
@@ -863,7 +871,7 @@ struct ClubScan {
     ue3::Object const* world = nullptr;
     std::uint64_t at = 0;
     bool loaded = false;                 // a club level is loaded (the persistent one or a streamed one)
-    std::vector<ue3::Object*> actors;    // its skeletal mesh actors with a female body
+    std::vector<ue3::Kept> actors;       // its skeletal mesh actors with a female body
     std::uint64_t levels = 0;            // the loaded levels' signature when the actors were found (research/111)
     bool scanned = false;                // the actors were looked for with these levels
 };
@@ -871,7 +879,7 @@ ClubScan gClub;
 std::unordered_set<ue3::Object*> gClubLogged;  // the club's people logged this level
 
 // Dancers anywhere (game/DanceStage): treated as a club's people wherever they dance (its size and jiggle).
-std::vector<ue3::Object*> gDancers;
+std::vector<ue3::Kept> gDancers;
 
 bool InClubPath(std::string const& lowerPath) {
     return ik::club::InClub(lowerPath, gSettings.clubLevels);
@@ -940,7 +948,7 @@ ClubScan const& Club(ue3::Object* world) {
         if (body == nullptr || !ue3::runtime::IsAlive(body) || !ik::club::FemaleBody(Lower(PathOf(player::SkeletalMesh(body))))) {
             continue;
         }
-        gClub.actors.push_back(o);
+        gClub.actors.emplace_back(o);
     }
     return gClub;
 }
@@ -972,8 +980,10 @@ bool SoftTissueOrRigged(ue3::Object* body) {
 ue3::Object* GameMesh(ue3::Object* body) {
     ue3::Object* mesh = player::SkeletalMesh(body);
     for (Swapped const& s : gSwapped) {
-        if (s.component == body && s.standIn == mesh && ue3::runtime::IsAlive(s.original)) {
-            return s.original;
+        if (s.component.Live() == body && s.standIn.Live() == mesh) {
+            if (ue3::Object* const orig = s.original.Live()) {
+                return orig;
+            }
         }
     }
     return mesh;
@@ -1039,8 +1049,9 @@ std::vector<Person> FindPeople(ue3::Object* playerPawn, ue3::Vector at, ue3::Obj
         }
     }
     // A club's skeletal mesh actors (its dancers and crowd): a body that can jiggle, no hair of ours.
-    for (ue3::Object* const a : Club(world).actors) {
-        if (!ue3::runtime::IsAlive(a) || gHidden.ReadBool(a).value_or(true)) {
+    for (ue3::Kept const& keptActor : Club(world).actors) {
+        ue3::Object* const a = keptActor.Live();
+        if (a == nullptr || gHidden.ReadBool(a).value_or(true)) {
             continue;
         }
         ue3::Object* const body = gSkelActorMesh.Read<ue3::Object*>(a).value_or(nullptr);
@@ -1187,7 +1198,7 @@ std::string StreamLevel(std::string const& package, bool on) {
 // class default) whose path holds the text, 1.5 m in front of the player, facing them: the game's own spawn actions do the
 // same (Actor.Spawn with the archetype as its template). The ME3 crew and Miranda are spawned by scripts, not placed.
 ue3::FunctionRef gSpawn{"Engine.Actor.Spawn", ue3::kEveryGame};
-std::vector<ue3::Object*> gSpawned;
+std::vector<ue3::Kept> gSpawned;
 
 std::string SpawnPawn(std::string const& what, int which) {
     ue3::Object* playerPawn = nullptr;
@@ -1247,7 +1258,7 @@ std::string SpawnPawn(std::string const& what, int which) {
     if (spawned == nullptr) {
         return out + std::format("\n  Spawn({}) gave no actor", r.FullName(source));
     }
-    gSpawned.push_back(spawned);
+    gSpawned.emplace_back(spawned);
     log::Info("hair: spawned {} from {} in front of the player", r.FullName(spawned), r.FullName(source));
     return out + std::format("\n  spawned {} at ({:.0f}, {:.0f}, {:.0f}); `mevr hair people` should list it", r.FullName(spawned), to.x, to.y, to.z);
 }
@@ -1529,7 +1540,8 @@ void Tick(double /*deltaSeconds*/) {
         // wears her body's club copy (the dancers' baked shape) where the index has one.
         std::string const actorPath = person.pawn != nullptr ? Lower(PathOf(person.pawn)) : std::string();
         std::string const meshPath = person.body != nullptr ? Lower(PathOf(GameMesh(person.body))) : std::string();
-        bool const dancer = person.pawn != nullptr && std::find(gDancers.begin(), gDancers.end(), person.pawn) != gDancers.end();
+        bool const dancer = person.pawn != nullptr &&
+            std::any_of(gDancers.begin(), gDancers.end(), [&](ue3::Kept const& k) { return k.Live() == person.pawn; });
         person.club = person.body != nullptr && ((inClub && InClubPath(actorPath)) || dancer) && ik::club::FemaleBody(meshPath);
         // The body first (a rigged body carries the hair chains and soft-tissue bones the hair and jiggle stages drive), its
         // followers re-attached to it, then the hair.
@@ -1554,7 +1566,7 @@ void Tick(double /*deltaSeconds*/) {
                 }
             }
             for (Swapped const& s : gSwapped) {
-                if (s.component == person.hair) {
+                if (s.component.Live() == person.hair) {
                     hair_look::Apply(person.hair, look);
                 }
             }
@@ -1799,8 +1811,8 @@ std::string Command(std::string const& args) {
         ue3::Object* const before = player::SkeletalMesh(p.body);
         // The character's own material override (her outfit's instance) would paint the new body: dropped for it, kept to
         // put back with the outfit.
-        if (gBodyMaterial.find(p.body) == gBodyMaterial.end()) {
-            gBodyMaterial[p.body] = hair_look::Material(p.body);
+        if (std::none_of(gBodyMaterial.begin(), gBodyMaterial.end(), [&](auto const& e) { return e.first.Live() == p.body; })) {
+            gBodyMaterial.emplace_back(ue3::Kept(p.body), ue3::Kept(hair_look::Material(p.body)));
         }
         if (!SetMesh(p.body, mesh)) {
             return "SetSkeletalMesh failed";
@@ -1808,13 +1820,15 @@ std::string Command(std::string const& args) {
         hair_look::SetMaterial(p.body, nullptr);
         ue3::Object* original = before;
         for (auto it = gSwapped.begin(); it != gSwapped.end(); ++it) {
-            if (it->component == p.body) {
-                original = it->original;  // putting back restores the game's own
+            if (it->component.Live() == p.body) {
+                if (ue3::Object* const liveOrig = it->original.Live()) {
+                    original = liveOrig;  // putting back restores the game's own
+                }
                 gSwapped.erase(it);
                 break;
             }
         }
-        gSwapped.push_back({p.body, original, mesh});
+        gSwapped.push_back({ue3::Kept(p.body), ue3::Kept(original), ue3::Kept(mesh)});
         Reattach(p.body, FollowersOf(p));
         return std::format("[{}] wears {} (was {})", n >= 0 ? who : PathOf(p.pawn), PathOf(mesh), PathOf(before));
     }
@@ -1894,11 +1908,11 @@ std::string Command(std::string const& args) {
             ue3::Object* const worn = player::SkeletalMesh(p.body);
             Swapped const* swapped = nullptr;
             for (Swapped const& s : gSwapped) {
-                if (s.component == p.body && s.standIn == worn) swapped = &s;
+                if (s.component.Live() == p.body && s.standIn.Live() == worn) swapped = &s;
             }
             if (swapped != nullptr) {
                 out += std::format("\n  [{}] {} at {:.2f} m wears {} instead of {} ({}), jiggle x{:.2f}{}", i, PathOf(p.pawn), p.distanceM,
-                    PathOf(worn), PathOf(swapped->original),
+                    PathOf(worn), PathOf(swapped->original.Live()),
                     swapped->club ? "its club copy" : swapped->byName ? "the bodies' index" : "the hand table",
                     OutfitJiggle(p.body) * (p.club ? gSettings.clubJiggle : 1.0),
                     p.club ? std::format("; club, the {} rig: {} breasts {:+.1f}%, glutes {:+.1f}% (cap {}{})", Describe(p.rig),
@@ -2013,7 +2027,13 @@ void LogStats() {
 }
 
 void SetDancers(std::vector<ue3::Object*> const& actors) {
-    gDancers = actors;
+    gDancers.clear();
+    gDancers.reserve(actors.size());
+    for (ue3::Object* a : actors) {
+        if (a != nullptr) {
+            gDancers.emplace_back(a);
+        }
+    }
 }
 
 void Shutdown() {
@@ -2025,6 +2045,9 @@ void Shutdown() {
     gParts.clear();
     gStandInObjects.clear();
     gStandInMissing.clear();
+    gDancers.clear();
+    gSpawned.clear();
+    gClub = {};
     ForgetBodies();
     hair_look::Forget();
     gWorld = nullptr;

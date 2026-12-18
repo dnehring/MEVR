@@ -157,6 +157,13 @@ public:
     std::int32_t PropertySize(Struct const* s) const { return Read<std::int32_t>(s, u_.layout.structPropertySize); }
     // The parameters in declaration order (CPF_Parm), the return value included.
     std::vector<ParamSpec> Parameters(Function const* f);
+    struct CachedParams {
+        std::vector<ParamSpec> specs;
+        std::int32_t end = 0;
+        std::int32_t returnIndex = -1;
+    };
+    // Cached parameter specs, max end offset, and return-param index for a UFunction (cleared on Forget / ForgetClassIndex).
+    CachedParams const* CachedParameters(Function const* f);
 
     // Drops every cache (e.g. after GObjects was found again).
     void Forget();
@@ -189,6 +196,7 @@ private:
     std::int32_t indexedCount_ = -1;
     std::unordered_map<Class const*, Kind> kinds_;
     std::unordered_map<std::string, std::optional<PropertyInfo>> properties_;
+    std::unordered_map<Function const*, CachedParams> params_;
     std::vector<std::string> notes_;
 };
 

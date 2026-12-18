@@ -116,7 +116,7 @@ struct RwVector { float x, y, z, w; };
 struct Color { std::uint8_t b, g, r, a; };
 struct LinearColor { float r, g, b, a; };
 struct PowerBinding {
-    ue3::Object* object = nullptr;
+    ue3::Kept object;
     std::uint64_t name = 0;
     std::uint8_t type = 0; // 1 scalar, 2 vector, 3 color, 4 owned MIC scalar
     float scalar = 0.0f;
@@ -142,17 +142,17 @@ constexpr std::uint64_t kRetryMs = 2000;
 
 struct State {
     void const* world = nullptr;
-    ue3::Object* templ = nullptr;   // the game's omni-tool template, found once per world
+    ue3::Kept templ;                // the game's omni-tool template, found once per world
     bool searched = false;
-    ue3::Object* effect = nullptr;  // the BioVisualEffect on the pawn
-    ue3::Object* pawn = nullptr;
+    ue3::Kept effect;               // the BioVisualEffect on the pawn
+    ue3::Kept pawn;
     std::uint64_t lastTryMs = 0;
     int made = 0;
     int woken = 0;                  // its emitters given their tick back
     bool byHand = false;            // made by `mevr omnitool on`: only `off` (or a screen's own) ends it
-    ue3::Object* mesh = nullptr;    // the pawn's mesh its particle systems were moved onto
-    std::vector<ue3::Object*> adopted;
-    ue3::Object* display = nullptr; // the hand piece (OmniHand_Loop) among them
+    ue3::Kept mesh;                 // the pawn's mesh its particle systems were moved onto
+    std::vector<ue3::Kept> adopted;
+    ue3::Kept display;              // the hand piece (OmniHand_Loop) among them
     std::uint64_t adoptedMs = 0;    // when they moved onto the mesh
     struct Brightness { std::uint64_t name; float full; };
     std::vector<Brightness> brightness;
@@ -171,7 +171,7 @@ void SetStatus() {
     std::lock_guard<std::mutex> const lock(gStatusMutex);
     gStatusJson = std::format("{{\"on\": {}, \"made\": {}, \"emitters\": {}, \"template\": {}, \"state\": \"{}\", "
         "\"powerPath\": \"{}\", \"onMs\": {}, \"luminance\": {:.4f}, \"powerDone\": {}}}",
-        gS.effect != nullptr, gS.made, gS.woken, gS.templ != nullptr, gS.why, gS.powerPath, gS.adoptedMs, gS.luminance, gS.powerDone);
+        static_cast<bool>(gS.effect), gS.made, gS.woken, static_cast<bool>(gS.templ), gS.why, gS.powerPath, gS.adoptedMs, gS.luminance, gS.powerDone);
 }
 
 ue3::Object* DefaultObject(ue3::Class* cls) {
@@ -192,8 +192,8 @@ ue3::Object* Template() {
         gS = State{};
         gS.world = world;
     }
-    if (gS.templ != nullptr && ue3::runtime::IsAlive(gS.templ)) {
-        return gS.templ;
+    if (ue3::Object* const live = gS.templ.Live()) {
+        return live;
     }
     if (gS.searched) {
         return nullptr;
@@ -208,7 +208,7 @@ ue3::Object* Template() {
         }
         std::string const name = r.FullName(o);
         if (name.size() >= kTemplate.size() && name.compare(name.size() - kTemplate.size(), kTemplate.size(), kTemplate) == 0) {
-            gS.templ = o;
+            gS.templ = ue3::Kept(o);
             log::Info("omni tool: the game's omni-tool is {}", name);
             return o;
         }
@@ -254,8 +254,10 @@ std::vector<ue3::Object*> Objects(ue3::FieldRef& field, void const* base, bool r
 
 bool EffectOwned(ue3::Object* object) {
     auto& r = ue3::runtime::Get();
+    ue3::Object* const effect = gS.effect.Live();
     for (int depth=0; object && depth<16; ++depth,object=r.OuterOf(object)) {
-        if (object == gS.effect || std::find(gS.adopted.begin(),gS.adopted.end(),object) != gS.adopted.end()) return true;
+        if ((effect != nullptr && object == effect) ||
+            std::any_of(gS.adopted.begin(), gS.adopted.end(), [&](ue3::Kept const& k) { return k.Live() == object; })) return true;
     }
     return false;
 }
@@ -275,7 +277,7 @@ void MaterialParams(ue3::Object* material, bool report, std::vector<PowerBinding
         std::string const text = ue3::runtime::NameText(*name);
         if (report) log::Info("omni tool: params material scalar '{}' = {:.4f}",text,*value);
         if (candidates && EffectOwned(material) && vr::omni_power::BrightnessParameter(text) && std::isfinite(*value) && *value>0 && gSetMaterialScalar.Get())
-            candidates->push_back({material,*name,4,*value});
+            candidates->push_back({ue3::Kept(material),*name,4,*value});
     }
     for (int i=0; vector && i<vector->count && i<4096; ++i) {
         auto const name = gMatVectorName.Read<std::uint64_t>(vector->At(i));
@@ -334,9 +336,11 @@ void DistributionUses(void const* base, ue3::Struct* owner, std::string const& p
 
 void DiscoverPower(bool report, std::vector<PowerBinding>* candidates, bool scanCrust) {
     auto& r = ue3::runtime::Get();
-    if (report) log::Info("omni tool: params discovery (read only): {} adopted systems, effect {}",gS.adopted.size(),r.FullName(gS.effect));
+    ue3::Object* const effect = gS.effect.Live();
+    ue3::Object* const pawn = gS.pawn.Live();
+    if (report) log::Info("omni tool: params discovery (read only): {} adopted systems, effect {}",gS.adopted.size(),r.FullName(effect));
     if (report) {
-        auto const cached = gCachedParameters.ElementsOf(gS.effect);
+        auto const cached = effect != nullptr ? gCachedParameters.ElementsOf(effect) : std::nullopt;
         log::Info("omni tool: params cached parameters: {}",cached ? std::format("{} entries",cached->count) : "reflection/read unavailable");
         for (int i=0; cached && i<cached->count; ++i) {
             auto* value = cached->At(i);
@@ -348,8 +352,9 @@ void DiscoverPower(bool report, std::vector<PowerBinding>* candidates, bool scan
                 targets ? std::format("{}",targets->count) : "reflection/read unavailable");
         }
     }
-    for (auto* component : gS.adopted) {
-        if (!r.IsAlive(component)) continue;
+    for (auto const& keptComponent : gS.adopted) {
+        auto* const component = keptComponent.Live();
+        if (component == nullptr) continue;
         auto* const system = gParticleTemplate.Read<ue3::Object*>(component).value_or(nullptr);
         if (report) log::Info("omni tool: params component {} template {}",r.FullName(component),r.FullName(system));
         for (auto* material : Objects(gSMMaterials,component,report)) MaterialParams(material,report,candidates);
@@ -420,7 +425,7 @@ void DiscoverPower(bool report, std::vector<PowerBinding>* candidates, bool scan
                     bool const colorModule = r.NameText(r.ClassOf(module)).find("Color") != std::string::npos;
                     bool const direct = scalar ? mode && *mode==2 : modes && (*modes)[0]==2 && (*modes)[1]==2 && (*modes)[2]==2;
                     if (!direct || (!vr::omni_power::BrightnessParameter(text) && !(colorModule && !scalar))) continue;
-                    PowerBinding binding{component,*name,static_cast<std::uint8_t>(scalar ? 1 : 2),full.value_or(0),fullVector.value_or(ue3::Vector{})};
+                    PowerBinding binding{ue3::Kept(component),*name,static_cast<std::uint8_t>(scalar ? 1 : 2),full.value_or(0),fullVector.value_or(ue3::Vector{})};
                     for (int i=0; instances && i<instances->count && i<4096; ++i) {
                         auto* value = instances->At(i);
                         if (gInstanceName.Read<std::uint64_t>(value) != name) continue;
@@ -438,7 +443,7 @@ void DiscoverPower(bool report, std::vector<PowerBinding>* candidates, bool scan
                     bool const usable = binding.type==1 ? std::isfinite(binding.scalar) && binding.scalar>0 && gSetFloat.Get()
                         : binding.type==2 ? finiteVector && (binding.vector.x>0 || binding.vector.y>0 || binding.vector.z>0) && gSetVector.Get()
                         : binding.type==3 && (binding.color.r || binding.color.g || binding.color.b) && gSetColor.Get();
-                    bool const duplicate = std::any_of(candidates->begin(),candidates->end(),[&](auto const& b) { return b.object==component && b.name==*name; });
+                    bool const duplicate = std::any_of(candidates->begin(),candidates->end(),[&](auto const& b) { return b.object.Live()==component && b.name==*name; });
                     if (usable && !duplicate) candidates->push_back(binding);
                 }
                 if (report) log::Info("omni tool: params module particle-parameter distributions: {}",found);
@@ -452,9 +457,9 @@ void DiscoverPower(bool report, std::vector<PowerBinding>* candidates, bool scan
         auto* const component = r.ObjectAt(i);
         if (!component || !r.IsAlive(component) || !ue3::IsA(component,gMeshComponentClass)) continue;
         auto* const actor = r.OuterOf(component);
-        bool const crust = actor && ue3::IsA(actor,gActorClass) &&
-            (actor==gS.effect || gActorOwner.Read<ue3::Object*>(actor).value_or(nullptr)==gS.effect ||
-             (gBase.Read<ue3::Object*>(actor).value_or(nullptr)==gS.pawn && r.FullName(actor).find("Omni")!=std::string::npos));
+        bool const crust = actor && r.IsAlive(actor) && ue3::IsA(actor,gActorClass) &&
+            ((effect != nullptr && (actor==effect || gActorOwner.Read<ue3::Object*>(actor).value_or(nullptr)==effect)) ||
+             (pawn != nullptr && gBase.Read<ue3::Object*>(actor).value_or(nullptr)==pawn && r.FullName(actor).find("Omni")!=std::string::npos));
         if (!crust) continue;
         if (report) log::Info("omni tool: params crust mesh component {}",r.FullName(component));
         for (auto* material : Objects(gMeshMaterials,component,report)) MaterialParams(material,report,candidates);
@@ -467,9 +472,10 @@ void DiscoverPower(bool report, std::vector<PowerBinding>* candidates, bool scan
 void FindPowerPath() {
     gS.brightness.clear();
     std::string seen;
-    auto const cached = gCachedParameters.ElementsOf(gS.effect);
+    ue3::Object* const effect = gS.effect.Live();
+    auto const cached = effect != nullptr ? gCachedParameters.ElementsOf(effect) : std::nullopt;
     log::Info("omni tool: cached parameters: {}",cached ? std::format("{} entries",cached->count) : "reflection/read unavailable");
-    if (auto const values = gCachedParameters.ElementsOf(gS.effect)) {
+    if (auto const values = effect != nullptr ? gCachedParameters.ElementsOf(effect) : std::nullopt) {
         for (int i = 0; i < values->count; ++i) {
             void* const value = values->At(i);
             auto const name = gParameterName.Read<std::uint64_t>(value);
@@ -498,7 +504,7 @@ void FindPowerPath() {
     }
     std::vector<PowerBinding> unique;
     for (auto const& binding : gS.particlePower) {
-        if (std::none_of(unique.begin(),unique.end(),[&](auto const& b) { return b.object==binding.object && b.name==binding.name; })) unique.push_back(binding);
+        if (std::none_of(unique.begin(),unique.end(),[&](auto const& b) { return b.object.Live()==binding.object.Live() && b.name==binding.name; })) unique.push_back(binding);
     }
     gS.particlePower = std::move(unique);
     if (hasParticle) std::erase_if(gS.particlePower,[](auto const& b) { return b.type==4; });
@@ -508,7 +514,7 @@ void FindPowerPath() {
         gS.powerPath = !gS.brightness.empty() ? "BioVisualEffect.SetScalarParameter" : hasParticle
             ? "ParticleSystemComponent parameter" : "effect-owned MaterialInstanceConstant.SetScalarParameterValue";
         for (auto const& binding : gS.particlePower) log::Info("omni tool: power-up through {} '{}' type {} on {} (coverage needs headset checking)",
-            gS.powerPath,ue3::runtime::NameText(binding.name),binding.type,ue3::runtime::FullName(binding.object));
+            gS.powerPath,ue3::runtime::NameText(binding.name),binding.type,ue3::runtime::FullName(binding.object.Live()));
         for (auto const& binding : gS.brightness) {
             log::Info("omni tool: power-up through {} '{}' (full {:.4f}, {} adopted systems; visual coverage needs checking)",
                 gS.powerPath, ue3::runtime::NameText(binding.name), binding.full, gS.woken);
@@ -522,26 +528,28 @@ void FindPowerPath() {
 
 bool SetBrightness(float luminance) {
     bool ok = true;
+    ue3::Object* const effect = gS.effect.Live();
     for (auto const& binding : gS.brightness) {
-        ok = CallOn(gS.effect, gSetScalar, [&](ue3::Params& p) {
+        ok = CallOn(effect, gSetScalar, [&](ue3::Params& p) {
             return p.Set("sParameter", binding.name) && p.Set("fValue", binding.full * luminance);
         }) && ok;
     }
     for (auto const& b : gS.particlePower) {
-        if (!ue3::runtime::IsAlive(b.object) || (b.type==4 && !EffectOwned(b.object))) { ok=false; continue; }
+        ue3::Object* const object = b.object.Live();
+        if (object == nullptr || (b.type==4 && !EffectOwned(object))) { ok=false; continue; }
         bool called = false;
         if (b.type==1 || b.type==4) {
             auto& function = b.type==1 ? gSetFloat : gSetMaterialScalar;
-            called = CallOn(b.object,function,[&](ue3::Params& p) {
+            called = CallOn(object,function,[&](ue3::Params& p) {
                 return p.Set("ParameterName",b.name) && p.Set(b.type==1 ? "Param" : "Value",b.scalar*luminance);
             });
         } else if (b.type==2) {
-            called = CallOn(b.object,gSetVector,[&](ue3::Params& p) {
+            called = CallOn(object,gSetVector,[&](ue3::Params& p) {
                 return p.Set("ParameterName",b.name) && p.Set("Param",ue3::Vector{b.vector.x*luminance,b.vector.y*luminance,b.vector.z*luminance});
             });
         } else if (b.type==3) {
             auto scale = [luminance](std::uint8_t c) { return static_cast<std::uint8_t>(std::lround(static_cast<float>(c)*luminance)); };
-            called = CallOn(b.object,gSetColor,[&](ue3::Params& p) {
+            called = CallOn(object,gSetColor,[&](ue3::Params& p) {
                 return p.Set("ParameterName",b.name) && p.Set("Param",Color{scale(b.color.b),scale(b.color.g),scale(b.color.r),b.color.a});
             });
         }
@@ -552,7 +560,7 @@ bool SetBrightness(float luminance) {
 }
 
 void PowerStep() {
-    if (!Alive(gS.effect) || gS.powerDone) return;
+    if (!Alive(gS.effect.Live()) || gS.powerDone) return;
     float const age = vr::omni_power::Age(gS.adoptedMs, GetTickCount64());
     gS.luminance = gS.powerFound ? vr::omni_power::Luminance(age) : 1.0f;
     if (gS.powerFound && !SetBrightness(gS.luminance)) {
@@ -588,7 +596,7 @@ int AdoptComponents(ue3::Object* pawn, ue3::Object* mesh) {
         ue3::Object* const component = gEmitterComponent.Read<ue3::Object*>(o).value_or(nullptr);
         ue3::Object* const system = component != nullptr ? gParticleTemplate.Read<ue3::Object*>(component).value_or(nullptr) : nullptr;
         if (system == nullptr || r.FullName(system).find(kPackage) == std::string::npos ||
-            std::find(gS.adopted.begin(), gS.adopted.end(), component) != gS.adopted.end()) {
+            std::any_of(gS.adopted.begin(), gS.adopted.end(), [&](ue3::Kept const& k) { return k.Live() == component; })) {
             continue;
         }
         auto const bone = gBaseBoneName.Read<std::uint64_t>(o);
@@ -607,9 +615,9 @@ int AdoptComponents(ue3::Object* pawn, ue3::Object* mesh) {
             continue;
         }
         CallOn(component, gActivate, [](ue3::Params& p) { return p.SetBool("bFlagAsJustAttached", false); });
-        gS.adopted.push_back(component);
+        gS.adopted.push_back(ue3::Kept(component));
         if (r.NameText(system).find("OmniHand") != std::string::npos) {
-            gS.display = component;
+            gS.display = ue3::Kept(component);
         }
         ++adopted;
         log::Info("omni tool: {} on Shepard's mesh at bone {} ({:.1f}, {:.1f}, {:.1f})", r.NameText(system), ue3::runtime::NameText(*bone),
@@ -620,18 +628,20 @@ int AdoptComponents(ue3::Object* pawn, ue3::Object* mesh) {
 
 // The particle systems leave Shepard's mesh (the screen closed): they stop at once.
 void ReleaseComponents() {
-    for (ue3::Object* const component : gS.adopted) {
-        if (!ue3::runtime::IsAlive(component)) {
+    ue3::Object* const mesh = gS.mesh.Live();
+    for (ue3::Kept const& kept : gS.adopted) {
+        ue3::Object* const component = kept.Live();
+        if (component == nullptr) {
             continue;
         }
         CallOn(component, gDeactivate, [](ue3::Params&) { return true; });
-        if (gS.mesh != nullptr && ue3::runtime::IsAlive(gS.mesh)) {
-            CallOn(gS.mesh, gMeshDetach, [&](ue3::Params& p) { return p.Set("Component", component); });
+        if (mesh != nullptr) {
+            CallOn(mesh, gMeshDetach, [&](ue3::Params& p) { return p.Set("Component", component); });
         }
     }
     gS.adopted.clear();
-    gS.display = nullptr;
-    gS.mesh = nullptr;
+    gS.display = {};
+    gS.mesh = {};
 }
 
 bool SetState(ue3::Object* effect, std::uint8_t state) {
@@ -656,8 +666,8 @@ void Rewake() {
         return;
     }
     gRewokenMs = now;
-    for (ue3::Object* const component : gS.adopted) {
-        if (ue3::runtime::IsAlive(component)) {
+    for (ue3::Kept const& kept : gS.adopted) {
+        if (ue3::Object* const component = kept.Live()) {
             CallOn(component, gActivate, [](ue3::Params& p) { return p.SetBool("bFlagAsJustAttached", false); });
         }
     }
@@ -669,9 +679,11 @@ void Rewake() {
 
 // The effect's two particle systems onto Shepard's mesh, started.
 void Wake() {
-    gS.mesh = player::Mesh(gS.pawn);
+    ue3::Object* const pawn = gS.pawn.Live();
+    ue3::Object* const mesh = pawn != nullptr ? player::Mesh(pawn) : nullptr;
+    gS.mesh = ue3::Kept(mesh);
     gS.adoptedMs = GetTickCount64();
-    gS.woken = AdoptComponents(gS.pawn, gS.mesh);
+    gS.woken = pawn != nullptr ? AdoptComponents(pawn, mesh) : 0;
     log::Info("omni tool: {} of its particle systems on Shepard's mesh", gS.woken);
     gS.powerDone = false;
     FindPowerPath();
@@ -698,14 +710,15 @@ ue3::Object* Create(ue3::Object* pawn, float lifeS) {
 }
 
 void End(char const* why, float fadeS) {
-    if (Alive(gS.effect)) SetBrightness(1.0f);  // leave the game's existing close fade at its authored brightness
+    ue3::Object* const effect = gS.effect.Live();
+    if (Alive(effect)) SetBrightness(1.0f);  // leave the game's existing close fade at its authored brightness
     ReleaseComponents();
-    if (gS.effect != nullptr) {
-        bool const ended = SetLifeTime(gS.effect, fadeS);
+    if (gS.effect) {
+        bool const ended = SetLifeTime(effect, fadeS);
         log::Info("omni tool: off ({}){}", why, ended ? "" : ": the effect was already gone");
     }
-    gS.effect = nullptr;
-    gS.pawn = nullptr;
+    gS.effect = {};
+    gS.pawn = {};
     gS.byHand = false;
     gS.adoptedMs = 0;
     gS.brightness.clear();
@@ -721,10 +734,10 @@ bool Show(float lifeS) {
         gS.why = "no pawn";
         return false;
     }
-    if (Alive(gS.effect) && gS.pawn == pawn) {
+    if (Alive(gS.effect.Live()) && gS.pawn.Live() == pawn) {
         return true;
     }
-    if (gS.effect != nullptr) {
+    if (gS.effect) {
         End("the pawn changed or the effect ended", kFadeS);
     }
     std::uint64_t const now = GetTickCount64();
@@ -732,17 +745,18 @@ bool Show(float lifeS) {
         return false;
     }
     gS.lastTryMs = now;
-    gS.effect = Create(pawn, lifeS);
-    if (gS.effect == nullptr) {
+    ue3::Object* const effect = Create(pawn, lifeS);
+    if (effect == nullptr) {
         log::Warn("omni tool: CreateCrustEffect gave no effect ({})", gS.why);
         SetStatus();
         return false;
     }
-    gS.pawn = pawn;
+    gS.effect = ue3::Kept(effect);
+    gS.pawn = ue3::Kept(pawn);
     ++gS.made;
     Wake();
     gS.why = gS.woken > 0 ? "on" : "on, but no emitter of it found to wake";
-    log::Info("omni tool: on Shepard's arm ({}, {})", ue3::runtime::FullName(gS.effect), ue3::runtime::FullName(pawn));
+    log::Info("omni tool: on Shepard's arm ({}, {})", ue3::runtime::FullName(effect), ue3::runtime::FullName(pawn));
     SetStatus();
     return true;
 }
@@ -789,15 +803,15 @@ static_assert(sizeof(Guid) == 16);
 
 struct State {
     void const* world = nullptr;
-    ue3::Object* effect = nullptr;    // the client effect (an RvrClientEffectMulti), found once per world
+    ue3::Kept effect;                 // the client effect (an RvrClientEffectMulti), found once per world
     bool searched = false;
-    ue3::Object* pawn = nullptr;      // the pawn it was started on
+    ue3::Kept pawn;                   // the pawn it was started on
     Guid id;                          // Start's id: what Stop ends
     std::uint64_t onMs = 0;
     std::uint64_t lastTryMs = 0;
     int made = 0;
     bool byHand = false;
-    ue3::Object* display = nullptr;   // the display's particle system as the effect spawned it
+    ue3::Kept display;                // the display's particle system as the effect spawned it
     std::uint64_t displayLookMs = 0;
     bool displayLogged = false;
     bool displayMissLogged = false;   // why no OmniHand_Loop near Shepard was the player's own (once per start)
@@ -810,7 +824,7 @@ std::string gStatusJson = "{\"on\": false}";
 void SetStatus() {
     std::lock_guard<std::mutex> const lock(gStatusMutex);
     gStatusJson = std::format("{{\"on\": {}, \"made\": {}, \"effect\": {}, \"display\": {}, \"state\": \"{}\", \"onMs\": {}, "
-        "\"route\": \"RvrClientEffectManager\"}}", gS.id.Valid(), gS.made, gS.effect != nullptr, gS.display != nullptr, gS.why, gS.onMs);
+        "\"route\": \"RvrClientEffectManager\"}}", gS.id.Valid(), gS.made, static_cast<bool>(gS.effect), static_cast<bool>(gS.display), gS.why, gS.onMs);
 }
 
 ue3::Object* Effect() {
@@ -819,8 +833,8 @@ ue3::Object* Effect() {
         gS = State{};
         gS.world = world;
     }
-    if (gS.effect != nullptr && ue3::runtime::IsAlive(gS.effect)) {
-        return gS.effect;
+    if (ue3::Object* const live = gS.effect.Live()) {
+        return live;
     }
     if (gS.searched) {
         return nullptr;
@@ -835,7 +849,7 @@ ue3::Object* Effect() {
         }
         std::string const name = r.FullName(o);
         if (name.size() >= kEffect.size() && name.compare(name.size() - kEffect.size(), kEffect.size(), kEffect) == 0) {
-            gS.effect = o;
+            gS.effect = ue3::Kept(o);
             log::Info("omni tool: the game's omni-tool is {} (ME3's client effect)", name);
             return o;
         }
@@ -887,7 +901,7 @@ char const* NotOurs(ue3::Object* system) {
     }
     void const* const target = gEffectTarget.Address(component);
     ue3::Object* const instigator = target != nullptr ? gEffectInstigator.Read<ue3::Object*>(target).value_or(nullptr) : nullptr;
-    if (instigator == nullptr || instigator != gS.pawn) {
+    if (instigator == nullptr || instigator != gS.pawn.Live()) {
         return "started for someone else (a squadmate's, or another effect)";
     }
     return nullptr;
@@ -899,10 +913,10 @@ char const* NotOurs(ue3::Object* system) {
 // Shepard's bones; a pooled one keeps the template after it stopped, and a squadmate's omni-tool has the same one: neither is
 // the player's display (the nearest within 250 units used to be taken, whichever it was).
 void FindDisplay() {
-    if (gS.display != nullptr && ue3::runtime::IsAlive(gS.display) && NotOurs(gS.display) == nullptr) {
+    if (ue3::Object* const liveDisplay = gS.display.Live(); liveDisplay != nullptr && NotOurs(liveDisplay) == nullptr) {
         return;
     }
-    gS.display = nullptr;
+    gS.display = {};
     std::uint64_t const now = GetTickCount64();
     if (now - gS.displayLookMs < 500) {
         return;
@@ -912,13 +926,15 @@ void FindDisplay() {
         float m[16];
     };
     constexpr float kDisplayNearUnits = 250.0f;
-    auto const pawnAt = player::Location(gS.pawn);
+    ue3::Object* const pawn = gS.pawn.Live();
+    auto const pawnAt = pawn != nullptr ? player::Location(pawn) : std::nullopt;
     if (!pawnAt) {
         return;
     }
     ue3::Reflection& r = ue3::runtime::Get();
     ue3::Class* const cls = gParticleClass.Get();
     float best = kDisplayNearUnits;
+    ue3::Object* bestDisplay = nullptr;
     std::string skipped;  // the candidates near Shepard that weren't ours, and why (logged once while none is)
     for (std::int32_t i = 0, n = cls != nullptr ? r.ObjectCount() : 0; i < n; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
@@ -947,16 +963,19 @@ void FindDisplay() {
         }
         if (d < best) {
             best = d;
-            gS.display = o;
+            bestDisplay = o;
         }
     }
-    if (gS.display != nullptr && !gS.displayLogged) {
+    if (bestDisplay != nullptr) {
+        gS.display = ue3::Kept(bestDisplay);
+    }
+    if (bestDisplay != nullptr && !gS.displayLogged) {
         gS.displayLogged = true;
-        ue3::Object* const owner = gComponentOwner.Read<ue3::Object*>(gS.display).value_or(nullptr);
-        log::Info("omni tool: its display is {} ({:.0f} units from Shepard; its actor {}; the player's own, live){}", r.FullName(gS.display),
+        ue3::Object* const owner = gComponentOwner.Read<ue3::Object*>(bestDisplay).value_or(nullptr);
+        log::Info("omni tool: its display is {} ({:.0f} units from Shepard; its actor {}; the player's own, live){}", r.FullName(bestDisplay),
             best, owner != nullptr ? r.FullName(owner) : std::string("none"),
             skipped.empty() ? std::string() : std::format("; passed over: {}", skipped));
-    } else if (gS.display == nullptr && !skipped.empty() && !gS.displayMissLogged && now - gS.onMs > 2000) {
+    } else if (bestDisplay == nullptr && !skipped.empty() && !gS.displayMissLogged && now - gS.onMs > 2000) {
         gS.displayMissLogged = true;
         log::Info("omni tool: no display of the player's own near Shepard yet (the screens project from the controller's wrist): {}",
             skipped);
@@ -964,21 +983,21 @@ void FindDisplay() {
 }
 
 void End(char const* why, bool cooldown) {
-    if (gS.id.Valid() && gS.effect != nullptr && ue3::runtime::IsAlive(gS.effect)) {
+    if (ue3::Object* const effect = gS.effect.Live(); gS.id.Valid() && effect != nullptr) {
         ue3::Object* const manager = Manager();
         bool ended = false;
         if (manager != nullptr && gStop.Get() != nullptr) {
             ue3::Params p(ue3::runtime::Get(), gStop.Get());
-            ended = p.Set("pEffect", gS.effect) && p.Set("Id", gS.id) && p.SetBool("bAllowCooldown", cooldown) &&
+            ended = p.Set("pEffect", effect) && p.Set("Id", gS.id) && p.SetBool("bAllowCooldown", cooldown) &&
                     ue3::runtime::Call(manager, gStop.Get(), p);
         }
         log::Info("omni tool: off ({}){}", why, ended ? "" : ": RvrClientEffectManager.Stop wasn't called");
     }
     gS.id = {};
-    gS.pawn = nullptr;
+    gS.pawn = {};
     gS.byHand = false;
     gS.onMs = 0;
-    gS.display = nullptr;
+    gS.display = {};
     gS.why = why;
     SetStatus();
 }
@@ -990,7 +1009,7 @@ bool Show() {
         gS.why = "no pawn";
         return false;
     }
-    if (gS.id.Valid() && gS.pawn == pawn && ue3::runtime::IsAlive(pawn)) {
+    if (gS.id.Valid() && gS.pawn.Live() == pawn) {
         FindDisplay();
         return true;
     }
@@ -1024,9 +1043,9 @@ bool Show() {
         SetStatus();
         return false;
     }
-    gS.pawn = pawn;
+    gS.pawn = ue3::Kept(pawn);
     gS.onMs = now;
-    gS.display = nullptr;
+    gS.display = {};
     gS.displayLookMs = 0;
     gS.displayMissLogged = false;
     ++gS.made;
@@ -1063,7 +1082,7 @@ void Tick(bool wanted) {
 #if defined(MEVR_GAME_LE2)
         Rewake();
 #endif
-    } else if (gS.effect != nullptr && !gS.byHand) {
+    } else if (gS.effect && !gS.byHand) {
         End("the screen closed", kFadeS);
     }
     PowerStep();
@@ -1094,7 +1113,7 @@ std::string Console(std::string_view args) {
     words >> sub >> number;
     float const seconds = static_cast<float>(ini::Number(number).value_or(0.0));
     if (sub == "on") {
-        if (Alive(gS.effect)) End("restart power-up by hand", kFadeS);
+        if (Alive(gS.effect.Live())) End("restart power-up by hand", kFadeS);
         gS.lastTryMs = 0;
         bool const ok = Show(seconds > 0.0f ? seconds : kLifeS);
         gS.byHand = ok;
@@ -1102,15 +1121,16 @@ std::string Console(std::string_view args) {
             log::Info("omni tool: power-up curve {:.2f} s = {:.4f} luminance (engine path: {})", t,
                 vr::omni_power::Luminance(t), gS.powerPath);
         }
-        return ok ? std::format("omni tool on: {}", ue3::runtime::FullName(gS.effect)) : std::format("omni tool: not made ({})", gS.why);
+        return ok ? std::format("omni tool on: {}", ue3::runtime::FullName(gS.effect.Live())) : std::format("omni tool: not made ({})", gS.why);
     }
     if (sub == "params") {
-        if (!Alive(gS.effect)) {
+        ue3::Object* const effect = gS.effect.Live();
+        if (!Alive(effect)) {
             log::Info("omni tool: params discovery: no live effect; open the wrist screen or use 'mevr omnitool on' first");
             return "omni tool: no live effect to inspect";
         }
         DiscoverPower(true,nullptr,true);
-        auto const cached = gCachedParameters.ElementsOf(gS.effect);
+        auto const cached = gCachedParameters.ElementsOf(effect);
         log::Info("omni tool: cached parameters: {}",cached ? std::format("{} entries",cached->count) : "reflection/read unavailable (or no live effect)");
         return "omni tool: read-only params discovery written to the log";
     }
@@ -1124,7 +1144,7 @@ std::string Console(std::string_view args) {
         return std::format("omni tool: {} emitters woken", gS.woken);
     }
     if (sub == "setstate") {
-        bool const ok = SetState(gS.effect, static_cast<std::uint8_t>(seconds));
+        bool const ok = SetState(gS.effect.Live(), static_cast<std::uint8_t>(seconds));
         return std::format("omni tool: SetState({}) {}", static_cast<int>(seconds), ok ? "called" : "failed");
     }
     return StatusJson();
@@ -1137,7 +1157,7 @@ std::string Console(std::string_view args) {
         gS.lastTryMs = 0;
         bool const ok = Show();
         gS.byHand = ok;
-        return ok ? std::format("omni tool on: {}", ue3::runtime::FullName(gS.effect)) : std::format("omni tool: not started ({})", gS.why);
+        return ok ? std::format("omni tool on: {}", ue3::runtime::FullName(gS.effect.Live())) : std::format("omni tool: not started ({})", gS.why);
     }
     if (sub == "off") {
         End("by hand", true);
@@ -1161,29 +1181,30 @@ std::string TintForTest(float red, float green, float blue) {
     // Test only (research/106 section 7, the biotic arm spike): the gauntlet's own colour particle parameters set to (r, g, b) at
     // their authored strength, so the game's hologram can be judged in violet. Per instance: no package material changes, and the
     // next effect starts as authored.
-    if (!Alive(gS.effect)) return "omni tool: no live effect (mevr omnitool on first)";
+    if (!Alive(gS.effect.Live())) return "omni tool: no live effect (mevr omnitool on first)";
     std::vector<PowerBinding> list;
     DiscoverPower(false, &list, false);
     int vectors = 0, colors = 0, called = 0;
     for (auto const& b : list) {
-        if (!ue3::runtime::IsAlive(b.object)) continue;
+        ue3::Object* const object = b.object.Live();
+        if (object == nullptr) continue;
         if (b.type == 2) {
             ++vectors;
             float const peak = std::max({b.vector.x, b.vector.y, b.vector.z, 0.001f});
-            called += CallOn(b.object, gSetVector, [&](ue3::Params& p) {
+            called += CallOn(object, gSetVector, [&](ue3::Params& p) {
                 return p.Set("ParameterName", b.name) && p.Set("Param", ue3::Vector{red * peak, green * peak, blue * peak});
             }) ? 1 : 0;
             log::Info("omni tool: tint (test) vector '{}' on {} was ({:.2f}, {:.2f}, {:.2f})", ue3::runtime::NameText(b.name),
-                ue3::runtime::FullName(b.object), b.vector.x, b.vector.y, b.vector.z);
+                ue3::runtime::FullName(object), b.vector.x, b.vector.y, b.vector.z);
         } else if (b.type == 3) {
             ++colors;
             float const peak = static_cast<float>(std::max({b.color.r, b.color.g, b.color.b, std::uint8_t{1}}));
             auto byte = [peak](float c) { return static_cast<std::uint8_t>(std::clamp(std::lround(c * peak), 0L, 255L)); };
-            called += CallOn(b.object, gSetColor, [&](ue3::Params& p) {
+            called += CallOn(object, gSetColor, [&](ue3::Params& p) {
                 return p.Set("ParameterName", b.name) && p.Set("Param", Color{byte(blue), byte(green), byte(red), b.color.a});
             }) ? 1 : 0;
             log::Info("omni tool: tint (test) colour '{}' on {} was ({}, {}, {}, {})", ue3::runtime::NameText(b.name),
-                ue3::runtime::FullName(b.object), b.color.r, b.color.g, b.color.b, b.color.a);
+                ue3::runtime::FullName(object), b.color.r, b.color.g, b.color.b, b.color.a);
         }
     }
     return std::format("omni tool: tint (test) ({:.2f}, {:.2f}, {:.2f}): {} vector and {} colour particle parameters, {} set; "
@@ -1198,7 +1219,7 @@ std::string TintForTest(float red, float green, float blue) {
 
 std::uint64_t OnMs() {
 #if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2)
-    return Alive(gS.effect) ? gS.adoptedMs : 0;
+    return Alive(gS.effect.Live()) ? gS.adoptedMs : 0;
 #elif defined(MEVR_GAME_LE3)
     return gS.id.Valid() ? gS.onMs : 0;
 #else
@@ -1211,22 +1232,24 @@ std::optional<ue3::Vector> DisplayWorld() {
     // Its first transforms are the animation's arm (arm IK takes the arms the tick a wrist screen opens, the attached component
     // updates with the mesh after it): the screen's opening place came out 0.9 m off (2026-11-04).
     constexpr std::uint64_t kSettleMs = 150;
-    if (gS.display == nullptr || !ue3::runtime::IsAlive(gS.display) || GetTickCount64() - gS.adoptedMs < kSettleMs) {
+    ue3::Object* const display = gS.display.Live();
+    if (display == nullptr || GetTickCount64() - gS.adoptedMs < kSettleMs) {
         return std::nullopt;
     }
-    auto const m = gLocalToWorld.Read<Matrix>(gS.display);
+    auto const m = gLocalToWorld.Read<Matrix>(display);
     if (!m) {
         return std::nullopt;
     }
     return ue3::Vector{m->m[12], m->m[13], m->m[14]};
 #elif defined(MEVR_GAME_LE3)
-    if (!gS.id.Valid() || gS.display == nullptr || !ue3::runtime::IsAlive(gS.display) || GetTickCount64() - gS.onMs < kSettleMs) {
+    ue3::Object* const display = gS.display.Live();
+    if (!gS.id.Valid() || display == nullptr || GetTickCount64() - gS.onMs < kSettleMs) {
         return std::nullopt;
     }
     struct Matrix {
         float m[16];  // FMatrix, row-major; the translation is the last row
     };
-    auto const m = gLocalToWorld.Read<Matrix>(gS.display);
+    auto const m = gLocalToWorld.Read<Matrix>(display);
     if (!m) {
         return std::nullopt;
     }
@@ -1247,13 +1270,15 @@ std::string StatusJson() {
 
 void Shutdown() {
 #if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2)
-    if (gS.effect != nullptr && engine::World() == gS.world) {
+    if (gS.effect && engine::World() == gS.world) {
         End("the mod unloads", kFadeS);
     }
+    gS = State{};
 #elif defined(MEVR_GAME_LE3)
     if (gS.id.Valid() && engine::World() == gS.world) {
         End("the mod unloads", true);
     }
+    gS = State{};
 #endif
 }
 

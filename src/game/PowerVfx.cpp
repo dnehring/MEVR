@@ -52,6 +52,7 @@ ue3::FunctionRef gStartPhase{"SFXGame.BioPowerScript.StartPhase", ue3::kEveryGam
 // The charge script's own StartPhase: the engine runs a script's override (ProcessEvent and script calls match the function they
 // run), so a handler on the base never sees the charge (research/86 9.10). Content: in memory with the level (BioP_Char's powers).
 ue3::FunctionRef gChargeStartPhase{"SFXGameContent_Powers.SFXPowerScript_BioticCharge.StartPhase", ue3::kEveryGame};
+std::uint32_t gHookEpoch = 0;
 ue3::Function* gHookedOverride = nullptr;   // the override the handlers were added for
 double gOverrideCheckS = 0.0;
 // Test only (`mevr vfx chargedrones on`): ME2's drones refuse the charge (SFXPawn_AssaultDrone's own CanBeBioticCharged; the
@@ -257,8 +258,18 @@ bool OnDroneChargeable(ue3::Object*, ue3::Function*, ue3::Function*, std::uint8_
     return true;
 }
 
+void SyncHookEpoch() {
+    std::uint32_t const epoch = ue3::detail::HandleEpoch();
+    if (gHookEpoch != epoch) {
+        gHookEpoch = epoch;
+        gHookedOverride = nullptr;
+        gHookedDrone = nullptr;
+    }
+}
+
 // The charge's test at a drone (game thread; the answer table has room for a late add).
 bool HookDroneTest() {
+    SyncHookEpoch();
     // The drone's class is the level's: the reflection index misses it when its area streamed in without the object count
     // changing (slots reused), so the live class objects are scanned (a test's path only).
     ue3::Reflection& r = ue3::runtime::Get();
@@ -289,6 +300,7 @@ void HookOverride() {
     if (!gStarted || !ue3::runtime::Up()) {
         return;
     }
+    SyncHookEpoch();
     gChargeStartPhase.Reset();
     ue3::Function* const fn = gChargeStartPhase.Get();
     if (fn == nullptr || fn == gHookedOverride) {
@@ -1275,6 +1287,9 @@ void Shutdown(Link const& link) {
     for (BoltRun& run : gBoltRuns) {
         EndBolt(link, run, "shutdown");
     }
+    gHookEpoch = 0;
+    gHookedOverride = nullptr;
+    gHookedDrone = nullptr;
 }
 
 } // namespace mevr::game::power_vfx

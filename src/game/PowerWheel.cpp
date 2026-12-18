@@ -103,8 +103,8 @@ ue3::ClassRef gLe2HeavyWeapon{"SFXGame.SFXHeavyWeapon", ue3::kEveryGame};
 ue3::FieldRef gLe2Selection{"SFXGame.BioPlayerController", "m_oPlayerSelection", ue3::kEveryGame};
 ue3::FieldRef gLe2SelectionTarget{"SFXGame.BioPlayerSelection", "m_oCurrentSelectionTarget", ue3::kEveryGame};
 ue3::Name gLe2Selected;  // separate from the native quick slots
-ue3::Object* gLe2SelectionPawn = nullptr;
-ue3::Object* gLe2SelectionManager = nullptr;
+ue3::Kept gLe2SelectionPawn;
+ue3::Kept gLe2SelectionManager;
 
 bool Le2AmmoWeaponHeld() {
     auto* const weapon = weapon::HeldObject();
@@ -115,8 +115,8 @@ bool Le2AmmoWeaponHeld() {
 
 #if defined(MEVR_GAME_LE3)
 ue3::Name gLe2Selected;  // shared sequel selection state; never writes native quick slots
-ue3::Object* gLe2SelectionPawn = nullptr;
-ue3::Object* gLe2SelectionManager = nullptr;
+ue3::Kept gLe2SelectionPawn;
+ue3::Kept gLe2SelectionManager;
 #endif
 
 // ---- Settings: [PowerWheel] in the mod's settings file, read once a second, its defaults appended when it's missing --
@@ -841,7 +841,7 @@ pw::PowerInfo const gTechInfo{kTechLabel, "Tech", 1, 7, pw::Aim::Target};  // Ov
 bool gBiotics = false;                  // a gesture tile is equipped: the Biotics tile or the Tech tile (gBioKind)
 bio::Kind gBioKind = bio::Kind::Biotics;
 std::string gBioMapped;                 // the game's mapped power it set (a different one ends the mode)
-ue3::Object* gBioPawn = nullptr;        // the pawn it was equipped for (a new one: equipped again)
+ue3::Kept gBioPawn;                      // the pawn it was equipped for (a new one: equipped again)
 std::array<std::optional<Power>, bio::kGestures> gBioPowers;  // Lift, Push, Pull, Shield; read every 0.1 s
 double gBioReadAt = -1e9;
 bio::State gBioState;
@@ -1072,7 +1072,7 @@ void Equip(ue3::Object* controller, Power const& power) {
         gBiotics = true;
         gBioKind = kind;
         gBioMapped = MappedPower(controller);
-        gBioPawn = pawn;
+        gBioPawn = ue3::Kept(pawn);
         gBioPowers = assigned;
         gBioReadAt = gClock;
         gBioState = {};
@@ -1152,7 +1152,7 @@ char const* LockWhy() {
 std::string GunText(Seen const& seen) {
     return seen.gunDeg < 180.0f ? std::format("{:.1f} from the gun's barrel", seen.gunDeg) : std::string("no gun in hand");
 }
-ue3::Object* gTarget = nullptr;
+ue3::Kept gTarget;
 engine::UnrealVector gTargetAt{};
 bool gTargetVisible = true;   // the locked hostile in sight of the hand at the last scan (else the marker's look behind cover)
 std::optional<engine::UnrealVector> gPlace;  // where a place power would land (no target)
@@ -1216,15 +1216,16 @@ XrPosef LeftTargetingPose(vr::controllers::State const& controllers) {
 std::optional<Power> ReadyPower(ue3::Object* controller, ue3::Object* pawn) {
 #if defined(MEVR_GAME_LE3)
     (void)controller;
-    if (gLe2Selected.Key() == 0 || pawn != gLe2SelectionPawn ||
-        gPowerManager.Read<ue3::Object*>(pawn).value_or(nullptr) != gLe2SelectionManager) return std::nullopt;
+    if (gLe2Selected.Key() == 0 || pawn != gLe2SelectionPawn.Live() ||
+        gPowerManager.Read<ue3::Object*>(pawn).value_or(nullptr) != gLe2SelectionManager.Live()) return std::nullopt;
     auto const roster = ReadRoster(pawn, false);
     for (auto const& power : roster) if (power.name == gLe2Selected) return power;
     return std::nullopt;
 #elif defined(MEVR_GAME_LE2)
     (void)controller;
-    if (gLe2Selected.Key() == 0 || pawn != gLe2SelectionPawn) return std::nullopt;
-    auto const list = ue3::runtime::IsAlive(gLe2SelectionManager) ? gManagedPowers.ElementsOf(gLe2SelectionManager) : std::nullopt;
+    if (gLe2Selected.Key() == 0 || pawn != gLe2SelectionPawn.Live()) return std::nullopt;
+    ue3::Object* const selectionManager = gLe2SelectionManager.Live();
+    auto const list = selectionManager != nullptr ? gManagedPowers.ElementsOf(selectionManager) : std::nullopt;
     if (!list) return std::nullopt;
     for (int i = 0; i < list->count && i < 64; ++i) {
         auto* const slot = static_cast<ue3::Object**>(list->At(i));
@@ -1718,30 +1719,40 @@ bool Cast(ue3::Object* controller, Power const& power, ue3::Object* target, std:
     // ME2's Biotic Charge admits only the game's own selection target (SFXPowerScript_BioticCharge.CanStartPower reads
     // BioPlayerController.m_oPlayerSelection.m_oCurrentSelectionTarget, inside this call) and refused every hand-locked target
     // the selection hadn't picked: the lock's target is the selection for the call, the game's put back after (it chooses again
-    // each tick).
+    // each tick). Wrapped in a POD __try/__finally so an unwind cannot leave the selection mutated.
     ue3::Object* const selection = target != nullptr ? gLe2Selection.Read<ue3::Object*>(controller).value_or(nullptr) : nullptr;
     ue3::Object** const selected = selection != nullptr ? gLe2SelectionTarget.In<ue3::Object*>(selection) : nullptr;
     ue3::Object* const gameSelected = selected != nullptr ? *selected : nullptr;
     bool const standIn = selected != nullptr && gameSelected != target;
-    if (standIn) {
-        *selected = target;
-        write_journal::Wrote("PowerWheel.SelectionTarget", selected, sizeof(*selected));
-    }
     // The Charge's check may run a tick later; it says why it refused (game/BioticCharge).
     biotic_charge::BeforeCast(controller, target);
-#endif
-    bool ok = ue3::runtime::Call(input, fn, parms) && parms.ReturnBool().value_or(false);
+    auto const callWithStandIn = [](ue3::Object* inObj, ue3::Function* f, ue3::Params* p, ue3::Object* selObj,
+        ue3::Object** selField, ue3::Object* tgt, ue3::Object* prev, bool doStandIn) -> bool {
+        if (doStandIn) {
+            *selField = tgt;
+            write_journal::Wrote("PowerWheel.SelectionTarget", selField, sizeof(*selField));
+        }
+        bool called = false;
+        __try {
+            called = ue3::runtime::Call(inObj, f, *p) && p->ReturnBool().value_or(false);
+        } __finally {
+            if (doStandIn && ue3::runtime::IsAlive(selObj) && *selField == tgt) {
+                *selField = (prev == nullptr || ue3::runtime::IsAlive(prev)) ? prev : nullptr;
+                write_journal::Wrote("PowerWheel.SelectionTarget", selField, sizeof(*selField));
+            }
+        }
+        return called;
+    };
+    bool ok = callWithStandIn(input, fn, &parms, selection, selected, target, gameSelected, standIn);
     std::string refusal = "the game refused it";
-#if defined(MEVR_GAME_LE2)
-    if (standIn && *selected == target) {
-        *selected = gameSelected;
-        write_journal::Wrote("PowerWheel.SelectionTarget", selected, sizeof(*selected));
-    }
     // ActivatePower says yes when it took the request; the Charge's own check inside it can still refuse (Shepard's "no target").
     if (auto const verdict = biotic_charge::AfterCast(); ok && verdict && !verdict->empty()) {
         ok = false;
         refusal = "the game refused it: " + *verdict;
     }
+#else
+    bool ok = ue3::runtime::Call(input, fn, parms) && parms.ReturnBool().value_or(false);
+    std::string refusal = "the game refused it";
 #endif
     gLastCast = std::format("{} at {}{}: {}", power.info->name, target != nullptr ? NameOf(target) : std::string("no actor"),
         at ? std::format(" ({:.0f}, {:.0f}, {:.0f})", at->x, at->y, at->z) : std::string(),
@@ -1811,16 +1822,16 @@ std::string gLastBolt = "none";
 unsigned gBolts = 0;
 
 ue3::Object* EffectDefaults() {
-    static ue3::Object* cached = nullptr;
-    if (cached != nullptr && ue3::runtime::IsAlive(cached)) {
-        return cached;
+    static ue3::Kept cached;
+    if (ue3::Object* const live = cached.Live()) {
+        return live;
     }
     ue3::Reflection& r = ue3::runtime::Get();
     ue3::Class* const cls = gVisualEffectClass.Get();
     for (std::int32_t i = 0, n = cls != nullptr ? r.ObjectCount() : 0; i < n; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
         if (o != nullptr && r.ClassOf(o) == cls && (r.FlagsOf(o) & kClassDefaultFlag) != 0) {
-            cached = o;
+            cached = ue3::Kept(o);
             return o;
         }
     }
@@ -2018,7 +2029,7 @@ void TickBolt() {
 ue3::FunctionRef gInCombatStateFn{"SFXGame.BioPawn.IsInCombatActionState"};
 bool gUnarmedRelease = true;   // `mevr powerwheel unarmed on|off` (tests)
 double gUnarmedReleaseAt = -1.0;
-ue3::Object* gUnarmedPawn = nullptr;
+ue3::Kept gUnarmedPawn;
 
 bool WeaponOut(ue3::Object* pawn) {
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
@@ -2070,7 +2081,7 @@ void TickUnarmedFinish() {
     }
     ue3::Object* const controller = player::Controller();
     ue3::Object* const pawn = controller != nullptr ? player::BioPawn(controller) : nullptr;
-    if (pawn == nullptr || pawn != gUnarmedPawn) {
+    if (pawn == nullptr || pawn != gUnarmedPawn.Live()) {
         gUnarmedWatchUntil = -1.0;
         return;
     }
@@ -2108,6 +2119,15 @@ void TickUnarmedFinish() {
         gClock - gUnarmedCastAt, cleared, unread > 0 ? std::format(", {} not found", unread) : std::string());
 }
 
+void CallReleasePowerByMod(ue3::Object* pawn, ue3::Function* fn, ue3::Params* parms) {
+    gReleaseByMod = true;
+    __try {
+        ue3::runtime::Call(pawn, fn, *parms);  // the casting animation's notify, as the game sends it
+    } __finally {
+        gReleaseByMod = false;
+    }
+}
+
 void TickUnarmedRelease() {
     TickUnarmedFinish();
     if (gUnarmedReleaseAt < 0.0 || gClock < gUnarmedReleaseAt) {
@@ -2116,13 +2136,11 @@ void TickUnarmedRelease() {
     gUnarmedReleaseAt = -1.0;
     ue3::Object* const controller = player::Controller();
     ue3::Object* const pawn = controller != nullptr ? player::BioPawn(controller) : nullptr;
-    if (gReleasedSinceCast || pawn == nullptr || pawn != gUnarmedPawn || gReleasePowerFn.Get() == nullptr) {
+    if (gReleasedSinceCast || pawn == nullptr || pawn != gUnarmedPawn.Live() || gReleasePowerFn.Get() == nullptr) {
         return;
     }
     ue3::Params parms(ue3::runtime::Get(), gReleasePowerFn.Get());
-    gReleaseByMod = true;
-    ue3::runtime::Call(pawn, gReleasePowerFn.Get(), parms);  // the casting animation's notify, as the game sends it
-    gReleaseByMod = false;
+    CallReleasePowerByMod(pawn, gReleasePowerFn.Get(), &parms);
 }
 
 // ---- Self-cast gestures and the omni-tool (research/55 section 10) --------------------------------------------------------
@@ -2178,7 +2196,7 @@ void AfterCast(Power const& power, ue3::Object* pawn) {
     if (gUnarmedRelease && !WeaponOut(pawn)) {
         auto const learned = gReleaseDelay.find(power.label);
         gUnarmedReleaseAt = gClock + (learned != gReleaseDelay.end() ? learned->second : kDefaultReleaseS);
-        gUnarmedPawn = pawn;
+        gUnarmedPawn = ue3::Kept(pawn);
         gUnarmedCastAt = gClock;
         gUnarmedWatchUntil = gUnarmedFinish ? gClock + kUnarmedFinishWatchS : -1.0;
     }
@@ -2287,7 +2305,7 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         PlayBioFeel(link, quiet);
         gLockWhy = why;
         gLock = {};
-        gTarget = nullptr;
+        gTarget = {};
         ClearSought(why);
         publish();
     };
@@ -2302,7 +2320,7 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         return;
     }
     std::string const mappedNow = MappedPower(controller);
-    if (pawn != gBioPawn || mappedNow.empty() || mappedNow == "None") {
+    if (pawn != gBioPawn.Live() || mappedNow.empty() || mappedNow == "None") {
         // A load, a new pawn or power manager: the tile again for it (the sequels' selection starts empty then).
         Power tile;
         tile.info = TileInfo(gBioKind);
@@ -2387,15 +2405,16 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
     if (raised) {
         gRaisedAt = gClock;
     }
-    bool const windUp = hand && !raised && gTarget != nullptr && ue3::runtime::IsAlive(gTarget) && gClock - gRaisedAt <= kWindUpS;
-    std::uint64_t const id = windUp ? reinterpret_cast<std::uint64_t>(gTarget) : pw::UpdateLock(gLock, candidates, gClock, s);
-    ue3::Object* target = windUp ? gTarget : nullptr;
+    ue3::Object* const prevTarget = gTarget.Live();
+    bool const windUp = hand && !raised && prevTarget != nullptr && gClock - gRaisedAt <= kWindUpS;
+    std::uint64_t const id = windUp ? reinterpret_cast<std::uint64_t>(prevTarget) : pw::UpdateLock(gLock, candidates, gClock, s);
+    ue3::Object* target = windUp ? prevTarget : nullptr;
     for (Seen const& seen : gSeen) {
         if (reinterpret_cast<std::uint64_t>(seen.pawn) == id) {
             target = seen.pawn;
             gTargetAt = seen.at;
             gTargetVisible = seen.visible;
-            if (target != gTarget) {
+            if (target != prevTarget) {
                 ++gLocks;
                 log::Info("power wheel: {} locked on {} ({:.1f} m, {:.1f} deg from the left hand's ray, {:.1f} from the gaze, {}; {})",
                     bio::KindName(gBioKind), NameOf(target), seen.distanceM, seen.angleDeg, seen.gazeDeg, GunText(seen), LockWhy());
@@ -2405,7 +2424,7 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
             }
         }
     }
-    gTarget = target;
+    gTarget = ue3::Kept(target);
     ue3::Object* const locked = target;
     // Enemy first (research/86 section 10.11): with nothing locked, the hostile a gesture would seek, kept current for the marker.
     // The gestures that don't point the hand (lift, pull, slam) seek by the gaze too, so all of them do: one target for the marker.
@@ -2487,7 +2506,7 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         // The wind-up only for a gesture whose power would cast now: assigned, available, ready, with a target where it needs one.
         auto const& slot = gBioPowers[static_cast<std::size_t>(bio::Index(step.building))];
         bool const ready = slot && slot->enabled && slot->cooldown <= 0.0f &&
-                           (slot->info->aim != pw::Aim::Target || gTarget != nullptr || gSought.pawn != nullptr);
+                           (slot->info->aim != pw::Aim::Target || gTarget.Live() != nullptr || gSought.pawn != nullptr);
         if (ready) {
             feel.building = step.building;
             feel.progress = step.progress;
@@ -2783,7 +2802,7 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
 std::optional<Lent> gLent;          // this tick's lent power (Lend); nullopt: Shepard's own
 std::string gLentName;              // the lent power's name at the last tick (a change is logged)
 bool gLentReady = false;            // the last lent tick could aim (on foot, a head-tracked view)
-ue3::Object* gLentPawn = nullptr;   // ...and its pawn and ray: where TakeLentAim seeks from
+ue3::Kept gLentPawn;                // ...and its pawn and ray: where TakeLentAim seeks from
 engine::UnrealVector gLentFrom{};
 engine::UnrealVector gLentDirection{};
 bool gLentRaised = false;           // the left hand was raised: its ray, else the head's
@@ -2804,7 +2823,7 @@ void TickLent(Link const& link, vr::host_view::State const& view, vr::controller
     if (why != nullptr || lent.info == nullptr) {
         gLockWhy = why != nullptr ? why : "lent nothing";
         gLock = {};
-        gTarget = nullptr;
+        gTarget = {};
         ClearSought(gLockWhy.c_str());
         return;
     }
@@ -2834,13 +2853,14 @@ void TickLent(Link const& link, vr::host_view::State const& view, vr::controller
         candidates.push_back({reinterpret_cast<std::uint64_t>(seen.pawn), seen.angleDeg, seen.gazeDeg, seen.distanceM, seen.visible, seen.gunDeg});
     }
     std::uint64_t const id = lent.info->aim != pw::Aim::None ? pw::UpdateLock(gLock, candidates, gClock, s) : 0;
+    ue3::Object* const prevTarget = gTarget.Live();
     ue3::Object* target = nullptr;
     for (Seen const& seen : gSeen) {
         if (reinterpret_cast<std::uint64_t>(seen.pawn) == id) {
             target = seen.pawn;
             gTargetAt = seen.at;
             gTargetVisible = seen.visible;
-            if (target != gTarget) {
+            if (target != prevTarget) {
                 ++gLentLocks;
                 log::Info("power wheel: the squad's {} locked on {} ({:.1f} m, {:.1f} deg from the {}'s ray, {:.1f} from the gaze, {}; {})",
                     lent.info->name, NameOf(target), seen.distanceM, seen.angleDeg, gLentRaised ? "left hand" : "head", seen.gazeDeg,
@@ -2851,13 +2871,13 @@ void TickLent(Link const& link, vr::host_view::State const& view, vr::controller
             }
         }
     }
-    gTarget = target;
+    gTarget = ue3::Kept(target);
     engine::UnrealVector from = Plus(origin, Scaled(direction, 0.06 * upm));
     UpdateSought(pawn, from, direction, true, lent.info->aim != pw::Aim::None, target != nullptr, false);
     if (target == nullptr && gSought.pawn == nullptr && lent.info->aim == pw::Aim::Place) {
         gPlace = Land(pawn, origin, direction, s.rangeM * upm);
     }
-    gLentPawn = pawn;
+    gLentPawn = ue3::Kept(pawn);
     gLentFrom = from;
     gLentDirection = direction;
     gLentReady = true;
@@ -2891,7 +2911,7 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
             gLentReady = false;
             gLockWhy = "the squad's power wheel is open, nothing lit";
             gLock = {};
-            gTarget = nullptr;
+            gTarget = {};
             ClearSought("the squad's power wheel is open");
         }
         if (link.publishLock != nullptr) {
@@ -2949,7 +2969,7 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
         }
         gLockWhy = why;
         gLock = {};
-        gTarget = nullptr;
+        gTarget = {};
         ClearSought(why);
         publish();
         return;
@@ -2988,15 +3008,16 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
     if (raised) {
         gRaisedAt = gClock;
     }
-    bool const windUp = hand && !raised && gTarget != nullptr && ue3::runtime::IsAlive(gTarget) && gClock - gRaisedAt <= kWindUpS;
-    std::uint64_t const id = windUp ? reinterpret_cast<std::uint64_t>(gTarget) : pw::UpdateLock(gLock, candidates, gClock, s);
-    ue3::Object* target = windUp ? gTarget : nullptr;
+    ue3::Object* const prevTarget = gTarget.Live();
+    bool const windUp = hand && !raised && prevTarget != nullptr && gClock - gRaisedAt <= kWindUpS;
+    std::uint64_t const id = windUp ? reinterpret_cast<std::uint64_t>(prevTarget) : pw::UpdateLock(gLock, candidates, gClock, s);
+    ue3::Object* target = windUp ? prevTarget : nullptr;
     for (Seen const& seen : gSeen) {
         if (reinterpret_cast<std::uint64_t>(seen.pawn) == id) {
             target = seen.pawn;
             gTargetAt = seen.at;
             gTargetVisible = seen.visible;
-            if (target != gTarget) {
+            if (target != prevTarget) {
                 ++gLocks;
                 log::Info("power wheel: {} locked on {} ({:.1f} m, {:.1f} deg from the left hand's ray, {:.1f} from the gaze, {}; {})",
                     ready->info->name, NameOf(target), seen.distanceM, seen.angleDeg, seen.gazeDeg, GunText(seen), LockWhy());
@@ -3006,7 +3027,7 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
             }
         }
     }
-    gTarget = target;
+    gTarget = ue3::Kept(target);
     ue3::Object* const locked = target;
     // The bolt leaves 6 cm ahead of the hand (the test hand with `aimhead`: held out low and left); its way to the target is planned
     // from there (game/PowerArc: straight, or round cover).
@@ -3398,10 +3419,10 @@ void Tick(double deltaSeconds, Link const& link) {
     sequel_cooldowns::Tick(pawn);  // ME2: the player's new power instances recharge on their own (research/107)
     biotic_charge::Tick();         // ME2: the Charge's check said, its hit on arrival
     auto* const manager = pawn != nullptr ? gPowerManager.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
-    if (pawn != gLe2SelectionPawn || manager != gLe2SelectionManager) {
+    if (pawn != gLe2SelectionPawn.Live() || manager != gLe2SelectionManager.Live()) {
         gLe2Selected = {};
-        gLe2SelectionPawn = pawn;
-        gLe2SelectionManager = manager;
+        gLe2SelectionPawn = ue3::Kept(pawn);
+        gLe2SelectionManager = ue3::Kept(manager);
         gEquipped.clear();
         gCoach = {};
     }
@@ -3962,8 +3983,9 @@ std::string Console(std::string_view args) {
         return out + "\n  last: " + gBioLast;
     }
     if (verb == "lock") {
-        std::string out = std::format("power wheel: lock {}; target {}{}; place {}; last cast: {}", gLockWhy, NameOf(gTarget),
-            gTarget == nullptr ? "" : gLock.gun ? " (your gun's target)" : gLock.automatic ? " (automatic)" : "",
+        ue3::Object* const liveTarget = gTarget.Live();
+        std::string out = std::format("power wheel: lock {}; target {}{}; place {}; last cast: {}", gLockWhy, NameOf(liveTarget),
+            liveTarget == nullptr ? "" : gLock.gun ? " (your gun's target)" : gLock.automatic ? " (automatic)" : "",
             gPlace ? std::format("({:.0f}, {:.0f}, {:.0f})", gPlace->x, gPlace->y, gPlace->z) : std::string("none"), gLastCast);
         out += std::format("\n  the marker shows {}; the push would seek {} (shown {}, taken {}; {} searches, {:.2f} ms each, {:.2f} at most)",
             pw::Name(gPick), gSought.pawn != nullptr ? gSoughtLast : std::string("nothing"), gSoughtShows, gSoughtTaken, gSoughtSearches,
@@ -4037,6 +4059,7 @@ std::string StatusJson() {
     }
     // Up(), not Ready(): this runs on every game (the sequels' wheel keeps its own selection; ME1 reads the game's mapped power).
     ue3::Object* const controller = ue3::runtime::Up() ? player::Controller() : nullptr;
+    ue3::Object* const liveTarget = gTarget.Live();
     return std::format("{{\"on\": {}, \"why\": {}, \"open\": {}, \"toggled\": {}, \"serial\": {}, \"roster\": [{}], \"selected\": {}, "
                        "\"hand\": [{}, {}], \"pose\": [{}, {}, {}], \"equipped\": {}, \"mappedPower\": {}, \"last\": {}, \"opened\": {}, "
                        "\"equips\": {}, \"cancels\": {}, \"picks\": {}, \"gesture\": {}, \"gestureTarget\": [{}, {}, {}], "
@@ -4050,8 +4073,8 @@ std::string StatusJson() {
         json::JsonString(gEquipped), json::JsonString(MappedPower(controller)), json::JsonString(gLastEvent), gOpened, gEquips, gCancels,
         gPicks, json::JsonString(gEquipped.empty() ? "none" : pw::Name(pw::SelfGestureFor(gEquipped.c_str()))),
         json::JsonNumber(gSelfView.target.x), json::JsonNumber(gSelfView.target.y), json::JsonNumber(gSelfView.target.z),
-        json::JsonString(gLockWhy), json::JsonString(NameOf(gTarget)), gTarget != nullptr && gLock.automatic ? "true" : "false",
-        gTarget != nullptr && gLock.gun ? "true" : "false", gSeen.size(), gLocks, gPushes, gCastCount, gRefused,
+        json::JsonString(gLockWhy), json::JsonString(NameOf(liveTarget)), liveTarget != nullptr && gLock.automatic ? "true" : "false",
+        liveTarget != nullptr && gLock.gun ? "true" : "false", gSeen.size(), gLocks, gPushes, gCastCount, gRefused,
         json::JsonString(gLastCast), json::JsonString(pw::Name(gPick)), json::JsonString(NameOf(gSought.pawn)),
         gSought.pawn != nullptr && !gSought.seen.visible ? "true" : "false", gSoughtShows, gSoughtTaken, gSoughtSearches,
         json::JsonNumber(gSoughtMsMax), gCastFreezeAt.size(), gCastFreezes, json::JsonNumber(gLastCastFreezeS),
@@ -4104,14 +4127,20 @@ void Shutdown(Link const& link) {
     gMachine = {};
     gBiotics = false;
     gBioPowers = {};
-    gBioPawn = nullptr;
+    gBioPawn = {};
+    gUnarmedPawn = {};
+    gLentPawn = {};
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    gLe2SelectionPawn = {};
+    gLe2SelectionManager = {};
+#endif
     gRoster.clear();
     gFullRoster.clear();
     gPage = {};
     gRosterChanged = false;
     gSought = {};
     gNoWay.clear();
-    gTarget = nullptr;
+    gTarget = {};
     gLock = {};
     gLent.reset();
     gLentName.clear();
@@ -4254,7 +4283,7 @@ void Lend(std::optional<Lent> const& power) {
     if (!power && gLent) {
         // Given back: Shepard's targeting starts afresh (the squad's target isn't the equipped power's).
         gLock = {};
-        gTarget = nullptr;
+        gTarget = {};
         ClearSought("the squad's power wheel gave the targeting back");
         gLentName.clear();
         gLentReady = false;
@@ -4267,15 +4296,23 @@ AimTaken TakeLentAim(std::string const& what) {
     if (!gLent || !gLentReady || gLent->info == nullptr || gLent->info->aim == pw::Aim::None) {
         return out;
     }
-    if (gTarget != nullptr && ue3::runtime::IsAlive(gTarget)) {
-        out.target = gTarget;
+    if (ue3::Object* const liveTarget = gTarget.Live()) {
+        out.target = liveTarget;
         out.at = Plus(gTargetAt, {0.0, 0.0, kChestUnits});
         out.pick = pw::AimPick::Locked;
-        log::Info("power wheel: {} takes the locked {} ({})", what, NameOf(gTarget), LockWhy());
-    } else if (auto found = TakeSought(gLentPawn, gLentFrom, gLentDirection, true, what)) {
-        out.target = found->seen.pawn;
-        out.at = Plus(found->seen.at, {0.0, 0.0, kChestUnits});
-        out.pick = pw::AimPick::Sought;
+        log::Info("power wheel: {} takes the locked {} ({})", what, NameOf(liveTarget), LockWhy());
+    } else if (ue3::Object* const lentPawn = gLentPawn.Live();
+               lentPawn != nullptr) {
+        if (auto found = TakeSought(lentPawn, gLentFrom, gLentDirection, true, what)) {
+            out.target = found->seen.pawn;
+            out.at = Plus(found->seen.at, {0.0, 0.0, kChestUnits});
+            out.pick = pw::AimPick::Sought;
+        } else if (gLent->info->aim == pw::Aim::Place && gPlace) {
+            out.at = gPlace;
+            out.pick = pw::AimPick::Place;
+            log::Info("power wheel: {} takes the spot the {}'s ray meets ({:.0f}, {:.0f}, {:.0f})", what, gLentRaised ? "left hand" : "head",
+                gPlace->x, gPlace->y, gPlace->z);
+        }
     } else if (gLent->info->aim == pw::Aim::Place && gPlace) {
         out.at = gPlace;
         out.pick = pw::AimPick::Place;

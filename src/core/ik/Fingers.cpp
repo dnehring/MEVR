@@ -301,10 +301,14 @@ int Apply(std::span<Transform> pose, std::span<int const> parents, HandBones con
         if (degrees == 0.0 && std::all_of(bend.begin(), bend.end(), [](double b) { return b <= kRelaxedBendDegrees; })) {
             continue;
         }
-        // Everything under the knuckle, as local transforms, so turning a joint carries all of it.
-        std::vector<int> const sub = Subtree(parents, knuckle);
-        std::vector<int> const subParents = ParentsOf(parents, sub);
-        std::vector<Transform> locals = CaptureRelative(pose, sub, subParents);
+        // Everything under the knuckle, as local transforms, so turning a joint carries all of it (reused scratch).
+        thread_local std::vector<int> sub;
+        thread_local std::vector<char> subMask;
+        thread_local std::vector<int> subParents;
+        thread_local std::vector<Transform> locals;
+        SubtreeInto(parents, knuckle, {}, sub, subMask);
+        ParentsOfInto(parents, sub, subParents);
+        CaptureRelativeInto(pose, sub, subParents, locals);
         if (locals.size() != sub.size() || sub.empty()) {
             continue;
         }
@@ -322,7 +326,7 @@ int Apply(std::span<Transform> pose, std::span<int const> parents, HandBones con
             Vec3 const axisLocal = Rotate(Conjugate(pose[static_cast<std::size_t>(joint)].rotation), axisInComponent);
             Transform& local = locals[static_cast<std::size_t>(at - sub.begin())];
             double const unbend = doStraighten
-                ? std::clamp(straighten, 0.0, 1.0) * std::max(0.0, bend[static_cast<std::size_t>(k)] - kRelaxedBendDegrees)
+                ? SafeClamp(straighten, 0.0, 1.0, 0.0) * SafeMax(bend[static_cast<std::size_t>(k)] - kRelaxedBendDegrees, 0.0)
                 : 0.0;
             local.rotation = Normalize(local.rotation * AboutAxis(axisLocal, degrees - unbend));
         }
@@ -334,12 +338,12 @@ int Apply(std::span<Transform> pose, std::span<int const> parents, HandBones con
 }
 
 Curl FromController(Rule rule, Controller const& c) {
-    double const trigger = std::clamp(c.trigger, 0.0, 1.0);
-    double const squeeze = std::clamp(c.squeeze, 0.0, 1.0);
+    double const trigger = SafeClamp(c.trigger, 0.0, 1.0, 0.0);
+    double const squeeze = SafeClamp(c.squeeze, 0.0, 1.0, 0.0);
     auto const lerp = [](double a, double b, double t) { return a + (b - a) * t; };
     bool const triggerSensor = c.triggerTouch >= 0.0;
     // How much the finger is on the trigger: its sensor's weight, and a pull is a touch whatever the sensor says.
-    double const onTrigger = std::max(triggerSensor ? std::clamp(c.triggerTouch, 0.0, 1.0) : 0.0, std::clamp(trigger * 20.0, 0.0, 1.0));
+    double const onTrigger = SafeMax(triggerSensor ? SafeClamp(c.triggerTouch, 0.0, 1.0, 0.0) : 0.0, SafeClamp(trigger * 20.0, 0.0, 1.0, 0.0));
     Curl curl;
     if (rule == Rule::Gun) {
         // Without a sensor the pull itself brings the finger onto the trigger (research/43's first rule).
@@ -351,7 +355,7 @@ Curl FromController(Rule rule, Controller const& c) {
     curl.finger[kMiddle] = squeeze;
     curl.finger[kRing] = squeeze;
     curl.finger[kPinky] = squeeze;
-    curl.finger[kThumb] = c.thumbTouch >= 0.0 ? lerp(kThumbUp, std::max(squeeze, kThumbOnRest), std::clamp(c.thumbTouch, 0.0, 1.0)) : squeeze;
+    curl.finger[kThumb] = c.thumbTouch >= 0.0 ? lerp(kThumbUp, SafeMax(squeeze, kThumbOnRest), SafeClamp(c.thumbTouch, 0.0, 1.0, 0.0)) : squeeze;
     return curl;
 }
 
@@ -359,8 +363,8 @@ double EaseTouch(double weight, bool touching, double seconds) {
     if (!(weight >= 0.0)) {
         return touching ? 1.0 : 0.0;
     }
-    double const step = std::max(seconds, 0.0) / kTouchBlendS;
-    return touching ? std::min(1.0, weight + step) : std::max(0.0, weight - step);
+    double const step = SafeMax(seconds, 0.0) / kTouchBlendS;
+    return touching ? std::min(1.0, weight + step) : SafeMax(weight - step, 0.0);
 }
 
 } // namespace mevr::ik::fingers

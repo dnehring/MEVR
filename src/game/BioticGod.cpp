@@ -816,9 +816,15 @@ private:
             gBarrier->AfterStartPhase(context);
         }
     }
-    // The handlers on the script's own StartPhase once its class is in memory (the tables have room: a late add moves nothing;
-    // a level that loads the class again gets the new function its own handlers).
+    // The handlers on the script's own StartPhase once its class is in memory; re-attached whenever the
+    // handle epoch advances (world change -> PruneDead() may have evicted an unloaded streamed function
+    // whose reloaded copy later reuses the same heap address).
     void Hook() {
+        std::uint32_t const epoch = ue3::detail::HandleEpoch();
+        if (hookEpoch_ != epoch) {
+            hookEpoch_ = epoch;
+            hooked_ = nullptr;
+        }
         gEntrenchStartPhase.Reset();
         ue3::Function* const fn = gEntrenchStartPhase.Get();
         if (fn == nullptr || fn == hooked_) {
@@ -830,6 +836,7 @@ private:
         hooked_ = fn;
         log::Info("biotic god: barrier: watching {}", gEntrenchStartPhase.Path());
     }
+    std::uint32_t hookEpoch_ = 0;
     ue3::Function* hooked_ = nullptr;
     double hookAt_ = 0.0;
     unsigned casts_ = 0;

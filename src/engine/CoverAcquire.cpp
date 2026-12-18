@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "engine/CoverAcquire.hpp"
 
+#include "core/Exe.hpp"
 #include "core/Hook.hpp"
 #include "core/Log.hpp"
 #include "engine/Addresses.hpp"
+#include "engine/NativeHook.hpp"
 #include "ue3/Runtime.hpp"
 
 #include <Windows.h>
@@ -41,10 +43,8 @@ constexpr std::uint32_t kCoverTraceRva = addresses::kCoverTrace;
 using tTryAcquireCover = void(void* pawn);
 using tCoverTrace = int(void* pawn, float* outNormal, unsigned char* outType, int keepNormal);
 
-tTryAcquireCover* gOrig = nullptr;  // written before the hook goes live (core/Hook)
+NativeHook<tTryAcquireCover> gHook;
 tCoverTrace* gTrace = nullptr;
-bool gInstalled = false;
-std::atomic<int> gInFlight{0};
 std::atomic<void const*> gRefused{nullptr};
 
 std::atomic<unsigned> gRefusedCount{0};
@@ -67,12 +67,6 @@ void ResolveFields() {
     ue3::runtime::FlushNotes();
     gAccelerationOffset = acceleration && acceleration->kind == ue3::Kind::Struct && acceleration->elementSize == 12 ? acceleration->offset : -1;
     gCoverTestAngleOffset = angle && angle->kind == ue3::Kind::Float && angle->elementSize == 4 ? angle->offset : -1;
-}
-
-bool IsFunctionStart(void* address) {
-    DWORD64 imageBase = 0;
-    auto const* const entry = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(address), &imageBase, nullptr);
-    return entry != nullptr && imageBase + entry->BeginAddress == reinterpret_cast<DWORD64>(address);
 }
 
 std::string EntryBytes(void const* address) {
@@ -127,77 +121,61 @@ void Look(void* pawn) {
 // No C++ objects with destructors here, so __finally keeps the in-flight count right even when an
 // exception unwinds through the engine's call.
 void TryAcquireCoverHook(void* pawn) {
-    gInFlight.fetch_add(1, std::memory_order_acquire);
+    gHook.Enter();
     __try {
         if (pawn != nullptr && pawn == gRefused.load(std::memory_order_relaxed)) {
             gRefusedCount.fetch_add(1, std::memory_order_relaxed);
             Look(pawn);
         } else {
-            gOrig(pawn);
+            gHook.Orig()(pawn);
         }
     } __finally {
-        gInFlight.fetch_sub(1, std::memory_order_release);
+        gHook.Leave();
     }
 }
 
 } // namespace
 
 bool Install(hook::Context& init) {
-    if (gInstalled) {
+    if (gHook.Installed()) {
         return true;
     }
     if (kTryAcquireCoverRva == 0) {
         log::Warn("cover: no address for this game's cover test: cover can't be refused (only left once taken)");
         return false;
     }
-    void* const target = init.Resolve(kTryAcquireCoverRva);
-    if (target == nullptr || !IsFunctionStart(target)) {
-        log::Error("cover: the cover test at {} is not a function start; not hooking", target);
-        return false;
-    }
     void* const trace = init.Resolve(kCoverTraceRva);
-    gTrace = trace != nullptr && IsFunctionStart(trace) ? reinterpret_cast<tCoverTrace*>(trace) : nullptr;
+    gTrace = trace != nullptr && exe::IsFunctionStart(trace) ? reinterpret_cast<tCoverTrace*>(trace) : nullptr;
     ResolveFields();
     if (gTrace != nullptr && (gAccelerationOffset < 0 || gCoverTestAngleOffset < 0)) {
         log::Warn("cover: Actor.Acceleration or BioPawn.CoverTestAngle not found through our reflection layer: refused entries "
                   "won't be described");
     }
-    log::Info("cover: the cover test at {} (entry bytes {}); its trace at {}{}", target, EntryBytes(target), trace,
-        gTrace != nullptr ? "" : " (not a function start: refused entries won't be described)");
-    if (!hook::Install(init, kHookName, reinterpret_cast<tTryAcquireCover*>(target), &TryAcquireCoverHook, gOrig)) {
-        log::Error("cover: the cover test hook failed");
+    void* target = nullptr;
+    if (!gHook.Install(init, kHookName, kTryAcquireCoverRva, &TryAcquireCoverHook, &target)) {
         gTrace = nullptr;
         return false;
     }
-    gInstalled = true;
-    log::Info("hooked {}", kHookName);
+    log::Info("cover: hooked {} at {} (entry bytes {}); its trace at {}{}", kHookName, target, EntryBytes(target), trace,
+        gTrace != nullptr ? "" : " (not a function start: refused entries won't be described)");
     return true;
 }
 
 bool Uninstall(hook::Context& init, bool waitForCalls) {
     gRefused.store(nullptr, std::memory_order_relaxed);
-    if (!gInstalled) {
+    if (!gHook.Installed()) {
         return true;
     }
-    if (!hook::Uninstall(init, kHookName)) {
-        return false;  // still live, and still calling gOrig
+    bool const drained = gHook.Uninstall(init, kHookName, waitForCalls);
+    if (drained) {
+        gTrace = nullptr;
+        log::Info("unhooked {}", kHookName);
     }
-    gInstalled = false;
-    // A call already inside the detour finishes with the old code: this module must outlive it.
-    for (int i = 0; waitForCalls && i < 200 && gInFlight.load() > 0; ++i) {
-        Sleep(1);
-    }
-    bool const drained = gInFlight.load() == 0;
-    if (!drained && waitForCalls) {
-        log::Error("cover: {} cover test call(s) still in the hook 200 ms after unhooking", gInFlight.load());
-    }
-    gTrace = nullptr;
-    log::Info("unhooked {}", kHookName);
     return drained;
 }
 
 bool Installed() {
-    return gInstalled;
+    return gHook.Installed();
 }
 
 void Refuse(void const* pawn) {

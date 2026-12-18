@@ -7,6 +7,7 @@
 #include "engine/Engine.hpp"
 #include "engine/GameAdapter.hpp"
 #include "engine/XrToUnreal.hpp"
+#include "game/CdoSpawn.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/Player.hpp"
 #include "game/ViewAnchor.hpp"
@@ -94,9 +95,9 @@ struct LinearColor {
 
 struct State {
     void const* world = nullptr;
-    ue3::Object* actor = nullptr;
-    ue3::Object* component = nullptr;
-    ue3::Object* target = nullptr;
+    ue3::Kept actor;
+    ue3::Kept component;
+    ue3::Kept target;
     int targetSize = 0;
     bool targetFloat = true;
     std::uint64_t generation = 0;  // gGenerations' value for `target`
@@ -147,8 +148,9 @@ ue3::Object* DefaultObject(ue3::Class* cls) {
 }
 
 // The object is still the one we made: alive, of its class, in the world we made it in.
-bool Still(ue3::Object* object, ue3::ClassRef& cls) {
-    return object != nullptr && gState.world == engine::World() && ue3::runtime::IsAlive(object) && ue3::IsA(object, cls);
+bool Still(ue3::Kept const& kept, ue3::ClassRef& cls) {
+    ue3::Object* const object = kept.Live();
+    return object != nullptr && gState.world == engine::World() && ue3::IsA(object, cls);
 }
 
 bool Call(ue3::Object* object, ue3::FunctionRef& function, ue3::Params& params) {
@@ -157,7 +159,7 @@ bool Call(ue3::Object* object, ue3::FunctionRef& function, ue3::Params& params) 
 
 bool SetEnabled(bool on) {
     ue3::Params p(ue3::runtime::Get(), gSetEnabled.Get());
-    if (!p.SetBool("bEnable", on) || !Call(gState.component, gSetEnabled, p)) {
+    if (!p.SetBool("bEnable", on) || !Call(gState.component.Live(), gSetEnabled, p)) {
         return false;
     }
     gState.enabled = on;
@@ -173,7 +175,7 @@ bool FlushComponents() {
     ue3::Params update(ue3::runtime::Get(), gForceUpdate.Get());
     update.SetBool("bCollisionUpdate", false);
     update.SetBool("bTransformOnly", !gState.reattach);
-    if (!Call(gState.actor, gForceUpdate, update)) {
+    if (!Call(gState.actor.Live(), gForceUpdate, update)) {
         return false;
     }
     gState.reattach = false;
@@ -243,28 +245,24 @@ ue3::Object* SpawnActor(ue3::Object* controller, ue3::Vector const& at) {
     if (wasStatic || wasNoDelete) {
         log::Info("scope capture: SceneCapture2DActor's defaults say{}{}: cleared for the spawn and put back", wasStatic ? " bStatic" : "",
             wasNoDelete ? " bNoDelete" : "");
-        WriteBool(gStatic, defaults, false, "ScopeCapture.default bStatic");
-        WriteBool(gNoDelete, defaults, false, "ScopeCapture.default bNoDelete");
     }
     ue3::Params p(ue3::runtime::Get(), gSpawn.Get());
     p.Set("SpawnClass", cls);
     p.Set("SpawnOwner", controller);
     p.Set("SpawnLocation", at);
     p.SetBool("bNoCollisionFail", true);
-    Call(controller, gSpawn, p);
-    if (wasStatic || wasNoDelete) {
-        WriteBool(gStatic, defaults, wasStatic, "ScopeCapture.default bStatic");
-        WriteBool(gNoDelete, defaults, wasNoDelete, "ScopeCapture.default bNoDelete");
-    }
+    cdo_spawn::CallSpawnClearingCdoFlags(controller, gSpawn.Get(), p, defaults, gStatic, gNoDelete, "ScopeCapture.default CDO");
     ue3::Object* const actor = p.Return<ue3::Object*>().value_or(nullptr);
     return ue3::IsA(actor, gActorClass) ? actor : nullptr;
 }
 
 bool SetParameters(float fovDeg, float nearUnits, float farUnits) {
+    ue3::Object* const target = gState.target.Live();
+    ue3::Object* const component = gState.component.Live();
     ue3::Params p(ue3::runtime::Get(), gSetParameters.Get());
-    bool const ok = p.Set("NewTextureTarget", gState.target) && p.Set("NewFOV", fovDeg) && p.Set("NewNearPlane", nearUnits) &&
+    bool const ok = target != nullptr && p.Set("NewTextureTarget", target) && p.Set("NewFOV", fovDeg) && p.Set("NewNearPlane", nearUnits) &&
         p.Set("NewFarPlane", farUnits);
-    if (!ok || !Call(gState.component, gSetParameters, p)) {
+    if (!ok || !Call(component, gSetParameters, p)) {
         return false;
     }
     gState.fovDeg = fovDeg;
@@ -276,7 +274,7 @@ bool SetParameters(float fovDeg, float nearUnits, float farUnits) {
 
 bool SetFrameRate(float rate) {
     ue3::Params p(ue3::runtime::Get(), gSetFrameRate.Get());
-    if (!p.Set("NewFrameRate", rate) || !Call(gState.component, gSetFrameRate, p)) {
+    if (!p.Set("NewFrameRate", rate) || !Call(gState.component.Live(), gSetFrameRate, p)) {
         return false;
     }
     gState.rate = rate;
@@ -285,7 +283,10 @@ bool SetFrameRate(float rate) {
 
 // The capture's own settings on its component, before SetCaptureParameters re-attaches it (the probe takes them then).
 void ConfigureComponent(ue3::Object* controller, sc::Settings const& settings) {
-    ue3::Object* const c = gState.component;
+    ue3::Object* const c = gState.component.Live();
+    if (c == nullptr) {
+        return;
+    }
     // On by default: each component update would put ViewMatrix back on the actor, which stays where it was spawned (research/47).
     WriteBool(gUpdateMatrices, c, false, "ScopeCapture.bUpdateMatrices");
     WriteBool(gSkipUsersOccluded, c, false, "ScopeCapture.bSkipUpdateIfTextureUsersOccluded");  // nothing renders our texture
@@ -322,7 +323,7 @@ bool NewTarget(sc::Settings const& settings) {
     if (target == nullptr) {
         return false;
     }
-    gState.target = target;
+    gState.target = ue3::Kept{target};
     gState.targetSize = settings.size;
     gState.targetFloat = settings.floatTarget;
     gState.generation = ++gGenerations;
@@ -372,22 +373,23 @@ bool Create(sc::Settings const& settings, ue3::Vector const& at, float fovDeg, f
         Fail("TextureRenderTarget2D.Create returned no render target");
         return false;
     }
-    gState.actor = SpawnActor(controller, at);
-    if (gState.actor == nullptr) {
+    ue3::Object* const actor = SpawnActor(controller, at);
+    if (actor == nullptr) {
         gState = State{};
         Fail("Actor.Spawn returned no SceneCapture2DActor");
         return false;
     }
-    ue3::Object* const component = gSceneCapture.Read<ue3::Object*>(gState.actor).value_or(nullptr);
+    gState.actor = ue3::Kept{actor};
+    ue3::Object* const component = gSceneCapture.Read<ue3::Object*>(actor).value_or(nullptr);
     if (!ue3::IsA(component, gComponentClass)) {
-        Fail(std::format("the spawned {} has no SceneCapture2DComponent ({})", ue3::runtime::FullName(gState.actor),
+        Fail(std::format("the spawned {} has no SceneCapture2DComponent ({})", ue3::runtime::FullName(actor),
             ue3::runtime::FullName(component)));
         ue3::Params p(ue3::runtime::Get(), gDestroy.Get());
-        Call(gState.actor, gDestroy, p);
+        Call(actor, gDestroy, p);
         gState = State{};
         return false;
     }
-    gState.component = component;
+    gState.component = ue3::Kept{component};
     gState.enabled = gEnabled.ReadBool(component).value_or(true);
     ConfigureComponent(controller, settings);
     // Off until an eye is behind the scope (the defaults may have it on: it would render with no target set yet).
@@ -400,7 +402,7 @@ bool Create(sc::Settings const& settings, ue3::Vector const& at, float fovDeg, f
     ++gCreated;
     log::Info("scope capture: created {} with {} on {} (render target {}x{}; field {:.2f} degrees, near plane {:.0f} units, far {}; {:.0f} "
               "renders a second at most); disabled until an eye is behind the scope",
-        ue3::runtime::FullName(gState.actor), ue3::runtime::FullName(component), ue3::runtime::FullName(controller), settings.size,
+        ue3::runtime::FullName(actor), ue3::runtime::FullName(component), ue3::runtime::FullName(controller), settings.size,
         settings.size, fovDeg, nearUnits, settings.farUnits > 0.0f ? std::format("{:.0f} units", settings.farUnits) : std::string("the engine's"),
         settings.rate);
     return true;
@@ -409,18 +411,19 @@ bool Create(sc::Settings const& settings, ue3::Vector const& at, float fovDeg, f
 // Disables and destroys the capture (game thread, its objects still ours).
 void Destroy(char const* why) {
     if (Still(gState.actor, gActorClass)) {
+        ue3::Object* const actor = gState.actor.Live();
         if (gState.enabled && Still(gState.component, gComponentClass)) {
             SetEnabled(false);
         }
         ue3::Params p(ue3::runtime::Get(), gDestroy.Get());
-        Call(gState.actor, gDestroy, p);
-        log::Info("scope capture: destroyed {} ({})", ue3::runtime::FullName(gState.actor), why);
+        Call(actor, gDestroy, p);
+        log::Info("scope capture: destroyed {} ({})", ue3::runtime::FullName(actor), why);
     }
     gState = State{};
 }
 
 void Forget(char const* why) {
-    if (gState.actor != nullptr) {
+    if (gState.actor) {
         log::Info("scope capture: forgot the capture ({}): its objects went with the old level", why);
     }
     gState = State{};
@@ -466,7 +469,7 @@ std::optional<Aim> AimFor(sv::Sight const& sight, vr::aim_ray::Ray const& ray, s
 
 bool Point(Aim const& aim) {
     ue3::Params view(ue3::runtime::Get(), gSetView.Get());
-    if (!view.Set("NewLocation", aim.location) || !view.Set("NewRotation", aim.rotation) || !Call(gState.component, gSetView, view)) {
+    if (!view.Set("NewLocation", aim.location) || !view.Set("NewRotation", aim.rotation) || !Call(gState.component.Live(), gSetView, view)) {
         return false;
     }
     // Out now, before the next Draw renders it (research/39 section 5), not at the actor's next tick.
@@ -496,7 +499,7 @@ void Tick(float deltaSeconds, sv::Sight const& sight, vr::aim_ray::Ray const& ra
     if (gSettingOn != settings.enabled) {
         gSettingOn = settings.enabled;
         gFailed = false;  // turning it off and on retries after a failure
-        if (!settings.enabled && gState.actor != nullptr) {
+        if (!settings.enabled && gState.actor) {
             Destroy("[Sights] scopeCapture = 0");
         }
     }
@@ -509,11 +512,11 @@ void Tick(float deltaSeconds, sv::Sight const& sight, vr::aim_ray::Ray const& ra
         return;
     }
     // A new level: the old world's objects are gone (never call them); a failure there may not repeat here.
-    if (gState.actor != nullptr && gState.world != engine::World()) {
+    if (gState.actor && gState.world != engine::World()) {
         Forget("a new level");
     }
-    if (gState.actor != nullptr && (!Still(gState.actor, gActorClass) || !Still(gState.component, gComponentClass) ||
-                                       !Still(gState.target, gTargetClass))) {
+    if (gState.actor && (!Still(gState.actor, gActorClass) || !Still(gState.component, gComponentClass) ||
+                          !Still(gState.target, gTargetClass))) {
         // An actor still there goes too (Destroy calls only on what is still ours): kept after its render target was
         // collected, it would go on capturing beside the new one made next.
         if (Still(gState.actor, gActorClass)) {
@@ -533,11 +536,11 @@ void Tick(float deltaSeconds, sv::Sight const& sight, vr::aim_ray::Ray const& ra
     }
     bool const keep = settings.enabled && !gFailed && gLastWantS >= 0.0 && gClockS - gLastWantS < settings.holdSeconds;
     std::optional<Aim> const aim = settings.enabled && scope ? AimFor(sight, ray, settings) : std::nullopt;
-    if (want && aim && gState.actor == nullptr) {
+    if (want && aim && !gState.actor) {
         Create(settings, aim->location, aim->fovDeg, aim->nearUnits);
     }
     bool capturing = false;
-    if (gState.actor != nullptr) {
+    if (gState.actor) {
         if (want && aim) {
             // A new size or format: a new render target (the old one goes with the garbage).
             if (gState.targetSize != settings.size || gState.targetFloat != settings.floatTarget) {
@@ -577,12 +580,13 @@ void Tick(float deltaSeconds, sv::Sight const& sight, vr::aim_ray::Ray const& ra
     }
     sc::Capture out{};
     if (capturing) {
+        ue3::Object* const target = gState.target.Live();
         out.state = sc::kCapturing;
         out.weapon = sight.weapon;
         out.pixelFormat = gState.targetFloat ? sc::kPixelFormatFloatRGB : sc::kPixelFormatA8R8G8B8;
-        out.width = static_cast<std::uint32_t>(gSizeX.Read<std::int32_t>(gState.target).value_or(gState.targetSize));
-        out.height = static_cast<std::uint32_t>(gSizeY.Read<std::int32_t>(gState.target).value_or(gState.targetSize));
-        out.resource = gResource.Read<std::uint64_t>(gState.target).value_or(0);
+        out.width = static_cast<std::uint32_t>(target != nullptr ? gSizeX.Read<std::int32_t>(target).value_or(gState.targetSize) : gState.targetSize);
+        out.height = static_cast<std::uint32_t>(target != nullptr ? gSizeY.Read<std::int32_t>(target).value_or(gState.targetSize) : gState.targetSize);
+        out.resource = target != nullptr ? gResource.Read<std::uint64_t>(target).value_or(0) : 0;
         out.generation = gState.generation;
         out.enabledTicks = gState.enabledTicks;
         out.tanHalf = aim->tanHalf;
@@ -594,7 +598,7 @@ void Tick(float deltaSeconds, sv::Sight const& sight, vr::aim_ray::Ray const& ra
         status = "off ([Sights] scopeCapture = 0)";
     } else if (gFailed) {
         status = "off: " + gFailure;
-    } else if (gState.actor != nullptr) {
+    } else if (gState.actor) {
         status = gState.enabled ? "enabled, held after the eye left" : "disabled (no eye behind a scope)";
     } else {
         status = "none yet (no eye has been behind a scope)";
@@ -624,7 +628,7 @@ std::string StatusJson() {
                        "\"format\": {}, \"resource\": \"0x{:X}\", \"generation\": {}, \"fovDeg\": {}, \"nearUnits\": {}, \"tanHalf\": {}, "
                        "\"postProcess\": {}, \"enables\": {}, \"capturingTicks\": {}, \"created\": {}, \"pose\": {{\"position\": [{}, {}, {}], "
                        "\"orientation\": [{}, {}, {}, {}]}}}}",
-        json::JsonString(gStatus), gLast.state, json::JsonString(ue3::runtime::FullName(gState.actor)), gState.enabled ? "true" : "false",
+        json::JsonString(gStatus), gLast.state, json::JsonString(ue3::runtime::FullName(gState.actor.Live())), gState.enabled ? "true" : "false",
         gState.enabledTicks, gLast.width, gLast.height, gLast.pixelFormat, gLast.resource, gLast.generation, json::JsonNumber(gState.fovDeg),
         json::JsonNumber(gState.nearUnits), json::JsonNumber(gLast.tanHalf), gState.postProcess ? "true" : "false", gEnables, gCapturingTicks,
         gCreated, json::JsonNumber(gLast.pose.position.x), json::JsonNumber(gLast.pose.position.y), json::JsonNumber(gLast.pose.position.z),
@@ -637,7 +641,7 @@ std::string StatusJson() {
 
 void LogStats() {
 #if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-    if (gState.actor != nullptr || gFailed) {
+    if (gState.actor || gFailed) {
         log::Info("    scope capture: {}; enabled {} times since the last heartbeat ({} in all), {} ticks capturing in all", gStatus,
             gEnablesSinceStats, gEnables, gCapturingTicks);
     }
@@ -648,9 +652,9 @@ void LogStats() {
 void Shutdown(bool exiting) {
 #if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 #if defined(MEVR_GAME_LE1)
-    if (!exiting && gState.actor != nullptr && ue3::runtime::Ready()) {
+    if (!exiting && gState.actor && ue3::runtime::Ready()) {
 #else
-    if (!exiting && gState.actor != nullptr && ue3::runtime::Up()) {  // the sequels' modules ask Up()
+    if (!exiting && gState.actor && ue3::runtime::Up()) {  // the sequels' modules ask Up()
 #endif
         Destroy("the mod shuts down");
     }

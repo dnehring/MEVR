@@ -8,17 +8,18 @@
 
 namespace mevr::ik {
 
-std::vector<int> Subtree(std::span<int const> parents, int root, std::span<int const> exclude) {
-    std::vector<int> out;
+void SubtreeInto(std::span<int const> parents, int root, std::span<int const> exclude, std::vector<int>& out,
+    std::vector<char>& in) {
+    out.clear();
     int const count = static_cast<int>(parents.size());
     if (root < 0 || root >= count) {
-        return out;
+        return;
     }
     auto const excluded = [&](int bone) { return std::find(exclude.begin(), exclude.end(), bone) != exclude.end(); };
     if (excluded(root)) {
-        return out;
+        return;
     }
-    std::vector<char> in(static_cast<std::size_t>(count), 0);
+    in.assign(static_cast<std::size_t>(count), 0);
     in[static_cast<std::size_t>(root)] = 1;
     out.push_back(root);
     for (int i = root + 1; i < count; ++i) {
@@ -28,15 +29,26 @@ std::vector<int> Subtree(std::span<int const> parents, int root, std::span<int c
             out.push_back(i);
         }
     }
+}
+
+std::vector<int> Subtree(std::span<int const> parents, int root, std::span<int const> exclude) {
+    std::vector<int> out;
+    std::vector<char> in;
+    SubtreeInto(parents, root, exclude, out, in);
     return out;
 }
 
-std::vector<int> ParentsOf(std::span<int const> parents, std::span<int const> bones) {
-    std::vector<int> out;
+void ParentsOfInto(std::span<int const> parents, std::span<int const> bones, std::vector<int>& out) {
+    out.clear();
     out.reserve(bones.size());
     for (int bone : bones) {
         out.push_back(bone >= 0 && bone < static_cast<int>(parents.size()) ? parents[static_cast<std::size_t>(bone)] : -1);
     }
+}
+
+std::vector<int> ParentsOf(std::span<int const> parents, std::span<int const> bones) {
+    std::vector<int> out;
+    ParentsOfInto(parents, bones, out);
     return out;
 }
 
@@ -57,15 +69,21 @@ bool Valid(std::size_t poseSize, std::span<int const> bones, std::span<int const
 
 } // namespace
 
-std::vector<Transform> CaptureRelative(std::span<Transform const> pose, std::span<int const> bones, std::span<int const> boneParents) {
+void CaptureRelativeInto(std::span<Transform const> pose, std::span<int const> bones, std::span<int const> boneParents,
+    std::vector<Transform>& out) {
+    out.clear();
     if (!Valid(pose.size(), bones, boneParents)) {
-        return {};
+        return;
     }
-    std::vector<Transform> out;
     out.reserve(bones.size());
     for (std::size_t i = 0; i < bones.size(); ++i) {
         out.push_back(Relative(pose[static_cast<std::size_t>(bones[i])], pose[static_cast<std::size_t>(boneParents[i])]));
     }
+}
+
+std::vector<Transform> CaptureRelative(std::span<Transform const> pose, std::span<int const> bones, std::span<int const> boneParents) {
+    std::vector<Transform> out;
+    CaptureRelativeInto(pose, bones, boneParents, out);
     return out;
 }
 
