@@ -79,12 +79,41 @@ def exercise(exe, fake_game, workspace):
         (dict(settings, staging_only=True), "stages a portrait scene"),
         (dict(settings, game="LE2"), "different game"),
         (dict(settings, packages=[item, item]), "duplicate"),
+        (dict(settings, packages=[dict(item, package="CookedPCConsole/Missing.pcc")]), "game file is missing"),
         (dict(settings, packages=[dict(item, staged_package="../Character.pcc")]), "missing or changed"),
         (dict(settings, packages=[dict(item, sha256="0" * 64)]), "differs from the bake"),
     ):
         manifest.write_text(json.dumps(invalid))
         assert expected in run("--apply-character-textures", manifest, success=False)
         assert package.read_bytes() == original and table.read_bytes() == base_toc
+
+    # TOC-specific failure diagnostics and mod override protection.
+    manifest.write_text(json.dumps(settings))
+    table.write_bytes(b"not a toc")
+    assert "couldn't be read" in run("--apply-character-textures", manifest, success=False)
+    table.write_bytes(toc([(independent, 55)]))
+    assert "has no entry for" in run("--apply-character-textures", manifest, success=False)
+    for mod_entry in (
+        "BioGame\\DLC\\DLC_MOD_LE1CP\\CookedPCConsole\\Character.pcc",
+        "BioGame\\DLC\\DLC_MOD_LE1CP\\CookedPCConsole\\Normandy\\Character.pcc",
+    ):
+        mod_toc = toc([(mod_entry, 777), (independent, 55)])
+        table.write_bytes(mod_toc)
+        out = run("--apply-character-textures", manifest, success=False)
+        assert "Another mod overrides" in out and "DLC_MOD_LE1CP" in out
+        assert package.read_bytes() == original and table.read_bytes() == mod_toc
+
+    # Basegame TOC entries with an accompanying DLC entry of the same filename (AutoTOC on LE2/LE3) match only the basegame entry.
+    dlc_same_name = "BioGame\\DLC\\DLC_METR_Patch01\\CookedPCConsole\\Character.pcc"
+    coexist_toc = toc([(entry, len(original)), (dlc_same_name, 999), (independent, 55)])
+    table.write_bytes(coexist_toc)
+    run("--apply-character-textures", manifest)
+    assert package.read_bytes() == replacement
+    assert table.read_bytes() == toc([(entry, len(replacement)), (dlc_same_name, 999), (independent, 55)])
+    assert not list(asi.glob("character-textures-stage-*"))
+    run("--restore-character-textures")
+    assert package.read_bytes() == original and table.read_bytes() == coexist_toc
+    table.write_bytes(base_toc)
 
     assert "unavailable for this game" in run("--enable-enhanced-squadmates", success=False)
     assert package.read_bytes() == original and table.read_bytes() == base_toc
@@ -209,9 +238,10 @@ def exercise(exe, fake_game, workspace):
             corrupt["packages"][1]["delta_sha256"] = digest(bad)
             serve_modern(readback | {"manifest.json": json.dumps(corrupt).encode(), "01.delta": bad})
             run(*args)
-            run("--enable-enhanced-squadmates", success=False)
+            assert "Couldn't assemble" in run("--enable-enhanced-squadmates", success=False)
             assert package.read_bytes() == second.read_bytes() == original
             assert table.read_bytes() == base_two
+            assert not list(asi.glob("character-textures-stage-*"))
 
             # Refresh the existing shared cache in place. The legacy download is still present.
             serve_modern(readback)
@@ -244,6 +274,32 @@ def exercise(exe, fake_game, workspace):
             run("--restore-character-textures")
             assert package.read_bytes() == second.read_bytes() == original
             assert table.read_bytes() == base_two
+
+            # A release pin in payload/downloads.json ignores stale cached revisions until the pinned archive is downloaded.
+            v3_path = modern_asset.replace("squadmates-v2", "squadmates-v3")
+            v3_bytes = routes[v3_path]
+            pin_file = setup_folder / "payload/downloads.json"
+            pin_file.parent.mkdir(parents=True, exist_ok=True)
+            pin_file.write_text(json.dumps({
+                "schema": 1,
+                "version": "0.5.5",
+                "productVersion": "0.5.5+test",
+                "squadmates": {
+                    "tag": "squadmates-v3",
+                    "games": {
+                        "LE1": {"name": asset, "size": len(v3_bytes), "sha256": digest(v3_bytes)},
+                    },
+                },
+            }))
+            shutil.rmtree(legacy.with_name("LE1-v3"))
+            assert "unavailable for this game" in run("--enable-enhanced-squadmates", success=False)
+            run(*args)
+            run("--enable-enhanced-squadmates")
+            assert "Verified stock revision" in run("--character-textures-status")
+            run("--restore-character-textures")
+            assert package.read_bytes() == second.read_bytes() == original
+            assert table.read_bytes() == base_two
+            pin_file.unlink()
         finally:
             server.shutdown()
             thread.join()

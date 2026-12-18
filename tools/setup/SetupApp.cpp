@@ -1493,8 +1493,10 @@ void App::Act(std::string const& name, std::string const& arg) {
         } else {
             bool const enable = !characterActive_;
             auto const setupDir = options_.exe.parent_path();
-            RunJob(enable ? "Enabling enhanced squadmates" : "Restoring squadmate textures", [this, layout, setupDir, enable] {
-                Apply(enable ? install::character_textures::Enable(layout, setupDir) : install::character_textures::Restore(layout));
+            auto const progress = [this](std::string const& status, int percent) { Progress(status, percent); };
+            RunJob(enable ? "Enabling enhanced squadmates" : "Restoring squadmate textures", [this, layout, setupDir, enable, progress] {
+                Apply(enable ? install::character_textures::Enable(layout, setupDir, progress)
+                             : install::character_textures::Restore(layout, progress));
             });
         }
     } else if (name == "bodies_build") {
