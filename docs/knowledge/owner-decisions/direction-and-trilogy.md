@@ -58,6 +58,9 @@ source before acting. Where the owner was quoted, the words are theirs.
   path was not made a release requirement the same day.
 - **The sequels ship as alphas** (2026-11-16): "Release is in alpha, so we'll be doing more work to get feature parity."
   Thespian mode and first-person conversations are offered as experimental on them, as on ME1.
+- **Every release ships the three games** (2026-12-17, after 0.5.5 went out with Mass Effect 1 alone): "we need to release
+  all of the games". `tools/package-release.ps1` packages LE1, LE2 and LE3 by default; `tools/publish-release.ps1` refuses
+  a ZIP without the three mods (`-AllowMissingGames` only on the owner's word).
 - **First-person conversations are release scope on ME2 and ME3** (2026-11-19), off by default, the 3D screen the default:
   [the first-person dialogue rules](../first-person-dialogue/owner-rules.md).
 - **Individual power cooldowns on ME2 and ME3, as ME1 has them** (2026-12-02): "It just seems to be much more natural in a

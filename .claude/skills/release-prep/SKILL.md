@@ -36,8 +36,8 @@ another holder holds `deploy-claim.ps1` or `tools/game-slot.ps1`), and check `to
 ## 3. Package
 
 ```powershell
-tools\package-release.ps1 -Zip                              # LE1 only (the default -Games LE1)
-tools\package-release.ps1 -Games LE1,LE2,LE3 -Zip           # the sequels as offered since 0.4.0 (alpha; the owner's call)
+tools\package-release.ps1 -Zip                              # the three games (the default -Games LE1,LE2,LE3 since 2026-12-17)
+tools\package-release.ps1 -Games LE1 -Zip                   # ME1 alone: never a players' release (0.5.5's mistake)
 ```
 Flags (from its header; none other exist): `-Version` / `-Tag` only confirm CMake's version, `-NoBuild`, `-Zip`,
 `-AllowDirty`, `-SkipTests`, `-LexSdkPermission`, `-CockpitPackage <pcc>`, `-NoCockpit`, `-NoVoice`, `-NoAudio`, `-NoRig`,

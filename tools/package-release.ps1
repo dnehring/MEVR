@@ -43,8 +43,8 @@
 #                           MEVR Setup runs it after each game's install and puts the packages it builds from the player's
 #                           own game files in CookedPCConsole with PCConsoleTOC.bin entries. The publish needs Legendary
 #                           Explorer's nightly in mod-manager\ (Rig.csproj's LexDir). -NoRig leaves it out.
-#     With -Games LE1,LE2 (or LE3): the sequels' part of the release (docs/trilogy-plan.md T52). Whether and when a sequel is
-#     offered to players is the owner's call, so the default is -Games LE1 and nothing below is in the package:
+#     The sequels' part of the release (docs/trilogy-plan.md T52), in every package by default (-Games LE1,LE2,LE3, the owner
+#     2026-12-17, after 0.5.5 shipped Mass Effect 1 alone). -Games LE1 leaves everything below out, with a warning:
 #     payload\LE2MEVR.asi   that game's monolithic mod (build-mono configured with -DMEVR_BUILD_LE2=ON / -DMEVR_BUILD_LE3=ON)
 #     payload\MELE2VR.ini   Halcyon's ME2 release settings (src/halcyon/le2/runtime, GPL-3.0), which MEVR Setup installs next
 #                           to MassEffect2.exe only when there is none; ME3's release has no such file
@@ -113,8 +113,9 @@ param(
     [string]$VoiceModelTag = 'voice-model-1',
     [string]$VoiceModelAsset = 'model.gguf',
     [string]$Repository = 'dnehring/MEVR',
-    # The games the package carries and MEVR Setup offers. Mass Effect 1 always; a sequel only when named.
-    [string[]]$Games = @('LE1')
+    # The games the package carries and MEVR Setup offers: the three by default (the owner, 2026-12-17). Mass Effect 1 always;
+    # -Games LE1 only for a package that deliberately leaves the sequels out (it warns).
+    [string[]]$Games = @('LE1', 'LE2', 'LE3')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -562,7 +563,12 @@ $ini = "; MEVR Setup's settings.`r`n[Update]`r`n; The GitHub repository whose Re
 if ($sequels.Count -gt 0) {
     # The one switch that makes MEVR Setup offer a sequel (install/Game.hpp OfferedGames): without this key, Mass Effect 1 only.
     $ini += "`r`n[Setup]`r`n; The games this release offers besides Mass Effect 1 (their mods are in payload\).`r`ngames = $((@('LE1') + $sequels) -join ', ')`r`n"
-    Write-Warning "This package offers $($sequels -join ' and ') to players (MEVR-Setup.ini [Setup] games): the owner decides when a sequel ships."
+    Write-Output "Games offered (MEVR-Setup.ini [Setup] games): $((@('LE1') + $sequels) -join ', ')"
+}
+if ($sequels.Count -lt 2) {
+    # 0.5.5 went out with Mass Effect 1 alone because this script's default was -Games LE1 (the owner, 2026-12-17: every
+    # release ships the three games). Leaving a game out is now something a release asks for by name.
+    Write-Warning "This package leaves out $((@('LE2', 'LE3' | Where-Object { $sequels -notcontains $_ })) -join ' and '): MEVR Setup won't offer it. Every players' release carries all three games."
 }
 [IO.File]::WriteAllText((Join-Path $dist 'MEVR-Setup.ini'), $ini)
 if ($NeuralRendering) {

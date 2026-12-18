@@ -4,10 +4,11 @@
 # then v<version> as the latest release. The same script runs in CI (.github/workflows/release.yml, its publish job) and by
 # hand for a local package (docs/release-checklist.md). Windows PowerShell 5.1 or PowerShell 7.
 #
-#   tools\publish-release.ps1 -Version 0.5.3 [-Dir dist] [-Target <full commit sha>] [-VerifyTag] [-DryRun]
+#   tools\publish-release.ps1 -Version 0.5.3 [-Dir dist] [-Target <full commit sha>] [-VerifyTag] [-DryRun] [-AllowMissingGames]
 #
 # What it checks before it changes anything:
 #   - the main ZIP, its checksums file and the release notes; downloads.json in the ZIP: this version, its productVersion;
+#     the ZIP carries LE1MEVR.asi, LE2MEVR.asi and LE3MEVR.asi (-AllowMissingGames to publish one without);
 #   - every pinned add-on (the DLSS plugin's dlss-<N> since 0.5.5, Enhanced squadmates, the voice model): an asset already
 #     published with that name must have the pin's size and SHA-256 (GitHub's digest). A different one is never replaced:
 #     the script stops (a changed pack is a new tag, e.g. squadmates-v3, dlss-2). A pinned asset not yet published is
@@ -26,7 +27,9 @@ param(
     [string]$Repository = 'dnehring/MEVR',
     [string]$Target,
     [switch]$VerifyTag,
-    [switch]$DryRun
+    [switch]$DryRun,
+    # Publish a ZIP that lacks one of the three games' mods (refused without it).
+    [switch]$AllowMissingGames
 )
 $ErrorActionPreference = 'Stop'
 if ($Version -cnotmatch '^\d+\.\d+\.\d+$') { throw "-Version must be <major>.<minor>.<patch> (got $Version)" }
@@ -87,6 +90,12 @@ try {
     if ($entries.Count -ne 1) { throw "expected one payload/downloads.json in $stem.zip (found $($entries.Count))" }
     $reader = New-Object IO.StreamReader($entries[0].Open())
     try { $downloads = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+    # Every players' release carries the three games (the owner, 2026-12-17: 0.5.5 went out with Mass Effect 1 alone).
+    $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
+    $missing = @('LE1', 'LE2', 'LE3' | Where-Object { $names -cnotcontains "payload/${_}MEVR.asi" })
+    if ($missing.Count -and -not $AllowMissingGames) {
+        throw "$stem.zip has no mod for $($missing -join ', ') (payload/<game>MEVR.asi): package with tools/package-release.ps1 -Games LE1,LE2,LE3 (its default), or pass -AllowMissingGames to publish it anyway"
+    }
 } finally { $zip.Dispose() }
 if ($downloads.schema -ne 1 -or $downloads.version -cne $Version -or "$($downloads.productVersion)" -cnotmatch "^$([regex]::Escape($Version))\+[0-9a-f]+$") {
     throw "downloads.json in $stem.zip is for another release (version $($downloads.version), productVersion $($downloads.productVersion))"

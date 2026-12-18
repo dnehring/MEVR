@@ -282,7 +282,8 @@ The owner decided these on 2026-11-04 (asked one by one); the rows below say wha
   **Done 2026-11-04 (663adb8, 42db650):** clean tree, tag, version and commit in the binaries, check-spdx, ctest; a warning for a stale cockpit package; checksums and release notes with `-Zip`.
 - [ ] **[C] A sequel in the package (T52; the owner decides when).** `tools/package-release.ps1 -Games LE1,LE2` (or `LE3`)
   adds that game's ASI, its renderer's release settings and `MEVR-Setup.ini [Setup] games`, which is what makes MEVR Setup
-  offer it; the default is Mass Effect 1 only. It refuses while the sequel's ASI links LExSDKv2 (T04). Before the first
+  offer it; the default is the three games since 2026-12-17 (0.5.5 shipped Mass Effect 1 alone under the old default
+  `-Games LE1`; `tools/publish-release.ps1` refuses a ZIP without the three mods unless `-AllowMissingGames`). It refuses while the sequel's ASI links LExSDKv2 (T04). Before the first
   such release: `tools/setup/test-fake-game.ps1` (all three games), then one install, Repair and uninstall of that game
   on a real install, and Launch with our loader in the launcher (it starts only Mass Effect 1 until T51).
   **Built 2026-11-16** ([research/33](../research/33-installer.md) section 17), tested on fake games only.

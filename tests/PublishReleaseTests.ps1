@@ -71,7 +71,7 @@ $squadLE2 = Join-Path $stage 'MEVR-Squadmates-LE2.zip'; Put $squadLE2 'squadmate
 $model = Join-Path $stage 'model.gguf'; Put $model 'model'
 $dlssZip = Join-Path $stage 'MEVR-DLSS.zip'; Put $dlssZip 'dlss plugin'
 function Pin([string]$file) { [ordered]@{ name = (Split-Path -Leaf $file); size = (Get-Item -LiteralPath $file).Length; sha256 = (Hash $file) } }
-function New-Package([string]$dir, [scriptblock]$Edit) {
+function New-Package([string]$dir, [scriptblock]$Edit, [string[]]$Games = @('LE1', 'LE2', 'LE3')) {
     New-Item -ItemType Directory -Force $dir | Out-Null
     # The DLSS plugin's own release (since 0.5.5), staged in dist\dlss-3 as tools/package-dlss.ps1 leaves it.
     New-Item -ItemType Directory -Force (Join-Path $dir 'dlss-3') | Out-Null
@@ -87,6 +87,10 @@ function New-Package([string]$dir, [scriptblock]$Edit) {
     try {
         $w = New-Object IO.StreamWriter($zip.CreateEntry('payload/downloads.json').Open())
         try { $w.Write(($downloads | ConvertTo-Json -Depth 6)) } finally { $w.Dispose() }
+        foreach ($game in $Games) {
+            $w = New-Object IO.StreamWriter($zip.CreateEntry("payload/${game}MEVR.asi").Open())
+            try { $w.Write("$game mod") } finally { $w.Dispose() }
+        }
     } finally { $zip.Dispose() }
     [IO.File]::WriteAllLines((Join-Path $dir 'MEVR-9.8.7-SHA256SUMS.txt'), @("$(Hash $zipPath)  MEVR-9.8.7.zip"))
     Put (Join-Path $dir 'MEVR-9.8.7-release-notes.md') '# MEVR 9.8.7'
@@ -159,7 +163,15 @@ $global:ghReleases['voice-model-1'].prerelease = $false
 $r = Publish $good
 Check (-not $r.Ok -and $r.Out -match 'must be pre-releases' -and $global:ghCalls.Count -eq 0) "a full-release add-on stops it ($($r.Out))"
 
-# 8. Nothing in the script deletes or replaces.
+# 8. A ZIP without the sequels' mods (0.5.5 went out like that): stop, unless asked for by name.
+$le1 = Join-Path $root 'le1'; New-Package $le1 -Games @('LE1')
+Reset-GitHub
+$r = Publish $le1
+Check (-not $r.Ok -and $r.Out -match 'no mod for LE2, LE3' -and $global:ghCalls.Count -eq 0) "a ZIP with Mass Effect 1 alone stops it ($($r.Out))"
+try { $out = & $script -Version 9.8.7 -Dir $le1 -Target $sha -AllowMissingGames; $ok = $true } catch { $ok = $false; $out = $_.Exception.Message }
+Check ($ok -and $global:ghReleases.Contains('v9.8.7')) "-AllowMissingGames publishes it ($(@($out) -join ' '))"
+
+# 9. Nothing in the script deletes or replaces.
 $text = [IO.File]::ReadAllText($script)
 Check ($text -cnotmatch "'delete'|'delete-asset'|'--clobber'|-Method\s+Delete|'DELETE'") 'the script has no delete and no --clobber'
 

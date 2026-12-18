@@ -7,6 +7,12 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+## 0.5.6 (2026-12-17)
+
+- **Mass Effect 2 and 3 are back in the download.** MEVR 0.5.5's ZIP had only Mass Effect 1 by mistake, so MEVR Setup
+  didn't offer the sequels. This release has all three games again: pick Mass Effect 2 (a beta) or Mass Effect 3 (an alpha)
+  at the top of MEVR Setup's window, then Install. Your settings and calibration carry over.
+
 - **The Hammerhead's windshield has a zoom camera in Mass Effect 2's Firewalker mission.** In the cockpit, click the right
   stick: the windshield shows a magnified picture along the cannon's aim, with a crosshair. Click again for 12° and 5°, and once
   more to see out of the window again, as in the Mako. MEVR Setup adds it to an installed cockpit on Install or Repair.
