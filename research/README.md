@@ -5,6 +5,7 @@ and what is still unverified. The [docs/](../docs) folder holds the conclusions.
 
 | File | Topic | Date |
 |------|-------|------|
+| [134-codebase-audit-and-unification.md](134-codebase-audit-and-unification.md) | Full read-only codebase audit (bugs, safety hazards, bad patterns, hot-path bottlenecks) and phased unified trilogy architecture blueprint across all 8 subsystems (`ccab59d8`) | 2026-12-17 |
 | [122-steamvr-menu-head-turn.md](122-steamvr-menu-head-turn.md) | Native Mass Effect front end and 3D cinema screen stability on SteamVR | 2026-12-06 |
 | [116-dlss-super-resolution-and-foveation.md](116-dlss-super-resolution-and-foveation.md) | Native stereo DLSS SR and Cheeky fixed foveation running in LE1, FSR 1 comparison on Ilos, hardware jitter validation and the separate DLSS 5 neural-rendering requirements | 2026-12-04 |
 | [78-metric-stereo-multiview.md](78-metric-stereo-multiview.md) | Life-size stereo, D3D11 instancing, the One Draw doorway test, AFW eye history during turns, and ME2's moving hybrid (mode 5) on the PS VR2 | 2026-12-08 |
