@@ -116,12 +116,34 @@ int gPicks = 0;
 unsigned gFrames = 0;
 double gDrawMsSum = 0.0;
 std::uint64_t gLastCostLogMs = 0;
+struct StatusObject {
+    char label[gh::kLabelBytes]{};
+    std::uint32_t id = 0;
+    XrVector3f position{};
+    float radiusM = 0.0f;
+};
+struct StatusSnapshot {
+    enum class Mode : std::uint8_t { Unset, Down, Window, Hologram };
+    Mode mode = Mode::Unset;
+    std::uint32_t level = 0;
+    int objectCount = 0;
+    int hovered = -1;
+    bool onTable = false;
+    int picks = 0;
+    bool askTravel = false;
+    XrVector3f tablePos{};
+    float radiusM = 0.0f;
+    float tiltDeg = 0.0f;
+    std::vector<StatusObject> objects;
+};
 std::mutex gStatusMutex;  // the snapshot's JSON may be asked for from another thread
-std::string gStatus = "{}";
+StatusSnapshot gStatusSnapshot;
+bool gLastStatusDown = false;
+int gLastStatusPicks = -1;
 
-void SetStatus(std::string text) {
+void SetStatus(StatusSnapshot snap) {
     std::lock_guard lock(gStatusMutex);
-    gStatus = std::move(text);
+    gStatusSnapshot = std::move(snap);
 }
 
 std::string JVec3(XrVector3f const& v) {
@@ -347,7 +369,14 @@ void Down(char const* why) {
     gHovering.store(false, std::memory_order_release);
     gInWorld.store(false, std::memory_order_release);
     gAsking.store(false, std::memory_order_release);
-    SetStatus(std::format("{{\"up\": false, \"picks\": {}}}", gPicks));
+    if (!gLastStatusDown || gLastStatusPicks != gPicks) {
+        gLastStatusDown = true;
+        gLastStatusPicks = gPicks;
+        StatusSnapshot snap;
+        snap.mode = StatusSnapshot::Mode::Down;
+        snap.picks = gPicks;
+        SetStatus(std::move(snap));
+    }
 }
 
 } // namespace
@@ -402,8 +431,13 @@ XrCompositionLayerBaseHeader const* Layer(Frame const& frame) {
         gHovering.store(false, std::memory_order_release);
         gPointer.Reset();
         gHovered = -1;
-        SetStatus(std::format("{{\"up\": true, \"window\": true, \"level\": {}, \"askTravel\": {}, \"table\": {}}}", scene->level,
-            scene->askTravel != 0 ? "true" : "false", JVec3(gTable.pose.position)));
+        gLastStatusDown = false;
+        StatusSnapshot snap;
+        snap.mode = StatusSnapshot::Mode::Window;
+        snap.level = scene->level;
+        snap.askTravel = scene->askTravel != 0;
+        snap.tablePos = gTable.pose.position;
+        SetStatus(std::move(snap));
         return nullptr;
     }
     if (scene->level != gLastLevel) {
@@ -538,21 +572,33 @@ XrCompositionLayerBaseHeader const* Layer(Frame const& frame) {
         gFrames = 0;
         gDrawMsSum = 0.0;
     }
-    // Where each object and button is in the app space (tools/make-galaxy-pick-recording.py --snapshot aims at them).
-    std::string objects;
+    // Where each object and button is in the app space (formatted lazily only when StatusJson() is queried).
+    gLastStatusDown = false;
+    StatusSnapshot snap;
+    snap.mode = StatusSnapshot::Mode::Hologram;
+    snap.level = scene->level;
+    snap.objectCount = scene->objectCount;
+    snap.hovered = gHovered;
+    snap.onTable = onTable;
+    snap.picks = gPicks;
+    snap.askTravel = scene->askTravel != 0;
+    snap.tablePos = gTable.pose.position;
+    snap.radiusM = gTable.radiusM;
+    snap.tiltDeg = scene->tiltDeg;
+    snap.objects.reserve(placed.size());
     for (gh::Placed const& p : placed) {
         if (p.index < 0 || p.index >= scene->objectCount) {
             continue;
         }
         gh::Object const& o = scene->objects[p.index];
-        objects += std::format("{}{{\"label\": {}, \"id\": {}, \"at\": {}, \"radiusM\": {:.4f}}}", objects.empty() ? "" : ", ",
-            vr::test_request::JsonString(std::string_view(o.label, strnlen(o.label, gh::kLabelBytes))), o.id, JVec3(p.position), p.radiusM);
+        StatusObject so;
+        std::memcpy(so.label, o.label, sizeof so.label);
+        so.id = o.id;
+        so.position = p.position;
+        so.radiusM = p.radiusM;
+        snap.objects.push_back(so);
     }
-    SetStatus(std::format(
-        "{{\"up\": true, \"level\": {}, \"objectCount\": {}, \"hovered\": {}, \"onTable\": {}, \"picks\": {}, "
-        "\"askTravel\": {}, \"table\": {}, \"radiusM\": {:.3f}, \"tiltDeg\": {:.1f}, \"objects\": [{}]}}",
-        scene->level, scene->objectCount, gHovered, onTable ? "true" : "false", gPicks, scene->askTravel != 0 ? "true" : "false",
-        JVec3(gTable.pose.position), gTable.radiusM, scene->tiltDeg, objects));
+    SetStatus(std::move(snap));
     gLayer.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
     gLayer.space = frame.appSpace;
     gLayer.viewCount = 2;
@@ -941,8 +987,33 @@ float UiPanelWidthM(float fallbackM) {
 }
 
 std::string StatusJson() {
-    std::lock_guard lock(gStatusMutex);
-    return gStatus;
+    StatusSnapshot s;
+    {
+        std::lock_guard lock(gStatusMutex);
+        s = gStatusSnapshot;
+    }
+    switch (s.mode) {
+    case StatusSnapshot::Mode::Unset:
+        return "{}";
+    case StatusSnapshot::Mode::Down:
+        return std::format("{{\"up\": false, \"picks\": {}}}", s.picks);
+    case StatusSnapshot::Mode::Window:
+        return std::format("{{\"up\": true, \"window\": true, \"level\": {}, \"askTravel\": {}, \"table\": {}}}", s.level,
+            s.askTravel ? "true" : "false", JVec3(s.tablePos));
+    case StatusSnapshot::Mode::Hologram: {
+        std::string objects;
+        for (StatusObject const& o : s.objects) {
+            objects += std::format("{}{{\"label\": {}, \"id\": {}, \"at\": {}, \"radiusM\": {:.4f}}}", objects.empty() ? "" : ", ",
+                vr::test_request::JsonString(std::string_view(o.label, strnlen(o.label, gh::kLabelBytes))), o.id, JVec3(o.position), o.radiusM);
+        }
+        return std::format(
+            "{{\"up\": true, \"level\": {}, \"objectCount\": {}, \"hovered\": {}, \"onTable\": {}, \"picks\": {}, "
+            "\"askTravel\": {}, \"table\": {}, \"radiusM\": {:.3f}, \"tiltDeg\": {:.1f}, \"objects\": [{}]}}",
+            s.level, s.objectCount, s.hovered, s.onTable ? "true" : "false", s.picks, s.askTravel ? "true" : "false",
+            JVec3(s.tablePos), s.radiusM, s.tiltDeg, objects);
+    }
+    }
+    return "{}";
 }
 
 // ---- The view held at Shepard's while the map is open in the CIC (research/51 section 8.1) ---------------------------------

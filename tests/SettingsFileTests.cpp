@@ -533,6 +533,86 @@ void TestDefaultMove(fs::path const& dir) {
     CHECK(Is(Read(shared2, "LE2", "Hands", "crouchBodyUp"), "1") && !Win32Value(shared2, "Hands.LE2", "crouchBodyUp"));
 }
 
+void TestCache(fs::path const& dir) {
+    fs::path const file = dir / L"cache" / L"settings.ini";
+    WriteText(file, "[Hands]\r\nfingers=1\r\nempty=\r\nneg=-7\r\nhex=0x10\r\nquoted=\"hello world\"\r\n");
+    // Backdate mtime by 2 s so the file is outside the 32 ms racy-mtime window.
+    auto setOldTime = [](fs::path const& p, ULONGLONG secondsAgo) {
+        HANDLE h = CreateFileW(p.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h != INVALID_HANDLE_VALUE) {
+            FILETIME now{};
+            GetSystemTimeAsFileTime(&now);
+            ULARGE_INTEGER u{};
+            u.LowPart = now.dwLowDateTime;
+            u.HighPart = now.dwHighDateTime;
+            u.QuadPart -= secondsAgo * 10000000ULL;
+            FILETIME past{u.LowPart, u.HighPart};
+            SetFileTime(h, nullptr, nullptr, &past);
+            CloseHandle(h);
+        }
+    };
+    setOldTime(file, 2);
+
+    // Win32 parity on empty/negative/hex/quoted values via SettingsCache.
+    CHECK(sf::Int(L"Hands", L"fingers", 9, file.c_str(), "LE1") == 1);
+    CHECK(sf::Int(L"Hands", L"empty", 9, file.c_str(), "LE1") == 9);  // Win32 returns fallback for empty value
+    CHECK(static_cast<int>(sf::Int(L"Hands", L"neg", 0, file.c_str(), "LE1")) == -7);
+    CHECK(sf::Int(L"Hands", L"hex", 0, file.c_str(), "LE1") == 16);
+    CHECK(Is(Read(file, "LE1", "Hands", "quoted"), "hello world"));
+
+    // Stable Generation() & shared LoadCached() pointer on cache hit.
+    auto const snap1 = sf::LoadCached(file, "LE1");
+    std::uint64_t const gen1 = sf::Generation(file, "LE1");
+    auto const snap2 = sf::LoadCached(file, "LE1");
+    std::uint64_t const gen2 = sf::Generation(file, "LE1");
+    CHECK(gen1 != 0 && gen1 == gen2 && snap1.get() == snap2.get());
+
+    // Commit() invalidates immediately and bumps Generation().
+    CHECK(sf::Write(L"Hands", L"fingers", L"0", file.c_str(), "LE1"));
+    std::uint64_t const gen3 = sf::Generation(file, "LE1");
+    CHECK(gen3 != gen1 && sf::Int(L"Hands", L"fingers", 9, file.c_str(), "LE1") == 0);
+
+    // Rapid external overwrite with identical byte length (within 32 ms racy-mtime window) is never stale.
+    WriteText(file, "[Hands]\r\nfingers=5\r\n");
+    CHECK(sf::Int(L"Hands", L"fingers", 9, file.c_str(), "LE1") == 5);
+    WriteText(file, "[Hands]\r\nfingers=8\r\n");
+    CHECK(sf::Int(L"Hands", L"fingers", 9, file.c_str(), "LE1") == 8);
+
+    // Explicit InvalidateCache forces reload even on identical old mtime/size.
+    setOldTime(file, 5);
+    std::uint64_t const gen4 = sf::Generation(file, "LE1");
+    sf::InvalidateCache(file);
+    std::uint64_t const gen5 = sf::Generation(file, "LE1");
+    CHECK(gen5 != gen4);
+
+    // Narrow CP_ACP file (non-UTF-8 high bytes written by Win32 WritePrivateProfileStringW) matches Win32 GetPrivateProfileStringW.
+    fs::path const acpFile = dir / L"cache" / L"acp.ini";
+    WriteText(acpFile, "[Voice]\r\ndevice=Caf\xE9 Mic\r\n[Empty.LE1]\r\n");
+    setOldTime(acpFile, 5);
+    wchar_t winBuf[128]{};
+    DWORD const winLen = GetPrivateProfileStringW(L"Voice", L"device", L"", winBuf, 128, acpFile.c_str());
+    wchar_t sfBuf[128]{};
+    DWORD const sfLen = sf::String(L"Voice", L"device", L"", sfBuf, 128, acpFile.c_str(), "LE1");
+    CHECK(winLen == sfLen && std::wstring(winBuf, winLen) == std::wstring(sfBuf, sfLen));
+    CHECK(!sf::HasGameSection(L"Empty", acpFile.c_str(), "LE1"));
+
+    // Section() buffer truncation fills up to size-2 and leaves double-NUL without garbage.
+    wchar_t tiny[10];
+    std::fill(std::begin(tiny), std::end(tiny), L'X');
+    DWORD const trunc = sf::Section(L"Voice", tiny, 10, acpFile.c_str(), "LE1");
+    CHECK(trunc == 8 && tiny[8] == L'\0' && tiny[9] == L'\0' && std::wstring(tiny).rfind(L"device=", 0) == 0);
+
+    // Eviction with >8 distinct files never returns another file's snapshot.
+    for (int i = 0; i < 12; ++i) {
+        fs::path const p = dir / L"cache" / (L"evict-" + std::to_wstring(i) + L".ini");
+        WriteText(p, "[Hands]\r\nfingers=" + std::to_string(i + 1) + "\r\n");
+        setOldTime(p, 5);
+        CHECK(sf::Int(L"Hands", L"fingers", 0, p.c_str(), "LE1") == static_cast<UINT>(i + 1));
+    }
+    CHECK(sf::Int(L"Hands", L"fingers", 0, (dir / L"cache" / L"evict-0.ini").c_str(), "LE1") == 1);
+}
+
 } // namespace
 
 int RunSettingsFileTests() {
@@ -546,6 +626,7 @@ int RunSettingsFileTests() {
     TestInUse(base);
     TestMigration(base);
     TestDefaultMove(base);
+    TestCache(base);
     fs::remove_all(base, ec);
     return failures;
 }

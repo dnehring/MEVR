@@ -713,29 +713,52 @@ DWORD MergeMotionControllers(DWORD index, XINPUT_STATE* state, DWORD result) noe
     if (!controllers.active) {
         mevr::host::pad_merge::NoControllers();
     }
-    std::lock_guard lock(sb::gPadMutex);
     int const mode = mevr::host::renderer::GameMode();
+#if defined(MEVR_WITH_HALCYON_LE2)
+    // Refresh Hammerhead HOTAS settings outside gPadMutex via SettingsCache::Generation().
+    static std::atomic<std::uint64_t> nextHotasCheckMs{0};
+    static std::atomic<std::uint64_t> lastHotasGen{0};
+    static std::atomic<bool> hotasInitialized{false};
+    static bool hotasEnabled = true;
+    static mevr::vr::mako_controls::Settings hotasSettings{};
+    const auto now = GetTickCount64();
+    bool hotasActiveCopy = false;
+    mevr::vr::mako_controls::Settings hotasSettingsCopy{};
+    if (mode == 4 && controllers.active) {
+        std::uint64_t expected = nextHotasCheckMs.load(std::memory_order_relaxed);
+        if (now >= expected && nextHotasCheckMs.compare_exchange_strong(expected, now + 1000, std::memory_order_acq_rel)) {
+            auto const& path = mevr::host::SettingsPath();
+            std::uint64_t const gen = !path.empty() ? mevr::vr::settings_file::Generation(std::filesystem::path(path)) : 0;
+            if (!hotasInitialized.load(std::memory_order_acquire) || gen != lastHotasGen.load(std::memory_order_acquire)) {
+                bool enabled = true;
+                mevr::vr::mako_controls::Settings resp{};
+                if (!path.empty()) {
+                    auto const loaded = mevr::vr::settings_file::LoadCached(std::filesystem::path(path));
+                    enabled = mevr::ini::GetNumber(loaded->file, "Experimental", "HammerheadPhysicalHOTAS").value_or(1) != 0;
+                    resp = mevr::host::firewalker_hotas::Response(loaded->file);
+                }
+                std::lock_guard padLock(sb::gPadMutex);
+                hotasEnabled = enabled;
+                hotasSettings = resp;
+                lastHotasGen.store(gen, std::memory_order_release);
+                hotasInitialized.store(true, std::memory_order_release);
+            }
+        }
+    }
+#endif
+    std::lock_guard lock(sb::gPadMutex);
     bool const kept = sb::game::PadKeeps(mode);
 #if defined(MEVR_WITH_HALCYON_LE2)
     static mevr::host::firewalker_hotas::Grips grips;
     std::uintptr_t gripVehicle{};
-    static std::uint64_t nextSettings{};
-    static bool hotasEnabled{};
-    static mevr::vr::mako_controls::Settings hotasSettings{};
-    const auto now = GetTickCount64();
+    hotasActiveCopy = hotasEnabled;
+    hotasSettingsCopy = hotasSettings;
     mevr::vr::mako_controls::Seat modelSeat{};
     bool haveModelSeat = false;
     unsigned recenterCount{};
     if (mode == 4 && controllers.active && !mevr::host::renderer::OwnMenuOpen() && !mevr::host::menus_le2::PadWanted()) {
-        if (now >= nextSettings) {
-            auto const& path = mevr::host::SettingsPath();
-            auto const file = mevr::vr::settings_file::Load(path).file;
-            hotasEnabled = mevr::ini::GetNumber(file, "Experimental", "HammerheadPhysicalHOTAS").value_or(1) != 0;
-            hotasSettings = mevr::host::firewalker_hotas::Response(file);
-            nextSettings = now + 1000;
-        }
         ME2VR::EngineProbe::HammerheadBasis basis{};
-        if (hotasEnabled && ME2VR::EngineProbe::GetHammerheadBasis(basis)) {
+        if (hotasActiveCopy && ME2VR::EngineProbe::GetHammerheadBasis(basis)) {
             const auto view = mevr::vr::host_view::Latest();
             if (view.valid && view.unitsPerMeter > 0.f) {
                 modelSeat = mevr::host::firewalker_hotas::GripPositions(basis, view);
@@ -747,7 +770,7 @@ DWORD MergeMotionControllers(DWORD index, XINPUT_STATE* state, DWORD result) noe
             }
         }
     }
-    const auto hotas = grips.Sample(controllers, haveModelSeat ? &modelSeat : nullptr, recenterCount, now, hotasSettings);
+    const auto hotas = grips.Sample(controllers, haveModelSeat ? &modelSeat : nullptr, recenterCount, now, hotasSettingsCopy);
     mevr::host::firewalker_driver::Publish(gripVehicle, hotas.leverHeld, hotas.stickHeld);
     const float anchors[] = {modelSeat.leverBase.x, modelSeat.leverBase.y, modelSeat.leverBase.z,
                              modelSeat.stickBase.x, modelSeat.stickBase.y, modelSeat.stickBase.z};

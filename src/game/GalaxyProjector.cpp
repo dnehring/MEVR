@@ -17,6 +17,13 @@
 namespace mevr::game::galaxy_projector {
 
 HWND GameWindow() {
+    static HWND gCached = nullptr;
+    static ULONGLONG gLastScanMs = 0;
+    ULONGLONG const now = GetTickCount64();
+    if (gCached != nullptr && IsWindow(gCached) && IsWindowVisible(gCached) &&
+        now >= gLastScanMs && now - gLastScanMs < 2000ULL) {
+        return gCached;
+    }
     struct Search {
         DWORD process = 0;
         HWND best = nullptr;
@@ -38,6 +45,8 @@ HWND GameWindow() {
             return TRUE;
         },
         reinterpret_cast<LPARAM>(&search));
+    gCached = search.best;
+    gLastScanMs = now;
     return search.best;
 }
 

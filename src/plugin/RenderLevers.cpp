@@ -4101,6 +4101,24 @@ void Tick() {
     if (now >= nextReadMs) {
         nextReadMs = now + 1000;
         std::wstring const& path = IniPath();
+        static std::uint64_t lastSettingsGen = 0;
+        static int lastDlssOwn = -1;
+        static int lastWired = -1;
+        bool curDlssOwn = false;
+#if defined(MEVR_STEREO_NGX)
+        if (kLayout.ownUmbraAnswersUnderDlss) {
+            auto const dlss = mevr::host::depth_layer::SessionDlssStatus();
+            curDlssOwn = dlss.mode != 0 && !dlss.failed;
+        }
+#endif
+        bool const curWired = kLayout.queryWaitsOffOnWiredSteamVr && colour::WiredSteamVr();
+        std::uint64_t const curGen = !path.empty() ? mevr::vr::settings_file::Generation(std::filesystem::path(path)) : 0;
+        bool const refreshSettings = (lastDlssOwn != (curDlssOwn ? 1 : 0)) || (lastWired != (curWired ? 1 : 0)) ||
+            curGen != lastSettingsGen || curGen == 0;
+        if (refreshSettings) {
+        lastDlssOwn = curDlssOwn ? 1 : 0;
+        lastWired = curWired ? 1 : 0;
+        lastSettingsGen = curGen;
         // An empty value (`sharePass=`) is the default, not 0: GetPrivateProfileInt would read it as 0.
         auto const readInt = [&](wchar_t const* key, int fallback) {
             if (path.empty()) {
@@ -4444,6 +4462,7 @@ void Tick() {
                              : "every scene render does its own visibility (the game's own)",
                 share, !gSharePassReady ? "; sharePass stands down on this game, whatever the file asks"
                     : !gShareHooked ? "; not hooked, so no effect" : (share == 2 && !gReplayHooked) ? "; its mark isn't hooked, so it runs as 1" : "");
+        }
         }
     }
     if (gHooked && now >= nextLogMs) {

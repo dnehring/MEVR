@@ -239,8 +239,24 @@ std::string gTitlesFocusTag;  // the last focused movie's tag read there (logged
 #else
 constexpr bool gTitles = false;
 #endif
+struct StatusSnapshot {
+    bool initialized = false;
+    bool open = false;
+    std::string screen;
+    std::string stack;
+    std::uint32_t opening = 0;
+    bool anchored = false;
+    float anchor[3] = {};
+    std::uint8_t placement = 0;
+    bool inCockpit = false;
+    bool heldView = false;
+    unsigned unheldStates = 0;
+    unsigned uiWorldClearedAgain = 0;
+};
 std::mutex gStatusMutex;
-std::string gStatusJson = "{\"open\": false}";
+StatusSnapshot gStatusSnapshot;
+bool gLastStatusClosed = false;
+std::uint32_t gLastStatusOpening = 0;
 
 struct OpenPanel {
     ue3::Object* panel = nullptr;
@@ -554,9 +570,9 @@ unsigned UiWorldClearedAgain() {
 #endif
 }
 
-void SetStatus(std::string json) {
+void SetStatus(StatusSnapshot snap) {
     std::lock_guard<std::mutex> const lock(gStatusMutex);
-    gStatusJson = std::move(json);
+    gStatusSnapshot = std::move(snap);
 }
 
 // A room or world change (game/WorldViewHold's Reference): the screens' objects kept from the old one (the panels made not
@@ -626,7 +642,15 @@ void Down(Link const& link, char const* why) {
     gS.open = false;
     gS.anchored = false;
     gS.screen.clear();
-    SetStatus(std::format("{{\"open\": false, \"openings\": {}}}", gS.opening));
+    if (!gLastStatusClosed || gLastStatusOpening != gS.opening) {
+        gLastStatusClosed = true;
+        gLastStatusOpening = gS.opening;
+        StatusSnapshot snap;
+        snap.initialized = true;
+        snap.open = false;
+        snap.opening = gS.opening;
+        SetStatus(std::move(snap));
+    }
 }
 
 } // namespace
@@ -1068,12 +1092,23 @@ void Tick(Link const& link) {
     }
     gWristUp = onWrist;
     view_anchor::Hold(onWrist && !inCockpit ? gHold.footFrame : std::nullopt, gHold.footView);  // rail in the Mako uses its controller
-    SetStatus(std::format("{{\"open\": true, \"screen\": \"{}\", \"stack\": \"{}\", \"opening\": {}, \"anchored\": {}, \"anchor\": [{:.3f}, {:.3f}, {:.3f}], "
-                          "\"placement\": {}, \"inCockpit\": {}, \"heldView\": {}, \"unheldStates\": {}, \"uiWorldClearedAgain\": {}, "
-                          "\"omniTool\": {}, \"figure\": {}}}",
-        gS.screen, stack, gS.opening, gS.anchored ? "true" : "false", gS.anchor[0], gS.anchor[1], gS.anchor[2], state.placement,
-        inCockpit ? "true" : "false", state.holdRender != 0 ? "true" : "false", gUnheldStates, UiWorldClearedAgain(),
-        omni_tool::StatusJson(), ui_world_figure::StatusJson()));
+    gLastStatusClosed = false;
+    StatusSnapshot snap;
+    snap.initialized = true;
+    snap.open = true;
+    snap.screen = gS.screen;
+    snap.stack = stack;
+    snap.opening = gS.opening;
+    snap.anchored = gS.anchored;
+    snap.anchor[0] = gS.anchor[0];
+    snap.anchor[1] = gS.anchor[1];
+    snap.anchor[2] = gS.anchor[2];
+    snap.placement = state.placement;
+    snap.inCockpit = inCockpit;
+    snap.heldView = state.holdRender != 0;
+    snap.unheldStates = gUnheldStates;
+    snap.uiWorldClearedAgain = UiWorldClearedAgain();
+    SetStatus(std::move(snap));
 }
 
 bool WristScreenUp() {
@@ -1109,8 +1144,23 @@ bool PuzzlePlaying() {
 }
 
 std::string StatusJson() {
-    std::lock_guard<std::mutex> const lock(gStatusMutex);
-    return gStatusJson;
+    StatusSnapshot s;
+    {
+        std::lock_guard<std::mutex> const lock(gStatusMutex);
+        s = gStatusSnapshot;
+    }
+    if (!s.initialized) {
+        return "{\"open\": false}";
+    }
+    if (!s.open) {
+        return std::format("{{\"open\": false, \"openings\": {}}}", s.opening);
+    }
+    return std::format("{{\"open\": true, \"screen\": \"{}\", \"stack\": \"{}\", \"opening\": {}, \"anchored\": {}, \"anchor\": [{:.3f}, {:.3f}, {:.3f}], "
+                       "\"placement\": {}, \"inCockpit\": {}, \"heldView\": {}, \"unheldStates\": {}, \"uiWorldClearedAgain\": {}, "
+                       "\"omniTool\": {}, \"figure\": {}}}",
+        s.screen, s.stack, s.opening, s.anchored ? "true" : "false", s.anchor[0], s.anchor[1], s.anchor[2], s.placement,
+        s.inCockpit ? "true" : "false", s.heldView ? "true" : "false", s.unheldStates, s.uiWorldClearedAgain,
+        omni_tool::StatusJson(), ui_world_figure::StatusJson());
 }
 
 void Shutdown(Link const& link) {

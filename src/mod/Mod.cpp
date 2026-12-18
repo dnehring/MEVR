@@ -972,14 +972,110 @@ mevr::game::hud_pieces::Link HudPiecesLink() {
 }
 
 // Host renderer (HostServices v10): the head's height above the floor, if the host's struct matches ours.
+// Per-tick cache populated at the top of OnTick() so HostFloor(), ActionSceneWhy(), and ActionGeneration()
+// do not repeat host queries and GEngine->PlayerController->Pawn traversals 10-15x every tick.
+struct ModTickContext {
+    bool active = false;
+    void const* world = nullptr;
+    std::optional<mevr::vr::floor::State> floor;
+    bool floorRead = false;
+    std::uint32_t hostMenuBits = 0;
+    bool hostMenuRead = false;
+    bool hostCalibrating = false;
+    bool hostCalibratingRead = false;
+    mevr::ue3::Object* pc = nullptr;
+    bool pcRead = false;
+    std::optional<std::uint8_t> gameMode;
+    bool gameModeRead = false;
+    mevr::ue3::Object* bioPawn = nullptr;
+    bool bioPawnRead = false;
+    bool trackMoves = false;
+    bool trackMovesRead = false;
+
+    void Begin(void const* w) {
+        *this = {};
+        active = true;
+        world = w;
+    }
+    void InvalidateEngine(void const* w = nullptr) {
+        if (!active) return;
+        world = w != nullptr ? w : mevr::engine::World();
+        pc = nullptr;
+        pcRead = false;
+        gameMode = std::nullopt;
+        gameModeRead = false;
+        bioPawn = nullptr;
+        bioPawnRead = false;
+        trackMoves = false;
+        trackMovesRead = false;
+    }
+    void End() { active = false; }
+};
+ModTickContext gTickCtx;
+
+mevr::ue3::Object* TickPc() {
+    using namespace mevr;
+    if (!gTickCtx.active) return game::player::Controller();
+    void const* const curWorld = engine::World();
+    if (curWorld != gTickCtx.world) gTickCtx.InvalidateEngine(curWorld);
+    if (!gTickCtx.pcRead) {
+        gTickCtx.pc = game::player::Controller();
+        gTickCtx.pcRead = true;
+    }
+    return gTickCtx.pc;
+}
+std::optional<std::uint8_t> TickGameMode(mevr::ue3::Object* pc) {
+    using namespace mevr;
+    if (!gTickCtx.active) return game::player::GameMode(pc);
+    if (!gTickCtx.gameModeRead) {
+        gTickCtx.gameMode = game::player::GameMode(pc);
+        gTickCtx.gameModeRead = true;
+    }
+    return gTickCtx.gameMode;
+}
+mevr::ue3::Object* TickBioPawn(mevr::ue3::Object* pc) {
+    using namespace mevr;
+    if (!gTickCtx.active) return game::player::BioPawn(pc);
+    if (!gTickCtx.bioPawnRead) {
+        gTickCtx.bioPawn = game::player::BioPawn(pc);
+        gTickCtx.bioPawnRead = true;
+    }
+    return gTickCtx.bioPawn;
+}
+bool TickTrackMoves(mevr::ue3::Object* pawn) {
+    using namespace mevr;
+    if (!gTickCtx.active) return game::authored_moment::TrackMoves(pawn);
+    if (!gTickCtx.trackMovesRead) {
+        gTickCtx.trackMoves = game::authored_moment::TrackMoves(pawn);
+        gTickCtx.trackMovesRead = true;
+    }
+    return gTickCtx.trackMoves;
+}
+
+struct TickCtxGuard {
+    explicit TickCtxGuard(void const* world) { gTickCtx.Begin(world); }
+    ~TickCtxGuard() { gTickCtx.End(); }
+};
+
 std::optional<mevr::vr::floor::State> HostFloor() {
     using namespace mevr;
+    if (gTickCtx.active && gTickCtx.floorRead) {
+        return gTickCtx.floor;
+    }
     if (!gHostOwnsVr || !MEVR_HOST_HAS(floor) || gHost->floor == nullptr || gHost->floorStateSize != sizeof(vr::floor::State) ||
         !gHostDataOk) {
+        if (gTickCtx.active) {
+            gTickCtx.floor = std::nullopt;
+            gTickCtx.floorRead = true;
+        }
         return std::nullopt;
     }
     vr::floor::State floor;
     gHost->floor(&floor);
+    if (gTickCtx.active) {
+        gTickCtx.floor = floor;
+        gTickCtx.floorRead = true;
+    }
     return floor;
 }
 
@@ -1280,23 +1376,42 @@ bool ActionRuntimeReady() {
     return gActive && gHooked && !gEngineProbe && mevr::ue3::runtime::Up();
 #endif
 }
+std::uint32_t HostMenuBits() {
+    using namespace mevr;
+    if (gTickCtx.active && gTickCtx.hostMenuRead) {
+        return gTickCtx.hostMenuBits;
+    }
+    std::uint32_t const bits = (MEVR_HOST_HAS(mainMenu) && gHost->mainMenu != nullptr) ? gHost->mainMenu() : 0u;
+    if (gTickCtx.active) {
+        gTickCtx.hostMenuBits = bits;
+        gTickCtx.hostMenuRead = true;
+    }
+    return bits;
+}
 bool ActionMenuOpen() {
     using namespace mevr;
-    return (MEVR_HOST_HAS(mainMenu) && gHost->mainMenu != nullptr &&
-            (gHost->mainMenu() & (kMainMenuOpen | kOmniRailOpen)) != 0) ||
+    return (HostMenuBits() & (kMainMenuOpen | kOmniRailOpen)) != 0 ||
         game::world_ui::WristScreenUp() || game::view_anchor::Held() ||
         game::power_wheel::IsOpen() || game::squad_weapons::IsOpen() || game::squad_power_wheel::IsOpen();
 }
 bool ActionCalibrating() {
     using namespace mevr;
     if (game::body_calibration::Calibrating()) return true;
+    if (gTickCtx.active && gTickCtx.hostCalibratingRead) {
+        return gTickCtx.hostCalibrating;
+    }
+    bool cal = false;
     if (MEVR_HOST_HAS(calibration) && gHost->calibration &&
         gHost->calibrationStateSize == sizeof(vr::calibration::HostState)) {
         vr::calibration::HostState state;
         gHost->calibration(&state);
-        return (state.flags & vr::calibration::kCalibrating) != 0;
+        cal = (state.flags & vr::calibration::kCalibrating) != 0;
     }
-    return false;
+    if (gTickCtx.active) {
+        gTickCtx.hostCalibrating = cal;
+        gTickCtx.hostCalibratingRead = true;
+    }
+    return cal;
 }
 bool ActionForeground() {
     DWORD pid = 0;
@@ -1310,20 +1425,18 @@ bool ActionForeground() {
 char const* ActionSceneWhy() {
     using namespace mevr;
     if (!ActionRuntimeReady()) return "the mod's engine access isn't up";
-    if (MEVR_HOST_HAS(mainMenu) && gHost->mainMenu != nullptr) {
-        auto const bits = gHost->mainMenu();
-        if ((bits & kMainMenuOpen) != 0) return "our menu is open";
-        if ((bits & kOmniRailOpen) != 0) return "the omni-tool's rail is open";
-    }
+    auto const bits = HostMenuBits();
+    if ((bits & kMainMenuOpen) != 0) return "our menu is open";
+    if ((bits & kOmniRailOpen) != 0) return "the omni-tool's rail is open";
     if (game::world_ui::WristScreenUp()) return "a game screen is up on the wrist";
     if (game::view_anchor::Held()) return "the view is held (a game screen or a scene)";
     if (game::power_wheel::IsOpen()) return "the power wheel is open";
     if (game::squad_power_wheel::IsOpen()) return "the squad's power wheel is open";
     if (game::squad_weapons::IsOpen()) return "the squad's weapon wheel is open";
     if (ActionCalibrating()) return "calibrating";
-    auto* pc = game::player::Controller();
+    auto* pc = TickPc();
     if (!ue3::runtime::IsAlive(pc)) return "no player controller";
-    auto const mode = game::player::GameMode(pc);
+    auto const mode = TickGameMode(pc);
     if (mode != 0) {
         if (!mode) return "not on foot (the game's mode unknown)";
         using M = engine::adapter::Mode;
@@ -1344,11 +1457,11 @@ char const* ActionSceneWhy() {
         default: return "not on foot (the game's mode unknown)";
         }
     }
-    auto* pawn = game::player::BioPawn(pc);
+    auto* pawn = TickBioPawn(pc);
     if (!ue3::runtime::IsAlive(pawn)) return "no player pawn";
     // Native adapters additionally query movement-ignore/action/physics/combat. A physical seated
     // calibration is intentionally NOT consulted: only authored context denies traversal.
-    if (game::authored_moment::TrackMoves(pawn)) return "an authored scene moves Shepard (a matinee's move track)";
+    if (TickTrackMoves(pawn)) return "an authored scene moves Shepard (a matinee's move track)";
     return nullptr;
 }
 bool ActionSceneAllowed() {
@@ -1443,14 +1556,14 @@ ActionContext gActionContext;
 std::uint64_t gActionGeneration = 0;
 std::uint64_t ActionGeneration() {
     using namespace mevr;
-    auto* pc = ActionRuntimeReady() ? game::player::Controller() : nullptr;
+    auto* pc = ActionRuntimeReady() ? TickPc() : nullptr;
     if (!ue3::runtime::IsAlive(pc)) pc = nullptr;
     auto const floor = HostFloor();
     // Epoch counters also change on a small recenter that doesn't trip the pose-jump detector.
     // Ignore measured height/validity/sequence: seated calibration and per-frame floor jitter
     // must not reset gestures or traversal. Host availability itself remains a transition.
-    ActionContext const current{engine::World(), pc, pc ? game::player::BioPawn(pc) : nullptr,
-        pc ? static_cast<int>(game::player::GameMode(pc).value_or(255)) : -1,
+    ActionContext const current{engine::World(), pc, pc ? TickBioPawn(pc) : nullptr,
+        pc ? static_cast<int>(TickGameMode(pc).value_or(255)) : -1,
         ActionSceneAllowed(), vr::controllers::Latest().active, game::squad_context::Generation(),
         floor.has_value(), floor ? floor->recenters : 0, floor ? floor->sessions : 0};
     if (!(current == gActionContext)) { gActionContext = current; ++gActionGeneration; }
@@ -2110,19 +2223,15 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
     }
     // A load's new world can free the old level's classes while GObjects' count stays put: the class index starts over
     // (every game; gotchas/stale-class-index).
-    ue3::runtime::NoteWorld(engine::World());
+    void const* const tickWorld = engine::World();
+    ue3::runtime::NoteWorld(tickWorld);
+    TickCtxGuard const tickCtxGuard(tickWorld);
     (void)ActionGeneration();
     PollHotkeys();
     if (dev_channels::Allowed(engine::SettingsFile())) {
         game::console_request::Tick(deltaSeconds);  // the test loop's console.request (research/22); off in the players' build
+        gTickCtx.InvalidateEngine();
     }
-    game::system_settings::Tick(deltaSeconds, HasMotionBlurProtection(gHost), SecondEyeIsReplay(gHost));  // research/62: conditional menu-return reset
-    game::game_vignette::Tick(deltaSeconds, gHostOwnsVr);  // the game's vignette off in VR (research/78 "A moving head")
-    game::lens_effects::Tick(deltaSeconds, gHostOwnsVr);   // depth of field and bloom off in VR (the owner, 2026-12-10)
-    auto const blankedRaw = gHostOwnsVr ? BlankedCapturesPublisher(gHost) : nullptr;
-    auto const blankedPub = blankedRaw != nullptr && gHost->blankedCaptureSize == sizeof(vr::scene_capture::BlankedTarget)
-        ? blankedRaw : nullptr;
-    game::capture_hold::Tick(deltaSeconds, blankedPub);  // far planar reflection captures off ([Performance] captureHoldM, research/128)
     if (!gHooked || !gGamepadHooked) {
         gRetryTimer += deltaSeconds;
         if (gRetryTimer >= kStartupRetrySeconds) {
@@ -2136,14 +2245,25 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
             }
         }
     }
+    // Refresh game mode and world-drawn BEFORE system_settings::Tick so [SystemSettings] sees this tick's mode and world state.
     if (gHooked) {
         game::head_tracking::RefreshGameMode();
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+        game::world_drawn::Tick();
+#endif
         if (gHostOwnsVr && MEVR_HOST_HAS(setFloorLockSample) && gHost->setFloorLockSample != nullptr &&
             gHost->floorLockSampleSize == sizeof(vr::floor_lock::PawnSample)) {
             auto const sample = game::player::PublishedFloorLockSample();  // with the held view's word (research/69 item 50)
             gHost->setFloorLockSample(&sample);
         }
     }
+    game::system_settings::Tick(deltaSeconds, HasMotionBlurProtection(gHost), SecondEyeIsReplay(gHost));  // research/62: conditional menu-return reset
+    game::game_vignette::Tick(deltaSeconds, gHostOwnsVr);  // the game's vignette off in VR (research/78 "A moving head")
+    game::lens_effects::Tick(deltaSeconds, gHostOwnsVr);   // depth of field and bloom off in VR (the owner, 2026-12-10)
+    auto const blankedRaw = gHostOwnsVr ? BlankedCapturesPublisher(gHost) : nullptr;
+    auto const blankedPub = blankedRaw != nullptr && gHost->blankedCaptureSize == sizeof(vr::scene_capture::BlankedTarget)
+        ? blankedRaw : nullptr;
+    game::capture_hold::Tick(deltaSeconds, blankedPub);  // far planar reflection captures off ([Performance] captureHoldM, research/128)
     // The guided calibration's results and whether it runs, before anything uses them.
     game::body_calibration::Tick(BodyCalibrationLink());
     if (gHooked) {
@@ -2158,6 +2278,8 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
             game::gui_cursor::Tick(MEVR_HOST_HAS(takeGuiEvents) ? gHost->takeGuiEvents : nullptr,
                 menuLink.menuOpen);
         }
+        // Menu requests and GUI cursor events can open/close game screens and change gameMode mid-tick.
+        gTickCtx.InvalidateEngine();
     }
     if (gHostOwnsVr) {
         UpdateHostHandAim();
@@ -2396,9 +2518,6 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
 #endif
         game::world_ui::Tick(WorldUiLink());
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-        // Whether the world is drawn just now (game/WorldDrawn: no scale set during a loading screen). The sequels' for now, so
-        // ME1's compiled code stays as it is; every game's once game/SystemSettings asks it.
-        game::world_drawn::Tick();
         // The sequels' conversations in the world, ME1's rules (T49): after world_ui, its Hold is ours in mode 5 (ME2) or 7 (ME3).
         // Its source hooks (engine/ConversationHooks) and their providers are its own: ME1's modules below don't tick here.
         EnsureConversationHooks();

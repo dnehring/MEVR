@@ -26,11 +26,15 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <charconv>
 #include <cstddef>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -100,11 +104,336 @@ inline ini::File Merged(ini::File const& file, std::string_view game) {
     return out;
 }
 
-// ini::Read with Merged on top: what the mod's modules read once a second.
+// ---- Process-wide mtime-checked SettingsCache --------------------------------------------------------------------------
+// Avoids opening and re-parsing settings.ini on every call across game, Present, and XInput threads while preserving
+// instant visibility of both our own Commit() writes (via InvalidateCache) and fast external edits (via NTFS mtime +
+// size + a 32 ms racy-mtime window matching Git's index freshness rule).
+
+namespace detail {
+
+struct CachedFile {
+    bool exists = false;
+    ini::Encoding encoding = ini::Encoding::Narrow;
+    ini::File raw;
+    // Case-preserved first-occurrence key/value pairs per section (for Win32-faithful Section() reads).
+    std::map<std::string, std::vector<std::pair<std::string, std::string>>, ini::CaseLess> rawOrdered;
+    ini::Loaded merged;
+    std::set<std::string> gameSectionBases;  // lower-cased section names having [<base>.<game>]
+    std::uint64_t generation = 0;
+};
+
+inline std::map<std::string, std::vector<std::pair<std::string, std::string>>, ini::CaseLess> ParseOrdered(std::string_view text) {
+    if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF && static_cast<unsigned char>(text[1]) == 0xBB &&
+        static_cast<unsigned char>(text[2]) == 0xBF) {
+        text.remove_prefix(3);
+    }
+    std::map<std::string, std::vector<std::pair<std::string, std::string>>, ini::CaseLess> out;
+    std::vector<std::pair<std::string, std::string>>* current = nullptr;
+    std::set<std::string> seenKeys;
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        std::size_t end = text.find_first_of(std::string_view("\n\0", 2), pos);
+        if (end == std::string_view::npos) {
+            end = text.size();
+        }
+        std::string const trimmed = ini::Trim(text.substr(pos, end - pos));
+        pos = end + 1;
+        if (trimmed.empty() || trimmed[0] == ';' || trimmed[0] == '#') {
+            continue;
+        }
+        if (trimmed[0] == '[') {
+            std::size_t const close = trimmed.find(']');
+            std::string const name = ini::Trim(close == std::string::npos ? std::string_view(trimmed).substr(1)
+                                                                          : std::string_view(trimmed).substr(1, close - 1));
+            auto const [it, inserted] = out.try_emplace(name);
+            current = inserted ? &it->second : nullptr;
+            seenKeys.clear();
+            continue;
+        }
+        if (current == nullptr) {
+            continue;
+        }
+        std::size_t const eq = trimmed.find('=');
+        if (eq == std::string::npos) {
+            continue;
+        }
+        std::string key = ini::Trim(std::string_view(trimmed).substr(0, eq));
+        if (key.empty()) {
+            continue;
+        }
+        if (!seenKeys.insert(ini::Lower(key)).second) {
+            continue;  // first occurrence wins
+        }
+        current->emplace_back(std::move(key), ini::Trim(std::string_view(trimmed).substr(eq + 1)));
+    }
+    return out;
+}
+
+inline std::shared_ptr<CachedFile const> ReadAndBuild(std::filesystem::path const& path, std::string_view game, std::uint64_t generation) {
+    auto out = std::make_shared<CachedFile>();
+    out->generation = generation;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return out;
+    }
+    std::string const bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    out->exists = true;
+    out->encoding = ini::Detect(bytes);
+    std::string decoded = ini::Decode(bytes, out->encoding);
+    // Win32 WritePrivateProfileStringW writes non-ASCII chars as CP_ACP on narrow INI files.
+    // Convert invalid-UTF-8 narrow files from CP_ACP -> UTF-8 so Wide() matches Win32 GetPrivateProfileStringW.
+    if (out->encoding == ini::Encoding::Narrow && !decoded.empty()) {
+        bool hasHigh = false;
+        for (unsigned char const c : decoded) {
+            if (c >= 0x80u) {
+                hasHigh = true;
+                break;
+            }
+        }
+        if (hasHigh && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, decoded.data(), static_cast<int>(decoded.size()), nullptr, 0) == 0) {
+            int const wlen = MultiByteToWideChar(CP_ACP, 0, decoded.data(), static_cast<int>(decoded.size()), nullptr, 0);
+            if (wlen > 0) {
+                std::wstring wide(static_cast<std::size_t>(wlen), L'\0');
+                MultiByteToWideChar(CP_ACP, 0, decoded.data(), static_cast<int>(decoded.size()), wide.data(), wlen);
+                decoded = Narrow(wide);
+            }
+        }
+    }
+    out->raw = ini::Parse(decoded);
+    out->rawOrdered = ParseOrdered(decoded);
+    out->merged.exists = true;
+    out->merged.encoding = out->encoding;
+    out->merged.file = Merged(out->raw, game);
+    if (!game.empty()) {
+        for (auto const& [name, section] : out->raw) {
+            if (!section.empty()) {
+                if (auto const g = SplitGameSection(name); g && Same(g->game, game)) {
+                    out->gameSectionBases.insert(Lowered(g->base));
+                }
+            }
+        }
+    }
+    return out;
+}
+
+inline std::uint64_t FileTimeToU64(FILETIME ft) noexcept {
+    return (static_cast<std::uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+}
+
+struct SettingsCache {
+    struct Entry {
+        bool used = false;
+        std::wstring path;
+        std::string game;
+        bool exists = false;
+        FILETIME stamp{};
+        DWORD sizeLow = 0, sizeHigh = 0;
+        std::atomic<std::uint64_t> lastUse{0};
+        bool invalidated = false;
+        std::shared_ptr<CachedFile const> data;
+    };
+    static constexpr std::size_t kMaxEntries = 8;
+    SRWLOCK lock = SRWLOCK_INIT;
+    std::array<Entry, kMaxEntries> entries{};
+    std::atomic<std::uint64_t> useSeq{0};
+    std::atomic<std::uint64_t> nextGen{1};
+    std::atomic<std::uint64_t> invalidateEpoch{0};
+
+    std::shared_ptr<CachedFile const> Snapshot(std::filesystem::path const& path, std::string_view game) {
+        std::wstring const pathW = path.wstring();
+        if (pathW.empty()) {
+            static auto const kEmpty = std::make_shared<CachedFile const>();
+            return kEmpty;
+        }
+        WIN32_FILE_ATTRIBUTE_DATA attr{};
+        bool const exists = GetFileAttributesExW(pathW.c_str(), GetFileExInfoStandard, &attr) != FALSE;
+        // Racy-mtime guard (~32 ms): if the file was written within the current ~15.6 ms system clock tick,
+        // neither trust an existing cached entry nor commit this read as a trusted entry (Git's racy-git rule).
+        bool racyMtime = false;
+        if (exists) {
+            FILETIME nowFt{};
+            GetSystemTimeAsFileTime(&nowFt);
+            std::uint64_t const nowTicks = FileTimeToU64(nowFt);
+            std::uint64_t const fileTicks = FileTimeToU64(attr.ftLastWriteTime);
+            racyMtime = (nowTicks < fileTicks) || (nowTicks - fileTicks < 320000ULL);
+        }
+
+        if (!racyMtime) {
+            AcquireSRWLockShared(&lock);
+            for (Entry& e : entries) {
+                if (e.used && !e.invalidated && e.data != nullptr && e.game == game &&
+                    _wcsicmp(e.path.c_str(), pathW.c_str()) == 0 && e.exists == exists &&
+                    (!exists || (CompareFileTime(&e.stamp, &attr.ftLastWriteTime) == 0 &&
+                                 e.sizeLow == attr.nFileSizeLow && e.sizeHigh == attr.nFileSizeHigh))) {
+                    e.lastUse.store(useSeq.fetch_add(1, std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+                    std::shared_ptr<CachedFile const> hit = e.data;
+                    ReleaseSRWLockShared(&lock);
+                    return hit;
+                }
+            }
+            ReleaseSRWLockShared(&lock);
+        }
+
+        // Read and parse outside the lock so concurrent readers never block on disk I/O.
+        std::uint64_t const epochBefore = invalidateEpoch.load(std::memory_order_acquire);
+        std::uint64_t const gen = nextGen.fetch_add(1, std::memory_order_relaxed);
+        std::shared_ptr<CachedFile const> fresh = ReadAndBuild(path, game, gen);
+
+        // Never commit a racy-mtime read or a transient open failure (exists != fresh->exists) into the trusted cache.
+        if (racyMtime || (exists && !fresh->exists)) {
+            if (racyMtime) {
+                AcquireSRWLockExclusive(&lock);
+                for (Entry& e : entries) {
+                    if (e.used && e.game == game && _wcsicmp(e.path.c_str(), pathW.c_str()) == 0) {
+                        e.invalidated = true;
+                    }
+                }
+                ReleaseSRWLockExclusive(&lock);
+            }
+            return fresh;
+        }
+
+        AcquireSRWLockExclusive(&lock);
+        // If Commit()/InvalidateCache() ran while we were reading unlocked, do not overwrite with possibly stale bytes.
+        if (invalidateEpoch.load(std::memory_order_acquire) != epochBefore) {
+            ReleaseSRWLockExclusive(&lock);
+            return fresh;
+        }
+        Entry* target = nullptr;
+        bool matched = false;
+        for (Entry& e : entries) {
+            if (e.used && e.game == game && _wcsicmp(e.path.c_str(), pathW.c_str()) == 0) {
+                target = &e;
+                matched = true;
+                break;
+            }
+        }
+        if (matched && !target->invalidated && target->data != nullptr && target->data->generation > fresh->generation) {
+            target->lastUse.store(useSeq.fetch_add(1, std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+            std::shared_ptr<CachedFile const> newer = target->data;
+            ReleaseSRWLockExclusive(&lock);
+            return newer;
+        }
+        if (!matched) {
+            for (Entry& e : entries) {
+                if (!e.used) {
+                    target = &e;
+                    break;
+                }
+            }
+            if (target == nullptr) {
+                target = &entries[0];
+                std::uint64_t oldest = target->lastUse.load(std::memory_order_relaxed);
+                for (Entry& e : entries) {
+                    std::uint64_t const u = e.lastUse.load(std::memory_order_relaxed);
+                    if (u < oldest) {
+                        oldest = u;
+                        target = &e;
+                    }
+                }
+            }
+        }
+        target->used = true;
+        target->path = pathW;
+        target->game = std::string(game);
+        target->exists = exists;
+        target->stamp = exists ? attr.ftLastWriteTime : FILETIME{};
+        target->sizeLow = exists ? attr.nFileSizeLow : 0;
+        target->sizeHigh = exists ? attr.nFileSizeHigh : 0;
+        target->lastUse.store(useSeq.fetch_add(1, std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+        target->invalidated = false;
+        target->data = fresh;
+        ReleaseSRWLockExclusive(&lock);
+        return fresh;
+    }
+
+    void Invalidate(std::filesystem::path const& path) {
+        std::wstring const pathW = path.wstring();
+        if (pathW.empty()) {
+            return;
+        }
+        AcquireSRWLockExclusive(&lock);
+        invalidateEpoch.fetch_add(1, std::memory_order_release);
+        for (Entry& e : entries) {
+            if (e.used && _wcsicmp(e.path.c_str(), pathW.c_str()) == 0) {
+                e.invalidated = true;
+            }
+        }
+        ReleaseSRWLockExclusive(&lock);
+    }
+};
+
+inline SettingsCache& Cache() {
+    static SettingsCache instance;
+    return instance;
+}
+
+inline std::string_view StripWin32Quotes(std::string_view v) noexcept {
+    if (v.size() >= 2 && ((v.front() == '"' && v.back() == '"') || (v.front() == '\'' && v.back() == '\''))) {
+        return v.substr(1, v.size() - 2);
+    }
+    return v;
+}
+
+inline std::optional<std::string_view> Lookup(CachedFile const& snap, std::string_view section, std::string_view key) noexcept {
+    ini::File const& tree = SplitGameSection(section) ? snap.raw : snap.merged.file;
+    auto const sit = tree.find(section);
+    if (sit == tree.end()) {
+        return std::nullopt;
+    }
+    auto const kit = sit->second.find(key);
+    if (kit == sit->second.end()) {
+        return std::nullopt;
+    }
+    return kit->second;
+}
+
+inline UINT ParseWin32Int(std::string_view raw) noexcept {
+    std::string_view v = TrimView(StripWin32Quotes(raw));
+    if (v.empty()) {
+        return 0;
+    }
+    bool negative = false;
+    if (v.front() == '-') {
+        negative = true;
+        v.remove_prefix(1);
+    } else if (v.front() == '+') {
+        v.remove_prefix(1);
+    }
+    int base = 10;
+    if (v.size() >= 2 && v[0] == '0' && (v[1] == 'x' || v[1] == 'X')) {
+        base = 16;
+        v.remove_prefix(2);
+    }
+    unsigned long long parsed = 0;
+    auto const [end, ec] = std::from_chars(v.data(), v.data() + v.size(), parsed, base);
+    if (end == v.data() || (ec != std::errc() && ec != std::errc::result_out_of_range)) {
+        return 0;
+    }
+    UINT const mag = static_cast<UINT>(parsed);
+    return negative ? static_cast<UINT>(0u - mag) : mag;
+}
+
+} // namespace detail
+
+inline void InvalidateCache(std::filesystem::path const& path) {
+    detail::Cache().Invalidate(path);
+}
+
+// Zero-copy cached Merged snapshot for callers that read many keys (refreshes automatically on mtime/size change or Commit()).
+inline std::shared_ptr<ini::Loaded const> LoadCached(std::filesystem::path const& path, std::string_view game = kThisGame) {
+    auto const snap = detail::Cache().Snapshot(path, game);
+    return std::shared_ptr<ini::Loaded const>(snap, &snap->merged);
+}
+
+// Monotonic generation number for `(path, game)`: changes whenever the file is created, modified, removed, or written via Commit().
+inline std::uint64_t Generation(std::filesystem::path const& path, std::string_view game = kThisGame) {
+    return detail::Cache().Snapshot(path, game)->generation;
+}
+
+// ini::Read with Merged on top: served from the mtime-checked cache.
 inline ini::Loaded Load(std::filesystem::path const& path, std::string_view game = kThisGame) {
-    ini::Loaded loaded = ini::Read(path);
-    loaded.file = Merged(loaded.file, game);
-    return loaded;
+    return detail::Cache().Snapshot(path, game)->merged;
 }
 
 // ---- Reads with the Win32 profile API's signatures ---------------------------------------------------------------------
@@ -113,108 +442,117 @@ inline std::wstring GameSectionW(wchar_t const* section, std::string_view game) 
     return std::wstring(section) + L"." + Wide(game);
 }
 
-// Whether [section] has the key (Win32 hands back the default only for a missing one; this default is in no file).
+// Whether [section] has the key.
 inline bool HasKey(wchar_t const* section, wchar_t const* key, wchar_t const* path) {
-    wchar_t probe[4]{};
-    DWORD const n = GetPrivateProfileStringW(section, key, L"\x1\x2", probe, 4, path);
-    return !(n == 2 && probe[0] == 1 && probe[1] == 2);
+    if (section == nullptr || key == nullptr || path == nullptr || *path == L'\0') {
+        return false;
+    }
+    auto const snap = detail::Cache().Snapshot(std::filesystem::path(path), {});
+    auto const sit = snap->raw.find(Narrow(section));
+    return sit != snap->raw.end() && sit->second.find(Narrow(key)) != sit->second.end();
 }
 
 inline bool HasSection(wchar_t const* section, wchar_t const* path) {
-    wchar_t probe[4]{};
-    return GetPrivateProfileSectionW(section, probe, 4, path) > 0;
-}
-
-// Whether the file has a [<section>.<game>] at all: the sections' names read once per change of the file (its time and
-// size), so a section without one costs a reader nothing but a look at the file's time (most sections have none).
-inline bool HasGameSection(wchar_t const* section, wchar_t const* path, std::string_view game) {
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    if (game.empty() || path == nullptr || *path == L'\0' || !GetFileAttributesExW(path, GetFileExInfoStandard, &data)) {
+    if (section == nullptr || path == nullptr || *path == L'\0') {
         return false;
     }
-    struct Cache {
-        std::mutex mutex;
-        std::wstring path;
-        std::string game;
-        FILETIME stamp{};
-        DWORD sizeLow = 0, sizeHigh = 0;
-        std::set<std::string> bases;  // lower-cased
-    };
-    static Cache cache;
-    std::lock_guard const guard(cache.mutex);
-    if (cache.path != path || cache.game != game || CompareFileTime(&cache.stamp, &data.ftLastWriteTime) != 0 ||
-        cache.sizeLow != data.nFileSizeLow || cache.sizeHigh != data.nFileSizeHigh) {
-        cache.path = path;
-        cache.game = std::string(game);
-        cache.stamp = data.ftLastWriteTime;
-        cache.sizeLow = data.nFileSizeLow;
-        cache.sizeHigh = data.nFileSizeHigh;
-        cache.bases.clear();
-        std::vector<wchar_t> names(65536);
-        DWORD const n = GetPrivateProfileSectionNamesW(names.data(), static_cast<DWORD>(names.size()), path);
-        for (std::size_t at = 0; at < n;) {
-            std::wstring const name(names.data() + at);
-            at += name.size() + 1;
-            if (name.empty()) {
-                break;
-            }
-            if (auto const g = SplitGameSection(Narrow(name)); g && Same(g->game, game)) {
-                cache.bases.insert(Lowered(g->base));
-            }
-        }
-    }
-    return cache.bases.contains(Lowered(Narrow(section)));
+    auto const snap = detail::Cache().Snapshot(std::filesystem::path(path), {});
+    auto const sit = snap->raw.find(Narrow(section));
+    return sit != snap->raw.end() && !sit->second.empty();
 }
 
-// GetPrivateProfileIntW with this game's section first.
+// Whether the file has a [<section>.<game>] at all (served from SettingsCache).
+inline bool HasGameSection(wchar_t const* section, wchar_t const* path, std::string_view game) {
+    if (game.empty() || section == nullptr || path == nullptr || *path == L'\0') {
+        return false;
+    }
+    auto const snap = detail::Cache().Snapshot(std::filesystem::path(path), game);
+    return snap->gameSectionBases.contains(Lowered(Narrow(section)));
+}
+
+// GetPrivateProfileIntW with this game's section first (served from SettingsCache).
 inline UINT Int(wchar_t const* section, wchar_t const* key, INT fallback, wchar_t const* path, std::string_view game = kThisGame) {
-    if (HasGameSection(section, path, game)) {
-        std::wstring const own = GameSectionW(section, game);
-        if (HasKey(own.c_str(), key, path)) {
-            return GetPrivateProfileIntW(own.c_str(), key, fallback, path);
-        }
+    if (section == nullptr || key == nullptr || path == nullptr || *path == L'\0') {
+        return static_cast<UINT>(fallback);
     }
-    return GetPrivateProfileIntW(section, key, fallback, path);
+    auto const snap = detail::Cache().Snapshot(std::filesystem::path(path), game);
+    auto const found = detail::Lookup(*snap, Narrow(section), Narrow(key));
+    if (!found) {
+        return static_cast<UINT>(fallback);
+    }
+    std::string_view const stripped = TrimView(detail::StripWin32Quotes(*found));
+    if (stripped.empty()) {
+        return static_cast<UINT>(fallback);
+    }
+    return detail::ParseWin32Int(stripped);
 }
 
-// GetPrivateProfileStringW with this game's section first.
+// GetPrivateProfileStringW with this game's section first (served from SettingsCache).
 inline DWORD String(wchar_t const* section, wchar_t const* key, wchar_t const* fallback, wchar_t* out, DWORD size, wchar_t const* path,
     std::string_view game = kThisGame) {
-    if (key != nullptr && HasGameSection(section, path, game)) {
-        std::wstring const own = GameSectionW(section, game);
-        if (HasKey(own.c_str(), key, path)) {
-            return GetPrivateProfileStringW(own.c_str(), key, fallback, out, size, path);
-        }
-    }
-    return GetPrivateProfileStringW(section, key, fallback, out, size, path);
-}
-
-// GetPrivateProfileSectionW with this game's section's keys on top: without one, Win32's own answer; with one, a "key=value"
-// line per key (this game's value first, then the common keys it doesn't name), NUL-separated, a second NUL at the end.
-inline DWORD Section(wchar_t const* section, wchar_t* out, DWORD size, wchar_t const* path, std::string_view game = kThisGame) {
-    if (!HasGameSection(section, path, game)) {
-        return GetPrivateProfileSectionW(section, out, size, path);
-    }
-    std::wstring const own = GameSectionW(section, game);
-    std::vector<std::pair<std::wstring, std::wstring>> lines = calibration_file::SectionLines(path, Narrow(own));
-    for (auto& [k, v] : calibration_file::SectionLines(path, Narrow(section))) {
-        bool const named = std::any_of(lines.begin(), lines.end(), [&](auto const& kv) {
-            return CompareStringOrdinal(kv.first.c_str(), -1, k.c_str(), -1, TRUE) == CSTR_EQUAL;
-        });
-        if (!named) {
-            lines.emplace_back(std::move(k), std::move(v));
-        }
-    }
-    if (size < 2) {
-        if (size == 1) {
-            out[0] = L'\0';
-        }
+    if (out == nullptr || size == 0) {
         return 0;
     }
+    if (section == nullptr || key == nullptr || path == nullptr || *path == L'\0') {
+        return GetPrivateProfileStringW(section, key, fallback, out, size, path);
+    }
+    auto const snap = detail::Cache().Snapshot(std::filesystem::path(path), game);
+    auto const found = detail::Lookup(*snap, Narrow(section), Narrow(key));
+    std::wstring result;
+    if (found) {
+        result = Wide(detail::StripWin32Quotes(*found));
+    } else if (fallback != nullptr) {
+        result = fallback;
+        // Win32 GetPrivateProfileStringW trims trailing spaces from non-empty defaults.
+        while (!result.empty() && result.back() == L' ') {
+            result.pop_back();
+        }
+    }
+    DWORD const copy = static_cast<DWORD>(std::min<std::size_t>(result.size(), static_cast<std::size_t>(size - 1)));
+    if (copy > 0) {
+        std::copy_n(result.data(), copy, out);
+    }
+    out[copy] = L'\0';
+    return copy;
+}
+
+// GetPrivateProfileSectionW with this game's section's keys on top: a "key=value" line per key (this game's value first,
+// then the common keys it doesn't name), NUL-separated, a second NUL at the end (served from SettingsCache).
+inline DWORD Section(wchar_t const* section, wchar_t* out, DWORD size, wchar_t const* path, std::string_view game = kThisGame) {
+    if (out == nullptr || size == 0) {
+        return 0;
+    }
+    if (size < 2 || section == nullptr || path == nullptr || *path == L'\0') {
+        out[0] = L'\0';
+        return 0;
+    }
+    auto const snap = detail::Cache().Snapshot(std::filesystem::path(path), game);
+    std::string const secName = Narrow(section);
+    std::vector<std::pair<std::wstring, std::wstring>> lines;
+    std::set<std::string> seen;
+    auto appendSection = [&](std::string_view name) {
+        auto const it = snap->rawOrdered.find(name);
+        if (it == snap->rawOrdered.end()) {
+            return;
+        }
+        for (auto const& [k, v] : it->second) {
+            if (seen.insert(ini::Lower(k)).second) {
+                lines.emplace_back(Wide(k), Wide(v));
+            }
+        }
+    };
+    if (!game.empty() && !SplitGameSection(secName)) {
+        appendSection(GameSectionName(secName, game));
+    }
+    appendSection(secName);
     DWORD at = 0;
     for (auto const& [k, v] : lines) {
         std::wstring const line = k + L"=" + v;
         if (at + line.size() + 2 > size) {
+            DWORD const rem = size > at + 2 ? (size - 2 - at) : 0;
+            if (rem > 0) {
+                std::copy_n(line.data(), rem, out + at);
+            }
             out[size - 2] = L'\0';
             out[size - 1] = L'\0';
             return size - 2;  // Win32's answer for a buffer too small
@@ -399,6 +737,7 @@ inline std::string Commit(std::filesystem::path const& path, std::vector<Edit> c
     // A file just written is busy for a moment now and then (antivirus; gotchas/fresh-file-busy-for-a-moment): a few tries.
     for (int attempt = 0;; ++attempt) {
         if (MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            InvalidateCache(path);
             return {};
         }
         DWORD const error = GetLastError();

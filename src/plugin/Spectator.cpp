@@ -499,6 +499,10 @@ sp::EyeStabilizer gStabilizer;
 std::chrono::steady_clock::time_point gLastEyeTime{};
 bool gHaveEyeTime = false;
 sp::PresentPace gPace;
+bool gComposedThisFrame = false;
+std::uint64_t gLastEndFrameUs = 0;
+decltype(sp::Frame::state) gComposeState = sp::kOff;
+decltype(sp::Frame::generation) gComposeGeneration = 0;
 std::uint64_t gPresentsShown = 0;    // window Presents let through while the picture owns the window
 std::uint64_t gPresentsSkipped = 0;
 std::uint64_t gShownSinceStats = 0;
@@ -520,6 +524,9 @@ Backbuffer gBackbuffer;
 
 std::atomic<bool> gWanted{false};
 std::atomic<bool> gEyeMirror{false};
+std::uint64_t PictureFreshMs() {
+    return gEyeMirror.load(std::memory_order_relaxed) ? kEyeMirrorFreshMs : kPictureFreshMs;
+}
 std::uint64_t gPairArm = 0;
 float gWhiteScale = 1.0f;
 
@@ -1315,6 +1322,8 @@ ID3D11Texture2D* ComposeEyeMirror(sp::Frame const& latest, std::vector<Projectio
     }
 
     gPictureMs = GetTickCount64();
+    gComposeState = latest.state;
+    gComposeGeneration = latest.generation;
     gPictureMirror = (latest.flags & sp::kFlagMirror) != 0;
     gPicturePresentHz = latest.presentHz;
     gPictureFovDeg = 0.0f;
@@ -1353,6 +1362,11 @@ void OnSessionCreated() {
     gProjection.clear();
     sp::Reset(gStabilizer);
     gHaveEyeTime = false;
+    gPace = {};
+    gComposedThisFrame = false;
+    gLastEndFrameUs = 0;
+    gComposeState = sp::kOff;
+    gComposeGeneration = 0;
 }
 
 void NoteFrame(std::uint64_t pairArm, float floatWhiteScale) {
@@ -1371,6 +1385,11 @@ void NoteFrame(std::uint64_t pairArm, float floatWhiteScale) {
         gPictureMode = "off";
         sp::Reset(gStabilizer);
         gHaveEyeTime = false;
+        gPace = {};
+        gComposedThisFrame = false;
+        gLastEndFrameUs = 0;
+        gComposeState = sp::kOff;
+        gComposeGeneration = 0;
         Reason(latest.state == sp::kCapturing ? "no render target yet" : "off: the mod isn't capturing");
     } else if (wanted && eyeMode != wasEyeMode) {
         if (eyeMode) {
@@ -1496,10 +1515,44 @@ ID3D11Texture2D* OnEndFrame(std::vector<ProjectionView> const& projectionViews, 
         return nullptr;
     }
     auto const begin = std::chrono::steady_clock::now();
+    auto const nowUs = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(begin.time_since_epoch()).count());
+    gLastEndFrameUs = nowUs;
     sp::Frame const latest = LatestFrame();
+    // Single PresentPace bucket drives both GPU compose (here) and desktop MirrorPresent (PresentDecision),
+    // eliminating phase-beat judder and wasted GPU composes above latest.presentHz.
+    bool const paced = latest.presentHz > 0.0f && std::isfinite(latest.presentHz);
+    bool const snapArmed = testloop::SnapshotArmed();
+    bool const canReuse = paced && gPicture.texture != nullptr && gPictureMs != 0 &&
+        latest.state == gComposeState && latest.generation == gComposeGeneration;
+    if (canReuse) {
+        std::uint64_t const nowMs = GetTickCount64();
+        std::uint64_t const freshMs = PictureFreshMs();
+        // Keep picture well within PictureFreshMs() AND eye stabilizer dtS < 0.5 s (2.5 Hz floor).
+        float const minFreshHz = std::max(latest.state == sp::kEyeMirror ? 2.5f : 0.0f, 2000.0f / static_cast<float>(freshMs));
+        float const composeHz = std::max(latest.presentHz, minFreshHz);
+        bool const due = sp::PresentDue(gPace, nowUs, composeHz);
+        bool const freshnessNeeded = nowMs < gPictureMs || (nowMs - gPictureMs) >= (freshMs / 2);
+        if (!due && !freshnessNeeded && !snapArmed) {
+            gComposedThisFrame = false;
+            gPictureMirror = (latest.flags & sp::kFlagMirror) != 0;
+            gPicturePresentHz = latest.presentHz;
+            return gPicture.texture.Get();
+        }
+        gComposedThisFrame = due || freshnessNeeded;
+    } else {
+        gPace = {};
+        if (paced) {
+            (void)sp::PresentDue(gPace, nowUs, latest.presentHz);  // anchor bucket at first composed frame
+        }
+        gComposedThisFrame = true;
+    }
     if (latest.state == sp::kEyeMirror) {
         ID3D11Texture2D* const pic = ComposeEyeMirror(latest, projectionViews, layers, begin);
-        if (pic == nullptr && (latest.flags & sp::kFlagMirror) == 0) {
+        if (pic != nullptr) {
+            gComposeState = latest.state;
+            gComposeGeneration = latest.generation;
+        } else if ((latest.flags & sp::kFlagMirror) == 0) {
             gPictureMirror = false;
         }
         return pic;
@@ -1623,6 +1676,8 @@ ID3D11Texture2D* OnEndFrame(std::vector<ProjectionView> const& projectionViews, 
         }
     }
     gPictureMs = GetTickCount64();
+    gComposeState = latest.state;
+    gComposeGeneration = latest.generation;
     gPictureMirror = (latest.flags & sp::kFlagMirror) != 0;
     gPicturePresentHz = latest.presentHz;
     gPictureFovDeg = rendered->fovDeg;
@@ -1646,22 +1701,27 @@ ID3D11Texture2D* OnEndFrame(std::vector<ProjectionView> const& projectionViews, 
     return gPicture.texture.Get();
 }
 
-std::uint64_t PictureFreshMs() {
-    return gEyeMirror.load(std::memory_order_relaxed) ? kEyeMirrorFreshMs : kPictureFreshMs;
-}
-
 bool OwnsWindow() {
-    return gPictureMirror && gPicture.srv != nullptr && GetTickCount64() - gPictureMs <= PictureFreshMs() && gPipeline.ready;
+    std::uint64_t const now = GetTickCount64();
+    return gPictureMirror && gPicture.srv != nullptr && now >= gPictureMs && now - gPictureMs <= PictureFreshMs() && gPipeline.ready;
 }
 
 int PresentDecision() {
     if (!OwnsWindow() || !(gPicturePresentHz > 0.0f)) {
         gPace = {};
+        gComposedThisFrame = false;
         return -1;
     }
     auto const nowUs = static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-    bool const due = sp::PresentDue(gPace, nowUs, gPicturePresentHz);
+    // When XR OnEndFrame is actively running, consume its single-bucket decision directly so every composed
+    // picture is shown on that exact Present with zero phase-beat judder; fall back to PresentDue if XR stalled.
+    bool due = false;
+    if (gLastEndFrameUs != 0 && nowUs >= gLastEndFrameUs && (nowUs - gLastEndFrameUs) < 250000ULL) {
+        due = std::exchange(gComposedThisFrame, false);
+    } else {
+        due = sp::PresentDue(gPace, nowUs, gPicturePresentHz);
+    }
     if (due) {
         ++gPresentsShown;
         ++gShownSinceStats;
@@ -1698,8 +1758,9 @@ void MirrorPresent(IDXGISwapChain* swapChain) {
             gWindowDevice = d.Get();
         }
     }
-    if (!gPictureMirror || gPicture.srv == nullptr || swapChain == nullptr || GetTickCount64() - gPictureMs > PictureFreshMs() ||
-        !gPipeline.ready) {
+    std::uint64_t const nowMs = GetTickCount64();
+    if (!gPictureMirror || gPicture.srv == nullptr || swapChain == nullptr || nowMs < gPictureMs ||
+        nowMs - gPictureMs > PictureFreshMs() || !gPipeline.ready) {
         return;
     }
     auto const begin = std::chrono::steady_clock::now();

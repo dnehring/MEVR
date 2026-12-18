@@ -59,6 +59,7 @@ bool gLoaded = false;
 FILETIME gStamp{};
 std::uint64_t gNextCheckMs = 0;
 bool gDirty = false;  // the menu's slider edits, not written yet (no re-read meanwhile)
+bool gGpuTiming = false;  // [Debug] gpuTiming = 1: GPU timestamp queries on eye/HUD blits (off by default in shipping)
 std::atomic<bool> gNonNeutral{false};  // the profile's values aren't the identity and [Colour] compare is 0
 std::atomic<bool> gCompareLatched{false};
 std::atomic<std::uint64_t> gCompareUntilMs{0};
@@ -175,7 +176,10 @@ void Refresh(bool force) {
         if (!tKey.empty()) {
             headset = ReadSection(path, SectionName());
         }
+        gGpuTiming = mevr::vr::settings_file::Int(L"Debug", L"gpuTiming", 0, path.c_str()) != 0;
         gStamp = data.ftLastWriteTime;
+    } else {
+        gGpuTiming = false;
     }
     {
         std::lock_guard lock(gMutex);
@@ -344,8 +348,11 @@ void PollQueries(ID3D11DeviceContext* context) {
 }
 
 void TimerBegin(ID3D11DeviceContext* context, int timer) {
-    PollQueries(context);
     gOpenQuery = -1;
+    if (!gGpuTiming) {
+        return;
+    }
+    PollQueries(context);
     for (int i = 0; i < static_cast<int>(gQueries.size()); ++i) {
         QuerySet& q = gQueries[i];
         if (q.pending) {

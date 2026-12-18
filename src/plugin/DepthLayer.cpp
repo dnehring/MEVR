@@ -137,6 +137,18 @@ void TuneSr() {
     gSrTuneReadMs = now + 1000;
     std::wstring const& path = mevr::host::SettingsPath();
     if (path.empty()) return;
+    static std::uint64_t lastTuneGen = 0;
+    static unsigned lastTuneW = 0, lastTuneTargetW = 0;
+    static bool lastTuneFovea = false;
+    std::uint64_t const gen = vr::settings_file::Generation(std::filesystem::path(path));
+    if (gen == lastTuneGen && gSrGrid.width == lastTuneW && gSrGrid.targetWidth == lastTuneTargetW &&
+        gSrGrid.fixedFovea == lastTuneFovea) {
+        return;
+    }
+    lastTuneGen = gen;
+    lastTuneW = gSrGrid.width;
+    lastTuneTargetW = gSrGrid.targetWidth;
+    lastTuneFovea = gSrGrid.fixedFovea;
     auto number = [&](wchar_t const* key, wchar_t const* fallback) {
         wchar_t text[32]{};
         vr::settings_file::String(L"Stereo", key, fallback, text, 32, path.c_str());

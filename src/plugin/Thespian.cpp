@@ -56,8 +56,22 @@ std::atomic<bool> gShown{false};
 std::atomic<bool> gHidesWheel{false};
 std::atomic<bool> gForgetSession{false};
 std::atomic<bool> gRecentered{false};
+struct StatusSnapshot {
+    bool shown = false;
+    bool initialized = false;
+    int cardCount = 0;
+    std::uint8_t mic = 0;
+    bool anchored = false;
+    float pose[3] = {};
+    float sizeM[2] = {};
+    int panels = 0;
+    int renders = 0;
+};
 std::mutex gStatusMutex;
-std::string gStatus = "{\"shown\": false}";
+StatusSnapshot gStatusSnapshot;
+bool gLastPublishedShown = false;
+int gLastPublishedPanels = -1;
+int gLastPublishedRenders = -1;
 
 // ---- Render thread ----
 struct Swapchain {
@@ -215,11 +229,27 @@ bool Submit() {
 void Publish(bool shown) {
     gShown.store(shown, std::memory_order_relaxed);
     gHidesWheel.store(shown && g.last.gameWheel == 0, std::memory_order_relaxed);
+    if (!shown && !gLastPublishedShown && g.panels == gLastPublishedPanels && g.renders == gLastPublishedRenders) {
+        return;
+    }
+    gLastPublishedShown = shown;
+    gLastPublishedPanels = g.panels;
+    gLastPublishedRenders = g.renders;
+    StatusSnapshot snap;
+    snap.shown = shown;
+    snap.initialized = true;
+    snap.cardCount = g.last.cardCount;
+    snap.mic = g.last.mic;
+    snap.anchored = g.last.anchored != 0;
+    snap.pose[0] = g.pose.position.x;
+    snap.pose[1] = g.pose.position.y;
+    snap.pose[2] = g.pose.position.z;
+    snap.sizeM[0] = g.quad.size.width;
+    snap.sizeM[1] = g.quad.size.height;
+    snap.panels = g.panels;
+    snap.renders = g.renders;
     std::lock_guard lock(gStatusMutex);
-    gStatus = std::format("{{\"shown\": {}, \"cards\": {}, \"mic\": \"{}\", \"anchored\": {}, \"pose\": [{:.3f}, {:.3f}, {:.3f}], \"sizeM\": [{:.3f}, {:.3f}], "
-                          "\"panels\": {}, \"renders\": {}}}",
-        shown, g.last.cardCount, th::MicClass(static_cast<th::Mic>(g.last.mic)), g.last.anchored != 0, g.pose.position.x, g.pose.position.y, g.pose.position.z,
-        g.quad.size.width, g.quad.size.height, g.panels, g.renders);
+    gStatusSnapshot = snap;
 }
 
 void Hide(char const* why) {
@@ -381,8 +411,18 @@ bool HidesGameWheel() {
 }
 
 std::string StatusJson() {
-    std::lock_guard lock(gStatusMutex);
-    return gStatus;
+    StatusSnapshot s;
+    {
+        std::lock_guard lock(gStatusMutex);
+        s = gStatusSnapshot;
+    }
+    if (!s.initialized) {
+        return "{\"shown\": false}";
+    }
+    return std::format("{{\"shown\": {}, \"cards\": {}, \"mic\": \"{}\", \"anchored\": {}, \"pose\": [{:.3f}, {:.3f}, {:.3f}], \"sizeM\": [{:.3f}, {:.3f}], "
+                       "\"panels\": {}, \"renders\": {}}}",
+        s.shown, s.cardCount, th::MicClass(static_cast<th::Mic>(s.mic)), s.anchored, s.pose[0], s.pose[1], s.pose[2],
+        s.sizeM[0], s.sizeM[1], s.panels, s.renders);
 }
 
 }  // namespace mevr::host::thespian

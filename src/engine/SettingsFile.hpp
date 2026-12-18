@@ -19,33 +19,63 @@
 
 namespace mevr::engine {
 
-// This game's old settings file, <exe dir>\ASI\<GAME>MEVR.ini.
+// This game's old settings file, <exe dir>\ASI\<GAME>MEVR.ini (cached once per process).
 inline std::filesystem::path GameSettingsFile() {
-    std::wstring buffer(MAX_PATH, L'\0');
-    for (;;) {
-        DWORD const n = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-        if (n == 0) {
-            return {};
+    static std::filesystem::path const cached = [] {
+        std::wstring buffer(MAX_PATH, L'\0');
+        for (;;) {
+            DWORD const n = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+            if (n == 0) {
+                return std::filesystem::path{};
+            }
+            if (n < buffer.size()) {
+                buffer.resize(n);
+                break;
+            }
+            buffer.resize(buffer.size() * 2);  // a path longer than MAX_PATH
         }
-        if (n < buffer.size()) {
-            buffer.resize(n);
-            break;
-        }
-        buffer.resize(buffer.size() * 2);  // a path longer than MAX_PATH
-    }
-    return std::filesystem::path(buffer).parent_path() / L"ASI" / (MEVR_GAME_NAME_W L"MEVR.ini");
+        return std::filesystem::path(buffer).parent_path() / L"ASI" / (MEVR_GAME_NAME_W L"MEVR.ini");
+    }();
+    return cached;
 }
 
 // <exe dir>\ASI: the folder of our ASI and its files (fonts, menu, cockpit, voice, audio).
 inline std::filesystem::path AsiDir() {
-    return GameSettingsFile().parent_path();
+    static std::filesystem::path const cached = GameSettingsFile().parent_path();
+    return cached;
 }
 
 // The settings file in use: %LOCALAPPDATA%\MEVR\settings.ini, the three games' (core/vr/SettingsFile InUse: the host decides
-// at attach, after the old files are taken in, and the mod reads its answer). Read it with vr::settings_file's Load, Int,
-// String or Section (this game's [<section>.<GAME>] first); write it with Write, Apply or Append (per-game keys routed).
+// at attach, after the old files are taken in, and the mod reads its answer). Cached once MEVR_SETTINGS_FILE is published so
+// per-tick callers avoid GetModuleFileNameW / GetEnvironmentVariableW / Probe().
 inline std::filesystem::path SettingsFile() {
-    return vr::settings_file::InUse(GameSettingsFile());
+    struct CachedPath {
+        SRWLOCK lock = SRWLOCK_INIT;
+        bool fixed = false;
+        std::filesystem::path path;
+    };
+    static CachedPath state;
+    AcquireSRWLockShared(&state.lock);
+    if (state.fixed) {
+        std::filesystem::path out = state.path;
+        ReleaseSRWLockShared(&state.lock);
+        return out;
+    }
+    ReleaseSRWLockShared(&state.lock);
+
+    wchar_t buffer[1024]{};
+    DWORD const n = GetEnvironmentVariableW(vr::settings_file::kEnvironment, buffer, static_cast<DWORD>(std::size(buffer)));
+    if (n > 0 && n < std::size(buffer)) {
+        std::filesystem::path resolved(buffer);
+        AcquireSRWLockExclusive(&state.lock);
+        if (!state.fixed) {
+            state.path = resolved;
+            state.fixed = true;
+        }
+        ReleaseSRWLockExclusive(&state.lock);
+        return resolved;
+    }
+    return vr::settings_file::Decide(vr::settings_file::DefaultPath(), GameSettingsFile());
 }
 
 // Where the settings' migration and inbox look: the three games' ASI\<GAME>MEVR.ini under this install, ME1's first (the base).

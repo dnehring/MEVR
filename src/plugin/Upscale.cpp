@@ -51,7 +51,9 @@ vu::Settings gSettings;
 // [Upscale] denoise (development key, research/87): RCAS compiled with AMD's FSR_RCAS_DENOISE, which holds the sharpening back
 // where the source is noisy (texture shimmer). Read with the other keys; Present thread only.
 bool gDenoise = false;
+bool gGpuTiming = false;   // [Debug] gpuTiming = 1: GPU timestamp queries around EASU + RCAS (off by default in shipping)
 std::uint64_t gNextReadMs = 0;
+std::uint64_t gLastSettingsGen = 0;
 bool gLoggedSettings = false;
 unsigned gLastSrcW = 0, gLastSrcH = 0, gLastDstW = 0, gLastDstH = 0;
 bool gActive = false;      // the last eye blit took our pass
@@ -64,14 +66,22 @@ void Tick() {
     }
     gNextReadMs = now + 1000;
     std::wstring const& path = IniPath();
+    std::uint64_t const gen = path.empty() ? 0 : mevr::vr::settings_file::Generation(path);
+    if (gLoggedSettings && gen == gLastSettingsGen) {
+        return;
+    }
+    gLastSettingsGen = gen;
     wchar_t method[32]{};
     wchar_t sharpness[32]{};
     wchar_t denoise[8]{};
+    bool wantGpuTiming = false;
     if (!path.empty()) {
         mevr::vr::settings_file::String(L"Upscale", L"denoise", L"0", denoise, 8, path.c_str());
         mevr::vr::settings_file::String(L"Upscale", L"method", L"fsr", method, 32, path.c_str());  // fsr by default since 2026-11-05
         mevr::vr::settings_file::String(L"Upscale", L"sharpness", L"0.5", sharpness, 32, path.c_str());
+        wantGpuTiming = mevr::vr::settings_file::Int(L"Debug", L"gpuTiming", 0, path.c_str()) != 0;
     }
+    gGpuTiming = wantGpuTiming;
     std::string narrowMethod;
     for (wchar_t const* p = method; *p != L'\0'; ++p) {
         narrowMethod += static_cast<char>(*p < 128 ? *p : L'?');
@@ -309,8 +319,11 @@ void PollQueries(ID3D11DeviceContext* context) {
 }
 
 void TimerBegin(ID3D11DeviceContext* context, ID3D11Device* device) {
-    PollQueries(context);
     gOpenQuery = -1;
+    if (!gGpuTiming) {
+        return;
+    }
+    PollQueries(context);
     for (int i = 0; i < static_cast<int>(gQueries.size()); ++i) {
         QuerySet& q = gQueries[i];
         if (q.pending) {

@@ -88,12 +88,22 @@ unsigned gSequences = 0;
 unsigned gFrames = 0;
 double gDrawMsSum = 0.0;
 std::uint64_t gLastCostLogMs = 0;
+struct StatusSnapshot {
+    bool shown = false;
+    unsigned sequences = 0;
+    float floorUnderEyesM = 0.0f;
+    bool floorFromStage = false;
+    float brightness = 0.0f;
+    float fade = 0.0f;
+    int targetW = 0;
+    int targetH = 0;
+};
 std::mutex gStatusMutex;
-std::string gStatus = "{\"shown\": false}";
+StatusSnapshot gStatusSnapshot;
 
-void SetStatus(std::string text) {
+void SetStatus(StatusSnapshot const& snap) {
     std::lock_guard lock(gStatusMutex);
-    gStatus = std::move(text);
+    gStatusSnapshot = snap;
 }
 
 bool EnsureChain(ID3D11Device* device, XrSession session, int width, int height) {
@@ -153,8 +163,17 @@ float YawOf(XrQuaternionf const& q) {
 } // namespace
 
 std::string StatusJson() {
-    std::lock_guard lock(gStatusMutex);
-    return gStatus;
+    StatusSnapshot s;
+    {
+        std::lock_guard lock(gStatusMutex);
+        s = gStatusSnapshot;
+    }
+    if (!s.shown) {
+        return "{\"shown\": false}";
+    }
+    return std::format("{{\"shown\": true, \"sequences\": {}, \"floorUnderEyesM\": {:.3f}, \"floorFrom\": \"{}\", "
+                       "\"brightness\": {:.2f}, \"fade\": {:.2f}, \"target\": [{}, {}]}}",
+        s.sequences, s.floorUnderEyesM, s.floorFromStage ? "stage" : "assumed", s.brightness, s.fade, s.targetW, s.targetH);
 }
 
 } // namespace mevr::host::cinema_backdrop
@@ -257,9 +276,7 @@ const void* Layer(Frame const& frame) noexcept {
         cb::gFrames = 0;
         cb::gDrawMsSum = 0.0;
     }
-    cb::SetStatus(std::format("{{\"shown\": true, \"sequences\": {}, \"floorUnderEyesM\": {:.3f}, \"floorFrom\": \"{}\", "
-                              "\"brightness\": {:.2f}, \"fade\": {:.2f}, \"target\": [{}, {}]}}",
-        cb::gSequences, headY - floorY, stage ? "stage" : "assumed", wanted.brightness, scene.fade, eyeW * 2, eyeH));
+    cb::SetStatus({true, cb::gSequences, headY - floorY, stage, wanted.brightness, scene.fade, eyeW * 2, eyeH});
     cb::gLayer.layerFlags = 0;   // opaque: the bottom layer
     cb::gLayer.space = appSpace;
     cb::gLayer.viewCount = 2;

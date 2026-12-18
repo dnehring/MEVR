@@ -88,6 +88,7 @@ std::atomic<bool> gRunning{false};
 std::atomic<std::int64_t> gRunningSinceQpc{0};
 
 std::mutex gControlMutex;
+std::atomic<bool> gRequestedAtomic{false};
 bool gRequested = false;
 double gRequestSeconds = 20.0;
 std::uint64_t gRequestDueMs = 0;
@@ -442,6 +443,10 @@ void Stop() {
 }
 
 void OnPresentEnd(ID3D11DeviceContext* context) {
+    State const quick = LoadState();
+    if (quick != State::Armed && quick != State::Running) {
+        return;
+    }
     std::lock_guard lock(gRenderMutex);
     State const state = LoadState();
     if (state == State::Armed) {
@@ -482,6 +487,7 @@ void PresentBegin(ID3D11DeviceContext* context) {
         if (gRunning.load(std::memory_order_relaxed)) ++gOverlappingPresents;
         return;
     }
+    if (LoadState() != State::Running) return;
     std::lock_guard lock(gRenderMutex);
     if (LoadState() != State::Running) return;
     DWORD const previous = gRenderThread.load(std::memory_order_relaxed);
@@ -826,6 +832,7 @@ GpuTiming LatestGpuTiming() {
 }
 
 void FrameSubmitted(std::int64_t period, bool shouldRender) {
+    if (!OnRenderThread()) return;
     std::lock_guard lock(gRenderMutex);
     if (!OnRenderThread()) return;
     gFrame.xrFrame = true;
@@ -933,7 +940,7 @@ void Tick() {
         StoreState(State::Idle);
         return;
     }
-    if (state != State::Idle) {
+    if (state != State::Idle || !gRequestedAtomic.load(std::memory_order_acquire)) {
         return;
     }
     Capture next;
@@ -943,6 +950,7 @@ void Tick() {
             return;
         }
         gRequested = false;
+        gRequestedAtomic.store(false, std::memory_order_release);
         next.seconds = gRequestSeconds;
         next.tag = SafeTag(gRequestTag);
         next.trigger = gRequestTrigger;
@@ -960,6 +968,7 @@ void Tick() {
 void Request(double seconds, std::string const& tag, char const* trigger, double delaySeconds) {
     std::lock_guard lock(gControlMutex);
     gRequested = true;
+    gRequestedAtomic.store(true, std::memory_order_release);
     gRequestSeconds = std::clamp(seconds, 1.0, 120.0);
     gRequestDueMs = GetTickCount64() + static_cast<std::uint64_t>(std::clamp(delaySeconds, 0.0, 600.0) * 1000.0);
     gRequestTag = tag;

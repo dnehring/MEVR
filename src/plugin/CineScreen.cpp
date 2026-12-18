@@ -17,8 +17,10 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <iterator>
 #include <mutex>
@@ -37,7 +39,6 @@ constexpr std::uint64_t kSummaryEveryMs = 10000;
 std::mutex gMutex;
 cs::Settings gSettings;
 bool gSettingsLogged = false;
-std::uint64_t gSettingsReadMs = 0;
 cs::Frame gFrame;                // the last plan
 float gFrameHalfH = 0.0f;
 float gFrameIpdM = 0.0f;
@@ -71,14 +72,36 @@ bool Same(cs::Settings const& a, cs::Settings const& b) {
            a.uiLayer == b.uiLayer && a.uiForwardM == b.uiForwardM;
 }
 
-// Under gMutex.
+// Refresh settings outside gMutex using SettingsCache::Generation(), only taking gMutex to commit changes.
 void RefreshSettings(std::uint64_t now) {
-    if (gSettingsReadMs != 0 && now - gSettingsReadMs < kSettingsEveryMs) {
+    static std::atomic<bool> gSettingsReady{false};
+    static std::atomic<std::uint64_t> gSettingsCheckMs{0};
+    static std::atomic<std::uint64_t> gSettingsGen{0};
+    static std::mutex gInitMutex;
+    bool const firstLoad = !gSettingsReady.load(std::memory_order_acquire);
+    if (!firstLoad) {
+        std::uint64_t prev = gSettingsCheckMs.load(std::memory_order_relaxed);
+        if (prev != 0 && now >= prev && now - prev < kSettingsEveryMs) {
+            return;
+        }
+        if (!gSettingsCheckMs.compare_exchange_strong(prev, now, std::memory_order_acq_rel)) {
+            return;
+        }
+    }
+    std::unique_lock<std::mutex> initLock(gInitMutex, std::defer_lock);
+    if (firstLoad) {
+        initLock.lock();
+        if (gSettingsReady.load(std::memory_order_acquire)) {
+            return;
+        }
+        gSettingsCheckMs.store(now, std::memory_order_release);
+    }
+    std::wstring const& path = mevr::host::SettingsPath();
+    std::uint64_t const gen = !path.empty() ? mevr::vr::settings_file::Generation(std::filesystem::path(path)) : 0;
+    if (!firstLoad && gSettingsGen.load(std::memory_order_acquire) == gen && gen != 0) {
         return;
     }
-    gSettingsReadMs = now;
     cs::Settings s;
-    std::wstring const& path = mevr::host::SettingsPath();
     if (!path.empty()) {
         {   // 0/vr, 1/screen, or world (research/59: the mod shows it in the world; what it leaves out, the set pieces, comes here)
             wchar_t text[32] = {};
@@ -111,6 +134,7 @@ void RefreshSettings(std::uint64_t now) {
         s.uiForwardM = cs::ResolveUiForwardM(ReadFloat(L"uiForwardM", s.uiForwardM, path), ReadFloat(L"uiAtScreenDepth", -1.0f, path));
     }
     s = cs::Clamped(s);
+    std::lock_guard lock(gMutex);
     if (!gSettingsLogged || !Same(s, gSettings)) {
         gSettingsLogged = true;
         gCapLogged = false;
@@ -130,13 +154,15 @@ void RefreshSettings(std::uint64_t now) {
                       : std::string("the game's UI in the eye images, at the far depth (uiLayer = 0)"));
     }
     gSettings = s;
+    gSettingsGen.store(gen, std::memory_order_release);
+    gSettingsReady.store(true, std::memory_order_release);
 }
 
 } // namespace
 
 cs::Frame PlanFrame(float halfH, float ipdM, float unitsPerMeter) {
-    std::lock_guard lock(gMutex);
     RefreshSettings(GetTickCount64());
+    std::lock_guard lock(gMutex);
     gFrame = cs::Plan(gSettings, ipdM, unitsPerMeter, halfH);
     gFrameHalfH = halfH;
     gFrameIpdM = ipdM;
@@ -168,45 +194,45 @@ std::string StatusJson() {
 }
 
 bool FrontEndWanted() noexcept {
-    std::lock_guard lock(gMutex);
     RefreshSettings(GetTickCount64());
+    std::lock_guard lock(gMutex);
     return gSettings.frontEnd;
 }
 
 UiLayer UiLayerWanted() noexcept {
-    std::lock_guard lock(gMutex);
     RefreshSettings(GetTickCount64());
+    std::lock_guard lock(gMutex);
     return {gSettings.uiLayer, gSettings.uiForwardM};
 }
 
 float FadeSeconds() noexcept {
-    std::lock_guard lock(gMutex);
     RefreshSettings(GetTickCount64());
+    std::lock_guard lock(gMutex);
     return gSettings.fadeS;
 }
 
 Backdrop BackdropWanted() noexcept {
-    std::lock_guard lock(gMutex);
     RefreshSettings(GetTickCount64());
+    std::lock_guard lock(gMutex);
     return {gSettings.backdrop, gSettings.backdropBrightness};
 }
 
 bool Wanted(bool conversation) noexcept {
-    std::lock_guard lock(gMutex);
     RefreshSettings(GetTickCount64());
+    std::lock_guard lock(gMutex);
     return conversation ? gSettings.conversations : gSettings.cutscenes;
 }
 
 // [Cinematics] remoteRate = half (research/85).
 bool RemoteHalfRate() noexcept {
-    std::lock_guard lock(gMutex);
     RefreshSettings(GetTickCount64());
+    std::lock_guard lock(gMutex);
     return gSettings.remoteHalfRate;
 }
 
 bool FullRate() noexcept {
-    std::lock_guard lock(gMutex);
     RefreshSettings(GetTickCount64());
+    std::lock_guard lock(gMutex);
     return gSettings.fullRate;
 }
 

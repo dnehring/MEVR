@@ -786,31 +786,70 @@ ue3::ClassRef gStuntClass{"SFXGame.SFXStuntActor", ue3::kEveryGame};
 ue3::FieldRef gStuntBody{"SFXGame.SFXStuntActor", "BodyMesh", ue3::kEveryGame};
 ue3::FieldRef gStuntHair{"SFXGame.SFXStuntActor", "HairMesh", ue3::kEveryGame};
 ue3::FieldRef gStuntHead{"SFXGame.SFXStuntActor", "HeadMesh", ue3::kEveryGame};
-std::vector<ue3::Object*> gStunts;
+ue3::FieldRef gWorldStreaming{"Engine.WorldInfo", "StreamingLevels", ue3::kEveryGame};
+ue3::FieldRef gStreamPackage{"Engine.LevelStreaming", "PackageName", ue3::kEveryGame};
+ue3::FieldRef gStreamLoaded{"Engine.LevelStreaming", "LoadedLevel", ue3::kEveryGame};
+std::vector<ue3::Kept> gStuntsKept;
+std::vector<ue3::Object*> gStuntsLive;
 std::uint64_t gStuntScanAt = 0;
-ue3::Object const* gStuntWorld = nullptr;
+ue3::Kept gStuntWorld;
+std::uint64_t gStuntLevelsSig = 0;
+bool gStuntClassMissing = false;
+
+std::uint64_t StuntLevelsSignature(ue3::Object* world) {
+    if (world == nullptr) return 0;
+    auto const elems = gWorldStreaming.ElementsOf(world, 256);
+    if (!elems) return 0;
+    std::uint64_t h = 14695981039346656037ULL ^ static_cast<std::uint64_t>(elems->count);
+    for (std::int32_t i = 0; i < elems->count; ++i) {
+        ue3::Object* const ls = *static_cast<ue3::Object* const*>(elems->At(i));
+        ue3::Object* const lvl = ls != nullptr && ue3::runtime::IsAlive(ls) ? gStreamLoaded.Read<ue3::Object*>(ls).value_or(nullptr) : nullptr;
+        h ^= reinterpret_cast<std::uintptr_t>(lvl);
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
 
 std::vector<ue3::Object*> const& StuntActors(ue3::Object* world) {
+    if (gStuntClassMissing || world == nullptr || !ue3::runtime::Up()) {
+        gStuntsLive.clear();
+        return gStuntsLive;
+    }
     std::uint64_t const now = GetTickCount64();
-    if (world == gStuntWorld && now < gStuntScanAt) {
-        return gStunts;
-    }
-    gStuntWorld = world;
-    gStuntScanAt = now + 1000;
-    gStunts.clear();
-    ue3::Class* const cls = gStuntClass.Get();
-    if (cls == nullptr) {
-        return gStunts;  // not ME3's SFXGame (or not up yet)
-    }
-    ue3::Reflection& r = ue3::runtime::Get();
-    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
-        ue3::Object* const o = r.ObjectAt(i);
-        if (o == nullptr || !r.IsAlive(o) || !r.IsA(o, cls) || gWorldInfo.Read<ue3::Object*>(o).value_or(nullptr) != world) {
-            continue;  // archetypes and class defaults have no WorldInfo
+    std::uint64_t const levelsSig = StuntLevelsSignature(world);
+    bool const rescan = (gStuntWorld.Live() != world) || (levelsSig != gStuntLevelsSig) || (now >= gStuntScanAt);
+    if (rescan) {
+        gStuntWorld = ue3::Kept(world);
+        gStuntLevelsSig = levelsSig;
+        ue3::Class* const cls = gStuntClass.Get();
+        if (cls == nullptr) {
+            if (ue3::runtime::Up()) {
+                gStuntClassMissing = true;  // ME1 / ME2: SFXStuntActor does not exist
+            }
+            gStuntsKept.clear();
+            gStuntsLive.clear();
+            return gStuntsLive;
         }
-        gStunts.push_back(o);
+        gStuntsKept.clear();
+        ue3::Reflection& r = ue3::runtime::Get();
+        for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+            ue3::Object* const o = r.ObjectAt(i);
+            if (o == nullptr || !r.IsAlive(o) || !r.IsA(o, cls) || gWorldInfo.Read<ue3::Object*>(o).value_or(nullptr) != world) {
+                continue;  // archetypes and class defaults have no WorldInfo
+            }
+            gStuntsKept.emplace_back(o);
+        }
+        // Periodically re-check in case a stunt actor spawned dynamically without streaming a level.
+        gStuntScanAt = now + 4000ULL;
     }
-    return gStunts;
+    gStuntsLive.clear();
+    gStuntsLive.reserve(gStuntsKept.size());
+    for (ue3::Kept const& k : gStuntsKept) {
+        if (ue3::Object* const o = k.Live()) {
+            gStuntsLive.push_back(o);
+        }
+    }
+    return gStuntsLive;
 }
 
 // ---- The clubs (core/ik/ClubBoost) ------------------------------------------------------------------------------------
@@ -819,9 +858,6 @@ std::vector<ue3::Object*> const& StuntActors(ue3::Object* world) {
 // mesh actor's one SkeletalMeshComponent is its body (its head and hair, if any, follow it among AllComponents).
 ue3::ClassRef gSkelActorClass{"Engine.SkeletalMeshActor", ue3::kEveryGame};
 ue3::FieldRef gSkelActorMesh{"Engine.SkeletalMeshActor", "SkeletalMeshComponent", ue3::kEveryGame};
-ue3::FieldRef gWorldStreaming{"Engine.WorldInfo", "StreamingLevels", ue3::kEveryGame};
-ue3::FieldRef gStreamPackage{"Engine.LevelStreaming", "PackageName", ue3::kEveryGame};
-ue3::FieldRef gStreamLoaded{"Engine.LevelStreaming", "LoadedLevel", ue3::kEveryGame};
 
 struct ClubScan {
     ue3::Object const* world = nullptr;
@@ -1992,6 +2028,12 @@ void Shutdown() {
     ForgetBodies();
     hair_look::Forget();
     gWorld = nullptr;
+    gStuntsKept.clear();
+    gStuntsLive.clear();
+    gStuntWorld = {};
+    gStuntLevelsSig = 0;
+    gStuntScanAt = 0;
+    gStuntClassMissing = false;
     gPublished = 0;
 }
 

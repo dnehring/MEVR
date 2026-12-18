@@ -59,12 +59,6 @@ void Tick(float) { ++ticks; }
 namespace mevr::log {
 void Write(std::string_view, std::string_view message) { messages.emplace_back(message); }
 }
-namespace mevr::ini {
-std::string Utf8(std::filesystem::path const& path) {
-    auto const bytes = path.u8string();
-    return {bytes.begin(), bytes.end()};
-}
-}
 namespace mevr::host::present {
 void SetCallback(Callback) { ++presentChanges; }
 }

@@ -7,6 +7,7 @@
 #include "core/vr/CineScreen.hpp"
 #include "game/GalaxyProjector.hpp"
 #include "game/SceneCaptureRig.hpp"
+#include "engine/Engine.hpp"
 #include "engine/ProcessEvent.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/ViewAnchor.hpp"
@@ -22,6 +23,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -104,6 +106,7 @@ constexpr float kNearConsoleUnits = 900.0f;  // the hologram shows on foot withi
 struct Console {
     ue3::Object* usable = nullptr;
     ue3::Object* behavior = nullptr;
+    ue3::Kept notNormandyWorld;
     std::uint64_t lastSearchMs = 0;
     std::vector<ue3::Object*> projector;  // the game's own hologram's actors (BIOA_NOR10_03_PLC's InterpActor_0 and Emitter_71)
     ue3::Object* hologram = nullptr;       // of those, the mesh (the InterpActor): the disc the window lies on
@@ -587,12 +590,28 @@ bool FindConsole() {
     }
     gConsole.usable = nullptr;
     gConsole.behavior = nullptr;
-    std::uint64_t const now = GetTickCount64();
-    if (now - gConsole.lastSearchMs < 3000 || gArtUsedEvent.Get() == nullptr || gArtBehavior.Get() == nullptr) {
+    void const* const world = engine::World();
+    auto* const worldObj = static_cast<ue3::Object*>(const_cast<void*>(world));
+    if (worldObj == nullptr || gConsole.notNormandyWorld.Live() == worldObj) {
         return false;
     }
-    gConsole.lastSearchMs = now;
+    std::uint64_t const now = GetTickCount64();
+    if ((gConsole.lastSearchMs != 0 && now >= gConsole.lastSearchMs && now - gConsole.lastSearchMs < 3000) ||
+        gArtUsedEvent.Get() == nullptr || gArtBehavior.Get() == nullptr) {
+        return false;
+    }
+    // Only scan GObjects on Normandy maps (BIOA_NOR10, etc.) — skip 4x full-table scans on every other ME1 level.
     ue3::Reflection& r = ue3::runtime::Get();
+    {
+        std::string const worldPath = r.IsAlive(worldObj) ? r.FullName(worldObj) : std::string();
+        std::string lower = worldPath;
+        for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (!lower.empty() && lower.find("nor") == std::string::npos) {
+            gConsole.notNormandyWorld = ue3::Kept(worldObj);
+            return false;
+        }
+    }
+    gConsole.lastSearchMs = now;
     ue3::Object* sequence = nullptr;
     for (std::int32_t i = 0, n = r.ObjectCount(); i < n && gConsole.usable == nullptr; ++i) {
         ue3::Object* const o = r.ObjectAt(i);

@@ -237,14 +237,28 @@ bool WriteFileAtomically(fs::path const& path, std::string const& text) {
 struct SwapchainInfo {
     std::vector<ID3D11Texture2D*> images;  // owned by the runtime
     bool enumerated = false;
-    std::uint32_t acquired = UINT32_MAX;
+    std::atomic<std::uint32_t> acquired{UINT32_MAX};
     std::string name;
     bool isStatic = false;
     std::uint32_t staticWidth = 0;
     std::uint32_t staticHeight = 0;
     std::vector<std::uint32_t> staticPixels;
 };
-std::mutex gSwapchainMutex;
+SRWLOCK gSwapchainLock = SRWLOCK_INIT;
+struct SrwSharedGuard {
+    SRWLOCK& lock;
+    explicit SrwSharedGuard(SRWLOCK& l) : lock(l) { AcquireSRWLockShared(&lock); }
+    ~SrwSharedGuard() { ReleaseSRWLockShared(&lock); }
+    SrwSharedGuard(SrwSharedGuard const&) = delete;
+    SrwSharedGuard& operator=(SrwSharedGuard const&) = delete;
+};
+struct SrwExclusiveGuard {
+    SRWLOCK& lock;
+    explicit SrwExclusiveGuard(SRWLOCK& l) : lock(l) { AcquireSRWLockExclusive(&lock); }
+    ~SrwExclusiveGuard() { ReleaseSRWLockExclusive(&lock); }
+    SrwExclusiveGuard(SrwExclusiveGuard const&) = delete;
+    SrwExclusiveGuard& operator=(SrwExclusiveGuard const&) = delete;
+};
 std::unordered_map<XrSwapchain, SwapchainInfo> gSwapchains;
 
 // ---- The wrapped session functions (Halcyon's g_fn) -------------------------------------------------
@@ -319,6 +333,8 @@ std::string gModStatus;
 std::uint64_t gModStatusMs = 0;
 
 std::atomic<int> gPendingCount{0};  // mirrors gSnapshotsPending, plus a capture in flight
+std::atomic<bool> gRecordCmdPending{false};
+std::atomic<bool> gReplayCmdPending{false};
 std::atomic<bool> gRecordingActive{false};
 std::atomic<std::uint64_t> gRecordStartMs{0};
 std::atomic<bool> gReplayActive{false};
@@ -384,6 +400,7 @@ RecentRing& gRecent = *new RecentRing;  // never destroyed, as gRecorder
 // SaveRecent's hand-over: the caller asks, the Present thread copies the ring in order, the caller writes it.
 std::mutex gRecentMutex;
 std::condition_variable gRecentReady;
+std::atomic<bool> gRecentWantedAtomic{false};
 bool gRecentWanted = false;
 bool gRecentCopied = false;
 std::vector<rec::Frame> gRecentCopy;
@@ -758,8 +775,8 @@ void StageImage(XrSwapchain swapchain, ID3D11Texture2D* image) {
 ID3D11Texture2D* ReleasingImage(XrSwapchain swapchain) {
     ID3D11Texture2D* image = nullptr;
     {
-        std::lock_guard lock(gSwapchainMutex);
-        SwapchainInfo& info = gSwapchains[swapchain];
+        SrwExclusiveGuard lock(gSwapchainLock);
+        SwapchainInfo& info = gSwapchains.try_emplace(swapchain).first->second;
         if (!info.enumerated) {
             info.enumerated = true;
             std::uint32_t count = 0;
@@ -773,8 +790,9 @@ ID3D11Texture2D* ReleasingImage(XrSwapchain swapchain) {
                 }
             }
         }
-        if (info.acquired < info.images.size()) {
-            image = info.images[info.acquired];
+        std::uint32_t const idx = info.acquired.load(std::memory_order_relaxed);
+        if (idx < info.images.size()) {
+            image = info.images[idx];
         }
     }
     return image;
@@ -785,13 +803,13 @@ XrSwapchain gTapSwapchain = XR_NULL_HANDLE;
 ReleaseTap gTap = nullptr;
 
 std::string NameFor(XrSwapchain swapchain) {
-    std::lock_guard lock(gSwapchainMutex);
+    SrwSharedGuard lock(gSwapchainLock);
     auto const it = gSwapchains.find(swapchain);
     return it != gSwapchains.end() ? it->second.name : std::string();
 }
 
 bool IsStatic(XrSwapchain swapchain) {
-    std::lock_guard lock(gSwapchainMutex);
+    SrwSharedGuard lock(gSwapchainLock);
     auto const it = gSwapchains.find(swapchain);
     return it != gSwapchains.end() && it->second.isStatic;
 }
@@ -1227,6 +1245,9 @@ void TickCapture() {
     std::uint64_t const now = GetTickCount64();
     switch (gCapture.phase) {
     case Phase::Idle: {
+        if (gPendingCount.load(std::memory_order_acquire) <= 0 && gCapture.staged.empty()) {
+            return;
+        }
         std::string trigger;
         {
             std::lock_guard lock(gControlMutex);
@@ -1291,7 +1312,7 @@ void TickCapture() {
             }
         }
         {
-            std::lock_guard lock(gSwapchainMutex);
+            SrwSharedGuard lock(gSwapchainLock);
             for (LayerShot const& l : job.layers) {
                 auto const it = gSwapchains.find(l.swapchain);
                 if (it != gSwapchains.end() && it->second.isStatic && FindSource(job, l.swapchain) == nullptr) {
@@ -1376,8 +1397,9 @@ void StartRecordingNow(double maxSeconds) {
 void TickRecording(XrTime displayTime, vr::controllers::State const& live) {
     int command = 2;
     double seconds = 0.0;
-    {
+    if (gRecordCmdPending.load(std::memory_order_acquire)) {
         std::lock_guard lock(gControlMutex);
+        gRecordCmdPending.store(false, std::memory_order_relaxed);
         std::swap(command, gRecordCommand);
         seconds = gRecordSeconds;
     }
@@ -1482,11 +1504,12 @@ void TickRecent(XrTime displayTime, vr::controllers::State const& live) {
         return;
     }
     PushRecent();
-    {
+    if (gRecentWantedAtomic.load(std::memory_order_acquire)) {
         std::lock_guard lock(gRecentMutex);
         if (gRecentWanted && !gRecentCopied) {
             CopyRecent(gRecentCopy, gRecentCopyFloors);
             gRecentCopied = true;
+            gRecentWantedAtomic.store(false, std::memory_order_release);
             gRecentReady.notify_all();
         }
     }
@@ -1521,8 +1544,9 @@ void EndReplay(char const* why) {
 void ApplyReplay(XrTime displayTime, vr::controllers::State& state) {
     std::shared_ptr<Replay> pending;
     bool stop = false;
-    {
+    if (gReplayCmdPending.load(std::memory_order_acquire)) {
         std::lock_guard lock(gControlMutex);
+        gReplayCmdPending.store(false, std::memory_order_relaxed);
         pending = std::move(gReplayPending);
         stop = std::exchange(gReplayStopRequested, false);
     }
@@ -1602,8 +1626,16 @@ void SubstituteHead(XrViewLocateInfo const& info, XrResult& result, XrViewState&
 XrResult XRAPI_CALL WrappedAcquire(XrSwapchain swapchain, XrSwapchainImageAcquireInfo const* info, std::uint32_t* index) {
     XrResult const result = gRealAcquire(swapchain, info, index);
     if (XR_SUCCEEDED(result) && index != nullptr) {
-        std::lock_guard lock(gSwapchainMutex);
-        gSwapchains[swapchain].acquired = *index;
+        {
+            SrwSharedGuard lock(gSwapchainLock);
+            auto const it = gSwapchains.find(swapchain);
+            if (it != gSwapchains.end()) {
+                it->second.acquired.store(*index, std::memory_order_relaxed);
+                return result;
+            }
+        }
+        SrwExclusiveGuard lock(gSwapchainLock);
+        gSwapchains.try_emplace(swapchain).first->second.acquired.store(*index, std::memory_order_relaxed);
     }
     return result;
 }
@@ -1953,13 +1985,16 @@ void StartPruning() {
 // ---- Public -------------------------------------------------------------------------------------------
 
 void OnSessionCreated(XrSession session) {
-    std::lock_guard lock(gSwapchainMutex);
+    SrwExclusiveGuard lock(gSwapchainLock);
     // Swapchains die with their session; ours (named, static) are re-registered when re-created.
     gSwapchains.clear();
     (void)session;
 }
 
 void OnPresent() {
+    if (gFirstPersonPending.load(std::memory_order_acquire) == req::FirstPersonRequest::Unspecified) {
+        return;
+    }
     {
         std::lock_guard lock(gControlMutex);
         auto const request = gFirstPersonPending.exchange(req::FirstPersonRequest::Unspecified);
@@ -2059,7 +2094,7 @@ void OnEyeReleased(int eye, bool published) {
 }
 
 bool CopyStaticImage(XrSwapchain swapchain, std::uint32_t& width, std::uint32_t& height, std::vector<std::uint32_t>& pixels) {
-    std::lock_guard lock(gSwapchainMutex);
+    SrwSharedGuard lock(gSwapchainLock);
     auto const it = gSwapchains.find(swapchain);
     if (it == gSwapchains.end() || !it->second.isStatic) {
         return false;
@@ -2071,8 +2106,8 @@ bool CopyStaticImage(XrSwapchain swapchain, std::uint32_t& width, std::uint32_t&
 }
 
 void SetStaticImage(XrSwapchain swapchain, std::uint32_t width, std::uint32_t height, std::vector<std::uint32_t> pixels) {
-    std::lock_guard lock(gSwapchainMutex);
-    SwapchainInfo& info = gSwapchains[swapchain];
+    SrwExclusiveGuard lock(gSwapchainLock);
+    SwapchainInfo& info = gSwapchains.try_emplace(swapchain).first->second;
     info.isStatic = pixels.size() == static_cast<size_t>(width) * height;
     info.staticWidth = width;
     info.staticHeight = height;
@@ -2085,12 +2120,12 @@ void SetReleaseTap(XrSwapchain swapchain, ReleaseTap tap) {
 }
 
 void NameSwapchain(XrSwapchain swapchain, char const* name) {
-    std::lock_guard lock(gSwapchainMutex);
-    gSwapchains[swapchain].name = name != nullptr ? name : "";
+    SrwExclusiveGuard lock(gSwapchainLock);
+    gSwapchains.try_emplace(swapchain).first->second.name = name != nullptr ? name : "";
 }
 
 void ForgetSwapchain(XrSwapchain swapchain) {
-    std::lock_guard lock(gSwapchainMutex);
+    SrwExclusiveGuard lock(gSwapchainLock);
     gSwapchains.erase(swapchain);
 }
 
@@ -2147,7 +2182,7 @@ void RequestSnapshot(SnapshotRequest const& request) {
         std::lock_guard lock(gControlMutex);
         int const count = std::max(request.count, 1);
         gSnapshotsPending += count;
-        gPendingCount.fetch_add(count, std::memory_order_relaxed);
+        gPendingCount.fetch_add(count, std::memory_order_release);
         gSnapshotInterval = std::max(request.intervalSeconds, 0.0);
         // At least 100 ms: the mod's next tick publishes its state for the JSON.
         gSnapshotDueMs = now + static_cast<std::uint64_t>(std::max(request.delaySeconds, 0.1) * 1000.0);
@@ -2166,6 +2201,7 @@ void RequestRecording(int command, double seconds) {
     std::lock_guard lock(gControlMutex);
     gRecordCommand = command;
     gRecordSeconds = std::max(seconds, 0.0);
+    gRecordCmdPending.store(true, std::memory_order_release);
 }
 
 bool StartReplay(std::wstring const& path, bool loop, bool inputs, bool fovs, std::string* error, bool head) {
@@ -2195,6 +2231,7 @@ bool StartReplay(std::wstring const& path, bool loop, bool inputs, bool fovs, st
     gReplayPending = std::move(replay);
     gReplayPathText = Utf8(file);
     gRecordCommand = 2;
+    gReplayCmdPending.store(true, std::memory_order_release);
     return true;
 }
 
@@ -2208,8 +2245,10 @@ bool SaveRecent(std::filesystem::path const& path, double* seconds) {
         std::unique_lock lock(gRecentMutex);
         gRecentWanted = true;
         gRecentCopied = false;
+        gRecentWantedAtomic.store(true, std::memory_order_release);
         bool const copied = gRecentReady.wait_for(lock, std::chrono::seconds(2), [] { return gRecentCopied; });
         gRecentWanted = false;
+        gRecentWantedAtomic.store(false, std::memory_order_release);
         if (!copied) {
             log::Warn("test loop: the recent movements weren't copied within 2 s (no headset frames, or [Report] recentSeconds = 0)");
             return false;
@@ -2242,6 +2281,7 @@ void StopReplay() {
     std::lock_guard lock(gControlMutex);
     gReplayPending.reset();
     gReplayStopRequested = true;
+    gReplayCmdPending.store(true, std::memory_order_release);
 }
 
 Status GetStatus() {
@@ -2286,13 +2326,12 @@ void Tick(float deltaSeconds) {
     bool const dev = dev_channels::Allowed(engine::SettingsFile());
     if (dev) {
         PollRequests();  // the developer request files: off in the players' build (core/DevChannels)
-    }
-    // The world's liveness only where the developer tools read it: it changes every second, so the file is rewritten each
-    // second (tools/game-watch.ps1).
-    std::string const status = StatusJson(GetStatus(), dev);
-    if (status != gLastStatusJson) {
-        if (WriteFileAtomically(BaseDir() / L"testloop.status", status)) {
-            gLastStatusJson = status;
+        // Only write testloop.status when developer tools are enabled (tools/game-watch.ps1); shipping builds skip the disk write.
+        std::string const status = StatusJson(GetStatus(), true);
+        if (status != gLastStatusJson) {
+            if (WriteFileAtomically(BaseDir() / L"testloop.status", status)) {
+                gLastStatusJson = status;
+            }
         }
     }
 }

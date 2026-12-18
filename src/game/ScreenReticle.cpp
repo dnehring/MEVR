@@ -8,6 +8,8 @@
 #include "ue3/Handles.hpp"
 #include "ue3/Memory.hpp"
 
+#include <Windows.h>
+
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -49,11 +51,14 @@ ue3::FieldRef gReticleClass{"SFXGame.SFXWeapon", "GUIReticleClass", ue3::kEveryG
 ue3::FieldRef gZoomReticleClass{"SFXGame.SFXWeapon", "GUIZoomReticleClass", ue3::kEveryGame};
 ue3::FieldRef gZoomed{"SFXGame.SFXWeapon_NativeBase", "bIsZoomed", ue3::kEveryGame};
 
-ue3::Object* gOwnedMovie = nullptr;  // the reticle movie whose alpha we zeroed
+ue3::Kept gOwnedMovie;               // the reticle movie whose alpha we zeroed
 float gOwnedAlpha = 100.0f;          // the game's alpha before our zero
-std::string gLogged;
 bool gRequested = false;
 bool gToldMissing = false;
+bool gLastHide = false;
+bool gLastScope = false;
+int gLastMode = -1;
+std::uint64_t gNextSteadyCheckMs = 0;
 
 // The GUI manager's reticle movie for the local player, or nullptr (not open, the GUI manager not up, a lookup failed).
 ue3::Object* ReticleMovie(ue3::Object* pc, std::string* why) {
@@ -116,7 +121,7 @@ struct Shown {
     bool scope = false;
     std::string text;
 };
-Shown ReadShown(ue3::Object* pc, ue3::Object* movie) {
+Shown ReadShown(ue3::Object* pc, ue3::Object* movie, bool buildText) {
     auto& r = ue3::runtime::Get();
     Shown out;
     auto const current = gCurrentReticle.Read<ue3::Object*>(movie);
@@ -130,38 +135,44 @@ Shown ReadShown(ue3::Object* pc, ue3::Object* movie) {
     bool const zoomShown = zoom != nullptr && r.IsAlive(reticle) && r.IsA(reticle, zoom);
     // A scope of its own: zoomed (its reticle may still be loading: GetWeaponReticleClass already answers it), or showing it.
     out.scope = zoom != nullptr && zoom != normal && (zoomed == true || zoomShown);
-    auto const shown = gReticleShown.ReadBool(movie);
-    out.text = std::format("reticle={} weapon={} zoomed={} zoomReticle={} reticleVisible={}",
-        r.IsAlive(reticle) ? r.FullName(reticle) : "None", weapon != nullptr ? r.FullName(weapon) : "None",
-        zoomed ? (*zoomed ? "1" : "0") : "?", zoom != nullptr ? r.NameText(zoom) : "None",
-        shown ? (*shown ? "1" : "0") : "?");
+    if (buildText) {
+        auto const shown = gReticleShown.ReadBool(movie);
+        out.text = std::format("reticle={} weapon={} zoomed={} zoomReticle={} reticleVisible={}",
+            r.IsAlive(reticle) ? r.FullName(reticle) : "None", weapon != nullptr ? r.FullName(weapon) : "None",
+            zoomed ? (*zoomed ? "1" : "0") : "?", zoom != nullptr ? r.NameText(zoom) : "None",
+            shown ? (*shown ? "1" : "0") : "?");
+    }
     return out;
 }
 
 void Restore(char const* why) {
     // Only our zero: an alpha the game wrote since then is already the game's.
-    if (gOwnedMovie != nullptr && ue3::runtime::IsAlive(gOwnedMovie) && ue3::IsA(gOwnedMovie, gReticleMovie) &&
-        Alpha(gOwnedMovie) == 0.0f) {
-        bool const ok = SetAlpha(gOwnedMovie, gOwnedAlpha);
-        log::Info("[MEVR-CROSSHAIR] restore {} alpha {} ({}) ok={}", ue3::runtime::FullName(gOwnedMovie), gOwnedAlpha, why, ok);
+    ue3::Object* const owned = gOwnedMovie.Live();
+    if (owned != nullptr && ue3::IsA(owned, gReticleMovie) && Alpha(owned) == 0.0f) {
+        bool const ok = SetAlpha(owned, gOwnedAlpha);
+        log::Info("[MEVR-CROSSHAIR] restore {} alpha {} ({}) ok={}", ue3::runtime::FullName(owned), gOwnedAlpha, why, ok);
     }
-    gOwnedMovie = nullptr;
+    gOwnedMovie = {};
 }
 
-std::string Observe(bool apply) {
-    if (!ue3::runtime::Up()) return "reticles: reflection unavailable";
+std::string Observe(bool apply, bool buildReport) {
+    if (!ue3::runtime::Up()) return buildReport ? "reticles: reflection unavailable" : std::string();
     ue3::Object* const pc = player::Controller();
     int const gameMode = player::GameMode(pc).value_or(255);
     bool const gameplay = engine::adapter::IsHudGameplayMode(gameMode);
-    std::string report = std::format("reticles: gameMode={} gameplay={} VR suppression request={} (independent of aim ray)",
-        gameMode, gameplay, gRequested);
+    std::string report;
+    if (buildReport) {
+        report = std::format("reticles: gameMode={} gameplay={} VR suppression request={} (independent of aim ray)",
+            gameMode, gameplay, gRequested);
+    }
     std::string why;
-    ue3::Object* const movie = pc != nullptr ? ReticleMovie(pc, &why) : nullptr;
+    ue3::Object* const movie = pc != nullptr ? ReticleMovie(pc, buildReport || !gToldMissing ? &why : nullptr) : nullptr;
+    ue3::Object* const ownedLive = gOwnedMovie.Live();
     if (movie == nullptr) {
         if (pc == nullptr) why = "no player controller";
-        report += "\n  ME3's reticle movie: " + why;
+        if (buildReport) report += "\n  ME3's reticle movie: " + why;
         if (apply) {
-            if (gOwnedMovie != nullptr) Restore("its movie is gone");
+            if (gOwnedMovie) Restore("its movie is gone");
             if (gRequested && !gToldMissing) {
                 gToldMissing = true;
                 log::Info("[MEVR-CROSSHAIR] the host asks to hide the crosshair; ME3's reticle movie: {}", why);
@@ -169,53 +180,69 @@ std::string Observe(bool apply) {
         }
         return report;
     }
-    if (apply && gOwnedMovie != nullptr && gOwnedMovie != movie) Restore("another reticle movie took its place");
-    Shown const shown = ReadShown(pc, movie);
-    auto alpha = Alpha(movie);
+    if (apply && gOwnedMovie && ownedLive != movie) Restore("another reticle movie took its place");
+    Shown const shown = ReadShown(pc, movie, buildReport);
     bool const hide = vr::screen_reticle::HideInGameplay(gRequested, gameplay, !shown.known ? -1 : shown.scope ? 2 : 1);
+    std::uint64_t const now = GetTickCount64();
+    bool const stateChanged = (hide != gLastHide) || (shown.scope != gLastScope) || (gameMode != gLastMode) ||
+                              (hide && ownedLive != movie) || (!hide && ownedLive == movie);
+    if (!buildReport && apply && !stateChanged && now < gNextSteadyCheckMs) {
+        return {};
+    }
+    if (apply) {
+        gLastHide = hide;
+        gLastScope = shown.scope;
+        gLastMode = gameMode;
+        gNextSteadyCheckMs = now + 66;
+    }
+    auto alpha = Alpha(movie);
     if (apply) {
         if (hide && alpha) {
             // Keep the latest nonzero game-authored alpha. Never change the movie's visibility.
             if (*alpha != 0.0f) {
                 float const before = *alpha;
                 if (SetAlpha(movie, 0.0f)) {
-                    gOwnedMovie = movie;
+                    gOwnedMovie = ue3::Kept(movie);
                     gOwnedAlpha = before;
-                    alpha = Alpha(movie);
+                    alpha = 0.0f;
+                    log::Info("[MEVR-CROSSHAIR] hide {} savedAlpha={:g} mode={}", ue3::runtime::FullName(movie), gOwnedAlpha, gameMode);
                 }
             }
-        } else if (gOwnedMovie == movie) {
+        } else if (gOwnedMovie.Live() == movie) {
             Restore(hide ? "its alpha is unreadable" : shown.scope ? "the scope view is the game's" : "no longer asked");
-            alpha = Alpha(movie);
+            if (buildReport) alpha = Alpha(movie);
         }
+    }
+    if (!buildReport) {
+        return {};
     }
     auto const visible = MovieVisible(movie);
     std::string const line = std::format("movie={} GetVisible={} _root._alpha={} savedAlpha={} {} suppress={} scope={}",
         ue3::runtime::FullName(movie), visible ? (*visible ? "1" : "0") : "?", alpha ? std::format("{:g}", *alpha) : "?",
-        gOwnedMovie == movie ? std::format("{:g}", gOwnedAlpha) : "-", shown.text, hide, shown.scope);
+        gOwnedMovie.Live() == movie ? std::format("{:g}", gOwnedAlpha) : "-", shown.text, hide, shown.scope);
     report += "\n  " + line;
-    if (apply && line != gLogged) {
-        log::Info("[MEVR-CROSSHAIR] {}", line);
-        gLogged = line;
-    }
     return report;
 }
 } // namespace
 
 void Tick(bool requested) {
-    if (requested != gRequested) log::Info("[MEVR-CROSSHAIR] VR hand-reticle suppression request={}", requested);
+    if (requested != gRequested) {
+        log::Info("[MEVR-CROSSHAIR] VR hand-reticle suppression request={}", requested);
+        gNextSteadyCheckMs = 0;
+    }
     gRequested = requested;
-    (void)Observe(true);
+    (void)Observe(true, false);
 }
 
-std::string Command() { return Observe(false); }
+std::string Command() { return Observe(false, true); }
 
 void Shutdown(bool exiting) {
     if (!exiting && ue3::runtime::Up()) Restore("shutdown");
-    gOwnedMovie = nullptr;
-    gLogged.clear();
+    gOwnedMovie = {};
     gRequested = false;
     gToldMissing = false;
+    gLastMode = -1;
+    gNextSteadyCheckMs = 0;
 }
 #else
 namespace {
@@ -255,19 +282,23 @@ struct ReticleMode {
     bool known = false;
     bool sniper = false;
 };
-ReticleMode ReadMode(ue3::Object* handler) {
+ReticleMode ReadMode(ue3::Object* handler, bool buildText) {
     ReticleMode out;
 #if defined(MEVR_GAME_LE2)
     auto const crosshair = gCrosshair.Read<std::uint8_t>(handler);
     auto const details = gSniperDetails.ReadBool(handler);
-    out.text = std::format(" crosshair={} sniperDetails={}", crosshair ? static_cast<int>(*crosshair) : -1,
-        details ? (*details ? "1" : "0") : "?");
+    if (buildText) {
+        out.text = std::format(" crosshair={} sniperDetails={}", crosshair ? static_cast<int>(*crosshair) : -1,
+            details ? (*details ? "1" : "0") : "?");
+    }
     out.known = crosshair && *crosshair < kCrosshairCount;
     out.sniper = crosshair == kSniperCrosshair || details == true;
 #else
     auto const mode = gMode.Read<std::uint8_t>(gReticuleInfo.Address(handler));
     auto const last = gLastMode.Read<std::uint8_t>(handler);
-    out.text = std::format(" mode={} last={}", mode ? static_cast<int>(*mode) : -1, last ? static_cast<int>(*last) : -1);
+    if (buildText) {
+        out.text = std::format(" mode={} last={}", mode ? static_cast<int>(*mode) : -1, last ? static_cast<int>(*last) : -1);
+    }
     out.known = mode && *mode < 10;
     out.sniper = mode == 2 || last == 2;
 #endif
@@ -275,13 +306,15 @@ ReticleMode ReadMode(ue3::Object* handler) {
 }
 
 struct Owned {
-    ue3::Object* movie = nullptr;
+    ue3::Kept panel;
+    ue3::Kept movie;
     float alpha = 100.0f;
+    std::uint64_t nextCheckMs = 0;
 };
 std::map<ue3::Object*, Owned> gOwned;
-std::map<ue3::Object*, std::string> gLogged;
-std::string gMeshLogged;
 bool gRequested = false;
+int gLastGameMode = -1;
+bool gLastOpticsScope = false;
 
 template <class T>
 std::optional<T> ReadVariable(ue3::Object* panel, ue3::FunctionRef& fn, wchar_t const* path) {
@@ -306,7 +339,9 @@ bool SetAlpha(ue3::Object* panel, float alpha) {
 }
 
 bool SameMovie(ue3::Object* panel, Owned const& owned) {
-    return ue3::runtime::IsAlive(panel) && ue3::IsA(panel, gPanelClass) && gMovie.Read<ue3::Object*>(panel) == owned.movie;
+    ue3::Object* const livePanel = owned.panel.Live();
+    return livePanel != nullptr && livePanel == panel && ue3::IsA(panel, gPanelClass) &&
+           gMovie.Read<ue3::Object*>(panel) == owned.movie.Live() && owned.movie.Live() != nullptr;
 }
 
 void Restore(ue3::Object* panel, Owned const& owned) {
@@ -317,22 +352,28 @@ void Restore(ue3::Object* panel, Owned const& owned) {
     }
 }
 
-std::string Observe(bool apply) {
-    if (!ue3::runtime::Up()) return "reticles: reflection unavailable";
+std::string Observe(bool apply, bool buildReport) {
+    if (!ue3::runtime::Up()) return buildReport ? "reticles: reflection unavailable" : std::string();
     auto& r = ue3::runtime::Get();
     ue3::Object* const pc = player::Controller();
     int const gameMode = player::GameMode(pc).value_or(255);
     ue3::Object* const manager = gManager.Read<ue3::Object*>(pc).value_or(nullptr);
     auto const panels = gPanels.ElementsOf(manager, 64);
     bool const opticsScope = gameMode == 1 && cockpit_probe::OpticsScopeVisible();
-    std::string report = std::format("reticles: gameMode={} VR suppression request={} (independent of aim ray)", gameMode, gRequested);
-    std::map<ue3::Object*, std::string> observed;
+    std::uint64_t const now = GetTickCount64();
+    bool const globalChanged = (gameMode != gLastGameMode) || (opticsScope != gLastOpticsScope);
+    if (apply) {
+        gLastGameMode = gameMode;
+        gLastOpticsScope = opticsScope;
+    }
+    std::string report;
+    if (buildReport) {
+        report = std::format("reticles: gameMode={} VR suppression request={} (independent of aim ray)", gameMode, gRequested);
+    }
     std::vector<ue3::Object*> kept;
     if (panels) for (std::int32_t i = 0; i < panels->count; ++i) {
         ue3::Object* const panel = *static_cast<ue3::Object**>(panels->At(i));
         if (!r.IsAlive(panel) || !ue3::IsA(panel, gPanelClass)) continue;
-        auto const tag = gTag.Read<ue3::Name>(panel);
-        std::string const tagText = tag ? r.ToString(*tag) : "?";
         // Include every registered handler, not only the last one to receive ProcessEvent.
         std::vector<ue3::Object*> handlers;
         if (auto* const h = gHandler.Read<ue3::Object*>(panel).value_or(nullptr); r.IsAlive(h)) handlers.push_back(h);
@@ -346,13 +387,15 @@ std::string Observe(bool apply) {
         bool others = false;  // a handler of another kind on this movie: its _root is more than the crosshair (LE2 only)
         std::string names;
         for (auto* const h : handlers) {
-            names += (names.empty() ? "" : "; ") + r.FullName(h);
+            if (buildReport) names += (names.empty() ? "" : "; ") + r.FullName(h);
             if (!ue3::IsA(h, gReticule)) {
                 others = true;
                 continue;
             }
-            ReticleMode const mode = ReadMode(h);
-            names += mode.text + std::format(" oPanel={}", r.FullName(gHandlerPanel.Read<ue3::Object*>(h).value_or(nullptr)));
+            ReticleMode const mode = ReadMode(h, buildReport);
+            if (buildReport) {
+                names += mode.text + std::format(" oPanel={}", r.FullName(gHandlerPanel.Read<ue3::Object*>(h).value_or(nullptr)));
+            }
             if (gHandlerPanel.Read<ue3::Object*>(h) != panel) continue;
             reticule = true;
             modeKnown = modeKnown || mode.known;
@@ -365,42 +408,54 @@ std::string Observe(bool apply) {
         bool const shared = false;  // LE1's reticle movie is the crosshair's own (its other handlers were never asked about)
         (void)others;
 #endif
-
-        auto alpha = ReadVariable<float>(panel, gGetFloat, L"_root._alpha");
         bool const hide = reticule && (opticsScope || vr::screen_reticle::Hide(gRequested, gameMode, !modeKnown ? -1 : sniper ? 2 : 1));
+        auto owned = gOwned.find(panel);
+        if (!buildReport && !reticule && owned == gOwned.end()) {
+            continue;  // Hot path: never invoke Scaleform GetVariableFloat/Bool on non-reticle HUD panels.
+        }
+        std::optional<float> alpha;
         if (apply) {
-            auto owned = gOwned.find(panel);
             if (owned != gOwned.end() && !SameMovie(panel, owned->second)) {
                 gOwned.erase(owned);
                 owned = gOwned.end();
             }
-            if (hide && alpha) {
-                // Keep the latest nonzero game-authored alpha. Never change IsVisible or force _visible true.
-                if (*alpha != 0.0f) {
-                    Owned const before{gMovie.Read<ue3::Object*>(panel).value_or(nullptr), *alpha};
-                    if (SetAlpha(panel, 0.0f)) {
-                        gOwned[panel] = before;
-                        alpha = ReadVariable<float>(panel, gGetFloat, L"_root._alpha");
+            if (hide) {
+                bool const needCheck = buildReport || globalChanged || owned == gOwned.end() || now >= owned->second.nextCheckMs;
+                if (needCheck) {
+                    alpha = ReadVariable<float>(panel, gGetFloat, L"_root._alpha");
+                    if (alpha && *alpha != 0.0f) {
+                        Owned const before{ue3::Kept(panel), ue3::Kept(gMovie.Read<ue3::Object*>(panel).value_or(nullptr)), *alpha, now + 66};
+                        if (SetAlpha(panel, 0.0f)) {
+                            gOwned[panel] = before;
+                            alpha = 0.0f;
+                            log::Info("[MEVR-CROSSHAIR] hide {} savedAlpha={:g} mode={}", r.FullName(panel), before.alpha, gameMode);
+                        }
+                    } else if (owned != gOwned.end()) {
+                        owned->second.nextCheckMs = now + 66;
                     }
                 }
                 kept.push_back(panel);
             } else if (owned != gOwned.end()) {
                 Restore(panel, owned->second);
                 gOwned.erase(owned);
-                alpha = ReadVariable<float>(panel, gGetFloat, L"_root._alpha");
+                if (buildReport) alpha = ReadVariable<float>(panel, gGetFloat, L"_root._alpha");
             }
+        } else if (buildReport) {
+            alpha = ReadVariable<float>(panel, gGetFloat, L"_root._alpha");
         }
-        auto const visible = gVisible.ReadBool(panel);
-        auto const rootVisible = ReadVariable<bool>(panel, gGetBool, L"_root._visible");
-        auto const owned = gOwned.find(panel);
-        std::string const line = std::format("tag={} panel={} movie={} handlers=[{}] IsVisible={} _root._visible={} _root._alpha={} savedAlpha={} suppress={} sniper={}{}",
-            tagText, r.FullName(panel), r.FullName(gMovie.Read<ue3::Object*>(panel).value_or(nullptr)), names,
-            visible ? (*visible ? "1" : "0") : "?", rootVisible ? (*rootVisible ? "1" : "0") : "?",
-            alpha ? std::format("{:g}", *alpha) : "?", owned != gOwned.end() ? std::format("{:g}", owned->second.alpha) : "-", hide, sniper,
-            shared ? " (its movie has other handlers too: left alone)" : "");
-        report += "\n  " + line;
-        observed[panel] = line;
-        if (apply && (!gLogged.contains(panel) || gLogged[panel] != line)) log::Info("[MEVR-CROSSHAIR] {}", line);
+        if (buildReport) {
+            auto const tag = gTag.Read<ue3::Name>(panel);
+            std::string const tagText = tag ? r.ToString(*tag) : "?";
+            auto const visible = gVisible.ReadBool(panel);
+            auto const rootVisible = ReadVariable<bool>(panel, gGetBool, L"_root._visible");
+            auto const ownedNow = gOwned.find(panel);
+            std::string const line = std::format("tag={} panel={} movie={} handlers=[{}] IsVisible={} _root._visible={} _root._alpha={} savedAlpha={} suppress={} sniper={}{}",
+                tagText, r.FullName(panel), r.FullName(gMovie.Read<ue3::Object*>(panel).value_or(nullptr)), names,
+                visible ? (*visible ? "1" : "0") : "?", rootVisible ? (*rootVisible ? "1" : "0") : "?",
+                alpha ? std::format("{:g}", *alpha) : "?", ownedNow != gOwned.end() ? std::format("{:g}", ownedNow->second.alpha) : "-", hide, sniper,
+                shared ? " (its movie has other handlers too: left alone)" : "");
+            report += "\n  " + line;
+        }
     }
     if (apply) {
         for (auto it = gOwned.begin(); it != gOwned.end();) {
@@ -409,37 +464,33 @@ std::string Observe(bool apply) {
                 it = gOwned.erase(it);
             } else ++it;
         }
-        for (auto const& [panel, line] : gLogged) {
-            if (!observed.contains(panel)) log::Info("[MEVR-CROSSHAIR] panel removed: {}", line);
-        }
-        gLogged = std::move(observed);
     }
-    std::string const mesh = cockpit_probe::ReticleReport();
-    report += "\n  " + mesh;
-    if (apply && mesh != gMeshLogged) {
-        log::Info("[MEVR-CROSSHAIR] {}", mesh);
-        gMeshLogged = mesh;
+    if (buildReport) {
+        report += "\n  " + cockpit_probe::ReticleReport();
     }
     return report;
 }
 } // namespace
 
 void Tick(bool requested) {
-    if (requested != gRequested) log::Info("[MEVR-CROSSHAIR] VR hand-reticle suppression request={}", requested);
+    if (requested != gRequested) {
+        log::Info("[MEVR-CROSSHAIR] VR hand-reticle suppression request={}", requested);
+        for (auto& [_, owned] : gOwned) owned.nextCheckMs = 0;
+    }
     gRequested = requested;
-    (void)Observe(true);
+    (void)Observe(true, false);
 }
 
-std::string Command() { return Observe(false); }
+std::string Command() { return Observe(false, true); }
 
 void Shutdown(bool exiting) {
     if (!exiting && ue3::runtime::Up()) {
         for (auto const& [panel, owned] : gOwned) Restore(panel, owned);
     }
     gOwned.clear();
-    gLogged.clear();
-    gMeshLogged.clear();
     gRequested = false;
+    gLastGameMode = -1;
+    gLastOpticsScope = false;
 }
 #endif  // !MEVR_GAME_LE3
 } // namespace mevr::game::screen_reticle

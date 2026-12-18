@@ -14,6 +14,7 @@
 #include "core/vr/GunGrips.hpp"
 #include "core/vr/GunSeat.hpp"
 #include "core/vr/HostView.hpp"
+#include "engine/Engine.hpp"
 #include "engine/GameAdapter.hpp"
 #include "engine/CallFunction.hpp"
 #include "engine/ProcessEvent.hpp"
@@ -1503,6 +1504,9 @@ constexpr ULONGLONG kRegrabMs = 1500;      // after a walk-up gun is left, no gr
 
 struct WalkUpState {
     std::vector<ue3::Kept> guns;
+    ue3::Kept scannedWorld;
+    std::uint64_t scannedLevelsSig = 0;
+    std::int32_t scannedObjectCount = 0;
     ULONGLONG scannedMs = 0;
     // This tick's nearest unmanned gun and its grips in the world.
     ue3::Kept nearGun;
@@ -1539,10 +1543,36 @@ struct WalkUpState {
     ULONGLONG noGrabUntil = 0;
 } gWalk;
 
-// The level's live mounted guns, listed every kScanMs (Guns() walks the object table).
-std::vector<ue3::Object*> CachedGuns() {
+std::uint64_t GunLevelsSignature(ue3::Object* pawn) {
+    ue3::Object* const worldInfo = pawn != nullptr ? gWorldInfo.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
+    if (worldInfo == nullptr || !ue3::runtime::IsAlive(worldInfo)) return 0;
+    auto const elems = gStreamingLevels.ElementsOf(worldInfo, 256);
+    if (!elems) return 0;
+    std::uint64_t h = 14695981039346656037ULL ^ static_cast<std::uint64_t>(elems->count);
+    for (std::int32_t i = 0; i < elems->count; ++i) {
+        ue3::Object* const ls = *static_cast<ue3::Object* const*>(elems->At(i));
+        ue3::Object* const lvl = ls != nullptr && ue3::runtime::IsAlive(ls) ? gLevelLoaded.Read<ue3::Object*>(ls).value_or(nullptr) : nullptr;
+        h ^= reinterpret_cast<std::uintptr_t>(lvl);
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+// The level's live mounted guns: rescans on world change, streaming-level change, GObjects growth, or a fallback cadence
+// so Normandy/Citadel/non-turret maps do not walk all 185k GObjects every 2 s while newly streamed turrets appear immediately.
+std::vector<ue3::Object*> CachedGuns(ue3::Object* pawn) {
     ULONGLONG const now = GetTickCount64();
-    if (gWalk.scannedMs == 0 || now - gWalk.scannedMs >= kScanMs) {
+    auto* const worldObj = static_cast<ue3::Object*>(const_cast<void*>(engine::World()));
+    std::uint64_t const levelsSig = GunLevelsSignature(pawn);
+    std::int32_t const objCount = ue3::runtime::Up() ? ue3::runtime::Get().ObjectCount() : 0;
+    ULONGLONG const interval = gWalk.guns.empty() ? 4500ULL : kScanMs;
+    bool const worldChanged = worldObj == nullptr || gWalk.scannedWorld.Live() != worldObj;
+    bool const levelsChanged = levelsSig != gWalk.scannedLevelsSig;
+    bool const objectsGrew = objCount > gWalk.scannedObjectCount + 64;
+    if (worldChanged || levelsChanged || objectsGrew || gWalk.scannedMs == 0 || (now >= gWalk.scannedMs && now - gWalk.scannedMs >= interval)) {
+        gWalk.scannedWorld = worldObj != nullptr ? ue3::Kept(worldObj) : ue3::Kept();
+        gWalk.scannedLevelsSig = levelsSig;
+        gWalk.scannedObjectCount = objCount;
         gWalk.scannedMs = now;
         gWalk.guns.clear();
         for (ue3::Object* g : Guns()) gWalk.guns.emplace_back(g);
@@ -1572,7 +1602,7 @@ void FindNear(ue3::Object* pawn) {
     auto const at = pawn != nullptr ? player::Location(pawn) : std::nullopt;
     if (!at) return;
     double best = kNearGunM * engine::kUnitsPerMeter;
-    for (ue3::Object* g : CachedGuns()) {
+    for (ue3::Object* g : CachedGuns(pawn)) {
         if (gDriver.Read<ue3::Object*>(g).value_or(nullptr) != nullptr || gHidden.ReadBool(g).value_or(true)) continue;
         auto const gAt = player::Location(g);
         if (!gAt) continue;
