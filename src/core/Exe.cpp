@@ -33,6 +33,9 @@ std::vector<Section> Sections(std::uintptr_t base) {
     if (base == 0 || dos->e_magic != IMAGE_DOS_SIGNATURE) {
         return out;
     }
+    if (dos->e_lfanew <= 0 || dos->e_lfanew > 0x1000000) {
+        return out;
+    }
     auto const* nt = reinterpret_cast<IMAGE_NT_HEADERS64 const*>(base + static_cast<std::uintptr_t>(dos->e_lfanew));
     if (nt->Signature != IMAGE_NT_SIGNATURE) {
         return out;

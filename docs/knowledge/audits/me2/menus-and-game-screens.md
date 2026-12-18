@@ -188,8 +188,8 @@ map and orbit when the mod's projector flow does not hold them. Reading only: th
   "adapted V" hides the raw vehicle mode.
 - Research: [le2-menus](../../../../research/le2-menus.md), [le2-galaxy-table](../../../../research/le2-galaxy-table.md),
   [le2-cinema](../../../../research/le2-cinema.md), [trilogy-seams](../../../../research/trilogy-seams.md).
-- Source: [SequelOverlays.cpp](../../../../src/plugin/SequelOverlays.cpp), [MenusLe2.cpp](../../../../src/plugin/MenusLe2.cpp),
-  [HalcyonLe2Bridge.cpp](../../../../src/plugin/HalcyonLe2Bridge.cpp), [RendererLe2.cpp](../../../../src/plugin/RendererLe2.cpp),
+- Source: [SequelOverlays.cpp](../../../../src/plugin/OverlayComposer.cpp), [MenusLe2.cpp](../../../../src/plugin/MenusLe2.cpp),
+  [HalcyonLe2Bridge.cpp](../../../../src/plugin/HalcyonLe2Bridge.cpp), [RendererLe2.cpp](../../../../src/plugin/RendererSequel.cpp),
   [Renderer.hpp](../../../../src/plugin/Renderer.hpp), [HandReticle.cpp](../../../../src/plugin/HandReticle.cpp),
   [SequelCinema.cpp](../../../../src/plugin/SequelCinema.cpp), [OmniToolRail.cpp](../../../../src/plugin/OmniToolRail.cpp),
   [me2_xr.cpp](../../../../src/halcyon/le2/me2_xr.cpp), [me2_menu.cpp](../../../../src/halcyon/le2/me2_menu.cpp),

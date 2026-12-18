@@ -227,8 +227,8 @@ on ME3 until the figure is ported, as Holster is?
   [le3-galaxy](../../../../research/le3-galaxy.md), [le3-menu-pause](../../../../research/le3-menu-pause.md),
   [le3-interaction-gaze](../../../../research/le3-interaction-gaze.md), [trilogy-seams](../../../../research/trilogy-seams.md),
   [57 omni-tool menu](../../../../research/57-omni-tool-menu.md).
-- Source: [SequelOverlays.cpp](../../../../src/plugin/SequelOverlays.cpp), [MenusLe2.cpp](../../../../src/plugin/MenusLe2.cpp),
-  [HalcyonLe3Bridge.cpp](../../../../src/plugin/HalcyonLe3Bridge.cpp), [RendererLe3.cpp](../../../../src/plugin/RendererLe3.cpp),
+- Source: [SequelOverlays.cpp](../../../../src/plugin/OverlayComposer.cpp), [MenusLe2.cpp](../../../../src/plugin/MenusLe2.cpp),
+  [HalcyonLe3Bridge.cpp](../../../../src/plugin/HalcyonLe3Bridge.cpp), [RendererLe3.cpp](../../../../src/plugin/RendererSequel.cpp),
   [Renderer.hpp](../../../../src/plugin/Renderer.hpp), [ModLoader.cpp](../../../../src/plugin/ModLoader.cpp),
   [HandReticle.cpp](../../../../src/plugin/HandReticle.cpp), [OmniToolRail.cpp](../../../../src/plugin/OmniToolRail.cpp),
   [HalcyonSequelBridge.cpp](../../../../src/plugin/HalcyonSequelBridge.cpp), [Seams.cpp](../../../../src/plugin/Seams.cpp),

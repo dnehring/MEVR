@@ -138,28 +138,37 @@ LONG CALLBACK FirstChanceHandler(EXCEPTION_POINTERS* info) {
         EXCEPTION_RECORD const& r = *info->ExceptionRecord;
         gFirstChances.Record(r);
         // Three lines per address (Halcyon's startup probes fault hundreds of times at one place), 400 in all.
-        static std::uintptr_t seenAddress[32]{};
-        static unsigned seenCount[32]{};
-        static std::atomic<unsigned> seenUsed{0};
+        static std::atomic<std::uintptr_t> seenAddress[32]{};
+        static std::atomic<unsigned> seenCount[32]{};
         auto const address = reinterpret_cast<std::uintptr_t>(r.ExceptionAddress);
         bool logIt = false;
-        unsigned const used = seenUsed.load(std::memory_order_relaxed);
-        unsigned slot = used;
-        for (unsigned i = 0; i < used && i < 32; ++i) {
-            if (seenAddress[i] == address) {
-                slot = i;
-                break;
+        bool firstAtAddress = false;
+        if (address != 0) {
+            for (unsigned i = 0; i < 32; ++i) {
+                std::uintptr_t cur = seenAddress[i].load(std::memory_order_acquire);
+                if (cur == address) {
+                    unsigned const prev = seenCount[i].fetch_add(1, std::memory_order_relaxed);
+                    logIt = prev < 3;
+                    firstAtAddress = prev == 0;
+                    break;
+                }
+                if (cur == 0) {
+                    std::uintptr_t expected = 0;
+                    if (seenAddress[i].compare_exchange_strong(expected, address, std::memory_order_acq_rel)) {
+                        unsigned const prev = seenCount[i].fetch_add(1, std::memory_order_relaxed);
+                        logIt = prev < 3;
+                        firstAtAddress = prev == 0;
+                        break;
+                    }
+                    if (expected == address) {
+                        unsigned const prev = seenCount[i].fetch_add(1, std::memory_order_relaxed);
+                        logIt = prev < 3;
+                        firstAtAddress = prev == 0;
+                        break;
+                    }
+                }
             }
         }
-        if (slot < 32) {
-            if (slot == used) {
-                seenAddress[slot] = address;
-                seenCount[slot] = 0;
-                seenUsed.store(used + 1, std::memory_order_relaxed);
-            }
-            logIt = seenCount[slot]++ < 3;
-        }
-        bool const firstAtAddress = slot < 32 && seenCount[slot] == 1;
         // A stack overflow runs this on the few KB past the guard page, and heap corruption would allocate on the
         // corrupted heap: those are recorded in the ring above only (the unhandled filter reports them), never logged.
         bool const noLog = r.ExceptionCode == EXCEPTION_STACK_OVERFLOW || r.ExceptionCode == 0xC0000374u;
@@ -176,11 +185,17 @@ LONG CALLBACK FirstChanceHandler(EXCEPTION_POINTERS* info) {
             for (char const* c = name; *c != '\0'; ++c) {
                 if (*c == '\\' || *c == '/') base = c + 1;
             }
-            bool const av = r.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r.NumberParameters >= 2;
-            log::Warn("first-chance {} 0x{:08X} on thread {} at {}+0x{:X}{}", CodeName(r.ExceptionCode), r.ExceptionCode,
-                breadcrumbs::ThreadId(), base, rva,
-                av ? std::format(" ({} 0x{:X})", r.ExceptionInformation[0] == 1 ? "writing" : r.ExceptionInformation[0] == 8 ? "executing" : "reading",
-                                 static_cast<std::uintptr_t>(r.ExceptionInformation[1])) : std::string());
+            // Format on the stack and write via lock-free Win32 WriteFile (no heap allocation or CRT lock inside a VEH).
+            char lineBuf[384];
+            text::Appender line(lineBuf, sizeof(lineBuf));
+            line.Str("first-chance ").Str(CodeName(r.ExceptionCode)).Str(" 0x").Hex(r.ExceptionCode, 8)
+                .Str(" on thread ").UDec(breadcrumbs::ThreadId()).Str(" at ").Str(base).Str("+0x").Hex(rva);
+            if (r.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r.NumberParameters >= 2) {
+                line.Str(" (")
+                    .Str(r.ExceptionInformation[0] == 1 ? "writing " : r.ExceptionInformation[0] == 8 ? "executing " : "reading ")
+                    .Str("0x").Hex(static_cast<std::uintptr_t>(r.ExceptionInformation[1])).Char(')');
+            }
+            log::WriteRawTry("warn", line.View());
         }
         bool const gameNull = r.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r.NumberParameters >= 2 &&
             r.ExceptionInformation[1] < 0x10000 && address >= gExeBase && address < gExeEnd;
@@ -263,8 +278,6 @@ void Age(text::Appender& out, std::uint64_t stamp, std::uint64_t now) {
     }
 }
 
-wchar_t gModulePath[MAX_PATH];
-
 // "module.dll+0x1234", or the bare address.
 void Where(text::Appender& out, std::uintptr_t address) {
     HMODULE module = nullptr;
@@ -272,11 +285,12 @@ void Where(text::Appender& out, std::uintptr_t address) {
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
             reinterpret_cast<LPCWSTR>(address), &module) &&
         module != nullptr) {
-        DWORD const n = GetModuleFileNameW(module, gModulePath, MAX_PATH);
-        wchar_t const* name = gModulePath;
+        wchar_t modulePath[MAX_PATH]{};
+        DWORD const n = GetModuleFileNameW(module, modulePath, MAX_PATH);
+        wchar_t const* name = modulePath;
         for (DWORD i = 0; i < n; ++i) {
-            if (gModulePath[i] == L'\\' || gModulePath[i] == L'/') {
-                name = gModulePath + i + 1;
+            if (modulePath[i] == L'\\' || modulePath[i] == L'/') {
+                name = modulePath + i + 1;
             }
         }
         out.Wide(n > 0 ? name : L"?").Char('+').Hex(address - reinterpret_cast<std::uintptr_t>(module));
@@ -411,8 +425,7 @@ bool Unwind(CONTEXT& context) {
 }
 
 void NativeStack(text::Appender& out, CONTEXT const& faulting) {
-    static CONTEXT context;
-    context = faulting;
+    CONTEXT context = faulting;
     for (int i = 0; i < 40; ++i) {
         out.Str("  [").UDec(static_cast<std::uint64_t>(i)).Str("] ");
         Where(out, static_cast<std::uintptr_t>(context.Rip));
@@ -432,7 +445,7 @@ void ScriptFrames(text::Appender& out, std::uintptr_t rsp) {
     std::uintptr_t const top = reinterpret_cast<std::uintptr_t>(tib->StackBase);
     std::uintptr_t const lo = rsp;
     std::uintptr_t const hi = top > lo && top - lo <= 8u * 1024 * 1024 ? top : lo + 1024 * 1024;
-    static ue3::safe::Frame frames[64];
+    ue3::safe::Frame frames[64]{};
     std::size_t const n = ue3::safe::FindFrames(gMemory, gFrameLayout, lo, hi, frames, 64);
     if (n == 0) {
         out.Str("  (none found on this thread's stack)\r\n");
@@ -567,8 +580,21 @@ void WriteFileText(wchar_t const* path, wchar_t const* previous, text::Appender 
     CloseHandle(file);
 }
 
+bool AcquireReportBuffer() {
+    for (int i = 0; i < 500; ++i) {
+        bool expected = false;
+        if (gReporting.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+            return true;
+        }
+        Sleep(1);
+    }
+    return false;
+}
+
 void Report(EXCEPTION_POINTERS* info) {
-    gReporting.store(true);
+    if (!AcquireReportBuffer()) {
+        return;
+    }
     text::Appender out(gReport, sizeof(gReport));
     Build(out, *info);
     WriteFileText(gReportPath, gPreviousReportPath, out);
@@ -603,13 +629,16 @@ void EarlyReport(EXCEPTION_POINTERS* info) {
     bool const written = EarlyReportGuarded(info);
     gReporting.store(false);
     if (written) {
-        log::Warn("crash breadcrumbs: the game's code faulted at a null address (the first time there): the full report is in "
-                  "%LOCALAPPDATA%\\MEVR\\crash-firstchance.txt (if the game closes now, this is why)");
+        log::WriteRawTry("warn",
+            "crash breadcrumbs: the game's code faulted at a null address (the first time there): the full report is in "
+            "%LOCALAPPDATA%\\MEVR\\crash-firstchance.txt (if the game closes now, this is why)");
     }
 }
 
 void ExitReport(EXCEPTION_POINTERS* info) {
-    gReporting.store(true);
+    if (!AcquireReportBuffer()) {
+        return;
+    }
     text::Appender out(gReport, sizeof(gReport));
     out.Str("(at quit: the process was already ending when this fault came, so it is no crash of play; research/36 "
             "\"The fault at quit\")\r\n");

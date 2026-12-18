@@ -365,8 +365,9 @@ char const* Name(WheelStick stick) {
     return "?";
 }
 
-std::uint32_t ToFlags(Options const& options) {
-    return (options.leftTrigger ? kFlagLeftTrigger : 0u) | (options.supportAims ? kFlagSupportAims : 0u) |
+std::uint64_t ToFlags64(Options const& options) {
+    std::uint32_t const lo =
+           (options.leftTrigger ? kFlagLeftTrigger : 0u) | (options.supportAims ? kFlagSupportAims : 0u) |
            (options.gripShoulder ? kFlagGripShoulder : 0u) | (options.leftTriggerShoulder ? kFlagLeftTriggerShoulder : 0u) |
            (options.rightGripFree ? kFlagRightGripFree : 0u) | (options.rightGripHolds ? kFlagRightGripHolds : 0u) |
            (options.nativeWheel ? kFlagNativeWheel : 0u) |
@@ -381,9 +382,17 @@ std::uint32_t ToFlags(Options const& options) {
            (options.bAsGameY ? kFlagBAsGameY : 0u) | (options.squadPowers ? kFlagSquadPowers : 0u) |
            ((static_cast<std::uint32_t>(options.wheelStick) << kWheelStickShift) & kWheelStickMask) |
            ((static_cast<std::uint32_t>(options.rbSource) << kRbSourceShift) & kRbSourceMask);
+    std::uint64_t hi = 0;
+    if (options.vehicleOpticsR3) hi |= kFlagVehicleOpticsR3;
+    if (options.vehicleHotas) hi |= kFlagVehicleHotas;
+    return static_cast<std::uint64_t>(lo) | hi;
 }
 
-Options FromFlags(float distance, float acquire, float release, std::uint32_t flags) {
+std::uint32_t ToFlags(Options const& options) {
+    return static_cast<std::uint32_t>(ToFlags64(options) & 0xFFFFFFFFull);
+}
+
+Options FromFlags64(float distance, float acquire, float release, std::uint64_t flags) {
     Options options;
     options.leftTrigger = (flags & kFlagLeftTrigger) != 0;
     options.supportAims = (flags & kFlagSupportAims) != 0;
@@ -410,12 +419,18 @@ Options FromFlags(float distance, float acquire, float release, std::uint32_t fl
     options.modOwnsY = (flags & kFlagModOwnsY) != 0;
     options.bAsGameY = (flags & kFlagBAsGameY) != 0;
     options.squadPowers = (flags & kFlagSquadPowers) != 0;
-    std::uint32_t const stick = (flags & kWheelStickMask) >> kWheelStickShift;
+    options.vehicleOpticsR3 = (flags & kFlagVehicleOpticsR3) != 0;
+    options.vehicleHotas = (flags & kFlagVehicleHotas) != 0;
+    std::uint32_t const stick = static_cast<std::uint32_t>((flags & kWheelStickMask) >> kWheelStickShift);
     options.wheelStick = stick <= static_cast<std::uint32_t>(WheelStick::Either) ? static_cast<WheelStick>(stick) : WheelStick::Right;
-    std::uint32_t const source = (flags & kRbSourceMask) >> kRbSourceShift;
+    std::uint32_t const source = static_cast<std::uint32_t>((flags & kRbSourceMask) >> kRbSourceShift);
     options.rbSource = source <= static_cast<std::uint32_t>(RbSource::B) ? static_cast<RbSource>(source) : RbSource::None;
     options.support = {distance, acquire, release};
     return options;
+}
+
+Options FromFlags(float distance, float acquire, float release, std::uint32_t flags) {
+    return FromFlags64(distance, acquire, release, static_cast<std::uint64_t>(flags));
 }
 
 XINPUT_GAMEPAD FromControllers(vr::controllers::State const& state, Latches& latches) {
@@ -619,7 +634,7 @@ XINPUT_GAMEPAD FromControllers(vr::controllers::State const& input, Latches& lat
     click.stickY = r.stickY;
     click.otherClick = l.stickClick;
     click.reserved = options.stickClicksReserved;
-    click.enabled = source == RbSource::RightStickClick && !options.modPowerHold;
+    click.enabled = source == RbSource::RightStickClick && !options.modPowerHold && !options.vehicleOpticsR3;
     click.nowMs = state.timeMs;
     if (RbFromStickClick(latches.rbClick, click)) {
         rb = true;
@@ -647,7 +662,7 @@ XINPUT_GAMEPAD FromControllers(vr::controllers::State const& input, Latches& lat
     // A press that begins while the mod owns the click (Options::keepPowerClick) is kept from the game until it's let go,
     // whatever the options say meanwhile; it never reaches the gate either, so no tap pulse follows its release.
     if (r.stickClick && !latches.rightClickDown) {
-        latches.rightClickKept = options.modPowerHold && options.keepPowerClick;
+        latches.rightClickKept = (options.modPowerHold && options.keepPowerClick) || options.vehicleOpticsR3;
     } else if (!r.stickClick) {
         latches.rightClickKept = false;
     }

@@ -14,6 +14,7 @@ namespace mevr::game::hammerhead_scope {
 
 #if defined(MEVR_GAME_LE2)
 void Tick(float deltaSeconds);
+bool OpticsAvailable();                      // true while Hammerhead scope rows are active in the cockpit (claims R3)
 void Stop(bool exiting);                     // the rows hidden, the capture destroyed
 std::string Command(std::string_view args);  // `mevr hhscope [status|zoom [30|12|5|off]|lens <units>|on|off|auto]`
 std::string Status();                        // one line for snapshots and the console

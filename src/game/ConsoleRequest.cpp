@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "game/ConsoleRequest.hpp"
-#include "game/CaptureHold.hpp"
+#include "game/PlanarReflections.hpp"
 #include "game/LensEffects.hpp"
 #include "game/Knockdown.hpp"
 #include "game/HitReaction.hpp"
@@ -2169,7 +2169,7 @@ std::string Captures(ue3::Object* pc, std::istringstream& words) {
     ue3::Object* const pawn = pc != nullptr ? player::Pawn(pc) : nullptr;
     std::optional<ue3::Vector> const here = pawn != nullptr ? player::Location(pawn) : std::nullopt;
     if (sub == "hold") {
-        return capture_hold::Status();  // game/CaptureHold: [Performance] captureHoldM and each reflection capture's state
+        return planar_reflections::Status();  // game/PlanarReflections: [Performance] captureHoldM and each reflection capture's state
     }
     if (sub.empty() || sub == "list") {
         std::string out = std::format("{} scene captures", all.size());

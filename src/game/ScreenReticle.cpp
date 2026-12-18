@@ -3,7 +3,10 @@
 
 #include "core/Log.hpp"
 #include "core/vr/ScreenReticle.hpp"
+#include "game/CockpitRuntime.hpp"
+#if defined(MEVR_DEV_TOOLS)
 #include "game/CockpitProbe.hpp"
+#endif
 #include "game/Player.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Memory.hpp"
@@ -359,7 +362,7 @@ std::string Observe(bool apply, bool buildReport) {
     int const gameMode = player::GameMode(pc).value_or(255);
     ue3::Object* const manager = gManager.Read<ue3::Object*>(pc).value_or(nullptr);
     auto const panels = gPanels.ElementsOf(manager, 64);
-    bool const opticsScope = gameMode == 1 && cockpit_probe::OpticsScopeVisible();
+    bool const opticsScope = gameMode == 1 && cockpit_runtime::OpticsScopeVisible();
     std::uint64_t const now = GetTickCount64();
     bool const globalChanged = (gameMode != gLastGameMode) || (opticsScope != gLastOpticsScope);
     if (apply) {
@@ -466,7 +469,9 @@ std::string Observe(bool apply, bool buildReport) {
         }
     }
     if (buildReport) {
+#if defined(MEVR_DEV_TOOLS)
         report += "\n  " + cockpit_probe::ReticleReport();
+#endif
     }
     return report;
 }

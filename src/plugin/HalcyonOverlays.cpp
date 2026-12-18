@@ -600,10 +600,15 @@ void OnRecentered() noexcept {
     mevr::host::recenter_tilt::Committed();  // the orientation RecenterOrientation chose is the app space's now
     hud_panel::Recentered();
     wheel_panel::Recentered();  // an open wheel's panel is placed again
+    gConvoUi.wheelShown = false;
+    gConvoUi.conversation = 0;
+    mevr::host::world_ui::Recentered();
     RecenterWorldPanels();  // the world-locked flat panels too (plugin/WorldPanels.cpp)
     mevr::host::calibration::Recentered();  // and the guided calibration's layout
 #if defined(MEVR_WITH_MAIN_MENU)
     mevr::host::main_menu::Recentered();  // and our open main menu
+    mevr::host::omni_rail::Recentered();
+    mevr::host::omni_pad::Recentered();
     mevr::host::thespian::Recentered();
 #endif
     mevr::host::halcyon::NoteRecentered();  // the holsters take the standing eye height there

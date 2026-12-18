@@ -53,6 +53,7 @@
 #include "game/CombatStance.hpp"
 #include "game/Sprint.hpp"
 #include "game/PowerArc.hpp"
+#include "game/ProjectileBus.hpp"
 #include "game/PowerVfx.hpp"
 #include "core/vr/VfxBolt.hpp"
 #include "core/vr/VfxDash.hpp"
@@ -65,7 +66,7 @@
 #include "game/SystemSettings.hpp"
 #include "game/GameVignette.hpp"
 #include "game/LensEffects.hpp"
-#include "game/CaptureHold.hpp"
+#include "game/PlanarReflections.hpp"
 #include "game/GameArt.hpp"
 #include "game/OmniTool.hpp"
 #include "game/HoloProbe.hpp"
@@ -75,6 +76,7 @@
 #include "game/Fingers.hpp"
 #include "game/GamepadBridge.hpp"
 #include "game/GamepadMapping.hpp"
+#include "game/InputArbiter.hpp"
 #include "game/GunKick.hpp"
 #include "game/AnimDriver.hpp"
 #include "game/SquadGaze.hpp"
@@ -108,7 +110,9 @@
 #include "game/Mako.hpp"
 #include "game/MountedGun.hpp"
 #include "game/Holsters.hpp"
-#include "game/CockpitProbe.hpp"
+#include "game/CockpitRuntime.hpp"
+#include "game/VehicleControls.hpp"
+#include "game/VehicleSeat.hpp"
 #include "game/FocusPause.hpp"
 #include "game/CameraCollision.hpp"
 #include "game/CameraShake.hpp"
@@ -117,7 +121,6 @@
 #include "game/VrCover.hpp"
 #include "game/ScriptedCover.hpp"
 #include "engine/KismetCoverCheck.hpp"
-#include "game/Reflections.hpp"
 #include "game/ScopeCapture.hpp"
 #include "game/Sights.hpp"
 #include "game/SkeletonProbe.hpp"
@@ -483,7 +486,7 @@ void TryInstallScriptHooks() {
     if (!game::head_tracking::TryStartup(gSceneViewHooked)) {
         return;
     }
-    if (!gHostOwnsVr && !game::reflections::TryStartup()) {
+    if (!gHostOwnsVr && !game::planar_reflections::TryStartup(false)) {
         log::Warn("reflections: SceneCaptureComponent.SetFrameRate not found; reflection fix off");
     }
     if (!game::skeleton_probe::TryStartup()) {  // also starts engine::skeleton (arm IK uses it)
@@ -499,19 +502,22 @@ void TryInstallScriptHooks() {
     game::power_arc::TryStartup();  // the sequels' projectiles steered round cover (research/86 section 10.10)
     game::squad_weapons::TryStartup();  // likewise for the squad weapon menu
     game::throwables::TryStartup();  // and physical grenades and melee (registers its launch handlers)
+#if defined(MEVR_GAME_LE1)
     game::vent::TryStartup();  // and the physical vent of a hot gun (research/45)
+#endif
     game::reload::TryStartup();  // the sequels' reload by hand (research/le2-vrik.md; ME1: n/a, it has the vent)
     game::posture::TryStartup();  // and physical cover and crouch
     game::hit_reaction::TryStartup();  // the game's hit flinch refused for the player in VR (research/92: post-handlers, before the hook)
     game::vr_cover::TryStartup();  // the game's cover protection for a VR player (research/23 section 6: answer handlers, before the hook)
     game::scripted_cover::TryStartup();  // the level scripts' "in cover?" from the body (research/23 section 9: an answer handler, before the hook)
     gHandAimAvailable = game::hand_aim::TryStartup();
+#if defined(MEVR_GAME_LE1)
     game::mako::TryStartup(*gInit);  // the turret's aim and the firing weapon's muzzle
-#if defined(MEVR_GAME_LE3)
+    game::mako_controls::TryStartup();  // the Mako's physical lever and stick (research/46: the SetInputs handlers)
+    game::cockpit_runtime::TryStartup();  // the cockpit riding in the Mako (research/47: a camera-update handler, inert until asked)
+#elif defined(MEVR_GAME_LE3)
     game::mounted_gun::TryStartup();  // ME3's mounted guns (research/le3-mounted-guns.md): the gun Tick's post-handler
 #endif
-    game::mako_controls::TryStartup();  // the Mako's physical lever and stick (research/46: the SetInputs handlers)
-    game::cockpit_probe::TryStartup();  // the cockpit riding in the Mako (research/47: a camera-update handler, inert until asked)
     game::focus_pause::TryStartup();  // [Game] pauseUnfocused (research/47: a BioWorldInfo.Tick handler)
     game::tutorial_hints::TryStartup();  // [Game] hints: ME2's and ME3's tutorial hints off (answer and post handlers, before the hooks)
     game::camera_collision::TryStartup();  // [Game] cameraCollision (research/69: the camera pulled to Shepard's knees)
@@ -649,11 +655,10 @@ void EnsureExitHook() {
     }
 }
 
-// The sound source update (engine/VoicePlace): the speakers' voices from where they stand in a first-person conversation,
-// and on foot people near the player and the player's gun (game/SoundPlace). Game thread, outside the audio device's update.
+#if defined(MEVR_GAME_LE1)
+// The sound source update (engine/VoicePlace): LE1 ISACT only (kSoundSourceUpdate == 0 on LE2/LE3).
 void EnsureVoicePlaceHook() {
     using namespace mevr;
-#if defined(MEVR_GAME_LE1)
     if (!gVoicePlaceTried && (game::conversation_world::WantsHooks() || game::sound_place::WantsHook())) {
         gVoicePlaceTried = true;
         gVoicePlaceHooked = engine::voice_place::Install(*gInit);
@@ -662,13 +667,8 @@ void EnsureVoicePlaceHook() {
         EnsureCallFunctionHook();  // a walk to a mark answers the game mode's ban on AI movement in the script hook
         EnsureNameLookup();        // ... and switches the walker's AI on through the game's AbilityEnable('ALL')
     }
-#else
-    if (!gVoicePlaceTried && game::sound_place::WantsHook()) {
-        gVoicePlaceTried = true;
-        gVoicePlaceHooked = engine::voice_place::Install(*gInit);
-    }
-#endif
 }
+#endif
 
 // The selection update runs once a tick on the player controller; its hook goes in once A's gaze is first wanted
 // (game thread, outside the controller's tick; research/40).
@@ -824,9 +824,14 @@ void PublishSupportGrip() {
         game::support_grip::SetHeld(false);
         return;
     }
-    game::gamepad::Options const options = game::support_grip::PadOptions();
-    gHost->setSupportGrip(options.support.distance, options.support.acquire, options.support.release,
-        game::gamepad::ToFlags(options));
+    vr::pad_policy::Policy const policy = game::support_grip::PadPolicy();
+    if (auto const publishPolicy = PadPolicyPublisher(gHost);
+        publishPolicy != nullptr && gHost->padPolicySize == sizeof(vr::pad_policy::Policy)) {
+        publishPolicy(&policy);
+    } else {
+        gHost->setSupportGrip(policy.supportDistance, policy.supportAcquire, policy.supportRelease,
+            static_cast<std::uint32_t>(policy.flags & 0xFFFFFFFFull));
+    }
     game::support_grip::SetHeld(gHost->supportGripHeld());
 }
 
@@ -1311,6 +1316,7 @@ mevr::game::squad_power_wheel::Link SquadPowerWheelLink() {
     return link;
 }
 
+#if defined(MEVR_GAME_LE1)
 // Host renderer: the physical vent (research/45): the left grip's report (v11) and the controller pulses (v9/v10).
 mevr::game::vent::Link VentLink() {
     using namespace mevr;
@@ -1329,6 +1335,7 @@ mevr::game::vent::Link VentLink() {
     }
     return link;
 }
+#endif
 
 // Host renderer: the sequels' reload by hand: the controller pulses (v9, and the frequency where the host has it).
 mevr::game::reload::Link ReloadLink() {
@@ -1734,7 +1741,8 @@ mevr::game::comfort::Link ComfortLink() {
     return link;
 }
 
-// The Mako (game/mako, research/44): VR's view and whether our menu is open, this tick.
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE3)
+// The Mako (game/mako, research/44; link reused by LE3 mounted_gun): VR's view and whether our menu is open, this tick.
 mevr::game::mako::Link MakoLink() {
     using namespace mevr;
     game::mako::Link link;
@@ -1764,6 +1772,7 @@ mevr::game::mako::Link MakoLink() {
     }
     return link;
 }
+#endif
 
 // The weapon drawn, like exploring (game/combat_stance, research/38): VR's view and the support grip, this tick.
 mevr::game::combat_stance::Link CombatStanceLink() {
@@ -1815,7 +1824,7 @@ void PublishStatus() {
         game::sights::StatusJson(), game::scope_capture::StatusJson(), game::throwables::StatusJson(), game::vent::StatusJson(), game::reload::StatusJson(), game::posture::StatusJson(),
         game::view_level::StatusJson(), game::gun_kick::StatusJson(), game::body_calibration::StatusJson(), game::menu_pause::StatusJson(), game::game_menu_request::StatusJson(),
         game::body_follow::StatusJson(), game::comfort::StatusJson(), game::combat_stance::StatusJson(),
-        game::interact::StatusJson(), game::fingers::StatusJson(), game::hud_pieces::StatusJson(), game::mako::StatusJson(), game::mako_gunner::StatusJson(), game::cockpit_probe::StatusJson(), game::mako_controls::StatusJson(),
+        game::interact::StatusJson(), game::fingers::StatusJson(), game::hud_pieces::StatusJson(), game::mako::StatusJson(), game::mako_gunner::StatusJson(), game::cockpit_runtime::StatusJson(), game::mako_controls::StatusJson(),
         game::spectator::StatusJson(), game::galaxy_map::StatusJson(), game::world_ui::StatusJson(), game::squad_context::StatusJson(), game::squad_orders::StatusJson(), game::squad_ack::StatusJson(), game::voice::StatusJson(), game::power_wheel::StatusJson(), game::gui_cursor::StatusJson(), game::vr_cover::StatusJson(), game::squad_place::StatusJson(), game::squad_power_wheel::StatusJson(), game::body_scale::StatusJson(),
 #if defined(MEVR_GAME_LE1)
         game::conversation_world::StatusJson(),
@@ -1985,7 +1994,7 @@ void Heartbeat() {
     if (gHooked) {
         engine::natives_dump::SaveIfRequested();  // opt-in (MEVR_DUMP_NATIVES), once
         game::head_tracking::LogStats();
-        game::reflections::LogStats();
+        game::planar_reflections::LogStats();
         game::hand_aim::LogStats();
         game::weapon::LogStats();
         game::view_anchor::LogStats();
@@ -1996,7 +2005,7 @@ void Heartbeat() {
         game::power_wheel::LogStats();
         game::sights::LogStats();
         game::scope_capture::LogStats();
-        game::cockpit_probe::LogStats();
+        game::cockpit_runtime::LogStats();
         game::throwables::LogStats();
         game::melee::LogStats();
         game::vent::LogStats();
@@ -2265,7 +2274,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
     auto const blankedRaw = gHostOwnsVr ? BlankedCapturesPublisher(gHost) : nullptr;
     auto const blankedPub = blankedRaw != nullptr && gHost->blankedCaptureSize == sizeof(vr::scene_capture::BlankedTarget)
         ? blankedRaw : nullptr;
-    game::capture_hold::Tick(deltaSeconds, blankedPub);  // far planar reflection captures off ([Performance] captureHoldM, research/128)
+    game::planar_reflections::Tick(deltaSeconds, gHostOwnsVr, blankedPub);  // planar reflection captures held / blanked / raised (research/128)
     // The guided calibration's results and whether it runs, before anything uses them.
     game::body_calibration::Tick(BodyCalibrationLink());
     if (gHooked) {
@@ -2303,7 +2312,6 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
             gScreenShown = gScreenWanted;
             vr::output::SetScreenOverride(gScreenShown);
         }
-        game::reflections::Tick(deltaSeconds);
     }
     if (gHooked) {
         game::hand_targets::SetDesktopTest(NoHeadset());
@@ -2311,10 +2319,11 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         // OnTickEnd), then which way shots go and the reticle's ray.
         game::weapon::Tick(game::hand_aim::Enabled() || game::arm_ik::Enabled());
         game::body_follow::NoteFloor(HostFloor());  // the recenter counter: the body re-anchors (research/29)
+#if defined(MEVR_GAME_LE1)
         // The Mako (research/44): the controller's aim for the turret and the vehicle's motion, before comfort reads it
         // for the vignette and hand aim publishes the ray.
         game::mako::Tick(deltaSeconds, MakoLink());
-#if defined(MEVR_GAME_LE3)
+#elif defined(MEVR_GAME_LE3)
         {
             // ME3's mounted guns (research/le3-mounted-guns.md): the seat, its base's motion, the hand's aim (a prototype, off).
             game::mako::Link const vehicle = MakoLink();
@@ -2349,18 +2358,13 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         if (MEVR_HOST_HAS(setSkycarTaxi) && gHost->setSkycarTaxi) gHost->setSkycarTaxi(game::skycar_shell::AttachedTaxi());
         if (MEVR_HOST_HAS(setSkycarCinematicMenu) && gHost->setSkycarCinematicMenu)
             gHost->setSkycarCinematicMenu(game::skycar_passenger::CinematicMenu());
-        game::skycar_seat::Tick(deltaSeconds, MEVR_HOST_HAS(readSkycarSeat) ? gHost->readSkycarSeat : nullptr,
-            game::arm_ik::Enabled());
-        if (game::skycar_seat::Current()) EnsureBonePoseHook();
-        game::hammerhead_scope::Tick(deltaSeconds);  // the Hammerhead's gun-camera zoom on its windshield (R3)
 #endif
-        if (game::cockpit_probe::FixedSeatPoseActive()) {
+        if (game::vehicle_seat::Tick(deltaSeconds, MEVR_HOST_HAS(readSkycarSeat) ? gHost->readSkycarSeat : nullptr,
+                game::arm_ik::Enabled())) {
             EnsureBonePoseHook();
         }
         game::arm_ik::Tick(deltaSeconds, BodyOverlayMenu());
-#if defined(MEVR_GAME_LE2)
-        game::skycar_seat::Animate();
-#endif
+        game::vehicle_seat::Animate();
         // What the player's tree composes in first person, covered (research/76 Phase 1: his look-at chain, the sequels' steps).
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
         game::pose_covers::Tick(game::arm_ik::FirstPerson(), game::combat_stance::StartStepsActive(),
@@ -2368,15 +2372,37 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
 #else
         game::pose_covers::Tick(game::arm_ik::FirstPerson(), false);
 #endif
-        // Holsters, the squad menu and the grenades before the support grip: it publishes the pad flags,
-        // theirs among them. A squeeze at the grenade slot is claimed first, so neither holsters nor the
-        // squad menu take it.
+        // Phase 1 (Sense): proximity/zone claims and voice radio squeeze run BEFORE arbitration & consumers so
+        // voice::ClaimedLeft() and melee::BIsGameButton() are fresh on THIS tick (zero 1-tick lag).
         game::throwables::Link const throwablesLink = ThrowablesLink();
         game::throwables::Claim(throwablesLink);
-        // The vent (research/45) claims a left squeeze at the receiver of a hot gun that the grenades didn't take; its
-        // tick runs before the support grip's, which hides its grab zone from the pad while the hand is there.
+#if defined(MEVR_GAME_LE1)
         game::vent::Link const ventLink = VentLink();
         game::vent::Claim(ventLink);
+#endif
+        game::voice::Link const voiceLink = VoiceLink();
+        game::voice::Claim(deltaSeconds, voiceLink);
+        game::melee::RefreshBKept();
+        auto const buildArbiterInputs = [&] {
+            game::input_arbiter::TickInputs in{};
+            auto const m = game::head_tracking::GameMode();
+            in.menuOpen = ActionMenuOpen();
+            in.calibrating = ActionCalibrating();
+            in.onFoot = m && *m == 0;
+            in.inVehicle = game::vehicle_controls::InVehicle(m);
+            in.vehicleOpticsAvailable = game::vehicle_controls::OpticsR3Available();
+            in.powerHoldEnabled = game::holsters::PowerHoldEnabled();
+            in.meleeKeepsB = !game::melee::BIsGameButton();
+            in.squadPlaceHolding = game::squad_place::Holding();
+            in.squadPowerWheelOpen = game::squad_power_wheel::IsOpen();
+            in.powerWheelOpen = game::power_wheel::IsOpen();
+            return in;
+        };
+        // Phase 2 (Arbitrate): resolve exclusive R3, B, left-squeeze, and right-grip grants before Execute consumers.
+        game::input_arbiter::BeginTick(buildArbiterInputs());
+#if defined(MEVR_GAME_LE2)
+        game::hammerhead_scope::Tick(deltaSeconds);  // the Hammerhead's gun-camera zoom on its windshield (arbiter R3)
+#endif
         game::holsters::Link const holsterLink = HolsterLink();
         game::holsters::Tick(deltaSeconds, holsterLink);
         // The hands that touch someone buzz (research/73): the writer's last contact, after arm IK's tick.
@@ -2416,7 +2442,12 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         // feeds ME1's rules itself, ME3 runs its staged opt-in rules. Before the support grip's tick, which asks it whether B is
         // kept from the game (squad placement's).
         game::melee::Tick(deltaSeconds, MeleeLink());
+#if defined(MEVR_GAME_LE1)
         game::vent::Tick(deltaSeconds, ventLink);
+#endif
+        // Refresh arbitration after power_wheel::Tick() and melee::Tick() so reload::Tick() reads this tick's
+        // powerWheelOpen and meleeKeepsB (zero 1-tick lag).
+        game::input_arbiter::Refresh(buildArbiterInputs());
         // The reload by hand (the sequels): a left squeeze at the clip pouch nothing above claimed, carried into the receiver.
         auto reloadLink = ReloadLink();
         reloadLink.blockedByUi = ActionMenuOpen() || ActionCalibrating() || game::squad_place::Holding();
@@ -2437,8 +2468,10 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         if (game::posture::RefusingCover()) {
             EnsureCallFunctionHook();  // VR cover answers the damage call's IsInCover in the script hook, controllers or not
         }
+        if (HostTakesSupportGrip()) {
+            game::support_grip::SetHeld(gHost->supportGripHeld());
+        }
         game::support_grip::Tick(deltaSeconds, game::arm_ik::SupportRequested());
-        PublishSupportGrip();
         game::camera_probe::Tick();
         game::camera_collision::Tick();  // the game's camera collision off in first person on foot (research/69)
         game::camera_shake::Tick();      // the game's camera shakes scaled or off in VR (research/71)
@@ -2459,7 +2492,8 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::squad_context::Tick(deltaSeconds);
         // The flat squad orders by gesture (research/54), on this tick's scene: after the grenades' and the vent's claims.
         game::squad_orders::SetMenuOpen(SquadOrdersLink().menuOpen);
-        game::voice::Tick(deltaSeconds, VoiceLink());  // before the flat orders: the radio claims its squeeze
+        // Voice transcript/LLM dispatch runs after squad_context & squad_orders::SetMenuOpen refresh this tick's scene/menu.
+        game::voice::Tick(deltaSeconds, voiceLink);
         game::squad_orders::Tick(deltaSeconds, SquadOrdersLink());
         game::squad_place::Tick(deltaSeconds, SquadPlaceLink());  // the right B's arc: a move through the same dispatcher
         // The squad's power wheel at the right hand (the right stick click), after the power wheel's tick, whose lent targeting is
@@ -2478,9 +2512,11 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
             EnsureCallFunctionHook();  // ME3's spawn and both games' hits come through script calls
         }
         game::power_arc::Tick(deltaSeconds);  // the steered projectiles (research/86 section 10.10)
-        if (gTraversalOn) {
+        // Always tick traversal so late-streamed packages (LE3) can finish TryStartup after initial load.
+        game::traversal::Tick(deltaSeconds, TraversalLink());
+        if (game::traversal::Ready()) {
+            gTraversalOn = true;
             EnsureCallFunctionHook();  // the climb/mantle custom action's script calls (game/traversal)
-            game::traversal::Tick(deltaSeconds, TraversalLink());
         }
         // A knockdown on foot hides the body under a dip (research/76 section 10.2): after traversal, whose cue its dip overrides.
         {
@@ -2499,10 +2535,16 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
             hit.haptic = TraversalLink().haptic;
             game::hit_reaction::Tick(deltaSeconds, hit);
         }
+#if defined(MEVR_GAME_LE1)
         {
             auto const floor = HostFloor();  // the cockpit takes a new seat at each recenter (research/47)
-            game::cockpit_probe::Tick(floor ? std::optional<std::uint32_t>(floor->recenters) : std::nullopt);
+            game::cockpit_runtime::Tick(floor ? std::optional<std::uint32_t>(floor->recenters) : std::nullopt);
         }
+#endif
+        // Final same-tick pad policy publish after voice, squad_place, squad_power_wheel, and cockpit have updated.
+        game::input_arbiter::Refresh(buildArbiterInputs());
+        game::support_grip::RefreshPadOptions();
+        PublishSupportGrip();
         game::screen_reticle::Tick(MEVR_HOST_HAS(hideScreenReticle) && gHost->hideScreenReticle != nullptr &&
                                   gHost->hideScreenReticle());
         // The spectator camera (research/49): after everything that moves the head, the pawn and the cockpit this tick.
@@ -2539,26 +2581,17 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::conversation_exit::Tick(deltaSeconds);
 #endif
         // Conversations (research/59): measured always; in the world, Shepard's view held (after world_ui: its Hold is ours in mode 5).
-#if !defined(MEVR_GAME_LE3)
-        // First-person world conversations and their LE1 audio/scene hooks are not LE3 adapters.
 #if defined(MEVR_GAME_LE1)
         EnsureConversationHooks();
-#endif
         EnsureVoicePlaceHook();
-#if defined(MEVR_GAME_LE1)
-        // ME1's module (its handles are ME1's): on ME2 the sequels' module above is the one, and this one published its armed
-        // state after it and set the source hooks' providers to ME1's.
         game::conversation_world::Tick(deltaSeconds, ConversationWorldLink());
         EnsureExitHook();
         game::conversation_exit::Tick(deltaSeconds);  // after the scene's tick: who is in it, what the eyes see
 #endif
-#endif
         game::thespian::Tick(deltaSeconds, ThespianLink());  // shared panel and selection policy, native game adapter
-#if !defined(MEVR_GAME_LE3)
 #if defined(MEVR_GAME_LE1)
         game::conversation_flow::Tick();  // the chain starts' lines flagged ambient before the level's script starts them (research/59)
         game::authored_moment::Tick();    // what the level's script does to the player: a track's walk, a teleport (research/69)
-#endif
         game::sound_place::Tick(deltaSeconds);  // on foot: people near the player and the gun heard from where they are (research/69 A1, A2)
 #endif
         // Shepard's body posed by us while a pause stops the game posing him (ME3): after everything that publishes a pose.
@@ -2646,9 +2679,11 @@ MEVR_MOD_API void MevrModShutdown() {
     if (gInit && gHooked) {
         removed(engine::process_event::Uninstall(*gInit), "the ProcessEvent hook couldn't be removed");
     }
+#if defined(MEVR_GAME_LE1)
     if (gInit) {
         removed(game::mako::UninstallFireHook(*gInit, !exiting), "the ranged fire hook couldn't be removed, or a call was still inside it");
     }
+#endif
     if (gInit && gSceneViewHooked) {
         removed(engine::scene_view::Uninstall(*gInit), "the CalcSceneView hook couldn't be removed");
     }
@@ -2659,7 +2694,9 @@ MEVR_MOD_API void MevrModShutdown() {
         removed(engine::call_function::Uninstall(*gInit), "the CallFunction hook couldn't be removed");
     }
     game::arm_ik::Shutdown();  // stops the writes before the hook goes
+#if defined(MEVR_GAME_LE1)
     game::vent::PutPartBack(exiting);  // the rack's part at rest, its pose stage cleared (research/45 section 6)
+#endif
     if (gInit && gBonePoseHooked) {
         removed(engine::bone_pose::Uninstall(*gInit, !exiting),
             "the UpdateSkelPose hook couldn't be removed, or a call was still inside it");
@@ -2722,15 +2759,18 @@ MEVR_MOD_API void MevrModShutdown() {
     game::world_ui::Shutdown(WorldUiLink());  // the host forgets the screen
     game::pose_covers::Shutdown();  // the covers stop (each call put its values back already)
     game::conversation_exit::Shutdown(exiting);                   // every held removal made (before the scene module goes)
+#if defined(MEVR_GAME_LE1)
     game::conversation_world::Shutdown(ConversationWorldLink());  // the host forgets the conversation's held view
-#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    game::conversation_flow::Shutdown();                          // the conversations' ambient flags put back
+#else
     game::scene_action::Shutdown();  // the matinee it held goes on, the prop it carried back where it stood
     game::sequel_conversation_world::Shutdown(ConversationWorldLink());
 #endif
-    game::conversation_flow::Shutdown();                          // the conversations' ambient flags put back
     game::authored_moment::Shutdown();                            // the move track's question taken back
     game::thespian::Shutdown();                                   // Shepard's voice no longer silenced
+#if defined(MEVR_GAME_LE1)
     game::sound_place::Shutdown();                                // nobody named near the player, the gun neither
+#endif
     if (gInit && gConversationHooked) {  // after the two modules above took their providers back
         removed(engine::conversation_hooks::Uninstall(*gInit, !exiting),
             "the conversation hooks couldn't be removed, or a call was still inside one");
@@ -2756,11 +2796,15 @@ MEVR_MOD_API void MevrModShutdown() {
     game::power_wheel::Shutdown(PowerWheelLink());  // the host's wheel closed
     game::sequel_cooldowns::Shutdown(exiting);  // ME2's cleared bits set back (game thread: the host unloads the mod from its tick)
     game::biotic_god::Shutdown(exiting);  // every value the mode changed put back (research/120)
+#if defined(MEVR_GAME_LE1)
     game::galaxy_map::Shutdown(GalaxyMapLink(), exiting);  // the host forgets the hologram; the window's captures go
+#endif
     if (gHost != nullptr && MEVR_HOST_HAS(setSpectator) && gHost->setSpectator != nullptr) {
         gHost->setSpectator(nullptr);  // the desktop window gets Halcyon's mirror back (the host also forgets on unload)
     }
-    game::cockpit_probe::Shutdown(exiting);  // what it spawned, on the game thread; before the reflection layer's
+#if defined(MEVR_GAME_LE1)
+    game::cockpit_runtime::Shutdown(exiting);  // what it spawned, on the game thread; before the reflection layer's
+#endif
     game::scope_capture::Shutdown(exiting);
     if (gHost != nullptr && MEVR_HOST_HAS(setScopeCapture) && gHost->setScopeCapture != nullptr) {
         gHost->setScopeCapture(nullptr);  // the host forgets it too (also on unload)
@@ -2772,6 +2816,7 @@ MEVR_MOD_API void MevrModShutdown() {
     }
     gToldNoSupportGrip = false;
     game::support_grip::Shutdown();
+    game::input_arbiter::Shutdown();
     game::holsters::Shutdown();
     game::squad_weapons::Shutdown(exiting);  // unpauses the game if its menu paused it
     game::throwables::Shutdown();
@@ -2783,13 +2828,16 @@ MEVR_MOD_API void MevrModShutdown() {
     game::body_base::Shutdown();
     game::squad_ack::Shutdown();
     game::voice::Shutdown();
+#if defined(MEVR_GAME_LE1)
     game::vent::Shutdown();
+#endif
     game::reload::Shutdown();
     game::weapon::Shutdown();
     game::camera_probe::Shutdown();
     game::sprint::Shutdown();  // the run speed back
     game::power_vfx::Shutdown(PowerVfxLink());  // the host's dash forgotten
     game::power_arc::Shutdown();  // a steered projectile's seeking back
+    game::projectile_bus::Shutdown();
     game::combat_stance::Shutdown();  // the game's speed ramp and animation rates back, the pre-stage stopped
     game::fingers::Shutdown();
     game::call_trace::Shutdown();
@@ -2816,23 +2864,23 @@ MEVR_MOD_API void MevrModShutdown() {
         gHost->setVignette(0.0f);  // no vignette without the mod (the host also forgets on unload)
     }
     game::comfort::Shutdown();
+#if defined(MEVR_GAME_LE1)
     // The physical controls: throttle and steering zero, the picture gone. Their pad flags went with setSupportGrip's reset above.
     game::mako_controls::Shutdown(exiting, gHost != nullptr && MEVR_HOST_HAS(setMakoControls) ? gHost->setMakoControls : nullptr);
+#endif
+    game::vehicle_seat::Stop(exiting);
 #if defined(MEVR_GAME_LE2)
-    game::skycar_seat::Stop(exiting);
     if (gHost && MEVR_HOST_HAS(setSkycarTaxi) && gHost->setSkycarTaxi) gHost->setSkycarTaxi(0);
     if (gHost && MEVR_HOST_HAS(setSkycarCinematicMenu) && gHost->setSkycarCinematicMenu) gHost->setSkycarCinematicMenu(false);
     game::skycar_shell::Stop(exiting);
-#if defined(MEVR_GAME_LE2)
     game::hammerhead_scope::Stop(exiting);
-    game::skycar_seat::ResetPassenger(exiting);
 #endif
-#endif
+#if defined(MEVR_GAME_LE1)
     game::mako::Shutdown();  // the turret's pose seam cleared, the vehicle forgotten
-#if defined(MEVR_GAME_LE3)
+    game::mako_gunner::Shutdown();  // the gunner's triggers let go
+#elif defined(MEVR_GAME_LE3)
     game::mounted_gun::Shutdown();  // a held test fire let go, the gun forgotten
 #endif
-    game::mako_gunner::Shutdown();  // the gunner's triggers let go
     game::body_calibration::Shutdown();
     game::menu_pause::Shutdown(exiting);  // unpauses the game if the main menu paused it
     game::focus_pause::Shutdown();
@@ -2848,10 +2896,10 @@ MEVR_MOD_API void MevrModShutdown() {
     gHooked = false;
     gSceneViewHooked = false;
     gGamepadHooked = false;
-    game::reflections::Shutdown();
-    game::capture_hold::Shutdown(exiting);
+    game::planar_reflections::Shutdown(exiting);
     game::game_vignette::Shutdown();
     game::lens_effects::Shutdown(exiting);
+    game::world_drawn::Shutdown();
     engine::process_event::ClearHandlers();
     game::head_tracking::Shutdown();
     write_journal::Connect(nullptr);

@@ -87,7 +87,12 @@ int CheckGameLayout() {
     // The groups that ran in the game (research/sequel-render-levers.md "ME2"/"ME3: the baseline and the A/Bs"), and the
     // ones that stand down until they do.
     CHECK(l.sceneRendererVerified && l.umbraCommanderVerified && l.boundShaderStateVerified && l.umbraQueriesVerified);
-    CHECK(!l.umbraInstanceVerified && !l.occlusionHistoryVerified && !l.sharePassVerified && !l.sceneCaptureVerified);
+    CHECK(!l.umbraInstanceVerified && !l.occlusionHistoryVerified && !l.sharePassVerified);
+#if defined(MEVR_GAME_LE2)
+    CHECK(!l.sceneCaptureVerified);
+#else
+    CHECK(l.sceneCaptureVerified);
+#endif
     // The second eye (the owner's yes, 2026-11-17; research/sequel-render-levers.md "The batch before the headset test"):
     // the first eye's Umbra results stand in for the second eye's unready ones on both sequels.
     CHECK(l.umbraSharedVerified);
@@ -121,7 +126,7 @@ int CheckGameLayout() {
           l.ineligibleShowFlags[2] == 0x15 && l.ineligibleShowFlags[3] == 0x1B);
     CHECK(l.instanceCallAlsoKeepsBooks && l.captureTakesUmbraBranch);
     CHECK(l.umbraCommandGate == 0x1767208 && l.umbraCommandGate == addresses::kUmbraCommandGate);
-    CHECK(!l.ownsSceneCaptureHooks);   // plugin/Le3SceneCapture hooks the capture functions (the ledger's Forks 9)
+    CHECK(l.ownsSceneCaptureHooks);   // RenderLevers owns scene capture hooks on all three games (Forks 9 closed)
     CHECK(l.sfrReplayRetryDefault == 1);   // ME2's renderer only: ME3's table keeps the Layout's default, never read
     // The rows umbraEyeMatrix (the lever the life-size stereo's mode 2 needs) hooks are ME3's own.
     static_assert(table::kUmbraIssueQueriesRva == 0x3D8EB0 && table::kCommanderCommandRva == 0x3E8B80);

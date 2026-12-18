@@ -13,6 +13,7 @@
 #include "plugin/Renderer.hpp"
 
 #include "core/Log.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "core/vr/TestRequest.hpp"
 
 #if defined(MEVR_WITH_HALCYON)
@@ -232,10 +233,10 @@ struct EyeShaders {
     bool ready = false;
     bool failed = false;  // compiling them failed: never correct the eyes (and keep the raw copy)
 };
-EyeShaders gEye;
+EyeShaders& gEye = *new EyeShaders();
 
 enum Slot { kSlotLeft, kSlotRight, kSlotPanel, kSlots };
-std::array<ComPtr<ID3D11Buffer>, kSlots> gConstants;
+std::array<ComPtr<ID3D11Buffer>, kSlots>& gConstants = *new std::array<ComPtr<ID3D11Buffer>, kSlots>();
 std::array<cv::Constants, kSlots> gUploaded{};
 std::array<bool, kSlots> gHaveUploaded{};
 ID3D11Buffer* gSavedB1 = nullptr;
@@ -289,7 +290,14 @@ struct QuerySet {
     int timer = -1;
     bool pending = false;
 };
-std::array<QuerySet, 12> gQueries;
+std::array<QuerySet, 12>& gQueries = *new std::array<QuerySet, 12>();
+
+d3d11::resources::Registration const gResourceCleanup("Colour", [] {
+    gEye = EyeShaders{};
+    gConstants = {};
+    gHaveUploaded = {};
+    gQueries = {};
+});
 int gOpenQuery = -1;
 std::array<double, kTimers> gSumMs{};
 std::array<std::uint64_t, kTimers> gCount{};

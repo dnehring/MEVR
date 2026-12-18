@@ -5,7 +5,7 @@
 #include "core/vr/Controllers.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "engine/GameAdapter.hpp"
-#include "game/CockpitProbe.hpp"
+#include "game/CockpitRuntime.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/MakoControls.hpp"
 #include "game/Player.hpp"
@@ -212,7 +212,7 @@ cp::Refusal AskRepair() {
 // The lamps as the hull and the hold say (game/CockpitProbe swaps only what changed on the model).
 void ShowLamps(bool riding) {
     std::array<cp::Colour, cp::kHealthLamps + cp::kProgressLamps> want{};
-    std::optional<float> const health = riding ? cockpit_probe::HullHealth() : std::nullopt;
+    std::optional<float> const health = riding ? cockpit_runtime::HullHealth() : std::nullopt;
     if (health) {
         int const lit = cp::HealthLamps(*health, cp::kHealthLamps);
         for (int i = 0; i < lit; ++i) {
@@ -229,7 +229,7 @@ void ShowLamps(bool riding) {
     for (int i = 0; i < squares; ++i) {
         want[static_cast<std::size_t>(cp::kHealthLamps + i)] = colour;
     }
-    cockpit_probe::ShowPanelLamps(want.data(), static_cast<int>(want.size()));
+    cockpit_runtime::ShowPanelLamps(want.data(), static_cast<int>(want.size()));
     gLamps = want;
 }
 
@@ -238,7 +238,7 @@ void ShowLamps(bool riding) {
 void Tick(double deltaSeconds, Link const& link) {
     cp::Input in;
     in.deltaSeconds = deltaSeconds;
-    std::optional<cp::Layout> const layout = link.mainMenuOpen ? std::nullopt : cockpit_probe::PanelLayout();
+    std::optional<cp::Layout> const layout = link.mainMenuOpen ? std::nullopt : cockpit_runtime::PanelLayout();
     gLayout = layout;
     vr::controllers::State const controllers = vr::controllers::Latest();
     in.active = layout.has_value() && controllers.active;
@@ -304,7 +304,7 @@ void Tick(double deltaSeconds, Link const& link) {
         }
     }
     if (layout && layout->travelM > 0.0f) {
-        ShowLamps(cockpit_probe::Riding());
+        ShowLamps(cockpit_runtime::Riding());
     }
 
     // The auto-turret switch: a fingertip flips it; its glow blue while the gunner has the turret.
@@ -313,7 +313,7 @@ void Tick(double deltaSeconds, Link const& link) {
     }
     cp::SwitchInput sw;
     sw.deltaSeconds = deltaSeconds;
-    gSwitchLayout = link.mainMenuOpen ? std::nullopt : cockpit_probe::SwitchLayout();
+    gSwitchLayout = link.mainMenuOpen ? std::nullopt : cockpit_runtime::SwitchLayout();
     sw.active = gSwitchLayout.has_value() && controllers.active;
     if (gSwitchLayout) {
         sw.layout = *gSwitchLayout;
@@ -339,8 +339,8 @@ void Tick(double deltaSeconds, Link const& link) {
             link.hapticPulse(gSwitch.haptics[i].hand, gSwitch.haptics[i].seconds, gSwitch.haptics[i].amplitude);
         }
     }
-    if (cockpit_probe::Riding()) {
-        cockpit_probe::ShowSwitchLamp(*gAutoTurret);
+    if (cockpit_runtime::Riding()) {
+        cockpit_runtime::ShowSwitchLamp(*gAutoTurret);
     }
 }
 

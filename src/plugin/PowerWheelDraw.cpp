@@ -95,6 +95,62 @@ std::vector<ImVec2> ToCanvas(std::vector<pw::Vec2> const& points) {
     }
     return out;
 }
+// Fills `out` with the tile strip's outline transformed about (angleDeg, middleRadius) by `scale` and pushed out,
+// mapped directly into canvas pixels without heap-allocating intermediate pw::Strip or Vec2 vectors.
+void FillTransformedOutlineCanvas(pw::Strip const& strip, float angleDeg, float middleRadius, float scale, float pushOut,
+    std::vector<ImVec2>& out) {
+    out.clear();
+    out.reserve(strip.outer.size() + strip.inner.size());
+    pw::Vec2 const dir = Dir(angleDeg);
+    pw::Vec2 const mid = Mul(dir, middleRadius);
+    pw::Vec2 const shift = Mul(dir, pushOut);
+    auto emit = [&](pw::Vec2 p) {
+        pw::Vec2 const t{mid.x + (p.x - mid.x) * scale + shift.x, mid.y + (p.y - mid.y) * scale + shift.y};
+        out.push_back(ToCanvas(t));
+    };
+    for (pw::Vec2 p : strip.outer) {
+        emit(p);
+    }
+    for (std::size_t i = strip.inner.size(); i-- > 0;) {
+        emit(strip.inner[i]);
+    }
+}
+
+void FillOutlineCanvas(pw::Strip const& strip, std::vector<ImVec2>& out) {
+    out.clear();
+    out.reserve(strip.outer.size() + strip.inner.size());
+    for (pw::Vec2 p : strip.outer) {
+        out.push_back(ToCanvas(p));
+    }
+    for (std::size_t i = strip.inner.size(); i-- > 0;) {
+        out.push_back(ToCanvas(strip.inner[i]));
+    }
+}
+
+void UpperInto(std::string const& s, std::string& out) {
+    out.resize(s.size());
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        unsigned char const c = static_cast<unsigned char>(s[i]);
+        out[i] = (c >= 'a' && c <= 'z') ? static_cast<char>(c - ('a' - 'A')) : static_cast<char>(c);
+    }
+}
+
+struct DrawScratch {
+    std::vector<ImVec2> outline;
+    std::vector<ImVec2> inset;
+    std::vector<ImVec2> rings[9];
+    std::vector<ImVec2> bar;
+    std::vector<ImVec2> refused;
+    std::string upper;
+    std::string splitFirst;
+    std::string splitSecond;
+};
+
+DrawScratch& Scratch() {
+    thread_local DrawScratch s;
+    return s;
+}
+
 float Ease(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
@@ -230,9 +286,11 @@ struct TileDraw {
 };
 
 void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry const& entry, TileDraw const& t, float alpha) {
+    DrawScratch& sc = Scratch();
     Theme const theme = t.chosen ? Chosen() : Omni();
     float const dim = entry.enabled ? 1.0f : 0.5f;
-    std::vector<ImVec2> const outline = ToCanvas(pw::Outline(t.strip));
+    FillOutlineCanvas(t.strip, sc.outline);
+    std::vector<ImVec2> const& outline = sc.outline;
 
     // The game's button fill: brightest at the border, falling off toward the middle (the outline shrunk about the tile's
     // middle in rings, each vertex its own colour; the middle a fan).
@@ -241,21 +299,20 @@ void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry c
         constexpr float kInnermost = 0.5f;
         ImVec2 const uv = ImGui::GetFontTexUvWhitePixel();
         ImVec2 const pivot = ToCanvas(Mul(Dir(t.angle), t.centre));
-        std::vector<std::vector<ImVec2>> rings;
-        std::vector<ImU32> colours;
+        ImU32 colours[kRings + 1]{};
         for (int k = 0; k <= kRings; ++k) {
             float const u = static_cast<float>(k) / static_cast<float>(kRings);
-            rings.push_back(ToCanvas(pw::Outline(pw::Transformed(t.strip, t.angle, t.centre, 1.0f - (1.0f - kInnermost) * u, 0.0f))));
+            FillTransformedOutlineCanvas(t.strip, t.angle, t.centre, 1.0f - (1.0f - kInnermost) * u, 0.0f, sc.rings[k]);
             float const falloff = 1.0f - std::pow(1.0f - u, 2.4f);
-            colours.push_back(WithAlpha(Mix(theme.fillEdge, theme.fillCentre, falloff), alpha * (entry.enabled ? 1.0f : 0.8f)));
+            colours[k] = WithAlpha(Mix(theme.fillEdge, theme.fillCentre, falloff), alpha * (entry.enabled ? 1.0f : 0.8f));
         }
-        std::size_t const n = rings.front().size();
+        std::size_t const n = sc.rings[0].size();
         for (int k = 0; k < kRings; ++k) {
             dl->PrimReserve(static_cast<int>(n * 6), static_cast<int>(n * 2));
             ImDrawIdx const base = static_cast<ImDrawIdx>(dl->_VtxCurrentIdx);
             for (std::size_t i = 0; i < n; ++i) {
-                dl->PrimWriteVtx(rings[static_cast<std::size_t>(k)][i], uv, colours[static_cast<std::size_t>(k)]);
-                dl->PrimWriteVtx(rings[static_cast<std::size_t>(k) + 1][i], uv, colours[static_cast<std::size_t>(k) + 1]);
+                dl->PrimWriteVtx(sc.rings[k][i], uv, colours[k]);
+                dl->PrimWriteVtx(sc.rings[k + 1][i], uv, colours[k + 1]);
             }
             for (std::size_t i = 0; i < n; ++i) {
                 std::size_t const j = (i + 1) % n;
@@ -271,12 +328,12 @@ void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry c
                 dl->PrimWriteIdx(a1);
             }
         }
-        std::vector<ImVec2> const& last = rings.back();
+        std::vector<ImVec2> const& last = sc.rings[kRings];
         dl->PrimReserve(static_cast<int>(last.size() * 3), static_cast<int>(last.size() + 1));
         ImDrawIdx const base = static_cast<ImDrawIdx>(dl->_VtxCurrentIdx);
-        dl->PrimWriteVtx(pivot, uv, colours.back());
+        dl->PrimWriteVtx(pivot, uv, colours[kRings]);
         for (ImVec2 p : last) {
-            dl->PrimWriteVtx(p, uv, colours.back());
+            dl->PrimWriteVtx(p, uv, colours[kRings]);
         }
         for (std::size_t i = 0; i < last.size(); ++i) {
             dl->PrimWriteIdx(base);
@@ -285,8 +342,8 @@ void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry c
         }
     }
     // The game's panels' fine horizontal scanlines, inside an inset of the border.
-    pw::Strip const insetStrip = pw::Transformed(t.strip, t.angle, t.centre, 0.94f, 0.0f);
-    std::vector<ImVec2> const inset = ToCanvas(pw::Outline(insetStrip));
+    FillTransformedOutlineCanvas(t.strip, t.angle, t.centre, 0.94f, 0.0f, sc.inset);
+    std::vector<ImVec2> const& inset = sc.inset;
     {
         float y0 = FLT_MAX;
         float y1 = -FLT_MAX;
@@ -367,7 +424,10 @@ void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry c
             {1.0f, 1.0f}, tint);
     }
     bool const upper = view.upperCase || fonts.gameFont;  // the game's Biomass, as the game sets it: capitals
-    std::string const text = upper ? Upper(entry.label) : entry.label;
+    if (upper) {
+        UpperInto(entry.label, sc.upper);
+    }
+    std::string const& text = upper ? sc.upper : entry.label;
     float left = 0.0f;
     float right = 0.0f;
     float centreX = c.x;
@@ -393,16 +453,16 @@ void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry c
         return best;
     }();
     if (width > room * 1.25f && space != std::string::npos) {
-        std::string const first = text.substr(0, space);
-        std::string const second = text.substr(space + 1);
+        sc.splitFirst.assign(text.data(), space);
+        sc.splitSecond.assign(text.data() + space + 1, text.size() - space - 1);
         size = labelSize * 0.82f;
-        float const longest = std::max(TrackedWidth(fonts.label, size, first, tracking), TrackedWidth(fonts.label, size, second, tracking));
+        float const longest = std::max(TrackedWidth(fonts.label, size, sc.splitFirst, tracking), TrackedWidth(fonts.label, size, sc.splitSecond, tracking));
         if (longest > room && longest > 0.0f) {
             size = std::max(size * room / longest, labelSize * 0.55f);
         }
         float const top = labelTop + labelSize * 0.5f - size * 0.95f;
-        TrackedCentred(dl, fonts.label, size, centreX, top, colour, first, tracking);
-        TrackedCentred(dl, fonts.label, size, centreX, top + size * 0.92f, colour, second, tracking);
+        TrackedCentred(dl, fonts.label, size, centreX, top, colour, sc.splitFirst, tracking);
+        TrackedCentred(dl, fonts.label, size, centreX, top + size * 0.92f, colour, sc.splitSecond, tracking);
         return;
     }
     if (width > room && width > 0.0f) {
@@ -415,11 +475,13 @@ void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry c
 // dark smoked glass with thin steel lines, bright ticks at its four corners, the gun's silhouette in steel white over its name;
 // the one the squadmate holds edged in the omni-tool's orange with a bar along its outer edge; lit, ME1's cyan as the powers.
 void DrawWeaponTile(ImDrawList* dl, Fonts const& fonts, Entry const& entry, TileDraw const& t, float alpha) {
+    DrawScratch& sc = Scratch();
     constexpr ImU32 kSteel = Rgba(186, 212, 232, 215);
     constexpr ImU32 kSteelCore = Rgba(236, 246, 255, 200);
     constexpr ImU32 kHeld = Rgba(255, 166, 92, 235);
     ImU32 const line = t.chosen ? Chosen().border : entry.inHand ? kHeld : kSteel;
-    std::vector<ImVec2> const outline = ToCanvas(pw::Outline(t.strip));
+    FillOutlineCanvas(t.strip, sc.outline);
+    std::vector<ImVec2> const& outline = sc.outline;
     FillStrip(dl, t.strip, WithAlpha(t.chosen ? Rgba(22, 66, 104, 170) : Rgba(10, 18, 28, 150), alpha),
         WithAlpha(t.chosen ? Rgba(12, 40, 70, 150) : Rgba(6, 10, 16, 120), alpha));
     dl->AddPolyline(outline.data(), static_cast<int>(outline.size()), WithAlpha(line, alpha * (t.chosen ? 1.0f : 0.75f)), ImDrawFlags_Closed,
@@ -449,16 +511,16 @@ void DrawWeaponTile(ImDrawList* dl, Fonts const& fonts, Entry const& entry, Tile
     }
     if (entry.inHand && outer.size() >= 2) {
         // The weapon in hand: a bar along its outer edge, inset from the corners.
-        std::vector<ImVec2> bar;
+        sc.bar.clear();
         std::size_t const from = outer.size() / 5;
         for (std::size_t i = from; i + from < outer.size(); ++i) {
             pw::Vec2 const p = outer[i];
             float const r = std::hypot(p.x, p.y);
             float const k = r > 1.0f ? (r - 4.0f) / r : 1.0f;
-            bar.push_back(ToCanvas({p.x * k, p.y * k}));
+            sc.bar.push_back(ToCanvas({p.x * k, p.y * k}));
         }
-        if (bar.size() >= 2) {
-            dl->AddPolyline(bar.data(), static_cast<int>(bar.size()), WithAlpha(kHeld, alpha), 0, 3.5f);
+        if (sc.bar.size() >= 2) {
+            dl->AddPolyline(sc.bar.data(), static_cast<int>(sc.bar.size()), WithAlpha(kHeld, alpha), 0, 3.5f);
         }
     }
     // The gun over its name, upright: the icon as wide as the tile is across at its middle (on a side the band's depth, at the
@@ -478,7 +540,8 @@ void DrawWeaponTile(ImDrawList* dl, Fonts const& fonts, Entry const& entry, Tile
         dl->AddImage(ImTextureRef(entry.icon), {iconCentreX - iconSize * 0.5f, iconTop}, {iconCentreX + iconSize * 0.5f, iconTop + iconSize},
             {0.0f, 0.0f}, {1.0f, 1.0f}, tint);
     }
-    std::string const text = Upper(entry.label);
+    UpperInto(entry.label, sc.upper);
+    std::string const& text = sc.upper;
     float size = (fonts.gameFont ? 19.0f : 22.0f) * (t.chosen ? 1.06f : 1.0f);
     float const tracking = fonts.gameFont ? 1.0f : 1.6f;
     float left = 0.0f;
@@ -1064,26 +1127,24 @@ void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view) {
             tileOf(t);
             // An order refused (cooling down, no target): the chosen tile's outline flashes red.
             if (view.refusedFor < 0.5f) {
-                std::vector<pw::Vec2> const outline = pw::Outline(t.strip);
-                std::vector<ImVec2> points;
-                points.reserve(outline.size());
-                for (pw::Vec2 const& p : outline) {
-                    points.push_back(ToCanvas(p));
-                }
+                DrawScratch& sc = Scratch();
+                FillOutlineCanvas(t.strip, sc.refused);
                 float const fade = 1.0f - std::clamp(view.refusedFor / 0.5f, 0.0f, 1.0f);
-                dl->AddPolyline(points.data(), static_cast<int>(points.size()), WithAlpha(Rgba(255, 64, 48), alpha * fade), ImDrawFlags_Closed,
+                dl->AddPolyline(sc.refused.data(), static_cast<int>(sc.refused.size()), WithAlpha(Rgba(255, 64, 48), alpha * fade), ImDrawFlags_Closed,
                     5.0f);
             }
         }
     }
     // The squad's wheel: each side's squadmate at its top corner, over a short rule.
     if (fonts.title != nullptr) {
+        DrawScratch& sc = Scratch();
         for (int s = 0; s < 2; ++s) {
             std::string const& name = view.sideNames[static_cast<std::size_t>(s)];
             if (name.empty()) {
                 continue;
             }
-            std::string const text = Upper(name);
+            UpperInto(name, sc.upper);
+            std::string const& text = sc.upper;
             float const kSize = 46.0f * ringScale;  // the same size in the room on the wider wheel with weapons
             float const width = fonts.title->CalcTextSizeA(kSize, FLT_MAX, 0.0f, text.c_str()).x;
             float const x = s == 0 ? 44.0f : static_cast<float>(kCanvas) - 44.0f - width;

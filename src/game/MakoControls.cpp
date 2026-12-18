@@ -9,7 +9,7 @@
 #include "engine/ProcessEvent.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/BodyCalibration.hpp"
-#include "game/CockpitProbe.hpp"
+#include "game/CockpitRuntime.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
@@ -502,7 +502,7 @@ void FollowCamera(ue3::Object* vehicle, ue3::Object* controller) {
     int const units = gHaveYaw ? SignedUnits(rotation->yaw - gLastYaw) : 0;
     gLastYaw = rotation->yaw;
     gHaveYaw = true;
-    bool const riding = cockpit_probe::Riding() && hand_calibration::GetCockpit().followCamera;
+    bool const riding = cockpit_runtime::Riding() && hand_calibration::GetCockpit().followCamera;
     if (units == 0 || !(riding || (gOut.driving && gSettings.cameraFollow)) || controller == nullptr) {
         return;
     }
@@ -684,7 +684,7 @@ StickAim Tick(double deltaSeconds, Link const& link, ue3::Object* vehicle, ue3::
         in.headValid = true;
         in.head = anchor->head;
     }
-    if (auto const modelSeat = cockpit_probe::ControlSeat()) {
+    if (auto const modelSeat = cockpit_runtime::ControlSeat()) {
         in.haveModelSeat = true;  // the cockpit's models are the controls: grab them where they are drawn
         in.modelSeat = *modelSeat;
     }

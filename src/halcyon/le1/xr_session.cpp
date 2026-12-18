@@ -22,6 +22,7 @@
 #include "xr_types.h"
 #include "logger.h"
 #include "mevr_bridge.h"   // [MEVR]
+#include "core/d3d11/StateGuard.hpp" // [MEVR] shared D3D11 state guard (saves/unbinds GS/HS/DS)
 #include "core/vr/QuestPacing.hpp" // [MEVR] cached frame ownership, game-independent and tested
 #include "core/vr/PresentationHold.hpp" // [MEVR] world GUI takes over from a landing cinematic
 #include "plugin/NeuralRenderingOpenXR.hpp"
@@ -124,6 +125,10 @@ struct EyeSwapchain
     uint32_t width = 0;
     uint32_t height = 0;
     std::vector<ID3D11Texture2D*> images;
+    std::vector<ID3D11Texture2D*> rtvSource;       // [MEVR] texture identity per cached RTV slot
+    std::vector<ID3D11RenderTargetView*> rtvUnorm; // [MEVR] cached direct RTVs (avoid intermediate CopyResource)
+    std::vector<ID3D11RenderTargetView*> rtvSrgb;
+    std::vector<bool> rtvTried;
 };
 EyeSwapchain g_eyes[2];   // [0] = LEFT, [1] = RIGHT. M1 copies the same mono frame into both (no stereo).
 // STEREO-ONLY eye swapchains, sized to the game's SBS HALF (bbW/2 x bbH) so each half copies 1:1
@@ -1067,6 +1072,16 @@ void HdrProbeTick() noexcept
         if (FAILED(hr) || m.pData == nullptr) return;
         HdrProbeAnalyse(m, g_hdrProbeW);
         g_context->Unmap(g_hdrProbeStaging, 0);
+        if (g_hdrRangeSeen || MELEVR::Config::Get().hdrPaperWhiteNits > 0.0f)
+        {
+            if (g_hdrProbeStaging != nullptr) { g_hdrProbeStaging->Release(); g_hdrProbeStaging = nullptr; g_hdrProbeW = 0; }
+        }
+        return;
+    }
+    // [MEVR] Stop 1 Hz FP16 staging readbacks once HDR range has latched or hdrPaperWhiteNits is explicitly set.
+    if (g_hdrRangeSeen || MELEVR::Config::Get().hdrPaperWhiteNits > 0.0f)
+    {
+        if (g_hdrProbeStaging != nullptr) { g_hdrProbeStaging->Release(); g_hdrProbeStaging = nullptr; g_hdrProbeW = 0; }
         return;
     }
     D3D11_TEXTURE2D_DESC sd = {};
@@ -1102,6 +1117,49 @@ void HdrProbeTick() noexcept
         g_context->CopySubresourceRegion(g_hdrProbeStaging, 0, 0, r, 0, g_xrAtlasSource, 0, &box);
     }
     g_hdrProbePending = true;
+}
+
+// [MEVR] Direct swapchain RTV cache: draws eye blits straight into the OpenXR swapchain image
+// without an extra full-res CopyResource from g_xrAtlasEyeTex whenever the image accepts our RTV.
+ID3D11RenderTargetView* DirectEyeRtv(int eye, uint32_t index, bool linearSource) noexcept
+{
+    if (eye < 0 || eye > 1 || g_device == nullptr) return nullptr;
+    EyeSwapchain& sc = g_eyes[eye];
+    if (index >= sc.images.size() || sc.images[index] == nullptr) return nullptr;
+    if (sc.rtvTried.size() != sc.images.size())
+    {
+        for (auto* r : sc.rtvUnorm) if (r) r->Release();
+        for (auto* r : sc.rtvSrgb) if (r) r->Release();
+        sc.rtvSource.assign(sc.images.size(), nullptr);
+        sc.rtvUnorm.assign(sc.images.size(), nullptr);
+        sc.rtvSrgb.assign(sc.images.size(), nullptr);
+        sc.rtvTried.assign(sc.images.size(), false);
+    }
+    if (sc.rtvSource[index] != sc.images[index])
+    {
+        if (sc.rtvUnorm[index]) { sc.rtvUnorm[index]->Release(); sc.rtvUnorm[index] = nullptr; }
+        if (sc.rtvSrgb[index])  { sc.rtvSrgb[index]->Release();  sc.rtvSrgb[index] = nullptr; }
+        sc.rtvSource[index] = sc.images[index];
+        sc.rtvTried[index] = false;
+    }
+    if (!sc.rtvTried[index])
+    {
+        sc.rtvTried[index] = true;
+        D3D11_TEXTURE2D_DESC td = {};
+        sc.images[index]->GetDesc(&td);
+        if ((td.BindFlags & D3D11_BIND_RENDER_TARGET) != 0)
+        {
+            D3D11_RENDER_TARGET_VIEW_DESC rd = {};
+            rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+            rd.Format = static_cast<DXGI_FORMAT>(g_eyeFormat);
+            if (FAILED(g_device->CreateRenderTargetView(sc.images[index], &rd, &sc.rtvUnorm[index])))
+                sc.rtvUnorm[index] = nullptr;
+            rd.Format = static_cast<DXGI_FORMAT>(SrgbSwapchainFormat(g_eyeFormat));
+            if (FAILED(g_device->CreateRenderTargetView(sc.images[index], &rd, &sc.rtvSrgb[index])))
+                sc.rtvSrgb[index] = nullptr;
+        }
+    }
+    return linearSource ? sc.rtvSrgb[index] : sc.rtvUnorm[index];
 }
 
 // Linear sources write through the eye temp's sRGB view (the hardware encodes), encoded ones through
@@ -1737,103 +1795,60 @@ bool BlitTextureToEyeWithFill(int eye, ID3D11Texture2D* src, float sourceVScale,
     bool drew = false;
     if (index < g_eyes[eye].images.size() && g_eyes[eye].images[index] != nullptr)
     {
-        ID3D11RenderTargetView* oldRtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
-        ID3D11DepthStencilView* oldDsv = nullptr;
-        D3D11_VIEWPORT oldVp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {};
-        UINT oldVpCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-        D3D11_PRIMITIVE_TOPOLOGY oldTopo = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
-        ID3D11InputLayout* oldLayout = nullptr;
-        ID3D11VertexShader* oldVs = nullptr;
-        ID3D11PixelShader* oldPs = nullptr;
-        ID3D11ShaderResourceView* oldSrv = nullptr;
-        ID3D11SamplerState* oldSampler = nullptr;
-        ID3D11Buffer* oldPsCb = nullptr;
-        ID3D11BlendState* oldBlend = nullptr;
-        FLOAT oldBlendFactor[4] = {};
-        UINT oldSampleMask = 0xffffffff;
-        ID3D11DepthStencilState* oldDepth = nullptr;
-        UINT oldStencilRef = 0;
-        ID3D11RasterizerState* oldRasterizer = nullptr;
-        D3D11_RECT oldScissor[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {};
-        UINT oldScissorCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+        D3D11_TEXTURE2D_DESC srcDesc = {};
+        g_xrAtlasSource->GetDesc(&srcDesc);
+        const bool linearSource = SamplesLinear(srcDesc.Format);
+        ID3D11RenderTargetView* directRtv = DirectEyeRtv(eye, index, linearSource);
+        ID3D11RenderTargetView* const drawRtv = directRtv != nullptr ? directRtv : eyeRtv;
+        const bool drawLinear = directRtv != nullptr ? linearSource : (eyeRtv == g_xrAtlasEyeRtvSrgb[eye]);
 
-        g_context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, &oldDsv);
-        g_context->OMGetBlendState(&oldBlend, oldBlendFactor, &oldSampleMask);
-        g_context->OMGetDepthStencilState(&oldDepth, &oldStencilRef);
-        g_context->RSGetState(&oldRasterizer);
-        g_context->RSGetViewports(&oldVpCount, oldVp);
-        g_context->RSGetScissorRects(&oldScissorCount, oldScissor);
-        g_context->IAGetPrimitiveTopology(&oldTopo);
-        g_context->IAGetInputLayout(&oldLayout);
-        g_context->VSGetShader(&oldVs, nullptr, nullptr);
-        g_context->PSGetShader(&oldPs, nullptr, nullptr);
-        g_context->PSGetShaderResources(0, 1, &oldSrv);
-        g_context->PSGetSamplers(0, 1, &oldSampler);
-        g_context->PSGetConstantBuffers(0, 1, &oldPsCb);
-
-        D3D11_VIEWPORT vp = {};
-        vp.Width = static_cast<float>(g_eyes[eye].width);
-        vp.Height = static_cast<float>(g_eyes[eye].height);
-        vp.MinDepth = 0.0f;
-        vp.MaxDepth = 1.0f;
-
-        const float clear[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-        const float blendFactor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-        // [DOWNCHAIN] bring a far-larger-than-eye source down to within one bilinear step FIRST, so
-        // the fill draw below never minifies by more than 2x. No-op at every ratio <= 2x. Halving
-        // preserves aspect, so the fill shader's UV math is unaffected either way.
-        ID3D11ShaderResourceView* fillSrv = DownsampleWithin2x(g_eyes[eye].width, g_eyes[eye].height);
-        g_context->OMSetBlendState(g_xrAtlasBlend, blendFactor, 0xffffffff);
-        g_context->OMSetDepthStencilState(g_xrAtlasDepth, 0);
-        g_context->ClearRenderTargetView(eyeRtv, clear);          // [MEVR] HDR: sRGB view for linear sources
-        g_context->OMSetRenderTargets(1, &eyeRtv, nullptr);
-        g_context->RSSetState(g_xrAtlasRasterizer);
-        g_context->RSSetViewports(1, &vp);
-        g_context->IASetInputLayout(nullptr);
-        g_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        g_context->VSSetShader(g_xrAtlasVs, nullptr, 0);
-        // [MEVR] upscale: a smaller 8-bit source may be scaled by FSR 1 instead of the bilinear fill below.
-        if (!MELEVR::MevrBridge::EyeUpscale(g_context, fillSrv, g_xrAtlasSampler, g_xrFillCb, eyeRtv, g_eyes[eye].width,
-                                            g_eyes[eye].height, fillConstants, eyeRtv == g_xrAtlasEyeRtvSrgb[eye], eye))
         {
-        g_context->PSSetShader(MELEVR::MevrBridge::EyeColourShader(g_context, 2, g_xrFillPs,
-                                   eyeRtv == g_xrAtlasEyeRtvSrgb[eye], eye), nullptr, 0);   // [MEVR] colour
-        g_context->PSSetShaderResources(0, 1, &fillSrv);
-        g_context->PSSetSamplers(0, 1, &g_xrAtlasSampler);
-        g_context->PSSetConstantBuffers(0, 1, &g_xrFillCb);
-        g_context->Draw(3, 0);
-        MELEVR::MevrBridge::EyeColourDone(g_context);   // [MEVR] colour
+            mevr::d3d11::StateGuardOptions guardOpts{};
+            guardOpts.psSrvs = 1;
+            guardOpts.psCbs = 2;
+            guardOpts.vsCbs = 0;
+            guardOpts.psSamplers = 1;
+            mevr::d3d11::StateGuard stateGuard(g_context, guardOpts);
+
+            D3D11_VIEWPORT vp = {};
+            vp.Width = static_cast<float>(g_eyes[eye].width);
+            vp.Height = static_cast<float>(g_eyes[eye].height);
+            vp.MinDepth = 0.0f;
+            vp.MaxDepth = 1.0f;
+
+            const float clear[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+            const float blendFactor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            // [DOWNCHAIN] bring a far-larger-than-eye source down to within one bilinear step FIRST, so
+            // the fill draw below never minifies by more than 2x. No-op at every ratio <= 2x. Halving
+            // preserves aspect, so the fill shader's UV math is unaffected either way.
+            ID3D11ShaderResourceView* fillSrv = DownsampleWithin2x(g_eyes[eye].width, g_eyes[eye].height);
+            g_context->OMSetBlendState(g_xrAtlasBlend, blendFactor, 0xffffffff);
+            g_context->OMSetDepthStencilState(g_xrAtlasDepth, 0);
+            g_context->ClearRenderTargetView(drawRtv, clear);          // [MEVR] HDR: sRGB view for linear sources
+            g_context->OMSetRenderTargets(1, &drawRtv, nullptr);
+            g_context->RSSetState(g_xrAtlasRasterizer);
+            g_context->RSSetViewports(1, &vp);
+            g_context->IASetInputLayout(nullptr);
+            g_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            g_context->VSSetShader(g_xrAtlasVs, nullptr, 0);
+            // [MEVR] upscale: a smaller 8-bit source may be scaled by FSR 1 instead of the bilinear fill below.
+            if (!MELEVR::MevrBridge::EyeUpscale(g_context, fillSrv, g_xrAtlasSampler, g_xrFillCb, drawRtv, g_eyes[eye].width,
+                                                g_eyes[eye].height, fillConstants, drawLinear, eye))
+            {
+                g_context->PSSetShader(MELEVR::MevrBridge::EyeColourShader(g_context, 2, g_xrFillPs,
+                                           drawLinear, eye), nullptr, 0);   // [MEVR] colour
+                g_context->PSSetShaderResources(0, 1, &fillSrv);
+                g_context->PSSetSamplers(0, 1, &g_xrAtlasSampler);
+                g_context->PSSetConstantBuffers(0, 1, &g_xrFillCb);
+                g_context->Draw(3, 0);
+                MELEVR::MevrBridge::EyeColourDone(g_context);   // [MEVR] colour
+            }
         }
 
-        ID3D11ShaderResourceView* nullSrv = nullptr;
-        g_context->PSSetShaderResources(0, 1, &nullSrv);
-        g_context->OMSetBlendState(oldBlend, oldBlendFactor, oldSampleMask);
-        g_context->OMSetDepthStencilState(oldDepth, oldStencilRef);
-        g_context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, oldDsv);
-        g_context->RSSetState(oldRasterizer);
-        g_context->RSSetViewports(oldVpCount, oldVp);
-        g_context->RSSetScissorRects(oldScissorCount, oldScissor);
-        g_context->IASetPrimitiveTopology(oldTopo);
-        g_context->IASetInputLayout(oldLayout);
-        g_context->VSSetShader(oldVs, nullptr, 0);
-        g_context->PSSetShader(oldPs, nullptr, 0);
-        g_context->PSSetShaderResources(0, 1, &oldSrv);
-        g_context->PSSetSamplers(0, 1, &oldSampler);
-        g_context->PSSetConstantBuffers(0, 1, &oldPsCb);
-
-        for (UINT i = 0; i < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i) if (oldRtv[i]) oldRtv[i]->Release();
-        if (oldDsv) oldDsv->Release();
-        if (oldLayout) oldLayout->Release();
-        if (oldVs) oldVs->Release();
-        if (oldPs) oldPs->Release();
-        if (oldSrv) oldSrv->Release();
-        if (oldSampler) oldSampler->Release();
-        if (oldPsCb) oldPsCb->Release();
-        if (oldBlend) oldBlend->Release();
-        if (oldDepth) oldDepth->Release();
-        if (oldRasterizer) oldRasterizer->Release();
-
-        g_context->CopyResource(g_eyes[eye].images[index], g_xrAtlasEyeTex[eye]);
+        if (directRtv == nullptr)
+        {
+            g_context->CopyResource(g_eyes[eye].images[index], g_xrAtlasEyeTex[eye]);
+        }
         drew = true;
     }
 
@@ -1878,123 +1893,70 @@ bool BlitAtlasHalfToEye(int eye, int sourceHalf, float sourceVScale = 1.0f, floa
     bool drew = false;
     if (index < g_eyes[eye].images.size() && g_eyes[eye].images[index] != nullptr)
     {
-        ID3D11RenderTargetView* oldRtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
-        ID3D11DepthStencilView* oldDsv = nullptr;
-        D3D11_VIEWPORT oldVp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {};
-        UINT oldVpCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-        D3D11_PRIMITIVE_TOPOLOGY oldTopo = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
-        ID3D11InputLayout* oldLayout = nullptr;
-        ID3D11VertexShader* oldVs = nullptr;
-        ID3D11PixelShader* oldPs = nullptr;
-        ID3D11ShaderResourceView* oldSrv = nullptr;
-        ID3D11SamplerState* oldSampler = nullptr;
-        ID3D11Buffer* oldPsCb = nullptr;
-        ID3D11BlendState* oldBlend = nullptr;
-        FLOAT oldBlendFactor[4] = {};
-        UINT oldSampleMask = 0xffffffff;
-        ID3D11DepthStencilState* oldDepth = nullptr;
-        UINT oldStencilRef = 0;
-        ID3D11RasterizerState* oldRasterizer = nullptr;
-        D3D11_RECT oldScissor[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {};
-        UINT oldScissorCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-
-        g_context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, &oldDsv);
-        g_context->OMGetBlendState(&oldBlend, oldBlendFactor, &oldSampleMask);
-        g_context->OMGetDepthStencilState(&oldDepth, &oldStencilRef);
-        g_context->RSGetState(&oldRasterizer);
-        g_context->RSGetViewports(&oldVpCount, oldVp);
-        g_context->RSGetScissorRects(&oldScissorCount, oldScissor);
-        g_context->IAGetPrimitiveTopology(&oldTopo);
-        g_context->IAGetInputLayout(&oldLayout);
-        g_context->VSGetShader(&oldVs, nullptr, nullptr);
-        g_context->PSGetShader(&oldPs, nullptr, nullptr);
-        g_context->PSGetShaderResources(0, 1, &oldSrv);
-        g_context->PSGetSamplers(0, 1, &oldSampler);
-        g_context->PSGetConstantBuffers(0, 1, &oldPsCb);
-
-        D3D11_VIEWPORT vp = {};
-        vp.Width = static_cast<float>(g_eyes[eye].width);
-        vp.Height = static_cast<float>(g_eyes[eye].height);
-        vp.MinDepth = 0.0f;
-        vp.MaxDepth = 1.0f;
-
-        const float clear[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-        const float blendFactor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-        ID3D11RenderTargetView* eyeRtv = AtlasEyeRtv(eye);   // [MEVR] HDR: sRGB view for linear sources
-        g_context->ClearRenderTargetView(eyeRtv, clear);
-        g_context->OMSetBlendState(g_xrAtlasBlend, blendFactor, 0xffffffff);
-        g_context->OMSetDepthStencilState(g_xrAtlasDepth, 0);
-        g_context->OMSetRenderTargets(1, &eyeRtv, nullptr);
-        g_context->RSSetState(g_xrAtlasRasterizer);
-        g_context->RSSetViewports(1, &vp);
-        g_context->IASetInputLayout(nullptr);
-        g_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        g_context->VSSetShader(g_xrAtlasVs, nullptr, 0);
-        const bool fillActive = sourceVScale < 0.999f ||
-                                std::fabs(fillH - 1.0f) > 0.002f ||
-                                std::fabs(fillV - 1.0f) > 0.002f ||
-                                std::fabs(imageMoveY) > 0.001f;
-        // [MEVR] HDR: PSLeft/PSRight read colorScale too, so the constants are uploaded and bound on
-        // both branches (the fill rect values are simply unused by those two).
-        float fill[12] = {};
-        fill[8] = AtlasColorScale();
-        if (fillActive && g_xrFillPs != nullptr && g_xrFillCb != nullptr)
         {
-            // CENTERED vertical band (2026-07-08 crosshair fix, pairs with the centered P1 world
-            // viewport in render_hook): the sub-height world now sits in the MIDDLE of the half, so the
-            // submit crop samples the middle band - world center, UI center and eye center coincide.
-            float bandV = sourceVScale;
-            if (bandV < 0.05f) bandV = 0.05f;
-            if (bandV > 1.0f) bandV = 1.0f;
-            BuildFillConstants(fill, sourceHalf == 0 ? 0.0f : 0.5f, 0.5f, sourceVScale, fillH, fillV, imageMoveY,
-                               0.5f * (1.0f - bandV));
-            g_context->UpdateSubresource(g_xrFillCb, 0, nullptr, fill, 0, 0);
-            g_context->PSSetShader(MELEVR::MevrBridge::EyeColourShader(g_context, 2, g_xrFillPs,
-                                       eyeRtv == g_xrAtlasEyeRtvSrgb[eye], eye), nullptr, 0);   // [MEVR] colour
-            g_context->PSSetConstantBuffers(0, 1, &g_xrFillCb);
-        }
-        else
-        {
-            if (g_xrFillCb != nullptr)
+            mevr::d3d11::StateGuardOptions guardOpts{};
+            guardOpts.psSrvs = 1;
+            guardOpts.psCbs = 2;
+            guardOpts.vsCbs = 0;
+            guardOpts.psSamplers = 1;
+            mevr::d3d11::StateGuard stateGuard(g_context, guardOpts);
+
+            D3D11_VIEWPORT vp = {};
+            vp.Width = static_cast<float>(g_eyes[eye].width);
+            vp.Height = static_cast<float>(g_eyes[eye].height);
+            vp.MinDepth = 0.0f;
+            vp.MaxDepth = 1.0f;
+
+            const float clear[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+            const float blendFactor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            ID3D11RenderTargetView* eyeRtv = AtlasEyeRtv(eye);   // [MEVR] HDR: sRGB view for linear sources
+            g_context->ClearRenderTargetView(eyeRtv, clear);
+            g_context->OMSetBlendState(g_xrAtlasBlend, blendFactor, 0xffffffff);
+            g_context->OMSetDepthStencilState(g_xrAtlasDepth, 0);
+            g_context->OMSetRenderTargets(1, &eyeRtv, nullptr);
+            g_context->RSSetState(g_xrAtlasRasterizer);
+            g_context->RSSetViewports(1, &vp);
+            g_context->IASetInputLayout(nullptr);
+            g_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            g_context->VSSetShader(g_xrAtlasVs, nullptr, 0);
+            const bool fillActive = sourceVScale < 0.999f ||
+                                    std::fabs(fillH - 1.0f) > 0.002f ||
+                                    std::fabs(fillV - 1.0f) > 0.002f ||
+                                    std::fabs(imageMoveY) > 0.001f;
+            // [MEVR] HDR: PSLeft/PSRight read colorScale too, so the constants are uploaded and bound on
+            // both branches (the fill rect values are simply unused by those two).
+            float fill[12] = {};
+            fill[8] = AtlasColorScale();
+            if (fillActive && g_xrFillPs != nullptr && g_xrFillCb != nullptr)
             {
+                // CENTERED vertical band (2026-07-08 crosshair fix, pairs with the centered P1 world
+                // viewport in render_hook): the sub-height world now sits in the MIDDLE of the half, so the
+                // submit crop samples the middle band - world center, UI center and eye center coincide.
+                float bandV = sourceVScale;
+                if (bandV < 0.05f) bandV = 0.05f;
+                if (bandV > 1.0f) bandV = 1.0f;
+                BuildFillConstants(fill, sourceHalf == 0 ? 0.0f : 0.5f, 0.5f, sourceVScale, fillH, fillV, imageMoveY,
+                                   0.5f * (1.0f - bandV));
                 g_context->UpdateSubresource(g_xrFillCb, 0, nullptr, fill, 0, 0);
+                g_context->PSSetShader(MELEVR::MevrBridge::EyeColourShader(g_context, 2, g_xrFillPs,
+                                           eyeRtv == g_xrAtlasEyeRtvSrgb[eye], eye), nullptr, 0);   // [MEVR] colour
                 g_context->PSSetConstantBuffers(0, 1, &g_xrFillCb);
             }
-            g_context->PSSetShader(MELEVR::MevrBridge::EyeColourShader(g_context, sourceHalf, g_xrAtlasPs[sourceHalf],
-                                       eyeRtv == g_xrAtlasEyeRtvSrgb[eye], eye), nullptr, 0);   // [MEVR] colour
+            else
+            {
+                if (g_xrFillCb != nullptr)
+                {
+                    g_context->UpdateSubresource(g_xrFillCb, 0, nullptr, fill, 0, 0);
+                    g_context->PSSetConstantBuffers(0, 1, &g_xrFillCb);
+                }
+                g_context->PSSetShader(MELEVR::MevrBridge::EyeColourShader(g_context, sourceHalf, g_xrAtlasPs[sourceHalf],
+                                           eyeRtv == g_xrAtlasEyeRtvSrgb[eye], eye), nullptr, 0);   // [MEVR] colour
+            }
+            g_context->PSSetShaderResources(0, 1, &g_xrAtlasSrv);
+            g_context->PSSetSamplers(0, 1, &g_xrAtlasSampler);
+            g_context->Draw(3, 0);
+            MELEVR::MevrBridge::EyeColourDone(g_context);   // [MEVR] colour
         }
-        g_context->PSSetShaderResources(0, 1, &g_xrAtlasSrv);
-        g_context->PSSetSamplers(0, 1, &g_xrAtlasSampler);
-        g_context->Draw(3, 0);
-        MELEVR::MevrBridge::EyeColourDone(g_context);   // [MEVR] colour
-
-        ID3D11ShaderResourceView* nullSrv = nullptr;
-        g_context->PSSetShaderResources(0, 1, &nullSrv);
-        g_context->OMSetBlendState(oldBlend, oldBlendFactor, oldSampleMask);
-        g_context->OMSetDepthStencilState(oldDepth, oldStencilRef);
-        g_context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, oldDsv);
-        g_context->RSSetState(oldRasterizer);
-        g_context->RSSetViewports(oldVpCount, oldVp);
-        g_context->RSSetScissorRects(oldScissorCount, oldScissor);
-        g_context->IASetPrimitiveTopology(oldTopo);
-        g_context->IASetInputLayout(oldLayout);
-        g_context->VSSetShader(oldVs, nullptr, 0);
-        g_context->PSSetShader(oldPs, nullptr, 0);
-        g_context->PSSetShaderResources(0, 1, &oldSrv);
-        g_context->PSSetSamplers(0, 1, &oldSampler);
-        g_context->PSSetConstantBuffers(0, 1, &oldPsCb);
-
-        for (UINT i = 0; i < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i) if (oldRtv[i]) oldRtv[i]->Release();
-        if (oldDsv) oldDsv->Release();
-        if (oldLayout) oldLayout->Release();
-        if (oldVs) oldVs->Release();
-        if (oldPs) oldPs->Release();
-        if (oldSrv) oldSrv->Release();
-        if (oldSampler) oldSampler->Release();
-        if (oldPsCb) oldPsCb->Release();
-        if (oldBlend) oldBlend->Release();
-        if (oldDepth) oldDepth->Release();
-        if (oldRasterizer) oldRasterizer->Release();
 
         g_context->CopyResource(g_eyes[eye].images[index], g_xrAtlasEyeTex[eye]);
         drew = true;

@@ -208,7 +208,7 @@ say no)? Should a seated scene keep head tracking before first person is ported 
   [d3d_capture.cpp](../../../../src/halcyon/le3/d3d_capture.cpp).
 - Host: [SequelCinema.cpp](../../../../src/plugin/SequelCinema.cpp), [CineScreen.cpp](../../../../src/plugin/CineScreen.cpp),
   [HalcyonSequelBridge.cpp](../../../../src/plugin/HalcyonSequelBridge.cpp), [HalcyonLe3Bridge.cpp](../../../../src/plugin/HalcyonLe3Bridge.cpp),
-  [SequelOverlays.cpp](../../../../src/plugin/SequelOverlays.cpp), [Seams.cpp](../../../../src/plugin/Seams.cpp),
+  [SequelOverlays.cpp](../../../../src/plugin/OverlayComposer.cpp), [Seams.cpp](../../../../src/plugin/Seams.cpp),
   [MainMenuSettings.cpp](../../../../src/plugin/MainMenuSettings.cpp), [main.rml](../../../../assets/menu/main.rml),
   [MenuSettings.cpp](../../../../src/core/vr/MenuSettings.cpp), [CineScreen.hpp](../../../../src/core/vr/CineScreen.hpp),
   [Entry.cpp](../../../../src/plugin/Entry.cpp).

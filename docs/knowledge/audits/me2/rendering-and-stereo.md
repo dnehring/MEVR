@@ -142,7 +142,7 @@ shared and verified. The frame's cost is not ME1's: both eyes are full engine re
   [le2-picture](../../../../research/le2-picture.md), [sequel-render-levers](../../../../research/sequel-render-levers.md),
   [30 metric stereo](../../../../research/30-metric-stereo.md), [27 colour](../../../../research/27-colour.md).
 - Source: [me2_menu.cpp](../../../../src/halcyon/le2/me2_menu.cpp), [me2_xr.cpp](../../../../src/halcyon/le2/me2_xr.cpp),
-  [RendererLe2.cpp](../../../../src/plugin/RendererLe2.cpp), [RenderLeversTable.hpp](../../../../src/plugin/RenderLeversTable.hpp),
+  [RendererLe2.cpp](../../../../src/plugin/RendererSequel.cpp), [RenderLeversTable.hpp](../../../../src/plugin/RenderLeversTable.hpp),
   [EyeCopy.cpp](../../../../src/plugin/EyeCopy.cpp), [Seams.cpp](../../../../src/plugin/Seams.cpp),
   [HalcyonLe2Bridge.cpp](../../../../src/plugin/HalcyonLe2Bridge.cpp), [Entry.cpp](../../../../src/plugin/Entry.cpp),
   [SystemSettings.cpp](../../../../src/game/SystemSettings.cpp), [GameAdapter.hpp](../../../../src/engine/GameAdapter.hpp),

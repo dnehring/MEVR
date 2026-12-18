@@ -71,6 +71,8 @@ void Tick(double deltaSeconds, Link const& link);
 // [Holsters] weaponWheel = 0. Called by game/support_grip before it publishes the flags (so after
 // Tick).
 void AdjustPad(gamepad::Options& options);
+// True when holsters' right-stick-click squad power wheel hold is enabled in settings.
+bool PowerHoldEnabled();
 // For game/throwables (research/20): standing eye height, or kReferenceEyeHeight seated (scale 1), whether
 // the right hand is in a weapon slot now, and the seconds since our last draw request (a draw's fast
 // reach mustn't count as a melee stroke).

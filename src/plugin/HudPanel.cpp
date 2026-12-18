@@ -5,6 +5,7 @@
 #include "plugin/HudPanel.hpp"
 
 #include "core/Log.hpp"
+#include "core/d3d11/StateGuard.hpp"
 #include "core/vr/WorldUi.hpp"
 #include "plugin/Renderer.hpp"
 #include "plugin/TestLoop.hpp"
@@ -363,101 +364,9 @@ bool EnsurePipeline(ID3D11Device* device) {
     return ok;
 }
 
-// Saves and restores everything the panel blit touches on the game's context: UE3 caches its own
-// pipeline state, so whatever was bound has to be bound again afterwards.
-class StateGuard {
-public:
-    explicit StateGuard(ID3D11DeviceContext* c) : c_(c) {
-        c_->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, rtvs_, &dsv_);
-        c_->OMGetBlendState(&blend_, blendFactor_, &sampleMask_);
-        c_->OMGetDepthStencilState(&depth_, &stencilRef_);
-        c_->RSGetState(&raster_);
-        c_->RSGetViewports(&viewportCount_, viewports_);
-        c_->RSGetScissorRects(&scissorCount_, scissors_);
-        c_->IAGetPrimitiveTopology(&topology_);
-        c_->IAGetInputLayout(&layout_);
-        c_->VSGetShader(&vs_, nullptr, nullptr);
-        c_->PSGetShader(&ps_, nullptr, nullptr);
-        c_->GSGetShader(&gs_, nullptr, nullptr);
-        c_->HSGetShader(&hs_, nullptr, nullptr);
-        c_->DSGetShader(&ds_, nullptr, nullptr);
-        c_->PSGetShaderResources(0, 3, srv_);
-        c_->PSGetSamplers(0, 1, &sampler_);
-        c_->PSGetConstantBuffers(0, 1, &cb_);
-    }
-    ~StateGuard() {
-        ID3D11ShaderResourceView* none[3] = {nullptr, nullptr, nullptr};
-        c_->PSSetShaderResources(0, 3, none);
-        c_->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, rtvs_, dsv_);
-        c_->OMSetBlendState(blend_, blendFactor_, sampleMask_);
-        c_->OMSetDepthStencilState(depth_, stencilRef_);
-        c_->RSSetState(raster_);
-        c_->RSSetViewports(viewportCount_, viewports_);
-        c_->RSSetScissorRects(scissorCount_, scissors_);
-        c_->IASetPrimitiveTopology(topology_);
-        c_->IASetInputLayout(layout_);
-        c_->VSSetShader(vs_, nullptr, 0);
-        c_->PSSetShader(ps_, nullptr, 0);
-        c_->GSSetShader(gs_, nullptr, 0);
-        c_->HSSetShader(hs_, nullptr, 0);
-        c_->DSSetShader(ds_, nullptr, 0);
-        c_->PSSetShaderResources(0, 3, srv_);
-        c_->PSSetSamplers(0, 1, &sampler_);
-        c_->PSSetConstantBuffers(0, 1, &cb_);
-        for (auto*& r : rtvs_) {
-            Release(r);
-        }
-        Release(dsv_);
-        Release(blend_);
-        Release(depth_);
-        Release(raster_);
-        Release(layout_);
-        Release(vs_);
-        Release(ps_);
-        Release(gs_);
-        Release(hs_);
-        Release(ds_);
-        Release(srv_[0]);
-        Release(srv_[1]);
-        Release(srv_[2]);
-        Release(sampler_);
-        Release(cb_);
-    }
-    StateGuard(StateGuard const&) = delete;
-    StateGuard& operator=(StateGuard const&) = delete;
-
-private:
-    template <typename T>
-    static void Release(T*& p) {
-        if (p != nullptr) {
-            p->Release();
-            p = nullptr;
-        }
-    }
-
-    ID3D11DeviceContext* c_;
-    ID3D11RenderTargetView* rtvs_[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
-    ID3D11DepthStencilView* dsv_ = nullptr;
-    ID3D11BlendState* blend_ = nullptr;
-    FLOAT blendFactor_[4] = {};
-    UINT sampleMask_ = 0xFFFFFFFFu;
-    ID3D11DepthStencilState* depth_ = nullptr;
-    UINT stencilRef_ = 0;
-    ID3D11RasterizerState* raster_ = nullptr;
-    D3D11_VIEWPORT viewports_[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {};
-    UINT viewportCount_ = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-    D3D11_RECT scissors_[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {};
-    UINT scissorCount_ = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-    D3D11_PRIMITIVE_TOPOLOGY topology_ = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
-    ID3D11InputLayout* layout_ = nullptr;
-    ID3D11VertexShader* vs_ = nullptr;
-    ID3D11PixelShader* ps_ = nullptr;
-    ID3D11GeometryShader* gs_ = nullptr;
-    ID3D11HullShader* hs_ = nullptr;
-    ID3D11DomainShader* ds_ = nullptr;
-    ID3D11ShaderResourceView* srv_[3] = {};
-    ID3D11SamplerState* sampler_ = nullptr;
-    ID3D11Buffer* cb_ = nullptr;
+// Saves and restores everything the panel blit touches on the game's context (including GS/HS/DS unbind).
+struct StateGuard : mevr::d3d11::StateGuard {
+    explicit StateGuard(ID3D11DeviceContext* c) : mevr::d3d11::StateGuard(c, {.psSrvs = 3, .psCbs = 1, .vsCbs = 0}) {}
 };
 
 // ---- The panel's own swapchain and placement (Present thread) ------------------------------------

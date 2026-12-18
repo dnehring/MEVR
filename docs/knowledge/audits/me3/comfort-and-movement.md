@@ -181,8 +181,8 @@ feels like the third-person game" would be ME1's of 2026-11-12 a third time ([re
   [Posture.cpp](../../../../src/game/Posture.cpp), [VrCover.cpp](../../../../src/game/VrCover.cpp),
   [Le3Cover.inc](../../../../src/game/Le3Cover.inc), [FocusPause.cpp](../../../../src/game/FocusPause.cpp),
   [BodyFollow.cpp](../../../../src/game/BodyFollow.cpp), [Traversal.cpp](../../../../src/game/Traversal.cpp),
-  [Mako.cpp](../../../../src/game/Mako.cpp), [SequelOverlays.cpp](../../../../src/plugin/SequelOverlays.cpp),
-  [RendererLe3.cpp](../../../../src/plugin/RendererLe3.cpp), [GameAdapter.hpp](../../../../src/engine/GameAdapter.hpp),
+  [Mako.cpp](../../../../src/game/Mako.cpp), [SequelOverlays.cpp](../../../../src/plugin/OverlayComposer.cpp),
+  [RendererLe3.cpp](../../../../src/plugin/RendererSequel.cpp), [GameAdapter.hpp](../../../../src/engine/GameAdapter.hpp),
   [le3 me2_menu.cpp](../../../../src/halcyon/le3/me2_menu.cpp), [le3 engine_probe.cpp](../../../../src/halcyon/le3/engine_probe.cpp),
   [main.rml](../../../../assets/menu/main.rml), [CMakeLists.txt](../../../../CMakeLists.txt).
 - Research: [le3-comfort](../../../../research/le3-comfort.md), [le3-locomotion-audit](../../../../research/le3-locomotion-audit.md),

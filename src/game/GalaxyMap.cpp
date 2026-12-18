@@ -1392,8 +1392,14 @@ std::string StatusJson() {
 }
 
 void Shutdown(Link const& link, bool exiting) {
-    ShortenOpening(false);
-    Forget(link, "the mod is unloading");
+    if (!exiting) {
+        ShortenOpening(false);
+        Forget(link, "the mod is unloading");
+    } else {
+        if (link.setScene != nullptr) {
+            link.setScene(nullptr);
+        }
+    }
     gWindow.window.Shutdown(exiting);
     gS = State{};
 }

@@ -3,11 +3,11 @@
 #include "plugin/OmniPad.hpp"
 
 #include "plugin/GamePointer.hpp"
-#include "plugin/Halcyon.hpp"
 #include "plugin/MainMenu.hpp"
 #include "plugin/Renderer.hpp"
 #include "plugin/TestLoop.hpp"
 #include "plugin/Swapchains.hpp"
+#include "plugin/XrHost.hpp"
 #include "plugin/menu/MenuUi.hpp"
 
 #include "core/Ini.hpp"
@@ -16,7 +16,6 @@
 #include "core/vr/GamePointer.hpp"
 #include "core/vr/MenuPointer.hpp"
 #include "core/vr/OmniPad.hpp"
-#include "halcyon/le1/mevr_bridge.h"
 #include "core/vr/SettingsFile.hpp"
 
 #include <RmlUi/Core.h>
@@ -208,6 +207,7 @@ bool EnsureSwapchain(XrSession session) {
         if (g.swapchain.session == session) {
             return true;
         }
+        swapchains::Forget(g.swapchain.handle);
         g.swapchain = {};
         g.needRender = true;
     }
@@ -235,6 +235,7 @@ bool EnsureSwapchain(XrSession session) {
         g.swapchain.failedMs = GetTickCount64();
         return false;
     }
+    g.swapchain.failed = false;
     g.swapchain.session = session;
     testloop::NameSwapchain(g.swapchain.handle, "omnipad");  // snapshots: <stamp>-omnipad.png, and in the eyes
     g.needRender = true;
@@ -282,12 +283,12 @@ void Hold(pad::Arm to, int hand, char const* how) {
         } else {
             ++g.changes;
         }
-        halcyon::RequestHaptic(hand, 0.02f, 0.45f, 0.0f);
+        xr_host::RequestHaptic(hand, 0.02f, 0.45f, 0.0f);
         g.last = std::format("{} ({})", pad::Name(to), how);
         log::Info("omni-tool pad: {} pressed ({}){}", pad::Name(to), how,
             g.arm != pad::Arm::None ? std::format(", slid from {}", pad::Name(g.arm)) : std::string());
     } else {
-        halcyon::RequestHaptic(hand, 0.012f, 0.25f, 0.0f);
+        xr_host::RequestHaptic(hand, 0.012f, 0.25f, 0.0f);
         log::Info("omni-tool pad: {} let go ({})", pad::Name(g.arm), how);
     }
     g.arm = to;
@@ -365,8 +366,16 @@ void Hide(char const* why) {
 
 void ForgetSession() {
     Hide("VR session changed");
+    swapchains::Forget(g.swapchain.handle);
     g.swapchain = {};
+    g.lastAt = {};
+    g.lastShownMs = 0;
     g.needRender = true;
+}
+
+void Recentered() {
+    g.lastAt = {};
+    g.lastShownMs = 0;
 }
 
 XrCompositionLayerQuad const* Layer(Frame const& frame) {

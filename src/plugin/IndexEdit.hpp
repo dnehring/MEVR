@@ -42,6 +42,8 @@ int ArmFill(std::uint32_t stride, std::uint32_t prefix, std::uint32_t count, voi
 unsigned Fills(int id) noexcept;
 // Render thread: the hook installed once, then the pending edits done.
 void Apply(ID3D11DeviceContext* context) noexcept;
+// Mod unload / reload: clears armed vertex fills and discards unapplied pending edits.
+void ResetModState() noexcept;
 // FNV-1a 64 (the hash Find takes).
 std::uint64_t Hash(void const* bytes, std::size_t size) noexcept;
 } // namespace mevr::host::index_edit

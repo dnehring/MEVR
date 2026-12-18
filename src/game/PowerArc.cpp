@@ -6,6 +6,7 @@
 #include "engine/CallFunction.hpp"
 #include "engine/ProcessEvent.hpp"
 #include "game/Player.hpp"
+#include "game/ProjectileBus.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Params.hpp"
 #include "ue3/Reflect.hpp"
@@ -49,16 +50,11 @@ ue3::FieldRef gTimeSeconds{"Engine.WorldInfo", "TimeSeconds", ue3::kEveryGame};
 ue3::FieldRef gMaxSpeed{"Engine.Projectile", "MaxSpeed", ue3::kEveryGame};
 ue3::FieldRef gSpeed{"Engine.Projectile", "Speed", ue3::kEveryGame};
 #if defined(MEVR_GAME_LE2)
-ue3::FunctionRef gSpawnFn{"SFXGame.BioActivePower.SpawnProjectile", ue3::kEveryGame};
-ue3::FunctionRef gExplodeFn{"SFXGame.SFXProjectile_Power.Explode", ue3::kEveryGame};
 constexpr char const* kSeekingField = "AcquiredTarget";   // SFXGameContent_Powers.SFXProjectile_Power_Seeking (BioP_Char)
 #elif defined(MEVR_GAME_LE3)
-ue3::FunctionRef gSpawnFn{"SFXGame.SFXPowerCustomAction.ReleaseProjectilePower", ue3::kEveryGame};
-ue3::FunctionRef gExplodeFn{"SFXGame.SFXProjectile_PowerCustomAction.Explode", ue3::kEveryGame};
 constexpr char const* kSeekingField = "bSeekingEnabled";  // SFXGameContent.SFXProjectile_PowerCustomAction_Seeking (each power's package)
 #endif
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-ue3::FieldRef gSpawnReturn{gSpawnFn, "ReturnValue"};
 // The sequels' target's health and shields, before and after a cast (the watch below).
 ue3::FunctionRef gHealthFn{"SFXGame.BioPawn.GetCurrentHealth", ue3::kEveryGame};
 ue3::FunctionRef gShieldsFn{"SFXGame.BioPawn.GetCurrentShields", ue3::kEveryGame};
@@ -257,8 +253,9 @@ void EndFlight(Steered& f, std::string const& why) {
     f = {};
 }
 
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 // A projectile the game just spawned (game thread, inside the spawn's call): the armed cast's if it starts near the player.
-void NoteSpawned(ue3::Object* projectile) {
+void OnProjectileSpawned(ue3::Object* projectile, double metres) {
     if (projectile == nullptr || !gArmed.set) {
         return;
     }
@@ -268,14 +265,8 @@ void NoteSpawned(ue3::Object* projectile) {
         gArmed = {};
         return;
     }
-    ue3::Object* const pawn = player::Pawn(player::Controller());
     auto const at = player::Location(projectile);
-    auto const me = pawn != nullptr ? player::Location(pawn) : std::nullopt;
-    if (!at || !me) {
-        return;
-    }
-    double const metres = Distance(ToArc(*at), ToArc(*me)) / engine::kUnitsPerMeter;
-    if (metres > kTakeWithinM) {
+    if (!at || metres > kTakeWithinM) {
         return;  // another caster's
     }
     Steered* slot = nullptr;
@@ -314,19 +305,7 @@ void NoteSpawned(ue3::Object* projectile) {
     gArmed = {};
 }
 
-void OnSpawnEvent(ue3::Object*, ue3::Function*, void* parms, void*) {
-#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-    ue3::Object** const p = parms != nullptr ? gSpawnReturn.In<ue3::Object*>(parms) : nullptr;
-    NoteSpawned(p != nullptr ? *p : nullptr);
-#else
-    (void)parms;
-#endif
-}
-void OnSpawnCall(ue3::Object*, ue3::Function*, void* result) {
-    NoteSpawned(result != nullptr ? *static_cast<ue3::Object**>(result) : nullptr);
-}
-
-void OnExplode(ue3::Object* context, ue3::Function*, void*) {
+void OnProjectileExploded(ue3::Object* context) {
     for (Steered& f : gFlights) {
         if (!f.active || f.wentOffAt >= 0.0 || f.projectile.Raw() != context || f.projectile.Live() == nullptr) {
             continue;
@@ -366,9 +345,7 @@ void OnExplode(ue3::Object* context, ue3::Function*, void*) {
                                    onTarget ? "on its target" : "short of it: what it hit was in the way"));
     }
 }
-void OnExplodeEvent(ue3::Object* context, ue3::Function* function, void*, void*) {
-    OnExplode(context, function, nullptr);
-}
+#endif
 
 void TickFlight(Steered& f) {
     ue3::Object* const p = f.projectile.Live();
@@ -708,21 +685,19 @@ bool TryStartup() {
     }
     gStarted = true;
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-    ue3::Function* const spawn = gSpawnFn.Get();
-    ue3::Function* const explode = gExplodeFn.Get();
-    if (spawn == nullptr) {
-        log::Info("power arc: {} not found: the game's projectiles fly their own way (the bolt still draws the arc)", gSpawnFn.Path());
+    if (!projectile_bus::TryStartup()) {
+        log::Info("power arc: {} not found: the game's projectiles fly their own way (the bolt still draws the arc)",
+            projectile_bus::SpawnFunctionPath());
         return true;
     }
-    engine::process_event::AddPostHandler(spawn, &OnSpawnEvent);
-    engine::call_function::AddPostHandler(spawn, &OnSpawnCall);
-    if (explode != nullptr) {
-        engine::process_event::AddPostHandler(explode, &OnExplodeEvent);
-        engine::call_function::AddPostHandler(explode, &OnExplode);
+    projectile_bus::AddSpawnListener(&OnProjectileSpawned);
+    if (projectile_bus::ExplodeHooked()) {
+        projectile_bus::AddExplodeListener(&OnProjectileExploded);
     }
     gHooked = true;
-    log::Info("power arc: the player's projectiles can be steered round cover ({}, the hit at {}; [PowerWheel] arc = {})", gSpawnFn.Path(),
-        explode != nullptr ? gExplodeFn.Path() : "its end", gSettings.on ? 1 : 0);
+    log::Info("power arc: the player's projectiles can be steered round cover ({}, the hit at {}; [PowerWheel] arc = {})",
+        projectile_bus::SpawnFunctionPath(),
+        projectile_bus::ExplodeHooked() ? projectile_bus::ExplodeFunctionPath() : "its end", gSettings.on ? 1 : 0);
 #else
     log::Info("power arc: ME1 flies nothing of the game's: the way round cover is the bolt's ([PowerWheel] arc = {})", gSettings.on ? 1 : 0);
 #endif

@@ -206,6 +206,28 @@ bool Apply(ue3::Object* owner, void* settings, Want const& want) {
     return wrote;
 }
 
+void RestoreOriginal(void* settings, Original const& o) {
+    if (settings == nullptr) return;
+    if (float* const nearBlur = gNear.In<float>(settings); nearBlur != nullptr && *nearBlur != o.nearBlur) {
+        *nearBlur = o.nearBlur;
+        write_journal::Wrote("LensEffects.DOF_MaxNearBlurAmount", nearBlur);
+    }
+    if (float* const farBlur = gFar.In<float>(settings); farBlur != nullptr && *farBlur != o.farBlur) {
+        *farBlur = o.farBlur;
+        write_journal::Wrote("LensEffects.DOF_MaxFarBlurAmount", farBlur);
+    }
+    if (float* const bloom = gBloom.In<float>(settings); bloom != nullptr && *bloom != o.bloom) {
+        *bloom = o.bloom;
+        write_journal::Wrote("LensEffects.Bloom_Scale", bloom);
+    }
+    if (o.hasFilmGrain) {
+        auto const fgNow = gPpFilmGrain.ReadBool(settings);
+        if (fgNow && *fgNow != o.filmGrain) {
+            (void)gPpFilmGrain.WriteBool(settings, o.filmGrain);
+        }
+    }
+}
+
 // One transient FPostProcessSettings (camera-mode out-param or LocalPlayer's blended/override copy): strips only, never stored
 // in gOriginals. Returns true if it wrote, optionally reporting the pre-strip amounts for the first-hit log.
 bool StripTransient(void* settings, Want const& want, bool stripVignette, float* prevNear = nullptr, float* prevFar = nullptr,
@@ -516,10 +538,9 @@ void Tick(float deltaSeconds, bool vrOn) {
 
 void Shutdown(bool exiting) {
     if (!exiting && ue3::runtime::Up() && gWorld != nullptr && engine::World() == gWorld) {
-        Want const restore{false, false, false};
         for (auto const& [settings, orig] : gOriginals) {
-            if (ue3::Object* const owner = orig.owner.Live()) {
-                Apply(owner, settings, restore);
+            if (orig.owner.Live() != nullptr) {
+                RestoreOriginal(settings, orig);
             }
         }
         for (auto const& [addr, orig] : gGrainOriginals) {
@@ -535,6 +556,7 @@ void Shutdown(bool exiting) {
         }
     }
     ResetWorldState(nullptr);
+    gOverride = Override::None;
     gSincePoll = 1.0f;
     gToldFail = false;
     gCameraCalls = 0;

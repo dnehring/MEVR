@@ -184,7 +184,7 @@ Parity work only, ordered by what a player sees.
   [calcview_hook.cpp](../../../../src/halcyon/le2/calcview_hook.cpp), [convo_fp.h](../../../../src/halcyon/le2/convo_fp.h).
 - Host: [SequelCinema.cpp](../../../../src/plugin/SequelCinema.cpp), [CineScreen.cpp](../../../../src/plugin/CineScreen.cpp),
   [HalcyonSequelBridge.cpp](../../../../src/plugin/HalcyonSequelBridge.cpp), [HalcyonLe2Bridge.cpp](../../../../src/plugin/HalcyonLe2Bridge.cpp),
-  [SequelOverlays.cpp](../../../../src/plugin/SequelOverlays.cpp), [TransitionFade.cpp](../../../../src/plugin/TransitionFade.cpp),
+  [SequelOverlays.cpp](../../../../src/plugin/OverlayComposer.cpp), [TransitionFade.cpp](../../../../src/plugin/TransitionFade.cpp),
   [WorldPanels.cpp](../../../../src/plugin/WorldPanels.cpp), [PadMerge.cpp](../../../../src/plugin/PadMerge.cpp),
   [MainMenuSettings.cpp](../../../../src/plugin/MainMenuSettings.cpp), [Entry.cpp](../../../../src/plugin/Entry.cpp).
 - Mod and engine: [game/ConversationWorld.cpp](../../../../src/game/ConversationWorld.cpp), [ConversationFlow.cpp](../../../../src/game/ConversationFlow.cpp),

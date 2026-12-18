@@ -278,7 +278,11 @@ void Poll(float elapsed, std::optional<unsigned char> mode, bool motionBlurProte
         gSinceWorldChange = 0.0f;
         gSettleApplies = 0;
     } else {
-#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+#if defined(MEVR_GAME_LE2)
+        if (gWorldDrawn && mode && engine::adapter::IsHudGameplayMode(*mode)) {
+            gSinceWorldChange += elapsed;
+        }
+#elif defined(MEVR_GAME_LE3)
         if (gWorldDrawn) {
             gSinceWorldChange += elapsed;
         }

@@ -1337,7 +1337,7 @@ void Tick(double deltaSeconds, Link const& link) {
 #if defined(MEVR_GAME_LE1)
     bool const nativeReady = gEnterWeaponWheel != nullptr && gExitWeaponWheel != nullptr;
     facts.opensWheel = link.supported && link.setWheelPanel != nullptr && gStarted && nativeReady;
-    facts.modeTakesIt = mode && (*mode == 0 || *mode == 2 || *mode == 3);  // on foot, the power wheel, the weapon wheel
+    facts.modeTakesIt = mode && engine::adapter::IsFootOrWheelMode(*mode);  // on foot, the power wheel, the weapon wheel
 #else
     facts.opensWheel = false;  // the sequels' wheels are other UIs: their own LB opens them
     facts.modeTakesIt = mode == 0;

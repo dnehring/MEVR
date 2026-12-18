@@ -62,7 +62,7 @@ Driver gSeat;
 ue3::Kept lastPlayer;
 ue3::Kept searchedVehicle;
 ULONGLONG nextSearch{};
-std::optional<cockpit_probe::Seat> gCurrent;
+std::optional<vehicle_seat::Seat> gCurrent;
 char const* gReported = nullptr;
 
 void Report(char const* reason) {
@@ -357,7 +357,7 @@ void Tick(float deltaSeconds, vr::skycar_seat::ReadFrame read, bool poseEnabled)
         auto const off = engine::Apply(cabin, local);
         return engine::UnrealVector{eye.x + off.x, eye.y + off.y, eye.z + off.z};
     };
-    cockpit_probe::Seat seat;
+    vehicle_seat::Seat seat;
     seat.driver = pawn;
     seat.mesh = mesh;
     seat.eye = eye;
@@ -370,7 +370,7 @@ void Tick(float deltaSeconds, vr::skycar_seat::ReadFrame read, bool poseEnabled)
         double const right = side == 0 ? -12.0 : 12.0;
         auto const ankle = firewalker ? vr::firewalker_seat::ankles[side] : engine::UnrealVector{74, right, -87};
         seat.knee[side] = fromEye(firewalker ? vr::firewalker_seat::knees[side] : engine::UnrealVector{55, right, -58});
-        seat.heel[side] = fromEye({ankle.x, ankle.y, ankle.z - cockpit_probe::kAnkleAboveHeelM * engine::kUnitsPerMeter});
+        seat.heel[side] = fromEye({ankle.x, ankle.y, ankle.z - vehicle_seat::kAnkleAboveHeelM * engine::kUnitsPerMeter});
         seat.fixedAnkle[side] = fromEye(ankle);
         auto const grip = V(frame.grip[side]);
         seat.grip[side] = {grip.x + ahead.x, grip.y + ahead.y, grip.z + ahead.z};
@@ -381,7 +381,7 @@ void Tick(float deltaSeconds, vr::skycar_seat::ReadFrame read, bool poseEnabled)
     gCurrent = seat;
 }
 
-std::optional<cockpit_probe::Seat> Current() { return gCurrent; }
+std::optional<vehicle_seat::Seat> Current() { return gCurrent; }
 
 void NotePose(ue3::Object* mesh, ik::Vec3 hips, std::optional<ik::Vec3> head) {
     if (mesh != gSeat.mesh.Live()) return;

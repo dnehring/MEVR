@@ -3,6 +3,7 @@
 
 #include "core/ik/Rigid.hpp"
 #include "core/ik/TwoHand.hpp"
+#include "core/vr/PadPolicy.hpp"
 #include "game/GamepadMapping.hpp"
 
 #include <openxr/openxr.h>
@@ -82,6 +83,9 @@ std::uint32_t HoldSerial();
 // of the held weapon's bIsZoomed (the game's aimed fire, research/18) with whether our grip is
 // forcing LT then.
 void Tick(double deltaSeconds, bool requested);
+// Re-evaluates all modules' pad adjustments (including late-ticking voice, squad_place, squad_power_wheel,
+// cockpit_runtime, and input_arbiter) into the seqlock PadPolicy so nothing published is 1 tick stale.
+void RefreshPadOptions();
 // The pad mapping's answer (any thread): the support grip is held.
 void SetHeld(bool held);
 bool Held();
@@ -89,6 +93,8 @@ bool Held();
 double Blend();
 // For the pad mapping (any thread): the left trigger setting and the support grip's input.
 gamepad::Options PadOptions();
+// Consistent seqlock snapshot for HostServices v58 setPadPolicy (any thread).
+vr::pad_policy::Policy PadPolicy();
 
 // The frame the shoulder is measured in (ik::ShoulderFrameOf; the owner, 2026-12-02): the torso's facing while arm IK
 // turns the torso (arm_ik::TorsoYaw), else the head's; `head` in tracking space. Every "at the shoulder" test uses it

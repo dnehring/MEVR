@@ -49,7 +49,7 @@ note records a Hammerhead run with this mod.
 | VEH-02 | missing | - | Shots follow the game's aim. | Mako.cpp:276, 632 |
 | VEH-03 | missing | - | The Hammerhead is a hover vehicle aimed by `DriverViewYaw/Pitch`, not `SetDesiredTurretAimPoint`: this one needs an adapter, not a rename. | [engine_probe.cpp](../../../../src/halcyon/le2/engine_probe.cpp):1656-1665 |
 | VEH-04 | missing | - | No cockpit, so no turret over the cabin. | Mako.cpp:663-733 |
-| VEH-05 | missing | - | Whether the hand reticle shows in ME2's mode 4 was not established. | [SequelOverlays.cpp](../../../../src/plugin/SequelOverlays.cpp):256 |
+| VEH-05 | missing | - | Whether the hand reticle shows in ME2's mode 4 was not established. | [SequelOverlays.cpp](../../../../src/plugin/OverlayComposer.cpp):256 |
 | VEH-06 | partial | On foot the game's crosshair is hidden through ME2's `SFXSFHandler_Reticle` adapter. | In the vehicle: not established. No cockpit aim mesh. | [ScreenReticle.cpp](../../../../src/game/ScreenReticle.cpp):235-243, 260-266 |
 | VEH-07 | missing | `game/Comfort` asks `mako::CurrentMotion()`, which is ME1's. | No vignette for the Hammerhead's motion (read from the guard; not run). | [Comfort.cpp](../../../../src/game/Comfort.cpp):385 |
 | VEH-08 | missing | - | No lever, no stick, no quads. | [MakoControls.cpp](../../../../src/game/MakoControls.cpp):58, 151 |

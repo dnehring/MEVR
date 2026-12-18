@@ -154,7 +154,7 @@ walk feels like the third-person game" would be ME1's of 2026-11-12 again ([rese
   [VrCover.cpp](../../../../src/game/VrCover.cpp), [FocusPause.cpp](../../../../src/game/FocusPause.cpp),
   [BodyFollow.cpp](../../../../src/game/BodyFollow.cpp), [Traversal.cpp](../../../../src/game/Traversal.cpp),
   [Mako.cpp](../../../../src/game/Mako.cpp), [PadMerge.cpp](../../../../src/plugin/PadMerge.cpp),
-  [SequelOverlays.cpp](../../../../src/plugin/SequelOverlays.cpp), [RendererLe2.cpp](../../../../src/plugin/RendererLe2.cpp),
+  [SequelOverlays.cpp](../../../../src/plugin/OverlayComposer.cpp), [RendererLe2.cpp](../../../../src/plugin/RendererSequel.cpp),
   [GameAdapter.hpp](../../../../src/engine/GameAdapter.hpp), [me2_menu.cpp](../../../../src/halcyon/le2/me2_menu.cpp),
   [main.rml](../../../../assets/menu/main.rml), [CMakeLists.txt](../../../../CMakeLists.txt).
 - Research: [23 cover](../../../../research/23-cover.md), [31 comfort](../../../../research/31-comfort.md),

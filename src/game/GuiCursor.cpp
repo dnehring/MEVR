@@ -7,7 +7,7 @@
 #include "game/GameMenuRequest.hpp"
 #include "game/Player.hpp"
 #if defined(MEVR_GAME_LE3)
-#include "game/Le3Gui.hpp"
+#include "game/GuiBackend.hpp"
 #endif
 #include "game/WorldUi.hpp"
 #include "ue3/Handles.hpp"
@@ -77,7 +77,7 @@ bool SendMovieMouse(ue3::Object* movie, std::uint8_t nativeEvent, std::string& w
         why = "the call failed";
         return false;
     }
-    why = std::format("{}.SendMouseEvent({})", le3_gui::Tag(movie), nativeEvent);
+    why = std::format("{}.SendMouseEvent({})", gui_backend::Tag(movie), nativeEvent);
     return true;
 }
 
@@ -115,7 +115,7 @@ std::uint8_t NativeEvent(std::uint8_t event) {
 
 ue3::Object* FocusPanel() {
 #if defined(MEVR_GAME_LE3)
-    return le3_gui::FocusMovie();
+    return gui_backend::FocusSurfaceObject();
 #else
     ue3::Object* const pc = player::Controller();
     ue3::Object* const manager = pc != nullptr ? gScaleFormManager.Read<ue3::Object*>(pc).value_or(nullptr) : nullptr;
@@ -162,10 +162,10 @@ std::string Command(std::string const& args) {
     if (option == "hud") {
         std::string detail;
         words >> detail;
-        return le3_gui::HudReport(detail == "parents");
+        return gui_backend::HudReport(detail == "parents");
     }
     if (option == "locker") {
-        return le3_gui::ShowLocker();  // tests: the armour locker's screen (T39)
+        return gui_backend::ShowLocker();  // tests: the armour locker's screen (T39)
     }
     if (option == "route") {
         std::string route;
@@ -185,7 +185,7 @@ std::string Command(std::string const& args) {
             return "usage: mevr guimouse send <BioGuiEvents number> (ME3's own: 6 move, 31 left down, 52 left up, 8/9 wheel)";
         }
         std::string why;
-        bool const ok = SendMovieMouse(le3_gui::FocusMovie(), static_cast<std::uint8_t>(event), why);
+        bool const ok = SendMovieMouse(gui_backend::FocusSurfaceObject(), static_cast<std::uint8_t>(event), why);
         return std::format("guimouse: {} {}", ok ? "sent" : "not sent", why);
     }
 #else
@@ -205,7 +205,7 @@ std::string Command(std::string const& args) {
     auto const boolText = [](std::optional<bool> b) { return b ? (*b ? "1" : "0") : "?"; };
     out += std::format("; focused ME3 movie '{}', m_bMouseVisibleWhenFocused {}, bUsingGamepad {}, vtable {}; the pointer's mouse "
                        "through {} ({} sent)",
-        le3_gui::Tag(panel), boolText(gMouseVisibleWhenFocused.ReadBool(panel)), boolText(gUsingGamepad.ReadBool(panel)),
+        gui_backend::Tag(panel), boolText(gMouseVisibleWhenFocused.ReadBool(panel)), boolText(gUsingGamepad.ReadBool(panel)),
         VtableSlots(panel), gMovieMouse ? "SendMouseEvent" : "GuiKey", gMovieMouseSent);
 #endif
     // The Windows cursor as the game sees it (GetCursorPos, answered by the host's pointer while it steers), in the foreground
@@ -256,19 +256,22 @@ void Tick(std::uint32_t (*take)(std::uint8_t* events, std::uint32_t capacity), b
         gOwnerDrain = true;
         // Do not call the host's take here: it advertises a live native consumer. Only releases
         // of already-delivered presses may reach the native screen while another UI owns input.
+        // On LE3, send mouse releases directly to gInputMovie.Live() even if focus shifted transiently
+        // (GuiInputReady() requires FocusMovie() != nullptr and Gui/Minigame mode), so a held Scaleform
+        // button never sticks when another UI opens.
         auto const releases = gScheduler.ReleaseSent();
-        if (game_menu_request::GuiInputReady()) {
-            std::string why;
-            for (auto event : releases) {
-                std::uint8_t const nativeEvent = NativeEvent(event);
+        bool const guiReady = game_menu_request::GuiInputReady();
+        std::string why;
+        for (auto event : releases) {
+            std::uint8_t const nativeEvent = NativeEvent(event);
 #if defined(MEVR_GAME_LE3)
-                ue3::Object* const heldMovie = gInputMovie.Live();
-                if (!(gMovieMouse && IsMouseEvent(event) && heldMovie != nullptr && SendMovieMouse(heldMovie, nativeEvent, why))) {
-                    (void)game_menu_request::GuiKey(nativeEvent, why);
-                }
-#else
-                (void)game_menu_request::GuiKey(nativeEvent, why);
+            ue3::Object* const heldMovie = gInputMovie.Live();
+            if (gMovieMouse && IsMouseEvent(event) && heldMovie != nullptr && SendMovieMouse(heldMovie, nativeEvent, why)) {
+                continue;
+            }
 #endif
+            if (guiReady) {
+                (void)game_menu_request::GuiKey(nativeEvent, why);
             }
         }
         return;
@@ -287,12 +290,21 @@ void Tick(std::uint32_t (*take)(std::uint8_t* events, std::uint32_t capacity), b
 #if defined(MEVR_GAME_LE3)
     // Polling TakeGuiEvents claims native input ownership in the host. Keep Win32 fallback
     // until the real consumer exists, and never replay a previous screen's queued click.
-    auto* const movie = le3_gui::FocusMovie();
-    bool const changedMovie = movie != gInputMovie.Live();
+    auto* const prevMovie = gInputMovie.Live();
+    auto* const movie = gui_backend::FocusSurfaceObject();
+    bool const changedMovie = movie != prevMovie;
     bool const ready = movie && game_menu_request::GuiInputReady();
     if (!ready || changedMovie) {
         gScheduler.Clear();
-        (void)gScheduler.ReleaseSent(); // an old movie's held state must not belong to its replacement
+        auto const releases = gScheduler.ReleaseSent();  // flush held buttons to the outgoing movie before switching
+        if (prevMovie != nullptr) {
+            std::string why;
+            for (auto event : releases) {
+                if (gMovieMouse && IsMouseEvent(event)) {
+                    (void)SendMovieMouse(prevMovie, NativeEvent(event), why);
+                }
+            }
+        }
     }
     gInputMovie = movie != nullptr ? ue3::Kept(movie) : ue3::Kept{};
     if (take != nullptr && ready) {

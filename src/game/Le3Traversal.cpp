@@ -6,6 +6,7 @@
 #include "engine/GameAdapter.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "engine/CallFunction.hpp"
+#include "engine/Engine.hpp"
 #include "engine/ProcessEvent.hpp"
 #include "game/Player.hpp"
 #include "game/ViewAnchor.hpp"
@@ -1441,83 +1442,70 @@ bool OnAutoUseFromStorm(ue3::Object* context, ue3::Function*, ue3::Function*, st
     log::Info("traversal climb: the game's sprint-in onto the ladder refused in VR on foot ({} so far)", gSprintInsRefused);
     return true;
 }
-} // namespace
-#endif
+bool gWalkInHooked = false;
+bool gSprintInHooked = false;
+void const* gOptionalWorld = nullptr;
 
-bool TryStartup() {
-#if defined(MEVR_GAME_LE3)
-    if (gStarted) return true;
-    if (!ue3::runtime::Up()) return false;
-    for (auto* cls : {&gModeClass, &gInputClass, &gWeaponClass, &gLadderClass, &gSpecClass, &gActionClass})
-        if (!cls->Get()) return false;
+void ResetCoreHandles() {
+    for (auto* cls : {&gModeClass, &gInputClass, &gWeaponClass, &gLadderClass, &gSpecClass, &gActionClass}) cls->Reset();
     for (auto* field : {&gWorld, &gCurrent, &gActionPawn, &gCoverType, &gCoverAction, &gStorming, &gCombatPawn, &gWeapon, &gPhysics,
         &gCollision, &gInput, &gJoyUp, &gJoyRight, &gSpecStart, &gSpecEnd, &gEndActor, &gLadderDest,
-        &gSelection, &gSelectionTarget, &gSelectionCombat})
-        if (!field->Get()) return false;
+        &gSelection, &gSelectionTarget, &gSelectionCombat}) field->Reset();
     for (auto* fn : {&gGetAction, &gGetMode, &gIgnored, &gDead, &gReload, &gZoom, &gWeaponState, &gFindLadder, &gCanLadder,
-        &gUseLadder, &gVault, &gClimb, &gFindCover, &gCanClimb, &gRoll, &gForwardRoll, &gStart, &gEnd, &gActionInterrupt, &gCameraUpdate})
-        if (!fn->Get()) return false;
-    auto const* current = gCurrent.Get();
-    if (current->kind != ue3::Kind::Int || current->elementSize != 4 || current->arrayDim != 1) return false;
-    for (auto* f : {&gWorld, &gActionPawn, &gWeapon, &gInput, &gSpecStart, &gEndActor, &gLadderDest, &gSelection, &gSelectionTarget})
-        if (!FieldShape(*f, ue3::Kind::Object, 8)) return false;
-    for (auto* f : {&gCoverType, &gCoverAction, &gPhysics}) if (!FieldShape(*f, ue3::Kind::Byte, 1)) return false;
-    for (auto* f : {&gStorming, &gCombatPawn, &gCollision, &gSelectionCombat}) if (!FieldShape(*f, ue3::Kind::Bool, 4)) return false;
-    for (auto* f : {&gJoyUp, &gJoyRight}) if (!FieldShape(*f, ue3::Kind::Float, 4)) return false;
-    if (!FieldShape(gSpecEnd, ue3::Kind::Struct, 24)) return false;
+        &gUseLadder, &gVault, &gClimb, &gFindCover, &gCanClimb, &gRoll, &gForwardRoll, &gStart, &gEnd, &gActionInterrupt, &gCameraUpdate}) fn->Reset();
+}
+
+void ProbeOptionalCapabilities(bool logAlways) {
     using K = ue3::Kind;
-    for (auto* f : {&gIgnored, &gDead, &gReload, &gZoom, &gRoll, &gForwardRoll})
-        if (!Signature(*f, 4, {{"ReturnValue", K::Bool, 0, 4}})) return false;
-    for (auto* f : {&gVault, &gClimb, &gEnd, &gActionInterrupt}) if (!Signature(*f, 0, {})) return false;
-    if (!Signature(gGetAction, 12, {{"pAction", K::Object, 0, 8}, {"ReturnValue", K::Bool, 8, 4}}) ||
-        !Signature(gGetMode, 8, {{"ReturnValue", K::Object, 0, 8}}) ||
-        !Signature(gWeaponState, 8, {{"ReturnValue", K::Name, 0, 8}}) ||
-        !Signature(gFindLadder, 16, {{"out_LadderSpec", K::Object, 0, 8}, {"MinDistance", K::Float, 8, 4}, {"ReturnValue", K::Bool, 12, 4}}))
-        return false;
-    for (auto* f : {&gCanLadder, &gUseLadder})
-        if (!Signature(*f, 12, {{"LadderNode", K::Object, 0, 8}, {"ReturnValue", K::Bool, 8, 4}})) return false;
-    if (!Signature(gFindCover, 64, {{"FoundCover", K::Struct, 0, 56}, {"bWideCheck", K::Bool, 56, 4}, {"ReturnValue", K::Bool, 60, 4}}) ||
-        !Signature(gCanClimb, 60, {{"CoverInfo", K::Struct, 0, 56}, {"ReturnValue", K::Bool, 56, 4}})) return false;
-    engine::call_function::AddAnswerHandler(gRoll.Get(), &OnRollAsked);  // both without parameters (Signature above)
-    engine::call_function::AddAnswerHandler(gForwardRoll.Get(), &OnRollAsked);
-    // The climb driver's optional pieces: each missing one stands its part down (logged).
-    {
-        bool const ladders = gLadders.Get() != nullptr && gLadders.Get()->kind == ue3::Kind::Array;
-        bool const stage = gProceduralClass.Get() != nullptr && FieldShape(gMoveStage, ue3::Kind::Byte, 1);
-        bool const pace = FieldShape(gTimeDilation, ue3::Kind::Float, 4);
-        bool const walkIn = gTickJumpDown.Get() != nullptr && Signature(gTickJumpDown, 0, {});
-        bool const sprintIn = gAutoUseFromStorm.Get() != nullptr && Signature(gAutoUseFromStorm, 4, {{"ReturnValue", K::Bool, 0, 4}});
-        if (walkIn) engine::call_function::AddSkipHandler(gTickJumpDown.Get(), &OnTickJumpDown);
-        if (sprintIn) engine::call_function::AddAnswerHandler(gAutoUseFromStorm.Get(), &OnAutoUseFromStorm);
-        (void)gLadderDisabled.Get();
+    if (!gWalkInHooked) gTickJumpDown.Reset();
+    if (!gSprintInHooked) gAutoUseFromStorm.Reset();
+    if (!gCoverReady) {
+        gCoverLinkClass.Reset(); gSlotCanMantle.Reset(); gSlotCanClimbUp.Reset(); gSlotEnabled.Reset();
+        gSlotMantleTarget.Reset(); gTargetActor.Reset(); gTargetSlotIdx.Reset(); gLinkSlots.Reset();
+        gCoverList.Reset(); gNextCoverLink.Reset(); gFoundLink.Reset(); gFoundLt.Reset(); gFoundRt.Reset(); gFoundPct.Reset();
+        gRemappedUp.Reset(); gRemappedRight.Reset(); gActorRotation.Reset(); gCanMantleOutside.Reset();
+        gSlotLocation.Reset(); gSlotRotation.Reset(); gCanMantle.Reset(); gCanDoAction.Reset(); gSetRotation.Reset();
+        gPawnAnchor.Reset(); gSetAnchor.Reset();
+    }
+    if (!gStepReady) {
+        gPlayerInputFn.Reset(); gMoveStick.Reset(); gMoveStickMag.Reset(); gAForward.Reset(); gAStrafe.Reset();
+    }
+    bool const prevWalkIn = gWalkInHooked, prevSprintIn = gSprintInHooked, prevCover = gCoverReady, prevStep = gStepReady;
+    bool const ladders = gLadders.Get() != nullptr && gLadders.Get()->kind == ue3::Kind::Array;
+    bool const stage = gProceduralClass.Get() != nullptr && FieldShape(gMoveStage, ue3::Kind::Byte, 1);
+    bool const pace = FieldShape(gTimeDilation, ue3::Kind::Float, 4);
+    bool const walkIn = gTickJumpDown.Get() != nullptr && Signature(gTickJumpDown, 0, {});
+    bool const sprintIn = gAutoUseFromStorm.Get() != nullptr && Signature(gAutoUseFromStorm, 4, {{"ReturnValue", K::Bool, 0, 4}});
+    if (walkIn) { engine::call_function::AddSkipHandler(gTickJumpDown.Get(), &OnTickJumpDown); gWalkInHooked = true; }
+    if (sprintIn) { engine::call_function::AddAnswerHandler(gAutoUseFromStorm.Get(), &OnAutoUseFromStorm); gSprintInHooked = true; }
+    (void)gLadderDisabled.Get();
+    if (logAlways || gWalkInHooked != prevWalkIn || gSprintInHooked != prevSprintIn) {
         log::Info("traversal climb: LE3 adapter: ladders {}, move stage {}, pace {}, walk-in rule {}, sprint-in rule {}",
             ladders ? "from BioWorldInfo.Ladders" : "by FindLadderNode (BioWorldInfo.Ladders missing)", stage ? "read" : "unknown",
             pace ? "on" : "off (no CustomTimeDilation)", walkIn ? "on" : "off", sprintIn ? "on" : "off");
     }
-    // The double A at cover (lane BETA7, research/81 section 9.5): every name with its shape, else the double A keeps the old staged
-    // request (a ladder, else MantleCover). The step also needs the stick's fields.
-    {
-        bool cover = gCoverLinkClass.Get() && gSlotCanMantle.Get() && gSlotCanClimbUp.Get() && gSlotEnabled.Get() &&
-            gSlotMantleTarget.Get() && gTargetActor.Get() && gTargetSlotIdx.Get() && gLinkSlots.Inner() != nullptr &&
-            FieldShape(gCoverList, K::Object, 8) && FieldShape(gNextCoverLink, K::Object, 8) && FieldShape(gFoundLink, K::Object, 8) &&
-            FieldShape(gFoundLt, K::Int, 4) && FieldShape(gFoundRt, K::Int, 4) && FieldShape(gFoundPct, K::Float, 4) &&
-            FieldShape(gTargetActor, K::Object, 8) && FieldShape(gTargetSlotIdx, K::Int, 4) &&
-            FieldShape(gRemappedUp, K::Float, 4) && FieldShape(gRemappedRight, K::Float, 4) && FieldShape(gActorRotation, K::Struct, 12);
-        auto const* flag = gCanMantleOutside.Get();
-        cover = cover && flag != nullptr && flag->kind == K::Bool && flag->boolMask != 0;
-        for (auto* f : {&gSlotLocation, &gSlotRotation})
-            cover = cover && Signature(*f, 20, {{"SlotIdx", K::Int, 0, 4}, {"bForceUseOffset", K::Bool, 4, 4}, {"ReturnValue", K::Struct, 8, 12}});
-        cover = cover && Signature(gCanMantle, 60, {{"CoverInfo", K::Struct, 0, 56}, {"ReturnValue", K::Bool, 56, 4}}) &&
-            Signature(gCanDoAction, 24, {{"CAction", K::Int, 0, 4}, {"Sync", K::Object, 4, 8}, {"bForced", K::Bool, 12, 4},
-                {"PowerCustomAction", K::Int, 16, 4}, {"ReturnValue", K::Bool, 20, 4}}) &&
-            Signature(gSetRotation, 16, {{"NewRotation", K::Struct, 0, 12}, {"ReturnValue", K::Bool, 12, 4}});
-        gCoverReady = cover;
-        gStepReady = cover && gPlayerInputFn.Get() != nullptr && FieldShape(gMoveStick, K::Struct, 12) && FieldShape(gMoveStickMag, K::Float, 4) &&
-            FieldShape(gAForward, K::Float, 4) && FieldShape(gAStrafe, K::Float, 4);
-        if (gStepReady) {
-            engine::call_function::AddPostHandler(gPlayerInputFn.Get(), &OnPlayerInputCf);
-            engine::process_event::AddPostHandler(gPlayerInputFn.Get(), &OnPlayerInputPe);
-        }
+    bool cover = gCoverLinkClass.Get() && gSlotCanMantle.Get() && gSlotCanClimbUp.Get() && gSlotEnabled.Get() &&
+        gSlotMantleTarget.Get() && gTargetActor.Get() && gTargetSlotIdx.Get() && gLinkSlots.Inner() != nullptr &&
+        FieldShape(gCoverList, K::Object, 8) && FieldShape(gNextCoverLink, K::Object, 8) && FieldShape(gFoundLink, K::Object, 8) &&
+        FieldShape(gFoundLt, K::Int, 4) && FieldShape(gFoundRt, K::Int, 4) && FieldShape(gFoundPct, K::Float, 4) &&
+        FieldShape(gTargetActor, K::Object, 8) && FieldShape(gTargetSlotIdx, K::Int, 4) &&
+        FieldShape(gRemappedUp, K::Float, 4) && FieldShape(gRemappedRight, K::Float, 4) && FieldShape(gActorRotation, K::Struct, 12);
+    auto const* flag = gCanMantleOutside.Get();
+    cover = cover && flag != nullptr && flag->kind == K::Bool && flag->boolMask != 0;
+    for (auto* f : {&gSlotLocation, &gSlotRotation})
+        cover = cover && Signature(*f, 20, {{"SlotIdx", K::Int, 0, 4}, {"bForceUseOffset", K::Bool, 4, 4}, {"ReturnValue", K::Struct, 8, 12}});
+    cover = cover && Signature(gCanMantle, 60, {{"CoverInfo", K::Struct, 0, 56}, {"ReturnValue", K::Bool, 56, 4}}) &&
+        Signature(gCanDoAction, 24, {{"CAction", K::Int, 0, 4}, {"Sync", K::Object, 4, 8}, {"bForced", K::Bool, 12, 4},
+            {"PowerCustomAction", K::Int, 16, 4}, {"ReturnValue", K::Bool, 20, 4}}) &&
+        Signature(gSetRotation, 16, {{"NewRotation", K::Struct, 0, 12}, {"ReturnValue", K::Bool, 12, 4}});
+    gCoverReady = cover;
+    gStepReady = cover && gPlayerInputFn.Get() != nullptr && FieldShape(gMoveStick, K::Struct, 12) && FieldShape(gMoveStickMag, K::Float, 4) &&
+        FieldShape(gAForward, K::Float, 4) && FieldShape(gAStrafe, K::Float, 4);
+    if (gStepReady) {
+        engine::call_function::AddPostHandler(gPlayerInputFn.Get(), &OnPlayerInputCf);
+        engine::process_event::AddPostHandler(gPlayerInputFn.Get(), &OnPlayerInputPe);
+    }
+    if (logAlways || gCoverReady != prevCover || gStepReady != prevStep) {
         bool const anchors = FieldShape(gPawnAnchor, K::Object, 8) && Signature(gSetAnchor, 8, {{"NewAnchor", K::Object, 0, 8}});
         log::Info("traversal LE3: the double A at cover {} (FindCover's slot or the cover list's, CanPerformClimb then the mantle action's "
                   "CanPerformMantleSlow, ClimbCover 33 / MantleCover 31), the step to the slot {}, the pawn's anchor {}; the double A "
@@ -1526,6 +1514,48 @@ bool TryStartup() {
             gStepReady ? "ready" : "unavailable", anchors ? "kept by the asks and cleared for the climb" : "NOT handled (Pawn.Anchor or "
             "SetAnchor missing: a climb after a vault or an ask may not start)", kDoubleTapByDefault ? "on" : "off");
     }
+}
+} // namespace
+#endif
+
+bool TryStartup() {
+#if defined(MEVR_GAME_LE3)
+    if (gStarted) return true;
+    if (!ue3::runtime::Up()) return false;
+    auto const fail = [] { ResetCoreHandles(); return false; };
+    for (auto* cls : {&gModeClass, &gInputClass, &gWeaponClass, &gLadderClass, &gSpecClass, &gActionClass})
+        if (!cls->Get()) return fail();
+    for (auto* field : {&gWorld, &gCurrent, &gActionPawn, &gCoverType, &gCoverAction, &gStorming, &gCombatPawn, &gWeapon, &gPhysics,
+        &gCollision, &gInput, &gJoyUp, &gJoyRight, &gSpecStart, &gSpecEnd, &gEndActor, &gLadderDest,
+        &gSelection, &gSelectionTarget, &gSelectionCombat})
+        if (!field->Get()) return fail();
+    for (auto* fn : {&gGetAction, &gGetMode, &gIgnored, &gDead, &gReload, &gZoom, &gWeaponState, &gFindLadder, &gCanLadder,
+        &gUseLadder, &gVault, &gClimb, &gFindCover, &gCanClimb, &gRoll, &gForwardRoll, &gStart, &gEnd, &gActionInterrupt, &gCameraUpdate})
+        if (!fn->Get()) return fail();
+    auto const* current = gCurrent.Get();
+    if (current->kind != ue3::Kind::Int || current->elementSize != 4 || current->arrayDim != 1) return fail();
+    for (auto* f : {&gWorld, &gActionPawn, &gWeapon, &gInput, &gSpecStart, &gEndActor, &gLadderDest, &gSelection, &gSelectionTarget})
+        if (!FieldShape(*f, ue3::Kind::Object, 8)) return fail();
+    for (auto* f : {&gCoverType, &gCoverAction, &gPhysics}) if (!FieldShape(*f, ue3::Kind::Byte, 1)) return fail();
+    for (auto* f : {&gStorming, &gCombatPawn, &gCollision, &gSelectionCombat}) if (!FieldShape(*f, ue3::Kind::Bool, 4)) return fail();
+    for (auto* f : {&gJoyUp, &gJoyRight}) if (!FieldShape(*f, ue3::Kind::Float, 4)) return fail();
+    if (!FieldShape(gSpecEnd, ue3::Kind::Struct, 24)) return fail();
+    using K = ue3::Kind;
+    for (auto* f : {&gIgnored, &gDead, &gReload, &gZoom, &gRoll, &gForwardRoll})
+        if (!Signature(*f, 4, {{"ReturnValue", K::Bool, 0, 4}})) return fail();
+    for (auto* f : {&gVault, &gClimb, &gEnd, &gActionInterrupt}) if (!Signature(*f, 0, {})) return fail();
+    if (!Signature(gGetAction, 12, {{"pAction", K::Object, 0, 8}, {"ReturnValue", K::Bool, 8, 4}}) ||
+        !Signature(gGetMode, 8, {{"ReturnValue", K::Object, 0, 8}}) ||
+        !Signature(gWeaponState, 8, {{"ReturnValue", K::Name, 0, 8}}) ||
+        !Signature(gFindLadder, 16, {{"out_LadderSpec", K::Object, 0, 8}, {"MinDistance", K::Float, 8, 4}, {"ReturnValue", K::Bool, 12, 4}}))
+        return fail();
+    for (auto* f : {&gCanLadder, &gUseLadder})
+        if (!Signature(*f, 12, {{"LadderNode", K::Object, 0, 8}, {"ReturnValue", K::Bool, 8, 4}})) return fail();
+    if (!Signature(gFindCover, 64, {{"FoundCover", K::Struct, 0, 56}, {"bWideCheck", K::Bool, 56, 4}, {"ReturnValue", K::Bool, 60, 4}}) ||
+        !Signature(gCanClimb, 60, {{"CoverInfo", K::Struct, 0, 56}, {"ReturnValue", K::Bool, 56, 4}})) return fail();
+    engine::call_function::AddAnswerHandler(gRoll.Get(), &OnRollAsked);  // both without parameters (Signature above)
+    engine::call_function::AddAnswerHandler(gForwardRoll.Get(), &OnRollAsked);
+    ProbeOptionalCapabilities(true);
     engine::call_function::AddPostHandler(gStart.Get(), &OnStart);
     engine::process_event::AddPostHandler(gStart.Get(), &OnStartPe);
     engine::call_function::AddPostHandler(gEnd.Get(), &OnEnd);
@@ -1534,6 +1564,7 @@ bool TryStartup() {
     engine::process_event::AddPostHandler(gActionInterrupt.Get(), &OnInterruptPe);
     engine::process_event::AddPostHandler(gCameraUpdate.Get(), &OnCamera);
     gStarted = true;
+    gOptionalWorld = engine::World();
     gNote = "observer ready; requests off; native/VR acceptance pending";
 #endif
     return gStarted;
@@ -1544,6 +1575,10 @@ void Tick(Link const& link, tv::Settings const& settings) {
 #if defined(MEVR_GAME_LE3)
     if (!gStarted || !ue3::runtime::Up()) return;
     Refresh(link);
+    if (gContext.world != gOptionalWorld && (!gWalkInHooked || !gSprintInHooked || !gCoverReady || !gStepReady)) {
+        gOptionalWorld = gContext.world;
+        ProbeOptionalCapabilities(false);
+    }
     RefreshPresentation();
     Observe();
     if (!gLife.Busy() && gLife.action != 0 && !gRecovered && gCurrent.Read<std::int32_t>(gContext.pawn) == 0 &&
@@ -1609,20 +1644,12 @@ void Tick(Link const& link, tv::Settings const& settings) {
     tv::Cue cue;
     float const mask = tv::MaskAmount(gSettings.mask, gSettings, gLife.phase == tv::ActionPhase::Started,
         Now() - gLife.startedAt, Now() - gLife.endedAt);
-    // The vignette is the comfort module's too (game/Comfort sets it earlier in the tick): the traversal writes it only while
-    // its own mask runs, and a 0 once when that ends. Writing 0 every tick put the comfort vignette out on every frame but the
-    // odd one: ME3 drew no comfort vignette at all until 2026-11-25 (research/le3-mounted-guns.md section 9; ME2's the same rule).
-    static bool maskOwned = false;
-    if (gSettings.enabled && gLife.action != 0 && link.headTrackedView && !link.menuOpen && !link.authoredSeated) {
+    bool const maskActive = gSettings.enabled && gLife.action != 0 && link.headTrackedView && !link.menuOpen && !link.authoredSeated;
+    if (maskActive) {
         cue.blink = gSettings.mask == tv::Mask::Blink ? mask : 0;
-        if (gSettings.mask == tv::Mask::Vignette && link.setVignette) {
-            link.setVignette(mask);
-            maskOwned = true;
-        }
-    } else if (maskOwned) {
-        if (link.setVignette) link.setVignette(0);
-        maskOwned = false;
     }
+    shared::PublishVignette(link, maskActive && gSettings.mask == tv::Mask::Vignette,
+        maskActive && gSettings.mask == tv::Mask::Vignette ? mask : 0.0f);
     // A ladder cue promises a discovered approach, not an admitted action. Native use rechecks collision at commit.
     // Only where a double A would act (the cue on by default since 2026-11-19: never a promise the opt-in double tap can't keep):
     // with a climb setting other than use the grip climbs the ladder and the climb driver shows its own cue.
@@ -1653,8 +1680,7 @@ void Tick(Link const& link, tv::Settings const& settings) {
     }
     // Ladders: the one climb driver (game/TraversalClimb): the grip, the game's start, the dip; its cue over the opt-in's.
     traversal::climb::Tick(ClimbAdapter(), link, climbSettings, gSettings, cue);
-    tv::Publish(cue);
-    if (link.setCue) link.setCue(&cue);
+    shared::PublishCue(link, cue, true);
 #endif
 }
 bool Moving() { return gLife.Busy() || (gLife.action != 0 && !gRecovered); }
@@ -1713,12 +1739,21 @@ std::string Command(std::string const& args, Link const& link) {
     if (!gStarted || !ue3::runtime::Up()) return "traversal LE3: adapter not ready";
     gLink = link;
     if (verb == "climb") {
+        if (value.empty()) return Request("climb", link);  // bare `climb` -> cover climb (matches usage; no ladder shadowing)
         std::string rest;
         std::getline(words, rest);
         return traversal::climb::Command(value + rest, ClimbAdapter(), link);
     }
     if (verb == "coverclimb") return Request("climb", link);
-    if (verb == "ladder" || verb == "vault" || verb == "evade") return Request(verb, link);
+    if (verb == "ladder") {
+        if (!value.empty()) {
+            std::string rest;
+            std::getline(words, rest);
+            return traversal::climb::Command(value + rest, ClimbAdapter(), link);
+        }
+        return Request("ladder", link);
+    }
+    if (verb == "vault" || verb == "evade") return Request(verb, link);
     // The double A at cover without controllers (lane BETA7): what it finds (near), what it would do (go), the cover list (slots).
     if (verb == "near" || verb == "go" || verb == "slots") {
         Refresh(link);
@@ -1769,14 +1804,14 @@ void Shutdown() {
     gViewContext = {};
     ResetCover();
     gCoverReady = gStepReady = false;
+    gWalkInHooked = gSprintInHooked = false;
+    gOptionalWorld = nullptr;
     gCoverCounts = {};
     gLastCover = "null";
 #endif
     gViewGeneration = gViewWrites = 0;
     gStarted = gRequests = false;
-    if (gLink.setVignette) gLink.setVignette(0);
-    tv::Cue cue;
-    if (gLink.setCue) gLink.setCue(&cue);
+    shared::ResetPresentation(gLink);
     tv::Reset();
     gLife = {}; gRecord = {}; gPresses.Reset(); gLink = {}; gEvadeDown = true; gRecovered = false; gTarget.clear(); gRequested.clear();
     gActionName.clear(); gActionId = 0; gRecoveredAt = 0;

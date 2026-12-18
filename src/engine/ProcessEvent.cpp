@@ -56,6 +56,10 @@ void ProcessEventHook(ue3::Object* context, ue3::Function* function, void* parms
 void AddPostHandler(ue3::Function* function, Handler handler) {
     // Room reserved up front: a handler added on the game thread after Install (game/PowerVfx's for a content class loaded
     // later) never moves the table under a ProcessEvent another thread is dispatching.
+    if (function == nullptr || handler == nullptr) return;
+    for (Entry const& entry : gHandlers) {
+        if (entry.function == function && entry.handler == handler) return;
+    }
     if (gHandlers.capacity() < 512) {
         gHandlers.reserve(512);
     }

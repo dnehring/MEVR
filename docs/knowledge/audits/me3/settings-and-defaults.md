@@ -163,7 +163,7 @@ Nothing else in this category is a second implementation: ME3's settings code is
   [MainMenuSettings.cpp](../../../../src/plugin/MainMenuSettings.cpp), [MenuSettings.cpp](../../../../src/core/vr/MenuSettings.cpp),
   [main.rml](../../../../assets/menu/main.rml), [HandCalibration.cpp](../../../../src/game/HandCalibration.cpp),
   [SystemSettings.cpp](../../../../src/game/SystemSettings.cpp), [GameAdapter.hpp](../../../../src/engine/GameAdapter.hpp),
-  [RenderLeversTable.hpp](../../../../src/plugin/RenderLeversTable.hpp), [RendererLe3.cpp](../../../../src/plugin/RendererLe3.cpp),
+  [RenderLeversTable.hpp](../../../../src/plugin/RenderLeversTable.hpp), [RendererLe3.cpp](../../../../src/plugin/RendererSequel.cpp),
   [Game.cpp](../../../../src/install/Game.cpp), [Game.hpp](../../../../src/install/Game.hpp),
   [GameSettings.cpp](../../../../src/install/GameSettings.cpp), [Installer.cpp](../../../../src/install/Installer.cpp),
   [HdrDisplayPolicy.cpp](../../../../src/plugin/HdrDisplayPolicy.cpp), [CMakeLists.txt](../../../../CMakeLists.txt),

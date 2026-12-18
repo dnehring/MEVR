@@ -99,7 +99,7 @@ inline std::optional<CodeView> ReadCodeView(std::span<std::uint8_t const> image)
     if (!debugAt) {
         return std::nullopt;
     }
-    for (std::uint32_t entry = 0; entry + 28 <= *debugSize; entry += 28) {
+    for (std::size_t entry = 0; entry <= *debugSize && *debugSize - entry >= 28; entry += 28) {
         std::size_t const e = *debugAt + entry;
         auto const type = Get<std::uint32_t>(image, e + 12);
         auto const dataSize = Get<std::uint32_t>(image, e + 16);

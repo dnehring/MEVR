@@ -8,10 +8,10 @@
 #include "engine/XrToUnreal.hpp"
 #include "core/vr/HudPieces.hpp"
 #include "core/vr/WorldViewHold.hpp"
-#include "game/CockpitProbe.hpp"
+#include "game/CockpitRuntime.hpp"
 #include "game/HandCalibration.hpp"
 #if defined(MEVR_GAME_LE3)
-#include "game/Le3Gui.hpp"
+#include "game/GuiBackend.hpp"
 #endif
 #include "game/OmniTool.hpp"
 #include "game/Player.hpp"
@@ -145,12 +145,12 @@ struct Cockpit {
 Cockpit gCockpit;
 
 void NoteCockpit() {
-    if (!cockpit_probe::Riding()) {
+    if (!cockpit_runtime::Riding()) {
         gCockpit = {};
         return;
     }
     vr::hud_pieces::Pieces pieces;
-    cockpit_probe::FillHud(pieces);
+    cockpit_runtime::FillHud(pieces);
     if (auto const frame = view_anchor::Current(); pieces.cockpit && frame) {
         gCockpit = {true, pieces.panelAnchor, frame->head.position};
     }
@@ -321,14 +321,14 @@ bool Resolved() {
 
 std::vector<OpenPanel> OpenPanels(ue3::Object* /*controller*/) {
     std::vector<OpenPanel> open;
-    ue3::Object* const focus = le3_gui::FocusMovie();
+    ue3::Object* const focus = gui_backend::FocusSurfaceObject();
     if (focus == nullptr) {
         return open;
     }
     OpenPanel top;
     top.panel = focus;
     top.handler = focus;
-    top.tag = le3_gui::Tag(focus);
+    top.tag = gui_backend::Tag(focus);
     top.visible = true;
     top.focus = true;
     top.uiWorld = gRequiresUiWorld.ReadBool(focus).value_or(false);
@@ -723,15 +723,15 @@ void Tick(Link const& link) {
         }
     } else if (std::uint64_t const now = GetTickCount64(); now - gTitlesReadMs >= kTitlesEveryMs) {
         gTitlesReadMs = now;
-        ue3::Object* const focus = le3_gui::FocusMovie();
-        std::string const tag = focus != nullptr ? le3_gui::Tag(focus) : std::string{};
+        ue3::Object* const focus = gui_backend::FocusSurfaceObject();
+        std::string const tag = focus != nullptr ? gui_backend::Tag(focus) : std::string{};
         if (tag != gTitlesFocusTag) {  // which movie has the focus outside the play modes (one line per change)
             log::Info("world ui: the focused movie outside play (game mode {}): {}", *mode, tag.empty() ? "none" : tag);
             gTitlesFocusTag = tag;
         }
         // The text crawl after the intro's loading screen ("In 2157, humanity discovered...") is BioSFHandler_IntroText, open
         // but never focused, in the cinematic mode: asked of the game by its tag (2026-12-03, research/109 section 2).
-        bool const crawl = tag != kOpeningTitles && le3_gui::IntroText() != nullptr;
+        bool const crawl = tag != kOpeningTitles && gui_backend::IntroText() != nullptr;
         bool const titles = tag == kOpeningTitles || crawl;
         if (titles != gTitles || (titles && crawl != gTitlesCrawl)) {
             bool const named = titles ? crawl : gTitlesCrawl;  // a "gone" line names what went

@@ -13,6 +13,8 @@
 #include "core/Exe.hpp"
 #include "core/Hook.hpp"
 #include "core/Log.hpp"
+#include "core/WriteJournal.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "core/vr/BorrowedUmbraResult.hpp"
 #include "core/vr/HeldVisibility.hpp"
 #include "core/vr/SceneCaptureScope.hpp"
@@ -1347,6 +1349,7 @@ bool MaskUmbraParamsSEH(std::uint32_t* params, std::uint32_t clearBits, std::uin
         std::uint32_t const before = *params;
         outBefore = before;
         *params = before & ~clearBits;
+        write_journal::Wrote("render_levers.UmbraCameraParams", params, sizeof(*params));
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -1356,6 +1359,7 @@ bool MaskUmbraParamsSEH(std::uint32_t* params, std::uint32_t clearBits, std::uin
 void RestoreUmbraParamsSEH(std::uint32_t* params, std::uint32_t value) noexcept {
     __try {
         *params = value;
+        write_journal::Wrote("render_levers.UmbraCameraParams.restore", params, sizeof(*params));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -1577,6 +1581,7 @@ bool SwapHistoryBytesSEH(void* state, std::uint8_t* saved) noexcept {
         std::memcpy(tmp, inState, kOcclusionHistoryBytes);
         std::memcpy(inState, saved, kOcclusionHistoryBytes);
         std::memcpy(saved, tmp, kOcclusionHistoryBytes);
+        write_journal::Wrote("render_levers.OcclusionHistory", inState, kOcclusionHistoryBytes);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -1629,6 +1634,20 @@ void EndEyeHistory(bool swapped) noexcept {
     }
     (void)SwapHistoryBytesSEH(gEyeOneHistoryState, gEyeOneHistory);
 }
+
+struct EyeHistoryScope {
+    bool swapped = false;
+    explicit EyeHistoryScope(bool s) noexcept : swapped(s) {}
+    void Release() noexcept {
+        if (swapped) {
+            EndEyeHistory(true);
+            swapped = false;
+        }
+    }
+    ~EyeHistoryScope() { Release(); }
+    EyeHistoryScope(EyeHistoryScope const&) = delete;
+    EyeHistoryScope& operator=(EyeHistoryScope const&) = delete;
+};
 
 // ---- sharePass = 3: the second render keeps its resolve, the replay takes its passes (research/37) ---------------
 // Umbra's command streams are 512-byte buffers drained by the resolve, one frame behind the game thread's pushes: two
@@ -2786,7 +2805,7 @@ void SceneRenderHook(void* renderer) {
 #endif
     }
     gRenderThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
-    bool const eyeHistory = BeginEyeHistory(renderer, index);
+    EyeHistoryScope eyeHistory(BeginEyeHistory(renderer, index));
     t_umbraQueryIndex = 0;
     t_umbraWedgeEyeValid = false;
     t_umbraNeverHide = (stereoNow || gRendersLastFrame.load(std::memory_order_relaxed) >= 2) &&
@@ -2968,7 +2987,7 @@ void SceneRenderHook(void* renderer) {
     }
     perf::GpuStage(vr::frame_probe::kStageRender, stageRender, true);
     QueryPerformanceCounter(&end);
-    EndEyeHistory(eyeHistory);
+    eyeHistory.Release();
     if (index == 0 && gFlushFirstEye.load(std::memory_order_relaxed) != 0) {
         // The recorder's context (LE1), else the one the last Present closed with (the sequels: no recorder attached).
         ID3D11DeviceContext* const recorderContext = draw_replay::Context();
@@ -2996,10 +3015,48 @@ void SceneRenderHook(void* renderer) {
 // copy to the family's target either: the capture's picture lands in the backbuffer, stretched (its quad covers the
 // family's size in clip space), the render target keeps its clear colour, and Halcyon's pass-0 snapshot takes it.
 tCaptureScene* gCaptureSceneOrig = nullptr;
+tPassVoid* gCaptureRenderOrig = nullptr;
+tPassVoid* gCaptureRenderUmbraOrig = nullptr;
 tBeginBackBuffer* gBeginBackBufferOrig = nullptr;
 std::atomic<std::uint64_t> gCaptureFinalsBound{0};
 int gCaptureBindLogs = 0;
 int gCaptureBindFailures = 0;
+
+void CaptureRenderScoped(void* renderer, tPassVoid* orig) {
+    void* const outer = t_captureRenderer;
+    if (t_captureDepth > 0) {
+        t_captureRenderer = renderer;
+    }
+    __try {
+        orig(renderer);
+    } __finally {
+        t_captureRenderer = outer;
+    }
+}
+void CaptureRenderHook(void* renderer) { CaptureRenderScoped(renderer, gCaptureRenderOrig); }
+void CaptureRenderUmbraHook(void* renderer) { CaptureRenderScoped(renderer, gCaptureRenderUmbraOrig); }
+
+void CaptureSceneBody(void* captureInfo, void* mainRenderer) {
+#if defined(MEVR_WITH_HALCYON)
+    // planarReflections = 0 (game/CaptureHold -> HostServices v57): clear blanked reflection targets to black and skip
+    // their scene render so dynamic pawns and translucent holograms never reflect into the floor.
+    if (ui_world_figure::SkipBlankedCapture(captureInfo, gPresentContext)) {
+        // nothing rendered; leave t_captureDraws unchanged and restore eye render state below
+    } else {
+        // The UI world's squad member (research/57 section 7): our capture of it renders the UI world's scene, not the eye's.
+        ui_world_figure::CaptureSwap const figure = ui_world_figure::BeginCapture(captureInfo, mainRenderer);
+        __try {
+            if (!figure.skip) {
+                gCaptureSceneOrig(captureInfo, mainRenderer);
+            }
+        } __finally {
+            ui_world_figure::EndCapture(mainRenderer, figure);
+        }
+    }
+#else
+    gCaptureSceneOrig(captureInfo, mainRenderer);
+#endif
+}
 
 void CaptureSceneHook(void* captureInfo, void* mainRenderer) {
     namespace sc = vr::scene_capture;
@@ -3014,30 +3071,18 @@ void CaptureSceneHook(void* captureInfo, void* mainRenderer) {
     t_captureRenderer = nullptr;
     ++t_captureDepth;
     std::uint32_t const drawsBefore = Draws();
-#if defined(MEVR_WITH_HALCYON)
-    // planarReflections = 0 (game/CaptureHold -> HostServices v57): clear blanked reflection targets to black and skip
-    // their scene render so dynamic pawns and translucent holograms never reflect into the floor.
-    if (ui_world_figure::SkipBlankedCapture(captureInfo, gPresentContext)) {
-        // nothing rendered; leave t_captureDraws unchanged and restore eye render state below
-    } else {
-        // The UI world's squad member (research/57 section 7): our capture of it renders the UI world's scene, not the eye's.
-        ui_world_figure::CaptureSwap const figure = ui_world_figure::BeginCapture(captureInfo, mainRenderer);
-        if (!figure.skip) {
-            gCaptureSceneOrig(captureInfo, mainRenderer);
-        }
-        ui_world_figure::EndCapture(mainRenderer, figure);
+    __try {
+        CaptureSceneBody(captureInfo, mainRenderer);
+    } __finally {
+        t_captureDraws += Draws() - drawsBefore;
+        --t_captureDepth;
+        t_captureRenderer = outerRenderer;
+        t_renderIndex = eye.renderIndex;
+        t_skipPasses = eye.skipPasses;
+        t_oneDrawFinish = eye.oneDrawFinish;
+        t_oneDrawCheck = eye.oneDrawCheck;
+        draw_replay::ResumeAfterCapture(suspended);
     }
-#else
-    gCaptureSceneOrig(captureInfo, mainRenderer);
-#endif
-    t_captureDraws += Draws() - drawsBefore;
-    --t_captureDepth;
-    t_captureRenderer = outerRenderer;
-    t_renderIndex = eye.renderIndex;
-    t_skipPasses = eye.skipPasses;
-    t_oneDrawFinish = eye.oneDrawFinish;
-    t_oneDrawCheck = eye.oneDrawCheck;
-    draw_replay::ResumeAfterCapture(suspended);
 }
 
 void CaptureFinished(void* renderer) {
@@ -4055,23 +4100,86 @@ bool Install(hook::Context& init) {
                 hooked ? "are installed" : "failed", kGameName);
         }
     }
+    static bool registeredCleanup = false;
+    if (!registeredCleanup) {
+        registeredCleanup = true;
+        mevr::d3d11::resources::Register("RenderLevers", [] {
+            for (int i = 0; i < kWedgeMarks; ++i) {
+                if (gWedgeOurs[i] != nullptr) {
+                    gWedgeOurs[i]->Release();
+                    gWedgeOurs[i] = nullptr;
+                }
+                gWedgeState[i] = 0;
+            }
+            gWedgeMarkCount = 0;
+            for (ID3D11Query* q : gWedgeFree) {
+                if (q != nullptr) q->Release();
+            }
+            gWedgeFree.clear();
+            gWedgeContext = nullptr;
+            gPresentContext = nullptr;
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+            if (gNearSceneColour != nullptr) {
+                gNearSceneColour->Release();
+                gNearSceneColour = nullptr;
+            }
+            auto& s = InEngineState();
+            s.warp.Shutdown();
+            if (s.sceneColorTex != nullptr) {
+                s.sceneColorTex->Release();
+                s.sceneColorTex = nullptr;
+            }
+            if (s.sceneDepthTex != nullptr) {
+                s.sceneDepthTex->Release();
+                s.sceneDepthTex = nullptr;
+            }
+            s.pass0Ready = false;
+#endif
+        });
+    }
     // Scene captures (research/47). Without these a capture's post-process final overwrites the backbuffer as in the stock
-    // engine, and takes an eye: a capture is only ever spawned by our own cockpit probe and scope capture, so warn and go on.
-    // (They hang on the pass hooks' finish, so they come with sharePass's rows. LE3's galaxy capture has its own correction,
-    // plugin/Le3SceneCapture, until the two are one: the parity ledger's Forks 9.)
-    if (!Verified(kLayout.ownsSceneCaptureHooks)) {
-        log::Info("render levers: the scene capture hooks are another module's on {} (plugin/Le3SceneCapture)", kGameName);
-    } else if (gSharePassReady && LeverReady("the scene captures nested in an eye's render",
-            {{row::kCaptureScene, kCaptureSceneRva}, {row::kBeginBackBuffer, kBeginBackBufferRva}},
-            kLayout.sceneRendererVerified && kLayout.sceneCaptureVerified)) {
-        auto* const captureScene = init.ResolveTyped<tCaptureScene>(kCaptureSceneRva);
-        auto* const beginBackBuffer = init.ResolveTyped<tBeginBackBuffer>(kBeginBackBufferRva);
-        bool const backBufferHooked = beginBackBuffer != nullptr &&
-            hook::Install(init, "FSceneRenderTargets::BeginRenderingBackBuffer", beginBackBuffer, &BeginBackBufferHook, gBeginBackBufferOrig);
-        bool const captureHooked = captureScene != nullptr && backBufferHooked &&
-            hook::Install(init, "scene capture's CaptureScene", captureScene, &CaptureSceneHook, gCaptureSceneOrig);
-        if (!captureHooked) {
-            log::Warn("render levers: the scene capture hooks failed; a capture with post process would overwrite an eye");
+    // engine, and takes an eye. On LE1 the pass hooks already record t_captureRenderer; on LE3 (where sharePass stands down)
+    // Capture.Render and Capture.RenderUmbra record t_captureRenderer, unifying what plugin/Le3SceneCapture did (Forks 9).
+    if (Verified(kLayout.ownsSceneCaptureHooks) && Verified(kLayout.sceneCaptureVerified)) {
+        if (gSharePassReady && LeverReady("the scene captures nested in an eye's render",
+                {{row::kCaptureScene, kCaptureSceneRva}, {row::kBeginBackBuffer, kBeginBackBufferRva},
+                 {row::kDynamicRhi, kDynamicRhiRva}},
+                kLayout.sceneRendererVerified && kLayout.sceneCaptureVerified)) {
+            auto* const captureScene = init.ResolveTyped<tCaptureScene>(kCaptureSceneRva);
+            auto* const beginBackBuffer = init.ResolveTyped<tBeginBackBuffer>(kBeginBackBufferRva);
+            bool const backBufferHooked = beginBackBuffer != nullptr &&
+                hook::Install(init, "FSceneRenderTargets::BeginRenderingBackBuffer", beginBackBuffer, &BeginBackBufferHook, gBeginBackBufferOrig);
+            bool const captureHooked = captureScene != nullptr && backBufferHooked &&
+                hook::Install(init, "scene capture's CaptureScene", captureScene, &CaptureSceneHook, gCaptureSceneOrig);
+            if (!captureHooked) {
+                log::Warn("render levers: the scene capture hooks failed; a capture with post process would overwrite an eye");
+            }
+        } else if (!gSharePassReady && kCaptureRenderRva != 0 && kCaptureRenderUmbraRva != 0 &&
+                   kCaptureSceneRva != 0 && kBeginBackBufferRva != 0 && kDynamicRhiRva != 0) {
+            // Require exact exe::Status::AtRva on all five native contracts (matching former Le3SceneCapture).
+            bool exact = true;
+            for (std::uintptr_t rva : {kCaptureSceneRva, kCaptureRenderRva, kCaptureRenderUmbraRva, kBeginBackBufferRva, kDynamicRhiRva}) {
+                auto const* const result = exe::Find(static_cast<std::uint32_t>(rva));
+                if (result == nullptr || result->status != exe::Status::AtRva) {
+                    log::Warn("render levers: {} scene capture native contract not exact at 0x{:X}; target fix disabled", kGameName, rva);
+                    exact = false;
+                    break;
+                }
+            }
+            if (exact) {
+                auto* const beginBackBuffer = init.ResolveTyped<tBeginBackBuffer>(kBeginBackBufferRva);
+                auto* const captureRender = init.ResolveTyped<tPassVoid>(kCaptureRenderRva);
+                auto* const captureRenderUmbra = init.ResolveTyped<tPassVoid>(kCaptureRenderUmbraRva);
+                auto* const captureScene = init.ResolveTyped<tCaptureScene>(kCaptureSceneRva);
+                // Install CaptureSceneHook last: partial installation stays pass-through only.
+                bool const ok = beginBackBuffer != nullptr && captureRender != nullptr &&
+                    captureRenderUmbra != nullptr && captureScene != nullptr &&
+                    hook::Install(init, "Capture.BeginBackbuffer", beginBackBuffer, &BeginBackBufferHook, gBeginBackBufferOrig) &&
+                    hook::Install(init, "Capture.Render", captureRender, &CaptureRenderHook, gCaptureRenderOrig) &&
+                    hook::Install(init, "Capture.RenderUmbra", captureRenderUmbra, &CaptureRenderUmbraHook, gCaptureRenderUmbraOrig) &&
+                    hook::Install(init, "Capture.Scene", captureScene, &CaptureSceneHook, gCaptureSceneOrig);
+                log::Info("render levers: {} scene capture final-target correction {}", kGameName, ok ? "installed" : "unavailable");
+            }
         }
     }
     gHooked = haveRender || gCommanderHooked || gQueryDataHooked || gUmbraIssueQueriesHooked || gUmbraReadResultHooked ||

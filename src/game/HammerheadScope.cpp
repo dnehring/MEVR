@@ -11,6 +11,7 @@
 #include "engine/Engine.hpp"
 #include "engine/SettingsFile.hpp"
 #include "engine/Skeleton.hpp"
+#include "game/InputArbiter.hpp"
 #include "game/Player.hpp"
 #include "game/SceneCaptureRig.hpp"
 #include "ue3/Handles.hpp"
@@ -218,10 +219,14 @@ bool SetTexture() {
 
 } // namespace
 
+bool OpticsAvailable() {
+    return Wanted() && g.parts.complete && g.parts.chassis.Live() != nullptr && g.parts.material.Live() != nullptr &&
+        (g.anyView || Visible(g.parts.cabin));
+}
+
 void Tick(float deltaSeconds) {
-    bool const down = vr::controllers::Latest().active && vr::controllers::Latest().right.stickClick;
-    bool const pressed = down && !g.wasDown;
-    g.wasDown = down;
+    bool const pressed = input_arbiter::Current().r3EdgeForVehicleOptics;
+    g.wasDown = vr::controllers::Latest().active && vr::controllers::Latest().right.stickClick;
 
     ue3::Object* const controller = player::Controller();
     ue3::Object* const pawn = controller != nullptr ? player::Pawn(controller) : nullptr;

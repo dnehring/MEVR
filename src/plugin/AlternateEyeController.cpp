@@ -7,6 +7,7 @@
 #include "plugin/AlternateEyeController.hpp"
 
 #include "core/d3d11/AlternateEyeWarp.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "plugin/AlternateEyeExperiment.hpp"
 #include "plugin/DepthCapture.hpp"
 #include "plugin/DepthLayer.hpp"
@@ -264,6 +265,11 @@ public:
         warp_.ResetHistory();
     }
 
+    void ShutdownGpu() {
+        Reset();
+        warp_.Shutdown();
+    }
+
 private:
     void Log(std::string const& line) const {
         if (host_.log != nullptr) host_.log(line);
@@ -502,6 +508,11 @@ private:
 Controller& Instance() {
     // As with the other render diagnostics, leave D3D release out of the DLL loader's detach path.
     static auto& controller = *new Controller;
+    static bool registered = false;
+    if (!registered) {
+        registered = true;
+        mevr::d3d11::resources::Register("AlternateEyeController", [] { Instance().ShutdownGpu(); });
+    }
     return controller;
 }
 

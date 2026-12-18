@@ -373,6 +373,20 @@ int main() {
         settings::Poll(3.0f, static_cast<unsigned char>(0), true, file, world, false);  // 3 s: ME2's new level held that long
         CHECK(commands.size() == fullApply);
         commands.clear();
+#if defined(MEVR_GAME_LE2)
+        // ME2: non-gameplay time (cutscene/conversation/movie) while drawn must NOT advance the 3 s gameplay settle timer.
+        int cutsceneWorld = 8;
+        world = &cutsceneWorld;
+        settings::gWorldDrawn = true;
+        settings::Poll(1.0f, away, true, file, world, false);
+        settings::Poll(5.0f, away, true, file, world, false);
+        CHECK(commands.empty());
+        settings::Poll(1.0f, static_cast<unsigned char>(0), true, file, world, false);
+        CHECK(commands.empty());  // only 1 s of gameplay so far; must still wait for 3 s of gameplay
+        settings::Poll(2.0f, static_cast<unsigned char>(0), true, file, world, false);
+        CHECK(commands.size() == fullApply);
+        commands.clear();
+#endif
 #endif
     }
     write("[SystemSettings]\napply=0\n");

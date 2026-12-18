@@ -15,6 +15,7 @@
 #include "game/ArmIk.hpp"
 #include "game/ConsoleRequest.hpp"
 #include "game/Player.hpp"
+#include "game/ProjectileBus.hpp"
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Reflect.hpp"

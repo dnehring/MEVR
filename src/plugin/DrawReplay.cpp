@@ -4,6 +4,8 @@
 #include "core/Hook.hpp"
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
+#include "core/WriteJournal.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "core/d3d11/ShaderReflect.hpp"
 #include "core/vr/ReplayStateShadow.hpp"
 #include "core/vr/ScreenMatrix.hpp"
@@ -761,6 +763,9 @@ void SweepHeld() {
             static_cast<IUnknown*>(e.p)->Release();
         }
     }
+    if (kept.size() == gHeldList.size()) {
+        return;  // nothing evicted: keep the existing 256 KB open-addressing table intact
+    }
     gHeldList.swap(kept);
     gHeldInfo.swap(keptInfo);
     std::fill(gHeldIndex.begin(), gHeldIndex.end(), kNoIndex);
@@ -771,6 +776,25 @@ void SweepHeld() {
         }
         gHeldIndex[i] = k;
     }
+}
+
+void ReleaseGpuResources() {
+    for (HeldEntry const& e : gHeldList) {
+        if (e.p != nullptr) {
+            static_cast<IUnknown*>(e.p)->Release();
+        }
+    }
+    gHeldList.clear();
+    gHeldInfo.clear();
+    std::fill(gHeldIndex.begin(), gHeldIndex.end(), kNoIndex);
+    for (auto& [resource, set] : gShadows) {
+        for (ID3D11Buffer* buf : set.buffers) {
+            if (buf != nullptr) buf->Release();
+        }
+    }
+    gShadows.clear();
+    gMapped.clear();
+    t_stateInfo.clear();
 }
 
 // Samplers, shaders and the rasterizer, blend and depth-stencil states are the engine's cached, immutable objects:
@@ -1145,6 +1169,15 @@ HRESULT STDMETHODCALLTYPE MapHook(ID3D11DeviceContext* c, ID3D11Resource* resour
     }
     return hr;
 }
+bool CopyMappedSEH(void* dst, void const* src, std::size_t size) noexcept {
+    __try {
+        std::memcpy(dst, src, size);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 void STDMETHODCALLTYPE UnmapHook(ID3D11DeviceContext* c, ID3D11Resource* resource, UINT subresource) {
     if (t_recording != nullptr && c == gContext) {
         Stream& s = *t_recording;
@@ -1173,10 +1206,13 @@ void STDMETHODCALLTYPE UnmapHook(ID3D11DeviceContext* c, ID3D11Resource* resourc
         a->dataSize = static_cast<std::uint32_t>(size);
         if (size != 0) {
             std::uint64_t const t0 = __rdtsc();
-            std::memcpy(a + 1, found->second.data, size);  // the mapped memory, before it goes away
-            gMapCopyTicks.fetch_add(__rdtsc() - t0, std::memory_order_relaxed);
-            gMapCopyBytes.fetch_add(size, std::memory_order_relaxed);
-            gMapsCopied.fetch_add(1, std::memory_order_relaxed);
+            if (!CopyMappedSEH(a + 1, found->second.data, size)) {
+                a->dataSize = 0;  // WC mapped pointer faulted: skip replaying this write safely
+            } else {
+                gMapCopyTicks.fetch_add(__rdtsc() - t0, std::memory_order_relaxed);
+                gMapCopyBytes.fetch_add(size, std::memory_order_relaxed);
+                gMapsCopied.fetch_add(1, std::memory_order_relaxed);
+            }
         }
         if (found != gMapped.end()) {
             gMapped.erase(found);
@@ -2262,31 +2298,60 @@ struct ConstantRestore {
 std::vector<ConstantRestore> gConstantRestores;   // the replay's (render thread; research/118: not thread_local)
 std::atomic<std::uint64_t> gConstantsRestored{0};
 
+bool SameBox(D3D11_BOX const& a, D3D11_BOX const& b) noexcept {
+    return a.left == b.left && a.top == b.top && a.front == b.front &&
+           a.right == b.right && a.bottom == b.bottom && a.back == b.back;
+}
+
 // Notes a constant upload of the replay: `original` the first eye's bytes, `changed` whether the substitution changed them.
+// Keyed by {resource, subresource, hasBox, box}: a full-buffer write supersedes all entries for {resource, subresource},
+// while disjoint partial-box updates coexist without clobbering each other's restore records.
 void NoteConstantUpload(ID3D11Resource* resource, UINT subresource, bool map, bool hasBox, D3D11_BOX const* box, UINT rowPitch,
     UINT depthPitch, std::uint8_t const* original, std::size_t size, bool changed) {
-    auto it = std::find_if(gConstantRestores.begin(), gConstantRestores.end(),
-        [&](ConstantRestore const& r) { return r.resource == resource && r.subresource == subresource; });
-    if (!changed) {
-        if (it != gConstantRestores.end()) {
-            gConstantRestores.erase(it);  // its last write was the first eye's own bytes: nothing to put back
+    bool const boxed = hasBox && box != nullptr;
+    if (!boxed) {
+        gConstantRestores.erase(
+            std::remove_if(gConstantRestores.begin(), gConstantRestores.end(),
+                [&](ConstantRestore const& r) { return r.resource == resource && r.subresource == subresource; }),
+            gConstantRestores.end());
+        if (!changed) {
+            return;
         }
+        ConstantRestore entry;
+        entry.resource = resource;
+        entry.subresource = subresource;
+        entry.map = map;
+        entry.hasBox = false;
+        entry.rowPitch = rowPitch;
+        entry.depthPitch = depthPitch;
+        entry.bytes.assign(original, original + size);
+        gConstantRestores.push_back(std::move(entry));
         return;
     }
-    if (it == gConstantRestores.end()) {
-        gConstantRestores.emplace_back();
-        it = std::prev(gConstantRestores.end());
+    auto it = std::find_if(gConstantRestores.begin(), gConstantRestores.end(), [&](ConstantRestore const& r) {
+        return r.resource == resource && r.subresource == subresource && r.hasBox && SameBox(r.box, *box);
+    });
+    if (it != gConstantRestores.end()) {
+        // Erase first so re-appending preserves chronological replay order across overlapping boxes.
+        gConstantRestores.erase(it);
     }
-    it->resource = resource;
-    it->subresource = subresource;
-    it->map = map;
-    it->hasBox = hasBox;
-    if (box != nullptr) {
-        it->box = *box;
+    if (!changed) {
+        bool const hasOther = std::any_of(gConstantRestores.begin(), gConstantRestores.end(),
+            [&](ConstantRestore const& r) { return r.resource == resource && r.subresource == subresource; });
+        if (!hasOther) {
+            return;  // no earlier full or overlapping restore entry to shadow this unchanged slice
+        }
     }
-    it->rowPitch = rowPitch;
-    it->depthPitch = depthPitch;
-    it->bytes.assign(original, original + size);
+    ConstantRestore entry;
+    entry.resource = resource;
+    entry.subresource = subresource;
+    entry.map = map;
+    entry.hasBox = true;
+    entry.box = *box;
+    entry.rowPitch = rowPitch;
+    entry.depthPitch = depthPitch;
+    entry.bytes.assign(original, original + size);
+    gConstantRestores.push_back(std::move(entry));
 }
 
 // Writes the first eye's bytes back into every constant buffer the replay left with the second eye's.
@@ -2678,7 +2743,11 @@ bool Issue(ID3D11DeviceContext* c, Header const& h, std::uint8_t const* body, bo
         }
         auto* const resource = static_cast<ID3D11Resource*>(a->resource);
         D3D11_MAPPED_SUBRESOURCE mapped{};
-        D3D11_MAP const type = a->mapType == D3D11_MAP_WRITE_NO_OVERWRITE ? D3D11_MAP_WRITE_DISCARD : static_cast<D3D11_MAP>(a->mapType);
+        // Preserve D3D11_MAP_WRITE_NO_OVERWRITE on non-constant dynamic ring buffers (VB/IB) so we don't wipe earlier
+        // sub-allocations in the same buffer; only rename constant buffers (a->kind == 1) with WRITE_DISCARD.
+        D3D11_MAP const type = (a->kind == 1 && a->mapType == D3D11_MAP_WRITE_NO_OVERWRITE)
+                                   ? D3D11_MAP_WRITE_DISCARD
+                                   : static_cast<D3D11_MAP>(a->mapType);
         HRESULT const hr = Live<HRESULT(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, UINT, D3D11_MAP, UINT,
             D3D11_MAPPED_SUBRESOURCE*)>(kMap)(c, resource, a->subresource, type, 0, &mapped);
         if (FAILED(hr) || mapped.pData == nullptr) {
@@ -2956,6 +3025,37 @@ std::atomic<std::uint64_t> gRetaken{0};
 // Takes back any of our vtable slots that another hooker overwrote since Attach (Halcyon installs its draw hooks into
 // the same vtable from the swapchain's creation, after the first Present attached us: research/37, experiment 4, a
 // replay with no draws). The overwriter becomes the next entry, so it still sees every call.
+bool IsOwnHookFunction(void* fn) noexcept {
+    for (HookEntry const& h : kHooks) {
+        if (h.function == fn) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ReattachVtableSEH(void** vtable) noexcept {
+    DWORD old = 0;
+    if (!VirtualProtect(vtable, kSlots * sizeof(void*), PAGE_READWRITE, &old)) {
+        return false;
+    }
+    bool ok = false;
+    __try {
+        for (HookEntry const& e : kHooks) {
+            if (!gInlineSlot[e.slot] && vtable[e.slot] != e.function && !IsOwnHookFunction(vtable[e.slot])) {
+                gNext[e.slot] = vtable[e.slot];
+                vtable[e.slot] = e.function;
+                write_journal::Wrote("draw_replay.vtable", &vtable[e.slot], sizeof(void*));
+            }
+        }
+        ok = true;
+    } __finally {
+        DWORD unused = 0;
+        VirtualProtect(vtable, kSlots * sizeof(void*), old, &unused);
+    }
+    return ok;
+}
+
 void Reattach() {
     if (!gAttached.load(std::memory_order_acquire) || gVtable == nullptr) {
         return;
@@ -2975,7 +3075,7 @@ void Reattach() {
     unsigned displaced = 0;
     std::string detail;
     for (HookEntry const& e : kHooks) {
-        if (!gInlineSlot[e.slot] && gVtable[e.slot] != e.function) {
+        if (!gInlineSlot[e.slot] && gVtable[e.slot] != e.function && !IsOwnHookFunction(gVtable[e.slot])) {
             ++displaced;
             if (detail.size() < 600) {
                 std::string const module = ModuleNameOf(gVtable[e.slot]);
@@ -2986,17 +3086,9 @@ void Reattach() {
     if (displaced == 0) {
         return;
     }
-    DWORD old = 0;
-    if (!VirtualProtect(gVtable, kSlots * sizeof(void*), PAGE_READWRITE, &old)) {
+    if (!ReattachVtableSEH(gVtable)) {
         return;
     }
-    for (HookEntry const& e : kHooks) {
-        if (!gInlineSlot[e.slot] && gVtable[e.slot] != e.function) {
-            gNext[e.slot] = gVtable[e.slot];
-            gVtable[e.slot] = e.function;
-        }
-    }
-    VirtualProtect(gVtable, kSlots * sizeof(void*), old, &old);
     FlushInstructionCache(GetCurrentProcess(), nullptr, 0);
     static std::uint64_t lastMs = 0;
     std::uint64_t const nowMs = GetTickCount64();
@@ -3097,6 +3189,14 @@ bool Attach(ID3D11DeviceContext* context, hook::Context* hooks) {
     gHeldList.reserve(8192);
     gHeldInfo.reserve(8192);
     LogArenaCaps(context);
+    static bool registeredCleanup = false;
+    if (!registeredCleanup) {
+        registeredCleanup = true;
+        mevr::d3d11::resources::Register("DrawReplay", [] {
+            ReleaseGpuResources();
+            gConstantRestores.clear();
+        });
+    }
     gAttached.store(true, std::memory_order_release);
     log::Info("draw replay: hooked {} entries of the immediate context's vtable and {} of d3d11's functions inline (the entries an "
         "overlay restores at every Present){}", hooked, inlined,

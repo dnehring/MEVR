@@ -37,6 +37,8 @@ bool Active();
 void Reserve(std::uint32_t request, std::uint32_t screen, std::uint32_t origin);
 void Publish(vr::world_ui::State const* state);
 void Forget();
+// Play space was recentered: discard cached room/wrist placement so active screens re-anchor cleanly.
+void Recentered();
 unsigned Ownership(int mode);  // bit 0: active; bit 1: eligible mode-7 reservation; bit 2: reserved before mode change (0-4)
 bool HoldFrame(int mode);
 void RedirectReady(bool ready);

@@ -12,6 +12,7 @@
 #include "core/Log.hpp"
 #include "core/Version.hpp"
 #include "core/WriteJournal.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "engine/Addresses.hpp"
 #include "engine/CodeDump.hpp"
 #include "engine/GameAdapter.hpp"
@@ -54,7 +55,6 @@
 #include "plugin/GameThreadCalls.hpp"
 #include "plugin/HalcyonLe3.hpp"
 #include "plugin/FlareWindow.hpp"
-#include "plugin/Le3SceneCapture.hpp"
 #endif
 #if defined(MEVR_WITH_MAIN_MENU)
 #include "plugin/SetupRequest.hpp"
@@ -190,6 +190,7 @@ void WINAPI ExitProcessHook(UINT exitCode) {
     QueryPerformanceCounter(&begin);
     // Before anything else: a fault from here on is the quit's, not a crash of play.
     mevr::host::crash::NoteProcessExit(exitCode);
+    mevr::d3d11::resources::MarkProcessExiting();
     // Nothing waits for other threads from here on, and the mod DLL stays mapped: the process is
     // going away, and a thread caught inside a hook may never run again.
     mevr::host::SetProcessExiting();
@@ -405,7 +406,6 @@ extern "C" __declspec(dllexport) bool SpiOnAttach(spi::Interface* InterfacePtr) 
 #if defined(MEVR_WITH_HALCYON_LE3)
     gEngineProbe = mevr::engine::DevelopmentEngineProbe();
     if (!gEngineProbe) {
-        mevr::host::le3_scene_capture::Attach(init);
         mevr::host::halcyon_le3::Attach();
     }
     else {
@@ -484,6 +484,7 @@ extern "C" __declspec(dllexport) bool SpiOnDetach(spi::Interface* InterfacePtr) 
     // LEBinkProxy detaches plugins as it unloads, i.e. at process exit: treat it like ExitProcess (no mod shutdown:
     // the game is torn down and the loader lock may be held, see ExitProcessHook).
     mevr::host::crash::NoteProcessExit(0);
+    mevr::d3d11::resources::MarkProcessExiting();
     mevr::host::SetProcessExiting();
     // Never join threads or FreeLibrary inside DllMain(DLL_PROCESS_DETACH): the OS loader lock may be held.
     mevr::host::SignalStopForDetach();

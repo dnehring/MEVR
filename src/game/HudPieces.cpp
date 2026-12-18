@@ -6,7 +6,7 @@
 #include "engine/Skeleton.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/ArmIk.hpp"
-#include "game/CockpitProbe.hpp"
+#include "game/CockpitRuntime.hpp"
 #include "game/ViewAnchor.hpp"
 #include "game/WorldUi.hpp"
 #include "game/HandCalibration.hpp"
@@ -257,7 +257,7 @@ void Tick(vr::aim_ray::Ray const& ray, Link const& link) {
         log::Warn("hud pieces: the host (services older than v22) can't show the weapon panel on the gun: close the game and "
                   "redeploy the host");
     }
-    cockpit_probe::FillHud(pieces);  // in the Mako's cockpit: its displays (research/47)
+    cockpit_runtime::FillHud(pieces);  // in the Mako's cockpit: its displays (research/47)
     FillBody(pieces, onFoot);
     Publish(link, pieces);
 }

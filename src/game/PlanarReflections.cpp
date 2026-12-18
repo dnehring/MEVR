@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The game's planar reflection captures held while the player is far from them (game/CaptureHold.hpp, research/128).
-#include "game/CaptureHold.hpp"
+// Unified planar reflection manager (game/PlanarReflections.hpp, research/128).
+#include "game/PlanarReflections.hpp"
 
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
@@ -20,30 +20,27 @@
 #include <optional>
 #include <vector>
 
-namespace mevr::game::capture_hold {
+namespace mevr::game::planar_reflections {
 namespace {
 
-constexpr int kSliceObjects = 20000;        // objects examined a tick: a pass over ~110k objects spreads over ~6 ticks
-constexpr float kRescanSeconds = 3.0f;      // between passes (a streamed level's captures are found within this)
-constexpr float kCheckSeconds = 0.25f;      // between distance checks while nothing is held (every tick while one is)
-constexpr float kSettingsSeconds = 2.0f;    // between reads of the setting
-constexpr float kReleaseShare = 0.8f;       // on again within this share of the hold distance (no flicker at the edge)
-// The default per game (research/128 section 9), each on the owner's yes (2026-12-09) after its A/B: ME2's Freedom's Progress
-// fight and ME3's prologue. ME1 off: its engine keeps its designers' MaxUpdateDist, so the hold found nothing to take there.
+constexpr int kSliceObjects = 20000;
+constexpr float kRescanSeconds = 3.0f;
+constexpr float kCheckSeconds = 0.25f;
+constexpr float kSettingsSeconds = 2.0f;
+constexpr float kReleaseShare = 0.8f;
+constexpr float kHighFrameRate = 1000.0f;
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 constexpr float kDefaultHoldM = 100.0f;
 #else
 constexpr float kDefaultHoldM = 0.0f;
 #endif
 constexpr std::uint64_t kTemplateFlags = 0x200 | 0x400;  // ClassDefaultObject | ArchetypeObject
-// `[Performance] planarReflections` (per game; game/CaptureHold.hpp): 0 on ME1 (the owner, 2026-12-11: the Citadel's floors
-// reflected differently in each eye, as the shadows did), the game's own on ME2 and ME3.
 #if defined(MEVR_GAME_LE1)
 constexpr int kDefaultReflections = 0;
 #else
 constexpr int kDefaultReflections = 1;
 #endif
-constexpr float kBlankViewDistance = 1.0f;  // uu: the capture draws nothing nearer than 1 cm, so only its clear colour
+constexpr float kBlankViewDistance = 1.0f;
 
 ue3::ClassRef gReflectClass{"Engine.SceneCaptureReflectComponent", ue3::kEveryGame};
 ue3::FieldRef gEnabled{"Engine.SceneCaptureComponent", "bEnabled", ue3::kEveryGame};
@@ -62,31 +59,32 @@ ue3::FieldRef gOwner{"Engine.ActorComponent", "Owner", ue3::kEveryGame};
 ue3::FunctionRef gSetEnabled{"Engine.SceneCaptureComponent.SetEnabled", ue3::kEveryGame};
 ue3::FunctionRef gSetFrameRate{"Engine.SceneCaptureComponent.SetFrameRate", ue3::kEveryGame};
 
-enum class Blank { None, Black };  // planarReflections = 0: the capture renders only black, for good
+enum class Blank { None, Black };
 
-// What a blank changes on a capture, read before and put back after.
 struct Look {
-    std::uint32_t clearColor = 0;   // the component's FColor (B, G, R, A in memory)
-    float viewDistance = 0.0f;      // MaxViewDistanceOverride
-    float maxUpdateDist = 0.0f;     // no update past this from the view (0: none)
-    bool skipUsers = false;         // no update while the texture's users (its floor) weren't drawn
+    std::uint32_t clearColor = 0;
+    float viewDistance = 0.0f;
+    float maxUpdateDist = 0.0f;
+    bool skipUsers = false;
     bool skipOwner = false;
-    std::array<float, 4> targetClear{};  // the render target's own FLinearColor (UE3's default is green)
+    std::array<float, 4> targetClear{};
     bool haveTarget = false;
 };
 
 struct Entry {
     ue3::Kept capture;
-    bool held = false;        // switched off by this module
-    float distanceM = -1.0f;  // at the last check; -1 unknown
+    bool held = false;
+    float distanceM = -1.0f;
     Blank blank = Blank::None;
-    Look game;                 // the game's, put back when reflections are on again
-    bool wasEnabled = false;    // on (or held off by the distance) when blanked: switched on again after
+    Look game;
+    bool wasEnabled = false;
+    bool raisedRate = false;
+    float originalRate = 0.0f;
 };
 
-std::vector<Entry> gEntries;  // the reflection captures the last complete pass found
-std::vector<Entry> gPass;     // the running pass's finds
-int gCursor = -1;             // next object index of the running pass; -1 between passes
+std::vector<Entry> gEntries;
+std::vector<Entry> gPass;
+int gCursor = -1;
 float gSinceScan = kRescanSeconds;
 float gSinceCheck = 0.0f;
 float gSinceSettings = kSettingsSeconds;
@@ -97,9 +95,17 @@ unsigned gBlanked = 0;
 void const* gWorld = nullptr;
 unsigned gHolds = 0;
 unsigned gReleases = 0;
+unsigned gRateRaised = 0;
+unsigned gRateFailed = 0;
+bool gRateDisabled = false;
+bool gHostOwnsVr = true;
 BlankedPublisher gPublishBlanked = nullptr;
 std::vector<vr::scene_capture::BlankedTarget> gPublishedBlanked;
-ue3::Object* Target(ue3::Object* capture);
+
+ue3::Object* Target(ue3::Object* capture) {
+    ue3::Object* const target = gTextureTarget.Read<ue3::Object*>(capture).value_or(nullptr);
+    return target != nullptr && ue3::runtime::IsAlive(target) ? target : nullptr;
+}
 
 bool SameBlanked(vr::scene_capture::BlankedTarget const& a, vr::scene_capture::BlankedTarget const& b) {
     return a.target == b.target && a.resource == b.resource && a.width == b.width && a.height == b.height && a.alpha == b.alpha;
@@ -165,18 +171,15 @@ bool SetEnabled(ue3::Object* capture, bool on) {
     return p.SetBool("bEnable", on) && ue3::runtime::Call(capture, fn, p);
 }
 
-// SetFrameRate at its own rate: the engine re-attaches the capture, so a written field reaches its probe (research/47).
-bool Reattach(ue3::Object* capture) {
+bool SetFrameRate(ue3::Object* capture, float rate) {
     ue3::Function* const fn = gSetFrameRate.Get();
     if (fn == nullptr) return false;
     ue3::Params p(ue3::runtime::Get(), fn);
-    return p.Set("NewFrameRate", gFrameRate.Read<float>(capture).value_or(30.0f)) && ue3::runtime::Call(capture, fn, p);
+    return p.Set("NewFrameRate", rate) && ue3::runtime::Call(capture, fn, p);
 }
 
-// The capture's render target (its floor's texture), when it has a live one.
-ue3::Object* Target(ue3::Object* capture) {
-    ue3::Object* const target = gTextureTarget.Read<ue3::Object*>(capture).value_or(nullptr);
-    return target != nullptr && ue3::runtime::IsAlive(target) ? target : nullptr;
+bool Reattach(ue3::Object* capture) {
+    return SetFrameRate(capture, gFrameRate.Read<float>(capture).value_or(30.0f));
 }
 
 std::optional<Look> ReadLook(ue3::Object* capture) {
@@ -202,47 +205,40 @@ bool WriteLook(ue3::Object* capture, Look const& look) {
     auto* const maxUpdate = gMaxUpdateDist.In<float>(capture);
     if (color == nullptr || distance == nullptr || maxUpdate == nullptr) return false;
     *color = look.clearColor;
-    write_journal::Wrote("CaptureHold.clearColor", color, sizeof(*color));
+    write_journal::Wrote("PlanarReflections.clearColor", color, sizeof(*color));
     *distance = look.viewDistance;
-    write_journal::Wrote("CaptureHold.viewDistance", distance, sizeof(*distance));
+    write_journal::Wrote("PlanarReflections.viewDistance", distance, sizeof(*distance));
     *maxUpdate = look.maxUpdateDist;
-    write_journal::Wrote("CaptureHold.maxUpdateDist", maxUpdate, sizeof(*maxUpdate));
+    write_journal::Wrote("PlanarReflections.maxUpdateDist", maxUpdate, sizeof(*maxUpdate));
     gSkipUsers.WriteBool(capture, look.skipUsers);
     gSkipOwner.WriteBool(capture, look.skipOwner);
-    write_journal::Wrote("CaptureHold.skips", capture, 0);
+    write_journal::Wrote("PlanarReflections.skips", capture, 0);
     if (look.haveTarget) {
         if (ue3::Object* const target = Target(capture)) {
             if (auto* const clear = gTargetClear.In<std::array<float, 4>>(target)) {
                 *clear = look.targetClear;
-                write_journal::Wrote("CaptureHold.targetClear", clear, sizeof(*clear));
+                write_journal::Wrote("PlanarReflections.targetClear", clear, sizeof(*clear));
             }
         }
     }
     return true;
 }
 
-// The game's look turned black: no colour in either clear (each alpha kept), nothing drawn past 1 cm, and no MaxUpdateDist,
-// so whenever the engine renders the capture it renders black. The skip while its floor isn't drawn stays the game's: the
-// capture renders (an empty, cheap picture) only while its floor is in view, which is the only time the picture shows.
 Look BlackLook(Look look) {
-    look.clearColor &= 0xFF000000u;  // FColor: B, G, R, A in memory
+    look.clearColor &= 0xFF000000u;
     look.viewDistance = kBlankViewDistance;
     look.maxUpdateDist = 0.0f;
     look.targetClear = {0.0f, 0.0f, 0.0f, look.targetClear[3]};
     return look;
 }
 
-// planarReflections = 0: the capture stays on with the black look, so the texture its floor samples holds black and adds no
-// reflection. It is never switched off: the 2026-12-11 runs switched captures off a quarter second after the black look, and
-// one that had not rendered by then (its floor out of view) kept the render target's first clear, UE3's default green, on its
-// floor for good. A slower rate would not hold either: Halcyon's REFLRATE puts every reflection capture back to 1000 a second.
 void BlankStep(Entry& e, ue3::Object* c) {
     if (e.blank != Blank::None) return;
     std::optional<Look> const game = ReadLook(c);
     if (!game) return;
     e.game = *game;
     e.wasEnabled = e.held || gEnabled.ReadBool(c).value_or(false);
-    e.held = false;  // the blank owns it now; the distance hold resumes when reflections are on again
+    e.held = false;
     if (!WriteLook(c, BlackLook(e.game))) return;
     bool const attached = gEnabled.ReadBool(c).value_or(false) ? Reattach(c) : SetEnabled(c, true);
     if (!attached) {
@@ -254,12 +250,11 @@ void BlankStep(Entry& e, ue3::Object* c) {
     log::Info("capture hold: {} renders black (planarReflections = 0)", ue3::runtime::Get().FullName(c));
 }
 
-// Reflections on again: the game's clear colour and view distance back, and the capture on if it was.
 void Unblank(Entry& e, ue3::Object* c) {
     if (e.blank == Blank::None) return;
     WriteLook(c, e.game);
     if (e.wasEnabled) {
-        Reattach(c);  // it is on already: a re-attach takes the game's look to its probe, and it renders the world at once
+        Reattach(c);
     } else {
         SetEnabled(c, false);
     }
@@ -267,35 +262,63 @@ void Unblank(Entry& e, ue3::Object* c) {
     log::Info("capture hold: {} has its reflection again", ue3::runtime::Get().FullName(c));
 }
 
-// Objects [begin, begin + kSliceObjects) of the pass; returns where it continues, `done` at the end.
+void RaiseFrameRates() {
+    if (gRateDisabled || gSetFrameRate.Get() == nullptr) return;
+    unsigned passRaised = 0, passFailed = 0;
+    for (Entry& e : gEntries) {
+        ue3::Object* const c = e.capture.Live();
+        if (c == nullptr) continue;
+        float const* const rate = gFrameRate.In<float>(c);
+        if (rate == nullptr || *rate >= kHighFrameRate) continue;
+        if (!e.raisedRate) {
+            e.originalRate = *rate;
+        }
+        if (SetFrameRate(c, kHighFrameRate) && *rate >= kHighFrameRate) {
+            e.raisedRate = true;
+            ++passRaised;
+        } else {
+            ++passFailed;
+        }
+    }
+    gRateRaised += passRaised;
+    gRateFailed += passFailed;
+    if (passFailed > 0 && passRaised == 0) {
+        gRateDisabled = true;
+        log::Warn("reflections: SetFrameRate had no effect on {} components; fix disabled", passFailed);
+    }
+}
+
 int Slice(int begin, bool& done) {
     ue3::Reflection& r = ue3::runtime::Get();
     ue3::Class* const cls = gReflectClass.Get();
     int const count = r.ObjectCount();
-    int const end = std::min(begin + kSliceObjects, count);
+    int const end = (std::min)(begin + kSliceObjects, count);
     done = end >= count;
     for (int i = begin; i < end && cls != nullptr; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
         if (o == nullptr || r.ClassOf(o) != cls || (r.FlagsOf(o) & (kTemplateFlags | r.layout().pendingKillFlag)) != 0) {
             continue;
         }
-        if (r.PathName(o).find("Default__") != std::string::npos) continue;  // a class default actor's own subobject
+        if (r.PathName(o).find("Default__") != std::string::npos) continue;
         gPass.push_back(Entry{ue3::Kept(o)});
     }
     return end;
 }
 
-// The pass's finds replace the list; a capture found again keeps its held mark.
 void FinishPass() {
     for (Entry& found : gPass) {
         for (Entry const& old : gEntries) {
             if (old.capture.Raw() == found.capture.Raw() && old.capture.Live() != nullptr) {
-                found = old;  // the same live capture: its held mark, distance and blank state
+                found = old;
+                break;
             }
         }
     }
     gEntries.swap(gPass);
     gPass.clear();
+    if (!gHostOwnsVr) {
+        RaiseFrameRates();
+    }
 }
 
 std::optional<float> ViewerDistanceM(ue3::Object* capture) {
@@ -308,7 +331,7 @@ std::optional<float> ViewerDistanceM(ue3::Object* capture) {
     auto consider = [&](ue3::Vector const& v) {
         float const dx = at->x - v.x, dy = at->y - v.y, dz = at->z - v.z;
         float const m = std::sqrt(dx * dx + dy * dy + dz * dz) / 100.0f;
-        best = best ? std::min(*best, m) : m;
+        best = best ? (std::min)(*best, m) : m;
     };
     if (controller != nullptr) {
         if (ue3::Object* const camera = player::Camera(controller)) {
@@ -325,9 +348,9 @@ void Check() {
     ue3::Reflection& r = ue3::runtime::Get();
     for (Entry& e : gEntries) {
         ue3::Object* const c = e.capture.Live();
-        if (c == nullptr || e.blank != Blank::None) continue;  // a blanked capture is planarReflections' (BlankAll)
+        if (c == nullptr || e.blank != Blank::None) continue;
         std::optional<float> const d = ViewerDistanceM(c);
-        if (!d) continue;  // no player or owner to measure from: leave it as it is
+        if (!d) continue;
         e.distanceM = *d;
         if (!e.held && gHoldM > 0.0f && *d > gHoldM && gEnabled.ReadBool(c).value_or(false)) {
             if (SetEnabled(c, false)) {
@@ -345,7 +368,6 @@ void Check() {
     }
 }
 
-// Every tick: planarReflections = 0 blanks each capture the passes found; = 1 gives the blanked ones back.
 void BlankAll() {
     for (Entry& e : gEntries) {
         ue3::Object* const c = e.capture.Live();
@@ -360,7 +382,25 @@ void BlankAll() {
 
 } // namespace
 
-void Tick(float deltaSeconds, BlankedPublisher publishBlanked) {
+bool TryStartup(bool hostOwnsVr) {
+    gHostOwnsVr = hostOwnsVr;
+    if (!ue3::runtime::Up()) {
+        if (!hostOwnsVr) {
+            log::Warn("reflections: off: our reflection layer is off (see the 'reflect:' log lines)");
+        }
+        return false;
+    }
+    if (!hostOwnsVr) {
+        if (gSetFrameRate.Get() == nullptr) {
+            return false;
+        }
+        log::Info("reflections: will raise planar reflection captures to every frame");
+    }
+    return true;
+}
+
+void Tick(float deltaSeconds, bool hostOwnsVr, BlankedPublisher publishBlanked) {
+    gHostOwnsVr = hostOwnsVr;
     gPublishBlanked = publishBlanked;
     if (!ue3::runtime::Up()) return;
     gSinceSettings += deltaSeconds;
@@ -369,7 +409,7 @@ void Tick(float deltaSeconds, BlankedPublisher publishBlanked) {
         ReadSettings();
     }
     void const* const world = engine::World();
-    if (world != gWorld) {  // a new map: its captures are new objects
+    if (world != gWorld) {
         gWorld = world;
         gEntries.clear();
         gPass.clear();
@@ -380,9 +420,11 @@ void Tick(float deltaSeconds, BlankedPublisher publishBlanked) {
     if (world == nullptr) return;
     bool const anyHeld = std::any_of(gEntries.begin(), gEntries.end(), [](Entry const& e) { return e.held; });
     bool const anyBlank = std::any_of(gEntries.begin(), gEntries.end(), [](Entry const& e) { return e.blank != Blank::None; });
-    if (gHoldM <= 0.0f && gReflections && !anyHeld && !anyBlank) {
-        PublishBlanked();
-        return;  // off, and nothing to give back
+    bool const needRateRaise = !hostOwnsVr && !gRateDisabled;
+    bool const needHoldOrBlank = hostOwnsVr && (gHoldM > 0.0f || !gReflections || anyHeld || anyBlank);
+    if (!needRateRaise && !needHoldOrBlank) {
+        if (hostOwnsVr) PublishBlanked();
+        return;
     }
     if (gCursor < 0) {
         gSinceScan += deltaSeconds;
@@ -400,16 +442,14 @@ void Tick(float deltaSeconds, BlankedPublisher publishBlanked) {
             FinishPass();
         }
     }
-    if (!gReflections || anyBlank) BlankAll();
-    PublishBlanked();
-    // While one is held, every tick: a teleport into its room (ME2's Illusive Man call is a jump of 332 m) switches it on in the
-    // tick the player arrives (or the next, depending on where the move falls in the tick), so its floor shows its last picture
-    // for a frame or two at most [verify, research/128 section 9]. A few captures' distances a tick; nothing held, four times a
-    // second is enough to catch one going far.
-    gSinceCheck += deltaSeconds;
-    if (anyHeld || gSinceCheck >= kCheckSeconds) {
-        gSinceCheck = 0.0f;
-        Check();
+    if (hostOwnsVr) {
+        if (!gReflections || anyBlank) BlankAll();
+        PublishBlanked();
+        gSinceCheck += deltaSeconds;
+        if (anyHeld || gSinceCheck >= kCheckSeconds) {
+            gSinceCheck = 0.0f;
+            Check();
+        }
     }
 }
 
@@ -422,11 +462,20 @@ std::string Status() {
         ue3::Object* const c = e.capture.Live();
         if (c == nullptr) continue;
         char const* const state = e.blank == Blank::Black ? "black" :
-                                  e.held ? "held off" : "untouched";
+                                  e.held ? "held off" :
+                                  e.raisedRate ? "raised rate" : "untouched";
         out += std::format("\n  {}: {}, {:.0f} m, enabled {}", r.FullName(c), state, e.distanceM,
             gEnabled.ReadBool(c).value_or(false) ? 1 : 0);
     }
     return out;
+}
+
+void LogStats() {
+    if (!gHostOwnsVr && (gRateRaised > 0 || gRateFailed > 0 || !gEntries.empty())) {
+        log::Info("    reflections: {} reflection captures in the level; raised {}, failed {}{}",
+            gEntries.size(), gRateRaised, gRateFailed, gRateDisabled ? " (fix disabled)" : "");
+    }
+    gRateRaised = gRateFailed = 0;
 }
 
 void ReleaseAll() {
@@ -438,6 +487,10 @@ void ReleaseAll() {
             e.held = false;
             ++gReleases;
         }
+        if (e.raisedRate) {
+            (void)SetFrameRate(c, e.originalRate);
+            e.raisedRate = false;
+        }
     }
     PublishBlanked();
 }
@@ -446,7 +499,7 @@ void Shutdown(bool exiting) {
     if (!exiting && ue3::runtime::Up()) {
         ReleaseAll();
     }
-    if (gPublishBlanked != nullptr && !gPublishedBlanked.empty()) {
+    if (!exiting && gPublishBlanked != nullptr && !gPublishedBlanked.empty()) {
         gPublishBlanked(nullptr, 0);
     }
     gPublishedBlanked.clear();
@@ -462,6 +515,8 @@ void Shutdown(bool exiting) {
     gSettingsRead = false;
     gWorld = nullptr;
     gHolds = gReleases = gBlanked = 0;
+    gRateRaised = gRateFailed = 0;
+    gRateDisabled = false;
 }
 
-} // namespace mevr::game::capture_hold
+} // namespace mevr::game::planar_reflections

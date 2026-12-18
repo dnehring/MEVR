@@ -3,6 +3,7 @@
 #include "plugin/Vfx.hpp"
 
 #include "core/Log.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "core/vr/DepthLayer.hpp"
 #include "core/vr/SettingsFile.hpp"
 #include "core/vr/VfxBolt.hpp"
@@ -80,6 +81,7 @@ struct Settings {
     vfx_draw::Look look;
 };
 Settings gSettings;
+std::atomic<bool> gSettingsOn{true};
 std::atomic<bool> gSettingsLoaded{false};
 std::mutex gSettingsInitMutex;
 
@@ -96,6 +98,7 @@ void LoadSettings() {
         return;
     }
     gSettings.on = vr::settings_file::Int(L"Vfx", L"on", 1, path.c_str()) != 0;
+    gSettingsOn.store(gSettings.on, std::memory_order_relaxed);
     auto number = [&](wchar_t const* key, float fallback) {
         wchar_t text[32] = {};
         vr::settings_file::String(L"Vfx", key, L"", text, 32, path.c_str());
@@ -124,7 +127,7 @@ void LoadSettings() {
 // The shaders, compiled on a worker thread at the first stereo frame (DrawEye's first call): 0 not started, 1 compiling, 2 ready,
 // 3 failed. The host is never unloaded while the game runs, so the worker's globals outlive it.
 std::atomic<int> gCompile{0};
-vfx_draw::Shaders gShaders;
+vfx_draw::Shaders& gShaders = *new vfx_draw::Shaders();
 std::string gCompileError;
 double gCompileMs = 0.0;
 
@@ -144,17 +147,46 @@ void StartCompile() {
 }
 
 // The render thread's state.
+struct EyeRtvEntry {
+    ID3D11Texture2D* texture = nullptr;
+    DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+    ComPtr<ID3D11RenderTargetView> rtv;
+};
+
 struct Gpu {
     ID3D11Device* device = nullptr;  // the device the resources below belong to
     vfx_draw::Renderer renderer;
     ComPtr<ID3DDeviceContextState> state;
     bool failed = false;
+    std::uint64_t failedMs = 0;
     ComPtr<ID3D11Texture2D> scene;
     ComPtr<ID3D11ShaderResourceView> sceneView;
     D3D11_TEXTURE2D_DESC sceneDesc{};
     DXGI_FORMAT sceneViewFormat = DXGI_FORMAT_UNKNOWN;
+    std::vector<EyeRtvEntry> eyeRtvs;
 };
-Gpu gGpu;
+Gpu& gGpu = *new Gpu();
+
+ID3D11RenderTargetView* CachedEyeRtv(ID3D11Device* device, ID3D11Texture2D* image, DXGI_FORMAT view) {
+    for (EyeRtvEntry const& e : gGpu.eyeRtvs) {
+        if (e.texture == image && e.format == view) {
+            return e.rtv.Get();
+        }
+    }
+    if (gGpu.eyeRtvs.size() >= 16) {
+        gGpu.eyeRtvs.clear();
+    }
+    D3D11_RENDER_TARGET_VIEW_DESC rv{};
+    rv.Format = view;
+    rv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+    ComPtr<ID3D11RenderTargetView> target;
+    if (FAILED(device->CreateRenderTargetView(image, &rv, &target))) {
+        return nullptr;
+    }
+    ID3D11RenderTargetView* raw = target.Get();
+    gGpu.eyeRtvs.push_back(EyeRtvEntry{image, view, std::move(target)});
+    return raw;
+}
 
 kit::Settings const gKit;
 kit::Frame gFrame;
@@ -184,7 +216,7 @@ bool gToldFormat = false, gToldNoDepth = false, gToldDepth = false;
 bool gWarmed = false;
 
 void WarmFrame(XrPosef const& pose, kit::Frame& frame) {
-    frame = {};
+    frame.Reset();
     XrQuaternionf const q = pose.orientation;
     // The view's +Z (behind the eye), turned into the world: 2 m back, so nothing reaches the eye's picture.
     XrVector3f const back{2.0f * (2.0f * (q.x * q.z + q.w * q.y)), 2.0f * (2.0f * (q.y * q.z - q.w * q.x)),
@@ -240,12 +272,17 @@ bool EnsureGpu(ID3D11Device* device) {
         return true;
     }
     if (gGpu.device == device && gGpu.failed) {
-        return false;
+        std::uint64_t const now = NowMs();
+        if (gCompile.load() == 3 || now < gGpu.failedMs || now - gGpu.failedMs < 3000) {
+            return false;
+        }
+        gGpu.failed = false;
     }
     int const compiled = gCompile.load();
     if (compiled == 3) {
         gGpu.device = device;
         gGpu.failed = true;
+        gGpu.failedMs = NowMs();
         log::Warn("vfx: the shaders didn't compile ({}): the power VFX stay off this session", gCompileError);
         return false;
     }
@@ -269,7 +306,8 @@ bool EnsureGpu(ID3D11Device* device) {
     }
     if (!error.empty()) {
         gGpu.failed = true;
-        log::Warn("vfx: the renderer could not start ({}): the power VFX stay off this session", error);
+        gGpu.failedMs = NowMs();
+        log::Warn("vfx: the renderer could not start ({}): will retry in 3 s", error);
         return false;
     }
     log::Info("vfx: the renderer is ready (its own device context state; the shaders compiled in {:.0f} ms on a worker thread)", gCompileMs);
@@ -485,11 +523,11 @@ bool WatchEmitter(XrVector3f& out) {
 }
 
 bool WantsDepth() {
-    return gSettings.on && NowMs() < gWantDepthUntilMs.load();
+    return gSettingsOn.load(std::memory_order_acquire) && NowMs() < gWantDepthUntilMs.load();
 }
 
 bool WarmPending() {
-    return gSettings.on && !gWarmed && gCompile.load() == 2;
+    return gSettingsOn.load(std::memory_order_acquire) && !gWarmed && gCompile.load() == 2;
 }
 
 void Prepare() {
@@ -651,11 +689,8 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
     if (!EnsureScene(device.Get(), desc, view)) {
         return;
     }
-    D3D11_RENDER_TARGET_VIEW_DESC rv{};
-    rv.Format = view;
-    rv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-    ComPtr<ID3D11RenderTargetView> target;
-    if (FAILED(device->CreateRenderTargetView(image, &rv, &target))) {
+    ID3D11RenderTargetView* const target = CachedEyeRtv(device.Get(), image, view);
+    if (target == nullptr) {
         return;
     }
     // The eye's world depth, as the engine wrote it, with the range that turns it into distances.
@@ -699,7 +734,7 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
     vfx_draw::Eye eyeView;
     eyeView.pose = pose;
     eyeView.fov = fov;
-    gGpu.renderer.Draw(context, target.Get(), 0, 0, static_cast<int>(desc.Width), static_cast<int>(desc.Height), eyeView, inputs, gFrame, gKit,
+    gGpu.renderer.Draw(context, target, 0, 0, static_cast<int>(desc.Width), static_cast<int>(desc.Height), eyeView, inputs, gFrame, gKit,
         gSettings.look);
     context1->SwapDeviceContextState(previous.Get(), nullptr);
 
@@ -780,8 +815,16 @@ std::string StatusJson() {
     }
     bolts += "]";
     return std::format("{{\"on\": {}, \"dash\": {}, \"bolts\": {}, \"boltsSeen\": {}, \"draws\": {}, \"renderer\": {}}}",
-        gSettings.on ? "true" : "false", dash, bolts, gBoltsSeen.load(), gDraws.load(),
+        gSettingsOn.load(std::memory_order_acquire) ? "true" : "false", dash, bolts, gBoltsSeen.load(), gDraws.load(),
         gGpu.renderer.Ready() ? "\"ready\"" : gGpu.failed ? "\"failed\"" : "\"not started\"");
 }
+
+namespace {
+void ReleaseGpu() {
+    gGpu = {};
+    gWarmed = false;
+}
+d3d11::resources::Registration const kRegisterVfx("Vfx", &ReleaseGpu);
+}  // namespace
 
 }  // namespace mevr::host::vfx

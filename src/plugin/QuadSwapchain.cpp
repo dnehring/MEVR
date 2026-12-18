@@ -21,19 +21,41 @@ void QuadSwapchain::Refuse() {
 
 void QuadSwapchain::Forget() {
     swapchains::Forget(handle);
+    session = XR_NULL_HANDLE;
     handle = XR_NULL_HANDLE;
     images.clear();
     rtvs.clear();
     width = height = 0;
     failed = false;
+    dirtyHashValid = false;
 }
 
 void QuadSwapchain::Destroy() {
     swapchains::Destroy(handle);
+    session = XR_NULL_HANDLE;
     handle = XR_NULL_HANDLE;
     images.clear();
     rtvs.clear();
     width = height = 0;
+    dirtyHashValid = false;
+}
+
+ID3D11RenderTargetView* QuadSwapchain::RtvFor(ID3D11Device* device, std::uint32_t index, DXGI_FORMAT format) {
+    if (device == nullptr || index >= images.size()) {
+        return nullptr;
+    }
+    if (rtvs.size() != images.size()) {
+        rtvs.resize(images.size());
+    }
+    if (!rtvs[index]) {
+        D3D11_RENDER_TARGET_VIEW_DESC rv{};
+        rv.Format = format;
+        rv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+        if (FAILED(device->CreateRenderTargetView(images[index], &rv, rtvs[index].GetAddressOf()))) {
+            return nullptr;
+        }
+    }
+    return rtvs[index].Get();
 }
 
 namespace quad_swapchain {
@@ -57,7 +79,9 @@ bool Create(XrSession session, std::uint32_t width, std::uint32_t height, QuadSw
         out.Refuse();  // plugin/Swapchains logged it
         return false;
     }
+    out.session = session;
     out.failed = false;
+    out.dirtyHashValid = false;
     out.rtvs.resize(out.images.size());
     out.width = width;
     out.height = height;
@@ -66,6 +90,9 @@ bool Create(XrSession session, std::uint32_t width, std::uint32_t height, QuadSw
 
 bool Ensure(XrSession session, QuadSwapchain& swapchain, std::uint32_t width, std::uint32_t height, char const* what,
     char const* name, std::function<void()> evict) {
+    if (swapchain.handle != XR_NULL_HANDLE && swapchain.session != session) {
+        swapchain.Forget();
+    }
     if (swapchain.handle != XR_NULL_HANDLE && (swapchain.width != width || swapchain.height != height)) {
         swapchain.Destroy();
     }

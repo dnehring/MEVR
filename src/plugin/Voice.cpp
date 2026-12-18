@@ -100,7 +100,9 @@ std::mutex gKeytermsMutex;
 std::string gPendingKeyterms;  // set before the DLL loaded
 std::uint64_t gNextRequestMs = 0;
 std::uint64_t gNextLogMs = 0;
-unsigned gTaken = 0, gListens = 0;
+std::atomic<unsigned> gTaken{0};
+unsigned gListens = 0;
+std::mutex gLastLineMutex;
 std::string gLastLine;
 
 // The menu's bug report (research/100 section 3): while it dictates, the recognizer's lines are the description, not orders.
@@ -510,8 +512,6 @@ void SignalStop() {
     if (gJobMutex.try_lock()) {
         if (gJob.joinable()) gJob.detach();
         gJobMutex.unlock();
-    } else if (gJob.joinable()) {
-        gJob.detach();
     }
 }
 
@@ -535,8 +535,11 @@ void SetListen(int on) {
 bool TakeLine(vr::voice::Line* out) {
     if (out == nullptr || !gLoaded.load() || gDictating.load()) return false;  // a report's description isn't an order
     if (gFns.take(out, sizeof *out) == 0) return false;
-    ++gTaken;
-    gLastLine = out->text;
+    gTaken.fetch_add(1, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(gLastLineMutex);
+        gLastLine = out->text;
+    }
     return true;
 }
 
@@ -673,10 +676,15 @@ void ClearDictation() {
 std::string StatusJson() {
     vr::voice::State s;
     GetState(&s);
+    std::string lastLine;
+    {
+        std::lock_guard<std::mutex> lock(gLastLineMutex);
+        lastLine = gLastLine;
+    }
     return std::format("{{\"status\": {}, \"listening\": {}, \"draining\": {}, \"keyHeld\": {}, \"level\": {}, \"device\": {}, \"model\": {}, \"error\": {}, \"loadMs\": {}, "
-                       "\"transcribeMs\": {}, \"listens\": {}, \"lines\": {}, \"taken\": {}, \"lastLine\": {}, \"model\": {}}}",
+                       "\"transcribeMs\": {}, \"listens\": {}, \"lines\": {}, \"taken\": {}, \"lastLine\": {}, \"llm\": {}}}",
         s.status, s.listening != 0 ? "true" : "false", s.draining != 0 ? "true" : "false", s.keyHeld != 0 ? "true" : "false", json::JsonNumber(s.level), json::JsonString(s.device),
-        json::JsonString(s.model), json::JsonString(s.error), s.loadMs, s.transcribeMs, s.listens, s.lines, gTaken, json::JsonString(gLastLine), voice_model::StatusJson());
+        json::JsonString(s.model), json::JsonString(s.error), s.loadMs, s.transcribeMs, s.listens, s.lines, gTaken.load(std::memory_order_relaxed), json::JsonString(lastLine), voice_model::StatusJson());
 }
 
 }  // namespace mevr::host::voice

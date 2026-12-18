@@ -24,4 +24,7 @@ void OnSwapChain(void* swapChain) noexcept;
 
 // How many GetDesc1 answers the session gave so far (for the resize lines).
 int AnswersSoFar() noexcept;
+
+// True when the game's swap chain was explicitly set to HDR10 (ST.2084 PQ, Rec.2020) via SetColorSpace1.
+bool SwapChainIsHdr10() noexcept;
 } // namespace mevr::host::hdr_display

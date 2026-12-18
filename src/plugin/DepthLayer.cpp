@@ -13,6 +13,8 @@
 
 #include "core/Log.hpp"
 #include "core/PngFile.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
+#include "core/d3d11/StateGuard.hpp"
 #include "core/d3d11/VideoMemory.hpp"
 #include "core/vr/DepthLayer.hpp"
 #include "core/vr/ImageConvert.hpp"
@@ -79,7 +81,7 @@ constexpr char const* kExtension = "XR_KHR_composition_layer_depth";
 constexpr std::uint64_t kLogEveryMs = 10000;
 
 Settings gSettings;
-TemporalGuides gTemporal[2];
+std::array<TemporalGuides, 2>& gTemporal = *new std::array<TemporalGuides, 2>();
 bool gGuidesDrawn = false;
 std::mutex gStatusMutex;
 #if defined(MEVR_STEREO_NGX)
@@ -101,7 +103,7 @@ std::filesystem::path gWalkFolder;
 bool gSrTiming = false;
 bool gDlssFailed = false;
 bool gWarmupTried = false;
-std::unique_ptr<dlss::Stereo> gSr;
+std::unique_ptr<dlss::Stereo>& gSr = *new std::unique_ptr<dlss::Stereo>();
 dlss::Grid gSrGrid{};
 ID3D11Device* gSrDevice = nullptr;
 void* gSrSession = nullptr;
@@ -118,7 +120,7 @@ struct SrTimer {
     bool pending{};
     bool oneEye{};   // AFW's one reconstructed eye
 };
-std::array<SrTimer, 4> gSrTimers{};
+std::array<SrTimer, 4>& gSrTimers = *new std::array<SrTimer, 4>();
 SrTimer* gActiveTimer{};
 unsigned gSrTicks{}, gSrSamples{};
 std::array<double, 3> gSrMs{};
@@ -431,7 +433,7 @@ struct CopyTiming {
     int used = 0;
     bool open = false, pending = false;
 };
-std::array<CopyTiming, 4> gCopyTimings;
+std::array<CopyTiming, 4>& gCopyTimings = *new std::array<CopyTiming, 4>();
 unsigned gCopyTimingNext = 0;
 bool gCopyTimingTried = false;
 double gCopyMsSum = 0.0;
@@ -482,6 +484,32 @@ bool CopyInto(ID3D11DeviceContext* context, Copy& c, ID3D11Resource* source, D3D
     ++gCopies;
     gCopyBytes += static_cast<std::uint64_t>(desc.Width) * desc.Height * 4u;
     return true;
+}
+
+ComPtr<ID3D11Texture2D> BoundDepthTarget(ID3D11DeviceContext* context, UINT expectW, UINT expectH,
+    bool allowTaller, D3D11_TEXTURE2D_DESC& outDesc) {
+    outDesc = {};
+    if (context == nullptr) {
+        return nullptr;
+    }
+    ComPtr<ID3D11DepthStencilView> dsv;
+    context->OMGetRenderTargets(0, nullptr, &dsv);
+    ComPtr<ID3D11Resource> bound;
+    ComPtr<ID3D11Texture2D> texture;
+    if (dsv != nullptr) {
+        dsv->GetResource(&bound);
+    }
+    if (bound == nullptr || FAILED(bound.As(&texture))) {
+        return nullptr;
+    }
+    texture->GetDesc(&outDesc);
+    bool const sized = expectW != 0
+        ? (outDesc.Width == expectW && (allowTaller ? outDesc.Height >= expectH : outDesc.Height == expectH))
+        : outDesc.Width >= 512;
+    if (outDesc.SampleDesc.Count == 1 && sized && FamilyOf(outDesc.Format).copy != DXGI_FORMAT_UNKNOWN) {
+        return texture;
+    }
+    return nullptr;
 }
 
 namespace {
@@ -540,7 +568,7 @@ struct Chain {
     std::string formats;   // what the runtime offers (logged once)
     bool noFormat = false; // none we write: no depth for the session (logged once)
 };
-Chain gChain;
+Chain& gChain = *new Chain();
 
 void LetGo() {
     if (gChain.handle != XR_NULL_HANDLE) {
@@ -675,7 +703,7 @@ struct Pipeline {
     std::array<Timing, 4> timings;
     unsigned next = 0;
 };
-Pipeline gPipe;
+Pipeline& gPipe = *new Pipeline();
 
 bool EnsurePipeline(ID3D11Device* device) {
     if (gPipe.tried) {
@@ -723,76 +751,19 @@ bool EnsurePipeline(ID3D11Device* device) {
     return true;
 }
 
-// What the pass changes, put back after it.
+// What the pass changes, put back after it (delegates to shared core/d3d11/StateGuard, which saves/unbinds GS/HS/DS
+// and clears SRVs before restoring RTVs/DSV).
 struct SavedState {
-    ID3D11DeviceContext* c = nullptr;
-    ComPtr<ID3D11RenderTargetView> rtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT];
-    ComPtr<ID3D11DepthStencilView> dsv;
-    ComPtr<ID3D11DepthStencilState> depth;
-    UINT stencilRef = 0;
-    ComPtr<ID3D11BlendState> blend;
-    float blendFactor[4] = {};
-    UINT sampleMask = 0xFFFFFFFFu;
-    ComPtr<ID3D11RasterizerState> raster;
-    D3D11_VIEWPORT viewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
-    UINT viewportCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-    D3D11_PRIMITIVE_TOPOLOGY topology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
-    ComPtr<ID3D11InputLayout> layout;
-    ComPtr<ID3D11VertexShader> vs;
-    ComPtr<ID3D11GeometryShader> gs;
-    ComPtr<ID3D11HullShader> hs;
-    ComPtr<ID3D11DomainShader> ds;
-    ComPtr<ID3D11PixelShader> ps;
-    ComPtr<ID3D11ShaderResourceView> srv[4];
-    UINT srvCount = gSettings.temporalGuides ? 4 : 2;
-    ComPtr<ID3D11Buffer> cb;
-    explicit SavedState(ID3D11DeviceContext* context) : c(context) {
-        ID3D11RenderTargetView* r[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
-        c->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, r, &dsv);
-        for (int i = 0; i < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i) {
-            rtv[i].Attach(r[i]);
-        }
-        c->OMGetDepthStencilState(&depth, &stencilRef);
-        c->OMGetBlendState(&blend, blendFactor, &sampleMask);
-        c->RSGetState(&raster);
-        c->RSGetViewports(&viewportCount, viewports);
-        c->IAGetPrimitiveTopology(&topology);
-        c->IAGetInputLayout(&layout);
-        c->VSGetShader(&vs, nullptr, nullptr);
-        c->GSGetShader(&gs, nullptr, nullptr);
-        c->HSGetShader(&hs, nullptr, nullptr);
-        c->DSGetShader(&ds, nullptr, nullptr);
-        c->PSGetShader(&ps, nullptr, nullptr);
-        ID3D11ShaderResourceView* s[4]{};
-        c->PSGetShaderResources(0, srvCount, s);
-        for (UINT i = 0; i < srvCount; ++i) srv[i].Attach(s[i]);
-        c->PSGetConstantBuffers(0, 1, &cb);
-        c->GSSetShader(nullptr, nullptr, 0);
-        c->HSSetShader(nullptr, nullptr, 0);
-        c->DSSetShader(nullptr, nullptr, 0);
-    }
-    ~SavedState() {
-        ID3D11RenderTargetView* r[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
-        for (int i = 0; i < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i) {
-            r[i] = rtv[i].Get();
-        }
-        c->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, r, dsv.Get());
-        c->OMSetDepthStencilState(depth.Get(), stencilRef);
-        c->OMSetBlendState(blend.Get(), blendFactor, sampleMask);
-        c->RSSetState(raster.Get());
-        c->RSSetViewports(viewportCount, viewports);
-        c->IASetPrimitiveTopology(topology);
-        c->IASetInputLayout(layout.Get());
-        c->VSSetShader(vs.Get(), nullptr, 0);
-        c->GSSetShader(gs.Get(), nullptr, 0);
-        c->HSSetShader(hs.Get(), nullptr, 0);
-        c->DSSetShader(ds.Get(), nullptr, 0);
-        c->PSSetShader(ps.Get(), nullptr, 0);
-        ID3D11ShaderResourceView* s[4] = {srv[0].Get(), srv[1].Get(), srv[2].Get(), srv[3].Get()};
-        c->PSSetShaderResources(0, srvCount, s);
-        ID3D11Buffer* b = cb.Get();
-        c->PSSetConstantBuffers(0, 1, &b);
-    }
+    mevr::d3d11::StateGuard guard;
+    explicit SavedState(ID3D11DeviceContext* context)
+        : guard(context, [] {
+              mevr::d3d11::StateGuardOptions o{};
+              o.psSrvs = gSettings.temporalGuides ? 4u : 2u;
+              o.psCbs = 1;
+              o.vsCbs = 0;
+              o.psSamplers = 0;
+              return o;
+          }()) {}
 };
 
 double gGpuMsSum = 0.0;
@@ -849,7 +820,7 @@ struct Shot {
     std::array<Image, 6> readback;  // depth, colour, temporal guides; retain successful maps across Presents
     DXGI_FORMAT depthFormat = DXGI_FORMAT_UNKNOWN;
 };
-std::unique_ptr<Shot> gShot;
+std::unique_ptr<Shot>& gShot = *new std::unique_ptr<Shot>();
 std::string gLastShotStamp;
 
 bool Stage(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* source, UINT subresource, Staged& out,
@@ -1208,7 +1179,7 @@ struct Sample {
     bool wide = false;
     std::uint32_t eyeWidth = 0;
 };
-std::unique_ptr<Sample> gSample;
+std::unique_ptr<Sample>& gSample = *new std::unique_ptr<Sample>();
 
 void FinishSample(ID3D11DeviceContext* c) {
     if (gSample == nullptr || ++gSample->presents < 3) {
@@ -2243,6 +2214,25 @@ bool DepthLayerWanted() noexcept {
 }
 
 void DepthLayerInstance(bool enabled) noexcept {
+    static bool registeredCleanup = false;
+    if (!registeredCleanup) {
+        registeredCleanup = true;
+        mevr::d3d11::resources::Register("DepthLayer", [] {
+            dl::LetGo();
+            dl::gChain = dl::Chain{};
+            dl::gPipe = dl::Pipeline{};
+            dl::gCopyTimings = {};
+            dl::gCopyTimingTried = false;
+            dl::gTemporal[0].Shutdown();
+            dl::gTemporal[1].Shutdown();
+            dl::gShot.reset();
+            dl::gSample.reset();
+            dl::capture::Drop();
+#if defined(MEVR_STEREO_NGX)
+            MevrSeams::StereoDlssStopped();
+#endif
+        });
+    }
     dl::LoadSettings();
     dl::gInstanceHas = enabled && dl::gSettings.on;
     auto maybeCaptureOnly = []() {

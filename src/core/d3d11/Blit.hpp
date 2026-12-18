@@ -21,8 +21,10 @@ public:
     // `shiftX` != 0: drawn a second time over the first, moved that many pixels right (left if negative), as Halcyon's
     // ME2 renderer applies its convergence to an eye (the vacated strip keeps the unshifted picture).
     // False when resources/context cannot support the draw; callers must not mark that image ready.
+    // `sourceIsHdr10`: when true and `source` is R10G10B10A2_UNORM, decode ST.2084 PQ + Rec.2020->Rec.709
+    // instead of assuming SDR sRGB gamma.
     bool Draw(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3D11RenderTargetView* target,
-        UINT targetWidth, UINT targetHeight, int shiftX = 0, bool preserveAspect = false);
+        UINT targetWidth, UINT targetHeight, int shiftX = 0, bool preserveAspect = false, bool sourceIsHdr10 = false);
     // The same with a pixel shader of the caller's (made on this device; it reads t0 through s0, the vertex shader's
     // TEXCOORD0 uv and SV_Position) and its constant buffer at b1 (may be null): no sRGB decode of our own.
     bool DrawWith(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3D11RenderTargetView* target,
@@ -45,14 +47,17 @@ public:
 private:
     bool DrawWithShader(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3D11RenderTargetView* target,
         UINT targetWidth, UINT targetHeight, int shiftX, ID3D11PixelShader* pixelShader, ID3D11Buffer* constantsB1,
-        bool preserveAspect = false);
-    bool EnsureCopy(ID3D11Texture2D* source);
+        bool preserveAspect = false, bool sourceIsHdr10 = false);
+    ID3D11ShaderResourceView* PrepareSource(ID3D11DeviceContext* ctx, ID3D11Texture2D* source, bool allowDirect,
+        D3D11_TEXTURE2D_DESC& outDesc, Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>& transientSrv);
+    bool EnsureCopy(D3D11_TEXTURE2D_DESC const& desc);
 
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
     Microsoft::WRL::ComPtr<ID3DDeviceContextState> state_;
     Microsoft::WRL::ComPtr<ID3D11VertexShader> vs_;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> psPassthrough_;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> psDecodeSrgb_;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> psDecodePq_;
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler_;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> copy_;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> copySrv_;

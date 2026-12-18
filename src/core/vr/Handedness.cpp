@@ -49,6 +49,12 @@ void SetWish(bool gunInLeft, std::uint64_t nowMs) {
     gWishMs.store(nowMs, std::memory_order_relaxed);
 }
 
+void Reset() {
+    gWish.store(false, std::memory_order_relaxed);
+    gWishMs.store(0, std::memory_order_relaxed);
+    gPublished.store(false, std::memory_order_relaxed);
+}
+
 bool Wanted(std::uint64_t nowMs) {
     std::uint64_t const at = gWishMs.load(std::memory_order_relaxed);
     return gWish.load(std::memory_order_relaxed) && at != 0 && nowMs >= at && nowMs - at <= kWishFreshMs;

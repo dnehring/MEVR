@@ -15,5 +15,7 @@ namespace mevr::game::world_drawn {
 void Tick();
 // The world drawn just now: the player's body drawn within `withinMs` of wall time (false before the first move is seen).
 bool Now(std::uint64_t withinMs = 500);
+// Resets cached world/mesh/timestamp state on mod shutdown or hot reload.
+void Shutdown();
 
 } // namespace mevr::game::world_drawn

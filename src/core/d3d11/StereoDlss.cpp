@@ -127,20 +127,43 @@ struct Stereo::Impl {
     Constants layout{};
     Surface colour, depth, motion, model[2], composed[2], sharpened[2];
     float sharpening{};
-    ~Impl() {
-        if (initialized) {
+    void Shutdown() noexcept {
+        if (initialized && ctx && isolated && device) {
             Saved scope(ctx.Get(), isolated.Get());
-            for (auto *h : handle)
-                if (h)
+            for (auto *&h : handle) {
+                if (h) {
                     NVSDK_NGX_D3D11_ReleaseFeature(h);
-            for (auto *p : params)
-                if (p)
+                    h = nullptr;
+                }
+            }
+            for (auto *&p : params) {
+                if (p) {
                     NVSDK_NGX_D3D11_DestroyParameters(p);
-            if (caps)
+                    p = nullptr;
+                }
+            }
+            if (caps) {
                 NVSDK_NGX_D3D11_DestroyParameters(caps);
+                caps = nullptr;
+            }
             NVSDK_NGX_D3D11_Shutdown1(device.Get());
         }
+        initialized = false;
+        for (auto &s : sharpened) s = {};
+        for (auto &s : composed) s = {};
+        for (auto &s : model) s = {};
+        motion = {};
+        depth = {};
+        colour = {};
+        constants.Reset();
+        rcas.Reset();
+        composite.Reset();
+        pack.Reset();
+        isolated.Reset();
+        ctx.Reset();
+        device.Reset();
     }
+    ~Impl() { Shutdown(); }
     void Dispatch(ID3D11ComputeShader *shader, UINT w, UINT h, ID3D11ShaderResourceView **inputs, UINT ni,
                   ID3D11UnorderedAccessView **outputs, UINT no) {
         auto *cb = constants.Get();
@@ -174,6 +197,7 @@ void Stereo::Open(ID3D11Device *d, Grid grid, const std::filesystem::path &runti
     if (!std::filesystem::is_regular_file(runtimeDir / L"nvngx_dlss.dll"))
         throw std::runtime_error("missing nvngx_dlss.dll in the configured SR runtime directory");
     std::filesystem::create_directories(cacheDir);
+    try {
     s.grid = grid;
     s.device = d;
     ComPtr<ID3D11Device1> dev;
@@ -281,6 +305,10 @@ void Stereo::Open(ID3D11Device *d, Grid grid, const std::filesystem::path &runti
         s.model[e].Create(d, s.ow, s.oh, DXGI_FORMAT_R8G8B8A8_UNORM);
         if (grid.fixedFovea)
             s.composed[e].Create(d, grid.targetWidth, grid.targetHeight, DXGI_FORMAT_R8G8B8A8_UNORM);
+    }
+    } catch (...) {
+        s.Shutdown();
+        throw;
     }
 }
 std::array<ID3D11Texture2D *, 2> Stereo::Evaluate(const std::array<Input, 2> &pair, bool reset) {

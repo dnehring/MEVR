@@ -254,6 +254,7 @@ bool AddScopedHandler(ue3::Function* function, ScopedCall::Enter enter, ScopedCa
     if (!function || !enter || !leave) return false;
     std::size_t count = 0;
     for (auto const& entry : gScopes) {
+        if (entry.function == function && entry.registration.enter == enter && entry.registration.leave == leave) return true;
         if (entry.function == function && ++count >= ScopedCall::kCapacity) return false;
     }
     gScopes.push_back({function, {enter, leave}});
@@ -263,6 +264,10 @@ bool AddScopedHandler(ue3::Function* function, ScopedCall::Enter enter, ScopedCa
 void AddPostHandler(ue3::Function* function, Handler handler) {
     // Room reserved up front: a handler added on the game thread after the hook is in (game/PowerVfx's for a content class
     // loaded later) never moves the table under a script call another thread is running.
+    if (function == nullptr || handler == nullptr) return;
+    for (auto const& entry : gHandlers) {
+        if (entry.function == function && entry.handler == handler) return;
+    }
     if (gHandlers.capacity() < 512) {
         gHandlers.reserve(512);
     }
@@ -270,6 +275,10 @@ void AddPostHandler(ue3::Function* function, Handler handler) {
 }
 
 void AddFramePostHandler(ue3::Function* function, FramePostHandler handler) {
+    if (function == nullptr || handler == nullptr) return;
+    for (auto const& entry : gFrameHandlers) {
+        if (entry.function == function && entry.handler == handler) return;
+    }
     if (gFrameHandlers.capacity() < 64) {
         gFrameHandlers.reserve(64);
     }
@@ -277,6 +286,10 @@ void AddFramePostHandler(ue3::Function* function, FramePostHandler handler) {
 }
 
 void AddSkipHandler(ue3::Function* function, SkipHandler handler) {
+    if (function == nullptr || handler == nullptr) return;
+    for (auto const& entry : gSkips) {
+        if (entry.function == function && entry.handler == handler) return;
+    }
     if (gSkips.capacity() < 64) {
         gSkips.reserve(64);
     }
@@ -296,6 +309,10 @@ ue3::Function* ScopedCallerFunction() {
 }
 
 void AddAnswerHandler(ue3::Function* function, AnswerHandler handler) {
+    if (function == nullptr || handler == nullptr) return;
+    for (auto const& entry : gAnswers) {
+        if (entry.function == function && entry.handler == handler) return;
+    }
     if (gAnswers.capacity() < 256) {
         gAnswers.reserve(256);   // (room for a late add, as AddPostHandler's)
     }

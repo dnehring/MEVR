@@ -4,6 +4,7 @@
 #include "plugin/Vignette.hpp"
 
 #include "core/Log.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "core/vr/Comfort.hpp"
 #include "plugin/TestLoop.hpp"
 #include "plugin/Swapchains.hpp"
@@ -52,7 +53,7 @@ XrSwapchain gSwapchain = XR_NULL_HANDLE;
 std::vector<ID3D11Texture2D*> gImages;  // owned by the runtime
 bool gSwapchainFailed = false;  // refused at gSwapchainFailedMs
 std::uint64_t gSwapchainFailedMs = 0;
-ComPtr<ID3D11Texture2D> gTexture;       // our copy, refilled from the CPU
+ComPtr<ID3D11Texture2D>& gTexture = *new ComPtr<ID3D11Texture2D>();       // our copy, refilled from the CPU
 cf::HalfExtents gExtents;
 std::vector<std::uint8_t> gMask;
 std::vector<std::uint32_t> gPixels;
@@ -132,6 +133,7 @@ bool EnsureSwapchain(ID3D11Device* device) {
         swapchains::Destroy(gSwapchain);
         gSwapchain = XR_NULL_HANDLE;
         gImages.clear();
+        gTexture.Reset();
         gLevel = -1;
     };
     XrResult r = gSwapchain == XR_NULL_HANDLE ? swapchains::Create(gSession, info, "vignette", evict, gSwapchain, gImages) : XR_SUCCESS;
@@ -217,6 +219,14 @@ void Forget() {
     gTarget.store(0.0f, std::memory_order_relaxed);
     gTargetMs.store(0, std::memory_order_relaxed);
 }
+
+namespace {
+void ReleaseGpu() {
+    gTexture.Reset();
+    ForgetSession();
+}
+d3d11::resources::Registration const kRegisterVignette("Vignette", &ReleaseGpu);
+} // namespace
 
 XrCompositionLayerQuad const* Layer(Frame const& frame) {
     // The usual case costs this much: nothing wanted, nothing showing.

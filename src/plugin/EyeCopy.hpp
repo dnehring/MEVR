@@ -32,4 +32,8 @@ void Reset();
 // True when D3D11's CopyResource can copy between the two formats (one typeless family). Exposed for the tests.
 bool CopyCompatible(DXGI_FORMAT a, DXGI_FORMAT b);
 
+// Override HDR10 (ST.2084 PQ) detection for R10G10B10A2_UNORM sources (primarily for offline tests; live sequel hosts
+// also query hdr_display::SwapChainIsHdr10()).
+void SetSourceHdr10(bool hdr10) noexcept;
+
 } // namespace mevr::host::eye_copy

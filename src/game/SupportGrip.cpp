@@ -12,10 +12,11 @@
 #include "game/BodyCalibration.hpp"
 #include "game/GunHand.hpp"
 #include "game/CockpitPanel.hpp"
-#include "game/CockpitProbe.hpp"
+#include "game/VehicleControls.hpp"
 #include "game/Comfort.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/Holsters.hpp"
+#include "game/InputArbiter.hpp"
 #include "game/MakoControls.hpp"
 #include "game/Melee.hpp"
 #include "game/Posture.hpp"
@@ -71,11 +72,12 @@ bool gLoggedMasked = false;  // the grab zone hidden from the pad mapping for th
 bool gRequested = false;
 
 std::atomic<bool> gHeld{false};
-// The pad mapping's input, written each game tick, read from XInput polls.
-std::atomic<float> gDistance{-1.0f};
-std::atomic<float> gAcquire{0.12f};
-std::atomic<float> gRelease{0.22f};
-std::atomic<std::uint32_t> gFlags{gamepad::kFlagLeftTrigger | gamepad::kFlagSupportAims};
+// The pad mapping's input, written each game tick behind a lock-free seqlock, read from XInput polls.
+vr::pad_policy::PolicyLatch gPolicy{static_cast<std::uint64_t>(gamepad::kFlagLeftTrigger | gamepad::kFlagSupportAims)};
+float gLastDistance = -1.0f;
+float gLastAcquire = 0.12f;
+float gLastRelease = 0.22f;
+bool gLastSupportAims = true;
 
 // Heartbeat: the nearest the left hand came to the foregrip, and the last write's result.
 double gNearest = 1e9;
@@ -289,13 +291,9 @@ void Tick(double deltaSeconds, bool requested) {
         log::Info("support grip: the grab zone is {} the pad mapping ({})", masked ? "hidden from" : "back for",
             masked ? "the left hand is at the receiver of a hot gun: a squeeze vents it" : "the hand left the receiver, or the gun is cool");
     }
-    gDistance.store(distance, std::memory_order_relaxed);
-    gAcquire.store(static_cast<float>(controls.acquireMeters), std::memory_order_relaxed);
-    gRelease.store(static_cast<float>(controls.releaseMeters), std::memory_order_relaxed);
-    gamepad::Options options;
-    options.leftTrigger = controls.leftTrigger;
-    options.leftTriggerShoulder = controls.leftTriggerLB;
-    options.gripShoulder = controls.gripLB || !controls.supportGrip;
+    gLastDistance = distance;
+    gLastAcquire = static_cast<float>(controls.acquireMeters);
+    gLastRelease = static_cast<float>(controls.releaseMeters);
     // Aimed fire: both hands on the gun and, unless turned off, the gun at the shoulder.
     bool const shouldered = AtShoulder();
     // The shouldered stock: both hands on a two-handed gun at the calibrated shoulder (a stock point measured).
@@ -310,33 +308,18 @@ void Tick(double deltaSeconds, bool requested) {
                        : "the gun hand's grip is the controller's again");
     }
 #if defined(MEVR_GAME_LE1)
-    options.supportAims = (controls.sniperAims || weapon::Type() != weapon::RangedType::Sniper) &&
-                          (!controls.aimAtShoulder || shouldered);
+    gLastSupportAims = (controls.sniperAims || weapon::Type() != weapon::RangedType::Sniper) &&
+                       (!controls.aimAtShoulder || shouldered);
 #else
     // The sequels hold no LT (engine::adapter::kSupportGripHoldsLt: their LT is the game's zoom, the camera's and the rest's);
     // the shot's own calculations are zoomed instead (game/ZoomedShots), a sniper rifle's too (ME1 left it out because its
     // LT is the game's scope camera).
-    options.supportAims = engine::adapter::kSupportGripHoldsLt;
+    gLastSupportAims = engine::adapter::kSupportGripHoldsLt;
     bool const shoulderedAim = !controls.aimAtShoulder || shouldered;
 #endif
-    holsters::AdjustPad(options);  // RB kept off a squeeze at a holster; the wheel's LB if turned off
-    squad_weapons::AdjustPad(options);  // the squad menu's controls while it's open; no LB from a left grip away
-    power_wheel::AdjustPad(options);  // X is the power wheel's on foot; the left hand its own while it's open (research/55)
-    throwables::AdjustPad(options);  // X off on foot if turned off; no RB from a squeeze at the grenade slot
-    melee::AdjustPad(options);  // B never the game's melee on foot (meleeButton = 0): squad placement's, every game
-    comfort::AdjustPad(options);  // our own turn (no right-stick X for the game) and walking toward the left hand
-    squad_place::AdjustPad(options);  // Y on foot is placement's (kept from the game; ME1's medi-gel on B); no turn while placing
-    squad_power_wheel::AdjustPad(options);  // A and the right stick are the squad's power wheel's while it's open
-    mako_controls::AdjustPad(options);  // the Mako's lever and stick (research/46): a squeeze there is theirs, and their buttons
-    cockpit_panel::AdjustPad(options);  // the cockpit's extraction handle (research/48 section 27): a squeeze there is the handle's
-    options.cockpitLook = cockpit_probe::Riding();  // the head looks round the cockpit in the Mako (research/47)
-    options.physicalCrouch = posture::PhysicallyCrouched();  // the host's crouch camera keeps the real head's height
-#if !defined(MEVR_GAME_LE1)
-    posture::AdjustPad(options);  // the sequels' L3 is the crouch toggle (the mod's), kept from the game
-#endif
-    gFlags.store(gamepad::ToFlags(options), std::memory_order_relaxed);
+    RefreshPadOptions();
 #if defined(MEVR_GAME_LE1)
-    bool const aiming = options.supportAims && gHeld.load(std::memory_order_relaxed) && requested;
+    bool const aiming = gLastSupportAims && gHeld.load(std::memory_order_relaxed) && requested;
 #else
     bool const aiming = shoulderedAim && gHeld.load(std::memory_order_relaxed) && requested;
     zoomed_shots::Update(aiming, sights::ScopedAimedFire(), sights::AimedFire());
@@ -399,11 +382,40 @@ void Tick(double deltaSeconds, bool requested) {
                 gForegrip && gForegrip->twoHandAim
                     ? "the barrel turns to put the foregrip on the line between the hands (one fixed relation)"
                     : "the right hand keeps aiming",
-                options.supportAims ? "; the game sees LT held (focused fire)" : "; no LT (sniper rifle, sniperAims = 0)");
+                gLastSupportAims ? "; the game sees LT held (focused fire)" : "; no LT (sniper rifle, sniperAims = 0)");
         } else {
             log::Info("support grip: released ({})", distance < 0.0f ? "no gun or arm IK" : std::format("{:.2f} m from the grab zone", distance));
         }
     }
+}
+
+void RefreshPadOptions() {
+    hand_calibration::Controls const controls = hand_calibration::GetControls();
+    gamepad::Options options;
+    options.leftTrigger = controls.leftTrigger;
+    options.leftTriggerShoulder = controls.leftTriggerLB;
+    options.gripShoulder = controls.gripLB || !controls.supportGrip;
+    options.supportAims = gLastSupportAims;
+    holsters::AdjustPad(options);  // RB kept off a squeeze at a holster; the wheel's LB if turned off
+    squad_weapons::AdjustPad(options);  // the squad menu's controls while it's open; no LB from a left grip away
+    power_wheel::AdjustPad(options);  // X is the power wheel's on foot; the left hand its own while it's open (research/55)
+    throwables::AdjustPad(options);  // X off on foot if turned off; no RB from a squeeze at the grenade slot
+    melee::AdjustPad(options);  // B never the game's melee on foot (meleeButton = 0): squad placement's, every game
+    comfort::AdjustPad(options);  // our own turn (no right-stick X for the game) and walking toward the left hand
+    squad_place::AdjustPad(options);  // Y on foot is placement's (kept from the game; ME1's medi-gel on B); no turn while placing
+    squad_power_wheel::AdjustPad(options);  // A and the right stick are the squad's power wheel's while it's open
+    vehicle_controls::AdjustPad(options);  // Mako/Hammerhead controls, cockpit panel, cockpitLook, HOTAS
+    options.physicalCrouch = posture::PhysicallyCrouched();  // the host's crouch camera keeps the real head's height
+#if !defined(MEVR_GAME_LE1)
+    posture::AdjustPad(options);  // the sequels' L3 is the crouch toggle (the mod's), kept from the game
+#endif
+    input_arbiter::AdjustPad(options);
+    vr::pad_policy::Policy policy{};
+    policy.supportDistance = gLastDistance;
+    policy.supportAcquire = gLastAcquire;
+    policy.supportRelease = gLastRelease;
+    policy.flags = gamepad::ToFlags64(options);
+    gPolicy.Store(policy, 1);
 }
 
 void SetHeld(bool held) {
@@ -418,9 +430,13 @@ double Blend() {
     return gBlend;
 }
 
+vr::pad_policy::Policy PadPolicy() {
+    return gPolicy.Load().policy;
+}
+
 gamepad::Options PadOptions() {
-    return gamepad::FromFlags(gDistance.load(std::memory_order_relaxed), gAcquire.load(std::memory_order_relaxed),
-        gRelease.load(std::memory_order_relaxed), gFlags.load(std::memory_order_relaxed));
+    vr::pad_policy::Policy const p = gPolicy.Load().policy;
+    return gamepad::FromFlags64(p.supportDistance, p.supportAcquire, p.supportRelease, p.flags);
 }
 
 ik::ShoulderFrame ShoulderFrameAt(XrPosef const& head) {
@@ -481,8 +497,11 @@ void Shutdown() {
     gLoggedMasked = false;
     gRequested = false;
     gHeld.store(false);
-    gDistance.store(-1.0f);
-    gFlags.store(gamepad::kFlagLeftTrigger | gamepad::kFlagSupportAims);
+    gLastDistance = -1.0f;
+    gLastAcquire = 0.12f;
+    gLastRelease = 0.22f;
+    gLastSupportAims = true;
+    gPolicy.Reset(static_cast<std::uint64_t>(gamepad::kFlagLeftTrigger | gamepad::kFlagSupportAims));
     gNearest = 1e9;
     gLastSample.reset();
     gNativeIk = ik::NativeIk::Unknown;

@@ -51,7 +51,8 @@
 #include "plugin/QuestPacing.hpp"
 #include "plugin/RecenterTilt.hpp"
 #include "plugin/Renderer.hpp"
-#include "plugin/SequelSquadLayers.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
+#include "plugin/OverlayComposer.hpp"
 #include "plugin/Swapchains.hpp"
 #include "plugin/TestLoop.hpp"
 #include "plugin/TransitionFade.hpp"
@@ -493,9 +494,13 @@ void OnSessionCreated(void* instance, void* session) noexcept {
     auto const xrInstance = static_cast<XrInstance>(instance);
     auto const xrSession = static_cast<XrSession>(session);
     sb::game::SessionCreated(instance, session);
-    // Everything of ours that belonged to the old session: its swapchains, its poses, its latches. (ME3's bridge had the
-    // whole list, ME2's a part of it; a new session is rare enough that the list was never missed.)
-    mevr::host::sequel_squad_layers::ForgetSession();
+    // Everything of ours that belonged to the old session: its swapchains, its poses, its latches.
+    static bool gHadSession = false;
+    if (gHadSession) {
+        mevr::d3d11::resources::ReleaseAll();
+    }
+    gHadSession = true;
+    mevr::host::overlay_composer::ForgetSession();
     mevr::host::wheel_panel::ForgetSession();
 #if defined(MEVR_WITH_MAIN_MENU)
     mevr::host::thespian::ForgetSession();
@@ -534,7 +539,7 @@ void OnSessionCreated(void* instance, void* session) noexcept {
 
 void OnSessionStopped() noexcept {
     sb::game::SessionStopped();
-    mevr::host::sequel_squad_layers::ForgetSession();
+    mevr::host::overlay_composer::ForgetSession();
     mevr::host::wheel_panel::ForgetSession();
 #if defined(MEVR_WITH_MAIN_MENU)
     mevr::host::thespian::ForgetSession();
@@ -668,7 +673,7 @@ void OnRecentered() noexcept {
     sb::game::Recentered();
     mevr::host::recenter_tilt::Committed();  // the orientation RecenterOrientation chose is the app space's now
     mevr::host::xr_host::NoteRecentered();
-    mevr::host::sequel_squad_layers::Recentered();
+    mevr::host::overlay_composer::Recentered();
     mevr::host::wheel_panel::Recentered();
     mevr::host::hud_panel::Recentered();   // the HUD panel straight ahead again, as LE1's
     mevr::host::world_panels::Recenter();  // the 3D cinema screen placed afresh

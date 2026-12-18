@@ -10,6 +10,7 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/Window.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "core/vr/CombatStance.hpp"
 #include "core/vr/Comfort.hpp"
 #include "core/vr/Controllers.hpp"
@@ -157,6 +158,11 @@ void WrapSessionFunctions(void** acquireSwapchainImage, void** waitSwapchainImag
 }
 
 void OnSessionCreated(void* instance, void* session) noexcept {
+    static bool gHadSession = false;
+    if (gHadSession) {
+        mevr::d3d11::resources::ReleaseAll();
+    }
+    gHadSession = true;
     gSession = static_cast<XrSession>(session);
     mevr::host::testloop::OnSessionCreated(gSession);
     mevr::host::swapchains::OnSessionCreated(gSession);  // our swapchains went with the old session

@@ -33,7 +33,11 @@ struct Link {
     void (*hapticContinuous)(int hand, float amplitude, float frequencyHz, float seconds) = nullptr;  // v10: the ear's contact buzz
 };
 
-// Game thread, each tick, before the flat orders' gesture (which must not see the squeeze this claimed).
+// Phase 1 (Sense): checks the radio squeeze gesture at the ear and sets ClaimedLeft() fresh on this tick
+// before input arbitration and other left-squeeze consumers run. Game thread.
+void Claim(double deltaSeconds, Link const& link);
+// Phase 3 (Execute): updates keyterms and drains completed/partial transcripts and model answers AFTER
+// squad_context::Tick() and squad_orders::SetMenuOpen() have refreshed this tick's scene and menu state.
 void Tick(double deltaSeconds, Link const& link);
 // True on the tick a listen started: the squeeze is the radio's.
 bool ClaimedLeft();

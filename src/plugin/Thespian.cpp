@@ -203,6 +203,7 @@ bool EnsureSwapchain(XrSession session) {
         g.swapchain.failedMs = GetTickCount64();
         return false;
     }
+    g.swapchain.failed = false;
     testloop::NameSwapchain(g.swapchain.handle, "thespian");  // snapshots: <stamp>-thespian.png, and in the eyes
     g.needRender = true;
     return true;

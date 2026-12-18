@@ -47,6 +47,7 @@ struct Placed {
     vr::world_ui::Panel projected;  // where it was projected (WristOnce keeps it)
 };
 Placed gPlaced;  // render thread
+std::atomic<bool> gResetPlaced{false};
 std::mutex gMutex;
 std::mutex gOpeningMutex;
 wu::Opening gOpening;
@@ -143,7 +144,12 @@ void Forget() {
     std::lock_guard<std::mutex> const lock(gOpeningMutex);
     if (gOpening.Cancel(0)) log::Info("world ui: reservation cancelled (unload)");
     gGuard = false;
+    gResetPlaced.store(true, std::memory_order_release);
     wu::Forget();
+}
+
+void Recentered() {
+    gResetPlaced.store(true, std::memory_order_release);
 }
 
 unsigned Ownership(int mode) {
@@ -190,6 +196,9 @@ std::optional<Shown> Current(XrVector3f const& eyes, XrQuaternionf const& head, 
     std::uint32_t windowHeight, std::optional<XrVector3f> wrist) {
     auto const state = wu::Latest(kFreshMs);
     std::lock_guard<std::mutex> const lock(gMutex);
+    if (gResetPlaced.exchange(false, std::memory_order_acq_rel)) {
+        gPlaced = {};
+    }
     if (!state || windowWidth == 0 || windowHeight == 0) {
         if (gPlaced.valid && !state) {
             log::Info("world ui: the screen {} is gone", gPlaced.shown.onWrist ? "on the wrist" : "in the room");

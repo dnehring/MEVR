@@ -36,17 +36,50 @@ float3 SrgbToLinear(float3 c) {
     return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
 }
 
+float3 PqToLinearRec709(float3 pq) {
+    // ITU-R BT.2100 ST.2084 EOTF normalized to 203-nit SDR reference white, then Rec.2020 -> Rec.709 primaries.
+    const float m1 = 2610.0 / 16384.0;
+    const float m2 = (2523.0 / 4096.0) * 128.0;
+    const float c1 = 3424.0 / 4096.0;
+    const float c2 = (2413.0 / 4096.0) * 32.0;
+    const float c3 = (2392.0 / 4096.0) * 32.0;
+    float3 p = pow(max(pq, 0.0), 1.0 / m2);
+    float3 num = max(p - c1, 0.0);
+    float3 den = max(c2 - c3 * p, 1e-6);
+    float3 l2020 = (10000.0 / 203.0) * pow(num / den, 1.0 / m1);
+    float3 l709;
+    l709.r =  1.6604910 * l2020.r - 0.5876411 * l2020.g - 0.0728499 * l2020.b;
+    l709.g = -0.1245505 * l2020.r + 1.1328999 * l2020.g - 0.0083494 * l2020.b;
+    l709.b = -0.0181508 * l2020.r - 0.1005789 * l2020.g + 1.1187297 * l2020.b;
+    return max(l709, 0.0);
+}
+
+float3 RollOffHdr(float3 c) {
+    // Keep [0, 0.8] linear SDR 1:1 and smoothly roll off highlights above the knee to [0.8, 1.0)
+    // so PQ HDR10 content (>203 nits) does not hard-clip in sRGB UNORM eye targets.
+    const float k = 0.8;
+    const float s = 1.0 - k;
+    float3 hi = k + s * ((c - k) / ((c - k) + s));
+    return (c <= k) ? c : hi;
+}
+
 float4 PSMain(VSOut i) : SV_Target {
     float3 c = source.Sample(linearClamp, i.uv).rgb;
-#if DECODE_SRGB
+#if DECODE_PQ
+    c = RollOffHdr(PqToLinearRec709(c));
+#elif DECODE_SRGB
     c = SrgbToLinear(c);
 #endif
     return float4(c, 1.0);
 }
 )hlsl";
 
-ComPtr<ID3DBlob> Compile(char const* entry, char const* target, bool decodeSrgb) {
-    D3D_SHADER_MACRO const defines[] = {{"DECODE_SRGB", decodeSrgb ? "1" : "0"}, {nullptr, nullptr}};
+ComPtr<ID3DBlob> Compile(char const* entry, char const* target, bool decodeSrgb, bool decodePq = false) {
+    D3D_SHADER_MACRO const defines[] = {
+        {"DECODE_SRGB", decodeSrgb ? "1" : "0"},
+        {"DECODE_PQ", decodePq ? "1" : "0"},
+        {nullptr, nullptr},
+    };
     ComPtr<ID3DBlob> code;
     ComPtr<ID3DBlob> errors;
     HRESULT const hr = D3DCompile(kShaderSource, sizeof(kShaderSource) - 1, "MEVR_Blit", defines, nullptr,
@@ -109,13 +142,15 @@ bool Blit::Initialize(ID3D11Device* device) {
     auto const vsCode = Compile("VSMain", "vs_5_0", false);
     auto const psCode = Compile("PSMain", "ps_5_0", false);
     auto const psDecodeCode = Compile("PSMain", "ps_5_0", true);
-    if (!vsCode || !psCode || !psDecodeCode) {
+    auto const psDecodePqCode = Compile("PSMain", "ps_5_0", false, true);
+    if (!vsCode || !psCode || !psDecodeCode || !psDecodePqCode) {
         Shutdown();
         return false;
     }
     if (FAILED(device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), nullptr, &vs_)) ||
         FAILED(device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, &psPassthrough_)) ||
-        FAILED(device->CreatePixelShader(psDecodeCode->GetBufferPointer(), psDecodeCode->GetBufferSize(), nullptr, &psDecodeSrgb_))) {
+        FAILED(device->CreatePixelShader(psDecodeCode->GetBufferPointer(), psDecodeCode->GetBufferSize(), nullptr, &psDecodeSrgb_)) ||
+        FAILED(device->CreatePixelShader(psDecodePqCode->GetBufferPointer(), psDecodePqCode->GetBufferSize(), nullptr, &psDecodePq_))) {
         log::Error("blit: shader creation failed");
         Shutdown();
         return false;
@@ -137,6 +172,7 @@ void Blit::Shutdown() {
     copySrv_.Reset();
     copy_.Reset();
     sampler_.Reset();
+    psDecodePq_.Reset();
     psDecodeSrgb_.Reset();
     psPassthrough_.Reset();
     vs_.Reset();
@@ -145,21 +181,7 @@ void Blit::Shutdown() {
     copyDesc_ = {};
 }
 
-bool Blit::EnsureCopy(ID3D11Texture2D* source) {
-    D3D11_TEXTURE2D_DESC desc{};
-    source->GetDesc(&desc);
-    // The fullscreen sampler handles one colour image. Typeless/default SRVs, arrays and
-    // integer/depth sampling require a different view/shader contract; do not report a draw.
-    switch (desc.Format) {
-    case DXGI_FORMAT_R8G8B8A8_UNORM: case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
-    case DXGI_FORMAT_B8G8R8A8_UNORM: case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
-    case DXGI_FORMAT_B8G8R8X8_UNORM: case DXGI_FORMAT_B8G8R8X8_UNORM_SRGB:
-    case DXGI_FORMAT_R10G10B10A2_UNORM: case DXGI_FORMAT_R16G16B16A16_FLOAT:
-    case DXGI_FORMAT_R16G16B16A16_UNORM: case DXGI_FORMAT_R32G32B32A32_FLOAT:
-        break;
-    default: return false;
-    }
-    if (desc.MipLevels != 1 || desc.ArraySize != 1) return false;
+bool Blit::EnsureCopy(D3D11_TEXTURE2D_DESC const& desc) {
     if (copy_ && desc.Width == copyDesc_.Width && desc.Height == copyDesc_.Height &&
         desc.Format == copyDesc_.Format && sourceIsMultisampled_ == (desc.SampleDesc.Count > 1)) {
         return true;
@@ -197,9 +219,49 @@ bool Blit::EnsureCopy(ID3D11Texture2D* source) {
     return true;
 }
 
+ID3D11ShaderResourceView* Blit::PrepareSource(ID3D11DeviceContext* ctx, ID3D11Texture2D* source, bool allowDirect,
+    D3D11_TEXTURE2D_DESC& desc, ComPtr<ID3D11ShaderResourceView>& transientSrv) {
+    source->GetDesc(&desc);
+    // The fullscreen sampler handles one colour image. Typeless/default SRVs, arrays and
+    // integer/depth sampling require a different view/shader contract; do not report a draw.
+    switch (desc.Format) {
+    case DXGI_FORMAT_R8G8B8A8_UNORM: case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+    case DXGI_FORMAT_B8G8R8A8_UNORM: case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+    case DXGI_FORMAT_B8G8R8X8_UNORM: case DXGI_FORMAT_B8G8R8X8_UNORM_SRGB:
+    case DXGI_FORMAT_R10G10B10A2_UNORM: case DXGI_FORMAT_R16G16B16A16_FLOAT:
+    case DXGI_FORMAT_R16G16B16A16_UNORM: case DXGI_FORMAT_R32G32B32A32_FLOAT:
+        break;
+    default: return nullptr;
+    }
+    if (desc.MipLevels != 1 || desc.ArraySize != 1) return nullptr;
+    decodeSrgb_ = IsGammaEncodedUnorm(desc.Format);
+    // Fast path: bind a transient SRV on single-sampled SRV-capable textures, avoiding a full-res GPU
+    // CopyResource without pinning a cross-frame COM ref on swapchain backbuffers (which breaks ResizeBuffers).
+    if (allowDirect && desc.SampleDesc.Count == 1 && (desc.BindFlags & D3D11_BIND_SHADER_RESOURCE) != 0) {
+        D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
+        sd.Format = desc.Format;
+        sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        sd.Texture2D.MipLevels = 1;
+        if (SUCCEEDED(device_->CreateShaderResourceView(source, &sd, &transientSrv)) && transientSrv) {
+            return transientSrv.Get();
+        }
+    }
+    if (!EnsureCopy(desc)) {
+        return nullptr;
+    }
+    // Copies don't touch pipeline state, so they can run in the game's state.
+    if (sourceIsMultisampled_) {
+        ctx->ResolveSubresource(copy_.Get(), 0, source, 0, copyDesc_.Format);
+    } else {
+        ctx->CopyResource(copy_.Get(), source);
+    }
+    return copySrv_.Get();
+}
+
 bool Blit::Draw(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3D11RenderTargetView* target,
-    UINT targetWidth, UINT targetHeight, int shiftX, bool preserveAspect) {
-    return DrawWithShader(immediate, source, target, targetWidth, targetHeight, shiftX, nullptr, nullptr, preserveAspect);
+    UINT targetWidth, UINT targetHeight, int shiftX, bool preserveAspect, bool sourceIsHdr10) {
+    return DrawWithShader(immediate, source, target, targetWidth, targetHeight, shiftX, nullptr, nullptr, preserveAspect,
+        sourceIsHdr10);
 }
 
 bool Blit::DrawWith(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3D11RenderTargetView* target,
@@ -212,24 +274,26 @@ bool Blit::DrawWith(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3
 
 bool Blit::DrawWithShader(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3D11RenderTargetView* target,
     UINT targetWidth, UINT targetHeight, int shiftX, ID3D11PixelShader* pixelShader, ID3D11Buffer* constantsB1,
-    bool preserveAspect) {
+    bool preserveAspect, bool sourceIsHdr10) {
     if (!state_ || !immediate || !source || !target || targetWidth == 0 || targetHeight == 0 ||
         immediate->GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE) return false;
     ComPtr<ID3D11Device> contextDevice, sourceDevice, targetDevice;
     immediate->GetDevice(&contextDevice); source->GetDevice(&sourceDevice); target->GetDevice(&targetDevice);
-    if (contextDevice.Get() != device_.Get() || sourceDevice.Get() != device_.Get() || targetDevice.Get() != device_.Get() ||
-        !EnsureCopy(source)) {
+    if (contextDevice.Get() != device_.Get() || sourceDevice.Get() != device_.Get() || targetDevice.Get() != device_.Get()) {
         return false;
     }
     ComPtr<ID3D11DeviceContext1> ctx;
     if (FAILED(immediate->QueryInterface(IID_PPV_ARGS(&ctx)))) {
         return false;
     }
-    // Copies don't touch pipeline state, so they can run in the game's state.
-    if (sourceIsMultisampled_) {
-        ctx->ResolveSubresource(copy_.Get(), 0, source, 0, copyDesc_.Format);
-    } else {
-        ctx->CopyResource(copy_.Get(), source);
+    ComPtr<ID3D11Resource> targetRes;
+    target->GetResource(&targetRes);
+    bool const allowDirect = targetRes.Get() != source;
+    D3D11_TEXTURE2D_DESC sourceDesc{};
+    ComPtr<ID3D11ShaderResourceView> transientSrv;
+    ID3D11ShaderResourceView* const srv = PrepareSource(ctx.Get(), source, allowDirect, sourceDesc, transientSrv);
+    if (srv == nullptr) {
+        return false;
     }
 
     // Swap in our own pipeline state; the game's comes back untouched afterwards.
@@ -239,7 +303,7 @@ bool Blit::DrawWithShader(ID3D11DeviceContext* immediate, ID3D11Texture2D* sourc
     D3D11_VIEWPORT viewport{0.0f, 0.0f, static_cast<float>(targetWidth), static_cast<float>(targetHeight), 0.0f, 1.0f};
     if (preserveAspect) {
         float const width = viewport.Width, height = viewport.Height;
-        float const aspect = static_cast<float>(copyDesc_.Width) / static_cast<float>(copyDesc_.Height);
+        float const aspect = static_cast<float>(sourceDesc.Width) / static_cast<float>(sourceDesc.Height);
         viewport.Width = std::min(width, height * aspect);
         viewport.Height = std::min(height, width / aspect);
         viewport.TopLeftX = (width - viewport.Width) * 0.5f;
@@ -247,7 +311,6 @@ bool Blit::DrawWithShader(ID3D11DeviceContext* immediate, ID3D11Texture2D* sourc
         float const black[4]{0, 0, 0, 1};
         ctx->ClearRenderTargetView(target, black);
     }
-    ID3D11ShaderResourceView* const srv = copySrv_.Get();
     ID3D11SamplerState* const sampler = sampler_.Get();
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     ctx->IASetInputLayout(nullptr);
@@ -255,6 +318,8 @@ bool Blit::DrawWithShader(ID3D11DeviceContext* immediate, ID3D11Texture2D* sourc
     if (pixelShader != nullptr) {
         ctx->PSSetShader(pixelShader, nullptr, 0);
         ctx->PSSetConstantBuffers(1, 1, &constantsB1);
+    } else if (sourceIsHdr10 && sourceDesc.Format == DXGI_FORMAT_R10G10B10A2_UNORM) {
+        ctx->PSSetShader(psDecodePq_.Get(), nullptr, 0);
     } else {
         ctx->PSSetShader(decodeSrgb_ ? psDecodeSrgb_.Get() : psPassthrough_.Get(), nullptr, 0);
     }
@@ -292,17 +357,18 @@ bool Blit::Run(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, bool (*p
         immediate->GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE) return false;
     ComPtr<ID3D11Device> contextDevice, sourceDevice;
     immediate->GetDevice(&contextDevice); source->GetDevice(&sourceDevice);
-    if (contextDevice.Get() != device_.Get() || sourceDevice.Get() != device_.Get() || !EnsureCopy(source)) {
+    if (contextDevice.Get() != device_.Get() || sourceDevice.Get() != device_.Get()) {
         return false;
     }
     ComPtr<ID3D11DeviceContext1> ctx;
     if (FAILED(immediate->QueryInterface(IID_PPV_ARGS(&ctx)))) {
         return false;
     }
-    if (sourceIsMultisampled_) {
-        ctx->ResolveSubresource(copy_.Get(), 0, source, 0, copyDesc_.Format);
-    } else {
-        ctx->CopyResource(copy_.Get(), source);
+    D3D11_TEXTURE2D_DESC sourceDesc{};
+    ComPtr<ID3D11ShaderResourceView> transientSrv;
+    ID3D11ShaderResourceView* const srv = PrepareSource(ctx.Get(), source, true, sourceDesc, transientSrv);
+    if (srv == nullptr) {
+        return false;
     }
     ComPtr<ID3DDeviceContextState> gameState;
     ctx->SwapDeviceContextState(state_.Get(), &gameState);
@@ -311,7 +377,7 @@ bool Blit::Run(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, bool (*p
     ctx->RSSetState(nullptr);
     ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff);
     ctx->OMSetDepthStencilState(nullptr, 0);
-    Stage const stage{ctx.Get(), copySrv_.Get(), sampler_.Get()};
+    Stage const stage{ctx.Get(), srv, sampler_.Get()};
     bool const drawn = passes(stage, user);
     ID3D11ShaderResourceView* const nullSrv = nullptr;
     ID3D11Buffer* const nullBuffers[3] = {nullptr, nullptr, nullptr};

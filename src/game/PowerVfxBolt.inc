@@ -258,17 +258,7 @@ BoltRun* NewBoltRun() {
 // started at the right wrist's bone: ridden as it is. Both games pool their projectiles (a later cast may reuse the same actor),
 // so a run keeps only the one handed to it. Their Explode (a touch or a wall, then the power's impact) is the hit; a projectile
 // hidden or gone counts too.
-#if defined(MEVR_GAME_LE2)
-ue3::FunctionRef gBoltSpawnFn{"SFXGame.BioActivePower.SpawnProjectile", ue3::kEveryGame};
-ue3::FunctionRef gBoltExplodeFn{"SFXGame.SFXProjectile_Power.Explode", ue3::kEveryGame};
-#elif defined(MEVR_GAME_LE3)
-ue3::FunctionRef gBoltSpawnFn{"SFXGame.SFXPowerCustomAction.ReleaseProjectilePower", ue3::kEveryGame};
-ue3::FunctionRef gBoltExplodeFn{"SFXGame.SFXProjectile_PowerCustomAction.Explode", ue3::kEveryGame};
-#endif
-#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-ue3::FieldRef gBoltSpawnReturn{gBoltSpawnFn, "ReturnValue"};
-#endif
-bool gBoltHooked = false;          // the spawn's handlers are in (the sequels)
+bool gBoltHooked = false;          // the spawn's handlers are in (the sequels, via game/ProjectileBus)
 ue3::Kept gBoltSpawned;            // the last projectile the player's cast spawned near the player ...
 std::uint64_t gBoltSpawnedSeq = 0; // ... and its number
 std::uint64_t gBoltSpawns = 0, gBoltSpawnsFar = 0, gBoltExplodes = 0, gBoltMoved = 0;
@@ -314,28 +304,21 @@ void MoveToPalm(BoltRun& run, ue3::Object* projectile) {
 }
 #endif
 
-// A projectile the game just spawned (game thread, inside the spawn's call): the waiting run's if it starts near the player.
-void NoteSpawned(ue3::Object* projectile) {
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+// A projectile the game just spawned (game thread, via game/ProjectileBus): the waiting run's if it starts near the player.
+void OnBusBoltSpawned(ue3::Object* projectile, double metres) {
     if (projectile == nullptr) {
         return;
     }
-    ue3::Object* const pawn = player::Pawn(player::Controller());
-    auto const at = player::Location(projectile);
-    auto const me = pawn != nullptr ? player::Location(pawn) : std::nullopt;
-    double metres = 1e9;
-    if (at && me) {
-        double const dx = at->x - me->x, dy = at->y - me->y, dz = at->z - me->z;
-        metres = std::sqrt(dx * dx + dy * dy + dz * dz) / engine::kUnitsPerMeter;
-        if (metres <= 4.0) {
-            ++gPlayerSpawns;  // the biotic hand's release thump (game/PowerWheel), whatever the bolt feed
-        }
+    if (metres <= 4.0) {
+        ++gPlayerSpawns;  // the biotic hand's release thump (game/PowerWheel), whatever the bolt feed
     }
     if (!gBoltFeed) {
         return;
     }
     ++gBoltSpawns;
     BoltRun* const run = WaitingRun();
-    if (run == nullptr || !at || !me) {
+    if (run == nullptr || metres > 1e8) {
         return;
     }
     if (metres > 4.0) {
@@ -349,21 +332,8 @@ void NoteSpawned(ue3::Object* projectile) {
     ++gBoltSpawnedSeq;
 }
 
-void OnBoltSpawnEvent(ue3::Object*, ue3::Function*, void* parms, void*) {
-#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-    ue3::Object** const p = parms != nullptr ? gBoltSpawnReturn.In<ue3::Object*>(parms) : nullptr;
-    NoteSpawned(p != nullptr ? *p : nullptr);
-#else
-    (void)parms;
-#endif
-}
-
-void OnBoltSpawnCall(ue3::Object*, ue3::Function*, void* result) {
-    NoteSpawned(result != nullptr ? *static_cast<ue3::Object**>(result) : nullptr);
-}
-
-// The projectile's Explode: the hit, for the run it belongs to.
-void OnBoltExplode(ue3::Object* context, ue3::Function*, void*) {
+// The projectile's Explode (via game/ProjectileBus): the hit, for the run it belongs to.
+void OnBusBoltExploded(ue3::Object* context) {
     ++gBoltExplodes;
     for (BoltRun& run : gBoltRuns) {
         if (!run.active || !run.projectileSeen || run.projectileGone || run.projectile.Raw() != context || run.projectile.Live() == nullptr) {
@@ -381,28 +351,23 @@ void OnBoltExplode(ue3::Object* context, ue3::Function*, void*) {
             run.clockS);
     }
 }
-void OnBoltExplodeEvent(ue3::Object* context, ue3::Function* function, void*, void*) {
-    OnBoltExplode(context, function, nullptr);
-}
+#endif
 
-// The spawn's and the hit's handlers (the sequels; at startup, before the hooks go in).
+// The spawn's and the hit's handlers (the sequels; at startup, before the hooks go in, via shared ProjectileBus).
 void HookBolts() {
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-    ue3::Function* const spawn = gBoltSpawnFn.Get();
-    ue3::Function* const explode = gBoltExplodeFn.Get();
-    if (spawn == nullptr) {
-        log::Info("power vfx: {} not found: the bolts fly alone, without the game's projectile", gBoltSpawnFn.Path());
+    if (!projectile_bus::TryStartup()) {
+        log::Info("power vfx: {} not found: the bolts fly alone, without the game's projectile", projectile_bus::SpawnFunctionPath());
         return;
     }
-    engine::process_event::AddPostHandler(spawn, &OnBoltSpawnEvent);
-    engine::call_function::AddPostHandler(spawn, &OnBoltSpawnCall);
-    if (explode != nullptr) {
-        engine::process_event::AddPostHandler(explode, &OnBoltExplodeEvent);
-        engine::call_function::AddPostHandler(explode, &OnBoltExplode);
+    projectile_bus::AddSpawnListener(&OnBusBoltSpawned);
+    if (projectile_bus::ExplodeHooked()) {
+        projectile_bus::AddExplodeListener(&OnBusBoltExploded);
     }
     gBoltHooked = true;
-    log::Info("power vfx: the bolts ride the game's projectiles ({}, the hit at {}; [Vfx] bolt = {})", gBoltSpawnFn.Path(),
-        explode != nullptr ? gBoltExplodeFn.Path() : "its end", gBoltFeed ? 1 : 0);
+    log::Info("power vfx: the bolts ride the game's projectiles ({}, the hit at {}; [Vfx] bolt = {})",
+        projectile_bus::SpawnFunctionPath(),
+        projectile_bus::ExplodeHooked() ? projectile_bus::ExplodeFunctionPath() : "its end", gBoltFeed ? 1 : 0);
 #endif
 }
 

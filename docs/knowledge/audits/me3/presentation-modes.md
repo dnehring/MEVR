@@ -177,9 +177,9 @@ defaults. Reading only.
   [52 cinema screen](../../../../research/52-cine-3d-screen.md), [56 start and front end](../../../../research/56-start-and-front-end.md).
 - Source: [me2_xr.cpp](../../../../src/halcyon/le3/me2_xr.cpp), [me2_menu.cpp](../../../../src/halcyon/le3/me2_menu.cpp),
   [calcview_hook.cpp](../../../../src/halcyon/le3/calcview_hook.cpp), [d3d_capture.cpp](../../../../src/halcyon/le3/d3d_capture.cpp),
-  [SequelCinema.cpp](../../../../src/plugin/SequelCinema.cpp), [SequelOverlays.cpp](../../../../src/plugin/SequelOverlays.cpp),
+  [SequelCinema.cpp](../../../../src/plugin/SequelCinema.cpp), [SequelOverlays.cpp](../../../../src/plugin/OverlayComposer.cpp),
   [MenusLe2.cpp](../../../../src/plugin/MenusLe2.cpp), [HalcyonLe3Bridge.cpp](../../../../src/plugin/HalcyonLe3Bridge.cpp),
-  [WorldPanels.cpp](../../../../src/plugin/WorldPanels.cpp), [RendererLe3.cpp](../../../../src/plugin/RendererLe3.cpp),
+  [WorldPanels.cpp](../../../../src/plugin/WorldPanels.cpp), [RendererLe3.cpp](../../../../src/plugin/RendererSequel.cpp),
   [Seams.cpp](../../../../src/plugin/Seams.cpp), [PresentationHold.hpp](../../../../src/core/vr/PresentationHold.hpp),
   [WorldUi.hpp](../../../../src/core/vr/WorldUi.hpp), [MenuSettings.cpp](../../../../src/core/vr/MenuSettings.cpp),
   [DepthOfFieldHold.cpp](../../../../src/game/DepthOfFieldHold.cpp), [main.rml](../../../../assets/menu/main.rml),

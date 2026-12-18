@@ -5,6 +5,7 @@
 #include "plugin/CineScreen.hpp"
 
 #include "core/Log.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "core/vr/CineScreen.hpp"
 #include "core/vr/ConversationWorld.hpp"
 
@@ -12,6 +13,7 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 
+#include <array>
 #include <format>
 #include <mutex>
 
@@ -23,7 +25,7 @@ namespace cs = mevr::vr::cine_screen;
 
 std::mutex gMutex;  // the status only: Sources runs on the Present thread alone
 cs::FootageHold gRule;
-ComPtr<ID3D11Texture2D> gHeld[2];
+std::array<ComPtr<ID3D11Texture2D>, 2>& gHeld = *new std::array<ComPtr<ID3D11Texture2D>, 2>();
 D3D11_TEXTURE2D_DESC gHeldDesc[2] = {};
 std::uint64_t gLastSerial = 0;
 bool gFailed = false;           // a held texture couldn't be made: full rate for the session (logged once)
@@ -149,6 +151,10 @@ void Release() noexcept {
     gHeld[1].Reset();
     gHeldDesc[0] = gHeldDesc[1] = {};
     gRule.Step(false, false);
+}
+
+namespace {
+d3d11::resources::Registration const gResourceCleanup("FootageHold", [] { Release(); });
 }
 
 } // namespace mevr::host::footage_hold

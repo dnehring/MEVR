@@ -49,6 +49,7 @@ controllers::State Physical(controllers::State const& roles);
 // is older than kWishFreshMs (the mod stopped ticking: a load, the mod reloading).
 inline constexpr std::uint64_t kWishFreshMs = 1500;
 void SetWish(bool gunInLeft, std::uint64_t nowMs);
+void Reset();
 bool Wanted(std::uint64_t nowMs);
 // What the host published last (its render thread sets it), for the mod's vibrations: a role's channel to its controller.
 void NotePublished(bool gunInLeft);

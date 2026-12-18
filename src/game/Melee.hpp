@@ -81,8 +81,10 @@ void Tick(double deltaSeconds, Link const&);
 // B kept from the game on foot in VR ([Throwables] enabled, meleeButton = 0): every game. Called by game/support_grip before it
 // publishes the pad flags (after Tick and game/Throwables' tick).
 void AdjustPad(gamepad::Options& options);
+// Refreshes gKeptB from this tick's on-foot state and [Throwables] meleeButton before reload::Tick runs ReloadOnB.
+void RefreshBKept();
 // B reaches the game as its own button on foot now (AdjustPad didn't keep it, or the host can't): squad placement stands down
-// while it does. As of the last AdjustPad.
+// while it does. As of the last RefreshBKept/AdjustPad.
 bool BIsGameButton();
 // ME3: a native request is awaiting admission or an admitted melee still owns the action slot.
 bool Busy();

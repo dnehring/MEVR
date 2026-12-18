@@ -128,10 +128,7 @@ void Tick(Link const& link, tv::Settings const& settings) {
             cue.serial = nearMount ? 1u : 2u;
         }
     }
-    tv::Publish(cue);
-    if (link.setCue != nullptr) {
-        link.setCue(&cue);
-    }
+    shared::PublishCue(link, cue, true);
 }
 
 bool Moving() {
@@ -146,9 +143,8 @@ std::string StatusJson() {
 }
 
 void Shutdown(Link const& link) {
-    if (gStarted && link.setCue != nullptr) {
-        tv::Cue cue;
-        link.setCue(&cue);
+    if (gStarted) {
+        shared::ResetPresentation(link);
     }
     gStarted = false;
     gKind = gLastKind = tv::Kind::None;

@@ -137,8 +137,8 @@ with `[MEVR]` seams, and ME1's hold rules (`core/vr/PresentationHold`) are not i
 - Research: [le2-cinema](../../../../research/le2-cinema.md), [52 cinema screen](../../../../research/52-cine-3d-screen.md),
   [56 start and front end](../../../../research/56-start-and-front-end.md), [trilogy-seams](../../../../research/trilogy-seams.md).
 - Source: [me2_xr.cpp](../../../../src/halcyon/le2/me2_xr.cpp), [me2_menu.cpp](../../../../src/halcyon/le2/me2_menu.cpp),
-  [SequelCinema.cpp](../../../../src/plugin/SequelCinema.cpp), [SequelOverlays.cpp](../../../../src/plugin/SequelOverlays.cpp),
+  [SequelCinema.cpp](../../../../src/plugin/SequelCinema.cpp), [SequelOverlays.cpp](../../../../src/plugin/OverlayComposer.cpp),
   [MenusLe2.cpp](../../../../src/plugin/MenusLe2.cpp), [HalcyonLe2Bridge.cpp](../../../../src/plugin/HalcyonLe2Bridge.cpp),
-  [WorldPanels.cpp](../../../../src/plugin/WorldPanels.cpp), [RendererLe2.cpp](../../../../src/plugin/RendererLe2.cpp),
+  [WorldPanels.cpp](../../../../src/plugin/WorldPanels.cpp), [RendererLe2.cpp](../../../../src/plugin/RendererSequel.cpp),
   [PresentationHold.hpp](../../../../src/core/vr/PresentationHold.hpp), [GameAdapter.hpp](../../../../src/engine/GameAdapter.hpp),
   [CMakeLists.txt](../../../../CMakeLists.txt).

@@ -85,6 +85,7 @@ std::string Fmt(tv::Vec3 const& v) {
 tv::Settings gSettings;       // game/Traversal's, as of the last TryStartup or Tick
 std::string gSettingsText;
 bool gStarted = false;
+bool gLoggedStartupMissing = false;
 Link gLink;
 
 // A cover slot that vaults or climbs, found on the cover list.
@@ -1342,8 +1343,11 @@ bool TryStartup(tv::Settings const& settings, std::string const& settingsText) {
     ue3::Function* const admit = gCanPerformMantleRef.Get();
     if (update == nullptr || mantle == nullptr || admit == nullptr || gCurrentCustomAction.Get() == nullptr || gCanMantleOutside.Get() == nullptr ||
         gLinkSlots.Get() == nullptr || gCoverList.Get() == nullptr) {
-        log::Warn("traversal: the game's camera update, MantleCover, CanPerformMantle, CurrentCustomAction, m_bCanMantleOutsideOfCover or the "
-                  "cover list isn't there (see the 'reflect:' lines): no vault");
+        if (!gLoggedStartupMissing) {
+            gLoggedStartupMissing = true;
+            log::Warn("traversal: the game's camera update, MantleCover, CanPerformMantle, CurrentCustomAction, m_bCanMantleOutsideOfCover or the "
+                      "cover list isn't there (see the 'reflect:' lines): no vault");
+        }
         return false;
     }
     engine::process_event::AddPostHandler(update, &OnUpdateCamera);
@@ -1499,10 +1503,8 @@ void Tick(Link const& link, tv::Settings const& settings, std::string const& set
             cue.blink = amount;
         }
     }
-    if (link.setVignette != nullptr && (gMove.active || vignetteAmount > 0.0f || gVignetteActive)) {
-        link.setVignette(vignetteAmount);
-        gVignetteActive = gMove.active || vignetteAmount > 0.0f;
-    }
+    shared::PublishVignette(link, gMove.active, vignetteAmount);
+    gVignetteActive = gMove.active || vignetteAmount > 0.0f;
     if (gNear.slot >= 0) {
         Slot& s = gSlots[static_cast<std::size_t>(gNear.slot)];
         if (!s.topTried) {
@@ -1566,11 +1568,8 @@ void Tick(Link const& link, tv::Settings const& settings, std::string const& set
         gCueWhy = "";
         log::Info("traversal: the cue hides: no slot that vaults or climbs within {:.1f} m", gSettings.reachM);
     }
-    bool const cueWanted = cue.visible || cue.blink > 0.0f;
-    if (link.setCue != nullptr && (cueWanted || gCuePublished)) {
-        link.setCue(&cue);
-        gCuePublished = cueWanted;
-    }
+    shared::PublishCue(link, cue, false);
+    gCuePublished = cue.visible || cue.blink > 0.0f;
 }
 
 bool Moving() {
@@ -1752,6 +1751,7 @@ std::string Command(std::string const& args, Link const& link) {
 void Shutdown() {
     ClearPublishedEffects(gLink);
     gStarted = false;
+    gLoggedStartupMissing = false;
     gLink = {};
     gSlots.clear();
     gSlotGeoCache.clear();

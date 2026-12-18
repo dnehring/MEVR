@@ -5,6 +5,7 @@
 #include "plugin/PowerWheel.hpp"
 
 #include "core/Log.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/HudPieces.hpp"
 #include "core/vr/ArmOverlay.hpp"
@@ -764,6 +765,8 @@ int PowerLayers(Frame const& frame, XrCompositionLayerQuad const** out, int capa
             swapchains::Forget(c->swapchain);
             c->swapchain = XR_NULL_HANDLE;  // the old session's swapchains died with it
             c->images.clear();
+            c->swapchainFailed = false;
+            c->swapchainFailedMs = 0;
         }
         gSession = frame.session;
     }

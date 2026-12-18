@@ -1688,9 +1688,12 @@ struct Run {
 // it), the best kKeep kept, at most kPerZone in each of the arm's zones.
 // Every run of the channels' (`streams`) or the plate lines' vertices, each scored by its length and by how much it runs along the
 // forearm.
-std::vector<Run> CollectRuns(ShellPoint const* points, std::size_t count, XrVector3f hand, bool streams, float minRun) {
+std::vector<Run> CollectRuns(ShellPoint const* points, std::size_t count, XrVector3f hand, bool streams, float minRun,
+    std::vector<Run>* reuse = nullptr) {
     constexpr float kJump = 0.03f;   // metres: a longer segment is a break in the line
-    std::vector<Run> runs;
+    std::vector<Run> local;
+    std::vector<Run>& runs = reuse != nullptr ? *reuse : local;
+    runs.clear();
     std::uint32_t line = 0;
     std::size_t i = 0;
     auto mine = [&](std::size_t k) { return (points[k].kind & kShellLine) != 0 && ((points[k].kind & kShellStream) != 0) == streams; };
@@ -1727,27 +1730,26 @@ std::vector<Run> CollectRuns(ShellPoint const* points, std::size_t count, XrVect
             }
         }
     }
-    return runs;
+    return reuse != nullptr ? std::vector<Run>{} : std::move(local);
 }
 
 // The plate lines' major runs, for a shell without channels (version 3): at least kMinRun long, the best kKeep, at most kPerZone in
 // each zone.
-std::vector<Run> MajorRuns(ShellPoint const* points, std::size_t count, XrVector3f hand) {
+void MajorRunsInto(ShellPoint const* points, std::size_t count, XrVector3f hand, std::vector<Run>& scratch, std::vector<Run>& kept) {
     constexpr float kMinRun = 0.04f;
     constexpr std::size_t kKeep = 9;
     constexpr int kPerZone = 3;
-    std::vector<Run> runs = CollectRuns(points, count, hand, false, kMinRun);
-    std::sort(runs.begin(), runs.end(), [](Run const& a, Run const& b) { return a.score > b.score; });
-    std::vector<Run> kept;
+    CollectRuns(points, count, hand, false, kMinRun, &scratch);
+    std::sort(scratch.begin(), scratch.end(), [](Run const& a, Run const& b) { return a.score > b.score; });
+    kept.clear();
     int perZone[8] = {};
-    for (Run const& r : runs) {
+    for (Run const& r : scratch) {
         if (kept.size() >= kKeep) break;
         std::uint8_t const zone = ArmZone(0.5f * (points[r.start].along + points[r.end - 1].along), 0.5f);
         if (perZone[zone] >= kPerZone) continue;
         ++perZone[zone];
         kept.push_back(r);
     }
-    return kept;
 }
 
 // Stage 1 (research/106 section 10): the veins, along the armour's own plate lines but only loosely (the owner, 2026-12-01: "the
@@ -1769,10 +1771,13 @@ void AppendChannels(ShellPoint const* points, std::vector<Run> const& runs, XrVe
     constexpr float kSpeed = 0.20f;     // metres a second toward the hand
     constexpr float kWispEvery = 0.010f;  // the band is mostly these
     constexpr int kPiece = kTrailPoints - 1;  // segments a ribbon carries
-    // A run [start, end) of a line's vertices with no jump in it.
+    // A run [start, end) of a line's vertices with no jump in it (thread-local scratch buffers avoid per-frame heap churn).
+    thread_local std::vector<float> tlAt;
+    thread_local std::vector<XrVector3f> tlSmoothP, tlSmoothN;
     auto drawRun = [&](std::size_t start, std::size_t end, std::uint32_t runIndex) {
         if (end - start < 2) return;
-        std::vector<float> at(end - start, 0.0f);  // distance along the run at each vertex
+        std::vector<float>& at = tlAt;
+        at.assign(end - start, 0.0f);  // distance along the run at each vertex
         for (std::size_t k = start + 1; k < end; ++k) at[k - start] = at[k - start - 1] + Length(Sub(points[k].pos, points[k - 1].pos));
         float const length = at.back();
         if (length < 0.01f) return;
@@ -1784,7 +1789,10 @@ void AppendChannels(ShellPoint const* points, std::vector<Run> const& runs, XrVe
         // lightning; the sag of a 2 cm chord on the forearm is under half a millimetre).
         constexpr float kSmoothPos = 0.009f, kSmoothNormal = 0.012f;  // metres: the Gaussians' widths
         std::size_t const nv = end - start;
-        std::vector<XrVector3f> smoothP(nv), smoothN(nv);
+        std::vector<XrVector3f>& smoothP = tlSmoothP;
+        std::vector<XrVector3f>& smoothN = tlSmoothN;
+        smoothP.resize(nv);
+        smoothN.resize(nv);
         for (std::size_t i = 0; i < nv; ++i) {
             XrVector3f ps{}, ns{};
             float wp = 0.0f;
@@ -2388,7 +2396,10 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
         XrVector3f pos{}, normal{}, axis{};
         float curve = 0.0f;
     };
-    std::vector<Station> line;
+    thread_local std::vector<Station> tlLine, tlSmoothLine;
+    thread_local std::vector<float> tlLineAt;
+    std::vector<Station>& line = tlLine;
+    line.clear();
     if (hand.ok) {
         for (float f = kLineHand; f > 0.0f; f -= 0.1f) {
             Section const sec = section(f, 1);
@@ -2414,14 +2425,15 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
         line.push_back(st);
     }
     for (int pass = 0; pass < 2 && line.size() >= 3; ++pass) {  // (twice: one pass left a kink where the hand meets the forearm)
-        std::vector<Station> smooth = line;
+        tlSmoothLine = line;
         for (std::size_t i = 1; i + 1 < line.size(); ++i) {
-            smooth[i].pos = Mul(Add(Add(line[i - 1].pos, Mul(line[i].pos, 2.0f)), line[i + 1].pos), 0.25f);
-            smooth[i].normal = unit(Add(Add(line[i - 1].normal, Mul(line[i].normal, 2.0f)), line[i + 1].normal), line[i].normal);
+            tlSmoothLine[i].pos = Mul(Add(Add(line[i - 1].pos, Mul(line[i].pos, 2.0f)), line[i + 1].pos), 0.25f);
+            tlSmoothLine[i].normal = unit(Add(Add(line[i - 1].normal, Mul(line[i].normal, 2.0f)), line[i + 1].normal), line[i].normal);
         }
-        line = std::move(smooth);
+        line.swap(tlSmoothLine);
     }
-    std::vector<float> at(line.size(), 0.0f);  // metres from the line's hand end
+    std::vector<float>& at = tlLineAt;
+    at.assign(line.size(), 0.0f);  // metres from the line's hand end
     for (std::size_t i = 1; i < line.size(); ++i) at[i] = at[i - 1] + Length(Sub(line[i].pos, line[i - 1].pos));
     // From the hand's end of the line toward the elbow, kLineSpacing apart (closer where the powers wouldn't fit).
     // Where each goes along the line (the owner, 2026-12-02: "if we don't have enough power to fill up, it should just start at the
@@ -2496,7 +2508,9 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
 void AppendWisps(ShellPoint const* points, std::size_t count, std::vector<Run> const& runs, XrVector3f hand, XrVector3f eye, float t,
                  float strength, ArmLayout const& arm, Settings const& s, Frame& out) {
     (void)count;
-    std::vector<std::size_t> anchors;
+    thread_local std::vector<std::size_t> tlAnchors;
+    std::vector<std::size_t>& anchors = tlAnchors;
+    anchors.clear();
     for (Run const& r : runs) {
         for (std::size_t k = r.start; k < r.end; ++k) {
             if (Facing(points[k], eye) > 0.08f) anchors.push_back(k);
@@ -2613,8 +2627,14 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
         float at = 0.0f;             // metres from the first
         float along = 0.0f;          // the rest pose's place along the arm
     };
-    std::vector<Station> st;
-    std::vector<std::size_t> band;
+    thread_local std::vector<Station> tlSt;
+    thread_local std::vector<std::size_t> tlBand;
+    thread_local std::vector<XrVector3f> tlBacks, tlCentres, tlWispAt, tlWispOut, tlPos;
+    thread_local std::vector<float> tlRb, tlRt, tlShade, tlDist, tlHot;
+    std::vector<Station>& st = tlSt;
+    std::vector<std::size_t>& band = tlBand;
+    st.clear();
+    band.clear();
     float const first = std::max(ShellStart(points, count) + 0.06f, -1.25f);  // from the shell's shoulder end (or its elbow's)
     for (float a = first; a <= 1.33f; a += 0.04f) {
         for (float const w : {0.04f, 0.08f}) {
@@ -2644,7 +2664,10 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
     }
     // The backs smoothed along the arm (a band's own wobbles would twist the weave) and squared to the axis.
     // Over five stations, centres too (round 3: the wrist's turn of the back kinked the strands into hooks).
-    std::vector<XrVector3f> backs(st.size()), centres(st.size());
+    std::vector<XrVector3f>& backs = tlBacks;
+    std::vector<XrVector3f>& centres = tlCentres;
+    backs.resize(st.size());
+    centres.resize(st.size());
     for (std::size_t i = 0; i < st.size(); ++i) {
         XrVector3f sum{}, c{};
         float wsum = 0.0f;
@@ -2672,7 +2695,10 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
     }
     // Each section's half-widths: how far its points reach across the back and across the thumb's side (the outer few left out).
     for (Station& s : st) {
-        std::vector<float> rb, rt;
+        std::vector<float>& rb = tlRb;
+        std::vector<float>& rt = tlRt;
+        rb.clear();
+        rt.clear();
         for (std::size_t k = 0; k < count; ++k) {
             if (!surface(k)) continue;
             XrVector3f const rel = Sub(points[k].pos, s.centre);
@@ -2711,11 +2737,16 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
     };
     constexpr int kPiece = kTrailPoints - 1;
     Palette const pal = PaletteOf(settings);
-    std::vector<XrVector3f> wispAt, wispOut;  // where wisps may start: points of the filaments in view, and their way out from the arm
+    std::vector<XrVector3f>& wispAt = tlWispAt;
+    std::vector<XrVector3f>& wispOut = tlWispOut;  // where wisps may start: points of the filaments in view, and their way out from the arm
+    wispAt.clear();
+    wispOut.clear();
     struct ArcFrom {
         float s = 0.0f, angle = 0.0f, lift = 0.0f;
     };
-    std::vector<ArcFrom> arcFrom;  // where arcs may strike from: points of the filaments in view (round 5, below)
+    thread_local std::vector<ArcFrom> tlArcFrom;
+    std::vector<ArcFrom>& arcFrom = tlArcFrom;  // where arcs may strike from: points of the filaments in view (round 5, below)
+    arcFrom.clear();
     // Round 5 (the owner, 2026-12-02: "do these 'wisps' animate at all? behave like something like clouds/energy lightning while on
     // the arm?", then yes to crackling arcs, rolling mist and a livelier flow): the weave turns about twice as fast, the light runs
     // faster, and a surge runs up the whole arm every few seconds (a band of light from the shoulder's end to the hand).
@@ -2736,8 +2767,14 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
         float const thick = 0.6f + 0.8f * Hash(id, 21);                  // and thickness
         float const breath = 0.3f + 0.7f * Ss(0.2f, 0.8f, Noise1(t * 0.22f + Hash(id, 23) * 30.0f, id + 24u));  // waxing and waning
         int const samples = std::max(2, static_cast<int>((end - begin) / kStrandStep));
-        std::vector<XrVector3f> pos(static_cast<std::size_t>(samples));
-        std::vector<float> shade(static_cast<std::size_t>(samples)), dist(static_cast<std::size_t>(samples)), hot(static_cast<std::size_t>(samples));
+        std::vector<XrVector3f>& pos = tlPos;
+        std::vector<float>& shade = tlShade;
+        std::vector<float>& dist = tlDist;
+        std::vector<float>& hot = tlHot;
+        pos.resize(static_cast<std::size_t>(samples));
+        shade.resize(static_cast<std::size_t>(samples));
+        dist.resize(static_cast<std::size_t>(samples));
+        hot.resize(static_cast<std::size_t>(samples));
         for (int k = 0; k < samples; ++k) {
             float const s = begin + (end - begin) * static_cast<float>(k) / static_cast<float>(samples - 1);
             float const lift = baseLift + 0.004f * Noise1(s * 2.5f + t * 0.3f, id + 11u);
@@ -3110,8 +3147,10 @@ std::size_t AppendArmSkin(ArmShellHeader const& header, ShellPoint const* points
         // veins along them, the energy coming off them; each zone of the arm a little its own colour.
         XrVector3f const hand = TowardHand(points, count);
         // The channels (version 4 shells: streams along the forearm, steered by the plate lines), else the plate lines' major runs.
-        std::vector<Run> runs = CollectRuns(points, count, hand, true, 0.02f);
-        if (runs.empty()) runs = MajorRuns(points, count, hand);
+        thread_local std::vector<Run> tlRuns, tlScratchRuns;
+        CollectRuns(points, count, hand, true, 0.02f, &tlRuns);
+        if (tlRuns.empty()) MajorRunsInto(points, count, hand, tlScratchRuns, tlRuns);
+        std::vector<Run> const& runs = tlRuns;
         SetArmZones(settings, out);
         ArmLayout const arm = LayoutOf(header, points, count);
         AppendPlateLight(points, count, runs, eye, timeS, strength, arm, settings, out);

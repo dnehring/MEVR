@@ -18,6 +18,7 @@
 #include "plugin/RenderLevers.hpp"
 #include "plugin/TestLoop.hpp"
 
+#include <array>
 #include <format>
 #include <string>
 #include <utility>
@@ -68,10 +69,11 @@ struct Pass {
     std::vector<Target> targets;
     int drawsWithoutDepth = 0;
 };
-Pass gPass[2];
+std::array<Pass, 2>& gPass = *new std::array<Pass, 2>();
 int gForegroundMark = -1;             // the first eye's draws before its foreground pass began, this frame
-ComPtr<ID3D11Texture2D> gSceneDepth;  // the depth the first eye's draws bind most (learned on census frames)
-Copy gWorld[2], gFinal[2];
+ComPtr<ID3D11Texture2D>& gSceneDepth = *new ComPtr<ID3D11Texture2D>();  // the depth the first eye's draws bind most (learned on census frames)
+std::array<Copy, 2>& gWorld = *new std::array<Copy, 2>();
+std::array<Copy, 2>& gFinal = *new std::array<Copy, 2>();
 core::Terms gTerms;
 bool gHaveTerms = false;
 bool gReplayFailed = false;
@@ -122,19 +124,7 @@ void CopyWorld(ID3D11DeviceContext* context, int pass) {
     if (src == nullptr) {
         // Nothing learned yet and no clear before this point (the foreground's clear comes after it, run 4): the depth
         // target bound now, if it has the colour's size.
-        ComPtr<ID3D11DepthStencilView> dsv;
-        context->OMGetRenderTargets(0, nullptr, &dsv);
-        ComPtr<ID3D11Resource> bound;
-        ComPtr<ID3D11Texture2D> texture;
-        if (dsv != nullptr) {
-            dsv->GetResource(&bound);
-        }
-        if (bound != nullptr && SUCCEEDED(bound.As(&texture))) {
-            texture->GetDesc(&desc);
-            if (desc.SampleDesc.Count == 1 && (expectW == 0 ? desc.Width >= 512 : (desc.Width == expectW && desc.Height == expectH))) {
-                src = bound;
-            }
-        }
+        src = BoundDepthTarget(context, expectW, expectH, false, desc);
     }
     if (src == nullptr) {
         return;
@@ -501,11 +491,27 @@ std::string WindowText() {
 }
 
 bool OffersPeek() {
-    return false;
+    return true;
 }
 
-bool PeekWorld(int, std::uint64_t, Peek*) {
-    return false;   // ME1's one-Draw capture doesn't offer its depth to the power VFX yet (research/86 section 9.7)
+bool PeekWorld(int pass, std::uint64_t nowMs, Peek* out) {
+    if (out == nullptr || Faulted() || pass < 0 || pass > 1) {
+        return false;
+    }
+    Pass const& p = gPass[pass];
+    Copy const& c = gWorld[pass];
+    if (!p.world || c.view == nullptr || gCapturedMs == 0 || nowMs - gCapturedMs > kCaptureFreshMs) {
+        return false;
+    }
+    UINT const expectW = ExpectW(), expectH = ExpectH();
+    out->view = c.view.Get();
+    out->width = c.desc.Width;
+    out->height = c.desc.Height;
+    out->usedWidth = expectW > 0 ? std::min(expectW, out->width) : out->width;
+    out->usedHeight = expectH > 0 ? std::min(expectH, out->height) : out->height;
+    out->terms = gHaveTerms ? gTerms : p.projection;
+    out->haveTerms = gHaveTerms;
+    return true;
 }
 
 } // namespace capture

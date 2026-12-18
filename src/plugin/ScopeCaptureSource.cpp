@@ -4,6 +4,7 @@
 #include "plugin/ScopeCaptureSource.hpp"
 
 #include "core/Log.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "core/vr/ScopeCapture.hpp"
 
 #include <Windows.h>
@@ -129,7 +130,7 @@ struct Resolved {
     float decode = 1.0f;
     sc::TexturePath path;
 };
-Resolved gResolved;
+Resolved& gResolved = *new Resolved();
 sc::TexturePath gHint;  // the path found last time: the same engine build lays every render target out alike
 std::atomic<std::uint64_t> gActiveResource{0};
 std::atomic<std::uint64_t> gActiveTexture{0};
@@ -471,6 +472,10 @@ void Forget() {
     gResolved = Resolved{};
     gActiveTexture.store(0, std::memory_order_relaxed);
     gActiveResource.store(0, std::memory_order_relaxed);
+}
+
+namespace {
+d3d11::resources::Registration const gResourceCleanup("ScopeCaptureSource", [] { Forget(); });
 }
 
 std::string StatusJson() {

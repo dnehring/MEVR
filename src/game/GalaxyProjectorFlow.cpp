@@ -1139,6 +1139,7 @@ void Tick(Publish publish, std::optional<vr::floor::State> const& floor) {
     bool const want = enabled && map && haveRoom && RoomActive();
     // The map's interlude (the relay's movie, a call, a question, a load): the table reserved, the captures paused, no hold.
     if (enabled && !map && (holding || suspended) && haveRoom && MapInterlude(mode) && RoomKept()) {
+        if (RetentionNeeded() && adapter.refreshRetention != nullptr) adapter.refreshRetention();
         if (!suspended) {
             suspended = true;
             suspendedMs = now;
@@ -1170,6 +1171,7 @@ void Tick(Publish publish, std::optional<vr::floor::State> const& floor) {
         reason = !enabled ? "off" : map ? "map without the room (no retention, view or tracking)" : onFoot ? "on foot" : "not the map";
         return;
     }
+    if (RetentionNeeded() && adapter.refreshRetention != nullptr) adapter.refreshRetention();
     if (!holding) {
         holding = true;
         auto const& v = held.floorView;
@@ -1237,6 +1239,7 @@ std::string RayCommand(ue3::Object* pc, std::string const& args) {
 
 void Shutdown(bool exiting) {
     if (!exiting) {
+        ray::Stop("shutdown");
         Unpublish();
         ShowProjector();
         ShortenOpening(false);

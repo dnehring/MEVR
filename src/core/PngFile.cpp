@@ -5,12 +5,27 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
+#include <cstdint>
 #include <cstdio>
 
 namespace mevr::png {
 namespace {
 
 using Microsoft::WRL::ComPtr;
+
+constexpr UINT kMaxPngDimension = 16384u;
+
+struct ScopedCom {
+    HRESULT hr = E_FAIL;
+    ScopedCom() : hr(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {}
+    ~ScopedCom() {
+        if (SUCCEEDED(hr)) {
+            CoUninitialize();
+        }
+    }
+    ScopedCom(ScopedCom const&) = delete;
+    ScopedCom& operator=(ScopedCom const&) = delete;
+};
 
 // RGBA <-> BGRA: swaps the R and B bytes (its own inverse).
 std::uint32_t SwapRB(std::uint32_t p) {
@@ -29,14 +44,21 @@ bool Fail(std::string* error, char const* what, HRESULT hr) {
 } // namespace
 
 bool Write(std::filesystem::path const& path, int width, int height, std::uint32_t const* pixels, std::string* error) {
-    if (width <= 0 || height <= 0 || pixels == nullptr) {
-        return Fail(error, "empty image", E_INVALIDARG);
+    if (width <= 0 || height <= 0 || pixels == nullptr ||
+        static_cast<UINT>(width) > kMaxPngDimension || static_cast<UINT>(height) > kMaxPngDimension) {
+        return Fail(error, "invalid image dimensions", E_INVALIDARG);
+    }
+    std::uint64_t const stride64 = static_cast<std::uint64_t>(width) * 4ull;
+    std::uint64_t const bytes64 = stride64 * static_cast<std::uint64_t>(height);
+    if (stride64 > 0xFFFFFFFFull || bytes64 > 0xFFFFFFFFull) {
+        return Fail(error, "image too large", E_INVALIDARG);
     }
     size_t const count = static_cast<size_t>(width) * static_cast<size_t>(height);
     std::vector<std::uint32_t> bgra(count);  // WIC's PNG encoder takes BGRA on every Windows version
     for (size_t i = 0; i < count; ++i) {
         bgra[i] = SwapRB(pixels[i]);
     }
+    ScopedCom const com;
     ComPtr<IWICImagingFactory> factory;
     HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
     if (FAILED(hr)) {
@@ -73,8 +95,7 @@ bool Write(std::filesystem::path const& path, int width, int height, std::uint32
         hr = WINCODEC_ERR_UNSUPPORTEDPIXELFORMAT;
     }
     if (SUCCEEDED(hr)) {
-        UINT const stride = static_cast<UINT>(width) * 4u;
-        hr = frame->WritePixels(static_cast<UINT>(height), stride, stride * static_cast<UINT>(height),
+        hr = frame->WritePixels(static_cast<UINT>(height), static_cast<UINT>(stride64), static_cast<UINT>(bytes64),
             reinterpret_cast<BYTE*>(bgra.data()));
     }
     if (SUCCEEDED(hr)) {
@@ -87,6 +108,7 @@ bool Write(std::filesystem::path const& path, int width, int height, std::uint32
 }
 
 bool Read(std::filesystem::path const& path, int& width, int& height, std::vector<std::uint32_t>& pixels, std::string* error) {
+    ScopedCom const com;
     ComPtr<IWICImagingFactory> factory;
     HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
     if (FAILED(hr)) {
@@ -111,8 +133,15 @@ bool Read(std::filesystem::path const& path, int& width, int& height, std::vecto
         hr = converter->GetSize(&w, &h);
     }
     if (SUCCEEDED(hr)) {
-        pixels.assign(static_cast<size_t>(w) * h, 0u);
-        hr = converter->CopyPixels(nullptr, w * 4u, w * h * 4u, reinterpret_cast<BYTE*>(pixels.data()));
+        std::uint64_t const stride64 = static_cast<std::uint64_t>(w) * 4ull;
+        std::uint64_t const bytes64 = stride64 * static_cast<std::uint64_t>(h);
+        if (w == 0 || h == 0 || w > kMaxPngDimension || h > kMaxPngDimension ||
+            stride64 > 0xFFFFFFFFull || bytes64 > 0xFFFFFFFFull) {
+            return Fail(error, "invalid PNG dimensions", E_INVALIDARG);
+        }
+        pixels.assign(static_cast<size_t>(w) * static_cast<size_t>(h), 0u);
+        hr = converter->CopyPixels(nullptr, static_cast<UINT>(stride64), static_cast<UINT>(bytes64),
+            reinterpret_cast<BYTE*>(pixels.data()));
     }
     if (FAILED(hr)) {
         return Fail(error, "PNG decoding", hr);

@@ -14,7 +14,7 @@
 #include "engine/XrToUnreal.hpp"
 #include "game/BodyCalibration.hpp"
 #include "game/CockpitPanel.hpp"
-#include "game/CockpitProbe.hpp"
+#include "game/CockpitRuntime.hpp"
 #include "game/MakoGunner.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/HeadTracking.hpp"
@@ -598,7 +598,7 @@ void OnVehicleStartTrace(ue3::Object* context, ue3::Function* /*function*/, void
         return;
     }
     ue3::Object* const weapon = gFire != nullptr ? gFire->weapon : gVehicleStartWeapon.Read<ue3::Object*>(parms).value_or(nullptr);
-    if (weapon != nullptr && cockpit_probe::Riding() && hand_calibration::GetCockpit().turret) {
+    if (weapon != nullptr && cockpit_runtime::Riding() && hand_calibration::GetCockpit().turret) {
         if (auto const tip = MuzzleSocket(weapon, context)) {
             if (gMuzzleShots++ < kShotLines) {
                 log::Info("mako: {} muzzle start ({:.1f}, {:.1f}, {:.1f}), game start ({:.1f}, {:.1f}, {:.1f})",
@@ -819,14 +819,14 @@ void Tick(double deltaSeconds, Link const& link) {
     gunnerIn.controller = controller;
     // Riding in the cockpit the hands drive, so the head aims (the owner, 2026-11-18), unless the auto-turret switch on the stick's
     // base gives the turret to the gunner; then nothing of the player's takes it back but the switch.
-    bool const riding = cockpit_probe::Riding() && gSettings.handAim && link.headTrackedView && !link.mainMenuOpen;
+    bool const riding = cockpit_runtime::Riding() && gSettings.handAim && link.headTrackedView && !link.mainMenuOpen;
     bool const headAim = riding && gSettings.headAim;
     bool const autoTurret = cockpit_panel::AutoTurret();
     gunnerIn.riding = riding && (!headAim || autoTurret);
     gunnerIn.manualTakeover = !headAim;
     gunnerIn.controllers = &controllers;
     gunnerIn.stickHeld = stickAim.valid;
-    gunnerIn.scopeAiming = cockpit_probe::OpticsAiming();
+    gunnerIn.scopeAiming = cockpit_runtime::OpticsAiming();
     {
         // Repairing or pulling the extraction handle, the gunner keeps the gun (the user, 2026-11-05); the right hand at the handle
         // counts already, since reaching up its ray points out through the windshield.

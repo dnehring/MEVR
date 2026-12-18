@@ -317,9 +317,14 @@ bool ReadFillStyle(Reader& r, int version, FillStyle& f) {
 }
 
 bool ReadStyles(Reader& r, int version, StyleTable& table) {
+    constexpr std::size_t kMaxTotalStyles = 65536;
     std::size_t fills = r.U8();
     if (fills == 0xFF && version >= 2) {
         fills = r.U16();
+    }
+    if (table.fills.size() + fills > kMaxTotalStyles) {
+        r.Fail();
+        return false;
     }
     for (std::size_t i = 0; i < fills && !r.Failed(); ++i) {
         FillStyle f;
@@ -331,6 +336,10 @@ bool ReadStyles(Reader& r, int version, StyleTable& table) {
     std::size_t lines = r.U8();
     if (lines == 0xFF) {
         lines = r.U16();
+    }
+    if (table.lines.size() + lines > kMaxTotalStyles) {
+        r.Fail();
+        return false;
     }
     for (std::size_t i = 0; i < lines && !r.Failed(); ++i) {
         LineStyle l;
@@ -953,6 +962,9 @@ struct MovieParser {
                     if ((flags2 & 0x20) && r.Remaining() >= 1) {
                         visible = r.U8() != 0;
                     }
+                    if ((flags2 & 0x40) && r.Remaining() >= 4) {
+                        r.U32(); // opaque background RGBA
+                    }
                 }
                 if (r.Failed()) {
                     Problem("PlaceObject2/3 runs past the tag", tag);
@@ -1092,9 +1104,13 @@ struct MovieParser {
         case 1008:
             Other(r.U16(), CharacterKind::Bitmap);
             break;
-        case 1009:
-            Other(static_cast<std::uint16_t>(r.U32()), CharacterKind::Bitmap);
+        case 1009: {
+            std::uint32_t const id = r.U32();
+            if (!r.Failed()) {
+                Other(static_cast<std::uint16_t>(id), CharacterKind::Bitmap);
+            }
             break;
+        }
         case 46:
         case 84:
             DefineMorph(tag);

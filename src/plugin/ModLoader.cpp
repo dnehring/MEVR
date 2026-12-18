@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "plugin/ModChannel.hpp"
 #include "plugin/ModLoader.hpp"
 #include "plugin/Renderer.hpp"
 
@@ -39,6 +40,7 @@
 #include "core/vr/Floor.hpp"
 #include "core/vr/HostView.hpp"
 #include "plugin/FloorLock.hpp"
+#include "core/vr/PadPolicy.hpp"
 #include "plugin/PadMerge.hpp"
 #include "plugin/TestLoop.hpp"
 #include "plugin/XrHost.hpp"
@@ -61,6 +63,7 @@
 #include "core/vr/Sights.hpp"
 #include "core/vr/ScopeCapture.hpp"
 #include "plugin/FloorLock.hpp"
+#include "core/vr/PadPolicy.hpp"
 #include "plugin/PadMerge.hpp"
 #include "plugin/RenderLevers.hpp"
 #include "plugin/TestLoop.hpp"
@@ -258,6 +261,13 @@ HostServices WithRenderer(HostServices services) {
         services.hideScreenReticle = &mevr::host::renderer::ScreenReticleHidden;
     }
     services.secondEyeIsReplay = &render_levers::SecondEyeIsReplay;  // v43: false where sharePass stands down
+    RegisterModReset([] {
+        renderer::SetModHandAim(false);
+        vr::aim_ray::Reset();
+        xr_host::ForgetHaptics();
+        vr::handedness::Reset();
+        testloop::SetModStatus(nullptr);
+    });
     return services;
 }
 // v17: the comfort vignette's darkness (plugin/Vignette, a quad of ours on either renderer).
@@ -266,6 +276,7 @@ void HostSetVignette(float amount) {
 }
 HostServices WithVignette(HostServices services) {
     services.setVignette = &HostSetVignette;
+    RegisterModReset(&vignette::Forget);
     return services;
 }
 void HostSetSight(vr::sights::Sight const* sight) {
@@ -282,6 +293,7 @@ HostServices WithSights(HostServices services) {
     services.sightSize = static_cast<std::uint32_t>(sizeof(vr::sights::Sight));
     services.setSight = &HostSetSight;
     services.sightView = &HostSightView;
+    RegisterModReset(&vr::sights::Reset);
     return services;
 }
 HostServices WithPowerWheel(HostServices services) {
@@ -293,12 +305,23 @@ HostServices WithPowerWheel(HostServices services) {
     services.setPowerLock = [](vr::power_wheel::LockView const* view) {
         vr::power_wheel::PublishLock(view != nullptr ? *view : vr::power_wheel::LockView{});
     };
+    RegisterModReset([] {
+        vr::power_wheel::Publish({});
+        vr::power_wheel::PublishLock({});
+    });
     return services;
 }
 // The pad mapping with the mod's flags (plugin/PadMerge, both hosts): v7 the support grip and the flags it carries (the
 // holsters', the squad's, comfort's ...), v9 the right grip's report, v11 the left grip's.
 void HostSetSupportGrip(float distanceMeters, float acquireMeters, float releaseMeters, std::uint32_t flags) {
     pad_merge::SetSupportGrip(distanceMeters, acquireMeters, releaseMeters, flags);
+}
+void HostSetPadPolicy(vr::pad_policy::Policy const* policy) {
+    if (policy != nullptr && policy->size == sizeof(vr::pad_policy::Policy)) {
+        pad_merge::SetPadPolicy(*policy);
+    } else {
+        pad_merge::ForgetSupportGrip();
+    }
 }
 bool HostSupportGripHeld() {
     return pad_merge::SupportGripHeld();
@@ -326,12 +349,14 @@ HostServices WithHudPieces(HostServices services) {
     }
     services.hudPiecesSize = static_cast<std::uint32_t>(sizeof(vr::hud_pieces::Pieces));
     services.setHudPieces = &HostSetHudPieces;
+    RegisterModReset(&vr::hud_pieces::Reset);
     return services;
 }
 // v36: the pawn's floor for the floor lock (game/Player's sample; plugin/FloorLock on both hosts, research/58).
 HostServices WithFloorLock(HostServices services) {
     services.floorLockSampleSize = static_cast<std::uint32_t>(sizeof(vr::floor_lock::PawnSample));
     services.setFloorLockSample = &floor_lock::SetPawn;
+    RegisterModReset([] { floor_lock::SetPawn(nullptr); });
     return services;
 }
 HostServices WithPadMerge(HostServices services) {
@@ -339,27 +364,10 @@ HostServices WithPadMerge(HostServices services) {
     services.supportGripHeld = &HostSupportGripHeld;
     services.rightGripFree = &HostRightGripFree;
     services.leftGripAway = &HostLeftGripAway;
+    services.padPolicySize = static_cast<std::uint32_t>(sizeof(vr::pad_policy::Policy));
+    services.setPadPolicy = &HostSetPadPolicy;
+    RegisterModReset(&pad_merge::ForgetSupportGrip);
     return services;
-}
-// Forgetting what the mod set in the renderer's services: hand aim off (the renderer's own aim back), no aim ray, no
-// vibration, the vignette faded out, the pad mapping without the mod's flags (no two-handed grip, no grip kept).
-void ForgetRendererModState() {
-    pad_merge::ForgetSupportGrip();
-    floor_lock::SetPawn(nullptr);
-    vr::hud_pieces::Reset();  // the weapon panel back on the HUD (the wrist piece needs no mod)
-    vr::interact::Reset();
-#if defined(MEVR_WITH_HALCYON_LE3)
-    halcyon_le3::SetTraversalPresentation(nullptr);
-#endif
-    vr::sights::Reset();
-    vignette::Forget();
-    renderer::SetModHandAim(false);
-    vr::aim_ray::Reset();
-    xr_host::ForgetHaptics();
-    traversal_cue::Forget();  // every Halcyon host draws its blink (LE1's: a knockdown's dip, research/76 section 10.2)
-#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
-    vr::scope_capture::Reset();  // the scope's picture goes back to the eye copy (LE1's: ForgetLe1ModState)
-#endif
 }
 #endif
 
@@ -368,6 +376,7 @@ void ForgetRendererModState() {
 HostServices WithTraversal(HostServices services) {
     services.traversalCueSize = static_cast<std::uint32_t>(sizeof(vr::traversal::Cue));
     services.setTraversal = &traversal_cue::Set;
+    RegisterModReset(&traversal_cue::Forget);
     return services;
 }
 #endif
@@ -404,6 +413,10 @@ HostServices WithVoice(HostServices services) {
     services.voiceCommand = &HostVoiceCommand;
     services.askVoiceModel = &HostAskVoiceModel;
     services.takeVoiceModelAnswer = &HostTakeVoiceModelAnswer;
+    RegisterModReset([] {
+        host::voice::SetListen(0);
+        host::voice::SetKeyterms("");
+    });
     return services;
 }
 #endif
@@ -428,6 +441,7 @@ HostServices WithGalaxyHologram(HostServices services) {
     services.galaxyHologramSize = static_cast<std::uint32_t>(sizeof(vr::galaxy_holo::Scene));
     services.setGalaxyHologram = &HostSetGalaxyHologram;
     services.takeGalaxyPick = &HostTakeGalaxyPick;
+    RegisterModReset(&vr::galaxy_holo::Forget);
     return services;
 }
 #endif
@@ -475,6 +489,7 @@ void HostSetScopeCapture(vr::scope_capture::Capture const* capture) {
 HostServices WithScopeCapture(HostServices services) {
     services.scopeCaptureSize = static_cast<std::uint32_t>(sizeof(vr::scope_capture::Capture));
     services.setScopeCapture = &HostSetScopeCapture;
+    RegisterModReset(&vr::scope_capture::Reset);
     return services;
 }
 // v24: the spectator camera, the streamer view (game/Spectator, plugin/Spectator, research/49), every game's host since 2026-11-23;
@@ -499,6 +514,7 @@ HostServices WithSpectator(HostServices services) {
     services.spectatorSize = static_cast<std::uint32_t>(sizeof(vr::spectator::Frame));
     services.setSpectator = &HostSetSpectator;
     services.eyeFovs = &HostEyeFovs;
+    RegisterModReset(&vr::spectator::Reset);
     return services;
 }
 #endif
@@ -513,6 +529,7 @@ void HostSetInteractLabel(vr::interact::Label const* label) {
 HostServices WithInteractLabel(HostServices services) {
     services.interactLabelSize = static_cast<std::uint32_t>(sizeof(vr::interact::Label));
     services.setInteractLabel = &HostSetInteractLabel;
+    RegisterModReset(&vr::interact::Reset);
     return services;
 }
 // v23: physical Mako controls (game/MakoControls, plugin/HalcyonOverlays, research/46).
@@ -526,6 +543,7 @@ void HostSetMakoControls(vr::mako_controls::View const* view) {
 HostServices WithMakoControls(HostServices services) {
     services.makoControlsSize = static_cast<std::uint32_t>(sizeof(vr::mako_controls::View));
     services.setMakoControls = &HostSetMakoControls;
+    RegisterModReset(&vr::mako_controls::Reset);
     return services;
 }
 // v25: the galaxy map as a hologram (game/GalaxyMap, research/51).
@@ -553,11 +571,13 @@ HostServices WithWorldUi(HostServices services) {
     services.takeGameUiRequest = &HostTakeGameUiRequest;
     services.reserveWorldUi = &world_ui::Reserve;
     services.logWorldUiStats = &world_ui::LogStats;
+    RegisterModReset(&world_ui::Forget);
     return services;
 }
 HostServices WithGalaxyMap(HostServices services) {
     services.galaxyMapSize = static_cast<std::uint32_t>(sizeof(vr::galaxy_map::View));
     services.setGalaxyMap = &HostSetGalaxyMap;
+    RegisterModReset(&vr::galaxy_map::Reset);
     return services;
 }
 std::uint32_t HostTakeGuiEvents(std::uint8_t* events, std::uint32_t capacity) {
@@ -582,6 +602,14 @@ HostServices WithLe1ExtraUi(HostServices services) {
     services.thespianPanelSize = static_cast<std::uint32_t>(sizeof(vr::thespian::Panel));  // v39: Thespian mode's panel (research/70)
     services.setThespian = &thespian::SetPanel;
 #endif
+    RegisterModReset([] {
+        vr::camera_diagnostic::gCameraDiagnostic.Reset();
+        game_pointer::ResetModState();
+        vr::conversation_world::Reset();
+#if defined(MEVR_WITH_MAIN_MENU)
+        thespian::SetPanel(nullptr);
+#endif
+    });
     return services;
 }
 // LE1's host modules' own services (the wheel panel, the calibration, our main menu): LE1's host only until the modules
@@ -594,20 +622,14 @@ HostServices WithLe1Modules(HostServices services) {
     services.mainMenu = &HostMainMenu;
     services.blankedCaptureSize = static_cast<std::uint32_t>(sizeof(vr::scene_capture::BlankedTarget));
     services.setBlankedCaptures = &ui_world_figure::SetBlankedCaptures;
+    RegisterModReset([] {
+        vr::squad_menu::wheel::ResetPanel();
+        ui_world_figure::SetBlankedCaptures(nullptr, 0);
+#if defined(MEVR_WITH_MAIN_MENU)
+        main_menu::NoteGameMenuOffers(0);
+#endif
+    });
     return services;
-}
-// A mod that's gone can't aim: the wheel panel settings go, the pad mapping forgets the two-handed grip
-// (the grip holding the gun, the game's wheel's controls), the scope, prompt, HUD pieces, Mako controls, spectator and the
-// game's screens go back to the renderer's own (ForgetRendererModState: Halcyon's head aim back, no reticle, no vibration).
-void ForgetLe1ModState() {
-    vr::camera_diagnostic::gCameraDiagnostic.Reset();
-    vr::squad_menu::wheel::ResetPanel();
-    vr::scope_capture::Reset();  // the scope's picture goes back to the eye copy
-    vr::interact::Reset();  // no prompt at the object without the mod
-    vr::mako_controls::Reset();  // no lever or stick without the mod
-    vr::spectator::Reset();      // the desktop window gets Halcyon's mirror back
-    world_ui::Forget();         // the game's screens and pending ownership go back to Halcyon's panel
-    ui_world_figure::SetBlankedCaptures(nullptr, 0);
 }
 #endif
 
@@ -654,6 +676,13 @@ HostServices WithMenus(HostServices services) {
 #endif
     services.takeGuiEvents = &HostTakeGuiEvents;
     services.setGameMenuOffers = &main_menu::NoteGameMenuOffers;  // v44: whether the top bar's Leave would act (research/28)
+    RegisterModReset([] {
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+        world_ui::Forget();
+#endif
+        game_pointer::ResetModState();
+        main_menu::NoteGameMenuOffers(0);
+    });
     return services;
 }
 #endif
@@ -675,6 +704,7 @@ HostServices BuildServices() {
     services.traversalPresentationSize = static_cast<std::uint32_t>(sizeof(vr::traversal::Presentation));
     services.setTraversalPresentation = &halcyon_le3::SetTraversalPresentation;
     services.thespianInputBlocked = &halcyon_le3::ThespianInputBlocked;
+    RegisterModReset([] { halcyon_le3::SetTraversalPresentation(nullptr); });
     // The scope's zoomed render (game/ScopeCapture): the mod's own scene capture, sampled by SightLayers; else the eye tap.
     services = WithScopeCapture(services);
 #endif
@@ -704,6 +734,14 @@ HostServices BuildServices() {
     services.setVfxBolt = &vfx::SetBolt;
     services.armShellPointSize = static_cast<std::uint32_t>(sizeof(vr::vfx::ShellPoint));  // v52: the arm's shell (research/106 section 9)
     services.setArmShell = &vfx::SetArmShell;
+    RegisterModReset([] {
+        vr::squad_place::Publish({});
+        vr::squad_power_wheel::Publish({});
+        vfx::Set(nullptr);
+        vfx::SetHand(nullptr);
+        vfx::SetBolt(nullptr);
+        vfx::SetArmShell(nullptr, nullptr, 0);
+    });
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2)
     services.motionBlurProtected = &motion_blur_guard::ProtectsGameplay;  // the menu-return reapply stands down while it protects
@@ -713,12 +751,17 @@ HostServices BuildServices() {
         services.copyVertexBuffer = &index_edit::Copy;   // v54: the console's faces in our material (game/SkycarRestyle, research/130 5g)
         services.armVertexFill = &index_edit::ArmFill;
         services.vertexFillsDone = &index_edit::Fills;
+        RegisterModReset(&index_edit::ResetModState);
     }
     services.setSkycarTaxi = &ME2VR::EngineProbe::SetAttachedSkycar;
     services.setSkycarCinematicMenu = &skycar::SetCinematicMenu;
     services.readSkycarSeat = [](vr::skycar_seat::Frame* frame) {
         return firewalker_driver::Read(frame) || skycar::ReadDriverSeat(frame);
     };
+    RegisterModReset([] {
+        ME2VR::EngineProbe::SetAttachedSkycar(0);
+        skycar::SetCinematicMenu(false);
+    });
     services = WithTraversal(services);
     services = WithGalaxyHologram(services);  // the galaxy map over the CIC's projector (game/GalaxyProjectorFlow, the shared host)
     services = WithScopeCapture(services);    // the scope's zoomed render (game/ScopeCapture), as LE1's and LE3's
@@ -729,6 +772,7 @@ HostServices BuildServices() {
         if (label != nullptr && label->size == sizeof(vr::interact::Label)) vr::interact::Publish(*label);
         else vr::interact::Reset();
     };
+    RegisterModReset(&vr::interact::Reset);
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     // v33's conversations in the world (ME1's research/59): the sequels' T49 (ME3 the owner's 2026-11-19 slice, ME2 lane FPC); the
@@ -738,6 +782,7 @@ HostServices BuildServices() {
         if (state != nullptr && state->size == sizeof(vr::conversation_world::State)) vr::conversation_world::Publish(*state);
         else vr::conversation_world::Reset();
     };
+    RegisterModReset(&vr::conversation_world::Reset);
 #endif
 #if defined(MEVR_WITH_HALCYON)
     services = WithLe1ExtraUi(WithWorldUi(WithGalaxyHologram(WithGalaxyMap(WithMakoControls(
@@ -747,6 +792,7 @@ HostServices BuildServices() {
     services = WithMenus(services);  // our main menu and the calibration on LE2 (M4)
     services.thespianPanelSize = static_cast<std::uint32_t>(sizeof(vr::thespian::Panel));
     services.setThespian = &thespian::SetPanel;
+    RegisterModReset([] { thespian::SetPanel(nullptr); });
 #endif
     return services;
 }
@@ -762,39 +808,7 @@ HostServices const& EnsureServices() {
 }
 
 void ForgetModState() {
-#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || (defined(MEVR_WITH_HALCYON_LE3) && defined(MEVR_WITH_MAIN_MENU))
-    host::voice::SetListen(0); // also release a crashed/unloaded mod's microphone claim
-#endif
-#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
-    ForgetRendererModState();
-    vr::power_wheel::Publish({});
-    vr::power_wheel::PublishLock({});
-    vr::squad_place::Publish({});
-    vr::squad_power_wheel::Publish({});
-    vr::spectator::Reset();
-    vr::galaxy_holo::Forget();
-    vr::conversation_world::Reset();  // a conversation shown in the world by the mod that unloaded
-    vfx::Set(nullptr);
-    vfx::SetHand(nullptr);
-    vfx::SetBolt(nullptr);
-    vfx::SetArmShell(nullptr, nullptr, 0);
-#endif
-#if defined(MEVR_WITH_HALCYON)
-    ForgetLe1ModState();
-    vr::galaxy_map::Reset();
-#if defined(MEVR_WITH_MAIN_MENU)
-    thespian::SetPanel(nullptr);
-#endif
-#endif
-#if defined(MEVR_WITH_HALCYON_LE2)
-    ME2VR::EngineProbe::SetAttachedSkycar(0);
-    skycar::SetCinematicMenu(false);
-#endif
-#if (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)) && defined(MEVR_WITH_MAIN_MENU)
-    world_ui::Forget();  // ME2's screens and pending ownership go back to Halcyon's flat panel (M4.3)
-    main_menu::NoteGameMenuOffers(0);
-    thespian::SetPanel(nullptr);
-#endif
+    ModChannelRegistry::ResetAll();
 }
 loader::spi::Interface* gSpi = nullptr;
 

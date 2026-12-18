@@ -25,6 +25,7 @@
 #include "plugin/RenderLeversSeams.hpp"   // render_levers::Draws(): the renderer's draw count (MevrSeams::PerfDraw)
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <format>
@@ -66,13 +67,13 @@ struct Slot {
     bool haveTerms = false;
     bool foregroundSeen = false, mayAtForeground = false, mayAtEnd = false;   // research/78 "AFW with DLSS": the copies' gate
 };
-Slot gSlots[core::PairLatch::kSlots];
+std::array<Slot, core::PairLatch::kSlots>& gSlots = *new std::array<Slot, core::PairLatch::kSlots>();
 core::PairLatch gLatch;
 int gCurrent = -1;                           // the slot of the eye render in progress
-ComPtr<ID3D11Texture2D> gSceneDepth;         // the scene depth (the texture the last foreground pass cleared)
+ComPtr<ID3D11Texture2D>& gSceneDepth = *new ComPtr<ID3D11Texture2D>();         // the scene depth (the texture the last foreground pass cleared)
 core::Terms gLastTerms;
 bool gHaveLastTerms = false;
-ComPtr<ID3D11DeviceContext> gImmediate;     // the immediate context the scene's clears came on (the bound-target fallback)
+ComPtr<ID3D11DeviceContext>& gImmediate = *new ComPtr<ID3D11DeviceContext>();     // the immediate context the scene's clears came on (the bound-target fallback)
 bool gContextLogged = false;
 bool gDeferred = false;                      // the scene's clears arrive on a deferred context: no copies (logged once)
 bool gMsaaLogged = false;
@@ -137,18 +138,8 @@ ComPtr<ID3D11Texture2D> SourceFor(Slot const& s, ID3D11DeviceContext* context) {
         return s.opening;
     }
     if (context != nullptr) {
-        ComPtr<ID3D11DepthStencilView> dsv;
-        context->OMGetRenderTargets(0, nullptr, &dsv);
-        ComPtr<ID3D11Resource> bound;
-        ComPtr<ID3D11Texture2D> texture;
-        if (dsv != nullptr) {
-            dsv->GetResource(&bound);
-        }
-        if (bound != nullptr && SUCCEEDED(bound.As(&texture))) {
-            texture->GetDesc(&d);
-            if (SceneSized(d) && d.SampleDesc.Count == 1) {
-                return texture;
-            }
+        if (ComPtr<ID3D11Texture2D> bound = BoundDepthTarget(context, ColourWidth(), ColourHeight(), true, d)) {
+            return bound;
         }
     }
     return nullptr;

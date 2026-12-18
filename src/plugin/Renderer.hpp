@@ -193,6 +193,7 @@ struct HudSettings {
     float handReticleSizeDeg = 1.5f;
 };
 HudSettings Hud() noexcept;
+void SetHud(HudSettings const& hud) noexcept;
 
 // Halcyon's own flat panels (its menu, the flat screen) fixed in the room (plugin/WorldPanels).
 struct PanelSettings {

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
-// The renderer interface (plugin/Renderer.hpp) on LE2: Halcyon's ME2 renderer (src/halcyon/le2), forwarding to its own
-// functions or to its seams (src/halcyon/le2/mevr_bridge.h). Where ME2's renderer has nothing that answers yet, the
-// function says so and answers as LE1's would with that feature off; ME1's defaults stand where ME2 keeps no setting
-// (the defaults in Renderer.hpp). research/le2-renderer-integration.md "The renderer interface".
+// Unified renderer interface (plugin/Renderer.hpp) for Halcyon's ME2 and ME3 renderers (src/halcyon/le2, src/halcyon/le3),
+// replacing the 95%-identical RendererLe2.cpp and RendererLe3.cpp.
 
 #include "plugin/Renderer.hpp"
 
 #include "core/Log.hpp"
+#include "core/vr/SettingsFile.hpp"
 #include "engine/SettingsFile.hpp"
 #include "plugin/ScreenReticleRequest.hpp"
+#if defined(MEVR_GAME_LE2)
 #include "halcyon/le2/calcview_hook.h"
 #include "halcyon/le2/d3d_capture.h"
 #include "halcyon/le2/engine_probe.h"
@@ -16,11 +16,20 @@
 #include "halcyon/le2/me2_menu.h"
 #include "halcyon/le2/me2_xr.h"
 #include "halcyon/le2/pchud.h"
+#else
+#include "halcyon/le3/calcview_hook.h"
+#include "halcyon/le3/d3d_capture.h"
+#include "halcyon/le3/engine_probe.h"
+#include "halcyon/le3/logger.h"
+#include "halcyon/le3/me2_menu.h"
+#include "halcyon/le3/me2_xr.h"
+#endif
 
 #include <dxgi.h>
 
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 
 namespace mevr::host {
 
@@ -34,34 +43,74 @@ std::wstring const& SettingsPath() noexcept {
 
 namespace mevr::host::renderer {
 namespace {
+
 std::atomic<HWND> gGameWindow{nullptr};
 std::atomic<bool> gModHandAim{false};
+
+std::mutex gHudMutex;
+HudSettings gHud{};
+bool gHudLoaded = false;
+std::uint64_t gHudSettingsGen = 0;
+
+void RefreshHudLocked() {
+    std::wstring const& path = SettingsPath();
+    if (path.empty()) {
+        return;
+    }
+    std::uint64_t const gen = vr::settings_file::Generation(path.c_str());
+    if (gHudLoaded && gen == gHudSettingsGen) {
+        return;
+    }
+    gHudSettingsGen = gen;
+    gHudLoaded = true;
+    auto const snap = vr::settings_file::Load(path);
+    auto num = [&](char const* key, float fallback, float lo, float hi) {
+        if (auto const v = ini::GetNumber(snap.file, "Hud", key)) {
+            return std::clamp(static_cast<float>(*v), lo, hi);
+        }
+        return fallback;
+    };
+    HudSettings def{};
+    gHud.hudPanel = ini::GetNumber(snap.file, "Hud", "hudPanel").value_or(def.hudPanel ? 1.0 : 0.0) != 0.0;
+    gHud.hudPanelDistanceM = num("hudPanelDistanceM", def.hudPanelDistanceM, 0.4f, 4.0f);
+    gHud.hudPanelWidthM = num("hudPanelWidthM", def.hudPanelWidthM, 0.3f, 3.5f);
+    gHud.hudPanelDropM = num("hudPanelDropM", def.hudPanelDropM, -0.8f, 1.2f);
+    gHud.hudPanelFollowDeg = num("hudPanelFollowDeg", def.hudPanelFollowDeg, 0.0f, 180.0f);
+    gHud.handReticle = ini::GetNumber(snap.file, "Hud", "handReticle").value_or(def.handReticle ? 1.0 : 0.0) != 0.0;
+    gHud.handReticleDistanceM = num("handReticleDistanceM", def.handReticleDistanceM, 1.0f, 30.0f);
+    gHud.handReticleSizeDeg = num("handReticleSizeDeg", def.handReticleSizeDeg, 0.3f, 6.0f);
 }
+
+} // namespace
 
 Caps const& Capabilities() noexcept {
     static Caps const caps = [] {
         Caps c;
+#if defined(MEVR_GAME_LE2)
         c.name = "halcyon-le2";
-        c.cineScreen = true;         // ME1's 3D cinema screen for conversations and cutscenes (research/52)
+        c.galaxyWindow = true;
+        c.floorViewJournal = true;
+#else
+        c.name = "halcyon-le3";
+        c.galaxyTable = true;
+#endif
+        c.cineScreen = true;
         c.eyeImageSeams = true;
         c.hudPanelDraw = true;
         c.hostCineScreen = true;
-        c.perfSeams = true;          // MevrSeams' Perf* group and the wait/begin frame slots
-        c.recenterTilt = true;       // ME1's tilt-correcting recenter (RecenterAppSpace)
-        c.galaxyWindow = true;       // the galaxy map over the CIC's projector: the sequels' seams MevrSeams::WorldViewHoldBegin
-                                     // (calcview_hook.cpp) and GalaxyOwnsPresentation (d3d_capture.cpp's GetMenuMode)
+        c.perfSeams = true;
+        c.recenterTilt = true;
         c.hudPanelGameplay = true;
         c.hudPieces = true;
-        c.worldUi = true;            // WorldUiOwnsGui
-        c.screenReticleHide = true;  // the mod's game/ScreenReticle hides ME2's crosshair movie
-        c.floorViewJournal = true;
-        c.metricStereo = true;       // MevrSeams::PlanStereo: each pass from its eye's real place (research/30 section 9)
-        c.perEyeFrustum = true;      // mode 2 where the window holds the eyes (src/halcyon/MevrMetricView.h)
+        c.worldUi = true;
+        c.screenReticleHide = true;
+        c.metricStereo = true;
+        c.perEyeFrustum = true;
         c.ownMenuRows = true;
-        c.panelsInRoom = true;       // MevrSeams::PlacePanel places every flat panel (plugin/WorldPanels), as ME1 and ME3
-        c.frontEnd = true;           // MevrSeams::FrontEndHold ...: ME1's front end on the 3D screen (research/56, T18)
-        c.depthLayer = true;         // MevrSeams' DepthLayer* group and its clear and left-eye seams (research/80)
-        c.alternateEye = true;       // the hybrid stereo (research/78): plugin/AlternateEyeController, its draw request
+        c.panelsInRoom = true;
+        c.frontEnd = true;
+        c.depthLayer = true;
+        c.alternateEye = true;
         return c;
     }();
     return caps;
@@ -72,7 +121,7 @@ bool OwnMenuOpen() noexcept {
 }
 
 void SetOwnMenuOpen(bool open) noexcept {
-    ME2VR::Menu::SetOpen(open);  // me2_menu.cpp's [MEVR] SetOpen: what its key does
+    ME2VR::Menu::SetOpen(open);
 }
 
 int OwnMenuKey() noexcept {
@@ -80,8 +129,7 @@ int OwnMenuKey() noexcept {
 }
 
 void RequestRecenter() noexcept {
-    ME2VR::Me2Xr::Recenter();  // what double-tapping Back, its menu's button and opening its menu do; ME1's right stick
-                               // double-click on the controllers too (plugin/HalcyonSequelBridge StepRecenterClick, T43)
+    ME2VR::Me2Xr::Recenter();
 }
 
 MenuRows GetMenuRows() noexcept {
@@ -96,22 +144,30 @@ MenuRows GetMenuRows() noexcept {
 }
 
 void SetMenuRows(MenuRows const& rows) noexcept {
-    // The same clamps as its LoadValues.
     if (rows.hasLookSmoothing) ME2VR::CalcViewHook::SetHeadLookSmoothing(std::clamp(rows.lookSmoothing, 0.0f, 0.95f));
     if (rows.hasFlatScreenWidth) ME2VR::Me2Xr::SetMenuScreenSize(std::clamp(rows.flatScreenWidthM, 0.5f, 5.0f));
     if (rows.hasMirror) ME2VR::D3DCapture::SetMirrorPresentEvery(std::max(rows.mirrorPresentEvery, 0));
 }
 
 void SaveOwnSettings(char const* why) noexcept {
-    ME2VR::Menu::SaveSettings();  // SaveValues: MELE2VR.ini, as closing its menu does
-    log::Info("main menu: the renderer's settings saved to MELE2VR.ini ({})", why != nullptr ? why : "?");
+    ME2VR::Menu::SaveSettings();
+#if defined(MEVR_GAME_LE2)
+    constexpr char const* kIniName = "MELE2VR.ini";
+#else
+    constexpr char const* kIniName = "MELE3VR.ini";
+#endif
+    log::Info("main menu: the renderer's settings saved to {} ({})", kIniName, why != nullptr ? why : "?");
 }
 
 RenderTarget GetRenderTarget() noexcept {
     RenderTarget t;
     t.settable = true;
     t.dlssStereo = ME2VR::CalcViewHook::GetVrEnabled() && ME2VR::CalcViewHook::GetVrMode() == 4 &&
-                   ME2VR::CalcViewHook::GetMevrLifeSize();
+                   ME2VR::CalcViewHook::GetMevrLifeSize()
+#if defined(MEVR_GAME_LE3)
+                   && ME2VR::Me2Xr::GetMevrEyeFrustum()
+#endif
+        ;
     unsigned fileW = 0, fileH = 0, liveW = 0, liveH = 0, recW = 0, recH = 0;
     ME2VR::D3DCapture::MevrRenderTarget(&fileW, &fileH, &liveW, &liveH);
     ME2VR::Me2Xr::MevrRecommendedEyeSize(&recW, &recH);
@@ -121,11 +177,10 @@ RenderTarget GetRenderTarget() noexcept {
     t.liveHeight = static_cast<int>(liveH);
     t.recommendedWidth = static_cast<int>(recW);
     t.recommendedHeight = static_cast<int>(recH);
-    t.multiple = 8;  // ME3's scene targets are allocated in multiples of 8; ME2's are the same engine code
-    // ME2 draws no HUD at all on a near-square backbuffer (1624x1656: 30 UI draws in 4 s; 4:3 2208x1656 and 16:9 2944x1656:
-    // the whole HUD, ~14,000), so its target is at least 16:9, the shape every ME2 screen has been seen in (lane AU4,
-    // 2026-11-18; 4:3 is the cheaper choice the owner may take: docs/trilogy-plan.md T09's render-size note).
+    t.multiple = 8;
+#if defined(MEVR_GAME_LE2)
     t.minAspect = 16.0f / 9.0f;
+#endif
     return t;
 }
 
@@ -139,35 +194,35 @@ void LogLine(std::string const& line) noexcept {
 }
 
 int GameMode() noexcept {
+#if defined(MEVR_GAME_LE2)
     return ME2VR::EngineProbe::ReadGameModeSEH();
+#else
+    return ME2VR::EngineProbe::ReadGameMode();
+#endif
 }
 
 int MoveStickHeadLookYawUU() noexcept {
-    // me2_menu.cpp's RotateMoveStickByHeadLook, after the pad merge in its XInput hooks: the same sign as LE1's (+ left).
     return ME2VR::Menu::GetMoveFollowsHead() ? ME2VR::CalcViewHook::HeadLookYawUU() : 0;
 }
 
 FirstPersonControl FirstPersonControlState() noexcept {
     return {true, ME2VR::EngineProbe::GetFirstPerson(), true, ME2VR::CalcViewHook::Installed()};
 }
+
 bool SetFirstPersonEnabled(bool enabled) noexcept {
     ME2VR::EngineProbe::SetFirstPerson(enabled);
     return ME2VR::EngineProbe::GetFirstPerson() == enabled;
 }
 
 bool FirstPersonOwned() noexcept {
-    // ME2's first person is on ([FirstPerson] Enabled, K): engine_probe's ApplyFirstPerson then owns the on-foot camera
-    // modes. Which mode it owns this frame is the mod's half of the floor lock (PawnSample::cameraOwned: the explore and
-    // combat modes, as LE1's constant eye), so on/off is LE1's FirstPersonOwnsAny here. [verify] a mode it doesn't own.
     return ME2VR::EngineProbe::GetFirstPerson();
 }
 
 std::uint64_t HeadArmSequence() noexcept {
-    return 0;  // ME2's head look has no arm counter
+    return 0;
 }
 
 HWND GameWindow() noexcept {
-    // The swap chain the renderer captured (d3d_capture.cpp); its output window doesn't change once known.
     if (HWND const known = gGameWindow.load(std::memory_order_relaxed)) {
         return known;
     }
@@ -181,7 +236,19 @@ HWND GameWindow() noexcept {
 }
 
 HudSettings Hud() noexcept {
-    return {};  // ME1's defaults: ME2's renderer keeps no HUD panel settings
+    std::lock_guard const lock(gHudMutex);
+    RefreshHudLocked();
+    return gHud;
+}
+
+void SetHud(HudSettings const& hud) noexcept {
+    std::lock_guard const lock(gHudMutex);
+    gHud = hud;
+    gHudLoaded = true;
+    std::wstring const& path = SettingsPath();
+    if (!path.empty()) {
+        gHudSettingsGen = vr::settings_file::Generation(path.c_str());
+    }
 }
 
 PanelSettings Panels() noexcept {
@@ -189,11 +256,9 @@ PanelSettings Panels() noexcept {
 }
 
 float RecenterTiltDeg() noexcept {
-    return 60.0f;  // ME1's default (vr_config.h recenterTiltDeg)
+    return 60.0f;
 }
 
-// The sequels' one request (plugin/ScreenReticleRequest.hpp, LE1's 500 ms rule): the mod's game/ScreenReticle hides ME2's
-// crosshair movie on the game thread while it stands (HostServices hideScreenReticle).
 void SetScreenReticleHidden(bool hidden) noexcept {
     screen_reticle_request::Set(hidden);
 }
@@ -203,14 +268,16 @@ bool ScreenReticleHidden() noexcept {
 }
 
 void SetAuthoredHudLayout(bool on) noexcept {
-    // On our HUD panel the HUD keeps the movie's own layout: Halcyon's per-element moves and scales for a head-locked HUD
-    // ([HUD] in MELE2VR.ini, PcHud) stand down, as LE1's Pchud::SetAuthoredLayout.
+#if defined(MEVR_GAME_LE2)
     ME2VR::PcHud::SetAuthoredLayout(on);
+#else
+    (void)on;
+#endif
 }
 
 void SetModHandAim(bool on) noexcept {
     if (gModHandAim.exchange(on, std::memory_order_relaxed) != on) {
-        log::Info("halcyon le2: the mod {} weapons with the right controller", on ? "aims" : "no longer aims");
+        log::Info("{}: the mod {} weapons with the right controller", Capabilities().name, on ? "aims" : "no longer aims");
     }
 }
 

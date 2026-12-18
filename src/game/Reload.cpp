@@ -14,6 +14,7 @@
 #include "game/BodyCalibration.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/HeadTracking.hpp"
+#include "game/InputArbiter.hpp"
 #include "game/Melee.hpp"
 #include "game/Holsters.hpp"
 #include "game/Player.hpp"
@@ -418,7 +419,7 @@ void ReloadOnB(double now, bool on, Link const& link, double strength) {
     vr::controllers::State const controllers = vr::controllers::Latest();
     auto const mode = head_tracking::GameMode();
     gYOwned = on && mode && *mode == 0 && vr::host_view::Latest().valid && controllers.active && !body_calibration::Calibrating() &&
-        !link.blockedByUi && !melee::BIsGameButton();
+        !link.blockedByUi && !melee::BIsGameButton() && input_arbiter::Current().reloadBAllowed;
     bool const down = controllers.active && controllers.right.secondary;
     bool const pressed = down && !gYWasDown;
     gYWasDown = down;
@@ -600,8 +601,8 @@ void Tick(double deltaSeconds, Link const& link) {
     in.gunValid = gOnGunValid;
     in.onGun = gOnGun;
     in.grip = left.squeeze;
-    in.squeezeClaimed = throwables::ClaimedLeft() || vent::ClaimedLeft() || support_grip::Held() || voice::ClaimedLeft() ||
-        power_wheel::OwnsLeftHand();
+    in.squeezeClaimed = input_arbiter::Current().leftSqueezeBlockedForReload || throwables::ClaimedLeft() || vent::ClaimedLeft() ||
+        support_grip::Held() || voice::ClaimedLeft() || power_wheel::OwnsLeftHand();
     in.reloadable = gCanReload;
     rg::Output const out = gMachine.Update(in, gesture);
     gInReceiver = out.inReceiver;

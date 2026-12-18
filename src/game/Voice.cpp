@@ -338,12 +338,7 @@ void UpdateKeyterms(double dt) {
     }
 }
 
-}  // namespace
-
-void Tick(double deltaSeconds, Link const& link) {
-    gClock += deltaSeconds;
-    gLink = link;
-    gClaimed = false;
+bool CheckReset(Link const& link) {
     auto const generation = squad_context::Generation();
     if (!gSceneGeneration || *gSceneGeneration != generation || gMenuWasOpen != link.menuOpen) {
         gSceneGeneration = generation;
@@ -356,7 +351,18 @@ void Tick(double deltaSeconds, Link const& link) {
         if (gMachine.listening && link.setListen != nullptr) link.setListen(0);
         gMachine.Reset();
         EarCue(false, 0.0f, 0.0f, 0.0f);
+        return true;
     }
+    return false;
+}
+
+}  // namespace
+
+void Claim(double deltaSeconds, Link const& link) {
+    gClock += deltaSeconds;
+    gLink = link;
+    gClaimed = false;
+    CheckReset(link);
     hand_calibration::Voice const s = hand_calibration::GetVoice();
     if (!link.has) {
         if (!gToldNoHost && s.gesture) {
@@ -373,7 +379,6 @@ void Tick(double deltaSeconds, Link const& link) {
         gSinceKeyterms = 2.0;
         return;
     }
-    UpdateKeyterms(deltaSeconds);
     vr::controllers::State const c = vr::controllers::Latest();
     bool const was = gOwnGrip;
     gOwnGrip = c.active && (gOwnGrip ? c.left.squeeze > kGripOff : c.left.squeeze >= kGripOn);
@@ -438,6 +443,16 @@ void Tick(double deltaSeconds, Link const& link) {
         Pulse(0.02f, 0.3f);
         log::Info("voice: {} after {:.2f} s{}", step.cancelled ? "cancelled" : "released", step.heldS, step.blip ? " (a blip: nothing said)" : "");
     }
+}
+
+void Tick(double deltaSeconds, Link const& link) {
+    gLink = link;
+    CheckReset(link);
+    if (!link.has || link.menuOpen || thespian::OwnsMicrophone()) {
+        return;
+    }
+    hand_calibration::Voice const s = hand_calibration::GetVoice();
+    UpdateKeyterms(deltaSeconds);
     TakeLines(s);
     TakeModelAnswer();
 }

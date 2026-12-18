@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "core/d3d11/StateGuard.hpp"
 #include "core/vr/MotionCapture.hpp"
 
 #include <DirectXMath.h>
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <utility>
 
 namespace mevr::d3d11::alternate_eye {
 
@@ -647,6 +649,13 @@ public:
     }
 
     void ResetHistory() { valid_[0] = valid_[1] = false; effectValid_[0] = effectValid_[1] = false; }
+    void Shutdown() {
+        bool const debugView = debugView_;
+        float const effectFloor = effectFloor_;
+        *this = {};
+        debugView_ = debugView;
+        effectFloor_ = effectFloor;
+    }
     void SetDebugView(bool on) { debugView_ = on; }
     // research/78 "Effects that write no depth": the black near render's brightest channel, as linear light (0..1), at and below
     // which a pixel is no effect; twice it, the effect counts whole. ME2's near render: background under 0.05, effects mostly
@@ -876,7 +885,7 @@ public:
             viewX > dDesc.Width || viewWidth > dDesc.Width - viewX ||
             viewY > dDesc.Height || viewHeight > dDesc.Height - viewY)
             return reject("hdr-size-mismatch");
-        if (!EnsureEngineViews(engineSceneColor, cDesc.Format, engineSceneDepth, dDesc.Format))
+        if (!EnsureEngineViews(engineSceneColor, cDesc, engineSceneDepth, dDesc))
             return reject("hdr-engine-views");
 
         XMMATRIX const a = Matrix(source.view), b = Matrix(destination.view);
@@ -931,13 +940,25 @@ public:
         }
 
         // Copy Pass 1's active viewport color (boxed) and full depth (D3D11 depth-stencil requires full subresource copy).
+        // Move Pass 0's already-captured view texture straight into historyColor_[eye] by swapping identical descriptors,
+        // avoiding a 32 MB/frame GPU CopyResource.
         D3D11_BOX const box{viewX, viewY, 0, viewX + viewWidth, viewY + viewHeight, 1};
         context->CopySubresourceRegion(nearColor_.texture.Get(), 0, 0, 0, 0, engineSceneColor, 0, &box);
         context->CopyResource(nearDepth_.texture.Get(), engineSceneDepth);
-        context->CopyResource(historyColor_[eye].texture.Get(), pass0Color_.texture.Get());
+        std::swap(pass0Color_, historyColor_[eye]);
         context->UpdateSubresource(constants_.Get(), 0, nullptr, &params, 0, 0);
 
-        FullState restore(context);
+        StateGuardOptions guardOpts{};
+        guardOpts.psSrvs = kInputs;
+        guardOpts.psCbs = 1;
+        guardOpts.vsCbs = 0;
+        guardOpts.psSamplers = 0;
+        guardOpts.saveCompute = true;
+        guardOpts.csSrvs = kInputs;
+        guardOpts.csCbs = 1;
+        guardOpts.csUavs = 2;
+        guardOpts.csSamplers = 0;
+        StateGuard restore(context, guardOpts);
         // Unbind engine targets before CS/PS SRV reads to avoid any D3D11 resource hazard.
         ID3D11RenderTargetView* nullRtv = nullptr;
         context->OMSetRenderTargets(1, &nullRtv, nullptr);
@@ -998,6 +1019,7 @@ public:
     }
 
     void ResetHistory() noexcept { valid_[0] = valid_[1] = false; }
+    void Shutdown() { *this = {}; }
 
 private:
     static constexpr UINT kInputs = 11;
@@ -1052,133 +1074,36 @@ private:
         }
     }
 
-    struct FullState {
-        explicit FullState(ID3D11DeviceContext* c) : ctx(c) {
-            ctx->CSGetShader(&cs, csClasses, &csClassCount);
-            ctx->CSGetConstantBuffers(0, 1, &csCb);
-            ctx->CSGetShaderResources(0, kInputs, csSrvs);
-            ctx->CSGetUnorderedAccessViews(0, 2, csUavs);
-            ctx->VSGetShader(&vs, vsClasses, &vsClassCount);
-            ctx->GSGetShader(&gs, gsClasses, &gsClassCount);
-            ctx->HSGetShader(&hs, hsClasses, &hsClassCount);
-            ctx->DSGetShader(&ds, dsClasses, &dsClassCount);
-            ctx->PSGetShader(&ps, psClasses, &psClassCount);
-            ctx->PSGetConstantBuffers(0, 1, &psCb);
-            ctx->PSGetShaderResources(0, kInputs, psSrvs);
-            ctx->IAGetInputLayout(&il);
-            ctx->IAGetPrimitiveTopology(&topo);
-            ctx->RSGetState(&rs);
-            ctx->RSGetViewports(&vpCount, vps);
-            ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, rtvs, &dsv);
-            ctx->OMGetBlendState(&bs, blendFactor, &sampleMask);
-            ctx->OMGetDepthStencilState(&dss, &stencilRef);
-        }
-        ~FullState() {
-            ID3D11ShaderResourceView* empty[kInputs]{};
-            ID3D11UnorderedAccessView* emptyUav[2]{};
-            ctx->CSSetShaderResources(0, kInputs, empty);
-            ctx->PSSetShaderResources(0, kInputs, empty);
-            ctx->CSSetUnorderedAccessViews(0, 2, emptyUav, nullptr);
-            ctx->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, rtvs, dsv);
-            ctx->OMSetBlendState(bs, blendFactor, sampleMask);
-            ctx->OMSetDepthStencilState(dss, stencilRef);
-            ctx->RSSetState(rs);
-            ctx->RSSetViewports(vpCount, vps);
-            ctx->IASetInputLayout(il);
-            ctx->IASetPrimitiveTopology(topo);
-            ctx->VSSetShader(vs, vsClasses, vsClassCount);
-            ctx->GSSetShader(gs, gsClasses, gsClassCount);
-            ctx->HSSetShader(hs, hsClasses, hsClassCount);
-            ctx->DSSetShader(ds, dsClasses, dsClassCount);
-            ctx->PSSetShader(ps, psClasses, psClassCount);
-            ctx->PSSetConstantBuffers(0, 1, &psCb);
-            ctx->PSSetShaderResources(0, kInputs, psSrvs);
-            ctx->CSSetUnorderedAccessViews(0, 2, csUavs, nullptr);
-            ctx->CSSetShaderResources(0, kInputs, csSrvs);
-            ctx->CSSetConstantBuffers(0, 1, &csCb);
-            ctx->CSSetShader(cs, csClasses, csClassCount);
-            if (cs) cs->Release();
-            for (UINT i = 0; i < csClassCount; ++i) if (csClasses[i]) csClasses[i]->Release();
-            if (csCb) csCb->Release();
-            for (auto* p : csSrvs) if (p) p->Release();
-            for (auto* p : csUavs) if (p) p->Release();
-            if (vs) vs->Release();
-            for (UINT i = 0; i < vsClassCount; ++i) if (vsClasses[i]) vsClasses[i]->Release();
-            if (gs) gs->Release();
-            for (UINT i = 0; i < gsClassCount; ++i) if (gsClasses[i]) gsClasses[i]->Release();
-            if (hs) hs->Release();
-            for (UINT i = 0; i < hsClassCount; ++i) if (hsClasses[i]) hsClasses[i]->Release();
-            if (ds) ds->Release();
-            for (UINT i = 0; i < dsClassCount; ++i) if (dsClasses[i]) dsClasses[i]->Release();
-            if (ps) ps->Release();
-            for (UINT i = 0; i < psClassCount; ++i) if (psClasses[i]) psClasses[i]->Release();
-            if (psCb) psCb->Release();
-            for (auto* p : psSrvs) if (p) p->Release();
-            if (il) il->Release();
-            if (rs) rs->Release();
-            for (auto* p : rtvs) if (p) p->Release();
-            if (dsv) dsv->Release();
-            if (bs) bs->Release();
-            if (dss) dss->Release();
-        }
-        ID3D11DeviceContext* ctx{};
-        ID3D11ComputeShader* cs{};
-        ID3D11ClassInstance* csClasses[D3D11_SHADER_MAX_INTERFACES]{};
-        UINT csClassCount{D3D11_SHADER_MAX_INTERFACES};
-        ID3D11Buffer* csCb{};
-        ID3D11ShaderResourceView* csSrvs[kInputs]{};
-        ID3D11UnorderedAccessView* csUavs[2]{};
-        ID3D11VertexShader* vs{};
-        ID3D11ClassInstance* vsClasses[D3D11_SHADER_MAX_INTERFACES]{};
-        UINT vsClassCount{D3D11_SHADER_MAX_INTERFACES};
-        ID3D11GeometryShader* gs{};
-        ID3D11ClassInstance* gsClasses[D3D11_SHADER_MAX_INTERFACES]{};
-        UINT gsClassCount{D3D11_SHADER_MAX_INTERFACES};
-        ID3D11HullShader* hs{};
-        ID3D11ClassInstance* hsClasses[D3D11_SHADER_MAX_INTERFACES]{};
-        UINT hsClassCount{D3D11_SHADER_MAX_INTERFACES};
-        ID3D11DomainShader* ds{};
-        ID3D11ClassInstance* dsClasses[D3D11_SHADER_MAX_INTERFACES]{};
-        UINT dsClassCount{D3D11_SHADER_MAX_INTERFACES};
-        ID3D11PixelShader* ps{};
-        ID3D11ClassInstance* psClasses[D3D11_SHADER_MAX_INTERFACES]{};
-        UINT psClassCount{D3D11_SHADER_MAX_INTERFACES};
-        ID3D11Buffer* psCb{};
-        ID3D11ShaderResourceView* psSrvs[kInputs]{};
-        ID3D11InputLayout* il{};
-        D3D11_PRIMITIVE_TOPOLOGY topo{};
-        ID3D11RasterizerState* rs{};
-        D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
-        UINT vpCount{D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE};
-        ID3D11RenderTargetView* rtvs[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
-        ID3D11DepthStencilView* dsv{};
-        ID3D11BlendState* bs{};
-        float blendFactor[4]{};
-        UINT sampleMask{0xffffffffu};
-        ID3D11DepthStencilState* dss{};
-        UINT stencilRef{};
-    };
-
     static DirectX::XMMATRIX Matrix(vr::motion_capture::View const& view) {
         DirectX::XMFLOAT4X4 rows;
         std::memcpy(&rows, view.tvp.data(), sizeof(rows));
         return DirectX::XMLoadFloat4x4(&rows);
     }
 
-    bool EnsureEngineViews(ID3D11Texture2D* colorTex, DXGI_FORMAT colorFmt, ID3D11Texture2D* depthTex, DXGI_FORMAT depthFmt) {
-        if (colorTex != cachedEngineColor_ || !engineColorRtv_) {
+    bool EnsureEngineViews(ID3D11Texture2D* colorTex, D3D11_TEXTURE2D_DESC const& cDesc,
+                           ID3D11Texture2D* depthTex, D3D11_TEXTURE2D_DESC const& dDesc) {
+        if (colorTex != cachedEngineColor_ || !engineColorRtv_ ||
+            cDesc.Width != cachedColorW_ || cDesc.Height != cachedColorH_ || cDesc.Format != cachedColorFmt_) {
             engineColorRtv_.Reset();
             cachedEngineColor_ = nullptr;
+            cachedColorW_ = cachedColorH_ = 0;
+            cachedColorFmt_ = DXGI_FORMAT_UNKNOWN;
             D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
-            rtvDesc.Format = colorFmt;
+            rtvDesc.Format = cDesc.Format;
             rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
             if (FAILED(device_->CreateRenderTargetView(colorTex, &rtvDesc, &engineColorRtv_))) return false;
             cachedEngineColor_ = colorTex;
+            cachedColorW_ = cDesc.Width;
+            cachedColorH_ = cDesc.Height;
+            cachedColorFmt_ = cDesc.Format;
         }
-        if (depthTex != cachedEngineDepth_ || !engineDepthDsv_) {
+        if (depthTex != cachedEngineDepth_ || !engineDepthDsv_ ||
+            dDesc.Width != cachedDepthW_ || dDesc.Height != cachedDepthH_ || dDesc.Format != cachedDepthFmt_) {
             engineDepthDsv_.Reset();
             cachedEngineDepth_ = nullptr;
-            auto const df = MapDepthFormat(depthFmt);
+            cachedDepthW_ = cachedDepthH_ = 0;
+            cachedDepthFmt_ = DXGI_FORMAT_UNKNOWN;
+            auto const df = MapDepthFormat(dDesc.Format);
             if (df.dsv == DXGI_FORMAT_UNKNOWN) return false;
             D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
             dsvDesc.Format = df.dsv;
@@ -1186,6 +1111,9 @@ private:
             dsvDesc.Flags = 0; // writable depth
             if (FAILED(device_->CreateDepthStencilView(depthTex, &dsvDesc, &engineDepthDsv_))) return false;
             cachedEngineDepth_ = depthTex;
+            cachedDepthW_ = dDesc.Width;
+            cachedDepthH_ = dDesc.Height;
+            cachedDepthFmt_ = dDesc.Format;
         }
         return true;
     }
@@ -1263,13 +1191,15 @@ private:
                 FAILED(device->CreateDepthStencilState(&ds, &depthWriteOnly_)) ||
                 !CompileShaders()) return false;
         }
-        if (!constants_ || !project_ || !fullscreenVs_ || !resolvePs_) return false;
+        if (!constants_ || !raster_ || !blend_ || !depthWriteOnly_ || !project_ || !fullscreenVs_ || !resolvePs_) return false;
         if (depthW_ == dDesc.Width && depthH_ == dDesc.Height && viewW_ == viewW && viewH_ == viewH && depthFmt_ == df.tex) return true;
         colorW_ = colorH_ = depthW_ = depthH_ = viewW_ = viewH_ = 0;
         depthFmt_ = DXGI_FORMAT_UNKNOWN;
         engineColorRtv_.Reset();
         engineDepthDsv_.Reset();
         cachedEngineColor_ = cachedEngineDepth_ = nullptr;
+        cachedColorW_ = cachedColorH_ = cachedDepthW_ = cachedDepthH_ = 0;
+        cachedColorFmt_ = cachedDepthFmt_ = DXGI_FORMAT_UNKNOWN;
         ResetHistory();
         if (!CreateTex(viewW, viewH, cDesc.Format, cDesc.Format, true, false, pass0Color_) ||
             !CreateTex(viewW, viewH, cDesc.Format, cDesc.Format, true, false, nearColor_) ||
@@ -1303,6 +1233,8 @@ private:
     ComPtr<ID3D11DepthStencilView> engineDepthDsv_;
     ID3D11Texture2D* cachedEngineColor_{};
     ID3D11Texture2D* cachedEngineDepth_{};
+    UINT cachedColorW_{}, cachedColorH_{}, cachedDepthW_{}, cachedDepthH_{};
+    DXGI_FORMAT cachedColorFmt_{DXGI_FORMAT_UNKNOWN}, cachedDepthFmt_{DXGI_FORMAT_UNKNOWN};
     Texture pass0Color_, pass0Depth_, nearColor_, nearDepth_;
     Texture historyColor_[2], historyDepth_[2], projected_;
     Camera historyCamera_[2]{};

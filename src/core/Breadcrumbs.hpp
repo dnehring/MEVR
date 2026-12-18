@@ -81,18 +81,27 @@ protected:
         std::atomic_signal_fence(std::memory_order_release);  // x64 keeps stores in order; the compiler must too
         StoreSeq(At(index), SeqOf(index) | (static_cast<std::uint32_t>(state) << kStateShift));
     }
-    // A later state for record `index`, unless its slot was reused meanwhile.
+    // A later state for record `index`, unless its slot was reused meanwhile (CAS prevents clobbering a wrapped slot).
     void Advance(std::uint64_t index, State state) {
         Entry& e = At(index);
         std::uint32_t const seq = SeqOf(index);
-        if ((LoadSeq(e) & kSeqMask) == seq) {
-            StoreSeq(e, seq | (static_cast<std::uint32_t>(state) << kStateShift));
+        std::uint32_t const desired = seq | (static_cast<std::uint32_t>(state) << kStateShift);
+        std::atomic_ref<std::uint32_t> slotSeq(e.seq);
+        std::uint32_t cur = slotSeq.load(std::memory_order_acquire);
+        while ((cur & kSeqMask) == seq) {
+            if (slotSeq.compare_exchange_weak(cur, desired, std::memory_order_release, std::memory_order_acquire)) {
+                break;
+            }
         }
     }
 
 private:
-    static std::uint32_t LoadSeq(Entry const& e) { return static_cast<std::uint32_t const volatile&>(e.seq); }
-    static void StoreSeq(Entry& e, std::uint32_t seq) { static_cast<std::uint32_t volatile&>(e.seq) = seq; }
+    static std::uint32_t LoadSeq(Entry const& e) {
+        return std::atomic_ref<std::uint32_t>(const_cast<std::uint32_t&>(e.seq)).load(std::memory_order_acquire);
+    }
+    static void StoreSeq(Entry& e, std::uint32_t seq) {
+        std::atomic_ref<std::uint32_t>(e.seq).store(seq, std::memory_order_release);
+    }
 
     alignas(64) std::atomic<std::uint64_t> next_{0};
     alignas(64) Entry entries_[N]{};
@@ -177,10 +186,10 @@ public:
             std::uint64_t const index = n - back;
             Write& e = Base::At(index);
             if (e.key == tag && e.address == address && e.size == size && Base::Holds(index)) {
-                e.value = value;
-                e.thread = thread;
-                ++e.count;
-                e.last = now;
+                std::atomic_ref<std::uint64_t>(e.value).store(value, std::memory_order_relaxed);
+                std::atomic_ref<std::uint32_t>(e.thread).store(thread, std::memory_order_relaxed);
+                std::atomic_ref<std::uint32_t>(e.count).fetch_add(1, std::memory_order_relaxed);
+                std::atomic_ref<std::uint64_t>(e.last).store(now, std::memory_order_release);
                 return;
             }
         }

@@ -13,6 +13,7 @@
 #include "game/HandCalibration.hpp"
 #include "game/HeadTracking.hpp"
 #include "game/HeavyLoot.hpp"
+#include "game/InputArbiter.hpp"
 #include "game/Le2Squad.hpp"
 #include "game/Player.hpp"
 #include "game/SquadPowerWheel.hpp"
@@ -578,13 +579,16 @@ std::optional<Game> ReadGame(std::string& why) {
 // TryUseMappedPower; the sequels' the same with TryUsePower 1) would cast the mapped power for any RB shorter than 0.3 s, so the
 // host sends no RB from the click while gPowerHoldOn (kFlagModPowerHold). Game thread.
 void TickPowerHold(vr::controllers::State const& controllers) {
+    // Keep gPowerHoldOn true whenever the mod owns the right-stick-click RB mapping so entering a vehicle,
+    // menu, conversation, or galaxy map never flips RbFromStickClick back on and fires spurious RB.
+    // Gate only the mod's own PowerHoldFromStickClick trigger on input_arbiter::Current().r3AllowedForPowerHold.
     gPowerHoldOn = gHolds && gRbSource == gamepad::RbSource::RightStickClick && ue3::runtime::Up();
     gamepad::RbClickInput in;
     in.click = controllers.active && controllers.right.stickClick;
     in.stickX = controllers.right.stickX;
     in.stickY = controllers.right.stickY;
     in.otherClick = controllers.active && controllers.left.stickClick;
-    in.enabled = gPowerHoldOn;
+    in.enabled = gPowerHoldOn && input_arbiter::Current().r3AllowedForPowerHold;
     in.nowMs = controllers.timeMs;  // GetTickCount64 at the sample: the host's clock for RB's same rules
     gamepad::PowerHoldStep const step = gamepad::PowerHoldFromStickClick(gPowerHold, in);
     if (step.open) {
@@ -2356,6 +2360,10 @@ void AdjustPad(gamepad::Options& options) {
         options.leftTriggerShoulder = false;
         options.gripShoulder = false;
     }
+}
+
+bool PowerHoldEnabled() {
+    return gEnabled && gHolds && gRbSource == gamepad::RbSource::RightStickClick;
 }
 
 double EyeHeight() {

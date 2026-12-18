@@ -662,9 +662,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 82 | 77 | 66 | run 101, out 7, ungated 31, unreferenced 17, unbuilt 5 | 37 of 88 | 96 |
-| LE2 | halcyon-le2 | 87 | 79 | 70 | run 100, ready 7, out 11, ungated 34, unreferenced 4, unbuilt 5 | 73 of 88 | 5 |
-| LE3 | halcyon-le3 | 87 | 77 | 64 | run 95, ready 7, out 13, ungated 31, unreferenced 11, unbuilt 4 | 74 of 88 | 3 |
+| LE1 | halcyon-le1 | 82 | 78 | 67 | run 103, out 8, ungated 37, unreferenced 15, unbuilt 5 | 37 of 88 | 96 |
+| LE2 | halcyon-le2 | 85 | 80 | 71 | run 101, ready 6, out 11, ungated 40, unreferenced 5, unbuilt 5 | 73 of 88 | 5 |
+| LE3 | halcyon-le3 | 84 | 78 | 65 | run 97, ready 6, out 13, ungated 36, unreferenced 12, unbuilt 4 | 74 of 88 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -712,7 +712,6 @@ defined in the tool's header:
 | `HudPieceLayers` | yes | yes | yes |
 | `IndexEdit` | - | yes | - |
 | `KeptLocks` | yes | yes | yes |
-| `Le3SceneCapture` | - | - | yes |
 | `MainMenu` | yes | yes | yes |
 | `MainMenuSettings` | yes | yes | yes |
 | `MenusLe2` | - | yes | yes |
@@ -725,10 +724,10 @@ defined in the tool's header:
 | `OmniPad` | yes | - | - |
 | `OmniToolRail` | yes | yes | yes |
 | `OpenAlSoft` | yes | - | - |
+| `OverlayComposer` | - | yes | yes |
 | `PadMerge` | yes | yes | yes |
 | `PerfProbe` | yes | yes | yes |
-| `PerfProbeLe1` | yes | - | - |
-| `PerfProbeSequel` | - | yes | yes |
+| `PerfProbeHost` | yes | yes | yes |
 | `PowerIcons` | yes | yes | yes |
 | `PowerWheel` | yes | yes | yes |
 | `PowerWheelDraw` | yes | yes | yes |
@@ -742,15 +741,11 @@ defined in the tool's header:
 | `RecenterTilt` | yes | yes | yes |
 | `RenderLevers` | yes | yes | yes |
 | `RendererLe1` | yes | - | - |
-| `RendererLe2` | - | yes | - |
-| `RendererLe3` | - | - | yes |
+| `RendererSequel` | - | yes | yes |
 | `ReportRequest` | yes | yes | yes |
 | `ScopeCaptureSource` | yes | yes | yes |
 | `Seams` | yes | yes | yes |
 | `SequelCinema` | - | yes | yes |
-| `SequelOverlays` | - | yes | yes |
-| `SequelSquadLayers` | - | yes | yes |
-| `SequelWeaponLayers` | - | yes | yes |
 | `SetupRequest` | yes | yes | yes |
 | `SightLayers` | yes | yes | yes |
 | `SightPictures` | yes | yes | yes |
@@ -764,8 +759,7 @@ defined in the tool's header:
 | `Thespian` | yes | yes | yes |
 | `TransitionFade` | yes | yes | yes |
 | `TraversalCue` | yes | yes | yes |
-| `UiWorldFigure` | yes | - | - |
-| `UiWorldFigureSequel` | - | yes | yes |
+| `UiWorldFigure` | yes | yes | yes |
 | `Upscale` | yes | yes | yes |
 | `Vfx` | yes | yes | yes |
 | `VfxDraw` | yes | yes | yes |
@@ -787,7 +781,7 @@ defined in the tool's header:
 ### Host core files per game
 
 <!-- parity:core -->
-In all three hosts (75): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `UpdateNotice`, `Version`, `Window`, `d3d11/Blit`, `d3d11/ShaderReflect`, `d3d11/VideoMemory`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/ArmOverlay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Handedness`, `vr/Haptics`, `vr/HeadsetTour`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MenuSettings`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PerformanceModes`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/QuestPacing`, `vr/RecentFrames`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/SquadPowerWheel`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxBolt`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`, `xr/Session`.
+In all three hosts (76): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `UpdateNotice`, `Version`, `Window`, `d3d11/Blit`, `d3d11/DeviceResourceTracker`, `d3d11/ShaderReflect`, `d3d11/VideoMemory`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/ArmOverlay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Handedness`, `vr/Haptics`, `vr/HeadsetTour`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MenuSettings`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PerformanceModes`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/QuestPacing`, `vr/RecentFrames`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/SquadPowerWheel`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxBolt`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`, `xr/Session`.
 
 | src/core (host) | LE1 | LE2 | LE3 |
 |---|---|---|---|
@@ -850,6 +844,7 @@ Helpers applied, in order:
 | `setHudPieces` | WithHudPieces | WithHudPieces | WithHudPieces |
 | `setInteractLabel` | WithInteractLabel | BuildServices | BuildServices |
 | `setMakoControls` | WithMakoControls | - | - |
+| `setPadPolicy` | WithPadMerge | WithPadMerge | WithPadMerge |
 | `setPowerLock` | WithPowerWheel | WithPowerWheel | WithPowerWheel |
 | `setPowerWheel` | WithPowerWheel | WithPowerWheel | WithPowerWheel |
 | `setProcessEventCallback` | BaseServices | BaseServices | BaseServices |
@@ -938,15 +933,15 @@ Helpers applied, in order:
 | `game/CameraCollision` | run | run | run |
 | `game/CameraProbe` | run | run (ME1-only handles) | run (ME1-only handles) |
 | `game/CameraShake` | run | run | run |
-| `game/CaptureHold` | run | run | run |
 | `game/CockpitPanel` | run | out | out |
-| `game/CockpitProbe` | run | out | out |
+| `game/CockpitProbe` | ungated | ungated | unreferenced |
+| `game/CockpitRuntime` | run | out | out |
 | `game/CollarCap` | run | run | run |
 | `game/CombatStance` | run | run | run |
 | `game/Comfort` | run | run | run |
 | `game/ConsoleRequest` | run | run | run |
 | `game/ConversationExit` | run | run | run |
-| `game/ConversationFlow` | run | ready | ready |
+| `game/ConversationFlow` | run | unreferenced | unreferenced |
 | `game/ConversationWalk` | run | run | run |
 | `game/ConversationWorld` | run | ready | ready |
 | `game/DanceStage` | run | run | run |
@@ -965,6 +960,7 @@ Helpers applied, in order:
 | `game/GameVignette` | run | run | run |
 | `game/GamepadBridge` | ungated | ungated | ungated |
 | `game/GamepadMapping` | ungated | ungated | ungated |
+| `game/GuiBackend` | run | run | run |
 | `game/GuiCursor` | run | run | run |
 | `game/GunHand` | ungated | ungated | ungated |
 | `game/GunKick` | run | run | run |
@@ -983,6 +979,7 @@ Helpers applied, in order:
 | `game/HoloProbe` | run | out | out |
 | `game/Holsters` | run | run | run |
 | `game/HudPieces` | ungated | run | ungated |
+| `game/InputArbiter` | ungated | ungated | ungated |
 | `game/Interact` | run | run | run |
 | `game/InventoryProbe` | run | unreferenced | unreferenced |
 | `game/Knockdown` | run | run | run |
@@ -1001,14 +998,16 @@ Helpers applied, in order:
 | `game/MountedGun` | unreferenced | unreferenced | run |
 | `game/OmniTool` | run | run | run |
 | `game/PausedBody` | run | run | run |
+| `game/PlanarReflections` | run | run | run |
 | `game/Player` | run | run | run |
 | `game/PoseCovers` | run | run | run |
 | `game/Posture` | run | run | run |
 | `game/PowerArc` | run | run | run |
+| `game/PowerRoster` | ungated | ungated | ungated |
 | `game/PowerVfx` | run | run | run |
 | `game/PowerWheel` | run | run (ME1-only handles) | run (ME1-only handles) |
+| `game/ProjectileBus` | run | run | run |
 | `game/QaCombo` | run | run | run |
-| `game/Reflections` | run | run | run |
 | `game/Reload` | out | run | run |
 | `game/SceneAction` | run | run | run |
 | `game/SceneCaptureRig` | run | run | run |
@@ -1025,9 +1024,9 @@ Helpers applied, in order:
 | `game/SkycarHide` | unreferenced | ungated | unreferenced |
 | `game/SkycarPassenger` | unreferenced | run | unreferenced |
 | `game/SkycarRestyle` | unreferenced | ungated | unreferenced |
-| `game/SkycarSeat` | unreferenced | run | unreferenced |
+| `game/SkycarSeat` | out | run | out |
 | `game/SkycarShell` | unreferenced | run | unreferenced |
-| `game/SoundPlace` | run | run (ME1-only handles) | run (ME1-only handles) |
+| `game/SoundPlace` | run | run | run |
 | `game/Spectator` | run | run | run |
 | `game/Sprint` | run | run | run |
 | `game/SquadAck` | run | run (ME1-only handles) | run (ME1-only handles) |
@@ -1036,22 +1035,25 @@ Helpers applied, in order:
 | `game/SquadOrders` | run | run (ME1-only handles) | run (ME1-only handles) |
 | `game/SquadPlace` | run | run | run |
 | `game/SquadPowerWheel` | run | run | run |
+| `game/SquadRoster` | ungated | ungated | ungated |
 | `game/SquadWeapons` | run | run | run |
 | `game/SupportGrip` | ungated | ungated | ungated |
 | `game/SystemSettings` | ungated | ungated | ungated |
 | `game/Thespian` | run | run | run |
 | `game/Throwables` | run | out | out |
-| `game/Traversal` | run | run | out |
+| `game/Traversal` | run | run | run |
 | `game/TraversalClimb` | ungated | ungated | ungated |
 | `game/TutorialHints` | out | run | run |
 | `game/UiWorldFigure` | run | out | out |
+| `game/VehicleControls` | ungated | ungated | ungated |
+| `game/VehicleSeat` | ungated | ungated | ungated |
 | `game/Vent` | run | out | out |
 | `game/ViewAnchor` | ungated | ungated | ungated |
 | `game/ViewLevel` | run | run | run |
 | `game/Voice` | run | run | run |
 | `game/VrCover` | run | run | run |
 | `game/Weapon` | run | run (ME1-only handles) | run (ME1-only handles) |
-| `game/WorldDrawn` | unreferenced | run | run |
+| `game/WorldDrawn` | run | run | run |
 | `game/WorldTrace` | run | run | run |
 | `game/WorldUi` | run | run (ME1-only handles) | run (ME1-only handles) |
 | `game/ZoomedShots` | unreferenced | run | run |
@@ -1280,7 +1282,7 @@ Handles a sequel build declares `ue3::kEveryGame` whose name that game's SDK lis
 
 - LE2 `game/AnimDriver`: `SFXGame.SFXModule_Gestures`, `SFXGame.SFXStuntActor`, `SFXGame.SFXStuntActor:BodyMesh`, `SFXGame.SFXStuntActor:HairMesh`
 - LE2 `game/DanceStage`: `SFXGame.SFXModule_Gestures`, `SFXGame.SFXStuntActor`, `SFXGame.SFXStuntActor:BodyMesh`, `SFXGame.SFXStuntActor:HairMesh`, `SFXGame.SFXStuntActor:HeadMesh`
-- LE3 `game/GameMenuRequest`: `Engine.BioSFHandler.HandleInputEvent`, `Engine.BioSFManager:m_FocusPanel`, `Engine.BioSFPanel:m_DefaultHandler`, `Engine.BioSFPanel:nmTag`, `Engine.PlayerController:m_oCachedScaleFormManager`, `SFXGame.MassEffectGuiManager.GetBrowserHandler`, `SFXGame.MassEffectGuiManager:m_oBWHandler`
+- LE3 `game/GameMenuRequest`: `Engine.BioSFHandler.HandleInputEvent`, `Engine.PlayerController:m_oCachedScaleFormManager`, `SFXGame.MassEffectGuiManager.GetBrowserHandler`, `SFXGame.MassEffectGuiManager:m_oBWHandler`
 - LE3 `game/GuiCursor`: `Engine.BioSFManager:m_FocusPanel`, `Engine.PlayerController:m_oCachedScaleFormManager`
 - LE2 `game/Hair`: `SFXGame.SFXStuntActor`, `SFXGame.SFXStuntActor:BodyMesh`, `SFXGame.SFXStuntActor:HairMesh`, `SFXGame.SFXStuntActor:HeadMesh`
 - LE2 `game/OmniTool`: `Engine.StaticMesh:LODInfo`

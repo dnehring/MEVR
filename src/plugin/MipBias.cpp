@@ -4,6 +4,7 @@
 #include "plugin/MipBias.hpp"
 
 #include "core/Log.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "core/WriteJournal.hpp"
 
 #include <MinHook.h>
@@ -39,7 +40,11 @@ struct Entry {
     ComPtr<ID3D11SamplerState> original, biased;
 };
 constexpr std::size_t kMaxEntries = 256;   // past this (samplers of levels gone), the list starts again
-std::vector<Entry> gCache;
+std::vector<Entry>& gCache = *new std::vector<Entry>();
+
+d3d11::resources::Registration const gResourceCleanup("MipBias", [] {
+    gCache.clear();
+});
 float gCacheBias = 0.f;
 unsigned gMade = 0, gKept = 0, gFailed = 0;
 bool gLoggedFirst = false, gLoggedKept = false;

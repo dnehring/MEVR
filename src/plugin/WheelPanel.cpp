@@ -5,6 +5,7 @@
 #include "plugin/WheelPanel.hpp"
 
 #include "core/Log.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "core/vr/Controllers.hpp"
 #include "engine/GameAdapter.hpp"
 #include "plugin/Renderer.hpp"
@@ -39,7 +40,7 @@ constexpr std::uint32_t kGridRows = 50;
 constexpr std::uint64_t kBeforeEveryMs = 1000;  // a HUD-only grid this often while on foot (until measured)
 constexpr std::uint64_t kWheelGridAfterMs = 600; // the wheel's grid this long after it opened (past its grow animation)
 
-QuadSwapchain gWheelSwapchain;
+QuadSwapchain& gWheelSwapchain = *new QuadSwapchain();
 XrCompositionLayerQuad gWheelQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
 
 struct WheelState {
@@ -73,18 +74,19 @@ struct GridShot {
     UINT width = 0;
     UINT height = 0;
 };
-std::vector<GridShot> gGridShots;
-ComPtr<ID3D11Texture2D> gGridTarget;
-ComPtr<ID3D11RenderTargetView> gGridRtv;
+std::vector<GridShot>& gGridShots = *new std::vector<GridShot>();
+ComPtr<ID3D11Texture2D>& gGridTarget = *new ComPtr<ID3D11Texture2D>();
+ComPtr<ID3D11RenderTargetView>& gGridRtv = *new ComPtr<ID3D11RenderTargetView>();
 crop::Grid gBeforeGrid;
 UINT gBeforeWidth = 0;
 UINT gBeforeHeight = 0;
 std::uint64_t gNextBeforeMs = 0;
-bool gGridFailed = false;
+std::uint64_t gGridFailedMs = 0;
 
 // Draws the coverage grid of the panel texture and copies it for a readback a few frames later.
 void CaptureGrid(ID3D11DeviceContext* context, ID3D11Device* device, bool wheelShot) {
-    if (gGridFailed || gGridShots.size() >= 4 || !hud_panel::Ready()) {
+    std::uint64_t const now = GetTickCount64();
+    if ((gGridFailedMs != 0 && now >= gGridFailedMs && now - gGridFailedMs < 2000) || gGridShots.size() >= 4 || !hud_panel::Ready()) {
         return;
     }
     if (gGridTarget == nullptr) {
@@ -99,8 +101,12 @@ void CaptureGrid(ID3D11DeviceContext* context, ID3D11Device* device, bool wheelS
         td.BindFlags = D3D11_BIND_RENDER_TARGET;
         if (FAILED(device->CreateTexture2D(&td, nullptr, gGridTarget.GetAddressOf())) ||
             FAILED(device->CreateRenderTargetView(gGridTarget.Get(), nullptr, gGridRtv.GetAddressOf()))) {
-            mevr::log::Error("overlays: the wheel's coverage grid target failed; the wheel panel keeps its default crop");
-            gGridFailed = true;
+            if (gGridFailedMs == 0) {
+                mevr::log::Error("overlays: the wheel's coverage grid target failed; will retry");
+            }
+            gGridTarget.Reset();
+            gGridRtv.Reset();
+            gGridFailedMs = now;
             return;
         }
     }
@@ -111,9 +117,10 @@ void CaptureGrid(ID3D11DeviceContext* context, ID3D11Device* device, bool wheelS
     sd.BindFlags = 0;
     sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     if (FAILED(device->CreateTexture2D(&sd, nullptr, shot.staging.GetAddressOf()))) {
-        gGridFailed = true;
+        gGridFailedMs = now;
         return;
     }
+    gGridFailedMs = 0;
     if (!hud_panel::DrawCoverageGrid(context, device, gGridRtv.Get(), kGridColumns, kGridRows)) {
         return;
     }
@@ -198,7 +205,15 @@ wheel::Panel WheelSettings() {
 
 void ForgetSession() {
     gWheelSwapchain.Forget();
+    gGridShots.clear();
+    gGridRtv.Reset();
+    gGridTarget.Reset();
+    gGridFailedMs = 0;
 }
+
+namespace {
+d3d11::resources::Registration const kRegisterWheelPanel("WheelPanel", &ForgetSession);
+} // namespace
 
 void Recentered() {
     gWheelRecentered.store(true, std::memory_order_release);

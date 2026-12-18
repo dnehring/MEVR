@@ -84,6 +84,9 @@ struct Family {
 Family FamilyOf(DXGI_FORMAT f);
 // CopyResource of `source` into `c` (made or remade at its size and family), timed on the GPU and counted.
 bool CopyInto(ID3D11DeviceContext* context, Copy& c, ID3D11Resource* source, D3D11_TEXTURE2D_DESC const& desc);
+// Inspect the currently bound DSV on `context` as a fallback scene-depth target (shared across LE1 and sequel captures).
+Microsoft::WRL::ComPtr<ID3D11Texture2D> BoundDepthTarget(ID3D11DeviceContext* context, UINT expectW, UINT expectH,
+    bool allowTaller, D3D11_TEXTURE2D_DESC& outDesc);
 
 // The shared module's state the captures follow.
 bool MayCaptureNow();          // the last submit's verdict (core MayCapture): this frame's taps may copy

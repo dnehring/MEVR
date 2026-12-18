@@ -7,6 +7,7 @@
 
 #include "core/Embedded.hpp"
 #include "core/Log.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "core/vr/Colour.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "core/d3d11/Blit.hpp"
@@ -149,7 +150,7 @@ struct Gpu {
     bool ready = false;
     bool failed = false;
 };
-Gpu gGpu;
+Gpu& gGpu = *new Gpu();
 
 bool Compile(std::string const& source, char const* entry, char const* profile, ID3DBlob** blob, bool denoise = false) {
     auto const compile = Compiler();
@@ -278,7 +279,7 @@ struct QuerySet {
     ComPtr<ID3D11Query> disjoint, begin, end;
     bool pending = false;
 };
-std::array<QuerySet, 8> gQueries;
+std::array<QuerySet, 8>& gQueries = *new std::array<QuerySet, 8>();
 int gOpenQuery = -1;
 double gSumMs = 0.0;
 std::uint64_t gCount = 0;
@@ -447,7 +448,7 @@ struct FillParams {
     float colorScale[4];
 };
 constexpr FillParams kWholeImage{{0.0f, 0.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f}};
-ComPtr<ID3D11Buffer> gWholeFill;
+ComPtr<ID3D11Buffer>& gWholeFill = *new ComPtr<ID3D11Buffer>();
 
 struct CopyJob {
     ID3D11Device* device;
@@ -544,6 +545,15 @@ bool Copy(ID3D11DeviceContext* context, d3d11::Blit& blit, ID3D11Texture2D* sour
 }
 
 #endif
+
+d3d11::resources::Registration const gResourceCleanup("Upscale", [] {
+    gGpu = Gpu{};
+    gQueries = {};
+#if !defined(MEVR_WITH_HALCYON)
+    gWholeFill.Reset();
+#endif
+});
+
 } // namespace mevr::host::upscale
 
 #if defined(MEVR_WITH_HALCYON)

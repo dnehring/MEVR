@@ -197,11 +197,14 @@ std::uint32_t Checksum(std::vector<std::uint8_t> const& b, std::size_t from, std
 }
 
 std::uint16_t Log2Floor(std::size_t n) {
-    std::uint16_t k = 0;
-    while ((std::size_t{2} << k) <= n) {
+    if (n <= 1) {
+        return 0;
+    }
+    unsigned k = 0;
+    while (n >>= 1) {
         ++k;
     }
-    return k;
+    return static_cast<std::uint16_t>(k);
 }
 
 std::u16string Utf16(std::string const& s) {
@@ -298,6 +301,9 @@ std::vector<std::uint8_t> CmapTable(std::vector<std::pair<std::uint16_t, std::ui
             segs.push_back({code, code, delta});
         }
     }
+    if (segs.size() > 8189) {
+        segs.resize(8189);
+    }
     segs.push_back({0xFFFF, 0xFFFF, 1});
     std::size_t const n = segs.size();
     std::uint16_t const log = Log2Floor(n);
@@ -338,7 +344,7 @@ std::vector<std::uint8_t> CmapTable(std::vector<std::pair<std::uint16_t, std::ui
 
 std::vector<std::uint8_t> GlyphRecord(TtGlyph const& g) {
     Be b;
-    if (!g.HasOutline()) {
+    if (!g.HasOutline() || g.contours.size() > 32767) {
         return {};
     }
     b.I16(static_cast<std::int32_t>(g.contours.size()));
@@ -425,6 +431,9 @@ std::optional<std::vector<std::uint8_t>> FontAsTtf(Movie const& movie, std::uint
                  picked.end());
     if (picked.empty()) {
         return fail("font " + std::to_string(fontId) + " has no glyph in the wanted ranges");
+    }
+    if (picked.size() > 65534) {
+        picked.resize(65534);
     }
 
     std::vector<TtGlyph> glyphs(picked.size() + 1);
@@ -603,9 +612,9 @@ std::optional<std::vector<std::uint8_t>> FontAsTtf(Movie const& movie, std::uint
 
     Be maxp;
     maxp.U32(0x00010000);
-    maxp.U16(static_cast<std::uint32_t>(glyphs.size()));
-    maxp.U16(static_cast<std::uint32_t>(maxPoints));
-    maxp.U16(static_cast<std::uint32_t>(maxContours));
+    maxp.U16(static_cast<std::uint32_t>(std::min<std::size_t>(glyphs.size(), 65535)));
+    maxp.U16(static_cast<std::uint32_t>(std::min<std::size_t>(maxPoints, 65535)));
+    maxp.U16(static_cast<std::uint32_t>(std::min<std::size_t>(maxContours, 65535)));
     maxp.U16(0);
     maxp.U16(0);
     maxp.U16(2);
@@ -670,8 +679,8 @@ std::optional<std::vector<std::uint8_t>> FontAsTtf(Movie const& movie, std::uint
     os2.I16(ascender);
     os2.I16(descender);
     os2.I16(lineGap);
-    os2.U16(static_cast<std::uint32_t>(std::max(ascender, fontYMax)));
-    os2.U16(static_cast<std::uint32_t>(std::max(-descender, -fontYMin)));
+    os2.U16(static_cast<std::uint32_t>(std::clamp(std::max(ascender, fontYMax), 0, 65535)));
+    os2.U16(static_cast<std::uint32_t>(std::clamp(std::max(-descender, -fontYMin), 0, 65535)));
     os2.U32(1); // Latin 1
     os2.U32(0);
     os2.I16(yMaxOf('x'));

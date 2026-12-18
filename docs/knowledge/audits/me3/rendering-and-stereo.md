@@ -163,9 +163,9 @@ mode 2 for its lens flares (`plugin/FlareWindow`).
   [27 colour](../../../../research/27-colour.md).
 - Source: [me2_menu.cpp](../../../../src/halcyon/le3/me2_menu.cpp), [me2_xr.cpp](../../../../src/halcyon/le3/me2_xr.cpp),
   [engine_probe.cpp](../../../../src/halcyon/le3/engine_probe.cpp), [MELE3VR.ini](../../../../src/halcyon/le3/runtime/MELE3VR.ini),
-  [RendererLe3.cpp](../../../../src/plugin/RendererLe3.cpp), [RenderLeversTable.hpp](../../../../src/plugin/RenderLeversTable.hpp),
+  [RendererLe3.cpp](../../../../src/plugin/RendererSequel.cpp), [RenderLeversTable.hpp](../../../../src/plugin/RenderLeversTable.hpp),
   [EyeCopy.cpp](../../../../src/plugin/EyeCopy.cpp), [FlareWindow.cpp](../../../../src/plugin/FlareWindow.cpp),
-  [MotionBlurGuard.cpp](../../../../src/plugin/MotionBlurGuard.cpp), [Le3SceneCapture.cpp](../../../../src/plugin/Le3SceneCapture.cpp),
+  [MotionBlurGuard.cpp](../../../../src/plugin/MotionBlurGuard.cpp), [Le3SceneCapture.cpp](../../../../src/plugin/RenderLevers.cpp),
   [Seams.cpp](../../../../src/plugin/Seams.cpp), [HalcyonLe3Bridge.cpp](../../../../src/plugin/HalcyonLe3Bridge.cpp),
   [Entry.cpp](../../../../src/plugin/Entry.cpp), [SystemSettings.cpp](../../../../src/game/SystemSettings.cpp),
   [GameAdapter.hpp](../../../../src/engine/GameAdapter.hpp), [Addresses.hpp](../../../../src/engine/Addresses.hpp),

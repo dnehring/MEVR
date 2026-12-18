@@ -101,9 +101,10 @@ void AfterReevaluate(bool nativeRebuilt) {
     if (!map && !interlude) return;
     if (!lease.mapSeen) {
         lease.mapSeen = true;
-        // The projector's lease lasts as long as the map (it still ends on leaving it, a world, player or level change, and
-        // the mod's unload); the diagnostic's at most 120 seconds.
-        lease.deadline = lease.production ? ~0ull : GetTickCount64() + 120000;
+        // Bounded TTL for production leases (30 s), refreshed every tick by GalaxyProjectorFlow while the map or
+        // interlude is held, so a missed release can never leak CIC streaming retention forever.
+        constexpr std::uint64_t kProductionLeaseMs = 30000;
+        lease.deadline = lease.production ? GetTickCount64() + kProductionLeaseMs : GetTickCount64() + 120000;
     }
     if (nativeRebuilt) { lease.owned = false; ++rebuilds; }
     if (!lease.owned) {
@@ -197,7 +198,9 @@ std::string ArmInMap(ue3::Object* pc) {
     auto const load = shouldLoad.ReadBool(level);
     auto const show = shouldShow.ReadBool(level);
     if (!load || !show) return "the CIC art's request fields are unavailable";
-    lease = {Token::Of(pc), Token::Of(player::Pawn(pc)), Token::Of(world), Token::Of(level), GetCurrentThreadId(), ~0ull};
+    constexpr std::uint64_t kProductionLeaseMs = 30000;
+    lease = {Token::Of(pc), Token::Of(player::Pawn(pc)), Token::Of(world), Token::Of(level), GetCurrentThreadId(),
+        GetTickCount64() + kProductionLeaseMs};
     lease.production = true;
     lease.mapSeen = true;
     lease.nativeLoad = *load;
@@ -218,7 +221,9 @@ std::string ArmInMap(ue3::Object* pc) {
     return {};
 }
 void Refresh() {
-    if (lease.deadline && lease.production && !lease.mapSeen && SameLevel()) lease.deadline = GetTickCount64() + 20000;
+    if (lease.deadline && lease.production && SameLevel()) {
+        lease.deadline = GetTickCount64() + (lease.mapSeen ? 30000ull : 20000ull);
+    }
 }
 bool Active() { return Armed() && lease.mapSeen && engine::adapter::IsMapMode(player::GameMode(lease.pc.object).value_or(255)); }
 bool Kept() {

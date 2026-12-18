@@ -92,5 +92,7 @@ XrCompositionLayerQuad const* DotLayer(XrSession session, XrSpace appSpace, ID3D
     Dot const& dot);
 // The session changed: the dot's swapchain went with the old one.
 void ForgetSession();
+// Mod unload / reload: clears queued GUI events, cursor steering window, and mod polling state.
+void ResetModState();
 
 } // namespace mevr::host::game_pointer

@@ -1494,7 +1494,7 @@ void Tick(double deltaSeconds, Link const& link) {
 #endif
 }
 
-void AdjustPad(gamepad::Options& options) {
+void RefreshBKept() {
     hand_calibration::Throwables const settings = hand_calibration::GetThrowables();
 #if defined(MEVR_GAME_LE1)
     bool const onFoot = gPhysicalActive;  // game/Throwables' active this tick (as ME1's rule always was)
@@ -1504,6 +1504,10 @@ void AdjustPad(gamepad::Options& options) {
     bool const onFoot = SequelOnFoot(why);
 #endif
     gKeptB = onFoot && !settings.meleeButton;
+}
+
+void AdjustPad(gamepad::Options& options) {
+    RefreshBKept();
     if (!gKeptB) {
         return;
     }

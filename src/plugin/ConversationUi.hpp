@@ -30,6 +30,7 @@ struct Frame {
     hud_panel::BlitOptions options;
     bool allowed = false;   // a held conversation's world frame, the panel ready, no menu over it
     bool wheelAllowed = true;  // not while Thespian mode's panel stands with the game's wheel hidden (research/70)
+    bool stageCrop = false;    // true: keep DefaultSubtitleCrop's 16:9 stage width (LE1); false: full frame width (ME2/ME3)
 };
 
 // Before the HUD panel is drawn (this frame's UI is in its texture): the subtitle's and the wheel's bands blitted onto their quads
@@ -38,5 +39,7 @@ unsigned Layers(Frame const& frame, vr::conversation_world::State const& convo, 
     XrCompositionLayerQuad const** out);
 // The session changed: the subtitle's swapchain went with the old one (the wheel's is plugin/WheelPanel's).
 void ForgetSession();
+// The play space was recentered: discard any cached wheel pose so the wheel re-anchors in the new space.
+void Recentered();
 
 } // namespace mevr::host::conversation_ui

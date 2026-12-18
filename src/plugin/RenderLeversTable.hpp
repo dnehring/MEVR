@@ -75,6 +75,9 @@ inline constexpr char kCommanderIndex[] = "Umbra commander index";
 // Scene captures nested in an eye's render (research/47).
 inline constexpr char kCaptureScene[] = "scene capture's CaptureScene thunk";
 inline constexpr char kBeginBackBuffer[] = "FSceneRenderTargets::BeginRenderingBackBuffer";
+// ME3 scene capture render thunks (used when sharePass stands down so CaptureSceneHook learns t_captureRenderer).
+inline constexpr char kCaptureRender[] = "Capture.Render";
+inline constexpr char kCaptureRenderUmbra[] = "Capture.RenderUmbra";
 // The show flags' bits per word (32), a data global: eligibility for the kept-renderer and replay paths.
 inline constexpr char kShowFlagBitsPerWord[] = "show flags' bits per word";
 // ME3 only (Layout::umbraCommandGate): a dword the commander's command() tests first. Not in kRowNames: LE1 and ME2 have
@@ -159,8 +162,8 @@ struct Layout {
     // gate). ME3: 0x1767208 (difference 4), the table's "Umbra command gate" row (its reference has an immediate after the
     // displacement: exe::Entry::tail). Read once under SEH, for the log.
     std::uintptr_t umbraCommandGate = 0;
-    // The capture hooks (CaptureScene, BeginRenderingBackBuffer) are this module's to install. ME3: false while
-    // plugin/Le3SceneCapture hooks the same two functions (two hooks would each bind the target; the ledger's Forks 9).
+    // The capture hooks (CaptureScene, BeginRenderingBackBuffer, and ME3's Capture.Render/Umbra) belong to RenderLevers
+    // on every game (closing the parity ledger's Forks 9).
     bool ownsSceneCaptureHooks = true;
 
     // ---- Each game's own default for a lever whose best value differs by game (research/sequel-render-levers.md
@@ -328,7 +331,8 @@ inline constexpr Layout kLayout = [] {
     l.instanceCallAlsoKeepsBooks = true;
     l.captureTakesUmbraBranch = true;
     l.umbraCommandGate = RowIn(engine::addresses::kTable, row::kUmbraCommandGate);
-    l.ownsSceneCaptureHooks = false;
+    l.ownsSceneCaptureHooks = true;
+    l.sceneCaptureVerified = true;
     // Ran in ME3 on 2026-11-16 (research/sequel-render-levers.md "ME3: the baseline and the A/Bs", session
     // 20261116-143006-726-LE3-pl-levers): the accounting and the commander's timing (the command gate read 1);
     // keepBoundShaderStates (436 kept, the reference count 0 -> 1 through RVA 0x2CB940, as lane R3's recipe says); the
@@ -394,6 +398,8 @@ inline constexpr std::uintptr_t kFinishSceneDepthRva = Row(row::kFinishSceneDept
 inline constexpr std::uintptr_t kForegroundRva = Row(row::kForeground);             // (renderer, 2, int* out, uint* dirty, arg5)
 inline constexpr std::uintptr_t kFinishRva = Row(row::kFinish);                     // (renderer, flag, dirty)
 inline constexpr std::uintptr_t kCaptureSceneRva = Row(row::kCaptureScene);         // (capture info, main renderer): per capture, in the loop at the top of the scene render (research/47)
+inline constexpr std::uintptr_t kCaptureRenderRva = Row(row::kCaptureRender);       // ME3: capture render path without Umbra
+inline constexpr std::uintptr_t kCaptureRenderUmbraRva = Row(row::kCaptureRenderUmbra); // ME3: capture render path with Umbra
 inline constexpr std::uintptr_t kBeginBackBufferRva = Row(row::kBeginBackBuffer);   // GSceneRenderTargets.BeginRenderingBackBuffer: the uber post's final pass (research/47)
 inline constexpr std::uintptr_t kSceneRenderTargetsRva = Row(row::kSceneRenderTargets);
 inline constexpr std::uintptr_t kDynamicRhiRva = Row(row::kDynamicRhi);             // GDynamicRHI; LE1: vtable +0x628 begin, +0x620 end

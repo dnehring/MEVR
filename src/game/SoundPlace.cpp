@@ -10,6 +10,9 @@
 #include "engine/SettingsFile.hpp"
 #include "engine/VoicePlace.hpp"
 #include "game/ConversationWorld.hpp"
+#if !defined(MEVR_GAME_LE1)
+#include "game/SequelConversationWorld.hpp"
+#endif
 #include "game/Player.hpp"
 #include "game/Weapon.hpp"
 #include "ue3/Handles.hpp"
@@ -38,10 +41,10 @@ namespace vp = engine::voice_place;
 constexpr double kUnitsPerMeter = 100.0;  // research/30: life-size at 100 units per metre
 constexpr std::uint8_t kModeOnFoot = 0;
 
-ue3::FieldRef gActorWorldInfo{"Engine.Actor", "WorldInfo"};
-ue3::FieldRef gWorldPawns{"Engine.WorldInfo", "PawnList"};
-ue3::FieldRef gNextPawnOf{"Engine.Pawn", "NextPawn"};
-ue3::FieldRef gActorHidden{"Engine.Actor", "bHidden"};
+ue3::FieldRef gActorWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
+ue3::FieldRef gWorldPawns{"Engine.WorldInfo", "PawnList", ue3::kEveryGame};
+ue3::FieldRef gNextPawnOf{"Engine.Pawn", "NextPawn", ue3::kEveryGame};
+ue3::FieldRef gActorHidden{"Engine.Actor", "bHidden", ue3::kEveryGame};
 
 // ---- Settings ([Audio] in LE1MEVR.ini, the mod's keys; read every second) -----------------------------------------------------
 struct Settings {
@@ -361,7 +364,13 @@ void Tick(double /*deltaSeconds*/) {
     }
     // The view must be the player's own: a first-person conversation names its own voices, a scripted moment holds the view
     // elsewhere.
-    if (conversation_world::InWorld() || conversation_world::MomentViewOn() || conversation_world::BodyAway().on) {
+#if defined(MEVR_GAME_LE1)
+    bool const convHeld = conversation_world::InWorld() || conversation_world::MomentViewOn() || conversation_world::BodyAway().on;
+#else
+    bool const convHeld = sequel_conversation_world::InWorld() || sequel_conversation_world::MomentViewOn() ||
+                          sequel_conversation_world::BodyAway().on;
+#endif
+    if (convHeld) {
         StandDown("a conversation or a moment holds the view");
         return;
     }

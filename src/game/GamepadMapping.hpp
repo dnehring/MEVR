@@ -474,6 +474,10 @@ struct Options {
     // no LB: the game's weapon wheel would pause the world under it). Set only on foot. Travels across the boundary
     // (kFlagSquadPowers).
     bool squadPowers = false;
+    // Vehicle optics (Mako / Hammerhead) owns R3 this tick (HostServices v58, widened 64-bit flag): keep R3 from the game.
+    bool vehicleOpticsR3 = false;
+    // Vehicle HOTAS active (HostServices v58, widened 64-bit flag).
+    bool vehicleHotas = false;
     SupportInput support;
 };
 
@@ -509,10 +513,14 @@ inline constexpr std::uint32_t kFlagHandPowerWheel = 1u << 27;   // Options::han
 inline constexpr std::uint32_t kFlagModCrouchClick = 1u << 28;   // Options::modCrouchClick (2026-11-18)
 inline constexpr std::uint32_t kFlagModOwnsY = 1u << 29;       // Options::modOwnsY (2026-11-29)
 inline constexpr std::uint32_t kFlagBAsGameY = 1u << 30;       // Options::bAsGameY (2026-11-29)
-// The last bit: a flag after it needs HostServices::setSupportGrip's flags widened (host and mod together).
+// The last 32-bit flag; bits 32..63 travel via HostServices v58 setPadPolicy (core/vr/PadPolicy.hpp).
 inline constexpr std::uint32_t kFlagSquadPowers = 1u << 31;    // Options::squadPowers (HostServices v51, 2026-12-01)
+inline constexpr std::uint64_t kFlagVehicleOpticsR3 = 1ull << 32;  // Options::vehicleOpticsR3 (HostServices v58)
+inline constexpr std::uint64_t kFlagVehicleHotas = 1ull << 33;     // Options::vehicleHotas (HostServices v58)
 std::uint32_t ToFlags(Options const& options);
+std::uint64_t ToFlags64(Options const& options);
 Options FromFlags(float distance, float acquire, float release, std::uint32_t flags);
+Options FromFlags64(float distance, float acquire, float release, std::uint64_t flags);
 
 XINPUT_GAMEPAD FromControllers(vr::controllers::State const& state, Latches& latches, Options const& options);
 // Default options: no support grip, LT from the left trigger (the mapping before the support grip).

@@ -7,6 +7,7 @@
 #include "plugin/Renderer.hpp"
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
+#include "core/WriteJournal.hpp"
 #include "core/vr/SettingsFile.hpp"
 #include <dxgi1_6.h>
 #include <algorithm>
@@ -70,12 +71,52 @@ using ResizeBuffersFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT,
 using CheckColorSpaceSupportFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain3*, DXGI_COLOR_SPACE_TYPE, UINT*);
 using SetColorSpace1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain3*, DXGI_COLOR_SPACE_TYPE);
 using ResizeBuffers1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain3*, UINT, UINT, UINT, DXGI_FORMAT, UINT const*, IUnknown* const*);
-ResizeBuffersFn gRealResizeBuffers = nullptr;
-CheckColorSpaceSupportFn gRealCheckColorSpaceSupport = nullptr;
-SetColorSpace1Fn gRealSetColorSpace1 = nullptr;
-ResizeBuffers1Fn gRealResizeBuffers1 = nullptr;
-void** gSwapChainVtable = nullptr;
+
+struct SwapChainBaseSlot {
+    void** vtable = nullptr;
+    ResizeBuffersFn realResizeBuffers = nullptr;
+};
+struct SwapChain3Slot {
+    void** vtable = nullptr;
+    CheckColorSpaceSupportFn realCheckColorSpaceSupport = nullptr;
+    SetColorSpace1Fn realSetColorSpace1 = nullptr;
+    ResizeBuffers1Fn realResizeBuffers1 = nullptr;
+};
+SwapChainBaseSlot gSwapChainBase[kMaxVtables];
+std::atomic<std::size_t> gSwapChainBaseCount{0};
+SwapChain3Slot gSwapChain3[kMaxVtables];
+std::atomic<std::size_t> gSwapChain3Count{0};
+std::mutex gHookMutex;
 std::atomic<int> gColorSpaceChecks{0};
+std::atomic<bool> gSwapChainHdr10{false};
+
+SwapChainBaseSlot const* FindSwapChainBaseSlot(void* self) noexcept {
+    if (self == nullptr) {
+        return nullptr;
+    }
+    void** const vtable = *reinterpret_cast<void***>(self);
+    std::size_t const n = std::min(gSwapChainBaseCount.load(std::memory_order_acquire), kMaxVtables);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (gSwapChainBase[i].vtable == vtable) {
+            return &gSwapChainBase[i];
+        }
+    }
+    return n > 0 ? &gSwapChainBase[0] : nullptr;
+}
+
+SwapChain3Slot const* FindSwapChain3Slot(void* self) noexcept {
+    if (self == nullptr) {
+        return nullptr;
+    }
+    void** const vtable = *reinterpret_cast<void***>(self);
+    std::size_t const n = std::min(gSwapChain3Count.load(std::memory_order_acquire), kMaxVtables);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (gSwapChain3[i].vtable == vtable) {
+            return &gSwapChain3[i];
+        }
+    }
+    return n > 0 ? &gSwapChain3[0] : nullptr;
+}
 
 bool HdrColourSpace(DXGI_COLOR_SPACE_TYPE space) {
     return space == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 || space == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;
@@ -93,10 +134,16 @@ std::string ContainingOutput(IDXGISwapChain* swapChain) {
 }
 
 HRESULT STDMETHODCALLTYPE ResizeBuffersHook(IDXGISwapChain* self, UINT count, UINT width, UINT height, DXGI_FORMAT format, UINT flags) {
-    HRESULT const hr = gRealResizeBuffers != nullptr ? gRealResizeBuffers(self, count, width, height, format, flags) : E_FAIL;
+    SwapChainBaseSlot const* const slot = FindSwapChainBaseSlot(self);
+    ResizeBuffersFn const real = slot != nullptr ? slot->realResizeBuffers : nullptr;
+    HRESULT const hr = real != nullptr ? real(self, count, width, height, format, flags) : E_FAIL;
     DXGI_SWAP_CHAIN_DESC d{};
     if (self != nullptr) {
         self->GetDesc(&d);
+    }
+    if (SUCCEEDED(hr) && d.BufferDesc.Format != DXGI_FORMAT_R10G10B10A2_UNORM &&
+        d.BufferDesc.Format != DXGI_FORMAT_R10G10B10A2_TYPELESS) {
+        gSwapChainHdr10.store(false, std::memory_order_relaxed);
     }
     mevr::log::Info("hdr display: the game resized its swap chain: asked {}x{} format {} ({} buffers), now {}x{} format {}, {} "
                     "(hr 0x{:08X}; {} display answers so far)",
@@ -107,7 +154,13 @@ HRESULT STDMETHODCALLTYPE ResizeBuffersHook(IDXGISwapChain* self, UINT count, UI
 
 HRESULT STDMETHODCALLTYPE ResizeBuffers1Hook(IDXGISwapChain3* self, UINT count, UINT width, UINT height, DXGI_FORMAT format,
                                              UINT const* masks, IUnknown* const* queues) {
-    HRESULT const hr = gRealResizeBuffers1 != nullptr ? gRealResizeBuffers1(self, count, width, height, format, masks, queues) : E_FAIL;
+    SwapChain3Slot const* const slot = FindSwapChain3Slot(self);
+    ResizeBuffers1Fn const real = slot != nullptr ? slot->realResizeBuffers1 : nullptr;
+    HRESULT const hr = real != nullptr ? real(self, count, width, height, format, masks, queues) : E_FAIL;
+    if (SUCCEEDED(hr) && format != DXGI_FORMAT_UNKNOWN && format != DXGI_FORMAT_R10G10B10A2_UNORM &&
+        format != DXGI_FORMAT_R10G10B10A2_TYPELESS) {
+        gSwapChainHdr10.store(false, std::memory_order_relaxed);
+    }
     mevr::log::Info("hdr display: the game resized its swap chain (ResizeBuffers1): asked {}x{} format {} (hr 0x{:08X})", width, height,
         static_cast<int>(format), static_cast<unsigned>(hr));
     return hr;
@@ -115,7 +168,9 @@ HRESULT STDMETHODCALLTYPE ResizeBuffers1Hook(IDXGISwapChain3* self, UINT count, 
 
 // With [Colour] hdrDisplay = -1 an HDR colour space (HDR10 or scRGB) is answered as not presentable, as GetDesc1 answers SDR.
 HRESULT STDMETHODCALLTYPE CheckColorSpaceSupportHook(IDXGISwapChain3* self, DXGI_COLOR_SPACE_TYPE space, UINT* support) {
-    HRESULT const hr = gRealCheckColorSpaceSupport != nullptr ? gRealCheckColorSpaceSupport(self, space, support) : E_FAIL;
+    SwapChain3Slot const* const slot = FindSwapChain3Slot(self);
+    CheckColorSpaceSupportFn const real = slot != nullptr ? slot->realCheckColorSpaceSupport : nullptr;
+    HRESULT const hr = real != nullptr ? real(self, space, support) : E_FAIL;
     if (FAILED(hr) || support == nullptr) {
         return hr;
     }
@@ -133,25 +188,48 @@ HRESULT STDMETHODCALLTYPE CheckColorSpaceSupportHook(IDXGISwapChain3* self, DXGI
 }
 
 HRESULT STDMETHODCALLTYPE SetColorSpace1Hook(IDXGISwapChain3* self, DXGI_COLOR_SPACE_TYPE space) {
-    HRESULT const hr = gRealSetColorSpace1 != nullptr ? gRealSetColorSpace1(self, space) : E_FAIL;
+    SwapChain3Slot const* const slot = FindSwapChain3Slot(self);
+    SetColorSpace1Fn const real = slot != nullptr ? slot->realSetColorSpace1 : nullptr;
+    HRESULT const hr = real != nullptr ? real(self, space) : E_FAIL;
+    if (SUCCEEDED(hr)) {
+        gSwapChainHdr10.store(space == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020, std::memory_order_relaxed);
+    }
     mevr::log::Info("hdr display: the game set its swap chain's colour space {} (hr 0x{:08X})", static_cast<int>(space),
         static_cast<unsigned>(hr));
     return hr;
 }
 
-template <typename Fn>
-bool PatchSlot(void** vtable, std::size_t slot, void* hook, Fn* real) {
-    void** const at = vtable + slot;
-    if (*at == hook) {
-        return false;
-    }
+bool PatchSlotRaw(void** at, void* hook, void** realOut) noexcept {
     DWORD old = 0;
     if (!VirtualProtect(at, sizeof(void*), PAGE_EXECUTE_READWRITE, &old)) {
         return false;
     }
-    *real = reinterpret_cast<Fn>(*at);
-    *at = hook;
-    VirtualProtect(at, sizeof(void*), old, &old);
+    bool ok = false;
+    __try {
+        *realOut = *at;
+        *at = hook;
+        mevr::write_journal::Wrote("hdr_display.vtable", at, sizeof(void*));
+        ok = true;
+    } __finally {
+        DWORD unused = 0;
+        VirtualProtect(at, sizeof(void*), old, &unused);
+    }
+    return ok;
+}
+
+template <typename Fn>
+bool PatchSlot(void** vtable, std::size_t slot, void* hook, Fn* real) noexcept {
+    void** const at = vtable + slot;
+    if (*at == hook) {
+        return false;
+    }
+    void* orig = nullptr;
+    if (!PatchSlotRaw(at, hook, &orig)) {
+        return false;
+    }
+    if (real != nullptr) {
+        *real = reinterpret_cast<Fn>(orig);
+    }
     return true;
 }
 
@@ -245,10 +323,12 @@ void Answer(DXGI_OUTPUT_DESC1* desc, bool moveOldDefault) noexcept {
 
 int AnswersSoFar() noexcept { return gHdrAnswerLogs.load(std::memory_order_relaxed); }
 
+bool SwapChainIsHdr10() noexcept { return gSwapChainHdr10.load(std::memory_order_relaxed); }
+
 void OnFactory(void* factory) noexcept {
     // Every factory the game makes, every adapter and every output (not only the first adapter's first output): each
     // IDXGIOutput6 vtable not seen yet gets the hook, and every adapter and output is named once in the log.
-    static std::vector<std::string> named;  // under Halcyon's hook mutex
+    static std::vector<std::string> named;
     if (factory == nullptr) {
         return;
     }
@@ -276,6 +356,7 @@ void OnFactory(void* factory) noexcept {
             IDXGIOutput6* output6 = nullptr;
             bool patched = false;
             if (SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput6), reinterpret_cast<void**>(&output6))) && output6 != nullptr) {
+                std::lock_guard lock(gHookMutex);
                 void** const vtable = *reinterpret_cast<void***>(output6);
                 std::size_t const n = gGetDesc1Count.load(std::memory_order_acquire);
                 if (n < kMaxVtables && vtable[27] != reinterpret_cast<void*>(&GetDesc1Hook)) {  // IDXGIOutput6::GetDesc1
@@ -292,18 +373,35 @@ void OnFactory(void* factory) noexcept {
                 Narrow(od.DeviceName), od.DesktopCoordinates.right - od.DesktopCoordinates.left,
                 od.DesktopCoordinates.bottom - od.DesktopCoordinates.top, od.DesktopCoordinates.left, od.DesktopCoordinates.top,
                 od.AttachedToDesktop ? "on" : "off");
-            if (patched || std::find(named.begin(), named.end(), name) == named.end()) {
-                if (named.size() < 64) {
-                    named.push_back(name);
+            bool logName = patched;
+            {
+                std::lock_guard lock(gHookMutex);
+                if (std::find(named.begin(), named.end(), name) == named.end()) {
+                    if (named.size() < 64) {
+                        named.push_back(name);
+                    }
+                    logName = true;
                 }
+            }
+            if (logName) {
                 mevr::log::Info("hdr display: {}{}", name,
                     patched ? ": IDXGIOutput6::GetDesc1 hooked there (the game's HDR question; [Colour] hdrDisplay)" : "");
             }
             output->Release();
         }
-        if (outputs == 0 && std::find(named.begin(), named.end(), Narrow(ad.Description)) == named.end() && named.size() < 64) {
-            named.push_back(Narrow(ad.Description));
-            mevr::log::Info("hdr display: adapter {} '{}' has no outputs", a, Narrow(ad.Description));
+        if (outputs == 0) {
+            std::string const desc = Narrow(ad.Description);
+            bool logEmpty = false;
+            {
+                std::lock_guard lock(gHookMutex);
+                if (std::find(named.begin(), named.end(), desc) == named.end() && named.size() < 64) {
+                    named.push_back(desc);
+                    logEmpty = true;
+                }
+            }
+            if (logEmpty) {
+                mevr::log::Info("hdr display: adapter {} '{}' has no outputs", a, desc);
+            }
         }
         adapter->Release();
     }
@@ -318,18 +416,66 @@ void OnSwapChain(void* swapChain) noexcept {
         return;
     }
     void** const vtable = *reinterpret_cast<void***>(sc);
-    if (vtable == gSwapChainVtable) {
-        return;
+    bool newlyHooked = false;
+    bool ok = true;
+    {
+        std::lock_guard lock(gHookMutex);
+        // Track IDXGISwapChain and IDXGISwapChain3 vtables independently so tear-off interfaces
+        // match their own vtable and shared underlying vtables are never double-hooked into recursion.
+        std::size_t const baseCount = gSwapChainBaseCount.load(std::memory_order_acquire);
+        bool baseSeen = false;
+        for (std::size_t i = 0; i < baseCount; ++i) {
+            if (gSwapChainBase[i].vtable == vtable) {
+                baseSeen = true;
+                break;
+            }
+        }
+        if (!baseSeen && baseCount < kMaxVtables && vtable[13] != reinterpret_cast<void*>(&ResizeBuffersHook)) {
+            SwapChainBaseSlot& slot = gSwapChainBase[baseCount];
+            slot.vtable = vtable;
+            slot.realResizeBuffers = reinterpret_cast<ResizeBuffersFn>(vtable[13]);
+            // Publish originals before patching; pass unused output so slot.real* is never mutated post-publish.
+            gSwapChainBaseCount.store(baseCount + 1, std::memory_order_release);
+            ResizeBuffersFn unused = nullptr;
+            ok = PatchSlot(vtable, 13, reinterpret_cast<void*>(&ResizeBuffersHook), &unused) && ok;
+            newlyHooked = true;
+        }
+        IDXGISwapChain3* sc3 = nullptr;
+        if (SUCCEEDED(sc->QueryInterface(__uuidof(IDXGISwapChain3), reinterpret_cast<void**>(&sc3))) && sc3 != nullptr) {
+            void** const vt3 = *reinterpret_cast<void***>(sc3);
+            std::size_t const c3 = gSwapChain3Count.load(std::memory_order_acquire);
+            bool v3Seen = false;
+            for (std::size_t i = 0; i < c3; ++i) {
+                if (gSwapChain3[i].vtable == vt3) {
+                    v3Seen = true;
+                    break;
+                }
+            }
+            if (!v3Seen && c3 < kMaxVtables) {
+                bool const hook37 = vt3[37] != reinterpret_cast<void*>(&CheckColorSpaceSupportHook);
+                bool const hook38 = vt3[38] != reinterpret_cast<void*>(&SetColorSpace1Hook);
+                bool const hook39 = vt3[39] != reinterpret_cast<void*>(&ResizeBuffers1Hook);
+                if (hook37 || hook38 || hook39) {
+                    SwapChain3Slot& s3 = gSwapChain3[c3];
+                    s3.vtable = vt3;
+                    s3.realCheckColorSpaceSupport = hook37 ? reinterpret_cast<CheckColorSpaceSupportFn>(vt3[37]) : nullptr;
+                    s3.realSetColorSpace1 = hook38 ? reinterpret_cast<SetColorSpace1Fn>(vt3[38]) : nullptr;
+                    s3.realResizeBuffers1 = hook39 ? reinterpret_cast<ResizeBuffers1Fn>(vt3[39]) : nullptr;
+                    gSwapChain3Count.store(c3 + 1, std::memory_order_release);
+                    CheckColorSpaceSupportFn unused37 = nullptr;
+                    SetColorSpace1Fn unused38 = nullptr;
+                    ResizeBuffers1Fn unused39 = nullptr;
+                    if (hook37) ok = PatchSlot(vt3, 37, reinterpret_cast<void*>(&CheckColorSpaceSupportHook), &unused37) && ok;
+                    if (hook38) ok = PatchSlot(vt3, 38, reinterpret_cast<void*>(&SetColorSpace1Hook), &unused38) && ok;
+                    if (hook39) ok = PatchSlot(vt3, 39, reinterpret_cast<void*>(&ResizeBuffers1Hook), &unused39) && ok;
+                    newlyHooked = true;
+                }
+            }
+            sc3->Release();
+        }
     }
-    gSwapChainVtable = vtable;
-    bool ok = PatchSlot(vtable, 13, reinterpret_cast<void*>(&ResizeBuffersHook), &gRealResizeBuffers);
-    IDXGISwapChain3* sc3 = nullptr;
-    if (SUCCEEDED(sc->QueryInterface(__uuidof(IDXGISwapChain3), reinterpret_cast<void**>(&sc3))) && sc3 != nullptr) {
-        void** const vt3 = *reinterpret_cast<void***>(sc3);
-        ok = PatchSlot(vt3, 37, reinterpret_cast<void*>(&CheckColorSpaceSupportHook), &gRealCheckColorSpaceSupport) && ok;
-        ok = PatchSlot(vt3, 38, reinterpret_cast<void*>(&SetColorSpace1Hook), &gRealSetColorSpace1) && ok;
-        ok = PatchSlot(vt3, 39, reinterpret_cast<void*>(&ResizeBuffers1Hook), &gRealResizeBuffers1) && ok;
-        sc3->Release();
+    if (!newlyHooked) {
+        return;
     }
     DXGI_SWAP_CHAIN_DESC d{};
     sc->GetDesc(&d);

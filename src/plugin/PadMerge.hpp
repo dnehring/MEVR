@@ -18,6 +18,7 @@
 // whether the other joins (game::gamepad::GateClick).
 
 #include "core/vr/Controllers.hpp"
+#include "core/vr/PadPolicy.hpp"
 #include "game/GamepadMapping.hpp"
 
 #include <cstdint>
@@ -30,6 +31,7 @@ namespace mevr::host::pad_merge {
 // now (the mod unloads).
 inline constexpr std::uint64_t kInputMaxAgeMs = 250;
 void SetSupportGrip(float distanceMeters, float acquireMeters, float releaseMeters, std::uint32_t flags);
+void SetPadPolicy(vr::pad_policy::Policy const& policy);
 void ForgetSupportGrip();
 // The pad options from the mod's latest input at `nowMs` (GetTickCount64's clock); the defaults (no grip, LT from the
 // trigger) when it is stale or none came.
@@ -37,6 +39,7 @@ game::gamepad::Options Options(std::uint64_t nowMs);
 // The mod's latest flags if fresh at `nowMs`, else 0 (the renderer's seams that read one: the cockpit's head look, the
 // physical crouch).
 std::uint32_t FreshFlags(std::uint64_t nowMs);
+std::uint64_t FreshFlags64(std::uint64_t nowMs);
 // The mapping holds the support grip (HostServices::supportGripHeld).
 bool SupportGripHeld();
 // The mapping's right grip report (gamepad::RightGripReport, HostServices v9 rightGripFree).

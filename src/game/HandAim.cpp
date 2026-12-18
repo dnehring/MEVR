@@ -592,7 +592,12 @@ void OnStartTraceCall(ue3::Object* context, ue3::Function* /*function*/, void* r
     engine::UnrealVector const rawStart = start;
     ue3::Vector& out = *static_cast<ue3::Vector*>(result);
     engine::UnrealVector const game{out.x, out.y, out.z};
-    std::optional<engine::UnrealVector> const wall = WallBeforeMuzzle(pawn, game, start);
+    // Check both game -> muzzle (blocks poking the barrel through cover/walls even when `start` sits behind the
+    // muzzle on the pawn plane) and game -> start so CalcWeaponFire's plane projection cannot push back past a wall.
+    std::optional<engine::UnrealVector> wall = WallBeforeMuzzle(pawn, game, m);
+    if (!wall) {
+        wall = WallBeforeMuzzle(pawn, game, start);
+    }
     if (wall) {
         start = *wall;
         gStartsWalled.fetch_add(1, std::memory_order_relaxed);
@@ -625,7 +630,8 @@ ue3::FunctionRef gSfxWeaponFireStartFn{"SFXGame.SFXWeapon.GetPhysicalFireStartLo
 bool gLoggedFireStart = false;
 
 void OnFireStartCall(ue3::Object* context, ue3::Function* /*function*/, void* result) {
-    ue3::Object* const pawn = player::Pawn(player::Controller());
+    ue3::Object* const controller = player::Controller();
+    ue3::Object* const pawn = controller != nullptr ? player::Pawn(controller) : nullptr;
     if (pawn == nullptr || context == nullptr || result == nullptr ||
         gPawnWeapon.Read<ue3::Object*>(pawn).value_or(nullptr) != context) {
         return;
@@ -637,10 +643,20 @@ void OnFireStartCall(ue3::Object* context, ue3::Function* /*function*/, void* re
     ue3::Vector& out = *static_cast<ue3::Vector*>(result);
     engine::UnrealVector const game{out.x, out.y, out.z};
     engine::UnrealVector chosen = muzzle->location;
-    // Trace from the weapon's own stock start (at weapon/shoulder height) rather than waist/pelvis center so firing over cover isn't blocked.
-    if (std::optional<engine::UnrealVector> const wall = WallBeforeMuzzle(pawn, game, chosen)) {
-        chosen = *wall;
-        gStartsWalled.fetch_add(1, std::memory_order_relaxed);
+    // Trace from an in-body eye/shoulder origin (pov->location, else pawn shoulder height) rather than `game`
+    // (GetMuzzleLoc(), which already sits at `chosen` on socketed weapons and skipped the wall check).
+    auto const pov = player::CameraPov(player::Camera(controller));
+    std::optional<engine::UnrealVector> origin;
+    if (pov && pov->location != nullptr) {
+        origin = engine::UnrealVector{pov->location->x, pov->location->y, pov->location->z};
+    } else if (auto const at = player::Location(pawn)) {
+        origin = engine::UnrealVector{at->x, at->y, at->z + 55.0};
+    }
+    if (origin) {
+        if (std::optional<engine::UnrealVector> const wall = WallBeforeMuzzle(pawn, *origin, chosen)) {
+            chosen = *wall;
+            gStartsWalled.fetch_add(1, std::memory_order_relaxed);
+        }
     }
     out = {static_cast<float>(chosen.x), static_cast<float>(chosen.y), static_cast<float>(chosen.z)};
     write_journal::Wrote("HandAim.fire start (CF result)", &out);

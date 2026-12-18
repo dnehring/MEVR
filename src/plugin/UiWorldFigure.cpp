@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: MIT
-// The squad member behind the equipment, XMods and squad screens: the host's side (plugin/UiWorldFigure.hpp, research/57 section 7).
+// The squad member behind the equipment, XMods, loadout and squad screens: unified host module for all three games
+// (plugin/UiWorldFigure.hpp). LE1 uses its scene-capture FScene swap; ME2/ME3 copy the game's UI-world frame.
 #include "plugin/UiWorldFigure.hpp"
 
-#include "core/Hook.hpp"
 #include "core/Log.hpp"
+#include "core/WriteJournal.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
+#include "core/vr/WorldUi.hpp"
+#if defined(MEVR_WITH_HALCYON)
+#include "core/Hook.hpp"
 #include "core/vr/ScopeCapture.hpp"
 #include "core/vr/Spectator.hpp"
-#include "core/vr/WorldUi.hpp"
 #include "plugin/ScopeCaptureSource.hpp"
+#endif
 
 #include <Windows.h>
 #include <d3d11.h>
@@ -17,12 +22,14 @@
 #include <cstring>
 #include <format>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace mevr::host::ui_world_figure {
 
+#if defined(MEVR_WITH_HALCYON)
 namespace {
 
 using Microsoft::WRL::ComPtr;
@@ -124,7 +131,7 @@ struct BlankedRtv {
 // Guarded by gBlankedRtvMutex so SetBlankedCaptures() and Forget() release COM objects immediately without waiting for
 // another scene capture to run. Lock order: never acquire gBlankedMutex while holding gBlankedRtvMutex.
 std::mutex gBlankedRtvMutex;
-std::unordered_map<std::uint64_t, BlankedRtv> gBlankedRtvs;
+std::unordered_map<std::uint64_t, BlankedRtv>& gBlankedRtvs = *new std::unordered_map<std::uint64_t, BlankedRtv>();
 std::atomic<std::uint64_t> gBlankedRtvGen{0};
 sc::TexturePath gBlankedHint;
 
@@ -191,16 +198,21 @@ void CaptureUmbraCameraHook(void* captureInfo, void* umbra, void* family) {
     gCaptureUmbraCameraOrig(captureInfo, umbra, family);
 }
 
-bool WriteU64(std::uint64_t address, std::uint64_t value) noexcept {
+bool WriteU64(std::uint64_t address, std::uint64_t value, char const* tag) noexcept {
     if (address < 0x10000) {
         return false;
     }
+    bool ok = false;
     __try {
         std::memcpy(reinterpret_cast<void*>(address), &value, sizeof value);
-        return true;
+        ok = true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+    if (ok) {
+        write_journal::Wrote(tag, reinterpret_cast<void const*>(address), sizeof value);
+    }
+    return ok;
 }
 
 bool gInstalled = false;  // the Umbra camera thunk is hooked (attach)
@@ -227,7 +239,7 @@ struct Texture {
     int tries = 0;
     bool gaveUp = false;
 };
-Texture gTexture;
+Texture& gTexture = *new Texture();
 sc::TexturePath gHint;
 std::atomic<std::uint64_t> gShown{0};
 std::atomic<bool> gTextureFound{false};  // for the status (any thread)
@@ -323,7 +335,7 @@ CaptureSwap BeginCapture(void* captureInfo, void* mainRenderer) {
         ui = FindUiScene(state->levelWorld, state->uiWorld, mainScene, why);
     }
     std::uint64_t const renderer = reinterpret_cast<std::uint64_t>(mainRenderer);
-    if (ui == 0 || !WriteU64(renderer, ui)) {
+    if (ui == 0 || !WriteU64(renderer, ui, "UiWorldFigure.SwapScene")) {
         swap.skip = true;
         gSkips.fetch_add(1, std::memory_order_relaxed);
         LogWhy(why.empty() ? std::string("the eye renderer's scene couldn't be swapped") : why);
@@ -345,7 +357,8 @@ CaptureSwap BeginCapture(void* captureInfo, void* mainRenderer) {
 
 void EndCapture(void* mainRenderer, CaptureSwap const& swap) {
     if (swap.original != nullptr) {
-        WriteU64(reinterpret_cast<std::uint64_t>(mainRenderer), reinterpret_cast<std::uint64_t>(swap.original));
+        WriteU64(reinterpret_cast<std::uint64_t>(mainRenderer), reinterpret_cast<std::uint64_t>(swap.original),
+            "UiWorldFigure.RestoreScene");
     }
 }
 
@@ -560,5 +573,197 @@ std::string StatusJson() {
         last != 0 ? static_cast<long long>(GetTickCount64() - last) : -1LL, gShown.load(std::memory_order_relaxed),
         gTextureFound.load(std::memory_order_relaxed) ? "true" : "false");
 }
+
+#else
+
+namespace {
+
+using Microsoft::WRL::ComPtr;
+namespace wu = vr::world_ui;
+
+constexpr std::uint64_t kFreshMs = 400;
+constexpr std::uint64_t kShownWithinMs = 250;
+constexpr unsigned kFramesBeforeShown = 2;
+
+bool CopyFormats(DXGI_FORMAT source, DXGI_FORMAT& texture, DXGI_FORMAT& view, float& decode) {
+    decode = 1.0f;
+    switch (source) {
+    case DXGI_FORMAT_R8G8B8A8_TYPELESS:
+    case DXGI_FORMAT_R8G8B8A8_UNORM:
+    case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+        texture = DXGI_FORMAT_R8G8B8A8_TYPELESS;
+        view = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+        return true;
+    case DXGI_FORMAT_B8G8R8A8_TYPELESS:
+    case DXGI_FORMAT_B8G8R8A8_UNORM:
+    case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+        texture = DXGI_FORMAT_B8G8R8A8_TYPELESS;
+        view = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+        return true;
+    case DXGI_FORMAT_R16G16B16A16_FLOAT:
+        texture = view = source;
+        return true;
+    case DXGI_FORMAT_R10G10B10A2_UNORM:
+        texture = view = source;
+        decode = 2.2f;
+        return true;
+    default:
+        return false;
+    }
+}
+
+struct Copy {
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11Texture2D> texture;
+    ComPtr<ID3D11ShaderResourceView> srv;
+    UINT width = 0;
+    UINT height = 0;
+    DXGI_FORMAT source = DXGI_FORMAT_UNKNOWN;
+    float decode = 1.0f;
+    bool failed = false;
+    std::uint64_t failedMs = 0;
+};
+Copy& gCopy = *new Copy();
+unsigned gRun = 0;
+std::uint64_t gLastMs = 0;
+bool gLoggedFirst = false;
+std::atomic<std::uint64_t> gFrames{0};
+std::atomic<std::uint64_t> gShown{0};
+std::atomic<std::uint64_t> gLastFrameMs{0};
+std::atomic<std::uint32_t> gWidth{0};
+std::atomic<std::uint32_t> gHeight{0};
+std::atomic<std::int32_t> gFormat{0};
+
+bool Make(ID3D11Device* device, D3D11_TEXTURE2D_DESC const& desc) {
+    gCopy = Copy{};
+    gCopy.device = device;
+    gCopy.width = desc.Width;
+    gCopy.height = desc.Height;
+    gCopy.source = desc.Format;
+    DXGI_FORMAT texture = DXGI_FORMAT_UNKNOWN;
+    DXGI_FORMAT view = DXGI_FORMAT_UNKNOWN;
+    if (desc.SampleDesc.Count != 1 || !CopyFormats(desc.Format, texture, view, gCopy.decode)) {
+        gCopy.failed = true;
+        gCopy.failedMs = GetTickCount64();
+        log::Warn("ui world figure: the game's frame ({}x{}, format {}, {} samples) isn't copied: no squad member behind the screen",
+            desc.Width, desc.Height, static_cast<int>(desc.Format), desc.SampleDesc.Count);
+        return false;
+    }
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = desc.Width;
+    td.Height = desc.Height;
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.Format = texture;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
+    sd.Format = view;
+    sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    sd.Texture2D.MipLevels = 1;
+    if (FAILED(device->CreateTexture2D(&td, nullptr, gCopy.texture.GetAddressOf())) ||
+        FAILED(device->CreateShaderResourceView(gCopy.texture.Get(), &sd, gCopy.srv.GetAddressOf()))) {
+        gCopy.texture.Reset();
+        gCopy.srv.Reset();
+        gCopy.failed = true;
+        gCopy.failedMs = GetTickCount64();
+        log::Warn("ui world figure: no {}x{} texture of format {} for the game's frame: no squad member behind the screen", desc.Width,
+            desc.Height, static_cast<int>(texture));
+        return false;
+    }
+    gWidth.store(desc.Width, std::memory_order_relaxed);
+    gHeight.store(desc.Height, std::memory_order_relaxed);
+    gFormat.store(static_cast<std::int32_t>(desc.Format), std::memory_order_relaxed);
+    log::Info("ui world figure: the game's frame is copied for the picture behind the screen: {}x{} format {}, read as format {}{}",
+        desc.Width, desc.Height, static_cast<int>(desc.Format), static_cast<int>(view),
+        gCopy.decode != 1.0f ? std::format(", decoded with gamma {:.1f}", gCopy.decode) : std::string());
+    return true;
+}
+
+} // namespace
+
+bool GameRenderWanted(int mode) noexcept {
+    if (!wu::GuiMode(mode)) {
+        return false;
+    }
+    std::optional<wu::State> const state = wu::Latest(kFreshMs);
+    return state && state->figure == wu::kFigureGameRender;
+}
+
+void NoteGameFrame(ID3D11DeviceContext* context, ID3D11Texture2D* frame) noexcept {
+    if (context == nullptr || frame == nullptr) {
+        return;
+    }
+    D3D11_TEXTURE2D_DESC desc{};
+    frame->GetDesc(&desc);
+    ComPtr<ID3D11Device> device;
+    context->GetDevice(device.GetAddressOf());
+    if (device == nullptr) {
+        return;
+    }
+    std::uint64_t const now = GetTickCount64();
+    bool const retryFailed = gCopy.failed && now >= gCopy.failedMs && now - gCopy.failedMs >= 2000;
+    if (retryFailed || gCopy.device.Get() != device.Get() || gCopy.width != desc.Width || gCopy.height != desc.Height ||
+        gCopy.source != desc.Format) {
+        if (!Make(device.Get(), desc)) {
+            return;
+        }
+    }
+    if (gCopy.failed || gCopy.texture == nullptr) {
+        return;
+    }
+    if (gLastMs == 0 || now < gLastMs || now - gLastMs > kShownWithinMs) {
+        gRun = 0;
+    }
+    context->CopyResource(gCopy.texture.Get(), frame);
+    ++gRun;
+    gLastMs = now;
+    gLastFrameMs.store(now, std::memory_order_relaxed);
+    gFrames.fetch_add(1, std::memory_order_relaxed);
+    if (!gLoggedFirst && gRun >= kFramesBeforeShown) {
+        gLoggedFirst = true;
+        log::Info("ui world figure: the game renders its UI world for a screen of ours: its frame stands behind the screen's UI, the "
+                  "eyes held on the level");
+    }
+}
+
+std::optional<Picture> ForFrame(ID3D11Device* device, float backdrop) {
+    std::optional<wu::State> const state = wu::Latest(kFreshMs);
+    std::uint64_t const now = GetTickCount64();
+    if (device == nullptr || !state || state->figure != wu::kFigureGameRender || gCopy.srv == nullptr ||
+        gCopy.device.Get() != device || gRun < kFramesBeforeShown || (now >= gLastMs && now - gLastMs > kShownWithinMs)) {
+        return std::nullopt;
+    }
+    gShown.fetch_add(1, std::memory_order_relaxed);
+    Picture picture;
+    picture.srv = gCopy.srv.Get();
+    picture.decodeGamma = gCopy.decode;
+    picture.opacity = state->figureOpacity > 0.0f ? state->figureOpacity : backdrop;
+    picture.wholeWindow = true;
+    return picture;
+}
+
+void Forget() {
+    gCopy = Copy{};
+    gRun = 0;
+    gLastMs = 0;
+}
+
+std::string StatusJson() {
+    std::uint64_t const last = gLastFrameMs.load(std::memory_order_relaxed);
+    std::uint64_t const now = GetTickCount64();
+    return std::format("{{\"adapter\": \"the game's own frame\", \"frames\": {}, \"shown\": {}, \"size\": [{}, {}], \"format\": {}, "
+                       "\"lastFrameAgoMs\": {}}}",
+        gFrames.load(std::memory_order_relaxed), gShown.load(std::memory_order_relaxed), gWidth.load(std::memory_order_relaxed),
+        gHeight.load(std::memory_order_relaxed), gFormat.load(std::memory_order_relaxed),
+        last != 0 && now >= last ? static_cast<long long>(now - last) : -1LL);
+}
+
+#endif
+
+namespace {
+d3d11::resources::Registration const kRegisterUiWorldFigure("UiWorldFigure", &Forget);
+} // namespace
 
 } // namespace mevr::host::ui_world_figure

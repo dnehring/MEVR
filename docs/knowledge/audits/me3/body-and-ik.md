@@ -63,7 +63,7 @@ Files: [ArmIk.cpp](../../../../src/game/ArmIk.cpp), [BodyFollow.cpp](../../../..
 [Posture.cpp](../../../../src/game/Posture.cpp), [CombatStance.cpp](../../../../src/game/CombatStance.cpp),
 [Weapon.cpp](../../../../src/game/Weapon.cpp), [Addresses.hpp](../../../../src/engine/Addresses.hpp),
 [FloorLock.cpp (core)](../../../../src/core/vr/FloorLock.cpp), [FloorLock.cpp (host)](../../../../src/plugin/FloorLock.cpp),
-[RendererLe3.cpp](../../../../src/plugin/RendererLe3.cpp), [engine_probe.cpp](../../../../src/halcyon/le3/engine_probe.cpp),
+[RendererLe3.cpp](../../../../src/plugin/RendererSequel.cpp), [engine_probe.cpp](../../../../src/halcyon/le3/engine_probe.cpp),
 [me2_menu.cpp](../../../../src/halcyon/le3/me2_menu.cpp), [CMakeLists.txt](../../../../CMakeLists.txt).
 
 | id | rating | how ME3 gets it | where it differs | evidence |

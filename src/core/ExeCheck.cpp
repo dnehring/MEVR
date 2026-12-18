@@ -14,7 +14,10 @@ std::uint32_t SiteOf(Entry const& e) {
     if (e.kind == Kind::Data) {
         return e.site;
     }
-    return e.site != 0 ? e.site : e.rva - e.offset;
+    if (e.site != 0) {
+        return e.site;
+    }
+    return e.rva >= e.offset ? e.rva - e.offset : 0;
 }
 
 bool InText(Image const& image, std::uint32_t rva, std::size_t size = 1) {
@@ -90,13 +93,21 @@ bool Matches(std::span<std::uint8_t const> bytes, ue3::pattern::Compiled const& 
 }
 
 std::uint32_t RipTargetAt(Image const& image, std::uint32_t site, std::uint32_t offset, std::uint32_t tail) {
-    std::uint32_t const disp = site + offset;
+    std::uint64_t const disp64 = static_cast<std::uint64_t>(site) + offset;
+    if (disp64 > 0xFFFFFFFFull) {
+        return 0;
+    }
+    std::uint32_t const disp = static_cast<std::uint32_t>(disp64);
     if (!InText(image, disp, 4)) {
         return 0;
     }
     std::int32_t rel = 0;
     std::memcpy(&rel, image.text.data() + (disp - image.textRva), sizeof(rel));
-    return static_cast<std::uint32_t>(static_cast<std::int64_t>(disp) + 4 + tail + rel);
+    std::int64_t const target = static_cast<std::int64_t>(disp) + 4 + static_cast<std::int64_t>(tail) + rel;
+    if (target <= 0 || target > 0xFFFFFFFFll) {
+        return 0;
+    }
+    return static_cast<std::uint32_t>(target);
 }
 
 } // namespace
@@ -195,6 +206,10 @@ Result Check(Image const& image, Entry const& e) {
     for (std::size_t hit : hits) {
         std::uint32_t const at = image.textRva + static_cast<std::uint32_t>(hit);
         std::uint32_t const address = e.kind == Kind::Data ? RipTargetAt(image, at, e.offset, e.tail) : at + e.offset;
+        if (address == 0) {
+            agree = false;
+            continue;
+        }
         if (found != 0 && address != found) {
             agree = false;
         }
@@ -203,12 +218,12 @@ Result Check(Image const& image, Entry const& e) {
     if (e.kind != Kind::Data && hits.size() > 1) {
         agree = false;  // a code pattern must be unique
     }
-    if (agree && found == e.rva && structure.empty()) {
+    if (agree && found != 0 && found == e.rva && structure.empty()) {
         r.status = Status::AtRva;  // a data global referenced from somewhere else now: still at its RVA
         r.found = e.rva;
         return r;
     }
-    if (agree && found != e.rva) {
+    if (agree && found != 0 && found != e.rva) {
         r.status = Status::Moved;
         r.found = found;
         r.why = std::format("its pattern is at 0x{:X}", found);

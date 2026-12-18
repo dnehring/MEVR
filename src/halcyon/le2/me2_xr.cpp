@@ -650,9 +650,11 @@ void PumpEvents() noexcept
 }
 
 // Copy one HALF of the SBS backbuffer (starting at srcX) into this eye's swapchain image.
+// [MEVR] When the backbuffer format differs from the eye swapchain (e.g. FP16 HDR / R10G10B10A2 -> 8-bit sRGB),
+// stage the half into a matching-format texture and convert via MevrSeams::CopyIntoImage instead of dropping CopySubresourceRegion.
 void CopyHalfToEye(int eye, ID3D11Texture2D* src, uint32_t srcX) noexcept
 {
-    if (g_swap[eye] == nullptr || src == nullptr) return;
+    if (g_swap[eye] == nullptr || src == nullptr || g_ctx == nullptr) return;
     uint32_t idx = 0;
     XrSwapchainImageAcquireInfo ai = {}; ai.type = XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO_VALUE;
     if (!XrSucceeded(g_fn.acquireSwapchainImage(g_swap[eye], &ai, &idx))) return;
@@ -663,7 +665,73 @@ void CopyHalfToEye(int eye, ID3D11Texture2D* src, uint32_t srcX) noexcept
         box.left = srcX; box.right = srcX + g_swapW;
         box.top = 0;     box.bottom = g_swapH;
         box.front = 0;   box.back = 1;
-        g_ctx->CopySubresourceRegion(g_images[eye][idx], 0, 0, 0, 0, src, 0, &box);
+        ID3D11Texture2D* const dst = g_images[eye][idx];
+        D3D11_TEXTURE2D_DESC sd = {}, id = {};
+        src->GetDesc(&sd);
+        dst->GetDesc(&id);
+        const bool sameFamily = sd.Format == id.Format ||
+            (sd.Format == DXGI_FORMAT_R8G8B8A8_UNORM && (id.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || id.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS)) ||
+            (sd.Format == DXGI_FORMAT_B8G8R8A8_UNORM && (id.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB || id.Format == DXGI_FORMAT_B8G8R8A8_TYPELESS));
+        if (sameFamily && sd.SampleDesc.Count == id.SampleDesc.Count)
+        {
+            g_ctx->CopySubresourceRegion(dst, 0, 0, 0, 0, src, 0, &box);
+        }
+        else
+        {
+#ifdef MEVR_ASI
+            static ID3D11Texture2D* s_halfTex = nullptr;
+            static UINT s_halfW = 0, s_halfH = 0;
+            static DXGI_FORMAT s_halfFmt = DXGI_FORMAT_UNKNOWN;
+            static ID3D11Device* s_halfDev = nullptr;
+            static ID3D11Texture2D* s_resolveTex = nullptr;
+            static UINT s_resolveW = 0, s_resolveH = 0;
+            static DXGI_FORMAT s_resolveFmt = DXGI_FORMAT_UNKNOWN;
+            static ID3D11Device* s_resolveDev = nullptr;
+            ID3D11Texture2D* copySrc = src;
+            if (sd.SampleDesc.Count > 1)
+            {
+                if (s_resolveTex == nullptr || s_resolveW != sd.Width || s_resolveH != sd.Height || s_resolveFmt != sd.Format || s_resolveDev != g_device)
+                {
+                    if (s_resolveTex != nullptr) { s_resolveTex->Release(); s_resolveTex = nullptr; }
+                    D3D11_TEXTURE2D_DESC rd = {};
+                    rd.Width = sd.Width; rd.Height = sd.Height; rd.MipLevels = 1; rd.ArraySize = 1;
+                    rd.Format = sd.Format; rd.SampleDesc.Count = 1; rd.Usage = D3D11_USAGE_DEFAULT;
+                    if (g_device != nullptr && SUCCEEDED(g_device->CreateTexture2D(&rd, nullptr, &s_resolveTex)))
+                    {
+                        s_resolveW = sd.Width; s_resolveH = sd.Height; s_resolveFmt = sd.Format; s_resolveDev = g_device;
+                    }
+                }
+                if (s_resolveTex != nullptr)
+                {
+                    g_ctx->ResolveSubresource(s_resolveTex, 0, src, 0, sd.Format);
+                    copySrc = s_resolveTex;
+                }
+                else
+                {
+                    copySrc = nullptr;
+                }
+            }
+            if (copySrc != nullptr && (s_halfTex == nullptr || s_halfW != g_swapW || s_halfH != g_swapH || s_halfFmt != sd.Format || s_halfDev != g_device))
+            {
+                if (s_halfTex != nullptr) { s_halfTex->Release(); s_halfTex = nullptr; }
+                D3D11_TEXTURE2D_DESC hd = {};
+                hd.Width = g_swapW; hd.Height = g_swapH; hd.MipLevels = 1; hd.ArraySize = 1;
+                hd.Format = sd.Format; hd.SampleDesc.Count = 1; hd.Usage = D3D11_USAGE_DEFAULT;
+                hd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                if (g_device != nullptr && SUCCEEDED(g_device->CreateTexture2D(&hd, nullptr, &s_halfTex)))
+                {
+                    s_halfW = g_swapW; s_halfH = g_swapH; s_halfFmt = sd.Format; s_halfDev = g_device;
+                }
+            }
+            if (copySrc != nullptr && s_halfTex != nullptr)
+            {
+                g_ctx->CopySubresourceRegion(s_halfTex, 0, 0, 0, 0, copySrc, 0, &box);
+                ::MevrSeams::CopyIntoImage(g_ctx, dst, s_halfTex, 0, eye);
+            }
+#else
+            g_ctx->CopySubresourceRegion(dst, 0, 0, 0, 0, src, 0, &box);
+#endif
+        }
     }
     XrSwapchainImageReleaseInfo ri = {}; ri.type = XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO_VALUE;
     g_fn.releaseSwapchainImage(g_swap[eye], &ri);

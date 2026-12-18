@@ -467,4 +467,19 @@ void Apply(ID3D11DeviceContext* context) noexcept {
     }
 }
 
+void ResetModState() noexcept {
+    std::vector<Edit> dropped;
+    {
+        std::lock_guard guard(gLock);
+        dropped.swap(gPending);
+        gFills.clear();
+        gFillsArmed.store(0, std::memory_order_release);
+    }
+    for (Edit const& edit : dropped) {
+        if (edit.buffer != nullptr) {
+            edit.buffer->Release();
+        }
+    }
+}
+
 } // namespace mevr::host::index_edit

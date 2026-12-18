@@ -8,6 +8,7 @@
 #include "core/d3d11/DlssPluginApi.h"
 
 #include "core/Log.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
 #include "engine/SettingsFile.hpp"
 
 #include <Windows.h>
@@ -78,7 +79,8 @@ bool FixedFoveaSupported() {
 struct Stereo::Impl {
     void* stereo = nullptr;
     ~Impl() {
-        if (stereo) Api().Destroy(stereo);
+        // Never tear down NGX/D3D11 features during DLL_PROCESS_DETACH (OS Loader Lock).
+        if (stereo && !mevr::d3d11::resources::ProcessExiting()) Api().Destroy(stereo);
     }
 };
 

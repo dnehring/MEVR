@@ -442,7 +442,9 @@ bool Steering(Settings const& s) {
 // already put the game's cursor there; a nudge with the button raced it).
 // The mod sends the game's GUI events for this quad (it took some within a second): no real input at all.
 bool ModSteering(Settings const& s) {
-    return Steering(s) && GetTickCount64() - gModTookMs.load(std::memory_order_acquire) < kModTakesMs;
+    std::uint64_t const now = GetTickCount64();
+    std::uint64_t const took = gModTookMs.load(std::memory_order_acquire);
+    return Steering(s) && took != 0 && now >= took && now - took < kModTakesMs;
 }
 
 void SendMove(HWND window, int x, int y, bool pressed, Settings const& s, bool edge = false) {
@@ -606,7 +608,11 @@ void PublishStatus(bool shown, pointer::Output const* out, int width, int height
             gPointer.Pressed() ? "true" : "false", gMoves, gClicks, gNotches, out != nullptr && out->touch ? "true" : "false",
             out != nullptr ? out->touchDistance : 0.0f, GetTickCount64() < gCursorUntilMs.load() ? "true" : "false",
             gCursorAnswers.load(), gCursorNudges.load(), gSteeredDropped.load(), gGuiEventsQueued.load(),
-            GetTickCount64() - gModTookMs.load() < kModTakesMs ? "true" : "false");
+            [&] {
+                std::uint64_t const now = GetTickCount64();
+                std::uint64_t const took = gModTookMs.load(std::memory_order_acquire);
+                return took != 0 && now >= took && now - took < kModTakesMs;
+            }() ? "true" : "false");
     }
     std::lock_guard<std::mutex> const lock(gStatusMutex);
     gStatus = std::move(status);
@@ -972,6 +978,15 @@ XrCompositionLayerQuad const* DotLayer(XrSession session, XrSpace appSpace, ID3D
 
 void ForgetSession() {
     gPointerDotSwapchain.Forget();
+}
+
+void ResetModState() {
+    gModTookMs.store(0, std::memory_order_release);
+    gCursorUntilMs.store(0, std::memory_order_release);
+    gPuzzleUntilMs.store(0, std::memory_order_release);
+    gGuiEvents.Clear();
+    gOwnsTriggers.store(false, std::memory_order_release);
+    gOwnsWheel.store(false, std::memory_order_release);
 }
 
 } // namespace mevr::host::game_pointer

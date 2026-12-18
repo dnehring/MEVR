@@ -4,6 +4,8 @@
 #include "plugin/Spectator.hpp"
 
 #include "core/Log.hpp"
+#include "core/d3d11/DeviceResourceTracker.hpp"
+#include "core/d3d11/StateGuard.hpp"
 #include "core/vr/ScopeCapture.hpp"
 #include "core/vr/Spectator.hpp"
 #include "core/vr/TestRequest.hpp"
@@ -246,7 +248,7 @@ struct Pipeline {
     bool tried = false;
     bool ready = false;
 };
-Pipeline gPipeline;
+Pipeline& gPipeline = *new Pipeline();
 
 bool EnsurePipeline(ID3D11Device* device) {
     if (gPipeline.tried) {
@@ -307,105 +309,9 @@ bool EnsurePipeline(ID3D11Device* device) {
     return ok;
 }
 
-// Saves and restores what our passes touch on the game's context (UE3 caches its own state).
-class StateGuard {
-public:
-    explicit StateGuard(ID3D11DeviceContext* c) : c_(c) {
-        c_->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, rtvs_, &dsv_);
-        c_->OMGetBlendState(&blend_, blendFactor_, &sampleMask_);
-        c_->OMGetDepthStencilState(&depth_, &stencilRef_);
-        c_->RSGetState(&raster_);
-        c_->RSGetViewports(&viewportCount_, viewports_);
-        c_->RSGetScissorRects(&scissorCount_, scissors_);
-        c_->IAGetPrimitiveTopology(&topology_);
-        c_->IAGetInputLayout(&layout_);
-        c_->VSGetShader(&vs_, nullptr, nullptr);
-        c_->PSGetShader(&ps_, nullptr, nullptr);
-        c_->GSGetShader(&gs_, nullptr, nullptr);
-        c_->HSGetShader(&hs_, nullptr, nullptr);
-        c_->DSGetShader(&ds_, nullptr, nullptr);
-        c_->VSGetConstantBuffers(0, 1, &vsCb_);
-        c_->PSGetShaderResources(0, 2, srvs_);
-        c_->PSGetConstantBuffers(0, 2, cbs_);
-        c_->PSGetSamplers(0, 1, &sampler_);
-    }
-    ~StateGuard() {
-        ID3D11ShaderResourceView* none[2] = {};
-        c_->PSSetShaderResources(0, 2, none);
-        c_->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, rtvs_, dsv_);
-        c_->OMSetBlendState(blend_, blendFactor_, sampleMask_);
-        c_->OMSetDepthStencilState(depth_, stencilRef_);
-        c_->RSSetState(raster_);
-        c_->RSSetViewports(viewportCount_, viewports_);
-        c_->RSSetScissorRects(scissorCount_, scissors_);
-        c_->IASetPrimitiveTopology(topology_);
-        c_->IASetInputLayout(layout_);
-        c_->VSSetShader(vs_, nullptr, 0);
-        c_->PSSetShader(ps_, nullptr, 0);
-        c_->GSSetShader(gs_, nullptr, 0);
-        c_->HSSetShader(hs_, nullptr, 0);
-        c_->DSSetShader(ds_, nullptr, 0);
-        c_->VSSetConstantBuffers(0, 1, &vsCb_);
-        c_->PSSetShaderResources(0, 2, srvs_);
-        c_->PSSetConstantBuffers(0, 2, cbs_);
-        c_->PSSetSamplers(0, 1, &sampler_);
-        for (auto*& r : rtvs_) {
-            Drop(r);
-        }
-        Drop(dsv_);
-        Drop(blend_);
-        Drop(depth_);
-        Drop(raster_);
-        Drop(layout_);
-        Drop(vs_);
-        Drop(ps_);
-        Drop(gs_);
-        Drop(hs_);
-        Drop(ds_);
-        Drop(vsCb_);
-        for (auto*& s : srvs_) {
-            Drop(s);
-        }
-        for (auto*& b : cbs_) {
-            Drop(b);
-        }
-        Drop(sampler_);
-    }
-    StateGuard(StateGuard const&) = delete;
-    StateGuard& operator=(StateGuard const&) = delete;
-
-private:
-    template <typename T>
-    static void Drop(T*& p) {
-        if (p != nullptr) {
-            p->Release();
-            p = nullptr;
-        }
-    }
-    ID3D11DeviceContext* c_;
-    ID3D11RenderTargetView* rtvs_[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
-    ID3D11DepthStencilView* dsv_ = nullptr;
-    ID3D11BlendState* blend_ = nullptr;
-    FLOAT blendFactor_[4] = {};
-    UINT sampleMask_ = 0xFFFFFFFFu;
-    ID3D11DepthStencilState* depth_ = nullptr;
-    UINT stencilRef_ = 0;
-    ID3D11RasterizerState* raster_ = nullptr;
-    D3D11_VIEWPORT viewports_[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {};
-    UINT viewportCount_ = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-    D3D11_RECT scissors_[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {};
-    UINT scissorCount_ = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-    D3D11_PRIMITIVE_TOPOLOGY topology_ = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
-    ID3D11InputLayout* layout_ = nullptr;
-    ID3D11VertexShader* vs_ = nullptr;
-    ID3D11PixelShader* ps_ = nullptr;
-    ID3D11GeometryShader* gs_ = nullptr;
-    ID3D11HullShader* hs_ = nullptr;
-    ID3D11DomainShader* ds_ = nullptr;
-    ID3D11Buffer* vsCb_ = nullptr;
-    ID3D11ShaderResourceView* srvs_[2] = {};
-    ID3D11Buffer* cbs_[2] = {};
-    ID3D11SamplerState* sampler_ = nullptr;
+// Saves and restores what our passes touch on the game's context (including GS/HS/DS unbind).
+struct StateGuard : mevr::d3d11::StateGuard {
+    explicit StateGuard(ID3D11DeviceContext* c) : mevr::d3d11::StateGuard(c, {.psSrvs = 2, .psCbs = 2, .vsCbs = 1}) {}
 };
 
 // ---- Formats ---------------------------------------------------------------------------------------------------------
@@ -449,7 +355,7 @@ struct LayerCopy {
     bool written = false;
     std::uint64_t lastSeenFrame = 0;
 };
-std::unordered_map<XrSwapchain, LayerCopy> gCopies;
+std::unordered_map<XrSwapchain, LayerCopy>& gCopies = *new std::unordered_map<XrSwapchain, LayerCopy>();
 std::unordered_set<XrSwapchain> gProjection;  // projection swapchains: skipped in OnImageReleased when kCapturing
 std::uint64_t gFrameCounter = 0;
 
@@ -471,7 +377,7 @@ struct Capture {
     float decode = 1.0f;
     bool floatTexture = false;
 };
-Capture gCapture;
+Capture& gCapture = *new Capture();
 // The game's device, from the window's swap chain (MirrorPresent), for frames before any quad was copied. Held WITHOUT a
 // reference: the game's device outlives us, and a static's Release at process exit would run after d3d11 may be gone.
 ID3D11Device* gWindowDevice = nullptr;
@@ -485,7 +391,7 @@ struct Picture {
     UINT width = 0;
     UINT height = 0;
 };
-Picture gPicture;
+Picture& gPicture = *new Picture();
 std::uint64_t gPictureMs = 0;
 bool gPictureMirror = false;
 float gPicturePresentHz = 0.0f;  // the Frame's presentHz with that picture
@@ -521,6 +427,14 @@ struct Backbuffer {
     bool failed = false;
 };
 Backbuffer gBackbuffer;
+
+d3d11::resources::Registration const gResourceCleanup("Spectator", [] {
+    gPipeline = Pipeline{};
+    gCopies.clear();
+    gCapture = Capture{};
+    gPicture = Picture{};
+    gBackbuffer = Backbuffer{};
+});
 
 std::atomic<bool> gWanted{false};
 std::atomic<bool> gEyeMirror{false};

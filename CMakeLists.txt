@@ -184,7 +184,9 @@ target_compile_options(mevr-core PRIVATE /permissive-)
 
 set(MEVR_D3D11_LIB_SOURCES
     src/core/d3d11/Blit.cpp src/core/d3d11/Blit.hpp
+    src/core/d3d11/DeviceResourceTracker.cpp src/core/d3d11/DeviceResourceTracker.hpp
     src/core/d3d11/ShaderReflect.cpp src/core/d3d11/ShaderReflect.hpp
+    src/core/d3d11/StateGuard.hpp
     src/core/d3d11/VideoMemory.cpp src/core/d3d11/VideoMemory.hpp
 )
 add_library(mevr-d3d11 STATIC ${MEVR_D3D11_LIB_SOURCES})
@@ -301,6 +303,7 @@ set(MEVR_VR_LIB_SOURCES
     src/core/vr/HostView.cpp src/core/vr/HostView.hpp
     src/core/vr/HudPieces.cpp src/core/vr/HudPieces.hpp
     src/core/vr/ImageConvert.cpp src/core/vr/ImageConvert.hpp
+    src/core/vr/InputArbiter.cpp src/core/vr/InputArbiter.hpp
     src/core/vr/InteractLabel.cpp src/core/vr/InteractLabel.hpp
     src/core/vr/Knockdown.cpp src/core/vr/Knockdown.hpp
     src/core/vr/LayerComposite.cpp src/core/vr/LayerComposite.hpp
@@ -311,6 +314,7 @@ set(MEVR_VR_LIB_SOURCES
     src/core/vr/MetricStereo.cpp src/core/vr/MetricStereo.hpp
     src/core/vr/Output.cpp src/core/vr/Output.hpp
     src/core/vr/OverlayPlacement.cpp src/core/vr/OverlayPlacement.hpp
+    src/core/vr/PadPolicy.hpp
     src/core/vr/PerformanceModes.cpp src/core/vr/PerformanceModes.hpp
     src/core/vr/PoseRecording.cpp src/core/vr/PoseRecording.hpp
     src/core/vr/PowerArc.cpp src/core/vr/PowerArc.hpp
@@ -607,6 +611,7 @@ set(MEVR_DEV_TOOLS_MOD_SOURCES
     src/game/BodyProbe.cpp src/game/BodyProbe.hpp
     src/game/CallTrace.cpp src/game/CallTrace.hpp
     src/game/CameraProbe.cpp src/game/CameraProbe.hpp
+    src/game/CockpitProbe.cpp src/game/CockpitProbe.hpp
     src/game/ConsoleRequest.cpp src/game/ConsoleRequest.hpp
     src/game/DanceStage.cpp src/game/DanceStage.hpp
     src/game/GalaxyDump.cpp src/game/GalaxyDump.hpp
@@ -663,13 +668,18 @@ set(MEVR_MOD_SOURCES
     src/game/PowerVfx.cpp src/game/PowerVfx.hpp src/game/PowerVfxBolt.inc
     src/game/BioticCharge.cpp src/game/BioticCharge.hpp
     src/game/PowerArc.cpp src/game/PowerArc.hpp
+    src/game/PowerRoster.cpp src/game/PowerRoster.hpp
+    src/game/ProjectileBus.cpp src/game/ProjectileBus.hpp
+    src/game/SquadRoster.cpp src/game/SquadRoster.hpp
     src/game/EngineConsole.cpp src/game/EngineConsole.hpp
     src/game/SystemSettings.cpp src/game/SystemSettings.hpp
     src/game/GamepadBridge.cpp src/game/GamepadBridge.hpp
     src/game/GamepadMapping.cpp src/game/GamepadMapping.hpp
+    src/game/InputArbiter.cpp src/game/InputArbiter.hpp
     src/game/GameMenuRequest.cpp src/game/GameMenuRequest.hpp
     src/game/GameArt.cpp src/game/GameArt.hpp
     src/game/ArmFxProbe.cpp src/game/ArmFxProbe.hpp
+    src/game/GuiBackend.cpp src/game/GuiBackend.hpp
     src/game/GuiCursor.cpp src/game/GuiCursor.hpp
     src/game/Voice.cpp src/game/Voice.hpp
     src/game/Thespian.cpp src/game/Thespian.hpp
@@ -704,7 +714,9 @@ set(MEVR_MOD_SOURCES
     src/game/SquadPlace.cpp src/game/SquadPlace.hpp
     src/game/SquadPowerWheel.cpp src/game/SquadPowerWheel.hpp
     src/game/SquadAck.cpp src/game/SquadAck.hpp
-    src/game/CockpitProbe.cpp src/game/CockpitProbe.hpp
+    src/game/CockpitRuntime.cpp src/game/CockpitRuntime.hpp
+    src/game/VehicleControls.cpp src/game/VehicleControls.hpp
+    src/game/VehicleSeat.cpp src/game/VehicleSeat.hpp
     src/game/CockpitPanel.cpp src/game/CockpitPanel.hpp
     src/game/Mako.cpp src/game/Mako.hpp
     src/game/MakoControls.cpp src/game/MakoControls.hpp
@@ -720,7 +732,7 @@ set(MEVR_MOD_SOURCES
     src/game/Posture.cpp src/game/Posture.hpp
     src/game/VrCover.cpp src/game/VrCover.hpp
     src/game/ScriptedCover.cpp src/game/ScriptedCover.hpp
-    src/game/Reflections.cpp src/game/Reflections.hpp
+    src/game/PlanarReflections.cpp src/game/PlanarReflections.hpp
     src/game/ScopeParts.cpp src/game/ScopeParts.hpp
     src/game/ScopeCapture.cpp src/game/ScopeCapture.hpp
     src/game/GalaxyMap.cpp src/game/GalaxyMap.hpp
@@ -752,7 +764,6 @@ set(MEVR_MOD_SOURCES
     src/game/SceneLighting.cpp
     src/game/GameVignette.cpp src/game/GameVignette.hpp
     src/game/LensEffects.cpp src/game/LensEffects.hpp
-    src/game/CaptureHold.cpp src/game/CaptureHold.hpp
     src/game/PausedBody.cpp src/game/PausedBody.hpp
     src/game/PoseCovers.cpp src/game/PoseCovers.hpp
     src/game/WorldDrawn.cpp src/game/WorldDrawn.hpp
@@ -843,7 +854,7 @@ set(MEVR_HALCYON_HOST_SOURCES
     src/plugin/PresentationHold.cpp
     src/plugin/MetricStereo.cpp src/plugin/MetricStereo.hpp
     src/plugin/PerfProbe.cpp src/plugin/PerfProbe.hpp
-    src/plugin/PerfProbeHost.hpp src/plugin/PerfProbeLe1.cpp
+    src/plugin/PerfProbeHost.hpp src/plugin/PerfProbeHost.cpp
     src/plugin/RecentFrames.cpp src/plugin/RecentFrames.hpp
     src/plugin/QuestPacing.cpp src/plugin/QuestPacing.hpp
     src/plugin/RenderLevers.cpp src/plugin/RenderLevers.hpp
@@ -909,7 +920,7 @@ set(MEVR_SEQUEL_MENU_SOURCES
     src/plugin/OmniToolRail.cpp src/plugin/OmniToolRail.hpp
     src/plugin/RailArt.cpp src/plugin/RailArt.hpp
     src/plugin/WorldUi.cpp src/plugin/WorldUi.hpp
-    src/plugin/UiWorldFigureSequel.cpp src/plugin/UiWorldFigure.hpp
+    src/plugin/UiWorldFigure.cpp src/plugin/UiWorldFigure.hpp
     src/plugin/Thespian.cpp src/plugin/Thespian.hpp
     src/plugin/GamePointer.cpp src/plugin/GamePointer.hpp
     src/plugin/WristBeam.cpp src/plugin/WristBeam.hpp
@@ -920,7 +931,7 @@ set(MEVR_SEQUEL_MENU_SOURCES
 
 # Shared sequel frame-breakdown probe, render levers, draw replay, and pacing.
 set(MEVR_SEQUEL_RENDER_PERF_SOURCES
-    src/plugin/PerfProbe.cpp src/plugin/PerfProbe.hpp src/plugin/PerfProbeHost.hpp src/plugin/PerfProbeSequel.cpp
+    src/plugin/PerfProbe.cpp src/plugin/PerfProbe.hpp src/plugin/PerfProbeHost.hpp src/plugin/PerfProbeHost.cpp
     src/plugin/RecentFrames.cpp src/plugin/RecentFrames.hpp
     src/plugin/RenderLevers.cpp src/plugin/RenderLevers.hpp src/plugin/RenderLeversSeams.hpp src/plugin/RenderLeversTable.hpp
     src/plugin/SceneCaptureTarget.hpp
@@ -935,7 +946,7 @@ set(MEVR_SEQUEL_HOST_COMMON_SOURCES
     src/plugin/KeptLocks.cpp src/plugin/KeptLocks.hpp
     src/plugin/MotionBlurGuard.cpp src/plugin/MotionBlurGuard.hpp
     src/plugin/HalcyonSequelBridge.cpp src/plugin/HalcyonSequelBridge.hpp
-    src/plugin/SequelOverlays.cpp
+    src/plugin/OverlayComposer.cpp src/plugin/OverlayComposer.hpp
     src/plugin/ConversationUi.cpp src/plugin/ConversationUi.hpp
     src/plugin/Seams.cpp
     src/plugin/RecenterTilt.cpp src/plugin/RecenterTilt.hpp
@@ -943,7 +954,7 @@ set(MEVR_SEQUEL_HOST_COMMON_SOURCES
     src/plugin/Vfx.cpp src/plugin/Vfx.hpp
     src/plugin/VfxDraw.cpp src/plugin/VfxDraw.hpp
     src/plugin/GameThreadCalls.cpp src/plugin/GameThreadCalls.hpp
-    src/plugin/Renderer.hpp
+    src/plugin/Renderer.hpp src/plugin/RendererSequel.cpp
     src/plugin/PadMerge.cpp src/plugin/PadMerge.hpp
     src/plugin/FloorLock.cpp src/plugin/FloorLock.hpp
     src/plugin/EyeCopy.cpp src/plugin/EyeCopy.hpp
@@ -972,8 +983,6 @@ set(MEVR_SEQUEL_HOST_COMMON_SOURCES
     src/plugin/DepthCapture.hpp src/plugin/DepthCaptureSequel.cpp
     src/plugin/AlternateEyeController.cpp src/plugin/AlternateEyeController.hpp src/plugin/AlternateEyeExperiment.hpp
     src/plugin/SequelCinema.cpp src/plugin/SequelCinema.hpp
-    src/plugin/SequelWeaponLayers.cpp src/plugin/SequelWeaponLayers.hpp
-    src/plugin/SequelSquadLayers.cpp src/plugin/SequelSquadLayers.hpp
     src/plugin/CinemaBackdrop.cpp src/plugin/CinemaBackdrop.hpp
     src/plugin/CinemaBackdropDraw.cpp src/plugin/CinemaBackdropDraw.hpp
     src/plugin/TransitionFade.cpp src/plugin/TransitionFade.hpp
@@ -1018,7 +1027,6 @@ function(mevr_add_plugin game)
             ${MEVR_SEQUEL_HOST_COMMON_SOURCES}
             src/halcyon/le2/mevr_bridge.h
             src/plugin/HalcyonLe2.cpp src/plugin/HalcyonLe2.hpp src/plugin/HalcyonLe2Bridge.cpp
-            src/plugin/RendererLe2.cpp
             src/plugin/FirewalkerHotas.hpp src/engine/XrToUnreal.cpp
             src/plugin/SkycarControls.cpp src/plugin/SkycarControls.hpp
             src/plugin/IndexEdit.cpp src/plugin/IndexEdit.hpp   # ME2 skycab hidden triangles (v53, research/130)
@@ -1036,8 +1044,6 @@ function(mevr_add_plugin game)
             ${MEVR_SEQUEL_HOST_COMMON_SOURCES}
             src/halcyon/le3/mevr_bridge.h
             src/plugin/HalcyonLe3.cpp src/plugin/HalcyonLe3.hpp src/plugin/HalcyonLe3Bridge.cpp
-            src/plugin/RendererLe3.cpp
-            src/plugin/Le3SceneCapture.cpp src/plugin/Le3SceneCapture.hpp
             src/plugin/FlareWindow.cpp src/plugin/FlareWindow.hpp)
         if (MEVR_MAIN_MENU)
             set(with_main_menu ON)
@@ -1307,8 +1313,8 @@ if (MEVR_BUILD_TESTS)
     target_compile_options(mevr-call-scope-tests PRIVATE /W4 /WX /utf-8 /EHsc)
     add_test(NAME mevr-call-scope COMMAND mevr-call-scope-tests)
     add_executable(mevr-eye-copy-warp-tests tests/EyeCopyWarpTests.cpp
-        src/plugin/EyeCopy.cpp src/core/d3d11/Blit.cpp src/core/d3d11/VideoMemory.cpp src/core/vr/Colour.cpp
-        src/plugin/Upscale.cpp src/core/vr/Upscale.cpp src/core/vr/TestRequest.cpp ${MEVR_FSR_EMBEDDED}
+        src/plugin/EyeCopy.cpp src/core/d3d11/Blit.cpp src/core/d3d11/DeviceResourceTracker.cpp src/core/d3d11/VideoMemory.cpp
+        src/core/vr/Colour.cpp src/plugin/Upscale.cpp src/core/vr/Upscale.cpp src/core/vr/TestRequest.cpp ${MEVR_FSR_EMBEDDED}
         src/core/Ini.cpp src/core/Log.cpp)
     target_include_directories(mevr-eye-copy-warp-tests PRIVATE src)
     target_compile_features(mevr-eye-copy-warp-tests PRIVATE cxx_std_20)
@@ -1521,7 +1527,7 @@ if (MEVR_BUILD_TESTS)
     endif ()
     add_test(NAME mevr-tests COMMAND mevr-tests)
     add_executable(mevr-draw-replay-tests tests/DrawReplayGpuTests.cpp src/plugin/DrawReplay.cpp
-        src/core/d3d11/ShaderReflect.cpp src/core/vr/ScreenMatrix.cpp
+        src/core/d3d11/DeviceResourceTracker.cpp src/core/d3d11/ShaderReflect.cpp src/core/vr/ScreenMatrix.cpp
         src/core/Hook.cpp src/core/Ini.cpp src/core/Log.cpp)
     target_include_directories(mevr-draw-replay-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(mevr-draw-replay-tests PRIVATE mevr-minhook-private d3d11 d3dcompiler)
@@ -1634,6 +1640,13 @@ if (MEVR_BUILD_TESTS)
     target_compile_options(mevr-pad-merge-tests PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
     add_dependencies(mevr-tests mevr-pad-merge-tests)
     add_test(NAME mevr-pad-merge COMMAND mevr-pad-merge-tests)
+    add_executable(mevr-batch4-tests tests/Batch4Tests.cpp)
+    target_include_directories(mevr-batch4-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(mevr-batch4-tests PRIVATE mevr-d3d11 mevr-vr OpenXR::headers)
+    target_compile_definitions(mevr-batch4-tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(mevr-batch4-tests PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
+    add_dependencies(mevr-tests mevr-batch4-tests)
+    add_test(NAME mevr-batch4 COMMAND mevr-batch4-tests)
     add_executable(mevr-quest-pacing-host-tests tests/QuestPacingHostTests.cpp
         src/plugin/QuestPacing.cpp src/core/vr/QuestPacing.cpp src/core/Ini.cpp src/core/vr/TestRequest.cpp)
     target_include_directories(mevr-quest-pacing-host-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})

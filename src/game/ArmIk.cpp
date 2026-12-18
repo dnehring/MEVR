@@ -19,7 +19,7 @@
 #include "game/BodyFollow.hpp"
 #include "game/CollarCap.hpp"
 #include "game/BodyScale.hpp"
-#include "game/CockpitProbe.hpp"
+#include "game/VehicleSeat.hpp"
 #include "game/Fingers.hpp"
 #include "game/GunKick.hpp"
 #include "game/BodyBase.hpp"
@@ -40,7 +40,6 @@
 #include "game/Weapon.hpp"
 #include "game/WorldUi.hpp"
 #if defined(MEVR_GAME_LE2)
-#include "game/SkycarSeat.hpp"
 #endif
 #include "game/ViewAnchor.hpp"
 #include "game/ConversationWorld.hpp"
@@ -1038,7 +1037,7 @@ namespace handle_hold = ik::handle_hold;
 std::array<int, 2> gFistLogged{-1, -1};
 constexpr float kHeldIndexCurl = 0.5f;  // a held handle's index: at least this much of the trigger's curl
 
-void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
+void DriveSeated(vehicle_seat::Seat const& seat, bool poseHands = true) {
     ue3::Object* const mesh = seat.mesh;
     if (player::SkeletalMesh(mesh) == nullptr || engine::skeleton::PoseParent(mesh) != nullptr) {
         return Stop("seated: the driver's mesh isn't usable");
@@ -1074,7 +1073,7 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
             head = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(info->head)]).translation;
         }
         hips = (left + right) * 0.5;
-        if (!seat.skycar) cockpit_probe::NoteSeatHips(mesh, *hips, head);
+        vehicle_seat::NotePose(seat, mesh, *hips, head, true);
     }
     engine::bone_pose::Request request;
     request.mesh = mesh;
@@ -1100,7 +1099,7 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
         leg.keys[0] = info->bones.keys[chain->upper];
         leg.keys[1] = info->bones.keys[chain->fore];
         leg.keys[2] = info->bones.keys[chain->hand];
-        double const ankleUnits = cockpit_probe::kAnkleAboveHeelM * engine::kUnitsPerMeter;
+        double const ankleUnits = vehicle_seat::kAnkleAboveHeelM * engine::kUnitsPerMeter;
         leg.ankle = seat.fixedAnkle[side] ? toComponent(*seat.fixedAnkle[side]) : toComponent(seat.heel[side]) + up * ankleUnits;
         leg.knee = toComponent(seat.knee[side]);
     }
@@ -1266,10 +1265,9 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
     }
     FillForearmTwist(request);
     engine::bone_pose::Publish(std::move(request));
-#if defined(MEVR_GAME_LE2)
-    if (seat.skycar && hips && targets.source == hand_targets::Source::Controllers)
-        skycar_seat::NotePose(mesh, *hips, head);
-#endif
+    if (hips && targets.source == hand_targets::Source::Controllers) {
+        vehicle_seat::NotePose(seat, mesh, *hips, head, false);
+    }
     gStatus = std::format("seated in the {}: {}", seat.vehicleName, driven);
 }
 
@@ -1279,13 +1277,8 @@ void Drive(double deltaSeconds) {
     if (!engine::bone_pose::Installed()) {
         return Stop("writeback hook not installed (see the log above)");
     }
-#if defined(MEVR_GAME_LE2)
-    if (auto const seat = skycar_seat::Current()) return DriveSeated(*seat);
-#endif
-    if (!OnFoot()) {
-        if (auto const seat = cockpit_probe::CurrentSeat()) {
-            return DriveSeated(*seat);
-        }
+    if (auto const seat = vehicle_seat::Current(OnFoot())) {
+        return DriveSeated(*seat);
     }
     auto const body = PlayerBody();
     if (!body) {
@@ -2234,17 +2227,13 @@ void Tick(float deltaSeconds, OverlayMenu const& menu) {
     gGunAimed = false;
     if (hands_trace::Running()) {  // the frame just drawn, before this tick's goals (research/84)
         auto const body = PlayerBody();
-#if defined(MEVR_GAME_LE2)
-        auto const seat = skycar_seat::Current();
+        auto const seat = vehicle_seat::Current(true);
         hands_trace::Tick(seat ? seat->mesh : body ? body->mesh : nullptr, deltaSeconds);
-#else
-        hands_trace::Tick(body ? body->mesh : nullptr, deltaSeconds);
-#endif
     }
     if (!gEnabled) {
         gGunAimedAndWritten = false;
-        if (engine::bone_pose::Installed() && cockpit_probe::FixedSeatPoseActive()) {
-            if (auto const seat = cockpit_probe::CurrentSeat()) {
+        if (engine::bone_pose::Installed() && vehicle_seat::FixedPoseActive()) {
+            if (auto const seat = vehicle_seat::Current(false)) {
                 DriveSeated(*seat, false);
                 LogStatusChange();
                 engine::bone_pose::LogFirstWrite();

@@ -289,7 +289,7 @@ struct Axis {
 
     double Unmap(double p) const {
         if (!nine) {
-            return (p - offset) / scale;
+            return std::abs(scale) > 1e-12 ? (p - offset) / scale : 0.0;
         }
         if (p < dst[1]) {
             return slope[0] > 1e-12 ? src[1] + (p - dst[1]) / slope[0] : src[0];

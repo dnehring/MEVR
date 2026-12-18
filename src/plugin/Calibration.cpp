@@ -562,7 +562,11 @@ char const* ChainName(int id) {
 bool EnsureChain(int id, unsigned width, unsigned height) {
     Swapchain& chain = gChains[id];
     if (chain.handle != XR_NULL_HANDLE) {
-        return true;
+        if (chain.width == width && chain.height == height) {
+            return true;
+        }
+        swapchains::Destroy(chain.handle);
+        chain = {};
     }
     if (chain.failed && !swapchains::RetryDue(chain.failedMs)) {
         return false;
@@ -588,6 +592,7 @@ bool EnsureChain(int id, unsigned width, unsigned height) {
         chain.failedMs = GetTickCount64();
         return false;
     }
+    chain.failed = false;
     chain.width = width;
     chain.height = height;
     testloop::NameSwapchain(chain.handle, ChainName(id));
@@ -649,6 +654,8 @@ bool EnsurePicture(ID3D11DeviceContext* context, ID3D11Device* device, int id, u
     ComPtr<ID3D11Texture2D> source;
     if (FAILED(device->CreateTexture2D(&td, &data, source.GetAddressOf()))) {
         log::Error("calibration: {} picture failed", ChainName(id));
+        swapchains::Destroy(chain.handle);
+        chain = {};
         chain.failed = true;
         chain.failedMs = GetTickCount64();
         return false;
@@ -656,6 +663,8 @@ bool EnsurePicture(ID3D11DeviceContext* context, ID3D11Device* device, int id, u
     for (std::size_t i = 0; i < chain.images.size(); ++i) {
         std::uint32_t index = 0;
         if (!Acquire(chain, index)) {
+            swapchains::Destroy(chain.handle);
+            chain = {};
             chain.failed = true;
             chain.failedMs = GetTickCount64();
             return false;

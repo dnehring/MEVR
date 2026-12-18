@@ -478,6 +478,7 @@ bool EnsureSwapchain(XrSession session) {
         g.swapchain.failedMs = GetTickCount64();
         return false;
     }
+    g.swapchain.failed = false;
     testloop::NameSwapchain(g.swapchain.handle, "mainmenu");  // snapshots: <stamp>-mainmenu.png, and in the eyes
     g.submitted = false;
     return true;

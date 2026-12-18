@@ -25,6 +25,7 @@
 namespace mevr::host {
 
 struct QuadSwapchain {
+    XrSession session = XR_NULL_HANDLE;
     XrSwapchain handle = XR_NULL_HANDLE;
     std::vector<ID3D11Texture2D*> images;  // owned by the runtime
     std::vector<Microsoft::WRL::ComPtr<ID3D11RenderTargetView>> rtvs;
@@ -32,13 +33,28 @@ struct QuadSwapchain {
     std::uint32_t height = 0;
     bool failed = false;          // refused (or its texture failed) at failedMs
     std::uint64_t failedMs = 0;
+    std::uint64_t lastDirtyHash = 0;
+    bool dirtyHashValid = false;
 
     // Refused just now: not tried again until plugin/Swapchains says (2 s, or once room was freed). Never for the session.
     bool Refused() const;
     void Refuse();
     void Forget();   // the session that owned it is gone: its swapchains went with it
     void Destroy();
+
+    // Dirty-hash tracking so static overlays skip redundant redraws while recreating/evicting auto-invalidates.
+    bool NeedsRedraw(std::uint64_t hash) const { return !dirtyHashValid || lastDirtyHash != hash; }
+    void MarkDrawn(std::uint64_t hash) {
+        lastDirtyHash = hash;
+        dirtyHashValid = true;
+    }
+    void Invalidate() { dirtyHashValid = false; }
+
+    // Lazily creates and caches the RTV for swapchain image `index` (avoids per-frame CreateRenderTargetView churn).
+    ID3D11RenderTargetView* RtvFor(ID3D11Device* device, std::uint32_t index, DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
 };
+
+using OverlaySurface = QuadSwapchain;
 
 namespace quad_swapchain {
 

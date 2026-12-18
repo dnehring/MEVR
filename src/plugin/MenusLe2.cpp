@@ -501,6 +501,9 @@ void OnRecentered() {
 #if defined(MEVR_WITH_MAIN_MENU)
     main_menu::Recentered();
     calibration::Recentered();
+    world_ui::Recentered();
+    omni_rail::Recentered();
+    gWorldShown.reset();
 #endif
 }
 

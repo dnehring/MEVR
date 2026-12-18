@@ -49,8 +49,10 @@ unsigned Layers(Frame const& frame, cwv::State const& convo, hud_panel::Masks& m
     // ME1's band rows across the whole frame: ME3 wraps a long line wider than ME1's stage x 80..1200 (lane FPC6: "She" and
     // "your" of a 126-character line stayed on the panel, the rest on the quad), so the sequels take the frame's full width.
     il::Rect subRect = cwv::DefaultSubtitleCrop(width, height);
-    subRect.x = 0.0f;
-    subRect.width = 1.0f;
+    if (!frame.stageCrop) {
+        subRect.x = 0.0f;
+        subRect.width = 1.0f;
+    }
     il::Pixels const subPx = il::ToPixels(CropOr(convo.subtitleCrop, subRect), width, height);
     bool subtitleShown = false;
     if (ready && convo.subtitle != 0 && !gSubtitleSwapchain.Refused() && subPx.width > 0 && subPx.height > 0) {
@@ -136,6 +138,12 @@ unsigned Layers(Frame const& frame, cwv::State const& convo, hud_panel::Masks& m
 void ForgetSession() {
     gSubtitleSwapchain.Forget();
     gShown = {};
+}
+
+void Recentered() {
+    gShown.wheel = false;
+    gShown.conversation = 0;
+    gShown.wheelPose = {{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
 }
 
 } // namespace mevr::host::conversation_ui

@@ -238,6 +238,7 @@ bool EnsurePicture(Picture& p, ID3D11Device* device, int width, int height, char
         swapchains::Destroy(owner->swapchain);
         owner->swapchain = XR_NULL_HANDLE;
         owner->images.clear();
+        owner->texture.Reset();
         owner->level = -1;
     };
     XrResult const r = p.swapchain == XR_NULL_HANDLE ? swapchains::Create(gSession, info, name, evict, p.swapchain, p.images) : XR_SUCCESS;

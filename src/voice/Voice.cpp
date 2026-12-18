@@ -54,10 +54,12 @@ Config gConfig;
 std::atomic<bool> gRunning{false};
 std::atomic<voice::Status> gStatus{voice::Status::Off};
 std::atomic<std::int32_t> gTranscriber{-1};
-std::int32_t gStream = -1;
+std::atomic<std::int32_t> gStream{-1};
 std::atomic<int> gWanted{-1};            // MevrVoiceListen's request for the worker: 1 on, 0 off, -1 none
 std::atomic<std::uint64_t> gWantedAtMs{0};
 std::mutex gMoonshine;  // every moonshine_* call on the transcriber (the capture thread adds audio under it too)
+std::mutex gFeederMutex;
+std::mutex gWakeMutex;
 
 // The listen: 0 idle, 1 listening, 2 tail (the gesture ended, audio still kept), 3 draining (stopped, the final transcript
 // due). The worker returns 3 -> 0 after publishing the final transcript and end marker.
@@ -95,7 +97,12 @@ std::deque<voice::Line> gLines;  // updates for the host, oldest first
 std::vector<std::string> gLastTexts;  // the last text per line index, to flag text changes
 
 std::thread gLoader, gCapture, gWorker, gFeeder;
-HANDLE gWake = nullptr;  // the worker's timer/event
+HANDLE gWake = nullptr;  // the worker's timer/event (created once, kept valid for DLL lifetime)
+
+void SignalWake() {
+    std::lock_guard<std::mutex> lock(gWakeMutex);
+    if (gWake != nullptr) SetEvent(gWake);
+}
 
 void Log(int level, std::string const& message) {
     if (gConfig.log != nullptr) gConfig.log(level, message.c_str());
@@ -232,15 +239,16 @@ void Publish(transcript_t const* transcript, bool finalCall) {
 // ---- The stream ------------------------------------------------------------------------------------------------------
 
 bool EnsureStream() {
-    std::int32_t const th = gTranscriber.load();
+    std::int32_t const th = gTranscriber.load(std::memory_order_acquire);
     if (th < 0) return false;
-    if (gStream < 0) {
-        gStream = moonshine_create_stream(th, 0);
-        if (gStream < 0) {
-            Log(1, std::format("voice: can't create a stream: {}", moonshine_error_to_string(gStream)));
-            gStream = -1;
+    if (gStream.load(std::memory_order_acquire) < 0) {
+        std::int32_t const s = moonshine_create_stream(th, 0);
+        if (s < 0) {
+            Log(1, std::format("voice: can't create a stream: {}", moonshine_error_to_string(s)));
+            gStream.store(-1, std::memory_order_release);
             return false;
         }
+        gStream.store(s, std::memory_order_release);
     }
     return true;
 }
@@ -248,7 +256,7 @@ bool EnsureStream() {
 // Phase 0 -> 1 (under gMoonshine).
 bool StartListen(bool fromFile, bool duck = true) {
     if (!EnsureStream()) return false;
-    std::int32_t const err = moonshine_start_stream(gTranscriber.load(), gStream);
+    std::int32_t const err = moonshine_start_stream(gTranscriber.load(std::memory_order_acquire), gStream.load(std::memory_order_acquire));
     if (err != MOONSHINE_ERROR_NONE) {
         Log(1, std::format("voice: can't start the stream: {}", moonshine_error_to_string(err)));
         return false;
@@ -263,17 +271,18 @@ bool StartListen(bool fromFile, bool duck = true) {
     gPhase.store(1);
     ++gListens;
     if (!fromFile && duck) DuckOn();
-    SetEvent(gWake);
+    SignalWake();
     return true;
 }
 
 // Phase 2 -> 3 (under gMoonshine): the stream stopped; the worker drains it.
 void StopStream() {
-    if (gStream >= 0) moonshine_stop_stream(gTranscriber.load(), gStream);
+    std::int32_t const stream = gStream.load(std::memory_order_acquire);
+    if (stream >= 0) moonshine_stop_stream(gTranscriber.load(std::memory_order_acquire), stream);
     gPhase.store(3);
     gOpen.store(false);
     DuckOff();
-    SetEvent(gWake);
+    SignalWake();
 }
 
 // ---- The worker: partial transcripts while listening, the final one after the stop ---------------------------------------
@@ -281,6 +290,7 @@ void StopStream() {
 int ApplyListen(int on, std::uint64_t askedMs);  // below, with MevrVoiceListen
 
 void WorkerMain() {
+    HRESULT const comInit = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     // Latest desired request wins. 0 idle -> 1 listen -> 2 tail -> 3 drain -> 0; re-squeeze in 2 resumes 1.
     // Phase 3 is runnable without a wake. Retain a pending start through 3 (coalesced auto-reset signals are harmless),
     // drain the old transcript first, then retry until StartListen succeeds. New off requests cancel a pending start.
@@ -323,8 +333,9 @@ void WorkerMain() {
         std::int32_t err = MOONSHINE_ERROR_NONE;
         {
             std::lock_guard<std::mutex> lock(gMoonshine);
-            if (gStream < 0) continue;
-            err = moonshine_transcribe_stream(gTranscriber.load(), gStream, finalCall ? MOONSHINE_FLAG_FORCE_UPDATE : 0, &transcript);
+            std::int32_t const stream = gStream.load(std::memory_order_acquire);
+            if (stream < 0) continue;
+            err = moonshine_transcribe_stream(gTranscriber.load(std::memory_order_acquire), stream, finalCall ? MOONSHINE_FLAG_FORCE_UPDATE : 0, &transcript);
             if (err == MOONSHINE_ERROR_NONE) Publish(transcript, finalCall);
             if (finalCall) {
                 // The end marker: the mod joins the listen's lines (the library's VAD splits "Garrus." from the order) and acts.
@@ -355,9 +366,14 @@ void WorkerMain() {
         }
         if (finalCall) {
             gPhase.store(0);
-            if (pending >= 0) SetEvent(gWake); // run the deferred request immediately after the drain
+            if (pending >= 0) SignalWake(); // run the deferred request immediately after the drain
         }
     }
+    {
+        std::lock_guard<std::mutex> lock(gMoonshine);
+        DuckOff();
+    }
+    if (SUCCEEDED(comInit)) CoUninitialize();
 }
 
 // ---- Capture ---------------------------------------------------------------------------------------------------------
@@ -522,9 +538,9 @@ void CaptureMain() {
             if ((phase == 1 || phase == 2) && !gFromFile.load()) {
                 // Added without gMoonshine: the library's calls are thread-safe, and the worker's transcribe (100 ms and more)
                 // must not stall the capture (the first build held the lock here: a file fed in real time arrived 1-2 s late).
-                std::int32_t const stream = gStream;
+                std::int32_t const stream = gStream.load(std::memory_order_acquire);
                 if (stream >= 0) {
-                    moonshine_transcribe_add_audio_to_stream(gTranscriber.load(), stream, mono.data(), mono.size(), static_cast<std::int32_t>(format->nSamplesPerSec), 0);
+                    moonshine_transcribe_add_audio_to_stream(gTranscriber.load(std::memory_order_acquire), stream, mono.data(), mono.size(), static_cast<std::int32_t>(format->nSamplesPerSec), 0);
                 }
                 if (gPhase.load() == 2 && GetTickCount64() >= gTailUntilMs.load()) {
                     std::lock_guard<std::mutex> lock(gMoonshine);
@@ -618,7 +634,14 @@ int MevrVoiceStartup(MevrVoiceConfig const* config) {
         gError.clear();
     }
     gLevel.store(0.0f);
-    gWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    {
+        std::lock_guard<std::mutex> lock(gWakeMutex);
+        if (gWake == nullptr) {
+            gWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        } else {
+            ResetEvent(gWake);
+        }
+    }
     gRunning.store(true);
     gStatus.store(voice::Status::Loading);
     gLoader = std::thread(LoaderMain);
@@ -633,29 +656,37 @@ void MevrVoiceSignalStop() {
     if (gLoader.joinable()) gLoader.detach();
     if (gCapture.joinable()) gCapture.detach();
     if (gWorker.joinable()) gWorker.detach();
-    if (gFeeder.joinable()) gFeeder.detach();
+    if (gFeederMutex.try_lock()) {
+        if (gFeeder.joinable()) gFeeder.detach();
+        gFeederMutex.unlock();
+    }
 }
 
 void MevrVoiceShutdown() {
     if (!gRunning.load()) return;
     gRunning.store(false);
-    if (gWake != nullptr) SetEvent(gWake);
+    SignalWake();
     if (gLoader.joinable()) gLoader.join();
     if (gCapture.joinable()) gCapture.join();
     if (gWorker.joinable()) gWorker.join();
-    if (gFeeder.joinable()) gFeeder.join();
+    {
+        std::lock_guard<std::mutex> lock(gFeederMutex);
+        if (gFeeder.joinable()) gFeeder.join();
+    }
     {
         std::lock_guard<std::mutex> lock(gMoonshine);
+        // DuckOff() already ran on WorkerMain exit (in MTA); guard here too with MTA init just in case.
+        HRESULT const comInit = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         DuckOff();
-        std::int32_t const th = gTranscriber.exchange(-1);
+        if (SUCCEEDED(comInit)) CoUninitialize();
+        std::int32_t const th = gTranscriber.exchange(-1, std::memory_order_acq_rel);
+        std::int32_t const stream = gStream.exchange(-1, std::memory_order_acq_rel);
         if (th >= 0) {
-            if (gStream >= 0) moonshine_free_stream(th, gStream);
+            if (stream >= 0) moonshine_free_stream(th, stream);
             moonshine_free_transcriber(th);
         }
-        gStream = -1;
     }
-    if (gWake != nullptr) CloseHandle(gWake);
-    gWake = nullptr;
+    // Keep gWake valid across restarts so concurrent MevrVoiceListen calls never pass a closed/recycled HANDLE.
     gPhase.store(0);
     gWanted.store(-1);
     gStatus.store(voice::Status::Off);
@@ -669,7 +700,7 @@ int MevrVoiceListen(int on) {
     if (gStatus.load() != voice::Status::Ready) return -1;
     gWantedAtMs.store(GetTickCount64());
     gWanted.store(on == 2 ? 2 : on != 0 ? 1 : 0);
-    if (gWake != nullptr) SetEvent(gWake);
+    SignalWake();
     return 0;
 }
 
@@ -766,18 +797,20 @@ int MevrVoiceFeedFile(wchar_t const* path) {
             if (!StartListen(true)) return -1;
         }
     }
+    std::lock_guard<std::mutex> feedLock(gFeederMutex);
     if (gFeeder.joinable()) gFeeder.join();
     Log(0, std::format("voice: feeding {} ({:.2f} s at {} Hz) {}", Narrow(path), audio->Seconds(), audio->sampleRate,
         intoOpen ? "into the open listen" : "as one listen"));
     // Fed in real time, 100 ms at a time, so the partials come as they would from a microphone; then the stop and the tail
     // (an open listen goes on, with the microphone again).
     gFeeder = std::thread([a = std::move(*audio), intoOpen]() {
-        std::size_t const chunk = static_cast<std::size_t>(a.sampleRate / 10);
+        HRESULT const comInit = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        std::size_t const chunk = std::max<std::size_t>(1, static_cast<std::size_t>(a.sampleRate / 10));
         for (std::size_t at = 0; at < a.mono.size() && gRunning.load(); at += chunk) {
             std::size_t const n = std::min(chunk, a.mono.size() - at);
-            std::int32_t const stream = gStream;  // no lock (see the capture thread)
+            std::int32_t const stream = gStream.load(std::memory_order_acquire);  // no lock (see the capture thread)
             if (stream >= 0 && gPhase.load() == 1) {
-                moonshine_transcribe_add_audio_to_stream(gTranscriber.load(), stream, a.mono.data() + at, n, a.sampleRate, 0);
+                moonshine_transcribe_add_audio_to_stream(gTranscriber.load(std::memory_order_acquire), stream, a.mono.data() + at, n, a.sampleRate, 0);
             }
             double energy = 0.0;
             for (std::size_t i = 0; i < n; ++i) energy += static_cast<double>(a.mono[at + i]) * a.mono[at + i];
@@ -786,12 +819,15 @@ int MevrVoiceFeedFile(wchar_t const* path) {
             if (intoOpen) gLevel.store(level);  // ... and so does the level the panel shows
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
-        std::lock_guard<std::mutex> lock(gMoonshine);
-        if (intoOpen) {
-            gFromFile.store(false);
-        } else if (gPhase.load() == 1) {
-            StopStream();
+        {
+            std::lock_guard<std::mutex> lock(gMoonshine);
+            if (intoOpen) {
+                gFromFile.store(false);
+            } else if (gPhase.load() == 1) {
+                StopStream();
+            }
         }
+        if (SUCCEEDED(comInit)) CoUninitialize();
     });
     return 0;
 }
@@ -857,9 +893,9 @@ int MevrVoiceDevices(char* names, std::uint32_t size, int* defaultIndex) {
 }
 
 int MevrVoiceSetKeyterms(char const* commaSeparated) {
-    std::int32_t const th = gTranscriber.load();
-    if (th < 0) return -1;
     std::lock_guard<std::mutex> lock(gMoonshine);
+    std::int32_t const th = gTranscriber.load(std::memory_order_acquire);
+    if (th < 0) return -1;
     gConfig.keyterms = commaSeparated != nullptr ? commaSeparated : "";
     return moonshine_transcriber_set_keyterms(th, gConfig.keyterms.c_str());
 }

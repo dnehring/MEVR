@@ -109,6 +109,9 @@ struct Event;
 namespace vr::scene_capture {
 struct BlankedTarget;
 }
+namespace vr::pad_policy {
+struct Policy;
+}
 
 // Fields are only ever appended: a mod reads the fields of every version up to the host's (and
 // its own), so a newer mod still runs on an older host, without what the older host lacks.
@@ -117,7 +120,7 @@ struct BlankedTarget;
 // `controllers`. The controller-aim branch had {view, setHandAim}; the review-fix branch (commit
 // f95d01d) had {u32 controllerStateSize, setProcessEventCallback}. Version 4 is their merge. So a
 // mod reads nothing past `controllers` from a v3 host: `view` and `setHandAim` only from v4 on.
-inline constexpr int kHostServicesVersion = 57;
+inline constexpr int kHostServicesVersion = 58;
 
 // HostServices::mainMenu's bits (v16).
 inline constexpr std::uint32_t kMainMenuOpen = 1u;   // our main menu is open
@@ -569,7 +572,19 @@ struct HostServices {
     // The mod calls it only if blankedCaptureSize matches its sizeof(BlankedTarget). Null or count 0 clears the list. Any thread.
     std::uint32_t blankedCaptureSize = 0;
     void (*setBlankedCaptures)(vr::scene_capture::BlankedTarget const* list, std::uint32_t count) = nullptr;
+
+    // v58: 64-bit seqlock pad policy (core/vr/PadPolicy.hpp), widening v7 setSupportGrip's exhausted 32-bit flags.
+    // The mod calls it when padPolicySize matches sizeof(Policy), falling back to v7 setSupportGrip on older hosts. Any thread.
+    std::uint32_t padPolicySize = 0;
+    void (*setPadPolicy)(vr::pad_policy::Policy const* policy) = nullptr;
 };
+
+using PadPolicyPublish = void (*)(vr::pad_policy::Policy const*);
+inline auto PadPolicyPublisher(HostServices const* host) -> PadPolicyPublish {
+    return host != nullptr && host->version >= 58 &&
+        host->servicesSize >= offsetof(HostServices, setPadPolicy) + sizeof(HostServices::setPadPolicy)
+        ? host->setPadPolicy : nullptr;
+}
 
 using BlankedCapturesPublish = void (*)(vr::scene_capture::BlankedTarget const*, std::uint32_t);
 // The host's v57 blanked-capture publisher, or null from an older host (CaptureHold then keeps its BlackLook fallback only).

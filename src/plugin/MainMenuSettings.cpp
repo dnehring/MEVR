@@ -1680,6 +1680,25 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         }
         renderer::SetMenuRows(rows);
         HalcyonChanged(false);  // saved 2 s after the last change, and when the menu closes
+    } else if (key == "hud_distance" || key == "hud_size" || key == "panel_below" || key == "panel_follow" || key == "reticle") {
+        renderer::HudSettings hud = renderer::Hud();
+        if (key == "hud_distance") {
+            hud.hudPanelDistanceM = v.Number(key);
+            Put("Hud", "hudPanelDistanceM", fixed(hud.hudPanelDistanceM, 2), final);
+        } else if (key == "hud_size") {
+            hud.hudPanelWidthM = 1.3f * v.Number(key) / 100.0f;
+            Put("Hud", "hudPanelWidthM", fixed(hud.hudPanelWidthM, 3), final);
+        } else if (key == "panel_below") {
+            hud.hudPanelDropM = v.Number(key);
+            Put("Hud", "hudPanelDropM", fixed(hud.hudPanelDropM, 2), final);
+        } else if (key == "panel_follow") {
+            hud.hudPanelFollowDeg = v.Number(key);
+            Put("Hud", "hudPanelFollowDeg", fixed(hud.hudPanelFollowDeg, 0), final);
+        } else {
+            hud.handReticle = v.Flag(key);
+            Put("Hud", "handReticle", hud.handReticle ? "1" : "0", true);
+        }
+        renderer::SetHud(hud);
     } else if (key == "res_scale") {
         ResolutionMoved(v.Number(key));
     } else if (key == "perf_mode") {
@@ -1697,7 +1716,7 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
                 sized ? "" : "; the render resolution waits until the headset's size is known");
         }
     } else {
-        log::Warn("main menu: no Mass Effect 2 setting behind '{}' yet (its row is greyed out)", key);
+        log::Warn("main menu: no {} setting behind '{}' yet (its row is greyed out)", renderer::Capabilities().name, key);
     }
 #else
     // ---- Halcyon's config ----

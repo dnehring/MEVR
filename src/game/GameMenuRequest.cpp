@@ -4,11 +4,11 @@
 #include "core/Log.hpp"
 #include "core/vr/GameMenuRequest.hpp"
 #include "engine/GameAdapter.hpp"
+#include "game/GuiBackend.hpp"
 #include "game/MenuPause.hpp"
 #include "game/Player.hpp"
 #if defined(MEVR_GAME_LE3)
 #include "game/Holsters.hpp"
-#include "game/Le3Gui.hpp"
 #endif
 #include "ue3/Handles.hpp"
 #include "ue3/Runtime.hpp"
@@ -70,10 +70,6 @@ ue3::FunctionRef gShowMapGui{"SFXGame.SFXGameModeBase.ShowMapGui"};
 // SFXGameModeBase.GuiKey -> GetScaleFormManager().HandleInputEvent; its BioGuiEvents enum is ME1's, B = 13): every game.
 ue3::FunctionRef gHandleInputEvent{"Engine.BioSFHandler.HandleInputEvent", ue3::kEveryGame};
 ue3::FunctionRef gGuiKey{"SFXGame.SFXGameModeBase.GuiKey", ue3::kEveryGame};
-ue3::FieldRef gScaleFormManager{"Engine.PlayerController", "m_oCachedScaleFormManager", ue3::kEveryGame};
-ue3::FieldRef gFocusPanel{"Engine.BioSFManager", "m_FocusPanel", ue3::kEveryGame};
-ue3::FieldRef gPanelTag{"Engine.BioSFPanel", "nmTag", ue3::kEveryGame};
-ue3::FieldRef gPanelHandler{"Engine.BioSFPanel", "m_DefaultHandler", ue3::kEveryGame};
 #if defined(MEVR_GAME_LE3)
 constexpr std::uint8_t kGuiEventB = 16;
 // ME3's screens act on B's release (BIOGUI_EVENT_BUTTON_B_RELEASE): B alone left the squad record up, B then its release
@@ -382,24 +378,11 @@ struct Focus {
 };
 
 Focus FocusedPanel() {
+    gui_backend::FocusSurface const surface = gui_backend::Focused();
     Focus focus;
-#if defined(MEVR_GAME_LE3)
-    focus.panel = le3_gui::FocusMovie();
-    focus.handler = focus.panel;
-    focus.tag = le3_gui::Tag(focus.panel);
-#else
-    ue3::Object* const pc = player::Controller();
-    ue3::Object* const manager = pc != nullptr ? gScaleFormManager.Read<ue3::Object*>(pc).value_or(nullptr) : nullptr;
-    focus.panel = manager != nullptr ? gFocusPanel.Read<ue3::Object*>(manager).value_or(nullptr) : nullptr;
-    if (focus.panel != nullptr && ue3::runtime::Get().IsAlive(focus.panel)) {
-        focus.handler = gPanelHandler.Read<ue3::Object*>(focus.panel).value_or(nullptr);
-        if (auto const tag = gPanelTag.Read<ue3::Name>(focus.panel)) {
-            focus.tag = ue3::runtime::Get().ToString(*tag);
-        }
-    } else {
-        focus.panel = nullptr;
-    }
-#endif
+    focus.panel = surface.surface;
+    focus.handler = surface.handler;
+    focus.tag = surface.tag;
     return focus;
 }
 
@@ -694,8 +677,8 @@ void StepPage(Link const& link) {
     }
 #endif
 #if defined(MEVR_GAME_LE3)
-    ue3::Object* const manager = le3_gui::Manager();
-    ue3::Object* const wheel = le3_gui::Browser(manager);
+    ue3::Object* const manager = gui_backend::Manager();
+    ue3::Object* const wheel = gui_backend::Browser(manager);
 #else
     ue3::Object* const pc = player::Controller();
     ue3::Object* const manager = pc != nullptr ? gGuiManager.Read<ue3::Object*>(pc).value_or(nullptr) : nullptr;
@@ -741,7 +724,7 @@ void StepPage(Link const& link) {
     }
 #if defined(MEVR_GAME_LE3)
     auto const type = gPageType.Read<std::uint8_t>(pages->At(index)).value_or(255);
-    if (!le3_gui::PageAllowed(wheel, type)) {
+    if (!gui_backend::PageAllowed(wheel, type)) {
         gLast = std::format("{}: page disabled by the game or its state unavailable", gm::Name(action));
         log::Info("omni-tool: {}", gLast);
         gPage = {};
@@ -1288,7 +1271,7 @@ bool GuiInputReady() {
     auto* fn = mode && gGuiKey.Get() ? ue3::runtime::Get().FindFunction(ue3::runtime::Get().ClassOf(mode), "GuiKey") : nullptr;
     if (!fn) return false;
 #if defined(MEVR_GAME_LE3)
-    if (!le3_gui::FocusMovie()) return false;
+    if (!gui_backend::FocusSurfaceObject()) return false;
 #endif
     ue3::Params p(ue3::runtime::Get(), fn);
     return p.Set("Event", std::uint8_t{6});

@@ -8,14 +8,20 @@
 #include "core/vr/Controllers.hpp"
 #include "core/vr/Thespian.hpp"
 #include "core/vr/Voice.hpp"
+#include "core/ik/Rigid.hpp"
 #include "engine/SettingsFile.hpp"
 #include "engine/GameAdapter.hpp"
+#include "engine/Skeleton.hpp"
 #include "engine/VoicePlace.hpp"
 #include "game/ConversationWorld.hpp"
+#if !defined(MEVR_GAME_LE1)
+#include "game/SequelConversationWorld.hpp"
+#endif
 #include "game/Player.hpp"
 #include "game/SquadContext.hpp"
+#include "game/ViewAnchor.hpp"
 #if defined(MEVR_GAME_LE3)
-#include "game/Le3Gui.hpp"
+#include "game/GuiBackend.hpp"
 #endif
 #include "ue3/Handles.hpp"
 #include "ue3/Memory.hpp"
@@ -182,7 +188,7 @@ ue3::Object* LiveWheelHandler() {
     static ue3::FunctionRef getHandler{"SFXGame.SFXGUIInteraction.GetConversationHandler", kDialogueReach};
     static ue3::ClassRef handlerClass{"SFXGame.BioSFHandler_Conversation", kDialogueReach};
     auto* const controller = player::Controller();
-    auto* const manager = le3_gui::Manager();
+    auto* const manager = gui_backend::Manager();
     auto* const function = getHandler.Get();
     if (!controller || !manager || !function || !LiveConversation()) return nullptr;
     ue3::Params params(ue3::runtime::Get(), function);
@@ -1031,6 +1037,41 @@ void EndTurn(Link const& link, char const* why) {
     gTurn.blocked = blocked;
 }
 
+bool gWatchLogged = false;
+
+#if !defined(MEVR_GAME_LE1)
+// Resolves the speaker's head bone (in OpenXR tracking meters) and name on ME2/ME3 without touching SequelConversationWorld.cpp.
+bool SequelPersonHead(ue3::Object* speaker, double outHead[3], std::string* outName) {
+    if (speaker == nullptr || !ue3::runtime::IsAlive(speaker)) return false;
+    auto const frame = view_anchor::Current();
+    if (!frame) return false;
+    ue3::Object* const mesh = player::Mesh(speaker);
+    if (mesh == nullptr) return false;
+    auto const skeleton = engine::skeleton::ReadRefSkeleton(mesh);
+    if (!skeleton) return false;
+    int headIdx = -1;
+    for (std::size_t i = 0; i < skeleton->names.size(); ++i) {
+        if (ini::Lower(skeleton->names[i]) == "head") {
+            headIdx = static_cast<int>(i);
+            break;
+        }
+    }
+    auto const bases = engine::skeleton::SpaceBases(mesh);
+    if (headIdx < 0 || static_cast<std::size_t>(headIdx) >= bases.size()) return false;
+    ik::Affine const toWorld = engine::skeleton::LocalToWorld(mesh);
+    ik::Transform const t = engine::skeleton::ToTransform(bases[static_cast<std::size_t>(headIdx)]);
+    ik::Vec3 const world = ik::TransformPoint(toWorld, t.translation);
+    XrVector3f const room = engine::ToTracking(*frame, engine::UnrealVector{world.x, world.y, world.z});
+    outHead[0] = static_cast<double>(room.x);
+    outHead[1] = static_cast<double>(room.y);
+    outHead[2] = static_cast<double>(room.z);
+    if (outName != nullptr) {
+        *outName = ue3::runtime::Get().NameText(speaker);
+    }
+    return true;
+}
+#endif
+
 void BeginTurn(Link const& link, Live const& live) {
     gTurn = {};
     gTurn.conversation = live.conversation;
@@ -1061,15 +1102,28 @@ void BeginTurn(Link const& link, Live const& live) {
     ++gSpoken;
     ++gPanelSerial;
 #if defined(MEVR_GAME_LE3)
-    // The live subtitle is borrowed engine storage. Native cinema owns camera and placement.
+    // The live subtitle is borrowed engine storage. Speaker head anchors in first-person sequel conversations.
     gTurn.heard = ue3::memory::Narrow(gSubtitle.Read<ue3::FString>(live.conversation).value_or(ue3::FString{}));
+    {
+        ue3::Object* const speaker = gSpeaker.Read<ue3::Object*>(live.conversation).value_or(nullptr);
+        ue3::Object* const playerActor = gConvPlayer.Read<ue3::Object*>(live.conversation).value_or(nullptr);
+        if (speaker != nullptr && speaker != playerActor && sequel_conversation_world::InWorld()) {
+            gTurn.anchored = SequelPersonHead(speaker, gTurn.speakerHead, &gTurn.speaker);
+        }
+    }
 #else
     // The other person: whoever spoke last (the wheel's line), for the panel's header and place.
     ue3::Object* const speaker = gSpeaker.Read<ue3::Object*>(live.conversation).value_or(nullptr);
     ue3::Object* const playerActor = gConvPlayer.Read<ue3::Object*>(live.conversation).value_or(nullptr);
+#if defined(MEVR_GAME_LE1)
     if (speaker != nullptr && speaker != playerActor && conversation_world::InWorld()) {
         gTurn.anchored = conversation_world::PersonHead(speaker, gTurn.speakerHead, &gTurn.speaker);
     }
+#else
+    if (speaker != nullptr && speaker != playerActor && sequel_conversation_world::InWorld()) {
+        gTurn.anchored = SequelPersonHead(speaker, gTurn.speakerHead, &gTurn.speaker);
+    }
+#endif
     if (ue3::Function* const f = gGetEntryText.Get()) {
         ue3::Params parms(ue3::runtime::Get(), f);
         parms.SetBool("bParse", true);
@@ -1230,6 +1284,9 @@ void TickTurn(double deltaSeconds, Link const& link) {
     if (want && !gTurn.active && !gTurn.blocked && gSteady.identity.Valid() && gSteady.ticks >= kSteadyTicks) {
         if (auto const live = ReadLive(); live && live->wheelUp) {
             BeginTurn(link, *live);
+        } else {
+            // Reset steadiness on failed live read so we wait kSteadyTicks again instead of calling ReadLive() every tick.
+            gSteady = {};
         }
     }
     if (gTurn.active && gTurn.wheelHidden) {
@@ -1328,15 +1385,20 @@ void Tick(double deltaSeconds, Link const& link) {
         TickPending();
     }
     TickTurn(deltaSeconds, link);
-    // A wheel coming up: counted, and listed while watching.
+    // A wheel coming up: counted immediately, but `gWatch` logs only after the wheel has held steady for kSteadyTicks
+    // (or entered an active turn), never on an unstable tick-1 transition.
     ue3::Object* const handler = LiveWheelHandler();
     bool const up = handler != nullptr && gDisplayingWheel.ReadBool(handler).value_or(false);
     if (up && !gWheelWasUp) {
         ++gWheels;
-        if (gWatch) {
-            if (auto const live = ReadLive()) {
-                log::Info("{}", Describe(*live));
-            }
+        gWatchLogged = false;
+    }
+    if (!up) {
+        gWatchLogged = false;
+    } else if (gWatch && !gWatchLogged && (gTurn.active || gSteady.ticks >= kSteadyTicks)) {
+        if (auto const live = ReadLive(); live && live->wheelUp) {
+            log::Info("{}", Describe(*live));
+            gWatchLogged = true;
         }
     }
     gWheelWasUp = up;
@@ -1486,6 +1548,8 @@ void Shutdown() {
     SendPanel(gLink, false);
     ClearMute();
     gPending = {};
+    gWatchLogged = false;
+    gSteady = {};
 }
 
 std::int32_t ChosenReply(ue3::Object* conversation) {

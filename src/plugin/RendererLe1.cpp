@@ -121,6 +121,18 @@ HudSettings Hud() noexcept {
     return s;
 }
 
+void SetHud(HudSettings const& s) noexcept {
+    auto& c = MELEVR::Config::Get();
+    c.hudPanel = s.hudPanel;
+    c.hudPanelDistanceM = s.hudPanelDistanceM;
+    c.hudPanelWidthM = s.hudPanelWidthM;
+    c.hudPanelDropM = s.hudPanelDropM;
+    c.hudPanelFollowDeg = s.hudPanelFollowDeg;
+    c.handReticle = s.handReticle;
+    c.handReticleDistanceM = s.handReticleDistanceM;
+    c.handReticleSizeDeg = s.handReticleSizeDeg;
+}
+
 PanelSettings Panels() noexcept {
     auto const& c = MELEVR::Config::Get();
     PanelSettings s;

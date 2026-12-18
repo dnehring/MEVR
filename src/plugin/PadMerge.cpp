@@ -21,12 +21,9 @@ namespace {
 
 namespace gp = game::gamepad;
 
-// The mod's two-handed grip input (HostServices::setSupportGrip), and the mapping's answer.
-std::atomic<float> gSupportDistance{-1.0f};
-std::atomic<float> gSupportAcquire{0.12f};
-std::atomic<float> gSupportRelease{0.22f};
-std::atomic<std::uint32_t> gSupportFlags{gp::kFlagLeftTrigger | gp::kFlagSupportAims};
-std::atomic<std::uint64_t> gSupportInputMs{0};
+// The mod's two-handed grip input and 64-bit policy (HostServices v7 setSupportGrip / v58 setPadPolicy),
+// stored behind a lock-free even/odd seqlock so XInput polls never read torn distance/flags/timestamp tuples.
+vr::pad_policy::PolicyLatch gPolicy{static_cast<std::uint64_t>(gp::kFlagLeftTrigger | gp::kFlagSupportAims)};
 std::atomic<bool> gSupportHeld{false};
 // The body holsters: the mapping's right-grip report (gamepad::RightGripReport).
 std::atomic<std::uint32_t> gRightGripReport{0};
@@ -88,31 +85,40 @@ void WalkTowardHand(XINPUT_GAMEPAD& pad, vr::controllers::State const& controlle
 
 } // namespace
 
+void SetPadPolicy(vr::pad_policy::Policy const& policy) {
+    gPolicy.Store(policy, GetTickCount64());
+}
+
 void SetSupportGrip(float distanceMeters, float acquireMeters, float releaseMeters, std::uint32_t flags) {
-    gSupportDistance.store(distanceMeters, std::memory_order_relaxed);
-    gSupportAcquire.store(acquireMeters, std::memory_order_relaxed);
-    gSupportRelease.store(releaseMeters, std::memory_order_relaxed);
-    gSupportFlags.store(flags, std::memory_order_relaxed);
-    gSupportInputMs.store(GetTickCount64(), std::memory_order_release);
+    vr::pad_policy::Policy p{};
+    p.supportDistance = distanceMeters;
+    p.supportAcquire = acquireMeters;
+    p.supportRelease = releaseMeters;
+    p.flags = static_cast<std::uint64_t>(flags);
+    SetPadPolicy(p);
 }
 
 void ForgetSupportGrip() {
-    gSupportInputMs.store(0, std::memory_order_release);
+    gPolicy.Forget();
 }
 
 gp::Options Options(std::uint64_t nowMs) {
-    std::uint64_t const at = gSupportInputMs.load(std::memory_order_acquire);
-    if (at == 0 || (nowMs >= at && nowMs - at > kInputMaxAgeMs)) {
+    vr::pad_policy::Snapshot const snap = gPolicy.Load();
+    if (snap.inputMs == 0 || (nowMs >= snap.inputMs && nowMs - snap.inputMs > kInputMaxAgeMs)) {
         return {};
     }
-    return gp::FromFlags(gSupportDistance.load(std::memory_order_relaxed), gSupportAcquire.load(std::memory_order_relaxed),
-        gSupportRelease.load(std::memory_order_relaxed), gSupportFlags.load(std::memory_order_relaxed));
+    return gp::FromFlags64(snap.policy.supportDistance, snap.policy.supportAcquire,
+        snap.policy.supportRelease, snap.policy.flags);
+}
+
+std::uint64_t FreshFlags64(std::uint64_t nowMs) {
+    vr::pad_policy::Snapshot const snap = gPolicy.Load();
+    bool const fresh = snap.inputMs != 0 && (nowMs < snap.inputMs || nowMs - snap.inputMs <= kInputMaxAgeMs);
+    return fresh ? snap.policy.flags : 0ull;
 }
 
 std::uint32_t FreshFlags(std::uint64_t nowMs) {
-    std::uint64_t const at = gSupportInputMs.load(std::memory_order_acquire);
-    bool const fresh = at != 0 && (nowMs < at || nowMs - at <= kInputMaxAgeMs);
-    return fresh ? gSupportFlags.load(std::memory_order_relaxed) : 0u;
+    return static_cast<std::uint32_t>(FreshFlags64(nowMs) & 0xFFFFFFFFull);
 }
 
 bool SupportGripHeld() {
@@ -234,8 +240,8 @@ XINPUT_GAMEPAD Merge(XINPUT_GAMEPAD const& real, vr::controllers::State const& c
     bool const held = gLatches.left == gp::LeftGrip::Support;
     if (gSupportHeld.exchange(held, std::memory_order_relaxed) != held) {
         log::Info("halcyon bridge: support grip {} (left hand {:.2f} m from the foregrip){}", held ? "taken" : "let go",
-            gSupportDistance.load(std::memory_order_relaxed),
-            held ? (Options(nowMs).supportAims ? ": LT to the game instead of LB" : ": no LT (sniper rifle)") : "");
+            options.support.distance,
+            held ? (options.supportAims ? ": LT to the game instead of LB" : ": no LT (sniper rifle)") : "");
     }
     if (controllers.left.stickClick && controllers.right.stickClick) {
         // The both-sticks chord (our menu held, a snapshot tapped), not L3 + R3. (L3 alone is held back briefly by the
@@ -257,11 +263,7 @@ XINPUT_GAMEPAD Merge(XINPUT_GAMEPAD const& real, vr::controllers::State const& c
 
 void Reset() {
     std::lock_guard lock(gMutex);
-    gSupportDistance.store(-1.0f);
-    gSupportAcquire.store(0.12f);
-    gSupportRelease.store(0.22f);
-    gSupportFlags.store(gp::kFlagLeftTrigger | gp::kFlagSupportAims);
-    gSupportInputMs.store(0);
+    gPolicy.Reset(static_cast<std::uint64_t>(gp::kFlagLeftTrigger | gp::kFlagSupportAims));
     gSupportHeld.store(false);
     gRightGripReport.store(0);
     gLoggedRightGripFree.store(false);
@@ -274,6 +276,8 @@ void Reset() {
     gHandWalkLogged = false;
     gConversationTriggersLogged = false;
     gPowerClickKeptLogged = false;
+    gCrouchClickKeptLogged = false;
+    gStickActiveMs.store(0, std::memory_order_relaxed);
     gHandWalkLogMs = 0;
     gHandYaw.reset();
 }

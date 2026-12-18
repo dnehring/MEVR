@@ -56,9 +56,18 @@ struct Link {
     std::uint32_t viewSessions = 0;
 };
 
-// Finds the game's functions and fields and registers the handlers (before the hooks go in). False on LE1 or with the
-// reflection layer off.
+// Shared presentation helpers used by every game's traversal backend so vignette ownership (never
+// clobbering Comfort's vignette) and cue publication/teardown follow one rule across the trilogy.
+namespace shared {
+void PublishVignette(Link const& link, bool active, float amount);
+void PublishCue(Link const& link, vr::traversal::Cue const& cue, bool alwaysSend = false);
+void ResetPresentation(Link const& link);
+} // namespace shared
+
+// Finds the game's functions and fields and registers the handlers (before the hooks go in). Retries on later
+// ticks/world loads if late-streamed packages were not loaded at startup.
 bool TryStartup();
+bool Ready();
 void Tick(float deltaSeconds, Link const& link);
 // A native vault or climb runs (the custom action), or its view is being handed back.
 bool Moving();

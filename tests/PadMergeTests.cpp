@@ -626,6 +626,65 @@ void TestNativeMapLease() {
     pad = raw(); lease.Apply(false, false, 2, false, 1315, pad); pass(); // no non-map takeover
 }
 
+void TestPadPolicy64() {
+    // 64-bit PadPolicy widening, vehicleOpticsR3 R3 suppression, and Reset() clearing stick activity.
+    pm::Reset();
+    gp::Options opt{};
+    opt.leftTrigger = true;
+    opt.vehicleOpticsR3 = true;
+    opt.vehicleHotas = true;
+    std::uint64_t const f64 = gp::ToFlags64(opt);
+    CHECK((f64 & gp::kFlagVehicleOpticsR3) != 0);
+    CHECK((f64 & gp::kFlagVehicleHotas) != 0);
+    gp::Options const round = gp::FromFlags64(0.15f, 0.12f, 0.22f, f64);
+    CHECK(round.leftTrigger && round.vehicleOpticsR3 && round.vehicleHotas);
+
+    mevr::vr::pad_policy::Policy pol{};
+    pol.supportDistance = 0.08f;
+    pol.supportAcquire = 0.12f;
+    pol.supportRelease = 0.22f;
+    pol.flags = f64;
+    pm::SetPadPolicy(pol);
+    std::uint64_t const now = GetTickCount64();
+    CHECK(pm::FreshFlags64(now) == f64);
+    CHECK((pm::FreshFlags(now) & gp::kFlagLeftTrigger) != 0);
+
+    State s = Controllers(1000);
+    s.left.stickX = 0.9f;
+    s.right.stickClick = true;
+    pm::Renderer const renderer{};
+    XINPUT_GAMEPAD const merged = pm::Merge({}, s, renderer, now);
+    CHECK((merged.wButtons & XINPUT_GAMEPAD_RIGHT_THUMB) == 0);  // vehicleOpticsR3 keeps R3 from the game
+    CHECK(pm::StickActiveMs() != 0);
+
+    // Regression (C2): with gripHolds + rbSource=RightStickClick + vehicleOpticsR3 (even if modPowerHold=false),
+    // clicking R3 must suppress BOTH RIGHT_THUMB (R3) and RIGHT_SHOULDER (RB) across a sustained hold.
+    pm::Reset();
+    gp::Options vehOpt{};
+    vehOpt.rightGripHolds = true;
+    vehOpt.rbSource = gp::RbSource::RightStickClick;
+    vehOpt.modPowerHold = false;
+    vehOpt.vehicleOpticsR3 = true;
+    mevr::vr::pad_policy::Policy vehPol{};
+    vehPol.flags = gp::ToFlags64(vehOpt);
+    pm::SetPadPolicy(vehPol);
+    std::uint64_t const vehNow = GetTickCount64();
+    State s1 = Controllers(2000);
+    s1.right.stickClick = true;
+    XINPUT_GAMEPAD const m1 = pm::Merge({}, s1, renderer, vehNow);
+    CHECK((m1.wButtons & XINPUT_GAMEPAD_RIGHT_THUMB) == 0);
+    CHECK((m1.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) == 0);
+    State s2 = Controllers(2500);
+    s2.right.stickClick = true;
+    XINPUT_GAMEPAD const m2 = pm::Merge({}, s2, renderer, vehNow);
+    CHECK((m2.wButtons & XINPUT_GAMEPAD_RIGHT_THUMB) == 0);
+    CHECK((m2.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) == 0);
+
+    pm::Reset();
+    CHECK(pm::StickActiveMs() == 0);
+    CHECK(pm::FreshFlags64(GetTickCount64()) == 0ull);
+}
+
 int main() {
     TestNativeMapLease();
     TestNativeMapTransitions();
@@ -640,6 +699,7 @@ int main() {
     TestPowerClickKept();
     TestConversationTriggers();
     TestOrbitalTriggers();
+    TestPadPolicy64();
     if (gFailures == 0) {
         std::printf("pad merge tests passed\n");
     }

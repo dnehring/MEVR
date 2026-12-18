@@ -342,6 +342,7 @@ bool EnsureSwapchain(XrSession session) {
         g.swapchain.failedMs = GetTickCount64();
         return false;
     }
+    g.swapchain.failed = false;
     testloop::NameSwapchain(g.swapchain.handle, "omnirail");  // snapshots: <stamp>-omnirail.png, and in the eyes
     g.needRender = true;  // a new swapchain holds no picture yet (the rail redraws only on change)
     return true;
@@ -415,10 +416,10 @@ std::vector<std::uint32_t> TargetPixels(int look) {
 // small immutable texture; a change of look copies it into the swapchain once.
 bool EnsureTarget(XrSession session, ID3D11Device* device, ID3D11DeviceContext* context, int look) {
     Swapchain& chain = g.target;
-    if (chain.failed && !swapchains::RetryDue(chain.failedMs)) {
-        return false;  // refused just now (plugin/Swapchains: tried again in 2 s, or once room was freed)
-    }
     if (chain.handle == XR_NULL_HANDLE) {
+        if (chain.failed && !swapchains::RetryDue(chain.failedMs)) {
+            return false;  // refused just now (plugin/Swapchains: tried again in 2 s, or once room was freed)
+        }
         XrSwapchainCreateInfo info{XR_TYPE_SWAPCHAIN_CREATE_INFO};
         info.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT;
         info.format = kSwapchainFormat;
@@ -432,6 +433,7 @@ bool EnsureTarget(XrSession session, ID3D11Device* device, ID3D11DeviceContext* 
         auto evict = [] {
             swapchains::Destroy(g.target.handle);
             g.target = {};
+            g.targetQuad.subImage.swapchain = XR_NULL_HANDLE;
             g.targetDrawn = -1;
         };
         if (XR_FAILED(swapchains::Create(session, info, "omni-tool tap target", evict, chain.handle, chain.images))) {
@@ -440,6 +442,7 @@ bool EnsureTarget(XrSession session, ID3D11Device* device, ID3D11DeviceContext* 
             chain.failedMs = GetTickCount64();
             return false;
         }
+        chain.failed = false;
         testloop::NameSwapchain(chain.handle, "omnitarget");
         g.targetDrawn = -1;
     }
@@ -998,6 +1001,12 @@ void Toggle(char const* why) {
 
 bool OwnsTriggers() {
     return gOwnsTriggers.load(std::memory_order_relaxed);
+}
+
+void Recentered() {
+    g.lastPanel.reset();
+    g.slide = {};
+    g.besideScreen = false;
 }
 
 bool Shown() {

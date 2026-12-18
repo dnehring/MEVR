@@ -21,6 +21,7 @@ class TemporalGuides {
     GuideSample Draw(ID3D11Device *device, MevrSeams::DepthLayerFrame const &frame, int pass,
                      capture::EyeDepth const &eye, std::uint64_t submit, std::uint64_t epoch, float unitsPerMetre,
                      std::uint64_t stride = 1);
+    void Shutdown() { *this = {}; }
 
   private:
     template <class T> using Ptr = Microsoft::WRL::ComPtr<T>;
