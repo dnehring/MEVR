@@ -24,9 +24,16 @@
 //   mevr dance status
 namespace mevr::game::dance_stage {
 
+#if defined(MEVR_DEV_TOOLS)
 std::string Command(std::string const& args);
 void Tick(double deltaSeconds);
 std::string StatusJson();
 void Shutdown();
+#else
+inline std::string Command(std::string const&) { return {}; }
+inline void Tick(double) {}
+inline std::string StatusJson() { return "{}"; }
+inline void Shutdown() {}
+#endif
 
 } // namespace mevr::game::dance_stage

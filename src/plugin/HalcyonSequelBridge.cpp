@@ -37,7 +37,9 @@
 #include "engine/GameAdapter.hpp"
 #include "game/GamepadMapping.hpp"
 #include "plugin/Colour.hpp"
+#if defined(MEVR_WITH_HALCYON_LE2)
 #include "plugin/IndexEdit.hpp"
+#endif
 #include "plugin/CrashBreadcrumbs.hpp"
 #include "plugin/EyeCopy.hpp"
 #include "plugin/FloorLock.hpp"
@@ -456,7 +458,9 @@ void WrapSessionFunctions(void** acquireSwapchainImage, void** waitSwapchainImag
 // The frame-breakdown probe's steps (plugin/PerfProbe): MevrSeams' optional perf group. The pacing module's Present marks go
 // first, as in LE1's MevrBridge::PerfPresentBegin/End (plugin/PerfProbeLe1.cpp).
 void PerfPresentBegin(ID3D11DeviceContext* context) noexcept {
+#if defined(MEVR_WITH_HALCYON_LE2)
     mevr::host::index_edit::Apply(context);  // the mod's queued index buffer edits (v53), before the frame is drawn on
+#endif
     mevr::host::quest_pacing::PresentBegin();
     mevr::host::perf::SeamPresentBegin(context);
 }

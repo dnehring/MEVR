@@ -50,9 +50,14 @@ inline bool Allowed(std::filesystem::path const& settingsFile) {
         int const fileValue = ReadDebugInt(settingsFile, L"requests");
         int const allowed = Resolve(fileValue, kDevelopmentBuild) ? 1 : 0;
         if (state.exchange(allowed, std::memory_order_relaxed) != allowed) {
-            log::Info("dev channels: the developer request files (console, snapshot, record, replay, perf, eyediff) are {} "
+#if defined(MEVR_DEV_TOOLS)
+            constexpr char const* kFiles = "console, snapshot, record, replay, perf, eyediff";
+#else
+            constexpr char const* kFiles = "snapshot, record, replay, perf, eyediff (console.request compiled out)";
+#endif
+            log::Info("dev channels: the developer request files ({}) are {} "
                       "({}; [Debug] requests = {} turns them {})",
-                allowed ? "read" : "ignored",
+                kFiles, allowed ? "read" : "ignored",
                 fileValue < 0 ? (kDevelopmentBuild ? "a development build" : "the players' build") : "[Debug] requests",
                 allowed ? 0 : 1, allowed ? "off" : "on");
         }

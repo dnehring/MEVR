@@ -14,6 +14,7 @@
 // Read-only, game thread; LE1 only (does nothing elsewhere).
 namespace mevr::game::camera_probe {
 
+#if defined(MEVR_DEV_TOOLS)
 // Each mod tick, on foot: logs when the mode, its hook name, HookOffset or Offset changed (at
 // most four lines a second).
 void Tick();
@@ -26,5 +27,10 @@ void Shutdown();
 // animation does, whatever the pawn does). Standing still with a still head, every change of the camera against the pawn
 // is sway the game puts into the view. Returns the file's path, or why not.
 std::string Command(std::string const& args);
+#else
+inline void Tick() {}
+inline void Shutdown() {}
+inline std::string Command(std::string const&) { return {}; }
+#endif
 
 } // namespace mevr::game::camera_probe

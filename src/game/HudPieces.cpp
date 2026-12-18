@@ -148,6 +148,7 @@ void FillBody(hp::Pieces& pieces, bool onFoot) {
                         pieces.rightArmValid = true;
                     }
                 }
+#if defined(MEVR_DEV_TOOLS)
                 // The engine's own answer once a second (two ProcessEvents): it agreed to 0.01 mm on the fake headset (2026-11-05).
                 static std::uint64_t nativeMs = 0;
                 if (std::uint64_t const now = GetTickCount64(); gIndex2Key != 0 && now - nativeMs >= 1000) {
@@ -155,6 +156,7 @@ void FillBody(hp::Pieces& pieces, bool onFoot) {
                     auto const native = sk::NativeBoneLocation(mesh, gIndex2Key, sk::Space::World);
                     gIndex2Native = native ? std::optional<XrVector3f>(engine::ToTracking(*frame, *native)) : std::nullopt;
                 }
+#endif
             } else {
                 why = "the bones aren't posed";
             }

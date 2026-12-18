@@ -297,6 +297,7 @@ struct WorldDisc {
 
 enum class Bridge { None, Opening, Closing };
 
+#if defined(MEVR_DEV_TOOLS)
 // What the map's opening waits for (read only): from the console's 0 to the map's mode, when the map's level is loaded and
 // visible and which of the Normandy's matinees (SeqAct_Interp: Position moves) and delays (SeqAct_Delay: RemainingTime moves)
 // ran meanwhile (the owner's question, 2026-11-17; lane GX3's probe, every sequel's now).
@@ -308,6 +309,7 @@ struct OpeningProbe {
     struct Op { Token token; bool delay = false; float start = 0.0f, last = 0.0f, duration = 0.0f; };
     std::vector<Op> ops;
 };
+#endif
 
 // The GalaxyMap sequence's opening wait (ME1's game/GalaxyMap ShortenOpening): the sequence's own longest delay.
 struct OpeningWait {
@@ -374,7 +376,9 @@ std::uint32_t lastRecenters = 0;
 LevelRequest footMapLevel;    // the map's level as it was last on foot (its opening's request is a change from this)
 void (*hapticPulse)(int hand, float seconds, float amplitude) = nullptr;
 gh::Scene lastScene;  // the scene published last while the map was held (the ray's console line reads its panel)
+#if defined(MEVR_DEV_TOOLS)
 OpeningProbe probe;
+#endif
 OpeningWait wait;
 Carry carry;
 
@@ -532,7 +536,9 @@ void ObserveRoom(ue3::Object* pc) {
     lastProbeMs = 0;
     onFootSinceMs = 0;
     footMapLevel = {};
+#if defined(MEVR_DEV_TOOLS)
     probe = {};
+#endif
 }
 
 // The projector in the world (a search of every object: every 2 s on foot).
@@ -649,7 +655,8 @@ void TakeCarry(ue3::Object* pc, std::uint64_t now) {
     log::Info("{}: the map opened by the load is in the same CIC: re-armed from the disc measured on foot before the load", adapter.name);
 }
 
-// ---- What the map's opening waits for (read only) ----
+// ---- What the map's opening waits for (read only, dev builds only: avoids 185k GObjects scan in shipping builds) ----
+#if defined(MEVR_DEV_TOOLS)
 void ProbeBegin(std::uint64_t now, int mode) {
     probe = {};
     probe.on = true;
@@ -706,6 +713,10 @@ void ProbeEnd(ue3::Object* pc, std::uint64_t now, int modeNow) {
         probe.visibleS < 0.0 ? std::string("never") : std::format("{:.2f} s", probe.visibleS), probe.ops.size(),
         ran.empty() ? std::string("no matinee or delay moved") : ran);
 }
+#else
+void ProbeBegin(std::uint64_t, int) {}
+void ProbeTick(ue3::Object*, std::uint64_t) {}
+#endif
 
 // The table's place in the room (the disc measured on foot) and the window's layout, for the held map and its reservations.
 void FillTable(gh::Scene& scene, vr::galaxy_map::Settings const& settings) {
@@ -1033,8 +1044,10 @@ void Tick(Publish publish, std::optional<vr::floor::State> const& floor) {
     if (modeNumber != lastMode) {
         // The console's use straight into the map (the opening's cinematic begins the probe below, with its bridge).
         if (lastMode == 0 && map && reservedOnFoot) ProbeBegin(now, modeNumber);
+#if defined(MEVR_DEV_TOOLS)
         else if (probe.on) probe.modes += std::format(" -> {}", modeNumber);
         if (probe.on && (map || modeNumber == 0)) ProbeEnd(pc, now, modeNumber);
+#endif
         if (inside || reservedOnFoot || (RetentionNeeded() && adapter.retentionArmed())) {
             log::Info("{}: game mode {} -> {} ({}; the map's level {})", adapter.name, lastMode, modeNumber,
                 holding ? "the map held" : suspended ? "the table reserved" : bridge != Bridge::None ? "a bridge held" : "on foot, armed",
@@ -1042,7 +1055,9 @@ void Tick(Publish publish, std::optional<vr::floor::State> const& floor) {
         }
         lastMode = modeNumber;
     }
+#if defined(MEVR_DEV_TOOLS)
     if (probe.on && now - probe.fromMs > 10000) ProbeEnd(pc, now, modeNumber);
+#endif
     // Near the projector the room's art is kept through the map's opening where the game would unload it (the adapter's).
     if (RetentionNeeded() && enabled && onFoot && epoch && NearProjector(pc)) {
         if (!adapter.retentionArmed()) {

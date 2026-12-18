@@ -1140,7 +1140,7 @@ void StepResponse(double speed, double yawDeg, ue3::Object* behavior) {
     r.lastStick = stick;
 }
 
-#if !defined(MEVR_GAME_LE1)
+#if !defined(MEVR_GAME_LE1) && defined(MEVR_DEV_TOOLS)
 // The response's first ticks on the sequels, one line per push and per let-go (research/38 "ME3's exploring start and stop"):
 // what the pawn's walk had each tick (its speed and acceleration with their directions against the pawn's facing, the facing it
 // turns to, the fraction of the run, ME3's m_fDesiredMaxSpeed, the mesh's root motion mode and ME3's animation nodes' root motion
@@ -1250,7 +1250,9 @@ void UpdateWalk(ue3::Object* pawn, Link const& link) {
         gBehavior.Read<ue3::Object*>(pawn).value_or(nullptr));
 #else
     StepResponse(gSpeed, rotation ? static_cast<double>(rotation->yaw) * 360.0 / 65536.0 : 0.0, WalkOwner(pawn));
+#if defined(MEVR_DEV_TOOLS)
     StepStartTrace(pawn, rotation ? static_cast<double>(rotation->yaw) * 360.0 / 65536.0 : 0.0);
+#endif
 #endif
     if (mode == gWalkMode) {
         gWalkTop = std::max(gWalkTop, gSpeed);

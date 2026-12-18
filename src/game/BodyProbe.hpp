@@ -9,6 +9,10 @@
 // player's calibration. Reads only (no new engine handles: the skeleton, the view frame, the hand targets). Game thread.
 namespace mevr::game::body_probe {
 
+#if defined(MEVR_DEV_TOOLS)
 std::string Command(std::string const& args);
+#else
+inline std::string Command(std::string const&) { return {}; }
+#endif
 
 } // namespace mevr::game::body_probe

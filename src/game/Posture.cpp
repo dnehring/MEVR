@@ -258,6 +258,7 @@ ue3::Object* gRefusedController = nullptr;  // the player's controller while its
 // TryAcquireCover refused), so whatever pulls is named here when it happens: the controller's state changing (PlayerWalking,
 // PlayerInCover, PlayerExitingCover, PlayerInAimBack...), the pawn's cover fields set (CoverType, CurrentLink), or the pawn
 // carried more than kWatchMoveM within kWatchWindowS with the move stick at rest and no traversal of ours.
+#if defined(MEVR_DEV_TOOLS)
 ue3::FunctionRef gStateNameRef{"Core.Object.GetStateName", ue3::kEveryGame};
 constexpr double kWatchMoveM = 0.25;
 constexpr double kWatchWindowS = 0.25;
@@ -273,6 +274,7 @@ struct CoverWatch {
     unsigned states = 0, coverSets = 0, carried = 0;  // this heartbeat period
 };
 CoverWatch gWatch;
+#endif
 bool gRefusalHandlerAdded = false;
 unsigned gAcquireLooked = 0;       // FindPlayerCover answers inside TryAcquireCover that had found nothing anyway (heartbeat)
 std::uint64_t gLastRefusalMs = 0;
@@ -532,7 +534,7 @@ void OnShowCoverWidget(ue3::Object* context, ue3::Function* /*function*/, void* 
 }
 #endif
 
-#if defined(MEVR_GAME_LE2)
+#if defined(MEVR_GAME_LE2) && defined(MEVR_DEV_TOOLS)
 // The cover watch, each tick on ME2 (gWatch above): a line when the controller's state changes, when the pawn's cover fields are
 // set, and when the pawn is carried with the move stick at rest and no traversal of ours.
 void WatchCover(Game const& game, double deltaSeconds) {
@@ -615,9 +617,11 @@ void TickCover(Game const& game, bool refuse, double deltaSeconds) {
 #endif
     gRefusingCover = refuse;  // kept out of cover either way: refused, or left at once without the hook
 #if defined(MEVR_GAME_LE2)
+#if defined(MEVR_DEV_TOOLS)
     if (refuse) {
         WatchCover(game, deltaSeconds);  // whatever moves Shepard near cover, named (research/23 section 7.6)
     }
+#endif
     // ME2: TryAcquireCover's FindPlayerCover answered false (a script call: the CallFunction hook, which Mod.cpp puts in while
     // RefusingCover()).
     bool const hooked = gRefusalHandlerAdded && engine::call_function::Installed();
@@ -1284,11 +1288,13 @@ void LogStats() {
                   "times", gPromptsShown, gPromptsHidden, gAcquireLooked);
     }
     gPromptsShown = gPromptsHidden = gAcquireLooked = 0;
+#if defined(MEVR_DEV_TOOLS)
     if (gWatch.states + gWatch.coverSets + gWatch.carried > 0) {
         log::Info("    posture: cover watch this period: {} changes of the controller's state, {} times the pawn's cover fields set, {} "
                   "carries with the move stick at rest (now: {})", gWatch.states, gWatch.coverSets, gWatch.carried, gWatch.state);
     }
     gWatch.states = gWatch.coverSets = gWatch.carried = 0;
+#endif
 #endif
 #if defined(MEVR_GAME_LE3)
     if (gPromptsShown > 0 || gLe3Looked > 0) {

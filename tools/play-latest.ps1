@@ -101,7 +101,7 @@ Step ($init -replace '^READY worktree-init: ', '')
 # ---- Build -------------------------------------------------------------------------------------------------------------
 if ($Dlss -or -not (Test-Path (Join-Path $build 'CMakeCache.txt'))) {
     Step "configuring $buildName (monolithic, the three games)"
-    Native { cmake -S $Worktree -B $build -G 'Visual Studio 17 2022' -A x64 -DMEVR_HOT_RELOAD=OFF -DMEVR_BUILD_LE2=ON -DMEVR_BUILD_LE3=ON @ngxOptions } 'configure'
+    Native { cmake -S $Worktree -B $build -G 'Visual Studio 17 2022' -A x64 -DMEVR_HOT_RELOAD=OFF -DMEVR_DEV_TOOLS=ON -DMEVR_BUILD_LE2=ON -DMEVR_BUILD_LE3=ON @ngxOptions } 'configure'
 }
 $targets = @($Games | ForEach-Object { "MEVR-$_" }) + 'MEVR-Setup'
 if ($Dlss) { $targets += 'MEVR-DLSS' }  # the DLSS plugin every host loads from ASI\ngx (since 0.5.5)

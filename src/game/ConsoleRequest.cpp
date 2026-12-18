@@ -124,11 +124,8 @@ namespace {
 std::atomic<int> gFrameCapHz{0};  // `mevr fpscap` (research/111), applied by FrameCap at each Tick
 
 constexpr float kPollSeconds = 0.5f;
-constexpr char const* kConsoleCommand = "Engine.PlayerController.ConsoleCommand";
 
 float gSincePoll = 0.0f;
-ue3::Function* gConsoleCommand = nullptr;
-bool gLookedUp = false;
 
 std::filesystem::path Directory() {
     wchar_t buffer[MAX_PATH]{};
@@ -138,46 +135,12 @@ std::filesystem::path Directory() {
     return std::filesystem::path(buffer) / L"MEVR";
 }
 
-// Our reflection layer on every game (research/34; LE2's since M1, docs/le2-continuation-plan.md): the function, found
-// once in the running game. With the layer off nothing is run (no LExSDKv2 fallback).
-ue3::FunctionRef gConsoleCommandRef{kConsoleCommand, ue3::kEveryGame};
-bool gToldNoMemory = false;
-bool gToldParameters = false;
-
 ue3::Object* PlayerController() {
     return ue3::runtime::LocalPlayerController();
 }
 
-ue3::Function* FindConsoleCommand() {
-    return gConsoleCommandRef.Get();
-}
-
-// One command; bWriteToLog false, so what it prints comes back as the return value instead of going to the log.
-// Both strings are in the engine's memory: ours goes in, the engine's comes back, and the block (ours) frees both.
-// Nullopt: it can't be run (no allocator, or the parameters aren't as expected; logged once).
-std::optional<std::string> Run(ue3::Object* pc, ue3::Function* function, std::string const& command) {
-    if (!ue3::memory::Ready()) {
-        if (!gToldNoMemory) {
-            gToldNoMemory = true;
-            log::Warn("console: the engine's allocator wasn't found (see the 'reflect:' lines): commands aren't run");
-        }
-        return std::nullopt;
-    }
-    ue3::Params parms(ue3::runtime::Get(), function);
-    ue3::memory::OwnedString text(ue3::memory::Widen(command));
-    if (!text.Valid() || !parms.Set("Command", text.Get()) || !parms.SetBool("bWriteToLog", false) ||
-        !parms.Return<ue3::FString>()) {
-        if (!gToldParameters) {
-            gToldParameters = true;
-            log::Warn("console: ConsoleCommand's parameters aren't (Command, bWriteToLog, a string ReturnValue): commands aren't run");
-        }
-        return std::nullopt;
-    }
-    ue3::runtime::Call(pc, function, parms);  // the native directly, never a generated wrapper
-    ue3::FString returned = parms.Return<ue3::FString>().value_or(ue3::FString{});
-    std::string output = ue3::memory::Narrow(returned);
-    ue3::memory::FreeString(returned);
-    return output;
+std::optional<std::string> Run(ue3::Object* pc, std::string const& command) {
+    return engine_console::RunOn(pc, command);
 }
 
 // `mevr calltrace <seconds> <word> [-word...]` | `mevr calltrace off`: every script call and ProcessEvent whose
@@ -3408,34 +3371,7 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
 
 #endif
 
-// Once, with a player there (so, on LE1, our reflection layer is up).
-bool LookUp() {
-    if (!gLookedUp) {
-        gLookedUp = true;
-        gConsoleCommand = FindConsoleCommand();
-        if (gConsoleCommand == nullptr) {
-            log::Warn("console: Engine.PlayerController.ConsoleCommand not found: console commands are ignored");
-        }
-    }
-    return gConsoleCommand != nullptr;
-}
-
 } // namespace
-
-bool RunCommand(std::string const& command, std::string* output) {
-    ue3::Object* const pc = PlayerController();
-    if (pc == nullptr || !LookUp()) {
-        return false;
-    }
-    std::optional<std::string> const printed = Run(pc, gConsoleCommand, command);
-    if (!printed) {
-        return false;
-    }
-    if (output != nullptr) {
-        *output = *printed;
-    }
-    return true;
-}
 
 // `mevr fpscap <hz> | off` (research/111): the game thread waits each tick until 1/hz since the last, so the game renders
 // slower than the headset refreshes and the runtime reprojects (the fake headset at 45 against 90). A test fixture only:
@@ -3474,7 +3410,6 @@ void Tick(float deltaSeconds) {
     if (pc == nullptr) {
         return;  // kept until there is a player
     }
-    LookUp();
     std::stringstream text;
     {
         std::ifstream in(directory / L"console.request", std::ios::binary);
@@ -3507,9 +3442,7 @@ void Tick(float deltaSeconds) {
         } else
 #endif
         {
-            output = gConsoleCommand != nullptr
-                ? Run(pc, gConsoleCommand, line).value_or("(ConsoleCommand can't be run: see the log)")
-                : std::string("(ConsoleCommand not found)");
+            output = Run(pc, line).value_or("(ConsoleCommand can't be run: see the log)");
         }
         log::Info("console: {} -> {}", line, output.empty() ? std::string("(no output)") : output);
         result += "> " + line + "\n" + output + (output.empty() || output.back() == '\n' ? "" : "\n");

@@ -90,6 +90,9 @@ endif ()
 # Development: a small stable host ASI plus <GAME>MEVR_mod.dll, which the host reloads whenever
 # it changes, so the game can keep running between builds. Release: one self-contained ASI.
 option(MEVR_HOT_RELOAD "Build the mod as a separate hot-reloadable DLL" ON)
+# Developer probes, console.request dispatcher, and always-on diagnostic hooks (~355 KB):
+# ON in development (hot-reload) builds, OFF in shipping (monolithic) players' builds.
+option(MEVR_DEV_TOOLS "Build developer probes, console.request dispatcher, and diagnostic hooks" ${MEVR_HOT_RELOAD})
 option(MEVR_LE2_DIAGNOSTIC "LE2 only: diagnostic host without renderer, bounded input requires explicit owned request" OFF)
 if (MEVR_LE2_DIAGNOSTIC AND (NOT MEVR_BUILD_LE2 OR MEVR_BUILD_LE1 OR MEVR_BUILD_LE3))
     message(FATAL_ERROR "MEVR_LE2_DIAGNOSTIC requires LE2 ON and LE1/LE3 OFF in an isolated build")
@@ -132,6 +135,251 @@ if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/LExSDKv2/External")
     set(MEVR_HAVE_LESDK_SPI ON)
 endif ()
 
+# MinHook (BSD-2, third_party/minhook): one static library for our loader, Halcyon's renderers and the host's own direct
+# MH_ calls (plugin/Halcyon*, OpenAlSoft); core/Hook has its own copy below (mevr-minhook-private).
+add_library(mevr-minhook STATIC
+    third_party/minhook/src/buffer.c
+    third_party/minhook/src/hde/hde64.c
+    third_party/minhook/src/hook.c
+    third_party/minhook/src/trampoline.c
+)
+target_include_directories(mevr-minhook PUBLIC third_party/minhook/include)
+target_compile_options(mevr-minhook PRIVATE /W3)
+# core/Hook's own MinHook: the same sources with every external name renamed (src/core/MinHookPrivate.h), so the host
+# has an instance apart from Halcyon's and no hook of ours goes through a loader's MinHook (LEBinkProxy's stalls).
+add_library(mevr-minhook-private STATIC
+    third_party/minhook/src/buffer.c
+    third_party/minhook/src/hde/hde64.c
+    third_party/minhook/src/hook.c
+    third_party/minhook/src/trampoline.c
+)
+target_include_directories(mevr-minhook-private PUBLIC third_party/minhook/include PRIVATE src/core)
+target_compile_options(mevr-minhook-private PRIVATE /W3 /FIMinHookPrivate.h)
+
+# Shared compile defaults for all strict MEVR targets (LExSDKv2 targets override conformance with /permissive).
+add_library(mevr-compile-defaults INTERFACE)
+target_include_directories(mevr-compile-defaults INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(mevr-compile-defaults INTERFACE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(mevr-compile-defaults INTERFACE /W4 /WX /utf-8 /Zc:__cplusplus /Zi /wd4121 /wd4127 /wd4702)
+
+# ---- Layered game-independent static libraries (compiled once across LE1/LE2/LE3 hosts, mods, tools & tests) ----
+set(MEVR_CORE_LIB_SOURCES
+    src/core/Exe.cpp src/core/Exe.hpp
+    src/core/ExeCheck.cpp src/core/ExeCheck.hpp
+    src/core/Hook.cpp src/core/Hook.hpp
+    src/core/Hotkey.cpp src/core/Hotkey.hpp
+    src/core/Ini.cpp src/core/Ini.hpp
+    src/core/Json.cpp src/core/Json.hpp
+    src/core/Log.cpp src/core/Log.hpp
+    src/core/PngFile.cpp src/core/PngFile.hpp
+    src/core/UpdateNotice.cpp src/core/UpdateNotice.hpp
+    src/core/Version.cpp src/core/Version.hpp
+    src/core/Window.cpp src/core/Window.hpp
+    src/ue3/Pattern.cpp src/ue3/Pattern.hpp
+    src/ue3/SafeNames.cpp src/ue3/SafeNames.hpp
+)
+add_library(mevr-core STATIC ${MEVR_CORE_LIB_SOURCES})
+target_link_libraries(mevr-core PUBLIC mevr-compile-defaults mevr-minhook-private version)
+target_compile_options(mevr-core PRIVATE /permissive-)
+
+set(MEVR_D3D11_LIB_SOURCES
+    src/core/d3d11/Blit.cpp src/core/d3d11/Blit.hpp
+    src/core/d3d11/ShaderReflect.cpp src/core/d3d11/ShaderReflect.hpp
+    src/core/d3d11/VideoMemory.cpp src/core/d3d11/VideoMemory.hpp
+)
+add_library(mevr-d3d11 STATIC ${MEVR_D3D11_LIB_SOURCES})
+target_link_libraries(mevr-d3d11 PUBLIC mevr-compile-defaults mevr-core d3d11 dxgi d3dcompiler)
+target_compile_options(mevr-d3d11 PRIVATE /permissive-)
+
+set(MEVR_GFX_LIB_SOURCES
+    src/core/gfx/Raster.cpp src/core/gfx/Raster.hpp
+    src/core/gfx/Swf.cpp src/core/gfx/Swf.hpp
+    src/core/gfx/SwfFont.cpp src/core/gfx/SwfFont.hpp
+)
+add_library(mevr-gfx STATIC ${MEVR_GFX_LIB_SOURCES})
+target_link_libraries(mevr-gfx PUBLIC mevr-compile-defaults)
+target_compile_options(mevr-gfx PRIVATE /permissive-)
+
+set(MEVR_IK_LIB_SOURCES
+    src/core/ik/ArmLength.cpp src/core/ik/ArmLength.hpp
+    src/core/ik/ArmPose.cpp src/core/ik/ArmPose.hpp
+    src/core/ik/BasePose.cpp src/core/ik/BasePose.hpp
+    src/core/ik/BodyFollow.cpp src/core/ik/BodyFollow.hpp
+    src/core/ik/BodyScale.cpp
+    src/core/ik/BodySlots.cpp src/core/ik/BodySlots.hpp
+    src/core/ik/BodySpheres.cpp
+    src/core/ik/BodyStandIn.cpp src/core/ik/BodyStandIn.hpp
+    src/core/ik/BoneNames.cpp src/core/ik/BoneNames.hpp
+    src/core/ik/CameraHook.cpp src/core/ik/CameraHook.hpp
+    src/core/ik/Clip.cpp src/core/ik/Clip.hpp
+    src/core/ik/ClubBoost.cpp src/core/ik/ClubBoost.hpp
+    src/core/ik/ContactShapes.cpp src/core/ik/ContactShapes.hpp
+    src/core/ik/Fingers.cpp src/core/ik/Fingers.hpp
+    src/core/ik/ForearmTwist.cpp src/core/ik/ForearmTwist.hpp
+    src/core/ik/GoalStep.cpp src/core/ik/GoalStep.hpp
+    src/core/ik/GunKick.cpp src/core/ik/GunKick.hpp
+    src/core/ik/HairChain.cpp src/core/ik/HairChain.hpp
+    src/core/ik/HandContact.cpp src/core/ik/HandContact.hpp
+    src/core/ik/HandFrame.cpp src/core/ik/HandFrame.hpp
+    src/core/ik/HandleHold.cpp src/core/ik/HandleHold.hpp
+    src/core/ik/HandMirror.cpp src/core/ik/HandMirror.hpp
+    src/core/ik/HeavyLoot.cpp src/core/ik/HeavyLoot.hpp
+    src/core/ik/Ik.cpp src/core/ik/Ik.hpp
+    src/core/ik/Inertial.cpp src/core/ik/Inertial.hpp
+    src/core/ik/Jiggle.cpp src/core/ik/Jiggle.hpp
+    src/core/ik/Locomotion.cpp src/core/ik/Locomotion.hpp
+    src/core/ik/Melee.cpp
+    src/core/ik/PoseGraft.cpp src/core/ik/PoseGraft.hpp
+    src/core/ik/Posture.cpp src/core/ik/Posture.hpp
+    src/core/ik/Rigid.cpp src/core/ik/Rigid.hpp
+    src/core/ik/SceneHands.cpp src/core/ik/SceneHands.hpp
+    src/core/ik/SeatedBody.cpp src/core/ik/SeatedBody.hpp
+    src/core/ik/Stance.cpp src/core/ik/Stance.hpp
+    src/core/ik/Stepping.cpp src/core/ik/Stepping.hpp
+    src/core/ik/Throwing.cpp src/core/ik/Throwing.hpp
+    src/core/ik/TorsoPose.cpp src/core/ik/TorsoPose.hpp
+    src/core/ik/TouchReference.cpp src/core/ik/TouchReference.hpp
+    src/core/ik/TwoHand.cpp src/core/ik/TwoHand.hpp
+    src/core/ik/Vent.cpp src/core/ik/Vent.hpp
+)
+add_library(mevr-ik STATIC ${MEVR_IK_LIB_SOURCES})
+target_link_libraries(mevr-ik PUBLIC mevr-compile-defaults OpenXR::headers)
+target_compile_options(mevr-ik PRIVATE /permissive-)
+
+set(MEVR_UE3_LIB_SOURCES
+    src/ue3/Handles.cpp src/ue3/Handles.hpp
+    src/ue3/Layout.hpp
+    src/ue3/Memory.cpp src/ue3/Memory.hpp
+    src/ue3/Names.cpp src/ue3/Names.hpp
+    src/ue3/Params.cpp src/ue3/Params.hpp
+    src/ue3/Reflect.cpp src/ue3/Reflect.hpp
+    src/ue3/Types.hpp
+)
+add_library(mevr-ue3 STATIC ${MEVR_UE3_LIB_SOURCES})
+target_link_libraries(mevr-ue3 PUBLIC mevr-compile-defaults mevr-core)
+target_compile_options(mevr-ue3 PRIVATE /permissive-)
+
+# Game-independent core/vr, core/xr, and core/voice modules (the 4 per-game VR files stay compiled per game:
+# VrCover.cpp, WorldUi.cpp, OmniRail.cpp, OmniPad.cpp).
+set(MEVR_VR_LIB_SOURCES
+    src/core/vr/Ads.cpp src/core/vr/Ads.hpp
+    src/core/vr/AimRay.cpp src/core/vr/AimRay.hpp
+    src/core/vr/ArmOverlay.cpp src/core/vr/ArmOverlay.hpp
+    src/core/vr/ArmShell.cpp src/core/vr/ArmShell.hpp
+    src/core/vr/BioticGestures.cpp src/core/vr/BioticGestures.hpp
+    src/core/vr/BioticGod.cpp src/core/vr/BioticGod.hpp
+    src/core/vr/BioticHaptics.cpp src/core/vr/BioticHaptics.hpp
+    src/core/vr/Calibration.cpp src/core/vr/Calibration.hpp
+    src/core/vr/CineScreen.cpp src/core/vr/CineScreen.hpp
+    src/core/vr/CockpitHazard.cpp src/core/vr/CockpitHazard.hpp
+    src/core/vr/CockpitPanel.cpp src/core/vr/CockpitPanel.hpp
+    src/core/vr/Colour.cpp src/core/vr/Colour.hpp
+    src/core/vr/ColourStrip.cpp src/core/vr/ColourStrip.hpp
+    src/core/vr/CombatStance.cpp src/core/vr/CombatStance.hpp
+    src/core/vr/Comfort.cpp src/core/vr/Comfort.hpp
+    src/core/vr/Controllers.cpp src/core/vr/Controllers.hpp
+    src/core/vr/ConversationExit.cpp src/core/vr/ConversationExit.hpp
+    src/core/vr/ConversationWorld.cpp src/core/vr/ConversationWorld.hpp
+    src/core/vr/DepthLayer.cpp src/core/vr/DepthLayer.hpp
+    src/core/vr/FlareWindow.cpp src/core/vr/FlareWindow.hpp
+    src/core/vr/Floor.hpp
+    src/core/vr/FloorLock.cpp src/core/vr/FloorLock.hpp
+    src/core/vr/FrameProbe.cpp src/core/vr/FrameProbe.hpp
+    src/core/vr/GalaxyHologram.cpp src/core/vr/GalaxyHologram.hpp
+    src/core/vr/GalaxyMap.cpp src/core/vr/GalaxyMap.hpp
+    src/core/vr/GalaxyRay.cpp src/core/vr/GalaxyRay.hpp
+    src/core/vr/GameMenuRequest.cpp src/core/vr/GameMenuRequest.hpp
+    src/core/vr/GamePointer.cpp src/core/vr/GamePointer.hpp
+    src/core/vr/GuiEvents.cpp src/core/vr/GuiEvents.hpp
+    src/core/vr/GunGrips.cpp src/core/vr/GunGrips.hpp
+    src/core/vr/GunHand.cpp src/core/vr/GunHand.hpp
+    src/core/vr/GunSeat.cpp src/core/vr/GunSeat.hpp
+    src/core/vr/Handedness.cpp src/core/vr/Handedness.hpp
+    src/core/vr/Haptics.cpp src/core/vr/Haptics.hpp
+    src/core/vr/HeadsetTour.cpp src/core/vr/HeadsetTour.hpp
+    src/core/vr/HitReaction.cpp src/core/vr/HitReaction.hpp
+    src/core/vr/HostView.cpp src/core/vr/HostView.hpp
+    src/core/vr/HudPieces.cpp src/core/vr/HudPieces.hpp
+    src/core/vr/ImageConvert.cpp src/core/vr/ImageConvert.hpp
+    src/core/vr/InteractLabel.cpp src/core/vr/InteractLabel.hpp
+    src/core/vr/Knockdown.cpp src/core/vr/Knockdown.hpp
+    src/core/vr/LayerComposite.cpp src/core/vr/LayerComposite.hpp
+    src/core/vr/MakoControls.cpp src/core/vr/MakoControls.hpp
+    src/core/vr/MakoGunner.cpp src/core/vr/MakoGunner.hpp
+    src/core/vr/MenuPointer.cpp src/core/vr/MenuPointer.hpp
+    src/core/vr/MenuSettings.cpp src/core/vr/MenuSettings.hpp
+    src/core/vr/MetricStereo.cpp src/core/vr/MetricStereo.hpp
+    src/core/vr/Output.cpp src/core/vr/Output.hpp
+    src/core/vr/OverlayPlacement.cpp src/core/vr/OverlayPlacement.hpp
+    src/core/vr/PerformanceModes.cpp src/core/vr/PerformanceModes.hpp
+    src/core/vr/PoseRecording.cpp src/core/vr/PoseRecording.hpp
+    src/core/vr/PowerArc.cpp src/core/vr/PowerArc.hpp
+    src/core/vr/PowerWheel.cpp src/core/vr/PowerWheel.hpp
+    src/core/vr/PresentationHold.cpp src/core/vr/PresentationHold.hpp
+    src/core/vr/QuestPacing.cpp src/core/vr/QuestPacing.hpp
+    src/core/vr/Recenter.cpp src/core/vr/Recenter.hpp
+    src/core/vr/RecentFrames.cpp src/core/vr/RecentFrames.hpp
+    src/core/vr/ReloadGesture.cpp src/core/vr/ReloadGesture.hpp
+    src/core/vr/RenderTarget.cpp src/core/vr/RenderTarget.hpp
+    src/core/vr/SceneAction.cpp src/core/vr/SceneAction.hpp
+    src/core/vr/SceneContinuity.cpp src/core/vr/SceneContinuity.hpp
+    src/core/vr/SceneIntent.cpp src/core/vr/SceneIntent.hpp
+    src/core/vr/SceneTrailRing.cpp src/core/vr/SceneTrailRing.hpp
+    src/core/vr/ScopeArt.cpp
+    src/core/vr/ScopeCapture.cpp src/core/vr/ScopeCapture.hpp
+    src/core/vr/ScreenMatrix.cpp src/core/vr/ScreenMatrix.hpp
+    src/core/vr/ScriptedCover.cpp src/core/vr/ScriptedCover.hpp
+    src/core/vr/Sights.cpp src/core/vr/Sights.hpp
+    src/core/vr/SoundPlace.cpp src/core/vr/SoundPlace.hpp
+    src/core/vr/Spectator.cpp src/core/vr/Spectator.hpp
+    src/core/vr/Sprint.cpp
+    src/core/vr/SquadContext.cpp src/core/vr/SquadContext.hpp
+    src/core/vr/SquadGaze.cpp src/core/vr/SquadGaze.hpp
+    src/core/vr/SquadGesture.cpp src/core/vr/SquadGesture.hpp
+    src/core/vr/SquadMenu.cpp src/core/vr/SquadMenu.hpp
+    src/core/vr/SquadParser.cpp src/core/vr/SquadParser.hpp
+    src/core/vr/SquadPlace.cpp src/core/vr/SquadPlace.hpp
+    src/core/vr/SquadPowerWheel.cpp src/core/vr/SquadPowerWheel.hpp
+    src/core/vr/SquadRetreat.cpp src/core/vr/SquadRetreat.hpp
+    src/core/vr/SquadStanding.cpp src/core/vr/SquadStanding.hpp
+    src/core/vr/StageOnce.cpp src/core/vr/StageOnce.hpp
+    src/core/vr/TestRequest.cpp src/core/vr/TestRequest.hpp
+    src/core/vr/Thespian.cpp src/core/vr/Thespian.hpp
+    src/core/vr/TransitionFade.cpp src/core/vr/TransitionFade.hpp
+    src/core/vr/Traversal.cpp src/core/vr/Traversal.hpp
+    src/core/vr/Upscale.cpp src/core/vr/Upscale.hpp
+    src/core/vr/VfxBolt.cpp src/core/vr/VfxBolt.hpp
+    src/core/vr/VfxDash.cpp src/core/vr/VfxDash.hpp
+    src/core/vr/ViewLevel.cpp src/core/vr/ViewLevel.hpp
+    src/core/vr/ViewSync.cpp src/core/vr/ViewSync.hpp
+    src/core/vr/VoiceGesture.cpp src/core/vr/VoiceGesture.hpp
+    src/core/vr/WalkGuard.cpp src/core/vr/WalkGuard.hpp
+    src/core/vr/WalkIn.cpp src/core/vr/WalkIn.hpp
+    src/core/vr/WheelCrop.cpp src/core/vr/WheelCrop.hpp
+    src/core/xr/Floor.cpp src/core/xr/Floor.hpp
+    src/core/xr/Input.cpp src/core/xr/Input.hpp
+    src/core/xr/Session.cpp src/core/xr/Session.hpp
+    src/core/voice/Grammar.cpp src/core/voice/Grammar.hpp
+    src/core/voice/ScriptMatch.cpp src/core/voice/ScriptMatch.hpp
+)
+add_library(mevr-vr STATIC ${MEVR_VR_LIB_SOURCES})
+target_link_libraries(mevr-vr PUBLIC mevr-compile-defaults mevr-core OpenXR::headers)
+target_compile_options(mevr-vr PRIVATE /permissive-)
+
+# Dear ImGui compiled once and shared across halcyon-le1, halcyon-le2, and halcyon-le3.
+add_library(mevr-imgui STATIC
+    third_party/imgui/imgui.cpp
+    third_party/imgui/imgui_draw.cpp
+    third_party/imgui/imgui_tables.cpp
+    third_party/imgui/imgui_widgets.cpp
+    third_party/imgui/backends/imgui_impl_dx11.cpp
+)
+target_include_directories(mevr-imgui PUBLIC third_party/imgui third_party/imgui/backends)
+set_target_properties(mevr-imgui PROPERTIES CXX_STANDARD 17)
+target_compile_definitions(mevr-imgui PRIVATE WIN32 _WINDOWS UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+target_compile_options(mevr-imgui PRIVATE /W3 /utf-8 /Zi)
+target_link_libraries(mevr-imgui PUBLIC d3d11)
+
 if (MEVR_MAIN_MENU)
     # RmlUi's own Direct3D 11 renderer (Backends, MIT), wrapped by src/plugin/menu/MenuRenderer for the game's device.
     add_library(rmlui-d3d11 STATIC external/RmlUi/Backends/RmlUi_Renderer_DX11.cpp)
@@ -141,14 +389,9 @@ if (MEVR_MAIN_MENU)
     target_compile_options(rmlui-d3d11 PRIVATE /W3 /utf-8)
 
     # Our side of the menu, game-independent (no Halcyon, no OpenXR): the renderer wrapper, RmlUi setup and
-    # decorators, the data model, the frosted backdrop's passes, the colour preview strip. Linked by the LE1 host
+    # decorators, the data model, the frosted backdrop's passes, the colour preview strip. Linked by the hosts
     # and tools/menu-preview.
     add_library(mevr-menu STATIC
-        src/core/Ini.cpp
-        src/core/vr/Colour.cpp
-        src/core/vr/ColourStrip.cpp
-        src/core/vr/MenuSettings.cpp
-        src/core/vr/PerformanceModes.cpp
         src/plugin/menu/MenuBackdrop.cpp
         src/plugin/menu/MenuBackdrop.hpp
         src/plugin/menu/MenuDecorators.cpp
@@ -164,7 +407,7 @@ if (MEVR_MAIN_MENU)
         src/plugin/menu/StateGuard.hpp
     )
     target_include_directories(mevr-menu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(mevr-menu PUBLIC rmlui-d3d11 rmlui_core d3d11 d3dcompiler)
+    target_link_libraries(mevr-menu PUBLIC mevr-core mevr-vr mevr-gfx rmlui-d3d11 rmlui_core d3d11 d3dcompiler)
     target_compile_definitions(mevr-menu PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(mevr-menu PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus /Zi)
 endif ()
@@ -192,7 +435,6 @@ if (MEVR_MAIN_MENU)
         tools/setup/XrProbe.cpp
         tools/setup/XrProbe.hpp
         tools/setup/Setup.rc
-        src/core/PngFile.cpp
     )
     # The .rc's icon (assets/icon/mevr.ico, tools/make-icon.py) is found on the include path.
     target_include_directories(MEVR-Setup PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${MEVR_GENERATED_DIR}
@@ -210,7 +452,7 @@ endif ()
 # An experimental, separately launched SteamVR picker. Not shipped by the release packager.
 option(MEVR_VR_LAUNCHER "Build the experimental SteamVR launcher overlay" OFF)
 if (MEVR_VR_LAUNCHER AND MEVR_MAIN_MENU)
-    add_executable(MEVR-VRLauncher tools/vr-launcher/Main.cpp src/core/PngFile.cpp)
+    add_executable(MEVR-VRLauncher tools/vr-launcher/Main.cpp)
     target_include_directories(MEVR-VRLauncher PRIVATE src third_party/openvr)
     target_link_libraries(MEVR-VRLauncher PRIVATE mevr-menu mevr-install windowscodecs ole32 d3d11 dxgi)
     target_compile_definitions(MEVR-VRLauncher PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
@@ -226,28 +468,7 @@ if (MEVR_VR_LAUNCHER AND MEVR_MAIN_MENU)
     add_test(NAME mevr-launcher-tests COMMAND mevr-launcher-tests)
 endif ()
 
-# MinHook (BSD-2, third_party/minhook): one static library for our loader, Halcyon's renderers and the host's own direct
-# MH_ calls (plugin/Halcyon*, OpenAlSoft); core/Hook has its own copy below (mevr-minhook-private).
-add_library(mevr-minhook STATIC
-    third_party/minhook/src/buffer.c
-    third_party/minhook/src/hde/hde64.c
-    third_party/minhook/src/hook.c
-    third_party/minhook/src/trampoline.c
-)
-target_include_directories(mevr-minhook PUBLIC third_party/minhook/include)
-target_compile_options(mevr-minhook PRIVATE /W3)
-# core/Hook's own MinHook: the same sources with every external name renamed (src/core/MinHookPrivate.h), so the host
-# has an instance apart from Halcyon's and no hook of ours goes through a loader's MinHook (LEBinkProxy's stalls).
-add_library(mevr-minhook-private STATIC
-    third_party/minhook/src/buffer.c
-    third_party/minhook/src/hde/hde64.c
-    third_party/minhook/src/hook.c
-    third_party/minhook/src/trampoline.c
-)
-target_include_directories(mevr-minhook-private PUBLIC third_party/minhook/include PRIVATE src/core)
-target_compile_options(mevr-minhook-private PRIVATE /W3 /FIMinHookPrivate.h)
-
-# Halcyon's LE1 VR renderer (GPL-3.0, src/halcyon/le1) with its vendored MinHook (mevr-minhook) and Dear ImGui.
+# Halcyon's LE1 VR renderer (GPL-3.0, src/halcyon/le1) with its vendored MinHook (mevr-minhook) and Dear ImGui (mevr-imgui).
 # It runs inside the LE1 host: OpenXR session, Present path, stereo, first person, HUD, menu.
 option(MEVR_HALCYON "Use Halcyon's renderer for LE1" ON)
 # A sequel's first run and A/Bs of ME1's render levers before a lever's flag is set in plugin/RenderLeversTable.hpp
@@ -258,34 +479,29 @@ if (MEVR_RENDER_LEVERS_TRY)
     set_source_files_properties(src/plugin/RenderLevers.cpp PROPERTIES COMPILE_DEFINITIONS MEVR_RENDER_LEVERS_TRY)
 endif ()
 set(HALCYON_LE1_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/halcyon/le1)
-add_library(halcyon-le1 STATIC
-    ${HALCYON_LE1_DIR}/d3d_capture.cpp
-    ${HALCYON_LE1_DIR}/dxgi_proxy.cpp
-    ${HALCYON_LE1_DIR}/head_aim.cpp
-    ${HALCYON_LE1_DIR}/logger.cpp
-    ${HALCYON_LE1_DIR}/pchud.cpp
-    ${HALCYON_LE1_DIR}/render_hook.cpp
-    ${HALCYON_LE1_DIR}/vr_config.cpp
-    ${HALCYON_LE1_DIR}/vr_menu.cpp
-    ${HALCYON_LE1_DIR}/xr_session.cpp
-    third_party/imgui/imgui.cpp
-    third_party/imgui/imgui_draw.cpp
-    third_party/imgui/imgui_tables.cpp
-    third_party/imgui/imgui_widgets.cpp
-    third_party/imgui/backends/imgui_impl_dx11.cpp
-)
-target_include_directories(halcyon-le1 PUBLIC
-    ${HALCYON_LE1_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}/src # [MEVR] game-independent cached frame ownership
-    third_party/imgui
-    third_party/imgui/backends
-)
-# Upstream's settings (MELEVRClean.vcxproj): C++17, Unicode. MEVR_ASI selects our changes.
-set_target_properties(halcyon-le1 PROPERTIES CXX_STANDARD 17)
-target_compile_definitions(halcyon-le1 PRIVATE WIN32 _WINDOWS UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS
-    MELEVR_EXPORTS MEVR_ASI)
-target_compile_options(halcyon-le1 PRIVATE /W3 /utf-8 /Zi)
-target_link_libraries(halcyon-le1 PUBLIC mevr-minhook d3d11 dxgi Shell32 Ole32)
+if (MEVR_BUILD_LE1 AND MEVR_HALCYON)
+    add_library(halcyon-le1 STATIC
+        ${HALCYON_LE1_DIR}/d3d_capture.cpp
+        ${HALCYON_LE1_DIR}/dxgi_proxy.cpp
+        ${HALCYON_LE1_DIR}/head_aim.cpp
+        ${HALCYON_LE1_DIR}/logger.cpp
+        ${HALCYON_LE1_DIR}/pchud.cpp
+        ${HALCYON_LE1_DIR}/render_hook.cpp
+        ${HALCYON_LE1_DIR}/vr_config.cpp
+        ${HALCYON_LE1_DIR}/vr_menu.cpp
+        ${HALCYON_LE1_DIR}/xr_session.cpp
+    )
+    target_include_directories(halcyon-le1 PUBLIC
+        ${HALCYON_LE1_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/src # [MEVR] game-independent cached frame ownership
+    )
+    # Upstream's settings (MELEVRClean.vcxproj): C++17, Unicode. MEVR_ASI selects our changes.
+    set_target_properties(halcyon-le1 PROPERTIES CXX_STANDARD 17)
+    target_compile_definitions(halcyon-le1 PRIVATE WIN32 _WINDOWS UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS
+        MELEVR_EXPORTS MEVR_ASI)
+    target_compile_options(halcyon-le1 PRIVATE /W3 /utf-8 /Zi)
+    target_link_libraries(halcyon-le1 PUBLIC mevr-minhook mevr-imgui d3d11 dxgi Shell32 Ole32)
+endif ()
 
 # Halcyon's LE2 VR renderer (GPL-3.0, src/halcyon/le2, upstream jrush64/MassEffect2-VR 4784e90): the LE2 host's
 # renderer when MEVR_HALCYON is on (not in the diagnostic host). Upstream's dllmain.cpp stays out (our ASI entry starts
@@ -323,16 +539,9 @@ add_library(halcyon-le2 STATIC
     ${HALCYON_LE2_DIR}/me2_menu.cpp
     ${HALCYON_LE2_DIR}/me2_xr.cpp
     ${HALCYON_LE2_DIR}/pchud.cpp
-    third_party/imgui/imgui.cpp
-    third_party/imgui/imgui_draw.cpp
-    third_party/imgui/imgui_tables.cpp
-    third_party/imgui/imgui_widgets.cpp
-    third_party/imgui/backends/imgui_impl_dx11.cpp
 )
 target_include_directories(halcyon-le2 PUBLIC
     ${HALCYON_LE2_DIR}
-    third_party/imgui
-    third_party/imgui/backends
 )
 target_include_directories(halcyon-le2 PRIVATE src third_party/minhook/src/hde)  # MEVR seams and the finders' disassembler
 set_property(SOURCE ${HALCYON_LE2_DIR}/me2_xr.cpp APPEND PROPERTY COMPILE_OPTIONS /std:c++20)  # shared depth capture types
@@ -341,7 +550,7 @@ set_target_properties(halcyon-le2 PROPERTIES CXX_STANDARD 17)
 target_compile_definitions(halcyon-le2 PRIVATE WIN32 _WINDOWS UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS
     ME2VR_M0_PASSIVE_DXGI_PROBE MEVR_ASI)
 target_compile_options(halcyon-le2 PRIVATE /W3 /utf-8 /Zi)
-target_link_libraries(halcyon-le2 PUBLIC mevr-minhook d3d11 dxgi dxguid Shell32 Ole32)
+target_link_libraries(halcyon-le2 PUBLIC mevr-minhook mevr-imgui d3d11 dxgi dxguid Shell32 Ole32)
 endif ()
 
 if (MEVR_BUILD_LE3 AND MEVR_HALCYON)
@@ -358,39 +567,15 @@ if (MEVR_BUILD_LE3 AND MEVR_HALCYON)
         ${HALCYON_LE3_DIR}/hud_probe.cpp
         ${HALCYON_LE3_DIR}/logger.cpp
         ${HALCYON_LE3_DIR}/me2_menu.cpp
-        ${HALCYON_LE3_DIR}/me2_xr.cpp
-        third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
-        third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
-        third_party/imgui/backends/imgui_impl_dx11.cpp)
-    target_include_directories(halcyon-le3 PUBLIC ${HALCYON_LE3_DIR} third_party/imgui third_party/imgui/backends)
+        ${HALCYON_LE3_DIR}/me2_xr.cpp)
+    target_include_directories(halcyon-le3 PUBLIC ${HALCYON_LE3_DIR})
     target_include_directories(halcyon-le3 PRIVATE src third_party/minhook/src/hde)  # MEVR seams (plugin/AlternateEyeExperiment)
     set_target_properties(halcyon-le3 PROPERTIES CXX_STANDARD 17)
     target_compile_definitions(halcyon-le3 PRIVATE WIN32 _WINDOWS UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS
         NOMINMAX WIN32_LEAN_AND_MEAN MEVR_DISABLE_PDATA_PROBE MEVR_ASI)
     target_compile_options(halcyon-le3 PRIVATE /W3 /utf-8 /Zi)
-    target_link_libraries(halcyon-le3 PUBLIC mevr-minhook d3d11 dxgi dxguid Shell32 Ole32)
+    target_link_libraries(halcyon-le3 PUBLIC mevr-minhook mevr-imgui d3d11 dxgi dxguid Shell32 Ole32)
 endif ()
-
-set(MEVR_CORE_SOURCES
-    src/core/Exe.cpp
-    src/core/Ini.cpp
-    src/core/Ini.hpp
-    src/core/Exe.hpp
-    src/core/ExeCheck.cpp
-    src/core/ExeCheck.hpp
-    src/core/Hook.cpp
-    src/core/Hook.hpp
-    src/engine/Addresses.hpp
-    src/loader/SpiAbi.hpp
-    src/ue3/Pattern.cpp
-    src/ue3/Pattern.hpp
-    src/core/Log.cpp
-    src/core/Log.hpp
-    src/core/Window.cpp
-    src/core/Window.hpp
-    src/core/Version.cpp
-    src/core/Version.hpp
-)
 
 set(MEVR_HOST_SOURCES
     src/core/Breadcrumbs.hpp
@@ -407,890 +592,289 @@ set(MEVR_HOST_SOURCES
     src/plugin/PresentHook.hpp
     src/plugin/ProcessEventHook.cpp
     src/plugin/ProcessEventHook.hpp
-    src/ue3/SafeNames.cpp
-    src/ue3/SafeNames.hpp
+)
+
+# Per-game core/vr files that branch on MEVR_GAME_LE1/2/3 (all other core/vr files live in mevr-vr).
+set(MEVR_VR_PER_GAME_MOD_SOURCES
+    src/core/vr/OmniRail.cpp src/core/vr/OmniRail.hpp
+    src/core/vr/VrCover.cpp src/core/vr/VrCover.hpp
+    src/core/vr/WorldUi.cpp src/core/vr/WorldUi.hpp
+)
+
+# Pure developer probes and console.request dispatcher (~355 KB): compiled only when MEVR_DEV_TOOLS is ON.
+set(MEVR_DEV_TOOLS_MOD_SOURCES
+    src/engine/NativesDump.cpp src/engine/NativesDump.hpp
+    src/game/BodyProbe.cpp src/game/BodyProbe.hpp
+    src/game/CallTrace.cpp src/game/CallTrace.hpp
+    src/game/CameraProbe.cpp src/game/CameraProbe.hpp
+    src/game/ConsoleRequest.cpp src/game/ConsoleRequest.hpp
+    src/game/DanceStage.cpp src/game/DanceStage.hpp
+    src/game/GalaxyDump.cpp src/game/GalaxyDump.hpp
+    src/game/HoloProbe.cpp src/game/HoloProbe.hpp
+    src/game/InventoryProbe.cpp src/game/InventoryProbe.hpp
+    src/game/QaCombo.cpp src/game/QaCombo.hpp
+    src/game/SkeletonProbe.cpp src/game/SkeletonProbe.hpp
 )
 
 set(MEVR_MOD_SOURCES
     src/core/Breadcrumbs.hpp
     src/core/WriteJournal.hpp
-    src/core/Hotkey.cpp
-    src/core/Hotkey.hpp
-    src/core/d3d11/Blit.cpp
-    src/core/d3d11/Blit.hpp
-    src/core/d3d11/VideoMemory.cpp   # the `video memory:` lines (research/78), as everywhere Blit.cpp is
-    src/core/d3d11/VideoMemory.hpp
-    src/core/ik/ArmLength.cpp
-    src/core/ik/BodyScale.cpp
-    src/core/ik/ArmLength.hpp
-    src/core/ik/ArmPose.cpp
-    src/core/ik/ArmPose.hpp
-    src/core/ik/ForearmTwist.cpp
-    src/core/ik/ForearmTwist.hpp
-    src/core/ik/HandFrame.cpp
-    src/core/ik/HandFrame.hpp
-    src/core/ik/HandleHold.cpp
-    src/core/ik/HandleHold.hpp
-    src/core/ik/BodySlots.cpp
-    src/core/ik/BodySlots.hpp
-    src/core/ik/HeavyLoot.cpp
-    src/core/ik/HeavyLoot.hpp
-    src/core/ik/BoneNames.cpp
-    src/core/ik/BoneNames.hpp
-    src/core/ik/CameraHook.cpp
-    src/core/ik/CameraHook.hpp
-    src/core/ik/Fingers.cpp
-    src/core/ik/Fingers.hpp
-    src/core/ik/GoalStep.cpp
-    src/core/ik/GoalStep.hpp
-    src/core/ik/HandContact.cpp
-    src/core/ik/HandContact.hpp
-    src/core/ik/ContactShapes.cpp
-    src/core/ik/ContactShapes.hpp
-    src/core/ik/HandMirror.cpp
-    src/core/ik/HandMirror.hpp
-    src/core/ik/Clip.cpp
-    src/core/ik/Locomotion.cpp
-    src/core/ik/Stance.cpp
-    src/core/ik/BodySpheres.cpp
-    src/core/ik/BodyStandIn.cpp
-    src/core/ik/BodyStandIn.hpp
-    src/core/ik/ClubBoost.cpp
-    src/core/ik/ClubBoost.hpp
-    src/core/ik/Clip.hpp
-    src/core/ik/Locomotion.hpp
-    src/core/ik/Stance.hpp
-    src/core/ik/HairChain.cpp
-    src/core/ik/HairChain.hpp
-    src/core/ik/Jiggle.cpp
-    src/core/ik/Jiggle.hpp
-    src/core/ik/Melee.cpp
-    src/core/ik/GunKick.cpp
-    src/core/ik/GunKick.hpp
-    src/core/ik/Ik.cpp
-    src/core/ik/Ik.hpp
-    src/core/ik/Posture.cpp
-    src/core/ik/Posture.hpp
-    src/core/ik/BasePose.cpp
-    src/core/ik/BasePose.hpp
-    src/core/ik/Stepping.cpp
-    src/core/ik/Stepping.hpp
-    src/core/ik/PoseGraft.cpp
-    src/core/ik/PoseGraft.hpp
-    src/core/ik/Rigid.cpp
-    src/core/ik/Rigid.hpp
-    src/core/ik/SceneHands.cpp
-    src/core/ik/SceneHands.hpp
-    src/core/ik/SeatedBody.cpp
-    src/core/ik/SeatedBody.hpp
-    src/core/ik/BodyFollow.cpp
-    src/core/ik/BodyFollow.hpp
-    src/core/ik/TorsoPose.cpp
-    src/core/ik/TorsoPose.hpp
-    src/core/ik/TouchReference.cpp
-    src/core/ik/TouchReference.hpp
-    src/core/ik/Throwing.cpp
-    src/core/ik/Throwing.hpp
-    src/core/ik/TwoHand.cpp
-    src/core/ik/TwoHand.hpp
-    src/core/vr/Ads.cpp
-    src/core/vr/Ads.hpp
-    src/core/ik/Vent.cpp
-    src/core/ik/Vent.hpp
-    src/core/vr/ReloadGesture.cpp
-    src/core/vr/ReloadGesture.hpp
-    src/core/vr/AimRay.cpp
-    src/core/vr/AimRay.hpp
-    src/core/vr/Calibration.cpp
-    src/core/vr/Calibration.hpp
-    src/core/vr/Comfort.cpp
-    src/core/vr/Comfort.hpp
-    src/core/vr/CombatStance.cpp
-    src/core/vr/FloorLock.cpp
-    src/core/vr/Sprint.cpp
-    src/core/vr/CombatStance.hpp
-    src/core/vr/GameMenuRequest.cpp
-    src/core/vr/GameMenuRequest.hpp
-    src/core/vr/Controllers.cpp
-    src/core/vr/Handedness.cpp
-    src/core/vr/Handedness.hpp
-    src/core/vr/GunHand.cpp
-    src/core/vr/GunHand.hpp
-    src/core/vr/Controllers.hpp
-    src/core/vr/Floor.hpp
-    src/core/vr/HostView.cpp
-    src/core/vr/HudPieces.cpp
-    src/core/vr/HudPieces.hpp
-    src/core/vr/PowerWheel.cpp
-    src/core/vr/BioticGestures.cpp
-    src/core/vr/BioticGestures.hpp
-    src/core/vr/BioticHaptics.cpp
-    src/core/vr/BioticHaptics.hpp
-    src/core/vr/PowerWheel.hpp
-    src/core/vr/MakoControls.cpp
-    src/core/vr/MakoControls.hpp
-    src/core/vr/CockpitHazard.cpp
-    src/core/vr/CockpitHazard.hpp
-    src/core/vr/CockpitPanel.cpp
-    src/core/vr/CockpitPanel.hpp
-    src/core/vr/MakoGunner.cpp
-    src/core/vr/MakoGunner.hpp
-    src/core/vr/InteractLabel.cpp
-    src/core/vr/InteractLabel.hpp
-    src/core/vr/HostView.hpp
-    src/core/vr/Output.cpp
-    src/core/vr/Output.hpp
-    src/core/vr/OverlayPlacement.cpp
-    src/core/vr/OverlayPlacement.hpp
-    src/core/vr/SceneCaptureScope.hpp
-    src/core/vr/ScopeCapture.cpp
-    src/core/vr/ScopeArt.cpp
-    src/core/vr/CineScreen.cpp
-    src/core/vr/GalaxyHologram.cpp
-    src/core/vr/GalaxyHologram.hpp
-    src/core/vr/GalaxyMap.cpp
-    src/core/vr/GalaxyMap.hpp
-    src/core/vr/WorldUi.cpp
-    src/core/vr/WorldUi.hpp
-    src/core/vr/ConversationWorld.cpp
-    src/core/vr/ConversationWorld.hpp
-    src/core/vr/ActedOnTable.inc
-    src/core/vr/Knockdown.cpp
-    src/core/vr/Knockdown.hpp
-    src/core/vr/HitReaction.cpp
-    src/core/vr/HitReaction.hpp
-    src/core/vr/ConversationExit.cpp
-    src/core/vr/ConversationExit.hpp
-    src/core/vr/SceneContinuity.cpp
-    src/core/vr/SceneContinuity.hpp
-    src/core/vr/SceneTrailRing.cpp
-    src/core/vr/SceneTrailRing.hpp
-    src/core/vr/SceneIntent.cpp
-    src/core/vr/SceneIntent.hpp
-    src/core/vr/StageOnce.cpp
-    src/core/vr/StageOnce.hpp
-    src/core/vr/WalkIn.cpp
-    src/core/vr/WalkIn.hpp
-    src/core/vr/ArmShell.cpp
-    src/core/vr/ArmShell.hpp
-    src/core/vr/WalkGuard.cpp
-    src/core/vr/WalkGuard.hpp
-    src/core/ik/Inertial.cpp
-    src/core/ik/Inertial.hpp
-    src/core/vr/SceneAction.cpp
-    src/core/vr/SceneAction.hpp
-    src/core/vr/SceneActionTable.inc
-    src/core/vr/SoundPlace.cpp
-    src/core/vr/SoundPlace.hpp
-    src/core/vr/OmniRail.cpp
-    src/core/vr/OmniRail.hpp
-    src/core/vr/Spectator.cpp
-    src/core/vr/Spectator.hpp
-    src/core/vr/ScopeCapture.hpp
-    src/core/vr/Sights.cpp
-    src/core/vr/Sights.hpp
-    src/core/vr/SquadContext.cpp
-    src/core/vr/SquadContext.hpp
-    src/core/vr/SquadGesture.cpp
-    src/core/vr/SquadGesture.hpp
-    src/core/vr/SquadPlace.cpp
-    src/core/vr/SquadPlace.hpp
-    src/core/vr/SquadPowerWheel.cpp
-    src/core/vr/SquadPowerWheel.hpp
-    src/core/vr/ArmOverlay.cpp
-    src/core/vr/ArmOverlay.hpp
-    src/core/vr/SquadParser.cpp
-    src/core/vr/SquadParser.hpp
-    src/core/vr/SquadRetreat.cpp
-    src/core/vr/SquadRetreat.hpp
-    src/core/vr/VrCover.cpp
-    src/core/vr/VrCover.hpp
-    src/core/vr/ScriptedCover.cpp
-    src/core/vr/ScriptedCover.hpp
-    src/core/vr/CooldownSharing.hpp
-    src/core/vr/BioticGod.cpp
-    src/core/vr/BioticGod.hpp
-    src/core/vr/SquadStanding.cpp
-    src/core/vr/SquadStanding.hpp
-    src/core/vr/SquadGaze.cpp
-    src/core/vr/SquadGaze.hpp
-    src/core/vr/SquadMenu.cpp
-    src/core/vr/SquadMenu.hpp
-    src/core/vr/TestRequest.cpp
-    src/core/vr/TestRequest.hpp
-    src/core/vr/ViewLevel.cpp
-    src/core/vr/ViewLevel.hpp
-    src/core/vr/ActionCamera.hpp
-    src/core/vr/ViewSync.cpp
-    src/core/vr/ViewSync.hpp
-    src/core/xr/Input.cpp
-    src/core/xr/Input.hpp
-    src/core/xr/Session.cpp
-    src/core/xr/Session.hpp
-    src/engine/BonePose.cpp
-    src/engine/BonePose.hpp
-    src/engine/ClipPose.cpp
-    src/engine/SeatPose.cpp
-    src/engine/SeatPose.hpp
-    src/game/FirewalkerCrewPose.cpp
-    src/engine/ClipPose.hpp
-    src/engine/HairPose.cpp
-    src/engine/HairPose.hpp
-    src/engine/ScenePose.cpp
-    src/engine/ScenePose.hpp
-    src/engine/CallFunction.cpp
-    src/engine/CallFunction.hpp
-    src/engine/CodeDump.cpp
-    src/engine/CodeDump.hpp
-    src/engine/ConversationHooks.cpp
-    src/engine/ConversationHooks.hpp
-    src/engine/ExitHooks.cpp
-    src/engine/ExitHooks.hpp
-    src/engine/BodyBounds.cpp
-    src/engine/ShadowOptions.cpp
-    src/engine/ShadowOptions.hpp
+    ${MEVR_VR_PER_GAME_MOD_SOURCES}
+    src/engine/BonePose.cpp src/engine/BonePose.hpp
+    src/engine/ClipPose.cpp src/engine/ClipPose.hpp
+    src/engine/SeatPose.cpp src/engine/SeatPose.hpp
+    src/engine/HairPose.cpp src/engine/HairPose.hpp
+    src/engine/ScenePose.cpp src/engine/ScenePose.hpp
+    src/engine/CallFunction.cpp src/engine/CallFunction.hpp
+    src/engine/CodeDump.cpp src/engine/CodeDump.hpp
+    src/engine/ConversationHooks.cpp src/engine/ConversationHooks.hpp
+    src/engine/ExitHooks.cpp src/engine/ExitHooks.hpp
+    src/engine/BodyBounds.cpp src/engine/BodyBounds.hpp
+    src/engine/ShadowOptions.cpp src/engine/ShadowOptions.hpp
     src/engine/NameLookup.cpp
-    src/engine/BodyBounds.hpp
-    src/engine/VoicePlace.cpp
-    src/engine/VoicePlace.hpp
-    src/engine/CoverAcquire.cpp
-    src/engine/CoverAcquire.hpp
-    src/engine/SelectionGaze.cpp
-    src/engine/SelectionGaze.hpp
-    src/engine/KismetCoverCheck.cpp
-    src/engine/KismetCoverCheck.hpp
-    src/engine/Engine.cpp
-    src/engine/Engine.hpp
+    src/engine/VoicePlace.cpp src/engine/VoicePlace.hpp
+    src/engine/CoverAcquire.cpp src/engine/CoverAcquire.hpp
+    src/engine/SelectionGaze.cpp src/engine/SelectionGaze.hpp
+    src/engine/KismetCoverCheck.cpp src/engine/KismetCoverCheck.hpp
+    src/engine/Engine.cpp src/engine/Engine.hpp
     src/engine/GameAdapter.hpp
     src/engine/GameAdapterSdk.hpp
-    src/engine/Legacy.cpp
-    src/engine/Legacy.hpp
-    src/engine/NativesDump.cpp
-    src/engine/NativesDump.hpp
-    src/engine/ProcessEvent.cpp
-    src/engine/ProcessEvent.hpp
-    src/engine/ReflectCheck.cpp
-    src/engine/ReflectCheck.hpp
-    src/engine/SceneView.cpp
-    src/engine/SceneView.hpp
-    src/engine/Skeleton.cpp
-    src/engine/Skeleton.hpp
-    src/engine/XrToUnreal.cpp
-    src/engine/XrToUnreal.hpp
-    src/game/ArmIk.cpp
+    src/engine/ProcessEvent.cpp src/engine/ProcessEvent.hpp
+    src/engine/ReflectCheck.cpp src/engine/ReflectCheck.hpp
+    src/engine/SceneView.cpp src/engine/SceneView.hpp
+    src/engine/Skeleton.cpp src/engine/Skeleton.hpp
+    src/engine/XrToUnreal.cpp src/engine/XrToUnreal.hpp
+    src/game/ArmIk.cpp src/game/ArmIk.hpp
     src/game/SkycarSeat.cpp
-    src/game/SkycarShell.cpp
-    src/game/HammerheadScope.cpp
-    src/game/HammerheadScope.hpp
+    src/game/SkycarShell.cpp src/game/SkycarShell.hpp
+    src/game/HammerheadScope.cpp src/game/HammerheadScope.hpp
     src/core/vr/HammerheadScope.hpp
-    src/game/SkycarShell.hpp
-    src/game/SkycarHide.cpp
-    src/game/SkycarHide.hpp
-    src/game/SkycarHideTable.inc
-    src/game/SkycarRestyle.cpp
-    src/game/SkycarRestyle.hpp
-    src/game/SkycarRestyleTable.inc
-    src/game/SkycarPassenger.cpp
-    src/game/SkycarPassenger.hpp
-    src/game/ArmIk.hpp
-    src/game/BodyFollow.cpp
-    src/game/BodyFollow.hpp
-    src/game/BodyBase.cpp
-    src/game/BodyBase.hpp
-    src/game/BodyCalibration.cpp
-    src/game/BodyCalibration.hpp
-    src/game/BodyProbe.cpp
-    src/game/BodyProbe.hpp
-    src/game/BodyScale.cpp
-    src/game/BodyScale.hpp
-    src/game/Comfort.cpp
-    src/game/Comfort.hpp
-    src/game/CameraProbe.cpp
-    src/game/CameraProbe.hpp
-    src/game/CombatStance.cpp
+    src/game/SkycarHide.cpp src/game/SkycarHide.hpp src/game/SkycarHideTable.inc
+    src/game/SkycarRestyle.cpp src/game/SkycarRestyle.hpp src/game/SkycarRestyleTable.inc
+    src/game/SkycarPassenger.cpp src/game/SkycarPassenger.hpp
+    src/game/FirewalkerCrewPose.cpp
+    src/game/BodyFollow.cpp src/game/BodyFollow.hpp
+    src/game/BodyBase.cpp src/game/BodyBase.hpp
+    src/game/BodyCalibration.cpp src/game/BodyCalibration.hpp
+    src/game/BodyScale.cpp src/game/BodyScale.hpp
+    src/game/Comfort.cpp src/game/Comfort.hpp
+    src/game/CombatStance.cpp src/game/CombatStance.hpp
     src/game/Sprint.cpp
-    src/game/PowerVfx.cpp
-    src/game/PowerVfx.hpp
-    src/game/BioticCharge.cpp
-    src/game/BioticCharge.hpp
-    src/game/PowerVfxBolt.inc
-    src/game/PowerArc.cpp
-    src/game/PowerArc.hpp
-    src/core/vr/PowerArc.cpp
-    src/core/vr/PowerArc.hpp
-    src/core/vr/GunSeat.cpp
-    src/core/vr/GunSeat.hpp
-    src/core/vr/GunGrips.cpp
-    src/core/vr/GunGrips.hpp
-    src/game/QaCombo.cpp
-    src/game/QaCombo.hpp
-    src/core/vr/VfxDash.cpp
-    src/core/vr/VfxDash.hpp
-    src/core/vr/VfxBolt.cpp
-    src/core/vr/VfxBolt.hpp
-    src/game/CombatStance.hpp
-    src/game/ConsoleRequest.cpp
-    src/game/ConsoleRequest.hpp
-    src/game/SystemSettings.cpp
-    src/game/SystemSettings.hpp
-    src/game/GamepadBridge.cpp
-    src/game/GamepadBridge.hpp
-    src/game/GamepadMapping.cpp
-    src/game/GamepadMapping.hpp
-    src/game/GameMenuRequest.cpp
-    src/game/GameMenuRequest.hpp
-    src/game/GameArt.cpp
-    src/game/GameArt.hpp
-    src/game/HoloProbe.cpp
-    src/game/ArmFxProbe.cpp
-    src/game/ArmFxProbe.hpp
-    src/game/HoloProbe.hpp
-    src/game/InventoryProbe.cpp
-    src/game/InventoryProbe.hpp
-    src/game/GuiCursor.cpp
-    src/game/GuiCursor.hpp
-    src/core/vr/GuiEvents.cpp
-    src/core/vr/GuiEvents.hpp
-    src/game/Voice.cpp
-    src/game/Voice.hpp
-    src/game/Thespian.cpp
-    src/game/Thespian.hpp
-    # Vaulting and climbing (research/le2-traversal.md): ME2's own move on the double A, measured and presented.
-    src/game/Traversal.cpp
-    src/game/Le2Traversal.cpp
-    src/game/Le2Traversal.hpp
-    src/game/Le3Traversal.cpp
-    src/game/Le3Traversal.hpp
+    src/game/PowerVfx.cpp src/game/PowerVfx.hpp src/game/PowerVfxBolt.inc
+    src/game/BioticCharge.cpp src/game/BioticCharge.hpp
+    src/game/PowerArc.cpp src/game/PowerArc.hpp
+    src/game/EngineConsole.cpp src/game/EngineConsole.hpp
+    src/game/SystemSettings.cpp src/game/SystemSettings.hpp
+    src/game/GamepadBridge.cpp src/game/GamepadBridge.hpp
+    src/game/GamepadMapping.cpp src/game/GamepadMapping.hpp
+    src/game/GameMenuRequest.cpp src/game/GameMenuRequest.hpp
+    src/game/GameArt.cpp src/game/GameArt.hpp
+    src/game/ArmFxProbe.cpp src/game/ArmFxProbe.hpp
+    src/game/GuiCursor.cpp src/game/GuiCursor.hpp
+    src/game/Voice.cpp src/game/Voice.hpp
+    src/game/Thespian.cpp src/game/Thespian.hpp
+    src/game/Traversal.cpp src/game/Traversal.hpp
+    src/game/Le2Traversal.cpp src/game/Le2Traversal.hpp
+    src/game/Le3Traversal.cpp src/game/Le3Traversal.hpp
     src/game/OneCallWrites.hpp
-    src/game/Traversal.hpp
-    src/game/WorldTrace.cpp
-    src/game/WorldTrace.hpp
-    src/game/TraversalClimb.cpp
-    src/game/TraversalClimb.hpp
-    src/core/vr/Traversal.cpp
-    src/core/vr/Traversal.hpp
-    src/core/voice/Grammar.cpp
-    src/core/voice/Grammar.hpp
-    src/core/voice/ScriptMatch.cpp
-    src/core/voice/ScriptMatch.hpp
-    src/core/vr/Thespian.cpp
-    src/core/vr/Thespian.hpp
-    src/core/vr/VoiceGesture.cpp
-    src/core/vr/VoiceGesture.hpp
-    src/core/vr/Voice.hpp
-    src/game/Fingers.cpp
-    src/game/Fingers.hpp
+    src/game/WorldTrace.cpp src/game/WorldTrace.hpp
+    src/game/TraversalClimb.cpp src/game/TraversalClimb.hpp
+    src/game/Fingers.cpp src/game/Fingers.hpp
     src/game/Melee.cpp
-    src/game/GunKick.cpp
-    src/game/GunKick.hpp
-    src/game/AnimDriver.cpp
-    src/game/AnimDriver.hpp
-    src/game/SquadGaze.cpp
-    src/game/SquadGaze.hpp
-    src/game/DanceStage.cpp
-    src/game/DanceStage.hpp
-    src/game/Hair.cpp
-    src/game/Hair.hpp
-    src/game/HairLook.cpp
-    src/game/HairLook.hpp
-    src/game/HandContact.cpp
-    src/game/CollarCap.cpp
-    src/game/CollarCap.hpp
-    src/game/HandContact.hpp
-    src/game/GunHand.cpp
-    src/game/GunHand.hpp
-    src/game/HandsTrace.cpp
-    src/game/HandsTrace.hpp
-    src/game/HandAim.cpp
-    src/game/HandCalibration.cpp
-    src/game/HandCalibration.hpp
-    src/game/HandAim.hpp
-    src/game/HandTargets.cpp
-    src/game/HandTargets.hpp
-    src/game/HeadSim.cpp
-    src/game/HeadSim.hpp
-    src/game/HeadTracking.cpp
-    src/game/HeadTracking.hpp
-    src/game/HudPieces.cpp
-    src/game/ScreenReticle.cpp
-    src/game/ScreenReticle.hpp
-    src/game/HudPieces.hpp
-    src/game/PowerWheel.cpp
-    src/game/PowerWheel.hpp
-    src/game/Interact.cpp
-    src/game/Interact.hpp
-    src/game/SquadContext.cpp
-    src/game/SquadContext.hpp
-    src/game/SquadOrders.cpp
-    src/game/SquadOrders.hpp
-    src/game/SquadPlace.cpp
-    src/game/SquadPlace.hpp
-    src/game/SquadPowerWheel.cpp
-    src/game/SquadPowerWheel.hpp
-    src/game/SquadAck.cpp
-    src/game/SquadAck.hpp
-    src/game/CockpitProbe.cpp
-    src/game/CockpitProbe.hpp
-    src/game/CockpitPanel.cpp
-    src/game/CockpitPanel.hpp
-    src/game/Mako.cpp
-    src/game/MakoControls.cpp
-    src/game/MakoControls.hpp
-    src/game/Mako.hpp
-    src/game/MountedGun.cpp
-    src/game/MountedGun.hpp
-    src/game/HeavyLoot.cpp
-    src/game/HeavyLoot.hpp
-    src/game/Holsters.cpp
-    src/game/Holsters.hpp
-    src/game/FocusPause.cpp
-    src/game/FocusPause.hpp
-    src/game/TutorialHints.cpp
-    src/game/TutorialHints.hpp
-    src/game/CameraCollision.cpp
-    src/game/CameraCollision.hpp
-    src/game/CameraShake.cpp
-    src/game/CameraShake.hpp
-    src/game/MenuPause.cpp
-    src/game/MenuPause.hpp
-    src/game/Player.cpp
-    src/game/Player.hpp
-    src/game/Posture.cpp
-    src/game/Posture.hpp
-    src/game/VrCover.cpp
-    src/game/VrCover.hpp
-    src/game/ScriptedCover.cpp
-    src/game/ScriptedCover.hpp
-    src/game/Reflections.cpp
-    src/game/Reflections.hpp
-    src/game/ScopeParts.cpp
-    src/game/ScopeParts.hpp
-    src/game/ScopeCapture.cpp
-    src/game/ScopeCapture.hpp
-    src/game/GalaxyDump.cpp
-    src/game/GalaxyDump.hpp
-    src/game/GalaxyMap.cpp
-    src/game/GalaxyMap.hpp
-    src/game/WorldUi.cpp
-    src/game/WorldUi.hpp
-    src/game/ConversationWorld.cpp
-    src/game/ConversationWorld.hpp
-    src/game/AiWalk.cpp
-    src/game/AiWalk.hpp
-    src/game/SceneWaits.cpp
-    src/game/ActedOn.cpp
-    src/game/ActedOn.hpp
-    src/game/Knockdown.cpp
-    src/game/Knockdown.hpp
-    src/game/HitReaction.cpp
-    src/game/HitReaction.hpp
-    src/game/SceneWaits.hpp
-    src/game/ConversationExit.cpp
-    src/game/ConversationExit.hpp
-    src/game/SequelConversationWorld.cpp
-    src/game/SequelConversationWorld.hpp
-    src/game/ConversationWalk.cpp
-    src/game/ConversationWalk.hpp
-    src/game/SceneAction.cpp
-    src/game/SceneAction.hpp
-    src/game/SceneActionSequel.inc
-    src/game/SceneActionLe1.inc
-    src/game/ConversationFlow.cpp
-    src/game/ConversationFlow.hpp
-    src/game/SoundPlace.cpp
-    src/game/SoundPlace.hpp
-    src/game/AuthoredMoment.cpp
-    src/game/AuthoredMoment.hpp
-    src/game/UiWorldFigure.cpp
-    src/game/UiWorldFigure.hpp
-    src/game/OmniTool.cpp
-    src/game/OmniTool.hpp
-    src/game/CallTrace.cpp
-    src/game/CallTrace.hpp
-    src/game/MakoGunner.cpp
-    src/game/MakoGunner.hpp
-    src/game/Spectator.cpp
+    src/game/GunKick.cpp src/game/GunKick.hpp
+    src/game/AnimDriver.cpp src/game/AnimDriver.hpp
+    src/game/SquadGaze.cpp src/game/SquadGaze.hpp
+    src/game/Hair.cpp src/game/Hair.hpp
+    src/game/HairLook.cpp src/game/HairLook.hpp
+    src/game/HandContact.cpp src/game/HandContact.hpp
+    src/game/CollarCap.cpp src/game/CollarCap.hpp
+    src/game/GunHand.cpp src/game/GunHand.hpp
+    src/game/HandsTrace.cpp src/game/HandsTrace.hpp
+    src/game/HandAim.cpp src/game/HandAim.hpp
+    src/game/HandCalibration.cpp src/game/HandCalibration.hpp
+    src/game/HandTargets.cpp src/game/HandTargets.hpp
+    src/game/HeadSim.cpp src/game/HeadSim.hpp
+    src/game/HeadTracking.cpp src/game/HeadTracking.hpp
+    src/game/HudPieces.cpp src/game/HudPieces.hpp
+    src/game/ScreenReticle.cpp src/game/ScreenReticle.hpp
+    src/game/PowerWheel.cpp src/game/PowerWheel.hpp
+    src/game/Interact.cpp src/game/Interact.hpp
+    src/game/SquadContext.cpp src/game/SquadContext.hpp
+    src/game/SquadOrders.cpp src/game/SquadOrders.hpp
+    src/game/SquadPlace.cpp src/game/SquadPlace.hpp
+    src/game/SquadPowerWheel.cpp src/game/SquadPowerWheel.hpp
+    src/game/SquadAck.cpp src/game/SquadAck.hpp
+    src/game/CockpitProbe.cpp src/game/CockpitProbe.hpp
+    src/game/CockpitPanel.cpp src/game/CockpitPanel.hpp
+    src/game/Mako.cpp src/game/Mako.hpp
+    src/game/MakoControls.cpp src/game/MakoControls.hpp
+    src/game/MountedGun.cpp src/game/MountedGun.hpp
+    src/game/HeavyLoot.cpp src/game/HeavyLoot.hpp
+    src/game/Holsters.cpp src/game/Holsters.hpp
+    src/game/FocusPause.cpp src/game/FocusPause.hpp
+    src/game/TutorialHints.cpp src/game/TutorialHints.hpp
+    src/game/CameraCollision.cpp src/game/CameraCollision.hpp
+    src/game/CameraShake.cpp src/game/CameraShake.hpp
+    src/game/MenuPause.cpp src/game/MenuPause.hpp
+    src/game/Player.cpp src/game/Player.hpp
+    src/game/Posture.cpp src/game/Posture.hpp
+    src/game/VrCover.cpp src/game/VrCover.hpp
+    src/game/ScriptedCover.cpp src/game/ScriptedCover.hpp
+    src/game/Reflections.cpp src/game/Reflections.hpp
+    src/game/ScopeParts.cpp src/game/ScopeParts.hpp
+    src/game/ScopeCapture.cpp src/game/ScopeCapture.hpp
+    src/game/GalaxyMap.cpp src/game/GalaxyMap.hpp
+    src/game/WorldUi.cpp src/game/WorldUi.hpp
+    src/game/ConversationWorld.cpp src/game/ConversationWorld.hpp
+    src/game/AiWalk.cpp src/game/AiWalk.hpp
+    src/game/SceneWaits.cpp src/game/SceneWaits.hpp
+    src/game/ActedOn.cpp src/game/ActedOn.hpp
+    src/game/Knockdown.cpp src/game/Knockdown.hpp
+    src/game/HitReaction.cpp src/game/HitReaction.hpp
+    src/game/ConversationExit.cpp src/game/ConversationExit.hpp
+    src/game/SequelConversationWorld.cpp src/game/SequelConversationWorld.hpp
+    src/game/ConversationWalk.cpp src/game/ConversationWalk.hpp
+    src/game/SceneAction.cpp src/game/SceneAction.hpp src/game/SceneActionSequel.inc src/game/SceneActionLe1.inc
+    src/game/ConversationFlow.cpp src/game/ConversationFlow.hpp
+    src/game/SoundPlace.cpp src/game/SoundPlace.hpp
+    src/game/AuthoredMoment.cpp src/game/AuthoredMoment.hpp
+    src/game/UiWorldFigure.cpp src/game/UiWorldFigure.hpp
+    src/game/OmniTool.cpp src/game/OmniTool.hpp
+    src/game/MakoGunner.cpp src/game/MakoGunner.hpp
+    src/game/Spectator.cpp src/game/Spectator.hpp
     src/game/SceneCaptureRig.cpp
-    src/game/GalaxyProjector.cpp
-    src/game/GalaxyProjector.hpp
-    src/game/Le3GalaxyRetention.cpp
-    src/game/Le3GalaxyRetention.hpp
-    src/game/Le3GalaxyCapture.cpp
-    src/game/Le3GalaxyCapture.hpp
-    src/game/GalaxyProjectorFlow.cpp
-    src/game/GalaxyProjectorFlow.hpp
-    src/game/GalaxyRay.cpp
-    src/game/GalaxyRay.hpp
-    src/game/DepthOfFieldHold.cpp
+    src/game/GalaxyProjector.cpp src/game/GalaxyProjector.hpp
+    src/game/Le3GalaxyRetention.cpp src/game/Le3GalaxyRetention.hpp
+    src/game/Le3GalaxyCapture.cpp src/game/Le3GalaxyCapture.hpp
+    src/game/GalaxyProjectorFlow.cpp src/game/GalaxyProjectorFlow.hpp
+    src/game/GalaxyRay.cpp src/game/GalaxyRay.hpp
+    src/game/DepthOfFieldHold.cpp src/game/DepthOfFieldHold.hpp
     src/game/SceneLighting.cpp
-    src/game/DepthOfFieldHold.hpp
-    src/game/GameVignette.cpp
-    src/game/GameVignette.hpp
-    src/game/LensEffects.cpp
-    src/game/LensEffects.hpp
-    src/game/CaptureHold.cpp
-    src/game/CaptureHold.hpp
-    src/game/PausedBody.cpp
-    src/game/PausedBody.hpp
-    src/game/PoseCovers.cpp
-    src/game/PoseCovers.hpp
-    src/game/WorldDrawn.cpp
-    src/game/WorldDrawn.hpp
-    src/game/Le2GalaxyCapture.cpp
-    src/game/Le2GalaxyCapture.hpp
-    src/game/Spectator.hpp
-    src/game/Sights.cpp
-    src/game/Sights.hpp
-    src/game/ZoomedShots.cpp
-    src/game/ZoomedShots.hpp
-    src/game/SequelCooldowns.cpp
-    src/game/SequelCooldowns.hpp
-    src/game/BioticGod.cpp
-    src/game/BioticGod.hpp
-    src/game/SkeletonProbe.cpp
-    src/game/SkeletonProbe.hpp
-    src/game/SquadWeapons.cpp
-    src/game/SquadWeapons.hpp
-    src/game/Le2Squad.hpp
-    src/game/SequelPowers.hpp
-    src/game/Le2SquadWeapons.inc
-    src/game/SupportGrip.cpp
-    src/game/SupportGrip.hpp
-    src/game/Throwables.cpp
-    src/game/Throwables.hpp
-    src/game/Vent.cpp
-    src/game/Vent.hpp
-    src/game/Reload.cpp
-    src/game/Reload.hpp
-    src/game/ViewAnchor.cpp
-    src/game/ViewAnchor.hpp
-    src/game/ViewLevel.cpp
-    src/game/ViewLevel.hpp
-    src/game/Weapon.cpp
-    src/game/Weapon.hpp
+    src/game/GameVignette.cpp src/game/GameVignette.hpp
+    src/game/LensEffects.cpp src/game/LensEffects.hpp
+    src/game/CaptureHold.cpp src/game/CaptureHold.hpp
+    src/game/PausedBody.cpp src/game/PausedBody.hpp
+    src/game/PoseCovers.cpp src/game/PoseCovers.hpp
+    src/game/WorldDrawn.cpp src/game/WorldDrawn.hpp
+    src/game/Le2GalaxyCapture.cpp src/game/Le2GalaxyCapture.hpp
+    src/game/Sights.cpp src/game/Sights.hpp
+    src/game/ZoomedShots.cpp src/game/ZoomedShots.hpp
+    src/game/SequelCooldowns.cpp src/game/SequelCooldowns.hpp
+    src/game/BioticGod.cpp src/game/BioticGod.hpp
+    src/game/SquadWeapons.cpp src/game/SquadWeapons.hpp src/game/Le2Squad.hpp src/game/SequelPowers.hpp src/game/Le2SquadWeapons.inc
+    src/game/SupportGrip.cpp src/game/SupportGrip.hpp
+    src/game/Throwables.cpp src/game/Throwables.hpp
+    src/game/Vent.cpp src/game/Vent.hpp
+    src/game/Reload.cpp src/game/Reload.hpp
+    src/game/ViewAnchor.cpp src/game/ViewAnchor.hpp
+    src/game/ViewLevel.cpp src/game/ViewLevel.hpp
+    src/game/Weapon.cpp src/game/Weapon.hpp
     src/mod/Mod.cpp
     src/mod/ModApi.hpp
-    # Our UE3 reflection layer (research/34)
-    src/ue3/Handles.cpp
-    src/ue3/Handles.hpp
-    src/ue3/Layout.hpp
-    src/ue3/Memory.cpp
-    src/ue3/Memory.hpp
-    src/ue3/Names.cpp
-    src/ue3/Names.hpp
-    src/ue3/Params.cpp
-    src/ue3/Params.hpp
-    src/ue3/Reflect.cpp
-    src/ue3/Reflect.hpp
-    src/ue3/Runtime.cpp
-    src/ue3/Runtime.hpp
-    src/ue3/Types.hpp
+    # Per-game reflection runtime (game-independent ue3 files live in mevr-ue3).
+    src/ue3/Runtime.cpp src/ue3/Runtime.hpp
 )
 
-# NO_SDK: a target that doesn't link LExSDKv2 (the hot-reload host since research/34 stage 4; everything at stage 6).
+# NO_SDK: a target that doesn't link LExSDKv2 (hosts and release builds). Enforces /permissive- on NO_SDK targets;
+# /permissive is scoped strictly to LExSDKv2 targets whose generated headers require it.
 function(mevr_configure target game)
     cmake_parse_arguments(PARSE_ARGV 2 arg "NO_SDK" "" "")
-    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(${target} PRIVATE mevr-compile-defaults mevr-core bcrypt d3d11 dxgi)
     if (NOT arg_NO_SDK)
         target_link_libraries(${target} PRIVATE LESDK-${game})
+        target_compile_options(${target} PRIVATE /permissive)
     else ()
         target_compile_definitions(${target} PRIVATE MEVR_NO_LESDK)
+        target_compile_options(${target} PRIVATE /permissive-)
     endif ()
-    target_link_libraries(${target} PRIVATE mevr-minhook mevr-minhook-private version bcrypt d3d11 dxgi)
-    target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX MEVR_GAME_${game})
+    target_compile_definitions(${target} PRIVATE MEVR_GAME_${game})
+    if (MEVR_DEV_TOOLS)
+        target_compile_definitions(${target} PRIVATE MEVR_DEV_TOOLS)
+    endif ()
     if (MEVR_LE2_DIAGNOSTIC AND game STREQUAL "LE2")
         target_compile_definitions(${target} PRIVATE MEVR_LE2_DIAGNOSTIC)
     endif ()
-    # Same warning policy as the SDK's own consumers; the generated headers need /permissive.
-    target_compile_options(${target} PRIVATE /W4 /WX /permissive /utf-8 /Zc:__cplusplus /Zi
-        /wd4121 /wd4127 /wd4702)
     target_link_options(${target} PRIVATE /DEBUG)
     mevr_pdb_name_only(${target})
 endfunction()
 
-# The LE1 host's side of Halcyon's renderer: its startup, and our seams into it (OpenXR loader,
-# controller actions, motion controllers as pad 0, its view for our controller mapping, controller
-# aim in place of its head aim).
+# The LE1 host's side of Halcyon's renderer (shared core/vr/gfx/d3d11 live in mevr-core, mevr-vr, mevr-gfx, mevr-d3d11).
 set(MEVR_HALCYON_HOST_SOURCES
-    src/core/vr/AimRay.cpp
-    src/core/vr/AimRay.hpp
-    src/core/vr/Colour.cpp
-    src/core/vr/Colour.hpp
-    src/core/vr/ColourStrip.cpp
-    src/core/vr/ColourStrip.hpp
-    src/core/vr/Calibration.cpp
-    src/core/vr/Calibration.hpp
-    src/core/vr/Comfort.cpp
-    src/core/vr/Comfort.hpp
-    src/core/vr/CombatStance.cpp
-    src/core/vr/FloorLock.cpp
-    src/core/vr/Sprint.cpp
-    src/core/vr/CombatStance.hpp
-    src/core/vr/GameMenuRequest.cpp
-    src/core/vr/GameMenuRequest.hpp
-    src/core/vr/Controllers.cpp
-    src/core/vr/Handedness.cpp
-    src/core/vr/Handedness.hpp
-    src/core/vr/Controllers.hpp
-    src/core/vr/Floor.hpp
-    src/core/vr/FrameProbe.cpp
-    src/core/vr/FrameProbe.hpp
-    src/core/vr/RecentFrames.cpp
-    src/core/vr/RecentFrames.hpp
-    src/core/vr/QuestPacing.cpp
-    src/core/vr/QuestPacing.hpp
-    src/core/vr/GamePointer.cpp
-    src/core/vr/GamePointer.hpp
-    src/core/vr/GuiEvents.cpp
-    src/core/vr/GuiEvents.hpp
-    src/plugin/Voice.cpp
-    src/plugin/Voice.hpp
-    src/plugin/VoiceModel.cpp
-    src/plugin/VoiceModel.hpp
-    src/core/vr/Voice.hpp
-    src/voice/VoiceApi.h
-    src/core/vr/Upscale.cpp
-    src/core/vr/Upscale.hpp
-    src/core/Embedded.hpp
-    src/core/vr/Haptics.cpp
-    src/core/vr/Haptics.hpp
-    src/core/vr/HostView.cpp
-    src/core/vr/HudPieces.cpp
-    src/core/vr/HudPieces.hpp
-    src/core/vr/PowerWheel.cpp
-    src/core/vr/PowerWheel.hpp
-    src/core/vr/MakoControls.cpp
-    src/core/vr/MakoControls.hpp
-    src/core/vr/CockpitHazard.cpp
-    src/core/vr/CockpitHazard.hpp
-    src/core/vr/MakoGunner.cpp
-    src/core/vr/MakoGunner.hpp
-    src/core/vr/InteractLabel.cpp
-    src/core/vr/InteractLabel.hpp
-    src/core/vr/HostView.hpp
-    src/core/vr/ImageConvert.cpp
-    src/core/vr/ImageConvert.hpp
-    src/core/vr/LayerComposite.cpp
-    src/core/vr/LayerComposite.hpp
-    src/core/vr/MenuPointer.cpp
-    src/core/vr/MenuPointer.hpp
-    src/core/vr/CineScreen.cpp
-    src/core/vr/CineScreen.hpp
-    src/core/vr/PresentationHold.cpp
-    src/core/vr/PresentationHold.hpp
-    src/core/vr/TransitionFade.cpp
-    src/core/vr/TransitionFade.hpp
-    src/core/vr/MetricStereo.cpp
-    src/core/vr/MetricStereo.hpp
-    src/core/vr/OverlayPlacement.cpp
-    src/core/vr/OverlayPlacement.hpp
-    src/core/vr/PoseRecording.cpp
-    src/core/vr/PoseRecording.hpp
-    src/core/vr/Recenter.cpp
-    src/core/vr/Recenter.hpp
-    src/core/vr/SceneCaptureScope.hpp
-    src/core/vr/ScopeCapture.cpp
-    src/core/vr/ScopeArt.cpp
-    src/core/vr/GalaxyHologram.cpp
-    src/core/vr/GalaxyHologram.hpp
-    src/core/vr/GalaxyMap.cpp
-    src/core/vr/GalaxyMap.hpp
-    src/core/vr/WorldUi.cpp
-    src/core/vr/WorldUi.hpp
-    src/core/vr/ConversationWorld.cpp
-    src/core/vr/ConversationWorld.hpp
-    src/core/vr/OmniRail.cpp
-    src/core/vr/OmniRail.hpp
-    src/core/vr/OmniPad.cpp
-    src/core/vr/OmniPad.hpp
-    src/core/vr/Thespian.cpp
-    src/core/vr/Thespian.hpp
-    src/core/voice/ScriptMatch.cpp
-    src/core/voice/ScriptMatch.hpp
-    src/core/gfx/Raster.cpp
-    src/core/gfx/Raster.hpp
-    src/core/gfx/Swf.cpp
-    src/core/gfx/Swf.hpp
-    src/core/gfx/SwfFont.cpp
-    src/core/gfx/SwfFont.hpp
-    src/core/vr/Spectator.cpp
-    src/core/vr/Spectator.hpp
-    src/core/vr/ScopeCapture.hpp
-    src/core/vr/Sights.cpp
-    src/core/vr/Sights.hpp
-    src/core/vr/SquadContext.cpp
-    src/core/vr/SquadContext.hpp
-    src/core/vr/SquadGesture.cpp
-    src/core/vr/SquadGesture.hpp
-    src/core/vr/SquadPlace.cpp
-    src/core/vr/SquadPlace.hpp
-    src/core/vr/SquadPowerWheel.cpp
-    src/core/vr/SquadPowerWheel.hpp
-    src/core/vr/ArmOverlay.cpp
-    src/core/vr/ArmOverlay.hpp
-    src/core/vr/SquadParser.cpp
-    src/core/vr/SquadParser.hpp
-    src/core/vr/SquadRetreat.cpp
-    src/core/vr/SquadRetreat.hpp
-    src/core/vr/SquadStanding.cpp
-    src/core/vr/SquadStanding.hpp
-    src/core/vr/SquadMenu.cpp
-    src/core/vr/SquadMenu.hpp
-    src/core/vr/TestRequest.cpp
-    src/core/vr/TestRequest.hpp
-    src/core/vr/WheelCrop.cpp
-    src/core/vr/WheelCrop.hpp
-    src/core/xr/Floor.cpp
-    src/core/xr/Floor.hpp
-    src/core/xr/Input.cpp
-    src/core/xr/Input.hpp
-    src/core/Hotkey.cpp
-    src/core/Hotkey.hpp
-    src/core/PngFile.cpp
-    src/core/PngFile.hpp
-    src/game/GamepadMapping.cpp
-    src/game/GamepadMapping.hpp
+    src/core/vr/WorldUi.cpp src/core/vr/WorldUi.hpp
+    src/core/vr/OmniRail.cpp src/core/vr/OmniRail.hpp
+    src/core/vr/OmniPad.cpp src/core/vr/OmniPad.hpp
+    src/game/GamepadMapping.cpp src/game/GamepadMapping.hpp
     src/halcyon/le1/mevr_bridge.h
-    src/plugin/Renderer.hpp
-    src/plugin/RendererLe1.cpp
-    src/plugin/XrHost.cpp
-    src/plugin/XrHost.hpp
-    src/plugin/Calibration.cpp
-    src/plugin/Calibration.hpp
-    src/plugin/Colour.cpp
-    src/plugin/Colour.hpp
-    src/plugin/CalibrationDraw.cpp
-    src/plugin/CalibrationDraw.hpp
-    src/plugin/DrawReplay.cpp
-    src/plugin/DrawReplay.hpp
-    src/core/d3d11/ShaderReflect.cpp
-    src/core/d3d11/ShaderReflect.hpp
-    src/core/vr/ScreenMatrix.cpp
-    src/core/vr/ScreenMatrix.hpp
-    # Per-eye depth with the world's projection layer (research/78; a spike, [Stereo] submitDepth, off by default): the
-    # shared module and ME1's capture (research/80 section 6).
-    src/plugin/DepthLayer.cpp src/plugin/TemporalGuides.cpp src/plugin/MipBias.cpp src/plugin/MipBias.hpp
-    src/plugin/DepthLayer.hpp
-    src/plugin/DepthCapture.hpp
-    src/core/d3d11/VideoMemory.cpp src/core/d3d11/VideoMemory.hpp   # the `video memory:` lines (research/78)
-    src/plugin/DepthCaptureLe1.cpp
-    src/core/vr/DepthLayer.cpp
-    src/core/vr/DepthLayer.hpp
-    src/core/CallQueue.hpp
-    src/plugin/GamePointer.cpp
-    src/plugin/GamePointer.hpp
-    src/plugin/GameThreadCalls.cpp
-    src/plugin/GameThreadCalls.hpp
-    src/plugin/Halcyon.cpp
-    src/plugin/Halcyon.hpp
-    src/plugin/OpenAlSoft.cpp
-    src/plugin/OpenAlSoft.hpp
-    src/plugin/HalcyonBridge.cpp
-    src/plugin/HdrDisplayPolicy.cpp
-    src/plugin/HdrDisplayPolicy.hpp
-    src/plugin/Seams.cpp
     src/halcyon/MevrSeams.h
-    # The power VFX (research/86 section 9.7, T59): the dash kit, its renderer and the host's eye layer (MevrSeams::EyeEffects).
-    src/plugin/Vfx.cpp
-    src/plugin/Vfx.hpp
-    src/plugin/VfxDraw.cpp
-    src/plugin/VfxDraw.hpp
-    src/core/vr/VfxDash.cpp
-    src/core/vr/VfxDash.hpp
-    src/core/vr/VfxBolt.cpp
-    src/core/vr/VfxBolt.hpp
-    src/plugin/PadMerge.cpp
-    src/plugin/PadMerge.hpp
+    src/plugin/Voice.cpp src/plugin/Voice.hpp
+    src/plugin/VoiceModel.cpp src/plugin/VoiceModel.hpp
+    src/plugin/Renderer.hpp src/plugin/RendererLe1.cpp
+    src/plugin/XrHost.cpp src/plugin/XrHost.hpp
+    src/plugin/Calibration.cpp src/plugin/Calibration.hpp
+    src/plugin/Colour.cpp src/plugin/Colour.hpp
+    src/plugin/CalibrationDraw.cpp src/plugin/CalibrationDraw.hpp
+    src/plugin/DrawReplay.cpp src/plugin/DrawReplay.hpp
+    src/plugin/DepthLayer.cpp src/plugin/DepthLayer.hpp
+    src/plugin/TemporalGuides.cpp
+    src/plugin/MipBias.cpp src/plugin/MipBias.hpp
+    src/plugin/DepthCapture.hpp src/plugin/DepthCaptureLe1.cpp
+    src/plugin/GamePointer.cpp src/plugin/GamePointer.hpp
+    src/plugin/GameThreadCalls.cpp src/plugin/GameThreadCalls.hpp
+    src/plugin/Halcyon.cpp src/plugin/Halcyon.hpp
+    src/plugin/OpenAlSoft.cpp src/plugin/OpenAlSoft.hpp
+    src/plugin/HalcyonBridge.cpp
+    src/plugin/HdrDisplayPolicy.cpp src/plugin/HdrDisplayPolicy.hpp
+    src/plugin/Seams.cpp
+    src/plugin/Vfx.cpp src/plugin/Vfx.hpp
+    src/plugin/VfxDraw.cpp src/plugin/VfxDraw.hpp
+    src/plugin/PadMerge.cpp src/plugin/PadMerge.hpp
     src/plugin/FloorLock.cpp
     src/plugin/HalcyonOverlays.cpp
-    src/plugin/HandReticle.cpp
-    src/plugin/HandReticle.hpp
-    src/plugin/HudPanel.cpp
-    src/plugin/HudPanel.hpp
-    src/plugin/HudPieceLayers.cpp
-    src/plugin/HudPieceLayers.hpp
-    src/plugin/WheelPanel.cpp
-    src/plugin/WheelPanel.hpp
-    src/plugin/QuadSwapchain.cpp
-    src/plugin/QuadSwapchain.hpp
+    src/plugin/HandReticle.cpp src/plugin/HandReticle.hpp
+    src/plugin/HudPanel.cpp src/plugin/HudPanel.hpp
+    src/plugin/HudPieceLayers.cpp src/plugin/HudPieceLayers.hpp
+    src/plugin/WheelPanel.cpp src/plugin/WheelPanel.hpp
+    src/plugin/QuadSwapchain.cpp src/plugin/QuadSwapchain.hpp
     src/plugin/MevrMenu.hpp
     src/plugin/MevrMenuPointer.cpp
     src/plugin/MevrMenuTab.cpp
-    src/plugin/CineScreen.cpp
+    src/plugin/CineScreen.cpp src/plugin/CineScreen.hpp
     src/plugin/FootageHold.cpp
-    src/plugin/CineScreen.hpp
     src/plugin/PresentationHold.cpp
-    src/plugin/MetricStereo.cpp
-    src/plugin/MetricStereo.hpp
-    src/plugin/PerfProbe.cpp
-    src/plugin/PerfProbe.hpp
-    src/plugin/PerfProbeHost.hpp
-    src/plugin/PerfProbeLe1.cpp
-    src/plugin/RecentFrames.cpp
-    src/plugin/RecentFrames.hpp
-    src/plugin/QuestPacing.cpp
-    src/plugin/QuestPacing.hpp
-    src/plugin/RenderLevers.cpp
-    src/plugin/RenderLevers.hpp
-    src/plugin/RenderLeversSeams.hpp
-    src/plugin/RenderLeversTable.hpp
-    src/plugin/MotionBlurGuard.cpp
-    src/plugin/MotionBlurGuard.hpp
-    src/plugin/KeptLocks.cpp
-    src/plugin/KeptLocks.hpp
-    src/plugin/RecenterTilt.cpp
-    src/plugin/RecenterTilt.hpp
-    src/plugin/ScopeCaptureSource.cpp
-    src/plugin/ScopeCaptureSource.hpp
-    src/plugin/SightLayers.cpp
-    src/plugin/SightLayers.hpp
-    src/plugin/GalaxyHologram.cpp
-    src/plugin/GalaxyHologram.hpp
-    src/plugin/WorldUi.cpp
-    src/plugin/WorldUi.hpp
-    src/plugin/ConversationWorld.cpp
-    src/plugin/ConversationWorld.hpp
-    src/plugin/UiWorldFigure.cpp
-    src/plugin/UiWorldFigure.hpp
-    src/plugin/GalaxyHologramDraw.cpp
-    src/plugin/GalaxyHologramDraw.hpp
-    src/plugin/SightPictures.cpp
-    src/plugin/SightPictures.hpp
-    src/plugin/Spectator.cpp
-    src/plugin/Spectator.hpp
-    src/plugin/Upscale.cpp
-    src/plugin/Upscale.hpp
-    src/plugin/Glow.cpp
-    src/plugin/Glow.hpp
-    src/plugin/PowerIcons.cpp
-    src/plugin/PowerIcons.hpp
-    src/plugin/PowerWheel.cpp
-    src/plugin/PowerWheel.hpp
-    src/plugin/PowerWheelDraw.cpp
-    src/plugin/PowerWheelDraw.hpp
-    src/plugin/Swapchains.cpp
-    src/plugin/Swapchains.hpp
-    src/plugin/TestLoop.cpp
-    src/plugin/TestLoop.hpp
-    src/plugin/Vignette.cpp
-    src/plugin/Vignette.hpp
-    # The traversal cue's blink (plugin/TraversalCue): on LE1 the dip of a knockdown (game/Knockdown, research/76 section 9.2).
-    src/plugin/TraversalCue.cpp
-    src/plugin/TraversalCue.hpp
-    src/core/vr/Traversal.cpp
-    src/core/vr/Traversal.hpp
-    src/plugin/WorldPanels.cpp
-    src/plugin/WorldPanels.hpp
-    src/plugin/SquadPlaceDraw.cpp
-    src/plugin/SquadPlaceDraw.hpp
-    src/plugin/CinemaBackdropDraw.cpp
-    src/plugin/CinemaBackdropDraw.hpp
-    src/plugin/CinemaBackdrop.cpp
-    src/plugin/CinemaBackdrop.hpp
-    src/plugin/TransitionFade.cpp
-    src/plugin/TransitionFade.hpp
-    src/plugin/WristBeam.cpp
-    src/plugin/WristBeam.hpp
+    src/plugin/MetricStereo.cpp src/plugin/MetricStereo.hpp
+    src/plugin/PerfProbe.cpp src/plugin/PerfProbe.hpp
+    src/plugin/PerfProbeHost.hpp src/plugin/PerfProbeLe1.cpp
+    src/plugin/RecentFrames.cpp src/plugin/RecentFrames.hpp
+    src/plugin/QuestPacing.cpp src/plugin/QuestPacing.hpp
+    src/plugin/RenderLevers.cpp src/plugin/RenderLevers.hpp
+    src/plugin/RenderLeversSeams.hpp src/plugin/RenderLeversTable.hpp
+    src/plugin/MotionBlurGuard.cpp src/plugin/MotionBlurGuard.hpp
+    src/plugin/KeptLocks.cpp src/plugin/KeptLocks.hpp
+    src/plugin/RecenterTilt.cpp src/plugin/RecenterTilt.hpp
+    src/plugin/ScopeCaptureSource.cpp src/plugin/ScopeCaptureSource.hpp
+    src/plugin/SightLayers.cpp src/plugin/SightLayers.hpp
+    src/plugin/GalaxyHologram.cpp src/plugin/GalaxyHologram.hpp
+    src/plugin/WorldUi.cpp src/plugin/WorldUi.hpp
+    src/plugin/ConversationWorld.cpp src/plugin/ConversationWorld.hpp
+    src/plugin/UiWorldFigure.cpp src/plugin/UiWorldFigure.hpp
+    src/plugin/GalaxyHologramDraw.cpp src/plugin/GalaxyHologramDraw.hpp
+    src/plugin/SightPictures.cpp src/plugin/SightPictures.hpp
+    src/plugin/Spectator.cpp src/plugin/Spectator.hpp
+    src/plugin/Upscale.cpp src/plugin/Upscale.hpp
+    src/plugin/Glow.cpp src/plugin/Glow.hpp
+    src/plugin/PowerIcons.cpp src/plugin/PowerIcons.hpp
+    src/plugin/PowerWheel.cpp src/plugin/PowerWheel.hpp
+    src/plugin/PowerWheelDraw.cpp src/plugin/PowerWheelDraw.hpp
+    src/plugin/Swapchains.cpp src/plugin/Swapchains.hpp
+    src/plugin/TestLoop.cpp src/plugin/TestLoop.hpp
+    src/plugin/Vignette.cpp src/plugin/Vignette.hpp
+    src/plugin/TraversalCue.cpp src/plugin/TraversalCue.hpp
+    src/plugin/WorldPanels.cpp src/plugin/WorldPanels.hpp
+    src/plugin/SquadPlaceDraw.cpp src/plugin/SquadPlaceDraw.hpp
+    src/plugin/CinemaBackdropDraw.cpp src/plugin/CinemaBackdropDraw.hpp
+    src/plugin/CinemaBackdrop.cpp src/plugin/CinemaBackdrop.hpp
+    src/plugin/TransitionFade.cpp src/plugin/TransitionFade.hpp
+    src/plugin/WristBeam.cpp src/plugin/WristBeam.hpp
 )
 
 # Text embedded at build time as a char array (tools/cmake/EmbedText.cmake; the declarations in src/core/Embedded.hpp):
@@ -1313,189 +897,133 @@ mevr_embed_text(external/fsr1/ffx_a.h kFfxA MEVR_EMBEDDED_FFX_A)
 mevr_embed_text(external/fsr1/ffx_fsr1.h kFfxFsr1 MEVR_EMBEDDED_FFX_FSR1)
 set(MEVR_FSR_EMBEDDED ${MEVR_EMBEDDED_FFX_A} ${MEVR_EMBEDDED_FFX_FSR1})
 
-# Shared sequel menu, calibration and wrist presentation. Native capture/input are separate service gates.
+# Shared sequel menu, calibration and wrist presentation.
 set(MEVR_SEQUEL_MENU_SOURCES
-src/plugin/MainMenu.cpp src/plugin/MainMenu.hpp src/plugin/MainMenuSettings.cpp
-                src/core/vr/RenderTarget.cpp src/core/vr/RenderTarget.hpp   # the render target from the headset (ME1's rule)
-                src/plugin/MainMenuSettings.hpp src/plugin/Calibration.cpp src/plugin/Calibration.hpp src/plugin/CalibrationDraw.cpp
-                src/plugin/CalibrationDraw.hpp src/plugin/ArmSample.cpp src/plugin/ArmSample.hpp src/core/vr/MenuPointer.cpp src/core/vr/MenuPointer.hpp src/core/vr/GameMenuRequest.cpp
-                src/core/vr/GameMenuRequest.hpp src/core/vr/CineScreen.cpp src/core/vr/CineScreen.hpp
-                src/core/vr/ConversationWorld.cpp src/core/vr/ConversationWorld.hpp src/core/vr/WorldUi.cpp src/core/vr/WorldUi.hpp
-                src/core/vr/OverlayPlacement.cpp src/core/vr/OverlayPlacement.hpp
-                # The omni-tool's rail (M4.3, research/le2-menus.md "The rail on ME2"): LE1's module, drawn with ME1's art from
-                # the player's cache (plugin/RailArt, core/gfx), beside the game's screens (plugin/WorldUi's host side), its tap
-                # at the left wrist (core/vr/HudPieces' wrist point) and its pointer (core/vr/GamePointer).
-                src/plugin/OmniToolRail.cpp src/plugin/OmniToolRail.hpp src/plugin/RailArt.cpp src/plugin/RailArt.hpp
-                src/core/vr/OmniRail.cpp src/core/vr/OmniRail.hpp src/core/vr/OmniPower.hpp src/core/vr/GamePointer.cpp
-                src/core/vr/GamePointer.hpp src/core/vr/HudPieces.cpp src/core/vr/HudPieces.hpp src/core/gfx/Raster.cpp
-                src/core/gfx/Raster.hpp src/core/gfx/Swf.cpp src/core/gfx/Swf.hpp src/core/gfx/SwfFont.cpp src/core/gfx/SwfFont.hpp
-                src/plugin/WorldUi.cpp src/plugin/WorldUi.hpp
-                # The figure screens' squad member as the game renders it (research/57 section 12): the sequels' adapter of
-                # LE1's plugin/UiWorldFigure (MevrSeams::WorldUiFigure, WorldUiFigureFrame).
-                src/plugin/UiWorldFigureSequel.cpp src/plugin/UiWorldFigure.hpp
-                src/plugin/Thespian.cpp src/plugin/Thespian.hpp src/core/vr/Thespian.cpp src/core/vr/Thespian.hpp
-                src/core/voice/ScriptMatch.cpp src/core/voice/ScriptMatch.hpp
-                src/plugin/GamePointer.cpp src/plugin/GamePointer.hpp src/plugin/WristBeam.cpp src/plugin/WristBeam.hpp
-                src/core/vr/GuiEvents.cpp src/core/vr/GuiEvents.hpp
-                # Entry.cpp's ExitProcess hook asks it with the menu; nothing writes its request on ME2 yet (MEVR Setup, M7.2).
-                src/plugin/SetupRequest.cpp src/plugin/SetupRequest.hpp src/core/Json.cpp src/core/Json.hpp
-                src/core/UpdateNotice.cpp src/core/UpdateNotice.hpp  # the menu's new-version line (MEVR Setup's update-check.json)
-                # Report a problem and the crash offer (research/33 section 8, T52): the menu's Advanced > Diagnostics > Report
-                # starts the setup copy in this game's ASI folder, which writes the zip for the game it sits in.
-                src/plugin/ReportRequest.cpp src/plugin/ReportRequest.hpp src/install/ReportMarks.hpp
-                # The headset tour's Tour section (research/113): tools/headset-tour.ps1's stop and the owner's answer.
-                src/plugin/HeadsetTour.cpp src/plugin/HeadsetTour.hpp src/core/vr/HeadsetTour.cpp src/core/vr/HeadsetTour.hpp
+    src/core/vr/WorldUi.cpp src/core/vr/WorldUi.hpp
+    src/core/vr/OmniRail.cpp src/core/vr/OmniRail.hpp
+    src/plugin/MainMenu.cpp src/plugin/MainMenu.hpp
+    src/plugin/MainMenuSettings.cpp src/plugin/MainMenuSettings.hpp
+    src/plugin/Calibration.cpp src/plugin/Calibration.hpp
+    src/plugin/CalibrationDraw.cpp src/plugin/CalibrationDraw.hpp
+    src/plugin/ArmSample.cpp src/plugin/ArmSample.hpp
+    src/plugin/OmniToolRail.cpp src/plugin/OmniToolRail.hpp
+    src/plugin/RailArt.cpp src/plugin/RailArt.hpp
+    src/plugin/WorldUi.cpp src/plugin/WorldUi.hpp
+    src/plugin/UiWorldFigureSequel.cpp src/plugin/UiWorldFigure.hpp
+    src/plugin/Thespian.cpp src/plugin/Thespian.hpp
+    src/plugin/GamePointer.cpp src/plugin/GamePointer.hpp
+    src/plugin/WristBeam.cpp src/plugin/WristBeam.hpp
+    src/plugin/SetupRequest.cpp src/plugin/SetupRequest.hpp
+    src/plugin/ReportRequest.cpp src/plugin/ReportRequest.hpp
+    src/plugin/HeadsetTour.cpp src/plugin/HeadsetTour.hpp
 )
 
-# ME1's frame-breakdown probe and render levers in the sequels' hosts (research/sequel-render-levers.md "Shared module"):
-# the same modules as LE1's list above, with the sequels' adapter for the probe (plugin/PerfProbeSequel) in place of LE1's
-# (plugin/PerfProbeLe1). The levers read each game's rows of engine/Addresses.hpp through plugin/RenderLeversTable.
+# Shared sequel frame-breakdown probe, render levers, draw replay, and pacing.
 set(MEVR_SEQUEL_RENDER_PERF_SOURCES
     src/plugin/PerfProbe.cpp src/plugin/PerfProbe.hpp src/plugin/PerfProbeHost.hpp src/plugin/PerfProbeSequel.cpp
     src/plugin/RecentFrames.cpp src/plugin/RecentFrames.hpp
-    src/core/vr/FrameProbe.cpp src/core/vr/FrameProbe.hpp src/core/vr/RecentFrames.cpp src/core/vr/RecentFrames.hpp
     src/plugin/RenderLevers.cpp src/plugin/RenderLevers.hpp src/plugin/RenderLeversSeams.hpp src/plugin/RenderLeversTable.hpp
-    src/plugin/SceneCaptureTarget.hpp src/core/vr/SceneCaptureScope.hpp
+    src/plugin/SceneCaptureTarget.hpp
     src/plugin/DrawReplay.cpp src/plugin/DrawReplay.hpp
-    src/core/d3d11/ShaderReflect.cpp src/core/d3d11/ShaderReflect.hpp src/core/vr/ScreenMatrix.cpp src/core/vr/ScreenMatrix.hpp
-    # ME1's frame pacing (research/22, T10): the early wait, the full loop and the streamed-Meta cadence watch, through
-    # MevrSeams group 7 in the renderers' RunFrame.
-    src/plugin/QuestPacing.cpp src/plugin/QuestPacing.hpp src/core/vr/QuestPacing.cpp src/core/vr/QuestPacing.hpp
+    src/plugin/QuestPacing.cpp src/plugin/QuestPacing.hpp
+)
+
+# Shared sequel host plugins (used by both ME2 and ME3 hosts).
+set(MEVR_SEQUEL_HOST_COMMON_SOURCES
+    src/game/GamepadMapping.cpp src/game/GamepadMapping.hpp
+    src/halcyon/MevrSeams.h src/halcyon/MevrMetricView.h
+    src/plugin/KeptLocks.cpp src/plugin/KeptLocks.hpp
+    src/plugin/MotionBlurGuard.cpp src/plugin/MotionBlurGuard.hpp
+    src/plugin/HalcyonSequelBridge.cpp src/plugin/HalcyonSequelBridge.hpp
+    src/plugin/SequelOverlays.cpp
+    src/plugin/ConversationUi.cpp src/plugin/ConversationUi.hpp
+    src/plugin/Seams.cpp
+    src/plugin/RecenterTilt.cpp src/plugin/RecenterTilt.hpp
+    src/plugin/HdrDisplayPolicy.cpp src/plugin/HdrDisplayPolicy.hpp
+    src/plugin/Vfx.cpp src/plugin/Vfx.hpp
+    src/plugin/VfxDraw.cpp src/plugin/VfxDraw.hpp
+    src/plugin/GameThreadCalls.cpp src/plugin/GameThreadCalls.hpp
+    src/plugin/Renderer.hpp
+    src/plugin/PadMerge.cpp src/plugin/PadMerge.hpp
+    src/plugin/FloorLock.cpp src/plugin/FloorLock.hpp
+    src/plugin/EyeCopy.cpp src/plugin/EyeCopy.hpp
+    src/plugin/Colour.cpp src/plugin/Colour.hpp
+    src/plugin/Upscale.cpp src/plugin/Upscale.hpp ${MEVR_FSR_EMBEDDED}
+    src/plugin/Swapchains.cpp src/plugin/Swapchains.hpp
+    src/plugin/Vignette.cpp src/plugin/Vignette.hpp
+    src/plugin/HudPanel.cpp src/plugin/HudPanel.hpp
+    src/plugin/QuadSwapchain.cpp src/plugin/QuadSwapchain.hpp
+    src/plugin/HandReticle.cpp src/plugin/HandReticle.hpp
+    src/plugin/HudPieceLayers.cpp src/plugin/HudPieceLayers.hpp
+    src/plugin/WheelPanel.cpp src/plugin/WheelPanel.hpp
+    src/plugin/ScopeCaptureSource.cpp src/plugin/SightLayers.cpp src/plugin/SightPictures.cpp
+    src/plugin/Spectator.cpp src/plugin/Spectator.hpp
+    src/plugin/TraversalCue.cpp src/plugin/TraversalCue.hpp
+    src/plugin/PowerWheel.cpp src/plugin/PowerWheelDraw.cpp src/plugin/PowerIcons.cpp src/plugin/Glow.cpp
+    src/plugin/SquadPlaceDraw.cpp src/plugin/GalaxyHologramDraw.cpp
+    src/plugin/GalaxyHologram.cpp src/plugin/GalaxyHologram.hpp src/plugin/PovSwap.hpp
+    src/plugin/CineScreen.cpp src/plugin/CineScreen.hpp
+    src/plugin/FootageHold.cpp src/plugin/FootageHold.hpp
+    src/plugin/PresentationHold.cpp
+    src/plugin/MetricStereo.cpp src/plugin/MetricStereo.hpp
+    src/plugin/DepthLayer.cpp src/plugin/DepthLayer.hpp
+    src/plugin/TemporalGuides.cpp
+    src/plugin/MipBias.cpp src/plugin/MipBias.hpp
+    src/plugin/DepthCapture.hpp src/plugin/DepthCaptureSequel.cpp
+    src/plugin/AlternateEyeController.cpp src/plugin/AlternateEyeController.hpp src/plugin/AlternateEyeExperiment.hpp
+    src/plugin/SequelCinema.cpp src/plugin/SequelCinema.hpp
+    src/plugin/SequelWeaponLayers.cpp src/plugin/SequelWeaponLayers.hpp
+    src/plugin/SequelSquadLayers.cpp src/plugin/SequelSquadLayers.hpp
+    src/plugin/CinemaBackdrop.cpp src/plugin/CinemaBackdrop.hpp
+    src/plugin/CinemaBackdropDraw.cpp src/plugin/CinemaBackdropDraw.hpp
+    src/plugin/TransitionFade.cpp src/plugin/TransitionFade.hpp
+    src/plugin/WorldPanels.cpp src/plugin/WorldPanels.hpp
+    src/plugin/XrHost.cpp src/plugin/XrHost.hpp
+    src/plugin/TestLoop.cpp src/plugin/TestLoop.hpp
+    src/plugin/MenusLe2.cpp src/plugin/MenusLe2.hpp
+    ${MEVR_SEQUEL_RENDER_PERF_SOURCES}
 )
 
 function(mevr_add_plugin game)
     set(host MEVR-${game})
-    set(host_sources ${MEVR_HOST_SOURCES} ${MEVR_CORE_SOURCES})
+    set(host_sources ${MEVR_HOST_SOURCES})
+    set(host_libs mevr-core OpenXR::headers)
     set(with_halcyon OFF)
     set(with_main_menu OFF)
     set(mod_sources ${MEVR_MOD_SOURCES})
+    set(mod_libs mevr-core mevr-ue3 mevr-ik mevr-vr mevr-d3d11)
+    if (MEVR_DEV_TOOLS)
+        list(APPEND mod_sources ${MEVR_DEV_TOOLS_MOD_SOURCES})
+    endif ()
     if (game STREQUAL "LE3")
-        list(APPEND mod_sources src/game/Le3Gui.cpp src/game/Le3Gui.hpp src/core/Json.cpp src/core/Json.hpp)
-    endif ()
-    if (game STREQUAL "LE2")
-        list(APPEND mod_sources src/core/Json.cpp src/core/Json.hpp)  # game/GalaxyProjectorFlow's status (the sequels' galaxy flow)
-    endif ()
-    if (game STREQUAL "LE1")
-        list(APPEND mod_sources src/core/Json.cpp src/core/Json.hpp)  # game/AnimDriver's generated clips (tools/motion)
-    endif ()
-    if (game STREQUAL "LE2" OR game STREQUAL "LE3")
-        list(APPEND mod_sources src/core/vr/GalaxyRay.cpp src/core/vr/GalaxyRay.hpp)  # game/GalaxyRay: the map picked by a ray
+        list(APPEND mod_sources src/game/Le3Gui.cpp src/game/Le3Gui.hpp)
     endif ()
     if (MEVR_LE2_DIAGNOSTIC AND game STREQUAL "LE2")
-        list(APPEND mod_sources src/engine/Le2DiagnosticHost.cpp src/engine/Le2DiagnosticHost.hpp
+        list(APPEND mod_sources
+            src/engine/Legacy.cpp src/engine/Legacy.hpp
+            src/engine/Le2DiagnosticHost.cpp src/engine/Le2DiagnosticHost.hpp
             src/engine/Le2ControlHost.cpp src/engine/Le2ControlHost.hpp
             src/engine/Le2InputControl.inc src/engine/Le2InputContext.hpp src/engine/Le2InputContext.inc
             src/core/qa/DiagnosticPad.cpp src/core/qa/DiagnosticPad.hpp
             src/engine/Le2DiagnosticObservation.cpp src/engine/Le2DiagnosticObservation.hpp
             src/core/qa/BoundedUtf16.cpp src/core/qa/BoundedUtf16.hpp
-            src/core/qa/ControlProtocol.cpp src/core/qa/ControlProtocol.hpp src/core/Json.cpp src/core/Json.hpp)
+            src/core/qa/ControlProtocol.cpp src/core/qa/ControlProtocol.hpp)
     endif ()
-    # LE2: Halcyon's ME2 renderer in the host (src/halcyon/le2, plugin/HalcyonLe2; docs/le2-from-le1.md 3.1). Not in the
-    # diagnostic host, which has no Present path.
+    # LE2: Halcyon's ME2 renderer in the host (src/halcyon/le2, plugin/HalcyonLe2; docs/le2-from-le1.md 3.1).
     set(with_halcyon_le2 OFF)
     if (MEVR_HALCYON AND game STREQUAL "LE2" AND NOT MEVR_LE2_DIAGNOSTIC)
         set(with_halcyon_le2 ON)
-        list(APPEND host_sources src/plugin/HalcyonLe2.cpp src/plugin/HalcyonLe2.hpp src/plugin/HalcyonLe2Bridge.cpp
-            src/plugin/FirewalkerHotas.hpp src/core/vr/MakoControls.cpp src/engine/XrToUnreal.cpp
+        list(APPEND host_libs mevr-vr mevr-gfx mevr-d3d11 mevr-ik)
+        list(APPEND host_sources
+            ${MEVR_SEQUEL_HOST_COMMON_SOURCES}
+            src/halcyon/le2/mevr_bridge.h
+            src/plugin/HalcyonLe2.cpp src/plugin/HalcyonLe2.hpp src/plugin/HalcyonLe2Bridge.cpp
+            src/plugin/RendererLe2.cpp
+            src/plugin/FirewalkerHotas.hpp src/engine/XrToUnreal.cpp
             src/plugin/SkycarControls.cpp src/plugin/SkycarControls.hpp
-            src/core/ik/Rigid.cpp src/core/ik/Ik.cpp
-            src/plugin/KeptLocks.cpp src/plugin/KeptLocks.hpp   # the quit-time lock guard, as LE1's (research/36)
-            src/plugin/MotionBlurGuard.cpp src/plugin/MotionBlurGuard.hpp   # ME1's and ME3's (research/le2-motion-blur-guard.md)
-            src/plugin/HalcyonSequelBridge.cpp src/plugin/HalcyonSequelBridge.hpp src/plugin/SequelOverlays.cpp
-            src/plugin/IndexEdit.cpp src/plugin/IndexEdit.hpp   # the mod's index buffer edits (v53, research/130)
-            src/plugin/ConversationUi.cpp src/plugin/ConversationUi.hpp   # a conversation's subtitle and wheel on their quads
-            src/plugin/Seams.cpp src/halcyon/MevrSeams.h src/plugin/RecenterTilt.cpp src/plugin/RecenterTilt.hpp
-            src/core/vr/Recenter.cpp src/core/vr/Recenter.hpp
-            src/plugin/HdrDisplayPolicy.cpp src/plugin/HdrDisplayPolicy.hpp
-            # The power VFX (research/86 section 9.7, T59): ME2's renderer calls MevrSeams::EyeEffects.
-            src/plugin/Vfx.cpp src/plugin/Vfx.hpp src/plugin/VfxDraw.cpp src/plugin/VfxDraw.hpp src/core/vr/VfxDash.cpp src/core/vr/VfxDash.hpp
-            src/core/vr/VfxBolt.cpp src/core/vr/VfxBolt.hpp
-            src/plugin/Voice.cpp src/plugin/Voice.hpp src/plugin/VoiceModel.cpp src/plugin/VoiceModel.hpp
-            src/halcyon/le2/mevr_bridge.h src/core/CallQueue.hpp src/plugin/GameThreadCalls.cpp src/plugin/GameThreadCalls.hpp
-            src/game/GamepadMapping.cpp src/game/GamepadMapping.hpp
-            src/core/vr/Controllers.cpp src/core/vr/Controllers.hpp src/core/xr/Input.cpp src/core/xr/Input.hpp
-            src/core/vr/Handedness.cpp src/core/vr/Handedness.hpp   # the gun in either hand: the sample in role order (research/89)
-            src/plugin/Renderer.hpp src/plugin/RendererLe2.cpp
-            # The motion controllers as the game's pad with the mod's flags (plugin/PadMerge, LE1's mapping).
-            src/plugin/PadMerge.cpp src/plugin/PadMerge.hpp
-            # The floor lock (plugin/FloorLock, LE1's): the view's centre at the player's eye height over the pawn's floor.
-            src/plugin/FloorLock.cpp src/plugin/FloorLock.hpp src/core/vr/FloorLock.cpp src/core/vr/FloorLock.hpp
-            src/core/vr/Calibration.cpp src/core/vr/Calibration.hpp
-            src/core/vr/CombatStance.cpp src/core/vr/CombatStance.hpp   # the constant eye (MevrSeams::ConstantFpEye, research/38 B)
-            # The game's float swap chain drawn into the eye images (plugin/EyeCopy over core/d3d11/Blit), and ME1's colour
-            # correction in that copy (plugin/Colour, core/vr/Colour; research/le2-picture.md).
-            src/plugin/EyeCopy.cpp src/plugin/EyeCopy.hpp src/core/d3d11/Blit.cpp src/core/d3d11/Blit.hpp
-            src/core/d3d11/VideoMemory.cpp src/core/d3d11/VideoMemory.hpp   # the `video memory:` lines (research/78)
-            src/plugin/Colour.cpp src/plugin/Colour.hpp src/core/vr/Colour.cpp src/core/vr/Colour.hpp
-            # ME1's eye upscale in that copy (plugin/Upscale, core/vr/Upscale: FSR 1; research/27 "One eye-image pipeline").
-            src/plugin/Upscale.cpp src/plugin/Upscale.hpp src/core/vr/Upscale.cpp src/core/vr/Upscale.hpp
-            src/core/Embedded.hpp ${MEVR_FSR_EMBEDDED}
-            # Our layers at xrEndFrame (MevrBridge::OverlayLayers): the swapchain budget and the modules that run on LE2.
-            src/plugin/Swapchains.cpp src/plugin/Swapchains.hpp
-            src/core/vr/SwapchainBudget.hpp src/plugin/Vignette.cpp src/plugin/Vignette.hpp src/core/vr/Comfort.cpp
-            src/core/vr/Comfort.hpp
-            # The body-locked HUD panel (plugin/HudPanel, LE1's core of HalcyonOverlays) and our quads' swapchains.
-            src/plugin/HudPanel.cpp src/plugin/HudPanel.hpp src/plugin/QuadSwapchain.cpp src/plugin/QuadSwapchain.hpp
-            src/plugin/HandReticle.cpp src/plugin/HandReticle.hpp
-            src/core/vr/OverlayPlacement.cpp src/core/vr/OverlayPlacement.hpp
-            # The HUD pieces on the body (plugin/HudPieceLayers, LE1's): the status at the wrist, the weapon panel on the gun.
-            src/plugin/HudPieceLayers.cpp src/plugin/HudPieceLayers.hpp src/core/vr/HudPieces.cpp src/core/vr/HudPieces.hpp
-            # The game's wheels at the hand (plugin/WheelPanel, LE1's).
-            src/plugin/WheelPanel.cpp src/plugin/WheelPanel.hpp src/core/vr/WheelCrop.cpp src/core/vr/WheelCrop.hpp
-            src/core/vr/InteractLabel.cpp src/core/vr/InteractLabel.hpp
-            # The gun's sights and the scope (plugin/SightLayers, LE1's).
-            src/core/vr/ScopeArt.cpp src/core/vr/ScopeCapture.cpp src/core/vr/Sights.cpp
-            src/plugin/ScopeCaptureSource.cpp src/plugin/SightLayers.cpp src/plugin/SightPictures.cpp
-            # The streamer view (research/49): the spectator's composite and window, every game's host since 2026-11-23.
-            src/plugin/Spectator.cpp src/plugin/Spectator.hpp src/core/vr/Spectator.cpp src/core/vr/Spectator.hpp
-            # Traversal's cue and blink (research/le2-traversal.md).
-            src/plugin/TraversalCue.cpp src/plugin/TraversalCue.hpp src/core/vr/Traversal.cpp src/core/vr/Traversal.hpp
-            # ME1's left-hand power wheel, coach and target marker.
-            src/core/vr/PowerWheel.cpp src/core/vr/SquadPlace.cpp src/core/vr/SquadPowerWheel.cpp src/core/vr/ArmOverlay.cpp
-            src/plugin/PowerWheel.cpp src/plugin/PowerWheelDraw.cpp src/plugin/PowerIcons.cpp src/plugin/Glow.cpp
-            src/plugin/SquadPlaceDraw.cpp src/plugin/GalaxyHologramDraw.cpp
-            src/core/vr/SquadMenu.cpp
-            # The galaxy map's window and view hold over the CIC's projector (ME1's, every game: game/GalaxyProjector).
-            src/plugin/GalaxyHologram.cpp src/plugin/GalaxyHologram.hpp src/plugin/PovSwap.hpp
-            src/core/vr/GalaxyHologram.cpp src/core/vr/GalaxyHologram.hpp
-            src/core/vr/GalaxyMap.cpp src/core/vr/GalaxyMap.hpp
-            # ME1's 3D cinema screen for conversations and cutscenes, its floor and horizon, the dip from black and the
-            # world-locked placement (research/52, research/le2-cinema.md): LE1's modules, shared.
-            src/plugin/CineScreen.cpp src/plugin/CineScreen.hpp src/core/vr/CineScreen.cpp src/core/vr/CineScreen.hpp
-            src/plugin/FootageHold.cpp src/plugin/FootageHold.hpp   # remote shots at half rate (research/85)
-            # ME1's front end on one presentation (research/56, T18): the title on the 3D screen, no flips at start-up.
-            src/plugin/PresentationHold.cpp src/core/vr/PresentationHold.cpp src/core/vr/PresentationHold.hpp
-            # Life-size stereo (research/30 section 9): ME1's plan, shared; the render-side edits in src/halcyon/MevrMetricView.h.
-            src/plugin/MetricStereo.cpp src/plugin/MetricStereo.hpp src/core/vr/MetricStereo.cpp src/core/vr/MetricStereo.hpp
-            src/halcyon/MevrMetricView.h
-            # Per-eye depth with the world's projection layer (research/80; a spike, [Stereo] submitDepth, off by default):
-            # LE1's shared module with the sequels' capture (every eye render's own scene render, the pair latch).
-            src/plugin/DepthLayer.cpp src/plugin/TemporalGuides.cpp src/plugin/MipBias.cpp src/plugin/MipBias.hpp src/plugin/DepthLayer.hpp src/plugin/DepthCapture.hpp src/plugin/DepthCaptureSequel.cpp
-            src/core/vr/DepthLayer.cpp src/core/vr/DepthLayer.hpp
-            # The hybrid stereo's controller (research/78, [Stereo] alternateFrameWarp): the sequels' one copy.
-            src/plugin/AlternateEyeController.cpp src/plugin/AlternateEyeController.hpp src/plugin/AlternateEyeExperiment.hpp
-            src/plugin/SequelCinema.cpp src/plugin/SequelCinema.hpp
-            src/plugin/SequelWeaponLayers.cpp src/plugin/SequelWeaponLayers.hpp
-            src/plugin/SequelSquadLayers.cpp src/plugin/SequelSquadLayers.hpp
-            src/core/vr/ConversationWorld.cpp src/core/vr/ConversationWorld.hpp
-            src/plugin/CinemaBackdrop.cpp src/plugin/CinemaBackdrop.hpp src/plugin/CinemaBackdropDraw.cpp
-            src/plugin/CinemaBackdropDraw.hpp src/plugin/TransitionFade.cpp src/plugin/TransitionFade.hpp
-            src/core/vr/TransitionFade.cpp src/core/vr/TransitionFade.hpp src/plugin/WorldPanels.cpp src/plugin/WorldPanels.hpp
-            # Our actions, vibration and the floor on Halcyon's session (plugin/XrHost, as LE1's).
-            src/plugin/XrHost.cpp src/plugin/XrHost.hpp src/core/vr/Haptics.cpp src/core/vr/Haptics.hpp src/core/xr/Floor.cpp
-            src/core/xr/Floor.hpp src/core/vr/Floor.hpp
-            # The test loop (plugin/TestLoop: snapshots, pose recording and replay) and what it needs.
-            src/plugin/TestLoop.cpp src/plugin/TestLoop.hpp src/core/vr/AimRay.cpp src/core/vr/AimRay.hpp
-            src/core/vr/HostView.cpp src/core/vr/HostView.hpp src/core/vr/ImageConvert.cpp src/core/vr/ImageConvert.hpp
-            src/core/vr/LayerComposite.cpp src/core/vr/LayerComposite.hpp src/core/vr/PoseRecording.cpp
-            src/core/vr/PoseRecording.hpp src/core/vr/TestRequest.cpp src/core/vr/TestRequest.hpp src/core/Hotkey.cpp
-            src/core/Hotkey.hpp src/core/PngFile.cpp src/core/PngFile.hpp
-            # Our menus' glue on ME2's renderer (plugin/MenusLe2: its OnMenuKey and MainMenuOpen seams, empty without the menu).
-            src/plugin/MenusLe2.cpp src/plugin/MenusLe2.hpp
-            ${MEVR_SEQUEL_RENDER_PERF_SOURCES})
+            src/plugin/IndexEdit.cpp src/plugin/IndexEdit.hpp   # ME2 skycab hidden triangles (v53, research/130)
+            src/plugin/Voice.cpp src/plugin/Voice.hpp src/plugin/VoiceModel.cpp src/plugin/VoiceModel.hpp)
         if (MEVR_MAIN_MENU)
-            # Our main menu and the guided calibration on ME2 (docs/le2-continuation-plan.md M4.1, M4.2; research/le2-menus.md):
-            # the same modules as LE1's, in the host (not hot-reloaded).
             set(with_main_menu ON)
             list(APPEND host_sources ${MEVR_SEQUEL_MENU_SOURCES})
         endif ()
@@ -1503,87 +1031,44 @@ function(mevr_add_plugin game)
     set(with_halcyon_le3 OFF)
     if (MEVR_HALCYON AND game STREQUAL "LE3")
         set(with_halcyon_le3 ON)
-        # One shared controller/floor/input/capture implementation. Gameplay/UI service ports are separate gates.
-        list(APPEND host_sources src/plugin/HalcyonLe3.cpp src/plugin/HalcyonLe3.hpp src/plugin/Seams.cpp src/halcyon/MevrSeams.h
-            src/plugin/Vfx.cpp src/plugin/VfxDraw.cpp src/core/vr/VfxDash.cpp src/core/vr/VfxBolt.cpp   # the power VFX (research/86 sections 9.7, 9.12: LE3's renderer calls EyeEffects)
-            src/plugin/KeptLocks.cpp src/plugin/KeptLocks.hpp   # the quit-time lock guard, as LE1's (research/36)
-            src/plugin/RecenterTilt.cpp src/plugin/RecenterTilt.hpp src/core/vr/Recenter.cpp src/core/vr/Recenter.hpp
-            src/plugin/Le3SceneCapture.cpp src/plugin/Le3SceneCapture.hpp src/plugin/SceneCaptureTarget.hpp
-            src/plugin/MotionBlurGuard.cpp src/plugin/MotionBlurGuard.hpp
-            src/plugin/HalcyonLe3Bridge.cpp src/plugin/RendererLe3.cpp src/halcyon/le3/mevr_bridge.h
-            src/plugin/HalcyonSequelBridge.cpp src/plugin/HalcyonSequelBridge.hpp src/plugin/SequelOverlays.cpp
-            src/plugin/IndexEdit.cpp src/plugin/IndexEdit.hpp   # the mod's index buffer edits (v53, research/130)
-            src/plugin/ConversationUi.cpp src/plugin/ConversationUi.hpp
-            src/plugin/HdrDisplayPolicy.cpp src/plugin/HdrDisplayPolicy.hpp
-            src/plugin/GameThreadCalls.cpp src/plugin/XrHost.cpp src/plugin/FloorLock.cpp src/plugin/PadMerge.cpp
-            src/plugin/TestLoop.cpp src/plugin/Swapchains.cpp src/plugin/EyeCopy.cpp src/plugin/Colour.cpp
-            src/plugin/Upscale.cpp src/plugin/Upscale.hpp src/core/vr/Upscale.cpp src/core/vr/Upscale.hpp ${MEVR_FSR_EMBEDDED}
-            src/game/GamepadMapping.cpp src/core/vr/Controllers.cpp src/core/xr/Input.cpp src/core/xr/Floor.cpp
-            src/core/vr/Handedness.cpp src/core/vr/Handedness.hpp   # the gun in either hand: the sample in role order (research/89)
-            src/core/vr/Haptics.cpp src/core/vr/FloorLock.cpp src/core/vr/Calibration.cpp src/core/vr/Comfort.cpp
-            src/core/vr/CombatStance.cpp   # the constant eye (MevrSeams::ConstantFpEye, research/38 B)
-            src/core/vr/AimRay.cpp src/core/vr/HostView.cpp src/core/vr/ImageConvert.cpp src/core/vr/LayerComposite.cpp
-            src/core/vr/PoseRecording.cpp src/core/vr/Colour.cpp src/core/d3d11/Blit.cpp src/core/PngFile.cpp
-            src/core/d3d11/VideoMemory.cpp src/core/d3d11/VideoMemory.hpp   # the `video memory:` lines (research/78)
-            src/core/Hotkey.cpp src/core/vr/TestRequest.cpp
-            src/plugin/MenusLe2.cpp src/plugin/MenusLe2.hpp src/plugin/WorldPanels.cpp src/plugin/WorldPanels.hpp
-            src/plugin/SequelCinema.cpp src/plugin/SequelCinema.hpp
-            src/plugin/SequelWeaponLayers.cpp src/plugin/SequelWeaponLayers.hpp
-            src/plugin/SequelSquadLayers.cpp src/plugin/SequelSquadLayers.hpp
-            src/plugin/CineScreen.cpp src/core/vr/CineScreen.cpp src/plugin/FootageHold.cpp   # FootageHold: research/85
-            src/plugin/PresentationHold.cpp src/core/vr/PresentationHold.cpp   # ME1's front end (research/56, T18)
-            src/plugin/MetricStereo.cpp src/core/vr/MetricStereo.cpp src/halcyon/MevrMetricView.h   # life-size stereo (research/30 section 9)
-            # Per-eye depth with the world's projection layer (research/80 section 13; a spike, [Stereo] submitDepth, off by
-            # default): the shared module and the sequels' capture, ME2's.
-            src/plugin/DepthLayer.cpp src/plugin/TemporalGuides.cpp src/plugin/MipBias.cpp src/plugin/MipBias.hpp src/plugin/DepthLayer.hpp src/plugin/DepthCapture.hpp src/plugin/DepthCaptureSequel.cpp
-            src/core/vr/DepthLayer.cpp src/core/vr/DepthLayer.hpp
-            # The hybrid stereo's controller (research/78, [Stereo] alternateFrameWarp), ME2's.
-            src/plugin/AlternateEyeController.cpp src/plugin/AlternateEyeController.hpp src/plugin/AlternateEyeExperiment.hpp
-            # Lens flares' reflections in mode 2 through the CPU's own window (research/30 section 9.6): ME3's only.
-            src/plugin/FlareWindow.cpp src/plugin/FlareWindow.hpp src/core/vr/FlareWindow.cpp src/core/vr/FlareWindow.hpp
-            src/core/vr/ConversationWorld.cpp src/plugin/CinemaBackdrop.cpp src/plugin/CinemaBackdropDraw.cpp
-            src/plugin/TransitionFade.cpp src/core/vr/TransitionFade.cpp
-            src/plugin/HudPanel.cpp src/plugin/QuadSwapchain.cpp
-            src/plugin/HudPieceLayers.cpp src/core/vr/HudPieces.cpp
-            src/plugin/WheelPanel.cpp src/core/vr/WheelCrop.cpp
-            src/plugin/Vignette.cpp src/plugin/HandReticle.cpp
-            src/plugin/TraversalCue.cpp src/core/vr/Traversal.cpp
-            src/core/vr/ScopeArt.cpp src/core/vr/ScopeCapture.cpp src/core/vr/Sights.cpp
-            src/plugin/ScopeCaptureSource.cpp src/plugin/SightLayers.cpp src/plugin/SightPictures.cpp
-            # The streamer view (research/49): the spectator's composite and window, every game's host since 2026-11-23.
-            src/plugin/Spectator.cpp src/plugin/Spectator.hpp src/core/vr/Spectator.cpp src/core/vr/Spectator.hpp
-            src/core/vr/PowerWheel.cpp src/core/vr/SquadPlace.cpp src/core/vr/SquadPowerWheel.cpp src/core/vr/ArmOverlay.cpp src/core/vr/InteractLabel.cpp
-            src/plugin/SquadPlaceDraw.cpp src/plugin/GalaxyHologramDraw.cpp src/core/vr/GalaxyHologram.cpp
-            src/plugin/GalaxyHologram.cpp
-            src/core/vr/GalaxyMap.cpp src/core/vr/GalaxyMap.hpp
-            src/core/vr/SquadMenu.cpp
-            src/plugin/PowerWheel.cpp src/plugin/PowerWheelDraw.cpp src/plugin/PowerIcons.cpp src/plugin/Glow.cpp
-            src/core/vr/OverlayPlacement.cpp src/core/vr/OverlayPlacement.hpp
-            ${MEVR_SEQUEL_RENDER_PERF_SOURCES})
+        list(APPEND host_libs mevr-vr mevr-gfx mevr-d3d11)
+        list(APPEND host_sources
+            ${MEVR_SEQUEL_HOST_COMMON_SOURCES}
+            src/halcyon/le3/mevr_bridge.h
+            src/plugin/HalcyonLe3.cpp src/plugin/HalcyonLe3.hpp src/plugin/HalcyonLe3Bridge.cpp
+            src/plugin/RendererLe3.cpp
+            src/plugin/Le3SceneCapture.cpp src/plugin/Le3SceneCapture.hpp
+            src/plugin/FlareWindow.cpp src/plugin/FlareWindow.hpp)
         if (MEVR_MAIN_MENU)
             set(with_main_menu ON)
             list(APPEND host_sources ${MEVR_SEQUEL_MENU_SOURCES}
-                src/plugin/HudPanel.cpp src/plugin/HudPanel.hpp src/plugin/QuadSwapchain.cpp src/plugin/QuadSwapchain.hpp
-                src/plugin/Thespian.cpp src/plugin/Thespian.hpp src/core/vr/Thespian.cpp src/core/vr/Thespian.hpp
-                # Shared microphone/device/recognizer and optional local model; native dialogue dispatch is a separate adapter.
                 src/plugin/Voice.cpp src/plugin/Voice.hpp src/plugin/VoiceModel.cpp src/plugin/VoiceModel.hpp)
         endif ()
     endif ()
     if (MEVR_HALCYON AND game STREQUAL "LE1")
         set(with_halcyon ON)
+        list(APPEND host_libs mevr-vr mevr-gfx mevr-d3d11)
         list(APPEND host_sources ${MEVR_HALCYON_HOST_SOURCES} ${MEVR_FSR_EMBEDDED})
         if (MEVR_MAIN_MENU)
-            # Our VR main menu (research/28): LE1 only for now, in the host (not hot-reloaded).
             set(with_main_menu ON)
-            list(APPEND host_sources src/plugin/MainMenu.cpp src/plugin/MainMenu.hpp src/plugin/OmniToolRail.cpp src/plugin/OmniToolRail.hpp src/plugin/OmniPad.cpp src/plugin/OmniPad.hpp src/plugin/Thespian.cpp src/plugin/Thespian.hpp src/plugin/RailArt.cpp src/plugin/RailArt.hpp
-                src/plugin/MainMenuSettings.cpp
-                src/plugin/MainMenuSettings.hpp src/plugin/SetupRequest.cpp src/plugin/SetupRequest.hpp src/plugin/ReportRequest.cpp
-                src/plugin/ReportRequest.hpp src/plugin/SteamVrSmoothingRequest.cpp src/plugin/SteamVrSmoothingRequest.hpp
-                src/install/ReportMarks.hpp src/core/Json.cpp src/core/Json.hpp
-                src/core/UpdateNotice.cpp src/core/UpdateNotice.hpp
-                src/plugin/HeadsetTour.cpp src/plugin/HeadsetTour.hpp src/core/vr/HeadsetTour.cpp src/core/vr/HeadsetTour.hpp)
+            list(APPEND host_sources
+                src/plugin/MainMenu.cpp src/plugin/MainMenu.hpp
+                src/plugin/OmniToolRail.cpp src/plugin/OmniToolRail.hpp
+                src/plugin/OmniPad.cpp src/plugin/OmniPad.hpp
+                src/plugin/Thespian.cpp src/plugin/Thespian.hpp
+                src/plugin/RailArt.cpp src/plugin/RailArt.hpp
+                src/plugin/MainMenuSettings.cpp src/plugin/MainMenuSettings.hpp
+                src/plugin/SetupRequest.cpp src/plugin/SetupRequest.hpp
+                src/plugin/ReportRequest.cpp src/plugin/ReportRequest.hpp
+                src/plugin/SteamVrSmoothingRequest.cpp src/plugin/SteamVrSmoothingRequest.hpp
+                src/install/ReportMarks.hpp
+                src/plugin/HeadsetTour.cpp src/plugin/HeadsetTour.hpp)
         endif ()
     endif ()
+    list(REMOVE_DUPLICATES host_sources)
+    list(REMOVE_DUPLICATES mod_sources)
+    list(REMOVE_DUPLICATES host_libs)
+    list(REMOVE_DUPLICATES mod_libs)
     # Without LExSDKv2 (MEVR_<game>_LESDK off: every release build, on every game since T04): neither the mod nor the
     # host links it, and both get MEVR_NO_LESDK.
     set(game_sdk "")
@@ -1593,12 +1078,13 @@ function(mevr_add_plugin game)
     set(host_sdk ${game_sdk})
     if (MEVR_HOT_RELOAD)
         add_library(${host} SHARED ${host_sources})
+        target_link_libraries(${host} PRIVATE ${host_libs})
         set(host_sdk NO_SDK)  # nothing in the host includes LExSDKv2 since research/34 stage 4
 
         set(mod MEVR-${game}-mod)
-        add_library(${mod} SHARED ${mod_sources} ${MEVR_CORE_SOURCES})
+        add_library(${mod} SHARED ${mod_sources})
         mevr_configure(${mod} ${game} ${game_sdk})
-        target_link_libraries(${mod} PRIVATE OpenXR::openxr_loader d3dcompiler)
+        target_link_libraries(${mod} PRIVATE ${mod_libs} OpenXR::openxr_loader d3dcompiler)
         target_compile_definitions(${mod} PRIVATE MEVR_MOD_DLL)
         set_target_properties(${mod} PROPERTIES OUTPUT_NAME "${game}MEVR_mod")
         # Building the host target builds the mod too.
@@ -1606,8 +1092,10 @@ function(mevr_add_plugin game)
     else ()
         set(all_sources ${host_sources} ${mod_sources})
         list(REMOVE_DUPLICATES all_sources)
+        set(all_libs ${host_libs} ${mod_libs})
+        list(REMOVE_DUPLICATES all_libs)
         add_library(${host} SHARED ${all_sources})
-        target_link_libraries(${host} PRIVATE OpenXR::openxr_loader d3dcompiler)
+        target_link_libraries(${host} PRIVATE ${all_libs} OpenXR::openxr_loader d3dcompiler)
         target_compile_definitions(${host} PRIVATE MEVR_MONOLITHIC)
     endif ()
     # DLSS Super Resolution's paths in every renderer's host (since 0.5.5): they run when the DLSS plugin is installed
@@ -1689,12 +1177,6 @@ endif ()
 # profile, the VR game settings, the launch arguments, optional content (texture packs through Mass Effect Modder),
 # the update check. Linked by the setup app (tools/setup) and the tests. No game code, no LExSDKv2.
 add_library(mevr-install STATIC
-    src/core/Json.cpp
-    src/core/Json.hpp
-    src/core/UpdateNotice.cpp
-    src/core/UpdateNotice.hpp
-    src/core/Version.cpp
-    src/core/Version.hpp
     src/install/Detect.cpp
     src/install/Detect.hpp
     src/install/Game.cpp
@@ -1743,7 +1225,7 @@ add_library(mevr-install STATIC
 target_include_directories(mevr-install PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${MEVR_GENERATED_DIR})
 add_dependencies(mevr-install mevr-build-info)
 # dxgi: the problem report's GPU and driver (install/Report).
-target_link_libraries(mevr-install PUBLIC version msdelta bcrypt winhttp shell32 ole32 advapi32 dxgi)
+target_link_libraries(mevr-install PUBLIC mevr-core version msdelta bcrypt winhttp shell32 ole32 advapi32 dxgi)
 target_compile_definitions(mevr-install PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 target_compile_options(mevr-install PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
 
@@ -1918,49 +1400,31 @@ if (MEVR_BUILD_TESTS)
         tests/ExeTests.cpp
         tests/PowerWheelTests.cpp
         tests/BioticGestureTests.cpp
-        src/core/vr/BioticGestures.cpp
         tests/BioticHapticsTests.cpp
-        src/core/vr/BioticHaptics.cpp
         tests/VfxDashTests.cpp
-        src/core/vr/VfxDash.cpp
         tests/VfxBoltTests.cpp
-        src/core/vr/VfxBolt.cpp
         tests/PowerArcTests.cpp
-        src/core/vr/PowerArc.cpp
         tests/GunSeatTests.cpp
-        src/core/vr/GunSeat.cpp
         tests/GunGripsTests.cpp
-        src/core/vr/GunGrips.cpp
         tests/GunHoldTests.cpp
         tests/MetricStereoSequelTests.cpp
         tests/VoiceMenuTests.cpp
         tests/HeadsetTourTests.cpp
-        src/core/vr/HeadsetTour.cpp
         tests/SquadPlaceTests.cpp
         tests/SquadPowerWheelTests.cpp
-        src/core/vr/SquadPowerWheel.cpp
         tests/ArmOverlayTests.cpp
-        src/core/vr/ArmOverlay.cpp
         tests/ArmShellTests.cpp
-        src/core/vr/ArmShell.cpp
         tests/BodyScaleTests.cpp
         tests/EyesInBodyTests.cpp
         tests/HeadDriveTests.cpp
         tests/InertialTests.cpp
-        src/core/ik/Inertial.cpp
         tests/SceneContinuityTests.cpp
-        src/core/vr/SceneContinuity.cpp
         tests/ContinuityLe1Tests.cpp
         tests/SceneTrailRingTests.cpp
-        src/core/vr/SceneTrailRing.cpp
         tests/StageOnceTests.cpp
-        src/core/vr/StageOnce.cpp
         tests/SceneIntentTests.cpp
-        src/core/vr/SceneIntent.cpp
         tests/WalkInTests.cpp
-        src/core/vr/WalkIn.cpp
         tests/WalkGuardTests.cpp
-        src/core/vr/WalkGuard.cpp
         tests/KnockdownTests.cpp
         tests/HitReactionTests.cpp
         tests/SceneHandsTests.cpp
@@ -1985,14 +1449,9 @@ if (MEVR_BUILD_TESTS)
         tests/CameraDiagnosticTests.cpp
         tests/LandmarkTests.cpp
         tests/ScreenMatrixTests.cpp
-        src/core/d3d11/ShaderReflect.cpp
-        src/core/vr/ScreenMatrix.cpp
         tests/DepthLayerTests.cpp
-        src/core/vr/DepthLayer.cpp
         tests/FlareWindowTests.cpp
-        src/core/vr/FlareWindow.cpp
         tests/VideoMemoryTests.cpp
-        src/core/d3d11/VideoMemory.cpp
         tests/OtherEyeWedgeTests.cpp
         tests/HeldVisibilityTests.cpp
         tests/ConversationWorldTests.cpp
@@ -2007,22 +1466,15 @@ if (MEVR_BUILD_TESTS)
         tests/ReplayStateShadowTests.cpp
         tests/VrCoverTests.cpp
         tests/ScriptedCoverTests.cpp
-        src/core/vr/ScriptedCover.cpp
         tests/CooldownSharingTests.cpp
         tests/BioticGodTests.cpp
-        src/core/vr/BioticGod.cpp
         tests/PerformanceModesTests.cpp
         tests/QuestPacingTests.cpp
-        src/core/vr/GuiEvents.cpp
         tests/SquadPhrasings.cpp
         tests/VoiceTests.cpp
         src/core/voice/Wav.cpp
-        src/core/voice/Grammar.cpp
-        src/core/voice/ScriptMatch.cpp
         tests/ScriptMatchTests.cpp
-        src/core/vr/Thespian.cpp
         tests/ThespianTests.cpp
-        src/core/vr/Traversal.cpp
         tests/TraversalTests.cpp
         tests/GoalStepTests.cpp
         tests/HandContactTests.cpp
@@ -2036,8 +1488,8 @@ if (MEVR_BUILD_TESTS)
         tests/BodySpheresTests.cpp
         tests/BodyStandInTests.cpp
         tests/ClubBoostTests.cpp
-    tests/HairChainTests.cpp
-    tests/JiggleTests.cpp
+        tests/HairChainTests.cpp
+        tests/JiggleTests.cpp
         tests/GameMenuBackOutTests.cpp
         tests/GameMenuLeaveTests.cpp
         tests/TraversalPresentationTests.cpp
@@ -2047,139 +1499,19 @@ if (MEVR_BUILD_TESTS)
         tests/PostureOwnershipTests.cpp
         tests/GfxTransformProbeTests.cpp
         tests/MeleeTests.cpp
-        src/core/vr/VoiceGesture.cpp
         tests/CockpitPanelTests.cpp
-        src/core/Exe.cpp
-        src/core/ExeCheck.cpp
-        src/core/Hook.cpp
-        src/core/Ini.cpp
-        src/core/Log.cpp
-        src/ue3/Memory.cpp
-        src/ue3/Names.cpp
-        src/ue3/SafeNames.cpp
-        src/ue3/Params.cpp
-        src/ue3/Pattern.cpp
-        src/ue3/Reflect.cpp
-        src/core/PngFile.cpp
-        src/core/ik/ArmLength.cpp
-        src/core/ik/BodyScale.cpp
-        src/core/ik/ArmPose.cpp
-        src/core/ik/ForearmTwist.cpp
-        src/core/ik/BodySlots.cpp
-        src/core/ik/HeavyLoot.cpp
-        src/core/ik/HandFrame.cpp
-        src/core/ik/HandleHold.cpp
-        src/core/ik/BoneNames.cpp
-        src/core/ik/CameraHook.cpp
-        src/core/ik/Fingers.cpp
-        src/core/ik/GoalStep.cpp
-        src/core/ik/HandContact.cpp
-        src/core/ik/ContactShapes.cpp
-        src/core/ik/HandMirror.cpp
-        src/core/vr/Handedness.cpp
-        src/core/vr/GunHand.cpp
-        src/core/ik/Clip.cpp
-        src/core/ik/Locomotion.cpp
-        src/core/ik/Stance.cpp
-        src/core/ik/BodySpheres.cpp
-        src/core/ik/BodyStandIn.cpp
-        src/core/ik/ClubBoost.cpp
-        src/core/ik/HairChain.cpp
-        src/core/ik/Jiggle.cpp
-        src/core/ik/Melee.cpp
-    src/core/ik/GunKick.cpp
-        src/core/ik/Ik.cpp
-        src/core/ik/Posture.cpp
-        src/core/ik/BasePose.cpp
-        src/core/ik/Stepping.cpp
-        src/core/ik/PoseGraft.cpp
-        src/core/ik/Rigid.cpp
-        src/core/ik/SceneHands.cpp
-        src/core/ik/SeatedBody.cpp
-        src/core/ik/BodyFollow.cpp
-        src/core/ik/TorsoPose.cpp
-        src/core/ik/Throwing.cpp
-        src/core/ik/TouchReference.cpp
-        src/core/ik/TwoHand.cpp
-        src/core/vr/Ads.cpp
-        src/core/ik/Vent.cpp
-        src/core/vr/ReloadGesture.cpp
-        src/core/vr/Calibration.cpp
-        src/core/vr/Comfort.cpp
-        src/core/vr/CombatStance.cpp
-        src/core/vr/FloorLock.cpp
-        src/core/vr/Sprint.cpp
-        src/core/vr/HostView.cpp
-        src/core/vr/GameMenuRequest.cpp
-        src/core/vr/HudPieces.cpp
-        src/core/vr/MakoControls.cpp
-        src/core/vr/CockpitHazard.cpp
-        src/core/vr/CockpitPanel.cpp
-        src/core/vr/MakoGunner.cpp
-        src/core/vr/InteractLabel.cpp
-        src/core/vr/Colour.cpp
-        src/core/vr/ColourStrip.cpp
-        src/core/vr/FrameProbe.cpp
-        src/core/vr/RecentFrames.cpp
+        tests/GfxTests.cpp
         src/core/vr/FakeHeadset.cpp
-        src/core/vr/QuestPacing.cpp
-        src/core/vr/GamePointer.cpp
-        src/core/vr/Haptics.cpp
-        src/core/vr/ImageConvert.cpp
-        src/core/vr/LayerComposite.cpp
-        src/core/vr/MenuPointer.cpp
-        src/core/vr/MenuSettings.cpp
-        src/core/vr/RenderTarget.cpp
-        src/core/vr/PerformanceModes.cpp
-        src/core/vr/CineScreen.cpp
-        src/core/vr/PresentationHold.cpp
-        src/core/vr/TransitionFade.cpp
-        src/core/vr/MetricStereo.cpp
-        src/core/vr/OverlayPlacement.cpp
-        src/core/vr/PoseRecording.cpp
-        src/core/vr/PowerWheel.cpp
-        src/core/vr/Recenter.cpp
-        src/core/vr/SceneCaptureScope.hpp
-        src/core/vr/ScopeCapture.cpp
-        src/core/vr/ScopeArt.cpp
-        src/core/vr/GalaxyHologram.cpp
-        src/core/vr/GalaxyMap.cpp
-        src/core/vr/GalaxyRay.cpp
         src/core/vr/WorldUi.cpp
-        src/core/vr/ConversationWorld.cpp
-        src/core/vr/Knockdown.cpp
-        src/core/vr/HitReaction.cpp
-        src/core/vr/ConversationExit.cpp
-        src/core/vr/SceneAction.cpp
-        src/core/vr/SoundPlace.cpp
         src/core/vr/OmniRail.cpp
         src/core/vr/OmniPad.cpp
-        src/core/gfx/Raster.cpp
-        src/core/gfx/Swf.cpp
-        src/core/gfx/SwfFont.cpp
-        tests/GfxTests.cpp
-        src/core/vr/Spectator.cpp
-        src/core/vr/Sights.cpp
-        src/core/vr/SquadContext.cpp
-        src/core/vr/SquadGesture.cpp
-        src/core/vr/SquadPlace.cpp
-        src/core/vr/SquadParser.cpp
-        src/core/vr/SquadRetreat.cpp
         src/core/vr/VrCover.cpp
-        src/core/vr/SquadStanding.cpp
-        src/core/vr/SquadGaze.cpp
-        src/core/vr/SquadMenu.cpp
-        src/core/vr/TestRequest.cpp
-        src/core/vr/Upscale.cpp
-        src/core/vr/ViewLevel.cpp
-        src/core/vr/ViewSync.cpp
-        src/core/vr/WheelCrop.cpp
         src/engine/XrToUnreal.cpp
         src/game/GamepadMapping.cpp
         src/game/HeadSim.cpp
     )
     target_include_directories(mevr-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(mevr-tests PRIVATE mevr-install mevr-minhook mevr-minhook-private OpenXR::headers windowscodecs ole32 d3dcompiler d3d11)
+    target_link_libraries(mevr-tests PRIVATE mevr-install mevr-core mevr-ue3 mevr-ik mevr-vr mevr-gfx mevr-d3d11 mevr-minhook OpenXR::headers windowscodecs ole32)
     target_compile_definitions(mevr-tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(mevr-tests PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
     # core/gfx's TrueType fonts are checked by loading them with FreeType (the menu's font engine), when it's built.
@@ -2815,14 +2147,10 @@ if (MEVR_BUILD_TESTS)
         # target board, the orbs and the check dot as PNGs, and eye views composited as the runtime shows them.
         add_executable(mevr-calibration-preview
             tools/calibration-preview/Main.cpp
-            src/core/PngFile.cpp
-            src/core/vr/Calibration.cpp
-            src/core/vr/ImageConvert.cpp
-            src/core/vr/LayerComposite.cpp
             src/plugin/CalibrationDraw.cpp
         )
         target_include_directories(mevr-calibration-preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-        target_link_libraries(mevr-calibration-preview PRIVATE halcyon-le1 OpenXR::headers windowscodecs ole32 d3d11)
+        target_link_libraries(mevr-calibration-preview PRIVATE mevr-imgui mevr-core mevr-vr OpenXR::headers windowscodecs ole32 d3d11)
         target_compile_definitions(mevr-calibration-preview PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
         target_compile_options(mevr-calibration-preview PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
 
@@ -2830,20 +2158,12 @@ if (MEVR_BUILD_TESTS)
         # and every icon as PNGs, drawn with the host's own code and glow, to set against the concept.
         add_executable(mevr-power-wheel-preview
             tools/power-wheel-preview/Main.cpp
-            src/core/PngFile.cpp
-            src/core/gfx/Raster.cpp
-            src/core/gfx/Swf.cpp
-            src/core/gfx/SwfFont.cpp
-            src/core/vr/ImageConvert.cpp
-            src/core/vr/PowerWheel.cpp
-            src/core/vr/SquadPowerWheel.cpp
-            src/core/vr/ArmOverlay.cpp
             src/plugin/Glow.cpp
             src/plugin/PowerIcons.cpp
             src/plugin/PowerWheelDraw.cpp
         )
         target_include_directories(mevr-power-wheel-preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-        target_link_libraries(mevr-power-wheel-preview PRIVATE halcyon-le1 OpenXR::headers windowscodecs ole32 d3d11 d3dcompiler)
+        target_link_libraries(mevr-power-wheel-preview PRIVATE mevr-imgui mevr-core mevr-vr mevr-gfx OpenXR::headers windowscodecs ole32 d3d11 d3dcompiler)
         target_compile_definitions(mevr-power-wheel-preview PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
         target_compile_options(mevr-power-wheel-preview PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
     endif ()
@@ -2872,17 +2192,8 @@ if (MEVR_BUILD_TESTS AND MEVR_MAIN_MENU)
     add_executable(mevr-menu-preview
         tools/menu-preview/Main.cpp
         src/core/vr/OmniRail.cpp
-        src/core/vr/Thespian.cpp
-        src/core/voice/ScriptMatch.cpp
         src/core/vr/WorldUi.cpp
-        src/core/vr/OverlayPlacement.cpp
-        src/core/vr/GalaxyHologram.cpp
-        src/core/vr/RenderTarget.cpp   # the sequels' Display rows (le2-section-display-*.png)
-        src/core/PngFile.cpp
         src/plugin/RailArt.cpp
-        src/core/gfx/Raster.cpp
-        src/core/gfx/Swf.cpp
-        src/core/gfx/SwfFont.cpp
     )
     # The generated headers: About shows this build's version and commit, as in the game.
     target_include_directories(mevr-menu-preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${MEVR_GENERATED_DIR})

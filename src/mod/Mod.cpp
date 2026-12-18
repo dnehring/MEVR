@@ -2228,10 +2228,12 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
     TickCtxGuard const tickCtxGuard(tickWorld);
     (void)ActionGeneration();
     PollHotkeys();
+#if defined(MEVR_DEV_TOOLS)
     if (dev_channels::Allowed(engine::SettingsFile())) {
         game::console_request::Tick(deltaSeconds);  // the test loop's console.request (research/22); off in the players' build
         gTickCtx.InvalidateEngine();
     }
+#endif
     if (!gHooked || !gGamepadHooked) {
         gRetryTimer += deltaSeconds;
         if (gRetryTimer >= kStartupRetrySeconds) {

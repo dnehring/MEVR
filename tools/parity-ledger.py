@@ -114,7 +114,7 @@ def eval_condition(expr, defines):
     return bool(eval(e, {'__builtins__': {}}))  # noqa: S307 (only digits, parentheses and boolean operators remain)
 
 
-def preprocess(text, defines, include_dir=None):
+def preprocess(text, defines, include_dir=None, out_includes=None):
     """The active lines for these defines (inactive ones blank). `#include "x.inc"` files are inlined from include_dir."""
     defs = set(defines)
     out, stack, active = [], [], True
@@ -152,14 +152,17 @@ def preprocess(text, defines, include_dir=None):
                 continue
         elif d == 'undef' and active:
             defs.discard(rest.split()[0])
-        elif d == 'include' and active and include_dir:
-            inc = re.match(r'"([^"]+\.inc)"', rest)
+        elif d == 'include' and active:
+            inc = re.match(r'"([^"]+)"', rest)
             if inc:
-                for base in (include_dir, os.path.join(ROOT, 'src')):
-                    p = os.path.join(base, inc.group(1))
-                    if os.path.isfile(p):
-                        out.append(preprocess(read(p), defs, os.path.dirname(p)))
-                        break
+                if out_includes is not None:
+                    out_includes.append((include_dir, inc.group(1)))
+                if include_dir and inc.group(1).endswith('.inc'):
+                    for base in (include_dir, os.path.join(ROOT, 'src')):
+                        p = os.path.join(base, inc.group(1))
+                        if os.path.isfile(p):
+                            out.append(preprocess(read(p), defs, os.path.dirname(p), out_includes))
+                            break
         out.append('')
     return '\n'.join(out)
 
@@ -305,12 +308,14 @@ def cmake_run(cmds, scope):
 
 
 OPTIONS = {'MEVR_HALCYON': ['ON'], 'MEVR_MAIN_MENU': ['ON'], 'MEVR_LE2_DIAGNOSTIC': ['OFF'], 'MEVR_HOT_RELOAD': ['ON'],
+           'MEVR_DEV_TOOLS': ['ON'],
            'MEVR_LE1_LESDK': ['ON'], 'MEVR_BUILD_LE1': ['ON'], 'MEVR_BUILD_LE2': ['ON'], 'MEVR_BUILD_LE3': ['ON']}
 
 
 def hosts():
     cmds = cmake_commands(read(os.path.join(ROOT, 'CMakeLists.txt')))
     top, i, body = dict(OPTIONS), 0, None
+    static_libs = {}
     while i < len(cmds):
         name, args = cmds[i]
         if name == 'function' and args and args[0] == 'mevr_add_plugin':
@@ -324,21 +329,100 @@ def hosts():
                 i += 1
         elif name == 'set' and args and re.fullmatch(r'MEVR_\w*SOURCES|HALCYON_LE\d_DIR', args[0]):
             top[args[0]] = cmake_expand(args[1:], top)
+        elif name == 'add_library' and len(args) >= 3 and args[1] == 'STATIC' and args[0].startswith('mevr-'):
+            static_libs[args[0]] = cmake_expand(args[2:], top)
         i += 1
     if body is None:
         raise SystemExit('CMakeLists.txt: no function(mevr_add_plugin game)')
     out = {}
+    def resolve_include(inc_dir, rel):
+        for base in (inc_dir, os.path.join(ROOT, 'src')):
+            if not base:
+                continue
+            cand = os.path.normpath(os.path.join(base, rel))
+            if os.path.isfile(cand):
+                try:
+                    r = os.path.relpath(cand, ROOT).replace('\\', '/')
+                except ValueError:
+                    continue
+                if r.startswith('src/'):
+                    return r
+        return None
+
+    # Map each header under src/ to the static-lib .cpp files whose own stem or first #include pairs with it,
+    # so host core parity reflects actually referenced core units rather than every member of linked static archives.
+    header_to_cpps = {}
+    for lib_files in static_libs.values():
+        for src in lib_files:
+            if not src.endswith('.cpp'):
+                continue
+            stem_hdr = src[:-4] + '.hpp'
+            header_to_cpps.setdefault(stem_hdr, set()).add(src)
+            p = os.path.join(ROOT, src)
+            if os.path.isfile(p):
+                for inc in re.findall(r'^\s*#\s*include\s+"([^"]+)"', read(p), re.M):
+                    cand = resolve_include(os.path.dirname(p), inc)
+                    if cand and os.path.dirname(cand) == os.path.dirname(src):
+                        header_to_cpps.setdefault(cand, set()).add(src)
+                        break
+
+    def reachable_from(seed_files, lib_pool, defines):
+        pool_set = {s for s in lib_pool if s.endswith('.cpp')}
+        seen_files = set()
+        queue = list(seed_files)
+        found = {s for s in seed_files if s.endswith('.cpp')}
+        while queue:
+            cur = queue.pop()
+            if cur in seen_files:
+                continue
+            seen_files.add(cur)
+            p = os.path.join(ROOT, cur)
+            if not os.path.isfile(p):
+                continue
+            includes = []
+            preprocess(read(p), defines, os.path.dirname(p), includes)
+            for inc_dir, rel in includes:
+                cand = resolve_include(inc_dir, rel)
+                if not cand:
+                    continue
+                if cand not in seen_files:
+                    queue.append(cand)
+                for cpp in header_to_cpps.get(cand, ()):
+                    if cpp in pool_set and cpp not in found:
+                        found.add(cpp)
+                        queue.append(cpp)
+        return sorted(found)
+
+    base_mod = {s[len('src/'):-4] for s in (top.get('MEVR_MOD_SOURCES', []) + top.get('MEVR_DEV_TOOLS_MOD_SOURCES', []))
+                if s.endswith('.cpp')}
+    common_mod_libs = None
+    scopes = {}
     for game in GAMES:
         scope = {k: list(v) for k, v in top.items()}
         scope['game'] = [game]
         cmake_run(body, scope)
-        host = sorted({s for s in scope.get('host_sources', []) if s.endswith('.cpp')})
-        mod = sorted({s for s in scope.get('mod_sources', []) if s.endswith('.cpp')})
+        scopes[game] = scope
+        mlibs = set(scope.get('mod_libs', []))
+        common_mod_libs = mlibs if common_mod_libs is None else (common_mod_libs & mlibs)
+    base_mod_with_libs = set(base_mod)
+    for lib in (common_mod_libs or ()):
+        base_mod_with_libs |= {s[len('src/'):-4] for s in static_libs.get(lib, []) if s.endswith('.cpp')}
+
+    for game in GAMES:
+        scope = scopes[game]
         defines = [f'MEVR_GAME_{game}']
         for flag, define in (('with_halcyon', 'MEVR_WITH_HALCYON'), ('with_halcyon_le2', 'MEVR_WITH_HALCYON_LE2'),
                              ('with_halcyon_le3', 'MEVR_WITH_HALCYON_LE3'), ('with_main_menu', 'MEVR_WITH_MAIN_MENU')):
             if cmake_truthy(flag, scope):
                 defines.append(define)
+        host_pool = []
+        for lib in scope.get('host_libs', []):
+            host_pool.extend(static_libs.get(lib, []))
+        host = reachable_from(scope.get('host_sources', []), host_pool, defines)
+        mod_files = list(scope.get('mod_sources', []))
+        for lib in scope.get('mod_libs', []):
+            mod_files.extend(static_libs.get(lib, []))
+        mod = sorted({s for s in mod_files if s.endswith('.cpp')})
         renderer = next((lib for flag, lib in (('with_halcyon', 'halcyon-le1'), ('with_halcyon_le2', 'halcyon-le2'),
                                                ('with_halcyon_le3', 'halcyon-le3')) if cmake_truthy(flag, scope)), None)
         out[game] = {
@@ -347,8 +431,7 @@ def hosts():
             'plugin': sorted({os.path.splitext(os.path.basename(s))[0] for s in host if s.startswith('src/plugin/')}),
             'core': sorted({s[len('src/core/'):-4] for s in host if s.startswith('src/core/')}),
             'other': sorted({s[len('src/'):-4] for s in host if s.startswith('src/') and not s.startswith(('src/plugin/', 'src/core/'))}),
-            'modExtra': sorted({s[len('src/'):-4] for s in mod} - {s[len('src/'):-4] for s in top.get('MEVR_MOD_SOURCES', [])
-                                                                    if s.endswith('.cpp')}),
+            'modExtra': sorted({s[len('src/'):-4] for s in mod} - base_mod_with_libs),
             # the src/game and src/engine files the game's mod compiles (the default, hot-reload build)
             'modModules': sorted(s[len('src/'):-4] for s in mod if s.startswith(('src/game/', 'src/engine/'))),
         }
@@ -438,7 +521,7 @@ def modules(host_facts):
     mod_cpp = os.path.join(ROOT, 'src', 'mod', 'Mod.cpp')
     texts = {}  # (game, path) -> preprocessed text
     for game in GAMES:
-        defines = [f'MEVR_GAME_{game}']  # the mod's build (hot reload): no host defines
+        defines = [f'MEVR_GAME_{game}', 'MEVR_DEV_TOOLS']  # the mod's build (hot reload): no host defines
         for p in files + [mod_cpp]:
             texts[(game, p)] = preprocess(read(p), defines, os.path.dirname(p))
     out = {}

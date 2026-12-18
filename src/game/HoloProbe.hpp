@@ -13,7 +13,12 @@
 //   mevr holo scale <s> | move <x> <y> <z> (units from the player) | info | clear
 namespace mevr::game::holo_probe {
 
+#if defined(MEVR_DEV_TOOLS)
 std::string Command(std::string const& rest);  // game thread (the console's tick)
 void Shutdown();
+#else
+inline std::string Command(std::string const&) { return {}; }
+inline void Shutdown() {}
+#endif
 
 } // namespace mevr::game::holo_probe

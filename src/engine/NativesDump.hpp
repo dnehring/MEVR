@@ -10,7 +10,11 @@
 // reflection layer (research/34, stage 3): nothing is written while it's off (LE2/LE3 until stage 5).
 namespace mevr::engine::natives_dump {
 
+#if defined(MEVR_DEV_TOOLS)
 // Once per session, after the script packages are loaded; game thread. Cheap when not requested.
 void SaveIfRequested();
+#else
+inline void SaveIfRequested() {}
+#endif
 
 } // namespace mevr::engine::natives_dump

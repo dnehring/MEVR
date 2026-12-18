@@ -15,6 +15,10 @@
 // LE1, game thread; needs the equipment screen up (mevr omni equipment).
 namespace mevr::game::inventory_probe {
 
+#if defined(MEVR_DEV_TOOLS)
 std::string Command(std::string const& args);
+#else
+inline std::string Command(std::string const&) { return {}; }
+#endif
 
 } // namespace mevr::game::inventory_probe

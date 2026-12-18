@@ -15,6 +15,7 @@ struct Object;
 // (the console request runs there); looks everything up by name (a research tool, no handles).
 namespace mevr::game::galaxy_dump {
 
+#if defined(MEVR_DEV_TOOLS)
 // Returns a summary, or why nothing was written.
 std::string Dump(std::string const& tag);
 
@@ -70,5 +71,9 @@ std::string LootCorpse(ue3::Object* controller, ue3::Object* behavior);
 // (WorldInfo.m_SkillGame: InitializeSkillGameCustom with no callbacks, or InitializeSkillGame on `dependent`, the n-th of `find`
 // minus one), `state` prints the live handler, `gel` Shepard's inventory (its omni-gel) (research/53 section 6).
 std::string SkillGame(ue3::Object* controller, ue3::Object* pawn, std::string const& sub, int a, int b, ue3::Object* dependent);
+#else
+inline void TryStartup() {}
+inline std::string Props(ue3::Object*) { return {}; }
+#endif
 
 } // namespace mevr::game::galaxy_dump

@@ -662,9 +662,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 82 | 82 | 66 | run 100, out 7, ungated 32, unreferenced 17, unbuilt 4 | 37 of 88 | 96 |
-| LE2 | halcyon-le2 | 87 | 76 | 70 | run 99, ready 7, out 11, ungated 35, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
-| LE3 | halcyon-le3 | 88 | 74 | 64 | run 94, ready 7, out 13, ungated 32, unreferenced 11, unbuilt 3 | 74 of 88 | 3 |
+| LE1 | halcyon-le1 | 82 | 77 | 66 | run 101, out 7, ungated 31, unreferenced 17, unbuilt 5 | 37 of 88 | 96 |
+| LE2 | halcyon-le2 | 87 | 79 | 70 | run 100, ready 7, out 11, ungated 34, unreferenced 4, unbuilt 5 | 73 of 88 | 5 |
+| LE3 | halcyon-le3 | 87 | 77 | 64 | run 95, ready 7, out 13, ungated 31, unreferenced 11, unbuilt 4 | 74 of 88 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -710,7 +710,7 @@ defined in the tool's header:
 | `HeadsetTour` | yes | yes | yes |
 | `HudPanel` | yes | yes | yes |
 | `HudPieceLayers` | yes | yes | yes |
-| `IndexEdit` | - | yes | yes |
+| `IndexEdit` | - | yes | - |
 | `KeptLocks` | yes | yes | yes |
 | `Le3SceneCapture` | - | - | yes |
 | `MainMenu` | yes | yes | yes |
@@ -781,34 +781,22 @@ defined in the tool's header:
 - LE1: also `engine/CodeDump`, `game/GamepadMapping`, `ue3/Pattern`, `ue3/SafeNames`
 - LE2: also `engine/CodeDump`, `engine/XrToUnreal`, `game/GamepadMapping`, `ue3/Pattern`, `ue3/SafeNames`
 - LE3: also `engine/CodeDump`, `game/GamepadMapping`, `ue3/Pattern`, `ue3/SafeNames`
-- LE1 mod extras: `core/Json`
-- LE2 mod extras: `core/Json`, `core/vr/GalaxyRay`
-- LE3 mod extras: `core/Json`, `core/vr/GalaxyRay`, `game/Le3Gui`
+- LE3 mod extras: `game/Le3Gui`
 <!-- /parity:hosts -->
 
 ### Host core files per game
 
 <!-- parity:core -->
-In all three hosts (71): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `UpdateNotice`, `Version`, `Window`, `d3d11/ShaderReflect`, `d3d11/VideoMemory`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/ArmOverlay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Handedness`, `vr/Haptics`, `vr/HeadsetTour`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/QuestPacing`, `vr/RecentFrames`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/SquadPowerWheel`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxBolt`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
+In all three hosts (75): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `UpdateNotice`, `Version`, `Window`, `d3d11/Blit`, `d3d11/ShaderReflect`, `d3d11/VideoMemory`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/ArmOverlay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Handedness`, `vr/Haptics`, `vr/HeadsetTour`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MenuSettings`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PerformanceModes`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/QuestPacing`, `vr/RecentFrames`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/SquadPowerWheel`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxBolt`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`, `xr/Session`.
 
 | src/core (host) | LE1 | LE2 | LE3 |
 |---|---|---|---|
-| `d3d11/Blit` | - | yes | yes |
 | `ik/Ik` | - | yes | - |
 | `ik/Rigid` | - | yes | - |
-| `vr/CockpitHazard` | yes | - | - |
-| `vr/ColourStrip` | yes | - | - |
 | `vr/FlareWindow` | - | - | yes |
 | `vr/MakoControls` | yes | yes | - |
-| `vr/MakoGunner` | yes | - | - |
 | `vr/OmniPad` | yes | - | - |
 | `vr/RenderTarget` | - | yes | yes |
-| `vr/Sprint` | yes | - | - |
-| `vr/SquadContext` | yes | - | - |
-| `vr/SquadGesture` | yes | - | - |
-| `vr/SquadParser` | yes | - | - |
-| `vr/SquadRetreat` | yes | - | - |
-| `vr/SquadStanding` | yes | - | - |
 <!-- /parity:core -->
 
 ### HostServices per game
@@ -920,7 +908,7 @@ Helpers applied, in order:
 | `engine/Le2ControlHost` | unbuilt | unbuilt | unbuilt |
 | `engine/Le2DiagnosticHost` | unbuilt | unbuilt | unbuilt |
 | `engine/Le2DiagnosticObservation` | unbuilt | unbuilt | unbuilt |
-| `engine/Legacy` | ungated | ungated | ungated |
+| `engine/Legacy` | unbuilt | unbuilt | unbuilt |
 | `engine/NameLookup` | ungated | ungated | ungated |
 | `engine/NativesDump` | run | run | run |
 | `engine/ProcessEvent` | ungated | ungated | ungated |
@@ -963,6 +951,7 @@ Helpers applied, in order:
 | `game/ConversationWorld` | run | ready | ready |
 | `game/DanceStage` | run | run | run |
 | `game/DepthOfFieldHold` | unreferenced | ungated | ungated |
+| `game/EngineConsole` | run | run | run |
 | `game/Fingers` | ungated | ungated | ungated |
 | `game/FirewalkerCrewPose` | unreferenced | ungated | unreferenced |
 | `game/FocusPause` | run (part) | run | run |

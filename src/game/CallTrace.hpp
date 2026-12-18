@@ -11,8 +11,14 @@
 // while off (one atomic load per call), and while on a name lookup per new function and a hash lookup per call.
 namespace mevr::game::call_trace {
 
+#if defined(MEVR_DEV_TOOLS)
 std::string Start(double seconds, std::vector<std::string> const& words);
 std::string Stop();
 void Shutdown();
+#else
+inline std::string Start(double, std::vector<std::string> const&) { return {}; }
+inline std::string Stop() { return {}; }
+inline void Shutdown() {}
+#endif
 
 } // namespace mevr::game::call_trace

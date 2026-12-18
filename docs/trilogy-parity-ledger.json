@@ -13,6 +13,7 @@
     "UpdateNotice",
     "Version",
     "Window",
+    "d3d11/Blit",
     "d3d11/ShaderReflect",
     "d3d11/VideoMemory",
     "gfx/Raster",
@@ -23,9 +24,7 @@
     "vr/ArmOverlay",
     "vr/Calibration",
     "vr/CineScreen",
-    "vr/CockpitHazard",
     "vr/Colour",
-    "vr/ColourStrip",
     "vr/CombatStance",
     "vr/Comfort",
     "vr/Controllers",
@@ -47,12 +46,13 @@
     "vr/InteractLabel",
     "vr/LayerComposite",
     "vr/MakoControls",
-    "vr/MakoGunner",
     "vr/MenuPointer",
+    "vr/MenuSettings",
     "vr/MetricStereo",
     "vr/OmniPad",
     "vr/OmniRail",
     "vr/OverlayPlacement",
+    "vr/PerformanceModes",
     "vr/PoseRecording",
     "vr/PowerWheel",
     "vr/PresentationHold",
@@ -64,15 +64,9 @@
     "vr/ScreenMatrix",
     "vr/Sights",
     "vr/Spectator",
-    "vr/Sprint",
-    "vr/SquadContext",
-    "vr/SquadGesture",
     "vr/SquadMenu",
-    "vr/SquadParser",
     "vr/SquadPlace",
     "vr/SquadPowerWheel",
-    "vr/SquadRetreat",
-    "vr/SquadStanding",
     "vr/TestRequest",
     "vr/Thespian",
     "vr/TransitionFade",
@@ -83,16 +77,15 @@
     "vr/WheelCrop",
     "vr/WorldUi",
     "xr/Floor",
-    "xr/Input"
+    "xr/Input",
+    "xr/Session"
    ],
    "defines": [
     "MEVR_GAME_LE1",
     "MEVR_WITH_HALCYON",
     "MEVR_WITH_MAIN_MENU"
    ],
-   "modExtra": [
-    "core/Json"
-   ],
+   "modExtra": [],
    "modModules": [
     "engine/BodyBounds",
     "engine/BonePose",
@@ -105,7 +98,6 @@
     "engine/ExitHooks",
     "engine/HairPose",
     "engine/KismetCoverCheck",
-    "engine/Legacy",
     "engine/NameLookup",
     "engine/NativesDump",
     "engine/ProcessEvent",
@@ -148,6 +140,7 @@
     "game/ConversationWorld",
     "game/DanceStage",
     "game/DepthOfFieldHold",
+    "game/EngineConsole",
     "game/Fingers",
     "game/FirewalkerCrewPose",
     "game/FocusPause",
@@ -392,9 +385,11 @@
     "vr/LayerComposite",
     "vr/MakoControls",
     "vr/MenuPointer",
+    "vr/MenuSettings",
     "vr/MetricStereo",
     "vr/OmniRail",
     "vr/OverlayPlacement",
+    "vr/PerformanceModes",
     "vr/PoseRecording",
     "vr/PowerWheel",
     "vr/PresentationHold",
@@ -420,17 +415,15 @@
     "vr/WheelCrop",
     "vr/WorldUi",
     "xr/Floor",
-    "xr/Input"
+    "xr/Input",
+    "xr/Session"
    ],
    "defines": [
     "MEVR_GAME_LE2",
     "MEVR_WITH_HALCYON_LE2",
     "MEVR_WITH_MAIN_MENU"
    ],
-   "modExtra": [
-    "core/Json",
-    "core/vr/GalaxyRay"
-   ],
+   "modExtra": [],
    "modModules": [
     "engine/BodyBounds",
     "engine/BonePose",
@@ -443,7 +436,6 @@
     "engine/ExitHooks",
     "engine/HairPose",
     "engine/KismetCoverCheck",
-    "engine/Legacy",
     "engine/NameLookup",
     "engine/NativesDump",
     "engine/ProcessEvent",
@@ -486,6 +478,7 @@
     "game/ConversationWorld",
     "game/DanceStage",
     "game/DepthOfFieldHold",
+    "game/EngineConsole",
     "game/Fingers",
     "game/FirewalkerCrewPose",
     "game/FocusPause",
@@ -734,9 +727,11 @@
     "vr/InteractLabel",
     "vr/LayerComposite",
     "vr/MenuPointer",
+    "vr/MenuSettings",
     "vr/MetricStereo",
     "vr/OmniRail",
     "vr/OverlayPlacement",
+    "vr/PerformanceModes",
     "vr/PoseRecording",
     "vr/PowerWheel",
     "vr/PresentationHold",
@@ -762,7 +757,8 @@
     "vr/WheelCrop",
     "vr/WorldUi",
     "xr/Floor",
-    "xr/Input"
+    "xr/Input",
+    "xr/Session"
    ],
    "defines": [
     "MEVR_GAME_LE3",
@@ -770,8 +766,6 @@
     "MEVR_WITH_MAIN_MENU"
    ],
    "modExtra": [
-    "core/Json",
-    "core/vr/GalaxyRay",
     "game/Le3Gui"
    ],
    "modModules": [
@@ -786,7 +780,6 @@
     "engine/ExitHooks",
     "engine/HairPose",
     "engine/KismetCoverCheck",
-    "engine/Legacy",
     "engine/NameLookup",
     "engine/NativesDump",
     "engine/ProcessEvent",
@@ -829,6 +822,7 @@
     "game/ConversationWorld",
     "game/DanceStage",
     "game/DepthOfFieldHold",
+    "game/EngineConsole",
     "game/Fingers",
     "game/FirewalkerCrewPose",
     "game/FocusPause",
@@ -971,7 +965,6 @@
     "HeadsetTour",
     "HudPanel",
     "HudPieceLayers",
-    "IndexEdit",
     "KeptLocks",
     "Le3SceneCapture",
     "MainMenu",
@@ -1361,19 +1354,19 @@
      "legacy": false,
      "me1OnlyHandles": false,
      "part": false,
-     "status": "ungated"
+     "status": "unbuilt"
     },
     "LE2": {
      "legacy": false,
      "me1OnlyHandles": false,
      "part": false,
-     "status": "ungated"
+     "status": "unbuilt"
     },
     "LE3": {
      "legacy": false,
      "me1OnlyHandles": false,
      "part": false,
-     "status": "ungated"
+     "status": "unbuilt"
     }
    },
    "namespace": "engine::legacy"
@@ -2343,6 +2336,29 @@
     }
    },
    "namespace": "game::depth_of_field"
+  },
+  "game/EngineConsole": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::engine_console"
   },
   "game/Fingers": {
    "games": {

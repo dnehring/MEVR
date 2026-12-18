@@ -20,6 +20,10 @@
 // Game thread only (the console request's tick).
 namespace mevr::game::qa_combo {
 
+#if defined(MEVR_DEV_TOOLS)
 std::string Command(std::string_view args);
+#else
+inline std::string Command(std::string_view) { return {}; }
+#endif
 
 } // namespace mevr::game::qa_combo
