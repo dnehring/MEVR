@@ -29,6 +29,8 @@ struct Frame {
     bool othersOwnInput = false;            // our main menu, Halcyon's menu or the calibration is up
 };
 
+// The session changed: the pad's swapchain went with the old one (render thread).
+void ForgetSession();
 // Every frame from the overlays (render thread). nullptr while the pad isn't shown.
 XrCompositionLayerQuad const* Layer(Frame const& frame);
 // A controller's ray is on the pad or a press on it is held: its trigger is ours, kept from the game. Any thread.

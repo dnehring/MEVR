@@ -141,6 +141,10 @@ cbuffer Warp : register(b0) {
     uint2 depthSize;
     float2 depthShift;
     row_major float4x4 destinationToHistory, historyToDestination;
+    uint2 viewOrigin;
+    uint2 sourceOrigin;
+    uint linearColour;
+    uint3 _padOrigin;
 };
 Texture2D<float4> colour : register(t0);
 Texture2D<float> world : register(t1);
@@ -166,7 +170,7 @@ int2 RenderPixel(int2 p) {
     return clamp(int2(floor(at)), int2(0, 0), int2(depthSize) - 1);
 }
 float CurrentDepth(int2 p) {
-    int2 r = RenderPixel(p);
+    int2 r = RenderPixel(p) + int2(sourceOrigin);
     float f = foreground[r];
     return abs(f - foregroundClear) > 0.000002 ? f : world[r];
 }
@@ -206,7 +210,7 @@ static const uint kEffectTile = 8;
 // channel is decoded first. The game's dark blue background, encoded, read 0.1-0.2 and counted whole (the first game run).
 float EffectWeight(float3 c) {
     float code = max(c.r, max(c.g, c.b));
-    float light = code <= 0.04045 ? code / 12.92 : pow((code + 0.055) / 1.055, 2.4);
+    float light = linearColour != 0 ? code : (code <= 0.04045 ? code / 12.92 : pow((code + 0.055) / 1.055, 2.4));
     return saturate((light - effectFloor) / max(effectFloor, 0.001));
 }
 bool NativeDrawn(int2 r) {
@@ -223,7 +227,7 @@ float4 WithEffects(int2 p, float4 value) {
     float3 e = nativeColour.SampleLevel(linearClamp, uv, 0).rgb;
     float w = EffectWeight(e);
     if (w <= 0) return value;
-    value.rgb += e * w * (1 - value.rgb);   // screen: the effect's light over the background, kept below white
+    value.rgb += linearColour != 0 ? (e * w) : (e * w * saturate(1 - value.rgb));
     return Tag(value, float3(0, 1, 0));
 }
 
@@ -394,9 +398,10 @@ struct HdrDepthOut {
 };
 HdrDepthOut ResolveHdrAndDepthPS(FullscreenOut input) {
     HdrDepthOut o;
-    int2 p = int2(input.pos.xy);
+    int2 screenPos = int2(input.pos.xy);
+    int2 p = screenPos - int2(viewOrigin);
     if (protectedRange > 0) {
-        float depth = nativeWorld[p];
+        float depth = nativeWorld[screenPos];
         if (depth < 0.999998) {
             float dist = Distance(depth, nativeA, nativeB);
             if (nativeB == 0 || dist <= protectedRange * 0.9) {
@@ -482,7 +487,26 @@ HdrDepthOut ResolveHdrAndDepthPS(FullscreenOut input) {
 class Warp {
 public:
     bool Ready(ID3D11DeviceContext* context, D3D11_TEXTURE2D_DESC const& desc) {
-        return desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM && desc.SampleDesc.Count == 1 && Prepare(context, desc);
+        if (context == nullptr || desc.SampleDesc.Count != 1) return false;
+        bool const knownFormat = desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM ||
+            desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM ||
+            desc.Format == DXGI_FORMAT_R10G10B10A2_UNORM ||
+            desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+        if (!knownFormat) return false;
+        if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM) {
+            ComPtr<ID3D11Device> dev;
+            context->GetDevice(&dev);
+            UINT sup = 0;
+            constexpr UINT need = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_SHADER_LOAD |
+                                  D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW;
+            D3D11_FEATURE_DATA_FORMAT_SUPPORT2 sup2{desc.Format, 0};
+            if (!dev || FAILED(dev->CheckFormatSupport(desc.Format, &sup)) || (sup & need) != need ||
+                FAILED(dev->CheckFeatureSupport(D3D11_FEATURE_FORMAT_SUPPORT2, &sup2, sizeof(sup2))) ||
+                (sup2.OutFormatSupport2 & D3D11_FORMAT_SUPPORT2_UAV_TYPED_STORE) == 0) {
+                return false;
+            }
+        }
+        return Prepare(context, desc);
     }
 
     // Render-thread only. Only actual engine color/depth is saved in history.
@@ -535,6 +559,7 @@ public:
         params.depthHeight = grid ? grid->height : desc.Height;
         params.depthShiftX = grid ? grid->shiftX : 0.0f;
         params.depthShiftY = grid ? grid->shiftY : 0.0f;
+        params.linearColour = (desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT) ? 1u : 0u;
         params.sourceA = source.a;
         params.sourceB = source.b;
         params.destinationA = destination.a;
@@ -663,6 +688,10 @@ private:
         UINT depthWidth, depthHeight;
         float depthShiftX, depthShiftY;
         DirectX::XMFLOAT4X4 destinationToHistory, historyToDestination;
+        UINT viewOriginX, viewOriginY;
+        UINT sourceOriginX, sourceOriginY;
+        UINT linearColour;
+        UINT padOrigin[3];
     };
     static_assert(sizeof(Parameters) % 16 == 0);
 
@@ -734,8 +763,9 @@ private:
                 !Compile("Dilate", dilate_)) return false;
         }
         if (!constants_ || !linear_ || !project_ || !resolve_ || !effects_ || !dilate_) return false;
-        if (width_ == size.Width && height_ == size.Height) return true;
+        if (width_ == size.Width && height_ == size.Height && format_ == size.Format) return true;
         width_ = height_ = 0;
+        format_ = DXGI_FORMAT_UNKNOWN;
         near_ = {};
         nearWidth_ = nearHeight_ = 0;
         ResetHistory();
@@ -745,6 +775,7 @@ private:
             !Create(size, size.Format, false, true, result_)) return false;
         width_ = size.Width;
         height_ = size.Height;
+        format_ = size.Format;
         return true;
     }
 
@@ -792,6 +823,7 @@ private:
     Camera historyCamera_[2]{};
     bool valid_[2]{};
     UINT width_{}, height_{};
+    DXGI_FORMAT format_{DXGI_FORMAT_UNKNOWN};
 };
 
 // In-engine pre-translucency HDR opaque warp: captures Pass 0's pure-opaque linear HDR SceneColor (R16G16B16A16_FLOAT)
@@ -801,18 +833,25 @@ private:
 class HdrOpaqueWarp {
 public:
     bool CapturePass0(ID3D11DeviceContext* context, ID3D11Texture2D* sceneColor, ID3D11Texture2D* sceneDepth,
-                      UINT viewWidth, UINT viewHeight) {
+                      UINT viewWidth, UINT viewHeight, UINT viewX = 0, UINT viewY = 0) {
         if (!context || !sceneColor || !sceneDepth || !viewWidth || !viewHeight) return false;
         D3D11_TEXTURE2D_DESC cDesc{}, dDesc{};
         sceneColor->GetDesc(&cDesc);
         sceneDepth->GetDesc(&dDesc);
         if (cDesc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT || cDesc.SampleDesc.Count != 1 || dDesc.SampleDesc.Count != 1)
             return false;
-        if (viewWidth > cDesc.Width || viewHeight > cDesc.Height || viewWidth > dDesc.Width || viewHeight > dDesc.Height)
+        if (viewX > cDesc.Width || viewWidth > cDesc.Width - viewX ||
+            viewY > cDesc.Height || viewHeight > cDesc.Height - viewY ||
+            viewX > dDesc.Width || viewWidth > dDesc.Width - viewX ||
+            viewY > dDesc.Height || viewHeight > dDesc.Height - viewY)
             return false;
         if (!Prepare(context, cDesc, dDesc, viewWidth, viewHeight)) return false;
-        context->CopyResource(pass0Color_.texture.Get(), sceneColor);
+        D3D11_BOX const box{viewX, viewY, 0, viewX + viewWidth, viewY + viewHeight, 1};
+        context->CopySubresourceRegion(pass0Color_.texture.Get(), 0, 0, 0, 0, sceneColor, 0, &box);
+        // D3D11 forbids non-null pSrcBox on depth-stencil formats (D24S8): copy full depth and index via sourceOrigin.
         context->CopyResource(pass0Depth_.texture.Get(), sceneDepth);
+        pass0ViewX_ = viewX;
+        pass0ViewY_ = viewY;
         return true;
     }
 
@@ -831,8 +870,11 @@ public:
         engineSceneDepth->GetDesc(&dDesc);
         if (cDesc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT || cDesc.SampleDesc.Count != 1 || dDesc.SampleDesc.Count != 1)
             return reject("hdr-format");
-        if (cDesc.Width != colorW_ || cDesc.Height != colorH_ || dDesc.Width != depthW_ || dDesc.Height != depthH_ ||
-            viewWidth != viewW_ || viewHeight != viewH_)
+        if (dDesc.Width != depthW_ || dDesc.Height != depthH_ || viewWidth != viewW_ || viewHeight != viewH_ ||
+            viewX > cDesc.Width || viewWidth > cDesc.Width - viewX ||
+            viewY > cDesc.Height || viewHeight > cDesc.Height - viewY ||
+            viewX > dDesc.Width || viewWidth > dDesc.Width - viewX ||
+            viewY > dDesc.Height || viewHeight > dDesc.Height - viewY)
             return reject("hdr-size-mismatch");
         if (!EnsureEngineViews(engineSceneColor, cDesc.Format, engineSceneDepth, dDesc.Format))
             return reject("hdr-engine-views");
@@ -855,6 +897,11 @@ public:
         params.height = viewH_;
         params.depthWidth = viewW_;
         params.depthHeight = viewH_;
+        params.viewOriginX = viewX;
+        params.viewOriginY = viewY;
+        params.sourceOriginX = pass0ViewX_;
+        params.sourceOriginY = pass0ViewY_;
+        params.linearColour = 1u;
         params.sourceA = source.a;
         params.sourceB = source.b;
         params.destinationA = destination.a;
@@ -883,8 +930,9 @@ public:
             }
         }
 
-        // Copy Pass 1's <1.25 m native opaque color & depth to scratch before binding engine targets as outputs.
-        context->CopyResource(nearColor_.texture.Get(), engineSceneColor);
+        // Copy Pass 1's active viewport color (boxed) and full depth (D3D11 depth-stencil requires full subresource copy).
+        D3D11_BOX const box{viewX, viewY, 0, viewX + viewWidth, viewY + viewHeight, 1};
+        context->CopySubresourceRegion(nearColor_.texture.Get(), 0, 0, 0, 0, engineSceneColor, 0, &box);
         context->CopyResource(nearDepth_.texture.Get(), engineSceneDepth);
         context->CopyResource(historyColor_[eye].texture.Get(), pass0Color_.texture.Get());
         context->UpdateSubresource(constants_.Get(), 0, nullptr, &params, 0, 0);
@@ -926,6 +974,9 @@ public:
         context->RSSetViewports(1, &vp);
         context->IASetInputLayout(nullptr);
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context->GSSetShader(nullptr, nullptr, 0);
+        context->HSSetShader(nullptr, nullptr, 0);
+        context->DSSetShader(nullptr, nullptr, 0);
         context->VSSetShader(fullscreenVs_.Get(), nullptr, 0);
         context->PSSetShader(resolvePs_.Get(), nullptr, 0);
         context->PSSetConstantBuffers(0, 1, &constants);
@@ -963,6 +1014,10 @@ private:
         UINT depthWidth, depthHeight;
         float depthShiftX, depthShiftY;
         DirectX::XMFLOAT4X4 destinationToHistory, historyToDestination;
+        UINT viewOriginX, viewOriginY;
+        UINT sourceOriginX, sourceOriginY;
+        UINT linearColour;
+        UINT padOrigin[3];
     };
     static_assert(sizeof(Parameters) % 16 == 0);
 
@@ -1004,6 +1059,9 @@ private:
             ctx->CSGetShaderResources(0, kInputs, csSrvs);
             ctx->CSGetUnorderedAccessViews(0, 2, csUavs);
             ctx->VSGetShader(&vs, vsClasses, &vsClassCount);
+            ctx->GSGetShader(&gs, gsClasses, &gsClassCount);
+            ctx->HSGetShader(&hs, hsClasses, &hsClassCount);
+            ctx->DSGetShader(&ds, dsClasses, &dsClassCount);
             ctx->PSGetShader(&ps, psClasses, &psClassCount);
             ctx->PSGetConstantBuffers(0, 1, &psCb);
             ctx->PSGetShaderResources(0, kInputs, psSrvs);
@@ -1029,6 +1087,9 @@ private:
             ctx->IASetInputLayout(il);
             ctx->IASetPrimitiveTopology(topo);
             ctx->VSSetShader(vs, vsClasses, vsClassCount);
+            ctx->GSSetShader(gs, gsClasses, gsClassCount);
+            ctx->HSSetShader(hs, hsClasses, hsClassCount);
+            ctx->DSSetShader(ds, dsClasses, dsClassCount);
             ctx->PSSetShader(ps, psClasses, psClassCount);
             ctx->PSSetConstantBuffers(0, 1, &psCb);
             ctx->PSSetShaderResources(0, kInputs, psSrvs);
@@ -1043,6 +1104,12 @@ private:
             for (auto* p : csUavs) if (p) p->Release();
             if (vs) vs->Release();
             for (UINT i = 0; i < vsClassCount; ++i) if (vsClasses[i]) vsClasses[i]->Release();
+            if (gs) gs->Release();
+            for (UINT i = 0; i < gsClassCount; ++i) if (gsClasses[i]) gsClasses[i]->Release();
+            if (hs) hs->Release();
+            for (UINT i = 0; i < hsClassCount; ++i) if (hsClasses[i]) hsClasses[i]->Release();
+            if (ds) ds->Release();
+            for (UINT i = 0; i < dsClassCount; ++i) if (dsClasses[i]) dsClasses[i]->Release();
             if (ps) ps->Release();
             for (UINT i = 0; i < psClassCount; ++i) if (psClasses[i]) psClasses[i]->Release();
             if (psCb) psCb->Release();
@@ -1064,6 +1131,15 @@ private:
         ID3D11VertexShader* vs{};
         ID3D11ClassInstance* vsClasses[D3D11_SHADER_MAX_INTERFACES]{};
         UINT vsClassCount{D3D11_SHADER_MAX_INTERFACES};
+        ID3D11GeometryShader* gs{};
+        ID3D11ClassInstance* gsClasses[D3D11_SHADER_MAX_INTERFACES]{};
+        UINT gsClassCount{D3D11_SHADER_MAX_INTERFACES};
+        ID3D11HullShader* hs{};
+        ID3D11ClassInstance* hsClasses[D3D11_SHADER_MAX_INTERFACES]{};
+        UINT hsClassCount{D3D11_SHADER_MAX_INTERFACES};
+        ID3D11DomainShader* ds{};
+        ID3D11ClassInstance* dsClasses[D3D11_SHADER_MAX_INTERFACES]{};
+        UINT dsClassCount{D3D11_SHADER_MAX_INTERFACES};
         ID3D11PixelShader* ps{};
         ID3D11ClassInstance* psClasses[D3D11_SHADER_MAX_INTERFACES]{};
         UINT psClassCount{D3D11_SHADER_MAX_INTERFACES};
@@ -1188,20 +1264,19 @@ private:
                 !CompileShaders()) return false;
         }
         if (!constants_ || !project_ || !fullscreenVs_ || !resolvePs_) return false;
-        if (colorW_ == cDesc.Width && colorH_ == cDesc.Height && depthW_ == dDesc.Width && depthH_ == dDesc.Height &&
-            viewW_ == viewW && viewH_ == viewH && depthFmt_ == df.tex) return true;
+        if (depthW_ == dDesc.Width && depthH_ == dDesc.Height && viewW_ == viewW && viewH_ == viewH && depthFmt_ == df.tex) return true;
         colorW_ = colorH_ = depthW_ = depthH_ = viewW_ = viewH_ = 0;
         depthFmt_ = DXGI_FORMAT_UNKNOWN;
         engineColorRtv_.Reset();
         engineDepthDsv_.Reset();
         cachedEngineColor_ = cachedEngineDepth_ = nullptr;
         ResetHistory();
-        if (!CreateTex(cDesc.Width, cDesc.Height, cDesc.Format, cDesc.Format, true, false, pass0Color_) ||
-            !CreateTex(cDesc.Width, cDesc.Height, cDesc.Format, cDesc.Format, true, false, nearColor_) ||
+        if (!CreateTex(viewW, viewH, cDesc.Format, cDesc.Format, true, false, pass0Color_) ||
+            !CreateTex(viewW, viewH, cDesc.Format, cDesc.Format, true, false, nearColor_) ||
             !CreateTex(dDesc.Width, dDesc.Height, df.tex, df.srv, true, false, pass0Depth_) ||
             !CreateTex(dDesc.Width, dDesc.Height, df.tex, df.srv, true, false, nearDepth_) ||
-            !CreateTex(cDesc.Width, cDesc.Height, cDesc.Format, cDesc.Format, true, false, historyColor_[0]) ||
-            !CreateTex(cDesc.Width, cDesc.Height, cDesc.Format, cDesc.Format, true, false, historyColor_[1]) ||
+            !CreateTex(viewW, viewH, cDesc.Format, cDesc.Format, true, false, historyColor_[0]) ||
+            !CreateTex(viewW, viewH, cDesc.Format, cDesc.Format, true, false, historyColor_[1]) ||
             !CreateTex(viewW, viewH, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT, true, true, historyDepth_[0]) ||
             !CreateTex(viewW, viewH, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT, true, true, historyDepth_[1]) ||
             !CreateTex(viewW, viewH, DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R32_UINT, true, true, projected_))
@@ -1232,7 +1307,7 @@ private:
     Texture historyColor_[2], historyDepth_[2], projected_;
     Camera historyCamera_[2]{};
     bool valid_[2]{};
-    UINT colorW_{}, colorH_{}, depthW_{}, depthH_{}, viewW_{}, viewH_{};
+    UINT colorW_{}, colorH_{}, depthW_{}, depthH_{}, viewW_{}, viewH_{}, pass0ViewX_{}, pass0ViewY_{};
     DXGI_FORMAT depthFmt_{DXGI_FORMAT_UNKNOWN};
 };
 

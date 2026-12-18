@@ -983,7 +983,8 @@ std::optional<bool> AskAnchoredMantle(Pick const& p) {
     ++gAnchoredAsks;
     auto const yes = AskMantleAction();
     if (yes.value_or(false)) ++gAnchoredYes;
-    else SetPawnAnchor(old, "Traversal.LE3.Anchor put back (SetAnchor)");
+    // Always restore after an ask: passive polling must not leave the pawn anchored to a slot the player never vaulted.
+    if (PawnAnchor() != old) SetPawnAnchor(old, "Traversal.LE3.Anchor put back after ask (SetAnchor)");
     return yes;
 }
 
@@ -1102,7 +1103,7 @@ void TurnPawnTo(Pick const& pick) {
     log::Info("traversal LE3: the pawn turned {:+.0f} deg to {}'s direction before the move", -off, pick.name);
 }
 // The game's own move for the slot it admitted: ClimbCover (33) or MantleCover (31) on the default mode.
-std::string CommitCover(tv::Kind kind, Pick const& pick, Link const& link, char const* how) {
+std::string CommitCover(tv::Kind kind, Pick const& pick, Link const& link, char const* how, bool anchorOnSlot = false) {
     Refresh(link);
     char const* const call = kind == tv::Kind::ClimbUp ? "ClimbCover" : "MantleCover";
     if (auto const* why = Guard(link)) return std::format("traversal LE3: {}: {} refused: {}", how, call, why);
@@ -1122,17 +1123,23 @@ std::string CommitCover(tv::Kind kind, Pick const& pick, Link const& link, char 
     TurnPawnTo(pick);
     ++gCoverCounts.commits;
     // The climb's admission out of cover takes FindCover's slot only while the pawn has no valid anchor (above): an anchor (a
-    // vault's landing, a script's) is cleared for the call and put back if no action began.
-    ue3::Object* const anchor = kind == tv::Kind::ClimbUp ? PawnAnchor() : nullptr;
-    bool const cleared = anchor != nullptr && SetPawnAnchor(nullptr, "Traversal.LE3.Anchor cleared for the climb (SetAnchor)");
+    // vault's landing, a script's) is cleared for the call and put back if no action began. Conversely, an anchored cover-list
+    // vault sets the slot marker right here for the commit and puts the old anchor back if no action began.
+    ue3::Object* const anchor = (kind == tv::Kind::ClimbUp || anchorOnSlot) ? PawnAnchor() : nullptr;
+    bool const cleared = kind == tv::Kind::ClimbUp && anchor != nullptr &&
+        SetPawnAnchor(nullptr, "Traversal.LE3.Anchor cleared for the climb (SetAnchor)");
     if (cleared) ++gAnchorsCleared;
+    ue3::Object* const slotMarker = anchorOnSlot ? SlotMarkerOf(pick) : nullptr;
+    bool const anchored = anchorOnSlot && slotMarker != nullptr &&
+        SetPawnAnchor(slotMarker, "Traversal.LE3.Anchor on the cover list's slot marker for commit (SetAnchor)");
     if (!ue3::runtime::Call(mode, fn, p)) {
-        if (cleared) SetPawnAnchor(anchor, "Traversal.LE3.Anchor put back (SetAnchor)");
+        if (cleared || anchored) SetPawnAnchor(anchor, "Traversal.LE3.Anchor put back (SetAnchor)");
         gLife.Cancel(); ++gCoverCounts.commitsRefused; return "traversal LE3: dispatch failed";
     }
     Observe();
     bool const began = gLife.phase == tv::ActionPhase::Started;
     if (!began && cleared && PawnAnchor() == nullptr) SetPawnAnchor(anchor, "Traversal.LE3.Anchor put back (SetAnchor)");
+    if (!began && anchored && PawnAnchor() == slotMarker) SetPawnAnchor(anchor, "Traversal.LE3.Anchor put back (SetAnchor)");
     if (cleared) log::Info("traversal LE3: the pawn's anchor {} cleared for the climb's admission (it takes FindCover's slot only "
         "unanchored){}", ue3::runtime::Get().NameText(anchor), began ? "" : "; put back: no action began");
     if (!began) ++gCoverCounts.commitsRefused;
@@ -1214,7 +1221,7 @@ void TickStep(Link const& link, double now) {
         log::Info("{}", CommitCover(gStepAdmitted, *gStepCover.slot, link, "the step's end"));
     } else if (end == tv::StepEnd::Admitted && gStepAnchored) {
         ++gCoverCounts.stepMoves;
-        log::Info("{}", CommitCover(tv::Kind::Vault, *gStepPick, link, "the step's end (anchored on the slot)"));
+        log::Info("{}", CommitCover(tv::Kind::Vault, *gStepPick, link, "the step's end (anchored on the slot)", true));
     }
 }
 // The step's stick into the player's input right after BioPlayerInput.PlayerInput read the pad (script calls it from PlayerTick,
@@ -1359,7 +1366,7 @@ void DoubleTapAtCover(Link const& link, tv::ClimbSettings const& climb, double n
         break;
     case tv::DoubleTap::CoverMove:
         if (gCoverNear.cover.slot) log::Info("{}", CommitCover(gCoverNear.admitted, *gCoverNear.cover.slot, link, "double tap"));
-        else if (gCoverNear.anchored && gCoverNear.pick) log::Info("{}", CommitCover(tv::Kind::Vault, *gCoverNear.pick, link, "double tap (anchored on the slot)"));
+        else if (gCoverNear.anchored && gCoverNear.pick) log::Info("{}", CommitCover(tv::Kind::Vault, *gCoverNear.pick, link, "double tap (anchored on the slot)", true));
         break;
     case tv::DoubleTap::Step:
         StartStep(*gCoverNear.pick, gCoverNear.reach, now);
@@ -1440,7 +1447,7 @@ bool OnAutoUseFromStorm(ue3::Object* context, ue3::Function*, ue3::Function*, st
 bool TryStartup() {
 #if defined(MEVR_GAME_LE3)
     if (gStarted) return true;
-    if (!ue3::runtime::Up() || engine::call_function::Installed()) return false;
+    if (!ue3::runtime::Up()) return false;
     for (auto* cls : {&gModeClass, &gInputClass, &gWeaponClass, &gLadderClass, &gSpecClass, &gActionClass})
         if (!cls->Get()) return false;
     for (auto* field : {&gWorld, &gCurrent, &gActionPawn, &gCoverType, &gCoverAction, &gStorming, &gCombatPawn, &gWeapon, &gPhysics,
@@ -1710,7 +1717,8 @@ std::string Command(std::string const& args, Link const& link) {
         std::getline(words, rest);
         return traversal::climb::Command(value + rest, ClimbAdapter(), link);
     }
-    if (verb == "ladder" || verb == "vault" || verb == "climb" || verb == "evade") return Request(verb, link);
+    if (verb == "coverclimb") return Request("climb", link);
+    if (verb == "ladder" || verb == "vault" || verb == "evade") return Request(verb, link);
     // The double A at cover without controllers (lane BETA7): what it finds (near), what it would do (go), the cover list (slots).
     if (verb == "near" || verb == "go" || verb == "slots") {
         Refresh(link);

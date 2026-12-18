@@ -85,7 +85,7 @@ void OnImageWritten(XrSwapchain swapchain, ID3D11Texture2D* image);
 // snapshot armed now also saves the source as <stamp>-source-left/right.png, so an eye that comes out wrong tells whether
 // the game's picture or the copy into the eye was.
 void OnEyeSource(int eye, ID3D11Texture2D* source);
-#if defined(MEVR_WITH_HALCYON) && defined(MEVR_STEREO_NGX)
+#if (defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)) && defined(MEVR_STEREO_NGX)
 // A snapshot can compare the engine's raw eye with the same eye after DLSS and before the headset copy.
 void OnDlssEye(int eye, ID3D11Texture2D* input, ID3D11Texture2D* output);
 #endif

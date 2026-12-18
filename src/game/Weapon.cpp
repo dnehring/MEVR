@@ -1207,7 +1207,7 @@ RangedType Type() {
 }
 
 std::optional<bool> Zoomed() {
-#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE3)
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     std::string why;
     auto const live = LivePointers(why);
     if (!live) {
@@ -1263,9 +1263,11 @@ void WithFlagSet(std::uint32_t* word, std::uint32_t mask, void (*call)(void*), v
     std::uint32_t const was = *word;
     __try {
         *word |= mask;
+        write_journal::Wrote("Weapon.bIsZoomed (one aim-error call)", word, sizeof(std::uint32_t));
         call(context);
     } __finally {
         *word = (*word & ~mask) | (was & mask);
+        write_journal::Wrote("Weapon.bIsZoomed (restore)", word, sizeof(std::uint32_t));
     }
 }
 } // namespace
@@ -1293,7 +1295,6 @@ std::optional<float> ZoomedAimError(ue3::Object* weapon, float accuracy) {
     }
     // For this one call (journalled, put back in a __finally, as the vault's one-call writes): the game's own zoomed range.
     auto* const word = reinterpret_cast<std::uint32_t*>(reinterpret_cast<std::uint8_t*>(held) + info->offset);
-    write_journal::Wrote("Weapon.bIsZoomed (one aim-error call)", word, sizeof(std::uint32_t));
     AimErrorCall call{held, accuracy, std::nullopt};
     WithFlagSet(word, info->boolMask, &AimErrorThunk, &call);
     return call.error;

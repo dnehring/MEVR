@@ -66,6 +66,8 @@ struct Settings {
     // default): when the eye render's foreground pass begins; clear: before the scene depth's clear number depthWorldClear
     // (DEP1's rule, LE1 only; LE1's tail has only one).
     bool worldAtForeground = true;
+    // [Debug] depthCensus = 1: enable the periodic 10 s GPU depth readback census (off by default to avoid periodic readback stalls).
+    bool depthCensus = false;
 };
 Settings const& CurrentSettings();
 

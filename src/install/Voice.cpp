@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "install/Voice.hpp"
 
+#include "core/Ini.hpp"
 #include "core/Json.hpp"
 #include "core/voice/Assets.hpp"
 #include "install/Detect.hpp"
@@ -312,35 +313,39 @@ Sizes SizesFor(std::vector<std::string> const& parts, std::uint64_t modelSize) {
 // ---- The model's release ---------------------------------------------------------------------------------------------
 
 ModelSource ReadModelSource(fs::path const& setupIni) {
-    auto read = [&](wchar_t const* section, wchar_t const* key) {
-        wchar_t buffer[1024]{};
-        GetPrivateProfileStringW(section, key, L"", buffer, 1024, setupIni.c_str());
-        std::string text = detect::Utf8(buffer);
+    mevr::ini::Loaded const doc = mevr::ini::Read(setupIni);
+    auto read = [&](std::string_view section, std::string_view key) {
+        std::string text;
+        if (auto const sit = doc.file.find(section); sit != doc.file.end()) {
+            if (auto const kit = sit->second.find(key); kit != sit->second.end()) {
+                text = kit->second;
+            }
+        }
         while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) {
             text.pop_back();
         }
         return text;
     };
     ModelSource m;
-    m.repo = read(L"Voice", L"modelRepo");
+    m.repo = read("Voice", "modelRepo");
     if (m.repo.empty()) {
-        m.repo = read(L"Update", L"repo");
+        m.repo = read("Update", "repo");
     }
     if (m.repo.empty()) {
         m.repo = updates::kDefaultRepo;
     }
-    if (std::string const tag = read(L"Voice", L"modelTag"); !tag.empty()) {
+    if (std::string const tag = read("Voice", "modelTag"); !tag.empty()) {
         m.tag = tag;
     }
-    if (std::string const asset = read(L"Voice", L"modelAsset"); !asset.empty()) {
+    if (std::string const asset = read("Voice", "modelAsset"); !asset.empty()) {
         m.asset = asset;
     }
-    m.url = read(L"Voice", L"modelUrl");
-    m.sha256 = Lower(read(L"Voice", L"modelSha256"));
+    m.url = read("Voice", "modelUrl");
+    m.sha256 = Lower(read("Voice", "modelSha256"));
     if (!HexSha(m.sha256)) {
         m.sha256.clear();
     }
-    std::string const size = read(L"Voice", L"modelSize");
+    std::string const size = read("Voice", "modelSize");
     m.size = size.empty() || size.find_first_not_of("0123456789") != std::string::npos ? 0 : std::stoull(size);
     // The release's pin (install/Downloads: payload\downloads.json, or ASI\downloads.json next to the game's copy of Setup):
     // a direct download checked against its size and SHA-256, no listing asked. An ini that names its own model wins.

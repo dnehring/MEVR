@@ -30,6 +30,7 @@
 #include "xr_session.h"
 #include "MinHook.h"
 #include "core/vr/SceneCaptureScope.hpp"   // [MEVR] SceneDepthMatchesEye
+#include "halcyon/MevrD3dGuard.h"          // [MEVR] multi-device/swapchain hook guards
 
 // Clean vtable-slot capture, authored from the proven research pattern (raw VirtualProtect
 // slot swap - no MinHook needed for FlatMono). Step 0b-1 only LOGS what it captures; the
@@ -6276,6 +6277,7 @@ HRESULT STDMETHODCALLTYPE CreatePixelShaderHook(ID3D11Device* device, const void
     CreatePixelShaderFn original = g_originalCreatePixelShader;
     if (original == nullptr) return E_FAIL;
     const HRESULT hr = original(device, shaderBytecode, bytecodeLength, classLinkage, pixelShader);
+    if (!MevrD3dGuard::IsGameDevice(device, g_gameDevice)) return hr;
     if (SUCCEEDED(hr) && pixelShader != nullptr && *pixelShader != nullptr &&
         shaderBytecode != nullptr && bytecodeLength != 0)
     {
@@ -6295,6 +6297,7 @@ HRESULT STDMETHODCALLTYPE CreateDeferredContextHook(ID3D11Device* device, UINT c
         return DXGI_ERROR_INVALID_CALL;
     }
     const HRESULT hr = original(device, contextFlags, deferredContext);
+    if (!MevrD3dGuard::IsGameDevice(device, g_gameDevice)) return hr;
     LogLine("[D3DDEF] CreateDeferredContext returned " + HexHRESULT(hr) +
             " ctx=" + ((SUCCEEDED(hr) && deferredContext != nullptr) ? HexPointer(*deferredContext) : std::string("null")));
     if (SUCCEEDED(hr) && deferredContext != nullptr && *deferredContext != nullptr)
@@ -6540,6 +6543,11 @@ void TickGpuTiming() noexcept
 
 HRESULT STDMETHODCALLTYPE PresentHook(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags) noexcept
 {
+    if (!MevrD3dGuard::IsGameSwapChain(swapChain, g_gameSwapChain))
+    {
+        PresentFn original = g_originalPresent;
+        return original != nullptr ? original(swapChain, syncInterval, flags) : E_FAIL;
+    }
     MELEVR::MevrBridge::PerfPresentScope mevrPerf(g_gameContext);   // [MEVR] frame-breakdown probe
     TickGpuTiming();
     const unsigned long long n = g_presentCount.fetch_add(1, std::memory_order_relaxed) + 1;

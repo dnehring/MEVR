@@ -41,7 +41,7 @@ bool gLoggedFirst = false;
 bool gLoggedFailure = false;
 bool gOwnerDrain = false;
 #if defined(MEVR_GAME_LE3)
-ue3::Object* gInputMovie = nullptr;
+ue3::Kept gInputMovie;
 
 // ME3's movie mouse (research/le3-native-gui.md "The movie's mouse"). GuiKey hands an event to SFXGUIInteraction's input handler,
 // which gives a mouse event to the focused movie only when that movie takes the mouse in its current input mode (its
@@ -259,7 +259,17 @@ void Tick(std::uint32_t (*take)(std::uint8_t* events, std::uint32_t capacity), b
         auto const releases = gScheduler.ReleaseSent();
         if (game_menu_request::GuiInputReady()) {
             std::string why;
-            for (auto event : releases) (void)game_menu_request::GuiKey(NativeEvent(event), why);
+            for (auto event : releases) {
+                std::uint8_t const nativeEvent = NativeEvent(event);
+#if defined(MEVR_GAME_LE3)
+                ue3::Object* const heldMovie = gInputMovie.Live();
+                if (!(gMovieMouse && IsMouseEvent(event) && heldMovie != nullptr && SendMovieMouse(heldMovie, nativeEvent, why))) {
+                    (void)game_menu_request::GuiKey(nativeEvent, why);
+                }
+#else
+                (void)game_menu_request::GuiKey(nativeEvent, why);
+#endif
+            }
         }
         return;
     }
@@ -278,13 +288,13 @@ void Tick(std::uint32_t (*take)(std::uint8_t* events, std::uint32_t capacity), b
     // Polling TakeGuiEvents claims native input ownership in the host. Keep Win32 fallback
     // until the real consumer exists, and never replay a previous screen's queued click.
     auto* const movie = le3_gui::FocusMovie();
-    bool const changedMovie = movie != gInputMovie;
+    bool const changedMovie = movie != gInputMovie.Live();
     bool const ready = movie && game_menu_request::GuiInputReady();
     if (!ready || changedMovie) {
         gScheduler.Clear();
         (void)gScheduler.ReleaseSent(); // an old movie's held state must not belong to its replacement
     }
-    gInputMovie = movie;
+    gInputMovie = movie != nullptr ? ue3::Kept(movie) : ue3::Kept{};
     if (take != nullptr && ready) {
 #else
     if (take != nullptr) {

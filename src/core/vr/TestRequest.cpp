@@ -163,8 +163,11 @@ std::string JsonNumber(double value) {
         return "null";
     }
     char buffer[32];
-    std::snprintf(buffer, sizeof buffer, "%.6g", value);
-    return buffer;
+    auto const [end, ec] = std::to_chars(buffer, buffer + sizeof buffer, value, std::chars_format::general, 6);
+    if (ec == std::errc()) {
+        return std::string(buffer, static_cast<std::size_t>(end - buffer));
+    }
+    return "0";
 }
 
 } // namespace mevr::vr::test_request

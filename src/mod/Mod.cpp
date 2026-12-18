@@ -67,6 +67,7 @@
 #include "game/LensEffects.hpp"
 #include "game/CaptureHold.hpp"
 #include "game/GameArt.hpp"
+#include "game/OmniTool.hpp"
 #include "game/HoloProbe.hpp"
 #include "game/ArmFxProbe.hpp"
 #include "game/GameMenuRequest.hpp"
@@ -520,13 +521,10 @@ void TryInstallScriptHooks() {
     game::world_ui::TryStartup();  // the camera-update handler that holds Shepard's view while a game screen stands in the room
     game::lens_effects::TryStartup();  // camera-mode ModifyPostProcessSettings handlers (conversation/shop/zoom DOF, bloom, grain)
     game::ai_walk::TryStartup();  // the shared AI walk's movement-ban answer (ME1), before the CallFunction hook goes in
-#if !defined(MEVR_GAME_LE3)
+#if defined(MEVR_GAME_LE1)
     game::conversation_world::TryStartup();  // ... and the one that holds it through a conversation in the world (research/59)
+#endif
     game::conversation_exit::TryStartup();   // people leaving a conversation in the world walk away first (its hook's provider)
-#endif
-#if defined(MEVR_GAME_LE3)
-    game::conversation_exit::TryStartup();  // ME3's too: BioSeqAct_SetActive's script calls (research/conversation-exits.md section 9)
-#endif
 #if defined(MEVR_GAME_LE3)
     game::le3_galaxy_capture::TryStartup();  // ME3's: the sequels' flow over the CIC's projector (game/GalaxyProjectorFlow)
 #elif defined(MEVR_GAME_LE2)
@@ -655,6 +653,7 @@ void EnsureExitHook() {
 // and on foot people near the player and the player's gun (game/SoundPlace). Game thread, outside the audio device's update.
 void EnsureVoicePlaceHook() {
     using namespace mevr;
+#if defined(MEVR_GAME_LE1)
     if (!gVoicePlaceTried && (game::conversation_world::WantsHooks() || game::sound_place::WantsHook())) {
         gVoicePlaceTried = true;
         gVoicePlaceHooked = engine::voice_place::Install(*gInit);
@@ -663,6 +662,12 @@ void EnsureVoicePlaceHook() {
         EnsureCallFunctionHook();  // a walk to a mark answers the game mode's ban on AI movement in the script hook
         EnsureNameLookup();        // ... and switches the walker's AI on through the game's AbilityEnable('ALL')
     }
+#else
+    if (!gVoicePlaceTried && game::sound_place::WantsHook()) {
+        gVoicePlaceTried = true;
+        gVoicePlaceHooked = engine::voice_place::Install(*gInit);
+    }
+#endif
 }
 
 // The selection update runs once a tick on the player controller; its hook goes in once A's gaze is first wanted
@@ -1318,13 +1323,26 @@ char const* ActionSceneWhy() {
     if (ActionCalibrating()) return "calibrating";
     auto* pc = game::player::Controller();
     if (!ue3::runtime::IsAlive(pc)) return "no player controller";
-    static constexpr char const* kNotOnFoot[] = {"on foot", "not on foot (game mode 1: a vehicle)", "not on foot (game mode 2)",
-        "not on foot (game mode 3)", "not on foot (game mode 4)", "not on foot (game mode 5: a conversation)",
-        "not on foot (game mode 6: a cutscene)", "not on foot (game mode 7: a game screen)", "not on foot (game mode 8: a load)",
-        "not on foot (game mode 9: the galaxy map)", "not on foot (game mode 10: a minigame)"};
     auto const mode = game::player::GameMode(pc);
     if (mode != 0) {
-        return mode && *mode < std::size(kNotOnFoot) ? kNotOnFoot[*mode] : "not on foot (the game's mode unknown)";
+        if (!mode) return "not on foot (the game's mode unknown)";
+        using M = engine::adapter::Mode;
+        switch (engine::adapter::GameMode(static_cast<int>(*mode))) {
+        case M::Vehicle: return "not on foot (a vehicle)";
+        case M::Atlas: return "not on foot (an Atlas mech)";
+        case M::PowerWheel: return "not on foot (the power wheel)";
+        case M::WeaponWheel: return "not on foot (the weapon wheel)";
+        case M::Command: return "not on foot (squad command)";
+        case M::Injured: return "not on foot (injured Shepard)";
+        case M::Conversation: return "not on foot (a conversation)";
+        case M::Cinematic: return "not on foot (a cutscene)";
+        case M::Gui: return "not on foot (a game screen)";
+        case M::Movie: return "not on foot (a movie or load)";
+        case M::Galaxy: return "not on foot (the galaxy map)";
+        case M::Orbital: return "not on foot (orbital scan)";
+        case M::Minigame: return "not on foot (a minigame)";
+        default: return "not on foot (the game's mode unknown)";
+        }
     }
     auto* pawn = game::player::BioPawn(pc);
     if (!ue3::runtime::IsAlive(pawn)) return "no player pawn";
@@ -1686,7 +1704,12 @@ void PublishStatus() {
         game::body_follow::StatusJson(), game::comfort::StatusJson(), game::combat_stance::StatusJson(),
         game::interact::StatusJson(), game::fingers::StatusJson(), game::hud_pieces::StatusJson(), game::mako::StatusJson(), game::mako_gunner::StatusJson(), game::cockpit_probe::StatusJson(), game::mako_controls::StatusJson(),
         game::spectator::StatusJson(), game::galaxy_map::StatusJson(), game::world_ui::StatusJson(), game::squad_context::StatusJson(), game::squad_orders::StatusJson(), game::squad_ack::StatusJson(), game::voice::StatusJson(), game::power_wheel::StatusJson(), game::gui_cursor::StatusJson(), game::vr_cover::StatusJson(), game::squad_place::StatusJson(), game::squad_power_wheel::StatusJson(), game::body_scale::StatusJson(),
-        game::conversation_world::StatusJson(), game::sprint::StatusJson(), game::sound_place::StatusJson(), game::camera_collision::StatusJson(), game::camera_shake::StatusJson());
+#if defined(MEVR_GAME_LE1)
+        game::conversation_world::StatusJson(),
+#else
+        std::string("null"),
+#endif
+        game::sprint::StatusJson(), game::sound_place::StatusJson(), game::camera_collision::StatusJson(), game::camera_shake::StatusJson());
     // Blocks of modules added since (appended before the closing brace, so the long list above stays as it is).
     std::string full = status;
     if (!full.empty() && full.back() == '}') {
@@ -1891,7 +1914,9 @@ void Heartbeat() {
         game::squad_power_wheel::LogStats();
     game::body_scale::LogStats();
     game::body_base::LogStats();
+#if defined(MEVR_GAME_LE1)
         game::conversation_world::LogStats();
+#endif
         game::conversation_exit::LogStats();
         game::authored_moment::LogStats();
         game::sound_place::LogStats();
@@ -2269,7 +2294,9 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::melee::Tick(deltaSeconds, MeleeLink());
         game::vent::Tick(deltaSeconds, ventLink);
         // The reload by hand (the sequels): a left squeeze at the clip pouch nothing above claimed, carried into the receiver.
-        game::reload::Tick(deltaSeconds, ReloadLink());
+        auto reloadLink = ReloadLink();
+        reloadLink.blockedByUi = ActionMenuOpen() || ActionCalibrating() || game::squad_place::Holding();
+        game::reload::Tick(deltaSeconds, reloadLink);
         // Physical cover and crouch (research/23): the cover test's hook goes in once noCover is wanted.
         EnsureCoverHook();
         game::posture::Link postureLink;
@@ -2546,14 +2573,6 @@ MEVR_MOD_API void MevrModShutdown() {
             "the selection update hook couldn't be removed, or a call was still inside it");
     }
     gSelectionHookTried = gSelectionHooked = false;
-    if (keepLoaded != nullptr && !exiting) {
-        if (gHost != nullptr && gHost->version >= 5 && gHost->keepLoaded != nullptr) {
-            gHost->keepLoaded(keepLoaded);  // the host pins this DLL instead of unloading it
-        } else {
-            log::Error("{}, but the host (services v{}) unloads the mod anyway: the game may crash; redeploy the host",
-                keepLoaded, gHost != nullptr ? gHost->version : 0);
-        }
-    }
     gBonePoseTried = gBonePoseHooked = false;
     engine::call_function::ClearHandlers();
     gCallFunctionHooked = false;
@@ -2605,6 +2624,14 @@ MEVR_MOD_API void MevrModShutdown() {
     gExitHookTried = gExitHooked = false;
     gVoicePlaceTried = gVoicePlaceHooked = false;
     gConversationHooksTried = gConversationHooked = false;
+    if (keepLoaded != nullptr && !exiting) {
+        if (gHost != nullptr && gHost->version >= 5 && gHost->keepLoaded != nullptr) {
+            gHost->keepLoaded(keepLoaded);  // the host pins this DLL instead of unloading it
+        } else {
+            log::Error("{}, but the host (services v{}) unloads the mod anyway: the game may crash; redeploy the host",
+                keepLoaded, gHost != nullptr ? gHost->version : 0);
+        }
+    }
     game::power_wheel::Shutdown(PowerWheelLink());  // the host's wheel closed
     game::sequel_cooldowns::Shutdown(exiting);  // ME2's cleared bits set back (game thread: the host unloads the mod from its tick)
     game::biotic_god::Shutdown(exiting);  // every value the mode changed put back (research/120)
@@ -2692,7 +2719,20 @@ MEVR_MOD_API void MevrModShutdown() {
     game::camera_shake::Shutdown();
     game::game_menu_request::Shutdown();
     game::game_art::Shutdown();
+    game::omni_tool::Shutdown();
     game::holo_probe::Shutdown();  // the experiment's copy destroyed
+    game::hand_aim::Shutdown();
+    game::view_anchor::Shutdown();
+    game::skeleton_probe::Shutdown();
+    gHooked = false;
+    gSceneViewHooked = false;
+    gGamepadHooked = false;
+    game::reflections::Shutdown();
+    game::capture_hold::Shutdown(exiting);
+    game::game_vignette::Shutdown();
+    game::lens_effects::Shutdown(exiting);
+    engine::process_event::ClearHandlers();
+    game::head_tracking::Shutdown();
     write_journal::Connect(nullptr);
     engine::call_function::SetBreadcrumbs(nullptr, nullptr);
     game::hand_calibration::SetCameraOffsetPublisher(nullptr);
@@ -2708,24 +2748,14 @@ MEVR_MOD_API void MevrModShutdown() {
     gHandAimChosen = false;
     gHandAimReported = false;
     gArmIkChosen = false;
-    game::hand_aim::Shutdown();
-    game::view_anchor::Shutdown();
-    game::arm_ik::Shutdown();
-    game::skeleton_probe::Shutdown();
-    gHooked = false;
-    gSceneViewHooked = false;
-    gGamepadHooked = false;
-    game::reflections::Shutdown();
-    game::capture_hold::Shutdown();
-    game::game_vignette::Shutdown();
-    game::lens_effects::Shutdown();
-    engine::process_event::ClearHandlers();
-    game::head_tracking::Shutdown();
     engine::ForgetWorld();
     ue3::runtime::Shutdown();
     gReflectChecked = false;
     gToldLayerOff = false;
     gInit.reset();
+    if (keepLoaded == nullptr && !exiting) {
+        mevr::hook::Finalize();  // all hooks uninstalled and drained; safe to free MinHook's trampoline heap
+    }
     log::Info("mod shut down");
     log::SetSink(nullptr);
 }

@@ -64,6 +64,7 @@ std::string gStatus = "{\"shown\": false}";
 
 // ---- Render thread ----
 struct Swapchain {
+    XrSession session = XR_NULL_HANDLE;
     XrSwapchain handle = XR_NULL_HANDLE;
     std::vector<ID3D11Texture2D*> images;
     bool failed = false;  // refused at failedMs
@@ -204,7 +205,11 @@ bool Init(ID3D11Device* device, ID3D11DeviceContext* context) {
 
 bool EnsureSwapchain(XrSession session) {
     if (g.swapchain.handle != XR_NULL_HANDLE) {
-        return true;
+        if (g.swapchain.session == session) {
+            return true;
+        }
+        g.swapchain = {};
+        g.needRender = true;
     }
     if (g.swapchain.failed && !swapchains::RetryDue(g.swapchain.failedMs)) {
         return false;  // refused just now (plugin/Swapchains: tried again in 2 s, or once room was freed)
@@ -230,6 +235,7 @@ bool EnsureSwapchain(XrSession session) {
         g.swapchain.failedMs = GetTickCount64();
         return false;
     }
+    g.swapchain.session = session;
     testloop::NameSwapchain(g.swapchain.handle, "omnipad");  // snapshots: <stamp>-omnipad.png, and in the eyes
     g.needRender = true;
     return true;
@@ -356,6 +362,12 @@ void Hide(char const* why) {
 }
 
 } // namespace
+
+void ForgetSession() {
+    Hide("VR session changed");
+    g.swapchain = {};
+    g.needRender = true;
+}
 
 XrCompositionLayerQuad const* Layer(Frame const& frame) {
     ReadSettings();

@@ -627,6 +627,15 @@ int MevrVoiceStartup(MevrVoiceConfig const* config) {
     return 0;
 }
 
+void MevrVoiceSignalStop() {
+    gRunning.store(false, std::memory_order_release);
+    if (gWake != nullptr) SetEvent(gWake);
+    if (gLoader.joinable()) gLoader.detach();
+    if (gCapture.joinable()) gCapture.detach();
+    if (gWorker.joinable()) gWorker.detach();
+    if (gFeeder.joinable()) gFeeder.detach();
+}
+
 void MevrVoiceShutdown() {
     if (!gRunning.load()) return;
     gRunning.store(false);
@@ -859,7 +868,8 @@ int MevrVoiceSetKeyterms(char const* commaSeparated) {
 
 BOOL APIENTRY DllMain(HMODULE, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_DETACH) {
-        // The host calls MevrVoiceShutdown first; nothing is joined here (the loader lock).
+        // Non-blocking: signal stop and detach joinable handles so static ~std::thread() cannot call std::terminate().
+        MevrVoiceSignalStop();
     }
     return TRUE;
 }

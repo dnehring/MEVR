@@ -954,7 +954,7 @@ void InterpolateDestinationWritten(void* interpolateMode, void* toMode, float co
     }
     void const* const written = reinterpret_cast<std::uint8_t const*>(interpolateMode) + kInterpLocationOffset;
     mevr::host::crash::RecordWrite("HalcyonBridge.blendLocationOffset", written, static_cast<std::uint32_t>(sizeof(value)),
-        mevr::breadcrumbs::FirstBytes(written, sizeof(value)));
+        mevr::breadcrumbs::FirstBytes(value, sizeof(value)));
     ++gBlendCorrections;
     if (toMode != gBlendLoggedTo) {
         gBlendLoggedTo = toMode;

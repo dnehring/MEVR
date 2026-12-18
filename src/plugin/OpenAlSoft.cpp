@@ -339,10 +339,8 @@ void Attach(hook::Context& init) {
     mevr::vr::settings_file::String(L"Audio", L"trace", L"0", trace, 8, settings.c_str());
     if (trace[0] == L'1') {
         HMODULE const kernelBase = GetModuleHandleW(L"KernelBase.dll");
-        void* const target = kernelBase != nullptr ? reinterpret_cast<void*>(GetProcAddress(kernelBase, "LoadLibraryExW")) : nullptr;
-        void* original = nullptr;
-        if (target != nullptr && hook::Install(init, "audio trace LoadLibraryExW", target, reinterpret_cast<void*>(&LoadLibraryExWTrace), &original)) {
-            gLoadLibraryExW = reinterpret_cast<tLoadLibraryExW>(original);
+        auto const target = kernelBase != nullptr ? reinterpret_cast<tLoadLibraryExW>(GetProcAddress(kernelBase, "LoadLibraryExW")) : nullptr;
+        if (target != nullptr && hook::Install(init, "audio trace LoadLibraryExW", target, &LoadLibraryExWTrace, gLoadLibraryExW)) {
             log::Info("audio trace: LoadLibraryExW traced ([Audio] trace = 1)");
         }
     }

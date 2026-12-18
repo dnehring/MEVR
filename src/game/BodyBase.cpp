@@ -541,8 +541,8 @@ void FillSteps(engine::bone_pose::Request& request, StepInputs const& in) {
         return;
     }
     for (engine::bone_pose::Leg const& leg : request.legs) {
-        if (leg.enabled && leg.stand) {
-            gSteps.why = "a held scene stands the legs";
+        if (leg.enabled && (leg.stand || leg.seated)) {
+            gSteps.why = leg.seated ? "a seat places the legs" : "a held scene stands the legs";
             return;
         }
     }

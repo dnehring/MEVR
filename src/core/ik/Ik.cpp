@@ -11,9 +11,12 @@ constexpr double kPi = std::numbers::pi;
 
 // Wraps to (-pi, pi].
 double WrapAngle(double a) {
-    while (a > kPi) a -= 2.0 * kPi;
-    while (a <= -kPi) a += 2.0 * kPi;
-    return a;
+    if (!std::isfinite(a)) {
+        return 0.0;
+    }
+    double r = std::remainder(a, 2.0 * kPi);
+    if (r <= -kPi) r += 2.0 * kPi;
+    return r;
 }
 
 // Horizontal unit forward for a yaw (0 = -Z, positive = left, as in OpenXR).
@@ -25,7 +28,7 @@ Vec3 YawForward(double yaw) {
 
 Vec3 Normalize(Vec3 a, Vec3 fallback) {
     double const length = Length(a);
-    return length > 1e-9 ? a * (1.0 / length) : fallback;
+    return std::isfinite(length) && length > 1e-9 ? a * (1.0 / length) : fallback;
 }
 
 double BodyYaw::Update(double headYaw, double deltaSeconds) {

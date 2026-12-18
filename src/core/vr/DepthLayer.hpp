@@ -169,7 +169,9 @@ enum class SourceWhy : int { Setting = 0, WorldCopied, TooFewClears, CopyFailed,
 struct SourceChoice {
     Source source = Source::FinalOnly;
     SourceWhy why = SourceWhy::Setting;
-    bool operator==(SourceChoice const&) const = default;
+    bool operator==(SourceChoice const& other) const noexcept {
+        return source == other.source && why == other.why;
+    }
 };
 SourceChoice ChooseSource(Source setting, int sceneClears, int worldClear, bool worldCopied);
 // The replay's world copy (research/78 run 4): the first eye copies when its foreground pass begins, `foregroundMark`

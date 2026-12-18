@@ -9,9 +9,12 @@ namespace mevr::ik {
 namespace {
 
 double Wrap(double a) {
-    while (a > std::numbers::pi) a -= 2.0 * std::numbers::pi;
-    while (a <= -std::numbers::pi) a += 2.0 * std::numbers::pi;
-    return a;
+    if (!std::isfinite(a)) {
+        return 0.0;
+    }
+    double r = std::remainder(a, 2.0 * std::numbers::pi);
+    if (r <= -std::numbers::pi) r += 2.0 * std::numbers::pi;
+    return r;
 }
 
 bool Finite(Vec3 v) {

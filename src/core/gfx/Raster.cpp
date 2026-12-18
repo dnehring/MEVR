@@ -393,6 +393,9 @@ public:
             return;
         }
         double const dxdy = (bx - ax) / (by - ay);
+        if (!std::isfinite(dxdy)) {
+            return;
+        }
         double const top = std::max(ay, 0.0);
         double const bottom = std::min(by, static_cast<double>(h_));
         int const yStart = static_cast<int>(std::floor(top));
@@ -465,13 +468,18 @@ private:
 
 // A coverage buffer over the integer box around `box` inside the canvas, or nothing if it misses the canvas.
 std::optional<Coverage> MakeCoverage(DRect const& box, int width, int height) {
-    if (box.empty) {
+    if (box.empty || width <= 0 || height <= 0 ||
+        !std::isfinite(box.x0) || !std::isfinite(box.y0) || !std::isfinite(box.x1) || !std::isfinite(box.y1)) {
         return std::nullopt;
     }
-    int const x0 = std::max(0, static_cast<int>(std::floor(box.x0)));
-    int const y0 = std::max(0, static_cast<int>(std::floor(box.y0)));
-    int const x1 = std::min(width, static_cast<int>(std::ceil(box.x1)) + 1);
-    int const y1 = std::min(height, static_cast<int>(std::ceil(box.y1)) + 1);
+    double const fx0 = std::clamp(std::floor(box.x0), 0.0, static_cast<double>(width));
+    double const fy0 = std::clamp(std::floor(box.y0), 0.0, static_cast<double>(height));
+    double const fx1 = std::clamp(std::ceil(box.x1) + 1.0, 0.0, static_cast<double>(width));
+    double const fy1 = std::clamp(std::ceil(box.y1) + 1.0, 0.0, static_cast<double>(height));
+    int const x0 = static_cast<int>(fx0);
+    int const y0 = static_cast<int>(fy0);
+    int const x1 = static_cast<int>(fx1);
+    int const y1 = static_cast<int>(fy1);
     if (x1 <= x0 || y1 <= y0) {
         return std::nullopt;
     }

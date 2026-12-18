@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <thread>
 #include <cmath>
@@ -75,17 +76,21 @@ std::atomic<std::uint64_t> gBoltsSeen{0};
 std::atomic<std::uint64_t> gWantDepthUntilMs{0};   // the depth capture runs until then (a fresh, active dash)
 
 struct Settings {
-    bool loaded = false;
     bool on = true;
     vfx_draw::Look look;
 };
 Settings gSettings;
+std::atomic<bool> gSettingsLoaded{false};
+std::mutex gSettingsInitMutex;
 
 void LoadSettings() {
-    if (gSettings.loaded) {
+    if (gSettingsLoaded.load(std::memory_order_acquire)) {
         return;
     }
-    gSettings.loaded = true;
+    std::lock_guard<std::mutex> lock(gSettingsInitMutex);
+    if (gSettingsLoaded.load(std::memory_order_relaxed)) {
+        return;
+    }
     std::wstring const& path = SettingsPath();
     if (path.empty()) {
         return;
@@ -97,13 +102,21 @@ void LoadSettings() {
         if (text[0] == 0) {
             return fallback;
         }
-        wchar_t* end = nullptr;
-        double const v = std::wcstod(text, &end);
-        return end != text && std::isfinite(v) ? static_cast<float>(v) : fallback;
+        std::string narrow;
+        for (wchar_t const* p = text; *p != 0; ++p) {
+            if (*p < 128) narrow.push_back(static_cast<char>(*p));
+        }
+        std::string_view sv = narrow;
+        while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t')) sv.remove_prefix(1);
+        if (!sv.empty() && sv.front() == '+') sv.remove_prefix(1);
+        double v = 0.0;
+        auto const [end, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), v);
+        return ec == std::errc() && end != sv.data() && std::isfinite(v) ? static_cast<float>(v) : fallback;
     };
     gSettings.look.bloom = number(L"bloom", gSettings.look.bloom);
     gSettings.look.distortUv = number(L"distortUv", gSettings.look.distortUv);
     gSettings.look.roomLight = number(L"roomLight", gSettings.look.roomLight);
+    gSettingsLoaded.store(true, std::memory_order_release);
     log::Info("vfx: [Vfx] on = {}, bloom {:.2f}, distortUv {:.3f}, roomLight {:.2f} (research/86 section 9.7)", gSettings.on ? 1 : 0,
         gSettings.look.bloom, gSettings.look.distortUv, gSettings.look.roomLight);
 }
@@ -353,7 +366,7 @@ void SetBolt(kit::bolt::Event const* event) {
         if (gBolts[i].have && gBolts[i].event.serial == event->serial) pick = i;
     }
     for (int i = 0; i < kBoltSlots && pick < 0; ++i) {
-        if (!gBolts[i].have || gBolts[i].event.active == 0 || now - gBolts[i].ms > kFreshMs) pick = i;
+        if (!gBolts[i].have || gBolts[i].event.active == 0 || (now >= gBolts[i].ms && now - gBolts[i].ms > kFreshMs)) pick = i;
     }
     if (pick < 0) {
         pick = gBolts[0].ms <= gBolts[1].ms ? 0 : 1;
@@ -414,12 +427,14 @@ void ViewMove(bool replay, float const camera[3], float out[3]) {
         event = gEvent;
         eventMs = gEventMs;
     }
+    LoadSettings();
     std::uint64_t const now = NowMs();
     kit::move::HoldInput in;
     in.serial = event.serial;
-    in.active = gSettings.loaded && gSettings.on && have && event.active != 0 && now - eventMs <= kFreshMs;
+    std::uint64_t const ageMs = now >= eventMs ? now - eventMs : 0;
+    in.active = gSettings.on && have && event.active != 0 && ageMs <= kFreshMs;
     // The clock runs on between the mod's ticks only while it runs (a pause: as sent).
-    float const ahead = event.running != 0 ? static_cast<float>(now - eventMs) / 1000.0f : 0.0f;
+    float const ahead = (event.running != 0 && now >= eventMs) ? static_cast<float>(ageMs) / 1000.0f : 0.0f;
     in.clock = event.gameSeconds + std::max(0.0f, ahead);
     in.sweep = kit::move::Sweep(in.clock, event.teleportDelay);
     in.move = event.worldMove;
@@ -443,8 +458,8 @@ void ViewMove(bool replay, float const camera[3], float out[3]) {
         tracedClock = in.clock;
         log::Info("vfx: move: s {:.3f} clock {:.3f} active {} (fresh {} on {} age {} ms) camera ({:.0f}, {:.0f}, {:.0f}) offset ({:.0f}, "
                   "{:.0f}, {:.0f}) swept {} settling {}",
-            in.sweep, in.clock, in.active ? 1 : 0, now - eventMs <= kFreshMs ? 1 : 0,
-            gSettings.on ? 1 : 0, now - eventMs, camera[0], camera[1], camera[2], offset.x, offset.y, offset.z, hold.swept ? 1 : 0,
+            in.sweep, in.clock, in.active ? 1 : 0, ageMs <= kFreshMs ? 1 : 0,
+            gSettings.on ? 1 : 0, ageMs, camera[0], camera[1], camera[2], offset.x, offset.y, offset.z, hold.swept ? 1 : 0,
             hold.settling ? 1 : 0);
     }
     if (hold.anchored && !was && loggedSerial != event.serial) {
@@ -463,7 +478,8 @@ bool Enabled() {
 
 bool WatchEmitter(XrVector3f& out) {
     std::lock_guard<std::mutex> lock(gMutex);
-    if (gWatchEmitterMs == 0 || NowMs() - gWatchEmitterMs > kFreshMs) return false;
+    std::uint64_t const now = NowMs();
+    if (gWatchEmitterMs == 0 || (now >= gWatchEmitterMs && now - gWatchEmitterMs > kFreshMs)) return false;
     out = gWatchEmitter;
     return true;
 }
@@ -517,18 +533,19 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         rightShellMs = gRightShellMs;
         if (eye == 0 || gRightShellCopy.size() != gRightShell.size()) gRightShellCopy = gRightShell;
     }
-    bool const shellLive = gSettings.on && !gShellCopy.empty() && now - shellMs <= kFreshMs;
-    bool const watchLive = gSettings.on && !gRightShellCopy.empty() && now - rightShellMs <= kFreshMs;
-    bool dashLive = gSettings.on && haveEvent && event.active != 0 && now - eventMs <= kFreshMs;
+    auto fresh = [now](std::uint64_t at) { return at != 0 && (now <= at || now - at <= kFreshMs); };
+    bool const shellLive = gSettings.on && !gShellCopy.empty() && fresh(shellMs);
+    bool const watchLive = gSettings.on && !gRightShellCopy.empty() && fresh(rightShellMs);
+    bool dashLive = gSettings.on && haveEvent && event.active != 0 && fresh(eventMs);
     bool handSideLive[kit::kHandSides]{};
     for (int i = 0; i < kit::kHandSides; ++i) {
-        handSideLive[i] = gSettings.on && haveHand[i] && hands[i].visible != 0 && now - handMs[i] <= kFreshMs;
+        handSideLive[i] = gSettings.on && haveHand[i] && hands[i].visible != 0 && fresh(handMs[i]);
     }
     bool const handLive = handSideLive[0] || handSideLive[1];
     bool boltLive[kBoltSlots] = {};
     bool anyBolt = false;
     for (int i = 0; i < kBoltSlots; ++i) {
-        boltLive[i] = gSettings.on && bolts[i].have && bolts[i].event.active != 0 && now - bolts[i].ms <= kFreshMs;
+        boltLive[i] = gSettings.on && bolts[i].have && bolts[i].event.active != 0 && fresh(bolts[i].ms);
         anyBolt = anyBolt || boltLive[i];
     }
     bool warm = false;
@@ -545,27 +562,17 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
     if (warm) {
         WarmFrame(pose, gFrame);
         gFrameValid = false;  // the next frame with something to show evaluates afresh
-    } else if (!gFrameValid || gFrameSerial != event.serial || eye == 0 || now - gFrameMs > kSameFrameMs) {
-        gFrame.palettesSet = 0;
-        // The arm's badges are each frame's own (2026-12-02: never emptied since they came in, e4455083, so the first frames' places
-        // filled the nine slots and stayed: the badges hung where the arm had been when the skin came on).
-        gFrame.emblemCount = 0;
+    } else if (!gFrameValid || gFrameSerial != event.serial || eye == 0 || (now >= gFrameMs && now - gFrameMs > kSameFrameMs)) {
+        gFrame.Reset();
         if (dashLive) {
-            float const ahead = event.running != 0 ? static_cast<float>(now - eventMs) / 1000.0f : 0.0f;
+            float const ahead = (event.running != 0 && now >= eventMs) ? static_cast<float>(now - eventMs) / 1000.0f : 0.0f;
             kit::Evaluate(kit::ToInput(event, ahead, pose.position), gKit, gFrame);
             gFrameDash = !(gFrame.done || gFrame.resonanceT < 0.0f);
         } else {
             gFrameDash = false;
         }
         if (!gFrameDash) {
-            gFrame.sprites.clear();
-            gFrame.trails.clear();
-            gFrame.shell = {};
-            gFrame.lightCount = 0;
-            gFrame.waveCount = 0;
-            gFrame.tunnel = gFrame.streak = 0.0f;
-            gFrame.done = false;
-            gFrame.resonanceT = 0.0f;
+            gFrame.Reset();
         }
         gFrameHand = handLive;
         for (int i = 0; i < kit::kHandSides; ++i) {
@@ -578,7 +585,7 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         for (int i = 0; i < kBoltSlots; ++i) {
             if (!boltLive[i]) continue;
             kit::bolt::Event const& b = bolts[i].event;
-            float const ahead = b.running != 0 ? static_cast<float>(now - bolts[i].ms) / 1000.0f : 0.0f;
+            float const ahead = (b.running != 0 && now >= bolts[i].ms) ? static_cast<float>(now - bolts[i].ms) / 1000.0f : 0.0f;
             kit::bolt::Evaluate(b, ahead, pose.position, gKit, kit::bolt::Look{}, gFrame);
         }
         gFrameBolts = gFrame.sprites.size() + gFrame.trails.size() > before;

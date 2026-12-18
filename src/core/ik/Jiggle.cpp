@@ -76,40 +76,41 @@ Settings Glute() {
 Output Step(State& state, Settings const& s, Input const& in) {
     Output out;
     out.rotation = Quat{};
-    Quat const toLocal = Conjugate(Normalize(in.frame.rotation));
-    Vec3 const centre = in.frame.translation + Rotate(in.frame.rotation, s.centre);
+    Quat const frameRot = Normalize(in.frame.rotation);
+    Quat const toLocal = Conjugate(frameRot);
+    Vec3 const centre = in.frame.translation + Rotate(frameRot, s.centre);
     Vec3 const gravityLocal = Rotate(toLocal, in.gravity);
     double const intensity = std::clamp(s.intensity, 0.0, kMaxIntensity);
     if (!state.started || in.reset || !Finite(centre) || in.dt > kMaxStepS) {
         Reset(state, centre, gravityLocal);
         return out;
     }
-    if (!(in.dt > 0.0)) {
-        return out;  // a hold: nothing moves (the offset shows as it was)
-    }
-    Vec3 const moved = centre - state.previousCentre;
-    Vec3 const u = moved * (1.0 / in.dt);
-    if (Length(moved) > kTeleportM || Length(u) > kTeleportMS) {
-        Reset(state, centre, gravityLocal);
-        return out;
-    }
-    state.previousCentre = centre;
-    if (!state.primed) {
-        state.velocity = u;  // the first step after a reset measures the velocity: no kick from it
-        state.primed = true;
-    } else {
-        // The centre's velocity, smoothed (frame-rate independent decay), its change clamped: the inertial kick.
-        Vec3 const before = state.velocity;
-        double const keep = std::pow(2.0, -in.dt / std::max(1e-4, s.smoothHalfLifeS));
-        state.velocity = state.velocity + (u - state.velocity) * (1.0 - keep);
-        Vec3 change = state.velocity - before;
-        double const limit = s.maxAccel * in.dt;
-        if (Length(change) > limit) {
-            change = change * (limit / Length(change));
+    if (in.dt > 0.0) {
+        Vec3 const moved = centre - state.previousCentre;
+        Vec3 const u = moved * (1.0 / in.dt);
+        if (Length(moved) > kTeleportM || Length(u) > kTeleportMS) {
+            Reset(state, centre, gravityLocal);
+            return out;
         }
-        Vec3 const local = Rotate(toLocal, change);
-        for (int i = 0; i < 3; ++i) {
-            At(state.w, i) -= AxisOf(s, i).inertia * intensity * At(local, i);
+        state.previousCentre = centre;
+        if (!state.primed) {
+            state.velocity = u;  // the first step after a reset measures the velocity: no kick from it
+            state.primed = true;
+        } else {
+            // The centre's velocity, smoothed (frame-rate independent decay), its change clamped: the inertial kick.
+            Vec3 const before = state.velocity;
+            double const keep = std::pow(2.0, -in.dt / std::max(1e-4, s.smoothHalfLifeS));
+            state.velocity = state.velocity + (u - state.velocity) * (1.0 - keep);
+            Vec3 change = state.velocity - before;
+            double const limit = std::max(0.0, s.maxAccel) * in.dt;
+            double const changeLen = Length(change);
+            if (changeLen > limit) {
+                change = changeLen > 1e-12 ? change * (limit / changeLen) : Vec3{};
+            }
+            Vec3 const local = Rotate(toLocal, change);
+            for (int i = 0; i < 3; ++i) {
+                At(state.w, i) -= AxisOf(s, i).inertia * intensity * At(local, i);
+            }
         }
     }
     for (int i = 0; i < 3; ++i) {
@@ -119,7 +120,9 @@ Output Step(State& state, Settings const& s, Input const& in) {
         double const sag = s.gravityShare * (At(gravityLocal, i) - At(state.restGravity, i)) / (omega * omega);
         double& x = At(state.x, i);
         double& w = At(state.w, i);
-        SpringStep(x, w, sag, omega, axis.zeta, in.dt);
+        if (in.dt > 0.0) {
+            SpringStep(x, w, sag, omega, axis.zeta, in.dt);
+        }
         if (!(maxM > 0.0)) {
             x = 0.0;
             w = 0.0;

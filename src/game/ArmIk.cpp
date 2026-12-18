@@ -2065,28 +2065,6 @@ void Drive(double deltaSeconds) {
     } else {
         gLegsStood = false;
     }
-    // Through a native traversal move under the base (research/76 Q3 (a), section 11.4): the base's straight legs tucked by leg IK
-    // toward the pawn's floor (Actor.Location.z - CollisionHeight: the floor the move's root motion carries him over), never above
-    // a bend at the hips; the move's root motion and its end stay the game's.
-    if (request.basePose.enabled && body_base::TraversalBody() && !request.legs[kLeft].enabled && !request.legs[kRight].enabled &&
-        info->legs[kLeft] && info->legs[kRight]) {
-        vr::floor_lock::PawnSample const sample = player::FloorLockSample();
-        if (sample.floorValid && worldToComponent) {
-            ik::Vec3 const floorAt = ik::TransformPoint(*worldToComponent, {targets.headWorld.x, targets.headWorld.y, sample.floorZ});
-            for (int side : {kLeft, kRight}) {
-                auto const& chain = info->legs[side];
-                engine::bone_pose::Leg& leg = request.legs[side];
-                leg.enabled = true;
-                leg.stand = true;
-                leg.weight = 1.0;
-                leg.floorZ = floorAt.z;
-                leg.chain = *chain;
-                leg.keys[0] = info->bones.keys[chain->upper];
-                leg.keys[1] = info->bones.keys[chain->fore];
-                leg.keys[2] = info->bones.keys[chain->hand];
-            }
-        }
-    }
     // Standing still the feet stay where the idle animation planted them (research/72): the body's slide under the view
     // carried them with the animation's sway; the torso's feet correction puts them back. And the body down to the player's
     // head (research/29 "The eyes inside the body", [Hands] crouchBody): the feet stay on the floor, the knees bend; the
@@ -2128,6 +2106,30 @@ void Drive(double deltaSeconds) {
     hand_contact::FillWorld(request, body->pawn, shoulders, componentToWorld, *worldToComponent,
         targets.anchor == hand_targets::Anchor::View);
     fillBase();
+    // Through a native traversal move under the base (research/76 Q3 (a), section 11.4): after fillBase() enables basePose,
+    // tuck the base's straight legs toward the pawn's floor (never clobbering seated/standing scene legs).
+    if (request.basePose.enabled && body_base::TraversalBody() &&
+        !(request.legs[kLeft].enabled && (request.legs[kLeft].seated || request.legs[kLeft].stand)) &&
+        !(request.legs[kRight].enabled && (request.legs[kRight].seated || request.legs[kRight].stand)) &&
+        info->legs[kLeft] && info->legs[kRight]) {
+        vr::floor_lock::PawnSample const sample = player::FloorLockSample();
+        if (sample.floorValid && worldToComponent) {
+            ik::Vec3 const floorAt = ik::TransformPoint(*worldToComponent, {targets.headWorld.x, targets.headWorld.y, sample.floorZ});
+            for (int side : {kLeft, kRight}) {
+                auto const& chain = info->legs[side];
+                engine::bone_pose::Leg& leg = request.legs[side];
+                leg = engine::bone_pose::Leg{};
+                leg.enabled = true;
+                leg.stand = true;
+                leg.weight = 1.0;
+                leg.floorZ = floorAt.z;
+                leg.chain = *chain;
+                leg.keys[0] = info->bones.keys[chain->upper];
+                leg.keys[1] = info->bones.keys[chain->fore];
+                leg.keys[2] = info->bones.keys[chain->hand];
+            }
+        }
+    }
     // The goals in the frame the mesh is drawn in (core/ik/GoalStep GoalsInNextFrame, research/84): the next frame's pose update
     // writes them before the game moves and turns the actor, and the view follows its move but not its turn (nor the mesh's own
     // step-up easing): repeating the last tick, each hand goes where it stands against the predicted view in the predicted mesh's

@@ -118,10 +118,20 @@ bool FieldRef::Fits(void const* base) {
     }
     if (!toldMisfit_) {
         toldMisfit_ = true;
+        std::string clsName = "unreadable";
+        if (read && check.cls != nullptr) {
+            struct NameRead {
+                Class const* cls;
+                std::string* out;
+            } nameRead{check.cls, &clsName};
+            (void)runtime::Guarded([](void* context) {
+                auto* const n = static_cast<NameRead*>(context);
+                *n->out = runtime::FullName(n->cls);
+            }, &nameRead);
+        }
         log::Warn("reflect: field {}.{} refused on 0x{:X} ({}): not an object of that class (a pointer kept after the engine freed "
                   "its object, the memory now another object's?)",
-            classPath_, name_, reinterpret_cast<std::uintptr_t>(base),
-            read && check.cls != nullptr ? runtime::FullName(check.cls) : std::string("unreadable"));
+            classPath_, name_, reinterpret_cast<std::uintptr_t>(base), clsName);
     }
     return false;
 }

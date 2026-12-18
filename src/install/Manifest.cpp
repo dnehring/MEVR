@@ -247,6 +247,42 @@ std::string NowIso() {
     return buffer;
 }
 
+bool IsSafeRelativePath(std::string_view relative) {
+    if (relative.empty()) {
+        return false;
+    }
+    if (relative.front() == '/' || relative.front() == '\\' || relative.back() == '/' || relative.back() == '\\') {
+        return false;
+    }
+    std::size_t segStart = 0;
+    for (std::size_t i = 0; i <= relative.size(); ++i) {
+        bool const sep = (i == relative.size()) || relative[i] == '/' || relative[i] == '\\';
+        if (!sep) {
+            unsigned char const uc = static_cast<unsigned char>(relative[i]);
+            if (uc < 0x20u || relative[i] == ':' || relative[i] == '<' || relative[i] == '>' ||
+                relative[i] == '"' || relative[i] == '|' || relative[i] == '?' || relative[i] == '*') {
+                return false;
+            }
+            continue;
+        }
+        std::string_view const seg = relative.substr(segStart, i - segStart);
+        if (seg.empty() || seg == "." || seg == ".." || seg.back() == '.' || seg.back() == ' ') {
+            return false;
+        }
+        segStart = i + 1;
+    }
+    fs::path const rel(FromUtf8(relative));
+    if (rel.is_absolute() || rel.has_root_name() || rel.has_root_directory()) {
+        return false;
+    }
+    for (fs::path const& part : rel) {
+        if (part == L"." || part == L"..") {
+            return false;
+        }
+    }
+    return true;
+}
+
 // ---- Manifest ----------------------------------------------------------------------------------------------------
 
 FileEntry* Manifest::Find(std::string_view path) {
@@ -433,13 +469,23 @@ std::optional<Manifest> Manifest::FromJson(json::Value const& v) {
                 f.toc.push_back(std::move(t));
             }
         }
-        if (f.path.empty() || f.action.empty()) {
+        if (f.path.empty() || f.action.empty() || !IsSafeRelativePath(f.path)) {
+            return std::nullopt;
+        }
+        if (!f.backup.empty() && !IsSafeRelativePath(f.backup)) {
+            return std::nullopt;
+        }
+        if (!f.from.empty() && !IsSafeRelativePath(f.from)) {
             return std::nullopt;
         }
         m.files.push_back(std::move(f));
     }
     for (json::Value const& d : v.Get("dirs").Items()) {
-        m.dirs.push_back(d.AsString());
+        std::string dir = d.AsString();
+        if (!IsSafeRelativePath(dir)) {
+            return std::nullopt;
+        }
+        m.dirs.push_back(std::move(dir));
     }
     for (json::Value const& p : v.Get("packs").Items()) {
         m.packs.push_back({p.String("id"), p.String("name"), p.String("method"), p.String("installedAt")});
@@ -454,7 +500,21 @@ std::string Layout::Relative(fs::path const& full) const {
 }
 
 fs::path Layout::Full(std::string_view relative) const {
-    return (root / fs::path(FromUtf8(relative))).lexically_normal();
+    if (!IsSafeRelativePath(relative)) {
+        return {};
+    }
+    fs::path const base = root.lexically_normal();
+    fs::path const resolved = (base / fs::path(FromUtf8(relative))).lexically_normal();
+    fs::path const rel = resolved.lexically_relative(base);
+    if (rel.empty() || rel == L"." || rel.is_absolute() || resolved == base) {
+        return {};
+    }
+    for (fs::path const& part : rel) {
+        if (part == L"." || part == L"..") {
+            return {};
+        }
+    }
+    return resolved;
 }
 
 // ---- Transaction ---------------------------------------------------------------------------------------------------
@@ -756,6 +816,10 @@ bool Transaction::WriteIfMissing(std::string_view relative, std::string_view byt
 bool Transaction::Rename(std::string_view from, std::string_view to) {
     fs::path const source = layout_.Full(from);
     fs::path const target = layout_.Full(to);
+    if (source.empty() || target.empty()) {
+        Fail("refused unsafe rename path: " + std::string(from) + " -> " + std::string(to));
+        return false;
+    }
     std::error_code ec;
     if (!fs::exists(source, ec)) {
         Fail("nothing to rename: " + std::string(from));
@@ -765,14 +829,24 @@ bool Transaction::Rename(std::string_view from, std::string_view to) {
     entry.path = std::string(to);
     entry.action = "renamed";
     entry.from = std::string(from);
+    bool removedTarget = false;
     if (fs::exists(target, ec)) {
         if (!Backup(to, entry.backup)) {
             return false;
         }
-        RemoveFile(target, ec);
+        if (!RemoveFile(target, ec)) {
+            Fail("couldn't remove existing " + std::string(to) + ": " + ec.message());
+            return false;
+        }
+        removedTarget = true;
     }
     if (!Retrying([&] { return MoveFileExW(source.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE; })) {
-        Fail("couldn't rename " + std::string(from) + " (error " + std::to_string(GetLastError()) + ")");
+        DWORD const moveErr = GetLastError();
+        if (removedTarget && !entry.backup.empty()) {
+            fs::path const backup = layout_.BackupDir() / fs::path(FromUtf8(entry.backup));
+            (void)Retrying([&] { return CopyFileW(backup.c_str(), target.c_str(), FALSE) != FALSE; }, &target);
+        }
+        Fail("couldn't rename " + std::string(from) + " (error " + std::to_string(moveErr) + ")");
         return false;
     }
     manifest_.files.push_back(entry);
@@ -1047,6 +1121,11 @@ bool Transaction::Uninstall(bool keepUserData) {
     for (std::size_t n = manifest_.files.size(); n-- > 0;) {
         FileEntry const& f = manifest_.files[n];
         fs::path const target = layout_.Full(f.path);
+        if (target.empty()) {
+            Fail("refused unsafe manifest path: " + f.path);
+            ok = false;
+            continue;
+        }
         if (f.action == "added") {
             if (f.userData && keepUserData) {
                 // Kept, with what we changed in it put back (each value still as we set it; the player's since stay).
@@ -1077,6 +1156,11 @@ bool Transaction::Uninstall(bool keepUserData) {
                 Note("kept " + f.path);
                 continue;
             }
+            if (f.backup.empty() || !IsSafeRelativePath(f.backup)) {
+                Fail("refused unsafe backup path for " + f.path);
+                ok = false;
+                continue;
+            }
             fs::path const backup = layout_.BackupDir() / fs::path(FromUtf8(f.backup));
             if (!Retrying([&] { return CopyFileW(backup.c_str(), target.c_str(), FALSE) != FALSE; }, &target)) {
                 Fail("couldn't restore " + f.path + " (error " + std::to_string(GetLastError()) + ")");
@@ -1086,6 +1170,11 @@ bool Transaction::Uninstall(bool keepUserData) {
             Note("restored " + f.path);
         } else if (f.action == "renamed") {
             fs::path const original = layout_.Full(f.from);
+            if (original.empty()) {
+                Fail("refused unsafe rename source path: " + f.from);
+                ok = false;
+                continue;
+            }
             bool const ourFileThere = std::any_of(stillOurs.begin(), stillOurs.end(),
                 [&](std::string const& p) { return _stricmp(p.c_str(), f.from.c_str()) == 0; });
             if (ourFileThere) {
@@ -1107,6 +1196,11 @@ bool Transaction::Uninstall(bool keepUserData) {
                 Note("renamed " + f.path + " back to " + f.from);
             }
             if (!f.backup.empty()) {
+                if (!IsSafeRelativePath(f.backup)) {
+                    Fail("refused unsafe backup path for " + f.path);
+                    ok = false;
+                    continue;
+                }
                 fs::path const backup = layout_.BackupDir() / fs::path(FromUtf8(f.backup));
                 if (!Retrying([&] { return CopyFileW(backup.c_str(), target.c_str(), FALSE) != FALSE; }, &target)) {
                     Fail("couldn't restore " + f.path);
@@ -1159,12 +1253,28 @@ bool Transaction::Uninstall(bool keepUserData) {
         Save();
         return false;
     }
-    fs::remove_all(layout_.BackupDir(), ec);
-    fs::remove(layout_.ManifestFile(), ec);
+    (void)Retrying([&] {
+        ec.clear();
+        fs::remove_all(layout_.BackupDir(), ec);
+        if (ec) {
+            SetLastError(static_cast<DWORD>(ec.value()));
+            return !fs::exists(layout_.BackupDir(), ec);
+        }
+        return true;
+    });
+    RemoveFile(layout_.ManifestFile(), ec);
     for (auto it = manifest_.dirs.rbegin(); it != manifest_.dirs.rend(); ++it) {
         fs::path const dir = layout_.Full(*it);
-        if (fs::is_directory(dir, ec) && fs::is_empty(dir, ec)) {
-            fs::remove(dir, ec);
+        if (!dir.empty() && fs::is_directory(dir, ec) && fs::is_empty(dir, ec)) {
+            (void)Retrying([&] {
+                ec.clear();
+                fs::remove(dir, ec);
+                if (ec) {
+                    SetLastError(static_cast<DWORD>(ec.value()));
+                    return !fs::exists(dir, ec);
+                }
+                return true;
+            });
         }
     }
     manifest_ = Manifest{};

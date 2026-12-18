@@ -13,6 +13,7 @@
 #include "me2_menu.h"
 #include "me2_xr.h"
 #include "core/vr/SceneCaptureScope.hpp"   // [MEVR] SceneDepthMatchesEye
+#include "halcyon/MevrD3dGuard.h"          // [MEVR] multi-device/swapchain hook guards
 
 #include <d3d11.h>
 #include <dxgi.h>
@@ -3439,6 +3440,8 @@ HRESULT STDMETHODCALLTYPE CreatePixelShaderHook(ID3D11Device* device, const void
 {
     CreatePixelShaderFn original = g_mhRealCreatePixelShader;
     if (original == nullptr) return E_FAIL;
+    if (!MevrD3dGuard::IsGameDevice(device, g_gameDevice))
+        return original(device, bytecode, bytecodeLength, linkage, pixelShader);
 
     const UINT hash = HashShaderBytes(bytecode, bytecodeLength);
     const HRESULT hr = original(device, bytecode, bytecodeLength, linkage, pixelShader);
@@ -3466,6 +3469,7 @@ HRESULT STDMETHODCALLTYPE CreatePixelShaderHook(ID3D11Device* device, const void
 HRESULT STDMETHODCALLTYPE CreateDeferredContextHook(ID3D11Device* device, UINT flags, ID3D11DeviceContext** ppCtx) noexcept
 {
     HRESULT hr = g_originalCreateDeferredContext ? g_originalCreateDeferredContext(device, flags, ppCtx) : E_FAIL;
+    if (!MevrD3dGuard::IsGameDevice(device, g_gameDevice)) return hr;
     if (SUCCEEDED(hr) && ppCtx != nullptr && *ppCtx != nullptr && !g_deferredLogged.exchange(true))
     {
         void** vt = *reinterpret_cast<void***>(*ppCtx);
@@ -4173,6 +4177,11 @@ void FrameTimeAccount(const LARGE_INTEGER& entry, const LARGE_INTEGER& hookEnd, 
 
 HRESULT STDMETHODCALLTYPE PresentHook(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags) noexcept
 {
+    if (!MevrD3dGuard::IsGameSwapChain(swapChain, g_gameSwapChain))
+    {
+        PresentFn original = g_originalPresent;
+        return original != nullptr ? original(swapChain, syncInterval, flags) : E_FAIL;
+    }
     const ::MevrSeams::PerfPresentScope mevrPerfPresent(g_gameContext);   // [MEVR] frame-breakdown probe: this Present, start to end
     LARGE_INTEGER ftEntry; QueryPerformanceCounter(&ftEntry);   // [FRAMETIME]
     const auto n = g_presentCount.fetch_add(1, std::memory_order_relaxed) + 1;

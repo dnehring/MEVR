@@ -47,6 +47,11 @@ bool InstallMinHook(std::string const& fullName, void* target, void* detour, voi
         log::Error("hook {}: MinHook refused it ({})", fullName, MH_StatusToString(status));
         return false;
     }
+    if (*original == nullptr) {
+        log::Error("hook {}: MinHook created a hook without an original; removing before enable", fullName);
+        MH_RemoveHook(target);
+        return false;
+    }
     status = MH_EnableHook(target);  // freezes this process's threads only (third_party/minhook: NtGetNextThread)
     if (status != MH_OK) {
         log::Error("hook {}: MinHook couldn't enable it ({})", fullName, MH_StatusToString(status));
@@ -74,9 +79,9 @@ bool UninstallMinHook(std::string const& fullName) {
             return false;
         }
         gOwned.erase(it);
-        if (gOwned.empty() && MH_Uninitialize() == MH_OK) {  // the mod's hot reload: its heap and buffers go with it
-            gMinHookReady = false;
-        }
+        // Do not call MH_Uninitialize() here: callers drain gInFlight after Uninstall(), and freeing
+        // MinHook's trampoline pages early would unmap code still executing on another thread.
+        // Call hook::Finalize() after all hooks have drained.
         return true;
     }
     log::Error("hook {}: not installed", fullName);
@@ -106,6 +111,13 @@ bool Install(Context& context, char const* name, void* target, void* detour, voi
 
 bool Uninstall(Context& context, char const* name) {
     return UninstallMinHook(context.FullName(name));
+}
+
+void Finalize() {
+    std::lock_guard const lock(gLock);
+    if (gMinHookReady && gOwned.empty() && MH_Uninitialize() == MH_OK) {
+        gMinHookReady = false;
+    }
 }
 
 } // namespace mevr::hook

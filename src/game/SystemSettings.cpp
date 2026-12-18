@@ -278,7 +278,13 @@ void Poll(float elapsed, std::optional<unsigned char> mode, bool motionBlurProte
         gSinceWorldChange = 0.0f;
         gSettleApplies = 0;
     } else {
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+        if (gWorldDrawn) {
+            gSinceWorldChange += elapsed;
+        }
+#else
         gSinceWorldChange += elapsed;
+#endif
     }
     bool settleDue = gApplied && world != nullptr && gSettleApplies < static_cast<int>(std::size(kSettleApplyAt)) &&
                      gSinceWorldChange >= kSettleApplyAt[gSettleApplies];
@@ -291,7 +297,7 @@ void Poll(float elapsed, std::optional<unsigned char> mode, bool motionBlurProte
         settleDue = false;
         log::Info("system settings: skipped settling reapply at {:.0f} s: native motion-blur guard healthy", gSinceWorldChange);
     }
-    bool const returned = gApplied && gLeftGameplay && mode && *mode <= 4;
+    bool const returned = gApplied && gLeftGameplay && mode && engine::adapter::IsHudGameplayMode(*mode);
     bool const backToGameplay = returned && !motionBlurProtected;
     if (returned) {
         gLeftGameplay = false;
@@ -388,8 +394,12 @@ void Poll(float elapsed, std::optional<unsigned char> mode, bool motionBlurProte
                 }
                 std::string const opposite = Opposite(s.value);
                 std::string ignored;
-                if ((!opposite.empty() && !console_request::RunCommand("scale set " + s.key + " " + opposite, &ignored)) ||
-                    !console_request::RunCommand("scale set " + s.key + " " + s.value, &ignored)) {
+                bool const oppSent = !opposite.empty() && console_request::RunCommand("scale set " + s.key + " " + opposite, &ignored);
+                if ((!opposite.empty() && !oppSent) || !console_request::RunCommand("scale set " + s.key + " " + s.value, &ignored)) {
+                    if (oppSent) {
+                        log::Warn("system settings: {} opposite applied but wanted '{}' failed; retrying next poll", s.key, s.value);
+                    }
+                    gShadowsPending = true;
                     return;  // no local player yet: next second
                 }
                 text += (text.empty() ? "" : ", ") + s.key + " " + s.value;
@@ -425,14 +435,21 @@ void Poll(float elapsed, std::optional<unsigned char> mode, bool motionBlurProte
     std::string appliedText;
     for (Setting const& s : wanted) {
         std::string const opposite = Opposite(s.value);
+        bool oppSent = false;
         if (!opposite.empty()) {
             std::string ignored;
-            if (!console_request::RunCommand("scale set " + s.key + " " + opposite, &ignored)) {
+            oppSent = console_request::RunCommand("scale set " + s.key + " " + opposite, &ignored);
+            if (!oppSent) {
+                if (backToGameplay) gGuardFallbackPending = true;
                 return;  // no local player yet: next second
             }
         }
         std::string output;
         if (!console_request::RunCommand("scale set " + s.key + " " + s.value, &output)) {
+            if (oppSent) {
+                log::Warn("system settings: {} opposite applied but wanted '{}' failed; retrying next poll", s.key, s.value);
+            }
+            gGuardFallbackPending = true;
             return;  // no local player yet: next second
         }
         appliedText += (appliedText.empty() ? "" : ", ") + s.key + " " + s.value + (output.empty() ? "" : " (" + Trim(output) + ")");

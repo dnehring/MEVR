@@ -148,6 +148,37 @@ void TestJson() {
     ICHECK(typed && typed->Get("n").IsNull() && typed->String("s") == "1e0");
     ICHECK(json::Parse("\xEF\xBB\xBF{}", strict).has_value());
     ICHECK(!json::Parse(std::string(66, '[') + "0" + std::string(66, ']'), strict));
+    // Non-finite numbers serialize as JSON null rather than non-standard NaN/inf tokens.
+    ICHECK(json::Write(json::Value(std::numeric_limits<double>::quiet_NaN())) == "null\n");
+    ICHECK(json::Write(json::Value(std::numeric_limits<double>::infinity())) == "null\n");
+    ICHECK(json::Write(json::Value(-std::numeric_limits<double>::infinity())) == "null\n");
+    ICHECK(json::Write(json::Value(-0.0)) == "0\n");
+    // Manifest traversal rejection: path escapes, drive letters, and UNC paths must be refused.
+    {
+        using namespace mevr::install;
+        auto badManifest = [](std::string_view text) {
+            auto const parsed = json::Parse(text);
+            return parsed.has_value() && !Manifest::FromJson(*parsed).has_value();
+        };
+        ICHECK(badManifest(R"({"schema":1,"files":[{"path":"../escape.dll","action":"added"}]})"));
+        ICHECK(badManifest(R"({"schema":1,"files":[{"path":"C:/Windows/win.ini","action":"added"}]})"));
+        ICHECK(badManifest(R"({"schema":1,"files":[{"path":"\\\\server\\share\\x.dll","action":"added"}]})"));
+        ICHECK(badManifest(R"({"schema":1,"files":[{"path":"Game/ME1/a.dll","action":"renamed","from":"../../evil.dll"}]})"));
+        ICHECK(badManifest(R"({"schema":1,"files":[{"path":"Game/ME1/a.dll","action":"replaced","backup":"../evil.bak"}]})"));
+        ICHECK(badManifest(R"({"schema":1,"dirs":["../outside"]})"));
+        ICHECK(badManifest(R"({"schema":1,"files":[{"path":".","action":"added"}]})"));
+        ICHECK(badManifest(R"({"schema":1,"files":[{"path":"./","action":"added"}]})"));
+        ICHECK(badManifest(R"({"schema":1,"dirs":["."]})"));
+        ICHECK(badManifest(R"({"schema":1,"files":[{"path":"Game/ME1//a.dll","action":"added"}]})"));
+        ICHECK(badManifest(R"({"schema":1,"files":[{"path":"Game/dir./a.dll","action":"added"}]})"));
+        ICHECK(badManifest(R"({"schema":1,"files":[{"path":"Game/.. /a.dll","action":"added"}]})"));
+        Layout const l{fs::path(L"C:\\FakeGame")};
+        ICHECK(l.Full("../escape.dll").empty());
+        ICHECK(l.Full("C:/Windows/win.ini").empty());
+        ICHECK(l.Full(".").empty());
+        ICHECK(l.Full("./").empty());
+        ICHECK(!l.Full("Game/ME1/Binaries/Win64/ASI/LE1MEVR.asi").empty());
+    }
 }
 
 void TestSteamVrSettings() {

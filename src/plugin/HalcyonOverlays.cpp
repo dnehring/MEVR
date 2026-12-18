@@ -676,6 +676,9 @@ unsigned OverlayLayers(OverlayFrame const& frame, void const** layersOut, unsign
         hud_panel::ForgetSession();
         mevr::host::game_pointer::ForgetSession();  // the game pointer's dot
         wheel_panel::ForgetSession();
+#if defined(MEVR_WITH_MAIN_MENU)
+        mevr::host::omni_pad::ForgetSession();
+#endif
         gLabelSwapchain.Forget();
         hpl::ForgetSession();
         gRadarSwapchain.Forget();

@@ -67,7 +67,10 @@ inline bool ValidTarget(ue3::Object* object, ue3::Object* target) {
     return args.Set("oTarget", target) && ue3::runtime::Call(object, fn, args) && args.ReturnBool().value_or(false);
 }
 inline bool LocationInRange(ue3::Object* object, double distance) {
-    auto minimum = minimumValue.Read<float>(object), maximum = maximumValue.Read<float>(object);
+    void* const minStruct = minimumRange.Address(object);
+    void* const maxStruct = maximumRange.Address(object);
+    if (minStruct == nullptr || maxStruct == nullptr) return false;
+    auto minimum = minimumValue.Read<float>(minStruct), maximum = maximumValue.Read<float>(maxStruct);
     return minimum && maximum && vr::power_wheel::NativeLocationInRange(distance, *minimum, *maximum);
 }
 inline bool LocationSelectionAllows(ue3::Object* controller, ue3::Object* power) {

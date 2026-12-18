@@ -9,6 +9,7 @@
 // Bounded: when full, the oldest call goes (counted). Any thread pushes; one thread takes. Header-only and
 // game-independent (the offline tests use it as is).
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -23,8 +24,10 @@ struct Call {
     void* function = nullptr;
     void const* objectClass = nullptr;  // the object's class when queued: a different one at the drain means the
                                         // object died and its memory went to another
+    std::int32_t objectIndex = -1;      // GObjects index when queued (-1 when omitted in unit tests)
+    std::int32_t objectNameIndex = -1;  // FName index when queued (-1 when omitted)
+    std::int32_t objectNameNumber = 0;  // FName number when queued
     std::uint32_t size = 0;             // bytes of `parms` used (the function's ParmsSize)
-    std::uint32_t pad = 0;              // keeps `parms` 8-byte aligned
     std::uint8_t parms[kMaxParms]{};
 };
 
@@ -34,7 +37,8 @@ class Queue {
 
 public:
     // False (nothing queued) if the parameter block doesn't fit.
-    bool Push(void* object, void* function, void const* objectClass, void const* parms, std::size_t size) {
+    bool Push(void* object, void* function, void const* objectClass, void const* parms, std::size_t size,
+        std::int32_t objectIndex = -1, std::int32_t objectNameIndex = -1, std::int32_t objectNameNumber = 0) {
         if (size > kMaxParms || (size > 0 && parms == nullptr)) {
             std::lock_guard lock(mutex_);
             ++refused_;
@@ -50,13 +54,17 @@ public:
         c.object = object;
         c.function = function;
         c.objectClass = objectClass;
+        c.objectIndex = objectIndex;
+        c.objectNameIndex = objectNameIndex;
+        c.objectNameNumber = objectNameNumber;
         c.size = static_cast<std::uint32_t>(size);
         std::memset(c.parms, 0, sizeof(c.parms));
         if (size > 0) {
             std::memcpy(c.parms, parms, size);
         }
         ++count_;
-        ++pushed_;
+        pending_.store(count_, std::memory_order_release);
+        pushed_.fetch_add(1, std::memory_order_release);
         return true;
     }
 
@@ -69,12 +77,16 @@ public:
         }
         head_ = 0;
         count_ = 0;
+        pending_.store(0, std::memory_order_release);
         return n;
     }
 
+    bool Empty() const {
+        return pending_.load(std::memory_order_acquire) == 0;
+    }
+
     std::uint64_t Pushed() const {
-        std::lock_guard lock(mutex_);
-        return pushed_;
+        return pushed_.load(std::memory_order_acquire);
     }
     // Pushed out by newer calls while full.
     std::uint64_t Dropped() const {
@@ -96,7 +108,8 @@ private:
     Call items_[N];
     std::size_t head_ = 0;
     std::size_t count_ = 0;
-    std::uint64_t pushed_ = 0;
+    std::atomic<std::size_t> pending_{0};
+    std::atomic<std::uint64_t> pushed_{0};
     std::uint64_t dropped_ = 0;
     std::uint64_t refused_ = 0;
 };

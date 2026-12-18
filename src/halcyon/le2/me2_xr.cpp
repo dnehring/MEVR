@@ -352,6 +352,7 @@ bool ResolveFunctions() noexcept
     RESOLVE("xrDestroySession", destroySession, PFN_xrDestroySession);
     RESOLVE("xrEnumerateSwapchainFormats", enumerateSwapchainFormats, PFN_xrEnumerateSwapchainFormats);
     RESOLVE("xrCreateSwapchain", createSwapchain, PFN_xrCreateSwapchain);
+    RESOLVE("xrDestroySwapchain", destroySwapchain, PFN_xrDestroySwapchain);
     RESOLVE("xrEnumerateSwapchainImages", enumerateSwapchainImages, PFN_xrEnumerateSwapchainImages);
     RESOLVE("xrAcquireSwapchainImage", acquireSwapchainImage, PFN_xrAcquireSwapchainImage);
     RESOLVE("xrWaitSwapchainImage", waitSwapchainImage, PFN_xrWaitSwapchainImage);
@@ -625,16 +626,19 @@ void PumpEvents() noexcept
                 XLog("[XRAPI] xrBeginSession: " + FmtXr(br));
                 g_begun = XrSucceeded(br);
             }
-            else if ((g_state == XR_SESSION_STATE_STOPPING_VALUE) && g_begun)
+            else if ((g_state == XR_SESSION_STATE_STOPPING_VALUE ||
+                      g_state == XR_SESSION_STATE_EXITING_VALUE ||
+                      g_state == XR_SESSION_STATE_LOSS_PENDING_VALUE) && g_begun)
             {
 #if defined(MEVR_ASI)
                 ::MevrSeams::QuestPacingStopped();   // [MEVR] research/22: a temporary refresh rate back before the session ends
 #endif
-                g_fn.endSession(g_session);
+                if (g_state == XR_SESSION_STATE_STOPPING_VALUE) g_fn.endSession(g_session);
                 g_begun = false;
 #if defined(MEVR_ASI)
                 g_mevrFrameSlot.Clear();   // [MEVR] research/22: the waited/begun frame dies with the session
                 ResetAerHistory();
+                afw_host::Reset();
 #if defined(MEVR_STEREO_NGX)
                 ::MevrSeams::StereoDlssStopped();
 #endif
@@ -1201,6 +1205,12 @@ bool EnsureAerSwapchains() noexcept
     if (g_aerSwapW == 0 || g_aerSwapH == 0) return false;
     for (int eye = 0; eye < 2; ++eye)
     {
+        if (g_aerSwap[eye] != nullptr)
+        {
+            if (g_fn.destroySwapchain != nullptr) g_fn.destroySwapchain(g_aerSwap[eye]);
+            g_aerSwap[eye] = nullptr;
+            g_aerImages[eye].clear();
+        }
         XrSwapchainCreateInfo sc = {};
         sc.type = XR_TYPE_SWAPCHAIN_CREATE_INFO_VALUE;
         sc.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT_VALUE | XR_SWAPCHAIN_USAGE_SAMPLED_BIT_VALUE;
@@ -1208,7 +1218,16 @@ bool EnsureAerSwapchains() noexcept
         sc.sampleCount = 1; sc.width = g_aerSwapW; sc.height = g_aerSwapH;
         sc.faceCount = 1; sc.arraySize = 1; sc.mipCount = 1;
         if (!XrSucceeded(g_fn.createSwapchain(g_session, &sc, &g_aerSwap[eye])) || g_aerSwap[eye] == nullptr)
-        { g_aerSwap[eye] = nullptr; return false; }
+        {
+            g_aerSwap[eye] = nullptr;
+            for (int prev = 0; prev < eye; ++prev)
+            {
+                if (g_aerSwap[prev] != nullptr && g_fn.destroySwapchain != nullptr) g_fn.destroySwapchain(g_aerSwap[prev]);
+                g_aerSwap[prev] = nullptr;
+                g_aerImages[prev].clear();
+            }
+            return false;
+        }
         g_eyeOwnership[eye].Recreated();
         uint32_t c = 0;
         g_fn.enumerateSwapchainImages(g_aerSwap[eye], 0, &c, nullptr);

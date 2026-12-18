@@ -20,16 +20,16 @@
 
 namespace mevr::game::camera_collision {
 
-#if defined(MEVR_GAME_LE1)
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 
 namespace {
 
-// Our reflection layer (research/34); each has a row in engine/ReflectCheck.
-ue3::ClassRef gCameraNativeBase{"SFXGame.SFXCameraNativeBase"};
-ue3::ClassRef gCameraModeInterpolate{"SFXGame.SFXCameraMode_Interpolate"};
-ue3::FieldRef gCurrentCameraMode{"SFXGame.SFXCameraNativeBase", "CurrentCameraMode"};
-ue3::FieldRef gInterpolateTo{"SFXGame.SFXCameraMode_Interpolate", "To"};
-ue3::FieldRef gCollisionEnabled{"SFXGame.SFXCameraMode", "bCollisionEnabled"};
+// Our reflection layer (research/34); each has a row in engine/ReflectCheck on every game.
+ue3::ClassRef gCameraNativeBase{"SFXGame.SFXCameraNativeBase", ue3::kEveryGame};
+ue3::ClassRef gCameraModeInterpolate{"SFXGame.SFXCameraMode_Interpolate", ue3::kEveryGame};
+ue3::FieldRef gCurrentCameraMode{"SFXGame.SFXCameraNativeBase", "CurrentCameraMode", ue3::kEveryGame};
+ue3::FieldRef gInterpolateTo{"SFXGame.SFXCameraMode_Interpolate", "To", ue3::kEveryGame};
+ue3::FieldRef gCollisionEnabled{"SFXGame.SFXCameraMode", "bCollisionEnabled", ue3::kEveryGame};
 
 // The modes whose collision we cleared (to put it back), with who they were (a load frees them and another object can take the
 // same memory: research/le2-reload-crash.md), and counters for the status.
@@ -66,9 +66,6 @@ void Clear(ue3::Object* mode) {
     if (!gCollisionEnabled.WriteBool(mode, false)) {
         return;
     }
-    if (void* const field = gCollisionEnabled.Address(mode)) {
-        write_journal::Wrote("CameraCollision.bCollisionEnabled", field, 4);
-    }
     gCleared.push_back(ue3::Kept{mode});
     if (gClears++ == 0) {
         log::Info("camera collision: {} pulled the camera to its hook when anything stood between them; cleared in first person "
@@ -82,9 +79,6 @@ void RestoreAll(char const* why) {
         ue3::Object* const mode = kept.Live();  // never one another object took after a load freed it
         taken += mode == nullptr && ue3::runtime::IsAlive(kept.Raw()) ? 1 : 0;
         if (mode != nullptr && gCollisionEnabled.WriteBool(mode, true)) {
-            if (void* const field = gCollisionEnabled.Address(mode)) {
-                write_journal::Wrote("CameraCollision.bCollisionEnabled", field, 4);
-            }
             ++restored;
         }
     }
@@ -100,7 +94,7 @@ void RestoreAll(char const* why) {
 } // namespace
 
 bool TryStartup() {
-    if (!ue3::runtime::Ready() || gCollisionEnabled.Get() == nullptr || gCurrentCameraMode.Get() == nullptr) {
+    if (!ue3::runtime::Up() || gCollisionEnabled.Get() == nullptr || gCurrentCameraMode.Get() == nullptr) {
         log::Warn("camera collision: SFXCameraMode.bCollisionEnabled or the camera's current mode not found: the game's camera "
                   "collision stays on in first person");
         return false;

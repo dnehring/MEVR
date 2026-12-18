@@ -350,9 +350,18 @@ thread_local Stream* t_armed = nullptr;   // BeginRecording done, the recording 
 // Record the application command once, then suspend recording during the driver's implementation.
 // Otherwise one Dispatch can be recorded twice (observed on the first dispatch after a UAV change).
 struct ComputeCall {
-    Stream* const recording = t_recording;
-    ComputeCall() { t_recording = nullptr; }
-    ~ComputeCall() { t_recording = recording; }
+    Stream* const recording;
+    bool const active;
+    explicit ComputeCall(bool ours) : recording(ours ? t_recording : nullptr), active(ours) {
+        if (active) {
+            t_recording = nullptr;
+        }
+    }
+    ~ComputeCall() {
+        if (active) {
+            t_recording = recording;
+        }
+    }
     ComputeCall(ComputeCall const&) = delete;
     ComputeCall& operator=(ComputeCall const&) = delete;
 };
@@ -1011,7 +1020,7 @@ void TapRecordedDraw(ID3D11DeviceContext* c) {
 
 template <unsigned S, std::uint8_t Stage>
 void STDMETHODCALLTYPE SetConstantBuffersHook(ID3D11DeviceContext* c, UINT start, UINT count, ID3D11Buffer* const* buffers) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         RecordSet(*t_recording, Op::SetConstantBuffers, Stage, start, count, reinterpret_cast<void* const*>(buffers));
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, ID3D11Buffer* const*)>(S)(c, start, count, buffers);
@@ -1019,21 +1028,21 @@ void STDMETHODCALLTYPE SetConstantBuffersHook(ID3D11DeviceContext* c, UINT start
 template <unsigned S, std::uint8_t Stage>
 void STDMETHODCALLTYPE SetShaderResourcesHook(ID3D11DeviceContext* c, UINT start, UINT count,
     ID3D11ShaderResourceView* const* views) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         RecordSet(*t_recording, Op::SetShaderResources, Stage, start, count, reinterpret_cast<void* const*>(views));
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, ID3D11ShaderResourceView* const*)>(S)(c, start, count, views);
 }
 template <unsigned S, std::uint8_t Stage>
 void STDMETHODCALLTYPE SetSamplersHook(ID3D11DeviceContext* c, UINT start, UINT count, ID3D11SamplerState* const* samplers) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         RecordSet(*t_recording, Op::SetSamplers, Stage, start, count, reinterpret_cast<void* const*>(samplers));
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, ID3D11SamplerState* const*)>(S)(c, start, count, samplers);
 }
 template <unsigned S, std::uint8_t Stage, typename Shader>
 void STDMETHODCALLTYPE SetShaderHook(ID3D11DeviceContext* c, Shader* shader, ID3D11ClassInstance* const* instances, UINT count) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         if (count != 0 && instances != nullptr) {
             RecordUnsupported(*t_recording, S, c, _ReturnAddress());
         } else {
@@ -1045,7 +1054,7 @@ void STDMETHODCALLTYPE SetShaderHook(ID3D11DeviceContext* c, Shader* shader, ID3
 }
 
 void STDMETHODCALLTYPE DrawIndexedHook(ID3D11DeviceContext* c, UINT indexCount, UINT startIndex, INT baseVertex) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         auto* const a = RecordStruct<DrawIndexedArgs>(*t_recording, Op::DrawIndexed);
         *a = {indexCount, startIndex, baseVertex};
         ++t_recording->draws;
@@ -1056,7 +1065,7 @@ void STDMETHODCALLTYPE DrawIndexedHook(ID3D11DeviceContext* c, UINT indexCount, 
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, INT)>(kDrawIndexed)(c, indexCount, startIndex, baseVertex);
 }
 void STDMETHODCALLTYPE DrawHook(ID3D11DeviceContext* c, UINT vertexCount, UINT start) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         auto* const a = RecordStruct<DrawArgs>(*t_recording, Op::Draw);
         *a = {vertexCount, start};
         ++t_recording->draws;
@@ -1067,7 +1076,7 @@ void STDMETHODCALLTYPE DrawHook(ID3D11DeviceContext* c, UINT vertexCount, UINT s
 }
 void STDMETHODCALLTYPE DrawIndexedInstancedHook(ID3D11DeviceContext* c, UINT indexCountPerInstance, UINT instanceCount,
     UINT startIndex, INT baseVertex, UINT startInstance) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         auto* const a = RecordStruct<DrawIndexedInstancedArgs>(*t_recording, Op::DrawIndexedInstanced);
         *a = {indexCountPerInstance, instanceCount, startIndex, baseVertex, startInstance};
         ++t_recording->draws;
@@ -1079,7 +1088,7 @@ void STDMETHODCALLTYPE DrawIndexedInstancedHook(ID3D11DeviceContext* c, UINT ind
 }
 void STDMETHODCALLTYPE DrawInstancedHook(ID3D11DeviceContext* c, UINT vertexCountPerInstance, UINT instanceCount,
     UINT startVertex, UINT startInstance) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         auto* const a = RecordStruct<DrawInstancedArgs>(*t_recording, Op::DrawInstanced);
         *a = {vertexCountPerInstance, instanceCount, startVertex, startInstance};
         ++t_recording->draws;
@@ -1090,7 +1099,7 @@ void STDMETHODCALLTYPE DrawInstancedHook(ID3D11DeviceContext* c, UINT vertexCoun
         c, vertexCountPerInstance, instanceCount, startVertex, startInstance);
 }
 void STDMETHODCALLTYPE DrawAutoHook(ID3D11DeviceContext* c) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         Reserve(*t_recording, Op::DrawAuto, 0, 0, 0);
         ++t_recording->draws;
         TapRecordedDraw(c);   // research/78
@@ -1101,7 +1110,8 @@ void STDMETHODCALLTYPE DrawAutoHook(ID3D11DeviceContext* c) {
 
 HRESULT STDMETHODCALLTYPE MapHook(ID3D11DeviceContext* c, ID3D11Resource* resource, UINT subresource, D3D11_MAP type,
     UINT flags, D3D11_MAPPED_SUBRESOURCE* mapped) {
-    if (t_recording != nullptr && type == D3D11_MAP_WRITE_DISCARD && subresource == 0 && t_recording->tail != SIZE_MAX) {
+    bool const ours = c == gContext;
+    if (ours && t_recording != nullptr && type == D3D11_MAP_WRITE_DISCARD && subresource == 0 && t_recording->tail != SIZE_MAX) {
         // A large dynamic buffer discarded inside the tail (a ring wrapping): the draws recorded before this point read
         // its contents as they are now, which the discard throws away. Copy them on the GPU (in order, before the
         // discard) into a shadow the replay binds for those draws. Our copy is not part of the recording.
@@ -1123,7 +1133,7 @@ HRESULT STDMETHODCALLTYPE MapHook(ID3D11DeviceContext* c, ID3D11Resource* resour
     }
     HRESULT const hr = Next<HRESULT(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, UINT, D3D11_MAP, UINT,
         D3D11_MAPPED_SUBRESOURCE*)>(kMap)(c, resource, subresource, type, flags, mapped);
-    if (t_recording != nullptr) {
+    if (ours && t_recording != nullptr) {
         auto* const a = RecordStruct<MapArgs>(*t_recording, Op::Map);
         *a = {resource, subresource, static_cast<std::uint32_t>(type), flags};
         if (SUCCEEDED(hr) && mapped != nullptr) {
@@ -1136,7 +1146,7 @@ HRESULT STDMETHODCALLTYPE MapHook(ID3D11DeviceContext* c, ID3D11Resource* resour
     return hr;
 }
 void STDMETHODCALLTYPE UnmapHook(ID3D11DeviceContext* c, ID3D11Resource* resource, UINT subresource) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         Stream& s = *t_recording;
         BufferInfo const info = HoldAndDescribe(resource);
         auto const found = gMapped.find(resource);
@@ -1176,7 +1186,7 @@ void STDMETHODCALLTYPE UnmapHook(ID3D11DeviceContext* c, ID3D11Resource* resourc
 }
 void STDMETHODCALLTYPE UpdateSubresourceHook(ID3D11DeviceContext* c, ID3D11Resource* resource, UINT subresource,
     D3D11_BOX const* box, void const* data, UINT rowPitch, UINT depthPitch) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         RecordUpdate(*t_recording, resource, subresource, box, data, rowPitch, depthPitch);
     }
     ViaOurs const via;
@@ -1185,7 +1195,7 @@ void STDMETHODCALLTYPE UpdateSubresourceHook(ID3D11DeviceContext* c, ID3D11Resou
 }
 
 void STDMETHODCALLTYPE IASetInputLayoutHook(ID3D11DeviceContext* c, ID3D11InputLayout* layout) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         void* p = layout;
         if (Eliding(*t_recording) && gRecordShadow.InputLayout(p)) {
             ++t_recording->elided;
@@ -1197,10 +1207,10 @@ void STDMETHODCALLTYPE IASetInputLayoutHook(ID3D11DeviceContext* c, ID3D11InputL
 }
 void STDMETHODCALLTYPE IASetVertexBuffersHook(ID3D11DeviceContext* c, UINT start, UINT count, ID3D11Buffer* const* buffers,
     UINT const* strides, UINT const* offsets) {
-    if (t_recording != nullptr && Eliding(*t_recording) &&
+    if (c == gContext && t_recording != nullptr && Eliding(*t_recording) &&
         gRecordShadow.VertexBuffers(start, count, reinterpret_cast<void* const*>(buffers), strides, offsets)) {
         ++t_recording->elided;
-    } else if (t_recording != nullptr) {
+    } else if (c == gContext && t_recording != nullptr) {
         UINT const n = (buffers == nullptr || strides == nullptr || offsets == nullptr) ? 0 : count;
         auto* const a = RecordStruct<VertexBuffers>(*t_recording, Op::IASetVertexBuffers, 0, static_cast<std::uint16_t>(n),
             static_cast<std::size_t>(n) * (sizeof(void*) + 2 * sizeof(UINT)));
@@ -1220,10 +1230,10 @@ void STDMETHODCALLTYPE IASetVertexBuffersHook(ID3D11DeviceContext* c, UINT start
         kIASetVertexBuffers)(c, start, count, buffers, strides, offsets);
 }
 void STDMETHODCALLTYPE IASetIndexBufferHook(ID3D11DeviceContext* c, ID3D11Buffer* buffer, DXGI_FORMAT format, UINT offset) {
-    if (t_recording != nullptr && Eliding(*t_recording) &&
+    if (c == gContext && t_recording != nullptr && Eliding(*t_recording) &&
         gRecordShadow.IndexBuffer(buffer, static_cast<std::uint32_t>(format), offset)) {
         ++t_recording->elided;
-    } else if (t_recording != nullptr) {
+    } else if (c == gContext && t_recording != nullptr) {
         auto* const a = RecordStruct<IndexBuffer>(*t_recording, Op::IASetIndexBuffer);
         *a = {buffer, static_cast<std::uint32_t>(format), offset};
         Hold(buffer);
@@ -1231,9 +1241,9 @@ void STDMETHODCALLTYPE IASetIndexBufferHook(ID3D11DeviceContext* c, ID3D11Buffer
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Buffer*, DXGI_FORMAT, UINT)>(kIASetIndexBuffer)(c, buffer, format, offset);
 }
 void STDMETHODCALLTYPE IASetPrimitiveTopologyHook(ID3D11DeviceContext* c, D3D11_PRIMITIVE_TOPOLOGY topology) {
-    if (t_recording != nullptr && Eliding(*t_recording) && gRecordShadow.Topology(static_cast<std::uint32_t>(topology))) {
+    if (c == gContext && t_recording != nullptr && Eliding(*t_recording) && gRecordShadow.Topology(static_cast<std::uint32_t>(topology))) {
         ++t_recording->elided;
-    } else if (t_recording != nullptr) {
+    } else if (c == gContext && t_recording != nullptr) {
         auto* const a = RecordStruct<std::uint32_t>(*t_recording, Op::IASetPrimitiveTopology);
         *a = static_cast<std::uint32_t>(topology);
     }
@@ -1241,21 +1251,21 @@ void STDMETHODCALLTYPE IASetPrimitiveTopologyHook(ID3D11DeviceContext* c, D3D11_
 }
 
 void STDMETHODCALLTYPE BeginHook(ID3D11DeviceContext* c, ID3D11Asynchronous* async) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         void* p = async;
         RecordPointers(*t_recording, Op::Begin, 0, 0, 1, &p);
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Asynchronous*)>(kBegin)(c, async);
 }
 void STDMETHODCALLTYPE EndHook(ID3D11DeviceContext* c, ID3D11Asynchronous* async) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         void* p = async;
         RecordPointers(*t_recording, Op::End, 0, 0, 1, &p);
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Asynchronous*)>(kEnd)(c, async);
 }
 void STDMETHODCALLTYPE SetPredicationHook(ID3D11DeviceContext* c, ID3D11Predicate* predicate, BOOL value) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         auto* const a = RecordStruct<PredicationArgs>(*t_recording, Op::SetPredication);
         *a = {predicate, value != 0 ? 1u : 0u};
         Hold(predicate);
@@ -1265,7 +1275,7 @@ void STDMETHODCALLTYPE SetPredicationHook(ID3D11DeviceContext* c, ID3D11Predicat
 
 void STDMETHODCALLTYPE OMSetRenderTargetsHook(ID3D11DeviceContext* c, UINT count, ID3D11RenderTargetView* const* views,
     ID3D11DepthStencilView* depth) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         RecordPointers(*t_recording, Op::OMSetRenderTargets, 0, 0, count, reinterpret_cast<void* const*>(views), depth, true);
         t_recording->NoteTailDsv(depth);
         ElideForget(true);   // the runtime unbinds the new targets' resources from every shader-resource slot
@@ -1274,9 +1284,9 @@ void STDMETHODCALLTYPE OMSetRenderTargetsHook(ID3D11DeviceContext* c, UINT count
         kOMSetRenderTargets)(c, count, views, depth);
 }
 void STDMETHODCALLTYPE OMSetBlendStateHook(ID3D11DeviceContext* c, ID3D11BlendState* state, FLOAT const factor[4], UINT mask) {
-    if (t_recording != nullptr && Eliding(*t_recording) && gRecordShadow.BlendState(state, factor, mask)) {
+    if (c == gContext && t_recording != nullptr && Eliding(*t_recording) && gRecordShadow.BlendState(state, factor, mask)) {
         ++t_recording->elided;
-    } else if (t_recording != nullptr) {
+    } else if (c == gContext && t_recording != nullptr) {
         auto* const a = RecordStruct<BlendArgs>(*t_recording, Op::OMSetBlendState);
         a->state = state;
         if (factor != nullptr) {
@@ -1289,16 +1299,16 @@ void STDMETHODCALLTYPE OMSetBlendStateHook(ID3D11DeviceContext* c, ID3D11BlendSt
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11BlendState*, FLOAT const*, UINT)>(kOMSetBlendState)(c, state, factor, mask);
 }
 void STDMETHODCALLTYPE OMSetDepthStencilStateHook(ID3D11DeviceContext* c, ID3D11DepthStencilState* state, UINT reference) {
-    if (t_recording != nullptr && Eliding(*t_recording) && gRecordShadow.DepthStencilState(state, reference)) {
+    if (c == gContext && t_recording != nullptr && Eliding(*t_recording) && gRecordShadow.DepthStencilState(state, reference)) {
         ++t_recording->elided;
-    } else if (t_recording != nullptr) {
+    } else if (c == gContext && t_recording != nullptr) {
         auto* const a = RecordStruct<DepthStencilArgs>(*t_recording, Op::OMSetDepthStencilState);
         *a = {state, reference};
     }
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11DepthStencilState*, UINT)>(kOMSetDepthStencilState)(c, state, reference);
 }
 void STDMETHODCALLTYPE RSSetStateHook(ID3D11DeviceContext* c, ID3D11RasterizerState* state) {
-    if (t_ourCall) {
+    if (t_ourCall || c != gContext) {
         Next<SetStateFn>(kRSSetState)(c, state);
         return;
     }
@@ -1310,7 +1320,7 @@ void STDMETHODCALLTYPE RSSetStateHook(ID3D11DeviceContext* c, ID3D11RasterizerSt
     EngineSetState(c, state, Next<SetStateFn>(kRSSetState), Next<SetScissorFn>(kRSSetScissorRects));
 }
 void STDMETHODCALLTYPE RSSetViewportsHook(ID3D11DeviceContext* c, UINT count, D3D11_VIEWPORT const* viewports) {
-    if (t_ourCall) {
+    if (t_ourCall || c != gContext) {
         Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, D3D11_VIEWPORT const*)>(kRSSetViewports)(c, count, viewports);
         return;
     }
@@ -1329,7 +1339,7 @@ void STDMETHODCALLTYPE RSSetViewportsHook(ID3D11DeviceContext* c, UINT count, D3
     }
 }
 void STDMETHODCALLTYPE RSSetScissorRectsHook(ID3D11DeviceContext* c, UINT count, D3D11_RECT const* rects) {
-    if (t_ourCall) {
+    if (t_ourCall || c != gContext) {
         Next<SetScissorFn>(kRSSetScissorRects)(c, count, rects);
         return;
     }
@@ -1346,7 +1356,7 @@ void STDMETHODCALLTYPE RSSetScissorRectsHook(ID3D11DeviceContext* c, UINT count,
 
 template <unsigned V>
 void STDMETHODCALLTYPE ClearRenderTargetViewHook(ID3D11DeviceContext* c, ID3D11RenderTargetView* view, FLOAT const colour[4]) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         auto* const a = RecordStruct<ClearTargetArgs>(*t_recording, Op::ClearRenderTargetView);
         a->view = view;
         if (colour != nullptr) {
@@ -1360,18 +1370,18 @@ void STDMETHODCALLTYPE ClearRenderTargetViewHook(ID3D11DeviceContext* c, ID3D11R
 }
 void STDMETHODCALLTYPE ClearDepthStencilViewHook(ID3D11DeviceContext* c, ID3D11DepthStencilView* view, UINT flags, FLOAT depth,
     UINT8 stencil) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         auto* const a = RecordStruct<ClearDepthArgs>(*t_recording, Op::ClearDepthStencilView);
         *a = {view, flags, depth, stencil};
         Hold(view);
         if ((flags & D3D11_CLEAR_DEPTH) != 0) {
             if (t_recording->tail != SIZE_MAX) {
                 t_recording->NoteTailDepthClear(view, flags);
-            } else if (c == gContext) {
+            } else {
                 t_recording->NoteArmedDepthClear(view, flags, depth, stencil);
             }
         }
-        if (t_recording == &gStreams[0] && c == gContext) {
+        if (t_recording == &gStreams[0]) {
             TapDepthClear(c, view, flags, depth, 0);   // research/78: before the clear empties it
         }
     } else if (t_armed != nullptr && (flags & D3D11_CLEAR_DEPTH) != 0 && c == gContext) {
@@ -1384,7 +1394,7 @@ void STDMETHODCALLTYPE ClearDepthStencilViewHook(ID3D11DeviceContext* c, ID3D11D
 }
 template <unsigned V>
 void STDMETHODCALLTYPE CopyResourceHook(ID3D11DeviceContext* c, ID3D11Resource* dst, ID3D11Resource* src) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         auto* const a = RecordStruct<CopyArgs>(*t_recording, Op::CopyResource);
         *a = {dst, src};
         Hold(dst);
@@ -1395,7 +1405,7 @@ void STDMETHODCALLTYPE CopyResourceHook(ID3D11DeviceContext* c, ID3D11Resource* 
 template <unsigned V>
 void STDMETHODCALLTYPE CopySubresourceRegionHook(ID3D11DeviceContext* c, ID3D11Resource* dst, UINT dstSub, UINT x, UINT y, UINT z,
     ID3D11Resource* src, UINT srcSub, D3D11_BOX const* box) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         auto* const a = RecordStruct<CopyRegionArgs>(*t_recording, Op::CopySubresourceRegion);
         a->dst = dst;
         a->dstSub = dstSub;
@@ -1414,7 +1424,7 @@ void STDMETHODCALLTYPE CopySubresourceRegionHook(ID3D11DeviceContext* c, ID3D11R
 template <unsigned V>
 void STDMETHODCALLTYPE ResolveSubresourceHook(ID3D11DeviceContext* c, ID3D11Resource* dst, UINT dstSub, ID3D11Resource* src, UINT srcSub,
     DXGI_FORMAT format) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         auto* const a = RecordStruct<ResolveArgs>(*t_recording, Op::ResolveSubresource);
         *a = {dst, dstSub, src, srcSub, static_cast<std::uint32_t>(format)};
         Hold(dst);
@@ -1424,7 +1434,7 @@ void STDMETHODCALLTYPE ResolveSubresourceHook(ID3D11DeviceContext* c, ID3D11Reso
 }
 template <unsigned V>
 void STDMETHODCALLTYPE GenerateMipsHook(ID3D11DeviceContext* c, ID3D11ShaderResourceView* view) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         void* p = view;
         RecordPointers(*t_recording, Op::GenerateMips, 0, 0, 1, &p);
     }
@@ -1435,28 +1445,28 @@ void STDMETHODCALLTYPE GenerateMipsHook(ID3D11DeviceContext* c, ID3D11ShaderReso
 void STDMETHODCALLTYPE OMSetRenderTargetsAndUnorderedAccessViewsHook(ID3D11DeviceContext* c, UINT count,
     ID3D11RenderTargetView* const* views, ID3D11DepthStencilView* depth, UINT uavStart, UINT uavCount,
     ID3D11UnorderedAccessView* const* uavs, UINT const* initialCounts) {
-    if (t_recording != nullptr) RecordUnsupported(*t_recording, kOMSetRenderTargetsAndUnorderedAccessViews, c, _ReturnAddress());
+    if (t_recording != nullptr && c == gContext) RecordUnsupported(*t_recording, kOMSetRenderTargetsAndUnorderedAccessViews, c, _ReturnAddress());
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, ID3D11RenderTargetView* const*, ID3D11DepthStencilView*, UINT, UINT,
         ID3D11UnorderedAccessView* const*, UINT const*)>(kOMSetRenderTargetsAndUnorderedAccessViews)(
         c, count, views, depth, uavStart, uavCount, uavs, initialCounts);
 }
 void STDMETHODCALLTYPE SOSetTargetsHook(ID3D11DeviceContext* c, UINT count, ID3D11Buffer* const* targets, UINT const* offsets) {
-    if (t_recording != nullptr) RecordUnsupported(*t_recording, kSOSetTargets, c, _ReturnAddress());
+    if (t_recording != nullptr && c == gContext) RecordUnsupported(*t_recording, kSOSetTargets, c, _ReturnAddress());
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, ID3D11Buffer* const*, UINT const*)>(kSOSetTargets)(c, count, targets, offsets);
 }
 template <unsigned V>
 void STDMETHODCALLTYPE DrawIndexedInstancedIndirectHook(ID3D11DeviceContext* c, ID3D11Buffer* args, UINT offset) {
-    if (t_recording != nullptr) RecordUnsupported(*t_recording, kDrawIndexedInstancedIndirect, c, _ReturnAddress());
+    if (t_recording != nullptr && c == gContext) RecordUnsupported(*t_recording, kDrawIndexedInstancedIndirect, c, _ReturnAddress());
     NextV<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Buffer*, UINT)>(kDrawIndexedInstancedIndirect, V)(c, args, offset);
 }
 template <unsigned V>
 void STDMETHODCALLTYPE DrawInstancedIndirectHook(ID3D11DeviceContext* c, ID3D11Buffer* args, UINT offset) {
-    if (t_recording != nullptr) RecordUnsupported(*t_recording, kDrawInstancedIndirect, c, _ReturnAddress());
+    if (t_recording != nullptr && c == gContext) RecordUnsupported(*t_recording, kDrawInstancedIndirect, c, _ReturnAddress());
     NextV<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Buffer*, UINT)>(kDrawInstancedIndirect, V)(c, args, offset);
 }
 template <unsigned V>
 void STDMETHODCALLTYPE DispatchHook(ID3D11DeviceContext* c, UINT x, UINT y, UINT z) {
-    ComputeCall const call;
+    ComputeCall const call(c == gContext);
     if (call.recording != nullptr) {
         auto* const a = RecordStruct<DispatchArgs>(*call.recording, Op::Dispatch);
         *a = {x, y, z};
@@ -1465,7 +1475,7 @@ void STDMETHODCALLTYPE DispatchHook(ID3D11DeviceContext* c, UINT x, UINT y, UINT
 }
 template <unsigned V>
 void STDMETHODCALLTYPE DispatchIndirectHook(ID3D11DeviceContext* c, ID3D11Buffer* args, UINT offset) {
-    ComputeCall const call;
+    ComputeCall const call(c == gContext);
     if (call.recording != nullptr) {
         auto* const a = RecordStruct<DispatchIndirectArgs>(*call.recording, Op::DispatchIndirect);
         *a = {args, offset};
@@ -1475,12 +1485,12 @@ void STDMETHODCALLTYPE DispatchIndirectHook(ID3D11DeviceContext* c, ID3D11Buffer
 }
 template <unsigned V>
 void STDMETHODCALLTYPE CopyStructureCountHook(ID3D11DeviceContext* c, ID3D11Buffer* dst, UINT offset, ID3D11UnorderedAccessView* src) {
-    if (t_recording != nullptr) RecordUnsupported(*t_recording, kCopyStructureCount, c, _ReturnAddress());
+    if (t_recording != nullptr && c == gContext) RecordUnsupported(*t_recording, kCopyStructureCount, c, _ReturnAddress());
     NextV<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Buffer*, UINT, ID3D11UnorderedAccessView*)>(kCopyStructureCount, V)(c, dst, offset, src);
 }
 template <unsigned V>
 void STDMETHODCALLTYPE ClearUnorderedAccessViewUintHook(ID3D11DeviceContext* c, ID3D11UnorderedAccessView* view, UINT const values[4]) {
-    ComputeCall const call;
+    ComputeCall const call(c == gContext);
     if (call.recording != nullptr) {
         auto* const a = RecordStruct<ClearUintArgs>(*call.recording, Op::ClearUnorderedAccessViewUint);
         a->view = view;
@@ -1491,20 +1501,20 @@ void STDMETHODCALLTYPE ClearUnorderedAccessViewUintHook(ID3D11DeviceContext* c, 
 }
 template <unsigned V>
 void STDMETHODCALLTYPE ClearUnorderedAccessViewFloatHook(ID3D11DeviceContext* c, ID3D11UnorderedAccessView* view, FLOAT const values[4]) {
-    if (t_recording != nullptr) RecordUnsupported(*t_recording, kClearUnorderedAccessViewFloat, c, _ReturnAddress(), view);
+    if (t_recording != nullptr && c == gContext) RecordUnsupported(*t_recording, kClearUnorderedAccessViewFloat, c, _ReturnAddress(), view);
     NextV<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11UnorderedAccessView*, FLOAT const*)>(kClearUnorderedAccessViewFloat, V)(c, view, values);
 }
 void STDMETHODCALLTYPE SetResourceMinLODHook(ID3D11DeviceContext* c, ID3D11Resource* resource, FLOAT lod) {
-    if (t_recording != nullptr) RecordUnsupported(*t_recording, kSetResourceMinLOD, c, _ReturnAddress());
+    if (t_recording != nullptr && c == gContext) RecordUnsupported(*t_recording, kSetResourceMinLOD, c, _ReturnAddress());
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, FLOAT)>(kSetResourceMinLOD)(c, resource, lod);
 }
 void STDMETHODCALLTYPE ExecuteCommandListHook(ID3D11DeviceContext* c, ID3D11CommandList* list, BOOL restore) {
-    if (t_recording != nullptr) RecordUnsupported(*t_recording, kExecuteCommandList, c, _ReturnAddress());
+    if (t_recording != nullptr && c == gContext) RecordUnsupported(*t_recording, kExecuteCommandList, c, _ReturnAddress());
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11CommandList*, BOOL)>(kExecuteCommandList)(c, list, restore);
 }
 void STDMETHODCALLTYPE CSSetUnorderedAccessViewsHook(ID3D11DeviceContext* c, UINT start, UINT count,
     ID3D11UnorderedAccessView* const* views, UINT const* initialCounts) {
-    if (t_recording != nullptr) {
+    if (t_recording != nullptr && c == gContext) {
         // FXAA binds live compute resources as well as unbinding them. Preserve explicit counter resets,
         // UINT(-1) (keep), a null counts array, and the original slot count even for a null views array.
         auto* const a = RecordStruct<UavArgs>(*t_recording, Op::CSSetUnorderedAccessViews, 0,

@@ -350,7 +350,7 @@ TorsoResult PoseTorso(std::span<Transform> pose, std::span<int const> parents, T
                 shift = length > 1e-12 ? wanted * (max / length) : Vec3{};
                 result.shiftLimited = true;
             }
-            if (goal.bodyRise != 0.0) {
+            if (std::isfinite(goal.bodyRise) && goal.bodyRise != 0.0) {
                 shift = shift + up * goal.bodyRise;
             }
             if (Length(shift) > 1e-9) {

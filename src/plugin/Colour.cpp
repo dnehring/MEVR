@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <cwchar>
@@ -98,8 +99,14 @@ void WriteValue(wchar_t const* key, std::wstring const& value) {
 }
 
 void WriteNumber(wchar_t const* key, float value) {
-    wchar_t text[32]{};
-    std::swprintf(text, 32, L"%.3f", static_cast<double>(value));
+    char buf[32]{};
+    auto const [end, ec] = std::to_chars(buf, buf + sizeof buf, static_cast<double>(value), std::chars_format::fixed, 3);
+    std::wstring text;
+    if (ec == std::errc()) {
+        text.assign(buf, end);
+    } else {
+        text = L"0.000";
+    }
     WriteValue(key, text);
 }
 

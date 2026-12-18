@@ -32,6 +32,7 @@ namespace mevr::game::reload {
 struct Link {
     void (*haptic)(int hand, float seconds, float amplitude) = nullptr;
     void (*hapticHz)(int hand, float seconds, float amplitude, float frequencyHz) = nullptr;
+    bool blockedByUi = false;  // main menu, omni-tool rail, calibration, power/squad wheels or squad placement owns B
 };
 
 // Finds the game's names (the sequels only). False until the script packages have loaded, and always on ME1.

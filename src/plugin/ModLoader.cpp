@@ -131,6 +131,7 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <string>
 
 namespace mevr::host {
@@ -138,13 +139,20 @@ namespace {
 
 std::atomic<bool> gProcessExiting{false};
 // Why the current mod generation must stay loaded when it's unloaded, if it must.
+std::mutex gKeepMutex;
 std::string gKeepReason;
 
 void KeepModLoaded(char const* reason) {
     log::Error("the mod's code must stay loaded: {}", reason != nullptr ? reason : "(no reason given)");
+    std::lock_guard lock(gKeepMutex);
     if (gKeepReason.empty()) {
         gKeepReason = reason != nullptr ? reason : "unknown";
     }
+}
+
+std::string TakeKeepReason() {
+    std::lock_guard lock(gKeepMutex);
+    return std::exchange(gKeepReason, {});
 }
 
 #if defined(MEVR_MONOLITHIC)
@@ -742,7 +750,16 @@ HostServices BuildServices() {
 #endif
     return services;
 }
-HostServices const gServices = BuildServices();
+HostServices gServices{};
+bool gServicesBuilt = false;
+
+HostServices const& EnsureServices() {
+    if (!gServicesBuilt) {
+        gServices = BuildServices();
+        gServicesBuilt = true;
+    }
+    return gServices;
+}
 
 void ForgetModState() {
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || (defined(MEVR_WITH_HALCYON_LE3) && defined(MEVR_WITH_MAIN_MENU))
@@ -753,17 +770,29 @@ void ForgetModState() {
     vr::power_wheel::Publish({});
     vr::power_wheel::PublishLock({});
     vr::squad_place::Publish({});
+    vr::squad_power_wheel::Publish({});
+    vr::spectator::Reset();
+    vr::galaxy_holo::Forget();
+    vr::conversation_world::Reset();  // a conversation shown in the world by the mod that unloaded
     vfx::Set(nullptr);
+    vfx::SetHand(nullptr);
+    vfx::SetBolt(nullptr);
+    vfx::SetArmShell(nullptr, nullptr, 0);
 #endif
 #if defined(MEVR_WITH_HALCYON)
     ForgetLe1ModState();
+    vr::galaxy_map::Reset();
+#if defined(MEVR_WITH_MAIN_MENU)
+    thespian::SetPanel(nullptr);
 #endif
-#if defined(MEVR_WITH_HALCYON_LE3)
-    vr::galaxy_holo::Forget();
-    vr::conversation_world::Reset();  // a conversation shown in the world by the mod that unloaded
+#endif
+#if defined(MEVR_WITH_HALCYON_LE2)
+    ME2VR::EngineProbe::SetAttachedSkycar(0);
+    skycar::SetCinematicMenu(false);
 #endif
 #if (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)) && defined(MEVR_WITH_MAIN_MENU)
     world_ui::Forget();  // ME2's screens and pending ownership go back to Halcyon's flat panel (M4.3)
+    main_menu::NoteGameMenuOffers(0);
     thespian::SetPanel(nullptr);
 #endif
 }
@@ -782,6 +811,13 @@ void StopWorkersForUnload() {
 #endif
 }
 
+void SignalStopForDetach() {
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || (defined(MEVR_WITH_HALCYON_LE3) && defined(MEVR_WITH_MAIN_MENU))
+    host::voice::SignalStop();
+    host::voice_model::SignalStop();
+#endif
+}
+
 bool ProcessExiting() {
     return gProcessExiting.load();
 }
@@ -794,7 +830,7 @@ bool gModActive = false;
 
 void Start(loader::spi::Interface* spi) {
     gSpi = spi;
-    gModActive = MevrModStartup(gSpi, &gServices);
+    gModActive = MevrModStartup(gSpi, &EnsureServices());
     if (gModActive) {
         present::SetCallback(&MevrModOnPresent);
     }
@@ -813,7 +849,7 @@ void Stop() {
         gModActive = false;
     }
     ForgetModState();
-    gKeepReason.clear();  // nothing to unload: host and mod are one module
+    (void)TakeKeepReason();  // nothing to unload: host and mod are one module
 }
 
 #else // hot reload
@@ -921,7 +957,7 @@ void PruneShadowDirectory() {
     for (auto const& entry : fs::directory_iterator(gShadowDir, ec)) {
         std::error_code entryEc;
         if (entry.is_directory(entryEc)) {
-            folders.push_back(entry.path().filename().string());
+            folders.push_back(ini::Utf8(entry.path().filename()));
         } else {
             fs::remove(entry.path(), entryEc);  // leftovers of the flat layout; locked ones are skipped
         }
@@ -1010,20 +1046,20 @@ bool Unload() {
     // The mod clears its ProcessEvent callback in its shutdown; make sure (an older or half-started
     // mod), since nothing may call into the DLL once it's freed.
     HostSetProcessEventCallback(nullptr);
+    std::string const keepReason = TakeKeepReason();
     if (gProcessExiting.load()) {
         // Windows unloads it with the process. Freeing it now could pull code out from under a
         // thread that's still in a hook and never gets to leave.
         log::Info("mod shut down for exit; its DLL stays mapped");
-    } else if (!gKeepReason.empty()) {
+    } else if (!keepReason.empty()) {
         Pin(gMod.module);
         log::Error("mod generation {} STAYS LOADED (pinned, not unloaded): {}. Its hooks may still run its code; "
-                   "restart the game when convenient", gGeneration, gKeepReason);
+                   "restart the game when convenient", gGeneration, keepReason);
         // The shadow copy is locked while mapped; the next session's cleanup removes it.
     } else {
         // The generation's folder stays for crash triage (its image and PDB); PruneShadowDirectory bounds them.
         FreeLibrary(gMod.module);
     }
-    gKeepReason.clear();
     gMod = {};
     return true;
 }
@@ -1059,9 +1095,20 @@ LoadResult Load() {
         FreeLibrary(module);
         return LoadResult::Failed;
     }
-    if (!startup(gSpi, &gServices)) {
-        log::Error("mod startup failed; waiting for a new build");
-        FreeLibrary(module);
+    if (!startup(gSpi, &EnsureServices())) {
+        log::Error("mod startup failed; cleaning up partial registration and waiting for a new build");
+        ForgetModState();
+        HostSetProcessEventCallback(nullptr);
+        std::string const keepReason = TakeKeepReason();
+        if (gProcessExiting.load()) {
+            log::Info("mod startup failed during exit; its DLL stays mapped");
+        } else if (!keepReason.empty()) {
+            Pin(module);
+            log::Error("failed mod generation {} STAYS LOADED (pinned): {}", gGeneration, keepReason);
+        } else {
+            FreeLibrary(module);
+            fs::remove_all(folder, ec);
+        }
         return LoadResult::Failed;
     }
     gMod = {module, shadow, tick, shutdown, prepareUnload};
@@ -1098,11 +1145,12 @@ void CheckForNewBuild() {
 
 void Start(loader::spi::Interface* spi) {
     gSpi = spi;
+    (void)EnsureServices();
     gSourcePath = ResolveSourcePath();
 
     wchar_t localAppData[MAX_PATH]{};
-    GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
-    gShadowDir = fs::path(localAppData) / L"MEVR" / L"shadow";
+    DWORD const localLen = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
+    gShadowDir = (localLen > 0 && localLen < MAX_PATH ? fs::path(localAppData) : HostDirectory()) / L"MEVR" / L"shadow";
     SYSTEMTIME now{};
     GetLocalTime(&now);
     gLaunchStamp = std::format("{:04}{:02}{:02}-{:02}{:02}{:02}", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,

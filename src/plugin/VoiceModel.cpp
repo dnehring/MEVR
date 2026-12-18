@@ -15,6 +15,7 @@ void Init() {
     log::Info("voice model: off: this build has no llama.cpp runtime (tools/fetch-voice.ps1 -Llm, then configure again)");
 }
 void Shutdown() {}
+void SignalStop() {}
 std::uint32_t Ask(char const*, char const*, char const*) { return 0; }
 bool TakeAnswer(std::uint32_t*, char*, std::uint32_t, std::uint32_t*) { return false; }
 std::string StatusJson() { return "{\"loaded\": false, \"whyOff\": \"built without llama.cpp\"}"; }
@@ -56,7 +57,7 @@ voice::llm::Runner gRunner;
 std::thread gWorker;
 std::mutex gMutex;
 std::condition_variable gWake;
-bool gStop = false;
+std::atomic<bool> gStop{false};
 Request gPending;  // id 0: none
 Reply gReply;      // id 0: none
 std::atomic<std::uint32_t> gNextId{1};
@@ -117,8 +118,8 @@ void WorkerMain(fs::path libraryDir, fs::path model, int threads) {
         Request request;
         {
             std::unique_lock<std::mutex> lock(gMutex);
-            gWake.wait(lock, [] { return gStop || gPending.id != 0; });
-            if (gStop) break;
+            gWake.wait(lock, [] { return gStop.load(std::memory_order_acquire) || gPending.id != 0; });
+            if (gStop.load(std::memory_order_acquire)) break;
             request = gPending;
             gPending = {};
         }
@@ -184,10 +185,18 @@ void Init() {
     gWorker = std::thread(WorkerMain, dir, model, std::clamp(threads, 1, 16));
 }
 
+void SignalStop() {
+    gLoaded.store(false, std::memory_order_release);
+    gStop.store(true, std::memory_order_release);
+    gWake.notify_all();
+    // Detach without blocking under loader lock so static ~std::thread() cannot call std::terminate() at process exit.
+    if (gWorker.joinable()) gWorker.detach();
+}
+
 void Shutdown() {
     {
         std::lock_guard<std::mutex> lock(gMutex);
-        gStop = true;
+        gStop.store(true, std::memory_order_release);
     }
     gWake.notify_all();
     if (gWorker.joinable()) gWorker.join();

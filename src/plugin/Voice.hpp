@@ -18,6 +18,7 @@ namespace mevr::host::voice {
 void Init();       // at attach (the settings file known): starts the loading
 void OnPresent();  // every Present: the key, the requests, the listen state
 void Shutdown();   // before the host unloads: stops the DLL's threads
+void SignalStop(); // non-blocking stop signal safe under DllMain loader lock
 
 // HostServices v31.
 void SetListen(int on);

@@ -37,6 +37,8 @@ struct AnswerEntry {
 std::vector<AnswerEntry> gAnswers;
 constexpr std::size_t kFrameLocals = adapter::kFrame.locals;
 std::atomic<bool> gToldNoEndToken{false};
+std::atomic<int> gInFlight{0};
+thread_local int tInFlight = 0;
 
 // UObject::CallFunction(Stack, Result, Function), as the engine calls it.
 using tCallFunction = void(ue3::Object* context, FFrame* stack, void* result, ue3::Function* function);
@@ -229,14 +231,21 @@ void ScopedCallFunction(ue3::Object* context, FFrame* stack, void* result, ue3::
 }
 
 void CallFunctionHook(ue3::Object* context, FFrame* stack, void* result, ue3::Function* function) {
-    for (auto const& entry : gScopes) {
-        if (entry.function == function) {
-            ScopedCallFunction(context, stack, result, function);
-            return;
+    gInFlight.fetch_add(1, std::memory_order_acquire);
+    ++tInFlight;
+    __try {
+        for (auto const& entry : gScopes) {
+            if (entry.function == function) {
+                ScopedCallFunction(context, stack, result, function);
+                return;
+            }
         }
+        // The usual call allocates no scope storage and keeps its original callback ordering.
+        CallFunctionBody(context, stack, result, function);
+    } __finally {
+        --tInFlight;
+        gInFlight.fetch_sub(1, std::memory_order_release);
     }
-    // The usual call allocates no scope storage and keeps its original callback ordering.
-    CallFunctionBody(context, stack, result, function);
 }
 
 } // namespace
@@ -261,10 +270,16 @@ void AddPostHandler(ue3::Function* function, Handler handler) {
 }
 
 void AddFramePostHandler(ue3::Function* function, FramePostHandler handler) {
+    if (gFrameHandlers.capacity() < 64) {
+        gFrameHandlers.reserve(64);
+    }
     gFrameHandlers.push_back({function, handler});
 }
 
 void AddSkipHandler(ue3::Function* function, SkipHandler handler) {
+    if (gSkips.capacity() < 64) {
+        gSkips.reserve(64);
+    }
     gSkips.push_back({function, handler});
 }
 
@@ -310,6 +325,11 @@ bool Install(hook::Context& init) {
         log::Error("failed to resolve UObject::CallFunction");
         return false;
     }
+    if (gHandlers.capacity() < 512) gHandlers.reserve(512);
+    if (gAnswers.capacity() < 256) gAnswers.reserve(256);
+    if (gSkips.capacity() < 64) gSkips.reserve(64);
+    if (gFrameHandlers.capacity() < 64) gFrameHandlers.reserve(64);
+    if (gScopes.capacity() < 64) gScopes.reserve(64);
     if (!hook::Install(init, kHookName, target, &CallFunctionHook, gCallFunctionOrig)) {
         log::Error("failed to hook UObject::CallFunction");
         return false;
@@ -329,6 +349,13 @@ bool Uninstall(hook::Context& init) {
     }
     if (!hook::Uninstall(init, kHookName)) {
         return false;  // still live, and still calling gCallFunctionOrig
+    }
+    for (int wait = 0; wait < 100 && gInFlight.load(std::memory_order_acquire) > tInFlight; ++wait) {
+        Sleep(1);
+    }
+    if (gInFlight.load(std::memory_order_acquire) > tInFlight) {
+        log::Warn("call function: {} call(s) still in flight after unhook; keeping mod loaded", gInFlight.load(std::memory_order_relaxed));
+        return false;
     }
     gInstalled = false;
     log::Info("unhooked UObject::CallFunction");

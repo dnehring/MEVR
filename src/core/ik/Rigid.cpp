@@ -25,7 +25,7 @@ double Norm(Quat q) {
 
 Quat Normalize(Quat q) {
     double const n = Norm(q);
-    if (!(n > 1e-12)) {
+    if (!std::isfinite(n) || !(n > 1e-12)) {
         return {};
     }
     return {q.x / n, q.y / n, q.z / n, q.w / n};
@@ -60,16 +60,16 @@ Quat FromAxes(Vec3 x, Vec3 y, Vec3 z) {
     Quat q;
     if (trace > 0.0) {
         double const s = 2.0 * std::sqrt(trace + 1.0);
-        q = {(r21 - r12) / s, (r02 - r20) / s, (r10 - r01) / s, 0.25 * s};
+        q = s > 1e-12 ? Quat{(r21 - r12) / s, (r02 - r20) / s, (r10 - r01) / s, 0.25 * s} : Quat{};
     } else if (r00 > r11 && r00 > r22) {
         double const s = 2.0 * std::sqrt(std::max(0.0, 1.0 + r00 - r11 - r22));
-        q = {0.25 * s, (r01 + r10) / s, (r02 + r20) / s, (r21 - r12) / s};
+        q = s > 1e-12 ? Quat{0.25 * s, (r01 + r10) / s, (r02 + r20) / s, (r21 - r12) / s} : Quat{};
     } else if (r11 > r22) {
         double const s = 2.0 * std::sqrt(std::max(0.0, 1.0 + r11 - r00 - r22));
-        q = {(r01 + r10) / s, 0.25 * s, (r12 + r21) / s, (r02 - r20) / s};
+        q = s > 1e-12 ? Quat{(r01 + r10) / s, 0.25 * s, (r12 + r21) / s, (r02 - r20) / s} : Quat{};
     } else {
         double const s = 2.0 * std::sqrt(std::max(0.0, 1.0 + r22 - r00 - r11));
-        q = {(r02 + r20) / s, (r12 + r21) / s, 0.25 * s, (r10 - r01) / s};
+        q = s > 1e-12 ? Quat{(r02 + r20) / s, (r12 + r21) / s, 0.25 * s, (r10 - r01) / s} : Quat{};
     }
     return Normalize(q);
 }

@@ -9,8 +9,10 @@
 #include "plugin/WorldPanels.hpp"
 #include "plugin/Renderer.hpp"
 
-#if defined(MEVR_WITH_HALCYON)
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 #include "plugin/GalaxyHologram.hpp"
+#endif
+#if defined(MEVR_WITH_HALCYON)
 #include "halcyon/le1/mevr_bridge.h"
 #endif
 
@@ -122,7 +124,7 @@ Pose Place(Kind kind, float const viewPosition[3], void* viewSpace, void* appSpa
 
     overlay::Placement const why = slot.panel.Update(kindId, gFrame, head, headValid, settings, dt);
     XrPosef pose = slot.panel.PoseOf({viewPosition[0], viewPosition[1], viewPosition[2]});
-#if defined(MEVR_WITH_HALCYON)
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     if (kind == Kind::GalaxyMap && mevr::host::galaxy_hologram::Active()) {
         // The galaxy hologram is up (research/51 section 8): the game's own map moves back and up, a screen behind the table.
         XrVector3f const away = overlay::Rotate(pose.orientation, {0.0f, 0.0f, -1.0f});

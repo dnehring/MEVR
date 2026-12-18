@@ -79,4 +79,8 @@ bool Install(Context& context, char const* name, Function* target, Function* det
 // may go away.
 bool Uninstall(Context& context, char const* name);
 
+// Releases MinHook's trampoline heap once every owned hook has been uninstalled AND its in-flight calls have drained.
+// Never call while any hook may still have a thread inside or returning through its trampoline.
+void Finalize();
+
 } // namespace mevr::hook

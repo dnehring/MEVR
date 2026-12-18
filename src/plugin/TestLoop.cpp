@@ -17,55 +17,42 @@
 #include "engine/GameAdapter.hpp"
 #include "plugin/SightLayers.hpp"
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
-#include "plugin/MotionBlurGuard.hpp"
-#endif
-#if defined(MEVR_WITH_HALCYON_LE3)
-#include "plugin/Colour.hpp"
-#include "plugin/FloorLock.hpp"
 #include "plugin/CineScreen.hpp"
-#endif
-#include "plugin/Swapchains.hpp"
-#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
-#include "plugin/MetricStereo.hpp"  // life-size stereo on the sequels (research/30 section 9)
-#endif
-#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2)
-#include "plugin/Colour.hpp"  // both Halcyon hosts (LE2: the eye copy's correction)
-#include "plugin/CineScreen.hpp"  // both Halcyon hosts (ME1's 3D cinema screen)
-#include "plugin/CinemaBackdrop.hpp"
-#include "plugin/Voice.hpp"
-#endif
-#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+#include "plugin/Colour.hpp"
 #include "plugin/DepthLayer.hpp"   // research/78 and 80: the three games' hosts
+#include "plugin/FloorLock.hpp"
+#include "plugin/GalaxyHologram.hpp"
+#include "plugin/MetricStereo.hpp"
+#include "plugin/MotionBlurGuard.hpp"
+#include "plugin/QuestPacing.hpp"
 #include "plugin/Spectator.hpp"    // research/49: the streamer view, the three games' hosts
 #include "plugin/Vfx.hpp"          // research/86 section 9.7: the three games' hosts
+#endif
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || (defined(MEVR_WITH_HALCYON_LE3) && defined(MEVR_WITH_MAIN_MENU))
+#include "plugin/Voice.hpp"
+#endif
+#include "plugin/Swapchains.hpp"
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2)
+#include "plugin/CinemaBackdrop.hpp"
 #endif
 #if defined(MEVR_WITH_HALCYON)
 #include "plugin/Calibration.hpp"
 #include "plugin/DrawReplay.hpp"
-#include "plugin/GalaxyHologram.hpp"
 #include "plugin/GamePointer.hpp"
-#include "plugin/Voice.hpp"
 #if defined(MEVR_WITH_MAIN_MENU)
 #include "plugin/MainMenu.hpp"
 #include "plugin/OmniPad.hpp"
 #include "plugin/OmniToolRail.hpp"
 #endif
-#include "plugin/MetricStereo.hpp"
-#include "plugin/CineScreen.hpp"
 #include "plugin/PerfProbe.hpp"
-#include "plugin/QuestPacing.hpp"
 #include "plugin/RecenterTilt.hpp"
 #include "plugin/UiWorldFigure.hpp"
-#include "plugin/FloorLock.hpp"
 #endif
 #if defined(MEVR_WITH_PERF_PROBE) && !defined(MEVR_WITH_HALCYON)
 #include "plugin/PerfProbe.hpp"  // the sequels' hosts: the frame-breakdown probe's request and its xrEndFrame wrap
 #endif
-#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
-#include "plugin/QuestPacing.hpp"  // the sequels' hosts: ME1's frame pacing (T10), its snapshot block
-#endif
 #if (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)) && defined(MEVR_WITH_MAIN_MENU)
-#include "plugin/Calibration.hpp"  // our menus on LE2 (plugin/MenusLe2, M4)
+#include "plugin/Calibration.hpp"  // our menus on LE2/LE3 (plugin/MenusLe2, M4)
 #include "plugin/GamePointer.hpp"
 #include "plugin/MainMenu.hpp"
 #include "plugin/OmniToolRail.hpp"
@@ -900,53 +887,36 @@ ModuleBlocks ModuleStatus() {
     m.sights = sight_layers::StatusJson();
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     m.motionBlurGuard = motion_blur_guard::StatsJson();
-#endif
-#if defined(MEVR_WITH_HALCYON_LE3)
-    m.colour = colour::StatusJson();
-    m.floorLock = floor_lock::StatusJson();
-    m.cineScreen = cine_screen::StatusJson();
-#endif
-#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
-    m.stereo = metric_stereo::StatusJson();   // life-size stereo's plan and submit (research/30 section 9)
-#endif
-#if defined(MEVR_WITH_HALCYON)
-    m.recenter = recenter_tilt::StatusJson();
-    m.calibration = calibration::StatusJson();
-    m.voice = voice::StatusJson();
     m.colour = mevr::host::colour::StatusJson();
     m.stereo = metric_stereo::StatusJson();
     m.floorLock = floor_lock::StatusJson();
     m.cineScreen = mevr::host::cine_screen::StatusJson();
+    m.galaxyHologram = galaxy_hologram::StatusJson();
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || (defined(MEVR_WITH_HALCYON_LE3) && defined(MEVR_WITH_MAIN_MENU))
+    m.voice = voice::StatusJson();
+#endif
+    m.spectator = spectator::StatusJson();
+    m.questPacing = quest_pacing::StatusJson();
+#endif
+#if defined(MEVR_WITH_HALCYON)
+    m.recenter = recenter_tilt::StatusJson();
+    m.calibration = calibration::StatusJson();
 #if defined(MEVR_WITH_MAIN_MENU)
     m.mainMenu = main_menu::StatusJson();
     m.omniPad = omni_pad::StatusJson();
     m.omniRail = omni_rail::StatusJson();
 #endif
     m.gamePointer = game_pointer::StatusJson();
-    m.galaxyHologram = galaxy_hologram::StatusJson();
-    m.voice = voice::StatusJson();
     m.figure = ui_world_figure::StatusJson();
-    m.questPacing = quest_pacing::StatusJson();
-#endif
-#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
-    m.spectator = spectator::StatusJson();  // the streamer view, every game's host
-#endif
-#if defined(MEVR_WITH_HALCYON_LE2)
-    m.voice = voice::StatusJson();
-    m.colour = mevr::host::colour::StatusJson();
-    m.cineScreen = mevr::host::cine_screen::StatusJson();  // ME1's 3D cinema screen on LE2 (research/le2-cinema.md)
 #endif
 #if (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)) && defined(MEVR_WITH_MAIN_MENU)
     m.calibration = calibration::StatusJson();
     m.mainMenu = main_menu::StatusJson();
-    m.omniRail = omni_rail::StatusJson();  // the omni-tool's rail on LE2 (M4.3)
+    m.omniRail = omni_rail::StatusJson();  // the omni-tool's rail on LE2/LE3 (M4.3)
     m.gamePointer = game_pointer::StatusJson();
     m.figure = ui_world_figure::StatusJson();  // the game's own UI-world frame behind a figure screen (research/57 section 12)
 #endif
-#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
-    m.questPacing = quest_pacing::StatusJson();  // ME1's frame pacing on the sequels (T10)
-#endif
-    m.swapchains = swapchains::StatusJson();  // both Halcyon hosts
+    m.swapchains = swapchains::StatusJson();  // all Halcyon hosts
     return m;
 }
 
@@ -1296,14 +1266,12 @@ void TickCapture() {
             HRESULT const hr = gCapture.context->Map(s.texture.Get(), 0, D3D11_MAP_READ, flags, &s.map);
             if (SUCCEEDED(hr)) {
                 s.mapped = true;
-            } else {
+            } else if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
                 all = false;
-                if (hr != DXGI_ERROR_WAS_STILL_DRAWING) {
-                    log::Error("test loop: snapshot {}: mapping a staging copy failed (0x{:08X})", gCapture.stamp,
-                        static_cast<unsigned>(hr));
-                    s.written = false;  // leave it out
-                    all = true;
-                }
+            } else {
+                log::Error("test loop: snapshot {}: mapping a staging copy failed (0x{:08X})", gCapture.stamp,
+                    static_cast<unsigned>(hr));
+                s.written = false;  // leave it out without clobbering earlier pending textures
             }
         }
         if (!all) {
@@ -2056,7 +2024,7 @@ void OnEyeSource(int eye, ID3D11Texture2D* source) {
     }
 }
 
-#if defined(MEVR_WITH_HALCYON) && defined(MEVR_STEREO_NGX)
+#if (defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)) && defined(MEVR_STEREO_NGX)
 void OnDlssEye(int eye, ID3D11Texture2D* input, ID3D11Texture2D* output) {
     if (!gArmed.load(std::memory_order_relaxed) || !OnPresentThread() || !input || !output) return;
     StageImage(kEyeCopySwapchain[6 + eye], input);
@@ -2188,7 +2156,8 @@ void RequestSnapshot(SnapshotRequest const& request) {
     }
     gWantStatusUntilMs.store(now + 1000 + static_cast<std::uint64_t>(std::max(request.delaySeconds, 0.0) * 1000.0),
         std::memory_order_relaxed);
-    if (now - gLastFrameMs.load(std::memory_order_relaxed) > 1000) {
+    std::uint64_t const lastFrame = gLastFrameMs.load(std::memory_order_relaxed);
+    if (lastFrame == 0 || (now >= lastFrame && now - lastFrame > 1000)) {
         log::Info("test loop: snapshot requested; waiting for the headset's frames (the VR session isn't running)");
     }
 }
@@ -2280,7 +2249,8 @@ Status GetStatus() {
     std::uint64_t const now = GetTickCount64();
     s.recording = gRecordingActive.load(std::memory_order_relaxed);
     if (s.recording) {
-        s.recordingSeconds = static_cast<double>(now - gRecordStartMs.load(std::memory_order_relaxed)) * 1e-3;
+        std::uint64_t const started = gRecordStartMs.load(std::memory_order_relaxed);
+        s.recordingSeconds = (started != 0 && now >= started) ? static_cast<double>(now - started) * 1e-3 : 0.0;
     }
     s.replaying = gReplayActive.load(std::memory_order_relaxed);
     s.replayLoop = gReplayLoop.load(std::memory_order_relaxed);
@@ -2289,7 +2259,8 @@ Status GetStatus() {
     s.replaySeconds = static_cast<double>(gReplayPositionNs.load(std::memory_order_relaxed)) * 1e-9;
     s.replayDuration = static_cast<double>(gReplayDurationNs.load(std::memory_order_relaxed)) * 1e-9;
     s.snapshotsPending = std::max(gPendingCount.load(std::memory_order_relaxed), 0);
-    s.framesRunning = now - gLastFrameMs.load(std::memory_order_relaxed) < 1000;
+    std::uint64_t const lastFrame = gLastFrameMs.load(std::memory_order_relaxed);
+    s.framesRunning = lastFrame != 0 && (now < lastFrame || now - lastFrame < 1000);
     std::lock_guard lock(gControlMutex);
     s.replayPath = s.replaying ? gReplayPathText : std::string();
     s.lastRecording = gLastRecording;

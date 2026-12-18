@@ -9,6 +9,7 @@
 #include "../../plugin/NeuralRenderingOpenXR.hpp"
 #include "../../plugin/AlternateEyeController.hpp"   // [MEVR] research/78 section 8.1: the hybrid's controller, ME2's
 #include "../../plugin/AlternateEyeExperiment.hpp"
+#include "../../plugin/DepthCapture.hpp"
 #include "me2_xr.h"
 
 #include "calcview_hook.h"
@@ -339,6 +340,7 @@ std::string FmtXr(XrResult r) { return std::to_string(static_cast<int>(r)); }
 void XLog(const std::string& s) { ME2VR::Log::Line("[ME3XR] " + s); }
 #if defined(MEVR_ASI)
 namespace afw_host = mevr::host::alternate_eye;
+namespace afw_depth = mevr::host::depth_layer;
 #endif
 
 bool Resolve(const char* name, PFN_xrVoidFunction* out) noexcept
@@ -364,6 +366,7 @@ bool ResolveFunctions() noexcept
     RESOLVE("xrDestroySession", destroySession, PFN_xrDestroySession);
     RESOLVE("xrEnumerateSwapchainFormats", enumerateSwapchainFormats, PFN_xrEnumerateSwapchainFormats);
     RESOLVE("xrCreateSwapchain", createSwapchain, PFN_xrCreateSwapchain);
+    RESOLVE("xrDestroySwapchain", destroySwapchain, PFN_xrDestroySwapchain);
     RESOLVE("xrEnumerateSwapchainImages", enumerateSwapchainImages, PFN_xrEnumerateSwapchainImages);
     RESOLVE("xrAcquireSwapchainImage", acquireSwapchainImage, PFN_xrAcquireSwapchainImage);
     RESOLVE("xrWaitSwapchainImage", waitSwapchainImage, PFN_xrWaitSwapchainImage);
@@ -628,12 +631,17 @@ void PumpEvents() noexcept
                 XLog("xrBeginSession: " + FmtXr(br));
                 g_begun = XrSucceeded(br);
             }
-            else if ((g_state == XR_SESSION_STATE_STOPPING_VALUE) && g_begun)
+            else if ((g_state == XR_SESSION_STATE_STOPPING_VALUE ||
+                      g_state == XR_SESSION_STATE_EXITING_VALUE ||
+                      g_state == XR_SESSION_STATE_LOSS_PENDING_VALUE) && g_begun)
             {
                 ::MevrSeams::QuestPacingStopped();   // [MEVR] research/22: a temporary refresh rate back before the session ends
-                g_fn.endSession(g_session);
+                if (g_state == XR_SESSION_STATE_STOPPING_VALUE) g_fn.endSession(g_session);
                 g_mevrFrameSlot.Clear();             // [MEVR] research/22: the waited/begun frame dies with the session
                 ResetAerHistory();
+#if defined(MEVR_ASI)
+                afw_host::Reset();
+#endif
 #if defined(MEVR_STEREO_NGX)
                 ::MevrSeams::StereoDlssStopped();
 #endif
@@ -945,7 +953,7 @@ afw_host::Renderer AfwRenderer() noexcept
     return renderer;
 }
 
-std::uint64_t MevrPlanStereo(const XrView views[2], bool trackingValid, int gameMode) noexcept
+std::uint64_t MevrPlanStereo(const XrView views[2], bool trackingValid, int gameMode, unsigned horizontalGuard = 0) noexcept
 {
     ::MevrSeams::StereoPlanInput in;
     const bool screen = ME2VR::CalcViewHook::GetMevrCineScreen();
@@ -971,7 +979,15 @@ std::uint64_t MevrPlanStereo(const XrView views[2], bool trackingValid, int game
         in.eyeOrientation[e][0] = v.pose.orientation.x; in.eyeOrientation[e][1] = v.pose.orientation.y;
         in.eyeOrientation[e][2] = v.pose.orientation.z; in.eyeOrientation[e][3] = v.pose.orientation.w;
         in.eyePosition[e][0] = v.pose.position.x; in.eyePosition[e][1] = v.pose.position.y; in.eyePosition[e][2] = v.pose.position.z;
-        in.eyeFov[e][0] = afwUnion ? unionLeft : v.fov.angleLeft; in.eyeFov[e][1] = afwUnion ? unionRight : v.fov.angleRight;
+        float eyeLeft = afwUnion ? unionLeft : v.fov.angleLeft;
+        float eyeRight = afwUnion ? unionRight : v.fov.angleRight;
+        if (horizontalGuard && g_bbW > 2 * horizontalGuard) {
+            const auto window = afw_host::AdjustHorizontalWindow({tanf(eyeLeft), tanf(eyeRight)},
+                static_cast<float>(horizontalGuard) / (g_bbW - 2 * horizontalGuard));
+            eyeLeft = atanf(window.left);
+            eyeRight = atanf(window.right);
+        }
+        in.eyeFov[e][0] = eyeLeft; in.eyeFov[e][1] = eyeRight;
         in.eyeFov[e][2] = v.fov.angleUp; in.eyeFov[e][3] = v.fov.angleDown;
     }
     const XrQuaternionf q = g_smoothQuatInit ? RemoveRoll(g_smoothQuat) : RemoveRoll(views[0].pose.orientation);
@@ -991,6 +1007,7 @@ std::uint64_t MevrPlanStereo(const XrView views[2], bool trackingValid, int game
     ::MevrMetricView::Plan out;
     out.mode = plan.mode;
     out.pass0Eye = plan.pass0Eye;
+    out.horizontalGuard = plan.mode == 2 ? horizontalGuard : 0;
     out.unionWindow = plan.mode == 2 && afwUnion;   // [MEVR] research/78: the submit crops each eye to its own view
     MevrSequelUpscale::SetGuideWorld(out, gameMode, ME2VR::EngineProbe::ReadWorldIdentitySEH);
     for (int p = 0; p < 2; ++p)
@@ -1227,6 +1244,12 @@ bool EnsureAerSwapchains() noexcept
     if (g_aerSwapW == 0 || g_aerSwapH == 0) return false;
     for (int eye = 0; eye < 2; ++eye)
     {
+        if (g_aerSwap[eye] != nullptr)
+        {
+            if (g_fn.destroySwapchain != nullptr) g_fn.destroySwapchain(g_aerSwap[eye]);
+            g_aerSwap[eye] = nullptr;
+            g_aerImages[eye].clear();
+        }
         XrSwapchainCreateInfo sc = {};
         sc.type = XR_TYPE_SWAPCHAIN_CREATE_INFO_VALUE;
         sc.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT_VALUE | XR_SWAPCHAIN_USAGE_SAMPLED_BIT_VALUE;
@@ -1234,7 +1257,16 @@ bool EnsureAerSwapchains() noexcept
         sc.sampleCount = 1; sc.width = g_aerSwapW; sc.height = g_aerSwapH;
         sc.faceCount = 1; sc.arraySize = 1; sc.mipCount = 1;
         if (!XrSucceeded(g_fn.createSwapchain(g_session, &sc, &g_aerSwap[eye])) || g_aerSwap[eye] == nullptr)
-        { g_aerSwap[eye] = nullptr; return false; }
+        {
+            g_aerSwap[eye] = nullptr;
+            for (int prev = 0; prev < eye; ++prev)
+            {
+                if (g_aerSwap[prev] != nullptr && g_fn.destroySwapchain != nullptr) g_fn.destroySwapchain(g_aerSwap[prev]);
+                g_aerSwap[prev] = nullptr;
+                g_aerImages[prev].clear();
+            }
+            return false;
+        }
         g_eyeOwnership[eye].Recreated();
         uint32_t c = 0;
         g_fn.enumerateSwapchainImages(g_aerSwap[eye], 0, &c, nullptr);
@@ -1419,9 +1451,9 @@ bool SubmitAerFrame(ID3D11Texture2D* backBuffer, const XrPosef& headPose, XrView
 // LINKFOV2 clamp nearly went in three times and got missed once. One definition, four callers.
 //   VrFovFill off  -> render at the game's own FOV (no widening at all).
 //   VrFillH / VrFillV -> per-axis trim, 1.0 = fill the headset exactly, lower = narrower.
-void ApplyFovFill(const XrView* views) noexcept
+void ApplyFovFill(const XrView* views, float horizontalScale = 1.0f) noexcept
 {
-    const float aspect = (g_swapH != 0) ? static_cast<float>(g_swapW) / static_cast<float>(g_swapH) : 0.889f;
+    const float aspect = (g_swapH != 0) ? static_cast<float>(g_swapW) / (static_cast<float>(g_swapH) * horizontalScale) : 0.889f;
     const float headVHalf = (views[0].fov.angleUp - views[0].fov.angleDown) * 0.5f;
     if (headVHalf <= 0.1f) return;
     if (!g_vrFovFillEnabled.load(std::memory_order_relaxed))
@@ -1472,6 +1504,7 @@ void ApplyFovFill(const XrView* views) noexcept
             if (k > 1.0f) { tH = atanf(tanH * k); tV = atanf(tanV * k); }
         }
     }
+    if (horizontalScale > 1.0f) tH = atanf(tanf(tH) * horizontalScale);
     ME2VR::CalcViewHook::SetFovFill(tH, tV, true);
 }
 
@@ -2360,10 +2393,23 @@ void RunFrame() noexcept
 
         if (sfrTrackingValid && backbuffer && EnsureAerSwapchains())
         {
-            // FOV-FILL: widen the gameplay view to fill the headset (identical to AER/DIBR/stereo).
-            ApplyFovFill(views);
             const int mevrGameMode = ME2VR::EngineProbe::ReadGameMode();
-            mevrGuideWorld = MevrPlanStereo(views, sfrTrackingValid, mevrGameMode);   // [MEVR] life-size stereo: the next game frame's two passes
+            float guardScale = 1.0f;
+            unsigned guardPx = 0;
+#if defined(MEVR_ASI)
+            auto const& guardSettings = afw_depth::CurrentSettings();
+            const unsigned guard = guardSettings.alternateFrameWarpGuard;
+            const bool guardWorld = guard && g_bbW > 2 * guard && guardSettings.alternateFrameWarp >= 3 &&
+                !guardSettings.on && !guardSettings.temporalJitter && mevrGameMode == 0 &&
+                !ME2VR::CalcViewHook::GetCinematic() && !ME2VR::CalcViewHook::GetMevrCineScreen() && !ME2VR::Menu::IsOpen();
+            if (guardWorld) {
+                guardScale = static_cast<float>(g_bbW) / (g_bbW - 2 * guard);
+                guardPx = guard;
+            }
+#endif
+            // FOV-FILL: widen the gameplay view to fill the headset (identical to AER/DIBR/stereo).
+            ApplyFovFill(views, guardScale);
+            mevrGuideWorld = MevrPlanStereo(views, sfrTrackingValid, mevrGameMode, guardPx);   // [MEVR] life-size stereo: the next game frame's two passes
             // What was RENDERED is what the mod declares - never reshape the submit FOV (ME2's regression).
             const float gh = ME2VR::CalcViewHook::GetGameHalfFovH();
             const float gv = ME2VR::CalcViewHook::GetGameHalfFovV();
@@ -2588,6 +2634,26 @@ void RunFrame() noexcept
                         afwMeasuredHead.position.x = (views[0].pose.position.x + views[1].pose.position.x) * 0.5f;
                         afwMeasuredHead.position.y = (views[0].pose.position.y + views[1].pose.position.y) * 0.5f;
                         afwMeasuredHead.position.z = (views[0].pose.position.z + views[1].pose.position.z) * 0.5f;
+                    }
+                }
+                if (mevrLife && mevrPair.mode == 2 && mevrPair.horizontalGuard && g_bbW && g_aerSwapW) {
+                    // [MEVR] Both wide images remain available to the warp. Only the original aperture goes to OpenXR (ME2 parity).
+                    const auto trim = static_cast<int32_t>(lroundf(static_cast<float>(g_aerSwapW) * mevrPair.horizontalGuard / g_bbW));
+                    const float fraction = -static_cast<float>(trim) / g_aerSwapW;
+                    for (auto& view : projViews) {
+                        const auto window = afw_host::AdjustHorizontalWindow({tanf(view.fov.angleLeft), tanf(view.fov.angleRight)}, fraction);
+                        view.fov.angleLeft = atanf(window.left);
+                        view.fov.angleRight = atanf(window.right);
+                        view.subImage.imageRect.offset.x = trim;
+                        view.subImage.imageRect.extent.width -= 2 * trim;
+                    }
+                    static bool loggedGuard = false;
+                    if (!loggedGuard) {
+                        loggedGuard = true;
+                        XLog("[AFW-GUARD] source=" + std::to_string(g_bbW) + "x" + std::to_string(g_swapH) +
+                             " cropX=" + std::to_string(trim) + " worldRect=" +
+                             std::to_string(projViews[0].subImage.imageRect.extent.width) + "x" +
+                             std::to_string(projViews[0].subImage.imageRect.extent.height));
                     }
                 }
                 if (mevrLife && mevrPair.mode == 2 && mevrPair.unionWindow) {

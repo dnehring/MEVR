@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "install/Installer.hpp"
 
+#include "core/Ini.hpp"
+
 #include <Windows.h>
 #include <msdelta.h>
 
@@ -14,7 +16,7 @@ bool Expand(Transaction& tx, std::filesystem::path const& path, std::string cons
     if (!patch || Sha256(*patch) != patchHash ||
         !ApplyDeltaProvidedB(DELTA_FLAG_NONE, input(source), input(*patch), result.data(), result.size()) ||
         Sha256(result) != expected) {
-        tx.Fail("Damaged Hammerhead payload: " + path.filename().string() + ". Download the release again.");
+        tx.Fail("Damaged Hammerhead payload: " + mevr::ini::Utf8(path.filename()) + ". Download the release again.");
         return false;
     }
     return true;

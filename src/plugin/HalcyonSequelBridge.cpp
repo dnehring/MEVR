@@ -55,6 +55,7 @@
 #include "plugin/TransitionFade.hpp"
 #include "plugin/TraversalCue.hpp"
 #include "plugin/Vignette.hpp"
+#include "plugin/WheelPanel.hpp"
 #include "plugin/WorldPanels.hpp"
 #include "plugin/XrHost.hpp"
 #if defined(MEVR_WITH_MAIN_MENU)
@@ -368,9 +369,18 @@ bool ReadLe3BlendSEH(std::uintptr_t interp, std::uintptr_t to, Le3Blend* out) no
         return false;
     }
 }
-bool WriteLe3LocationOffsetSEH(std::uintptr_t interp, float const value[3]) noexcept {
+// Present thread, while the game thread may start a new blend in the same object: write only if the blend is still the
+// one read (its destination and stored offset unchanged), matching LE1's HalcyonBridge.
+bool WriteLe3LocationOffsetSEH(std::uintptr_t interp, std::uintptr_t to, float const expected[3],
+    float const value[3]) noexcept {
     __try {
+        if (*reinterpret_cast<std::uintptr_t const volatile*>(interp + kLe3InterpTo) != to) {
+            return false;
+        }
         volatile float* const at = reinterpret_cast<volatile float*>(interp + kLe3InterpLocationOffset);
+        if (at[0] != expected[0] || at[1] != expected[1] || at[2] != expected[2]) {
+            return false;
+        }
         at[0] = value[0];
         at[1] = value[1];
         at[2] = value[2];
@@ -409,12 +419,12 @@ bool InterpolateDestinationWritten(void* interpolateMode, void* toMode, float co
     cs::Vec const stored{blend.locationOffset[0], blend.locationOffset[1], blend.locationOffset[2]};
     cs::Vec const fixed = cs::BlendLocationOffset(stored, pitch, yaw, oldOffset, newOffset);
     float const value[3] = {static_cast<float>(fixed.x), static_cast<float>(fixed.y), static_cast<float>(fixed.z)};
-    if (!finite(value) || !WriteLe3LocationOffsetSEH(interp, value)) {
+    if (!finite(value) || !WriteLe3LocationOffsetSEH(interp, to, blend.locationOffset, value)) {
         return false;
     }
     void const* const written = reinterpret_cast<std::uint8_t const*>(interp + kLe3InterpLocationOffset);
     mevr::host::crash::RecordWrite("HalcyonSequelBridge.blendLocationOffset", written, static_cast<std::uint32_t>(sizeof(value)),
-        mevr::breadcrumbs::FirstBytes(written, sizeof(value)));
+        mevr::breadcrumbs::FirstBytes(value, sizeof(value)));
     ++gLe3BlendCorrections;
     if (toMode != gLe3BlendLoggedTo) {
         gLe3BlendLoggedTo = toMode;
@@ -482,6 +492,7 @@ void OnSessionCreated(void* instance, void* session) noexcept {
     // Everything of ours that belonged to the old session: its swapchains, its poses, its latches. (ME3's bridge had the
     // whole list, ME2's a part of it; a new session is rare enough that the list was never missed.)
     mevr::host::sequel_squad_layers::ForgetSession();
+    mevr::host::wheel_panel::ForgetSession();
 #if defined(MEVR_WITH_MAIN_MENU)
     mevr::host::thespian::ForgetSession();
 #endif
@@ -520,6 +531,7 @@ void OnSessionCreated(void* instance, void* session) noexcept {
 void OnSessionStopped() noexcept {
     sb::game::SessionStopped();
     mevr::host::sequel_squad_layers::ForgetSession();
+    mevr::host::wheel_panel::ForgetSession();
 #if defined(MEVR_WITH_MAIN_MENU)
     mevr::host::thespian::ForgetSession();
 #endif
@@ -556,9 +568,6 @@ void OnFrameBegun(void* session, void* space, std::int64_t predictedDisplayTime)
     mevr::vr::controllers::State const live = state;  // the player's own, before a replay's takes its place
     // The test loop records the live sample, or replaces it with a recording's (plugin/TestLoop), as on LE1.
     mevr::host::testloop::OnFrameBegun(xrSession, xrSpace, time, focused, state);
-    if (state.active && state.right.aimValid) {
-        sb::gRightAimTrackedMs.store(GetTickCount64(), std::memory_order_relaxed);  // LE1's, after the test loop's sample
-    }
     // Our main menu and the guided calibration take the controllers while they're up (plugin/MenusLe2, M4). An inactive
     // sample is published too: it must replace the last active one (focus lost, a controller unplugged, a replay's end).
     // In role order while the gun is in the left hand (research/89, core/vr/Handedness), as on LE1: the menus took the
@@ -567,7 +576,11 @@ void OnFrameBegun(void* session, void* space, std::int64_t predictedDisplayTime)
     mevr::vr::handedness::NotePublished(gunInLeft);
     mevr::vr::controllers::State const published = mevr::host::menus_le2::OnFrameBegun(xrSession, xrSpace, time, live, state, focused);
     sb::StepRecenterClick(published);  // ME1's double-click recenter (T43), on the physical sample, before the roles' order
-    mevr::vr::controllers::Publish(mevr::vr::handedness::ToRoles(published, gunInLeft));
+    mevr::vr::controllers::State const roled = mevr::vr::handedness::ToRoles(published, gunInLeft);
+    if (roled.active && roled.right.aimValid) {
+        sb::gRightAimTrackedMs.store(GetTickCount64(), std::memory_order_relaxed);  // gun hand in role order (matches LE1)
+    }
+    mevr::vr::controllers::Publish(roled);
     if (mevr::host::xr_host::InputReady() && !sb::gToldFirstSync) {
         sb::gToldFirstSync = true;
         mevr::log::Info("{}: first controller sync (session {}focused)", sb::game::Get().log, focused ? "" : "not ");
@@ -652,6 +665,7 @@ void OnRecentered() noexcept {
     mevr::host::recenter_tilt::Committed();  // the orientation RecenterOrientation chose is the app space's now
     mevr::host::xr_host::NoteRecentered();
     mevr::host::sequel_squad_layers::Recentered();
+    mevr::host::wheel_panel::Recentered();
     mevr::host::hud_panel::Recentered();   // the HUD panel straight ahead again, as LE1's
     mevr::host::world_panels::Recenter();  // the 3D cinema screen placed afresh
     mevr::host::menus_le2::OnRecentered(); // our menu and the calibration placed again (M4)

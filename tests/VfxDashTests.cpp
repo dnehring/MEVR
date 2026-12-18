@@ -700,6 +700,15 @@ void TestOmniBlade() {
     vfx::Frame bio;
     vfx::EvaluateHand(b, 1.0f, vfx::Settings{}, bio);
     CHECK(!bio.sprites.empty() && (bio.palettesSet & (1u << vfx::kOmniBladePalette)) == 0);
+    // Frame::Reset clears all payload fields and vectors while keeping reserved capacity.
+    bio.tunnel = 0.5f;
+    bio.streak = 0.7f;
+    bio.done = true;
+    std::size_t const cap = bio.sprites.capacity();
+    bio.Reset();
+    CHECK(bio.sprites.empty() && bio.sprites.capacity() == cap && bio.trails.empty() &&
+          bio.lightCount == 0 && bio.waveCount == 0 && bio.palettesSet == 0 &&
+          bio.tunnel == 0.0f && bio.streak == 0.0f && !bio.done && !bio.shell.visible);
 }
 
 }  // namespace

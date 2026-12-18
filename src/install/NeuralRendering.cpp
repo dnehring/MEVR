@@ -125,9 +125,27 @@ std::string Bundle::Prepare(Payload const& payload, updates::Progress const& pro
         auto const extracted = unpack / kModelMember;
         if (!VerifiedModel(extracted)) return "The extracted NVIDIA Neural Rendering DLL failed verification.";
         if (cancelled()) return "Neural Rendering download cancelled.";
-        fs::rename(extracted, model_);
+        auto moveRetrying = [](fs::path const& from, fs::path const& to) {
+            static constexpr DWORD kWaitsMs[] = {0, 10, 20, 40, 80, 160, 320, 640};
+            for (DWORD const wait : kWaitsMs) {
+                if (wait != 0) Sleep(wait);
+                if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) != FALSE) {
+                    return true;
+                }
+                DWORD const err = GetLastError();
+                if (err != ERROR_ACCESS_DENIED && err != ERROR_SHARING_VIOLATION && err != ERROR_LOCK_VIOLATION) {
+                    break;
+                }
+            }
+            return false;
+        };
+        if (!moveRetrying(extracted, model_)) {
+            return "Couldn't stage the extracted NVIDIA Neural Rendering DLL.";
+        }
         auto const candidate = workspace_ / L"cache.dll";
-        if (fs::copy_file(model_, candidate, ec)) MoveFileExW(candidate.c_str(), cached.c_str(), MOVEFILE_REPLACE_EXISTING);
+        if (fs::copy_file(model_, candidate, fs::copy_options::overwrite_existing, ec)) {
+            (void)moveRetrying(candidate, cached);
+        }
         if (progress) progress("NVIDIA Neural Rendering runtime verified", 100);
         return {};
     } catch (std::exception const& e) {

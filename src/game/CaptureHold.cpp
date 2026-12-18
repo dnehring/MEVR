@@ -442,7 +442,10 @@ void ReleaseAll() {
     PublishBlanked();
 }
 
-void Shutdown() {
+void Shutdown(bool exiting) {
+    if (!exiting && ue3::runtime::Up()) {
+        ReleaseAll();
+    }
     if (gPublishBlanked != nullptr && !gPublishedBlanked.empty()) {
         gPublishBlanked(nullptr, 0);
     }

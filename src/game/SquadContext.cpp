@@ -42,12 +42,14 @@ bool LayerReady() {
 }
 
 ue3::FieldRef gBehavior{"SFXGame.BioPawn", "m_oBehavior", ue3::kEveryGame};
+#if defined(MEVR_GAME_LE1)
 ue3::FieldRef gPowers{"SFXGame.BioEpicPawnBehavior", "m_powers"};
 ue3::FieldRef gPowerName{"SFXGame.BioPower", "m_nmPower"};
 ue3::FieldRef gCooldownRemaining{"SFXGame.BioPower", "m_fCooldownRemaining"};
-ue3::FieldRef gActorGameName{"SFXGame.BioActorBehavior", "ActorGameName", ue3::kEveryGame};
 ue3::FieldRef gActorType{"SFXGame.BioActorBehavior", "m_oActorType"};
 ue3::FieldRef gTypeGameName{"SFXGame.BioActorType", "ActorGameName"};
+#endif
+ue3::FieldRef gActorGameName{"SFXGame.BioActorBehavior", "ActorGameName", ue3::kEveryGame};
 ue3::FieldRef gWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
 ue3::FieldRef gPawnList{"Engine.WorldInfo", "PawnList", ue3::kEveryGame};
 ue3::FieldRef gNextPawn{"Engine.Pawn", "NextPawn", ue3::kEveryGame};
@@ -59,8 +61,8 @@ ue3::FunctionRef gIsHostileFn{engine::adapter::kIsHostileFunction, ue3::kEveryGa
 ue3::FunctionRef gIsDeadFn{"Engine.Pawn.IsDead", ue3::kEveryGame};
 #else
 ue3::FunctionRef gIsDeadFn{"SFXGame.BioPawn.IsDead"};
-#endif
 ue3::FunctionRef gGetPercentHealthFn{"SFXGame.BioEpicPawnBehavior.GetPercentHealth"};
+#endif
 ue3::FunctionRef gIsInCombatActionStateFn{"SFXGame.BioPawn.IsInCombatActionState", ue3::kEveryGame};
 #if !defined(MEVR_GAME_LE1)
 // The sequels' "a fight is on": the flag the game keeps (engine::adapter::kInCombatClass), on WorldInfo.Game or .GRI.
@@ -344,7 +346,7 @@ void ReadScene(ue3::Object* controller, ue3::Object* pawn, engine::TrackingFrame
     float const now = world != nullptr ? gTimeSeconds.Read<float>(world).value_or(0.0f) : 0.0f;
     ue3::Function* const isHostile = gIsHostileFn.Get();
     ue3::Function* const isDead = gIsDeadFn.Get();
-#if !defined(MEVR_GAME_LE3)
+#if defined(MEVR_GAME_LE1)
     ue3::Function* const percentHealth = gGetPercentHealthFn.Get();
 #endif
     int guard = 0;
@@ -360,6 +362,8 @@ void ReadScene(ue3::Object* controller, ue3::Object* pawn, engine::TrackingFrame
         h.position = Metres(player::Location(p).value_or(ue3::Vector{}), upm);
 #if defined(MEVR_GAME_LE3)
         std::string type = le2_squad::ActorName(p);
+#elif defined(MEVR_GAME_LE2)
+        std::string type = le2_squad::ActorName(p).name;
 #else
         ue3::Object* const behavior = ObjectOf(gBehavior, p);
         std::string type = StringOf(gTypeGameName, ObjectOf(gActorType, behavior));
@@ -369,7 +373,7 @@ void ReadScene(ue3::Object* controller, ue3::Object* pawn, engine::TrackingFrame
         if (!h.type.empty() && gLoggedTypes[h.type]++ == 0) {
             log::Info("squad context: a hostile of type \"{}\" ({})", h.type, ue3::runtime::FullName(p));
         }
-#if defined(MEVR_GAME_LE3)
+#if !defined(MEVR_GAME_LE1)
         static ue3::FieldRef healthField{"Engine.Pawn", "Health", ue3::kEveryGame};
         static ue3::FieldRef healthMax{"Engine.Pawn", "HealthMax", ue3::kEveryGame};
         auto const health = healthField.Read<std::int32_t>(p);

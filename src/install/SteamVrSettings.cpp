@@ -267,8 +267,21 @@ Result Smoothing(std::string_view command, std::string_view app) {
     }
     // Check again immediately before replacing, including concurrent edits since the read.
     auto const stillRunning = ServerRunning();
-    if (!stillRunning || *stillRunning || ReadFile(file) != before ||
-        !MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    auto replaceRetrying = [&] {
+        static constexpr DWORD kWaitsMs[] = {0, 10, 20, 40, 80, 160, 320, 640};
+        for (DWORD const wait : kWaitsMs) {
+            if (wait != 0) Sleep(wait);
+            if (MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE) {
+                return true;
+            }
+            DWORD const err = GetLastError();
+            if (err != ERROR_ACCESS_DENIED && err != ERROR_SHARING_VIOLATION && err != ERROR_LOCK_VIOLATION) {
+                break;
+            }
+        }
+        return false;
+    };
+    if (!stillRunning || *stillRunning || ReadFile(file) != before || !replaceRetrying()) {
         fs::remove(tmp, ec);
         return {3, "SteamVR settings changed, SteamVR started, or replacement failed; no settings replaced."};
     }

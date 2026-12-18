@@ -110,12 +110,14 @@ bool Blit::Initialize(ID3D11Device* device) {
     auto const psCode = Compile("PSMain", "ps_5_0", false);
     auto const psDecodeCode = Compile("PSMain", "ps_5_0", true);
     if (!vsCode || !psCode || !psDecodeCode) {
+        Shutdown();
         return false;
     }
     if (FAILED(device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), nullptr, &vs_)) ||
         FAILED(device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, &psPassthrough_)) ||
         FAILED(device->CreatePixelShader(psDecodeCode->GetBufferPointer(), psDecodeCode->GetBufferSize(), nullptr, &psDecodeSrgb_))) {
         log::Error("blit: shader creation failed");
+        Shutdown();
         return false;
     }
 
@@ -125,6 +127,7 @@ bool Blit::Initialize(ID3D11Device* device) {
     sd.MaxLOD = D3D11_FLOAT32_MAX;
     if (FAILED(device->CreateSamplerState(&sd, &sampler_))) {
         log::Error("blit: sampler creation failed");
+        Shutdown();
         return false;
     }
     return true;

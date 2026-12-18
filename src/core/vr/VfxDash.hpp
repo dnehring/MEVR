@@ -315,6 +315,17 @@ struct Frame {
     std::uint32_t palettesSet = 0;              // bit i: palettes[i] is set (else the draw's Settings)
     std::array<Emblem, kMaxEmblems> emblems{};  // the biotic arm's emblems (AppendArmSkin), drawn by the renderer's emblem pass
     int emblemCount = 0;
+
+    // Resets every field to its default value while preserving vector capacities (prevents stale fields across frames).
+    void Reset() {
+        std::vector<Sprite> keptSprites = std::move(sprites);
+        std::vector<Trail> keptTrails = std::move(trails);
+        keptSprites.clear();
+        keptTrails.clear();
+        *this = Frame{};
+        sprites = std::move(keptSprites);
+        trails = std::move(keptTrails);
+    }
 };
 
 void Evaluate(Input const& in, Settings const& settings, Frame& out);

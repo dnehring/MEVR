@@ -663,8 +663,8 @@ defined in the tool's header:
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
 | LE1 | halcyon-le1 | 82 | 82 | 66 | run 100, out 7, ungated 32, unreferenced 17, unbuilt 4 | 37 of 88 | 96 |
-| LE2 | halcyon-le2 | 87 | 76 | 70 | run 97, ready 8, out 12, ungated 35, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
-| LE3 | halcyon-le3 | 88 | 74 | 64 | run 92, ready 8, out 14, ungated 32, unreferenced 11, unbuilt 3 | 74 of 88 | 3 |
+| LE2 | halcyon-le2 | 87 | 76 | 70 | run 99, ready 7, out 11, ungated 35, unreferenced 4, unbuilt 4 | 73 of 88 | 5 |
+| LE3 | halcyon-le3 | 88 | 74 | 64 | run 94, ready 7, out 13, ungated 32, unreferenced 11, unbuilt 3 | 74 of 88 | 3 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -947,7 +947,7 @@ Helpers applied, in order:
 | `game/BodyProbe` | ungated | unreferenced | unreferenced |
 | `game/BodyScale` | ungated | ungated | ungated |
 | `game/CallTrace` | run | run | run |
-| `game/CameraCollision` | run | out | out |
+| `game/CameraCollision` | run | run | run |
 | `game/CameraProbe` | run | run (ME1-only handles) | run (ME1-only handles) |
 | `game/CameraShake` | run | run | run |
 | `game/CaptureHold` | run | run | run |
@@ -1038,11 +1038,11 @@ Helpers applied, in order:
 | `game/SkycarRestyle` | unreferenced | ungated | unreferenced |
 | `game/SkycarSeat` | unreferenced | run | unreferenced |
 | `game/SkycarShell` | unreferenced | run | unreferenced |
-| `game/SoundPlace` | run | ready | ready |
+| `game/SoundPlace` | run | run (ME1-only handles) | run (ME1-only handles) |
 | `game/Spectator` | run | run | run |
 | `game/Sprint` | run | run | run |
 | `game/SquadAck` | run | run (ME1-only handles) | run (ME1-only handles) |
-| `game/SquadContext` | run | run (ME1-only handles) | run (ME1-only handles) |
+| `game/SquadContext` | run | run | run |
 | `game/SquadGaze` | run | run | run |
 | `game/SquadOrders` | run | run (ME1-only handles) | run (ME1-only handles) |
 | `game/SquadPlace` | run | run | run |

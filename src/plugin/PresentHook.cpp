@@ -3,6 +3,7 @@
 
 #include "core/Hook.hpp"
 #include "core/Log.hpp"
+#include "plugin/ModLoader.hpp"
 
 #include <d3d11.h>
 #include <dxgi.h>
@@ -91,6 +92,13 @@ bool Install(hook::Context& init) {
 }
 
 void SetCallback(Callback callback) {
+    if (host::ProcessExiting()) {
+        if (TryAcquireSRWLockExclusive(&gLock) != 0) {
+            gCallback = callback;
+            ReleaseSRWLockExclusive(&gLock);
+        }
+        return;
+    }
     AcquireSRWLockExclusive(&gLock);
     gCallback = callback;
     ReleaseSRWLockExclusive(&gLock);

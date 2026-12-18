@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 // A small JSON value with a parser and a writer: enough for the installer's manifest (MEVR-install.json), the
@@ -20,48 +21,54 @@ public:
 
     Value() = default;
     Value(std::nullptr_t) {}
-    Value(bool b) : kind_(Kind::Bool), bool_(b) {}
-    Value(double n) : kind_(Kind::Number), number_(n) {}
-    Value(int n) : kind_(Kind::Number), number_(n) {}
-    Value(std::int64_t n) : kind_(Kind::Number), number_(static_cast<double>(n)) {}
-    Value(std::uint64_t n) : kind_(Kind::Number), number_(static_cast<double>(n)) {}
-    Value(char const* s) : kind_(Kind::String), string_(s) {}
-    Value(std::string s) : kind_(Kind::String), string_(std::move(s)) {}
-    Value(std::string_view s) : kind_(Kind::String), string_(s) {}
+    Value(bool b) : data_(b) {}
+    Value(double n) : data_(n) {}
+    Value(int n) : data_(static_cast<double>(n)) {}
+    Value(std::int64_t n) : data_(static_cast<double>(n)) {}
+    Value(std::uint64_t n) : data_(static_cast<double>(n)) {}
+    Value(char const* s) : data_(std::string(s)) {}
+    Value(std::string s) : data_(std::move(s)) {}
+    Value(std::string_view s) : data_(std::string(s)) {}
 
     static Value Array() {
         Value v;
-        v.kind_ = Kind::Array;
+        v.data_.emplace<ArrayType>();
         return v;
     }
     static Value Object() {
         Value v;
-        v.kind_ = Kind::Object;
+        v.data_.emplace<ObjectType>();
         return v;
     }
 
-    Kind GetKind() const { return kind_; }
-    bool IsNull() const { return kind_ == Kind::Null; }
-    bool IsObject() const { return kind_ == Kind::Object; }
-    bool IsArray() const { return kind_ == Kind::Array; }
-    bool IsString() const { return kind_ == Kind::String; }
+    Kind GetKind() const { return data_.valueless_by_exception() ? Kind::Null : static_cast<Kind>(data_.index()); }
+    bool IsNull() const { return std::holds_alternative<std::monostate>(data_); }
+    bool IsObject() const { return std::holds_alternative<ObjectType>(data_); }
+    bool IsArray() const { return std::holds_alternative<ArrayType>(data_); }
+    bool IsString() const { return std::holds_alternative<std::string>(data_); }
 
     // Typed reads with a fallback for the wrong kind.
-    bool AsBool(bool fallback = false) const { return kind_ == Kind::Bool ? bool_ : fallback; }
-    double AsNumber(double fallback = 0.0) const { return kind_ == Kind::Number ? number_ : fallback; }
+    bool AsBool(bool fallback = false) const {
+        auto const* p = std::get_if<bool>(&data_);
+        return p != nullptr ? *p : fallback;
+    }
+    double AsNumber(double fallback = 0.0) const {
+        auto const* p = std::get_if<double>(&data_);
+        return p != nullptr ? *p : fallback;
+    }
     std::string const& AsString() const;
 
     // Arrays.
-    std::vector<Value> const& Items() const { return array_; }
-    std::vector<Value>& Items() { return array_; }
+    std::vector<Value> const& Items() const;
+    std::vector<Value>* MutableItems();
     void Push(Value v);
 
     // Objects. Get returns a null value for a missing key (or a non-object).
     Value const& Get(std::string const& key) const;
     bool Has(std::string const& key) const;
     Value& operator[](std::string const& key);  // makes this an object if it's null
-    std::map<std::string, Value> const& Members() const { return object_; }
-    void Erase(std::string const& key) { object_.erase(key); }
+    std::map<std::string, Value> const& Members() const;
+    void Erase(std::string const& key);
 
     // Shortcuts: a member's string / number / bool with a fallback.
     std::string String(std::string const& key, std::string const& fallback = {}) const;
@@ -69,12 +76,9 @@ public:
     bool Bool(std::string const& key, bool fallback = false) const;
 
 private:
-    Kind kind_ = Kind::Null;
-    bool bool_ = false;
-    double number_ = 0.0;
-    std::string string_;
-    std::vector<Value> array_;
-    std::map<std::string, Value> object_;
+    using ArrayType = std::vector<Value>;
+    using ObjectType = std::map<std::string, Value>;
+    std::variant<std::monostate, bool, double, std::string, ArrayType, ObjectType> data_;
 };
 
 // Parses `text`; nullopt (and `error`, if given) when it isn't valid JSON.

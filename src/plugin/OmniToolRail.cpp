@@ -955,7 +955,9 @@ XrCompositionLayerQuad const* Layer(Frame const& frame) {
         g.needRender = true;
     }
     if (g.needRender) {
-        g.ui->Document()->SetProperty("opacity", std::format("{:.4f}", g.opacity));
+        if (auto* const doc = g.ui->Document()) {
+            doc->SetProperty("opacity", std::format("{:.4f}", g.opacity));
+        }
         float const clear[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         g.context->ClearRenderTargetView(g.canvasRtv.Get(), clear);
         g.ui->Render(g.context.Get(), g.canvasRtv.Get());

@@ -153,6 +153,15 @@ void TestLimitsAndResets() {
     s.intensity = 0.0;
     Run(s, Landing, 1.0 / 72.0, 3.0, {}, &peak);
     CHECK(peak < 1e-12);
+    // Paused frame (dt == 0): must preserve existing shown offset rather than snapping to zero.
+    s.intensity = 1.0;
+    jiggle::State paused;
+    paused.started = true;
+    paused.x = {0.0, 0.0, -0.004};
+    jiggle::Input zeroDt;
+    zeroDt.dt = 0.0;
+    jiggle::Output const held = jiggle::Step(paused, s, zeroDt);
+    CHECK(std::abs(held.shown.z) > 1e-4);
 }
 
 } // namespace

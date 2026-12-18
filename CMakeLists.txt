@@ -1771,6 +1771,32 @@ target_link_options(MEVR-Loader PRIVATE /DEBUG)
 mevr_pdb_name_only(MEVR-Loader)
 set_target_properties(MEVR-Loader PROPERTIES OUTPUT_NAME bink2w64)
 
+# MEVR-Voice.dll (src/voice, research/54): shipping voice recognizer DLL, always available even when MEVR_BUILD_TESTS=OFF.
+set(MEVR_VOICE_SDK "${CMAKE_CURRENT_SOURCE_DIR}/external/moonshine-voice")
+option(MEVR_VOICE "Build MEVR-Voice.dll and mevr-voice-bench (needs external/moonshine-voice)" ON)
+if (MEVR_VOICE AND EXISTS "${MEVR_VOICE_SDK}/lib/moonshine.lib")
+    set(MEVR_VOICE_LIBS ${MEVR_VOICE_SDK}/lib/moonshine.lib ${MEVR_VOICE_SDK}/lib/bin-tokenizer.lib ${MEVR_VOICE_SDK}/lib/moonshine-utils.lib
+        ${MEVR_VOICE_SDK}/lib/ort-utils.lib ${MEVR_VOICE_SDK}/lib/onnxruntime.lib)
+    add_library(MEVR-Voice SHARED
+        src/voice/Voice.cpp
+        src/voice/Voice.rc
+        src/voice/VoiceApi.h
+        src/core/voice/Wav.cpp
+        src/core/voice/Wav.hpp
+        src/core/vr/Voice.hpp
+    )
+    # The generated headers: Voice.rc's version and commit (the release ships the DLL: tools/package-release.ps1).
+    target_include_directories(MEVR-Voice PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${MEVR_VOICE_SDK}/include ${MEVR_GENERATED_DIR})
+    add_dependencies(MEVR-Voice mevr-build-info)
+    target_link_libraries(MEVR-Voice PRIVATE ${MEVR_VOICE_LIBS} ole32 avrt)
+    target_compile_definitions(MEVR-Voice PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(MEVR-Voice PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus /Zi)
+    target_link_options(MEVR-Voice PRIVATE /DEBUG)  # its PDB goes in the release's symbols (tools/package-release.ps1)
+    mevr_pdb_name_only(MEVR-Voice)
+    add_custom_command(TARGET MEVR-Voice POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MEVR_VOICE_SDK}/lib/onnxruntime.dll $<TARGET_FILE_DIR:MEVR-Voice>)
+endif ()
+
 # Offline tests for game-independent math (no game, no runtime needed).
 option(MEVR_BUILD_TESTS "Build the offline tests" ON)
 if (MEVR_BUILD_TESTS)
@@ -2687,30 +2713,8 @@ if (MEVR_BUILD_TESTS)
     # Voice's prebuilt static libraries (MIT; external/moonshine-voice, fetched by tools/fetch-voice.ps1; /MD release, MSVC
     # 14.40) and ONNX Runtime (MIT, its DLL copied next to ours). The host loads the DLL from ASIoice at run time, so a
     # build without the library is still complete: the game then has no voice. mevr-voice-bench times the models over WAV
-    # files (step 2 of the research's plan).
-    set(MEVR_VOICE_SDK "${CMAKE_CURRENT_SOURCE_DIR}/external/moonshine-voice")
-    option(MEVR_VOICE "Build MEVR-Voice.dll and mevr-voice-bench (needs external/moonshine-voice)" ON)
+    # files (step 2 of the research's plan). MEVR-Voice itself is defined above outside MEVR_BUILD_TESTS.
     if (MEVR_VOICE AND EXISTS "${MEVR_VOICE_SDK}/lib/moonshine.lib")
-        set(MEVR_VOICE_LIBS ${MEVR_VOICE_SDK}/lib/moonshine.lib ${MEVR_VOICE_SDK}/lib/bin-tokenizer.lib ${MEVR_VOICE_SDK}/lib/moonshine-utils.lib
-            ${MEVR_VOICE_SDK}/lib/ort-utils.lib ${MEVR_VOICE_SDK}/lib/onnxruntime.lib)
-        add_library(MEVR-Voice SHARED
-            src/voice/Voice.cpp
-            src/voice/Voice.rc
-            src/voice/VoiceApi.h
-            src/core/voice/Wav.cpp
-            src/core/voice/Wav.hpp
-            src/core/vr/Voice.hpp
-        )
-        # The generated headers: Voice.rc's version and commit (the release ships the DLL: tools/package-release.ps1).
-        target_include_directories(MEVR-Voice PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${MEVR_VOICE_SDK}/include ${MEVR_GENERATED_DIR})
-        add_dependencies(MEVR-Voice mevr-build-info)
-        target_link_libraries(MEVR-Voice PRIVATE ${MEVR_VOICE_LIBS} ole32 avrt)
-        target_compile_definitions(MEVR-Voice PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-        target_compile_options(MEVR-Voice PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus /Zi)
-        target_link_options(MEVR-Voice PRIVATE /DEBUG)  # its PDB goes in the release's symbols (tools/package-release.ps1)
-        mevr_pdb_name_only(MEVR-Voice)
-        add_custom_command(TARGET MEVR-Voice POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MEVR_VOICE_SDK}/lib/onnxruntime.dll $<TARGET_FILE_DIR:MEVR-Voice>)
         add_executable(mevr-voice-bench
             tools/voice-bench/Main.cpp
             src/core/voice/Wav.cpp

@@ -120,12 +120,14 @@ constexpr int kMaxVolumes = 512;   // the volume list's walk stops here (a broke
 constexpr int kMaxGrainLogsPerWorld = 8;
 
 struct Original {
+    ue3::Kept owner;
     float nearBlur = 0, farBlur = 0, bloom = 0;
     bool filmGrain = false;
     bool hasFilmGrain = false;
 };
 
 struct GrainOriginal {
+    ue3::Kept effect;
     bool filmGrain = false;
     bool newFilmGrain = false;
 };
@@ -171,14 +173,14 @@ Want EffectiveWant(bool vrOn) {
 
 // One persistent FPostProcessSettings value (WorldInfo or PostProcessVolume): zeroed (keeping the game's original) or restored.
 // Returns true if it wrote.
-bool Apply(void* settings, Want const& want) {
+bool Apply(ue3::Object* owner, void* settings, Want const& want) {
     float* const nearBlur = gNear.In<float>(settings);
     float* const farBlur = gFar.In<float>(settings);
     float* const bloom = gBloom.In<float>(settings);
     if (nearBlur == nullptr || farBlur == nullptr || bloom == nullptr) return false;
     std::optional<bool> const fgNow = gPpFilmGrain.ReadBool(settings);
     auto [it, fresh] = gOriginals.try_emplace(settings,
-        Original{*nearBlur, *farBlur, *bloom, fgNow.value_or(false), fgNow.has_value()});
+        Original{ue3::Kept{owner}, *nearBlur, *farBlur, *bloom, fgNow.value_or(false), fgNow.has_value()});
     Original const& o = it->second;
     if (fresh && (!std::isfinite(o.nearBlur) || !std::isfinite(o.farBlur) || !std::isfinite(o.bloom))) {
         gOriginals.erase(it);
@@ -294,7 +296,7 @@ int UpdateGrainChain(ue3::Object* chain, bool filmGrainOff, std::string& firstNa
         auto it = gGrainOriginals.find(effect);
         if (filmGrainOff) {
             if (it == gGrainOriginals.end()) {
-                it = gGrainOriginals.emplace(effect, GrainOriginal{fgNow, nfgNow}).first;
+                it = gGrainOriginals.emplace(effect, GrainOriginal{ue3::Kept{effect}, fgNow, nfgNow}).first;
             }
             bool wrote = false;
             if (fgNow && gEnableFilmgrain.WriteBool(effect, false)) wrote = true;
@@ -421,7 +423,7 @@ void Run(bool vrOn) {
         return;
     }
     ue3::Object* const* const info = gWorldInfo.In<ue3::Object*>(controller);
-    char const* const missing = info == nullptr || *info == nullptr ? "the controller's WorldInfo"
+    char const* const missing = info == nullptr || *info == nullptr || !ue3::runtime::IsAlive(*info) ? "the controller's WorldInfo"
         : gDefaults.Get() == nullptr ? "WorldInfo.DefaultPostProcessSettings"
         : gNear.Get() == nullptr || gFar.Get() == nullptr || gBloom.Get() == nullptr ? "a post-process settings member"
         : nullptr;
@@ -436,7 +438,7 @@ void Run(bool vrOn) {
     gLast.why = "applied";
     if (void* const defaults = gDefaults.Address(*info)) {
         ++gLast.settings;
-        gLast.wrote += Apply(defaults, want) ? 1 : 0;
+        gLast.wrote += Apply(*info, defaults, want) ? 1 : 0;
         if (auto const it = gOriginals.find(defaults); it != gOriginals.end()) {
             gLast.near0 = it->second.nearBlur;
             gLast.far0 = it->second.farBlur;
@@ -448,7 +450,7 @@ void Run(bool vrOn) {
         if (!ue3::runtime::IsAlive(*volume)) break;
         if (void* const values = gVolumeSettings.Address(*volume)) {
             ++gLast.settings;
-            gLast.wrote += Apply(values, want) ? 1 : 0;
+            gLast.wrote += Apply(*volume, values, want) ? 1 : 0;
         }
         volume = gNext.In<ue3::Object*>(*volume);
     }
@@ -512,7 +514,26 @@ void Tick(float deltaSeconds, bool vrOn) {
     Run(vrOn);
 }
 
-void Shutdown() {
+void Shutdown(bool exiting) {
+    if (!exiting && ue3::runtime::Up() && gWorld != nullptr && engine::World() == gWorld) {
+        Want const restore{false, false, false};
+        for (auto const& [settings, orig] : gOriginals) {
+            if (ue3::Object* const owner = orig.owner.Live()) {
+                Apply(owner, settings, restore);
+            }
+        }
+        for (auto const& [addr, orig] : gGrainOriginals) {
+            (void)addr;
+            if (ue3::Object* const effect = orig.effect.Live()) {
+                if (gEnableFilmgrain.ReadBool(effect).value_or(orig.filmGrain) != orig.filmGrain) {
+                    (void)gEnableFilmgrain.WriteBool(effect, orig.filmGrain);
+                }
+                if (gEnableNewFilmGrain.ReadBool(effect).value_or(orig.newFilmGrain) != orig.newFilmGrain) {
+                    (void)gEnableNewFilmGrain.WriteBool(effect, orig.newFilmGrain);
+                }
+            }
+        }
+    }
     ResetWorldState(nullptr);
     gSincePoll = 1.0f;
     gToldFail = false;

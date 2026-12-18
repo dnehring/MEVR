@@ -21,8 +21,8 @@ void TryStartup();
 // games (ReflectCheck's CheckLensEffects). `[Display] depthOfField = 1` / `bloom = 1` / `filmGrain = 1` keep the game's. Log `lens:`.
 void Tick(float deltaSeconds, bool vrOn);
 
-// Clears cached handles and per-world state on mod unload.
-void Shutdown();
+// Restores modified post-process settings on hot-reload unload (`!exiting`) and clears cached handles/state.
+void Shutdown(bool exiting = false);
 
 // `mevr lens off|game|settings|status` (game thread): off or the game's whatever the settings say (the test loop's A/B, at
 // once), back to the settings, or what the last pass found.

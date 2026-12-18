@@ -11,6 +11,7 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/Version.hpp"
+#include "core/WriteJournal.hpp"
 #include "engine/Addresses.hpp"
 #include "engine/CodeDump.hpp"
 #include "engine/GameAdapter.hpp"
@@ -301,7 +302,9 @@ void PrepareSettingsFile() {
     // `[Debug] shared = 0` in this game's old file: this session uses that file alone, as before the shared one, and never
     // reads or writes the shared file (the run scripts' minimal files: tools/le2-halcyon-run/prep.ps1; a rollback by hand).
     std::filesystem::path const old = mevr::engine::GameSettingsFile();
-    if (GetPrivateProfileIntW(L"Debug", L"shared", 1, old.c_str()) == 0) {
+    auto const oldIni = mevr::ini::Read(old);
+    auto const sharedVal = oldIni.exists ? mevr::ini::GetNumber(oldIni.file, "Debug", "shared") : std::nullopt;
+    if (sharedVal && static_cast<int>(*sharedVal) == 0) {
         SetEnvironmentVariableW(sf::kEnvironment, old.c_str());
         gSettingsShared = false;
         mevr::log::Info("settings: [Debug] shared = 0 in {}: this session uses that file alone; the three games' settings.ini "
@@ -371,6 +374,7 @@ extern "C" __declspec(dllexport) bool SpiOnAttach(spi::Interface* InterfacePtr) 
 #endif
     // What touched the engine last, written out if the process crashes (research/36).
     mevr::host::crash::Install();
+    mevr::write_journal::Connect(&mevr::host::crash::RecordWrite);
     // Research dump of the decrypted code, before our or Halcyon's hooks patch any of it.
 #if !defined(MEVR_LE2_DIAGNOSTIC)
     mevr::engine::code_dump::SaveOnce();
@@ -481,7 +485,8 @@ extern "C" __declspec(dllexport) bool SpiOnDetach(spi::Interface* InterfacePtr) 
     // the game is torn down and the loader lock may be held, see ExitProcessHook).
     mevr::host::crash::NoteProcessExit(0);
     mevr::host::SetProcessExiting();
-    mevr::host::StopWorkersForUnload();  // the game's threads are gone by now: nothing races these joins
+    // Never join threads or FreeLibrary inside DllMain(DLL_PROCESS_DETACH): the OS loader lock may be held.
+    mevr::host::SignalStopForDetach();
 #if defined(MEVR_WITH_HALCYON)
     mevr::host::halcyon::Shutdown();
 #endif

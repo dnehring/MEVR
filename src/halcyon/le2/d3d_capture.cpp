@@ -13,6 +13,7 @@
 #include "me2_menu.h"
 #include "me2_xr.h"
 #include "core/vr/SceneCaptureScope.hpp"   // [MEVR] SceneDepthMatchesEye
+#include "halcyon/MevrD3dGuard.h"          // [MEVR] multi-device/swapchain hook guards
 
 #include <d3d11.h>
 #include <dxgi.h>
@@ -2815,6 +2816,7 @@ void InstallContextHooks(ID3D11DeviceContext* context) noexcept
 HRESULT STDMETHODCALLTYPE CreateDeferredContextHook(ID3D11Device* device, UINT flags, ID3D11DeviceContext** ppCtx) noexcept
 {
     HRESULT hr = g_originalCreateDeferredContext ? g_originalCreateDeferredContext(device, flags, ppCtx) : E_FAIL;
+    if (!MevrD3dGuard::IsGameDevice(device, g_gameDevice)) return hr;
     if (SUCCEEDED(hr) && ppCtx != nullptr && *ppCtx != nullptr && !g_deferredLogged.exchange(true))
     {
         void** vt = *reinterpret_cast<void***>(*ppCtx);
@@ -2962,6 +2964,14 @@ std::atomic<uint64_t> g_mirrorPresentEvery{kMirrorPresentEveryDefault};
 
 HRESULT STDMETHODCALLTYPE PresentHook(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags) noexcept
 {
+    if (!MevrD3dGuard::IsGameSwapChain(swapChain, g_gameSwapChain))
+    {
+#if defined(MEVR_ASI)
+        ::ME2VR::MevrBridge::OnSwapChainPresent(swapChain, g_gameSwapChain);  // [MEVR] log foreign swap chain once
+#endif
+        PresentFn original = g_originalPresent;
+        return original != nullptr ? original(swapChain, syncInterval, flags) : E_FAIL;
+    }
     if (g_gameContext == nullptr && g_gameDevice != nullptr) g_gameDevice->GetImmediateContext(&g_gameContext);
 #if defined(MEVR_ASI)
     const ::MevrSeams::PerfPresentScope mevrPerfPresent(g_gameContext);   // [MEVR] frame-breakdown probe: this Present, start to end

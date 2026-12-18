@@ -498,11 +498,7 @@ DashFrame MakeDashFrame(XrVector3f a, XrVector3f b) {
 }
 
 void Evaluate(Input const& in, Settings const& s, Frame& out) {
-    out.sprites.clear();
-    out.trails.clear();
-    out.shell = {};
-    out.lightCount = 0;
-    out.waveCount = 0;
+    out.Reset();
     float const r = ResonanceTime(in.gameSeconds, in.timing);
     out.resonanceT = r;
     out.done = r > EndTime(in.timing);

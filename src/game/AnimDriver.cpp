@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "game/AnimDriver.hpp"
 
+#include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/Json.hpp"
 #include "core/WriteJournal.hpp"
@@ -456,14 +457,14 @@ std::shared_ptr<ik::clip::Clip const> LoadClip(std::string const& name, std::str
 std::shared_ptr<ik::clip::Clip const> ReadClip(std::filesystem::path const& file, std::string* error) {
     std::ifstream in(file, std::ios::binary);
     if (!in) {
-        *error = "cannot open animation clip " + file.filename().generic_string();
+        *error = "cannot open animation clip " + ini::Utf8(file.filename());
         return nullptr;
     }
     std::string const text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     std::optional<json::Value> const parsed = json::Parse(text, error);
     std::optional<ik::clip::Clip> loaded = parsed ? ik::clip::Load(*parsed, error) : std::nullopt;
     if (!loaded) {
-        *error = file.filename().generic_string() + ": " + *error;
+        *error = ini::Utf8(file.filename()) + ": " + *error;
         return nullptr;
     }
     return std::make_shared<ik::clip::Clip const>(std::move(*loaded));
@@ -541,7 +542,7 @@ std::string PlayClip(std::istringstream& words) {
     gDriven = d;
     gWorld = world;
     log::Info("anim driver: {} plays the clip {} ({} frames, loop {}..{}, {:.2f} m/s in the clip), rate {:.2f}, walk {:.2f} m/s",
-        PathOf(actor), file.string(), clip->frames, clip->loopStart, clip->loopEnd, pace, rate, d.walkMS);
+        PathOf(actor), ini::Utf8(file), clip->frames, clip->loopStart, clip->loopEnd, pace, rate, d.walkMS);
     double const turnDegPerS = d.yawPerUnit * d.walkMS * engine::kUnitsPerMeter * 180.0 / kPi;
     std::string const how = d.walkMS <= 0.0 ? std::string()
         : d.yawPerUnit != 0.0 ? std::format(", running {:.2f} m/s round a {:.1f} m arc to her {} ({:.0f} deg/s)", d.walkMS,

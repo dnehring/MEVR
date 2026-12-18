@@ -15,6 +15,7 @@ namespace mevr::host::voice_model {
 
 void Init();      // after voice::Init, at attach: loads on a worker
 void Shutdown();  // joins the worker
+void SignalStop(); // non-blocking stop signal safe under DllMain loader lock
 
 // HostServices v31.
 std::uint32_t Ask(char const* prefix, char const* rest, char const* gbnf);  // the request's id, 0 when the model is off

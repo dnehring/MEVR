@@ -10,6 +10,8 @@ namespace mevr::json {
 namespace {
 
 std::string const kEmptyString;
+std::vector<Value> const kEmptyArray;
+std::map<std::string, Value> const kEmptyObject;
 Value const kNull;
 
 class Parser {
@@ -160,7 +162,7 @@ private:
         if (!digits) {
             return Fail("bad number");
         }
-        std::string const number(text_.substr(start, pos_ - start));
+        std::string_view const number = text_.substr(start, pos_ - start);
         if (options_.integerNumbersOnly) {
             std::string_view token(number);
             if (token.starts_with('-')) token.remove_prefix(1);
@@ -320,13 +322,24 @@ void WriteValue(std::string& out, Value const& v, int indent, int depth) {
     case Value::Kind::Bool: out += v.AsBool() ? "true" : "false"; break;
     case Value::Kind::Number: {
         double const n = v.AsNumber();
+        if (!std::isfinite(n)) {
+            out += "null";
+            break;
+        }
         char buffer[40];
         if (std::fabs(n) < 9.0e15 && n == std::floor(n)) {
-            std::snprintf(buffer, sizeof buffer, "%lld", static_cast<long long>(n));
-        } else {
-            std::snprintf(buffer, sizeof buffer, "%.17g", n);
+            auto const [end, ec] = std::to_chars(buffer, buffer + sizeof buffer, static_cast<long long>(n));
+            if (ec == std::errc()) {
+                out.append(buffer, static_cast<std::size_t>(end - buffer));
+                break;
+            }
         }
-        out += buffer;
+        auto const [end, ec] = std::to_chars(buffer, buffer + sizeof buffer, n, std::chars_format::general, 17);
+        if (ec == std::errc()) {
+            out.append(buffer, static_cast<std::size_t>(end - buffer));
+        } else {
+            out += "0";
+        }
         break;
     }
     case Value::Kind::String: WriteString(out, v.AsString()); break;
@@ -376,33 +389,58 @@ void WriteValue(std::string& out, Value const& v, int indent, int depth) {
 } // namespace
 
 std::string const& Value::AsString() const {
-    return kind_ == Kind::String ? string_ : kEmptyString;
+    auto const* s = std::get_if<std::string>(&data_);
+    return s != nullptr ? *s : kEmptyString;
+}
+
+std::vector<Value> const& Value::Items() const {
+    auto const* a = std::get_if<ArrayType>(&data_);
+    return a != nullptr ? *a : kEmptyArray;
+}
+
+std::vector<Value>* Value::MutableItems() {
+    return std::get_if<ArrayType>(&data_);
 }
 
 void Value::Push(Value v) {
-    if (kind_ == Kind::Null) {
-        kind_ = Kind::Array;
+    if (std::holds_alternative<std::monostate>(data_)) {
+        data_.emplace<ArrayType>();
     }
-    array_.push_back(std::move(v));
+    if (auto* a = std::get_if<ArrayType>(&data_)) {
+        a->push_back(std::move(v));
+    }
 }
 
 Value const& Value::Get(std::string const& key) const {
-    if (kind_ != Kind::Object) {
+    auto const* obj = std::get_if<ObjectType>(&data_);
+    if (obj == nullptr) {
         return kNull;
     }
-    auto const it = object_.find(key);
-    return it != object_.end() ? it->second : kNull;
+    auto const it = obj->find(key);
+    return it != obj->end() ? it->second : kNull;
 }
 
 bool Value::Has(std::string const& key) const {
-    return kind_ == Kind::Object && object_.contains(key);
+    auto const* obj = std::get_if<ObjectType>(&data_);
+    return obj != nullptr && obj->contains(key);
 }
 
 Value& Value::operator[](std::string const& key) {
-    if (kind_ == Kind::Null) {
-        kind_ = Kind::Object;
+    if (!std::holds_alternative<ObjectType>(data_)) {
+        data_.emplace<ObjectType>();
     }
-    return object_[key];
+    return std::get<ObjectType>(data_)[key];
+}
+
+std::map<std::string, Value> const& Value::Members() const {
+    auto const* obj = std::get_if<ObjectType>(&data_);
+    return obj != nullptr ? *obj : kEmptyObject;
+}
+
+void Value::Erase(std::string const& key) {
+    if (auto* obj = std::get_if<ObjectType>(&data_)) {
+        obj->erase(key);
+    }
 }
 
 std::string Value::String(std::string const& key, std::string const& fallback) const {

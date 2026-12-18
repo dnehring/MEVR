@@ -2732,10 +2732,19 @@ void PostProcessPerspectiveFsv(void* fsv, bool aerPrimaryView = false, bool reco
             v.mode = s_pass1Pending.mode;
             v.p0 = s_pass1Pending.p0; v.p5 = s_pass1Pending.p5; v.p8 = s_pass1Pending.p8; v.p9 = s_pass1Pending.p9;
             if (v.mode == 2 && g_metricLatched.passes[0].temporalGuide) {
-                std::memcpy(v.firstTVP, reinterpret_cast<BYTE const*>(fsv) + kFsvTranslatedViewProjMatrix, sizeof(v.firstTVP));
-                v.jitterNdc[0] = g_metricLatched.passes[0].jitterNdc[0];
-                v.jitterNdc[1] = g_metricLatched.passes[0].jitterNdc[1];
-                v.hasRasterKey = true;
+                auto readTvp = [](void const* viewPtr, float dst[16]) noexcept -> bool {
+                    __try {
+                        std::memcpy(dst, reinterpret_cast<BYTE const*>(viewPtr) + kFsvTranslatedViewProjMatrix, 16 * sizeof(float));
+                        return true;
+                    } __except (EXCEPTION_EXECUTE_HANDLER) {
+                        return false;
+                    }
+                };
+                if (readTvp(fsv, v.firstTVP)) {
+                    v.jitterNdc[0] = g_metricLatched.passes[0].jitterNdc[0];
+                    v.jitterNdc[1] = g_metricLatched.passes[0].jitterNdc[1];
+                    v.hasRasterKey = true;
+                }
             }
             MELEVR::MevrBridge::RecordPass1View(v);
             static std::atomic<int> s_logs{0};

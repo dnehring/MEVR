@@ -132,6 +132,9 @@ std::wstring Widen(std::string_view utf8) {
             }
         }
         i += n;
+        if (c > 0x10FFFF || (c >= 0xD800 && c < 0xE000)) {
+            c = 0xFFFD;
+        }
         if (c >= 0x10000) {
             c -= 0x10000;
             out += static_cast<wchar_t>(0xD800 + (c >> 10));
@@ -146,10 +149,13 @@ std::wstring Widen(std::string_view utf8) {
 std::string Narrow(FString const& string) {
     std::string out;
     wchar_t const* const chars = string.Chars();
-    for (std::size_t i = 0; chars[i] != L'\0' && (string.count <= 0 || i < static_cast<std::size_t>(string.count)); ++i) {
+    bool const bounded = string.count > 0;
+    std::size_t const limit = bounded ? static_cast<std::size_t>(string.count) : 0;
+    for (std::size_t i = 0; (!bounded || i < limit) && chars[i] != L'\0'; ++i) {
         std::uint32_t c = static_cast<std::uint16_t>(chars[i]);
         if (c >= 0xD800 && c < 0xDC00) {
-            std::uint32_t const low = static_cast<std::uint16_t>(chars[i + 1]);
+            bool const haveNext = (!bounded || i + 1 < limit) && chars[i + 1] != L'\0';
+            std::uint32_t const low = haveNext ? static_cast<std::uint16_t>(chars[i + 1]) : 0u;
             if (low >= 0xDC00 && low < 0xE000) {
                 c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
                 ++i;

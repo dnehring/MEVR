@@ -776,6 +776,10 @@ bool Draw(Seat const& seat, ID3D11DeviceContext* context, int eye, ID3D11Texture
     context->PSSetSamplers(0, 1, gpu.sampler.GetAddressOf());
     // The final two quads are the procedural fallback. Never draw them over the game's emitter.
     context->Draw(model.header.vertices - (gCinematicMenu.load(std::memory_order_relaxed) ? 12u : 0u), 0);
+    ID3D11RenderTargetView* nullRtv = nullptr;
+    ID3D11ShaderResourceView* nullSrvs[2] = {};
+    context->OMSetRenderTargets(1, &nullRtv, nullptr);
+    context->PSSetShaderResources(0, 2, nullSrvs);
     context1->SwapDeviceContextState(previous.Get(), nullptr);
     return true;
 }

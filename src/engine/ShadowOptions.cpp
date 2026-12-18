@@ -42,11 +42,12 @@ bool IsFunctionStart(void* address) {
 
 // The copy is read the same way the original options would be; the player's own stay as they are. The copy needs no
 // write journal entry: it is our stack, not engine memory.
-void Prepare(void const* options, unsigned char (&copy)[kOptionsBytes]) {
+bool Prepare(void const* options, unsigned char (&copy)[kOptionsBytes]) {
     __try {
         std::memcpy(copy, options, kOptionsBytes);
+        return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        std::memset(copy, 0, kOptionsBytes);  // unreadable: the caller falls back to the original
+        return false;
     }
 }
 
@@ -58,14 +59,11 @@ void ApplyHook(void* profile, void* options) {
             gOrig(profile, options);
         } else {
             unsigned char copy[kOptionsBytes];
-            Prepare(options, copy);
-            std::uint32_t flags = 0;
-            std::memcpy(&flags, copy + kFlagsOffset, sizeof flags);
-            std::uint32_t original = 0;
-            std::memcpy(&original, static_cast<unsigned char const*>(options) + kFlagsOffset, sizeof original);
-            if (flags != original) {
-                gOrig(profile, options);  // the copy failed: the game's own as it was
+            if (!Prepare(options, copy)) {
+                gOrig(profile, options);  // unreadable: fall back to original without touching it outside SEH
             } else {
+                std::uint32_t flags = 0;
+                std::memcpy(&flags, copy + kFlagsOffset, sizeof flags);
                 if ((flags & kShadowBit) != 0) gCleared.fetch_add(1, std::memory_order_relaxed);
                 flags &= ~kShadowBit;
                 std::memcpy(copy + kFlagsOffset, &flags, sizeof flags);

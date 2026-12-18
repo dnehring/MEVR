@@ -234,6 +234,23 @@ bool BssKeySeenBefore(void* declaration, void* vs, void* ps) {
     return false;
 }
 
+bool AddRefBoundShaderStateSEH(std::uint8_t* exe, void* made, std::uintptr_t* addRefRva, int* before, int* after) noexcept {
+    __try {
+        void* const dynamicRhi = *reinterpret_cast<void**>(exe + kDynamicRhiRva);
+        if (dynamicRhi == nullptr) return false;
+        auto* const addRef = reinterpret_cast<void (*)(void*, void*)>(
+            (*reinterpret_cast<void***>(dynamicRhi))[kRhiAddRefBoundShaderStateSlot / sizeof(void*)]);
+        auto* const object = static_cast<std::uint8_t*>(made);
+        *before = *reinterpret_cast<int*>(object + 8);
+        addRef(dynamicRhi, object + kBoundShaderStateHandle);
+        *after = *reinterpret_cast<int*>(object + 8);
+        *addRefRva = reinterpret_cast<std::uintptr_t>(addRef) - reinterpret_cast<std::uintptr_t>(exe);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 void* BoundShaderStateCtorHook(void* self, void* declaration, void* strides, void* vs, void* ps, void* a6, void* a7, void* a8,
                                void* rhi) {
     void* const made = gBoundShaderStateCtorOrig(self, declaration, strides, vs, ps, a6, a7, a8, rhi);
@@ -246,20 +263,14 @@ void* BoundShaderStateCtorHook(void* self, void* declaration, void* strides, voi
     if (gBssKeptTotal.load(std::memory_order_relaxed) >= kKeepBoundShaderStatesCap) {
         return made;
     }
-    void* const dynamicRhi = *reinterpret_cast<void**>(gBssExe + kDynamicRhiRva);
-    if (dynamicRhi == nullptr) {
+    std::uintptr_t addRefRva = 0;
+    int refsBefore = 0, refsAfter = 0;
+    if (!AddRefBoundShaderStateSEH(gBssExe, made, &addRefRva, &refsBefore, &refsAfter)) {
         return made;
     }
-    auto* const addRef = reinterpret_cast<void (*)(void*, void*)>(
-        (*reinterpret_cast<void***>(dynamicRhi))[kRhiAddRefBoundShaderStateSlot / sizeof(void*)]);
-    auto* const object = static_cast<std::uint8_t*>(made);
-    int const refsBefore = *reinterpret_cast<int*>(object + 8);
-    addRef(dynamicRhi, object + kBoundShaderStateHandle);
-    int const refsAfter = *reinterpret_cast<int*>(object + 8);
     if (gBssKeptTotal.fetch_add(1, std::memory_order_relaxed) == 0) {
         log::Info("render levers: bound shader states kept: the RHI's AddRef is at RVA 0x{:X}; the int at +8 went {} -> {} "
-                  "on the first kept object",
-            reinterpret_cast<std::uintptr_t>(addRef) - reinterpret_cast<std::uintptr_t>(gBssExe), refsBefore, refsAfter);
+                  "on the first kept object", addRefRva, refsBefore, refsAfter);
     }
     gBssKept.fetch_add(1, std::memory_order_relaxed);
     return made;
@@ -332,20 +343,25 @@ bool VisibleSetHas(void* key) {
 }
 
 // The Umbra camera's parameter word of the renderer's first view, or nullptr.
-std::uint32_t* UmbraCameraParams(std::uint8_t* renderer) {
-    auto* const views = Field<std::uint8_t*>(renderer, 0x60);
-    if (views == nullptr || Field<int>(renderer, 0x68) <= 0) {
+std::uint32_t* UmbraCameraParams(std::uint8_t* renderer) noexcept {
+    if (renderer == nullptr) return nullptr;
+    __try {
+        auto* const views = Field<std::uint8_t*>(renderer, 0x60);
+        if (views == nullptr || Field<int>(renderer, 0x68) <= 0) {
+            return nullptr;
+        }
+        auto* const camera = Field<std::uint8_t*>(views, kViewUmbraCamera);
+        if (camera == nullptr) {
+            return nullptr;
+        }
+        auto* const impl = Field<std::uint8_t*>(camera, kUmbraCameraImpl);
+        if (impl == nullptr) {
+            return nullptr;
+        }
+        return Field<std::uint32_t*>(impl, kUmbraCameraImplParams);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
         return nullptr;
     }
-    auto* const camera = Field<std::uint8_t*>(views, kViewUmbraCamera);
-    if (camera == nullptr) {
-        return nullptr;
-    }
-    auto* const impl = Field<std::uint8_t*>(camera, kUmbraCameraImpl);
-    if (impl == nullptr) {
-        return nullptr;
-    }
-    return Field<std::uint32_t*>(impl, kUmbraCameraImplParams);
 }
 
 // ---- Screen-size cull of Umbra's visible instances (research/35, attempt 45) ------------------------------------
@@ -487,14 +503,51 @@ std::atomic<std::uint64_t> gHeldRenders{0}, gHeldCompared{0}, gHeldHolding{0}, g
 constexpr int kHeldFreshBins = 5;   // new instances an eye render reported: < 100, < 300, < 1000, < 3000, more
 std::atomic<std::uint64_t> gHeldFreshBins[kHeldFreshBins];
 
+bool ReadCommanderViewAndPrimSEH(void* commander, void* record, std::uint8_t** viewOut, void** primOut) noexcept {
+    if (commander == nullptr || record == nullptr) return false;
+    __try {
+        *viewOut = *reinterpret_cast<std::uint8_t**>(static_cast<std::uint8_t*>(commander) + kCommanderViewField);
+        *primOut = *static_cast<void**>(record);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool ReadPrimSEH(void* record, void** primOut) noexcept {
+    if (record == nullptr) return false;
+    __try {
+        *primOut = *static_cast<void**>(record);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool ReadInstanceSizeSEH(void* commander, void* record, std::uint8_t** viewOut, float* radiusOut, float* proj11Out) noexcept {
+    if (commander == nullptr || record == nullptr) return false;
+    __try {
+        auto* const view = Field<std::uint8_t*>(static_cast<std::uint8_t*>(commander), kCommanderViewField);
+        if (view == nullptr) return false;
+        *viewOut = view;
+        *radiusOut = Field<float>(static_cast<std::uint8_t*>(record), kInstanceRecordRadius);
+        *proj11Out = Field<float>(view, kViewProjectionMatrix + 0x14);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 // The original call, through the eye's held set: a marking call for an instance new to the eye past its budget is refused.
 int InstanceVisibleHeld(bool marks, void* commander, void* record, float distanceSq, std::uint32_t a4, std::uint32_t a5,
                         std::uint32_t a6, int a7) {
     if (marks && t_heldEye != nullptr && record != nullptr && t_captureDepth == 0) {
-        if (*reinterpret_cast<std::uint8_t**>(static_cast<std::uint8_t*>(commander) + kCommanderViewField) != t_heldView) {
-            gHeldOtherView.fetch_add(1, std::memory_order_relaxed);   // another view's resolve inside the eye's render
-        } else if (!t_heldEye->Admit(*static_cast<void**>(record))) {
-            return 0;
+        std::uint8_t* cmdView = nullptr;
+        void* prim = nullptr;
+        if (ReadCommanderViewAndPrimSEH(commander, record, &cmdView, &prim)) {
+            if (cmdView != t_heldView) {
+                gHeldOtherView.fetch_add(1, std::memory_order_relaxed);   // another view's resolve inside the eye's render
+            } else if (!t_heldEye->Admit(prim)) {
+                return 0;
+            }
         }
     }
     return gUmbraInstanceVisibleOrig(commander, record, distanceSq, a4, a5, a6, a7);
@@ -514,22 +567,22 @@ int UmbraInstanceVisibleHook(void* commander, void* record, float distanceSq, st
 #endif
     gInstancesSeen.fetch_add(1, std::memory_order_relaxed);
     if (marks && record != nullptr && !gAfwInstanceHookOnly && gUmbraSharedVisibility.load(std::memory_order_relaxed) != 0) {
-        void* const primitive = *static_cast<void**>(record);   // the FPrimitiveSceneInfo the record was built from
-        if (t_renderIndex == 0) {
-            VisibleSetAdd(primitive);
-        } else if (t_renderIndex == 1) {
-            gSecondEyeReported.fetch_add(1, std::memory_order_relaxed);
-            if (!VisibleSetHas(primitive)) {
-                gSecondEyeFiltered.fetch_add(1, std::memory_order_relaxed);
-                return 0;
+        void* primitive = nullptr;
+        if (ReadPrimSEH(record, &primitive)) {   // the FPrimitiveSceneInfo the record was built from
+            if (t_renderIndex == 0) {
+                VisibleSetAdd(primitive);
+            } else if (t_renderIndex == 1) {
+                gSecondEyeReported.fetch_add(1, std::memory_order_relaxed);
+                if (!VisibleSetHas(primitive)) {
+                    gSecondEyeFiltered.fetch_add(1, std::memory_order_relaxed);
+                    return 0;
+                }
             }
         }
     }
-    auto* const c = static_cast<std::uint8_t*>(commander);
-    auto* const view = Field<std::uint8_t*>(c, kCommanderViewField);
-    if (view != nullptr && record != nullptr && distanceSq > 1.0f) {
-        float const radius = Field<float>(static_cast<std::uint8_t*>(record), kInstanceRecordRadius);
-        float const proj11 = Field<float>(view, kViewProjectionMatrix + 0x14);
+    std::uint8_t* view = nullptr;
+    float radius = 0.0f, proj11 = 0.0f;
+    if (distanceSq > 1.0f && ReadInstanceSizeSEH(commander, record, &view, &radius, &proj11)) {
         if (radius > 0.0f && proj11 > 0.0f && proj11 < 10.0f) {
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
             // the hybrid's near render (research/78): only the marking call (ME3's book-keeping calls pass through above)
@@ -1115,15 +1168,19 @@ T& Field(std::uint8_t* object, std::size_t offset) {
     return *reinterpret_cast<T*>(object + offset);
 }
 
-bool ShowFlag(std::uint8_t* renderer, unsigned bit) {
-    if (!Verified(kShowFlagBitsPerWord != 0)) {
+bool ShowFlag(std::uint8_t* renderer, unsigned bit) noexcept {
+    if (!Verified(kShowFlagBitsPerWord != 0) || renderer == nullptr) {
         return true;  // unknown on this game: reads as set, so no renderer is eligible for the kept-renderer paths
     }
-    unsigned const perWord = *At<std::uint32_t*>(kShowFlagBitsPerWord);  // the show flags' bits per word (32)
-    if (perWord == 0) {
+    __try {
+        unsigned const perWord = *At<std::uint32_t*>(kShowFlagBitsPerWord);  // the show flags' bits per word (32)
+        if (perWord == 0) {
+            return true;
+        }
+        return (Field<std::uint32_t>(renderer, 0x28 + (bit / perWord) * 4) & (1u << (bit % perWord))) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
         return true;
     }
-    return (Field<std::uint32_t>(renderer, 0x28 + (bit / perWord) * 4) & (1u << (bit % perWord))) != 0;
 }
 
 std::uint8_t* View(std::uint8_t* renderer, int index) {
@@ -1133,17 +1190,22 @@ std::uint8_t* View(std::uint8_t* renderer, int index) {
 // A renderer SceneRenderB takes down the Umbra branch on (no hit proxies), with views. Show flag 8 was excluded
 // as "wireframe" until the first VR run (2026-10-23) showed it set on every gameplay render: not that bit. A
 // wireframe render can't pair anyway (Compatible wants the same show flags).
-bool Eligible(std::uint8_t* renderer) {
-    int const views = Field<int>(renderer, 0x68);
-    if (Field<int>(renderer, 0x5C) == 0 || views <= 0 || views > 4) {
-        return false;
-    }
-    for (std::size_t i = 0; i < kLayout.ineligibleShowFlagCount; ++i) {   // LE1: 0x33 alone
-        if (ShowFlag(renderer, kLayout.ineligibleShowFlags[i])) {
+bool Eligible(std::uint8_t* renderer) noexcept {
+    if (renderer == nullptr) return false;
+    __try {
+        int const views = Field<int>(renderer, 0x68);
+        if (Field<int>(renderer, 0x5C) == 0 || views <= 0 || views > 4) {
             return false;
         }
+        for (std::size_t i = 0; i < kLayout.ineligibleShowFlagCount; ++i) {   // LE1: 0x33 alone
+            if (ShowFlag(renderer, kLayout.ineligibleShowFlags[i])) {
+                return false;
+            }
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
-    return true;
 }
 
 // Why the last pairing was refused (diagnostics, 2026-10-23: the first VR run refused every pair): a bit per test,
@@ -1151,43 +1213,54 @@ bool Eligible(std::uint8_t* renderer) {
 std::atomic<unsigned> gLastMismatch{0}, gLastMismatchWords{0};
 
 // The same scene, target, flags and views (count, view state, rectangles): only the matrices differ.
-bool Compatible(std::uint8_t* first, std::uint8_t* second) {
-    unsigned why = 0;
-    if (first == second) why |= 1;
-    if (!Eligible(second)) why |= 2;
-    if (Field<void*>(first, 0x00) != Field<void*>(second, 0x00)) why |= 4;
-    if (Field<void*>(first, 0x18) != Field<void*>(second, 0x18)) why |= 8;
-    if (std::memcmp(first + 0x28, second + 0x28, 12) != 0) why |= 16;
-    if (Field<int>(first, 0x68) != Field<int>(second, 0x68)) why |= 32;
-    if (why == 0) {
-        for (int i = 0; i < Field<int>(first, 0x68); ++i) {
-            std::uint8_t* const a = View(first, i);
-            std::uint8_t* const b = View(second, i);
-            if (Field<void*>(a, 0x08) != Field<void*>(b, 0x08)) why |= 64;
-            unsigned words = 0;
-            for (unsigned w = 0; w < (kViewCompareEnd - 0x60) / 4; ++w) {
-                if (std::memcmp(a + 0x60 + w * 4, b + 0x60 + w * 4, 4) != 0) words |= 1u << w;
-            }
-            if (words != 0) {
-                why |= 128;
-                gLastMismatchWords.store(words, std::memory_order_relaxed);
+bool Compatible(std::uint8_t* first, std::uint8_t* second) noexcept {
+    if (first == nullptr || second == nullptr) return false;
+    __try {
+        unsigned why = 0;
+        if (first == second) why |= 1;
+        if (!Eligible(second)) why |= 2;
+        if (Field<void*>(first, 0x00) != Field<void*>(second, 0x00)) why |= 4;
+        if (Field<void*>(first, 0x18) != Field<void*>(second, 0x18)) why |= 8;
+        if (std::memcmp(first + 0x28, second + 0x28, 12) != 0) why |= 16;
+        if (Field<int>(first, 0x68) != Field<int>(second, 0x68)) why |= 32;
+        if (why == 0) {
+            int const count = Field<int>(first, 0x68);
+            for (int i = 0; i < count; ++i) {
+                std::uint8_t* const a = View(first, i);
+                std::uint8_t* const b = View(second, i);
+                if (Field<void*>(a, 0x08) != Field<void*>(b, 0x08)) why |= 64;
+                unsigned words = 0;
+                for (unsigned w = 0; w < (kViewCompareEnd - 0x60) / 4; ++w) {
+                    if (std::memcmp(a + 0x60 + w * 4, b + 0x60 + w * 4, 4) != 0) words |= 1u << w;
+                }
+                if (words != 0) {
+                    why |= 128;
+                    gLastMismatchWords.store(words, std::memory_order_relaxed);
+                }
             }
         }
-    }
-    if (why != 0) {
-        gLastMismatch.store(why, std::memory_order_relaxed);
+        if (why != 0) {
+            gLastMismatch.store(why, std::memory_order_relaxed);
+            return false;
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
-    return true;
 }
 
-void CopyViewMatrices(std::uint8_t* to, std::uint8_t* from) {
-    for (int i = 0; i < Field<int>(to, 0x68); ++i) {
-        std::uint8_t* const a = View(to, i);
-        std::uint8_t* const b = View(from, i);
-        for (ByteRange const& r : kViewPlainRanges) {
-            std::memcpy(a + r.begin, b + r.begin, r.end - r.begin);
+void CopyViewMatrices(std::uint8_t* to, std::uint8_t* from) noexcept {
+    if (to == nullptr || from == nullptr) return;
+    __try {
+        int const count = Field<int>(to, 0x68);
+        for (int i = 0; i < count; ++i) {
+            std::uint8_t* const a = View(to, i);
+            std::uint8_t* const b = View(from, i);
+            for (ByteRange const& r : kViewPlainRanges) {
+                std::memcpy(a + r.begin, b + r.begin, r.end - r.begin);
+            }
         }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
 
@@ -1240,19 +1313,66 @@ int ReplaySEH(std::uint8_t* renderer) noexcept {
     }
 }
 
+// POD SEH helper for CaptureViews: validates view count and copies plain view fields into caller-allocated storage.
+bool CaptureViewsSEH(std::uint8_t* renderer, std::size_t perView, int maxViews, std::uint8_t* dst, int& outViews) noexcept {
+    __try {
+        int const views = Field<int>(renderer, 0x68);
+        if (views <= 0 || views > maxViews) {
+            return false;
+        }
+        std::size_t offset = 0;
+        for (int i = 0; i < views; ++i) {
+            std::uint8_t const* const v = View(renderer, i);
+            if (v == nullptr) {
+                return false;
+            }
+            for (ByteRange const& r : kViewCaptureRanges) {
+                std::size_t const len = r.end - r.begin;
+                std::memcpy(dst + offset, v + r.begin, len);
+                offset += len;
+            }
+        }
+        if (offset != perView * static_cast<std::size_t>(views)) {
+            return false;
+        }
+        outViews = views;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool MaskUmbraParamsSEH(std::uint32_t* params, std::uint32_t clearBits, std::uint32_t& outBefore) noexcept {
+    __try {
+        std::uint32_t const before = *params;
+        outBefore = before;
+        *params = before & ~clearBits;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void RestoreUmbraParamsSEH(std::uint32_t* params, std::uint32_t value) noexcept {
+    __try {
+        *params = value;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
 // The view fields that may differ between the eyes (the plain ranges), for the draw replay's substitution.
 draw_replay::ViewFields CaptureViews(std::uint8_t* renderer) {
     draw_replay::ViewFields f;
     for (ByteRange const& r : kViewCaptureRanges) {
         f.perView += r.end - r.begin;
     }
-    f.views = Field<int>(renderer, 0x68);
-    f.bytes.reserve(f.perView * static_cast<std::size_t>(f.views));
-    for (int i = 0; i < f.views; ++i) {
-        std::uint8_t const* const v = View(renderer, i);
-        for (ByteRange const& r : kViewCaptureRanges) {
-            f.bytes.insert(f.bytes.end(), v + r.begin, v + r.end);
-        }
+    constexpr int kMaxViews = 4;
+    std::vector<std::uint8_t> scratch(f.perView * static_cast<std::size_t>(kMaxViews));
+    int views = 0;
+    if (renderer != nullptr && CaptureViewsSEH(renderer, f.perView, kMaxViews, scratch.data(), views)) {
+        f.views = views;
+        scratch.resize(f.perView * static_cast<std::size_t>(views));
+        f.bytes = std::move(scratch);
     }
     return f;
 }
@@ -1435,25 +1555,53 @@ void* DeleteRendererHook(void* renderer, std::uint64_t flags) {
 }
 
 // The scene view state the renderer's first view renders through (gameplay: the one state both eyes share).
-void* ViewStateOf(void* renderer) {
-    auto* const r = static_cast<std::uint8_t*>(renderer);
-    auto* const views = Field<std::uint8_t*>(r, kRendererViews);
-    if (views == nullptr || Field<int>(r, kRendererViews + 8) <= 0) {
+void* ViewStateOf(void* renderer) noexcept {
+    if (renderer == nullptr) return nullptr;
+    __try {
+        auto* const r = static_cast<std::uint8_t*>(renderer);
+        auto* const views = Field<std::uint8_t*>(r, kRendererViews);
+        if (views == nullptr || Field<int>(r, kRendererViews + 8) <= 0) {
+            return nullptr;
+        }
+        return Field<void*>(views, kViewState);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
         return nullptr;
     }
-    return Field<void*>(views, kViewState);
+}
+
+bool SwapHistoryBytesSEH(void* state, std::uint8_t* saved) noexcept {
+    if (state == nullptr) return false;
+    __try {
+        auto* const inState = static_cast<std::uint8_t*>(state) + kStateOcclusionHistory;
+        std::uint8_t tmp[kOcclusionHistoryBytes];
+        std::memcpy(tmp, inState, kOcclusionHistoryBytes);
+        std::memcpy(inState, saved, kOcclusionHistoryBytes);
+        std::memcpy(saved, tmp, kOcclusionHistoryBytes);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool ReadStateHistoryEmptySEH(void* state) noexcept {
+    if (state == nullptr) return false;
+    __try {
+        return Field<int>(static_cast<std::uint8_t*>(state), kStateOcclusionHistory + 8) == 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 
 // Before a frame's scene render `index`: true when the second eye's own occlusion history was swapped into the state
 // (EndEyeHistory swaps it back out).
-bool BeginEyeHistory(void* renderer, int index) {
+bool BeginEyeHistory(void* renderer, int index) noexcept {
     if (!Verified(kLayout.occlusionHistoryVerified)) {
         return false;  // the view state's layout isn't read on this game: nothing of it is touched
     }
     void* const state = ViewStateOf(renderer);
     if (index == 0) {
         gFrameFirstState = state;
-        gFrameFirstStateFresh = state != nullptr && Field<int>(static_cast<std::uint8_t*>(state), kStateOcclusionHistory + 8) == 0;
+        gFrameFirstStateFresh = ReadStateHistoryEmptySEH(state);
         return false;
     }
     if (index != 1 || gPerEyeOcclusion.load(std::memory_order_relaxed) == 0 || state == nullptr) {
@@ -1468,24 +1616,18 @@ bool BeginEyeHistory(void* renderer, int index) {
         gEyeOneHistoryState = state;
         gHistoryResets.fetch_add(1, std::memory_order_relaxed);
     }
-    auto* const inState = static_cast<std::uint8_t*>(state) + kStateOcclusionHistory;
-    std::uint8_t firstEye[kOcclusionHistoryBytes];
-    std::memcpy(firstEye, inState, kOcclusionHistoryBytes);
-    std::memcpy(inState, gEyeOneHistory, kOcclusionHistoryBytes);
-    std::memcpy(gEyeOneHistory, firstEye, kOcclusionHistoryBytes);  // holds the first eye's set until the render ends
+    if (!SwapHistoryBytesSEH(state, gEyeOneHistory)) {
+        return false;
+    }
     gHistorySwaps.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
 
-void EndEyeHistory(bool swapped) {
+void EndEyeHistory(bool swapped) noexcept {
     if (!swapped) {
         return;
     }
-    auto* const inState = static_cast<std::uint8_t*>(gEyeOneHistoryState) + kStateOcclusionHistory;
-    std::uint8_t secondEye[kOcclusionHistoryBytes];
-    std::memcpy(secondEye, inState, kOcclusionHistoryBytes);
-    std::memcpy(inState, gEyeOneHistory, kOcclusionHistoryBytes);
-    std::memcpy(gEyeOneHistory, secondEye, kOcclusionHistoryBytes);
+    (void)SwapHistoryBytesSEH(gEyeOneHistoryState, gEyeOneHistory);
 }
 
 // ---- sharePass = 3: the second render keeps its resolve, the replay takes its passes (research/37) ---------------
@@ -1498,7 +1640,16 @@ std::atomic<std::uint64_t> gMode3Replays{0};
 std::atomic<std::uint64_t> gFirstDrawsIssued{0}, gFirstDrawsRecorded{0}, gFirstRendersShort{0};
 std::atomic<std::uint64_t> gMode3NotReplayable{0};
 std::atomic<std::uint64_t> gMode3PassesSkipped{0};
+std::mutex gBlockerMutex;
 std::string gMode3LastBlocker;
+void SetMode3Blocker(std::string why) {
+    std::lock_guard lock(gBlockerMutex);
+    gMode3LastBlocker = std::move(why);
+}
+std::string GetMode3Blocker() {
+    std::lock_guard lock(gBlockerMutex);
+    return gMode3LastBlocker;
+}
 bool gPassHooksInstalled = false;
 
 using tPassVoid = void(void* renderer);
@@ -1793,7 +1944,7 @@ void AfwPreTranslucencyBoundary(void* renderer) noexcept {
     if (t_renderIndex == 0) {
         if (alternate_eye::IsForegroundProjection(vd.cam.a, vd.cam.b)) return;
         AfwSnapshotPass0RelevanceSEH(static_cast<std::uint8_t*>(renderer));
-        if (s.warp.CapturePass0(context, colorTex, depthTex, vd.vw, vd.vh)) {
+        if (s.warp.CapturePass0(context, colorTex, depthTex, vd.vw, vd.vh, vd.vx, vd.vy)) {
             s.pass0Cam = vd.cam;
             s.pass0FullP10 = vd.p10;
             s.pass0FullP14 = vd.p14;
@@ -2003,12 +2154,12 @@ void ReplaySecondEyeInFinish(std::uint8_t* renderer) {
     std::string why;
     if (!gFirstEyeViewsValid || gFirstEyeViews.views != second.views || gFirstEyeViews.perView != second.perView) {
         gMode3NotReplayable.fetch_add(1, std::memory_order_relaxed);
-        gMode3LastBlocker = std::format("first-eye views {}x{} vs {}x{}", gFirstEyeViews.views, gFirstEyeViews.perView, second.views, second.perView);
+        SetMode3Blocker(std::format("first-eye views {}x{} vs {}x{}", gFirstEyeViews.views, gFirstEyeViews.perView, second.views, second.perView));
         return;
     }
     if (!draw_replay::Attached() || !draw_replay::TailReplayable(&why)) {
         gMode3NotReplayable.fetch_add(1, std::memory_order_relaxed);
-        gMode3LastBlocker = why.empty() ? "recorder not attached" : why;
+        SetMode3Blocker(why.empty() ? "recorder not attached" : why);
         return;
     }
     t_skipPasses = false;   // the replay's own calls go through the pass hooks' originals untouched (none are called)
@@ -2020,7 +2171,7 @@ void ReplaySecondEyeInFinish(std::uint8_t* renderer) {
         gMode3Replays.fetch_add(1, std::memory_order_relaxed);
     } else {
         gMode3NotReplayable.fetch_add(1, std::memory_order_relaxed);
-        gMode3LastBlocker = std::format("replay returned {}", rc);
+        SetMode3Blocker(std::format("replay returned {}", rc));
     }
 }
 
@@ -2034,6 +2185,14 @@ bool SecondRenderMode3(std::uint8_t* renderer) {
 // ---- sharePass = 5: one FViewportClient::Draw a frame, the second eye's view synthesised (research/37) ----------
 std::atomic<std::uint64_t> gMode5Replays{0}, gMode5NoRecord{0}, gMode5NotReplayable{0}, gMode5SecondRenders{0};
 std::string gMode5LastBlocker;
+void SetMode5Blocker(std::string why) {
+    std::lock_guard lock(gBlockerMutex);
+    gMode5LastBlocker = std::move(why);
+}
+std::string GetMode5Blocker() {
+    std::lock_guard lock(gBlockerMutex);
+    return gMode5LastBlocker;
+}
 std::atomic<EyeRenderTap> gEyeRenderTap{nullptr};   // research/78: SetEyeRenderTap
 
 void TellForeground() {
@@ -2232,13 +2391,14 @@ void NoteOneDrawMatch(bool matched) {
             gOneDrawFallback.store(true, std::memory_order_relaxed);
             seam::g_oneDrawStereo.store(false, std::memory_order_relaxed);
             gOneDrawFallbacks.fetch_add(1, std::memory_order_relaxed);
-            log::Info("render levers: one Draw: no second eye for 3 frames running (no matching pass-1 record, or the tail not replayable: {}): Halcyon's second Draw resumes until the frames replay again", gMode5LastBlocker.empty() ? std::string("-") : gMode5LastBlocker);
+            std::string const blocker = GetMode5Blocker();
+            log::Info("render levers: one Draw: no second eye for 3 frames running (no matching pass-1 record, or the tail not replayable: {}): Halcyon's second Draw resumes until the frames replay again", blocker.empty() ? std::string("-") : blocker);
         }
     }
 }
 void NoteOneDrawNotReplayable(std::string const& why) {
     gMode5NotReplayable.fetch_add(1, std::memory_order_relaxed);
-    gMode5LastBlocker = why;
+    SetMode5Blocker(why);
     gOneDrawStreakNotReplayable = true;
     if (gOneDrawFallback.load(std::memory_order_relaxed)) {
         gOneDrawResumeAfter = kOneDrawReplayMatches;
@@ -2363,9 +2523,10 @@ void OneDrawSecondEye(std::uint8_t* renderer) {
         NoteOneDrawMatch(true);
     } else {
         gMode5NotReplayable.fetch_add(1, std::memory_order_relaxed);
-        gMode5LastBlocker = std::format("replay returned {}", rc);
+        std::string const blocker = std::format("replay returned {}", rc);
+        SetMode5Blocker(blocker);
         OneDrawGiveUp();
-        log::Warn("render levers: one Draw: {}; Halcyon's second Draw resumes for the session", gMode5LastBlocker);
+        log::Warn("render levers: one Draw: {}; Halcyon's second Draw resumes for the session", blocker);
     }
 }
 
@@ -2732,6 +2893,7 @@ void SceneRenderHook(void* renderer) {
     }
     std::uint32_t* params = nullptr;
     std::uint32_t paramsBefore = 0;
+    bool paramsMasked = false;
     if (gUmbraSharedVisibility.load(std::memory_order_relaxed) != 0 && gInstanceLeversOn && !gAfwInstanceHookOnly) {
         if (index == 0) {
             VisibleSetClear();
@@ -2740,13 +2902,15 @@ void SceneRenderHook(void* renderer) {
             gSecondEyeQueryIndex = 0;
             params = UmbraCameraParams(static_cast<std::uint8_t*>(renderer));
             if (params != nullptr) {
-                paramsBefore = *params;
-                if (gUmbraParamsLogged.exchange(1, std::memory_order_relaxed) == 0) {
-                    log::Info("render levers: the Umbra camera's parameter word is 0x{:X}; the second eye's render clears 0x{:X} of it",
-                        paramsBefore, static_cast<unsigned>(gUmbraSecondEyeClearBits.load(std::memory_order_relaxed)));
+                std::uint32_t const clearBits = static_cast<std::uint32_t>(gUmbraSecondEyeClearBits.load(std::memory_order_relaxed));
+                if (MaskUmbraParamsSEH(params, clearBits, paramsBefore)) {
+                    paramsMasked = true;
+                    if (gUmbraParamsLogged.exchange(1, std::memory_order_relaxed) == 0) {
+                        log::Info("render levers: the Umbra camera's parameter word is 0x{:X}; the second eye's render clears 0x{:X} of it",
+                            paramsBefore, static_cast<unsigned>(clearBits));
+                    }
+                    gSecondEyeRendersCheap.fetch_add(1, std::memory_order_relaxed);
                 }
-                *params = paramsBefore & ~static_cast<std::uint32_t>(gUmbraSecondEyeClearBits.load(std::memory_order_relaxed));
-                gSecondEyeRendersCheap.fetch_add(1, std::memory_order_relaxed);
             }
         }
     }
@@ -2799,8 +2963,8 @@ void SceneRenderHook(void* renderer) {
         t_afwPreTranslucencyDone = savedPreTransDone;
 #endif
     }
-    if (params != nullptr) {
-        *params = paramsBefore;
+    if (paramsMasked) {
+        RestoreUmbraParamsSEH(params, paramsBefore);
     }
     perf::GpuStage(vr::frame_probe::kStageRender, stageRender, true);
     QueryPerformanceCounter(&end);
@@ -2956,19 +3120,24 @@ struct QueryRing {
     int count = 0;
     int head = 0;
 };
-QueryRing PendingQueries(std::uint8_t* commander) {
+QueryRing PendingQueries(std::uint8_t* commander) noexcept {
     QueryRing ring;
-    auto* const context = Field<std::uint8_t*>(commander, 8);
-    if (context == nullptr) {
+    if (commander == nullptr) return ring;
+    __try {
+        auto* const context = Field<std::uint8_t*>(commander, 8);
+        if (context == nullptr) {
+            return ring;
+        }
+        ring.count = Field<int>(context, 0x1C8);
+        ring.head = Field<int>(context, 0x1CC);
+        ring.base = Field<std::uint8_t*>(context, 0x2168);
+        if (ring.base == nullptr || ring.count < 0 || ring.count > 1000 || ring.head < 0) {
+            ring.base = nullptr;
+        }
         return ring;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return QueryRing{};
     }
-    ring.count = Field<int>(context, 0x1C8);
-    ring.head = Field<int>(context, 0x1CC);
-    ring.base = Field<std::uint8_t*>(context, 0x2168);
-    if (ring.base == nullptr || ring.count < 0 || ring.count > 1000 || ring.head < 0) {
-        ring.base = nullptr;
-    }
-    return ring;
 }
 std::uint64_t QueryResult(QueryRing const& ring, int i) {
     std::uint64_t result = 0;
@@ -2983,31 +3152,44 @@ void SetQueryResult(QueryRing const& ring, int i, std::uint64_t value) {
     std::memcpy(at, &result, sizeof(result));
 }
 // After the first eye's real read: keep what it got, in order.
-void RecordFirstEyeQueryResults(std::uint8_t* commander) {
+void RecordFirstEyeQueryResults(std::uint8_t* commander) noexcept {
     QueryRing const ring = PendingQueries(commander);
     if (ring.base == nullptr) {
         return;
     }
-    for (int i = 0; i < ring.count && gFirstEyeQueryCount < kMaxQueryResults; ++i) {
-        gFirstEyeQueryResults[gFirstEyeQueryCount++] = QueryResult(ring, i) & 0x7FFFFFFFFFFFFFFFull;
+    __try {
+        for (int i = 0; i < ring.count && gFirstEyeQueryCount < kMaxQueryResults; ++i) {
+            gFirstEyeQueryResults[gFirstEyeQueryCount++] = QueryResult(ring, i) & 0x7FFFFFFFFFFFFFFFull;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
-bool FakeSecondEyeQueryResults(std::uint8_t* commander, int mode) {
+bool FakeSecondEyeQueryResults(std::uint8_t* commander, int mode) noexcept {
     QueryRing const ring = PendingQueries(commander);
     if (ring.base == nullptr) {
         return false;
     }
-    for (int i = 0; i < ring.count; ++i) {
-        std::uint64_t value = 1;   // visible, when the first eye had no i-th result
-        if (mode == 3 && gSecondEyeQueryIndex < gFirstEyeQueryCount) {
-            value = gFirstEyeQueryResults[gSecondEyeQueryIndex];
+    __try {
+        for (int i = 0; i < ring.count; ++i) {
+            std::uint64_t value = 1;   // visible, when the first eye had no i-th result
+            if (mode == 3 && gSecondEyeQueryIndex < gFirstEyeQueryCount) {
+                value = gFirstEyeQueryResults[gSecondEyeQueryIndex];
+            }
+            ++gSecondEyeQueryIndex;
+            SetQueryResult(ring, i, value);
         }
-        ++gSecondEyeQueryIndex;
-        SetQueryResult(ring, i, value);
+        Field<int>(commander, 0x94) = 0;   // as the game's read does first
+        gSecondEyeFakeResults.fetch_add(static_cast<std::uint64_t>(ring.count), std::memory_order_relaxed);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
-    Field<int>(commander, 0x94) = 0;   // as the game's read does first
-    gSecondEyeFakeResults.fetch_add(static_cast<std::uint64_t>(ring.count), std::memory_order_relaxed);
-    return true;
+}
+void AdjustUmbraResolveStartSEH() noexcept {
+    __try {
+        *At<float*>(kUmbraResolveStartRva) -= 4.0f;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
 }
 
 std::atomic<int> gCommandGateLogged{0};
@@ -3045,7 +3227,7 @@ void CommandHook(void* commander, unsigned code) {
         }
     }
     if (code == 0 && (gUmbraQueryWait.load(std::memory_order_relaxed) == 0 || SpectatorSkipsQueryWait())) {
-        *At<float*>(kUmbraResolveStartRva) -= 4.0f;
+        AdjustUmbraResolveStartSEH();
     }
     QueryPerformanceCounter(&end);
     if (t_renderIndex < 0) {
@@ -3466,7 +3648,7 @@ void LogStats(Snapshot const& now, Snapshot const& before) {
         std::uint64_t const m3no = gMode3NotReplayable.exchange(0, std::memory_order_relaxed);
         if (m3 != 0 || m3no != 0) {
             share += std::format("; second eye replayed after its resolve: {} frames, {} not replayable ({})", m3, m3no,
-                m3no != 0 ? gMode3LastBlocker : std::string("-"));
+                m3no != 0 ? GetMode3Blocker() : std::string("-"));
             std::uint64_t const issued = gFirstDrawsIssued.exchange(0, std::memory_order_relaxed);
             std::uint64_t const recorded = gFirstDrawsRecorded.exchange(0, std::memory_order_relaxed);
             std::uint64_t const shortRenders = gFirstRendersShort.exchange(0, std::memory_order_relaxed);
@@ -3480,7 +3662,7 @@ void LogStats(Snapshot const& now, Snapshot const& before) {
         if (m5 != 0 || m5none != 0 || m5no != 0 || m5second != 0) {
             share += std::format("; one Draw a frame: {} second eyes replayed, {} frames without pass 1's record, {} not replayable ({}), "
                                  "{} second renders Halcyon still made; its health: {} fallbacks to Halcyon's second Draw, {} re-arms{}",
-                m5, m5none, m5no, m5no != 0 ? gMode5LastBlocker : std::string("-"), m5second,
+                m5, m5none, m5no, m5no != 0 ? GetMode5Blocker() : std::string("-"), m5second,
                 gOneDrawFallbacks.exchange(0, std::memory_order_relaxed), gOneDrawRearms.exchange(0, std::memory_order_relaxed),
                 gOneDrawFallback.load(std::memory_order_relaxed) ? ", in the fallback now" : "");
             std::uint64_t const issued = gFirstDrawsIssued.exchange(0, std::memory_order_relaxed);
@@ -4416,8 +4598,9 @@ bool WidenEyeScissor(float vpX, float vpY, float vpW, float vpH, unsigned count,
         return false;   // not an eye's scene render (a capture, a third render, our own or the HUD's draws)
     }
     gScissorSeen.fetch_add(count, std::memory_order_relaxed);
-    MevrMetricView::WrittenFrustum const& written = MevrMetricView::g_written[pass];
-    if (!written.valid.load(std::memory_order_relaxed)) {
+    float tanVals[4] = {};
+    float cpuTanH = 0.0f, cpuTanV = 0.0f;
+    if (!MevrMetricView::g_written[pass].Read(tanVals, cpuTanH, cpuTanV)) {
         gScissorNoFrustum.fetch_add(count, std::memory_order_relaxed);
         return false;   // this pass renders on the CPU's own window: the engine's rects are right
     }
@@ -4433,10 +4616,7 @@ bool WidenEyeScissor(float vpX, float vpY, float vpW, float vpH, unsigned count,
         vpW = t_eyeTargetW;
         vpH = t_eyeTargetH;
     }
-    vr::window_rect::Frustum const eye{written.tan[0].load(std::memory_order_relaxed), written.tan[1].load(std::memory_order_relaxed),
-        written.tan[2].load(std::memory_order_relaxed), written.tan[3].load(std::memory_order_relaxed)};
-    float const cpuTanH = written.cpuTanH.load(std::memory_order_relaxed);
-    float const cpuTanV = written.cpuTanV.load(std::memory_order_relaxed);
+    vr::window_rect::Frustum const eye{tanVals[0], tanVals[1], tanVals[2], tanVals[3]};
     bool changed = false;
     for (unsigned i = 0; i < count; ++i) {
         long* const r = rects + static_cast<std::size_t>(i) * 4;

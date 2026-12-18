@@ -174,9 +174,8 @@ ULONGLONG gFingersTimeMs = 0;
 Mesh const* gMirrorMesh = nullptr;
 ik::Transform gMirrorHand;
 ULONGLONG gMirrorTimeMs = 0;
-// The gun kick each call left in the pose (WrittenGunKicks). tKick is this call's, set by Write once it wrote (the hook's thread).
+// The gun kick each call left in the pose (WrittenGunKicks), under gSampleLock.
 KickSamples gKicks;
-thread_local KickSample tKick;
 // Hands closer than Support::minSpanMeters: the distance reported, so the hold lets go.
 constexpr double kCrossedMeters = 99.0;
 bool gFirstWriteLogged = false;  // game thread
@@ -461,7 +460,7 @@ bool TakeRequest(Mesh const* self, Request& copy) {
             stale = "the mesh's owner changed (another component at the same address)";
         } else if (gRequestWorld != world) {
             stale = "the world changed since the request (level load)";
-        } else if (now - gRequestTimeMs > kMaxRequestAgeMs) {
+        } else if (now >= gRequestTimeMs && now - gRequestTimeMs > kMaxRequestAgeMs) {
             stale = "request too old (the mod stopped publishing)";
         }
         matches = stale == nullptr;
@@ -510,6 +509,7 @@ bool TakeRequest(Mesh const* self, Request& copy) {
         copy.contact.gunMuzzle = gRequest.contact.gunMuzzle;
         copy.contact.gunRadius = gRequest.contact.gunRadius;
         copy.contact.walls.assign(gRequest.contact.walls.begin(), gRequest.contact.walls.end());
+        copy.contact.freeWalls.assign(gRequest.contact.freeWalls.begin(), gRequest.contact.freeWalls.end());
         copy.contact.otherHand = gRequest.contact.otherHand;
     }
     ReleaseSRWLockShared(&gRequestLock);
@@ -569,9 +569,10 @@ void ApplyContact(Request const& request, std::span<ik::Transform const> pose, b
             ? contact.capsules[static_cast<std::size_t>(capsule)].part
             : hc::Part::None;
     };
-    // The gun on the right hand's final goal (the support grip, the sight shift and the kick in it).
+    // The gun on the gun hand's final goal (the support grip, the sight shift and the kick in it).
     std::optional<hc::Gun> gun;
-    if (contact.gun && haveGoal[1] && goals[1].hasRotation && request.arms[1].target == Target::Component) {
+    int const gunSide = mirrored ? 0 : 1;
+    if (contact.gun && haveGoal[1] && goals[1].hasRotation && request.arms[gunSide].target == Target::Component) {
         int const handBone = request.arms[1].chain.hand;  // the right hand bone the gun hangs on (its scale), mirrored or not
         double const handScale = handBone >= 0 && static_cast<std::size_t>(handBone) < pose.size() &&
                                          pose[static_cast<std::size_t>(handBone)].scale > 1e-6
@@ -670,6 +671,71 @@ void ApplyContact(Request const& request, std::span<ik::Transform const> pose, b
         : result.capsule == gunIndex && gunIndex >= 0 ? hc::Part::Gun : partOf(result.capsule);
 }
 
+// Pre-read snapshot and deferred outputs for Write(), so Write() itself never acquires gSampleLock inside __try.
+// This eliminates SEH self-deadlock on AV, fixes the gTwist data race, and reduces 16+ lock cycles per frame to 2.
+struct WriteContext {
+    std::optional<SceneHands> sceneHands;
+    std::optional<double> lastBodyTurnDegrees;
+    std::array<TwistState, 2> twistIn{};
+};
+struct WriteOutputs {
+    bool hasUnscaled = false;
+    Unscaled unscaled;
+    bool hasAnimatedPose = false;
+    std::vector<ik::Transform> animatedPose;
+    std::optional<ik::base_pose::Base> baseCapture;
+    bool hasAnimatedHead = false;
+    ik::Vec3 animatedHead;
+    bool hasAnimatedHands = false;
+    Hands animatedHands;
+    bool hasBase = false;
+    ik::base_pose::Result baseResult;
+    ik::base_pose::Weights baseWeights;
+    bool hasSceneHandsSample = false;
+    bool sceneHandsWrote = false;
+    SceneHandsSample sceneHandsSample;
+    bool hasContact = false;
+    ContactSample contact;
+    bool hasArmSample[2] = {false, false};
+    Sample armSample[2];
+    bool hasTwist[2] = {false, false};
+    TwistState twistOut[2];
+    bool hasTorso = false;
+    TorsoSample torso;
+    bool hasSupport = false;
+    SupportSample support;
+    bool hasSeatedLegs = false;
+    SeatedLegs seatedLegs;
+    bool hasFingers = false;
+    FingersSample fingers;
+    bool hasMirrorHand = false;
+    ik::Transform mirrorHand;
+    KickSample kick;
+
+    void Clear() {
+        hasUnscaled = false;
+        hasAnimatedPose = false;
+        animatedPose.clear();
+        baseCapture.reset();
+        hasAnimatedHead = false;
+        hasAnimatedHands = false;
+        hasBase = false;
+        hasSceneHandsSample = false;
+        sceneHandsWrote = false;
+        hasContact = false;
+        hasArmSample[0] = hasArmSample[1] = false;
+        hasTwist[0] = hasTwist[1] = false;
+        hasTorso = false;
+        hasSupport = false;
+        hasSeatedLegs = false;
+        hasFingers = false;
+        hasMirrorHand = false;
+        kick = {};
+    }
+};
+thread_local WriteContext tWriteIn;
+thread_local WriteOutputs tWriteOut;
+
 void Write(Mesh* self, float deltaTime) {
     thread_local Request request;
     thread_local std::vector<ik::Transform> pose;
@@ -740,11 +806,9 @@ void Write(Mesh* self, float deltaTime) {
         int const eyeR = request.eyes[1];
         if (std::isfinite(floorZ) && eyeL >= 0 && eyeL < count && eyeR >= 0 && eyeR < count) {
             double const eyeZ = 0.5 * (pose[static_cast<std::size_t>(eyeL)].translation.z + pose[static_cast<std::size_t>(eyeR)].translation.z);
-            AcquireSRWLockExclusive(&gSampleLock);
-            gUnscaled = {eyeZ - floorZ, floorZ,
+            tWriteOut.hasUnscaled = true;
+            tWriteOut.unscaled = {eyeZ - floorZ, floorZ,
                 (pose[static_cast<std::size_t>(eyeL)].translation + pose[static_cast<std::size_t>(eyeR)].translation) * 0.5};
-            gUnscaledMs = GetTickCount64();
-            ReleaseSRWLockExclusive(&gSampleLock);
         }
     }
     ik::body_scale::Scale const scale = request.bodyScale;
@@ -762,6 +826,11 @@ void Write(Mesh* self, float deltaTime) {
         goal.neckDown = bs::UnscaleLength(scale, goal.neckDown);
         goal.crouchSlack = bs::UnscaleLength(scale, goal.crouchSlack);
         goal.crouchMaxDrop = bs::UnscaleLength(scale, goal.crouchMaxDrop);
+        if (std::isfinite(goal.bodyRise)) {
+            goal.bodyRise = bs::UnscaleLength(scale, goal.bodyRise);
+        }
+        goal.seatTolerance = bs::UnscaleLength(scale, goal.seatTolerance);
+        goal.maxPlant = bs::UnscaleLength(scale, goal.maxPlant);
         // The support grip's left-controller meters become fewer unscaled units; its foregrip, barrel and muzzle are in the
         // hand bone's own axes, already without the bone's scale (game/weapon divides it out); the calibrated span is in
         // drawn component units.
@@ -774,6 +843,9 @@ void Write(Mesh* self, float deltaTime) {
             leg.knee = bs::Unscale(scale, leg.knee);
             leg.stepRaise = bs::UnscaleLength(scale, leg.stepRaise);
             leg.stepDropMax = bs::UnscaleLength(scale, leg.stepDropMax);
+            if (std::isfinite(leg.floorZ)) {
+                leg.floorZ = bs::Unscale(scale, {scale.pivot.x, scale.pivot.y, leg.floorZ}).z;
+            }
         }
         for (ik::hand_contact::Capsule& capsule : request.contact.capsules) {
             capsule.a = bs::Unscale(scale, capsule.a);
@@ -785,30 +857,24 @@ void Write(Mesh* self, float deltaTime) {
         for (ik::hand_contact::Wall& wall : request.contact.walls) {
             wall.point = bs::Unscale(scale, wall.point);  // a uniform scale: the normal stays
         }
+        for (ik::hand_contact::Wall& wall : request.contact.freeWalls) {
+            wall.point = bs::Unscale(scale, wall.point);
+        }
     }
     // The whole animated pose (AnimatedPose) and, for the mod's learning, each bone in its parent's frame (the base pose).
     {
-        std::optional<ik::base_pose::Base> captured;
         if (request.basePose.capture) {
-            captured = ik::base_pose::Capture(pose, request.parents);
+            std::optional<ik::base_pose::Base> captured = ik::base_pose::Capture(pose, request.parents);
+            if (captured && !captured->Empty()) {
+                tWriteOut.baseCapture = std::move(captured);
+            }
         }
-        AcquireSRWLockExclusive(&gSampleLock);
-        gAnimatedPoseMesh = self;
-        gAnimatedPose.assign(pose.begin(), pose.end());
-        gAnimatedPoseMs = GetTickCount64();
-        if (captured && !captured->Empty()) {
-            ++gBaseCapture.serial;
-            gBaseCapture.mesh = self;
-            gBaseCapture.base = std::move(*captured);
-        }
-        ReleaseSRWLockExclusive(&gSampleLock);
+        tWriteOut.hasAnimatedPose = true;
+        tWriteOut.animatedPose.assign(pose.begin(), pose.end());
     }
     if (request.head >= 0 && request.head < count) {
-        AcquireSRWLockExclusive(&gSampleLock);
-        gAnimatedMesh = self;
-        gAnimatedHead = pose[request.head].translation;
-        gAnimatedTimeMs = GetTickCount64();
-        ReleaseSRWLockExclusive(&gSampleLock);
+        tWriteOut.hasAnimatedHead = true;
+        tWriteOut.animatedHead = pose[request.head].translation;
     }
     int const leftHand = request.arms[0].chain.hand;
     int const rightHand = request.arms[1].chain.hand;
@@ -817,11 +883,8 @@ void Write(Mesh* self, float deltaTime) {
         // in the combat pose (the explore pose's off-hand IK reached for where the explore animation had LHIK).
         ik::Transform const left = tStanceLeftOnGun && tStanceRightHand == rightHand ? ik::Compose(tStanceLeftInRight, pose[rightHand])
                                                                                       : pose[leftHand];
-        AcquireSRWLockExclusive(&gSampleLock);
-        gHandsMesh = self;
-        gAnimatedHands = {left, pose[rightHand]};
-        gHandsTimeMs = GetTickCount64();
-        ReleaseSRWLockExclusive(&gSampleLock);
+        tWriteOut.hasAnimatedHands = true;
+        tWriteOut.animatedHands = {left, pose[rightHand]};
     }
     // A step between the goals and this call (GoalFrame, StepRule; research/le2-vrik.md "Arm IK across root-motion steps"):
     // everything below is solved in the goals' own frame (the animated pose moved there) and moved back before the write. The
@@ -839,6 +902,12 @@ void Write(Mesh* self, float deltaTime) {
             }
         }
     }
+    // The kept bones as the animation left them (before basePose::Apply too), to tell whether any solve moved one.
+    thread_local std::vector<ik::Transform> kept;
+    kept.clear();
+    for (int bone : request.keep) {
+        kept.push_back(pose[bone]);
+    }
     // The base pose (research/76 Phase 2): the still pose that is the player's body under the solvers, the animation's only where
     // a group's weight leaves it (the legs while the pawn moves). After every sample of the animated pose above.
     int baseFirst = -1;  // the lowest bone the base pose changed (-1: none or not applied)
@@ -855,30 +924,16 @@ void Write(Mesh* self, float deltaTime) {
                 Reject("base pose refused");
             } else {
                 baseFirst = r.firstBone;
-                AcquireSRWLockExclusive(&gSampleLock);
-                ++gBaseWrites;
-                gBaseMesh = self;
-                gBase = {r, bp.weights, gBaseWrites};
-                gBaseMs = GetTickCount64();
-                ReleaseSRWLockExclusive(&gSampleLock);
+                tWriteOut.hasBase = true;
+                tWriteOut.baseResult = r;
+                tWriteOut.baseWeights = bp.weights;
             }
         }
     }
-    // The kept bones as the animation left them, to tell whether a solve moved one.
-    thread_local std::vector<ik::Transform> kept;
-    kept.clear();
-    for (int bone : request.keep) {
-        kept.push_back(pose[bone]);
-    }
     int first = baseFirst >= 0 ? baseFirst : count;
     ik::BodyFrame body = request.body;
-    // The scene's hands (SetSceneHands): this call's animated head, hands and mouth, before the torso moves them.
-    std::optional<SceneHands> sceneHands;
-    AcquireSRWLockShared(&gSampleLock);
-    if (gSceneHands && GetTickCount64() - gSceneHandsTimeMs <= kMaxRequestAgeMs) {
-        sceneHands = gSceneHands;
-    }
-    ReleaseSRWLockShared(&gSampleLock);
+    // The scene's hands (SetSceneHands): pre-snapshotted before __try to avoid taking gSampleLock here.
+    std::optional<SceneHands> sceneHands = tWriteIn.sceneHands;
     ik::Transform sceneAnimatedHead;
     std::array<ik::Transform, 2> sceneAnimatedHands;
     ik::Vec3 sceneMouthInHead;
@@ -953,14 +1008,10 @@ void Write(Mesh* self, float deltaTime) {
                 }
                 goal.seatMaxRise = std::isfinite(rise) ? (std::max)(0.0, rise) : 0.0;
             }
-            // The body's last turn on this mesh (TorsoGoal::lastBodyTurnDegrees): a view past 180 degrees from the animated
-            // shoulders keeps turning the body the way it went, not flipping it to the other side.
-            AcquireSRWLockShared(&gSampleLock);
-            if (gHalfTurnMemory.load(std::memory_order_relaxed) && gLatestTorsoMesh == self &&
-                GetTickCount64() - gLatestTorsoTimeMs <= kMaxRequestAgeMs) {
-                goal.lastBodyTurnDegrees = gLatestTorso.bodyTurnDegrees;
+            // The body's last turn on this mesh (TorsoGoal::lastBodyTurnDegrees), pre-snapshotted before __try.
+            if (tWriteIn.lastBodyTurnDegrees) {
+                goal.lastBodyTurnDegrees = *tWriteIn.lastBodyTurnDegrees;
             }
-            ReleaseSRWLockShared(&gSampleLock);
             torso.result = ik::PoseTorso(pose, request.parents, t.chain, request.arms[0].chain, request.arms[1].chain, body, goal);
             if (!torso.result.ok) {
                 Reject(torso.result.error);
@@ -1062,15 +1113,9 @@ void Write(Mesh* self, float deltaTime) {
         sceneSample.mouthInHead = sceneMouthInHead;
         sceneSample.head = request.head;
         sceneSample.scale = scale.Active() ? scale.s : 1.0;
-        AcquireSRWLockExclusive(&gSampleLock);
-        if (sceneHands->apply && (sceneSample.used[0] || sceneSample.used[1])) {
-            ++gSceneHandsWrites;
-        }
-        sceneSample.writes = gSceneHandsWrites;
-        gSceneHandsMesh = self;
-        gSceneHandsSample = sceneSample;
-        gSceneHandsSampleTimeMs = GetTickCount64();
-        ReleaseSRWLockExclusive(&gSampleLock);
+        tWriteOut.hasSceneHandsSample = true;
+        tWriteOut.sceneHandsWrote = sceneHands->apply && (sceneSample.used[0] || sceneSample.used[1]);
+        tWriteOut.sceneHandsSample = sceneSample;
     }
     // The gun in the left hand (research/89, Request::mirror): the gun hand's goal (on Shepard's left arm, with a right hand's
     // rotation) and the free hand's into role order, for the support grip, the sight assist, the kick and the contact below,
@@ -1090,10 +1135,11 @@ void Write(Mesh* self, float deltaTime) {
     }
     bool const support = request.support.enabled && haveGoal[0] && haveGoal[1] && goals[1].hasRotation &&
         request.arms[0].target == Target::Component && request.arms[1].target == Target::Component;
-    // The sight alignment assist: the gun (the right hand) moves, and the left hand with it as far as it
+    int const gunTargetSide = mirrored ? 0 : 1;
+    // The sight alignment assist: the gun hand moves, and the support hand with it as far as it
     // holds the gun, before the support grip ties them (so its line between the hands doesn't turn).
     ik::Vec3 const shift = request.gunShift;
-    if (haveGoal[1] && request.arms[1].target == Target::Component && std::isfinite(shift.x) && std::isfinite(shift.y) &&
+    if (haveGoal[1] && request.arms[gunTargetSide].target == Target::Component && std::isfinite(shift.x) && std::isfinite(shift.y) &&
         std::isfinite(shift.z) && ik::Length(shift) > 0.0) {
         goals[1].wrist = goals[1].wrist + shift;
         if (support && haveGoal[0]) {
@@ -1109,10 +1155,10 @@ void Write(Mesh* self, float deltaTime) {
         supportSample = ApplySupport(request.support, handScale, goals[0], goals[1]);
     }
     // The gun kick (research/24 section 8): after the support grip, so its zone, its two-hand aim and the vent's receiver zone
-    // measured the gun where the controller holds it; the left hand on the gun moves with it, like the sight assist's shift.
+    // measured the gun where the controller holds it; the support hand on the gun moves with it, like the sight assist's shift.
     std::optional<ik::gun_kick::Motion> kick;
     GunKick const& kickRequest = request.gunKick;
-    if (kickRequest.enabled && haveGoal[1] && goals[1].hasRotation && request.arms[1].target == Target::Component &&
+    if (kickRequest.enabled && haveGoal[1] && goals[1].hasRotation && request.arms[gunTargetSide].target == Target::Component &&
         (kickRequest.angleRadians != 0.0 || kickRequest.backUnits != 0.0)) {
         kick = ik::gun_kick::HandMotion(goals[1].rotation, kickRequest.barrel, kickRequest.up, kickRequest.angleRadians, kickRequest.backUnits);
         if (kick) {
@@ -1131,11 +1177,8 @@ void Write(Mesh* self, float deltaTime) {
         contactSample.capsules = static_cast<int>(request.contact.capsules.size());
         contactSample.walls = static_cast<int>(request.contact.walls.size() + request.contact.freeWalls.size());
         ApplyContact(request, pose, support, haveGoal, goals, contactSample, deltaTime, mirrored);
-        AcquireSRWLockExclusive(&gSampleLock);
-        gContactMesh = self;
-        gContact = contactSample;
-        gContactTimeMs = GetTickCount64();
-        ReleaseSRWLockExclusive(&gSampleLock);
+        tWriteOut.hasContact = true;
+        tWriteOut.contact = contactSample;
     }
     // The gun in the left hand: the hands mirrored in the gun's plane of symmetry (core/ik/HandMirror), back onto Shepard's arms.
     // The right hand that would hold the gun at the gun hand's goal becomes his LEFT hand there; the gun stays where that right
@@ -1182,24 +1225,24 @@ void Write(Mesh* self, float deltaTime) {
         }
         ik::ArmGoal goal = goals[side];
         // The forearm's twist (core/ik/ForearmTwist): continuous from this arm's last write within 250 ms.
-        TwistState& twist = gTwist[side];
+        TwistState const& twist = tWriteIn.twistIn[side];
         ULONGLONG const twistNow = GetTickCount64();
-        bool const twistFresh = twist.mesh == self && twistNow - twist.timeMs <= 250 && twist.last.measured;
+        bool const twistFresh = twist.mesh == self && twistNow >= twist.timeMs && twistNow - twist.timeMs <= 250 && twist.last.measured;
         goal.twist.on = request.forearmTwist;
         goal.twist.hasThumb = arm.hasThumb;
         goal.twist.thumbInHand = arm.thumbInHand;
         goal.twist.previous = twistFresh ? twist.last.added : std::numeric_limits<double>::quiet_NaN();
         ik::ArmResult const result = ik::PoseArm(pose, request.parents, arm.chain, side, body, goal);
         if (result.ok && result.twist.measured) {
-            twist = {self, twistNow, result.twist};
+            tWriteOut.hasTwist[side] = true;
+            tWriteOut.twistOut[side] = {self, twistNow, result.twist};
         }
         if (side == (mirrored ? 1 : 0) && support) {
             supportSample.leftErrorUnits = ik::Length(pose[arm.chain.hand].translation - goal.wrist);
         }
         torso.stretch[side] = result.stretch;
-        AcquireSRWLockExclusive(&gSampleLock);
-        gSamples[side] = {true, result, goal.wrist, deltaTime};
-        ReleaseSRWLockExclusive(&gSampleLock);
+        tWriteOut.hasArmSample[side] = true;
+        tWriteOut.armSample[side] = {true, result, goal.wrist, deltaTime};
         if (!result.ok) {
             Reject(result.error);
             continue;
@@ -1237,19 +1280,12 @@ void Write(Mesh* self, float deltaTime) {
         }
     }
     if (torso.valid) {
-        AcquireSRWLockExclusive(&gSampleLock);
-        gTorso = torso;
-        gLatestTorsoMesh = self;
-        gLatestTorso = torso.result;
-        gLatestTorsoTimeMs = GetTickCount64();
-        ReleaseSRWLockExclusive(&gSampleLock);
+        tWriteOut.hasTorso = true;
+        tWriteOut.torso = torso;
     }
     if (support) {
-        AcquireSRWLockExclusive(&gSampleLock);
-        gSupportMesh = self;
-        gSupport = supportSample;
-        gSupportTimeMs = GetTickCount64();
-        ReleaseSRWLockExclusive(&gSampleLock);
+        tWriteOut.hasSupport = true;
+        tWriteOut.support = supportSample;
     }
     // The legs (the seated driver): the ankle to its place, the knee bending toward its point.
     SeatedLegs seatedSample;
@@ -1334,11 +1370,8 @@ void Write(Mesh* self, float deltaTime) {
         first = (std::min)(first, leg.chain.upper);
     }
     if (seatedSample.used[0] || seatedSample.used[1]) {
-        AcquireSRWLockExclusive(&gSampleLock);
-        gSeatedLegsMesh = self;
-        gSeatedLegs = seatedSample;
-        gSeatedLegsTimeMs = GetTickCount64();
-        ReleaseSRWLockExclusive(&gSampleLock);
+        tWriteOut.hasSeatedLegs = true;
+        tWriteOut.seatedLegs = seatedSample;
     }
     // The fingers, on the hands as solved (research/43): each joint turned in place, its children carried.
     bool anyFingers = false;
@@ -1373,11 +1406,8 @@ void Write(Mesh* self, float deltaTime) {
         }
     }
     if (anyFingers) {
-        AcquireSRWLockExclusive(&gSampleLock);
-        gFingersMesh = self;
-        gFingers = fingersSample;
-        gFingersTimeMs = GetTickCount64();
-        ReleaseSRWLockExclusive(&gSampleLock);
+        tWriteOut.hasFingers = true;
+        tWriteOut.fingers = fingersSample;
     }
     // The body's scale (research/58): every bone but the kept ones (Camera and God) scaled about the pivot, its own scale
     // too, so the skinned mesh and what's attached to it grow; the goals went through the inverse above.
@@ -1432,11 +1462,8 @@ void Write(Mesh* self, float deltaTime) {
         if (step) {
             written = ik::Compose(written, *step);
         }
-        AcquireSRWLockExclusive(&gSampleLock);
-        gMirrorMesh = self;
-        gMirrorHand = written;
-        gMirrorTimeMs = GetTickCount64();
-        ReleaseSRWLockExclusive(&gSampleLock);
+        tWriteOut.hasMirrorHand = true;
+        tWriteOut.mirrorHand = written;
     }
     for (int i = first; i < count; ++i) {
         if (std::find(request.keep.begin(), request.keep.end(), i) == request.keep.end()) {
@@ -1448,19 +1475,116 @@ void Write(Mesh* self, float deltaTime) {
     gWrites.fetch_add(1, std::memory_order_relaxed);
     gTotalWrites.fetch_add(1, std::memory_order_relaxed);
     gFirstWriteReady.store(true, std::memory_order_release);
-    tKick = kickSample;
+    tWriteOut.kick = kickSample;
 }
 
-// The kick this call left in the pose (none unless Write wrote one) becomes the latest sample, the last one the previous.
-void NoteKick(Mesh const* self) {
+// Pre-reads shared sample inputs once before entering __try, and commits all deferred write outputs + kick under one
+// exclusive SRWLOCK after __try/__except so an AV inside Write() can never deadlock gSampleLock.
+void PrepareWriteContext(Mesh const* self) {
+    ULONGLONG const now = GetTickCount64();
+    tWriteIn = {};
+    AcquireSRWLockShared(&gSampleLock);
+    if (gSceneHands && now >= gSceneHandsTimeMs && now - gSceneHandsTimeMs <= kMaxRequestAgeMs) {
+        tWriteIn.sceneHands = gSceneHands;
+    }
+    if (gHalfTurnMemory.load(std::memory_order_relaxed) && gLatestTorsoMesh == self &&
+        now >= gLatestTorsoTimeMs && now - gLatestTorsoTimeMs <= kMaxRequestAgeMs) {
+        tWriteIn.lastBodyTurnDegrees = gLatestTorso.bodyTurnDegrees;
+    }
+    tWriteIn.twistIn[0] = gTwist[0];
+    tWriteIn.twistIn[1] = gTwist[1];
+    ReleaseSRWLockShared(&gSampleLock);
+    tWriteOut.Clear();
+}
+
+void CommitWriteOutputs(Mesh const* self) {
+    ULONGLONG const now = GetTickCount64();
     AcquireSRWLockExclusive(&gSampleLock);
+    if (tWriteOut.hasUnscaled) {
+        gUnscaled = tWriteOut.unscaled;
+        gUnscaledMs = now;
+    }
+    if (tWriteOut.hasAnimatedPose) {
+        gAnimatedPoseMesh = self;
+        gAnimatedPose.assign(tWriteOut.animatedPose.begin(), tWriteOut.animatedPose.end());
+        gAnimatedPoseMs = now;
+    }
+    if (tWriteOut.baseCapture) {
+        ++gBaseCapture.serial;
+        gBaseCapture.mesh = self;
+        gBaseCapture.base = std::move(*tWriteOut.baseCapture);
+    }
+    if (tWriteOut.hasAnimatedHead) {
+        gAnimatedMesh = self;
+        gAnimatedHead = tWriteOut.animatedHead;
+        gAnimatedTimeMs = now;
+    }
+    if (tWriteOut.hasAnimatedHands) {
+        gHandsMesh = self;
+        gAnimatedHands = tWriteOut.animatedHands;
+        gHandsTimeMs = now;
+    }
+    if (tWriteOut.hasBase) {
+        ++gBaseWrites;
+        gBaseMesh = self;
+        gBase = {tWriteOut.baseResult, tWriteOut.baseWeights, gBaseWrites};
+        gBaseMs = now;
+    }
+    if (tWriteOut.hasSceneHandsSample) {
+        if (tWriteOut.sceneHandsWrote) {
+            ++gSceneHandsWrites;
+        }
+        tWriteOut.sceneHandsSample.writes = gSceneHandsWrites;
+        gSceneHandsMesh = self;
+        gSceneHandsSample = tWriteOut.sceneHandsSample;
+        gSceneHandsSampleTimeMs = now;
+    }
+    if (tWriteOut.hasContact) {
+        gContactMesh = self;
+        gContact = tWriteOut.contact;
+        gContactTimeMs = now;
+    }
+    for (int side : {0, 1}) {
+        if (tWriteOut.hasTwist[side]) {
+            gTwist[side] = tWriteOut.twistOut[side];
+        }
+        if (tWriteOut.hasArmSample[side]) {
+            gSamples[side] = tWriteOut.armSample[side];
+        }
+    }
+    if (tWriteOut.hasTorso) {
+        gTorso = tWriteOut.torso;
+        gLatestTorsoMesh = self;
+        gLatestTorso = tWriteOut.torso.result;
+        gLatestTorsoTimeMs = now;
+    }
+    if (tWriteOut.hasSupport) {
+        gSupportMesh = self;
+        gSupport = tWriteOut.support;
+        gSupportTimeMs = now;
+    }
+    if (tWriteOut.hasSeatedLegs) {
+        gSeatedLegsMesh = self;
+        gSeatedLegs = tWriteOut.seatedLegs;
+        gSeatedLegsTimeMs = now;
+    }
+    if (tWriteOut.hasFingers) {
+        gFingersMesh = self;
+        gFingers = tWriteOut.fingers;
+        gFingersTimeMs = now;
+    }
+    if (tWriteOut.hasMirrorHand) {
+        gMirrorMesh = self;
+        gMirrorHand = tWriteOut.mirrorHand;
+        gMirrorTimeMs = now;
+    }
     if (gKicks.mesh != self) {
         gKicks.mesh = self;
         gKicks.latest = {};
     }
     gKicks.previous = gKicks.latest;
-    gKicks.latest = tKick;
-    if (tKick.kicked) {
+    gKicks.latest = tWriteOut.kick;
+    if (tWriteOut.kick.kicked) {
         ++gKicks.kickedWrites;
     }
     ReleaseSRWLockExclusive(&gSampleLock);
@@ -1469,16 +1593,16 @@ void NoteKick(Mesh const* self) {
 // No C++ objects here, so it can catch an access violation: writes then stop for good instead of
 // taking the game down.
 void WriteGuarded(Mesh* self, float deltaTime) {
-    tKick = {};
+    PrepareWriteContext(self);
     __try {
         Write(self, deltaTime);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         gBroken.store(true);
         gMesh.store(nullptr);
         Reject("access violation in the writer: writes stopped");
-        tKick = {};
+        tWriteOut.Clear();
     }
-    NoteKick(self);
+    CommitWriteOutputs(self);
 }
 
 void AfterUpdateSkelPose(Mesh* self, float deltaTime, std::uintptr_t caller) {
@@ -2092,7 +2216,7 @@ void CoverPre(Mesh* self, CoverCall (&calls)[kCoverOwners]) {
 }
 
 void CoverPost(CoverCall (&calls)[kCoverOwners]) {
-    for (int owner = 0; owner < kCoverOwners; ++owner) {
+    for (int owner = kCoverOwners - 1; owner >= 0; --owner) {
         if (calls[owner].active) {
             CoverPostGuarded(owner, calls[owner]);
         }

@@ -2009,7 +2009,7 @@ void ScanNewSave(SaveFlowSample const& s, NewSaveScan& scan) {
             diagnostic["descriptorAccepted"]=rejected==nullptr && !marker;
             diagnostic["reason"]=rejected?rejected:marker?"reviewed-new-save-row-signature-only":"individual-descriptor-valid-only";
             scan.diagnostics.Push(std::move(diagnostic));
-            if (json::Write(scan.diagnostics,0).size()>3072) { scan.diagnostics.Items().pop_back(); scan.diagnosticsTruncated=true; }
+            if (json::Write(scan.diagnostics,0).size()>3072) { if (auto* items = scan.diagnostics.MutableItems(); items && !items->empty()) items->pop_back(); scan.diagnosticsTruncated=true; }
         } else scan.diagnosticsTruncated=true;
         if (rejected) {
             if (scan.failureRow<0) { scan.failureRow=static_cast<int>(i); scan.reason=rejected; }

@@ -93,16 +93,16 @@ void SetSupportGrip(float distanceMeters, float acquireMeters, float releaseMete
     gSupportAcquire.store(acquireMeters, std::memory_order_relaxed);
     gSupportRelease.store(releaseMeters, std::memory_order_relaxed);
     gSupportFlags.store(flags, std::memory_order_relaxed);
-    gSupportInputMs.store(GetTickCount64(), std::memory_order_relaxed);
+    gSupportInputMs.store(GetTickCount64(), std::memory_order_release);
 }
 
 void ForgetSupportGrip() {
-    gSupportInputMs.store(0, std::memory_order_relaxed);
+    gSupportInputMs.store(0, std::memory_order_release);
 }
 
 gp::Options Options(std::uint64_t nowMs) {
-    std::uint64_t const at = gSupportInputMs.load(std::memory_order_relaxed);
-    if (at == 0 || nowMs - at > kInputMaxAgeMs) {
+    std::uint64_t const at = gSupportInputMs.load(std::memory_order_acquire);
+    if (at == 0 || (nowMs >= at && nowMs - at > kInputMaxAgeMs)) {
         return {};
     }
     return gp::FromFlags(gSupportDistance.load(std::memory_order_relaxed), gSupportAcquire.load(std::memory_order_relaxed),
@@ -110,7 +110,8 @@ gp::Options Options(std::uint64_t nowMs) {
 }
 
 std::uint32_t FreshFlags(std::uint64_t nowMs) {
-    bool const fresh = nowMs - gSupportInputMs.load(std::memory_order_relaxed) <= kInputMaxAgeMs;
+    std::uint64_t const at = gSupportInputMs.load(std::memory_order_acquire);
+    bool const fresh = at != 0 && (nowMs < at || nowMs - at <= kInputMaxAgeMs);
     return fresh ? gSupportFlags.load(std::memory_order_relaxed) : 0u;
 }
 

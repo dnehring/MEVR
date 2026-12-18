@@ -24,6 +24,7 @@
 #include <wrl/client.h>
 
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <cwchar>
@@ -75,7 +76,22 @@ void Tick() {
     for (wchar_t const* p = method; *p != L'\0'; ++p) {
         narrowMethod += static_cast<char>(*p < 128 ? *p : L'?');
     }
-    vu::Settings const s = vu::Parse(narrowMethod, path.empty() ? 0.5 : std::wcstod(sharpness, nullptr));
+    double sharpValue = 0.5;
+    if (!path.empty()) {
+        std::string narrowSharp;
+        for (wchar_t const* p = sharpness; *p != L'\0'; ++p) {
+            if (*p < 128) narrowSharp += static_cast<char>(*p);
+        }
+        std::string_view sv = narrowSharp;
+        while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t')) sv.remove_prefix(1);
+        if (!sv.empty() && sv.front() == '+') sv.remove_prefix(1);
+        double parsed = 0.5;
+        auto const [end, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), parsed);
+        if (ec == std::errc() && end != sv.data() && std::isfinite(parsed)) {
+            sharpValue = parsed;
+        }
+    }
+    vu::Settings const s = vu::Parse(narrowMethod, sharpValue);
     std::lock_guard<std::mutex> const lock(gMutex);
     bool const wantDenoise = denoise[0] == L'1';
     if (wantDenoise != gDenoise) {

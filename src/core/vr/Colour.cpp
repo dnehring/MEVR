@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <utility>
@@ -71,9 +72,16 @@ std::optional<float> Number(Section const& section, char const* key) {
     if (it == section.end() || it->second.empty()) {
         return std::nullopt;
     }
-    char* end = nullptr;
-    double const v = std::strtod(it->second.c_str(), &end);
-    if (end == it->second.c_str() || !std::isfinite(v)) {
+    std::string_view sv = it->second;
+    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t')) {
+        sv.remove_prefix(1);
+    }
+    if (!sv.empty() && sv.front() == '+') {
+        sv.remove_prefix(1);
+    }
+    double v = 0.0;
+    auto const [end, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), v);
+    if (ec != std::errc() || end == sv.data() || !std::isfinite(v)) {
         return std::nullopt;
     }
     return static_cast<float>(v);

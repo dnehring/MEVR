@@ -54,6 +54,7 @@ struct Functions {
     HMODULE module = nullptr;
     MevrVoiceStartupFn startup = nullptr;
     MevrVoiceShutdownFn shutdown = nullptr;
+    MevrVoiceSignalStopFn signalStop = nullptr;
     MevrVoiceListenFn listen = nullptr;
     MevrVoiceTakeFn take = nullptr;
     MevrVoiceStateFn state = nullptr;
@@ -244,6 +245,7 @@ std::string EnsureDll(Settings const& settings) {
     bool const ok = Resolve(module, "MevrVoiceStartup", f.startup) && Resolve(module, "MevrVoiceShutdown", f.shutdown) && Resolve(module, "MevrVoiceListen", f.listen) &&
         Resolve(module, "MevrVoiceTake", f.take) && Resolve(module, "MevrVoiceState", f.state) && Resolve(module, "MevrVoiceFeedFile", f.feedFile) &&
         Resolve(module, "MevrVoiceSetKeyterms", f.setKeyterms) && Resolve(module, "MevrVoiceApiVersion", f.apiVersion) && Resolve(module, "MevrVoiceDevices", f.devices);
+    Resolve(module, "MevrVoiceSignalStop", f.signalStop);  // optional for older deployed MEVR-Voice.dll
     int const version = f.apiVersion != nullptr ? f.apiVersion() : -1;
     if (!ok || version != MEVR_VOICE_API_VERSION) {
         FreeLibrary(module);
@@ -495,6 +497,21 @@ void OnPresent() {
             log::Info("voice: {}; device \"{}\"; {} listens, {} lines, the last partial cost {} ms; level {:.3f}{}", s.status == 2 ? "ready" : "failed", s.device, s.listens, s.lines,
                 s.transcribeMs, s.level, s.error[0] != '\0' ? std::format("; error: {}", s.error) : std::string());
         }
+    }
+}
+
+void SignalStop() {
+    gModListen.store(0, std::memory_order_relaxed);
+    gStopping.store(true, std::memory_order_release);
+    if (gDllLoaded.load(std::memory_order_acquire) && gFns.signalStop != nullptr) {
+        gFns.signalStop();
+    }
+    // Detach the joinable worker handle so CRT static ~std::thread() during DLL_PROCESS_DETACH cannot std::terminate().
+    if (gJobMutex.try_lock()) {
+        if (gJob.joinable()) gJob.detach();
+        gJobMutex.unlock();
+    } else if (gJob.joinable()) {
+        gJob.detach();
     }
 }
 

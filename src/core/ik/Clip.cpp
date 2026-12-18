@@ -158,11 +158,17 @@ double SecondsAtPhase(Clip const& c, double phase) {
 Sample At(Clip const& c, double seconds) {
     Sample s;
     int const span = c.loopEnd - c.loopStart;
-    double phase = std::fmod(seconds * c.fps, static_cast<double>(span));
-    if (phase < 0.0 || !std::isfinite(phase)) {
-        phase = 0.0;
+    if (c.clip.empty() || span <= 0 || c.loopStart < 0 || static_cast<std::size_t>(c.loopEnd) >= c.clip.size() || !(c.fps > 0.0)) {
+        return s;
     }
-    int const i = static_cast<int>(std::floor(phase));
+    double phase = std::isfinite(seconds) ? std::fmod(seconds * c.fps, static_cast<double>(span)) : 0.0;
+    if (!std::isfinite(phase)) {
+        phase = 0.0;
+    } else if (phase < 0.0) {
+        phase += static_cast<double>(span);
+        if (phase >= static_cast<double>(span)) phase = 0.0;
+    }
+    int const i = std::clamp(static_cast<int>(std::floor(phase)), 0, span - 1);
     double const f = phase - i;
     Clip::Frame const& a = c.clip[static_cast<std::size_t>(c.loopStart + i)];
     Clip::Frame const& b = c.clip[static_cast<std::size_t>((std::min)(c.loopStart + i + 1, c.loopEnd))];

@@ -31,6 +31,8 @@ extern "C" {
 // Starts the microphone and loads the models on a worker. 0, or a negative error. Logs through config->log.
 __declspec(dllexport) int MevrVoiceStartup(MevrVoiceConfig const* config);
 __declspec(dllexport) void MevrVoiceShutdown();
+// Non-blocking stop for DLL_PROCESS_DETACH: signals worker threads to stop and detaches handles without joining under loader lock.
+__declspec(dllexport) void MevrVoiceSignalStop();
 // Push-to-talk: 1 opens a stream and feeds the microphone into it, 0 ends it after the tail; the final transcript follows.
 // 2 is the open listen (Thespian mode, research/70): the same stream, the game's audio not ducked; it lasts until 0 or 1.
 // While one is open a fed file (MevrVoiceFeedFile) is heard in the microphone's place and doesn't end the listen.
@@ -50,6 +52,7 @@ __declspec(dllexport) int MevrVoiceDevices(char* names, std::uint32_t size, int*
 
 using MevrVoiceStartupFn = decltype(&MevrVoiceStartup);
 using MevrVoiceShutdownFn = decltype(&MevrVoiceShutdown);
+using MevrVoiceSignalStopFn = decltype(&MevrVoiceSignalStop);
 using MevrVoiceListenFn = decltype(&MevrVoiceListen);
 using MevrVoiceTakeFn = decltype(&MevrVoiceTake);
 using MevrVoiceStateFn = decltype(&MevrVoiceState);

@@ -81,6 +81,7 @@ constexpr std::uint64_t kLogEveryMs = 10000;
 Settings gSettings;
 TemporalGuides gTemporal[2];
 bool gGuidesDrawn = false;
+std::mutex gStatusMutex;
 #if defined(MEVR_STEREO_NGX)
 int gDlssMode = 0;
 dlss::Quality gSrQuality = dlss::Quality::Quality;
@@ -200,7 +201,10 @@ void PrepareSr(ID3D11Device* device, void* session, dlss::Grid grid, char const*
     gSrGrid = grid;
     gSrDevice = device;
     gSrSession = session;
-    gLastSrPair = 0;
+    {
+        std::lock_guard<std::mutex> lock(gStatusMutex);
+        gLastSrPair = 0;
+    }
     gLastSrEye = {};
     gAfwSrSubmit = 0;
     log::Info("stereo DLSS: mode {} {}x{} to {}x{} per eye, driver recommended model input {}x{}, {} setup {} ms",
@@ -265,6 +269,7 @@ void LoadSettings() {
     wchar_t world[32]{};
     vr::settings_file::String(L"Stereo", L"depthWorld", L"foreground", world, 32, path.c_str());
     gSettings.worldAtForeground = std::wstring(world) != L"clear";
+    gSettings.depthCensus = vr::settings_file::Int(L"Debug", L"depthCensus", 0, path.c_str()) != 0;
     if (gSettings.on && !gSettings.handToRuntime) {
         log::Info("depth layer: DLSS Super Resolution captures the eyes' depth for its guides; none is handed to the runtime "
                   "([Stereo] submitDepth = 0; research/78 \"Broken on Quest 3 through Virtual Desktop\")");
@@ -722,6 +727,9 @@ struct SavedState {
     D3D11_PRIMITIVE_TOPOLOGY topology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
     ComPtr<ID3D11InputLayout> layout;
     ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11GeometryShader> gs;
+    ComPtr<ID3D11HullShader> hs;
+    ComPtr<ID3D11DomainShader> ds;
     ComPtr<ID3D11PixelShader> ps;
     ComPtr<ID3D11ShaderResourceView> srv[4];
     UINT srvCount = gSettings.temporalGuides ? 4 : 2;
@@ -739,11 +747,17 @@ struct SavedState {
         c->IAGetPrimitiveTopology(&topology);
         c->IAGetInputLayout(&layout);
         c->VSGetShader(&vs, nullptr, nullptr);
+        c->GSGetShader(&gs, nullptr, nullptr);
+        c->HSGetShader(&hs, nullptr, nullptr);
+        c->DSGetShader(&ds, nullptr, nullptr);
         c->PSGetShader(&ps, nullptr, nullptr);
         ID3D11ShaderResourceView* s[4]{};
         c->PSGetShaderResources(0, srvCount, s);
         for (UINT i = 0; i < srvCount; ++i) srv[i].Attach(s[i]);
         c->PSGetConstantBuffers(0, 1, &cb);
+        c->GSSetShader(nullptr, nullptr, 0);
+        c->HSSetShader(nullptr, nullptr, 0);
+        c->DSSetShader(nullptr, nullptr, 0);
     }
     ~SavedState() {
         ID3D11RenderTargetView* r[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
@@ -758,6 +772,9 @@ struct SavedState {
         c->IASetPrimitiveTopology(topology);
         c->IASetInputLayout(layout.Get());
         c->VSSetShader(vs.Get(), nullptr, 0);
+        c->GSSetShader(gs.Get(), nullptr, 0);
+        c->HSSetShader(hs.Get(), nullptr, 0);
+        c->DSSetShader(ds.Get(), nullptr, 0);
         c->PSSetShader(ps.Get(), nullptr, 0);
         ID3D11ShaderResourceView* s[4] = {srv[0].Get(), srv[1].Get(), srv[2].Get(), srv[3].Get()};
         c->PSSetShaderResources(0, srvCount, s);
@@ -981,7 +998,7 @@ ShotResult WriteEye(std::filesystem::path const& dir, std::string const& stamp, 
     }
     if (motion) {
         auto const path = dir / (stamp + "-" + eyeName + ".mevrmotion");
-        auto const tmp = dir / (path.filename().string() + ".tmp");
+        auto const tmp = dir / (ini::Utf8(path.filename()) + ".tmp");
         std::ofstream out(tmp, std::ios::binary);
         auto const bytes = static_cast<std::streamsize>(luma.size() * sizeof(float));
         out.write(reinterpret_cast<char const*>(motion), sizeof(*motion));
@@ -996,7 +1013,7 @@ ShotResult WriteEye(std::filesystem::path const& dir, std::string const& stamp, 
             r.error += " motion snapshot write failed";
             std::filesystem::remove(tmp, ec);
         } else {
-            r.motionFile = path.filename().string();
+            r.motionFile = ini::Utf8(path.filename());
         }
     }
     return r;
@@ -1175,6 +1192,7 @@ struct Sample {
     std::string label;
     int presents = 0;
     Staged items[6];   // first eye world, final; replay world, final; submitted left, right (slice or the wide image)
+    std::array<Image, 6> readback;   // retain already-mapped items across Presents
     bool wide = false;
     std::uint32_t eyeWidth = 0;
 };
@@ -1184,16 +1202,16 @@ void FinishSample(ID3D11DeviceContext* c) {
     if (gSample == nullptr || ++gSample->presents < 3) {
         return;
     }
-    auto images = std::make_shared<std::array<Image, 6>>();
     bool ready = true;
     for (int i = 0; i < 6; ++i) {
-        if (gSample->items[i].texture != nullptr && !MapInto(c, gSample->items[i], (*images)[i])) {
+        if (gSample->items[i].texture != nullptr && !MapInto(c, gSample->items[i], gSample->readback[i])) {
             ready = false;
         }
     }
     if (!ready && gSample->presents < 30) {
         return;
     }
+    auto images = std::make_shared<std::array<Image, 6>>(std::move(gSample->readback));
     std::string const label = gSample->label;
     bool const wide = gSample->wide;
     int const ew = static_cast<int>(gSample->eyeWidth);
@@ -1317,7 +1335,6 @@ struct Status {
     int worldFrames = 0;   // frames whose both eyes had a world copy (the foreground's clear seen)
     std::uint64_t threadChanges = 0, threadMismatches = 0;
 };
-std::mutex gStatusMutex;
 Status gStatus;
 std::uint64_t gLoggedMs = 0;
 core::JumpGuard gJump;
@@ -1378,7 +1395,9 @@ void LogWindow() {
     for (Limited* l : {&gVerdictLog, &gSourceLog, &gThreadLog, &gChainLog}) {
         *l = {};
     }
-    gCensusDue = true;   // the next frame that may carry depth counts its depth targets and samples its depth values
+    if (gSettings.depthCensus) {
+        gCensusDue = true;   // opt-in ([Debug] depthCensus = 1): sample depth targets once per 10 s window
+    }
     gGpuMsSum = 0.0;
     gGpuSamples = 0;
     if (gGuideSamples) {
@@ -1408,10 +1427,10 @@ void DropCaptures() {
 void ScheduleSample() {
     gCensus = false;
     if (gMayCapture) {
-        if (gCensusLogged < kTapLogFrames) {
+        if (gSettings.depthCensus && gCensusLogged < kTapLogFrames) {
             gCensusLabel = std::format("gameplay frame {}", ++gCensusLogged);
             gCensus = true;
-        } else if (gCensusDue) {
+        } else if (gSettings.depthCensus && gCensusDue) {
             gCensusLabel = "the 10 s sample";
             gCensus = true;
             gCensusDue = false;
@@ -1489,7 +1508,7 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
 
     core::Facts f;
     f.enabled = gSettings.on && !gFaulted;
-    f.extension = gInstanceHas;
+    f.extension = !gSettings.handToRuntime || gInstanceHas;
     f.worldLayer = frame.worldLayer;
     f.headValid = frame.headValid;
     f.stereo2 = frame.stereo2;
@@ -1542,12 +1561,45 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
     XrSession const session = static_cast<XrSession>(frame.session);
     ComPtr<ID3D11Device> device;
     c->GetDevice(&device);
+    bool const needRuntimeChain = gSettings.handToRuntime;
     if (why == core::Why::Submitted && (device == nullptr || !EnsurePipeline(device.Get()) ||
-                                        !EnsureChain(session, frame.eyeWidth[0], frame.eyeHeight[0]))) {
+                                        (needRuntimeChain && !EnsureChain(session, frame.eyeWidth[0], frame.eyeHeight[0])))) {
         why = core::Why::NoSwapchain;
     }
     bool drawn = false;
-    if (why == core::Why::Submitted) {
+    if (why == core::Why::Submitted && !needRuntimeChain) {
+        // DLSS SR / temporal guides alone (submitDepth = 0): never allocate or acquire an OpenXR depth swapchain or run
+        // the unused depth resample pass. Run temporal guides only (or reuse the guides StereoDlssPair already built).
+        std::array<GuideSample, 2> guides{};
+        if (gSettings.temporalGuides && frame.gameMode == 0 && frame.metricMode == 2 &&
+            depth.matchedRasterPair && frame.worldIdentity && frame.captureSequence &&
+            (frame.pass0Eye == 0 || frame.pass0Eye == 1)) {
+#if defined(MEVR_STEREO_NGX)
+            if (gEarlyGuides[0].pair == frame.captureSequence && gEarlyGuides[1].pair == frame.captureSequence) {
+                guides = gEarlyGuides;
+            } else
+#endif
+            {
+                SavedState const saved(c);
+                c->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
+                c->OMSetDepthStencilState(nullptr, 0);
+                c->RSSetState(gPipe.raster.Get());
+                c->IASetInputLayout(nullptr);
+                c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                c->VSSetShader(gPipe.vs.Get(), nullptr, 0);
+                for (int e = 0; e < 2; ++e) {
+                    int const pass = e == frame.pass0Eye ? 0 : 1;
+                    guides[e] = gTemporal[e].Draw(device.Get(), frame, pass, depth.pass[pass], gFrames, gMotionEpoch, scale);
+                }
+            }
+            gGuidesDrawn = guides[0].texture && guides[1].texture;
+        }
+        drawn = true;
+        StartShot(device.Get(), c, nullptr, frame, submitted, depth, guides);
+        if (gCensus) {
+            StartSample(device.Get(), c, nullptr, frame, depth);
+        }
+    } else if (why == core::Why::Submitted) {
         std::uint32_t index = 0;
         XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
         XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
@@ -1664,23 +1716,23 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
         StartSample(device.Get(), c, nullptr, frame, depth);   // not submitted: the copies alone
     }
     if (why == core::Why::Submitted) {
-        bool const wide = gChain.layout == Layout::Wide;
-        for (int e = 0; e < 2; ++e) {
-            XrCompositionLayerDepthInfoKHR& info = gInfo[e];
-            info = {XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR};
-            info.subImage.swapchain = gChain.handle;
-            info.subImage.imageArrayIndex = wide ? 0u : static_cast<std::uint32_t>(e);
-            info.subImage.imageRect = views[e].subImage.imageRect;   // the colour's rect: the same grid
-            if (wide) {
-                info.subImage.imageRect.offset.x += static_cast<std::int32_t>(e * gChain.width);
-            }
-            info.minDepth = submitted.minDepth;
-            info.maxDepth = submitted.maxDepth;
-            info.nearZ = static_cast<float>(submitted.nearZ);
-            info.farZ = static_cast<float>(submitted.farZ);
-            info.next = views[e].next;   // whatever was chained before stays after ours
-            if (gSettings.handToRuntime) {
-                views[e].next = &info;   // DLSS alone keeps it in the mod (research/78: Virtual Desktop broke on it)
+        if (needRuntimeChain) {
+            bool const wide = gChain.layout == Layout::Wide;
+            for (int e = 0; e < 2; ++e) {
+                XrCompositionLayerDepthInfoKHR& info = gInfo[e];
+                info = {XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR};
+                info.subImage.swapchain = gChain.handle;
+                info.subImage.imageArrayIndex = wide ? 0u : static_cast<std::uint32_t>(e);
+                info.subImage.imageRect = views[e].subImage.imageRect;   // the colour's rect: the same grid
+                if (wide) {
+                    info.subImage.imageRect.offset.x += static_cast<std::int32_t>(e * gChain.width);
+                }
+                info.minDepth = submitted.minDepth;
+                info.maxDepth = submitted.maxDepth;
+                info.nearZ = static_cast<float>(submitted.nearZ);
+                info.farZ = static_cast<float>(submitted.farZ);
+                info.next = views[e].next;   // whatever was chained before stays after ours
+                views[e].next = &info;
             }
         }
         int worldBoth = depth.worldBoth ? 1 : 0;
@@ -1717,7 +1769,8 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
     }
     // The next frame's taps copy only if this frame's presentation could carry depth (research/78 section 6.1).
     core::Facts next = f;
-    next.swapchain = !gChain.noFormat && (gChain.handle != XR_NULL_HANDLE || gChain.failedMs == 0 || swapchains::RetryDue(gChain.failedMs));
+    next.swapchain = !needRuntimeChain ||
+        (!gChain.noFormat && (gChain.handle != XR_NULL_HANDLE || gChain.failedMs == 0 || swapchains::RetryDue(gChain.failedMs)));
     gMayCapture = core::MayCapture(next);
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     // research/78 "AFW with DLSS": a hybrid frame's near pass has depth terms of its own, so the pair's range never reads
@@ -1808,6 +1861,7 @@ void CaptureOnly(MevrSeams::DepthLayerFrame const& frame) {
 } // namespace
 #if defined(MEVR_STEREO_NGX)
 DlssStatus SessionDlssStatus() noexcept {
+    std::lock_guard lock(gStatusMutex);
     DlssStatus status{gDlssMode, static_cast<int>(gSrQuality), gLastSrPair != 0, gDlssFailed};
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     status.baseWidth = gDlssBaseWidth;
@@ -1884,7 +1938,10 @@ ID3D11Texture2D* AlternateEyeSr(ID3D11DeviceContext* ctx, void* session, std::ui
             // The eye's previous image is two frames back (the game alternates the whole eye): stride 2.
             auto& g = gEarlyGuides[eye];
             g = gTemporal[eye].Draw(device.Get(), frame, 0, depth, gFrames, gMotionEpoch, scale, 2);
-            if (!g.motion) return reject("sr-guides");
+            if (!g.motion) {
+                MevrSeams::StereoDlssTiming(ctx, 3);
+                return reject("sr-guides");
+            }
             input = {g.colour, g.depthLuma, g.motion, g.jitter};
             reset = reset || g.previousPair != gLastSrEye[eye];
         }
@@ -1899,8 +1956,12 @@ ID3D11Texture2D* AlternateEyeSr(ID3D11DeviceContext* ctx, void* session, std::ui
                       desc.Width, desc.Height, gSrGrid.targetWidth, gSrGrid.targetHeight, sequence, reset ? ", history reset" : "");
         return output;
     } catch (const std::exception& error) {
+        MevrSeams::StereoDlssTiming(ctx, 3);
         gSr.reset();
-        gDlssFailed = true;
+        {
+            std::lock_guard lock(gStatusMutex);
+            gDlssFailed = true;
+        }
         ::mevr::host::mip_bias::SetBias(0.f);   // the bias is DLSS's: a picture without it samples as the game does
         log::Warn("stereo DLSS: alternate frame warping: off for this session: {}", error.what());
         mevr::d3d11::video_memory::Failed(nullptr, "stereo DLSS (alternate frame warping)");
@@ -1922,12 +1983,15 @@ bool StereoDlssNeedsPrewarm() noexcept { return StereoDlssWanted() && !dl::gWarm
 void StereoDlssStopped() noexcept {
     dl::gWalkCapture.SessionEnded();
     dl::gSr.reset();
-    dl::gLastSrPair = 0;
+    {
+        std::lock_guard<std::mutex> lock(dl::gStatusMutex);
+        dl::gLastSrPair = 0;
+        dl::gDlssFailed = false;
+    }
     dl::gLastSrEye = {};
     dl::gLastSrSubmit = 0;
     dl::gAfwSrSubmit = 0;
     dl::gEarlyGuides = {};
-    dl::gDlssFailed = false;
     dl::gWarmupTried = false;
     dl::gActiveTimer = nullptr;
     dl::gSrTimers = {};
@@ -1936,7 +2000,7 @@ void StereoDlssStopped() noexcept {
 }
 void StereoDlssPrewarm(ID3D11DeviceContext* ctx, void* session, ID3D11Texture2D* source, unsigned width,
                        unsigned height) noexcept {
-    if (!StereoDlssNeedsPrewarm() || !width || !height)
+    if (!StereoDlssNeedsPrewarm() || !ctx || !source || !width || !height)
         return;
     D3D11_TEXTURE2D_DESC desc{};
     source->GetDesc(&desc);
@@ -1957,6 +2021,10 @@ void StereoDlssTiming(ID3D11DeviceContext* ctx, unsigned point) noexcept {
     if (!gSrTiming || !ctx || point > 3)
         return;
     if (point == 0) {
+        if (gActiveTimer && gActiveTimer->disjoint) {
+            ctx->End(gActiveTimer->disjoint.Get());
+            gActiveTimer->pending = false;
+        }
         gActiveTimer = nullptr;
         bool const oneEye = gSrTimingOneEye;
         gSrTimingOneEye = false;
@@ -2026,7 +2094,7 @@ bool StereoDlssPair(const DepthLayerFrame& frame, ID3D11Texture2D* output[2]) no
     if (!ctx || !frame.colour[0] || !frame.colour[1] || frame.colour[0] == frame.colour[1] ||
         !StereoDlssWanted() || !frame.worldIdentity || !gMayCapture || gThreads.mixed ||
         gThreads.present != GetCurrentThreadId() || gThreads.frame != gThreads.present ||
-        (frame.pass0Eye != 0 && frame.pass0Eye != 1) || capture::HeldView(0))
+        (frame.pass0Eye != 0 && frame.pass0Eye != 1) || capture::HeldView(frame.gameMode))
         return false;
 #if defined(MEVR_WITH_MAIN_MENU)
     if (host::main_menu::IsOpen())
@@ -2091,19 +2159,26 @@ bool StereoDlssPair(const DepthLayerFrame& frame, ID3D11Texture2D* output[2]) no
         for (int e = 0; e < 2; ++e) {
             int const pass = e == frame.pass0Eye ? 0 : 1;
             output[pass] = pair[e];
-#if defined(MEVR_WITH_HALCYON)
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
             mevr::host::testloop::OnDlssEye(e, frame.colour[pass], pair[e]);
 #endif
             gEarlyGuides[e].dlssMode = gDlssMode;
         }
         if (!gLastSrPair)
             log::Info("stereo DLSS: both model outputs supplied to the eye copy, pair {}", frame.captureSequence);
-        gLastSrPair = frame.captureSequence;
+        {
+            std::lock_guard lock(gStatusMutex);
+            gLastSrPair = frame.captureSequence;
+        }
         gLastSrSubmit = gFrames;
         return true;
     } catch (const std::exception& error) {
+        StereoDlssTiming(ctx, 3);
         gSr.reset();
-        gDlssFailed = true;
+        {
+            std::lock_guard lock(gStatusMutex);
+            gDlssFailed = true;
+        }
         ::mevr::host::mip_bias::SetBias(0.f);   // the bias is DLSS's: a picture without it samples as the game does
         log::Warn("stereo DLSS: using spatial eye copies for this session: {}", error.what());
         mevr::d3d11::video_memory::Failed(nullptr, "stereo DLSS");
@@ -2113,7 +2188,7 @@ bool StereoDlssPair(const DepthLayerFrame& frame, ID3D11Texture2D* output[2]) no
 #endif
 
 bool TemporalGuidesWanted() noexcept {
-    return dl::gSettings.temporalGuides && dl::gSettings.on && dl::gInstanceHas && !dl::gFaulted;
+    return dl::gSettings.temporalGuides && dl::gSettings.on && (!dl::gSettings.handToRuntime || dl::gInstanceHas) && !dl::gFaulted;
 }
 
 void TemporalRasterOffset(float ndc[2]) noexcept {
@@ -2158,7 +2233,7 @@ bool DepthLayerWanted() noexcept {
 void DepthLayerInstance(bool enabled) noexcept {
     dl::LoadSettings();
     dl::gInstanceHas = enabled && dl::gSettings.on;
-    if (!dl::gSettings.on) {
+    auto maybeCaptureOnly = []() {
         // The power VFX's own capture (research/86 section 9.8): only where the game's capture offers its depth to them.
         bool wanted = mevr::host::vfx::Enabled();
 #if defined(MEVR_WITH_HALCYON_LE2)
@@ -2171,21 +2246,40 @@ void DepthLayerInstance(bool enabled) noexcept {
             dl::gCaptureOnly = true;
             dl::capture::Install(true);
             mevr::log::Info("depth layer: capture only, the eyes' world depth is copied for active effects");
+            return true;
+        }
+        return false;
+    };
+    if (!dl::gSettings.on) {
+        maybeCaptureOnly();
+        return;
+    }
+    if (dl::gSettings.handToRuntime && !dl::gInstanceHas) {
+        mevr::log::Warn("depth layer: [Stereo] submitDepth = 1, but the runtime doesn't list {}: no depth is submitted", dl::kExtension);
+        if (dl::gSettings.temporalGuides) {
+            // Keep internal depth capture + motion-vector/temporal-guide pass active for DLSS without XR depth submission.
+            dl::gSettings.handToRuntime = false;
+            dl::capture::Install(true);
+            mevr::log::Info("depth layer: keeping depth capture active for DLSS Super Resolution without runtime depth submission");
+        } else if (!maybeCaptureOnly()) {
+            dl::capture::Install(false);
         }
         return;
     }
-    dl::capture::Install(dl::gInstanceHas);
-    if (!dl::gInstanceHas) {
-        mevr::log::Warn("depth layer: [Stereo] submitDepth = 1, but the runtime doesn't list {}: no depth is submitted", dl::kExtension);
+    bool const active = dl::gSettings.on && (!dl::gSettings.handToRuntime || dl::gInstanceHas);
+    dl::capture::Install(active);
+    if (!dl::gSettings.handToRuntime && !dl::gInstanceHas) {
+        mevr::log::Info("depth layer: {} not listed by runtime; depth capture stays active for DLSS Super Resolution alone", dl::kExtension);
     }
 }
 
 bool DepthLayerActive() noexcept {
-    return (dl::gSettings.on && dl::gInstanceHas && !dl::gFaulted) || (dl::gCaptureOnly && !dl::gFaulted);
+    return (dl::gSettings.on && (!dl::gSettings.handToRuntime || dl::gInstanceHas) && !dl::gFaulted) ||
+           (dl::gCaptureOnly && !dl::gFaulted);
 }
 
 void DepthLayerSubmit(const DepthLayerFrame& frame, void* views) noexcept {
-    if (!dl::gSettings.on) {
+    if (!dl::gSettings.on || (dl::gSettings.handToRuntime && !dl::gInstanceHas)) {
         if (dl::gCaptureOnly) {
             __try {
                 dl::CaptureOnly(frame);

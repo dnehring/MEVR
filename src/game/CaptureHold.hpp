@@ -38,6 +38,6 @@ void Tick(float deltaSeconds, BlankedPublisher publishBlanked = nullptr);
 std::string Status();
 // Every capture this module switched off switched on again (the setting turned off); game thread.
 void ReleaseAll();
-void Shutdown();
+void Shutdown(bool exiting = false);
 
 } // namespace mevr::game::capture_hold

@@ -418,7 +418,7 @@ void ReloadOnB(double now, bool on, Link const& link, double strength) {
     vr::controllers::State const controllers = vr::controllers::Latest();
     auto const mode = head_tracking::GameMode();
     gYOwned = on && mode && *mode == 0 && vr::host_view::Latest().valid && controllers.active && !body_calibration::Calibrating() &&
-        !melee::BIsGameButton();
+        !link.blockedByUi && !melee::BIsGameButton();
     bool const down = controllers.active && controllers.right.secondary;
     bool const pressed = down && !gYWasDown;
     gYWasDown = down;

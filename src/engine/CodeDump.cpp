@@ -37,12 +37,12 @@ bool IsReadable(std::uint8_t const* start, std::size_t size) {
 }
 
 std::filesystem::path DumpDirectory() {
-    char* appData = nullptr;
+    wchar_t* appData = nullptr;
     std::size_t length = 0;
-    if (_dupenv_s(&appData, &length, "LOCALAPPDATA") != 0 || appData == nullptr) {
+    if (_wdupenv_s(&appData, &length, L"LOCALAPPDATA") != 0 || appData == nullptr) {
         return {};
     }
-    std::filesystem::path dir = std::filesystem::path(appData) / "MEVR" / "dump";
+    std::filesystem::path dir = std::filesystem::path(appData) / L"MEVR" / L"dump";
     std::free(appData);
     return dir;
 }

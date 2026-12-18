@@ -306,12 +306,11 @@ void OnProcessEvent(ue3::Object* context, ue3::Function* /*function*/, void* par
     Apply(context, AimForReturn(parms), "HandAim.aim (PE return)");
 }
 
-#if defined(MEVR_GAME_LE1)
 // A muzzle through a wall (research/14 "Open risks"): started at the muzzle, the shot would begin on the wall's far side.
 // The line from the pawn's own start (inside Shepard: what GetWeaponStartTraceLocation answered) to the muzzle is traced
 // against the world (Actor.Trace on the pawn, which ignores it; bTraceActors off: walls and level geometry, not people);
 // if something is in the way, the shot starts kWallPullbackUnits short of it, on Shepard's side.
-ue3::FunctionRef gWallTraceFn{"Engine.Actor.Trace"};
+ue3::FunctionRef gWallTraceFn{"Engine.Actor.Trace", ue3::kEveryGame};
 constexpr double kWallPullbackUnits = 2.0;
 constexpr double kWallCheckMaxUnits = 250.0;  // a pawn start farther from the muzzle than this isn't Shepard's: no check
 bool gLoggedWalled = false;
@@ -361,6 +360,8 @@ std::optional<engine::UnrealVector> WallBeforeMuzzle(ue3::Object* pawn, engine::
     }
     return along(std::max(0.0, t - kWallPullbackUnits));
 }
+
+#if defined(MEVR_GAME_LE1)
 
 // The shot's start: the pawn's answer goes back through the parms, so rewriting it here moves the
 // trace to the muzzle. Only for the local player's pawn while shots follow the barrel.
@@ -587,9 +588,24 @@ void OnStartTraceCall(ue3::Object* context, ue3::Function* /*function*/, void* r
     }
     engine::UnrealVector const m = muzzle->location;
     double const s = ((at->x - m.x) * f.x + (at->y - m.y) * f.y + (at->z - m.z) * f.z) / along;
-    engine::UnrealVector const start{m.x + d.x * s, m.y + d.y * s, m.z + d.z * s};
+    engine::UnrealVector start{m.x + d.x * s, m.y + d.y * s, m.z + d.z * s};
+    engine::UnrealVector const rawStart = start;
     ue3::Vector& out = *static_cast<ue3::Vector*>(result);
     engine::UnrealVector const game{out.x, out.y, out.z};
+    std::optional<engine::UnrealVector> const wall = WallBeforeMuzzle(pawn, game, start);
+    if (wall) {
+        start = *wall;
+        gStartsWalled.fetch_add(1, std::memory_order_relaxed);
+        ULONGLONG const now = GetTickCount64();
+        if (!gLoggedWalled || now >= gNextWalledLogMs) {
+            gLoggedWalled = true;
+            gNextWalledLogMs = now + 5000;
+            log::Info("hand aim: the barrel line is through a wall: this shot starts {:.0f} units short of the barrel-plane start, on Shepard's side",
+                Distance(start, rawStart));
+        }
+    }
+    gLastStartWritten = start;
+    gLastStartWalled = wall.has_value();
     out = {static_cast<float>(start.x), static_cast<float>(start.y), static_cast<float>(start.z)};
     write_journal::Wrote("HandAim.start trace (CF result)", &out);
     gStartsMoved.fetch_add(1, std::memory_order_relaxed);
@@ -620,7 +636,13 @@ void OnFireStartCall(ue3::Object* context, ue3::Function* /*function*/, void* re
     }
     ue3::Vector& out = *static_cast<ue3::Vector*>(result);
     engine::UnrealVector const game{out.x, out.y, out.z};
-    out = {static_cast<float>(muzzle->location.x), static_cast<float>(muzzle->location.y), static_cast<float>(muzzle->location.z)};
+    engine::UnrealVector chosen = muzzle->location;
+    // Trace from the weapon's own stock start (at weapon/shoulder height) rather than waist/pelvis center so firing over cover isn't blocked.
+    if (std::optional<engine::UnrealVector> const wall = WallBeforeMuzzle(pawn, game, chosen)) {
+        chosen = *wall;
+        gStartsWalled.fetch_add(1, std::memory_order_relaxed);
+    }
+    out = {static_cast<float>(chosen.x), static_cast<float>(chosen.y), static_cast<float>(chosen.z)};
     write_journal::Wrote("HandAim.fire start (CF result)", &out);
     if (!gLoggedFireStart) {
         gLoggedFireStart = true;

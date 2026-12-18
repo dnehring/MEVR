@@ -164,6 +164,15 @@ void TestGaitPhase() {
     }
     auto const none = clip::Load(*json::Parse(MakeClip(10, 2, 8)), &error);
     CHECK(none.has_value() && !none->HasPhase() && clip::GaitPhase(*none, 0.1) == 0.0 && clip::SecondsAtPhase(*none, 0.5) == 0.0);
+    // Empty/degenerate clip and negative/NaN sample times must never crash or index out of bounds.
+    clip::Clip empty;
+    CHECK(clip::At(empty, 0.0).locals.empty());
+    CHECK(clip::At(empty, -1.0).locals.empty());
+    if (none) {
+        auto const neg = clip::At(*none, -5.0);
+        auto const nan = clip::At(*none, std::numeric_limits<double>::quiet_NaN());
+        CHECK(neg.locals.size() == none->bones.size() && nan.locals.size() == none->bones.size());
+    }
 }
 
 } // namespace

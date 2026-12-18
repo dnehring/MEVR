@@ -249,9 +249,54 @@ inline std::atomic<bool> g_narrowEpisode{false};
 // nothing. `valid` false: that pass renders on the CPU's own window (mode 0 or 1, a lowered latch, an orthographic view).
 struct WrittenFrustum
 {
+    // Seqlock: odd during game-thread write, even when quiescent. Render thread retries if sequence changes or is odd.
+    std::atomic<std::uint32_t> seq{0};
     std::atomic<float> tan[4] = {};      // left, right, up, down x zoom, as written
     std::atomic<float> cpuTanH{0.0f}, cpuTanV{0.0f};
     std::atomic<bool> valid{false};
+
+    void Invalidate() noexcept
+    {
+        const std::uint32_t s = seq.load(std::memory_order_relaxed);
+        seq.store(s + 1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        valid.store(false, std::memory_order_relaxed);
+        seq.store(s + 2, std::memory_order_release);
+    }
+
+    void Publish(float const tanIn[4], float tanH, float tanV) noexcept
+    {
+        const std::uint32_t s = seq.load(std::memory_order_relaxed);
+        seq.store(s + 1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        for (int k = 0; k < 4; ++k) tan[k].store(tanIn[k], std::memory_order_relaxed);
+        cpuTanH.store(tanH, std::memory_order_relaxed);
+        cpuTanV.store(tanV, std::memory_order_relaxed);
+        valid.store(true, std::memory_order_relaxed);
+        seq.store(s + 2, std::memory_order_release);
+    }
+
+    bool Read(float tanOut[4], float& outTanH, float& outTanV) const noexcept
+    {
+        for (int tries = 0; tries < 4; ++tries)
+        {
+            const std::uint32_t s1 = seq.load(std::memory_order_acquire);
+            if ((s1 & 1u) != 0) continue;
+            const bool v = valid.load(std::memory_order_relaxed);
+            if (!v)
+            {
+                std::atomic_thread_fence(std::memory_order_acquire);
+                if (seq.load(std::memory_order_relaxed) == s1) return false;
+                continue;
+            }
+            for (int k = 0; k < 4; ++k) tanOut[k] = tan[k].load(std::memory_order_relaxed);
+            outTanH = cpuTanH.load(std::memory_order_relaxed);
+            outTanV = cpuTanV.load(std::memory_order_relaxed);
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (seq.load(std::memory_order_relaxed) == s1) return true;
+        }
+        return false;
+    }
 };
 inline WrittenFrustum g_written[2];
 
@@ -493,7 +538,7 @@ void ApplyEyeFrustum(std::uintptr_t sv, ViewFields const& f, Plan const& plan, b
                      float const* rasterDepthAB = nullptr) noexcept
 {
     const int pass = replay ? 1 : 0;
-    g_written[pass].valid.store(false, std::memory_order_relaxed);   // until this pass's frustum is written below
+    g_written[pass].Invalidate();   // until this pass's frustum is written below
     if (plan.mode != 2) return;
     const Pass& p = plan.passes[pass];
     const float z = (zoom > 0.01f) ? zoom : 1.0f;
@@ -545,10 +590,8 @@ void ApplyEyeFrustum(std::uintptr_t sv, ViewFields const& f, Plan const& plan, b
     const float w = (std::fabs(orig[2]) > 0.01f) ? orig[2] : 1.0f;
     const float cpuTanH = (std::fabs(orig[3]) > 1e-6f) ? w / orig[3] : 0.0f;
     const float cpuTanV = (std::fabs(orig[4]) > 1e-6f) ? w / orig[4] : 0.0f;
-    for (int k = 0; k < 4; ++k) g_written[pass].tan[k].store(p.tan[k] * z, std::memory_order_relaxed);
-    g_written[pass].cpuTanH.store(std::fabs(cpuTanH), std::memory_order_relaxed);
-    g_written[pass].cpuTanV.store(std::fabs(cpuTanV), std::memory_order_relaxed);
-    g_written[pass].valid.store(true, std::memory_order_relaxed);
+    float const tanScaled[4] = {p.tan[0] * z, p.tan[1] * z, p.tan[2] * z, p.tan[3] * z};
+    g_written[pass].Publish(tanScaled, std::fabs(cpuTanH), std::fabs(cpuTanV));
     const unsigned n = g_frustumLogs.fetch_add(1, std::memory_order_relaxed);
     if (n < 4 || (n % 3600) == 0)
     {

@@ -25,6 +25,7 @@
 #include "core/vr/RenderTarget.hpp"  // the sequels' render target from the headset (FirstStartEyeSize, SetResolution)
 #include "halcyon/MevrSeams.h"
 #include "plugin/ArmSample.hpp"
+#include "plugin/HudPanel.hpp"
 #include "plugin/MenusLe2.hpp"
 #endif
 // The colour correction (plugin/Colour, research/27): in both hosts (ME2's eye copy since fc24c20d, research/le2-picture.md).
@@ -1571,11 +1572,7 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         if (mode != "0" && (mode != "5" || v.Flag("afw_blocked"))) return;
         dlssConfirmRestart_ = false;
         dlssRestartMsg_.clear();
-#if defined(MEVR_WITH_HALCYON_LE3)
-        Put("Stereo.LE3", "alternateFrameWarp", mode, true);
-#else
-        Put("Stereo.LE2", "alternateFrameWarp", mode, true);
-#endif
+        Put("Stereo", "alternateFrameWarp", mode, true);
 #endif
 #if defined(MEVR_STEREO_NGX)
     } else if (key == "dlss_mode" || key == "dlss_quality") {
@@ -1587,11 +1584,7 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
         if (mode == "2" && v.Text("afw_mode") != "0") return;   // the hybrid takes DLSS's full eye only (research/78)
 #endif
-#if defined(MEVR_WITH_HALCYON_LE2)
-        constexpr char const* stereo = "Stereo.LE2";
-#else
         constexpr char const* stereo = "Stereo";
-#endif
         if (mode != "0") {
             // Ultra Quality (5), Quality, Performance, Ultra Performance; no DLAA (research/78).
             if (tier.size() != 1 || (tier[0] != '5' && (tier[0] < '0' || tier[0] > '2')) || !v.Flag("dlss_ready")) return;
@@ -2061,10 +2054,16 @@ void Settings::Command(std::string const& name, std::string const& argument, men
             report.description.size(), report.snapshot, report.recent);
     } else if (name == "bug_send_cancel") {
         sendArmed_ = false;
-#if defined(MEVR_MENU_LE1)
     } else if (name == "place_hud") {
+#if defined(MEVR_MENU_LE1)
         MELEVR::MevrBridge::RequestHudPanelReplace();
+#else
+        hud_panel::Recentered();
+#endif
         profMsg_.clear();
+    } else if (name == "perf") {
+        after_ = After::Perf;
+#if defined(MEVR_MENU_LE1)
     } else if (name == "ui_reset") {
         // Advanced > Game UI's Standard: the movie back to Halcyon's tuned size and place (as its HUD tab's Reset buttons).
         UiMovie const m = Movie(MELEVR::Config::Get(), argument == "designer");
@@ -2095,8 +2094,6 @@ void Settings::Command(std::string const& name, std::string const& argument, men
             }
             log::Info("main menu: {}", profMsg_);
         }
-    } else if (name == "perf") {
-        after_ = After::Perf;
     } else if (name == "content_request") {
         setup_request::Request(contentMsg_);  // MEVR Setup opens on Optional content after the game exits (research/33)
     } else if (name == "character_textures_request") {
@@ -2137,7 +2134,7 @@ void Settings::Command(std::string const& name, std::string const& argument, men
         }
 #else
     } else {
-        log::Info("main menu: '{}' isn't on Mass Effect 2 yet (its row is greyed out)", name);
+        log::Info("main menu: '{}' isn't on " MEVR_GAME_NAME_A " yet (its row is greyed out)", name);
 #endif
     }
     (void)v;

@@ -236,9 +236,8 @@ std::string Download(std::string_view url, std::filesystem::path const& file, st
     if (!expect.sha256.empty() && Sha256File(part) != expect.sha256) {
         return fail("the download's SHA-256 isn't the one the release lists");
     }
-    std::filesystem::rename(part, file, ec);
-    if (ec) {
-        std::filesystem::remove(part, ec);
+    if (!MoveFileRetrying(part, file)) {
+        RemoveFileRetrying(part);
         return "couldn't save " + detect::Utf8(file.wstring());
     }
     if (progress) {
@@ -309,16 +308,14 @@ std::string ErrorText(unsigned long code) {
 }
 
 std::string SizeText(std::uint64_t bytes) {
-    char buffer[32];
     double const b = static_cast<double>(bytes);
     if (b >= 1e9) {
-        std::snprintf(buffer, sizeof buffer, "%.1f GB", b / 1e9);
-    } else if (b >= 1e6) {
-        std::snprintf(buffer, sizeof buffer, "%.0f MB", b / 1e6);
-    } else {
-        std::snprintf(buffer, sizeof buffer, "%.0f KB", std::ceil(b / 1e3));
+        return std::format("{:.1f} GB", b / 1e9);
     }
-    return buffer;
+    if (b >= 1e6) {
+        return std::format("{:.0f} MB", b / 1e6);
+    }
+    return std::format("{:.0f} KB", std::ceil(b / 1e3));
 }
 
 std::string TimeText(std::uint64_t bytes, double bytesPerSecond) {
@@ -333,9 +330,7 @@ std::string TimeText(std::uint64_t bytes, double bytesPerSecond) {
     if (minutes < 90) {
         return "about " + std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes");
     }
-    char buffer[32];
-    std::snprintf(buffer, sizeof buffer, "about %.1f hours", seconds / 3600.0);
-    return buffer;
+    return std::format("about {:.1f} hours", seconds / 3600.0);
 }
 
 } // namespace mevr::install::http

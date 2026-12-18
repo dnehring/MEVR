@@ -367,7 +367,7 @@ json::Value DialogueHistory::Snapshot() const {
     // Preserve the first and latest samples; explicitly omit intervening old rows
     // if numeric extremes/long names would exceed the host's bounded wire budget.
     while(json::Write(out,0).size()>kHistoryBytes && out["rows"].Items().size()>2) {
-        out["rows"].Items().erase(out["rows"].Items().begin()+1);
+        if (auto* items = out["rows"].MutableItems()) items->erase(items->begin()+1);
         out["serializationOmittedRows"]=static_cast<int>(++omitted);
     }
     // Defensive final fallback if a future dictionary change breaks the proven

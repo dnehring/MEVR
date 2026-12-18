@@ -114,7 +114,7 @@ sp::Limits LimitsFor(Settings const& s) {
 }
 
 std::string NameOf(ue3::Object const* o) {
-    if (o == nullptr || !ue3::runtime::Ready() || !ue3::runtime::IsAlive(o)) {
+    if (o == nullptr || !ue3::runtime::Up() || !ue3::runtime::IsAlive(o)) {
         return o == nullptr ? std::string("none") : std::string("(gone)");
     }
     return ue3::runtime::Get().NameText(o);

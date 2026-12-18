@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -472,12 +473,13 @@ bool SameValue(std::string_view a, std::string_view b) {
     if (IEquals(a, b)) {
         return true;
     }
-    char* endA = nullptr;
-    char* endB = nullptr;
-    std::string const sa(a), sb(b);
-    double const x = std::strtod(sa.c_str(), &endA);
-    double const y = std::strtod(sb.c_str(), &endB);
-    return !sa.empty() && !sb.empty() && *endA == '\0' && *endB == '\0' && std::fabs(x - y) < 1e-6;
+    if (!a.empty() && a.front() == '+') a.remove_prefix(1);
+    if (!b.empty() && b.front() == '+') b.remove_prefix(1);
+    double x = 0.0, y = 0.0;
+    auto const [endA, ecA] = std::from_chars(a.data(), a.data() + a.size(), x);
+    auto const [endB, ecB] = std::from_chars(b.data(), b.data() + b.size(), y);
+    return ecA == std::errc() && ecB == std::errc() && endA == a.data() + a.size() && endB == b.data() + b.size() &&
+        std::isfinite(x) && std::isfinite(y) && std::fabs(x - y) < 1e-6;
 }
 
 } // namespace

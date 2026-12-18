@@ -55,22 +55,37 @@ std::uint64_t Fingerprint(std::uintptr_t base, void const* table) {
     return hash;
 }
 
-std::uintptr_t RenderHook(void* proxy, void* scene, void* arg3, void* view, std::uintptr_t arg5, void* arg6) {
-    void* table = nullptr;
-    std::memcpy(&table, proxy, sizeof table);
-    for (std::size_t i = 0; i < gPairs.size(); ++i) {
-        if (table == gPairs[i].blur) {
-            // This proxy is owned by the render thread. Its paired constructors differ only
-            // in vtable identity; fields, allocation size and destructor are unchanged.
-            // Replace the whole dispatch table before entering the no-blur render body: its
-            // virtual shader-selection calls must also use the no-blur specialization.
-            // Keep that identity for this proxy's remaining lifetime, including later eyes.
-            InterlockedExchangePointer(static_cast<void* volatile*>(proxy), gPairs[i].sharp);
-            write_journal::Wrote("MotionBlurGuard.proxy", proxy, sizeof(void*));
-            gConverted.fetch_add(1, std::memory_order_relaxed);
-            gVariants[i].fetch_add(1, std::memory_order_relaxed);
-            return gSharpRender(proxy, scene, arg3, view, arg5, arg6);
+// POD SEH helper: reads the proxy's vtable pointer and atomically swaps it to the no-blur pair if matched.
+// Returns matched variant index (0..N-1), or -1 if unmatched or unreadable.
+int TryConvertProxySEH(void* proxy) noexcept {
+    if (proxy == nullptr) return -1;
+    __try {
+        void* table = nullptr;
+        std::memcpy(&table, proxy, sizeof table);
+        for (std::size_t i = 0; i < gPairs.size(); ++i) {
+            if (table == gPairs[i].blur) {
+                // This proxy is owned by the render thread. Its paired constructors differ only
+                // in vtable identity; fields, allocation size and destructor are unchanged.
+                // Replace the whole dispatch table before entering the no-blur render body: its
+                // virtual shader-selection calls must also use the no-blur specialization.
+                // Keep that identity for this proxy's remaining lifetime, including later eyes.
+                InterlockedExchangePointer(static_cast<void* volatile*>(proxy), gPairs[i].sharp);
+                return static_cast<int>(i);
+            }
         }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+    return -1;
+}
+
+std::uintptr_t RenderHook(void* proxy, void* scene, void* arg3, void* view, std::uintptr_t arg5, void* arg6) {
+    int const idx = TryConvertProxySEH(proxy);
+    if (idx >= 0) {
+        write_journal::Wrote("MotionBlurGuard.proxy", proxy, sizeof(void*));
+        gConverted.fetch_add(1, std::memory_order_relaxed);
+        gVariants[static_cast<std::size_t>(idx)].fetch_add(1, std::memory_order_relaxed);
+        return gSharpRender(proxy, scene, arg3, view, arg5, arg6);
     }
     // A changed/foreign class is not safe to reinterpret. The existing settings workaround
     // remains available. Report from the game thread, never flush logs in a render callback.

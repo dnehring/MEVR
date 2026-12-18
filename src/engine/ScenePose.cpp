@@ -161,6 +161,8 @@ bool Bind(ue3::Object* mesh, Entry& e) {
     e.blended.assign(static_cast<std::size_t>(count), 1);
     e.judged.assign(static_cast<std::size_t>(count), 1);
     e.pelvis = -1;
+    e.leftFoot = -1;
+    e.rightFoot = -1;
     int head = -1;
     for (int i = 0; i < count; ++i) {
         std::string const n = Lower(skel->names[static_cast<std::size_t>(i)]);

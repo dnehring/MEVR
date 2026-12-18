@@ -870,8 +870,7 @@ void Tick(float deltaSeconds, Link const& link) {
         }
     }
     // The head camera: the head out of its picture (the eyes never see it).
-    Aim const& shown = gHavePointed ? gPointed : *aim;  // the pose the picture was rendered from
-    if (capturing && settings.hideHead && CameraFor(settings) == sp::kHead && aim->fromHead) {
+    if (capturing && settings.hideHead && CameraFor(settings) == sp::kHead && aim && aim->fromHead) {
         HideHead(player::BioPawn(controller));
     } else if (!gHiddenHead.empty()) {
         ShowHead(CameraFor(settings) == sp::kHead ? "no head-tracked view" : "the free camera");
@@ -879,6 +878,7 @@ void Tick(float deltaSeconds, Link const& link) {
     sp::Frame out{};
     std::string status;
     if (capturing) {
+        Aim const& shown = gHavePointed ? gPointed : *aim;  // the pose the picture was rendered from
         out.state = sp::kCapturing;
         out.camera = CameraFor(settings);
         out.pixelFormat = gState.targetFloat ? sp::kPixelFormatFloatRGB : sp::kPixelFormatA8R8G8B8;

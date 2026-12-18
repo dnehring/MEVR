@@ -119,6 +119,20 @@ struct Near {
     double loggedAt = -1e9;
 };
 Near gNear;
+bool gVignetteActive = false;
+bool gCuePublished = false;
+
+void ClearPublishedEffects(Link const& link) {
+    if (gVignetteActive && link.setVignette != nullptr) {
+        link.setVignette(0.0f);
+    }
+    gVignetteActive = false;
+    if (gCuePublished && link.setCue != nullptr) {
+        tv::Cue empty{};
+        link.setCue(&empty);
+    }
+    gCuePublished = false;
+}
 
 tv::PressTracker gPresses;
 char const* gSceneWhyBefore = nullptr;  // the last tick's Link::sceneWhy (a literal)
@@ -1302,12 +1316,14 @@ void Tick(Link const& link, tv::Settings const& settings, std::string const& set
     gSettings = settings;
     gSettingsText = settingsText;
     if (!gSettings.enabled) {
+        ClearPublishedEffects(link);
         return;
     }
     ue3::Object* const pc = player::Controller();
     ue3::Object* const pawn = player::BioPawn(pc);
     if (pc == nullptr || pawn == nullptr) {
         gNear = Near{};
+        ClearPublishedEffects(link);
         return;
     }
     double const now = Now();
@@ -1402,17 +1418,22 @@ void Tick(Link const& link, tv::Settings const& settings, std::string const& set
     TickStep(pc, pawn, now, link, onFoot, traversing);
     // The cue at the interaction point, and the blink, to the host.
     tv::Cue cue;
+    float vignetteAmount = 0.0f;
     if (gMove.active || gMove.settling || (gMove.endS > 0.0 && now - gMove.endS < 1.0)) {
         double const sinceStart = now - gMove.startS;
         double const sinceEnd = gMove.active ? -1.0 : now - gMove.endS;
         float const amount = tv::MaskAmount(gSettings.mask, gSettings, gMove.active, sinceStart, sinceEnd);
         gMove.maskPeak = std::max(gMove.maskPeak, static_cast<double>(amount));
-        if (gSettings.mask == tv::Mask::Vignette && link.setVignette != nullptr && (gMove.active || amount > 0.0f)) {
-            link.setVignette(amount);
+        if (gSettings.mask == tv::Mask::Vignette) {
+            vignetteAmount = amount;
         }
         if (gSettings.mask == tv::Mask::Blink) {
             cue.blink = amount;
         }
+    }
+    if (link.setVignette != nullptr && (gMove.active || vignetteAmount > 0.0f || gVignetteActive)) {
+        link.setVignette(vignetteAmount);
+        gVignetteActive = gMove.active || vignetteAmount > 0.0f;
     }
     if (gNear.slot >= 0) {
         Slot& s = gSlots[static_cast<std::size_t>(gNear.slot)];
@@ -1477,8 +1498,10 @@ void Tick(Link const& link, tv::Settings const& settings, std::string const& set
         gCueWhy = "";
         log::Info("traversal: the cue hides: no slot that vaults or climbs within {:.1f} m", gSettings.reachM);
     }
-    if (link.setCue != nullptr && (cue.visible || cue.blink > 0.0f)) {
+    bool const cueWanted = cue.visible || cue.blink > 0.0f;
+    if (link.setCue != nullptr && (cueWanted || gCuePublished)) {
         link.setCue(&cue);
+        gCuePublished = cueWanted;
     }
 }
 
@@ -1659,6 +1682,7 @@ std::string Command(std::string const& args, Link const& link) {
 }
 
 void Shutdown() {
+    ClearPublishedEffects(gLink);
     gStarted = false;
     gLink = {};
     gSlots.clear();

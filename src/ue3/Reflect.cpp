@@ -460,6 +460,8 @@ void Reflection::Forget() {
 void Reflection::ForgetClassIndex() {
     classes_.clear();
     indexedCount_ = -1;
+    kinds_.clear();
+    properties_.clear();
 }
 
 std::vector<std::string> Reflection::TakeNotes() {

@@ -10,7 +10,9 @@
 #include "engine/GameAdapter.hpp"
 
 #include "core/Log.hpp"
+#include "core/vr/Handedness.hpp"
 #include "game/GamepadMapping.hpp"
+#include "plugin/FloorLock.hpp"
 #include "plugin/HudPanel.hpp"
 #include "plugin/Renderer.hpp"
 #include "plugin/TestLoop.hpp"
@@ -163,6 +165,7 @@ vr::controllers::State OnFrameBegun(XrSession session, XrSpace space, XrTime tim
     calibration::NoteFocused(focusedOrReplay);  // the first-run prompt's clocks run only while it can be seen
     bool const liveAdjustment = main_menu::HandsShown();  // live adjustment, or the hands under Advanced calibration
     auto const manual = main_menu::PreviewAdjustments(calibration::ManualAdjustments());
+    floor_lock::SetManualHeight(manual.Height());
     vr::controllers::State published = calibration::Active() || (main_menu::IsOpen() && !liveAdjustment)
         ? calibration::Hidden(state) : vr::manual_calibration::Apply(state, manual);
     if (liveAdjustment) {
@@ -210,7 +213,8 @@ WorldUiPanel BeforePanel(MevrSeams::OverlayFrame const& frame, unsigned panelWid
         vr::controllers::State const controllers = vr::controllers::Latest();
         std::optional<XrVector3f> wrist;
         if (controllers.active && controllers.left.gripValid) {
-            wrist = vr::hud_pieces::WristPoint(controllers.left.grip, HudSettings().wristOffset);  // the HUD's wrist piece's point
+            wrist = vr::hud_pieces::WristPoint(controllers.left.grip,
+                vr::handedness::OtherHandOffset(HudSettings().wristOffset, vr::handedness::Published()));  // the HUD's wrist piece's point
         }
         gWorldShown = world_ui::Current(XrVector3f{frame.headPosition[0], frame.headPosition[1], frame.headPosition[2]},
             XrQuaternionf{frame.headOrientation[0], frame.headOrientation[1], frame.headOrientation[2], frame.headOrientation[3]},
@@ -371,7 +375,8 @@ unsigned Layers(MevrSeams::OverlayFrame const& frame, ID3D11Device* device, void
         rail.eyes = head.pose.position;
         if (controllers.active && controllers.left.gripValid) {
             rail.wristValid = true;
-            rail.wrist = vr::hud_pieces::WristPoint(controllers.left.grip, HudSettings().wristOffset);
+            rail.wrist = vr::hud_pieces::WristPoint(controllers.left.grip,
+                vr::handedness::OtherHandOffset(HudSettings().wristOffset, vr::handedness::Published()));
         }
         rail.display = vr::world_ui::LatestEmitter(400);  // the mod sends it every tick while the rail stands alone
         if (piecesValid && pieces.bodyValid) {
@@ -523,8 +528,8 @@ void FilterPad(XINPUT_GAMEPAD const* real, XINPUT_GAMEPAD& pad) {
     if (menu && real != nullptr) {
         main_menu::NotePad(*real);  // a real pad navigates our menu
     }
-    if (omni_rail::OwnsTriggers() || game_pointer::OwnsTriggers()) {
-        pad.bLeftTrigger = 0;  // the omni-tool's rail or a game screen is pointed at: the trigger is its click (LE1's pad merge)
+    if (omni_rail::OwnsTriggers() || game_pointer::OwnsTriggers() || calibration::OwnsTriggers()) {
+        pad.bLeftTrigger = 0;  // the omni-tool's rail, a game screen or the calibration prompt is pointed at: the trigger is its click
         pad.bRightTrigger = 0;
     }
     if (game_pointer::OwnsWheel()) {

@@ -521,6 +521,21 @@ void CallProcessEvent(Object* object, Function* function, void* parms) {
     call(object, function, parms, nullptr);
 }
 
+namespace {
+// POD only (no unwinding objects, so __finally is allowed): clears UFunction.iNative for one ProcessEvent call and
+// puts it back even if the call faults under an outer SEH guard, so the script VM's opcode never stays zeroed.
+void CallWithNativeCleared(Object* object, Function* function, void* parms, std::uint16_t* native, std::uint16_t index) {
+    __try {
+        *native = 0;
+        write_journal::Wrote("ue3.Call.iNative", native, sizeof(*native));
+        CallProcessEvent(object, function, parms);
+    } __finally {
+        *native = index;
+        write_journal::Wrote("ue3.Call.iNative restore", native, sizeof(*native));
+    }
+}
+} // namespace
+
 bool Call(Object* object, Function* function, Params& params) {
     if (!gReady || object == nullptr || function == nullptr || !params.Valid()) {
         return false;
@@ -532,12 +547,9 @@ bool Call(Object* object, Function* function, Params& params) {
     auto* const native = reinterpret_cast<std::uint16_t*>(reinterpret_cast<std::uint8_t*>(function) + gReflection.layout().functionNative);
     std::uint16_t const index = gReflection.layout().functionNative != 0 ? *native : 0;
     if (index != 0) {
-        *native = 0;
-        write_journal::Wrote("ue3.Call.iNative", native, sizeof(*native));
-    }
-    CallProcessEvent(object, function, params.Data());
-    if (index != 0) {
-        *native = index;
+        CallWithNativeCleared(object, function, params.Data(), native, index);
+    } else {
+        CallProcessEvent(object, function, params.Data());
     }
     return true;
 }

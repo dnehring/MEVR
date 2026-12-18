@@ -310,7 +310,7 @@ std::string ClassifyRuntime(std::string_view manifestPath, std::string_view runt
     if (manifestPath.empty()) {
         return "";
     }
-    std::string const file = Lower(fs::path(Wide(manifestPath)).filename().string());
+    std::string const file = Lower(Utf8(fs::path(Wide(manifestPath)).filename().wstring()));
     std::string const name = Lower(runtimeName);
     if (file == "steamxr_win64.json" || Contains(name, "steamvr")) {
         return "SteamVR";
