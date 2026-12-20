@@ -691,6 +691,7 @@
 				<button class="tog" data-class-on="gun_status" data-event-click="toggle('gun_status')"><div class="knob"/></button></div>
 			<div class="row"><div class="rl"><div class="rlab">Prompts at the object</div><div class="rdesc">What A will use (a door, a console, a person) is named where it is, big enough to read. Off: small on the HUD.</div></div>
 				<button class="tog" data-class-on="interact_label" data-event-click="toggle('interact_label')"><div class="knob"/></button></div>
+			<div class="srow d" data-class-disabled="!interact_label"><div class="sl"><div class="slab">Prompt size</div><div class="rdesc">How large the label is over characters, doors and terminals: 100% is standard</div></div><input type="range" min="30" max="150" step="5" data-value="interact_label_size"/><div class="sval">{{interact_label_size_text}}</div></div>
 		</div>
 		<div class="group">
 			<div class="gtitle"><span>Sights</span><div class="gline"/></div>

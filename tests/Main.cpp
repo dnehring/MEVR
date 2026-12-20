@@ -9955,6 +9955,25 @@ void TestInteractLabel() {
     il::Point const high = il::LabelPoint({0.0, 0.0, 400.0}, 45.0, 150.0, 8.0, 50.0, 10.0);
     CHECK(close(high.z, 400.0, 1e-9));  // above the eyes already: its middle, not pulled down below it
 
+    // Bounds validation: rejects zero-extent, non-finite, huge, or detached/world-origin bounds.
+    il::Point const actorAt{1200.0, -500.0, 100.0};
+    CHECK(il::ValidBounds({1205.0, -495.0, 110.0}, {40.0, 40.0, 90.0}, &actorAt));
+    CHECK(!il::ValidBounds({0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}, &actorAt));        // uninitialized zero bounds
+    CHECK(!il::ValidBounds({1200.0, -500.0, 100.0}, {0.0, 0.0, 0.0}, &actorAt));  // zero extent at actor
+    CHECK(!il::ValidBounds({0.0, 0.0, 0.0}, {40.0, 40.0, 90.0}, &actorAt));     // detached bounds at world origin
+    CHECK(!il::ValidBounds({1600.0, -500.0, 100.0}, {40.0, 40.0, 90.0}, &actorAt));  // past 250 u maxOffset
+    CHECK(!il::ValidBounds({1200.0, -500.0, 100.0}, {40.0, 40.0, 2500.0}, &actorAt));  // huge vertical extent
+    CHECK(!il::ValidBounds({std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0}, {40.0, 40.0, 90.0}, &actorAt));
+
+    // Character head bone validation and placement above the head.
+    il::Point const npcHead{1210.0, -490.0, 175.0};
+    CHECK(il::ValidHead(npcHead, &actorAt));
+    CHECK(!il::ValidHead({0.0, 0.0, 0.0}, &actorAt));
+    CHECK(!il::ValidHead({2000.0, -500.0, 175.0}, &actorAt));
+    CHECK(!il::ValidHead({std::numeric_limits<double>::infinity(), 0.0, 100.0}, &actorAt));
+    il::Point const overHead = il::HeadLabelPoint(npcHead, 24.0);
+    CHECK(close(overHead.x, 1210.0, 1e-9) && close(overHead.y, -490.0, 1e-9) && close(overHead.z, 199.0, 1e-9));
+
     // Published labels age out.
     il::Reset();
     CHECK(!il::Latest().visible && il::Latest().size == 0);
@@ -11385,6 +11404,9 @@ void TestMenuSettings() {
     namespace ms = mevr::vr::menu_settings;
     namespace rt = mevr::vr::render_target;
     // The schema: unique, well-formed keys; numbers' defaults inside their ranges.
+    auto const* const labelSize = ms::Find("interact_label_size");
+    CHECK(labelSize != nullptr && labelSize->type == ms::Type::Number && labelSize->number == 100.0f &&
+          labelSize->min == 30.0f && labelSize->max == 150.0f && labelSize->format == ms::Format::Percent);
     std::vector<std::string> keys;
     for (ms::Field const& f : ms::Schema()) {
         std::string const key = f.key;

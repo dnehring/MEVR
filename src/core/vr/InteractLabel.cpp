@@ -115,4 +115,57 @@ Point LabelPoint(Point const& boundsOrigin, double boundsHalfHeight, double eyeZ
     return p;
 }
 
+namespace {
+
+bool Finite(Point const& p) {
+    return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
+}
+
+bool NearOrigin(Point const& p) {
+    return std::abs(p.x) + std::abs(p.y) + std::abs(p.z) < 1.0;
+}
+
+double Distance(Point const& a, Point const& b) {
+    double const dx = a.x - b.x;
+    double const dy = a.y - b.y;
+    double const dz = a.z - b.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+} // namespace
+
+bool ValidBounds(Point const& origin, Point const& extent, Point const* actorLocation, double maxOffset) {
+    if (!Finite(origin) || !Finite(extent)) {
+        return false;
+    }
+    if (extent.x < 0.0 || extent.y < 0.0 || extent.z < 0.0 || extent.z >= 2000.0) {
+        return false;
+    }
+    if (std::max({extent.x, extent.y, extent.z}) <= 0.5) {
+        return false;
+    }
+    if (actorLocation != nullptr && Finite(*actorLocation) && !NearOrigin(*actorLocation)) {
+        if (Distance(origin, *actorLocation) > maxOffset) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ValidHead(Point const& headWorld, Point const* actorLocation, double maxOffset) {
+    if (!Finite(headWorld) || NearOrigin(headWorld)) {
+        return false;
+    }
+    if (actorLocation != nullptr && Finite(*actorLocation) && !NearOrigin(*actorLocation)) {
+        if (Distance(headWorld, *actorLocation) > maxOffset) {
+            return false;
+        }
+    }
+    return true;
+}
+
+Point HeadLabelPoint(Point const& headWorld, double aboveHead) {
+    return {headWorld.x, headWorld.y, headWorld.z + aboveHead};
+}
+
 } // namespace mevr::vr::interact

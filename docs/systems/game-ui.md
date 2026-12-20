@@ -42,11 +42,13 @@ Start and front end, the HUD, using things, the game pointer, the galaxy map, ga
   follows the body and the stick, not the head. `engine/SelectionGaze` (mod) hooks it and, for that call only, puts the
   head's world place and forward into the POV (put back in `__finally`, journalled; `gaze = 1`). The game's prompt is the
   HUD's target status widget at the top centre (name, action, the A glyph only in use range): `game/Interact` sends the
-  selected object's place (above its collision bounds' top, capped) to the host (`setInteractLabel`), and
-  `plugin/HalcyonOverlays` cuts the widget's band (`vr::interact::DefaultCrop`: stage x 384..896, y 30..100, or `crop`)
-  out of the HUD panel onto a quad at the object, facing the eyes, `labelHeightDeg` (6) tall at any distance (`label = 1`;
-  combat targets stay on the HUD unless `combatLabel = 1`). Logs `interact:`, `[MEVR-INTERACT]`; snapshot `"mod"."interact"`,
-  a `label` layer.
+  selected object's place — above the rendered `Head` bone for characters (`BioPawn`), else above validated collision
+  bounds (rejecting uninitialized, zero-extent or far-detached bounds in favour of `Actor.Location`, capped) — to the
+  host (`setInteractLabel`), and `plugin/HalcyonOverlays` (LE1) / `plugin/HudPieceLayers` (LE2/LE3) cuts the widget's
+  band (`vr::interact::DefaultCrop` / `vr::hud_pieces::DefaultLabelCrop`, or `crop`) out of the HUD panel onto a quad
+  at the object, facing the eyes, `labelHeightDeg` (6, adjustable 30%–150% via HUD & sights > Prompt size) tall at any
+  distance (`label = 1`; combat targets stay on the HUD unless `combatLabel = 1`). Logs `interact:`, `[MEVR-INTERACT]`;
+  snapshot `"mod"."interact"`, a `label` layer.
 
 ## HUD pieces
 

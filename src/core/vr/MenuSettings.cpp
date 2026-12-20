@@ -317,6 +317,7 @@ std::vector<Field> const& Schema() {
         {"wrist_status", Type::Flag, 1},    // [Hud] wristStatus (research/41)
         {"gun_status", Type::Flag, 1},      // [Hud] gunStatus
         {"interact_label", Type::Flag, 1},  // [Interact] label (research/40)
+        {"interact_label_size", Type::Number, 100, "", 30, 150, F::Percent},  // of 6 deg: [Interact] labelHeightDeg, 1.8 to 9 deg
         {"sight_pistol", Type::Choice, 0, "dot"},
         {"sight_shotgun", Type::Choice, 0, "dot"},
         {"sight_rifle", Type::Choice, 0, "dot"},  // the assault rifle's (scope: its own, 1.5x)

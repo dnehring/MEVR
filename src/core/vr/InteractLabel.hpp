@@ -88,4 +88,17 @@ struct Point {
 Point LabelPoint(Point const& boundsOrigin, double boundsHalfHeight, double eyeZ, double raise = 12.0, double maxRise = 60.0,
     double aboveEye = 15.0);
 
+// Whether a primitive component's Bounds (Origin and BoxExtent, Unreal units) are sane and close enough to
+// `actorLocation` (when given and not parked at the world origin) to place a label on. Rejects non-finite values,
+// uninitialized zero-extent bounds, huge vertical bounds, and detached/stale bounds far from the actor.
+bool ValidBounds(Point const& origin, Point const& extent, Point const* actorLocation = nullptr, double maxOffset = 250.0);
+
+// Whether a pawn's rendered head bone (Unreal units) is sane and close enough to `actorLocation` (when given and not
+// parked at the world origin) to anchor a character label over it.
+bool ValidHead(Point const& headWorld, Point const* actorLocation = nullptr, double maxOffset = 250.0);
+
+// Where the label goes over a character's rendered head bone (Unreal units, Z up): `aboveHead` units over the head bone
+// centre so the label clears the top of the head whether standing, seated, leaning, tall or short.
+Point HeadLabelPoint(Point const& headWorld, double aboveHead = 24.0);
+
 } // namespace mevr::vr::interact

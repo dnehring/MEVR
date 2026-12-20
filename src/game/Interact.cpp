@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "game/Interact.hpp"
 
+#include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "engine/SelectionGaze.hpp"
+#include "engine/Skeleton.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/Player.hpp"
@@ -15,6 +17,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <map>
 #include <optional>
 
 namespace mevr::game::interact {
@@ -36,10 +39,12 @@ ue3::FieldRef gBoundsOrigin{gBounds, "Origin"};
 ue3::FieldRef gBoundsExtent{gBounds, "BoxExtent"};
 
 // Where the label sits over an object (Unreal units): above the top of its bounds, the top taken at most this far over
-// their middle (a door or a wall panel's label stays in view), never this far over the eyes.
+// their middle (a door or a wall panel's label stays in view), never this far over the eyes. For a character whose
+// rendered head bone is available, the label sits `kAboveHead` units above the head bone centre instead.
 constexpr double kRaise = 8.0;
 constexpr double kMaxRise = 50.0;
 constexpr double kAboveEye = 10.0;
+constexpr double kAboveHead = 24.0;
 
 // This tick's gaze, for the hook's calls until the next tick (engine/SelectionGaze asks per call).
 struct Gaze {
@@ -66,9 +71,14 @@ bool gCombat = false;
 std::uint32_t gSerial = 0;
 std::string gTargetName;
 double gTargetMeters = 0.0;
+char const* gAnchorKind = "none";
 bool gLabelVisible = false;
 bool gGazeHooked = false;
 il::Label gLastLabel;
+
+// Cached "head" bone index per skeletal mesh asset (cleared on controller change / shutdown).
+ue3::Object const* gHeadCacheController = nullptr;
+std::map<ue3::Object const*, int> gHeadBones;
 
 // Heartbeat counts.
 unsigned gTargetChanges = 0;
@@ -98,18 +108,76 @@ ue3::Object* Selection(ue3::Object const* controller) {
     return *selection;
 }
 
-// The middle of the target's collision bounds and their half height, or its location.
-std::optional<std::pair<il::Point, double>> TargetBounds(ue3::Object const* target) {
-    if (auto const component = gCollision.Read<ue3::Object*>(target); component && *component != nullptr) {
+// The rendered head bone of a pawn in world space (Unreal units), if available and sane.
+std::optional<il::Point> TargetHead(ue3::Object const* target, il::Point const* actorLocation) {
+    if (target == nullptr || !player::IsBioPawn(target)) {
+        return std::nullopt;
+    }
+    ue3::Object* const mesh = player::Mesh(target);
+    ue3::Object const* const asset = mesh != nullptr && ue3::runtime::IsAlive(mesh) ? player::SkeletalMesh(mesh) : nullptr;
+    if (asset == nullptr) {
+        return std::nullopt;
+    }
+    auto it = gHeadBones.find(asset);
+    if (it == gHeadBones.end()) {
+        int index = -1;
+        if (auto const skeleton = engine::skeleton::ReadRefSkeleton(mesh)) {
+            for (std::size_t i = 0; i < skeleton->names.size() && index < 0; ++i) {
+                if (ini::Lower(skeleton->names[i]) == "head") {
+                    index = static_cast<int>(i);
+                }
+            }
+        }
+        it = gHeadBones.emplace(asset, index).first;
+    }
+    int const bone = it->second;
+    auto const bases = engine::skeleton::SpaceBases(mesh);
+    if (bone < 0 || static_cast<std::size_t>(bone) >= bases.size()) {
+        return std::nullopt;
+    }
+    ik::Affine const toWorld = engine::skeleton::LocalToWorld(mesh);
+    ik::Transform const t = engine::skeleton::ToTransform(bases[static_cast<std::size_t>(bone)]);
+    ik::Vec3 const world = ik::TransformPoint(toWorld, t.translation);
+    il::Point const head{world.x, world.y, world.z};
+    if (!il::ValidHead(head, actorLocation)) {
+        return std::nullopt;
+    }
+    return head;
+}
+
+struct Anchor {
+    il::Point point;
+    char const* kind = "none";
+};
+
+// Where the label sits in world space: over the rendered head bone for characters (standing, seated, leaning or tall),
+// else above validated collision bounds, else over Actor.Location.
+std::optional<Anchor> TargetAnchor(ue3::Object const* target, double eyeZ) {
+    std::optional<il::Point> actorLoc;
+    if (auto const at = player::Location(target)) {
+        if (std::isfinite(at->x) && std::isfinite(at->y) && std::isfinite(at->z)) {
+            actorLoc = il::Point{at->x, at->y, at->z};
+        }
+    }
+    il::Point const* const locPtr = actorLoc ? &*actorLoc : nullptr;
+    if (auto const head = TargetHead(target, locPtr)) {
+        return Anchor{il::HeadLabelPoint(*head, kAboveHead), "head"};
+    }
+    if (auto const component = gCollision.Read<ue3::Object*>(target);
+        component && *component != nullptr && ue3::runtime::IsAlive(*component)) {
         void const* const bounds = gBounds.Address(*component);
         auto const origin = gBoundsOrigin.Read<ue3::Vector>(bounds);
         auto const extent = gBoundsExtent.Read<ue3::Vector>(bounds);
-        if (origin && extent && std::isfinite(origin->z) && extent->z >= 0.0f && extent->z < 2000.0f) {
-            return std::pair{il::Point{origin->x, origin->y, origin->z}, static_cast<double>(extent->z)};
+        if (origin && extent) {
+            il::Point const o{origin->x, origin->y, origin->z};
+            il::Point const e{extent->x, extent->y, extent->z};
+            if (il::ValidBounds(o, e, locPtr)) {
+                return Anchor{il::LabelPoint(o, e.z, eyeZ, kRaise, kMaxRise, kAboveEye), "bounds"};
+            }
         }
     }
-    if (auto const at = player::Location(target)) {
-        return std::pair{il::Point{at->x, at->y, at->z}, 0.0};
+    if (actorLoc) {
+        return Anchor{il::LabelPoint(*actorLoc, 0.0, eyeZ, kRaise, kMaxRise, kAboveEye), "location"};
     }
     return std::nullopt;
 }
@@ -153,6 +221,10 @@ void Tick(float /*deltaSeconds*/, bool hooked, Link const& link) {
     engine::selection_gaze::SetProvider(hooked ? &Provide : nullptr);
 
     ue3::Object* const controller = player::Controller();
+    if (controller != gHeadCacheController) {
+        gHeadCacheController = controller;
+        gHeadBones.clear();
+    }
     std::optional<std::uint8_t> const mode = controller != nullptr ? player::GameMode(controller) : std::nullopt;
     bool const onFoot = mode && *mode == 0;
     std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
@@ -207,10 +279,11 @@ void Tick(float /*deltaSeconds*/, bool hooked, Link const& link) {
     label.heightDeg = gSettings.heightDeg;
     std::copy(gSettings.crop, gSettings.crop + 4, label.crop);
     double meters = 0.0;
+    char const* anchorKind = "none";
     if (target != nullptr && frame) {
-        if (auto const bounds = TargetBounds(target)) {
-            il::Point const at = il::LabelPoint(bounds->first, bounds->second, frame->headWorld.z, kRaise, kMaxRise, kAboveEye);
-            XrVector3f const position = engine::ToTracking(*frame, {at.x, at.y, at.z});
+        if (auto const anchor = TargetAnchor(target, frame->headWorld.z)) {
+            anchorKind = anchor->kind;
+            XrVector3f const position = engine::ToTracking(*frame, {anchor->point.x, anchor->point.y, anchor->point.z});
             XrVector3f const& head = frame->head.position;
             meters = std::sqrt((position.x - head.x) * (position.x - head.x) + (position.y - head.y) * (position.y - head.y) +
                 (position.z - head.z) * (position.z - head.z));
@@ -225,6 +298,7 @@ void Tick(float /*deltaSeconds*/, bool hooked, Link const& link) {
     }
     NoteTarget(target, combat, meters);
     gTargetMeters = meters;
+    gAnchorKind = anchorKind;
     label.serial = gSerial;
     if (link.publish == nullptr && gSettings.label && !gToldNoHost) {
         gToldNoHost = true;
@@ -241,12 +315,12 @@ ue3::Object const* Target(bool& combat) {
 
 std::string StatusJson() {
     il::Label const& l = gLastLabel;
-    return std::format("{{\"gaze\": {}, \"gazeHooked\": {}, \"label\": {}, \"target\": {}, \"combat\": {}, \"meters\": {}, \"labelVisible\": {}, "
+    return std::format("{{\"gaze\": {}, \"gazeHooked\": {}, \"label\": {}, \"target\": {}, \"combat\": {}, \"meters\": {}, \"anchor\": {}, \"labelVisible\": {}, "
                        "\"position\": [{}, {}, {}], \"heightDeg\": {}, \"serial\": {}}}",
         gSettings.gaze ? "true" : "false", gGazeHooked ? "true" : "false", gSettings.label ? "true" : "false",
         gTarget != nullptr ? json::JsonString(gTargetName) : std::string("null"), gCombat ? "true" : "false", json::JsonNumber(gTargetMeters),
-        gLabelVisible ? "true" : "false", json::JsonNumber(l.position.x), json::JsonNumber(l.position.y), json::JsonNumber(l.position.z),
-        json::JsonNumber(l.heightDeg), l.serial);
+        json::JsonString(gAnchorKind), gLabelVisible ? "true" : "false", json::JsonNumber(l.position.x), json::JsonNumber(l.position.y),
+        json::JsonNumber(l.position.z), json::JsonNumber(l.heightDeg), l.serial);
 }
 
 void LogStats() {
@@ -273,7 +347,10 @@ void Shutdown(Link const& link) {
     gTarget = nullptr;
     gCombat = false;
     gTargetName.clear();
+    gAnchorKind = "none";
     gLabelVisible = false;
+    gHeadCacheController = nullptr;
+    gHeadBones.clear();
     gToldNoHook = gToldNoFields = gToldNoHost = false;
     gSettings = {};
 }

@@ -853,6 +853,7 @@ void Settings::Read(menu::Values& v) {
     flag("wrist_status", ini.Num("Hud", "wristStatus", 1.0f) != 0.0f);
     flag("gun_status", ini.Num("Hud", "gunStatus", 1.0f) != 0.0f);
     flag("interact_label", ini.Num("Interact", "label", 1.0f) != 0.0f);
+    v.numbers["interact_label_size"] = std::clamp(std::round(ini.Num("Interact", "labelHeightDeg", 6.0f) / 6.0f * 100.0f), 30.0f, 150.0f);
     // The streamer view (research/49, 2026-12-12): the eye-view mirror's switch, 16:9 framing, and stabilization.
     flag("streamer", ini.Num("Spectator", "enabled", 0.0f) != 0.0f);
     {
@@ -1460,6 +1461,8 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         Put("Hud", "gunStatus", onOff("gun_status"), true);
     } else if (key == "interact_label") {
         Put("Interact", "label", onOff("interact_label"), true);
+    } else if (key == "interact_label_size") {
+        Put("Interact", "labelHeightDeg", fixed(6.0f * v.Number("interact_label_size") / 100.0f, 2), final);
     } else if (key == "streamer") {
         Put("Spectator", "enabled", onOff("streamer"), true);  // the mod re-reads the file within a second
     } else if (key == "streamer_view") {
