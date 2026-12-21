@@ -2437,7 +2437,8 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
             // host whose ShellPoint is ours (v52).
             auto const shellPublish = ArmShellPublisher(gHost);
             game::arm_fx_probe::Tick(shellPublish != nullptr && gHost->armShellPointSize == sizeof(mevr::vr::vfx::ShellPoint) ? shellPublish
-                                                                                                                         : nullptr);
+                                                                                                                         : nullptr,
+                gHost != nullptr && gHost->version >= 59);  // v59: the header with the badges' gestures
         }
         game::squad_weapons::Tick(deltaSeconds, SquadLink());
         game::throwables::Tick(deltaSeconds, throwablesLink);

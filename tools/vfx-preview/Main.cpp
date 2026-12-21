@@ -446,7 +446,7 @@ int ArmFrozen(int argc, char** argv) {
     std::string const dumpPath = arg("--arm"), framePath = arg("--frame"), jsonPath = arg("--json"), outPath = arg("--out");
     if (dumpPath.empty() || framePath.empty() || jsonPath.empty() || outPath.empty()) {
         std::fprintf(stderr, "mevr-vfx-preview --arm <dump> --frame <png> --json <snapshot json> --out <png> [--time s] [--layers n] "
-                             "[--strength k] [--crop x0,y0,x1,y1] [--eye left|right] [--shell file] [--meters a,b,..] [--since a,b,..] [--tech]\n");
+                             "[--strength k] [--crop x0,y0,x1,y1] [--eye left|right] [--shell file] [--meters a,b,..] [--since a,b,..] [--gestures a,b,..] [--tech]\n");
         return 2;
     }
     // The dump: "MEVRSK01", u32 header size, the header, u32 point size, u32 count, the points.
@@ -535,6 +535,10 @@ int ArmFrozen(int argc, char** argv) {
         }
         return out;
     };
+    // `--gestures a,b,..`: each band's gesture (1 lift .. 9 fistslam, 0 none; ArmShellHeader::gesture): the marks beside the badges.
+    if (std::vector<float> const gestures = list("--gestures"); !gestures.empty()) {
+        for (std::size_t i = 0; i < gestures.size(); ++i) header.gesture[i] = static_cast<std::uint8_t>(gestures[i]);
+    }
     if (std::vector<float> const fills = list("--meters"); !fills.empty()) {
         header.layers = static_cast<std::uint8_t>(header.layers | vfx::kSkinBands);
         header.meters = static_cast<std::uint8_t>(fills.size());

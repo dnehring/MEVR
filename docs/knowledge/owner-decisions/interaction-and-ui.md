@@ -63,6 +63,11 @@ button mapping or control flow goes to the owner as options before it is built o
   tied to the casting hand (the bolt, a charge glow) belong on the left hand; the right arm stays on the gun. When designing
   or changing a cast gesture or power visual, check the weapon-drawn case first; add no condition that needs an empty right
   hand. [powers.md](../../systems/powers.md).
+- **One gesture per power; the arm shows which** (2026-12-20, after ME3's Prologue left five of nine gestures casting nothing with
+  four powers: "We're keeping the one gesture per power, and find a non intrusive visual to map the gesture to the power icon on
+  the arm"). A gesture with no power stays unassigned: no fallback to the nearest power, no fewer gestures with a small roster.
+  Each badge on the arm carries a faint mark of its gesture (`[PowerWheel] armGestureMarks`, on);
+  [powers.md](../../systems/powers.md) "The gestures' marks".
 - **Squad control has three inputs: placement's arc, the squad power wheel and voice** (2026-11-04: orders without a
   microphone, voice an addition; 2026-11-18: the left-grip gesture orders removed on every game after ME2's squad walked off on
   stray squeezes, "since we have our dedicated system of squad control I don't see why we'd want to support any other

@@ -4,7 +4,9 @@
 #include <openxr/openxr.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 // The power VFX's first kit: Biotic Charge's dash (research/86 section 9; docs/trilogy-plan.md T59). It is the owner's Resonance
@@ -215,6 +217,7 @@ struct Emblem {
     float zone = 0.0f;          // the arm's zone coordinate there (its colour: ZoneAt)
     std::uint8_t palette = 0;   // 0: its colour by `zone`; else this palette's bright (kTechPalette: the Tech tile's orange)
     std::int32_t icon = 0;      // the power's icon: vr::power_wheel's ids (plugin/PowerIcons' Icon, or GameIcon(the game's frame, ours))
+    std::uint8_t gesture = 0;   // the motion that casts it (ArmShellHeader::gesture); its mark is drawn as ribbons beside it
 };
 
 // A light the effect throws on the room (the renderer adds it to what the eye sees, from the scene's depth).
@@ -448,9 +451,34 @@ struct ArmShellHeader {
     // the controller can tell. Open with the palm toward the eye, the badges go to the palm's side (the owner, 2026-12-02: "When the
     // hand is fully open and facing me ... show the icons in the same space but now projected on the open hand and wrist").
     float open = 0.0f;
+    // HostServices v59 (the owner, 2026-12-20: one gesture per power, and "a non intrusive visual to map the gesture to the power
+    // icon on the arm"): each band's gesture, vr::biotics Index(gesture) + 1 (1 lift .. 9 fistslam), 0 none. Its badge gets a faint
+    // mark beside it pointing the way the hand moves (ArmGestureMark).
+    std::uint8_t gesture[kArmMeters]{};
 };
 // The header as it was before the meters (12 bytes): the dumps of 2026-12-01 hold it; readers take it with no meters.
 inline constexpr std::uint32_t kArmShellHeaderV1 = 12;
+// The header before the gestures (v52 to v58): what a host older than v59 accepts, and what the mod sends one.
+inline constexpr std::uint32_t kArmShellHeaderV2 = static_cast<std::uint32_t>(offsetof(ArmShellHeader, gesture));
+// A header as sent (this one's size or kArmShellHeaderV2's) into `out` at today's size, the missing fields at their defaults.
+// False for any other size.
+inline bool ReadArmShellHeader(ArmShellHeader const& in, ArmShellHeader& out) {
+    if (in.size != sizeof(ArmShellHeader) && in.size != kArmShellHeaderV2) return false;
+    out = ArmShellHeader{};
+    std::memcpy(&out, &in, in.size);
+    out.size = sizeof(ArmShellHeader);
+    return true;
+}
+
+// The mark beside a badge saying which motion casts its power (gesture 1..9 as ArmShellHeader::gesture): the way the hand moves
+// (up a lift, down a slam, away a push, toward the player a pull), a fist's doubled, the shield's a ring. Unit-tested.
+enum class MarkShape : std::uint8_t { None, Chevron, DoubleChevron, Ring };
+enum class MarkWay : std::uint8_t { None, Up, Down, Away, Toward };
+struct GestureMark {
+    MarkShape shape = MarkShape::None;
+    MarkWay way = MarkWay::None;
+};
+GestureMark ArmGestureMark(std::uint8_t gesture);
 
 // The badges' last choice of places (AppendArmSkin, stage 4), for the host's log: `serial` grows with each fresh choice.
 struct BadgeNote {

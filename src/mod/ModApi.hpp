@@ -120,7 +120,7 @@ struct Policy;
 // `controllers`. The controller-aim branch had {view, setHandAim}; the review-fix branch (commit
 // f95d01d) had {u32 controllerStateSize, setProcessEventCallback}. Version 4 is their merge. So a
 // mod reads nothing past `controllers` from a v3 host: `view` and `setHandAim` only from v4 on.
-inline constexpr int kHostServicesVersion = 58;
+inline constexpr int kHostServicesVersion = 59;
 
 // HostServices::mainMenu's bits (v16).
 inline constexpr std::uint32_t kMainMenuOpen = 1u;   // our main menu is open
@@ -577,6 +577,10 @@ struct HostServices {
     // The mod calls it when padPolicySize matches sizeof(Policy), falling back to v7 setSupportGrip on older hosts. Any thread.
     std::uint32_t padPolicySize = 0;
     void (*setPadPolicy)(vr::pad_policy::Policy const* policy) = nullptr;
+
+    // v59: no new member. v52's setArmShell takes the ArmShellHeader with the badges' gestures (core/vr/VfxDash's
+    // ArmShellHeader::gesture, the marks beside them; the owner, 2026-12-20) as well as v58's size (vr::vfx::kArmShellHeaderV2,
+    // no marks); the mod sends an older host v58's size.
 };
 
 using PadPolicyPublish = void (*)(vr::pad_policy::Policy const*);

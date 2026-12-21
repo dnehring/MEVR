@@ -241,7 +241,10 @@ constexpr char kBlock[] =
     "; (the first energy round the arm while you look at it), both, off. The new ones show while the tile is equipped, the old by\n"
     "; looking (armLookDeg: how near the gaze must come to the arm; it stays to 10 more). Where your armour has no shell (ME3 for\n"
     "; now), the old ones stand in.\n"
+    "; armGestureMarks 1: beside each badge a faint mark of the motion that casts its power (a chevron the way the hand moves: up\n"
+    "; a lift, down a slam, along the forearm a push, back toward you a pull; doubled for a fist; a ring for the shield). 0: none.\n"
     "armOverlay = 1\n"
+    "armGestureMarks = 1\n"
     "armEmblems = new\n"
     "armEnergy = new\n"
     "armLookDeg = 22\n"
@@ -282,6 +285,7 @@ arm::Emblems gArmEmblems = arm::Emblems::New;
 arm::Energy gArmEnergy = arm::Energy::New;
 std::optional<arm::Emblems> gArmEmblemsOverride;
 std::optional<arm::Energy> gArmEnergyOverride;
+bool gArmGestureMarks = true;  // [PowerWheel] armGestureMarks (the owner, 2026-12-20: one gesture per power, its mark by the icon)
 std::uint8_t gArmShellLayers = 0;  // what game/ArmFxProbe draws this tick (ArmMeters::shellLayers): 0 unless TickBiotics asks
 arm::Choice gArmChoice;            // the last tick's
 static_assert(bio::kGestures == pw::kCoachGestures, "the how-to card's rows are the gestures");
@@ -454,6 +458,9 @@ void RefreshSettings() {
     armSettings.hideDeg = armSettings.showDeg + 10.0f;
     gArmOn = armOn;
     gArmSettings = armSettings;
+    bool armGestureMarks = true;
+    flag("armGestureMarks", armGestureMarks);
+    gArmGestureMarks = armGestureMarks;
     arm::Emblems armEmblems = arm::Emblems::New;  // the new design by default (the owner, 2026-12-02)
     arm::Energy armEnergy = arm::Energy::New;
     if (auto const v = ini::Get(loaded.file, "PowerWheel", "armEmblems"); v && !v->empty() && !arm::ParseEmblems(*v, armEmblems)) {
@@ -4350,10 +4357,12 @@ ArmMeters ArmMetersNow() {
     // A badge per gesture power on every game (the biotic arm v2's line, research/106): each shows its power's own cooldown as the
     // game reports it; on ME2 and ME3 each recharges on its own since research/107 (game/SequelCooldowns; the owner, 2026-12-02:
     // "fully adopt the idea of individual cooldowns like Mass Effect 1 has"), the one they share with individualCooldowns = 0.
-    for (auto const& p : gBioPowers) {
+    for (std::size_t g = 0; g < gBioPowers.size(); ++g) {
+        auto const& p = gBioPowers[g];
         if (!p || out.count >= 9) continue;
         out.fill[out.count] = 1.0f - std::clamp(p->cooldown, 0.0f, 1.0f);
         out.icon[out.count] = IconOf(*p);
+        out.gesture[out.count] = gArmGestureMarks ? static_cast<std::uint8_t>(g + 1) : std::uint8_t{0};
         out.seconds[out.count] = std::max(0.0f, p->cooldownS);
         ++out.count;
     }

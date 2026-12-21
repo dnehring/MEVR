@@ -386,6 +386,54 @@ void TestChannels() {
                                     o.emblems[0].seconds > 3.4f && o.emblems[1].icon == 1024));
         kit::Palette const& orange = o.palettes[static_cast<std::size_t>(kit::kTechPalette)];
         CHECK((o.palettesSet & (1u << kit::kTechPalette)) != 0 && orange.bright.r > 2.0f * orange.bright.b);
+        // The gestures' marks (the owner, 2026-12-20): a lift's chevron standing, its tip up; a fist push's two lying flat; each
+        // beside its badge, not on it; a ready power's brighter than a cooling one's.
+        kit::ArmShellHeader marked = alone;
+        marked.gesture[0] = 1;  // lift (cooling: fill 0.4)
+        marked.gesture[1] = 7;  // fistpush (ready)
+        kit::Frame m;
+        kit::AppendArmSkin(marked, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, m);
+        CHECK(m.emblemCount == 2 && m.trails.size() == 4);  // the lift's chevron and shaft, the fist push's two chevrons
+        if (m.emblemCount == 2 && m.trails.size() == 4) {
+            CHECK(m.emblems[0].gesture == 1 && m.emblems[1].gesture == 7);
+            kit::Trail const& lift = m.trails[0];
+            CHECK(lift.points[3].y > lift.points[0].y + 0.004f && lift.points[3].y > lift.points[7].y + 0.004f);  // tip up
+            CHECK(std::abs(lift.points[0].y - lift.points[7].y) < 1e-4f);                                       // wings level
+            kit::Trail const& shaft = m.trails[1];
+            CHECK(shaft.points[0].y > shaft.points[7].y + 0.01f && std::abs(shaft.points[0].x - shaft.points[7].x) < 1e-4f);  // upright
+            for (int c = 2; c <= 3; ++c) {
+                kit::Trail const& punch = m.trails[static_cast<std::size_t>(c)];
+                float lo = 1e9f, hi = -1e9f;
+                for (auto const& p : punch.points) lo = std::min(lo, p.y), hi = std::max(hi, p.y);
+                CHECK(hi - lo < 1e-4f);  // flat
+            }
+            float const half = m.emblems[0].size * 0.5f;
+            CHECK(std::abs(lift.points[3].x - m.emblems[0].pos.x) > half);  // beside the badge
+            CHECK(lift.opacity < m.trails[2].opacity && lift.opacity > 0.0f && lift.even == 1 && lift.zoned == 1);
+        }
+        kit::ArmShellHeader techMarked = marked;
+        techMarked.flags = static_cast<std::uint8_t>(techMarked.flags | kit::kShellTech);
+        kit::Frame tm;
+        kit::AppendArmSkin(techMarked, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, tm);
+        CHECK(tm.trails.size() == 4 && tm.trails[0].palette == kit::kTechPalette && tm.trails[0].zoned == 0);
+    }
+    // The marks' shapes, and the header's two sizes (v59 and v58's; HostServices v59).
+    {
+        CHECK(kit::ArmGestureMark(0).shape == kit::MarkShape::None && kit::ArmGestureMark(10).shape == kit::MarkShape::None);
+        CHECK(kit::ArmGestureMark(1).way == kit::MarkWay::Up && kit::ArmGestureMark(5).way == kit::MarkWay::Down);
+        CHECK(kit::ArmGestureMark(2).way == kit::MarkWay::Away && kit::ArmGestureMark(3).way == kit::MarkWay::Toward);
+        CHECK(kit::ArmGestureMark(4).shape == kit::MarkShape::Ring);
+        for (std::uint8_t g = 6; g <= 9; ++g) CHECK(kit::ArmGestureMark(g).shape == kit::MarkShape::DoubleChevron);
+        CHECK(kit::ArmGestureMark(6).way == kit::ArmGestureMark(1).way && kit::ArmGestureMark(9).way == kit::ArmGestureMark(5).way);
+        kit::ArmShellHeader sent;
+        sent.meters = 3;
+        sent.gesture[0] = 4;
+        kit::ArmShellHeader read;
+        CHECK(kit::ReadArmShellHeader(sent, read) && read.meters == 3 && read.gesture[0] == 4);
+        sent.size = kit::kArmShellHeaderV2;  // an older mod's: no gestures, the rest kept
+        CHECK(kit::ReadArmShellHeader(sent, read) && read.size == sizeof(kit::ArmShellHeader) && read.meters == 3 && read.gesture[0] == 0);
+        sent.size = kit::kArmShellHeaderV1;
+        CHECK(!kit::ReadArmShellHeader(sent, read));
     }
     // v2's energy (kSkinSwirl): strands round a round arm (4 cm across, running up +y in front of the eye), just off its surface, the
     // far side dark (no depth on ME1).

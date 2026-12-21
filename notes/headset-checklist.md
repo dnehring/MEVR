@@ -22,6 +22,10 @@
   second-search-loses-the-approved-slot): at the barrier after the second ladder (`BioD_ProEar_400`, `CoverLink_7`), a double A
   where "Climb up" shows climbs (log `the climb at CoverLink_7 slot N locked on the slot's own path`, then `began the game's custom
   action 33`); from a step away too. Claude can check it on the fake headset first.
+- [ ] 2026-12-20 **The gestures' marks on the arm, every game** (docs/systems/powers.md "The gestures' marks"; needs a host
+  redeploy, HostServices v59): with Biotics (or Tech) equipped, beside each badge a faint chevron says which motion casts it (an
+  up arrow a lift, a down arrow a slam, a flat chevron along the forearm a push, back toward you a pull, doubled for a fist, a ring
+  the shield). Readable at a glance without drawing the eye? `armGestureMarks = 0` takes them away to compare.
 - [ ] 2026-12-20 **ME3: Biotic Charge from the fist push** (research/le3-powers.md "Biotic Charge: the pre-check read last
   cast's aim"): with Biotic Charge on the fist push, a punch toward a hostile in plain sight charges (log `fistpush ...: Biotic
   Charge at SFXPawn_...`); one at a hostile behind cover is refused with `the game's CanUsePower said no (the Charge wants a

@@ -105,6 +105,7 @@ struct ArmMeters {
     float fill[9]{};
     std::int32_t icon[9]{};  // each one's power's icon (the emblems: the game's own where it has one, IconOf)
     float seconds[9]{};      // each one's seconds still to run (the game's own count)
+    std::uint8_t gesture[9]{};  // each one's gesture, vr::biotics Index + 1 (its mark beside the badge); 0 with armGestureMarks = 0
     bool tech = false;       // the Tech tile is the one equipped (the omni-tool's powers, not the biotics')
     // The arm as the player sees it (the new design, research/106 v2; [PowerWheel] armEmblems, armEnergy): game/ArmFxProbe draws the
     // shell's skin with these layers (vr::vfx kSkinBands the emblems, kSkinSwirl the strands) while they aren't 0: only while a

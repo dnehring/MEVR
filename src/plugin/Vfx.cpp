@@ -420,9 +420,12 @@ void SetBolt(kit::bolt::Event const* event) {
     }
 }
 
-void SetArmShell(kit::ArmShellHeader const* header, kit::ShellPoint const* points, std::uint32_t count) {
+void SetArmShell(kit::ArmShellHeader const* sent, kit::ShellPoint const* points, std::uint32_t count) {
     std::lock_guard<std::mutex> lock(gMutex);
-    if (header != nullptr && header->size == sizeof(kit::ArmShellHeader) && (header->flags & kit::kShellRight) != 0) {
+    // Today's header, or v58's (a mod from before the gestures): read at today's size (HostServices v59).
+    kit::ArmShellHeader read{};
+    kit::ArmShellHeader const* const header = sent != nullptr && kit::ReadArmShellHeader(*sent, read) ? &read : nullptr;
+    if (header != nullptr && (header->flags & kit::kShellRight) != 0) {
         if (points == nullptr || count == 0 || count > 40000) {
             gRightShell.clear();
             return;
@@ -433,7 +436,7 @@ void SetArmShell(kit::ArmShellHeader const* header, kit::ShellPoint const* point
         gWantDepthUntilMs.store(std::max(gWantDepthUntilMs.load(), gRightShellMs + 500));
         return;
     }
-    if (header == nullptr || header->size != sizeof(kit::ArmShellHeader) || points == nullptr || count == 0 || count > 40000) {
+    if (header == nullptr || points == nullptr || count == 0 || count > 40000) {
         gShell.clear();
         return;
     }

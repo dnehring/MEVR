@@ -146,7 +146,15 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
 individual cooldowns below) and wraps the arm in its energy (points
   of light, veins flowing to the fingertips, crackling arcs, wisps: `vfx::EvaluateHand`'s `arm`; faded in over the forearm's
   first half since the owner's 2026-12-02 "it stops at my elbow pretty harshly", nothing full-strength at the elbow); the focus brings the energy
-  alone (`core/vr/ArmOverlay`, host `ArmLayer`/`DrawArm` on the `powerarm` canvas, `pw::View::arm`). **The hand glows with the focus, the
+  alone (`core/vr/ArmOverlay`, host `ArmLayer`/`DrawArm` on the `powerarm` canvas, `pw::View::arm`). **The gestures' marks**
+(the owner, 2026-12-20: one gesture per power, and "a non intrusive visual to map the gesture to the power icon on the arm";
+`[PowerWheel] armGestureMarks`, on by default): beside each new-design badge, on its free side (the arc and count are on the
+other), a faint mark a centimetre across in the badge's own colour, fainter while its power cools: a chevron pointing the way the
+hand moves in the room. Lift and slam stand facing the eye with a shaft (arrows up and down), push and pull lie flat without one
+(along the forearm toward the hand, back toward the elbow), a fist's chevron is doubled, the shield's mark a ring
+(`vfx::ArmGestureMark`, `AppendGestureMark` in core/vr/VfxDash, unit-tested in ArmShellTests). Each band's gesture travels in
+`ArmShellHeader::gesture` (HostServices v59; a v58 host gets v58's header and draws no marks; a v59 host takes both sizes,
+`ReadArmShellHeader`). Offline: `mevr-vfx-preview --arm <dump> ... --layers 24 --meters 1,0.5,1,1 --gestures 3,5,7,9`. **The hand glows with the focus, the
   wrist's ring is the timer** (the owner, 2026-11-23; research/88 section 8): an ember while the powers cool, full when ready, a
   flare and a left-hand tick when ready again (`biotics::StepLook`), a ring of light round the wrist (a segment per gesture; one
   ring for ME2's and ME3's shared cooldown only with `individualCooldowns = 0`), drawn by our renderer on the drawn hand's bones (`vfx::EvaluateHand`, HostServices v46

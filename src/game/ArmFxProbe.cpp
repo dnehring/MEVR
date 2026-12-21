@@ -42,6 +42,9 @@
 namespace mevr::game::arm_fx_probe {
 namespace {
 
+// The header's size the host takes (Tick's `headerGestures`): today's from a v59 host, v58's (no gestures) from an older one.
+std::uint32_t gHeaderSize = vr::vfx::kArmShellHeaderV2;
+
 constexpr std::uint64_t kClassDefaultFlag = 0x200;  // EObjectFlags: RF_ClassDefaultObject
 
 // The effects material's instances on a piece (MeshComponent.m_aEffectsMaterialMICs), their parameters read as game/OmniTool's.
@@ -794,6 +797,7 @@ void TickWatch(ShellPublish publish) {
     if (!open) {
         if (gWatch.sent && publish != nullptr) {
             vr::vfx::ArmShellHeader header;
+            header.size = gHeaderSize;
             header.flags = vr::vfx::kShellRight;
             publish(&header, nullptr, 0);  // the host forgets the right arm's
         }
@@ -879,6 +883,7 @@ void TickWatch(ShellPublish publish) {
     }
     if (gWatch.dots.empty()) return;
     vr::vfx::ArmShellHeader header;
+    header.size = gHeaderSize;
     header.mode = 1;
     header.layers = vr::vfx::kSkinWatch;
     header.flags = static_cast<std::uint8_t>(vr::vfx::kShellRight | vr::vfx::kShellDorsal);
@@ -891,7 +896,8 @@ void TickWatch(ShellPublish publish) {
 
 bool PlayerArmReady() { return gShell.asset == nullptr || !gShell.pieces.empty(); }
 
-void Tick(ShellPublish publishShell) {
+void Tick(ShellPublish publishShell, bool headerGestures) {
+    gHeaderSize = headerGestures ? static_cast<std::uint32_t>(sizeof(vr::vfx::ArmShellHeader)) : vr::vfx::kArmShellHeaderV2;
     TickWatch(publishShell);
     // The player's arm (the new design; the owner, 2026-12-02): the layers game/PowerWheel asks for this tick (none with no gesture
     // tile equipped: the arm as it is), the biotic skin at full strength, 3 mm out, as the owner judged it; the console's test wins.
@@ -1000,6 +1006,7 @@ void Tick(ShellPublish publishShell) {
             }
         }
         vr::vfx::ArmShellHeader header;
+        header.size = gHeaderSize;
         header.mode = skin ? 1 : 0;
         header.layers = gShell.on ? gShell.layers : playerLayers;
         header.strength = gShell.on ? gShell.strength : 1.0f;
@@ -1035,6 +1042,7 @@ void Tick(ShellPublish publishShell) {
             // The emblems' icons and counts: the wheel's powers (also under test fills, as far as it has them).
             for (int i = 0; i < count; ++i) {
                 header.icon[i] = i < m.count ? m.icon[i] : 0;
+                header.gesture[i] = i < m.count && !gShell.metersForcedOn ? m.gesture[i] : std::uint8_t{0};
                 header.seconds[i] = i < m.count && !gShell.metersForcedOn ? m.seconds[i] : 0.0f;
             }
             header.meters = static_cast<std::uint8_t>(count);
