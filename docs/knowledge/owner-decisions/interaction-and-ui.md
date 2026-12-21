@@ -52,6 +52,9 @@ button mapping or control flow goes to the owner as options before it is built o
   (right stick click), beyond each squadmate's powers, its light from an omni-tool watch on the right wrist ("needs to look
   like it's coming from an omni wrist watch to have the same UX"). Do not add another weapon selector anywhere.
   [powers.md](../../systems/powers.md).
+- **MEVR's own text is translated; Italian first, then Spanish, French and German** (2026-12-20, after an Italian player's
+  request): gettext catalogs loaded by our own small loader, the menu following the game's language by default. Russian,
+  Polish (languages the game itself ships) and Mandarin wait for the owner's yes. [localization.md](../../systems/localization.md).
 
 # Powers and the squad
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/vr/MenuSettings.hpp"
 
+#include "core/I18n.hpp"
 #include "core/Ini.hpp"
 #include "core/vr/CheekyNeuralRendering.hpp"
 
@@ -123,6 +124,7 @@ std::vector<Field> const& Schema() {
         {"screen_shake", Type::Choice, 0, "off"},
         {"view_shake", Type::Flag, 0},
         {"pause", Type::Flag, 1},
+        {"language", Type::Choice, 0, "auto"},  // [Menu] language (core/I18n)
         // Comfort: conversations and cutscenes (research/52), each in VR (Halcyon's), on the 3D cinema screen, or the flat screen.
         {"cine_convo", Type::Choice, 0, "screen"},
         {"cine_cut", Type::Choice, 0, "screen"},
@@ -755,6 +757,10 @@ std::string ControllersLabel(std::string_view calibrationLabel) {
 }
 
 std::vector<std::pair<std::string, std::string>> GuideTexts(GuideInput const& in) {
+    using i18n::Tr;
+    using i18n::TrF;
+    // Every sentence is looked up whole (core/I18n): a translator sees full sentences, and the few phrases put into one
+    // ("Walk toward {0}.") are named by their placeholder.
     std::vector<std::pair<std::string, std::string>> out;
     auto put = [&out](char const* id, std::string label, std::string how) {
         out.emplace_back(std::string("guide_") + id, std::move(label));
@@ -764,167 +770,177 @@ std::vector<std::pair<std::string, std::string>> GuideTexts(GuideInput const& in
     // unless it holds the gun (holsters with gripHolds); then [Holsters] powerWheel names the control that is.
     bool const gripIsRb = !(in.holsters && in.gripHolds);
     std::string const power = gripIsRb ? std::string("grip") : Lower(Trim(in.powerWheel));
-    std::string const powersHow = "hold for the power wheel, tap for the power you mapped in it";
+    std::string const powersLine = Tr("Powers: hold for the power wheel, tap for the power you mapped in it.");
     bool const grenadeRight = in.grenades && Lower(Trim(in.grenadeHands)) != "left";
     bool const grenadeLeft = in.grenades && (Lower(Trim(in.grenadeHands)) == "left" || Lower(Trim(in.grenadeHands)) == "both");
     std::string const lt = Lower(Trim(in.leftTrigger));
     // With the Biotics tile equipped, a pull with the hand off the gun is the biotics' focus (research/88); on the foregrip the
     // wheel's, as always.
     std::string const bioticsLt = in.handWheel && in.castLock && (in.biotics || in.tech) && in.bioticTrigger
-        ? (in.biotics && in.tech ? " With Biotics or Tech equipped and your hand off the gun, hold it to cast by gesture; on the gun's "
-                                   "foregrip it stays the wheel."
-           : in.tech ? " With Tech equipped and your hand off the gun, hold it to cast tech by gesture; on the gun's foregrip it stays "
-                       "the wheel."
-                     : " With Biotics equipped and your hand off the gun, hold it to cast biotics; on the gun's foregrip it stays the wheel.")
-        : "";
+        ? " " + (in.biotics && in.tech ? Tr("With Biotics or Tech equipped and your hand off the gun, hold it to cast by gesture; on "
+                                            "the gun's foregrip it stays the wheel.")
+                 : in.tech ? Tr("With Tech equipped and your hand off the gun, hold it to cast tech by gesture; on the gun's foregrip it "
+                                "stays the wheel.")
+                           : Tr("With Biotics equipped and your hand off the gun, hold it to cast biotics; on the gun's foregrip it "
+                                "stays the wheel."))
+        : std::string();
 
     // ---- The left controller ----
     if (lt == "lt") {
-        put("lt", "Aim", "The game's aim button: steadier, zoomed fire. Aimed fire also comes from holding the gun at your cheek "
-                         "with both hands.");
+        put("lt", Tr("Aim"), Tr("The game's aim button: steadier, zoomed fire. Aimed fire also comes from holding the gun at your "
+                                "cheek with both hands."));
     } else if (lt == "lb" && in.le2) {
         // The sequels: the trigger is the game's own button (game/SquadWeapons, 2026-11-18: always the game's own wheel).
-        put("lt", "Weapon wheel", "Hold for the game's weapon wheel at your hand: your weapons and your squad's." + bioticsLt);
+        put("lt", Tr("Weapon wheel"), Tr("Hold for the game's weapon wheel at your hand: your weapons and your squad's.") + bioticsLt);
     } else if (lt == "lb" && in.squad) {
-        put("lt", "Weapon wheel", "Pull to open the weapon wheel at your hand. Point at a squadmate to arm them; the right stick "
-                                  "picks a weapon; let go to choose it." + bioticsLt);
+        put("lt", Tr("Weapon wheel"), Tr("Pull to open the weapon wheel at your hand. Point at a squadmate to arm them; the right "
+                                         "stick picks a weapon; let go to choose it.") + bioticsLt);
     } else if (lt == "lb") {
-        put("lt", "Weapon wheel", "Hold for the game's weapon wheel; tap to switch to your other weapon." + bioticsLt);
+        put("lt", Tr("Weapon wheel"), Tr("Hold for the game's weapon wheel; tap to switch to your other weapon.") + bioticsLt);
     } else {
-        put("lt", "Nothing", "Off (Controls > Left trigger). Aimed fire comes from holding the gun at your cheek with both hands.");
+        put("lt", Tr("Nothing"), Tr("Off (Controls > Left trigger). Aimed fire comes from holding the gun at your cheek with both hands."));
     }
-    put("lgrip", in.vent ? "Two-handed grip, vent" : "Two-handed grip",
-        std::string("With your hand on the gun: hold it with both hands; at your cheek that is aimed fire.") +
-            (in.vent ? " On a hot gun, squeeze just ahead of your right hand and rack it back to vent the heat." : "") +
-            (grenadeLeft ? " At the left of your chest: take a grenade." : ""));
-    std::string const toward = in.walk == "hand" ? "where your left hand points" : in.walk == "body" ? "where Shepard faces"
-                                                                                                   : "where you look";
+    put("lgrip", in.vent ? Tr("Two-handed grip, vent") : Tr("Two-handed grip"),
+        Tr("With your hand on the gun: hold it with both hands; at your cheek that is aimed fire.") +
+            (in.vent ? " " + Tr("On a hot gun, squeeze just ahead of your right hand and rack it back to vent the heat.") : std::string()) +
+            (grenadeLeft ? " " + Tr("At the left of your chest: take a grenade.") : std::string()));
+    std::string const walk = in.walk == "hand" ? Tr("Walk toward where your left hand points.")
+                           : in.walk == "body" ? Tr("Walk toward where Shepard faces.")
+                                               : Tr("Walk toward where you look.");
     if (in.le2) {
-        put("lstick", "Walk", "Walk toward " + toward + "." +
-            (!in.seated && in.physicalCrouch ? " Lower your head to crouch." : ""));
+        put("lstick", Tr("Walk"), walk + (!in.seated && in.physicalCrouch ? " " + Tr("Lower your head to crouch.") : std::string()));
     } else {
-        put("lstick", "Walk, click: crouch",
-            "Walk toward " + toward + ". Click to crouch or stand" + (in.seated ? ". Seated play: lowering your head never crouches Shepard."
-                : in.physicalCrouch ? "; or just crouch for real." : "."));
+        put("lstick", Tr("Walk, click: crouch"),
+            walk + " " + (in.seated ? Tr("Click to crouch or stand. Seated play: lowering your head never crouches Shepard.")
+                          : in.physicalCrouch ? Tr("Click to crouch or stand; or just crouch for real.")
+                                              : Tr("Click to crouch or stand.")));
     }
     if (in.handWheel) {
-        put("x", "Power wheel", std::string("Hold for your powers around your left hand: move the hand toward one and let go of X to "
-                                            "equip it (a tap keeps the wheel open).") +
-                                    " X is only the power wheel on foot, for taps and holds.");
+        put("x", Tr("Power wheel"), Tr("Hold for your powers around your left hand: move the hand toward one and let go of X to "
+                                       "equip it (a tap keeps the wheel open).") +
+                                        " " + Tr("X is only the power wheel on foot, for taps and holds."));
     } else if (power == "x") {
-        put("x", "Powers", "Powers: " + powersHow + ".");
+        put("x", Tr("Powers"), powersLine);
     } else if (in.grenadeButton) {
-        put("x", "Grenade", "Throw a grenade the game's way.");
+        put("x", Tr("Grenade"), Tr("Throw a grenade the game's way."));
     } else {
-        put("x", "Nothing", "Nothing on foot: take grenades from your chest.");
+        put("x", Tr("Nothing"), Tr("Nothing on foot: take grenades from your chest."));
     }
     if (power == "y") {
-        put("y", "Powers", "Powers: " + powersHow + ". Medi-gel is in the power wheel.");
+        put("y", Tr("Powers"), powersLine + " " + Tr("Medi-gel is in the power wheel."));
     } else {
-        put("y", "Medi-gel", "Use medi-gel: heals you and your squad.");
+        put("y", Tr("Medi-gel"), Tr("Use medi-gel: heals you and your squad."));
     }
-    put("menu", "Game menu", "The game's pause menu, on controllers that send this button. The Game menu button at the top of "
-                             "this menu always opens it.");
+    put("menu", Tr("Game menu"), Tr("The game's pause menu, on controllers that send this button. The Game menu button at the top of "
+                                    "this menu always opens it."));
 
     // ---- The right controller ----
-    put("rt", "Fire", "Fire the gun in your hand.");
+    put("rt", Tr("Fire"), Tr("Fire the gun in your hand."));
     if (!in.holsters) {
-        put("rgrip", "Powers", "Powers: " + powersHow + ".");
+        put("rgrip", Tr("Powers"), powersLine);
     } else if (!in.gripHolds) {
-        put("rgrip", "Draw, powers", "At a holster on your body: squeeze to draw that weapon; squeeze and let go there to put it "
-                                     "away. Anywhere else, powers: " + powersHow + ".");
+        put("rgrip", Tr("Draw, powers"), Tr("At a holster on your body: squeeze to draw that weapon; squeeze and let go there to put it "
+                                            "away. Anywhere else, powers: hold for the power wheel, tap for the power you mapped in it."));
     } else {
-        put("rgrip", "Draw and holster", "Squeeze at a holster on your body to draw that weapon and keep squeezing to hold "
-                                              "it. Let go at its holster to put it away; anywhere else it goes back by itself.");
+        put("rgrip", Tr("Draw and holster"), Tr("Squeeze at a holster on your body to draw that weapon and keep squeezing to hold "
+                                                "it. Let go at its holster to put it away; anywhere else it goes back by itself."));
     }
-    std::string const turnHow = in.turn == "snap" ? "Turn in steps (Comfort > Turn style)." : "Turn (Comfort > Turn style).";
+    std::string const turnHow = in.turn == "snap" ? Tr("Turn in steps (Comfort > Turn style).") : Tr("Turn (Comfort > Turn style).");
     if (power == "r3") {
         // The squad's power wheel at the right hand (game/SquadPowerWheel, the owner 2026-12-01).
-        put("rstick", "Turn, squad powers", turnHow + " Click: your squad's powers at your right hand, the game paused. "
-                                                   "Move the hand (or this stick) to one; the target is marked as for your own "
-                                                   "powers; A orders it. Click again to close. Double-click: recenter the view.");
+        put("rstick", Tr("Turn, squad powers"), turnHow + " " + Tr("Click: your squad's powers at your right hand, the game paused. "
+                                                                   "Move the hand (or this stick) to one; the target is marked as for "
+                                                                   "your own powers; A orders it. Click again to close. Double-click: "
+                                                                   "recenter the view."));
     } else {
-        put("rstick", "Turn", turnHow + " Double-click the stick to recenter the view.");
+        put("rstick", Tr("Turn"), turnHow + " " + Tr("Double-click the stick to recenter the view."));
     }
     // The sequels' double A (ME2's vault, ME3's vault and climb up: research/81 section 9.5; the owner's yes, 2026-11-27).
-    put("a", "Use, hold: sprint", std::string("Use what you look at: doors, consoles, people, loot. Hold to sprint.") +
-        (in.le2 && in.doubleTapA ? " Double-tap A at a low wall or ledge: vault or climb up." : ""));
+    put("a", Tr("Use, hold: sprint"), Tr("Use what you look at: doors, consoles, people, loot. Hold to sprint.") +
+        (in.le2 && in.doubleTapA ? " " + Tr("Double-tap A at a low wall or ledge: vault or climb up.") : std::string()));
     if (power == "b") {
-        put("b", "Powers", "Powers: " + powersHow + ".");
+        put("b", Tr("Powers"), powersLine);
     } else if (in.meleeButton) {
-        put("b", "Melee", "Strike with your weapon.");
+        put("b", Tr("Melee"), Tr("Strike with your weapon."));
     } else {
         // ME2's and ME3's B tap also left a level where its script allowed it (LeaveWorld); that is the top bar's Leave now
         // (research/28 "Leave"). ME1's B never did.
-        put("b", "Back (menus)", std::string("Nothing on foot: melee is a real strike (below). In menus it backs out.") +
-                                     (in.le2 ? " Where a level lets you leave (a finished assignment's way back to the Normandy), "
-                                               "Leave at the top of this menu does it."
-                                             : ""));
+        put("b", Tr("Back (menus)"), Tr("Nothing on foot: melee is a real strike (below). In menus it backs out.") +
+                                         (in.le2 ? " " + Tr("Where a level lets you leave (a finished assignment's way back to the "
+                                                            "Normandy), Leave at the top of this menu does it.")
+                                                 : std::string()));
     }
 
     // ---- Gestures ----
-    std::string const grenadeHand = grenadeRight && grenadeLeft ? "Either hand" : grenadeLeft ? "Left hand" : "Right hand";
-    out.emplace_back("guide_grenade", in.grenades ? grenadeHand + " to the left of your chest, squeeze the grip to take a "
-                                                    "grenade, then throw: let go mid-swing. Let go slowly to put it back."
-                                                  : std::string("Off (Controls > Physical grenades and melee)."));
-    out.emplace_back("guide_melee", in.melee ? std::string("Strike fast at an enemy within reach, with either hand, about once a "
-                                                           "second.") + (in.meleeFist ? " With your weapon away, punch with your "
-                                                                                        "right fist: squeeze the grip and the trigger."
-                                                                                      : "")
-                                             : std::string(in.le2 ? "Off (Controls > Physical melee)."
-                                                                  : "Off (Controls > Physical grenades and melee)."));
+    out.emplace_back("guide_grenade",
+        !in.grenades ? Tr("Off (Controls > Physical grenades and melee).")
+        : grenadeRight && grenadeLeft
+            ? Tr("Either hand to the left of your chest, squeeze the grip to take a grenade, then throw: let go mid-swing. Let go "
+                 "slowly to put it back.")
+        : grenadeLeft ? Tr("Left hand to the left of your chest, squeeze the grip to take a grenade, then throw: let go mid-swing. Let "
+                           "go slowly to put it back.")
+                      : Tr("Right hand to the left of your chest, squeeze the grip to take a grenade, then throw: let go mid-swing. "
+                           "Let go slowly to put it back."));
+    out.emplace_back("guide_melee", in.melee ? Tr("Strike fast at an enemy within reach, with either hand, about once a second.") +
+                                                   (in.meleeFist ? " " + Tr("With your weapon away, punch with your right fist: squeeze "
+                                                                            "the grip and the trigger.")
+                                                                 : std::string())
+                                             : in.le2 ? Tr("Off (Controls > Physical melee).")
+                                                      : Tr("Off (Controls > Physical grenades and melee)."));
 
     // ---- Powers (research/55): the wheel at the left hand, the lock and the push, the self-cast gestures ----
-    std::string const gameWheel = power == "r3" ? "the right stick click is your squad's powers only"
-                                : power == "grip" ? "hold the right grip for the game's power wheel"
-                                : power == "none" || power.empty() ? "the game's power wheel isn't on a button (Controls)"
-                                                                   : "hold " + Upper(power) + " for the game's power wheel";
-    out.emplace_back("guide_pick", in.handWheel ? "Hold X: your powers around your left hand. Move the hand toward one and let go of "
-                                                  "X to equip it. A card then shows how to cast it. No power, the last tile, puts "
-                                                  "them away."
-                                                : "The power wheel at your hand is off ([PowerWheel] on): " + gameWheel + ".");
+    std::string const gameWheel = power == "r3" ? Tr("the right stick click is your squad's powers only")
+                                : power == "grip" ? Tr("hold the right grip for the game's power wheel")
+                                : power == "none" || power.empty() ? Tr("the game's power wheel isn't on a button (Controls)")
+                                                                   : TrF("hold {0} for the game's power wheel", Upper(power));
+    out.emplace_back("guide_pick", in.handWheel ? Tr("Hold X: your powers around your left hand. Move the hand toward one and let go of "
+                                                     "X to equip it. A card then shows how to cast it. No power, the last tile, puts "
+                                                     "them away.")
+                                                : TrF("The power wheel at your hand is off ([PowerWheel] on): {0}.", gameWheel));
     out.emplace_back("guide_cast", in.handWheel && in.castLock
-                                       ? std::string("Raise your left hand at an enemy: orange brackets lock on (or on the one you face). "
-                                                     "Push your open hand toward it to cast what you equipped. ") +
-                                             (in.le2 ? "" : "Powers that land somewhere go where your hand points. ") +
-                                             "Your right hand can keep the gun."
-                                       : "Cast from the game's power wheel: " + gameWheel + ".");
-    char const* const selfGestures = in.le2
-        ? "Hold your open left palm against your chest for powers like Adrenaline Rush. Slap your open left palm against the "
-          "drawn gun to apply an ammo power. The glowing target shows where to move your hand."
-        : "Powers on yourself are gestures of the open left hand: flat on your chest, held (Barrier, Shield Boost, Immunity, "
-          "Adrenaline Burst); slapped onto the gun (Marksman, Overkill, Carnage, Assassination: each on its own gun); raised "
-          "above your head, held (Unity). The glowing target shows when it's ready.";
-    out.emplace_back("guide_self", !(in.handWheel && in.castLock) ? "From the game's power wheel, like the others."
-                                   : in.selfGestures ? selfGestures : "Pushed forward like the others.");
+                                       ? Tr("Raise your left hand at an enemy: orange brackets lock on (or on the one you face). Push "
+                                            "your open hand toward it to cast what you equipped.") + " " +
+                                             (in.le2 ? std::string() : Tr("Powers that land somewhere go where your hand points.") + " ") +
+                                             Tr("Your right hand can keep the gun.")
+                                       : TrF("Cast from the game's power wheel: {0}.", gameWheel));
+    std::string const selfGestures = in.le2
+        ? Tr("Hold your open left palm against your chest for powers like Adrenaline Rush. Slap your open left palm against the "
+             "drawn gun to apply an ammo power. The glowing target shows where to move your hand.")
+        : Tr("Powers on yourself are gestures of the open left hand: flat on your chest, held (Barrier, Shield Boost, Immunity, "
+             "Adrenaline Burst); slapped onto the gun (Marksman, Overkill, Carnage, Assassination: each on its own gun); raised "
+             "above your head, held (Unity). The glowing target shows when it's ready.");
+    out.emplace_back("guide_self", !(in.handWheel && in.castLock) ? Tr("From the game's power wheel, like the others.")
+                                   : in.selfGestures ? selfGestures : Tr("Pushed forward like the others."));
     // The Biotics tile (research/88): which game's powers each gesture casts by default.
-    std::string const bioticPowers = in.le2 ? "Singularity, Throw, Pull and Slam; the shield Barrier"
-                                            : "Lift, Throw and Singularity; the shield Barrier";
-    std::string const fistPowers = in.le2 ? "a fist punch charges or throws Warp, a fist yank Reaves, a fist slam is Nova or "
-                                            "Shockwave, a fist lift Stasis or Shockwave"
-                                          : "a fist punch throws Warp, a fist lift is Stasis";
+    std::string const bioticPowers = in.le2 ? Tr("Singularity, Throw, Pull and Slam; the shield Barrier")
+                                            : Tr("Lift, Throw and Singularity; the shield Barrier");
+    std::string const fistPowers = in.le2 ? Tr("a fist punch charges or throws Warp, a fist yank Reaves, a fist slam is Nova or "
+                                               "Shockwave, a fist lift Stasis or Shockwave")
+                                          : Tr("a fist punch throws Warp, a fist lift is Stasis");
     // The Tech tile (research/88 section 15, the owner 2026-12-01): the same motions, the tech powers by what the hand does.
-    std::string const techPowers = in.le2 ? "push Overload, punch Incinerate, pull Energy Drain, yank AI Hacking or Sabotage, "
-                                            "lift a Combat Drone, fist lift Cryo Blast, slam a Sentry Turret or Decoy, the chest Tech "
-                                            "Armor"
-                                          : "push Overload, punch Sabotage, pull AI Hacking, yank Neural Shock, slam Damping, the "
-                                            "chest Shield Boost";
+    std::string const techPowers = in.le2 ? Tr("push Overload, punch Incinerate, pull Energy Drain, yank AI Hacking or Sabotage, "
+                                               "lift a Combat Drone, fist lift Cryo Blast, slam a Sentry Turret or Decoy, the chest "
+                                               "Tech Armor")
+                                          : Tr("push Overload, punch Sabotage, pull AI Hacking, yank Neural Shock, slam Damping, the "
+                                               "chest Shield Boost");
     std::string const tech = in.handWheel && in.castLock && in.tech
-        ? " Tech works the same way: equip Tech on the wheel and the same motions cast your tech powers (" + techPowers + ")."
+        ? " " + TrF("Tech works the same way: equip Tech on the wheel and the same motions cast your tech powers ({0}).", techPowers)
         : std::string();
     out.emplace_back("guide_biotics", !(in.handWheel && in.castLock && (in.biotics || in.tech))
-                                          ? std::string("Off ([PowerWheel] biotics, tech).")
+                                          ? Tr("Off ([PowerWheel] biotics, tech).")
                                           : !in.biotics
-                                          ? std::string("Equip Tech on the wheel, then cast each tech power by its gesture, no tile to pick. ") +
-                                                (in.bioticTrigger ? "Hold the left trigger with your hand off the gun and move: " : "Move your open left hand: ") +
-                                                techPowers + ". Make a fist too (the grip) for the punch, the yank and the fist lift; "
-                                                "the chest is the grip alone, without the trigger."
-                                          : std::string("Equip Biotics on the wheel, then cast each biotic by its gesture, no tile to pick. ") +
-                                                (in.bioticTrigger ? "Hold the left trigger with your hand off the gun and: " : "With your open left hand: ") +
-                                                "raise a low, palm-up hand fast (lift); push toward them (push); arm out, yank it back "
-                                                "(pull); bring a high, palm-down hand down fast (slam). Make a fist too (the grip) for a "
-                                                "second set: " + fistPowers + ". Without the trigger, hand on your chest and squeeze the "
-                                                "grip: the shield. By default these are " + bioticPowers + "." + tech);
+                                          ? Tr("Equip Tech on the wheel, then cast each tech power by its gesture, no tile to pick.") + " " +
+                                                (in.bioticTrigger ? TrF("Hold the left trigger with your hand off the gun and move: {0}.", techPowers)
+                                                                  : TrF("Move your open left hand: {0}.", techPowers)) +
+                                                " " + Tr("Make a fist too (the grip) for the punch, the yank and the fist lift; the chest "
+                                                         "is the grip alone, without the trigger.")
+                                          : Tr("Equip Biotics on the wheel, then cast each biotic by its gesture, no tile to pick.") + " " +
+                                                (in.bioticTrigger ? Tr("Hold the left trigger with your hand off the gun and: ")
+                                                                  : Tr("With your open left hand: ")) +
+                                                TrF("raise a low, palm-up hand fast (lift); push toward them (push); arm out, yank it "
+                                                    "back (pull); bring a high, palm-down hand down fast (slam). Make a fist too (the "
+                                                    "grip) for a second set: {0}. Without the trigger, hand on your chest and squeeze "
+                                                    "the grip: the shield. By default these are {1}.", fistPowers, bioticPowers) + tech);
     return out;
 }
 
@@ -934,7 +950,7 @@ std::string AboutBuild(std::string_view version, std::string_view commit, bool d
         text += " \xC2\xB7 commit " + std::string(commit);
     }
     if (development) {
-        text += " \xC2\xB7 development build";
+        text += " \xC2\xB7 " + i18n::Tr("development build");
     }
     return text;
 }
@@ -975,24 +991,26 @@ float VoiceMeterStep(float shown, float target, float dtS, float fallPerS) {
 }
 
 std::string VoiceStatusText(VoiceStatusInput const& in) {
+    using i18n::Tr;
+    using i18n::TrF;
     if (in.restarting) {
-        return "Restarting the recognizer with the new settings\xE2\x80\xA6";
+        return Tr("Restarting the recognizer with the new settings\xE2\x80\xA6");
     }
     if (!in.enabled) {
-        return "Voice orders are off.";
+        return Tr("Voice orders are off.");
     }
     switch (in.status) {
     case 1:
-        return "Loading the recognizer\xE2\x80\xA6";
+        return Tr("Loading the recognizer\xE2\x80\xA6");
     case 2: {
-        std::string text = in.listening ? "Listening" : "Ready";
+        std::string text = in.listening ? Tr("Listening") : Tr("Ready");
         if (!in.device.empty()) {
-            text += " \xC2\xB7 microphone: " + in.device;
+            text += " \xC2\xB7 " + TrF("microphone: {0}", in.device);
         } else {
-            text += " \xC2\xB7 no microphone opened";
+            text += " \xC2\xB7 " + Tr("no microphone opened");
         }
         if (!in.model.empty()) {
-            text += " \xC2\xB7 " + in.model + " model";
+            text += " \xC2\xB7 " + TrF("{0} model", in.model);
         }
         if (!in.error.empty()) {
             text += " \xC2\xB7 " + in.error;
@@ -1000,14 +1018,14 @@ std::string VoiceStatusText(VoiceStatusInput const& in) {
         return text;
     }
     case 3:
-        return "The recognizer failed: " + (in.error.empty() ? std::string("see LE1MEVR.log") : in.error);
+        return TrF("The recognizer failed: {0}", in.error.empty() ? Tr("see LE1MEVR.log") : in.error);
     default:
         break;
     }
     if (in.error.find("MEVR-Voice.dll") != std::string::npos || in.error.find("models") != std::string::npos) {
-        return "Not installed: add Voice orders in Display > Optional content (" + in.error + ")";
+        return TrF("Not installed: add Voice orders in Display > Optional content ({0})", in.error);
     }
-    return "Off" + (in.error.empty() ? std::string(".") : ": " + in.error);
+    return in.error.empty() ? Tr("Off.") : TrF("Off: {0}", in.error);
 }
 
 int VoiceKeyFromPress(int vk, int menuKey) {
@@ -1041,11 +1059,11 @@ std::string AudioNote(std::string_view chosen, float chosenGainDb, std::string_v
     std::string const want = AudioSpatialChoice(chosen);
     std::string const now = AudioSpatialChoice(running);
     if (want != "game" && !softInstalled) {
-        return "OpenAL Soft isn't installed, so the game's own sound plays: MEVR Setup's Repair puts it back";
+        return i18n::Tr("OpenAL Soft isn't installed, so the game's own sound plays: MEVR Setup's Repair puts it back");
     }
     bool const gainMatters = want != "game";
     bool const same = want == now && (!gainMatters || std::abs(chosenGainDb - runningGainDb) < 0.05f);
-    return same ? "In use now" : "Applies when the game next starts";
+    return same ? i18n::Tr("In use now") : i18n::Tr("Applies when the game next starts");
 }
 
 void PendingWrites::Put(std::string section, std::string key, std::string value, std::uint64_t dueMs) {

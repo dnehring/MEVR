@@ -13337,6 +13337,7 @@ int RunWalkGuardTests();
 // tests/SoundPlaceTests.cpp: where sounds come from on foot (research/69 A1).
 int RunSoundPlaceTests();
 int RunGuiEventsTests();
+int RunI18nTests();
 int RunOmniPadTests();
 int RunTableReturnTests();
 int RunWorldUiReturnTests();
@@ -13655,6 +13656,7 @@ int main() {
     gFailures += RunWalkGuardTests();
     gFailures += RunSoundPlaceTests();
     gFailures += RunGuiEventsTests();
+    gFailures += RunI18nTests();
     gFailures += RunOmniPadTests();
     gFailures += RunTableReturnTests();
     gFailures += RunWorldUiReturnTests();

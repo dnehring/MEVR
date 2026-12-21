@@ -16,6 +16,7 @@ struct ID3D11ShaderResourceView;
 namespace Rml {
 class Context;
 class ElementDocument;
+class Element;
 } // namespace Rml
 
 // RmlUi for the main menu (research/28): the library's one-time setup, our system interface, the fonts, one
@@ -70,6 +71,7 @@ public:
     void Shutdown();
 
 private:
+    static void UpperBeyondAscii(Rml::Element* element);
     std::unique_ptr<Renderer> renderer_;
     struct System;
     std::unique_ptr<System> system_;

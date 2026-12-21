@@ -1,0 +1,4657 @@
+# SPDX-License-Identifier: MIT
+# MEVR in Italian. Kept in line with mevr.pot by tools/i18n.py update; translate the msgstr lines.
+msgid ""
+msgstr ""
+"Language: it\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: assets/menu/launcher.rml:2
+msgid "MEVR Launcher"
+msgstr ""
+
+#: assets/menu/launcher.rml:7
+#: assets/menu/main.rml:30
+#: assets/menu/setup.rml:17
+msgid "MEVR"
+msgstr ""
+
+#: assets/menu/launcher.rml:7
+#: assets/menu/launcher.rml:17
+#: assets/menu/launcher.rml:21
+#: assets/menu/launcher.rml:22
+msgid "Legendary Edition"
+msgstr ""
+
+#: assets/menu/launcher.rml:8
+msgid "SteamVR"
+msgstr ""
+
+#: assets/menu/launcher.rml:8
+msgid "Launcher prototype"
+msgstr "Prototipo del launcher"
+
+#: assets/menu/launcher.rml:9
+#: assets/menu/main.rml:469
+#: assets/menu/main.rml:470
+msgid "Recenter"
+msgstr "Ricentra"
+
+#: assets/menu/launcher.rml:10
+#: assets/menu/main.rml:886
+#: assets/menu/omnitool.rml:23
+#: assets/menu/setup.rml:383
+msgid "Close"
+msgstr "Chiudi"
+
+#: assets/menu/launcher.rml:13
+msgid "YOUR JOURNEY BEGINS HERE"
+msgstr "IL TUO VIAGGIO INIZIA QUI"
+
+#: assets/menu/launcher.rml:14
+msgid "Mass Effect in VR"
+msgstr "Mass Effect in VR"
+
+#: assets/menu/launcher.rml:15
+msgid "Choose your game. We will stay with you while it starts."
+msgstr "Scegli il gioco. Restiamo con te mentre si avvia."
+
+#: assets/menu/launcher.rml:17
+msgid "MASS EFFECT"
+msgstr ""
+
+#: assets/menu/launcher.rml:18
+msgid "Step aboard the Normandy."
+msgstr "Sali a bordo della Normandy."
+
+#: assets/menu/launcher.rml:18
+msgid "Your story starts with Shepard."
+msgstr "La tua storia inizia con Shepard."
+
+#: assets/menu/launcher.rml:19
+msgid "Launch in VR"
+msgstr "Avvia in VR"
+
+#: assets/menu/launcher.rml:21
+msgid "MASS EFFECT 2"
+msgstr ""
+
+#: assets/menu/launcher.rml:21
+#: assets/menu/launcher.rml:22
+msgid "VR support is in development."
+msgstr "Il supporto VR è in sviluppo."
+
+#: assets/menu/launcher.rml:21
+#: assets/menu/launcher.rml:22
+msgid "Not available in VR yet"
+msgstr "Non ancora disponibile in VR"
+
+#: assets/menu/launcher.rml:22
+msgid "MASS EFFECT 3"
+msgstr ""
+
+#: assets/menu/launcher.rml:26
+msgid "Point and pull the trigger to select"
+msgstr "Punta e premi il grilletto per selezionare"
+
+#: assets/menu/launcher.rml:26
+msgid "A room-anchored menu · Move your head to look around"
+msgstr "Un menu fissato alla stanza · Muovi la testa per guardarti intorno"
+
+#: assets/menu/main.rml:4
+msgid "MEVR settings"
+msgstr "Impostazioni MEVR"
+
+#: assets/menu/main.rml:20
+msgid "Orange: selected controller"
+msgstr "Arancione: controller selezionato"
+
+#: assets/menu/main.rml:20
+msgid "Cyan: other"
+msgstr "Ciano: l'altro"
+
+#: assets/menu/main.rml:20
+msgid "Generic shape; cross marks raw grip, arrow points forward."
+msgstr ""
+"Forma generica; la croce indica l'impugnatura grezza, la freccia punta in avanti."
+
+#: assets/menu/main.rml:21
+msgid "Controller references unavailable."
+msgstr "Riferimenti dei controller non disponibili."
+
+#: assets/menu/main.rml:22
+msgid "Opposite stick: left / right adjusts"
+msgstr "Levetta opposta: sinistra / destra regola"
+
+#: assets/menu/main.rml:22
+msgid "Up / down chooses an axis"
+msgstr "Su / giù sceglie un asse"
+
+#: assets/menu/main.rml:22
+msgid "Hold trigger for fine adjustment"
+msgstr "Tieni premuto il grilletto per la regolazione fine"
+
+#: assets/menu/main.rml:22
+msgid "Click stick to reset this axis"
+msgstr "Premi la levetta per azzerare questo asse"
+
+#: assets/menu/main.rml:24
+msgid "Done saves. Cancel restores the starting offsets."
+msgstr "Fatto salva. Annulla ripristina gli offset iniziali."
+
+#: assets/menu/main.rml:24
+msgid "The world stays live; movement and actions are blocked."
+msgstr "Il mondo resta attivo; movimento e azioni sono bloccati."
+
+#: assets/menu/main.rml:30
+#: assets/menu/setup.rml:33
+msgid "Settings"
+msgstr "Impostazioni"
+
+#: assets/menu/main.rml:35
+#: src/core/vr/MenuSettings.cpp:834
+msgid "Game menu"
+msgstr "Menu di gioco"
+
+#: assets/menu/main.rml:35
+msgid "Save, load, squad, map, options"
+msgstr "Salva, carica, squadra, mappa, opzioni"
+
+#: assets/menu/main.rml:38
+msgid "Leave"
+msgstr "Esci"
+
+#: assets/menu/main.rml:38
+msgid "This level's way out"
+msgstr "L'uscita da questo livello"
+
+#: assets/menu/main.rml:40
+#: assets/menu/main.rml:119
+msgid "Report a bug"
+msgstr "Segnala un bug"
+
+#: assets/menu/main.rml:40
+msgid "Say what happened"
+msgstr "Racconta cosa è successo"
+
+#: assets/menu/main.rml:42
+msgid "Resume"
+msgstr "Riprendi"
+
+#: assets/menu/main.rml:48
+msgid "Tour"
+msgstr "Tour"
+
+#: assets/menu/main.rml:49
+#: assets/menu/main.rml:163
+msgid "Controller guide"
+msgstr "Guida ai controller"
+
+#: assets/menu/main.rml:49
+msgid "Every button and gesture"
+msgstr "Ogni pulsante e gesto"
+
+#: assets/menu/main.rml:50
+#: assets/menu/main.rml:241
+msgid "Comfort"
+msgstr "Comfort"
+
+#: assets/menu/main.rml:50
+msgid "Turning, movement"
+msgstr "Rotazione, movimento"
+
+#: assets/menu/main.rml:51
+#: assets/menu/main.rml:298
+msgid "Controls"
+msgstr "Comandi"
+
+#: assets/menu/main.rml:51
+msgid "Guns, holsters, grenades"
+msgstr "Armi, fondine, granate"
+
+#: assets/menu/main.rml:52
+#: assets/menu/main.rml:369
+msgid "Voice"
+msgstr "Voce"
+
+#: assets/menu/main.rml:52
+msgid "Microphone, squad orders"
+msgstr "Microfono, ordini alla squadra"
+
+#: assets/menu/main.rml:53
+#: assets/menu/main.rml:422
+msgid "Sound"
+msgstr "Audio"
+
+#: assets/menu/main.rml:53
+msgid "3D sound, headphones"
+msgstr "Audio 3D, cuffie"
+
+#: assets/menu/main.rml:54
+#: assets/menu/main.rml:444
+msgid "Body &amp; calibration"
+msgstr "Corpo e calibrazione"
+
+#: assets/menu/main.rml:54
+msgid "Height, arms, aim"
+msgstr "Altezza, braccia, mira"
+
+#: assets/menu/main.rml:55
+#: assets/menu/main.rml:524
+msgid "Display"
+msgstr "Schermo"
+
+#: assets/menu/main.rml:55
+msgid "Colour, resolution"
+msgstr "Colore, risoluzione"
+
+#: assets/menu/main.rml:56
+#: assets/menu/main.rml:675
+msgid "HUD &amp; sights"
+msgstr "HUD e mirini"
+
+#: assets/menu/main.rml:56
+msgid "Panel, reticle, scopes"
+msgstr "Pannello, reticolo, ottiche"
+
+#: assets/menu/main.rml:57
+#: assets/menu/main.rml:720
+msgid "Advanced"
+msgstr "Avanzate"
+
+#: assets/menu/main.rml:57
+msgid "Tracking, graphics, diagnostics"
+msgstr "Tracciamento, grafica, diagnostica"
+
+#: assets/menu/main.rml:75
+#: assets/menu/setup.rml:73
+msgid "The game crashed last session"
+msgstr "Il gioco si è bloccato nell'ultima sessione"
+
+#: assets/menu/main.rml:75
+msgid ""
+"Create a report? MEVR Setup gathers the logs and the crash details into a zip on your Desktop, in the background. Nothing is sent."
+msgstr ""
+"Creare un rapporto? MEVR Setup raccoglie in background i log e i dettagli del crash in uno zip sul Desktop. Non viene inviato nulla."
+
+#: assets/menu/main.rml:77
+#: assets/menu/setup.rml:75
+msgid "No thanks"
+msgstr "No, grazie"
+
+#: assets/menu/main.rml:78
+#: assets/menu/setup.rml:76
+msgid "Create a report"
+msgstr "Crea un rapporto"
+
+#: assets/menu/main.rml:86
+msgid "Headset tour"
+msgstr "Tour nel visore"
+
+#: assets/menu/main.rml:87
+msgid "No tour is running (tools\\headset-tour.ps1 starts one)."
+msgstr "Nessun tour in corso (tools\\headset-tour.ps1 ne avvia uno)."
+
+#: assets/menu/main.rml:93
+msgid "What to look at"
+msgstr "Cosa osservare"
+
+#: assets/menu/main.rml:94
+msgid "To start it by hand: {{tour_how}}"
+msgstr "Per avviarlo a mano: {{tour_how}}"
+
+#: assets/menu/main.rml:97
+msgid "Your verdict"
+msgstr "Il tuo giudizio"
+
+#: assets/menu/main.rml:98
+msgid "How was it?"
+msgstr "Com'è andata?"
+
+#: assets/menu/main.rml:98
+msgid "One click: the tour records it and goes on to the next stop."
+msgstr "Un clic: il tour lo registra e passa alla tappa successiva."
+
+#: assets/menu/main.rml:100
+msgid "Problem"
+msgstr "Problema"
+
+#: assets/menu/main.rml:101
+msgid "Looks right"
+msgstr "Sembra giusto"
+
+#: assets/menu/main.rml:103
+msgid "Or"
+msgstr "Oppure"
+
+#: assets/menu/main.rml:103
+msgid ""
+"Play this stop again, go on without a verdict, or end the tour (the game closes and your saves are put back)."
+msgstr ""
+"Ripeti questa tappa, prosegui senza giudizio o termina il tour (il gioco si chiude e i tuoi salvataggi vengono ripristinati)."
+
+#: assets/menu/main.rml:105
+msgid "Play again"
+msgstr "Ripeti"
+
+#: assets/menu/main.rml:106
+msgid "Next"
+msgstr "Avanti"
+
+#: assets/menu/main.rml:107
+msgid "End tour"
+msgstr "Termina tour"
+
+#: assets/menu/main.rml:120
+msgid ""
+"Say what went wrong while it's fresh. The game is paused just as it was when you opened this menu."
+msgstr ""
+"Racconta cosa è andato storto finché è fresco. Il gioco è in pausa esattamente com'era quando hai aperto questo menu."
+
+#: assets/menu/main.rml:123
+msgid ""
+"For the tour's {{tour_progress}} ({{tour_tag}}): say what's wrong, then Send or Save. The tour goes on once the report is written."
+msgstr ""
+"Per la tappa {{tour_progress}} del tour ({{tour_tag}}): racconta cosa non va, poi Invia o Salva. Il tour prosegue quando il rapporto è scritto."
+
+#: assets/menu/main.rml:124
+msgid "No report"
+msgstr "Nessun rapporto"
+
+#: assets/menu/main.rml:124
+msgid "Only mark the stop as a problem and go on."
+msgstr "Segna solo la tappa come problema e prosegui."
+
+#: assets/menu/main.rml:125
+msgid "Only mark it"
+msgstr "Segnala soltanto"
+
+#: assets/menu/main.rml:128
+msgid "What happened"
+msgstr "Cosa è successo"
+
+#: assets/menu/main.rml:129
+msgid "Describe it"
+msgstr "Descrivilo"
+
+#: assets/menu/main.rml:129
+msgid ""
+"Press Speak, say what you did and what went wrong, then press Stop. Speak again to add more."
+msgstr ""
+"Premi Parla, di' cosa hai fatto e cosa è andato storto, poi premi Ferma. Parla di nuovo per aggiungere altro."
+
+#: assets/menu/main.rml:132
+msgid "Clear"
+msgstr "Cancella"
+
+#: assets/menu/main.rml:133
+msgid "Speak"
+msgstr "Parla"
+
+#: assets/menu/main.rml:133
+#: assets/menu/main.rml:863
+msgid "Stop"
+msgstr "Ferma"
+
+#: assets/menu/main.rml:135
+msgid ""
+"Voice isn't running (Voice page), so you can't describe it here: save the report, and write what happened on the issue page after the game."
+msgstr ""
+"La voce non è attiva (pagina Voce), quindi non puoi descriverlo qui: salva il rapporto e scrivi cosa è successo nella pagina della segnalazione dopo il gioco."
+
+#: assets/menu/main.rml:137
+msgid "Writing down your last words..."
+msgstr "Trascrivo le tue ultime parole..."
+
+#: assets/menu/main.rml:140
+msgid "What goes with it"
+msgstr "Cosa allegare"
+
+#: assets/menu/main.rml:141
+msgid "A snapshot of the moment"
+msgstr "Un'istantanea del momento"
+
+#: assets/menu/main.rml:141
+msgid "What each eye shows of the paused game, without this menu"
+msgstr "Cosa mostra ciascun occhio del gioco in pausa, senza questo menu"
+
+#: assets/menu/main.rml:143
+msgid "Your movements before the menu"
+msgstr "I tuoi movimenti prima del menu"
+
+#: assets/menu/main.rml:143
+msgid ""
+"The last 30 seconds of your head and hands (not the picture), kept in memory only, so we can replay the moment"
+msgstr ""
+"Gli ultimi 30 secondi di testa e mani (non l'immagine), tenuti solo in memoria, per poter rivivere il momento"
+
+#: assets/menu/main.rml:146
+msgid "Send the report"
+msgstr "Invia il rapporto"
+
+#: assets/menu/main.rml:146
+msgid ""
+"Development mode: keeps it on this PC in AppData\\Local\\MEVR\\reports\\inbox, where your agents pick it up (tools\\mevr-reports.ps1). Nothing goes to GitHub."
+msgstr ""
+"Modalità sviluppo: lo tiene su questo PC in AppData\\Local\\MEVR\\reports\\inbox, dove lo raccolgono i tuoi agenti (tools\\mevr-reports.ps1). Niente va su GitHub."
+
+#: assets/menu/main.rml:146
+msgid ""
+"Files it for the MEVR developers in a few seconds, no account needed. Your words and a summary become a public GitHub issue; the logs, settings, snapshot and movements stay private with the developers for 90 days. Your name, your PC's name and e-mail addresses are removed first."
+msgstr ""
+"Lo invia agli sviluppatori di MEVR in pochi secondi, senza account. Le tue parole e un riepilogo diventano una segnalazione pubblica su GitHub; log, impostazioni, istantanea e movimenti restano privati presso gli sviluppatori per 90 giorni. Il tuo nome, il nome del PC e gli indirizzi e-mail vengono rimossi prima."
+
+#: assets/menu/main.rml:147
+msgid "Press Send again to agree and send it. This is asked once."
+msgstr ""
+"Premi di nuovo Invia per accettare e inviarlo. Viene chiesto una sola volta."
+
+#: assets/menu/main.rml:149
+msgid "Not now"
+msgstr "Non ora"
+
+#: assets/menu/main.rml:150
+msgid "Send"
+msgstr "Invia"
+
+#: assets/menu/main.rml:152
+msgid "Save the report"
+msgstr "Salva il rapporto"
+
+#: assets/menu/main.rml:152
+msgid "Or only save it"
+msgstr "Oppure salvalo soltanto"
+
+#: assets/menu/main.rml:152
+msgid ""
+"The logs, settings and a summary go into a zip in AppData\\Local\\MEVR\\reports, which keeps the newest 5. After the game the GitHub issue page opens, filled in, with the zip's folder beside it to attach it. Nothing is sent."
+msgstr ""
+"Log, impostazioni e un riepilogo finiscono in uno zip in AppData\\Local\\MEVR\\reports, che conserva i 5 più recenti. Dopo il gioco si apre la pagina della segnalazione su GitHub già compilata, con accanto la cartella dello zip da allegare. Non viene inviato nulla."
+
+#: assets/menu/main.rml:153
+#: assets/menu/main.rml:836
+#: assets/menu/main.rml:838
+#: assets/menu/main.rml:842
+#: assets/menu/main.rml:844
+msgid "Save"
+msgstr "Salva"
+
+#: assets/menu/main.rml:161
+msgid "Mass Effect 3"
+msgstr ""
+
+#: assets/menu/main.rml:161
+msgid ""
+"Hold both stick clicks to open this menu. Use Body &amp; calibration to adjust tracking. Native game controls remain available; tracked weapon, power and squad controls require their game adapters."
+msgstr ""
+"Tieni premute entrambe le levette per aprire questo menu. Usa Corpo e calibrazione per regolare il tracciamento. I comandi nativi del gioco restano disponibili; i comandi tracciati di armi, poteri e squadra richiedono i rispettivi adattatori di gioco."
+
+#: assets/menu/main.rml:164
+msgid ""
+"What each button and gesture does on foot. Open this menu any time: press and hold both thumbsticks, or press {{menu_key}} on the keyboard."
+msgstr ""
+"Cosa fa ogni pulsante e gesto a piedi. Apri questo menu in qualsiasi momento: tieni premute entrambe le levette o premi {{menu_key}} sulla tastiera."
+
+#: assets/menu/main.rml:165
+msgid ""
+"Mass Effect 2: hold X to open the power wheel at your left hand. The Controller guide shows how to equip and cast powers."
+msgstr ""
+"Mass Effect 2: tieni premuto X per aprire la ruota dei poteri sulla mano sinistra. La Guida ai controller mostra come equipaggiare e usare i poteri."
+
+#: assets/menu/main.rml:166
+msgid ""
+"Welcome to MEVR. This guide stays here, first in the list on the left. Resume when you're ready; Body &amp; calibration fits Shepard to your height and aim."
+msgstr ""
+"Benvenuto in MEVR. Questa guida resta qui, prima nell'elenco a sinistra. Riprendi quando sei pronto; Corpo e calibrazione adatta Shepard alla tua altezza e alla tua mira."
+
+#: assets/menu/main.rml:169
+msgid "Left controller"
+msgstr "Controller sinistro"
+
+#: assets/menu/main.rml:172
+#: assets/menu/main.rml:185
+msgid "Y"
+msgstr ""
+
+#: assets/menu/main.rml:172
+#: assets/menu/main.rml:184
+msgid "X"
+msgstr ""
+
+#: assets/menu/main.rml:181
+#: assets/menu/main.rml:201
+#: assets/menu/main.rml:883
+msgid "Trigger"
+msgstr "Grilletto"
+
+#: assets/menu/main.rml:182
+#: assets/menu/main.rml:202
+msgid "Grip"
+msgstr "Impugnatura"
+
+#: assets/menu/main.rml:183
+#: assets/menu/main.rml:203
+msgid "Stick"
+msgstr "Levetta"
+
+#: assets/menu/main.rml:186
+msgid "Menu"
+msgstr "Menu"
+
+#: assets/menu/main.rml:190
+msgid "Right controller"
+msgstr "Controller destro"
+
+#: assets/menu/main.rml:193
+#: assets/menu/main.rml:205
+#: assets/menu/main.rml:885
+msgid "B"
+msgstr ""
+
+#: assets/menu/main.rml:193
+#: assets/menu/main.rml:204
+#: assets/menu/main.rml:538
+msgid "A"
+msgstr ""
+
+#: assets/menu/main.rml:209
+msgid ""
+"Buttons named as on Quest controllers: A and X are the lower face buttons, B and Y the upper ones."
+msgstr ""
+"Pulsanti chiamati come sui controller Quest: A e X sono i pulsanti frontali inferiori, B e Y quelli superiori."
+
+#: assets/menu/main.rml:211
+msgid "Gestures"
+msgstr "Gesti"
+
+#: assets/menu/main.rml:212
+msgid "Holsters"
+msgstr "Fondine"
+
+#: assets/menu/main.rml:212
+msgid ""
+"Reach with your right hand and squeeze the grip: the pistol at your right hip, the assault rifle over your right shoulder, the shotgun at your left hip, the sniper rifle over your left shoulder."
+msgstr ""
+"Allunga la mano destra e stringi l'impugnatura: la pistola al fianco destro, il fucile d'assalto sopra la spalla destra, il fucile a pompa al fianco sinistro, il fucile di precisione sopra la spalla sinistra."
+
+#: assets/menu/main.rml:213
+msgid "Grenades"
+msgstr "Granate"
+
+#: assets/menu/main.rml:214
+#: src/core/vr/MenuSettings.cpp:864
+msgid "Melee"
+msgstr "Corpo a corpo"
+
+#: assets/menu/main.rml:215
+msgid "Both hands on the gun"
+msgstr "Entrambe le mani sull'arma"
+
+#: assets/menu/main.rml:215
+msgid ""
+"Squeeze the left grip with your left hand on the gun. Raise it to your cheek for aimed fire."
+msgstr ""
+"Stringi l'impugnatura sinistra con la mano sinistra sull'arma. Portala alla guancia per il tiro mirato."
+
+#: assets/menu/main.rml:216
+msgid "Vent a hot gun"
+msgstr "Raffredda un'arma surriscaldata"
+
+#: assets/menu/main.rml:216
+msgid ""
+"When the gun runs hot, squeeze the left grip on its top just ahead of your right hand, then pull back fast as you let go."
+msgstr ""
+"Quando l'arma si surriscalda, stringi l'impugnatura sinistra sulla sua parte superiore appena davanti alla mano destra, poi tira indietro rapidamente mentre la lasci."
+
+#: assets/menu/main.rml:217
+msgid "Crouch"
+msgstr "Accovacciati"
+
+#: assets/menu/main.rml:217
+msgid "Crouch for real and Shepard crouches with you, down behind low cover."
+msgstr ""
+"Accovacciati davvero e Shepard si accovaccia con te, dietro le coperture basse."
+
+#: assets/menu/main.rml:218
+msgid "This menu, recenter"
+msgstr "Questo menu, ricentra"
+
+#: assets/menu/main.rml:218
+msgid ""
+"Press and hold both thumbsticks for this menu (on the keyboard: {{menu_key}}). Double-click the right thumbstick to turn the view to face where you look."
+msgstr ""
+"Tieni premute entrambe le levette per questo menu (sulla tastiera: {{menu_key}}). Premi due volte la levetta destra per girare la visuale verso dove guardi."
+
+#: assets/menu/main.rml:221
+#: src/core/vr/MenuSettings.cpp:823
+#: src/core/vr/MenuSettings.cpp:830
+#: src/core/vr/MenuSettings.cpp:840
+#: src/core/vr/MenuSettings.cpp:862
+msgid "Powers"
+msgstr "Poteri"
+
+#: assets/menu/main.rml:222
+msgid "Pick a power"
+msgstr "Scegli un potere"
+
+#: assets/menu/main.rml:223
+msgid "Cast it"
+msgstr "Usalo"
+
+#: assets/menu/main.rml:224
+msgid "Powers on yourself"
+msgstr "Poteri su te stesso"
+
+#: assets/menu/main.rml:225
+msgid "Biotics by gesture"
+msgstr "Biotica con i gesti"
+
+#: assets/menu/main.rml:228
+msgid "In the Mako"
+msgstr "Nel Mako"
+
+#: assets/menu/main.rml:230
+msgid "Throttle lever, left hand"
+msgstr "Leva dell'acceleratore, mano sinistra"
+
+#: assets/menu/main.rml:230
+msgid ""
+"Squeeze the grip at the lever by your left side. Push it forward to drive, pull it back to reverse; it stays where you leave it. X: jump jets (and back onto the wheels), Y: boost."
+msgstr ""
+"Stringi l'impugnatura sulla leva alla tua sinistra. Spingila in avanti per guidare, tirala indietro per la retromarcia; resta dove la lasci. X: propulsori (e di nuovo sulle ruote), Y: turbo."
+
+#: assets/menu/main.rml:231
+msgid "Drive stick, right hand"
+msgstr "Cloche, mano destra"
+
+#: assets/menu/main.rml:231
+msgid ""
+"Squeeze the grip at the stick by your right side. Tilt it left and right to steer, forward and back to pitch while the jets fire. Trigger: machine gun, A: cannon, thumbstick: turret."
+msgstr ""
+"Stringi l'impugnatura sulla cloche alla tua destra. Inclinala a sinistra e destra per sterzare, avanti e indietro per beccheggiare mentre i propulsori sono accesi. Grilletto: mitragliatrice, A: cannone, levetta: torretta."
+
+#: assets/menu/main.rml:232
+msgid "Before you grab them"
+msgstr "Prima di afferrarli"
+
+#: assets/menu/main.rml:232
+msgid ""
+"Point the right controller to aim. The game's own controls work: the left stick drives, the right trigger fires the machine gun, the right grip the cannon."
+msgstr ""
+"Punta il controller destro per mirare. I comandi del gioco funzionano: la levetta sinistra guida, il grilletto destro spara con la mitragliatrice, l'impugnatura destra con il cannone."
+
+#: assets/menu/main.rml:234
+msgid "The game's controls"
+msgstr "I comandi del gioco"
+
+#: assets/menu/main.rml:234
+msgid ""
+"Point the right controller to aim. The left stick drives, the right trigger fires the machine gun, the right grip the cannon, A jumps."
+msgstr ""
+"Punta il controller destro per mirare. La levetta sinistra guida, il grilletto destro spara con la mitragliatrice, l'impugnatura destra con il cannone, A salta."
+
+#: assets/menu/main.rml:235
+msgid "Getting out"
+msgstr "Scendere"
+
+#: assets/menu/main.rml:235
+msgid "B leaves the Mako."
+msgstr "B ti fa scendere dal Mako."
+
+#: assets/menu/main.rml:242
+msgid "How you turn and move."
+msgstr "Come ti giri e ti muovi."
+
+#: assets/menu/main.rml:244
+#: assets/menu/main.rml:252
+msgid "Turning"
+msgstr "Rotazione"
+
+#: assets/menu/main.rml:245
+msgid "Turn style"
+msgstr "Tipo di rotazione"
+
+#: assets/menu/main.rml:245
+msgid ""
+"Snap jumps by an angle per flick of the right stick; smooth is the game's own turn while you hold it"
+msgstr ""
+"A scatti salta di un angolo a ogni colpo della levetta destra; fluida è la rotazione del gioco finché la tieni"
+
+#: assets/menu/main.rml:246
+msgid "Snap"
+msgstr "A scatti"
+
+#: assets/menu/main.rml:246
+msgid "Smooth"
+msgstr "Fluida"
+
+#: assets/menu/main.rml:247
+msgid "Snap angle"
+msgstr "Angolo dello scatto"
+
+#: assets/menu/main.rml:247
+msgid "How far one flick turns you"
+msgstr "Di quanto ti gira un colpo di levetta"
+
+#: assets/menu/main.rml:249
+msgid "Comfort vignette"
+msgstr "Vignettatura comfort"
+
+#: assets/menu/main.rml:249
+msgid "Darkens the edges of your view while the stick turns you"
+msgstr "Scurisce i bordi della visuale mentre la levetta ti fa girare"
+
+#: assets/menu/main.rml:251
+msgid "Vignette when"
+msgstr "Vignettatura quando"
+
+#: assets/menu/main.rml:251
+msgid "Only while turning, or while the left stick walks you too"
+msgstr ""
+"Solo durante la rotazione, o anche mentre cammini con la levetta sinistra"
+
+#: assets/menu/main.rml:252
+msgid "Turning and moving"
+msgstr "Rotazione e movimento"
+
+#: assets/menu/main.rml:253
+msgid "Vignette strength"
+msgstr "Intensità vignettatura"
+
+#: assets/menu/main.rml:256
+msgid "Movement"
+msgstr "Movimento"
+
+#: assets/menu/main.rml:257
+msgid "Walk toward"
+msgstr "Cammina verso"
+
+#: assets/menu/main.rml:257
+msgid ""
+"What the left stick's forward means: where you look, or where your left hand points."
+msgstr ""
+"Cosa significa avanti sulla levetta sinistra: dove guardi o dove punta la mano sinistra."
+
+#: assets/menu/main.rml:258
+msgid "Where I look"
+msgstr "Dove guardo"
+
+#: assets/menu/main.rml:258
+msgid "Left hand"
+msgstr "Mano sinistra"
+
+#: assets/menu/main.rml:259
+msgid "Physical crouch"
+msgstr "Accovacciamento fisico"
+
+#: assets/menu/main.rml:259
+msgid ""
+"Crouch for real and Shepard crouches with you. Seated play turns this off."
+msgstr ""
+"Accovacciati davvero e Shepard si accovaccia con te. Giocando da seduto si disattiva."
+
+#: assets/menu/main.rml:259
+msgid "L3 still toggles crouch."
+msgstr "L3 attiva ancora l'accovacciamento."
+
+#: assets/menu/main.rml:261
+msgid "Camera shake"
+msgstr "Scossa della visuale"
+
+#: assets/menu/main.rml:261
+msgid ""
+"The game shakes the view when you fire and when the Mako's jets or boost fire. Off holds the world still."
+msgstr ""
+"Il gioco scuote la visuale quando spari e quando si accendono i propulsori o il turbo del Mako. Disattivata tiene fermo il mondo."
+
+#: assets/menu/main.rml:262
+#: assets/menu/main.rml:311
+#: assets/menu/main.rml:564
+#: assets/menu/main.rml:567
+#: assets/menu/main.rml:576
+#: assets/menu/main.rml:637
+msgid "Off"
+msgstr "Disattivato"
+
+#: assets/menu/main.rml:262
+msgid "Low"
+msgstr "Bassa"
+
+#: assets/menu/main.rml:262
+#: assets/menu/main.rml:646
+msgid "Full"
+msgstr "Piena"
+
+#: assets/menu/main.rml:263
+msgid "Running sway"
+msgstr "Ondeggiamento in corsa"
+
+#: assets/menu/main.rml:263
+msgid ""
+"The game sways the view with Shepard's run and sprint, shots and blasts. Off keeps your view where your head puts it."
+msgstr ""
+"Il gioco fa ondeggiare la visuale con la corsa e lo scatto di Shepard, gli spari e le esplosioni. Disattivato tiene la visuale dove la mette la tua testa."
+
+#: assets/menu/main.rml:267
+msgid "Conversations and cutscenes"
+msgstr "Dialoghi e filmati"
+
+#: assets/menu/main.rml:268
+msgid "Conversations"
+msgstr "Dialoghi"
+
+#: assets/menu/main.rml:268
+msgid ""
+"First person (experimental): you stand where Shepard stands and can walk. In VR: the director's camera moves you. 3D screen: its shots on a big screen with depth. Flat screen: without depth."
+msgstr ""
+"Prima persona (sperimentale): sei dove si trova Shepard e puoi camminare. In VR: la telecamera del regista ti sposta. Schermo 3D: le inquadrature su un grande schermo con profondità. Schermo piatto: senza profondità."
+
+#: assets/menu/main.rml:268
+msgid ""
+"First person (experimental): you stand where Shepard stands and can walk. 3D screen: its shots on a big screen with depth. Flat screen: without depth."
+msgstr ""
+"Prima persona (sperimentale): sei dove si trova Shepard e puoi camminare. Schermo 3D: le inquadrature su un grande schermo con profondità. Schermo piatto: senza profondità."
+
+#: assets/menu/main.rml:269
+msgid "First person"
+msgstr "Prima persona"
+
+#: assets/menu/main.rml:269
+#: assets/menu/main.rml:271
+msgid "In VR"
+msgstr "In VR"
+
+#: assets/menu/main.rml:269
+#: assets/menu/main.rml:271
+msgid "3D screen"
+msgstr "Schermo 3D"
+
+#: assets/menu/main.rml:269
+#: assets/menu/main.rml:271
+msgid "Flat screen"
+msgstr "Schermo piatto"
+
+#: assets/menu/main.rml:270
+msgid "Cutscenes"
+msgstr "Filmati"
+
+#: assets/menu/main.rml:270
+msgid "The same choice for cutscenes."
+msgstr "La stessa scelta per i filmati."
+
+#: assets/menu/main.rml:272
+msgid "Screen width"
+msgstr "Larghezza schermo"
+
+#: assets/menu/main.rml:273
+msgid "Screen distance"
+msgstr "Distanza schermo"
+
+#: assets/menu/main.rml:274
+msgid "3D depth"
+msgstr "Profondità 3D"
+
+#: assets/menu/main.rml:277
+msgid "Game screens"
+msgstr "Schermate di gioco"
+
+#: assets/menu/main.rml:278
+msgid "Game screens in the room"
+msgstr "Schermate di gioco nella stanza"
+
+#: assets/menu/main.rml:278
+msgid ""
+"Shops, loot, the journal, the map and the game's other full-screen menus stand in the room where they open; point at them to use them. Off: on a flat screen with the world gone."
+msgstr ""
+"Negozi, bottino, diario, mappa e gli altri menu a schermo intero del gioco compaiono nella stanza dove si aprono; puntali per usarli. Disattivato: su uno schermo piatto, senza il mondo."
+
+#: assets/menu/main.rml:280
+msgid "Omni-tool screens"
+msgstr "Schermate dell'omni-tool"
+
+#: assets/menu/main.rml:280
+msgid ""
+"Your equipment, squad, journal, codex, map, the game menu and the hacking screen: projected from your left wrist, with a menu beside them to switch (tap your left wrist to open it), or standing in the room"
+msgstr ""
+"Equipaggiamento, squadra, diario, codice, mappa, menu di gioco e schermata di hackeraggio: proiettati dal polso sinistro, con un menu accanto per passare dall'uno all'altro (tocca il polso sinistro per aprirlo), oppure nella stanza"
+
+#: assets/menu/main.rml:280
+msgid ""
+"Your squad, journal, codex, map and the game menu: projected from your left wrist, with a menu beside them to switch (tap your left wrist to open it), or standing in the room"
+msgstr ""
+"Squadra, diario, codice, mappa e menu di gioco: proiettati dal polso sinistro, con un menu accanto per passare dall'uno all'altro (tocca il polso sinistro per aprirlo), oppure nella stanza"
+
+#: assets/menu/main.rml:281
+msgid "On my wrist"
+msgstr "Sul polso"
+
+#: assets/menu/main.rml:281
+msgid "In the room"
+msgstr "Nella stanza"
+
+#: assets/menu/main.rml:282
+msgid "Wrist screen size"
+msgstr "Dimensione schermo al polso"
+
+#: assets/menu/main.rml:283
+msgid "Galaxy map hologram"
+msgstr "Ologramma della mappa galattica"
+
+#: assets/menu/main.rml:283
+msgid ""
+"On the Normandy the galaxy map stands as a hologram over the CIC's projector: walk up and point to pick a destination. Off: the game's flat map."
+msgstr ""
+"Sulla Normandy la mappa galattica è un ologramma sopra il proiettore del CIC: avvicinati e punta per scegliere una destinazione. Disattivato: la mappa piatta del gioco."
+
+#: assets/menu/main.rml:287
+msgid "This menu"
+msgstr "Questo menu"
+
+#: assets/menu/main.rml:288
+msgid "Pause while open"
+msgstr "Pausa mentre è aperto"
+
+#: assets/menu/main.rml:288
+msgid "The game waits while you change settings"
+msgstr "Il gioco attende mentre cambi le impostazioni"
+
+#: assets/menu/main.rml:291
+msgid "Language"
+msgstr "Lingua"
+
+#: assets/menu/main.rml:291
+msgid "MEVR's menus. Automatic follows the game's language."
+msgstr "I menu di MEVR. Automatica segue la lingua del gioco."
+
+#: assets/menu/main.rml:292
+#: assets/menu/setup.rml:151
+#: assets/menu/setup.rml:258
+msgid "Automatic"
+msgstr "Automatica"
+
+#: assets/menu/main.rml:292
+msgid "English"
+msgstr ""
+
+#: assets/menu/main.rml:292
+msgid "Italiano"
+msgstr ""
+
+#: assets/menu/main.rml:292
+msgid "Español"
+msgstr ""
+
+#: assets/menu/main.rml:292
+msgid "Français"
+msgstr ""
+
+#: assets/menu/main.rml:292
+msgid "Deutsch"
+msgstr ""
+
+#: assets/menu/main.rml:299
+msgid "Your hands are Shepard's hands."
+msgstr "Le tue mani sono le mani di Shepard."
+
+#: assets/menu/main.rml:301
+msgid "Weapons"
+msgstr "Armi"
+
+#: assets/menu/main.rml:302
+msgid "Grip holds the gun"
+msgstr "L'impugnatura tiene l'arma"
+
+#: assets/menu/main.rml:302
+msgid "Squeeze to carry it; let go at its holster to put it away"
+msgstr "Stringi per portarla; lasciala alla sua fondina per riporla"
+
+#: assets/menu/main.rml:304
+msgid "Body holsters"
+msgstr "Fondine sul corpo"
+
+#: assets/menu/main.rml:304
+msgid ""
+"Pistol at the right hip, assault rifle over the right shoulder, shotgun at the left hip, sniper rifle over the left shoulder"
+msgstr ""
+"Pistola al fianco destro, fucile d'assalto sopra la spalla destra, fucile a pompa al fianco sinistro, fucile di precisione sopra la spalla sinistra"
+
+#: assets/menu/main.rml:304
+msgid ""
+"Pistol at the right hip, submachine gun at the front of the right thigh, assault rifle over the right shoulder, shotgun at the left hip, sniper rifle over the left shoulder; a heavy weapon comes off your back with both hands"
+msgstr ""
+"Pistola al fianco destro, mitraglietta davanti alla coscia destra, fucile d'assalto sopra la spalla destra, fucile a pompa al fianco sinistro, fucile di precisione sopra la spalla sinistra; un'arma pesante si prende dalla schiena con entrambe le mani"
+
+#: assets/menu/main.rml:306
+msgid "Holster buzz"
+msgstr "Vibrazione fondina"
+
+#: assets/menu/main.rml:309
+msgid "Hands"
+msgstr "Mani"
+
+#: assets/menu/main.rml:310
+msgid "Left trigger"
+msgstr "Grilletto sinistro"
+
+#: assets/menu/main.rml:310
+msgid ""
+"Weapon wheel: pull to open it at your left hand, point at a squadmate to arm them, let go to choose. Aim: the game's aim button. Off: nothing. Aimed fire also comes from holding the gun at your cheek with both hands."
+msgstr ""
+"Ruota delle armi: premi per aprirla sulla mano sinistra, punta un compagno di squadra per armarlo, rilascia per scegliere. Mira: il pulsante di mira del gioco. Disattivato: niente. Il tiro mirato si ottiene anche tenendo l'arma alla guancia con entrambe le mani."
+
+#: assets/menu/main.rml:311
+#: src/core/vr/MenuSettings.cpp:794
+#: src/core/vr/MenuSettings.cpp:796
+#: src/core/vr/MenuSettings.cpp:799
+msgid "Weapon wheel"
+msgstr "Ruota delle armi"
+
+#: assets/menu/main.rml:311
+#: src/core/vr/MenuSettings.cpp:790
+msgid "Aim"
+msgstr "Mira"
+
+#: assets/menu/main.rml:312
+msgid "Fingers follow yours"
+msgstr "Le dita seguono le tue"
+
+#: assets/menu/main.rml:312
+msgid ""
+"Shepard's index finger curls with your trigger and the other fingers with your grip"
+msgstr ""
+"L'indice di Shepard si piega con il grilletto e le altre dita con l'impugnatura"
+
+#: assets/menu/main.rml:316
+msgid "Combat"
+msgstr "Combattimento"
+
+#: assets/menu/main.rml:317
+msgid "Physical grenades and melee"
+msgstr "Granate e corpo a corpo fisici"
+
+#: assets/menu/main.rml:317
+msgid "Physical melee"
+msgstr "Corpo a corpo fisico"
+
+#: assets/menu/main.rml:317
+msgid "{{guide_grenade}} Strike fast at an enemy to melee."
+msgstr ""
+"{{guide_grenade}} Colpisci rapidamente un nemico per attaccare corpo a corpo."
+
+#: assets/menu/main.rml:317
+msgid "Strike fast at an enemy to melee."
+msgstr "Colpisci rapidamente un nemico per attaccare corpo a corpo."
+
+#: assets/menu/main.rml:319
+msgid "Vent by racking the gun"
+msgstr "Raffredda tirando il carrello"
+
+#: assets/menu/main.rml:319
+msgid ""
+"When the gun runs hot, squeeze the left grip on its top just ahead of your right hand and pull back fast: the heat is gone at once (a change to the game's rules)"
+msgstr ""
+"Quando l'arma si surriscalda, stringi l'impugnatura sinistra sulla sua parte superiore appena davanti alla mano destra e tira indietro rapidamente: il calore sparisce subito (una modifica alle regole del gioco)"
+
+#: assets/menu/main.rml:321
+msgid "Recoil buzz"
+msgstr "Vibrazione del rinculo"
+
+#: assets/menu/main.rml:322
+msgid "Aim assist"
+msgstr "Mira assistita"
+
+#: assets/menu/main.rml:322
+msgid "Off: the stick turns you at the speed you ask, even near enemies"
+msgstr ""
+"Disattivata: la levetta ti gira alla velocità che chiedi, anche vicino ai nemici"
+
+#: assets/menu/main.rml:324
+msgid "I am a biotic god"
+msgstr "Sono un dio biotico"
+
+#: assets/menu/main.rml:324
+msgid ""
+"Your biotic powers recharge four times as fast, pistols and shotguns shoot where you point (a shotgun's spread halved) and Barrier protects three times as much. Yours only (a change to the game's rules)"
+msgstr ""
+"I tuoi poteri biotici si ricaricano quattro volte più in fretta, pistole e fucili a pompa sparano dove punti (la rosa del fucile a pompa dimezzata) e Barrier protegge tre volte tanto. Solo per te (una modifica alle regole del gioco)"
+
+#: assets/menu/main.rml:328
+msgid "Weapon drawn"
+msgstr "Arma estratta"
+
+#: assets/menu/main.rml:329
+msgid "Steady view"
+msgstr "Visuale stabile"
+
+#: assets/menu/main.rml:329
+msgid ""
+"Drawing, holstering, aiming and sprinting leave your eyes where they are"
+msgstr "Estrarre, riporre, mirare e scattare lasciano i tuoi occhi dove sono"
+
+#: assets/menu/main.rml:331
+msgid "Draw speed"
+msgstr "Velocità di estrazione"
+
+#: assets/menu/main.rml:332
+msgid "Weapon sight picture"
+msgstr "Allineamento dei mirini"
+
+#: assets/menu/main.rml:332
+msgid ""
+"Fixed grip: every gun sits in your hand at the same angle, so the sights come up where you expect without looking. Calibrated: the holds your calibration measured, the gun moved onto your eye line."
+msgstr ""
+"Presa fissa: ogni arma sta in mano con lo stesso angolo, così i mirini compaiono dove ti aspetti senza guardare. Calibrata: le prese misurate dalla tua calibrazione, con l'arma portata sulla linea degli occhi."
+
+#: assets/menu/main.rml:333
+msgid "Fixed grip"
+msgstr "Presa fissa"
+
+#: assets/menu/main.rml:333
+#: src/plugin/MainMenuSettings.cpp:1018
+msgid "Calibrated"
+msgstr "Calibrata"
+
+#: assets/menu/main.rml:334
+msgid "Gun angle"
+msgstr "Angolo dell'arma"
+
+#: assets/menu/main.rml:335
+msgid ""
+"{{gun_angle_note}} Raise it if your shots go low when you point naturally."
+msgstr ""
+"{{gun_angle_note}} Alzalo se i colpi vanno bassi quando punti in modo naturale."
+
+#: assets/menu/main.rml:336
+msgid "Use my pistol calibration"
+msgstr "Usa la mia calibrazione della pistola"
+
+#: assets/menu/main.rml:336
+msgid "Copy angle"
+msgstr "Copia angolo"
+
+#: assets/menu/main.rml:337
+msgid "Gun kicks when you fire"
+msgstr "L'arma rincula quando spari"
+
+#: assets/menu/main.rml:337
+msgid ""
+"The gun jumps up and back in your hand on each shot, harder for a shotgun or a sniper rifle, less with both hands on it. Your aim and the shots stay where you point."
+msgstr ""
+"L'arma sobbalza in alto e indietro nella mano a ogni colpo, di più con un fucile a pompa o di precisione, meno con entrambe le mani. La mira e i colpi restano dove punti."
+
+#: assets/menu/main.rml:341
+msgid "Mako"
+msgstr ""
+
+#: assets/menu/main.rml:342
+#: assets/menu/main.rml:426
+#: assets/menu/main.rml:434
+#: assets/menu/main.rml:661
+#: assets/menu/main.rml:679
+#: assets/menu/main.rml:808
+msgid "Not available in {{game_title}} yet."
+msgstr "Non ancora disponibile in {{game_title}}."
+
+#: assets/menu/main.rml:343
+msgid "Throttle lever and drive stick"
+msgstr "Leva dell'acceleratore e cloche"
+
+#: assets/menu/main.rml:343
+msgid ""
+"Drive with a lever by your left side and a stick by your right: grab them with the grips (the Controller guide has the details). Off: the game's own Mako controls."
+msgstr ""
+"Guida con una leva alla tua sinistra e una cloche alla tua destra: afferrale con le impugnature (dettagli nella Guida ai controller). Disattivato: i comandi del Mako del gioco."
+
+#: assets/menu/main.rml:345
+#: assets/menu/main.rml:353
+msgid "Sit in the cockpit"
+msgstr "Siediti nell'abitacolo"
+
+#: assets/menu/main.rml:345
+msgid "Sit inside the Mako while driving. Turn this off for the chase camera."
+msgstr ""
+"Siediti dentro il Mako mentre guidi. Disattivalo per la telecamera esterna."
+
+#: assets/menu/main.rml:347
+msgid "Mako seat position"
+msgstr "Posizione del sedile nel Mako"
+
+#: assets/menu/main.rml:347
+msgid ""
+"Choose the seat for the next time you enter the Mako with Sit in the cockpit enabled."
+msgstr ""
+"Scegli il sedile per la prossima volta che sali sul Mako con Siediti nell'abitacolo attivo."
+
+#: assets/menu/main.rml:348
+msgid "Bottom requires the V2 cockpit package."
+msgstr "Basso richiede il pacchetto abitacolo V2."
+
+#: assets/menu/main.rml:349
+msgid "Top (V1)"
+msgstr "Alto (V1)"
+
+#: assets/menu/main.rml:349
+msgid "Bottom (V2)"
+msgstr "Basso (V2)"
+
+#: assets/menu/main.rml:352
+msgid "Hammerhead cockpit"
+msgstr "Abitacolo dell'Hammerhead"
+
+#: assets/menu/main.rml:353
+msgid "Drive from Shepard’s seat in the fitted Firewalker mission."
+msgstr "Guida dal sedile di Shepard nella missione Firewalker supportata."
+
+#: assets/menu/main.rml:354
+msgid "Forward display"
+msgstr "Display anteriore"
+
+#: assets/menu/main.rml:354
+msgid "Power the blue display above the lower canopy panes."
+msgstr "Accende il display blu sopra i pannelli inferiori della calotta."
+
+#: assets/menu/main.rml:355
+msgid "Physical throttle and stick"
+msgstr "Acceleratore e cloche fisici"
+
+#: assets/menu/main.rml:355
+msgid ""
+"Squeeze the left throttle to drive and the right stick to steer. Release either grip to use its thumbstick axis."
+msgstr ""
+"Stringi l'acceleratore a sinistra per guidare e la cloche a destra per sterzare. Rilascia un'impugnatura per usare l'asse della sua levetta."
+
+#: assets/menu/main.rml:356
+msgid ""
+"Sit comfortably and recenter to line up with Shepard’s eyes. Adjust eye height for a higher or lower driving position."
+msgstr ""
+"Siediti comodo e ricentra per allinearti agli occhi di Shepard. Regola l'altezza degli occhi per una posizione di guida più alta o più bassa."
+
+#: assets/menu/main.rml:357
+msgid "Driver eye height"
+msgstr "Altezza occhi del pilota"
+
+#: assets/menu/main.rml:358
+msgid "Grab radius"
+msgstr "Raggio di presa"
+
+#: assets/menu/main.rml:359
+msgid "Throttle travel"
+msgstr "Corsa dell'acceleratore"
+
+#: assets/menu/main.rml:360
+msgid "Steering tilt for full lock"
+msgstr "Inclinazione per sterzata completa"
+
+#: assets/menu/main.rml:361
+msgid "Steering dead zone"
+msgstr "Zona morta dello sterzo"
+
+#: assets/menu/main.rml:370
+msgid ""
+"Talk to your squad: hold the left grip at your left ear like a radio, speak, let go."
+msgstr ""
+"Parla alla squadra: tieni l'impugnatura sinistra all'orecchio sinistro come una radio, parla, rilascia."
+
+#: assets/menu/main.rml:372
+msgid "Microphone"
+msgstr "Microfono"
+
+#: assets/menu/main.rml:373
+msgid "Input level"
+msgstr "Livello d'ingresso"
+
+#: assets/menu/main.rml:373
+msgid "Speak to test"
+msgstr "Parla per provare"
+
+#: assets/menu/main.rml:373
+msgid "Hearing you"
+msgstr "Ti sento"
+
+#: assets/menu/main.rml:376
+#: assets/menu/main.rml:586
+msgid "Default"
+msgstr "Predefinito"
+
+#: assets/menu/main.rml:385
+msgid ""
+"Set in the file but not connected now: the default is used until it is."
+msgstr ""
+"Impostato nel file ma ora non collegato: si usa quello predefinito finché non lo sarà."
+
+#: assets/menu/main.rml:389
+msgid "Recognizer"
+msgstr "Riconoscimento"
+
+#: assets/menu/main.rml:390
+#: assets/menu/setup.rml:185
+#: assets/menu/setup.rml:187
+msgid "Voice orders"
+msgstr "Ordini vocali"
+
+#: assets/menu/main.rml:390
+msgid "Off: the microphone stays closed and the radio gesture does nothing"
+msgstr ""
+"Disattivato: il microfono resta chiuso e il gesto della radio non fa nulla"
+
+#: assets/menu/main.rml:392
+msgid "Recognizer size"
+msgstr "Dimensione del riconoscimento"
+
+#: assets/menu/main.rml:392
+msgid ""
+"Tiny is the default: it answers fastest beside the running game. Small and medium understand more but each update takes three times as long or more."
+msgstr ""
+"Minimo è il predefinito: risponde più in fretta mentre il gioco è in esecuzione. Piccolo e medio capiscono di più, ma ogni aggiornamento richiede tre volte tanto o più."
+
+#: assets/menu/main.rml:393
+msgid "Tiny"
+msgstr "Minimo"
+
+#: assets/menu/main.rml:393
+msgid "Small"
+msgstr "Piccolo"
+
+#: assets/menu/main.rml:393
+msgid "Medium"
+msgstr "Medio"
+
+#: assets/menu/main.rml:394
+msgid "Restart the recognizer"
+msgstr "Riavvia il riconoscimento"
+
+#: assets/menu/main.rml:394
+msgid "Opens the microphone again: after plugging in a headset"
+msgstr "Riapre il microfono: dopo aver collegato delle cuffie"
+
+#: assets/menu/main.rml:395
+msgid "Restart"
+msgstr "Riavvia"
+
+#: assets/menu/main.rml:398
+msgid "Talking"
+msgstr "Parlare"
+
+#: assets/menu/main.rml:399
+msgid "Radio hum"
+msgstr "Ronzio della radio"
+
+#: assets/menu/main.rml:399
+msgid ""
+"The left controller hums when your hand is at the ear, stronger nearer it. 0%: none."
+msgstr ""
+"Il controller sinistro vibra quando la mano è all'orecchio, più forte quanto più è vicina. 0%: nessuna vibrazione."
+
+#: assets/menu/main.rml:400
+msgid "Hold-to-talk key"
+msgstr "Tasto per parlare"
+
+#: assets/menu/main.rml:400
+msgid "A keyboard key held to speak, besides the radio gesture: {{voice_key}}"
+msgstr ""
+"Un tasto della tastiera da tenere premuto per parlare, oltre al gesto della radio: {{voice_key}}"
+
+#: assets/menu/main.rml:402
+msgid "Set key"
+msgstr "Imposta tasto"
+
+#: assets/menu/main.rml:403
+#: assets/menu/main.rml:702
+#: assets/menu/main.rml:704
+#: assets/menu/main.rml:706
+#: assets/menu/main.rml:708
+#: src/plugin/MainMenuSettings.cpp:1104
+msgid "None"
+msgstr "Nessuno"
+
+#: assets/menu/main.rml:408
+msgid "Thespian mode (experimental)"
+msgstr "Modalità attore (sperimentale)"
+
+#: assets/menu/main.rml:409
+msgid ""
+"Conversations keep their cinema presentation. Shepard's recording of a line you spoke is skipped as it starts (its first moment may be heard). Use the stick to open Investigate or Return; speak a reply offered on that wheel."
+msgstr ""
+"I dialoghi mantengono la presentazione cinematografica. La registrazione di Shepard di una battuta che hai detto viene saltata appena inizia (se ne può sentire il primo istante). Usa la levetta per aprire Indaga o Indietro; pronuncia una risposta offerta su quella ruota."
+
+#: assets/menu/main.rml:410
+msgid "Speak Shepard's lines"
+msgstr "Pronuncia le battute di Shepard"
+
+#: assets/menu/main.rml:410
+msgid ""
+"In a conversation the replies stand as a script: read one aloud, or say its short label, and it is taken. The microphone listens only while the replies are up. English game text only. Shepard's recorded voice is skipped."
+msgstr ""
+"In un dialogo le risposte compaiono come un copione: leggine una ad alta voce, o di' la sua etichetta breve, e viene scelta. Il microfono ascolta solo mentre le risposte sono visibili. Solo con il testo del gioco in inglese. La voce registrata di Shepard viene saltata."
+
+#: assets/menu/main.rml:412
+msgid "How much of the line"
+msgstr "Quanta parte della battuta"
+
+#: assets/menu/main.rml:412
+msgid ""
+"Relaxed: enough words to tell the replies apart. Performer: half the line, or its label. Method: the whole line."
+msgstr ""
+"Rilassato: abbastanza parole per distinguere le risposte. Interprete: metà battuta o la sua etichetta. Metodo: l'intera battuta."
+
+#: assets/menu/main.rml:413
+msgid "Relaxed"
+msgstr "Rilassato"
+
+#: assets/menu/main.rml:413
+msgid "Performer"
+msgstr "Interprete"
+
+#: assets/menu/main.rml:413
+msgid "Method"
+msgstr "Metodo"
+
+#: assets/menu/main.rml:414
+msgid "A reply picked by hand"
+msgstr "Una risposta scelta a mano"
+
+#: assets/menu/main.rml:414
+msgid ""
+"With the stick or the pointer instead of your voice: Shepard says it, or it passes in silence."
+msgstr ""
+"Con la levetta o il puntatore invece della voce: Shepard la pronuncia, oppure passa in silenzio."
+
+#: assets/menu/main.rml:415
+msgid "Shepard's voice"
+msgstr "Voce di Shepard"
+
+#: assets/menu/main.rml:415
+msgid "Silent"
+msgstr "In silenzio"
+
+#: assets/menu/main.rml:423
+msgid "How the game's sound reaches your ears."
+msgstr "Come l'audio del gioco arriva alle tue orecchie."
+
+#: assets/menu/main.rml:425
+msgid "3D sound"
+msgstr "Audio 3D"
+
+#: assets/menu/main.rml:427
+msgid "Sound for"
+msgstr "Audio per"
+
+#: assets/menu/main.rml:427
+msgid ""
+"Headphones 3D: every sound the game places reaches each ear as it would in the room, above and behind you too. Speakers: the same sounds panned between two speakers. The game's own: its original sound, left and right only."
+msgstr ""
+"Cuffie 3D: ogni suono posizionato dal gioco arriva a ciascun orecchio come farebbe nella stanza, anche sopra e dietro di te. Altoparlanti: gli stessi suoni distribuiti tra due altoparlanti. Quello del gioco: l'audio originale, solo sinistra e destra."
+
+#: assets/menu/main.rml:428
+msgid "Headphones 3D"
+msgstr "Cuffie 3D"
+
+#: assets/menu/main.rml:428
+msgid "Speakers"
+msgstr "Altoparlanti"
+
+#: assets/menu/main.rml:428
+msgid "The game's own"
+msgstr "Quello del gioco"
+
+#: assets/menu/main.rml:429
+msgid "Loudness"
+msgstr "Volume"
+
+#: assets/menu/main.rml:429
+msgid ""
+"Brings the 3D mix up to the game's own level. Applies when the game next starts."
+msgstr ""
+"Porta il mix 3D al livello originale del gioco. Si applica al prossimo avvio del gioco."
+
+#: assets/menu/main.rml:430
+msgid "Now: {{audio_now}}"
+msgstr "Ora: {{audio_now}}"
+
+#: assets/menu/main.rml:433
+msgid "Where sounds come from"
+msgstr "Da dove arrivano i suoni"
+
+#: assets/menu/main.rml:435
+msgid "People around you"
+msgstr "Persone intorno a te"
+
+#: assets/menu/main.rml:435
+msgid ""
+"People talking within a few steps of you are heard from where they stand, not inside your head. Off: as the game mixes them."
+msgstr ""
+"Chi parla a pochi passi da te si sente da dove si trova, non dentro la tua testa. Disattivato: come le mixa il gioco."
+
+#: assets/menu/main.rml:437
+msgid "Your gun"
+msgstr "La tua arma"
+
+#: assets/menu/main.rml:437
+msgid "Your own weapon's sounds come from the gun in your hand."
+msgstr "I suoni della tua arma provengono dall'arma che hai in mano."
+
+#: assets/menu/main.rml:445
+msgid "Fit Shepard to you."
+msgstr "Adatta Shepard a te."
+
+#: assets/menu/main.rml:449
+msgid "Full calibration"
+msgstr "Calibrazione completa"
+
+#: assets/menu/main.rml:450
+msgid ""
+"About a minute in a clear space: standing or seated, arms, then aim a pistol and a rifle the way you naturally would. Seated players skip crouch. Saved for these controllers."
+msgstr ""
+"Circa un minuto in uno spazio libero: in piedi o seduto, braccia, poi mira con una pistola e un fucile come faresti naturalmente. Chi gioca seduto salta l'accovacciamento. Salvata per questi controller."
+
+#: assets/menu/main.rml:455
+msgid "Play position"
+msgstr "Posizione di gioco"
+
+#: assets/menu/main.rml:455
+msgid ""
+"Seated keeps a standing body with your head motion on top. Crouch with L3; lowering your head never crouches Shepard."
+msgstr ""
+"Seduto mantiene un corpo in piedi con il movimento della testa sopra. Accovacciati con L3; abbassare la testa non fa mai accovacciare Shepard."
+
+#: assets/menu/main.rml:455
+msgid ""
+"Holsters sit higher and forward. For a button draw, use the native Weapon wheel (Controls &gt; Left trigger), choose Shepard and a weapon, then release."
+msgstr ""
+"Le fondine sono più in alto e più avanti. Per estrarre con un pulsante usa la Ruota delle armi nativa (Comandi &gt; Grilletto sinistro), scegli Shepard e un'arma, poi rilascia."
+
+#: assets/menu/main.rml:455
+#: assets/menu/main.rml:481
+msgid "Available once your controllers are tracked."
+msgstr "Disponibile quando i controller sono tracciati."
+
+#: assets/menu/main.rml:456
+msgid "Standing"
+msgstr "In piedi"
+
+#: assets/menu/main.rml:456
+msgid "Seated"
+msgstr "Seduto"
+
+#: assets/menu/main.rml:458
+msgid "Standing eye height"
+msgstr "Altezza occhi in piedi"
+
+#: assets/menu/main.rml:458
+#: assets/menu/main.rml:459
+#: assets/menu/main.rml:460
+msgid "m"
+msgstr ""
+
+#: assets/menu/main.rml:459
+msgid "Crouched eye height"
+msgstr "Altezza occhi accovacciato"
+
+#: assets/menu/main.rml:460
+msgid "Arm length"
+msgstr "Lunghezza braccia"
+
+#: assets/menu/main.rml:463
+msgid "Aiming eye"
+msgstr "Occhio di mira"
+
+#: assets/menu/main.rml:464
+msgid "Pistol aim spread"
+msgstr "Dispersione mira pistola"
+
+#: assets/menu/main.rml:465
+msgid "Rifle aim spread"
+msgstr "Dispersione mira fucile"
+
+#: assets/menu/main.rml:468
+msgid "Quick fixes"
+msgstr "Correzioni rapide"
+
+#: assets/menu/main.rml:469
+msgid ""
+"Turn the view to face where you look (a badly tilted start is levelled too); also: double-click the right stick"
+msgstr ""
+"Gira la visuale verso dove guardi (raddrizza anche un avvio molto inclinato); oppure: premi due volte la levetta destra"
+
+#: assets/menu/main.rml:471
+msgid "Line up with Shepard's head"
+msgstr "Allineati alla testa di Shepard"
+
+#: assets/menu/main.rml:471
+msgid "Closes the menu: stand naturally, then pull the left trigger"
+msgstr ""
+"Chiude il menu: stai in piedi in modo naturale, poi premi il grilletto sinistro"
+
+#: assets/menu/main.rml:472
+msgid "Align"
+msgstr "Allinea"
+
+#: assets/menu/main.rml:473
+msgid "Measure arms only"
+msgstr "Misura solo le braccia"
+
+#: assets/menu/main.rml:473
+msgid "Arms straight out to the sides (a T), then pull either trigger"
+msgstr "Braccia tese ai lati (a T), poi premi uno dei grilletti"
+
+#: assets/menu/main.rml:474
+#: assets/menu/main.rml:865
+msgid "Measure"
+msgstr "Misura"
+
+#: assets/menu/main.rml:477
+msgid "Advanced calibration"
+msgstr "Calibrazione avanzata"
+
+#: assets/menu/main.rml:477
+msgid "Optional manual height and controller overrides."
+msgstr "Regolazioni manuali facoltative di altezza e controller."
+
+#: assets/menu/main.rml:478
+#: assets/menu/main.rml:513
+#: assets/menu/main.rml:578
+msgid "Show"
+msgstr "Mostra"
+
+#: assets/menu/main.rml:478
+#: assets/menu/main.rml:513
+#: assets/menu/main.rml:578
+msgid "Hide"
+msgstr "Nascondi"
+
+#: assets/menu/main.rml:480
+msgid ""
+"Fine-tune the automatic result for this headset and controller setup. Changes save automatically; resume to check them in the world. Start with height, then adjust one hand at a time."
+msgstr ""
+"Perfeziona il risultato automatico per questo visore e questi controller. Le modifiche si salvano da sole; riprendi per verificarle nel mondo. Inizia dall'altezza, poi regola una mano alla volta."
+
+#: assets/menu/main.rml:482
+msgid "Finish or cancel the guided calibration before adjusting offsets."
+msgstr ""
+"Completa o annulla la calibrazione guidata prima di regolare gli offset."
+
+#: assets/menu/main.rml:484
+msgid "Height offset"
+msgstr "Offset altezza"
+
+#: assets/menu/main.rml:484
+msgid ""
+"Positive raises your view and hands together on foot. Seated: sit comfortably and recenter first."
+msgstr ""
+"Un valore positivo alza insieme visuale e mani a piedi. Da seduto: siediti comodo e ricentra prima."
+
+#: assets/menu/main.rml:485
+msgid "Controller to adjust"
+msgstr "Controller da regolare"
+
+#: assets/menu/main.rml:485
+msgid ""
+"Moves and rotates this hand and its aim together. Position follows the controller's own axes, even as you turn it."
+msgstr ""
+"Sposta e ruota insieme questa mano e la sua mira. La posizione segue gli assi del controller, anche mentre lo giri."
+
+#: assets/menu/main.rml:485
+#: src/plugin/MainMenuSettings.cpp:731
+msgid "Left"
+msgstr "Sinistro"
+
+#: assets/menu/main.rml:485
+#: src/plugin/MainMenuSettings.cpp:731
+msgid "Right"
+msgstr "Destro"
+
+#: assets/menu/main.rml:486
+msgid "Adjust this hand live"
+msgstr "Regola questa mano dal vivo"
+
+#: assets/menu/main.rml:486
+msgid ""
+"Keep this hand in view. Use the opposite controller to adjust its position and angles in real time."
+msgstr ""
+"Tieni questa mano in vista. Usa il controller opposto per regolarne posizione e angoli in tempo reale."
+
+#: assets/menu/main.rml:486
+msgid "Adjust live"
+msgstr "Regola dal vivo"
+
+#: assets/menu/main.rml:487
+msgid "This hand's starting point"
+msgstr "Punto di partenza di questa mano"
+
+#: assets/menu/main.rml:487
+msgid ""
+"Guided calibration when available; otherwise the runtime's controller poses. Clear this hand's manual overrides to return to that baseline."
+msgstr ""
+"La calibrazione guidata se disponibile; altrimenti le pose dei controller del runtime. Cancella le regolazioni manuali di questa mano per tornare a quella base."
+
+#: assets/menu/main.rml:487
+msgid "Use baseline"
+msgstr "Usa la base"
+
+#: assets/menu/main.rml:490
+#: assets/menu/main.rml:498
+msgid "Out / in"
+msgstr "Fuori / dentro"
+
+#: assets/menu/main.rml:491
+#: assets/menu/main.rml:499
+msgid "Up / down"
+msgstr "Su / giù"
+
+#: assets/menu/main.rml:492
+#: assets/menu/main.rml:500
+msgid "Forward / back"
+msgstr "Avanti / indietro"
+
+#: assets/menu/main.rml:493
+#: assets/menu/main.rml:501
+msgid "Controller pitch"
+msgstr "Beccheggio controller"
+
+#: assets/menu/main.rml:494
+#: assets/menu/main.rml:502
+msgid "Controller yaw"
+msgstr "Imbardata controller"
+
+#: assets/menu/main.rml:495
+#: assets/menu/main.rml:503
+msgid "Controller roll"
+msgstr "Rollio controller"
+
+#: assets/menu/main.rml:505
+msgid ""
+"Positive position moves outward, up or forward. Positive pitch tilts down; yaw turns outward; roll tilts the top outward. Start with small changes."
+msgstr ""
+"Una posizione positiva sposta verso l'esterno, in alto o in avanti. Il beccheggio positivo inclina in basso; l'imbardata gira verso l'esterno; il rollio inclina la parte alta verso l'esterno. Inizia con piccole modifiche."
+
+#: assets/menu/main.rml:506
+msgid "Reset manual calibration"
+msgstr "Azzera la calibrazione manuale"
+
+#: assets/menu/main.rml:506
+msgid ""
+"Zero the height and both controller offsets. Your automatic measurements and empty-hand model angles are kept."
+msgstr ""
+"Azzera l'altezza e gli offset di entrambi i controller. Le misure automatiche e gli angoli del modello a mani vuote vengono mantenuti."
+
+#: assets/menu/main.rml:506
+msgid "Reset offsets"
+msgstr "Azzera offset"
+
+#: assets/menu/main.rml:511
+msgid "Hand model"
+msgstr "Modello della mano"
+
+#: assets/menu/main.rml:512
+msgid "Empty-hand angles"
+msgstr "Angoli a mani vuote"
+
+#: assets/menu/main.rml:512
+msgid ""
+"Extra model corrections for empty hands only, mirrored for the left. Shared across controller setups; held-gun aim is unchanged."
+msgstr ""
+"Correzioni extra del modello solo per le mani vuote, specchiate per la sinistra. Condivise tra le configurazioni dei controller; la mira con l'arma in mano non cambia."
+
+#: assets/menu/main.rml:515
+msgid "Pitch"
+msgstr "Beccheggio"
+
+#: assets/menu/main.rml:516
+msgid "Yaw"
+msgstr "Imbardata"
+
+#: assets/menu/main.rml:517
+msgid "Roll"
+msgstr "Rollio"
+
+#: assets/menu/main.rml:525
+msgid "How the game looks in your headset."
+msgstr "Come appare il gioco nel visore."
+
+#: assets/menu/main.rml:527
+msgid "Colour"
+msgstr "Colore"
+
+#: assets/menu/main.rml:528
+msgid "Colour profile"
+msgstr "Profilo colore"
+
+#: assets/menu/main.rml:528
+msgid "Matched to your headset's display and its video link"
+msgstr "Adattato al display del visore e al suo collegamento video"
+
+#: assets/menu/main.rml:529
+#: assets/menu/main.rml:796
+msgid "Auto"
+msgstr "Automatico"
+
+#: assets/menu/main.rml:529
+msgid "Neutral"
+msgstr "Neutro"
+
+#: assets/menu/main.rml:529
+msgid "Vivid"
+msgstr "Vivido"
+
+#: assets/menu/main.rml:529
+#: assets/menu/main.rml:557
+msgid "Custom"
+msgstr "Personalizzato"
+
+#: assets/menu/main.rml:533
+msgid "Brightness"
+msgstr "Luminosità"
+
+#: assets/menu/main.rml:534
+msgid "Contrast"
+msgstr "Contrasto"
+
+#: assets/menu/main.rml:535
+msgid "Saturation"
+msgstr "Saturazione"
+
+#: assets/menu/main.rml:536
+msgid "Mid-tones"
+msgstr "Toni medi"
+
+#: assets/menu/main.rml:537
+msgid "Black level"
+msgstr "Livello del nero"
+
+#: assets/menu/main.rml:538
+msgid "Hold to flip between the original and the adjusted image."
+msgstr "Tieni premuto per passare dall'immagine originale a quella regolata."
+
+#: assets/menu/main.rml:538
+msgid "Showing the original picture."
+msgstr "Immagine originale visualizzata."
+
+#: assets/menu/main.rml:542
+msgid "Original"
+msgstr "Originale"
+
+#: assets/menu/main.rml:543
+msgid "Adjusted"
+msgstr "Regolata"
+
+#: assets/menu/main.rml:545
+msgid ""
+"The grey steps should all stay distinct, the darkest from black and the brightest from white."
+msgstr ""
+"I gradini di grigio devono restare tutti distinti, il più scuro dal nero e il più chiaro dal bianco."
+
+#: assets/menu/main.rml:550
+msgid "Image quality"
+msgstr "Qualità dell'immagine"
+
+#: assets/menu/main.rml:553
+msgid ""
+"Steady cutscenes aren't available in {{game_title}} yet; its Performance modes have no small-object culling, and its dynamic shadows stay off."
+msgstr ""
+"I filmati stabili non sono ancora disponibili in {{game_title}}; le sue modalità Prestazioni non escludono gli oggetti piccoli e le ombre dinamiche restano disattivate."
+
+#: assets/menu/main.rml:556
+#: assets/menu/main.rml:557
+#: assets/menu/main.rml:570
+#: assets/menu/main.rml:724
+#: assets/menu/setup.rml:151
+#: assets/menu/setup.rml:258
+msgid "Performance"
+msgstr "Prestazioni"
+
+#: assets/menu/main.rml:557
+#: assets/menu/main.rml:570
+#: src/plugin/MainMenuSettings.cpp:491
+msgid "Quality"
+msgstr "Qualità"
+
+#: assets/menu/main.rml:557
+#: assets/menu/setup.rml:151
+#: assets/menu/setup.rml:258
+#: src/plugin/MainMenuSettings.cpp:491
+msgid "Balanced"
+msgstr "Bilanciata"
+
+#: assets/menu/main.rml:560
+#: assets/menu/main.rml:562
+#: assets/menu/setup.rml:150
+#: assets/menu/setup.rml:257
+msgid "Render resolution"
+msgstr "Risoluzione di rendering"
+
+#: assets/menu/main.rml:560
+#: assets/menu/main.rml:562
+msgid "Target {{quality_text}} per eye · {{quality_note}}"
+msgstr "Obiettivo {{quality_text}} per occhio · {{quality_note}}"
+
+#: assets/menu/main.rml:561
+msgid "Unknown until VR starts"
+msgstr "Sconosciuta finché la VR non parte"
+
+#: assets/menu/main.rml:563
+#: src/plugin/MainMenuSettings.cpp:451
+msgid "Experimental Hybrid Stereo"
+msgstr "Stereo ibrido sperimentale"
+
+#: assets/menu/main.rml:563
+msgid ""
+"Renders gun and hands in both eyes and warps the distant view in eligible on-foot scenes. Edges and weapon effects can show artifacts."
+msgstr ""
+"Disegna arma e mani in entrambi gli occhi e deforma la visuale lontana nelle scene a piedi idonee. Bordi ed effetti delle armi possono mostrare artefatti."
+
+#: assets/menu/main.rml:564
+msgid "Hybrid"
+msgstr "Ibrido"
+
+#: assets/menu/main.rml:566
+msgid "DLSS Super Resolution"
+msgstr ""
+
+#: assets/menu/main.rml:566
+msgid "Reconstructs each eye on an RTX GPU."
+msgstr "Ricostruisce ciascun occhio su una GPU RTX."
+
+#: assets/menu/main.rml:566
+msgid ""
+"Connect the headset and use a saved Stereo 2 profile with automatic game resolution."
+msgstr ""
+"Collega il visore e usa un profilo Stereo 2 salvato con risoluzione di gioco automatica."
+
+#: assets/menu/main.rml:566
+msgid ""
+"Connect the headset and use life-size stereo with per-eye frusta for on-foot gameplay."
+msgstr ""
+"Collega il visore e usa lo stereo a grandezza naturale con frustum per occhio per il gioco a piedi."
+
+#: assets/menu/main.rml:567
+#: src/plugin/MainMenuSettings.cpp:492
+msgid "Full eye"
+msgstr "Occhio intero"
+
+#: assets/menu/main.rml:567
+#: src/plugin/MainMenuSettings.cpp:492
+msgid "Fixed foveated"
+msgstr "Foveato fisso"
+
+#: assets/menu/main.rml:568
+msgid "Fixed foveated DLSS needs Hybrid Stereo off."
+msgstr "Il DLSS foveato fisso richiede lo Stereo ibrido disattivato."
+
+#: assets/menu/main.rml:569
+msgid "DLSS quality"
+msgstr "Qualità DLSS"
+
+#: assets/menu/main.rml:569
+msgid ""
+"Sets the render resolution automatically. Restart the game to apply your preset."
+msgstr ""
+"Imposta automaticamente la risoluzione di rendering. Riavvia il gioco per applicare il preset."
+
+#: assets/menu/main.rml:569
+msgid ""
+"Renders at a fraction of your full resolution and reconstructs it. Restart to apply."
+msgstr ""
+"Esegue il rendering a una frazione della risoluzione piena e la ricostruisce. Riavvia per applicare."
+
+#: assets/menu/main.rml:570
+#: src/plugin/MainMenuSettings.cpp:491
+msgid "Ultra Quality"
+msgstr "Qualità ultra"
+
+#: assets/menu/main.rml:570
+#: src/plugin/MainMenuSettings.cpp:491
+msgid "Ultra Performance"
+msgstr "Prestazioni ultra"
+
+#: assets/menu/main.rml:572
+msgid "Restart required"
+msgstr "Riavvio necessario"
+
+#: assets/menu/main.rml:572
+msgid "Save your game first. Restarting will lose unsaved progress."
+msgstr "Salva prima la partita. Riavviando perderai i progressi non salvati."
+
+#: assets/menu/main.rml:573
+#: assets/menu/setup.rml:391
+msgid "Cancel"
+msgstr "Annulla"
+
+#: assets/menu/main.rml:574
+msgid "Restart game"
+msgstr "Riavvia il gioco"
+
+#: assets/menu/main.rml:574
+msgid "Confirm restart"
+msgstr "Conferma riavvio"
+
+#: assets/menu/main.rml:575
+msgid "DLSS 5 Neural Rendering"
+msgstr ""
+
+#: assets/menu/main.rml:575
+msgid ""
+"Experimental lighting and material enhancement for OpenXR stereo gameplay."
+msgstr ""
+"Miglioramento sperimentale di illuminazione e materiali per il gioco stereo OpenXR."
+
+#: assets/menu/main.rml:576
+#: src/plugin/MainMenuSettings.cpp:474
+msgid "On"
+msgstr "Attivo"
+
+#: assets/menu/main.rml:577
+msgid "Neural Rendering tuning"
+msgstr "Regolazione del Neural Rendering"
+
+#: assets/menu/main.rml:577
+msgid ""
+"Choose the model, coverage, and how each pass processes the headset image."
+msgstr ""
+"Scegli il modello, la copertura e come ogni passaggio elabora l'immagine del visore."
+
+#: assets/menu/main.rml:580
+msgid "Model passes"
+msgstr "Passaggi del modello"
+
+#: assets/menu/main.rml:580
+msgid ""
+"Each pass after the first refines the previous result and adds another evaluation per eye."
+msgstr ""
+"Ogni passaggio dopo il primo affina il risultato precedente e aggiunge un'altra valutazione per occhio."
+
+#: assets/menu/main.rml:585
+msgid "Model preset"
+msgstr "Preset del modello"
+
+#: assets/menu/main.rml:585
+msgid "Cheeky preset {{neural_preset}}"
+msgstr "Preset audace {{neural_preset}}"
+
+#: assets/menu/main.rml:587
+msgid "A · Original"
+msgstr "A · Originale"
+
+#: assets/menu/main.rml:588
+msgid "B · Faster"
+msgstr "B · Più veloce"
+
+#: assets/menu/main.rml:590
+msgid "Foveated coverage"
+msgstr "Copertura foveata"
+
+#: assets/menu/main.rml:590
+msgid "Processes a region in each eye. Turn off to process the full eye."
+msgstr ""
+"Elabora una regione in ciascun occhio. Disattiva per elaborare l'occhio intero."
+
+#: assets/menu/main.rml:592
+msgid "Automatic skin mask"
+msgstr "Maschera pelle automatica"
+
+#: assets/menu/main.rml:593
+msgid "Skin structure"
+msgstr "Struttura della pelle"
+
+#: assets/menu/main.rml:595
+msgid "Pass 1"
+msgstr "Passaggio 1"
+
+#: assets/menu/main.rml:597
+#: assets/menu/main.rml:611
+#: assets/menu/main.rml:625
+msgid "Style"
+msgstr "Stile"
+
+#: assets/menu/main.rml:598
+#: assets/menu/main.rml:612
+#: assets/menu/main.rml:626
+#: assets/menu/main.rml:799
+#: assets/menu/main.rml:815
+#: assets/menu/main.rml:826
+msgid "Standard"
+msgstr "Standard"
+
+#: assets/menu/main.rml:599
+#: assets/menu/main.rml:613
+#: assets/menu/main.rml:627
+msgid "Natural"
+msgstr "Naturale"
+
+#: assets/menu/main.rml:600
+#: assets/menu/main.rml:614
+#: assets/menu/main.rml:628
+msgid "Cinematic"
+msgstr "Cinematografico"
+
+#: assets/menu/main.rml:602
+#: assets/menu/main.rml:616
+#: assets/menu/main.rml:630
+msgid "Intensity"
+msgstr "Intensità"
+
+#: assets/menu/main.rml:603
+#: assets/menu/main.rml:617
+#: assets/menu/main.rml:631
+msgid "Local structure"
+msgstr "Struttura locale"
+
+#: assets/menu/main.rml:604
+#: assets/menu/main.rml:618
+#: assets/menu/main.rml:632
+msgid "Local tone"
+msgstr "Tono locale"
+
+#: assets/menu/main.rml:608
+msgid "Pass 2"
+msgstr "Passaggio 2"
+
+#: assets/menu/main.rml:609
+#: assets/menu/main.rml:623
+msgid "Use Pass 1 settings"
+msgstr "Usa le impostazioni del passaggio 1"
+
+#: assets/menu/main.rml:622
+msgid "Pass 3"
+msgstr "Passaggio 3"
+
+#: assets/menu/main.rml:636
+msgid "Upscale"
+msgstr "Upscaling"
+
+#: assets/menu/main.rml:636
+msgid ""
+"Renders smaller and sharpens it back up: faster, a little softer. Works when Render resolution is below 100%."
+msgstr ""
+"Esegue il rendering più piccolo e lo riporta nitido: più veloce, un po' più morbido. Funziona quando la Risoluzione di rendering è sotto il 100%."
+
+#: assets/menu/main.rml:637
+msgid "FSR"
+msgstr ""
+
+#: assets/menu/main.rml:638
+msgid "Motion smoothing (SteamVR)"
+msgstr "Motion smoothing (SteamVR)"
+
+#: assets/menu/main.rml:638
+msgid ""
+"SteamVR fills in frames the game misses by warping older ones. Off shows only real frames. For the Steam version of the game."
+msgstr ""
+"SteamVR riempie i fotogrammi che il gioco perde deformando quelli precedenti. Disattivato mostra solo fotogrammi reali. Per la versione Steam del gioco."
+
+#: assets/menu/main.rml:639
+msgid "SteamVR decides"
+msgstr "Decide SteamVR"
+
+#: assets/menu/main.rml:640
+msgid "Steady cutscenes"
+msgstr "Filmati stabili"
+
+#: assets/menu/main.rml:640
+msgid "Caps cutscenes to a frame rate the headset can hold"
+msgstr "Limita i filmati a un frame rate che il visore riesce a mantenere"
+
+#: assets/menu/main.rml:643
+msgid "Streamer desktop"
+msgstr "Desktop per lo streaming"
+
+#: assets/menu/main.rml:643
+msgid ""
+"The game's window on your PC shows a stabilized 16:9 first-person view of both eyes, your hands, and the HUD, for recording and streaming. Minimal frame-rate cost."
+msgstr ""
+"La finestra del gioco sul PC mostra una visuale in prima persona stabilizzata in 16:9 di entrambi gli occhi, delle mani e dell'HUD, per registrare e trasmettere. Costo minimo sul frame rate."
+
+#: assets/menu/main.rml:645
+msgid "Streamer desktop view"
+msgstr "Visuale desktop per lo streaming"
+
+#: assets/menu/main.rml:645
+msgid ""
+"Full captures both eyes' width and vertical view in 16:9; Wide keeps straight lines across both eyes; Tight trims the edges for calmer framing."
+msgstr ""
+"Piena cattura la larghezza di entrambi gli occhi e la visuale verticale in 16:9; Ampia mantiene dritte le linee tra i due occhi; Stretta taglia i bordi per un'inquadratura più calma."
+
+#: assets/menu/main.rml:646
+msgid "Wide"
+msgstr "Ampia"
+
+#: assets/menu/main.rml:646
+msgid "Tight"
+msgstr "Stretta"
+
+#: assets/menu/main.rml:647
+msgid "Streamer desktop stabilization"
+msgstr "Stabilizzazione del desktop per lo streaming"
+
+#: assets/menu/main.rml:647
+msgid "Levels head tilt and smooths small head shake without black borders."
+msgstr ""
+"Raddrizza l'inclinazione della testa e attenua i piccoli tremolii senza bordi neri."
+
+#: assets/menu/main.rml:648
+msgid "Gentle"
+msgstr "Leggera"
+
+#: assets/menu/main.rml:648
+msgid "Strong"
+msgstr "Forte"
+
+#: assets/menu/main.rml:651
+msgid "Characters"
+msgstr "Personaggi"
+
+#: assets/menu/main.rml:652
+msgid "Hair and body physics"
+msgstr "Fisica di capelli e corpi"
+
+#: assets/menu/main.rml:652
+msgid ""
+"The hair and bodies of the people near you move as they do, and your hands push them aside. On the characters MEVR Setup rigged from your game files."
+msgstr ""
+"Capelli e corpi delle persone vicine si muovono con loro e le tue mani li scostano. Sui personaggi che MEVR Setup ha preparato dai file del tuo gioco."
+
+#: assets/menu/main.rml:654
+msgid "Body physics"
+msgstr "Fisica dei corpi"
+
+#: assets/menu/main.rml:654
+msgid ""
+"Women's bodies move with their steps and jumps; in armour a quarter as much"
+msgstr "I corpi femminili si muovono con passi e salti; in armatura un quarto"
+
+#: assets/menu/main.rml:656
+msgid "Club dancers"
+msgstr "Ballerine dei locali"
+
+#: assets/menu/main.rml:656
+msgid ""
+"In the clubs (Chora's Den, Afterlife, the Citadel's) the women move twice as much and the dancers have fuller figures. Off: as everyone else."
+msgstr ""
+"Nei locali (Chora's Den, Afterlife, quelli della Cittadella) le donne si muovono il doppio e le ballerine hanno forme più piene. Disattivato: come tutti gli altri."
+
+#: assets/menu/main.rml:660
+#: assets/menu/setup.rml:31
+#: assets/menu/setup.rml:166
+msgid "Optional content"
+msgstr "Contenuti facoltativi"
+
+#: assets/menu/main.rml:662
+msgid "Voice orders and texture packs"
+msgstr "Ordini vocali e pacchetti di texture"
+
+#: assets/menu/main.rml:662
+msgid "Installed: {{content_installed}}"
+msgstr "Installati: {{content_installed}}"
+
+#: assets/menu/main.rml:663
+msgid "Install after I quit"
+msgstr "Installa quando esco"
+
+#: assets/menu/main.rml:664
+msgid ""
+"They go in the game's folder, so MEVR Setup adds them while the game is closed."
+msgstr ""
+"Vanno nella cartella del gioco, quindi MEVR Setup li aggiunge mentre il gioco è chiuso."
+
+#: assets/menu/main.rml:667
+#: assets/menu/setup.rml:32
+#: assets/menu/setup.rml:43
+#: assets/menu/setup.rml:47
+msgid "Enhanced squadmates"
+msgstr "Compagni di squadra migliorati"
+
+#: assets/menu/main.rml:668
+#: assets/menu/setup.rml:32
+msgid "Experimental"
+msgstr "Sperimentale"
+
+#: assets/menu/main.rml:668
+msgid "Change squadmate textures in MEVR Setup after you quit."
+msgstr ""
+"Cambia le texture dei compagni di squadra in MEVR Setup dopo essere uscito."
+
+#: assets/menu/main.rml:669
+msgid "Open Setup after I quit"
+msgstr "Apri Setup quando esco"
+
+#: assets/menu/main.rml:676
+msgid "What's drawn over the world."
+msgstr "Cosa viene disegnato sopra il mondo."
+
+#: assets/menu/main.rml:678
+msgid "HUD"
+msgstr ""
+
+#: assets/menu/main.rml:680
+msgid "Distance"
+msgstr "Distanza"
+
+#: assets/menu/main.rml:680
+msgid "How far in front of you the HUD floats"
+msgstr "Quanto lontano davanti a te fluttua l'HUD"
+
+#: assets/menu/main.rml:681
+#: assets/menu/main.rml:811
+#: assets/menu/main.rml:822
+#: assets/menu/setup.rml:223
+msgid "Size"
+msgstr "Dimensione"
+
+#: assets/menu/main.rml:681
+msgid "How wide it is: 100% is 1.3 m"
+msgstr "Quanto è largo: 100% è 1,3 m"
+
+#: assets/menu/main.rml:682
+msgid "Below your eyes"
+msgstr "Sotto gli occhi"
+
+#: assets/menu/main.rml:682
+msgid "How far below eye height its middle sits"
+msgstr "Quanto sotto l'altezza degli occhi si trova il suo centro"
+
+#: assets/menu/main.rml:683
+msgid "Comes round past"
+msgstr "Ritorna oltre"
+
+#: assets/menu/main.rml:683
+msgid "Look this far aside for a second and it moves back in front of you"
+msgstr "Guarda di lato almeno così per un secondo e torna davanti a te"
+
+#: assets/menu/main.rml:684
+msgid "Bring it in front of me"
+msgstr "Portalo davanti a me"
+
+#: assets/menu/main.rml:684
+msgid ""
+"Puts the HUD straight ahead of where you look now (recentering does too)"
+msgstr ""
+"Mette l'HUD proprio davanti a dove guardi ora (lo fa anche il ricentramento)"
+
+#: assets/menu/main.rml:685
+msgid "Place"
+msgstr "Posiziona"
+
+#: assets/menu/main.rml:686
+msgid "Hand reticle"
+msgstr "Reticolo sulla mano"
+
+#: assets/menu/main.rml:686
+msgid "A marker where the gun points, instead of the screen crosshair"
+msgstr "Un indicatore dove punta l'arma, al posto del mirino a schermo"
+
+#: assets/menu/main.rml:690
+msgid "On you and in the world"
+msgstr "Su di te e nel mondo"
+
+#: assets/menu/main.rml:691
+msgid "Status on your wrist"
+msgstr "Stato sul polso"
+
+#: assets/menu/main.rml:691
+msgid ""
+"Health, shields, your squad and medi-gel on the back of your left wrist, out of the HUD"
+msgstr ""
+"Salute, scudi, squadra e medi-gel sul dorso del polso sinistro, fuori dall'HUD"
+
+#: assets/menu/main.rml:691
+msgid "The game’s squad status on the back of your left wrist"
+msgstr "Lo stato della squadra del gioco sul dorso del polso sinistro"
+
+#: assets/menu/main.rml:693
+msgid "Weapon panel on the gun"
+msgstr "Pannello dell'arma sull'arma"
+
+#: assets/menu/main.rml:693
+msgid ""
+"The gun's heat and your grenades on top of the drawn gun, out of the HUD"
+msgstr "Il calore dell'arma e le granate sopra l'arma estratta, fuori dall'HUD"
+
+#: assets/menu/main.rml:693
+msgid "Magazine and reserve ammo beside the weapon’s ammo-power hologram"
+msgstr ""
+"Caricatore e munizioni di riserva accanto all'ologramma del potere munizioni dell'arma"
+
+#: assets/menu/main.rml:695
+msgid "Prompts at the object"
+msgstr "Indicazioni sull'oggetto"
+
+#: assets/menu/main.rml:695
+msgid ""
+"What A will use (a door, a console, a person) is named where it is, big enough to read. Off: small on the HUD."
+msgstr ""
+"Ciò che A userà (una porta, una console, una persona) viene indicato dove si trova, abbastanza grande da leggere. Disattivato: piccolo sull'HUD."
+
+#: assets/menu/main.rml:697
+msgid "Prompt size"
+msgstr "Dimensione indicazioni"
+
+#: assets/menu/main.rml:697
+msgid ""
+"How large the label is over characters, doors and terminals: 100% is standard"
+msgstr ""
+"Quanto è grande l'etichetta sopra personaggi, porte e terminali: 100% è lo standard"
+
+#: assets/menu/main.rml:700
+msgid "Sights"
+msgstr "Mirini"
+
+#: assets/menu/main.rml:701
+msgid "Pistol"
+msgstr "Pistola"
+
+#: assets/menu/main.rml:701
+msgid "Seen by the eye you aim with: a red dot, or a holo ring around a dot"
+msgstr ""
+"Visto dall'occhio con cui miri: un punto rosso o un anello olografico attorno a un punto"
+
+#: assets/menu/main.rml:702
+#: assets/menu/main.rml:704
+#: assets/menu/main.rml:706
+#: assets/menu/main.rml:708
+msgid "Red dot"
+msgstr "Punto rosso"
+
+#: assets/menu/main.rml:702
+#: assets/menu/main.rml:704
+#: assets/menu/main.rml:706
+#: assets/menu/main.rml:708
+msgid "Holo"
+msgstr "Olografico"
+
+#: assets/menu/main.rml:703
+msgid "Shotgun"
+msgstr "Fucile a pompa"
+
+#: assets/menu/main.rml:703
+msgid "The same choice for the shotgun"
+msgstr "La stessa scelta per il fucile a pompa"
+
+#: assets/menu/main.rml:705
+msgid "Assault rifle"
+msgstr "Fucile d'assalto"
+
+#: assets/menu/main.rml:705
+msgid "A sight, or the rifle's own small scope"
+msgstr "Un mirino o il piccolo cannocchiale del fucile"
+
+#: assets/menu/main.rml:705
+msgid "The same choice for assault rifles, submachine guns and heavy weapons"
+msgstr "La stessa scelta per fucili d'assalto, mitragliette e armi pesanti"
+
+#: assets/menu/main.rml:706
+msgid "Scope 1.5×"
+msgstr "Cannocchiale 1,5×"
+
+#: assets/menu/main.rml:707
+msgid "Sniper rifle"
+msgstr "Fucile di precisione"
+
+#: assets/menu/main.rml:707
+msgid ""
+"The game's own scope view and zoom; flick the right stick to zoom while aiming down it"
+msgstr ""
+"La visuale e lo zoom del cannocchiale del gioco; muovi di scatto la levetta destra per zoomare mentre miri"
+
+#: assets/menu/main.rml:707
+msgid "A scope at 3.5×; flick the right stick for 7× while aiming down it"
+msgstr ""
+"Un cannocchiale a 3,5×; muovi di scatto la levetta destra per 7× mentre miri"
+
+#: assets/menu/main.rml:708
+msgid "Scope"
+msgstr "Cannocchiale"
+
+#: assets/menu/main.rml:709
+msgid "Sight alignment help"
+msgstr "Aiuto all'allineamento del mirino"
+
+#: assets/menu/main.rml:709
+msgid "Raised to your eye, the gun eases the sight onto your line of view"
+msgstr "Portata all'occhio, l'arma accompagna il mirino sulla linea di vista"
+
+#: assets/menu/main.rml:711
+msgid "Shots land on the dot"
+msgstr "I colpi vanno sul punto"
+
+#: assets/menu/main.rml:711
+msgid "Each shot aims at whatever the sight line points at, near or far"
+msgstr "Ogni colpo mira a ciò che indica la linea di mira, vicino o lontano"
+
+#: assets/menu/main.rml:713
+msgid "Scope picture in the game's colours"
+msgstr "Immagine del cannocchiale con i colori del gioco"
+
+#: assets/menu/main.rml:713
+msgid ""
+"The zoomed picture gets the game's colour grade, with a dark speckle in shadows. Off: clean, plainer colours. From the next loading screen."
+msgstr ""
+"L'immagine zoomata riceve la correzione colore del gioco, con una grana scura nelle ombre. Disattivato: colori puliti e più semplici. Dalla prossima schermata di caricamento."
+
+#: assets/menu/main.rml:721
+msgid ""
+"Fine-tuning and troubleshooting. The standard settings suit most players."
+msgstr ""
+"Regolazioni fini e risoluzione dei problemi. Le impostazioni standard vanno bene per la maggior parte dei giocatori."
+
+#: assets/menu/main.rml:723
+msgid "Tracking"
+msgstr "Tracciamento"
+
+#: assets/menu/main.rml:725
+#: assets/menu/main.rml:756
+msgid "Graphics"
+msgstr "Grafica"
+
+#: assets/menu/main.rml:726
+msgid "Game UI"
+msgstr "Interfaccia di gioco"
+
+#: assets/menu/main.rml:727
+#: assets/menu/main.rml:832
+msgid "Profiles"
+msgstr "Profili"
+
+#: assets/menu/main.rml:728
+#: assets/menu/main.rml:853
+msgid "Diagnostics"
+msgstr "Diagnostica"
+
+#: assets/menu/main.rml:735
+msgid "Head tracking"
+msgstr "Tracciamento della testa"
+
+#: assets/menu/main.rml:736
+msgid "Recenter key"
+msgstr "Tasto ricentra"
+
+#: assets/menu/main.rml:738
+msgid "Smoothing"
+msgstr "Smussamento"
+
+#: assets/menu/main.rml:738
+msgid "Steadies the picture while your head is still; more feels laggy"
+msgstr ""
+"Stabilizza l'immagine quando la testa è ferma; di più dà una sensazione di ritardo"
+
+#: assets/menu/main.rml:743
+msgid "Eye position (headset test)"
+msgstr "Posizione degli occhi (test nel visore)"
+
+#: assets/menu/main.rml:744
+msgid "First-person eye"
+msgstr "Occhio in prima persona"
+
+#: assets/menu/main.rml:744
+msgid ""
+"How far ahead of Shepard's face your eyes sit: today's, halfway, or at the face as in Mass Effect 1. Look down at the body and keep the one that feels most like your own."
+msgstr ""
+"Quanto davanti al viso di Shepard si trovano i tuoi occhi: quella attuale, a metà o sul viso come in Mass Effect 1. Guarda in basso il corpo e tieni quella che senti più tua."
+
+#: assets/menu/main.rml:745
+msgid "Today"
+msgstr "Attuale"
+
+#: assets/menu/main.rml:745
+msgid "Between"
+msgstr "A metà"
+
+#: assets/menu/main.rml:745
+msgid "At the face"
+msgstr "Sul viso"
+
+#: assets/menu/main.rml:748
+msgid "Flat screens"
+msgstr "Schermi piatti"
+
+#: assets/menu/main.rml:749
+msgid "Conversations and cutscenes are on the Comfort page."
+msgstr "Dialoghi e filmati sono nella pagina Comfort."
+
+#: assets/menu/main.rml:750
+msgid "Flat screen width"
+msgstr "Larghezza schermo piatto"
+
+#: assets/menu/main.rml:750
+msgid "The flat screen for menus the room doesn't take and flat cutscenes"
+msgstr ""
+"Lo schermo piatto per i menu che la stanza non accoglie e per i filmati piatti"
+
+#: assets/menu/main.rml:757
+msgid "Depth of field"
+msgstr "Profondità di campo"
+
+#: assets/menu/main.rml:757
+msgid ""
+"Turning it off sharpens the background but washes out colour (after a restart)"
+msgstr ""
+"Disattivarla rende nitido lo sfondo ma sbiadisce i colori (dopo un riavvio)"
+
+#: assets/menu/main.rml:759
+msgid "Desktop mirror"
+msgstr "Copia sul monitor"
+
+#: assets/menu/main.rml:759
+msgid ""
+"How often the game window on your monitor updates. Every 2nd is the standard; every frame is smooth for recording but costs frame rate."
+msgstr ""
+"Ogni quanto si aggiorna la finestra del gioco sul monitor. Uno ogni 2 è lo standard; ogni fotogramma è fluido per registrare ma costa frame rate."
+
+#: assets/menu/main.rml:760
+msgid "Every 8th"
+msgstr "Uno ogni 8"
+
+#: assets/menu/main.rml:760
+msgid "Every 2nd"
+msgstr "Uno ogni 2"
+
+#: assets/menu/main.rml:760
+msgid "Every frame"
+msgstr "Ogni fotogramma"
+
+#: assets/menu/main.rml:763
+#: assets/menu/main.rml:789
+msgid "Experiments"
+msgstr "Esperimenti"
+
+#: assets/menu/main.rml:764
+msgid "Cinema UI at screen depth"
+msgstr "Interfaccia del cinema alla profondità dello schermo"
+
+#: assets/menu/main.rml:764
+msgid ""
+"Keeps game text and prompts on the 3D cinema screen's plane as you lean. Turn it off to move them forward again. Applies without a restart."
+msgstr ""
+"Mantiene testi e indicazioni del gioco sul piano dello schermo cinema 3D quando ti sporgi. Disattivalo per riportarli in avanti. Si applica senza riavvio."
+
+#: assets/menu/main.rml:772
+msgid "Performance levers"
+msgstr "Leve delle prestazioni"
+
+#: assets/menu/main.rml:773
+msgid ""
+"{{game_title}} has no small-object culling yet, and its dynamic shadows stay off."
+msgstr ""
+"{{game_title}} non esclude ancora gli oggetti piccoli e le sue ombre dinamiche restano disattivate."
+
+#: assets/menu/main.rml:774
+msgid ""
+"Display's Performance modes set these. Changing one makes the mode Custom. All of them apply at once."
+msgstr ""
+"Le modalità Prestazioni della pagina Schermo impostano questi valori. Cambiarne uno rende la modalità Personalizzata. Si applicano tutti subito."
+
+#: assets/menu/main.rml:775
+msgid "Small-object culling"
+msgstr "Esclusione oggetti piccoli"
+
+#: assets/menu/main.rml:775
+msgid ""
+"Skips objects smaller than this many pixels on screen. Up to 8 can't be seen; from 24 far details pop in."
+msgstr ""
+"Salta gli oggetti più piccoli di questi pixel sullo schermo. Fino a 8 non si nota; da 24 i dettagli lontani compaiono all'improvviso."
+
+#: assets/menu/main.rml:777
+msgid "Grass distance"
+msgstr "Distanza dell'erba"
+
+#: assets/menu/main.rml:777
+msgid ""
+"Of the game's own. Grass costs on the processor and the graphics card for every blade, twice in VR."
+msgstr ""
+"Rispetto a quella del gioco. L'erba pesa su processore e scheda grafica per ogni filo, il doppio in VR."
+
+#: assets/menu/main.rml:778
+msgid "Dynamic shadows"
+msgstr "Ombre dinamiche"
+
+#: assets/menu/main.rml:778
+msgid ""
+"Moving shadows from characters and lights. Off is the standard: they cost frame time and the game's own shadows stay."
+msgstr ""
+"Ombre in movimento di personaggi e luci. Disattivate è lo standard: costano tempo per fotogramma e le ombre del gioco restano."
+
+#: assets/menu/main.rml:780
+msgid "Ambient occlusion"
+msgstr "Occlusione ambientale"
+
+#: assets/menu/main.rml:780
+msgid ""
+"Soft shading in corners and under objects. Off saves graphics-card time and flattens the picture a little."
+msgstr ""
+"Ombreggiatura morbida negli angoli e sotto gli oggetti. Disattivata risparmia tempo della scheda grafica e appiattisce un po' l'immagine."
+
+#: assets/menu/main.rml:782
+msgid "FSR sharpness"
+msgstr "Nitidezza FSR"
+
+#: assets/menu/main.rml:782
+msgid ""
+"How much the upscale sharpens a smaller render. Higher looks crisper standing still and shimmers more when you move. No mode sets it."
+msgstr ""
+"Quanto l'upscaling rende nitido un rendering più piccolo. Più alto sembra più nitido da fermo e sfarfalla di più in movimento. Nessuna modalità lo imposta."
+
+#: assets/menu/main.rml:783
+msgid "FSR denoise"
+msgstr "Riduzione rumore FSR"
+
+#: assets/menu/main.rml:783
+msgid ""
+"Sharpens less where textures are busy: less shimmer, a little softer. No mode sets it."
+msgstr ""
+"Rende meno nitido dove le texture sono dettagliate: meno sfarfallio, un po' più morbido. Nessuna modalità lo imposta."
+
+#: assets/menu/main.rml:790
+msgid ""
+"For trying out if turning your head stutters or the frame rate falls short. Each applies within a second; no mode sets them. If one doesn't help, put it back to its standard."
+msgstr ""
+"Da provare se girando la testa l'immagine scatta o il frame rate non basta. Ognuno si applica entro un secondo; nessuna modalità li imposta. Se uno non aiuta, rimettilo allo standard."
+
+#: assets/menu/main.rml:791
+msgid "Right eye's edge"
+msgstr "Bordo dell'occhio destro"
+
+#: assets/menu/main.rml:791
+msgid ""
+"The right eye reuses the left eye's list of what to draw; its outer edge sees a little the left eye doesn't. Off: things there show a moment late in the right eye when you turn right. Forced: always drawn, as in 0.5.0, costs more in crowded places. Tested is the standard."
+msgstr ""
+"L'occhio destro riusa l'elenco di cosa disegnare dell'occhio sinistro; il suo bordo esterno vede un po' di ciò che il sinistro non vede. Disattivato: lì le cose compaiono con un attimo di ritardo nell'occhio destro quando giri a destra. Forzato: sempre disegnato, come nella 0.5.0, costa di più nei luoghi affollati. Testato è lo standard."
+
+#: assets/menu/main.rml:792
+msgid "Forced"
+msgstr "Forzato"
+
+#: assets/menu/main.rml:792
+msgid "Tested"
+msgstr "Testato"
+
+#: assets/menu/main.rml:793
+msgid "View shape"
+msgstr "Forma della visuale"
+
+#: assets/menu/main.rml:793
+msgid ""
+"Own: each eye renders its own view (the standard). Shared: both eyes render one wider view, so the right eye misses nothing, but each eye renders about a quarter more and small objects may flicker."
+msgstr ""
+"Propria: ogni occhio disegna la propria visuale (lo standard). Condivisa: entrambi gli occhi disegnano una visuale più ampia, così l'occhio destro non perde nulla, ma ciascun occhio disegna circa un quarto in più e gli oggetti piccoli possono sfarfallare."
+
+#: assets/menu/main.rml:794
+msgid "Own"
+msgstr "Propria"
+
+#: assets/menu/main.rml:794
+msgid "Shared"
+msgstr "Condivisa"
+
+#: assets/menu/main.rml:795
+msgid "Frame wait"
+msgstr "Attesa del fotogramma"
+
+#: assets/menu/main.rml:795
+msgid ""
+"When the game waits for the headset. Early: right after a frame is sent, before the next is rendered. Late: after rendering, before showing it. Auto picks late for Quest streaming and early for other headsets on Mass Effect 1 (late on the sequels)."
+msgstr ""
+"Quando il gioco attende il visore. Presto: subito dopo l'invio di un fotogramma, prima di disegnare il successivo. Tardi: dopo il rendering, prima di mostrarlo. Automatico sceglie tardi per lo streaming su Quest e presto per gli altri visori su Mass Effect 1 (tardi sui seguiti)."
+
+#: assets/menu/main.rml:796
+msgid "Early"
+msgstr "Presto"
+
+#: assets/menu/main.rml:796
+msgid "Late"
+msgstr "Tardi"
+
+#: assets/menu/main.rml:798
+msgid "Draw burst limit"
+msgstr "Limite dei picchi di disegno"
+
+#: assets/menu/main.rml:798
+msgid ""
+"In fights an eye now and then draws everything in view at once, and that frame comes late. This keeps each eye to what it drew last frame plus a few new things, so something new may show a frame late. Standard allows 300 new things a frame. Strict allows 100: smoother in fights, but more may show a frame late. Off: the game's own."
+msgstr ""
+"Nei combattimenti un occhio ogni tanto disegna tutto ciò che vede in una volta e quel fotogramma arriva in ritardo. Questo limita ogni occhio a ciò che ha disegnato nel fotogramma precedente più qualche cosa nuova, quindi qualcosa di nuovo può comparire con un fotogramma di ritardo. Standard consente 300 cose nuove per fotogramma. Rigido ne consente 100: più fluido nei combattimenti, ma più cose possono comparire in ritardo. Disattivato: quello del gioco."
+
+#: assets/menu/main.rml:798
+msgid "Mass Effect 2 and 3 only."
+msgstr "Solo Mass Effect 2 e 3."
+
+#: assets/menu/main.rml:799
+msgid "Strict"
+msgstr "Rigido"
+
+#: assets/menu/main.rml:807
+msgid "Conversation wheel"
+msgstr "Ruota dei dialoghi"
+
+#: assets/menu/main.rml:809
+msgid "Fit it to your view"
+msgstr "Adattala alla tua visuale"
+
+#: assets/menu/main.rml:809
+msgid ""
+"The dialogue wheel and conversation captions at the size and place below. Off: the game's own size and place."
+msgstr ""
+"La ruota dei dialoghi e i sottotitoli alla dimensione e posizione qui sotto. Disattivato: dimensione e posizione del gioco."
+
+#: assets/menu/main.rml:812
+#: assets/menu/main.rml:823
+msgid "Left / right"
+msgstr "Sinistra / destra"
+
+#: assets/menu/main.rml:813
+#: assets/menu/main.rml:824
+msgid "Down / up"
+msgstr "Giù / su"
+
+#: assets/menu/main.rml:814
+#: assets/menu/main.rml:825
+msgid "Standard size and place"
+msgstr "Dimensione e posizione standard"
+
+#: assets/menu/main.rml:814
+msgid ""
+"Open this menu during a conversation to see the wheel change as you move the sliders"
+msgstr ""
+"Apri questo menu durante un dialogo per vedere la ruota cambiare mentre muovi i cursori"
+
+#: assets/menu/main.rml:818
+msgid "Mission overlays"
+msgstr "Sovrimpressioni di missione"
+
+#: assets/menu/main.rml:820
+msgid "Fit them to your view"
+msgstr "Adattale alla tua visuale"
+
+#: assets/menu/main.rml:820
+msgid ""
+"Timers, charge counters and boss bars at the size and place below. Off: the game's own size and place."
+msgstr ""
+"Timer, contatori di carica e barre dei boss alla dimensione e posizione qui sotto. Disattivato: dimensione e posizione del gioco."
+
+#: assets/menu/main.rml:825
+msgid "The change shows the next time an overlay is on screen"
+msgstr ""
+"La modifica si vede la prossima volta che una sovrimpressione è sullo schermo"
+
+#: assets/menu/main.rml:835
+#: assets/menu/main.rml:837
+#: assets/menu/main.rml:841
+#: assets/menu/main.rml:843
+msgid "Active"
+msgstr "Attivo"
+
+#: assets/menu/main.rml:835
+#: assets/menu/main.rml:837
+#: assets/menu/main.rml:841
+#: assets/menu/main.rml:843
+#: assets/menu/setup.rml:307
+msgid "Saved"
+msgstr "Salvati"
+
+#: assets/menu/main.rml:836
+#: assets/menu/main.rml:838
+#: assets/menu/main.rml:842
+#: assets/menu/main.rml:844
+msgid "Load"
+msgstr "Carica"
+
+#: assets/menu/main.rml:847
+msgid ""
+"A profile keeps the VR view settings: these Advanced pages, the render resolution, the HUD's size and place and a few comfort choices. Your calibration, controls and colour are kept apart. Changes save into the active profile when the menu closes."
+msgstr ""
+"Un profilo conserva le impostazioni della visuale VR: queste pagine Avanzate, la risoluzione di rendering, dimensione e posizione dell'HUD e alcune scelte di comfort. Calibrazione, comandi e colore restano a parte. Le modifiche si salvano nel profilo attivo alla chiusura del menu."
+
+#: assets/menu/main.rml:854
+#: assets/menu/setup.rml:37
+#: assets/menu/setup.rml:112
+#: assets/menu/setup.rml:296
+msgid "Report a problem"
+msgstr "Segnala un problema"
+
+#: assets/menu/main.rml:854
+msgid ""
+"Saves the logs, settings and a summary for your AI assistant or an issue in a zip on your Desktop, in the background. Nothing is sent: open it after the game"
+msgstr ""
+"Salva in background log, impostazioni e un riepilogo per il tuo assistente IA o per una segnalazione in uno zip sul Desktop. Non viene inviato nulla: aprilo dopo il gioco"
+
+#: assets/menu/main.rml:855
+#: assets/menu/setup.rml:113
+#: assets/menu/setup.rml:284
+msgid "Report"
+msgstr "Rapporto"
+
+#: assets/menu/main.rml:856
+msgid "With the latest snapshot"
+msgstr "Con l'ultima istantanea"
+
+#: assets/menu/main.rml:856
+msgid "Take one first (below) if the problem is something you see"
+msgstr "Scattane prima una (sotto) se il problema è qualcosa che vedi"
+
+#: assets/menu/main.rml:858
+msgid "With the latest frame timing"
+msgstr "Con l'ultima misura dei tempi dei fotogrammi"
+
+#: assets/menu/main.rml:858
+msgid "For stutter or a low frame rate: measure first (below)"
+msgstr "Per scatti o frame rate basso: misura prima (sotto)"
+
+#: assets/menu/main.rml:860
+msgid "Snapshot"
+msgstr "Istantanea"
+
+#: assets/menu/main.rml:860
+msgid ""
+"Closes the menu and saves what each eye sees, for a bug report (also: tap both stick clicks)"
+msgstr ""
+"Chiude il menu e salva ciò che vede ciascun occhio, per una segnalazione (oppure: premi insieme entrambe le levette)"
+
+#: assets/menu/main.rml:861
+msgid "Take"
+msgstr "Scatta"
+
+#: assets/menu/main.rml:862
+msgid "Record your movements"
+msgstr "Registra i tuoi movimenti"
+
+#: assets/menu/main.rml:862
+msgid ""
+"Records your head and hand movements, not the picture, into AppData\\Local\\MEVR\\recordings. Attach the file to a bug report about tracking, aiming or your hands. Press again to stop."
+msgstr ""
+"Registra i movimenti di testa e mani, non l'immagine, in AppData\\Local\\MEVR\\recordings. Allega il file a una segnalazione su tracciamento, mira o mani. Premi di nuovo per fermare."
+
+#: assets/menu/main.rml:863
+msgid "Record"
+msgstr "Registra"
+
+#: assets/menu/main.rml:864
+msgid "Measure frame timing"
+msgstr "Misura i tempi dei fotogrammi"
+
+#: assets/menu/main.rml:864
+msgid ""
+"Closes the menu and measures where each frame's time goes for 20 seconds, for a report about stutter"
+msgstr ""
+"Chiude il menu e misura per 20 secondi dove va il tempo di ogni fotogramma, per una segnalazione sugli scatti"
+
+#: assets/menu/main.rml:866
+msgid "Reset VR settings"
+msgstr "Ripristina impostazioni VR"
+
+#: assets/menu/main.rml:866
+msgid ""
+"Puts the view and HUD settings back to standard for this session, not saved unless you save a profile. Your calibration, controls, resolution and first-person view are kept."
+msgstr ""
+"Riporta allo standard le impostazioni di visuale e HUD per questa sessione, senza salvarle a meno che tu non salvi un profilo. Calibrazione, comandi, risoluzione e visuale in prima persona restano invariati."
+
+#: assets/menu/main.rml:867
+msgid "Reset"
+msgstr "Ripristina"
+
+#: assets/menu/main.rml:867
+msgid "Confirm"
+msgstr "Conferma"
+
+#: assets/menu/main.rml:870
+msgid "About"
+msgstr "Informazioni"
+
+#: assets/menu/main.rml:873
+msgid ""
+"© 2026 ME VR Attempt contributors, Halcyon and Aeka0 · GPL-3.0, no warranty · source: github.com/dnehring/MEVR"
+msgstr ""
+"© 2026 collaboratori di ME VR Attempt, Halcyon e Aeka0 · GPL-3.0, nessuna garanzia · sorgente: github.com/dnehring/MEVR"
+
+#: assets/menu/main.rml:874
+msgid ""
+"Fan project, not affiliated with or endorsed by EA or BioWare. Mass Effect is a trademark of EA International (Studio and Publishing) Ltd."
+msgstr ""
+"Progetto amatoriale, non affiliato né approvato da EA o BioWare. Mass Effect è un marchio di EA International (Studio and Publishing) Ltd."
+
+#: assets/menu/main.rml:883
+msgid "Select"
+msgstr "Seleziona"
+
+#: assets/menu/main.rml:884
+msgid "Right stick"
+msgstr "Levetta destra"
+
+#: assets/menu/main.rml:884
+msgid "Scroll"
+msgstr "Scorri"
+
+#: assets/menu/main.rml:885
+msgid "Back"
+msgstr "Indietro"
+
+#: assets/menu/main.rml:886
+msgid "Hold both sticks"
+msgstr "Tieni premute entrambe le levette"
+
+#: assets/menu/omnipad.rml:8
+msgid "MEVR omni-tool d-pad"
+msgstr "Croce direzionale dell'omni-tool MEVR"
+
+#: assets/menu/omnipad.rml:13
+msgid "In"
+msgstr "Avvicina"
+
+#: assets/menu/omnipad.rml:14
+msgid "Out"
+msgstr "Allontana"
+
+#: assets/menu/omnitool.rml:7
+msgid "MEVR omni-tool"
+msgstr "Omni-tool MEVR"
+
+#: assets/menu/omnitool.rml:13
+msgid "Omni-Tool"
+msgstr ""
+
+#: assets/menu/omnitool.rml:14
+msgid "Touch a screen to open it"
+msgstr "Tocca una schermata per aprirla"
+
+#: assets/menu/omnitool.rml:17
+msgid "Squad"
+msgstr "Squadra"
+
+#: assets/menu/omnitool.rml:18
+msgid "Equipment"
+msgstr "Equipaggiamento"
+
+#: assets/menu/omnitool.rml:19
+msgid "Map"
+msgstr "Mappa"
+
+#: assets/menu/omnitool.rml:20
+msgid "Journal"
+msgstr "Diario"
+
+#: assets/menu/omnitool.rml:21
+msgid "Codex"
+msgstr "Codice"
+
+#: assets/menu/omnitool.rml:22
+msgid "Computer"
+msgstr ""
+
+#: assets/menu/setup.rml:4
+msgid "MEVR Setup"
+msgstr ""
+
+#: assets/menu/setup.rml:17
+msgid "Setup"
+msgstr ""
+
+#: assets/menu/setup.rml:24
+#: assets/menu/setup.rml:36
+#: assets/menu/setup.rml:349
+#: assets/menu/setup.rml:361
+msgid "Launch"
+msgstr "Avvia"
+
+#: assets/menu/setup.rml:29
+msgid "Welcome"
+msgstr "Benvenuto"
+
+#: assets/menu/setup.rml:29
+msgid "Status"
+msgstr "Stato"
+
+#: assets/menu/setup.rml:30
+#: assets/menu/setup.rml:120
+#: assets/menu/setup.rml:229
+msgid "Install"
+msgstr "Installa"
+
+#: assets/menu/setup.rml:30
+msgid "The mod and its loader"
+msgstr "La mod e il suo loader"
+
+#: assets/menu/setup.rml:31
+msgid "Bodies, voice, textures"
+msgstr "Corpi, voce, texture"
+
+#: assets/menu/setup.rml:33
+#: assets/menu/setup.rml:148
+#: assets/menu/setup.rml:239
+msgid "VR game settings"
+msgstr "Impostazioni di gioco VR"
+
+#: assets/menu/setup.rml:34
+#: assets/menu/setup.rml:281
+#: assets/menu/setup.rml:289
+#: assets/menu/setup.rml:352
+msgid "Repair"
+msgstr "Ripara"
+
+#: assets/menu/setup.rml:34
+msgid "Check the files"
+msgstr "Controlla i file"
+
+#: assets/menu/setup.rml:35
+#: assets/menu/setup.rml:333
+#: assets/menu/setup.rml:343
+msgid "Uninstall"
+msgstr "Disinstalla"
+
+#: assets/menu/setup.rml:35
+msgid "Put the game back"
+msgstr "Ripristina il gioco"
+
+#: assets/menu/setup.rml:36
+msgid "Straight into {{game_short}}"
+msgstr "Direttamente in {{game_short}}"
+
+#: assets/menu/setup.rml:37
+msgid "A zip for an issue"
+msgstr "Uno zip per una segnalazione"
+
+#: assets/menu/setup.rml:44
+msgid ""
+"Experimental squadmate textures for {{game_name}}. Change this setting while the game is closed."
+msgstr ""
+"Texture sperimentali dei compagni di squadra per {{game_name}}. Cambia questa impostazione a gioco chiuso."
+
+#: assets/menu/setup.rml:50
+msgid "Download pack"
+msgstr "Scarica pacchetto"
+
+#: assets/menu/setup.rml:52
+msgid "Download again"
+msgstr "Scarica di nuovo"
+
+#: assets/menu/setup.rml:64
+msgid "Waiting to continue"
+msgstr "In attesa di continuare"
+
+#: assets/menu/setup.rml:66
+msgid ""
+"These pages are about one game at a time: each has the mod, its settings and its uninstall on its own."
+msgstr ""
+"Queste pagine riguardano un gioco alla volta: ognuno ha la propria mod, le proprie impostazioni e la propria disinstallazione."
+
+#: assets/menu/setup.rml:71
+msgid "Mass Effect VR"
+msgstr ""
+
+#: assets/menu/setup.rml:72
+msgid ""
+"VR for {{game_name}}, Legendary Edition: install, tune and launch it from here."
+msgstr ""
+"La VR per {{game_name}}, Legendary Edition: installala, regolala e avviala da qui."
+
+#: assets/menu/setup.rml:73
+msgid ""
+"Create a report? It gathers the logs and the crash details into a zip on your Desktop. Nothing is sent: you look at it first."
+msgstr ""
+"Creare un rapporto? Raccoglie i log e i dettagli del crash in uno zip sul Desktop. Non viene inviato nulla: lo guardi prima tu."
+
+#: assets/menu/setup.rml:86
+msgid "Options"
+msgstr "Opzioni"
+
+#: assets/menu/setup.rml:92
+msgid "Game"
+msgstr "Gioco"
+
+#: assets/menu/setup.rml:93
+msgid "Game version"
+msgstr "Versione del gioco"
+
+#: assets/menu/setup.rml:96
+msgid "VR runtime"
+msgstr "Runtime VR"
+
+#: assets/menu/setup.rml:97
+#: assets/menu/setup.rml:132
+msgid "ASI loader"
+msgstr "Loader ASI"
+
+#: assets/menu/setup.rml:100
+msgid "Game folder"
+msgstr "Cartella del gioco"
+
+#: assets/menu/setup.rml:101
+msgid ""
+"Found through {{source_text}}. Pick another folder if you have more than one copy."
+msgstr ""
+"Trovata tramite {{source_text}}. Scegli un'altra cartella se hai più di una copia."
+
+#: assets/menu/setup.rml:102
+msgid "Change"
+msgstr "Cambia"
+
+#: assets/menu/setup.rml:105
+msgid "Updates"
+msgstr "Aggiornamenti"
+
+#: assets/menu/setup.rml:106
+msgid "Version {{version}}"
+msgstr "Versione {{version}}"
+
+#: assets/menu/setup.rml:107
+#: assets/menu/setup.rml:288
+msgid "Check"
+msgstr "Controlla"
+
+#: assets/menu/setup.rml:108
+msgid "Download and install"
+msgstr "Scarica e installa"
+
+#: assets/menu/setup.rml:111
+msgid "Something wrong?"
+msgstr "Qualcosa non va?"
+
+#: assets/menu/setup.rml:112
+msgid ""
+"Logs, settings and a summary your AI assistant can read, in one zip. You see what's in it; nothing is sent."
+msgstr ""
+"Log, impostazioni e un riepilogo leggibile dal tuo assistente IA, in un unico zip. Vedi cosa contiene; non viene inviato nulla."
+
+#: assets/menu/setup.rml:115
+msgid ""
+"Fan project, not affiliated with EA or BioWare. © 2026 ME VR Attempt contributors · GPL-3.0, no warranty · source: github.com/dnehring/MEVR"
+msgstr ""
+"Progetto amatoriale, non affiliato con EA o BioWare. © 2026 collaboratori di ME VR Attempt · GPL-3.0, nessuna garanzia · sorgente: github.com/dnehring/MEVR"
+
+#: assets/menu/setup.rml:121
+msgid ""
+"Everything goes into the game's own folder and is recorded, so Uninstall puts the game back exactly."
+msgstr ""
+"Tutto va nella cartella del gioco e viene registrato, così Disinstalla ripristina il gioco esattamente com'era."
+
+#: assets/menu/setup.rml:122
+msgid "This game version isn't supported"
+msgstr "Questa versione del gioco non è supportata"
+
+#: assets/menu/setup.rml:123
+msgid "The game's folder is protected"
+msgstr "La cartella del gioco è protetta"
+
+#: assets/menu/setup.rml:123
+msgid ""
+"Windows doesn't let this setup write there. Restart it as administrator."
+msgstr ""
+"Windows non consente a questo programma di installazione di scrivere lì. Riavvialo come amministratore."
+
+#: assets/menu/setup.rml:124
+#: assets/menu/setup.rml:193
+msgid "Restart as admin"
+msgstr "Riavvia come amministratore"
+
+#: assets/menu/setup.rml:125
+msgid "Halcyon's MELE-VR is installed"
+msgstr "È installato MELE-VR di Halcyon"
+
+#: assets/menu/setup.rml:126
+msgid "No install files in this copy"
+msgstr "Nessun file di installazione in questa copia"
+
+#: assets/menu/setup.rml:126
+msgid ""
+"To update an existing installation, use Updates on Welcome. A fresh install or repair needs the downloaded release's files."
+msgstr ""
+"Per aggiornare un'installazione esistente usa Aggiornamenti in Benvenuto. Una nuova installazione o una riparazione richiede i file della release scaricata."
+
+#: assets/menu/setup.rml:127
+msgid "{{game_name}} hasn't been started on this PC yet"
+msgstr "{{game_name}} non è ancora stato avviato su questo PC"
+
+#: assets/menu/setup.rml:128
+#: assets/menu/setup.rml:242
+#: assets/menu/setup.rml:354
+msgid "Start the game once"
+msgstr "Avvia il gioco una volta"
+
+#: assets/menu/setup.rml:130
+#: assets/menu/setup.rml:317
+msgid "What goes in"
+msgstr "Cosa viene installato"
+
+#: assets/menu/setup.rml:131
+msgid "The VR mod"
+msgstr "La mod VR"
+
+#: assets/menu/setup.rml:133
+msgid "Renderer settings"
+msgstr "Impostazioni del renderer"
+
+#: assets/menu/setup.rml:134
+msgid "DLSS Super Resolution (Mass Effect 1)"
+msgstr ""
+
+#: assets/menu/setup.rml:134
+#: assets/menu/setup.rml:136
+#: assets/menu/setup.rml:138
+msgid ""
+"Installs DLSS for GeForce RTX and downloads any files needed. Enable it under Display &gt; Image quality in game, then restart."
+msgstr ""
+"Installa il DLSS per GeForce RTX e scarica i file necessari. Attivalo in Schermo &gt; Qualità dell'immagine nel gioco, poi riavvia."
+
+#: assets/menu/setup.rml:136
+msgid "DLSS Super Resolution (Mass Effect 2)"
+msgstr ""
+
+#: assets/menu/setup.rml:138
+msgid "DLSS Super Resolution (Mass Effect 3)"
+msgstr ""
+
+#: assets/menu/setup.rml:140
+msgid "DLSS 5 Neural Rendering (Mass Effect 1)"
+msgstr ""
+
+#: assets/menu/setup.rml:140
+#: assets/menu/setup.rml:142
+#: assets/menu/setup.rml:144
+msgid ""
+"Experimental on RTX 50-series. Setup downloads the NVIDIA runtime (about 530 MiB once). Enable it in Display &gt; Image quality after entering VR."
+msgstr ""
+"Sperimentale sulle RTX serie 50. Setup scarica il runtime NVIDIA (circa 530 MiB una volta sola). Attivalo in Schermo &gt; Qualità dell'immagine dopo essere entrato in VR."
+
+#: assets/menu/setup.rml:142
+msgid "DLSS 5 Neural Rendering (Mass Effect 2)"
+msgstr ""
+
+#: assets/menu/setup.rml:144
+msgid "DLSS 5 Neural Rendering (Mass Effect 3)"
+msgstr ""
+
+#: assets/menu/setup.rml:146
+#: assets/menu/setup.rml:170
+#: assets/menu/setup.rml:172
+msgid "Moving bodies and hair"
+msgstr "Corpi e capelli in movimento"
+
+#: assets/menu/setup.rml:148
+msgid ""
+"Borderless window at the VR resolution, VSync, motion blur and film grain off, HDR off. Your values are kept for Restore."
+msgstr ""
+"Finestra senza bordi alla risoluzione VR, VSync, sfocatura di movimento e grana della pellicola disattivati, HDR disattivato. I tuoi valori vengono conservati per Ripristina."
+
+#: assets/menu/setup.rml:151
+#: assets/menu/setup.rml:258
+msgid "Headset"
+msgstr "Visore"
+
+#: assets/menu/setup.rml:151
+#: assets/menu/setup.rml:258
+msgid "Keep"
+msgstr "Mantieni"
+
+#: assets/menu/setup.rml:154
+msgid "Games"
+msgstr "Giochi"
+
+#: assets/menu/setup.rml:159
+msgid ""
+"Close the game first. Takes a few seconds, and a minute or two more for the moving bodies."
+msgstr ""
+"Chiudi prima il gioco. Richiede pochi secondi, più un minuto o due per i corpi in movimento."
+
+#: assets/menu/setup.rml:167
+msgid ""
+"Extras that aren't in the download: the moving bodies, built from your own game files, the voice orders' recognizer and models, and texture packs made by others, each from where it officially lives, under its own terms."
+msgstr ""
+"Extra non inclusi nel download: i corpi in movimento, creati dai file del tuo gioco, il riconoscimento e i modelli degli ordini vocali e i pacchetti di texture realizzati da altri, ognuno dalla sua fonte ufficiale e alle sue condizioni."
+
+#: assets/menu/setup.rml:168
+#: assets/menu/setup.rml:298
+msgid "Asked for from the game"
+msgstr "Richiesto dal gioco"
+
+#: assets/menu/setup.rml:172
+msgid "Built"
+msgstr "Creato"
+
+#: assets/menu/setup.rml:173
+msgid "Built on this PC from your own {{game_name}} files"
+msgstr "Creato su questo PC dai tuoi file di {{game_name}}"
+
+#: assets/menu/setup.rml:174
+msgid ""
+"Every woman's body gets soft-tissue bones (and on Mass Effect 2 and 3 Miranda's hair gets hair chains), so they move with her. They are BioWare's meshes with our bones added, so they are never in this download: the setup builds them from your game (a minute or two) and puts them in BioGame\\CookedPCConsole with entries in the game's file table. Install builds them too."
+msgstr ""
+"Il corpo di ogni donna riceve ossa per i tessuti molli (e su Mass Effect 2 e 3 i capelli di Miranda ricevono catene di ossa), così si muovono con lei. Sono le mesh di BioWare con le nostre ossa aggiunte, quindi non sono mai in questo download: il programma di installazione le crea dal tuo gioco (un minuto o due) e le mette in BioGame\\CookedPCConsole con le voci nella tabella dei file del gioco. Anche Installa le crea."
+
+#: assets/menu/setup.rml:178
+#: assets/menu/setup.rml:205
+msgid "Remove"
+msgstr "Rimuovi"
+
+#: assets/menu/setup.rml:182
+msgid "No voice orders or texture packs for {{game_name}} yet"
+msgstr "Ancora nessun ordine vocale o pacchetto di texture per {{game_name}}"
+
+#: assets/menu/setup.rml:182
+msgid ""
+"The voice orders' files and the texture packs here are Mass Effect 1's: switch to it above to add them."
+msgstr ""
+"I file degli ordini vocali e i pacchetti di texture qui sono per Mass Effect 1: passa a quel gioco qui sopra per aggiungerli."
+
+#: assets/menu/setup.rml:187
+#: assets/menu/setup.rml:220
+msgid "Installed"
+msgstr "Installato"
+
+#: assets/menu/setup.rml:188
+msgid ""
+"Hold the left grip at your left ear, give a squad order, then let go. Recognition runs locally on your PC."
+msgstr ""
+"Tieni l'impugnatura sinistra all'orecchio sinistro, dai un ordine alla squadra, poi rilascia. Il riconoscimento avviene in locale sul tuo PC."
+
+#: assets/menu/setup.rml:189
+msgid "One download per model for all three games."
+msgstr "Un download per modello per tutti e tre i giochi."
+
+#: assets/menu/setup.rml:190
+msgid "Sources"
+msgstr "Fonti"
+
+#: assets/menu/setup.rml:190
+msgid "Moonshine AI, llama.cpp and MEVR (MIT and Apache-2.0)"
+msgstr "Moonshine AI, llama.cpp e MEVR (MIT e Apache-2.0)"
+
+#: assets/menu/setup.rml:194
+msgid "Check files"
+msgstr "Controlla i file"
+
+#: assets/menu/setup.rml:195
+msgid "Remove all"
+msgstr "Rimuovi tutto"
+
+#: assets/menu/setup.rml:209
+msgid "No texture packs for {{game_name}} yet"
+msgstr "Ancora nessun pacchetto di texture per {{game_name}}"
+
+#: assets/menu/setup.rml:209
+msgid ""
+"The texture packs here are Mass Effect 1's: switch to it above to add them."
+msgstr ""
+"I pacchetti di texture qui sono per Mass Effect 1: passa a quel gioco qui sopra per aggiungerli."
+
+#: assets/menu/setup.rml:211
+msgid "Texture packs"
+msgstr "Pacchetti di texture"
+
+#: assets/menu/setup.rml:212
+msgid ""
+"Texture packs change the game's files for good: they go on after every other content mod, and only a full restore of the game (or a reinstall) takes them out. Uninstalling the VR mod leaves them in place. Your VR game settings are applied again afterwards."
+msgstr ""
+"I pacchetti di texture modificano i file del gioco in modo permanente: vanno applicati dopo ogni altra mod di contenuti e solo un ripristino completo del gioco (o una reinstallazione) li rimuove. Disinstallare la mod VR li lascia al loro posto. Le impostazioni di gioco VR vengono riapplicate dopo."
+
+#: assets/menu/setup.rml:213
+msgid "Mass Effect Modder"
+msgstr ""
+
+#: assets/menu/setup.rml:215
+msgid "Download"
+msgstr "Scarica"
+
+#: assets/menu/setup.rml:216
+msgid "Page"
+msgstr "Pagina"
+
+#: assets/menu/setup.rml:220
+msgid "Large"
+msgstr "Grande"
+
+#: assets/menu/setup.rml:221
+msgid "by {{p.author}}"
+msgstr "di {{p.author}}"
+
+#: assets/menu/setup.rml:223
+msgid "Needs"
+msgstr "Richiede"
+
+#: assets/menu/setup.rml:224
+msgid "Terms"
+msgstr "Condizioni"
+
+#: assets/menu/setup.rml:227
+msgid "Open its page"
+msgstr "Apri la sua pagina"
+
+#: assets/menu/setup.rml:228
+msgid "Choose the download"
+msgstr "Scegli il download"
+
+#: assets/menu/setup.rml:240
+msgid ""
+"The game's own graphics settings (GamerSettings.ini) that VR needs. Restore puts your values back."
+msgstr ""
+"Le impostazioni grafiche del gioco (GamerSettings.ini) necessarie alla VR. Ripristina rimette i tuoi valori."
+
+#: assets/menu/setup.rml:241
+#: assets/menu/setup.rml:353
+msgid "Start the game once first"
+msgstr "Avvia prima il gioco una volta"
+
+#: assets/menu/setup.rml:241
+msgid "Its settings file is made on the first start. {{first_start_text}}"
+msgstr ""
+"Il suo file di impostazioni viene creato al primo avvio. {{first_start_text}}"
+
+#: assets/menu/setup.rml:243
+msgid "Waiting since the install"
+msgstr "In attesa dall'installazione"
+
+#: assets/menu/setup.rml:243
+msgid ""
+"The VR game settings you chose when you installed haven't gone on yet: the game hadn't made this file then. Apply puts on what's chosen below."
+msgstr ""
+"Le impostazioni di gioco VR scelte all'installazione non sono ancora state applicate: allora il gioco non aveva ancora creato questo file. Applica imposta ciò che è scelto qui sotto."
+
+#: assets/menu/setup.rml:244
+msgid "GamerSettings.ini is read-only"
+msgstr "GamerSettings.ini è di sola lettura"
+
+#: assets/menu/setup.rml:244
+msgid ""
+"You or a tool ticked Read-only in its Properties ({{config_dir}}), so nothing can be applied to it. Untick it, then Apply."
+msgstr ""
+"Tu o un programma avete spuntato Sola lettura nelle sue Proprietà ({{config_dir}}), quindi non si può applicare nulla. Togli la spunta, poi Applica."
+
+#: assets/menu/setup.rml:246
+#: assets/menu/setup.rml:256
+msgid "Resolution"
+msgstr "Risoluzione"
+
+#: assets/menu/setup.rml:247
+msgid "Window"
+msgstr "Finestra"
+
+#: assets/menu/setup.rml:248
+msgid "HDR"
+msgstr ""
+
+#: assets/menu/setup.rml:251
+msgid "VSync"
+msgstr ""
+
+#: assets/menu/setup.rml:252
+msgid "Motion blur"
+msgstr "Sfocatura di movimento"
+
+#: assets/menu/setup.rml:253
+msgid "Film grain"
+msgstr "Grana della pellicola"
+
+#: assets/menu/setup.rml:258
+msgid "Sharp"
+msgstr "Nitido"
+
+#: assets/menu/setup.rml:259
+msgid "Your headset's own size"
+msgstr "La dimensione propria del visore"
+
+#: assets/menu/setup.rml:260
+msgid "Detect"
+msgstr "Rileva"
+
+#: assets/menu/setup.rml:263
+msgid "Picture"
+msgstr "Immagine"
+
+#: assets/menu/setup.rml:264
+msgid "VSync off"
+msgstr "VSync disattivato"
+
+#: assets/menu/setup.rml:264
+msgid "The headset sets the pace, not the monitor"
+msgstr "È il visore a dettare il ritmo, non il monitor"
+
+#: assets/menu/setup.rml:265
+msgid "Motion blur off"
+msgstr "Sfocatura di movimento disattivata"
+
+#: assets/menu/setup.rml:265
+msgid "Every head turn would smear"
+msgstr "Ogni movimento della testa sarebbe sbavato"
+
+#: assets/menu/setup.rml:266
+msgid "Film grain off"
+msgstr "Grana della pellicola disattivata"
+
+#: assets/menu/setup.rml:266
+msgid "Screen-locked noise is uncomfortable in a headset"
+msgstr "Il rumore fisso sullo schermo è fastidioso in un visore"
+
+#: assets/menu/setup.rml:267
+msgid "HDR off"
+msgstr "HDR disattivato"
+
+#: assets/menu/setup.rml:267
+msgid "The headset's picture is SDR; HDR highlights would clip"
+msgstr "L'immagine del visore è SDR; le luci HDR verrebbero tagliate"
+
+#: assets/menu/setup.rml:268
+msgid ""
+"Always: a borderless window (stereo needs the full size), dynamic shadows off and no 60 fps cap."
+msgstr ""
+"Sempre: una finestra senza bordi (lo stereo richiede la dimensione piena), ombre dinamiche disattivate e nessun limite a 60 fps."
+
+#: assets/menu/setup.rml:271
+msgid "Applied"
+msgstr "Applicate"
+
+#: assets/menu/setup.rml:271
+msgid "Not applied"
+msgstr "Non applicate"
+
+#: assets/menu/setup.rml:271
+msgid "Close the game first: it rewrites its settings when it quits."
+msgstr "Chiudi prima il gioco: riscrive le sue impostazioni quando si chiude."
+
+#: assets/menu/setup.rml:273
+msgid "Restore mine"
+msgstr "Ripristina le mie"
+
+#: assets/menu/setup.rml:274
+msgid "Apply"
+msgstr "Applica"
+
+#: assets/menu/setup.rml:282
+msgid ""
+"Checks every file the install put in and puts back what's missing or changed. Steam's or the EA app's \"verify files\" puts the game's own loader and file table back (the mod and the Mako's cockpit then stay off): this brings ours back. It also applies VR game settings still waiting for the game's first start."
+msgstr ""
+"Controlla ogni file aggiunto dall'installazione e ripristina ciò che manca o è cambiato. La \"verifica dei file\" di Steam o dell'app EA ripristina il loader e la tabella dei file originali del gioco (la mod e l'abitacolo del Mako restano allora disattivati): questo rimette i nostri. Applica anche le impostazioni di gioco VR ancora in attesa del primo avvio del gioco."
+
+#: assets/menu/setup.rml:283
+msgid "Still not right?"
+msgstr "Ancora non va?"
+
+#: assets/menu/setup.rml:283
+msgid ""
+"Report a problem: a zip with the logs and a summary for an issue or your AI assistant."
+msgstr ""
+"Segnala un problema: uno zip con i log e un riepilogo per una segnalazione o per il tuo assistente IA."
+
+#: assets/menu/setup.rml:297
+msgid ""
+"One zip with the mod's logs, settings and a summary written for you and your AI assistant. It's saved on your PC: nothing is uploaded or sent."
+msgstr ""
+"Uno zip con i log della mod, le impostazioni e un riepilogo scritto per te e il tuo assistente IA. Viene salvato sul tuo PC: nulla viene caricato o inviato."
+
+#: assets/menu/setup.rml:305
+msgid "Create the zip"
+msgstr "Crea lo zip"
+
+#: assets/menu/setup.rml:308
+msgid "Show it"
+msgstr "Mostralo"
+
+#: assets/menu/setup.rml:310
+msgid "Also include"
+msgstr "Includi anche"
+
+#: assets/menu/setup.rml:311
+msgid "The latest snapshot"
+msgstr "L'ultima istantanea"
+
+#: assets/menu/setup.rml:311
+msgid ""
+"What each eye saw when you last took one (menu > Advanced > Diagnostics, or tap both stick clicks): two pictures and their data"
+msgstr ""
+"Ciò che vedeva ciascun occhio l'ultima volta che ne hai scattata una (menu > Avanzate > Diagnostica, oppure premi insieme entrambe le levette): due immagini e i loro dati"
+
+#: assets/menu/setup.rml:313
+msgid "The latest frame-timing measurement"
+msgstr "L'ultima misura dei tempi dei fotogrammi"
+
+#: assets/menu/setup.rml:313
+msgid ""
+"For stutter and low frame rates: measure first (menu > Advanced > Diagnostics > Measure frame timing)"
+msgstr ""
+"Per scatti e frame rate bassi: misura prima (menu > Avanzate > Diagnostica > Misura i tempi dei fotogrammi)"
+
+#: assets/menu/setup.rml:321
+msgid ""
+"{{report_text}} Other mods' files are never included, only their names in the folder listing."
+msgstr ""
+"{{report_text}} I file di altre mod non vengono mai inclusi, solo i loro nomi nell'elenco della cartella."
+
+#: assets/menu/setup.rml:324
+msgid "Then"
+msgstr "Poi"
+
+#: assets/menu/setup.rml:325
+msgid "Ask your AI assistant"
+msgstr "Chiedi al tuo assistente IA"
+
+#: assets/menu/setup.rml:325
+msgid ""
+"Give it the zip (or paste REPORT.md): the prompt at its end asks for the likely cause, things to try, and help writing the issue."
+msgstr ""
+"Dagli lo zip (o incolla REPORT.md): il prompt alla fine chiede la causa probabile, cose da provare e aiuto a scrivere la segnalazione."
+
+#: assets/menu/setup.rml:326
+msgid "Open a GitHub issue"
+msgstr "Apri una segnalazione su GitHub"
+
+#: assets/menu/setup.rml:326
+msgid ""
+"Opens the issue form in your browser with the versions, headset and error filled in (nothing personal). Attach the zip there yourself."
+msgstr ""
+"Apre il modulo di segnalazione nel browser con versioni, visore ed errore già compilati (niente di personale). Allega tu lo zip lì."
+
+#: assets/menu/setup.rml:327
+msgid "Open the form"
+msgstr "Apri il modulo"
+
+#: assets/menu/setup.rml:334
+msgid ""
+"Undoes the install from its record: removes what it added, puts back what it replaced, and returns your game settings."
+msgstr ""
+"Annulla l'installazione in base al suo registro: rimuove ciò che ha aggiunto, rimette ciò che ha sostituito e ripristina le tue impostazioni di gioco."
+
+#: assets/menu/setup.rml:336
+msgid "What will change"
+msgstr "Cosa cambierà"
+
+#: assets/menu/setup.rml:337
+msgid "Keep my VR settings"
+msgstr "Mantieni le mie impostazioni VR"
+
+#: assets/menu/setup.rml:337
+msgid ""
+"Your renderer profiles and this game's old settings file stay in the ASI folder for a later reinstall (your settings and calibration stay anyway: the three games share them)"
+msgstr ""
+"I tuoi profili del renderer e il vecchio file di impostazioni di questo gioco restano nella cartella ASI per una futura reinstallazione (impostazioni e calibrazione restano comunque: i tre giochi le condividono)"
+
+#: assets/menu/setup.rml:339
+msgid "Also delete the mod's diagnostics"
+msgstr "Elimina anche la diagnostica della mod"
+
+#: assets/menu/setup.rml:341
+msgid "Texture packs stay"
+msgstr "I pacchetti di texture restano"
+
+#: assets/menu/setup.rml:341
+msgid ""
+"They changed the game's files for good: a full restore (or reinstall) of the game removes them."
+msgstr ""
+"Hanno modificato i file del gioco in modo permanente: un ripristino completo (o una reinstallazione) del gioco li rimuove."
+
+#: assets/menu/setup.rml:342
+msgid "Ready to uninstall"
+msgstr "Pronto per la disinstallazione"
+
+#: assets/menu/setup.rml:342
+msgid "Not installed"
+msgstr "Non installato"
+
+#: assets/menu/setup.rml:342
+msgid "Close the game first."
+msgstr "Chiudi prima il gioco."
+
+#: assets/menu/setup.rml:350
+msgid ""
+"Starts {{game_name}} directly, past the Legendary Edition launcher's game picker."
+msgstr ""
+"Avvia direttamente {{game_name}}, saltando la scelta del gioco nel launcher della Legendary Edition."
+
+#: assets/menu/setup.rml:351
+msgid "Repair first"
+msgstr "Ripara prima"
+
+#: assets/menu/setup.rml:358
+msgid "Into Mass Effect"
+msgstr "Entra in Mass Effect"
+
+#: assets/menu/setup.rml:359
+msgid ""
+"{{launch_advice}} The game uses your launcher settings (language, subtitles). In game, {{menu_key}} or both sticks held opens the VR menu."
+msgstr ""
+"{{launch_advice}} Il gioco usa le impostazioni del launcher (lingua, sottotitoli). In gioco, {{menu_key}} o entrambe le levette tenute premute aprono il menu VR."
+
+#: assets/menu/setup.rml:364
+msgid "Through Steam instead"
+msgstr "Tramite Steam invece"
+
+#: assets/menu/setup.rml:364
+msgid "Opens the Legendary Edition launcher; pick Mass Effect there"
+msgstr "Apre il launcher della Legendary Edition; scegli Mass Effect lì"
+
+#: assets/menu/setup.rml:365
+msgid "Steam"
+msgstr ""
+
+#: assets/menu/setup.rml:372
+msgid "Log"
+msgstr "Log"
+
+#: assets/menu/setup.rml:380
+msgid "v{{version}}"
+msgstr ""
+
+#: assets/menu/setup.rml:381
+msgid "GPL-3.0"
+msgstr ""
+
+#: assets/menu/setup.rml:383
+msgid "Esc"
+msgstr ""
+
+#: assets/menu/thespian.rml:9
+msgid "MEVR Thespian mode"
+msgstr "Modalità attore MEVR"
+
+#: assets/menu/thespian.rml:26
+msgid ""
+"Read a line or say its label &#8226; or move the left stick to choose by hand"
+msgstr ""
+"Leggi una battuta o di' la sua etichetta &#8226; oppure muovi la levetta sinistra per scegliere a mano"
+
+#: src/core/vr/MenuSettings.cpp:773
+msgid "Powers: hold for the power wheel, tap for the power you mapped in it."
+msgstr ""
+"Poteri: tieni premuto per la ruota dei poteri, tocca per il potere che vi hai assegnato."
+
+#: src/core/vr/MenuSettings.cpp:780
+msgid ""
+"With Biotics or Tech equipped and your hand off the gun, hold it to cast by gesture; on the gun's foregrip it stays the wheel."
+msgstr ""
+"Con Biotics o Tech equipaggiati e la mano lontana dall'arma, tienilo premuto per usare i poteri con i gesti; sull'impugnatura anteriore dell'arma resta la ruota."
+
+#: src/core/vr/MenuSettings.cpp:782
+msgid ""
+"With Tech equipped and your hand off the gun, hold it to cast tech by gesture; on the gun's foregrip it stays the wheel."
+msgstr ""
+"Con Tech equipaggiato e la mano lontana dall'arma, tienilo premuto per usare i poteri tecnologici con i gesti; sull'impugnatura anteriore dell'arma resta la ruota."
+
+#: src/core/vr/MenuSettings.cpp:784
+msgid ""
+"With Biotics equipped and your hand off the gun, hold it to cast biotics; on the gun's foregrip it stays the wheel."
+msgstr ""
+"Con Biotics equipaggiato e la mano lontana dall'arma, tienilo premuto per usare i poteri biotici; sull'impugnatura anteriore dell'arma resta la ruota."
+
+#: src/core/vr/MenuSettings.cpp:790
+msgid ""
+"The game's aim button: steadier, zoomed fire. Aimed fire also comes from holding the gun at your cheek with both hands."
+msgstr ""
+"Il pulsante di mira del gioco: tiro più stabile e zoomato. Il tiro mirato si ottiene anche tenendo l'arma alla guancia con entrambe le mani."
+
+#: src/core/vr/MenuSettings.cpp:794
+msgid ""
+"Hold for the game's weapon wheel at your hand: your weapons and your squad's."
+msgstr ""
+"Tieni premuto per la ruota delle armi del gioco sulla mano: le tue armi e quelle della squadra."
+
+#: src/core/vr/MenuSettings.cpp:796
+msgid ""
+"Pull to open the weapon wheel at your hand. Point at a squadmate to arm them; the right stick picks a weapon; let go to choose it."
+msgstr ""
+"Premi per aprire la ruota delle armi sulla mano. Punta un compagno di squadra per armarlo; la levetta destra sceglie un'arma; rilascia per confermarla."
+
+#: src/core/vr/MenuSettings.cpp:799
+msgid "Hold for the game's weapon wheel; tap to switch to your other weapon."
+msgstr ""
+"Tieni premuto per la ruota delle armi del gioco; tocca per passare all'altra arma."
+
+#: src/core/vr/MenuSettings.cpp:801
+#: src/core/vr/MenuSettings.cpp:827
+msgid "Nothing"
+msgstr "Niente"
+
+#: src/core/vr/MenuSettings.cpp:801
+msgid ""
+"Off (Controls > Left trigger). Aimed fire comes from holding the gun at your cheek with both hands."
+msgstr ""
+"Disattivato (Comandi > Grilletto sinistro). Il tiro mirato si ottiene tenendo l'arma alla guancia con entrambe le mani."
+
+#: src/core/vr/MenuSettings.cpp:803
+msgid "Two-handed grip, vent"
+msgstr "Presa a due mani, raffreddamento"
+
+#: src/core/vr/MenuSettings.cpp:803
+msgid "Two-handed grip"
+msgstr "Presa a due mani"
+
+#: src/core/vr/MenuSettings.cpp:804
+msgid ""
+"With your hand on the gun: hold it with both hands; at your cheek that is aimed fire."
+msgstr ""
+"Con la mano sull'arma: tienila con entrambe le mani; alla guancia è tiro mirato."
+
+#: src/core/vr/MenuSettings.cpp:805
+msgid ""
+"On a hot gun, squeeze just ahead of your right hand and rack it back to vent the heat."
+msgstr ""
+"Su un'arma surriscaldata, stringi appena davanti alla mano destra e tira indietro per smaltire il calore."
+
+#: src/core/vr/MenuSettings.cpp:806
+msgid "At the left of your chest: take a grenade."
+msgstr "Alla sinistra del petto: prendi una granata."
+
+#: src/core/vr/MenuSettings.cpp:807
+msgid "Walk toward where your left hand points."
+msgstr "Cammina verso dove punta la mano sinistra."
+
+#: src/core/vr/MenuSettings.cpp:808
+msgid "Walk toward where Shepard faces."
+msgstr "Cammina verso dove è rivolto Shepard."
+
+#: src/core/vr/MenuSettings.cpp:809
+msgid "Walk toward where you look."
+msgstr "Cammina verso dove guardi."
+
+#: src/core/vr/MenuSettings.cpp:811
+msgid "Walk"
+msgstr "Cammina"
+
+#: src/core/vr/MenuSettings.cpp:811
+msgid "Lower your head to crouch."
+msgstr "Abbassa la testa per accovacciarti."
+
+#: src/core/vr/MenuSettings.cpp:813
+msgid "Walk, click: crouch"
+msgstr "Cammina, premi: accovacciati"
+
+#: src/core/vr/MenuSettings.cpp:814
+msgid ""
+"Click to crouch or stand. Seated play: lowering your head never crouches Shepard."
+msgstr ""
+"Premi per accovacciarti o alzarti. Da seduto: abbassare la testa non fa mai accovacciare Shepard."
+
+#: src/core/vr/MenuSettings.cpp:815
+msgid "Click to crouch or stand; or just crouch for real."
+msgstr "Premi per accovacciarti o alzarti; oppure accovacciati davvero."
+
+#: src/core/vr/MenuSettings.cpp:816
+msgid "Click to crouch or stand."
+msgstr "Premi per accovacciarti o alzarti."
+
+#: src/core/vr/MenuSettings.cpp:819
+msgid "Power wheel"
+msgstr "Ruota dei poteri"
+
+#: src/core/vr/MenuSettings.cpp:819
+msgid ""
+"Hold for your powers around your left hand: move the hand toward one and let go of X to equip it (a tap keeps the wheel open)."
+msgstr ""
+"Tieni premuto per avere i poteri attorno alla mano sinistra: sposta la mano verso uno e rilascia X per equipaggiarlo (un tocco tiene aperta la ruota)."
+
+#: src/core/vr/MenuSettings.cpp:821
+msgid "X is only the power wheel on foot, for taps and holds."
+msgstr ""
+"A piedi X è solo la ruota dei poteri, sia toccando sia tenendo premuto."
+
+#: src/core/vr/MenuSettings.cpp:825
+msgid "Grenade"
+msgstr "Granata"
+
+#: src/core/vr/MenuSettings.cpp:825
+msgid "Throw a grenade the game's way."
+msgstr "Lancia una granata come nel gioco originale."
+
+#: src/core/vr/MenuSettings.cpp:827
+msgid "Nothing on foot: take grenades from your chest."
+msgstr "Niente a piedi: prendi le granate dal petto."
+
+#: src/core/vr/MenuSettings.cpp:830
+msgid "Medi-gel is in the power wheel."
+msgstr "Il medi-gel è nella ruota dei poteri."
+
+#: src/core/vr/MenuSettings.cpp:832
+msgid "Medi-gel"
+msgstr ""
+
+#: src/core/vr/MenuSettings.cpp:832
+msgid "Use medi-gel: heals you and your squad."
+msgstr "Usa il medi-gel: cura te e la squadra."
+
+#: src/core/vr/MenuSettings.cpp:834
+msgid ""
+"The game's pause menu, on controllers that send this button. The Game menu button at the top of this menu always opens it."
+msgstr ""
+"Il menu di pausa del gioco, sui controller che inviano questo pulsante. Il pulsante Menu di gioco in cima a questo menu lo apre sempre."
+
+#: src/core/vr/MenuSettings.cpp:838
+msgid "Fire"
+msgstr "Spara"
+
+#: src/core/vr/MenuSettings.cpp:838
+msgid "Fire the gun in your hand."
+msgstr "Spara con l'arma che hai in mano."
+
+#: src/core/vr/MenuSettings.cpp:842
+msgid "Draw, powers"
+msgstr "Estrai, poteri"
+
+#: src/core/vr/MenuSettings.cpp:842
+msgid ""
+"At a holster on your body: squeeze to draw that weapon; squeeze and let go there to put it away. Anywhere else, powers: hold for the power wheel, tap for the power you mapped in it."
+msgstr ""
+"A una fondina sul corpo: stringi per estrarre quell'arma; stringi e rilascia lì per riporla. Altrove, poteri: tieni premuto per la ruota dei poteri, tocca per il potere che vi hai assegnato."
+
+#: src/core/vr/MenuSettings.cpp:845
+msgid "Draw and holster"
+msgstr "Estrai e riponi"
+
+#: src/core/vr/MenuSettings.cpp:845
+msgid ""
+"Squeeze at a holster on your body to draw that weapon and keep squeezing to hold it. Let go at its holster to put it away; anywhere else it goes back by itself."
+msgstr ""
+"Stringi a una fondina sul corpo per estrarre quell'arma e continua a stringere per tenerla. Rilasciala alla sua fondina per riporla; altrove torna a posto da sola."
+
+#: src/core/vr/MenuSettings.cpp:848
+msgid "Turn in steps (Comfort > Turn style)."
+msgstr "Gira a scatti (Comfort > Tipo di rotazione)."
+
+#: src/core/vr/MenuSettings.cpp:848
+msgid "Turn (Comfort > Turn style)."
+msgstr "Gira (Comfort > Tipo di rotazione)."
+
+#: src/core/vr/MenuSettings.cpp:851
+msgid "Turn, squad powers"
+msgstr "Gira, poteri della squadra"
+
+#: src/core/vr/MenuSettings.cpp:851
+msgid ""
+"Click: your squad's powers at your right hand, the game paused. Move the hand (or this stick) to one; the target is marked as for your own powers; A orders it. Click again to close. Double-click: recenter the view."
+msgstr ""
+"Premi: i poteri della squadra sulla mano destra, con il gioco in pausa. Sposta la mano (o questa levetta) su uno; il bersaglio viene segnato come per i tuoi poteri; A dà l'ordine. Premi di nuovo per chiudere. Doppia pressione: ricentra la visuale."
+
+#: src/core/vr/MenuSettings.cpp:856
+msgid "Turn"
+msgstr "Gira"
+
+#: src/core/vr/MenuSettings.cpp:856
+msgid "Double-click the stick to recenter the view."
+msgstr "Premi due volte la levetta per ricentrare la visuale."
+
+#: src/core/vr/MenuSettings.cpp:859
+msgid "Use, hold: sprint"
+msgstr "Usa, tieni premuto: scatta"
+
+#: src/core/vr/MenuSettings.cpp:859
+msgid "Use what you look at: doors, consoles, people, loot. Hold to sprint."
+msgstr ""
+"Usa ciò che guardi: porte, console, persone, bottino. Tieni premuto per scattare."
+
+#: src/core/vr/MenuSettings.cpp:860
+msgid "Double-tap A at a low wall or ledge: vault or climb up."
+msgstr ""
+"Premi due volte A davanti a un muretto o una sporgenza: scavalca o arrampicati."
+
+#: src/core/vr/MenuSettings.cpp:864
+msgid "Strike with your weapon."
+msgstr "Colpisci con l'arma."
+
+#: src/core/vr/MenuSettings.cpp:868
+msgid "Back (menus)"
+msgstr "Indietro (menu)"
+
+#: src/core/vr/MenuSettings.cpp:868
+msgid ""
+"Nothing on foot: melee is a real strike (below). In menus it backs out."
+msgstr ""
+"Niente a piedi: il corpo a corpo è un colpo reale (sotto). Nei menu torna indietro."
+
+#: src/core/vr/MenuSettings.cpp:869
+msgid ""
+"Where a level lets you leave (a finished assignment's way back to the Normandy), Leave at the top of this menu does it."
+msgstr ""
+"Dove un livello ti permette di andartene (il ritorno alla Normandy da un incarico completato), lo fa Esci in cima a questo menu."
+
+#: src/core/vr/MenuSettings.cpp:876
+#: src/core/vr/MenuSettings.cpp:889
+msgid "Off (Controls > Physical grenades and melee)."
+msgstr "Disattivato (Comandi > Granate e corpo a corpo fisici)."
+
+#: src/core/vr/MenuSettings.cpp:878
+msgid ""
+"Either hand to the left of your chest, squeeze the grip to take a grenade, then throw: let go mid-swing. Let go slowly to put it back."
+msgstr ""
+"Porta una delle due mani alla sinistra del petto, stringi l'impugnatura per prendere una granata, poi lancia: rilascia a metà del movimento. Rilascia lentamente per rimetterla a posto."
+
+#: src/core/vr/MenuSettings.cpp:880
+msgid ""
+"Left hand to the left of your chest, squeeze the grip to take a grenade, then throw: let go mid-swing. Let go slowly to put it back."
+msgstr ""
+"Porta la mano sinistra alla sinistra del petto, stringi l'impugnatura per prendere una granata, poi lancia: rilascia a metà del movimento. Rilascia lentamente per rimetterla a posto."
+
+#: src/core/vr/MenuSettings.cpp:882
+msgid ""
+"Right hand to the left of your chest, squeeze the grip to take a grenade, then throw: let go mid-swing. Let go slowly to put it back."
+msgstr ""
+"Porta la mano destra alla sinistra del petto, stringi l'impugnatura per prendere una granata, poi lancia: rilascia a metà del movimento. Rilascia lentamente per rimetterla a posto."
+
+#: src/core/vr/MenuSettings.cpp:884
+msgid ""
+"Strike fast at an enemy within reach, with either hand, about once a second."
+msgstr ""
+"Colpisci rapidamente un nemico a portata, con una delle due mani, circa una volta al secondo."
+
+#: src/core/vr/MenuSettings.cpp:885
+msgid ""
+"With your weapon away, punch with your right fist: squeeze the grip and the trigger."
+msgstr ""
+"Con l'arma riposta, tira un pugno con la destra: stringi l'impugnatura e il grilletto."
+
+#: src/core/vr/MenuSettings.cpp:888
+msgid "Off (Controls > Physical melee)."
+msgstr "Disattivato (Comandi > Corpo a corpo fisico)."
+
+#: src/core/vr/MenuSettings.cpp:892
+msgid "the right stick click is your squad's powers only"
+msgstr "la pressione della levetta destra è solo per i poteri della squadra"
+
+#: src/core/vr/MenuSettings.cpp:893
+msgid "hold the right grip for the game's power wheel"
+msgstr "tieni premuta l'impugnatura destra per la ruota dei poteri del gioco"
+
+#: src/core/vr/MenuSettings.cpp:894
+msgid "the game's power wheel isn't on a button (Controls)"
+msgstr "la ruota dei poteri del gioco non è su un pulsante (Comandi)"
+
+#: src/core/vr/MenuSettings.cpp:895
+msgid "hold {0} for the game's power wheel"
+msgstr "tieni premuto {0} per la ruota dei poteri del gioco"
+
+#: src/core/vr/MenuSettings.cpp:896
+msgid ""
+"Hold X: your powers around your left hand. Move the hand toward one and let go of X to equip it. A card then shows how to cast it. No power, the last tile, puts them away."
+msgstr ""
+"Tieni premuto X: i tuoi poteri attorno alla mano sinistra. Sposta la mano verso uno e rilascia X per equipaggiarlo. Una scheda mostra poi come usarlo. Nessun potere, l'ultima casella, li ripone."
+
+#: src/core/vr/MenuSettings.cpp:899
+msgid "The power wheel at your hand is off ([PowerWheel] on): {0}."
+msgstr "La ruota dei poteri sulla mano è disattivata ([PowerWheel] on): {0}."
+
+#: src/core/vr/MenuSettings.cpp:901
+msgid ""
+"Raise your left hand at an enemy: orange brackets lock on (or on the one you face). Push your open hand toward it to cast what you equipped."
+msgstr ""
+"Alza la mano sinistra verso un nemico: le parentesi arancioni lo agganciano (o agganciano quello davanti a te). Spingi la mano aperta verso di lui per usare ciò che hai equipaggiato."
+
+#: src/core/vr/MenuSettings.cpp:903
+msgid "Powers that land somewhere go where your hand points."
+msgstr "I poteri che colpiscono un punto vanno dove punta la mano."
+
+#: src/core/vr/MenuSettings.cpp:904
+msgid "Your right hand can keep the gun."
+msgstr "La mano destra può tenere l'arma."
+
+#: src/core/vr/MenuSettings.cpp:905
+msgid "Cast from the game's power wheel: {0}."
+msgstr "Usali dalla ruota dei poteri del gioco: {0}."
+
+#: src/core/vr/MenuSettings.cpp:907
+msgid ""
+"Hold your open left palm against your chest for powers like Adrenaline Rush. Slap your open left palm against the drawn gun to apply an ammo power. The glowing target shows where to move your hand."
+msgstr ""
+"Tieni il palmo sinistro aperto contro il petto per poteri come Adrenaline Rush. Batti il palmo sinistro aperto sull'arma estratta per applicare un potere munizioni. Il bersaglio luminoso mostra dove muovere la mano."
+
+#: src/core/vr/MenuSettings.cpp:909
+msgid ""
+"Powers on yourself are gestures of the open left hand: flat on your chest, held (Barrier, Shield Boost, Immunity, Adrenaline Burst); slapped onto the gun (Marksman, Overkill, Carnage, Assassination: each on its own gun); raised above your head, held (Unity). The glowing target shows when it's ready."
+msgstr ""
+"I poteri su te stesso sono gesti della mano sinistra aperta: appoggiata sul petto e tenuta (Barrier, Shield Boost, Immunity, Adrenaline Burst); battuta sull'arma (Marksman, Overkill, Carnage, Assassination: ognuno sulla propria arma); alzata sopra la testa e tenuta (Unity). Il bersaglio luminoso mostra quando è pronto."
+
+#: src/core/vr/MenuSettings.cpp:912
+msgid "From the game's power wheel, like the others."
+msgstr "Dalla ruota dei poteri del gioco, come gli altri."
+
+#: src/core/vr/MenuSettings.cpp:913
+msgid "Pushed forward like the others."
+msgstr "Spinti in avanti come gli altri."
+
+#: src/core/vr/MenuSettings.cpp:915
+msgid "Singularity, Throw, Pull and Slam; the shield Barrier"
+msgstr "Singularity, Throw, Pull e Slam; lo scudo Barrier"
+
+#: src/core/vr/MenuSettings.cpp:916
+msgid "Lift, Throw and Singularity; the shield Barrier"
+msgstr "Lift, Throw e Singularity; lo scudo Barrier"
+
+#: src/core/vr/MenuSettings.cpp:917
+msgid ""
+"a fist punch charges or throws Warp, a fist yank Reaves, a fist slam is Nova or Shockwave, a fist lift Stasis or Shockwave"
+msgstr ""
+"un pugno carica o lancia Warp, uno strattone col pugno Reave, un colpo dall'alto col pugno è Nova o Shockwave, un sollevamento col pugno Stasis o Shockwave"
+
+#: src/core/vr/MenuSettings.cpp:919
+msgid "a fist punch throws Warp, a fist lift is Stasis"
+msgstr "un pugno lancia Warp, un sollevamento col pugno è Stasis"
+
+#: src/core/vr/MenuSettings.cpp:921
+msgid ""
+"push Overload, punch Incinerate, pull Energy Drain, yank AI Hacking or Sabotage, lift a Combat Drone, fist lift Cryo Blast, slam a Sentry Turret or Decoy, the chest Tech Armor"
+msgstr ""
+"spinta Overload, pugno Incinerate, tirata Energy Drain, strattone AI Hacking o Sabotage, sollevamento un Combat Drone, sollevamento col pugno Cryo Blast, colpo dall'alto una Sentry Turret o un Decoy, il petto Tech Armor"
+
+#: src/core/vr/MenuSettings.cpp:924
+msgid ""
+"push Overload, punch Sabotage, pull AI Hacking, yank Neural Shock, slam Damping, the chest Shield Boost"
+msgstr ""
+"spinta Overload, pugno Sabotage, tirata AI Hacking, strattone Neural Shock, colpo dall'alto Damping, il petto Shield Boost"
+
+#: src/core/vr/MenuSettings.cpp:927
+msgid ""
+"Tech works the same way: equip Tech on the wheel and the same motions cast your tech powers ({0})."
+msgstr ""
+"La tecnologia funziona allo stesso modo: equipaggia Tech sulla ruota e gli stessi movimenti usano i tuoi poteri tecnologici ({0})."
+
+#: src/core/vr/MenuSettings.cpp:930
+msgid "Off ([PowerWheel] biotics, tech)."
+msgstr "Disattivato ([PowerWheel] biotics, tech)."
+
+#: src/core/vr/MenuSettings.cpp:932
+msgid ""
+"Equip Tech on the wheel, then cast each tech power by its gesture, no tile to pick."
+msgstr ""
+"Equipaggia Tech sulla ruota, poi usa ogni potere tecnologico con il suo gesto, senza scegliere caselle."
+
+#: src/core/vr/MenuSettings.cpp:933
+msgid "Hold the left trigger with your hand off the gun and move: {0}."
+msgstr ""
+"Tieni premuto il grilletto sinistro con la mano lontana dall'arma e muoviti: {0}."
+
+#: src/core/vr/MenuSettings.cpp:934
+msgid "Move your open left hand: {0}."
+msgstr "Muovi la mano sinistra aperta: {0}."
+
+#: src/core/vr/MenuSettings.cpp:935
+msgid ""
+"Make a fist too (the grip) for the punch, the yank and the fist lift; the chest is the grip alone, without the trigger."
+msgstr ""
+"Chiudi anche il pugno (l'impugnatura) per il pugno, lo strattone e il sollevamento col pugno; il petto è la sola impugnatura, senza grilletto."
+
+#: src/core/vr/MenuSettings.cpp:937
+msgid ""
+"Equip Biotics on the wheel, then cast each biotic by its gesture, no tile to pick."
+msgstr ""
+"Equipaggia Biotics sulla ruota, poi usa ogni potere biotico con il suo gesto, senza scegliere caselle."
+
+#: src/core/vr/MenuSettings.cpp:938
+msgid "Hold the left trigger with your hand off the gun and: "
+msgstr "Tieni premuto il grilletto sinistro con la mano lontana dall'arma e: "
+
+#: src/core/vr/MenuSettings.cpp:939
+msgid "With your open left hand: "
+msgstr "Con la mano sinistra aperta: "
+
+#: src/core/vr/MenuSettings.cpp:940
+msgid ""
+"raise a low, palm-up hand fast (lift); push toward them (push); arm out, yank it back (pull); bring a high, palm-down hand down fast (slam). Make a fist too (the grip) for a second set: {0}. Without the trigger, hand on your chest and squeeze the grip: the shield. By default these are {1}."
+msgstr ""
+"alza rapidamente una mano bassa con il palmo in su (sollevamento); spingi verso di loro (spinta); braccio teso, tiralo indietro di scatto (tirata); abbassa rapidamente una mano alta con il palmo in giù (colpo dall'alto). Chiudi anche il pugno (l'impugnatura) per una seconda serie: {0}. Senza grilletto, mano sul petto e stringi l'impugnatura: lo scudo. Di base sono {1}."
+
+#: src/core/vr/MenuSettings.cpp:953
+msgid "development build"
+msgstr "build di sviluppo"
+
+#: src/core/vr/MenuSettings.cpp:997
+msgid "Restarting the recognizer with the new settings…"
+msgstr "Riavvio del riconoscimento con le nuove impostazioni…"
+
+#: src/core/vr/MenuSettings.cpp:1000
+msgid "Voice orders are off."
+msgstr "Gli ordini vocali sono disattivati."
+
+#: src/core/vr/MenuSettings.cpp:1004
+msgid "Loading the recognizer…"
+msgstr "Caricamento del riconoscimento…"
+
+#: src/core/vr/MenuSettings.cpp:1006
+msgid "Listening"
+msgstr "In ascolto"
+
+#: src/core/vr/MenuSettings.cpp:1006
+msgid "Ready"
+msgstr "Pronto"
+
+#: src/core/vr/MenuSettings.cpp:1008
+msgid "microphone: {0}"
+msgstr "microfono: {0}"
+
+#: src/core/vr/MenuSettings.cpp:1010
+msgid "no microphone opened"
+msgstr "nessun microfono aperto"
+
+#: src/core/vr/MenuSettings.cpp:1013
+msgid "{0} model"
+msgstr "modello {0}"
+
+#: src/core/vr/MenuSettings.cpp:1021
+msgid "The recognizer failed: {0}"
+msgstr "Il riconoscimento non è riuscito: {0}"
+
+#: src/core/vr/MenuSettings.cpp:1021
+msgid "see LE1MEVR.log"
+msgstr "vedi LE1MEVR.log"
+
+#: src/core/vr/MenuSettings.cpp:1026
+msgid "Not installed: add Voice orders in Display > Optional content ({0})"
+msgstr ""
+"Non installato: aggiungi Ordini vocali in Schermo > Contenuti facoltativi ({0})"
+
+#: src/core/vr/MenuSettings.cpp:1028
+msgid "Off."
+msgstr "Disattivato."
+
+#: src/core/vr/MenuSettings.cpp:1028
+msgid "Off: {0}"
+msgstr "Disattivato: {0}"
+
+#: src/core/vr/MenuSettings.cpp:1062
+msgid ""
+"OpenAL Soft isn't installed, so the game's own sound plays: MEVR Setup's Repair puts it back"
+msgstr ""
+"OpenAL Soft non è installato, quindi viene riprodotto l'audio originale del gioco: Ripara in MEVR Setup lo rimette"
+
+#: src/core/vr/MenuSettings.cpp:1066
+msgid "In use now"
+msgstr "In uso ora"
+
+#: src/core/vr/MenuSettings.cpp:1066
+msgid "Applies when the game next starts"
+msgstr "Si applica al prossimo avvio del gioco"
+
+#: src/core/vr/PerformanceModes.cpp:192
+msgid "Live, except the render resolution: it applies after a restart"
+msgstr ""
+"Dal vivo, tranne la risoluzione di rendering: si applica dopo un riavvio"
+
+#: src/core/vr/PerformanceModes.cpp:193
+msgid "Applied live"
+msgstr "Applicato dal vivo"
+
+#: src/plugin/MainMenuSettings.cpp:451
+msgid "AFW developer mode"
+msgstr "Modalità sviluppatore AFW"
+
+#: src/plugin/MainMenuSettings.cpp:457
+msgid "Set DLSS Super Resolution to Full eye or Off to enable Hybrid Stereo."
+msgstr ""
+"Imposta DLSS Super Resolution su Occhio intero o Disattivato per attivare lo Stereo ibrido."
+
+#: src/plugin/MainMenuSettings.cpp:460
+msgid ""
+"Turn off experimental depth submission and temporal jitter in settings.ini to enable Hybrid Stereo."
+msgstr ""
+"Disattiva l'invio sperimentale della profondità e il jitter temporale in settings.ini per attivare lo Stereo ibrido."
+
+#: src/plugin/MainMenuSettings.cpp:470
+msgid "Applies at game startup."
+msgstr "Si applica all'avvio del gioco."
+
+#: src/plugin/MainMenuSettings.cpp:471
+msgid "This session: Hybrid Stereo with DLSS Super Resolution."
+msgstr "Questa sessione: Stereo ibrido con DLSS Super Resolution."
+
+#: src/plugin/MainMenuSettings.cpp:472
+msgid "This session: using rendered stereo."
+msgstr "Questa sessione: stereo renderizzato."
+
+#: src/plugin/MainMenuSettings.cpp:473
+msgid "This session: {0}"
+msgstr "Questa sessione: {0}"
+
+#: src/plugin/MainMenuSettings.cpp:474
+msgid "After restart, Hybrid Stereo: {0}"
+msgstr "Dopo il riavvio, Stereo ibrido: {0}"
+
+#: src/plugin/MainMenuSettings.cpp:502
+msgid "This session: DLSS failed. Using the spatial renderer."
+msgstr "Questa sessione: il DLSS non è riuscito. Si usa il renderer spaziale."
+
+#: src/plugin/MainMenuSettings.cpp:503
+msgid "This session: Off"
+msgstr "Questa sessione: disattivato"
+
+#: src/plugin/MainMenuSettings.cpp:504
+msgid "Last DLSS gameplay output: {0}"
+msgstr "Ultimo output DLSS in gioco: {0}"
+
+#: src/plugin/MainMenuSettings.cpp:505
+msgid ""
+"This session: {0} selected. Waiting for a reconstructed gameplay frame."
+msgstr ""
+"Questa sessione: {0} selezionato. In attesa di un fotogramma di gioco ricostruito."
+
+#: src/plugin/MainMenuSettings.cpp:506
+msgid "After restart: {0} at {1}"
+msgstr "Dopo il riavvio: {0} a {1}"
+
+#: src/plugin/MainMenuSettings.cpp:508
+msgid "Full-resolution target {0} per eye"
+msgstr "Obiettivo a piena risoluzione {0} per occhio"
+
+#: src/plugin/MainMenuSettings.cpp:605
+msgid "Grenades on, melee off (set in the file): switching sets both"
+msgstr ""
+"Granate attive, corpo a corpo disattivato (impostato nel file): cambiando si impostano entrambi"
+
+#: src/plugin/MainMenuSettings.cpp:606
+msgid "Melee on, grenades off (set in the file): switching sets both"
+msgstr ""
+"Corpo a corpo attivo, granate disattivate (impostato nel file): cambiando si impostano entrambi"
+
+#: src/plugin/MainMenuSettings.cpp:713
+msgid "The controllers aren't known yet."
+msgstr "I controller non sono ancora riconosciuti."
+
+#: src/plugin/MainMenuSettings.cpp:714
+msgid ""
+"The barrel points {0:.0f}° below your controller's handle; every gun the same."
+msgstr ""
+"La canna punta {0:.0f}° sotto l'impugnatura del controller; uguale per ogni arma."
+
+#: src/plugin/MainMenuSettings.cpp:718
+msgid ""
+"Your calibrated pistol hold points the barrel {0:.0f}° below the handle."
+msgstr ""
+"La tua presa calibrata della pistola punta la canna {0:.0f}° sotto l'impugnatura."
+
+#: src/plugin/MainMenuSettings.cpp:719
+msgid "Calibrate once (the pistol step) to copy its angle."
+msgstr "Calibra una volta (il passo della pistola) per copiarne l'angolo."
+
+#: src/plugin/MainMenuSettings.cpp:723
+msgid "Calibrating now (step: {0})"
+msgstr "Calibrazione in corso (passo: {0})"
+
+#: src/plugin/MainMenuSettings.cpp:724
+msgid "Calibrated {0} · {1}"
+msgstr "Calibrato {0} · {1}"
+
+#: src/plugin/MainMenuSettings.cpp:725
+msgid "The controllers aren't known yet: calibrate once they're tracked"
+msgstr ""
+"I controller non sono ancora riconosciuti: calibra quando sono tracciati"
+
+#: src/plugin/MainMenuSettings.cpp:726
+msgid "Not calibrated for {0} yet: the guns use the fixed grip"
+msgstr "Non ancora calibrato per {0}: le armi usano la presa fissa"
+
+#: src/plugin/MainMenuSettings.cpp:727
+msgid "Calibrate again"
+msgstr "Calibra di nuovo"
+
+#: src/plugin/MainMenuSettings.cpp:727
+msgid "Start calibration"
+msgstr "Avvia calibrazione"
+
+#: src/plugin/MainMenuSettings.cpp:737
+msgid "Armed: stand naturally and pull the left trigger"
+msgstr "Pronto: stai in piedi in modo naturale e premi il grilletto sinistro"
+
+#: src/plugin/MainMenuSettings.cpp:746
+msgid ""
+"Detected {0}: its profile deepens the mid-tones and lifts saturation, offsetting the flat look of the streamed picture."
+msgstr ""
+"Rilevato {0}: il suo profilo scurisce i toni medi e alza la saturazione, compensando l'aspetto piatto dell'immagine in streaming."
+
+#: src/plugin/MainMenuSettings.cpp:747
+msgid "a streamed Quest"
+msgstr "un Quest in streaming"
+
+#: src/plugin/MainMenuSettings.cpp:748
+msgid "Detected {0}: no correction, the game's colours exactly as rendered."
+msgstr ""
+"Rilevato {0}: nessuna correzione, i colori del gioco esattamente come renderizzati."
+
+#: src/plugin/MainMenuSettings.cpp:749
+msgid "no headset yet"
+msgstr "ancora nessun visore"
+
+#: src/plugin/MainMenuSettings.cpp:751
+msgid ""
+"No correction: the game's colours exactly as rendered. Right for OLED headsets such as PS VR2."
+msgstr ""
+"Nessuna correzione: i colori del gioco esattamente come renderizzati. Adatto ai visori OLED come PS VR2."
+
+#: src/plugin/MainMenuSettings.cpp:752
+msgid "Stronger contrast and colour than the headset profile."
+msgstr "Contrasto e colori più forti del profilo del visore."
+
+#: src/plugin/MainMenuSettings.cpp:753
+msgid "The streamed-Quest profile (chosen in the settings file)."
+msgstr "Il profilo per Quest in streaming (scelto nel file di impostazioni)."
+
+#: src/plugin/MainMenuSettings.cpp:754
+msgid ""
+"Your own values, saved for this headset. Moving a slider makes them yours."
+msgstr ""
+"I tuoi valori, salvati per questo visore. Muovere un cursore li rende tuoi."
+
+#: src/plugin/MainMenuSettings.cpp:757
+msgid "([Colour] compare = 1 in the file: shown uncorrected.)"
+msgstr "([Colour] compare = 1 nel file: mostrato senza correzione.)"
+
+#: src/plugin/MainMenuSettings.cpp:928
+msgid ""
+"The original MELE-VR settings menu, with expert settings these pages don't have (also: Ctrl + {0})"
+msgstr ""
+"Il menu impostazioni originale di MELE-VR, con impostazioni avanzate che queste pagine non hanno (anche: Ctrl + {0})"
+
+#: src/plugin/MainMenuSettings.cpp:971
+msgid ""
+"Use Recenter at the top of this menu or the controller recenter shortcut."
+msgstr ""
+"Usa Ricentra in cima a questo menu o la scorciatoia di ricentramento del controller."
+
+#: src/plugin/MainMenuSettings.cpp:972
+msgid ""
+"The renderer settings menu, with expert settings these pages don't have (also: Ctrl + {0})"
+msgstr ""
+"Il menu impostazioni del renderer, con impostazioni avanzate che queste pagine non hanno (anche: Ctrl + {0})"
+
+#: src/plugin/MainMenuSettings.cpp:984
+msgid "Measuring: {0:.0f} s of 20"
+msgstr "Misurazione: {0:.0f} s su 20"
+
+#: src/plugin/MainMenuSettings.cpp:1016
+msgid "Headset not started"
+msgstr "Visore non avviato"
+
+#: src/plugin/MainMenuSettings.cpp:1017
+msgid "No controllers yet"
+msgstr "Ancora nessun controller"
+
+#: src/plugin/MainMenuSettings.cpp:1018
+msgid "Not calibrated"
+msgstr "Non calibrato"
+
+#: src/plugin/MainMenuSettings.cpp:1019
+msgid "Can't save settings: the game's ASI folder is read-only"
+msgstr ""
+"Impossibile salvare le impostazioni: la cartella ASI del gioco è di sola lettura"
+
+#: src/plugin/MainMenuSettings.cpp:1099
+msgid "Windows' default communications microphone: {0}"
+msgstr "Microfono predefinito per le comunicazioni di Windows: {0}"
+
+#: src/plugin/MainMenuSettings.cpp:1100
+msgid "Windows' default communications microphone"
+msgstr "Microfono predefinito per le comunicazioni di Windows"
+
+#: src/plugin/MainMenuSettings.cpp:1101
+msgid "No microphone found: is the headset connected?"
+msgstr "Nessun microfono trovato: il visore è collegato?"
+
+#: src/plugin/MainMenuSettings.cpp:1102
+msgid "Listing the microphones…"
+msgstr "Ricerca dei microfoni…"
+
+#: src/plugin/MainMenuSettings.cpp:1104
+msgid "Press a key…"
+msgstr "Premi un tasto…"
+
+#: src/plugin/MainMenuSettings.cpp:1155
+#: src/plugin/MainMenuSettings.cpp:1392
+msgid "Cheeky rejected the change. Check its DLSS-NR diagnostics."
+msgstr "Cheeky ha rifiutato la modifica. Controlla la sua diagnostica DLSS-NR."
+
+#: src/plugin/MainMenuSettings.cpp:1874
+msgid ""
+"Not saved: the VR settings were reset this session (Advanced > Profiles > Save keeps it)."
+msgstr ""
+"Non salvato: le impostazioni VR sono state ripristinate in questa sessione (Avanzate > Profili > Salva le conserva)."
+
+#: src/plugin/MainMenuSettings.cpp:1875
+msgid "Resolution set to {0} × {1}: restart the game to apply this mode."
+msgstr ""
+"Risoluzione impostata a {0} × {1}: riavvia il gioco per applicare questa modalità."
+
+#: src/plugin/MainMenuSettings.cpp:1876
+msgid "Restart the game to apply this mode."
+msgstr "Riavvia il gioco per applicare questa modalità."
+
+#: src/plugin/MainMenuSettings.cpp:1986
+msgid ""
+"This hand's manual overrides are zero. Guided calibration and runtime poses remain in use."
+msgstr ""
+"Le regolazioni manuali di questa mano sono a zero. Restano in uso la calibrazione guidata e le pose del runtime."
+
+#: src/plugin/MainMenuSettings.cpp:2005
+msgid "Couldn't save the settings. Check write access before restarting."
+msgstr ""
+"Impossibile salvare le impostazioni. Controlla i permessi di scrittura prima di riavviare."
+
+#: src/plugin/MainMenuSettings.cpp:2073
+msgid ""
+"Hold both arms straight out to the sides (a T) and pull either trigger."
+msgstr ""
+"Tieni entrambe le braccia tese ai lati (a T) e premi uno dei grilletti."
+
+#: src/plugin/MainMenuSettings.cpp:2160
+msgid "Loaded {0}."
+msgstr "Caricato {0}."
+
+#: src/plugin/MainMenuSettings.cpp:2169
+msgid "Saved into {0}."
+msgstr "Salvato in {0}."
+
+#: src/plugin/MainMenuSettings.cpp:2180
+msgid ""
+"Press Confirm to put the VR view, stereo and HUD settings back to standard for this session."
+msgstr ""
+"Premi Conferma per riportare allo standard le impostazioni di visuale VR, stereo e HUD per questa sessione."
+
+#: src/plugin/MainMenuSettings.cpp:2208
+msgid ""
+"Reset for this session. Not saved: Profiles > Save keeps it; otherwise your profile comes back next launch."
+msgstr ""
+"Ripristinato per questa sessione. Non salvato: Profili > Salva lo conserva; altrimenti il tuo profilo torna al prossimo avvio."
+
+#: src/plugin/MainMenuSettings.cpp:2234
+msgid "Timed out: no trigger pull within 30 seconds."
+msgstr "Tempo scaduto: nessuna pressione del grilletto entro 30 secondi."
+
+#: src/plugin/MainMenuSettings.cpp:2246
+msgid ""
+"Measured: {0:.2f} m between the controllers. The arm length updates in a few seconds."
+msgstr ""
+"Misurato: {0:.2f} m tra i controller. La lunghezza delle braccia si aggiorna tra pochi secondi."
+
+#: src/plugin/MainMenuSettings.cpp:2269
+msgid ""
+"Saved in AppData\\Local\\MEVR\\perf. Switch on \"With the latest frame timing\" to put it in a report."
+msgstr ""
+"Salvato in AppData\\Local\\MEVR\\perf. Attiva \"Con l'ultima misura dei tempi dei fotogrammi\" per includerlo in un rapporto."
+
+#: src/plugin/MainMenuSettings.cpp:2283
+msgid "Measurement cancelled."
+msgstr "Misurazione annullata."

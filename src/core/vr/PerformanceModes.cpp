@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/vr/PerformanceModes.hpp"
 
+#include "core/I18n.hpp"
 #include "core/Ini.hpp"
 #include "core/vr/MenuSettings.hpp"  // HeadsetScale: the resolution slider's keys
 
@@ -188,8 +189,8 @@ std::vector<Edit> Edits(Levers const& levers, LeverSet const& set) {
 }
 
 std::string RestartNote(bool pendingResolution) {
-    return pendingResolution ? "Live, except the render resolution: it applies after a restart"
-                             : "Applied live";
+    return pendingResolution ? i18n::Tr("Live, except the render resolution: it applies after a restart")
+                             : i18n::Tr("Applied live");
 }
 
 std::string CullChoice(int px) {

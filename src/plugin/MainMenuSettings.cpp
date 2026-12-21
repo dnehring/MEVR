@@ -34,6 +34,7 @@
 // writes the zip for the game it sits in (docs/trilogy-plan.md T52).
 #include "plugin/ReportRequest.hpp"
 
+#include "core/I18n.hpp"
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/vr/CalibrationFile.hpp"
@@ -82,6 +83,8 @@ namespace mevr::host::main_menu {
 namespace {
 
 namespace ms = vr::menu_settings;
+using mevr::i18n::Tr;   // core/I18n: the selected language (docs/systems/localization.md)
+using mevr::i18n::TrF;
 #if !defined(MEVR_MENU_LE1)
 namespace rt = vr::render_target;
 #endif
@@ -334,9 +337,51 @@ std::filesystem::path Settings::Fonts() const {
     return mevr::engine::AsiDir() / L"fonts";
 }
 
+// The catalogs (assets/menu/lang, deployed with the menu to ASI\menu\lang): in the menu's documents folder, so [Menu] assets
+// pointing at a checkout's assets\menu reads its catalogs too.
+std::filesystem::path Settings::LanguageDir() const {
+    return Assets() / L"lang";
+}
+
+namespace {
+
+// Windows' display language as a locale name ("it-IT"): the fallback when the game's command line names no language.
+std::string WindowsUiLocale() {
+    wchar_t name[LOCALE_NAME_MAX_LENGTH]{};
+    if (LCIDToLocaleName(MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT), name, LOCALE_NAME_MAX_LENGTH, 0) <= 0) {
+        return {};
+    }
+    std::string out;
+    for (wchar_t const* c = name; *c != 0; ++c) {
+        out += *c < 128 ? static_cast<char>(*c) : '?';
+    }
+    return out;
+}
+
+} // namespace
+
+// [Menu] language: "auto" (the game's language from its command line, else Windows') or a code. A change selects its
+// catalog; the menu then reloads its document (TakeLanguageChanged) so the .rml's text is looked up again.
+void Settings::ApplyLanguage() {
+    std::string const code = i18n::Resolve(languageSetting_, GetCommandLineW(), WindowsUiLocale());
+    if (code == language_) {
+        return;
+    }
+    auto const catalog = i18n::SelectFrom(LanguageDir(), code);
+    if (code != "en" && (!catalog || catalog->Size() == 0)) {
+        log::Warn("main menu: language {}: no catalog in {} (English shown)", code, ini::Utf8(LanguageDir()));
+    } else {
+        log::Info("main menu: language {} ({}{} entries, {} unreadable lines)", code, languageSetting_ == "auto" ? "auto, " : "",
+            catalog ? catalog->Size() : 0, catalog ? catalog->Errors() : 0);
+    }
+    languageChanged_ = !language_.empty();
+    language_ = code;
+}
+
 void Settings::ReadMenuSection() {
     std::wstring const& path = mevr::host::SettingsPath();
     if (path.empty()) {
+        ApplyLanguage();
         return;
     }
     nextMenuReadMs_ = Now() + 1000;
@@ -356,6 +401,9 @@ void Settings::ReadMenuSection() {
     distance_ = std::clamp(ini.Num("Menu", "distanceM", 1.3f), 0.6f, 3.0f);
     width_ = std::clamp(ini.Num("Menu", "widthM", 1.45f), 0.6f, 3.0f);
     assets_ = Wide(ini.Text("Menu", "assets", ""));
+    std::string const language = Lower(mevr::ini::Trim(ini.Text("Menu", "language", "auto")));
+    languageSetting_ = i18n::Known(language) ? language : "auto";
+    ApplyLanguage();
 }
 
 void Settings::Read(menu::Values& v) {
@@ -400,30 +448,30 @@ void Settings::Read(menu::Values& v) {
     auto const nextAfw = afwMode >= 1 && afwMode <= 5 ? afwMode : 0;
     // The button writes 5, the moving hybrid (research/78 "A moving head": 4 never warps on a tracked headset); 4 reads as it.
     auto const afwLabel = [](int mode) {
-        return mode == 4 || mode == 5 ? "Experimental Hybrid Stereo" : mode ? "AFW developer mode" : "Off";
+        return mode == 4 || mode == 5 ? Tr("Experimental Hybrid Stereo") : mode ? Tr("AFW developer mode") : Tr("Off");
     };
-    auto afwConflict = "";
+    std::string afwConflict;
 #if defined(MEVR_STEREO_NGX)
     auto const nextDlss = dlss::Available() ? std::atoi(ini.Text("Stereo", "dlssSr", "0").c_str()) : 0;
     // research/78 "AFW with DLSS": the hybrid reconstructs its whole eye with DLSS's full eye; fixed foveation stays apart.
-    if (nextDlss == 2) afwConflict = "Set DLSS Super Resolution to Full eye or Off to enable Hybrid Stereo.";
+    if (nextDlss == 2) afwConflict = Tr("Set DLSS Super Resolution to Full eye or Off to enable Hybrid Stereo.");
 #endif
-    if (!*afwConflict && (ini.Num("Stereo", "submitDepth", 0) || ini.Num("Stereo", "temporalJitter", 0)))
-        afwConflict = "Turn off experimental depth submission and temporal jitter in settings.ini to enable Hybrid Stereo.";
+    if (afwConflict.empty() && (ini.Num("Stereo", "submitDepth", 0) || ini.Num("Stereo", "temporalJitter", 0)))
+        afwConflict = Tr("Turn off experimental depth submission and temporal jitter in settings.ini to enable Hybrid Stereo.");
     flag("afw_available", true);
     flag("afw_pending", afwSession.loaded && nextAfw != afwSession.alternateFrameWarp);
-    flag("afw_blocked", *afwConflict != '\0');
+    flag("afw_blocked", !afwConflict.empty());
     v.texts["afw_mode"] = std::to_string(nextAfw);
     v.texts["afw_conflict"] = afwConflict;
     bool afwDlss = false;
 #if defined(MEVR_STEREO_NGX)
     afwDlss = afwSession.alternateFrameWarp && afwSession.dlssDrivesGuides && depth_layer::AlternateEyeSrWanted();
 #endif
-    v.texts["afw_session"] = !afwSession.loaded ? "Applies at game startup."
-        : afwDlss ? "This session: Hybrid Stereo with DLSS Super Resolution."
-        : afwSession.alternateFrameWarp && (afwSession.on || afwSession.temporalJitter) ? "This session: using rendered stereo."
-        : std::string("This session: ") + afwLabel(afwSession.alternateFrameWarp);
-    v.texts["afw_next"] = std::string("After restart, Hybrid Stereo: ") + (nextAfw == 4 || nextAfw == 5 ? "On" : afwLabel(nextAfw));
+    v.texts["afw_session"] = !afwSession.loaded ? Tr("Applies at game startup.")
+        : afwDlss ? Tr("This session: Hybrid Stereo with DLSS Super Resolution.")
+        : afwSession.alternateFrameWarp && (afwSession.on || afwSession.temporalJitter) ? Tr("This session: using rendered stereo.")
+        : TrF("This session: {0}", afwLabel(afwSession.alternateFrameWarp));
+    v.texts["afw_next"] = TrF("After restart, Hybrid Stereo: {0}", nextAfw == 4 || nextAfw == 5 ? Tr("On") : afwLabel(nextAfw));
 #endif
 #if defined(MEVR_STEREO_NGX)
     auto readDlss = [&](bool ready, int width, int height, int liveW, int liveH) {
@@ -439,9 +487,9 @@ void Settings::Read(menu::Values& v) {
         int const nextMode = std::atoi(v.texts["dlss_mode"].c_str());
         int const nextQuality = std::atoi(v.texts["dlss_quality"].c_str());
         auto const describe = [](int mode, int quality) -> std::string {
-            if (!mode) return "Off";
-            constexpr char const* tiers[] = {"Quality", "Performance", "Ultra Performance", "DLAA", "Balanced", "Ultra Quality"};
-            return std::format("{} / {}", mode == 2 ? "Fixed foveated" : "Full eye", tiers[std::clamp(quality, 0, 5)]);
+            if (!mode) return Tr("Off");
+            std::string const tiers[] = {Tr("Quality"), Tr("Performance"), Tr("Ultra Performance"), "DLAA", Tr("Balanced"), Tr("Ultra Quality")};
+            return std::format("{} / {}", mode == 2 ? Tr("Fixed foveated") : Tr("Full eye"), tiers[std::clamp(quality, 0, 5)]);
         };
         bool const differentSize = liveW && liveH && (liveW != width || liveH != height);
         int const baseW = std::atoi(ini.Text("Stereo", "dlssBaseWidth", "0").c_str());
@@ -451,13 +499,13 @@ void Settings::Read(menu::Values& v) {
                                               static_cast<unsigned>(baseH) != session.baseHeight);
         bool const pending = nextMode != session.mode || (nextMode && (nextQuality != session.quality || differentSize || differentBase));
         flag("dlss_pending", pending);
-        v.texts["dlss_session"] = session.failed ? "This session: DLSS failed. Using the spatial renderer."
-            : !session.mode ? "This session: Off"
-            : session.producedEyes ? "Last DLSS gameplay output: " + describe(session.mode, session.quality)
-            : "This session: " + describe(session.mode, session.quality) + " selected. Waiting for a reconstructed gameplay frame.";
-        v.texts["dlss_next"] = "After restart: " + describe(nextMode, nextQuality) + " at " + ms::SizeText(width, height);
+        v.texts["dlss_session"] = session.failed ? Tr("This session: DLSS failed. Using the spatial renderer.")
+            : !session.mode ? Tr("This session: Off")
+            : session.producedEyes ? TrF("Last DLSS gameplay output: {0}", describe(session.mode, session.quality))
+            : TrF("This session: {0} selected. Waiting for a reconstructed gameplay frame.", describe(session.mode, session.quality));
+        v.texts["dlss_next"] = TrF("After restart: {0} at {1}", describe(nextMode, nextQuality), ms::SizeText(width, height));
         ms::Size const base{baseW, baseH};
-        v.texts["dlss_base"] = nextMode && hasBase ? "Full-resolution target " + ms::SizeText(base.width, base.height) + " per eye" : "";
+        v.texts["dlss_base"] = nextMode && hasBase ? TrF("Full-resolution target {0} per eye", ms::SizeText(base.width, base.height)) : "";
     };
 #endif
     // The top bar's Leave (ME2 and ME3, research/28 "Leave"): only while the mod says the level's way out would act here.
@@ -501,6 +549,7 @@ void Settings::Read(menu::Values& v) {
     // Movement is always life-size (the owner, 2026-11-06: Halcyon's lean gain is 2 whatever a profile says, vr_config's
     // [MEVR] seam); no row for it.
     flag("pause", ini.Num("Menu", "pause", 1.0f) != 0.0f);
+    v.texts["language"] = languageSetting_;
     // Conversations and cutscenes (research/52), each on its own row: flat with Halcyon's VR conversations (cutscenes) off, on the
     // 3D cinema screen with [Cinematics] conversations (cutscenes) on, else in VR.
     mevr::vr::cine_screen::Settings const cineDefaults;
@@ -553,8 +602,8 @@ void Settings::Read(menu::Values& v) {
         bool const melee = ini.Num("Throwables", "melee", 1.0f) != 0.0f;
         flag("throwables", grenades && melee);
         v.texts["throwables_note"] = grenades == melee ? std::string()
-                                   : grenades           ? std::string("Grenades on, melee off (set in the file): switching sets both")
-                                                        : std::string("Melee on, grenades off (set in the file): switching sets both");
+                                   : grenades           ? Tr("Grenades on, melee off (set in the file): switching sets both")
+                                                        : Tr("Melee on, grenades off (set in the file): switching sets both");
     }
     v.numbers["recoil_buzz"] = std::round(std::clamp(ini.Num("Hands", "recoilHaptic", 0.5f), 0.0f, 1.0f) * 100.0f);
     flag("aim_assist", ini.Num("Hands", "aimAssist", 0.0f) != 0.0f);
@@ -661,31 +710,31 @@ void Settings::Read(menu::Values& v) {
         v.numbers["gun_angle"] = angle;
         float const pitch = gh::Pitch(DefaultGunPitch(cal.key), angle);
         v.texts["gun_angle_note"] = cal.key.empty()
-            ? std::string("The controllers aren't known yet.")
-            : std::format("The barrel points {:.0f}\xC2\xB0 below your controller's handle; every gun the same.", pitch);
+            ? Tr("The controllers aren't known yet.")
+            : TrF("The barrel points {0:.0f}\xC2\xB0 below your controller's handle; every gun the same.", pitch);
         auto const trim = vr::calibration::ParseRotation(cal.pistolTrim);
         flag("gun_from_pistol_ok", trim.has_value() && !cal.key.empty() && !cal.running);
         v.texts["gun_from_pistol_note"] = trim
-            ? std::format("Your calibrated pistol hold points the barrel {:.0f}\xC2\xB0 below the handle.", gh::PitchOf(*trim))
-            : std::string("Calibrate once (the pistol step) to copy its angle.");
+            ? TrF("Your calibrated pistol hold points the barrel {0:.0f}\xC2\xB0 below the handle.", gh::PitchOf(*trim))
+            : Tr("Calibrate once (the pistol step) to copy its angle.");
     }
     flag("calibrated", cal.calibrated);
     std::string const controllers = ms::ControllersLabel(cal.device);
-    v.texts["cal_status"] = cal.running      ? std::format("Calibrating now (step: {})", cal.step)
-                          : cal.calibrated   ? std::format("Calibrated {} \xC2\xB7 {}", cal.when, controllers)
-                          : controllers.empty() ? std::string("The controllers aren't known yet: calibrate once they're tracked")
-                                                : std::format("Not calibrated for {} yet: the guns use the fixed grip", controllers);
-    v.texts["cal_action"] = cal.calibrated ? "Calibrate again" : "Start calibration";
+    v.texts["cal_status"] = cal.running      ? TrF("Calibrating now (step: {0})", cal.step)
+                          : cal.calibrated   ? TrF("Calibrated {0} \xC2\xB7 {1}", cal.when, controllers)
+                          : controllers.empty() ? Tr("The controllers aren't known yet: calibrate once they're tracked")
+                                                : TrF("Not calibrated for {0} yet: the guns use the fixed grip", controllers);
+    v.texts["cal_action"] = cal.calibrated ? Tr("Calibrate again") : Tr("Start calibration");
     v.texts["t_stand"] = Fixed(cal.standEyeM, 2);
-    v.texts["t_crouch"] = cal.seated ? "Off" : Fixed(cal.crouchEyeM, 2);
+    v.texts["t_crouch"] = cal.seated ? Tr("Off") : Fixed(cal.crouchEyeM, 2);
     v.texts["t_arm"] = Fixed(ini.Text("Arms", "armLengthM", ""), 2);
-    v.texts["t_eye"] = cal.eye == "left" ? "Left" : cal.eye == "right" ? "Right" : "\xE2\x80\x93";
+    v.texts["t_eye"] = cal.eye == "left" ? Tr("Left") : cal.eye == "right" ? Tr("Right") : "\xE2\x80\x93";
     v.texts["t_pistol"] = Fixed(cal.pistolSpreadDeg, 1);
     v.texts["t_rifle"] = Fixed(cal.rifleSpreadDeg, 1);
     v.texts["measure_msg"] = measureMsg_;
 #if defined(MEVR_MENU_LE1)
     std::string const align = MELEVR::MevrBridge::CameraAlignResult();
-    v.texts["align_msg"] = MELEVR::MevrBridge::CameraAlignBusy() ? std::string("Armed: stand naturally and pull the left trigger") : align;
+    v.texts["align_msg"] = MELEVR::MevrBridge::CameraAlignBusy() ? Tr("Armed: stand naturally and pull the left trigger") : align;
 #endif
     // Display: the colour correction, both games (ME2's [Colour] keys in ASI\LE2MEVR.ini, the same profiles and defaults).
     colour::MenuState const colour = colour::GetMenuState();
@@ -694,18 +743,18 @@ void Settings::Read(menu::Values& v) {
     switch (colour.chosen) {
     case cv::Profile::Auto:
         v.texts["profile_info"] = colour.effective == cv::Profile::Quest
-            ? std::format("Detected {}: its profile deepens the mid-tones and lifts saturation, offsetting the flat look of the "
-                          "streamed picture.", headset.empty() ? std::string("a streamed Quest") : headset)
-            : std::format("Detected {}: no correction, the game's colours exactly as rendered.",
-                  headset.empty() ? std::string("no headset yet") : headset);
+            ? TrF("Detected {0}: its profile deepens the mid-tones and lifts saturation, offsetting the flat look of the "
+                  "streamed picture.", headset.empty() ? Tr("a streamed Quest") : headset)
+            : TrF("Detected {0}: no correction, the game's colours exactly as rendered.",
+                  headset.empty() ? Tr("no headset yet") : headset);
         break;
-    case cv::Profile::Neutral: v.texts["profile_info"] = "No correction: the game's colours exactly as rendered. Right for OLED headsets such as PS VR2."; break;
-    case cv::Profile::Vivid: v.texts["profile_info"] = "Stronger contrast and colour than the headset profile."; break;
-    case cv::Profile::Quest: v.texts["profile_info"] = "The streamed-Quest profile (chosen in the settings file)."; break;
-    case cv::Profile::Custom: v.texts["profile_info"] = "Your own values, saved for this headset. Moving a slider makes them yours."; break;
+    case cv::Profile::Neutral: v.texts["profile_info"] = Tr("No correction: the game's colours exactly as rendered. Right for OLED headsets such as PS VR2."); break;
+    case cv::Profile::Vivid: v.texts["profile_info"] = Tr("Stronger contrast and colour than the headset profile."); break;
+    case cv::Profile::Quest: v.texts["profile_info"] = Tr("The streamed-Quest profile (chosen in the settings file)."); break;
+    case cv::Profile::Custom: v.texts["profile_info"] = Tr("Your own values, saved for this headset. Moving a slider makes them yours."); break;
     }
     if (colour.compareInFile) {
-        v.texts["profile_info"] += " ([Colour] compare = 1 in the file: shown uncorrected.)";
+        v.texts["profile_info"] += " " + Tr("([Colour] compare = 1 in the file: shown uncorrected.)");
     }
     cv::Settings const shown = colourDirty_ ? colour_ : colour.settings;
     if (!colourDirty_) {
@@ -876,8 +925,8 @@ void Settings::Read(menu::Values& v) {
     flag("recenter_key", c.recenterKeyEnabled);
     v.texts["recenter_key_desc"] = std::format("{} on the keyboard recenters, with the game window in front (the right stick's "
                                                "double-click works either way)", KeyName(c.recenterKey));
-    v.texts["classic_desc"] = std::format("The original MELE-VR settings menu, with expert settings these pages don't have (also: "
-                                          "Ctrl + {})", KeyName(c.menuKey));
+    v.texts["classic_desc"] = TrF("The original MELE-VR settings menu, with expert settings these pages don't have (also: "
+                                  "Ctrl + {0})", KeyName(c.menuKey));
     v.texts["menu_key"] = KeyName(c.menuKey);
     v.numbers["look_speed"] = c.lookSensitivity;
     v.numbers["look_smooth"] = c.headLookSmoothing;
@@ -919,9 +968,9 @@ void Settings::Read(menu::Values& v) {
     // width, depth of field and the desktop mirror. Its keyboard recenter is off (R is ME2's reload: ApplyMevrBaseline).
     renderer::MenuRows const rows = renderer::GetMenuRows();
     flag("recenter_key", false);
-    v.texts["recenter_key_desc"] = "Use Recenter at the top of this menu or the controller recenter shortcut.";
-    v.texts["classic_desc"] = std::format("The renderer settings menu, with expert settings these pages don't have (also: "
-                                          "Ctrl + {})", KeyName(renderer::OwnMenuKey()));
+    v.texts["recenter_key_desc"] = Tr("Use Recenter at the top of this menu or the controller recenter shortcut.");
+    v.texts["classic_desc"] = TrF("The renderer settings menu, with expert settings these pages don't have (also: "
+                                  "Ctrl + {0})", KeyName(renderer::OwnMenuKey()));
     v.texts["menu_key"] = KeyName(renderer::OwnMenuKey());
     v.numbers["look_smooth"] = rows.lookSmoothing;
     v.numbers["flat_size"] = rows.flatScreenWidthM;
@@ -932,7 +981,7 @@ void Settings::Read(menu::Values& v) {
     v.texts["diag_msg"] = diagMsg_;
 #if defined(MEVR_MENU_LE1)
     perf::Status const p = perf::GetStatus();
-    v.texts["perf_msg"] = p.pending ? std::format("Measuring: {:.0f} s of 20", p.seconds) : perfMsg_;
+    v.texts["perf_msg"] = p.pending ? TrF("Measuring: {0:.0f} s of 20", p.seconds) : perfMsg_;
     v.texts["content_installed"] = setup_request::InstalledPacksText();
     v.texts["content_msg"] = contentMsg_;
 #endif
@@ -964,10 +1013,10 @@ void Settings::Read(menu::Values& v) {
         voice::SetDictation(false);  // the page was left while listening
     }
     // The top bar.
-    v.texts["chip_headset"] = headset.empty() ? std::string("Headset not started") : headset;
-    v.texts["chip_controllers"] = controllers.empty() ? std::string("No controllers yet") : controllers;
-    v.texts["chip_calibrated"] = cal.calibrated ? "Calibrated" : "Not calibrated";
-    v.texts["save_msg"] = saveFailed_ ? "Can't save settings: the game's ASI folder is read-only" : "";
+    v.texts["chip_headset"] = headset.empty() ? Tr("Headset not started") : headset;
+    v.texts["chip_controllers"] = controllers.empty() ? Tr("No controllers yet") : controllers;
+    v.texts["chip_calibrated"] = cal.calibrated ? Tr("Calibrated") : Tr("Not calibrated");
+    v.texts["save_msg"] = saveFailed_ ? Tr("Can't save settings: the game's ASI folder is read-only") : "";
     // A newer release than this build, as MEVR Setup's last check found it (the game itself never goes online).
     v.texts["update_msg"] = setup_request::UpdateNoticeText(MEVR_VERSION);
     // Diagnostics > About: what a report needs (the log's attach line says the same).
@@ -1047,12 +1096,12 @@ void Settings::ReadVoice(menu::Values& v, bool enabled, std::string const& model
     v.texts["mic"] = index == -1 ? "default" : index >= 0 && index < count ? std::to_string(index) : "missing";
     v.texts["mic_missing"] = index == -2 && view.listed ? device : std::string();
     v.texts["mic_default"] = view.defaultDevice >= 0 && view.defaultDevice < static_cast<int>(view.devices.size())
-                                 ? "Windows' default communications microphone: " + view.devices[static_cast<std::size_t>(view.defaultDevice)]
-                                 : std::string("Windows' default communications microphone");
-    v.texts["mic_note"] = view.listed ? (view.devices.empty() ? std::string("No microphone found: is the headset connected?") : std::string())
-                                      : view.listNote.empty() ? std::string("Listing the microphones\xE2\x80\xA6") : view.listNote;
+                                 ? TrF("Windows' default communications microphone: {0}", view.devices[static_cast<std::size_t>(view.defaultDevice)])
+                                 : Tr("Windows' default communications microphone");
+    v.texts["mic_note"] = view.listed ? (view.devices.empty() ? Tr("No microphone found: is the headset connected?") : std::string())
+                                      : view.listNote.empty() ? Tr("Listing the microphones\xE2\x80\xA6") : view.listNote;
     v.numbers["voice_key_wait"] = keyWaitMs_ != 0 ? 1.0f : 0.0f;
-    v.texts["voice_key"] = keyWaitMs_ != 0 ? std::string("Press a key\xE2\x80\xA6") : view.key != 0 ? KeyName(view.key) : std::string("None");
+    v.texts["voice_key"] = keyWaitMs_ != 0 ? Tr("Press a key\xE2\x80\xA6") : view.key != 0 ? KeyName(view.key) : Tr("None");
 }
 
 void Settings::WriteVoiceDevice(std::string const& name) {
@@ -1103,7 +1152,7 @@ void Settings::Flush(bool all) {
     if (auto const neural = pendingNeural_.TakeDue(now, all); !neural.empty()) {
         neuralStatus_.clear();
         if (!ApplyNeuralRendering(nr::SetCommand(now, neural).c_str())) {
-            neuralStatus_ = "Cheeky rejected the change. Check its DLSS-NR diagnostics.";
+            neuralStatus_ = Tr("Cheeky rejected the change. Check its DLSS-NR diagnostics.");
         }
     }
     // The settings' edits go in one write: the three games' settings.ini (research/25 section 20), a per-game key to this
@@ -1340,7 +1389,7 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         if (!ReadNeuralRendering().ready) return;
         auto const command = nr::SetCommand(Now(), mode == "on");
         if (!ApplyNeuralRendering(command.c_str())) {
-            neuralStatus_ = "Cheeky rejected the change. Check its DLSS-NR diagnostics.";
+            neuralStatus_ = Tr("Cheeky rejected the change. Check its DLSS-NR diagnostics.");
         }
     } else if (key == "cine_convo" || key == "cine_cut") {
         // One context each: Halcyon's VR conversations (cutscenes) off for the flat screen, else [Cinematics] picks the 3D
@@ -1473,6 +1522,11 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         Put("Spectator", "stabilize", stab == "off" || stab == "strong" ? stab : std::string("gentle"), true);
     } else if (key == "scope_grade") {
         Put("Sights", "scopeCapturePost", onOff("scope_grade"), true);  // the mod applies it to the next scope capture it makes
+    } else if (key == "language") {
+        std::string const code = v.Text("language");
+        languageSetting_ = i18n::Known(code) ? code : "auto";
+        Put("Menu", "language", languageSetting_, true);
+        ApplyLanguage();
     } else if (key == "turn") {
         Put("Comfort", "turn", v.Text("turn") == "snap" ? "snap" : "game", true);
     } else if (key == "snap") {
@@ -1817,9 +1871,9 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         if (!noSave_) {  // as the resolution: GamerSettings.ini only with the profile
             MELEVR::Config::ApplyResolutionForCurrentMode(&wx, &wy);
         }
-        modeNote_ = noSave_ ? std::string("Not saved: the VR settings were reset this session (Advanced > Profiles > Save keeps it).")
-                  : wx > 0 ? std::format("Resolution set to {} \xC3\x97 {}: restart the game to apply this mode.", wx, wy)
-                           : std::string("Restart the game to apply this mode.");
+        modeNote_ = noSave_ ? Tr("Not saved: the VR settings were reset this session (Advanced > Profiles > Save keeps it).")
+                  : wx > 0 ? TrF("Resolution set to {0} \xC3\x97 {1}: restart the game to apply this mode.", wx, wy)
+                           : Tr("Restart the game to apply this mode.");
         log::Info("main menu: VR mode {} ({})", mode, modeNote_);
     } else if (key == "life_size") {
         c.sfr2Metric = v.Flag(key);  // life-size stereo (research/30)
@@ -1929,7 +1983,7 @@ void Settings::Command(std::string const& name, std::string const& argument, men
                 Put(section.c_str(), f.ini, "0", true);
             }
             calibration::InvalidateManualAdjustments();
-            v.texts["manual_live_note"] = "This hand's manual overrides are zero. Guided calibration and runtime poses remain in use.";
+            v.texts["manual_live_note"] = Tr("This hand's manual overrides are zero. Guided calibration and runtime poses remain in use.");
         }
     } else if (name == "gun_from_pistol") {
         // "Use my pistol calibration" (research/126 Q2): the Gun angle that gives the fixed grip the calibrated pistol hold's
@@ -1948,7 +2002,7 @@ void Settings::Command(std::string const& name, std::string const& argument, men
     } else if (name == "dlss_restart" && (v.Flag("dlss_pending") || v.Flag("afw_pending"))) {
         if (dlssConfirmRestart_) {
             Flush(true);
-            dlssRestartMsg_ = saveFailed_ ? "Couldn't save the settings. Check write access before restarting."
+            dlssRestartMsg_ = saveFailed_ ? Tr("Couldn't save the settings. Check write access before restarting.")
                                          : setup_request::RestartGame(renderer::GameWindow());
         }
         dlssConfirmRestart_ = !dlssConfirmRestart_;
@@ -2016,7 +2070,7 @@ void Settings::Command(std::string const& name, std::string const& argument, men
     } else if (name == "measure") {
         measure_ = Measure::WaitRelease;  // the click itself may be a trigger pull
         measureSinceMs_ = Now();
-        measureMsg_ = "Hold both arms straight out to the sides (a T) and pull either trigger.";
+        measureMsg_ = Tr("Hold both arms straight out to the sides (a T) and pull either trigger.");
     } else if (name == "classic") {
         after_ = After::Classic;
     } else if (name == "snapshot") {
@@ -2103,7 +2157,7 @@ void Settings::Command(std::string const& name, std::string const& argument, men
                 MELEVR::Config::LoadProfile(slot);  // Halcyon's own: applies the slot and remembers it as active
                 halcyonDirty_ = false;
                 noSave_ = false;
-                profMsg_ = std::format("Loaded {}.", MELEVR::Config::ProfileName(slot));
+                profMsg_ = TrF("Loaded {0}.", MELEVR::Config::ProfileName(slot));
             } else {
                 MELEVR::Config::SaveProfile(slot);
                 halcyonDirty_ = false;
@@ -2112,7 +2166,7 @@ void Settings::Command(std::string const& name, std::string const& argument, men
                     int wx = 0, wy = 0;
                     MELEVR::Config::ApplyResolutionForCurrentMode(&wx, &wy);  // GamerSettings.ini follows the saved target
                 }
-                profMsg_ = std::format("Saved into {}.", MELEVR::Config::ProfileName(slot));
+                profMsg_ = TrF("Saved into {0}.", MELEVR::Config::ProfileName(slot));
             }
             log::Info("main menu: {}", profMsg_);
         }
@@ -2123,7 +2177,7 @@ void Settings::Command(std::string const& name, std::string const& argument, men
     } else if (name == "reset") {
         if (resetArmedMs_ == 0) {
             resetArmedMs_ = Now();
-            diagMsg_ = "Press Confirm to put the VR view, stereo and HUD settings back to standard for this session.";
+            diagMsg_ = Tr("Press Confirm to put the VR view, stereo and HUD settings back to standard for this session.");
         } else {
             // Halcyon's defaults, live, but what our deploy and the player chose stays: the menu key, no head aim, the
             // render resolution, the first-run notice. Not saved over the profile (Profiles > Save keeps it).
@@ -2151,7 +2205,7 @@ void Settings::Command(std::string const& name, std::string const& argument, men
             resetArmedMs_ = 0;
             noSave_ = true;
             halcyonDirty_ = false;
-            diagMsg_ = "Reset for this session. Not saved: Profiles > Save keeps it; otherwise your profile comes back next launch.";
+            diagMsg_ = Tr("Reset for this session. Not saved: Profiles > Save keeps it; otherwise your profile comes back next launch.");
             log::Info("main menu: renderer settings reset to Halcyon's defaults for this session (menu key, head aim, resolution kept)");
         }
 #else
@@ -2177,7 +2231,7 @@ void Settings::Tick(vr::controllers::State const& live, bool headValid, XrVector
         bool const noTrigger = live.left.trigger < 0.4f && live.right.trigger < 0.4f;
         if (now - measureSinceMs_ > kMeasureTimeoutMs) {
             measure_ = Measure::Idle;
-            measureMsg_ = "Timed out: no trigger pull within 30 seconds.";
+            measureMsg_ = Tr("Timed out: no trigger pull within 30 seconds.");
         } else if (measure_ == Measure::WaitRelease && noTrigger) {
             measure_ = Measure::WaitPull;
         } else if (measure_ == Measure::WaitPull && anyTrigger && live.active && live.left.gripValid && live.right.gripValid) {
@@ -2189,7 +2243,7 @@ void Settings::Tick(vr::controllers::State const& live, bool headValid, XrVector
 #endif
             XrVector3f const d{live.right.grip.position.x - live.left.grip.position.x, live.right.grip.position.y - live.left.grip.position.y,
                 live.right.grip.position.z - live.left.grip.position.z};
-            measureMsg_ = std::format("Measured: {:.2f} m between the controllers. The arm length updates in a few seconds.",
+            measureMsg_ = TrF("Measured: {0:.2f} m between the controllers. The arm length updates in a few seconds.",
                 std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z));
             measure_ = Measure::Idle;
         }
@@ -2212,7 +2266,7 @@ void Settings::Tick(vr::controllers::State const& live, bool headValid, XrVector
     }
     perf::Status const p = perf::GetStatus();
     if (!p.pending && !p.lastCapture.empty()) {
-        perfMsg_ = "Saved in AppData\\Local\\MEVR\\perf. Switch on \"With the latest frame timing\" to put it in a report.";
+        perfMsg_ = Tr("Saved in AppData\\Local\\MEVR\\perf. Switch on \"With the latest frame timing\" to put it in a report.");
     }
 #endif
 }
@@ -2226,7 +2280,7 @@ bool Settings::CancelPending() {
     }
     if (measure_ != Measure::Idle) {
         measure_ = Measure::Idle;
-        measureMsg_ = "Measurement cancelled.";
+        measureMsg_ = Tr("Measurement cancelled.");
         cancelled = true;
     }
     if (keyWaitMs_ != 0) {

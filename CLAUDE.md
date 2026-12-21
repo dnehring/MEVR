@@ -259,6 +259,7 @@ system, and its row in docs/trilogy-parity-ledger.md before porting it.
 | [engine-access.md](docs/systems/engine-access.md) | Script-level hooks' wait, the reflection layer and kept pointers, the encrypted `.text`, Ghidra |
 | [settings-file.md](docs/systems/settings-file.md) | The shared settings file and the ini parsing rules |
 | [repo-tools.md](docs/systems/repo-tools.md) | `tools/motion`, `tools/rig` and `tools/qa-combos` as this file described them |
+| [localization.md](docs/systems/localization.md) | MEVR's own text in the player's language: the .po catalogs, `Tr`/`TrF` in C++, the menu's lookup, `[Menu] language`, `tools/i18n.py` |
 
 ## The test loop
 

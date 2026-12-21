@@ -1207,6 +1207,12 @@ XrCompositionLayerQuad const* Layer(Frame const& frame) {
         g.model->DirtyAll();
         g.needRender = true;
     }
+    if (g.settings->TakeLanguageChanged()) {  // the .rml's text looked up in the new catalog, the computed texts refreshed
+        g.ui->LoadDocument();
+        g.model->Refresh();
+        g.model->DirtyAll();
+        g.needRender = true;
+    }
     if (now - g.lastRefreshMs >= kRefreshEveryMs) {
         g.lastRefreshMs = now;
         g.model->Refresh();

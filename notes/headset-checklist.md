@@ -191,6 +191,11 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
 
 ## 1. Newest (2026-11-03 to 11-05)
 
+### Localization (2026-12-20; docs/systems/localization.md)
+- [ ] Any game: Comfort > This menu > Language, pick Italiano, then Español, Français, Deutsch, Automatic: does the whole menu
+  switch at once, does Automatic follow the game's language, and does any label overflow its button or row (German runs long)?
+- [ ] A native speaker reads each language's pages (the Italian reporter first): wording, the game's own power names.
+
 ### The gradual shoulder stock (2026-12-17; research/133; docs/systems/weapons.md "The shouldered stock")
 - [ ] Calibrated, any game: hold the assault rifle and the sniper rifle with both hands, shoulder them and aim slowly left and
   right, then lower the right hand off the shoulder and back: does the gun follow without ever flipping? With the right hand

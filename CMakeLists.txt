@@ -168,6 +168,7 @@ set(MEVR_CORE_LIB_SOURCES
     src/core/ExeCheck.cpp src/core/ExeCheck.hpp
     src/core/Hook.cpp src/core/Hook.hpp
     src/core/Hotkey.cpp src/core/Hotkey.hpp
+    src/core/I18n.cpp src/core/I18n.hpp
     src/core/Ini.cpp src/core/Ini.hpp
     src/core/Json.cpp src/core/Json.hpp
     src/core/Log.cpp src/core/Log.hpp
@@ -1467,6 +1468,7 @@ if (MEVR_BUILD_TESTS)
         tests/ConversationExitTests.cpp
         tests/SoundPlaceTests.cpp
         tests/GuiEventsTests.cpp
+        tests/I18nTests.cpp
         tests/OmniPadTests.cpp
         tests/TableReturnTests.cpp
         tests/WorldUiReturnTests.cpp
@@ -1767,6 +1769,8 @@ if (MEVR_BUILD_TESTS)
         # CLAUDE.md within its size budget, and its map of docs/systems true (tools/check-claude-md.py, 2026-11-27).
         add_test(NAME mevr-claude-md COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-claude-md.py
             ${CMAKE_CURRENT_SOURCE_DIR})
+        # The language catalogs in line with the menu's text and the C++'s Tr calls, placeholders kept (docs/systems/localization.md).
+        add_test(NAME mevr-i18n COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/i18n.py check)
         # The audit report's picture checks (tools/audit-report.py, research/69 "Obvious bugs, measured"), on made-up snapshots.
         add_test(NAME mevr-audit-report COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/AuditReportTests.py)
         # The one-eye picture check (tools/eye-pair-check.py, research/112) on made-up eye snapshots: a stable pair, one eye

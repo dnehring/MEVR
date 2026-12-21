@@ -119,7 +119,7 @@ Write-Output "Fonts: $fontsDir"
 # reloads them within a second of a change; [Menu] assets in <GAME>MEVR.ini can point at the repo's folder instead.
 $menuDir = Join-Path $asiDir 'menu'
 New-Item -ItemType Directory -Force $menuDir | Out-Null
-Copy-Item (Join-Path $PSScriptRoot '..\assets\menu\*') $menuDir -Force
+Copy-Item (Join-Path $PSScriptRoot '..\assets\menu\*') $menuDir -Recurse -Force  # lang\: the language catalogs (docs/systems/localization.md)
 Write-Output "Menu: $menuDir"
 # The voice orders (research/54): MEVR-Voice.dll with ONNX Runtime next to it in ASI\voice, and the recognizer's models
 # (models/voice/<size>-streaming-en, from tools/fetch-voice.ps1) in ASI\voice\models. The host loads the DLL at attach,

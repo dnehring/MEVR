@@ -287,6 +287,9 @@
 			<div class="gtitle"><span>This menu</span><div class="gline"/></div>
 			<div class="row"><div class="rl"><div class="rlab">Pause while open</div><div class="rdesc">The game waits while you change settings</div></div>
 				<button class="tog" data-class-on="pause" data-event-click="toggle('pause')"><div class="knob"/></button></div>
+			<!-- core/I18n (docs/systems/localization.md): MEVR's own text; Automatic follows the game's language. The names stay in their own language. -->
+			<div class="row"><div class="rl"><div class="rlab">Language</div><div class="rdesc">MEVR's menus. Automatic follows the game's language.</div></div>
+				<div class="seg"><button class="segb" data-class-on="language == 'auto'" data-event-click="pick('language','auto')">Automatic</button><button class="segb" data-class-on="language == 'en'" data-event-click="pick('language','en')">English</button><button class="segb" data-class-on="language == 'it'" data-event-click="pick('language','it')">Italiano</button><button class="segb" data-class-on="language == 'es'" data-event-click="pick('language','es')">Español</button><button class="segb" data-class-on="language == 'fr'" data-event-click="pick('language','fr')">Français</button><button class="segb" data-class-on="language == 'de'" data-event-click="pick('language','de')">Deutsch</button></div></div>
 		</div>
 	</div>
 

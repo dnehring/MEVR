@@ -67,6 +67,9 @@ public:
     std::filesystem::path Assets() const;   // the folder with main.rml: [Menu] assets, else ASI\menu
     std::filesystem::path Fonts() const;    // ASI\fonts
     std::filesystem::path File() const;     // the settings file in use (the three games' settings.ini)
+    std::filesystem::path LanguageDir() const;  // the .po catalogs (core/I18n): Assets()\lang
+    // The language changed since the last call: the menu reloads its document so the .rml's text is looked up again.
+    bool TakeLanguageChanged() { bool const changed = languageChanged_; languageChanged_ = false; return changed; }
 
     // The colour the Display page's adjusted strip shows (the live values, while a slider moves).
     vr::colour::Settings PreviewColour() const { return colour_; }
@@ -75,6 +78,7 @@ public:
 
 private:
     void ReadMenuSection();
+    void ApplyLanguage();
     void Put(char const* section, char const* key, std::string const& value, bool now);
     void Flush(bool all);
     void HalcyonChanged(bool saveNow);
@@ -106,6 +110,9 @@ private:
     float distance_ = 1.3f;
     float width_ = 1.45f;
     std::wstring assets_;
+    std::string languageSetting_ = "auto";  // [Menu] language: "auto" or a code (core/I18n Languages)
+    std::string language_;                  // the code selected (empty: none yet)
+    bool languageChanged_ = false;
     std::uint64_t nextMenuReadMs_ = 0;
     // The arm measurement: arms out to the sides, a trigger pull.
     enum class Measure { Idle, WaitRelease, WaitPull } measure_ = Measure::Idle;

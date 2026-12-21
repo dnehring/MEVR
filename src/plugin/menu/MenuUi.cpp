@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "plugin/menu/MenuUi.hpp"
 
+#include "core/I18n.hpp"
+
 #include "plugin/menu/MenuDecorators.hpp"
 #include "plugin/menu/MenuRenderer.hpp"
 
@@ -37,6 +39,11 @@ struct Ui::System final : Rml::SystemInterface {
             }
         }
         return true;  // never break into a debugger
+    }
+    // Every text node of a document, as the .rml has it, and every data-bound text after its values went in: the selected
+    // language's catalog (core/I18n, docs/systems/localization.md); none or no entry: the English text unchanged.
+    int TranslateString(Rml::String& translated, Rml::String const& input) override {
+        return i18n::TranslateMarkup(input, translated) ? 1 : 0;
     }
     // Our own textures ("mevr:backdrop") aren't files next to the document.
     void JoinPath(Rml::String& translated, Rml::String const& document, Rml::String const& path) override {
@@ -266,7 +273,31 @@ bool Ui::LoadDocument() {
         return false;
     }
     document_->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
+    if (i18n::Current() != "en") {
+        context_->Update();  // the computed styles
+        UpperBeyondAscii(document_);
+    }
     return true;
+}
+
+// RmlUi's text-transform: uppercase turns only a-z (ElementText), so a translated "Spielmenü" would show as "SPIELMENü": the
+// text of every uppercased element is put in capitals here, once per load (core/I18n UpperUtf8). Data-bound text that changes
+// later in such an element keeps the ASCII-only transform.
+void Ui::UpperBeyondAscii(Rml::Element* element) {
+    if (element == nullptr) {
+        return;
+    }
+    if (auto* text = rmlui_dynamic_cast<Rml::ElementText*>(element)) {
+        Rml::Element const* parent = text->GetParentNode();
+        if (parent != nullptr && parent->GetComputedValues().text_transform() == Rml::Style::TextTransform::Uppercase &&
+            i18n::HasNonAscii(text->GetText())) {
+            text->SetText(i18n::UpperUtf8(text->GetText()));
+        }
+        return;
+    }
+    for (int i = 0; i < element->GetNumChildren(); ++i) {
+        UpperBeyondAscii(element->GetChild(i));
+    }
 }
 
 bool Ui::ReloadIfChanged() {

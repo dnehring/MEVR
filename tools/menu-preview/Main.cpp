@@ -4,7 +4,7 @@
 // device of its own (hardware, else WARP), over a stand-in for the game picture blurred by the host's own
 // backdrop passes. Sample values stand in for the real settings.
 //
-//   mevr-menu-preview [output folder] [--warp] [--assets <folder>] [--fonts <folder>] [--gameart <folder>]
+//   mevr-menu-preview [output folder] [--warp] [--assets <folder>] [--fonts <folder>] [--gameart <folder>] [--language <code>]
 //
 // --gameart: a folder holding the movies game/GameArt caches (GUI_SF_Fonts.Fonts.gfx, GUI_SF_Journal.PC_Journal.gfx,
 // GUI_SF_Inventory.PCInventory.gfx; the player's own game data, never committed): the omni-tool rail is drawn in the game's
@@ -29,6 +29,7 @@
 //   menu-alpha.png           the menu texture alone (premultiplied, over a checkerboard)
 //   timing.txt               CPU and GPU time per frame (static, and while the pointer moves)
 
+#include "core/I18n.hpp"
 #include "core/PngFile.hpp"
 #include "core/vr/Colour.hpp"
 #include "core/vr/MenuSettings.hpp"
@@ -312,6 +313,7 @@ int main(int argc, char** argv) {
     fs::path gameArt;
     bool le2 = false;  // also the ME2 pages (le2-*.png) and its palette for the rail
     bool le3 = false;  // the rail in ME3's look (its colours, never ME1's art)
+    std::string language;  // --language it: the menu in that catalog (assets/menu/lang, core/I18n)
     for (int i = 1; i < argc; ++i) {
         std::string const a = argv[i];
         if (a == "--warp") {
@@ -328,6 +330,8 @@ int main(int argc, char** argv) {
             assets = argv[++i];
         } else if (a == "--fonts" && i + 1 < argc) {
             fonts = argv[++i];
+        } else if (a == "--language" && i + 1 < argc) {
+            language = argv[++i];
         } else if (a == "--gameart" && i + 1 < argc) {
             gameArt = argv[++i];
         } else {
@@ -443,6 +447,10 @@ int main(int argc, char** argv) {
         static_cast<int>(mevr::menu::kBackdropHeight));
     ui.GetRenderer()->SetExternalTexture("strip_original", strips.Original(), mevr::menu::kStripWidth, mevr::menu::kStripHeight);
     ui.GetRenderer()->SetExternalTexture("strip_adjusted", strips.Adjusted(), mevr::menu::kStripWidth, mevr::menu::kStripHeight);
+    if (!language.empty()) {
+        auto const catalog = mevr::i18n::SelectFrom(assets / "lang", language);
+        std::printf("language %s: %zu entries\n", language.c_str(), catalog ? catalog->Size() : 0);
+    }
     PreviewBackend backend;
     mevr::menu::Model model;
     if (!model.Bind(ui.Context(), &backend) || !ui.LoadDocument()) {
