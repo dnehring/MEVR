@@ -2,9 +2,9 @@
 """Build the LE2 release patches from the stock and reviewed Firewalker mission cooks.
 
 Firewalker.delta: stock -> the v055 cockpit; Terminal.delta: the v055 cockpit -> the terminal pose clip; Scope.delta: the v055
-cockpit -> v056 (the gun-camera scope rows); Screen.delta: v056 -> v057 (the taller digital screen, tools/hammerhead/scope).
+cockpit -> v056 (the gun-camera scope rows); Screen.delta: v056 -> v058 (the taller digital screen, its bezel and its light on the cabin, tools/hammerhead/scope; v057 was never released).
 Setup applies them in that order from whichever of stock, v055 and v056 it finds. `--scope-only <v055> <v056>` makes
-Scope.delta alone, `--screen-only <v056> <v057>` Screen.delta alone."""
+Scope.delta alone, `--screen-only <v056> <v058>` Screen.delta alone."""
 import argparse
 import ctypes
 from ctypes import wintypes
@@ -18,7 +18,7 @@ COCKPIT = "05fd618aa716a5c3e5f4ca33aab92cbc1cdf1cbb98f7159887e1cf68811ef10f"
 
 TERMINAL = "5832bc0a9bb74590826704a11acfe7d671ad5dd11104a9ece0657f5930931ed0"
 SCOPED = "10225b39d9d06e495e87546c5ef183128594266d76b8342855019fd356e4ffca"
-SCREEN = "0068d9e3083ac69aac7bc2a73fe37ef08689b66a34b8d354e4e87075dc65025f"
+SCREEN = "997ce422c974857b782fb5342d4fee4ea234174275f1cf672ba97a548d052a0d"
 
 
 class DeltaInput(ctypes.Structure):

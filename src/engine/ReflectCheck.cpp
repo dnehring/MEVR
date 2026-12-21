@@ -2972,6 +2972,14 @@ void CheckLe2HammerheadScope() {
     PARAM(UMaterialInstanceConstant_execSetTextureParameterValue_Parms, "Engine.MaterialInstanceConstant.SetTextureParameterValue", ParameterName);
     PARAM(UMaterialInstanceConstant_execSetTextureParameterValue_Parms, "Engine.MaterialInstanceConstant.SetTextureParameterValue", Value);
     PARMS(UMaterialInstanceConstant_execSetTextureParameterValue_Parms, "Engine.MaterialInstanceConstant.SetTextureParameterValue");
+    // v058's light spill: its band materials' colour read, then their opacity set with the sweep.
+    CheckField("Engine.MaterialInstanceConstant", "VectorParameterValues", SDK_FIELD(UMaterialInstanceConstant, VectorParameterValues));
+    CheckElement("Engine.MaterialInstanceConstant", "VectorParameterValues", sizeof(FVectorParameterValue));
+    CheckPath("Engine.MaterialInstanceConstant", {"VectorParameterValues", "ParameterName"}, SDK_AT(offsetof(FVectorParameterValue, ParameterName), 8));
+    CheckPath("Engine.MaterialInstanceConstant", {"VectorParameterValues", "ParameterValue"}, SDK_AT(offsetof(FVectorParameterValue, ParameterValue), 16));
+    PARAM(UMaterialInstanceConstant_execSetVectorParameterValue_Parms, "Engine.MaterialInstanceConstant.SetVectorParameterValue", ParameterName);
+    PARAM(UMaterialInstanceConstant_execSetVectorParameterValue_Parms, "Engine.MaterialInstanceConstant.SetVectorParameterValue", Value);
+    PARMS(UMaterialInstanceConstant_execSetVectorParameterValue_Parms, "Engine.MaterialInstanceConstant.SetVectorParameterValue");
 }
 
 // The galaxy map over the CIC's projector (game/GalaxyProjectorFlow, ME2's adapter game/Le2GalaxyCapture): the shared

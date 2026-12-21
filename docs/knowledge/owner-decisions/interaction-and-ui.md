@@ -92,7 +92,11 @@ button mapping or control flow goes to the owner as options before it is built o
   along the cannon's aim over the windshield (30, 12, 5 degrees, off) with a reticle over its centre, then back. On
   2026-12-21 the owner asked for more height and the Mako V2 cockpit's digital look, "to make it look more obvious that this
   isn't a real display", and chose: the screen past the glass over the roof's edge and the dash, the V2's blue film,
-  scanlines, and a frame with a readout (not an edge vignette and grain).
+  scanlines, and a frame with a readout (not an edge vignette and grain). The same day, for the blend the Mako had between its
+  interior and the digital view ("it felt like an extension") and for the teammates who will sit in front, the owner chose:
+  the cabin in front (only the bare shell behind the picture; the overhead display, the controls, the body and anyone seated
+  ahead drawn over it), the screen's light spilling onto the cabin and fading with the zoom, and a bezel with a header strip
+  round it (not soft, feathered edges).
   [mako.md "The Hammerhead's gun-camera zoom"](../../systems/mako.md#the-hammerheads-gun-camera-zoom).
 - **ME3's mounted guns are grabbed, not entered** (2026-11-25): the player walks up to an unmanned gun (A never walks Shepard
   to it), closes both hands on its grips, the hands drawn closed on them as on the Mako's controls, and uses it at once; the

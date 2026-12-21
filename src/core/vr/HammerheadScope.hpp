@@ -8,7 +8,8 @@
 // The Hammerhead's gun-camera zoom on its forward display (the owner, 2026-12-16: "Mako V2 style zoom"; game/HammerheadScope):
 // the rules, free of the engine. The right stick's click steps the field as the Mako V2's does (game/CockpitProbe's ZoomTick:
 // 30, 12, 5 degrees, then off); the package's 20 scope rows sweep in from the top while a field is held and out from the
-// bottom when it isn't; the reticle shows once the picture is whole, and with it (v057) the frame and the field's readout.
+// bottom when it isn't; the reticle shows once the picture is whole, and with it (v057) the frame and the field's readout; v058's
+// bezel stands while the picture is out, and its blue light on the cabin rises and falls with the sweep.
 namespace mevr::vr::hammerhead_scope {
 
 inline constexpr std::array<float, 3> kFields{30.0f, 12.0f, 5.0f};  // horizontal, degrees (ME1's Mako V2)
@@ -34,7 +35,14 @@ struct Shown {
     int rows = 0;          // the top `rows` of the kRows rows are drawn
     bool reticle = false;  // the whole picture is up
     bool capture = false;  // the camera must render (any row drawn, or about to be)
+    bool housing = false;  // v058's bezel: up from the press until the picture has rolled back in
+    float glow = 0.0f;     // v058's light spill on the cabin, 0..1 with the picture's sweep
 };
+
+// The light spill's opacity for a glow, quantized so the material is set only when it visibly changes.
+inline float SpillOpacity(float base, float glow) {
+    return base * std::round(std::clamp(glow, 0.0f, 1.0f) * 32.0f) / 32.0f;
+}
 
 // One step of the sweep: `progress` (0 nothing, 1 the whole picture) toward `on`.
 inline Shown Advance(float& progress, bool on, float deltaSeconds) {
@@ -45,6 +53,8 @@ inline Shown Advance(float& progress, bool on, float deltaSeconds) {
     shown.rows = progress >= 1.0f ? kRows : std::clamp(static_cast<int>(std::ceil(eased * kRows)), 0, kRows);
     shown.reticle = progress >= 1.0f;
     shown.capture = on || progress > 0.0f;
+    shown.housing = shown.capture;
+    shown.glow = progress >= 1.0f ? 1.0f : eased;
     return shown;
 }
 

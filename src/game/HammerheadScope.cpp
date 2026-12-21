@@ -28,6 +28,7 @@
 #include <numbers>
 #include <optional>
 #include <sstream>
+#include <vector>
 
 namespace mevr::game::hammerhead_scope {
 namespace {
@@ -46,6 +47,22 @@ ue3::FieldRef gTextureParameterName{gTextureParameters, "ParameterName"};
 ue3::ClassRef gMicClass{"Engine.MaterialInstanceConstant", ue3::kEveryGame};
 ue3::FunctionRef gSetHidden{"Engine.PrimitiveComponent.SetHidden", ue3::kEveryGame};
 ue3::FunctionRef gSetTexture{"Engine.MaterialInstanceConstant.SetTextureParameterValue", ue3::kEveryGame};
+ue3::FieldRef gVectorParameters{"Engine.MaterialInstanceConstant", "VectorParameterValues", ue3::kEveryGame};
+ue3::FieldRef gVectorParameterName{gVectorParameters, "ParameterName"};
+ue3::FieldRef gVectorParameterValue{gVectorParameters, "ParameterValue"};
+ue3::FunctionRef gSetVector{"Engine.MaterialInstanceConstant.SetVectorParameterValue", ue3::kEveryGame};
+
+struct Colour {
+    float r = 0, g = 0, b = 0, a = 0;
+};
+
+// One of v058's light-spill materials: its colour parameter as the package has it.
+struct Light {
+    ue3::Kept material;
+    ue3::Name parameter{};
+    Colour base;
+    float applied = -1.0f;  // the opacity last written
+};
 
 constexpr int kTargetWidth = 1536;    // the picture spans ~120 degrees of the view: about the headset's own density
 constexpr float kDefaultLens = 350.0f;  // units ahead of the eye along the aim: clear of the nose
@@ -56,8 +73,12 @@ struct Parts {
     ue3::Kept reticle, cabin, material;
     ue3::Kept frame;                                   // v057: the brackets and FWD OPTIC
     std::array<ue3::Kept, rules::kFields.size()> fields;  // v057: FOV 30, 12, 5
+    ue3::Kept bezel;                                   // v058: the housing round the screen
+    std::vector<ue3::Kept> spill;                      // v058: the screen's light on the cabin, a part per band (or more)
+    std::vector<Light> lights;                         // their materials, one per band
     ue3::Name parameter{};
     bool screen = false;  // v057's taller screen (the frame and every readout found); else v056's rows
+    bool blend = false;   // v058's bezel and light spill
     bool complete = false;
 };
 
@@ -73,6 +94,8 @@ struct State {
     int rowsShown = 0;
     bool reticleShown = false;
     int fieldShown = -1;  // the readout drawn
+    bool housingShown = false;
+    float glowShown = 0.0f;
     bool wasDown = false;
     capture_rig::Rig rig;
     bool textureSet = false;
@@ -156,6 +179,19 @@ Parts Find(ue3::Object* pawn) {
             if (mesh.size() == 12 && mesh.starts_with("HH57_Field")) std::from_chars(mesh.data() + 10, mesh.data() + 12, field);
             int const index = rules::FieldIndex(static_cast<float>(field));
             if (index >= 0) parts.fields[index] = ue3::Kept(component);
+        } else if (name.starts_with("HH58Bezel")) {
+            parts.bezel = ue3::Kept(component);
+        } else if (name.starts_with("HH58Spill")) {
+            parts.spill.push_back(ue3::Kept(component));
+            auto const materials = gMaterials.ElementsOf(component, 8);
+            ue3::Object* const* const first = materials ? static_cast<ue3::Object* const*>(materials->At(0)) : nullptr;
+            ue3::Object* const material = first != nullptr ? *first : nullptr;
+            if (material == nullptr || !r.IsA(material, gMicClass.Get()) ||
+                std::any_of(parts.lights.begin(), parts.lights.end(), [&](Light const& l) { return l.material.Live() == material; })) continue;
+            auto const vectors = gVectorParameters.ElementsOf(material, 16);
+            ue3::Name const* const parameter = vectors && vectors->count > 0 ? gVectorParameterName.In<ue3::Name>(vectors->At(0)) : nullptr;
+            Colour const* const colour = vectors && vectors->count > 0 ? gVectorParameterValue.In<Colour>(vectors->At(0)) : nullptr;
+            if (parameter != nullptr && colour != nullptr) parts.lights.push_back({ue3::Kept(material), *parameter, *colour});
         } else if (!parts.cabin && name.starts_with("HH35Cabin")) {
             parts.cabin = ue3::Kept(component);
         }
@@ -166,6 +202,7 @@ Parts Find(ue3::Object* pawn) {
     if (parameter == nullptr) return Parts{};
     parts.parameter = *parameter;
     parts.screen = parts.frame && std::all_of(parts.fields.begin(), parts.fields.end(), [](ue3::Kept const& k) { return bool(k); });
+    parts.blend = parts.screen && parts.bezel && !parts.spill.empty() && !parts.lights.empty() && gSetVector.Get() != nullptr;
     parts.pawn = ue3::Kept(pawn);
     parts.chassis = ue3::Kept(*chassis);
     parts.complete = true;
@@ -186,10 +223,35 @@ void ShowRows(int rows, bool reticle) {
     g.fieldShown = field;
 }
 
+// v058's bezel and the light spill: the spill's materials at their opacity for the glow before its parts show, and back at the
+// package's opacity once hidden (so a later Find reads the package's values).
+void ShowBlend(bool housing, float glow) {
+    if (!g.parts.blend) return;
+    if (housing != g.housingShown) {
+        SetHidden(g.parts.bezel, !housing);
+        g.housingShown = housing;
+    }
+    float const level = rules::SpillOpacity(1.0f, glow);
+    if (level == g.glowShown) return;
+    for (Light& light : g.parts.lights) {
+        ue3::Object* const material = light.material.Live();
+        float const alpha = level > 0.0f ? light.base.a * level : light.base.a;
+        if (material == nullptr || alpha == light.applied) continue;
+        Colour const colour{light.base.r, light.base.g, light.base.b, alpha};
+        if (CallOn(material, gSetVector, [&](ue3::Params& p) { return p.Set("ParameterName", light.parameter) && p.Set("Value", colour); }))
+            light.applied = alpha;
+    }
+    for (ue3::Kept const& part : g.parts.spill) SetHidden(part, level <= 0.0f);
+    g.glowShown = level;
+}
+
 void Drop(char const* why) {
     if (g.parts.complete) {
         g.rowsShown = -1;
         ShowRows(0, false);
+        g.glowShown = -1.0f;
+        g.housingShown = true;
+        ShowBlend(false, 0.0f);
     }
     if (g.rig.Alive()) g.rig.Destroy(why);
     else g.rig.Forget();
@@ -200,6 +262,8 @@ void Drop(char const* why) {
     g.rowsShown = 0;
     g.reticleShown = false;
     g.fieldShown = -1;
+    g.housingShown = false;
+    g.glowShown = 0.0f;
 }
 
 ue3::Vector Forward(ue3::Rotator const& r) {
@@ -262,6 +326,7 @@ void Tick(float deltaSeconds) {
         g.lastPawn = pawn;
         g.parts = Find(pawn);
         NoteWhy(!g.parts.complete ? "no scope rows on the pawn"
+                : g.parts.blend   ? std::format("the v058 screen is on this vehicle (bezel, {} spill parts in {} bands)", g.parts.spill.size(), g.parts.lights.size())
                 : g.parts.screen  ? "the v057 screen is on this vehicle"
                                   : "the v056 scope rows are on this vehicle");
     }
@@ -278,6 +343,7 @@ void Tick(float deltaSeconds) {
             g.field = 0.0f;
             g.progress = 0.0f;
             ShowRows(0, false);
+            ShowBlend(false, 0.0f);
             if (g.rig.Alive()) g.rig.SetEnabled(false);
         }
         NoteWhy("the cockpit isn't drawn");
@@ -301,6 +367,7 @@ void Tick(float deltaSeconds) {
     if (shown.capture) {
         if (!EnsureCapture(lens) || !SetTexture()) {
             ShowRows(0, false);
+            ShowBlend(false, 0.0f);
             return;
         }
         if (g.field > 0.0f) g.rig.SetFov(g.field);
@@ -313,6 +380,7 @@ void Tick(float deltaSeconds) {
         NoteWhy("see-through (R3 zooms)");
     }
     ShowRows(shown.rows, shown.reticle);
+    ShowBlend(shown.housing, shown.glow);
 }
 
 void Stop(bool exiting) {
@@ -326,9 +394,10 @@ void Stop(bool exiting) {
 }
 
 std::string Status() {
-    return std::format("hhscope: {} | field {:.0f} rows {}/{} reticle {} readout {} capture {} ({} ticks) lens {:.0f}",
+    return std::format("hhscope: {} | field {:.0f} rows {}/{} reticle {} readout {} bezel {} glow {:.2f} capture {} ({} ticks) lens {:.0f}",
         g.why, g.field, g.rowsShown, rules::kRows, g.reticleShown ? "on" : "off",
         g.fieldShown >= 0 ? std::format("{:.0f}", rules::kFields[g.fieldShown]) : std::string("none"),
+        g.housingShown ? "on" : "off", g.glowShown,
         g.rig.Alive() ? (g.rig.Enabled() ? "on" : "parked") : "none", g.rig.EnabledTicks(), g.lens);
 }
 

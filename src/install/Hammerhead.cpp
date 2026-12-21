@@ -38,15 +38,15 @@ bool InstallHammerhead(Transaction& tx, Payload const& payload) {
     constexpr char scopedHash[] = "10225b39d9d06e495e87546c5ef183128594266d76b8342855019fd356e4ffca";
     constexpr std::uint32_t scopedSize = 22463425;
     constexpr char scopeHash[] = "78dc410a063d659b76b1ea980d6a59132ca52270a291edb514439e09a8fe47c6";
-    // ...and v057, what Screen.delta makes of v056: the taller screen with the Mako V2's film, scanlines and labels
-    // (tools/hammerhead/scope, game/HammerheadScope). What is written.
-    constexpr char fitted[] = "0068d9e3083ac69aac7bc2a73fe37ef08689b66a34b8d354e4e87075dc65025f";
-    constexpr char screenHash[] = "219d612fa504e222a814199c13f60dcd9463b37f03c7b68c69fe44da91713477";
+    // ...and v058, what Screen.delta makes of v056: the taller screen with the Mako V2's film, scanlines and labels, its bezel and
+    // its light on the cabin (tools/hammerhead/scope, game/HammerheadScope; v057 was never released). What is written.
+    constexpr char fitted[] = "997ce422c974857b782fb5342d4fee4ea234174275f1cf672ba97a548d052a0d";
+    constexpr char screenHash[] = "5ce25798034be7d2607949775553937376b4903a629e2c8e56f018626bcc5b6a";
     constexpr char clipPath[] = "Game/ME2/Binaries/Win64/ASI/HammerheadTerminal.mevrclip.json";
     constexpr char clipHash[] = "5832bc0a9bb74590826704a11acfe7d671ad5dd11104a9ece0657f5930931ed0";
     constexpr char clipPatchHash[] = "75b030022e0347467376fafa66a27ec32137f281da9898d7c298c04f6ced2c85";
-    constexpr std::uint32_t size = 22559507;
-    constexpr toc::Digest digest{0xc5,0xf7,0xc8,0x40,0x2d,0x96,0xef,0xfe,0x5d,0x86,0x8c,0x6a,0x2a,0x5a,0xc3,0x97,0xe4,0x8e,0x89,0x5e};
+    constexpr std::uint32_t size = 23466253;
+    constexpr toc::Digest digest{0x0c,0x10,0x3c,0xb4,0x16,0x99,0xa4,0x22,0x4a,0xbe,0xa9,0x63,0x6f,0x09,0x51,0x92,0x8e,0xb4,0xfa,0x16};
 
     auto const& layout = tx.Where();
     auto const patchPath = payload.dir / L"hammerhead/Firewalker.delta";
@@ -68,7 +68,7 @@ bool InstallHammerhead(Transaction& tx, Payload const& payload) {
     auto const current = original ? Sha256(*original) : std::string();
     std::optional<std::string> cockpit;  // v055: the stock mission's cockpit, the base of the terminal clip and of the scope
     std::optional<std::string> scoped;   // v056: the scope rows, the base of the screen
-    std::optional<std::string> screen;   // v057: what is written
+    std::optional<std::string> screen;   // v058: what is written
     if (current == cockpitHash) {
         cockpit = original;  // an earlier Setup's cockpit: the scope and the screen are new
     } else if (current == scopedHash) {

@@ -1490,7 +1490,9 @@ turning; snapshots and probes), never worn.
   throttle and stick in your hands, the forward display. Say whether the cockpit may become the default.
 - [ ] In the cockpit, click the right stick: a screen fills top-down from the roof's edge to the dash with the gun camera's
   picture along the cannon's aim (30°, then 12°, 5°, then back to the window), the red cross over its centre, `FWD OPTIC` and
-  `FOV 30°` across its top, a blue film and faint scanlines over it (v057, 2026-12-21). Whether it is tall enough now, whether
+  `FOV 30°` across its top, a blue film and faint scanlines over it (v057, 2026-12-21), inside a dark bezel with a header strip
+  while its blue light rises on the roof, the dash and the walls and fades when it rolls back (v058). Whether the light reads
+  as the screen's and the cabin as one with the picture, whether it is tall enough now, whether
   it reads as a display without the film dimming the picture too much and without the scanlines shimmering, whether it lines
   up with where the shots land, whether R3's double click (the recenter) stepping it twice bothers you
   (docs/systems/mako.md "The Hammerhead's gun-camera zoom").

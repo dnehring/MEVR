@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The Hammerhead's gun-camera zoom (core/vr/HammerheadScope; game/HammerheadScope): the click steps 30, 12, 5, off as ME1's
 // Mako V2; the rows sweep in from the top over 0.42 s with the reticle only once whole, out over 0.3 s, the capture on while
-// any row shows; the render target keeps the cook's picture aspect (v057's, or v056's); the readout names the field held.
+// any row shows; the render target keeps the cook's picture aspect (v057's, or v056's); the readout names the field held;
+// v058's bezel stands from the press until the picture is back in, its light on the cabin rising and falling with the sweep.
 
 #include "core/vr/HammerheadScope.hpp"
 
@@ -76,6 +77,30 @@ void Readout() {
     CHECK(hs::FieldIndex(20.0f) == -1);  // a forced field between the steps has no readout
 }
 
+void Blend() {
+    float progress = 0.0f;
+    hs::Shown shown = hs::Advance(progress, false, 0.016f);
+    CHECK(!shown.housing && shown.glow == 0.0f);
+    shown = hs::Advance(progress, true, 0.0f);
+    CHECK(shown.housing && shown.glow == 0.0f);  // the bezel at the press, before any light
+    float last = 0.0f;
+    bool rose = true;
+    for (int i = 0; i < 40; ++i) {
+        shown = hs::Advance(progress, true, 0.016f);
+        rose = rose && shown.glow >= last;
+        last = shown.glow;
+    }
+    CHECK(rose && shown.glow == 1.0f && shown.housing);
+    shown = hs::Advance(progress, false, 0.016f);
+    CHECK(shown.housing && shown.glow < 1.0f && shown.glow > 0.0f);  // dims as the picture rolls in, the bezel stays
+    for (int i = 0; i < 30; ++i) shown = hs::Advance(progress, false, 0.016f);
+    CHECK(!shown.housing && shown.glow == 0.0f);
+    CHECK(hs::SpillOpacity(0.3f, 1.0f) == 0.3f);
+    CHECK(hs::SpillOpacity(0.3f, 0.0f) == 0.0f);
+    CHECK(hs::SpillOpacity(0.3f, 0.5f) == 0.15f);
+    CHECK(hs::SpillOpacity(0.3f, 0.501f) == hs::SpillOpacity(0.3f, 0.5f));  // quantized: no material write for a tiny change
+}
+
 } // namespace
 
 int RunHammerheadScopeTests() {
@@ -84,6 +109,7 @@ int RunHammerheadScopeTests() {
     Sweep();
     Target();
     Readout();
+    Blend();
     std::printf("HammerheadScopeTests: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }

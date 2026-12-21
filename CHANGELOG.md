@@ -9,8 +9,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 - **The Hammerhead's zoom camera is taller and looks like a screen.** The picture now runs from the roof's edge down over
   the dash instead of filling only the windshield, behind a blue display film with faint scan lines, corner brackets, a
-  FWD OPTIC label and the zoom (FOV 30°, 12°, 5°), as in the Mako's cockpit. MEVR Setup updates the cockpit on Install or
-  Repair.
+  FWD OPTIC label and the zoom (FOV 30°, 12°, 5°), as in the Mako's cockpit. It sits in a dark housing, the overhead display
+  and your hands stay in front of it, and its blue light falls on the roof, the dash and the walls around it, fading in and
+  out with the zoom. MEVR Setup updates the cockpit on Install or Repair.
 - **The game in your language.** If you chose your language in Steam (the game's Properties > Language), Mass Effect now
   starts in it with MEVR too; before, MEVR started it in English unless the Legendary Edition launcher's own settings named
   a language.
