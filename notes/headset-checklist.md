@@ -204,6 +204,16 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
 
 ## 1. Newest (2026-11-03 to 11-05)
 
+### ME1 Citadel: the left eye judders and smears on head turns (owner's reports 2026-12-20-220135/-220259/-220334-LE1)
+Reported on 0.5.4+32985cac22, Quest Pro over Virtual Desktop's OpenXR runtime, sharePass 5, FSR 1792x1920 -> 2688x2880; motion
+sickness. Not frame time (89.8 fps of 90, render thread 5.2 ms, 0.1% over) and not the pose (MEVR-TAGDEPTH: drawn pose exact,
+mean 0.00 deg). Fake headset 2026-12-20 (session `2026-12-20_22-22-33-eyejudder`, the same build, John02_89, the report's
+recording looped): both eyes sharp in every snapshot, flicker-grab 0 smeared frames in all four phases, the motion blur forced on
+included (the native guard holds). So the fake headset can't show it; what is left is the real headset's timing or runtime.
+- [ ] Same place on SteamVR (Link or Steam Link) instead of Virtual Desktop: does the left eye still judder? (one runtime vs ours)
+- [ ] If it does: `[Performance.LE1] sharePass` stays 5 (owner's rule); take a perf-probe capture and a snapshot pair mid-turn.
+- [ ] The floor "texture that follows the headset in both eyes" near the water (220259): a reflection? Snapshot it where seen.
+
 ### Localization (2026-12-20; docs/systems/localization.md)
 - [ ] Any game: Comfort > This menu > Language, pick Italiano, then Español, Français, Deutsch, Automatic: does the whole menu
   switch at once, does Automatic follow the game's language, and does any label overflow its button or row (German runs long)?
