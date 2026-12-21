@@ -210,10 +210,18 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
 
 ### ME1 Citadel: the left eye judders and smears on head turns (owner's reports 2026-12-20-220135/-220259/-220334-LE1)
 Reported on 0.5.4+32985cac22, Quest Pro over Virtual Desktop's OpenXR runtime, sharePass 5, FSR 1792x1920 -> 2688x2880; motion
-sickness. Not frame time (89.8 fps of 90, render thread 5.2 ms, 0.1% over) and not the pose (MEVR-TAGDEPTH: drawn pose exact,
-mean 0.00 deg). Fake headset 2026-12-20 (session `2026-12-20_22-22-33-eyejudder`, the same build, John02_89, the report's
-recording looped): both eyes sharp in every snapshot, flicker-grab 0 smeared frames in all four phases, the motion blur forced on
-included (the native guard holds). So the fake headset can't show it; what is left is the real headset's timing or runtime.
+sickness. The render thread had room (89.8 fps of 90, 5.2 ms busy; the report has no GPU times) and the pose is exact
+(MEVR-TAGDEPTH: mean 0.00 deg). Fake headset 2026-12-20, the same build, the report's recording looped:
+1. Null driver, John02_89 (a wall by the Presidium water; session `2026-12-20_22-22-33-eyejudder`): both eyes sharp, flicker-grab
+   0 smeared frames in four phases, motion blur forced on included (the native guard holds).
+2. mevrfake `quest3-steamvr` (2688x2880, 90 Hz), the owner's 21:58 autosave in the Citadel Tower (STA70; the report was 5 min
+   later there; session `2026-12-20_22-41-39-eyejudder2`, perf `2026-12-20_22-44-16-eyejudder-tower`): **the GPU sets the pace at
+   11.02 ms median of the 11.11 ms budget (99%), p90 11.47, max 13.5**; its per-frame span (an upper bound) is over the budget in
+   38% of frames, in runs of 1-4. Render thread 3.0 ms. Eyes still sharp, 0 smeared frames. Not on the fake: Virtual Desktop's
+   own GPU work (encode) on top, which would push the tower past 90.
+Lead: GPU headroom in the tower, not CPU; the left-eye-only part is not explained yet. The report's planar reflections were off
+(`capture hold ... planarReflections = 0`), so the floor's moving highlight is its specular/cubemap, not a capture.
+- [ ] Same place, a lighter performance mode in our menu: does the judder stop? (yes: GPU headroom, fixed in the mod's defaults)
 - [ ] Same place on SteamVR (Link or Steam Link) instead of Virtual Desktop: does the left eye still judder? (one runtime vs ours)
 - [ ] If it does: `[Performance.LE1] sharePass` stays 5 (owner's rule); take a perf-probe capture and a snapshot pair mid-turn.
 - [ ] The floor "texture that follows the headset in both eyes" near the water (220259): a reflection? Snapshot it where seen.
