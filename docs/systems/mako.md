@@ -31,7 +31,12 @@ Aiming, driving and riding in the cockpit. Moved verbatim from CLAUDE.md on 2026
   taken from the moment the player sits down, not only after the first grab, so the Mako idles until the lever is grabbed. Before,
   a player who never grabbed drove on the game's camera-relative steering, its axes turned by the centre screen's camera (the right
   stick's pan, `followCamera`): a player's report of the left stick "completely backwards" round corners. The chase view
-  (`[Cockpit] enabled = 0`) keeps the game's own thumbstick driving until a grab. With `[Mako] controls = 0` nothing is taken.
+  (`[Cockpit] enabled = 0`) keeps the game's own thumbstick driving until a grab. Riding, the lever and stick are on whatever
+  `[Mako] controls` says (it chooses for the chase view only). **Nothing acts off the controls** (the owner, 2026-12-21): while the
+  pad's drive is taken, the right trigger is the machine gun's only on the stick and a squeeze away from them is neither the
+  cannon's RB nor the boost's LB (`game/GamepadMapping`, host code, on top of the X, Y and A rules of 2026-11-03); with the head
+  aiming and the right hand off the stick, the turret holds where it was and neither the reticle nor the aiming screen shows
+  (`game/Mako`, `Why::HeadOffStick`).
   **The stick tilts** (2026-11-03, research/47 "The stick tilts"): the hand's travel from the grab as a tilt; left/right steer; while the jump jets (`bJumpJetsOn`)
   fire, the tilt tips the Mako's rigid body (forward/back `thrusterPitchDeg` 20, left/right `thrusterRollDeg` 15, since 2026-11-04; the
   jets push along its up, so it drifts that way: a full tilt gains 15.5 m/s forward or 11-13 m/s sideways per burst, measured; the
@@ -105,6 +110,10 @@ ME2's Hammerhead (Firewalker's `BioD_N7DriveBy`, the cockpit MEVR Setup installs
 windshield, 30, 12, 5 degrees, then off (ME1's `ZoomTick` fields), with a red reticle over its centre. Since v057 (2026-12-21,
 the owner: "more vertical height for the fake window" and the Mako V2's "digital view effect") it is a screen taller than the
 windshield with the V2's blue film, faint scanlines, corner brackets, a `FWD OPTIC` label and the field's readout (`FOV 30°`).
+Since v058 (2026-12-21, the owner: the Mako "did blend the interior and digital view so it felt like an extension", and the
+teammates seated in front must stay visible) the cabin stays in front of the screen and the screen lights the cabin: only the
+bare shell lies behind the picture, a dark bezel with a header strip holds it, and its blue light spills onto the roof, the dash
+and the walls round it, rising and falling with the zoom as the V2's cabin light does.
 
 - **The surface is the package's** (v057, `tools/hammerhead/scope`: `dotnet run --project tools/hammerhead/scope -c Release --
   <v055 mission> <v057 mission>`, then `--verify`; v056's windshield-only rows came from the tool at 204a8a0e). The screen is a
@@ -121,13 +130,26 @@ windshield with the V2's blue film, faint scanlines, corner brackets, a `FWD OPT
   at 0.30, it buried the picture on the fake headset). `HH56Reticle` a red cross 1.4° wide in front of the screen wherever it
   lies; `HH57Frame` the four brackets and `FWD OPTIC` (5×7 pixel glyphs, 0.24° a pixel) and one `HH57Field` per step
   (meshes `HH57_Field30`, `12`, `05`), cyan (`HH57Glow`), the labels 40° out each side so they sit in the view looking ahead.
+  v058's cook sorts the drawn parts: the shell (the surface above is built from it), the fittings that hang in the cabin (the
+  overhead display, `HH50_header0`: the screen moves behind it, 3 units behind its back over its outline grown two cells, 506
+  cells, 94 of them held 3 units in front of the shell) and the seated driver and controls under the screen
+  (`MEVR_HH35_HHChunk028`-`040`, the boots at the pedals and the hands: shell for the screen, never lit). `HH58Bezel` (mesh
+  `HH58_Bezel`): a housing 1.4° wide at the sides with a 3° header strip along the top, near black (`HH58Bezel`, 0.96), and a
+  thin grey-blue lip at its inner edge (`HH58Lip`). `HH58Spill`: the light on the cabin, every drawn front face within 9° of the
+  screen's edge (not the seated driver's) that the eye sees (a depth map of the drawn parts), split where it crosses bands, in
+  12 bands of 0.75° each with its own material (`HH58Spill00`-`11`, the film's blue, opacity 0.29 at the edge falling straight
+  to 0 at 9°), lifted 0.25 units toward the eye, in the face's own winding (the cabin's meshes carry both; a back face is culled
+  as its face is): 72,692 triangles, one part per band. Only the faces the eye sees: the first cook, both windings and every
+  hidden layer, made 3 million; the seated driver lit made blue sawtooth bands over the boots and gloves.
   All hidden in the package; the host's cockpit code (`UpdateHammerheadCockpit`) never touches them.
 - **The picture is the mod's** (`game/HammerheadScope`, ME2 only; rules `core/vr/HammerheadScope`, unit-tested): with the
   cabin drawn, R3 steps the field; a scene capture of its own (`game/SceneCaptureRig`, 1536×472 on v057, 1536×348 on v056, no
   post-process chain as every sequel capture) stands 350 units ahead of the eye along the controller's rotation (the cannon's
   aim) and renders into the rows' material; the rows sweep in from the top over 0.42 s, the reticle, the frame and the field's
-  readout once whole, and out over 0.3 s, the capture parked when none show. Another pawn, the cockpit hidden or a level change
-  drops it.
+  readout once whole, and out over 0.3 s, the capture parked when none show. v058: the bezel stands from the press until the
+  picture is back in, and the spill shows at its package opacity times the sweep's eased progress (quantized to 1/32, a
+  `SetVectorParameterValue` on each band's material only when that changes; hidden at 0, the package's values back when
+  hidden). Another pawn, the cockpit hidden or a level change drops it.
 - `[Hammerhead] scope = 0` turns it off. `mevr hhscope [status|on|off|auto|anyview [off]|zoom 30|12|5|off|auto|lens <units>]`
   (`anyview`: run without the host's cockpit drawn, a test of the capture from the chase view); log `hammerhead scope:`.
 - **In the game** (fake headset, 2026-12-16, `BioP_N7DriveBy` by console): the rows found on the vehicle, the material showing
@@ -141,7 +163,11 @@ windshield with the V2's blue film, faint scanlines, corner brackets, a `FWD OPT
   of 1449, v056's 505), the strut covered, `FWD OPTIC` and `FOV 30°` then `FOV 5°` across its top, the scanlines faint, the
   whole cross in front, alike in both eyes; `zoom off` hides it all and parks the capture. Left for the headset: the R3 press,
   the picture against where shots land, whether the film's blue and the scanlines read as a display without dimming it.
-- **Setup:** `assets/hammerhead/Scope.delta` makes v056 of v055 and `Screen.delta` v057 of v056
+  v058 (2026-12-21, snapshots `14-17-27-993` at 30°, `14-17-41-090` at 5°): the bezel and its header strip round the screen,
+  the overhead display in front of the picture, the blue light on the roof liner, the side walls and the floor fading out,
+  the boots, the gloves and the controls unlit; `zoom off` hides the bezel and the light (`bezel off glow 0.00`). Left for the
+  headset: whether the light reads as the screen's and the bezel as a housing.
+- **Setup:** `assets/hammerhead/Scope.delta` makes v056 of v055 and `Screen.delta` v058 of v056 (v057 was never released)
   (`tools/hammerhead/build-patch.py --scope-only`, `--screen-only`), after `Firewalker.delta` on a stock mission, or from an
   installed v055 or 0.5.6's v056 (no stock backup needed; checked on a fake game, 2026-12-16 and 2026-12-21:
   `tools/hammerhead/test-setup.py --cockpit-mission --scoped-mission --game-toc`).

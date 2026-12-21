@@ -622,6 +622,9 @@ StickAim Tick(double deltaSeconds, Link const& link, ue3::Object* vehicle, ue3::
     StickAim aim;
     hand_calibration::Mako const settings = hand_calibration::GetMako();
     gSettings = settings.controlSettings;
+    // Riding in the cockpit the lever and the stick are the only controls (the owner, 2026-12-21: the thumbsticks never drive
+    // there), whatever [Mako] controls says; it chooses for the chase view only.
+    gSettings.controls = gSettings.controls || cockpit_runtime::Riding();
 #if defined(MEVR_GAME_LE1)
     if (!gLoggedSettings) {
         gLoggedSettings = true;

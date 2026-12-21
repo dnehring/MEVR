@@ -446,6 +446,9 @@ were off (`capture hold ... planarReflections = 0`), so the floor's moving highl
   the 2 m reach feels right. (research/20 section 4)
 
 ### Mako controls and cockpit (session: Asset Modeling)
+- [ ] 2026-12-21 hands off the controls in the cockpit (docs/systems/mako.md): sit down and push the left thumbstick: the Mako
+  doesn't move; the right trigger and a squeeze off the stick fire nothing; with the right hand off the stick no reticle or
+  aiming screen, the turret holding; grab the stick and both come back at once. Also with `[Mako] controls = 0`.
 - [ ] From the seat, grab the lever and the stick: your hands sit on the handles with no jerk at the grab. Say whether
   the controls should be closer (straight arms). (research/47 "The hands on the handles")
 - [ ] Drive: no steering surge; the lever springs back to neutral; tilt steers, twist adds to it, twist at a standstill

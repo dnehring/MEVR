@@ -10469,6 +10469,30 @@ void TestMakoControls() {
             riding.makoDrive = mc::PadDriveTaken(false, true);
             XINPUT_GAMEPAD const sat = gp::FromControllers(state, seated, riding);
             CHECK(sat.sThumbLX == 0 && sat.sThumbLY == 0 && sat.sThumbRX > 0);  // the right stick still looks round
+            // Nothing fires off the controls (the owner, 2026-12-21): no machine gun, no cannon's RB, no boost's LB from a squeeze.
+            mevr::vr::controllers::State hands = state;
+            hands.left.primary = hands.left.secondary = hands.right.primary = false;
+            hands.right.trigger = 1.0f;
+            hands.right.squeeze = hands.left.squeeze = 1.0f;
+            gp::Latches off;
+            gp::Options seatedOnly;
+            seatedOnly.makoDrive = true;
+            seatedOnly.gripShoulder = true;
+            XINPUT_GAMEPAD const idle = gp::FromControllers(hands, off, seatedOnly);
+            CHECK(idle.bRightTrigger == 0);
+            CHECK((idle.wButtons & (XINPUT_GAMEPAD_RIGHT_SHOULDER | XINPUT_GAMEPAD_LEFT_SHOULDER)) == 0);
+            // On the stick the trigger is the machine gun again.
+            gp::Latches on;
+            gp::Options onStick = seatedOnly;
+            onStick.makoStick = true;
+            CHECK(gp::FromControllers(hands, on, onStick).bRightTrigger > 0);
+            // On foot the same hands are RT, RB and LB as always.
+            gp::Latches foot;
+            gp::Options walking;
+            walking.gripShoulder = true;
+            XINPUT_GAMEPAD const walk = gp::FromControllers(hands, foot, walking);
+            CHECK(walk.bRightTrigger > 0 && (walk.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) != 0 &&
+                  (walk.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) != 0);
         }
         // A press keeps its meaning: those already down don't change when the controls are taken.
         gp::Options driving;

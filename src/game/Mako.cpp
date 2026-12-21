@@ -122,6 +122,7 @@ enum class Why {
     Aiming,
     Gunner,         // the gunner aims (research/47 "The gunner")
     Head,           // riding in the cockpit, the head aims ([Mako] headAim, the auto-turret switch off)
+    HeadOffStick,   // ...but the right hand is off the stick: the turret holds, nothing shows
 };
 
 char const* Name(Why why) {
@@ -135,6 +136,7 @@ char const* Name(Why why) {
     case Why::Aiming: return "the right controller aims the turret";
     case Why::Gunner: return "the gunner aims the turret (research/47 \"The gunner\")";
     case Why::Head: return "your head aims the turret (the cockpit's auto-turret switch is off)";
+    case Why::HeadOffStick: return "the turret holds its aim (the right hand is off the stick: no head aim, no reticle)";
     }
     return "?";
 }
@@ -155,6 +157,7 @@ struct Aim {
     XrVector3f trackDirection{};
     bool trackValid = true;  // the reticle's ray (the gunner without a view anchor has none)
     bool calibrated = false;
+    bool shown = true;       // the reticle and the aiming screen show it (not the head's aim held with the hand off the stick)
 };
 
 // The shot's start, from the vehicle's GetWeaponStartTraceLocation (seen just before each shot's aim query).
@@ -882,6 +885,18 @@ void Tick(double deltaSeconds, Link const& link) {
         LogWhy(why, now);
         return;
     }
+    if (headAim && !stickAim.valid) {
+        // The hand off the stick: the head aims nothing and neither the reticle nor the aiming screen shows (the owner, 2026-12-21:
+        // no action of the cockpit's off its controls; the pad fires nothing then either, game/GamepadMapping). The turret holds
+        // where it was; before the first grab the game's own aim stands.
+        if (gAim.valid) {
+            gAim.atMs = GetTickCount64();
+            gAim.shown = false;
+            AimTurretModel();
+        }
+        LogWhy(Why::HeadOffStick, now);
+        return;
+    }
     if (headAim) {
         // The head: from the eyes' midpoint along where it looks; the reticle sits in the middle of the view, at what the ray hits.
         // The stick's thumbstick doesn't aim the turret here.
@@ -978,7 +993,7 @@ std::optional<engine::UnrealVector> LastShotStart(std::uint64_t maxAgeMs) {
 
 std::optional<TurretAim> CurrentTurretAim() {
     ue3::Object* const vehicle = gVehicle.Live();
-    if (!gAim.valid || GetTickCount64() - gAim.atMs > kAimFreshMs || vehicle == nullptr) {
+    if (!gAim.valid || !gAim.shown || GetTickCount64() - gAim.atMs > kAimFreshMs || vehicle == nullptr) {
         return std::nullopt;
     }
     auto const at = player::Location(vehicle);
@@ -1040,7 +1055,7 @@ bool ShotRotation(ue3::Rotator const& game, ue3::Rotator& out) {
 }
 
 std::optional<vr::aim_ray::Ray> AimRay() {
-    if (!gAim.valid || !gAim.trackValid || !gSettings.reticle || GetTickCount64() - gAim.atMs > kAimFreshMs) {
+    if (!gAim.valid || !gAim.shown || !gAim.trackValid || !gSettings.reticle || GetTickCount64() - gAim.atMs > kAimFreshMs) {
         return std::nullopt;
     }
     vr::aim_ray::Ray ray;

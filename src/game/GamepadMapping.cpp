@@ -710,6 +710,13 @@ XINPUT_GAMEPAD FromControllers(vr::controllers::State const& input, Latches& lat
         // The jump is the lever's X only: the right hand's A off the stick reached the game as its jump (the Mako's A) and fired
         // the jets by surprise (the user, 2026-11-03). On the stick, A is the cannon.
         if (r.primary && !cannon && !jets) buttons = static_cast<WORD>(buttons & ~XINPUT_GAMEPAD_A);
+        // Nothing fires off the controls (the owner, 2026-12-21): the right trigger is the machine gun's only on the stick, and
+        // a squeeze away from them is neither the cannon's RB nor the boost's LB.
+        if (!options.makoStick) pad.bRightTrigger = 0;
+        if (!cannon) buttons = static_cast<WORD>(buttons & ~XINPUT_GAMEPAD_RIGHT_SHOULDER);
+        if (!boost && !(options.makoLever && options.leftTriggerShoulder && leftTriggerDown)) {
+            buttons = static_cast<WORD>(buttons & ~XINPUT_GAMEPAD_LEFT_SHOULDER);
+        }
     }
     pad.wButtons = buttons;
     return pad;
