@@ -18,6 +18,10 @@
   installer-and-release.md): install 0.5.5 with DLSS over a 0.5.4 DLSS install (Setup's Update), on ME1 and ME2. Expect the log
   `DLSS plugin: dlss-1 (0.5.5)`, the DLSS rows in Display > Image quality, Full eye and Fixed foveated looking and timing as in
   0.5.4 (same Halton jitter, same frame time), and with the plugin removed the rows gone and the game rendering without DLSS.
+- [ ] 2026-12-20 **ME3 prologue: the last stand's climbs** (docs/systems/input-and-movement.md "ME3's double A", gotchas/
+  second-search-loses-the-approved-slot): at the barrier after the second ladder (`BioD_ProEar_400`, `CoverLink_7`), a double A
+  where "Climb up" shows climbs (log `the climb at CoverLink_7 slot N locked on the slot's own path`, then `began the game's custom
+  action 33`); from a step away too. Claude can check it on the fake headset first.
 - [ ] 2026-12-20 **ME3 prologue: the tutorial barrier's vault and the biotic punch** (docs/systems/input-and-movement.md,
   weapons.md "The reach"): on Earth past the first ladder down, a double A at the barrier by the tutorial husks vaults (log
   `traversal LE3: double tap: MantleCover(CoverLink_10 ...) began the game's custom action 31`, or the new `turned back` /

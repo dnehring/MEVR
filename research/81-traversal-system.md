@@ -1140,3 +1140,27 @@ movie, cosmetic.
 **The flip as shipped** (`-AsShipped`: no console toggle; the build's `kDoubleTapByDefault = true` after a fresh start): the startup
 line ends `the double A itself on by default`, and Mars' four admitted places crossed with nothing turned on (third stretch,
 `20261128-011557-299-LE3-beta8c\me3-crossings-011716\`).
+
+#### 9.9.5 The fourth fault: the action searches again at its start (2026-12-20, the owner in the headset)
+
+The owner's first ME3 session on Earth (`LE3MEVR.log` 21:01-21:15): the cue said "Climb up" and the game's tests said yes, yet
+three `ClimbCover`s at `BioD_ProEar_400` `CoverLink_7` slots 1-3 and six `MantleCover`s at `BioD_ProEar_200` `CoverLink_10` began
+no action, each right after the commit turned the pawn to the slot (+15 to +33 degrees); the climbs at `CoverLink_0` and
+`CoverLink_60` and the vaults at `CoverLink_5` and `CoverLink_4` began. The scripts (read with `conversation-scan --script
+grep:StartingSlot --only SFXCharacterClass_Adept`, and `grep:CanPerformMantleSlow --only SFXGame`): neither move takes a slot.
+`SFXCustomAction_PlayerMantleUp.InternalCanDoCustomAction` returns TRUE when its `MovementPath` is set, else (local, out of cover,
+no valid anchor) calls `FindCover(TRUE)` again and takes `LtSlotIdx` or `RtSlotIdx` by `LtToRtPct < 0.5`, then
+`StartingSlot.GetReachSpecTo(its MantleTarget)`; its `StopCustomAction` clears `StartingSlot` and the anchor, the base class's
+`MovementPath`. `BioPawn.CanPerformMantleSlow` takes a valid anchor's slot, else the same second search through `SetAnchor`. After
+the turn that search found nothing or the neighbouring slot.
+
+**Fix** (`CommitCover`): the move is locked on the approved slot before the call. The climb: the action found among
+`BioPawn.CustomActions` by class, its `MovementPath` set to the slot marker's `NavigationPoint.GetReachSpecTo(MantleTarget)` (the
+game's own reach spec, what the action computes in cover) and `StartingSlot` to the marker (`LockClimbOn`); the vault: the pawn
+anchored on the slot's marker. Both put back if no action began (a stale `MovementPath` would serve the next `ClimbCover`
+anywhere). The earlier turned-back retry for the vault stays as a second chance. Where FindCover finds nothing, a climb-up slot of
+the cover list under the pawn (0.35 m, enabled, with a reach spec) is admitted on the slot itself (`OnSlotMove`), as the vault
+slot was by 9.9.4's anchored ask. The action's fields are in the class package (`SFXGameContent`), not in memory at the
+reflection check, so they resolve by name on use; `Engine.NavigationPoint.GetReachSpecTo` has its rows. **[verify in the game]**:
+`CoverLink_7` slots 1-3 climb from the double A and from the step; Earth's barrier vaults; Menae's climbs (9.9.3 rows 10-17).
+Gotcha: `docs/knowledge/gotchas/second-search-loses-the-approved-slot.md`.

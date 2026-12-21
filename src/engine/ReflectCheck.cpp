@@ -4675,6 +4675,13 @@ void CheckTraversalSystem() {
     CheckPath("Engine.CoverLink", {"Slots", "SlotMarker"}, SDK_FIELD(FCoverSlot, SlotMarker));
     CheckFunction("Engine.Pawn.SetAnchor");
     PARAM(APawn_execSetAnchor_Parms, "Engine.Pawn.SetAnchor", NewAnchor);
+    // The climb locked on its slot (2026-12-20): the slot's reach spec to its target, set as the climb action's MovementPath.
+    // The action's own fields (SFXGameContent.SFXCustomAction_SimpleMoveBase.MovementPath, SFXCustomAction_PlayerMantleUp's
+    // StartingSlot) are in the class package the pawn loads, not in memory at this check: resolved by name on use, a miss logged.
+    CheckFunction("Engine.NavigationPoint.GetReachSpecTo");
+    PARAM(ANavigationPoint_execGetReachSpecTo_Parms, "Engine.NavigationPoint.GetReachSpecTo", Nav);
+    PARAM(ANavigationPoint_execGetReachSpecTo_Parms, "Engine.NavigationPoint.GetReachSpecTo", ReturnValue);
+    CheckField("SFXGame.BioPawn", "CustomActions", SDK_FIELD(ABioPawn, CustomActions));
     // ... and the squad picked on a mission's squad screen (`mevr omni party list | <id1> <id2>`, game/GameMenuRequest).
     CheckFunction("SFXGame.SFXGUI_TeamSelect.ExSelectParty");
     PARAM(USFXGUI_TeamSelect_execExSelectParty_Parms, "SFXGame.SFXGUI_TeamSelect.ExSelectParty", HenchId1);

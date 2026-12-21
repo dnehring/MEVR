@@ -116,7 +116,17 @@ pawn is anchored on the slot's marker for the ask. The turn to the slot at the c
 pawn stood (Earth's tutorial barrier, `BioD_ProEar_200` `CoverLink_10` slots 1-2, 2026-12-20: six `MantleCover`s each began nothing
 right after a +15 degree turn): the mantle action is asked again after the turn and a no turns the pawn back for the call (log
 `the mantle action refused the vault at <slot> with the pawn turned ...`); a vault that still begins nothing logs the mantle
-action's answer and the pawn's custom action at once (`MantleCover began nothing at <slot>: ...`). Works with the gun held; next to a ladder the grip climbs it. The controller
+action's answer and the pawn's custom action at once (`MantleCover began nothing at <slot>: ...`). **Both moves are locked on the
+approved slot at the commit** (2026-12-20, after the owner's "it had a marker for climb" at `BioD_ProEar_400` `CoverLink_7`: three
+`ClimbCover`s began nothing right after `CanPerformClimb` said yes): each action's own admission runs the game's `FindCover` again
+at its start and takes the slot left or right of the point it finds, which after the turn can be nothing or the slot next door
+(gotchas/second-search-loses-the-approved-slot). The climb's action (`SFXCustomAction_PlayerMantleUp`) is given that slot's path,
+its `MovementPath` set to `NavigationPoint.GetReachSpecTo(the slot's MantleTarget)` and its `StartingSlot` to the slot's marker,
+which its admission accepts at once; the vault's admission (`CanPerformMantleSlow`) takes a valid anchor's slot before it
+searches, so the pawn is anchored on the approved slot's marker. Both are put back if no action began (log `the climb at <slot>
+locked on the slot's own path ...` or `not locked on the slot (<why>)`; status `climbLocks`, `climbLocksPutBack`). Where FindCover
+finds nothing, a climb-up slot of the cover list under the pawn (within 0.35 m, enabled) is admitted by its own reach spec, as the
+vault slot is by the anchored ask (`OnSlotMove`; the `next to` line says `its own reach spec to its target climbs`). Works with the gun held; next to a ladder the grip climbs it. The controller
 guide names it on ME2 and ME3. `mevr traversal gestures off` for a session; `[Traversal] commit = 0` the setting's. Run:
 `tools/le2-halcyon-run/me3-crossings.ps1` (18 places; `-GunHeld`, `-AsShipped`, `-Ladders`); logs `traversal LE3:`.
 

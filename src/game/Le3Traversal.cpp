@@ -700,6 +700,21 @@ ue3::FieldRef gAStrafe{"Engine.PlayerInput", "aStrafe", ue3::kEveryGame};
 ue3::FieldRef gPawnAnchor{"Engine.Pawn", "Anchor", ue3::kEveryGame};
 ue3::FunctionRef gSetAnchor{"Engine.Pawn.SetAnchor", ue3::kEveryGame};
 ue3::FieldRef gSlotMarker{gLinkSlots, "SlotMarker"};  // the slot's CoverSlotMarker (a navigation point: the pawn's anchor in cover)
+// The climb locked on the slot the game approved (2026-12-20, the owner: "it had a marker for climb", BioD_ProEar_400 CoverLink_7:
+// three ClimbCovers began nothing right after CanPerformClimb said yes). The climb's own admission,
+// SFXCustomAction_PlayerMantleUp.InternalCanDoCustomAction (each class package's script), returns TRUE at once when the action's
+// MovementPath is set; else, out of cover and unanchored, it calls FindCover(TRUE) again at the commit and takes the slot left or
+// right of the found point by LtToRtPct, and after the commit's turn to the slot that second search can find nothing or the slot
+// next door. So the commit sets the action's MovementPath (and its StartingSlot, which its StopCustomAction clears) to the
+// approved slot's reach spec, NavigationPoint.GetReachSpecTo(the slot's MantleTarget): what the action would compute itself from
+// that slot. The game still runs its own move along the game's own reach spec; both are put back if no action began (a stale
+// MovementPath would serve the next ClimbCover anywhere). The classes are in the class package the pawn loaded, so these resolve
+// on first use and again after a miss.
+ue3::FieldRef gPawnActions{"SFXGame.BioPawn", "CustomActions", ue3::kEveryGame};
+ue3::ClassRef gMantleUpClass{"SFXGameContent.SFXCustomAction_PlayerMantleUp", ue3::kEveryGame};
+ue3::FieldRef gMovePath{"SFXGameContent.SFXCustomAction_SimpleMoveBase", "MovementPath", ue3::kEveryGame};
+ue3::FieldRef gStartingSlot{"SFXGameContent.SFXCustomAction_PlayerMantleUp", "StartingSlot", ue3::kEveryGame};
+ue3::FunctionRef gReachSpecTo{"Engine.NavigationPoint.GetReachSpecTo", ue3::kEveryGame};
 constexpr std::int32_t kActionMantle = 31;  // ECustomActionTypes: the player's mantle (SFXGameModeDefault.MantleCover)
 constexpr std::int32_t kActionClimb = 33;   // ... the climb up (ClimbCover)
 constexpr double kListEveryS = 1.0;       // the cover list walked again this often
@@ -747,7 +762,8 @@ struct NearCover {
     double loggedAt = -1e9;
     tv::StepReach reach;
     bool ladderNear = false;
-    bool anchored = false;  // the vault admitted with the pawn anchored on the cover list's slot (FindCover found nothing)
+    bool anchored = false;  // admitted on the cover list's slot itself, FindCover finding nothing: the vault with the pawn
+                            // anchored on its marker, the climb by the slot's own reach spec (OnSlotMove)
 };
 NearCover gCoverNear;
 struct CoverCounts {
@@ -759,7 +775,7 @@ std::optional<Pick> gStepPick;
 double gStepAskedAt = -1e9;
 tv::Kind gStepAdmitted = tv::Kind::None;
 GameCover gStepCover;  // FindCover's answer at the step's last ask (the slot the game admitted)
-bool gStepAnchored = false;  // ... or, FindCover finding nothing, the vault admitted with the pawn anchored on the step's slot
+bool gStepAnchored = false;  // ... or, FindCover finding nothing, admitted on the step's slot itself (OnSlotMove)
 struct StepStick {
     bool active = false;
     tv::Stick stick;
@@ -974,6 +990,85 @@ ue3::Object* SlotMarkerOf(Pick const& p) {
     auto* const marker = slot != nullptr ? gSlotMarker.Read<ue3::Object*>(slot).value_or(nullptr) : nullptr;
     return marker != nullptr && ue3::runtime::IsAlive(marker) ? marker : nullptr;
 }
+// ---- The climb locked on its slot (above, at gPawnActions) ----
+// A handle the class package may not have loaded yet: resolved on use, retried after a miss.
+template <class Ref>
+auto* Resolved(Ref& ref) {
+    auto* const got = ref.Get();
+    if (got == nullptr) ref.Reset();
+    return got;
+}
+// The slot's own climb: its marker's reach spec to its MantleTarget (the game's GetReachSpecTo), the path the climb action takes
+// from that slot in cover. Null: the slot has no marker, no target or no authored reach spec between them.
+ue3::Object* SlotClimbPath(Pick const& p, ue3::Object** markerOut = nullptr) {
+    ue3::Object* const marker = SlotMarkerOf(p);
+    auto const slots = marker != nullptr ? gLinkSlots.ElementsOf(p.link, 4096) : std::nullopt;
+    void const* const slot = slots ? slots->At(p.index) : nullptr;
+    void const* const target = slot != nullptr ? gSlotMantleTarget.Address(slot) : nullptr;
+    ue3::Object* const dest = target != nullptr ? gTargetActor.Read<ue3::Object*>(target).value_or(nullptr) : nullptr;
+    auto* fn = Resolved(gReachSpecTo);
+    if (dest == nullptr || fn == nullptr || !ue3::runtime::IsAlive(dest)) return nullptr;
+    ue3::Params params(ue3::runtime::Get(), fn);
+    if (!params.Valid() || !params.Set("Nav", dest) || !ue3::runtime::Call(marker, fn, params)) return nullptr;
+    ue3::Object* const spec = params.Return<ue3::Object*>().value_or(nullptr);
+    if (spec == nullptr || !ue3::runtime::IsAlive(spec)) return nullptr;
+    if (markerOut != nullptr) *markerOut = marker;
+    return spec;
+}
+// Shepard's climb action (SFXCustomAction_PlayerMantleUp) among the pawn's custom actions, or null.
+ue3::Object* ClimbAction() {
+    if (gContext.pawn == nullptr || Resolved(gMantleUpClass) == nullptr) return nullptr;
+    auto const list = gPawnActions.ElementsOf(gContext.pawn, 512);
+    if (!list || list->stride != static_cast<std::int32_t>(sizeof(void*))) return nullptr;
+    for (std::int32_t i = 0; i < list->count; ++i) {
+        ue3::Object* const a = *static_cast<ue3::Object**>(list->At(i));
+        if (a != nullptr && ue3::runtime::IsAlive(a) && ue3::IsA(a, gMantleUpClass)) return a;
+    }
+    return nullptr;
+}
+struct ClimbLock {
+    ue3::Object* action = nullptr;  // set: the action's MovementPath and StartingSlot are ours until Release
+    ue3::Object* path = nullptr;
+    ue3::Object* slot = nullptr;
+    ue3::Object* oldPath = nullptr;
+    ue3::Object* oldSlot = nullptr;
+    char const* why = "";           // when not locked
+};
+unsigned gClimbLocks = 0, gClimbLocksPutBack = 0;
+ClimbLock LockClimbOn(Pick const& p) {
+    ClimbLock lock;
+    ue3::Object* marker = nullptr;
+    ue3::Object* const path = SlotClimbPath(p, &marker);
+    ue3::Object* const action = path != nullptr ? ClimbAction() : nullptr;
+    ue3::Object** const pathField = action != nullptr && Resolved(gMovePath) != nullptr ? gMovePath.In<ue3::Object*>(action) : nullptr;
+    ue3::Object** const slotField = action != nullptr && Resolved(gStartingSlot) != nullptr ? gStartingSlot.In<ue3::Object*>(action) : nullptr;
+    if (path == nullptr) { lock.why = "the slot has no reach spec to its target"; return lock; }
+    if (pathField == nullptr || slotField == nullptr) { lock.why = "the climb action or its fields not found"; return lock; }
+    lock.oldPath = *pathField;
+    lock.oldSlot = *slotField;
+    *pathField = path;
+    write_journal::Wrote("Traversal.LE3.climb action's MovementPath (the slot's reach spec)", pathField, sizeof(void*));
+    *slotField = marker;
+    write_journal::Wrote("Traversal.LE3.climb action's StartingSlot (the slot's marker)", slotField, sizeof(void*));
+    lock.action = action;
+    lock.path = path;
+    lock.slot = marker;
+    ++gClimbLocks;
+    return lock;
+}
+// No action began: the action's fields as they were (only where they still hold ours).
+void ReleaseClimbLock(ClimbLock const& lock) {
+    if (lock.action == nullptr || !ue3::runtime::IsAlive(lock.action)) return;
+    if (auto** const f = gMovePath.In<ue3::Object*>(lock.action); f != nullptr && *f == lock.path) {
+        *f = lock.oldPath;
+        write_journal::Wrote("Traversal.LE3.climb action's MovementPath put back", f, sizeof(void*));
+    }
+    if (auto** const f = gStartingSlot.In<ue3::Object*>(lock.action); f != nullptr && *f == lock.slot) {
+        *f = lock.oldSlot;
+        write_journal::Wrote("Traversal.LE3.climb action's StartingSlot put back", f, sizeof(void*));
+    }
+    ++gClimbLocksPutBack;
+}
 unsigned gAnchoredAsks = 0, gAnchoredYes = 0;
 std::optional<bool> AskAnchoredMantle(Pick const& p) {
     auto const at = player::Location(gContext.pawn);
@@ -987,6 +1082,17 @@ std::optional<bool> AskAnchoredMantle(Pick const& p) {
     // Always restore after an ask: passive polling must not leave the pawn anchored to a slot the player never vaulted.
     if (PawnAnchor() != old) SetPawnAnchor(old, "Traversal.LE3.Anchor put back after ask (SetAnchor)");
     return yes;
+}
+// FindCover found nothing, the pawn on the cover list's slot (within kAnchorOnSlotM): the move admitted on the slot itself. The
+// vault by the anchored ask (above); the climb up by the slot's own reach spec, the path the commit locks the climb action on (the
+// climb's admission out of cover asks nothing else once its path is set; tonight's Earth climbs that FindCover missed from 0.5 m
+// stood on such slots). Disabled slots never.
+tv::Kind OnSlotMove(Pick const& p) {
+    if (p.kind == tv::Kind::Vault) return AskAnchoredMantle(p).value_or(false) ? tv::Kind::Vault : tv::Kind::None;
+    auto const at = player::Location(gContext.pawn);
+    if (p.kind != tv::Kind::ClimbUp || !p.enabled || !at || tv::LengthXY(p.at - tv::Vec3{at->x, at->y, at->z}) > kAnchorOnSlotM * 100.0)
+        return tv::Kind::None;
+    return SlotClimbPath(p) != nullptr && ClimbAction() != nullptr ? tv::Kind::ClimbUp : tv::Kind::None;
 }
 
 // Where the player stands for the step's reach: the view's place (the pawn can sit 0.4 m from it), else the pawn's; facing: the head's.
@@ -1047,11 +1153,12 @@ void UpdateCoverNear(tv::ClimbSettings const& climb, double now) {
     else if (next) for (Pick const& p : gList) if (p.Same(*next)) { next->topZ = p.topZ; next->topTried = p.topTried; }
     gCoverNear.pick = std::move(next);
     gCoverNear.reach = gCoverNear.pick ? ReachFor(*gCoverNear.pick) : tv::StepReach{};
-    // FindCover found nothing: the cover list's vault slot under the pawn asked with the pawn anchored on its marker (above).
+    // FindCover found nothing: the cover list's slot under the pawn, its move admitted on the slot itself (OnSlotMove, above).
     if (asking) {
-        gCoverNear.anchored = !gCoverNear.cover.slot && gCoverNear.pick && gCoverNear.admitted == tv::Kind::None &&
-            AskAnchoredMantle(*gCoverNear.pick).value_or(false);
-        if (gCoverNear.anchored) gCoverNear.admitted = tv::Kind::Vault;
+        tv::Kind const onSlot = !gCoverNear.cover.slot && gCoverNear.pick && gCoverNear.admitted == tv::Kind::None
+            ? OnSlotMove(*gCoverNear.pick) : tv::Kind::None;
+        gCoverNear.anchored = onSlot != tv::Kind::None;
+        if (gCoverNear.anchored) gCoverNear.admitted = onSlot;
     }
     // Each change of the slot or the game's verdict, at most once a second: what was found, how far, and each test's answer (the
     // climb's test also as the game answers it alone, without ME2's out-of-cover writes, for the record).
@@ -1066,9 +1173,9 @@ void UpdateCoverNear(tv::ClimbSettings const& climb, double now) {
                 gList.size(), kListKeepM, gListLinks);
         } else {
             Pick const& p = *gCoverNear.pick;
-            std::string game = gCoverNear.anchored ? "FindCover found nothing; with the pawn anchored on the slot's marker the mantle "
-                                                     "action's CanPerformMantleSlow yes"
-                                                   : "FindCover found nothing";
+            std::string game = !gCoverNear.anchored ? "FindCover found nothing"
+                : gCoverNear.admitted == tv::Kind::ClimbUp ? "FindCover found nothing; on the slot, its own reach spec to its target climbs"
+                : "FindCover found nothing; with the pawn anchored on the slot's marker the mantle action's CanPerformMantleSlow yes";
             if (gCoverNear.cover.slot) {
                 auto const alone = AskCoverTest(gCanClimb, gClimbCoverInfo, gCoverNear.cover, false, std::nullopt);
                 auto const mantle = AskCoverTest(gCanMantle, gMantleCoverInfo, gCoverNear.cover, true,
@@ -1109,7 +1216,7 @@ std::optional<ue3::Rotator> TurnPawnTo(Pick const& pick) {
     return was;
 }
 // The game's own move for the slot it admitted: ClimbCover (33) or MantleCover (31) on the default mode.
-std::string CommitCover(tv::Kind kind, Pick const& pick, Link const& link, char const* how, bool anchorOnSlot = false) {
+std::string CommitCover(tv::Kind kind, Pick const& pick, Link const& link, char const* how) {
     Refresh(link);
     char const* const call = kind == tv::Kind::ClimbUp ? "ClimbCover" : "MantleCover";
     if (auto const* why = Guard(link)) return std::format("traversal LE3: {}: {} refused: {}", how, call, why);
@@ -1128,16 +1235,19 @@ std::string CommitCover(tv::Kind kind, Pick const& pick, Link const& link, char 
     gRecovered = false;
     std::optional<ue3::Rotator> const turnedFrom = TurnPawnTo(pick);
     ++gCoverCounts.commits;
-    // The climb's admission out of cover takes FindCover's slot only while the pawn has no valid anchor (above): an anchor (a
-    // vault's landing, a script's) is cleared for the call and put back if no action began. Conversely, an anchored cover-list
-    // vault sets the slot marker right here for the commit and puts the old anchor back if no action began.
-    ue3::Object* const anchor = (kind == tv::Kind::ClimbUp || anchorOnSlot) ? PawnAnchor() : nullptr;
-    bool const cleared = kind == tv::Kind::ClimbUp && anchor != nullptr &&
-        SetPawnAnchor(nullptr, "Traversal.LE3.Anchor cleared for the climb (SetAnchor)");
+    // Both moves locked on the slot the game approved, so the game's second search at the start (after the turn) can't lose it:
+    // the climb's action is given that slot's path (LockClimbOn); the vault's admission (CanPerformMantleSlow) takes a valid
+    // anchor's slot before it searches, so the pawn is anchored on that slot's marker. Both put back if no action began.
+    // The climb's lock failing, the old way: its admission takes FindCover's slot only with no valid anchor, so an anchor (a
+    // vault's landing, a script's) is cleared for the call.
+    ClimbLock const lock = kind == tv::Kind::ClimbUp ? LockClimbOn(pick) : ClimbLock{};
+    bool const oldClimb = kind == tv::Kind::ClimbUp && lock.action == nullptr;
+    ue3::Object* const anchor = (oldClimb || kind == tv::Kind::Vault) ? PawnAnchor() : nullptr;
+    bool const cleared = oldClimb && anchor != nullptr && SetPawnAnchor(nullptr, "Traversal.LE3.Anchor cleared for the climb (SetAnchor)");
     if (cleared) ++gAnchorsCleared;
-    ue3::Object* const slotMarker = anchorOnSlot ? SlotMarkerOf(pick) : nullptr;
-    bool const anchored = anchorOnSlot && slotMarker != nullptr &&
-        SetPawnAnchor(slotMarker, "Traversal.LE3.Anchor on the cover list's slot marker for commit (SetAnchor)");
+    ue3::Object* const slotMarker = kind == tv::Kind::Vault ? SlotMarkerOf(pick) : nullptr;
+    bool const anchored = slotMarker != nullptr && slotMarker != anchor &&
+        SetPawnAnchor(slotMarker, "Traversal.LE3.Anchor on the approved slot's marker for commit (SetAnchor)");
     // The turn can lose the vault the game admitted as the pawn stood (Earth's tutorial barrier, CoverLink_10 slots 1 and 2,
     // 2026-12-20: CanPerformMantleSlow yes, then six MantleCovers each right after a +15 degree turn began nothing, while the
     // unturned vault at CoverLink_5 began at once). MantleCover's StartCustomAction(31) asks exactly the mantle action's
@@ -1149,12 +1259,19 @@ std::string CommitCover(tv::Kind kind, Pick const& pick, Link const& link, char 
     }
     if (!ue3::runtime::Call(mode, fn, p)) {
         if (cleared || anchored) SetPawnAnchor(anchor, "Traversal.LE3.Anchor put back (SetAnchor)");
+        ReleaseClimbLock(lock);
         gLife.Cancel(); ++gCoverCounts.commitsRefused; return "traversal LE3: dispatch failed";
     }
     Observe();
     bool const began = gLife.phase == tv::ActionPhase::Started;
     if (!began && cleared && PawnAnchor() == nullptr) SetPawnAnchor(anchor, "Traversal.LE3.Anchor put back (SetAnchor)");
     if (!began && anchored && PawnAnchor() == slotMarker) SetPawnAnchor(anchor, "Traversal.LE3.Anchor put back (SetAnchor)");
+    if (!began) ReleaseClimbLock(lock);
+    if (kind == tv::Kind::ClimbUp)
+        log::Info("traversal LE3: the climb at {} {}{}", pick.name, lock.action != nullptr ? "locked on the slot's own path (its reach spec "
+            "to its target, the action's MovementPath)" : std::format("not locked on the slot ({}): the action searches again", lock.why),
+            began ? "" : std::format("; ClimbCover began nothing (the pawn's custom action {}){}",
+                gCurrent.Read<std::int32_t>(gContext.pawn).value_or(-1), lock.action != nullptr ? ", the path put back" : ""));
     if (cleared) log::Info("traversal LE3: the pawn's anchor {} cleared for the climb's admission (it takes FindCover's slot only "
         "unanchored){}", ue3::runtime::Get().NameText(anchor), began ? "" : "; put back: no action began");
     if (!began) ++gCoverCounts.commitsRefused;
@@ -1219,9 +1336,10 @@ void TickStep(Link const& link, double now) {
         // Facing the slot: the commit turns the pawn to it.
         gStepAdmitted = gStepCover.slot && gStepCover.slot->kind != tv::Kind::None
             ? tv::ChooseCoverMove(AskCover(gStepCover, gStepPick->yaw)) : tv::Kind::None;
-        // FindCover found nothing: on the slot, the pawn anchored on its marker (AskAnchoredMantle).
-        gStepAnchored = !gStepCover.slot && AskAnchoredMantle(*gStepPick).value_or(false);
-        if (gStepAnchored) gStepAdmitted = tv::Kind::Vault;
+        // FindCover found nothing: on the slot, its move admitted on the slot itself (OnSlotMove).
+        tv::Kind const onSlot = !gStepCover.slot ? OnSlotMove(*gStepPick) : tv::Kind::None;
+        gStepAnchored = onSlot != tv::Kind::None;
+        if (gStepAnchored) gStepAdmitted = onSlot;
     }
     auto const controllers = vr::controllers::Latest();
     double const own = controllers.active ? std::hypot(controllers.left.stickX, controllers.left.stickY) : 0.0;
@@ -1241,7 +1359,7 @@ void TickStep(Link const& link, double now) {
         log::Info("{}", CommitCover(gStepAdmitted, *gStepCover.slot, link, "the step's end"));
     } else if (end == tv::StepEnd::Admitted && gStepAnchored) {
         ++gCoverCounts.stepMoves;
-        log::Info("{}", CommitCover(tv::Kind::Vault, *gStepPick, link, "the step's end (anchored on the slot)", true));
+        log::Info("{}", CommitCover(gStepAdmitted, *gStepPick, link, "the step's end (on the slot)"));
     }
 }
 // The step's stick into the player's input right after BioPlayerInput.PlayerInput read the pad (script calls it from PlayerTick,
@@ -1353,13 +1471,13 @@ std::string CoverJson() {
     return std::format("{{\"ready\":{},\"stepReady\":{},\"pick\":{},\"found\":{},\"climb\":{},\"mantle\":{},\"admitted\":{},"
         "\"stepOk\":{},\"stepWhy\":{},\"ladderNear\":{},\"listSlots\":{},\"stepping\":{},\"doubleTaps\":{},\"commits\":{},"
         "\"commitsRefused\":{},\"steps\":{},\"stepMoves\":{},\"stepEnded\":{},\"ladderHandOffs\":{},\"asks\":{},\"wrongWrites\":{},"
-        "\"last\":{}}}",
+        "\"onSlot\":{},\"climbLocks\":{},\"climbLocksPutBack\":{},\"last\":{}}}",
         gCoverReady ? "true" : "false", gStepReady ? "true" : "false", pick, gCoverNear.cover.found ? "true" : "false",
         answer(gCoverNear.answers.climb), answer(gCoverNear.answers.mantle), json::JsonString(tv::Name(gCoverNear.admitted)),
         gCoverNear.reach.ok ? "true" : "false", json::JsonString(gCoverNear.reach.why), gCoverNear.ladderNear ? "true" : "false",
         gList.size(), gStep.Active() ? "true" : "false", gCoverCounts.doubleTaps, gCoverCounts.commits, gCoverCounts.commitsRefused,
         gCoverCounts.steps, gCoverCounts.stepMoves, gCoverCounts.stepEnded, gCoverCounts.ladderHandOffs, gCoverCounts.asks,
-        gCoverCounts.wrongWrites, json::JsonString(gLastCover));
+        gCoverCounts.wrongWrites, gCoverNear.anchored ? "true" : "false", gClimbLocks, gClimbLocksPutBack, json::JsonString(gLastCover));
 }
 // What a double A does now (vr::traversal::DecideDoubleTap): the ladder (the grip's, or the game's with climb = use), the cover move
 // the game admits, the step, or nothing; each logged.
@@ -1386,7 +1504,7 @@ void DoubleTapAtCover(Link const& link, tv::ClimbSettings const& climb, double n
         break;
     case tv::DoubleTap::CoverMove:
         if (gCoverNear.cover.slot) log::Info("{}", CommitCover(gCoverNear.admitted, *gCoverNear.cover.slot, link, "double tap"));
-        else if (gCoverNear.anchored && gCoverNear.pick) log::Info("{}", CommitCover(tv::Kind::Vault, *gCoverNear.pick, link, "double tap (anchored on the slot)", true));
+        else if (gCoverNear.anchored && gCoverNear.pick) log::Info("{}", CommitCover(gCoverNear.admitted, *gCoverNear.pick, link, "double tap (on the slot)"));
         break;
     case tv::DoubleTap::Step:
         StartStep(*gCoverNear.pick, gCoverNear.reach, now);
