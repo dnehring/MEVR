@@ -89,7 +89,7 @@ struct Settings {
     // stepFacingDeg of its direction, walks Shepard to it first.
     bool stepTo = true;
     float stepReachM = 1.5f;
-    float stepFacingDeg = 60.0f;
+    float stepFacingDeg = 75.0f;  // 60 until 2026-12-21 (the owner: "a wider area to do climbing")
 };
 
 // ---- The press rule ------------------------------------------------------------------------------------------------------------
@@ -409,8 +409,9 @@ bool CueShows(CueInput const& in);
 // stick or a stall ends it. research/le2-traversal.md "The step to the vault".
 struct StepSettings {
     bool enabled = true;       // [Traversal] stepTo
-    double reachM = 1.5;       // [Traversal] stepReachM: the slot within this of where the player stands (flat)
-    double facingDeg = 60.0;   // [Traversal] stepFacingDeg: the head within this of the slot's direction
+    double reachM = 1.5;       // [Traversal] stepReachM: the slot (its stretch of the ledge) within this of where the player stands (flat)
+    double facingDeg = 75.0;   // [Traversal] stepFacingDeg: the head within this of the slot's direction (60 until 2026-12-21)
+    double alongLedgeM = 1.5;  // the walk to the slot itself may be this much longer than reachM (along its stretch of the ledge)
     double stallS = 1.0;       // nothing nearer for this long ends the step
     double progressM = 0.03;   // nearer by this counts as progress
     double maxS = 4.0;         // at most this long
@@ -424,10 +425,15 @@ struct StepSettings {
 struct StepReach {
     bool ok = false;
     double distanceM = 0.0;  // flat, from `from` to the slot
+    double ledgeM = 0.0;     // flat, from `from` to the slot's stretch of the ledge (MayStepAlong; the slot itself for MayStepTo)
     double offDeg = 0.0;     // the head's yaw from the slot's direction (0..180)
     char const* why = "";    // when not ok: "too far", "facing away", "off"
 };
 StepReach MayStepTo(Vec3 from, double headYawDeg, Vec3 slot, double slotYawDeg, StepSettings const& s, double unitsPerMeter = 100.0);
+// The same with the slot's stretch of the ledge (`spanFrom`..`spanTo`, LedgeSpans): within reachM of the stretch, and the walk to
+// the slot itself at most reachM + alongLedgeM. The player may stand anywhere along a climbable ledge: Shepard walks to its slot.
+StepReach MayStepAlong(Vec3 from, double headYawDeg, Vec3 slot, double slotYawDeg, Vec3 spanFrom, Vec3 spanTo, StepSettings const& s,
+    double unitsPerMeter = 100.0);
 
 // The left stick (forward, right: -1..1) that walks the pawn at `pawn` toward `target` in a view whose yaw is `cameraYawDeg` (the
 // game's camera: its stick is relative to it). Full push, easing to slowestPush within slowWithinM.
@@ -665,10 +671,37 @@ struct SlotCandidate {
     Kind kind = Kind::None;  // CoverSlotKind of its flags
     bool enabled = true;     // the slot's bEnabled
     bool fromGame = false;   // FindCover's answer
+    bool hasSpan = false;    // its stretch of the ledge (LedgeSpans) counts for the reach, not only its point
+    Vec3 spanFrom{}, spanTo{};
 };
-// Index into `candidates`, -1 for none. Within reachM (flat) of `pawn` and `maxRiseUnits` up or down.
+// Index into `candidates`, -1 for none. Within reachM (flat) of `pawn` and `maxRiseUnits` up or down; a slot with a span is as near as
+// the nearest point of its stretch of the ledge.
 int PickSlot(Vec3 pawn, std::vector<SlotCandidate> const& candidates, double reachM, double unitsPerMeter = 100.0,
     double maxRiseUnits = 120.0);
+
+// ---- The ledge between slots (2026-12-21, the owner: "a wider area to do climbing") ----------------------------------------------
+// A cover link's slots are points along its cover, often metres apart, and the game climbs or vaults from
+// anywhere between two that allow it. So each slot owns its stretch of the ledge: from halfway to its neighbour on one side to
+// halfway to its neighbour on the other, where that neighbour allows the same move, is enabled, within maxGapM (flat), within
+// maxRiseUnits of its height and facing within maxTurnDeg of it (not round a corner). A slot with no such neighbour: its point.
+struct LedgeSlot {
+    Vec3 at{};
+    double yawDeg = 0.0;  // its direction into the cover
+    Kind kind = Kind::None;
+    bool enabled = true;
+};
+struct LedgeSpan {
+    Vec3 from{}, to{};
+};
+struct LedgeRules {
+    double maxGapM = 4.0;
+    double maxRiseUnits = 60.0;
+    double maxTurnDeg = 45.0;
+};
+// One span per slot, in the link's slot order.
+std::vector<LedgeSpan> LedgeSpans(std::vector<LedgeSlot> const& slots, LedgeRules const& rules = {}, double unitsPerMeter = 100.0);
+// Flat distance from `p` to the segment a..b.
+double DistanceToSpanXY(Vec3 p, Vec3 a, Vec3 b);
 
 // What a double A does on ME3 (one decision, in this order): next to a ladder, the ladder (the grip's with `[Traversal] climb`
 // other than use: game/TraversalClimb starts it and the double A leaves it, so the two never start the same ladder; with use the

@@ -26,6 +26,10 @@
   cast's aim"): with Biotic Charge on the fist push, a punch toward a hostile in plain sight charges (log `fistpush ...: Biotic
   Charge at SFXPawn_...`); one at a hostile behind cover is refused with `the game's CanUsePower said no (the Charge wants a
   hostile in sight ...)`, not the old `guard refused`. Claude can check it on the fake headset first.
+- [ ] 2026-12-21 **ME2/ME3: climbing from anywhere along a ledge** (docs/systems/input-and-movement.md "A slot is reached along
+  its ledge", research/81 9.9.6): a double A between two climb slots, or up to about 1.5 m from the ledge and 75 degrees off it,
+  walks Shepard to the slot and climbs; the cue shows there too. Judge whether the walk feels too long, and whether the cue now
+  shows where you would not expect a climb. Claude alone: the step's log lines on the fake headset (`me3-crossings.ps1`).
 - [ ] 2026-12-20 **ME3 prologue: the tutorial barrier's vault and the biotic punch** (docs/systems/input-and-movement.md,
   weapons.md "The reach"): on Earth past the first ladder down, a double A at the barrier by the tutorial husks vaults (log
   `traversal LE3: double tap: MantleCover(CoverLink_10 ...) began the game's custom action 31`, or the new `turned back` /

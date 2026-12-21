@@ -618,16 +618,22 @@ bool CueShows(CueInput const& in) {
 }
 
 StepReach MayStepTo(Vec3 from, double headYawDeg, Vec3 slot, double slotYawDeg, StepSettings const& s, double unitsPerMeter) {
+    return MayStepAlong(from, headYawDeg, slot, slotYawDeg, slot, slot, s, unitsPerMeter);
+}
+
+StepReach MayStepAlong(Vec3 from, double headYawDeg, Vec3 slot, double slotYawDeg, Vec3 spanFrom, Vec3 spanTo, StepSettings const& s,
+    double unitsPerMeter) {
     StepReach r;
     if (!Finite(headYawDeg) || !Finite(slotYawDeg) || !(unitsPerMeter > 0.0)) {
         r.why = "off";
         return r;
     }
     r.distanceM = LengthXY(slot - from) / unitsPerMeter;
+    r.ledgeM = (std::min)(DistanceToSpanXY(from, spanFrom, spanTo) / unitsPerMeter, r.distanceM);
     r.offDeg = std::abs(SignedDegrees(headYawDeg - slotYawDeg));
     if (!s.enabled) {
         r.why = "off";
-    } else if (!Finite(r.distanceM) || r.distanceM > s.reachM) {
+    } else if (!Finite(r.ledgeM) || !Finite(r.distanceM) || r.ledgeM > s.reachM || r.distanceM > s.reachM + (std::max)(s.alongLedgeM, 0.0)) {
         r.why = "too far";
     } else if (r.offDeg > s.facingDeg) {
         r.why = "facing away";
@@ -1094,8 +1100,8 @@ int PickSlot(Vec3 pawn, std::vector<SlotCandidate> const& candidates, double rea
             continue;
         }
         Vec3 const d = c.at - pawn;
-        double const flat = LengthXY(d);
-        if (std::abs(d.z) > maxRiseUnits || flat > reach) {
+        double const flat = c.hasSpan ? (std::min)(DistanceToSpanXY(pawn, c.spanFrom, c.spanTo), LengthXY(d)) : LengthXY(d);
+        if (std::abs(d.z) > maxRiseUnits || !Finite(flat) || flat > reach) {
             continue;
         }
         if (c.fromGame && game < 0) {
@@ -1107,6 +1113,31 @@ int PickSlot(Vec3 pawn, std::vector<SlotCandidate> const& candidates, double rea
         }
     }
     return game >= 0 ? game : best;
+}
+
+double DistanceToSpanXY(Vec3 p, Vec3 a, Vec3 b) {
+    double const ux = b.x - a.x, uy = b.y - a.y;
+    double const len2 = ux * ux + uy * uy;
+    double t = len2 > 1e-9 ? ((p.x - a.x) * ux + (p.y - a.y) * uy) / len2 : 0.0;
+    t = std::clamp(t, 0.0, 1.0);
+    return std::hypot(p.x - (a.x + t * ux), p.y - (a.y + t * uy));
+}
+
+std::vector<LedgeSpan> LedgeSpans(std::vector<LedgeSlot> const& slots, LedgeRules const& rules, double unitsPerMeter) {
+    std::vector<LedgeSpan> out(slots.size());
+    auto const joins = [&](std::size_t i, std::size_t j) {
+        LedgeSlot const& a = slots[i];
+        LedgeSlot const& b = slots[j];
+        return a.kind != Kind::None && a.kind == b.kind && a.enabled && b.enabled && Finite(a.yawDeg) && Finite(b.yawDeg) &&
+            LengthXY(b.at - a.at) <= rules.maxGapM * unitsPerMeter && std::abs(b.at.z - a.at.z) <= rules.maxRiseUnits &&
+            std::abs(SignedDegrees(b.yawDeg - a.yawDeg)) <= rules.maxTurnDeg;
+    };
+    auto const half = [](Vec3 a, Vec3 b) { return Vec3{(a.x + b.x) * 0.5, (a.y + b.y) * 0.5, (a.z + b.z) * 0.5}; };
+    for (std::size_t i = 0; i < slots.size(); ++i) {
+        out[i].from = i > 0 && joins(i, i - 1) ? half(slots[i].at, slots[i - 1].at) : slots[i].at;
+        out[i].to = i + 1 < slots.size() && joins(i, i + 1) ? half(slots[i].at, slots[i + 1].at) : slots[i].at;
+    }
+    return out;
 }
 
 char const* Name(DoubleTap what) {

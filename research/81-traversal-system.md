@@ -1164,3 +1164,17 @@ slot was by 9.9.4's anchored ask. The action's fields are in the class package (
 reflection check, so they resolve by name on use; `Engine.NavigationPoint.GetReachSpecTo` has its rows. **[verify in the game]**:
 `CoverLink_7` slots 1-3 climb from the double A and from the step; Earth's barrier vaults; Menae's climbs (9.9.3 rows 10-17).
 Gotcha: `docs/knowledge/gotchas/second-search-loses-the-approved-slot.md`.
+
+#### 9.9.6 A wider area: the ledge between slots (2026-12-21, the owner: "a wider area to do climbing")
+
+The double A acted only within 1.5 m of a slot's point and with the head within 60 degrees of its direction. A cover link's slots
+are often metres apart (their spacing on `CoverLink_7` not yet measured), so standing at the ledge between two climb slots, or anywhere past 1.5 m from
+the nearest, found nothing although the game climbs from anywhere along that cover. Now (`vr::traversal::LedgeSpans`, both
+sequels' adapters): each slot owns its stretch of the ledge, from halfway to one neighbour to halfway to the other, where the
+neighbour allows the same move, is enabled, within 4 m (flat), within 0.6 m of its height and turned at most 45 degrees from it
+(not round a corner); a skipped slot index (no move, disabled) breaks the ledge. `PickSlot` and the step (`MayStepAlong`) measure
+to that stretch; the walk to the slot itself may be up to `reachM + alongLedgeM` (3 m). The step's facing limit is 75 degrees
+(`stepFacingDeg`, was 60). The game's move still starts on the slot (9.9.5's lock), so nothing new is asked of the game: only the
+walk is longer. Climbing geometry with no authored slot stays a question for the owner (a new system: ledge detection by traces
+plus a move the game has no reach spec for). Tests: `TestStepTo`, `TestCoverMoves` (spans, corners, gaps, steps, disabled).
+**[verify in the game]**: a double A at `CoverLink_7` between slots 1 and 2, about 1.4 m from either, walks to one and climbs.

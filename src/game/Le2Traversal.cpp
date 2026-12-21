@@ -100,6 +100,8 @@ struct Slot {
     std::optional<tv::Vec3> targetAt;
     std::optional<double> topZ;   // the cover's top under the cue point (a trace), once
     bool topTried = false;
+    bool hasSpan = false;         // its stretch of the ledge (tv::LedgeSpans over its link's slots): reached from anywhere along it
+    tv::Vec3 spanFrom{}, spanTo{};
 };
 std::vector<Slot> gSlots;
 double gSlotsAt = -1e9;
@@ -496,6 +498,26 @@ void RefreshSlots(ue3::Object* pawn, double now) {
         }
         link = ObjectField(link, gNextCoverLink);
     }
+    // Each slot's stretch of the ledge (2026-12-21, the owner: "a wider area to do climbing"): the list holds one link's slots
+    // together in index order; a skipped index (no move, disabled) stays kind None and breaks the ledge there.
+    for (std::size_t first = 0; first < slots.size();) {
+        std::size_t end = first + 1;
+        while (end < slots.size() && slots[end].link.Raw() == slots[first].link.Raw()) ++end;
+        int const top = slots[end - 1].index;
+        if (top >= 0 && top < 4096) {
+            std::vector<tv::LedgeSlot> ledge(static_cast<std::size_t>(top) + 1);
+            for (std::size_t k = first; k < end; ++k)
+                if (slots[k].index >= 0) ledge[static_cast<std::size_t>(slots[k].index)] = {slots[k].at, slots[k].yaw, slots[k].kind, true};
+            std::vector<tv::LedgeSpan> const spans = tv::LedgeSpans(ledge);
+            for (std::size_t k = first; k < end; ++k) {
+                if (slots[k].index < 0) continue;
+                slots[k].hasSpan = true;
+                slots[k].spanFrom = spans[static_cast<std::size_t>(slots[k].index)].from;
+                slots[k].spanTo = spans[static_cast<std::size_t>(slots[k].index)].to;
+            }
+        }
+        first = end;
+    }
     // Keep each slot's traced top and gNear's slot index across refreshes.
     ue3::Object* const nearLink = (gNear.slot >= 0 && static_cast<std::size_t>(gNear.slot) < gSlots.size()) ? gSlots[gNear.slot].link.Live() : nullptr;
     int const nearIndex = nearLink != nullptr ? gSlots[gNear.slot].index : -1;
@@ -810,7 +832,8 @@ void UpdateNear(ue3::Object* pc, ue3::Object* pawn, double now) {
         if (std::abs(d.z) > 120.0) {
             continue;
         }
-        double const flat = tv::LengthXY(d);
+        // As near as the nearest point of its stretch of the ledge (the step walks Shepard to the slot itself).
+        double const flat = s.hasSpan ? (std::min)(tv::DistanceToSpanXY(p, s.spanFrom, s.spanTo), tv::LengthXY(d)) : tv::LengthXY(d);
         if (flat < bestD) {
             bestD = flat;
             best = static_cast<int>(i);
@@ -1069,7 +1092,9 @@ tv::StepReach NearStepReach(ue3::Object* pawn) {
         return {};
     }
     tv::Vec3 const from = frame ? tv::Vec3{frame->headWorld.x, frame->headWorld.y, frame->headWorld.z} : V(*at);
-    return tv::MayStepTo(from, head ? *head : Degrees(rot->yaw), s.at, s.yaw, StepSettingsNow());
+    double const yaw = head ? *head : Degrees(rot->yaw);
+    return s.hasSpan ? tv::MayStepAlong(from, yaw, s.at, s.yaw, s.spanFrom, s.spanTo, StepSettingsNow())
+                     : tv::MayStepTo(from, yaw, s.at, s.yaw, StepSettingsNow());
 }
 
 bool StartStep(ue3::Object* pawn, double now, tv::StepReach const& reach) {

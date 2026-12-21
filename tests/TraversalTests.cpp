@@ -79,7 +79,7 @@ void TestNames() {
     // The defaults: the game's camera, no mask; the cue and the step to the vault on (the owner's "C", 2026-11-19).
     tv::Settings const s;
     CHECK(s.cue && s.view == tv::View::Game && s.mask == tv::Mask::None);
-    CHECK(s.stepTo && Near(s.stepReachM, 1.5f) && Near(s.stepFacingDeg, 60.0f));
+    CHECK(s.stepTo && Near(s.stepReachM, 1.5f) && Near(s.stepFacingDeg, 75.0f));
     CHECK(Near(s.doubleTapS, 0.45f));
 }
 
@@ -513,15 +513,27 @@ void TestCue() {
 
 // The step to the vault (the owner's "C", 2026-11-19): who may step, the stick that walks there, and when the step ends.
 void TestStepTo() {
-    tv::StepSettings s;  // 1.5 m, 60 degrees
+    tv::StepSettings s;  // 1.5 m, 75 degrees (60 until 2026-12-21)
     tv::Vec3 const slot{100.0, 0.0, 0.0};
     // The owner's try: about 1 m from the slot, 55 degrees off its direction (the slot faces +X: yaw 0).
     tv::StepReach r = tv::MayStepTo({0.0, 0.0, 50.0}, 55.0, slot, 0.0, s);
     CHECK(r.ok && Near(r.distanceM, 1.0) && Near(r.offDeg, 55.0));
     r = tv::MayStepTo({-60.0, 0.0, 0.0}, 0.0, slot, 0.0, s);  // 1.6 m: too far
     CHECK(!r.ok && std::string(r.why) == "too far");
-    r = tv::MayStepTo({0.0, 0.0, 0.0}, 75.0, slot, 0.0, s);   // facing 75 off
+    r = tv::MayStepTo({0.0, 0.0, 0.0}, 70.0, slot, 0.0, s);   // facing 70 off: in since the widening
+    CHECK(r.ok);
+    r = tv::MayStepTo({0.0, 0.0, 0.0}, 80.0, slot, 0.0, s);   // facing 80 off
     CHECK(!r.ok && std::string(r.why) == "facing away");
+    // Along the ledge: the slot at (100, 0) owns the stretch (100, -140)..(100, 140) (halfway to neighbours 2.8 m apart). Standing
+    // 1 m before the ledge and 1.3 m to the side of the slot (1.64 m from it) steps; 2.8 m to the side is 1.72 m from its stretch.
+    r = tv::MayStepAlong({0.0, 130.0, 0.0}, 0.0, slot, 0.0, {100.0, -140.0, 0.0}, {100.0, 140.0, 0.0}, s);
+    CHECK(r.ok && Near(r.ledgeM, 1.0) && Near(r.distanceM, std::hypot(1.0, 1.3)));
+    CHECK(!tv::MayStepTo({0.0, 130.0, 0.0}, 0.0, slot, 0.0, s).ok);  // the slot's point alone: too far
+    r = tv::MayStepAlong({0.0, 280.0, 0.0}, 0.0, slot, 0.0, {100.0, -140.0, 0.0}, {100.0, 140.0, 0.0}, s);
+    CHECK(!r.ok && std::string(r.why) == "too far");
+    tv::StepSettings shortWalk = s;
+    shortWalk.alongLedgeM = 0.0;  // the walk to the slot capped at the reach
+    CHECK(!tv::MayStepAlong({0.0, 130.0, 0.0}, 0.0, slot, 0.0, {100.0, -140.0, 0.0}, {100.0, 140.0, 0.0}, shortWalk).ok);
     r = tv::MayStepTo({0.0, 0.0, 0.0}, -170.0, slot, 175.0, s);  // the wrap: 15 degrees off
     CHECK(r.ok && Near(r.offDeg, 15.0));
     tv::StepSettings off = s;
@@ -603,6 +615,36 @@ void TestCoverMoves() {
     c[0].at = {80.0, 0.0, 0.0};
     c[0].kind = tv::Kind::None;
     CHECK(tv::PickSlot(pawn, c, 1.5) == -1);  // a slot that neither vaults nor climbs
+
+    // The ledge between slots (2026-12-21): a slot 2 m to the side is out of reach by its point, in by its stretch of the ledge.
+    std::vector<tv::SlotCandidate> ledge{{{100.0, 200.0, 0.0}, tv::Kind::ClimbUp, true, false}};
+    CHECK(tv::PickSlot(pawn, ledge, 1.5) == -1);
+    ledge[0].hasSpan = true;
+    ledge[0].spanFrom = {100.0, 60.0, 0.0};
+    ledge[0].spanTo = {100.0, 340.0, 0.0};
+    CHECK(tv::PickSlot(pawn, ledge, 1.5) == 0);
+    // Spans: neighbours of the same move join at the halfway point; another move, a corner, a gap, a step up or a disabled one don't.
+    std::vector<tv::LedgeSlot> slots{
+        {{0.0, 0.0, 0.0}, 0.0, tv::Kind::ClimbUp, true},
+        {{0.0, 280.0, 0.0}, 0.0, tv::Kind::ClimbUp, true},
+        {{0.0, 560.0, 0.0}, 0.0, tv::Kind::Vault, true},        // another move
+        {{0.0, 840.0, 0.0}, 0.0, tv::Kind::Vault, true},
+        {{-100.0, 900.0, 0.0}, 90.0, tv::Kind::Vault, true},    // round a corner
+        {{-100.0, 1400.0, 0.0}, 90.0, tv::Kind::Vault, true},   // 5 m on: a gap
+        {{-100.0, 1600.0, 80.0}, 90.0, tv::Kind::Vault, true},  // 0.8 m higher
+        {{-100.0, 1800.0, 80.0}, 90.0, tv::Kind::Vault, false}, // disabled
+    };
+    auto const spans = tv::LedgeSpans(slots);
+    CHECK(spans.size() == slots.size());
+    CHECK(Near(spans[0].from.y, 0.0) && Near(spans[0].to.y, 140.0));
+    CHECK(Near(spans[1].from.y, 140.0) && Near(spans[1].to.y, 280.0));
+    CHECK(Near(spans[2].from.y, 560.0) && Near(spans[2].to.y, 700.0));
+    CHECK(Near(spans[3].from.y, 700.0) && Near(spans[3].to.y, 840.0));
+    CHECK(Near(spans[4].from.y, 900.0) && Near(spans[4].to.y, 900.0));
+    CHECK(Near(spans[5].to.y, 1400.0) && Near(spans[6].from.y, 1600.0) && Near(spans[6].to.y, 1600.0));
+    CHECK(Near(tv::DistanceToSpanXY({50.0, 100.0, 0.0}, {0.0, 0.0, 0.0}, {0.0, 280.0, 0.0}), 50.0));
+    CHECK(Near(tv::DistanceToSpanXY({0.0, -30.0, 0.0}, {0.0, 0.0, 0.0}, {0.0, 280.0, 0.0}), 30.0));  // past its end
+    CHECK(Near(tv::DistanceToSpanXY({30.0, 40.0, 0.0}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}), 50.0));  // a point
     CHECK(tv::PickSlot(pawn, {}, 1.5) == -1);
     CHECK(tv::PickSlot({std::nan(""), 0.0, 0.0}, c, 1.5) == -1);
 

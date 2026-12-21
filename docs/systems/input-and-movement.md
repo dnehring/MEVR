@@ -96,8 +96,13 @@ after its own `CanPerformMantle` admitted it with `m_bCanMantleOutsideOfCover` a
 research/le2-traversal.md "The vault Freedom's Progress requires") also with the head's facing for the call and the pawn turned
 to the slot at the commit (`facing = head`), and with the weapon away as if drawn (`holstered = 1`; nothing drawn). **The step
 to the vault** (the owner's "C", 2026-11-19; research/le2-traversal.md "The step to the vault"; `vr::traversal::StepWalk`): a
-double A within `stepReachM` (1.5 m) of a slot from the view, the head within `stepFacingDeg` (60) of its direction, where the game
-doesn't admit it yet, walks Shepard there with the game's own walk (the mod's stick written into `BioPlayerInput.PlayerInput`'s
+double A within `stepReachM` (1.5 m) of a slot from the view, the head within `stepFacingDeg` (75 since 2026-12-21, 60 before) of
+its direction, where the game doesn't admit it yet, walks Shepard there. **A slot is reached along its ledge** (2026-12-21, the
+owner: "a wider area to do climbing"; ME2 and ME3, `vr::traversal::LedgeSpans`): a cover link's slots are points, often metres apart,
+so each slot owns the stretch from halfway to one neighbour to halfway to the other, where that
+neighbour allows the same move, is enabled, within 4 m, within 0.6 m of its height and turned at most 45 degrees from it; the slot
+pick and the step measure to that stretch, and the walk to the slot itself may be up to 1.5 m longer than the reach
+(`StepSettings::alongLedgeM`). The game's own move still starts on the slot. The step walks with the game's own walk (the mod's stick written into `BioPlayerInput.PlayerInput`'s
 result), asks `CanPerformMantle` each 0.05 s with the slot's facing and vaults at the first yes (the owner's barrier: admitted at
 the pawn 0.32-0.36 m, the view 0.27 m); the player's stick past 0.3, 1 s without getting nearer or 4 s end it; comfort's vignette
 counts it as walking; `stepTo = 0` off. **The cue is on by default** (`cue = 1`): it shows exactly where a double A would act

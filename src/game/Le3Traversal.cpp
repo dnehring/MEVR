@@ -739,7 +739,14 @@ struct Pick {
     std::optional<tv::Vec3> targetAt;
     std::optional<double> topZ;   // the cover's top under the cue (one trace a pick)
     bool topTried = false;
+    bool hasSpan = false;         // its stretch of the ledge (tv::LedgeSpans over its link's slots): reached from anywhere along it
+    tv::Vec3 spanFrom{}, spanTo{};
     bool Same(Pick const& o) const { return link == o.link && index == o.index; }
+    // What a refreshed copy of the same slot keeps from the old one (one trace a pick, the span from the list).
+    void KeepFrom(Pick const& o) {
+        topZ = o.topZ; topTried = o.topTried;
+        if (!hasSpan && o.hasSpan) { hasSpan = true; spanFrom = o.spanFrom; spanTo = o.spanTo; }
+    }
 };
 std::vector<Pick> gList;
 double gListAt = -1e9;
@@ -852,16 +859,31 @@ void RefreshList(tv::Vec3 pawn, double now) {
         auto const linkAt = player::Location(link);
         bool const nearby = linkAt && std::hypot(linkAt->x - pawn.x, linkAt->y - pawn.y) < 3000.0 && std::abs(linkAt->z - pawn.z) < 1000.0;
         if (auto const slots = nearby ? gLinkSlots.ElementsOf(link, 4096) : std::nullopt) {
-            for (std::int32_t i = 0; i < slots->count && list.size() < kListMax; ++i) {
+            // The link's slots that vault or climb, a gap's width past the kept distance so a kept slot's neighbour is known; the
+            // others stay kind None in `ledge` and break the ledge there (tv::LedgeSpans).
+            tv::LedgeRules const rules;
+            std::vector<std::optional<Pick>> picks(static_cast<std::size_t>(slots->count));
+            std::vector<tv::LedgeSlot> ledge(static_cast<std::size_t>(slots->count));
+            bool any = false;
+            for (std::int32_t i = 0; i < slots->count; ++i) {
                 void const* const slot = slots->At(i);
                 if (!gSlotCanMantle.ReadBool(slot).value_or(false) && !gSlotCanClimbUp.ReadBool(slot).value_or(false)) continue;
                 auto const at = SlotPlace(link, i);
-                if (!at || tv::LengthXY(*at - pawn) > kListKeepM * 100.0) continue;
-                if (auto p = PickOf(link, i, false)) {
-                    // Keep a slot's traced top across refreshes.
-                    for (Pick const& old : gList) if (old.Same(*p)) { p->topZ = old.topZ; p->topTried = old.topTried; }
-                    list.push_back(std::move(*p));
-                }
+                if (!at || tv::LengthXY(*at - pawn) > (kListKeepM + rules.maxGapM) * 100.0) continue;
+                auto& p = picks[static_cast<std::size_t>(i)] = PickOf(link, i, false);
+                if (!p) continue;
+                ledge[static_cast<std::size_t>(i)] = {p->at, p->yaw, p->kind, p->enabled};
+                any = true;
+            }
+            std::vector<tv::LedgeSpan> const spans = any ? tv::LedgeSpans(ledge, rules) : std::vector<tv::LedgeSpan>{};
+            for (std::size_t i = 0; i < picks.size() && list.size() < kListMax; ++i) {
+                if (!picks[i] || tv::LengthXY(picks[i]->at - pawn) > kListKeepM * 100.0) continue;
+                Pick p = std::move(*picks[i]);
+                p.hasSpan = i < spans.size();
+                if (p.hasSpan) { p.spanFrom = spans[i].from; p.spanTo = spans[i].to; }
+                // Keep a slot's traced top across refreshes.
+                for (Pick const& old : gList) if (old.Same(p)) { p.topZ = old.topZ; p.topTried = old.topTried; }
+                list.push_back(std::move(p));
             }
         }
         link = gNextCoverLink.Read<ue3::Object*>(link).value_or(nullptr);
@@ -1110,7 +1132,10 @@ tv::StepReach ReachFor(Pick const& pick) {
     auto const head = HeadYaw();
     if ((!frame && !at) || (!head && !rot)) return {};
     tv::Vec3 const from = frame ? tv::Vec3{frame->headWorld.x, frame->headWorld.y, frame->headWorld.z} : tv::Vec3{at->x, at->y, at->z};
-    return tv::MayStepTo(from, head ? *head : Degrees(rot->yaw), pick.at, pick.yaw, StepSettingsNow());
+    double const yaw = head ? *head : Degrees(rot->yaw);
+    // Anywhere along the slot's stretch of the ledge (2026-12-21): the step walks Shepard to the slot itself.
+    return pick.hasSpan ? tv::MayStepAlong(from, yaw, pick.at, pick.yaw, pick.spanFrom, pick.spanTo, StepSettingsNow())
+                        : tv::MayStepTo(from, yaw, pick.at, pick.yaw, StepSettingsNow());
 }
 bool LadderNear(tv::ClimbSettings const& climb) {
     if (FindLadder()) return true;
@@ -1140,17 +1165,20 @@ void UpdateCoverNear(tv::ClimbSettings const& climb, double now) {
     std::vector<tv::SlotCandidate> candidates;
     std::vector<Pick const*> picks;
     if (gCoverNear.cover.slot) {
-        candidates.push_back({gCoverNear.cover.slot->at, gCoverNear.cover.slot->kind, gCoverNear.cover.slot->enabled, true});
-        picks.push_back(&*gCoverNear.cover.slot);
+        // FindCover's slot takes its stretch of the ledge from the list's copy of it.
+        for (Pick const& p : gList) if (p.Same(*gCoverNear.cover.slot)) gCoverNear.cover.slot->KeepFrom(p);
+        Pick const& g = *gCoverNear.cover.slot;
+        candidates.push_back({g.at, g.kind, g.enabled, true, g.hasSpan, g.spanFrom, g.spanTo});
+        picks.push_back(&g);
     }
     for (Pick const& p : gList) {
-        candidates.push_back({p.at, p.kind, p.enabled, false});
+        candidates.push_back({p.at, p.kind, p.enabled, false, p.hasSpan, p.spanFrom, p.spanTo});
         picks.push_back(&p);
     }
     int const best = tv::PickSlot(pawn, candidates, gSettings.reachM);
     std::optional<Pick> next = best >= 0 ? std::optional<Pick>(*picks[static_cast<std::size_t>(best)]) : std::nullopt;
-    if (next && gCoverNear.pick && next->Same(*gCoverNear.pick)) { next->topZ = gCoverNear.pick->topZ; next->topTried = gCoverNear.pick->topTried; }
-    else if (next) for (Pick const& p : gList) if (p.Same(*next)) { next->topZ = p.topZ; next->topTried = p.topTried; }
+    if (next && gCoverNear.pick && next->Same(*gCoverNear.pick)) next->KeepFrom(*gCoverNear.pick);
+    else if (next) for (Pick const& p : gList) if (p.Same(*next)) next->KeepFrom(p);
     gCoverNear.pick = std::move(next);
     gCoverNear.reach = gCoverNear.pick ? ReachFor(*gCoverNear.pick) : tv::StepReach{};
     // FindCover found nothing: the cover list's slot under the pawn, its move admitted on the slot itself (OnSlotMove, above).
