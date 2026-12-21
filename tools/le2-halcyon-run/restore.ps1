@@ -30,7 +30,7 @@ $null = Save-RunLaunchLogs $open (@(Get-RunModLogs "$G\$($names.folder)\Binaries
 if ($EngineProbe -and $open.launchRequestedUtc) {
     $reportPath = Join-Path $env:LOCALAPPDATA 'MEVR\reflect-check.json'
     if ((Test-Path -LiteralPath $reportPath) -and
-        (Get-Item -LiteralPath $reportPath).LastWriteTimeUtc -ge [DateTime]::Parse($open.launchRequestedUtc).ToUniversalTime()) {
+        (Get-Item -LiteralPath $reportPath).LastWriteTimeUtc -ge (ConvertTo-RunUtc $open.launchRequestedUtc)) {
         # Preserve failing reports too. This copy is evidence, never an acceptance flag.
         Copy-Item -LiteralPath $reportPath -Destination (Join-Path $S 'reflect-check.json')
     }

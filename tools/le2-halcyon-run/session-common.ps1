@@ -187,6 +187,13 @@ function Assert-RunBackup([string]$Live, [string]$Backup, [string]$Manifest) {
     }
     if (@(Get-RunManifest $Backup).Count -ne $entries.Count) { throw 'Incomplete backup manifest; restore refused' }
 }
+function ConvertTo-RunUtc($Value) {
+    # A session file's time, read back. PowerShell 7.5+ ConvertFrom-Json returns an ISO string as a DateTime of Kind Utc;
+    # [DateTime]::Parse of that object stringifies it without its kind and ToUniversalTime then shifts it by the zone's
+    # offset again (2026-12-20: SteamVR's helpers refused as started 7 hours before the launch). 5.1 returns the string.
+    if ($Value -is [DateTime]) { return $Value.ToUniversalTime() }
+    [DateTime]::Parse([string]$Value, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
+}
 function Get-RunProcessIdentity($Process) {
     [pscustomobject]@{ pid = $Process.Id; path = $Process.Path; startedUtc = $Process.StartTime.ToUniversalTime().ToString('o') }
 }
@@ -629,7 +636,7 @@ function Get-PreviewVrProcesses($Open, [bool]$AllowNewHelpers = $false) {
         elseif (-not $AllowNewHelpers -or ($p.ProcessName -eq 'vrserver' -and @($recorded | Where-Object { $_.name -eq 'vrserver' }).Count)) {
             throw 'Unrecorded/replaced VR process; refusing to adopt or stop it'
         }
-        $identity = Get-RunLaunchIdentity $p.Id $path ([DateTime]::Parse($Open.previewStartedUtc).ToUniversalTime())
+        $identity = Get-RunLaunchIdentity $p.Id $path (ConvertTo-RunUtc $Open.previewStartedUtc)
         if ($identity) { $identity | Add-Member -NotePropertyName name -NotePropertyValue $p.ProcessName; $seen += $identity }
     }
     # Newly appearing helpers are only admissible while the original vrserver still owns this runtime.
