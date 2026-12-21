@@ -274,4 +274,12 @@ std::uint32_t StickKey(float steer, bool inReach, bool held);
 // A short line for the log.
 std::string Describe(Settings const& settings);
 
+// Whether the game's own drive (the left thumbstick, the left hand's buttons off the lever) is taken from the pad: once a control
+// has been grabbed, and in the cockpit from the moment the player sits down (the owner, 2026-12-21: in first person the left
+// thumbstick never drives; before, it drove camera-relative until the first grab, the stick's axes turned by the centre screen's
+// camera).
+inline bool PadDriveTaken(bool driving, bool riding) {
+    return driving || riding;
+}
+
 } // namespace mevr::vr::mako_controls

@@ -27,6 +27,11 @@ Aiming, driving and riding in the cockpit. Moved verbatim from CLAUDE.md on 2026
 - LE1 Mako controls, stage 1 ([research/46](../../research/46-mako-controls.md), HostServices v23 `setMakoControls`; `core/vr/MakoControls`, `game/MakoControls`;
   `[Mako] controls`): a grabbed throttle lever (left, springs back to neutral when let go: `leverReturns = 1`, the user 2026-11-04; X jump, Y boost) and a stick (right, springs back, trigger machine gun, A cannon,
   thumbstick turret) at the seat, drawn as two flat quads; the values overwrite `Vehicle.Throttle`/`Steering` in a `BioVehicleBase.SetInputs` post-handler.
+  **In the cockpit the left thumbstick never drives** (the owner, 2026-12-21; `mako_controls::PadDriveTaken`): the pad's drive is
+  taken from the moment the player sits down, not only after the first grab, so the Mako idles until the lever is grabbed. Before,
+  a player who never grabbed drove on the game's camera-relative steering, its axes turned by the centre screen's camera (the right
+  stick's pan, `followCamera`): a player's report of the left stick "completely backwards" round corners. The chase view
+  (`[Cockpit] enabled = 0`) keeps the game's own thumbstick driving until a grab. With `[Mako] controls = 0` nothing is taken.
   **The stick tilts** (2026-11-03, research/47 "The stick tilts"): the hand's travel from the grab as a tilt; left/right steer; while the jump jets (`bJumpJetsOn`)
   fire, the tilt tips the Mako's rigid body (forward/back `thrusterPitchDeg` 20, left/right `thrusterRollDeg` 15, since 2026-11-04; the
   jets push along its up, so it drifts that way: a full tilt gains 15.5 m/s forward or 11-13 m/s sideways per burst, measured; the

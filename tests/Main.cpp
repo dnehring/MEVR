@@ -10461,6 +10461,15 @@ void TestMakoControls() {
         CHECK(pad.sThumbLY > 0 && pad.sThumbRX > 0);
         CHECK((pad.wButtons & XINPUT_GAMEPAD_X) != 0 && (pad.wButtons & XINPUT_GAMEPAD_Y) != 0 && (pad.wButtons & XINPUT_GAMEPAD_A) != 0);
         CHECK((pad.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) == 0);
+        // Riding in the cockpit takes the left thumbstick before any grab (the owner, 2026-12-21); in the chase view only a grab does.
+        CHECK(mc::PadDriveTaken(false, true) && mc::PadDriveTaken(true, false) && !mc::PadDriveTaken(false, false));
+        {
+            gp::Latches seated;
+            gp::Options riding;
+            riding.makoDrive = mc::PadDriveTaken(false, true);
+            XINPUT_GAMEPAD const sat = gp::FromControllers(state, seated, riding);
+            CHECK(sat.sThumbLX == 0 && sat.sThumbLY == 0 && sat.sThumbRX > 0);  // the right stick still looks round
+        }
         // A press keeps its meaning: those already down don't change when the controls are taken.
         gp::Options driving;
         driving.makoDrive = driving.makoLever = driving.makoStick = true;

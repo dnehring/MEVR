@@ -788,7 +788,7 @@ void AdjustPad(gamepad::Options& options) {
     if (gOut.leverNear || gOut.leverHeld) {
         options.gripShoulder = false;  // and here the lever, never LB
     }
-    options.makoDrive = gOut.driving;
+    options.makoDrive = vr::mako_controls::PadDriveTaken(gOut.driving, cockpit_runtime::Riding());
     options.makoLever = gOut.leverHeld;
     options.makoStick = gOut.stickHeld;
 }
