@@ -20,9 +20,10 @@ tools\fake-headset-session.ps1 -Tag one -Command "tools\conversation-from-save.p
 tools\fake-headset-session.ps1 -Restore %LOCALAPPDATA%\MEVR\sessions\<stamp>-<tag>     # after a run that was killed
 ```
 
-**Build `build-mono` first** (`cmake --build build-mono --config Release --target MEVR-LE1`): the session deploys the players'
-build, not `build`, and the run prints `the ASI in the game: 0.2.0+<hash>`; check it is the one you just built (2026-11-13: a
-run played the old mod after only `build` was rebuilt, and every new number read 0).
+**Pass `-BuildDir build` and build it first** (`tools/build.ps1 -Tree build -Target MEVR-LE1,MEVR-LE1-mod`): the session's
+default is still `build-mono`, but since 2026-12-18 the players' tree compiles console.request out (MEVR_DEV_TOOLS OFF), and a
+run on it ends "no player in the world after 180 s" (gotchas/players-build-has-no-console). The run prints `the ASI in the
+game: <version>+<hash>`; check it is the one you just built (2026-11-13: a run played the old mod, and every new number read 0).
 
 What it does, in order: keeps the installed build's files (`tools/installed-build.ps1`: what `deploy-asi.ps1` writes, not the inis
 or the voice models) in the session's `backup\installed`, then `deploy-asi.ps1 -Game LE1 -BuildDir build-mono` (skip with

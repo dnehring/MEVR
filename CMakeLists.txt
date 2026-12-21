@@ -882,6 +882,7 @@ set(MEVR_HALCYON_HOST_SOURCES
     src/plugin/PowerWheelDraw.cpp src/plugin/PowerWheelDraw.hpp
     src/plugin/Swapchains.cpp src/plugin/Swapchains.hpp
     src/plugin/TestLoop.cpp src/plugin/TestLoop.hpp
+    src/plugin/EyeFreshness.cpp src/plugin/EyeFreshness.hpp
     src/plugin/Vignette.cpp src/plugin/Vignette.hpp
     src/plugin/TraversalCue.cpp src/plugin/TraversalCue.hpp
     src/plugin/WorldPanels.cpp src/plugin/WorldPanels.hpp
@@ -993,6 +994,7 @@ set(MEVR_SEQUEL_HOST_COMMON_SOURCES
     src/plugin/WorldPanels.cpp src/plugin/WorldPanels.hpp
     src/plugin/XrHost.cpp src/plugin/XrHost.hpp
     src/plugin/TestLoop.cpp src/plugin/TestLoop.hpp
+    src/plugin/EyeFreshness.cpp src/plugin/EyeFreshness.hpp
     src/plugin/MenusLe2.cpp src/plugin/MenusLe2.hpp
     ${MEVR_SEQUEL_RENDER_PERF_SOURCES}
 )

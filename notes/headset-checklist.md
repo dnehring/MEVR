@@ -219,8 +219,17 @@ sickness. The render thread had room (89.8 fps of 90, 5.2 ms busy; the report ha
    11.02 ms median of the 11.11 ms budget (99%), p90 11.47, max 13.5**; its per-frame span (an upper bound) is over the budget in
    38% of frames, in runs of 1-4. Render thread 3.0 ms. Eyes still sharp, 0 smeared frames. Not on the fake: Virtual Desktop's
    own GPU work (encode) on top, which would push the tower past 90.
-Lead: GPU headroom in the tower, not CPU; the left-eye-only part is not explained yet. The report's planar reflections were off
-(`capture hold ... planarReflections = 0`), so the floor's moving highlight is its specular/cubemap, not a capture.
+3. The owner's word (2026-12-20): not smear but judder, "almost skipping some frames on the left eye where the right eye is just
+   fine". The eye-freshness probe (`[Debug] eyeFreshness = 1`, plugin/EyeFreshness: every frame a box of each eye's released
+   image hashed and its motion measured; log `eye freshness:`), main 0.5.6 (8776d427 + the probe), the same tower and
+   recording on mevrfake quest3-steamvr, GPU 10.99 ms of 11.11 (sessions `...23-03-18-eyefresh2`, `...23-13-26-eyestutter`):
+   over ~3,500 turning frames the left eye repeated 0 times (right 2) and stuttered (a step under 0.35 of its neighbours')
+   16 times against the right's 21. **What we hand the runtime is equally smooth in both eyes.** SteamVR's per-app 150% did not
+   raise the render (the driver's profile and MELEVR.ini's Custom profile pin 2688x2880).
+Lead: the left-eye skip happens after our submit (Virtual Desktop's compositor or encoder with the GPU at its limit: 11.13 ms
+average in the owner's own session), or only in 0.5.4 (35 commits older than the probe's build). The report's planar reflections
+were off (`capture hold ... planarReflections = 0`), so the floor's moving highlight is its specular/cubemap, not a capture.
+- [ ] Same place on the current build (play-latest): still the left eye? (rules out 0.5.4)
 - [ ] Same place, a lighter performance mode in our menu: does the judder stop? (yes: GPU headroom, fixed in the mod's defaults)
 - [ ] Same place on SteamVR (Link or Steam Link) instead of Virtual Desktop: does the left eye still judder? (one runtime vs ours)
 - [ ] If it does: `[Performance.LE1] sharePass` stays 5 (owner's rule); take a perf-probe capture and a snapshot pair mid-turn.

@@ -12,6 +12,7 @@
 // on LE2 until they come over (docs/le2-continuation-plan.md M2). Our swapchains' budget (plugin/Swapchains) is in both.
 
 #include "plugin/TestLoop.hpp"
+#include "plugin/EyeFreshness.hpp"
 #include "core/vr/CameraDiagnostic.hpp"
 #include "plugin/Renderer.hpp"
 #include "engine/GameAdapter.hpp"
@@ -1657,6 +1658,9 @@ XrResult XRAPI_CALL WrappedRelease(XrSwapchain swapchain, XrSwapchainImageReleas
             SpectatorImageReleased(swapchain, image);
         }
     }
+    if (onPresent && eye_freshness::Enabled()) {
+        eye_freshness::OnRelease(swapchain, ReleasingImage(swapchain));  // report 2026-12-20-220334: a repeated eye
+    }
     XrResult const result = gRealRelease(swapchain, info);
     if (result != XR_SUCCESS && armed && onPresent) {
         // Stage while owned, but never retain a failed release as snapshot evidence.
@@ -1713,6 +1717,9 @@ XrResult XRAPI_CALL WrappedEndFrame(XrSession session, XrFrameEndInfo const* inf
     }
     if (gArmed.load(std::memory_order_relaxed) && info != nullptr && OnPresentThread()) {
         OnEndFrameArmed(*info);
+    }
+    if (info != nullptr && OnPresentThread()) {
+        eye_freshness::OnEndFrame(*info, gHead[0].pose, gHeadValid);
     }
     XrResult const result = gRealEndFrame(session, info);
     if (info != nullptr && OnPresentThread()) {
