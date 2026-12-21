@@ -227,7 +227,7 @@ XrCompositionLayerQuad& Quad() {
     return gWheelQuad;
 }
 
-XrPosef Place(int place, float distance, XrPosef const& head, char const*& from) {
+XrPosef Place(int place, float distance, XrPosef const& head, char const*& from, float yaw) {
     vr::controllers::State const controllers = vr::controllers::Latest();
     if (place == 0 || place == 1) {
         vr::controllers::Hand const& hand = place == 0 ? controllers.left : controllers.right;
@@ -236,9 +236,12 @@ XrPosef Place(int place, float distance, XrPosef const& head, char const*& from)
             return vr::squad_menu::PlaceAtHand(hand.gripValid ? hand.grip.position : hand.aim.position, head.position, distance);
         }
     }
-    from = place == 2 ? "in front of the head" : "in front of the head (no hand)";
+    bool const body = std::isfinite(yaw);
+    from = place == 2 ? (body ? "in front of the body" : "in front of the head")
+                      : (body ? "in front of the body (no hand)" : "in front of the head (no hand)");
     XrQuaternionf const& q = head.orientation;
-    XrVector3f const forward{-2.0f * (q.x * q.z + q.w * q.y), 0.0f, -(1.0f - 2.0f * (q.x * q.x + q.y * q.y))};
+    XrVector3f const forward = body ? XrVector3f{-std::sin(yaw), 0.0f, -std::cos(yaw)}
+                                    : XrVector3f{-2.0f * (q.x * q.z + q.w * q.y), 0.0f, -(1.0f - 2.0f * (q.x * q.x + q.y * q.y))};
     float const length = std::sqrt(forward.x * forward.x + forward.z * forward.z);
     XrVector3f const f = length > 1e-4f ? XrVector3f{forward.x / length, 0.0f, forward.z / length} : XrVector3f{0.0f, 0.0f, -1.0f};
     XrVector3f const spot{head.position.x + f.x * 0.45f, head.position.y - 0.35f, head.position.z + f.z * 0.45f};

@@ -27,6 +27,7 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/vr/AimRay.hpp"
+#include "core/vr/BodyHeading.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/FrameProbe.hpp"
 #include "core/vr/GalaxyHologram.hpp"
@@ -381,6 +382,7 @@ struct ConvoUiState {
     bool wheelShown = false;
     std::uint32_t conversation = 0;
     XrPosef wheelPose{};
+    mevr::vr::body_heading::Placed wheelAt;  // in front: where it was placed for, kept between openings (plugin/ConversationUi)
 };
 ConvoUiState gConvoUi;
 
@@ -602,6 +604,7 @@ void OnRecentered() noexcept {
     wheel_panel::Recentered();  // an open wheel's panel is placed again
     gConvoUi.wheelShown = false;
     gConvoUi.conversation = 0;
+    gConvoUi.wheelAt = {};
     mevr::host::world_ui::Recentered();
     RecenterWorldPanels();  // the world-locked flat panels too (plugin/WorldPanels.cpp)
     mevr::host::calibration::Recentered();  // and the guided calibration's layout
@@ -1042,12 +1045,20 @@ unsigned OverlayLayers(OverlayFrame const& frame, void const** layersOut, unsign
     }
     XrCompositionLayerQuad const* convoWheelLayer = nullptr;
     if (convoWheelWanted && panelShown && convoWheelPx.width > 0) {
-        if (!gConvoUi.wheelShown || gConvoUi.conversation != convo->conversation) {
-            XrPosef headPose{};
-            headPose.orientation = head;
-            headPose.position = ToVec(frame.headPosition);
+        // In front: along the body's heading, kept between openings (plugin/ConversationUi's rule, the owner's tester 2026-12-20).
+        XrPosef headPose{};
+        headPose.orientation = head;
+        headPose.position = ToVec(frame.headPosition);
+        float const bodyYaw = mevr::host::world_panels::BodyYaw();
+        double const facing = std::isfinite(bodyYaw) ? bodyYaw : overlay::HeadingOf(head);
+        bool const inFront = convo->wheelHand == 2;
+        bool const keep = gConvoUi.conversation == convo->conversation &&
+            (inFront ? mevr::vr::body_heading::StillPlaced(gConvoUi.wheelAt, headPose.position, facing) : gConvoUi.wheelShown);
+        if (!keep) {
             char const* from = "";
-            gConvoUi.wheelPose = wheel_panel::Place(convo->wheelHand, std::clamp(convo->wheelDistanceM, 0.05f, 0.8f), headPose, from);
+            gConvoUi.wheelPose = wheel_panel::Place(convo->wheelHand, std::clamp(convo->wheelDistanceM, 0.05f, 0.8f), headPose, from,
+                bodyYaw);
+            gConvoUi.wheelAt = {headPose.position, facing, inFront};
             char line[320];
             std::snprintf(line, sizeof line,
                 "[MEVR-CONVO] the dialogue wheel %.2f m from %s, at (%.2f, %.2f, %.2f) m, %.2f m wide; the UI's part (%u, %u) %ux%u of %ux%u (%s)",

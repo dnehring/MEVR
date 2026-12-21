@@ -17,6 +17,9 @@
 #endif
 
 #include "core/Log.hpp"
+#include "core/vr/BodyHeading.hpp"
+#include "core/vr/Controllers.hpp"
+#include "core/vr/HostView.hpp"
 #include "core/vr/OverlayPlacement.hpp"
 
 #include <openxr/openxr.h>
@@ -26,6 +29,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace mevr::host::world_panels {
 namespace {
@@ -44,6 +48,8 @@ struct Slot {
 };
 Slot gSlots[kSlotCount];  // SlotOf: 0 the flat screen, 1 the Insert menu, 2 the sequels' cinema screen
 std::uint64_t gFrame = 1;
+mevr::vr::body_heading::Tracker gBody;  // BodyYaw
+std::uint64_t gBodyMs = 0;              // its last update (0: none since a gap)
 unsigned gPlacementLogs = 0;
 
 char const* KindName(Kind kind) {
@@ -62,12 +68,29 @@ char const* KindName(Kind kind) {
 
 void NoteFrame() noexcept {
     ++gFrame;
+    // The body's heading, while a head-tracked view of the world is on screen (not in a scene: the screen then faces the heading
+    // the body had when it began).
+    std::uint64_t const now = GetTickCount64();
+    mevr::vr::host_view::State const view = mevr::vr::host_view::Latest();
+    if (view.valid) {
+        double const dt = gBodyMs == 0 ? 0.0 : static_cast<double>(now - gBodyMs) / 1000.0;
+        gBody.Update(view.head, mevr::vr::controllers::Latest(), dt);
+        gBodyMs = now;
+    } else {
+        gBodyMs = 0;
+    }
+}
+
+float BodyYaw() noexcept {
+    return gBody.Valid() ? static_cast<float>(gBody.Yaw()) : std::numeric_limits<float>::quiet_NaN();
 }
 
 void Recenter() noexcept {
     for (Slot& slot : gSlots) {
         slot.panel.Recenter();
     }
+    gBody.Reset();  // its heading was in the space that's gone
+    gBodyMs = 0;
 }
 
 Pose Place(Kind kind, float const viewPosition[3], void* viewSpace, void* appSpace, bool headValid,
@@ -107,6 +130,8 @@ Pose Place(Kind kind, float const viewPosition[3], void* viewSpace, void* appSpa
     overlay::WorldPanelSettings settings = cinema ? overlay::ScreenPanelSettings() : overlay::WorldPanelSettings{};
     if (!cinema) {
         settings.followAfter = cfg.panelFollowDeg > 0.0f ? std::clamp(cfg.panelFollowDeg, 10.0f, 170.0f) * kDegToRad : 0.0f;
+    } else {
+        settings.placeYaw = BodyYaw();  // in front of the body, not of where the eyes looked as it began (NaN: the head's)
     }
     XrPosef head{};
     head.orientation = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -134,9 +159,10 @@ Pose Place(Kind kind, float const viewPosition[3], void* viewSpace, void* appSpa
     if (why != overlay::Placement::Kept && gPlacementLogs < kMaxPlacementLogs) {
         ++gPlacementLogs;
         XrVector3f const anchor = slot.panel.Anchor();
-        mevr::log::Info("world panels: {} {}: heading {:.0f} deg, eyes at ({:.2f}, {:.2f}, {:.2f}), quad at ({:.2f}, "
+        mevr::log::Info("world panels: {} {}: heading {:.0f} deg ({}), eyes at ({:.2f}, {:.2f}, {:.2f}), quad at ({:.2f}, "
                         "{:.2f}, {:.2f}) m{}",
-            KindName(kind), overlay::PlacementName(why), slot.panel.Yaw() / kDegToRad, anchor.x, anchor.y, anchor.z,
+            KindName(kind), overlay::PlacementName(why), slot.panel.Yaw() / kDegToRad,
+            std::isfinite(settings.placeYaw) ? "the body's" : "the head's", anchor.x, anchor.y, anchor.z,
             pose.position.x, pose.position.y, pose.position.z, headValid ? "" : " (no head yet: at the origin)");
     }
     out.space = appSpace;

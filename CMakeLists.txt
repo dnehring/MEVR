@@ -297,6 +297,7 @@ set(MEVR_VR_LIB_SOURCES
     src/core/vr/GuiEvents.cpp src/core/vr/GuiEvents.hpp
     src/core/vr/GunGrips.cpp src/core/vr/GunGrips.hpp
     src/core/vr/GunHand.cpp src/core/vr/GunHand.hpp
+    src/core/vr/BodyHeading.cpp src/core/vr/BodyHeading.hpp
     src/core/vr/GunSeat.cpp src/core/vr/GunSeat.hpp
     src/core/vr/Handedness.cpp src/core/vr/Handedness.hpp
     src/core/vr/Haptics.cpp src/core/vr/Haptics.hpp
@@ -369,7 +370,7 @@ set(MEVR_VR_LIB_SOURCES
     src/core/voice/ScriptMatch.cpp src/core/voice/ScriptMatch.hpp
 )
 add_library(mevr-vr STATIC ${MEVR_VR_LIB_SOURCES})
-target_link_libraries(mevr-vr PUBLIC mevr-compile-defaults mevr-core OpenXR::headers)
+target_link_libraries(mevr-vr PUBLIC mevr-compile-defaults mevr-core mevr-ik OpenXR::headers)  # core/vr/BodyHeading uses ik::BodyYaw
 target_compile_options(mevr-vr PRIVATE /permissive-)
 
 # Dear ImGui compiled once and shared across halcyon-le1, halcyon-le2, and halcyon-le3.
@@ -1419,6 +1420,7 @@ if (MEVR_BUILD_TESTS)
         tests/GunSeatTests.cpp
         tests/GunGripsTests.cpp
         tests/GunHoldTests.cpp
+        tests/BodyHeadingTests.cpp
         tests/MetricStereoSequelTests.cpp
         tests/VoiceMenuTests.cpp
         tests/HeadsetTourTests.cpp

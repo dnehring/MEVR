@@ -272,6 +272,7 @@
 			<div class="srow" data-class-disabled="!(cine_convo == 'screen' || cine_cut == 'screen')"><div class="slab">Screen width</div><input type="range" min="1.5" max="8" step="0.1" data-value="cine_width"/><div class="sval">{{cine_width_text}}</div></div>
 			<div class="srow" data-class-disabled="!(cine_convo == 'screen' || cine_cut == 'screen')"><div class="slab">Screen distance</div><input type="range" min="1" max="6" step="0.1" data-value="cine_distance"/><div class="sval">{{cine_distance_text}}</div></div>
 			<div class="srow" data-class-disabled="!(cine_convo == 'screen' || cine_cut == 'screen')"><div class="slab">3D depth</div><input type="range" min="0" max="150" step="5" data-value="cine_depth"/><div class="sval">{{cine_depth_text}}</div></div>
+			<div class="srow d" data-class-disabled="cine_convo != 'world'"><div class="sl"><div class="slab">Dialogue wheel size</div><div class="rdesc">How large the replies' wheel is in first-person conversations: 100% is standard</div></div><input type="range" min="40" max="150" step="5" data-value="cine_wheel_size"/><div class="sval">{{cine_wheel_size_text}}</div></div>
 		</div>
 		<div class="group">
 			<div class="gtitle"><span>Game screens</span><div class="gline"/></div>

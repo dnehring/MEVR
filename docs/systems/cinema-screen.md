@@ -24,7 +24,12 @@ Conversations and cutscenes on a stereo screen in the room. Moved verbatim from 
   in xr_session.cpp (decision, park, projection, lean, plan, submit, the pace, and the conversation movie at its authored size
   instead of Halcyon's half-size VR layout: the wheel 1.75x larger); host `plugin/CineScreen`. Logs `cine screen:`, `[VRSTATE]
   ... -> 3D screen (MEVR)`; snapshot `"cineScreen"`. It stays where the sequence began (`overlay::ScreenPanelSettings`: one kind for
-  conversations and cutscenes, 3 s gaps, no follow). **A floor and a horizon around it** (`backdrop`, `backdropBrightness`;
+  conversations and cutscenes, 3 s gaps, no follow). **It faces the body, not the eyes** (the owner's tester, 2026-12-20: it "will
+sometimes start at the current head position instead of the body position"): it is placed along `world_panels::BodyYaw`
+(`core/vr/BodyHeading`, unit-tested: the head's heading pulled halfway toward the hands, game/BodyFollow's rule, through
+`ik::BodyYaw`'s 0.6 rad deadzone, updated while a head-tracked view is on screen and so held through a scene), at the eyes'
+height and place; before the first head-tracked frame, the head's heading. Log `world panels: ... heading N deg (the body's)`.
+Not run in the game yet. **A floor and a horizon around it** (`backdrop`, `backdropBrightness`;
   research/52 "A floor and a horizon"): `plugin/CinemaBackdrop` + `CinemaBackdropDraw`, a projection layer under the screen, every
   pixel's ray meeting the floor at the player's real floor or the sky; procedural until the game's textures are cached; offline
   `mevr-cinema-preview`; log `cinema backdrop:`, swapchain `backdrop`. **A dip from black** when the view changes between the world,

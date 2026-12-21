@@ -3,12 +3,16 @@
 #include "plugin/ConversationUi.hpp"
 
 #include "core/Log.hpp"
+#include "core/vr/BodyHeading.hpp"
 #include "core/vr/InteractLabel.hpp"
+#include "core/vr/OverlayPlacement.hpp"
 #include "plugin/QuadSwapchain.hpp"
 #include "plugin/Renderer.hpp"
 #include "plugin/WheelPanel.hpp"
+#include "plugin/WorldPanels.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -31,6 +35,7 @@ struct Shown {
     std::uint32_t speakerSerial = 0;
     std::uint32_t conversation = 0;
     XrPosef wheelPose{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
+    vr::body_heading::Placed wheelAt;  // where the eyes were and the heading it was placed along (in front: kept between openings)
 };
 Shown gShown;
 
@@ -97,9 +102,19 @@ unsigned Layers(Frame const& frame, cwv::State const& convo, hud_panel::Masks& m
     if (ready && frame.wheelAllowed && convo.wheel != 0 && !wheelSwapchain.Refused() && wheelPx.width > 0 && wheelPx.height > 0) {
         float const quadWidth = std::clamp(cwv::WheelQuadWidth(convo.wheelWidthM > 0.0f ? convo.wheelWidthM : 0.40f, wheelRect.width),
             0.15f, 3.0f);
-        if (!gShown.wheel || gShown.conversation != convo.conversation) {
+        // In front (the default): placed along the body's heading once a conversation and kept between openings while the
+        // player stays near where it was placed and faces the same way (the owner's tester, 2026-12-20: it "follows vision": it
+        // went to wherever the eyes looked at each opening). At a hand: where the hand is at each opening, as before.
+        float const bodyYaw = world_panels::BodyYaw();
+        double const facing = std::isfinite(bodyYaw) ? bodyYaw : vr::overlay::HeadingOf(frame.head.orientation);
+        bool const inFront = convo.wheelHand == 2;
+        bool const keep = gShown.conversation == convo.conversation &&
+            (inFront ? vr::body_heading::StillPlaced(gShown.wheelAt, frame.head.position, facing) : gShown.wheel);
+        if (!keep) {
             char const* from = "";
-            gShown.wheelPose = wheel_panel::Place(convo.wheelHand, std::clamp(convo.wheelDistanceM, 0.05f, 0.8f), frame.head, from);
+            gShown.wheelPose = wheel_panel::Place(convo.wheelHand, std::clamp(convo.wheelDistanceM, 0.05f, 0.8f), frame.head, from,
+                bodyYaw);
+            gShown.wheelAt = {frame.head.position, facing, inFront};
             char line[320];
             std::snprintf(line, sizeof line,
                 "[MEVR-CONVO] the dialogue wheel %.2f m from %s, at (%.2f, %.2f, %.2f) m, %.2f m wide; the UI's part (%u, %u) %ux%u of "
@@ -144,6 +159,7 @@ void Recentered() {
     gShown.wheel = false;
     gShown.conversation = 0;
     gShown.wheelPose = {{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
+    gShown.wheelAt = {};
 }
 
 } // namespace mevr::host::conversation_ui

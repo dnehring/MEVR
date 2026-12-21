@@ -8,6 +8,7 @@
 #include "core/ik/BodyFollow.hpp"
 #include "core/ik/Ik.hpp"
 #include "core/ik/SeatedBody.hpp"
+#include "core/vr/BodyHeading.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "engine/XrToUnreal.hpp"
@@ -30,10 +31,6 @@ namespace mevr::game::body_follow {
 namespace {
 
 constexpr double kDegrees = 180.0 / std::numbers::pi;
-// The torso heading leans this far toward the hands (both tracked, in front of the head).
-constexpr double kHandsYawWeight = 0.5;
-constexpr double kHandsMinMeters = 0.15;
-constexpr double kHandsMaxDegrees = 100.0;
 // With the whole body turning, the spine twists at most this much; the hips take the rest.
 constexpr double kSpineTwistWithBodyDegrees = 30.0;
 // Standing still, the feet go back at most this far to stand where the idle animation planted them (its sway is 2-3 cm,
@@ -133,23 +130,9 @@ std::optional<ik::Vec3> WorldForward(engine::TrackingFrame const& frame, XrVecto
 }
 
 // The yaw the body turns toward (tracking): the head's, pulled halfway toward the hands when both are
-// tracked, out in front and not behind.
+// tracked, out in front and not behind (the shared rule: core/vr/BodyHeading, which the 3D screen and the dialogue wheel use too).
 double FacingYaw(hand_targets::Targets const& targets, double headYaw) {
-    vr::controllers::State const controllers = vr::controllers::Latest();
-    if (!controllers.active || !controllers.left.gripValid || !controllers.right.gripValid) {
-        return headYaw;
-    }
-    XrVector3f const& l = controllers.left.grip.position;
-    XrVector3f const& r = controllers.right.grip.position;
-    XrVector3f const& h = targets.head.position;
-    double const dx = 0.5 * (l.x + r.x) - h.x;
-    double const dz = 0.5 * (l.z + r.z) - h.z;
-    double const handsYaw = std::atan2(-dx, -dz);  // BodyYaw's convention: 0 = -Z, + = left
-    double const apart = std::abs(ik::BlendYaw(0.0, handsYaw - headYaw, 1.0)) * kDegrees;
-    if (std::hypot(dx, dz) >= kHandsMinMeters && apart <= kHandsMaxDegrees) {
-        return ik::BlendYaw(headYaw, handsYaw, kHandsYawWeight);
-    }
-    return headYaw;
+    return vr::body_heading::FacingYaw(headYaw, targets.head.position, vr::controllers::Latest());
 }
 
 // The pawn's horizontal speed (units a second), NaN when it can't be read (then the legs count as standing: the old rule).

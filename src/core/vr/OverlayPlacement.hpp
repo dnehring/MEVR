@@ -4,6 +4,7 @@
 #include <openxr/openxr.h>
 
 #include <cstdint>
+#include <limits>
 
 // Where the renderer's own quads go in tracking space (OpenXR conventions: meters, +Y up, -Z
 // forward, a quad faces along its +Z): the body-locked HUD panel, the world-locked flat panels
@@ -68,6 +69,10 @@ struct WorldPanelSettings {
     // is, so a kind that flickers or a panel that blinks doesn't nudge it about.
     float keepYaw = 5.0f * 3.14159265358979f / 180.0f;  // radians
     float keepDistance = 0.05f;                           // meters
+    // Placed along this heading (radians, HeadingOf's convention) instead of the head's, when finite: the 3D cinema screen
+    // faces the body (core/vr/BodyHeading; the owner's tester, 2026-12-20: it "will sometimes start at the current head
+    // position instead of the body position"). Its height and place are still the eyes'.
+    float placeYaw = std::numeric_limits<float>::quiet_NaN();
 };
 
 // The cinema screen's (research/52): it stays where the sequence began. It never follows the head, and a gap of up to
@@ -113,7 +118,7 @@ public:
     bool Placed() const { return placed_; }
 
 private:
-    void PlaceAt(XrPosef const& head, bool headValid);
+    void PlaceAt(XrPosef const& head, bool headValid, float placeYaw);
 
     Panel heading_;
     XrVector3f anchor_{};

@@ -13223,6 +13223,8 @@ int RunGunSeatTests();
 int RunGunGripsTests();
 // tests/GunHoldTests.cpp: the weapon sight picture's fixed grip (core/vr/GunHold, research/126).
 int RunGunHoldTests();
+// tests/BodyHeadingTests.cpp: which way the body faces, for the 3D screen and the dialogue wheel (core/vr/BodyHeading).
+int RunBodyHeadingTests();
 // tests/MetricStereoSequelTests.cpp: life-size stereo on the sequels (research/30 section 9).
 int RunMetricStereoSequelTests();
 // tests/VoiceMenuTests.cpp: the main menu's Voice page (research/54 "The menu's Voice page").
@@ -13585,6 +13587,7 @@ int main() {
     gFailures += RunGunSeatTests();
     gFailures += RunGunGripsTests();
     gFailures += RunGunHoldTests();
+    gFailures += RunBodyHeadingTests();
     gFailures += RunMetricStereoSequelTests();
     gFailures += RunVoiceMenuTests();
     gFailures += RunHeadsetTourTests();

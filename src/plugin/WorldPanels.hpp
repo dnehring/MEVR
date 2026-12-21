@@ -48,6 +48,12 @@ void NoteFrame() noexcept;
 // Recentering re-origined the app space: every world-locked panel is placed afresh.
 void Recenter() noexcept;
 
+// Which way the player's body faces in tracking space (radians, overlay::HeadingOf's convention), NaN before the first head-
+// tracked frame: core/vr/BodyHeading over the head the renderer published (host_view) and the controllers, updated in
+// NoteFrame while a head-tracked view is on screen and held through a scene (the heading the body had when it began). The 3D
+// cinema screen and the first-person dialogue wheel are placed along it (the owner's tester, 2026-12-20).
+float BodyYaw() noexcept;
+
 } // namespace mevr::host::world_panels
 
 // Between WorldPanels.cpp (MevrBridge::PlacePanel) and the rest of LE1's host bridge. Present thread.

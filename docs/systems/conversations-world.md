@@ -18,7 +18,13 @@ a lane brief. This file is the long form behind it.
   the second eye's gate as gameplay, the conversation movie's authored layout, the cine capture boundary: else the UI stays in the
   eyes, `[NOLETTERBOX]`: else a 16:9 band) and one in head_aim.cpp (the first-person hides). The conversation movie goes to the
   HUD panel; its subtitle band goes on a quad under the speaker's face, the game's own wheel on a quad above the left hand (the
-  stage centred top to bottom on the frame, unlike the HUD's: `DefaultSubtitleCrop`/`DefaultWheelCrop`). The conversation camera's
+  stage centred top to bottom on the frame, unlike the HUD's: `DefaultSubtitleCrop`/`DefaultWheelCrop`). **The wheel in front
+  (`wheelHand` 2, the default) faces the body and stays** (the owner's tester, 2026-12-20: it "follows vision and is too large"):
+  placed along `world_panels::BodyYaw` (core/vr/BodyHeading, the 3D screen's too) once a conversation, and kept between openings
+  while the head stays within 0.35 m of where it was placed and the body within 45 degrees (`body_heading::StillPlaced`); until
+  then it went to wherever the eyes looked at each opening (plugin/ConversationUi, LE1's HalcyonOverlays). At a hand it is still
+  placed at each opening. **Its size is the menu's** Comfort > Conversations > Dialogue wheel size (`cine_wheel_size`, 40-150% of
+  0.40 m: `[Cinematics] wheelWidthM`, which the mod re-reads within a second). Not run in the game yet. The conversation camera's
   depth of field blurs the room: `scale set DepthOfField False` while it lasts, back to BIOEngine.ini's value **read before** (the
   game writes the live value there). On ME2 and ME3 the director's lighting track (`BioEvtSysTrackLighting`: a key at the start of each
   line that relights the person for the director's camera, a tinted key light and a rim light aimed from a camera that cuts) is

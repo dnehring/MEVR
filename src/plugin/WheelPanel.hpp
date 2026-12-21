@@ -17,6 +17,7 @@
 #include <openxr/openxr.h>
 
 #include <cstdint>
+#include <limits>
 
 struct ID3D11Device;
 struct ID3D11DeviceContext;
@@ -31,8 +32,10 @@ void Recentered();
 QuadSwapchain& Swapchain();
 XrCompositionLayerQuad& Quad();
 // Where a wheel's panel goes when it opens: `place` 0 above the left hand, 1 the right, 2 in front of the head (or no hand),
-// `distance` from it, facing the eyes; `from` names which, for the log.
-XrPosef Place(int place, float distance, XrPosef const& head, char const*& from);
+// `distance` from it, facing the eyes; `from` names which, for the log. `yaw` (finite: radians, overlay::HeadingOf's convention)
+// is the heading "in front" is along: the body's for the dialogue wheel (world_panels::BodyYaw), else the head's.
+XrPosef Place(int place, float distance, XrPosef const& head, char const*& from,
+    float yaw = std::numeric_limits<float>::quiet_NaN());
 
 // ME1's numbers for the wheel up in `gameMode` (the game's own): 2 the power wheel, 3 the weapon wheel, -1 none.
 int WheelOf(int gameMode);

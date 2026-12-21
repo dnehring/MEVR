@@ -97,6 +97,7 @@ constexpr std::uint64_t kHalcyonRestMs = 2000;  // Halcyon's profile saved this 
 constexpr std::uint64_t kResetArmMs = 4000;
 constexpr float kCineDepthFull = 0.010f;          // [Cinematics] depth at the menu's 100% (core/vr/CineScreen's default; 150% is
                                                    // the first default, 1.5%, which the owner found cross-eyed)
+constexpr float kCineWheelWidthM = 0.40f;         // [Cinematics] wheelWidthM at the menu's 100% (game/ConversationWorld's default)
 constexpr std::uint64_t kMeasureTimeoutMs = 30000;
 
 std::uint64_t Now() {
@@ -576,6 +577,9 @@ void Settings::Read(menu::Values& v) {
     v.numbers["cine_width"] = std::clamp(ini.Num("Cinematics", "widthM", 2.9f), 1.5f, 8.0f);
     v.numbers["cine_distance"] = std::clamp(ini.Num("Cinematics", "distanceM", 3.5f), 1.0f, 6.0f);
     v.numbers["cine_depth"] = std::clamp(std::round(ini.Num("Cinematics", "depth", kCineDepthFull) / kCineDepthFull * 100.0f), 0.0f, 150.0f);
+    // The first-person dialogue wheel's width, of game/ConversationWorld's 0.40 m (kCineWheelWidthM).
+    v.numbers["cine_wheel_size"] = std::clamp(std::round(ini.Num("Cinematics", "wheelWidthM", kCineWheelWidthM) / kCineWheelWidthM * 100.0f),
+        40.0f, 150.0f);
     flag("cine_ui_screen_depth", mevr::vr::cine_screen::ResolveUiForwardM(ini.Num("Cinematics", "uiForwardM", cineDefaults.uiForwardM),
         ini.Num("Cinematics", "uiAtScreenDepth", -1.0f)) == 0.0f);
     {
@@ -1413,6 +1417,8 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         Put("Cinematics", "distanceM", fixed(v.Number("cine_distance"), 2), final);
     } else if (key == "cine_depth") {
         Put("Cinematics", "depth", fixed(v.Number("cine_depth") / 100.0f * kCineDepthFull, 4), final);
+    } else if (key == "cine_wheel_size") {
+        Put("Cinematics", "wheelWidthM", fixed(kCineWheelWidthM * v.Number("cine_wheel_size") / 100.0f, 3), final);  // the mod re-reads it within a second
     } else if (key == "cine_ui_screen_depth") {
         Put("Cinematics", "uiAtScreenDepth", v.Flag("cine_ui_screen_depth") ? "1" : "0", true);
     } else if (key == "wrist_screen") {

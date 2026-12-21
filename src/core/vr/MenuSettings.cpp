@@ -131,6 +131,8 @@ std::vector<Field> const& Schema() {
         {"cine_width", Type::Number, 2.9f, "", 1.5f, 8, F::Meters1},
         {"cine_distance", Type::Number, 3.5f, "", 1, 6, F::Meters1},
         {"cine_depth", Type::Number, 100, "", 0, 150, F::Percent},
+        // The first-person dialogue wheel's size (the owner's tester, 2026-12-20: "too large"): of 0.40 m, [Cinematics] wheelWidthM.
+        {"cine_wheel_size", Type::Number, 100, "", 40, 150, F::Percent},
         {"wrist_screen", Type::Choice, 0, "wrist"},  // the hacking screen: "wrist" (projected from it) or "room" (research/53)
         {"wrist_width", Type::Number, 0.7f, "", 0.4f, 1.0f, F::Meters2},  // [WorldUi] wristMenuWidthM (research/57)
         {"world_ui", Type::Flag, 1},     // [WorldUi] on: the game's screens in the room (research/53)

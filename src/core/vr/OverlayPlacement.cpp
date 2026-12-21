@@ -160,12 +160,12 @@ char const* PlacementName(Placement placement) {
     return "?";
 }
 
-void WorldPanel::PlaceAt(XrPosef const& head, bool headValid) {
+void WorldPanel::PlaceAt(XrPosef const& head, bool headValid, float placeYaw) {
     placed_ = true;
     blind_ = !headValid;
     if (headValid) {
         anchor_ = head.position;
-        heading_.FaceHeading(head.orientation);
+        heading_.FaceHeading(std::isfinite(placeYaw) ? YawRotation(placeYaw) : head.orientation);
     } else {
         // No head: where recentering puts it (the origin, facing -Z), until the head is found.
         anchor_ = {0.0f, 0.0f, 0.0f};
@@ -188,23 +188,24 @@ Placement WorldPanel::Update(int kind, std::uint64_t frame, XrPosef const& head,
     kind_ = kind;
     if (recenter_) {
         recenter_ = false;
-        PlaceAt(head, headValid);
+        PlaceAt(head, headValid, settings.placeYaw);
         return Placement::Recentered;
     }
     if (appeared || kindChanged) {
         Placement const why = appeared ? Placement::Appeared : Placement::KindChanged;
         if (placed_ && !blind_ && headValid) {
-            float const turned = std::abs(WrapAngle(HeadingOf(head.orientation) - heading_.Yaw()));
+            float const wanted = std::isfinite(settings.placeYaw) ? settings.placeYaw : HeadingOf(head.orientation);
+            float const turned = std::abs(WrapAngle(wanted - heading_.Yaw()));
             float const moved = Length(Sub(head.position, anchor_));
             if (turned < settings.keepYaw && moved < settings.keepDistance) {
                 return Placement::Kept;
             }
         }
-        PlaceAt(head, headValid);
+        PlaceAt(head, headValid, settings.placeYaw);
         return why;
     }
     if (blind_ && headValid) {
-        PlaceAt(head, true);
+        PlaceAt(head, true, settings.placeYaw);
         return Placement::HeadFound;
     }
     PanelSettings follow;
