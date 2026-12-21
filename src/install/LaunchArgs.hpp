@@ -17,12 +17,22 @@ struct LauncherConfig {
     std::string language = "en_US";  // en_US, fr_FR, de_DE, it_IT, ja_JP, es_ES, ru_RU, pl_PL
     bool englishVoices = false;      // EnglishVOEnabled
     int subtitleSize = 20;
+    bool languageSet = false;        // the file named a Language
 };
 LauncherConfig ParseLauncherConfig(std::string_view text);
 // LauncherConfig.cfg's path (Documents\BioWare\Mass Effect Legendary Edition).
 std::filesystem::path LauncherConfigPath();
-// The player's launcher settings, or the defaults when there's no file.
-LauncherConfig ReadLauncherConfig();
+// The game's language as Steam has it (the game's Properties > Language), from its appmanifest_1328670.acf: "UserConfig"'s
+// "language", else "MountedConfig"'s, as a launcher locale (italian it_IT...); nullopt for none or one the games lack.
+// LauncherConfig.cfg exists only once the player has changed the launcher's own settings: without it, a player who picked
+// Italian in Steam got English from our autoboot (an Italian player's report, 2026-12).
+std::optional<std::string> SteamLanguageLocale(std::string_view manifestText);
+// The manifest of a Steam install: <library>\steamapps\appmanifest_1328670.acf, two folders above the game's root
+// (<library>\steamapps\common\Mass Effect Legendary Edition).
+std::filesystem::path SteamManifestPath(std::filesystem::path const& gameRoot);
+// The player's launcher settings, or the defaults when there's no file. With `gameRoot` (the folder holding Game\), a file
+// with no Language takes Steam's language for the game.
+LauncherConfig ReadLauncherConfig(std::filesystem::path const& gameRoot = {});
 
 // LE1's language code for -OVERRIDELANGUAGE (the local or the English-voice variant: en_US INT, fr_FR FR / FE,
 // de_DE DE / GE, it_IT IT / IE, ja_JP JA, es_ES ES, ru_RU RA / RU, pl_PL PLPC / PL).

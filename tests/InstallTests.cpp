@@ -637,6 +637,30 @@ void TestLaunch() {
     ICHECK(l::Le1Language(l::ParseLauncherConfig("Language=xx_XX")) == "INT");
     ICHECK(l::Le1Arguments(l::LauncherConfig{}) == L"-NoHomeDir -SeekFreeLoadingPCConsole -locale {locale} -Subtitles 20 -OVERRIDELANGUAGE=INT");
     ICHECK(l::Le1Arguments(c) == L"-NoHomeDir -SeekFreeLoadingPCConsole -locale {locale} -Subtitles 26 -OVERRIDELANGUAGE=GE");
+    ICHECK(c.languageSet && !l::ParseLauncherConfig("SubtitleSize=26\n").languageSet);
+    // Steam's language for the game when the launcher's file names none (an Italian player got English, 2026-12).
+    std::string_view const manifest =
+        "\"AppState\"\n{\n\t\"appid\"\t\t\"1328670\"\n\t\"UserConfig\"\n\t{\n\t\t\"language\"\t\t\"italian\"\n\t}\n"
+        "\t\"MountedConfig\"\n\t{\n\t\t\"language\"\t\t\"english\"\n\t}\n}\n";
+    ICHECK(l::SteamLanguageLocale(manifest) == std::optional<std::string>("it_IT"));
+    ICHECK(l::SteamLanguageLocale("\"UserConfig\"\n{\n}\n\"MountedConfig\"\n{\n\"language\" \"German\"\n}\n") ==
+           std::optional<std::string>("de_DE"));
+    ICHECK(!l::SteamLanguageLocale("\"UserConfig\" { \"language\" \"klingon\" }"));
+    ICHECK(!l::SteamLanguageLocale(""));
+    ICHECK(l::SteamManifestPath(L"D:\\SteamLibrary\\steamapps\\common\\Mass Effect Legendary Edition") ==
+           std::filesystem::path(L"D:\\SteamLibrary\\steamapps\\appmanifest_1328670.acf"));
+    {
+        // ReadLauncherConfig with a game root: a temp library whose manifest says Italian. Only when the player's own
+        // LauncherConfig.cfg names no language (this machine's may), so the check is on the manifest path alone.
+        std::filesystem::path const library = mevr::tests::TempRoot() / L"steamlib" / L"steamapps";
+        std::filesystem::path const root = library / L"common" / L"Mass Effect Legendary Edition";
+        std::filesystem::create_directories(root);
+        { std::ofstream(library / L"appmanifest_1328670.acf", std::ios::binary) << manifest; }
+        l::LauncherConfig const fromSteam = l::ReadLauncherConfig(root);
+        ICHECK(fromSteam.languageSet || fromSteam.language == "it_IT");
+        ICHECK(l::GameLanguage(2, l::LauncherConfig{.language = "it_IT"}) == "ITA");
+        ICHECK(l::GameLanguage(1, l::LauncherConfig{.language = "it_IT"}) == "IT");
+    }
     // The launcher's command line as our loader's autoboot reads it (research/33 section 12): what Steam passes for
     // `-applaunch 1328670 -game 1 -autoterminate`, and what the EA app or a player's shortcut might add around it.
     l::LauncherBoot const boot = l::ParseLauncherArgs({L"-game", L"1", L"-autoterminate"});

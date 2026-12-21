@@ -50,3 +50,21 @@ and Mandarin wait for the owner's decision). Only MEVR's own text: the game's te
   texts (`ms::SizeText`, `HeadsetSizesText`), SteamVR smoothing's status, MEVR Setup's C++ texts, the headset tour (a developer
   tool: stays English), in-world labels and hints drawn by the mod, the voice orders (English recognizer: a separate project).
 - Needs the headset: `notes/headset-checklist.md` "Localization".
+
+## The game's own language (2026-12-21)
+
+The Italian player's actual ask was the **game** in Italian, not our menu: flat, and with other mods, it is; with MEVR it was
+English. The cause was our start of the game, not the game: the autoboot in our loader (`src/loader` `BootFromLauncher`, given
+`-game N` by Steam) and Setup's Launch build the game's `-OVERRIDELANGUAGE` / `-language=` from the launcher's
+`LauncherConfig.cfg`, which exists only once a player has changed the launcher's own settings; without it they passed `INT`.
+LEBinkProxy's autoboot does the same. A player who picked the language in Steam (the game's Properties > Language) never had
+the file. Now a file without a `Language` falls back to Steam's language for the game, read from
+`<library>\steamapps\appmanifest_1328670.acf` ("UserConfig", else "MountedConfig"; `install::launch::SteamLanguageLocale`,
+tested in `InstallTests` TestLaunch). The launcher's file still wins when it names one. EA app installs have no manifest: still
+the file, else English **[verify]** where the EA app keeps its language.
+
+Where the mod still puts English into the game itself (the next pieces, in the mod's module, which selects no catalog yet):
+- `game/TutorialHints`: the rewritten tutorial hints (heavy weapon, squad powers, squad orders) replace the game's own,
+  translated, hint with English text.
+- `game/SkycarPassenger`: the seated pose is looked up in `..._LOC_INT`; in another language that package is `LOC_<lang>`, so
+  the pose falls back to none **[verify]**.

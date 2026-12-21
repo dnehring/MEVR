@@ -7,6 +7,12 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **The game in your language.** If you chose your language in Steam (the game's Properties > Language), Mass Effect now
+  starts in it with MEVR too; before, MEVR started it in English unless the Legendary Edition launcher's own settings named
+  a language.
+- **MEVR's menu in Italian, Spanish, French and German.** It follows the game's language by default; Comfort > This menu >
+  Language changes it. The translations are first drafts: corrections are welcome.
+
 ## 0.5.6 (2026-12-17)
 
 - **Mass Effect 2 and 3 are back in the download.** MEVR 0.5.5's ZIP had only Mass Effect 1 by mistake, so MEVR Setup

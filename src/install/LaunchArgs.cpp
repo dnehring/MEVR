@@ -4,6 +4,7 @@
 #include <Windows.h>
 #include <ShlObj.h>
 
+#include <cctype>
 #include <cstdlib>
 #include <cwctype>
 #include <fstream>
@@ -57,6 +58,7 @@ LauncherConfig ParseLauncherConfig(std::string_view text) {
         std::string const value = Trim(line.substr(eq + 1));
         if (key == "Language" && !value.empty()) {
             c.language = value;
+            c.languageSet = true;
         } else if (key == "EnglishVOEnabled") {
             c.englishVoices = value == "true";
         } else if (key == "SubtitleSize") {
@@ -79,18 +81,70 @@ fs::path LauncherConfigPath() {
     return path;
 }
 
-LauncherConfig ReadLauncherConfig() {
-    fs::path const path = LauncherConfigPath();
+std::optional<std::string> SteamLanguageLocale(std::string_view text) {
+    static std::map<std::string, char const*> const kLocales = {
+        {"english", "en_US"}, {"french", "fr_FR"}, {"german", "de_DE"}, {"italian", "it_IT"}, {"japanese", "ja_JP"},
+        {"spanish", "es_ES"}, {"latam", "es_ES"}, {"russian", "ru_RU"}, {"polish", "pl_PL"},
+    };
+    constexpr std::string_view kKey = "\"language\"";
+    for (std::string_view const block : {std::string_view("\"UserConfig\""), std::string_view("\"MountedConfig\"")}) {
+        std::size_t const at = text.find(block);
+        if (at == std::string_view::npos) {
+            continue;
+        }
+        // The block's own text, `"UserConfig" { ... }`: its "language" "value".
+        std::string_view const body = text.substr(at, text.find('}', at) - at);
+        std::size_t const key = body.find(kKey);
+        std::size_t const open = key == std::string_view::npos ? key : body.find('"', key + kKey.size());
+        std::size_t const close = open == std::string_view::npos ? open : body.find('"', open + 1);
+        if (close == std::string_view::npos) {
+            continue;
+        }
+        std::string language(body.substr(open + 1, close - open - 1));
+        for (char& ch : language) {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        if (auto const it = kLocales.find(language); it != kLocales.end()) {
+            return std::string(it->second);
+        }
+    }
+    return std::nullopt;
+}
+
+fs::path SteamManifestPath(fs::path const& gameRoot) {
+    return gameRoot.parent_path().parent_path() / L"appmanifest_1328670.acf";
+}
+
+namespace {
+std::optional<std::string> ReadText(fs::path const& path) {
     if (path.empty()) {
-        return {};
+        return std::nullopt;
     }
     std::ifstream in(path, std::ios::binary);
     if (!in) {
-        return {};
+        return std::nullopt;
     }
     std::ostringstream text;
     text << in.rdbuf();
-    return ParseLauncherConfig(text.str());
+    return text.str();
+}
+} // namespace
+
+LauncherConfig ReadLauncherConfig(fs::path const& gameRoot) {
+    std::optional<std::string> const text = ReadText(LauncherConfigPath());
+    LauncherConfig config = text ? ParseLauncherConfig(*text) : LauncherConfig{};
+    if (!config.languageSet && !gameRoot.empty()) {
+        fs::path root = gameRoot;
+        while (!root.empty() && !root.has_filename()) {
+            root = root.parent_path();  // a trailing separator
+        }
+        if (std::optional<std::string> const manifest = ReadText(SteamManifestPath(root))) {
+            if (std::optional<std::string> const locale = SteamLanguageLocale(*manifest)) {
+                config.language = *locale;
+            }
+        }
+    }
+    return config;
 }
 
 std::string Le1Language(LauncherConfig const& c) {

@@ -461,7 +461,9 @@ void BootFromLauncher(fs::path const& launcherDir) {
         Log("-game %d, but there's no %s: its own menu", game, Narrow(exe.wstring()).c_str());
         return;
     }
-    std::wstring const arguments = launch::GameArguments(game, launch::ReadLauncherConfig());
+    // The game root (Game\Launcher's grandparent): Steam's language for the game when LauncherConfig.cfg names none.
+    fs::path const gameRoot = fs::weakly_canonical(launcherDir / L".." / L"..", ec);
+    std::wstring const arguments = launch::GameArguments(game, launch::ReadLauncherConfig(gameRoot));
     std::wstring commandLine = L"\"" + exe.wstring() + L"\" " + arguments;
     STARTUPINFOW startup{};
     startup.cb = sizeof startup;

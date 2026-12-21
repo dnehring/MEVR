@@ -347,7 +347,7 @@ Result StartGame(fs::path const& gameRoot, GameId game, bool steam) {
         LogLaunch(r.message);
         return r;
     }
-    LauncherConfig const config = ReadLauncherConfig();
+    LauncherConfig const config = ReadLauncherConfig(gameRoot);  // Steam's language when the launcher's file names none
     if (steam) {
         if (!SteamRunning()) {
             LogLaunch("Opening Steam: steam://open/main");

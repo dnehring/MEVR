@@ -141,7 +141,9 @@ the tools around it do:
   `..\ME1\Binaries\Win64\MassEffect1.exe` with ` -NoHomeDir -SeekFreeLoadingPCConsole -locale {locale} -Subtitles N
   -OVERRIDELANGUAGE=X` (LE3: `-language=`), N and X from `Documents\BioWare\Mass Effect Legendary
   Edition\LauncherConfig.cfg` (`Language`, `EnglishVOEnabled`, `SubtitleSize`; default 20 and INT), and with
-  `-autoterminate` exits the launcher. `{locale}` is passed literally.
+  `-autoterminate` exits the launcher. `{locale}` is passed literally. The file exists only once a player has changed the
+  launcher's settings, so a player who chose the language in Steam got English (an Italian player, 2026-12): ours (loader
+  and Setup) then takes Steam's language from `appmanifest_1328670.acf` (docs/systems/localization.md, 2026-12-21).
 - LE1's language codes (local voices / English voices): en_US INT/INT, fr_FR FR/FE, de_DE DE/GE, it_IT IT/IE, ja_JP
   JA/JA, es_ES ES/ES, ru_RU RA/RU, pl_PL PLPC/PL.
 - ME3Tweaks Mod Manager (GPL-3.0, `GameLauncher.cs`) runs `Game\ME1\Binaries\Win64\MassEffect1.exe` itself. For
