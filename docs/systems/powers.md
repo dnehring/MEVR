@@ -75,7 +75,8 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   one, a breathing core in turning rings, a flare at a new pick; log `power wheel: its light comes from`). **How to cast it is
   shown** (2026-11-06, the user: "instructions to show the gestures"; research/55 "How to cast it, on a card"): after an equip a card
   where the wheel was names the power, draws its gesture looping and says how to cast it (`vr::power_wheel::Coach`, unit-tested;
-  `[PowerWheel] coach` 3 equips per power per session; gone at the cast or after 8 s; on the hint's canvas), and the menu's
+  `[PowerWheel] coach` 3 equips per power per session; gone at the cast or after 8 s, the Biotics and Tech card too since the
+  owner's 2026-12-20 "that menu kind of stays way too long" (until then 20 s and through the first casts); on the hint's canvas), and the menu's
   controller guide has a Powers group (`guide_pick`, `guide_cast`, `guide_self`; X is "Power wheel"). The game's own Biomass from the game-art cache (Rajdhani without it), icons through
   `power_icons::Hologram`. **The game's own icons** (the owner, 2026-12-01: "using the games own icons would be best"): on ME1
   each power's `BioPower.GetPowerIcon` (the game's EPowerIcons, asked once per power) picks frame `value - 1` of the game wheel's

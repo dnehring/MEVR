@@ -513,7 +513,7 @@ ConfirmationStep StepConfirmation(ConfirmationState& state, double time);
 //   Place    point the left hand at an enemy or a spot (it lands where the hand's ray does), push toward it
 //   Forward  push the open left hand forward (a power that aims at nothing, when its gesture is off)
 //   Chest, Gun, Raise   the self-cast gestures above
-//   Biotics  the Biotics tile (research/88): every gesture with its power, each drawn in turn, for longer (CoachSeconds)
+//   Biotics  the Biotics tile (research/88): every gesture with its power, each drawn in turn; gone at the first cast too
 //   ChestPress  the hand to the chest, then the left trigger (after Biotics: the host clamps to the last it knows)
 enum class Coach : std::uint8_t { None, Target, Place, Forward, Chest, Gun, Raise, Biotics, ChestPress };
 // The gesture when the power has one (and the gestures are on), else by how it aims.
@@ -528,7 +528,7 @@ inline constexpr char kControlsCoach[] = "X: power wheel. Grenades: either hand 
 inline constexpr char kControlsCoachSequel[] = "X: power wheel.";
 char const* Name(Coach coach);
 inline constexpr float kCoachS = 8.0f;
-inline constexpr float kBioticsCoachS = 20.0f;  // the Biotics card: several gestures to read
+inline constexpr float kBioticsCoachS = 8.0f;  // the Biotics card (20 s until the owner's 2026-12-20 "stays way too long")
 inline constexpr float CoachSeconds(Coach coach) {
     return coach == Coach::Biotics ? kBioticsCoachS : kCoachS;
 }

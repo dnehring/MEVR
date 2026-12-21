@@ -3623,8 +3623,9 @@ void Tick(double deltaSeconds, Link const& link) {
 
     // The how-to-cast card goes at the cast, after kCoachS, at the next opening, or off foot.
     if (gCoach.kind != pw::Coach::None) {
-        bool const biotics = gCoach.kind == pw::Coach::Biotics;  // stays through the first casts: there are several to learn
-        char const* gone = !biotics && gCastCount > gCoach.casts ? "cast"
+        // The Biotics/Tech card too goes at the first cast (the owner, 2026-12-20: it stayed far too long, 20 s through casts).
+        bool const biotics = gCoach.kind == pw::Coach::Biotics;
+        char const* gone = gCastCount > gCoach.casts ? "cast"
                         : gClock - gCoach.since > pw::CoachSeconds(gCoach.kind) ? "time"
                         : biotics && !gBiotics                   ? "the gestures' tile unequipped"
                         : gMachine.open                    ? "the wheel opened"
