@@ -470,15 +470,21 @@ inline bool ReadArmShellHeader(ArmShellHeader const& in, ArmShellHeader& out) {
     return true;
 }
 
-// The mark beside a badge saying which motion casts its power (gesture 1..9 as ArmShellHeader::gesture): the way the hand moves
-// (up a lift, down a slam, away a push, toward the player a pull), a fist's doubled, the shield's a ring. Unit-tested.
-enum class MarkShape : std::uint8_t { None, Chevron, DoubleChevron, Ring };
+// The mark beside a badge saying which motion casts its power (gesture 1..9 as ArmShellHeader::gesture): a head tracing the way the
+// hand moves (up a lift, down a slam, away along the forearm a push, back toward the player a pull), a ring for the open hand and a
+// filled dot for a fist; the shield's (no way: the hand held at the chest) a ring swelling in place. Unit-tested.
+enum class MarkHead : std::uint8_t { None, Open, Fist };
 enum class MarkWay : std::uint8_t { None, Up, Down, Away, Toward };
 struct GestureMark {
-    MarkShape shape = MarkShape::None;
+    MarkHead head = MarkHead::None;
     MarkWay way = MarkWay::None;
 };
 GestureMark ArmGestureMark(std::uint8_t gesture);
+// The trace's loop at the host's time `timeS`: 0..1 along the way while it travels (kMarkTravelS of every kMarkPeriodS), below 0
+// while it rests. Every badge's together, so they are compared at a glance.
+inline constexpr float kMarkPeriodS = 2.2f;
+inline constexpr float kMarkTravelS = 1.1f;
+float MarkTravel(float timeS);
 
 // The badges' last choice of places (AppendArmSkin, stage 4), for the host's log: `serial` grows with each fresh choice.
 struct BadgeNote {

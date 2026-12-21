@@ -386,45 +386,50 @@ void TestChannels() {
                                     o.emblems[0].seconds > 3.4f && o.emblems[1].icon == 1024));
         kit::Palette const& orange = o.palettes[static_cast<std::size_t>(kit::kTechPalette)];
         CHECK((o.palettesSet & (1u << kit::kTechPalette)) != 0 && orange.bright.r > 2.0f * orange.bright.b);
-        // The gestures' marks (the owner, 2026-12-20): a lift's chevron standing, its tip up; a fist push's two lying flat; each
-        // beside its badge, not on it; a ready power's brighter than a cooling one's.
+        // The gestures' marks (the owner, 2026-12-20; animated 2026-12-21): a head tracing each motion beside its badge, a tail
+        // behind it: a lift's rising (its head a ring, two halves), a fist push's level (its head a filled dot); nothing while the
+        // loop rests; a ready power's brighter than a cooling one's.
         kit::ArmShellHeader marked = alone;
         marked.gesture[0] = 1;  // lift (cooling: fill 0.4)
         marked.gesture[1] = 7;  // fistpush (ready)
-        kit::Frame m;
-        kit::AppendArmSkin(marked, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, m);
-        CHECK(m.emblemCount == 2 && m.trails.size() == 4);  // the lift's chevron and shaft, the fist push's two chevrons
-        if (m.emblemCount == 2 && m.trails.size() == 4) {
-            CHECK(m.emblems[0].gesture == 1 && m.emblems[1].gesture == 7);
-            kit::Trail const& lift = m.trails[0];
-            CHECK(lift.points[3].y > lift.points[0].y + 0.004f && lift.points[3].y > lift.points[7].y + 0.004f);  // tip up
-            CHECK(std::abs(lift.points[0].y - lift.points[7].y) < 1e-4f);                                       // wings level
-            kit::Trail const& shaft = m.trails[1];
-            CHECK(shaft.points[0].y > shaft.points[7].y + 0.01f && std::abs(shaft.points[0].x - shaft.points[7].x) < 1e-4f);  // upright
-            for (int c = 2; c <= 3; ++c) {
-                kit::Trail const& punch = m.trails[static_cast<std::size_t>(c)];
-                float lo = 1e9f, hi = -1e9f;
-                for (auto const& p : punch.points) lo = std::min(lo, p.y), hi = std::max(hi, p.y);
-                CHECK(hi - lo < 1e-4f);  // flat
-            }
-            float const half = m.emblems[0].size * 0.5f;
-            CHECK(std::abs(lift.points[3].x - m.emblems[0].pos.x) > half);  // beside the badge
-            CHECK(lift.opacity < m.trails[2].opacity && lift.opacity > 0.0f && lift.even == 1 && lift.zoned == 1);
+        auto marksAt = [&](float u) {
+            kit::Frame f2;
+            kit::AppendArmSkin(marked, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, u * kit::kMarkTravelS, settings, f2);
+            return f2;
+        };
+        kit::Frame const early = marksAt(0.4f), late = marksAt(0.6f);
+        CHECK(early.emblemCount == 2 && early.trails.size() == 10);  // lift: tail, a ring (two halves); fist push: tail, three rings
+        if (early.emblemCount == 2 && early.trails.size() == 10 && late.trails.size() == 10) {
+            CHECK(early.emblems[0].gesture == 1 && early.emblems[1].gesture == 7);
+            kit::Trail const& liftTail = early.trails[0];
+            CHECK(late.trails[0].points[0].y > liftTail.points[0].y + 0.002f);                   // the lift's head rises
+            CHECK(liftTail.points[0].y > liftTail.points[7].y);                                   // its tail below it
+            kit::Trail const& punchTail = early.trails[3];
+            CHECK(std::abs(late.trails[3].points[0].y - punchTail.points[0].y) < 1e-4f);          // the punch's level ...
+            CHECK(std::hypot(late.trails[3].points[0].x - punchTail.points[0].x, late.trails[3].points[0].z - punchTail.points[0].z) > 0.002f);  // ... and travels
+            CHECK(early.trails[1].even == 1 && early.trails[4].even == 1 && early.trails[9].even == 1);  // the heads: rings
+            float const half = early.emblems[0].size * 0.5f;
+            CHECK(std::abs(liftTail.points[0].x - early.emblems[0].pos.x) > half);                // beside the badge
+            CHECK(liftTail.opacity < punchTail.opacity && liftTail.opacity > 0.0f && liftTail.zoned == 1);
         }
+        CHECK(marksAt(1.5f).trails.empty());  // resting between traces
         kit::ArmShellHeader techMarked = marked;
         techMarked.flags = static_cast<std::uint8_t>(techMarked.flags | kit::kShellTech);
         kit::Frame tm;
-        kit::AppendArmSkin(techMarked, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, tm);
-        CHECK(tm.trails.size() == 4 && tm.trails[0].palette == kit::kTechPalette && tm.trails[0].zoned == 0);
+        kit::AppendArmSkin(techMarked, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 0.4f * kit::kMarkTravelS, settings, tm);
+        CHECK(tm.trails.size() == 10 && tm.trails[0].palette == kit::kTechPalette && tm.trails[0].zoned == 0);
     }
-    // The marks' shapes, and the header's two sizes (v59 and v58's; HostServices v59).
+    // The marks' shapes, the trace's loop, and the header's two sizes (v59 and v58's; HostServices v59).
     {
-        CHECK(kit::ArmGestureMark(0).shape == kit::MarkShape::None && kit::ArmGestureMark(10).shape == kit::MarkShape::None);
+        CHECK(kit::ArmGestureMark(0).head == kit::MarkHead::None && kit::ArmGestureMark(10).head == kit::MarkHead::None);
         CHECK(kit::ArmGestureMark(1).way == kit::MarkWay::Up && kit::ArmGestureMark(5).way == kit::MarkWay::Down);
         CHECK(kit::ArmGestureMark(2).way == kit::MarkWay::Away && kit::ArmGestureMark(3).way == kit::MarkWay::Toward);
-        CHECK(kit::ArmGestureMark(4).shape == kit::MarkShape::Ring);
-        for (std::uint8_t g = 6; g <= 9; ++g) CHECK(kit::ArmGestureMark(g).shape == kit::MarkShape::DoubleChevron);
+        CHECK(kit::ArmGestureMark(4).head == kit::MarkHead::Open && kit::ArmGestureMark(4).way == kit::MarkWay::None);
+        for (std::uint8_t g = 1; g <= 5; ++g) CHECK(kit::ArmGestureMark(g).head == kit::MarkHead::Open);
+        for (std::uint8_t g = 6; g <= 9; ++g) CHECK(kit::ArmGestureMark(g).head == kit::MarkHead::Fist);
         CHECK(kit::ArmGestureMark(6).way == kit::ArmGestureMark(1).way && kit::ArmGestureMark(9).way == kit::ArmGestureMark(5).way);
+        CHECK(kit::MarkTravel(0.0f) == 0.0f && kit::MarkTravel(kit::kMarkTravelS * 0.5f) > 0.49f);
+        CHECK(kit::MarkTravel(kit::kMarkTravelS + 0.05f) < 0.0f && kit::MarkTravel(kit::kMarkPeriodS + 0.1f) > 0.0f);
         kit::ArmShellHeader sent;
         sent.meters = 3;
         sent.gesture[0] = 4;

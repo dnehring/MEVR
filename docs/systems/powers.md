@@ -149,10 +149,13 @@ individual cooldowns below) and wraps the arm in its energy (points
   alone (`core/vr/ArmOverlay`, host `ArmLayer`/`DrawArm` on the `powerarm` canvas, `pw::View::arm`). **The gestures' marks**
 (the owner, 2026-12-20: one gesture per power, and "a non intrusive visual to map the gesture to the power icon on the arm";
 `[PowerWheel] armGestureMarks`, on by default): beside each new-design badge, on its free side (the arc and count are on the
-other), a faint mark a centimetre across in the badge's own colour, fainter while its power cools: a chevron pointing the way the
-hand moves in the room. Lift and slam stand facing the eye with a shaft (arrows up and down), push and pull lie flat without one
-(along the forearm toward the hand, back toward the elbow), a fist's chevron is doubled, the shield's mark a ring
-(`vfx::ArmGestureMark`, `AppendGestureMark` in core/vr/VfxDash, unit-tested in ArmShellTests). Each band's gesture travels in
+other), a faint animated trace in the badge's own colour, fainter while its power cools: a head travels 2.6 cm the way the hand
+moves in the room, with a short tail, then fades (1.1 s of every 2.2 s, every badge together: `vfx::MarkTravel`). Up a lift, down a
+slam, along the forearm toward the hand a push, back toward the elbow a pull; the head a small ring for the open hand, a filled
+dot (rings inside rings, facing the eye) for a fist; the shield's a ring swelling in place. The first version (2026-12-20) was
+still chevrons pointing the same ways; the owner found the directions confusing (seen from above, every way turned into a
+diagonal) and chose the moving trace on 2026-12-21 (`vfx::ArmGestureMark`, `AppendGestureMark` in core/vr/VfxDash, unit-tested in
+ArmShellTests; the offline loop in the local `concept/arm-gesture-marks/trace.gif`). Each band's gesture travels in
 `ArmShellHeader::gesture` (HostServices v59; a v58 host gets v58's header and draws no marks; a v59 host takes both sizes,
 `ReadArmShellHeader`). Offline: `mevr-vfx-preview --arm <dump> ... --layers 24 --meters 1,0.5,1,1 --gestures 3,5,7,9`. **The hand glows with the focus, the
   wrist's ring is the timer** (the owner, 2026-11-23; research/88 section 8): an ember while the powers cool, full when ready, a

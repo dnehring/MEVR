@@ -2083,33 +2083,31 @@ BadgeNote gBadgeNote;  // the last choice of places (LastBadgeNote)
 // show, and again once they have been turned away a second. The line is found on the arm's cross-sections each frame, between the
 // mesh's vertices (a sparse mesh snapped them about), so the badges ride on the armour as the arm turns. Render thread only.
 // The gesture's mark beside a badge (ArmGestureMark; the owner, 2026-12-20: "a non intrusive visual to map the gesture to the power
-// icon on the arm"): a chevron a centimetre long on the badge's free side (its arc and count are on the other), pointing the way the
-// hand moves in the room: up a lift, down a slam, along the forearm toward the hand a push, back toward the elbow a pull. Push and
-// pull lie flat, lift and slam stand facing the eye, so the two pairs read apart even seen from above; a fist's mark is doubled, the
-// shield's a ring. Faint: a thin even line in the badge's own colour, fainter still while its power cools.
-void AppendGestureMark(Emblem const& e, XrVector3f armToHand, XrVector3f eye, Frame& out) {
+// icon on the arm"; 2026-12-21, still chevrons pointing the way in the room: "the directions are somewhat confusing", and he chose
+// an animated trace): on the badge's free side (its arc and count are on the other), a faint head travels the motion and fades,
+// a short tail behind it: up a lift, down a slam, along the forearm toward the hand a push, back toward the elbow a pull. The head
+// is a small ring for the open hand and a filled dot for a fist; the shield's mark a ring that swells where it is. Moving, in
+// stereo, the way reads at once; a still arrow seen from above turned every way into a diagonal. Fainter while its power cools.
+void AppendGestureMark(Emblem const& e, XrVector3f armToHand, XrVector3f eye, float t, Frame& out) {
     GestureMark const mark = ArmGestureMark(e.gesture);
-    if (mark.shape == MarkShape::None) return;
+    if (mark.head == MarkHead::None) return;
     auto cross = [](XrVector3f a, XrVector3f b) { return XrVector3f{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
     auto unit = [](XrVector3f v, XrVector3f fallback) {
         float const l = Length(v);
         return l > 1e-5f ? Mul(v, 1.0f / l) : fallback;
     };
-    constexpr float kLength = 0.006f;   // the chevron's depth along its way
-    constexpr float kHalf = 0.005f;     // its half width
-    constexpr float kGap = 0.004f;      // a fist's second chevron behind the first
-    constexpr float kRing = 0.0045f;    // the shield's radius
-    XrVector3f const centre = Add(Add(e.pos, Mul(e.normal, e.hover)), Mul(e.right, -(e.size * 0.5f + 0.009f)));
+    float const u = MarkTravel(t);  // 0..1 along the way, or below 0 resting
+    if (u < 0.0f) return;
+    float const envelope = Ss(0.0f, 0.15f, u) * (1.0f - Ss(0.7f, 1.0f, u));
+    XrVector3f const centre = Add(Add(e.pos, Mul(e.normal, e.hover)), Mul(e.right, -(e.size * 0.5f + 0.011f)));
     XrVector3f const sight = unit(Sub(centre, eye), XrVector3f{0.0f, 0.0f, -1.0f});
     XrVector3f const level = unit(XrVector3f{armToHand.x, 0.0f, armToHand.z}, unit(XrVector3f{sight.x, 0.0f, sight.z}, XrVector3f{0.0f, 0.0f, -1.0f}));
     float const ready = e.fill >= 1.0f ? 1.0f : 0.5f;
     Trail base;
-    base.width = 0.0011f;
     base.heat = 0.85f;
-    base.opacity = 0.55f * ready * e.alpha;
+    base.opacity = 0.8f * ready * e.alpha * envelope;
     base.nearOk = 1;
     base.bloom = 0.35f;
-    base.even = 1;
     if (e.palette != 0) {
         base.palette = e.palette;
     } else {
@@ -2117,59 +2115,52 @@ void AppendGestureMark(Emblem const& e, XrVector3f armToHand, XrVector3f eye, Fr
         base.zone.fill(e.zone);
     }
     if (base.opacity <= 0.02f) return;
-    if (mark.shape == MarkShape::Ring) {
-        // Facing the eye: two halves (a ribbon is eight points).
-        XrVector3f const a = unit(cross(sight, kUp), XrVector3f{1.0f, 0.0f, 0.0f});
-        XrVector3f const b = unit(cross(a, sight), kUp);
+    XrVector3f const a = unit(cross(sight, kUp), XrVector3f{1.0f, 0.0f, 0.0f});  // a ring's plane, facing the eye
+    XrVector3f const b = unit(cross(a, sight), kUp);
+    auto ring = [&](XrVector3f at, float radius, float opacity) {
         for (int half = 0; half < 2; ++half) {
             Trail tr = base;
+            tr.even = 1;
+            tr.width = 0.0011f;
+            tr.opacity = opacity;
             for (int j = 0; j < kTrailPoints; ++j) {
                 float const ang = kPi * (static_cast<float>(half) + static_cast<float>(j) / static_cast<float>(kTrailPoints - 1));
-                tr.points[static_cast<std::size_t>(j)] = Add(centre, Add(Mul(a, kRing * std::cos(ang)), Mul(b, kRing * std::sin(ang))));
+                tr.points[static_cast<std::size_t>(j)] = Add(at, Add(Mul(a, radius * std::cos(ang)), Mul(b, radius * std::sin(ang))));
             }
             out.trails.push_back(tr);
         }
+    };
+    if (mark.way == MarkWay::None) {  // the shield: held at the chest, a ring swelling where it is
+        ring(centre, 0.002f + 0.0035f * u, base.opacity);
         return;
     }
     XrVector3f way{};
-    XrVector3f side{};
     switch (mark.way) {
     case MarkWay::Up: way = kUp; break;
     case MarkWay::Down: way = Mul(kUp, -1.0f); break;
     case MarkWay::Away: way = level; break;
     case MarkWay::Toward: way = Mul(level, -1.0f); break;
-    case MarkWay::None: return;
+    case MarkWay::None: break;
     }
-    if (mark.way == MarkWay::Up || mark.way == MarkWay::Down) {
-        side = unit(cross(way, sight), unit(cross(kUp, level), XrVector3f{1.0f, 0.0f, 0.0f}));  // standing, facing the eye
+    constexpr float kTravel = 0.026f;  // metres the head travels
+    XrVector3f const start = Sub(centre, Mul(way, kTravel * 0.5f));
+    auto at = [&](float along) { return Add(start, Mul(way, kTravel * Ss(0.0f, 1.0f, std::clamp(along, 0.0f, 1.0f)))); };
+    XrVector3f const head = at(u);
+    // The tail: where the head was, a little back in its travel, tapering.
+    Trail tail = base;
+    tail.width = 0.0022f;
+    tail.opacity = base.opacity;
+    for (int j = 0; j < kTrailPoints; ++j) {
+        tail.points[static_cast<std::size_t>(j)] = at(u - 0.06f * static_cast<float>(j));
+        tail.shade[static_cast<std::size_t>(j)] = 1.0f - static_cast<float>(j) / static_cast<float>(kTrailPoints);
+    }
+    out.trails.push_back(tail);
+    if (mark.head == MarkHead::Open) {
+        ring(head, 0.0028f, base.opacity);
     } else {
-        side = unit(cross(kUp, way), XrVector3f{1.0f, 0.0f, 0.0f});                            // lying flat
-    }
-    int const chevrons = mark.shape == MarkShape::DoubleChevron ? 2 : 1;
-    float const shift = chevrons == 2 ? kGap * 0.5f : 0.0f;
-    for (int c = 0; c < chevrons; ++c) {
-        XrVector3f const tip = Add(centre, Mul(way, kLength * 0.5f + shift - kGap * static_cast<float>(c)));
-        XrVector3f const back = Sub(tip, Mul(way, kLength));
-        XrVector3f const wingA = Add(back, Mul(side, kHalf));
-        XrVector3f const wingB = Sub(back, Mul(side, kHalf));
-        Trail tr = base;
-        // wing A -> tip over points 0..3 (the tip itself the fourth), then on to wing B over 4..7
-        for (int j = 0; j < kTrailPoints; ++j) {
-            tr.points[static_cast<std::size_t>(j)] = j < 4 ? Lerp(wingA, tip, static_cast<float>(j) / 3.0f)
-                                                           : Lerp(tip, wingB, static_cast<float>(j - 3) / 4.0f);
-        }
-        out.trails.push_back(tr);
-    }
-    // Lift and slam an arrow (a shaft behind the chevron), push and pull a bare chevron: seen from above, a flat chevron toward the
-    // player and a standing one pointing down both read as a "v" (the first offline render, 2026-12-20); the shaft tells them apart.
-    if (mark.way == MarkWay::Up || mark.way == MarkWay::Down) {
-        XrVector3f const from = Add(centre, Mul(way, kLength * 0.5f + shift));
-        XrVector3f const to = Sub(from, Mul(way, kLength * 1.9f + kGap * static_cast<float>(chevrons - 1)));
-        Trail shaft = base;
-        for (int j = 0; j < kTrailPoints; ++j) {
-            shaft.points[static_cast<std::size_t>(j)] = Lerp(from, to, static_cast<float>(j) / static_cast<float>(kTrailPoints - 1));
-        }
-        out.trails.push_back(shaft);
+        // A fist: a filled dot, rings inside rings facing the eye (a ribbon along the way vanished end-on: a push moves away from
+        // the eye, the first offline render of 2026-12-21).
+        for (float const r : {0.0009f, 0.0018f, 0.0027f}) ring(head, r, base.opacity);
     }
 }
 
@@ -2589,7 +2580,7 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
         e.gesture = header.gesture[power];
         if (e.alpha <= 0.01f || out.emblemCount >= kMaxEmblems) continue;
         out.emblems[static_cast<std::size_t>(out.emblemCount++)] = e;
-        AppendGestureMark(e, axis, eye, out);
+        AppendGestureMark(e, axis, eye, t, out);
     }
     (void)s;
 }
@@ -3215,17 +3206,22 @@ BadgeNote const& LastBadgeNote() { return gBadgeNote; }
 GestureMark ArmGestureMark(std::uint8_t gesture) {
     // vr::biotics Index(gesture) + 1: lift, push, pull, shield, slam, fistlift, fistpush, fistpull, fistslam
     switch (gesture) {
-    case 1: return {MarkShape::Chevron, MarkWay::Up};
-    case 2: return {MarkShape::Chevron, MarkWay::Away};
-    case 3: return {MarkShape::Chevron, MarkWay::Toward};
-    case 4: return {MarkShape::Ring, MarkWay::None};
-    case 5: return {MarkShape::Chevron, MarkWay::Down};
-    case 6: return {MarkShape::DoubleChevron, MarkWay::Up};
-    case 7: return {MarkShape::DoubleChevron, MarkWay::Away};
-    case 8: return {MarkShape::DoubleChevron, MarkWay::Toward};
-    case 9: return {MarkShape::DoubleChevron, MarkWay::Down};
+    case 1: return {MarkHead::Open, MarkWay::Up};
+    case 2: return {MarkHead::Open, MarkWay::Away};
+    case 3: return {MarkHead::Open, MarkWay::Toward};
+    case 4: return {MarkHead::Open, MarkWay::None};
+    case 5: return {MarkHead::Open, MarkWay::Down};
+    case 6: return {MarkHead::Fist, MarkWay::Up};
+    case 7: return {MarkHead::Fist, MarkWay::Away};
+    case 8: return {MarkHead::Fist, MarkWay::Toward};
+    case 9: return {MarkHead::Fist, MarkWay::Down};
     default: return {};
     }
+}
+
+float MarkTravel(float timeS) {
+    float const phase = std::fmod(std::max(0.0f, timeS), kMarkPeriodS);
+    return phase < kMarkTravelS ? phase / kMarkTravelS : -1.0f;
 }
 
 std::size_t AppendArmSkin(ArmShellHeader const& header, ShellPoint const* points, std::size_t count, XrVector3f eye, float timeS,
