@@ -10,9 +10,11 @@ import tempfile
 
 STOCK = "9ae65ee2921c8be34441e7c816a96c44cc3158a52c5ddcf1e11dcd879290de32"
 COCKPIT = "05fd618aa716a5c3e5f4ca33aab92cbc1cdf1cbb98f7159887e1cf68811ef10f"  # v055, what 0.5.x installed
-FITTED = "10225b39d9d06e495e87546c5ef183128594266d76b8342855019fd356e4ffca"  # v056, with the scope rows
+SCOPED = "10225b39d9d06e495e87546c5ef183128594266d76b8342855019fd356e4ffca"  # v056, the scope rows (0.5.6)
+FITTED = "0068d9e3083ac69aac7bc2a73fe37ef08689b66a34b8d354e4e87075dc65025f"  # v057, the taller digital screen
 COCKPIT_TABLE = "728b3e5b6222048c992d9f04c686a0685973ca826131d5eda40cf14d56f6df1a"
-TABLE = "8a1ea1c4bc211378a3e7559027248c55882ad05039cdb17fa337e10b6046dbd2"
+SCOPED_TABLE = "8a1ea1c4bc211378a3e7559027248c55882ad05039cdb17fa337e10b6046dbd2"
+TABLE = "ee12705f6eb450f9eae52ad83b6078802a3591bf00eb553d2016c20cab30015f"
 CLIP = "5832bc0a9bb74590826704a11acfe7d671ad5dd11104a9ece0657f5930931ed0"
 
 
@@ -25,6 +27,8 @@ def main():
     for name in ("stock-mission", "stock-toc", "payload", "setup", "stand-in-exe", "bink"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--cockpit-mission", type=Path, help="the v055 cockpit: also test the upgrade from it")
+    parser.add_argument("--scoped-mission", type=Path, help="0.5.6's v056 scope rows: also test the upgrade from them")
+    parser.add_argument("--game-toc", type=Path, help="ME2's BioGame/PCConsoleTOC.bin, for a payload whose other ME2 parts list a package in it")
     args = parser.parse_args()
     if hash_file(args.stock_mission) != STOCK:
         parser.error("Supply an original LE2 Firewalker mission")
@@ -37,6 +41,8 @@ def main():
         table = dlc / "PCConsoleTOC.bin"
         shutil.copyfile(args.stock_mission, mission)
         shutil.copyfile(args.stock_toc, table)
+        if args.game_toc:
+            shutil.copyfile(args.game_toc, root / "Game/ME2/BioGame/PCConsoleTOC.bin")
         for game in ("ME1", "ME2", "Launcher"):
             win = root / f"Game/{game}/Binaries/Win64" if game != "Launcher" else root / "Game/Launcher"
             win.mkdir(parents=True)
@@ -59,20 +65,23 @@ def main():
         setup("--install", "--no-settings", "--source", "Steam")
         assert hash_file(mission) == FITTED and hash_file(table) == TABLE and hash_file(clip) == CLIP
         print("Install reproduced the reviewed mission, DLC index and terminal motion.")
-        if args.cockpit_mission:
-            # An earlier Setup's v055 cockpit, its DLC entry, no stock backup in reach: the install adds only the scope.
-            if hash_file(args.cockpit_mission) != COCKPIT:
-                parser.error("--cockpit-mission must be the v055 cockpit")
-            shutil.copyfile(args.cockpit_mission, mission)
+        # An earlier Setup's mission with its DLC entry, no stock backup in reach: the install adds only what is newer.
+        for earlier, expected, its_table, what in ((args.cockpit_mission, COCKPIT, COCKPIT_TABLE, "the v055 cockpit added the scope and the screen"),
+                                                   (args.scoped_mission, SCOPED, SCOPED_TABLE, "0.5.6's v056 scope rows added the screen")):
+            if not earlier:
+                continue
+            if hash_file(earlier) != expected:
+                parser.error(f"{earlier} is not the mission it names")
+            shutil.copyfile(earlier, mission)
             entry = bytearray(table.read_bytes())
             at = entry.index(b"CookedPCConsole\\BioD_N7DriveBy.pcc\0")
-            entry[at - 24:at - 20] = args.cockpit_mission.stat().st_size.to_bytes(4, "little")
-            entry[at - 20:at] = hashlib.sha1(args.cockpit_mission.read_bytes()).digest()
+            entry[at - 24:at - 20] = earlier.stat().st_size.to_bytes(4, "little")
+            entry[at - 20:at] = hashlib.sha1(earlier.read_bytes()).digest()
             table.write_bytes(entry)
-            assert hash_file(table) == COCKPIT_TABLE
+            assert hash_file(table) == its_table
             setup("--install", "--no-settings", "--source", "Steam")
             assert hash_file(mission) == FITTED and hash_file(table) == TABLE and hash_file(clip) == CLIP
-            print("Install over the v055 cockpit added the scope.")
+            print(f"Install over {what}.")
         shutil.copyfile(args.stock_mission, mission)
         shutil.copyfile(args.stock_toc, table)
         clip.unlink()

@@ -1485,10 +1485,12 @@ turning; snapshots and probes), never worn.
 - [ ] ME2's Firewalker mission (`BioD_N7DriveBy`, installed by MEVR Setup): drive with the default chase camera (comfort, the
   view's height, the turret). Then **Controls → Hammerhead cockpit → Sit in the cockpit**: the seat's fit and eye height, the
   throttle and stick in your hands, the forward display. Say whether the cockpit may become the default.
-- [ ] In the cockpit, click the right stick: the windshield fills top-down with the gun camera's picture along the cannon's aim
-  (30°, then 12°, 5°, then back to the window), the red cross over its centre. Whether the picture is sharp and bright enough,
-  whether it lines up with where the shots land, whether R3's double click (the recenter) stepping it twice bothers you
-  (docs/systems/mako.md "The Hammerhead's gun-camera zoom", 2026-12-16).
+- [ ] In the cockpit, click the right stick: a screen fills top-down from the roof's edge to the dash with the gun camera's
+  picture along the cannon's aim (30°, then 12°, 5°, then back to the window), the red cross over its centre, `FWD OPTIC` and
+  `FOV 30°` across its top, a blue film and faint scanlines over it (v057, 2026-12-21). Whether it is tall enough now, whether
+  it reads as a display without the film dimming the picture too much and without the scanlines shimmering, whether it lines
+  up with where the shots land, whether R3's double click (the recenter) stepping it twice bothers you
+  (docs/systems/mako.md "The Hammerhead's gun-camera zoom").
 
 ### ME3's HUD pieces, the sequels' draw after a cast (lane BETA12, 2026-11-28; T41, T25)
 - [ ] ME3 in a fight (the combat fixture or a mission): your shields and health on the back of the left wrist (a look at the

@@ -8,14 +8,16 @@
 // The Hammerhead's gun-camera zoom on its forward display (the owner, 2026-12-16: "Mako V2 style zoom"; game/HammerheadScope):
 // the rules, free of the engine. The right stick's click steps the field as the Mako V2's does (game/CockpitProbe's ZoomTick:
 // 30, 12, 5 degrees, then off); the package's 20 scope rows sweep in from the top while a field is held and out from the
-// bottom when it isn't; the reticle shows once the picture is whole.
+// bottom when it isn't; the reticle shows once the picture is whole, and with it (v057) the frame and the field's readout.
 namespace mevr::vr::hammerhead_scope {
 
 inline constexpr std::array<float, 3> kFields{30.0f, 12.0f, 5.0f};  // horizontal, degrees (ME1's Mako V2)
 inline constexpr int kRows = 20;                                    // tools/hammerhead/scope's Rows
-// The picture's width over its height in the cook's tangent space (tools/hammerhead/scope: 3.6218 x 0.8200 from the eye):
-// the render target keeps it, so the picture is magnified alike both ways.
-inline constexpr float kAspect = 4.417f;
+// The picture's width over its height in the cook's tangent space (tools/hammerhead/scope): the render target keeps it, so
+// the picture is magnified alike both ways. v057's screen is 3.6218 x 1.1126 from the eye (the owner, 2026-12-21: taller);
+// v056's rows were 3.6218 x 0.8200, the windshield alone.
+inline constexpr float kAspect = 3.255f;
+inline constexpr float kAspectV056 = 4.417f;
 inline constexpr float kSweepInSeconds = 0.42f;   // the Mako V2 film's travel (CockpitProbe UpdateOptics)
 inline constexpr float kSweepOutSeconds = 0.30f;
 
@@ -46,9 +48,17 @@ inline Shown Advance(float& progress, bool on, float deltaSeconds) {
     return shown;
 }
 
-// The render target's height for a width, keeping kAspect (even, at least 16).
-inline int TargetHeight(int width) {
-    int const h = static_cast<int>(std::lround(static_cast<float>(width) / kAspect));
+// Which of v057's field readouts (FOV 30, 12, 5) a field shows: -1 for none.
+inline int FieldIndex(float field) {
+    for (int i = 0; i < static_cast<int>(kFields.size()); ++i) {
+        if (std::abs(field - kFields[i]) < 0.5f) return i;
+    }
+    return -1;
+}
+
+// The render target's height for a width, keeping an aspect (even, at least 16).
+inline int TargetHeight(int width, float aspect = kAspect) {
+    int const h = static_cast<int>(std::lround(static_cast<float>(width) / aspect));
     return std::max(16, h + (h & 1));
 }
 

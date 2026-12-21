@@ -54,7 +54,10 @@ struct Parts {
     ue3::Kept pawn, chassis;
     std::array<ue3::Kept, rules::kRows> rows;
     ue3::Kept reticle, cabin, material;
+    ue3::Kept frame;                                   // v057: the brackets and FWD OPTIC
+    std::array<ue3::Kept, rules::kFields.size()> fields;  // v057: FOV 30, 12, 5
     ue3::Name parameter{};
+    bool screen = false;  // v057's taller screen (the frame and every readout found); else v056's rows
     bool complete = false;
 };
 
@@ -69,6 +72,7 @@ struct State {
     float progress = 0.0f; // the sweep
     int rowsShown = 0;
     bool reticleShown = false;
+    int fieldShown = -1;  // the readout drawn
     bool wasDown = false;
     capture_rig::Rig rig;
     bool textureSet = false;
@@ -114,8 +118,9 @@ std::string MeshName(ue3::Object* component) {
     return mesh != nullptr && *mesh != nullptr ? ue3::runtime::Get().NameText(*mesh) : std::string();
 }
 
-// The v056 parts on this vehicle's chassis: the rows by their mesh (HH56_Scope00 at the top), the reticle, a cabin part
-// (whether the cockpit is drawn) and the rows' shared material instance with its texture parameter.
+// The scope's parts on this vehicle's chassis: the rows by their mesh (HH56_Scope00 at the top; v057 keeps v056's names), the
+// reticle, a cabin part (whether the cockpit is drawn), the rows' shared material instance with its texture parameter (the
+// rows' first material) and, on v057, the frame (HH57_Frame) and the readouts (HH57_Field30, 12, 05).
 Parts Find(ue3::Object* pawn) {
     Parts parts;
     ue3::Object* const* const chassis = gMesh.In<ue3::Object*>(pawn);
@@ -143,6 +148,14 @@ Parts Find(ue3::Object* pawn) {
             }
         } else if (name.starts_with("HH56Reticle")) {
             parts.reticle = ue3::Kept(component);
+        } else if (name.starts_with("HH57Frame")) {
+            parts.frame = ue3::Kept(component);
+        } else if (name.starts_with("HH57Field")) {
+            std::string const mesh = MeshName(component);
+            int field = 0;
+            if (mesh.size() == 12 && mesh.starts_with("HH57_Field")) std::from_chars(mesh.data() + 10, mesh.data() + 12, field);
+            int const index = rules::FieldIndex(static_cast<float>(field));
+            if (index >= 0) parts.fields[index] = ue3::Kept(component);
         } else if (!parts.cabin && name.starts_with("HH35Cabin")) {
             parts.cabin = ue3::Kept(component);
         }
@@ -152,6 +165,7 @@ Parts Find(ue3::Object* pawn) {
     ue3::Name const* const parameter = textures && textures->count > 0 ? gTextureParameterName.In<ue3::Name>(textures->At(0)) : nullptr;
     if (parameter == nullptr) return Parts{};
     parts.parameter = *parameter;
+    parts.screen = parts.frame && std::all_of(parts.fields.begin(), parts.fields.end(), [](ue3::Kept const& k) { return bool(k); });
     parts.pawn = ue3::Kept(pawn);
     parts.chassis = ue3::Kept(*chassis);
     parts.complete = true;
@@ -159,11 +173,17 @@ Parts Find(ue3::Object* pawn) {
 }
 
 void ShowRows(int rows, bool reticle) {
-    if (rows == g.rowsShown && reticle == g.reticleShown) return;
+    int const field = reticle && g.parts.screen ? rules::FieldIndex(g.field) : -1;
+    if (rows == g.rowsShown && reticle == g.reticleShown && field == g.fieldShown) return;
     for (int i = 0; i < rules::kRows; ++i) SetHidden(g.parts.rows[i], i >= rows);
     SetHidden(g.parts.reticle, !reticle);
+    if (g.parts.screen) {
+        SetHidden(g.parts.frame, !reticle);
+        for (int i = 0; i < static_cast<int>(g.parts.fields.size()); ++i) SetHidden(g.parts.fields[i], i != field);
+    }
     g.rowsShown = rows;
     g.reticleShown = reticle;
+    g.fieldShown = field;
 }
 
 void Drop(char const* why) {
@@ -179,6 +199,7 @@ void Drop(char const* why) {
     g.progress = 0.0f;
     g.rowsShown = 0;
     g.reticleShown = false;
+    g.fieldShown = -1;
 }
 
 ue3::Vector Forward(ue3::Rotator const& r) {
@@ -194,7 +215,7 @@ bool EnsureCapture(ue3::Vector const& at) {
     g.textureSet = false;
     capture_rig::Options options;
     options.width = kTargetWidth;
-    options.height = rules::TargetHeight(kTargetWidth);
+    options.height = rules::TargetHeight(kTargetWidth, g.parts.screen ? rules::kAspect : rules::kAspectV056);
     options.fovDeg = g.field > 0.0f ? g.field : rules::kFields.front();
     options.nearUnits = 20.0f;
     options.postProcess = false;  // the sequels' captures take no chain (engine::adapter::kCapturePostProcess)
@@ -240,7 +261,9 @@ void Tick(float deltaSeconds) {
         Drop("another pawn");
         g.lastPawn = pawn;
         g.parts = Find(pawn);
-        NoteWhy(g.parts.complete ? "the v056 scope rows are on this vehicle" : "no scope rows on the pawn");
+        NoteWhy(!g.parts.complete ? "no scope rows on the pawn"
+                : g.parts.screen  ? "the v057 screen is on this vehicle"
+                                  : "the v056 scope rows are on this vehicle");
     }
     if (!g.parts.complete) return;
     if (g.parts.chassis.Live() == nullptr || g.parts.material.Live() == nullptr) {
@@ -303,8 +326,9 @@ void Stop(bool exiting) {
 }
 
 std::string Status() {
-    return std::format("hhscope: {} | field {:.0f} rows {}/{} reticle {} capture {} ({} ticks) lens {:.0f}",
+    return std::format("hhscope: {} | field {:.0f} rows {}/{} reticle {} readout {} capture {} ({} ticks) lens {:.0f}",
         g.why, g.field, g.rowsShown, rules::kRows, g.reticleShown ? "on" : "off",
+        g.fieldShown >= 0 ? std::format("{:.0f}", rules::kFields[g.fieldShown]) : std::string("none"),
         g.rig.Alive() ? (g.rig.Enabled() ? "on" : "parked") : "none", g.rig.EnabledTicks(), g.lens);
 }
 

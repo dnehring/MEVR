@@ -97,19 +97,32 @@ Aiming, driving and riding in the cockpit. Moved verbatim from CLAUDE.md on 2026
 
 ME2's Hammerhead (Firewalker's `BioD_N7DriveBy`, the cockpit MEVR Setup installs) takes the Mako V2's zoom (the owner,
 2026-12-16): driving stays see-through; the right stick's click steps a magnified picture along the cannon's aim over the whole
-windshield, 30, 12, 5 degrees, then off (ME1's `ZoomTick` fields), with a red reticle over its centre.
+windshield, 30, 12, 5 degrees, then off (ME1's `ZoomTick` fields), with a red reticle over its centre. Since v057 (2026-12-21,
+the owner: "more vertical height for the fake window" and the Mako V2's "digital view effect") it is a screen taller than the
+windshield with the V2's blue film, faint scanlines, corner brackets, a `FWD OPTIC` label and the field's readout (`FOV 30°`).
 
-- **The surface is the package's** (v056, `tools/hammerhead/scope`: `dotnet run --project tools/hammerhead/scope -c Release --
-  <v055 mission> <v056 mission>`, then `--verify`): 20 `HH56Scope` rows cut by height from the forward display's film and the nose
-  glass as the driver's eye sees them, lifted 0.35 units toward the eye, both windings, UVs a camera's picture (u from y/x, v from
-  z/x over the windshield's ±61° by −25° to +19.5°, aspect 4.417), all sharing the `HH56Scope` material instance (the cockpit's
-  unlit `HH43EmissiveTexturedMaterial`, its `Texture` the mod's); `HH56Reticle` a red cross 1.4° wide in front of the picture's
-  centre. All hidden in the package; the host's cockpit code (`UpdateHammerheadCockpit`) never touches them.
+- **The surface is the package's** (v057, `tools/hammerhead/scope`: `dotnet run --project tools/hammerhead/scope -c Release --
+  <v055 mission> <v057 mission>`, then `--verify`; v056's windshield-only rows came from the tool at 204a8a0e). The screen is a
+  planar camera picture in the driver's eye's tangent space (u from y/x over ±61°, v from z/x from −32° to +26° at the centre,
+  aspect 3.255; v056: −25° to +19.5°, 4.417) laid on a surface the cook builds from every cockpit part at the eye: the distance
+  to the nearest triangle in each direction, the lowest surface under those no steeper than 3 units a degree, smoothed, then
+  moved toward the eye until it is 3 units in front of everything it covers (139 units out at the centre, 56 at the top
+  under the roof's edge, 110 at the bottom over the dash). So it covers the windshield's strut and the overhead display (v056's
+  dark band is gone) and reads as one curved screen. 20 `HH56Scope` rows (v056's names, so the mod finds them as before), each
+  three elements: the picture (`HH56Scope`, the cockpit's unlit `HH43EmissiveTexturedMaterial`, its `Texture` the mod's), the
+  film 0.3 units nearer (`HH57Film`) and the scanlines 0.45 nearer, one every half degree at the centre, 42% of it dark
+  (`HH57Scan`); the film, the scanlines and the frame are instances of the cockpit's unlit translucent
+  `HH43TerrainCollisionMaterial`, the colour's alpha its opacity (the film V2_Vision_MIC's blue at 0.14: at the V2's 0.53, and
+  at 0.30, it buried the picture on the fake headset). `HH56Reticle` a red cross 1.4° wide in front of the screen wherever it
+  lies; `HH57Frame` the four brackets and `FWD OPTIC` (5×7 pixel glyphs, 0.24° a pixel) and one `HH57Field` per step
+  (meshes `HH57_Field30`, `12`, `05`), cyan (`HH57Glow`), the labels 40° out each side so they sit in the view looking ahead.
+  All hidden in the package; the host's cockpit code (`UpdateHammerheadCockpit`) never touches them.
 - **The picture is the mod's** (`game/HammerheadScope`, ME2 only; rules `core/vr/HammerheadScope`, unit-tested): with the
-  cabin drawn, R3 steps the field; a scene capture of its own (`game/SceneCaptureRig`, 1536×348, no post-process chain as every
-  sequel capture) stands 350 units ahead of the eye along the controller's rotation (the cannon's aim) and renders into the rows'
-  material; the rows sweep in from the top over 0.42 s, the reticle once whole, and out over 0.3 s, the capture parked when none
-  show. Another pawn, the cockpit hidden or a level change drops it.
+  cabin drawn, R3 steps the field; a scene capture of its own (`game/SceneCaptureRig`, 1536×472 on v057, 1536×348 on v056, no
+  post-process chain as every sequel capture) stands 350 units ahead of the eye along the controller's rotation (the cannon's
+  aim) and renders into the rows' material; the rows sweep in from the top over 0.42 s, the reticle, the frame and the field's
+  readout once whole, and out over 0.3 s, the capture parked when none show. Another pawn, the cockpit hidden or a level change
+  drops it.
 - `[Hammerhead] scope = 0` turns it off. `mevr hhscope [status|on|off|auto|anyview [off]|zoom 30|12|5|off|auto|lens <units>]`
   (`anyview`: run without the host's cockpit drawn, a test of the capture from the chase view); log `hammerhead scope:`.
 - **In the game** (fake headset, 2026-12-16, `BioP_N7DriveBy` by console): the rows found on the vehicle, the material showing
@@ -118,7 +131,12 @@ windshield, 30, 12, 5 degrees, then off (ME1's `ZoomTick` fields), with a red re
   own ini, gotchas/sequel-run-ignores-settings-ini): the picture fills the windshield under the top display with the reticle
   over its centre, 30 and 5 degrees each magnifying the ground ahead the see-through view shows (no controllers: the aim
   straight ahead, the vehicle nose-down), the vehicle's roll kept. Seen: the windshield's centre strut darkens a band down
-  the middle of the picture. Left for the headset: the R3 press, the picture against where shots land, the strut band.
-- **Setup:** `assets/hammerhead/Scope.delta` makes v056 of v055 (`tools/hammerhead/build-patch.py --scope-only`), after
-  `Firewalker.delta` on a stock mission or alone over an installed v055 (no stock backup needed; checked on a fake game,
-  2026-12-16; `tools/hammerhead/test-setup.py --cockpit-mission`).
+  the middle of the picture (v056). v057 the same way (2026-12-21, snapshots `2026-12-21_11-59-24-664` at 30°,
+  `11-59-57-874` at 5°): the screen from about 26° above the eye's level down over the dash (in the left eye's image 805 rows
+  of 1449, v056's 505), the strut covered, `FWD OPTIC` and `FOV 30°` then `FOV 5°` across its top, the scanlines faint, the
+  whole cross in front, alike in both eyes; `zoom off` hides it all and parks the capture. Left for the headset: the R3 press,
+  the picture against where shots land, whether the film's blue and the scanlines read as a display without dimming it.
+- **Setup:** `assets/hammerhead/Scope.delta` makes v056 of v055 and `Screen.delta` v057 of v056
+  (`tools/hammerhead/build-patch.py --scope-only`, `--screen-only`), after `Firewalker.delta` on a stock mission, or from an
+  installed v055 or 0.5.6's v056 (no stock backup needed; checked on a fake game, 2026-12-16 and 2026-12-21:
+  `tools/hammerhead/test-setup.py --cockpit-mission --scoped-mission --game-toc`).

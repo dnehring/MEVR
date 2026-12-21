@@ -2,8 +2,9 @@
 """Build the LE2 release patches from the stock and reviewed Firewalker mission cooks.
 
 Firewalker.delta: stock -> the v055 cockpit; Terminal.delta: the v055 cockpit -> the terminal pose clip; Scope.delta: the v055
-cockpit -> v056 (the gun-camera scope rows, tools/hammerhead/scope). Setup applies Scope.delta after Firewalker.delta, and on
-its own to an installed v055. `--scope-only <v055> <v056>` makes Scope.delta alone."""
+cockpit -> v056 (the gun-camera scope rows); Screen.delta: v056 -> v057 (the taller digital screen, tools/hammerhead/scope).
+Setup applies them in that order from whichever of stock, v055 and v056 it finds. `--scope-only <v055> <v056>` makes
+Scope.delta alone, `--screen-only <v056> <v057>` Screen.delta alone."""
 import argparse
 import ctypes
 from ctypes import wintypes
@@ -17,6 +18,7 @@ COCKPIT = "05fd618aa716a5c3e5f4ca33aab92cbc1cdf1cbb98f7159887e1cf68811ef10f"
 
 TERMINAL = "5832bc0a9bb74590826704a11acfe7d671ad5dd11104a9ece0657f5930931ed0"
 SCOPED = "10225b39d9d06e495e87546c5ef183128594266d76b8342855019fd356e4ffca"
+SCREEN = "0068d9e3083ac69aac7bc2a73fe37ef08689b66a34b8d354e4e87075dc65025f"
 
 
 class DeltaInput(ctypes.Structure):
@@ -25,15 +27,18 @@ class DeltaInput(ctypes.Structure):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("paths", type=Path, nargs="+", help="<stock> <cockpit> <terminal> [<scoped>], or with --scope-only <cockpit> <scoped>")
+    parser.add_argument("paths", type=Path, nargs="+",
+                        help="<stock> <cockpit> <terminal> [<scoped> [<screen>]], with --scope-only <cockpit> <scoped>, with --screen-only <scoped> <screen>")
     parser.add_argument("--scope-only", action="store_true")
+    parser.add_argument("--screen-only", action="store_true")
     parser.add_argument("--output", type=Path, default=Path("build/hammerhead"))
     args = parser.parse_args()
-    names = ("cockpit", "scoped") if args.scope_only else ("stock", "cockpit", "terminal", "scoped")
-    if not (len(names) - (0 if args.scope_only else 1) <= len(args.paths) <= len(names)):
+    only = args.scope_only or args.screen_only
+    names = ("cockpit", "scoped") if args.scope_only else ("scoped", "screen") if args.screen_only else ("stock", "cockpit", "terminal", "scoped", "screen")
+    if not (len(names) - (0 if only else 2) <= len(args.paths) <= len(names)):
         parser.error("expected " + " ".join(f"<{n}>" for n in names))
     given = dict(zip(names, args.paths))
-    expected_of = {"stock": STOCK, "cockpit": COCKPIT, "terminal": TERMINAL, "scoped": SCOPED}
+    expected_of = {"stock": STOCK, "cockpit": COCKPIT, "terminal": TERMINAL, "scoped": SCOPED, "screen": SCREEN}
     for name, path in given.items():
         if hashlib.sha256(path.read_bytes()).hexdigest() != expected_of[name]:
             parser.error(f"Unexpected SHA-256 for {name} {path}")
@@ -51,8 +56,10 @@ def main():
     if "stock" in given:
         pairs += [(given["stock"], given["cockpit"], COCKPIT, "Firewalker.delta"),
                   (given["cockpit"], given["terminal"], TERMINAL, "Terminal.delta")]
-    if "scoped" in given:
+    if "scoped" in given and "cockpit" in given:
         pairs.append((given["cockpit"], given["scoped"], SCOPED, "Scope.delta"))
+    if "screen" in given:
+        pairs.append((given["scoped"], given["screen"], SCREEN, "Screen.delta"))
     for source, target, expected, name in pairs:
         with tempfile.TemporaryDirectory(dir=args.output) as tmp:
             patch = Path(tmp) / name

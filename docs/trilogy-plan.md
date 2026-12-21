@@ -1061,9 +1061,11 @@ These unblock the most: almost every other entry gets smaller once they land.
   (`plugin/HalcyonLe2.cpp`, the menu's `hh_cockpit` in `plugin/MainMenuSettings.cpp`); the cockpit is the menu's row. The
   Skycar prototype was already 0 (`SkycarFirstPerson`); ME3's Atlas keeps the game's camera; the Mako stays first person.
 - **The Hammerhead's live display** (2026-12-16, the owner chose the Mako V2's zoom): R3 steps a gun-camera picture along the
-  cannon's aim over the windshield (30, 12, 5 degrees, off), driving otherwise see-through. v056's scope rows
-  (`tools/hammerhead/scope`), `game/HammerheadScope`, Setup's `Scope.delta`; [mako.md](systems/mako.md#the-hammerheads-gun-camera-zoom).
-- **LE2 coverage:** MEVR Setup applies the v056 cockpit (v055 plus the scope rows) to `BioD_N7DriveBy` during Install or Repair. The seated camera, display sweep, squad workstations and Mako-style HOTAS are available on the fitted pawn. The cockpit visuals were checked in-game with a simulated headset. Physical-headset driving and the other Firewalker and Overlord maps remain open.
+  cannon's aim over the windshield (30, 12, 5 degrees, off), driving otherwise see-through. v057 (2026-12-21, the owner asked
+  for more height and the V2's digital look): a screen from the roof's edge down over the dash, the V2's blue film, scanlines,
+  brackets, `FWD OPTIC` and the field's readout; seen on the fake headset. `tools/hammerhead/scope`, `game/HammerheadScope`,
+  Setup's `Scope.delta` then `Screen.delta`; [mako.md](systems/mako.md#the-hammerheads-gun-camera-zoom).
+- **LE2 coverage:** MEVR Setup applies the v057 cockpit (v055 plus the scope screen) to `BioD_N7DriveBy` during Install or Repair. The seated camera, display sweep, squad workstations and Mako-style HOTAS are available on the fitted pawn. The cockpit visuals were checked in-game with a simulated headset. Physical-headset driving and the other Firewalker and Overlord maps remain open.
 - The Hammerhead driver uses the Mako seated IK on Shepard’s equipped body. The modeled footrests anchor the ankles, and the HOTAS and hand solver share grip locations. Registration tests passed at eye trims of −24, 0 and +24 cm. In-game driver fit remains open.
 - **Skycar chase:** The local prototype uses Mako V1’s seated driver IK and turns the holographic grips with the steering input. Both hands engaged and released in the native replay. Physical-headset fit, accelerator and brake bindings, and Liara’s lip sync remain open. [LE2 Skycar chase research](le2-skycar-research.md)
 - **Lives in:** `game/Mako*`, `game/Cockpit*`, `core/vr/MakoControls`, `core/vr/CockpitPanel`; ME3's mounted guns `game/MountedGun`, `core/vr/GunGrips`, `core/vr/GunSeat`; the held-handle mechanism `core/ik/HandleHold` (shared with the Mako).

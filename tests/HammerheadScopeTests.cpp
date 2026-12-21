@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The Hammerhead's gun-camera zoom (core/vr/HammerheadScope; game/HammerheadScope): the click steps 30, 12, 5, off as ME1's
 // Mako V2; the rows sweep in from the top over 0.42 s with the reticle only once whole, out over 0.3 s, the capture on while
-// any row shows; the render target keeps the cook's picture aspect.
+// any row shows; the render target keeps the cook's picture aspect (v057's, or v056's); the readout names the field held.
 
 #include "core/vr/HammerheadScope.hpp"
 
@@ -64,6 +64,16 @@ void Target() {
     CHECK(h % 2 == 0);
     CHECK(std::abs(1536.0f / static_cast<float>(h) - hs::kAspect) < 0.03f);
     CHECK(hs::TargetHeight(10) == 16);
+    CHECK(std::abs(1536.0f / static_cast<float>(hs::TargetHeight(1536, hs::kAspectV056)) - hs::kAspectV056) < 0.03f);
+    CHECK(hs::TargetHeight(1536) > hs::TargetHeight(1536, hs::kAspectV056));  // v057's screen is taller
+}
+
+void Readout() {
+    CHECK(hs::FieldIndex(30.0f) == 0);
+    CHECK(hs::FieldIndex(12.0f) == 1);
+    CHECK(hs::FieldIndex(5.0f) == 2);
+    CHECK(hs::FieldIndex(0.0f) == -1);
+    CHECK(hs::FieldIndex(20.0f) == -1);  // a forced field between the steps has no readout
 }
 
 } // namespace
@@ -73,6 +83,7 @@ int RunHammerheadScopeTests() {
     Fields();
     Sweep();
     Target();
+    Readout();
     std::printf("HammerheadScopeTests: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }
