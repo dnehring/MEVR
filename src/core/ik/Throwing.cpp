@@ -360,6 +360,12 @@ double MeleeWait(double now, double readyAt, double gameCooldownLeft) {
     return std::isfinite(wait) && wait > 0.0 ? wait : 0.0;
 }
 
+double MeleeReachMeters(double fromHeadM, double fromPawnM, double targetRadiusM) {
+    double const from = std::isfinite(fromHeadM) && fromHeadM >= 0.0 ? std::min(fromHeadM, fromPawnM) : fromPawnM;
+    double const radius = std::isfinite(targetRadiusM) && targetRadiusM > 0.0 ? targetRadiusM : 0.0;
+    return std::max(0.0, from - radius);
+}
+
 std::vector<Vec3> ArcPoints(Vec3 start, Vec3 velocity, double gravityZ, double dt, double maxSeconds, double maxDrop) {
     std::vector<Vec3> points;
     if (!Finite(start) || !Finite(velocity) || !std::isfinite(gravityZ) || !(dt > 0.0) || !(maxSeconds > 0.0)) {

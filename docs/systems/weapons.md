@@ -17,6 +17,11 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   right FIST (grip and trigger) punches through `BioPlayerInput.ActivatePower(Pistol_Whip)` (`meleeFist`; the left hand
   doesn't, its trigger and grip are the squad's); both hands share one cooldown that also waits out the game's melee
   power's (`ik::throwing::RouteMelee`, `MeleeWait`). `mevr melee punch|strike` tests it without controllers.
+  **The reach** (`meleeReachM` 2.0, `meleeConeDeg` 75, every game): from the nearer of the player's head and the pawn to the
+  enemy's collision surface (`ik::throwing::MeleeReachMeters`), the cone from the pawn along the body's front. Until 2026-12-20 it
+  was pawn centre to enemy centre, and ME3's prologue husk stood at arm's length in the headset at 2.2-2.6 m by that measure: every
+  biotic punch was refused (`no enemy within 2.0 m`). ME3's heavy melee then hits the game's own sync partner
+  (`GetVictimPawn`: within 5 m and in front of the pawn; `MaximumImpactTargets` 1), so the game decides the hit as before.
   **One melee for the trilogy** (2026-11-17, the owner: "B on ME2 and ME3 works as on ME1", melee is ME1's fist gesture;
   research/20 "The trilogy's one path"): `game/Melee` is the one dispatcher (`Strike`: ME1's order of reasons) over each game's
   adapter (ME1 `TryMelee`/`ActivatePower(Pistol_Whip)`; ME2 `TryMelee`, the held weapon's `MeleePowerName` and its BioPower's

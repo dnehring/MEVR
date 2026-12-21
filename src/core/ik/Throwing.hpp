@@ -224,6 +224,10 @@ char const* Refusal(MeleeRoute route);
 // Seconds until the next strike may start, both hands together: our own cooldown and the game's melee power's (read live),
 // whichever ends later, so the gesture never strikes faster than the game swings.
 double MeleeWait(double now, double readyAt, double gameCooldownLeft);
+// How far a melee target is for the reach gate (meleeReachM), in meters: from the nearer of the player's head and the pawn
+// (in VR the player can stand 0.5 m from where the game puts Shepard) to the target's collision surface, not its centre (a
+// husk 2.2 m centre to centre stood at arm's length in the headset, 2026-12-20). A non-finite head distance uses the pawn's.
+double MeleeReachMeters(double fromHeadM, double fromPawnM, double targetRadiusM);
 
 // ---- Where a throw lands -----------------------------------------------------------------------
 // Points along a thrown object's path in the WORLD (Unreal axes: +Z up; units), every `dt` seconds

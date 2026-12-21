@@ -1091,17 +1091,22 @@ void UpdateCoverNear(tv::ClimbSettings const& climb, double now) {
 }
 // The pawn turned to the slot's direction before the move (ME2's rule with [Traversal] facing = head: admitted with the head's
 // facing, the move plays along the pawn's).
-void TurnPawnTo(Pick const& pick) {
+bool SetPawnRotation(ue3::Rotator const& rotation, char const* why) {
     auto* fn = gSetRotation.Get();
-    auto const was = player::Rotation(gContext.pawn);
-    if (!gSettings.headFacing || fn == nullptr || !was) return;
-    double const off = std::remainder(Degrees(was->yaw) - pick.yaw, 360.0);
-    if (std::abs(off) <= 1.0) return;
     ue3::Params p(ue3::runtime::Get(), fn);
-    p.Set("NewRotation", ue3::Rotator{0, Units(pick.yaw), 0});
-    ue3::runtime::Call(gContext.pawn, fn, p);
-    write_journal::Wrote("Traversal.LE3.turn (SetRotation)", gContext.pawn, 0);
+    if (fn == nullptr || !p.Valid() || !p.Set("NewRotation", rotation) || !ue3::runtime::Call(gContext.pawn, fn, p)) return false;
+    write_journal::Wrote(why, gContext.pawn, 0);
+    return true;
+}
+// Returns the rotation it had when it turned the pawn (to put back), nullopt when it didn't.
+std::optional<ue3::Rotator> TurnPawnTo(Pick const& pick) {
+    auto const was = player::Rotation(gContext.pawn);
+    if (!gSettings.headFacing || gSetRotation.Get() == nullptr || !was) return std::nullopt;
+    double const off = std::remainder(Degrees(was->yaw) - pick.yaw, 360.0);
+    if (std::abs(off) <= 1.0) return std::nullopt;
+    if (!SetPawnRotation(ue3::Rotator{0, Units(pick.yaw), 0}, "Traversal.LE3.turn (SetRotation)")) return std::nullopt;
     log::Info("traversal LE3: the pawn turned {:+.0f} deg to {}'s direction before the move", -off, pick.name);
+    return was;
 }
 // The game's own move for the slot it admitted: ClimbCover (33) or MantleCover (31) on the default mode.
 std::string CommitCover(tv::Kind kind, Pick const& pick, Link const& link, char const* how, bool anchorOnSlot = false) {
@@ -1121,7 +1126,7 @@ std::string CommitCover(tv::Kind kind, Pick const& pick, Link const& link, char 
     if (auto const pov = player::CameraPov(player::Camera(gContext.pc)); pov && pov->rotation)
         gCameraYawStart = tv::SignedDegrees(static_cast<double>(pov->rotation->yaw) * 360 / 65536);
     gRecovered = false;
-    TurnPawnTo(pick);
+    std::optional<ue3::Rotator> const turnedFrom = TurnPawnTo(pick);
     ++gCoverCounts.commits;
     // The climb's admission out of cover takes FindCover's slot only while the pawn has no valid anchor (above): an anchor (a
     // vault's landing, a script's) is cleared for the call and put back if no action began. Conversely, an anchored cover-list
@@ -1133,6 +1138,15 @@ std::string CommitCover(tv::Kind kind, Pick const& pick, Link const& link, char 
     ue3::Object* const slotMarker = anchorOnSlot ? SlotMarkerOf(pick) : nullptr;
     bool const anchored = anchorOnSlot && slotMarker != nullptr &&
         SetPawnAnchor(slotMarker, "Traversal.LE3.Anchor on the cover list's slot marker for commit (SetAnchor)");
+    // The turn can lose the vault the game admitted as the pawn stood (Earth's tutorial barrier, CoverLink_10 slots 1 and 2,
+    // 2026-12-20: CanPerformMantleSlow yes, then six MantleCovers each right after a +15 degree turn began nothing, while the
+    // unturned vault at CoverLink_5 began at once). MantleCover's StartCustomAction(31) asks exactly the mantle action's
+    // admission, so it is asked again after the turn; a no puts the pawn's rotation back for the call.
+    if (kind == tv::Kind::Vault && turnedFrom && !AskMantleAction().value_or(false) &&
+        SetPawnRotation(*turnedFrom, "Traversal.LE3.turn put back (SetRotation)")) {
+        log::Info("traversal LE3: the mantle action refused the vault at {} with the pawn turned to the slot's direction: turned back, "
+                  "it now says {}", pick.name, Answer(AskMantleAction()));
+    }
     if (!ue3::runtime::Call(mode, fn, p)) {
         if (cleared || anchored) SetPawnAnchor(anchor, "Traversal.LE3.Anchor put back (SetAnchor)");
         gLife.Cancel(); ++gCoverCounts.commitsRefused; return "traversal LE3: dispatch failed";
@@ -1144,6 +1158,11 @@ std::string CommitCover(tv::Kind kind, Pick const& pick, Link const& link, char 
     if (cleared) log::Info("traversal LE3: the pawn's anchor {} cleared for the climb's admission (it takes FindCover's slot only "
         "unanchored){}", ue3::runtime::Get().NameText(anchor), began ? "" : "; put back: no action began");
     if (!began) ++gCoverCounts.commitsRefused;
+    // Why the game's start said no, asked at once: its admission (CanDoCustomAction) or the action running (the override rule).
+    if (!began && kind == tv::Kind::Vault)
+        log::Info("traversal LE3: MantleCover began nothing at {}: the mantle action now says {}, the pawn's custom action {}{}",
+            pick.name, Answer(AskMantleAction()), gCurrent.Read<std::int32_t>(gContext.pawn).value_or(-1),
+            turnedFrom ? " (turned to the slot for the call)" : "");
     gNote = std::format("{} dispatched by {}", gRequested, how);
     gLastCover = std::format("{}: {}({}) {}", how, call, gTarget, began ? std::format("began the game's custom action {} ({})", gActionId,
         gActionName) : std::format("was called, but no custom action began ({})", tv::Name(gLife.phase)));

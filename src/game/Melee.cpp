@@ -165,6 +165,8 @@ ue3::FieldRef gPlayerInput{"Engine.PlayerController", "PlayerInput", ue3::kEvery
 ue3::FieldRef gWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
 ue3::FieldRef gPawnList{"Engine.WorldInfo", "PawnList", ue3::kEveryGame};
 ue3::FieldRef gNextPawn{"Engine.Pawn", "NextPawn", ue3::kEveryGame};
+ue3::FieldRef gTargetCylinder{"Engine.Pawn", "CylinderComponent", ue3::kEveryGame};
+ue3::FieldRef gTargetRadius{"Engine.CylinderComponent", "CollisionRadius", ue3::kEveryGame};
 ue3::FunctionRef gIsCombatEnabledFn{"SFXGame.BioPlayerInput.IsCombatEnabled", ue3::kEveryGame};
 ue3::FunctionRef gTryMeleeFn{"SFXGame.SFXGameModeDefault.TryMelee", ue3::kEveryGame};
 #if defined(MEVR_GAME_LE3)
@@ -1031,6 +1033,13 @@ Enemy FindEnemy(Game const& game, engine::TrackingFrame const* frame, ik::Vec3 h
     double const frontLength = std::max(Len(front), 1e-6);
     double const upm = frame != nullptr && frame->unitsPerMeter > 0.0 ? frame->unitsPerMeter : engine::kUnitsPerMeter;
     engine::UnrealVector const me = LocationOf(game.pawn);
+    // Where the player really stands: the head in the world (the pawn can be half a meter from it); the reach is measured from
+    // the nearer of the two to the target's surface (thr::MeleeReachMeters), the cone from the pawn as before.
+    std::optional<engine::UnrealVector> head;
+    if (frame != nullptr) {
+        head = engine::ToWorld(*frame, XrVector3f{static_cast<float>(headTracking.x), static_cast<float>(headTracking.y),
+            static_cast<float>(headTracking.z)});
+    }
     int guard = 0;
     for (ue3::Object* p = ObjectOf(gPawnList, world); p != nullptr && guard < 512; p = ObjectOf(gNextPawn, p), ++guard) {
         if (!ue3::runtime::IsAlive(p)) {
@@ -1051,7 +1060,14 @@ Enemy FindEnemy(Game const& game, engine::TrackingFrame const* frame, ik::Vec3 h
         }
         engine::UnrealVector const d = Sub(LocationOf(other), me);
         double const flat = std::sqrt(d.x * d.x + d.y * d.y);
-        double const meters = flat / upm;
+        double fromHead = std::numeric_limits<double>::quiet_NaN();
+        if (head) {
+            engine::UnrealVector const h = Sub(LocationOf(other), *head);
+            fromHead = std::sqrt(h.x * h.x + h.y * h.y) / upm;
+        }
+        ue3::Object* const cylinder = ObjectOf(gTargetCylinder, other);
+        double const radius = cylinder != nullptr ? gTargetRadius.Read<float>(cylinder).value_or(0.0f) / upm : 0.0;
+        double const meters = thr::MeleeReachMeters(fromHead, flat / upm, radius);
         double const cosine = haveFront && flat > 1e-6 ? (d.x * front.x + d.y * front.y) / (flat * frontLength) : 1.0;
         double const degrees = std::acos(std::clamp(cosine, -1.0, 1.0)) * 180.0 / std::numbers::pi;
         if (meters < nearestHostile.meters) {
@@ -1104,7 +1120,8 @@ void Strike(Game const& game, int hand, thr::SwingStep const& stroke, hand_calib
     Enemy const enemy = FindEnemy(game, frame, headTracking, settings.meleeReach, coneDegrees, nearest);
     if (settings.meleeNeedsEnemy && enemy.pawn == nullptr) {
         return refuse(nearest.pawn != nullptr
-            ? std::format("no enemy within {:.1f} m and {:.0f} degrees; the nearest hostile is {} at {:.1f} m, {:.0f} degrees",
+            ? std::format("no enemy within {:.1f} m and {:.0f} degrees; the nearest hostile is {} at {:.1f} m (to its surface from "
+                          "the head or the body, the nearer), {:.0f} degrees",
                   settings.meleeReach, coneDegrees, ue3::runtime::FullName(nearest.pawn), nearest.meters, nearest.degrees)
             : std::string("no hostile around"));
     }

@@ -112,7 +112,11 @@ crossing run, the owner's condition of 2026-11-27): the slot is FindCover's (els
 `MantleCover` 31, ME2's step and cue; on ME3's missions Shepard is a combat pawn, so the step also writes `PlayerInput.aForward`/
 `aStrafe` in the pawn's frame (`PlayerMoveCombat`'s direction); the mantle's ask puts the pawn's anchor back and the climb's commit
 clears a valid one (the climb finds its slot only unanchored); where FindCover finds nothing at a vault slot of the cover list, the
-pawn is anchored on the slot's marker for the ask. Works with the gun held; next to a ladder the grip climbs it. The controller
+pawn is anchored on the slot's marker for the ask. The turn to the slot at the commit can lose a vault the game admitted as the
+pawn stood (Earth's tutorial barrier, `BioD_ProEar_200` `CoverLink_10` slots 1-2, 2026-12-20: six `MantleCover`s each began nothing
+right after a +15 degree turn): the mantle action is asked again after the turn and a no turns the pawn back for the call (log
+`the mantle action refused the vault at <slot> with the pawn turned ...`); a vault that still begins nothing logs the mantle
+action's answer and the pawn's custom action at once (`MantleCover began nothing at <slot>: ...`). Works with the gun held; next to a ladder the grip climbs it. The controller
 guide names it on ME2 and ME3. `mevr traversal gestures off` for a session; `[Traversal] commit = 0` the setting's. Run:
 `tools/le2-halcyon-run/me3-crossings.ps1` (18 places; `-GunHeld`, `-AsShipped`, `-Ladders`); logs `traversal LE3:`.
 

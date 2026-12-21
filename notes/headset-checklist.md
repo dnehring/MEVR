@@ -18,6 +18,11 @@
   installer-and-release.md): install 0.5.5 with DLSS over a 0.5.4 DLSS install (Setup's Update), on ME1 and ME2. Expect the log
   `DLSS plugin: dlss-1 (0.5.5)`, the DLSS rows in Display > Image quality, Full eye and Fixed foveated looking and timing as in
   0.5.4 (same Halton jitter, same frame time), and with the plugin removed the rows gone and the game rendering without DLSS.
+- [ ] 2026-12-20 **ME3 prologue: the tutorial barrier's vault and the biotic punch** (docs/systems/input-and-movement.md,
+  weapons.md "The reach"): on Earth past the first ladder down, a double A at the barrier by the tutorial husks vaults (log
+  `traversal LE3: double tap: MantleCover(CoverLink_10 ...) began the game's custom action 31`, or the new `turned back` /
+  `began nothing at` lines say why not); at the melee tutorial's husk, the right fist's punch at arm's length lands (log
+  `melee: ... -> ...; target SFXPawn_Husk...`, no `no enemy within 2.0 m`).
 - [ ] 2026-12-09 **Capture hold, in passing** (research/128 section 9; `[Performance] captureHoldM` 100 on ME2 and ME3): no
   session of its own. When ME2's Freedom's Progress ends in the Illusive Man's call, or ME3's prologue walks back past the
   hearing room, the reflective floor looks right from the first frame (no wrong or frozen picture on it). If it ever does,

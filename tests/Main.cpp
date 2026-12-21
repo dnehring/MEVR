@@ -7098,6 +7098,12 @@ void TestMeleeRoute() {
     CHECK(thr::MeleeWait(10.0, 10.8, 0.0) > 0.79 && thr::MeleeWait(10.0, 10.8, 0.0) < 0.81);
     CHECK(thr::MeleeWait(10.0, 10.8, 1.38) > 1.37 && thr::MeleeWait(10.0, 10.8, 1.38) < 1.39);  // the rifle butt's
     CHECK(thr::MeleeWait(11.0, 10.8, 0.0) == 0.0 && thr::MeleeWait(11.0, 10.8, -1.0) == 0.0);
+    // The reach gate: from the nearer of head and pawn to the target's surface (the 2026-12-20 husk: 2.2 m from the pawn,
+    // 1.9 m from the head, radius 0.4 -> 1.5 m, in a 2.0 m reach).
+    CHECK(std::abs(thr::MeleeReachMeters(1.9, 2.2, 0.4) - 1.5) < 1e-9);
+    CHECK(std::abs(thr::MeleeReachMeters(2.5, 2.2, 0.4) - 1.8) < 1e-9);  // the pawn nearer
+    CHECK(std::abs(thr::MeleeReachMeters(std::nan(""), 2.2, 0.0) - 2.2) < 1e-9);
+    CHECK(thr::MeleeReachMeters(0.2, 0.3, 0.5) == 0.0);
 }
 
 void TestSwing() {
