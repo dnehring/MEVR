@@ -22,6 +22,10 @@
   second-search-loses-the-approved-slot): at the barrier after the second ladder (`BioD_ProEar_400`, `CoverLink_7`), a double A
   where "Climb up" shows climbs (log `the climb at CoverLink_7 slot N locked on the slot's own path`, then `began the game's custom
   action 33`); from a step away too. Claude can check it on the fake headset first.
+- [ ] 2026-12-20 **ME3: Biotic Charge from the fist push** (research/le3-powers.md "Biotic Charge: the pre-check read last
+  cast's aim"): with Biotic Charge on the fist push, a punch toward a hostile in plain sight charges (log `fistpush ...: Biotic
+  Charge at SFXPawn_...`); one at a hostile behind cover is refused with `the game's CanUsePower said no (the Charge wants a
+  hostile in sight ...)`, not the old `guard refused`. Claude can check it on the fake headset first.
 - [ ] 2026-12-20 **ME3 prologue: the tutorial barrier's vault and the biotic punch** (docs/systems/input-and-movement.md,
   weapons.md "The reach"): on Earth past the first ladder down, a double A at the barrier by the tutorial husks vaults (log
   `traversal LE3: double tap: MantleCover(CoverLink_10 ...) began the game's custom action 31`, or the new `turned back` /

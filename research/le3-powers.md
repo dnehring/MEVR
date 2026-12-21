@@ -137,3 +137,28 @@ Installed `SFXPower_Marksman.pcc` exports the real `SFXGameContent.SFXPowerCusto
 Its actual `CanUsePower` override calls its object argument `Target`, while the base uses `oTarget`. The reflected call now binds whichever audited spelling exists on the actual method, preserving parameter kind/size checks and failure when neither exists. This matters for real overrides: resolving the correct function but binding only a base parameter name disabled Marksman. The native companion override also examines player-ordered state, reinforcing why squad orders must let native target selection establish that state before native AI admission.
 
 Three game power objects compile with warnings as errors; existing power/placement/parser tests and the specialized gesture-role regression pass. Native Marksman activation, duration/evolution behavior, weapon changes, active-effect refusal and physical gun-contact feel remain acceptance gates. This is one audited specialized buff, not complete DLC art/gesture coverage.
+
+## Biotic Charge: the pre-check read last cast's aim (2026-12-20)
+
+The owner's report `2026-12-20-211622-LE3` (Biop_ProEar, a Vanguard's hand casts): every fist-push Biotic Charge was refused
+with "native power/loadout/target/resource guard refused" (6 of 6) while Shockwave and Pull cast. The installed build (12 Dec,
+0.5.4) was not the cause: nothing in the gesture or LE3 cast path changed since.
+
+Read with the private scanner (`conversation-scan <ME3 CookedPCConsole> <out> --game LE3 --script grep:CanUsePower --only
+SFXPower_`, output kept in scratch):
+
+- `BioPlayerInput.ActivatePower` writes `Power.m_oTargetToAimAt = oTarget` and `m_vLocationToAimAt = vTargetLocation`, then
+  `StartPowerCustomAction`; the game's own admission is `SFXPowerCustomAction.InternalCanDoCustomAction` ->
+  `CanUsePower(m_oTargetToAimAt)`.
+- `SFXPowerCustomAction_BioticCharge.CanUsePower(oTarget)` ignores its argument past `Super`: it wants
+  `BioPawn(m_oTargetToAimAt)`, hostile, `ValidateTarget()`, and a clear `FastTrace` from `CameraCache.POV` to the target's
+  head (aim node 1) or chest (aim node 4); a refusal also calls `PlayFailedChargeEffects`.
+- `game/PowerWheel` `Cast` called `le3_powers::CanUse(power, target)` before `ActivatePower`, so the Charge judged the
+  previous cast's aim (none, or a dead target) and refused every time. Of the 31 `CanUsePower` overrides in the `SFXPower_*`
+  packages, only the Charge's (`SFXPower_BioticCharge`, `SFXPower_VanguardMeleePassive`) reads the aim fields.
+
+Fix: `le3_powers::SetAim` writes both fields (journalled `Le3Powers.TargetToAimAt` / `LocationToAimAt`; ReflectCheck rows for
+both) before the pre-check, the values `ActivatePower` writes anyway. The combined guard is split, so the log names which part
+refused (not the ready power, disabled, cooling down, no frame, combat off, CanUsePower's no with the Charge's conditions).
+Native acceptance: a Charge from the hand at a visible hostile in Biop_ProEar casts, and one at a hostile behind cover is
+refused with the CanUsePower line.

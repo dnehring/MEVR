@@ -3795,6 +3795,8 @@ void CheckFields() {
     CheckField("SFXGame.SFXPowerCustomActionBase", "TotalCooldownTime", SDK_FIELD(USFXPowerCustomActionBase, TotalCooldownTime));
     CheckField("SFXGame.SFXPowerCustomActionBase", "PowerType", SDK_FIELD(USFXPowerCustomActionBase, PowerType));
     CheckField("SFXGame.SFXPowerCustomActionBase", "DisplayInHUD", SDK_BOOL(USFXPowerCustomActionBase, DisplayInHUD));
+    CheckField("SFXGame.SFXPowerCustomActionBase", "m_oTargetToAimAt", SDK_FIELD(USFXPowerCustomActionBase, m_oTargetToAimAt));
+    CheckField("SFXGame.SFXPowerCustomActionBase", "m_vLocationToAimAt", SDK_FIELD(USFXPowerCustomActionBase, m_vLocationToAimAt));
 }
 
 void CheckPaths() {

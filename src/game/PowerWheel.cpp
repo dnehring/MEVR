@@ -1668,9 +1668,25 @@ bool Cast(ue3::Object* controller, Power const& power, ue3::Object* target, std:
     auto* const pawn = player::BioPawn(controller);
     auto const current = ReadyPower(controller, pawn);
     auto const frame = view_anchor::Current();
-    if (!current || current->object != power.object || !current->enabled || current->cooldown > 0.0f ||
-        !frame || !CallBool(input, gIsCombatEnabledFn) || !le3_powers::CanUse(power.object, target)) {
-        gLastCast = std::string(power.info->name) + ": native power/loadout/target/resource guard refused";
+    // Each refusal named apart (a report of 2026-12-20 had only "the guard refused" for six Biotic Charges).
+    char const* const refused = !current || current->object != power.object ? "not the power the game has ready"
+                                : !current->enabled                         ? "the game has it disabled"
+                                : current->cooldown > 0.0f                  ? "still cooling down"
+                                : !frame                                    ? "no tracking frame"
+                                : !CallBool(input, gIsCombatEnabledFn)      ? "combat is off here (IsCombatEnabled)"
+                                                                            : nullptr;
+    if (refused != nullptr) {
+        gLastCast = std::format("{}: {}", power.info->name, refused);
+        return false;
+    }
+    // CanUsePower may read the aim ActivatePower sets rather than its argument (ME3's Biotic Charge does): set it first.
+    if (!le3_powers::SetAim(power.object, target, at ? ToVector(*at) : ue3::Vector{})) {
+        gLastCast = std::string(power.info->name) + ": its aim fields are unavailable (m_oTargetToAimAt)";
+        return false;
+    }
+    if (!le3_powers::CanUse(power.object, target)) {
+        gLastCast = std::format("{}: the game's CanUsePower said no{}", power.info->name,
+            ChargeLike(power.label) ? " (the Charge wants a hostile in sight from the camera, with room to land beside it)" : "");
         return false;
     }
     if (target != nullptr && !le3_powers::ValidTarget(power.object, target)) {

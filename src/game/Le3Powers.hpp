@@ -2,6 +2,7 @@
 #pragma once
 
 #if defined(MEVR_GAME_LE3)
+#include "core/WriteJournal.hpp"
 #include "core/vr/NativePower.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Runtime.hpp"
@@ -25,6 +26,10 @@ inline ue3::FieldRef minimumRange{"SFXGame.SFXPowerCustomActionBase", "MinimumRa
 inline ue3::FieldRef maximumRange{"SFXGame.SFXPowerCustomActionBase", "MaximumRange", ue3::kEveryGame};
 inline ue3::FieldRef minimumValue{minimumRange, "CurrentValue"};
 inline ue3::FieldRef maximumValue{maximumRange, "CurrentValue"};
+// What BioPlayerInput.ActivatePower writes on the power just before the game's own check (InternalCanDoCustomAction ->
+// CanUsePower(m_oTargetToAimAt)). SFXPowerCustomAction_BioticCharge.CanUsePower ignores its argument and reads these alone.
+inline ue3::FieldRef aimTarget{"SFXGame.SFXPowerCustomActionBase", "m_oTargetToAimAt", ue3::kEveryGame};
+inline ue3::FieldRef aimLocation{"SFXGame.SFXPowerCustomActionBase", "m_vLocationToAimAt", ue3::kEveryGame};
 inline ue3::FieldRef selection{"SFXGame.BioPlayerController", "m_oPlayerSelection", ue3::kEveryGame};
 inline ue3::FieldRef selectionTarget{"SFXGame.BioPlayerSelection", "m_oCurrentSelectionTarget", ue3::kEveryGame};
 
@@ -59,6 +64,19 @@ inline bool CanUse(ue3::Object* object, ue3::Object* target) {
     // silently disables the real override. Both are object parameters checked by Params::Set.
     char const* field = ue3::runtime::Get().PropertyOf(fn, "oTarget") ? "oTarget" : "Target";
     return args.Set(field, target) && ue3::runtime::Call(object, fn, args) && args.ReturnBool().value_or(false);
+}
+// The aim ActivatePower would set, written before the mod's pre-check so CanUsePower sees this cast's target, not the last
+// cast's (the Biotic Charge refused every hand cast without it; research/le3-powers.md). ActivatePower writes the same values.
+inline bool SetAim(ue3::Object* object, ue3::Object* target, ue3::Vector const& at) {
+    if (!ue3::IsA(object, powerClass)) return false;
+    auto* const actor = aimTarget.In<ue3::Object*>(object);
+    auto* const location = aimLocation.In<ue3::Vector>(object);
+    if (actor == nullptr || location == nullptr) return false;
+    *actor = target;
+    write_journal::Wrote("Le3Powers.TargetToAimAt", actor);
+    *location = at;
+    write_journal::Wrote("Le3Powers.LocationToAimAt", location);
+    return true;
 }
 inline bool ValidTarget(ue3::Object* object, ue3::Object* target) {
     auto* fn = Method(object, "IsValidTarget");
