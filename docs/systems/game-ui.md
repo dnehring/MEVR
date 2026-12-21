@@ -85,6 +85,14 @@ inside ShowHint only (`hints: a hint the game was about to show was hidden`). Th
 `[Game] hints = 1` gives the game's option back; not on ME1. Log `hints:`; ReflectCheck `CheckTutorialHints`.
 **ME2's heavy weapon tips are the exception** (the owner, 2026-12-03): LS36's hint and the weapon wheel's tutorial hints show,
 with our text naming the two-handed back grab (docs/systems/weapons.md "Body holsters"), while `[Holsters] heavyBackGrab` is on.
+**So are the squad's lessons** (the owner, 2026-12-20: "the custom buttons not being obvious in me2"), always: Lazarus' LS65 hint
+(srDefaultText 335129, "hold RB for the Power Wheel") says the right stick click opens the squad's powers at the right hand, point
+with the hand or the stick, A orders; the game wheel's tutorial hints for Pull and Overload (338634, 338639, 338682, 338684) say
+the same steps; Freedom's Progress' squad order hint (`BioD_ProFre_400Turrets` `Follower_Direction_Ambients`, 242463, "D-pad
+left/right: separate waypoints") says hold Y, the left hand picks who, aim the arc, let go, double-tap Y to call them back
+(docs/systems/squad.md). The table is `kRewrites` in `game/TutorialHints`; the ids were read from the installed `BIOGame_INT.tlk`
+and the packages (`tools/conversation-scan --sequence`). Log `hints: <which> shown with ours (hint N; ...)`. Not run in the game
+yet. ME3's hints are not rewritten (its ShowHint is another class; not asked).
 
 ## The game pointer
 

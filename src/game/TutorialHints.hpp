@@ -14,6 +14,8 @@
 // One exception on ME2 (the owner, 2026-12-03): the heavy weapon's tips (LS36's, and the weapon wheel's tutorial hints) are
 // shown with our text, both hands over the shoulders and both grips (game/Holsters' back grab), while [Holsters] heavyBackGrab
 // is on: ShowHint's srDefaultText picks them, and the two strings ShowHint reads (SFXGame.GetSimpleString) are replaced.
+// The squad's lessons the same way (the owner, 2026-12-20): Lazarus' squad power hints name the right stick click's squad power
+// wheel at the right hand, Freedom's Progress' squad order hint names Y's arc from the left hand (TutorialHints.cpp kRewrites).
 namespace mevr::game::tutorial_hints {
 
 // Registers the handlers (before the ProcessEvent and CallFunction hooks go in). False on ME1 or when nothing resolved.

@@ -52,37 +52,78 @@ bool gLogged = false;
 // are replaced with our text. Only with [Holsters] heavyBackGrab on (else the game's own text and the hints rule).
 ue3::FieldRef gShowHintDefault{gShowHint, "srDefaultText"};
 ue3::FunctionRef gGetSimpleString{"SFXGame.SFXGame.GetSimpleString", kReach};
-constexpr std::int32_t kHeavyHints[] = {333755, 338686, 338688};
 constexpr wchar_t kHeavyTip[] =
     L"Heavy weapon: reach both hands over your shoulders and squeeze both grips together to pull it off your back.";
-int gRewriteLeft = 0;          // GetSimpleString calls inside this ShowHint still to replace
-std::uint64_t gRewritten = 0;  // heavy weapon tips shown with our text
-bool gRewriteReady = false;    // the post-handler is in (GetSimpleString found, no opcode of its own)
+// The squad's lessons say ours too (the owner, 2026-12-20: "the custom buttons not being obvious in me2 ... a better tutorial
+// message indicating the right analog stick click to select the skill. Also ordering the squad"). Lazarus' LS65
+// (BioD_ProCer_200Catwalk, LS65_PullTuto_Spawn_Wave_2: BioSeqVar_StrRef_1 = 335129, "RB: hold to access the Power Wheel", PC
+// 339293) and the game wheel's tutorial (BIOGame.ini's TutorialPull/OverloadSelect/HighlightHint) name the game's power wheel;
+// VR's is the right stick click's squad power wheel at the right hand (docs/systems/powers.md). Freedom's Progress
+// (BioD_ProFre_400Turrets, Follower_Direction_Ambients: BioSeqVar_StrRef_0 = 242463, "D-pad left/right: send your squad members
+// to separate waypoints", PC 339317) names the D-pad; VR's is Y's arc from the left hand (docs/systems/squad.md). The ids were
+// read from the installed BIOGame_INT.tlk and the packages (tools/conversation-scan --sequence) on 2026-12-20.
+constexpr wchar_t kSquadPowersTip[] =
+    L"Squad powers: click the right stick to open your squad's powers at your right hand. Point at a power with your hand or the "
+    L"right stick, then press A to give the order.";
+constexpr wchar_t kSquadPullSelectTip[] = L"Point at Pull with your right hand or the right stick.";
+constexpr wchar_t kSquadPullUseTip[] = L"Press A to order Pull.";
+constexpr wchar_t kSquadOverloadSelectTip[] = L"Point at Overload with your right hand or the right stick.";
+constexpr wchar_t kSquadOverloadUseTip[] = L"Press A to order Overload.";
+constexpr wchar_t kSquadMoveTip[] =
+    L"Squad orders: hold Y and move your left hand to pick who goes, then aim the arc and let go to send them there. Double-tap "
+    L"Y to call them back.";
+struct Rewrite {
+    std::int32_t defaultText;  // ShowHint's srDefaultText
+    wchar_t const* text;
+    bool heavy;                // only with [Holsters] heavyBackGrab on
+    char const* what;          // for the log
+};
+constexpr Rewrite kRewrites[] = {
+    {333755, kHeavyTip, true, "a heavy weapon tip"},
+    {338686, kHeavyTip, true, "a heavy weapon tip"},
+    {338688, kHeavyTip, true, "a heavy weapon tip"},
+    {335129, kSquadPowersTip, false, "the squad power lesson (the right stick click)"},
+    {338634, kSquadPullSelectTip, false, "the squad power lesson (pick Pull)"},
+    {338639, kSquadPullUseTip, false, "the squad power lesson (order Pull)"},
+    {338682, kSquadOverloadSelectTip, false, "the squad power lesson (pick Overload)"},
+    {338684, kSquadOverloadUseTip, false, "the squad power lesson (order Overload)"},
+    {242463, kSquadMoveTip, false, "the squad order lesson (Y's arc)"},
+};
+int gRewriteLeft = 0;                // GetSimpleString calls inside this ShowHint still to replace
+Rewrite const* gRewrite = nullptr;   // what they are replaced with
+std::uint64_t gRewritten = 0;        // hints shown with our text
+bool gRewriteReady = false;          // the post-handler is in (GetSimpleString found, no opcode of its own)
 
-bool HeavyTip(std::uint8_t* showHintLocals) {
-    if (!gRewriteReady || showHintLocals == nullptr || !hand_calibration::GetHolsters().heavyBackGrab) {
-        return false;
+Rewrite const* RewriteFor(std::uint8_t* showHintLocals) {
+    if (!gRewriteReady || showHintLocals == nullptr) {
+        return nullptr;
     }
     std::int32_t const text = gShowHintDefault.Read<std::int32_t>(showHintLocals).value_or(0);
-    return std::find(std::begin(kHeavyHints), std::end(kHeavyHints), text) != std::end(kHeavyHints);
+    auto const it = std::find_if(std::begin(kRewrites), std::end(kRewrites),
+                                 [text](Rewrite const& r) { return r.defaultText == text; });
+    if (it == std::end(kRewrites) || (it->heavy && !hand_calibration::GetHolsters().heavyBackGrab)) {
+        return nullptr;
+    }
+    return it;
 }
 
-// After each GetSimpleString inside a heavy weapon hint's ShowHint: its returned string is ours (the engine frees it as its own).
+// After each GetSimpleString inside a rewritten hint's ShowHint: its returned string is ours (the engine frees it as its own).
 void OnSimpleStringPost(ue3::Object*, ue3::Function*, ue3::Function* caller, std::uint8_t*, void* result) {
-    if (gRewriteLeft <= 0 || caller == nullptr || caller != gShowHint.Get() || result == nullptr) {
+    if (gRewriteLeft <= 0 || gRewrite == nullptr || caller == nullptr || caller != gShowHint.Get() || result == nullptr) {
         return;
     }
     --gRewriteLeft;
-    ue3::memory::OwnedString fresh{std::wstring_view(kHeavyTip)};
+    ue3::memory::OwnedString fresh{std::wstring_view(gRewrite->text)};
     if (!fresh.Valid()) {
         return;
     }
     auto* const text = static_cast<ue3::FString*>(result);
     ue3::memory::FreeString(*text);
     *text = fresh.Take();
-    write_journal::Wrote("TutorialHints.heavyTip", text);
-    if (gRewriteLeft == 0 && gRewritten++ == 0) {
-        log::Info("hints: a heavy weapon tip shown with ours (both hands over the shoulders, both grips; [Holsters] heavyBackGrab)");
+    write_journal::Wrote("TutorialHints.rewrite", text);
+    if (gRewriteLeft == 0) {
+        ++gRewritten;
+        log::Info("hints: {} shown with ours (hint {}; {} so far)", gRewrite->what, gRewrite->defaultText, gRewritten);
     }
 }
 #endif
@@ -126,7 +167,8 @@ bool OnAllowMessageUiCall(ue3::Object*, ue3::Function*, ue3::Function* caller, s
     if (result == nullptr || caller == nullptr || caller != gShowHint.Get()) return false;
 #if defined(MEVR_GAME_LE2)
     gRewriteLeft = 0;
-    if (HeavyTip(callerLocals)) {
+    gRewrite = RewriteFor(callerLocals);
+    if (gRewrite != nullptr) {
         gRewriteLeft = 2;  // consoleText, then PCText
         return false;      // the game's own answer: shown as any hint is with hints on
     }
@@ -163,14 +205,14 @@ bool TryStartup() {
         engine::call_function::AddAnswerHandler(allow, &OnAllowMessageUiCall);
     }
 #if defined(MEVR_GAME_LE2)
-    // The heavy weapon tips (above): only a native without an opcode of its own reaches CallFunction's post-handlers.
+    // The rewritten tips (above): only a native without an opcode of its own reaches CallFunction's post-handlers.
     ue3::Function* const simple = gGetSimpleString.Get();
     if (allow == nullptr || show == nullptr || simple == nullptr || gShowHintDefault.Get() == nullptr) {
-        log::Warn("hints: the heavy weapon tips keep the game's text (ShowHint, its srDefaultText or SFXGame.GetSimpleString not "
-                  "found)");
+        log::Warn("hints: the heavy weapon and squad tips keep the game's text (ShowHint, its srDefaultText or "
+                  "SFXGame.GetSimpleString not found)");
     } else if (std::uint16_t const native = ue3::runtime::Get().NativeIndex(simple); native != 0) {
-        log::Warn("hints: the heavy weapon tips keep the game's text (SFXGame.GetSimpleString has an opcode of its own, {}: no "
-                  "post-handler sees it)", native);
+        log::Warn("hints: the heavy weapon and squad tips keep the game's text (SFXGame.GetSimpleString has an opcode of its "
+                  "own, {}: no post-handler sees it)", native);
     } else {
         engine::call_function::AddFramePostHandler(simple, &OnSimpleStringPost);
         gRewriteReady = true;
