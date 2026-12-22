@@ -558,6 +558,29 @@ struct Le3Label {
 };
 std::map<std::string, Le3Label> gLe3Labels;
 
+// The game's own icon of an ME3 power: SFXPowerCustomActionBase.Icon, the frame + 1 of the icon sprite in the movie its IconResource
+// names (GUI_SF_PowerIcons.PowerIcons: 461 frames labelled by power, Pull's Icon 43 the frame labelled Pull, 42; Slam's 46 the one
+// labelled Crush). A power whose IconResource is another movie (a few DLC powers) keeps ours. The frame, -1 for ours; read once per
+// power name and logged, as on ME2.
+std::int32_t GameFrameOf(ue3::Object* object, ue3::Name name, char const* label) {
+    static std::vector<std::pair<ue3::Name, std::int32_t>> known;
+    for (auto const& [n, frame] : known) {
+        if (n == name) return frame;
+    }
+    constexpr std::int32_t kFrames = 461;  // the sprite's frames in the shipped movie
+    auto& r = ue3::runtime::Get();
+    auto const value = le3_powers::icon.Read<std::int32_t>(object);
+    auto const resource = le3_powers::iconResource.Read<ue3::Object*>(object);
+    std::string const movie = resource && *resource != nullptr && r.IsAlive(*resource) ? r.FullName(*resource) : std::string();
+    bool const ours = movie.ends_with(" GUI_SF_PowerIcons.PowerIcons");
+    std::int32_t const frame = ours && value && *value >= 1 && *value <= kFrames ? *value - 1 : -1;
+    log::Info("power wheel: {} ({}): Icon {} in {} -> {}", ue3::runtime::NameText(name), label,
+        value ? std::to_string(*value) : std::string("unread"), movie.empty() ? std::string("no movie") : movie,
+        frame >= 0 ? std::format("the game's icon, frame {}", frame) : std::string("ours"));
+    known.emplace_back(name, frame);
+    return frame;
+}
+
 std::optional<Power> Le3Power(ue3::Object* object, bool includeUnlearned) {
     auto& r = ue3::runtime::Get();
     if (!r.IsAlive(object)) return std::nullopt;
@@ -608,6 +631,7 @@ std::optional<Power> Le3Power(ue3::Object* object, bool includeUnlearned) {
     power.cooldown = availability.cooldown;
     power.cooldownS = std::max(0.0f, state->remaining);
     power.nativeGesture = gesture;
+    power.gameFrame = GameFrameOf(object, *name, text.name.c_str());
     return power;
 }
 #endif

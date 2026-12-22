@@ -976,9 +976,11 @@ struct GameIconSource {
 GameIconSource const* SourceOf(GameIcons game) {
     static constexpr GameIconSource kLe1{"GUI_SF_InGameGui.PC_MainWheel.gfx", "IconFiller", {}};
     static constexpr GameIconSource kLe2{"GUI_SF_ME2_PowerWheel.ME2_PowerWheel.gfx", nullptr, {"Pull", "Shockwave"}};
+    static constexpr GameIconSource kLe3{"GUI_SF_PowerIcons.PowerIcons.gfx", nullptr, {"Pull", "Shockwave"}};
     switch (game) {
     case GameIcons::Le1: return &kLe1;
     case GameIcons::Le2: return &kLe2;
+    case GameIcons::Le3: return &kLe3;
     case GameIcons::None: break;
     }
     return nullptr;
@@ -996,7 +998,7 @@ struct GameIconMovie {
 GameIconMovie const* MovieOf(GameIcons game) {
     GameIconSource const* const source = SourceOf(game);
     if (source == nullptr) return nullptr;
-    static std::array<GameIconMovie, 3> movies;
+    static std::array<GameIconMovie, 4> movies;
     // The painter's worker and the render thread both ask; a movie once found is never replaced, so only its loading is locked.
     static std::mutex loading;
     std::lock_guard<std::mutex> const hold(loading);
@@ -1092,10 +1094,12 @@ PainterState& Queue() {
     return state;
 }
 
+GameIcons gPaintedGame = kHostGameIcons;
+
 Painted PaintIcon(int id) {
     Painted out;
     if (vr::power_wheel::IsGameIcon(id)) {
-        out.pixels = GamePicture(vr::power_wheel::GameIconFrame(id));
+        out.pixels = GamePicture(vr::power_wheel::GameIconFrame(id), gPaintedGame);
         out.standIn = out.pixels.empty();
     }
     if (out.pixels.empty()) {
@@ -1152,6 +1156,8 @@ void QueueLocked(PainterState& s, int id) {
 }
 
 }  // namespace
+
+void PaintGameIconsOf(GameIcons game) { gPaintedGame = game; }
 
 std::shared_ptr<Painted const> Ready(int id) {
     PainterState& s = Queue();

@@ -670,6 +670,10 @@ int main(int argc, char** argv) {
                  {D::Biotic, D::Biotic, D::Biotic, D::Biotic, D::Biotic, D::Biotic}},
                 {"me2-engineer-game", {"Overload", "Incinerate", "Cryo Blast", "Combat Drone", "AI Hacking", "Barrier"},
                     {51, 58, 59, 41, 5, 21}, {D::Tech, D::Tech, D::Tech, D::Tech, D::Tech, D::Biotic}}}},
+        // ME3's GUI_SF_PowerIcons.PowerIcons (SFXPowerCustomActionBase.Icon - 1): the Prologue's Vanguard four and two more.
+        {icons::GameIcons::Le3, "GUI_SF_PowerIcons.PowerIcons.gfx", "me3-",
+            {{"me3-vanguard-game", {"Pull", "Slam", "Shockwave", "Biotic Charge", "Warp", "Singularity"}, {42, 45, 49, 64, 25, 26},
+                {D::Biotic, D::Biotic, D::Biotic, D::Biotic, D::Biotic, D::Biotic}}}},
     };
     for (GameSet const& set : sets) {
         std::map<int, ComPtr<ID3D11ShaderResourceView>> game;

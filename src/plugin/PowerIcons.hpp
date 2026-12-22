@@ -61,12 +61,13 @@ std::vector<std::uint32_t> Hologram(std::vector<std::uint32_t> const& picture);
 // The game's own power icons (the owner, 2026-12-01: "using the games own icons would be best"), from the player's own game-art
 // cache (game/GameArt): LE1's GUI_SF_InGameGui.PC_MainWheel's sprite exported as IconFiller (39 frames); LE2's
 // GUI_SF_ME2_PowerWheel.ME2_PowerWheel's icon sprite (74 frames, not exported: found as the sprite whose frame labels name Pull
-// and Shockwave). None on LE3 (its wheel loads each icon from elsewhere) and where nothing names a game.
-enum class GameIcons : std::uint8_t { None, Le1, Le2 };
+// and Shockwave); LE3's GUI_SF_PowerIcons.PowerIcons' icon sprite (461 frames, not exported either: the sprite whose labels
+// name Pull and Shockwave, as ME2's; SFXPowerCustomActionBase.Icon - 1 its frame). None where nothing names a game.
+enum class GameIcons : std::uint8_t { None, Le1, Le2, Le3 };
 #if defined(MEVR_GAME_LE2)
 inline constexpr GameIcons kHostGameIcons = GameIcons::Le2;
 #elif defined(MEVR_GAME_LE3)
-inline constexpr GameIcons kHostGameIcons = GameIcons::None;
+inline constexpr GameIcons kHostGameIcons = GameIcons::Le3;
 #else
 inline constexpr GameIcons kHostGameIcons = GameIcons::Le1;  // LE1's host, and the offline tools (mevr-vfx-preview)
 #endif
@@ -76,6 +77,8 @@ inline constexpr GameIcons kHostGameIcons = GameIcons::Le1;  // LE1's host, and 
 std::vector<std::uint32_t> GamePicture(int frame, GameIcons game = kHostGameIcons);
 // The sprite's frame count; 0 while the cache is missing.
 int GameIconFrames(GameIcons game = kHostGameIcons);
+// Offline tools: whose icons the painter below draws (before the first Want); a host's are its own game's.
+void PaintGameIconsOf(GameIcons game);
 
 // A wheel icon id's picture (core/vr/PowerWheel's ids: the game's own where its art cache has it, else ours), painted once on a
 // worker thread. Never paint on the render thread: one picture is 9-35 ms of a fast core, and the biotic arm's six badges held

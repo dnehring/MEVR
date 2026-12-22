@@ -9,7 +9,8 @@
 // %LOCALAPPDATA%\MEVR\gameart\<Package.Movie>.gfx, where the host reads them (core/gfx: their shapes drawn, their fonts made
 // TrueType). Packages not loaded yet are loaded through the engine's own Object.DynamicLoadObject. The player's own game data on
 // their own PC: never shipped, never committed. A file is rewritten only when its size changed. On ME2 it caches the game's power
-// wheel (GUI_SF_ME2_PowerWheel.ME2_PowerWheel) for its power icons on our wheel (plugin/PowerIcons' GamePicture); nothing on ME3.
+// wheel (GUI_SF_ME2_PowerWheel.ME2_PowerWheel) for its power icons on our wheel (plugin/PowerIcons' GamePicture); on ME3 its
+// power icons' movie (GUI_SF_PowerIcons.PowerIcons, the same use).
 namespace mevr::game::game_art {
 
 // Every mod tick (game thread); does its work once, a second into a level.

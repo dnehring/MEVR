@@ -130,7 +130,8 @@ constexpr std::int32_t WeaponIcon(int type) {
 }
 // The game's own icon (the owner, 2026-12-01: "using the games own icons would be best"): an icon at or past kGameIconBase is a
 // frame of the game's own power icons with ours behind it, GameIcon(frame, ours) (LE1: GUI_SF_InGameGui.PC_MainWheel's sprite
-// IconFiller, frame BioPower.GetPowerIcon - 1; LE2: GUI_SF_ME2_PowerWheel.ME2_PowerWheel's icon sprite, frame SFXPower.Icon - 1),
+// IconFiller, frame BioPower.GetPowerIcon - 1; LE2: GUI_SF_ME2_PowerWheel.ME2_PowerWheel's icon sprite, frame SFXPower.Icon - 1;
+// LE3: GUI_SF_PowerIcons.PowerIcons', frame SFXPowerCustomActionBase.Icon - 1),
 // which the host draws from the player's own game-art cache (game/GameArt), ours (plugin/PowerIcons' Icon `ours`) while the cache
 // is missing or where the game's frame draws nothing (ME2's frames 67-73 are empty in its own movie).
 inline constexpr std::int32_t kGameIconBase = 1000;

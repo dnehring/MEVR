@@ -70,6 +70,9 @@ button mapping or control flow goes to the owner as options before it is built o
   motion's way in the room were "somewhat confusing" (2026-12-21); the owner chose an animated trace (a head moving the way the
   hand moves, ring for an open hand, dot for a fist) over fixed legend glyphs, hand pictograms or chevrons laid on the arm;
   [powers.md](../../systems/powers.md) "The gestures' marks".
+  The badges themselves show the game's own icon of the power, as the wheel does ("I would think they would correspond to the
+  actual biotic power from the power wheel", 2026-12-21; ME3's until then were ours or a generic hexagon). Whether the trace
+  teaches the motion is open: the owner was "not sure" of it; judge it again with the real icons on.
 - **Squad control has three inputs: placement's arc, the squad power wheel and voice** (2026-11-04: orders without a
   microphone, voice an addition; 2026-11-18: the left-grip gesture orders removed on every game after ME2's squad walked off on
   stray squeezes, "since we have our dedicated system of squad control I don't see why we'd want to support any other

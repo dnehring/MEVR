@@ -30,6 +30,10 @@ inline ue3::FieldRef maximumValue{maximumRange, "CurrentValue"};
 // CanUsePower(m_oTargetToAimAt)). SFXPowerCustomAction_BioticCharge.CanUsePower ignores its argument and reads these alone.
 inline ue3::FieldRef aimTarget{"SFXGame.SFXPowerCustomActionBase", "m_oTargetToAimAt", ue3::kEveryGame};
 inline ue3::FieldRef aimLocation{"SFXGame.SFXPowerCustomActionBase", "m_vLocationToAimAt", ue3::kEveryGame};
+// Its own icon (game/PowerWheel's GameFrameOf): the frame + 1 of the icon sprite in the movie IconResource names, which is
+// GUI_SF_PowerIcons.PowerIcons for all but a few DLC powers (GUI_SF_SP_StimPak.StimPak, GUI_SF_Flare.Flare...: theirs stay ours).
+inline ue3::FieldRef icon{"SFXGame.SFXPowerCustomActionBase", "Icon", ue3::kEveryGame};
+inline ue3::FieldRef iconResource{"SFXGame.SFXPowerCustomActionBase", "IconResource", ue3::kEveryGame};
 inline ue3::FieldRef selection{"SFXGame.BioPlayerController", "m_oPlayerSelection", ue3::kEveryGame};
 inline ue3::FieldRef selectionTarget{"SFXGame.BioPlayerSelection", "m_oCurrentSelectionTarget", ue3::kEveryGame};
 

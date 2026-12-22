@@ -3581,6 +3581,7 @@ void CheckClasses() {
     CheckClass<ASFXAI_Henchman>("SFXGame.SFXAI_Henchman");
     CheckClass<USFXPowerManager>("SFXGame.SFXPowerManager");
     CheckClass<USFXPowerCustomActionBase>("SFXGame.SFXPowerCustomActionBase");
+    CheckClass<UGFxMovieInfo>("GFxUI.GFxMovieInfo");  // game/GameArt: the power icons' movie (GUI_SF_PowerIcons.PowerIcons)
 }
 
 // The live controller and static conversation data split in LE3. Source: installed SFXGame.pcc.
@@ -3805,6 +3806,12 @@ void CheckFields() {
     CheckField("SFXGame.SFXPowerCustomActionBase", "DisplayInHUD", SDK_BOOL(USFXPowerCustomActionBase, DisplayInHUD));
     CheckField("SFXGame.SFXPowerCustomActionBase", "m_oTargetToAimAt", SDK_FIELD(USFXPowerCustomActionBase, m_oTargetToAimAt));
     CheckField("SFXGame.SFXPowerCustomActionBase", "m_vLocationToAimAt", SDK_FIELD(USFXPowerCustomActionBase, m_vLocationToAimAt));
+    // Its own icon (game/PowerWheel: the frame + 1 of GUI_SF_PowerIcons.PowerIcons' icon sprite, or of the movie IconResource names)
+    // and the movie's bytes for the host (game/GameArt).
+    CheckField("SFXGame.SFXPowerCustomActionBase", "Icon", SDK_FIELD(USFXPowerCustomActionBase, Icon));
+    CheckField("SFXGame.SFXPowerCustomActionBase", "IconResource", SDK_FIELD(USFXPowerCustomActionBase, IconResource));
+    // The engine's array property says 20 bytes, as on ME2; the SDK declares a 16-byte TArray and pads 4 after it.
+    CheckField("GFxUI.GFxMovieInfo", "RawData", SDK_AT(offsetof(UGFxMovieInfo, RawData), 20));
 }
 
 void CheckPaths() {

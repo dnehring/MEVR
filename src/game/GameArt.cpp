@@ -42,8 +42,14 @@ constexpr std::array<char const*, 6> kMovies = {
 constexpr std::array<char const*, 1> kMovies = {
     "GUI_SF_ME2_PowerWheel.ME2_PowerWheel",
 };
+#elif defined(MEVR_GAME_LE3)
+// ME3's power icons (every power's SFXPowerCustomActionBase.IconResource unless a DLC power names its own): in SFXGame, always
+// loaded; vector art in one sprite of 461 labelled frames, a power's Icon - 1 its frame (docs/systems/powers.md).
+constexpr std::array<char const*, 1> kMovies = {
+    "GUI_SF_PowerIcons.PowerIcons",
+};
 #endif
-#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2)
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 constexpr int kWaitTicks = 90;           // into a level before the work (not during its load)
 constexpr std::size_t kMaxBytes = 32u << 20;
 
@@ -179,7 +185,7 @@ void Run() {
 } // namespace
 
 void Tick() {
-#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2)
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     if (gDone || !ue3::runtime::Up() || player::Controller() == nullptr) {
         return;
     }
@@ -192,7 +198,7 @@ void Tick() {
 }
 
 void Shutdown() {
-#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2)
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     gDone = false;
     gTicks = 0;
 #endif

@@ -107,8 +107,16 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   Rounds, Concussive Rounds, Implant Overdrive, Krogan Regeneration, Overcharge, Detonation Drone) hold nothing in the shipped
   movie (only a label and `stop()`; no DLC replaces the movie): placeholders no power's Icon names (the census: 4 to 67), not a
   core/gfx gap. Our own tiles (the Biotics and Tech tiles, No power) keep ours. ME2's `PC_MainWheel` holds ME1's 39 unchanged
-  (unused). ME3 not yet: its wheel loads each power's icon by a resource string (`SFXGUIValue_PowerIcon.sIconResource`, frame
-  `nIcon`) from a movie not in its Startup: its name is to be read in the game. a two-level bloom (`plugin/Glow`, its own device
+  (unused). **ME3 since 2026-12-21** (the owner: the arm's badges should be "the actual biotic power from the power wheel"; until
+  then ME3 had only our small set, so Pull and Slam both wore our Lift and Biotic Charge and Shockwave the generic hexagon):
+  `GUI_SF_PowerIcons.PowerIcons` in SFXGame.pcc, always loaded, the default of `SFXPowerCustomActionBase.IconResource`; vector art,
+  an unexported sprite of 461 labelled frames found by its labels as ME2's, the power's `Icon` - 1 its frame (Pull 43, Slam 46: the
+  frame labelled Crush, Shockwave 50, Biotic Charge 65; `GameFrameOf`, logged once per power: `power wheel: <name> (...): Icon N
+  in GFxMovieInfo GUI_SF_PowerIcons.PowerIcons -> the game's icon, frame N-1`). By the census all 76 power classes with an Icon in
+  this movie draw something. Five DLC powers name a movie of their own and keep ours: StimPack, Dominate, NyreenBubbleShield,
+  AriaLash, BioticFlare. Checked offline (`mevr-power-wheel-preview`'s `me3-vanguard-game.png` and `me3-game-icons.png`;
+  `mevr-vfx-preview ... --icon-game LE3 --icons 5200,5500,7400,5900`), with the movie from `mevr-rig movie`; not yet in the game.
+  The wheels also have a two-level bloom (`plugin/Glow`, its own device
   context state) adds light in the premultiplied quad. Offline look: `mevr-power-wheel-preview`. Tests: `tests/PowerWheelTests.cpp`
   (`RunPowerWheelTests`). Console: `mevr powerwheel [open|hand x y|pick n|equip|close|roster]` (no tracked controllers needed). **Biotics
   by gesture** (research/88, every game, on by default: `[PowerWheel] biotics`): one Biotics tile replaces the biotic powers the

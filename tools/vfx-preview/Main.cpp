@@ -545,6 +545,11 @@ int ArmFrozen(int argc, char** argv) {
         std::vector<float> const since = list("--since");
         // `--icons a,b,..`: each band's power's icon (the emblems; vr::power_wheel's ids, 1000 + 100 x LE1's frame + ours); `--seconds a,b,..`:
         // each one's seconds still to run.
+        // `--icon-game LE2|LE3`: whose frames those are (LE1's without it), from the game-art cache.
+        if (std::string const game = arg("--icon-game"); game == "LE2" || game == "LE3") {
+            mevr::host::power_icons::PaintGameIconsOf(
+                game == "LE2" ? mevr::host::power_icons::GameIcons::Le2 : mevr::host::power_icons::GameIcons::Le3);
+        }
         std::vector<float> const iconIds = list("--icons");
         std::vector<float> const seconds = list("--seconds");
         for (std::size_t i = 0; i < fills.size(); ++i) {
