@@ -127,6 +127,9 @@ replayed B (`tools/owner-calibration.ps1` `Close-FirstRunMenuLe2`) or your check
   open stretch; skill `first-person-scene-audit`, "The loop for a dialogue change").
 - `galaxy.ps1` / `galaxy-steps.ps1` - the galaxy map over the CIC's projector; `vfx-dash.ps1` - the Biotic Charge dash.
 - `me3-combat.ps1` - ME3's fight fixture: BioP_SPDish by console, god mode, Cerberus troopers (Save 31 first).
+- `mission-saves.ps1 -Map BioP_X [-Only n,..]` - ME3: loads the saves `tools/mission-saves.py write` made at a mission's own
+  checkpoints and judges each (research/135); the last one is left standing for the next check.
+- `atlas-use.ps1` - ME3's Atlas piloted by replayed controllers, from a save beside one; `mounted-gun-use.ps1` - a mounted gun.
 - `smoke-owner-save.ps1 -Holder <you> [-God] [-Phases ...]` - the owner's Freedom's Progress path, judged at the end.
 
 Judge any run's log: `python tools\session-judge.py --mod <Win64>\Logs\LE2MEVR.log --halcyon %LOCALAPPDATA%\MELE2VR\MELE2VR_Log.txt`.

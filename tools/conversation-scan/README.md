@@ -167,7 +167,7 @@ floor node of its package within 300 units flat and 64 up or down). Each travers
 this kind) and its `need`: `bridge` (the moves between its two regions are the only link between two parts of at least 20 plain
 nodes each), `unpathed` (an end's region has no plain node: a move placed on a stretch with no navigation), `perch` (it leads to a
 small region off the way), `alternative`, `optional`, `ai`. Also `package`, `region` (5 nodes or more, or touched) and `summary`
-records; `--with-nodes` adds a `node` record per nav point. ME3's first hours read in 4 s each. Game data: keep it in scratch.
+records (a mission's whole script: `--mission-graph <BioP_package>` and `--plot-events`, for [mission saves](../../research/135-me3-mission-saves.md)); `--with-nodes` adds a `node` record per nav point. ME3's first hours read in 4 s each. Game data: keep it in scratch.
 
 ## Power census (all three games)
 

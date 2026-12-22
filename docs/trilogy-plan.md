@@ -1072,6 +1072,9 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Skycar chase:** The local prototype uses Mako V1’s seated driver IK and turns the holographic grips with the steering input. Both hands engaged and released in the native replay. Physical-headset fit, accelerator and brake bindings, and Liara’s lip sync remain open. [LE2 Skycar chase research](le2-skycar-research.md)
 - **Lives in:** `game/Mako*`, `game/Cockpit*`, `core/vr/MakoControls`, `core/vr/CockpitPanel`; ME3's mounted guns `game/MountedGun`, `core/vr/GunGrips`, `core/vr/GunSeat`; the held-handle mechanism `core/ik/HandleHold` (shared with the Mako).
 - Additional Hammerhead missions need their placed vehicles fitted and checked in game. They can reuse the Mako control geometry and panel code. ME3's Atlas and mounted guns need a safe fallback so they can't enter Shepard's input path, which is part of ME3's campaign pass (T52).
+- **ME3 by script** (2026-12-21, [research/135](../research/135-me3-mission-saves.md)): `tools/mission-saves.py` writes a save at
+  every checkpoint of a mission and lists every mounted gun and player Atlas; `atlas-use.ps1` and `mounted-gun-use.ps1` play them.
+  No generated save has been loaded in the game yet.
 - **Where they are** (2026-11-25, [research/90](../research/90-sequel-vehicles-and-mounted-weapons.md), a census of the game
   files): ME3's mounted guns (game mode 1, `SFXVehicle_MountedGun`) in 9 static places and 2 moving ones (Priority: Rannoch's
   chase, the Rannoch N7 shuttle), the player's Atlas (Cerberus HQ's hangar, Grissom Academy's dock bay) and Leviathan's

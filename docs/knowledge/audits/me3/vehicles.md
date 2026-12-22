@@ -21,7 +21,8 @@ no note records an Atlas, a mounted gun or a shuttle ride with this mod. Every c
   Leviathan Triton is the same shape), **mounted turrets** (also a pawn swap) and **authored seated scenes** (shuttle
   rides). The plan asks for "an explicit supported adapter or safe fallback" for the first two and "no traversal, head
   tracking kept" for the third. None of the three has an adapter, a fixture or a run.
-- **Finding 1: in the Atlas the player may have neither crosshair nor ring.** The host asks the mod to hide the game's
+- **Finding 1 (out of date since `b75e2605`: in a seat `plugin/OverlayComposer` now hides the crosshair only while our ring is
+  shown, so the Atlas keeps the game's): in the Atlas the player may have neither crosshair nor ring.** The host asks the mod to hide the game's
   crosshair in every HUD gameplay mode, which on ME3 includes the Atlas, while the hand ring is drawn on foot only.
   Upstream relied on head aim to keep the crosshair with the view inside a mech; the MEVR build forces head aim off
   everywhere. So the Atlas aims by the stick alone, with the head free, and the crosshair hidden if its movie is the
@@ -154,7 +155,7 @@ without window focus.
 
 Short, and all of it is the campaign pass's "special actors" work (T35, T52). In order:
 
-1. **Look at the Atlas as it is.** A save at an Atlas (Sur'Kesh, Grissom Academy or the Leviathan dive), loaded by
+1. **Look at the Atlas as it is** (`tools/le2-halcyon-run/atlas-use.ps1` from a generated save, research/135). A save at an Atlas (Sur'Kesh, Grissom Academy or the Leviathan dive), loaded by
    `tools/le2-halcyon-run/load.ps1`; snapshots of both eyes; `mevr reticles`; `mevr calltrace` over each button; the
    log's `hand aim:` lines. Closes when a note in `research/` says what the view, the aim, the crosshair and each input
    do in mode 2 today. This settles VEH-02 and VEH-06.

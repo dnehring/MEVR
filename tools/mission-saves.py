@@ -11,7 +11,7 @@ is the save the game would have made there.
   python tools/mission-saves.py scan BioP_Cat004 [...]         the mission's script from the installed game (tools/conversation-scan)
   python tools/mission-saves.py list BioP_Cat004 [--json]      its checkpoints, in order, with what is known about each
   python tools/mission-saves.py places [--kind atlas|gun]      where the scanned missions have an Atlas or a mounted gun
-  python tools/mission-saves.py write BioP_Cat004 --base <save> [--only 3,5] [--place x,y,z,yaw]   new saves and their manifest
+  python tools/mission-saves.py write BioP_Cat004 [...] --base <save> [--only 3,5] [--place x,y,z,yaw]   new saves and their manifest
   python tools/mission-saves.py write BioP_OmgJck --base <save> --package BioD_OmgJck_600DockBay [--place ...]   a start of our own
   python tools/mission-saves.py dictionary                     every save written, what it is for and how its last load went
 
@@ -463,10 +463,19 @@ def slug(text):
 
 
 def write(args):
-    mission, le3 = load_mission(args.map), codec()
+    le3 = codec()
     base = le3.Save.load(args.base)
     base.roundtrip()
-    folder = DATA / 'saves' / args.map.lower()
+    if len(args.maps) > 1 and (args.only or args.package or args.place):
+        raise MissionError('--only, --package and --place go with one mission')
+    for name in args.maps:
+        write_mission(le3, base, name, args)
+    return 0
+
+
+def write_mission(le3, base, name, args):
+    mission = load_mission(name)
+    folder = DATA / 'saves' / name.lower()
     folder.mkdir(parents=True, exist_ok=True)
     manifest = folder / 'manifest.json'
     known = json.loads(manifest.read_text(encoding='utf-8')) if manifest.exists() else dict(map=mission.name, saves=[])
@@ -497,7 +506,6 @@ def write(args):
         known['saves'] = sorted([r for r in known['saves'] if r['number'] != row['number']] + [row], key=lambda r: r['number'])
         show_row(row)
     manifest.write_text(json.dumps(known, indent=1), encoding='utf-8')
-    return 0
 
 
 def show_row(row):
@@ -616,7 +624,7 @@ def main(argv=None):
     one.add_argument('--kind', choices=('atlas', 'gun'))
     one.set_defaults(run=places)
     one = commands.add_parser('write')
-    one.add_argument('map')
+    one.add_argument('maps', nargs='+')
     one.add_argument('--base', required=True, help='a save of the career to start from; only read')
     one.add_argument('--only', help='checkpoint numbers, comma separated')
     one.add_argument('--package', help='a save of our own at the start of this part of the mission instead of a checkpoint')
