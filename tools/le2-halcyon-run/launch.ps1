@@ -11,7 +11,7 @@ param(
     # the installed build; no SteamVR wait, the renderer's own ready line.
     [switch]$RealHeadset,
     [ValidateRange(10, 600)][int]$LaunchTimeoutSeconds = 240,
-    [ValidateRange(10, 300)][int]$ReadyTimeoutSeconds = 80,
+    [ValidateRange(10, 300)][int]$ReadyTimeoutSeconds = 180,   # 82 s on a busy disk, 2026-12-21; about 20 s otherwise
     [switch]$Kill,
     [switch]$Stop
 )

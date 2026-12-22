@@ -49,7 +49,7 @@ no note records an Atlas, a mounted gun or a shuttle ride with this mod. Every c
 where they differ). The Atlas is first person in its cockpit, boarded with A and left with Y; walking, turning, firing and melee
 work. Two faults: it can't aim up or down (the right stick's pitch is dropped, head aim is off, no hand aim), and the game's
 crosshair is drawn, 9.4 degrees below the shots. That settles VEH-06 for the Atlas and leaves VEH-01 and VEH-05 as its blocker.
-The mounted guns have their own first person since 2026-11-25 (research/le3-mounted-guns.md) and one was manned, fired from its grips and left on this build; whether the hands sit on the handles is still to be seen.
+The mounted guns have their own first person since 2026-11-25 (research/le3-mounted-guns.md) and the tower gun passed on this build: manned, both hands on its handles while it swings and fires, left by letting go.
 
 # Contract by contract
 

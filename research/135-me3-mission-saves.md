@@ -110,11 +110,11 @@ Rannoch's tower gun from GthN7a 12, `mounted-gun-use.ps1` (it now fires while bo
 manned with A from within 0.9 m with the eyes not moved, both grips taken, 58 shots with the right trigger while held, both hands
 let go shut it down and Shepard is on foot (the log's grab, trigger and let-go lines).
 
-Not settled: whether the drawn hands sit on the handles. The trace puts the fists on the handle position the mod uses (median
-0.0 cm, under 3.3 cm for the first 9 s), but the save puts Garrus and Liara inside the gun, and he hides the handles in the only
-picture taken while firing. For the same reason the first shots went to them, 0.5-0.8 m out, in three different directions. Both
-hands also let go and closed again within 0.01 s at 22:24:56.6 ("no fresh view frame at the gun", as a snapshot was due), a jump
-of up to 74 cm in the trace. Repeat it from a save with no squad at the gun. `reach-firing` was taken 7 s after the let-go.
+That save puts Garrus and Liara inside the gun: he hides the handles, and the first shots hit them 0.5-0.8 m out. Write a gun's
+save with `--squad ""`. Repeated so (missions3, gun-use-g): in the pictures both hands are closed on the gun's two handles, held
+level and swung 23.6 degrees while firing, the shots land where the barrel points (5.0 m out), and the let-go puts Shepard back on
+foot. When a view frame is late the log shows both hands letting go and closing again within about 0.01 s, still 99-100% on the
+handle.
 
 ## 5. Checks
 
@@ -125,19 +125,27 @@ of up to 74 cm in the trace. Repeat it from a save with no squad at the gun. `re
 
 ## 6. The loads (2026-12-21, fake headset)
 
-446 saves in 32 missions are written; 31 were judged, one or two in each of 30 missions (about 40 s each):
+446 saves in 32 missions are written; 39 were judged, at least one in each of the 32 (about 40 s each):
 
 | The generator's doubt | ok | not |
 |---|---|---|
-| none, or only about the place or the saved bool | 20 | 0 |
+| none, or only about the place or the saved bool | 26 | 2 (End001 14, End002 5) |
 | "... turned on to show its package" | 4 | 5 |
 | "its package does not show there" | 0 | 2 |
 
-**So trust a save without the last two doubts, and expect one with them to be wrong:** 93 of the 446 have one. What the wrong
+**So trust a save without the last two doubts, except in the final mission (below), and expect one with them to be wrong:** 93
+of the 446 have one. What the wrong
 ones do: the level's own script goes back to the state its plot says (KroN7a 5, KroGar 10, Lev002 5, SPRctr 1: Shepard at the
 place, the part not shown), sends him elsewhere (End002 7), opens squad selection (End001 25), or drops him through the floor
 into "Critical Mission Failure" (Gth002 2). GthN7a 14 and Cat004's hangar are among the four that work.
-Omg004 15 was still loading when the run's time cap closed the game: no verdict. Loads of an undoubted save in End001, End002, Gth002, KroGar, KroN7a, Lev002, Omg004 and Omg02A are still to do.
+
+**The final mission doesn't resume.** End001 14 and 25 both open squad selection (game mode 9); End002 5 and 7 both start at the
+opening (60540, -659, 22801), Shepard injured (mode 6). It is the mission, not the checkpoint, so none of End001's 24 and
+End002's 11 saves is to be trusted. Where to look: `BioD_End002`'s `Main_Sequence.SFXSeqEvt_LevelIsLive_0` chooses the part;
+what opens End001's squad selection isn't found. SPRctr (one save, flagged) is the only other mission with no good load.
+
+Omg004 15 was still loading when the run's time cap closed the game: no verdict. The last eight loads ran on a busy machine (5-50
+frames a second), so they say nothing about speed.
 
 **The slow stretch.** In the first run the game fell from about 100 frames a second to 2-3 in 10 s after 11 loads. The second run
 did 23 loads in one launch without it (110-140 in most places, 34 in Omg003 and 37 in Cat003, not looked into), so it isn't the
@@ -148,6 +156,6 @@ check: a 0.25 s press is lost at that speed.
 ## 7. Next
 
 1. The owner's choice of how the Atlas aims (section 4), then build it.
-2. The undoubted loads listed above.
+2. The final mission (section 6): what its start asks of the plot.
 3. The "turned on" class: read what each level's `LevelIsLive` asks of the plot, and set that instead of the streaming state.
 4. The guns of section 4 not yet manned from a save, and Leviathan's two mechs.
