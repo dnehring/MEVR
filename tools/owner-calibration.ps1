@@ -117,9 +117,9 @@ function Use-OwnerCalibrationLe2([string]$Holder, [string]$Save = '') {
 # `[Menu] controlsShown`): a stretch's first replay with hands opened it, and the menu pauses the game, so a whole posture run
 # measured a frozen world (2026-11-19: the pawn rose 33 units with each crouch and stand, no physics to put him back). Closes it
 # with the right B (a replayed tap, as a player's B), if this launch's log shows it open. True if a menu was closed.
-function Close-FirstRunMenuLe2([string]$Session) {
+function Close-FirstRunMenuLe2([string]$Session, [string]$Game = 'LE2') {   # LE3 too: the same menu, the same log lines
     . "$PSScriptRoot\common.ps1"
-    $log = Join-Path (Get-MELEBinDir (Find-MELEInstall).Root 'LE2') 'Logs\LE2MEVR.log'
+    $log = Join-Path (Get-MELEBinDir (Find-MELEInstall).Root $Game) "Logs\${Game}MEVR.log"
     $read = {
         $stream = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
         $reader = New-Object IO.StreamReader($stream)

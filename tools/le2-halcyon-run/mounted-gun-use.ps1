@@ -6,7 +6,7 @@
 #      refused, Shepard not moved, still on foot;
 #   2. within reach (-NearM, 0.9 m behind the gun: its grips about 0.7 m from the eyes, within useReachM): manned where he stands
 #      (game mode 1, the walk-up seat, the eyes unmoved), snapshots looking down at the gun; the hands then reach the grips and
-#      squeeze (they close on them: section 14's hands), let go (the turret shuts down).
+#      squeeze (they close on them: section 14's hands), swing the gun, fire with the right trigger, let go (the turret shuts down).
 # Results (console, snapshots, the body trace and its judgement) in the stretch's session folder, gun-use-<tag>-<time>\.
 #
 #   tools\le2-halcyon-run\mounted-gun-use.ps1 -Holder <you> [-Gun 1] [-FarM 3] [-NearM 0.9] [-Pitch -35] [-Tag a]
@@ -96,13 +96,13 @@ Replay $down -Loop
 Start-Sleep -Seconds 3
 $near = Ask 'mevr mountgun near'
 Snap 'reach-before-use'
-Ask "mevr mountgun bodytrace 40 $Tag" | Out-Null
+Ask "mevr mountgun bodytrace 60 $Tag" | Out-Null
 Ask "mevr mountgun use $Gun" | Out-Null
 Start-Sleep -Seconds 2.5
 Ask 'mevr state' | Out-Null
 Ask 'mevr mountgun status' | Out-Null
 Snap 'reach-manned'
-# The hands reach the grips and squeeze (they close on them), carried left, let go (the shut-down).
+# The hands reach the grips and squeeze (they close on them), carried left, fire, let go (the shut-down).
 $l = $null; $r = $null
 foreach ($line in ($near -split "`n")) {
     if ($line -match '^\s+left grip .* tracking (\S+)$') { $l = $Matches[1] }
@@ -112,13 +112,15 @@ if ($l -and $r) {
     function Shift([string]$p, [double]$dx) { $v = $p -split '@'; return ('{0:0.###}@{1}@{2}' -f ([double]$v[0] + $dx), $v[1], $v[2]) }
     $l2 = Shift $l -0.1; $r2 = Shift $r -0.1
     $grab = Join-Path $out 'grab.mevrrec'
-    $plan = "stand:2,lat@$l+rat@${r}:3,lat@$l+rat@$r+lgrip+grip:5,lat@$l2+rat@$r2+lgrip+grip:5,lat@$l2+rat@${r2}:6,stand:6"
+    $plan = "stand:2,lat@$l+rat@${r}:3,lat@$l+rat@$r+lgrip+grip:7,lat@$l2+rat@$r2+lgrip+grip:3,lat@$l2+rat@$r2+lgrip+grip+rt:9,lat@$l2+rat@${r2}:6,stand:6"
     Set-Content -LiteralPath (Join-Path $out 'plan.txt') -Value $plan
     Make $grab $plan $Pitch
     StopReplay
     Replay $grab
     $t0 = Get-Date
-    $phases = [ordered]@{ 'reach-gripped' = 8.0; 'reach-swung' = 13.0; 'reach-after' = 24.0 }
+    # Replay returns about 9 s into the recording (2026-12-21: the log's grab and trigger lines against the pictures' stamps), so
+    # these are seconds after that: held from 5 s, fired 15-24 s, let go after.
+    $phases = [ordered]@{ 'reach-gripped' = 0.0; 'reach-firing' = 7.0; 'reach-after' = 22.0 }
     foreach ($k in $phases.GetEnumerator()) {
         $wait = $k.Value - ((Get-Date) - $t0).TotalSeconds
         if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]($wait * 1000)) }

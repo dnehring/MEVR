@@ -196,6 +196,14 @@ try {
         $p = [pscustomobject]@{ Id = 42; Path = 'C:\test\MassEffect3.exe'; StartTime = [DateTime]::UtcNow }
         $record = Get-RunProcessIdentity $p
         Assert-RunProcess $p $record $p.Path
+        # As a session file gives it back, under either PowerShell (7.5+ reads the time as a DateTime).
+        $read = $record | ConvertTo-Json | ConvertFrom-Json
+        Assert-RunProcess $p $read $p.Path
+        Assert-RunProcessForStop $p $read $p.Path
+        $late = [pscustomobject]@{ Id = $p.Id; Path = $p.Path; StartTime = $p.StartTime.AddTicks(1) }
+        Reject { Assert-RunProcess $late $read $p.Path }
+        Reject { Assert-RunProcessForStop $late $read $p.Path }
+        Reject { Assert-RunProcess $p ([pscustomobject]@{ pid = 42; path = $p.Path; startedUtc = $null }) $p.Path }
         Reject { Assert-RunProcess $p $null $p.Path }
         Reject { Assert-RunProcess $p $record 'C:\test\MassEffect2.exe' }
         $p.Id = 43; Reject { Assert-RunProcess $p $record $p.Path }; $p.Id = 42

@@ -16,7 +16,7 @@
 * [Weapons and sights](weapons-and-sights.md) - Every ME3 sniper rifle shows a fixed 4.0x; LT from the support grip is the game's zoom; what each weapon class gets against ME1 and ME2.
 * [Holsters, grenades and melee](holsters-throwables-melee.md) - Holsters draw but never holster by default; the staged melee ignores ME1's speed keys.
 * [Powers and squad](powers-and-squad.md) - Every aimed power is a place power; a standing order never ends as calm on a mission.
-* [Vehicles](vehicles.md) - The Atlas, mounted guns and shuttle scenes: nothing run, and possibly neither crosshair nor ring in the Atlas.
+* [Vehicles](vehicles.md) - The Atlas, mounted guns and shuttle scenes: run 2026-12-21: the Atlas drives from its cockpit but aims level only, with its crosshair too low.
 
 # The body and how it moves
 

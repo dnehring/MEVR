@@ -148,7 +148,7 @@ try {
         }
         $now = [DateTime]::UtcNow
         $launcher = Step-RunAdoption $launcherAdoption @(Read-LaunchCandidates 'MassEffectLauncher' $launcherAdoption) $now $foreign
-        if ($launcher -and (-not $open.launcherProcess -or $open.launcherProcess.pid -ne $launcher.pid -or $open.launcherProcess.startedUtc -ne $launcher.startedUtc)) {
+        if ($launcher -and (-not $open.launcherProcess -or $open.launcherProcess.pid -ne $launcher.pid -or (ConvertTo-RunUtcText $open.launcherProcess.startedUtc) -ne $launcher.startedUtc)) {
             $open.launcherProcess = $launcher
             Write-RunSession $open $names.current
         }

@@ -194,6 +194,13 @@ function ConvertTo-RunUtc($Value) {
     if ($Value -is [DateTime]) { return $Value.ToUniversalTime() }
     [DateTime]::Parse([string]$Value, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
 }
+function ConvertTo-RunUtcText($Value) {
+    # A recorded start time as the text Get-RunProcessIdentity writes, whichever PowerShell read the session file (7.5+ gives
+    # a DateTime, and comparing that with the text always differed: SteamVR's own server was refused as replaced, 2026-12-21).
+    # Anything else is returned as it is, so a missing or malformed time still matches nothing.
+    if ($Value -is [DateTime]) { return $Value.ToUniversalTime().ToString('o') }
+    return [string]$Value
+}
 function Get-RunProcessIdentity($Process) {
     [pscustomobject]@{ pid = $Process.Id; path = $Process.Path; startedUtc = $Process.StartTime.ToUniversalTime().ToString('o') }
 }
@@ -229,7 +236,7 @@ function Get-RunLaunchIdentity([int]$ProcessId, [string]$ExpectedPath, [DateTime
 function Assert-RunProcess($Process, $Recorded, [string]$ExpectedPath) {
     if (-not $Recorded -or $Process.Id -ne $Recorded.pid -or
         $Process.Path -ne $ExpectedPath -or $Process.Path -ne $Recorded.path -or
-        $Process.StartTime.ToUniversalTime().ToString('o') -ne $Recorded.startedUtc) { throw 'Unowned or changed process: refusing to stop it' }
+        $Process.StartTime.ToUniversalTime().ToString('o') -ne (ConvertTo-RunUtcText $Recorded.startedUtc)) { throw 'Unowned or changed process: refusing to stop it' }
 }
 # Stopping an owned process (2026-11-27, lane BETA5; BETA3's trap): ME2's teardown after Stop-Process -Force can outlast one
 # 15 s wait, so launch.ps1 -Stop threw "Owned game did not exit within 15 seconds" and a stretch's finally never reached
@@ -241,7 +248,7 @@ function Assert-RunProcessForStop($Process, $Recorded, [string]$ExpectedPath) {
     $path = $null; $started = $null
     try { $path = $Process.Path } catch { }
     try { $started = $Process.StartTime.ToUniversalTime().ToString('o') } catch { }
-    if (($path -and ($path -ne $ExpectedPath -or $path -ne $Recorded.path)) -or ($started -and $started -ne $Recorded.startedUtc)) {
+    if (($path -and ($path -ne $ExpectedPath -or $path -ne $Recorded.path)) -or ($started -and $started -ne (ConvertTo-RunUtcText $Recorded.startedUtc))) {
         throw 'Unowned or changed process: refusing to stop it'
     }
 }
@@ -315,7 +322,7 @@ function Get-RunForeignProcesses([string]$Current) {
         foreach ($name in @('gameProcess', 'launcherProcess')) {
             $property = $other.PSObject.Properties[$name]
             if ($property -and $property.Value -and $property.Value.pid) {
-                $rows += [pscustomobject]@{ pid = [int]$property.Value.pid; startedUtc = [string]$property.Value.startedUtc; source = $file.Name }
+                $rows += [pscustomobject]@{ pid = [int]$property.Value.pid; startedUtc = ConvertTo-RunUtcText $property.Value.startedUtc; source = $file.Name }
             }
         }
     }

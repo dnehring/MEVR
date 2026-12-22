@@ -91,7 +91,7 @@ swap chain.
 | 6 | **Fixed 2026-11-18 (lane AU2, the roll seen on the combat fixture: first person and level, now the floor lock, view level, the snap turn and no shakes through ME3's action cameras); the melee and hit cameras first person since 2026-11-28 (lane BETA13, research/95 section 1: they had put the view 110-150 units behind Shepard; the cover entry not reached by script).** Was: the view probably goes third person for about 0.5 s on a roll, melee, hit reaction, cover entry or in the Atlas: first person and the floor lock are tied to five camera-mode names | [body](body-and-ik.md) | no |
 | 7 | An equipped grenade is thrown by the left-hand push | [powers](powers-and-squad.md) | grenades are powers on ME3; no owner answer covers the gesture |
 | 8 | A standing squad order never ends as "calm" on a mission: `scene.combat` means "a gun is held" | [powers](powers-and-squad.md) | no; **fixed in code, lane AU4 (690b632f): the game's own combat flag** |
-| 9 | In the Atlas the player may have neither crosshair nor ring | [vehicles](vehicles.md) | no |
+| 9 | **Run 2026-12-21 (research/135 section 4): the Atlas can't aim up or down, and its crosshair sits 9.4 degrees below the shots.** Was: in the Atlas the player may have neither crosshair nor ring | [vehicles](vehicles.md) | no |
 | 10 | The per-level engine settings test `mode > 4` (re-read, `SystemSettings.cpp:183`) while ME3's gameplay modes run to 6 | [rendering](rendering-and-stereo.md) | no |
 | 11 | A cover already taken is never left; where ME3's admission fails, the game's own sprint runs | [movement](comfort-and-movement.md) | no |
 | 12 | Scope weapon mods are ignored and a heavy weapon has no sight (no catalog row for either) | [weapons](weapons-and-sights.md) | no |

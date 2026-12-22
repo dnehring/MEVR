@@ -5,7 +5,7 @@ description: Under pwsh 7.5+ ConvertFrom-Json turns an ISO time string into a Da
 tags: [tooling, powershell, game-runs]
 status: stable
 timestamp: 2026-12-21T03:10:00Z
-bitten: [2026-12-20]
+bitten: [2026-12-20, 2026-12-21]
 generated: { by: claude-code, at: 2026-12-21T03:10:00Z }
 ---
 
@@ -29,8 +29,10 @@ Since PowerShell 7.5, `ConvertFrom-Json` returns an ISO 8601 string as a `DateTi
 - `$process.StartTime....ToString('o') -ne $recorded.startedUtc` compares an ISO string with a `DateTime`, so it never
   matches.
 
-There are about 90 `ConvertFrom-Json` reads in `tools/le2-halcyon-run`, so only the two re-parses were fixed
-(`ConvertTo-RunUtc` in `session-common.ps1`, used by `restore.ps1` too). The string comparisons remain.
+The two re-parses were fixed on 2026-12-20 (`ConvertTo-RunUtc` in `session-common.ps1`, used by `restore.ps1` too). On
+2026-12-21 the string comparisons bit (`Unowned or changed process: refusing to stop it`) and were fixed as well: the process
+checks compare `ConvertTo-RunUtcText`, which gives the same text for either type (`test-session.ps1` reads a record back
+through JSON). There are about 90 `ConvertFrom-Json` reads in `tools/le2-halcyon-run`; the others were not checked.
 
 # Check
 

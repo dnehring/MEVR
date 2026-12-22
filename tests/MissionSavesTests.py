@@ -110,6 +110,15 @@ class Checkpoints(unittest.TestCase):
         self.assertTrue(states['stream_hall'])
         self.assertIsNone(self.mission.show('BioD_Tst001_300None', [0, 0, 0], states))
 
+    def test_a_package_that_switched_itself_off_stays_off(self):
+        own, switches = ('BioD_Tst001_200Hall', 99), [('stream_hall', True)]
+        self.mission.ops[own] = {'class': ms.STATES[0], 'path': ''}
+        with mock.patch.object(self.mission, 'ran', lambda c, classes: [own]), mock.patch.object(self.mission, 'switch', lambda key: switches[-1]):
+            self.assertFalse(self.mission.left(self.hall))
+            switches.append(('stream_hall', False))
+            hall = self.mission.candidate(self.hall, [0, 0, 0, 0])
+            self.assertEqual((hall['handed'], hall['states']['stream_hall'], self.mission.left(self.yard)), (True, False, False))
+
     def test_start_of_a_package(self):
         spot = self.mission.spot('biod_tst001_200hall')
         self.assertEqual((spot['number'], spot['package']), (1200, 'BioD_Tst001_200Hall'))
@@ -170,6 +179,10 @@ class Verdicts(unittest.TestCase):
     def test_verdicts(self):
         self.assertEqual(self.verdict(chunks='BioD_Tst001_100Yard loaded=1 visible=1'), 'ok')
         self.assertEqual(self.verdict(chunks='BioD_Tst001_100Yard loaded=1 visible=0'), 'off')
+        handed = dict(self.ROW, handed=True, visible=['BioD_Tst001_200Hall'])
+        for on, verdict in ((1, 'ok'), (0, 'off')):
+            chunks = f'BioD_Tst001_100Yard loaded=0 visible=0\nBioD_Tst001_200Hall loaded=1 visible={on}'
+            self.assertEqual(ms.judge_load(handed, dict(map='BioP_Tst001', state=STATE, chunks=chunks))[0], verdict)
         self.assertEqual(self.verdict(state=STATE.replace('110, 90', '9110, 90')), 'off')
         self.assertEqual(self.verdict(state=STATE.replace('PlayerVanguard ', 'PlayerVanguardNonCombat ')), 'off')
         self.assertEqual(self.verdict(state=STATE.replace('World BioP_Tst001', 'World BioP_Other')), 'wrong world')

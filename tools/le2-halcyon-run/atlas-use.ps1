@@ -1,19 +1,19 @@
 # SPDX-License-Identifier: MIT
 # ME3's Atlas as the player pilots it in VR, by script (trilogy plan T35, research/135): with an ME3 stretch open and a save
-# loaded beside an empty Atlas (tools/mission-saves.py: Grissom's BioD_OmgJck_600DockBay start, Cat004's hangar), replayed
-# controllers do what a player does: A at the Atlas, look around, walk, strafe, turn, fire, the left trigger, melee (B), Y,
-# and out again. After each step it notes the game mode (2 in the Atlas), the pawn and its place, and
-# takes a snapshot. Judged at the end: it was entered and left, the stick walked it, the right stick turned it (the way it walks
-# before and after) and Shepard was back on foot; what the eyes and the guns do is read off the snapshots and the log. Results in the stretch's session folder, atlas-<tag>-<time>\.
+# loaded beside an empty Atlas (tools/mission-saves.py: BioP_OmgJck 1600), replayed controllers do what a player does: A at the
+# Atlas, look left and down, back up, strafe both ways, turn, strafe again, fire, the left trigger, melee (B), and out with Y.
+# After each step it notes the game mode (2 in the Atlas), the pawn, its place and the way it went, and the view's steps take a
+# snapshot. Judged: boarded (and on the first A), the strafes against each other, never thrown out, on foot again. What the
+# eyes and the guns do is read off the snapshots and the log. Results in the stretch's session folder, atlas-<tag>-<time>\.
 #
-#   tools\le2-halcyon-run\atlas-use.ps1 -Holder <you> [-Find AtlasUnmanned] [-Tag a] [-NoPlace] [-StayIn]
+#   tools\le2-halcyon-run\atlas-use.ps1 -Holder <you> [-Find Atlas] [-Tag a] [-NoPlace] [-StayIn]
 #
 # -NoPlace: Shepard already stands within reach. -StayIn: don't get out at the end.
 param(
     [Parameter(Mandatory)][string]$Holder,
     [string]$Find = 'Atlas',
     [double]$SearchM = 60,
-    [double]$StandM = 2.6,
+    [double]$StandM = 1.9,   # the game's use reach: at 2.9 m from it A does nothing (2026-12-21)
     [string]$Tag = 'a',
     [switch]$NoPlace,
     [switch]$StayIn
@@ -61,48 +61,65 @@ function Step([string]$name, [string]$plan, [double]$seconds, [switch]$NoSnap) {
 $rows = New-Object Collections.Generic.List[object]
 $start = Read-State
 if (-not $start) { throw 'no state from the game' }
-$near = Ask ("mevr near {0} {1} {2} {3} {4}" -f $start.x, $start.y, $start.z, ($SearchM * 100), $Find)
-$atlas = [regex]::Match($near, '\((-?\d+), (-?\d+), (-?\d+)\)\s+SFXPawn_\S*Atlas\S*')
-if (-not $atlas.Success) { throw "no Atlas within $SearchM m: $($near.Split("`n")[0])" }
-Write-Output "the Atlas: $($atlas.Value)"
+# `mevr instances` lists the archetypes too (at 0 0 0): only the pawns of a loaded world count, the nearest first.
+$list = Ask 'mevr instances SFXGame.SFXPawn'
+if ($list -notmatch '\d+ instances') { throw "the game did not list its pawns: $list" }
+$found = @([regex]::Matches($list, '\] (SFXPawn_\S+) (\S+\.TheWorld\.\S+) at (-?\d+) (-?\d+) (-?\d+)') | Where-Object { $_.Groups[1].Value -match $Find } | ForEach-Object {
+        $dx = [double]$_.Groups[3].Value - $start.x; $dy = [double]$_.Groups[4].Value - $start.y
+        [pscustomobject]@{ name = $_.Groups[2].Value; x = [double]$_.Groups[3].Value; y = [double]$_.Groups[4].Value; m = [Math]::Sqrt($dx * $dx + $dy * $dy) / 100 }
+    } | Sort-Object m)
+if (-not $found.Count -or $found[0].m -gt $SearchM) { throw "no '$Find' within $SearchM m (the world has $($found.Count))" }
+$atlas = $found[0]
+Write-Output ('the Atlas: {0}, {1:0.0} m away' -f $atlas.name, $atlas.m)
 if (-not $NoPlace) {
     # Beside it, on the side Shepard already stands on, facing it.
-    $ax = [double]$atlas.Groups[1].Value; $ay = [double]$atlas.Groups[2].Value
+    $ax = $atlas.x; $ay = $atlas.y
     $dx = $start.x - $ax; $dy = $start.y - $ay; $flat = [Math]::Max(1, [Math]::Sqrt($dx * $dx + $dy * $dy))
     $yaw = [int]([Math]::Atan2(-$dy, -$dx) / [Math]::PI * 32768)
-    Ask ("mevr instances {0}" -f ($start.pawn -replace '_\d+$', '')) | Out-Null   # `mevr setloc 0` is the first of them: the player's
-    Ask ('mevr setloc 0 {0:0} {1:0} {2:0}' -f ($ax + $dx / $flat * $StandM * 100), ($ay + $dy / $flat * $StandM * 100), $start.z) | Out-Null
+    $own = [regex]::Match($list, '\[(\d+)\] ' + [regex]::Escape($start.pawn) + ' \S+\.TheWorld\.')   # `mevr setloc` numbers the last listing
+    if (-not $own.Success) { throw "Shepard's pawn is not in the listing" }
+    Ask ('mevr setloc {0} {1:0} {2:0} {3:0}' -f $own.Groups[1].Value, ($ax + $dx / $flat * $StandM * 100), ($ay + $dy / $flat * $StandM * 100), $start.z) | Out-Null
     Ask "set SFXPlayerController Rotation (Pitch=0,Yaw=$yaw,Roll=0)" | Out-Null
     Start-Sleep -Seconds 1
 }
-Step 'before' 'stand:1' 1.5
-Step 'enter' 'stand:1,a:0.25' 7
-if ($rows[$rows.Count - 1].mode -ne 2) { Step 'enter2' 'stand:1,a:0.25' 7 }
+Step 'before' 'stand:1' 1.5 -NoSnap
+. (Join-Path $W 'tools\owner-calibration.ps1')
+if (Close-FirstRunMenuLe2 $out 'LE3') { Write-Output 'the first-run controller guide was open (the game paused): closed with B' }
+Step 'enter' 'stand:1,a:0.25' 5
+$firstA = $rows[$rows.Count - 1].mode -eq 2
+if (-not $firstA) { Step 'enter2' 'stand:1,a:0.25' 5 }
 $in = $rows[$rows.Count - 1].mode -eq 2
 if ($in) {
-    Step 'look' 'look@40@0:6' 3
-    Step 'walk' 'stand:0.5,forward:3' 4.5
-    Step 'strafe' 'stand:0.5,stick@90:2' 3.5
-    Step 'turn' 'stand:0.5,stand+turn@0.8:1.5' 3
-    Step 'walk2' 'stand:0.5,forward:2' 3.5
-    Step 'fire' 'stand:0.5,rt:0.4,stand:0.6,rt:0.4' 1.2
-    Step 'lt' 'stand:0.5,lt:1' 1.2
-    Step 'melee' 'stand:0.5,b:0.2' 1.2
-    Step 'y' 'stand:0.5,y:0.2' 1.5
-    if (-not $StayIn) { Step 'leave' 'stand:0.5,a:0.25' 7 }
+    # The head: held turned while the snapshot is taken, then ahead again.
+    Step 'lookleft' 'look@-40@0:25' 1
+    Step 'lookdown' 'look@0@-30:25' 1
+    # Backwards first: the player walked up to it, so the way back is open (a wall ahead slid the first run's walk).
+    Step 'back' 'stand:0.3,stick@180:2.5' 3.5 -NoSnap
+    Step 'right' 'stand:0.3,stick@90:1.5' 2.5 -NoSnap
+    Step 'left' 'stand:0.3,stick@-90:1.5' 2.5 -NoSnap
+    Ask 'mevr reticles' | Out-Null   # seated: the game's own crosshair (its alpha, the Atlas's gun)
+    Step 'turn' 'stand:0.3,stand+turn@0.8:1.5' 2.5
+    Step 'right2' 'stand:0.3,stick@90:1.5' 2.5 -NoSnap
+    Step 'fire' 'stand:0.3,rt:12' 1
+    Step 'lt' 'stand:0.3,lt:0.6' 0.8
+    Step 'melee' 'stand:0.3,b:0.2' 0.8
+    if (-not $StayIn) { Step 'leave' 'stand:0.3,y:0.25' 6 }   # Y: the cockpit's own Exit prompt
 }
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $W 'tools\replay.ps1') -Stop | Out-Null
 Ask 'mevr reticles' | Out-Null
 $rows | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'steps.json') -Encoding utf8
 
 $by = @{}; foreach ($r in $rows) { $by[$r.step] = $r }
-$checks = [ordered]@{ entered = $in }
+function Off($a, $b) { if ($null -eq $a -or $null -eq $b) { return $null }; return ((($b - $a + 540) % 360 + 360) % 360) - 180 }   # b against a, -180..180
+$checks = [ordered]@{ entered = $in; firstA = $firstA }
 if ($in) {
-    $checks.walked = $by.walk.movedM -gt 1
-    $checks.strafed = $by.strafe.movedM -gt 0.5
-    $off = if ($null -ne $by.walk.heading -and $null -ne $by.walk2.heading) { [Math]::Abs((($by.walk2.heading - $by.walk.heading + 540) % 360) - 180) } else { 0 }
-    $checks.turned = $off -gt 10   # the same stick after the right stick's turn walks another way
-    $checks.stayedIn = @($rows | Where-Object { $_.step -in 'look', 'walk', 'strafe', 'turn', 'walk2', 'fire', 'lt', 'melee', 'y' -and $_.mode -ne 2 }).Count -eq 0
+    $checks.walked = $by.back.movedM -gt 1
+    # The two strafes against each other, not against the walk back: the squad stands behind and bends that one (2026-12-21).
+    $across = Off $by.right.heading $by.left.heading
+    $checks.strafed = $null -ne $across -and [Math]::Abs($across) -gt 150
+    $turned = Off $by.right.heading $by.right2.heading
+    $checks.turned = $null -ne $turned -and $turned -gt 10   # the same stick after the right stick's turn walks another way
+    $checks.stayedIn = @($rows | Where-Object { $_.step -notin 'before', 'enter', 'enter2', 'leave' -and $_.mode -ne 2 }).Count -eq 0
     if (-not $StayIn) { $checks.left = $by.leave.mode -eq 0 -and $by.leave.pawn -match 'Player' }
 }
 $checks | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'checks.json') -Encoding utf8

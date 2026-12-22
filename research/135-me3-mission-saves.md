@@ -5,8 +5,10 @@ The owner, 2026-12-21: ME1's generated saves "along the whole area" were immense
 levels quickly, and test the Atlas and the mounted guns with it. This is ME3's counterpart of ME1's validation saves
 (`tools/conversation-sweep.py saves`, research/69), for whole missions instead of conversations.
 
-**State: the generator and its offline tests are done; no generated save has been loaded in the game yet.** Everything marked
-**[verify]** is read off the script, not seen.
+**State (2026-12-21): working in the game** on the fake headset; section 6 has the loads, section 4 the Atlas and the gun. Both
+kinds of checkpoint resume their fight: with a saved bool (GthN7a 12) and by the plot alone (Cat004 13: the hangar's troopers,
+Guardian and two Atlases came). The Atlas has two faults a player meets, both open: it can't aim up or down, and its crosshair
+sits 9.4 degrees below where it shoots.
 
 ## 1. How to use it
 
@@ -49,7 +51,7 @@ graph's (`NavGraph.Streamed`); its output for BioP_ProEar is byte for byte what 
 |---|---|
 | place | the nearest teleport of the player or touched volume on the way to the save, moved to the nearest floor node (`scene-reach`'s navigation data); without one, the middle of the package's floor |
 | plot | every bool the mission's own transitions set is cleared, then the transitions before the checkpoint are replayed in order: the earlier parts' by the mission's own package numbers, then its own chain |
-| streaming | the named states switched before it; if its own package still doesn't show there, the state that shows it |
+| streaming | the named states switched before it; if its own package still doesn't show there, the state that shows it, unless the package's own script had switched itself off before the save (`handed` in the manifest: CerJcb 2 saves after the landing fight, with `state_AssaultDone` on; 12 of the 446 saves) |
 | levels | what the `BioTriggerStream` volumes round the place show and load in those states |
 | the encounter | its saved bool in `kismet_records` |
 | Shepard | the class's combat pawn, not injured, the loadout's weapons carried (a save from a hub lists none) |
@@ -66,7 +68,7 @@ The doubts are in the manifest and `list`: no event with a place (163), no place
 
 | What | Where | Note |
 |---|---|---|
-| The player's Atlas, Grissom Academy | `BioD_OmgJck_600DockBay`, spawned at [-6625, -26898, -494] | an AI factory makes it when the level goes live and plot 21208 (the dock bay fight) is clear: the package's own start is enough **[verify]** |
+| The player's Atlas, Grissom Academy | `BioD_OmgJck_600DockBay`, spawned at [-6625, -26898, -494] | an AI factory makes it when the level goes live and plot 21208 (the dock bay fight) is clear: the package's own start is enough (`BioP_OmgJck` 1600) |
 | Atlases of Cerberus HQ's hangar | `BioD_Cat004_125HangarBay` | wave 1's lower closet, wave 4's left and right: made during the fight |
 | Leviathan's surface and diving mechs | `BioD_Lev004_100Surface`, `_200Underwater` | placed as other classes; not in `places` yet |
 | Fixed guns | Cat002 100Intro, CerJcb 400Roof, End001 450Barricade, GthN7a 310Turret (two), KroGar 550Barricade | End001's can't be left (`bAllowedToLeave = false`) |
@@ -76,9 +78,43 @@ The doubts are in the manifest and `list`: no event with a place (163), no place
 out) and judges it by game mode, pawn and where it walked. The guns have `mounted-gun-use.ps1` since research/le3-mounted-guns.md
 section 14; a generated save beside a gun replaces its ten minutes of opening the map.
 
-What the code says of the Atlas today (mode 2), before a run: the game's own third-person camera with head look, the sticks and
-triggers as the game has them, no hand aim, the arms not posed; the game's crosshair stays visible, because
-`plugin/OverlayComposer.cpp` hides it in a seat only while our ring is shown (the ME3 vehicle audit's Finding 1 is out of date).
+### The Atlas in the game (2026-12-21, Grissom's dock bay, fake headset)
+
+`atlas-use.ps1` runs near, v2, c and pitch. What works:
+
+- A at 1.9 m from its centre boards it (at 2.9 m nothing happens); Y gets out, and Shepard has his hands back.
+- The view is **first person in the cockpit** (the cracked canopy, the frame, the side monitors), not third person as the code
+  reading said. The head looks round in it. No arms are drawn. The HUD (Exit Y, LT, RT, Melee B) is on the panel.
+- The left stick walks it, the right stick turns it, RT fires, B is its melee. It was never thrown out. About 118 fps.
+
+What doesn't:
+
+1. **It can't aim up or down.** Two seconds of full right stick up left `ControlRotation`'s pitch at -29 units (-0.16 degrees).
+   The MEVR baseline pins `DecoupledPitch` (`src/halcyon/le3/me2_menu.cpp`, `ApplyStickDecouple` zeroes `sThumbRY`) and turns
+   head aim off, because on foot the hand aims. In the Atlas nothing aims in their place, so every shot goes out level.
+2. **The crosshair is 9.4 degrees below the shots.** The game's own (`SFXGUI_CrosshairReticle`, small and blue, alpha 100, not
+   suppressed) is drawn on the body-locked HUD panel, 0.25 m below the eyes at 1.5 m: 1292 against 1108 of the eye's 2216 pixels
+   at 90 degrees. The rocket's scorch is at the view's centre (atlas-v2's fire and lt snapshots).
+
+Both close with one change, ME1's rule for the Mako: the right hand's ray aims, the shots follow it, the ring is on it and the
+game's crosshair hides. The pieces exist (`game/MountedGun`'s hand aim, `ShotRotation` in `game/HandAim`, `AimRay`,
+`view_anchor::SeatView`; `HalcyonLe3Bridge.cpp` `OverlayReticleMode` returns -1 for the Atlas). It is an aiming design, so the
+owner chooses first.
+
+Boarding once needed a second A at about 37 fps (atlas-near, cause unknown), and six presses failed while the game drew 2-3
+frames in 10 s (section 6). At normal speed the first A boarded it in each of the three full runs since (v2, c, pitch).
+
+### The mounted gun on this build
+
+Rannoch's tower gun from GthN7a 12, `mounted-gun-use.ps1` (it now fires while both hands hold the grips): refused from 3 m,
+manned with A from within 0.9 m with the eyes not moved, both grips taken, 58 shots with the right trigger while held, both hands
+let go shut it down and Shepard is on foot (the log's grab, trigger and let-go lines).
+
+Not settled: whether the drawn hands sit on the handles. The trace puts the fists on the handle position the mod uses (median
+0.0 cm, under 3.3 cm for the first 9 s), but the save puts Garrus and Liara inside the gun, and he hides the handles in the only
+picture taken while firing. For the same reason the first shots went to them, 0.5-0.8 m out, in three different directions. Both
+hands also let go and closed again within 0.01 s at 22:24:56.6 ("no fresh view frame at the gun", as a snapshot was due), a jump
+of up to 74 cm in the trace. Repeat it from a save with no squad at the gun. `reach-firing` was taken 7 s after the let-go.
 
 ## 5. Checks
 
@@ -87,8 +123,31 @@ triggers as the game has them, no hand aim, the arms not posed; the game's cross
 - `conversation-scan --self-test`; the navigation graph of BioP_ProEar compared before and after.
 - In the game: `mission-saves.ps1` gives each load a verdict: `ok`, `off` (what is wrong), `wrong world`, `no load`, `no answer`.
 
-## 6. Next
+## 6. The loads (2026-12-21, fake headset)
 
-1. Load one save with a saved bool (GthN7a's tower gun) and one without (Cat004's hangar): does the encounter start?
-2. The Atlas at Grissom and one fixed gun, by their scripts.
-3. A pass over every mission, a few saves each; fix rules, not single saves.
+446 saves in 32 missions are written; 31 were judged, one or two in each of 30 missions (about 40 s each):
+
+| The generator's doubt | ok | not |
+|---|---|---|
+| none, or only about the place or the saved bool | 20 | 0 |
+| "... turned on to show its package" | 4 | 5 |
+| "its package does not show there" | 0 | 2 |
+
+**So trust a save without the last two doubts, and expect one with them to be wrong:** 93 of the 446 have one. What the wrong
+ones do: the level's own script goes back to the state its plot says (KroN7a 5, KroGar 10, Lev002 5, SPRctr 1: Shepard at the
+place, the part not shown), sends him elsewhere (End002 7), opens squad selection (End001 25), or drops him through the floor
+into "Critical Mission Failure" (Gth002 2). GthN7a 14 and Cat004's hangar are among the four that work.
+Omg004 15 was still loading when the run's time cap closed the game: no verdict. Loads of an undoubted save in End001, End002, Gth002, KroGar, KroN7a, Lev002, Omg004 and Omg02A are still to do.
+
+**The slow stretch.** In the first run the game fell from about 100 frames a second to 2-3 in 10 s after 11 loads. The second run
+did 23 loads in one launch without it (110-140 in most places, 34 in Omg003 and 37 in Cat003, not looked into), so it isn't the
+number of loads. At the time three Unreal Editor processes and a light
+build of another project took about 20 cores; that is the likely cause, not a proven one. Look at the frame rate before judging a
+check: a 0.25 s press is lost at that speed.
+
+## 7. Next
+
+1. The owner's choice of how the Atlas aims (section 4), then build it.
+2. The undoubted loads listed above.
+3. The "turned on" class: read what each level's `LevelIsLive` asks of the plot, and set that instead of the streaming state.
+4. The guns of section 4 not yet manned from a save, and Leviathan's two mechs.

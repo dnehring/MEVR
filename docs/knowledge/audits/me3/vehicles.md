@@ -45,6 +45,12 @@ no note records an Atlas, a mounted gun or a shuttle ride with this mod. Every c
 | n/a | 30 | VEH-03 04, 08 to 34, 36 |
 | unknown | 2 | VEH-02 35 |
 
+**Run on 2026-12-21** ([research/135](../../../../research/135-me3-mission-saves.md) section 4; it replaces the readings below
+where they differ). The Atlas is first person in its cockpit, boarded with A and left with Y; walking, turning, firing and melee
+work. Two faults: it can't aim up or down (the right stick's pitch is dropped, head aim is off, no hand aim), and the game's
+crosshair is drawn, 9.4 degrees below the shots. That settles VEH-06 for the Atlas and leaves VEH-01 and VEH-05 as its blocker.
+The mounted guns have their own first person since 2026-11-25 (research/le3-mounted-guns.md) and one was manned, fired from its grips and left on this build; whether the hands sit on the handles is still to be seen.
+
 # Contract by contract
 
 "LE1 guard" means the module's body is inside `#if defined(MEVR_GAME_LE1)`. ME3's game modes are 0 on foot, 1 vehicle,

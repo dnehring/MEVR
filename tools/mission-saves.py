@@ -298,14 +298,26 @@ class Mission:
             flags.update(self.bools_of(number))
         return flags, applied
 
+    def switch(self, key):
+        """(streaming state, on) of an op that switches one."""
+        return (self.linked(key, 'State Name', 'NameValue', self.prop(self.ops[key], 'StateName')),
+                bool(self.linked(key, 'New Value', 'bValue', self.prop(self.ops[key], 'NewValue', False))))
+
     def states(self, checkpoint):
         """{streaming state: on} at the checkpoint, every state the mission's volumes know listed."""
         known = {s['state']: False for v in self.volumes for s in v['states'] if not plain(s['state'])}
         for key in self.ran(checkpoint, STATES):
-            name = self.linked(key, 'State Name', 'NameValue', self.prop(self.ops[key], 'StateName'))
+            name, on = self.switch(key)
             if not plain(name):
-                known[name] = bool(self.linked(key, 'New Value', 'bValue', self.prop(self.ops[key], 'NewValue', False)))
+                known[name] = on
         return known
+
+    def left(self, checkpoint):
+        """Whether the checkpoint's part switched itself off before its save: its own script turned a state that shows it off."""
+        package = checkpoint['package']
+        showing = {s['state'] for v in self.volumes for s in v['states'] if package.lower() in (n.lower() for n in s['visible'])}
+        return any(key[0] == package and not on and name in showing
+                   for key in self.ran(checkpoint, STATES) for name, on in [self.switch(key)])
 
     @staticmethod
     def inside(volume, at, margin=60):
@@ -363,16 +375,19 @@ class Mission:
         if yaw is None:
             yaw = self.facing(at, package)
         states = self.states(checkpoint)
-        opened = self.show(package, at, states)
+        # A part that switched itself off before its save (Jacob's landing fight: state_AssaultDone, then the save) stays off.
+        handed = not self.shows(package, at, states) and self.left(checkpoint)
+        opened = None if handed else self.show(package, at, states)
         if opened:
             doubts.append(f'{opened} turned on to show its package')
-        if not self.shows(package, at, states):
+        if not handed and not self.shows(package, at, states):
             doubts.append('its package does not show there')
         if checkpoint['op'] and not checkpoint['guid']:
             doubts.append('no saved bool: only its plot says where it is')
         visible, loaded = self.shown(at, states)
         flags, applied = self.plot(checkpoint)
-        return dict(at=at, yaw=yaw, how=how, states=states, visible=visible, loaded=loaded, flags=flags, transitions=applied, doubts=doubts)
+        return dict(at=at, yaw=yaw, how=how, states=states, visible=visible, loaded=loaded, flags=flags, transitions=applied, doubts=doubts,
+                    handed=handed)
 
     def special(self):
         """The placed mounted guns, and where the script brings in the player's Atlas."""
@@ -502,7 +517,8 @@ def write_mission(le3, base, name, args):
         row = dict(number=checkpoint['number'], label=checkpoint['label'], package=checkpoint['package'], path=checkpoint['path'],
                    guid=checkpoint['guid'], file=file.name, sha256=sha, at=[round(v, 1) for v in candidate['at']], yaw=round(candidate['yaw'], 1),
                    how=candidate['how'], doubts=candidate['doubts'], states=[n for n, on in candidate['states'].items() if on],
-                   visible=candidate['visible'], transitions=candidate['transitions'], written=datetime.datetime.now().isoformat(timespec='seconds'))
+                   visible=candidate['visible'], transitions=candidate['transitions'], handed=candidate['handed'],
+                   written=datetime.datetime.now().isoformat(timespec='seconds'))
         known['saves'] = sorted([r for r in known['saves'] if r['number'] != row['number']] + [row], key=lambda r: r['number'])
         show_row(row)
     manifest.write_text(json.dumps(known, indent=1), encoding='utf-8')
@@ -573,7 +589,11 @@ def judge_load(row, evidence, reach=1500):
     if away > reach:
         wrong.append(f'{away / 100:.0f} m from its place, at {at}')
     shown = re.search(rf'(?mi)^\s*{re.escape(row["package"])} loaded=(\d) visible=(\d)', evidence.get('chunks') or '')
-    if shown and shown.groups() != ('1', '1'):
+    if row.get('handed'):  # its own script had switched it off: what it handed on to has to stand there
+        missing = [n for n in row['visible'] if not re.search(rf'(?mi)^\s*{re.escape(n)} loaded=1 visible=1', evidence.get('chunks') or '')]
+        if missing or not row['visible']:
+            wrong.append('what follows its package not shown: ' + ', '.join(missing or ['nothing known']))
+    elif shown and shown.groups() != ('1', '1'):
         wrong.append(f'{row["package"]} not shown')
     note = f'game mode {mode}, {pawn}, {away / 100:.0f} m from its place'
     return ('off', '; '.join(wrong) + f' ({note})') if wrong else ('ok', note)

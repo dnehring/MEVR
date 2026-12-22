@@ -78,7 +78,7 @@ left trigger while pushing forward, `lt`/`rt` hold the left/right trigger alone 
 `stick@90+rt:1.5` is the stick to the right with the right trigger held (tools/le2-halcyon-run/galaxy-steps.ps1 steers the
 galaxy map's ship so). Three more parts for a fight (tools/walk-to.ps1, tools/le2-halcyon-run/smoke-owner-save.ps1): `grip` holds
 the right grip for that segment (a gun drawn by a holster stays in the hand; a segment without it lets go, unlike --grip, which
-holds it throughout), `turn@X` pushes the right stick X (-1..1: the game's own turn, [Comfort] turn = game) and `aim@YAW@PITCH`
+holds it throughout), `turn@X[@Y]` pushes the right stick X, Y (-1..1: the game's own turn, [Comfort] turn = game) and `aim@YAW@PITCH`
 points the right controller YAW degrees right of and PITCH degrees above where the head faces (the hand aims, the head stays):
 `stand+grip+aim@20@15+rt:0.3` fires once at something 20 degrees right and 15 up. For the left hand: `lgrip` holds the left
 grip for that segment, and `lat@X@Y@Z` puts the left hand at a tracking-space point (a holster's centre as a snapshot's
@@ -361,11 +361,11 @@ def main():
                 return (*pose[:4], pose[4] + df * ahead[0] + dr * right[0], pose[5] + dy, pose[6] + df * ahead[2] + dr * right[2])
 
             seg_grip = grip if grip else (1.0 if "grip" in parts else 0.0)
-            turn_x = 0.0
+            turn_x = turn_y = 0.0
             hand = right_hand
             for part in parts:
                 if part.startswith("turn@"):
-                    turn_x = max(-1.0, min(1.0, float(part.split("@")[1])))
+                    turn_x, turn_y = ([max(-1.0, min(1.0, float(v))) for v in part.split("@")[1:3]] + [0.0])[:2]
                 elif part.startswith("aim@"):
                     fields = part.split("@")
                     aim_pitch = float(fields[2]) if len(fields) > 2 else 0.0
@@ -417,7 +417,7 @@ def main():
                                1.0 if "lt" in parts else 0.0,
                                1.0 if parts & {"back-button", "lgrip"} else 0.0, sx * stick, sy * stick, *lh, *lh,
                                (valid if tracking in ("both", "right") else 0) | (2 if parts & {"a", "sprint"} else 0) | (1 if "r3" in parts else 0) | (4 if "b" in parts else 0),
-                               trigger, seg_grip, turn_x, 0.0, *rh, *rh))
+                               trigger, seg_grip, turn_x, turn_y, *rh, *rh))
             if floor_payload:  # the eyes over the floor: standing plus this frame's drop
                 f.write(FLOOR.pack(FLOOR_STAGE, stand_eye + dy))
     starts = [sum(seconds for _, seconds in steps[:k]) for k in range(len(steps))]
