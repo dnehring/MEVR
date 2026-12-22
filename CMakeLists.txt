@@ -1687,6 +1687,8 @@ if (MEVR_BUILD_TESTS)
         # The owner's scene trails replayed through the root lock (tools/scene-trail-replay.py).
         add_test(NAME mevr-scene-trail-replay COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneTrailReplayTests.py)
         add_test(NAME mevr-le3-save COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/Le3SaveTests.py)
+        # ME3's mission saves (tools/mission-saves.py, research/135): checkpoints, plot, streaming, the written save, the verdicts.
+        add_test(NAME mevr-mission-saves COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/MissionSavesTests.py)
         # The QA combinations (tools/qa-combos, research/88): the sequels' re-encoder, the spec, the save adapters, the check.
         add_test(NAME mevr-qa-combos COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/QaComboTests.py)
         add_test(NAME mevr-le2-session COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/qa-le2/test-session.py)

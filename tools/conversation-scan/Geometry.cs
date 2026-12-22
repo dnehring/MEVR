@@ -18,7 +18,7 @@ internal static class Geometry
 {
     static float[] Point(Vector3 p) => new[] {p.X,p.Y,p.Z};
 
-    static Matrix4x4 ComponentTransform(ExportEntry actor, ExportEntry component)
+    internal static Matrix4x4 ComponentTransform(ExportEntry actor, ExportEntry component)
     {
         var props = component.GetProperties();
         Vector3 translation = props.GetProp<StructProperty>("Translation") is {} v ? CommonStructs.GetVector3(v) : Vector3.Zero;

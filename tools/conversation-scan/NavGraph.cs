@@ -117,7 +117,7 @@ internal static class NavGraph
 
     // Every package file by name: the base CookedPCConsole, then each DLC's (a DLC's copy replaces the base's, as the game mounts
     // the patch DLC over it).
-    static Dictionary<string, (string path, string source)> Index(string root)
+    internal static Dictionary<string, (string path, string source)> Index(string root)
     {
         var index = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase);
         var folders = new List<(string folder, string source)>();
@@ -139,33 +139,16 @@ internal static class NavGraph
         return index;
     }
 
-    public static int Run(string root, string outPath, string persistents, int threads, bool withNodes, bool doorsShut)
+    // The packages the persistent levels stream, transitively (ME3's BioP streams its BioA and BioD, whose BioTriggerStreams
+    // stream the sub-levels): every package name a streaming object carries (LevelStreaming's PackageName, a BioTriggerStream's
+    // states' chunk names: most sub-levels have no LevelStreaming object; the streaming actions' levels). `missing`: a streamed
+    // level this folder lacks (a DLC not given, a level name never shipped).
+    internal static string[] Streamed(Dictionary<string, (string path, string source)> index, IEnumerable<string> heads, out string[] missing)
     {
-        InspectionContext.Initialize();
-        try
-        {
-            Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal;  // a game may be running
-        }
-        catch
-        {
-        }
-        var started = Stopwatch.StartNew();
-        var index = Index(root);
-        string[] heads = persistents.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        // The packages the persistent levels stream, transitively (ME3's BioP streams its BioA and BioD, whose BioTriggerStreams
-        // stream the sub-levels): every package name a streaming object carries (LevelStreaming's PackageName, a BioTriggerStream's
-        // states' chunk names: most sub-levels have no LevelStreaming object; the streaming actions' levels).
         var wanted = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var queue = new Queue<string>();
         foreach (string head in heads)
-        {
-            if (!index.ContainsKey(head))
-            {
-                Console.Error.WriteLine($"{head}: no such package");
-                return 1;
-            }
             if (wanted.Add(head)) queue.Enqueue(head);
-        }
         var absent = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         while (queue.Count > 0)
         {
@@ -181,12 +164,36 @@ internal static class NavGraph
                     }
                     else if (name.StartsWith("Bio", StringComparison.OrdinalIgnoreCase))
                     {
-                        absent.Add(name);  // a streamed level this folder lacks (a DLC not given, a level name never shipped)
+                        absent.Add(name);
                     }
                 }
         }
-        var files = wanted.Where(w => !w.Contains("_LOC_", StringComparison.OrdinalIgnoreCase)).ToArray();
-        var missing = absent.ToArray();
+        missing = absent.ToArray();
+        return wanted.Where(w => !w.Contains("_LOC_", StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
+
+    public static int Run(string root, string outPath, string persistents, int threads, bool withNodes, bool doorsShut)
+    {
+        InspectionContext.Initialize();
+        try
+        {
+            Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal;  // a game may be running
+        }
+        catch
+        {
+        }
+        var started = Stopwatch.StartNew();
+        var index = Index(root);
+        string[] heads = persistents.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (string head in heads)
+        {
+            if (!index.ContainsKey(head))
+            {
+                Console.Error.WriteLine($"{head}: no such package");
+                return 1;
+            }
+        }
+        string[] files = Streamed(index, heads, out string[] missing);
 
         var nodes = new ConcurrentBag<Node>();
         var guids = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);

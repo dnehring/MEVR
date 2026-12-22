@@ -144,6 +144,16 @@ internal static class Program
             string threads = args.SkipWhile(a => a != "--threads").Skip(1).FirstOrDefault();
             return NavGraph.Run(args[0], args[1], navGraph, threads != null ? int.Parse(threads) : 4, args.Contains("--with-nodes"), args.Contains("--doors-shut"));
         }
+        string missionGraph = args.SkipWhile(a => a != "--mission-graph").Skip(1).FirstOrDefault();
+        if (missionGraph != null)
+        {
+            string threads = args.SkipWhile(a => a != "--threads").Skip(1).FirstOrDefault();
+            return MissionGraph.Run(args[0], args[1], missionGraph, threads != null ? int.Parse(threads) : 6);
+        }
+        if (args.Contains("--plot-events"))
+        {
+            return MissionGraph.PlotEvents(args[0], args[1]);
+        }
         if (args.Contains("--traversal-census"))
         {
             string threads = args.SkipWhile(a => a != "--threads").Skip(1).FirstOrDefault();
