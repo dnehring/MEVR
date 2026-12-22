@@ -8,6 +8,7 @@ a load the sequence finds it still set ("Was this save just loaded?") and fires 
 there. So a save written with the mission's map, the checkpoint's place, its plot, its streaming states and its saved bool set
 is the save the game would have made there.
 
+  python tools/mission-saves.py scanner                        builds tools/conversation-scan for `scan` (once, and after a change to it)
   python tools/mission-saves.py scan BioP_Cat004 [...]         the mission's script from the installed game (tools/conversation-scan)
   python tools/mission-saves.py list BioP_Cat004 [--json]      its checkpoints, in order, with what is known about each
   python tools/mission-saves.py places [--kind atlas|gun]      where the scanned missions have an Atlas or a mounted gun
@@ -45,7 +46,7 @@ HERE = Path(__file__).resolve().parent
 SCENES = Path(os.environ.get('LOCALAPPDATA', '.')) / 'MEVR' / 'scene-data'
 DATA = Path(os.environ.get('MEVR_MISSION_DATA') or SCENES / 'le3' / 'missions')
 NAV = Path(os.environ.get('MEVR_MISSION_NAV') or SCENES / 'le3' / 'reach' / 'nav')
-SCANNER = SCENES / 'scanner' / 'conversation-scan.exe'
+SCANNER = SCENES / 'scanner-missions' / 'conversation-scan.exe'  # our own build (`scanner`): the shared one can lack --mission-graph
 GAME = Path('C:/Program Files (x86)/Steam/steamapps/common/Mass Effect Legendary Edition/Game/ME3/BioGame')
 
 SAVES = ('SFXSeqAct_SaveGame', 'SFXSeqAct_ForcedSaveGame')
@@ -529,7 +530,25 @@ def show_row(row):
           f'{(row["how"] or "")[:40]:40} {"; ".join(row["doubts"])}')
 
 
+def scanned(path, mode):
+    """What is wrong with a fresh scan, or None: a scanner without the mode still exits 0, with a plain scan's empty file."""
+    lines = path.read_text(encoding='utf-8').splitlines() if path.exists() else []
+    if mode[0] == '--plot-events':
+        return None if len(lines) > 1 else 'no plot transitions'
+    last = json.loads(lines[-1]) if lines else {}
+    return None if last.get('kind') == 'summary' and last.get('packages') else 'no packages of the mission'
+
+
+def build_scanner(args):
+    if not args.lex_dir.is_dir():
+        raise MissionError(f'no Legendary Explorer at {args.lex_dir}: --lex-dir <its folder>')
+    return subprocess.run(['dotnet', 'build', str(HERE / 'conversation-scan' / 'ConversationScan.csproj'), '-c', 'Release', '-v', 'q', '-o',
+                           str(SCANNER.parent), f'-p:LexDir={args.lex_dir}']).returncode
+
+
 def scan(args):
+    if not Path(args.scanner).exists():
+        raise MissionError(f'no scanner at {args.scanner}: python tools/mission-saves.py scanner')
     DATA.mkdir(parents=True, exist_ok=True)
     jobs = [(f'{m.lower()}.jsonl', ['--mission-graph', m]) for m in args.maps]
     if not (DATA / 'plot-events.jsonl').exists():
@@ -539,8 +558,11 @@ def scan(args):
         fresh = DATA / (name + '.new')
         fresh.unlink(missing_ok=True)
         done = subprocess.run([str(args.scanner), str(args.game), str(fresh), *mode, '--game', 'LE3', '--threads', str(args.threads)])
-        failed += done.returncode != 0
-        if done.returncode == 0:
+        wrong = f'exit {done.returncode}' if done.returncode else scanned(fresh, mode)
+        if wrong:  # the scan that is there stays
+            failed += 1
+            print(f'{name}: {wrong}, not replaced (is {args.scanner} older than the source? python tools/mission-saves.py scanner)', file=sys.stderr)
+        else:
             os.replace(fresh, DATA / name)
     return int(failed > 0)
 
@@ -630,6 +652,10 @@ def dictionary(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
+    one = commands.add_parser('scanner')
+    one.add_argument('--lex-dir', type=Path, default=Path(os.environ.get('MEVR_LEX_DIR') or HERE.parent / 'mod-manager' / 'ME3TweaksModManager' / 'data'
+                                                          / 'ExternalTools' / 'Legendary Explorer (Nightly)'))
+    one.set_defaults(run=build_scanner)
     one = commands.add_parser('scan')
     one.add_argument('maps', nargs='+')
     one.add_argument('--game', default=GAME)

@@ -68,6 +68,7 @@ Read the one whose "when" matches before starting that kind of work.
 | perf-measurement | Anything that may cost or save frame time; stutter reports; choosing a performance default |
 | first-person-scene-audit | Any first-person conversation or scripted-walk change; scene regressions |
 | qa-combinations | A check that needs a class, powers, ranks or weapons there is no save for |
+| mission-saves | Reaching, replaying or auditing a part of a mission without a hand-made save (ME3); editing a save; testing the Atlas or a mounted gun |
 | game-data-census | "Which / how many / every ... in the game" questions, answered offline from the game files; regenerating generated tables |
 | native-code | A native function, global, vtable slot or raw exe address; a hook |
 | game-screen-to-hologram | Turning one of LE1's full-screen game screens into an in-world hologram |

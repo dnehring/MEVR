@@ -13,6 +13,7 @@ sits 9.4 degrees below where it shoots.
 ## 1. How to use it
 
 ```powershell
+python tools/mission-saves.py scanner                                # once: builds the scanner (the shared one can be too old)
 python tools/mission-saves.py scan BioP_Cat004                       # once per mission: its script, from the installed game
 python tools/mission-saves.py list BioP_Cat004                       # its checkpoints, in order, and what is doubtful about each
 python tools/mission-saves.py write BioP_Cat004 BioP_GthN7a --base <save.pcsav>      # a save at every checkpoint with a place
@@ -104,6 +105,18 @@ owner chooses first.
 Boarding once needed a second A at about 37 fps (atlas-near, cause unknown), and six presses failed while the game drew 2-3
 frames in 10 s (section 6). At normal speed the first A boarded it in each of the three full runs since (v2, c, pitch).
 
+**Its arms on the player's hands** (the owner's idea, 2026-12-22: as in Titanfall 2; not decided, nothing built). Read offline from
+`SFXPawn_Atlas.pcc`, `CRB_ATA_NKDa_MDL` (50 bones; rest places in units, forward, right, up):
+
+- Left: `leftArmClav`, `LeftShoulder` (-5, -101, 272), `LeftArm` (-37, -102, 214), `LeftHand` (14, -111, 152), two two-bone claws
+  (`LeftClaw01/02`, `RightClaw01/02`, all on this hand), `Socket_Claw`. Shoulder to hand about 148.
+- Right: `rightArmClav`, `RightShoulder` (-5, 101, 272), `RightArm` (-37, 101, 214), `rightCannon` / `RightHand`, `Socket_cannon`:
+  the muzzle. Shoulder to `RightHand` about 187.
+- So each arm is the clavicle, upper arm, forearm and hand that `engine/BonePose` and `core/ik/ArmPose` solve. The player's
+  `ViewPitchMin/Max` is 22.5 degrees each way; `AtlasMelee`, `AtlasHeavyMelee` and `AtlasSyncMelee` are its melee actions.
+- At rest the arms hang below the canopy: none is in view in the cockpit pictures. **[verify]** in the game that they are drawn from
+  inside, that they come into view when raised, and that posing them doesn't fight `AimNodes` or the melee animations.
+
 ### The mounted gun on this build
 
 Rannoch's tower gun from GthN7a 12, `mounted-gun-use.ps1` (it now fires while both hands hold the grips): refused from 3 m,
@@ -159,3 +172,4 @@ check: a 0.25 s press is lost at that speed.
 2. The final mission (section 6): what its start asks of the plot.
 3. The "turned on" class: read what each level's `LevelIsLive` asks of the plot, and set that instead of the streaming state.
 4. The guns of section 4 not yet manned from a save, and Leviathan's two mechs.
+5. ME2: the checkpoints are found, the saves are not written yet (what is missing: the skill `mission-saves`, section 5).

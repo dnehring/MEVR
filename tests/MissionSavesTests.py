@@ -176,6 +176,16 @@ class Verdicts(unittest.TestCase):
     def verdict(self, **evidence):
         return ms.judge_load(self.ROW, dict(dict(map='BioP_Tst001', state=STATE), **evidence))[0]
 
+    def test_an_old_scanners_empty_file_is_no_scan(self):
+        with tempfile.TemporaryDirectory(prefix=f'mevr-mission-{os.getpid()}-') as folder:
+            path = Path(folder) / 'x.jsonl'
+            graph, plot = ['--mission-graph', 'BioP_Tst001'], ['--plot-events']
+            self.assertTrue(ms.scanned(path, graph))
+            path.write_text('', encoding='utf-8')
+            self.assertTrue(ms.scanned(path, graph) and ms.scanned(path, plot))
+            path.write_text(json.dumps(dict(kind='package')) + '\n' + json.dumps(dict(kind='summary', packages=1)) + '\n', encoding='utf-8')
+            self.assertIsNone(ms.scanned(path, graph))
+
     def test_verdicts(self):
         self.assertEqual(self.verdict(chunks='BioD_Tst001_100Yard loaded=1 visible=1'), 'ok')
         self.assertEqual(self.verdict(chunks='BioD_Tst001_100Yard loaded=1 visible=0'), 'off')
