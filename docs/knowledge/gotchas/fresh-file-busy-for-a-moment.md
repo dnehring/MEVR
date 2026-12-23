@@ -6,7 +6,7 @@ tags: [install, tests, windows, antivirus, flaky]
 status: stable
 timestamp: 2026-11-06T20:30:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-06T20:30:00Z }
-bitten: [2026-11-06, 2026-11-06, 2026-11-06, 2026-11-12]
+bitten: [2026-11-06, 2026-11-06, 2026-11-06, 2026-11-12, 2026-12-23]
 ---
 
 # Symptom
@@ -58,6 +58,9 @@ failing check's `its error:` line gives the file and the Windows error.
 - Measured after the fix: see research/33 "Files busy for a moment".
 - `tools/land-on-main.py`: every merged file's index is set before any is written, each write retried for 5 s, a file still
   busy named for a hand merge (exit 1), never a crash halfway.
+- `tools/cmake/EmbedText.cmake` (2026-12-23: `EmbedText.cmake:16 (file): file failed to open for writing (Permission denied)`,
+  `MSB8066` on `kFfxA.cpp.rule`, two builds in three): not the antivirus but our own projects, each generating the same
+  shader file at once. Each writes a name of its own and moves it into place; an identical file already there is fine.
 
 # Citations
 
