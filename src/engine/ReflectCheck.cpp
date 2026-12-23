@@ -3429,6 +3429,30 @@ void CheckLe3MountedGun() {
     CheckField("Engine.PrimitiveComponent", "LastRenderTime", SDK_FIELD(UPrimitiveComponent, LastRenderTime));
 }
 
+// game/AtlasArms (research/135 section 4): the machine's arms drawn on the player's hands (a carrier's mesh component on the
+// pawn), the cannon's aim trace, the claw's melee.
+void CheckLe3AtlasArms() {
+    CheckClass<ASkeletalMeshActorSpawnable>("Engine.SkeletalMeshActorSpawnable");
+    CheckField("Engine.PrimitiveComponent", "LightEnvironment", SDK_FIELD(UPrimitiveComponent, LightEnvironment));
+    CheckField("Engine.PrimitiveComponent", "Translation", SDK_FIELD(UPrimitiveComponent, Translation));
+    CheckField("Engine.PrimitiveComponent", "Rotation", SDK_FIELD(UPrimitiveComponent, Rotation));
+    CheckField("Engine.PrimitiveComponent", "Scale", SDK_FIELD(UPrimitiveComponent, Scale));
+    CheckFunction("Engine.Actor.Spawn");
+    CheckFunction("Engine.Actor.AttachComponent");
+    PARAM(AActor_execAttachComponent_Parms, "Engine.Actor.AttachComponent", NewComponent);
+    CheckFunction("Engine.Actor.DetachComponent");
+    PARAM(AActor_execDetachComponent_Parms, "Engine.Actor.DetachComponent", ExComponent);
+    CheckFunction("Engine.PrimitiveComponent.SetTranslation");
+    PARAM(UPrimitiveComponent_execSetTranslation_Parms, "Engine.PrimitiveComponent.SetTranslation", NewTranslation);
+    CheckFunction("Engine.PrimitiveComponent.SetRotation");
+    PARAM(UPrimitiveComponent_execSetRotation_Parms, "Engine.PrimitiveComponent.SetRotation", NewRotation);
+    CheckFunction("Engine.PrimitiveComponent.SetScale");
+    PARAM(UPrimitiveComponent_execSetScale_Parms, "Engine.PrimitiveComponent.SetScale", NewScale);
+    CheckFunction("SFXGame.BioPawn.StartCustomAction");
+    PARAM(ABioPawn_eventStartCustomAction_Parms, "SFXGame.BioPawn.StartCustomAction", NewAction);
+    PARAM(ABioPawn_eventStartCustomAction_Parms, "SFXGame.BioPawn.StartCustomAction", ReturnValue);
+}
+
 void CheckLe3PhysicalCover() {
     CheckClass<ASFXPawn_PlayerParty>("SFXGame.SFXPawn_PlayerParty");
     CheckField("SFXGame.BioPawn", "CurrentLink", SDK_FIELD(ABioPawn, CurrentLink));
@@ -5096,6 +5120,7 @@ bool Run(hook::Context& context) {
     CheckLe3WorldUi();
     CheckLe3ScreenReticle();
     CheckLe3MountedGun();
+    CheckLe3AtlasArms();
 #endif
 #if defined(MEVR_GAME_LE2)
     CheckTraversal();

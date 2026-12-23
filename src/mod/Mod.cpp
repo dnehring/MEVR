@@ -108,6 +108,7 @@
 #include "game/GalaxyProjectorFlow.hpp"  // the ray's haptics (game/GalaxyRay)
 #endif
 #include "game/Mako.hpp"
+#include "game/AtlasArms.hpp"
 #include "game/MountedGun.hpp"
 #include "game/Holsters.hpp"
 #include "game/CockpitRuntime.hpp"
@@ -1860,6 +1861,7 @@ void PublishStatus() {
         full += ", \"powerArc\": " + game::power_arc::StatusJson();  // research/86 section 10.10
 #if defined(MEVR_GAME_LE3)
         full += ", \"mountedGun\": " + game::mounted_gun::StatusJson();  // research/le3-mounted-guns.md
+        full += ", \"atlas\": " + game::atlas_arms::StatusJson();  // research/135 section 4
 #endif
         full += ", \"traversal\": " + game::traversal::StatusJson();
         // The level's package, for a bug report's "The moment" (research/100): the World's path up to its first dot.
@@ -2048,6 +2050,7 @@ void Heartbeat() {
         game::mako::LogStats();
 #if defined(MEVR_GAME_LE3)
         game::mounted_gun::LogStats();
+        game::atlas_arms::LogStats();
 #endif
         game::mako_gunner::LogStats();
         game::mako_controls::LogStats();
@@ -2340,6 +2343,11 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
             game::mounted_gun::Tick(deltaSeconds, gunLink);
             if (game::mounted_gun::AimRay()) {
                 EnsureCallFunctionHook();  // the gun's shots are aimed in the script hook (game/hand_aim)
+            }
+            // ME3's Atlas (research/135 section 4): its two arms on the player's hands, the cannon's aim, the left hand's swing.
+            game::atlas_arms::Tick(deltaSeconds, game::atlas_arms::Link{gunLink.mainMenuOpen, gunLink.haptic});
+            if (game::atlas_arms::AimRay()) {
+                EnsureCallFunctionHook();
             }
         }
 #endif
@@ -2885,6 +2893,7 @@ MEVR_MOD_API void MevrModShutdown() {
     game::mako_gunner::Shutdown();  // the gunner's triggers let go
 #elif defined(MEVR_GAME_LE3)
     game::mounted_gun::Shutdown();  // a held test fire let go, the gun forgotten
+    game::atlas_arms::Shutdown();  // the drawn arms taken off the machine
 #endif
     game::body_calibration::Shutdown();
     game::menu_pause::Shutdown(exiting);  // unpauses the game if the main menu paused it

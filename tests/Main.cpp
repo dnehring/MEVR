@@ -13252,6 +13252,8 @@ int RunVfxBoltTests();
 int RunPowerArcTests();
 // tests/GunSeatTests.cpp: a gun the player mans (core/vr/GunSeat, research/le3-mounted-guns.md).
 int RunGunSeatTests();
+// tests/MechArmsTests.cpp: a machine's arms on the player's hands (core/ik/MechArms, research/135 section 4).
+int RunMechArmsTests();
 // tests/GunGripsTests.cpp: a mounted gun swung by the hands on its grips (core/vr/GunGrips, research/le3-mounted-guns.md section 8).
 int RunGunGripsTests();
 // tests/GunHoldTests.cpp: the weapon sight picture's fixed grip (core/vr/GunHold, research/126).
@@ -13618,6 +13620,7 @@ int main() {
     gFailures += RunVfxBoltTests();
     gFailures += RunPowerArcTests();
     gFailures += RunGunSeatTests();
+    gFailures += RunMechArmsTests();
     gFailures += RunGunGripsTests();
     gFailures += RunGunHoldTests();
     gFailures += RunBodyHeadingTests();

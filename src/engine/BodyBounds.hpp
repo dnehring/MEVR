@@ -32,7 +32,14 @@ void Pad(void const* const* meshes, int count, float padUnits);
 // Other bodies posed away from their reference pose, each set by its own owner (Pad above is the player's, rewritten every
 // tick by game/ArmIk). The skycab's passenger (game/SkycarPassenger): a head whose box is its standing pose's, a metre above
 // where she sits, culled when the view looks down past it.
-enum class Other { SkycarPassenger, SkycarRear, Count };
+enum class Other {
+    SkycarPassenger,
+    SkycarRear,
+#if defined(MEVR_GAME_LE3)
+    AtlasArms,  // the machine's arms drawn on the player's hands (game/AtlasArms)
+#endif
+    Count
+};
 inline constexpr int kMaxOtherMeshes = 4;
 void PadOther(Other owner, void const* const* meshes, int count, float padUnits);
 

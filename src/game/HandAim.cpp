@@ -13,6 +13,7 @@
 #include "game/BodyCalibration.hpp"
 #include "game/HeadTracking.hpp"
 #include "game/Mako.hpp"
+#include "game/AtlasArms.hpp"
 #include "game/MountedGun.hpp"
 #include "game/Player.hpp"
 #include "game/Sights.hpp"
@@ -285,6 +286,12 @@ void Apply(ue3::Object* context, ue3::Rotator* result, char const* tag) {
         // right controller's ray hits, from where the weapon starts them. Only while the hand aims a manned gun (game mode 1).
         *result = rotation;
         write_journal::Wrote("HandAim.aim (mounted gun)", result);
+        gLastPath = Path::Game;
+        gLastRayValid = false;
+    } else if (atlas_arms::ShotRotation(*result, rotation)) {
+        // ME3's Atlas (research/135 section 4): the cannon's shots toward what the right hand's ray hits (game mode 2 only).
+        *result = rotation;
+        write_journal::Wrote("HandAim.aim (Atlas)", result);
         gLastPath = Path::Game;
         gLastRayValid = false;
 #endif
@@ -776,6 +783,15 @@ vr::aim_ray::Ray AimRay() {
         }
         gRaysPublished.fetch_add(1, std::memory_order_relaxed);
         return *gun;
+    }
+    if (auto const cannon = atlas_arms::AimRay()) {
+        gRayStatus = "the Atlas's aim ray";
+        if (gRayStatus != gLoggedRayStatus) {
+            log::Info("hand aim: aim ray {}", gRayStatus);
+            gLoggedRayStatus = gRayStatus;
+        }
+        gRaysPublished.fetch_add(1, std::memory_order_relaxed);
+        return *cannon;
     }
 #endif
     char const* why = gEnabled ? WhyNoBarrel() : "hand aim off";

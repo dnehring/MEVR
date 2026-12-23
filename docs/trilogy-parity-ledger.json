@@ -118,6 +118,7 @@
     "game/AnimDriver",
     "game/ArmFxProbe",
     "game/ArmIk",
+    "game/AtlasArms",
     "game/AuthoredMoment",
     "game/BioticCharge",
     "game/BioticGod",
@@ -467,6 +468,7 @@
     "game/AnimDriver",
     "game/ArmFxProbe",
     "game/ArmIk",
+    "game/AtlasArms",
     "game/AuthoredMoment",
     "game/BioticCharge",
     "game/BioticGod",
@@ -820,6 +822,7 @@
     "game/AnimDriver",
     "game/ArmFxProbe",
     "game/ArmIk",
+    "game/AtlasArms",
     "game/AuthoredMoment",
     "game/BioticCharge",
     "game/BioticGod",
@@ -1789,6 +1792,29 @@
     }
    },
    "namespace": "game::arm_ik"
+  },
+  "game/AtlasArms": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::atlas_arms"
   },
   "game/AuthoredMoment": {
    "games": {

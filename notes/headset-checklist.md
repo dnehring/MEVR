@@ -1657,6 +1657,13 @@ reads them) and the game's `Logs\LE2MEVR.log` / `LE3MEVR.log`.
       the omni-tool and the screen follow the left wrist, and the right index fingertip presses Journal and Squad. Also the
       weapon and power wheels: the hands go on moving while the game is paused. Log `paused body:`.
 
+### ME3's Atlas on your hands (T35, 2026-12-23; docs/systems/mako.md "ME3's Atlas")
+- [ ] In Grissom Academy's dock bay (the mission save `BioP_OmgJck` 1600) walk to the empty Atlas and press A. Raise both hands:
+      the cannon follows your right hand and the claw your left, where you feel them. Too heavy or too light: `mevr atlas lag 0.04`
+      to `0.15`; too near or far: `mevr atlas scale 1.8` to `2.6`.
+- [ ] Point and fire (right trigger), then the rocket (left trigger): both land on the ring, up and down too. Close the claw with the left grip.
+- [ ] Swing the left hand hard: the claw smashes, and only on a real swing. B still smashes. Say if the smash moves your view.
+
 ### ME3's mounted guns (lane T35, 2026-11-25; research/le3-mounted-guns.md)
 - [ ] Drift (research/le3-mounted-guns.md section 16; none on the fake headset): at the Rannoch N7 tower gun hold both handles
       still for a minute, look around and lean, sweep the gun left and right a few times and come back to where you started, let

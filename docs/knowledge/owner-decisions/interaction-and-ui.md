@@ -108,6 +108,11 @@ button mapping or control flow goes to the owner as options before it is built o
   letting go only idles the gun, and the level ends the ride (`gg::KeepsPlayer`, `src/core/vr/GunGrips.hpp`). The owner found
   a seated mode "too bespoke". Other details (fire hand, reload, left trigger) go to the owner as options.
   [research/le3-mounted-guns.md](../../../research/le3-mounted-guns.md) sections 12-15, [trilogy-plan.md](../../trilogy-plan.md) T35.
+- **ME3's Atlas wears the player's arms** (2026-12-22, after Titanfall 2: "the arms are emulating our movement"; the owner chose
+  it "with the left-hand swing to validate"): the cannon follows the right hand and shoots where it points, our ring on the
+  target; the claw follows the left hand and a real swing is the game's melee, B still too; the reach is scaled to the
+  machine's with a slight lag for its weight; walking and turning stay on the sticks.
+  [mako.md "ME3's Atlas"](../../systems/mako.md#me3s-atlas), [research/135](../../../research/135-me3-mission-saves.md) section 4.
 - **One traversal system for ladders, the vault, ME1's mount and fall and ME3's gap jumps** (2026-11-21: "ensure that we
   maintain the build once/reuse"; ladders: "grip the ladder and then it would do the fade transition. It just needs to feel
   natural"). The owner approved all of research/81's recommendations: grip, then a dip to the other end

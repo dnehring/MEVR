@@ -159,6 +159,8 @@ without window focus.
 
 # What to do
 
+**Done since (2026-12-23):** steps 1 and 2 for the Atlas: its arms, hand aim, ring and rocket (docs/systems/mako.md "ME3's Atlas").
+
 Short, and all of it is the campaign pass's "special actors" work (T35, T52). In order:
 
 1. **Look at the Atlas as it is** (`tools/le2-halcyon-run/atlas-use.ps1` from a generated save, research/135). A save at an Atlas (Sur'Kesh, Grissom Academy or the Leviathan dive), loaded by

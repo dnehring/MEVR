@@ -6,9 +6,9 @@
 # snapshot. Judged: boarded (and on the first A), the strafes against each other, never thrown out, on foot again. What the
 # eyes and the guns do is read off the snapshots and the log. Results in the stretch's session folder, atlas-<tag>-<time>\.
 #
-#   tools\le2-halcyon-run\atlas-use.ps1 -Holder <you> [-Find Atlas] [-Tag a] [-NoPlace] [-StayIn]
+#   tools\le2-halcyon-run\atlas-use.ps1 -Holder <you> [-Find Atlas] [-Tag a] [-NoPlace] [-StayIn] [-BoardOnly]
 #
-# -NoPlace: Shepard already stands within reach. -StayIn: don't get out at the end.
+# -NoPlace: Shepard already stands within reach. -StayIn: don't get out at the end. -BoardOnly: only get in and stay in.
 param(
     [Parameter(Mandatory)][string]$Holder,
     [string]$Find = 'Atlas',
@@ -16,7 +16,8 @@ param(
     [double]$StandM = 1.9,   # the game's use reach: at 2.9 m from it A does nothing (2026-12-21)
     [string]$Tag = 'a',
     [switch]$NoPlace,
-    [switch]$StayIn
+    [switch]$StayIn,
+    [switch]$BoardOnly
 )
 $ErrorActionPreference = 'Stop'
 $W = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -89,7 +90,7 @@ Step 'enter' 'stand:1,a:0.25' 5
 $firstA = $rows[$rows.Count - 1].mode -eq 2
 if (-not $firstA) { Step 'enter2' 'stand:1,a:0.25' 5 }
 $in = $rows[$rows.Count - 1].mode -eq 2
-if ($in) {
+if ($in -and -not $BoardOnly) {
     # The head: held turned while the snapshot is taken, then ahead again.
     Step 'lookleft' 'look@-40@0:25' 1
     Step 'lookdown' 'look@0@-30:25' 1
@@ -106,13 +107,13 @@ if ($in) {
     if (-not $StayIn) { Step 'leave' 'stand:0.3,y:0.25' 6 }   # Y: the cockpit's own Exit prompt
 }
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $W 'tools\replay.ps1') -Stop | Out-Null
-Ask 'mevr reticles' | Out-Null
+if (-not $BoardOnly) { Ask 'mevr reticles' | Out-Null }
 $rows | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'steps.json') -Encoding utf8
 
 $by = @{}; foreach ($r in $rows) { $by[$r.step] = $r }
 function Off($a, $b) { if ($null -eq $a -or $null -eq $b) { return $null }; return ((($b - $a + 540) % 360 + 360) % 360) - 180 }   # b against a, -180..180
 $checks = [ordered]@{ entered = $in; firstA = $firstA }
-if ($in) {
+if ($in -and -not $BoardOnly) {
     $checks.walked = $by.back.movedM -gt 1
     # The two strafes against each other, not against the walk back: the squad stands behind and bends that one (2026-12-21).
     $across = Off $by.right.heading $by.left.heading

@@ -171,3 +171,34 @@ and the walls round it, rising and falling with the zoom as the V2's cabin light
   (`tools/hammerhead/build-patch.py --scope-only`, `--screen-only`), after `Firewalker.delta` on a stock mission, or from an
   installed v055 or 0.5.6's v056 (no stock backup needed; checked on a fake game, 2026-12-16 and 2026-12-21:
   `tools/hammerhead/test-setup.py --cockpit-mission --scoped-mission --game-toc`).
+
+## ME3's Atlas
+
+Piloting an Atlas is ME3's game mode 2, the pawn an `SFXPawn_Atlas`, the view in its cockpit (research/135 section 4). The owner,
+2026-12-22, after Titanfall 2: "the arms are emulating our movement". `game/AtlasArms` (ME3 only) over `core/ik/MechArms` (pure
+math, `tests/MechArmsTests.cpp`); `[Atlas]` in settings.ini:
+
+- **The cannon** (`handAim` 1): the right hand's ray, traced into the world (`aimRangeM` 200), is the aim point. The shots go there
+  through HandAim's `GetAdjustedAimFor` handler (from where `SFXWeapon.CalcWeaponFire` starts its trace), the hand reticle sits on it
+  (the host shows it in mode 2 too: `HalcyonLe3Bridge` `OverlayReticleMode`, `HandReticle`) and the game's low crosshair hides with
+  it. The barrel stays within `coneDeg` 80 of straight ahead. The right stick still turns the machine; it has no pitch.
+- **The arms** (`arms` 1): both drawn, the cannon on the right hand and the claw on the left, closed by the left grip. Each machine
+  hand is seen where the player's own is, `handScale` 2.2 times as far from the seat (for a 0.60 m arm; the calibrated arm length
+  scales it), as far as the arm reaches; beside the cockpit it stays outside the hull. The seat is the head's place at boarding, so
+  leaning looks round the arms. They trail the hands by `lagS` 0.08 s: the machine's weight.
+- **How they are drawn:** the game hides the whole machine while Shepard drives it, and hits, bases Shepard and hooks the camera on
+  that mesh, so it is left hidden and whole. A carrier's mesh component (`SkeletalMeshActorSpawnable`) with the same mesh and
+  materials hangs on the pawn; after the engine's pose it takes the machine's bones, both arms posed and every other bone folded to
+  a point. **Never give it a `ParentAnimComponent`:** the engine then draws the parent's bones and ignores its own (the first run:
+  posed 30,000 times, nothing seen). Its bounds are padded (`body_bounds::Other::AtlasArms`). The machine's own cannon arm is posed
+  too, for the muzzle flash and the tracer.
+- **The swing** (`swing` 1): a real stroke of the left hand (the player's own melee speed and travel from the calibration) starts
+  the game's smash (`BioPawn.StartCustomAction` 133), once a second at most; a slow push doesn't. B smashes as before.
+- **The rocket** (left trigger): until 2026-12-23 it could not be fired from the controllers at all: on foot the left trigger is
+  LB (`[Controls] leftTrigger = lb`), and the Atlas has its rocket on LT (`SFXGameModeAtlas.TightAim`). Piloting, `AdjustPad`
+  gives LT back. The game aims it level ahead when the trigger is pulled; until it leaves the machine the power's
+  `m_vLocationToAimAt` / `m_oTargetToAimAt` are the hand's (`StepRocket`; somebody under the ray is the one it seeks).
+- Sticks and getting out (Y) are the game's.
+- `mevr atlas [status | arms | aim | swing on|off|auto | lag <s> | scale <x> | melee | bones | copy | whole on|off]`; log `atlas:`;
+  snapshot `"mod"."atlas"`. Check: `tools/le2-halcyon-run/atlas-use.ps1 -BoardOnly`, then `atlas-arms.ps1`, on the save
+  `BioP_OmgJck` 1600 (skill `mission-saves`).

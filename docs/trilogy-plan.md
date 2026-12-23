@@ -1055,7 +1055,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   (2026-11-17); ME3's default, DEF2 (2026-11-17); ME3's action cameras, BETA13 (2026-11-28).
 
 #### T35 Vehicles: the Mako, the Hammerhead, the Atlas [G44]
-- **State:** LE1 done · LE2 Firewalker `BioD_N7DriveBy` cockpit packaged, remaining Hammerhead maps pending · LE3 mounted guns built (first person, the grips, the body kept, the hands on the handles, A never walks; fake headset) · the Atlas playable from its cockpit but aims level only, crosshair 9.4 degrees low (owner question: how it aims)
+- **State:** LE1 done · LE2 Firewalker `BioD_N7DriveBy` cockpit packaged, remaining Hammerhead maps pending · LE3 mounted guns built (first person, the grips, the body kept, the hands on the handles, A never walks; fake headset) · the Atlas's arms on the player's hands, hand aim and the left-hand swing built (fake headset; the headset left)
 - **The default is the chase camera** (the owner, 2026-11-28: "I haven't manually tested the hammerhead yet, vehicles may need
   to default to 3rd person driving (mako excluded)"): `[Experimental] HammerheadFirstPerson` 0 without the key
   (`plugin/HalcyonLe2.cpp`, the menu's `hh_cockpit` in `plugin/MainMenuSettings.cpp`); the cockpit is the menu's row. The
@@ -1074,9 +1074,12 @@ These unblock the most: almost every other entry gets smaller once they land.
 - Additional Hammerhead missions need their placed vehicles fitted and checked in game. They can reuse the Mako control geometry and panel code. ME3's Atlas and mounted guns need a safe fallback so they can't enter Shepard's input path, which is part of ME3's campaign pass (T52).
 - **ME3 by script** (2026-12-21, [research/135](../research/135-me3-mission-saves.md)): `tools/mission-saves.py` writes a save at
   every checkpoint of a mission and lists every mounted gun and player Atlas; `atlas-use.ps1` and `mounted-gun-use.ps1` play them.
-  Loaded in the game across the missions (its section 6). The tower gun fires from its grips. **The Atlas's blocker:** the
-  baseline drops the right stick's pitch and head aim is off, so it can't aim up or down; its crosshair on the HUD panel is 9.4
-  degrees below the shots. Next, after the owner's choice: the hand aims it as it does the Mako's turret (ring on the ray).
+  Loaded in the game across the missions (its section 6). The tower gun fires from its grips.
+- **The Atlas on the hands** (2026-12-23, `game/AtlasArms`, `core/ik/MechArms`; the owner's yes of 2026-12-22): the cannon
+  follows the right hand and shoots where it points, the ring on it; the claw follows the left, closed by the grip; a left-hand
+  stroke is the game's melee; the rocket fires again (LT was LB) and follows the hand. docs/systems/mako.md
+  "ME3's Atlas", research/135 section 4. Left: the headset, a fight, the hangar's Atlases, Leviathan's two mechs (other
+  classes: the arms stand down there).
 - **Where they are** (2026-11-25, [research/90](../research/90-sequel-vehicles-and-mounted-weapons.md), a census of the game
   files): ME3's mounted guns (game mode 1, `SFXVehicle_MountedGun`) in 9 static places and 2 moving ones (Priority: Rannoch's
   chase, the Rannoch N7 shuttle), the player's Atlas (Cerberus HQ's hangar, Grissom Academy's dock bay) and Leviathan's

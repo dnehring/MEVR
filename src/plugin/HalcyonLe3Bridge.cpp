@@ -244,11 +244,13 @@ bool OverlayLabel(OverlayContext const& context) noexcept {
 
 int OverlayReticleMode(OverlayContext const& context) noexcept {
     // On foot the ring; in a mounted gun (ME3's vehicle mode, 1) the ring only on a ray the mod publishes for the gun
-    // (plugin/HandReticle's vehicle rule; game/MountedGun's prototype, research/le3-mounted-guns.md). Never the Atlas yet.
+    // (plugin/HandReticle's vehicle rule; game/MountedGun, research/le3-mounted-guns.md), and the same in the Atlas (mode 2;
+    // game/AtlasArms, research/135 section 4).
     if (context.onFoot) {
         return 0;
     }
-    return mevr::engine::adapter::GameMode(context.lastGameMode) == mevr::engine::adapter::Mode::Vehicle ? context.lastGameMode : -1;
+    auto const mode = mevr::engine::adapter::GameMode(context.lastGameMode);
+    return mode == mevr::engine::adapter::Mode::Vehicle || mode == mevr::engine::adapter::Mode::Atlas ? context.lastGameMode : -1;
 }
 
 // Nothing of ME3's own: the galaxy map's stereo window on the CIC's projector is the shared composition's (plugin/

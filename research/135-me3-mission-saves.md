@@ -7,8 +7,8 @@ levels quickly, and test the Atlas and the mounted guns with it. This is ME3's c
 
 **State (2026-12-21): working in the game** on the fake headset; section 6 has the loads, section 4 the Atlas and the gun. Both
 kinds of checkpoint resume their fight: with a saved bool (GthN7a 12) and by the plot alone (Cat004 13: the hangar's troopers,
-Guardian and two Atlases came). The Atlas has two faults a player meets, both open: it can't aim up or down, and its crosshair
-sits 9.4 degrees below where it shoots.
+Guardian and two Atlases came). The Atlas had three faults a player meets (no aim up or
+down, the crosshair 9.4 degrees low, no rocket from a controller): closed 2026-12-23, its arms on the player's hands.
 
 ## 1. How to use it
 
@@ -95,17 +95,18 @@ What doesn't:
    head aim off, because on foot the hand aims. In the Atlas nothing aims in their place, so every shot goes out level.
 2. **The crosshair is 9.4 degrees below the shots.** The game's own (`SFXGUI_CrosshairReticle`, small and blue, alpha 100, not
    suppressed) is drawn on the body-locked HUD panel, 0.25 m below the eyes at 1.5 m: 1292 against 1108 of the eye's 2216 pixels
-   at 90 degrees. The rocket's scorch is at the view's centre (atlas-v2's fire and lt snapshots).
+   at 90 degrees. The scorch is at the view's centre (atlas-v2's fire and lt snapshots).
+3. **The rocket never fired from a controller** (found 2026-12-23; that scorch, taken for the rocket's, must have been the
+   cannon's): the left trigger is LB on foot, the Atlas has the rocket on LT.
 
-Both close with one change, ME1's rule for the Mako: the right hand's ray aims, the shots follow it, the ring is on it and the
-game's crosshair hides. The pieces exist (`game/MountedGun`'s hand aim, `ShotRotation` in `game/HandAim`, `AimRay`,
-`view_anchor::SeatView`; `HalcyonLe3Bridge.cpp` `OverlayReticleMode` returns -1 for the Atlas). It is an aiming design, so the
-owner chooses first.
+All three are closed since 2026-12-23 with the arms below: the right hand's ray aims, the shots and the rocket follow it, the
+ring is on it, and the left trigger is LT while piloting.
 
 Boarding once needed a second A at about 37 fps (atlas-near, cause unknown), and six presses failed while the game drew 2-3
 frames in 10 s (section 6). At normal speed the first A boarded it in each of the three full runs since (v2, c, pitch).
 
-**Its arms on the player's hands** (the owner's idea, 2026-12-22: as in Titanfall 2; not decided, nothing built). Read offline from
+**Its arms on the player's hands** (the owner, 2026-12-22: as in Titanfall 2; built and seen in the game
+2026-12-23, below). Read offline from
 `SFXPawn_Atlas.pcc`, `CRB_ATA_NKDa_MDL` (50 bones; rest places in units, forward, right, up):
 
 - Left: `leftArmClav`, `LeftShoulder` (-5, -101, 272), `LeftArm` (-37, -102, 214), `LeftHand` (14, -111, 152), two two-bone claws
@@ -114,8 +115,26 @@ frames in 10 s (section 6). At normal speed the first A boarded it in each of th
   the muzzle. Shoulder to `RightHand` about 187.
 - So each arm is the clavicle, upper arm, forearm and hand that `engine/BonePose` and `core/ik/ArmPose` solve. The player's
   `ViewPitchMin/Max` is 22.5 degrees each way; `AtlasMelee`, `AtlasHeavyMelee` and `AtlasSyncMelee` are its melee actions.
-- At rest the arms hang below the canopy: none is in view in the cockpit pictures. **[verify]** in the game that they are drawn from
-  inside, that they come into view when raised, and that posing them doesn't fight `AimNodes` or the melee animations.
+- At rest the arms hang below the canopy; raised with the hands they are in view.
+
+**Built** (`game/AtlasArms`, `core/ik/MechArms`; how it works: [docs/systems/mako.md](../docs/systems/mako.md) "ME3's Atlas"). On
+the fake headset in the dock bay, 2026-12-22 and 23 (sessions `*-LE3-atlasarms`, `atlas-arms.ps1`):
+
+| Check | Result |
+|---|---|
+| Aim | hand 35 degrees right, 30 left, 30 up, 25 down: the barrel points at what the ray hits each time; the ring on it |
+| Shots | 12 of 12 to the hand's point (game yaw 3168, sent 5883; pitch 0, sent 1537), the scorch under the ring at 13.9 m |
+| Arms | none seen with a `ParentAnimComponent` (the engine draws the parent's bones); without it both, lit and textured |
+| Place | from the shoulders (first mapping) the claw stood 49 degrees left for a hand 26 left; from the seat, times 2.2, in line with it |
+| Claw | the left grip closes it |
+| Swing | a 4.1 m/s stroke over 0.20 m: one smash, the view steady; the same way at 0.45 m/s: none |
+| Looking down | arms hanging at the sides stay outside the cockpit, nothing through it |
+| Rocket | never fired from a controller (LT went out as LB; no `TightAim` in the call trace); now `TightAim`, the projectile, its scorch by the ring 20 degrees left and 12 up |
+| Out and in again | Y puts Shepard back in his own body; aboard again the arms and the swing work; no crash |
+| Frame rate | about 105 to 117 frames a second with the arms drawn (the fake headset, 1050 to 1172 frames per 10 s) |
+| Not checked | a fight, the hangar's Atlases, a headset |
+
+The machine's eyes are at (45, 7, 316) of its component space, its shoulders at (28, -100, 272) and (9, 98, 270).
 
 ### The mounted gun on this build
 
@@ -168,7 +187,7 @@ check: a 0.25 s press is lost at that speed.
 
 ## 7. Next
 
-1. The owner's choice of how the Atlas aims (section 4), then build it.
+1. The Atlas arms in the headset (notes/headset-checklist.md).
 2. The final mission (section 6): what its start asks of the plot.
 3. The "turned on" class: read what each level's `LevelIsLive` asks of the plot, and set that instead of the streaming state.
 4. The guns of section 4 not yet manned from a save, and Leviathan's two mechs.

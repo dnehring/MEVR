@@ -141,7 +141,9 @@ XrCompositionLayerQuad const* Layer(Frame const& frame) noexcept {
                                                       "no aim, so no ring");
     }
     // A vehicle's ray (ME1's Mako, mode 1; ME2's 1 is its power wheel, its Hammerhead 4: engine/GameAdapter.hpp's table).
-    bool const makoRay = mevr::engine::adapter::GameMode(frame.gameMode) == mevr::engine::adapter::Mode::Vehicle && producer &&
+    // ME3's Atlas too (its mode exists there alone; game/AtlasArms publishes the ray).
+    auto const ridden = mevr::engine::adapter::GameMode(frame.gameMode);
+    bool const makoRay = (ridden == mevr::engine::adapter::Mode::Vehicle || ridden == mevr::engine::adapter::Mode::Atlas) && producer &&
         ray.valid;
     bool const reticleMode = frame.enabled && frame.handAim && (frame.gameMode == 0 || makoRay);
     XrVector3f origin{};

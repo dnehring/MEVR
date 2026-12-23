@@ -9,6 +9,9 @@
 #include "core/vr/Controllers.hpp"
 #include "engine/BonePose.hpp"
 #include "game/ArmIk.hpp"
+#if defined(MEVR_GAME_LE3)
+#include "game/AtlasArms.hpp"
+#endif
 #include "game/BodyCalibration.hpp"
 #include "game/GunHand.hpp"
 #include "game/CockpitPanel.hpp"
@@ -405,6 +408,9 @@ void RefreshPadOptions() {
     squad_place::AdjustPad(options);  // Y on foot is placement's (kept from the game; ME1's medi-gel on B); no turn while placing
     squad_power_wheel::AdjustPad(options);  // A and the right stick are the squad's power wheel's while it's open
     vehicle_controls::AdjustPad(options);  // Mako/Hammerhead controls, cockpit panel, cockpitLook, HOTAS
+#if defined(MEVR_GAME_LE3)
+    atlas_arms::AdjustPad(options);  // the Atlas's rocket is on LT
+#endif
     options.physicalCrouch = posture::PhysicallyCrouched();  // the host's crouch camera keeps the real head's height
 #if !defined(MEVR_GAME_LE1)
     posture::AdjustPad(options);  // the sequels' L3 is the crouch toggle (the mod's), kept from the game

@@ -56,6 +56,7 @@ The game must be free: skill `sequel-run` (the lock, prep, launch, and the resto
 ```powershell
 tools\le2-halcyon-run\mission-saves.ps1 -Holder <you> -Map BioP_Cat004 -Only 3,14   # about 40 s each, a verdict and a snapshot
 tools\le2-halcyon-run\atlas-use.ps1 -Holder <you>          # after BioP_OmgJck 1600: board, walk, turn, fire, melee, leave
+tools\le2-halcyon-run\atlas-arms.ps1 -Holder <you>         # aboard (atlas-use.ps1 -BoardOnly first): the arms, hand aim, rocket, swing
 tools\le2-halcyon-run\mounted-gun-use.ps1 -Holder <you>    # after BioP_GthN7a 12: man, grip, swing, fire, let go
 ```
 
