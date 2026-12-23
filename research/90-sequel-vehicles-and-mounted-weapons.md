@@ -127,7 +127,8 @@ The dive is a slow walk in a suit, not combat: a seated-cockpit or "inside the s
 (`Reaper_PaintTarget.Equip_GethLaser`) and `BioD_Gth002_310OnFoot` (`Seq_BossFight_Initialization`), switched off by
 `SFXSeqAct_SetGeth02LaserWeaponDisabled`; the level hears `SFXSeqEvt_Geth02LaserTargetPainted` and `...TargetFired` (16
 packages), and `_320ReaperDeath` follows. The player holds a beam on a target until the fleet fires: in VR a designator held
-in the hand and aimed by it (ME1's rule: the hand aims), a natural fit for the gun-in-hand code.
+in the hand and aimed by it (ME1's rule: the hand aims), a natural fit for the gun-in-hand code. **Built 2026-12-23**: the
+script, the fixes and the checks are [research/136](136-me3-reaper-laser.md).
 
 ### 10. Heavy weapons carried in levels (not vehicles)
 

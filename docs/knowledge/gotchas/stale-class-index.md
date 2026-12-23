@@ -6,7 +6,7 @@ tags: [engine, reflection, crash]
 status: stable
 timestamp: 2026-11-17T12:30:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-17T12:30:00Z }
-bitten: [2026-11-17]
+bitten: [2026-11-17, 2026-12-23]
 ---
 
 # Symptom
@@ -14,6 +14,7 @@ bitten: [2026-11-17]
 | when | what it looked like |
 |---|---|
 | 2026-11-17 | ME2 vanished on the fake headset (Save 4, Freedom's Progress, reloaded once in the same process) right after `mevr activate` of a drone factory; every later console request timed out ("No result within 10 s"). `crash-breadcrumbs.txt`: an access violation in `LE2MEVR_mod.1.dll` reading `0xFFFFFFFFFFFFFFFF`, stack `ue3::Reflection::PathName` <- `FindClassNamed` (the "class ... not found; using ..." note) <- `FindClass` <- the console's `InstancesLe2` (`mevr instances SFXGame.SFXPawn_AssaultDrone`). |
+| 2026-12-23 | ME3, Rannoch's Reaper fight reloaded in the same process: the targeting laser was in the hand but the mod never noticed ("the class isn't found" for a level's own class, no crash). The index had been built before the level streamed in, and the object count came back the same, so the lookup that missed did not rebuild it. |
 
 # Cause
 
@@ -39,6 +40,9 @@ still holds it, not pending kill), still a class, still that name; one that isn'
 whatever the count says. `Reflection::ForgetClassIndex` drops the index, and `ue3::runtime::NoteWorld` calls it whenever the world
 changes; the mod's tick passes `engine::World()` every tick on every game (Mod.cpp). Handles (`ClassRef`) resolve once and keep their
 class: a handle on a level's own class has the same problem and must be resolved again after a load.
+
+A feature that waits for a level's own class (`game/TargetLaser`, 2026-12-23) recognises the object by its class's name
+(`r.NameText(r.ClassOf(object))`), which needs no index, and only then calls `ForgetClassIndex` and resets its own handles.
 
 # Citations
 

@@ -6,6 +6,7 @@
 #include "game/HitReaction.hpp"
 #include "game/AtlasArms.hpp"
 #include "game/MountedGun.hpp"
+#include "game/TargetLaser.hpp"
 #include "game/ArmIk.hpp"
 #include "game/CameraProbe.hpp"
 #include "game/CameraShake.hpp"
@@ -2893,6 +2894,7 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "reticles") return screen_reticle::Command();  // the crosshair's movie, what it shows, whether it is hidden
     if (verb == "mountgun") { std::string rest; std::getline(words, rest); return mounted_gun::Command(rest); }  // research/le3-mounted-guns.md
     if (verb == "atlas") { std::string rest; std::getline(words, rest); return atlas_arms::Command(rest); }  // research/135 section 4
+    if (verb == "laser") { std::string rest; std::getline(words, rest); return target_laser::Command(rest); }  // research/136
     if (verb == "spectator") { std::string rest; std::getline(words, rest); return spectator::Command(rest); }  // the streamer view (research/49)
     if (verb == "vfx") { std::string rest; std::getline(words, rest); return power_vfx::Command(rest); }  // research/86 section 9.7
     if (verb == "qa") { std::string rest; std::getline(words, rest); return qa_combo::Command(rest); }  // research/88, tools/qa-combos

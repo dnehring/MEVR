@@ -758,6 +758,15 @@ void Tick() {
     LogPathChange();
 }
 
+std::optional<Line> GunLine() {
+    auto const muzzle = BarrelMuzzle();
+    if (!muzzle) {
+        return std::nullopt;
+    }
+    auto const aim = sights::ShotAlongSight(*muzzle);
+    return Line{muzzle->location, aim ? aim->direction : muzzle->barrel};
+}
+
 vr::aim_ray::Ray AimRay() {
     vr::aim_ray::Ray ray;
     if (gEnabled || mako::GunnerAiming()) {

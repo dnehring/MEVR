@@ -430,3 +430,24 @@ unit-tested in `TestSupportZone`).
   pair-arm latch in `render_hook.cpp` and `OverlayFrame::pairArm` in `xr_session.cpp`), else the eye copy as before; the
   reticle stays collimated. Logs `scope capture:`, `scope capture source:`; snapshots `"mod"."scopeCapture"`,
   `"sights"."pictureSource"`/`"capture"`; offline `mevr-sight-preview`'s `scope-capture-*.png`.
+
+## ME3's targeting laser (Rannoch's Reaper)
+
+The weapon that marks the Reaper for the fleet at the end of Priority: Rannoch (and on the tower before it):
+`SFXWeapon_Heavy_Geth02LaserTarget`, a heavy weapon the level gives. How the fight works, what failed in VR and the checks:
+[research/136](../../research/136-me3-reaper-laser.md). `game/TargetLaser` (ME3 only; rules `core/vr/TargetLaser`,
+`tests/TargetLaserTests.cpp`), `[TargetLaser]` in settings.ini:
+
+- **The hand aims it** (`handAim = 1`): the weapon's `Tick` marks the middle of the game's view, which VR keeps level, so neither
+  hand nor head could reach the Reaper's core. After each such Tick (a handler on both of its callers: the engine, and the firing
+  state's own script) the same trace is made along the held gun's line (`hand_aim::GunLine`), and the mark (`PaintLocation`) and
+  the drawn beam's end (`BeamEndLocation`, `DotLocation`) go there. With no gun line (controllers lost) the game's mark stays.
+- **A little easier** (`easier = 1`, the owner 2026-12-23): the core's radius times `coreScale` 1.5 (12 to 18 m) and the turn rate
+  of the Reaper's beam times `turnScale` 0.7 (Normal: 7 and in the last round 5 degrees a second, now 4.9 and 3.5), at every
+  difficulty. The lock's time, the beam's speed and its instant death are the game's. Both numbers are script variables of the
+  level (`CoreRangeCheck`, and the one linked to each beam action's `TurnLimit`), put back when the laser goes away.
+- **It stays in the hand**: a heavy weapon let go falls or goes on the back (above), but the mission can't go on without this one,
+  and the game itself marks it as never tossed (`bTossOnWeaponSwitch` false). A let-go leaves it in the hand, and a grab at a slot
+  is refused while it is out (`target_laser::Is`, asked by `game/HeavyLoot` and `game/Holsters`).
+- Log `target laser:`; `mevr laser [status | aim on|off|auto | easier on|off|auto]`. Check:
+  `tools/le2-halcyon-run/reaper-laser.ps1` (the hand against the head, the let-go, the fight).

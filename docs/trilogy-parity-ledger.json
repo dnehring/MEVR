@@ -236,6 +236,7 @@
     "game/SquadWeapons",
     "game/SupportGrip",
     "game/SystemSettings",
+    "game/TargetLaser",
     "game/Thespian",
     "game/Throwables",
     "game/Traversal",
@@ -586,6 +587,7 @@
     "game/SquadWeapons",
     "game/SupportGrip",
     "game/SystemSettings",
+    "game/TargetLaser",
     "game/Thespian",
     "game/Throwables",
     "game/Traversal",
@@ -941,6 +943,7 @@
     "game/SquadWeapons",
     "game/SupportGrip",
     "game/SystemSettings",
+    "game/TargetLaser",
     "game/Thespian",
     "game/Throwables",
     "game/Traversal",
@@ -4529,6 +4532,29 @@
     }
    },
    "namespace": "game::system_settings"
+  },
+  "game/TargetLaser": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::target_laser"
   },
   "game/Thespian": {
    "games": {

@@ -1664,6 +1664,14 @@ reads them) and the game's `Logs\LE2MEVR.log` / `LE3MEVR.log`.
 - [ ] Point and fire (right trigger), then the rocket (left trigger): both land on the ring, up and down too. Close the claw with the left grip.
 - [ ] Swing the left hand hard: the claw smashes, and only on a real swing. B still smashes. Say if the smash moves your view.
 
+### ME3's Reaper on Rannoch, the targeting laser (T35, 2026-12-23; docs/systems/weapons.md "ME3's targeting laser")
+- [ ] The mission save `BioP_Gth002` 12 (or play Priority: Rannoch to its end). Point the laser at the red eye and hold the
+      trigger: does the beam run from the gun to where you point, in both eyes, and is the red eye easy to hold at that distance?
+- [ ] Dodge: at each of the Reaper's beams step aside with the stick, stop, paint again. Fair, too easy or too hard?
+      `mevr laser easier off` is the flat game's; `[TargetLaser] coreScale` (1.5) and `turnScale` (0.7) are the two numbers.
+- [ ] Open your grip mid-fight: the laser stays in your hand.
+- [ ] The ground shaking and the slow motion at the end: comfortable?
+
 ### ME3's mounted guns (lane T35, 2026-11-25; research/le3-mounted-guns.md)
 - [ ] Drift (research/le3-mounted-guns.md section 16; none on the fake headset): at the Rannoch N7 tower gun hold both handles
       still for a minute, look around and lean, sweep the gun left and right a few times and come back to where you started, let

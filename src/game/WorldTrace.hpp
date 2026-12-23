@@ -18,8 +18,9 @@ struct Hit {
 };
 
 // The first blocking hit from `from` to `to` (`actors`: actors too, not only the level's geometry). `extent`: a box trace of that
-// half size (0: a line). Nullopt: nothing hit, the trace refused, or it began inside something.
-std::optional<Hit> Along(ue3::Object* tracer, ue3::Vector from, ue3::Vector to, bool actors = true, ue3::Vector extent = {});
+// half size (0: a line). `extraFlags`: Actor.Trace's ExtraTraceFlags (1: as a bullet, a character's own body, not its cylinder). Nullopt: nothing hit, the trace refused, or it began inside something.
+std::optional<Hit> Along(ue3::Object* tracer, ue3::Vector from, ue3::Vector to, bool actors = true, ue3::Vector extent = {},
+    int extraFlags = 0);
 
 // The floor under `at`: a downward trace from `above` units over it to `below` units under it, a pawn not counted as a floor.
 std::optional<double> FloorZ(ue3::Object* tracer, ue3::Vector at, double above = 60.0, double below = 120.0);

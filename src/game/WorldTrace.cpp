@@ -6,6 +6,7 @@
 #include "ue3/Runtime.hpp"
 
 #include <cmath>
+#include <cstdint>
 
 namespace mevr::game::world_trace {
 namespace {
@@ -28,7 +29,7 @@ Stats Counts() {
     return gStats;
 }
 
-std::optional<Hit> Along(ue3::Object* tracer, ue3::Vector from, ue3::Vector to, bool actors, ue3::Vector extent) {
+std::optional<Hit> Along(ue3::Object* tracer, ue3::Vector from, ue3::Vector to, bool actors, ue3::Vector extent, int extraFlags) {
     ue3::Function* const fn = gTrace.Get();
     if (fn == nullptr || tracer == nullptr || !ue3::runtime::IsAlive(tracer) || !Finite(from) || !Finite(to)) {
         return std::nullopt;
@@ -42,6 +43,9 @@ std::optional<Hit> Along(ue3::Object* tracer, ue3::Vector from, ue3::Vector to, 
     p.SetBool("bTraceActors", actors);
     if (extent.x != 0.0f || extent.y != 0.0f || extent.z != 0.0f) {
         p.Set("Extent", extent);
+    }
+    if (extraFlags != 0) {
+        p.Set("ExtraTraceFlags", static_cast<std::int32_t>(extraFlags));
     }
     ++gStats.traces;
     if (!ue3::runtime::Call(tracer, fn, p)) {

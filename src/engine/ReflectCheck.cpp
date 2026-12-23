@@ -3453,6 +3453,23 @@ void CheckLe3AtlasArms() {
     PARAM(ABioPawn_eventStartCustomAction_Parms, "SFXGame.BioPawn.StartCustomAction", ReturnValue);
 }
 
+// game/TargetLaser (research/136): the laser that marks the Reaper on Rannoch. Its own class and the beam's stream in with the
+// mission (BioD_Gth002), so only the engine's part has rows here; the module logs what it found when the laser is in the hand.
+void CheckLe3TargetLaser() {
+    CheckField("Engine.Pawn", "Weapon", SDK_FIELD(APawn, Weapon));
+    CheckField("Engine.Actor", "Velocity", SDK_FIELD(AActor, Velocity));
+    CheckFunction("Engine.Actor.SetLocation");
+    // No rows for the beam's InstanceParameters: LExSDKv2's particle headers are 8 bytes early on this game too (0x288 against the
+    // engine's 0x290, a 48-byte element against 64, 2026-12-23; as for the omni-tool's display above). The engine's layout is ours.
+    CheckField("Engine.SequenceOp", "VariableLinks", SDK_FIELD(USequenceOp, VariableLinks));
+    CheckElement("Engine.SequenceOp", "VariableLinks", sizeof(FSeqVarLink));
+    CheckPath("Engine.SequenceOp", {"VariableLinks", "PropertyName"}, SDK_AT(offsetof(FSeqVarLink, PropertyName), 8));
+    CheckPath("Engine.SequenceOp", {"VariableLinks", "LinkedVariables"}, SDK_AT(offsetof(FSeqVarLink, LinkedVariables), 16));
+    CheckField("Engine.SequenceVariable", "VarName", SDK_FIELD(USequenceVariable, VarName));
+    CheckField("Engine.SeqVar_Float", "FloatValue", SDK_FIELD(USeqVar_Float, FloatValue));
+    CheckField("Engine.SeqVar_Bool", "bValue", SDK_FIELD(USeqVar_Bool, bValue));
+}
+
 void CheckLe3PhysicalCover() {
     CheckClass<ASFXPawn_PlayerParty>("SFXGame.SFXPawn_PlayerParty");
     CheckField("SFXGame.BioPawn", "CurrentLink", SDK_FIELD(ABioPawn, CurrentLink));
@@ -5121,6 +5138,7 @@ bool Run(hook::Context& context) {
     CheckLe3ScreenReticle();
     CheckLe3MountedGun();
     CheckLe3AtlasArms();
+    CheckLe3TargetLaser();
 #endif
 #if defined(MEVR_GAME_LE2)
     CheckTraversal();

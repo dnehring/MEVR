@@ -160,6 +160,7 @@ without window focus.
 # What to do
 
 **Done since (2026-12-23):** steps 1 and 2 for the Atlas: its arms, hand aim, ring and rocket (docs/systems/mako.md "ME3's Atlas").
+Rannoch's targeting laser is aimed by the hand (docs/systems/weapons.md "ME3's targeting laser", research/136).
 
 Short, and all of it is the campaign pass's "special actors" work (T35, T52). In order:
 

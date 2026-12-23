@@ -728,6 +728,7 @@ set(MEVR_MOD_SOURCES
     src/game/MakoControls.cpp src/game/MakoControls.hpp
     src/game/MountedGun.cpp src/game/MountedGun.hpp
     src/game/AtlasArms.cpp src/game/AtlasArms.hpp
+    src/game/TargetLaser.cpp src/game/TargetLaser.hpp
     src/game/HeavyLoot.cpp src/game/HeavyLoot.hpp
     src/game/Holsters.cpp src/game/Holsters.hpp
     src/game/FocusPause.cpp src/game/FocusPause.hpp
@@ -1421,6 +1422,7 @@ if (MEVR_BUILD_TESTS)
         tests/PowerArcTests.cpp
         tests/GunSeatTests.cpp
         tests/MechArmsTests.cpp
+        tests/TargetLaserTests.cpp
         tests/GunGripsTests.cpp
         tests/GunHoldTests.cpp
         tests/BodyHeadingTests.cpp

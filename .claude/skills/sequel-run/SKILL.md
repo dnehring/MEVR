@@ -131,6 +131,8 @@ replayed B (`tools/owner-calibration.ps1` `Close-FirstRunMenuLe2`) or your check
   checkpoints and judges each (research/135); the last one is left standing for the next check.
 - `atlas-use.ps1` - ME3's Atlas piloted by replayed controllers, from a save beside one (`-BoardOnly`, then
   `atlas-arms.ps1`: its arms on the hands, aim, rocket, swing; `-Look` for pictures); `mounted-gun-use.ps1` - a mounted gun.
+- `reaper-laser.ps1 [-Steps aim,letgo,fight] [-Easier off] [-Aim off]` - Rannoch's Reaper: loads its save, checks the laser
+  follows the hand and stays in it, then dodges the beams and paints until the fight is won or Shepard dies (research/136).
 - `smoke-owner-save.ps1 -Holder <you> [-God] [-Phases ...]` - the owner's Freedom's Progress path, judged at the end.
 
 Judge any run's log: `python tools\session-judge.py --mod <Win64>\Logs\LE2MEVR.log --halcyon %LOCALAPPDATA%\MELE2VR\MELE2VR_Log.txt`.

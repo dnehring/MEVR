@@ -10,6 +10,7 @@
 #include "engine/XrToUnreal.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/Player.hpp"
+#include "game/TargetLaser.hpp"
 #include "game/ViewAnchor.hpp"
 #include "game/WorldTrace.hpp"
 #include "ue3/Handles.hpp"
@@ -113,6 +114,7 @@ double gAfterDrop = -1.0;
 unsigned gStows = 0, gDrops = 0, gPickups = 0, gRefusals = 0, gKeeps = 0, gRescues = 0, gAutoPutAways = 0;
 bool gToldWaitTrigger = false;
 bool gToldOff = false;
+bool gToldLaser = false;
 
 ue3::Vector F(UnrealVector const& v) {
     return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)};
@@ -590,7 +592,13 @@ Step Tick(Input const& in) {
     }
     if (in.enabled) {
         hl::LetGoInput li;
-        li.heavyHeld = in.heavyHeld != nullptr && gEmpty.Live() == nullptr;
+        // The mission's targeting laser stays in the hand (game/TargetLaser: the game never lets it be put down either).
+        bool const laser = in.heavyHeld != nullptr && target_laser::Is(in.heavyHeld);
+        if (laser && !gToldLaser) {
+            log::Info("heavy loot: the targeting laser is in the hand: a let-go leaves it there (the mission needs it)");
+        }
+        gToldLaser = laser;
+        li.heavyHeld = in.heavyHeld != nullptr && gEmpty.Live() == nullptr && !laser;
         li.gripDown = in.gripDown;
         li.trigger = in.trigger;
         li.inBack = in.inBack;

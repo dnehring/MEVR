@@ -1080,6 +1080,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   stroke is the game's melee; the rocket fires again (LT was LB) and follows the hand. docs/systems/mako.md
   "ME3's Atlas", research/135 section 4. Left: the headset, a fight, the hangar's Atlases, Leviathan's two mechs (other
   classes: the arms stand down there).
+- **Rannoch's targeting laser** (2026-12-23, `game/TargetLaser`; the owner: "make sure that works (and probably make it a little
+  easier for VR for difficulty)"): the hand aims it, it stays in the hand, the target is wider and the Reaper's beam turns slower.
+  docs/systems/weapons.md "ME3's targeting laser", [research/136](../research/136-me3-reaper-laser.md). Left: the headset.
 - **Where they are** (2026-11-25, [research/90](../research/90-sequel-vehicles-and-mounted-weapons.md), a census of the game
   files): ME3's mounted guns (game mode 1, `SFXVehicle_MountedGun`) in 9 static places and 2 moving ones (Priority: Rannoch's
   chase, the Rannoch N7 shuttle), the player's Atlas (Cerberus HQ's hangar, Grissom Academy's dock bay) and Leviathan's

@@ -110,6 +110,7 @@
 #include "game/Mako.hpp"
 #include "game/AtlasArms.hpp"
 #include "game/MountedGun.hpp"
+#include "game/TargetLaser.hpp"
 #include "game/Holsters.hpp"
 #include "game/CockpitRuntime.hpp"
 #include "game/VehicleControls.hpp"
@@ -1862,6 +1863,7 @@ void PublishStatus() {
 #if defined(MEVR_GAME_LE3)
         full += ", \"mountedGun\": " + game::mounted_gun::StatusJson();  // research/le3-mounted-guns.md
         full += ", \"atlas\": " + game::atlas_arms::StatusJson();  // research/135 section 4
+        full += ", \"targetLaser\": " + game::target_laser::StatusJson();  // research/136
 #endif
         full += ", \"traversal\": " + game::traversal::StatusJson();
         // The level's package, for a bug report's "The moment" (research/100): the World's path up to its first dot.
@@ -2051,6 +2053,7 @@ void Heartbeat() {
 #if defined(MEVR_GAME_LE3)
         game::mounted_gun::LogStats();
         game::atlas_arms::LogStats();
+        game::target_laser::LogStats();
 #endif
         game::mako_gunner::LogStats();
         game::mako_controls::LogStats();
@@ -2492,6 +2495,9 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::sprint::Tick(deltaSeconds, CombatStanceLink().headTrackedView,
             PhysicalControlsAllowed(), PhysicalControlsAllowed);
         game::hand_aim::Tick();
+#if defined(MEVR_GAME_LE3)
+        game::target_laser::Tick();  // the laser that marks the Reaper on Rannoch (research/136)
+#endif
         game::view_level::Tick(ViewLevelLink());
         gTickAimRay = {};
         PublishAimRay();
@@ -2893,6 +2899,7 @@ MEVR_MOD_API void MevrModShutdown() {
     game::mako_gunner::Shutdown();  // the gunner's triggers let go
 #elif defined(MEVR_GAME_LE3)
     game::mounted_gun::Shutdown();  // a held test fire let go, the gun forgotten
+    game::target_laser::Shutdown();  // the fight's own numbers back
     game::atlas_arms::Shutdown();  // the drawn arms taken off the machine
 #endif
     game::body_calibration::Shutdown();

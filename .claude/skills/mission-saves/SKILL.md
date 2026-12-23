@@ -58,6 +58,7 @@ tools\le2-halcyon-run\mission-saves.ps1 -Holder <you> -Map BioP_Cat004 -Only 3,1
 tools\le2-halcyon-run\atlas-use.ps1 -Holder <you>          # after BioP_OmgJck 1600: board, walk, turn, fire, melee, leave
 tools\le2-halcyon-run\atlas-arms.ps1 -Holder <you>         # aboard (atlas-use.ps1 -BoardOnly first): the arms, hand aim, rocket, swing
 tools\le2-halcyon-run\mounted-gun-use.ps1 -Holder <you>    # after BioP_GthN7a 12: man, grip, swing, fire, let go
+tools\le2-halcyon-run\reaper-laser.ps1 -Holder <you>       # loads BioP_Gth002 12 itself: Rannoch's Reaper, the laser, the fight
 ```
 
 - The save goes through slot 990 of a career folder; the stretch's restore moves it aside.

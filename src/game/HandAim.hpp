@@ -2,7 +2,9 @@
 #pragma once
 
 #include "core/vr/AimRay.hpp"
+#include "engine/XrToUnreal.hpp"
 
+#include <optional>
 #include <string>
 
 // Aim with the right controller, on foot (the Mako turret keeps the game's aim). Two paths, by
@@ -34,6 +36,13 @@ void Tick();
 // game/view_anchor's frame (engine::ToTracking). `valid` false unless shots follow the barrel and
 // there's a view anchor.
 vr::aim_ray::Ray AimRay();
+// The line a shot takes now, in the world: from the muzzle along the barrel, or toward what the gun's sight is on. Nullopt when
+// shots don't follow the barrel. For what a weapon aims by itself, without a shot (game/TargetLaser).
+struct Line {
+    engine::UnrealVector from{};
+    engine::UnrealVector direction{};  // unit
+};
+std::optional<Line> GunLine();
 void LogStats();
 // For snapshots: the last shot (research/21 section 10): converged on the sight line or along the barrel, its
 // angle to the sight line and the barrel, what the sight line hit, its start against the muzzle.

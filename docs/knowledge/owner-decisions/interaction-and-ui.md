@@ -113,6 +113,11 @@ button mapping or control flow goes to the owner as options before it is built o
   target; the claw follows the left hand and a real swing is the game's melee, B still too; the reach is scaled to the
   machine's with a slight lag for its weight; walking and turning stay on the sticks.
   [mako.md "ME3's Atlas"](../../systems/mako.md#me3s-atlas), [research/135](../../../research/135-me3-mission-saves.md) section 4.
+- **Rannoch's Reaper is a little easier in VR** (2026-12-23: "make sure that works (and probably make it a little easier for VR
+  for difficulty)"): the hand aims the targeting laser. How much easier was ours to pick, the headset still to judge it: the
+  target 1.5 times as wide, the Reaper's beam turning at 0.7 of its rate, at every difficulty; `[TargetLaser] easier = 0` is the
+  flat game's. [weapons.md "ME3's targeting laser"](../../systems/weapons.md#me3s-targeting-laser-rannochs-reaper),
+  [research/136](../../../research/136-me3-reaper-laser.md).
 - **One traversal system for ladders, the vault, ME1's mount and fall and ME3's gap jumps** (2026-11-21: "ensure that we
   maintain the build once/reuse"; ladders: "grip the ladder and then it would do the fade transition. It just needs to feel
   natural"). The owner approved all of research/81's recommendations: grip, then a dip to the other end

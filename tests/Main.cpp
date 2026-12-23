@@ -13254,6 +13254,8 @@ int RunPowerArcTests();
 int RunGunSeatTests();
 // tests/MechArmsTests.cpp: a machine's arms on the player's hands (core/ik/MechArms, research/135 section 4).
 int RunMechArmsTests();
+// tests/TargetLaserTests.cpp: the Reaper fight's two easing numbers (core/vr/TargetLaser, research/136).
+int RunTargetLaserTests();
 // tests/GunGripsTests.cpp: a mounted gun swung by the hands on its grips (core/vr/GunGrips, research/le3-mounted-guns.md section 8).
 int RunGunGripsTests();
 // tests/GunHoldTests.cpp: the weapon sight picture's fixed grip (core/vr/GunHold, research/126).
@@ -13621,6 +13623,7 @@ int main() {
     gFailures += RunPowerArcTests();
     gFailures += RunGunSeatTests();
     gFailures += RunMechArmsTests();
+    gFailures += RunTargetLaserTests();
     gFailures += RunGunGripsTests();
     gFailures += RunGunHoldTests();
     gFailures += RunBodyHeadingTests();

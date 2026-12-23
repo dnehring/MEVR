@@ -13,6 +13,7 @@
 #include "game/HandCalibration.hpp"
 #include "game/HeadTracking.hpp"
 #include "game/HeavyLoot.hpp"
+#include "game/TargetLaser.hpp"
 #include "game/InputArbiter.hpp"
 #include "game/Le2Squad.hpp"
 #include "game/Player.hpp"
@@ -799,8 +800,10 @@ void ReadCarried(Game const& game) {
 #else
     gCarried.drawn = held != nullptr;  // ME3 has no holstered action state: an equipped gun is out
     // A heavy weapon in hand: a switch would throw it away, so grabs at the slots are refused while it is (question 13);
-    // unless heavy loot keeps it (game/HeavyLoot answers the game's PutDownWeapon: the switch keeps it carried).
-    bool const heavy = ue3::runtime::IsAlive(held) && ue3::IsA(held, gHeavyWeapon) && !heavy_loot::Keeps();
+    // unless heavy loot keeps it (game/HeavyLoot answers the game's PutDownWeapon: the switch keeps it carried). The mission's
+    // targeting laser is never swapped away (game/TargetLaser).
+    bool const heavy = ue3::runtime::IsAlive(held) && ue3::IsA(held, gHeavyWeapon) &&
+                       (!heavy_loot::Keeps() || target_laser::Is(held));
     if (heavy != gCarried.switchLosesHeld) {
         log::Info("holsters: {}", heavy
             ? std::format("a heavy weapon is in hand ({}): a grab at a slot is refused while it is (ME3's SwitchWeapon would "
