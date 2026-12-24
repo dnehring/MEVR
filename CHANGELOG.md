@@ -7,15 +7,42 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+## 0.5.7 (2026-12-24)
+
 - **Two-handed guns point where your hands point.** With both hands on a rifle, shotgun or sniper rifle, the barrel now follows
   the line between your two controllers. Before, taking hold could swing the gun well away from it, and letting go swung it
   back. If you calibrated, the gun points the way you calibrated it with both hands on, and the shoulder no longer pulls it out of your hand
   when you hold it out in front of you.
+- **Mass Effect 3's Atlas is driven with your hands.** You see its two arms. The cannon points where your right hand points and
+  its shots land there; before, you couldn't aim it up or down. The claw follows your left hand, and a real swing strikes. The
+  left trigger fires the rocket, which couldn't be fired from the controllers at all.
+- **The Reaper on Rannoch can be fought in VR.** The targeting laser follows the gun in your hand, and letting go of the grip no
+  longer puts it away. The fight is also a little easier: the weak spot is larger and the Reaper's beam turns more slowly. Set
+  `easier = 0` under `[TargetLaser]` in settings.ini for the original difficulty.
+- **Climbs and vaults work in more places in Mass Effect 2 and 3.** You can start one anywhere along a ledge, not only at its
+  middle, and climbs and vaults in Mass Effect 3's opening that showed their prompt but did nothing now work.
+- **Mass Effect 3 powers.** Biotic Charge casts from your hand again; every hand cast was refused. The power wheel and the icons
+  on your arm now show the game's own icons.
+- **Punches reach enemies at arm's length, in all three games.** Mass Effect 3's first husk couldn't be hit from close up.
+- **The Mako's cockpit drives only by its lever and stick.** The left thumbstick could steer it until you first took hold of a
+  control, and it felt backwards in corners. The triggers and grips no longer fire or boost while your hands are off the
+  controls. The chase view is unchanged.
 - **The Hammerhead's zoom camera is taller and looks like a screen.** The picture now runs from the roof's edge down over
   the dash instead of filling only the windshield, behind a blue display film with faint scan lines, corner brackets, a
   FWD OPTIC label and the zoom (FOV 30°, 12°, 5°), as in the Mako's cockpit. It sits in a dark housing, the overhead display
   and your hands stay in front of it, and its blue light falls on the roof, the dash and the walls around it, fading in and
   out with the zoom. MEVR Setup updates the cockpit on Install or Repair.
+- **A hint of each power's gesture on your arm.** Beside each power's icon, a faint moving mark shows the way your hand moves to
+  cast it. Turn it off with `armGestureMarks = 0` under `[PowerWheel]` in settings.ini. The card that explains the gestures now
+  goes away at your first cast, or after 8 seconds.
+- **The 3D cinema screen opens in front of your body,** not wherever you happened to be looking. In first-person conversations the
+  dialogue wheel does the same, and Comfort > Conversations > Dialogue wheel size changes its size.
+- **Prompt size.** A new slider sets how large the prompts over people, doors and terminals are, and they stay in place better.
+- **Mass Effect 2's tutorial hints name the VR controls** for your squad's powers and orders.
+- **First-person scenes in Mass Effect 3** (experimental, off by default): when the balcony falls on Earth, your view falls with
+  Shepard, and a scene no longer waits for you when you can't reach the person walking.
+- **Stability and smoothness.** A large clean-up across the three games: less work on every frame, and many places that could
+  crash the game are now guarded.
 - **The game in your language.** If you chose your language in Steam (the game's Properties > Language), Mass Effect now
   starts in it with MEVR too; before, MEVR started it in English unless the Legendary Edition launcher's own settings named
   a language.
