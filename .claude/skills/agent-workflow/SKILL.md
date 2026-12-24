@@ -48,6 +48,8 @@ started again (a new launch) is read from its start. Use them before asking the 
 
 ## 3. Fresh worktrees and builds
 
+- Never build with a bare `cmake --build` in a worktree under `%LOCALAPPDATA%`: MSBuild tracks no header there, so a changed one
+  compiles nothing and the DLL mixes two layouts (gotchas/stale-objects-under-appdata). `tools\build.ps1` checks first.
 - A new worktree: `powershell -NoProfile -File tools\worktree-init.ps1` (4 s, no network, safe to rerun; the SessionStart
   hook runs it for you). **Never** copy, robocopy or junction `external\*` submodules by hand: their `.git` file then points
   at `.git/modules`, which a worktree hasn't, and every git command fails ("not a git repository: ...modules"). It repairs

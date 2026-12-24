@@ -1799,6 +1799,9 @@ if (MEVR_BUILD_TESTS)
         # indexes, resolving links, dated log headings (docs/knowledge/how-to-write.md).
         add_test(NAME mevr-okf COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-okf.py
             ${CMAKE_CURRENT_SOURCE_DIR}/docs/knowledge)
+        # Objects older than a header they use, which MSBuild misses in a tree under AppData (tools/build.ps1 runs it).
+        add_test(NAME mevr-stale-objects COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/stale-objects.py
+            --self-test)
         # The trilogy parity ledger's generated facts (docs/trilogy-parity-ledger.md, .json): each game's host files,
         # services, module gates and MevrBridge seams as the sources say. A change to any fails it until
         # `python tools/parity-ledger.py --write` and a look at the ledger rows it touches.

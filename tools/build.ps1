@@ -183,6 +183,13 @@ try {
         if (-not $owned) { Result 'fail' 3 $targetText 'stage=wait (another build of this tree kept it)' }
     }
 
+    # ---- Objects MSBuild wrongly calls up to date -----------------------------------------------------------------------
+    # Its tracker leaves out every file under %APPDATA%, %LOCALAPPDATA% and %TEMP%, so in a tree there a changed header compiles
+    # nothing (ME3's crash of 2026-12-24: gotchas/stale-objects-under-appdata). The check reads the #include lines itself (3 s).
+    $stale = @(& python -I (Join-Path $PSScriptRoot 'stale-objects.py') $treeDir --fix)
+    if ($LASTEXITCODE -ne 0) { $stale | Write-Output; Result 'fail' 4 $targetText 'stage=stale-objects' }
+    if ($stale[-1] -notmatch ', 0 stale') { Write-Output $stale[-1] }
+
     # ---- Build --------------------------------------------------------------------------------------------------------
     $gameRuns = [bool](Get-Process MassEffect1, MassEffect2, MassEffect3 -ErrorAction SilentlyContinue)
     $cores = [Environment]::ProcessorCount

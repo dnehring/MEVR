@@ -1,5 +1,8 @@
 # Update Log
 
+## 2026-12-24
+* **Create**: [A changed header compiles nothing in a tree under AppData](gotchas/stale-objects-under-appdata.md), after ME3 crashed in a build that mixed two layouts of one struct; `tools/build.ps1` checks for it before every build.
+
 ## 2026-12-16
 * **Create**: [ME2 and ME3 against ME1](audits/trilogy-2026-12-16.md), read at main 95990ef5 with no game run; it replaces the verdicts of the 2026-11-18 audits.
 
