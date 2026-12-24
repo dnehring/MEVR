@@ -41,8 +41,9 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
   Illusive Man's call, then the exit, which waits for 3 spent power ranks on the squad screen), the load into Freedom's Progress;
   there, `200Vorcha`'s fight, the follower check (`400Turrets`: the squad volumes' real bounds), the heavy mech, the loot's
   minigames, T15's interrupt at Veetor (the fixture exists).
-- **ME3's first hours (B3):** 9 of the 18 crossings and 3 of the 7 ladders by script. Left: Mars' gondola with the cable car
-  docked, Menae past the 500 gate, the other ladders, a prologue played through as a new career.
+- **ME3's first hours (B3):** 17 of the 18 crossings (Menae's eight past the 500 gate on 2026-12-24, from the mission saves) and 3
+  of the 7 ladders by script. Earth's slide with first-person scenes on takes the view down with Shepard (2026-12-24,
+  `worldReachJoins`). Left: Mars' gondola with the cable car docked, the other ladders, a prologue played through as a new career.
 - **Lane BETA12 (2026-11-28):** T41 ME3's wrist status and gun panel built and seen on the combat fixture (the squad's portraits
   and the headset left); T25 the draw-follow on both sequels and ME3's Holster button wired (the button since removed on every
   game, the owner's answer of 2026-11-28); T39's figure

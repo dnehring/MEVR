@@ -312,7 +312,13 @@ a lane brief. This file is the long form behind it.
   behind** (`worldWalkAlong`, research/69 "Walking along", the owner): with someone the matinee moves within 5 m of Shepard's
   track place, the matinee's `bPaused` is set while the player's eyes are over `worldWalkAlongPauseM` (3) behind, at a line's
   end (`BioIsPlaying`, `IsPlayingFaceFXAnim`), cleared within `worldWalkAlongResumeM` (1.5) or after `worldWalkAlongMaxS`;
-  `cw::StepWalkAlong`; the view never joins a paused walk; in a moment the walk's boundary (`worldMoveLeashM`) is around
+  `cw::StepWalkAlong`; the view never joins a paused walk (**except where the player can't walk to him**, ME2 and ME3 since
+  2026-12-24, `worldReachJoins` = 1, `mevr convo reachjoins on|off`: ME3's Earth put Shepard 35 m down a collapsing balcony and
+  left the view at the top. `cw::StepReach`: he is over 2 m higher or lower and steeper than 45 degrees, at rest for 0.3 s or as
+  the moment opens: the view goes with him under a dip, stands where his walk ends when that is within 15 m (`StepFell`), and until
+  another track walks him the scene stays in first person: no remote shot, no pause, no seat. `cw::StepBlockedWalk`: a paused walk
+  whose player pushes toward him for 2.5 s and comes no nearer lets the view join him. Check: `tools/le2-halcyon-run/
+  earth-slide.ps1`); in a moment the walk's boundary (`worldMoveLeashM`) is around
   Shepard's track place (`gMomentShepardAt`; around where the moment began it was a wall 4 m into Anderson's walk);
   `mevr convo follow on|off` walks along in tests; a matinee's own camera fade is not drawn in a held moment (`Camera.bEnableFading`
   cleared each camera update, `StepMatineeFade`; a change it covered gets the mod's dip; the walk-along pause had held the Spectre

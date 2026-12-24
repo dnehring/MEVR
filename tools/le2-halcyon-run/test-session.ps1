@@ -912,6 +912,12 @@ try {
         Check (-not $r.crossed -and $r.why -match 'rose 20 of 80')
         $r = Test-Me3Crossed $climb ([pscustomobject]@{ x = 0; y = -60; z = 130 }) ([pscustomobject]@{ x = 0; y = 70; z = 215 }) @(33) @()
         Check ($r.crossed)
+        # Before read while Shepard was still held over the place: the log's own rise decides, either way.
+        $held = [pscustomobject]@{ x = 0; y = -60; z = 400 }
+        $r = Test-Me3Crossed $climb $held ([pscustomobject]@{ x = 0; y = 70; z = 215 }) @(33) @('traversal LE3: #4 climb up (request climb) ended after 1.12 s: the pawn went 1.35 m flat and rose 1.13 m; target X')
+        Check ($r.crossed)
+        $r = Test-Me3Crossed $climb $held ([pscustomobject]@{ x = 0; y = 70; z = 215 }) @(33) @('traversal LE3: #4 climb up (request climb) ended after 1.12 s: the pawn went 1.35 m flat and rose 0.10 m; target X')
+        Check (-not $r.crossed -and $r.why -match 'rose 10 of 80')
         Check (-not (Test-Me3Crossed $vault $before $null @(31) @()).crossed)
         Check (@(Select-Me3TraversalLines @('a', 'x traversal LE3: y', 'traversal climb: z', 'traversal: ME2')).Count -eq 2)
         $chunks = "3 streaming levels (package loaded visible shouldLoad shouldShow)`nBioD_ProEar_200 loaded=1 visible=0 shouldLoad=1 shouldShow=1`nBioD_ProEar_200Art loaded=1 visible=1 shouldLoad=1 shouldShow=1"

@@ -972,7 +972,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   pistol held; Mars 4, Mars' parking both ways and with a pistol held; Menae's first climb, also with a pistol held), by the step
   where the game admits nothing from 0.6 m. Not reached: Mars' gondola (the cable car's cover and landing are its script's: with
   the cover switched on by hand the vault is admitted but `MantleCover` begins nothing, the car not docked), Menae's other 8 (put
-  there, Shepard died). **The default flipped** (`kDoubleTapByDefault = true`) and checked as shipped on Mars and Menae; the
+  there, Shepard died; **all 8 crossed on 2026-12-24** from the mission saves, `-FromSaves`: 17 of 18). **The default flipped** (`kDoubleTapByDefault = true`) and checked as shipped on Mars and Menae; the
   controller guide's A line names it on ME2 and ME3. Ladders: 3 of 7 by grip (one refused by the tutorial's state, the rest not
   reached). Left: the headset check (notes/headset-checklist.md), the unreached places in play (the gondola with the car docked).
   The owner kept the default on with the gondola open (2026-11-28, "Open owner questions").
@@ -1633,7 +1633,8 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Done since (lane FPC4, 2026-11-20, section 9 there):** ME1's records from above on both sequels (`mevr convo stance[s]`,
   judged by `tools/scene_audit.py` unchanged: person-not-drawn, body-not-drawn and the rest; the canary `mevr convo hide
   body|person`); ME1's eyes stand-in (`worldLookEyes`: ME2 `BioPawn.SetLookAtTarget`, ME3 `SFXModule_LookAt.ChangeTarget`; seen
-  on ME3); ME1's `StepSeat` (core `cw::StepSeat`) and walk-along (`worldWalkAlong`) in the sequels' conversations and moments;
+  on ME3); ME1's `StepSeat` (core `cw::StepSeat`) and walk-along (`worldWalkAlong`) in the sequels' conversations and moments; the view goes with Shepard where the player can't walk
+  to him (`worldReachJoins`, 2026-12-24: Earth's slide on ME3, played on the fake headset; sequels only);
   the floor marker's black-move source; ME3 in the game (the embassies): its hub characters are SFXStuntActors, now the scene's
   people; the eyes on foot taken where the renderer draws them (ME3's 32 units above the game's camera), ME3's eye offset
   learned 31-33 forward, 10 up; why `mevr thespian pick` was refused (no input focus on the fake headset) and `mevr convo pick`;

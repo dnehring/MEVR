@@ -85,7 +85,11 @@ function Test-Me3Crossed($Spec, $Before, $After, [int[]]$ActionsSeen, [string[]]
         $far = $toFlat -lt $fromFlat
         if ($Spec.move -eq 'climbUp' -and $Before) {
             $rise = [double]$Spec.toAt[2] - [double]$Spec.fromAt[2]
-            if ([double]$After.z - [double]$Before.z -lt 0.5 * $rise) { $far = $false; $why += ('rose {0:0} of {1:0} units' -f ([double]$After.z - [double]$Before.z), $rise) }
+            $rose = [double]$After.z - [double]$Before.z
+            # The climb's own measure where the log has it: Before can be read while Shepard is still held over the place (Menae's
+            # south camp, 2026-12-24: "rose -109" for a climb of 1.13 m).
+            foreach ($l in $Lines) { if ($l -match 'climb up .*the pawn went [\d.]+ m flat and rose (-?[\d.]+) m') { $rose = 100.0 * [double]$matches[1] } }
+            if ($rose -lt 0.5 * $rise) { $far = $false; $why += ('rose {0:0} of {1:0} units' -f $rose, $rise) }
         }
         if (-not $far -and $why.Count -eq 0) { $why += ('ended {0:0} units from the far end, {1:0} from the start' -f $toFlat, $fromFlat) }
     } else {

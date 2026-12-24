@@ -1103,6 +1103,16 @@ Menae, the gondola), each run in `me3-crossings-<time>\` (`results.md`, `lines-<
 | 10-13 | Menae | `BioD_KroGar_600WalkA` (4 places) | climb up | **not reached** | put there, Shepard died before the try (twice: the design level visible, its art level `BioA_KroGar_600WalkA` held hidden by the mission, `shouldShow=0`, and with it shown by `mevr stream show`); the death loads the last autosave, so the run's later tries were in another world (the script now stops a level's tries when its world is left) |
 | 14-17 | Menae | `_700WalkB` (2), `_800SouthCamp` (2) | climb up | **not reached** | after the death above (no try in Menae's world) |
 
+**Menae, all of it (2026-12-24, `-FromSaves`: each place from the mission save next to it, `mevr god on`, as shipped):** rows
+10-17 crossed, eight climbs up (33, 1.08-1.12 s, up 1.13 m each), two of them (`_600WalkA`) and `_700WalkB`'s and `_800SouthCamp`'s
+never reached before. **17 of the 18**; Mars' gondola (row 6) is the one left. Its two mission saves (ProMar 11, 12) put Shepard where
+the car would be and he falls ("Critical Mission Failure"): a fault of the generated saves, not of the game or the mod. From save 10 (the station before it) with the package shown (`mevr stream
+show BioD_ProMar_530Gondolas on`), the car docked by its own matinee (`mevr instances SFXGame.SeqAct_Interp Cablecar1_MainBase`,
+`mevr activate 0 0`, 25 s) and its cover switched on (`Engine.SeqAct_Toggle Cablecar1_MainBase`, input 0), the car is there in the
+picture, but from slot 13's place no slot is picked (`pick` null, 13 slots in the list) and no action begins. **Open**: the mission
+played through the station's console (or a save whose Kismet state has the car docked), then `mevr traversal near` with free hands.
+The package has the same kind of vaults at the far dock (into `BioD_ProMar_620Security`), so check the way off the car there too.
+
 The cue in a snapshot (`2026-11-27_22-07-29-154-left.png`, Shepard 0.6 m before the prologue's ledge, the head pitched -15):
 "Climb up" on the ledge's top edge, 0.47 m from the head (`the cue 'Climb up' shows over CoverLink_0 slot 0`).
 

@@ -18,6 +18,10 @@
   installer-and-release.md): install 0.5.5 with DLSS over a 0.5.4 DLSS install (Setup's Update), on ME1 and ME2. Expect the log
   `DLSS plugin: dlss-1 (0.5.5)`, the DLSS rows in Display > Image quality, Full eye and Fixed foveated looking and timing as in
   0.5.4 (same Halton jitter, same frame time), and with the plugin removed the rows gone and the game rendering without DLSS.
+- [ ] 2026-12-24 **ME3 prologue: the balcony that collapses, first-person scenes on** (docs/systems/conversations-world.md
+  `worldReachJoins`; played on the fake headset): the view goes down with Shepard under one dip and stands on the ledge where he
+  gets up; you walk on once the scene ends. Is one dip for the whole fall right, or is a second look on the way down missed? At the
+  wounded further on: the walk never waits for good while you push toward Anderson.
 - [ ] 2026-12-20 **ME3 prologue: the last stand's climbs** (docs/systems/input-and-movement.md "ME3's double A", gotchas/
   second-search-loses-the-approved-slot): at the barrier after the second ladder (`BioD_ProEar_400`, `CoverLink_7`), a double A
   where "Climb up" shows climbs (log `the climb at CoverLink_7 slot N locked on the slot's own path`, then `began the game's custom

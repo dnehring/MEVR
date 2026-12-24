@@ -497,5 +497,9 @@ the installed game (tools/conversation-scan `--nav-graph`, into the run folder: 
 streams each place's package in, stands Shepard before it and replays a double A; `results.md` says per place whether the game's
 vault (31/32) or climb (33) began and Shepard ended on the far side; `-GunHeld` replays it with the right grip held (the gun in the
 hand: the double A works so on ME3 as on ME2). `-PlanOnly [-Out <folder>]` lists the places with no game.
-The double A is turned on for the session and off at the end (it is off by default until this run passes). Its pure parts are
+`-FromSaves` loads the mission save next to each place first (the skill `mission-saves`; the way Menae's places past the 500 gate
+are reached), `-AsShipped` leaves the double A as the build has it (on by default on ME3).
+`earth-slide.ps1 -Holder <holder> -Rule on|off` plays Earth's collapsing balcony with first-person scenes on, from the mission save
+1310, and judges that the view goes down with Shepard and he walks afterwards.
+Without `-AsShipped` the double A is turned on for the session and off at the end. Its pure parts are
 `me3-crossings-common.ps1`, tested by `test-session.ps1`.

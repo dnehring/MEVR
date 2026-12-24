@@ -84,6 +84,9 @@ given so it can be found in [Architecture](architecture.md) and [Settings](setti
 
 # Cuts, dips and the screen
 
+- **A fall is lived in first person** (his reports of 2026-12-20 and -22 on ME3's Earth: "actually should have been first person
+  experience", "suspended where I'm supposed to have ... dropped down"): where the script puts Shepard somewhere nobody can walk to,
+  the view goes with him under a dip and the scene stays off the 3D screen (`worldReachJoins`, 2026-12-24).
 - **No dip within one space** (2026-11-09): dip only when the composition is completely different (another area, a time
   skip, a different cast, a place nobody can walk to); a teleport inside the same space is where the player is wanted, not a
   cut. Decided by rule (`cw::DecideOpening`), never per scene.

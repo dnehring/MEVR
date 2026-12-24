@@ -133,7 +133,7 @@ locked on the slot's own path ...` or `not locked on the slot (<why>)`; status `
 finds nothing, a climb-up slot of the cover list under the pawn (within 0.35 m, enabled) is admitted by its own reach spec, as the
 vault slot is by the anchored ask (`OnSlotMove`; the `next to` line says `its own reach spec to its target climbs`). Works with the gun held; next to a ladder the grip climbs it. The controller
 guide names it on ME2 and ME3. `mevr traversal gestures off` for a session; `[Traversal] commit = 0` the setting's. Run:
-`tools/le2-halcyon-run/me3-crossings.ps1` (18 places; `-GunHeld`, `-AsShipped`, `-Ladders`); logs `traversal LE3:`.
+`tools/le2-halcyon-run/me3-crossings.ps1` (18 places, 17 crossed by 2026-12-24; `-FromSaves`, `-GunHeld`, `-AsShipped`, `-Ladders`); logs `traversal LE3:`.
 
 ## Weapon drawn, like exploring; walking
 
