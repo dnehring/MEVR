@@ -57,6 +57,14 @@ std::optional<Quat> TwoHandRotation(Quat rear, Vec3 spanInHand, Vec3 rearPositio
     return Normalize(FromTo(span, delta) * rear);
 }
 
+std::optional<Quat> TwoHandLineRotation(Quat rear, Vec3 axisInHand, Vec3 lineInHand, double lineMeters, double minMeters) {
+    if (!Finite(rear) || !Finite(axisInHand) || !Finite(lineInHand) || !std::isfinite(lineMeters) || !std::isfinite(minMeters) ||
+        lineMeters < minMeters || Length(axisInHand) < 1e-6 || Length(lineInHand) < 1e-6) {
+        return std::nullopt;
+    }
+    return Normalize(Normalize(rear) * FromTo(axisInHand, lineInHand));
+}
+
 GunOffsets OffsetsOnGun(Vec3 point, Vec3 barrelInHand, Vec3 muzzleInHand) {
     Vec3 const barrel = Normalize(barrelInHand, {1.0, 0.0, 0.0});
     double const along = Dot(point, barrel);

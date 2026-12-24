@@ -247,6 +247,14 @@ were off (`capture hold ... planarReflections = 0`), so the floor's moving highl
   switch at once, does Automatic follow the game's language, and does any label overflow its button or row (German runs long)?
 - [ ] A native speaker reads each language's pages (the Italian reporter first): wording, the game's own power names.
 
+### Two hands: the barrel along the controllers' line (2026-12-24; research/133; docs/systems/weapons.md "Two hands on the gun")
+- [ ] Fixed grip, any game, assault and sniper rifle: take the gun with the left hand and let go several times with the hands
+  still: does it point where your hands point, the same on every grab, and is the turn at the grab small enough? Is the drawn
+  left hand near enough to your real one?
+- [ ] Calibrated: hold the rifle as you calibrated it and take and let go of the foregrip: with both hands
+  on, does it point as you calibrated it? The turn from the one-handed hold remains (24 degrees on the Quest 3 calibration,
+  every long gun held like the pistol in one hand, 2026-12-08): is it still too much, now that it ends in the right place?
+
 ### The gradual shoulder stock (2026-12-17; research/133; docs/systems/weapons.md "The shouldered stock")
 - [ ] Calibrated, any game: hold the assault rifle and the sniper rifle with both hands, shoulder them and aim slowly left and
   right, then lower the right hand off the shoulder and back: does the gun follow without ever flipping? With the right hand

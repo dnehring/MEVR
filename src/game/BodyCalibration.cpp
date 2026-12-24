@@ -414,7 +414,7 @@ bool StanceBorrowed(int weaponType) {
 }
 
 std::optional<cal::Stance> TwoHanded() {
-    // The fixed grip keeps no calibrated span: the two-hand aim keeps the line captured at the grab (research/126 section 3.1).
+    // The fixed grip keeps no calibrated span: the two-hand aim puts the barrel on the controllers' line (research/133).
     if (FixedGrip() || !Usable() || !gValues.rifle || !gValues.rifle->hasLeft || vr::controllers::Latest().gunInLeft) {
         return std::nullopt;
     }

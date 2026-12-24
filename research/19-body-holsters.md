@@ -1052,6 +1052,7 @@ deliberate input that needs no such guard.
   sliding along the barrel): the animation's own hand placement on that gun, the fingers wrapped, the
   same place every time. Sliding would need a hand pose for every point, and with the foregrip's offset
   below the bore it would tilt the gun as the hand slid.
+- **Superseded again 2026-12-24** (research/133): the barrel, not the foregrip, goes on the line, between the controllers.
 - **Superseded 2026-12-11** (a player's note: the hand-to-foregrip offset varied with every grab; then the owner: grab
   anywhere and the hand should go to one fixed place; docs/systems/weapons.md "Two hands on the gun"): the grab's line is
   no longer captured. The left hand still goes to the foregrip, and the barrel turns so the foregrip lies on the line between

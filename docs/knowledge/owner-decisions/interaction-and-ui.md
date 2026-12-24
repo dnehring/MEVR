@@ -82,6 +82,13 @@ button mapping or control flow goes to the owner as options before it is built o
   game-thread dispatcher, `game/SquadOrders` (`Give`, `GiveAt`, `GivePower`). [squad.md](../../systems/squad.md) (its "B arc"
   wording predates the swap to Y), [powers.md](../../systems/powers.md), [research/54](../../../research/54-voice-squad-commands.md).
 
+# Holding a gun
+
+- **With both hands on a gun the barrel points along the line between the two controllers** (2026-12-24, asked with the
+  alternative of keeping the gun's angle from the grab: "Line between controllers"), the same on every grab (2026-12-11), the
+  drawn left hand on the gun's foregrip; a calibrated hold keeps the player's own calibrated relation to that line.
+  [weapons.md "Two hands on the gun"](../../systems/weapons.md), [research/133](../../../research/133-two-hand-gun-flip.md).
+
 # Objects in the world
 
 - **Use Mako-style seated controls in the Hammerhead and limit Skycar steering to 90° each way** (November 2026). The

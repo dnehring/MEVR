@@ -258,6 +258,19 @@ public static extern bool WritePrivateProfileString(string section, string key, 
 '@
     # The game's old file (backed up above): the host takes its keys into this game's settings at attach.
     [void][MevrSession.Profile]::WritePrivateProfileString('Debug', 'calibrationKey', $CalibrationKey, (Join-Path $asi 'LE1MEVR.ini'))
+    # Once that file is marked shared it is read no more (like `requests` above): settings.ini's [Debug.LE1] too, which
+    # Put-Back restores.
+    if (Test-Path -LiteralPath $sharedSettings) {
+        $out = New-Object System.Collections.Generic.List[string]
+        $added = $false
+        foreach ($line in [IO.File]::ReadAllLines($sharedSettings)) {
+            if ($line -match '^\s*calibrationKey\s*=') { continue }
+            $out.Add($line)
+            if (-not $added -and $line -match '^\s*\[Debug\.LE1\]\s*$') { $out.Add("calibrationKey=$CalibrationKey"); $added = $true }
+        }
+        if (-not $added) { $out.Add(''); $out.Add('[Debug.LE1]'); $out.Add("calibrationKey=$CalibrationKey") }
+        [IO.File]::WriteAllLines($sharedSettings, $out, (New-Object Text.UTF8Encoding($false)))
+    }
     Say "[Debug] calibrationKey = $CalibrationKey for the run"
 }
 $Began = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'

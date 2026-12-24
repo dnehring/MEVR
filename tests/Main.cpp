@@ -9684,7 +9684,7 @@ void TestSupportZone() {
     CHECK(NearD(DistanceToSegment({13.0, 4.0, 0.0}, {0.0, 0.0, 0.0}, {10.0, 0.0, 0.0}), 5.0, 1e-12));
     CHECK(NearD(DistanceToSegment({3.0, 4.0, 0.0}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}), 5.0, 1e-12));
 
-    // One fixed relation between the hands and the gun (the owner, 2026-12-11): wherever the left hand takes hold, the gun's
+    // Without tracked controllers, the wrists' line (the rule of 2026-12-11 to 12-24): wherever the left hand takes hold, the gun's
     // foregrip goes onto the line from the rear hand to it, so the barrel keeps the same angle to the hands' line on every
     // grab (the grab's line captured gave each grab its own), and a hand moving along that line while held doesn't move the
     // gun (the hand slid along the barrel to its distance did, as the hands moved).
@@ -9713,6 +9713,34 @@ void TestSupportZone() {
         auto const nearer = held(rearAt + (grabbed - rearAt) * 0.7);
         auto const farther = held(rearAt + (grabbed - rearAt) * 1.4);
         CHECK(first && nearer && farther && AngleBetween(*first, *nearer) < 1e-9 && AngleBetween(*first, *farther) < 1e-9);
+    }
+
+    // The controllers' line (the owner, 2026-12-24; research/133): the barrel, not the foregrip, goes onto it, in the hand's axes.
+    {
+        auto const lineTurn = [&](Vec3 axis, Vec3 line) { return TwoHandLineRotation(hand, axis, Rotate(Conjugate(hand), line), 0.25, 0.08); };
+        Vec3 const lines[] = {{30.0, 10.0, -12.0}, {5.0, 25.0, 2.0}, {18.0, 18.0, 4.0}};
+        for (Vec3 const& line : lines) {
+            auto const two = lineTurn(barrel, line);
+            CHECK(two && Length(Normalize(Rotate(*two, barrel)) - Normalize(line)) < 1e-9);  // the barrel where the hands point
+            auto const farther = lineTurn(barrel, line * 1.6);
+            CHECK(two && farther && AngleBetween(*two, *farther) < 1e-9);  // the hands nearer or farther along it: no move
+        }
+        // Already along the line: a grab and a release turn nothing.
+        auto const along = lineTurn(barrel, Rotate(hand, b) * 25.0);
+        CHECK(along && AngleBetween(*along, hand) < 1e-6);
+        // Calibrated: the calibrated pose turns nothing, and another keeps the calibrated relation to the line.
+        Vec3 const calibratedLine{-2.0, -36.0, 5.0};
+        auto const same = lineTurn(calibratedLine, Rotate(hand, calibratedLine));
+        CHECK(same && AngleBetween(*same, hand) < 1e-6);
+        // A body turned between the request and the write turns the result alike (the line is in the hand's axes).
+        Quat const step = FromTo({1.0, 0.0, 0.0}, {0.8, 0.0, 0.6});
+        Vec3 const inHand = Rotate(Conjugate(hand), lines[0]);
+        auto const before = TwoHandLineRotation(hand, barrel, inHand, 0.25, 0.08);
+        auto const after = TwoHandLineRotation(step * hand, barrel, inHand, 0.25, 0.08);
+        CHECK(before && after && AngleBetween(step * *before, *after) < 1e-6);
+        CHECK(!TwoHandLineRotation(hand, barrel, inHand, 0.05, 0.08));  // the controllers together: no axis
+        CHECK(!TwoHandLineRotation(hand, {0.0, 0.0, 0.0}, inHand, 0.25, 0.08));
+        CHECK(!TwoHandLineRotation(hand, barrel, {std::nan(""), 0.0, 0.0}, 0.25, 0.08));
     }
 
     // Through the pad mapping (host side, unchanged): the zone's distance against its radii.

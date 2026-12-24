@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Two-handed guns point where your hands point.** With both hands on a rifle, shotgun or sniper rifle, the barrel now follows
+  the line between your two controllers. Before, taking hold could swing the gun well away from it, and letting go swung it
+  back. If you calibrated, the gun points the way you calibrated it with both hands on, and the shoulder no longer pulls it out of your hand
+  when you hold it out in front of you.
 - **The Hammerhead's zoom camera is taller and looks like a screen.** The picture now runs from the roof's edge down over
   the dash instead of filling only the windshield, behind a blue display film with faint scan lines, corner brackets, a
   FWD OPTIC label and the zoom (FOV 30°, 12°, 5°), as in the Mako's cockpit. It sits in a dark housing, the overhead display

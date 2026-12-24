@@ -103,3 +103,45 @@ swivelled came from the grab, not from tracking. Per press, computed offline (no
 Arm length is not in the shoulder test; it only scales reach, smoothly and alike for both hands on a gun. The fix was checked
 by unit tests and offline replay only: the player's fault has not been reproduced in a running game, before or after it.
 Needed from the player: the version, the weapon, whether they calibrated, and the sight picture.
+
+## The cause: the two-hand aim's own rule (2026-12-24)
+
+The players answered: the latest MEVR; one had calibrated; they tried both sight pictures. Fixed grip turns the stock off
+(`StockPoint` nullopt), so if the swivel is there in both modes, finding 1 can't be the whole cause. What both modes shared
+since v0.5.4 (d2854754) is the turn at each grab:
+
+- **Fixed grip: the foregrip went on the line between the wrists.** The owner's ME1 logs put the rifles' foregrip 20 units from
+  the right wrist and 28-30 degrees off the barrel (barrel (0.192, -0.965, -0.178), foregrip (-3.8, -19.0, 3.3) in the hand's
+  axes). Over the recording's seven presses, trying every side of the barrel the foregrip could lie on, the gun turns 13-45
+  degrees at each press (15-30 for a foregrip below or left of the barrel) and then points 18-41 degrees off the line between
+  the controllers. The one-handed barrel is 15 degrees off that line. The owner's log has 12.4 degrees of swing on a real hold.
+- **Calibrated: the span was measured between other points than it was applied to.** `CalibrateSupport` took both wrists from
+  `hand_targets::WristFromGrip` (7 units along the handle), the arms since cf4540a1 (2026-11-18) from
+  `handle_hold::WristForFist`: an estimated 1-13 degrees of turn in the very pose the player calibrated. It was also kept from
+  the hold's first write, when the gun hand is still easing from the one-handed hold to the rifle's (14-21 degrees apart on
+  the owner's calibrations).
+
+**The change (the owner: "Line between controllers"):** `ik::TwoHandLineRotation` turns the barrel onto the line between the two
+controllers' grips; calibrated, it turns the calibrated line between the grips onto it. `game/ArmIk`'s `SupportLine` measures
+both every tick in the gun hand's axes. In the recording's pose a press still turns the gun about 15 degrees, now onto the
+hands' line. This is fix 3 above, with the barrel in the foregrip's place. Unit tests: `TestSupportZone`.
+
+### In the game, before and after (ME1, fake headset, 2026-12-23)
+
+`tools/fake-headset-session.ps1 -CalibrationKey oculus_touch_controller__meta_quest_3`, UNC20 on foot, the assault rifle; the old
+and the new mod DLL hot-reloaded in one launch; two still poses replayed, the left grip open for 12 s, then held: a frame of
+the player's recording (8.2 s), and the owner's calibrated Quest 3 rifle pose built from calibration.ini. The drawn barrel is
+the snapshot's `aimRay`, against the line between the snapshot's two grips.
+
+| Sight picture, pose | Barrel off the controllers' line, held: before / after | Drawn barrel's turn at the grab: before / after | Logged swing: before / after |
+|---|---|---|---|
+| Fixed grip, the player's | 17.9 / **0.0** | 32.5 / **15.5** | 33.5 / 15.5 |
+| Calibrated, the player's | 29.3 / **4.0** | 14.0 / 16.1 | 38.5 / 17.8 |
+| Calibrated, the calibrated pose | 35.6 / **3.3** (4.0 as calibrated) | 9.6 / 24.6 | 33.2 / 1.6 |
+
+- **The report is reproduced, in both modes.** In the pictures the old rule throws the rifle across the view at the grab in
+  Fixed grip; the new one points it where the hands point. The player's own seven presses replayed: 15.6 degrees each.
+- **Calibrated: the held aim is fixed, the turn at the grab is not smaller.** What remains is the step from the one-handed hold
+  (the pistol's, `riflesOneHanded = 1`, the owner 2026-12-08) to the rifle's: 24.5 degrees apart on the Quest 3 calibration,
+  13.7-15.6 on the other three. The old errors partly hid it. The logged swing is only the two-hand aim's own part.
+- Not checked: the feel in a headset, the sequels in the running game (shared code), and the one-handed "reticle buried".

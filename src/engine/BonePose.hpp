@@ -104,16 +104,18 @@ struct Support {
     // the vent's receiver zone, core/ik/Vent).
     bool hasUp = false;
     ik::Vec3 up;
-    // + 1 for each new hold (0: not held). Two-hand aim puts the gun's foregrip on the line from the right hand to the left
-    // controller and the drawn left hand on the foregrip: one fixed relation wherever the hand took hold (2026-12-11). A
-    // hold's first write decides whether it takes the calibrated span.
+    // + 1 for each new hold (0: not held). The drawn left hand goes to the foregrip wherever the hand took hold (2026-12-11).
     std::uint32_t hold = 0;
-    // The guided calibration (game/body_calibration, research/25): the player's own rifle stance, the left
-    // wrist from the right in the right hand bone's axes (component units). With `useCalibratedSpan` (Calibrated, every
-    // long gun's hold) a hold's first write takes it in place of the foregrip, so the barrel keeps the calibrated relation
-    // to the line between the hands.
-    bool useCalibratedSpan = false;
-    ik::Vec3 calibratedSpan;
+    // Two-hand aim's line (the owner, 2026-12-24; research/133): the left controller's grip from the right one's (`line`, any
+    // length, `lineMeters` apart in tracking space), and what is turned onto it (`lineAxis`): the barrel, or with the guided
+    // calibration (`calibrated`) the calibrated left grip from the right one, so the pose the player calibrated keeps its aim.
+    // Both in the right hand bone's axes, measured every tick against that tick's right hand (its hold eases from the
+    // one-handed to the rifle's over the grab). Without it (no tracked controllers) the foregrip goes on the wrists' line.
+    bool hasLine = false;
+    double lineMeters = 0.0;
+    ik::Vec3 line;
+    ik::Vec3 lineAxis;
+    bool calibrated = false;
 };
 
 // Fingers that follow the controllers (game/fingers, research/43): after the arms are solved, each enabled hand's
@@ -373,8 +375,9 @@ struct SupportSample {
     bool gunFrame = false;
     double upMeters = 0.0;
     double sideMeters = 0.0;
-    bool calibrated = false;       // two-hand aim keeps the guided calibration's span (Support::useCalibratedSpan)
+    bool calibrated = false;       // two-hand aim keeps the guided calibration's line (Support::calibrated)
     double blend = 0.0;
+    bool line = false;             // two-hand aim follows the controllers' line (Support::hasLine)
     bool twoHand = false;          // the barrel swung toward the left hand
     double swingDegrees = 0.0;     // how far the right hand turned for it
     double leftErrorUnits = 0.0;   // the written left wrist from its goal (out of reach)

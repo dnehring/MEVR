@@ -28,6 +28,13 @@ Quat Slerp(Quat a, Quat b, double t);
 std::optional<Quat> TwoHandRotation(Quat rear, Vec3 spanInHand, Vec3 rearPosition, Vec3 supportPosition,
     double minDistance);
 
+// The same with the line between the two CONTROLLERS (the owner, 2026-12-24; research/133), both directions in the rear hand
+// bone's own axes: `rear` turned by the shortest rotation that takes `axisInHand` (the barrel; with the guided calibration, the
+// calibrated line from the right grip to the left) onto `lineInHand` (the left grip from the right one now). In the hand's
+// axes a step of the body between the request and the write turns both alike. Nullopt when the controllers are nearer than
+// `minMeters` (`lineMeters` apart), either direction is (nearly) zero, or anything isn't finite.
+std::optional<Quat> TwoHandLineRotation(Quat rear, Vec3 axisInHand, Vec3 lineInHand, double lineMeters, double minMeters);
+
 // A candidate off-hand point on the gun, in the rear hand bone's axes (units): plausible if it
 // isn't on the rear hand itself (`kMinSpan`), lies between `kBehindGrip` behind the hand and
 // `kPastMuzzle` past the muzzle along the barrel, and within `kOffBarrel` of the barrel's line.

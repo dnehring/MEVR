@@ -317,12 +317,6 @@ thread_local bool tStanceLeftOnGun = false;
 thread_local int tStanceRightHand = -1;
 thread_local ik::Transform tStanceLeftInRight;
 
-// The current hold (the writer's thread): its serial, and the guided calibration's span if it took that at its first write
-// (Support::useCalibratedSpan), kept while the hold blends out after a release.
-// (The two-hand aim's rule is in ApplySupport.)
-thread_local std::uint32_t tHeldHold = 0;
-thread_local std::optional<ik::Vec3> tHoldCalibratedSpan;
-
 // The support grip on this write's goals (Request::support). Measures the left goal's distance from
 // the grab zone (a capsule along the gun and the foregrip; at the one-hand pose while not held; at the
 // two-hand pose while held, like Overlord's grip_presenter: a correctly held rifle must not drop when
@@ -337,27 +331,19 @@ SupportSample ApplySupport(Support const& s, double handScale, ik::ArmGoal& left
     ik::Quat const one = right.rotation;
     ik::Vec3 const controller = left.wrist;
     double const minSpan = s.minSpanMeters * unitsPerMeter;
-    // Two-hand aim (the owner, 2026-12-11): one fixed relation between the hands and the gun, wherever on the gun the left
-    // hand took hold. The barrel turns so the gun's foregrip lies on the line from the right hand to the left controller
-    // (with the guided calibration, Calibrated: the calibrated span instead), eased in over the blend, and the drawn left
-    // hand goes to the foregrip and stays there while held. Not the grab's line captured (before 2026-12-11: a different
-    // offset on every grab), nor the hand slid along the barrel to its distance (c44f3eb2: the hand slid up and down the gun
-    // as the hands moved). The calibrated span is decided at a hold's first write and kept while it blends out.
-    if (s.hold != 0 && s.hold != tHeldHold) {
-        tHeldHold = s.hold;
-        bool const calibrated = s.twoHandAim && s.useCalibratedSpan && std::isfinite(s.calibratedSpan.x) &&
-            std::isfinite(s.calibratedSpan.y) && std::isfinite(s.calibratedSpan.z) && ik::Length(s.calibratedSpan) > std::max(minSpan, 0.5);
-        tHoldCalibratedSpan = calibrated ? std::optional<ik::Vec3>(s.calibratedSpan) : std::nullopt;
-    } else if (s.hold == 0 && blend <= 0.0) {
-        tHeldHold = 0;
-        tHoldCalibratedSpan.reset();
-    }
-    out.calibrated = tHoldCalibratedSpan.has_value();
-    ik::Vec3 const aimSpan = tHoldCalibratedSpan ? *tHoldCalibratedSpan : span;  // what two-hand aim puts on the hands' line
+    // Two-hand aim (the owner, 2026-12-24, research/133): the barrel points along the line between the two controllers, the
+    // same on every grab wherever on the gun the left hand took hold (with the guided calibration, Calibrated: it keeps the
+    // calibrated relation to that line), eased in over the blend; the drawn left hand goes to the foregrip and stays there while
+    // held (the owner, 2026-12-11). Not the foregrip on the line between the wrists (2026-12-11 to 12-24: ME1's rifles have it
+    // 28-30 degrees off the barrel, so each grab threw the barrel that far off the hands), nor the grab's line captured (a
+    // different offset on every grab).
     std::optional<ik::Quat> two;
     if (s.twoHandAim) {
-        two = ik::TwoHandRotation(one, aimSpan, right.wrist, controller, minSpan);
+        two = s.hasLine ? ik::TwoHandLineRotation(one, s.lineAxis, s.line, s.lineMeters, s.minSpanMeters)
+                        : ik::TwoHandRotation(one, span, right.wrist, controller, minSpan);
     }
+    out.line = s.hasLine && two.has_value();
+    out.calibrated = out.line && s.calibrated;
     ik::Quat const check = blend > 0.0 && two ? *two : one;
     ik::Vec3 const foregripAt = right.wrist + ik::Rotate(check, span);
     out.foregripMeters = ik::Length(controller - foregripAt) / unitsPerMeter;
@@ -856,10 +842,8 @@ void Write(Mesh* self, float deltaTime, Request& request) {
         goal.seatTolerance = bs::UnscaleLength(scale, goal.seatTolerance);
         goal.maxPlant = bs::UnscaleLength(scale, goal.maxPlant);
         // The support grip's left-controller meters become fewer unscaled units; its foregrip, barrel and muzzle are in the
-        // hand bone's own axes, already without the bone's scale (game/weapon divides it out); the calibrated span is in
-        // drawn component units.
+        // hand bone's own axes, already without the bone's scale (game/weapon divides it out); its line is two directions.
         request.support.unitsPerMeter = bs::UnscaleLength(scale, request.support.unitsPerMeter);
-        request.support.calibratedSpan = bs::UnscaleVector(scale, request.support.calibratedSpan);
         request.gunShift = bs::UnscaleVector(scale, request.gunShift);
         request.gunKick.backUnits = bs::UnscaleLength(scale, request.gunKick.backUnits);
         for (Leg& leg : request.legs) {

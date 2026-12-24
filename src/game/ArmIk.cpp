@@ -964,31 +964,47 @@ std::optional<ik::Vec3> StanceShift(weapon::Grip const& grip, ik::Vec3 const& up
     return shift;
 }
 
-// The two-handed grip from the calibrated rifle stance: the span two-hand aim keeps (every hold, wherever on the gun the
-// left hand took it: one fixed relation, 2026-12-11), and the left hand's rotation on the gun when the animation offers none.
-void CalibrateSupport(engine::bone_pose::Request& request, hand_targets::Targets const& targets,
-    vr::controllers::State const& controllers, ik::Affine const& worldToComponent, ik::Quat const& componentRotation) {
-    auto const stance = body_calibration::TwoHanded();
-    if (!stance || weapon::Type() == weapon::RangedType::Pistol || !controllers.active || !controllers.right.gripValid) {
+// Two-hand aim's line (the owner, 2026-12-24; research/133): from the gun hand's controller to the off hand's, and the barrel
+// turned onto it; calibrated, the player's own line between the grips from the rifle stance instead of the barrel (and the left
+// hand's rotation on the gun when the animation offers none). The grips themselves, not Shepard's wrists: those sit behind each
+// fist, so they turn with the controllers and lie elsewhere than where the calibration measured. The gun hand's grip is where
+// hand_targets put it (the shouldered stock's pull in it).
+void SupportLine(engine::bone_pose::Request& request, weapon::Grip const& heldGrip, hand_targets::Targets const& targets,
+    vr::controllers::State const& controllers, ik::Affine const& worldToComponent, ik::Quat const& componentRotation, int gunArm) {
+    if (!controllers.active || !controllers.right.gripValid || !controllers.left.gripValid) {
         return;
     }
+    auto const component = [&](XrVector3f const& p) {
+        engine::UnrealVector const w = engine::ToWorld(targets.body, p);
+        return ik::TransformPoint(worldToComponent, {w.x, w.y, w.z});
+    };
     XrPosef const& right = controllers.right.grip;
+    XrVector3f const rear = support_grip::StockGrip(targets.head, right.position);
+    XrVector3f const front = controllers.left.grip.position;
+    ik::Quat const gunHand = request.arms[gunArm].rotation;
+    ik::Quat const toHand = ik::Conjugate(gunHand);
+    engine::bone_pose::Support& s = request.support;
+    s.hasLine = true;
+    s.lineMeters = std::hypot(front.x - rear.x, front.y - rear.y, front.z - rear.z);
+    s.line = ik::Rotate(toHand, component(front) - component(rear));
+    s.lineAxis = heldGrip.barrel;
+    auto const stance = body_calibration::TwoHanded();
+    if (!stance || weapon::Type() == weapon::RangedType::Pistol) {
+        return;
+    }
     XrQuaternionf const gun = cal::GunOrientation(right.orientation, *stance);
     XrVector3f const offset = cal::Rotate(gun, stance->foregrip);
-    XrPosef left;
-    left.position = {right.position.x + offset.x, right.position.y + offset.y, right.position.z + offset.z};
-    left.orientation = cal::Normalize(cal::Multiply(gun, stance->leftTrim));
-    engine::UnrealVector const l = hand_targets::WristFromGrip(targets.body, left);
-    engine::UnrealVector const r = hand_targets::WristFromGrip(targets.body, right);
-    ik::Quat const rightHand = request.arms[kRight].rotation;
-    engine::bone_pose::Support& s = request.support;
-    s.calibratedSpan = ik::Rotate(ik::Conjugate(rightHand),
-        ik::TransformPoint(worldToComponent, {l.x, l.y, l.z}) - ik::TransformPoint(worldToComponent, {r.x, r.y, r.z}));
-    s.useCalibratedSpan = true;
+    if (!(std::hypot(offset.x, offset.y, offset.z) > s.minSpanMeters)) {
+        return;
+    }
+    s.lineAxis = ik::Rotate(toHand,
+        component({right.position.x + offset.x, right.position.y + offset.y, right.position.z + offset.z}) - component(right.position));
+    s.calibrated = true;
     if (!s.hasRotation && gAnatomy[kLeft]) {
-        ik::Quat const grip = ik::Normalize(ik::Conjugate(componentRotation) * hand_targets::WorldRotation(targets.body, left.orientation));
+        XrQuaternionf const left = cal::Normalize(cal::Multiply(gun, stance->leftTrim));
+        ik::Quat const grip = ik::Normalize(ik::Conjugate(componentRotation) * hand_targets::WorldRotation(targets.body, left));
         ik::Quat const hand = ik::HandFromGrip(grip, hand_calibration::Trim(kLeft), *gAnatomy[kLeft]);
-        s.foregrip.rotation = ik::Normalize(ik::Conjugate(rightHand) * hand);
+        s.foregrip.rotation = ik::Normalize(toHand * hand);
         s.hasRotation = true;
     }
 }
@@ -1766,7 +1782,7 @@ void Drive(double deltaSeconds) {
         if (heldGrip && heldUp && arms[kLeft] && arms[kRight]) {
             supportRequested = RequestSupport(mesh, *info, pose, *heldGrip, *heldUp, targets, request, gunInLeft);
             if (supportRequested && componentRotation) {
-                CalibrateSupport(request, targets, controllers, *worldToComponent, *componentRotation);
+                SupportLine(request, *heldGrip, targets, controllers, *worldToComponent, *componentRotation, gunArm);
             }
         }
         // The sight alignment assist (game/sights): the held gun slides so its sight line runs through

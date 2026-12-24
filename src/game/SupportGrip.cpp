@@ -383,7 +383,7 @@ void Tick(double deltaSeconds, bool requested) {
             log::Info("support grip: held ({}; {}, foregrip from {}): {}; the left hand goes to the foregrip{}", where,
                 controls.supportCapsule ? "a capsule along the gun" : "the foregrip alone", gForegrip ? gForegrip->source : "?",
                 gForegrip && gForegrip->twoHandAim
-                    ? "the barrel turns to put the foregrip on the line between the hands (one fixed relation)"
+                    ? "the barrel turns onto the line between the controllers (one fixed relation)"
                     : "the right hand keeps aiming",
                 gLastSupportAims ? "; the game sees LT held (focused fire)" : "; no LT (sniper rifle, sniperAims = 0)");
         } else {
@@ -484,7 +484,9 @@ void LogStats() {
                            "swing {:.1f} degrees, left wrist {:.1f} units from its goal",
             gLastSample->distanceMeters, gLastSample->foregripMeters, gLastSample->alongMeters, gLastSample->blend,
             gLastSample->twoHand ? "two-hand aim" : "one-hand aim",
-            gLastSample->calibrated ? " (the calibrated line)" : gLastSample->twoHand ? " (the foregrip on the hands' line)" : "",
+            gLastSample->calibrated ? " (the calibrated line)"
+                : gLastSample->line ? " (the barrel along the controllers' line)"
+                : gLastSample->twoHand ? " (the foregrip on the wrists' line)" : "",
             gLastSample->swingDegrees, gLastSample->leftErrorUnits);
     }
     std::optional<bool> const zoomed = weapon::Zoomed();
