@@ -145,3 +145,30 @@ the snapshot's `aimRay`, against the line between the snapshot's two grips.
   (the pistol's, `riflesOneHanded = 1`, the owner 2026-12-08) to the rifle's: 24.5 degrees apart on the Quest 3 calibration,
   13.7-15.6 on the other three. The old errors partly hid it. The logged swing is only the two-hand aim's own part.
 - Not checked: the feel in a headset, the sequels in the running game (shared code), and the one-handed "reticle buried".
+
+## Two reports from the headset (GitHub issues 10 and 11, 2026-12-24): the old rule, on a calibrated Quest 2
+
+Two reports 8 s apart from one ME1 session, MEVR 0.5.6 (8dae7199b9: neither dcae2e2a nor b7d6952f), a Quest 2 over Virtual
+Desktop, calibrated the same day, `sightPicture = auto` (so Calibrated), `shoulderStock = 1`. No description. The log, the
+calibration and the 30 s pose recording before the first report were read; the eye images had been dropped for size.
+
+- **What the player did:** 14 two-handed grabs of the assault rifle and the shotgun in about two minutes, 13 of them let go
+  within 1.6 s. In the recording the left grip opens at each: let go by the player, not lost by the mod.
+- **Logged in the player's game:** `two-hand aim (the calibrated line), swing 41.9 degrees` (23:13:30, blend 0.87), and the
+  stock went on and off the shoulder 7 times.
+- **Offline, the recording's five holds with the player's calibration** (a scratch model of both rules; the pistol's and the
+  rifle's calibrated holds are 37 degrees apart here, 24.5 on the owner's Quest 3):
+
+| Hold (s) | Barrel off the controllers' line: 0.5.6 / main | Turn at the grab: 0.5.6 / main | Stock moves the grip: 0.5.6 / main |
+|---|---|---|---|
+| 9.5-10.4 | 18 / 1 | 8 / 8 | 23 / 0 cm |
+| 11.2-11.5 | 32 / 1 | 34 / 10 | 0 / 0 cm |
+| 18.8-19.7 | 17 / 1 | 11 / 7 | 16 / 0 cm |
+| 20.5-24.2 | 40 / 1 | 13 / 4 | 8 / 0 cm |
+| 25.1-25.5 | 21 / 1 | 8 / 12 | 18 / 0 cm |
+
+  In the fourth, the stock let go mid-hold with the controller 24 cm from the stock point: the barrel jumped 12 degrees in one
+  frame (main: 2.1, the hands' own turn).
+- **How far to trust it:** against the in-game table above the model gives main's numbers within a degree, and 0.5.6's 2-9
+  degrees too small. This recording was not replayed in a running game.
+- No sniper rifle was drawn in either logged session, so nothing here on the scope "buried in the weapon".
