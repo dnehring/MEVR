@@ -251,3 +251,27 @@ tools\le2-halcyon-run\finish.ps1 -Holder <you>
 - Anything at 90 Hz: the fake headset sat at 30.6 fps and the GPU at 705 MHz the whole day (section 2).
 - The early wait on a streamed Meta headset; ME2's Omega, Illium or the Citadel (no save reaches them); ME3's Mars and Menae.
 - The ME2 HUD's first batch's cost (section 8).
+
+## ME3 at the shipped settings, 90 Hz on the fake PS VR2 (2026-12-24)
+
+Main at `763b6a62` (build-trilogy), `prep.ps1 -FakeDriver mevrfake -HeadsetProfile psvr2 -FakeGpuLoadMs 5` (the GPU held at each
+present as a wired headset's runtime does), 3072x2216 an eye, the 10 s head turn, two rounds of 10 s a setting, no compilers, the
+combinations alternating within a launch; Hybrid needs its own launch. `tools/le2-halcyon-run/frame-places.ps1 [-Combos ...]`.
+Frames a second over each round (all frames / seconds; that driver shows a late frame at the next refresh, so a frame just past
+11.1 ms costs a whole one), and the render thread's work, median / p90:
+
+| place | shipped | query waits off | Hybrid (AFW 5) | Hybrid, waits off |
+|---|---|---|---|---|
+| the CIC | 72, 71 (7.8 / 11.7 ms) | 73, 74 (4.0 / 12.3) | 83, 82 (7.0 / 9.6) | 79, 75 (4.3 / 11.5) |
+| Menae's south camp fight (`BioP_KroGar:16`) | 86, 82 (7.8 / 9.3) | 88, 89 (6.2 / 8.5) | 86, 89 (7.2 / 8.4) | 87, 90 (6.2 / 7.6) |
+| the Citadel coup's first fight (`BioP_Cat002:10`) | 73, 70 (8.8 / 11.1) | 71, 77 (7.7 / 10.8) | 79, 59 (8.7 / 11.4) | 79, 79 (7.6 / 10.2) |
+
+- **No setting reaches 90 at all three places.** Hybrid helps the CIC most (+11), beyond the rounds' spread; in the fights its gain is
+  within it. The waits off (`umbraQueryWait = 0;ue3QueryWait = 0`, ME2's automatic value on a wired SteamVR headset) save 1-4 ms of
+  median work but draw 25-55% more, and the CIC's heavy half gets no faster. No default was changed.
+- **A launch differs from the next by as much as a lever:** the same fight at the shipped settings an hour before had a p90
+  interval of 22.3 ms in both rounds against 11.6-13.1 here. Compare only within one launch.
+- The CIC's cost is its heavy half (p90 4,800-5,700 draws, sections 1 and 5). London's saves (`BioP_End001:19`, `:23`) come up on the
+  mission-failed screen, so its fights are not measured.
+- The owner's own headset sessions of 2026-12-20 and -22 (eight reports, all Earth) say 87-90 fps. The CIC and a fight in the real
+  headset are the open numbers: `tools/fpsvr-session.py` or a menu report made there.

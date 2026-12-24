@@ -499,6 +499,8 @@ vault (31/32) or climb (33) began and Shepard ended on the far side; `-GunHeld` 
 hand: the double A works so on ME3 as on ME2). `-PlanOnly [-Out <folder>]` lists the places with no game.
 `-FromSaves` loads the mission save next to each place first (the skill `mission-saves`; the way Menae's places past the 500 gate
 are reached), `-AsShipped` leaves the double A as the build has it (on by default on ME3).
+`frame-places.ps1 -Holder <holder> [-Places cic,<map>:<save number>,...] [-Combos 'k=v;k=v',...]` captures ME3's frame time at a list
+of places, or compares `[Performance]` settings at each (research/94's last section).
 `earth-slide.ps1 -Holder <holder> -Rule on|off` plays Earth's collapsing balcony with first-person scenes on, from the mission save
 1310, and judges that the view goes down with Shepard and he walks afterwards.
 Without `-AsShipped` the double A is turned on for the session and off at the end. Its pure parts are
