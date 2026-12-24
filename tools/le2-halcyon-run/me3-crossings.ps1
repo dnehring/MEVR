@@ -25,10 +25,14 @@
 #
 #   tools\le2-halcyon-run\me3-crossings.ps1 -Holder <you> [-Levels ProEar,ProMar,KroGar] [-Only <place index>] [-BackM 0.6]
 #       [-Tries 2] [-Scanner <conversation-scan.exe>] [-Snapshots] [-Ladders] [-GunHeld] [-NoOpen] [-WaitS 600] [-AsShipped]
-#       [-Before <console line>,...] [-PlanOnly [-Out <folder>]]
+#       [-FromSaves] [-Before <console line>,...] [-PlanOnly [-Out <folder>]]
 #
 # -AsShipped sends no `mevr traversal requests/gestures on|off`: the double A as the build has it (the default's flip, checked
 # after a fresh start or a hot reload, which puts the default back).
+#
+# -FromSaves (2026-12-24): each place in its mission's own state: the mission save of its package nearest to it (else the last one
+# of an earlier package) loaded first, Shepard kept alive (`mevr god on`), then the same try. From the mission's opening Menae's
+# later places killed him and Mars' gondola had no car. Write the saves once: tools/mission-saves.py (the skill mission-saves).
 #
 # -PlanOnly writes places.json and stops (no game needed). What it can't know before it runs: whether a mission's opening reaches
 # gameplay by itself (the prologue opens on cinematics: -WaitS), how long a load and its streaming take, whether the player's place
@@ -37,7 +41,8 @@
 param(
     [Parameter(Mandatory)][string]$Holder,
     [string[]]$Levels = @('ProEar', 'ProMar', 'KroGar'),
-    [int]$Only = -1,
+    [int[]]$Only = @(),   # place indexes (they count from 0 over the -Levels given)
+    [switch]$FromSaves,   # each place from the mission save next to it (tools/mission-saves.py), not from the mission's opening
     [double]$BackM = 0.6,
     [int]$Tries = 2,
     [string]$Scanner = '',
@@ -138,6 +143,20 @@ function PawnIndex {
     $class = ($Matches[1] -split '_\d+$')[0] -replace '^.*\.', ''
     Ask ("mevr instances {0}" -f $class) | Out-Null  # `mevr setloc 0` is the first of them: the player's
 }
+# The mission save to try a place from: its package's nearest, else the last of an earlier package (the number in the name).
+function SaveFor($place) {
+    $file = Join-Path $env:LOCALAPPDATA "MEVR\scene-data\le3\missions\saves\biop_$($place.level.ToLowerInvariant())\manifest.json"
+    if (-not (Test-Path -LiteralPath $file)) { return $null }
+    $saves = @((Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json).saves)
+    $at = $place.specs[0].fromAt
+    $own = @($saves | Where-Object { $_.package -eq $place.package } | Sort-Object { [Math]::Pow($_.at[0] - $at[0], 2) + [Math]::Pow($_.at[1] - $at[1], 2) })
+    if ($own.Count) { return [int]$own[0].number }
+    $order = { param($name) if ($name -match '_(\d+)') { [int]$Matches[1] } else { 0 } }
+    $wanted = & $order $place.package
+    $earlier = @($saves | Where-Object { (& $order $_.package) -le $wanted } | Sort-Object { & $order $_.package }, { [int]$_.number })
+    if ($earlier.Count) { return [int]$earlier[-1].number }
+    return $null
+}
 function StreamIn($place, [double]$x, [double]$y, [double]$z) {
     Ask 'mevr stream hold' | Out-Null
     PawnIndex
@@ -190,11 +209,11 @@ $results = New-Object Collections.ArrayList
 $try = 0
 try {
     foreach ($level in $Levels) {
-        $here = @($places | Where-Object { $_.level -eq $level -and ($Only -lt 0 -or $_.index -eq $Only) })
+        $here = @($places | Where-Object { $_.level -eq $level -and ($Only.Count -eq 0 -or $Only -contains $_.index) })
         $ladderHere = @($ladderPlaces | Where-Object { $_.level -eq $level })
         if ($here.Count -eq 0 -and -not ($Ladders -and $ladderHere.Count)) { continue }
         # ---- 2. The mission ----
-        if (-not $NoOpen) {
+        if (-not $NoOpen -and -not $FromSaves) {
             Ask "open BioP_$level" | Out-Null
             $until = (Get-Date).AddSeconds($WaitS)
             $s = $null
@@ -253,6 +272,16 @@ try {
         $left = $false
         foreach ($p in $here) {
             $verdict = $null
+            if ($FromSaves) {
+                $n = SaveFor $p
+                if ($null -eq $n) { Line ("[{0}] no mission save of BioP_{1} for {2}" -f $p.index, $level, $p.package) }
+                else {
+                    $said = & (Join-Path $PSScriptRoot 'mission-saves.ps1') -Holder $Holder -Map "BioP_$level" -Only $n -SettleS 3 -NoSnapshot
+                    Line ("[{0}] from mission save {1}: {2}" -f $p.index, $n, ($said -join ' | '))
+                    $left = $false
+                    if (-not $AsShipped) { Ask 'mevr traversal requests on' | Out-Null; Ask 'mevr traversal gestures on' | Out-Null }
+                }
+            }
             # A death on the way (Menae's 600WalkA killed Shepard twice when put there: lane BETA8) loads the career's last autosave,
             # another world: the level's remaining places are not reached, never tried in that world.
             $w = State

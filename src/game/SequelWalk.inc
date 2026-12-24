@@ -780,6 +780,7 @@ void WalkMomentTick(ue3::Object* pawn, ue3::Vector const& shepardAt, vr::control
         return;
     }
     cw::Vec3 const from{gM.feet.x, gM.feet.y, gM.feet.z};
+    gM.pushesToHim = cw::PushesToward(sx, sy, yawDeg, from, {shepardAt.x, shepardAt.y, shepardAt.z}, kWalkPushed);
     cw::PlayerStep const step = cw::StepPlayer(from, {shepardAt.x, shepardAt.y, shepardAt.z}, gSettings.leashUnits, sx, sy, yawDeg,
         gSettings.speedUnitsPerS, dt);
     if (!step.moved) {
@@ -832,7 +833,7 @@ std::string WalkJson(bool moment) {
         moment ? 0.0 : gC.circleFollow.followedUnits);
 }
 
-// `mevr convo walk|walktriggers|walkguard|walkpin|bodyaway|walking` (research/97).
+// `mevr convo walk|walktriggers|walkguard|walkpin|reachjoins|bodyaway|walking` (research/97).
 std::optional<std::string> WalkConsole(std::string const& a) {
     for (char const* const verb : {"walktriggers", "walkguard"}) {
         if (a.rfind(verb, 0) != 0) continue;
@@ -852,6 +853,17 @@ std::optional<std::string> WalkConsole(std::string const& a) {
         }
         return std::format("conversation world: the body follower in held scenes {}", gBodyAwayTestOff
             ? "off (the broken run: his body stays the pawn's wherever the view stands)" : "on (the rule: his body under the view)");
+    }
+    if (a.rfind("reachjoins", 0) == 0) {
+        std::string v = a.substr(10);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "on" || v == "off") {
+            gReachJoinsOverride = v == "on";
+            gSettings.reachJoins = *gReachJoinsOverride;
+        }
+        return std::format("conversation world: the view {} (worldReachJoins{})", gSettings.reachJoins
+            ? "goes with Shepard where the player can't walk to him" : "stays wherever the script puts him",
+            gReachJoinsOverride ? ", set for this session" : "");
     }
     if (a.rfind("walkpin", 0) == 0) {
         std::string v = a.substr(7);

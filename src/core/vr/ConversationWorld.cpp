@@ -1785,6 +1785,59 @@ WalkAlongStep StepWalkAlong(WalkAlongState& state, double gapUnits, int companio
     return WalkAlongStep::Pause;
 }
 
+bool OutOfReach(double flatUnits, double heightUnits, ReachLimits const& limits) {
+    double const height = std::abs(heightUnits);
+    return height > limits.heightUnits && height > limits.slope * std::max(0.0, flatUnits);
+}
+
+bool StepReach(ReachState& state, double flatUnits, double heightUnits, double heightMovedUnits, bool opening, double dt,
+    ReachLimits const& limits) {
+    if (!OutOfReach(flatUnits, heightUnits, limits)) {
+        state = {};
+        return false;
+    }
+    bool const still = dt > 0.0 && std::abs(heightMovedUnits) <= limits.restUnitsPerS * dt;
+    state.restS = still ? state.restS + dt : 0.0;
+    if (!opening && state.restS < limits.restS) {
+        return false;
+    }
+    state = {};
+    return true;
+}
+
+bool StepBlockedWalk(BlockedWalkState& state, bool paused, double gapUnits, bool pushedToward, double dt, double blockedS) {
+    if (!paused) {
+        state = {};
+        return false;
+    }
+    if (state.nearestUnits < 0.0 || gapUnits < state.nearestUnits - 100.0) {
+        state.nearestUnits = gapUnits;
+        state.blockedS = 0.0;
+    }
+    // Slower than 20 units a second nearer: no way that way (the walk is 140).
+    bool const nearer = state.lastUnits >= 0.0 && state.lastUnits - gapUnits > 20.0 * dt;
+    state.lastUnits = gapUnits;
+    if (pushedToward && !nearer) state.blockedS += dt;
+    if (state.blockedS < blockedS) {
+        return false;
+    }
+    state = {};
+    return true;
+}
+
+bool PushesToward(double stickX, double stickY, double headYawDeg, Vec3 const& from, Vec3 const& to, double pushed) {
+    double const magnitude = std::hypot(stickX, stickY);
+    double const gx = to.x - from.x, gy = to.y - from.y;
+    double const gap = std::hypot(gx, gy);
+    if (magnitude <= pushed || gap < 1.0) {
+        return false;
+    }
+    double const yaw = headYawDeg * 3.14159265358979323846 / 180.0;
+    double const dx = std::cos(yaw) * stickY - std::sin(yaw) * stickX;
+    double const dy = std::sin(yaw) * stickY + std::cos(yaw) * stickX;
+    return (dx * gx + dy * gy) / (magnitude * gap) >= 0.5;
+}
+
 bool IsSetPiece(std::string_view name) {
     // tools/conversation-scan.py --list framed, over the game's packages (2026-11-06).
     // tools/conversation-scan.py --set-pieces (research/59 "Marking the rest", 2026-11-09): framed, or Shepard walked by the game.

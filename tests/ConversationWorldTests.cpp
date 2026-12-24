@@ -1380,6 +1380,67 @@ void TestWalkAlong() {
     }
 }
 
+// A place the player can't walk to (ME3's Earth, the owner's reports of 2026-12-20 and -22).
+void TestOutOfReach() {
+    CHECK(cw::OutOfReach(885.0, -3112.0));    // the slide: 31 m below, 8.9 m away
+    CHECK(cw::OutOfReach(2680.0, -3112.0));   // ... and once the scene moved him on
+    CHECK(!cw::OutOfReach(1035.0, -87.0));    // a step down 10 m away
+    CHECK(!cw::OutOfReach(800.0, 450.0));     // up a flight of stairs
+    CHECK(cw::OutOfReach(100.0, 300.0));      // a balcony over the player's head
+    // Sliding down: watched to its end, joined 0.3 s after he came to rest, once.
+    {
+        cw::ReachState s;
+        double height = 0.0;
+        for (int i = 0; i < 100; ++i) {
+            height -= 10.0;
+            CHECK(!cw::StepReach(s, 300.0, height, -10.0, false, 0.011));
+        }
+        int joined = 0, at = -1;
+        for (int i = 0; i < 60 && joined == 0; ++i) {
+            if (cw::StepReach(s, 300.0, height, 0.0, false, 0.011)) ++joined, at = i;
+        }
+        CHECK(joined == 1 && at >= 26 && at <= 28);
+        CHECK(!cw::StepReach(s, 0.0, 0.0, 0.0, false, 0.011) && s.restS == 0.0);
+    }
+    // Held only once he is down there already: at once. The same floor: never.
+    {
+        cw::ReachState s;
+        CHECK(cw::StepReach(s, 885.0, -3112.0, 0.0, true, 0.011));
+        CHECK(!cw::StepReach(s, 885.0, -20.0, 0.0, true, 0.011));
+    }
+}
+
+void TestBlockedWalk() {
+    // Pushing at a ledge 4 m short of him: 2.5 s, then the view joins him.
+    {
+        cw::BlockedWalkState s;
+        double t = 0.0;
+        while (t < 10.0 && !cw::StepBlockedWalk(s, true, 400.0, true, 0.1)) t += 0.1;
+        CHECK(t > 2.2 && t < 2.7);
+    }
+    // Standing, or walking up to him from far off: waited for.
+    {
+        cw::BlockedWalkState s;
+        for (int i = 0; i < 600; ++i) CHECK(!cw::StepBlockedWalk(s, true, 400.0, false, 0.1));
+        double gap = 2700.0;
+        for (int i = 0; i < 180; ++i) CHECK(!cw::StepBlockedWalk(s, true, gap -= 14.0, true, 0.1));
+    }
+    // Held up for a moment on the way: a metre nearer starts the count over; no pause, no count.
+    {
+        cw::BlockedWalkState s;
+        for (int i = 0; i < 20; ++i) CHECK(!cw::StepBlockedWalk(s, true, 900.0, true, 0.1));
+        CHECK(!cw::StepBlockedWalk(s, true, 780.0, true, 0.1) && s.blockedS == 0.0);
+        for (int i = 0; i < 20; ++i) CHECK(!cw::StepBlockedWalk(s, true, 780.0, true, 0.1));
+        CHECK(!cw::StepBlockedWalk(s, false, 780.0, true, 0.1) && s.blockedS == 0.0);
+    }
+    cw::Vec3 const from{0.0, 0.0, 0.0};
+    CHECK(cw::PushesToward(0.0, 1.0, 0.0, from, {500.0, 0.0, 0.0}));     // ahead, looking along +X
+    CHECK(cw::PushesToward(1.0, 0.0, 0.0, from, {0.0, 500.0, 0.0}));     // the stick right: +Y
+    CHECK(!cw::PushesToward(0.0, -1.0, 0.0, from, {500.0, 0.0, 0.0}));   // away
+    CHECK(!cw::PushesToward(0.0, 0.2, 0.0, from, {500.0, 0.0, 0.0}));    // hardly pushed
+    CHECK(cw::PushesToward(0.0, 1.0, 90.0, from, {0.0, 500.0, 0.0}));    // turned to look at him
+}
+
 void TestLatest() {
     cw::Reset();
     CHECK(!cw::Latest().has_value());
@@ -2527,6 +2588,8 @@ int RunConversationWorldTests() {
     TestMarkWalk();
     TestWalkStep();
     TestWalkAlong();
+    TestOutOfReach();
+    TestBlockedWalk();
     TestAwayBody();
     TestLatest();
     TestSequelWalk();

@@ -178,6 +178,8 @@ struct Settings {
     // ME1's worldBlackMoves (research/69 item 41; the owner, 2026-11-16, on all three games): the game's fade to black moves the
     // player with Shepard to where the scene wants him, curated walks excepted (worldCuratedWalks, cw::IsCuratedWalk).
     bool blackMoves = true;
+    // The view of a held moment goes with Shepard where the player can't walk to him (cw::StepReach, cw::StepBlockedWalk; 2026-12-24).
+    bool reachJoins = true;
     // ME1's remote shot (research/69 item 46): a cutscene that parks Shepard at the world's origin films elsewhere: the 3D screen,
     // the player's place kept (worldRemoteShots = screen | follow).
     bool remoteScreen = false;
@@ -603,6 +605,8 @@ bool OnMoveTrack(void const* actor, void const* track, void const* instance, flo
     return true;
 }
 
+std::optional<bool> gReachJoinsOverride;  // `mevr convo reachjoins on|off`: worldReachJoins for this session (the A/B of its check)
+
 void RefreshSettings() {
     std::uint64_t const now = GetTickCount64();
     if (gSettingsMs != 0 && now - gSettingsMs < 2000) return;
@@ -619,6 +623,7 @@ void RefreshSettings() {
     gSettings.lightingOff = gLightingOverride.value_or(vr::settings_file::Int(L"Cinematics", L"worldLighting", 0, path.c_str()) == 0);
     gSettings.nearPlane = vr::settings_file::Int(L"Cinematics", L"worldNearPlane", 1, path.c_str()) != 0;
     gSettings.blackMoves = vr::settings_file::Int(L"Cinematics", L"worldBlackMoves", 1, path.c_str()) != 0;
+    gSettings.reachJoins = gReachJoinsOverride.value_or(vr::settings_file::Int(L"Cinematics", L"worldReachJoins", 1, path.c_str()) != 0);
     {
         wchar_t remote[16] = {};
         vr::settings_file::String(L"Cinematics", L"worldRemoteShots", L"screen", remote, static_cast<DWORD>(std::size(remote)), path.c_str());
@@ -2252,6 +2257,16 @@ struct Moment {
     std::optional<ue3::Vector> scenePlace;  // the last place where the scene draws him (ScenePlaceOfShepard), for the end's join
     std::uint64_t actedOnMs = 0;  // the last look for a playing matinee where someone acts on him (each second while held)
     double remoteS = 0.0;         // how long the game's camera has filmed far from the player (ME1's remote shot, research/69 item 46)
+    // Where the player can't walk to him (cw::StepReach, cw::StepBlockedWalk).
+    cw::ReachState reach;
+    cw::BlockedWalkState blocked;
+    bool pushesToHim = false;     // the stick pushed toward him this tick, the walk free (WalkMomentTick)
+    unsigned reachJoins = 0;
+    // A fall or a slide the view went down with (JoinShepard), by the move track it happened in. Until the scene walks him by another
+    // track: the view stands where his walk ends, so nothing waits for it, a wide shot of the fall is no remote shot (the owner:
+    // "actually should have been first person experience"), and Shepard lying where he landed is no seat.
+    bool fell = false;
+    void const* fellTrack = nullptr;  // null until the track is known (a fall that opens the moment: the tick after)
 };
 Moment gM;
 
@@ -3057,7 +3072,51 @@ void ReleaseWalkAlong(char const* why) {
     gWalkAlong = {};
 }
 
+// The view goes with Shepard under a dip: the player stands where he stands. `hisWay`: facing as he does (another level: the scene
+// goes on from there); else the player's own facing is kept (a few metres in the same place).
+// `fell`: another level (cw::StepReach): the view faces his way and stands where his walk ends when that is near him there (Earth's
+// slide parks him in the wreck for five seconds first, 5 m from the ledge he gets up on).
+bool Fell() { return gM.fell && (gM.fellTrack == nullptr || gM.fellTrack == gShepardTrack); }
+void StepFell(ue3::Vector const& at) {
+    if (!gM.fell || gM.fellTrack != nullptr || gShepardTrack == nullptr) return;
+    gM.fellTrack = gShepardTrack;
+    auto const end = TrackEnd(gShepardTrack, gShepardTrackInstance);
+    if (!end || std::abs(end->x) + std::abs(end->y) + std::abs(end->z) <= 1.0) return;
+    double const flat = std::hypot(end->x - at.x, end->y - at.y);
+    if (flat >= 1500.0 || std::abs(end->z - at.z) >= 800.0) return;
+    gM.feet = *end;
+    ++gCutSerial;
+    log::Info("conversation world: moment {}: after the fall the view stands where Shepard's walk ends, {:.2f} m from him and {:+.2f} m "
+              "in height", gM.serial, flat / 100.0, (end->z - at.z) / 100.0);
+}
+void JoinShepard(ue3::Object* pawn, ue3::Vector const& at, bool fell, std::string const& why) {
+    if (fell) {
+        gM.fell = true;
+        gM.fellTrack = nullptr;
+    }
+    double const flat = std::hypot(at.x - gM.feet.x, at.y - gM.feet.y), height = at.z - gM.feet.z;
+    if (auto const rot = fell ? player::Rotation(pawn) : std::nullopt) {
+        double const turn = (rot->yaw - gM.facing.yaw) * (2.0 * 3.14159265358979323846 / 65536.0);
+        double const c = std::cos(turn), s = std::sin(turn);
+        ue3::Vector const ex = gM.eyeOffset;
+        gM.eyeOffset.x = static_cast<float>(ex.x * c - ex.y * s);
+        gM.eyeOffset.y = static_cast<float>(ex.x * s + ex.y * c);
+        gM.facing.yaw = rot->yaw;
+    }
+    gM.feet = at;
+    gM.reach = {};
+    gM.blocked = {};
+    ++gM.reachJoins;
+    ++gCutSerial;
+    log::Info("conversation world: moment {}: {}: the view goes with him under a dip, {:.2f} m away and {:+.2f} m in height{} "
+              "(worldReachJoins)", gM.serial, why, flat / 100.0, height / 100.0, fell ? ", facing his way" : "");
+}
+
 void StepWalkAlong(ue3::Object* pawn, std::optional<ue3::Vector> const& at, double dt) {
+    if (Fell()) {
+        if (gWalkAlong.pausedByUs) ReleaseWalkAlong("the view went down with Shepard and stands where his walk ends");
+        return;
+    }
     if (!gSettings.walkAlong) {
         if (gWalkAlong.pausedByUs) ReleaseWalkAlong("worldWalkAlong is off");
         return;
@@ -3136,6 +3195,10 @@ void StepWalkAlong(ue3::Object* pawn, std::optional<ue3::Vector> const& at, doub
         break;
     case cw::WalkAlongStep::Nothing:
         break;
+    }
+    // The walk waits for a player who pushes toward him and can't get there: never a wait without a way (the wounded on Earth, 102 s).
+    if (gSettings.reachJoins && cw::StepBlockedWalk(gM.blocked, gWalkAlong.pausedByUs, gap, gM.pushesToHim, std::clamp(dt, 0.0, 0.25))) {
+        JoinShepard(pawn, *at, false, "the walk waits, and the player pushes toward Shepard and comes no nearer");
     }
 }
 
@@ -3399,6 +3462,13 @@ bool TickMoment(float deltaSeconds, conversation_world::Link const& link, ue3::O
                     parked ? " (parked at the world's origin for the cutscene)" : ", not under the game's black");
             }
         }
+        // Put on another level than the player's (Earth's slide): no way to walk there, so the view goes with him once he is down.
+        if (gSettings.reachJoins && !ParkedAtOrigin(*at) && !Fell() &&
+            cw::StepReach(gM.reach, std::hypot(at->x - gM.feet.x, at->y - gM.feet.y), at->z - gM.feet.z,
+                gM.lastAt ? at->z - gM.lastAt->z : 0.0, !gM.lastAt, dt)) {
+            JoinShepard(pawn, *at, true, "the script put Shepard where the player can't walk to");
+        }
+        StepFell(*at);
         gM.lastAt = *at;
         // Shepard's place in the scene: his pawn's, or in an imported cutscene (his pawn parked at the world's origin) where its
         // animation draws him (research/85 "Why the root positions"; ParkedScenePlace). The walk's circle, the remote-shot rule and
@@ -3413,7 +3483,7 @@ bool TickMoment(float deltaSeconds, conversation_world::Link const& link, ue3::O
                       "puts him ({:.0f}, {:.0f}, {:.0f}), {:.2f} m from the player: the walk, the marker and the remote-shot rule go by "
                       "it", gM.serial, place.x, place.y, place.z, std::hypot(place.x - gM.feet.x, place.y - gM.feet.y) / 100.0);
         }
-        if (gSettings.remoteScreen && !gM.provisional) {
+        if (gSettings.remoteScreen && !gM.provisional && !Fell()) {
             ue3::Object* const camera = player::Camera(controller);
             auto const pov = camera != nullptr ? player::CameraPov(camera) : std::nullopt;
             if (pov && pov->location != nullptr) {
@@ -3444,6 +3514,7 @@ bool TickMoment(float deltaSeconds, conversation_world::Link const& link, ue3::O
         vr::controllers::State const pads = vr::controllers::Latest();
         vr::host_view::State const view = vr::host_view::Latest();
         if ((pads.active || WalkOverrideOn()) && view.valid && dt > 0.0) {
+            gM.pushesToHim = false;
             if (pads.active) TurnByStick(gM.facing, gM.feet, gM.snap, gM.turnedDeg, pads.right.stickX, dt, now, "moment", gM.serial);
             // The head's facing in the world through the held frame (as the conversation's walk takes it).
             ue3::Vector const eyes{gM.feet.x + gM.eyeOffset.x, gM.feet.y + gM.eyeOffset.y, gM.feet.z + gM.eyeOffset.z};
@@ -3493,7 +3564,7 @@ bool TickMoment(float deltaSeconds, conversation_world::Link const& link, ue3::O
         // The view sits with him while it is with him (core cw::StepSeat, ME1's numbers); apart, the seat is the script's alone.
         double const seatDt = gM.seatMs != 0 ? std::clamp(static_cast<double>(now - gM.seatMs) / 1000.0, 0.0, 0.1) : 0.0;
         gM.seatMs = now;
-        if (apart < 40.0 || SeatHolding(gM.seat, gM.seatPlace)) {
+        if ((apart < 40.0 && !Fell()) || SeatHolding(gM.seat, gM.seatPlace)) {
             if (std::optional<ik::Vec3> const head = ShepardSceneHead(pawn); head && !gSeatFollow) {
                 gCutSerial += SeatDip(SeatPlaceTick(gM.seatPlace, pawn, ik::Vec3{head->x - at->x, head->y - at->y, head->z - at->z},
                                           head->z - at->z, seatDt, gM.eyeOffset, "moment", gM.serial),

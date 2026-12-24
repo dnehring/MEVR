@@ -761,6 +761,38 @@ enum class WalkAlongStep { Nothing, Pause, Resume, WaitLine };
 WalkAlongStep StepWalkAlong(WalkAlongState& state, double gapUnits, int companions, bool linePlaying, double dt,
     WalkAlongSettings const& settings);
 
+// ---- A place the player can't walk to (2026-12-24; the owner's reports of 2026-12-20 and -22 on ME3's Earth) ---------------------
+// The view of a held moment is the player's: it stays where they stand and they walk to Shepard. Two cases leave them no way to him,
+// and the view then goes with him under a dip (the owner's rule on dips: "a place nobody can walk to").
+//
+// 1. The script put him on another level: the slide down the collapsed building left the view at the top, 31 m over him. Out of reach:
+// more than `heightUnits` above or below the player and steeper than `slope` from there (stairs and ramps are walked). A slide or a
+// fall is watched to its end: joined once his height has kept still for `restS`; at once where the hold begins (`opening`).
+struct ReachLimits {
+    double heightUnits = 200.0;
+    double slope = 1.0;            // height over flat distance: 45 degrees
+    double restUnitsPerS = 150.0;  // his height moves slower than this: at rest (a walk down a ramp is)
+    double restS = 0.3;
+};
+struct ReachState {
+    double restS = 0.0;
+};
+bool OutOfReach(double flatUnits, double heightUnits, ReachLimits const& limits = {});
+// `heightMovedUnits`: his height's change since the last tick. True: the view joins him now (the state starts over).
+bool StepReach(ReachState& state, double flatUnits, double heightUnits, double heightMovedUnits, bool opening, double dt,
+    ReachLimits const& limits = {});
+// 2. A walk that waits for them (StepWalkAlong's pause) while they push toward him and get no nearer (a ledge, a wall, a fence the
+// walk's guard refuses): the wounded at the foot of that slope waited 102 s for a player 4 m away. Only pushes toward him count, and
+// only while they bring him no nearer; a metre gained starts the count over. A player who stands or looks around is waited for.
+struct BlockedWalkState {
+    double blockedS = 0.0;
+    double nearestUnits = -1.0;  // the nearest they came this pause (-1: no pause)
+    double lastUnits = -1.0;
+};
+bool StepBlockedWalk(BlockedWalkState& state, bool paused, double gapUnits, bool pushedToward, double dt, double blockedS = 2.5);
+// Whether the stick (x right, y forward, from the head's yaw) pushes toward `to` within 60 degrees.
+bool PushesToward(double stickX, double stickY, double headYawDeg, Vec3 const& from, Vec3 const& to, double pushed = 0.3);
+
 // ---- Flowing conversations (research/59 "Flowing conversations", 2026-11-09) ---------------------------------------------------
 // A conversation's play from a start entry that can never reach a dialogue wheel (a scene watched: Garrus arguing with the
 // Executor, Udina's arrival, the trigger lines on a walk up) is a chain. The game plays a start whose first entry is flagged
