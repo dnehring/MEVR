@@ -45,7 +45,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   crash the game are now guarded.
 - **The game in your language.** If you chose your language in Steam (the game's Properties > Language), Mass Effect now
   starts in it with MEVR too; before, MEVR started it in English unless the Legendary Edition launcher's own settings named
-  a language.
+  a language. **Still in English?** With the EA app, or with ME3Tweaks' loader
+  (LEBinkProxy) in the game's Launcher folder, MEVR can't read Steam's choice: choose your language once in the settings of
+  the game's own launcher, and it stays.
 - **MEVR's menu in Italian, Spanish, French and German.** It follows the game's language by default; Comfort > This menu >
   Language changes it. The translations are first drafts: corrections are welcome.
 
