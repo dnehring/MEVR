@@ -85,3 +85,21 @@ swing in one frame, beyond the controllers' own turn, went from 5.3 / 9.3 / 3.0 
 sessions) and 1.1 / 2.7 (reports 12-04, 12-12) to 0.0 / 0.0 / 0.0 / 0.0 and 0.9 / 0.3. In the owner's 12-08 sessions the
 controller sat 11-21 cm from the stock point while "at the shoulder" (p10-p90), so the stock now rarely acts there; in the
 two reports' recordings it sat 4-8 cm away and keeps a partial pull. Fix 3 (grip-to-grip line) is not made.
+
+## A player's recording (2026-12-23): consistent with the stock, and a second turn the fix leaves
+
+A 15.8 s pose recording (36 Hz, seated). It holds neither the MEVR version, the weapon nor the calibration, so it can't
+prove which code moved the gun. From 6.45 to 9.92 s the left grip is pressed and released **seven times** (0.2-0.3 s each)
+with both hands still (under 0.3 cm a frame), the right grip 34 cm ahead of the eyes and the hands 25 cm apart: whatever
+swivelled came from the grab, not from tracking. Per press, computed offline (not seen in a game):
+
+- **The stock (before dcae2e2a; calibrated, sight picture not Fixed grip).** 34 cm sits on the zone's front limit: of the
+  owner's four calibrations as stand-ins, one has the grip in the zone throughout, one in 62 of 141 frames, two never. Where
+  it engages, the grip slides about 16 cm toward the face and the barrel turns about 10 degrees more. The gradual stock: 0 cm.
+- **The two-hand aim (still there).** From v0.5.4 (d2854754) each grab turns the barrel from the one-handed aim onto the
+  hands' line: about 18 degrees here (the fixed grip's barrel; the barrel's axis standing in for the foregrip's line, 7 cm
+  behind each grip for the wrists). Until v0.5.3 an uncalibrated hold captured the line, with no turn at the grab.
+
+Arm length is not in the shoulder test; it only scales reach, smoothly and alike for both hands on a gun. The fix was checked
+by unit tests and offline replay only: the player's fault has not been reproduced in a running game, before or after it.
+Needed from the player: the version, the weapon, whether they calibrated, and the sight picture.
