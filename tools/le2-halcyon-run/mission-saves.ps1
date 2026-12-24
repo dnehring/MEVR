@@ -59,7 +59,7 @@ foreach ($row in $rows) {
         if ($LASTEXITCODE -ne 0) { throw "the world was not drawn (game-watch exit $LASTEXITCODE)" }
     } catch { $evidence.loadError = $_.Exception.Message }
     if (Get-Process MassEffect3 -ErrorAction SilentlyContinue) {
-        if (-not $NoGod -and -not $evidence.loadError) { Ask 'mevr god on' | Out-Null }
+        if (-not $NoGod -and -not $evidence.loadError) { Ask 'god' | Out-Null }  # ME3's own switch, off after each load (`mevr god` is ME2's)
         Start-Sleep -Seconds $SettleS
         $evidence.state = Ask 'mevr state'
         $evidence.chunks = Ask 'mevr stream chunks'

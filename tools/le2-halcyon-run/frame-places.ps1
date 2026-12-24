@@ -52,7 +52,7 @@ foreach ($p in $Places) {
             $map, $n = $p -split ':'
             & (Join-Path $PSScriptRoot 'mission-saves.ps1') -Holder $Holder -Map $map -Only ([int]$n) -NoSnapshot | Out-File (Join-Path $out "$name-load.txt")
         }
-        & (Join-Path $W 'tools\console.ps1') 'mevr god on' 'mevr state' | Out-File (Join-Path $out "$name-state.txt")
+        & (Join-Path $W 'tools\console.ps1') 'mevr state' | Out-File (Join-Path $out "$name-state.txt")
         if ($Combos.Count) {
             Start-Sleep -Seconds $SettleS
             Write-Host "== $p"

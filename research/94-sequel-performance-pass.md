@@ -268,10 +268,11 @@ Frames a second over each round (all frames / seconds; that driver shows a late 
 
 - **No setting reaches 90 at all three places.** Hybrid helps the CIC most (+11), beyond the rounds' spread; in the fights its gain is
   within it. The waits off (`umbraQueryWait = 0;ue3QueryWait = 0`, ME2's automatic value on a wired SteamVR headset) save 1-4 ms of
-  median work but draw 25-55% more, and the CIC's heavy half gets no faster. No default was changed.
-- **A launch differs from the next by as much as a lever:** the same fight at the shipped settings an hour before had a p90
+  median work but draw about half as much again (8-19% more at the CIC under Hybrid), and the CIC's heavy half gets no faster. No default was changed.
+- **A launch differs from the next by as much as a lever:** the same fight at the shipped settings in the launch before (minutes earlier) had a p90
   interval of 22.3 ms in both rounds against 11.6-13.1 here. Compare only within one launch.
-- The CIC's cost is its heavy half (p90 4,800-5,700 draws, sections 1 and 5). London's saves (`BioP_End001:19`, `:23`) come up on the
-  mission-failed screen, so its fights are not measured.
+- The CIC's cost is its heavy half (p90 4,800-5,700 draws, sections 1 and 5). London's saves (`BioP_End001:19`, `:23`) open squad
+  selection instead of their checkpoint (game mode 9, `BioH_SelectGUI` loaded; research/135 section 6), so its fights are not measured.
+- Only frame time was compared: no same-pose picture of Hybrid against the shipped stereo was taken here.
 - The owner's own headset sessions of 2026-12-20 and -22 (eight reports, all Earth) say 87-90 fps. The CIC and a fight in the real
   headset are the open numbers: `tools/fpsvr-session.py` or a menu report made there.

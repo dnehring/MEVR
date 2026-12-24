@@ -248,6 +248,7 @@ struct HandBackInput {
     double deltaSeconds = 0.0;
     bool onFoot = false;          // game mode 0 with the player's own pawn again
     bool pawnStill = false;       // the pawn moved under a unit this tick
+    bool scene = false;           // a conversation, cutscene or movie runs: its camera is the picture
     double unitsPerMeter = 100.0;
     Vec held;                     // the held camera (world)
     double heldYawDeg = 0.0;
@@ -265,6 +266,7 @@ struct HandBackOutput {
     bool done = false;            // handed back (once): stop writing
     bool eased = false;           // ...by the ease, not a match
     bool timedOut = false;
+    bool toScene = false;         // ...because a scene took the camera
 };
 class HandBack {
 public:

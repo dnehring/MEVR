@@ -31,7 +31,7 @@
 # after a fresh start or a hot reload, which puts the default back).
 #
 # -FromSaves (2026-12-24): each place in its mission's own state: the mission save of its package nearest to it (else the last one
-# of an earlier package) loaded first, Shepard kept alive (`mevr god on`), then the same try. From the mission's opening Menae's
+# of an earlier package) loaded first, Shepard kept alive (`god`), then the same try. From the mission's opening Menae's
 # later places killed him and Mars' gondola had no car. Write the saves once: tools/mission-saves.py (the skill mission-saves).
 #
 # -PlanOnly writes places.json and stops (no game needed). What it can't know before it runs: whether a mission's opening reaches

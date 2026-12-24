@@ -647,7 +647,7 @@ has `"keeps"`.
 
 - Both moving guns have `bAllowedToLeave` false in the data (research/90), so they were locked in before this rule as well; the
   hard-attach and measured-motion branches are exercised by the unit test only.
-- The rides themselves with the hands and the body (section 13.5) and the headset: not run.
+- The rides themselves with the hands and the body: Rannoch's chase run 2026-12-24 (section 17). The headset: not run.
 
 ## 16. Drift (2026-11-25, an early test)
 
@@ -700,7 +700,53 @@ body follow's own return (research/29), not the gun's.
 - Real controllers: tracking noise jitters the aim (an absolute mapping passes it through, nothing accumulates); a player who
   shuffles in the room takes the gun along, as hands on a real gun would. Only the headset shows how either feels.
 - A recenter while manned retakes the seat (section 8.2 step 7): a jump by design, not a creep; not measured here.
-- The moving guns (a base that turns and banks, section 8.5): not run.
+- The moving guns' drift (a base that turns and banks, section 8.5): not measured; the hands held on one in section 17.
+
+## 17. The rides with the hands (2026-12-24, fake headset)
+
+Reached with the game's own test jumps, no playing up to them: `tools/le2-halcyon-run/me3-jumps.ps1 -Holder <you> -Start
+BioP_Gth002:7 -Jumps chase -Gun -Trace -WatchS 40` (the console's `ce chase` after the mission save 7). The hands are a replay
+that goes to the grips where `mevr mountgun status` says they are.
+
+### 17.1 Measured
+
+| What | Rannoch's chase (moving: median 1460 units/s, 95% under 2450) | The N7 mission's shuttle gun (standing still in this run) |
+|---|---|---|
+| Manned by the level's script, first person, the body the player's | yes, about 27 s | yes |
+| Both hands take the grips | yes, mid-ride (2 grabs) | yes (2 grabs) |
+| Held | 364 ticks, about 12 s, to the ride's end | 423 ticks, about 14 s |
+| The trigger on a grip | 121 ticks | 180 ticks |
+| The gun turns with the hands | yaw -50.7 to 0 degrees | the hands were still |
+| Let go | not reached: the ride ended first | the gun stays manned and idles (it keeps the player) |
+| The end | Legion's scene on the 3D screen 0.14 s after the exit | the run went on to another mission |
+
+The shuttle gun was entered by the script's `mounted-gun.ps1 -Gun shuttle`, out of the scene that leads to it: nothing flew and
+there was nothing to shoot at. That ride as its own script plays it is still open (section 11).
+
+### 17.2 Fixed: the end of a ride into a scene
+
+The chase ends in a conversation 1.9 km away. The hand-back after a gun (section 13) held the camera at the gun until Shepard
+stood on foot again, which a scene never lets him do: it timed out after 4.9 s, and until then the view
+stayed at the gun's place while the scene played elsewhere. `vr::gun_grips::HandBack` now ends at once when a conversation, a cinematic or a movie runs (`HandBackInput::scene`,
+`HandBackOutput::toScene`; unit-tested). Log: `hand-back after leaving ...: a scene's camera took over (let go at once)`.
+
+### 17.3 Not a bug: "the grips trail the hands on a ride"
+
+The first runs never grabbed: the replayed hands went to `handlesTracking` and missed by 40-70 cm. It looked like a frame of lag
+between the seat's view and the gun. It was the report: the status and the body trace are written before the tick's grip step,
+so they gave the grips' place of the tick before: at this speed and about 30 ticks a second, half a metre back. Two rides, with the seat's view
+taken from the gun's place of the same tick and without, were alike, and in both the gun's sockets stood still in the camera's
+frame, so the view and the gun already move together. That change was taken out again. `HandleNow` (MountedGun.cpp) now computes
+the reported grips where the gun stands: 2.0-4.6 cm from the drawn sockets all through the ride (before: median 47 cm, up to 133).
+
+### 17.4 The game's radial blur at an explosion
+
+At the missile's explosion (about 18 s into the chase) the game blurs the whole view outwards from a point, the same in both eyes,
+hands and gun included. It is `Engine.RadialBlurComponent`, not the motion blur `plugin/MotionBlurGuard` takes out. The
+engine's switch is the SystemSettings key `AllowRadialBlur` (all three exes have it): the same ride after `scale set
+AllowRadialBlur False` showed the same explosion sharp (the mean fine detail of the picture 1.3 blurred, 2.2 sharp; one
+explosion each way). A player or a test sets it with `[SystemSettings] AllowRadialBlur = False` (game/SystemSettings passes any
+key on). **The default is the owner's**: docs/trilogy-plan.md "Open owner questions".
 
 ## 11. Not done, and how to check
 

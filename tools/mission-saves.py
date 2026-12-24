@@ -12,6 +12,7 @@ is the save the game would have made there.
   python tools/mission-saves.py scan BioP_Cat004 [...]         the mission's script from the installed game (tools/conversation-scan)
   python tools/mission-saves.py list BioP_Cat004 [--json]      its checkpoints, in order, with what is known about each
   python tools/mission-saves.py places [--kind atlas|gun]      where the scanned missions have an Atlas or a mounted gun
+  python tools/mission-saves.py jumps BioP_End001              the game's own test jumps (console `ce <name>`; me3-jumps.ps1 plays them)
   python tools/mission-saves.py write BioP_Cat004 [...] --base <save> [--only 3,5] [--place x,y,z,yaw]   new saves and their manifest
   python tools/mission-saves.py write BioP_OmgJck --base <save> --package BioD_OmgJck_600DockBay [--place ...]   a start of our own
   python tools/mission-saves.py dictionary                     every save written, what it is for and how its last load went
@@ -401,6 +402,11 @@ class Mission:
                 rows.append(dict(kind='atlas', package=key[0], name=op['path'].split('Main_Sequence.')[-1], at=spot.get('at'), yaw=spot.get('yaw')))
         return rows
 
+    def jumps(self):
+        """The named console events of the mission's scripts: the developers' own jumps and switches."""
+        return [dict(name=self.prop(op, 'ConsoleEventName'), package=key[0], what=self.prop(op, 'EventDesc') or '')
+                for key, op in self.ops.items() if op['class'] == 'SeqEvent_Console' and self.prop(op, 'ConsoleEventName')]
+
 
 # ---- files ------------------------------------------------------------------------------------------------------------------
 def lines(path):
@@ -593,6 +599,12 @@ def places(args):
     return 0
 
 
+def jumps(args):
+    for row in load_mission(args.map).jumps():
+        print(f'{row["name"]:26} {row["package"]:30} {row["what"]}'.rstrip())
+    return 0
+
+
 def judge_load(row, evidence, reach=1500):
     """(verdict, why) of one load from the runner's evidence: the console's own answers after the world stood a few seconds."""
     if evidence.get('loadError'):
@@ -669,6 +681,9 @@ def main(argv=None):
     one = commands.add_parser('places')
     one.add_argument('--kind', choices=('atlas', 'gun'))
     one.set_defaults(run=places)
+    one = commands.add_parser('jumps')
+    one.add_argument('map')
+    one.set_defaults(run=jumps)
     one = commands.add_parser('write')
     one.add_argument('maps', nargs='+')
     one.add_argument('--base', required=True, help='a save of the career to start from; only read')

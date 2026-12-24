@@ -176,6 +176,19 @@ opening (60540, -659, 22801), Shepard injured (mode 6). It is the mission, not t
 End002's 11 saves is to be trusted. Where to look: `BioD_End002`'s `Main_Sequence.SFXSeqEvt_LevelIsLive_0` chooses the part;
 what opens End001's squad selection isn't found. SPRctr (one save, flagged) is the only other mission with no good load.
 
+**London by the mission's own test jumps (2026-12-24): the places draw, no fight reached.** `me3-jumps.ps1 -Start open:BioP_End001`
+confirms the squad and stands in the opening scene; `ce ruins1` (the parking garage) and `ce ruins8` (the harvester fight) put
+Shepard and the streaming there, but the game stays in the opening's cutscene or movie mode, so nothing can be played. Four tries:
+
+1. Watched only: game mode 10 (cutscene) throughout.
+2. The opening's scenes and cutscene switches ended before the jump: game mode 0 for about 11 s, then the level began its opening again.
+3. The jump, then the first loaded `BioSeqAct_BioToggleCinematicMode`'s input 1 (off): still mode 10.
+4. The same with every loaded switch, but this jump landed while the opening's movie played: mode 8 for the 100 s watched, and the
+   switches, fired only in mode 10, never ran.
+
+Next, if someone takes it up: wait for the movie to end (mode 10 again), jump, then fire every switch (`-EndCutscene`). Untried in
+that order. Playing the opening through by hand avoids all of it.
+
 Omg004 15 was still loading when the run's time cap closed the game: no verdict. The last eight loads ran on a busy machine (5-50
 frames a second), so they say nothing about speed.
 

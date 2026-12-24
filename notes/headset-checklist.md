@@ -18,6 +18,10 @@
   installer-and-release.md): install 0.5.5 with DLSS over a 0.5.4 DLSS install (Setup's Update), on ME1 and ME2. Expect the log
   `DLSS plugin: dlss-1 (0.5.5)`, the DLSS rows in Display > Image quality, Full eye and Fixed foveated looking and timing as in
   0.5.4 (same Halton jitter, same frame time), and with the plugin removed the rows gone and the game rendering without DLSS.
+- [ ] 2026-12-24 **ME3 Rannoch: the ride on the gun** (research/le3-mounted-guns.md section 17; ridden on the fake headset): as the
+  Geth ship flies, take both handles, swing the gun and fire. Do the handles stay under your hands while it turns and banks, and is
+  the ride comfortable? At its end the talk with Legion should come up at once. Expect the view to smear outwards when something
+  explodes near you (the game's own radial blur): say if it bothers you.
 - [ ] 2026-12-24 **ME3 prologue: the balcony that collapses, first-person scenes on** (docs/systems/conversations-world.md
   `worldReachJoins`; played on the fake headset): the view goes down with Shepard under one dip and stands on the ledge where he
   gets up; you walk on once the scene ends. Is one dip for the whole fall right, or is a second look on the way down missed? At the

@@ -501,6 +501,9 @@ hand: the double A works so on ME3 as on ME2). `-PlanOnly [-Out <folder>]` lists
 are reached), `-AsShipped` leaves the double A as the build has it (on by default on ME3).
 `frame-places.ps1 -Holder <holder> [-Places cic,<map>:<save number>,...] [-Combos 'k=v;k=v',...]` captures ME3's frame time at a list
 of places, or compares `[Performance]` settings at each (research/94's last section).
+`me3-jumps.ps1 -Holder <holder> -Start <map>:<save>|open:<map> -Jumps <name>,...` fires a mission's own test jumps (`ce <name>`;
+`python tools/mission-saves.py jumps <map>` lists them) and watches what follows; `-Gun` puts replayed hands on a gun the level mans
+(Rannoch's chase), `-Burst` takes a picture a second instead. Its header has the rest.
 `earth-slide.ps1 -Holder <holder> -Rule on|off` plays Earth's collapsing balcony with first-person scenes on, from the mission save
 1310, and judges that the view goes down with Shepard and he walks afterwards.
 Without `-AsShipped` the double A is turned on for the session and off at the end. Its pure parts are

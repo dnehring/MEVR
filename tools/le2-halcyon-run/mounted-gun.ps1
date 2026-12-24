@@ -103,7 +103,7 @@ if ($NoEnter) {
     return
 }
 Write-Output (Ask "mevr mountgun enter $n")
-WaitMode 1 20 'game mode 1 (the gun manned)'
+WaitMode 1 90 'game mode 1 (the gun manned)' -PickReplies  # the shuttle's own talk comes first
 if ($HandAim) { Write-Output (Ask 'mevr mountgun hand on') }
 if ($TestAim) { Write-Output (Ask "mevr mountgun aim $TestAim") }
 if ($Fire -gt 0) { Write-Output (Ask "mevr mountgun fire $Fire"); Start-Sleep -Seconds ([Math]::Ceiling($Fire) + 1) }

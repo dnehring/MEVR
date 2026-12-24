@@ -397,6 +397,12 @@ HandBackOutput HandBack::Step(HandBackInput const& in, HandBackSettings const& s
         out.timedOut = timedOut;
         active_ = false;
     };
+    // A ride that ends in a scene (Rannoch's chase: Legion's, 1.9 km away): the held view would hide its first seconds.
+    if (in.scene) {
+        finish(false, false);
+        out.toScene = true;
+        return out;
+    }
     if (t_ >= s.maxS) {
         finish(false, true);
         return out;

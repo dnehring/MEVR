@@ -454,6 +454,13 @@ void HandBackRules() {
     bool timedOut = false;
     for (int i = 0; i < 200 && forever.Active(); ++i) timedOut = forever.Step(f, s).timedOut;
     CHECK(timedOut && !forever.Active());
+    // A scene takes the camera (a ride that ends in one): let go in the same tick, whatever was held.
+    gg::HandBack ride;
+    ride.Start();
+    CHECK(ride.Step(f, s).write && ride.Active());
+    f.scene = true;
+    o = ride.Step(f, s);
+    CHECK(o.done && o.toScene && !o.write && !o.timedOut && !ride.Active());
 }
 
 // The body never leaves (section 13): who poses the driver, who hides him.

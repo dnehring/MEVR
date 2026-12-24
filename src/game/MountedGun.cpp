@@ -887,6 +887,18 @@ void StepBody(bool seated, bool fp, ue3::Object* gun, ue3::Object* driver, Link 
     gBody.driver = ue3::Kept();
 }
 
+// The manned gun's handles where the gun stands now, for the status and the trace: both are written before this tick's grip step,
+// and gGripOut's are then a tick old (on Rannoch's chase about half a metre of travel: research/le3-mounted-guns.md section 17).
+gg::Vec HandleNow(int handle) {
+    auto const h = static_cast<std::size_t>(handle);
+    ue3::Object* const gun = gSeated ? gGun.Live() : nullptr;
+    auto const at = gun != nullptr ? player::Location(gun) : std::nullopt;
+    auto const rot = gun != nullptr ? player::Rotation(gun) : std::nullopt;
+    if (!at || !rot) return gGripOut.handleWorld[h];
+    gg::Vec const pivot = BoneWorld(gSeat.gunMesh.Live(), gSeat.pivotBone).value_or(V(*at));
+    return gg::ToWorld(pivot, rot->yaw * kDegPerUnit + gGrips.Yaw(), gGrips.Pitch(), gSeat.handles[h]);
+}
+
 // `mevr mountgun bodytrace <seconds> [label]` (section 13's measure): one CSV row a mod tick of the body the player sees (the gun's
 // driver while posed, else the player's pawn), in the world: the eyes the body is posed for, the pawn, eight bones, the
 // controllers' grips and the gun's handles, the 'Driving' blend's weight, the camera. %LOCALAPPDATA%\MEVR\gun-body-<stamp>.csv.
@@ -990,7 +1002,7 @@ void BodyTraceTick(ue3::Object* controller) {
         row += std::format(",{:.2f},{:.2f},{:.2f}", w.x, w.y, w.z);
     }
     for (int h = 0; h < 2; ++h) {
-        gg::Vec const w = gSeated ? gGripOut.handleWorld[static_cast<std::size_t>(h)] : gg::Vec{};
+        gg::Vec const w = gSeated ? HandleNow(h) : gg::Vec{};
         row += std::format(",{:.2f},{:.2f},{:.2f}", w.x, w.y, w.z);
     }
     ue3::Object* const gunMesh = TraceGunMesh();
@@ -1862,12 +1874,13 @@ void StartHandBack(ue3::Object* shepard) {
 
 // After a walk-up gun is left: the held view until the game's own on-foot camera stands where it is (the pawn placed by the
 // difference, the controller and the pawn turned by the yaw's), then let go; else eased.
-void StepHandBack(ue3::Object* controller, ue3::Object* pawn, bool onFoot, double dt) {
+void StepHandBack(ue3::Object* controller, ue3::Object* pawn, bool onFoot, bool scene, double dt) {
     if (!gHandBack.Active()) return;
     gg::HandBackInput in;
     in.deltaSeconds = dt;
     ue3::Object* const shepard = gBack.pawn.Live();
     in.onFoot = onFoot && shepard != nullptr && pawn == shepard;
+    in.scene = scene;
     auto const at = shepard != nullptr ? player::Location(shepard) : std::nullopt;
     if (at) {
         gs::Vec const now{at->x, at->y, at->z};
@@ -1917,7 +1930,7 @@ void StepHandBack(ue3::Object* controller, ue3::Object* pawn, bool onFoot, doubl
         gHoldWrite.on = false;
         log::Info("mounted gun: hand-back after leaving {}: {} {:.2f} s after the exit (the game's camera {:.1f} cm from the held view at "
                   "the end, {} placements)",
-            gBack.gun, out.timedOut ? "timed out" : out.eased ? "eased onto the game's on-foot camera" : "the game's own camera stands where the view was:",
+            gBack.gun, out.toScene ? "a scene's camera took over (let go at once)" : out.timedOut ? "timed out" : out.eased ? "eased onto the game's on-foot camera" : "the game's own camera stands where the view was:",
             (GetTickCount64() - gBack.startMs) / 1000.0, gBack.lastOffCm, gBack.places);
     }
 }
@@ -2180,6 +2193,9 @@ static void TickMain(double deltaSeconds, Link const& link) {
     auto const mode = head_tracking::GameMode();
     bool const seated = mode && engine::adapter::GameMode(*mode) == engine::adapter::Mode::Vehicle && IsGun(pawn);
     bool const onFoot = mode && engine::adapter::GameMode(*mode) == engine::adapter::Mode::OnFoot && pawn != nullptr && !IsGun(pawn);
+    bool const scene = mode && (engine::adapter::GameMode(*mode) == engine::adapter::Mode::Conversation ||
+                                engine::adapter::GameMode(*mode) == engine::adapter::Mode::Cinematic ||
+                                engine::adapter::GameMode(*mode) == engine::adapter::Mode::Movie);
     if (seated != gSeated || (seated && pawn != gGun.Raw())) {
         // The view handed back on foot after a walk-up seat, and with the body kept after any first-person seat (section 13).
         bool const leftWalkUp = gSeated && (gSeat.walkUp || (gSettings.body && gFp));
@@ -2234,7 +2250,7 @@ static void TickMain(double deltaSeconds, Link const& link) {
     }
     // Walk up and grip, and the hand-back after a walk-up gun (section 12): on foot only.
     if (!seated) {
-        StepHandBack(controller, pawn, onFoot, deltaSeconds);
+        StepHandBack(controller, pawn, onFoot, scene, deltaSeconds);
         if (onFoot && !gHandBack.Active()) {
             StepUseRequest(controller, pawn);
             StepWalkUp(controller, pawn, link, deltaSeconds);
@@ -2524,7 +2540,7 @@ std::string FirstPersonJson() {
     std::string tracking;
     std::optional<engine::TrackingFrame> const frame = view_anchor::SeatView();
     for (int h = 0; h < 2; ++h) {
-        gg::Vec const w = gGripOut.handleWorld[static_cast<std::size_t>(h)];
+        gg::Vec const w = HandleNow(h);
         handles += std::format("{}[{:.1f},{:.1f},{:.1f}]", h == 0 ? "" : ",", w.x, w.y, w.z);
         if (frame) {
             XrVector3f const t = engine::ToTracking(*frame, U(w));

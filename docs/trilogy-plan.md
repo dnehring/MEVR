@@ -1150,8 +1150,9 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **The moving guns keep the player** (2026-11-25, the owner: "for moving shuttle scenes we would expect to not be able to leave";
   research/le3-mounted-guns.md section 15; `core/vr/GunGrips` `KeepsPlayer`, unit-tested): a gun with `bAllowedToLeave` 0, or
   hard-attached to a base that isn't static, or measured moving, is never shut down by letting go: the hands off it, it idles (no
-  fire, held where it points) and the player stays on it until the level takes him off. **Left:** the rides with the hands and the
-  body, the headset.
+  fire, held where it points) and the player stays on it until the level takes him off. **Rannoch's chase ridden with the hands**
+  (2026-12-24, fake headset, section 17): both grips taken mid-ride, held, turned and fired; its end now gives the view to Legion's
+  scene at once (it was held at the gun's place for 4.9 s). **Left:** the N7 shuttle's own ride, the headset.
 - **Drift, an early test** (2026-11-25, the owner: other mods' stationary turrets drift; research/le3-mounted-guns.md section 16;
   `tools/le2-halcyon-run/mounted-gun-drift.ps1`, `tools/gun-drift.py`): none at the Rannoch tower gun on the fake headset: hands
   still 86 s, the head alone turning and leaning, 15 sweeps, 6 regrabs and 64 s idle all left the aim within 0.06 degrees and the
@@ -2280,6 +2281,12 @@ about stutter or pacing in a real headset.
 ## Open owner questions
 
 Each is asked once. "Today" is what the build does if nobody answers; no default changes without a yes (rule 19).
+
+**Open since 2026-12-24** (ME3's beta pass): **the game's radial blur** at explosions, which smears the whole view, hands included
+(research/le3-mounted-guns.md section 17.4). Today: as the game has it, on every game. Recommended: off in VR like the motion blur
+(`AllowRadialBlur False` among game/SystemSettings' built-in values; tried on ME3 only). **A fade to black while playing**
+(research/69 item 21). Today: a black rectangle on the HUD panel with the world round it. Recommended: black over the whole view, as
+the game means it. **ME3's planar floor reflections** (`[Performance] planarReflections`). Today: on; off on ME1 by the owner's word.
 
 **Answered 2026-11-27** ("Let's move forward with your recommendations", after lanes BETA4 and BETA5; docs/knowledge/workstreams/sequels-beta.md): **the hitbox** (T31, research/23 section 10.8): build nothing for bullets once the per-game hit-rate A/B (10.8.5) confirms they hit the drawn body; if ME1's enemies turn out to aim at the pawn, answer ME1's aim with the drawn chest as ME2 and ME3 already do (option D); the pawn following real steps (B) and a dodge for swept boxes (A) not built. **ME3's double A on by default as on ME2** (T33, research/81 section 9.5): once a lane has added the climb-up request, ME2's step to the slot (`StepWalk`) and the cue on ME3, and a run has crossed the 18 vault and climb-up places of its first hours. **ME2's and ME3's hacking minigames** (B6): the sticks and A for the beta; after it, the fingertip on the wrist screen as left-stick input (option a). **The heavy weapon**: the game's own weapon wheel (the left trigger held, the left stick, A) for the beta, no body slot (superseded 2026-12-03, the owner: "both left and right hands to the back and both have to do a grip": the two-handed back grab, `[Holsters] heavyBackGrab`, docs/systems/weapons.md; the wheel stays as a fallback). **The next lanes**: ME2's remaining Lazarus blockers (LS65's squad Pull, LS85's First Aid) and its first hours, with the hitbox A/B; ME3's climb-up, step and cue. **After lane BETA7** (the owner, "For both of those decisions I agree with your recommendation"): ME3's double A vaults and climbs with the gun held, as ME2's (its grips let through; research/81 section 9.8.6 (a)); the controller guide names the double A on the sequels, in the flip's landing (T33).
 

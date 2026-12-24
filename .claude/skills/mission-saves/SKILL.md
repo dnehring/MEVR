@@ -33,6 +33,8 @@ Read the doubts first:
 - **"turned on to show its package"** or **"its package does not show there"**: usually wrong (7 of 11 loads). Take a neighbour.
 - Other doubts, or none: 26 of 28 landed.
 - **`BioP_End001` and `BioP_End002` (the final mission): don't use any.** They ignore the checkpoint (research/135 section 6).
+  The mission's own test jumps (`tools/le2-halcyon-run/me3-jumps.ps1`, `mission-saves.py jumps <map>`) reach London's places, but
+  still in the opening's cutscene mode. They work for the rides (Rannoch's chase, Mars' gondola).
 
 ## 3. Write saves
 

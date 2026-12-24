@@ -273,6 +273,8 @@ offline and, where said, run on the fake headset; nothing on this list has been 
     use prompt, the wrist status), and the use prompt's quad a black bar beside it ("there's black boxes where I'm looking").
     In the game it is the whole screen. Decide: while it is up on foot, the transition fade's black over the whole view
     (as the game means it), the panel as now, or nothing. Here it never came down only because of item 22.
+    **Seen on ME3 too (2026-12-24)**: after loads of generated saves whose level never turned its load's black off (Mars 10), and
+    at the N7 shuttle gun entered out of its scene. Still the owner's to decide.
 22. **Slot 88's plot was not the scene's** (harness; "Kirrahe's camp" below): Kirrahe's script plays the speech to his troops
     after the planning conversation only with plot 3039 ("Mission started") and the squadmate sent (3825/3826, which the
     conversation sets); the generator set the flags on the way into the scene (3953 "Talked To Captain", 3015 "Wrex Success")

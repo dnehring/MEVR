@@ -128,6 +128,11 @@ class Checkpoints(unittest.TestCase):
     def test_special_places(self):
         self.assertEqual([(s['kind'], s['at']) for s in self.mission.special()], [('gun', [1, 2, 3]), ('atlas', [1500, 0, 0])])
 
+    def test_jumps_are_the_named_console_events(self):
+        yard = dict(package='BioD_Tst001_100Yard', actors=[], ops=[
+            op('SeqEvent_Console', props={'ConsoleEventName': 'yard2', 'EventDesc': 'the far gate'}), op('SeqEvent_Console'), op('SeqEvent_Touch')])
+        self.assertEqual(ms.Mission('BioP_Tst001', [yard], {}, []).jumps(), [dict(name='yard2', package='BioD_Tst001_100Yard', what='the far gate')])
+
 
 class Saves(unittest.TestCase):
     def test_compose_and_encode(self):
