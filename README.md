@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
-<!-- Hero banner: a draft exists (1600x600), but it is built on EA's official screenshot; add it here only once its
-     use is cleared (EA's fan-content rules). <p align="center"><img src="assets/readme/hero.jpg" alt="MEVR"></p> -->
+<!-- Hero banner: a still of the landing page's own 3D scene (site/bay.js), so no game art. The older draft built on EA's
+     official screenshot stays out until its use is cleared (EA's fan-content rules). -->
+<p align="center"><a href="https://dnehring.github.io/MEVR/"><img src="assets/readme/hero.jpg" alt="MEVR: Mass Effect in VR. Cargo crates lifted by biotics in a hangar"></a></p>
 
 # MEVR: Mass Effect in VR
 
@@ -11,7 +12,7 @@ a gesture of your left hand, send your squad with an arc or by voice, and drive 
 
 **[Download MEVR-Setup](https://github.com/dnehring/MEVR/releases/latest)** ·
 [Website](https://dnehring.github.io/MEVR/) · [Controls](docs/controls.md) · [Roadmap](ROADMAP.md) ·
-[Changelog](CHANGELOG.md) · [Report a problem](#report-a-problem) · [Discord](https://discord.gg/flat2vr)
+[Changelog](CHANGELOG.md) · [Report a problem](#report-a-problem) · [Discord](https://discord.gg/Djg98GERV9)
 
 Also listed on [UnflatVR](https://unflatvr.com/game/pcvr/mevr-dnehring/), a directory of VR mods for flat games.
 
@@ -143,12 +144,13 @@ What each release changed is in the [changelog](CHANGELOG.md); every button and 
 - **Not code-signed yet:** SmartScreen or antivirus warnings (see [Get started](#get-started)).
 
 More symptoms and fixes: [Troubleshooting](docs/troubleshooting.md) (your AI assistant can read it too). Still stuck?
-Ask in the [MEVR thread on Discord](https://discord.com/channels/747967102895390741/1568594747591884841) ([join the server](https://discord.gg/flat2vr) first).
+Ask in #mevr-help on [our Discord](https://discord.gg/Djg98GERV9).
 
 ## Report a problem
 
-**Having trouble? Join the [Flat2VR Discord](https://discord.gg/flat2vr), then post in the [MEVR thread](https://discord.com/channels/747967102895390741/1568594747591884841).**
-Ask there first: other players and the developer can often help right away, and it's the quickest way to find out
+**Having trouble? Join [our Discord](https://discord.gg/Djg98GERV9) and post in #mevr-help.** The [MEVR thread](https://discord.com/channels/747967102895390741/1568594747591884841) on the
+[Flat2VR Discord](https://discord.gg/flat2vr) is there too.
+Ask on Discord first: other players and the developer can often help right away, and it's the quickest way to find out
 whether a problem is already known.
 
 To report a bug, open **MEVR Setup > Report a problem** (or, in the game, the VR menu's **Advanced > Diagnostics > Report**). It saves

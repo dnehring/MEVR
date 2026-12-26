@@ -4,8 +4,7 @@
 Where MEVR is heading, in plain terms. It has no dates: this is a one-person fan project, and priorities move with what
 players report. It is updated with each release; what each release actually changed is in the [changelog](CHANGELOG.md).
 
-Want something moved up, or found a problem? Say so in the
-[MEVR thread on Discord](https://discord.com/channels/747967102895390741/1568594747591884841) ([join the server](https://discord.gg/flat2vr) first)
+Want something moved up, or found a problem? Say so on [our Discord](https://discord.gg/Djg98GERV9)
 or open a [bug report](https://github.com/dnehring/MEVR/issues/new?template=bug.yml).
 
 ## Where each game stands
